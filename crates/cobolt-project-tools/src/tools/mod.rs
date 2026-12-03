@@ -31,6 +31,7 @@ pub mod ide;
 pub mod indexed_edit;
 pub mod kb;
 pub mod list;
+pub mod list_controls;
 pub mod regenerate;
 pub mod register;
 pub mod powerchat;
@@ -188,6 +189,7 @@ impl<H: ProjectHost> ProjectTools<H> {
                 }),
                 annotations: None,
             },
+            list_controls::tool(),
             Tool {
                 name: "set_definition".into(),
                 description: Some(
@@ -713,6 +715,7 @@ impl<H: ProjectHost> ProjectTools<H> {
         match name {
             "list_files" => list::run(&root),
             "describe" => definitions::describe(&root, opt_str(args, "path").as_deref()),
+            "list_controls" => list_controls::run(&root, args),
             "set_definition" => {
                 let path = opt_str(args, "path").ok_or("set_definition needs a 'path'")?;
                 let element = opt_str(args, "element").ok_or("set_definition needs an 'element'")?;

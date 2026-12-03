@@ -33,7 +33,7 @@ fn walk<'a>(controls: &'a [Control], out: &mut Vec<&'a Control>) {
     }
 }
 
-fn controls_of(form: &Form) -> Vec<&Control> {
+pub(crate) fn controls_of(form: &Form) -> Vec<&Control> {
     let mut out = Vec::new();
     walk(&form.controls, &mut out);
     out

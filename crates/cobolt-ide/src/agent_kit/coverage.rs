@@ -64,7 +64,7 @@ pub const PANES: &[(&str, &[&str])] = &[
     ("Code editor", &["read_file", "edit_file", "write_file", "beautify", "ide_command"]),
     ("Project tree", &["list_files", "list_folder", "rename_file", "remove_file", "import_file", "add_to_project"]),
     ("Code search", &["search_files"]),
-    ("Form Designer", &["apply_change_set", "describe", "render_form", "ide_command"]),
+    ("Form Designer", &["apply_change_set", "describe", "list_controls", "render_form", "ide_command"]),
     ("Run Form", &["run_form"]),
     ("Indexed definition editor", &["edit_indexed", "set_definition", "validate"]),
     ("Project upgrade on open", &["upgrade_project"]),

@@ -720,7 +720,7 @@ pub fn rules() -> Vec<Rule> {
             "mcp-only",
             "Everything you do to a PowerRustCOBOL project goes through these tools — never through \
              your own file, edit, search or shell tools, and never through another program. Read with \
-             `read_file`, `list_folder`, `search_files`, `list_files` and `describe`; change files with \
+             `read_file`, `list_folder`, `search_files`, `list_files`, `describe` and `list_controls`; change files with \
              `write_file`, `edit_file`, `rename_file`, `remove_file` and `import_file` (they keep the \
              project and the IDE in step); change a form as the Form Designer does with \
              `apply_change_set`; keep the project in version control with `git`; run, debug, preview \

@@ -96,7 +96,7 @@ impl Doing {
     /// The phrase for an MCP tool; a tool this list does not know is "working".
     pub fn of(tool: &str) -> Self {
         match tool {
-            "list_files" | "describe" | "read_file" | "list_folder" | "search_files" | "project_settings"
+            "list_files" | "describe" | "list_controls" | "read_file" | "list_folder" | "search_files" | "project_settings"
             | "sql_connections" | "ide_settings" | "ide_state" | "read_output" | "read_diagnostics" | "run_status"
             | "backend_status" | "debug_state" => Doing::Reading,
             "kb_lookup" | "kb_search" | "app_kb_search" | "project_kb_search" => Doing::Reference,

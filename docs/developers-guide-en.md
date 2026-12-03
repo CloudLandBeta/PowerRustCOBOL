@@ -15087,6 +15087,16 @@ caller. The agent reads the closest one before writing its own.
 The tools the agent has are these:
 
 - **`list_files`** — the files the project tracks, and the gap reports.
+- **`list_controls`** — which controls a form has, or every form of the project
+  (Desktop, Web and Mobile alike), one short row each: the form, the control's
+  id and type, the container it sits in, its designed position and size, and the
+  properties the agent asks for (the text it shows by default). The agent
+  narrows it by control type, by a part of an id or a pattern (`BTN-*`,
+  `*-SAVE`), and by whether the control is visible, so it learns what a form
+  holds without reading the form file. An answer is never longer than a client
+  takes in one piece: 200 controls unless the agent asks for more, and a text
+  longer than 300 characters is cut; the answer says how many controls matched
+  and how many it left out.
 - **`check`** — the IDE's own Check: every form's code, every source, every
   `.cfrm` and `.cidx`, the main-form designation and data-binding problems. A
   form error names the form, the control ▸ event and the line in that handler.
@@ -15179,6 +15189,7 @@ So the tools cover what the IDE offers you:
 | --- | --- |
 | Files and folders of the project | `read_file`, `list_folder`, `search_files`, `write_file`, `edit_file`, `rename_file`, `remove_file`, `import_file` — inside the project folder only; a file you hold unsaved in the IDE is refused |
 | Version control | `git` — status, diff, log, add, commit, branch, and the rest of the everyday commands |
+| What a form holds | `list_controls` — the controls of one form or of all, filtered by type, id or visibility, with the properties asked for; a long answer is cut and says how many controls it left out |
 | The Form Designer | `apply_change_set` — every designer operation, plus deleting and renaming a control, applied whole or not at all; a form open in a designer shows the change at once and **Undo** takes it back in one step |
 | The Indexed File Editor | `edit_indexed` — the record as its text view writes it, the keys by field name, the file's properties; a **Finalized** file keeps its schema unless you agree to change it, and the stored data is never deleted |
 | Project Settings and SQL Connections | `project_settings`, `set_project_settings`, `sql_connections`, `set_sql_connection`, `remove_sql_connection`, `test_sql_connection` — a password or a key goes to the IDE's secret store and is never answered back |
@@ -15234,7 +15245,7 @@ connected*. The balloon speaks the IDE's language.
 
 | What Claude called | The balloon says |
 | --- | --- |
-| `list_files`, `describe`, `read_file`, `list_folder`, `search_files`, and the tools that read a setting, a status or a panel | Claude is reading the project |
+| `list_files`, `describe`, `list_controls`, `read_file`, `list_folder`, `search_files`, and the tools that read a setting, a status or a panel | Claude is reading the project |
 | `kb_lookup`, `kb_search`, `app_kb_search`, `project_kb_search` | Claude is reading the reference |
 | `check`, `validate`, `test_sql_connection` | Claude is checking the code |
 | `regenerate` | Claude is generating COBOL |
