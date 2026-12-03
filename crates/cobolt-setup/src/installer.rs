@@ -715,6 +715,95 @@ fn the_bundle_source_is_ascii_and_its_comments_are_well_formed() {
     }
 }
 
+/// Windows Installer shows error 2893 ("the control can accept property values that are at most N characters long;
+/// the value exceeds this limit and has been truncated") when a property is longer than the Edit control it is shown
+/// in accepts. The preparation page puts its whole text (`PRC_TEXT`) in one Edit control, so every Edit control must
+/// say how much it takes (`Text="{n}"`, which is the limit and not text) and the page's longest text must fit in
+/// the one that shows it, with room to grow.
+#[test]
+fn the_page_text_fits_the_edit_control_that_shows_it() {
+    use crate::disk::{Free, Volume};
+    use crate::figures::{FIGURES, GB};
+    use crate::prepare::{decide, Facts, Linker, Mode, RustState};
+
+    let mut page_limit = None;
+    let mut edits = 0;
+    for part in WXS.split("<Control ").skip(1) {
+        let tag = format!(
+            " {}",
+            &part[..part.find('>').expect("a <Control> tag is closed")]
+        );
+        if attr(&tag, "Type") != Some("Edit") {
+            continue;
+        }
+        edits += 1;
+        let id = attr(&tag, "Id").expect("a control Id");
+        let text = attr(&tag, "Text")
+            .unwrap_or_else(|| panic!("the Edit control {id} says no limit: add Text=\"{{n}}\""));
+        let n: usize = text
+            .strip_prefix('{')
+            .and_then(|t| t.strip_suffix('}'))
+            .and_then(|t| t.parse().ok())
+            .unwrap_or_else(|| panic!("the Edit control {id} has Text=\"{text}\", not a {{n}} limit"));
+        assert!(n > 0, "{{0}} on {id} leaves the limit to Windows Installer");
+        if attr(&tag, "Property") == Some("PRC_TEXT") {
+            page_limit = Some(n);
+        }
+    }
+    let limit = page_limit.expect("the Edit control bound to PRC_TEXT");
+
+    let volume = |name: &str, gb: u64| Volume {
+        name: name.into(),
+        free_bytes: gb * GB,
+    };
+    let (mut cases, mut longest, mut longest_of) = (0, 0, String::new());
+    for rust in [
+        RustState::Pinned,
+        RustState::RustupWithoutPinned,
+        RustState::NoRustup,
+    ] {
+        for linker in [Linker::Present, Linker::Missing] {
+            for (release_ready, debug_ready) in [(false, false), (true, false), (false, true)] {
+                // A first install, a replaced version, two volumes that both fall short, and one that does.
+                for (previous, build, system) in [
+                    (None, volume("C:", 500), volume("C:", 500)),
+                    (Some("2.1.999".to_owned()), volume("C:", 500), volume("C:", 500)),
+                    (Some("2.1.999".to_owned()), volume("C:", 1), volume("D:", 0)),
+                ] {
+                    let facts = Facts {
+                        version: "2.1.999".into(),
+                        pinned_rust: "1.95.0".into(),
+                        previous_version: previous,
+                        rust,
+                        linker,
+                        release_ready,
+                        debug_ready,
+                        free: Free { build, system },
+                        mode: Mode::Interactive,
+                    };
+                    let text = decide(&facts, &FIGURES).text;
+                    cases += 1;
+                    if text.len() > longest {
+                        longest = text.len();
+                        longest_of = format!("{rust:?}, {linker:?}, {previous:?}", previous = facts.previous_version);
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        longest * 4 <= limit,
+        "the longest page text is {longest} characters ({longest_of}) and the Edit control takes {limit}: \
+         keep room for four times the text"
+    );
+    println!(
+        "installer page text: {cases} combinations of Rust, Build Tools, stamps, a replaced version and disk; \
+         longest {longest} characters ({longest_of}); {edits} Edit control(s), the page's takes {limit} \
+         ({}x the longest)",
+        limit / longest.max(1)
+    );
+}
+
 #[test]
 fn the_release_workflow_builds_the_bundle_after_the_msi_and_publishes_both() {
     for needle in [
