@@ -3078,6 +3078,21 @@ impl CoboltApp {
                 self.output.push_status(line);
             }
         }
+        // The window of the run under way: which step it is at, what the Backend printed, why it failed, and Cancel.
+        // Cancel stops the Preview and, when this run started the Backend, the Backend with it (undoing what the run began).
+        if let Some(progress) = self.web_preview.progress() {
+            use crate::panels::run_progress::Action;
+            match crate::panels::run_progress::show(ctx, &tr, progress, std::time::Instant::now()) {
+                Some(Action::Cancel) => {
+                    if self.web_preview.cancel() {
+                        self.stop_backend();
+                    }
+                    ctx.request_repaint();
+                }
+                Some(Action::Close | Action::Hide) => self.web_preview.dismiss_progress(),
+                None => {}
+            }
+        }
         // WASM-012 T19: a Run of a Mobile project with several places to run asks the developer.
         if let Some(targets) = self.web_preview.take_device_choice() {
             match self.run_on_device.as_mut() {

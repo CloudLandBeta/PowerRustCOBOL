@@ -30,8 +30,8 @@ use cobolt_web_bundle::{
 };
 
 use super::{
-    BuildReport, BundleSize, PartSize, PlayerPinError, WebBuildBackend, WebBuildError, WebBuildRequest,
-    WebDiagnostic, WebDiagnosticKind,
+    BuildProgress, BuildReport, BuildStage, BundleSize, PartSize, PlayerPinError, WebBuildBackend, WebBuildError, WebBuildRequest,
+    WebDiagnostic, WebDiagnosticKind, BUILD_CANCELLED,
 };
 
 /// The generator and the bundler. Linked once where the program starts
@@ -302,6 +302,7 @@ impl GeneratorBackend {
         &self,
         req: &WebBuildRequest,
         warnings: &mut Vec<WebDiagnostic>,
+        progress: BuildProgress<'_>,
     ) -> Result<(Vec<LoadedForm>, cobolt_wasm::WebModules), WebBuildError> {
         // WASM-017 R9, AC7: "multi-memory only" with WebKit in the matrix is
         // refused, never built without the module those browsers need.
@@ -324,6 +325,8 @@ impl GeneratorBackend {
         let defaults = cobolt_wasm::Options::default();
         // WASM-014 T8: what the manifest says about the backend the application was built against.
         let (contract, remote) = backend_remote(&req.project_dir);
+        // The long step: nothing below it can be interrupted, so the one chance to stop is here.
+        enter(progress, BuildStage::Generating)?;
         let opts = cobolt_wasm::Options {
             name: req.name.clone(),
             arena: cobolt_wasm::module::Arena { frame: req.web.max_payload_bytes, ..defaults.arena },
@@ -365,6 +368,15 @@ impl GeneratorBackend {
         }
         drop(specs);
         Ok((forms, modules))
+    }
+}
+
+/// Say that the Build enters `stage`; a progress that answers no ends the Build there.
+fn enter(progress: BuildProgress<'_>, stage: BuildStage) -> Result<(), WebBuildError> {
+    if progress(stage) {
+        Ok(())
+    } else {
+        Err(WebBuildError::Failed(BUILD_CANCELLED.to_owned()))
     }
 }
 
@@ -1040,7 +1052,7 @@ impl WebBuildBackend for GeneratorBackend {
         // discarded, nothing is written (WASM-002 R3: Check and Build agree).
         let mut warnings = Vec::new();
         gate_inputs(req, &mut warnings)?;
-        let (forms, _) = self.compile(req, &mut warnings)?;
+        let (forms, _) = self.compile(req, &mut warnings, &|_| true)?;
         stylesheets(req, &forms)?;
         backend_programs(req, &forms)?;
         // WASM-009 D14: what Build refuses, Check says.
@@ -1050,10 +1062,16 @@ impl WebBuildBackend for GeneratorBackend {
     }
 
     fn build(&self, req: &WebBuildRequest) -> Result<BuildReport, WebBuildError> {
+        self.build_with_progress(req, &|_| true)
+    }
+
+    fn build_with_progress(&self, req: &WebBuildRequest, progress: BuildProgress<'_>) -> Result<BuildReport, WebBuildError> {
         let started = Instant::now();
         let mut warnings: Vec<WebDiagnostic> = Vec::new();
+        enter(progress, BuildStage::Reading)?;
         gate_inputs(req, &mut warnings)?;
-        let (forms, modules) = self.compile(req, &mut warnings)?;
+        let (forms, modules) = self.compile(req, &mut warnings, progress)?;
+        enter(progress, BuildStage::Companions)?;
         let mut sheets = stylesheets(req, &forms)?;
         // WASM-005 T9: the backend end of the forms' data controls, regenerated
         // on every Build like the forms' own programs.
@@ -1068,6 +1086,7 @@ impl WebBuildBackend for GeneratorBackend {
         let identity = cobolt_compiler::backend_build::identity_for_build(&req.project_dir.join("backend"));
         let known_secrets = cobolt_web_bundle::secrets::KnownSecrets(identity.secrets);
         known_secrets_in_sources(req, &known_secrets)?;
+        enter(progress, BuildStage::Assets)?;
         let player = match &req.player_dir {
             Some(dir) => player_dir_from(Some(dir.clone()), None),
             None => player_dir(),
@@ -1187,11 +1206,13 @@ impl WebBuildBackend for GeneratorBackend {
             },
             options,
         };
+        enter(progress, BuildStage::Bundling)?;
         let bundle = cobolt_web_bundle::assemble_bundle(&input)
             .map_err(|e| WebBuildError::Failed(e.to_string()))?;
         for w in &bundle.report.warnings {
             warnings.push(WebDiagnostic::from(w.clone()));
         }
+        enter(progress, BuildStage::Writing)?;
         replace_dir(&req.out_dir, &bundle.files).map_err(|e| {
             WebBuildError::Failed(format!("cannot write {}: {e}", req.out_dir.display()))
         })?;
@@ -1334,6 +1355,52 @@ mod tests {
         for v in [client, recaptcha, cookie] {
             assert!(!e.contains(v), "a value is shown: {e}");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A Build says each step as it enters it, in the order of [`BuildStage::ALL`], and a progress that answers no
+    /// ends it at that step with the failure that says so and writes no page (the progress window of a Run, whose
+    /// Cancel is that answer).
+    #[test]
+    fn a_build_says_its_steps_in_order_and_stops_where_the_progress_says_no() {
+        use crate::create;
+        use std::sync::Mutex;
+        let dir = std::env::temp_dir().join(format!("pr-build-progress-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let request = create::CreateRequest::new("Shop").template("web");
+        create::create_project_with(&dir, &request).unwrap();
+        let plan = create::plan(&request, &crate::templates::builtin()).unwrap();
+        let req = WebBuildRequest::from_manifest(&dir.join(&plan.manifest_name)).unwrap();
+
+        // Let it go: the steps come in the order of the Build. Where no player is built (a checkout that never built
+        // one) the Build ends at its Assets step, so the order is what is checked, and that the first steps came.
+        let seen = Mutex::new(Vec::new());
+        let outcome = GeneratorBackend.build_with_progress(&req, &|s| {
+            seen.lock().unwrap().push(s);
+            true
+        });
+        let seen = seen.into_inner().unwrap();
+        assert_eq!(seen, BuildStage::ALL[..seen.len()].to_vec(), "the steps are said in the order of a Build, none twice");
+        assert!(seen.len() >= 3, "a project is read, compiled and given its companions before anything can be missing: {seen:?}");
+        if outcome.is_ok() {
+            assert_eq!(seen, BuildStage::ALL.to_vec(), "a Build that succeeded went through every step");
+        }
+
+        // Stop it at each of the first steps: the Build ends there, says why, and names the step it stopped at.
+        for stop_at in [BuildStage::Reading, BuildStage::Generating, BuildStage::Companions] {
+            let _ = std::fs::remove_dir_all(&req.out_dir);
+            let said = Mutex::new(Vec::new());
+            let err = GeneratorBackend
+                .build_with_progress(&req, &|s| {
+                    said.lock().unwrap().push(s);
+                    s != stop_at
+                })
+                .expect_err("a Build told to stop does not finish");
+            assert!(matches!(&err, WebBuildError::Failed(why) if why == BUILD_CANCELLED), "{stop_at:?}: {err:?}");
+            assert_eq!(said.into_inner().unwrap().last(), Some(&stop_at), "it stops at the step that said no, and goes no further");
+            assert!(!req.out_dir.exists(), "{stop_at:?}: a Build stopped before it wrote writes no page");
+        }
+        println!("steps of a Build, in order: {:?}", seen);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

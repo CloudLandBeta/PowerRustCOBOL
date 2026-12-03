@@ -52,6 +52,7 @@ pub mod models_modal;
 pub mod new_project;
 /// The window of Package Project: the system the package is for (spec 115).
 pub mod package_modal;
+pub mod run_progress;
 pub mod objects_list;
 pub mod output;
 pub mod project;

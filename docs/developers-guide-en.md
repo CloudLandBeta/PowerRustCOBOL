@@ -19736,6 +19736,49 @@ downloads the player and the program, and the page shows `Loading the applicatio
 progress bar until the first form is drawn. The first call to the Backend shows up in the
 Output as a line of the Backend's own log when the page makes it.
 
+**The progress window.** A Run of a Web or Mobile project can take a while — the Backend
+reads its programs, and building the page of a real project can take most of a minute on a
+slow machine — and for all that time nothing on the screen said what the IDE was doing. So
+**Run** and **Preview** (and **Build**) open a window that says it, step by step, until the page
+is open:
+
+| Step | What the IDE is doing |
+|------|-----------------------|
+| Starting the Backend and waiting for it to listen | The Backend of the project starts and says where it listens. A project with no Backend has no such step; a Backend that is already running shows *already running*. |
+| Reading the project's forms and files | The forms are read and checked. |
+| Compiling the forms to WebAssembly | Your forms and Common Code become the program the browser runs. This is the long step. |
+| Style sheets and the Backend's programs | The style sheets, and the Backend programs behind the forms' data controls, are made and checked. |
+| Player, pictures and fonts | What the page carries besides your program. |
+| Assembling the page | The page is put together. |
+| Writing the page to disk | The page replaces the one in the project's `dist/web` folder. |
+| Starting the page server | The page is served on the project's port. |
+| Opening the browser | The page is opened. A **Build** has no last two steps: it only builds. |
+
+Each step shows a spinner while it runs, a check mark and its time when it is done, and a cross
+when it is where the Run stopped. Under the steps, the Backend's last lines scroll by while the
+Run goes on, so you can see what the Backend is waiting for. The window goes by itself when the
+page is open.
+
+> 📷 **Screenshot needed — `run-progress-window.png`.** Press **Run** on PowerOficina and capture
+> the window while the step *Compiling the forms to WebAssembly* is running, with the Backend's
+> lines under the steps.
+
+**Cancel.** The **Cancel** button ends the Run: the Backend this Run started is stopped with it
+(a Backend that was already running is left running), the build stops at its next step and the
+page is not written, and the Output says `The run was cancelled.` The step under way cannot be
+interrupted — compiling the forms is one piece of work — so the window says *Cancelling…* until
+it ends, and a new Run can start only then.
+
+**A Run that fails** keeps the window open. It marks the step it stopped at and shows the
+message the Output shows — the construct a browser cannot run and the alternative the Reference
+names, the Backend's last lines, the port that is taken — until you press **Close**.
+
+> **Note.** The window's own close button only hides it: the Run goes on and the page still
+> opens. To end the Run, press **Cancel** (or **Stop** in the toolbar).
+>
+> **Caveat.** A Run opens the window only when it has something to wait for. A **Run** while
+> the page is already being served simply opens the same page again, with no window.
+
 > **Note.** A first download over the size budget is a warning, not an error: the page still
 > starts, only the first load is slower than the budget asks for.
 >

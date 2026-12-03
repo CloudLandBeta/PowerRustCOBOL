@@ -447,6 +447,44 @@ pub const NOT_YET_LINKED_MESSAGE: &str =
     "this program does not include the WebAssembly generator and bundler yet, so a Web or Mobile project cannot be built here; \
      the project, its forms and its Backend can be created, edited and checked";
 
+/// A step of a Build, said as the Build enters it, so that a window can show where a long Build is (the page of a
+/// real project takes a minute on a slow machine, and nothing said what it was doing). They are in the order the
+/// Build takes them; a Build that fails stops at the one it was in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum BuildStage {
+    /// The project's files are checked and its forms read and regenerated.
+    Reading,
+    /// The forms and the Common Code become WebAssembly modules.
+    Generating,
+    /// The style sheets, the Backend's programs for the forms' data controls, and the checks for secrets.
+    Companions,
+    /// The player, the pictures and the fonts the page carries.
+    Assets,
+    /// The page is put together.
+    Bundling,
+    /// The page is written into its folder, replacing the one that was there.
+    Writing,
+}
+
+impl BuildStage {
+    /// Every step, in the order of a Build.
+    pub const ALL: [BuildStage; 6] = [
+        BuildStage::Reading,
+        BuildStage::Generating,
+        BuildStage::Companions,
+        BuildStage::Assets,
+        BuildStage::Bundling,
+        BuildStage::Writing,
+    ];
+}
+
+/// What a Build says as it goes. It answers whether the Build is to go on: `false` stops it at the next step, which
+/// ends it with [`WebBuildError::Failed`] (the Preview that asked has dropped the result already).
+pub type BuildProgress<'a> = &'a (dyn Fn(BuildStage) -> bool + Sync);
+
+/// The text of the failure a Build ends with when its progress said to stop.
+pub const BUILD_CANCELLED: &str = "the build was cancelled";
+
 /// What the IDE and the tools need from the generator and the bundler.
 pub trait WebBuildBackend: Send + Sync {
     /// A short name for the Output panel: `cobolt-wasm`, `not linked`.
@@ -464,6 +502,12 @@ pub trait WebBuildBackend: Send + Sync {
     /// reloads on a half-written bundle shows nothing. A build that fails must
     /// leave the previous bundle as it was — the Preview keeps showing it.
     fn build(&self, request: &WebBuildRequest) -> Result<BuildReport, WebBuildError>;
+
+    /// [`build`](Self::build), saying each [`BuildStage`] as it is entered. A backend that knows no steps says none
+    /// (the default), and a window that shows them then shows the Build as one step.
+    fn build_with_progress(&self, request: &WebBuildRequest, _progress: BuildProgress<'_>) -> Result<BuildReport, WebBuildError> {
+        self.build(request)
+    }
 
     /// Check `request` against the portable subset (WASM-002 R3) the way
     /// [`build`](Self::build) would, writing nothing: `Refused` lists every

@@ -30,6 +30,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -41,10 +42,11 @@ use cobolt_project_tools::web::devserver::{self, DevBackend, PageEvent, PageStri
 use cobolt_project_tools::web::inspector::{Inspector, Proxy};
 use cobolt_project_tools::web::presets;
 use cobolt_project_tools::web::preview::{self, BrowserChoice};
-use cobolt_project_tools::web::{BuildReport, PartSize, PlayerPinError, WebBuildBackend, WebBuildError, WebBuildRequest, WebDiagnostic, WebDiagnosticKind};
+use cobolt_project_tools::web::{BuildReport, BuildStage, PartSize, PlayerPinError, WebBuildBackend, WebBuildError, WebBuildRequest, WebDiagnostic, WebDiagnosticKind};
 
 use crate::backend_run::{BackendEvent, BackendRun};
 use crate::i18n::{Language, Tr};
+use crate::panels::run_progress::RunProgress;
 
 /// How often the watcher looks at the project's folders (WASM-008 D6: a
 /// change is reported after one more, quiet, look).
@@ -128,6 +130,8 @@ pub enum Note {
     PageUpdated { how: String, ms: f64 },
     /// The Preview was stopped; an open tab says so at its next polls.
     PreviewStopped,
+    /// The developer cancelled the Run under way, in the progress window.
+    RunCancelled,
     /// The served `config.json` carries the development token of the Backend
     /// at `url`, which the player does not send yet (WASM-008 T38; WASM-016).
     TokenUnused { url: String },
@@ -386,6 +390,7 @@ impl Note {
                 }]
             }
             Note::PreviewStopped => vec![tr.pk_prev_stopped.to_owned()],
+            Note::RunCancelled => vec![tr.pk_prev_cancelled.to_owned()],
             Note::TokenUnused { url } => vec![tr.pk_prev_token_unused.replacen("{}", url, 1)],
             Note::NotTheDevice { platform, install, width, height } => vec![
                 match install {
@@ -654,6 +659,10 @@ struct Done {
 struct Job {
     rx: Receiver<Done>,
     kind: JobKind,
+    /// The steps the build says it enters, each with the moment it entered it.
+    stages: Receiver<(BuildStage, Instant)>,
+    /// Set to stop the build at its next step (Cancel, Stop): its result is then not wanted.
+    cancel: Arc<AtomicBool>,
 }
 
 /// A start waiting for the project's Backend to say where it listens.
@@ -680,6 +689,11 @@ pub struct WebPreview {
     job: Option<Job>,
     live: Option<Live>,
     backend_wait: Option<AwaitBackend>,
+    /// A build that was told to stop and has not ended yet: its thread cannot be interrupted inside a step, so it ends
+    /// at the next one. Its result is dropped; until it ends no other build starts (two would write the same folders).
+    winding_down: Option<Job>,
+    /// What the progress window shows: the run under way, or the one that failed and waits to be closed.
+    progress: Option<RunProgress>,
     /// A change seen while a build was running: build again when it ends.
     rebuild_after: Option<Instant>,
     notes: Vec<Note>,
@@ -723,9 +737,9 @@ impl WebPreview {
         self.proxy.as_ref().map_or_else(|| real.to_owned(), |p| p.url())
     }
 
-    /// Is a build running?
+    /// Is a build running? One that was told to stop and has not ended yet still is: its thread writes the folders.
     pub fn building(&self) -> bool {
-        self.job.is_some()
+        self.job.is_some() || self.winding_down.is_some()
     }
 
     /// Is a bundle being served?
@@ -735,7 +749,41 @@ impl WebPreview {
 
     /// Is there anything running, building, serving or waiting for the Backend?
     pub fn active(&self) -> bool {
-        self.job.is_some() || self.live.is_some() || self.backend_wait.is_some()
+        self.building() || self.live.is_some() || self.backend_wait.is_some()
+    }
+
+    /// Is a start under way, so that another cannot begin?
+    fn busy(&self) -> bool {
+        self.building() || self.backend_wait.is_some()
+    }
+
+    /// The run the progress window shows, unless the developer closed the window while it went on.
+    pub fn progress(&self) -> Option<&RunProgress> {
+        self.progress.as_ref().filter(|p| !p.dismissed())
+    }
+
+    /// The developer closed the progress window: one of a run that failed goes; one of a run that goes on only hides.
+    pub fn dismiss_progress(&mut self) {
+        match self.progress.as_mut() {
+            Some(p) if matches!(p.phase(), crate::panels::run_progress::Phase::Failed(_)) => self.progress = None,
+            Some(p) => p.dismiss(),
+            None => {}
+        }
+    }
+
+    /// The developer cancelled the run under way. The Preview stops as it does for Stop — a build that cannot be
+    /// interrupted ends at its next step and its result is dropped — and the answer says whether the Backend this run
+    /// started is to be stopped by the caller, who owns it (a Backend that was already running is left running).
+    pub fn cancel(&mut self) -> bool {
+        let stop_backend = self.progress.as_ref().is_some_and(|p| p.backend_started());
+        self.stop();
+        self.say(Note::RunCancelled);
+        stop_backend
+    }
+
+    /// A start that shows the page or builds it has a progress window.
+    fn begin_progress(&mut self, launch: &Launch, intent: Intent, with_backend: bool) {
+        self.progress = Some(RunProgress::new(&launch.name, intent == Intent::Show, with_backend, Instant::now()));
     }
 
     /// What the page calls for the Backend while the inspector's proxy is between them.
@@ -799,6 +847,10 @@ impl WebPreview {
     }
 
     fn say(&mut self, note: Note) {
+        // The progress window is told what the Output panel is: the two cannot disagree.
+        if self.progress.as_mut().is_some_and(|p| p.on_note(&note, Instant::now())) {
+            self.progress = None;
+        }
         self.outbox.push(note.clone());
         self.notes.push(note);
         if self.notes.len() > MAX_NOTES {
@@ -812,13 +864,14 @@ impl WebPreview {
     /// serving is **reused**: the same address is opened again, so a tab the
     /// developer has open keeps working (WASM-008 §1 R12).
     pub fn start(&mut self, launch: Launch, intent: Intent) -> bool {
-        if self.job.is_some() || self.backend_wait.is_some() {
+        if self.busy() {
             return false;
         }
         if self.reuse(&launch, intent) {
             return true;
         }
         let served = self.begin(intent);
+        self.begin_progress(&launch, intent, false);
         if !self.claim_page_port(&launch, intent, served) {
             return true;
         }
@@ -910,7 +963,7 @@ impl WebPreview {
         ide_backend: &mut Option<BackendRun>,
         rcrun: &Path,
     ) -> Option<bool> {
-        if self.job.is_some() || self.backend_wait.is_some() {
+        if self.busy() {
             return None;
         }
         let project_dir = launch.manifest.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -928,6 +981,7 @@ impl WebPreview {
         let manifest_url = WebBuildRequest::from_manifest(&launch.manifest).map(|r| r.web.backend_url).unwrap_or_default();
         launch.backend_url = None;
         let served = self.begin(intent);
+        self.begin_progress(&launch, intent, true);
         // The page's port is the project's, the same on every run, claimed before the Backend starts so that it is
         // told the page's origin and accepts that one and no other.
         if !self.claim_page_port(&launch, intent, served) {
@@ -993,6 +1047,9 @@ impl WebPreview {
                 if let Some(mut other) = ide_backend.replace(run) {
                     other.stop();
                 }
+                if let Some(p) = self.progress.as_mut() {
+                    p.backend_started_now();
+                }
                 self.say(Note::BackendStarting { listen, secs: BACKEND_WAIT.as_secs() });
                 self.backend_wait = Some(wait(intent));
                 self.launch = Some(launch);
@@ -1049,6 +1106,13 @@ impl WebPreview {
 
     /// One thing the IDE's Backend did.
     pub fn on_backend_event(&mut self, event: &BackendEvent) {
+        // The progress window shows the Backend's last lines for as long as the run goes on, the build included.
+        // Never a token, even there: a JWT, `eyJ…` in three dotted parts and no space.
+        if let (BackendEvent::Line(line), Some(p)) = (event, self.progress.as_mut()) {
+            if !looks_like_a_token(line) {
+                p.on_backend_line(line);
+            }
+        }
         let Some(wait) = self.backend_wait.as_mut() else { return };
         match event {
             BackendEvent::Line(line) => {
@@ -1076,6 +1140,9 @@ impl WebPreview {
 
     fn spawn_build(&mut self, launch: &Launch, kind: JobKind) {
         let (tx, rx) = mpsc::channel();
+        let (stage_tx, stages) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stop = cancel.clone();
         let backend = launch.backend.clone();
         let manifest = launch.manifest.clone();
         let backend_url = launch.backend_url.clone();
@@ -1092,7 +1159,11 @@ impl WebPreview {
                         if let Some(url) = backend_url {
                             request.web.backend_url = url;
                         }
-                        backend.build(&request)
+                        // Each step is said as it is entered; a build told to stop ends at the next one.
+                        backend.build_with_progress(&request, &|stage| {
+                            let _ = stage_tx.send((stage, Instant::now()));
+                            !stop.load(Ordering::Relaxed)
+                        })
                     },
                 },
             };
@@ -1104,7 +1175,7 @@ impl WebPreview {
                 if let Some(live) = &self.live {
                     live.server.build_started();
                 }
-                self.job = Some(Job { rx, kind });
+                self.job = Some(Job { rx, kind, stages, cancel });
             }
             Err(e) => self.say(Note::BuildFailed(e.to_string())),
         }
@@ -1117,7 +1188,19 @@ impl WebPreview {
         if self.live.take().is_some() {
             self.say(Note::PreviewStopped);
         }
-        self.job = None;
+        // A build cannot be interrupted inside a step: it is told to stop at the next one, and until it ends nothing
+        // else builds. The progress window of a run says so (Cancelling) and goes when the build has ended.
+        if let Some(job) = self.job.take() {
+            job.cancel.store(true, Ordering::Relaxed);
+            self.winding_down = Some(job);
+        }
+        self.progress = match (self.progress.take(), self.winding_down.is_some()) {
+            (Some(mut p), true) => {
+                p.cancel();
+                Some(p)
+            }
+            _ => None,
+        };
         self.backend_wait = None;
         self.rebuild_after = None;
         self.backend_for = None;
@@ -1137,6 +1220,7 @@ impl WebPreview {
             self.backend_wait = None;
             self.say(Note::BackendTimeout { secs: BACKEND_WAIT.as_secs() });
         }
+        self.poll_winding_down();
         self.poll_job();
         self.poll_events();
         self.poll_device();
@@ -1156,7 +1240,28 @@ impl WebPreview {
         self.active() || device_busy
     }
 
+    /// The build that was told to stop has ended (or its thread is gone): its result is dropped, the window of the
+    /// run that was cancelled goes, and a new start may begin.
+    fn poll_winding_down(&mut self) {
+        let ended = self.winding_down.as_ref().is_some_and(|j| !matches!(j.rx.try_recv(), Err(TryRecvError::Empty)));
+        if ended {
+            self.winding_down = None;
+            self.progress = None;
+        }
+    }
+
+    /// What the running build said it entered since the last look, handed to the progress window.
+    fn drain_stages(&mut self) {
+        let Some(job) = self.job.as_ref() else { return };
+        while let Ok((stage, at)) = job.stages.try_recv() {
+            if let Some(p) = self.progress.as_mut() {
+                p.on_stage(stage, at);
+            }
+        }
+    }
+
     fn poll_job(&mut self) {
+        self.drain_stages();
         let Some(job) = self.job.as_ref() else { return };
         let done = match job.rx.try_recv() {
             Ok(done) => done,
@@ -1167,6 +1272,8 @@ impl WebPreview {
                 isolation: Isolation::Off,
             },
         };
+        // The steps it said before it ended come first (it sent them before its result).
+        self.drain_stages();
         let Some(Job { kind, .. }) = self.job.take() else { return };
         self.finish(kind, done);
     }
@@ -2088,6 +2195,7 @@ mod tests {
             Note::PageUpdated { how: "reload".into(), ms: 3.0 },
             Note::PageUpdated { how: "unchanged".into(), ms: 1.0 },
             Note::PreviewStopped,
+            Note::RunCancelled,
             Note::TokenUnused { url: "ws://127.0.0.1:8443/ws".into() },
             Note::NotTheDevice { platform: "Android".into(), install: Some("adb".into()), width: 390, height: 844 },
             Note::NotTheDevice { platform: "iOS".into(), install: None, width: 820, height: 1180 },
@@ -2348,6 +2456,168 @@ mod tests {
         assert!(!p.active());
         let _ = std::fs::remove_dir_all(&dir);
         println!("web preview: build -> serve -> browser in {} ms; a form edit rebuilt and republished", t.elapsed().as_millis());
+    }
+
+    // ── The progress window of a run ──
+
+    /// A generator that says its steps and holds at the long one until it is let go, the way the generator holds a Run
+    /// for most of a minute: what the progress window shows can be looked at while it holds. A build told to stop ends
+    /// at the next step, as the generator's does.
+    struct Staged {
+        inner: Arc<Fake>,
+        go: AtomicBool,
+        cancelled: AtomicUsize,
+    }
+
+    impl Staged {
+        fn new() -> Arc<Self> {
+            Arc::new(Self { inner: Fake::new(), go: AtomicBool::new(false), cancelled: AtomicUsize::new(0) })
+        }
+    }
+
+    impl WebBuildBackend for Staged {
+        fn name(&self) -> &str {
+            "staged"
+        }
+
+        fn build(&self, request: &WebBuildRequest) -> Result<BuildReport, WebBuildError> {
+            self.build_with_progress(request, &|_| true)
+        }
+
+        fn build_with_progress(&self, request: &WebBuildRequest, progress: cobolt_project_tools::web::BuildProgress<'_>) -> Result<BuildReport, WebBuildError> {
+            let enter = |stage| {
+                if progress(stage) {
+                    Ok(())
+                } else {
+                    self.cancelled.fetch_add(1, Ordering::SeqCst);
+                    Err(WebBuildError::Failed(cobolt_project_tools::web::BUILD_CANCELLED.to_owned()))
+                }
+            };
+            enter(BuildStage::Reading)?;
+            enter(BuildStage::Generating)?;
+            while !self.go.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            for stage in [BuildStage::Companions, BuildStage::Assets, BuildStage::Bundling, BuildStage::Writing] {
+                enter(stage)?;
+            }
+            self.inner.build(request)
+        }
+    }
+
+    fn state_of(p: &WebPreview, step: crate::panels::run_progress::Step) -> crate::panels::run_progress::State {
+        p.progress().expect("a progress window").rows().iter().find(|r| r.step == step).expect("the row").state
+    }
+
+    fn current_step(p: &WebPreview) -> Option<crate::panels::run_progress::Step> {
+        p.progress().and_then(|x| x.current())
+    }
+
+    /// A Run has a progress window from the moment it starts: it follows the build step by step, a developer who closes
+    /// it does not stop the run, and it is gone when the page opens.
+    #[test]
+    fn a_run_has_a_progress_window_that_follows_the_build_and_goes_when_the_page_opens() {
+        use crate::panels::run_progress::{State, Step};
+        quiet();
+        let manifest = project("progress-flow");
+        let backend = Staged::new();
+        let mut p = WebPreview::default();
+        assert!(p.start(launch(&manifest, backend.clone()), Intent::Show));
+        assert!(p.progress().is_some(), "the window opens with the run");
+        wait_until(&mut p, "the build to reach its long step", |p| current_step(p) == Some(Step::Build(BuildStage::Generating)));
+        assert_eq!(state_of(&p, Step::Build(BuildStage::Reading)), State::Done);
+        assert_eq!(state_of(&p, Step::Build(BuildStage::Generating)), State::Running);
+        assert_eq!(state_of(&p, Step::Build(BuildStage::Writing)), State::Waiting);
+        assert_eq!(state_of(&p, Step::Serve), State::Waiting);
+        assert!(p.progress().unwrap().rows().iter().all(|r| r.step != Step::Backend), "a run with no Backend has no row for one");
+
+        // The developer closes the window: the run goes on, and nothing is said about it.
+        p.dismiss_progress();
+        assert!(p.progress().is_none() && p.building(), "closing the window does not stop the run");
+        backend.go.store(true, Ordering::SeqCst);
+        wait_until(&mut p, "the page to be served", |p| p.serving());
+        assert!(p.progress().is_none());
+        assert!(!p.notes().contains(&Note::RunCancelled), "{:?}", p.notes());
+        p.close();
+
+        // The same run, the window left open: it goes by itself when the page has been opened.
+        let manifest = project("progress-flow-again");
+        let mut p = WebPreview::default();
+        assert!(p.start(launch(&manifest, backend.clone()), Intent::Show));
+        wait_until(&mut p, "the page to be served", |p| p.serving());
+        assert!(p.progress().is_none(), "the page is open: the window goes");
+        p.close();
+        println!("progress window: opened with the run, followed the build to its long step, closed by the developer without stopping the run, gone when the page opened");
+    }
+
+    /// Cancel: the build is told to stop and ends at its next step, its page is not written, nothing else builds until
+    /// it has ended, the window says it is cancelling until then, and the next Run goes through.
+    #[test]
+    fn cancelling_a_run_ends_its_build_at_the_next_step_and_nothing_builds_until_it_has() {
+        use crate::panels::run_progress::{Phase, Step};
+        quiet();
+        let manifest = project("progress-cancel");
+        let backend = Staged::new();
+        let mut p = WebPreview::default();
+        assert!(p.start(launch(&manifest, backend.clone()), Intent::Show));
+        wait_until(&mut p, "the build to reach its long step", |p| current_step(p) == Some(Step::Build(BuildStage::Generating)));
+
+        assert!(!p.cancel(), "this run started no Backend: there is nothing for the caller to stop");
+        assert_eq!(p.progress().map(|x| x.phase().clone()), Some(Phase::Cancelling));
+        assert!(p.building() && p.active(), "the build still writes the folders");
+        assert!(!p.start(launch(&manifest, backend.clone()), Intent::Show), "no second build while the first winds down");
+        assert!(p.take_outbox().contains(&Note::RunCancelled), "the Output panel says the run was cancelled");
+
+        backend.go.store(true, Ordering::SeqCst);
+        wait_until(&mut p, "the cancelled build to end", |p| !p.building());
+        assert!(p.progress().is_none(), "the window goes when the build has ended");
+        assert_eq!(backend.cancelled.load(Ordering::SeqCst), 1);
+        assert_eq!(backend.inner.builds.load(Ordering::SeqCst), 0, "a cancelled build writes no page");
+        assert!(!p.notes().iter().any(|n| matches!(n, Note::BuildDone { .. } | Note::BuildFailed(_) | Note::Serving { .. } | Note::Opened { .. })), "{:?}", p.notes());
+        assert!(!p.serving() && p.url().is_none());
+
+        assert!(p.start(launch(&manifest, backend.clone()), Intent::Show), "the next Run begins");
+        wait_until(&mut p, "the next Run's page", |p| p.serving());
+        assert_eq!(backend.inner.builds.load(Ordering::SeqCst), 1);
+        p.close();
+        println!("cancel: the build ended at its next step, wrote no page, blocked a second build while it wound down, and the next Run served its page");
+    }
+
+    /// A run that fails keeps its window, which says where and why, until the developer closes it.
+    #[test]
+    fn a_run_that_fails_keeps_its_window_until_it_is_closed() {
+        use crate::panels::run_progress::{Phase, State};
+        quiet();
+        let manifest = project("progress-fail");
+        let backend = Fake::new();
+        *backend.fail.lock().unwrap() = Some(WebBuildError::Failed("webforms/main-form.cfrm:1: broken on purpose".into()));
+        let mut p = WebPreview::default();
+        assert!(p.start(launch(&manifest, backend.clone()), Intent::Show));
+        wait_until(&mut p, "the failure", |p| p.progress().is_some_and(|x| matches!(x.phase(), Phase::Failed(_))));
+        let progress = p.progress().unwrap();
+        assert!(matches!(progress.phase(), Phase::Failed(Note::BuildFailed(why)) if why.contains("broken on purpose")), "{:?}", progress.phase());
+        assert!(progress.rows().iter().any(|r| r.state == State::Failed), "the step it stopped at is marked");
+        assert!(!p.active(), "nothing runs after a failure");
+        p.dismiss_progress();
+        assert!(p.progress().is_none(), "Close takes the window of a failed run away");
+    }
+
+    /// A Build has the window too (it takes as long), without the rows of the page server and the browser, and it goes
+    /// when the page is built.
+    #[test]
+    fn a_build_has_a_progress_window_without_the_browser_rows() {
+        use crate::panels::run_progress::Step;
+        quiet();
+        let manifest = project("progress-build");
+        let backend = Staged::new();
+        let mut p = WebPreview::default();
+        assert!(p.start(launch(&manifest, backend.clone()), Intent::Build));
+        let progress = p.progress().expect("the window opens with the build");
+        assert!(!progress.shows_page() && progress.rows().iter().all(|r| !matches!(r.step, Step::Serve | Step::Open | Step::Backend)));
+        backend.go.store(true, Ordering::SeqCst);
+        wait_until(&mut p, "the build to end", |p| !p.building());
+        assert!(p.progress().is_none(), "the page is built: the window goes");
+        assert!(p.notes().iter().any(|n| matches!(n, Note::BuildDone { .. })));
     }
 
     /// `POST /__prc/log` as the served Preview script sends it.
@@ -2981,7 +3251,12 @@ mod tests {
         assert!(p.awaiting_backend() && p.active() && ide.is_some());
         assert_eq!(backend.builds.load(Ordering::SeqCst), 0, "nothing is built before the Backend listens");
         assert!(matches!(&p.notes()[0], Note::BackendStarting { listen, .. } if *listen == format!("127.0.0.1:{port}")), "{:?}", p.notes());
+        // The progress window opens with the run, at the Backend, and knows that this run started it.
+        let progress = p.progress().expect("the progress window opens with the run");
+        assert!(progress.backend_started(), "this run started the Backend");
+        assert_eq!(progress.current(), Some(crate::panels::run_progress::Step::Backend));
         let events = pump_until(&mut p, &mut ide, "the page to be served", 90, |p| p.serving());
+        assert!(p.progress().is_none(), "the page is open: the window of the run goes");
         let url = format!("ws://127.0.0.1:{port}/ws");
         assert!(events.contains(&BackendEvent::Listening(url.clone())), "{events:?}");
         assert_eq!(*backend.urls.lock().unwrap(), [url.clone()], "the page is built for the address the Backend reports");
@@ -3035,9 +3310,63 @@ mod tests {
         assert_eq!(backend.urls.lock().unwrap()[1], url, "a rebuild keeps the Backend's address");
         // Stopping the Preview stops the Backend it started (the IDE's rule in `show_web_preview`).
         p.close();
-        assert!(!p.active());
+        // A rebuild that was under way is told to stop and ends at its next step: until it has, nothing else may build.
+        pump_until(&mut p, &mut ide, "the rebuild that was under way to end", 30, |p| !p.active());
         ide.take().unwrap().stop();
         assert!(devbackend::loopback_port_is_free(port), "port {port} is free again");
+    }
+
+    /// Cancel in a run that started the Backend: the Preview stops and says so to the caller, who owns the Backend and
+    /// stops it, so a cancelled Run leaves nothing it began; the progress window showed the Backend step done and the
+    /// build at its long step, with the Backend's lines under it.
+    #[test]
+    fn cancelling_a_run_that_started_the_backend_asks_the_caller_to_stop_it() {
+        use crate::panels::run_progress::{State, Step};
+        quiet();
+        let rcrun = built_rcrun();
+        let listen = free_listen();
+        let port: u16 = listen.rsplit(':').next().and_then(|p| p.parse().ok()).expect("a port");
+        let manifest = backend_project("be-cancel", &listen, "");
+        let backend = Staged::new();
+        let (mut p, mut ide) = (WebPreview::default(), None);
+        assert_eq!(p.start_with_backend(launch(&manifest, backend.clone()), Intent::Show, &mut ide, &rcrun), Some(true));
+        pump_until(&mut p, &mut ide, "the build to reach its long step", 90, |p| current_step(p) == Some(Step::Build(BuildStage::Generating)));
+        assert_eq!(state_of(&p, Step::Backend), State::Done, "the Backend listens: its step is done");
+        assert!(p.progress().unwrap().backend_started());
+
+        assert!(p.cancel(), "this run started the Backend: the caller is to stop it");
+        ide.take().expect("the IDE's Backend").stop();
+        backend.go.store(true, Ordering::SeqCst);
+        pump_until(&mut p, &mut ide, "the cancelled build to end", 30, |p| !p.building());
+        assert!(p.progress().is_none() && !p.active());
+        assert!(devbackend::loopback_port_is_free(port), "the Backend the cancelled run started is stopped: port {port} is free");
+        println!("cancel after the Backend started: the Backend row was done, the build held at its long step, Cancel asked for the Backend to be stopped, port {port} is free");
+    }
+
+    /// A run that finds the Backend already running started nothing, so Cancel leaves it running.
+    #[test]
+    fn cancelling_a_run_that_found_the_backend_running_leaves_it_running() {
+        use crate::panels::run_progress::{State, Step};
+        quiet();
+        let rcrun = built_rcrun();
+        let listen = free_listen();
+        let manifest = backend_project("be-cancel-found", &listen, "");
+        let quick = Fake::new();
+        let (mut p, mut ide) = (WebPreview::default(), None);
+        assert_eq!(p.start_with_backend(launch(&manifest, quick.clone()), Intent::Show, &mut ide, &rcrun), Some(true));
+        pump_until(&mut p, &mut ide, "the first page", 90, |p| p.serving());
+        p.close();
+
+        let held = Staged::new();
+        assert_eq!(p.start_with_backend(launch(&manifest, held.clone()), Intent::Show, &mut ide, &rcrun), Some(false), "the Backend that runs is used, not started");
+        pump_until(&mut p, &mut ide, "the build to reach its long step", 30, |p| current_step(p) == Some(Step::Build(BuildStage::Generating)));
+        assert_eq!(state_of(&p, Step::Backend), State::Reused);
+        assert!(!p.progress().unwrap().backend_started());
+        assert!(!p.cancel(), "this run started no Backend: Cancel leaves the one that was running");
+        held.go.store(true, Ordering::SeqCst);
+        pump_until(&mut p, &mut ide, "the cancelled build to end", 30, |p| !p.building());
+        assert!(ide.as_mut().is_some_and(|r| r.is_running()), "the Backend is still running");
+        ide.take().unwrap().stop();
     }
 
     /// The port of `backend.toml` is taken by another process: the Backend is **not** started and no random port is
