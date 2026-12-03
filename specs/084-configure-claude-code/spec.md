@@ -316,7 +316,8 @@ says.
 - **R47 (ubiquitous):** The server instructions shall state the rule: the
   project and the product are reached only through these tools and resources.
   When a capability has no tool, Claude Code shall report the gap with the
-  gap-report tool (R65) and stop, not work around it.
+  gap-report tool (R65) and stop, not work around it. *(Amended 2026-12-02:
+  R74 makes the one exception, so it no longer stops.)*
 - **R48 (constraint):** The rule is enforced by R45–R47 and made visible by
   R68, not by restricting Claude Code. R8 stands.
 
@@ -447,6 +448,23 @@ says.
   resource that reaches it: each menu entry, each Form Designer operation, each
   Project Settings field, each panel. A test shall fail when the list leaves
   one of them without a tool.
+
+**The fallback (operator, 2026-12-02)**
+
+- **R74 (event):** When no tool can make a change the developer asked for (none
+  exists, or the right tool refuses it or fails on it and no other tool gets
+  round that), Claude Code shall make that one change directly in the
+  project's files, so the request is not left undone, and in the same turn
+  shall write a priority gap report (R65) whose topic starts with `priority-`.
+  The report names the tool needed, or the tool that failed and its answer;
+  each file changed by hand and exactly what changed; and what the tool must be
+  able to do so the next change like it goes through the tools. The fallback
+  never applies to the project manifest or to generated code (R54): for those
+  Claude Code reports and leaves the change undone. It never lets Claude Code
+  write what the reference does not list (R8). The server instructions state
+  it as the one exception to R46 and R47. When R68 names a file the connection
+  did not write, its notice also asks for the priority report of a change made
+  by hand.
 
 ### Unchanged from spec 080
 
@@ -582,6 +600,12 @@ says.
   and names them.
 - [ ] **AC34** (R73) — The coverage test lists every menu entry, designer
   operation, Project Settings field and panel with its tool, and passes.
+- [ ] **AC35** (R74) — A test reads the server instructions, the gap-report
+  skill, the review and the R68 notice. The instructions hold the
+  `direct-edit-fallback` rule, which names `write_gap_report` and the
+  `priority-` topic and keeps the manifest and generated code out of it, and
+  name none of Claude Code's own tools (AC22 still passes). The skill and the
+  review know the `priority-` topic, and the notice asks for the report.
 
 ## 6. Constraints & steering check
 

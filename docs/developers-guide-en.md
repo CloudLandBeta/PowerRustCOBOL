@@ -83,6 +83,7 @@ See the LICENSE file in the project root for full license information.
 ## 1. What PowerRustCOBOL is, and why it exists
 
 <!-- 📷 welcome.png — the welcome screen as it appears on first launch, before any project is open. -->
+<p align="center"><img src="../assets/images/screenshots/welcome.png" alt="the welcome screen as it appears on first launch, before any project is open" width="900"></p>
 
 <p align="center"><img src="../assets/images/screenshots/welcome.png" alt="The PowerRustCOBOL AI welcome screen" width="900"></p>
 
@@ -651,6 +652,7 @@ The quote cycles randomly every 7.5 seconds (1 s fade-in, 6 s visible, 0.5 s fad
   them.
 
 <!-- 📷 project-settings-form.png — Show the left tree with the root node highlighted (hand cursor), and the main area with the two-column settings form inside its glass card (single continuous vertical resizer line, labels truncated with … before the line, all value controls aligned on the right, Save/Cancel at the bottom of the card). The card's rounded bottom border must be clearly visible above the Output panel with a gap (no… -->
+<p align="center"><img src="../assets/images/screenshots/project-settings-form.png" alt="Show the left tree with the root node highlighted (hand cursor), and the main area with the two-column settings form in…" width="900"></p>
 
 <p align="center"><img src="../assets/images/screenshots/project-settings-form.png" alt="The project tree with its root node selected and the project settings form open beside it" width="900"></p>
 
@@ -1797,10 +1799,8 @@ The tour never rearranges anything. It will scroll the project tree so the part
 it is describing is visible, but it does not expand categories, open forms, or
 change what you had on screen. When it ends you are exactly where you left off.
 
-📷 Screenshot needed — `walkthrough-step.png`. Open a project on a machine
-where the tour has not run (or clear **Help ▸ IDE Walkthrough seen**), and
-capture step 2 — the one pointing at **Forms** — so the dimmed IDE, the lit
-tree row and the balloon's tail are all visible in one frame.
+<!-- 📷 walkthrough-step.png — Open a project on a machine where the tour has not run (or clear **Help ▸ IDE Walkthrough seen**), and capture step 2 — the one pointing at **Forms** — so the dimmed IDE, the lit tree row and the balloon's tail are all visible in one frame. -->
+<p align="center"><img src="../assets/images/screenshots/walkthrough-step.png" alt="Open a project on a machine where the tour has not run (or clear Help ▸ IDE Walkthrough seen), and capture step 2 — the…" width="900"></p>
 
 ### The Task Wizard
 
@@ -15167,8 +15167,11 @@ The tools the agent has are these:
 The agent reaches your project, and the IDE, **only through these tools** —
 never through its own file, edit, search or shell tools, and never through
 another program. The servers tell it so on connecting, and the skills use
-nothing else. When no tool does what it needs, it writes a gap report
-(`write_gap_report`) instead of finding another way.
+nothing else. There is one last resort: when no tool can make a change you
+asked for, the agent makes that one change directly in the project's files, so
+your request is not left undone, and then writes a **priority gap report**
+(`write_gap_report`) about it — see *When the product cannot do it: gap
+reports* below.
 
 So the tools cover what the IDE offers you:
 
@@ -15301,6 +15304,32 @@ beyond it (a feature) — ready to send to the PowerRustCOBOL team.
 The reports appear in the project tree under **Compiler requests**, newest
 first, as soon as the agent writes one. Click a report to open it. The node is
 absent while there is none.
+
+**When the agent had to change your project by hand.** Sometimes the request
+is something PowerRustCOBOL can do, but no tool the agent has can make that
+change: the tool does not exist, or it refuses the change or fails on it. The
+agent then makes that one change directly in the project's files, so you are
+not left with half of what you asked, and writes a **priority** gap report in
+the same turn. Its file name is `<date>-priority-<topic>.md`. It names the tool
+that was missing, or the one that failed and what it answered; each file the
+agent changed by hand and exactly what changed; and what the tool must be able
+to do so that the next change like it can be made through the tools. Send these
+reports to the PowerRustCOBOL team before the others: each one is a change
+that could not yet be made through the connection.
+
+> **Note.** While the IDE is open it notices a project file that neither a tool
+> nor the IDE wrote and puts a line in the **Output** panel naming it, which
+> says that every change must go through the tools. That line also appears for
+> the last-resort change above: it is your signal to look for the priority
+> report. When the agent works through the IDE, its next answer also reminds
+> it to write that report.
+
+> **Caveat — two things the agent does not change by hand.** The project file
+> (`*.project.toml`) carries a seal, and generated code is written only by
+> the `regenerate` tool and the Build. For these the agent writes the priority report
+> and leaves the change undone, rather than corrupt the project. And the last
+> resort never lets the agent write what the reference does not list: a verb,
+> property, method or event the product lacks stays a plain gap report.
 
 > 📷 **Screenshot needed — `claude-code-settings.png`.** Help ▸ Coding Agent
 > Settings after a successful Configure: Claude Code found, the plugin up to

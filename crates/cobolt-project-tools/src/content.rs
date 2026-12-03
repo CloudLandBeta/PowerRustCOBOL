@@ -725,9 +725,28 @@ pub fn rules() -> Vec<Rule> {
              project and the IDE in step); change a form as the Form Designer does with \
              `apply_change_set`; keep the project in version control with `git`; run, debug, preview \
              and package with the run, debug and project tools; read and drive the IDE with \
-             `ide_state`, `ide_picture`, `ide_command` and `ide_widget`. When no tool does what you \
-             need, do not reach for another way: write a gap report with `write_gap_report` and tell \
-             the developer what is missing.",
+             `ide_state`, `ide_picture`, `ide_command` and `ide_widget`. When no tool can make a \
+             change the developer asked for, the `direct-edit-fallback` rule below is the only other \
+             way; use no other program.",
+        ),
+        r(
+            "direct-edit-fallback",
+            "Last resort, only for a change the tools cannot make: no tool does it, or the right tool \
+             refuses it or fails on it and no other tool gets round that. Then make that one change \
+             directly in the project's files with your own file tools, so the developer's request is \
+             not left undone, and in the same turn write a priority gap report with \
+             `write_gap_report`. Its topic starts with `priority-` (for example \
+             `priority-edit-file-line-endings`) and it names: the tool you needed, or the tool that \
+             failed and its answer word for word; each file you changed by hand and exactly what you \
+             changed; and what that tool must be able to do so that the next change like it goes \
+             through the tools. A hand edit with no report is a defect. Read the file back and run \
+             `check` after it, and tell the developer both what you changed and where the report is. \
+             Never use the fallback because it is quicker, or when a tool would do the change. Never \
+             use it for the project manifest or for generated code (`generated/` and the files \
+             `regenerate` writes): the manifest is sealed and generated code is written only by \
+             `regenerate` and the build, so for those you report and leave the change undone. It \
+             changes files only: `gap-report-not-invention` still holds, so never write a syntax, \
+             property, method, event or built-in the reference does not list.",
         ),
         r(
             "manifest-through-tools",
@@ -1347,7 +1366,8 @@ fn skills(version: &str) -> Vec<Skill> {
         Skill {
             name: "powerrustcobol-gap-report".into(),
             summary: "Write a gap report when a request needs a verb, control, property, method, \
-                      event, file feature or IDE capability the reference does not list."
+                      event, file feature or IDE capability the reference does not list, or when a \
+                      change had to be made by hand because no tool could make it."
                 .into(),
             steps: vec![
                 s("Confirm the gap: search the reference pack and call `kb_lookup` for the name. \
@@ -1359,9 +1379,15 @@ fn skills(version: &str) -> Vec<Skill> {
                      topic), with every section of the template below, in that order. The version \
                      line reads: kit and IDE {version}."
                 ),
+                s("If you changed the project by hand because no tool could make the change (the \
+                   `direct-edit-fallback` rule), start the topic with `priority-`. Under *Missing \
+                   capability* name the tool you needed, or the tool that failed and its answer word \
+                   for word; under *Workaround used* list each file you changed by hand and exactly \
+                   what you changed."),
                 s("Tell the developer what you did, what is missing, and where the report is."),
-                s("Never invent the missing syntax, property, method, event or built-in instead, and \
-                   never reach for another tool or program to get around a tool that is missing."),
+                s("Never invent the missing syntax, property, method, event or built-in instead. A \
+                   tool that is missing is the one case the `direct-edit-fallback` rule covers; use \
+                   no other program."),
             ],
             uses_tools: tools(&["kb_lookup", "check", "write_gap_report"]),
             example: None,
@@ -1379,7 +1405,9 @@ fn reviewer() -> Reviewer {
         checks: vec![
             s("Every file was read with `read_file`, `list_folder` or `search_files` and changed with \
                `write_file`, `edit_file`, `rename_file`, `remove_file`, `import_file` or \
-               `apply_change_set` — nothing went through another tool or program."),
+               `apply_change_set` — nothing went through another tool or program, except a change \
+               no tool could make: that one was made directly, and has its `priority-` gap report in \
+               `docs/compiler-requests/`."),
             s("Every control type, property, method, event and built-in the change uses is in \
                the `powerrustcobol://reference/` resources or found by `kb_lookup` — for that control. Anything else is \
                invented: reject it."),
@@ -1454,11 +1482,14 @@ fn gap_template() -> GapTemplate {
     let guidance = [
         "The developer's request, in their words.",
         "The verb, control, property, method, event, file feature or IDE capability that is \
-         missing, named precisely (e.g. `TextBox::SelectionStart`, `onDragOver` on `ListBox`).",
+         missing, named precisely (e.g. `TextBox::SelectionStart`, `onDragOver` on `ListBox`). For a \
+         change you made by hand: the tool you needed, or the tool that refused or failed and its \
+         answer word for word.",
         "What cannot be done without it, and why the supported features do not cover it.",
         "A minimal COBOL or `.cfrm` example of the wanted behaviour, as it would be written if it \
          existed.",
-        "What you did instead, if anything — or `None`.",
+        "What you did instead, if anything — or `None`. For a change made by hand: each file and \
+         exactly what you changed.",
         "The kit and IDE version (the version this project's agent brief states).",
         "`Fix` — the behaviour is COBOL-85 standard and should already work; or `Feature` — a \
          capability beyond the standard or beyond what the IDE offers today. Say why.",
@@ -1516,9 +1547,17 @@ pub(crate) mod tests {
         for id in R8_RULE_IDS {
             assert!(c.brief_rules.iter().any(|r| r.id == id), "R8 rule {id} missing from the brief");
         }
-        for id in ["product-is-off-limits", "gap-report-not-invention", "manifest-through-tools", "which-server", "unsaved-in-the-ide"] {
+        for id in ["product-is-off-limits", "gap-report-not-invention", "manifest-through-tools", "which-server", "unsaved-in-the-ide", "direct-edit-fallback"] {
             assert!(c.brief_rules.iter().any(|r| r.id == id), "rule {id} missing from the brief");
         }
+        // The fallback names the report, keeps the manifest and generated code out of it, and the
+        // gap-report skill and the reviewer know the `priority-` topic.
+        let fallback = c.brief_rules.iter().find(|r| r.id == "direct-edit-fallback").unwrap();
+        assert!(fallback.text.contains("priority-") && fallback.text.contains("write_gap_report"));
+        assert!(fallback.text.contains("manifest") && fallback.text.contains("generated code"));
+        let gap_skill = c.skills.iter().find(|s| s.name == "powerrustcobol-gap-report").unwrap();
+        assert!(gap_skill.steps.iter().any(|st| st.contains("priority-")), "the gap-report skill names the priority topic");
+        assert!(c.reviewer.checks.iter().any(|ch| ch.contains("priority-")), "the review knows the priority report");
         let all_text = serde_json::to_string(&c).unwrap();
         assert!(!all_text.contains("CALL \\\"COBOL-HTTP-GET\\\" USING WS"), "no example writes the CALL form");
 

@@ -594,7 +594,9 @@ pub fn out_of_band_notice(changed: &[String]) -> String {
     format!(
         "Notice: {} changed on disk outside the MCP connection since the last call (neither a tool nor \
          PowerRustCOBOL AI wrote it). Read it again with read_file before you change it, and make every \
-         change to the project through these tools.",
+         change to the project through these tools. If you made that change yourself because no tool \
+         could, write its priority gap report now (write_gap_report, topic starting priority-): that \
+         is how the tools learn to make it.",
         changed.join(", ")
     )
 }
@@ -734,6 +736,7 @@ mod tests {
         let notice = out_of_band_notice(&changed);
         assert!(notice.contains("forms/MAIN.cfrm, src/TOTALS.cbl"));
         assert!(notice.contains("read_file") && notice.contains("through these tools"));
+        assert!(notice.contains("write_gap_report") && notice.contains("priority-"), "it asks for the priority report of a hand edit");
     }
 
     fn temp_project(name: &str) -> PathBuf {

@@ -329,7 +329,9 @@ mod tests {
 
     /// Spec 084 AC22: no skill, and no instruction, sends Claude Code to its
     /// own file, edit, search or shell tools: every tool a skill names is one
-    /// the servers list, and the text names none of Claude Code's own.
+    /// the servers list, and the text names none of Claude Code's own. The
+    /// one exception is R74 (the `direct-edit-fallback` rule), which names
+    /// none either and always comes with a priority gap report.
     #[test]
     fn no_skill_sends_claude_to_its_own_tools() {
         let listed: Vec<String> = cobolt_project_tools::ProjectTools::<cobolt_project_tools::HeadlessHost>::tool_list()
@@ -358,7 +360,11 @@ mod tests {
         }
         let instructions = content::server_instructions("1.80.test");
         assert!(instructions.contains("write_gap_report") && instructions.contains("never through"), "the MCP-only rule is in the instructions");
-        println!("plugin bundle: every tool a skill names is served; no skill or instruction names Claude Code's own tools; the MCP-only rule is in the instructions");
+        assert!(
+            instructions.contains("direct-edit-fallback") && instructions.contains("priority-"),
+            "the only exception to the MCP-only rule, and its priority report, are in the instructions"
+        );
+        println!("plugin bundle: every tool a skill names is served; no skill or instruction names Claude Code's own tools; the MCP-only rule is in the instructions, with its one fallback and the priority report");
     }
 
     /// The written bundle passes Claude Code's own `claude plugin validate`
