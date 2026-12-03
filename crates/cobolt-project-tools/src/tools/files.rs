@@ -450,6 +450,7 @@ pub fn edit_file<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value)
         return Err(format!("'{rel}' is not a text file; replace it with write_file"));
     }
     let text = String::from_utf8(bytes).unwrap_or_default();
+    let (old, new) = match_line_endings(&text, old, new);
     let count = text.matches(old.as_str()).count();
     let all = args.get("replace_all").and_then(Value::as_bool).unwrap_or(false);
     if count == 0 {
@@ -461,6 +462,31 @@ pub fn edit_file<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value)
     let changed = if all { text.replace(old.as_str(), &new) } else { text.replacen(old.as_str(), &new, 1) };
     write_checked(host, root, &rel, changed.as_bytes())?;
     Ok(json!({ "edited": rel, "replacements": if all { count } else { 1 } }))
+}
+
+/// Text with several lines, as a coding agent copies or types it, ends its lines with LF; a file saved on Windows (a
+/// `.wcfrm`, a `.cbl`) ends them with CRLF, and the exact text is then "not in" the file. When the text as given is not
+/// there but its lines are, `old_text` is spelled with the file's own line endings, and `new_text` with them too, so
+/// the replacement leaves every line of the file ending as it did. A text that is found as given is left alone.
+fn match_line_endings(text: &str, old: String, new: String) -> (String, String) {
+    if text.contains(old.as_str()) {
+        return (old, new);
+    }
+    let file_crlf = text.contains("\r\n");
+    let spell = |s: &str| {
+        let lf = s.replace("\r\n", "\n");
+        if file_crlf {
+            lf.replace('\n', "\r\n")
+        } else {
+            lf
+        }
+    };
+    let (o, n) = (spell(&old), spell(&new));
+    if o != old && text.contains(o.as_str()) {
+        (o, n)
+    } else {
+        (old, new)
+    }
 }
 
 pub fn rename_file<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value) -> Result<Value, String> {
@@ -663,6 +689,15 @@ mod tests {
         assert!(std::fs::read_to_string(dir.join("src/TAXES.cbl")).unwrap().contains("EXIT PROGRAM."));
         assert!(edit_file(&mut host, &root, &json!({"path": "src/TAXES.cbl", "old_text": "nope", "new_text": "x"})).is_err());
         assert!(edit_file(&mut host, &root, &json!({"path": "src/TAXES.cbl", "old_text": "       ", "new_text": "x"})).unwrap_err().contains("times"));
+        // A file saved with CRLF is edited by text whose lines end with LF, and keeps its CRLF.
+        write_file(&mut host, &root, &json!({"path": "src/CRLF.cbl", "text": "       A.\r\n       B.\r\n       C.\r\n"})).unwrap();
+        let e = edit_file(&mut host, &root, &json!({"path": "src/CRLF.cbl", "old_text": "       A.\n       B.\n", "new_text": "       A2.\n       B2.\n"})).unwrap();
+        assert_eq!(e["replacements"], 1, "{e}");
+        assert_eq!(std::fs::read_to_string(dir.join("src/CRLF.cbl")).unwrap(), "       A2.\r\n       B2.\r\n       C.\r\n");
+        // ... and the other way round: CRLF text in a file saved with LF.
+        write_file(&mut host, &root, &json!({"path": "src/LF.cbl", "text": "       A.\n       B.\n"})).unwrap();
+        edit_file(&mut host, &root, &json!({"path": "src/LF.cbl", "old_text": "       A.\r\n       B.\r\n", "new_text": "       X.\r\n"})).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("src/LF.cbl")).unwrap(), "       X.\n");
         // Rename a listed form: the manifest follows, the seal is restated.
         let before = manifest(&dir);
         rename_file(&mut host, &root, &json!({"path": "forms/MAIN.cfrm", "to": "forms/HOME.cfrm"})).unwrap();

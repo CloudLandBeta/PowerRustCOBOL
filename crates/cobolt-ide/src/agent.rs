@@ -554,6 +554,17 @@ pub fn validate(cs: &AgentChangeSet, form: &Form) -> Vec<Option<String>> {
 /// an earlier operation sent elsewhere is not among them. Empty for every other
 /// operation. The apply path deletes exactly these.
 pub(crate) fn validate_planned(cs: &AgentChangeSet, form: &Form) -> (Vec<Option<String>>, Vec<Vec<String>>) {
+    validate_planned_in(cs, form, false)
+}
+
+/// [`validate_planned`] for a form of a Web or Mobile project (`web`): the two properties only such a form carries,
+/// `CssClass` and `CssStyle`, are valid on every control there, as the Properties panel offers them
+/// (`web_only_property`). A desktop form refuses them, as it always did.
+pub(crate) fn validate_planned_in(
+    cs: &AgentChangeSet,
+    form: &Form,
+    web: bool,
+) -> (Vec<Option<String>>, Vec<Vec<String>>) {
     let mut known: HashMap<String, ControlType> = form
         .controls
         .iter()
@@ -579,7 +590,7 @@ pub(crate) fn validate_planned(cs: &AgentChangeSet, form: &Form) -> (Vec<Option<
             deletions.push(Vec::new());
             continue;
         }
-        status.push(validate_op(op, &mut known, &form.name, &mut layers));
+        status.push(validate_op(op, &mut known, &form.name, &mut layers, web));
         deletions.push(layers.doomed.take().unwrap_or_default());
     }
     (status, deletions)
@@ -920,6 +931,11 @@ fn event_exists_anywhere(event: &str) -> bool {
 }
 
 pub(crate) fn op_form_free_error(op: &AgentOp) -> Option<String> {
+    op_form_free_error_in(op, false)
+}
+
+/// [`op_form_free_error`] for a Web or Mobile project (`web`): a new control may carry `CssClass` and `CssStyle`.
+pub(crate) fn op_form_free_error_in(op: &AgentOp, web: bool) -> Option<String> {
     match op {
         AgentOp::DeployControl {
             control_type,
@@ -952,7 +968,7 @@ pub(crate) fn op_form_free_error(op: &AgentOp) -> Option<String> {
             }
             // Property keys, if any, must be valid for the new control's type.
             properties.keys().find_map(|key| {
-                (!deploy_property_valid(&ct, key))
+                (!deploy_property_valid(&ct, key, web))
                     .then(|| format!("'{control_type}' has no property '{key}'."))
             })
         }
@@ -1253,6 +1269,7 @@ fn validate_op(
     known: &mut HashMap<String, ControlType>,
     form_name: &str,
     inv: &mut LayerInv,
+    web: bool,
 ) -> Option<String> {
     match op {
         AgentOp::DeployControl {
@@ -1263,7 +1280,7 @@ fn validate_op(
             parent_id,
             properties,
         } => {
-            if let Some(error) = op_form_free_error(op) {
+            if let Some(error) = op_form_free_error_in(op, web) {
                 return Some(error);
             }
             // The layer it is created in must exist (spec 091 R71).
@@ -1454,7 +1471,7 @@ fn validate_op(
             } else {
                 match known.get(&control_id.to_ascii_uppercase()) {
                     None => Some(format!("No control named '{control_id}'.")),
-                    Some(ct) if !property_valid(ct, key) => {
+                    Some(ct) if !property_valid(ct, key) && !(web && web_only_property(key)) => {
                         Some(format!("Control '{control_id}' has no property '{key}'."))
                     }
                     _ => None,
@@ -2175,11 +2192,19 @@ fn property_readable(ct: &ControlType, key: &str) -> bool {
             .any(|k| k.eq_ignore_ascii_case(key))
 }
 
-fn deploy_property_valid(ct: &ControlType, key: &str) -> bool {
+fn deploy_property_valid(ct: &ControlType, key: &str, web: bool) -> bool {
     matches!(
         key.to_ascii_lowercase().as_str(),
         "x" | "y" | "width" | "height" | "parent" | "parent_id" | "tab"
     ) || property_valid(ct, key)
+        || (web && web_only_property(key))
+}
+
+/// The properties only a Web or Mobile form carries (WASM-007 R2): a control's CSS class names and its inline CSS.
+/// A desktop form never seeds them, so `property_names_for` (the desktop list) does not list them; the Properties
+/// panel offers them on a Web or Mobile project, and so must every other way of changing a form there.
+fn web_only_property(key: &str) -> bool {
+    key.eq_ignore_ascii_case("CssClass") || key.eq_ignore_ascii_case("CssStyle")
 }
 
 // ── Default assets, scaffold & resolvers (T4) ────────────────────────────────

@@ -90,14 +90,40 @@ impl Report {
             "diagnostics": self.findings.iter().map(Finding::to_json).collect::<Vec<_>>(),
         })
     }
+
+    /// [`Report::to_json`] with only the diagnostics at least as serious as `lowest`. The counts of errors and warnings
+    /// are the whole report's; `hidden` says how many notes were left out, so a caller sees the report was cut.
+    pub fn to_json_from(&self, lowest: Severity) -> Value {
+        let rank = |s: Severity| match s {
+            Severity::Error => 0,
+            Severity::Warning => 1,
+            Severity::Info => 2,
+        };
+        let shown: Vec<Value> = self.findings.iter().filter(|f| rank(f.severity) <= rank(lowest)).map(Finding::to_json).collect();
+        let hidden = self.findings.len() - shown.len();
+        let mut v = self.to_json();
+        v["diagnostics"] = json!(shown);
+        if hidden > 0 {
+            v["hidden"] = json!(hidden);
+        }
+        v
+    }
 }
 
-pub fn run<H: ProjectHost>(host: &H, root: &ProjectRoot, path: Option<&str>) -> Result<Value, String> {
+/// `severity`: the lowest severity to list (`"error"`, `"warning"` or `"info"`); absent lists everything, as it always
+/// did. A Web project's stylesheet notes run to thousands; a caller that wants the errors asks for them alone.
+pub fn run<H: ProjectHost>(host: &H, root: &ProjectRoot, path: Option<&str>, severity: Option<&str>) -> Result<Value, String> {
+    let lowest = match severity.map(str::trim).filter(|s| !s.is_empty()).map(str::to_ascii_lowercase).as_deref() {
+        None | Some("info") => Severity::Info,
+        Some("warning") => Severity::Warning,
+        Some("error") => Severity::Error,
+        Some(other) => return Err(format!("'severity' is \"error\", \"warning\" or \"info\", not \"{other}\"")),
+    };
     let report = match path {
         None => check_project(host, root)?,
         Some(rel) => check_one(host, root, rel)?,
     };
-    Ok(report.to_json())
+    Ok(report.to_json_from(lowest))
 }
 
 /// The whole project.
@@ -456,6 +482,39 @@ mod copybook_tests {
         assert!(report.findings.is_empty(), "{:?}", report.findings);
         assert_eq!(report.sources, 0, "it is not counted as a checked program");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod severity_filter_tests {
+    use super::*;
+
+    fn report() -> Report {
+        let mut r = Report::default();
+        r.findings.push(Finding::at("a.wcfrm", Severity::Info, "stylesheet: B Bold is 1"));
+        r.findings.push(Finding::at("a.wcfrm", Severity::Info, "stylesheet: B ShadowEnabled is 1"));
+        r.findings.push(Finding::at("a.wcfrm", Severity::Warning, "a warning"));
+        r.findings.push(Finding::at("b.wcfrm", Severity::Error, "an error"));
+        r
+    }
+
+    /// `check` on a large Web project answered thousands of stylesheet notes; `severity` lists only the ones asked
+    /// for, keeps the counts of the whole report and says how many it left out. Without it nothing changes.
+    #[test]
+    fn severity_lists_only_what_is_asked_and_says_how_many_it_left_out() {
+        let r = report();
+        let all = r.to_json_from(Severity::Info);
+        assert_eq!(all, r.to_json(), "no filter is the report as it always was");
+        assert!(all.get("hidden").is_none());
+
+        let warn = r.to_json_from(Severity::Warning);
+        assert_eq!(warn["diagnostics"].as_array().unwrap().len(), 2);
+        assert_eq!(warn["hidden"], 2);
+
+        let err = r.to_json_from(Severity::Error);
+        assert_eq!(err["diagnostics"].as_array().unwrap().len(), 1);
+        assert_eq!(err["diagnostics"][0]["message"], "an error");
+        assert_eq!((err["errors"].clone(), err["warnings"].clone(), err["hidden"].clone()), (json!(1), json!(1), json!(3)), "the counts are the report's");
     }
 }
 

@@ -65,7 +65,9 @@ fn open(root: &ProjectRoot, rel: &str, window: Option<[f32; 2]>, dpr: f32, dark:
     let helper = preview::helper_path().ok_or_else(|| {
         format!(
             "a web form is drawn by the system web view through the headless helper {}, which is not installed beside \
-             this program; it cannot be drawn here (a desktop picture of a web form would not be what the browser shows)",
+             this program; it cannot be drawn here (a desktop picture of a web form would not be what the browser shows). \
+             The installed program carries it. A program built from source needs it built next to it: \
+             `cargo build --release -p cobolt-web-preview` (the same profile as the program), or PRC_WEB_PREVIEW set to its path",
             preview::HELPER_NAME
         )
     })?;

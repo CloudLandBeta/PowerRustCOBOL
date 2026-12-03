@@ -169,6 +169,15 @@ To build just the two things you run:
 cargo build --release -p cobolt-ide -p cobolt-cli
 ```
 
+A coding agent that works on a **Web or Mobile** project looks at a form through
+`render_form`, which draws it with the system's web view in a small helper
+program, `prc-web-preview`, that must sit beside the IDE. The installers put it
+there; a build from source needs it built too, in the same profile:
+
+```sh
+cargo build --release -p cobolt-web-preview
+```
+
 ## 4. Launch the IDE
 
 ```sh
@@ -204,6 +213,7 @@ cargo test -p cobolt-forms --features render
 |---|---|
 | IDE | `target/release/cobolt-ide` (`.exe` on Windows) |
 | CLI runtime / builder | `target/release/rcrun` (`.exe` on Windows) |
+| Web view helper (`render_form` of a Web or Mobile form) | `target/release/prc-web-preview` (`.exe` on Windows), built with `-p cobolt-web-preview` |
 | An application **you** build from a project | `<project>/bin/` and the project's destination folder |
 
 An application built with `rcrun build` is a single self-contained executable: it

@@ -159,12 +159,17 @@ impl<H: ProjectHost> ProjectTools<H> {
                      every form's generated program (validated in memory, nothing written), every \
                      source, every .cfrm/.cidx, the main-form designation and data-binding blockers. \
                      A form diagnostic names the .cfrm, the code site (control ▸ event) and the line \
-                     inside that handler. Read-only."
+                     inside that handler. A Web project's stylesheet notes are listed with the rest \
+                     (thousands, on a large project): `severity` \"error\" or \"warning\" lists only those and says \
+                     in `hidden` how many notes it left out. Read-only."
                         .into(),
                 ),
                 input_schema: json!({
                     "type": "object",
-                    "properties": { "path": path_arg("Optional project-relative form (.cfrm, .wcfrm or .mcfrm), .cidx or COBOL source; omit for the whole project.") },
+                    "properties": {
+                        "path": path_arg("Optional project-relative form (.cfrm, .wcfrm or .mcfrm), .cidx or COBOL source; omit for the whole project."),
+                        "severity": { "type": "string", "enum": ["error", "warning", "info"], "description": "Optional: the lowest severity to list. Absent or \"info\": every diagnostic. \"warning\": warnings and errors. \"error\": errors only. The counts are always the whole project's." }
+                    },
                     "additionalProperties": false
                 }),
                 annotations: None,
@@ -771,7 +776,7 @@ impl<H: ProjectHost> ProjectTools<H> {
                 kb::app_search(root.dir(), &q, opt_str(args, "collection").as_deref(), args.get("limit").and_then(Value::as_u64))
             }
             n if ide::is_ide_tool(n) => self.host.ide_tool(name, args),
-            "check" => check::run(&self.host, &root, opt_str(args, "path").as_deref()),
+            "check" => check::run(&self.host, &root, opt_str(args, "path").as_deref(), opt_str(args, "severity").as_deref()),
             "regenerate" => {
                 let _w = shared.write_lock.lock().unwrap_or_else(|p| p.into_inner());
                 regenerate::run(&mut self.host, &root, opt_str(args, "path").as_deref())

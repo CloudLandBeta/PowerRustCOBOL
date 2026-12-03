@@ -15100,6 +15100,10 @@ The tools the agent has are these:
 - **`check`** — the IDE's own Check: every form's code, every source, every
   `.cfrm` and `.cidx`, the main-form designation and data-binding problems. A
   form error names the form, the control ▸ event and the line in that handler.
+  A large Web project answers thousands of notes about its stylesheet along with
+  the few errors; asking for **`severity`** `error` (or `warning`) lists only
+  those, and the answer says in `hidden` how many notes it left out. The counts
+  of errors and warnings are always the whole project's.
 - **`regenerate`** — rewrites a form's (or an indexed file's) generated COBOL
   with the IDE's generator.
 - **`add_to_project`** — puts a new form, indexed file, source or asset in the
@@ -15125,7 +15129,12 @@ The tools the agent has are these:
   a running window cannot be made smaller; the answer says when it was held
   there. A form in a see-through theme (Spatial) is pictured as its window
   shows it — the theme's glass — over a dim stand-in for the desktop, so its
-  white text reads as it will on screen.
+  white text reads as it will on screen. A **Web or Mobile form** is drawn by the
+  system's own web view, through a small program that sits beside the IDE
+  (`prc-web-preview`; the installers put it there). Without it the answer says
+  so and tells you what to do: a program you built from source needs it built
+  too, with `cargo build --release -p cobolt-web-preview` in the same profile
+  as the IDE, or the variable `PRC_WEB_PREVIEW` set to its path.
 - **`run_form`** — runs a form off screen, with its real program, through a
   script: type into a control, click, wait, read a property back — and, in an
   application with a side menu, load a form into the ContentPane first. The agent
@@ -15187,10 +15196,10 @@ So the tools cover what the IDE offers you:
 
 | What you would use | The tools |
 | --- | --- |
-| Files and folders of the project | `read_file`, `list_folder`, `search_files`, `write_file`, `edit_file`, `rename_file`, `remove_file`, `import_file` — inside the project folder only; a file you hold unsaved in the IDE is refused |
+| Files and folders of the project | `read_file`, `list_folder`, `search_files`, `write_file`, `edit_file`, `rename_file`, `remove_file`, `import_file` — inside the project folder only; a file you hold unsaved in the IDE is refused. `edit_file` finds a text of several lines in a file whatever its line endings (a form saved on Windows ends its lines with CRLF) and leaves the file's line endings as they were |
 | Version control | `git` — status, diff, log, add, commit, branch, and the rest of the everyday commands |
 | What a form holds | `list_controls` — the controls of one form or of all, filtered by type, id or visibility, with the properties asked for; a long answer is cut and says how many controls it left out |
-| The Form Designer | `apply_change_set` — every designer operation, plus deleting and renaming a control, applied whole or not at all; a form open in a designer shows the change at once and **Undo** takes it back in one step |
+| The Form Designer | `apply_change_set` — every designer operation, plus deleting and renaming a control, applied whole or not at all; a form open in a designer shows the change at once and **Undo** takes it back in one step. The form's own properties (its title, size, grid, theme, background) are set with the control id `Form`. On a Web or Mobile project a control also takes its **CSS class** and **inline CSS** (`CssClass`, `CssStyle`), as the Properties pane offers them. A position and size the agent names (`X`, `Y`, `Width`, `Height`) are placed exactly as given; the form's grid tidies what you drag and what the Form Designer Agent suggests, not what a program decides |
 | The Indexed File Editor | `edit_indexed` — the record as its text view writes it, the keys by field name, the file's properties; a **Finalized** file keeps its schema unless you agree to change it, and the stored data is never deleted |
 | Project Settings and SQL Connections | `project_settings`, `set_project_settings`, `sql_connections`, `set_sql_connection`, `remove_sql_connection`, `test_sql_connection` — a password or a key goes to the IDE's secret store and is never answered back |
 | Save, package, upgrade | `save_project`, `package_project` (a Web project: the zip and the install script of section 23.11, for this computer's system or, with `target`, `runner_dir` and `fetch_runner`, for another; the answer comes at once and the steps arrive in the Output), `upgrade_project` |

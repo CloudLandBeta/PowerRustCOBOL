@@ -3298,6 +3298,10 @@ pub struct DesignerPanel {
     /// surface then puts it wherever its own conversation lives (operator,
     /// 2026-09-07: "make it ubiquitous").
     pub last_change_outcome: String,
+    /// While a coding agent's change set (the MCP `apply_change_set`) is applied: the X and Y it names are the ones it
+    /// wants, so they are NOT moved onto the grid. The grid tidies a placement a person drags and an AI model's guess
+    /// (`normalize_geometry`); a program that gives a coordinate has decided it. Off the rest of the time.
+    pub exact_geometry: bool,
     pub event_editor_width: f32,
     /// Where the event editor's code box landed last frame — the same role
     /// [`Self::cs_box_rect`] plays for the COBOL Structure window. It is what
@@ -3485,6 +3489,7 @@ impl DesignerPanel {
             event_ai_prompt_height: 0.0, // idem, for the event editor's prompt
             event_editor_height: 0.0,    // idem, for its code box
             last_change_outcome: String::new(),
+            exact_geometry: false,
             event_editor_width: 0.0,     // idem, for its width
             event_box_rect: None,
             global_ai_streaming: String::new(),
@@ -4051,7 +4056,7 @@ impl DesignerPanel {
 
     pub fn apply_agent_change_set(&mut self, cs: &crate::agent::AgentChangeSet) -> usize {
         use crate::agent::AgentOp;
-        let (mut status, deletions) = crate::agent::validate_planned(cs, &self.form);
+        let (mut status, deletions) = crate::agent::validate_planned_in(cs, &self.form, self.properties.web_project);
         // Spec 082 — the menus a `set_menu_items` rewrites are planned against the files on disk,
         // which no form-free check can see: a refusal found here is part of the verdicts below.
         let (menu_plans, menu_notes) = self.plan_menu_item_ops(cs, &mut status);
@@ -4071,8 +4076,11 @@ impl DesignerPanel {
         // does, and a coordinate the change-set repeats stays one coordinate —
         // so a column the agent aligned is still aligned once snapped. Geometry
         // does not affect validation, so `status` is still row-for-row.
-        let normalized =
-            crate::agent::normalize_geometry(cs, self.form.grid_size as i32, self.form.snap_to_grid);
+        let normalized = crate::agent::normalize_geometry(
+            cs,
+            self.form.grid_size as i32,
+            self.form.snap_to_grid && !self.exact_geometry,
+        );
         let cs = &normalized;
         let mut cmds: Vec<Cmd> = Vec::new();
         let mut reserved: HashSet<String> =
@@ -5753,13 +5761,15 @@ impl DesignerPanel {
                         i += 1;
                     }
                     let cs = crate::agent::AgentChangeSet { operations: ops, note: None };
-                    let (mut status, _) = crate::agent::validate_planned(&cs, &self.form);
+                    let (mut status, _) = crate::agent::validate_planned_in(&cs, &self.form, self.properties.web_project);
                     let _ = self.plan_menu_item_ops(&cs, &mut status);
                     if let Some((k, Some(why))) = status.iter().enumerate().find(|(_, e)| e.is_some()) {
                         refused = Some(format!("operation {} ({}) is refused: {why}", start + k, crate::agent::op_headline(&cs.operations[k])));
                         break;
                     }
+                    self.exact_geometry = true;
                     self.apply_agent_change_set(&cs);
+                    self.exact_geometry = false;
                     if !self.last_change_outcome.trim().is_empty() {
                         account.push(self.last_change_outcome.clone());
                     }
@@ -28545,5 +28555,82 @@ mod mcp_change_set_tests {
         assert_eq!(d.undo_stack.len(), undo_before + 1, "one step for the whole set");
         d.undo();
         assert_eq!(cobolt_forms::form_to_string(&d.form).unwrap(), before, "one undo takes it all back");
+    }
+
+    fn set(id: &str, key: &str, value: serde_json::Value) -> McpStep {
+        McpStep::Op(AgentOp::SetProperty { control_id: id.into(), key: key.into(), value })
+    }
+
+    /// The Properties panel offers `CssClass` and `CssStyle` on a Web or Mobile project, so a change set may set
+    /// them there (it was refused as "has no property 'CssClass'"); a desktop form still refuses them.
+    #[test]
+    fn a_web_project_change_set_sets_css_class_and_css_style_and_a_desktop_one_refuses_them() {
+        let mut web = designer();
+        web.properties.web_project = true;
+        let account = web
+            .apply_mcp_change_set(&[
+                set("A", "CssClass", serde_json::json!("eleg-btn eleg-azul")),
+                set("A", "cssstyle", serde_json::json!("letter-spacing: 1px")),
+            ])
+            .expect("a web form takes both");
+        assert!(account.contains("set_property A.CssClass: stored"), "the ledger says it: {account}");
+        let a = web.form.find_control("A").unwrap();
+        assert_eq!(a.get_prop("CssClass").map(|v| v.as_str().to_owned()).as_deref(), Some("eleg-btn eleg-azul"));
+        assert_eq!(a.get_prop("CssStyle").map(|v| v.as_str().to_owned()).as_deref(), Some("letter-spacing: 1px"));
+
+        // A new control may carry them too.
+        let mut props = serde_json::Map::new();
+        props.insert("CssClass".into(), serde_json::json!("card"));
+        web.apply_mcp_change_set(&[McpStep::Op(AgentOp::DeployControl {
+            control_type: "Panel".into(),
+            id: Some("CARD-1".into()),
+            parent_id: None,
+            parent: None,
+            properties: props,
+            layer: None,
+        })])
+        .expect("a web form deploys a control with a class");
+        let card = web.form.find_control("CARD-1").unwrap();
+        assert_eq!(card.get_prop("CssClass").map(|v| v.as_str().to_owned()).as_deref(), Some("card"));
+
+        let mut desktop = designer();
+        let err = desktop.apply_mcp_change_set(&[set("A", "CssClass", serde_json::json!("x"))]).unwrap_err();
+        assert!(err.contains("has no property 'CssClass'"), "a desktop form carries no CSS: {err}");
+        assert!(desktop.form.find_control("A").unwrap().get_prop("CssClass").is_none());
+    }
+
+    /// A coding agent that says `X` 437 gets 437. The grid tidies a placement a person drags and a model's guess
+    /// (`normalize_geometry`), and still does for the Form Designer Agent; an MCP change set is a program's decision.
+    #[test]
+    fn an_mcp_change_set_places_a_control_exactly_and_the_grid_still_tidies_the_designer_agent() {
+        let mut d = designer();
+        assert!(d.form.snap_to_grid && d.form.grid_size == 8, "the grid is on, 8 points");
+        d.apply_mcp_change_set(&[
+            set("A", "X", serde_json::json!(437)),
+            set("A", "Y", serde_json::json!(113)),
+            set("A", "Width", serde_json::json!(120)),
+            set("A", "Height", serde_json::json!(32)),
+        ])
+        .expect("applies");
+        let r = &d.form.find_control("A").unwrap().rect;
+        assert_eq!((r.x, r.y, r.w, r.h), (437, 113, 120, 32), "exactly what was asked (the form is 640 wide, so it stays inside it)");
+        assert!(d.form.snap_to_grid, "the form's grid setting is left as it was");
+        assert!(!d.exact_geometry, "the exact placement ends with the change set");
+
+        let mut agent = designer();
+        let cs = crate::agent::AgentChangeSet {
+            operations: vec![AgentOp::SetProperty { control_id: "A".into(), key: "X".into(), value: serde_json::json!(437) }],
+            note: None,
+        };
+        agent.apply_agent_change_set(&cs);
+        assert_eq!(agent.form.find_control("A").unwrap().rect.x, 440, "the Form Designer Agent's placement still goes on the grid");
+    }
+
+    /// The grid itself is a form property a change set reaches (`Form` addresses the form).
+    #[test]
+    fn a_change_set_switches_the_grid_through_the_form() {
+        let mut d = designer();
+        d.apply_mcp_change_set(&[set("Form", "SnapToGrid", serde_json::json!(false))]).expect("applies");
+        assert!(!d.form.snap_to_grid);
     }
 }

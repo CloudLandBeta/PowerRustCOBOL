@@ -72,7 +72,10 @@ pub fn tools() -> Vec<Tool> {
             "Change a form as the Form Designer does, in one step that applies whole or not at all. \
              `operations` is a list of objects, each with an `op`: create_form {name, title?, width?, height?, folder?}; \
              deploy_control {control_type, id?, parent?, properties?, layer?}; set_property {control_id, key, value} \
-             (geometry is X, Y, Width, Height); delete_control {control_id}; rename_control {control_id, new_id}; \
+             (geometry is X, Y, Width, Height, placed exactly as given: the grid does not move it; the form itself is \
+             addressed with the control_id \"Form\": Title, Width, Height, SnapToGrid, GridSize, Theme, \
+             BackgroundColor, BackgroundGradient…; on a Web or Mobile project a control also takes CssClass and \
+             CssStyle); delete_control {control_id}; rename_control {control_id, new_id}; \
              generate_event_handler {control_id, event, code}; create_procedure {name, code}; \
              set_form_structure {block, code} (working-storage, file-control, file-section, special-names, linkage); \
              add_layer {name?}; rename_layer {name, new_name}; delete_layer {name}; move_layer {name, position}; \

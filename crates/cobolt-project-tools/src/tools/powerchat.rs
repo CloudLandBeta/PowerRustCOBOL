@@ -130,7 +130,7 @@ pub fn run(host: &mut impl ProjectHost, root: &ProjectRoot, menu_label: Option<&
         }),
     };
 
-    let checked = super::check::run(host, root, None)?;
+    let checked = super::check::run(host, root, None, None)?;
     Ok(json!({
         "added": forms.len(),
         "forms": powerchat::FORMS_DIR,
