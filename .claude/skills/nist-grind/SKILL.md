@@ -63,7 +63,7 @@ becomes the default disk engine.
    should already have worked, so under GOLDEN RULE #4 it is a fix.
 8. **Never end a session with work uncommitted** (operator ruling,
    2026-08-29). Commit and push `fixes` before stopping, subject only to the
-   São Paulo push window — inside it, commit and defer the push.
+   Las Vegas push window — inside it, commit and defer the push.
 
 ---
 
@@ -245,10 +245,10 @@ git push origin fixes
 ```
 
 ⚠️ **The push window (GOLDEN RULE #1).** Never push between **09:00 and 18:00
-São Paulo, Monday–Friday**. Check first:
+Las Vegas time, Monday–Friday**. Check first:
 
 ```bash
-TZ=America/Sao_Paulo date '+%A %H:%M'
+TZ=America/Los_Angeles date '+%A %H:%M'
 ```
 
 Inside the window: **commit anyway, skip the push**, note it in the ledger, and
