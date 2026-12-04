@@ -7,9 +7,9 @@
       "sha256": "c45b4f656c0fd2be200a9df0e9ac07806b049507f6a5be35fe229b5f32dd7825"
     },
     {
-      "bytes": 3191114,
+      "bytes": 3190106,
       "path": "parts/canvas/canvas_bg.wasm",
-      "sha256": "3f7a1cc9371f2185e0dbc0a046219dc5c288667504126fd8ad8e3e1c9ceab2d9"
+      "sha256": "44b4a5c49e29010dba836c861206d2cad55e5d81119d890a077885a0aa3f1fde"
     },
     {
       "bytes": 25244,
@@ -17,9 +17,9 @@
       "sha256": "4e76bd99e7392dd110f0f81382d99997084868048882b57322bea5ddb8282c60"
     },
     {
-      "bytes": 5975504,
+      "bytes": 5974055,
       "path": "parts/graphics/graphics_bg.wasm",
-      "sha256": "9c9b9b64e40ed4cacf2f9aade05cffd8679f32b39f56548886c3e44582e54618"
+      "sha256": "a9682289b5a9c5000aa4983e923d7ceb90e669c6f89344a0ab507e576d307603"
     },
     {
       "bytes": 143445,
@@ -27,9 +27,9 @@
       "sha256": "1a74709c11159e42de8abf305d23d211ef643856308eedfae1092d63e68705e7"
     },
     {
-      "bytes": 8472818,
+      "bytes": 8470864,
       "path": "parts/graphics3d/graphics3d_bg.wasm",
-      "sha256": "4e40521398c683cfbd5aa90960c87d76a736eae14c9aea742835051f2db82cec"
+      "sha256": "fcca42c40ac2251bac4e5dcab4aed4237d0a35f90cf4bcfb5eacb4f128dd1d43"
     },
     {
       "bytes": 7985,
@@ -37,9 +37,9 @@
       "sha256": "2585e75ede88c4a08edb85882d76f07972c94362415cad19fb64745caca9f26d"
     },
     {
-      "bytes": 2218129,
+      "bytes": 2218065,
       "path": "parts/mermaid/mermaid_bg.wasm",
-      "sha256": "78b7589a9336630042052dcfa99b61bfa072f53e9ca6e91fc899b95b767e2412"
+      "sha256": "42472c06e1835084725ce7ce1580df73dd22e4797648d0a0e3ab08dcc2f33b93"
     },
     {
       "bytes": 6785,
@@ -47,29 +47,29 @@
       "sha256": "0acbcc4dbaa3dea42c3bc8e9f4228aa9110f792e8d77349f3f578b03aa42e7cf"
     },
     {
-      "bytes": 216702,
+      "bytes": 216638,
       "path": "parts/pdf/pdf_bg.wasm",
-      "sha256": "19cbeae9740d8f8d0dcad5b4c36f6444b38bc9679fff8fccf6db9621f8ce4042"
+      "sha256": "50a6b6e786d38766cb84df6ab574375a46e965a3e6ee469a8e5205e863acee0f"
     },
     {
       "bytes": 102017,
       "path": "plain/player.js",
-      "sha256": "f5f0571beb54f6018260987bc7601900c0f25a0d6656722e4051f67d2f699dae"
+      "sha256": "ff523d6048c8f0db51c327795dce5f7ab3718f01046ae0e83a7d3331d75b63be"
     },
     {
-      "bytes": 4308878,
+      "bytes": 4306370,
       "path": "plain/player_bg.wasm",
-      "sha256": "cccf12c733676109a87eb9ef5636a5e7bc329d6c1ab1eeef760c7e741f0820ab"
+      "sha256": "e6ba505ba7c47c387941f9d7254616d50ddcd6b3caa66d4b257a742039b2b87e"
     },
     {
       "bytes": 108295,
       "path": "threaded/player.js",
-      "sha256": "cf4dd8eb6c3c3750db237f80876d742a719f70554da45981382aac539e0451b1"
+      "sha256": "3f0464ebb539c075ed711e5e260087eb9fbcb6cac140cc0d2384d56798b1f25b"
     },
     {
-      "bytes": 4108358,
+      "bytes": 4106703,
       "path": "threaded/player_bg.wasm",
-      "sha256": "e8959215fcdb05aa4f8bbabae4ec9892c256bb73e94fc02d7ebd475f186a3b81"
+      "sha256": "63a7760d6f31a034755b3c83b36d1d6105c178f680e1fb1ba606a3a24d294da2"
     },
     {
       "bytes": 4556,
@@ -87,67 +87,67 @@
   ],
   "measurements": [
     {
-      "after_bindgen_bytes": 4697716,
-      "after_wasm_opt_bytes": 4308878,
-      "cargo_output_bytes": 6216937,
+      "after_bindgen_bytes": 4697417,
+      "after_wasm_opt_bytes": 4306370,
+      "cargo_output_bytes": 6216867,
       "glue_js_bytes": 102017,
-      "gzip_bytes": 1499305,
+      "gzip_bytes": 1499263,
       "opt_level": "s",
       "variant": "plain"
     },
     {
-      "after_bindgen_bytes": 4447914,
-      "after_wasm_opt_bytes": 4108358,
-      "cargo_output_bytes": 5978198,
+      "after_bindgen_bytes": 4448418,
+      "after_wasm_opt_bytes": 4106703,
+      "cargo_output_bytes": 5978927,
       "glue_js_bytes": 108295,
-      "gzip_bytes": 1473879,
+      "gzip_bytes": 1473815,
       "opt_level": "s",
       "variant": "threaded"
     }
   ],
   "parts": [
     {
-      "after_bindgen_bytes": 2392502,
-      "after_wasm_opt_bytes": 2218129,
-      "cargo_output_bytes": 2540627,
+      "after_bindgen_bytes": 2392193,
+      "after_wasm_opt_bytes": 2218065,
+      "cargo_output_bytes": 2540290,
       "glue_js_bytes": 7985,
-      "gzip_bytes": 798417,
+      "gzip_bytes": 798365,
       "name": "mermaid",
       "opt_level": "s"
     },
     {
-      "after_bindgen_bytes": 3460066,
-      "after_wasm_opt_bytes": 3191114,
-      "cargo_output_bytes": 3620778,
+      "after_bindgen_bytes": 3459058,
+      "after_wasm_opt_bytes": 3190106,
+      "cargo_output_bytes": 3619770,
       "glue_js_bytes": 19178,
-      "gzip_bytes": 1255456,
+      "gzip_bytes": 1255680,
       "name": "canvas",
       "opt_level": "s"
     },
     {
-      "after_bindgen_bytes": 6575329,
-      "after_wasm_opt_bytes": 5975504,
-      "cargo_output_bytes": 7476932,
+      "after_bindgen_bytes": 6573919,
+      "after_wasm_opt_bytes": 5974055,
+      "cargo_output_bytes": 7475524,
       "glue_js_bytes": 25244,
-      "gzip_bytes": 2376290,
+      "gzip_bytes": 2376716,
       "name": "graphics",
       "opt_level": "s"
     },
     {
-      "after_bindgen_bytes": 9329450,
-      "after_wasm_opt_bytes": 8472818,
-      "cargo_output_bytes": 10982577,
+      "after_bindgen_bytes": 9327530,
+      "after_wasm_opt_bytes": 8470864,
+      "cargo_output_bytes": 10980657,
       "glue_js_bytes": 143445,
-      "gzip_bytes": 3350206,
+      "gzip_bytes": 3350054,
       "name": "graphics3d",
       "opt_level": "s"
     },
     {
-      "after_bindgen_bytes": 237358,
-      "after_wasm_opt_bytes": 216702,
-      "cargo_output_bytes": 265663,
+      "after_bindgen_bytes": 237294,
+      "after_wasm_opt_bytes": 216638,
+      "cargo_output_bytes": 265599,
       "glue_js_bytes": 6785,
-      "gzip_bytes": 100653,
+      "gzip_bytes": 100600,
       "name": "pdf",
       "opt_level": "s"
     }
@@ -160,7 +160,7 @@
     "strip": true,
     "wasm_opt": "-Os"
   },
-  "source_hash": "2dd5348cc8375f3d9aceb5f8de2e2379f4bb055301bfa3edd7481074fbfa0ee1",
+  "source_hash": "75bec546fc53c844209f9fff99812bbd150b209f72de820831f10aba3c285340",
   "tools": {
     "nightly": "nightly-2026-10-22",
     "rustc_nightly": "rustc 1.101.0-nightly (1a2c4797e 2026-10-21)",

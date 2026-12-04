@@ -133,7 +133,10 @@ pub fn show_popup(dialog: &Element) {
     if show.call0(dj).is_err() {
         return;
     }
-    if let Ok(Some(day)) = dialog.query_selector("[aria-pressed=true]:not(:disabled), [aria-current=date]:not(:disabled)") {
+    // Two questions, not one selector list: a list answers the first match in the grid, so today (earlier in the month)
+    // took the focus from the day the field holds.
+    let find = |selector: &str| dialog.query_selector(selector).ok().flatten();
+    if let Some(day) = find("[aria-pressed=true]:not(:disabled)").or_else(|| find("[aria-current=date]:not(:disabled)")) {
         focus(&day);
     }
     let (Some(win), Some(owner)) = (web_sys::window(), dialog.parent_element()) else { return };
