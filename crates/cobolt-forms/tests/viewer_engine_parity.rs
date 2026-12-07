@@ -21,6 +21,8 @@
 //! shape count: two paints can emit the same number of rectangles and put
 //! them in different places in different colours.
 
+#![cfg(feature = "render")]
+
 use cobolt_forms::model::{Control, ControlType, PropValue, Rect as MRect};
 use cobolt_forms::render::{render_form, Backdrop, FormState, RenderInput, RenderMode};
 use egui::{Color32, Pos2, Rect, Vec2};

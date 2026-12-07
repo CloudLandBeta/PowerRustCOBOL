@@ -72,6 +72,7 @@ fn a_theme_reset_can_always_put_every_property_back() {
     }
 }
 
+#[cfg(feature = "render")]
 #[test]
 fn the_new_seeds_are_what_the_renderer_already_assumed() {
     // A seed added to close the gap must change nothing on screen: it is the

@@ -550,6 +550,7 @@ slice = [16, 16, 16, 16]
     ///
     /// Two properties tell a tile from a mock-up without looking at pixels: a
     /// tile is small, and its slice insets fit inside it. A mock-up fails both.
+    #[cfg(feature = "render")]
     #[test]
     fn no_shipped_pack_skins_a_control_with_a_design_reference() {
         let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

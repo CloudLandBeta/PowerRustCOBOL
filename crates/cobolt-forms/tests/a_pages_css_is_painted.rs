@@ -10,6 +10,8 @@
 //! the gradient header, the table's header colour, the white heading and the
 //! card's white box must be among the shapes, not just in the model.
 
+#![cfg(feature = "render")]
+
 use cobolt_forms::containers::ActiveTabs;
 use cobolt_forms::model::Rect as MRect;
 use cobolt_forms::render::{DesignedState, RenderInput, RenderMode};

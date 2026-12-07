@@ -15,6 +15,8 @@
 //! COUNT proves nothing. Every assertion here compares the button well's
 //! **colour** between pointer states, at the rect the painter itself reported.
 
+#![cfg(feature = "render")]
+
 use cobolt_forms::model::{Control, ControlType, PropValue};
 use cobolt_forms::paint::{draw_snackbar, SnackPointer};
 use cobolt_forms::snackbar::mint;

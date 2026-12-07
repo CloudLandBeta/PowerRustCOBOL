@@ -78,6 +78,7 @@ fn a_form_switched_away_from_spatial_keeps_nothing_of_it_but_the_developers_own(
 /// see-through in its colours, so nothing fades what is inside it. It used to
 /// be `Transparency` 30 on the card, which a Panel passes on to its contents —
 /// a white bulb in a card came out `#C1C1C1` (operator, 2026-10-04).
+#[cfg(feature = "render")]
 #[test]
 fn what_a_spatial_card_holds_is_drawn_at_full_strength() {
     let mut card = Control::new("CARD", ControlType::Panel, 0, 0);

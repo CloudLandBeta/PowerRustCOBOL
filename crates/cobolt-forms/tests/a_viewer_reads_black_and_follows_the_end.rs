@@ -19,6 +19,8 @@
 //! Three and four were written as a pure model at T24/T25, unit-tested, and
 //! then called by nobody.
 
+#![cfg(feature = "render")]
+
 use cobolt_forms::containers::ActiveTabs;
 use cobolt_forms::model::{Control, ControlType, PropValue, Rect as MRect};
 use cobolt_forms::render::{FormState, RenderInput, RenderMode};

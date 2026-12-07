@@ -11,6 +11,8 @@
 //! circle centres its column, a short tag is never squeezed to one letter per
 //! line, and a big figure's unitless line-height is its own.
 
+#![cfg(feature = "render")]
+
 use cobolt_forms::containers::ActiveTabs;
 use cobolt_forms::model::Rect as MRect;
 use cobolt_forms::render::{DesignedState, RenderInput, RenderMode};

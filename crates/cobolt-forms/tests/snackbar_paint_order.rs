@@ -13,6 +13,8 @@
 //! wrong order or the wrong colour, so the assertions here compare **colours and
 //! positions**, never a tally.
 
+#![cfg(feature = "render")]
+
 use cobolt_forms::model::{Control, ControlType, PropValue};
 use cobolt_forms::paint::draw_snackbar;
 use cobolt_forms::snackbar::mint;

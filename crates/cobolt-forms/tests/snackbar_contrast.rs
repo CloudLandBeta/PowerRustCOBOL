@@ -15,6 +15,8 @@
 //! developer did not choose is kept readable on whatever background is in
 //! effect. Colours the developer did choose are left alone.
 
+#![cfg(feature = "render")]
+
 use cobolt_forms::model::{Control, ControlType, PropValue};
 use cobolt_forms::paint::{contrast_ratio, parse_color, readable_ink_on};
 use cobolt_forms::snackbar::{mint, SnackVisual};

@@ -9,6 +9,8 @@
 //! background comes from a rule shows that colour at full strength, on the canvas and on the running
 //! form alike; the same Panel with the colour as a property is still faded.
 
+#![cfg(feature = "render")]
+
 use cobolt_forms::containers::ActiveTabs;
 use cobolt_forms::css_effective::{CssFinal, FinalColors};
 use cobolt_forms::model::Rect as MRect;

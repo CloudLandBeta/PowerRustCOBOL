@@ -10,6 +10,8 @@
 //! 40 px circle BESIDE its text, centred on it, and a three-column grid puts
 //! three cards side by side on one line.
 
+#![cfg(feature = "render")]
+
 use cobolt_forms::containers::ActiveTabs;
 use cobolt_forms::model::Rect as MRect;
 use cobolt_forms::render::{DesignedState, RenderInput, RenderMode};

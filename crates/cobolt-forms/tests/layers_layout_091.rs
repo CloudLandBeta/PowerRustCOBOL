@@ -8,6 +8,7 @@
 
 use std::collections::BTreeMap;
 
+#[cfg(feature = "render")]
 use cobolt_forms::layout::apply::{laid_out_controls, LAID_OUT};
 use cobolt_forms::layout::{solve, window_min_size, LayoutInput, LayoutOutput};
 use cobolt_forms::model::{Control, ControlType, PropValue, Rect};
@@ -80,6 +81,7 @@ fn a_layer_does_not_change_where_the_base_is_laid_out_091() {
     eprintln!("\n  base T/F/B at 1000x700: {:?} {:?} {:?}", alone.rects["T"], alone.rects["F"], alone.rects["B"]);
 }
 
+#[cfg(feature = "render")]
 #[test]
 fn a_control_in_a_layer_is_laid_out_nowhere_091() {
     let mut with = base();
@@ -136,6 +138,7 @@ fn a_layer_never_raises_the_form_s_smallest_size_091() {
     assert!(raised.0 > 2500.0 && raised.0 > alone.0, "the negative control: {raised:?} against {alone:?}");
 }
 
+#[cfg(feature = "render")]
 #[test]
 fn a_control_naming_an_undefined_layer_keeps_its_designed_rectangle_091() {
     // Drawn with the base (R40), but never docked into a layout it was not
@@ -150,6 +153,7 @@ fn a_control_naming_an_undefined_layer_keeps_its_designed_rectangle_091() {
     assert_eq!(o.rects["F"], run(&base(), (1000.0, 700.0)).rects["F"]);
 }
 
+#[cfg(feature = "render")]
 #[test]
 fn a_form_with_no_layer_is_laid_out_exactly_as_before_091() {
     // The base alone, and the base with controls whose `layer` is the base's own

@@ -13,6 +13,8 @@
 //! readable on the well it lands on, and a colour the developer chose must be
 //! left exactly alone.
 
+#![cfg(feature = "render")]
+
 use cobolt_forms::model::{Control, ControlType};
 use cobolt_forms::paint::{contrast_ratio, readable_ink_on};
 use egui::Color32;

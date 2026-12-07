@@ -121,3 +121,12 @@ render = ["pdf-reader", "mermaid", "dep:egui", "dep:fontdb", "dep:skrifa", "dep:
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 pretty_assertions = { workspace = true }
 tempfile = "3"
+
+# These two draw pictures with `image` and `resvg`, which only `render` brings.
+[[example]]
+name = "gen_reference_theme"
+required-features = ["render"]
+
+[[example]]
+name = "icon_png_sheet"
+required-features = ["render"]

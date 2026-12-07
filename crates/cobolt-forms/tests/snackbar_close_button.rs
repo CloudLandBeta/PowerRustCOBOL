@@ -20,6 +20,8 @@
 //! proves nothing. Every assertion is against the rect the painter itself
 //! reported.
 
+#![cfg(feature = "render")]
+
 use cobolt_forms::model::{Control, ControlType, PropValue};
 use cobolt_forms::paint::{draw_snackbar, SnackHit, SnackPointer, SnackbarPaint};
 use cobolt_forms::snackbar::{mint, SnackVisual};

@@ -14,6 +14,8 @@
 //! Measured: a `max-width: N%` box, and the page of every shipped template,
 //! painted in a narrow and a wide Viewer.
 
+#![cfg(feature = "render")]
+
 use cobolt_forms::containers::ActiveTabs;
 use cobolt_forms::model::Rect as MRect;
 use cobolt_forms::render::{DesignedState, RenderInput, RenderMode};

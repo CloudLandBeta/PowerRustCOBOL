@@ -9,6 +9,8 @@
 //! supported" above it (operator, 2026-09-28). Not being Mermaid at all, it
 //! is painted as the text it is — every line, no refusal.
 
+#![cfg(feature = "render")]
+
 use cobolt_forms::containers::ActiveTabs;
 use cobolt_forms::model::Rect as MRect;
 use cobolt_forms::render::{DesignedState, RenderInput, RenderMode};

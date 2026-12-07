@@ -21,6 +21,8 @@
 //! number of rectangles and put them in different places in different colours),
 //! so every comparison here is over positions AND fills.
 
+#![cfg(feature = "render")]
+
 use cobolt_forms::model::{Control, ControlType, PropValue};
 use cobolt_forms::paint::draw_snackbar;
 use cobolt_forms::snackbar::{mint, SnackVisual};

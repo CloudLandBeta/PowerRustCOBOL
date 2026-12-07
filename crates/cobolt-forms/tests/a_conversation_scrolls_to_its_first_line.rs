@@ -9,6 +9,8 @@
 //! answer"). One agent answer taller than the pane — a heading, a table, a
 //! list — and the wheel must reach its top, then come back to its end.
 
+#![cfg(feature = "render")]
+
 use cobolt_forms::containers::ActiveTabs;
 use cobolt_forms::model::Rect as MRect;
 use cobolt_forms::render::{DesignedState, RenderInput, RenderMode};

@@ -11938,6 +11938,7 @@ mod tests {
     /// The Label ink each register seeds must actually be legible on the form
     /// ground that register paints. Asserting the hex alone would pass on a
     /// value that is simply the wrong pole for the surface.
+    #[cfg(feature = "render")]
     #[test]
     fn each_registers_label_ink_is_legible_on_its_own_form_ground() {
         for (style, form_bg, ink) in [
@@ -11968,6 +11969,7 @@ mod tests {
     /// is the property the whole high-contrast story rests on: it is what makes
     /// the ink resolve against the FORM's backdrop rather than against a card
     /// the Label is no longer painting.
+    #[cfg(feature = "render")]
     #[test]
     fn a_neumorphic_label_background_is_seen_as_absent_downstream() {
         let mut label = Control::new("L", ControlType::Label, 0, 0);
@@ -13653,6 +13655,7 @@ mod default_legibility_tests {
     /// wallpaper and blank launched over the IDE, flipping between "works" and
     /// "broken" with no code change — and looking for all the world like the
     /// COBOL failing to set the value.
+    #[cfg(feature = "render")]
     #[test]
     fn a_new_form_and_a_new_label_are_legible_together() {
         let bg = crate::paint::parse_color(DEFAULT_FORM_BACKGROUND_COLOR);

@@ -1234,9 +1234,12 @@ mod tests {
     }
 
     // ── The canvas and Run Form agree (T8, R25, R26) ──────────────────────────
+    // Laid out by `layout::apply` against `render::FormState`, so these need `render`.
 
     /// What Run Form's host does with a control: every property stringified and merged.
+    #[cfg(feature = "render")]
     struct Stringified;
+    #[cfg(feature = "render")]
     impl crate::render::FormState for Stringified {
         fn live(&self, base: &Control) -> Control {
             let props: HashMap<String, String> = base.properties.iter().map(|(k, v)| (k.clone(), v.to_xml_string())).collect();
@@ -1245,6 +1248,7 @@ mod tests {
     }
 
     /// Every control's rectangle as laid out for a 400 × 200 surface.
+    #[cfg(feature = "render")]
     fn laid(controls: &[Control], state: &dyn crate::render::FormState) -> HashMap<String, (f32, f32, f32, f32)> {
         let bag = std::collections::BTreeMap::new();
         let spec = crate::layout::apply::FormSpec {
@@ -1261,6 +1265,7 @@ mod tests {
     }
 
     /// The form as the designer holds it and as Run Form reads the saved file.
+    #[cfg(feature = "render")]
     fn both_ways(controls: &[Control]) -> (HashMap<String, (f32, f32, f32, f32)>, HashMap<String, (f32, f32, f32, f32)>) {
         let mut form = crate::model::Form::new("F", "F", 400, 200);
         form.responsive = true;
@@ -1273,6 +1278,7 @@ mod tests {
     /// AC14 / R26 — after each operation, the layout of the form as the designer holds it
     /// and the layout of what is saved, as Run Form reads it, give every control the same
     /// rectangle: an edit writes properties, and the one engine places them.
+    #[cfg(feature = "render")]
     #[test]
     fn the_canvas_and_run_form_place_an_edited_grid_the_same() {
         let base = || grid("1fr 2fr 1fr", "1fr 1fr", &[("A", [1, 1, 0, 0]), ("B", [2, 1, 2, 0]), ("C", [1, 2, 0, 0]), ("D", [0, 0, 0, 0])]);
