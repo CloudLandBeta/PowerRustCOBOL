@@ -234,6 +234,8 @@ pub struct Production {
     pub server_name: String,
     /// The names the Backend reads as `env:NAME`.
     pub required_secrets: Vec<String>,
+    /// `[auth] own_sessions = true`: the application checks its own sessions and the Backend accepts no token (spec 121).
+    pub own_sessions: bool,
 }
 
 struct BackendUrl {
@@ -376,9 +378,10 @@ pub fn production_config(source: &str, label: &str, backend_url: &str) -> Result
     }
     if doc.get("auth").is_none() && doc.get("identity").is_none() {
         return Err(format!(
-            "{label} has neither [auth] (issuer and audiences of the tokens the Backend accepts) nor [identity] (its own sign-in). A Backend that anyone may call is not installed: set one of them in {label}"
+            "{label} has neither [auth] (issuer and audiences of the tokens the Backend accepts) nor [identity] (its own sign-in). A Backend that anyone may call is not installed: set one of them in {label} — or, when the application signs its users in itself and every program in backend/exports.toml is public and checks the session, say so with [auth] own_sessions = true"
         ));
     }
+    let own_sessions = doc.get("auth").and_then(|a| a.get("own_sessions")).and_then(Item::as_bool).unwrap_or(false);
 
     let origin = url.origin();
     if doc.get("server").and_then(Item::as_table_like).is_none() {
@@ -404,6 +407,7 @@ pub fn production_config(source: &str, label: &str, backend_url: &str) -> Result
         origin,
         server_name: url.host.clone(),
         required_secrets,
+        own_sessions,
     })
 }
 
@@ -673,6 +677,33 @@ struct Checked {
     production: Option<Production>,
 }
 
+/// Spec 121: with `[auth] own_sessions = true` no token is accepted, so a program of `exports.toml` that is not `public`
+/// could never be called. The text of `exports.toml` in; the refusal names each such program.
+pub fn own_sessions_check(exports: &str) -> Result<(), String> {
+    let doc: toml::Table = exports.parse().map_err(|e| format!("backend/exports.toml is not valid TOML: {e}"))?;
+    let closed: Vec<String> = doc
+        .get("export")
+        .and_then(|e| e.as_array())
+        .map(|list| {
+            list.iter()
+                .filter(|e| !e.get("public").and_then(|p| p.as_bool()).unwrap_or(false))
+                .map(|e| e.get("program").and_then(|p| p.as_str()).unwrap_or("?").to_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    if closed.is_empty() {
+        return Ok(());
+    }
+    let one = closed.len() == 1;
+    Err(format!(
+        "backend/backend.toml says [auth] own_sessions = true (the application checks its own sessions, and the Backend accepts no token), but {} in backend/exports.toml {} not public: {} could never be called. Mark {} public = true, or name a token issuer in [auth] instead",
+        closed.join(", "),
+        if one { "is" } else { "are" },
+        if one { "it" } else { "they" },
+        if one { "it" } else { "each" },
+    ))
+}
+
 /// Step Check: the settings, before anything is built or written.
 fn check_project(manifest: &Path) -> Result<Checked, PackageError> {
     let mut request = WebBuildRequest::from_manifest(manifest).map_err(PackageError::Refused)?;
@@ -688,7 +719,13 @@ fn check_project(manifest: &Path) -> Result<Checked, PackageError> {
         // Spec 119: the package names no server. The page and the Backend's settings carry a stand-in host that the
         // installer replaces with the server's name or IP address; the project's own `backend_url` is for development.
         request.web.backend_url = format!("wss://{}/ws", cobolt_web_bundle::install::SERVER_PLACEHOLDER);
-        Some(production_config(&source, "backend/backend.toml", &request.web.backend_url).map_err(PackageError::Refused)?)
+        let production = production_config(&source, "backend/backend.toml", &request.web.backend_url).map_err(PackageError::Refused)?;
+        if production.own_sessions {
+            // Spec 121: said before anything is built; the Backend's own `--check` (Prove) says it again.
+            let exports = std::fs::read_to_string(backend_dir.join("exports.toml")).map_err(|e| PackageError::Refused(format!("backend/exports.toml cannot be read: {e}")))?;
+            own_sessions_check(&exports).map_err(PackageError::Refused)?;
+        }
+        Some(production)
     } else {
         None
     };
@@ -1101,6 +1138,7 @@ pub fn package_web_all_with(
         missing: missing.clone(),
         wss: production.is_some_and(|p| p.uses_wss),
         secrets: &secrets,
+        own_sessions: production.is_some_and(|p| p.own_sessions),
     });
     let readme_stage = stage.join("README.txt");
     if let Err(e) = std::fs::write(&readme_stage, readme_text) {
@@ -1206,6 +1244,26 @@ mod tests {
             assert!(e.contains(expect), "{what}: {e}");
         }
         println!("production settings: {} refusals, each names its setting", cases.len());
+    }
+
+    /// Spec 121: `[auth] own_sessions = true` is a choice of its own; it is installed only when every export is public.
+    #[test]
+    fn own_sessions_is_accepted_and_every_export_must_be_public() {
+        let own = "[server]\nlisten = \"127.0.0.1:8443\"\n\n[auth]\nown_sessions = true\n";
+        let p = production_config(own, "backend/backend.toml", "wss://oficina.example.com/ws").unwrap_or_else(|e| panic!("{e}"));
+        assert!(p.own_sessions && p.text.contains("own_sessions = true"), "{}", p.text);
+        assert!(!production_config(GOOD, "x", "wss://oficina.example.com/ws").unwrap().own_sessions, "an issuer is not own sessions");
+        let none = production_config("[server]\nlisten = \"127.0.0.1:8443\"\n", "backend/backend.toml", "wss://o.example.com/ws").unwrap_err();
+        assert!(none.contains("[auth] own_sessions = true"), "the refusal names the third choice: {none}");
+        let all_public = "[contract]\nversion = \"1.0.0\"\n\n[[export]]\nprogram = \"HEALTH\"\npublic = true\n\n[[export]]\nprogram = \"CNDLOGIN\"\npublic = true\n";
+        assert_eq!(own_sessions_check(all_public), Ok(()));
+        let one = own_sessions_check(&format!("{all_public}\n[[export]]\nprogram = \"CNDMENU\"\n")).unwrap_err();
+        assert!(one.contains("CNDMENU in backend/exports.toml is not public"), "{one}");
+        let two = own_sessions_check(&format!("{all_public}\n[[export]]\nprogram = \"A\"\npublic = false\n\n[[export]]\nprogram = \"B\"\n")).unwrap_err();
+        assert!(two.contains("A, B in backend/exports.toml are not public"), "{two}");
+        // A file with CRLF line ends in part, as cnd-prc-project's, reads the same.
+        assert_eq!(own_sessions_check(&all_public.replace("CNDLOGIN\"\npublic", "CNDLOGIN\"\r\npublic")), Ok(()));
+        println!("own_sessions: accepted, named in the refusal, 1 and 2 closed exports named, CRLF read");
     }
 
     /// A project folder with a bundle, a Backend, data and a knowledge base, built by hand.

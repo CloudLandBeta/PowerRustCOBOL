@@ -19906,7 +19906,11 @@ one package installs on any server.
 **What the Check refuses.** A package is for a server, so the Check stops, naming the setting,
 when the Backend's `[server] listen` is not a loopback address with a port, when the settings
 carry a `[tls]` table (nginx ends TLS in front of the Backend), or when neither `[auth]` nor
-`[identity]` is set. Every other
+`[identity]` is set. An application that signs its users in itself — its sign-in program checks
+the user and the password and opens a session, and every other program checks that session —
+says so with `[auth] own_sessions = true`; the Check then requires every program of
+`backend/exports.toml` to be `public = true` and names any that is not, and the package's
+`README.txt` tells whoever installs it that the application protects itself. Every other
 rule of a release Build is the Backend's own: the **Prove** step runs it with `--check` on the
 production settings, with harmless values for the secrets, and shows its refusal.
 
@@ -20606,6 +20610,21 @@ has each of these settings as a commented line in its own place (`allowed_origin
 one `[server]`, `[auth]` with its keys on their own lines), so removing the `#` is enough: a
 file may hold a section only once, and a second `[server]` stops the Backend and Package Project
 with *duplicate key `server`*.
+
+**An application that checks its own sessions.** When the application signs its users in
+itself — a sign-in program that checks the user and the password in the application's own
+database and hands back a session key, and every other program that answers only to a valid
+key — it needs no token issuer. Say so in `backend.toml`:
+
+```toml
+[auth]
+own_sessions = true
+```
+
+The Backend then accepts no token: it starts with no `issuer`, refuses `own_sessions` together
+with an `issuer` or `[identity]`, and refuses to start when a program of `exports.toml` is not
+`public = true` (with no token it could never be called), naming each one. Every program then
+checks the session itself; a program that forgets to is open to anyone who reaches the Backend.
 
 The built executable takes these arguments, which the install script of section 23.11 passes
 for you when it makes the Backend a service:

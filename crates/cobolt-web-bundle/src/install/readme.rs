@@ -41,6 +41,9 @@ pub struct Readme<'a> {
     pub wss: bool,
     /// The secrets the Backend reads; the installer asks for each.
     pub secrets: &'a [String],
+    /// The Backend's `[auth] own_sessions = true`: the application signs its users in itself and the Backend accepts
+    /// no outside sign-in (spec 121). The README says so, so whoever installs it knows where the protection is.
+    pub own_sessions: bool,
 }
 
 type Row = (&'static str, [&'static str; 6]);
@@ -282,6 +285,18 @@ const TEXT: &[Row] = &[
         ],
     ),
     ("missing_failed", ["{}: not made. {}", "{}: no se creó. {}", "{}: não foi criado. {}", "{}: 作成できませんでした。{}", "{}：未能生成。{}", "{} : non créé. {}"]),
+    ("h_signin", ["SIGNING IN", "INICIO DE SESIÓN", "LOGIN", "サインイン", "登录", "CONNEXION"]),
+    (
+        "own_sessions",
+        [
+            "This application signs its users in itself: its sign-in program checks the user and the password and opens a session, and every other program of its Backend answers only to a valid session. The Backend accepts no sign-in from an outside provider ([auth] own_sessions = true in backend.toml).",
+            "Esta aplicación identifica a sus usuarios ella misma: su programa de inicio de sesión comprueba el usuario y la contraseña y abre una sesión, y los demás programas de su Backend solo responden a una sesión válida. El Backend no acepta inicios de sesión de un proveedor externo ([auth] own_sessions = true en backend.toml).",
+            "Esta aplicação faz o login dos usuários ela mesma: o programa de login confere o usuário e a senha e abre uma sessão, e os demais programas do Backend só respondem a uma sessão válida. O Backend não aceita login de um provedor externo ([auth] own_sessions = true no backend.toml).",
+            "このアプリケーションはユーザーのサインインを自分で行います。サインイン用のプログラムがユーザーとパスワードを確認してセッションを開き、Backend のほかのプログラムは有効なセッションにだけ応答します。Backend は外部プロバイダーのサインインを受け付けません（backend.toml の [auth] own_sessions = true）。",
+            "此应用自行完成用户登录：其登录程序核对用户名和密码并打开会话，后端的其他程序只响应有效的会话。后端不接受外部提供方的登录（backend.toml 中的 [auth] own_sessions = true）。",
+            "Cette application connecte elle-même ses utilisateurs : son programme de connexion vérifie l'utilisateur et le mot de passe et ouvre une session, et les autres programmes de son Backend ne répondent qu'à une session valide. Le Backend n'accepte aucune connexion d'un fournisseur externe ([auth] own_sessions = true dans backend.toml).",
+        ],
+    ),
     ("h_trouble", ["IF SOMETHING GOES WRONG", "SI ALGO FALLA", "SE ALGO DER ERRADO", "うまくいかないとき", "出现问题时", "EN CAS DE PROBLÈME"]),
     (
         "trouble",
@@ -410,6 +425,11 @@ pub fn readme(r: &Readme) -> String {
         }
     }
 
+    if r.own_sessions {
+        heading(&mut out, "h_signin");
+        out.push(t("own_sessions", l).to_owned());
+    }
+
     heading(&mut out, "h_trouble");
     out.push(t("trouble", l).to_owned());
     out.push(String::new());
@@ -464,6 +484,7 @@ mod tests {
                 ],
                 wss: true,
                 secrets: &secrets,
+                own_sessions: lang == Lang::Pt,
             };
             let text = readme(&r);
             for must in [
@@ -489,6 +510,9 @@ mod tests {
                 checks += 1;
             }
             assert!(!text.contains("{}") && !text.contains("powershell"), "{lang:?}: no slot left, no Windows command without a Windows folder");
+            // Spec 121: the sign-in section only when the application checks its own sessions.
+            assert_eq!(text.contains(t("own_sessions", lang)) && text.contains(t("h_signin", lang)), lang == Lang::Pt, "{lang:?}: the sign-in section");
+            assert!(t("own_sessions", lang).contains("own_sessions = true"), "{lang:?}: names the setting");
             assert!(text.contains("\r\n") && !text.replace("\r\n", "").contains('\n'), "{lang:?}: CRLF line ends only");
             assert_eq!(text.matches("sudo bash ./PowerOficina-install.sh").count(), 1, "{lang:?}: the macOS and Linux command is said once");
             checks += 3;
@@ -503,6 +527,7 @@ mod tests {
             missing: vec![],
             wss: false,
             secrets: &[],
+            own_sessions: false,
         };
         let text = readme(&site);
         for must in ["windows/", "PowerOficina-install.cmd", "powershell -ExecutionPolicy Bypass -File .\\PowerOficina-install.ps1 -NginxDir <nginx-folder> -InstallDir DIR -ServerName NAME\r\n", "any processor"] {

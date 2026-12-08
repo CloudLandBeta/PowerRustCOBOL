@@ -250,6 +250,13 @@ pub(crate) fn run(a: &Args, load: &Loader<'_>, out: &Out, sink: Arc<dyn LogSink>
             return 2;
         }
     };
+    let closed = resolved.own_sessions_refusals(&backend.interface.programs);
+    if !closed.is_empty() {
+        for e in closed {
+            out.line(&format!("error: {e}"));
+        }
+        return 2;
+    }
     if a.check {
         println!("configuration ok: contract {} on {} ({} exported program(s))", backend.interface.contract, resolved.listen, backend.interface.programs.len());
         return 0;

@@ -120,6 +120,10 @@ pub struct AuthSection {
     pub jwks_min_refresh_seconds: Option<u64>,
     /// Claims that hold the caller's roles/groups, as dotted paths (`realm_access.roles`).
     pub roles_claims: Vec<String>,
+    /// The application checks its own sessions (its sign-in program opens one, every other program
+    /// checks it): the Backend accepts no token, so it has no issuer, and every exported program
+    /// must be `public` (spec 121). Never with `issuer` or `[identity]`.
+    pub own_sessions: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -684,6 +688,9 @@ pub struct Resolved {
     /// `[auth]` is to be filled from the provider's metadata at start ([`Resolved::discover`]): the
     /// configuration has `[identity]` and no `[auth] issuer` (WASM-009 D3, C7).
     pub auth_from_identity: bool,
+    /// `[auth] own_sessions = true`: the application checks its own sessions and no token is accepted;
+    /// [`Resolved::own_sessions_refusals`] holds every exported program to `public` (spec 121).
+    pub own_sessions: bool,
     /// The provider's metadata, read at start ([`Resolved::discover`]) when `[auth]` is left to
     /// `[identity]` or the adapter needs the provider's endpoints (Keycloak, Entra).
     pub discovery: Option<Discovery>,
@@ -904,8 +911,16 @@ impl ServerConfig {
         // `[identity]` without `[auth] issuer`: the issuer and its keys come from the provider's
         // metadata at start (WASM-009 D3); an explicit `[auth]` wins.
         let auth_from_identity = self.identity.is_some() && self.auth.issuer.is_empty();
-        if self.auth.issuer.is_empty() && self.unsafe_dev_token_secret.is_none() && !auth_from_identity {
-            errs.push("auth.issuer is empty: with no issuer no token can be accepted, and only programs declared public would answer".to_string());
+        if self.auth.own_sessions {
+            // Spec 121: the application signs its users in itself; no token is accepted.
+            if !self.auth.issuer.is_empty() {
+                errs.push("auth.own_sessions = true and auth.issuer are both set: an application that checks its own sessions accepts no token; remove one of them".to_string());
+            }
+            if self.identity.is_some() {
+                errs.push("auth.own_sessions = true and [identity] are both set: [identity] signs users in through a provider; remove one of them".to_string());
+            }
+        } else if self.auth.issuer.is_empty() && self.unsafe_dev_token_secret.is_none() && !auth_from_identity {
+            errs.push("auth.issuer is empty: with no issuer no token can be accepted, and only programs declared public would answer (an application that checks its own sessions, with every exported program public, says so with [auth] own_sessions = true)".to_string());
         }
         for i in &self.auth.issuer {
             if !(i.starts_with("https://") || (i.starts_with("http://") && (i.contains("//127.0.0.1") || i.contains("//localhost") || i.contains("//[::1]")))) {
@@ -1030,6 +1045,7 @@ impl ServerConfig {
             identity,
             security_txt,
             auth_from_identity,
+            own_sessions: self.auth.own_sessions,
             discovery: None,
             dev_token_secret,
             configurations: std::sync::Arc::new(configurations),
@@ -1082,6 +1098,26 @@ pub fn discover(identity: &ResolvedIdentity, fetcher: &dyn crate::jwks::JwksFetc
 }
 
 impl Resolved {
+    /// With `[auth] own_sessions = true`, every exported program must be `public`: one that is not could
+    /// never be called, since no token is accepted, so the start stops and names it (spec 121). Empty
+    /// otherwise.
+    pub fn own_sessions_refusals(&self, programs: &[cobolt_wire::contract::ProgramSig]) -> Vec<String> {
+        if !self.own_sessions {
+            return Vec::new();
+        }
+        let closed: Vec<&str> = programs.iter().filter(|p| !p.public).map(|p| p.name.as_str()).collect();
+        if closed.is_empty() {
+            return Vec::new();
+        }
+        vec![format!(
+            "auth.own_sessions = true, but {} in exports.toml {} not public: with no token accepted, {} could never be called. Mark {} public = true (the program checks the session itself), or name a token issuer in [auth] instead",
+            closed.join(", "),
+            if closed.len() == 1 { "is" } else { "are" },
+            if closed.len() == 1 { "it" } else { "they" },
+            if closed.len() == 1 { "it" } else { "each" },
+        )]
+    }
+
     /// Read the provider's metadata once, at start: it fills `[auth]` when the configuration leaves
     /// it to `[identity]` (WASM-009 D3, C7), and it gives the Keycloak and Entra adapters their
     /// endpoints. Nothing to do without `[identity]`, or for Cognito with `[auth]` given (its

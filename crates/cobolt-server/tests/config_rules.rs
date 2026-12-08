@@ -431,3 +431,31 @@ fn a_literal_pkcs12_password_stops_a_release_start_and_only_warns_in_development
     }
     println!("pkcs12_password: literal refused in release (key named, value absent), warned in development; file: accepted");
 }
+
+/// Spec 121: `[auth] own_sessions = true` says the application checks its own sessions. A release starts with
+/// no issuer then; it cannot be combined with an issuer or `[identity]`, and every exported program must be public.
+#[test]
+fn own_sessions_needs_no_issuer_takes_no_token_and_holds_every_export_to_public() {
+    let own = "[server]\nlisten = \"127.0.0.1:8443\"\nallowed_origins = [\"https://app.example.test\"]\n[auth]\nown_sessions = true\n";
+    let r = resolve(own, RunMode::Release).unwrap_or_else(|e| panic!("{e:?}"));
+    assert!(r.own_sessions && r.auth.issuers.is_empty(), "a release resolves with no issuer");
+    let without = errors(&own.replace("own_sessions = true\n", ""), RunMode::Release);
+    assert!(without.contains("auth.issuer is empty") && without.contains("own_sessions = true"), "the refusal names the setting: {without}");
+    let both = errors(&own.replace("own_sessions = true\n", "own_sessions = true\nissuer = [\"https://idp.example.test/pool\"]\naudiences = [\"api\"]\n"), RunMode::Release);
+    assert!(both.contains("own_sessions = true and auth.issuer are both set"), "{both}");
+    let with_identity = errors(&format!("{own}[identity]\nprovider = \"cognito\"\n"), RunMode::Release);
+    assert!(with_identity.contains("own_sessions = true and [identity] are both set"), "{with_identity}");
+    assert!(resolve(own, RunMode::Development).is_ok(), "a development run takes it too");
+
+    let sig = |name: &str, public: bool| -> cobolt_wire::contract::ProgramSig {
+        serde_json::from_value(serde_json::json!({"name": name, "public": public})).unwrap()
+    };
+    assert!(r.own_sessions_refusals(&[sig("HEALTH", true), sig("CNDLOGIN", true)]).is_empty(), "all public: it starts");
+    let one = r.own_sessions_refusals(&[sig("HEALTH", true), sig("CNDMENU", false)]).join("\n");
+    assert!(one.contains("CNDMENU in exports.toml is not public") && one.contains("public = true"), "{one}");
+    let two = r.own_sessions_refusals(&[sig("A", false), sig("B", false)]).join("\n");
+    assert!(two.contains("A, B in exports.toml are not public"), "{two}");
+    let tokens = resolve(GOOD, RunMode::Release).unwrap();
+    assert!(!tokens.own_sessions && tokens.own_sessions_refusals(&[sig("A", false)]).is_empty(), "with an issuer nothing changes");
+    println!("own_sessions: release with no issuer, 3 refusals (no setting, with an issuer, with [identity]), 1 and 2 closed programs named");
+}
