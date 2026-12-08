@@ -214,6 +214,8 @@ pub fn starter_backend_config(project_name: &str) -> String {
          \n\
          [server]\n\
          listen = \"127.0.0.1:8443\"\n\
+         # Before a release, name the frontend's origins (remove the # to use it):\n\
+         # allowed_origins = [\"https://app.example.com\"]\n\
          \n\
          # The contract (WASM-014): where the idempotency store lives (memory | server) and how\n\
          # long an idle session is kept, in seconds. The values below are the defaults.\n\
@@ -221,9 +223,10 @@ pub fn starter_backend_config(project_name: &str) -> String {
          # idempotency_store = \"memory\"\n\
          # session_idle_seconds = 900\n\
          \n\
-         # Before a release, name the frontend's origins and the identity provider:\n\
-         # [server]  allowed_origins = [\"https://app.example.com\"]\n\
-         # [auth]    issuer = [\"https://login.example.com\"], audiences = [\"api\"]\n\
+         # Before a release, name the identity provider (remove the # from each line):\n\
+         # [auth]\n\
+         # issuer = [\"https://login.example.com\"]\n\
+         # audiences = [\"api\"]\n\
          \n\
          # Sign-in for the Authentication control (the project's Identity settings write this).\n\
          # With [identity], [auth] may stay empty: the issuer and its keys are the provider's.\n\
@@ -961,5 +964,38 @@ mod form_extension_tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "      *> the developer's own version\n");
         assert_eq!(std::fs::read_to_string(&toml).unwrap(), "# mine\n");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Every commented setting in the starter `backend.toml` can be switched on by removing its
+    /// `#`, all at once, and the file still parses: no hint names a section a second time.
+    /// (A one-line `# [server] allowed_origins = …` hint, uncommented, made a duplicate `[server]`.)
+    #[test]
+    fn the_starter_backend_toml_stays_valid_with_every_hint_uncommented() {
+        let starter = starter_backend_config("Shop");
+        let is_setting = |s: &str| {
+            s.starts_with('[')
+                || s.split_once(" = ").is_some_and(|(k, _)| !k.is_empty() && k.chars().all(|c| c.is_ascii_lowercase() || c == '_'))
+        };
+        let mut switched = 0;
+        let all_on: String = starter
+            .lines()
+            .map(|l| match l.strip_prefix("# ") {
+                Some(rest) if is_setting(rest) => {
+                    switched += 1;
+                    format!("{rest}\n")
+                }
+                _ => format!("{l}\n"),
+            })
+            .collect();
+        let doc: toml::Table = starter.parse().expect("the starter parses");
+        assert_eq!(doc["server"]["listen"].as_str(), Some("127.0.0.1:8443"));
+        let on: toml::Table = all_on.parse().unwrap_or_else(|e| panic!("{e}\n{all_on}"));
+        println!("{switched} commented settings switched on; the file still parses");
+        assert!(switched >= 15, "{switched}");
+        assert_eq!(on["server"]["listen"].as_str(), Some("127.0.0.1:8443"), "one [server], with listen");
+        assert_eq!(on["server"]["allowed_origins"][0].as_str(), Some("https://app.example.com"));
+        assert_eq!(on["auth"]["issuer"][0].as_str(), Some("https://login.example.com"));
+        assert_eq!(on["auth"]["audiences"][0].as_str(), Some("api"));
+        assert_eq!(on["identity"]["provider"].as_str(), Some("cognito"));
     }
 }

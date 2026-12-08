@@ -20601,7 +20601,11 @@ refuses a literal secret — and the Backend refuses to start on any setting nam
 Plain `ws://` is served on a loopback address only, in every mode: on a network address give
 `backend.toml` a `[tls]` section, or put a reverse proxy that terminates TLS in front and listen
 on loopback. Name the frontend's origins (`[server] allowed_origins`) and the identity provider
-(`[auth] issuer`, `audiences`, or `[identity]`) before a release.
+(`[auth] issuer`, `audiences`, or `[identity]`) before a release. A new project's `backend.toml`
+has each of these settings as a commented line in its own place (`allowed_origins` under the
+one `[server]`, `[auth]` with its keys on their own lines), so removing the `#` is enough: a
+file may hold a section only once, and a second `[server]` stops the Backend and Package Project
+with *duplicate key `server`*.
 
 The built executable takes these arguments, which the install script of section 23.11 passes
 for you when it makes the Backend a service:
