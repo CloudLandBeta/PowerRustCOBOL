@@ -19438,7 +19438,9 @@ android_webview = true
   run only the single-memory module — is **refused** by Check and Build, naming those
   browsers.
 - **`backend_url`** is where the page finds its Backend. A `ws://` address is accepted only
-  to the same machine, and a refused address is never written to the manifest.
+  to the same machine, and a refused address is never written to the manifest. It is the
+  address for development: **Package Project** does not use it, because the installer asks
+  for the server's name or IP address (section 23.11).
 - **`max_payload_bytes`** is the largest text or JSON frame that crosses between the page
   and the program, or goes to the Backend in one call. The player refuses a larger request
   before sending it; the Backend keeps its own limit.
@@ -19893,11 +19895,18 @@ once and the steps arrive in the Output (`read_output`).
 > Project** and wait for it to end: capture the Output panel with the folders, the system left
 > out and the line that says how to install.
 
+**The package names no server.** The project's `backend_url` is for development and is not
+used: the page in the zip reaches its Backend at `wss://prc-server.invalid/ws`, and the
+Backend's settings allow the page `https://prc-server.invalid`. That stand-in is a name no
+computer can have (`.invalid` is reserved for that); the **installer** asks for the server's
+name or IP address and writes it in its place — in the page's `config.json`, its
+Content-Security-Policy, its `_headers`, the Backend's `backend.toml` and the nginx site — so
+one package installs on any server.
+
 **What the Check refuses.** A package is for a server, so the Check stops, naming the setting,
-when `backend_url` is not a `wss://` or `ws://` address of another host, when the Backend's
-`[server] listen` is not a loopback address with a port, when the settings carry a `[tls]`
-table (nginx ends TLS in front of the Backend), or when neither `[auth]` nor `[identity]` is
-set. The page's own address is added once to the Backend's `allowed_origins`. Every other
+when the Backend's `[server] listen` is not a loopback address with a port, when the settings
+carry a `[tls]` table (nginx ends TLS in front of the Backend), or when neither `[auth]` nor
+`[identity]` is set. Every other
 rule of a release Build is the Backend's own: the **Prove** step runs it with `--check` on the
 production settings, with harmless values for the secrets, and shows its refusal.
 
@@ -19909,8 +19918,12 @@ at a time, with the default in brackets (Enter keeps it):
 1. the folder where nginx is installed — it suggests the one it finds (`/etc/nginx`,
    `/opt/homebrew/etc/nginx`, `C:\nginx`, …) and asks again until the folder holds nginx;
 2. the folder to install the application in;
-3. the server name of the nginx site;
-4. when the page's address is `wss://`, the certificate and its private key (PEM files);
+3. the server's **name or IP address** — what people type to open the site, without
+   `http://` — suggesting this computer's own name. Several names, separated by spaces, are
+   accepted; with a Backend the first is the one the page uses, so it must be a name or an
+   IPv4 address, not `_` or a name with `*`;
+4. when the application has a Backend, the certificate for that name and its private key
+   (PEM files);
 5. each secret the Backend reads, typed **without being shown** (skipped on an update that
    already has them).
 
@@ -19922,23 +19935,24 @@ secrets go through a temporary file only the administrator can read, which is de
 script asks nothing — the way to install from another script:
 
 ```bash
-sudo bash ./PowerOficina-install.sh /etc/nginx --cert /path/site.pem --key /path/site.key
+sudo bash ./PowerOficina-install.sh /etc/nginx --server-name oficina.example.com --cert /path/site.pem --key /path/site.key
 ```
 
 ```text
-powershell -ExecutionPolicy Bypass -File .\PowerOficina-install.ps1 -NginxDir C:\nginx -Cert C:\certs\site.pem -Key C:\certs\site.key
+powershell -ExecutionPolicy Bypass -File .\PowerOficina-install.ps1 -NginxDir C:\nginx -ServerName oficina.example.com -Cert C:\certs\site.pem -Key C:\certs\site.key
 ```
 
 | Option (shell script) | Option (PowerShell) | Meaning |
 |---|---|---|
 | *nginx folder* (first argument) | `-NginxDir` | the folder that holds nginx; **mandatory** on a first install without questions |
 | `--install-dir` | `-InstallDir` | where the application goes |
-| `--server-name` | `-ServerName` | the host name of the nginx site |
+| `--server-name` | `-ServerName` | the server's name or IP address; **mandatory** on a first install without questions when the application has a Backend |
 | `--cert`, `--key` | `-Cert`, `-Key` | the certificate and its key (PEM) |
 | `--env-file` | `-EnvFile` | a file of `NAME=value` lines for the secrets the Backend reads from its environment |
 
-The certificate and the key are required **only when the page's Backend address is
-`wss://`**. The Output and `README.txt` list the secrets the Backend needs (every `env:NAME`
+The certificate and the key are required **whenever the application has a Backend**: the page
+reaches it only over an encrypted connection (`wss://`). For a test on your own network a
+self-signed certificate for the server's name will do, once each browser trusts it. The Output and `README.txt` list the secrets the Backend needs (every `env:NAME`
 in its settings) when there are any.
 
 The script, in this order: checks the system (that it runs as the administrator, and that the
@@ -19956,6 +19970,38 @@ back what it saved — the previous state is restored.
 | Settings and environment file | `/etc/<name>` | `/etc/<name>` | `%ProgramData%\<name>` |
 | Logs | `/var/log/<name>` | `/var/log/<name>` | `%ProgramData%\<name>\logs` |
 | Service | `<name>` | `app.<name>` | `<name>` |
+
+**Installing from the IDE.** On the computer the IDE runs on, **File ▸ Install on This
+Computer…** does the same as the installer, in a window. It opens on the package of this
+computer's system in `dist/backend/` (with none, it says so and offers **Package Project**),
+and its fields are the installer's questions, in the installer's words: the nginx folder, the
+install folder, the server's name or IP address, the certificate and the key (with **Choose…**
+buttons), and each secret, typed without being shown. It fills them in the way the installer
+does — the answers of the last installation when there was one, otherwise the nginx folder it
+finds, the default install folder and this computer's name. **Install** checks the answers
+with the installer's own messages, each under its field, and then runs **the package's own
+installer** with the answers as its parameters, as the administrator: the system asks for the
+password in its own window (macOS's administrator prompt, `pkexec` on Linux, the Windows
+elevation prompt), and the IDE never sees it. The secrets reach the installer through a file
+only you can read, deleted when it ends. The installer's lines appear in the window as it
+prints them, and in the Output panel; it ends with the address of the site and **Open the
+Site**, or with the exit code and **Back** to change an answer. A coding agent opens the
+window with `ide_command` (`menu`, `File/Install on This Computer`); the developer answers it.
+
+```mermaid
+flowchart LR
+    A["File ▸ Install on<br/>This Computer…"] --> B["The package of this<br/>computer in dist/backend"]
+    B --> C["The installer's questions,<br/>filled in"]
+    C --> D{"The installer's<br/>checks pass?"}
+    D -- "no" --> C
+    D -- "yes" --> E["The system asks for the<br/>administrator's password"]
+    E --> F["The installer runs with the<br/>answers as parameters"]
+    F --> G["Its lines in the window<br/>and the Output panel"]
+```
+
+> 📷 **Screenshot needed — `install-on-this-computer.png`.** Package PowerOficina on a Mac,
+> choose **File ▸ Install on This Computer…** and capture the window with its fields filled
+> in; then a second capture after **Install**, with the installer's lines and **Open the Site**.
 
 **Updating.** Double-click the launcher of a newer package, or run its script again: it
 replaces the application and the nginx site, restarts the service, and **keeps** the `data/`

@@ -37,8 +37,6 @@ pub struct Readme<'a> {
     pub lang: Lang,
     pub folders: Vec<ReadmeFolder>,
     pub missing: Vec<Missing>,
-    /// The name nginx answers to unless the person installing gives another.
-    pub server_name: &'a str,
     /// The site uses https: the installer asks for a certificate and its key.
     pub wss: bool,
     /// The secrets the Backend reads; the installer asks for each.
@@ -88,23 +86,23 @@ const TEXT: &[Row] = &[
     (
         "need_name",
         [
-            "The name of the site, {} unless you choose another, pointing to the server.",
-            "El nombre del sitio, {} salvo que elija otro, apuntando al servidor.",
-            "O nome do site, {} a menos que você escolha outro, apontando para o servidor.",
-            "サーバーを指すサイト名（別の名前を選ばない限り {}）。",
-            "指向该服务器的站点名称（除非另选，否则为 {}）。",
-            "Le nom du site, {} sauf si vous en choisissez un autre, pointant vers le serveur.",
+            "The server's name or IP address, as people will type it to open the site. The installer asks for it and suggests the server's own name.",
+            "El nombre o la dirección IP del servidor, tal como se escribirá para abrir el sitio. El instalador lo pregunta y propone el nombre del propio servidor.",
+            "O nome ou o endereço IP do servidor, como as pessoas vão digitá-lo para abrir o site. O instalador pergunta e sugere o nome do próprio servidor.",
+            "サイトを開くときに入力するサーバー名または IP アドレス。インストーラーが尋ね、サーバー自身の名前を提案します。",
+            "服务器名称或 IP 地址，即用户打开站点时输入的内容。安装程序会询问，并建议使用服务器自身的名称。",
+            "Le nom ou l'adresse IP du serveur, tel qu'on le tapera pour ouvrir le site. L'installateur le demande et propose le nom du serveur lui-même.",
         ],
     ),
     (
         "need_cert",
         [
-            "The certificate of that name and its private key, as two PEM files: the site uses https.",
-            "El certificado de ese nombre y su clave privada, en dos archivos PEM: el sitio usa https.",
-            "O certificado desse nome e a chave privada dele, em dois arquivos PEM: o site usa https.",
-            "その名前の証明書と秘密鍵（2 つの PEM ファイル）。サイトは https を使います。",
-            "该名称的证书及其私钥（两个 PEM 文件）：站点使用 https。",
-            "Le certificat de ce nom et sa clé privée, en deux fichiers PEM : le site utilise https.",
+            "A certificate for that name or IP address and its private key, as two PEM files: the page reaches its Backend only over an encrypted connection (https).",
+            "Un certificado para ese nombre o dirección IP y su clave privada, en dos archivos PEM: la página solo llega a su Backend por una conexión cifrada (https).",
+            "Um certificado para esse nome ou endereço IP e a chave privada dele, em dois arquivos PEM: a página só chega ao Backend por uma conexão criptografada (https).",
+            "その名前または IP アドレスの証明書と秘密鍵（2 つの PEM ファイル）。ページは暗号化された接続（https）でのみ Backend に接続します。",
+            "该名称或 IP 地址的证书及其私钥（两个 PEM 文件）：页面只通过加密连接（https）访问后端。",
+            "Un certificat pour ce nom ou cette adresse IP et sa clé privée, en deux fichiers PEM : la page ne joint son Backend que par une connexion chiffrée (https).",
         ],
     ),
     (
@@ -333,7 +331,7 @@ pub fn readme(r: &Readme) -> String {
     heading(&mut out, "h_need");
     out.push(format!("- {}", t("need_admin", l)));
     out.push(format!("- {}", t("need_nginx", l)));
-    out.push(format!("- {}", fill(t("need_name", l), &[r.server_name])));
+    out.push(format!("- {}", t("need_name", l)));
     if r.wss {
         out.push(format!("- {}", t("need_cert", l)));
     }
@@ -464,7 +462,6 @@ mod tests {
                     Missing::OnlyOn { system: "windows-x86_64".into(), os: TargetOs::Windows },
                     Missing::Failed { system: "linux-aarch64".into(), why: "the runner could not be downloaded".into() },
                 ],
-                server_name: "oficina.example.com",
                 wss: true,
                 secrets: &secrets,
             };
@@ -472,7 +469,6 @@ mod tests {
             for must in [
                 "Power Oficina",
                 "2.1.89",
-                "oficina.example.com",
                 "CRM_TOKEN, COOKIE_KEY",
                 "macos-aarch64/",
                 "linux-x86_64/",
@@ -485,6 +481,7 @@ mod tests {
                 "NAME=value",
                 "--help",
                 t("need_cert", lang),
+                t("need_name", lang),
                 t("h_missing", lang),
                 t("arch_aarch64", lang),
             ] {
@@ -504,7 +501,6 @@ mod tests {
             lang: Lang::En,
             folders: vec![folder("linux", TargetOs::Linux, None), folder("macos", TargetOs::MacOs, None), folder("windows", TargetOs::Windows, None)],
             missing: vec![],
-            server_name: "_",
             wss: false,
             secrets: &[],
         };

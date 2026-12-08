@@ -654,6 +654,13 @@ impl CoboltApp {
             "newproject" => return dialog("create_project"),
             "openproject" => return dialog("open_project"),
             "packageproject" => return dialog("package_project"),
+            "installonthiscomputer" | "installhere" | "install" => {
+                if !self.is_server_web_project() {
+                    return Err("Install on This Computer is for a Web project".into());
+                }
+                self.do_install_here();
+                "opened Install on This Computer: the developer answers it, and the system asks for an administrator's password"
+            }
             "saveproject" => {
                 self.do_save_project();
                 "saved the project"

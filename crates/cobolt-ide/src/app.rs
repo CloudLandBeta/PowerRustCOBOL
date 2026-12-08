@@ -1275,6 +1275,8 @@ pub struct CoboltApp {
         Option<std::sync::mpsc::Receiver<Result<cobolt_compiler::BuildResult, crate::build_path_report::BuildFailure>>>,
     /// A Web project's package being made on a background thread (spec 118): every system into `dist/backend`.
     web_package: Option<crate::web_package::Run>,
+    /// File ▸ Install on This Computer… (spec 120): the installer's questions in a window, and its run.
+    install_modal: Option<crate::panels::install_modal::InstallModal>,
     /// Set when *Run* started a build because the program contains `EXEC RUST`
     /// (spec 041 T13): the form whose run is waiting for that build.
     ///
@@ -2569,6 +2571,7 @@ impl CoboltApp {
             agent_debug_open: false,
             pending_build_rx: None,
             web_package: None,
+            install_modal: None,
             pending_build_then_run: None,
             kb_reindex_rx: None,
             kb_reindex_phase: (0.0, String::new()),
@@ -6171,6 +6174,49 @@ impl CoboltApp {
         self.output.push_status(crate::web_package::started_line(&tr, &name, &dir));
         self.web_package = Some(run);
         Some(dir)
+    }
+
+    /// File ▸ Install on This Computer… (spec 120): open the window over the package of this computer's system in
+    /// `<project>/dist/backend`. The window runs that package's own installer; with no package it offers to make one.
+    fn do_install_here(&mut self) {
+        if !self.is_server_web_project() {
+            return;
+        }
+        if self.install_modal.as_ref().is_some_and(|m| m.running()) {
+            return;
+        }
+        let (Some(manifest), Some(project)) = (self.project_path.as_ref(), self.cobolt_project.as_ref()) else { return };
+        let dist = cobolt_project_tools::web::package::all_systems_dir(manifest.parent().unwrap_or(Path::new(".")));
+        let system = cobolt_compiler::backend_runners::System::host().map(|s| s.to_string());
+        self.install_modal = Some(crate::panels::install_modal::InstallModal::new(&project.project.name, &dist, system.as_deref(), self.lang.code()));
+    }
+
+    /// Once a frame: the Install window, its installer's lines into the Output panel, and what the developer asked.
+    fn show_install_modal(&mut self, ctx: &egui::Context) {
+        let Some(modal) = self.install_modal.as_mut() else { return };
+        let tr = self.lang.tr();
+        let was_running = modal.running();
+        for line in modal.poll() {
+            self.output.push_status(line);
+        }
+        if was_running && !modal.running() {
+            if let Some(line) = modal.outcome_line(&tr) {
+                self.output.push_status(line);
+            }
+        }
+        if modal.running() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(200));
+        }
+        use crate::panels::install_modal::Answer;
+        match modal.show(ctx, &tr) {
+            None => {}
+            Some(Answer::Close) => self.install_modal = None,
+            Some(Answer::OpenSite(url)) => ctx.open_url(egui::OpenUrl::new_tab(url)),
+            Some(Answer::PackageFirst) => {
+                self.install_modal = None;
+                self.package_web_all(None);
+            }
+        }
     }
 
     /// Once a frame: what the packaging thread said, into the Output panel.
@@ -13659,6 +13705,12 @@ impl CoboltApp {
                     self.do_package_project(); ui.close();
                 }
             }
+            Item::InstallHere => {
+                let enabled = has_project && self.is_server_web_project();
+                if ui.add_enabled(enabled, egui::Button::new(tr.menu_install_here)).clicked() {
+                    self.do_install_here(); ui.close();
+                }
+            }
             Item::BuildBinary => {
                 let building = !self.activity().may_build();
                 let build_label = if building {
@@ -17666,6 +17718,7 @@ impl eframe::App for CoboltApp {
         self.show_native_project_step(ctx);
         self.show_web_preview(ctx);
         self.poll_web_package();
+        self.show_install_modal(ctx);
         self.poll_backend(ctx);
         // Images a property picker copied into Assets/: list them in the project.
         let imported = crate::project_model::take_imported_assets();

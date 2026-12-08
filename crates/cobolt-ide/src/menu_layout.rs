@@ -36,6 +36,8 @@ pub enum Item {
     OpenProject,
     SaveProject,
     PackageProject,
+    /// Spec 120: install the Web project's package on this computer, with its installer, from a window.
+    InstallHere,
     BuildBinary,
     Save,
     Quit,
@@ -57,11 +59,12 @@ pub enum Item {
 
 impl Item {
     /// Every item, so a test can say "each one is in exactly one menu".
-    pub const ALL: [Item; 19] = [
+    pub const ALL: [Item; 20] = [
         Item::NewProject,
         Item::OpenProject,
         Item::SaveProject,
         Item::PackageProject,
+        Item::InstallHere,
         Item::BuildBinary,
         Item::Save,
         Item::Quit,
@@ -96,6 +99,7 @@ impl Item {
             | Item::OpenProject
             | Item::SaveProject
             | Item::PackageProject
+            | Item::InstallHere
             | Item::BuildBinary
             | Item::Save
             | Item::Quit
@@ -124,6 +128,7 @@ pub const FILE: &[Entry] = &[
     I(Item::OpenProject),
     I(Item::SaveProject),
     I(Item::PackageProject),
+    I(Item::InstallHere),
     I(Item::BuildBinary),
     S,
     I(Item::Save),

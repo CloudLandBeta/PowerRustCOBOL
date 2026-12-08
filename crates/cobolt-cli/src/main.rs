@@ -989,7 +989,7 @@ fn package_web_command(manifest: &Path, options: cobolt_project_tools::web::pack
             println!("Copy the folder of the server's system to the server and double-click the launcher, or run the script there:");
             println!("it asks what it needs. README.txt says the rest.");
             if all.wss {
-                println!("The page's address is wss://: the installer asks for the certificate and the private key (PEM) of that address.");
+                println!("The installer asks for the server's name or IP address and, since the page reaches its Backend only over wss://, the certificate and the private key (PEM) for that name.");
             }
             if !all.required_secrets.is_empty() {
                 println!("The Backend reads these secrets: {}. The installer asks for each.", all.required_secrets.join(", "));

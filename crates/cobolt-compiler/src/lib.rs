@@ -8113,10 +8113,23 @@ its settings and `data/`), the install script of that system (`<name>-install.sh
 macOS, `<name>-install.ps1` for Windows) and, on macOS and Windows, a launcher to double-click
 (`<name>-install.command`, `<name>-install.cmd`). Started with no parameter from a terminal (or
 by its launcher), the script **asks** the nginx folder (it suggests the one it finds), the
-install folder, the server name, the certificate and the key when the address is `wss://`, and
-each secret the Backend reads (typed without being shown); it shows a summary, then asks for
-administrator rights (`sudo` on Linux and macOS, the Windows elevation prompt) and installs or
-updates. Started with parameters, it asks nothing, as for an unattended install. The page is
+install folder, the server's name or IP address (it suggests this computer's name), the
+certificate and the key when the project has a Backend, and each secret the Backend reads (typed
+without being shown); it shows a summary, then asks for administrator rights (`sudo` on Linux and
+macOS, the Windows elevation prompt) and installs or updates. Started with parameters, it asks
+nothing, as for an unattended install (`--server-name`, `-ServerName` is then mandatory for a
+first install with a Backend). The package names no server: the project's `backend_url` is not
+used, the page and the Backend's settings carry the stand-in host `prc-server.invalid`, and the
+installer writes the server's name or IP address in its place, so one package installs on any
+server. With a Backend the first name must be a host name or an IPv4 address, not `_` or one with
+`*`, and a certificate for it is always needed, because the page reaches its Backend only over
+`wss://`. On the computer the IDE runs on, *File ▸ Install on This Computer…* asks the same questions
+in a window (the installer's own words, filled in as the installer would, each answer checked with
+its messages) and runs the package's own installer with the answers as parameters, as the
+administrator: the system asks for the password in its own window (macOS's administrator prompt,
+`pkexec`, the Windows elevation prompt) and the IDE never sees it; the installer's lines appear in
+the window and the Output panel. With no package for this computer it offers Package Project. The
+page is
 built once. This computer's own system must succeed; every other system the installation's list
 of runners names (`linux-x86_64` on a Mac or a Windows computer) is added when its runner is in
 the folder named with `--runner-dir` (`runner_dir`), in the cache, or can be downloaded from the

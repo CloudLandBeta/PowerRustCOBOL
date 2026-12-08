@@ -30,6 +30,7 @@ pub(super) fn script(i: &Install) -> String {
     s.push_str(&flag("HasBackend", b.is_some()));
     s.push_str(&flag("HasKb", b.is_some_and(|b| b.has_kb)));
     s.push_str(&var("ServerNameDefault", &i.server_name));
+    s.push_str(&var("Placeholder", super::SERVER_PLACEHOLDER));
     s.push_str(&var("FolderName", &i.folder_name()));
     s.push_str(&format!("$Required = @({})\n", b.map(|b| b.required_secrets.iter().map(|n| ps_quote(n)).collect::<Vec<_>>().join(", ")).unwrap_or_default()));
     s.push_str("$InstallDefault = Join-Path $env:ProgramFiles $FolderName\n$StateDir = Join-Path $env:ProgramData $Slug\n$LogDir = Join-Path $StateDir 'logs'\n\n");
@@ -135,7 +136,13 @@ function Clean-Path([string]$p) {
 function Has-NginxConf([string]$p) { return ($p -and ((Test-Path -LiteralPath (Join-Path $p 'conf\nginx.conf')) -or (Test-Path -LiteralPath (Join-Path $p 'nginx.conf')))) }
 $CheckNginx = { param($v) $p = Clean-Path $v; if (Has-NginxConf $p) { return (Resolve-Path -LiteralPath $p).Path.TrimEnd('\') }; Err (Msg 'e_bad_nginx' @($p)); return $null }
 $CheckInstall = { param($v) $p = Clean-Path $v; if ($p -and [System.IO.Path]::IsPathRooted($p) -and $p -notmatch '[\x00-\x1f"*?<>|]') { return (Abs-Path $p).TrimEnd('\') }; Err (Msg 'e_path' @($p)); return $null }
-$CheckServer = { param($v) if ($v -match '^[A-Za-z0-9._* -]+$') { return $v }; Err (Msg 'e_name' @($v)); return $null }
+$CheckServer = {
+    param($v)
+    if ($v -notmatch '^[A-Za-z0-9._* -]+$') { Err (Msg 'e_name' @($v)); return $null }
+    $first = ($v.Trim() -split ' ')[0]
+    if ($HasBackend -and ($first -eq '_' -or $first.Contains('*'))) { Err (Msg 'e_host' @($first)); return $null }
+    return $v
+}
 $CheckFile = { param($v) $p = Clean-Path $v; if ($p -and (Test-Path -LiteralPath $p -PathType Leaf) -and $p -notmatch '"') { return (Abs-Path $p) }; Err (Msg 'e_file' @($p)); return $null }
 $CheckSecret = { param($v) if ($v) { return $v }; Err (Msg 'q_empty'); return $null }
 # Asks until the check takes the answer; Enter takes the default.
@@ -166,6 +173,7 @@ function Ask-All {
     $d = if ($script:NginxDir) { $script:NginxDir } else { $found }
     $script:NginxDir = Ask (Msg 'q_nginx') $d $CheckNginx
     $script:InstallDir = Ask (Msg 'q_install') $script:InstallDir $CheckInstall
+    if (-not $script:ServerName) { $script:ServerName = [System.Net.Dns]::GetHostName() }
     $script:ServerName = Ask (Msg 'q_server') $script:ServerName $CheckServer
     if ($Wss) {
         $script:Cert = Ask (Msg 'q_cert') $script:Cert $CheckFile
@@ -254,7 +262,11 @@ $ConfDir = Split-Path $Conf -Parent
 
 if (-not [System.IO.Path]::IsPathRooted($InstallDir) -or $InstallDir -match '[\x00-\x1f"*?<>|]') { Die-Usage (Msg 'e_path' @($InstallDir)) }
 $InstallDir = (Abs-Path $InstallDir).TrimEnd('\')
+if (-not $ServerName) { Die-Usage (Msg 'e_server' @('-ServerName')) }
 if ($ServerName -notmatch '^[A-Za-z0-9._* -]+$') { Die-Usage (Msg 'e_name' @($ServerName)) }
+# The page reaches the server by the first name (spec 119): a real name or address, never a wildcard.
+$PageHost = ($ServerName.Trim() -split ' ')[0]
+if ($HasBackend -and ($PageHost -eq '_' -or $PageHost.Contains('*'))) { Die-Usage (Msg 'e_host' @($PageHost)) }
 
 if ($Wss) {
     if (-not $Cert -or -not $Key) { Die-Usage (Msg 'e_cert' @('-Cert', '-Key')) }
@@ -312,6 +324,14 @@ try {
     if ($HasBackend) {
         if (-not (Test-Path -LiteralPath (Join-Path $Pkg "bin\$Exe"))) { throw (Msg 'e_file' @("bin\$Exe")) }
         if (-not (Test-Path -LiteralPath (Join-Path $Pkg 'backend.toml'))) { throw (Msg 'e_file' @('backend.toml')) }
+        # The package names no server (spec 119): the page's address and the Backend's allowed origin get this one's.
+        $utf8 = New-Object System.Text.UTF8Encoding $false
+        $texts = @(Get-ChildItem -LiteralPath (Join-Path $Pkg 'web') -Recurse -File | Where-Object { @('.json', '.html', '.htm', '.js', '.css', '.txt', '') -contains $_.Extension })
+        $texts += Get-Item -LiteralPath (Join-Path $Pkg 'backend.toml')
+        foreach ($t in $texts) {
+            $text = [System.IO.File]::ReadAllText($t.FullName)
+            if ($text.Contains($Placeholder)) { [System.IO.File]::WriteAllText($t.FullName, $text.Replace($Placeholder, $PageHost), $utf8) }
+        }
     }
 
     # A folder of this package replaces the one of the last run; the old one is kept until the end.
@@ -489,7 +509,7 @@ try {
             [System.IO.File]::WriteAllText($Conf, $confNew, $Utf8)
         }
     }
-    $site = $SiteTemplate.Replace('@SERVER_NAME@', $ServerName).Replace('@WEB_ROOT@', (Fwd (Join-Path $InstallDir 'web'))).Replace('@CERT@', (Fwd $Cert)).Replace('@KEY@', (Fwd $Key))
+    $site = $SiteTemplate.Replace($Placeholder, $PageHost).Replace('@SERVER_NAME@', $ServerName).Replace('@WEB_ROOT@', (Fwd (Join-Path $InstallDir 'web'))).Replace('@CERT@', (Fwd $Cert)).Replace('@KEY@', (Fwd $Key))
     if (Test-Path -LiteralPath $SiteFile) {
         $sitePrev = Join-Path $Work 'site.prev'
         Copy-Item -LiteralPath $SiteFile -Destination $sitePrev -Force
@@ -651,5 +671,28 @@ mod tests {
             i.project = project;
             assert_eq!(i.folder_name(), want, "{project}");
         }
+    }
+
+    /// Spec 119 (checked as text: no PowerShell here): the Windows installer suggests this computer's name, refuses no
+    /// name and a wildcard, writes the name in place of the stand-in host in the page's text files, `backend.toml` and the
+    /// nginx site, and never edits a file it does not read as text.
+    #[test]
+    fn the_windows_installer_asks_the_server_and_writes_it_in_place_of_the_stand_in() {
+        let mut i = crate::install::tests::sample(TargetOs::Windows, Lang::En, true, true);
+        i.server_name = String::new();
+        let t = i.script();
+        for must in [
+            "$Placeholder = 'prc-server.invalid'",
+            "if (-not $script:ServerName) { $script:ServerName = [System.Net.Dns]::GetHostName() }",
+            "if (-not $ServerName) { Die-Usage (Msg 'e_server' @('-ServerName')) }",
+            "if ($HasBackend -and ($PageHost -eq '_' -or $PageHost.Contains('*'))) { Die-Usage (Msg 'e_host' @($PageHost)) }",
+            "@('.json', '.html', '.htm', '.js', '.css', '.txt', '') -contains $_.Extension",
+            "$text.Replace($Placeholder, $PageHost)",
+            "$SiteTemplate.Replace($Placeholder, $PageHost)",
+        ] {
+            assert!(t.contains(must), "the Windows installer holds {must}");
+        }
+        let (ask, check) = (t.find("Ask (Msg 'q_server')").unwrap(), t.find("Msg 'e_server'").unwrap());
+        assert!(ask < check, "the question comes before the unattended check");
     }
 }

@@ -32,6 +32,7 @@ pub(super) fn script(i: &Install) -> String {
     s.push_str(&var("HAS_BACKEND", if b.is_some() { "1" } else { "0" }));
     s.push_str(&var("HAS_KB", if b.is_some_and(|b| b.has_kb) { "1" } else { "0" }));
     s.push_str(&var("SERVER_NAME_DEFAULT", &i.server_name));
+    s.push_str(&var("PLACEHOLDER", super::SERVER_PLACEHOLDER));
     s.push_str(&var("INSTALL_DEFAULT", &i.default_install_dir()));
     s.push_str(&var("REQUIRED", &b.map(|b| b.required_secrets.join(" ")).unwrap_or_default()));
     s.push_str("STATE_DIR=/etc/$SLUG\nLOG_DIR=/var/log/$SLUG\n");
@@ -92,6 +93,7 @@ fmt() { local f=$1; shift; printf "$f" "$@"; }
 q() { printf '%q' "$1"; }
 abspath() { case $1 in /*) printf '%s' "$1" ;; *) printf '%s/%s' "$(pwd)" "${1#./}" ;; esac; }
 tcp_open() { (exec 3<>"/dev/tcp/$1/$2") 2>/dev/null; }
+esc_re() { printf '%s' "$1" | sed -e 's/[].[^$*\\/|]/\\&/g'; }
 sha256_of() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
   elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | awk '{print $1}'
@@ -147,6 +149,9 @@ v_install() {
 }
 v_server() {
   case $1 in *[!A-Za-z0-9._*\ -]*|'') err "$(fmt "$M_e_name" "$1")"; return 1 ;; esac
+  if [ "$HAS_BACKEND" = 1 ]; then
+    case ${1%% *} in _|*'*'*) err "$(fmt "$M_e_host" "${1%% *}")"; return 1 ;; esac
+  fi
   CHECKED=$1
 }
 v_file() {
@@ -185,6 +190,7 @@ ask_all() {
   done
   ask NGINX "$M_q_nginx" "${NGINX:-$found}" v_nginx
   ask INSTALL_DIR "$M_q_install" "$INSTALL_DIR" v_install
+  [ -n "$SERVER_NAME" ] || SERVER_NAME=$(hostname -f 2>/dev/null || hostname 2>/dev/null)
   ask SERVER_NAME "$M_q_server" "$SERVER_NAME" v_server
   if [ "$WSS" = 1 ]; then
     ask CERT "$M_q_cert" "$CERT" v_file
@@ -396,7 +402,13 @@ CONF_DIR=$(dirname "$CONF")
 case $INSTALL_DIR in /*) ;; *) die_usage "$(fmt "$M_e_path" "$INSTALL_DIR")" ;; esac
 case $INSTALL_DIR in *[!A-Za-z0-9._/+-]*) die_usage "$(fmt "$M_e_path" "$INSTALL_DIR")" ;; esac
 INSTALL_DIR=${INSTALL_DIR%/}
-case $SERVER_NAME in *[!A-Za-z0-9._*\ -]*|'') die_usage "$(fmt "$M_e_name" "$SERVER_NAME")" ;; esac
+[ -n "$SERVER_NAME" ] || die_usage "$(fmt "$M_e_server" "--server-name")"
+case $SERVER_NAME in *[!A-Za-z0-9._*\ -]*) die_usage "$(fmt "$M_e_name" "$SERVER_NAME")" ;; esac
+# The page reaches the server by the first name (spec 119): a real name or address, never a wildcard.
+PAGE_HOST=${SERVER_NAME%% *}
+if [ "$HAS_BACKEND" = 1 ]; then
+  case $PAGE_HOST in _|*'*'*) die_usage "$(fmt "$M_e_host" "$PAGE_HOST")" ;; esac
+fi
 
 if [ "$WSS" = 1 ]; then
   { [ -n "$CERT" ] && [ -n "$KEY" ]; } || die_usage "$(fmt "$M_e_cert" "--cert" "--key")"
@@ -453,6 +465,11 @@ must unzip -q "$HERE/$ZIP" -d "$WORK/pkg"
 if [ "$HAS_BACKEND" = 1 ]; then
   [ -f "$WORK/pkg/bin/$EXE" ] || fail "$(fmt "$M_e_file" "bin/$EXE")"
   [ -f "$WORK/pkg/backend.toml" ] || fail "$(fmt "$M_e_file" "backend.toml")"
+  # The package names no server (spec 119): the page's address and the Backend's allowed origin get this one's.
+  grep -rlIF "$PLACEHOLDER" "$WORK/pkg/web" "$WORK/pkg/backend.toml" >"$WORK/named" 2>/dev/null
+  while IFS= read -r f; do
+    sed "s/$(esc_re "$PLACEHOLDER")/$PAGE_HOST/g" "$f" >"$WORK/named.tmp" && cat "$WORK/named.tmp" >"$f" || fail "$(fmt "$M_e_failed" "sed")"
+  done <"$WORK/named"
 fi
 
 # A folder of this package replaces the one of the last run; the old one is kept until the end.
@@ -589,7 +606,7 @@ else
   fi
 fi
 esc() { printf '%s' "$1" | sed -e 's/[\\&|]/\\&/g'; }
-sed -e "s|@SERVER_NAME@|$(esc "$SERVER_NAME")|g" -e "s|@WEB_ROOT@|$(esc "$INSTALL_DIR/web")|g" -e "s|@CERT@|$(esc "$CERT")|g" -e "s|@KEY@|$(esc "$KEY")|g" "$WORK/site.tpl" >"$WORK/site.conf" || fail "$(fmt "$M_e_failed" "sed")"
+sed -e "s|$(esc_re "$PLACEHOLDER")|$PAGE_HOST|g" -e "s|@SERVER_NAME@|$(esc "$SERVER_NAME")|g" -e "s|@WEB_ROOT@|$(esc "$INSTALL_DIR/web")|g" -e "s|@CERT@|$(esc "$CERT")|g" -e "s|@KEY@|$(esc "$KEY")|g" "$WORK/site.tpl" >"$WORK/site.conf" || fail "$(fmt "$M_e_failed" "sed")"
 if [ -f "$SITE_FILE" ]; then cp -p "$SITE_FILE" "$WORK/site.prev"; undo "cp -p $(q "$WORK/site.prev") $(q "$SITE_FILE")"; else undo "rm -f $(q "$SITE_FILE")"; fi
 must cp "$WORK/site.conf" "$SITE_FILE"
 must chmod 644 "$SITE_FILE"
@@ -777,6 +794,19 @@ mod tests {
             ok("a parameter without its value: exit 2", r.code == 2 && r.err.contains(&m("e_value", "--install-dir")));
             let r = run(&script, w, &[nx, "--env-file", env_ok.to_str().unwrap()]);
             ok("wss:// without a certificate: exit 2", r.code == 2 && r.err.contains(&super::super::with_slots(super::super::msg("e_cert", lang), |n| ["--cert", "--key"][n].to_owned())));
+            // Spec 119: a package names no server, so an unattended first install must be given one, and not a wildcard.
+            let mut unnamed = sample(TargetOs::Linux, lang, true, true);
+            unnamed.server_name = String::new();
+            let unnamed_script = w.join(format!("unnamed-{}", i.script_name()));
+            std::fs::write(&unnamed_script, unnamed.script()).unwrap();
+            let base = [nx, "--cert", cs, "--key", ks, "--env-file", env_ok.to_str().unwrap()];
+            let r = run(&unnamed_script, w, &base);
+            ok("a package that names no server, no --server-name: exit 2", r.code == 2 && r.err.contains(&m("e_server", "--server-name")));
+            for wild in ["_", "*.example.com", "_ app.example.com"] {
+                let r = run(&unnamed_script, w, &[&base[..], &["--server-name", wild]].concat());
+                ok("a wildcard as the page's server: exit 2 naming it", r.code == 2 && r.err.contains(&m("e_host", wild.split(' ').next().unwrap())));
+            }
+            std::fs::remove_file(&unnamed_script).unwrap();
             let r = run(&script, w, &[nx, "--cert", cs, "--key", ks]);
             ok("secrets required and no environment file: exit 2 naming them", r.code == 2 && r.err.contains("CRM_TOKEN, COOKIE_KEY"));
             let r = run(&script, w, &[nx, "--cert", cs, "--key", ks, "--env-file", env_short.to_str().unwrap()]);
@@ -796,6 +826,48 @@ mod tests {
         }
         ok("nginx folder, certificate, key and environment files are as they were", snapshot(w).iter().filter(|(p, _)| !p.ends_with(".sh")).cloned().collect::<Vec<_>>() == before.iter().filter(|(p, _)| !p.ends_with(".sh")).cloned().collect::<Vec<_>>());
         println!("install.sh refusals: {checks} checks, 0 failed, 6 languages, run as {} in {} ms", if is_root() { "root (root-check case skipped)" } else { "an ordinary user" }, started.elapsed().as_millis());
+    }
+
+    /// Spec 119: the step that writes the server's name in place of the stand-in host, run on a package's files: the page's
+    /// address, its security header, `_headers` and the Backend's allowed origin get the name; a binary file and a file
+    /// without the stand-in are left byte for byte.
+    #[cfg(unix)]
+    #[test]
+    fn the_server_name_replaces_the_stand_in_in_the_page_and_the_backend_settings() {
+        let text = sample(TargetOs::Linux, Lang::En, true, true).script();
+        let helper = text.lines().find(|l| l.starts_with("esc_re()")).expect("esc_re is in the script");
+        let start = text.find("  grep -rlIF \"$PLACEHOLDER\"").expect("the step is in the script");
+        let end = start + text[start..].find("done <\"$WORK/named\"\n").unwrap() + "done <\"$WORK/named\"\n".len();
+        let step = &text[start..end];
+        let tmp = tempfile::tempdir().unwrap();
+        let pkg = tmp.path().join("pkg");
+        std::fs::create_dir_all(pkg.join("web").join("forms")).unwrap();
+        let ph = super::super::SERVER_PLACEHOLDER;
+        let files = [
+            ("web/config.json", format!("{{\"backend\":{{\"origins\":[\"wss://{ph}\"]}}}}")),
+            ("web/index.html", format!("<meta http-equiv=\"Content-Security-Policy\" content=\"connect-src 'self' wss://{ph}\">")),
+            ("web/_headers", format!("Content-Security-Policy: connect-src 'self' wss://{ph}\n")),
+            ("backend.toml", format!("[server]\nallowed_origins = [\"https://{ph}\"]\n")),
+            ("web/forms/A.json", "{\"untouched\":true}".to_owned()),
+        ];
+        for (f, t) in &files {
+            std::fs::write(pkg.join(f), t).unwrap();
+        }
+        let binary: Vec<u8> = [&[0u8, 97, 115, 109][..], ph.as_bytes(), &[0u8; 8]].concat();
+        std::fs::write(pkg.join("web").join("app.wasm"), &binary).unwrap();
+        let script = format!("set -u\nfail() {{ echo \"FAIL $1\" >&2; exit 1; }}\nfmt() {{ printf '%s' \"$1\"; }}\nM_e_failed=failed\n{helper}\nWORK={w}\nPLACEHOLDER={ph}\nPAGE_HOST=MacBook-Pro.local\n{step}", w = tmp.path().display());
+        let out = std::process::Command::new("bash").arg("-c").arg(&script).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        for (f, t) in &files {
+            let now = std::fs::read_to_string(pkg.join(f)).unwrap();
+            assert_eq!(now, t.replace(ph, "MacBook-Pro.local"), "{f}");
+            assert!(!now.contains(ph), "{f}");
+        }
+        assert!(std::fs::read_to_string(pkg.join("web/config.json")).unwrap().contains("wss://MacBook-Pro.local"));
+        assert!(std::fs::read_to_string(pkg.join("backend.toml")).unwrap().contains("https://MacBook-Pro.local"));
+        assert_eq!(std::fs::read(pkg.join("web").join("app.wasm")).unwrap(), binary, "a binary file is not edited");
+        // The site the script writes for nginx gets the name in its security header too.
+        assert!(text.contains("sed -e \"s|$(esc_re \"$PLACEHOLDER\")|$PAGE_HOST|g\""), "the nginx site is named too");
     }
 
     /// The part of the script that decides which folder nginx already reads sites from, run on the layouts of the systems.

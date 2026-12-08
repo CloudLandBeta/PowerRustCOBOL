@@ -94,10 +94,12 @@ fn en() -> PackageOptions {
 fn a_setting_the_package_cannot_install_stops_at_the_first_step_and_writes_nothing() {
     link();
     let started = Instant::now();
+    // Spec 119: the project's own address is no longer read by the package (the installer asks the server's), so an
+    // address on this computer, or none, is not refused: a Backend that anyone may call still is.
     let cases = [
-        ("the address of the example (this computer)", "ws://127.0.0.1:8443", true, "computer of whoever opens the page"),
         ("a Backend that anyone may call", ADDRESS, false, "[auth]"),
-        ("no address", "", true, "backend_url is empty"),
+        ("a Backend that anyone may call, on this computer's address", "ws://127.0.0.1:8443", false, "[auth]"),
+        ("a Backend that anyone may call, with no address", "", false, "[auth]"),
     ];
     for (what, url, auth, expect) in cases {
         let (root, manifest) = project("refuse", url, auth);
@@ -116,7 +118,7 @@ fn a_setting_the_package_cannot_install_stops_at_the_first_step_and_writes_nothi
 #[test]
 fn a_folder_that_already_holds_files_is_left_alone_when_the_package_is_refused() {
     link();
-    let (root, manifest) = project("keep", "ws://localhost:8443", true);
+    let (root, manifest) = project("keep", ADDRESS, false);
     let out = root.join("out");
     std::fs::create_dir_all(&out).unwrap();
     std::fs::write(out.join("mine.txt"), "the developer's").unwrap();
@@ -179,7 +181,13 @@ fn a_real_package_is_exactly_two_files() {
     }
     let mut toml = String::new();
     std::io::Read::read_to_string(&mut z.by_name("backend.toml").unwrap(), &mut toml).unwrap();
-    assert!(toml.contains("https://oficina.example.com") && toml.contains("127.0.0.1:8443"), "{toml}");
+    // Spec 119: the package names no server: the Backend's allowed origin and the page's address carry the stand-in host
+    // the installer replaces, never the project's own address.
+    let ph = cobolt_web_bundle::install::SERVER_PLACEHOLDER;
+    assert!(toml.contains(&format!("https://{ph}")) && !toml.contains("oficina.example.com") && toml.contains("127.0.0.1:8443"), "{toml}");
+    let mut config = String::new();
+    std::io::Read::read_to_string(&mut z.by_name("web/config.json").unwrap(), &mut config).unwrap();
+    assert!(config.contains(&format!("wss://{ph}")) && !config.contains("oficina.example.com"), "{config}");
 
     let text = std::fs::read_to_string(&packaged.script).unwrap();
     assert!(text.contains(&packaged.sha256), "the script checks the zip it was made with");
@@ -542,7 +550,7 @@ fn tree(at: &Path) -> Vec<(String, Vec<u8>)> {
 fn a_refused_package_of_every_system_leaves_the_last_one_as_it_was() {
     link();
     let began = Instant::now();
-    let (root, manifest) = project("all-refuse", "ws://127.0.0.1:8443", true);
+    let (root, manifest) = project("all-refuse", ADDRESS, false);
     let project_dir = root.join("PowerOficina");
     let last = all_systems_dir(&project_dir);
     std::fs::create_dir_all(last.join("macos-aarch64")).unwrap();
@@ -551,8 +559,8 @@ fn a_refused_package_of_every_system_leaves_the_last_one_as_it_was() {
     let before = tree(&last);
     let mut steps = Vec::new();
     let e = package_web_all_with(&manifest, &en(), &RunnerManifest::default(), &Offline, &mut |f, s| steps.push((f.map(str::to_owned), s)))
-        .expect_err("an address on this computer is refused");
-    assert!(matches!(&e, PackageError::Refused(why) if why.contains("computer of whoever opens the page")), "{e}");
+        .expect_err("a Backend that anyone may call is refused");
+    assert!(matches!(&e, PackageError::Refused(why) if why.contains("[auth]")), "{e}");
     assert_eq!(steps, [(None, Step::Check)], "a refusal stops before the page is built");
     assert_eq!(tree(&last), before, "the last package is exactly as it was");
     let dist = project_dir.join("dist");

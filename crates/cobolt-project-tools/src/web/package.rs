@@ -42,6 +42,8 @@ use cobolt_compiler::CompilerError;
 use cobolt_web_bundle::install::{readme, BackendFacts, Install, Lang, Readme, ReadmeFolder};
 /// What a caller reads of a package of every system: a system left out and why, and the operating system of a folder.
 pub use cobolt_web_bundle::install::{Missing, TargetOs};
+/// The installer of a package, for a window that runs it (spec 120: the IDE's Install on This Computer).
+pub use cobolt_web_bundle::install as installer;
 use toml_edit::{Array, DocumentMut, Item, Value};
 
 use super::{BuildProfile, WebBuildError, WebBuildRequest};
@@ -683,6 +685,9 @@ fn check_project(manifest: &Path) -> Result<Checked, PackageError> {
     let production = if backend_dir.join("exports.toml").is_file() {
         let source_path = backend_dir.join("backend.toml");
         let source = std::fs::read_to_string(&source_path).map_err(|_| PackageError::Refused(format!("{} was not found: the Backend needs its settings to be installed", source_path.display())))?;
+        // Spec 119: the package names no server. The page and the Backend's settings carry a stand-in host that the
+        // installer replaces with the server's name or IP address; the project's own `backend_url` is for development.
+        request.web.backend_url = format!("wss://{}/ws", cobolt_web_bundle::install::SERVER_PLACEHOLDER);
         Some(production_config(&source, "backend/backend.toml", &request.web.backend_url).map_err(PackageError::Refused)?)
     } else {
         None
@@ -804,7 +809,8 @@ fn write_package(checked: &Checked, page: &Page, made: &Made, os: TargetOs, syst
         zip_sha256: sha256.clone(),
         headers: &page.headers,
         backend: facts,
-        server_name: production.map(|p| p.server_name.clone()).unwrap_or_else(|| "_".into()),
+        // Spec 119: the installer asks the server's name or IP address; a site with no Backend answers to any name.
+        server_name: if production.is_some() { String::new() } else { "_".into() },
         wss: production.is_some_and(|p| p.uses_wss),
     };
     // Each file of the package: its name, its bytes' place in the stage, and whether it is run.
@@ -1093,7 +1099,6 @@ pub fn package_web_all_with(
             })
             .collect(),
         missing: missing.clone(),
-        server_name: production.map(|p| p.server_name.as_str()).unwrap_or("_"),
         wss: production.is_some_and(|p| p.uses_wss),
         secrets: &secrets,
     });

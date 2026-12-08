@@ -239,6 +239,28 @@ pub const TABLE: &[Row] = &[
         ],
     ),
     (
+        "e_server",
+        [
+            "the server's name or IP address is needed: give {}",
+            "se necesita el nombre o la dirección IP del servidor: indique {}",
+            "é preciso o nome ou o endereço IP do servidor: informe {}",
+            "サーバー名または IP アドレスが必要です。{} を指定してください",
+            "需要服务器名称或 IP 地址：请提供 {}",
+            "le nom ou l'adresse IP du serveur est nécessaire : indiquez {}",
+        ],
+    ),
+    (
+        "e_host",
+        [
+            "{}: the page reaches the server by its first name, so it must be a name or an IPv4 address, not * or _",
+            "{}: la página llega al servidor por el primer nombre, que debe ser un nombre o una dirección IPv4, no * ni _",
+            "{}: a página chega ao servidor pelo primeiro nome, que deve ser um nome ou um endereço IPv4, não * nem _",
+            "{}: ページは最初の名前でサーバーに接続するため、名前か IPv4 アドレスにしてください（* や _ は不可）",
+            "{}：页面通过第一个名称访问服务器，因此它必须是名称或 IPv4 地址，不能是 * 或 _",
+            "{} : la page joint le serveur par le premier nom, qui doit être un nom ou une adresse IPv4, pas * ni _",
+        ],
+    ),
+    (
         "e_cert",
         [
             "this application uses wss://: give {} and {} (PEM files)",
@@ -484,12 +506,12 @@ pub const TABLE: &[Row] = &[
     (
         "q_server",
         [
-            "Site name: the address people type, without http:// or https://",
-            "Nombre del sitio: la dirección que se escribe, sin http:// ni https://",
-            "Nome do site: o endereço que as pessoas digitam, sem http:// nem https://",
-            "サイト名（利用者が入力するアドレス。http:// や https:// は不要）",
-            "站点名称（用户输入的地址，不含 http:// 或 https://）",
-            "Nom du site : l'adresse que l'on tape, sans http:// ni https://",
+            "Server name or IP address: what people type to open the site, without http:// or https://",
+            "Nombre o dirección IP del servidor: lo que se escribe para abrir el sitio, sin http:// ni https://",
+            "Nome ou endereço IP do servidor: o que as pessoas digitam para abrir o site, sem http:// nem https://",
+            "サーバー名または IP アドレス（サイトを開くときに入力するもの。http:// や https:// は不要）",
+            "服务器名称或 IP 地址（打开站点时输入的内容，不含 http:// 或 https://）",
+            "Nom ou adresse IP du serveur : ce que l'on tape pour ouvrir le site, sans http:// ni https://",
         ],
     ),
     (

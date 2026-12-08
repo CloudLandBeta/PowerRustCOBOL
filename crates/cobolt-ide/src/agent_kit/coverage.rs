@@ -26,7 +26,10 @@ pub fn menu_tool(item: Item) -> &'static str {
         Item::BuildBinary => "build",
         Item::DebugSettings | Item::PlatformSdkLocation | Item::BuildFolder => "set_ide_settings",
         Item::ReindexKnowledgeBases => "project_kb_reindex",
-        Item::Quit
+        // The window asks for the server's name, a certificate and secrets, and the system asks for an administrator's
+        // password: `ide_command` opens it for the developer to answer.
+        Item::InstallHere
+        | Item::Quit
         | Item::ConfigureClaudeCode
         | Item::CodingAgentSettings
         | Item::Documentation

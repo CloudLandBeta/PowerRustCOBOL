@@ -136,8 +136,10 @@ fn the_flags_of_package_are_refused_or_listed_before_anything_is_built() {
 
     // A setting the package cannot install stops at the first step and says the last package is as it was.
     let t = Instant::now();
-    let text_of = std::fs::read_to_string(&manifest).unwrap().replace(ADDRESS, "ws://127.0.0.1:8443");
-    std::fs::write(&manifest, text_of).unwrap();
+    // A Backend that anyone may call (no [auth]) is refused; the project's address is no longer read (spec 119).
+    let toml = manifest.parent().unwrap().join("backend").join("backend.toml");
+    let without = std::fs::read_to_string(&toml).unwrap().replace(AUTH, "");
+    std::fs::write(&toml, without).unwrap();
     std::fs::create_dir_all(dist.join("backend")).unwrap();
     std::fs::write(dist.join("backend").join("README.txt"), "the last package").unwrap();
     let out = rcrun(&[manifest_arg], &[]);
