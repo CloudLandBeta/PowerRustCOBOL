@@ -31,13 +31,13 @@ fn s(description: &str) -> Value {
     json!({ "type": "string", "description": description })
 }
 
-/// `package_project` (spec 118): a Web project is packaged for every system this computer can make, into
-/// `<project>/dist/backend`; `runner_dir` is its one argument, and `to` is a Desktop or Mobile zip's.
+/// `package_project` (spec 118): a Web project is packaged for every system this computer can make, into `to` (spec 122)
+/// or `<project>/dist/backend`; `runner_dir` names runners of other systems.
 fn package_project_tool() -> Tool {
     tool(
         "package_project",
         "Package the project as File ▸ Package Project does. A Desktop or Mobile project: a zip of its sources and assets. \
-         A Web project: the install package of every system this computer can make, always in `<project>/dist/backend`: \
+         A Web project: the install package of every system this computer can make, in `to` or `<project>/dist/backend`: \
          `README.txt` and one folder per system (`macos-aarch64`, `linux-x86_64`, …), each with `<name>.zip` (the page, \
          the Backend and its production settings), the install script and, on macOS and Windows, a launcher to \
          double-click. Started with no parameter, the script asks the nginx folder and the rest, then asks for \
@@ -45,10 +45,10 @@ fn package_project_tool() -> Tool {
          installation lists a runner for is added when its runner is here (`runner_dir`, the cache) or can be downloaded \
          from the release and verified, and otherwise named with its reason. A macOS package is made only on a Mac, a \
          Windows one only on Windows. It builds, so it answers at once; read_output says each step and ends with how to \
-         install. The last package in `dist/backend` is replaced only once the new one is complete. `target` and \
+         install. The last package in that folder is replaced only once the new one is complete. `target` and \
          `fetch_runner` were removed (spec 118) and are refused.",
         json!({
-            "to": s("Optional, a Desktop or Mobile project only: an absolute, existing folder for the zip; the project folder when absent. A Web package always goes to `<project>/dist/backend`."),
+            "to": s("Optional. A Desktop or Mobile project: an absolute, existing folder for the zip; the project folder when absent. A Web project: the absolute folder the package goes into, replacing it — a new folder, an empty one, or an earlier package's; a folder holding other files is refused; `<project>/dist/backend` when absent."),
             "runner_dir": s("Optional, a Web project only: an absolute, existing folder that holds Backend runners of other systems, as `<folder>/<system>/prc-backend-runner` and its bill of materials."),
         }),
         &[],

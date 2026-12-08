@@ -35,8 +35,9 @@
 //! ## `rcrun package` flags
 //!
 //! ```text
-//! --output <path.zip>   Where to write the archive (default: <project-name>.zip); refused for a
-//!                       Web project, whose package always goes to <project>/dist/backend
+//! --output <path>       Where to write the archive (default: <project-name>.zip); for a Web
+//!                       project, the folder the package goes into (default: <project>/dist/backend):
+//!                       a new folder, an empty one, or an earlier package's, which it replaces (spec 122)
 //! --lang <code>         A Web project: the language the installers and README.txt speak
 //!                       (en es pt ja zh fr; default en)
 //! --runner-dir <folder> A Web project: a folder that holds the Backend runner of other systems
@@ -769,9 +770,9 @@ fn cmd_help() {
         "         [--cargo]                       Take the Cargo path (needs the Rust toolchain)\n",
         "         [--no-machine-code]             WebAssembly path: leave the machine code out\n",
         "  rcrun package [cobolt.toml]           Package project into a zip archive\n",
-        "         [--output <path.zip>]           Override the output archive path\n",
-        "                                         (a Web project: every system this computer can make,\n",
-        "                                         with README.txt, always in <project>/dist/backend)\n",
+        "         [--output <path>]               Override the output archive path\n",
+        "                                         (a Web project: the package folder, default\n",
+        "                                         <project>/dist/backend, every system this computer can make)\n",
         "         [--lang <code>]                 A Web project: language of the installers and README\n",
         "         [--runner-dir <folder>]         A Web project: a folder holding Backend runners of other systems\n",
         "  rcrun mcp     [--project <path>]      Serve the coding-agent tools (MCP) over stdio\n",
@@ -953,11 +954,11 @@ fn rust_install_hint() -> String {
 /// Package a Web project to install on a server (spec 113): the page and the Backend are built and `dir` gets exactly
 /// two files, `<name>.zip` and the install script of the system this runs on. Exits 1 when the package is not made.
 fn package_web_command(manifest: &Path, options: cobolt_project_tools::web::package::PackageOptions) {
-    use cobolt_project_tools::web::package::{all_systems_dir, package_web_all, PackageError};
+    use cobolt_project_tools::web::package::{package_destination, package_web_all, PackageError};
     use cobolt_project_tools::web::package::Missing;
 
     let manifest = manifest.canonicalize().unwrap_or_else(|_| manifest.to_path_buf());
-    let dir = all_systems_dir(manifest.parent().unwrap_or(Path::new(".")));
+    let dir = package_destination(manifest.parent().unwrap_or(Path::new(".")), options.to.as_deref());
     println!("rcrun package: the install package of every system this computer can make → {}", dir.display());
     let started = std::time::Instant::now();
     let result = package_web_all(&manifest, &options, &mut |folder, step| match folder {
@@ -1112,10 +1113,8 @@ fn cmd_package(args: &[String]) {
 
     if let Ok(view) = cobolt_compiler::project_manifest_view(&manifest_path) {
         if view.kind == cobolt_compiler::project_kind::ProjectKind::Web {
-            if output_path.is_some() {
-                eprintln!("rcrun package: a Web project's package always goes to <project>/dist/backend (spec 118): --output is for other projects");
-                process::exit(2);
-            }
+            // Spec 122: --output names the folder the package goes into; a relative one is the current folder's.
+            let to = output_path.as_ref().map(|p| if p.is_absolute() { p.clone() } else { std::env::current_dir().unwrap_or_default().join(p) });
             let options = cobolt_project_tools::web::package::PackageOptions {
                 lang: lang.clone(),
                 system: None,
@@ -1123,6 +1122,7 @@ fn cmd_package(args: &[String]) {
                 fetch_runner: true,
                 version: product_version::VERSION.to_string(),
                 cache_root: None,
+                to,
             };
             package_web_command(&manifest_path, options);
             return;

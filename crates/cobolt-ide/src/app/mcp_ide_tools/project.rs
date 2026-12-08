@@ -358,15 +358,25 @@ impl CoboltApp {
         // Spec 118: `runner_dir` is the one argument of a Web package; `target` and `fetch_runner` are refused naming it.
         let runner_dir = crate::web_package::runner_dir_from_tool_args(args, web)?;
         if web {
-            if arg_str(args, "to").is_some() {
-                return Err("a Web project's package always goes to <project>/dist/backend (spec 118): `to` is for a Desktop or Mobile zip".to_owned());
-            }
+            // Spec 122: `to` is the package folder; the packaging's own rules (check_destination) judge it at its first step.
+            let to = match arg_str(args, "to") {
+                Some(t) => {
+                    let p = std::path::PathBuf::from(t);
+                    if !p.is_absolute() {
+                        return Err(format!("'{t}' is not an absolute folder"));
+                    }
+                    let project_dir = self.project_path.as_deref().and_then(std::path::Path::parent).unwrap_or(std::path::Path::new("."));
+                    cobolt_project_tools::web::package::check_destination(&p, project_dir)?;
+                    Some(p)
+                }
+                None => None,
+            };
             // The page and every system's Backend are built. It takes minutes, so it answers at once, as run_project does;
             // read_output has each step and the result.
             if self.web_package.is_some() || self.pending_build_rx.is_some() || self.web_preview.building() {
                 return Err("a build or a package is already under way; read_output says how far it is".to_owned());
             }
-            let dir = self.package_web_all(runner_dir).ok_or("the package did not start; read_output says why")?;
+            let dir = self.package_web_all_to(runner_dir, to, None).ok_or("the package did not start; read_output says why")?;
             return Ok(json!({
                 "status": "started",
                 "folder": dir.display().to_string(),

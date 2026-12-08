@@ -15202,7 +15202,7 @@ So the tools cover what the IDE offers you:
 | The Form Designer | `apply_change_set` — every designer operation, plus deleting and renaming a control, applied whole or not at all; a form open in a designer shows the change at once and **Undo** takes it back in one step. The form's own properties (its title, size, grid, theme, background) are set with the control id `Form`. On a Web or Mobile project a control also takes its **CSS class** and **inline CSS** (`CssClass`, `CssStyle`), as the Properties pane offers them. A position and size the agent names (`X`, `Y`, `Width`, `Height`) are placed exactly as given; the form's grid tidies what you drag and what the Form Designer Agent suggests, not what a program decides |
 | The Indexed File Editor | `edit_indexed` — the record as its text view writes it, the keys by field name, the file's properties; a **Finalized** file keeps its schema unless you agree to change it, and the stored data is never deleted |
 | Project Settings and SQL Connections | `project_settings`, `set_project_settings`, `sql_connections`, `set_sql_connection`, `remove_sql_connection`, `test_sql_connection` — a password or a key goes to the IDE's secret store and is never answered back |
-| Save, package, upgrade | `save_project`, `package_project` (a Web project: the install package of every system this computer can make in `dist/backend`, section 23.11; `runner_dir` names a folder of runners; the answer comes at once and the steps arrive in the Output), `upgrade_project` |
+| Save, package, upgrade | `save_project`, `package_project` (a Web project: the install package of every system this computer can make, in `to` or `dist/backend`, section 23.11; `runner_dir` names a folder of runners; the answer comes at once and the steps arrive in the Output), `upgrade_project` |
 | Run, the Backend, the Web Preview, a device | `run_project`, `run_status`, `stop_run`, `start_backend`, `backend_status`, `stop_backend`, `start_web_preview`, `run_mobile`, `create_android_studio_project` |
 | The debugger | `debug_start`, `debug_breakpoints`, `debug_control` (continue, pause, step over, into or out, stop), `debug_state` |
 | Output, problems, Beautify | `read_output`, `read_diagnostics`, `beautify` |
@@ -16980,7 +16980,7 @@ today does not have, so they stop with "manifest not found": name the file.
 | `build`        | `--quiet`, `-q`                    | Report only the outcome, not the progress                                                                                                                                                                                       |
 | `build`        | `--cargo`                          | Take the Cargo path instead of the WebAssembly path (needs the Rust toolchain) — see **Two ways a Build makes your program**                                                                                                    |
 | `build`        | `--no-machine-code`                | WebAssembly path: leave the machine code out of the file; the program makes it the first time it starts                                                                                                                         |
-| `package`      | `--output <path.zip>`              | Override the output archive path. Refused on a **Web** project, whose package always goes to `dist/backend` — see section 23.11 |
+| `package`      | `--output <path>`                  | Override the output archive path. On a **Web** project, the package folder (default `dist/backend`): a new folder, an empty one, or an earlier package's — see section 23.11 |
 | `package`      | `--lang <code>`                    | Web project only: the language (`en es pt ja zh fr`) of the installers and of `README.txt`. Default: English |
 | `package`      | `--runner-dir <folder>`            | Web project only: a folder that holds Backend runners of other systems (`<folder>/linux-x86_64/prc-backend-runner`, or the release's attachments as downloaded). It is only read. `--target` and `--fetch-runner` of the earlier release are refused |
 | `mcp`          | `--project <file\|folder>`         | The project the coding-agent tools act on — its project file, or the folder holding it. Without it, the project in Claude Code's folder (`CLAUDE_PROJECT_DIR`, else the current folder), searched upward. See **Working with a coding agent** |
@@ -19841,8 +19841,9 @@ The repository ships four projects of the new kinds, under `examples/`. Open one
 
 ### 23.11 Installing a Web application on a server
 
-On a Web project **Package Project** asks nothing and makes the install package of **every
-system this computer can make**, always in the project's `dist/backend/` folder:
+On a Web project **Package Project…** makes the install package of **every system this
+computer can make**, in the folder you choose — the project's `dist/backend/` unless you choose
+another:
 
 ```text
 dist/backend/
@@ -19879,17 +19880,48 @@ flowchart LR
     H --> I["Account, files, service,<br/>nginx site, test, reload"]
 ```
 
+**The Package window.** Package Project opens a window that asks three things:
+
+| Field | What it is |
+|---|---|
+| **Package folder** | where the package goes; `<project>/dist/backend` the first time, your last answer after. A new folder, an empty one, or the folder of an earlier package, which is replaced (each package holds a `.prc-package` file that marks it). A folder holding other files — your Desktop, the project itself — is refused, never emptied |
+| **Language of the installer and the README** | one of the IDE's six languages; the IDE's own the first time |
+| **Folder of Backend runners for other systems** | optional: runners you have for systems this installation has none for; empty, the installation's own are used, downloaded and verified when needed |
+
+**Package** checks the answers — each problem appears under its field, and nothing starts —
+then the window shows each step as it begins, ticking the ones that are over, with the time so
+far. You can close it: the packaging goes on, the Output panel says each step, and **Package
+Project…** shows the window again while it works. At the end the window shows the result and
+the package folder as a link that opens it in Finder, Explorer or your desktop's file
+manager, with **Open the Package Folder** and **Install on This Computer…**; a refusal shows
+why, with **Back** to change an answer.
+
+```mermaid
+flowchart LR
+    A["File ▸ Package<br/>Project…"] --> B["Package folder,<br/>language, runners"]
+    B --> C{"Answers<br/>right?"}
+    C -- no --> B
+    C -- yes --> D["Steps, ticked<br/>as they end"]
+    D --> E["Result and a link<br/>to the folder"]
+    E --> F["Open the folder<br/>or install here"]
+```
+
+> 📷 **Screenshot needed — `package-window.png`.** Open PowerOficina, choose **File ▸ Package
+> Project…**, choose a folder and press **Package**: capture the window while the steps are
+> ticked, and again at the end with the link to the folder.
+
 **Making the package.** The Output panel names each step as it starts: `Check` and `Page`
 once, then `Backend`, `Prove`, `Zip` and `Script` for each system, preceded by its folder
 (`linux-x86_64 · 3/6 Building the Backend…`). It ends with each folder and its files, each
 system left out and why, and how to install. The `Backend` step takes seconds when the Build
 makes the Backend as a WebAssembly module, which needs no Rust on the packaging machine
 (section 24.11), and the Output says which way it went and, when it was the other way, why.
-The package is made in `dist/.backend.part` and replaces `dist/backend` **only once it is
-complete**: a refusal or a failure leaves the last package as it was. The coding agent's
-`package_project` tool and `rcrun package` call the same function and write the same folder
-(`--lang` chooses the language of the installers and of `README.txt`); the tool answers at
-once and the steps arrive in the Output (`read_output`).
+The package is made beside its folder (`dist/.backend.part` for `dist/backend`) and replaces
+the folder **only once it is complete**: a refusal or a failure leaves the last package as it
+was. The coding agent's `package_project` tool and `rcrun package` call the same function
+(`to` and `--output` name the package folder, with the same rules as the window; `--lang`
+chooses the language of the installers and of `README.txt`); the tool answers at once and the
+steps arrive in the Output (`read_output`).
 
 > 📷 **Screenshot needed — `web-package-output.png`.** Open PowerOficina, choose **Package
 > Project** and wait for it to end: capture the Output panel with the folders, the system left

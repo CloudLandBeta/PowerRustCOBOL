@@ -68,6 +68,9 @@ pub struct PackageOptions {
     /// The folder a verified runner is kept in (`<it>/runners/<version>/<system>/`); `None` is the folder the Build keeps
     /// its builds in.
     pub cache_root: Option<PathBuf>,
+    /// The folder an every-system package ([`package_web_all`]) is written into (spec 122); `None` is
+    /// `<project>/dist/backend`. [`check_destination`] says which folders it may be.
+    pub to: Option<PathBuf>,
 }
 
 /// The operating system of a package's script: the system's, or this machine's.
@@ -971,7 +974,7 @@ pub struct SystemPackage {
 /// What [`package_web_all`] made.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PackagedAll {
-    /// `<project>/dist/backend`.
+    /// The package folder: `<project>/dist/backend`, or the one the caller named (spec 122).
     pub dir: PathBuf,
     pub readme: PathBuf,
     /// This machine's own system first.
@@ -987,6 +990,49 @@ pub struct PackagedAll {
 /// The folder every-system packages go into (spec 118 R1): `<project>/dist/backend`.
 pub fn all_systems_dir(project_dir: &Path) -> PathBuf {
     project_dir.join("dist").join("backend")
+}
+
+/// The file every package folder holds (spec 122): a folder that has it was made by Package Project, and the next package
+/// may replace it. A folder that does not have it is never emptied.
+pub const PACKAGE_MARKER: &str = ".prc-package";
+
+/// Where a package goes (spec 122): `to`, or `<project>/dist/backend`.
+pub fn package_destination(project_dir: &Path, to: Option<&Path>) -> PathBuf {
+    to.map(Path::to_path_buf).unwrap_or_else(|| all_systems_dir(project_dir))
+}
+
+/// May a package be written into `dest` (spec 122)? The package becomes that folder, replacing it, so it must be an
+/// absolute path whose parent exists and be either a folder that does not exist yet, an empty folder, the folder of an
+/// earlier package (it holds [`PACKAGE_MARKER`]) or `<project>/dist/backend`. A folder holding anything else (the project,
+/// a home folder, another program's files) is refused, never emptied.
+pub fn check_destination(dest: &Path, project_dir: &Path) -> Result<(), String> {
+    let shown = dest.display();
+    if !dest.is_absolute() {
+        return Err(format!("the package folder must be an absolute path: {shown}"));
+    }
+    if dest.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+        return Err(format!("the package folder must not go through ..: {shown}"));
+    }
+    if dest == all_systems_dir(project_dir) {
+        return Ok(());
+    }
+    match dest.parent() {
+        Some(parent) if parent.is_dir() => {}
+        Some(parent) => return Err(format!("the folder that would hold the package does not exist: {}", parent.display())),
+        None => return Err(format!("the package cannot replace {shown}: choose a folder inside it")),
+    }
+    if dest.exists() {
+        if !dest.is_dir() {
+            return Err(format!("{shown} is a file, not a folder"));
+        }
+        let empty = std::fs::read_dir(dest).map(|mut d| d.next().is_none()).unwrap_or(false);
+        if !empty && !dest.join(PACKAGE_MARKER).is_file() {
+            return Err(format!(
+                "{shown} already holds files that are not a package, and the package replaces the folder it goes into: choose a new folder, an empty one, or the folder of an earlier package"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The word that names an operating system's usual system in a README line about it.
@@ -1024,12 +1070,15 @@ pub fn package_web_all_with(
     let started = Instant::now();
     progress(None, Step::Check);
     let checked = check_project(manifest)?;
+    // Spec 122: the folder is checked before anything is built; the package is made beside it and takes its place.
+    let out = package_destination(&checked.project_dir, options.to.as_deref());
+    check_destination(&out, &checked.project_dir).map_err(PackageError::Refused)?;
+    let out_name = out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "package".into());
+    let dist = out.parent().map(Path::to_path_buf).unwrap_or_else(|| checked.project_dir.join("dist"));
     progress(None, Step::Page);
     let page = build_page(&checked.request)?;
 
-    let dist = checked.project_dir.join("dist");
-    let out = all_systems_dir(&checked.project_dir);
-    let stage = dist.join(".backend.part");
+    let stage = dist.join(format!(".{out_name}.part"));
     let _ = std::fs::remove_dir_all(&stage);
     std::fs::create_dir_all(&stage).map_err(|e| PackageError::Failed(format!("cannot create {}: {e}", stage.display())))?;
     let result = (|| -> Result<(Vec<SystemPackage>, Vec<Missing>), PackageError> {
@@ -1145,9 +1194,15 @@ pub fn package_web_all_with(
         let _ = std::fs::remove_dir_all(&stage);
         return Err(PackageError::Failed(format!("cannot write README.txt: {e}")));
     }
+    // Spec 122: the mark that lets the next package replace this folder.
+    let marker = format!("{} — an install package made by PowerRustCOBOL AI {}. Package Project may replace this folder.\n", checked.request.name, options.version);
+    if let Err(e) = std::fs::write(stage.join(PACKAGE_MARKER), marker) {
+        let _ = std::fs::remove_dir_all(&stage);
+        return Err(PackageError::Failed(format!("cannot write {PACKAGE_MARKER}: {e}")));
+    }
 
     // The stage takes the place of the last package; that one is put back if the swap fails (R13).
-    let previous = dist.join(".backend.previous");
+    let previous = dist.join(format!(".{out_name}.previous"));
     let _ = std::fs::remove_dir_all(&previous);
     let had = out.exists();
     let swapped = (|| -> std::io::Result<()> {
@@ -1244,6 +1299,50 @@ mod tests {
             assert!(e.contains(expect), "{what}: {e}");
         }
         println!("production settings: {} refusals, each names its setting", cases.len());
+    }
+
+    /// Spec 122: the folders a package may go into, and the ones it may not.
+    #[test]
+    fn a_package_goes_only_where_it_replaces_nothing_but_a_package() {
+        let root = std::env::temp_dir().join(format!("prc-dest-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let project = root.join("Shop");
+        std::fs::create_dir_all(project.join("webforms")).unwrap();
+        std::fs::write(project.join("Shop.project.toml"), "").unwrap();
+        let dist_backend = all_systems_dir(&project);
+        std::fs::create_dir_all(&dist_backend).unwrap();
+        std::fs::write(dist_backend.join("README.txt"), "an old package with no marker").unwrap();
+        let empty = root.join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        let earlier = root.join("earlier");
+        std::fs::create_dir_all(&earlier).unwrap();
+        std::fs::write(earlier.join(PACKAGE_MARKER), "").unwrap();
+        std::fs::write(earlier.join("README.txt"), "").unwrap();
+        let theirs = root.join("theirs");
+        std::fs::create_dir_all(&theirs).unwrap();
+        std::fs::write(theirs.join("photo.jpg"), "").unwrap();
+        let ok = [dist_backend.clone(), root.join("new"), empty.clone(), earlier.clone(), project.join("pkg")];
+        for d in &ok {
+            assert_eq!(check_destination(d, &project), Ok(()), "{}", d.display());
+        }
+        let refused = [
+            (project.clone(), "not a package"),
+            (root.clone(), "not a package"),
+            (theirs.clone(), "not a package"),
+            (theirs.join("photo.jpg"), "is a file"),
+            (root.join("missing").join("pkg"), "does not exist"),
+            (PathBuf::from("pkg"), "absolute path"),
+            (root.join("new").join("..").join("theirs"), "must not go through .."),
+            (PathBuf::from("/"), "choose a folder inside it"),
+        ];
+        for (d, want) in &refused {
+            let e = check_destination(d, &project).unwrap_err();
+            assert!(e.contains(want), "{}: {e}", d.display());
+        }
+        assert_eq!(package_destination(&project, None), dist_backend);
+        assert_eq!(package_destination(&project, Some(&empty)), empty);
+        let _ = std::fs::remove_dir_all(&root);
+        println!("package folder: {} accepted, {} refused", ok.len(), refused.len());
     }
 
     /// Spec 121: `[auth] own_sessions = true` is a choice of its own; it is installed only when every export is public.

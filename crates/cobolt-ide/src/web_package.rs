@@ -12,7 +12,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
-use cobolt_project_tools::web::package::{all_systems_dir, package_web_all, Missing, PackageError, PackageOptions, PackagedAll, Step, TargetOs};
+use cobolt_project_tools::web::package::{package_destination, package_web_all, Missing, PackageError, PackageOptions, PackagedAll, Step, TargetOs};
 
 use crate::i18n::Tr;
 
@@ -51,16 +51,17 @@ pub fn runner_dir_from_tool_args(args: &serde_json::Value, web: bool) -> Result<
 /// A package being made.
 pub struct Run {
     rx: Receiver<Msg>,
-    /// `<project>/dist/backend`.
+    /// The package folder: `<project>/dist/backend`, or the one the developer chose (spec 122).
     pub dir: PathBuf,
     over: bool,
 }
 
 impl Run {
-    /// Start packaging the project at `manifest` for every system into `<project>/dist/backend`; `lang` is the language code
-    /// of the installers and the README, `runner_dir` a folder of runners of other systems the developer named.
-    pub fn start(manifest: PathBuf, lang: &'static str, runner_dir: Option<PathBuf>, ctx: egui::Context) -> Run {
-        let dir = all_systems_dir(manifest.parent().unwrap_or(Path::new(".")));
+    /// Start packaging the project at `manifest` for every system into `to` (`None`: `<project>/dist/backend`); `lang` is
+    /// the language code of the installers and the README, `runner_dir` a folder of runners of other systems the developer
+    /// named.
+    pub fn start(manifest: PathBuf, lang: &'static str, runner_dir: Option<PathBuf>, to: Option<PathBuf>, ctx: egui::Context) -> Run {
+        let dir = package_destination(manifest.parent().unwrap_or(Path::new(".")), to.as_deref());
         let (tx, rx) = channel();
         let spawned = std::thread::Builder::new().name("package-web".into()).spawn({
             let tx = tx.clone();
@@ -75,6 +76,7 @@ impl Run {
                     fetch_runner: true,
                     version: crate::version::VERSION.to_string(),
                     cache_root: None,
+                    to,
                 };
                 let result = package_web_all(&manifest, &options, &mut |folder, step| {
                     let _ = progress.send(Msg::Step(folder.map(str::to_owned), step));

@@ -1277,6 +1277,11 @@ pub struct CoboltApp {
     web_package: Option<crate::web_package::Run>,
     /// File ▸ Install on This Computer… (spec 120): the installer's questions in a window, and its run.
     install_modal: Option<crate::panels::install_modal::InstallModal>,
+    /// File ▸ Package Project… on a Web project (spec 122): its window, kept while its packaging runs even when hidden.
+    package_modal: Option<crate::panels::package_modal::PackageModal>,
+    package_modal_open: bool,
+    /// The last answers of the Package window, by project manifest, for the next package of the same project.
+    package_choices: std::collections::HashMap<PathBuf, crate::panels::package_modal::Choice>,
     /// Set when *Run* started a build because the program contains `EXEC RUST`
     /// (spec 041 T13): the form whose run is waiting for that build.
     ///
@@ -2572,6 +2577,9 @@ impl CoboltApp {
             pending_build_rx: None,
             web_package: None,
             install_modal: None,
+            package_modal: None,
+            package_modal_open: false,
+            package_choices: std::collections::HashMap::new(),
             pending_build_then_run: None,
             kb_reindex_rx: None,
             kb_reindex_phase: (0.0, String::new()),
@@ -6121,10 +6129,10 @@ impl CoboltApp {
             return;
         }
 
-        // A Web project is packaged to be installed on a server (spec 118): every system this computer can make, into
-        // `<project>/dist/backend`, with no question asked; the installer asks the person who installs.
+        // A Web project is packaged to be installed on a server (spec 118): every system this computer can make. The
+        // window asks where it goes and shows its progress (spec 122); the installer asks the server's questions.
         if self.is_server_web_project() {
-            self.package_web_all(None);
+            self.open_package_modal();
             return;
         }
 
@@ -6152,6 +6160,12 @@ impl CoboltApp {
     /// it begins, and the result when it ends ([`Self::poll_web_package`]). `runner_dir` is a folder of runners of other
     /// systems (the `package_project` tool's). Answers the folder the package goes into, or `None` when it did not start.
     fn package_web_all(&mut self, runner_dir: Option<PathBuf>) -> Option<PathBuf> {
+        self.package_web_all_to(runner_dir, None, None)
+    }
+
+    /// [`Self::package_web_all`] into `to` (`None`: `<project>/dist/backend`), with the installers and the README in `lang`
+    /// (`None`: the IDE's language) (spec 122).
+    fn package_web_all_to(&mut self, runner_dir: Option<PathBuf>, to: Option<PathBuf>, lang: Option<&'static str>) -> Option<PathBuf> {
         if !self.is_server_web_project() {
             return None;
         }
@@ -6168,12 +6182,76 @@ impl CoboltApp {
             }
         }
         self.apply_main_form_invariant();
-        let run = crate::web_package::Run::start(manifest, self.lang.code(), runner_dir, self.egui_ctx.clone());
+        let run = crate::web_package::Run::start(manifest, lang.unwrap_or(self.lang.code()), runner_dir, to, self.egui_ctx.clone());
         let dir = run.dir.clone();
         let tr = self.lang.tr();
         self.output.push_status(crate::web_package::started_line(&tr, &name, &dir));
         self.web_package = Some(run);
         Some(dir)
+    }
+
+    /// File ▸ Package Project… on a Web project (spec 122): the window, or — while its packaging runs — the window again.
+    fn open_package_modal(&mut self) {
+        if self.package_modal.is_some() {
+            self.package_modal_open = true;
+            return;
+        }
+        let (Some(manifest), Some(project)) = (self.project_path.as_ref(), self.cobolt_project.as_ref()) else { return };
+        let last = self.package_choices.get(manifest).cloned();
+        let dir = manifest.parent().unwrap_or(Path::new(".")).to_path_buf();
+        self.package_modal = Some(crate::panels::package_modal::PackageModal::new(&project.project.name, &dir, last, self.lang));
+        self.package_modal_open = true;
+    }
+
+    /// Once a frame: the Package window and what the developer asked of it.
+    fn show_package_modal(&mut self, ctx: &egui::Context) {
+        if !self.package_modal_open {
+            // Hidden: kept only while its packaging runs.
+            if self.package_modal.as_ref().is_some_and(|m| !m.running()) {
+                self.package_modal = None;
+            }
+            return;
+        }
+        let Some(modal) = self.package_modal.as_mut() else {
+            self.package_modal_open = false;
+            return;
+        };
+        if modal.running() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(500));
+        }
+        let tr = self.lang.tr();
+        use crate::panels::package_modal::Answer;
+        match modal.show(ctx, &tr) {
+            None => {}
+            Some(Answer::Close) => {
+                self.package_modal_open = false;
+                if !modal.running() {
+                    self.package_modal = None;
+                }
+            }
+            Some(Answer::OpenFolder(dir)) => crate::panels::package_modal::open_folder(&dir),
+            Some(Answer::Install(dir)) => {
+                self.package_modal = None;
+                self.package_modal_open = false;
+                if let Some(project) = self.cobolt_project.as_ref() {
+                    let system = cobolt_compiler::backend_runners::System::host().map(|s| s.to_string());
+                    self.install_modal = Some(crate::panels::install_modal::InstallModal::new(&project.project.name, &dir, system.as_deref(), self.lang.code()));
+                }
+            }
+            Some(Answer::Start { to, runner_dir, lang }) => {
+                let choice = modal.choice.clone();
+                if let Some(manifest) = self.project_path.clone() {
+                    self.package_choices.insert(manifest, choice);
+                }
+                let started = self.package_web_all_to(runner_dir, Some(to), Some(lang));
+                if let Some(modal) = self.package_modal.as_mut() {
+                    match started {
+                        Some(_) => modal.started(),
+                        None => modal.not_started(tr.status_build_already_running.to_owned()),
+                    }
+                }
+            }
+        }
     }
 
     /// File ▸ Install on This Computer… (spec 120): open the window over the package of this computer's system in
@@ -6186,7 +6264,11 @@ impl CoboltApp {
             return;
         }
         let (Some(manifest), Some(project)) = (self.project_path.as_ref(), self.cobolt_project.as_ref()) else { return };
-        let dist = cobolt_project_tools::web::package::all_systems_dir(manifest.parent().unwrap_or(Path::new(".")));
+        // The folder the last package of this project went to (spec 122), or `<project>/dist/backend`.
+        let dist = match self.package_choices.get(manifest).map(|c| PathBuf::from(c.to.trim())).filter(|d| d.is_dir()) {
+            Some(d) => d,
+            None => cobolt_project_tools::web::package::all_systems_dir(manifest.parent().unwrap_or(Path::new("."))),
+        };
         let system = cobolt_compiler::backend_runners::System::host().map(|s| s.to_string());
         self.install_modal = Some(crate::panels::install_modal::InstallModal::new(&project.project.name, &dist, system.as_deref(), self.lang.code()));
     }
@@ -6214,7 +6296,7 @@ impl CoboltApp {
             Some(Answer::OpenSite(url)) => ctx.open_url(egui::OpenUrl::new_tab(url)),
             Some(Answer::PackageFirst) => {
                 self.install_modal = None;
-                self.package_web_all(None);
+                self.open_package_modal();
             }
         }
     }
@@ -6227,6 +6309,9 @@ impl CoboltApp {
         for msg in &msgs {
             for line in crate::web_package::lines(&tr, msg) {
                 self.output.push_status(line);
+            }
+            if let Some(modal) = self.package_modal.as_mut() {
+                modal.on_msg(&tr, msg);
             }
         }
         if run.is_over() {
@@ -17718,6 +17803,7 @@ impl eframe::App for CoboltApp {
         self.show_native_project_step(ctx);
         self.show_web_preview(ctx);
         self.poll_web_package();
+        self.show_package_modal(ctx);
         self.show_install_modal(ctx);
         self.poll_backend(ctx);
         // Images a property picker copied into Assets/: list them in the project.

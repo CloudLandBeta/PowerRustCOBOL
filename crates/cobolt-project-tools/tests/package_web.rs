@@ -272,7 +272,7 @@ impl Fetch for Offline {
 }
 
 fn options_for(system: System, root: &Path, runner_dir: Option<PathBuf>) -> PackageOptions {
-    PackageOptions { lang: "en".into(), system: Some(system), runner_dir, fetch_runner: false, version: VERSION.into(), cache_root: Some(root.join("cache")) }
+    PackageOptions { lang: "en".into(), system: Some(system), runner_dir, fetch_runner: false, version: VERSION.into(), cache_root: Some(root.join("cache")), to: None }
 }
 
 /// What the cache of the runner holds, for the check that a refused runner left nothing in it.
@@ -570,6 +570,65 @@ fn a_refused_package_of_every_system_leaves_the_last_one_as_it_was() {
     println!("package_web_all: refused at Check, the last package kept; {} ms", began.elapsed().as_millis());
 }
 
+/// Spec 122: a package folder that holds other files is refused at Check, before the page is built, and its files are kept;
+/// so is a relative folder or one whose parent does not exist.
+#[test]
+fn a_package_folder_holding_other_files_is_refused_before_anything_is_built() {
+    link();
+    let began = Instant::now();
+    let (root, manifest) = project("all-to-refused", ADDRESS, true);
+    let theirs = root.join("Desktop");
+    std::fs::create_dir_all(&theirs).unwrap();
+    std::fs::write(theirs.join("notes.txt"), "mine").unwrap();
+    let before = tree(&theirs);
+    let mut cases = 0;
+    for (to, want) in [
+        (theirs.clone(), "already holds files that are not a package"),
+        (PathBuf::from("relative/pkg"), "absolute path"),
+        (root.join("no-such-folder").join("pkg"), "does not exist"),
+        (theirs.join("notes.txt"), "is a file"),
+    ] {
+        let mut steps = Vec::new();
+        let options = PackageOptions { to: Some(to.clone()), ..en() };
+        let e = package_web_all_with(&manifest, &options, &RunnerManifest::default(), &Offline, &mut |f, s| steps.push((f.map(str::to_owned), s)))
+            .expect_err("refused");
+        assert!(matches!(&e, PackageError::Refused(why) if why.contains(want)), "{}: {e}", to.display());
+        assert_eq!(steps, [(None, Step::Check)], "{}: refused before the page is built", to.display());
+        cases += 1;
+    }
+    assert_eq!(tree(&theirs), before, "the folder's files are exactly as they were");
+    assert!(!root.join("PowerOficina").join("dist").join("web").exists(), "nothing was built");
+    let _ = std::fs::remove_dir_all(&root);
+    println!("package folder: {cases} refusals at Check, the other files kept; {} ms", began.elapsed().as_millis());
+}
+
+/// Spec 122 on a project with no Backend: the package goes to the folder named, a new one; it carries the marker, and the
+/// next package replaces it there.
+#[test]
+#[ignore = "builds the page twice; takes a minute or two"]
+fn a_package_goes_to_the_folder_named_and_the_next_one_replaces_it() {
+    link();
+    let (root, manifest) = project("all-to", ADDRESS, true);
+    std::fs::remove_file(manifest.parent().unwrap().join("backend").join("exports.toml")).unwrap();
+    let to = root.join("Packages").join("PowerOficina 1.0");
+    std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+    let options = PackageOptions { to: Some(to.clone()), ..en() };
+    let started = Instant::now();
+    let first = package_web_all_with(&manifest, &options, &RunnerManifest::default(), &Offline, &mut |_, _| {}).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(first.dir, to);
+    assert!(to.join(".prc-package").is_file() && to.join("README.txt").is_file() && to.join("linux").is_dir(), "the package is in the folder named");
+    assert!(first.systems.iter().all(|s| s.packaged.zip.starts_with(&to)), "the paths are the folder's");
+    assert!(!all_systems_dir(&root.join("PowerOficina")).exists(), "nothing went to dist/backend");
+    std::fs::write(to.join("linux").join("stale.txt"), "from the first package").unwrap();
+    let second = package_web_all_with(&manifest, &options, &RunnerManifest::default(), &Offline, &mut |_, _| {}).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(second.dir, to);
+    assert!(!to.join("linux").join("stale.txt").exists(), "the earlier package was replaced");
+    let parent: Vec<String> = std::fs::read_dir(to.parent().unwrap()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(parent, ["PowerOficina 1.0"], "no stage or previous folder is left beside it");
+    println!("package folder: made in a new folder, then replaced, in {:.1} s", started.elapsed().as_secs_f64());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// AC1–AC3, AC8 on PowerOficina: this machine's system with its launcher, a system the list names whose runner cannot be had
 /// left out with its reason, the other operating systems named in the README, and the last package replaced.
 #[test]
@@ -601,7 +660,7 @@ fn a_real_package_of_every_system_goes_to_dist_backend() {
 
     let mut names: Vec<String> = std::fs::read_dir(&last).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     names.sort();
-    assert_eq!(names, ["README.txt".to_string(), host.clone()], "the last package was replaced, the failed system left no folder");
+    assert_eq!(names, [".prc-package".to_string(), "README.txt".to_string(), host.clone()], "the last package was replaced, the failed system left no folder");
     let mut inside: Vec<String> = std::fs::read_dir(last.join(&host)).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     inside.sort();
     let stem = "PowerOficina.project";

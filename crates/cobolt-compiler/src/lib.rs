@@ -8102,10 +8102,18 @@ never shipped, and a description holds no handler code and no credential value.
 | `data_bindings`, `animations`, `layout`, `breakpoints` | as the form file has them |
 | `stylesheet` | the bundle path of the form's stylesheet, when it has one |
 
-**Packaging a Web project for a server.** *File ▸ Package Project*, `rcrun package
+**Packaging a Web project for a server.** *File ▸ Package Project…*, `rcrun package
 <project>.project.toml` and the `package_project` tool make the install package of **every
-system this computer can make**, always in `<project>/dist/backend/`, asking nothing:
-`README.txt` (in the IDE's language: what the server needs, which folder is for which system,
+system this computer can make**, in the folder named (*Package folder* in the IDE's window,
+`--output`, `to`) or `<project>/dist/backend/`. The folder is replaced by the package, so it
+must be a new folder, an empty one, or an earlier package's (marked by its `.prc-package`
+file); a folder holding other files is refused before anything is built. In the IDE a window
+asks the folder, the language of the installer and the README, and an optional folder of
+runners for other systems; it then shows each step as it begins, ticking the ones that are
+over, and ends with a link that opens the package folder and *Install on This Computer…*;
+closed while it works, the packaging goes on and the Output panel says each step. The package
+holds
+`README.txt` (in the language chosen, the IDE's by default: what the server needs, which folder is for which system,
 how to install, update and run it unattended, and which systems are not in the package and
 why) and one folder per system (`macos-aarch64/`, `linux-x86_64/`, …; `linux/`, `macos/` and
 `windows/` for a project with no Backend). Each folder holds `<name>.zip` (the site, the Backend,
@@ -8139,8 +8147,8 @@ Windows package only on Windows. A Backend that needs Cargo (an `[identity]` sec
 `EXEC RUST` block) is packaged only for this computer's system. For another system the Output
 says what was proven: the production settings and the module are checked here with this
 computer's own runner, and the other system's executable is not run here. The last
-`dist/backend/` is replaced only once the new package is complete, so a failure leaves it as it
-was. The `--target` and `--fetch-runner` flags and the `target` and `fetch_runner` arguments of
+package in that folder is replaced only once the new package is complete, so a failure leaves it
+as it was. The `--target` and `--fetch-runner` flags and the `target` and `fetch_runner` arguments of
 the earlier release are refused, and `[web] package_system` is no longer read. A Desktop or
 Mobile project's package stays a zip of its sources.
 

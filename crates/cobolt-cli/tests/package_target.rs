@@ -117,14 +117,20 @@ fn the_flags_of_package_are_refused_or_listed_before_anything_is_built() {
     }
     case("--target and --fetch-runner are refused naming spec 118", t);
 
-    // A Web project's package has one place.
+    // Spec 122: --output names the package folder; a folder that holds other files is refused before anything is built,
+    // and its files are left as they were.
     let t = Instant::now();
-    let out = rcrun(&[manifest_arg, "--output", root.join("out").to_str().unwrap()], &[]);
+    let other_files = root.join("out");
+    std::fs::create_dir_all(&other_files).unwrap();
+    std::fs::write(other_files.join("keep.txt"), "mine").unwrap();
+    let out = rcrun(&[manifest_arg, "--output", other_files.to_str().unwrap()], &[]);
     let err = text(&out.stderr);
-    assert_eq!(out.status.code(), Some(2), "{err}");
-    assert!(err.contains("always goes to <project>/dist/backend"), "{err}");
-    assert!(!root.join("out").exists(), "nothing was written");
-    case("--output on a Web project is refused: the package goes to dist/backend", t);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(err.contains("already holds files that are not a package"), "{err}");
+    assert_eq!(std::fs::read_to_string(other_files.join("keep.txt")).unwrap(), "mine", "the folder's files are kept");
+    assert_eq!(std::fs::read_dir(&other_files).unwrap().count(), 1, "nothing was written into it");
+    assert!(!dist.join("web").exists(), "nothing was built");
+    case("--output into a folder of other files is refused before the build; the files are kept", t);
 
     // A Desktop project has no Backend runner to look for.
     let t = Instant::now();
