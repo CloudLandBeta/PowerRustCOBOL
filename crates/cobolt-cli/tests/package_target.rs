@@ -4,10 +4,11 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! Spec 115 T10 (R2, R8, AC8): `rcrun package --target <system>`, through the real binary.
+//! Spec 118 (R12, AC9): `rcrun package` of a Web project makes the install package of every system this computer can make,
+//! in `<project>/dist/backend`, through the real binary; `--target` and `--fetch-runner` of spec 115 are refused naming it.
 //!
-//! The refusals run in every sweep: they stop at the first step, before anything is built. The real package builds the
-//! page and the Backend and starts this machine's own runner, so it is `#[ignore]` like the other real builds:
+//! The refusals run in every sweep: they stop before anything is built. The real package builds the page and the Backend
+//! and starts this machine's own runner, so it is `#[ignore]` like the other real builds:
 //! `PRC_BACKEND_RUNNER=<this machine's prc-backend-runner> cargo test -p cobolt-cli --test package_target -- --ignored --nocapture`.
 
 use std::path::{Path, PathBuf};
@@ -103,95 +104,59 @@ fn the_flags_of_package_are_refused_or_listed_before_anything_is_built() {
     let mut case = |what: &'static str, t: Instant| rows.push((what, t.elapsed().as_secs_f64() * 1000.0));
     let (root, manifest) = project("flags");
     let manifest_arg = manifest.to_str().unwrap();
-    let none = root.join("no-list.txt");
-    std::fs::write(&none, "").unwrap();
-    let host = System::host().map(|s| s.to_string()).unwrap_or_default();
+    let dist = manifest.parent().unwrap().join("dist");
+    let other = other_system().to_string();
 
-    // A system outside the list is refused, naming the list; with no list of runners the list is this machine's own system.
+    // The flags of spec 115 are gone: each is refused naming spec 118, before anything is built.
     let t = Instant::now();
-    let out = rcrun(&["--target", "bogus", manifest_arg], &[("PRC_RUNNERS_MANIFEST", &none)]);
-    let err = text(&out.stderr);
-    assert_eq!(out.status.code(), Some(1), "{err}");
-    assert!(err.contains("\"bogus\"") && err.contains(&format!("the systems are: {host}")), "{err}");
-    case("--target bogus is refused naming the systems; with no list of runners, the machine's own", t);
-
-    // The list the installer brought is the list the message names (the one list every entry point reads, AC8).
-    let t = Instant::now();
-    let other = other_system();
-    let list = list_file(&root, other, b"runner", b"sbom");
-    let out = rcrun(&["--target", "bogus", manifest_arg], &[("PRC_RUNNERS_MANIFEST", &list)]);
-    let err = text(&out.stderr);
-    let offered = cobolt_compiler::backend_runners::System::offered(&cobolt_compiler::backend_runners::RunnerManifest::parse(&std::fs::read_to_string(&list).unwrap()));
-    assert_eq!(offered.len(), 2, "this machine's own system and {other}: {offered:?}");
-    assert!(err.contains(&format!("the systems are: {}", offered.iter().map(System::to_string).collect::<Vec<_>>().join(", "))), "{err}");
-    case("the systems named are System::offered of the installer's list", t);
-
-    // A word that is a system but that no runner is listed for is refused the same way.
-    let t = Instant::now();
-    let unlisted = if other == (System { os: Os::Linux, arch: Arch::Aarch64 }) { "linux-x86_64" } else { "linux-aarch64" };
-    let out = rcrun(&["--target", unlisted, manifest_arg], &[("PRC_RUNNERS_MANIFEST", &none)]);
-    assert!(text(&out.stderr).contains(&format!("\"{unlisted}\"")), "{}", text(&out.stderr));
-    assert_eq!(out.status.code(), Some(1));
-    case("a system no runner is listed for is refused", t);
-
-    // The two flags that say where a runner comes from mean nothing without --target.
-    let t = Instant::now();
-    for flag in [vec!["--runner-dir", "/nowhere"], vec!["--fetch-runner"]] {
-        let mut args = flag.clone();
-        args.push(manifest_arg);
+    for args in [vec!["--target", other.as_str(), manifest_arg], vec!["--fetch-runner", manifest_arg], vec!["--target", "bogus", manifest_arg]] {
         let out = rcrun(&args, &[]);
-        assert_eq!(out.status.code(), Some(2), "{}", text(&out.stderr));
-        assert!(text(&out.stderr).contains("--target"), "{}", text(&out.stderr));
+        let err = text(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {err}");
+        assert!(err.contains("is no longer a flag (spec 118)") && err.contains("dist/backend"), "{args:?}: {err}");
     }
-    case("--runner-dir and --fetch-runner without --target are a usage error", t);
+    case("--target and --fetch-runner are refused naming spec 118", t);
 
-    // A Desktop project is not packaged for another system.
+    // A Web project's package has one place.
+    let t = Instant::now();
+    let out = rcrun(&[manifest_arg, "--output", root.join("out").to_str().unwrap()], &[]);
+    let err = text(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{err}");
+    assert!(err.contains("always goes to <project>/dist/backend"), "{err}");
+    assert!(!root.join("out").exists(), "nothing was written");
+    case("--output on a Web project is refused: the package goes to dist/backend", t);
+
+    // A Desktop project has no Backend runner to look for.
     let t = Instant::now();
     let desktop = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/PowerDemo3/PowerDemo3.project.toml");
-    let out = rcrun(&["--target", &other.to_string(), desktop.to_str().unwrap()], &[("PRC_RUNNERS_MANIFEST", &list)]);
-    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
-    assert!(text(&out.stderr).contains("only a Web project is packaged for another system"), "{}", text(&out.stderr));
-    case("a Desktop project is refused: only a Web project is packaged for another system", t);
+    let out = rcrun(&["--runner-dir", "/nowhere", desktop.to_str().unwrap()], &[]);
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out.stderr));
+    assert!(text(&out.stderr).contains("--runner-dir is for a Web project"), "{}", text(&out.stderr));
+    case("--runner-dir on a Desktop project is a usage error", t);
 
-    // The download is never made unless asked, and a failure names the address and the other way (R8): the proxy that
-    // refuses the connection keeps this test off the network.
+    // A setting the package cannot install stops at the first step and says the last package is as it was.
     let t = Instant::now();
-    let build = root.join("build");
-    std::fs::create_dir_all(&build).unwrap();
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_rcrun"));
-    cmd.args(["package", "--target", &other.to_string(), "--fetch-runner", manifest_arg, "--output"])
-        .arg(root.join("out"))
-        .env("PRC_RUNNERS_MANIFEST", &list)
-        .env("POWERRUSTCOBOL_BUILD_DIR", &build)
-        .env_remove("PRC_BACKEND_RUNNER_DIR")
-        .env("https_proxy", "http://127.0.0.1:1")
-        .env("HTTPS_PROXY", "http://127.0.0.1:1")
-        .env("ALL_PROXY", "http://127.0.0.1:1");
-    let out = cmd.output().unwrap();
+    let text_of = std::fs::read_to_string(&manifest).unwrap().replace(ADDRESS, "ws://127.0.0.1:8443");
+    std::fs::write(&manifest, text_of).unwrap();
+    std::fs::create_dir_all(dist.join("backend")).unwrap();
+    std::fs::write(dist.join("backend").join("README.txt"), "the last package").unwrap();
+    let out = rcrun(&[manifest_arg], &[]);
     let err = text(&out.stderr);
     assert_eq!(out.status.code(), Some(1), "{err}");
-    assert!(err.contains("could not be downloaded from https://github.com/") && err.contains("--runner-dir"), "{err}");
-    assert!(!root.join("out").exists(), "nothing was written");
-    case("--fetch-runner with no network exits 1 naming the address and --runner-dir", t);
+    assert!(err.contains("cannot be installed as it is"), "{err}");
+    assert_eq!(std::fs::read_to_string(dist.join("backend").join("README.txt")).unwrap(), "the last package");
+    assert!(!dist.join("web").exists(), "nothing was built");
+    case("a refused project leaves the last dist/backend as it was", t);
 
-    // Without the flag the same project says how to get the runner and downloads nothing.
-    let t = Instant::now();
-    let out = rcrun(&["--target", &other.to_string(), manifest_arg, "--output", root.join("out").to_str().unwrap()], &[("PRC_RUNNERS_MANIFEST", &list), ("POWERRUSTCOBOL_BUILD_DIR", &build)]);
-    let err = text(&out.stderr);
-    assert_eq!(out.status.code(), Some(1), "{err}");
-    assert!(err.contains("is not on this machine") && err.contains("--fetch-runner"), "{err}");
-    case("without --fetch-runner the runner is not downloaded: the refusal names the flag", t);
-
-    // The help lists the three flags.
+    // The help lists --runner-dir and no longer --target.
     let t = Instant::now();
     let help = text(&Command::new(env!("CARGO_BIN_EXE_rcrun")).arg("help").output().unwrap().stdout);
-    for flag in ["--target <system>", "--runner-dir <folder>", "--fetch-runner"] {
-        assert!(help.contains(flag), "the help lists {flag}");
-    }
-    case("the help lists --target, --runner-dir and --fetch-runner", t);
+    assert!(help.contains("--runner-dir <folder>") && help.contains("dist/backend"), "{help}");
+    assert!(!help.contains("--target") && !help.contains("--fetch-runner"), "{help}");
+    case("the help lists --runner-dir and dist/backend, not --target or --fetch-runner", t);
 
     let _ = std::fs::remove_dir_all(&root);
-    println!("\n== Spec 115 T10: rcrun package --target, refusals and help (host {host}, other {other}) ==");
+    println!("\n== Spec 118: rcrun package flags, refusals and help (other system {other}) ==");
     for (what, ms) in &rows {
         println!("  ok   {what:<96} {ms:>8.1} ms");
     }
@@ -200,7 +165,7 @@ fn the_flags_of_package_are_refused_or_listed_before_anything_is_built() {
 
 #[test]
 #[ignore = "builds the page and the Backend and starts this machine's runner (PRC_BACKEND_RUNNER); takes a minute or more"]
-fn a_package_for_another_system_through_the_command_line() {
+fn the_package_of_every_system_through_the_command_line() {
     let own = std::env::var_os("PRC_BACKEND_RUNNER").expect("PRC_BACKEND_RUNNER names this machine's Backend runner: the twin that Prove starts");
     assert!(Path::new(&own).is_file());
     let system = other_system();
@@ -218,32 +183,38 @@ fn a_package_for_another_system_through_the_command_line() {
     std::fs::write(folder.join(system.runner_name()), &runner).unwrap();
     std::fs::write(folder.join("prc-backend-runner.sbom.json"), &sbom).unwrap();
     let list = list_file(&root, system, &runner, &sbom);
-    let (out_dir, build) = (root.join("out"), root.join("build"));
+    let build = root.join("build");
     let started = Instant::now();
     let out = Command::new(env!("CARGO_BIN_EXE_rcrun"))
-        .args(["package", manifest.to_str().unwrap(), "--target", &system.to_string(), "--runner-dir", runners.to_str().unwrap(), "--output", out_dir.to_str().unwrap()])
+        .args(["package", manifest.to_str().unwrap(), "--runner-dir", runners.to_str().unwrap()])
         .env("PRC_RUNNERS_MANIFEST", &list)
         .env("POWERRUSTCOBOL_BUILD_DIR", &build)
         .output()
         .unwrap();
     let (stdout, stderr) = (text(&out.stdout), text(&out.stderr));
     assert!(out.status.success(), "{stdout}\n{stderr}");
-    assert!(stdout.contains(&format!("packaging for a server running {system}")) && stdout.contains(&format!("Package ready for {system}")), "{stdout}");
-    assert!(stdout.contains("Not run on this machine"), "the report says what was not proven: {stdout}");
-    let mut names: Vec<String> = std::fs::read_dir(&out_dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    let host = System::host().unwrap().to_string();
+    let dir = manifest.parent().unwrap().join("dist").join("backend");
+    assert!(stdout.contains("Package ready in") && stdout.contains(&format!("  {host}/")) && stdout.contains(&format!("  {system}/")), "{stdout}");
+    assert!(stdout.contains("not made: windows-x86_64") || cfg!(windows), "the report names the system this computer cannot make: {stdout}");
+    let mut names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     names.sort();
-    assert_eq!(names, ["PowerOficina.project-install.sh", "PowerOficina.project.zip"]);
-    let mut z = zip::ZipArchive::new(std::fs::File::open(out_dir.join("PowerOficina.project.zip")).unwrap()).unwrap();
+    let mut want = vec!["README.txt".to_string(), host.clone(), system.to_string()];
+    want.sort();
+    assert_eq!(names, want);
+    let mut inside: Vec<String> = std::fs::read_dir(dir.join(system.to_string())).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    inside.sort();
+    assert_eq!(inside, ["PowerOficina.project-install.sh", "PowerOficina.project.zip"], "Linux has no launcher");
+    let mut z = zip::ZipArchive::new(std::fs::File::open(dir.join(system.to_string()).join("PowerOficina.project.zip")).unwrap()).unwrap();
     let mut exe = Vec::new();
     std::io::Read::read_to_end(&mut z.by_name("bin/poweroficina-backend").unwrap(), &mut exe).unwrap();
     assert!(exe.starts_with(&runner), "the Backend begins with the runner of {system}, whole");
-    let script = std::fs::read_to_string(out_dir.join("PowerOficina.project-install.sh")).unwrap();
-    assert!(script.contains("OS=linux") && script.contains("systemd"));
-    assert!(build.join("runners").is_dir(), "the verified runner was kept in the cache folder the build uses");
-    println!("\n== Spec 115 T10: rcrun package --target {system} (PowerOficina) ==");
-    println!("  exit 0 in {:.1} s; the two files; bin/poweroficina-backend {} bytes begins with the {system} runner; script OS=linux", started.elapsed().as_secs_f64(), exe.len());
-    for line in stdout.lines().filter(|l| l.contains("Proven on this machine") || l.contains("Package ready")) {
-        println!("  {}", line.trim());
+    let readme = std::fs::read_to_string(dir.join("README.txt")).unwrap();
+    assert!(readme.contains(&host) && readme.contains(&system.to_string()), "{readme}");
+    println!("\n== Spec 118: rcrun package (PowerOficina), every system ==");
+    println!("  exit 0 in {:.1} s; dist/backend holds {names:?}", started.elapsed().as_secs_f64());
+    for line in stdout.lines().filter(|l| l.starts_with("  ") && !l.contains('[')) {
+        println!("  {}", line.trim_end());
     }
     let _ = std::fs::remove_dir_all(&root);
 }

@@ -48,3 +48,7 @@ cobolt-forms = { path = "../cobolt-forms", default-features = false, features = 
 # The desktop's projected outline of a tilted control (`perspective::Perspective::quad` takes an egui `Rect`):
 # the oracle of tests/page_border_look.rs. The version cobolt-forms uses, already in the lock file.
 egui = "0.36"
+
+[target.'cfg(unix)'.dev-dependencies]
+# A pseudo-terminal for the install script's questions (spec 118 AC4): they are asked only at a terminal. Already in the lock file.
+libc = "0.2"

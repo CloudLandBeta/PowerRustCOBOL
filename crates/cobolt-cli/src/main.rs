@@ -13,8 +13,8 @@
 //! rcrun check   <file.cbl>            # parse + semantic analysis only
 //! rcrun build   <file.cbl>            # compile a single console program → bin/<name>
 //! rcrun build   [cobolt.toml]         # compile a project → single native binary in bin/
-//! rcrun package [cobolt.toml]         # package project into a zip archive (a Web project: the two
-//!                                     # files that install it on a server)
+//! rcrun package [cobolt.toml]         # package project into a zip archive (a Web project: the install
+//!                                     # package of every system, in <project>/dist/backend)
 //! rcrun mcp     [--project <path>]    # serve the coding-agent tools over stdio (spec 080)
 //! rcrun version                       # print version and exit
 //! ```
@@ -35,18 +35,14 @@
 //! ## `rcrun package` flags
 //!
 //! ```text
-//! --output <path.zip>   Where to write the archive (default: <project-name>.zip)
-//! --output <folder>     A Web project: the folder for its two files, `<name>.zip` and the
-//!                       install script of this system (default: <project>/dist/install)
-//! --lang <code>         A Web project: the language the install script speaks
+//! --output <path.zip>   Where to write the archive (default: <project-name>.zip); refused for a
+//!                       Web project, whose package always goes to <project>/dist/backend
+//! --lang <code>         A Web project: the language the installers and README.txt speak
 //!                       (en es pt ja zh fr; default en)
-//! --target <system>     A Web project: the system the package is for, spelled as the error
-//!                       message lists them (`linux-x86_64`); default: the system this runs on
-//! --runner-dir <folder> With --target: a folder that holds the Backend runner of that system
-//!                       (`<folder>/<system>/prc-backend-runner` and its bill of materials);
-//!                       the variable PRC_BACKEND_RUNNER_DIR names one when the flag is absent
-//! --fetch-runner        With --target: download the runner from the release when it is not
-//!                       on this computer (never done without the flag)
+//! --runner-dir <folder> A Web project: a folder that holds the Backend runner of other systems
+//!                       (`<folder>/<system>/prc-backend-runner` and its bill of materials); the
+//!                       variable PRC_BACKEND_RUNNER_DIR names one when the flag is absent. A runner
+//!                       that is in neither is downloaded from the release and verified (spec 118)
 //! ```
 //!
 //! ## Environment variables
@@ -774,13 +770,10 @@ fn cmd_help() {
         "         [--no-machine-code]             WebAssembly path: leave the machine code out\n",
         "  rcrun package [cobolt.toml]           Package project into a zip archive\n",
         "         [--output <path.zip>]           Override the output archive path\n",
-        "                                         (a Web project: the folder for its two files,\n",
-        "                                         the zip and the install script for this system)\n",
-        "         [--lang <code>]                 A Web project: language of the install script\n",
-        "         [--target <system>]             A Web project: the system the package is for\n",
-        "                                         (linux-x86_64; default: the system this runs on)\n",
-        "         [--runner-dir <folder>]         With --target: a folder holding that system's Backend runner\n",
-        "         [--fetch-runner]                With --target: download the runner when it is not here\n",
+        "                                         (a Web project: every system this computer can make,\n",
+        "                                         with README.txt, always in <project>/dist/backend)\n",
+        "         [--lang <code>]                 A Web project: language of the installers and README\n",
+        "         [--runner-dir <folder>]         A Web project: a folder holding Backend runners of other systems\n",
         "  rcrun mcp     [--project <path>]      Serve the coding-agent tools (MCP) over stdio\n",
         "                                         for the project file or folder (default: the\n",
         "                                         working directory); opens no network port\n",
@@ -959,38 +952,47 @@ fn rust_install_hint() -> String {
 
 /// Package a Web project to install on a server (spec 113): the page and the Backend are built and `dir` gets exactly
 /// two files, `<name>.zip` and the install script of the system this runs on. Exits 1 when the package is not made.
-fn package_web_command(manifest: &Path, output: Option<PathBuf>, options: cobolt_project_tools::web::package::PackageOptions) {
-    use cobolt_compiler::backend_runners::System;
-    use cobolt_project_tools::web::package::{package_web, PackageError};
+fn package_web_command(manifest: &Path, options: cobolt_project_tools::web::package::PackageOptions) {
+    use cobolt_project_tools::web::package::{all_systems_dir, package_web_all, PackageError};
+    use cobolt_project_tools::web::package::Missing;
 
     let manifest = manifest.canonicalize().unwrap_or_else(|_| manifest.to_path_buf());
-    let dir = output.unwrap_or_else(|| manifest.parent().map(Path::to_path_buf).unwrap_or_default().join("dist").join("install"));
-    // A package for another system than this one's says which: the host's own package prints what it always did.
-    let other = options.system.filter(|s| Some(*s) != System::host());
-    match other {
-        Some(system) => println!("rcrun package: packaging for a server running {system} → {}", dir.display()),
-        None => println!("rcrun package: packaging for a server → {}", dir.display()),
-    }
+    let dir = all_systems_dir(manifest.parent().unwrap_or(Path::new(".")));
+    println!("rcrun package: the install package of every system this computer can make → {}", dir.display());
     let started = std::time::Instant::now();
-    let result = package_web(&manifest, &dir, &options, &mut |step| println!("  [{:>5.1} s] {}", started.elapsed().as_secs_f64(), step.label()));
+    let result = package_web_all(&manifest, &options, &mut |folder, step| match folder {
+        Some(f) => println!("  [{:>5.1} s] {f}: {}", started.elapsed().as_secs_f64(), step.label()),
+        None => println!("  [{:>5.1} s] {}", started.elapsed().as_secs_f64(), step.label()),
+    });
     match result {
-        Ok(p) => {
-            match other {
-                Some(system) => println!("Package ready for {system}: exactly two files in {} ({:.1} s)", dir.display(), p.seconds),
-                None => println!("Package ready: exactly two files in {} ({:.1} s)", dir.display(), p.seconds),
+        Ok(all) => {
+            println!("Package ready in {} ({:.1} s)", all.dir.display(), all.seconds);
+            println!("  {}", all.readme.display());
+            for s in &all.systems {
+                let p = &s.packaged;
+                println!("  {}/", s.folder);
+                println!("    {}  {} bytes, sha256 {}", file_name_of(&p.zip), p.zip_bytes, p.sha256);
+                println!("    {}", file_name_of(&p.script));
+                if let Some(l) = &s.launcher {
+                    println!("    {}  (double-click to install)", file_name_of(l));
+                }
+                for n in &p.notes {
+                    println!("    note: {n}");
+                }
             }
-            println!("  {}  {} bytes, {} files inside, sha256 {}", p.zip.display(), p.zip_bytes, p.files_in_zip, p.sha256);
-            println!("  {}", p.script.display());
-            println!("Copy both to the server and run there, with administrator rights:");
-            println!("  {}", p.command());
-            if p.wss {
-                println!("The page's address is wss://: the script needs the certificate and the private key (PEM) of that address.");
+            for m in &all.missing {
+                match m {
+                    Missing::OnlyOn { system, os } => println!("  not made: {system}: only a {} computer makes it", os_word(*os)),
+                    Missing::Failed { system, why } => println!("  not made: {system}: {why}"),
+                }
             }
-            if !p.required_secrets.is_empty() {
-                println!("The Backend reads these secrets: {}. Give the script a file of NAME=value lines that defines them.", p.required_secrets.join(", "));
+            println!("Copy the folder of the server's system to the server and double-click the launcher, or run the script there:");
+            println!("it asks what it needs. README.txt says the rest.");
+            if all.wss {
+                println!("The page's address is wss://: the installer asks for the certificate and the private key (PEM) of that address.");
             }
-            for n in &p.notes {
-                println!("  note: {n}");
+            if !all.required_secrets.is_empty() {
+                println!("The Backend reads these secrets: {}. The installer asks for each.", all.required_secrets.join(", "));
             }
         }
         Err(PackageError::Refused(why)) => {
@@ -998,9 +1000,21 @@ fn package_web_command(manifest: &Path, output: Option<PathBuf>, options: cobolt
             process::exit(1);
         }
         Err(PackageError::Failed(why)) => {
-            eprintln!("rcrun package: the package was not made: {why}");
+            eprintln!("rcrun package: the package was not made, and {} is as it was: {why}", dir.display());
             process::exit(1);
         }
+    }
+}
+
+fn file_name_of(p: &Path) -> String {
+    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+fn os_word(os: cobolt_project_tools::web::package::TargetOs) -> &'static str {
+    match os {
+        cobolt_project_tools::web::package::TargetOs::Linux => "Linux",
+        cobolt_project_tools::web::package::TargetOs::MacOs => "Mac",
+        cobolt_project_tools::web::package::TargetOs::Windows => "Windows",
     }
 }
 
@@ -1089,43 +1103,34 @@ fn cmd_package(args: &[String]) {
         process::exit(1);
     }
 
-    if target.is_none() && (runner_dir.is_some() || fetch_runner) {
-        eprintln!("rcrun package: --runner-dir and --fetch-runner say where the runner of another system comes from: they need --target");
+    // Spec 118: a Web project is packaged for every system this computer can make; the system is no longer chosen, and a
+    // runner that is not here is downloaded and verified without being asked.
+    if let Some(flag) = target.as_ref().map(|_| "--target").or(fetch_runner.then_some("--fetch-runner")) {
+        eprintln!("rcrun package: {flag} is no longer a flag (spec 118): a Web project is packaged for every system this computer can make, into <project>/dist/backend, and a runner that is not here is downloaded and verified");
         process::exit(2);
     }
 
-    // A Web project is packaged to be installed on a server (spec 113): two files in a folder.
     if let Ok(view) = cobolt_compiler::project_manifest_view(&manifest_path) {
         if view.kind == cobolt_compiler::project_kind::ProjectKind::Web {
-            // The systems a package can be made for are the one list every entry point reads (spec 115 R2).
-            let system = match target.as_deref() {
-                Some(word) => {
-                    let offered = cobolt_compiler::backend_runners::System::offered(&cobolt_compiler::backend_runners::RunnerManifest::find());
-                    match cobolt_compiler::backend_runners::System::choose(word, &offered) {
-                        Ok(system) => Some(system),
-                        Err(why) => {
-                            eprintln!("rcrun package: {why}");
-                            process::exit(1);
-                        }
-                    }
-                }
-                None => None,
-            };
+            if output_path.is_some() {
+                eprintln!("rcrun package: a Web project's package always goes to <project>/dist/backend (spec 118): --output is for other projects");
+                process::exit(2);
+            }
             let options = cobolt_project_tools::web::package::PackageOptions {
                 lang: lang.clone(),
-                system,
+                system: None,
                 runner_dir,
-                fetch_runner,
+                fetch_runner: true,
                 version: product_version::VERSION.to_string(),
                 cache_root: None,
             };
-            package_web_command(&manifest_path, output_path, options);
+            package_web_command(&manifest_path, options);
             return;
         }
     }
-    if target.is_some() {
-        eprintln!("rcrun package: only a Web project is packaged for another system");
-        process::exit(1);
+    if runner_dir.is_some() {
+        eprintln!("rcrun package: --runner-dir is for a Web project, whose Backend is joined to the runner of each system");
+        process::exit(2);
     }
 
     // ── Load the manifest ─────────────────────────────────────────────────────

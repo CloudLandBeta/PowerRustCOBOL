@@ -15202,7 +15202,7 @@ So the tools cover what the IDE offers you:
 | The Form Designer | `apply_change_set` — every designer operation, plus deleting and renaming a control, applied whole or not at all; a form open in a designer shows the change at once and **Undo** takes it back in one step. The form's own properties (its title, size, grid, theme, background) are set with the control id `Form`. On a Web or Mobile project a control also takes its **CSS class** and **inline CSS** (`CssClass`, `CssStyle`), as the Properties pane offers them. A position and size the agent names (`X`, `Y`, `Width`, `Height`) are placed exactly as given; the form's grid tidies what you drag and what the Form Designer Agent suggests, not what a program decides |
 | The Indexed File Editor | `edit_indexed` — the record as its text view writes it, the keys by field name, the file's properties; a **Finalized** file keeps its schema unless you agree to change it, and the stored data is never deleted |
 | Project Settings and SQL Connections | `project_settings`, `set_project_settings`, `sql_connections`, `set_sql_connection`, `remove_sql_connection`, `test_sql_connection` — a password or a key goes to the IDE's secret store and is never answered back |
-| Save, package, upgrade | `save_project`, `package_project` (a Web project: the zip and the install script of section 23.11, for this computer's system or, with `target`, `runner_dir` and `fetch_runner`, for another; the answer comes at once and the steps arrive in the Output), `upgrade_project` |
+| Save, package, upgrade | `save_project`, `package_project` (a Web project: the install package of every system this computer can make in `dist/backend`, section 23.11; `runner_dir` names a folder of runners; the answer comes at once and the steps arrive in the Output), `upgrade_project` |
 | Run, the Backend, the Web Preview, a device | `run_project`, `run_status`, `stop_run`, `start_backend`, `backend_status`, `stop_backend`, `start_web_preview`, `run_mobile`, `create_android_studio_project` |
 | The debugger | `debug_start`, `debug_breakpoints`, `debug_control` (continue, pause, step over, into or out, stop), `debug_state` |
 | Output, problems, Beautify | `read_output`, `read_diagnostics`, `beautify` |
@@ -16980,11 +16980,9 @@ today does not have, so they stop with "manifest not found": name the file.
 | `build`        | `--quiet`, `-q`                    | Report only the outcome, not the progress                                                                                                                                                                                       |
 | `build`        | `--cargo`                          | Take the Cargo path instead of the WebAssembly path (needs the Rust toolchain) — see **Two ways a Build makes your program**                                                                                                    |
 | `build`        | `--no-machine-code`                | WebAssembly path: leave the machine code out of the file; the program makes it the first time it starts                                                                                                                         |
-| `package`      | `--output <path.zip>`              | Override the output archive path. On a **Web** project the value is the **folder** that receives the two files (default `dist/install`) — see section 23.11                                                                     |
-| `package`      | `--lang <code>`                    | Web project only: the language (`en es pt ja zh fr`) in which the install script speaks. Default: English                                                                                                                                                                   |
-| `package`      | `--target <system>`                | Web project only: the system the package is for, for example `linux-x86_64`. Default: the system of this computer. Naming a system this installation does not list stops with the list — see section 23.11                                                                |
-| `package`      | `--runner-dir <folder>`            | With `--target`: a folder that holds that system's Backend runner (`<folder>/linux-x86_64/prc-backend-runner`, or the release's attachments as downloaded). It is only read                                                                                                  |
-| `package`      | `--fetch-runner`                   | With `--target`: download the runner from the release when it is not on this computer. Without it nothing is downloaded                                                                                                                                                    |
+| `package`      | `--output <path.zip>`              | Override the output archive path. Refused on a **Web** project, whose package always goes to `dist/backend` — see section 23.11 |
+| `package`      | `--lang <code>`                    | Web project only: the language (`en es pt ja zh fr`) of the installers and of `README.txt`. Default: English |
+| `package`      | `--runner-dir <folder>`            | Web project only: a folder that holds Backend runners of other systems (`<folder>/linux-x86_64/prc-backend-runner`, or the release's attachments as downloaded). It is only read. `--target` and `--fetch-runner` of the earlier release are refused |
 | `mcp`          | `--project <file\|folder>`         | The project the coding-agent tools act on — its project file, or the folder holding it. Without it, the project in Claude Code's folder (`CLAUDE_PROJECT_DIR`, else the current folder), searched upward. See **Working with a coding agent** |
 
 > **Exit codes.** `rcrun run-form` returns **3** when the application is
@@ -19383,7 +19381,7 @@ to serve it the way the Preview does: `_headers` (Netlify and Cloudflare Pages),
 a whole nginx site that ends TLS in front of the page and of the Backend's secure WebSocket,
 the Docker and AWS scripts, and a README in six languages. Do not copy `hosting/` to the
 server: it is for you, not for the public. To put a Web application with a Backend on a server
-that runs nginx, **Package Project** makes the two files that install it (section 23.11).
+that runs nginx, **Package Project** makes `dist/backend/`: a README and, for each system, the files that install it with a double-click (section 23.11).
 
 > **Note.** In every nginx file the Build writes, each block that sets a header of its own
 > repeats the whole list. nginx forgets the headers of the enclosing block as soon as a block
@@ -19841,42 +19839,59 @@ The repository ships four projects of the new kinds, under `examples/`. Open one
 
 ### 23.11 Installing a Web application on a server
 
-On a Web project **Package Project** does not make a folder of loose files: it makes
-**exactly two**, in a folder you choose (`dist/install` when you do not):
+On a Web project **Package Project** asks nothing and makes the install package of **every
+system this computer can make**, always in the project's `dist/backend/` folder:
+
+```text
+dist/backend/
+├── README.txt                         what the server needs and how to install, in your language
+├── macos-aarch64/                     one folder per system
+│   ├── PowerOficina.zip
+│   ├── PowerOficina-install.sh
+│   └── PowerOficina-install.command   double-click to install (macOS)
+└── linux-x86_64/
+    ├── PowerOficina.zip
+    └── PowerOficina-install.sh
+```
 
 | File | What it holds |
 |---|---|
+| `README.txt` | in the IDE's language: what the server needs, which folder is for which system, how to install (double-click, or the command), how to update, how to install without questions, which systems are **not** in the package and why, and what to do when something goes wrong |
 | `<name>.zip` | the page (the bundle without `hosting/`), the Backend executable and its software bill of materials in `bin/`, the production `backend.toml`, the seed `data/` of your indexed files, `assets/KB/` when the project has one, and `LICENSE`, `NOTICE` and `NOTICE-RUNTIME.txt` |
-| `<name>-install.sh` or `<name>-install.ps1` | the installer for the **system the package is for**: a shell script for Linux and macOS, a PowerShell script for Windows. That is the system of the machine that runs the IDE unless you choose another (see *A package for another system* below) |
+| `<name>-install.sh` or `<name>-install.ps1` | the installer of that folder's system: a shell script for Linux and macOS, a PowerShell script for Windows |
+| `<name>-install.command` or `<name>-install.cmd` | the **launcher** on macOS and Windows: double-clicked, it opens a window, starts the installer beside it and keeps the window open until a key is pressed. Linux has none: run the script |
 
-The installer takes **one mandatory parameter: the folder where nginx lives** (nginx is the
-only server the package targets). Everything else has a default.
+A project with no Backend has no system-specific file, so its folders are named for the
+operating system: `linux/`, `macos/` and `windows/`, each with the same zip and its own
+installer.
 
 ```mermaid
 flowchart LR
-    A["Check the settings<br/>for a server"] --> B["Build the page"]
-    B --> C["Build the Backend"]
-    C --> D["Prove it starts<br/>(--check)"]
-    D --> E["Write the two files"]
-    E --> F["Copy the zip and the script<br/>to the chosen folder"]
-    F -. "on the server" .-> G["Run the script<br/>with the nginx folder"]
-    G --> H["Account, files, service,<br/>nginx site, test, reload"]
+    A["Check the settings<br/>for a server"] --> B["Build the page<br/>(once)"]
+    B --> C["This computer's system:<br/>Backend, Prove, zip,<br/>script, launcher"]
+    C --> D["Each other system with a<br/>runner: the same, with<br/>that system's runner"]
+    D --> E["README.txt"]
+    E --> F["Replace dist/backend"]
+    F -. "on the server" .-> G["Double-click the launcher<br/>or run the script"]
+    G --> H["Questions, summary,<br/>administrator rights"]
+    H --> I["Account, files, service,<br/>nginx site, test, reload"]
 ```
 
-**Making the package.** The Output panel names each step as it starts — `Check`, `Page`,
-`Backend`, `Prove`, `Zip`, `Script` — and ends with the two file names, the command to run
-and, when they apply, what still has to be supplied. The `Backend` step takes seconds when
-the Build makes the Backend as a WebAssembly module, which needs no Rust on the packaging
-machine (section 24.11), and the Output says which way it went and, when it was the other
-way, why. Nothing is written into the chosen folder until the whole package is made and
-proven: a refusal or a failure leaves the folder as it was. The coding agent's
-`package_project` tool and `rcrun package` do the same (`--output FOLDER` chooses the folder,
-`--lang` the language of the installer's messages); the tool answers at once and the steps
-arrive in the Output (`read_output`).
+**Making the package.** The Output panel names each step as it starts: `Check` and `Page`
+once, then `Backend`, `Prove`, `Zip` and `Script` for each system, preceded by its folder
+(`linux-x86_64 · 3/6 Building the Backend…`). It ends with each folder and its files, each
+system left out and why, and how to install. The `Backend` step takes seconds when the Build
+makes the Backend as a WebAssembly module, which needs no Rust on the packaging machine
+(section 24.11), and the Output says which way it went and, when it was the other way, why.
+The package is made in `dist/.backend.part` and replaces `dist/backend` **only once it is
+complete**: a refusal or a failure leaves the last package as it was. The coding agent's
+`package_project` tool and `rcrun package` call the same function and write the same folder
+(`--lang` chooses the language of the installers and of `README.txt`); the tool answers at
+once and the steps arrive in the Output (`read_output`).
 
 > 📷 **Screenshot needed — `web-package-output.png`.** Open PowerOficina, choose **Package
-> Project** and wait for it to end: capture the Output panel with the two file names and the
-> command to run.
+> Project** and wait for it to end: capture the Output panel with the folders, the system left
+> out and the line that says how to install.
 
 **What the Check refuses.** A package is for a server, so the Check stops, naming the setting,
 when `backend_url` is not a `wss://` or `ws://` address of another host, when the Backend's
@@ -19886,8 +19901,25 @@ set. The page's own address is added once to the Backend's `allowed_origins`. Ev
 rule of a release Build is the Backend's own: the **Prove** step runs it with `--check` on the
 production settings, with harmless values for the secrets, and shows its refusal.
 
-**Running the script on the server.** Copy the two files to the server and run, as the
-administrator:
+**Installing on the server: the easy way.** Copy the folder of the server's system to the
+server. On macOS or Windows, double-click the launcher; on Linux, run `bash ./<name>-install.sh`
+in that folder. Started with no parameter from a terminal, the installer **asks**, one question
+at a time, with the default in brackets (Enter keeps it):
+
+1. the folder where nginx is installed — it suggests the one it finds (`/etc/nginx`,
+   `/opt/homebrew/etc/nginx`, `C:\nginx`, …) and asks again until the folder holds nginx;
+2. the folder to install the application in;
+3. the server name of the nginx site;
+4. when the page's address is `wss://`, the certificate and its private key (PEM files);
+5. each secret the Backend reads, typed **without being shown** (skipped on an update that
+   already has them).
+
+It then shows a summary and asks to go on. As an ordinary user it asks for administrator rights
+— `sudo` on Linux and macOS, the Windows elevation prompt — and installs with the answers. The
+secrets go through a temporary file only the administrator can read, which is deleted at once.
+
+**Installing without questions.** With parameters, or when not started from a terminal, the
+script asks nothing — the way to install from another script:
 
 ```bash
 sudo bash ./PowerOficina-install.sh /etc/nginx --cert /path/site.pem --key /path/site.key
@@ -19899,15 +19931,15 @@ powershell -ExecutionPolicy Bypass -File .\PowerOficina-install.ps1 -NginxDir C:
 
 | Option (shell script) | Option (PowerShell) | Meaning |
 |---|---|---|
-| *nginx folder* (first argument) | `-NginxDir` | **mandatory** — the folder that holds nginx |
+| *nginx folder* (first argument) | `-NginxDir` | the folder that holds nginx; **mandatory** on a first install without questions |
 | `--install-dir` | `-InstallDir` | where the application goes |
 | `--server-name` | `-ServerName` | the host name of the nginx site |
 | `--cert`, `--key` | `-Cert`, `-Key` | the certificate and its key (PEM) |
 | `--env-file` | `-EnvFile` | a file of `NAME=value` lines for the secrets the Backend reads from its environment |
 
 The certificate and the key are required **only when the page's Backend address is
-`wss://`**. The Output lists the secrets the Backend needs (every `env:NAME` in its settings)
-when there are any.
+`wss://`**. The Output and `README.txt` list the secrets the Backend needs (every `env:NAME`
+in its settings) when there are any.
 
 The script, in this order: checks the system (that it runs as the administrator, and that the
 nginx folder holds nginx); saves what it is about to change; unpacks the zip; prepares the
@@ -19925,97 +19957,84 @@ back what it saved — the previous state is restored.
 | Logs | `/var/log/<name>` | `/var/log/<name>` | `%ProgramData%\<name>\logs` |
 | Service | `<name>` | `app.<name>` | `<name>` |
 
-**Updating.** Run the script again with a newer package: it replaces the application and the
-nginx site, restarts the service, and **keeps** the `data/` folder, the environment file, the
-logs and the certificate. What the last run chose — the install folder, the server name, the
-certificate and the key — is the default of the next, so an update needs only the nginx folder;
-an option you give wins. A first install stops, naming the port, when something already listens
-on the Backend's port. There is no uninstaller — the folders above are yours to remove.
+**Updating.** Double-click the launcher of a newer package, or run its script again: it
+replaces the application and the nginx site, restarts the service, and **keeps** the `data/`
+folder, the environment file, the logs and the certificate. What the last run chose — the nginx
+folder, the install folder, the server name, the certificate and the key — is the default of the
+next, so an update is a few presses of Enter (and, without questions, needs no parameter at
+all); an answer or an option you give wins. A first install stops, naming the port, when
+something already listens on the Backend's port. There is no uninstaller — the folders above are
+yours to remove.
 
-**A package for another system.** Unless you choose another, the package is for the system of
-the computer you are working on. A developer on a Mac or on Windows who answers to a Linux
-server does not need a Linux computer to make its package: choose the system, and the two
-files come out for that server. Three places say the same thing:
-
-| Where | How you choose |
-|---|---|
-| The IDE | **Package Project** opens a small window first — *System* (this computer, or another system this installation can package for) and *Language of the install script* — and then asks for the folder. The window opens only when there is something to choose; what you chose is remembered by the project, and shown again on the Settings page of the Web project as *Package for* |
-| `rcrun` | `rcrun package app.project.toml --target linux-x86_64 --output out` |
-| The coding agent | `package_project` with `target` set to `linux-x86_64` |
-
-The systems you can name are the ones this installation lists, and every place reads that one
-list; naming any other stops with the list in the message. The first system a release offers
-for another computer is `linux-x86_64`.
+**Which systems are in the package.** This computer's own system always is: if it cannot be
+made, nothing is written. Then every system the installation's list of runners names
+(`runners/manifest.txt`, beside `libs/`) — today `linux-x86_64`, made on a Mac or a Windows
+computer. A macOS package is made only on a Mac and a Windows package only on Windows, so a
+package made on a Mac has `macos-aarch64/` and `linux-x86_64/`, and `README.txt` says that the
+Windows package is made on a Windows computer.
 
 ```mermaid
 flowchart LR
-    A["Choose the system<br/>linux-x86_64"] --> B["Find that system's<br/>Backend runner"]
+    A["A system the list names<br/>linux-x86_64"] --> B["Find that system's<br/>Backend runner"]
     B --> C{"The same file the<br/>release published?"}
-    C -- "no" --> X["Refused: nothing is built,<br/>nothing is written"]
-    C -- "yes" --> D["Build the page and<br/>the Backend's module"]
-    D --> E["Join the module to<br/>that system's runner"]
-    E --> F["Check the settings with<br/>this computer's own runner"]
-    F --> G["Write the zip and<br/>that system's script"]
+    C -- "no, or not found" --> X["Left out: README.txt<br/>and the Output say why"]
+    C -- "yes" --> D["Join the Backend's module<br/>to that system's runner"]
+    D --> F["Check the settings with<br/>this computer's own runner"]
+    F --> G["Write that system's folder"]
 ```
 
-> 📷 **Screenshot needed — `package-project-system.png`.** Open PowerOficina on a Mac or a
-> Windows computer, choose **Package Project** and capture the window with *System* open and
-> `linux-x86_64` among its choices.
+> 📷 **Screenshot needed — `package-dist-backend.png`.** On a Mac, package PowerOficina and
+> capture the Finder window of `dist/backend` with `README.txt`, `macos-aarch64` and
+> `linux-x86_64` open.
 
 **What the Backend in the zip is.** For another system it is **that system's runner with your
-application joined to it**, so the server needs nothing but the two files. The runner is a file
-of the release, and it is compared with the SHA-256 that the list of the installation
-(`runners/manifest.txt`, beside `libs/`) records for it before anything else happens: a
-different file is refused, naming the value expected and the value found, and nothing is built or
-written. The runner is taken from the first of these that has it:
+application joined to it**, so the server needs nothing but the folder. The runner is a file of
+the release, and it is compared with the SHA-256 the list records for it before it is used: a
+different file is refused, naming the value expected and the value found. The runner is taken
+from the first of these that has it:
 
 1. the folder you name (`--runner-dir FOLDER`; the `runner_dir` argument of the tool), which is read and never changed;
 2. the cache the earlier packages filled;
-3. the release's attachments, **only when you allow it** (`--fetch-runner`; `fetch_runner` true in the tool; *Download and package* in the window, which asks first). Nothing is downloaded otherwise, and what is downloaded is compared with the list before it is kept.
+3. the release's attachments, downloaded and compared with the list before it is kept.
 
-**What is checked on your computer.** The Check is the same as for this computer's own system.
-The **Prove** step starts a *twin* of the Backend — the same application joined to **this
-computer's** own runner — with the production settings, and shows the refusal of a setting the
-Backend would not accept. The Linux file itself is **not run** on your computer, and the Output
-says so. The real start happens on the server, where the script waits until the service answers on
-its port and puts the previous state back when it does not.
+**What is checked on your computer.** The Check is the same for every system. For another
+system the **Prove** step starts a *twin* of the Backend — the same application joined to
+**this computer's** own runner — with the production settings, and shows the refusal of a
+setting the Backend would not accept. The Linux file itself is **not run** on your computer, and
+the Output says so. The real start happens on the server, where the script waits until the
+service answers on its port and puts the previous state back when it does not.
 
-| What stops a package for another system | What it says, in short | What to do |
+| Why a system is left out | What it says, in short | What to do |
 |---|---|---|
-| The installation has no list of runners | *no runner is offered for linux-x86_64 … carries no list of runners* | Use the program the release installs; an installation built from the source has none |
 | The runner differs from the release's | *the runner file … is not the one the release published (expected SHA-256 …, found …)* | Download the runner again, or name a folder that holds the release's file |
-| The runner is not on this computer | *the runner for linux-x86_64 is not on this computer* | Name the folder that holds it, or allow the download |
-| The download failed | *could not be downloaded from …* | Download it by hand from the release and name its folder |
-| The Backend needs the Cargo way | *this Backend cannot be built for linux-x86_64: it needs the Cargo path* | Make that package on the system it will run on (section 24.11 says when a Backend needs it) |
+| The download failed | *could not be downloaded from …* | Download it by hand from the release and name its folder with `--runner-dir` |
+| The Backend needs the Cargo way | *this Backend cannot be built for linux-x86_64: it needs the Cargo path* | Package it on the system it will run on (section 24.11 says when a Backend needs it) |
+| It is macOS or Windows, and this is not | *made on a Mac* / *made on a Windows computer* | Package the project on that system |
 
-> **Note.** A project with no Backend has no runner to join: its package is the site and the
-> script, and choosing another system changes only the script.
-
-> **Note.** The window and the *Package for* setting exist only for a Web project. A Desktop or
-> Mobile project is packaged as before, a zip of its sources, with nothing to choose.
+> **Note.** `rcrun package --target` and `--fetch-runner`, and the `target` and `fetch_runner`
+> arguments of `package_project`, belong to the earlier release: they are refused, naming this
+> change. The window that chose the system and the *Package for* setting are gone, and a
+> project's `[web] package_system` is no longer read. A Desktop or Mobile project is packaged as
+> before, a zip of its sources.
 
 > **Note.** The Backend knows how to be a service: `--env-file FILE` reads its secrets from a
 > file only its account can read, `--log-file FILE` writes its log there, and on Windows
 > `--service` (with `--service-name NAME`) makes it answer the Service Control Manager. The
 > script passes them; you rarely need to.
 
-> **Caveat.** A package is for **one** system, and the Backend executable in the zip and the
-> script are both for it. Of the systems other than the computer you work on, only
-> `linux-x86_64` can be made elsewhere: a Windows server is packaged on Windows, a macOS
-> server on a Mac.
->
 > **Caveat.** Only **nginx** is configured. A server already serving other sites keeps them:
 > the script adds one site and includes it, and does not touch the others. On Linux with
 > SELinux enforcing, allow nginx to connect to the Backend's loopback port
 > (`httpd_can_network_connect`) before the first start.
 >
 > **Caveat.** A Backend the Build makes as a WebAssembly module needs nothing on the packaging
-> machine but the IDE, and nothing on the server but the two files. A Backend that needs the
+> machine but the IDE, and nothing on the server but the folder. A Backend that needs the
 > other way (section 24.11 lists when) compiles the platform with the Rust toolchain the
-> first time on a machine, which is slow; later ones reuse it. Spec 113 has been run end to
-> end on Linux. The Windows installer was checked
-> for syntax and usage but not run as a Windows service, and the macOS installer was not run
-> as the administrator on a Mac — try both on a test machine first.
+> first time on a machine, which is slow; later ones reuse it. The installer has been run end
+> to end on Linux. The questions were tested in a pseudo-terminal up to the administrator
+> step; the Windows installer and its launcher were checked for syntax and usage but not run
+> as a Windows service, and the macOS installer was not run as the administrator on a Mac —
+> try both on a test machine first.
 
 **Which Linux servers start the Backend.** The Linux runner of the release is a dynamically
 linked program of the standard C library, built on Ubuntu 22.04, and it needs **glibc 2.34 or

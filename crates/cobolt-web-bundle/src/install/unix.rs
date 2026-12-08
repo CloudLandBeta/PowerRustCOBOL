@@ -68,16 +68,29 @@ pub(super) fn script(i: &Install) -> String {
     s.push_str("\n# The nginx site this installation writes; the script puts the name, the folder and the certificate where the @ marks are.\nwrite_site_template() {\n  cat >\"$WORK/site.tpl\" <<'PRC_SITE'\n");
     s.push_str(&i.site_template());
     s.push_str("PRC_SITE\n}\n");
+    s.push_str(ASK);
     s.push_str(MAIN);
     s
 }
 
-const COMMON: &str = r##"err() { printf '!! %s\n' "$1" >&2; }
+/// The file a person double-clicks on macOS (spec 118 R5, R9): Terminal opens it, it starts the script beside it (which
+/// asks, then asks for the password itself) and keeps the window open until Enter is pressed.
+pub(super) fn launcher(i: &Install) -> String {
+    format!(
+        "#!/bin/bash\n# {project}: double-click this file to install the application (PowerRustCOBOL AI, Package).\n# It runs {script} beside it, which asks a few questions.\ncd \"$(dirname \"$0\")\" || exit 1\nbash ./{quoted}\ncode=$?\nprintf '\\n%s ' {close}\nread -r _\nexit \"$code\"\n",
+        project = i.project.replace('\n', " "),
+        script = i.script_name(),
+        quoted = sh_quote(&i.script_name()),
+        close = sh_quote(msg("q_close", i.lang)),
+    )
+}
+
+const COMMON: &str = r##"err(){ printf '!! %s\n' "$1" >&2; }
 say() { printf '==> %s\n' "$1"; }
 warn() { printf '!  %s\n' "$1" >&2; }
 fmt() { local f=$1; shift; printf "$f" "$@"; }
 q() { printf '%q' "$1"; }
-abspath() { case $1 in /*) printf '%s' "$1" ;; *) printf '%s/%s' "$(pwd)" "$1" ;; esac; }
+abspath() { case $1 in /*) printf '%s' "$1" ;; *) printf '%s/%s' "$(pwd)" "${1#./}" ;; esac; }
 tcp_open() { (exec 3<>"/dev/tcp/$1/$2") 2>/dev/null; }
 sha256_of() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
@@ -101,7 +114,112 @@ fail() { err "$1"; rollback; exit 1; }
 must() { "$@" || fail "$(fmt "$M_e_failed" "$*")"; }
 step() { STEP=$1; say "$1"; }
 WORK=''
-cleanup() { [ -z "$WORK" ] || rm -rf "$WORK"; }
+# The secrets typed in answer to the questions, in a file only this user reads, gone when the script ends.
+ENV_TMP=''
+cleanup() { [ -z "$WORK" ] || rm -rf "$WORK"; [ -z "$ENV_TMP" ] || rm -f "$ENV_TMP"; }
+"##;
+
+/// The questions, asked when the script starts with no parameter from a terminal (spec 118 R6, R7): as the ordinary user,
+/// each with its default; then the script starts itself again with `sudo` and the answers as its parameters, so the run
+/// that changes the system is exactly an unattended one.
+const ASK: &str = r##"
+# ---- the questions (no parameter, and a person at a terminal) ----
+CHECKED=''
+# A path as a person types or drops it: spaces around, quotes around, a space escaped by the Terminal, a leading ~.
+clean_path() {
+  local p=$1
+  p=${p#"${p%%[![:space:]]*}"}; p=${p%"${p##*[![:space:]]}"}
+  case $p in \'*\') p=${p#\'}; p=${p%\'} ;; \"*\") p=${p#\"}; p=${p%\"} ;; esac
+  p=${p//\\ / }
+  case $p in '~') p=$HOME ;; '~/'*) p=$HOME/${p#\~/} ;; esac
+  printf '%s' "$p"
+}
+v_nginx() {
+  local p; p=$(clean_path "$1")
+  if [ -n "$p" ] && [ -d "$p" ] && { [ -f "$p/nginx.conf" ] || [ -f "$p/conf/nginx.conf" ]; }; then CHECKED=$(cd "$p" && pwd); return 0; fi
+  err "$(fmt "$M_e_bad_nginx" "$p")"; return 1
+}
+v_install() {
+  local p; p=$(clean_path "$1"); [ "$p" = / ] || p=${p%/}
+  case $p in /*) ;; *) err "$(fmt "$M_e_path" "$p")"; return 1 ;; esac
+  case $p in *[!A-Za-z0-9._/+-]*) err "$(fmt "$M_e_path" "$p")"; return 1 ;; esac
+  CHECKED=$p
+}
+v_server() {
+  case $1 in *[!A-Za-z0-9._*\ -]*|'') err "$(fmt "$M_e_name" "$1")"; return 1 ;; esac
+  CHECKED=$1
+}
+v_file() {
+  local p; p=$(clean_path "$1")
+  [ -n "$p" ] && p=$(abspath "$p")
+  if [ -z "$p" ] || [ ! -f "$p" ]; then err "$(fmt "$M_e_file" "$p")"; return 1; fi
+  case $p in *[\"\\]*) err "$(fmt "$M_e_path" "$p")"; return 1 ;; esac
+  CHECKED=$p
+}
+v_secret() {
+  [ -n "$1" ] || { err "$M_q_empty"; return 1; }
+  CHECKED=$1
+}
+# ask VAR LABEL DEFAULT VALIDATOR [hidden]: asks until the validator takes the answer; Enter takes the default.
+ask() {
+  local v
+  while :; do
+    if [ -n "$3" ]; then printf '%s [%s]: ' "$2" "$3"; else printf '%s: ' "$2"; fi
+    if [ "${5:-0}" = 1 ]; then
+      IFS= read -rs v || { printf '\n'; exit 1; }
+      printf '\n'
+    else
+      IFS= read -r v || { printf '\n'; exit 1; }
+    fi
+    [ -n "$v" ] || v=$3
+    if "$4" "$v"; then printf -v "$1" '%s' "$CHECKED"; return 0; fi
+  done
+}
+ask_all() {
+  local found='' c a VAL='' code
+  printf '\n'
+  say "$(fmt "$M_q_intro" "$PROJECT")"
+  printf '\n'
+  for c in /etc/nginx /opt/homebrew/etc/nginx /usr/local/etc/nginx /usr/local/nginx/conf /opt/nginx/conf /usr/local/openresty/nginx/conf; do
+    if [ -f "$c/nginx.conf" ]; then found=$c; break; fi
+  done
+  ask NGINX "$M_q_nginx" "${NGINX:-$found}" v_nginx
+  ask INSTALL_DIR "$M_q_install" "$INSTALL_DIR" v_install
+  ask SERVER_NAME "$M_q_server" "$SERVER_NAME" v_server
+  if [ "$WSS" = 1 ]; then
+    ask CERT "$M_q_cert" "$CERT" v_file
+    ask KEY "$M_q_key" "$KEY" v_file
+  fi
+  if [ "$HAS_BACKEND" = 1 ] && [ -n "$REQUIRED" ]; then
+    if [ -f "$STATE_DIR/backend.env" ]; then
+      say "$M_q_kept"
+    else
+      ENV_TMP=$(umask 077; mktemp "${TMPDIR:-/tmp}/$SLUG-env.XXXXXX") || exit 1
+      trap cleanup EXIT
+      for c in $REQUIRED; do
+        ask VAL "$(fmt "$M_q_secret" "$c")" '' v_secret 1
+        printf '%s=%s\n' "$c" "$VAL" >>"$ENV_TMP"
+      done
+      ENV_SRC=$ENV_TMP
+    fi
+  fi
+  printf '\n%s\n' "$M_q_summary"
+  printf '  %s: %s\n' "$M_q_nginx" "$NGINX" "$M_q_install" "$INSTALL_DIR" "$M_q_server" "$SERVER_NAME"
+  if [ "$WSS" = 1 ]; then printf '  %s: %s\n' "$M_q_cert" "$CERT" "$M_q_key" "$KEY"; fi
+  printf '\n%s ' "$M_q_confirm"
+  IFS= read -r a || a=n
+  case $a in [nN]*) say "$M_q_cancel"; exit 1 ;; esac
+  [ "$(id -u)" -eq 0 ] && return 0
+  # Not root: the same script again, with sudo and the answers as its parameters.
+  command -v sudo >/dev/null 2>&1 || { err "$M_e_root"; exit 1; }
+  say "$M_q_admin"
+  set -- "$NGINX" --install-dir "$INSTALL_DIR" --server-name "$SERVER_NAME"
+  if [ "$WSS" = 1 ]; then set -- "$@" --cert "$CERT" --key "$KEY"; fi
+  if [ -n "$ENV_SRC" ]; then set -- "$@" --env-file "$ENV_SRC"; fi
+  sudo bash "$SELF" "$@"
+  code=$?
+  exit "$code"
+}
 "##;
 
 const LINUX_ACCOUNT: &str = r##"
@@ -229,6 +347,10 @@ service_status_hint() { printf 'sudo launchctl print system/%s' "$SERVICE"; }
 const MAIN: &str = r##"
 # ---- the parameters (before anything is touched) ----
 NGINX=''; INSTALL_DIR=''; SERVER_NAME=''; CERT=''; KEY=''; ENV_SRC=''
+SELF=$(abspath "$0")
+# No parameter and a person at a terminal (a double-click, or the command typed bare): the script asks.
+QUESTIONS=0
+if [ $# -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then QUESTIONS=1; fi
 while [ $# -gt 0 ]; do
   case $1 in
     -h|--help) usage; exit 0 ;;
@@ -246,12 +368,13 @@ while [ $# -gt 0 ]; do
     *) if [ -z "$NGINX" ]; then NGINX=$1; shift; else die_usage "$(fmt "$M_e_unknown" "$1")"; fi ;;
   esac
 done
-[ -n "$NGINX" ] || die_usage "$M_e_no_nginx"
+[ -n "$NGINX" ] || [ "$QUESTIONS" = 1 ] || die_usage "$M_e_no_nginx"
 
 # What the last run chose is the default of this one; a parameter wins.
 if [ -f "$STATE_DIR/install.conf" ]; then
   while IFS='=' read -r k v; do
     case $k in
+      NGINX) [ -n "$NGINX" ] || NGINX=$v ;;
       INSTALL_DIR) [ -n "$INSTALL_DIR" ] || INSTALL_DIR=$v ;;
       SERVER_NAME) [ -n "$SERVER_NAME" ] || SERVER_NAME=$v ;;
       CERT) [ -n "$CERT" ] || CERT=$v ;;
@@ -261,6 +384,7 @@ if [ -f "$STATE_DIR/install.conf" ]; then
 fi
 [ -n "$INSTALL_DIR" ] || INSTALL_DIR=$INSTALL_DEFAULT
 [ -n "$SERVER_NAME" ] || SERVER_NAME=$SERVER_NAME_DEFAULT
+if [ "$QUESTIONS" = 1 ]; then ask_all; fi
 
 [ -d "$NGINX" ] || die_usage "$(fmt "$M_e_bad_nginx" "$NGINX")"
 NGINX=$(cd "$NGINX" && pwd)
@@ -483,6 +607,7 @@ reload_nginx || warn "$M_w_nginx_stopped"
 # ---- what the next run starts from ----
 mkdir -p "$STATE_DIR"
 {
+  printf 'NGINX=%s\n' "$NGINX"
   printf 'INSTALL_DIR=%s\n' "$INSTALL_DIR"
   printf 'SERVER_NAME=%s\n' "$SERVER_NAME"
   [ -z "$CERT" ] || printf 'CERT=%s\n' "$CERT"
@@ -748,10 +873,207 @@ mod tests {
     #[test]
     fn the_script_asks_for_the_nginx_folder_and_nothing_else_is_mandatory() {
         let t = sample(TargetOs::Linux, Lang::En, false, true).script();
-        assert!(t.contains("[ -n \"$NGINX\" ] || die_usage \"$M_e_no_nginx\""));
+        // Required unless the script asks for it (no parameter at a terminal, spec 118 R8).
+        assert!(t.contains("[ -n \"$NGINX\" ] || [ \"$QUESTIONS\" = 1 ] || die_usage \"$M_e_no_nginx\""));
+        assert!(t.contains("if [ $# -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then QUESTIONS=1; fi"));
         assert!(t.contains("<nginx-folder> [options]") && t.contains("--install-dir DIR") && t.contains("--env-file FILE"));
         assert!(!t.contains("--cert FILE"), "no certificate asked for without wss://");
         let w = sample(TargetOs::Linux, Lang::Pt, true, true).script();
         assert!(w.contains("--cert FILE") && w.contains("--key FILE") && w.contains("obrigatório"));
+    }
+
+    /// The script run in a pseudo-terminal, as a person at a terminal runs it: what it prints, what it was answered.
+    #[cfg(unix)]
+    struct Pty {
+        master: std::fs::File,
+        out: std::sync::Arc<std::sync::Mutex<String>>,
+        child: std::process::Child,
+    }
+
+    #[cfg(unix)]
+    impl Pty {
+        fn spawn(script: &std::path::Path, cwd: &std::path::Path, path_env: &str, tmpdir: &std::path::Path) -> Pty {
+            use std::os::fd::FromRawFd;
+            let (mut m, mut s) = (0, 0);
+            // SAFETY: openpty writes two descriptors it opened into `m` and `s`; the null pointers ask for no name, no settings and no size.
+            let rc = unsafe { libc::openpty(&mut m, &mut s, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) };
+            assert_eq!(rc, 0, "openpty");
+            // SAFETY: `dup` of a descriptor this function owns; each copy is owned by exactly one `File` below.
+            let slave = |_: u8| unsafe { std::fs::File::from_raw_fd(libc::dup(s)) };
+            let child = Command::new("bash")
+                .arg(script)
+                .current_dir(cwd)
+                .env("PATH", path_env)
+                .env("TMPDIR", tmpdir)
+                .stdin(Stdio::from(slave(0)))
+                .stdout(Stdio::from(slave(1)))
+                .stderr(Stdio::from(slave(2)))
+                .spawn()
+                .expect("bash runs");
+            // SAFETY: both are descriptors openpty gave this function: the slave is closed here (the child holds its copies), the master becomes a `File`.
+            let master = unsafe {
+                libc::close(s);
+                std::fs::File::from_raw_fd(m)
+            };
+            let out = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+            let mut reader = master.try_clone().unwrap();
+            let sink = out.clone();
+            std::thread::spawn(move || {
+                let mut buf = [0u8; 4096];
+                // The read ends with an error (EIO on Linux) or 0 once the child and its copies are gone.
+                while let Ok(n) = std::io::Read::read(&mut reader, &mut buf) {
+                    if n == 0 {
+                        break;
+                    }
+                    sink.lock().unwrap().push_str(&String::from_utf8_lossy(&buf[..n]));
+                }
+            });
+            Pty { master, out, child }
+        }
+
+        /// Wait until the output holds `needle` `times` times (a prompt asked again is the same text twice).
+        fn wait_for(&self, needle: &str, times: usize) {
+            let started = std::time::Instant::now();
+            while self.out.lock().unwrap().matches(needle).count() < times {
+                assert!(started.elapsed().as_secs() < 20, "waited for {needle:?} x{times}; the output was:\n{}", self.out.lock().unwrap());
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        }
+
+        fn answer(&mut self, text: &str) {
+            self.master.write_all(format!("{text}\n").as_bytes()).unwrap();
+        }
+
+        fn finish(mut self) -> (i32, String) {
+            let started = std::time::Instant::now();
+            let code = loop {
+                if let Some(status) = self.child.try_wait().unwrap() {
+                    break status.code().unwrap_or(-1);
+                }
+                assert!(started.elapsed().as_secs() < 20, "the script did not end; the output was:\n{}", self.out.lock().unwrap());
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            };
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            let out = self.out.lock().unwrap().clone();
+            (code, out)
+        }
+    }
+
+    /// Spec 118 AC4 (R6, R7): with no parameter at a terminal, the script asks each question in order, asks again after an
+    /// answer that is not valid, takes the default on Enter, does not show a secret, and starts itself with `sudo` and the
+    /// answers as parameters, the secrets in a file of their own that is gone afterwards. Answering *no* calls nothing.
+    #[cfg(unix)]
+    #[test]
+    fn the_questions_are_asked_at_a_terminal_and_the_answers_go_to_sudo() {
+        if is_root() {
+            println!("install.sh questions: skipped, this test runs as an ordinary user (root asks no password and calls no sudo)");
+            return;
+        }
+        let started = std::time::Instant::now();
+        let tmp = tempfile::tempdir().unwrap();
+        let w = tmp.path().canonicalize().unwrap();
+        let nginx = w.join("my nginx");
+        std::fs::create_dir_all(&nginx).unwrap();
+        std::fs::write(nginx.join("nginx.conf"), "events {}\nhttp {\n}\n").unwrap();
+        let (cert, key) = (w.join("site.pem"), w.join("site.key"));
+        std::fs::write(&cert, "x").unwrap();
+        std::fs::write(&key, "y").unwrap();
+        // A stand-in sudo: it records the command it was given and the environment file it names.
+        let (bin, rec) = (w.join("bin"), w.join("rec"));
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(&rec).unwrap();
+        let sudo = bin.join("sudo");
+        std::fs::write(&sudo, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{r}/args'\nprev=''\nfor a; do if [ \"$prev\" = --env-file ]; then cat \"$a\" > '{r}/env'; ls -l \"$a\" > '{r}/mode'; fi; prev=$a; done\nexit 7\n", r = rec.display())).unwrap();
+        std::fs::set_permissions(&sudo, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let path_env = format!("{}:/usr/bin:/bin:/usr/sbin:/sbin", bin.display());
+        let envs = w.join("envtmp");
+        std::fs::create_dir_all(&envs).unwrap();
+
+        let i = sample(TargetOs::Linux, Lang::En, true, true);
+        let script = w.join(i.script_name());
+        std::fs::write(&script, i.script()).unwrap();
+        let m = |key: &str| super::super::msg(key, Lang::En).to_owned();
+
+        let mut p = Pty::spawn(&script, &w, &path_env, &envs);
+        p.wait_for(&m("q_nginx"), 1);
+        p.answer("/no/such/folder");
+        p.wait_for(&m("q_nginx"), 2);
+        // Dropped from a Finder window into Terminal: the space escaped.
+        p.answer(&nginx.display().to_string().replace(' ', "\\ "));
+        p.wait_for(&format!("{} [/opt/power-oficina]: ", m("q_install")), 1);
+        p.answer("");
+        p.wait_for(&format!("{} [oficina.example.com]: ", m("q_server")), 1);
+        p.answer("");
+        p.wait_for(&m("q_cert"), 1);
+        p.answer(&format!("'{}'", cert.display()));
+        p.wait_for(&m("q_key"), 1);
+        p.answer(&key.display().to_string());
+        let secret = super::super::with_slots(&m("q_secret"), |_| "CRM_TOKEN".into());
+        p.wait_for(&secret, 1);
+        p.answer("");
+        p.wait_for(&secret, 2);
+        p.answer("tok-one-2026");
+        p.wait_for(&super::super::with_slots(&m("q_secret"), |_| "COOKIE_KEY".into()), 1);
+        p.answer("ck=two");
+        p.wait_for(&m("q_confirm"), 1);
+        p.answer("");
+        let (code, out) = p.finish();
+
+        let mut checks = 0;
+        let mut ok = |what: &str, cond: bool| {
+            assert!(cond, "{what}\n--- output ---\n{out}");
+            checks += 1;
+        };
+        ok("the intro names the project", out.contains(&super::super::with_slots(&m("q_intro"), |_| "Power Oficina".into())));
+        ok("a folder with no nginx.conf is refused and asked again", out.contains(&super::super::with_slots(super::super::msg("e_bad_nginx", Lang::En), |_| "/no/such/folder".into())));
+        ok("an empty secret is refused and asked again", out.contains(&m("q_empty")));
+        ok("no secret is shown", !out.contains("tok-one-2026") && !out.contains("ck=two"));
+        ok("the summary is shown before the confirmation", out.contains(&m("q_summary")) && out.contains(&format!("{}: {}", m("q_install"), "/opt/power-oficina")));
+        ok("it says administrator rights are needed", out.contains(&m("q_admin")));
+        ok("the exit code is sudo's", code == 7);
+        let args: Vec<String> = std::fs::read_to_string(rec.join("args")).expect("sudo was called").lines().map(str::to_owned).collect();
+        let want_head = ["bash".to_owned(), script.display().to_string(), nginx.display().to_string(), "--install-dir".into(), "/opt/power-oficina".into(), "--server-name".into(), "oficina.example.com".into(), "--cert".into(), cert.display().to_string(), "--key".into(), key.display().to_string(), "--env-file".into()];
+        ok("sudo runs the same script with every answer as a parameter", args.len() == want_head.len() + 1 && args[..want_head.len()] == want_head);
+        ok("the secrets went in a file of NAME=value lines", std::fs::read_to_string(rec.join("env")).unwrap() == "CRM_TOKEN=tok-one-2026\nCOOKIE_KEY=ck=two\n");
+        ok("that only its owner could read", std::fs::read_to_string(rec.join("mode")).unwrap().starts_with("-rw-------"));
+        ok("and it is gone once the script ended", std::fs::read_dir(&envs).unwrap().next().is_none());
+
+        // No at the confirmation: nothing is called.
+        std::fs::remove_file(rec.join("args")).unwrap();
+        let mut p = Pty::spawn(&script, &w, &path_env, &envs);
+        for (q, a) in [("q_nginx", nginx.display().to_string()), ("q_install", String::new()), ("q_server", String::new()), ("q_cert", cert.display().to_string()), ("q_key", key.display().to_string())] {
+            p.wait_for(&m(q), 1);
+            p.answer(&a);
+        }
+        for name in ["CRM_TOKEN", "COOKIE_KEY"] {
+            p.wait_for(&super::super::with_slots(&m("q_secret"), |_| name.into()), 1);
+            p.answer("v");
+        }
+        p.wait_for(&m("q_confirm"), 1);
+        p.answer("n");
+        let (code, out) = p.finish();
+        let mut ok = |what: &str, cond: bool| {
+            assert!(cond, "{what}\n--- output ---\n{out}");
+            checks += 1;
+        };
+        ok("no: exit 1 and it says nothing was changed", code == 1 && out.contains(&m("q_cancel")));
+        ok("no: sudo was not called", !rec.join("args").exists());
+        ok("no: the secrets file is gone too", std::fs::read_dir(&envs).unwrap().next().is_none());
+        println!("install.sh questions in a pseudo-terminal: {checks} checks, 0 failed, two runs, {} ms", started.elapsed().as_millis());
+    }
+
+    /// Spec 118 R5, R9: the file a person double-clicks on macOS starts the script beside it and keeps the window open.
+    #[cfg(unix)]
+    #[test]
+    fn the_macos_launcher_runs_the_script_beside_it_and_waits() {
+        for lang in Lang::ALL {
+            let i = sample(TargetOs::MacOs, lang, true, true);
+            let (name, text) = i.launcher().expect("macOS has a launcher");
+            assert_eq!(name, "PowerOficina-install.command");
+            bash_n(&text).unwrap_or_else(|e| panic!("{lang:?}: {e}"));
+            assert!(text.starts_with("#!/bin/bash\n") && text.contains("cd \"$(dirname \"$0\")\"") && text.contains("bash ./'PowerOficina-install.sh'"));
+            assert!(text.contains(super::super::msg("q_close", lang)) && text.contains("read -r _"));
+        }
+        assert!(sample(TargetOs::Linux, Lang::En, true, true).launcher().is_none(), "Linux has no launcher: the README gives the command");
     }
 }

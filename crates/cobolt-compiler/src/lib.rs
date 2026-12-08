@@ -7830,7 +7830,6 @@ max_payload_bytes = 393216   # the largest text or JSON frame between page, prog
 call_timeout_ms = 60000      # how long a remote call waits for the Backend's answer (60 s); then TRANSPORT 1002
 loading_effect = "moving-stripes"  # what a control with LoadingEffect on shows during a Backend call: "none" or "moving-stripes"
 # player     = "2.0.0"       # pin an older player this IDE keeps; absent = the player this IDE ships
-# package_system = "linux-x86_64"  # the system Package Project makes the install package for; absent = this computer's own (a Web project only)
 [web.browsers]               # the browsers the build promises to run in; all true
 chromium        = true
 firefox         = true
@@ -8104,28 +8103,33 @@ never shipped, and a description holds no handler code and no credential value.
 | `stylesheet` | the bundle path of the form's stylesheet, when it has one |
 
 **Packaging a Web project for a server.** *File ▸ Package Project*, `rcrun package
-<project>.project.toml --output <folder>` and the `package_project` tool make exactly two
-files in the folder: `<name>.zip` (the site, the Backend, its settings and `data/`) and the
-install script of the system the package is for (`<name>-install.sh` for Linux and macOS,
-`<name>-install.ps1` for Windows). Unless another system is named, the package is for **this
-computer's own system**, and its Backend is the prebuilt Backend runner with the Backend's
-WebAssembly module inside. A package for **another system** (the first one released is
-`linux-x86_64`, made on a Mac or a Windows computer) is made with `--target linux-x86_64`, with
-the `target` argument of `package_project`, or by choosing the system in the window of Package
-Project, which opens only when this installation can package for more than one system; the
-system chosen there is remembered in `[web] package_system` (absent means this computer's own).
-The Backend in that package is the other system's runner joined to the application's payload,
-and the script is that system's. A runner is a release file that is checked against the SHA-256
-list the installation carries (`runners/manifest.txt`) before it is used, and a package that
-cannot be checked is refused before anything is built; a runner that is not on this computer is
-downloaded from the release's attachments only when the developer allows it (`--fetch-runner`,
-`fetch_runner: true`, or yes in the window's question), and a folder that already holds it is
-named with `--runner-dir` (`runner_dir`). A Backend that needs Cargo (an `[identity]` section or
-an `EXEC RUST` block) is not packaged for another system: package it on the system it will run on.
-For another system the Output says what was and was not proven: the production settings and the
-module are checked here with this computer's own runner, and the other system's executable in the
-package is not run here. A Desktop or Mobile project has no system to choose: its package stays a
-zip of its sources.
+<project>.project.toml` and the `package_project` tool make the install package of **every
+system this computer can make**, always in `<project>/dist/backend/`, asking nothing:
+`README.txt` (in the IDE's language: what the server needs, which folder is for which system,
+how to install, update and run it unattended, and which systems are not in the package and
+why) and one folder per system (`macos-aarch64/`, `linux-x86_64/`, …; `linux/`, `macos/` and
+`windows/` for a project with no Backend). Each folder holds `<name>.zip` (the site, the Backend,
+its settings and `data/`), the install script of that system (`<name>-install.sh` for Linux and
+macOS, `<name>-install.ps1` for Windows) and, on macOS and Windows, a launcher to double-click
+(`<name>-install.command`, `<name>-install.cmd`). Started with no parameter from a terminal (or
+by its launcher), the script **asks** the nginx folder (it suggests the one it finds), the
+install folder, the server name, the certificate and the key when the address is `wss://`, and
+each secret the Backend reads (typed without being shown); it shows a summary, then asks for
+administrator rights (`sudo` on Linux and macOS, the Windows elevation prompt) and installs or
+updates. Started with parameters, it asks nothing, as for an unattended install. The page is
+built once. This computer's own system must succeed; every other system the installation's list
+of runners names (`linux-x86_64` on a Mac or a Windows computer) is added when its runner is in
+the folder named with `--runner-dir` (`runner_dir`), in the cache, or can be downloaded from the
+release's attachments and checked against the SHA-256 list (`runners/manifest.txt`); otherwise it
+is left out and the README and the Output say why. A macOS package is made only on a Mac and a
+Windows package only on Windows. A Backend that needs Cargo (an `[identity]` section or an
+`EXEC RUST` block) is packaged only for this computer's system. For another system the Output
+says what was proven: the production settings and the module are checked here with this
+computer's own runner, and the other system's executable is not run here. The last
+`dist/backend/` is replaced only once the new package is complete, so a failure leaves it as it
+was. The `--target` and `--fetch-runner` flags and the `target` and `fetch_runner` arguments of
+the earlier release are refused, and `[web] package_system` is no longer read. A Desktop or
+Mobile project's package stays a zip of its sources.
 
 **Build and Preview.** On a Web or Mobile project the Build button (and the
 `build` tool) builds the bundle instead of a binary, and says how long it took,

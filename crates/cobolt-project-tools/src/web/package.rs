@@ -39,7 +39,9 @@ use cobolt_compiler::backend_module::RunnerFiles;
 use cobolt_compiler::backend_runners::{CurlFetch, Fetch, Os, RunnerError, RunnerManifest, RunnerSource, System, RUNNER_DIR_ENV};
 use cobolt_compiler::project_kind::ProjectKind;
 use cobolt_compiler::CompilerError;
-use cobolt_web_bundle::install::{BackendFacts, Install, Lang, TargetOs};
+use cobolt_web_bundle::install::{readme, BackendFacts, Install, Lang, Readme, ReadmeFolder};
+/// What a caller reads of a package of every system: a system left out and why, and the operating system of a folder.
+pub use cobolt_web_bundle::install::{Missing, TargetOs};
 use toml_edit::{Array, DocumentMut, Item, Value};
 
 use super::{BuildProfile, WebBuildError, WebBuildRequest};
@@ -620,8 +622,8 @@ fn find_runner(system: System, runners: &RunnerManifest, options: &PackageOption
 
 /// Whether making the package `options` describe for the project at `manifest` would have to download a runner (spec 115
 /// D5): the package is for another system, the project has a Backend to join it to, and the runner is neither in the
-/// folder named nor in the cache. The window of Package Project asks before it says yes; nothing is downloaded here, and a
-/// runner that is here but cannot be trusted is not "to download": the package itself refuses it, in words.
+/// folder named nor in the cache. Nothing is downloaded here, and a runner that is here but cannot be trusted is not "to
+/// download": the package itself refuses it, in words.
 pub fn needs_runner_download(manifest: &Path, options: &PackageOptions) -> bool {
     needs_runner_download_with(manifest, options, &RunnerManifest::find())
 }
@@ -633,33 +635,44 @@ pub fn needs_runner_download_with(manifest: &Path, options: &PackageOptions, run
     has_backend && !options.version.is_empty() && matches!(find_runner(system, runners, options, None), Err(RunnerError::Missing { .. }))
 }
 
-/// [`package_web`] with the list of runners and the download it uses given: for a caller that holds its own (a test).
-pub fn package_web_with(
-    manifest: &Path,
-    out_dir: &Path,
-    options: &PackageOptions,
-    runners: &RunnerManifest,
-    fetch: &dyn Fetch,
-    progress: &mut dyn FnMut(Step),
-) -> Result<Packaged, PackageError> {
-    let lang = options.lang.as_str();
-    // The system the package is for, when it is not this machine's own.
-    let foreign: Option<System> = options.system.filter(|s| Some(*s) != System::host());
-    let started = Instant::now();
-    let mut timings: Vec<(Step, f64)> = Vec::new();
-    let mut notes: Vec<String> = Vec::new();
-    let mut mark = |step: Step, progress: &mut dyn FnMut(Step), t: &mut Instant| {
-        if let Some(last) = timings.last_mut() {
-            last.1 = t.elapsed().as_secs_f64();
-        }
-        *t = Instant::now();
-        timings.push((step, 0.0));
-        progress(step);
-    };
-    let mut clock = Instant::now();
+/// The steps said, each with the seconds it took: the step that begins closes the one before.
+struct Marker<'a> {
+    timings: Vec<(Step, f64)>,
+    clock: Instant,
+    progress: &'a mut dyn FnMut(Step),
+}
 
-    // ── Check: the settings, before anything is built or written ──
-    mark(Step::Check, progress, &mut clock);
+impl<'a> Marker<'a> {
+    fn new(progress: &'a mut dyn FnMut(Step)) -> Self {
+        Marker { timings: Vec::new(), clock: Instant::now(), progress }
+    }
+
+    fn mark(&mut self, step: Step) {
+        if let Some(last) = self.timings.last_mut() {
+            last.1 = self.clock.elapsed().as_secs_f64();
+        }
+        self.clock = Instant::now();
+        self.timings.push((step, 0.0));
+        (self.progress)(step);
+    }
+
+    fn finish(mut self) -> Vec<(Step, f64)> {
+        if let Some(last) = self.timings.last_mut() {
+            last.1 = self.clock.elapsed().as_secs_f64();
+        }
+        self.timings
+    }
+}
+
+/// The project, checked before anything is built or written: its Build request and, with a Backend, its production settings.
+struct Checked {
+    request: WebBuildRequest,
+    project_dir: PathBuf,
+    production: Option<Production>,
+}
+
+/// Step Check: the settings, before anything is built or written.
+fn check_project(manifest: &Path) -> Result<Checked, PackageError> {
     let mut request = WebBuildRequest::from_manifest(manifest).map_err(PackageError::Refused)?;
     if request.kind != ProjectKind::Web {
         return Err(PackageError::Refused("only a Web project is packaged for a server; a Mobile project is built for its platform".into()));
@@ -667,31 +680,25 @@ pub fn package_web_with(
     request.profile = BuildProfile::Release;
     let project_dir = request.project_dir.clone();
     let backend_dir = project_dir.join("backend");
-    let has_backend = backend_dir.join("exports.toml").is_file();
-    let production = if has_backend {
+    let production = if backend_dir.join("exports.toml").is_file() {
         let source_path = backend_dir.join("backend.toml");
         let source = std::fs::read_to_string(&source_path).map_err(|_| PackageError::Refused(format!("{} was not found: the Backend needs its settings to be installed", source_path.display())))?;
         Some(production_config(&source, "backend/backend.toml", &request.web.backend_url).map_err(PackageError::Refused)?)
     } else {
         None
     };
+    Ok(Checked { request, project_dir, production })
+}
 
-    // The runner of another system: found and verified before anything is built, since a Backend with no runner to join
-    // cannot be packaged. A project with no Backend needs none: its package is the site and a script.
-    let mut runner: Option<RunnerFiles> = None;
-    if let (Some(system), true) = (foreign, production.is_some()) {
-        if options.version.is_empty() {
-            return Err(PackageError::Failed(format!("the release this program belongs to is not known, so the runner of {system} cannot be looked for")));
-        }
-        runner = Some(find_runner(system, runners, options, options.fetch_runner.then_some(fetch)).map_err(|e| match e {
-            RunnerError::Fetch { .. } | RunnerError::Io { .. } => PackageError::Failed(e.to_string()),
-            _ => PackageError::Refused(e.to_string()),
-        })?);
-    }
+/// The page, built once whatever the number of systems: the bundle and the security headers its hosting kit carries.
+struct Page {
+    bundle: PathBuf,
+    headers: Vec<(String, String)>,
+}
 
-    // ── Page: the complete Web Build, as the Build button runs it ──
-    mark(Step::Page, progress, &mut clock);
-    let report = match super::backend().build(&request) {
+/// Step Page: the complete Web Build, as the Build button runs it.
+fn build_page(request: &WebBuildRequest) -> Result<Page, PackageError> {
+    let report = match super::backend().build(request) {
         Ok(r) => r,
         Err(e @ WebBuildError::Refused(_)) => return Err(PackageError::Refused(e.to_string())),
         Err(e) => return Err(PackageError::Failed(e.to_string())),
@@ -702,142 +709,442 @@ pub fn package_web_with(
     if headers.is_empty() {
         return Err(PackageError::Failed("the Build's hosting/nginx.conf holds no security headers".into()));
     }
+    Ok(Page { bundle, headers })
+}
 
-    // ── Backend and Prove ──
-    let mut exe: Option<PathBuf> = None;
-    let mut made: Option<BackendMade> = None;
-    let mut addr = String::new();
-    // The Backend of another system is installed in a folder of its own, never the project's `bin/` (Run and Preview start
-    // that one); the folder is gone when this function returns, whatever the outcome.
-    let mut _target_bin: Option<Scratch> = None;
-    if let Some(production) = &production {
-        mark(Step::Backend, progress, &mut clock);
-        let mut opts = BackendBuildOptions::default();
-        if let (Some(system), Some(runner)) = (foreign, &runner) {
-            let bin = Scratch::new("target-bin").map_err(PackageError::Failed)?;
-            opts.target = Some(BackendTarget { system, runner: runner.clone(), bin_dir: bin.0.clone() });
-            _target_bin = Some(bin);
+/// The Backend of one system, built and proven; nothing for a project with no Backend.
+struct Made {
+    exe: Option<PathBuf>,
+    made: Option<BackendMade>,
+    addr: String,
+    notes: Vec<String>,
+    /// The Backend of another system is installed in a folder of its own, never the project's `bin/` (Run and Preview
+    /// start that one); the folder goes away with this value.
+    _bin: Option<Scratch>,
+}
+
+/// Steps Backend and Prove, for this machine's own system (`foreign` is `None`) or another one, joined to `runner`.
+fn build_and_prove(checked: &Checked, foreign: Option<System>, runner: Option<&RunnerFiles>, m: &mut Marker) -> Result<Made, PackageError> {
+    let mut out = Made { exe: None, made: None, addr: String::new(), notes: Vec::new(), _bin: None };
+    let Some(production) = &checked.production else { return Ok(out) };
+    m.mark(Step::Backend);
+    let mut opts = BackendBuildOptions::default();
+    if let (Some(system), Some(runner)) = (foreign, runner) {
+        let bin = Scratch::new("target-bin").map_err(PackageError::Failed)?;
+        opts.target = Some(BackendTarget { system, runner: runner.clone(), bin_dir: bin.0.clone() });
+        out._bin = Some(bin);
+    }
+    let built = cobolt_compiler::backend_build::build_backend(&checked.project_dir, &opts).map_err(|e| match e {
+        CompilerError::BackendForeignRefused { .. } => PackageError::Refused(e.to_string()),
+        e => PackageError::Failed(format!("the Backend did not build: {e}")),
+    })?;
+    // Only the Cargo path links the C runtime in (spec 113 R13); the module path carries it in the prebuilt runner.
+    if cfg!(windows) && built.engine == cobolt_compiler::backend_module::BackendEngine::Cargo {
+        out.notes.push("The Backend is built with its C runtime inside, so it starts on a Windows that has not installed the Visual C++ Redistributable; the first package compiles the platform for that and takes longer.".into());
+    }
+    out.notes.extend(built.notes.iter().cloned());
+    out.made = Some(BackendMade {
+        engine: built.engine,
+        reasons: built.reasons.iter().map(|r| r.to_string()).collect(),
+        phases: built.phases.iter().map(|p| (p.name.to_string(), p.millis)).collect(),
+    });
+    m.mark(Step::Prove);
+    // The file for another system cannot run here: its twin does (the same payload on this machine's own runner), and the
+    // result says what was proven and what was not (spec 115 R6).
+    let twin_dir = match foreign {
+        Some(_) => Some(Scratch::new("twin").map_err(PackageError::Failed)?),
+        None => None,
+    };
+    let proven = match &twin_dir {
+        Some(dir) => {
+            let own = cobolt_compiler::backend_module::backend_runner_path(None)
+                .map_err(|why| PackageError::Failed(format!("this machine's own Backend runner is needed to check the settings of a package for another system, and it was not found: {why}")))?;
+            twin_of(&built.binary, &own, &dir.0).map_err(PackageError::Failed)?
         }
-        let built = cobolt_compiler::backend_build::build_backend(&project_dir, &opts).map_err(|e| match e {
-            CompilerError::BackendForeignRefused { .. } => PackageError::Refused(e.to_string()),
-            e => PackageError::Failed(format!("the Backend did not build: {e}")),
-        })?;
-        // Only the Cargo path links the C runtime in (spec 113 R13); the module path carries it in the prebuilt runner.
-        if cfg!(windows) && built.engine == cobolt_compiler::backend_module::BackendEngine::Cargo {
-            notes.push("The Backend is built with its C runtime inside, so it starts on a Windows that has not installed the Visual C++ Redistributable; the first package compiles the platform for that and takes longer.".into());
+        None => built.binary.clone(),
+    };
+    out.addr = prove(production, &proven).map_err(PackageError::Refused)?;
+    if let Some(system) = foreign {
+        out.notes.push(twin_note(system));
+    }
+    out.exe = Some(built.binary);
+    Ok(out)
+}
+
+/// Steps Zip and Script: the package of one system, written into `out_dir` only once every file of it is made (a failure
+/// leaves the folder as it was). With `launcher`, the file a person double-clicks joins the two (spec 118 R5).
+#[allow(clippy::too_many_arguments)]
+fn write_package(checked: &Checked, page: &Page, made: &Made, os: TargetOs, system: Option<System>, lang: &str, out_dir: &Path, launcher: bool, m: &mut Marker) -> Result<Packaged, PackageError> {
+    m.mark(Step::Zip);
+    let production = checked.production.as_ref();
+    let stage = Scratch::new("stage").map_err(PackageError::Failed)?;
+    let stem = file_stem(&checked.request.name);
+    let entries = zip_entries(&checked.project_dir, &page.bundle, made.exe.as_deref().zip(production)).map_err(PackageError::Failed)?;
+    let zip_path = stage.0.join(format!("{stem}.zip"));
+    let (zip_bytes, sha256, files_in_zip) = write_zip(&zip_path, entries).map_err(PackageError::Failed)?;
+
+    m.mark(Step::Script);
+    let port = made.addr.rsplit_once(':').and_then(|(_, p)| p.parse::<u16>().ok()).unwrap_or(0);
+    let facts = match (production, &made.exe) {
+        (Some(p), Some(exe)) => Some(BackendFacts {
+            exe: exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            addr: made.addr.clone(),
+            port,
+            required_secrets: p.required_secrets.clone(),
+            has_kb: checked.project_dir.join("assets").join("KB").is_dir(),
+        }),
+        _ => None,
+    };
+    let install = Install {
+        project: &checked.request.name,
+        stem: stem.clone(),
+        slug: cobolt_web_bundle::deploy::slug(&checked.request.name),
+        os,
+        lang: Lang::from_code(lang),
+        zip_sha256: sha256.clone(),
+        headers: &page.headers,
+        backend: facts,
+        server_name: production.map(|p| p.server_name.clone()).unwrap_or_else(|| "_".into()),
+        wss: production.is_some_and(|p| p.uses_wss),
+    };
+    // Each file of the package: its name, its bytes' place in the stage, and whether it is run.
+    let mut files: Vec<(String, PathBuf, bool)> = vec![(format!("{stem}.zip"), zip_path, false)];
+    let script_path = stage.0.join(install.script_name());
+    std::fs::write(&script_path, install.script()).map_err(|e| PackageError::Failed(format!("cannot write the script: {e}")))?;
+    files.push((install.script_name(), script_path.clone(), true));
+    if launcher {
+        if let Some((name, text)) = install.launcher() {
+            let path = stage.0.join(&name);
+            std::fs::write(&path, text).map_err(|e| PackageError::Failed(format!("cannot write {name}: {e}")))?;
+            files.push((name, path, true));
         }
-        notes.extend(built.notes.iter().cloned());
-        made = Some(BackendMade {
-            engine: built.engine,
-            reasons: built.reasons.iter().map(|r| r.to_string()).collect(),
-            phases: built.phases.iter().map(|p| (p.name.to_string(), p.millis)).collect(),
-        });
-        mark(Step::Prove, progress, &mut clock);
-        // The file for another system cannot run here: its twin does (the same payload on this machine's own runner), and the
-        // result says what was proven and what was not (spec 115 R6).
-        let twin_dir = match foreign {
-            Some(_) => Some(Scratch::new("twin").map_err(PackageError::Failed)?),
-            None => None,
-        };
-        let proven = match &twin_dir {
-            Some(dir) => {
-                let own = cobolt_compiler::backend_module::backend_runner_path(None)
-                    .map_err(|why| PackageError::Failed(format!("this machine's own Backend runner is needed to check the settings of a package for another system, and it was not found: {why}")))?;
-                twin_of(&built.binary, &own, &dir.0).map_err(PackageError::Failed)?
-            }
-            None => built.binary.clone(),
-        };
-        addr = prove(production, &proven).map_err(PackageError::Refused)?;
-        if let Some(system) = foreign {
-            notes.push(twin_note(system));
-        }
-        exe = Some(built.binary);
     }
 
-    // ── Zip ──
-    mark(Step::Zip, progress, &mut clock);
-    let stage = scratch_dir("stage").map_err(PackageError::Failed)?;
-    let outcome = (|| -> Result<Packaged, PackageError> {
-        let stem = file_stem(&request.name);
-        let entries = zip_entries(&project_dir, &bundle, exe.as_deref().zip(production.as_ref())).map_err(PackageError::Failed)?;
-        let zip_path = stage.join(format!("{stem}.zip"));
-        let (zip_bytes, sha256, files_in_zip) = write_zip(&zip_path, entries).map_err(PackageError::Failed)?;
-
-        // ── Script ──
-        mark(Step::Script, progress, &mut clock);
-        let port = addr.rsplit_once(':').and_then(|(_, p)| p.parse::<u16>().ok()).unwrap_or(0);
-        let facts = match (&production, &exe) {
-            (Some(p), Some(exe)) => Some(BackendFacts {
-                exe: exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-                addr: addr.clone(),
-                port,
-                required_secrets: p.required_secrets.clone(),
-                has_kb: project_dir.join("assets").join("KB").is_dir(),
-            }),
-            _ => None,
-        };
-        let install = Install {
-            project: &request.name,
-            stem: stem.clone(),
-            slug: cobolt_web_bundle::deploy::slug(&request.name),
-            os: target_os(foreign),
-            lang: Lang::from_code(lang),
-            zip_sha256: sha256.clone(),
-            headers: &headers,
-            backend: facts,
-            server_name: production.as_ref().map(|p| p.server_name.clone()).unwrap_or_else(|| "_".into()),
-            wss: production.as_ref().is_some_and(|p| p.uses_wss),
-        };
-        let script_path = stage.join(install.script_name());
-        std::fs::write(&script_path, install.script()).map_err(|e| PackageError::Failed(format!("cannot write the script: {e}")))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&script_path, std::fs::Permissions::from_mode(0o755));
-        }
-
-        // ── into the chosen folder: both are copied beside their final names first, so a failure leaves nothing new ──
-        let created_dir = !out_dir.exists();
-        std::fs::create_dir_all(out_dir).map_err(|e| PackageError::Failed(format!("cannot create {}: {e}", out_dir.display())))?;
-        let final_zip = out_dir.join(format!("{stem}.zip"));
-        let final_script = out_dir.join(install.script_name());
-        let (part_zip, part_script) = (out_dir.join(format!(".{stem}.zip.part")), out_dir.join(format!(".{}.part", install.script_name())));
-        let moved = std::fs::copy(&zip_path, &part_zip).and_then(|_| std::fs::copy(&script_path, &part_script)).and_then(|_| std::fs::rename(&part_zip, &final_zip)).and_then(|_| std::fs::rename(&part_script, &final_script));
-        if let Err(e) = moved {
-            let _ = std::fs::remove_file(&part_zip);
-            let _ = std::fs::remove_file(&part_script);
-            if created_dir {
-                let _ = std::fs::remove_dir(out_dir);
+    // ── into the chosen folder: each is copied beside its final name first, so a failure leaves nothing new ──
+    let created_dir = !out_dir.exists();
+    std::fs::create_dir_all(out_dir).map_err(|e| PackageError::Failed(format!("cannot create {}: {e}", out_dir.display())))?;
+    let parts: Vec<(PathBuf, PathBuf)> = files.iter().map(|(name, _, _)| (out_dir.join(format!(".{name}.part")), out_dir.join(name))).collect();
+    let moved = (|| -> std::io::Result<()> {
+        for ((_, from, run), (part, _)) in files.iter().zip(&parts) {
+            std::fs::copy(from, part)?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(part, std::fs::Permissions::from_mode(if *run { 0o755 } else { 0o644 }))?;
             }
-            return Err(PackageError::Failed(format!("cannot write into {}: {e}", out_dir.display())));
+            #[cfg(not(unix))]
+            let _ = run;
         }
-        mark(Step::Done, progress, &mut clock);
-        Ok(Packaged {
-            zip: final_zip,
-            script: final_script,
-            zip_bytes,
-            sha256,
-            files_in_zip,
-            has_backend: production.is_some(),
-            system: foreign.or_else(System::host),
-            executable_run: !(foreign.is_some() && production.is_some()),
-            wss: install.wss,
-            required_secrets: production.as_ref().map(|p| p.required_secrets.clone()).unwrap_or_default(),
-            backend: made.clone(),
-            notes: Vec::new(),
-            timings: Vec::new(),
-            seconds: 0.0,
-        })
+        for (part, last) in &parts {
+            std::fs::rename(part, last)?;
+        }
+        Ok(())
     })();
-    let _ = std::fs::remove_dir_all(&stage);
-    let mut packaged = outcome?;
-    if let Some(last) = timings.last_mut() {
-        last.1 = clock.elapsed().as_secs_f64();
+    if let Err(e) = moved {
+        for (part, _) in &parts {
+            let _ = std::fs::remove_file(part);
+        }
+        if created_dir {
+            let _ = std::fs::remove_dir(out_dir);
+        }
+        return Err(PackageError::Failed(format!("cannot write into {}: {e}", out_dir.display())));
     }
-    packaged.notes = notes;
-    packaged.timings = timings;
+    m.mark(Step::Done);
+    Ok(Packaged {
+        zip: parts[0].1.clone(),
+        script: parts[1].1.clone(),
+        zip_bytes,
+        sha256,
+        files_in_zip,
+        has_backend: production.is_some(),
+        system,
+        executable_run: !(system.is_some_and(|s| Some(s) != System::host()) && production.is_some()),
+        wss: install.wss,
+        required_secrets: production.map(|p| p.required_secrets.clone()).unwrap_or_default(),
+        backend: made.made.clone(),
+        notes: Vec::new(),
+        timings: Vec::new(),
+        seconds: 0.0,
+    })
+}
+
+/// [`package_web`] with the list of runners and the download it uses given: for a caller that holds its own (a test).
+pub fn package_web_with(
+    manifest: &Path,
+    out_dir: &Path,
+    options: &PackageOptions,
+    runners: &RunnerManifest,
+    fetch: &dyn Fetch,
+    progress: &mut dyn FnMut(Step),
+) -> Result<Packaged, PackageError> {
+    // The system the package is for, when it is not this machine's own.
+    let foreign: Option<System> = options.system.filter(|s| Some(*s) != System::host());
+    let started = Instant::now();
+    let mut m = Marker::new(progress);
+
+    m.mark(Step::Check);
+    let checked = check_project(manifest)?;
+    // The runner of another system: found and verified before anything is built, since a Backend with no runner to join
+    // cannot be packaged. A project with no Backend needs none: its package is the site and a script.
+    let mut runner: Option<RunnerFiles> = None;
+    if let (Some(system), true) = (foreign, checked.production.is_some()) {
+        if options.version.is_empty() {
+            return Err(PackageError::Failed(format!("the release this program belongs to is not known, so the runner of {system} cannot be looked for")));
+        }
+        runner = Some(find_runner(system, runners, options, options.fetch_runner.then_some(fetch)).map_err(runner_error)?);
+    }
+
+    m.mark(Step::Page);
+    let page = build_page(&checked.request)?;
+    let made = build_and_prove(&checked, foreign, runner.as_ref(), &mut m)?;
+    let mut packaged = write_package(&checked, &page, &made, target_os(foreign), foreign.or_else(System::host), &options.lang, out_dir, false, &mut m)?;
+    packaged.notes = made.notes;
+    packaged.timings = m.finish();
     packaged.seconds = started.elapsed().as_secs_f64();
     Ok(packaged)
+}
+
+fn runner_error(e: RunnerError) -> PackageError {
+    match e {
+        RunnerError::Fetch { .. } | RunnerError::Io { .. } => PackageError::Failed(e.to_string()),
+        _ => PackageError::Refused(e.to_string()),
+    }
+}
+
+// ───────────────────────────── every system (spec 118) ─────────────────────────────
+
+/// The package of one system inside the package of every system.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SystemPackage {
+    /// The folder's name in `dist/backend/`: the system (`macos-aarch64`), or the operating system (`macos`) for a project with
+    /// no Backend, whose package runs on any processor.
+    pub folder: String,
+    pub os: TargetOs,
+    /// The file a person double-clicks (`.command`, `.cmd`), when the system has one.
+    pub launcher: Option<PathBuf>,
+    pub packaged: Packaged,
+}
+
+/// What [`package_web_all`] made.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PackagedAll {
+    /// `<project>/dist/backend`.
+    pub dir: PathBuf,
+    pub readme: PathBuf,
+    /// This machine's own system first.
+    pub systems: Vec<SystemPackage>,
+    /// The systems that are not in the package, and why (also in the README).
+    pub missing: Vec<Missing>,
+    pub has_backend: bool,
+    pub wss: bool,
+    pub required_secrets: Vec<String>,
+    pub seconds: f64,
+}
+
+/// The folder every-system packages go into (spec 118 R1): `<project>/dist/backend`.
+pub fn all_systems_dir(project_dir: &Path) -> PathBuf {
+    project_dir.join("dist").join("backend")
+}
+
+/// The word that names an operating system's usual system in a README line about it.
+fn usual_system(os: TargetOs) -> String {
+    match os {
+        TargetOs::Linux => "linux-x86_64",
+        TargetOs::MacOs => "macos-aarch64",
+        TargetOs::Windows => "windows-x86_64",
+    }
+    .to_owned()
+}
+
+fn os_of(system: System) -> TargetOs {
+    target_os(Some(system))
+}
+
+/// Package the Web project at `manifest` for **every system this machine can make** (spec 118), into
+/// `<project>/dist/backend/`: `README.txt` and one folder per system, each the package of spec 113 plus its launcher. The page
+/// is built once. This machine's own system comes first and must succeed; each other system the installer's list of runners
+/// names is added when its runner can be had (downloaded and verified if it is not here: R3), and otherwise named with its
+/// reason. The folder of the last package is replaced only once the new one is complete (R13). `progress` is called with
+/// the folder each step is for (`None` for the steps done once).
+pub fn package_web_all(manifest: &Path, options: &PackageOptions, progress: &mut dyn FnMut(Option<&str>, Step)) -> Result<PackagedAll, PackageError> {
+    package_web_all_with(manifest, options, &RunnerManifest::find(), &CurlFetch, progress)
+}
+
+/// [`package_web_all`] with the list of runners and the download it uses given: for a caller that holds its own (a test).
+pub fn package_web_all_with(
+    manifest: &Path,
+    options: &PackageOptions,
+    runners: &RunnerManifest,
+    fetch: &dyn Fetch,
+    progress: &mut dyn FnMut(Option<&str>, Step),
+) -> Result<PackagedAll, PackageError> {
+    let started = Instant::now();
+    progress(None, Step::Check);
+    let checked = check_project(manifest)?;
+    progress(None, Step::Page);
+    let page = build_page(&checked.request)?;
+
+    let dist = checked.project_dir.join("dist");
+    let out = all_systems_dir(&checked.project_dir);
+    let stage = dist.join(".backend.part");
+    let _ = std::fs::remove_dir_all(&stage);
+    std::fs::create_dir_all(&stage).map_err(|e| PackageError::Failed(format!("cannot create {}: {e}", stage.display())))?;
+    let result = (|| -> Result<(Vec<SystemPackage>, Vec<Missing>), PackageError> {
+        let mut systems: Vec<SystemPackage> = Vec::new();
+        let mut missing: Vec<Missing> = Vec::new();
+        let one = |folder: &str, os: TargetOs, system: Option<System>, made: &Made, progress: &mut dyn FnMut(Option<&str>, Step)| -> Result<SystemPackage, PackageError> {
+            let mut say = |s: Step| progress(Some(folder), s);
+            let mut m = Marker::new(&mut say);
+            let dir = stage.join(folder);
+            let mut packaged = write_package(&checked, &page, made, os, system, &options.lang, &dir, true, &mut m)?;
+            packaged.timings = m.finish();
+            packaged.notes = made.notes.clone();
+            let launcher = std::fs::read_dir(&dir)
+                .ok()
+                .and_then(|d| d.filter_map(Result::ok).map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "command" || x == "cmd")));
+            Ok(SystemPackage { folder: folder.to_owned(), os, launcher, packaged })
+        };
+
+        if checked.production.is_none() {
+            // No Backend: the page and a script, the same zip for every operating system (R2).
+            let none = Made { exe: None, made: None, addr: String::new(), notes: Vec::new(), _bin: None };
+            for os in [TargetOs::Linux, TargetOs::MacOs, TargetOs::Windows] {
+                let folder = match os {
+                    TargetOs::Linux => "linux",
+                    TargetOs::MacOs => "macos",
+                    TargetOs::Windows => "windows",
+                };
+                systems.push(one(folder, os, None, &none, progress)?);
+            }
+            return Ok((systems, missing));
+        }
+
+        // This machine's own system: it must be made (R4).
+        let host = System::host();
+        let host_folder = host.map(|s| s.to_string()).unwrap_or_else(|| "this-computer".into());
+        {
+            let mut say = |s: Step| progress(Some(&host_folder), s);
+            let mut m = Marker::new(&mut say);
+            let made = build_and_prove(&checked, None, None, &mut m)?;
+            drop(m);
+            systems.push(one(&host_folder, TargetOs::host(), host, &made, progress)?);
+        }
+
+        // Every other system the list has a runner for: downloaded if it is not here (R3), left out with its reason (R4).
+        let fetching = PackageOptions { fetch_runner: true, ..options.clone() };
+        for system in System::TARGETS.into_iter().filter(|s| Some(*s) != host) {
+            if runners.expected(system, cobolt_compiler::backend_runners::RunnerFile::Runner).is_none() {
+                continue;
+            }
+            let folder = system.to_string();
+            let attempt = (|| -> Result<SystemPackage, PackageError> {
+                if options.version.is_empty() {
+                    return Err(PackageError::Failed(format!("the release this program belongs to is not known, so the runner of {system} cannot be looked for")));
+                }
+                let runner = find_runner(system, runners, &fetching, Some(fetch)).map_err(runner_error)?;
+                let mut say = |s: Step| progress(Some(&folder), s);
+                let mut m = Marker::new(&mut say);
+                let made = build_and_prove(&checked, Some(system), Some(&runner), &mut m)?;
+                drop(m);
+                one(&folder, os_of(system), Some(system), &made, progress)
+            })();
+            match attempt {
+                Ok(p) => systems.push(p),
+                Err(e) => {
+                    let _ = std::fs::remove_dir_all(stage.join(&folder));
+                    missing.push(Missing::Failed { system: folder, why: e.to_string() });
+                }
+            }
+        }
+
+        // An operating system with no folder and no failure said: only a machine of it, or one with its runner, makes it.
+        for os in [TargetOs::Linux, TargetOs::MacOs, TargetOs::Windows] {
+            let made = systems.iter().any(|p| p.os == os);
+            let said = missing.iter().any(|m| matches!(m, Missing::Failed { system, .. } if System::parse(system).is_some_and(|s| os_of(s) == os)));
+            if !made && !said {
+                missing.push(Missing::OnlyOn { system: usual_system(os), os });
+            }
+        }
+        Ok((systems, missing))
+    })();
+    let (mut systems, missing) = match result {
+        Ok(r) => r,
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&stage);
+            return Err(e);
+        }
+    };
+
+    // The README, from the facts of the package (R11).
+    let production = checked.production.as_ref();
+    let secrets = production.map(|p| p.required_secrets.clone()).unwrap_or_default();
+    let readme_text = readme(&Readme {
+        project: &checked.request.name,
+        version: &options.version,
+        lang: Lang::from_code(&options.lang),
+        folders: systems
+            .iter()
+            .map(|p| ReadmeFolder {
+                folder: p.folder.clone(),
+                os: p.os,
+                arch: p.packaged.system.filter(|_| p.packaged.has_backend).map(|s| s.to_string().split_once('-').map(|(_, a)| a.to_owned()).unwrap_or_default()),
+                script: file_name(&p.packaged.script),
+                launcher: p.launcher.as_deref().map(file_name),
+            })
+            .collect(),
+        missing: missing.clone(),
+        server_name: production.map(|p| p.server_name.as_str()).unwrap_or("_"),
+        wss: production.is_some_and(|p| p.uses_wss),
+        secrets: &secrets,
+    });
+    let readme_stage = stage.join("README.txt");
+    if let Err(e) = std::fs::write(&readme_stage, readme_text) {
+        let _ = std::fs::remove_dir_all(&stage);
+        return Err(PackageError::Failed(format!("cannot write README.txt: {e}")));
+    }
+
+    // The stage takes the place of the last package; that one is put back if the swap fails (R13).
+    let previous = dist.join(".backend.previous");
+    let _ = std::fs::remove_dir_all(&previous);
+    let had = out.exists();
+    let swapped = (|| -> std::io::Result<()> {
+        if had {
+            std::fs::rename(&out, &previous)?;
+        }
+        if let Err(e) = std::fs::rename(&stage, &out) {
+            if had {
+                let _ = std::fs::rename(&previous, &out);
+            }
+            return Err(e);
+        }
+        Ok(())
+    })();
+    if let Err(e) = swapped {
+        let _ = std::fs::remove_dir_all(&stage);
+        return Err(PackageError::Failed(format!("cannot write {}: {e}", out.display())));
+    }
+    let _ = std::fs::remove_dir_all(&previous);
+    // The paths were the stage's: they are the folder's now.
+    let moved = |p: &Path| -> PathBuf { p.strip_prefix(&stage).map(|rel| out.join(rel)).unwrap_or_else(|_| p.to_path_buf()) };
+    for s in &mut systems {
+        s.packaged.zip = moved(&s.packaged.zip);
+        s.packaged.script = moved(&s.packaged.script);
+        s.launcher = s.launcher.as_deref().map(moved);
+    }
+    Ok(PackagedAll {
+        dir: out.clone(),
+        readme: out.join("README.txt"),
+        systems,
+        missing,
+        has_backend: production.is_some(),
+        wss: production.is_some_and(|p| p.uses_wss),
+        required_secrets: secrets,
+        seconds: started.elapsed().as_secs_f64(),
+    })
+}
+
+fn file_name(p: &Path) -> String {
+    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 #[cfg(test)]

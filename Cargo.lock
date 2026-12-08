@@ -2780,6 +2780,7 @@ dependencies = [
  "cobolt-wire",
  "egui",
  "getrandom 0.4.2",
+ "libc",
  "png 0.17.16",
  "serde",
  "serde_json",

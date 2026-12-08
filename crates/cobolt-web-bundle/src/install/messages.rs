@@ -447,6 +447,133 @@ pub const TABLE: &[Row] = &[
     ("d_status", ["Check the state: {}", "Ver el estado: {}", "Ver o estado: {}", "状態の確認: {}", "查看状态：{}", "Voir l'état : {}"]),
     ("d_log", ["Show the log: {}", "Ver el registro: {}", "Ver o log: {}", "ログの表示: {}", "查看日志：{}", "Voir le journal : {}"]),
     ("d_installed", ["Installed in: {}", "Instalado en: {}", "Instalado em: {}", "インストール先: {}", "安装位置：{}", "Installé dans : {}"]),
+    // The questions the script asks when it is started with no parameter from a terminal (spec 118 R6, R7, R9).
+    (
+        "q_intro",
+        [
+            "This installs {} on this computer. Answer each question; press Enter to keep the value in brackets.",
+            "Esto instala {} en este equipo. Responda cada pregunta; pulse Intro para mantener el valor entre corchetes.",
+            "Isto instala {} neste computador. Responda a cada pergunta; tecle Enter para manter o valor entre colchetes.",
+            "{} をこのコンピューターにインストールします。各質問に答えてください。角かっこ内の値のままでよければ Enter を押してください。",
+            "将在这台计算机上安装 {}。请回答每个问题；按 Enter 保留方括号中的值。",
+            "Ceci installe {} sur cet ordinateur. Répondez à chaque question ; appuyez sur Entrée pour garder la valeur entre crochets.",
+        ],
+    ),
+    (
+        "q_nginx",
+        [
+            "nginx folder (the one that holds nginx.conf)",
+            "Carpeta de nginx (la que contiene nginx.conf)",
+            "Pasta do nginx (a que contém nginx.conf)",
+            "nginx のフォルダ（nginx.conf があるフォルダ）",
+            "nginx 目录（包含 nginx.conf 的目录）",
+            "Dossier de nginx (celui qui contient nginx.conf)",
+        ],
+    ),
+    (
+        "q_install",
+        [
+            "Install the application in this folder",
+            "Instalar la aplicación en esta carpeta",
+            "Instalar a aplicação nesta pasta",
+            "アプリケーションのインストール先フォルダ",
+            "应用程序的安装目录",
+            "Installer l'application dans ce dossier",
+        ],
+    ),
+    (
+        "q_server",
+        [
+            "Site name: the address people type, without http:// or https://",
+            "Nombre del sitio: la dirección que se escribe, sin http:// ni https://",
+            "Nome do site: o endereço que as pessoas digitam, sem http:// nem https://",
+            "サイト名（利用者が入力するアドレス。http:// や https:// は不要）",
+            "站点名称（用户输入的地址，不含 http:// 或 https://）",
+            "Nom du site : l'adresse que l'on tape, sans http:// ni https://",
+        ],
+    ),
+    (
+        "q_cert",
+        [
+            "Certificate of that address (PEM file)",
+            "Certificado de esa dirección (archivo PEM)",
+            "Certificado desse endereço (arquivo PEM)",
+            "そのアドレスの証明書（PEM ファイル）",
+            "该地址的证书（PEM 文件）",
+            "Certificat de cette adresse (fichier PEM)",
+        ],
+    ),
+    (
+        "q_key",
+        [
+            "Private key of that certificate (PEM file)",
+            "Clave privada de ese certificado (archivo PEM)",
+            "Chave privada desse certificado (arquivo PEM)",
+            "その証明書の秘密鍵（PEM ファイル）",
+            "该证书的私钥（PEM 文件）",
+            "Clé privée de ce certificat (fichier PEM)",
+        ],
+    ),
+    (
+        "q_secret",
+        [
+            "Value of {} (not shown while you type)",
+            "Valor de {} (no se muestra al escribir)",
+            "Valor de {} (não aparece enquanto você digita)",
+            "{} の値（入力中は表示されません）",
+            "{} 的值（输入时不显示）",
+            "Valeur de {} (non affichée pendant la saisie)",
+        ],
+    ),
+    ("q_empty", ["a value is needed", "se necesita un valor", "é preciso um valor", "値を入力してください", "需要输入一个值", "une valeur est nécessaire"]),
+    (
+        "q_kept",
+        [
+            "The secrets saved by the last installation are kept.",
+            "Se conservan los secretos guardados por la instalación anterior.",
+            "Os segredos salvos pela instalação anterior são mantidos.",
+            "前回のインストールで保存したシークレットをそのまま使います。",
+            "保留上次安装时保存的密钥。",
+            "Les secrets enregistrés par l'installation précédente sont conservés.",
+        ],
+    ),
+    ("q_summary", ["The installation will use:", "La instalación usará:", "A instalação vai usar:", "次の内容でインストールします:", "安装将使用以下设置：", "L'installation utilisera :"]),
+    ("q_confirm", ["Install now? [Y/n]", "¿Instalar ahora? [S/n]", "Instalar agora? [S/n]", "今すぐインストールしますか？ [Y/n]", "现在安装吗？[Y/n]", "Installer maintenant ? [O/n]"]),
+    ("q_cancel", ["Cancelled: nothing was changed.", "Cancelado: no se cambió nada.", "Cancelado: nada foi alterado.", "キャンセルしました。何も変更していません。", "已取消，未做任何更改。", "Annulé : rien n'a été modifié."]),
+    (
+        "q_admin",
+        [
+            "Administrator rights are needed: type this computer's password if it is asked for.",
+            "Se necesitan permisos de administrador: escriba la contraseña de este equipo si se la pide.",
+            "São necessários direitos de administrador: digite a senha deste computador se ela for pedida.",
+            "管理者権限が必要です。求められたら、このコンピューターのパスワードを入力してください。",
+            "需要管理员权限：如果提示，请输入这台计算机的密码。",
+            "Les droits d'administrateur sont nécessaires : tapez le mot de passe de cet ordinateur s'il est demandé.",
+        ],
+    ),
+    (
+        "q_admin_win",
+        [
+            "Administrator rights are needed: answer Yes in the window that asks to allow changes. The installation goes on in a new window.",
+            "Se necesitan permisos de administrador: responda Sí en la ventana que pide permitir cambios. La instalación sigue en una ventana nueva.",
+            "São necessários direitos de administrador: responda Sim na janela que pede para permitir alterações. A instalação continua numa nova janela.",
+            "管理者権限が必要です。変更の許可を求めるウィンドウで「はい」を選んでください。インストールは新しいウィンドウで続きます。",
+            "需要管理员权限：在请求允许更改的窗口中选择“是”。安装将在新窗口中继续。",
+            "Les droits d'administrateur sont nécessaires : répondez Oui dans la fenêtre qui demande d'autoriser les modifications. L'installation continue dans une nouvelle fenêtre.",
+        ],
+    ),
+    (
+        "q_no_admin",
+        [
+            "Administrator rights were not given: nothing was changed.",
+            "No se concedieron permisos de administrador: no se cambió nada.",
+            "Os direitos de administrador não foram concedidos: nada foi alterado.",
+            "管理者権限が許可されなかったため、何も変更していません。",
+            "未授予管理员权限，未做任何更改。",
+            "Les droits d'administrateur n'ont pas été accordés : rien n'a été modifié.",
+        ],
+    ),
+    ("q_close", ["Press Enter to close this window.", "Pulse Intro para cerrar esta ventana.", "Tecle Enter para fechar esta janela.", "Enter キーを押すとこのウィンドウを閉じます。", "按 Enter 键关闭此窗口。", "Appuyez sur Entrée pour fermer cette fenêtre."]),
 ];
 
 #[cfg(test)]

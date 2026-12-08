@@ -636,11 +636,9 @@ pub struct WebSettings {
     /// only when set.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub preview_browser: String,
-    /// The system the last Package Project of this project was for (spec 115 D11), spelled as `rcrun package --target`
-    /// spells it (`linux-x86_64`). Empty = the system of the machine that packages, which is also what a project made
-    /// before this field means. It is the window's starting choice, never a command: `rcrun package` and the tool use
-    /// the machine's own system unless they are told another. Written only when set, so an existing manifest is saved
-    /// unchanged.
+    /// The system the last Package Project of this project was for (spec 115 D11). **No longer read** (spec 118 D5): Package
+    /// Project makes every system this computer can make. Kept so a manifest written by spec 115 still loads and is saved
+    /// unchanged; written only when set.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub package_system: String,
     /// The form a signed-out user is sent to when they open a form that requires sign-in

@@ -65,8 +65,23 @@ pub(super) fn script(i: &Install) -> String {
     s.push_str("$SiteTemplate = @'\n");
     s.push_str(&i.site_template());
     s.push_str("'@\n\n");
+    s.push_str(ASK);
     s.push_str(MAIN);
     s
+}
+
+/// The file a person double-clicks on Windows (spec 118 R5, R9): it starts the script beside it, which asks and then
+/// asks Windows for administrator rights itself. ASCII and CRLF, as `cmd.exe` reads it; the script's name is the package's
+/// file stem, letters, digits, `.`, `_` and `-` only, so nothing in it is a `cmd` metacharacter.
+pub(super) fn launcher(i: &super::Install) -> String {
+    [
+        "@echo off".to_owned(),
+        "rem Double-click this file to install the application. It runs the PowerShell script beside it, which asks a few questions.".to_owned(),
+        "cd /d \"%~dp0\"".to_owned(),
+        format!("powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"%~dp0{}\"", i.script_name()),
+        String::new(),
+    ]
+    .join("\r\n")
 }
 
 const COMMON: &str = r##"function Msg([string]$key, [object[]]$a) { if ($a) { return ($M[$key] -f $a) } else { return $M[$key] } }
@@ -105,10 +120,106 @@ $Step = ''
 function Step([string]$t) { $script:Step = $t; Say $t }
 "##;
 
+/// The questions, asked when the script starts with no parameter in a window a person sees (spec 118 R6, R7, R9): in that
+/// window, each with its default; then the script starts itself again **elevated**, with the answers as its parameters, in
+/// a new window that stays open at its end. The command of that window is quoted once and handed over encoded
+/// (`-EncodedCommand`), so no path with a space or a quote can break it.
+const ASK: &str = r##"# ---- the questions (no parameter, and a person at the window) ----
+function Q([string]$s) { return "'" + $s.Replace("'", "''") + "'" }
+function Pause-Close { Write-Host ''; [void](Read-Host -Prompt (Msg 'q_close')) }
+function Clean-Path([string]$p) {
+    $p = $p.Trim().Trim('"').Trim("'")
+    if ($p -eq '~' -or $p.StartsWith('~\') -or $p.StartsWith('~/')) { $p = $HOME + $p.Substring(1) }
+    return $p
+}
+function Has-NginxConf([string]$p) { return ($p -and ((Test-Path -LiteralPath (Join-Path $p 'conf\nginx.conf')) -or (Test-Path -LiteralPath (Join-Path $p 'nginx.conf')))) }
+$CheckNginx = { param($v) $p = Clean-Path $v; if (Has-NginxConf $p) { return (Resolve-Path -LiteralPath $p).Path.TrimEnd('\') }; Err (Msg 'e_bad_nginx' @($p)); return $null }
+$CheckInstall = { param($v) $p = Clean-Path $v; if ($p -and [System.IO.Path]::IsPathRooted($p) -and $p -notmatch '[\x00-\x1f"*?<>|]') { return (Abs-Path $p).TrimEnd('\') }; Err (Msg 'e_path' @($p)); return $null }
+$CheckServer = { param($v) if ($v -match '^[A-Za-z0-9._* -]+$') { return $v }; Err (Msg 'e_name' @($v)); return $null }
+$CheckFile = { param($v) $p = Clean-Path $v; if ($p -and (Test-Path -LiteralPath $p -PathType Leaf) -and $p -notmatch '"') { return (Abs-Path $p) }; Err (Msg 'e_file' @($p)); return $null }
+$CheckSecret = { param($v) if ($v) { return $v }; Err (Msg 'q_empty'); return $null }
+# Asks until the check takes the answer; Enter takes the default.
+function Ask([string]$label, [string]$default, [scriptblock]$check, [switch]$Hidden) {
+    while ($true) {
+        $prompt = if ($default) { "$label [$default]" } else { $label }
+        if ($Hidden) {
+            $secure = Read-Host -Prompt $prompt -AsSecureString
+            $v = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
+        } else {
+            $v = Read-Host -Prompt $prompt
+        }
+        if (-not $v) { $v = $default }
+        $r = & $check $v
+        if ($null -ne $r) { return $r }
+    }
+}
+function Ask-All {
+    Write-Host ''
+    Say (Msg 'q_intro' @($Project))
+    Write-Host ''
+    $cands = @('C:\nginx', 'C:\tools\nginx', (Join-Path $env:ProgramFiles 'nginx'))
+    $cands += @(Get-ChildItem -LiteralPath 'C:\' -Directory -Filter 'nginx*' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+    $g = Get-Command nginx.exe -ErrorAction SilentlyContinue
+    if ($g) { $cands += (Split-Path $g.Source -Parent) }
+    $found = ''
+    foreach ($c in $cands) { if (Has-NginxConf $c) { $found = $c; break } }
+    $d = if ($script:NginxDir) { $script:NginxDir } else { $found }
+    $script:NginxDir = Ask (Msg 'q_nginx') $d $CheckNginx
+    $script:InstallDir = Ask (Msg 'q_install') $script:InstallDir $CheckInstall
+    $script:ServerName = Ask (Msg 'q_server') $script:ServerName $CheckServer
+    if ($Wss) {
+        $script:Cert = Ask (Msg 'q_cert') $script:Cert $CheckFile
+        $script:Key = Ask (Msg 'q_key') $script:Key $CheckFile
+    }
+    $envTmp = ''
+    if ($HasBackend -and $Required.Count -gt 0) {
+        if (Test-Path -LiteralPath (Join-Path $StateDir 'backend.env')) {
+            Say (Msg 'q_kept')
+        } else {
+            $lines = foreach ($n in $Required) { $v = Ask (Msg 'q_secret' @($n)) '' $CheckSecret -Hidden; "$n=$v" }
+            $envTmp = Join-Path ([System.IO.Path]::GetTempPath()) ("$Slug-env-" + [guid]::NewGuid().ToString('N') + '.txt')
+            [System.IO.File]::WriteAllText($envTmp, (($lines -join "`r`n") + "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
+        }
+    }
+    Write-Host ''
+    Write-Host (Msg 'q_summary')
+    Write-Host ('  ' + (Msg 'q_nginx') + ': ' + $script:NginxDir)
+    Write-Host ('  ' + (Msg 'q_install') + ': ' + $script:InstallDir)
+    Write-Host ('  ' + (Msg 'q_server') + ': ' + $script:ServerName)
+    if ($Wss) { Write-Host ('  ' + (Msg 'q_cert') + ': ' + $script:Cert); Write-Host ('  ' + (Msg 'q_key') + ': ' + $script:Key) }
+    Write-Host ''
+    $a = Read-Host -Prompt (Msg 'q_confirm')
+    if ($a -match '^[nN]') {
+        if ($envTmp) { Remove-Item -LiteralPath $envTmp -Force -ErrorAction SilentlyContinue }
+        Say (Msg 'q_cancel'); Pause-Close; exit 1
+    }
+    # The same script again, elevated, with the answers as its parameters; its window stays open at its end.
+    $cmd = '& ' + (Q $PSCommandPath) + ' -NginxDir ' + (Q $script:NginxDir) + ' -InstallDir ' + (Q $script:InstallDir) + ' -ServerName ' + (Q $script:ServerName)
+    if ($Wss) { $cmd += ' -Cert ' + (Q $script:Cert) + ' -Key ' + (Q $script:Key) }
+    if ($envTmp) { $cmd += ' -EnvFile ' + (Q $envTmp) }
+    $cmd += '; $code = $LASTEXITCODE; Write-Host ''''; [void](Read-Host -Prompt ' + (Q (Msg 'q_close')) + '); exit $code'
+    $enc = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($cmd))
+    Say (Msg 'q_admin_win')
+    $code = 1
+    try {
+        $p = Start-Process -FilePath (Get-Process -Id $PID).Path -Verb RunAs -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $enc) -Wait -PassThru
+        $code = $p.ExitCode
+    } catch {
+        Err (Msg 'q_no_admin'); Pause-Close
+    } finally {
+        if ($envTmp) { Remove-Item -LiteralPath $envTmp -Force -ErrorAction SilentlyContinue }
+    }
+    exit $code
+}
+
+"##;
+
 const MAIN: &str = r##"# ---- the parameters (before anything is touched) ----
 if ($Help) { [Console]::Out.WriteLine($Usage); exit 0 }
 if ($Rest -and $Rest.Count -gt 0) { Die-Usage (Msg 'e_unknown' @($Rest[0])) }
-if (-not $NginxDir) { Die-Usage (Msg 'e_no_nginx') }
+# No parameter and a person at the window (a double-click, or the command typed bare): the script asks.
+$Questions = ($PSBoundParameters.Count -eq 0) -and [Environment]::UserInteractive -and -not [Console]::IsInputRedirected
+if (-not $NginxDir -and -not $Questions) { Die-Usage (Msg 'e_no_nginx') }
 
 # What the last run chose is the default of this one; a parameter wins.
 $StateFile = Join-Path $StateDir 'install.conf'
@@ -116,6 +227,7 @@ if (Test-Path -LiteralPath $StateFile) {
     foreach ($l in (Get-Content -LiteralPath $StateFile)) {
         $k, $v = $l -split '=', 2
         switch ($k) {
+            'NGINX' { if (-not $NginxDir) { $NginxDir = $v } }
             'INSTALL_DIR' { if (-not $InstallDir) { $InstallDir = $v } }
             'SERVER_NAME' { if (-not $ServerName) { $ServerName = $v } }
             'CERT' { if (-not $Cert) { $Cert = $v } }
@@ -125,6 +237,7 @@ if (Test-Path -LiteralPath $StateFile) {
 }
 if (-not $InstallDir) { $InstallDir = $InstallDefault }
 if (-not $ServerName) { $ServerName = $ServerNameDefault }
+if ($Questions) { Ask-All }
 
 if (-not (Test-Path -LiteralPath $NginxDir -PathType Container)) { Die-Usage (Msg 'e_bad_nginx' @($NginxDir)) }
 $NginxDir = (Resolve-Path -LiteralPath $NginxDir).Path.TrimEnd('\')
@@ -397,7 +510,7 @@ try {
 
     # ---- what the next run starts from ----
     if (-not (Test-Path -LiteralPath $StateDir)) { New-Item -ItemType Directory -Path $StateDir -Force | Out-Null }
-    $state = @("INSTALL_DIR=$InstallDir", "SERVER_NAME=$ServerName")
+    $state = @("NGINX=$NginxDir", "INSTALL_DIR=$InstallDir", "SERVER_NAME=$ServerName")
     if ($Cert) { $state += "CERT=$Cert" }
     if ($Key) { $state += "KEY=$Key" }
     [System.IO.File]::WriteAllText($StateFile, (($state -join "`r`n") + "`r`n"), $Utf8)
@@ -463,7 +576,7 @@ mod tests {
                 assert!(t.starts_with('\u{feff}'), "a byte-order mark, so PowerShell 5.1 reads the messages as UTF-8");
                 assert!(t.contains("[CmdletBinding()]") && t.contains("#Requires -Version 5.1"));
                 assert!(t.contains("[Parameter(Position = 0)][string]$NginxDir = ''"), "the nginx folder is the first parameter");
-                assert!(t.contains("if (-not $NginxDir) { Die-Usage (Msg 'e_no_nginx') }"), "and the only one that is required");
+                assert!(t.contains("if (-not $NginxDir -and -not $Questions) { Die-Usage (Msg 'e_no_nginx') }"), "and the only one that is required, unless the script asks (spec 118 R8)");
                 assert!(!t.to_ascii_lowercase().contains("cobolt"), "a build-only crate name in the script");
                 assert!(t.contains(&format!("$ZipSha256 = '{}'", "0".repeat(64))));
                 assert!(non_ascii_only_in_words(&t), "{lang:?}: a non-ASCII character outside the messages");
@@ -480,6 +593,45 @@ mod tests {
             }
         }
         println!("install.ps1: {n} scripts (6 languages x 3 shapes) checked as text in {} ms; not parsed by PowerShell here (no pwsh on this machine)", started.elapsed().as_millis());
+    }
+
+    /// Spec 118 AC6 (R6, R7, R9), as text: there is no PowerShell on the machines that run these tests. The questions are asked
+    /// only with no parameter in a window a person sees; the elevated run gets the answers as parameters, encoded; the window
+    /// that asked waits for it, and the secrets file is removed in every case; the launcher starts the script beside it.
+    #[test]
+    fn the_windows_questions_elevate_with_the_answers_and_the_launcher_starts_the_script() {
+        let mut checks = 0;
+        for lang in Lang::ALL {
+            let t = sample(TargetOs::Windows, lang, true, true).script();
+            for needle in [
+                "$Questions = ($PSBoundParameters.Count -eq 0) -and [Environment]::UserInteractive -and -not [Console]::IsInputRedirected",
+                "if (-not $NginxDir -and -not $Questions) { Die-Usage (Msg 'e_no_nginx') }",
+                "if ($Questions) { Ask-All }",
+                "Read-Host -Prompt $prompt -AsSecureString",
+                "' -NginxDir ' + (Q $script:NginxDir) + ' -InstallDir ' + (Q $script:InstallDir) + ' -ServerName ' + (Q $script:ServerName)",
+                "' -Cert ' + (Q $script:Cert) + ' -Key ' + (Q $script:Key)",
+                "' -EnvFile ' + (Q $envTmp)",
+                "[System.Text.Encoding]::Unicode.GetBytes($cmd)",
+                "-Verb RunAs -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $enc) -Wait -PassThru",
+                "finally {\n        if ($envTmp) { Remove-Item -LiteralPath $envTmp -Force -ErrorAction SilentlyContinue }",
+                "'NGINX' { if (-not $NginxDir) { $NginxDir = $v } }",
+                "$state = @(\"NGINX=$NginxDir\"",
+            ] {
+                assert!(t.contains(needle), "{lang:?}: {needle}");
+                checks += 1;
+            }
+            // The questions come after the defaults of the last run, and before anything is checked.
+            let (defaults, ask, check) = (t.find("if (-not $ServerName) { $ServerName = $ServerNameDefault }").unwrap(), t.find("if ($Questions) { Ask-All }").unwrap(), t.find("Test-Path -LiteralPath $NginxDir -PathType Container").unwrap());
+            assert!(defaults < ask && ask < check, "{lang:?}: the order");
+            assert!(non_ascii_only_in_words(&t), "{lang:?}: a non-ASCII character outside the messages");
+            checks += 2;
+        }
+        let (name, cmd) = sample(TargetOs::Windows, Lang::Ja, true, true).launcher().expect("Windows has a launcher");
+        assert_eq!(name, "PowerOficina-install.cmd");
+        assert!(cmd.is_ascii() && cmd.ends_with("\r\n") && !cmd.replace("\r\n", "").contains('\n'), "ASCII with CRLF line ends");
+        assert!(cmd.starts_with("@echo off\r\n") && cmd.contains("powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"%~dp0PowerOficina-install.ps1\""));
+        checks += 3;
+        println!("install.ps1 questions and install.cmd: {checks} checks as text, 0 failed (not run by PowerShell here)");
     }
 
     #[test]

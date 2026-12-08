@@ -6,10 +6,12 @@
 //! and its messages are in the language the IDE was in (see [`messages`]).
 
 mod messages;
+mod readme;
 mod unix;
 mod windows;
 
 pub use messages::{msg, Lang, TABLE};
+pub use readme::{readme, Missing, Readme, ReadmeFolder};
 
 /// The system the script installs on: the one of the machine that packaged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,6 +132,16 @@ impl Install<'_> {
         }
     }
 
+    /// The file a person double-clicks to install, with its name (spec 118 R5): `<stem>-install.command` on macOS (Terminal
+    /// runs it), `<stem>-install.cmd` on Windows. Linux has none: the README gives the one command.
+    pub fn launcher(&self) -> Option<(String, String)> {
+        match self.os {
+            TargetOs::MacOs => Some((format!("{}-install.command", self.stem), unix::launcher(self))),
+            TargetOs::Windows => Some((format!("{}-install.cmd", self.stem), windows::launcher(self))),
+            TargetOs::Linux => None,
+        }
+    }
+
     /// The nginx site, with `@SERVER_NAME@`, `@WEB_ROOT@`, `@CERT@` and `@KEY@` where the script puts
     /// what the operator chose. The static files carry the headers of [`crate::csp::nginx_static`]; with a Backend, `/ws`
     /// and `/auth/` go to it; with `wss://`, TLS ends here and port 80 redirects.
@@ -162,7 +174,8 @@ impl Install<'_> {
 pub(crate) const KEYS: &[&str] = &[
     "e_value", "e_unknown", "e_no_nginx", "e_bad_nginx", "e_root", "e_admin", "e_tool", "e_zip", "e_hash", "e_secrets", "e_cert", "e_path", "e_name", "e_file", "e_port", "e_no_http", "e_start", "e_nginx", "e_failed",
     "s_restored", "s_check", "s_extract", "s_files", "s_account", "s_service", "s_wait", "s_site", "s_test", "s_reload", "w_nginx_stopped", "w_selinux", "w_toml", "done", "done_update", "d_address", "d_service",
-    "d_status", "d_log", "d_installed",
+    "d_status", "d_log", "d_installed", "q_intro", "q_nginx", "q_install", "q_server", "q_cert", "q_key", "q_secret", "q_empty", "q_kept", "q_summary", "q_confirm", "q_cancel", "q_admin",
+    "q_admin_win", "q_no_admin",
 ];
 
 /// `'text'` for a POSIX shell: a quote inside becomes `'\''`.

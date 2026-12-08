@@ -510,3 +510,157 @@ fn the_download_is_asked_for_only_when_one_would_happen() {
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(no_backend.0);
 }
+
+// ───────────────────────── spec 118: the package of every system ─────────────────────────
+
+use cobolt_project_tools::web::package::{all_systems_dir, package_web_all_with};
+use cobolt_web_bundle::install::{Missing, TargetOs};
+
+/// What a folder holds, sorted, recursively: the check that a refused package left the last one exactly as it was.
+fn tree(at: &Path) -> Vec<(String, Vec<u8>)> {
+    fn walk(base: &Path, at: &Path, out: &mut Vec<(String, Vec<u8>)>) {
+        if let Ok(read) = std::fs::read_dir(at) {
+            for e in read.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(base, &p, out);
+                } else {
+                    out.push((p.strip_prefix(base).unwrap().to_string_lossy().into_owned(), std::fs::read(&p).unwrap()));
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(at, at, &mut out);
+    out.sort();
+    out
+}
+
+/// AC7/AC8: a setting the package cannot install is refused at the first step; the last `dist/backend` is untouched and no
+/// stage is left behind.
+#[test]
+fn a_refused_package_of_every_system_leaves_the_last_one_as_it_was() {
+    link();
+    let began = Instant::now();
+    let (root, manifest) = project("all-refuse", "ws://127.0.0.1:8443", true);
+    let project_dir = root.join("PowerOficina");
+    let last = all_systems_dir(&project_dir);
+    std::fs::create_dir_all(last.join("macos-aarch64")).unwrap();
+    std::fs::write(last.join("README.txt"), "the last package").unwrap();
+    std::fs::write(last.join("macos-aarch64").join("x.zip"), [1u8, 2, 3]).unwrap();
+    let before = tree(&last);
+    let mut steps = Vec::new();
+    let e = package_web_all_with(&manifest, &en(), &RunnerManifest::default(), &Offline, &mut |f, s| steps.push((f.map(str::to_owned), s)))
+        .expect_err("an address on this computer is refused");
+    assert!(matches!(&e, PackageError::Refused(why) if why.contains("computer of whoever opens the page")), "{e}");
+    assert_eq!(steps, [(None, Step::Check)], "a refusal stops before the page is built");
+    assert_eq!(tree(&last), before, "the last package is exactly as it was");
+    let dist = project_dir.join("dist");
+    assert!(!dist.join(".backend.part").exists() && !dist.join(".backend.previous").exists(), "no stage is left behind");
+    assert!(!dist.join("web").exists(), "nothing was built");
+    let _ = std::fs::remove_dir_all(&root);
+    println!("package_web_all: refused at Check, the last package kept; {} ms", began.elapsed().as_millis());
+}
+
+/// AC1–AC3, AC8 on PowerOficina: this machine's system with its launcher, a system the list names whose runner cannot be had
+/// left out with its reason, the other operating systems named in the README, and the last package replaced.
+#[test]
+#[ignore = "builds the page and the Backend (cargo and the SDK); takes minutes"]
+fn a_real_package_of_every_system_goes_to_dist_backend() {
+    link();
+    let (root, manifest) = project("all-real", ADDRESS, true);
+    let project_dir = root.join("PowerOficina");
+    let last = all_systems_dir(&project_dir);
+    std::fs::create_dir_all(last.join("old-system")).unwrap();
+    std::fs::write(last.join("old-system").join("stale.txt"), "from the last package").unwrap();
+    let other = other_system();
+    // The list names the other system's runner, but there is none here and the download fails: it is left out, with the reason.
+    let list = stand_in(&root.join("elsewhere"), other);
+    let options = PackageOptions { lang: "en".into(), version: VERSION.into(), cache_root: Some(root.join("cache")), ..Default::default() };
+    let started = Instant::now();
+    let mut steps: Vec<(Option<String>, Step)> = Vec::new();
+    let all = package_web_all_with(&manifest, &options, &list, &Offline, &mut |f, s| steps.push((f.map(str::to_owned), s)))
+        .unwrap_or_else(|e| panic!("the package was not made: {e}"));
+
+    let host = System::host().unwrap().to_string();
+    assert_eq!(all.dir, last);
+    assert_eq!(steps[..2], [(None, Step::Check), (None, Step::Page)], "the page is built once");
+    assert_eq!(all.systems.len(), 1, "{:?}", all.systems.iter().map(|s| &s.folder).collect::<Vec<_>>());
+    let own = &all.systems[0];
+    assert_eq!(own.folder, host);
+    assert!(all.missing.iter().any(|m| matches!(m, Missing::Failed { system, why } if *system == other.to_string() && why.contains("could not be downloaded"))), "{:?}", all.missing);
+    assert!(all.missing.iter().any(|m| matches!(m, Missing::OnlyOn { os: TargetOs::Windows, .. })), "{:?}", all.missing);
+
+    let mut names: Vec<String> = std::fs::read_dir(&last).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    assert_eq!(names, ["README.txt".to_string(), host.clone()], "the last package was replaced, the failed system left no folder");
+    let mut inside: Vec<String> = std::fs::read_dir(last.join(&host)).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    inside.sort();
+    let stem = "PowerOficina.project";
+    let mut want = vec![format!("{stem}.zip"), format!("{stem}-install.{}", if cfg!(windows) { "ps1" } else { "sh" })];
+    if cfg!(target_os = "macos") {
+        want.push(format!("{stem}-install.command"));
+    } else if cfg!(windows) {
+        want.push(format!("{stem}-install.cmd"));
+    }
+    want.sort();
+    assert_eq!(inside, want);
+    assert_eq!(own.launcher.is_some(), !cfg!(target_os = "linux"));
+    assert!(own.packaged.zip.starts_with(&last) && own.packaged.script.starts_with(&last), "the paths are the folder's, not the stage's");
+    let dist = project_dir.join("dist");
+    assert!(!dist.join(".backend.part").exists() && !dist.join(".backend.previous").exists());
+
+    let readme = std::fs::read_to_string(&all.readme).unwrap();
+    for want in [host.as_str(), other.to_string().as_str(), "windows"] {
+        assert!(readme.to_lowercase().contains(&want.to_lowercase()), "the README names {want}:\n{readme}");
+    }
+    assert!(readme.contains("\r\n"), "the README reads on Windows too");
+    assert!(!readme.to_lowercase().contains("cobolt"), "no internal name in a README a customer reads");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Some(l) = &own.launcher {
+            assert_eq!(std::fs::metadata(l).unwrap().permissions().mode() & 0o111, 0o111, "the launcher can be double-clicked");
+        }
+    }
+    println!("package_web_all (PowerOficina): {:?} in {:.1} s", names, started.elapsed().as_secs_f64());
+    for m in &all.missing {
+        println!("  missing: {m:?}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// AC3: a project with no Backend gets one folder per operating system, each with the same zip and its own installer;
+/// `windows/` has the `.ps1` and the `.cmd`, `macos/` the `.command`, and nothing is left out.
+#[test]
+#[ignore = "builds the page; takes a minute"]
+fn a_project_with_no_backend_gets_one_folder_per_operating_system() {
+    link();
+    let (root, manifest) = project("all-nobackend", ADDRESS, true);
+    std::fs::remove_file(manifest.parent().unwrap().join("backend").join("exports.toml")).unwrap();
+    let started = Instant::now();
+    let all = package_web_all_with(&manifest, &en(), &RunnerManifest::default(), &Offline, &mut |_, _| {}).unwrap_or_else(|e| panic!("the package was not made: {e}"));
+    assert!(!all.has_backend);
+    assert!(all.missing.is_empty(), "{:?}", all.missing);
+    let folders: Vec<&str> = all.systems.iter().map(|s| s.folder.as_str()).collect();
+    assert_eq!(folders, ["linux", "macos", "windows"]);
+    let stem = "PowerOficina.project";
+    let list = |f: &str| -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(all.dir.join(f)).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        v.sort();
+        v
+    };
+    assert_eq!(list("linux"), [format!("{stem}-install.sh"), format!("{stem}.zip")]);
+    assert_eq!(list("macos"), [format!("{stem}-install.command"), format!("{stem}-install.sh"), format!("{stem}.zip")]);
+    assert_eq!(list("windows"), [format!("{stem}-install.cmd"), format!("{stem}-install.ps1"), format!("{stem}.zip")]);
+    let shas: Vec<&str> = all.systems.iter().map(|s| s.packaged.sha256.as_str()).collect();
+    assert!(shas.windows(2).all(|w| w[0] == w[1]), "the same zip for every operating system: {shas:?}");
+    let cmd = std::fs::read(all.dir.join("windows").join(format!("{stem}-install.cmd"))).unwrap();
+    assert!(cmd.windows(2).any(|w| w == b"\r\n") && cmd.is_ascii(), "the .cmd is ASCII with CRLF");
+    let readme = std::fs::read_to_string(&all.readme).unwrap();
+    for f in ["linux/", "macos/", "windows/"] {
+        assert!(readme.contains(f), "the README names {f}:\n{readme}");
+    }
+    println!("package_web_all (no Backend): {folders:?} in {:.1} s", started.elapsed().as_secs_f64());
+    let _ = std::fs::remove_dir_all(&root);
+}
