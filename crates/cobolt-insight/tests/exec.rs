@@ -1,0 +1,222 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+//
+// Licensed under the Apache License, Version 2.0.
+// See the LICENSE file in the project root for full license information.
+
+//! Spec 117 T16a: how INSIGHT-SERVICE runs a statement it may run. The secured statement becomes
+//! one `INSIGHT-REQUEST` per logical table (fields, and `=` / `IN` filters with their values as
+//! values), and the rows the data programs hand back are joined, filtered, grouped, sorted and
+//! limited into the answer the page draws.
+//!
+//! ```text
+//! cargo test -p cobolt-insight --test exec -- --nocapture
+//! ```
+
+use std::path::PathBuf;
+use std::time::Instant;
+
+use cobolt_insight::exec::{Filter, Rows, SourceRequest, REQUEST_LEN};
+use cobolt_insight::model::Insight;
+use cobolt_insight::service::{answer_planned, QUERY_LAYOUT, STATUS_REFUSED, STATUS_RUN};
+
+const SAMPLE: &str = include_str!("fixtures/sales-performance-2026.cins");
+const MODEL: &str = include_str!("fixtures/sales.csem");
+const SOURCES: [(&str, &str); 4] = [
+    ("LEDGER-PG.cdsrc", include_str!("fixtures/LEDGER-PG.cdsrc")),
+    ("CUSTMAST.cdsrc", include_str!("fixtures/CUSTMAST.cdsrc")),
+    ("TARGETS.cdsrc", include_str!("fixtures/TARGETS.cdsrc")),
+    ("TICKETS.cdsrc", include_str!("fixtures/TICKETS.cdsrc")),
+];
+const ID: &str = "sales-performance-2026";
+
+struct Project(PathBuf);
+impl Drop for Project {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A scratch project with the sample insight as its draft.
+fn project(name: &str) -> Project {
+    let root = std::env::temp_dir().join(format!("cobolt-insight-exec-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let ins = root.join("insights");
+    for d in [ins.join(ID), ins.join("models"), ins.join("datasources")] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    std::fs::write(ins.join(ID).join("insight.cins"), SAMPLE).unwrap();
+    std::fs::write(ins.join("models/sales.csem"), MODEL).unwrap();
+    for (n, t) in SOURCES {
+        std::fs::write(ins.join("datasources").join(n), t).unwrap();
+    }
+    Project(root)
+}
+
+fn record(page: &str, visual: &str, text: &str) -> Vec<u8> {
+    let len = format!("{:06}", text.len());
+    let values = ["002", ID, "draft", page, visual, "SQL", len.as_str(), text];
+    let mut out = Vec::new();
+    for ((_, width), v) in QUERY_LAYOUT.iter().zip(values) {
+        let mut b = v.as_bytes().to_vec();
+        b.resize(*width, b' ');
+        out.extend(b);
+    }
+    out
+}
+
+fn claims(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> String {
+    move |name: &str| pairs.iter().find(|(n, _)| *n == name).map(|(_, v)| v.to_string()).unwrap_or_default()
+}
+
+/// A data program over a fixed table: the rows that pass its filters, its fields in order, as a
+/// COBOL program hands them back (text padded, numbers as edited).
+fn data_program(request: &SourceRequest, table: &[(&str, &str)], rows: &[&[&str]]) -> Rows {
+    let at = |f: &str| table.iter().position(|(n, _)| *n == f).unwrap_or_else(|| panic!("{} has no {f}", request.table));
+    rows.iter()
+        .filter(|r| request.filters.iter().all(|Filter { field, values }| values.iter().any(|v| r[at(field)].trim_end() == v)))
+        .map(|r| request.fields.iter().map(|f| r[at(f)].to_string()).collect())
+        .collect()
+}
+
+const LEDGER: [(&str, &str); 6] = [("cust_id", "text"), ("month", "text"), ("channel", "text"), ("revenue", "decimal"), ("margin", "decimal"), ("orders", "integer")];
+const LEDGER_ROWS: [&[&str]; 7] = [
+    &["C1        ", "Mar", "Web   ", "100.10", "10", "1"],
+    &["C2        ", "Mar", "Retail", "200.20", "20", "2"],
+    &["C1        ", "Apr", "Web   ", "0300.30", "30", "3"],
+    &["C3        ", "May", "Web   ", "400.00", "40", "4"],
+    &["C2        ", "Jan", "Retail", "999.99", "99", "9"],
+    &["C4        ", "Jun", "Retail", "50.05-", "5", "1"],
+    &["C9        ", "Mar", "Web   ", "7.00", "7", "7"],
+];
+const CUSTOMERS: [(&str, &str); 3] = [("cust_id", "text"), ("region", "text"), ("segment", "text")];
+const CUSTOMER_ROWS: [&[&str]; 4] = [
+    &["C1        ", "North       ", "Enterprise  "],
+    &["C2        ", "East        ", "SMB         "],
+    &["C3        ", "South       ", "SMB         "],
+    &["C4        ", "North       ", "SMB         "],
+];
+
+fn ids() -> (String, String, String) {
+    let ins = Insight::from_json(SAMPLE).unwrap();
+    let page = &ins.pages[0];
+    (page.id.clone(), page.visuals[5].id.clone(), page.visuals[9].id.clone())
+}
+
+/// The donut with the North/East row policy: two sources, the policy's table joined in, the
+/// month filter and the policy pushed to their tables, the answer grouped and sorted.
+#[test]
+fn exec_a_joined_statement_is_one_request_per_table_and_combines_into_the_answer() {
+    let p = project("join");
+    let (page, donut, _) = ids();
+    let sent = "SELECT l.channel, SUM(l.revenue) AS revenue\nFROM ledger AS l\nWHERE l.month IN ('Mar', 'Apr', 'May', 'Jun')\nGROUP BY l.channel\nORDER BY revenue DESC";
+    let started = Instant::now();
+    let (a, plan) = answer_planned(&p.0, &record(&page, &donut, sent), &claims(&[("regions", "North, East")]), "", 50_000);
+    let planned = started.elapsed();
+    assert_eq!(a.status, STATUS_RUN, "{}", a.message);
+    let plan = plan.expect("a statement to run has a plan");
+
+    let [ledger, customers] = plan.requests.as_slice() else { panic!("{:?}", plan.requests) };
+    assert_eq!((ledger.source.as_str(), ledger.table.as_str(), ledger.alias.as_str()), ("LEDGER-PG", "ledger", "l"));
+    assert_eq!(ledger.fields, ["channel", "revenue", "cust_id", "month"]);
+    assert_eq!(ledger.filters, [Filter { field: "month".into(), values: vec!["Mar".into(), "Apr".into(), "May".into(), "Jun".into()] }]);
+    assert_eq!((customers.source.as_str(), customers.alias.as_str()), ("CUSTMAST", "customers"));
+    assert_eq!(customers.fields, ["cust_id", "region"]);
+    assert_eq!(customers.filters, [Filter { field: "region".into(), values: vec!["North".into(), "East".into()] }]);
+    assert_eq!((ledger.limit, customers.limit), (None, None), "a joined or grouped statement is limited by the runner");
+
+    // The record a data program reads: the copybook's width, the values as values.
+    let rec = ledger.to_record("ana");
+    assert_eq!(rec.len(), REQUEST_LEN);
+    let text = String::from_utf8(rec).unwrap();
+    assert!(text.starts_with("001LEDGER-PG                     004channel"), "{}", &text[..60]);
+    assert!(text.contains(&format!("{:<30}IN  Mar\tApr\tMay\tJun", "month")), "IN values separated by a tab, never quoted SQL");
+    assert!(!text.contains('\''), "no SQL literal reaches a data program");
+
+    let started = Instant::now();
+    let batches = vec![data_program(ledger, &LEDGER, &LEDGER_ROWS), data_program(customers, &CUSTOMERS, &CUSTOMER_ROWS)];
+    let table = plan.combine(&batches).unwrap();
+    let combined = started.elapsed();
+    // Web: C1 Mar 100.10 + C1 Apr 300.30 (C3 is South, C9 has no customer); Retail: C2 Mar 200.20 + C4 Jun -50.05.
+    assert_eq!(table.to_json(), r#"{"columns":["channel","revenue"],"rows":[["Web",400.4],["Retail",150.15]]}"#);
+    println!(
+        "T16a: donut over 2 sources -> {} rows; ledger asked for {} fields and 1 filter, customers for {} fields and the region policy; plan {planned:?}, combine {combined:?}",
+        table.rows.len(),
+        ledger.fields.len(),
+        customers.fields.len()
+    );
+}
+
+/// A single table, not aggregated: the LIMIT goes to the data program; a masked field is NULL;
+/// COUNT, AVG, MIN and MAX; and a data program that answers the wrong shape is named.
+#[test]
+fn exec_limits_masks_aggregates_and_names_a_wrong_data_program() {
+    let p = project("shapes");
+    let (page, _, table_visual) = ids();
+    let all = claims(&[("regions", "*"), ("cognito:groups", "analysts-ne")]);
+
+    let rows = "SELECT l.month, l.channel, l.revenue\nFROM ledger AS l\nWHERE l.channel = 'Web'\nORDER BY l.revenue DESC\nLIMIT 2";
+    let (a, plan) = answer_planned(&p.0, &record(&page, &table_visual, rows), &all, "", 0);
+    assert_eq!(a.status, STATUS_RUN, "{}", a.message);
+    let plan = plan.unwrap();
+    assert_eq!(plan.requests.len(), 1);
+    assert_eq!(plan.requests[0].limit, None, "sorted after it: the data program reads everything");
+    let t = plan.combine(&[data_program(&plan.requests[0], &LEDGER, &LEDGER_ROWS)]).unwrap();
+    assert_eq!(t.to_json(), r#"{"columns":["month","channel","revenue"],"rows":[["May","Web",400],["Apr","Web",300.3]]}"#);
+    let unsorted = rows.replace("ORDER BY l.revenue DESC\n", "");
+    let (_, plan) = answer_planned(&p.0, &record(&page, &table_visual, &unsorted), &all, "", 0);
+    let plan = plan.unwrap();
+    assert_eq!(plan.requests[0].limit, Some(2), "one table, nothing grouped or sorted: the data program may stop early");
+
+    let stats = "SELECT l.channel, SUM(l.revenue) AS revenue, SUM(l.orders) AS orders, SUM(l.margin) AS margin\nFROM ledger AS l\nGROUP BY l.channel\nORDER BY l.channel";
+    let (a, plan) = answer_planned(&p.0, &record(&page, &table_visual, stats), &all, "cognito:groups", 0);
+    assert_eq!(a.status, STATUS_RUN, "{}", a.message);
+    assert!(a.statement.contains("NULL AS margin"), "{}", a.statement);
+    let plan = plan.unwrap();
+    assert!(!plan.requests[0].fields.contains(&"margin".to_string()), "a masked field is never read: {:?}", plan.requests[0].fields);
+    let t = plan.combine(&[data_program(&plan.requests[0], &LEDGER, &LEDGER_ROWS)]).unwrap();
+    assert_eq!(
+        t.to_json(),
+        r#"{"columns":["channel","revenue","orders","margin"],"rows":[["Retail",1150.14,12,null],["Web",807.4,15,null]]}"#
+    );
+
+    // A data program that hands back the wrong shape, or text for a number, is named, not trusted.
+    assert_eq!(plan.requests[0].fields, ["channel", "revenue", "orders"]);
+    let short: Rows = vec![vec!["Web".into(), "1".into()]];
+    assert_eq!(plan.combine(&[short]).unwrap_err(), "DS-LEDGER-PG handed back a row of 2 values for 3 fields.");
+    let not_a_number: Rows = vec![vec!["Web".into(), "1".into(), "x".into()]];
+    assert_eq!(plan.combine(&[not_a_number]).unwrap_err(), "orders holds “x”, which is not a number.");
+
+    // A filter with more values than IR-F-VALUE holds is refused before any data program runs.
+    let many: Vec<String> = (0..60).map(|i| format!("'month-{i:02}'")).collect();
+    let big = format!("SELECT l.channel, SUM(l.revenue) AS revenue\nFROM ledger AS l\nWHERE l.month IN ({})\nGROUP BY l.channel", many.join(", "));
+    let (a, plan) = answer_planned(&p.0, &record(&page, &table_visual, &big), &all, "", 0);
+    assert_eq!(a.status, STATUS_REFUSED);
+    assert!(plan.is_none());
+    assert_eq!(a.message, "The filter on l.month has more values than a data program takes (256 bytes, no tabs). Filter on fewer values.");
+    println!("T16a: limit pushed to one unsorted table; SUM over 7 rows with margin masked and never read; a wrong-shaped data program named; an oversized filter refused");
+}
+
+/// The sample's widest query: four sources, each asked for its own fields, the WHERE on
+/// customers pushed to CUSTMAST alone.
+#[test]
+fn exec_every_table_of_a_four_source_statement_has_its_request() {
+    let p = project("left");
+    let (page, _, _) = ids();
+    let all = claims(&[("regions", "*")]);
+    let ins = Insight::from_json(SAMPLE).unwrap();
+    // The revenue KPI reads the widest query; its FROM and JOINs are sent as they are.
+    let kpi = &ins.pages[0].visuals[0];
+    let query = ins.queries.iter().find(|q| q.id == kpi.query).unwrap();
+    assert!(query.text.contains("JOIN   tickets AS k"), "{}", query.text);
+    let sent = "SELECT c.region, SUM(l.revenue) AS revenue, AVG(k.csat) AS csat\nFROM ledger AS l\nJOIN customers AS c ON c.cust_id = l.cust_id\nJOIN targets AS t ON t.region = c.region AND t.month = l.month\nJOIN tickets AS k ON k.cust_id = l.cust_id AND k.month = l.month\nWHERE c.segment = 'SMB'\nGROUP BY c.region";
+    let (a, plan) = answer_planned(&p.0, &record(&page, &kpi.id, sent), &all, "", 0);
+    assert_eq!(a.status, STATUS_RUN, "{}", a.message);
+    let plan = plan.unwrap();
+    assert_eq!(plan.requests.iter().map(|r| r.source.as_str()).collect::<Vec<_>>(), ["LEDGER-PG", "CUSTMAST", "TARGETS", "TICKETS"]);
+    assert_eq!(plan.requests[1].filters, [Filter { field: "segment".into(), values: vec!["SMB".into()] }]);
+    assert!(plan.requests.iter().skip(2).all(|r| r.filters.is_empty()));
+    assert_eq!(plan.requests[2].fields, ["region", "month"], "targets: only its join keys");
+    assert_eq!(plan.requests[3].fields, ["csat", "cust_id", "month"]);
+    println!("T16a: a four-source statement plans one request per source, the WHERE on customers pushed to CUSTMAST");
+}

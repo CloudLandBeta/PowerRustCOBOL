@@ -1,6 +1,14 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.120 — 2026-12-09
+
+**Feature (spec 117, T16a): the Visual Insights core plans a statement over its data sources and combines their rows.** **Why:** each data source exposes one table, so a visual that joins tables reads several sources. The backend must ask each one only for what it needs, with filter values passed as values, never as SQL text, and then join, group, sort and limit the rows itself. **What changed** in `cobolt-insight`:
+- **The plan:** a statement the service may run becomes one request per data source, in the `INSIGHT-REQUEST` layout: the fields it needs and its `=` and `IN` filters with their values.
+- **Combining:** the rows the data programs hand back are joined (inner and left), filtered again, grouped with exact decimal arithmetic, sorted and limited. The answer is JSON for the player.
+- **Refusals:** a request too large for the record is refused with what to do, before any data program runs.
+- **Not yet wired:** the built-ins that use this come next (T16b–T16d). Nothing a program runs today changes.
+
 ## 2.1.119 — 2026-12-09
 
 **Feature (spec 117, T14): a Desktop project gains a Backend with its first Visual Insight.** **Why:** an insight's service and data programs run in a Backend, so a Desktop project needs one as soon as it has an insight. Until now only Web and Mobile projects could have one. **What changed:**

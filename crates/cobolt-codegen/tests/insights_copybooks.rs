@@ -117,3 +117,59 @@ fn insights_query_copybook_is_the_layout_the_built_in_reads() {
     assert_eq!(declared, read);
     assert_eq!(cobolt_insight::service::QUERY_CONTRACT, CONTRACT);
 }
+
+/// The bytes a copybook's record holds: each elementary item's width times the `OCCURS` of the
+/// item and of every group around it.
+fn record_len(copybook: &str) -> usize {
+    let mut around: Vec<(u32, usize)> = Vec::new();
+    let mut total = 0;
+    for line in items(copybook).iter().filter(|l| !l.is_empty()) {
+        let w: Vec<&str> = line.trim_end_matches('.').split(' ').collect();
+        let level: u32 = w[0].parse().unwrap();
+        around.retain(|(l, _)| *l < level);
+        let occurs = w.iter().position(|x| *x == "OCCURS").map_or(1, |i| w[i + 1].parse::<usize>().unwrap());
+        let outer: usize = around.iter().map(|(_, n)| n).product();
+        match w.iter().position(|x| *x == "PIC") {
+            Some(i) => {
+                let pic = w[i + 1].trim_end_matches('.');
+                total += pic[pic.find('(').unwrap() + 1..pic.find(')').unwrap()].parse::<usize>().unwrap() * occurs * outer;
+            }
+            None => around.push((level, occurs)),
+        }
+    }
+    total
+}
+
+/// Spec 117 T16a: `INSIGHT-REQUEST` is the record the runner writes for a data program
+/// (`cobolt_insight::exec`), byte for byte: its length, and its fields where the copybook puts them.
+#[test]
+fn insights_request_copybook_is_the_record_the_runner_writes() {
+    use cobolt_insight::exec::{Filter, SourceRequest, MAX_FIELDS, MAX_FILTERS, MAX_GROUPS, REQUEST_CONTRACT, REQUEST_LEN};
+    let cpy = request_copybook();
+    assert_eq!(record_len(&cpy), REQUEST_LEN);
+    for (name, n) in [("IR-FIELD ", MAX_FIELDS), ("IR-FILTER ", MAX_FILTERS), ("IR-GROUP ", MAX_GROUPS)] {
+        assert!(items(&cpy).iter().any(|l| l.contains(name) && l.contains(&format!("OCCURS {n} TIMES"))), "{name}OCCURS {n}");
+    }
+    let r = SourceRequest {
+        source: "LEDGER-PG".into(),
+        table: "ledger".into(),
+        alias: "l".into(),
+        fields: vec!["channel".into(), "revenue".into()],
+        filters: vec![Filter { field: "month".into(), values: vec!["Mar".into(), "Apr".into()] }],
+        limit: Some(25),
+    };
+    let rec = String::from_utf8(r.to_record("ana")).unwrap();
+    assert_eq!(rec.len(), REQUEST_LEN);
+    assert_eq!(&rec[..3], format!("{REQUEST_CONTRACT:03}"));
+    assert_eq!(rec[3..33].trim_end(), "LEDGER-PG", "IR-SOURCE");
+    assert_eq!(&rec[33..36], "002", "IR-FIELD-COUNT");
+    assert_eq!(rec[36..66].trim_end(), "channel");
+    let filters = 36 + MAX_FIELDS * 30;
+    assert_eq!(&rec[filters..filters + 3], "001", "IR-FILTER-COUNT");
+    assert_eq!(rec[filters + 3..filters + 33].trim_end(), "month");
+    assert_eq!(&rec[filters + 33..filters + 37], "IN  ");
+    assert_eq!(rec[filters + 37..filters + 293].trim_end(), "Mar\tApr");
+    let tail = REQUEST_LEN - 128 - 9;
+    assert_eq!(&rec[tail..tail + 9], "000000025", "IR-LIMIT");
+    assert_eq!(rec[tail + 9..].trim_end(), "ana", "IR-USER");
+}

@@ -25,6 +25,7 @@
 
 pub mod contrast;
 pub mod cross;
+pub mod exec;
 pub mod fields;
 pub mod model;
 pub mod service;

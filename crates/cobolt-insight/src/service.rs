@@ -512,13 +512,20 @@ fn load(root: &std::path::Path, id: &str, version: &str) -> Result<Served, Refus
 /// The statement is read in the record's language, checked against the frozen query of the
 /// visual in that version, and given the caller's policies ([`run`]).
 pub fn answer(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> String, groups_claims: &str, max_rows: u64) -> Answer {
+    answer_planned(root, record, claim, groups_claims, max_rows).0
+}
+
+/// [`answer`], and for a statement to run, how the runner runs it ([`crate::exec::plan`]): what
+/// each data program is asked for and how their rows are combined (T16). A statement whose plan
+/// would not fit `INSIGHT-REQUEST` is refused here, before any data program runs.
+pub fn answer_planned(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> String, groups_claims: &str, max_rows: u64) -> (Answer, Option<crate::exec::Plan>) {
     match answer_inner(root, record, claim, groups_claims, max_rows) {
         Ok(a) => a,
-        Err(r) => Answer::refused(r),
+        Err(r) => (Answer::refused(r), None),
     }
 }
 
-fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> String, groups_claims: &str, max_rows: u64) -> Result<Answer, Refused> {
+fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> String, groups_claims: &str, max_rows: u64) -> Result<(Answer, Option<crate::exec::Plan>), Refused> {
     let q = InsightQuery::from_record(record)?;
     let served = load(root, &q.insight, &q.version)?;
     let page = served.insight.pages.iter().find(|p| p.id == q.page).ok_or_else(|| Refused { message: format!("{} has no page “{}”.", q.insight, q.page) })?;
@@ -541,7 +548,10 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
         }
     }
     Ok(match run(&sent, &frozen, &catalog, &identity, max_rows)? {
-        Outcome::Run { statement, notes, .. } => Answer { status: STATUS_RUN, message: notes.join("; "), statement: statement.to_string() },
-        Outcome::NoRows { reason } => Answer { status: STATUS_NO_ROWS, message: reason, statement: String::new() },
+        Outcome::Run { statement, notes, .. } => {
+            let plan = crate::exec::plan(&statement, &catalog)?;
+            (Answer { status: STATUS_RUN, message: notes.join("; "), statement: statement.to_string() }, Some(plan))
+        }
+        Outcome::NoRows { reason } => (Answer { status: STATUS_NO_ROWS, message: reason, statement: String::new() }, None),
     })
 }

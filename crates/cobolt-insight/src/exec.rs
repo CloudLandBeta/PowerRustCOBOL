@@ -1,0 +1,731 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+//
+// Licensed under the Apache License, Version 2.0.
+// See the LICENSE file in the project root for full license information.
+
+//! What INSIGHT-SERVICE does with a statement it may run (spec 117 §7.1 steps 3–5, T16a).
+//!
+//! Each data source exposes one logical table, so a statement with a JOIN reads several sources.
+//! [`plan`] turns the secured statement into one [`SourceRequest`] per table: the fields it needs
+//! and the `=` and `IN` predicates on its columns, with the values carried as values, never as
+//! SQL text (§7.1: "Literals in the statement are bound as parameters"). Each data program writes
+//! its own physical statement from its request, and hands its rows back as text, one value per
+//! field, in the request's field order.
+//!
+//! [`Plan::combine`] then does what the federation built-ins of §7.1 describe (join, aggregate,
+//! sort, limit) over those rows: hash joins on the `ON` keys, every predicate applied again after
+//! the joins (so a `LEFT JOIN` filtered in `WHERE` means what SQL means), the visual's grouping
+//! with exact decimal arithmetic, its `ORDER BY` and its `LIMIT`. COBOL drives each step; this is
+//! only the arithmetic of combining.
+
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, HashMap};
+
+use crate::fields::Catalog;
+use crate::model::ColumnType;
+use crate::service::Refused;
+use crate::sql::{Aggregate, ColumnRef, JoinKind, Literal, Predicate, Sent, SentItem};
+
+/// `INSIGHT-REQUEST`'s fields and widths, in order (§7.2, `cobolt-codegen` `insights.rs`). A
+/// repeated field is listed once with its width and count.
+pub const REQUEST_CONTRACT: u32 = 1;
+/// The most fields, filters and groups a request carries (the copybook's `OCCURS`).
+pub const MAX_FIELDS: usize = 64;
+pub const MAX_FILTERS: usize = 32;
+pub const MAX_GROUPS: usize = 16;
+/// The widths of a name and of a filter's value (`PIC X(30)`, `PIC X(256)`).
+pub const NAME_WIDTH: usize = 30;
+pub const VALUE_WIDTH: usize = 256;
+pub const USER_WIDTH: usize = 128;
+/// The record's length: 3 + 30 + 3 + 64×30 + 3 + 32×(30+4+256) + 3 + 16×30 + 9 + 128.
+pub const REQUEST_LEN: usize = 3 + NAME_WIDTH + 3 + MAX_FIELDS * NAME_WIDTH + 3 + MAX_FILTERS * (NAME_WIDTH + 4 + VALUE_WIDTH) + 3 + MAX_GROUPS * NAME_WIDTH + 9 + USER_WIDTH;
+/// The separator between the values of an `IN` filter in `IR-F-VALUE`, and between the values of
+/// a row a data program hands back (as `PARTIQL-FETCH` separates a row's values).
+pub const SEPARATOR: char = '\t';
+
+/// One `=` or `IN` predicate on a column of the request's table: `EQ` with one value, `IN` with
+/// several.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Filter {
+    pub field: String,
+    pub values: Vec<String>,
+}
+
+impl Filter {
+    /// `IR-F-OP`: `EQ` or `IN`.
+    pub fn op(&self) -> &'static str {
+        if self.values.len() == 1 {
+            "EQ"
+        } else {
+            "IN"
+        }
+    }
+}
+
+/// What one data program is asked for: `INSIGHT-REQUEST` as a value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SourceRequest {
+    /// The data source's name: the program is `DS-<source>`.
+    pub source: String,
+    /// The logical table, and the alias the statement reads it by.
+    pub table: String,
+    pub alias: String,
+    /// The logical columns the statement needs from this table, in the order the rows hold them.
+    pub fields: Vec<String>,
+    pub filters: Vec<Filter>,
+    /// Set only when this table is the whole statement and nothing is aggregated or sorted: the
+    /// data program may stop after this many rows.
+    pub limit: Option<u64>,
+}
+
+impl SourceRequest {
+    /// The `INSIGHT-REQUEST` record (contract 1), each field padded to its width; `user` is the
+    /// caller's subject, for the data program's own checks and audit. Groups are never pushed
+    /// down in Phase 1: the runner groups (`IR-GROUP-COUNT` is 0).
+    pub fn to_record(&self, user: &str) -> Vec<u8> {
+        let mut out = Vec::with_capacity(REQUEST_LEN);
+        let put = |out: &mut Vec<u8>, text: &str, width: usize| {
+            let mut b = text.as_bytes().to_vec();
+            b.truncate(width);
+            b.resize(width, b' ');
+            out.extend(b);
+        };
+        put(&mut out, &format!("{REQUEST_CONTRACT:03}"), 3);
+        put(&mut out, &self.source, NAME_WIDTH);
+        put(&mut out, &format!("{:03}", self.fields.len()), 3);
+        for i in 0..MAX_FIELDS {
+            put(&mut out, self.fields.get(i).map_or("", String::as_str), NAME_WIDTH);
+        }
+        put(&mut out, &format!("{:03}", self.filters.len()), 3);
+        for i in 0..MAX_FILTERS {
+            let f = self.filters.get(i);
+            put(&mut out, f.map_or("", |f| f.field.as_str()), NAME_WIDTH);
+            put(&mut out, f.map_or("", |f| f.op()), 4);
+            put(&mut out, &f.map_or(String::new(), |f| f.values.join(&SEPARATOR.to_string())), VALUE_WIDTH);
+        }
+        put(&mut out, "000", 3);
+        for _ in 0..MAX_GROUPS {
+            put(&mut out, "", NAME_WIDTH);
+        }
+        put(&mut out, &format!("{:09}", self.limit.unwrap_or(0).min(999_999_999)), 9);
+        put(&mut out, user, USER_WIDTH);
+        out
+    }
+}
+
+/// A column of the answer: its name, and whether its values are numbers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutColumn {
+    pub name: String,
+    pub numeric: bool,
+}
+
+/// How the runner answers one secured statement: what each data program is asked for, and how
+/// their rows become the answer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plan {
+    pub statement: Sent,
+    pub requests: Vec<SourceRequest>,
+    pub columns: Vec<OutColumn>,
+    /// For each request, whether each of its fields is a number (for comparing and joining).
+    numeric_fields: Vec<Vec<bool>>,
+}
+
+/// Rows a data program handed back for its request: one value per field, in the request's order.
+pub type Rows = Vec<Vec<String>>;
+
+/// The answer: its columns, and its rows, `None` for SQL's NULL (a masked field, the missing side
+/// of a `LEFT JOIN`, the aggregate of nothing).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Table {
+    pub columns: Vec<OutColumn>,
+    pub rows: Vec<Vec<Option<String>>>,
+}
+
+impl Table {
+    /// `{"columns":[…],"rows":[[…],…]}`: a number column's values as JSON numbers, text as
+    /// strings, NULL as `null`.
+    pub fn to_json(&self) -> String {
+        let columns: Vec<serde_json::Value> = self.columns.iter().map(|c| serde_json::Value::String(c.name.clone())).collect();
+        let mut out = format!("{{\"columns\":{},\"rows\":[", serde_json::Value::Array(columns));
+        for (r, row) in self.rows.iter().enumerate() {
+            if r > 0 {
+                out.push(',');
+            }
+            out.push('[');
+            for (i, v) in row.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                match v {
+                    None => out.push_str("null"),
+                    Some(text) if self.columns[i].numeric && Dec::parse(text).is_some() => out.push_str(&Dec::parse(text).unwrap().to_string()),
+                    Some(text) => out.push_str(&serde_json::Value::String(text.clone()).to_string()),
+                }
+            }
+            out.push(']');
+        }
+        out.push_str("]}");
+        out
+    }
+}
+
+fn refused<T>(message: String) -> Result<T, Refused> {
+    Err(Refused { message })
+}
+
+/// The tables the statement reads, in order: FROM, then each JOIN; each with its alias.
+fn tables(sent: &Sent) -> Vec<(String, String)> {
+    let mut v = vec![(sent.from.table.clone(), sent.from.alias.clone().unwrap_or_else(|| sent.from.table.clone()))];
+    for j in &sent.joins {
+        v.push((j.table.table.clone(), j.table.alias.clone().unwrap_or_else(|| j.table.table.clone())));
+    }
+    v
+}
+
+/// The table (its index in [`tables`]) and the lower-case column a reference names.
+fn resolve(sent_tables: &[(String, String)], catalog: &Catalog, c: &ColumnRef) -> Result<(usize, String), Refused> {
+    let name = c.name.to_ascii_lowercase();
+    if let Some(q) = &c.qualifier {
+        return match sent_tables.iter().position(|(_, alias)| alias.eq_ignore_ascii_case(q)) {
+            Some(i) => Ok((i, name)),
+            None => refused(format!("{q}.{} names no table of the statement.", c.name)),
+        };
+    }
+    let has = |i: &usize| catalog.source_of(&sent_tables[*i].0).is_some_and(|ds| ds.table.columns.iter().any(|col| col.name.eq_ignore_ascii_case(&name)));
+    let found: Vec<usize> = (0..sent_tables.len()).filter(has).collect();
+    match found.as_slice() {
+        [i] => Ok((*i, name)),
+        [] => refused(format!("No table of the statement has the column {}.", c.name)),
+        _ => refused(format!("{} is in more than one table of the statement. Qualify it.", c.name)),
+    }
+}
+
+fn literal(l: &Literal) -> String {
+    match l {
+        Literal::Text(t) | Literal::Number(t) => t.clone(),
+    }
+}
+
+/// Plan a secured statement ([`crate::service::Outcome::Run`]) over the sources of `catalog`.
+///
+/// Refused, with what to do, when a request would not fit `INSIGHT-REQUEST`: more than 64 fields
+/// or 32 filters for one table, a name longer than 30 characters, or a filter's values longer
+/// than 256 bytes.
+pub fn plan(sent: &Sent, catalog: &Catalog) -> Result<Plan, Refused> {
+    let ts = tables(sent);
+    let mut requests: Vec<SourceRequest> = Vec::new();
+    let mut numeric_fields: Vec<Vec<bool>> = Vec::new();
+    for (table, alias) in &ts {
+        let Some(ds) = catalog.source_of(table) else {
+            return refused(format!("No data source has the table {table}."));
+        };
+        requests.push(SourceRequest { source: ds.name.clone(), table: ds.table.name.clone(), alias: alias.clone(), fields: Vec::new(), filters: Vec::new(), limit: None });
+        numeric_fields.push(Vec::new());
+    }
+    let numeric_of = |i: usize, column: &str| -> bool {
+        catalog
+            .source_of(&ts[i].0)
+            .and_then(|ds| ds.table.columns.iter().find(|c| c.name.eq_ignore_ascii_case(column)))
+            .is_some_and(|c| matches!(c.kind, ColumnType::Integer | ColumnType::Decimal))
+    };
+    let need = |requests: &mut Vec<SourceRequest>, numeric_fields: &mut Vec<Vec<bool>>, c: &ColumnRef| -> Result<(), Refused> {
+        let (i, name) = resolve(&ts, catalog, c)?;
+        if !requests[i].fields.contains(&name) {
+            requests[i].fields.push(name.clone());
+            numeric_fields[i].push(numeric_of(i, &name));
+        }
+        Ok(())
+    };
+
+    let mut columns = Vec::new();
+    for item in &sent.items {
+        match item {
+            SentItem::Column { column, name } => {
+                need(&mut requests, &mut numeric_fields, column)?;
+                let (i, col) = resolve(&ts, catalog, column)?;
+                columns.push(OutColumn { name: name.clone().unwrap_or_else(|| column.name.clone()), numeric: numeric_of(i, &col) });
+            }
+            SentItem::Aggregate { agg, arg, name } => {
+                let numeric = match (agg, arg) {
+                    (Aggregate::Min | Aggregate::Max, Some(c)) => {
+                        let (i, col) = resolve(&ts, catalog, c)?;
+                        numeric_of(i, &col)
+                    }
+                    _ => true,
+                };
+                if let Some(c) = arg {
+                    need(&mut requests, &mut numeric_fields, c)?;
+                }
+                columns.push(OutColumn { name: name.clone(), numeric });
+            }
+            SentItem::Null { name } => columns.push(OutColumn { name: name.clone(), numeric: false }),
+        }
+    }
+    for j in &sent.joins {
+        for (a, b) in &j.on {
+            need(&mut requests, &mut numeric_fields, a)?;
+            need(&mut requests, &mut numeric_fields, b)?;
+        }
+    }
+    for p in &sent.filter {
+        let (c, values) = match p {
+            Predicate::Eq(c, l) => (c, vec![literal(l)]),
+            Predicate::In(c, ls) => (c, ls.iter().map(literal).collect()),
+        };
+        need(&mut requests, &mut numeric_fields, c)?;
+        let (i, field) = resolve(&ts, catalog, c)?;
+        requests[i].filters.push(Filter { field, values });
+    }
+    for g in &sent.group_by {
+        need(&mut requests, &mut numeric_fields, g)?;
+    }
+    for o in &sent.order_by {
+        let names_an_item = o.key.qualifier.is_none() && columns.iter().any(|c| c.name.eq_ignore_ascii_case(&o.key.name));
+        if !names_an_item {
+            need(&mut requests, &mut numeric_fields, &o.key)?;
+        }
+    }
+    // `COUNT(*)` alone needs a row from each table, so each request asks for at least one field.
+    for (i, r) in requests.iter_mut().enumerate() {
+        if r.fields.is_empty() {
+            let ds = catalog.source_of(&r.table).expect("resolved above");
+            let first = ds.table.keys.first().cloned().or_else(|| ds.table.columns.first().map(|c| c.name.clone())).unwrap_or_default();
+            numeric_fields[i].push(numeric_of(i, &first));
+            r.fields.push(first);
+        }
+    }
+    let aggregated = !sent.group_by.is_empty() || sent.items.iter().any(|i| matches!(i, SentItem::Aggregate { .. }));
+    // A data program reads in its own order, so it may stop early only when nothing is joined,
+    // grouped or sorted after it.
+    if requests.len() == 1 && !aggregated && sent.order_by.is_empty() {
+        requests[0].limit = sent.limit;
+    }
+    for r in &requests {
+        if r.fields.len() > MAX_FIELDS {
+            return refused(format!("The statement needs {} columns of {}; a data program is asked for at most {MAX_FIELDS}.", r.fields.len(), r.table));
+        }
+        if r.filters.len() > MAX_FILTERS {
+            return refused(format!("The statement filters {} {} times; a data program takes at most {MAX_FILTERS} filters.", r.table, r.filters.len()));
+        }
+        if let Some(long) = r.fields.iter().chain(std::iter::once(&r.source)).find(|n| n.len() > NAME_WIDTH) {
+            return refused(format!("{long} is longer than {NAME_WIDTH} characters. Rename it in its data source."));
+        }
+        for f in &r.filters {
+            let bytes = f.values.iter().map(String::len).sum::<usize>() + f.values.len().saturating_sub(1);
+            if bytes > VALUE_WIDTH || f.values.iter().any(|v| v.contains(SEPARATOR)) {
+                return refused(format!("The filter on {}.{} has more values than a data program takes ({VALUE_WIDTH} bytes, no tabs). Filter on fewer values.", r.alias, f.field));
+            }
+        }
+    }
+    Ok(Plan { statement: sent.clone(), requests, columns, numeric_fields })
+}
+
+/// A value as compared and joined: a number in its canonical form, text without its trailing
+/// spaces (a COBOL `PIC X` field is padded).
+fn key_of(text: &str, numeric: bool) -> String {
+    let t = text.trim_end();
+    if numeric {
+        if let Some(d) = Dec::parse(t) {
+            return d.to_string();
+        }
+    }
+    t.to_string()
+}
+
+/// A joined row: one value per (table, field), `None` for the missing side of a `LEFT JOIN`.
+type Joined = Vec<Option<Vec<String>>>;
+
+impl Plan {
+    /// The field position of a column in its request.
+    fn slot(&self, c: &ColumnRef, ts: &[(String, String)]) -> Option<(usize, usize)> {
+        let name = c.name.to_ascii_lowercase();
+        let i = match &c.qualifier {
+            Some(q) => ts.iter().position(|(_, a)| a.eq_ignore_ascii_case(q))?,
+            None => self.requests.iter().position(|r| r.fields.contains(&name))?,
+        };
+        let f = self.requests[i].fields.iter().position(|x| *x == name)?;
+        Some((i, f))
+    }
+
+    fn value<'r>(&self, row: &'r Joined, c: &ColumnRef, ts: &[(String, String)]) -> Option<&'r str> {
+        let (i, f) = self.slot(c, ts)?;
+        row[i].as_ref().map(|r| r[f].as_str())
+    }
+
+    fn numeric(&self, c: &ColumnRef, ts: &[(String, String)]) -> bool {
+        self.slot(c, ts).is_some_and(|(i, f)| self.numeric_fields[i][f])
+    }
+
+    /// Combine the rows each data program handed back (in the order of [`Plan::requests`]) into
+    /// the answer. A row with a different number of values than its request's fields is an error
+    /// of that data program, named.
+    pub fn combine(&self, batches: &[Rows]) -> Result<Table, String> {
+        if batches.len() != self.requests.len() {
+            return Err(format!("{} data programs answered; the plan asked {}.", batches.len(), self.requests.len()));
+        }
+        for (r, rows) in self.requests.iter().zip(batches) {
+            if let Some(bad) = rows.iter().find(|row| row.len() != r.fields.len()) {
+                return Err(format!("DS-{} handed back a row of {} values for {} fields.", r.source, bad.len(), r.fields.len()));
+            }
+        }
+        let ts = tables(&self.statement);
+        let s = &self.statement;
+
+        // FROM, then each JOIN by a hash of its keys.
+        let mut joined: Vec<Joined> = batches[0].iter().map(|r| vec![Some(r.clone())]).collect();
+        for (j, join) in s.joins.iter().enumerate() {
+            let right = j + 1;
+            // Each ON pair: the side on the new table, the side on a table already joined.
+            let pairs: Vec<(ColumnRef, ColumnRef)> = join
+                .on
+                .iter()
+                .map(|(a, b)| if self.slot(a, &ts).is_some_and(|(i, _)| i == right) { (a.clone(), b.clone()) } else { (b.clone(), a.clone()) })
+                .collect();
+            let key_right = |row: &Vec<String>| -> String {
+                pairs
+                    .iter()
+                    .map(|(r, _)| {
+                        let (_, f) = self.slot(r, &ts).expect("planned");
+                        key_of(&row[f], self.numeric(r, &ts))
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\u{1}")
+            };
+            let mut index: HashMap<String, Vec<&Vec<String>>> = HashMap::new();
+            for row in &batches[right] {
+                index.entry(key_right(row)).or_default().push(row);
+            }
+            let mut next = Vec::new();
+            for mut row in joined {
+                row.push(None);
+                let key: Option<Vec<String>> = pairs.iter().map(|(_, l)| self.value(&row, l, &ts).map(|v| key_of(v, self.numeric(l, &ts)))).collect();
+                match key.and_then(|k| index.get(&k.join("\u{1}"))) {
+                    Some(matches) => {
+                        for m in matches {
+                            let mut r = row.clone();
+                            r[right] = Some((*m).clone());
+                            next.push(r);
+                        }
+                    }
+                    None if join.kind == JoinKind::Left => next.push(row),
+                    None => {}
+                }
+            }
+            joined = next;
+        }
+
+        // WHERE, all of it, after the joins.
+        joined.retain(|row| {
+            s.filter.iter().all(|p| {
+                let (c, values): (&ColumnRef, Vec<&Literal>) = match p {
+                    Predicate::Eq(c, l) => (c, vec![l]),
+                    Predicate::In(c, ls) => (c, ls.iter().collect()),
+                };
+                let numeric = self.numeric(c, &ts);
+                self.value(row, c, &ts).is_some_and(|v| {
+                    let v = key_of(v, numeric);
+                    values.iter().any(|l| key_of(&literal(l), numeric) == v)
+                })
+            })
+        });
+
+        // The items, grouped when the statement aggregates.
+        let aggregated = !s.group_by.is_empty() || s.items.iter().any(|i| matches!(i, SentItem::Aggregate { .. }));
+        let mut rows: Vec<Vec<Option<String>>> = if aggregated {
+            let mut groups: BTreeMap<Vec<String>, Vec<&Joined>> = BTreeMap::new();
+            let mut order: Vec<Vec<String>> = Vec::new();
+            for row in &joined {
+                let key: Vec<String> = s.group_by.iter().map(|g| self.value(row, g, &ts).map(|v| key_of(v, self.numeric(g, &ts))).unwrap_or_default()).collect();
+                let entry = groups.entry(key.clone()).or_default();
+                if entry.is_empty() {
+                    order.push(key);
+                }
+                entry.push(row);
+            }
+            // An aggregate over no rows and no GROUP BY is one row (SQL's `SELECT COUNT(*)` of nothing).
+            if s.group_by.is_empty() && order.is_empty() {
+                order.push(Vec::new());
+                groups.insert(Vec::new(), Vec::new());
+            }
+            let mut out = Vec::new();
+            for key in order {
+                let members = &groups[&key];
+                let mut row = Vec::new();
+                for item in &s.items {
+                    row.push(match item {
+                        SentItem::Column { column, .. } => members.first().and_then(|m| self.value(m, column, &ts)).map(|v| v.trim_end().to_string()),
+                        SentItem::Null { .. } => None,
+                        SentItem::Aggregate { agg, arg, .. } => self.aggregate(*agg, arg.as_ref(), members, &ts)?,
+                    });
+                }
+                out.push(row);
+            }
+            out
+        } else {
+            joined
+                .iter()
+                .map(|row| {
+                    s.items
+                        .iter()
+                        .map(|item| match item {
+                            SentItem::Column { column, .. } => self.value(row, column, &ts).map(|v| v.trim_end().to_string()),
+                            _ => None,
+                        })
+                        .collect()
+                })
+                .collect()
+        };
+
+        // ORDER BY: an item's name, or a column of the items.
+        let mut keys: Vec<(usize, bool, bool)> = Vec::new();
+        for o in &s.order_by {
+            let by_name = if o.key.qualifier.is_none() { self.columns.iter().position(|c| c.name.eq_ignore_ascii_case(&o.key.name)) } else { None };
+            let at = by_name.or_else(|| {
+                s.items.iter().position(|i| match i {
+                    SentItem::Column { column, .. } => self.slot(column, &ts).is_some() && self.slot(column, &ts) == self.slot(&o.key, &ts),
+                    _ => false,
+                })
+            });
+            match at {
+                Some(i) => keys.push((i, o.descending, self.columns[i].numeric)),
+                None => return Err(format!("ORDER BY {} names no column of the answer.", o.key.name)),
+            }
+        }
+        if !keys.is_empty() {
+            rows.sort_by(|a, b| {
+                for (i, desc, numeric) in &keys {
+                    let o = compare(a[*i].as_deref(), b[*i].as_deref(), *numeric);
+                    let o = if *desc { o.reverse() } else { o };
+                    if o != Ordering::Equal {
+                        return o;
+                    }
+                }
+                Ordering::Equal
+            });
+        }
+        if let Some(n) = s.limit {
+            rows.truncate(usize::try_from(n).unwrap_or(usize::MAX));
+        }
+        Ok(Table { columns: self.columns.clone(), rows })
+    }
+
+    fn aggregate(&self, agg: Aggregate, arg: Option<&ColumnRef>, members: &[&Joined], ts: &[(String, String)]) -> Result<Option<String>, String> {
+        let Some(c) = arg else {
+            return Ok(Some(members.len().to_string()));
+        };
+        let present: Vec<&str> = members.iter().filter_map(|m| self.value(m, c, ts)).map(str::trim).filter(|v| !v.is_empty()).collect();
+        if agg == Aggregate::Count {
+            return Ok(Some(present.len().to_string()));
+        }
+        if present.is_empty() {
+            return Ok(None);
+        }
+        let numeric = self.numeric(c, ts);
+        match agg {
+            Aggregate::Min | Aggregate::Max => {
+                let pick = present.iter().copied().reduce(|a, b| {
+                    let o = compare(Some(a), Some(b), numeric);
+                    if (agg == Aggregate::Min) == (o != Ordering::Greater) {
+                        a
+                    } else {
+                        b
+                    }
+                });
+                Ok(pick.map(|v| key_of(v, numeric)))
+            }
+            Aggregate::Sum | Aggregate::Avg => {
+                let mut sum = Dec::ZERO;
+                for v in &present {
+                    let d = Dec::parse(v).ok_or_else(|| format!("{} holds “{v}”, which is not a number.", c.name))?;
+                    sum = sum.add(d).ok_or_else(|| format!("The sum of {} is too large.", c.name))?;
+                }
+                if agg == Aggregate::Sum {
+                    Ok(Some(sum.to_string()))
+                } else {
+                    Ok(Some(sum.div(present.len() as i128).ok_or_else(|| format!("The average of {} is too large.", c.name))?.to_string()))
+                }
+            }
+            Aggregate::Count => unreachable!(),
+        }
+    }
+}
+
+/// NULL first, then numbers by value when both are numbers, then text by bytes.
+fn compare(a: Option<&str>, b: Option<&str>, numeric: bool) -> Ordering {
+    match (a, b) {
+        (None, None) => Ordering::Equal,
+        (None, _) => Ordering::Less,
+        (_, None) => Ordering::Greater,
+        (Some(a), Some(b)) => {
+            if numeric {
+                if let (Some(x), Some(y)) = (Dec::parse(a), Dec::parse(b)) {
+                    return x.cmp(&y);
+                }
+            }
+            a.trim_end().cmp(b.trim_end())
+        }
+    }
+}
+
+/// An exact decimal: `m × 10^-s`. Money is summed without rounding; an average keeps six more
+/// places than its sum and rounds half away from zero.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Dec {
+    m: i128,
+    s: u32,
+}
+
+const MAX_SCALE: u32 = 18;
+
+impl Dec {
+    const ZERO: Dec = Dec { m: 0, s: 0 };
+
+    /// `12`, `-12.50`, `+0.5`, `0007`, and COBOL's trailing sign `12.50-`; spaces around it.
+    fn parse(text: &str) -> Option<Dec> {
+        let t = text.trim();
+        let (neg, body) = if let Some(r) = t.strip_prefix('-') {
+            (true, r)
+        } else if let Some(r) = t.strip_prefix('+') {
+            (false, r)
+        } else if let Some(r) = t.strip_suffix('-') {
+            (true, r)
+        } else {
+            (false, t.strip_suffix('+').unwrap_or(t))
+        };
+        let (int, frac) = body.split_once('.').unwrap_or((body, ""));
+        if int.is_empty() && frac.is_empty() || !int.bytes().chain(frac.bytes()).all(|b| b.is_ascii_digit()) || frac.len() as u32 > MAX_SCALE {
+            return None;
+        }
+        let mut m: i128 = 0;
+        for b in int.bytes().chain(frac.bytes()) {
+            m = m.checked_mul(10)?.checked_add(i128::from(b - b'0'))?;
+        }
+        Some(Dec { m: if neg { -m } else { m }, s: frac.len() as u32 }.trimmed())
+    }
+
+    fn trimmed(mut self) -> Dec {
+        while self.s > 0 && self.m % 10 == 0 {
+            self.m /= 10;
+            self.s -= 1;
+        }
+        self
+    }
+
+    fn scaled(self, s: u32) -> Option<i128> {
+        self.m.checked_mul(10i128.checked_pow(s - self.s)?)
+    }
+
+    fn add(self, o: Dec) -> Option<Dec> {
+        let s = self.s.max(o.s);
+        Some(Dec { m: self.scaled(s)?.checked_add(o.scaled(s)?)?, s }.trimmed())
+    }
+
+    fn div(self, n: i128) -> Option<Dec> {
+        let s = (self.s + 6).min(MAX_SCALE);
+        let num = self.scaled(s)?.checked_mul(10)?;
+        let q = num / n;
+        let rounded = if q >= 0 { (q + 5) / 10 } else { (q - 5) / 10 };
+        Some(Dec { m: rounded, s }.trimmed())
+    }
+}
+
+impl Ord for Dec {
+    fn cmp(&self, o: &Dec) -> Ordering {
+        let s = self.s.max(o.s);
+        match (self.scaled(s), o.scaled(s)) {
+            (Some(a), Some(b)) => a.cmp(&b),
+            // Beyond i128 at this scale: compare as floating point, which orders them correctly.
+            _ => (self.m as f64 / 10f64.powi(self.s as i32)).total_cmp(&(o.m as f64 / 10f64.powi(o.s as i32))),
+        }
+    }
+}
+
+impl PartialOrd for Dec {
+    fn partial_cmp(&self, o: &Dec) -> Option<Ordering> {
+        Some(self.cmp(o))
+    }
+}
+
+impl std::fmt::Display for Dec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let digits = self.m.unsigned_abs().to_string();
+        let sign = if self.m < 0 { "-" } else { "" };
+        if self.s == 0 {
+            return write!(f, "{sign}{digits}");
+        }
+        let s = self.s as usize;
+        let padded = format!("{digits:0>width$}", width = s + 1);
+        let (int, frac) = padded.split_at(padded.len() - s);
+        write!(f, "{sign}{int}.{frac}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{plan, Dec, Rows};
+    use crate::fields::Catalog;
+    use crate::model::DataSource;
+    use crate::sql::{parse_sent, Dialect};
+
+    fn sources() -> Vec<DataSource> {
+        [include_str!("../tests/fixtures/LEDGER-PG.cdsrc"), include_str!("../tests/fixtures/CUSTMAST.cdsrc")].iter().map(|t| DataSource::from_toml(t).unwrap()).collect()
+    }
+
+    fn rows(r: &[&[&str]]) -> Rows {
+        r.iter().map(|row| row.iter().map(|v| v.to_string()).collect()).collect()
+    }
+
+    /// A LEFT JOIN keeps a ledger row without a customer (NULL segment); a WHERE on customers then
+    /// drops it, as SQL does, because every predicate is applied again after the joins.
+    #[test]
+    fn a_left_join_keeps_the_unmatched_row_until_where_drops_it() {
+        let ds = sources();
+        let catalog = Catalog::new(&ds, None).unwrap();
+        let sent = parse_sent("SELECT l.cust_id, c.segment FROM ledger AS l LEFT JOIN customers AS c ON c.cust_id = l.cust_id ORDER BY l.cust_id", Dialect::Sql).unwrap();
+        let p = plan(&sent, &catalog).unwrap();
+        assert_eq!(p.requests[1].fields, ["segment", "cust_id"], "the items' fields first, then the join keys");
+        let ledger = rows(&[&["C1"], &["C9"]]);
+        let customers = rows(&[&["SMB ", "C1  "]]);
+        assert_eq!(p.combine(&[ledger.clone(), customers.clone()]).unwrap().to_json(), r#"{"columns":["cust_id","segment"],"rows":[["C1","SMB"],["C9",null]]}"#);
+        let filtered = parse_sent("SELECT l.cust_id, c.segment FROM ledger AS l LEFT JOIN customers AS c ON c.cust_id = l.cust_id WHERE c.segment = 'SMB'", Dialect::Sql).unwrap();
+        let p = plan(&filtered, &catalog).unwrap();
+        assert_eq!(p.combine(&[ledger, customers]).unwrap().to_json(), r#"{"columns":["cust_id","segment"],"rows":[["C1","SMB"]]}"#);
+    }
+
+    /// The five aggregates a model's measure may have, over text and numbers, and over nothing.
+    #[test]
+    fn count_avg_min_max_and_sum_over_groups_and_over_no_rows() {
+        let ds = sources();
+        let catalog = Catalog::new(&ds, None).unwrap();
+        let sent = parse_sent("SELECT l.channel, COUNT(*) AS n, AVG(l.revenue) AS avg, MIN(l.month) AS first, MAX(l.orders) AS most, COUNT(l.cost) AS costed FROM ledger AS l GROUP BY l.channel ORDER BY n DESC", Dialect::Sql).unwrap();
+        let p = plan(&sent, &catalog).unwrap();
+        assert_eq!(p.requests[0].fields, ["channel", "revenue", "month", "orders", "cost"]);
+        let ledger = rows(&[&["Web", "10", "Mar", "1", "2"], &["Web", "20.5", "Apr", "12", " "], &["Retail", "7", "Jan", "3", "1"]]);
+        assert_eq!(
+            p.combine(&[ledger]).unwrap().to_json(),
+            r#"{"columns":["channel","n","avg","first","most","costed"],"rows":[["Web",2,15.25,"Apr",12,1],["Retail",1,7,"Jan",3,1]]}"#
+        );
+        let total = parse_sent("SELECT COUNT(*) AS n, SUM(l.revenue) AS revenue FROM ledger AS l", Dialect::Sql).unwrap();
+        let p = plan(&total, &catalog).unwrap();
+        assert_eq!(p.requests[0].fields, ["revenue"]);
+        assert_eq!(p.combine(&[Vec::new()]).unwrap().to_json(), r#"{"columns":["n","revenue"],"rows":[[0,null]]}"#, "an aggregate of nothing is one row");
+    }
+
+    #[test]
+    fn decimals_parse_add_average_and_print_exactly() {
+        let d = |t: &str| Dec::parse(t).unwrap_or_else(|| panic!("{t}"));
+        for (text, shown) in [("12", "12"), ("-12.50", "-12.5"), ("+0.5", "0.5"), ("0007", "7"), ("12.50-", "-12.5"), (" 3.000 ", "3"), (".25", "0.25")] {
+            assert_eq!(d(text).to_string(), shown, "{text}");
+        }
+        for bad in ["", "-", ".", "1.2.3", "12a", "1e5", "N/A"] {
+            assert!(Dec::parse(bad).is_none(), "{bad}");
+        }
+        assert_eq!(d("0.1").add(d("0.2")).unwrap().to_string(), "0.3", "no binary rounding");
+        assert_eq!(d("10").div(3).unwrap().to_string(), "3.333333");
+        assert_eq!(d("-10").div(3).unwrap().to_string(), "-3.333333");
+        assert_eq!(d("2").div(3).unwrap().to_string(), "0.666667", "half away from zero");
+        assert!(d("9.5") < d("10") && d("-1") < d("0.01"));
+    }
+}
