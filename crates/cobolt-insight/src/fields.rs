@@ -4,4 +4,475 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! The fields of a query over the data sources' logical tables, the default query of a source (R16), and rebinding a visual to another query (R17). Empty until T11.
+//! The fields of a query over the data sources' logical tables (R17), the default query of a
+//! source (R16), and rebinding a visual to another query (A15).
+//!
+//! **A field** is a column the query lists, named as the model names it. The model says whether
+//! it is a dimension or a measure, and how a measure adds up. A column the model does not
+//! describe is a measure when it is a number (added with `SUM`) and a dimension otherwise. `AS`
+//! renames a field for display only (§7.4), so visuals bind by the field's name.
+//!
+//! **Wildcards.** `*` and `alias.*` list a table's columns except its hidden ones (join keys
+//! such as `cust_id`), and a name already listed is not listed again. A hidden column named
+//! explicitly is a field.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use crate::model::{Aggregation, Column, ColumnType, DataSource, Insight, LogicalTable, Query, SemanticModel, Visual, VisualKind};
+use crate::sql::{self, ColumnRef, Columns, SelectItem, TableRef};
+
+/// The project's logical tables, one per data source in project order, and its semantic model.
+#[derive(Debug)]
+pub struct Catalog<'a> {
+    sources: Vec<&'a DataSource>,
+    model: Option<&'a SemanticModel>,
+}
+
+impl<'a> Catalog<'a> {
+    /// The catalog of these sources, in project order. Two sources may not expose the same
+    /// logical table: a query would not know which one it reads.
+    pub fn new(sources: &'a [DataSource], model: Option<&'a SemanticModel>) -> Result<Catalog<'a>, FieldError> {
+        let mut seen: BTreeMap<String, &str> = BTreeMap::new();
+        for ds in sources {
+            if let Some(first) = seen.insert(ds.table.name.to_ascii_lowercase(), ds.name.as_str()) {
+                return Err(FieldError::new(format!(
+                    "{} and {} both expose the table {}. Rename the table of one of them.",
+                    first, ds.name, ds.table.name
+                )));
+            }
+        }
+        Ok(Catalog { sources: sources.iter().collect(), model })
+    }
+
+    /// The data source whose logical table is `table`.
+    pub fn source_of(&self, table: &str) -> Option<&'a DataSource> {
+        self.sources.iter().copied().find(|ds| ds.table.name.eq_ignore_ascii_case(table))
+    }
+
+    /// The sources, in project order.
+    pub fn sources(&self) -> impl Iterator<Item = &'a DataSource> + '_ {
+        self.sources.iter().copied()
+    }
+
+    pub fn model(&self) -> Option<&'a SemanticModel> {
+        self.model
+    }
+}
+
+/// What a field is to a visual.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FieldKind {
+    Dimension,
+    /// A measure, and how a visual adds it up.
+    Measure(Aggregation),
+}
+
+/// One field of a query: a chip in the Data section, an entry of the slot pickers (A16).
+#[derive(Clone, Debug, PartialEq)]
+pub struct QueryField {
+    /// The name visuals bind by: the model's name for the column, or the column's own.
+    pub name: String,
+    /// What people see: the `AS` name, else the model's label, else the name.
+    pub label: String,
+    pub kind: FieldKind,
+    pub ty: ColumnType,
+    /// The logical table, its alias in the query (the table's name when it has none), and the
+    /// column.
+    pub table: String,
+    pub alias: String,
+    pub column: String,
+}
+
+impl QueryField {
+    pub fn is_measure(&self) -> bool {
+        matches!(self.kind, FieldKind::Measure(_))
+    }
+}
+
+/// Why a query's fields cannot be listed. The message says what to write.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FieldError {
+    pub message: String,
+}
+
+impl FieldError {
+    fn new(message: impl Into<String>) -> Self {
+        FieldError { message: message.into() }
+    }
+}
+
+impl fmt::Display for FieldError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for FieldError {}
+
+/// A table of the query: the name it is reached by, and its definition.
+struct Scoped<'a> {
+    alias: String,
+    table: &'a LogicalTable,
+}
+
+/// The fields of a stored query: its text read in its language, then resolved.
+pub fn query_fields(query: &Query, catalog: &Catalog) -> Result<Vec<QueryField>, FieldError> {
+    let parsed = sql::parse(&query.text, query.lang.into()).map_err(|r| FieldError::new(r.to_string()))?;
+    resolve(&parsed, catalog)
+}
+
+/// The fields of a parsed query. Every table must be a data source of the project, every alias
+/// one table, every column one of its table's (named with its alias when two tables have it),
+/// and every `ON` must join its table to one before it.
+pub fn resolve(query: &sql::Query, catalog: &Catalog) -> Result<Vec<QueryField>, FieldError> {
+    let mut scope: Vec<Scoped> = Vec::new();
+    enter(&mut scope, &query.from, catalog)?;
+    for join in &query.joins {
+        enter(&mut scope, &join.table, catalog)?;
+        let new = scope.len() - 1;
+        for (a, b) in &join.on {
+            let (ia, _) = lookup(&scope, a)?;
+            let (ib, _) = lookup(&scope, b)?;
+            if !((ia == new && ib < new) || (ib == new && ia < new)) {
+                let me = &scope[new].alias;
+                return Err(FieldError::new(format!(
+                    "ON joins {} to a table before it: write {me}.key = other.key ({a} = {b} does not).",
+                    scope[new].table.name
+                )));
+            }
+        }
+    }
+    for p in &query.filter {
+        let column = match p {
+            sql::Predicate::Eq(c, _) | sql::Predicate::In(c, _) => c,
+        };
+        lookup(&scope, column)?;
+    }
+
+    let mut fields: Vec<QueryField> = Vec::new();
+    let add_all = |fields: &mut Vec<QueryField>, s: &Scoped| {
+        for c in s.table.columns.iter().filter(|c| !c.hidden) {
+            let f = field(catalog, s, c, None);
+            if !fields.iter().any(|g| g.name == f.name) {
+                fields.push(f);
+            }
+        }
+    };
+    match &query.columns {
+        Columns::All => {
+            for s in &scope {
+                add_all(&mut fields, s);
+            }
+        }
+        Columns::Items(items) => {
+            for item in items {
+                match item {
+                    SelectItem::AllOf(alias) => {
+                        let s = scope
+                            .iter()
+                            .find(|s| s.alias.eq_ignore_ascii_case(alias))
+                            .ok_or_else(|| unknown_alias(&scope, alias))?;
+                        add_all(&mut fields, s);
+                    }
+                    SelectItem::Column { column, name } => {
+                        let (i, c) = lookup(&scope, column)?;
+                        let f = field(catalog, &scope[i], c, name.as_deref());
+                        if let Some(first) = fields.iter().find(|g| g.name == f.name) {
+                            return Err(FieldError::new(format!(
+                                "{} is listed twice ({}.{} and {}.{}). Keep one.",
+                                f.name, first.alias, first.column, f.alias, f.column
+                            )));
+                        }
+                        fields.push(f);
+                    }
+                }
+            }
+        }
+    }
+    Ok(fields)
+}
+
+fn enter<'a>(scope: &mut Vec<Scoped<'a>>, t: &TableRef, catalog: &Catalog<'a>) -> Result<(), FieldError> {
+    let ds = catalog.source_of(&t.table).ok_or_else(|| {
+        let known: Vec<&str> = catalog.sources().map(|d| d.table.name.as_str()).collect();
+        FieldError::new(format!(
+            "{} is not a table of this project's data sources ({}). Add the data source, or leave the table out.",
+            t.table,
+            if known.is_empty() { "none yet".to_string() } else { known.join(", ") }
+        ))
+    })?;
+    let alias = t.alias.clone().unwrap_or_else(|| ds.table.name.clone());
+    if scope.iter().any(|s| s.alias.eq_ignore_ascii_case(&alias)) {
+        return Err(FieldError::new(format!("{alias} names two tables. Give each table its own alias.")));
+    }
+    scope.push(Scoped { alias, table: &ds.table });
+    Ok(())
+}
+
+fn unknown_alias(scope: &[Scoped], alias: &str) -> FieldError {
+    let names: Vec<&str> = scope.iter().map(|s| s.alias.as_str()).collect();
+    FieldError::new(format!("{alias} is not a table or alias of this query ({}).", names.join(", ")))
+}
+
+/// The table (by its place in the scope) and column a reference names.
+fn lookup<'a>(scope: &[Scoped<'a>], c: &ColumnRef) -> Result<(usize, &'a Column), FieldError> {
+    let column_of = |t: &'a LogicalTable| t.columns.iter().find(|col| col.name.eq_ignore_ascii_case(&c.name));
+    if let Some(q) = &c.qualifier {
+        let i = scope.iter().position(|s| s.alias.eq_ignore_ascii_case(q)).ok_or_else(|| unknown_alias(scope, q))?;
+        let t = scope[i].table;
+        return match column_of(t) {
+            Some(col) => Ok((i, col)),
+            None => {
+                let shown: Vec<&str> = t.columns.iter().filter(|c| !c.hidden).map(|c| c.name.as_str()).collect();
+                Err(FieldError::new(format!("{} is not a column of {} (columns: {}).", c.name, t.name, shown.join(", "))))
+            }
+        };
+    }
+    let hits: Vec<(usize, &'a Column)> =
+        scope.iter().enumerate().filter_map(|(i, s)| column_of(s.table).map(|col| (i, col))).collect();
+    match hits.as_slice() {
+        [one] => Ok(*one),
+        [] => Err(FieldError::new(format!("{} is not a column of any table in this query.", c.name))),
+        many => {
+            let tables: Vec<&str> = many.iter().map(|(i, _)| scope[*i].table.name.as_str()).collect();
+            let fixes: Vec<String> = many.iter().map(|(i, _)| format!("{}.{}", scope[*i].alias, c.name)).collect();
+            Err(FieldError::new(format!("{} is in {}. Write {}.", c.name, and_list(&tables, "and"), and_list(&fixes, "or"))))
+        }
+    }
+}
+
+/// `a`, `a and b`, `a, b and c`.
+fn and_list<S: AsRef<str>>(items: &[S], word: &str) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.as_ref().to_string(),
+        [rest @ .., last] => {
+            let head: Vec<&str> = rest.iter().map(AsRef::as_ref).collect();
+            format!("{} {word} {}", head.join(", "), last.as_ref())
+        }
+    }
+}
+
+/// The field a column of a scoped table is, named and typed by the model when it knows it.
+fn field(catalog: &Catalog, s: &Scoped, c: &Column, renamed: Option<&str>) -> QueryField {
+    let table = s.table.name.as_str();
+    let numeric = matches!(c.kind, ColumnType::Integer | ColumnType::Decimal);
+    let (name, label, kind) = match catalog.model.and_then(|m| model_field(m, table, &c.name)) {
+        Some(found) => found,
+        None => (
+            c.name.clone(),
+            c.name.clone(),
+            if numeric { FieldKind::Measure(Aggregation::Sum) } else { FieldKind::Dimension },
+        ),
+    };
+    QueryField {
+        name,
+        label: renamed.map(str::to_string).unwrap_or(label),
+        kind,
+        ty: c.kind,
+        table: table.to_string(),
+        alias: s.alias.clone(),
+        column: c.name.clone(),
+    }
+}
+
+/// The model's field for a column: the one declared on that table and column, else one of the
+/// same name on another table (a conformed dimension such as `month`).
+fn model_field(m: &SemanticModel, table: &str, column: &str) -> Option<(String, String, FieldKind)> {
+    let on = |t: &str, col: &Option<String>, name: &str| {
+        t.eq_ignore_ascii_case(table) && col.as_deref().unwrap_or(name).eq_ignore_ascii_case(column)
+    };
+    if let Some(d) = m.dimensions.iter().find(|d| on(&d.table, &d.column, &d.name)) {
+        return Some((d.name.clone(), d.label.clone(), FieldKind::Dimension));
+    }
+    if let Some(x) = m.measures.iter().find(|x| on(&x.table, &x.column, &x.name)) {
+        return Some((x.name.clone(), x.label.clone(), FieldKind::Measure(x.agg)));
+    }
+    if let Some(d) = m.dimensions.iter().find(|d| d.name.eq_ignore_ascii_case(column)) {
+        return Some((d.name.clone(), d.label.clone(), FieldKind::Dimension));
+    }
+    m.measures
+        .iter()
+        .find(|x| x.name.eq_ignore_ascii_case(column))
+        .map(|x| (x.name.clone(), x.label.clone(), FieldKind::Measure(x.agg)))
+}
+
+// ── The default query and the first available source (R16) ─────────────────────────────────
+
+/// The text of a source's default query: every column of its table.
+pub fn default_query_text(source: &DataSource) -> String {
+    sql::Query {
+        columns: Columns::All,
+        from: TableRef { table: source.table.name.clone(), alias: None },
+        joins: Vec::new(),
+        filter: Vec::new(),
+    }
+    .to_string()
+}
+
+/// The id of `source`'s default query in `insight`, adding the query when the insight has none
+/// yet. Each source has one default query per insight, so visuals dropped from the Visuals tab
+/// on that source share it (R16).
+pub fn default_query(insight: &mut Insight, source: &DataSource) -> String {
+    let wanted = sql::parse(&default_query_text(source), sql::Dialect::Sql).ok();
+    let existing = insight.queries.iter().find(|q| {
+        q.source.eq_ignore_ascii_case(&source.table.name) && sql::parse(&q.text, q.lang.into()).ok() == wanted
+    });
+    if let Some(q) = existing {
+        return q.id.clone();
+    }
+    let base = format!("q-{}", source.table.name.replace('_', "-"));
+    let mut id = base.clone();
+    let mut n = 2;
+    while insight.queries.iter().any(|q| q.id == id) {
+        id = format!("{base}-{n}");
+        n += 1;
+    }
+    insight.queries.push(Query {
+        id: id.clone(),
+        name: source.name.clone(),
+        source: source.table.name.clone(),
+        lang: source.lang(),
+        text: default_query_text(source),
+    });
+    id
+}
+
+/// The first data source, in project order, that `connected` says can feed visuals now: the one
+/// the Data panel marks *Default*, and the one a new visual reads (R16). Paper-only sources,
+/// which Phase 1 does not have, will be left out here.
+pub fn first_available<'a>(catalog: &Catalog<'a>, connected: impl Fn(&DataSource) -> bool) -> Option<&'a DataSource> {
+    catalog.sources().find(|ds| connected(ds))
+}
+
+// ── Rebinding a visual (A15) ────────────────────────────────────────────────────────────────
+
+/// A slot of a visual that holds a field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slot {
+    Dim,
+    Dim2,
+    Measure,
+    Measure2,
+    Measure3,
+}
+
+impl Slot {
+    pub const ALL: [Slot; 5] = [Slot::Dim, Slot::Dim2, Slot::Measure, Slot::Measure2, Slot::Measure3];
+
+    /// The member of the insight file.
+    pub fn key(self) -> &'static str {
+        match self {
+            Slot::Dim => "dim",
+            Slot::Dim2 => "dim2",
+            Slot::Measure => "measure",
+            Slot::Measure2 => "measure2",
+            Slot::Measure3 => "measure3",
+        }
+    }
+
+    pub fn wants_measure(self) -> bool {
+        matches!(self, Slot::Measure | Slot::Measure2 | Slot::Measure3)
+    }
+
+    pub fn get(self, v: &Visual) -> Option<&str> {
+        match self {
+            Slot::Dim => v.dim.as_deref(),
+            Slot::Dim2 => v.dim2.as_deref(),
+            Slot::Measure => v.measure.as_deref(),
+            Slot::Measure2 => v.measure2.as_deref(),
+            Slot::Measure3 => v.measure3.as_deref(),
+        }
+    }
+
+    fn set(self, v: &mut Visual, value: Option<String>) {
+        let slot = match self {
+            Slot::Dim => &mut v.dim,
+            Slot::Dim2 => &mut v.dim2,
+            Slot::Measure => &mut v.measure,
+            Slot::Measure2 => &mut v.measure2,
+            Slot::Measure3 => &mut v.measure3,
+        };
+        *slot = value;
+    }
+
+    /// The slots a visual of `kind` cannot draw without (*proposed*, plan §9 T11). The others
+    /// are optional: a second dimension is a series, a second measure a target or a comparison,
+    /// a third the bubble size or a column.
+    pub fn required(kind: VisualKind) -> &'static [Slot] {
+        match kind {
+            VisualKind::Kpi | VisualKind::Gauge => &[Slot::Measure],
+            VisualKind::Column
+            | VisualKind::Bar
+            | VisualKind::Line
+            | VisualKind::Area
+            | VisualKind::Donut
+            | VisualKind::Treemap
+            | VisualKind::Table => &[Slot::Dim, Slot::Measure],
+            VisualKind::Scatter => &[Slot::Dim, Slot::Measure, Slot::Measure2],
+            VisualKind::Heatmap | VisualKind::Bar3d => &[Slot::Dim, Slot::Dim2, Slot::Measure],
+        }
+    }
+}
+
+/// What a rebind did, for the toast and the Format pane.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Rebound {
+    /// Slots whose field is in the new query.
+    pub kept: Vec<Slot>,
+    /// Slots given another field: the field they lost (none for an empty required slot), and the
+    /// one they hold now.
+    pub filled: Vec<(Slot, Option<String>, String)>,
+    /// Optional slots whose field is gone and that nothing could fill.
+    pub cleared: Vec<(Slot, String)>,
+    /// What the visual still needs, as the Format pane says it, when a required slot is empty.
+    pub needs: Option<String>,
+}
+
+/// Points `visual` at `query` (with these fields) and binds its slots: every slot whose field is
+/// still in the query keeps it, and each other slot that had a field, or that the visual
+/// requires, takes the first field of its kind the visual does not use yet. A visual is never
+/// left in an error: what cannot be filled is named in [`Rebound::needs`] (A15).
+pub fn rebind(visual: &mut Visual, query: &str, fields: &[QueryField]) -> Rebound {
+    visual.query = query.to_string();
+    let required = Slot::required(visual.kind);
+    let mut out = Rebound::default();
+    let mut used: Vec<String> = Vec::new();
+    let mut open: Vec<(Slot, Option<String>)> = Vec::new();
+    for slot in Slot::ALL {
+        match slot.get(visual).map(str::to_string) {
+            Some(name) if fields.iter().any(|f| f.name == name) => {
+                out.kept.push(slot);
+                used.push(name);
+            }
+            Some(lost) => open.push((slot, Some(lost))),
+            None if required.contains(&slot) => open.push((slot, None)),
+            None => {}
+        }
+    }
+    let mut missing: Vec<Slot> = Vec::new();
+    for (slot, lost) in open {
+        let pick = fields.iter().find(|f| f.is_measure() == slot.wants_measure() && !used.contains(&f.name));
+        match pick {
+            Some(f) => {
+                used.push(f.name.clone());
+                slot.set(visual, Some(f.name.clone()));
+                out.filled.push((slot, lost, f.name.clone()));
+            }
+            None => {
+                slot.set(visual, None);
+                if required.contains(&slot) {
+                    missing.push(slot);
+                } else if let Some(lost) = lost {
+                    out.cleared.push((slot, lost));
+                }
+            }
+        }
+    }
+    if let Some(first) = missing.first() {
+        let what = if first.wants_measure() { "a measure" } else { "a dimension" };
+        out.needs = Some(format!("Needs {what}. Add one in Format → Data, or choose another data source."));
+    }
+    out
+}

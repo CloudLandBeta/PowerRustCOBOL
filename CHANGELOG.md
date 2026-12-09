@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.113 — 2026-12-09
+
+**Feature (spec 117, T11): the fields of a Visual Insights query, the default query of a data source, rebinding a visual to another query, and validating an insight by path.** **Why:** a visual's slot pickers and field chips must list exactly the fields of its query (A16). A new visual reads the first available source's default query (R16). Changing a visual's data source or query must keep every slot whose field still exists and never leave it in an error (A15). Open, Check and Publish must name each problem by its path in the insight file (§7.4). **What changed:** `crates/cobolt-insight`:
+- **`fields::resolve` / `query_fields`** turn a query into typed fields over the project's logical tables. Names, labels, and dimension or measure (with its aggregate) come from the semantic model. A query that does not resolve gets a message saying what to write, such as *month is in ledger and targets. Write l.month or t.month.*
+- **`default_query`** gives each source one shared `SELECT * FROM <table>` query per insight. **`first_available`** picks the first connected source in project order.
+- **`rebind`** keeps every slot whose field is in the new query, and fills lost and required slots with unused fields of the right kind. When a slot cannot be filled, it says what the visual needs (*Needs a measure. Add one in Format → Data, or choose another data source.*) instead of failing.
+- **`validate::validate`** lists every problem with its path: query text (with line and column), repeated ids, the source, unknown tables and columns, missing queries, and slots that are not fields of their query.
+- **New test fixture** `TARGETS.cdsrc`: the targets the spec's query joins, as a CSV source.
+
 ## 2.1.112 — 2026-12-09
 
 **Feature (spec 117, T10): the PartiQL dialect of Visual Insights queries, and switching a query between SQL and PartiQL.** **Why:** a data source is queried in SQL, or in PartiQL for files and other non-relational sources, and each query can be switched between the two (R12). PartiQL has constructs the grammar does not read, and a developer who writes one needs to be told what to write instead. **What changed:** `crates/cobolt-insight/src/sql/dialect.rs`:

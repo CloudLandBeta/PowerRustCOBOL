@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+# Test fixture for spec 117 T11: the sales targets by region and month that the spec's query
+# joins. The prototype reads them from a REST service, which is Phase 2; in Phase 1 they are a
+# CSV file, queried in PartiQL by the backend.
+format    = 1
+name      = "TARGETS"
+kind      = "csv"
+path      = "targets-2026.csv"
+delimiter = ","
+header    = true
+
+[table]
+name = "targets"
+keys = ["region", "month"]
+
+[[table.columns]]
+name = "region"
+type = "text"
+
+[[table.columns]]
+name = "month"
+type = "text"
+
+[[table.columns]]
+name = "target"
+type = "decimal"
