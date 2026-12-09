@@ -601,10 +601,16 @@ mod tests {
         let exit = tmp.path().join("install.exit");
         let args = vec!["/etc/nginx".to_owned(), "--server-name".to_owned(), "a b".to_owned(), "it's \"x\"".to_owned()];
         let line = shell_line(&script, &args, &log, &exit);
-        let st = Command::new("/bin/sh").arg("-c").arg(&line).status().unwrap();
-        assert!(st.success());
-        assert_eq!(std::fs::read_to_string(&log).unwrap(), "/etc/nginx\n--server-name\na b\nit's \"x\"\nto stderr\n");
-        assert_eq!(std::fs::read_to_string(&exit).unwrap().trim(), "3");
+        // The shell line is for macOS and Linux, and only runs where there is a /bin/sh.
+        #[cfg(unix)]
+        {
+            let st = Command::new("/bin/sh").arg("-c").arg(&line).status().unwrap();
+            assert!(st.success());
+            assert_eq!(std::fs::read_to_string(&log).unwrap(), "/etc/nginx\n--server-name\na b\nit's \"x\"\nto stderr\n");
+            assert_eq!(std::fs::read_to_string(&exit).unwrap().trim(), "3");
+        }
+        #[cfg(not(unix))]
+        assert!(line.starts_with("/bin/bash ") && line.contains("'a b'"), "{line}");
 
         let mac = elevated(TargetOs::MacOs, &script, &args, &log, &exit, "PowerRustCOBOL AI wants to install \"Power Oficina\".");
         let mac_args: Vec<String> = mac.get_args().map(|a| a.to_string_lossy().into_owned()).collect();

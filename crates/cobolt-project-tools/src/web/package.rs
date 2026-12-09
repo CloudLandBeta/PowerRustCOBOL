@@ -1333,7 +1333,8 @@ mod tests {
             (root.join("missing").join("pkg"), "does not exist"),
             (PathBuf::from("pkg"), "absolute path"),
             (root.join("new").join("..").join("theirs"), "must not go through .."),
-            (PathBuf::from("/"), "choose a folder inside it"),
+            // The top of the disk: `/`, or `C:\` on Windows (where `/` is not an absolute path).
+            (root.ancestors().last().unwrap().to_path_buf(), "choose a folder inside it"),
         ];
         for (d, want) in &refused {
             let e = check_destination(d, &project).unwrap_err();
