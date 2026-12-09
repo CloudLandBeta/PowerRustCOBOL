@@ -24,15 +24,17 @@
 //! `ORDER BY` and `LIMIT` (§7.4, "What the page sends"). Both print back to one
 //! canonical text (`to_string()`), which parses to the same value.
 //!
-//! Written for Spike B (T2) and completed by T9. T10 adds the rest of the
-//! PartiQL dialect.
+//! Written for Spike B (T2), completed by T9 (the second level and the printer)
+//! and T10 (the PartiQL dialect, [`Dialect`]).
 
 mod ast;
+mod dialect;
 mod lexer;
 mod parser;
 mod print;
 
 pub use ast::*;
+pub use dialect::{switch, Dialect};
 pub use print::quote_name;
 
 /// Parses one query of the §7.4 grammar. A trailing `;` and comments (`--`,

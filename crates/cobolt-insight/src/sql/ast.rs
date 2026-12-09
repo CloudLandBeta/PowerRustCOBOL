@@ -7,13 +7,6 @@
 //! The statements of §7.4 as values: a stored [`Query`], and the [`Sent`] statement the page
 //! posts for one visual.
 
-/// The language a query is written in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Dialect {
-    Sql,
-    Partiql,
-}
-
 /// A query of the §7.4 grammar.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Query {
@@ -181,7 +174,8 @@ pub enum Reason {
     Join,
     /// A dotted name deeper than `alias.column`, or `x['a']` / `x[0]` (PartiQL).
     PathStep,
-    /// `<< … >>` (PartiQL).
+    /// A PartiQL literal the grammar does not read: a bag (`<< … >>`), a struct (`{ … }`) or an
+    /// Ion value (`` `…` ``).
     BagLiteral,
     /// Anything else the grammar does not read.
     Syntax,

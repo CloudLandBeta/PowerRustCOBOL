@@ -111,6 +111,10 @@ impl Parser {
                     (Reason::Join, format!("{kw} JOIN is refused. Write JOIN or LEFT JOIN … ON a.key = b.key."))
                 }
                 "INTO" => (Reason::NotSelect, "SELECT … INTO writes; a query only reads.".to_string()),
+                "LET" | "EXCLUDE" | "WINDOW" | "QUALIFY" => (
+                    Reason::Syntax,
+                    format!("{kw} is refused: a query lists plain columns over joined tables."),
+                ),
                 _ => (Reason::Syntax, format!("Expected {expected}, found {}.", Self::shown(t))),
             };
             return self.fail(t, reason, msg);
@@ -238,7 +242,13 @@ impl Parser {
         let from = self.table_ref()?;
         if self.peek().is(",") {
             let c = self.peek().clone();
-            return self.fail(&c, Reason::Join, "Join tables with JOIN … ON a.key = b.key, not with a comma.");
+            let msg = match self.dialect {
+                Dialect::Sql => "Join tables with JOIN … ON a.key = b.key, not with a comma.",
+                Dialect::Partiql => {
+                    "Unnesting and comma joins (FROM t, t.items) are refused. Join tables with JOIN … ON a.key = b.key."
+                }
+            };
+            return self.fail(&c, Reason::Join, msg);
         }
 
         let mut joins = Vec::new();
@@ -422,7 +432,9 @@ impl Parser {
                 return self.fail(&t, Reason::Expression, "A query lists columns only, not values.");
             }
             Tok::Sym("<<") => return self.fail(&t, Reason::BagLiteral, bag_message()),
+            Tok::Sym("{") if self.dialect == Dialect::Partiql => return self.fail(&t, Reason::BagLiteral, struct_message()),
             Tok::Sym("{") | Tok::Sym("[") => return self.fail(&t, Reason::Expression, expression_message()),
+            Tok::Sym("@") => return self.fail(&t, Reason::PathStep, at_message()),
             Tok::Sym("*") => return self.fail(&t, Reason::Syntax, "Write * alone, or list the columns."),
             Tok::Ident { .. } => {}
             _ => return self.refuse_here("a column"),
@@ -604,13 +616,14 @@ impl Parser {
         if op.is_kw("IN") {
             self.bump();
             let open = self.peek().clone();
-            let close = match (&open.tok, self.dialect) {
-                (Tok::Sym("("), _) => ")",
-                (Tok::Sym("["), Dialect::Partiql) => "]",
-                (Tok::Sym("["), Dialect::Sql) => {
-                    return self.fail(&open, Reason::Syntax, "Square brackets are PartiQL. Write IN ('a', 'b').")
-                }
-                (Tok::Sym("<<"), _) => return self.fail(&open, Reason::BagLiteral, bag_message()),
+            let close = match &open.tok {
+                Tok::Sym(sym @ ("(" | "[")) => match self.dialect.in_list_close(sym) {
+                    Some(close) => close,
+                    None => {
+                        return self.fail(&open, Reason::Syntax, "Square brackets are PartiQL. Write IN ('a', 'b').")
+                    }
+                },
+                Tok::Sym("<<") => return self.fail(&open, Reason::BagLiteral, bag_message()),
                 _ => return self.refuse_here("( after IN"),
             };
             self.bump();
@@ -649,6 +662,8 @@ impl Parser {
                 Literal::Number(format!("-{n}"))
             }
             Tok::Sym("?") => return self.fail(&t, Reason::Syntax, "Write the value itself; ? is refused."),
+            Tok::Sym("{") if self.dialect == Dialect::Partiql => return self.fail(&t, Reason::BagLiteral, struct_message()),
+            Tok::Sym("<<") => return self.fail(&t, Reason::BagLiteral, bag_message()),
             Tok::Sym("(") if self.peek2().is_kw("SELECT") => {
                 return self.fail(&t, Reason::Subquery, "A value cannot be a SELECT. Join the table instead.")
             }
@@ -664,6 +679,9 @@ impl Parser {
 
     fn column_ref(&mut self) -> Result<ColumnRef, Refusal> {
         let t = self.peek().clone();
+        if t.is("@") {
+            return self.fail(&t, Reason::PathStep, at_message());
+        }
         if matches!(t.tok, Tok::Ident { .. }) && self.peek2().is("(") {
             let name = Self::shown(&t).to_ascii_uppercase();
             return self.fail(&t, Reason::Function, format!("Leave {name}(…) out. Name a plain column."));
@@ -735,4 +753,12 @@ fn expression_message() -> String {
 
 fn bag_message() -> String {
     "Bag literals (<< … >>) are refused. Write IN ('a', 'b').".to_string()
+}
+
+fn struct_message() -> String {
+    "Struct literals ({ … }) are refused. Name plain columns and compare them with values in quotes.".to_string()
+}
+
+fn at_message() -> String {
+    "@ is refused. Name a column as alias.column.".to_string()
 }

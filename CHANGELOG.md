@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.112 — 2026-12-09
+
+**Feature (spec 117, T10): the PartiQL dialect of Visual Insights queries, and switching a query between SQL and PartiQL.** **Why:** a data source is queried in SQL, or in PartiQL for files and other non-relational sources, and each query can be switched between the two (R12). PartiQL has constructs the grammar does not read, and a developer who writes one needs to be told what to write instead. **What changed:** `crates/cobolt-insight/src/sql/dialect.rs`:
+- **What differs between the languages lives in one place:**
+  - quoted names (SQL also takes `` `name` ``);
+  - `IN` lists (PartiQL also takes `IN [ … ]`);
+  - the content type the page posts with (`application/sql`, `application/partiql`).
+- **`switch`** turns a query into the other language. The canonical text is in the subset both read, so only the spelling changes. The result is read back in the target language before it is returned.
+- **New PartiQL refusals,** each saying what to write: struct literals `{ … }`, Ion literals `` `…` ``, `@name`, and unnesting with a comma (`FROM t, t.items`). `LET`, `EXCLUDE`, `WINDOW` and `QUALIFY` are refused in both languages.
+
 ## 2.1.111 — 2026-12-09
 
 **Feature (spec 117, T9): the Visual Insights query grammar is complete. It reads the statement the page sends, and both levels print to one canonical text.** **Why:** INSIGHT-SERVICE must check each statement a page sends before anything runs. It must be a single SELECT with only the model's aggregates and no subquery or write (A14). The insight file, the Query tab and that check need one spelling of a statement, so they agree on what was asked (R12). **What changed:** `crates/cobolt-insight/src/sql/`:

@@ -124,7 +124,15 @@ pub(super) fn lex(text: &str, dialect: Dialect) -> Result<Vec<Token>, Refusal> {
             out.push(Token { tok: Tok::Text(s), line: l, column: k });
             continue;
         }
-        if c == '"' || (c == '`' && dialect == Dialect::Sql) {
+        if c == '`' && dialect == Dialect::Partiql {
+            return Err(refuse(
+                Reason::BagLiteral,
+                "Ion literals (`…`) are refused. Write the value in single quotes: 'value'.",
+                l,
+                k,
+            ));
+        }
+        if dialect.quotes_names_with(c) {
             let close = c;
             let mut s = String::new();
             step(&mut i, &mut line, &mut col, 1);
