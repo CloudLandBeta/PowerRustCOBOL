@@ -70,6 +70,8 @@ pub(crate) struct Verbs {
     pub(crate) failure: Option<Failure>,
     /// A `WS-PROGRESS` or `WS-EMIT` ended the call because its caller asked to cancel.
     pub(crate) cancelled: bool,
+    /// The Visual Insights run a parse that answered `00` started (ABI A63, spec 117 T16c), as the interpreter keeps it.
+    pub(crate) insight: Option<cobolt_insight::exec::Run>,
 }
 
 /// What a verb's import answers when it ends the call in the interpreter's way: a run-time error, as the words of it.
@@ -77,7 +79,7 @@ pub(crate) type Refused = String;
 
 impl Verbs {
     pub(crate) fn new(host: Option<Box<dyn CallHost>>, stop: Option<Stop>) -> Verbs {
-        Verbs { host, stop, failure: None, cancelled: false }
+        Verbs { host, stop, failure: None, cancelled: false, insight: None }
     }
 
     /// `WS-FAIL`: record the failure. The module ends its run.

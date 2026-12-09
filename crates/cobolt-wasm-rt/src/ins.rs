@@ -13,9 +13,10 @@
 //!
 //! As `ws.rs`, this file has no text of its own and nothing that can panic (no indexing, no slice copy).
 
-use crate::deskio::{answer_area, arg_text, put_text, whole_number};
+use crate::deskio::{answer_area, arg_text, put_number, put_text, whole_number};
 use crate::host;
 use crate::mem;
+use crate::opd::{locate, parse as operand};
 
 /// `COBOL::"INSIGHT-SQL-PARSE" ( query root max-rows groups-claims status message statement )`.
 #[allow(clippy::too_many_arguments)]
@@ -38,4 +39,56 @@ pub fn parse(base: u32, query: u32, root: u32, max_rows: u32, groups: u32, statu
     put_text(base, status, mem::bytes(buf, 2));
     put_text(base, statement, mem::bytes(buf + 2, stmt));
     put_text(base, message, mem::bytes(buf + 2 + stmt, msg));
+}
+
+// ── A63: the rest of the call (spec 117 T16c) ────────────────────────────────────────────────────
+
+/// Where `INSIGHT-ANSWER`'s message goes in the answer area, and how long it may be.
+const MESSAGE_ROOM: u32 = 1024;
+
+/// `COBOL::"INSIGHT-NEXT-REQUEST" ( request handle )`: the next data program's `INSIGHT-REQUEST`, put into `request` as
+/// `set_str` puts it, and its handle into `handle` (0, the request blank, when every source has been asked).
+pub fn next_request(base: u32, request: u32, handle: u32) {
+    let (buf, cap) = answer_area();
+    // SAFETY: the runner writes at most `cap` bytes at `buf`.
+    let got = unsafe { host::ins_next(buf, cap) };
+    let (h, n) = (((got as u64) >> 32) as u32 & 0x7FFF_FFFF, (got as u64 & 0xFFFF_FFFF) as u32);
+    put_text(base, request, mem::bytes(buf, n.min(cap)));
+    put_number(base, handle, u64::from(h));
+}
+
+/// `COBOL::"INSIGHT-ROW" ( handle row status )`: one row for the batch `handle`; `status` gets `00`, or `90` when the
+/// runner refused it.
+pub fn row(base: u32, handle: u32, row: u32, status: u32) {
+    let h = whole_number(base, handle).max(0);
+    let (ra, rl) = arg_text(base, row, 0);
+    // SAFETY: the runner reads the row's bytes.
+    let refused = unsafe { host::ins_row(h, ra, rl) } != 0;
+    put_text(base, status, if refused { b"90" } else { b"00" });
+}
+
+/// `COBOL::"INSIGHT-ANSWER" ( status message json length )`: the answer as JSON in at most the width of `json`, as the
+/// interpreter fits it (`stored_width`), and its length; the status and the message as `set_str` puts them. A JSON
+/// receiver wider than the answer area takes the bytes where it is, then spaces to its end, as a `MOVE` of characters
+/// leaves it.
+pub fn answer(base: u32, status: u32, message: u32, json: u32, length: u32) {
+    let target = locate(base, &operand(json));
+    let (buf, cap) = answer_area();
+    let room = cap.saturating_sub(MESSAGE_ROOM);
+    let in_area = target.len <= room;
+    let at = if in_area { buf + MESSAGE_ROOM } else { target.addr };
+    // SAFETY: the runner writes at most `target.len` bytes at `at` and `MESSAGE_ROOM` at `buf`.
+    let got = unsafe { host::ins_answer(at, target.len, buf, MESSAGE_ROOM) };
+    let a = got as u64;
+    let code = ((a >> 56) & 0x7F) as u8;
+    let (jl, ml) = ((a & 0xFFFF_FFFF) as u32, ((a >> 32) & 0xFF_FFFF) as u32);
+    let (jl, ml) = (jl.min(target.len), ml.min(MESSAGE_ROOM));
+    put_text(base, status, &[b'0' + code / 10 % 10, b'0' + code % 10]);
+    put_text(base, message, mem::bytes(buf, ml));
+    if in_area {
+        put_text(base, json, mem::bytes(at, jl));
+    } else {
+        mem::bytes_mut(target.addr + jl, target.len - jl).fill(b' ');
+    }
+    put_number(base, length, u64::from(jl));
 }

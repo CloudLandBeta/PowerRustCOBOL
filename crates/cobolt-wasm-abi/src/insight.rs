@@ -21,6 +21,56 @@
 /// The import's name in `prn`.
 pub const IMPORT: &str = "ins_parse";
 
+// ── A63: the rest of the call (spec 117 T16c) ────────────────────────────────────────────────────
+//
+// The runner keeps the call's run (`cobolt_insight::exec::Run`) from a parse that answered `00`, as the interpreter
+// does, and these three imports drive it. Used before such a parse, each traps with the interpreter's run-time error.
+//
+// - `ins_next(buf, cap) -> i64`: the next data program's `INSIGHT-REQUEST` at `buf` (at most `cap` bytes; `IR-USER` is
+//   the caller's `sub` claim) and its handle: [`pack_next`]. Handle 0 and no bytes when every source has been asked.
+// - `ins_row(handle: i64, row, row_len) -> i32`: one row for the batch `handle`; 0 taken, 1 refused (the built-in's
+//   status 90, whose reason `ins_answer` then answers).
+// - `ins_answer(json, json_cap, msg, msg_cap) -> i64`: the answer as JSON in at most `json_cap` bytes at `json` (the
+//   receiver's own width, as the interpreter's), the message at `msg`: [`pack_answer`].
+
+/// `INSIGHT-NEXT-REQUEST`'s import.
+pub const IMPORT_NEXT: &str = "ins_next";
+/// `INSIGHT-ROW`'s import.
+pub const IMPORT_ROW: &str = "ins_row";
+/// `INSIGHT-ANSWER`'s import.
+pub const IMPORT_ANSWER: &str = "ins_answer";
+/// Every import of the capability `insights`, in ABI order.
+pub const IMPORTS: [&str; 4] = [IMPORT, IMPORT_NEXT, IMPORT_ROW, IMPORT_ANSWER];
+
+/// `ins_next`'s answer: the handle in bits 32 to 62, the record's bytes in bits 0 to 31.
+pub fn pack_next(handle: u32, len: u32) -> i64 {
+    ((u64::from(handle) & 0x7FFF_FFFF) << 32 | u64::from(len)) as i64
+}
+
+/// `(handle, record bytes)` of an `ins_next` answer.
+pub fn unpack_next(answer: i64) -> (u32, u32) {
+    (((answer as u64) >> 32) as u32 & 0x7FFF_FFFF, (answer as u64 & 0xFFFF_FFFF) as u32)
+}
+
+/// `ins_answer`'s answer: the status as a number (0, 10 or 90) in bits 56 to 62, the message's bytes in bits 32 to
+/// 55, the JSON's in bits 0 to 31.
+pub fn pack_answer(status: &str, json_len: u32, msg_len: u32) -> i64 {
+    let code: u64 = status.trim().parse().unwrap_or(90);
+    ((code & 0x7F) << 56 | (u64::from(msg_len) & 0xFF_FFFF) << 32 | u64::from(json_len)) as i64
+}
+
+/// `(status, JSON bytes, message bytes)` of an `ins_answer` answer; the status as its two digits.
+pub fn unpack_answer(answer: i64) -> ([u8; 2], u32, u32) {
+    let a = answer as u64;
+    let code = ((a >> 56) & 0x7F) as u8;
+    ([b'0' + code / 10 % 10, b'0' + code % 10], (a & 0xFFFF_FFFF) as u32, ((a >> 32) & 0xFF_FFFF) as u32)
+}
+
+/// The first `n` bytes of `text`, never half a character: how the runner fits a message in its place.
+pub fn fit(text: &str, n: usize) -> &[u8] {
+    cut(text.as_bytes(), n)
+}
+
 /// The runner could not answer (memory it cannot write): the module leaves the receivers as they were.
 pub const FAILED: i64 = -1;
 
@@ -74,5 +124,17 @@ mod tests {
         let (b, a) = encode("90", "", "São", 4);
         assert_eq!(decode(&b, a), Some((&b"90"[..], &b""[..], &b"S"[..])), "never half a character");
         assert_eq!(decode(&b, FAILED), None);
+    }
+
+    #[test]
+    fn the_a63_answers_read_back() {
+        assert_eq!(unpack_next(pack_next(2, 11_859)), (2, 11_859));
+        assert_eq!(unpack_next(pack_next(0, 0)), (0, 0));
+        for status in ["00", "10", "90"] {
+            assert_eq!(unpack_answer(pack_answer(status, 70, 12)), ([status.as_bytes()[0], status.as_bytes()[1]], 70, 12));
+        }
+        assert_eq!(unpack_answer(pack_answer("00", u32::MAX, 0xFF_FFFF)).1, u32::MAX);
+        assert!(pack_answer("90", u32::MAX, 0xFF_FFFF) >= 0, "never negative");
+        assert_eq!(fit("São", 2), b"S");
     }
 }

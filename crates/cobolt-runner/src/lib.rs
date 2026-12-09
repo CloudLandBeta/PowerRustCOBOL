@@ -192,7 +192,16 @@ pub const PROVIDED_IMPORTS: &[(u32, &str, &str)] = &[
     (1, NATIVE_IMPORT_MODULE, "ws_file_publish"),
     // A62: `COBOL::"INSIGHT-SQL-PARSE"` (spec 117 T13b).
     (1, NATIVE_IMPORT_MODULE, "ins_parse"),
+    // A63: the rest of an INSIGHT-SERVICE call (spec 117 T16c).
+    (1, NATIVE_IMPORT_MODULE, "ins_next"),
+    (1, NATIVE_IMPORT_MODULE, "ins_row"),
+    (1, NATIVE_IMPORT_MODULE, "ins_answer"),
 ];
+
+/// The interpreter's run-time error for an A63 built-in used before a parse that answered `00` (`insight_run`).
+fn insight_first(what: &str) -> String {
+    format!("COBOL::\"{what}\" follows a COBOL::\"INSIGHT-SQL-PARSE\" that answered 00 in the same call")
+}
 
 /// `pr_run`'s answers (the generator's `ret`): the run finished, or `STOP RUN`.
 const RUN_DONE: i32 = -1;
@@ -1198,6 +1207,58 @@ pub fn linker_for(engine: &Engine, abi: u32, imports: &[(String, String)]) -> Re
                     })
                     .map_err(fail)?;
             }
+            // A63: the rest of an INSIGHT-SERVICE call, on the run the parse started (`cobolt_insight::exec::Run`, the
+            // interpreter's own). Used before a parse that answered `00`, each traps with the interpreter's words.
+            (NATIVE_IMPORT_MODULE, "ins_next") => {
+                linker
+                    .func_wrap(NATIVE_IMPORT_MODULE, "ins_next", |mut caller: Caller<'_, State>, buf: i32, cap: i32| -> wasmtime::Result<i64> {
+                        let user = caller.data().verbs.claim("sub");
+                        let next = match caller.data_mut().verbs.insight.as_mut() {
+                            Some(run) => run.next_request(&user),
+                            None => return Err(verb_error(&mut caller, insight_first("INSIGHT-NEXT-REQUEST"))),
+                        };
+                        let (handle, mut record) = next.unwrap_or((0, Vec::new()));
+                        record.truncate(cap.max(0) as usize);
+                        match write_mem(&mut caller, buf, &record) {
+                            Some(()) => Ok(cobolt_wasm_abi::insight::pack_next(handle as u32, record.len() as u32)),
+                            None => Ok(cobolt_wasm_abi::insight::pack_next(0, 0)),
+                        }
+                    })
+                    .map_err(fail)?;
+            }
+            (NATIVE_IMPORT_MODULE, "ins_row") => {
+                linker
+                    .func_wrap(NATIVE_IMPORT_MODULE, "ins_row", |mut caller: Caller<'_, State>, handle: i64, row: i32, row_len: i32| -> wasmtime::Result<i32> {
+                        let row = text_at(&mut caller, row, row_len);
+                        match caller.data_mut().verbs.insight.as_mut() {
+                            Some(run) => Ok(i32::from(run.add_row(handle.max(0) as usize, &row).is_err())),
+                            None => Err(verb_error(&mut caller, insight_first("INSIGHT-ROW"))),
+                        }
+                    })
+                    .map_err(fail)?;
+            }
+            (NATIVE_IMPORT_MODULE, "ins_answer") => {
+                linker
+                    .func_wrap(NATIVE_IMPORT_MODULE, "ins_answer", |mut caller: Caller<'_, State>, json: i32, json_cap: i32, msg: i32, msg_cap: i32| -> wasmtime::Result<i64> {
+                        let cap = json_cap.max(0) as usize;
+                        let outcome = match caller.data().verbs.insight.as_ref() {
+                            Some(run) => run.answer(cap),
+                            None => return Err(verb_error(&mut caller, insight_first("INSIGHT-ANSWER"))),
+                        };
+                        let (status, message, text) = match outcome {
+                            Ok((text, false)) => ("00", String::new(), text),
+                            Ok((text, true)) => ("10", format!("Rows were left out to fit the answer's {cap} bytes. Filter or aggregate the query."), text),
+                            Err(message) => ("90", message, String::new()),
+                        };
+                        let m = cobolt_wasm_abi::insight::fit(&message, msg_cap.max(0) as usize).to_vec();
+                        let written = write_mem(&mut caller, json, text.as_bytes()).and_then(|()| write_mem(&mut caller, msg, &m));
+                        Ok(match written {
+                            Some(()) => cobolt_wasm_abi::insight::pack_answer(status, text.len() as u32, m.len() as u32),
+                            None => cobolt_wasm_abi::insight::pack_answer("90", 0, 0),
+                        })
+                    })
+                    .map_err(fail)?;
+            }
             // A62: the answer of `cobolt_insight::service::answer`, the interpreter's own, with the claims of the call being served.
             (NATIVE_IMPORT_MODULE, "ins_parse") => {
                 linker
@@ -1208,11 +1269,13 @@ pub fn linker_for(engine: &Engine, abi: u32, imports: &[(String, String)]) -> Re
                             let Some(record) = read_mem(&mut caller, q, q_len) else { return cobolt_wasm_abi::insight::FAILED };
                             let root = text_at(&mut caller, root, root_len);
                             let groups = text_at(&mut caller, groups, groups_len);
-                            let a = {
+                            let (a, plan) = {
                                 let verbs = &caller.data().verbs;
                                 let claim = |name: &str| verbs.claim(name);
-                                cobolt_insight::service::answer(std::path::Path::new(root.trim()), &record, &claim, groups.trim(), max_rows.max(0) as u64)
+                                cobolt_insight::service::answer_planned(std::path::Path::new(root.trim()), &record, &claim, groups.trim(), max_rows.max(0) as u64)
                             };
+                            // A63: the run the rest of the call drives, as the interpreter starts it.
+                            caller.data_mut().verbs.insight = plan.map(cobolt_insight::exec::Run::new);
                             let (bytes, answer) = cobolt_wasm_abi::insight::encode(a.status, &a.statement, &a.message, cap.max(0) as usize);
                             match write_mem(&mut caller, buf, &bytes) {
                                 Some(()) => answer,

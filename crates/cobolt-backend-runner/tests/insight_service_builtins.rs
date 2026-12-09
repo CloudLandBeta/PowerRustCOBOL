@@ -4,8 +4,9 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! Spec 117 T16b (R9, A9, A14): the built-ins INSIGHT-SERVICE drives a call with, in a Backend run
-//! by the interpreter with a call's claims. `SERVICE` below is what T16d generates: it parses the
+//! Spec 117 T16b and T16c (R9, A9, A14): the built-ins INSIGHT-SERVICE drives a call with, in a
+//! Backend run with a call's claims by the interpreter (T16b) and by the Backend runner from its
+//! module (T16c, ABI A63), each answer the same. `SERVICE` below is what T16d generates: it parses the
 //! page's statement, asks each source in turn (`INSIGHT-NEXT-REQUEST`), calls that source's data
 //! program, and answers (`INSIGHT-ANSWER`). The two data programs hand back their rows with
 //! `INSIGHT-ROW`, each value in its request's field order, without filtering: the runner applies
@@ -21,11 +22,14 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use cobolt_backend_runner::payload::{self, Package};
+use cobolt_program_package::backend::BackendContainer;
 use cobolt_insight::version::{make_writable, publish_snapshot, VersionInfo};
 use cobolt_server::backend::Backend;
 use cobolt_server::engine::{Engine, ExecOptions};
 use cobolt_server::exec::InterpreterEngine;
 use cobolt_server::testkit::backend_dir;
+use cobolt_wasm::{compile_backend, BackendProgram, Options};
 
 const EXPORTS: &str = r#"
 [contract]
@@ -58,7 +62,7 @@ const REQUEST_AND_RESULT: &str = r#"
     05 IS-BATCH-HANDLE    PIC 9(9).
 "#;
 
-fn service() -> String {
+fn service(json_width: usize) -> String {
     format!(
         r#"
 IDENTIFICATION DIVISION.
@@ -84,7 +88,7 @@ LINKAGE SECTION.
     05 SQL-TEXT    PIC X(2000).
     05 STATUS-OUT  PIC X(2).
     05 MESSAGE-OUT PIC X(256).
-    05 JSON-OUT    PIC X(400).
+    05 JSON-OUT    PIC X({json_width}).
     05 JSON-LEN    PIC 9(6).
     05 USER-SEEN   PIC X(20).
     05 SOURCES     PIC 9(2).
@@ -211,15 +215,15 @@ fn project() -> Project {
     Project(root)
 }
 
-fn backend() -> (PathBuf, Backend) {
+fn backend(json_width: usize) -> (PathBuf, Backend) {
     let ledger = data_program(
         "DS-LEDGER-PG",
         &[("cust_id", "L-CUST", 4), ("month", "L-MONTH", 4), ("channel", "L-CHANNEL", 7), ("revenue", "L-REVENUE", 8)],
         &["C1  Mar Web    100.10", "C2  Mar Retail 200.20", "C1  Apr Web    0300.30", "C3  May Web    400.00", "C2  Jan Retail 999.99"],
     );
     let customers = data_program("DS-CUSTMAST", &[("cust_id", "C-CUST", 4), ("region", "C-REGION", 8), ("segment", "C-SEGMENT", 10)], &["C1  North   Enterprise", "C2  East    SMB", "C3  South   SMB"]);
-    let service = service();
-    let dir = backend_dir("insight-service", EXPORTS, &[("service.cbl", service.as_str()), ("ds-ledger.cbl", ledger.as_str()), ("ds-custmast.cbl", customers.as_str())]);
+    let service = service(json_width);
+    let dir = backend_dir(&format!("insight-service-{json_width}"), EXPORTS, &[("service.cbl", service.as_str()), ("ds-ledger.cbl", ledger.as_str()), ("ds-custmast.cbl", customers.as_str())]);
     let b = Backend::load(&dir).unwrap_or_else(|e| panic!("the Backend does not load: {e:#?}"));
     (dir, b)
 }
@@ -282,22 +286,75 @@ fn ask(engine: &dyn Engine, backend: &Backend, root: &str, c: &Case) -> (String,
     (text("STATUS-OUT"), json, num("SOURCES") as u32, text("USER-SEEN"), text("MESSAGE-OUT"))
 }
 
-#[test]
-fn insight_service_builtins_answer_a_call_end_to_end_on_the_interpreter() {
-    let p = project();
-    let root = p.0.to_string_lossy().into_owned();
-    let (dir, backend) = backend();
+/// The Backend the runner serves from the module, as a Build puts the programs in a copy of the runner.
+fn module_engine(source: &Backend) -> (Backend, Arc<dyn Engine>, Vec<String>) {
+    let programs: Vec<_> = source.programs().collect();
+    let list: Vec<BackendProgram<'_>> = programs.iter().map(|p| BackendProgram { name: p.sig.name.clone(), program: p.program.as_ref().unwrap() }).collect();
+    let built = compile_backend(&list, &Options { native: true, ..Options::default() }).unwrap_or_else(|e| panic!("the generator refused the Backend: {e}"));
+    let caps: Vec<String> = built.manifest["capabilities"].as_array().map(|a| a.iter().filter_map(|c| c.as_str().map(String::from)).collect()).unwrap_or_default();
+    let container = BackendContainer {
+        state: "per-call".into(),
+        interface: source.interface.to_json().into_bytes(),
+        exports: serde_json::to_vec(&source.export_entries()).unwrap(),
+        history: b"[]".to_vec(),
+        slots: b"[]".to_vec(),
+        module: built.wasm,
+        name: "insight-service".to_string(),
+    };
+    let loaded = payload::load(Package { container, code: None }, &cobolt_backend_runner::provided()).unwrap_or_else(|e| panic!("the runner refuses the Backend: {e:?}"));
+    (loaded.backend, loaded.engine.expect("the runner's engine"), caps)
+}
+
+fn check(engine: &dyn Engine, backend: &Backend, root: &str, which: &str) -> Duration {
     let mut took = Duration::ZERO;
     for c in CASES {
         let t = Instant::now();
-        let (status, json, sources, user, message) = ask(&InterpreterEngine, &backend, &root, c);
+        let (status, json, sources, user, message) = ask(engine, backend, root, c);
         took += t.elapsed();
-        assert_eq!((status.as_str(), json.as_str(), sources), (c.status, c.json, c.sources), "{}: {message}", c.name);
+        assert_eq!((status.as_str(), json.as_str(), sources), (c.status, c.json, c.sources), "{which}, {}: {message}", c.name);
         if c.sources > 0 {
             let sub = c.claims.iter().find(|(k, _)| *k == "sub").map_or("", |(_, v)| v);
-            assert_eq!(user, sub, "{}: IR-USER is the caller's sub", c.name);
+            assert_eq!(user, sub, "{which}, {}: IR-USER is the caller's sub", c.name);
         }
     }
+    took / CASES.len() as u32
+}
+
+#[test]
+fn insight_service_builtins_answer_a_call_end_to_end_on_the_interpreter_and_on_the_module() {
+    let p = project();
+    let root = p.0.to_string_lossy().into_owned();
+    // 400 bytes: the module's runtime takes the JSON in its answer area. 40,000: wider than that area, the runner
+    // writes the JSON into the receiver where it is.
+    for width in [400, 40_000] {
+        let (dir, backend) = backend(width);
+        let on_interpreter = check(&InterpreterEngine, &backend, &root, "interpreter");
+        let (on_module, wasm_engine, caps) = module_engine(&backend);
+        assert_eq!(wasm_engine.name(), "wasm");
+        assert!(caps.iter().any(|c| c == "insights"), "the module requires insights: {caps:?}");
+        let module = check(wasm_engine.as_ref(), &on_module, &root, "module");
+        let _ = std::fs::remove_dir_all(&dir);
+        println!(
+            "T16c: JSON-OUT of {width} bytes, {} calls through SERVICE, the interpreter and the module each equal to the expected answer; per call {:?} on the interpreter, {:?} on the module",
+            CASES.len(),
+            on_interpreter,
+            module
+        );
+    }
+}
+
+/// A receiver too narrow for every row: whole rows are left out (10) on both engines, never half a value.
+#[test]
+fn an_answer_too_wide_for_its_receiver_leaves_whole_rows_out_on_both_engines() {
+    let p = project();
+    let root = p.0.to_string_lossy().into_owned();
+    let (dir, backend) = backend(60);
+    let (on_module, wasm_engine, _) = module_engine(&backend);
+    let c = &CASES[0];
+    for (which, engine, b) in [("interpreter", &InterpreterEngine as &dyn Engine, &backend), ("module", wasm_engine.as_ref(), &on_module)] {
+        let (status, json, _, _, message) = ask(engine, b, &root, c);
+        assert_eq!((status.as_str(), json.as_str()), ("10", r#"{"columns":["channel","revenue"],"rows":[["Web",400.4]]}"#), "{which}");
+        assert_eq!(message, "Rows were left out to fit the answer's 60 bytes. Filter or aggregate the query.", "{which}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
-    println!("T16b: {} calls through SERVICE on the interpreter, each equal to the expected answer; {:?} per call", CASES.len(), took / CASES.len() as u32);
 }

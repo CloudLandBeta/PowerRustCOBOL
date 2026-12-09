@@ -322,7 +322,8 @@ pub const NATIVE_IMPORTS: &[(&str, &[&str])] = &[
     // A60: the Backend's verbs, run by the Backend runner for the call it is answering (`cobolt_runner::backend`).
     (cap::BACKEND, BACKEND_IMPORTS),
     // A62: `COBOL::"INSIGHT-SQL-PARSE"`, run by the Backend runner with `cobolt_insight::service::answer` (`crate::insight`).
-    (cap::INSIGHTS, &[crate::insight::IMPORT]),
+    // A63: the rest of the call, the plan's requests, the rows and the answer (spec 117 T16c).
+    (cap::INSIGHTS, &crate::insight::IMPORTS),
 ];
 
 /// The capabilities that bring `import`, a name in [`NATIVE_IMPORT_MODULE`] (A27): a module that imports it declares at

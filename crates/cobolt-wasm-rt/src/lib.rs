@@ -1039,6 +1039,24 @@ pub extern "C" fn rt_ins_parse(base: u32, query: u32, root: u32, max_rows: u32, 
     ins::parse(base, query, root, max_rows, groups, status, message, statement);
 }
 
+/// `COBOL::"INSIGHT-NEXT-REQUEST" ( request handle )` (ABI A63).
+#[no_mangle]
+pub extern "C" fn rt_ins_next(base: u32, request: u32, handle: u32) {
+    ins::next_request(base, request, handle);
+}
+
+/// `COBOL::"INSIGHT-ROW" ( handle row status )` (ABI A63).
+#[no_mangle]
+pub extern "C" fn rt_ins_row(base: u32, handle: u32, row: u32, status: u32) {
+    ins::row(base, handle, row, status);
+}
+
+/// `COBOL::"INSIGHT-ANSWER" ( status message json length )` (ABI A63).
+#[no_mangle]
+pub extern "C" fn rt_ins_answer(base: u32, status: u32, message: u32, json: u32, length: u32) {
+    ins::answer(base, status, message, json, length);
+}
+
 pub mod ins;
 pub mod pq;
 pub mod ws;

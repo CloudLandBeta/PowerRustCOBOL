@@ -1932,6 +1932,30 @@ impl Lower<'_, '_> {
                 }
                 self.call_rt("rt_ins_parse");
             }
+            // The rest of an INSIGHT-SERVICE call (ABI A63): `INSIGHT-NEXT-REQUEST ( request handle )`, `INSIGHT-ROW ( handle
+            // row status )` and `INSIGHT-ANSWER ( status message json length )`. Too few arguments is a run-time error under
+            // the interpreter: the Build takes the Cargo path, where it reports it.
+            "INSIGHT-NEXT-REQUEST" | "INSIGHT-ROW" | "INSIGHT-ANSWER" => {
+                let (need, routine) = match name {
+                    "INSIGHT-NEXT-REQUEST" => (2, "rt_ins_next"),
+                    "INSIGHT-ROW" => (3, "rt_ins_row"),
+                    _ => (4, "rt_ins_answer"),
+                };
+                if using.len() < need {
+                    return self.err_kind(line, crate::error::ErrorKind::Other, subject.clone(), format!("{subject} needs {need} arguments"));
+                }
+                let mut ops = Vec::with_capacity(need);
+                for (i, a) in using.iter().take(need).enumerate() {
+                    // INSIGHT-ROW reads its handle and row; every other argument is a receiver.
+                    let read = name == "INSIGHT-ROW" && i < 2;
+                    ops.push(if read { self.operand_or_temp(&ex(a))? } else { self.receiver(&ex(a))? });
+                }
+                self.base();
+                for o in ops {
+                    self.i32c(o as i32);
+                }
+                self.call_rt(routine);
+            }
             // `WS-FILE-PATH`: the id is read, the path and the status are written. `WS-FILE-PUBLISH`: the path is read, the
             // id and the status are written.
             _ => {

@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.122 — 2026-12-09
+
+**Feature (spec 117, T16c): a Backend built as a WebAssembly module runs the Visual Insights service's built-ins.** **Why:** a Backend program that calls `COBOL::"INSIGHT-NEXT-REQUEST"`, `"INSIGHT-ROW"` or `"INSIGHT-ANSWER"` was refused by the module generator, so the Build took the slower Cargo path. **What changed:**
+- **The module runs them.** ABI amendment A63 adds three imports to the `insights` capability, and the Backend runner keeps the call's state as the interpreter does.
+- **Same answers.** Every answer equals the interpreter's: the same JSON, the same statuses (00, 10 and 90), and the same messages.
+- **Any width.** The JSON receiver may be any width; one wider than the module's answer area is written in place.
+- **Faster.** In the test, a call takes about 5 ms on the module, against about 10 ms on the interpreter.
+- **Web player fixture.** Its generated test modules are regenerated. They link the runtime and had been stale since 2.1.117.
+
 ## 2.1.121 — 2026-12-09
 
 **Feature (spec 117, T16b): three backend built-ins let a Visual Insights service ask its data programs and answer the page.** **Why:** the service must ask each data source for its part of a statement, collect the rows, and combine them. COBOL should drive each step, and the runtime should do the combining. **What changed** (Backend only, interpreter):

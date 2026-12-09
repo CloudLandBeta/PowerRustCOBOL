@@ -147,6 +147,15 @@ mod imp {
         /// and the statement's (bits 0 to 31) returned, or -1.
         #[allow(clippy::too_many_arguments)]
         pub fn ins_parse(query: u32, query_len: u32, root: u32, root_len: u32, groups: u32, groups_len: u32, max_rows: i64, buf: u32, cap: u32) -> i64;
+        // A Backend module only (ABI A63): the rest of an INSIGHT-SERVICE call, on the run the parse started.
+        /// `INSIGHT-NEXT-REQUEST`: the next `INSIGHT-REQUEST` at `buf` (at most `cap` bytes); its handle in bits 32 to 62
+        /// and its bytes in bits 0 to 31 (handle 0 and no bytes when every source has been asked).
+        pub fn ins_next(buf: u32, cap: u32) -> i64;
+        /// `INSIGHT-ROW`: the `row_len` bytes at `row` for the batch `handle`; 0 taken, 1 refused.
+        pub fn ins_row(handle: i64, row: u32, row_len: u32) -> i32;
+        /// `INSIGHT-ANSWER`: the JSON at `json` (at most `json_cap` bytes) and the message at `msg` (at most `msg_cap`);
+        /// the status (0, 10 or 90) in bits 56 to 62, the message's bytes in bits 32 to 55, the JSON's in bits 0 to 31.
+        pub fn ins_answer(json: u32, json_cap: u32, msg: u32, msg_cap: u32) -> i64;
     }
 }
 
@@ -455,6 +464,35 @@ mod imp {
         all.truncate(cap as usize);
         crate::mem::bytes_mut(buf, all.len() as u32).iter_mut().zip(all.iter()).for_each(|(d, c)| *d = *c);
         ((m as u64) << 32 | s as u64) as i64
+    }
+    std::thread_local! {
+        /// The handle the next `ins_next` answers with (A63), its record being `BUILTIN_ANSWER`.
+        pub static INS_HANDLE: RefCell<u32> = const { RefCell::new(0) };
+        /// What the next `ins_row` answers (A63): 0 taken, 1 refused.
+        pub static INS_ROW: RefCell<i32> = const { RefCell::new(0) };
+        /// What the next `ins_answer` answers (A63): the status, the JSON and the message.
+        pub static INS_RESULT: RefCell<(String, Vec<u8>, Vec<u8>)> = const { RefCell::new((String::new(), Vec::new(), Vec::new())) };
+    }
+    /// `COBOL::"INSIGHT-NEXT-REQUEST"` (A63): recorded as `("ins_next", [], [cap])`; the record is `BUILTIN_ANSWER`.
+    pub unsafe fn ins_next(buf: u32, cap: u32) -> i64 {
+        let n = builtin_call("ins_next", &[], &[cap as i64], buf, cap);
+        let handle = INS_HANDLE.with(|h| *h.borrow());
+        ((u64::from(handle) << 32) | n as u64) as i64
+    }
+    /// `COBOL::"INSIGHT-ROW"` (A63): recorded as `("ins_row", [row], [handle])`; answers `INS_ROW`.
+    pub unsafe fn ins_row(handle: i64, row: u32, row_len: u32) -> i32 {
+        builtin_call("ins_row", &[(row, row_len)], &[handle], 0, 0);
+        INS_ROW.with(|r| *r.borrow())
+    }
+    /// `COBOL::"INSIGHT-ANSWER"` (A63): recorded as `("ins_answer", [], [json_cap, msg_cap])`; answers `INS_RESULT`.
+    pub unsafe fn ins_answer(json: u32, json_cap: u32, msg: u32, msg_cap: u32) -> i64 {
+        builtin_call("ins_answer", &[], &[json_cap as i64, msg_cap as i64], 0, 0);
+        let (status, j, m) = INS_RESULT.with(|r| r.borrow().clone());
+        let (jn, mn) = (j.len().min(json_cap as usize), m.len().min(msg_cap as usize));
+        crate::mem::bytes_mut(json, jn as u32).copy_from_slice(&j[..jn]);
+        crate::mem::bytes_mut(msg, mn as u32).copy_from_slice(&m[..mn]);
+        let code: u64 = status.parse().unwrap_or(90);
+        ((code << 56) | ((mn as u64) << 32) | jn as u64) as i64
     }
 }
 

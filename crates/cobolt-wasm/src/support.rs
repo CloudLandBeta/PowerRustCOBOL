@@ -481,8 +481,8 @@ pub const BACKEND_SIDE_VERBS: &[&str] = &["AUTH-OP", "WS-CANCELLED", "WS-CLAIM",
 pub const BACKEND_SERVED_VERBS: &[&str] = &["WS-CANCELLED", "WS-CLAIM", "WS-EMIT", "WS-FAIL", "WS-FILE-PATH", "WS-FILE-PUBLISH", "WS-PAUSE", "WS-PROGRESS"];
 
 /// The built-ins, other than the verbs, a Backend module serves through a capability of their own: `INSIGHT-SQL-PARSE`
-/// through `insights` (ABI A62, spec 117 T13b).
-pub const BACKEND_SERVED_BUILTINS: &[&str] = &["INSIGHT-SQL-PARSE"];
+/// (ABI A62, spec 117 T13b) and the rest of an INSIGHT-SERVICE call (A63, T16c) through `insights`.
+pub const BACKEND_SERVED_BUILTINS: &[&str] = &["INSIGHT-SQL-PARSE", "INSIGHT-NEXT-REQUEST", "INSIGHT-ROW", "INSIGHT-ANSWER"];
 
 /// Whether a Backend module serves the built-in `name` (as [`BUILTIN_TABLE`] spells it) through the `backend` capability.
 pub fn backend_serves(name: &str) -> bool {
