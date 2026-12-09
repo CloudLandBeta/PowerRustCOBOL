@@ -73,6 +73,7 @@ mod compact_helpers;
 pub mod data_binding;
 pub mod identity;
 pub mod indexed;
+pub mod insights;
 pub mod project;
 pub mod remote_controls;
 pub use indexed::{generate_indexed, generate_indexed_fd, generate_indexed_select};

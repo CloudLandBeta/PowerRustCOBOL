@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.115 — 2026-12-09
+
+**Feature (spec 117, T15): the Visual Insights data contract's copybooks.** **Why:** INSIGHT-SERVICE, the data programs and hand-written data sources all need the same layouts (§7.2). The Build must be able to regenerate them, and a developer must never edit them by hand. **What changed:** `crates/cobolt-codegen/src/insights.rs` generates:
+- `INSIGHT-QUERY.cpy` (contract 2): what a page sends;
+- `INSIGHT-REQUEST.cpy` (contract 1): what INSIGHT-SERVICE hands each data program;
+- `INSIGHT-RESULT.cpy`: what a data program answers.
+
+Each layout follows the spec field for field and carries the generated-code banner. The files belong in `backend/generated/insights/`. An `IN` filter's values go in one `IR-F-VALUE`, separated by tabs, and the copybook says so on that line. All three parse and check clean in WORKING-STORAGE and in LINKAGE.
+
 ## 2.1.114 — 2026-12-09
 
 **Feature (spec 117, T12): Visual Insights cross-filtering and slicers, and the row and column policies INSIGHT-SERVICE adds.** **Why:** a selection in one visual must filter the other visuals on its query, and only those (R18, A17). Every statement a page sends must stay inside the version's query (A14). Row and column security must be added after that check, so no page can leave them out (§10). Values must never be spliced into SQL as text (plan D11). **What changed:** `crates/cobolt-insight`:
