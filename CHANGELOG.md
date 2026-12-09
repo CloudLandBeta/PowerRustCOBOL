@@ -1,6 +1,28 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.109 — 2026-12-09
+
+**Feature (spec 117, T7): published versions of an insight. Each is frozen whole, written read-only with a `SHA256SUMS`, and verified file by file.** **Why:** production serves a version, never the draft (R6). Nothing done after publishing may change what users see, so editing the draft, the model or a data source must leave published versions alone (A6). A modified version must be caught by Check and the backend runner, and must not deploy or load (A8). **What changed:** `crates/cobolt-insight/src/version.rs`:
+- **What a version holds** (spec §9.2): `insights/<id>/versions/vNNNN/` freezes `insight.cins`, `model.csem`, `datasources/*.cdsrc`, `backend/` and `bundle/`.
+- **`version.toml`** records the number, label, notes, author, time, the draft's hash, and the minimum player and backend contract versions.
+- **`SHA256SUMS`** lists every other file as `<sha256>  <path>`, sorted.
+- **Writing is all or nothing:** the version is written to a hidden `.vNNNN.partial` folder, made read-only and renamed, so a failed publish leaves nothing half written.
+- **What is refused:** an existing number (numbers are never reused), and a path that leaves the folder or replaces the version's own records.
+- **`verify`** names the first file that is changed, missing or not listed.
+- **Restore to Production** moves the live pointer in `state.toml` only.
+
+The version layout follows spec §9.2 rather than the plan's earlier wording. `manifest.json` stays the bundle's own (spec §5.1), and the plan records why.
+
+**Tests (real runs on this Mac):** `cargo test -p cobolt-insight version`: 5 passed, on real folders.
+- After v1, editing the draft, the model and a data source changes no byte of v1. v2 carries the edits, and both verify.
+- One flipped byte in `bundle/insight.json` is refused with that file named. A missing file, an added file and a broken `SHA256SUMS` are refused too.
+- Every file is read-only. Publishing v1 again and six bad paths are refused.
+- Restoring v1 changes neither a version folder nor the draft.
+- `SHA256SUMS` matches known SHA-256 values.
+
+The crate builds for `wasm32-unknown-unknown` and with Rust 1.92 for `wasm32`, and clippy is clean.
+
 ## 2.1.108 — 2026-12-09
 
 **Feature (spec 117, T6): an insight's lifecycle and its `state.toml`.** Every transition of spec 117 §8.2 is allowed or refused with its rule, every allowed one is recorded, and a hand edit to the file is detected. **Why:** an insight is Created, Edited, Published, Archived or Removed, and what production serves depends on it. Only the IDE may change that record (§8.2), so the rules must live in one place, and Check must notice when someone edits the file by hand. **What changed:** `crates/cobolt-insight/src/state.rs`:
