@@ -215,8 +215,14 @@ fn timer_and_snackbar_round_trip_their_properties_in_chrome() {
     check(stopped.is_empty(), format!("Timer written Enabled=0: the ticks stop (none in the next 1.3 s, {} seen)", stopped.len()));
 
     // ── Snackbar ────────────────────────────────────────────────────────────────────────────────────────────────────
+    // A notification reaches the page after `Show` by the player's own paint; on a slow runner (macOS, run #73) the second
+    // one was not there yet two frames after the handler ended. Wait for it, up to 10 s; the checks then read it.
+    let toast_shown = |page: &mut cdp::Page, text: &str| {
+        let _ = page.wait_for(&format!("(() => {TOASTS}.some(t => t.text === '{text}'))()"), 10);
+    };
     click(&mut page, "BTN-S1");
     wait(&mut page, "s1");
+    toast_shown(&mut page, "Saved the order");
     let first = page.eval(TOASTS).unwrap();
     let first = first.as_array().cloned().unwrap_or_default();
     check(first.len() == 1, format!("Snackbar written and Show()n: one notification on the page ({})", first.len()));
@@ -228,6 +234,7 @@ fn timer_and_snackbar_round_trip_their_properties_in_chrome() {
 
     click(&mut page, "BTN-S2");
     wait(&mut page, "s2");
+    toast_shown(&mut page, "Second note");
     let both = page.eval(TOASTS).unwrap();
     let both = both.as_array().cloned().unwrap_or_default();
     let second = both.iter().find(|t| t["text"] == "Second note").cloned().unwrap_or_default();
