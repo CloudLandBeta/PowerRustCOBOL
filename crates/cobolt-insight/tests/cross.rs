@@ -1,0 +1,244 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+//
+// Licensed under the Apache License, Version 2.0.
+// See the LICENSE file in the project root for full license information.
+
+//! Spec 117 T12: the statement a visual sends (§7.4), cross-filtering and slicers (§7.5, A17),
+//! and what INSIGHT-SERVICE runs: the check against the frozen query (A14) and the row and
+//! column policies (§10). Values are literals on the tree, never text (plan D11).
+//!
+//! ```text
+//! cargo test -p cobolt-insight cross -- --nocapture
+//! ```
+
+use cobolt_insight::cross::{plan, CrossFilter, Filters, Selection, Slicer};
+use cobolt_insight::fields::{query_fields, Catalog, QueryField};
+use cobolt_insight::model::{ColumnAction, DataSource, Insight, SemanticModel};
+use cobolt_insight::service::{check, run, Identity, Outcome};
+use cobolt_insight::sql::{parse, parse_sent, Literal, Predicate, Sent};
+
+const SAMPLE: &str = include_str!("fixtures/sales-performance-2026.cins");
+
+struct World {
+    sources: Vec<DataSource>,
+    model: SemanticModel,
+    insight: Insight,
+}
+
+fn world() -> World {
+    let sources = [
+        include_str!("fixtures/LEDGER-PG.cdsrc"),
+        include_str!("fixtures/CUSTMAST.cdsrc"),
+        include_str!("fixtures/TARGETS.cdsrc"),
+        include_str!("fixtures/TICKETS.cdsrc"),
+    ]
+    .into_iter()
+    .map(|t| DataSource::from_toml(t).unwrap())
+    .collect();
+    World {
+        sources,
+        model: SemanticModel::from_toml(include_str!("fixtures/sales.csem")).unwrap(),
+        insight: Insight::from_json(SAMPLE).unwrap(),
+    }
+}
+
+fn text(v: &str) -> Literal {
+    Literal::Text(v.into())
+}
+
+const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+fn north_east() -> Identity {
+    Identity { claims: [("regions".to_string(), vec!["North".to_string(), "East".to_string()])].into(), groups: vec![] }
+}
+
+/// A17: brushing Mar–Jun on the line filters every other visual on its query to those months,
+/// leaves the others alone with their reason, and the run statement keeps the region policy.
+#[test]
+fn cross_brushing_mar_jun_reaches_the_same_query_only() {
+    let w = world();
+    let cat = Catalog::new(&w.sources, Some(&w.model)).unwrap();
+    let ins = &w.insight;
+    let fields_of = |id: &str| query_fields(ins.queries.iter().find(|q| q.id == id).unwrap(), &cat).unwrap();
+    let parsed_of = |id: &str| {
+        let q = ins.queries.iter().find(|q| q.id == id).unwrap();
+        parse(&q.text, q.lang.into()).unwrap()
+    };
+
+    let line = &ins.pages[0].visuals[4];
+    let ledger_fields = fields_of(&line.query);
+    let month: &QueryField = ledger_fields.iter().find(|f| f.name == "month").unwrap();
+    let axis: Vec<Literal> = MONTHS.iter().map(|m| text(m)).collect();
+    let brush = Selection::brush(month, &axis, &text("Jun"), &text("Mar")).unwrap();
+    assert_eq!(brush.chip(), "Month = Mar–Jun");
+    let cross = [CrossFilter { visual: line.id.clone(), title: line.title.clone(), query: line.query.clone(), selection: brush }];
+    let filters = Filters { cross: &cross, ..Filters::default() };
+
+    let mut updated = 0;
+    let mut untouched = 0;
+    for v in &ins.pages[0].visuals {
+        let planned = plan(v, &parsed_of(&v.query), &fields_of(&v.query), &filters).unwrap();
+        let sql = planned.sent.to_string();
+        let filtered = sql.contains("month IN ('Mar', 'Apr', 'May', 'Jun')");
+        if v.id == line.id {
+            assert!(!filtered && planned.notes.is_empty(), "the brushed line keeps all its data:\n{sql}");
+        } else if v.query == line.query {
+            assert!(filtered, "{} is on the same query:\n{sql}", v.id);
+            updated += 1;
+        } else {
+            assert!(!filtered, "{} is on another query", v.id);
+            assert_eq!(planned.notes, ["Not cross-filtered by Month = Mar–Jun: “Revenue by month” uses another query"]);
+            untouched += 1;
+        }
+        // Every statement a page sends reads back as the same tree.
+        assert_eq!(parse_sent(&sql, cobolt_insight::sql::Dialect::Sql).unwrap(), planned.sent, "{sql}");
+    }
+    assert_eq!((updated, untouched), (5, 4));
+
+    // The donut's statement, as the page sends it, and as INSIGHT-SERVICE runs it for North and East.
+    let donut = &ins.pages[0].visuals[5];
+    let sent = plan(donut, &parsed_of(&donut.query), &fields_of(&donut.query), &filters).unwrap().sent;
+    assert_eq!(
+        sent.to_string(),
+        "SELECT l.channel, SUM(l.revenue) AS revenue\nFROM ledger AS l\nWHERE l.month IN ('Mar', 'Apr', 'May', 'Jun')\nGROUP BY l.channel\nORDER BY revenue DESC"
+    );
+    let Outcome::Run { statement, notes, restricted } = run(&sent, &parsed_of(&donut.query), &cat, &north_east(), 50_000).unwrap() else {
+        panic!("North and East see rows")
+    };
+    assert_eq!(
+        statement.to_string(),
+        "SELECT l.channel, SUM(l.revenue) AS revenue\nFROM ledger AS l\nJOIN customers ON customers.cust_id = l.cust_id\nWHERE customers.region IN ('North', 'East') AND l.month IN ('Mar', 'Apr', 'May', 'Jun')\nGROUP BY l.channel\nORDER BY revenue DESC\nLIMIT 50000",
+        "the policy's table is joined on the model's keys, and the policy comes first"
+    );
+    assert_eq!(notes, ["added: row-level security (customers.region from claim regions)", "added: LIMIT 50000 (max_rows_per_query)"]);
+    assert!(restricted.is_empty());
+
+    // The column chart reads customers already: the policy uses its alias, no join is added.
+    let col = &ins.pages[1].visuals[0];
+    let sent = plan(col, &parsed_of(&col.query), &fields_of(&col.query), &Filters::default()).unwrap().sent;
+    let Outcome::Run { statement, .. } = run(&sent, &parsed_of(&col.query), &cat, &north_east(), 0).unwrap() else { panic!() };
+    assert_eq!(statement.joins.len(), 3);
+    assert!(statement.to_string().contains("WHERE c.region IN ('North', 'East')"), "{statement}");
+    println!("A17: {updated} visuals on the brushed query re-query with month IN (Mar..Jun), {untouched} on another query keep their data with a reason; the run statement adds the region policy (joining customers when needed)");
+}
+
+#[test]
+fn cross_slicers_where_and_points_become_predicates_on_the_tree() {
+    let w = world();
+    let cat = Catalog::new(&w.sources, Some(&w.model)).unwrap();
+    let ins = &w.insight;
+    let q = &ins.queries[0];
+    let (parsed, fields) = (parse(&q.text, q.lang.into()).unwrap(), query_fields(q, &cat).unwrap());
+    let kpi = &ins.pages[0].visuals[0];
+
+    // A value that is SQL stays one escaped literal.
+    let slicers = [Slicer { field: "channel".into(), label: "Channel".into(), values: vec![text("x' OR '1'='1")] }];
+    let planned = plan(kpi, &parsed, &fields, &Filters { slicers: &slicers, ..Filters::default() }).unwrap();
+    let sql = planned.sent.to_string();
+    assert!(sql.contains("WHERE l.channel = 'x'' OR ''1''=''1'"), "{sql}");
+    let back = parse_sent(&sql, cobolt_insight::sql::Dialect::Sql).unwrap();
+    assert_eq!(back.filter, [Predicate::Eq(cobolt_insight::sql::ColumnRef { qualifier: Some("l".into()), name: "channel".into() }, text("x' OR '1'='1"))]);
+
+    // A KPI has no dimension: one row, no GROUP BY.
+    assert!(!sql.contains("GROUP BY"), "{sql}");
+    assert!(sql.starts_with("SELECT SUM(l.revenue) AS revenue, SUM(t.target) AS target\n"), "{sql}");
+
+    // Points: each value once, as IN; a slicer on a field the query lacks is named, not applied.
+    let channel = fields.iter().find(|f| f.name == "channel").unwrap();
+    let pts = Selection::points(channel, vec![text("Web"), text("Store"), text("Web")]);
+    assert_eq!(pts.chip(), "Channel = Web, Store");
+    let line = &ins.pages[0].visuals[4];
+    let ledger_q = &ins.queries[1];
+    let ledger_fields = query_fields(ledger_q, &cat).unwrap();
+    let cross = [CrossFilter { visual: "v-other".into(), title: "Other".into(), query: line.query.clone(), selection: pts }];
+    let slicers = [Slicer { field: "region".into(), label: "Region".into(), values: vec![text("North")] }];
+    let page: std::collections::BTreeMap<String, String> = [("quarter".to_string(), "Q2".to_string())].into();
+    let planned = plan(line, &parse(&ledger_q.text, ledger_q.lang.into()).unwrap(), &ledger_fields, &Filters { page: Some(&page), slicers: &slicers, cross: &cross }).unwrap();
+    assert_eq!(planned.notes, ["Not filtered by Region: no table in this query has it"]);
+    assert_eq!(
+        planned.sent.to_string(),
+        "SELECT l.month, SUM(l.revenue) AS revenue\nFROM ledger AS l\nWHERE l.quarter = 'Q2' AND l.channel IN ('Web', 'Store')\nGROUP BY l.month"
+    );
+
+    // A visual that cannot send yet says why.
+    let mut empty = kpi.clone();
+    empty.measure = None;
+    assert_eq!(plan(&empty, &parsed, &fields, &Filters::default()).unwrap_err().message, "Needs a measure. Add one in Format → Data, or choose another data source.");
+}
+
+#[test]
+fn cross_policies_fail_closed_and_mask_what_a_group_may_not_see() {
+    let w = world();
+    let cat = Catalog::new(&w.sources, Some(&w.model)).unwrap();
+    let ins = &w.insight;
+    let q = &ins.queries[1];
+    let frozen = parse(&q.text, q.lang.into()).unwrap();
+    let table = &ins.pages[0].visuals[9]; // channel; revenue, margin, orders
+    let sent = plan(table, &frozen, &query_fields(q, &cat).unwrap(), &Filters::default()).unwrap().sent;
+
+    // Leadership's "*" sees every row: no policy predicate, no join.
+    let all = Identity { claims: [("regions".to_string(), vec!["*".to_string()])].into(), groups: vec![] };
+    let Outcome::Run { statement, .. } = run(&sent, &frozen, &cat, &all, 0).unwrap() else { panic!() };
+    assert_eq!(*statement, sent);
+
+    // Without the claim: no rows, and nothing runs.
+    let nobody = Identity::default();
+    assert_eq!(
+        run(&sent, &frozen, &cat, &nobody, 0).unwrap(),
+        Outcome::NoRows { reason: "The identity has no regions claim, so the row policy on customers.region leaves no rows.".into() }
+    );
+
+    // analysts-ne may not see cost and margin: margin is sent as NULL, flagged as hidden.
+    let mut analyst = north_east();
+    analyst.groups = vec!["analysts-ne".into()];
+    let Outcome::Run { statement, notes, restricted } = run(&sent, &frozen, &cat, &analyst, 0).unwrap() else { panic!() };
+    let sql = statement.to_string();
+    assert!(sql.starts_with("SELECT l.channel, SUM(l.revenue) AS revenue, NULL AS margin, SUM(l.orders) AS orders\n"), "{sql}");
+    assert_eq!(restricted, [("margin".to_string(), ColumnAction::Hide)]);
+    assert_eq!(notes.last().map(String::as_str), Some("added: column-level security (margin)"));
+
+    // Nor may the page filter on what the group may not see.
+    let mut filtering: Sent = sent.clone();
+    filtering.filter.push(Predicate::Eq(cobolt_insight::sql::ColumnRef { qualifier: Some("l".into()), name: "cost".into() }, Literal::Number("0".into())));
+    assert_eq!(run(&filtering, &frozen, &cat, &analyst, 0).unwrap_err().message, "cost is restricted for this identity, so the statement cannot filter on it.");
+
+    // A policy on a table the model cannot reach refuses the statement.
+    let mut unreachable = w.model.clone();
+    unreachable.joins.clear();
+    let cat2 = Catalog::new(&w.sources, Some(&unreachable)).unwrap();
+    assert_eq!(
+        run(&sent, &frozen, &cat2, &north_east(), 0).unwrap_err().message,
+        "The row policy on customers cannot be applied: the model joins none of this statement's tables to it."
+    );
+}
+
+/// A14 at the service: a statement outside the version's query is refused (status 90).
+#[test]
+fn cross_the_service_refuses_what_leaves_the_query() {
+    let w = world();
+    let cat = Catalog::new(&w.sources, Some(&w.model)).unwrap();
+    let frozen = parse("SELECT l.month, l.channel, l.revenue FROM ledger AS l WHERE l.channel = 'Web'", cobolt_insight::sql::Dialect::Sql).unwrap();
+    let ok = "SELECT l.month, SUM(l.revenue) AS revenue FROM ledger AS l WHERE l.channel = 'Web' AND l.month IN ('Mar') GROUP BY l.month ORDER BY revenue DESC LIMIT 10";
+    let sent = |t: &str| parse_sent(t, cobolt_insight::sql::Dialect::Sql).unwrap();
+    let checked = check(&sent(ok), &frozen, &cat).unwrap();
+    assert_eq!((checked.items.clone(), checked.extra.clone()), (vec!["month".to_string(), "revenue".to_string()], vec![(1, "month".to_string())]));
+
+    let cases = [
+        ("SELECT l.month FROM ledger AS x WHERE x.channel = 'Web'", "The statement reads ledger AS x; its query reads ledger AS l. Send the query's FROM as it is."),
+        ("SELECT l.month FROM ledger AS l JOIN tickets AS k ON k.cust_id = l.cust_id WHERE l.channel = 'Web'", "The statement's joins are not its query's. Send the query's JOIN clauses as they are."),
+        ("SELECT l.month FROM ledger AS l", "The statement leaves out the query's fixed filter l.channel = 'Web'."),
+        ("SELECT l.cost FROM ledger AS l WHERE l.channel = 'Web'", "l.cost is not a field of the version's query."),
+        ("SELECT l.cust_id FROM ledger AS l WHERE l.channel = 'Web'", "l.cust_id is not a field of the version's query."),
+        ("SELECT AVG(l.revenue) AS revenue FROM ledger AS l WHERE l.channel = 'Web'", "AVG(l.revenue) is not how the model adds up revenue: it uses SUM."),
+        ("SELECT COUNT(l.month) AS n FROM ledger AS l WHERE l.channel = 'Web'", "month is a dimension; the model adds up measures only."),
+        ("SELECT COUNT(*) AS n FROM ledger AS l WHERE l.channel = 'Web'", "COUNT(*) is not a measure of the model. Send a measure of the query."),
+        ("SELECT l.month, SUM(l.revenue) AS revenue FROM ledger AS l WHERE l.channel = 'Web'", "month is listed beside a measure: add it to GROUP BY."),
+        ("SELECT l.month FROM ledger AS l WHERE l.channel = 'Web' AND l.cost = 0", "l.cost is not a field of the version's query."),
+        ("SELECT l.month FROM ledger AS l WHERE l.channel = 'Web' ORDER BY l.orders", "l.orders is not a field of the version's query."),
+    ];
+    for (text, why) in cases {
+        assert_eq!(check(&sent(text), &frozen, &cat).unwrap_err().message, why, "{text}");
+    }
+    println!("A14 at the service: 1 statement inside the query accepted, {} outside it refused with their reason", cases.len());
+}

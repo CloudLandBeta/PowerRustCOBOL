@@ -67,6 +67,9 @@ pub enum SentItem {
     /// A measure: `SUM(l.revenue) AS revenue`. `arg` is `None` for `COUNT(*)`. The name is
     /// required: it is how the page finds the value in the answer.
     Aggregate { agg: Aggregate, arg: Option<ColumnRef>, name: String },
+    /// `NULL AS name`: a field the identity may not see, put in by INSIGHT-SERVICE for a column
+    /// policy (§7.4 step 2, §10). Never read from a page: [`super::parse_sent`] refuses `NULL`.
+    Null { name: String },
 }
 
 /// The five aggregates a model's measure can have (`model::Aggregation`).

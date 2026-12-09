@@ -15,10 +15,11 @@
 //! |---|---|---|
 //! | [`model`] | `.cins`, `.cdsrc` and `.csem` as types, read strictly | T4, T5 |
 //! | [`state`] | `state.toml` and the lifecycle of §8.2: every transition, allowed or refused with its rule | T6 |
-//! | [`version`] | version folders, `manifest.json`, `SHA256SUMS` and their verification | T7 |
+//! | [`version`] | version folders, `version.toml`, `SHA256SUMS` and their verification | T7 |
 //! | [`sql`] | the query grammar of §7.4, in SQL and PartiQL | T2, T9, T10 |
 //! | [`fields`] | a query's fields over the logical tables, the default query, rebinding | T11 |
-//! | [`cross`] | cross-filter and slicer predicates, and the row policy | T12 |
+//! | [`cross`] | the statement a visual sends, with its cross-filters, slicers and `where` filters | T12 |
+//! | [`service`] | what INSIGHT-SERVICE runs: the check against the frozen query, then the row and column policies | T12 |
 //! | [`validate`] | the checks of Open, Check and Publish, with the path of each problem | T11 |
 //! | [`contrast`] | theme colors and automatic contrast | T23 |
 
@@ -26,6 +27,7 @@ pub mod contrast;
 pub mod cross;
 pub mod fields;
 pub mod model;
+pub mod service;
 pub mod sql;
 pub mod state;
 pub mod validate;

@@ -1,6 +1,20 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.114 — 2026-12-09
+
+**Feature (spec 117, T12): Visual Insights cross-filtering and slicers, and the row and column policies INSIGHT-SERVICE adds.** **Why:** a selection in one visual must filter the other visuals on its query, and only those (R18, A17). Every statement a page sends must stay inside the version's query (A14). Row and column security must be added after that check, so no page can leave them out (§10). Values must never be spliced into SQL as text (plan D11). **What changed:** `crates/cobolt-insight`:
+- **`cross::plan`** builds the statement a visual sends as a tree: its dimensions, the model's aggregate of each measure, the query's tables and fixed filter, then the page and visual `where`, the slicers and the selections, then GROUP BY, ORDER BY and LIMIT.
+  - A click, a shift-click or a brush becomes `=` or `IN` on the visuals of the same query; the selecting visual keeps its data.
+  - What does not apply is named for the Query tab, for example *Not cross-filtered by Month = Mar–Jun: “Revenue by month” uses another query*.
+- **`service::check`** refuses a statement that leaves its query: other tables or joins, a dropped fixed filter, a column that is not a field of the query, an aggregate that is not the model's, or a plain column missing from GROUP BY.
+- **`service::secure`** adds the identity's policies:
+  - a row policy becomes the first predicate, joining its table on the model's joins when the statement does not read it;
+  - a field a group may not see is sent back as `NULL AS name`;
+  - every statement is capped at `max_rows_per_query`.
+  It fails closed: no claim means no rows, and a policy it cannot apply, or a filter on a denied field, refuses the statement.
+- **A value such as `x' OR '1'='1`** is always one escaped literal.
+
 ## 2.1.113 — 2026-12-09
 
 **Feature (spec 117, T11): the fields of a Visual Insights query, the default query of a data source, rebinding a visual to another query, and validating an insight by path.** **Why:** a visual's slot pickers and field chips must list exactly the fields of its query (A16). A new visual reads the first available source's default query (R16). Changing a visual's data source or query must keep every slot whose field still exists and never leave it in an error (A15). Open, Check and Publish must name each problem by its path in the insight file (§7.4). **What changed:** `crates/cobolt-insight`:

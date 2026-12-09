@@ -110,6 +110,7 @@ impl Display for SentItem {
                 }
                 write!(f, ") AS {}", quote_name(name))
             }
+            SentItem::Null { name } => write!(f, "NULL AS {}", quote_name(name)),
         }
     }
 }
