@@ -404,6 +404,8 @@ case $INSTALL_DIR in *[!A-Za-z0-9._/+-]*) die_usage "$(fmt "$M_e_path" "$INSTALL
 INSTALL_DIR=${INSTALL_DIR%/}
 [ -n "$SERVER_NAME" ] || die_usage "$(fmt "$M_e_server" "--server-name")"
 case $SERVER_NAME in *[!A-Za-z0-9._*\ -]*) die_usage "$(fmt "$M_e_name" "$SERVER_NAME")" ;; esac
+# A browser names the site in lowercase, whatever was typed: the page, backend.toml and nginx say it the same way.
+SERVER_NAME=$(printf '%s' "$SERVER_NAME" | tr 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' 'abcdefghijklmnopqrstuvwxyz')
 # The page reaches the server by the first name (spec 119): a real name or address, never a wildcard.
 PAGE_HOST=${SERVER_NAME%% *}
 if [ "$HAS_BACKEND" = 1 ]; then
@@ -868,6 +870,21 @@ mod tests {
         assert_eq!(std::fs::read(pkg.join("web").join("app.wasm")).unwrap(), binary, "a binary file is not edited");
         // The site the script writes for nginx gets the name in its security header too.
         assert!(text.contains("sed -e \"s|$(esc_re \"$PLACEHOLDER\")|$PAGE_HOST|g\""), "the nginx site is named too");
+    }
+
+    /// 2.1.95: a browser sends the site's name in lowercase, so the name typed is written in lowercase in the page, in
+    /// `backend.toml` and in the nginx site: `MacBook-Pro.local` installs as `macbook-pro.local`.
+    #[cfg(unix)]
+    #[test]
+    fn the_server_name_is_written_in_lowercase() {
+        let text = sample(TargetOs::MacOs, Lang::En, true, true).script();
+        let line = text.lines().find(|l| l.starts_with("SERVER_NAME=$(printf")).expect("the name is lowercased");
+        let (check, lower, page) = (text.find("die_usage \"$(fmt \"$M_e_name\"").unwrap(), text.find(line).unwrap(), text.find("PAGE_HOST=${SERVER_NAME%% *}").unwrap());
+        assert!(check < lower && lower < page, "lowercased after the check and before the page host is taken");
+        for (typed, written) in [("MacBook-Pro.local", "macbook-pro.local"), ("APP.Example.COM www.Example.com", "app.example.com www.example.com"), ("10.0.0.7", "10.0.0.7")] {
+            let out = std::process::Command::new("bash").arg("-c").arg(format!("SERVER_NAME='{typed}'\n{line}\nprintf '%s' \"$SERVER_NAME\"")).output().unwrap();
+            assert_eq!(String::from_utf8_lossy(&out.stdout), written, "{typed}");
+        }
     }
 
     /// The part of the script that decides which folder nginx already reads sites from, run on the layouts of the systems.

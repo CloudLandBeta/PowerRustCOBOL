@@ -264,6 +264,8 @@ if (-not [System.IO.Path]::IsPathRooted($InstallDir) -or $InstallDir -match '[\x
 $InstallDir = (Abs-Path $InstallDir).TrimEnd('\')
 if (-not $ServerName) { Die-Usage (Msg 'e_server' @('-ServerName')) }
 if ($ServerName -notmatch '^[A-Za-z0-9._* -]+$') { Die-Usage (Msg 'e_name' @($ServerName)) }
+# A browser names the site in lowercase, whatever was typed: the page, backend.toml and nginx say it the same way.
+$ServerName = $ServerName.ToLowerInvariant()
 # The page reaches the server by the first name (spec 119): a real name or address, never a wildcard.
 $PageHost = ($ServerName.Trim() -split ' ')[0]
 if ($HasBackend -and ($PageHost -eq '_' -or $PageHost.Contains('*'))) { Die-Usage (Msg 'e_host' @($PageHost)) }
@@ -694,5 +696,8 @@ mod tests {
         }
         let (ask, check) = (t.find("Ask (Msg 'q_server')").unwrap(), t.find("Msg 'e_server'").unwrap());
         assert!(ask < check, "the question comes before the unattended check");
+        // 2.1.95: the name is written in lowercase, as a browser sends it, before the page's host is taken from it.
+        let (lower, page) = (t.find("$ServerName = $ServerName.ToLowerInvariant()").expect("the name is lowercased"), t.find("$PageHost = ").unwrap());
+        assert!(t.find("Msg 'e_name'").unwrap() < lower && lower < page, "lowercased after the check and before the page host");
     }
 }

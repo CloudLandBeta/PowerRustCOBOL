@@ -151,7 +151,7 @@ pub enum Credentials {
 pub fn cors_headers(origin: Option<&str>, allowed: &[String], any_origin: bool, c: Credentials) -> Vec<(&'static str, String)> {
     let vary = ("vary", "Origin".to_owned());
     let Some(o) = origin.filter(|o| *o != "null" && *o != "*") else { return vec![vary] };
-    let listed = allowed.iter().any(|a| a == o);
+    let listed = allowed.iter().any(|a| a.eq_ignore_ascii_case(o));
     match c {
         Credentials::Yes if listed => vec![("access-control-allow-origin", o.to_owned()), ("access-control-allow-credentials", "true".to_owned()), vary],
         Credentials::No if listed || any_origin => vec![("access-control-allow-origin", o.to_owned()), vary],
@@ -265,6 +265,10 @@ mod tests {
             assert!(h.contains(&("vary", "Origin".to_string())));
         }
         assert!(!format!("{h:?}").contains('*'));
+        // 2.1.95: a host names the same site in any case; the origin the browser sent is the one echoed.
+        let mixed = vec!["https://MacBook-Pro.local".to_string()];
+        let h = cors_headers(Some("https://macbook-pro.local"), &mixed, false, Credentials::Yes);
+        assert!(h.contains(&("access-control-allow-origin", "https://macbook-pro.local".to_string())), "{h:?}");
     }
 
     /// WASM-013 T10: under `any_origin` a credentialed answer echoes nothing and carries no `Allow-Credentials`; a plain

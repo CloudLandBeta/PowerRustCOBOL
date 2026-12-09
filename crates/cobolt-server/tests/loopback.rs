@@ -344,6 +344,8 @@ async fn a_foreign_origin_is_refused_and_plain_ws_is_loopback_only() {
         assert!(r.err().unwrap().contains("403"), "refused with 403");
     }
     assert!(Raw::connect(&rig, Some(ORIGIN)).await.is_ok());
+    // 2.1.95: a browser sends the host in lowercase whatever backend.toml says; the same origin in another case connects.
+    assert!(Raw::connect(&rig, Some(&ORIGIN.to_ascii_uppercase())).await.is_ok(), "an origin differing only in case is the same origin");
     assert_eq!(rig.server.stats().refused_origin.load(std::sync::atomic::Ordering::SeqCst), 5);
 
     // ws:// to a non-loopback address: the configuration is refused.

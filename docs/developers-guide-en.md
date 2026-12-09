@@ -19957,7 +19957,8 @@ at a time, with the default in brackets (Enter keeps it):
 3. the server's **name or IP address** — what people type to open the site, without
    `http://` — suggesting this computer's own name. Several names, separated by spaces, are
    accepted; with a Backend the first is the one the page uses, so it must be a name or an
-   IPv4 address, not `_` or a name with `*`;
+   IPv4 address, not `_` or a name with `*`. The name is written in lowercase, as a browser
+   sends it: `MacBook-Pro.local` is installed as `macbook-pro.local`;
 4. when the application has a Backend, the certificate for that name and its private key
    (PEM files);
 5. each secret the Backend reads, typed **without being shown** (skipped on an update that
@@ -20636,7 +20637,8 @@ limits. **A secret is written `env:NAME` or `file:PATH`, never by value** — a 
 refuses a literal secret — and the Backend refuses to start on any setting named `unsafe_…`.
 Plain `ws://` is served on a loopback address only, in every mode: on a network address give
 `backend.toml` a `[tls]` section, or put a reverse proxy that terminates TLS in front and listen
-on loopback. Name the frontend's origins (`[server] allowed_origins`) and the identity provider
+on loopback. Name the frontend's origins (`[server] allowed_origins`; compared without regard to
+case, since a browser sends the host in lowercase) and the identity provider
 (`[auth] issuer`, `audiences`, or `[identity]`) before a release. A new project's `backend.toml`
 has each of these settings as a commented line in its own place (`allowed_origins` under the
 one `[server]`, `[auth]` with its keys on their own lines), so removing the `#` is enough: a

@@ -694,12 +694,14 @@ async fn download(State(c): State<ConnCtx>, method: Method, Path(token): Path<St
     res
 }
 
+/// A browser sends the host of its `Origin` in lowercase whatever the address bar was typed with, and a host names
+/// the same machine in any case: `https://MacBook-Pro.local` in `allowed_origins` admits `https://macbook-pro.local`.
 pub(crate) fn origin_allowed(cfg: &Resolved, origin: Option<&str>) -> bool {
     if cfg.allow_any_origin {
         return true;
     }
     match origin {
-        Some(o) => cfg.allowed_origins.iter().any(|a| a == o),
+        Some(o) => cfg.allowed_origins.iter().any(|a| a.eq_ignore_ascii_case(o)),
         None => cfg.allow_missing_origin,
     }
 }
