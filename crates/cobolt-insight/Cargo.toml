@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+#
+# Licensed under the Apache License, Version 2.0.
+# See the LICENSE file in the project root for full license information.
+
+[package]
+name         = "cobolt-insight"
+description  = "Visual Insights (spec 117): the model, lifecycle and queries of an insight, shared by the IDE, the generated Backend and the browser player"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+publish      = false
+
+# Pure Rust with no dependencies so far: it is built for the desktop and for
+# `wasm32-unknown-unknown` (the player, spec 117 divergence 1), and it knows
+# nothing of egui, files, sockets or the runtime. Until T19 and T26 nothing in the
+# product links it; only its own tests do.
+[dependencies]
+
+# Spike B (T2) only: the runtime's PartiQL parser, to measure what it accepts
+# against this grammar. Native tests only; the crate itself never links the runtime.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+cobolt-runtime = { path = "../cobolt-runtime" }

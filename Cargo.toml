@@ -48,6 +48,7 @@ members = [
     "crates/cobolt-abi-host", # DESKTOP-WASM-001 — the ABI host the player and the runner share: Host, the form tree, the methods
     "crates/cobolt-web-bundle", # the Web bundle assembler: host page, loader, headers, CSP, SRI, dev server (2.x.x)
     "crates/cobolt-web-tests",  # WASM-015 D4 — shared helpers and fixtures for the web runners (publish = false)
+    "crates/cobolt-insight",    # spec 117 — Visual Insights: the model, lifecycle and queries (pure Rust, native + wasm32)
 ]
 # The prebuilt browser player is its own Cargo workspace (wasm-bindgen pinned to the installed CLI,
 # a nightly confined to its build, its own lock file): see crates/cobolt-web-player/Cargo.toml.

@@ -2425,6 +2425,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "cobolt-insight"
+version = "0.2.0"
+dependencies = [
+ "cobolt-runtime",
+]
+
+[[package]]
 name = "cobolt-kb"
 version = "0.2.0"
 dependencies = [
