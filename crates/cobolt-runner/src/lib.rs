@@ -190,6 +190,8 @@ pub const PROVIDED_IMPORTS: &[(u32, &str, &str)] = &[
     (1, NATIVE_IMPORT_MODULE, "ws_claim"),
     (1, NATIVE_IMPORT_MODULE, "ws_file_path"),
     (1, NATIVE_IMPORT_MODULE, "ws_file_publish"),
+    // A62: `COBOL::"INSIGHT-SQL-PARSE"` (spec 117 T13b).
+    (1, NATIVE_IMPORT_MODULE, "ins_parse"),
 ];
 
 /// `pr_run`'s answers (the generator's `ret`): the run finished, or `STOP RUN`.
@@ -1194,6 +1196,30 @@ pub fn linker_for(engine: &Engine, abi: u32, imports: &[(String, String)]) -> Re
                         let (text, status) = caller.data().verbs.publish(&path);
                         file_answer(&mut caller, buf, cap, text, status)
                     })
+                    .map_err(fail)?;
+            }
+            // A62: the answer of `cobolt_insight::service::answer`, the interpreter's own, with the claims of the call being served.
+            (NATIVE_IMPORT_MODULE, "ins_parse") => {
+                linker
+                    .func_wrap(
+                        NATIVE_IMPORT_MODULE,
+                        "ins_parse",
+                        |mut caller: Caller<'_, State>, q: i32, q_len: i32, root: i32, root_len: i32, groups: i32, groups_len: i32, max_rows: i64, buf: i32, cap: i32| -> i64 {
+                            let Some(record) = read_mem(&mut caller, q, q_len) else { return cobolt_wasm_abi::insight::FAILED };
+                            let root = text_at(&mut caller, root, root_len);
+                            let groups = text_at(&mut caller, groups, groups_len);
+                            let a = {
+                                let verbs = &caller.data().verbs;
+                                let claim = |name: &str| verbs.claim(name);
+                                cobolt_insight::service::answer(std::path::Path::new(root.trim()), &record, &claim, groups.trim(), max_rows.max(0) as u64)
+                            };
+                            let (bytes, answer) = cobolt_wasm_abi::insight::encode(a.status, &a.statement, &a.message, cap.max(0) as usize);
+                            match write_mem(&mut caller, buf, &bytes) {
+                                Some(()) => answer,
+                                None => cobolt_wasm_abi::insight::FAILED,
+                            }
+                        },
+                    )
                     .map_err(fail)?;
             }
             // `missing_imports` let only the rows of PROVIDED_IMPORTS through.

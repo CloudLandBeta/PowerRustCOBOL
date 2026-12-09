@@ -477,9 +477,13 @@ pub const BACKEND_SIDE_VERBS: &[&str] = &["AUTH-OP", "WS-CANCELLED", "WS-CLAIM",
 /// The eight of [`BACKEND_SIDE_VERBS`] a Backend module serves: each is one import of the `backend` capability (ABI A60).
 pub const BACKEND_SERVED_VERBS: &[&str] = &["WS-CANCELLED", "WS-CLAIM", "WS-EMIT", "WS-FAIL", "WS-FILE-PATH", "WS-FILE-PUBLISH", "WS-PAUSE", "WS-PROGRESS"];
 
+/// The built-ins, other than the verbs, a Backend module serves through a capability of their own: `INSIGHT-SQL-PARSE`
+/// through `insights` (ABI A62, spec 117 T13b).
+pub const BACKEND_SERVED_BUILTINS: &[&str] = &["INSIGHT-SQL-PARSE"];
+
 /// Whether a Backend module serves the built-in `name` (as [`BUILTIN_TABLE`] spells it) through the `backend` capability.
 pub fn backend_serves(name: &str) -> bool {
-    BACKEND_SERVED_VERBS.iter().any(|v| v.eq_ignore_ascii_case(name))
+    BACKEND_SERVED_VERBS.iter().chain(BACKEND_SERVED_BUILTINS).any(|v| v.eq_ignore_ascii_case(name))
 }
 
 /// The verbs a page calls to talk to a Backend. In a Backend program they have no page to act on: the interpreter
@@ -489,8 +493,6 @@ pub const CLIENT_SIDE_VERBS: &[&str] = &["WS-DOWNLOAD", "WS-LAST-ERROR", "WS-SHO
 
 /// Why a Backend module refuses `AUTH-OP`.
 pub const B_IDENTITY: &str = "an identity operation runs in an identity program, which a Backend module does not hold in its first release (spec 114 D8), so the Build takes the Cargo path for this program";
-/// Why a Backend module refuses `INSIGHT-SQL-PARSE` until the runner serves it (spec 117 T13).
-pub const B_INSIGHT: &str = "INSIGHT-SQL-PARSE is answered by the interpreter's backend; a Backend module does not hold it yet (spec 117 T13), so the Build takes the Cargo path for this program";
 /// Why a Backend module refuses a verb of [`CLIENT_SIDE_VERBS`].
 pub const B_CLIENT_SIDE: &str = "this is a verb a page calls to talk to a Backend; a Backend program has no page, so it takes the Cargo path, which answers it as the interpreter does (spec 114 C1)";
 /// Why a Backend module refuses `CALL … WITH WEBSOCKET LINKAGE`.
@@ -503,9 +505,6 @@ pub fn backend_builtin_refusal(name: &str) -> Option<&'static str> {
     let n = name.to_ascii_uppercase();
     if n == "AUTH-OP" {
         return Some(B_IDENTITY);
-    }
-    if n == "INSIGHT-SQL-PARSE" {
-        return Some(B_INSIGHT);
     }
     // The eight others are served by the runner's `backend` capability (ABI A60, spec 114 M5): a module holds them.
     CLIENT_SIDE_VERBS.contains(&n.as_str()).then_some(B_CLIENT_SIDE)

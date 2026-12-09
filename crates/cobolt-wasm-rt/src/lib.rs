@@ -1032,5 +1032,13 @@ pub extern "C" fn rt_ws_file_publish(base: u32, path: u32, id: u32, status: u32)
     ws::file_publish(base, path, id, status);
 }
 
+/// `COBOL::"INSIGHT-SQL-PARSE" ( query root max-rows groups-claims status message statement )` (A62).
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn rt_ins_parse(base: u32, query: u32, root: u32, max_rows: u32, groups: u32, status: u32, message: u32, statement: u32) {
+    ins::parse(base, query, root, max_rows, groups, status, message, statement);
+}
+
+pub mod ins;
 pub mod pq;
 pub mod ws;

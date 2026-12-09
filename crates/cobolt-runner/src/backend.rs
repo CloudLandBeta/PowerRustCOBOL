@@ -39,6 +39,7 @@ use crate::{check_with, files, linker_for, sql, Lang, Msg, Pins, State};
 pub fn backend_capabilities() -> Vec<&'static str> {
     let mut list = crate::headless_capabilities();
     list.push(cobolt_wasm_abi::codes::cap::BACKEND);
+    list.push(cobolt_wasm_abi::codes::cap::INSIGHTS);
     list
 }
 

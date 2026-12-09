@@ -237,6 +237,9 @@ pub mod cap {
     /// `"WS-EMIT"`, `"WS-CLAIM"`, `"WS-FILE-PATH"` and `"WS-FILE-PUBLISH"` (A60). Only a Backend runner provides it: a Web
     /// page, a Desktop window or an identity program has no call to answer.
     pub const BACKEND: &str = "backend";
+    /// `COBOL::"INSIGHT-SQL-PARSE"`: a Visual Insights statement checked against its version's query and given the
+    /// caller's policies (spec 117 §7.4, A62). Only a Backend runner provides it, as it provides [`BACKEND`].
+    pub const INSIGHTS: &str = "insights";
 
     /// Every capability, in the order of the table in ABI v1 §12 (A27). Only the native runner provides
     /// them: everything a page offers is ABI v1 §3, so the Web bundler refuses a module that requires one.
@@ -267,6 +270,7 @@ pub mod cap {
         LAYOUTS,
         VIEWER,
         BACKEND,
+        INSIGHTS,
     ];
 
     /// What the shipped Backend runner provides (spec 114): the capabilities a program with no window can use, with
@@ -287,6 +291,7 @@ pub mod cap {
         PARTIQL_FILES,
         SQL,
         BACKEND,
+        INSIGHTS,
     ];
 }
 
@@ -316,6 +321,8 @@ pub const NATIVE_IMPORTS: &[(&str, &[&str])] = &[
     (cap::PARTIQL_FILES, &["pq_file"]),
     // A60: the Backend's verbs, run by the Backend runner for the call it is answering (`cobolt_runner::backend`).
     (cap::BACKEND, BACKEND_IMPORTS),
+    // A62: `COBOL::"INSIGHT-SQL-PARSE"`, run by the Backend runner with `cobolt_insight::service::answer` (`crate::insight`).
+    (cap::INSIGHTS, &[crate::insight::IMPORT]),
 ];
 
 /// The capabilities that bring `import`, a name in [`NATIVE_IMPORT_MODULE`] (A27): a module that imports it declares at

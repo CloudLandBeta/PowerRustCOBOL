@@ -9,8 +9,9 @@
 //! row policy and the row cap; one outside it is refused with status 90 and its reason; a caller
 //! without the policy's claim gets status 20 and no statement.
 //!
-//! The interpreter's engine runs it (T13a). A Backend module refuses the program by name until the
-//! runner serves the built-in (T13b), so the Build takes the Cargo path for it.
+//! The interpreter's engine runs it from the sources (T13a); the Backend runner's engine runs the module the
+//! generator made of the same sources, through the `insights` capability (ABI A62, T13b). Both call
+//! `cobolt_insight::service::answer`, and every case must give both the same three receivers.
 //!
 //! ```text
 //! cargo test -p cobolt-backend-runner --test insight_sql_parse -- --nocapture
@@ -27,6 +28,8 @@ use cobolt_server::backend::Backend;
 use cobolt_server::engine::{Engine, ExecOptions};
 use cobolt_server::exec::InterpreterEngine;
 use cobolt_server::testkit::backend_dir;
+use cobolt_backend_runner::payload::{self, Package};
+use cobolt_program_package::backend::BackendContainer;
 use cobolt_wasm::{compile_backend, BackendProgram, Options};
 
 const EXPORTS: &str = r#"
@@ -196,24 +199,54 @@ fn answer(engine: &dyn Engine, backend: &Backend, root: &str, c: &Case) -> (Stri
     (field("STATUS-OUT"), field("MESSAGE-OUT"), field("STATEMENT"))
 }
 
+/// The Backend the runner serves from the module, as a Build puts the programs in a copy of the runner (verbs.rs's way).
+fn module_engine(source: &Backend) -> (Backend, Arc<dyn Engine>, Vec<String>) {
+    let programs: Vec<_> = source.programs().collect();
+    let list: Vec<BackendProgram<'_>> = programs.iter().map(|p| BackendProgram { name: p.sig.name.clone(), program: p.program.as_ref().unwrap() }).collect();
+    let built = compile_backend(&list, &Options { native: true, ..Options::default() }).unwrap_or_else(|e| panic!("the generator refused the Backend: {e}"));
+    let caps: Vec<String> = built.manifest["capabilities"].as_array().map(|a| a.iter().filter_map(|c| c.as_str().map(String::from)).collect()).unwrap_or_default();
+    let container = BackendContainer {
+        state: "per-call".into(),
+        interface: source.interface.to_json().into_bytes(),
+        exports: serde_json::to_vec(&source.export_entries()).unwrap(),
+        history: b"[]".to_vec(),
+        slots: b"[]".to_vec(),
+        module: built.wasm,
+        name: "insight".to_string(),
+    };
+    let loaded = payload::load(Package { container, code: None }, &cobolt_backend_runner::provided()).unwrap_or_else(|e| panic!("the runner refuses the Backend: {e:?}"));
+    (loaded.backend, loaded.engine.expect("the runner's engine"), caps)
+}
+
 #[test]
-fn insight_sql_parse_answers_a_backend_call_with_the_callers_policies() {
+fn insight_sql_parse_answers_the_same_on_the_interpreter_and_on_the_module() {
     let p = project();
     let root = p.0.to_string_lossy().into_owned();
     let dir = backend_dir("insight-sql-parse", EXPORTS, &[("asker.cbl", ASKER)]);
     let backend = Backend::load(&dir).unwrap_or_else(|e| panic!("the Backend does not load: {e:#?}"));
-    let started = Instant::now();
+    let (on_module, wasm_engine, caps) = module_engine(&backend);
+    assert_eq!(wasm_engine.name(), "wasm");
+    assert!(caps.iter().any(|c| c == "insights") && !caps.iter().any(|c| c == "backend"), "the module requires insights and nothing it does not call: {caps:?}");
+    let (mut interp, mut module) = (Duration::ZERO, Duration::ZERO);
     for c in CASES {
-        let got = answer(&InterpreterEngine, &backend, &root, c);
-        assert_eq!(got, (c.status.to_string(), c.message.to_string(), c.statement.to_string()), "{}", c.name);
+        let want = (c.status.to_string(), c.message.to_string(), c.statement.to_string());
+        let t = Instant::now();
+        let a = answer(&InterpreterEngine, &backend, &root, c);
+        interp += t.elapsed();
+        let t = Instant::now();
+        let b = answer(wasm_engine.as_ref(), &on_module, &root, c);
+        module += t.elapsed();
+        assert_eq!(a, want, "interpreter, {}", c.name);
+        assert_eq!(b, want, "module, {}", c.name);
     }
-    let per_call = started.elapsed() / CASES.len() as u32;
-
-    // T13a: a Backend module does not hold the built-in yet, and says so by name.
-    let programs: Vec<_> = backend.programs().collect();
-    let list: Vec<BackendProgram<'_>> = programs.iter().map(|p| BackendProgram { name: p.sig.name.clone(), program: p.program.as_ref().unwrap() }).collect();
-    let refused = compile_backend(&list, &Options { native: true, ..Options::default() }).err().expect("a module refuses the program until T13b");
-    assert!(refused.to_string().contains("INSIGHT-SQL-PARSE"), "{refused}");
     let _ = std::fs::remove_dir_all(&dir);
-    println!("T13 interpreter: {} cases of {} equal to the expected answer, {per_call:?} per call", CASES.len(), CASES.len());
+    let n = CASES.len() as u32;
+    println!(
+        "T13: {} cases, the interpreter and the module {} of {} equal to the expected answer; per call {:?} on the interpreter, {:?} on the module",
+        CASES.len(),
+        CASES.len(),
+        CASES.len(),
+        interp / n,
+        module / n
+    );
 }

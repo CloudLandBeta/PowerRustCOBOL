@@ -1912,6 +1912,26 @@ impl Lower<'_, '_> {
                 self.i32c(value as i32);
                 self.call_rt("rt_ws_claim");
             }
+            // `INSIGHT-SQL-PARSE` (ABI A62): the group, the root, the row cap and the groups claims are read; the status, the
+            // message and the statement are written. Fewer than seven arguments is a run-time error under the interpreter: the
+            // Build takes the Cargo path, where it reports it.
+            "INSIGHT-SQL-PARSE" => {
+                if using.len() < 7 {
+                    return self.err_kind(line, crate::error::ErrorKind::Other, subject.clone(), format!("{subject} needs seven arguments"));
+                }
+                let query = self.operand_or_temp(&ex(&using[0]))?;
+                let root = self.operand_or_temp(&ex(&using[1]))?;
+                let rows = self.operand_or_temp(&ex(&using[2]))?;
+                let groups = self.operand_or_temp(&ex(&using[3]))?;
+                let status = self.receiver(&ex(&using[4]))?;
+                let message = self.receiver(&ex(&using[5]))?;
+                let statement = self.receiver(&ex(&using[6]))?;
+                self.base();
+                for o in [query, root, rows, groups, status, message, statement] {
+                    self.i32c(o as i32);
+                }
+                self.call_rt("rt_ins_parse");
+            }
             // `WS-FILE-PATH`: the id is read, the path and the status are written. `WS-FILE-PUBLISH`: the path is read, the
             // id and the status are written.
             _ => {

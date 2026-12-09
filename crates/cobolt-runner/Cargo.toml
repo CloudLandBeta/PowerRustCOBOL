@@ -90,6 +90,8 @@ cobolt-graphics  = { path = "../cobolt-graphics", optional = true }
 cobolt-ast       = { path = "../cobolt-ast" }
 # The rules of the Backend's verbs (spec 114 T36): the limits, clamps and words the interpreter applies too.
 cobolt-wire      = { path = "../cobolt-wire" }
+# `COBOL::"INSIGHT-SQL-PARSE"` in a Backend module (ABI A62, spec 117 T13b): the interpreter's own answer.
+cobolt-insight   = { path = "../cobolt-insight" }
 
 [dev-dependencies]
 # The graphics pump's tests open a form's tree directly (`host::testing`).

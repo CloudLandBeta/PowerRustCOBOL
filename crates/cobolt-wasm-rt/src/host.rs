@@ -141,6 +141,12 @@ mod imp {
         pub fn ws_file_path(id: u32, id_len: u32, buf: u32, cap: u32) -> i64;
         /// `WS-FILE-PUBLISH`: the id of the file at the path (`path_len` bytes at `path`), then the status word, as above.
         pub fn ws_file_publish(path: u32, path_len: u32, buf: u32, cap: u32) -> i64;
+        // A Backend module only (ABI A62): `COBOL::"INSIGHT-SQL-PARSE"`, run by the Backend runner.
+        /// The `query_len` bytes of `INSIGHT-QUERY` at `query`, the root and the groups claims, and the row cap; the status,
+        /// the statement and the message are written at `buf` (at most `cap` bytes), and the message's length (bits 32 to 62)
+        /// and the statement's (bits 0 to 31) returned, or -1.
+        #[allow(clippy::too_many_arguments)]
+        pub fn ins_parse(query: u32, query_len: u32, root: u32, root_len: u32, groups: u32, groups_len: u32, max_rows: i64, buf: u32, cap: u32) -> i64;
     }
 }
 
@@ -428,6 +434,27 @@ mod imp {
     }
     pub unsafe fn ws_file_publish(path: u32, path_len: u32, buf: u32, cap: u32) -> i64 {
         ws_pair("ws_file_publish", path, path_len, buf, cap)
+    }
+    std::thread_local! {
+        /// What the next `ins_parse` writes (A62): the status, the statement and the message.
+        pub static INS_ANSWER: RefCell<(Vec<u8>, Vec<u8>, Vec<u8>)> = const { RefCell::new((Vec::new(), Vec::new(), Vec::new())) };
+    }
+    /// `COBOL::"INSIGHT-SQL-PARSE"` (A62): recorded with the built-ins' imports, as `("ins_parse", [query, root, groups],
+    /// [max_rows, cap])`; the answer is `INS_ANSWER`, laid out as the runner lays it out.
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn ins_parse(query: u32, query_len: u32, root: u32, root_len: u32, groups: u32, groups_len: u32, max_rows: i64, buf: u32, cap: u32) -> i64 {
+        builtin_call("ins_parse", &[(query, query_len), (root, root_len), (groups, groups_len)], &[max_rows, cap as i64], 0, 0);
+        let (status, stmt, msg) = INS_ANSWER.with(|a| a.borrow().clone());
+        let room = (cap as usize).saturating_sub(2);
+        let s = stmt.len().min(room);
+        let m = msg.len().min(room - s);
+        let mut all = status.clone();
+        all.resize(2, b' ');
+        all.extend_from_slice(&stmt[..s]);
+        all.extend_from_slice(&msg[..m]);
+        all.truncate(cap as usize);
+        crate::mem::bytes_mut(buf, all.len() as u32).iter_mut().zip(all.iter()).for_each(|(d, c)| *d = *c);
+        ((m as u64) << 32 | s as u64) as i64
     }
 }
 

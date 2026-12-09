@@ -1,6 +1,14 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.117 — 2026-12-09
+
+**Feature (spec 117, T13b): `COBOL::"INSIGHT-SQL-PARSE"` runs in a Backend built as a WebAssembly module.** **Why:** a Backend that serves Visual Insights should not fall back to the Cargo path for its main program, and the module must answer exactly as the interpreter does. **What changed:** ABI amendment A62:
+- **A new capability, `insights`, with one import, `ins_parse`.** The Backend runner provides it. The runner answers with the same Rust function the interpreter's built-in calls, using the claims of the call it is serving.
+- **Generator and runtime:** the generator lowers the built-in in a Backend module, and a new runtime routine puts the status, the statement and the message into the program's receivers.
+- **Proof:** a test runs the same five calls on the interpreter and on the module. Both give the expected answers: a statement run with the region policy, a masked field, no rows, a refusal, and an injected value kept as one literal.
+- **Other modules:** a module that does not call the built-in is unchanged byte for byte.
+
 ## 2.1.116 — 2026-12-09
 
 **Feature (spec 117, T13a): `COBOL::"INSIGHT-SQL-PARSE"`, the Visual Insights service's check, in a Backend program.** **Why:** INSIGHT-SERVICE must accept only statements that stay inside the visual's query in the version being served (A14). It must add the caller's row and column policies after that check, so no page can leave them out (§10). **What changed:**

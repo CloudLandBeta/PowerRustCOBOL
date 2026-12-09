@@ -35,6 +35,8 @@ pub mod sql;
 pub mod http;
 /// `COBOL::"PARTIQL"` and its two siblings in a desktop module (A56).
 pub mod partiql;
+/// `COBOL::"INSIGHT-SQL-PARSE"` in a Backend module (A62).
+pub mod insight;
 
 #[cfg(feature = "scan")]
 pub mod scan;
