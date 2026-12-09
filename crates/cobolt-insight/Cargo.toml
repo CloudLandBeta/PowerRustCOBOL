@@ -24,11 +24,12 @@ publish      = false
 # Its dependencies are serde, serde_json, toml and sha2, all already in both locks,
 # and `cobolt-secret-scan` (std only, from this workspace). Each is added by the task
 # that first uses it: serde, serde_json, toml and the scan by T4 and T5 (the model),
-# sha2 by T6 (versions).
+# sha2 by T6 (the hash of state.toml) and T7 (versions).
 [dependencies]
 serde      = { workspace = true }
 serde_json = { workspace = true }
 toml       = { workspace = true }
+sha2       = { workspace = true }
 # The bundle's secret scan, so a data source holding a credential is refused by the same
 # rules the Build applies (spec 117 T5). Standard library only.
 cobolt-secret-scan = { path = "../cobolt-secret-scan" }

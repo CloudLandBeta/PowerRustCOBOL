@@ -1,6 +1,23 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.108 — 2026-12-09
+
+**Feature (spec 117, T6): an insight's lifecycle and its `state.toml`.** Every transition of spec 117 §8.2 is allowed or refused with its rule, every allowed one is recorded, and a hand edit to the file is detected. **Why:** an insight is Created, Edited, Published, Archived or Removed, and what production serves depends on it. Only the IDE may change that record (§8.2), so the rules must live in one place, and Check must notice when someone edits the file by hand. **What changed:** `crates/cobolt-insight/src/state.rs`:
+- **`StateFile`** (format 1) holds the id, the owner, the state, `last_version` (numbers are never reused), the live pointer as a map by target (Phase 1 writes `development` only), the removal state and time while Removed, the history (who, when, action, from, to, version, reason), and `hash`.
+- **One function per action:** create, edit, publish, discard, restore to production (the live pointer only), archive, reactivate, reopen, remove, restore, and delete permanently. Each returns the new record with its history entry, or a refusal quoting one of 17 rules, for example *Remove is not allowed while the insight is Published: a served insight cannot be removed: archive it first*.
+- **The hash** is a SHA-256 of every other key in canonical TOML, so any changed value is caught and reformatting is not.
+- **The functions only decide and record;** writing versions and moving deployments come in later tasks.
+- The crate now depends on `sha2`, already in both lock files.
+
+**Tests (real runs on this Mac):** `cargo test -p cobolt-insight state`: 3 passed.
+- **The table test:** every pair of six starting records (each state, with Edited both with and without a live version) and ten actions. Of the 60 pairs, 20 are allowed and reach the table's state with one history entry each, and 40 are refused with their rule.
+- **Rules that need more than a state:** delete by a non-owner; restore at the exact end of the 90-day retention and one second before; restore to a version never published.
+- **Numbering:** v1, v2, v3 are numbered in order. Restore moves the pointer only, archive clears it, and reactivate serves the chosen version.
+- **The file:** `state.toml` round-trips. A hand-changed live pointer and a missing hash are both detected, and an unknown state or key is refused with its path.
+
+The crate builds for `wasm32-unknown-unknown` and with Rust 1.92 for `wasm32`, and clippy is clean.
+
 ## 2.1.107 — 2026-12-09
 
 **Feature (spec 117, T5): data sources (`.cdsrc`) and semantic models (`.csem`) for Visual Insights, refused when they hold a credential. The bundle's secret scan moves to its own crate, `cobolt-secret-scan`, so both share it.** **Why:** a data source names where rows come from, and it must never carry a password or key (A2): credentials stay in the SQL connection's key store, an environment variable or `backend.toml`. The Build already has a secret scan, but it lived in `cobolt-web-bundle`, which links the form model and egui, so Visual Insights could not use it. **What changed:**

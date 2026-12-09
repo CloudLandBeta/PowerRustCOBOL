@@ -13,9 +13,9 @@
 //!
 //! | Module | Holds | Task |
 //! |---|---|---|
-//! | [`model`] | `.cins`, `.cdsrc`, `.csem` and `state.toml` as types | T4, T5 |
-//! | [`state`] | the lifecycle of §8.2: every transition, allowed or refused with its reason | T7 |
-//! | [`version`] | version folders, `manifest.json`, `SHA256SUMS` and their verification | T6 |
+//! | [`model`] | `.cins`, `.cdsrc` and `.csem` as types, read strictly | T4, T5 |
+//! | [`state`] | `state.toml` and the lifecycle of §8.2: every transition, allowed or refused with its rule | T6 |
+//! | [`version`] | version folders, `manifest.json`, `SHA256SUMS` and their verification | T7 |
 //! | [`sql`] | the query grammar of §7.4, in SQL and PartiQL | T2, T9, T10 |
 //! | [`fields`] | a query's fields over the logical tables, the default query, rebinding | T11 |
 //! | [`cross`] | cross-filter and slicer predicates, and the row policy | T12 |
