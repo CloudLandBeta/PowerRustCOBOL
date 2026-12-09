@@ -179,10 +179,14 @@ fn ac1_a_menu_entry_loads_its_form_and_changes_the_address_back_returns_and_a_re
     page.eval("location.hash = '#/reports-form'").unwrap();
     page.wait_for(&has_form("reports-form", true), 20)
         .unwrap_or_else(|e| panic!("{e}; {}", page.eval(LOOK).unwrap()));
-    page.eval("location.reload()").unwrap();
+    // The old page is marked first: `location.reload()` returns before the page is replaced, and the old page
+    // still shows `reports-form`, so a wait it could satisfy would end before the reload, and the look after it
+    // would then run on the new page before it has mounted (a Linux runner did that: `shadowRoot` was null).
+    page.eval("window.__prBeforeReload = true; location.reload()").unwrap();
     // The page is being replaced: a look can fail until the new one has mounted, and so can the look the
     // message takes when the wait ends.
-    page.wait_through_navigation(&has_form("reports-form", true), 40)
+    let reopened = format!("(() => !window.__prBeforeReload && {})()", has_form("reports-form", true));
+    page.wait_through_navigation(&reopened, 40)
         .unwrap_or_else(|e| {
             panic!(
                 "the reload did not reopen the form at the address: {e}; {}",
