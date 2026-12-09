@@ -10,33 +10,44 @@
 
 use super::lexer::{refuse, Tok, Token};
 use super::{
-    ColumnRef, Columns, Dialect, Join, JoinKind, Literal, Predicate, Query, Reason, Refusal, SelectItem, TableRef,
+    Aggregate, ColumnRef, Columns, Dialect, Join, JoinKind, Literal, OrderKey, Predicate, Query, Reason, Refusal,
+    SelectItem, Sent, SentItem, TableRef,
 };
 
 /// Words that end a name and can never be an implicit alias.
-const RESERVED: [&str; 34] = [
+pub(super) const RESERVED: [&str; 34] = [
     "SELECT", "FROM", "WHERE", "JOIN", "INNER", "LEFT", "RIGHT", "FULL", "CROSS", "NATURAL", "OUTER", "ON", "USING",
     "AND", "OR", "NOT", "IN", "AS", "GROUP", "ORDER", "BY", "HAVING", "LIMIT", "OFFSET", "FETCH", "UNION",
     "INTERSECT", "EXCEPT", "INTO", "WINDOW", "QUALIFY", "AT", "LIKE", "BETWEEN",
 ];
 
 /// Statements that are not a SELECT.
-const NOT_SELECT: [&str; 23] = [
+pub(super) const NOT_SELECT: [&str; 23] = [
     "INSERT", "UPDATE", "DELETE", "MERGE", "UPSERT", "REPLACE", "CREATE", "DROP", "ALTER", "TRUNCATE", "GRANT",
     "REVOKE", "EXEC", "EXECUTE", "CALL", "WITH", "VALUES", "PIVOT", "UNPIVOT", "SET", "BEGIN", "COMMIT", "EXISTS",
 ];
 
+/// Words read specially in some place of a statement. With [`RESERVED`] and [`NOT_SELECT`], a
+/// name spelled like one of them is printed in quotes.
+pub(super) const SPECIAL: [&str; 17] = [
+    "DISTINCT", "TOP", "ALL", "VALUE", "CASE", "NULL", "TRUE", "FALSE", "COLLATE", "ILIKE", "IS", "ASC", "DESC",
+    "NULLS", "OUTER", "SOME", "ANY",
+];
+
 const GROUP_MSG: &str = "The visual groups, sorts and limits the rows itself.";
+const CLAUSE_ORDER_MSG: &str = "Write GROUP BY, ORDER BY and LIMIT after WHERE, in that order.";
 
 pub(super) struct Parser {
     toks: Vec<Token>,
     at: usize,
     dialect: Dialect,
+    /// Reading the statement the page sends, not a stored query.
+    sent: bool,
 }
 
 impl Parser {
     pub fn new(toks: Vec<Token>, dialect: Dialect) -> Self {
-        Parser { toks, at: 0, dialect }
+        Parser { toks, at: 0, dialect, sent: false }
     }
 
     fn peek(&self) -> &Token {
@@ -75,6 +86,18 @@ impl Parser {
     fn refuse_here<T>(&self, expected: &str) -> Result<T, Refusal> {
         let t = self.peek();
         if let Some(kw) = t.keyword() {
+            if self.sent {
+                let sent = match kw.as_str() {
+                    "GROUP" | "ORDER" | "LIMIT" => Some((Reason::Syntax, CLAUSE_ORDER_MSG.to_string())),
+                    "HAVING" => Some((Reason::Having, "Leave HAVING out. Filter with = or IN in WHERE.".to_string())),
+                    "OFFSET" | "FETCH" => Some((Reason::Limit, format!("Leave {kw} out. The page reads the first rows, with LIMIT."))),
+                    "TOP" => Some((Reason::Limit, "Write LIMIT n at the end instead of TOP.".to_string())),
+                    _ => None,
+                };
+                if let Some((reason, msg)) = sent {
+                    return self.fail(t, reason, msg);
+                }
+            }
             let (reason, msg) = match kw.as_str() {
                 "GROUP" => (Reason::GroupBy, format!("Leave GROUP BY out. {GROUP_MSG}")),
                 "ORDER" => (Reason::OrderBy, format!("Leave ORDER BY out. {GROUP_MSG}")),
@@ -99,6 +122,77 @@ impl Parser {
     }
 
     pub fn query(&mut self) -> Result<Query, Refusal> {
+        self.select_keyword()?;
+        let t = self.peek().clone();
+        let columns = if t.is("*") {
+            self.bump();
+            if self.peek().is(",") {
+                let c = self.peek().clone();
+                return self.fail(&c, Reason::Syntax, "Write * alone, or list the columns.");
+            }
+            Columns::All
+        } else {
+            let mut items = vec![self.select_item()?];
+            while self.peek().is(",") {
+                self.bump();
+                items.push(self.select_item()?);
+            }
+            Columns::Items(items)
+        };
+        let (from, joins, filter) = self.body()?;
+        self.end()?;
+        Ok(Query { columns, from, joins, filter })
+    }
+
+    /// The statement the page sends for one visual (§7.4).
+    pub fn sent(&mut self) -> Result<Sent, Refusal> {
+        self.sent = true;
+        self.select_keyword()?;
+        let mut items = vec![self.sent_item()?];
+        while self.peek().is(",") {
+            self.bump();
+            items.push(self.sent_item()?);
+        }
+        let (from, joins, filter) = self.body()?;
+
+        let mut group_by = Vec::new();
+        if self.peek().is_kw("GROUP") {
+            self.clause_by()?;
+            group_by.push(self.group_key()?);
+            while self.peek().is(",") {
+                self.bump();
+                group_by.push(self.group_key()?);
+            }
+        }
+        let mut order_by = Vec::new();
+        if self.peek().is_kw("ORDER") {
+            self.clause_by()?;
+            order_by.push(self.order_key()?);
+            while self.peek().is(",") {
+                self.bump();
+                order_by.push(self.order_key()?);
+            }
+        }
+        let mut limit = None;
+        if self.peek().is_kw("LIMIT") {
+            self.bump();
+            let n = self.peek().clone();
+            let rows = match &n.tok {
+                Tok::Number(text) => text.parse::<u64>().ok().filter(|r| *r > 0),
+                _ => None,
+            };
+            let Some(rows) = rows else {
+                return self.fail(&n, Reason::Syntax, "LIMIT takes a whole number of rows, 1 or more.");
+            };
+            self.bump();
+            limit = Some(rows);
+        }
+        self.end()?;
+        Ok(Sent { items, from, joins, filter, group_by, order_by, limit })
+    }
+
+    /// `SELECT`, refusing what may not start the statement or follow the word.
+    fn select_keyword(&mut self) -> Result<(), Refusal> {
         let first = self.peek().clone();
         if first.is("(") {
             if self.peek2().is_kw("SELECT") {
@@ -118,9 +212,13 @@ impl Parser {
 
         let t = self.peek().clone();
         match t.keyword().as_deref() {
+            Some("DISTINCT") if self.sent => {
+                return self.fail(&t, Reason::Distinct, "Leave DISTINCT out. GROUP BY gives each value once.");
+            }
             Some("DISTINCT") => {
                 return self.fail(&t, Reason::Distinct, format!("Leave DISTINCT out. {GROUP_MSG}"));
             }
+            Some("TOP") if self.sent => return self.fail(&t, Reason::Limit, "Write LIMIT n at the end instead of TOP."),
             Some("TOP") => return self.fail(&t, Reason::Limit, format!("Leave TOP out. {GROUP_MSG}")),
             Some("ALL") => return self.fail(&t, Reason::Syntax, "Leave ALL out."),
             Some("VALUE") if self.dialect == Dialect::Partiql => {
@@ -128,23 +226,11 @@ impl Parser {
             }
             _ => {}
         }
+        Ok(())
+    }
 
-        let columns = if t.is("*") {
-            self.bump();
-            if self.peek().is(",") {
-                let c = self.peek().clone();
-                return self.fail(&c, Reason::Syntax, "Write * alone, or list the columns.");
-            }
-            Columns::All
-        } else {
-            let mut items = vec![self.select_item()?];
-            while self.peek().is(",") {
-                self.bump();
-                items.push(self.select_item()?);
-            }
-            Columns::Items(items)
-        };
-
+    /// `FROM table [joins] [WHERE …]`: the part a query and a sent statement share.
+    fn body(&mut self) -> Result<(TableRef, Vec<Join>, Vec<Predicate>), Refusal> {
         if !self.peek().is_kw("FROM") {
             return self.refuse_here("FROM and a table");
         }
@@ -197,7 +283,11 @@ impl Parser {
                 }
             }
         }
+        Ok((from, joins, filter))
+    }
 
+    /// An optional `;`, then the end of the text.
+    fn end(&mut self) -> Result<(), Refusal> {
         if self.peek().is(";") {
             self.bump();
         }
@@ -208,7 +298,115 @@ impl Parser {
             }
             return self.refuse_here("the end of the query");
         }
-        Ok(Query { columns, from, joins, filter })
+        Ok(())
+    }
+
+    /// `GROUP BY` or `ORDER BY`: the two words.
+    fn clause_by(&mut self) -> Result<(), Refusal> {
+        self.bump();
+        if !self.peek().is_kw("BY") {
+            return self.refuse_here("BY");
+        }
+        self.bump();
+        Ok(())
+    }
+
+    fn group_key(&mut self) -> Result<ColumnRef, Refusal> {
+        let t = self.peek().clone();
+        if matches!(t.tok, Tok::Number(_)) {
+            return self.fail(&t, Reason::Syntax, "Group by a column, not a position.");
+        }
+        self.column_ref()
+    }
+
+    fn order_key(&mut self) -> Result<OrderKey, Refusal> {
+        let t = self.peek().clone();
+        if matches!(t.tok, Tok::Number(_)) {
+            return self.fail(&t, Reason::Syntax, "Order by a column or a name, not a position.");
+        }
+        let key = self.column_ref()?;
+        let descending = if self.peek().is_kw("DESC") {
+            self.bump();
+            true
+        } else {
+            if self.peek().is_kw("ASC") {
+                self.bump();
+            }
+            false
+        };
+        if self.peek().is_kw("NULLS") {
+            let n = self.peek().clone();
+            return self.fail(&n, Reason::Syntax, "Leave NULLS FIRST or NULLS LAST out.");
+        }
+        Ok(OrderKey { key, descending })
+    }
+
+    /// A dimension, `[alias.]column [AS name]`, or a measure, `SUM(col) AS name`.
+    fn sent_item(&mut self) -> Result<SentItem, Refusal> {
+        let t = self.peek().clone();
+        if t.is("*") {
+            return self.fail(&t, Reason::Syntax, "The page names its columns; * belongs in a query.");
+        }
+        if matches!(t.tok, Tok::Ident { quoted: false, .. }) && self.peek2().is("(") {
+            let word = Self::shown(&t);
+            let Some(agg) = Aggregate::from_name(&word) else {
+                return self.fail(
+                    &t,
+                    Reason::Function,
+                    format!(
+                        "{}(…) is refused. A measure is SUM, AVG, MIN, MAX or COUNT of a column, as the model says.",
+                        word.to_ascii_uppercase()
+                    ),
+                );
+            };
+            return self.aggregate(agg);
+        }
+        match self.select_item()? {
+            SelectItem::Column { column, name } => Ok(SentItem::Column { column, name }),
+            SelectItem::AllOf(_) => self.fail(&t, Reason::Syntax, "The page names its columns; alias.* belongs in a query."),
+        }
+    }
+
+    /// `AGG( [alias.]column | * ) [AS] name`; the name is required.
+    fn aggregate(&mut self, agg: Aggregate) -> Result<SentItem, Refusal> {
+        let func = self.bump();
+        self.bump(); // (
+        let a = self.peek().clone();
+        let arg = if a.is("*") {
+            if agg != Aggregate::Count {
+                return self.fail(&a, Reason::Syntax, format!("{}(*) is refused. Name the column.", agg.name()));
+            }
+            self.bump();
+            None
+        } else if a.is_kw("DISTINCT") {
+            return self.fail(&a, Reason::Distinct, format!("{}(DISTINCT …) is refused. Name the column.", agg.name()));
+        } else {
+            if a.is("(") || matches!(a.tok, Tok::Text(_) | Tok::Number(_)) {
+                return self.fail(&a, Reason::Expression, expression_message());
+            }
+            if matches!(a.tok, Tok::Ident { .. }) && self.peek2().is("(") {
+                return self.fail(&a, Reason::Function, format!("{}(…) takes a column, not a call.", agg.name()));
+            }
+            let column = self.column_ref()?;
+            self.no_operator()?;
+            Some(column)
+        };
+        if !self.peek().is(")") {
+            return self.refuse_here(&format!(") to close {}(", agg.name()));
+        }
+        self.bump();
+        self.no_operator()?;
+        match self.alias("a name after AS")? {
+            Some(name) => Ok(SentItem::Aggregate { agg, arg, name }),
+            None => {
+                let shown = arg.as_ref().map_or("*".to_string(), |c| c.name.clone());
+                self.fail(
+                    &func,
+                    Reason::Syntax,
+                    format!("Name the measure: {}({}) AS {}.", agg.name(), shown, arg.as_ref().map_or("rows", |c| &c.name)),
+                )
+            }
+        }
     }
 
     fn select_item(&mut self) -> Result<SelectItem, Refusal> {
@@ -530,7 +728,9 @@ fn or_message() -> String {
 }
 
 fn expression_message() -> String {
-    "Write plain columns only. The visual adds SUM or AVG from the model and computes the rest.".to_string()
+    "Write plain columns only. A computed value, such as qty * unit_price, is a measure of the semantic model; \
+     the visual adds SUM or AVG from there."
+        .to_string()
 }
 
 fn bag_message() -> String {

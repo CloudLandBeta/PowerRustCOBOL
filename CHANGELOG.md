@@ -1,6 +1,19 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.111 — 2026-12-09
+
+**Feature (spec 117, T9): the Visual Insights query grammar is complete. It reads the statement the page sends, and both levels print to one canonical text.** **Why:** INSIGHT-SERVICE must check each statement a page sends before anything runs. It must be a single SELECT with only the model's aggregates and no subquery or write (A14). The insight file, the Query tab and that check need one spelling of a statement, so they agree on what was asked (R12). **What changed:** `crates/cobolt-insight/src/sql/`:
+- **`parse_sent`** reads the statement the page sends: plain columns, `SUM`, `AVG`, `MIN`, `MAX` or `COUNT` of a column with a name (`SUM(l.revenue) AS revenue`), the query's FROM, JOIN and `=`/`IN` WHERE, then `GROUP BY`, `ORDER BY … [ASC|DESC]` and `LIMIT n`. The spec's donut statement is its first test.
+- **What it refuses**, each with its reason, line, column and what to write instead: other functions, a call or arithmetic inside an aggregate, `COUNT(DISTINCT …)`, an unnamed measure, `HAVING`, `OFFSET`, positions, clauses out of order, `*`, two statements, writes and subqueries.
+- **The canonical printer** (`to_string()`) writes:
+  - one clause per line, keywords upper case and `AS` before every alias;
+  - `JOIN` or `LEFT JOIN`, and `IN (…)` lists in source order;
+  - text in single quotes, and names in double quotes only when they need them.
+  The text reads back to the same statement in SQL and PartiQL.
+- **A refused expression points at the semantic model,** where a computed value such as `qty * unit_price` belongs.
+- **The statement types live in `sql/ast.rs`.**
+
 ## 2.1.110 — 2026-12-09
 
 **Feature (spec 117, T8): the project manifest lists a project's Visual Insights files and holds their settings.** **Why:** an insight's draft, data sources and semantic model are project source. Every reader of the manifest must know them: the IDE, the build, `rcrun package` and the agent tools. A project without insights must be written exactly as before (R3). **What changed:**
