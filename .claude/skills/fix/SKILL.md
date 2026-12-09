@@ -173,13 +173,13 @@ End the message with:
 Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
 ```
 
-**NEVER `git push` between 09:00 and 18:00 (America/Los_Angeles, Las Vegas),
-Monday–Friday**, except on Brazilian national holidays — even if explicitly asked. A user-level
+**NEVER `git push` between 09:00 and 18:00 (America/Sao_Paulo), Monday–Friday**,
+except on Brazilian national holidays — even if explicitly asked. A user-level
 hook enforces it and evaluates at **call time**, so a backgrounded
 `sleep && git push` is denied too; schedule the push instead.
 
 ```bash
-TZ=America/Los_Angeles date '+%H:%M %A'   # check before pushing
+TZ=America/Sao_Paulo date '+%H:%M %A'     # check before pushing
 ```
 
 Outside the window, pushing needs no further permission — a commit is not a

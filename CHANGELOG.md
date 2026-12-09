@@ -1,6 +1,10 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.101 — 2026-12-09
+
+**Fix: the push window the fix and nist-grind skills tell an agent to check is São Paulo time (America/Sao_Paulo) again.** **What was wrong:** the operator is back in Brazil; the skills still said Las Vegas time (America/Los_Angeles), set in 2.1.87, so an agent following them would check the wrong clock — São Paulo is 5 hours ahead, and a push the skills allowed at, say, 05:00 Las Vegas time would land at 10:00 in São Paulo, inside the window. **What changed:** `.claude/skills/fix/SKILL.md` and `.claude/skills/nist-grind/SKILL.md` name America/Sao_Paulo and check it with `TZ=America/Sao_Paulo date`, as before 2.1.87. The user-level hook that refuses a push inside the window already used America/Sao_Paulo and was not changed. **Tests:** none; the change is to two instruction files.
+
 ## 2.1.100 — 2026-12-09
 
 **Fix: the Snackbar test waits for each notification before it reads it — `nonvisual_roundtrip_chrome` failed on the `build-all-platforms` macOS runner (run #73).** **What was wrong:** `timer_and_snackbar_round_trip_their_properties_in_chrome` read the page's notifications two animation frames after the handler that called `Show` ended. On the runner the second one was not on the page yet: *two notifications (1)*, and its category, role and corners *null* (`nonvisual_roundtrip_chrome.rs:248`, the runner's log). The same test passed on that runner in run #72 and passes here every time, so the read raced the player's paint. **What changed:** before each read the test waits, up to 10 s, until the notification with the expected text is on the page; a notification that never comes still fails the checks that follow, by name. **Tests:** the test passed three runs in a row on this Mac (13.6 to 14.1 s). **Not verified:** on a macOS runner — the next `build-all-platforms` run says it. In the same run `build cache tests (macos-aarch64)` did not start: *The job was not acquired by Runner of type hosted even after multiple attempts* — GitHub had no runner for it; nothing in the code.
