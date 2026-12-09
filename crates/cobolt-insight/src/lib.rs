@@ -4,8 +4,29 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! Visual Insights (spec 117). So far it holds only the query grammar of §7.4
-//! (`sql`), written for Spike B (task T2). The model, the lifecycle and the rest
-//! arrive with M1.
+//! Visual Insights (spec 117): what an insight is, how it moves through its
+//! states and versions, and how its queries are read, filtered and checked.
+//!
+//! Pure Rust for the desktop and `wasm32-unknown-unknown`. The IDE, the
+//! generated Backend's built-in (`INSIGHT-SQL-PARSE`) and the insight part of
+//! the web player share it, so all three read an insight the same way.
+//!
+//! | Module | Holds | Task |
+//! |---|---|---|
+//! | [`model`] | `.cins`, `.cdsrc`, `.csem` and `state.toml` as types | T4, T5 |
+//! | [`state`] | the lifecycle of §8.2: every transition, allowed or refused with its reason | T7 |
+//! | [`version`] | version folders, `manifest.json`, `SHA256SUMS` and their verification | T6 |
+//! | [`sql`] | the query grammar of §7.4, in SQL and PartiQL | T2, T9, T10 |
+//! | [`fields`] | a query's fields over the logical tables, the default query, rebinding | T11 |
+//! | [`cross`] | cross-filter and slicer predicates, and the row policy | T12 |
+//! | [`validate`] | the checks of Open, Check and Publish, with the path of each problem | T11 |
+//! | [`contrast`] | theme colors and automatic contrast | T23 |
 
+pub mod contrast;
+pub mod cross;
+pub mod fields;
+pub mod model;
 pub mod sql;
+pub mod state;
+pub mod validate;
+pub mod version;

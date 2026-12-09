@@ -9,15 +9,21 @@ name         = "cobolt-insight"
 description  = "Visual Insights (spec 117): the model, lifecycle and queries of an insight, shared by the IDE, the generated Backend and the browser player"
 version.workspace      = true
 edition.workspace      = true
-rust-version.workspace = true
+# The web player's floor, not the workspace's 1.95: the insight part (T21) links
+# this crate into the player's workspace, whose dependency guard holds every
+# package to Rust 1.92. Clippy's `incompatible_msrv` then catches newer std APIs.
+rust-version = "1.92"
 license.workspace      = true
 repository.workspace   = true
 publish      = false
 
-# Pure Rust with no dependencies so far: it is built for the desktop and for
-# `wasm32-unknown-unknown` (the player, spec 117 divergence 1), and it knows
-# nothing of egui, files, sockets or the runtime. Until T19 and T26 nothing in the
-# product links it; only its own tests do.
+# Pure Rust, built for the desktop and for `wasm32-unknown-unknown` (the insight
+# part, spec 117 divergence 1). It knows nothing of egui, files, sockets or the
+# runtime. Until T19 and T26 nothing in the product links it; only its own tests do.
+#
+# Its dependencies are serde, serde_json, toml and sha2 only, all already in both
+# locks. Each is added by the task that first uses it: serde, serde_json and toml
+# by T4 (the model), sha2 by T6 (versions).
 [dependencies]
 
 # Spike B (T2) only: the runtime's PartiQL parser, to measure what it accepts
