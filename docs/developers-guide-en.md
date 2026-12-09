@@ -19896,6 +19896,23 @@ the package folder as a link that opens it in Finder, Explorer or your desktop's
 manager, with **Open the Package Folder** and **Install on This Computer…**; a refusal shows
 why, with **Back** to change an answer.
 
+**How to get a certificate…** Under the questions and under the result, this button opens a
+window on the two files the installer asks for when the application has a Backend: the
+certificate and its private key, in PEM format, naming the server exactly as people type it in
+the browser, in lowercase. Type the server's name or IP address (this computer's name is
+suggested) and choose its system — macOS, Linux or Windows — and the window shows three ways,
+each with why to choose it, the commands to copy with the name already in them, and the two
+files to give the installer:
+
+| Way | For | What it uses | The files |
+|---|---|---|---|
+| **Let's Encrypt** | a server people reach on the internet by a domain name; trusted by every browser, free, 90 days | `certbot` on macOS and Linux (nginx stopped for a minute while it is issued; `sudo certbot renew` renews it); win-acme on Windows, which renews it on its own | `/etc/letsencrypt/live/<name>/fullchain.pem` and `privkey.pem`; `C:\certs\<name>-chain.pem` and `<name>-key.pem` |
+| **mkcert** | computers you control — tests, an office network; trusted where `mkcert -install` ran, or where its `rootCA.pem` was installed | `mkcert` (Homebrew, apt, winget) | `~/certs/<name>.pem` and `<name>-key.pem` (`C:\certs\…` on Windows) |
+| **Self-signed** | a quick test; every browser warns until the certificate is trusted by hand | `openssl` (on Windows in Git Bash, which brings it); an IP address gets an `IP:` alternative name, a name a `DNS:` one | `~/certs/<name>.crt` and `<name>.key` |
+
+On macOS keep both files out of Downloads, Desktop and Documents: the installer runs as
+administrator, and macOS does not let it read those folders.
+
 ```mermaid
 flowchart LR
     A["File ▸ Package<br/>Project…"] --> B["Package folder,<br/>language, runners"]

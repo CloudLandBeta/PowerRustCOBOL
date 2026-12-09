@@ -8111,7 +8111,12 @@ file); a folder holding other files is refused before anything is built. In the 
 asks the folder, the language of the installer and the README, and an optional folder of
 runners for other systems; it then shows each step as it begins, ticking the ones that are
 over, and ends with a link that opens the package folder and *Install on This Computer…*;
-closed while it works, the packaging goes on and the Output panel says each step. The package
+closed while it works, the packaging goes on and the Output panel says each step. Its button
+*How to get a certificate…* shows, for the server's name and system (macOS, Linux, Windows), how
+to get the PEM certificate and key the installer asks for: Let's Encrypt (`certbot`, or win-acme on
+Windows) for a server on the internet, `mkcert` for computers you control, `openssl` for a
+self-signed test certificate, each with its commands and the two files to give the installer; on
+macOS the files must not be in Downloads, Desktop or Documents. The package
 holds
 `README.txt` (in the language chosen, the IDE's by default: what the server needs, which folder is for which system,
 how to install, update and run it unattended, and which systems are not in the package and

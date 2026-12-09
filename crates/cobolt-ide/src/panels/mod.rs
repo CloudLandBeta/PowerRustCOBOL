@@ -39,6 +39,7 @@ pub mod indexed_grid;
 pub mod import_keys_modal;
 pub mod install_modal;
 pub mod package_modal;
+pub mod cert_help;
 pub mod indexed_new_dialog;
 pub mod definition_box;
 pub mod indexed_properties;

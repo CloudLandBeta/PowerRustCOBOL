@@ -73,6 +73,8 @@ pub struct PackageModal {
     problem_runners: Option<String>,
     stage: Stage,
     pub progress: Vec<ProgressLine>,
+    /// Spec 123: the window **How to get a certificate…** opens, while it is open.
+    pub cert: Option<crate::panels::cert_help::CertHelp>,
 }
 
 impl PackageModal {
@@ -80,7 +82,7 @@ impl PackageModal {
     /// `ide_lang` the IDE's language (the installer's, the first time).
     pub fn new(project: &str, project_dir: &Path, last: Option<Choice>, ide_lang: Language) -> Self {
         let choice = last.unwrap_or_else(|| Choice { to: package_destination(project_dir, None).display().to_string(), runner_dir: String::new(), lang: ide_lang });
-        PackageModal { project: project.to_owned(), project_dir: project_dir.to_owned(), choice, problem_to: None, problem_runners: None, stage: Stage::Edit, progress: Vec::new() }
+        PackageModal { project: project.to_owned(), project_dir: project_dir.to_owned(), choice, problem_to: None, problem_runners: None, stage: Stage::Edit, progress: Vec::new(), cert: None }
     }
 
     /// The packaging this window started runs.
@@ -235,12 +237,25 @@ impl PackageModal {
                         if ui.button(tr.inst_close).clicked() {
                             answer = Some(Answer::Close);
                         }
+                        if ui.button(tr.pkg_cert_help).clicked() {
+                            self.cert.get_or_insert_with(Default::default);
+                        }
                     });
                 }
             }
         });
+        // Spec 123: the certificate help stands beside the Package window, and closes with it.
+        if let Some(help) = &mut self.cert {
+            if !help.show(ctx, tr) {
+                self.cert = None;
+            }
+        }
         if !open {
+            self.cert = None;
             return Some(Answer::Close);
+        }
+        if matches!(answer, Some(Answer::Close)) {
+            self.cert = None;
         }
         answer
     }
@@ -309,6 +324,9 @@ impl PackageModal {
             }
             if ui.button(tr.btn_cancel).clicked() {
                 answer = Some(Answer::Close);
+            }
+            if ui.button(tr.pkg_cert_help).clicked() {
+                self.cert.get_or_insert_with(Default::default);
             }
         });
         answer
