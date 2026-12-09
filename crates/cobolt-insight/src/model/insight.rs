@@ -1,0 +1,360 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+//
+// Licensed under the Apache License, Version 2.0.
+// See the LICENSE file in the project root for full license information.
+
+//! `insight.cins`: an insight's definition (spec 117 §4, §4.4, §7.4; R12, R13, R14, R16).
+//!
+//! The Studio edits it as the draft, and Publish freezes a copy in each version. Its shape
+//! follows the approved prototype's sample, with three changes:
+//!
+//! * `"format": 1` versions the file. The prototype's `$schema` and `kind` are gone: a file
+//!   names its format once.
+//! * The prototype's `file` is gone: an insight's path is where it is, and the manifest lists it.
+//! * The prototype's `security` block is gone: row and column policies belong to the semantic
+//!   model (`.csem`, spec §10, T5), where every insight that reads the model gets them.
+//!
+//! A visual reads one named query (`query`); the prototype's inline `data` is the Studio's
+//! working state and is never written. Values a visual may leave unset are left out of the
+//! file rather than written as `null`, and a `null` in a file reads as unset.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use serde::{Deserialize, Deserializer, Serialize};
+
+use super::json::{self, ModelError};
+
+/// The one format this version reads and writes.
+pub const FORMAT: u32 = 1;
+
+/// An insight definition.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Insight {
+    /// Always [`FORMAT`]. A newer file is refused rather than half read.
+    pub format: u32,
+    /// The insight's id, its folder name under `insights/` (for example `sales-performance-2026`).
+    pub id: String,
+    /// The name people see.
+    pub name: String,
+    /// The semantic model it reads, as a project path (`insights/models/sales.csem`).
+    pub model: String,
+    /// How often an open view re-reads its queries, as `15m` or `1h`; unset for never.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh: Option<String>,
+    /// The dashboard pages, in order. At least one.
+    pub pages: Vec<Page>,
+    /// The named queries the visuals read (§7.4).
+    #[serde(default)]
+    pub queries: Vec<Query>,
+    /// Colors and background (§4.4).
+    #[serde(default)]
+    pub theme: Theme,
+}
+
+/// A dashboard page.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Page {
+    pub id: String,
+    pub name: String,
+    /// A fixed filter on every visual of the page, field to value.
+    #[serde(default, rename = "where", skip_serializing_if = "Option::is_none")]
+    pub filter: Option<BTreeMap<String, String>>,
+    #[serde(default)]
+    pub visuals: Vec<Visual>,
+}
+
+/// One card on a page.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Visual {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub kind: VisualKind,
+    /// The id of the query in [`Insight::queries`] it reads.
+    pub query: String,
+    pub title: String,
+    /// The Studio rewrites the title from the slots while this is true.
+    #[serde(default = "yes")]
+    pub title_auto: bool,
+    /// The slots: fields of the query. What each means depends on the kind (the axis, the
+    /// slices, the rows…).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dim: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dim2: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measure: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measure2: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measure3: Option<String>,
+    #[serde(default)]
+    pub sort: Sort,
+    /// Show the first `limit` rows only; 0 shows all.
+    #[serde(default)]
+    pub limit: u32,
+    #[serde(default)]
+    pub scheme: Scheme,
+    #[serde(default = "yes")]
+    pub labels: bool,
+    #[serde(default = "yes")]
+    pub anim: bool,
+    /// A fixed filter on this visual, field to value.
+    #[serde(default, rename = "where", skip_serializing_if = "Option::is_none")]
+    pub filter: Option<BTreeMap<String, String>>,
+    /// Form factors the visual is hidden on.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub hide: BTreeMap<FormFactor, bool>,
+    /// The card's place on each form factor's grid. A form factor without one flows from Desktop.
+    pub layout: BTreeMap<FormFactor, Cell>,
+    /// The visual's own colors, over the theme's (§4.4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<Style>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// The kinds of visual the format knows. Phase 1's player draws eight (plan D8); the
+/// others are kept so a file the prototype wrote still reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VisualKind {
+    Kpi,
+    Gauge,
+    Column,
+    Bar,
+    Line,
+    Area,
+    Donut,
+    Table,
+    Scatter,
+    Heatmap,
+    Treemap,
+    Bar3d,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Sort {
+    /// The query's order, or the dimension's own order (months in calendar order).
+    #[default]
+    Natural,
+    Asc,
+    Desc,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Scheme {
+    #[default]
+    Spectrum,
+    Cool,
+    Warm,
+}
+
+/// Desktop (12 columns), Tablet (8) and Phone (4). Paper has its own layout (Phase 2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FormFactor {
+    Desktop,
+    Tablet,
+    Phone,
+}
+
+impl FormFactor {
+    /// Grid columns.
+    pub fn columns(self) -> u32 {
+        match self {
+            FormFactor::Desktop => 12,
+            FormFactor::Tablet => 8,
+            FormFactor::Phone => 4,
+        }
+    }
+}
+
+/// A card's place on the grid, in columns and rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cell {
+    pub x: u32,
+    pub y: u32,
+    pub w: u32,
+    pub h: u32,
+}
+
+/// A visual's colors. Unset follows the theme.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Style {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bg: Option<Color>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ink: Option<Color>,
+}
+
+/// A named query (§7.4). `text` is checked against the grammar by validation (T11), not here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Query {
+    pub id: String,
+    pub name: String,
+    /// The data source of its FROM table, by the source's logical name.
+    pub source: String,
+    pub lang: Lang,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Lang {
+    Sql,
+    Partiql,
+}
+
+impl From<Lang> for crate::sql::Dialect {
+    fn from(l: Lang) -> Self {
+        match l {
+            Lang::Sql => crate::sql::Dialect::Sql,
+            Lang::Partiql => crate::sql::Dialect::Partiql,
+        }
+    }
+}
+
+/// The insight's colors and background (§4.4). `card` and `ink` unset mean the Studio's
+/// default card and automatic, high-contrast text.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Theme {
+    #[serde(default)]
+    pub canvas: Canvas,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<Color>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ink: Option<Color>,
+}
+
+/// The background behind the cards on Desktop, Tablet and Phone.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Canvas {
+    pub kind: CanvasKind,
+    /// The base color; unset is the Studio's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<Color>,
+    /// The animation when `kind` is `anim`. Kept when another kind is chosen, so switching back
+    /// restores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anim: Option<Anim>,
+    /// The vector image when `kind` is `image`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<CanvasImage>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CanvasKind {
+    #[default]
+    Color,
+    Anim,
+    Image,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Anim {
+    Aurora,
+    Waves,
+    Constellation,
+    Drift,
+}
+
+/// A cleaned SVG stored in the file, so no deployment fetches anything (§4.4).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CanvasImage {
+    pub name: String,
+    pub svg: String,
+    pub fit: Fit,
+    /// 0 to 1.
+    pub opacity: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Fit {
+    Cover,
+    Contain,
+    Tile,
+}
+
+/// A color as `#rrggbb`, kept as written so a file round-trips byte for byte.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct Color(String);
+
+impl Color {
+    /// `text` if it is `#` and six hex digits, either case.
+    pub fn parse(text: &str) -> Option<Color> {
+        let b = text.as_bytes();
+        (b.len() == 7 && b[0] == b'#' && b[1..].iter().all(u8::is_ascii_hexdigit)).then(|| Color(text.to_string()))
+    }
+
+    /// Red, green and blue.
+    pub fn rgb(&self) -> (u8, u8, u8) {
+        let h = |i: usize| u8::from_str_radix(&self.0[i..i + 2], 16).expect("checked when parsed");
+        (h(1), h(3), h(5))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for Color {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for Color {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(d)?;
+        Color::parse(&s).ok_or_else(|| serde::de::Error::custom(format!("`{s}` is not a color; write #rrggbb")))
+    }
+}
+
+impl Insight {
+    /// Reads an `insight.cins`. Refuses an unknown field, a value of the wrong kind and a
+    /// format other than [`FORMAT`], naming the member.
+    pub fn from_json(text: &str) -> Result<Insight, ModelError> {
+        // The format first, so a newer file says so instead of failing on its first new field.
+        if let Ok(serde_json::Value::Object(m)) = serde_json::from_str::<serde_json::Value>(text) {
+            match m.get("format").and_then(|v| v.as_u64()) {
+                Some(f) if f == u64::from(FORMAT) => {}
+                Some(f) => {
+                    return Err(ModelError::at(
+                        "format",
+                        format!("format {f} is not one this version reads (it reads format {FORMAT}); open it with a newer PowerRustCOBOL"),
+                    ))
+                }
+                None => return Err(ModelError::at("format", format!("missing; an insight file starts with \"format\": {FORMAT}"))),
+            }
+        }
+        let insight: Insight = json::read(text)?;
+        if insight.pages.is_empty() {
+            return Err(ModelError::at("pages", "an insight has at least one page"));
+        }
+        Ok(insight)
+    }
+
+    /// The canonical bytes of the definition: what the IDE writes and a version hashes.
+    pub fn to_json(&self) -> String {
+        json::write(self)
+    }
+}

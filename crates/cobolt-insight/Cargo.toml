@@ -23,8 +23,10 @@ publish      = false
 #
 # Its dependencies are serde, serde_json, toml and sha2 only, all already in both
 # locks. Each is added by the task that first uses it: serde, serde_json and toml
-# by T4 (the model), sha2 by T6 (versions).
+# by T4 and T5 (the model), sha2 by T6 (versions).
 [dependencies]
+serde      = { workspace = true }
+serde_json = { workspace = true }
 
 # Spike B (T2) only: the runtime's PartiQL parser, to measure what it accepts
 # against this grammar. Native tests only; the crate itself never links the runtime.

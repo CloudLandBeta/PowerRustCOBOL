@@ -1,6 +1,21 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.106 — 2026-12-09
+
+**Feature (spec 117, T4): `insight.cins` format 1, an insight's definition file, read strictly and written canonically.** An unknown field or a wrong value is an error that names its path (`pages[0].visuals[4].colour`). The same definition always gives the same bytes, so a published version can be hashed and reproduced. **Why:** the Studio edits this file and every version freezes a copy of it (spec 117 §4.4, §7.4, §9). A field silently ignored, or keys written in a different order, would change what a version means or its hash. **What changed:** `crates/cobolt-insight/src/model/`:
+- `insight.rs` holds the types: pages, visuals (kind, query, slots, sort, scheme, layout per form factor, `style {bg, ink}`), named queries (`sql` or `partiql`), and the theme (canvas color, animation or SVG image; card; ink). Colors are checked as `#rrggbb`, and every closed set of values is an enum.
+- `json.rs` holds the canonical writer (keys sorted by the writer itself, two-space indent) and the reader, which turns `serde_json`'s line and column into the member's path.
+- A newer `format` is refused first, with a message saying to open the file with a newer PowerRustCOBOL.
+
+The format departs from the prototype's file in four places, recorded in the plan: `format` replaces `$schema` and `kind`; `file` is dropped; `security` is dropped (policies belong to the semantic model); and unset values are left out rather than written as `null`. The crate now depends on serde and serde_json, both already in both lock files. **Tests (real runs on this Mac):** `cargo test -p cobolt-insight model`: 7 passed.
+- The prototype's sample insight, converted to format 1 and written by an independent canonical writer, round-trips byte for byte, and its two queries parse with the T2 grammar.
+- Unknown fields name their paths (in a visual, at the top, in the theme, in a query), and so do wrong values. A missing field names its object.
+- A newer or missing format is refused; `null` reads as unset.
+- An SVG background with quotes, a tab, a backslash, non-ASCII text and a control character round-trips.
+
+The crate builds for `wasm32-unknown-unknown`, and with Rust 1.92 for `wasm32`. `cargo clippy -p cobolt-insight` is clean, native and `wasm32`.
+
 ## 2.1.105 — 2026-12-09
 
 **Feature (spec 117, T3): `cobolt-insight` takes its shape. It now has the modules of an insight's model, lifecycle, versions, fields, cross-filters, validation and contrast, empty but for the query grammar, and it is held to the web player's Rust 1.92.** **Why:** the IDE, the generated Backend and the browser's insight part will all read insights through this crate, so it must build for `wasm32` and on the player's Rust floor from the start. **What changed:** `crates/cobolt-insight`: the modules `model`, `state`, `version`, `fields`, `cross`, `validate` and `contrast`, each naming the task that fills it, with a table in the crate's documentation. `rust-version = "1.92"` (the player's floor), so a newer standard-library call is caught here, not when the player links the crate. Its dependencies are serde, serde_json, toml and sha2 only, all already in both lock files, and each is added by the task that first uses it. **Not done, on purpose (spec 117, divergence 4):** the web player's workspace does not link the crate yet. Its shipped build is fingerprinted from every crate it links, so an early link would force a player rebuild for every model change before any visual uses it. The insight part links it in T21. **Tests (real runs on this Mac):** `cargo build -p cobolt-insight`, `cargo build -p cobolt-insight --target wasm32-unknown-unknown` and `cargo +1.92 build -p cobolt-insight --target wasm32-unknown-unknown` succeed. `cargo clippy -p cobolt-insight` is clean. `cargo test -p cobolt-insight`: 4 passed. `cargo test -p cobolt-wasm --test dependency_guard`: 3 passed.
