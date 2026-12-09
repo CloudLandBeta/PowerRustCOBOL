@@ -62,6 +62,8 @@ cobolt-forms   = { path = "../cobolt-forms", default-features = false }
 cobolt-runtime = { path = "../cobolt-runtime", default-features = false }
 # The module-path Build (T28): `build_backend` is run with this crate's runner and the file it installs is started.
 cobolt-compiler = { path = "../cobolt-compiler" }
+# Spec 117 T13: `COBOL::"INSIGHT-SQL-PARSE"` over a published version, as INSIGHT-SERVICE calls it.
+cobolt-insight  = { path = "../cobolt-insight" }
 tokio     = { workspace = true }
 # The permanent fixture (T40b, `tests/module-corpus/backend/`): its index and call table are TOML, its payload is compressed.
 serde = { workspace = true }

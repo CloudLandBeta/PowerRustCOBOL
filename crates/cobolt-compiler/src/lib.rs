@@ -6399,6 +6399,7 @@ The runtime's built-in calls — HTTP, SQL, files, pictures, native dialogs, API
 | `COBOL::"IMAGE-FIT"` | source in, target in, width in, height in, status out | Turn a picture upright, crop it to fill and resize it to exactly width × height; writes PNG or JPEG by the target's extension |
 | `COBOL::"IMAGE-INFO"` | path in, width out, height out, format out, status out | A picture's upright size and its format (`PNG`, `JPEG`, `GIF`, `WEBP`, `BMP`, `TIFF`), read from its header |
 | `COBOL::"INIT-FORM"` | [form-name in] | Initialise the form (generated code calls it) |
+| `COBOL::"INSIGHT-SQL-PARSE"` | query in, root in, max-rows in, groups-claims in, status out, message out, statement out | On the backend only (the Visual Insights service): reads the `INSIGHT-QUERY` group, loads the insight's draft or its verified version under `root`'s `insights/`, checks the statement against the visual's query, and adds the caller's row and column policies from its claims (`groups-claims` names the claims that hold its groups) and a `LIMIT` of `max-rows`. Status `00` and the statement to run, `20` when a row policy leaves no rows, `90` refused; the message says why, or what was added |
 | `COBOL::"KEY-IS-SET"` | entry in, flag out | Whether an API key is stored for a model entry: Y or N |
 | `COBOL::"KEY-REMOVE"` | entry in, [status out] | Delete the stored API key of a model entry |
 | `COBOL::"KEY-SET"` | entry in, key in, [status out] | Store the API key of a model entry (never read back) |

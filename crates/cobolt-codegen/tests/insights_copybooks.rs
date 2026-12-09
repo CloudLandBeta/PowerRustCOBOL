@@ -99,3 +99,21 @@ fn insights_copybooks_parse_and_check_clean_in_a_program() {
         assert!(sem.is_empty(), "{section}: {sem:?}\n{src}");
     }
 }
+
+/// T13: the built-in reads `INSIGHT-QUERY` by the widths this copybook declares.
+#[test]
+fn insights_query_copybook_is_the_layout_the_built_in_reads() {
+    let declared: Vec<(String, usize)> = items(&query_copybook())
+        .iter()
+        .skip(1)
+        .map(|l| {
+            let w: Vec<&str> = l.split_whitespace().collect();
+            let pic = w[3].trim_end_matches('.');
+            let n: usize = pic[pic.find('(').unwrap() + 1..pic.len() - 1].parse().unwrap();
+            (w[1].to_string(), n)
+        })
+        .collect();
+    let read: Vec<(String, usize)> = cobolt_insight::service::QUERY_LAYOUT.iter().map(|(n, w)| (n.to_string(), *w)).collect();
+    assert_eq!(declared, read);
+    assert_eq!(cobolt_insight::service::QUERY_CONTRACT, CONTRACT);
+}

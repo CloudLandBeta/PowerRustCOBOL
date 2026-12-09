@@ -334,3 +334,214 @@ fn join_to(s: &mut Sent, model: &SemanticModel, target: &str) -> Option<String> 
     }
     alias_of(s, &target)
 }
+
+// ── `COBOL::"INSIGHT-SQL-PARSE"` (T13) ───────────────────────────────────────────────────────────
+
+/// `INSIGHT-QUERY` (contract 2, §7.2), as the built-in reads the group: each field's width, in
+/// order. `cobolt-codegen`'s `INSIGHT-QUERY.cpy` is the same layout; a test holds the two equal.
+pub const QUERY_LAYOUT: [(&str, usize); 8] = [
+    ("IQ-CONTRACT", 3),
+    ("IQ-INSIGHT", 64),
+    ("IQ-VERSION", 16),
+    ("IQ-PAGE", 64),
+    ("IQ-VISUAL", 64),
+    ("IQ-LANG", 8),
+    ("IQ-TEXT-LEN", 6),
+    ("IQ-TEXT", 16000),
+];
+
+/// The data contract `INSIGHT-QUERY` carries.
+pub const QUERY_CONTRACT: u32 = 2;
+
+/// The built-in's status: the statement is to be run.
+pub const STATUS_RUN: &str = "00";
+/// The built-in's status: a row policy leaves the caller no rows, and nothing is to be run.
+pub const STATUS_NO_ROWS: &str = "20";
+/// The built-in's status: the statement is refused (§7.4 step 1, A14), or the version cannot be
+/// served. The message says why.
+pub const STATUS_REFUSED: &str = "90";
+
+/// One `INSIGHT-QUERY` record, read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InsightQuery {
+    pub insight: String,
+    /// `draft`, or the version number.
+    pub version: String,
+    pub page: String,
+    pub visual: String,
+    pub dialect: sql::Dialect,
+    pub text: String,
+}
+
+impl InsightQuery {
+    /// Reads the group's bytes by [`QUERY_LAYOUT`]. A record shorter than the layout reads as if
+    /// padded with spaces, as a COBOL group shorter than its receiver would be.
+    pub fn from_record(record: &[u8]) -> Result<InsightQuery, Refused> {
+        let mut at = 0;
+        let mut field = |width: usize| -> &[u8] {
+            let start = at.min(record.len());
+            let end = (at + width).min(record.len());
+            at += width;
+            &record[start..end]
+        };
+        let text = |b: &[u8]| String::from_utf8_lossy(b).trim().to_string();
+        let contract = text(field(3));
+        let insight = text(field(64));
+        let version = text(field(16));
+        let page = text(field(64));
+        let visual = text(field(64));
+        let lang = text(field(8));
+        let len = text(field(6));
+        let body = field(16000);
+        if contract.parse::<u32>().ok() != Some(QUERY_CONTRACT) {
+            return refused(format!("IQ-CONTRACT is “{contract}”; this backend reads contract {QUERY_CONTRACT}."));
+        }
+        let dialect = match lang.to_ascii_uppercase().as_str() {
+            "SQL" => sql::Dialect::Sql,
+            "PARTIQL" => sql::Dialect::Partiql,
+            _ => return refused(format!("IQ-LANG is “{lang}”; send SQL or PARTIQL.")),
+        };
+        let n: usize = len.parse().map_err(|_| Refused { message: format!("IQ-TEXT-LEN is “{len}”, not a length.") })?;
+        if n > body.len() {
+            return refused(format!("IQ-TEXT-LEN is {n}, longer than IQ-TEXT."));
+        }
+        let text = std::str::from_utf8(&body[..n]).map_err(|_| Refused { message: "IQ-TEXT is not UTF-8 text.".into() })?.to_string();
+        Ok(InsightQuery { insight, version, page, visual, dialect, text })
+    }
+}
+
+/// What the built-in answers: its status, its message, and the statement to run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Answer {
+    /// [`STATUS_RUN`], [`STATUS_NO_ROWS`] or [`STATUS_REFUSED`].
+    pub status: &'static str,
+    /// Why it was refused or has no rows; for a statement to run, the notes of what was added,
+    /// separated by `; `.
+    pub message: String,
+    /// The statement to run, in canonical SQL (§7.4); empty unless the status is [`STATUS_RUN`].
+    pub statement: String,
+}
+
+impl Answer {
+    fn refused(r: Refused) -> Answer {
+        Answer { status: STATUS_REFUSED, message: r.message, statement: String::new() }
+    }
+}
+
+/// An insight's id as a folder name: letters, digits, `-` and `_`, at most 64. Anything else is
+/// refused before a path is made of it, so a page cannot name a folder outside `insights/`.
+fn safe_id(id: &str) -> Result<&str, Refused> {
+    let ok = !id.is_empty() && id.len() <= 64 && !id.starts_with('-') && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    if ok {
+        Ok(id)
+    } else {
+        refused(format!("“{id}” is not an insight id."))
+    }
+}
+
+fn read(path: &std::path::Path) -> Result<String, Refused> {
+    std::fs::read_to_string(path).map_err(|e| Refused { message: format!("{} cannot be read: {e}", path.display()) })
+}
+
+/// The data sources of a folder, every `*.cdsrc` in name order.
+fn sources_in(dir: &std::path::Path) -> Result<Vec<crate::model::DataSource>, Refused> {
+    let mut paths: Vec<_> = std::fs::read_dir(dir)
+        .map_err(|e| Refused { message: format!("{} cannot be read: {e}", dir.display()) })?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "cdsrc"))
+        .collect();
+    paths.sort();
+    paths
+        .iter()
+        .map(|p| crate::model::DataSource::from_toml(&read(p)?).map_err(|e| Refused { message: format!("{}: {e}", p.display()) }))
+        .collect()
+}
+
+/// What a version (or the draft) serves: its definition, its model and its sources.
+struct Served {
+    insight: crate::model::Insight,
+    model: SemanticModel,
+    sources: Vec<crate::model::DataSource>,
+}
+
+/// Loads `insights/<id>/` under the project folder `root`: the draft, with the project's model
+/// and sources, or a version, verified against its `SHA256SUMS` first (A8, A20).
+fn load(root: &std::path::Path, id: &str, version: &str) -> Result<Served, Refused> {
+    let insights = root.join("insights");
+    let folder = insights.join(safe_id(id)?);
+    let parse_insight = |p: &std::path::Path| crate::model::Insight::from_json(&read(p)?).map_err(|e| Refused { message: format!("{}: {e}", p.display()) });
+    let parse_model = |p: &std::path::Path| SemanticModel::from_toml(&read(p)?).map_err(|e| Refused { message: format!("{}: {e}", p.display()) });
+    if version.eq_ignore_ascii_case("draft") {
+        let insight = parse_insight(&folder.join("insight.cins"))?;
+        // The model is a project path under `insights/models/`, and nothing else.
+        let rel = std::path::Path::new(&insight.model);
+        let inside = rel.starts_with("insights/models") && rel.components().all(|c| matches!(c, std::path::Component::Normal(_)));
+        if !inside {
+            return refused(format!("The draft names the model “{}”, which is not under insights/models/.", insight.model));
+        }
+        let model = parse_model(&root.join(rel))?;
+        let sources = sources_in(&insights.join("datasources"))?;
+        return Ok(Served { insight, model, sources });
+    }
+    let number: u32 = version
+        .trim_start_matches(['v', 'V'])
+        .parse()
+        .map_err(|_| Refused { message: format!("IQ-VERSION is “{version}”; send draft or a version number.") })?;
+    let dir = folder.join("versions").join(crate::version::folder_name(number));
+    let info = crate::version::verify(&dir).map_err(|e| Refused { message: format!("Version {number} of {id} is not served: {e}") })?;
+    if info.insight != id || info.number != number {
+        return refused(format!("{} holds version {} of {}, not version {number} of {id}.", dir.display(), info.number, info.insight));
+    }
+    let insight = parse_insight(&dir.join("insight.cins"))?;
+    let model = parse_model(&dir.join("model.csem"))?;
+    let sources = sources_in(&dir.join("datasources"))?;
+    Ok(Served { insight, model, sources })
+}
+
+/// `COBOL::"INSIGHT-SQL-PARSE"`: what INSIGHT-SERVICE does with one `INSIGHT-QUERY`, shared by
+/// the interpreter and the WebAssembly runner so both answer the same.
+///
+/// - `root` is the project folder that holds `insights/`.
+/// - `claim` answers a claim of the caller's validated token, empty when it has none, as
+///   `WS-CLAIM` does; a claim with several values holds them separated by commas.
+/// - `groups_claims` names the claims that hold the caller's groups, separated by commas or spaces
+///   (the identity settings' roles claims).
+/// - `max_rows` is `max_rows_per_query`; 0 for no cap.
+///
+/// The statement is read in the record's language, checked against the frozen query of the
+/// visual in that version, and given the caller's policies ([`run`]).
+pub fn answer(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> String, groups_claims: &str, max_rows: u64) -> Answer {
+    match answer_inner(root, record, claim, groups_claims, max_rows) {
+        Ok(a) => a,
+        Err(r) => Answer::refused(r),
+    }
+}
+
+fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> String, groups_claims: &str, max_rows: u64) -> Result<Answer, Refused> {
+    let q = InsightQuery::from_record(record)?;
+    let served = load(root, &q.insight, &q.version)?;
+    let page = served.insight.pages.iter().find(|p| p.id == q.page).ok_or_else(|| Refused { message: format!("{} has no page “{}”.", q.insight, q.page) })?;
+    let visual = page.visuals.iter().find(|v| v.id == q.visual).ok_or_else(|| Refused { message: format!("Page “{}” has no visual “{}”.", q.page, q.visual) })?;
+    let query = served.insight.queries.iter().find(|x| x.id == visual.query).ok_or_else(|| Refused { message: format!("{} names no query “{}”.", q.insight, visual.query) })?;
+    let frozen = sql::parse(&query.text, query.lang.into()).map_err(|e| Refused { message: format!("The version's query {} does not parse: {e}", query.id) })?;
+    let sent = sql::parse_sent(&q.text, q.dialect).map_err(|e| Refused { message: e.to_string() })?;
+    let catalog = Catalog::new(&served.sources, Some(&served.model)).map_err(|e| Refused { message: e.message })?;
+
+    let values = |text: String| -> Vec<String> { text.split(',').map(str::trim).filter(|v| !v.is_empty()).map(String::from).collect() };
+    let mut identity = Identity::default();
+    for p in &served.model.row_policies {
+        identity.claims.entry(p.claim.clone()).or_insert_with(|| values(claim(&p.claim)));
+    }
+    for name in groups_claims.split([',', ' ']).filter(|n| !n.is_empty()) {
+        for g in claim(name).split([',', ' ']).filter(|g| !g.is_empty()) {
+            if !identity.groups.iter().any(|x| x == g) {
+                identity.groups.push(g.to_string());
+            }
+        }
+    }
+    Ok(match run(&sent, &frozen, &catalog, &identity, max_rows)? {
+        Outcome::Run { statement, notes, .. } => Answer { status: STATUS_RUN, message: notes.join("; "), statement: statement.to_string() },
+        Outcome::NoRows { reason } => Answer { status: STATUS_NO_ROWS, message: reason, statement: String::new() },
+    })
+}

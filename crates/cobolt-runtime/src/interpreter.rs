@@ -11137,6 +11137,7 @@ impl Interpreter {
             //   list …); read-only, spaces when the caller has no such claim
             //   (WASM-003 R12).
             "COBOL-WS-CLAIM" => self.builtin_ws_claim(using, span)?,
+            "COBOL-INSIGHT-SQL-PARSE" => self.builtin_insight_sql_parse(using, span)?,
             // The backend's side of the contract (WASM-014): a program the
             // backend exports reports its own failure, its progress, its stream
             // items, asks whether the caller wants out, and reaches the files

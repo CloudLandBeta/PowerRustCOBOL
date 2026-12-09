@@ -229,6 +229,7 @@ const HTTP: &str = "HTTP calls run on the backend, which holds the keys and is n
 const SECRETS: &str = "keys and model providers stay on the backend; call a backend program with CALL … WITH WEBSOCKET LINKAGE";
 const BACKEND_VERB: &str = "it is a verb of a backend program, which runs on the server";
 const NO_PATHS: &str = "a browser page has no file paths; let the backend hold the file";
+const INSIGHT: &str = "INSIGHT-SERVICE checks a page's statement on the backend, which holds the versions and the caller's claims (spec 117 §7.4)";
 const IDENTITY: &str = "identity operations run in the Backend, through its /auth routes; on the page the Authentication control signs the user in (WASM-009 D15)";
 const PHONE_STORE: &str = "the phone's secure storage, through the mobile shell (Mobile projects only; a Web project's Build refuses it)";
 
@@ -288,6 +289,7 @@ pub const BUILTIN_TABLE: &[BuiltinClass] = &[
     c("IMAGE-FIT", Support::BackendOnly(FILES), Native::Host(cap::IMAGES)),
     c("IMAGE-INFO", Support::BackendOnly(FILES), Native::Host(cap::IMAGES)),
     c("INIT-FORM", Support::Module, Native::Form),
+    c("INSIGHT-SQL-PARSE", Support::BackendOnly(INSIGHT), cargo(D_REMOTE)),
     // The runner answers the model list, the keys and the providers with the interpreter's rules (T48, A53).
     c("KEY-IS-SET", Support::BackendOnly(SECRETS), Native::Host(cap::MODELS)),
     c("KEY-REMOVE", Support::BackendOnly(SECRETS), Native::Host(cap::MODELS)),
@@ -487,6 +489,8 @@ pub const CLIENT_SIDE_VERBS: &[&str] = &["WS-DOWNLOAD", "WS-LAST-ERROR", "WS-SHO
 
 /// Why a Backend module refuses `AUTH-OP`.
 pub const B_IDENTITY: &str = "an identity operation runs in an identity program, which a Backend module does not hold in its first release (spec 114 D8), so the Build takes the Cargo path for this program";
+/// Why a Backend module refuses `INSIGHT-SQL-PARSE` until the runner serves it (spec 117 T13).
+pub const B_INSIGHT: &str = "INSIGHT-SQL-PARSE is answered by the interpreter's backend; a Backend module does not hold it yet (spec 117 T13), so the Build takes the Cargo path for this program";
 /// Why a Backend module refuses a verb of [`CLIENT_SIDE_VERBS`].
 pub const B_CLIENT_SIDE: &str = "this is a verb a page calls to talk to a Backend; a Backend program has no page, so it takes the Cargo path, which answers it as the interpreter does (spec 114 C1)";
 /// Why a Backend module refuses `CALL … WITH WEBSOCKET LINKAGE`.
@@ -499,6 +503,9 @@ pub fn backend_builtin_refusal(name: &str) -> Option<&'static str> {
     let n = name.to_ascii_uppercase();
     if n == "AUTH-OP" {
         return Some(B_IDENTITY);
+    }
+    if n == "INSIGHT-SQL-PARSE" {
+        return Some(B_INSIGHT);
     }
     // The eight others are served by the runner's `backend` capability (ABI A60, spec 114 M5): a module holds them.
     CLIENT_SIDE_VERBS.contains(&n.as_str()).then_some(B_CLIENT_SIDE)

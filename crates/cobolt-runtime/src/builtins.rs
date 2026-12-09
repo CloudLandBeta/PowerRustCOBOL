@@ -70,6 +70,7 @@ pub const BUILTINS: &[Builtin] = &[
     b("IMAGE-FIT", "source in, target in, width in, height in, status out", "Crop a picture to fill and resize it to exactly width x height; writes PNG or JPEG"),
     b("IMAGE-INFO", "path in, width out, height out, format out, status out", "A picture's upright size and format, read from its header"),
     b("INIT-FORM", "[form-name in]", "Initialise the form (generated code calls it)"),
+    b("INSIGHT-SQL-PARSE", "query in, root in, max-rows in, groups-claims in, status out, message out, statement out", "On the backend: check an INSIGHT-QUERY against its visual's query in the version and add the caller's row and column policies; status 00 with the statement to run, 20 when a policy leaves no rows, 90 refused with the reason"),
     b("KEY-IS-SET", "entry in, flag out", "Whether an API key is stored for a model entry: Y or N"),
     b("KEY-REMOVE", "entry in, [status out]", "Delete the stored API key of a model entry"),
     b("KEY-SET", "entry in, key in, [status out]", "Store the API key of a model entry (never read back)"),

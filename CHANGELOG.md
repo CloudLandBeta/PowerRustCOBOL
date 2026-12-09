@@ -1,6 +1,19 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.116 — 2026-12-09
+
+**Feature (spec 117, T13a): `COBOL::"INSIGHT-SQL-PARSE"`, the Visual Insights service's check, in a Backend program.** **Why:** INSIGHT-SERVICE must accept only statements that stay inside the visual's query in the version being served (A14). It must add the caller's row and column policies after that check, so no page can leave them out (§10). **What changed:**
+- **The built-in, `COBOL::"INSIGHT-SQL-PARSE" ( query root max-rows groups-claims status message statement )`:**
+  1. reads the `INSIGHT-QUERY` group;
+  2. loads the insight's draft, or the version, verified against its `SHA256SUMS`;
+  3. checks the statement against the visual's frozen query;
+  4. adds the caller's row policies from its claims, masks the fields its groups may not see, and caps the rows at `max-rows`.
+- **Its answer:** status `00` with the statement to run, `20` when a policy leaves no rows, `90` refused. The message says why, or what was added.
+- **Where it runs:** the interpreter runs it in Backend programs. A Backend module refuses it by name for now, so the Build takes the Cargo path for that program.
+- **Safety:** an insight id that is not a plain name, a second statement and a changed version are refused.
+- **Shared code:** the code is `cobolt_insight::service::answer`, which the WebAssembly runner will call too.
+
 ## 2.1.115 — 2026-12-09
 
 **Feature (spec 117, T15): the Visual Insights data contract's copybooks.** **Why:** INSIGHT-SERVICE, the data programs and hand-written data sources all need the same layouts (§7.2). The Build must be able to regenerate them, and a developer must never edit them by hand. **What changed:** `crates/cobolt-codegen/src/insights.rs` generates:

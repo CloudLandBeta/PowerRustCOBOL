@@ -651,6 +651,31 @@ impl Interpreter {
         Ok(())
     }
 
+    /// `COBOL::"INSIGHT-SQL-PARSE"( query root max-rows groups-claims status message statement )`
+    /// (spec 117 §7.4, T13): the `INSIGHT-QUERY` group checked against the version's frozen
+    /// query and given the caller's policies, by `cobolt_insight::service::answer`, which the
+    /// WebAssembly runner calls too. A Backend program's only; the claims are the caller's.
+    pub(super) fn builtin_insight_sql_parse(&mut self, using: &[CallArg], span: Span) -> Result<(), RuntimeError> {
+        self.in_backend("INSIGHT-SQL-PARSE")?;
+        if using.len() < 7 {
+            return Err(RuntimeError::General {
+                message: "COBOL::\"INSIGHT-SQL-PARSE\" needs a query, a root, a row cap, the groups claims, a status, a message and a statement".into(),
+            });
+        }
+        let record = self.eval_call_arg(&using[0], span)?.as_display_string().into_bytes();
+        let root = self.eval_call_arg(&using[1], span)?.as_display_string().trim().to_string();
+        let max_rows = self.eval_call_arg(&using[2], span)?.as_f64().max(0.0) as u64;
+        let groups = self.eval_call_arg(&using[3], span)?.as_display_string().trim().to_string();
+        let claims = self.remote.claims.clone();
+        let claim = move |name: &str| claims.get(name).cloned().unwrap_or_default();
+        let a = cobolt_insight::service::answer(std::path::Path::new(&root), &record, &claim, &groups, max_rows);
+        for (arg, value) in [(&using[4], a.status), (&using[5], a.message.as_str()), (&using[6], a.statement.as_str())] {
+            let n = self.expr_to_name(call_arg_expr(arg));
+            self.env.set_str(&n, value);
+        }
+        Ok(())
+    }
+
     // ── the backend's side of the contract (WASM-014) ────────────────────────
 
     fn in_backend(&self, what: &str) -> Result<(), RuntimeError> {

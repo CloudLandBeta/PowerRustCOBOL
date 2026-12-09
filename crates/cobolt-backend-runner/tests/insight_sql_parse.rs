@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+//
+// Licensed under the Apache License, Version 2.0.
+// See the LICENSE file in the project root for full license information.
+
+//! Spec 117 T13 (R9, R12, A14): `COBOL::"INSIGHT-SQL-PARSE"` in a Backend program, called with the
+//! claims a server gives a call. A statement inside its visual's query comes back with the caller's
+//! row policy and the row cap; one outside it is refused with status 90 and its reason; a caller
+//! without the policy's claim gets status 20 and no statement.
+//!
+//! The interpreter's engine runs it (T13a). A Backend module refuses the program by name until the
+//! runner serves the built-in (T13b), so the Build takes the Cargo path for it.
+//!
+//! ```text
+//! cargo test -p cobolt-backend-runner --test insight_sql_parse -- --nocapture
+//! ```
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use cobolt_insight::version::{make_writable, publish_snapshot, VersionInfo};
+use cobolt_server::backend::Backend;
+use cobolt_server::engine::{Engine, ExecOptions};
+use cobolt_server::exec::InterpreterEngine;
+use cobolt_server::testkit::backend_dir;
+use cobolt_wasm::{compile_backend, BackendProgram, Options};
+
+const EXPORTS: &str = r#"
+[contract]
+version = "1.0.0"
+
+[[export]]
+program = "ASKER"
+"#;
+
+/// What INSIGHT-SERVICE (T16) does first: fill `INSIGHT-QUERY` and ask the built-in.
+const ASKER: &str = r#"
+IDENTIFICATION DIVISION.
+PROGRAM-ID. ASKER.
+DATA DIVISION.
+WORKING-STORAGE SECTION.
+01 INSIGHT-QUERY.
+    05 IQ-CONTRACT        PIC 9(3).
+    05 IQ-INSIGHT         PIC X(64).
+    05 IQ-VERSION         PIC X(16).
+    05 IQ-PAGE            PIC X(64).
+    05 IQ-VISUAL          PIC X(64).
+    05 IQ-LANG            PIC X(8).
+    05 IQ-TEXT-LEN        PIC 9(6).
+    05 IQ-TEXT            PIC X(16000).
+LINKAGE SECTION.
+01 LK.
+    05 ROOT        PIC X(300).
+    05 INSIGHT     PIC X(64).
+    05 VERSION-IN  PIC X(16).
+    05 PAGE-IN     PIC X(64).
+    05 VISUAL-IN   PIC X(64).
+    05 LANG-IN     PIC X(8).
+    05 SQL-TEXT    PIC X(2000).
+    05 STATUS-OUT  PIC X(2).
+    05 MESSAGE-OUT PIC X(256).
+    05 STATEMENT   PIC X(2000).
+PROCEDURE DIVISION USING LK.
+MAIN-PARA.
+    MOVE 2 TO IQ-CONTRACT
+    MOVE INSIGHT TO IQ-INSIGHT
+    MOVE VERSION-IN TO IQ-VERSION
+    MOVE PAGE-IN TO IQ-PAGE
+    MOVE VISUAL-IN TO IQ-VISUAL
+    MOVE LANG-IN TO IQ-LANG
+    MOVE SQL-TEXT TO IQ-TEXT
+    MOVE FUNCTION LENGTH(FUNCTION TRIM(SQL-TEXT)) TO IQ-TEXT-LEN
+    COBOL::"INSIGHT-SQL-PARSE" ( INSIGHT-QUERY ROOT 50000 "cognito:groups" STATUS-OUT MESSAGE-OUT STATEMENT )
+    GOBACK.
+"#;
+
+const ID: &str = "sales-performance-2026";
+const FIX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../cobolt-insight/tests/fixtures/");
+
+/// A project with the sample insight published as version 1, removed at the end.
+struct Project(PathBuf);
+impl Drop for Project {
+    fn drop(&mut self) {
+        make_writable(&self.0);
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn project() -> Project {
+    let root = std::env::temp_dir().join(format!("prc-insight-sql-parse-{}", std::process::id()));
+    if root.exists() {
+        make_writable(&root);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+    let read = |n: &str| std::fs::read(format!("{FIX}{n}")).unwrap();
+    let mut files = vec![("insight.cins".to_string(), read("sales-performance-2026.cins")), ("model.csem".to_string(), read("sales.csem"))];
+    for n in ["LEDGER-PG.cdsrc", "CUSTMAST.cdsrc", "TARGETS.cdsrc", "TICKETS.cdsrc"] {
+        files.push((format!("datasources/{n}"), read(n)));
+    }
+    let info = VersionInfo {
+        format: 1,
+        insight: ID.into(),
+        number: 1,
+        label: "v1".into(),
+        notes: String::new(),
+        author: "ana".into(),
+        time: "2026-12-09T12:00:00Z".into(),
+        draft_hash: "sha256:00".into(),
+        player: "2.1.0".into(),
+        contract: 2,
+    };
+    publish_snapshot(&root.join("insights").join(ID).join("versions"), &info, &files).unwrap();
+    Project(root)
+}
+
+struct Case {
+    name: &'static str,
+    visual: &'static str,
+    sql: &'static str,
+    claims: &'static [(&'static str, &'static str)],
+    status: &'static str,
+    message: &'static str,
+    statement: &'static str,
+}
+
+const DONUT: &str = "SELECT l.channel, SUM(l.revenue) AS revenue FROM ledger AS l WHERE l.month IN ('Mar', 'Apr', 'May', 'Jun') GROUP BY l.channel ORDER BY revenue DESC";
+
+const CASES: &[Case] = &[
+    Case {
+        name: "inside its query, North and East",
+        visual: "v-donut",
+        sql: DONUT,
+        claims: &[("regions", "North,East"), ("sub", "ana")],
+        status: "00",
+        message: "added: row-level security (customers.region from claim regions); added: LIMIT 50000 (max_rows_per_query)",
+        statement: "SELECT l.channel, SUM(l.revenue) AS revenue\nFROM ledger AS l\nJOIN customers ON customers.cust_id = l.cust_id\nWHERE customers.region IN ('North', 'East') AND l.month IN ('Mar', 'Apr', 'May', 'Jun')\nGROUP BY l.channel\nORDER BY revenue DESC\nLIMIT 50000",
+    },
+    Case {
+        name: "a group denied margin",
+        visual: "v-table",
+        sql: "SELECT l.channel, SUM(l.margin) AS margin FROM ledger AS l GROUP BY l.channel",
+        claims: &[("regions", "*"), ("cognito:groups", "analysts-ne")],
+        status: "00",
+        message: "added: column-level security (margin); added: LIMIT 50000 (max_rows_per_query)",
+        statement: "SELECT l.channel, NULL AS margin\nFROM ledger AS l\nGROUP BY l.channel\nLIMIT 50000",
+    },
+    Case {
+        name: "no regions claim",
+        visual: "v-donut",
+        sql: DONUT,
+        claims: &[("sub", "ana")],
+        status: "20",
+        message: "The identity has no regions claim, so the row policy on customers.region leaves no rows.",
+        statement: "",
+    },
+    Case {
+        name: "outside its query",
+        visual: "v-donut",
+        sql: "SELECT c.region FROM customers AS c",
+        claims: &[("regions", "North")],
+        status: "90",
+        message: "The statement reads customers AS c; its query reads ledger AS l. Send the query's FROM as it is.",
+        statement: "",
+    },
+    Case {
+        name: "a value that is SQL",
+        visual: "v-donut",
+        sql: "SELECT l.channel, SUM(l.revenue) AS revenue FROM ledger AS l WHERE l.channel = 'x'' OR ''1''=''1' GROUP BY l.channel",
+        claims: &[("regions", "*")],
+        status: "00",
+        message: "added: LIMIT 50000 (max_rows_per_query)",
+        statement: "SELECT l.channel, SUM(l.revenue) AS revenue\nFROM ledger AS l\nWHERE l.channel = 'x'' OR ''1''=''1'\nGROUP BY l.channel\nLIMIT 50000",
+    },
+];
+
+fn args(root: &str, c: &Case) -> String {
+    serde_json::json!({
+        "ROOT": root, "INSIGHT": ID, "VERSION-IN": "1", "PAGE-IN": "overview", "VISUAL-IN": c.visual, "LANG-IN": "SQL",
+        "SQL-TEXT": c.sql, "STATUS-OUT": "", "MESSAGE-OUT": "", "STATEMENT": "",
+    })
+    .to_string()
+}
+
+/// The three receivers after the call, trailing spaces dropped.
+fn answer(engine: &dyn Engine, backend: &Backend, root: &str, c: &Case) -> (String, String, String) {
+    let prog = backend.program("ASKER").expect("ASKER");
+    let mut opts = ExecOptions::plain(Arc::new(AtomicBool::new(false)), Duration::from_millis(200));
+    opts.claims = c.claims.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<HashMap<_, _>>();
+    let r = engine.execute(prog, &[args(root, c)], opts).unwrap_or_else(|e| panic!("{}: {e:?}", c.name));
+    let out: serde_json::Value = serde_json::from_str(&r.args[0]).unwrap();
+    let field = |k: &str| out[k].as_str().unwrap_or_default().trim_end().to_string();
+    (field("STATUS-OUT"), field("MESSAGE-OUT"), field("STATEMENT"))
+}
+
+#[test]
+fn insight_sql_parse_answers_a_backend_call_with_the_callers_policies() {
+    let p = project();
+    let root = p.0.to_string_lossy().into_owned();
+    let dir = backend_dir("insight-sql-parse", EXPORTS, &[("asker.cbl", ASKER)]);
+    let backend = Backend::load(&dir).unwrap_or_else(|e| panic!("the Backend does not load: {e:#?}"));
+    let started = Instant::now();
+    for c in CASES {
+        let got = answer(&InterpreterEngine, &backend, &root, c);
+        assert_eq!(got, (c.status.to_string(), c.message.to_string(), c.statement.to_string()), "{}", c.name);
+    }
+    let per_call = started.elapsed() / CASES.len() as u32;
+
+    // T13a: a Backend module does not hold the built-in yet, and says so by name.
+    let programs: Vec<_> = backend.programs().collect();
+    let list: Vec<BackendProgram<'_>> = programs.iter().map(|p| BackendProgram { name: p.sig.name.clone(), program: p.program.as_ref().unwrap() }).collect();
+    let refused = compile_backend(&list, &Options { native: true, ..Options::default() }).err().expect("a module refuses the program until T13b");
+    assert!(refused.to_string().contains("INSIGHT-SQL-PARSE"), "{refused}");
+    let _ = std::fs::remove_dir_all(&dir);
+    println!("T13 interpreter: {} cases of {} equal to the expected answer, {per_call:?} per call", CASES.len(), CASES.len());
+}

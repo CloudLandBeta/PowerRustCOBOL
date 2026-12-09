@@ -145,6 +145,8 @@ cobolt-decimal  = { path = "../cobolt-decimal" }
 cobolt-format   = { path = "../cobolt-format" }
 # WASM-005 — the group <-> JSON mapping and the seam a remote call crosses.
 cobolt-wire     = { path = "../cobolt-wire" }
+# `COBOL::"INSIGHT-SQL-PARSE"` (spec 117 T13): the same check and policies the WebAssembly runner applies.
+cobolt-insight  = { path = "../cobolt-insight" }
 # The debugger's expression evaluator parses what the developer types in a watch
 # or at the console prompt. It reuses the REAL parser rather than carrying a
 # second, smaller COBOL grammar that would drift from it. No cycle: the parser
