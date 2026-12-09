@@ -187,7 +187,8 @@ fn a_real_package_is_exactly_two_files() {
     assert!(toml.contains(&format!("https://{ph}")) && !toml.contains("oficina.example.com") && toml.contains("127.0.0.1:8443"), "{toml}");
     let mut config = String::new();
     std::io::Read::read_to_string(&mut z.by_name("web/config.json").unwrap(), &mut config).unwrap();
-    assert!(config.contains(&format!("wss://{ph}")) && !config.contains("oficina.example.com"), "{config}");
+    // 2.1.96: the page's address keeps `/ws`, the one path nginx hands to the Backend.
+    assert!(config.contains(&format!("\"wss://{ph}/ws\"")) && !config.contains("oficina.example.com"), "{config}");
 
     let text = std::fs::read_to_string(&packaged.script).unwrap();
     assert!(text.contains(&packaged.sha256), "the script checks the zip it was made with");

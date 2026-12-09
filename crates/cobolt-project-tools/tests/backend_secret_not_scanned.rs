@@ -112,7 +112,7 @@ fn a_frontend_secret_stops_the_build_and_the_backends_own_does_not() {
 
     // 3. R23: the report says where the page may connect — itself and the backend.
     println!("connect-src     → {}", report.connect_src);
-    assert_eq!(report.connect_src, "connect-src 'self' wss://api.example.com");
+    assert_eq!(report.connect_src, "connect-src 'self' wss://api.example.com/ws");
     assert_eq!(report.to_json()["connect_src"], report.connect_src.as_str());
     let page = String::from_utf8_lossy(&bundle.iter().find(|(p, _)| p == "index.html").expect("index.html").1).replace("&#39;", "'");
     assert!(page.contains(&report.connect_src), "the page carries the policy the report names");

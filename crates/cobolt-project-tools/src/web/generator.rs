@@ -744,9 +744,10 @@ fn replace_dir(out: &Path, files: &[cobolt_web_bundle::BundleFile]) -> std::io::
 }
 
 /// `pr_init` + `pr_open_form(main)` of `wasm`, in milliseconds.
-/// `wss://host[:port]` (or `ws://…`) of the project's `backend_url`, which is a
-/// WebSocket address. `cobolt_web_bundle::origin_of` answers http(s) only, so a
-/// `wss://` backend went missing from the page's `connect-src` (WASM-003 R23).
+/// The address the page opens for the project's `backend_url`: the whole WebSocket address, scheme in lowercase, path
+/// kept (`wss://app.example.com/ws`). The page connects to exactly this address and its `connect-src` names it — an
+/// installation's nginx hands only `/ws` to the Backend, so an address cut to its origin reached nothing (2.1.96).
+/// `cobolt_web_bundle::origin_of` answers http(s) only, so a `wss://` backend went missing from `connect-src` (WASM-003 R23).
 /// Any other scheme is passed on whole, for the bundle to refuse by name.
 fn backend_origin(url: &str) -> Option<String> {
     let url = url.trim();
@@ -758,7 +759,8 @@ fn backend_origin(url: &str) -> Option<String> {
     if host.is_empty() || !(scheme.eq_ignore_ascii_case("wss") || scheme.eq_ignore_ascii_case("ws")) {
         return Some(url.to_owned());
     }
-    Some(format!("{}://{host}", scheme.to_ascii_lowercase()))
+    let rest = rest.split('#').next().unwrap_or_default();
+    Some(format!("{}://{rest}", scheme.to_ascii_lowercase()))
 }
 
 /// The backend's contract version and its exported programs, for the module's manifest (WASM-014 R1, R9) and for the
@@ -1507,9 +1509,11 @@ mod tests {
 
     #[test]
     fn the_backend_origin_keeps_the_websocket_scheme() {
-        assert_eq!(backend_origin("wss://api.example.com/ws"), Some("wss://api.example.com".into()));
+        // 2.1.96: the path stays — the page connects to this very address, and nginx hands only `/ws` to the Backend.
+        assert_eq!(backend_origin("wss://api.example.com/ws"), Some("wss://api.example.com/ws".into()));
         assert_eq!(backend_origin("WSS://api.example.com:8443"), Some("wss://api.example.com:8443".into()));
-        assert_eq!(backend_origin("ws://127.0.0.1:8443/ws"), Some("ws://127.0.0.1:8443".into()));
+        assert_eq!(backend_origin("ws://127.0.0.1:8443/ws"), Some("ws://127.0.0.1:8443/ws".into()));
+        assert_eq!(backend_origin(" wss://prc-server.invalid/ws#x "), Some("wss://prc-server.invalid/ws".into()));
         assert_eq!(backend_origin("  "), None);
         // Not a WebSocket address: passed on whole, and the bundle refuses it by name.
         assert_eq!(backend_origin("https://api.example.com"), Some("https://api.example.com".into()));
