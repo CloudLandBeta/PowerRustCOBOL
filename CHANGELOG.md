@@ -1,6 +1,12 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.118 — 2026-12-09
+
+**Fix (spec 117, T13a): an installed SDK builds applications again, and the Visual Insights built-in is described in every language.** **Why:** since 2.1.116 `cobolt-runtime` depends on `cobolt-insight`, but the SDK did not ship that crate, so a build from an installed SDK could not resolve the runtime's crates. **What changed:**
+- **The SDK ships `cobolt-insight` and the `cobolt-secret-scan` crate it uses.** The guard that every shipped crate's path dependencies are shipped too passes again.
+- **The editor's completion text** for `COBOL::"INSIGHT-SQL-PARSE"` is now in all six languages, not English only.
+
 ## 2.1.117 — 2026-12-09
 
 **Feature (spec 117, T13b): `COBOL::"INSIGHT-SQL-PARSE"` runs in a Backend built as a WebAssembly module.** **Why:** a Backend that serves Visual Insights should not fall back to the Cargo path for its main program, and the module must answer exactly as the interpreter does. **What changed:** ABI amendment A62:

@@ -4780,7 +4780,7 @@ fn walk_controls(controls: &[cobolt_forms::Control]) -> Vec<&cobolt_forms::Contr
 /// [`sdk_manifest`] names exactly this list as the workspace members — keeping
 /// both beside [`resolve_workspace_root`] is what stops the shipped layout and
 /// the layout we look for from drifting apart.
-pub const SDK_CRATES: [&str; 21] = [
+pub const SDK_CRATES: [&str; 23] = [
     "cobolt-ast",
     "cobolt-codegen",
     // Decimal arithmetic, shared by the interpreter and the WebAssembly
@@ -4799,6 +4799,9 @@ pub const SDK_CRATES: [&str; 21] = [
     "cobolt-format",
     "cobolt-forms",
     "cobolt-indexed",
+    // spec 117 — Visual Insights: the query parser and the service core. `cobolt-runtime` depends on it for
+    // `COBOL::"INSIGHT-SQL-PARSE"` (T13a), so the closure guard requires it here, and `cobolt-secret-scan` with it.
+    "cobolt-insight",
     // spec 068 — the application Knowledge Base. `cobolt-runtime` depends on
     // it (feature `kb`), so the closure guard below requires it here.
     "cobolt-kb",
@@ -4815,6 +4818,8 @@ pub const SDK_CRATES: [&str; 21] = [
     "cobolt-os-blur",
     "cobolt-parser",
     "cobolt-runtime",
+    // The secret scan `cobolt-insight` applies to a data source (spec 117 T5). Standard library only.
+    "cobolt-secret-scan",
     "cobolt-semantic",
     // WASM-003 — the backend server. A Web or Mobile project's backend is built
     // from it (`backend_build`), and `cobolt-cli` links it for `rcrun backend`.
