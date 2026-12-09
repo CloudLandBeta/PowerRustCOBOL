@@ -46,6 +46,12 @@ tao = { version = "0.35", default-features = false, features = ["rwh_06"] }
 # platform handle. The same versions wry itself uses, so nothing new is built:
 # objc2, block2, objc2-foundation MIT; objc2-app-kit, objc2-web-kit Zlib OR
 # Apache-2.0 OR MIT; webview2-com MIT; windows MIT OR Apache-2.0 (THIRD_PARTY_NOTICES.md).
+# Spike A of spec 117 (`examples/child_webview_spike.rs`) only: a child web view
+# inside an eframe window. The IDE's own eframe line, so nothing new is built, and
+# a dev-dependency, so the helper itself links no eframe.
+[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dev-dependencies]
+eframe = { version = "0.36", features = ["default_fonts"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 block2 = "0.6"
