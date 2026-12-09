@@ -63,6 +63,13 @@ impl ProjectKind {
         !self.is_desktop()
     }
 
+    /// Does a project of this kind have a Backend part: a Web or Mobile project always may, and a Desktop project gains
+    /// one with its first Visual Insight (spec 117 D3, T14), whose INSIGHT-SERVICE and data programs run there.
+    /// [`ProjectKind::has_backend`] keeps its meaning, the kind's own.
+    pub fn needs_backend(self, has_insights: bool) -> bool {
+        self.has_backend() || (self.is_desktop() && has_insights)
+    }
+
     /// The folder the project's forms live in (WASM-001 Q8).
     pub fn forms_folder(self) -> &'static str {
         match self {
@@ -1364,6 +1371,9 @@ mod tests {
         assert_eq!(ProjectKind::default(), ProjectKind::Desktop);
         assert!(ProjectKind::Desktop.is_desktop() && !ProjectKind::Web.is_desktop());
         assert!(!ProjectKind::Desktop.has_backend() && ProjectKind::Web.has_backend() && ProjectKind::Mobile.has_backend());
+        // Spec 117 T14: a Desktop project gains a Backend with its first insight; the others have one either way.
+        assert!(!ProjectKind::Desktop.needs_backend(false) && ProjectKind::Desktop.needs_backend(true));
+        assert!(ProjectKind::Web.needs_backend(false) && ProjectKind::Mobile.needs_backend(false));
     }
 
     #[test]

@@ -1,6 +1,14 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.119 — 2026-12-09
+
+**Feature (spec 117, T14): a Desktop project gains a Backend with its first Visual Insight.** **Why:** an insight's service and data programs run in a Backend, so a Desktop project needs one as soon as it has an insight. Until now only Web and Mobile projects could have one. **What changed:**
+- **A new predicate:** a project has a Backend when it is a Web or Mobile project, or a Desktop project with an insight. The old "does the kind have a Backend" keeps its meaning.
+- **The first insight brings the Backend:** when the first insight is added to a Desktop project, the project gets the same starter Backend a new Web project gets (`health.cbl`, `exports.toml`, `backend.toml`, `WS-STATUS.cpy`). A file already there is never overwritten.
+- **The IDE:** the project tree shows the Backend after Forms, and COBOL under `backend/` is the Backend's and is adopted into it.
+- **Unchanged:** a Desktop project without insights works exactly as before.
+
 ## 2.1.118 — 2026-12-09
 
 **Fix (spec 117, T13a): an installed SDK builds applications again, and the Visual Insights built-in is described in every language.** **Why:** since 2.1.116 `cobolt-runtime` depends on `cobolt-insight`, but the SDK did not ship that crate, so a build from an installed SDK could not resolve the runtime's crates. **What changed:**

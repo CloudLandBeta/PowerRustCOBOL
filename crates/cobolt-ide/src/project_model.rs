@@ -971,9 +971,22 @@ impl CoboltProject {
     }
 
     /// The fixed top nodes of the project tree, in display order, for this
-    /// project's kind (WASM-001 R11, R12).
+    /// project's kind (WASM-001 R11, R12). A Desktop project that has gained a
+    /// Backend with its first insight (spec 117 T14) shows it after Forms.
     pub fn top_categories(&self) -> Vec<Category> {
-        Category::top_for(self.project.kind)
+        let mut top = Category::top_for(self.project.kind);
+        if self.project.kind.is_desktop() && self.needs_backend() {
+            let at = top.iter().position(|c| *c == Category::Forms).map_or(0, |i| i + 1);
+            top.insert(at, Category::Backend);
+        }
+        top
+    }
+
+    /// Does this project have a Backend part: a Web or Mobile project, or a
+    /// Desktop project with a Visual Insight, whose service runs there (spec
+    /// 117 D3, T14). `ProjectKind::has_backend` keeps its meaning, the kind's own.
+    pub fn needs_backend(&self) -> bool {
+        self.project.kind.needs_backend(!self.files.insights.is_empty())
     }
 
     /// The category a kind of file belongs to in **this** project: a form is
@@ -986,8 +999,9 @@ impl CoboltProject {
     }
 
     /// The category a project-relative path belongs to in **this** project:
-    /// by extension, except that a COBOL file under `backend/` in a Web or
-    /// Mobile project is the Backend's, not Common Code.
+    /// by extension, except that a COBOL file under `backend/` in a project
+    /// with a Backend ([`CoboltProject::needs_backend`]) is the Backend's, not
+    /// Common Code.
     pub fn category_of_path(&self, rel: &str) -> Category {
         let by_extension = self.category_of_kind(FileKind::from_path(rel));
         let top = rel.replace('\\', "/");
@@ -996,7 +1010,7 @@ impl CoboltProject {
             .next()
             .is_some_and(|seg| seg.eq_ignore_ascii_case(Category::Backend.root_subdir()))
             && top.contains('/');
-        if self.project.kind.has_backend() && in_backend && by_extension == Category::CommonCode {
+        if self.needs_backend() && in_backend && by_extension == Category::CommonCode {
             Category::Backend
         } else {
             by_extension
@@ -1004,11 +1018,11 @@ impl CoboltProject {
     }
 
     /// May a file of `kind` be put in `dest` of **this** project (a drop on a
-    /// folder, WASM-001 R13)? Its own category, or — in a Web or Mobile
-    /// project — COBOL into the Backend.
+    /// folder, WASM-001 R13)? Its own category, or — in a project with a
+    /// Backend — COBOL into the Backend.
     pub fn category_accepts(&self, dest: Category, kind: FileKind) -> bool {
         self.category_of_kind(kind) == dest
-            || (dest == Category::Backend && self.project.kind.has_backend() && kind == FileKind::Source)
+            || (dest == Category::Backend && self.needs_backend() && kind == FileKind::Source)
     }
 
     /// The `[web]` settings, or the defaults when the manifest has none.
@@ -1035,10 +1049,11 @@ impl CoboltProject {
 
     /// Adopt the COBOL files that sit under `backend/` on disk but that the
     /// manifest does not list (a program or copybook written outside the IDE).
-    /// Only a Web or Mobile project has a Backend. Nothing is ever removed;
-    /// the adopted paths are returned, in sorted order.
+    /// Only a project with a Backend has one to adopt into: a Web or Mobile
+    /// project, or a Desktop project with an insight (spec 117 T14). Nothing is
+    /// ever removed; the adopted paths are returned, in sorted order.
     pub fn adopt_backend_files(&mut self, root: &Path) -> Vec<String> {
-        if !self.project.kind.has_backend() {
+        if !self.needs_backend() {
             return Vec::new();
         }
         let mut found = Vec::new();
@@ -3245,8 +3260,20 @@ mod project_kind_tests {
         let loaded = load_project(&manifest).unwrap();
         assert_eq!(loaded.files.backend, ["backend/src/a.cbl", "backend/COPYBOOKS/r.cpy"]);
 
+        // A Desktop project without insights has no Backend: `backend/src/x.cbl` is Common Code, as it always was.
         let mut desktop = CoboltProject::new("D", "");
-        assert!(desktop.adopt_backend_files(&dir).is_empty(), "Desktop has no Backend");
+        assert!(desktop.adopt_backend_files(&dir).is_empty(), "Desktop without insights has no Backend");
+        assert_eq!(desktop.category_of_path("backend/src/a.cbl"), Category::CommonCode);
+        assert!(!desktop.top_categories().contains(&Category::Backend));
+        // Spec 117 D3 (T14): with its first insight it has one, and adopts the same files the same way.
+        desktop.files.insights.push("insights/sales/insight.cins".into());
+        assert_eq!(desktop.category_of_path("backend/src/a.cbl"), Category::Backend);
+        assert!(desktop.category_accepts(Category::Backend, FileKind::Source));
+        assert_eq!(desktop.adopt_backend_files(&dir), ["backend/COPYBOOKS/r.cpy", "backend/src/a.cbl"]);
+        assert_eq!(desktop.files.backend, ["backend/COPYBOOKS/r.cpy", "backend/src/a.cbl"]);
+        let top = desktop.top_categories();
+        assert_eq!(top[..2], [Category::Forms, Category::Backend], "the Backend shows after Forms");
+        assert_eq!(top.len(), Category::TOP.len() + 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -18,9 +18,9 @@ pub fn run(root: &ProjectRoot) -> Result<Value, String> {
     let view = cobolt_compiler::project_manifest_view(root.manifest())?;
     let mut lists = Map::new();
     for list in FileList::ALL {
-        // Only a Web or Mobile project has a Backend; a Desktop project's
-        // answer is what it always was (WASM-001 R11).
-        if list == FileList::Backend && !view.kind.has_backend() {
+        // Only a project with a Backend lists one: a Web or Mobile project, or a Desktop project with an insight
+        // (spec 117 T14). A Desktop project without insights answers as it always did (WASM-001 R11).
+        if list == FileList::Backend && !view.has_backend {
             continue;
         }
         // The Visual Insights lists appear once a project has one, so a project without insights
@@ -64,11 +64,14 @@ pub fn run(root: &ProjectRoot) -> Result<Value, String> {
     // exports, and — for a Web project — where its static assets sit.
     if view.kind.has_backend() {
         answer["forms_folder"] = json!(view.kind.forms_folder());
+        answer["web_assets"] = json!(web_assets(root));
+    }
+    // A Desktop project with an insight has a Backend too (spec 117 T14).
+    if view.has_backend {
         answer["backend"] = json!({
             "folder": cobolt_compiler::project_kind::BACKEND_FOLDER,
             "exports": view.backend_exports,
         });
-        answer["web_assets"] = json!(web_assets(root));
     }
     // A Mobile project's native projects (WASM-012 R18): what the manifest records per platform,
     // whether it is on disk, and the folder the platform's own tool opens.

@@ -29,7 +29,7 @@ pub fn run<H: ProjectHost>(
     let rel = root
         .relative(&abs)
         .ok_or_else(|| format!("'{path}' is not inside the project"))?;
-    let kind = cobolt_compiler::project_manifest_view(root.manifest()).map(|v| v.kind).unwrap_or_default();
+    let has_backend = cobolt_compiler::project_manifest_view(root.manifest()).map(|v| v.has_backend).unwrap_or_default();
     let list = match list {
         Some(key) => match FileList::from_key(key) {
             Some(FileList::Generated) | None => {
@@ -37,12 +37,12 @@ pub fn run<H: ProjectHost>(
                     "'{key}' is not a list a file can be added to (forms, indexed, sources, assets, documentation, backend, insights, datasources, models)"
                 ))
             }
-            Some(FileList::Backend) if !kind.has_backend() => {
-                return Err("only a Web or Mobile project has a Backend list".to_owned())
+            Some(FileList::Backend) if !has_backend => {
+                return Err("only a Web or Mobile project, or a Desktop project with an insight, has a Backend list".to_owned())
             }
             Some(l) => l,
         },
-        None => FileList::of_path_in(&rel, kind),
+        None => FileList::of_path_in(&rel, has_backend),
     };
     if host.unsaved(root.manifest()) {
         return Err(
@@ -51,6 +51,12 @@ pub fn run<H: ProjectHost>(
         );
     }
     host.record(&rel, list)?;
+    // A Desktop project's first insight brings the Backend its service runs in (spec 117 T14).
+    let backend = crate::host::gain_backend_for_insight(host, root, list)?;
     host.written(&[]);
-    Ok(json!({ "added": rel, "list": list.key() }))
+    let mut answer = json!({ "added": rel, "list": list.key() });
+    if !backend.is_empty() {
+        answer["backend_added"] = json!(backend);
+    }
+    Ok(answer)
 }

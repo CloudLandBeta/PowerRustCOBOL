@@ -92,9 +92,10 @@ impl FileList {
     }
 
     /// Where a file of a project of `kind` belongs: its extension's list
-    /// ([`FileList::of_path`]), except that under `backend/` in a Web or Mobile
-    /// project a COBOL file is the Backend's, not Common Code.
-    pub fn of_path_in(rel: &str, kind: cobolt_compiler::ProjectKind) -> FileList {
+    /// ([`FileList::of_path`]), except that under `backend/` in a project that has
+    /// a Backend (a Web or Mobile one, or a Desktop one with an insight, spec 117
+    /// T14: `ManifestView::has_backend`) a COBOL file is the Backend's, not Common Code.
+    pub fn of_path_in(rel: &str, has_backend: bool) -> FileList {
         let top = rel.replace('\\', "/");
         let in_backend = top
             .split('/')
@@ -102,7 +103,7 @@ impl FileList {
             .is_some_and(|seg| seg.eq_ignore_ascii_case(cobolt_compiler::project_kind::BACKEND_FOLDER))
             && top.contains('/');
         match FileList::of_path(rel) {
-            FileList::Sources if kind.has_backend() && in_backend => FileList::Backend,
+            FileList::Sources if has_backend && in_backend => FileList::Backend,
             other => other,
         }
     }
@@ -370,6 +371,28 @@ impl ProjectHost for HeadlessHost {
             Err(crate::forward::ForwardError::Answer(why)) => Some(Err(why)),
         }
     }
+}
+
+/// After `list` gained a file: a Desktop project that now has an insight and no Backend gains one (spec 117 D3, T14),
+/// written by [`crate::create::add_backend`] and its COBOL recorded in `[files] backend` through `host`, so the IDE's
+/// model learns of it as of any recorded file. A project with `backend/exports.toml` already, a Web or Mobile one, and
+/// a file of any other list are left alone. Returns the files recorded.
+pub fn gain_backend_for_insight<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, list: FileList) -> Result<Vec<String>, String> {
+    if list != FileList::Insights {
+        return Ok(Vec::new());
+    }
+    let view = cobolt_compiler::project_manifest_view(root.manifest())?;
+    let dir = root.manifest().parent().unwrap_or(Path::new("."));
+    let exports = dir.join(cobolt_compiler::project_kind::BACKEND_FOLDER).join("exports.toml");
+    if !view.kind.is_desktop() || !view.has_backend || exports.exists() {
+        return Ok(Vec::new());
+    }
+    let listed = crate::create::add_backend(dir, &view.name)?;
+    for rel in &listed {
+        host.record(rel, FileList::Backend)?;
+    }
+    host.written(&listed.iter().map(|r| dir.join(r)).collect::<Vec<_>>());
+    Ok(listed)
 }
 
 /// Add `rel` to `[files] <list>` of the manifest at `manifest` (deduplicated,

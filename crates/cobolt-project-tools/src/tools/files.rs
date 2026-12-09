@@ -203,8 +203,8 @@ fn list_for(root: &ProjectRoot, rel: &str) -> Option<FileList> {
     if rel.to_ascii_lowercase().ends_with(".yaml") || rel.to_ascii_lowercase().ends_with(".yml") {
         return None;
     }
-    let kind = cobolt_compiler::project_manifest_view(root.manifest()).map(|v| v.kind).unwrap_or_default();
-    let list = FileList::of_path_in(&rel, kind);
+    let has_backend = cobolt_compiler::project_manifest_view(root.manifest()).map(|v| v.has_backend).unwrap_or_default();
+    let list = FileList::of_path_in(&rel, has_backend);
     // Under insights/ only the drafts, data sources and models are listed (spec 117 §3.2):
     // state.toml, the notes store and the frozen versions are the IDE's, never the manifest's.
     if first == "insights" {
@@ -224,6 +224,7 @@ fn record_if_listed<H: ProjectHost>(host: &mut H, root: &ProjectRoot, rel: &str)
     match list_for(root, rel) {
         Some(list) => {
             host.record(rel, list)?;
+            crate::host::gain_backend_for_insight(host, root, list)?;
             Ok(Some(list.key()))
         }
         None => Ok(None),
@@ -688,6 +689,36 @@ mod tests {
         for owned in ["insights/sales/state.toml", "insights/sales/versions/v0001/insight.cins", "insights/sales/notes.json"] {
             assert_eq!(list_for(&root, owned), None, "{owned}");
         }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Spec 117 T14 (D3): the first insight a tool writes into a Desktop project brings the Backend its service runs in,
+    /// the files a new Web project starts with, its COBOL recorded in `[files] backend`; a second insight and a Desktop
+    /// project's `backend/src/x.cbl` written before it behave as before.
+    #[test]
+    fn a_desktop_project_gains_a_backend_with_its_first_insight() {
+        let (dir, root, mut host) = project("gains-backend");
+        let cobol = "       IDENTIFICATION DIVISION.\n       PROGRAM-ID. X.\n       PROCEDURE DIVISION.\n           GOBACK.\n";
+        let before = write_file(&mut host, &root, &json!({"path": "backend/src/x.cbl", "text": cobol})).unwrap();
+        assert_eq!(before["recorded_in"], "sources", "no insight yet: Common Code, as it always was");
+        assert!(!dir.join("backend/exports.toml").exists());
+
+        let w = write_file(&mut host, &root, &json!({"path": "insights/sales/insight.cins", "text": "id = \"sales\"\n"})).unwrap();
+        assert_eq!(w["recorded_in"], "insights");
+        for rel in [crate::create::BACKEND_STARTER, crate::create::BACKEND_EXPORTS, crate::create::BACKEND_CONFIG, crate::create::BACKEND_STATUS_COPYBOOK] {
+            assert!(dir.join(rel).is_file(), "{rel}");
+        }
+        let view = cobolt_compiler::project_manifest_view(root.manifest()).unwrap();
+        assert!(view.has_backend && view.kind.is_desktop());
+        assert_eq!(view.backend, [crate::create::BACKEND_STARTER, crate::create::BACKEND_STATUS_COPYBOOK]);
+        assert_eq!(view.backend_exports, ["HEALTH"]);
+
+        // Now backend/ COBOL is the Backend's, and a second insight writes nothing new.
+        let after = write_file(&mut host, &root, &json!({"path": "backend/src/y.cbl", "text": cobol})).unwrap();
+        assert_eq!(after["recorded_in"], "backend");
+        std::fs::write(dir.join(crate::create::BACKEND_EXPORTS), "# mine\n").unwrap();
+        write_file(&mut host, &root, &json!({"path": "insights/costs/insight.cins", "text": "id = \"costs\"\n"})).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join(crate::create::BACKEND_EXPORTS)).unwrap(), "# mine\n");
         let _ = std::fs::remove_dir_all(dir);
     }
 

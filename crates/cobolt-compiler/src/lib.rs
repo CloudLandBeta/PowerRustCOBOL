@@ -1325,6 +1325,9 @@ pub struct ManifestView {
     /// `[security]`, when the manifest has one (WASM-013 Q4).
     pub security: Option<project_kind::SecuritySettings>,
     /// The programs a remote caller can reach: the `program` of each
+    /// Whether the project has a Backend part: a Web or Mobile project, or a Desktop project with an insight (spec 117
+    /// T14, [`ProjectKind::needs_backend`]).
+    pub has_backend: bool,
     /// `[[export]]` in `backend/exports.toml` beside the manifest (WASM-003 D5).
     pub backend_exports: Vec<String>,
     /// `[backend] state` as written; `per-call` when absent.
@@ -1391,12 +1394,14 @@ pub fn project_manifest_view(manifest_path: &Path) -> Result<ManifestView, Strin
         .map_err(|e| format!("the project file cannot be read ({e})"))?;
     let m: ViewManifest = toml::from_str(&text)
         .map_err(|e| format!("the project file cannot be parsed ({e})"))?;
+    let has_backend = m.project.kind.needs_backend(!m.files.insights.is_empty());
     let backend_exports = match manifest_path.parent() {
-        Some(dir) if m.project.kind.has_backend() => cobolt_server::backend::exported_names(&dir.join(project_kind::BACKEND_FOLDER)),
+        Some(dir) if has_backend => cobolt_server::backend::exported_names(&dir.join(project_kind::BACKEND_FOLDER)),
         _ => Vec::new(),
     };
     let backend_settings = m.backend.unwrap_or_default();
     Ok(ManifestView {
+        has_backend,
         name: m.project.name,
         structure: m.project.structure,
         version: m.project.version,

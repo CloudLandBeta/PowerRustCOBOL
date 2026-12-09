@@ -452,6 +452,39 @@ fn safe_relative(path: &str) -> Result<String, String> {
     Ok(p)
 }
 
+/// The files a new Backend starts with, and the ones of them `[files] backend` lists: `health.cbl` and the `WS-STATUS`
+/// copybook. The exports and the deployment are the Backend's settings, not COBOL: written once, never listed.
+fn backend_starter(project_name: &str) -> (Vec<PlannedFile>, Vec<String>) {
+    let files = vec![
+        PlannedFile { rel: BACKEND_STARTER.to_owned(), contents: starter_backend(project_name) },
+        PlannedFile { rel: BACKEND_EXPORTS.to_owned(), contents: starter_backend_exports(project_name) },
+        PlannedFile { rel: BACKEND_CONFIG.to_owned(), contents: starter_backend_config(project_name) },
+        PlannedFile { rel: BACKEND_STATUS_COPYBOOK.to_owned(), contents: WS_STATUS_COPYBOOK.to_owned() },
+    ];
+    (files, vec![BACKEND_STARTER.to_owned(), BACKEND_STATUS_COPYBOOK.to_owned()])
+}
+
+/// Give an existing project the Backend a new Web or Mobile project starts with (spec 117 D3, T14): a Desktop project
+/// gains one with its first Visual Insight, whose `INSIGHT-SERVICE` and data programs run there. The folders and the
+/// files [`backend_starter`] names are written when missing, and a file already there is never overwritten, so a second
+/// call, or a project that had a `backend/` already, keeps the developer's files.
+///
+/// Returns the files `[files] backend` should list, the ones written and the ones already there alike; the caller
+/// records them in the manifest (the IDE in its model, the tools with [`crate::host::record_in_manifest`]).
+pub fn add_backend(project_dir: &Path, project_name: &str) -> Result<Vec<String>, String> {
+    for sub in [BACKEND_FOLDER.to_owned(), format!("{BACKEND_FOLDER}/src"), format!("{BACKEND_FOLDER}/COPYBOOKS")] {
+        std::fs::create_dir_all(project_dir.join(&sub)).map_err(|e| format!("cannot create {sub}/: {e}"))?;
+    }
+    let (files, listed) = backend_starter(project_name);
+    for file in files {
+        let path = project_dir.join(&file.rel);
+        if !path.exists() {
+            std::fs::write(&path, &file.contents).map_err(|e| format!("cannot write {}: {e}", file.rel))?;
+        }
+    }
+    Ok(listed)
+}
+
 /// Check `request` against `catalogue` and say what creating it would make.
 pub fn plan(request: &CreateRequest, catalogue: &[TemplateDescriptor]) -> Result<Plan, String> {
     if request.name.trim().is_empty() {
@@ -514,14 +547,9 @@ pub fn plan(request: &CreateRequest, catalogue: &[TemplateDescriptor]) -> Result
         }
     };
     if backend {
-        files.push(PlannedFile { rel: BACKEND_STARTER.to_owned(), contents: starter_backend(&stored) });
-        backend_files.push(BACKEND_STARTER.to_owned());
-        // The exports and the deployment are the Backend's settings, not COBOL:
-        // written once, never listed in `[files] backend`.
-        files.push(PlannedFile { rel: BACKEND_EXPORTS.to_owned(), contents: starter_backend_exports(&stored) });
-        files.push(PlannedFile { rel: BACKEND_CONFIG.to_owned(), contents: starter_backend_config(&stored) });
-        files.push(PlannedFile { rel: BACKEND_STATUS_COPYBOOK.to_owned(), contents: WS_STATUS_COPYBOOK.to_owned() });
-        backend_files.push(BACKEND_STATUS_COPYBOOK.to_owned());
+        let (starter, listed) = backend_starter(&stored);
+        files.extend(starter);
+        backend_files.extend(listed);
     }
 
     let manifest = build_manifest(
@@ -963,6 +991,29 @@ mod form_extension_tests {
         println!("WS-STATUS.cpy and backend.toml kept after a second scaffold");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "      *> the developer's own version\n");
         assert_eq!(std::fs::read_to_string(&toml).unwrap(), "# mine\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Spec 117 T14: an existing project gains the Backend a new Web project starts with, the same files; a second call
+    /// and a developer's edits are kept.
+    #[test]
+    fn an_existing_project_gains_the_starter_backend_and_keeps_what_is_there() {
+        let dir = std::env::temp_dir().join(format!("prc-add-backend-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // The name the manifest stores, which the tools pass (`ManifestView::name`).
+        let stored = project_name("Sales");
+        let listed = add_backend(&dir, &stored).unwrap();
+        assert_eq!(listed, [BACKEND_STARTER, BACKEND_STATUS_COPYBOOK]);
+        let web = plan(&CreateRequest::new("Sales").template("web"), &templates::builtin()).unwrap();
+        for rel in [BACKEND_STARTER, BACKEND_EXPORTS, BACKEND_CONFIG, BACKEND_STATUS_COPYBOOK] {
+            let want = &web.files.iter().find(|f| f.rel == rel).unwrap().contents;
+            assert_eq!(&std::fs::read_to_string(dir.join(rel)).unwrap(), want, "{rel} as a new Web project has it");
+        }
+        assert_eq!(web.backend, listed, "the same files listed");
+        std::fs::write(dir.join(BACKEND_EXPORTS), "# mine\n").unwrap();
+        assert_eq!(add_backend(&dir, &stored).unwrap(), listed);
+        assert_eq!(std::fs::read_to_string(dir.join(BACKEND_EXPORTS)).unwrap(), "# mine\n", "never overwritten");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
