@@ -34,7 +34,7 @@ pub fn run<H: ProjectHost>(
         Some(key) => match FileList::from_key(key) {
             Some(FileList::Generated) | None => {
                 return Err(format!(
-                    "'{key}' is not a list a file can be added to (forms, indexed, sources, assets, documentation, backend)"
+                    "'{key}' is not a list a file can be added to (forms, indexed, sources, assets, documentation, backend, insights, datasources, models)"
                 ))
             }
             Some(FileList::Backend) if !kind.has_backend() => {

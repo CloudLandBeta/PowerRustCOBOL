@@ -1,6 +1,18 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.110 — 2026-12-09
+
+**Feature (spec 117, T8): the project manifest lists a project's Visual Insights files and holds their settings.** **Why:** an insight's draft, data sources and semantic model are project source. Every reader of the manifest must know them: the IDE, the build, `rcrun package` and the agent tools. A project without insights must be written exactly as before (R3). **What changed:**
+- **`[files]` gains `insights`, `datasources` and `models`** (`.cins`, `.cdsrc`, `.csem`). They are written only when they have entries, so a project without insights keeps its file byte for byte.
+- **`[insights]`** holds `backend_config` (`insights`), `removed_retention_days` (90), `max_rows_per_query` (50000) and `publish_requires_role` (`Publisher`). It is written only when a value differs from its default. A Desktop project's `[insights.web]` has the bundle fields of `[web]` with the same defaults (spec §5.4).
+- **Every copy of the manifest reads them:**
+  - the IDE's project model: lists, folder renames, removal and the project ZIP;
+  - the compiler's manifest view;
+  - `rcrun package`, which now packages the three lists;
+  - the agent tools: `add_to_project` and `list_files`, which shows an insights list once it has an entry.
+- **The agent tools never list the IDE's own insight files:** `state.toml`, the notes and the frozen versions under `versions/`.
+
 ## 2.1.109 — 2026-12-09
 
 **Feature (spec 117, T7): published versions of an insight. Each is frozen whole, written read-only with a `SHA256SUMS`, and verified file by file.** **Why:** production serves a version, never the draft (R6). Nothing done after publishing may change what users see, so editing the draft, the model or a data source must leave published versions alone (A6). A modified version must be caught by Check and the backend runner, and must not deploy or load (A8). **What changed:** `crates/cobolt-insight/src/version.rs`:

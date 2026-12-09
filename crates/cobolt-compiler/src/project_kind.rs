@@ -552,6 +552,110 @@ impl PinningSettings {
     }
 }
 
+/// `[insights]` — Visual Insights settings (spec 117 §3.2). Absent from the manifest while every
+/// value is its default, so a project without insights is written as before.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InsightsSettings {
+    /// The `[[configuration]]` of `backend/backend.toml` the Insight service uses.
+    #[serde(default = "default_insights_backend_config", skip_serializing_if = "is_default_insights_backend_config")]
+    pub backend_config: String,
+    /// How long a Removed insight can be restored, in days.
+    #[serde(default = "default_removed_retention_days", skip_serializing_if = "is_default_removed_retention_days")]
+    pub removed_retention_days: u32,
+    /// The most rows one query may return to a visual.
+    #[serde(default = "default_max_rows_per_query", skip_serializing_if = "is_default_max_rows_per_query")]
+    pub max_rows_per_query: u32,
+    /// The role a person needs to publish.
+    #[serde(default = "default_publish_requires_role", skip_serializing_if = "is_default_publish_requires_role")]
+    pub publish_requires_role: String,
+    /// `[insights.web]` — a Desktop project's bundle settings for its insights (spec 117 §5.4). A
+    /// Web or Mobile project's insights use its `[web]` table instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web: Option<InsightsWebSettings>,
+}
+
+/// The default of `[insights] backend_config`.
+pub const DEFAULT_INSIGHTS_BACKEND_CONFIG: &str = "insights";
+/// The default of `[insights] removed_retention_days`.
+pub const DEFAULT_REMOVED_RETENTION_DAYS: u32 = 90;
+/// The default of `[insights] max_rows_per_query`.
+pub const DEFAULT_MAX_ROWS_PER_QUERY: u32 = 50_000;
+/// The default of `[insights] publish_requires_role`.
+pub const DEFAULT_PUBLISH_REQUIRES_ROLE: &str = "Publisher";
+
+fn default_insights_backend_config() -> String {
+    DEFAULT_INSIGHTS_BACKEND_CONFIG.to_string()
+}
+fn is_default_insights_backend_config(s: &str) -> bool {
+    s == DEFAULT_INSIGHTS_BACKEND_CONFIG
+}
+fn default_removed_retention_days() -> u32 {
+    DEFAULT_REMOVED_RETENTION_DAYS
+}
+fn is_default_removed_retention_days(n: &u32) -> bool {
+    *n == DEFAULT_REMOVED_RETENTION_DAYS
+}
+fn default_max_rows_per_query() -> u32 {
+    DEFAULT_MAX_ROWS_PER_QUERY
+}
+fn is_default_max_rows_per_query(n: &u32) -> bool {
+    *n == DEFAULT_MAX_ROWS_PER_QUERY
+}
+fn default_publish_requires_role() -> String {
+    DEFAULT_PUBLISH_REQUIRES_ROLE.to_string()
+}
+fn is_default_publish_requires_role(s: &str) -> bool {
+    s == DEFAULT_PUBLISH_REQUIRES_ROLE
+}
+
+impl Default for InsightsSettings {
+    fn default() -> Self {
+        Self {
+            backend_config: default_insights_backend_config(),
+            removed_retention_days: DEFAULT_REMOVED_RETENTION_DAYS,
+            max_rows_per_query: DEFAULT_MAX_ROWS_PER_QUERY,
+            publish_requires_role: default_publish_requires_role(),
+            web: None,
+        }
+    }
+}
+
+impl InsightsSettings {
+    /// Every value is its default: the table is left out of the manifest.
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// `[insights.web]` — the `[web]` settings that apply to an insight's bundle (spec 117 §5.4), for
+/// a Desktop project, which has no `[web]`. Same fields and defaults as [`WebSettings`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InsightsWebSettings {
+    #[serde(default)]
+    pub isolation: Isolation,
+    #[serde(default = "default_max_payload", skip_serializing_if = "is_default_max_payload")]
+    pub max_payload_bytes: u32,
+    #[serde(default = "default_call_timeout", skip_serializing_if = "is_default_call_timeout")]
+    pub call_timeout_ms: u32,
+    #[serde(default, skip_serializing_if = "LoadingEffect::is_default")]
+    pub loading_effect: LoadingEffect,
+    #[serde(default)]
+    pub browsers: BrowserMatrix,
+}
+
+impl Default for InsightsWebSettings {
+    fn default() -> Self {
+        let web = WebSettings::default();
+        Self {
+            isolation: web.isolation,
+            max_payload_bytes: web.max_payload_bytes,
+            call_timeout_ms: web.call_timeout_ms,
+            loading_effect: web.loading_effect,
+            browsers: web.browsers,
+        }
+    }
+}
+
 /// `[security]` — what the generated `/.well-known/security.txt` says (WASM-013 Q4, RFC 9116).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SecuritySettings {

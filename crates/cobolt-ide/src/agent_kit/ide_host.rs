@@ -32,7 +32,7 @@ use cobolt_project_tools::tools::Shared;
 use cobolt_project_tools::{FileList, NoProject, ProjectHost, ProjectRoot, ProjectTools};
 use serde_json::Value;
 
-use crate::project_model::{Category, CoboltProject};
+use crate::project_model::{Category, CoboltProject, InsightList};
 
 /// How long a recording tool waits for the UI thread to apply it.
 const RECORD_TIMEOUT: Duration = Duration::from_secs(5);
@@ -701,6 +701,9 @@ pub fn handle_record(
         FileList::Sources => project.add_file_to(rel, Category::CommonCode),
         FileList::Assets => project.add_file_to(rel, Category::Assets),
         FileList::Documentation => project.add_file_to(rel, Category::Documentation),
+        FileList::Insights => project.add_to_insight_list(rel, InsightList::Insights),
+        FileList::Datasources => project.add_to_insight_list(rel, InsightList::Datasources),
+        FileList::Models => project.add_to_insight_list(rel, InsightList::Models),
     }
     save(project)
 }

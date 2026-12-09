@@ -983,6 +983,15 @@ struct ProjectFiles {
     /// through either copy and the tools can list it.
     #[serde(default)]
     backend: Vec<String>,
+    /// Visual Insights (spec 117 §3.2): the insight drafts (`insight.cins`), the data sources
+    /// (`.cdsrc`) and the semantic models (`.csem`). Not built by the native build; read so the
+    /// tools can list them.
+    #[serde(default)]
+    insights: Vec<String>,
+    #[serde(default)]
+    datasources: Vec<String>,
+    #[serde(default)]
+    models: Vec<String>,
 }
 
 /// The two focus-ring constants every generated `main.rs` carries, as
@@ -1299,6 +1308,12 @@ pub struct ManifestView {
     /// `[files] backend` — the files of the Backend part of a Web or Mobile
     /// project (WASM-001). Empty for a Desktop project.
     pub backend: Vec<String>,
+    /// `[files] insights`, `datasources` and `models` (spec 117 §3.2). Empty without insights.
+    pub insights: Vec<String>,
+    pub datasources: Vec<String>,
+    pub models: Vec<String>,
+    /// `[insights]`, its defaults when the manifest has none (spec 117 §3.2).
+    pub insights_settings: project_kind::InsightsSettings,
     /// `[[crates]]` lib names (`ExternalCrate::lib_name`), in manifest order.
     pub crates: Vec<String>,
     /// What the project builds (WASM-001); Desktop when the manifest says nothing.
@@ -1352,6 +1367,8 @@ struct ViewManifest {
     security: Option<project_kind::SecuritySettings>,
     #[serde(default, rename = "sql-connections")]
     sql_connections: Vec<cobolt_forms::connections::SqlConnection>,
+    #[serde(default)]
+    insights: project_kind::InsightsSettings,
 }
 
 #[derive(Deserialize)]
@@ -1390,6 +1407,10 @@ pub fn project_manifest_view(manifest_path: &Path) -> Result<ManifestView, Strin
         generated: m.files.generated,
         indexed: m.files.indexed,
         backend: m.files.backend,
+        insights: m.files.insights,
+        datasources: m.files.datasources,
+        models: m.files.models,
+        insights_settings: m.insights,
         crates: m.crates.iter().map(ExternalCrate::lib_name).collect(),
         kind: m.project.kind,
         web: m.web,

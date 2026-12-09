@@ -103,6 +103,10 @@ pub struct CoboltProject {
     /// `[security]` — the `security.txt` parameters (WASM-013 Q4). Kept so an IDE save does not drop the table.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub security: Option<cobolt_compiler::project_kind::SecuritySettings>,
+    /// `[insights]` — Visual Insights settings (spec 117 §3.2), absent while every value is its
+    /// default, as `[rag]` and `[agents]` are.
+    #[serde(default, skip_serializing_if = "cobolt_compiler::project_kind::InsightsSettings::is_default")]
+    pub insights: cobolt_compiler::project_kind::InsightsSettings,
 }
 
 /// `[links]` in the project manifest (WASM-006 R7): extra schemes a Hyperlink may follow. Read by
@@ -870,6 +874,24 @@ pub struct ProjectFiles {
     /// one, so a Desktop manifest is unchanged.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub backend: Vec<String>,
+    /// Visual Insights (spec 117 §3.2): the insight drafts (`insights/<id>/insight.cins`), the
+    /// data sources (`insights/datasources/*.cdsrc`) and the semantic models
+    /// (`insights/models/*.csem`). Written only when there are some, so a project without
+    /// insights is unchanged.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub insights: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub datasources: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub models: Vec<String>,
+}
+
+/// The three Visual Insights lists of `[files]` (spec 117 §3.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InsightList {
+    Insights,
+    Datasources,
+    Models,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -931,6 +953,7 @@ impl CoboltProject {
             mobile: None,
             backend: None,
             security: None,
+            insights: Default::default(),
         }
     }
 
@@ -1065,6 +1088,20 @@ impl CoboltProject {
         self.add_file_to(rel, category);
     }
 
+    /// Track a Visual Insights file in one of its `[files]` lists (spec 117 §3.2). Its tree
+    /// category comes with the Visual Insights node.
+    pub fn add_to_insight_list(&mut self, rel: &str, list: InsightList) {
+        let rel = rel.replace('\\', "/");
+        let files = match list {
+            InsightList::Insights => &mut self.files.insights,
+            InsightList::Datasources => &mut self.files.datasources,
+            InsightList::Models => &mut self.files.models,
+        };
+        if !files.contains(&rel) {
+            files.push(rel);
+        }
+    }
+
     /// Register a RAD-generated COBOL file (read-only). Also removes it from the
     /// editable Common Code list if it had been tracked there.
     pub fn add_generated(&mut self, rel: &str) {
@@ -1105,10 +1142,13 @@ impl CoboltProject {
         self.files.generated.retain(|f| f != &rel);
         self.files.indexed.retain(|f| f != &rel);
         self.files.backend.retain(|f| f != &rel);
+        self.files.insights.retain(|f| f != &rel);
+        self.files.datasources.retain(|f| f != &rel);
+        self.files.models.retain(|f| f != &rel);
     }
 
-    /// Every tracked file list, mutably (spec 033 folder ops iterate all seven).
-    fn all_lists_mut(&mut self) -> [&mut Vec<String>; 7] {
+    /// Every tracked file list, mutably (spec 033 folder ops iterate all of them).
+    fn all_lists_mut(&mut self) -> [&mut Vec<String>; 10] {
         let ProjectFiles {
             sources,
             forms,
@@ -1117,8 +1157,11 @@ impl CoboltProject {
             generated,
             indexed,
             backend,
+            insights,
+            datasources,
+            models,
         } = &mut self.files;
-        [sources, forms, assets, documentation, generated, indexed, backend]
+        [sources, forms, assets, documentation, generated, indexed, backend, insights, datasources, models]
     }
 
     /// Rewrite every tracked path under the folder `old_dir` to sit under
@@ -1256,6 +1299,9 @@ impl CoboltProject {
             .chain(self.files.documentation.iter())
             .chain(self.files.generated.iter())
             .chain(self.files.backend.iter())
+            .chain(self.files.insights.iter())
+            .chain(self.files.datasources.iter())
+            .chain(self.files.models.iter())
             .map(|s| s.as_str())
     }
 
@@ -3020,6 +3066,52 @@ mod project_kind_tests {
         let back: CoboltProject = toml::from_str(&toml::to_string_pretty(&mob).unwrap()).unwrap();
         assert_eq!(back.mobile, Some(m));
         assert_eq!(back.kind(), ProjectKind::Mobile);
+    }
+
+    /// Spec 117 T8: a project without insights is saved byte for byte as before — no
+    /// `insights`, `datasources` or `models` key and no `[insights]` table — and one with them
+    /// keeps the lists and the table through a load and a save.
+    #[test]
+    fn insights_lists_and_table_are_written_only_when_a_project_has_them() {
+        let dir = std::env::temp_dir().join(format!("prc-117-t8-ide-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Shop.project.toml");
+
+        let plain = CoboltProject::new("Shop", "");
+        save_project(&plain, &path).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        save_project(&load_project(&path).unwrap(), &path).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), before, "a load and a save change no byte");
+        let text = String::from_utf8(before).unwrap();
+        for absent in ["insights =", "datasources =", "models =", "[insights]"] {
+            assert!(!text.contains(absent), "a project without insights has no `{absent}`");
+        }
+
+        let mut with = CoboltProject::new("Shop", "");
+        with.add_to_insight_list("insights\\sales\\insight.cins", InsightList::Insights);
+        with.add_to_insight_list("insights/datasources/LEDGER-PG.cdsrc", InsightList::Datasources);
+        with.add_to_insight_list("insights/datasources/LEDGER-PG.cdsrc", InsightList::Datasources);
+        with.add_to_insight_list("insights/models/sales.csem", InsightList::Models);
+        with.insights.removed_retention_days = 30;
+        save_project(&with, &path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        for present in ["insights = [\"insights/sales/insight.cins\"]", "[insights]", "removed_retention_days = 30"] {
+            assert!(text.contains(present), "{present} in\n{text}");
+        }
+        assert!(!text.contains("max_rows_per_query"), "a default value is not written");
+        let back = load_project(&path).unwrap();
+        assert_eq!(back.files.datasources, ["insights/datasources/LEDGER-PG.cdsrc"], "listed once");
+        assert_eq!(back.files.models, with.files.models);
+        assert_eq!(back.insights, with.insights);
+        assert!(back.all_files().any(|f| f == "insights/models/sales.csem"), "an insight file is a project file");
+
+        let mut moved = back.clone();
+        moved.rename_prefix("insights/models", "insights/semantic");
+        assert_eq!(moved.files.models, ["insights/semantic/sales.csem"], "a folder rename follows the list");
+        moved.remove_file("insights/sales/insight.cins");
+        assert!(moved.files.insights.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// WASM-001 Q2 (T15.4): `.wcfrm` and `.mcfrm` are forms, listed under the

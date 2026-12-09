@@ -53,11 +53,16 @@ pub enum FileList {
     /// The Backend part of a Web or Mobile project (WASM-001): the programs and
     /// copybooks under `backend/`.
     Backend,
+    /// Visual Insights (spec 117 §3.2): insight drafts (`.cins`), data sources (`.cdsrc`) and
+    /// semantic models (`.csem`).
+    Insights,
+    Datasources,
+    Models,
 }
 
 impl FileList {
     /// Every list, in the order `list_files` reports them.
-    pub const ALL: [FileList; 7] = [
+    pub const ALL: [FileList; 10] = [
         FileList::Forms,
         FileList::Indexed,
         FileList::Sources,
@@ -65,6 +70,9 @@ impl FileList {
         FileList::Assets,
         FileList::Documentation,
         FileList::Backend,
+        FileList::Insights,
+        FileList::Datasources,
+        FileList::Models,
     ];
 
     /// The manifest key.
@@ -77,6 +85,9 @@ impl FileList {
             FileList::Documentation => "documentation",
             FileList::Generated => "generated",
             FileList::Backend => "backend",
+            FileList::Insights => "insights",
+            FileList::Datasources => "datasources",
+            FileList::Models => "models",
         }
     }
 
@@ -113,6 +124,9 @@ impl FileList {
             "cbl" | "cob" | "cpy" => FileList::Sources,
             e if cobolt_compiler::project_kind::is_form_extension(e) => FileList::Forms,
             "cidx" => FileList::Indexed,
+            "cins" => FileList::Insights,
+            "cdsrc" => FileList::Datasources,
+            "csem" => FileList::Models,
             "md" | "markdown" | "txt" | "rst" | "adoc" | "pdf" | "html" | "htm" => {
                 FileList::Documentation
             }
@@ -673,6 +687,43 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&manifest).unwrap(), text);
         let _ = before;
         println!("host: 2 records (form, generated), seal verifies (Allowed), 2 foreign keys kept, 1 duplicate record wrote nothing");
+    }
+
+    /// Spec 117 T8: the three Visual Insights lists are recorded like any other, created on
+    /// their first entry, read back by the view, and followed by a rename; the rest of the
+    /// manifest is kept byte for byte.
+    #[test]
+    fn host_records_the_insights_lists() {
+        assert_eq!(FileList::of_path("insights/sales/insight.cins"), FileList::Insights);
+        assert_eq!(FileList::of_path("insights/datasources/LEDGER-PG.CDSRC"), FileList::Datasources);
+        assert_eq!(FileList::of_path("insights/models/sales.csem"), FileList::Models);
+        for key in ["insights", "datasources", "models"] {
+            assert_eq!(FileList::from_key(key).map(FileList::key), Some(key));
+        }
+
+        let dir = tmp("insights");
+        form(&dir, "MAIN", true);
+        let manifest = dir.join("Demo.project.toml");
+        let head = "# kept\n[project]\nname = \"Demo\"\nstructure = 1\nversion = \"1.0.0\"\nmain = \"\"\n\n";
+        let tail = "\n[insights]\nremoved_retention_days = 30   # a month\n";
+        std::fs::write(&manifest, format!("{head}[files]\nforms = [\"forms/MAIN.cfrm\"]\n{tail}")).unwrap();
+        let mut host = HeadlessHost::new(&dir, "test");
+        host.record("insights/sales/insight.cins", FileList::Insights).unwrap();
+        host.record("insights\\datasources\\LEDGER-PG.cdsrc", FileList::Datasources).unwrap();
+        host.record("insights/models/sales.csem", FileList::Models).unwrap();
+        let v = cobolt_compiler::project_manifest_view(&manifest).unwrap();
+        assert_eq!(v.insights, ["insights/sales/insight.cins"]);
+        assert_eq!(v.datasources, ["insights/datasources/LEDGER-PG.cdsrc"]);
+        assert_eq!(v.models, ["insights/models/sales.csem"]);
+        assert_eq!(v.insights_settings.removed_retention_days, 30);
+        let text = std::fs::read_to_string(&manifest).unwrap();
+        // (The re-seal adds `[forms]` after them, as for any structure-1 record.)
+        assert!(text.starts_with(head) && text.contains(tail), "the bytes the tools do not own are kept:\n{text}");
+
+        assert!(relist_in_manifest(&manifest, "insights/models", Some("insights/semantic")).unwrap());
+        let v = cobolt_compiler::project_manifest_view(&manifest).unwrap();
+        assert_eq!(v.models, ["insights/semantic/sales.csem"]);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// The developer's project file is theirs: comments, key order, blank

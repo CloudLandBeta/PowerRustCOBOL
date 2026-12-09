@@ -248,7 +248,7 @@ impl<H: ProjectHost> ProjectTools<H> {
                     "type": "object",
                     "properties": {
                         "path": path_arg("Project-relative path of the file to add."),
-                        "list": { "type": "string", "enum": ["forms", "indexed", "sources", "assets", "documentation"],
+                        "list": { "type": "string", "enum": ["forms", "indexed", "sources", "assets", "documentation", "insights", "datasources", "models"],
                                   "description": "Optional manifest list; by default chosen from the extension." }
                     },
                     "required": ["path"],

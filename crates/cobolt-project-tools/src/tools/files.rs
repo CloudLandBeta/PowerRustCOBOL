@@ -204,7 +204,17 @@ fn list_for(root: &ProjectRoot, rel: &str) -> Option<FileList> {
         return None;
     }
     let kind = cobolt_compiler::project_manifest_view(root.manifest()).map(|v| v.kind).unwrap_or_default();
-    match FileList::of_path_in(&rel, kind) {
+    let list = FileList::of_path_in(&rel, kind);
+    // Under insights/ only the drafts, data sources and models are listed (spec 117 §3.2):
+    // state.toml, the notes store and the frozen versions are the IDE's, never the manifest's.
+    if first == "insights" {
+        let frozen = rel.split('/').any(|part| part == "versions");
+        return match list {
+            FileList::Insights | FileList::Datasources | FileList::Models if !frozen => Some(list),
+            _ => None,
+        };
+    }
+    match list {
         FileList::Generated | FileList::Documentation => None,
         list => Some(list),
     }
@@ -665,6 +675,20 @@ mod tests {
 
     fn manifest(dir: &Path) -> String {
         std::fs::read_to_string(dir.join("Demo.project.toml")).unwrap()
+    }
+
+    /// Spec 117 T8: under `insights/` only the drafts, data sources and models are recorded;
+    /// the IDE's own files there (state, notes, frozen versions) are never listed.
+    #[test]
+    fn insights_files_written_by_a_tool_are_listed_only_when_they_are_drafts() {
+        let (dir, root, _host) = project("insights");
+        assert_eq!(list_for(&root, "insights/sales/insight.cins"), Some(FileList::Insights));
+        assert_eq!(list_for(&root, "insights/datasources/LEDGER-PG.cdsrc"), Some(FileList::Datasources));
+        assert_eq!(list_for(&root, "insights/models/sales.csem"), Some(FileList::Models));
+        for owned in ["insights/sales/state.toml", "insights/sales/versions/v0001/insight.cins", "insights/sales/notes.json"] {
+            assert_eq!(list_for(&root, owned), None, "{owned}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// AC23: every file tool, end to end on a temporary project.

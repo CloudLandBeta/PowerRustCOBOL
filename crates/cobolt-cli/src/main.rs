@@ -1152,6 +1152,14 @@ fn cmd_package(args: &[String]) {
         /// The Backend of a Web or Mobile project (WASM-001): packaged with the rest.
         #[serde(default)]
         backend: Vec<String>,
+        /// Visual Insights (spec 117 §3.2): the drafts, data sources and models, packaged with the
+        /// rest as the IDE's project ZIP packages them.
+        #[serde(default)]
+        insights: Vec<String>,
+        #[serde(default)]
+        datasources: Vec<String>,
+        #[serde(default)]
+        models: Vec<String>,
     }
     #[derive(Deserialize)]
     struct CoboltProject {
@@ -1253,6 +1261,9 @@ fn cmd_package(args: &[String]) {
         .chain(proj.files.forms.iter())
         .chain(proj.files.assets.iter())
         .chain(proj.files.backend.iter())
+        .chain(proj.files.insights.iter())
+        .chain(proj.files.datasources.iter())
+        .chain(proj.files.models.iter())
         .map(|s| s.as_str())
         .collect();
 
