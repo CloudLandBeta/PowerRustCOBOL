@@ -158,6 +158,9 @@ pub struct RemoteState {
     pub(crate) stream_last: HashMap<u64, (String, bool)>,
     /// The subscription whose event is being handled now.
     pub(crate) stream_current: Option<(u64, String)>,
+    /// The Visual Insights call being served (spec 117 T16b): the plan `INSIGHT-SQL-PARSE` made,
+    /// the requests asked, and the rows the data programs handed back. Each parse starts it again.
+    pub(crate) insight: Option<cobolt_insight::exec::Run>,
     /// A subscription that was re-made after a lost connection and has not delivered its first item yet.
     pub(crate) stream_restarted: Vec<u64>,
 }
@@ -668,10 +671,77 @@ impl Interpreter {
         let groups = self.eval_call_arg(&using[3], span)?.as_display_string().trim().to_string();
         let claims = self.remote.claims.clone();
         let claim = move |name: &str| claims.get(name).cloned().unwrap_or_default();
-        let a = cobolt_insight::service::answer(std::path::Path::new(&root), &record, &claim, &groups, max_rows);
+        let (a, plan) = cobolt_insight::service::answer_planned(std::path::Path::new(&root), &record, &claim, &groups, max_rows);
+        self.remote.insight = plan.map(cobolt_insight::exec::Run::new);
         for (arg, value) in [(&using[4], a.status), (&using[5], a.message.as_str()), (&using[6], a.statement.as_str())] {
             let n = self.expr_to_name(call_arg_expr(arg));
             self.env.set_str(&n, value);
+        }
+        Ok(())
+    }
+
+    /// The call's Visual Insights run, or the error a built-in used before a statement to run.
+    fn insight_run(&mut self, what: &str) -> Result<&mut cobolt_insight::exec::Run, RuntimeError> {
+        self.in_backend(what)?;
+        self.remote.insight.as_mut().ok_or_else(|| RuntimeError::General {
+            message: format!("COBOL::\"{what}\" follows a COBOL::\"INSIGHT-SQL-PARSE\" that answered 00 in the same call"),
+        })
+    }
+
+    /// `COBOL::"INSIGHT-NEXT-REQUEST"( request out, handle out )` (spec 117 T16b): the next data
+    /// program's `INSIGHT-REQUEST`, and the handle its rows go to; handle 0 (and the request
+    /// blank) when every source has been asked. `IR-USER` is the caller's `sub` claim.
+    pub(super) fn builtin_insight_next_request(&mut self, using: &[CallArg], _span: Span) -> Result<(), RuntimeError> {
+        if using.len() < 2 {
+            return Err(RuntimeError::General { message: "COBOL::\"INSIGHT-NEXT-REQUEST\" needs a request and a handle".into() });
+        }
+        let user = self.remote.claims.get("sub").cloned().unwrap_or_default();
+        let next = self.insight_run("INSIGHT-NEXT-REQUEST")?.next_request(&user);
+        let (handle, record) = next.unwrap_or((0, Vec::new()));
+        let request = self.expr_to_name(call_arg_expr(&using[0]));
+        self.env.set_str(&request, &String::from_utf8_lossy(&record));
+        let h = self.expr_to_name(call_arg_expr(&using[1]));
+        self.env.set_str(&h, &handle.to_string());
+        Ok(())
+    }
+
+    /// `COBOL::"INSIGHT-ROW"( handle in, row in, status out )` (spec 117 T16b): one row of a data
+    /// program, its values in its request's field order separated by `X"09"`. Status `00`, or
+    /// `90` for an unknown handle or too many rows, whose reason `INSIGHT-ANSWER` then answers.
+    pub(super) fn builtin_insight_row(&mut self, using: &[CallArg], span: Span) -> Result<(), RuntimeError> {
+        if using.len() < 3 {
+            return Err(RuntimeError::General { message: "COBOL::\"INSIGHT-ROW\" needs a handle, a row and a status".into() });
+        }
+        let handle = self.eval_call_arg(&using[0], span)?.as_f64().max(0.0) as usize;
+        let row = self.eval_call_arg(&using[1], span)?.as_display_string();
+        let outcome = self.insight_run("INSIGHT-ROW")?.add_row(handle, &row);
+        let status = self.expr_to_name(call_arg_expr(&using[2]));
+        // A refused row does not end the call: the data program sees 90 and stops, and
+        // INSIGHT-ANSWER answers 90 with the reason.
+        self.env.set_str(&status, if outcome.is_ok() { "00" } else { "90" });
+        Ok(())
+    }
+
+    /// `COBOL::"INSIGHT-ANSWER"( status out, message out, json out, json-length out )` (spec 117
+    /// T16b): the rows of every data program combined (joined, filtered, grouped, sorted,
+    /// limited) into the answer, as JSON that fits `json`. Status `00`; `10` when whole rows were
+    /// left out to fit (the message says so); `90` with the reason.
+    pub(super) fn builtin_insight_answer(&mut self, using: &[CallArg], _span: Span) -> Result<(), RuntimeError> {
+        if using.len() < 4 {
+            return Err(RuntimeError::General { message: "COBOL::\"INSIGHT-ANSWER\" needs a status, a message, the JSON and its length".into() });
+        }
+        let json_name = self.expr_to_name(call_arg_expr(&using[2]));
+        let cap = self.env.stored_width(&json_name);
+        let outcome = self.insight_run("INSIGHT-ANSWER")?.answer(cap);
+        let (status, message, json) = match outcome {
+            Ok((json, false)) => ("00", String::new(), json),
+            Ok((json, true)) => ("10", format!("Rows were left out to fit the answer's {cap} bytes. Filter or aggregate the query."), json),
+            Err(message) => ("90", message, String::new()),
+        };
+        let len = json.len();
+        for (arg, value) in [(&using[0], status.to_string()), (&using[1], message), (&using[2], json), (&using[3], len.to_string())] {
+            let n = self.expr_to_name(call_arg_expr(arg));
+            self.env.set_str(&n, &value);
         }
         Ok(())
     }

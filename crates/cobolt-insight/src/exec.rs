@@ -171,6 +171,104 @@ impl Table {
     }
 }
 
+impl Table {
+    /// [`Table::to_json`] in at most `cap` bytes: whole rows are left out from the end until it
+    /// fits, so the text is always valid JSON. `true` when rows were left out; `None` when not
+    /// even the columns fit.
+    pub fn to_json_within(&self, cap: usize) -> Option<(String, bool)> {
+        let full = self.to_json();
+        if full.len() <= cap {
+            return Some((full, false));
+        }
+        let (mut lo, mut hi) = (0usize, self.rows.len());
+        // The most rows that fit, by halving: the text grows with each row.
+        while lo < hi {
+            let mid = (lo + hi).div_ceil(2);
+            let t = Table { columns: self.columns.clone(), rows: self.rows[..mid].to_vec() };
+            if t.to_json().len() <= cap {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        let t = Table { columns: self.columns.clone(), rows: self.rows[..lo].to_vec() };
+        let json = t.to_json();
+        (json.len() <= cap).then_some((json, true))
+    }
+}
+
+/// The most rows one data program may hand back for one call. A statement that would read more
+/// is answered with status 90 and asked to filter.
+pub const MAX_BATCH_ROWS: usize = 1_000_000;
+
+/// One call of INSIGHT-SERVICE, as the runner keeps it between the built-ins (T16b): the plan
+/// `INSIGHT-SQL-PARSE` made, which request goes next, and the rows each data program handed back.
+/// The interpreter and the WebAssembly runner both keep one, so both answer the same.
+#[derive(Clone, Debug)]
+pub struct Run {
+    plan: Plan,
+    next: usize,
+    batches: Vec<Rows>,
+    /// The first row refused, and why: [`Run::answer`] answers it.
+    failed: Option<String>,
+}
+
+impl Run {
+    pub fn new(plan: Plan) -> Run {
+        let n = plan.requests.len();
+        Run { plan, next: 0, batches: vec![Vec::new(); n], failed: None }
+    }
+
+    pub fn plan(&self) -> &Plan {
+        &self.plan
+    }
+
+    /// `COBOL::"INSIGHT-NEXT-REQUEST"`: the next data program's `INSIGHT-REQUEST` and the handle
+    /// its rows go to (1 for the first source), or `None` when every source has been asked.
+    pub fn next_request(&mut self, user: &str) -> Option<(usize, Vec<u8>)> {
+        let r = self.plan.requests.get(self.next)?;
+        self.next += 1;
+        Some((self.next, r.to_record(user)))
+    }
+
+    /// `COBOL::"INSIGHT-ROW"`: one row for the batch `handle`, its values separated by a tab
+    /// (a COBOL field's trailing spaces are not a value). A refused row is remembered, and
+    /// [`Run::answer`] answers its reason.
+    pub fn add_row(&mut self, handle: usize, row: &str) -> Result<(), String> {
+        let added = self.push_row(handle, row);
+        if let Err(e) = &added {
+            self.failed.get_or_insert_with(|| e.clone());
+        }
+        added
+    }
+
+    fn push_row(&mut self, handle: usize, row: &str) -> Result<(), String> {
+        let Some(batch) = handle.checked_sub(1).and_then(|i| self.batches.get_mut(i)) else {
+            return Err(format!("{handle} is not a batch of this call; use the handle INSIGHT-NEXT-REQUEST gave."));
+        };
+        if batch.len() >= MAX_BATCH_ROWS {
+            let source = &self.plan.requests[handle - 1].source;
+            return Err(format!("DS-{source} handed back more than {MAX_BATCH_ROWS} rows. Filter the query so it reads fewer."));
+        }
+        batch.push(row.trim_end().split(SEPARATOR).map(|v| v.trim_end().to_string()).collect());
+        Ok(())
+    }
+
+    /// `COBOL::"INSIGHT-ANSWER"`: the rows combined into the answer, as JSON in at most `cap`
+    /// bytes; `true` when rows were left out to fit.
+    pub fn answer(&self, cap: usize) -> Result<(String, bool), String> {
+        if let Some(e) = &self.failed {
+            return Err(e.clone());
+        }
+        if self.next < self.plan.requests.len() {
+            let source = &self.plan.requests[self.next].source;
+            return Err(format!("DS-{source} was not asked yet; call INSIGHT-NEXT-REQUEST until its handle is 0."));
+        }
+        let table = self.plan.combine(&self.batches)?;
+        table.to_json_within(cap).ok_or_else(|| format!("The answer's columns alone are longer than its {cap} bytes."))
+    }
+}
+
 fn refused<T>(message: String) -> Result<T, Refused> {
     Err(Refused { message })
 }
@@ -692,6 +790,33 @@ mod tests {
         let filtered = parse_sent("SELECT l.cust_id, c.segment FROM ledger AS l LEFT JOIN customers AS c ON c.cust_id = l.cust_id WHERE c.segment = 'SMB'", Dialect::Sql).unwrap();
         let p = plan(&filtered, &catalog).unwrap();
         assert_eq!(p.combine(&[ledger, customers]).unwrap().to_json(), r#"{"columns":["cust_id","segment"],"rows":[["C1","SMB"]]}"#);
+    }
+
+    /// A call's run: the requests in order, rows by handle, the answer only after every source,
+    /// and an answer longer than its receiver loses whole rows, never its JSON shape.
+    #[test]
+    fn a_run_asks_each_source_once_takes_rows_by_handle_and_answers_within_its_size() {
+        let ds = sources();
+        let catalog = Catalog::new(&ds, None).unwrap();
+        let sent = parse_sent("SELECT l.channel, c.segment FROM ledger AS l JOIN customers AS c ON c.cust_id = l.cust_id ORDER BY l.channel", Dialect::Sql).unwrap();
+        let mut run = super::Run::new(plan(&sent, &catalog).unwrap());
+        let (h1, r1) = run.next_request("ana").unwrap();
+        assert_eq!((h1, &r1[3..12]), (1, &b"LEDGER-PG"[..]));
+        assert!(run.answer(1000).unwrap_err().starts_with("DS-CUSTMAST was not asked yet"));
+        let (h2, _) = run.next_request("ana").unwrap();
+        assert_eq!(h2, 2);
+        assert!(run.next_request("ana").is_none());
+        for (h, row) in [(1, "Web\tC1      "), (1, "Retail\tC2"), (2, "SMB\tC1"), (2, "Ent\tC2    ")] {
+            run.add_row(h, row).unwrap();
+        }
+        assert_eq!(run.add_row(3, "x").unwrap_err(), "3 is not a batch of this call; use the handle INSIGHT-NEXT-REQUEST gave.");
+        assert_eq!(run.add_row(0, "x").unwrap_err(), "0 is not a batch of this call; use the handle INSIGHT-NEXT-REQUEST gave.");
+        assert_eq!(run.clone().answer(1000).unwrap_err(), "3 is not a batch of this call; use the handle INSIGHT-NEXT-REQUEST gave.", "the first refusal is the answer");
+        run.failed = None;
+        let full = r#"{"columns":["channel","segment"],"rows":[["Retail","Ent"],["Web","SMB"]]}"#;
+        assert_eq!(run.answer(1000).unwrap(), (full.to_string(), false));
+        assert_eq!(run.answer(full.len() - 1).unwrap(), (r#"{"columns":["channel","segment"],"rows":[["Retail","Ent"]]}"#.to_string(), true));
+        assert!(run.answer(10).unwrap_err().starts_with("The answer's columns alone"));
     }
 
     /// The five aggregates a model's measure may have, over text and numbers, and over nothing.

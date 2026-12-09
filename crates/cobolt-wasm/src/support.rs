@@ -289,6 +289,9 @@ pub const BUILTIN_TABLE: &[BuiltinClass] = &[
     c("IMAGE-FIT", Support::BackendOnly(FILES), Native::Host(cap::IMAGES)),
     c("IMAGE-INFO", Support::BackendOnly(FILES), Native::Host(cap::IMAGES)),
     c("INIT-FORM", Support::Module, Native::Form),
+    c("INSIGHT-ANSWER", Support::BackendOnly(INSIGHT), cargo(D_REMOTE)),
+    c("INSIGHT-NEXT-REQUEST", Support::BackendOnly(INSIGHT), cargo(D_REMOTE)),
+    c("INSIGHT-ROW", Support::BackendOnly(INSIGHT), cargo(D_REMOTE)),
     c("INSIGHT-SQL-PARSE", Support::BackendOnly(INSIGHT), cargo(D_REMOTE)),
     // The runner answers the model list, the keys and the providers with the interpreter's rules (T48, A53).
     c("KEY-IS-SET", Support::BackendOnly(SECRETS), Native::Host(cap::MODELS)),

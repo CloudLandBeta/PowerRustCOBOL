@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.121 — 2026-12-09
+
+**Feature (spec 117, T16b): three backend built-ins let a Visual Insights service ask its data programs and answer the page.** **Why:** the service must ask each data source for its part of a statement, collect the rows, and combine them. COBOL should drive each step, and the runtime should do the combining. **What changed** (Backend only, interpreter):
+- **`COBOL::"INSIGHT-NEXT-REQUEST"`** gives the next data program its `INSIGHT-REQUEST` and the handle its rows go to.
+- **`COBOL::"INSIGHT-ROW"`** takes one row a data program hands back.
+- **`COBOL::"INSIGHT-ANSWER"`** joins, filters, groups, sorts and limits the rows and writes the answer as JSON that fits its receiver.
+- **Overflow:** an answer too long for its receiver drops whole rows (status 10), so the JSON is never cut.
+- **A data program's bad row** (an unknown handle, or more than a million rows) answers status 90 with the reason.
+- **Not yet in modules:** a Backend built as a WebAssembly module still refuses these three until the next step, so the Build takes the Cargo path for such a program.
+
 ## 2.1.120 — 2026-12-09
 
 **Feature (spec 117, T16a): the Visual Insights core plans a statement over its data sources and combines their rows.** **Why:** each data source exposes one table, so a visual that joins tables reads several sources. The backend must ask each one only for what it needs, with filter values passed as values, never as SQL text, and then join, group, sort and limit the rows itself. **What changed** in `cobolt-insight`:
