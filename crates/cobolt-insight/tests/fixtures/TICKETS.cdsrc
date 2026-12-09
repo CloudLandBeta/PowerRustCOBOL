@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: Apache-2.0
+# Test fixture for spec 117 T5: the prototype's sample model. Service tickets exported as CSV,
+# queried in PartiQL by the backend.
+format        = 1
+name          = "TICKETS"
+kind          = "csv"
+path          = "tickets-2026.csv"
+delimiter     = ","
+header        = true
+cache_seconds = 300
+
+[table]
+name = "tickets"
+keys = ["cust_id", "month"]
+
+[[table.columns]]
+name   = "cust_id"
+type   = "text"
+hidden = true
+
+[[table.columns]]
+name = "month"
+type = "text"
+
+[[table.columns]]
+name = "channel"
+type = "text"
+
+[[table.columns]]
+name = "csat"
+from = "csat_score"
+type = "decimal"

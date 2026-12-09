@@ -1,6 +1,33 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.107 — 2026-12-09
+
+**Feature (spec 117, T5): data sources (`.cdsrc`) and semantic models (`.csem`) for Visual Insights, refused when they hold a credential. The bundle's secret scan moves to its own crate, `cobolt-secret-scan`, so both share it.** **Why:** a data source names where rows come from, and it must never carry a password or key (A2): credentials stay in the SQL connection's key store, an environment variable or `backend.toml`. The Build already has a secret scan, but it lived in `cobolt-web-bundle`, which links the form model and egui, so Visual Insights could not use it. **What changed:**
+- **`crates/cobolt-secret-scan`** (new member, std only, Rust 1.92, builds for `wasm32`) is `cobolt-web-bundle/src/secrets.rs`, moved whole. `cobolt_web_bundle::secrets` re-exports it, so no caller changed. Its name rule is now the public `is_secret_name` (word list `SECRET_NAME_WORDS`), and one clippy note in it was fixed.
+- **`crates/cobolt-insight/src/model/`:**
+  - `datasource.rs`: kind `sql` (a named SQL Connection and a table or view), `indexed` (a `.cidx`) or `csv` (a path, delimiter, header). Each source has one logical table with its columns, physical names, types, `.cidx` key roles, hidden join columns and join keys.
+  - `semantic.rs`: dimensions, measures (aggregation, format, which way is better), joins, synonyms, row policies (`table.column IN claim`) and column policies (hide or mask per group).
+  - `toml_file.rs`: the strict reader.
+- **What the reader refuses,** naming the key each time:
+  - a newer format;
+  - a key named like a secret anywhere in the file;
+  - a value the bundle's scan flags, naming the pattern and never the value;
+  - an unknown key or a wrong value;
+  - a definition that does not fit its kind;
+  - a model that contradicts itself.
+
+**Tests (real runs on this Mac):**
+- `cargo test -p cobolt-insight datasource`: 7 passed.
+  - Four fixtures load and read back unchanged after writing: the prototype's ledger (SQL), customer master (indexed) and tickets (CSV), and the `sales` model.
+  - `password = "x"` is refused as `password`, and other secret names are refused at their paths.
+  - A password in a connection URL and a cloud key id in a path are refused without showing the value.
+- `cargo test -p cobolt-secret-scan`: 15 passed.
+- `cargo test -p cobolt-web-bundle` and `cargo test -p cobolt-project-tools --test web_inputs_gate` pass with the re-export. The threat model's TM-22 row (`specs/WASM-013-security-architecture/threat-model.md`) now names the scan's test in its new crate, `cobolt-secret-scan::every_pattern_in_the_public_table_is_found_when_planted`, which `threat_model` checks.
+- Both crates build for `wasm32-unknown-unknown` and with Rust 1.92, and clippy is clean.
+
+**Found, not fixed here:** the scan misses a cloud access key id written straight after `/` (for example `s3://AKIA…@bucket`), in the Build's bundle scan too. It is proposed as a fix of its own.
+
 ## 2.1.106 — 2026-12-09
 
 **Feature (spec 117, T4): `insight.cins` format 1, an insight's definition file, read strictly and written canonically.** An unknown field or a wrong value is an error that names its path (`pages[0].visuals[4].colour`). The same definition always gives the same bytes, so a published version can be hashed and reproduced. **Why:** the Studio edits this file and every version freezes a copy of it (spec 117 §4.4, §7.4, §9). A field silently ignored, or keys written in a different order, would change what a version means or its hash. **What changed:** `crates/cobolt-insight/src/model/`:

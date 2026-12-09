@@ -1,0 +1,259 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+//
+// Licensed under the Apache License, Version 2.0.
+// See the LICENSE file in the project root for full license information.
+
+//! A data source, `insights/datasources/<NAME>.cdsrc` (spec 117 §6; R1, A2).
+//!
+//! TOML, as the prototype's wizard writes it (the spec's §6.3 example is JSON; plan §9). A data
+//! source exposes **one logical table** (§7.4): the name queries use (`ledger`), its columns, and
+//! the keys other tables join on. Physical names (a SQL table, a COBOL field, a CSV header) are
+//! in `from` and reach only the generated data program `DS-<NAME>`.
+//!
+//! It never holds a credential (A2). A SQL source names one of the project's SQL Connections; the
+//! password stays in the IDE's key store or an environment variable. A key named like a secret, or
+//! a value the bundle's secret scan flags, is refused ([`super::toml_file`]).
+//!
+//! ```toml
+//! format     = 1
+//! name       = "LEDGER-PG"
+//! kind       = "sql"
+//! connection = "LEDGER-PG"
+//!
+//! [table]
+//! name = "ledger"
+//! from = "public.ledger"
+//! keys = ["cust_id", "month"]
+//!
+//! [[table.columns]]
+//! name = "month"
+//! from = "period_month"
+//! type = "text"
+//! ```
+
+use serde::{Deserialize, Serialize};
+
+use super::json::ModelError;
+use super::toml_file;
+
+/// The one format of `.cdsrc` this version reads.
+pub const DATASOURCE_FORMAT: u32 = 1;
+
+/// A data source definition.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DataSource {
+    pub format: u32,
+    /// Its name: two to 29 capital letters, digits or hyphens, starting with a letter. The
+    /// file is `<name>.cdsrc` and the data program `DS-<name>`.
+    pub name: String,
+    pub kind: SourceKind,
+    /// `sql`: the name of one of the project's SQL Connections (`[[sql-connections]]`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    /// `indexed`: the `.cidx` file, as a project path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cidx: Option<String>,
+    /// `csv`: the file, as a path the backend reads (relative to the backend's data folder).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// `csv`: the field separator, one character; `,` when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delimiter: Option<String>,
+    /// `csv`: whether the first line names the columns; true when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header: Option<bool>,
+    /// The language its queries are written in; unset is the kind's own ([`SourceKind::lang`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lang: Option<super::Lang>,
+    /// How long the backend keeps a result, in seconds; unset or 0 keeps none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_seconds: Option<u32>,
+    pub table: LogicalTable,
+}
+
+/// The kinds Phase 1 reads (§6.2). REST, Parquet, JSON and Excel files, S3 and COBOL programs
+/// come in Phase 2 (M9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SourceKind {
+    /// A database table or view, read with `EXEC SQL` through a named connection.
+    Sql,
+    /// A RustCOBOL indexed file, read with `START` and `READ NEXT` through its `.cidx`.
+    Indexed,
+    /// A CSV file the backend reads, queried in PartiQL.
+    Csv,
+}
+
+impl SourceKind {
+    /// The language a query on this kind is written in by default (§7.4).
+    pub fn lang(self) -> super::Lang {
+        match self {
+            SourceKind::Sql | SourceKind::Indexed => super::Lang::Sql,
+            SourceKind::Csv => super::Lang::Partiql,
+        }
+    }
+}
+
+/// The table a data source exposes to queries.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LogicalTable {
+    /// The name queries use, lower case: `ledger`, `customers`.
+    pub name: String,
+    /// `sql`: the physical table or view (`public.ledger`). Not used by the other kinds, whose
+    /// file is the table.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// The columns other tables join on (§7.4), each one of [`LogicalTable::columns`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keys: Vec<String>,
+    pub columns: Vec<Column>,
+}
+
+/// A column of the logical table.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Column {
+    /// The name queries use, lower case.
+    pub name: String,
+    /// The physical name: a SQL column or expression, a COBOL field of the record, a CSV header.
+    /// Unset is the same as `name`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    #[serde(rename = "type")]
+    pub kind: ColumnType,
+    /// Characters, for text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length: Option<u32>,
+    /// `indexed`: the `.cidx` key this column is, a pushdown candidate (§6.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index: Option<IndexKey>,
+    /// Hidden from the field list: a key that is only for joining, such as `cust_id`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ColumnType {
+    Text,
+    Integer,
+    Decimal,
+    Date,
+    Boolean,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum IndexKey {
+    Primary,
+    Alternate,
+}
+
+impl DataSource {
+    /// Reads a `.cdsrc`. Refuses a credential, an unknown key, a wrong value, a newer format, and
+    /// a definition that does not fit its kind, naming the key.
+    pub fn from_toml(text: &str) -> Result<DataSource, ModelError> {
+        let ds: DataSource = toml_file::read(text, DATASOURCE_FORMAT)?;
+        ds.check()?;
+        Ok(ds)
+    }
+
+    /// The `.cdsrc` text: keys in the order of the types, as the wizard writes them.
+    pub fn to_toml(&self) -> String {
+        toml::to_string(self).expect("a data source serialises to TOML")
+    }
+
+    /// The language its queries use.
+    pub fn lang(&self) -> super::Lang {
+        self.lang.unwrap_or(self.kind.lang())
+    }
+
+    fn check(&self) -> Result<(), ModelError> {
+        if !is_source_name(&self.name) {
+            return Err(ModelError::at("name", format!("`{}`: use 2 to 29 capital letters, digits or hyphens, starting with a letter", self.name)));
+        }
+        let need = |field: &str, v: &Option<String>, what: &str| match v.as_deref() {
+            Some(s) if !s.trim().is_empty() => Ok(()),
+            _ => Err(ModelError::at(field, format!("a {} source needs {what}", kind_word(self.kind)))),
+        };
+        let only = |field: &str, set: bool, kinds: &str| {
+            if set {
+                Err(ModelError::at(field, format!("is for {kinds} sources only, and this one is {}", kind_word(self.kind))))
+            } else {
+                Ok(())
+            }
+        };
+        match self.kind {
+            SourceKind::Sql => {
+                need("connection", &self.connection, "the name of one of the project's SQL Connections")?;
+                need("table.from", &self.table.from, "the table or view it reads")?;
+            }
+            SourceKind::Indexed => need("cidx", &self.cidx, "its .cidx file")?,
+            SourceKind::Csv => need("path", &self.path, "the path of its file")?,
+        }
+        only("connection", self.connection.is_some() && self.kind != SourceKind::Sql, "SQL")?;
+        only("cidx", self.cidx.is_some() && self.kind != SourceKind::Indexed, "indexed")?;
+        only("path", self.path.is_some() && self.kind != SourceKind::Csv, "CSV")?;
+        only("delimiter", self.delimiter.is_some() && self.kind != SourceKind::Csv, "CSV")?;
+        only("header", self.header.is_some() && self.kind != SourceKind::Csv, "CSV")?;
+        only("table.from", self.table.from.is_some() && self.kind != SourceKind::Sql, "SQL")?;
+        if let Some(d) = &self.delimiter {
+            if d.chars().count() != 1 {
+                return Err(ModelError::at("delimiter", "is one character"));
+            }
+        }
+
+        if !is_logical_name(&self.table.name) {
+            return Err(ModelError::at("table.name", format!("`{}`: use lower-case letters, digits and _ , starting with a letter", self.table.name)));
+        }
+        if self.table.columns.is_empty() {
+            return Err(ModelError::at("table.columns", "a table has at least one column"));
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for (i, c) in self.table.columns.iter().enumerate() {
+            let at = format!("table.columns[{i}]");
+            if !is_logical_name(&c.name) {
+                return Err(ModelError::at(format!("{at}.name"), format!("`{}`: use lower-case letters, digits and _ , starting with a letter", c.name)));
+            }
+            if !seen.insert(c.name.as_str()) {
+                return Err(ModelError::at(format!("{at}.name"), format!("`{}` is already a column of this table", c.name)));
+            }
+            if c.index.is_some() && self.kind != SourceKind::Indexed {
+                return Err(ModelError::at(format!("{at}.index"), "is for indexed sources only"));
+            }
+            if c.length.is_some() && c.kind != ColumnType::Text {
+                return Err(ModelError::at(format!("{at}.length"), "is for text columns only"));
+            }
+        }
+        for (i, k) in self.table.keys.iter().enumerate() {
+            if !seen.contains(k.as_str()) {
+                return Err(ModelError::at(format!("table.keys[{i}]"), format!("`{k}` is not a column of the table")));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn kind_word(k: SourceKind) -> &'static str {
+    match k {
+        SourceKind::Sql => "SQL",
+        SourceKind::Indexed => "indexed",
+        SourceKind::Csv => "CSV",
+    }
+}
+
+/// A data source's name, as the prototype's wizard allows: `^[A-Z][A-Z0-9-]{1,28}$`.
+pub fn is_source_name(s: &str) -> bool {
+    let b = s.as_bytes();
+    (2..=29).contains(&b.len()) && b[0].is_ascii_uppercase() && b.iter().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == b'-')
+}
+
+/// A logical table, column, dimension or measure name: `^[a-z][a-z0-9_]*$`, so it is one word in
+/// a query and needs no quoting.
+pub fn is_logical_name(s: &str) -> bool {
+    let b = s.as_bytes();
+    !b.is_empty() && b[0].is_ascii_lowercase() && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_')
+}

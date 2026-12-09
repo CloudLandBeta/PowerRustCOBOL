@@ -2429,8 +2429,10 @@ name = "cobolt-insight"
 version = "0.2.0"
 dependencies = [
  "cobolt-runtime",
+ "cobolt-secret-scan",
  "serde",
  "serde_json",
+ "toml 0.8.23",
 ]
 
 [[package]]
@@ -2644,6 +2646,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "cobolt-secret-scan"
+version = "0.2.0"
+
+[[package]]
 name = "cobolt-semantic"
 version = "0.2.0"
 dependencies = [
@@ -2785,6 +2791,7 @@ dependencies = [
  "base64 0.22.1",
  "cobolt-forms",
  "cobolt-project-tools",
+ "cobolt-secret-scan",
  "cobolt-wasm-abi",
  "cobolt-wire",
  "egui",

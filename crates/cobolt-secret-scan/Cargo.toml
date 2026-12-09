@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+#
+# Licensed under the Apache License, Version 2.0.
+# See the LICENSE file in the project root for full license information.
+
+[package]
+name         = "cobolt-secret-scan"
+description  = "The secret scan (WASM-013 R7): the shapes of credentials in text, and names that say a value is a secret"
+version.workspace      = true
+edition.workspace      = true
+# The web player's floor, not the workspace's 1.95: `cobolt-insight` uses it and is linked
+# into the player's workspace (spec 117 T21), whose dependency guard holds every package to 1.92.
+rust-version = "1.92"
+license.workspace      = true
+repository.workspace   = true
+publish      = false
+
+# Standard library only, and it builds for `wasm32-unknown-unknown`. It moved here from
+# `cobolt-web-bundle/src/secrets.rs` (spec 117 T5) so that `cobolt-insight` can refuse a
+# credential in a data source with the same scan the bundle runs, without linking the bundle
+# and its form model. `cobolt_web_bundle::secrets` re-exports it, so the bundle's callers did
+# not change.
+[dependencies]

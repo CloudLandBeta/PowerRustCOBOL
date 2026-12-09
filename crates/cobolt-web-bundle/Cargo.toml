@@ -20,6 +20,9 @@ cobolt-wire = { path = "../cobolt-wire", default-features = false }
 # The form model: a bundle's form descriptions are the .cfrm with the program code taken out
 # (WASM-016 R4), read and written by the model's own loader/serialiser so that nothing is re-implemented.
 cobolt-forms = { path = "../cobolt-forms", default-features = false }
+# The secret scan (WASM-013 R7), its own crate since spec 117 T5 so that Visual Insights shares it;
+# re-exported as `cobolt_web_bundle::secrets`.
+cobolt-secret-scan = { path = "../cobolt-secret-scan" }
 serde        = { workspace = true }
 serde_json   = { workspace = true }
 sha2         = { workspace = true }

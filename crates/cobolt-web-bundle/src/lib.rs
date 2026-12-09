@@ -25,7 +25,9 @@ pub mod hash;
 pub mod hostpage;
 pub mod install;
 pub mod notice;
-pub mod secrets;
+/// The secret scan, in its own crate since spec 117 T5 (Visual Insights refuses a credential in a
+/// data source with it); the path `cobolt_web_bundle::secrets` is kept for the bundle's callers.
+pub use cobolt_secret_scan as secrets;
 
 use std::collections::BTreeMap;
 

@@ -7,7 +7,8 @@
 //! The files of an insight as types (spec 117 §3.2):
 //!
 //! * [`insight`]: `insight.cins`, the definition the Studio edits and a version freezes (T4);
-//! * a data source `.cdsrc` and a semantic model `.csem` (T5);
+//! * [`datasource`]: a data source `.cdsrc`, and [`semantic`]: a semantic model `.csem`, both
+//!   TOML and both refused when they hold a credential ([`toml_file`], T5);
 //! * `state.toml`, the IDE's record of state, live pointer and history (T7).
 //!
 //! Every file is read strictly: a field this version does not know is an error that names
@@ -16,8 +17,13 @@
 //! indent), so the same definition always gives the same bytes and the same hash, and the
 //! reader whose errors name the path of the field.
 
+pub mod datasource;
 pub mod insight;
 pub mod json;
+pub mod semantic;
+pub mod toml_file;
 
+pub use datasource::*;
 pub use insight::*;
 pub use json::ModelError;
+pub use semantic::*;

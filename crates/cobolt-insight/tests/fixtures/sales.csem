@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: Apache-2.0
+# Test fixture for spec 117 T5: the prototype's sample model. Business names over LEDGER-PG,
+# CUSTMAST and TICKETS, their joins, and the security policies every insight on it gets.
+format = 1
+name   = "sales"
+
+[[dimensions]]
+name     = "month"
+label    = "Month"
+table    = "ledger"
+synonyms = ["period", "monthly"]
+
+[[dimensions]]
+name  = "quarter"
+label = "Quarter"
+table = "ledger"
+
+[[dimensions]]
+name     = "channel"
+label    = "Channel"
+table    = "ledger"
+synonyms = ["sales channel"]
+
+[[dimensions]]
+name     = "region"
+label    = "Region"
+table    = "customers"
+synonyms = ["area", "territory"]
+
+[[dimensions]]
+name  = "segment"
+label = "Segment"
+table = "customers"
+
+[[measures]]
+name     = "revenue"
+label    = "Revenue"
+table    = "ledger"
+agg      = "sum"
+format   = "money"
+synonyms = ["sales", "turnover"]
+
+[[measures]]
+name   = "cost"
+label  = "Cost"
+table  = "ledger"
+agg    = "sum"
+format = "money"
+better = "down"
+
+[[measures]]
+name   = "margin"
+label  = "Margin"
+table  = "ledger"
+agg    = "sum"
+format = "money"
+
+[[measures]]
+name   = "orders"
+label  = "Orders"
+table  = "ledger"
+agg    = "sum"
+format = "int"
+
+[[measures]]
+name     = "csat"
+label    = "CSAT"
+table    = "tickets"
+agg      = "avg"
+format   = "dec"
+synonyms = ["satisfaction"]
+
+[[joins]]
+left  = "ledger"
+right = "customers"
+on    = [["cust_id", "cust_id"]]
+
+[[joins]]
+left  = "ledger"
+right = "tickets"
+on    = [["cust_id", "cust_id"], ["month", "month"]]
+kind  = "left"
+
+[[row_policies]]
+table    = "customers"
+column   = "region"
+claim    = "regions"
+all_rows = "*"
+
+[[column_policies]]
+fields      = ["cost", "margin"]
+deny_groups = ["analysts-ne"]

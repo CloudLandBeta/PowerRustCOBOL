@@ -17,6 +17,10 @@
 //! secret (`…APIKey`, `…Password`, `…Secret`, `…Token`) holding a value. High-entropy strings are
 //! **warnings** (WASM-013 Q3): a hash or a UUID is not a leak, and a false error would teach people
 //! to turn the scan off.
+//!
+//! It is its own crate since spec 117 T5 (it was `cobolt-web-bundle/src/secrets.rs`), so Visual
+//! Insights refuses a credential in a data source with the same scan the bundle runs.
+//! `cobolt_web_bundle::secrets` re-exports it.
 
 use std::collections::BTreeMap;
 
@@ -174,7 +178,7 @@ fn has_credentialed_url(line: &str) -> bool {
     while let Some(p) = line[i..].find("://") {
         let s = i + p + 3;
         let rest = &line[s..];
-        let end = rest.find(|c: char| c == '/' || c == ' ' || c == '"' || c == '\'' || c == '<').unwrap_or(rest.len());
+        let end = rest.find(['/', ' ', '"', '\'', '<']).unwrap_or(rest.len());
         let authority = &rest[..end];
         if let Some(at) = authority.rfind('@') {
             if let Some((_user, pass)) = authority[..at].split_once(':') {
@@ -214,16 +218,18 @@ fn has_prefixed_token(line: &str) -> Option<&'static str> {
     runs(line).iter().find(|r| r.starts_with("sk-") && r.len() >= 40 && r[3..].chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')).map(|_| "API key")
 }
 
-/// A property whose NAME says it is a secret and whose VALUE is not empty.
-fn secret_property(line: &str) -> bool {
-    // <Property name="AgentAPIKey">value</Property>   or   name="Password" value="..."
-    let lower = line.to_ascii_lowercase();
-    let Some(np) = lower.find("name=\"") else { return false };
-    let after = &line[np + 6..];
-    let Some(q) = after.find('"') else { return false };
-    let name = after[..q].to_ascii_lowercase();
-    let secretish = ["apikey", "api-key", "api_key", "password", "passwd", "secret", "token", "privatekey", "accesskey", "clientsecret", "authkey", "connectionstring"];
-    if !secretish.iter().any(|s| name.contains(s)) {
+/// The words a name holds when its value is a secret.
+pub const SECRET_NAME_WORDS: &[&str] = &["apikey", "api-key", "api_key", "password", "passwd", "secret", "token", "privatekey", "accesskey", "clientsecret", "authkey", "connectionstring"];
+
+/// Does `name` (a property, a setting, a key in a file) say its value is a secret? Any case.
+///
+/// True when it holds one of [`SECRET_NAME_WORDS`], unless it is about WHICH secret to use
+/// (`…Name`, `…File`, `…Enabled`, `…Type`, `…Character`, `…Length`) or is a word shown to the user
+/// about a secret (`…Label`, `…Caption`, `…Text`, `…Link`, WASM-009 D14). The scan uses it for
+/// XML properties; Visual Insights uses it for the keys of a data source (spec 117 T5).
+pub fn is_secret_name(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    if !SECRET_NAME_WORDS.iter().any(|s| name.contains(s)) {
         return false;
     }
     // Property names that are about WHICH key to use, not the key itself.
@@ -232,7 +238,18 @@ fn secret_property(line: &str) -> bool {
     }
     // Words shown to the user about a secret, not the secret: the Authentication control's
     // `PasswordLabel`, `ForgotPasswordLink`, … (WASM-009 D14).
-    if ["label", "caption", "text", "link"].iter().any(|w| name.ends_with(w)) {
+    !["label", "caption", "text", "link"].iter().any(|w| name.ends_with(w))
+}
+
+/// A property whose NAME says it is a secret and whose VALUE is not empty.
+fn secret_property(line: &str) -> bool {
+    // <Property name="AgentAPIKey">value</Property>   or   name="Password" value="..."
+    let lower = line.to_ascii_lowercase();
+    let Some(np) = lower.find("name=\"") else { return false };
+    let after = &line[np + 6..];
+    let Some(q) = after.find('"') else { return false };
+    let name = after[..q].to_ascii_lowercase();
+    if !is_secret_name(&name) {
         return false;
     }
     let tail = &after[q + 1..];
@@ -252,7 +269,7 @@ fn secret_property(line: &str) -> bool {
     // how long a sign-in lasts: a NUMBER under a name that says it is a count is not a credential.
     // Only when "token" is the one word that made the name suspect, so `AdminToken` and
     // `ClientSecretTokens` stay flagged, and only when the value is all digits.
-    let only_token = secretish.iter().filter(|s| name.contains(*s)).all(|s| *s == "token");
+    let only_token = SECRET_NAME_WORDS.iter().filter(|s| name.contains(*s)).all(|s| *s == "token");
     let counts = ["maximumtoken", "maxtoken", "minimumtoken", "tokencount", "tokenlimit", "tokenbudget", "tokenttl", "tokenlifetime", "tokenexpir", "tokensize", "tokenusage", "tokensused"];
     !(only_token && v.chars().all(|c| c.is_ascii_digit()) && counts.iter().any(|w| name.contains(w)))
 }
@@ -385,6 +402,16 @@ pub fn is_text_path(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_says_it_is_a_secret_as_the_property_rule_does() {
+        for n in ["password", "Password", "db_password", "ApiKey", "client_secret", "accessToken", "ConnectionString"] {
+            assert!(is_secret_name(n), "{n}");
+        }
+        for n in ["key", "cidx", "connection", "path", "PasswordLabel", "TokenFile", "SecretName", "region"] {
+            assert!(!is_secret_name(n), "{n}");
+        }
+    }
 
     // Secrets are built from fragments so that this file holds none for a repository scan to find.
     fn aws() -> String {
