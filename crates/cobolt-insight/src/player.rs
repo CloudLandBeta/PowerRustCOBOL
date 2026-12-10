@@ -146,7 +146,7 @@ pub fn call_frame(record: &Value) -> String {
 }
 
 /// An `INSIGHT-ANSWER`, read.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Answered {
     /// `00` rows, `10` rows left out, `20` no rows, `90` refused or failed.
     pub status: String,

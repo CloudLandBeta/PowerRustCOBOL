@@ -795,6 +795,77 @@ pub fn radar_nearest(
     best.map(|(s, a, _)| (s, a))
 }
 
+// ── geometry shared by the browser's SVG charts ──────────────────────────────
+//
+// The desktop painter's numbers, in `f64`, for the charts drawn as SVG: the player's (`view/chart_paint.rs`)
+// and the Visual Insights part's (spec 117 T22). One copy, so a bar or a curve is placed the same in both.
+
+/// `paint::chart_bar_rect`: where bar `i` of series `si` (of `k`) is drawn in `plot` (`x0, y0, x1, y1`), as
+/// `(x, y, w, h)`. `base` and `top` are the bar's ends as fractions of the value axis; `n` is the number of
+/// categories.
+#[allow(clippy::too_many_arguments)]
+pub fn bar_rect(plot: (f64, f64, f64, f64), horizontal: bool, stacked: bool, k: usize, n: usize, base: f64, top: f64, si: usize, i: usize) -> (f64, f64, f64, f64) {
+    let (lo, hi) = (base.min(top), base.max(top));
+    let (pw, ph) = (plot.2 - plot.0, plot.3 - plot.1);
+    let bar_total = pw / n as f64;
+    let (bar_w, gap) = if k > 2 && !stacked { (bar_total * 0.76 / k as f64, bar_total * 0.10 / k as f64) } else { (bar_total * 0.38, bar_total * 0.05) };
+    let slot_h = ph / n as f64;
+    if stacked {
+        if horizontal {
+            let th = slot_h * 0.6;
+            let y = plot.1 + i as f64 * slot_h + (slot_h - th) * 0.5;
+            (plot.0 + lo * pw, y, (hi - lo) * pw, th)
+        } else {
+            let w = bar_total * 0.6;
+            let x = plot.0 + i as f64 * bar_total + (bar_total - w) * 0.5;
+            (x, plot.3 - hi * ph, w, (hi - lo) * ph)
+        }
+    } else if horizontal && k > 2 {
+        let th = slot_h * 0.76 / k as f64;
+        let g = slot_h * 0.10 / k as f64;
+        let y = plot.1 + i as f64 * slot_h + g + si as f64 * (th + g);
+        (plot.0 + lo * pw, y, (hi - lo) * pw, th)
+    } else if horizontal {
+        let y = plot.1 + (i as f64 + 0.5 + si as f64 * (0.5 + gap)) / n as f64 * ph - bar_w * 0.5;
+        (plot.0 + lo * pw, y, (hi - lo) * pw, bar_w)
+    } else {
+        let x = plot.0 + (i as f64 * bar_total) + si as f64 * (bar_w + gap) + gap;
+        (x, plot.3 - hi * ph, bar_w, (hi - lo) * ph)
+    }
+}
+
+/// `paint::catmull_rom`: the polyline bent into a spline through its points, `seg` steps to a span.
+pub fn catmull_rom(pts: &[(f64, f64)], seg: usize) -> Vec<(f64, f64)> {
+    if pts.len() < 3 || seg < 2 {
+        return pts.to_vec();
+    }
+    let n = pts.len();
+    let mut out = Vec::with_capacity((n - 1) * seg + 1);
+    for i in 0..n - 1 {
+        let (p0, p1, p2, p3) = (pts[i.saturating_sub(1)], pts[i], pts[i + 1], pts[(i + 2).min(n - 1)]);
+        for s in 0..seg {
+            let t = s as f64 / seg as f64;
+            let (t2, t3) = (t * t, t * t * t);
+            let at = |a: f64, b: f64, c: f64, d: f64| 0.5 * ((2.0 * b) + (-a + c) * t + (2.0 * a - 5.0 * b + 4.0 * c - d) * t2 + (-a + 3.0 * b - 3.0 * c + d) * t3);
+            out.push((at(p0.0, p1.0, p2.0, p3.0), at(p0.1, p1.1, p2.1, p3.1)));
+        }
+    }
+    out.push(pts[n - 1]);
+    out
+}
+
+/// The points of an arc of radius `r` round `(cx, cy)`, from `start_deg` through `sweep_deg` (clockwise on
+/// screen, 0° pointing right), one every 4° and never fewer than 48 spans.
+pub fn arc_points(cx: f64, cy: f64, r: f64, start_deg: f64, sweep_deg: f64) -> Vec<(f64, f64)> {
+    let segments = 48.max((sweep_deg.abs() / 4.0) as usize);
+    (0..=segments)
+        .map(|k| {
+            let a = (start_deg + sweep_deg * (k as f64 / segments as f64)).to_radians();
+            (cx + r * a.cos(), cy + r * a.sin())
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

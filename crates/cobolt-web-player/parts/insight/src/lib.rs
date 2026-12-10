@@ -14,10 +14,13 @@
 //!   factor to the page): the page's cards on that form factor's grid, and their markup;
 //! - [`requests`] `{"page", "version"}`: the frame each visual sends to `INSIGHT-SERVICE`, in the
 //!   shape of every remote call of the player, for the host to send on its connection;
-//! - [`answer`] the `RETURNING` group a call answered: its status, message, columns and rows.
+//! - [`answer`] the `RETURNING` group a call answered: its status, message, columns and rows;
+//! - [`draw`] one visual from its answer, for its card's size, at one frame of its motion ([`visuals`]).
 //!
 //! The part never opens a connection or holds a token: the host sends the frames, as it sends the
-//! module's calls. The visuals are drawn by T22; the cards carry an empty body until then.
+//! module's calls.
+
+pub mod visuals;
 
 use std::cell::RefCell;
 
@@ -101,6 +104,58 @@ impl Player {
     }
 }
 
+/// What [`Player::draw`] is asked to draw: one visual, its answer, its card's size and the frame.
+#[derive(Debug, Default)]
+pub struct DrawRequest {
+    pub page: String,
+    pub visual: String,
+    pub answer: Answered,
+    pub width: f64,
+    pub height: f64,
+    /// 0 to 1; a host that does not animate sends 1.
+    pub t: f64,
+    pub previous: Option<Answered>,
+    pub highlight: Option<String>,
+    pub reduce_motion: bool,
+}
+
+impl DrawRequest {
+    /// Read `{"page", "visual", "answer", "width", "height", "t"?, "previous"?, "highlight"?, "reduceMotion"?}`;
+    /// `answer` and `previous` are what [`answer`] reads.
+    pub fn from_json(v: &Value) -> Result<DrawRequest, String> {
+        let answered = |key: &str| -> Result<Option<Answered>, String> {
+            match v.get(key) {
+                None | Some(Value::Null) => Ok(None),
+                Some(a) => serde_json::from_value(a.clone()).map(Some).map_err(|e| format!("The draw request's {key} is not an answer: {e}")),
+            }
+        };
+        let size = |key: &str| v.get(key).and_then(Value::as_f64).ok_or_else(|| format!("The draw request has no {key}."));
+        Ok(DrawRequest {
+            page: text_of(v, "page"),
+            visual: text_of(v, "visual"),
+            answer: answered("answer")?.ok_or("The draw request has no answer.")?,
+            width: size("width")?,
+            height: size("height")?,
+            t: v.get("t").and_then(Value::as_f64).unwrap_or(1.0),
+            previous: answered("previous")?,
+            highlight: v.get("highlight").and_then(Value::as_str).map(str::to_string),
+            reduce_motion: v.get("reduceMotion").and_then(Value::as_bool).unwrap_or(false),
+        })
+    }
+}
+
+impl Player {
+    /// Draw one visual of the open insight (T22): its markup and how many elements it has.
+    pub fn draw(&self, r: &DrawRequest) -> Result<visuals::Drawn, String> {
+        let page = self.doc.page(&r.page).map_err(|e| e.message)?;
+        let v = page.visuals.iter().find(|v| v.id == r.visual).ok_or_else(|| format!("Page {} has no visual {}.", page.id, r.visual))?;
+        let fields = self.doc.fields.get(&v.query).map(Vec::as_slice).unwrap_or_default();
+        let paint = visuals::Paint::for_scheme(v.scheme);
+        let motion = visuals::Motion { t: r.t, previous: r.previous.as_ref(), highlight: r.highlight.as_deref(), reduce: r.reduce_motion };
+        visuals::draw(v, fields, &r.answer, r.width, r.height, &paint, &motion)
+    }
+}
+
 /// Read the `RETURNING` group of a call to `INSIGHT-SERVICE` (its JSON text).
 pub fn read_answer(text: &str) -> Result<Value, String> {
     let v: Value = serde_json::from_str(text).map_err(|e| format!("The answer is not JSON: {e}"))?;
@@ -179,6 +234,17 @@ pub fn requests(arg: &str) -> Result<String, JsError> {
         let version = text_of(&arg, "version");
         let version = if version.trim().is_empty() { "draft".to_string() } else { version };
         with_open(|p| p.requests(&text_of(&arg, "page"), &version)).map(|v| v.to_string())
+    };
+    run().map_err(|e| JsError::new(&e))
+}
+
+/// Draw a visual of the open insight: see [`DrawRequest::from_json`]. Answers `{"markup", "nodes"}`.
+#[wasm_bindgen]
+pub fn draw(arg: &str) -> Result<String, JsError> {
+    let run = || -> Result<String, String> {
+        let req = DrawRequest::from_json(&argument(arg)?)?;
+        let drawn = with_open(|p| p.draw(&req))?;
+        Ok(json!({ "markup": drawn.markup, "nodes": drawn.nodes }).to_string())
     };
     run().map_err(|e| JsError::new(&e))
 }

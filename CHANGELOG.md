@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.130 — 2026-12-10
+
+**Feature (spec 117, T22): the eight Visual Insights visuals.** **Why:** the insight part laid out empty cards; a page needs its charts. **What changed:**
+- **KPI card, gauge, column, bar, line, area, donut and table**, drawn by the player's insight part from each visual's answer, for the size its card has. A KPI shows its gap to a target; columns and bars stack by a second field; a reference measure is a dashed rule or line; the donut shows each share and the total.
+- **Readable numbers.** An axis writes all its labels in one unit (5K, 10K, never 5,000 beside 10K). A value on a chart is written in full when it fits, and every mark's tip gives it in full.
+- **Motion that respects the viewer.** Charts grow in when they first appear, move smoothly to new values when the data changes, and dim the other categories when one is highlighted. When the system asks to reduce motion, or the visual's animation is off, the final picture appears at once.
+- **The table is a real table.** Its text can be selected, copied and read by a screen reader. A value hidden from the caller shows as "—".
+- **One copy of the chart geometry.** The bar placement, smooth curves and arcs that the player's own charts use now live in one place, shared with the insight visuals.
+
 ## 2.1.129 — 2026-12-10
 
 **Feature (spec 117, T21): the player's Visual Insights part.** **Why:** an insight is shown in the browser and in forms by one program, built once with the player; it had none. **What changed:**
