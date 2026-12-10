@@ -348,6 +348,55 @@ fn row(indent: usize, operands: &[&str]) -> String {
     append(indent, "WS-ROW", "WS-ROW-PTR", operands)
 }
 
+/// A paragraph that appends `source` (of `length` bytes) to `WS-ROW`, escaped as a row's text is (T17a): a backslash before
+/// `n`, `r` or a backslash for a line feed, a carriage return or a backslash, and before `t` for a tab when `tabs` (a
+/// whole row, its values already separated by tabs, keeps them). It copies the value in pieces between those characters.
+fn escape_paragraph(name: &str, source: &str, length: &str, tabs: bool) -> String {
+    let delimiters = if tabs { r#"X"09" OR X"0A" OR X"0D" OR "\""# } else { r#"X"0A" OR X"0D" OR "\""# };
+    let tab = if tabs { format!("                   WHEN X\"09\"\n{}", row(23, &["\"\\t\""])) } else { String::new() };
+    format!(
+        r#"       {name}.
+           MOVE 1 TO WS-AT
+           PERFORM UNTIL WS-AT > {length} OR WS-LONG = "Y"
+               MOVE SPACE TO WS-DELIM
+               MOVE 0 TO WS-PIECE-LEN
+               UNSTRING {source} DELIMITED BY {delimiters}
+                   INTO WS-PIECE DELIMITER IN WS-DELIM COUNT IN WS-PIECE-LEN
+                   WITH POINTER WS-AT
+               END-UNSTRING
+               IF WS-PIECE-LEN > 0
+{piece}               END-IF
+               EVALUATE WS-DELIM
+{tab}                   WHEN X"0A"
+{n}                   WHEN X"0D"
+{r}                   WHEN "\"
+{backslash}               END-EVALUATE
+           END-PERFORM.
+"#,
+        piece = row(19, &["WS-PIECE (1:WS-PIECE-LEN)"]),
+        n = row(23, &["\"\\n\""]),
+        r = row(23, &["\"\\r\""]),
+        backslash = row(23, &["\"\\\\\""]),
+    )
+}
+
+/// The `WHEN` arms of `FIND-COLUMN`: each logical column's physical name (`WS-COLUMN`), whether it is text (`WS-TEXT`)
+/// and its place in the `.cdsrc` (`WS-ORDINAL`).
+fn column_map(ds: &cobolt_insight::model::DataSource, physical: impl Fn(&cobolt_insight::model::Column) -> String) -> String {
+    use cobolt_insight::model::ColumnType;
+    let mut out = String::new();
+    for (i, c) in ds.table.columns.iter().enumerate() {
+        out.push_str(&format!(
+            "               WHEN {}\n                   MOVE {} TO WS-COLUMN\n                   MOVE \"{}\" TO WS-TEXT\n                   MOVE {} TO WS-ORDINAL\n",
+            literal(&c.name),
+            literal(&physical(c)),
+            if c.kind == ColumnType::Text { "Y" } else { "N" },
+            i + 1
+        ));
+    }
+    out
+}
+
 /// A project SQL Connection's name as `CONNECT TO` reads a name: letters, digits, `-` and `_`, so it is never taken for a
 /// path or a connection string (A2: a data source names a connection, never a database).
 fn connection_name_ok(name: &str) -> bool {
@@ -379,7 +428,7 @@ fn physical_ok(text: &str) -> bool {
 ///
 /// Refused: a source that is not SQL, a connection name that is not one, or physical text that cannot be written.
 pub fn sql_data_program(ds: &cobolt_insight::model::DataSource) -> Result<String, String> {
-    use cobolt_insight::model::{ColumnType, SourceKind};
+    use cobolt_insight::model::SourceKind;
     if ds.kind != SourceKind::Sql {
         return Err(format!("the data source {} is not a SQL source", ds.name));
     }
@@ -395,19 +444,13 @@ pub fn sql_data_program(ds: &cobolt_insight::model::DataSource) -> Result<String
     if !physical_ok(table) {
         return Err(format!("the data source {name} reads the table “{table}”, which cannot be written into its program: one line of at most {COLUMN_WIDTH} characters"));
     }
-    let mut columns = String::new();
     for c in &ds.table.columns {
         let physical = c.from.as_deref().unwrap_or(&c.name);
         if !physical_ok(physical) {
             return Err(format!("the column {} of the data source {name} reads “{physical}”, which cannot be written into its program: one line of at most {COLUMN_WIDTH} characters", c.name));
         }
-        columns.push_str(&format!(
-            "               WHEN {}\n                   MOVE {} TO WS-COLUMN\n                   MOVE \"{}\" TO WS-TEXT\n",
-            literal(&c.name),
-            literal(physical),
-            if c.kind == ColumnType::Text { "Y" } else { "N" }
-        ));
     }
+    let columns = column_map(ds, |c| c.from.clone().unwrap_or_else(|| c.name.clone()));
     let suffix = name.replace('-', "_");
     let (alias, statement, cursor) = (format!("DS_{suffix}"), format!("DSS_{suffix}"), format!("DSC_{suffix}"));
     let words = |text: String| literal(&text);
@@ -425,6 +468,7 @@ pub fn sql_data_program(ds: &cobolt_insight::model::DataSource) -> Result<String
        01 WS-NAME PIC X(30).
        01 WS-COLUMN PIC X({COLUMN_WIDTH}).
        01 WS-TEXT PIC X(1).
+       01 WS-ORDINAL PIC 9(3).
        01 WS-F PIC 9(3).
        01 WS-V PIC 9(3).
        01 WS-N PIC 9(3).
@@ -621,25 +665,7 @@ pub fn sql_data_program(ds: &cobolt_insight::model::DataSource) -> Result<String
                    MOVE {row_refused} TO IS-MESSAGE
                END-IF
            END-IF.
-       ESCAPE-VALUE.
-           MOVE 1 TO WS-AT
-           PERFORM UNTIL WS-AT > WS-VALUE-LEN OR WS-LONG = "Y"
-               MOVE SPACE TO WS-DELIM
-               MOVE 0 TO WS-PIECE-LEN
-               UNSTRING WS-VALUE (1:WS-VALUE-LEN) DELIMITED BY X"09" OR X"0A" OR X"0D" OR "\"
-                   INTO WS-PIECE DELIMITER IN WS-DELIM COUNT IN WS-PIECE-LEN
-                   WITH POINTER WS-AT
-               END-UNSTRING
-               IF WS-PIECE-LEN > 0
-{row_piece}               END-IF
-               EVALUATE WS-DELIM
-                   WHEN X"09"
-{row_t}                   WHEN X"0A"
-{row_n}                   WHEN X"0D"
-{row_r}                   WHEN "\"
-{row_backslash}               END-EVALUATE
-           END-PERFORM.
-      *> 90 in the source's words; the database's own message, which may name its tables, only to DISPLAY.
+{escape}      *> 90 in the source's words; the database's own message, which may name its tables, only to DISPLAY.
        SQL-FAILED.
            MOVE "90" TO IS-STATUS
            MOVE SPACES TO IS-MESSAGE
@@ -683,10 +709,841 @@ pub fn sql_data_program(ds: &cobolt_insight::model::DataSource) -> Result<String
         row_tab = row(19, &["X\"09\""]),
         row_null = row(19, &["\"\\N\""]),
         row_value = row(27, &["WS-VALUE (1:WS-VALUE-LEN)"]),
-        row_piece = row(19, &["WS-PIECE (1:WS-PIECE-LEN)"]),
-        row_t = row(23, &["\"\\t\""]),
-        row_n = row(23, &["\"\\n\""]),
-        row_r = row(23, &["\"\\r\""]),
-        row_backslash = row(23, &["\"\\\\\""]),
+        escape = escape_paragraph("ESCAPE-VALUE", "WS-VALUE (1:WS-VALUE-LEN)", "WS-VALUE-LEN", true),
+    ))
+}
+
+// ── T18: the data programs of indexed and CSV sources ──────────────────────────────────────────────────────────────
+
+/// The working-storage items every non-SQL data program shares: the request's fields and filters as it reads them, and a
+/// row as it is written (T17a). `value` is the width of one value.
+fn shared_items() -> String {
+    format!(
+        r#"       01 WS-NAME PIC X(30).
+       01 WS-COLUMN PIC X({COLUMN_WIDTH}).
+       01 WS-TEXT PIC X(1).
+       01 WS-ORDINAL PIC 9(3).
+       01 WS-F PIC 9(3).
+       01 WS-V PIC 9(3).
+       01 WS-K PIC 9(5).
+       01 WS-N PIC 9(3).
+       01 WS-PUSHED PIC 9(3).
+       01 WS-ITEM PIC X(256).
+       01 WS-AT PIC 9(9).
+       01 WS-HANDED PIC 9(9).
+       01 WS-ROW PIC X({ROW_WIDTH}).
+       01 WS-ROW-PTR PIC 9(9).
+       01 WS-ROW-USED PIC 9(9) VALUE 0.
+       01 WS-ROW-STATUS PIC X(2).
+       01 WS-VALUE PIC X(1024).
+       01 WS-VALUE-LEN PIC 9(5).
+       01 WS-PIECE PIC X(1024).
+       01 WS-PIECE-LEN PIC 9(5).
+       01 WS-DELIM PIC X(1).
+       01 WS-SPECIAL PIC 9(9).
+       01 WS-LONG PIC X(1).
+       01 WS-DONE PIC X(1).
+"#
+    )
+}
+
+/// `FIND-COLUMN`: the column a logical field reads; 90 naming the field when the source has none.
+fn find_column_paragraph(name: &str, columns: &str) -> String {
+    format!(
+        r#"      *> The column a logical field reads, whether it is text, and its place; 90 for a field the source does not have.
+       FIND-COLUMN.
+           MOVE "N" TO WS-TEXT
+           MOVE 0 TO WS-ORDINAL
+           EVALUATE WS-NAME
+{columns}               WHEN OTHER
+                   MOVE "90" TO IS-STATUS
+                   MOVE SPACES TO IS-MESSAGE
+                   STRING {no_column} DELIMITED BY SIZE
+                       FUNCTION TRIM (WS-NAME) DELIMITED BY SIZE
+                       "." DELIMITED BY SIZE
+                       INTO IS-MESSAGE
+                   END-STRING
+           END-EVALUATE.
+"#,
+        no_column = literal(&format!("The data source {name} has no field ")),
+    )
+}
+
+/// `SEND-ROW`: `WS-ROW`'s used part to the runner, or 90 when the row did not fit or the runner refused it.
+fn send_row_paragraph(name: &str) -> String {
+    format!(
+        r#"       SEND-ROW.
+           COMPUTE WS-ROW-USED = WS-ROW-PTR - 1
+           IF WS-LONG = "Y"
+               MOVE {ROW_WIDTH} TO WS-ROW-USED
+               MOVE "90" TO IS-STATUS
+               MOVE {row_too_long} TO IS-MESSAGE
+           ELSE
+               COBOL::"INSIGHT-ROW" ( IS-BATCH-HANDLE WS-ROW WS-ROW-STATUS )
+               PERFORM ROW-SENT
+           END-IF.
+       ROW-SENT.
+           IF WS-ROW-STATUS NOT = "00"
+               MOVE "90" TO IS-STATUS
+               MOVE {row_refused} TO IS-MESSAGE
+           ELSE
+               ADD 1 TO WS-HANDED
+           END-IF.
+       CLEAR-ROW.
+           IF WS-ROW-USED > 0
+               MOVE SPACES TO WS-ROW (1:WS-ROW-USED)
+           END-IF
+           MOVE 1 TO WS-ROW-PTR.
+"#,
+        row_too_long = literal(&format!("A row of the data source {name} is longer than the {ROW_WIDTH} bytes a data program hands back; ask for fewer fields.")),
+        row_refused = literal(&format!("The Backend refused a row of the data source {name}: more rows than one call takes, or a handle that is not this call's.")),
+    )
+}
+
+/// An elementary field of a `.cidx` record by name (case ignored): its name as declared.
+fn cidx_field(fields: &[cobolt_indexed::IndexedField], name: &str) -> Option<String> {
+    for f in fields {
+        if f.children.is_empty() && f.name.eq_ignore_ascii_case(name) {
+            return Some(f.name.to_ascii_uppercase());
+        }
+        if let Some(n) = cidx_field(&f.children, name) {
+            return Some(n);
+        }
+    }
+    None
+}
+
+/// The PartiQL parameters one indexed data program binds; a filter that would need more stays with the runner.
+const MAX_INDEXED_PARAMETERS: usize = 16;
+/// The bytes of one item `PARTIQL-FETCH` hands back (`WS-FETCHED`); a record wider than a quarter of it is refused, as
+/// a number's text may be wider than its storage.
+const FETCH_WIDTH: u32 = 65_536;
+
+/// `ds-<name>.cbl` for an indexed data source (spec 117 §7.3, T18): it opens the file its `.cidx` describes for input,
+/// reads it with one `COBOL::"PARTIQL"` SELECT and hands each item to the runner with `COBOL::"INSIGHT-ROW"`.
+///
+/// - **PartiQL text.** `SELECT <fields> FROM <file>`, each logical field looked up in the `.cdsrc`'s columns: `from` names
+///   an elementary field of the record (unset: the column's name upper-cased, `_` as `-`). A field the source does not
+///   have answers 90. Every value is a `?` parameter.
+/// - **What is pushed down.** `EQ` and `IN` filters on text columns, as `<field> IN (?, …)`, up to 16 values in all
+///   (a `?` takes the next argument by its picture, so a value given as text compares only with text; the runner
+///   applies every filter again). With every filter pushed, the program stops after `IR-LIMIT` rows: PartiQL here has no
+///   `LIMIT`. `IS-PUSHED-DOWN` is `Y` when every filter was pushed.
+/// - **Rows.** `PARTIQL-FETCH`'s item, its values already separated by tabs (a tab inside a value is a space there); a line
+///   break, carriage return or backslash is escaped (T17a). A record has no NULL.
+/// - **Failures.** 90 naming the data source and the file status; `PARTIQL-ERROR`'s text only to `DISPLAY`.
+///
+/// Refused: a source that is not indexed, a file path that cannot be one line of the program, a `.cidx` held in memory only (a Backend would read it empty), a record wider
+/// than 16,384 bytes, and a column whose field is not an elementary field of the record.
+pub fn indexed_data_program(ds: &cobolt_insight::model::DataSource, cidx: &cobolt_indexed::IndexedDefinition) -> Result<String, String> {
+    use cobolt_indexed::{RecordFormatDef, StorageMode};
+    use cobolt_insight::model::SourceKind;
+    if ds.kind != SourceKind::Indexed {
+        return Err(format!("the data source {} is not an indexed source", ds.name));
+    }
+    if !source_name_ok(&ds.name) {
+        return Err(format!("“{}” is not a data source's name: use 2 to 29 capital letters, digits or hyphens, a letter first and not a hyphen last", ds.name));
+    }
+    let name = ds.name.as_str();
+    if !physical_ok(&cidx.assign_path) || cidx.assign_path.contains('"') {
+        return Err(format!("the data source {name} reads {}, whose file “{}” cannot be written into its program: one line without a quote", cidx.name, cidx.assign_path));
+    }
+    if cidx.storage == StorageMode::Memory && !cidx.persistence {
+        return Err(format!("the data source {name} reads {}, which is kept in memory only: a Backend would read it empty", cidx.name));
+    }
+    let width = match cidx.record_format {
+        RecordFormatDef::Fixed { length } => length,
+        RecordFormatDef::Variable { max_length, .. } => max_length,
+    };
+    if width > FETCH_WIDTH / 4 {
+        return Err(format!("the data source {name} reads {}, whose record of {width} bytes is wider than the {} a data program reads", cidx.name, FETCH_WIDTH / 4));
+    }
+    // The file under a name of its own: a served Backend keys its files by name across the programs of a call, so the
+    // .cidx's name would be the same file as another program's SELECT of it, with that program's path.
+    let file = format!("DS-{name}-FILE");
+    let mut own = cidx.clone();
+    own.name = file.clone();
+    let mut fields = Vec::new();
+    for c in &ds.table.columns {
+        let wanted = c.from.clone().unwrap_or_else(|| c.name.to_ascii_uppercase().replace('_', "-"));
+        match cidx_field(&cidx.fields, &wanted) {
+            Some(f) => fields.push((c.name.clone(), f)),
+            None => return Err(format!("the column {} of the data source {name} reads “{wanted}”, which is not an elementary field of {}'s record", c.name, cidx.name)),
+        }
+    }
+    let columns = column_map(ds, |c| fields.iter().find(|(n, _)| *n == c.name).map(|(_, f)| f.clone()).unwrap_or_default());
+    let pq = |indent: usize, operands: &[&str]| append(indent, "WS-PQ", "WS-PQ-PTR", operands);
+    let mut run = String::from("               EVALUATE WS-PARAMS\n");
+    for k in 0..=MAX_INDEXED_PARAMETERS {
+        let args: String = (1..=k).map(|i| format!(" WS-P ({i})")).collect();
+        run.push_str(&format!("                   WHEN {k}\n                       COBOL::\"PARTIQL\" ( {} WS-PQ WS-PQ-COUNT WS-PQ-STATUS{args} )\n", literal(&file)));
+    }
+    run.push_str("               END-EVALUATE\n");
+    Ok(format!(
+        r#"{banner}      *> DS-{name}: the data program of the indexed data source {name}, over the file {file} its .cidx describes
+      *> (spec 117 §7.3). Only the fields below become PartiQL text; every value is a parameter.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. DS-{name}.
+       ENVIRONMENT DIVISION.
+       INPUT-OUTPUT SECTION.
+       FILE-CONTROL.
+{select}       DATA DIVISION.
+       FILE SECTION.
+{fd}       WORKING-STORAGE SECTION.
+       01 WS-FS PIC X(2).
+       01 WS-OPENED PIC X(1).
+       01 WS-PQ PIC X(16000).
+       01 WS-PQ-PTR PIC 9(9).
+       01 WS-PQ-STATUS PIC X(2).
+       01 WS-PQ-COUNT PIC 9(9).
+       01 WS-PQ-ERROR PIC X(512).
+       01 WS-PARAMETERS.
+           05 WS-P PIC X(256) OCCURS {MAX_INDEXED_PARAMETERS} TIMES.
+       01 WS-PARAMS PIC 9(3).
+       01 WS-WHERE PIC X(1).
+       01 WS-LIMITED PIC X(1).
+       01 WS-FETCHED PIC X({FETCH_WIDTH}).
+       01 WS-FETCHED-LEN PIC 9(9).
+       01 WS-LO PIC 9(9).
+       01 WS-HI PIC 9(9).
+       01 WS-MID PIC 9(9).
+{shared}       LINKAGE SECTION.
+{request}{result}
+       PROCEDURE DIVISION USING INSIGHT-REQUEST INSIGHT-RESULT.
+       MAIN-PARA.
+           MOVE "00" TO IS-STATUS
+           MOVE SPACES TO IS-MESSAGE
+           MOVE "N" TO IS-PUSHED-DOWN WS-LONG WS-OPENED WS-LIMITED
+           MOVE 0 TO WS-HANDED
+           PERFORM WRITE-SELECT
+           IF IS-STATUS = "00"
+               PERFORM WRITE-WHERE
+           END-IF
+           IF IS-STATUS = "00" AND WS-LONG = "Y"
+               MOVE "90" TO IS-STATUS
+               MOVE {too_long} TO IS-MESSAGE
+           END-IF
+           MOVE "N" TO WS-LONG
+           IF IS-STATUS = "00"
+               PERFORM READ-ROWS
+           END-IF
+           IF WS-OPENED = "Y"
+               CLOSE {file}
+           END-IF
+           GOBACK.
+      *> SELECT <the request's fields, as the record's fields> FROM <the file>.
+       WRITE-SELECT.
+           MOVE SPACES TO WS-PQ
+           MOVE 1 TO WS-PQ-PTR
+{pq_select}           PERFORM VARYING WS-F FROM 1 BY 1 UNTIL WS-F > IR-FIELD-COUNT OR IS-STATUS NOT = "00"
+               MOVE IR-FIELD (WS-F) TO WS-NAME
+               PERFORM FIND-COLUMN
+               IF IS-STATUS = "00"
+                   IF WS-F > 1
+{pq_comma}                   END-IF
+{pq_column}               END-IF
+           END-PERFORM
+{pq_from}           CONTINUE.
+{find_column}      *> EQ and IN filters on text fields, as parameters; with every filter pushed, IR-LIMIT rows at most.
+       WRITE-WHERE.
+           MOVE 0 TO WS-PARAMS WS-PUSHED
+           MOVE "N" TO WS-WHERE
+           PERFORM VARYING WS-F FROM 1 BY 1 UNTIL WS-F > IR-FILTER-COUNT OR IS-STATUS NOT = "00"
+               MOVE IR-F-FIELD (WS-F) TO WS-NAME
+               PERFORM FIND-COLUMN
+               IF IS-STATUS = "00" AND WS-TEXT = "Y"
+                  AND (IR-F-OP (WS-F) = "EQ" OR IR-F-OP (WS-F) = "IN")
+                   MOVE 0 TO WS-N
+                   INSPECT IR-F-VALUE (WS-F) TALLYING WS-N FOR ALL X"09"
+                   ADD 1 TO WS-N
+                   IF WS-PARAMS + WS-N NOT > {MAX_INDEXED_PARAMETERS}
+                       PERFORM PUSH-FILTER
+                   END-IF
+               END-IF
+           END-PERFORM
+           IF IS-STATUS = "00" AND WS-PUSHED = IR-FILTER-COUNT
+               MOVE "Y" TO IS-PUSHED-DOWN
+               IF IR-LIMIT > 0
+                   MOVE "Y" TO WS-LIMITED
+               END-IF
+           END-IF.
+       PUSH-FILTER.
+           IF WS-WHERE = "N"
+{pq_where}               MOVE "Y" TO WS-WHERE
+           ELSE
+{pq_and}           END-IF
+{pq_in}           MOVE 1 TO WS-AT
+           PERFORM VARYING WS-V FROM 1 BY 1 UNTIL WS-V > WS-N
+               MOVE SPACES TO WS-ITEM
+               UNSTRING IR-F-VALUE (WS-F) DELIMITED BY X"09" INTO WS-ITEM WITH POINTER WS-AT
+               END-UNSTRING
+               ADD 1 TO WS-PARAMS
+               MOVE WS-ITEM TO WS-P (WS-PARAMS)
+               IF WS-V > 1
+{pq_next}               ELSE
+{pq_first}               END-IF
+           END-PERFORM
+{pq_close}           ADD 1 TO WS-PUSHED.
+      *> Open the file, run the SELECT, and hand each item to the runner.
+       READ-ROWS.
+           OPEN INPUT {file}
+           IF WS-FS NOT = "00"
+               PERFORM FILE-FAILED
+           ELSE
+               MOVE "Y" TO WS-OPENED
+{run}               IF WS-PQ-STATUS NOT = "00"
+                   MOVE WS-PQ-STATUS TO WS-FS
+                   PERFORM FILE-FAILED
+               END-IF
+           END-IF
+           MOVE "N" TO WS-DONE
+           IF IS-STATUS NOT = "00"
+               MOVE "Y" TO WS-DONE
+           END-IF
+           PERFORM UNTIL WS-DONE = "Y"
+               COBOL::"PARTIQL-FETCH" ( {file_literal} WS-FETCHED WS-PQ-STATUS )
+               EVALUATE WS-PQ-STATUS
+                   WHEN "00"
+                       PERFORM HAND-ROW
+                   WHEN "10"
+                       MOVE "Y" TO WS-DONE
+                   WHEN OTHER
+                       MOVE WS-PQ-STATUS TO WS-FS
+                       PERFORM FILE-FAILED
+               END-EVALUATE
+               IF IS-STATUS NOT = "00"
+                   MOVE "Y" TO WS-DONE
+               END-IF
+               IF WS-LIMITED = "Y" AND WS-HANDED NOT < IR-LIMIT
+                   MOVE "Y" TO WS-DONE
+               END-IF
+           END-PERFORM.
+      *> One item: its values are already separated by tabs; a line break, carriage return or backslash is escaped.
+       HAND-ROW.
+           MOVE 0 TO WS-SPECIAL
+           INSPECT WS-FETCHED TALLYING WS-SPECIAL FOR ALL X"0A" ALL X"0D" ALL "\"
+           IF WS-SPECIAL = 0
+               COBOL::"INSIGHT-ROW" ( IS-BATCH-HANDLE WS-FETCHED WS-ROW-STATUS )
+               PERFORM ROW-SENT
+           ELSE
+               PERFORM CLEAR-ROW
+               PERFORM FETCHED-LENGTH
+               PERFORM ESCAPE-ROW
+               PERFORM SEND-ROW
+           END-IF.
+      *> The item's length without its padding: the shortest prefix after which only spaces follow, found by halving.
+       FETCHED-LENGTH.
+           MOVE 0 TO WS-LO
+           MOVE {FETCH_WIDTH} TO WS-HI
+           PERFORM UNTIL WS-LO NOT < WS-HI
+               COMPUTE WS-MID = (WS-LO + WS-HI) / 2
+               IF WS-FETCHED (WS-MID + 1:{FETCH_WIDTH} - WS-MID) = SPACES
+                   MOVE WS-MID TO WS-HI
+               ELSE
+                   COMPUTE WS-LO = WS-MID + 1
+               END-IF
+           END-PERFORM
+           MOVE WS-LO TO WS-FETCHED-LEN.
+{escape}{send_row}      *> 90 in the source's words; PartiQL's own text, which names the file's fields, only to DISPLAY.
+       FILE-FAILED.
+           MOVE "90" TO IS-STATUS
+           MOVE SPACES TO IS-MESSAGE
+           STRING {failed} DELIMITED BY SIZE
+               WS-FS DELIMITED BY SIZE
+               ")." DELIMITED BY SIZE
+               INTO IS-MESSAGE
+           END-STRING
+           MOVE SPACES TO WS-PQ-ERROR
+           IF WS-OPENED = "Y"
+               COBOL::"PARTIQL-ERROR" ( {file_literal} WS-PQ-ERROR )
+           END-IF
+           DISPLAY "DS-{name}: file status " WS-FS " " FUNCTION TRIM (WS-PQ-ERROR).
+"#,
+        banner = banner(),
+        select = crate::indexed::generate_indexed_select_with_status(&own, "WS-FS"),
+        fd = crate::indexed::generate_indexed_fd(&own),
+        shared = shared_items(),
+        request = group("INSIGHT-REQUEST", REQUEST),
+        result = group("INSIGHT-RESULT", RESULT),
+        too_long = literal(&format!("The statement for the data source {name} is longer than 16000 characters; ask for fewer fields or values.")),
+        file_literal = literal(&file),
+        pq_select = pq(11, &["\"SELECT \""]),
+        pq_comma = pq(23, &["\", \""]),
+        pq_column = pq(19, &["FUNCTION TRIM (WS-COLUMN)"]),
+        pq_from = pq(11, &["\" FROM \"", &literal(&file)]),
+        pq_where = pq(15, &["\" WHERE \""]),
+        pq_and = pq(15, &["\" AND \""]),
+        pq_in = pq(11, &["FUNCTION TRIM (WS-COLUMN)", "\" IN (\""]),
+        pq_next = pq(19, &["\", ?\""]),
+        pq_first = pq(19, &["\"?\""]),
+        pq_close = pq(11, &["\")\""]),
+        find_column = find_column_paragraph(name, &columns),
+        escape = escape_paragraph("ESCAPE-ROW", "WS-FETCHED (1:WS-FETCHED-LEN)", "WS-FETCHED-LEN", false),
+        send_row = send_row_paragraph(name),
+        failed = literal(&format!("The data source {name} could not be read (file status ")),
+    ))
+}
+
+/// The bytes of one CSV record as the file holds it (a line), and of a line once a quoted value's line breaks join its
+/// records.
+const CSV_RECORD_WIDTH: u32 = 65_536;
+const CSV_LINE_WIDTH: u32 = 131_072;
+/// The columns one CSV line may have.
+const CSV_MAX_CELLS: u32 = 256;
+
+/// `ds-<name>.cbl` for a CSV data source (spec 117 §7.3, T18): it reads the file line by line (`LINE SEQUENTIAL`), splits
+/// each line into its values as RFC 4180 does, and hands the request's fields to the runner with `COBOL::"INSIGHT-ROW"`.
+///
+/// - **Columns.** With a header (`header`, the default), each field's column is found by name in the first line: `from`,
+///   or the column's own name, case ignored, so the file's columns may come in any order. A field whose column the
+///   header lacks answers 90. Without a header, the columns are the `.cdsrc`'s, in its order, and `from` is refused.
+/// - **Values.** A value may be quoted (`"…"`, a quote inside doubled), and then hold the delimiter and line breaks; a
+///   UTF-8 byte-order mark before the first line is dropped, and so is a carriage return ending a line. An empty value is
+///   empty text in a text column and NULL in any other; a value the line does not have (a short line) is NULL. Blank
+///   lines are skipped.
+/// - **Filters.** `EQ` and `IN` on text columns are applied here, comparing as the runner does (exactly, trailing spaces
+///   ignored); other filters stay with the runner, which applies every filter again. With every filter applied, the
+///   program stops after `IR-LIMIT` rows.
+/// - **Failures.** 90 naming the data source and the file status, a value longer than 1,024 bytes, a line longer than
+///   65,536 bytes, or more than 256 columns: never a cut value.
+///
+/// Refused: a source that is not CSV, a path that cannot be written into the program, a delimiter that is not one
+/// printable ASCII character other than a quote, and `from` on a source without a header.
+pub fn csv_data_program(ds: &cobolt_insight::model::DataSource) -> Result<String, String> {
+    use cobolt_insight::model::SourceKind;
+    if ds.kind != SourceKind::Csv {
+        return Err(format!("the data source {} is not a CSV source", ds.name));
+    }
+    if !source_name_ok(&ds.name) {
+        return Err(format!("“{}” is not a data source's name: use 2 to 29 capital letters, digits or hyphens, a letter first and not a hyphen last", ds.name));
+    }
+    let name = ds.name.as_str();
+    let path = ds.path.as_deref().unwrap_or_default();
+    if !physical_ok(path) {
+        return Err(format!("the data source {name} reads the file “{path}”, which cannot be written into its program: one line of at most {COLUMN_WIDTH} characters"));
+    }
+    let delimiter = ds.delimiter.as_deref().unwrap_or(",");
+    let d = match delimiter.as_bytes() {
+        [b] if (b' '..=b'~').contains(b) && *b != b'"' || *b == b'\t' => *b,
+        _ => return Err(format!("the data source {name} separates its values with “{delimiter}”: use one printable ASCII character other than a quote, or a tab")),
+    };
+    let header = ds.header.unwrap_or(true);
+    if !header {
+        if let Some(c) = ds.table.columns.iter().find(|c| c.from.is_some()) {
+            return Err(format!("the column {} of the data source {name} names “{}”, but the file has no header: its columns are read in the order of the source's", c.name, c.from.as_deref().unwrap_or_default()));
+        }
+    }
+    for c in &ds.table.columns {
+        let physical = c.from.as_deref().unwrap_or(&c.name);
+        if !physical_ok(physical) || physical.len() > 1024 {
+            return Err(format!("the column {} of the data source {name} reads “{physical}”, which cannot be written into its program", c.name));
+        }
+    }
+    let columns = column_map(ds, |c| c.from.clone().unwrap_or_else(|| c.name.clone()));
+    let delim = format!("X\"{d:02X}\"");
+    let find_position = if header {
+        r#"           MOVE 0 TO WS-POSITION
+           MOVE FUNCTION UPPER-CASE (WS-COLUMN) TO WS-WANTED
+           PERFORM VARYING WS-C FROM 1 BY 1 UNTIL WS-C > WS-HEADER-COUNT OR WS-POSITION > 0
+               IF WS-HEADER (WS-C) = WS-WANTED
+                   MOVE WS-C TO WS-POSITION
+               END-IF
+           END-PERFORM
+"#
+    } else {
+        "           MOVE WS-ORDINAL TO WS-POSITION\n"
+    };
+    let read_header = if header {
+        r#"      *> The header: each column's name, upper-cased, for FIND-POSITION.
+           IF IS-STATUS = "00"
+               PERFORM READ-LINE
+               IF WS-EOF = "Y"
+                   MOVE "Y" TO WS-EMPTY
+               ELSE
+                   PERFORM SPLIT-LINE
+                   MOVE WS-CELL-COUNT TO WS-HEADER-COUNT
+                   PERFORM VARYING WS-C FROM 1 BY 1 UNTIL WS-C > WS-CELL-COUNT
+                       MOVE SPACES TO WS-HEADER (WS-C)
+                       IF WS-CELL-LEN (WS-C) > 0
+                           MOVE WS-CELL-LEN (WS-C) TO WS-K
+                           MOVE FUNCTION UPPER-CASE (WS-CELL-TEXT (WS-C) (1:WS-K)) TO WS-HEADER (WS-C)
+                       END-IF
+                   END-PERFORM
+               END-IF
+           END-IF
+"#
+    } else {
+        ""
+    };
+    Ok(format!(
+        r#"{banner}      *> DS-{name}: the data program of the CSV data source {name} (spec 117 §7.3). It reads the file line by
+      *> line and hands the fields the request names to the runner.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. DS-{name}.
+       ENVIRONMENT DIVISION.
+       INPUT-OUTPUT SECTION.
+       FILE-CONTROL.
+           SELECT DS-{name}-FILE ASSIGN TO {path}
+               ORGANIZATION IS LINE SEQUENTIAL
+               FILE STATUS IS WS-FS.
+       DATA DIVISION.
+       FILE SECTION.
+       FD DS-{name}-FILE
+           RECORD IS VARYING IN SIZE FROM 0 TO {CSV_RECORD_WIDTH} CHARACTERS
+           DEPENDING ON WS-REC-LEN.
+       01 DS-{name}-REC PIC X({CSV_RECORD_WIDTH}).
+       WORKING-STORAGE SECTION.
+       01 WS-FS PIC X(2).
+       01 WS-REC-LEN PIC 9(9).
+       01 WS-REC-FROM PIC 9(9).
+       01 WS-OPENED PIC X(1).
+       01 WS-EOF PIC X(1).
+       01 WS-EMPTY PIC X(1).
+       01 WS-FIRST PIC X(1).
+       01 WS-LINE PIC X({CSV_LINE_WIDTH}).
+       01 WS-LINE-LEN PIC 9(9).
+       01 WS-QUOTES PIC 9(9).
+       01 WS-I PIC 9(9).
+       01 WS-CH PIC X(1).
+       01 WS-IN-QUOTES PIC X(1).
+       01 WS-C PIC 9(5).
+       01 WS-CELL-COUNT PIC 9(5).
+       01 WS-CELLS.
+           05 WS-CELL OCCURS {CSV_MAX_CELLS} TIMES.
+               10 WS-CELL-TEXT PIC X(1024).
+               10 WS-CELL-LEN PIC 9(9).
+       01 WS-HEADER-COUNT PIC 9(5).
+       01 WS-HEADERS.
+           05 WS-HEADER PIC X(1024) OCCURS {CSV_MAX_CELLS} TIMES.
+       01 WS-WANTED PIC X(1024).
+       01 WS-POSITION PIC 9(5).
+       01 WS-FIELDS.
+           05 WS-FIELD OCCURS 64 TIMES.
+               10 WS-FIELD-POS PIC 9(5).
+               10 WS-FIELD-TEXT PIC X(1).
+       01 WS-FILTER-COUNT PIC 9(3).
+       01 WS-FILTERS.
+           05 WS-FILTER OCCURS 32 TIMES.
+               10 WS-FILTER-POS PIC 9(5).
+               10 WS-FILTER-N PIC 9(3).
+               10 WS-FILTER-VALUE PIC X(256) OCCURS 32 TIMES.
+       01 WS-MATCH PIC X(1).
+       01 WS-HIT PIC X(1).
+       01 WS-LIMITED PIC X(1).
+{shared}       LINKAGE SECTION.
+{request}{result}
+       PROCEDURE DIVISION USING INSIGHT-REQUEST INSIGHT-RESULT.
+       MAIN-PARA.
+           MOVE "00" TO IS-STATUS
+           MOVE SPACES TO IS-MESSAGE
+           MOVE "N" TO IS-PUSHED-DOWN WS-LONG WS-OPENED WS-EOF WS-EMPTY WS-LIMITED
+           MOVE "Y" TO WS-FIRST
+           MOVE 0 TO WS-HANDED WS-HEADER-COUNT WS-FILTER-COUNT
+           OPEN INPUT DS-{name}-FILE
+           IF WS-FS NOT = "00"
+               PERFORM FILE-FAILED
+           ELSE
+               MOVE "Y" TO WS-OPENED
+           END-IF
+{read_header}           IF IS-STATUS = "00" AND WS-EMPTY = "N"
+               PERFORM PLAN-FIELDS
+           END-IF
+           IF IS-STATUS = "00" AND WS-EMPTY = "N"
+               PERFORM PLAN-FILTERS
+           END-IF
+           IF IS-STATUS = "00" AND WS-EMPTY = "N"
+               PERFORM READ-ROWS
+           END-IF
+           IF WS-OPENED = "Y"
+               CLOSE DS-{name}-FILE
+           END-IF
+           GOBACK.
+      *> Each field's column in the line, and whether it is text.
+       PLAN-FIELDS.
+           PERFORM VARYING WS-F FROM 1 BY 1 UNTIL WS-F > IR-FIELD-COUNT OR IS-STATUS NOT = "00"
+               MOVE IR-FIELD (WS-F) TO WS-NAME
+               PERFORM FIND-COLUMN
+               IF IS-STATUS = "00"
+                   PERFORM FIND-POSITION
+                   MOVE WS-POSITION TO WS-FIELD-POS (WS-F)
+                   MOVE WS-TEXT TO WS-FIELD-TEXT (WS-F)
+               END-IF
+           END-PERFORM.
+{find_column}       FIND-POSITION.
+{find_position}           IF WS-POSITION = 0
+               MOVE "90" TO IS-STATUS
+               MOVE SPACES TO IS-MESSAGE
+               STRING {no_header} DELIMITED BY SIZE
+                   FUNCTION TRIM (WS-NAME) DELIMITED BY SIZE
+                   "." DELIMITED BY SIZE
+                   INTO IS-MESSAGE
+               END-STRING
+           END-IF.
+      *> EQ and IN filters on text columns, applied to each line; with all of them applied, IR-LIMIT rows at most.
+       PLAN-FILTERS.
+           MOVE 0 TO WS-PUSHED
+           PERFORM VARYING WS-F FROM 1 BY 1 UNTIL WS-F > IR-FILTER-COUNT OR IS-STATUS NOT = "00"
+               MOVE IR-F-FIELD (WS-F) TO WS-NAME
+               PERFORM FIND-COLUMN
+               IF IS-STATUS = "00" AND WS-TEXT = "Y"
+                  AND (IR-F-OP (WS-F) = "EQ" OR IR-F-OP (WS-F) = "IN")
+                   PERFORM FIND-POSITION
+                   IF IS-STATUS = "00"
+                       ADD 1 TO WS-FILTER-COUNT WS-PUSHED
+                       MOVE WS-POSITION TO WS-FILTER-POS (WS-FILTER-COUNT)
+                       MOVE 0 TO WS-FILTER-N (WS-FILTER-COUNT)
+                       MOVE 1 TO WS-AT
+                       PERFORM UNTIL WS-AT > 256 OR WS-FILTER-N (WS-FILTER-COUNT) = 32
+                           ADD 1 TO WS-FILTER-N (WS-FILTER-COUNT)
+                           MOVE WS-FILTER-N (WS-FILTER-COUNT) TO WS-V
+                           MOVE SPACES TO WS-FILTER-VALUE (WS-FILTER-COUNT WS-V)
+                           UNSTRING IR-F-VALUE (WS-F) DELIMITED BY X"09"
+                               INTO WS-FILTER-VALUE (WS-FILTER-COUNT WS-V) WITH POINTER WS-AT
+                           END-UNSTRING
+                       END-PERFORM
+                   END-IF
+               END-IF
+           END-PERFORM
+           IF IS-STATUS = "00" AND WS-PUSHED = IR-FILTER-COUNT
+               MOVE "Y" TO IS-PUSHED-DOWN
+               IF IR-LIMIT > 0
+                   MOVE "Y" TO WS-LIMITED
+               END-IF
+           END-IF.
+      *> Each line: split, filtered, and its fields handed to the runner.
+       READ-ROWS.
+           MOVE "N" TO WS-DONE
+           PERFORM UNTIL WS-DONE = "Y"
+               PERFORM READ-LINE
+               IF WS-EOF = "Y"
+                   MOVE "Y" TO WS-DONE
+               ELSE
+                   IF WS-LINE-LEN > 0 AND IS-STATUS = "00"
+                       PERFORM SPLIT-LINE
+                   END-IF
+                   IF WS-LINE-LEN > 0 AND IS-STATUS = "00"
+                       PERFORM MATCH-FILTERS
+                       IF WS-MATCH = "Y"
+                           PERFORM HAND-ROW
+                       END-IF
+                   END-IF
+               END-IF
+               IF IS-STATUS NOT = "00"
+                   MOVE "Y" TO WS-DONE
+               END-IF
+               IF WS-LIMITED = "Y" AND WS-HANDED NOT < IR-LIMIT
+                   MOVE "Y" TO WS-DONE
+               END-IF
+           END-PERFORM.
+      *> One line of values: a record, and the next ones while a quoted value is open (an odd number of quotes).
+       READ-LINE.
+           MOVE 0 TO WS-LINE-LEN
+           PERFORM READ-RECORD
+           IF WS-EOF = "N"
+               PERFORM ADD-RECORD
+               MOVE 0 TO WS-QUOTES
+               IF WS-LINE-LEN > 0
+                   INSPECT WS-LINE (1:WS-LINE-LEN) TALLYING WS-QUOTES FOR ALL X"22"
+               END-IF
+               PERFORM UNTIL FUNCTION MOD (WS-QUOTES, 2) = 0 OR WS-EOF = "Y" OR IS-STATUS NOT = "00"
+                   PERFORM READ-RECORD
+                   IF WS-EOF = "N"
+                       IF WS-LINE-LEN < {CSV_LINE_WIDTH}
+                           ADD 1 TO WS-LINE-LEN
+                           MOVE X"0A" TO WS-LINE (WS-LINE-LEN:1)
+                       END-IF
+                       PERFORM ADD-RECORD
+                       MOVE 0 TO WS-QUOTES
+                       INSPECT WS-LINE (1:WS-LINE-LEN) TALLYING WS-QUOTES FOR ALL X"22"
+                   END-IF
+               END-PERFORM
+               MOVE "N" TO WS-EOF
+           END-IF.
+       READ-RECORD.
+           READ DS-{name}-FILE
+               AT END
+                   MOVE "Y" TO WS-EOF
+           END-READ
+           IF WS-EOF = "N" AND WS-FS NOT = "00"
+               MOVE "Y" TO WS-EOF
+               PERFORM FILE-FAILED
+           END-IF.
+      *> The record onto the line: a byte-order mark first in the file and a carriage return last are not data. The mark is
+      *> known by its first byte, X"EF" (ORD 240): the interpreter reads a reference to the 2nd or 3rd byte of a character
+      *> as the whole character, so X"EFBBBF" cannot be compared byte by byte on both engines.
+       ADD-RECORD.
+           MOVE 1 TO WS-REC-FROM
+           IF WS-FIRST = "Y"
+               MOVE "N" TO WS-FIRST
+               IF WS-REC-LEN NOT < 3 AND FUNCTION ORD (DS-{name}-REC (1:1)) = 240
+                   MOVE 4 TO WS-REC-FROM
+               END-IF
+           END-IF
+           IF WS-REC-LEN NOT < WS-REC-FROM AND DS-{name}-REC (WS-REC-LEN:1) = X"0D"
+               SUBTRACT 1 FROM WS-REC-LEN
+           END-IF
+           IF WS-REC-LEN = {CSV_RECORD_WIDTH}
+               MOVE "90" TO IS-STATUS
+               MOVE {line_too_long} TO IS-MESSAGE
+           ELSE
+               IF WS-REC-LEN NOT < WS-REC-FROM
+                   COMPUTE WS-K = WS-REC-LEN - WS-REC-FROM + 1
+                   IF WS-LINE-LEN + WS-K > {CSV_LINE_WIDTH}
+                       MOVE "90" TO IS-STATUS
+                       MOVE {line_too_long} TO IS-MESSAGE
+                   ELSE
+                       MOVE DS-{name}-REC (WS-REC-FROM:WS-K) TO WS-LINE (WS-LINE-LEN + 1:WS-K)
+                       ADD WS-K TO WS-LINE-LEN
+                   END-IF
+               END-IF
+           END-IF.
+      *> The line's values into WS-CELL: UNSTRING when it holds no quote, else one character at a time.
+       SPLIT-LINE.
+           MOVE 0 TO WS-QUOTES
+           INSPECT WS-LINE (1:WS-LINE-LEN) TALLYING WS-QUOTES FOR ALL X"22"
+           IF WS-QUOTES = 0
+               PERFORM SPLIT-PLAIN
+           ELSE
+               PERFORM SPLIT-QUOTED
+           END-IF.
+       SPLIT-PLAIN.
+           MOVE 0 TO WS-CELL-COUNT
+           MOVE 1 TO WS-AT
+           PERFORM UNTIL WS-AT > WS-LINE-LEN OR IS-STATUS NOT = "00"
+               PERFORM NEW-CELL
+               IF IS-STATUS = "00"
+                   MOVE 0 TO WS-K
+                   UNSTRING WS-LINE (1:WS-LINE-LEN) DELIMITED BY {delim}
+                       INTO WS-CELL-TEXT (WS-CELL-COUNT) COUNT IN WS-K
+                       WITH POINTER WS-AT
+                   END-UNSTRING
+                   MOVE WS-K TO WS-CELL-LEN (WS-CELL-COUNT)
+                   IF WS-K > 1024
+                       PERFORM VALUE-TOO-LONG
+                   END-IF
+               END-IF
+           END-PERFORM
+      *> A delimiter last on the line ends with an empty value.
+           IF IS-STATUS = "00" AND WS-LINE (WS-LINE-LEN:1) = {delim}
+               PERFORM NEW-CELL
+           END-IF.
+       SPLIT-QUOTED.
+           MOVE 0 TO WS-CELL-COUNT
+           PERFORM NEW-CELL
+           MOVE "N" TO WS-IN-QUOTES
+           PERFORM VARYING WS-I FROM 1 BY 1 UNTIL WS-I > WS-LINE-LEN OR IS-STATUS NOT = "00"
+               MOVE WS-LINE (WS-I:1) TO WS-CH
+               EVALUATE TRUE
+                   WHEN WS-IN-QUOTES = "Y" AND WS-CH = X"22"
+                       IF WS-I < WS-LINE-LEN AND WS-LINE (WS-I + 1:1) = X"22"
+                           PERFORM ADD-CHAR
+                           ADD 1 TO WS-I
+                       ELSE
+                           MOVE "N" TO WS-IN-QUOTES
+                       END-IF
+                   WHEN WS-IN-QUOTES = "Y"
+                       PERFORM ADD-CHAR
+                   WHEN WS-CH = X"22"
+                       MOVE "Y" TO WS-IN-QUOTES
+                   WHEN WS-CH = {delim}
+                       PERFORM NEW-CELL
+                   WHEN OTHER
+                       PERFORM ADD-CHAR
+               END-EVALUATE
+           END-PERFORM.
+       NEW-CELL.
+           IF WS-CELL-COUNT = {CSV_MAX_CELLS}
+               MOVE "90" TO IS-STATUS
+               MOVE {too_many} TO IS-MESSAGE
+           ELSE
+               ADD 1 TO WS-CELL-COUNT
+               MOVE SPACES TO WS-CELL-TEXT (WS-CELL-COUNT)
+               MOVE 0 TO WS-CELL-LEN (WS-CELL-COUNT)
+           END-IF.
+       ADD-CHAR.
+           ADD 1 TO WS-CELL-LEN (WS-CELL-COUNT)
+           MOVE WS-CELL-LEN (WS-CELL-COUNT) TO WS-K
+           IF WS-K > 1024
+               PERFORM VALUE-TOO-LONG
+           ELSE
+               MOVE WS-CH TO WS-CELL-TEXT (WS-CELL-COUNT) (WS-K:1)
+           END-IF.
+       VALUE-TOO-LONG.
+           MOVE "90" TO IS-STATUS
+           MOVE {value_too_long} TO IS-MESSAGE.
+      *> Whether the line passes every filter applied here, as the runner compares: exactly, trailing spaces ignored.
+       MATCH-FILTERS.
+           MOVE "Y" TO WS-MATCH
+           PERFORM VARYING WS-V FROM 1 BY 1 UNTIL WS-V > WS-FILTER-COUNT OR WS-MATCH = "N"
+               MOVE WS-FILTER-POS (WS-V) TO WS-C
+               MOVE "N" TO WS-HIT
+               IF WS-C NOT > WS-CELL-COUNT
+                   MOVE SPACES TO WS-VALUE
+                   IF WS-CELL-LEN (WS-C) > 0
+                       MOVE WS-CELL-LEN (WS-C) TO WS-K
+                       MOVE WS-CELL-TEXT (WS-C) (1:WS-K) TO WS-VALUE
+                   END-IF
+                   PERFORM VARYING WS-N FROM 1 BY 1 UNTIL WS-N > WS-FILTER-N (WS-V) OR WS-HIT = "Y"
+                       IF WS-VALUE = WS-FILTER-VALUE (WS-V WS-N)
+                           MOVE "Y" TO WS-HIT
+                       END-IF
+                   END-PERFORM
+               END-IF
+               IF WS-HIT = "N"
+                   MOVE "N" TO WS-MATCH
+               END-IF
+           END-PERFORM.
+      *> The request's fields of the line: a missing value, or an empty one outside a text column, is NULL (\N).
+       HAND-ROW.
+           PERFORM CLEAR-ROW
+           PERFORM VARYING WS-F FROM 1 BY 1 UNTIL WS-F > IR-FIELD-COUNT OR WS-LONG = "Y"
+               IF WS-F > 1
+{row_tab}               END-IF
+               MOVE WS-FIELD-POS (WS-F) TO WS-C
+               MOVE 0 TO WS-VALUE-LEN
+               IF WS-C NOT > WS-CELL-COUNT
+                   MOVE WS-CELL-LEN (WS-C) TO WS-VALUE-LEN
+               END-IF
+               IF WS-C > WS-CELL-COUNT OR (WS-VALUE-LEN = 0 AND WS-FIELD-TEXT (WS-F) = "N")
+{row_null}               ELSE
+                   IF WS-VALUE-LEN > 0
+                       MOVE WS-CELL-TEXT (WS-C) (1:WS-VALUE-LEN) TO WS-VALUE
+                       MOVE 0 TO WS-SPECIAL
+                       INSPECT WS-VALUE (1:WS-VALUE-LEN) TALLYING WS-SPECIAL FOR ALL X"09" ALL X"0A" ALL X"0D" ALL "\"
+                       IF WS-SPECIAL > 0
+                           PERFORM ESCAPE-VALUE
+                       ELSE
+{row_value}                       END-IF
+                   END-IF
+               END-IF
+           END-PERFORM
+           PERFORM SEND-ROW.
+{escape}{send_row}      *> 90 in the source's words: the data source and the file status.
+       FILE-FAILED.
+           MOVE "90" TO IS-STATUS
+           MOVE SPACES TO IS-MESSAGE
+           STRING {failed} DELIMITED BY SIZE
+               WS-FS DELIMITED BY SIZE
+               ")." DELIMITED BY SIZE
+               INTO IS-MESSAGE
+           END-STRING
+           DISPLAY "DS-{name}: file status " WS-FS.
+"#,
+        banner = banner(),
+        path = literal(path),
+        shared = shared_items(),
+        request = group("INSIGHT-REQUEST", REQUEST),
+        result = group("INSIGHT-RESULT", RESULT),
+        find_column = find_column_paragraph(name, &columns),
+        no_header = literal(&format!("The file of the data source {name} has no column for the field ")),
+        line_too_long = literal(&format!("A line of the data source {name}'s file is longer than {CSV_RECORD_WIDTH} bytes.")),
+        too_many = literal(&format!("A line of the data source {name}'s file has more than {CSV_MAX_CELLS} values.")),
+        value_too_long = literal(&format!("A value of the data source {name} is longer than the 1024 characters a data program reads.")),
+        row_tab = row(19, &["X\"09\""]),
+        row_null = row(19, &["\"\\N\""]),
+        row_value = row(27, &["WS-VALUE (1:WS-VALUE-LEN)"]),
+        escape = escape_paragraph("ESCAPE-VALUE", "WS-VALUE (1:WS-VALUE-LEN)", "WS-VALUE-LEN", true),
+        send_row = send_row_paragraph(name),
+        failed = literal(&format!("The data source {name} could not be read (file status ")),
     ))
 }

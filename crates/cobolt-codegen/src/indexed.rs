@@ -59,6 +59,16 @@ fn write_indexed_header(out: &mut String) {
 }
 
 pub fn generate_indexed_select(def: &IndexedDefinition) -> String {
+    indexed_select(def, None)
+}
+
+/// [`generate_indexed_select`] with `FILE STATUS IS <status>`, for a program that reads the file itself (spec 117 T18,
+/// the data program of an indexed Visual Insights source).
+pub fn generate_indexed_select_with_status(def: &IndexedDefinition, status: &str) -> String {
+    indexed_select(def, Some(status))
+}
+
+fn indexed_select(def: &IndexedDefinition, status: Option<&str>) -> String {
     let mut out = String::with_capacity(512);
     out.push_str(&format!(
         "           SELECT {} ASSIGN TO \"{}\"\n",
@@ -104,6 +114,9 @@ pub fn generate_indexed_select(def: &IndexedDefinition) -> String {
     }
     if def.persistence && def.storage == StorageMode::Memory {
         clauses.push_str(" WITH PERSISTENCE");
+    }
+    if let Some(status) = status {
+        out.push_str(&format!("               FILE STATUS IS {status}\n"));
     }
     out.push_str(&format!("               {clauses}.\n"));
     out

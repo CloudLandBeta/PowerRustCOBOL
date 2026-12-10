@@ -10215,7 +10215,8 @@ impl Interpreter {
         let Some(item) = &sizing.depending_on else {
             return Some(declared);
         };
-        Some(self.env.get_i64(item).unwrap_or(declared as i64).max(0) as usize)
+        let item = self.env.resolve_name(item, &[]);
+        Some(self.env.get_i64(&item).unwrap_or(declared as i64).max(0) as usize)
     }
 
     /// Whether `len` is inside the FD's declared `FROM … TO` range. A file with
@@ -10517,6 +10518,10 @@ impl Interpreter {
                     .filter(|s| s.varying)
                     .and_then(|s| s.depending_on.clone())
                 {
+                    // Through `resolve_name`, as `set_file_status` does: in a CALLed program the item may be keyed by
+                    // its activation (another program of the run unit declares the same name), and the bare name
+                    // then set the other program's item (spec 117 T18: two generated CSV data programs).
+                    let item = self.env.resolve_name(&item, &[]);
                     self.env.set_i64(&item, b.len() as i64);
                 }
                 if let Some(tgt) = into {

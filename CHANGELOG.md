@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.126 — 2026-12-10
+
+**Feature (spec 117, T18): the Build can generate the data programs of indexed and CSV data sources.** **Why:** a Visual Insights source over an indexed file or a CSV file needed a hand-written `DS-<NAME>` program to read its rows. **What changed:**
+- **Indexed sources.** `cobolt_codegen::insights::indexed_data_program` writes `ds-<name>.cbl` from the `.cdsrc` and the file's `.cidx`. It reads the file with one `COBOL::"PARTIQL"` SELECT, every value a parameter. Text filters go into the SELECT, and with every filter there it stops at the query's row limit.
+- **CSV sources.** `cobolt_codegen::insights::csv_data_program` reads the file line by line, with quoted values as RFC 4180 writes them (a delimiter, a doubled quote or a line break inside quotes). A header may list its columns in any order and case. An empty or missing number is NULL. Text filters are applied as each line is read.
+- **Errors.** A missing file, a value longer than 1,024 bytes or a line longer than 64 KiB answers status 90, naming the data source and the file status, never the file's path. Nothing is cut.
+- **Fix: a variable-length record's length in a called program.** After a `READ`, the item named by `RECORD … DEPENDING ON` holds the record's length; in a `CALL`ed program whose item name another program also declares, the interpreter set the other program's item. It now sets the program's own, as it already did for `FILE STATUS`. The same goes for `WRITE`.
+- **Verified** on the interpreter and the Backend module: an indexed customer master, a CSV file with a byte-order mark, CRLF, quotes and an empty number, and a CSV file without a header, with the same answers on both; and the SQL ledger joined to the indexed customers under the model's region policy.
+
 ## 2.1.125 — 2026-12-09
 
 **Feature (spec 117, T17b): the Build can generate the data program of a SQL data source.** **Why:** a Visual Insights SQL source needed a hand-written `DS-<NAME>` program to read its rows. **What changed:**

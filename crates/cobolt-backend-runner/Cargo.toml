@@ -66,6 +66,8 @@ cobolt-compiler = { path = "../cobolt-compiler" }
 cobolt-insight  = { path = "../cobolt-insight" }
 # Spec 117 T16d: the generated INSIGHT-SERVICE, run as the Build lays it out, on both engines.
 cobolt-codegen  = { path = "../cobolt-codegen" }
+# Spec 117 T18: the customer master an indexed data program reads, described as its .cidx describes it.
+cobolt-indexed  = { path = "../cobolt-indexed" }
 tokio     = { workspace = true }
 # The permanent fixture (T40b, `tests/module-corpus/backend/`): its index and call table are TOML, its payload is compressed.
 serde = { workspace = true }

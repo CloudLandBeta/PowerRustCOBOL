@@ -14,6 +14,8 @@
 //!   stays there too: pushed alone, it would drop rows that match.
 //! - A field the data program does not know, and a table the database does not have, answer 90 in the data source's
 //!   words, never the database's table or column.
+//! - T18: the ledger joined to the customer master, an indexed file read by `DS-CUSTMAST`, with the model's row policy on
+//!   the customers' region: a caller sees the regions their claim names.
 //!
 //! In its own test binary: the SQL Connections are installed for the whole process.
 //!
@@ -29,7 +31,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use cobolt_backend_runner::payload::{self, Package};
-use cobolt_codegen::insights::{data_program_file, files, sql_data_program, ServiceSettings, SERVICE};
+use cobolt_codegen::insights::{data_program_file, files, indexed_data_program, sql_data_program, ServiceSettings, SERVICE};
 use cobolt_insight::model::DataSource;
 use cobolt_insight::version::{make_writable, publish_snapshot, VersionInfo};
 use cobolt_program_package::backend::BackendContainer;
@@ -40,7 +42,14 @@ use cobolt_server::testkit::backend_dir;
 use cobolt_wasm::{compile_backend, BackendProgram, Options};
 use serde_json::Value;
 
+#[path = "support/insight_custmast.rs"]
+mod custmast;
+use custmast::{custmast_cidx, setup};
+
 const ID: &str = "sales-performance-2026";
+/// The query and the visual over the ledger joined to the customers (T18).
+const JOIN_QUERY: &str = "SELECT l.revenue, c.region FROM ledger AS l JOIN customers AS c ON c.cust_id = l.cust_id";
+const JOIN_VISUAL: &str = "v-ledger-customers";
 const FIX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../cobolt-insight/tests/fixtures/");
 
 /// The ledger's rows: `public.ledger` in the fixture, `ledger` in SQLite.
@@ -95,7 +104,14 @@ fn project() -> Project {
         std::fs::remove_dir_all(&root).unwrap();
     }
     let read = |n: &str| std::fs::read(format!("{FIX}{n}")).unwrap();
-    let mut files = vec![("insight.cins".to_string(), read("sales-performance-2026.cins")), ("model.csem".to_string(), read("sales.csem"))];
+    let mut cins: Value = serde_json::from_slice(&read("sales-performance-2026.cins")).unwrap();
+    let pages = cins["pages"][0]["visuals"].as_array_mut().unwrap();
+    let mut joined = pages.iter().find(|v| v["id"] == "v-donut").unwrap().clone();
+    joined["id"] = JOIN_VISUAL.into();
+    joined["query"] = "q-ledger-customers".into();
+    pages.push(joined);
+    cins["queries"].as_array_mut().unwrap().push(serde_json::json!({ "id": "q-ledger-customers", "lang": "sql", "name": "Ledger by region", "source": "ledger", "text": JOIN_QUERY }));
+    let mut files = vec![("insight.cins".to_string(), serde_json::to_vec_pretty(&cins).unwrap()), ("model.csem".to_string(), read("sales.csem"))];
     files.push(("datasources/LEDGER-PG.cdsrc".to_string(), ledger_source().to_toml().into_bytes()));
     for n in ["CUSTMAST.cdsrc", "TARGETS.cdsrc", "TICKETS.cdsrc"] {
         files.push((format!("datasources/{n}"), read(n)));
@@ -116,15 +132,18 @@ fn project() -> Project {
     Project(root)
 }
 
-/// Write the Build's `generated/insights/` with the data program generated from `ds`, and load the Backend.
+/// Write the Build's `generated/insights/` with the data program generated from `ds` and the customer master's, and
+/// load the Backend.
 fn load(dir: &Path, root: &str, ds: &DataSource) -> Backend {
-    let settings = ServiceSettings { root: root.into(), sources: vec!["LEDGER-PG".into()], max_rows: 3, groups_claims: "cognito:groups".into() };
+    let settings = ServiceSettings { root: root.into(), sources: vec!["LEDGER-PG".into(), "CUSTMAST".into()], max_rows: 3, groups_claims: "cognito:groups".into() };
     let folder = dir.join("generated").join("insights");
     std::fs::create_dir_all(&folder).unwrap();
     for (name, text) in files(&settings).unwrap() {
         std::fs::write(folder.join(name), text).unwrap();
     }
     std::fs::write(folder.join(data_program_file(&ds.name)), sql_data_program(ds).unwrap()).unwrap();
+    let customers = DataSource::from_toml(&std::fs::read_to_string(format!("{FIX}CUSTMAST.cdsrc")).unwrap()).unwrap();
+    std::fs::write(folder.join(data_program_file(&customers.name)), indexed_data_program(&customers, &custmast_cidx(dir)).unwrap()).unwrap();
     Backend::load(dir).unwrap_or_else(|e| panic!("the Backend does not load: {e:#?}"))
 }
 
@@ -147,11 +166,16 @@ fn module_engine(source: &Backend) -> (Backend, Arc<dyn Engine>) {
 }
 
 fn ask(engine: &dyn Engine, b: &Backend, sql: &str) -> Value {
+    ask_as(engine, b, sql, "v-donut", "*")
+}
+
+/// `sql` for `visual`, by a caller whose claim `regions` is `regions`.
+fn ask_as(engine: &dyn Engine, b: &Backend, sql: &str, visual: &str, regions: &str) -> Value {
     let prog = b.program(SERVICE).expect("INSIGHT-SERVICE");
     let mut opts = ExecOptions::plain(Arc::new(AtomicBool::new(false)), Duration::from_millis(5000));
-    opts.claims = [("regions", "*"), ("sub", "lee")].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<HashMap<_, _>>();
+    opts.claims = [("regions", regions), ("sub", "lee")].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<HashMap<_, _>>();
     let query = serde_json::json!({
-        "IQ-CONTRACT": 2, "IQ-INSIGHT": ID, "IQ-VERSION": "1", "IQ-PAGE": "overview", "IQ-VISUAL": "v-donut",
+        "IQ-CONTRACT": 2, "IQ-INSIGHT": ID, "IQ-VERSION": "1", "IQ-PAGE": "overview", "IQ-VISUAL": visual,
         "IQ-LANG": "SQL", "IQ-TEXT-LEN": sql.len(), "IQ-TEXT": sql,
     });
     let r = engine.execute(prog, &[query.to_string()], opts).unwrap_or_else(|e| panic!("{sql}: {e:?}"));
@@ -190,7 +214,13 @@ fn a_generated_sql_data_program_answers_from_sqlite_on_both_engines() {
     let started = Instant::now();
     let p = project();
     let root = p.0.to_string_lossy().into_owned();
-    let dir = backend_dir("insight-sql-source", "[contract]\nversion = \"1.0.0\"\n\n[[export]]\nprogram = \"SETUP\"\n", &[("setup.cbl", SETUP)]);
+    let dir = backend_dir(
+        "insight-sql-source",
+        "[contract]\nversion = \"1.0.0\"\n\n[[export]]\nprogram = \"SETUP\"\n\n[[export]]\nprogram = \"SETCUST\"\n",
+        &[("setup.cbl", SETUP), ("setcust.cbl", "")],
+    );
+    // The customer master's program names its file in the Backend's own folder, known once the folder is.
+    std::fs::write(dir.join("src").join("setcust.cbl"), setup(&custmast_cidx(&dir), "SETCUST")).unwrap();
     let db = dir.join("ledger.db");
     std::fs::write(dir.join("sql-connections.toml"), format!("[[connection]]\nname = \"LEDGER-PG\"\nbackend = \"sqlite\"\npath = \"{}\"\ncreate-if-missing = true\n", db.display())).unwrap();
     cobolt_runner::install_sql_connections_in(&dir, "PowerTest");
@@ -200,6 +230,10 @@ fn a_generated_sql_data_program_answers_from_sqlite_on_both_engines() {
         .execute(backend.program("SETUP").expect("SETUP"), &[], ExecOptions::plain(Arc::new(AtomicBool::new(false)), Duration::from_secs(5)))
         .unwrap_or_else(|e| panic!("the ledger is not made: {e:?}"));
     assert_eq!(setup.returning.as_deref().map(|s| s.trim_matches(|c| c == '"' || c == ' ')), Some("00000"), "the ledger is made: {setup:?}");
+    let made = InterpreterEngine
+        .execute(backend.program("SETCUST").expect("SETCUST"), &[], ExecOptions::plain(Arc::new(AtomicBool::new(false)), Duration::from_secs(5)))
+        .unwrap_or_else(|e| panic!("the customer master is not made: {e:?}"));
+    assert_eq!(made.returning.as_deref().map(|s| s.trim_matches(|c| c == '"' || c == ' ')), Some("00"), "the customer master is made: {made:?}");
 
     let (on_module, wasm_engine) = module_engine(&backend);
     let mut took = [Duration::ZERO; 2];
@@ -209,6 +243,16 @@ fn a_generated_sql_data_program_answers_from_sqlite_on_both_engines() {
             let a = ask(engine, b, c.sql);
             took[k] += t.elapsed();
             assert_eq!((text(&a, "IA-STATUS").as_str(), text(&a, "IA-JSON").as_str()), ("00", c.json), "{which}, {}: {}", c.name, text(&a, "IA-MESSAGE"));
+        }
+        // T18: the ledger joined to the customer master, an indexed file; the row policy keeps a caller to the regions
+        // their claim names. A NULL revenue is left out of SUM.
+        let sql = "SELECT c.region, SUM(l.revenue) AS revenue FROM ledger AS l JOIN customers AS c ON c.cust_id = l.cust_id GROUP BY c.region ORDER BY c.region";
+        for (regions, json) in [
+            ("*", r#"{"columns":["region","revenue"],"rows":[["East",400.4],["North",5],["West",1200.19]]}"#),
+            ("East", r#"{"columns":["region","revenue"],"rows":[["East",400.4]]}"#),
+        ] {
+            let a = ask_as(engine, b, sql, JOIN_VISUAL, regions);
+            assert_eq!((text(&a, "IA-STATUS").as_str(), text(&a, "IA-JSON").as_str()), ("00", json), "{which}, the join for regions {regions}: {}", text(&a, "IA-MESSAGE"));
         }
     }
 

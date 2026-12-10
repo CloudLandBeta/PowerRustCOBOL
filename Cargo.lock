@@ -2090,6 +2090,7 @@ dependencies = [
  "cobolt-codegen",
  "cobolt-compiler",
  "cobolt-forms",
+ "cobolt-indexed",
  "cobolt-insight",
  "cobolt-lexer",
  "cobolt-parser",

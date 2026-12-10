@@ -325,3 +325,158 @@ fn insights_sql_data_program_refuses_what_it_cannot_write() {
     quoted.table.columns[1].from = Some("CASE WHEN period_month = 'Q\"1' THEN 1 END".into());
     check_clean(&sql_data_program(&quoted).unwrap()).unwrap();
 }
+
+/// The customer master the CUSTMAST fixture reads: a 10-byte key, a region and a segment, and a packed balance no column
+/// reads.
+fn custmast_cidx() -> cobolt_indexed::IndexedDefinition {
+    use cobolt_indexed::{FieldUsage, IndexedDefinition, IndexedField, KeyDef, KeyEncodingDef, KeyOrderingDef, KeyPartDef, KeySchema, RecordFormatDef};
+    let leaf = |name: &str, pic: &str, usage: FieldUsage, offset: u32, length: u32| IndexedField {
+        level: 5,
+        name: name.into(),
+        pic: pic.into(),
+        usage,
+        offset: Some(offset),
+        length: Some(length),
+        comment: String::new(),
+        grid_control: None,
+        occurs: None,
+        redefines: None,
+        synchronized: false,
+        children: Vec::new(),
+    };
+    let mut def = IndexedDefinition::new("CUSTMAST", "data/custmast.dat");
+    def.record_format = RecordFormatDef::Fixed { length: 39 };
+    def.keys = KeySchema {
+        primary: KeyDef {
+            name: Some("CM-CUST-ID".into()),
+            parts: vec![KeyPartDef { field_name: "CM-CUST-ID".into(), offset: 0, length: 10, encoding: KeyEncodingDef::Bytes }],
+            duplicates_allowed: false,
+            ordering: KeyOrderingDef::Ascending,
+        },
+        alternates: Vec::new(),
+    };
+    let mut root = leaf("CM-REC", "", FieldUsage::Display, 0, 39);
+    root.level = 1;
+    root.offset = None;
+    root.length = None;
+    root.children = vec![
+        leaf("CM-CUST-ID", "X(10)", FieldUsage::Display, 0, 10),
+        leaf("CM-REGION", "X(12)", FieldUsage::Display, 10, 12),
+        leaf("CM-SEGMENT", "X(12)", FieldUsage::Display, 22, 12),
+        leaf("CM-BALANCE", "S9(7)V99", FieldUsage::Comp3, 34, 5),
+    ];
+    def.fields = vec![root];
+    def
+}
+
+/// T18: the indexed data program parses and checks clean, reads the record's own fields by the columns' `from`, and
+/// binds every filter value as a parameter: one call site per count of them.
+#[test]
+fn insights_indexed_data_program_parses_checks_and_binds_its_values() {
+    use cobolt_codegen::insights::{data_program_file, indexed_data_program};
+    use cobolt_insight::model::DataSource;
+    let ds = DataSource::from_toml(include_str!("../../cobolt-insight/tests/fixtures/CUSTMAST.cdsrc")).unwrap();
+    let cidx = custmast_cidx();
+    let text = indexed_data_program(&ds, &cidx).unwrap();
+    check_clean(&text).unwrap_or_else(|e| panic!("{e:?}\n{text}"));
+    assert_eq!(text, indexed_data_program(&ds, &cidx).unwrap(), "the same bytes on every call");
+    assert_eq!(data_program_file(&ds.name), "ds-custmast.cbl");
+    assert!(text.contains(GENERATED_MARK), "the banner");
+    assert!(text.contains("PROGRAM-ID. DS-CUSTMAST."));
+    assert!(text.contains("FILE STATUS IS WS-FS"), "{text}");
+    assert!(text.contains("OPEN INPUT DS-CUSTMAST-FILE"), "its own file name");
+    for (column, field) in [("cust_id", "CM-CUST-ID"), ("region", "CM-REGION"), ("segment", "CM-SEGMENT")] {
+        assert!(text.contains(&format!("WHEN \"{column}\"\n                   MOVE \"{field}\" TO WS-COLUMN\n                   MOVE \"Y\" TO WS-TEXT")), "{column}");
+    }
+    // A call site for 0 to 16 parameters, each value a parameter: the text never quotes a filter's value.
+    for k in 0..=16 {
+        assert!(text.contains(&format!("WHEN {k}\n                       COBOL::\"PARTIQL\" ( \"DS-CUSTMAST-FILE\" WS-PQ WS-PQ-COUNT WS-PQ-STATUS")), "{k}");
+    }
+    assert!(text.contains("WS-P (16) )"));
+    assert!(!text.contains("WS-P (17)"));
+    // The longest name a data source may have still names a program, a file and its key the compiler takes.
+    let mut long = ds.clone();
+    long.name = "ABCDEFGHIJKLMNOPQRSTUVWXYZ-12".into();
+    check_clean(&indexed_data_program(&long, &cidx).unwrap()).unwrap_or_else(|e| panic!("{e:?}"));
+    assert!(!text.contains("IR-F-VALUE (WS-F) TO WS-PQ") && !text.lines().any(|l| l.contains("WS-PQ") && l.contains("WS-ITEM")), "no value in the text");
+}
+
+/// T18: refused, naming why: a source that is not indexed, a file kept in memory only, and a column whose field the
+/// record does not have.
+#[test]
+fn insights_indexed_data_program_refuses_what_it_cannot_read() {
+    use cobolt_codegen::insights::indexed_data_program;
+    use cobolt_insight::model::DataSource;
+    let ds = DataSource::from_toml(include_str!("../../cobolt-insight/tests/fixtures/CUSTMAST.cdsrc")).unwrap();
+    let csv = DataSource::from_toml(include_str!("../../cobolt-insight/tests/fixtures/TARGETS.cdsrc")).unwrap();
+    assert_eq!(indexed_data_program(&csv, &custmast_cidx()).unwrap_err(), "the data source TARGETS is not an indexed source");
+    let mut memory = custmast_cidx();
+    memory.storage = cobolt_indexed::StorageMode::Memory;
+    assert!(indexed_data_program(&ds, &memory).unwrap_err().contains("kept in memory only"));
+    let mut missing = ds.clone();
+    missing.table.columns[2].from = Some("CM-TIER".into());
+    assert_eq!(
+        indexed_data_program(&missing, &custmast_cidx()).unwrap_err(),
+        "the column segment of the data source CUSTMAST reads “CM-TIER”, which is not an elementary field of CUSTMAST's record"
+    );
+    // A group is not a field a value is read from.
+    let mut group = ds.clone();
+    group.table.columns[2].from = Some("CM-REC".into());
+    assert!(indexed_data_program(&group, &custmast_cidx()).is_err());
+}
+
+/// T18: the CSV data program parses and checks clean with a header and without one, splits by the source's delimiter, and
+/// finds a column by `from` (`csat_score`) or by its own name.
+#[test]
+fn insights_csv_data_program_parses_and_checks_clean() {
+    use cobolt_codegen::insights::{csv_data_program, data_program_file};
+    use cobolt_insight::model::DataSource;
+    let ds = DataSource::from_toml(include_str!("../../cobolt-insight/tests/fixtures/TICKETS.cdsrc")).unwrap();
+    let text = csv_data_program(&ds).unwrap();
+    check_clean(&text).unwrap_or_else(|e| panic!("{e:?}\n{text}"));
+    assert_eq!(text, csv_data_program(&ds).unwrap(), "the same bytes on every call");
+    assert_eq!(data_program_file(&ds.name), "ds-tickets.cbl");
+    assert!(text.contains("PROGRAM-ID. DS-TICKETS."));
+    assert!(text.contains("SELECT DS-TICKETS-FILE ASSIGN TO \"tickets-2026.csv\""), "{text}");
+    assert!(text.contains("DELIMITED BY X\"2C\""));
+    assert!(text.contains("MOVE \"csat_score\" TO WS-COLUMN\n                   MOVE \"N\" TO WS-TEXT"));
+    assert!(text.contains("PERFORM READ-LINE\n               IF WS-EOF = \"Y\""), "the header is read");
+    let mut no_header = DataSource::from_toml(include_str!("../../cobolt-insight/tests/fixtures/TARGETS.cdsrc")).unwrap();
+    no_header.header = Some(false);
+    no_header.delimiter = Some(";".into());
+    let text = csv_data_program(&no_header).unwrap();
+    check_clean(&text).unwrap_or_else(|e| panic!("{e:?}\n{text}"));
+    assert!(text.contains("MOVE WS-ORDINAL TO WS-POSITION"));
+    assert!(!text.contains("WS-HEADER (WS-C) = WS-WANTED"));
+    assert!(text.contains("DELIMITED BY X\"3B\""));
+    // The longest name a data source may have still names a program and a file the compiler takes.
+    let mut long = ds.clone();
+    long.name = "ABCDEFGHIJKLMNOPQRSTUVWXYZ-12".into();
+    check_clean(&csv_data_program(&long).unwrap()).unwrap_or_else(|e| panic!("{e:?}"));
+    let mut tab = no_header.clone();
+    tab.delimiter = Some("\t".into());
+    assert!(csv_data_program(&tab).unwrap().contains("DELIMITED BY X\"09\""));
+}
+
+/// T18: refused, naming why: a source that is not CSV, a delimiter that is a quote or more than one character, a path on
+/// two lines, and `from` on a file without a header.
+#[test]
+fn insights_csv_data_program_refuses_what_it_cannot_read() {
+    use cobolt_codegen::insights::csv_data_program;
+    use cobolt_insight::model::DataSource;
+    let ds = DataSource::from_toml(include_str!("../../cobolt-insight/tests/fixtures/TICKETS.cdsrc")).unwrap();
+    let indexed = DataSource::from_toml(include_str!("../../cobolt-insight/tests/fixtures/CUSTMAST.cdsrc")).unwrap();
+    assert_eq!(csv_data_program(&indexed).unwrap_err(), "the data source CUSTMAST is not a CSV source");
+    for bad in ["\"", ",,", "é", ""] {
+        let mut d = ds.clone();
+        d.delimiter = Some(bad.into());
+        assert!(csv_data_program(&d).unwrap_err().contains("separates its values with"), "{bad:?}");
+    }
+    let mut path = ds.clone();
+    path.path = Some("a.csv\nb".into());
+    assert!(csv_data_program(&path).unwrap_err().contains("reads the file"));
+    let mut no_header = ds.clone();
+    no_header.header = Some(false);
+    assert!(csv_data_program(&no_header).unwrap_err().starts_with("the column csat of the data source TICKETS names “csat_score”, but the file has no header"));
+}
+
