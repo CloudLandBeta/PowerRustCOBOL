@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.136 — 2026-12-10
+
+**Feature (spec 117, T27): the *Visual Insights* category in the project tree.** **Why:** a project's data sources, models and insights need one place where you can see what each one is and what state it is in. **What changed:**
+- **A new category in every project kind,** after Common Code and before Generated Code. It holds three groups: Data Sources, Models and Insights.
+- **Each row says what it is.** A data source shows its kind (SQL, Indexed, File). A model shows how many sources it reads and how many fields it offers. An insight shows its state (Created, Edited, Published, Archived), the version being served, and whether the draft has changed since then, even when the change was made in a text editor.
+- **Problems are visible.** A file that cannot be read, or a state record edited by hand, is marked ⚠ with the reason.
+- **Removed insights are hidden** until you tick *Show removed*.
+- **The right lists.** A data source, model or insight added to the project goes into its own list, never into Assets. Files inside a published version's folder go into no list.
+
 ## 2.1.135 — 2026-12-10
 
 **Feature (spec 117, T26): publishing an insight, and the rest of its lifecycle, as one call each.** **Why:** the IDE's menus and the agent's tools need one place that publishes a version and changes an insight's state, so the rules are the same whoever acts. **What changed:**

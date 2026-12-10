@@ -52,6 +52,8 @@ cobolt-setup = { path = "../cobolt-setup" }
 # Spec 080 — the coding-agent tools; the IDE serves them over HTTP and shares
 # their moved-down code (generated paths, form validation, binding guardian).
 cobolt-project-tools = { path = "../cobolt-project-tools" }
+# Spec 117 T27: the Visual Insights rows (states, source kinds).
+cobolt-insight = { path = "../cobolt-insight" }
 cobolt-mcp           = { path = "../cobolt-mcp" }
 # WASM-009 T19 — the Identity settings offer the providers, flows and settings the backend accepts.
 # The loader level only (already in the tree through cobolt-compiler): no server, no sockets.

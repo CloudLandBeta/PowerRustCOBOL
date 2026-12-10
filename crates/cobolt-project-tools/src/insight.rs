@@ -179,20 +179,22 @@ fn rel(root: &ProjectRoot, abs: &Path) -> String {
 /// hand is refused: its owner and live pointer cannot be trusted, and Check reports it.
 pub fn read_state(root: &ProjectRoot, id: &str) -> Result<Option<StateFile>, InsightError> {
     let path = folder(root, id)?.join(STATE);
-    let text = match std::fs::read_to_string(&path) {
+    read_state_file(&path, &rel(root, &path), id).map_err(failed)
+}
+
+/// [`read_state`] of the file at `path`, named `shown` in messages.
+fn read_state_file(path: &Path, shown: &str, id: &str) -> Result<Option<StateFile>, String> {
+    let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(failed(format!("{}: {e}", rel(root, &path)))),
+        Err(e) => return Err(format!("{shown}: {e}")),
     };
-    let Read { mut file, edited } = StateFile::from_toml(&text).map_err(|e| failed(format!("{}: {e}", rel(root, &path))))?;
+    let Read { mut file, edited } = StateFile::from_toml(&text).map_err(|e| format!("{shown}: {e}"))?;
     if edited {
-        return Err(failed(format!(
-            "{} was edited outside the IDE, so its owner and live versions cannot be trusted. Restore it from version control, then try again.",
-            rel(root, &path)
-        )));
+        return Err(format!("{shown} was edited outside the IDE, so its owner and live versions cannot be trusted. Restore it from version control, then try again."));
     }
     if file.id != id {
-        return Err(failed(format!("{} is the record of “{}”, not of “{id}”.", rel(root, &path), file.id)));
+        return Err(format!("{shown} is the record of “{}”, not of “{id}”.", file.id));
     }
     // The hash is the file's, written by `to_toml`; in memory it is unset.
     file.hash = None;
@@ -588,4 +590,127 @@ pub fn delete_permanently<H: ProjectHost>(host: &mut H, root: &ProjectRoot, id: 
     let mut out = outcome(id, last, None, vec![Step { name: "delete permanently", ms: t.elapsed().as_millis() }]);
     out.written = written;
     Ok(out)
+}
+
+// ---------------------------------------------------------------------------------------------
+// What the project tree shows (spec §3.1; T27)
+
+/// A data source's row: its name and kind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceRow {
+    /// The `.cdsrc`, project-relative.
+    pub rel: String,
+    pub name: String,
+    /// `None` when the file cannot be read; [`SourceRow::problem`] says why.
+    pub kind: Option<cobolt_insight::model::SourceKind>,
+    pub problem: Option<String>,
+}
+
+/// A semantic model's row: its name, how many sources it reads and how many fields it offers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelRow {
+    pub rel: String,
+    pub name: String,
+    /// The distinct logical tables (one per data source) its fields and joins name.
+    pub sources: usize,
+    /// Dimensions and measures.
+    pub fields: usize,
+    pub problem: Option<String>,
+}
+
+/// An insight's row: its name, state, live version and whether the draft differs from it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InsightRow {
+    /// The draft, project-relative.
+    pub rel: String,
+    pub id: String,
+    /// The draft's name, or its id when the draft cannot be read.
+    pub name: String,
+    /// Created when the insight has no record yet.
+    pub state: State,
+    /// The version Development serves.
+    pub live: Option<u32>,
+    /// The version served last, for an insight that serves none now (Archived, reopened, Removed).
+    pub last_live: Option<u32>,
+    /// The draft differs from the live version.
+    pub draft_changed: bool,
+    /// The draft or the record cannot be read or trusted.
+    pub problem: Option<String>,
+}
+
+/// The rows of the *Visual Insights* category, from the project's three lists.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Overview {
+    pub sources: Vec<SourceRow>,
+    pub models: Vec<ModelRow>,
+    pub insights: Vec<InsightRow>,
+}
+
+/// Reads what the tree shows of every data source, model and insight the project lists. Never
+/// fails: an unreadable file is a row with its problem.
+pub fn overview(project_dir: &Path, insights: &[String], datasources: &[String], models: &[String]) -> Overview {
+    let read = |rel: &str| std::fs::read_to_string(project_dir.join(rel)).map_err(|e| format!("{rel}: {e}"));
+    let stem = |rel: &str| Path::new(rel).file_stem().and_then(|s| s.to_str()).unwrap_or(rel).to_string();
+    let sources = datasources
+        .iter()
+        .map(|rel| match read(rel).and_then(|t| DataSource::from_toml(&t).map_err(|e| format!("{rel}: {e}"))) {
+            Ok(ds) => SourceRow { rel: rel.clone(), name: ds.name, kind: Some(ds.kind), problem: None },
+            Err(e) => SourceRow { rel: rel.clone(), name: stem(rel), kind: None, problem: Some(e) },
+        })
+        .collect();
+    let models = models
+        .iter()
+        .map(|rel| match read(rel).and_then(|t| SemanticModel::from_toml(&t).map_err(|e| format!("{rel}: {e}"))) {
+            Ok(m) => {
+                let mut tables: Vec<String> = m.dimensions.iter().map(|d| d.table.to_ascii_lowercase()).chain(m.measures.iter().map(|x| x.table.to_ascii_lowercase())).collect();
+                tables.sort();
+                tables.dedup();
+                ModelRow { rel: rel.clone(), name: m.name, sources: tables.len(), fields: m.dimensions.len() + m.measures.len(), problem: None }
+            }
+            Err(e) => ModelRow { rel: rel.clone(), name: stem(rel), sources: 0, fields: 0, problem: Some(e) },
+        })
+        .collect();
+    let insights = insights.iter().map(|rel| insight_row(project_dir, rel)).collect();
+    Overview { sources, models, insights }
+}
+
+fn insight_row(project_dir: &Path, rel: &str) -> InsightRow {
+    let draft = project_dir.join(rel);
+    let dir = draft.parent().unwrap_or(project_dir).to_path_buf();
+    let id = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+    let mut row = InsightRow { rel: rel.to_string(), id: id.clone(), name: id.clone(), state: State::Created, live: None, last_live: None, draft_changed: false, problem: None };
+    let bytes = match std::fs::read(&draft) {
+        Ok(b) => b,
+        Err(e) => {
+            row.problem = Some(format!("{rel}: {e}"));
+            return row;
+        }
+    };
+    match Insight::from_json(&String::from_utf8_lossy(&bytes)) {
+        Ok(i) => row.name = i.name,
+        Err(e) => row.problem = Some(format!("{rel}: {e}")),
+    }
+    let state_rel = format!("{}/{STATE}", Path::new(rel).parent().map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default());
+    let state = match read_state_file(&dir.join(STATE), &state_rel, &id) {
+        Ok(Some(s)) => s,
+        Ok(None) => return row,
+        Err(e) => {
+            row.problem.get_or_insert(e);
+            return row;
+        }
+    };
+    row.state = state.state;
+    row.live = state.live.get(DEVELOPMENT).copied();
+    row.last_live = state
+        .history
+        .iter()
+        .rev()
+        .find(|e| matches!(e.action, cobolt_insight::state::Action::Publish | cobolt_insight::state::Action::RestoreLive | cobolt_insight::state::Action::Reactivate))
+        .and_then(|e| e.version);
+    if let Some(live) = row.live {
+        let hash = format!("sha256:{}", version::sha256_hex(&bytes));
+        let served = std::fs::read_to_string(dir.join(VERSIONS).join(version::folder_name(live)).join("version.toml")).ok().and_then(|t| VersionInfo::from_toml(&t).ok());
+        row.draft_changed = served.is_some_and(|i| i.draft_hash != hash);
+    }
+    row
 }

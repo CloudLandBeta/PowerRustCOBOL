@@ -190,6 +190,19 @@ pub struct ProjectPanel {
     /// row offers its rename when the file is named for another kind
     /// (WASM-001 Q2, D-T15b).
     project_kind: cobolt_compiler::ProjectKind,
+    /// Spec 117 T27 — the Visual Insights rows, read at most once a second
+    /// (the drafts, records and versions change outside the tree too).
+    insights: Option<InsightsCache>,
+    /// Spec 117 §3.1 — *Show removed*: Removed insights are listed.
+    show_removed_insights: bool,
+}
+
+/// What the Visual Insights rows were read from, and when.
+struct InsightsCache {
+    read_at: std::time::Instant,
+    /// The three lists the rows were read for.
+    key: (PathBuf, Vec<String>, Vec<String>, Vec<String>),
+    rows: cobolt_project_tools::insight::Overview,
 }
 
 /// One keyboard-navigable tree row (spec 033).
@@ -221,6 +234,8 @@ impl Default for ProjectPanel {
             anchors: Default::default(),
             compiler_requests: None,
             project_kind: cobolt_compiler::ProjectKind::Desktop,
+            insights: None,
+            show_removed_insights: false,
         }
     }
 }
@@ -926,6 +941,7 @@ pub(crate) fn category_icon(cat: Category) -> &'static str {
         Category::WebForms => "globe",
         Category::MobileForms => "smartphone",
         Category::Backend => "server",
+        Category::Insights => "chart-bar",
         _ => "doc-blank",
     }
 }
@@ -1049,6 +1065,127 @@ impl ProjectPanel {
             });
     }
 
+    /// Spec 117 §3.1 (T27) — Data Sources, Models and Insights, each a group
+    /// of rows. A row opens its file; an insight's row shows its state, its
+    /// live version and whether the draft differs from it. Removed insights
+    /// are listed only with *Show removed*.
+    fn show_insight_rows(&mut self, ui: &mut Ui, proj: &CoboltProject, events: &mut Vec<ProjectPanelEvent>, tr: &Tr) {
+        use cobolt_insight::model::SourceKind;
+        use cobolt_insight::state::State;
+        let Some(root) = self.root.clone() else { return };
+        let key = (root.clone(), proj.files.insights.clone(), proj.files.datasources.clone(), proj.files.models.clone());
+        let stale = self.insights.as_ref().is_none_or(|c| c.key != key || c.read_at.elapsed() >= std::time::Duration::from_secs(1));
+        if stale {
+            let rows = cobolt_project_tools::insight::overview(&root, &key.1, &key.2, &key.3);
+            self.insights = Some(InsightsCache { read_at: std::time::Instant::now(), key, rows });
+        }
+        let Some(cache) = &self.insights else { return };
+        let rows = cache.rows.clone();
+        let dim = crate::theme::active().text_dim;
+        let empty = |ui: &mut Ui| {
+            ui.label(RichText::new(format!("  {}", tr.tree_empty)).color(dim).small());
+        };
+        let open = |events: &mut Vec<ProjectPanelEvent>, rel: &str| events.push(ProjectPanelEvent::Open(root.join(rel)));
+        let row = |ui: &mut Ui, icon: &'static str, name: &str, detail: &str, problem: Option<&str>| -> egui::Response {
+            ui.horizontal(|ui| {
+                ui.add_space(6.0);
+                tree_icon(ui, |p, r, c| draw_catalogue_icon(p, r, c, icon));
+                let resp = ui.selectable_label(false, name);
+                if !detail.is_empty() {
+                    ui.label(RichText::new(detail).color(dim).small());
+                }
+                match problem {
+                    Some(why) => {
+                        ui.label(RichText::new("⚠").color(crate::theme::active().warn)).on_hover_text(why);
+                        resp.on_hover_text(why)
+                    }
+                    None => resp,
+                }
+            })
+            .inner
+        };
+        let group = |ui: &mut Ui, id: &str, label: &str, body: &mut dyn FnMut(&mut Ui)| {
+            egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), ui.make_persistent_id(("insights_group", id)), true)
+                .show_header(ui, |ui| {
+                    ui.label(RichText::new(label).strong());
+                })
+                .body(|ui| body(ui));
+        };
+
+        group(ui, "sources", tr.ins_data_sources, &mut |ui| {
+            if rows.sources.is_empty() {
+                return empty(ui);
+            }
+            for s in &rows.sources {
+                let kind = match s.kind {
+                    Some(SourceKind::Sql) => tr.ins_kind_sql,
+                    Some(SourceKind::Indexed) => tr.ins_kind_indexed,
+                    Some(SourceKind::Csv) => tr.ins_kind_csv,
+                    None => tr.ins_unreadable,
+                };
+                let resp = row(ui, "database", &s.name, kind, s.problem.as_deref());
+                #[cfg(test)]
+                ui.data_mut(|d| d.insert_temp(egui::Id::new(("insight_row_text", s.rel.as_str())), format!("{} {kind}", s.name)));
+                if resp.clicked() {
+                    open(events, &s.rel);
+                }
+            }
+        });
+        group(ui, "models", tr.ins_models, &mut |ui| {
+            if rows.models.is_empty() {
+                return empty(ui);
+            }
+            for m in &rows.models {
+                let counts = tr.ins_model_counts.replacen("{}", &m.sources.to_string(), 1).replacen("{}", &m.fields.to_string(), 1);
+                let detail = if m.problem.is_some() { tr.ins_unreadable.to_string() } else { counts };
+                let resp = row(ui, "layers", &m.name, &detail, m.problem.as_deref());
+                #[cfg(test)]
+                ui.data_mut(|d| d.insert_temp(egui::Id::new(("insight_row_text", m.rel.as_str())), format!("{} {detail}", m.name)));
+                if resp.clicked() {
+                    open(events, &m.rel);
+                }
+            }
+        });
+        let show_removed = &mut self.show_removed_insights;
+        group(ui, "insights", tr.ins_insights, &mut |ui| {
+            let shown: Vec<_> = rows.insights.iter().filter(|i| *show_removed || i.state != State::Removed).collect();
+            if shown.is_empty() {
+                empty(ui);
+            }
+            for i in shown {
+                let (mark, word) = match i.state {
+                    State::Created => ("○", tr.ins_state_created),
+                    State::Edited => ("◐", tr.ins_state_edited),
+                    State::Published => ("●", tr.ins_state_published),
+                    State::Archived => ("▣", tr.ins_state_archived),
+                    State::Removed => ("✕", tr.ins_state_removed),
+                };
+                let mut detail = format!("{mark} {word}");
+                match (i.live, i.last_live) {
+                    (Some(v), _) => detail.push_str(&format!(" · {}", tr.ins_live.replacen("{}", &v.to_string(), 1))),
+                    (None, Some(v)) => detail.push_str(&format!(" · {}", tr.ins_last_live.replacen("{}", &v.to_string(), 1))),
+                    (None, None) => {}
+                }
+                if i.draft_changed {
+                    detail.push_str(&format!(" · {}", tr.ins_draft_changed));
+                }
+                let resp = row(ui, "chart-bar", &i.name, &detail, i.problem.as_deref());
+                #[cfg(test)]
+                ui.data_mut(|d| d.insert_temp(egui::Id::new(("insight_row_text", i.rel.as_str())), format!("{} {detail}", i.name)));
+                if resp.clicked() {
+                    open(events, &i.rel);
+                }
+            }
+            let any_removed = rows.insights.iter().any(|i| i.state == State::Removed);
+            if any_removed || *show_removed {
+                ui.horizontal(|ui| {
+                    ui.add_space(6.0);
+                    ui.checkbox(show_removed, RichText::new(tr.ins_show_removed).small());
+                });
+            }
+        });
+    }
+
     fn show_category(
         &mut self,
         ui: &mut Ui,
@@ -1066,6 +1203,7 @@ impl ProjectPanel {
             Category::IndexedFiles => tr.cat_indexed_files,
             Category::SqlConnections => tr.cat_sql_connections,
             Category::CommonCode => tr.cat_common_code,
+            Category::Insights => tr.cat_insights,
             Category::Generated => tr.cat_generated_code,
             Category::ExternalCrates => tr.cat_external_crates,
             Category::Assets => tr.panel_assets,
@@ -1086,7 +1224,7 @@ impl ProjectPanel {
                     Category::ExternalCrates => tree_icon(ui, draw_crate_icon),
                     // The nodes of a Web or Mobile project wear the icon of what
                     // they hold, from the icon catalogue (WASM-001 R13).
-                    Category::WebForms | Category::MobileForms | Category::Backend => {
+                    Category::WebForms | Category::MobileForms | Category::Backend | Category::Insights => {
                         tree_icon(ui, |p, r, c| draw_catalogue_icon(p, r, c, category_icon(cat)))
                     }
                     _ => tree_icon(ui, draw_folder_icon),
@@ -1167,7 +1305,7 @@ impl ProjectPanel {
                             });
                         }
                     }
-                    if !matches!(cat, Category::ExternalCrates | Category::SqlConnections)
+                    if !matches!(cat, Category::ExternalCrates | Category::SqlConnections | Category::Insights)
                         && ui
                             .small_button("📁+")
                             .on_hover_text(tr.tree_new_folder)
@@ -1192,6 +1330,10 @@ impl ProjectPanel {
             .body(|ui| {
                 if cat == Category::SqlConnections {
                     show_sql_connection_rows(ui, proj, events, tr);
+                    return;
+                }
+                if cat == Category::Insights {
+                    self.show_insight_rows(ui, proj, events, tr);
                     return;
                 }
                 if cat == Category::ExternalCrates {
@@ -1263,7 +1405,7 @@ impl ProjectPanel {
         // subfolder under the pointer overrides this (set later in the frame).
         // External Crates is excluded: `crates/` holds vendored pins, and a
         // dropped file must never be moved into it (spec 044 R3).
-        if !matches!(cat, Category::ExternalCrates | Category::SqlConnections)
+        if !matches!(cat, Category::ExternalCrates | Category::SqlConnections | Category::Insights)
             && self.hovered_dir.is_none()
             && header_inner.inner.0.contains_pointer()
         {
@@ -2108,6 +2250,8 @@ fn creatable_kind(cat: Category) -> Option<FileKind> {
         Category::ExternalCrates => None,
         // Its `[+]` opens the SQL connection editor (spec 087 R33).
         Category::SqlConnections => None,
+        // Its rows are read from three lists; its commands come with its menu (spec 117 T28).
+        Category::Insights => None,
         Category::Assets => Some(FileKind::Asset),
         Category::Documentation => Some(FileKind::Documentation),
     }
@@ -3400,6 +3544,108 @@ mod sql_connections_category_rows {
         let plus: egui::Rect = ctx.data(|d| d.get_temp(egui::Id::new("sql_plus_probe"))).expect("the [+] rendered");
         click(&ctx, 0.8, plus.center(), &mut panel, &proj, &mut out);
         assert!(out.iter().any(|e| matches!(e, ProjectPanelEvent::NewSqlConnection)), "the [+] asks for a new one");
+    }
+}
+
+#[cfg(test)]
+mod insights_category_rows {
+    use super::*;
+    use cobolt_insight::state::{Actor, StateFile};
+
+    const EXAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/PowerInsights");
+
+    fn frame(ctx: &egui::Context, at: f64, events_in: Vec<egui::Event>, panel: &mut ProjectPanel, proj: &CoboltProject, out: &mut Vec<ProjectPanelEvent>) {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(900.0, 900.0))),
+            time: Some(at),
+            events: events_in,
+            ..Default::default()
+        };
+        ctx.run_ui(input, |root_ui| {
+            let ctx = root_ui.ctx().clone();
+            let tr = crate::i18n::Language::English.tr();
+            Panel::left("project_panel").default_size(500.0).show(root_ui, |ui| {
+                ScrollArea::vertical().show(ui, |ui| {
+                    let id = ui.make_persistent_id(("project_cat", tr.cat_insights));
+                    egui::collapsing_header::CollapsingState::load_with_default_open(&ctx, id, true).store(&ctx);
+                    panel.show_category(ui, Category::Insights, proj, &None, out, &tr);
+                });
+            });
+        })
+        .textures_delta
+        .clear();
+    }
+
+    fn text(ctx: &egui::Context, rel: &str) -> Option<String> {
+        ctx.data(|d| d.get_temp(egui::Id::new(("insight_row_text", rel))))
+    }
+
+    /// Spec 117 §3.1 (T27) — the category lists the data sources with their
+    /// kind, the models with their counts and the insights with their state
+    /// and live version; Removed rows only with *Show removed*.
+    #[test]
+    fn the_category_lists_sources_models_and_insights_with_their_state() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let copy = |rel: &str| {
+            let to = root.join(rel);
+            std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+            std::fs::copy(Path::new(EXAMPLE).join(rel), &to).unwrap();
+        };
+        let mut proj = CoboltProject::new("Demo", "src/main.cbl");
+        for rel in ["insights/datasources/LEDGER.cdsrc", "insights/datasources/CUSTMAST.cdsrc", "insights/models/sales.csem", "insights/sales-performance-2026/insight.cins"] {
+            copy(rel);
+            proj.add_file(rel);
+        }
+        assert_eq!(proj.files.datasources.len(), 2, "a data source goes to its own list, not Assets");
+        assert!(proj.files.assets.is_empty());
+        // A second insight, published once, then archived and removed.
+        let old = "insights/q3-board-pack/insight.cins";
+        std::fs::create_dir_all(root.join("insights/q3-board-pack")).unwrap();
+        let draft = std::fs::read_to_string(root.join("insights/sales-performance-2026/insight.cins")).unwrap();
+        std::fs::write(root.join(old), draft.replacen("sales-performance-2026", "q3-board-pack", 1).replacen("Sales performance 2026", "Q3 board pack", 1)).unwrap();
+        proj.add_file(old);
+        let a = Actor { who: "ana", when: "2026-12-10T10:00:00Z" };
+        let s = StateFile::create("q3-board-pack", &a).publish(&a, None).unwrap().archive(&a, None).unwrap().remove(&a, None).unwrap();
+        std::fs::write(root.join("insights/q3-board-pack/state.toml"), s.to_toml()).unwrap();
+        let s = StateFile::create("sales-performance-2026", &a).publish(&a, None).unwrap();
+        std::fs::write(root.join("insights/sales-performance-2026/state.toml"), s.to_toml()).unwrap();
+
+        let ctx = egui::Context::default();
+        let mut panel = ProjectPanel { root: Some(root.to_path_buf()), ..Default::default() };
+        let mut out = Vec::new();
+        frame(&ctx, 0.0, vec![], &mut panel, &proj, &mut out);
+        frame(&ctx, 0.4, vec![], &mut panel, &proj, &mut out);
+        assert_eq!(text(&ctx, "insights/datasources/LEDGER.cdsrc").as_deref(), Some("LEDGER SQL"));
+        assert_eq!(text(&ctx, "insights/datasources/CUSTMAST.cdsrc").as_deref(), Some("CUSTMAST Indexed"));
+        assert_eq!(text(&ctx, "insights/models/sales.csem").as_deref(), Some("sales 3 sources · 10 fields"));
+        assert_eq!(text(&ctx, "insights/sales-performance-2026/insight.cins").as_deref(), Some("Sales performance 2026 ● Published · live v1"));
+        assert_eq!(text(&ctx, old), None, "a Removed insight is hidden");
+
+        panel.show_removed_insights = true;
+        frame(&ctx, 0.8, vec![], &mut panel, &proj, &mut out);
+        frame(&ctx, 1.2, vec![], &mut panel, &proj, &mut out);
+        assert_eq!(text(&ctx, old).as_deref(), Some("Q3 board pack ✕ Removed · last live v1"));
+    }
+
+    /// A project with no insights shows the category, its three groups empty.
+    #[test]
+    fn a_project_with_no_insights_shows_the_category_empty() {
+        let tmp = tempfile::tempdir().unwrap();
+        let proj = CoboltProject::new("Demo", "src/main.cbl");
+        for kind in [cobolt_compiler::ProjectKind::Desktop, cobolt_compiler::ProjectKind::Web, cobolt_compiler::ProjectKind::Mobile] {
+            let top = Category::top_for(kind);
+            let at = top.iter().position(|c| *c == Category::Insights).expect("in every kind");
+            assert_eq!((top[at - 1], top[at + 1]), (Category::CommonCode, Category::Generated), "{kind:?}");
+        }
+        let ctx = egui::Context::default();
+        let mut panel = ProjectPanel { root: Some(tmp.path().to_path_buf()), ..Default::default() };
+        let mut out = Vec::new();
+        frame(&ctx, 0.0, vec![], &mut panel, &proj, &mut out);
+        frame(&ctx, 0.4, vec![], &mut panel, &proj, &mut out);
+        let rows = panel.insights.as_ref().map(|c| &c.rows).unwrap();
+        assert!(rows.sources.is_empty() && rows.models.is_empty() && rows.insights.is_empty());
+        assert!(out.is_empty());
     }
 }
 

@@ -894,6 +894,31 @@ pub enum InsightList {
     Models,
 }
 
+impl InsightList {
+    /// Is `rel` inside an insight's version folder (`insights/<id>/versions/…`)? Those files are
+    /// frozen and the IDE's: no `[files]` list names them (plan §9, T8).
+    pub fn is_frozen(rel: &str) -> bool {
+        let rel = rel.replace('\\', "/");
+        let segs: Vec<&str> = rel.split('/').collect();
+        segs.len() > 3 && segs[0] == "insights" && segs[2] == "versions"
+    }
+
+    /// The list a file belongs in by its extension: `.cins`, `.cdsrc` or `.csem`. A file inside a
+    /// version folder is frozen, the IDE's, and in none (plan §9, T8).
+    pub fn of_path(rel: &str) -> Option<InsightList> {
+        if InsightList::is_frozen(rel) {
+            return None;
+        }
+        let rel = rel.replace('\\', "/");
+        match Path::new(&rel).extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
+            Some("cins") => Some(InsightList::Insights),
+            Some("cdsrc") => Some(InsightList::Datasources),
+            Some("csem") => Some(InsightList::Models),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RuntimeConfig {
     /// Force fixed-format COBOL parsing (auto-detected when false).
@@ -1089,6 +1114,13 @@ impl CoboltProject {
         if matches!(category, Category::ExternalCrates | Category::SqlConnections) {
             return;
         }
+        // Visual Insights files have their own three lists.
+        if category == Category::Insights {
+            if let Some(list) = InsightList::of_path(rel) {
+                self.add_to_insight_list(rel, list);
+            }
+            return;
+        }
         let rel = rel.replace('\\', "/");
         let list = self.list_mut(category);
         if !list.contains(&rel) {
@@ -1099,6 +1131,15 @@ impl CoboltProject {
     /// Add a file, routing it to a category by its extension (and, in a Web or
     /// Mobile project, by the `backend/` folder).
     pub fn add_file(&mut self, rel: &str) {
+        // A draft, a data source or a model goes to its own list, never to Assets; a version's
+        // frozen files go to none.
+        if InsightList::is_frozen(rel) {
+            return;
+        }
+        if let Some(list) = InsightList::of_path(rel) {
+            self.add_to_insight_list(rel, list);
+            return;
+        }
         let category = self.category_of_path(rel);
         self.add_file_to(rel, category);
     }
@@ -1141,7 +1182,7 @@ impl CoboltProject {
             Category::Backend => &mut self.files.backend,
             // Unreachable: `add_file_to` returns before routing here, and no
             // `FileKind` maps to the category (spec 044 R3 — crates ≠ files).
-            Category::ExternalCrates | Category::SqlConnections => {
+            Category::ExternalCrates | Category::SqlConnections | Category::Insights => {
                 unreachable!("{category:?} is not a file category")
             }
         }
@@ -1300,6 +1341,8 @@ impl CoboltProject {
             Category::ExternalCrates => &[],
             // SQL connections are entries of the project file (spec 087 R33).
             Category::SqlConnections => &[],
+            // Three lists, shown as rows (spec 117 §3.1).
+            Category::Insights => &[],
         }
     }
 
@@ -1385,6 +1428,9 @@ pub enum Category {
     /// connection editor and the `[+]` adds one.
     SqlConnections,
     CommonCode,
+    /// Visual Insights (spec 117 §3.1, plan D4): the project's data sources, semantic models and
+    /// insights, as three groups of rows read from their `[files]` lists, not a file tree.
+    Insights,
     /// RAD output — its own read-only top category (one file per form).
     Generated,
     /// Registered third-party Rust crates (spec 044) — one node per pin, not
@@ -1399,12 +1445,14 @@ impl Category {
     /// The fixed top categories, in display order. `Generated` is IDE-owned and
     /// read-only (developers cannot add to it — forms populate it). External
     /// Crates sits after it, before Assets (spec 044 R1/Q5).
-    pub const TOP: [Category; 8] = [
+    pub const TOP: [Category; 9] = [
         Category::Forms,
         Category::IndexedFiles,
         // Spec 087 R33 — right after Indexed Files.
         Category::SqlConnections,
         Category::CommonCode,
+        // Spec 117 §3.1 — after Common Code, before Generated Code, in every kind.
+        Category::Insights,
         Category::Generated,
         Category::ExternalCrates,
         Category::Assets,
@@ -1460,6 +1508,8 @@ impl Category {
             // folder to this category.
             Category::SqlConnections => "sql-connections",
             Category::CommonCode => "src",
+            // Where its files live; the tree shows rows, not this folder.
+            Category::Insights => "insights",
             Category::Generated => "generated",
             Category::ExternalCrates => cobolt_compiler::external_crates::VENDOR_SUBDIR,
             Category::Assets => "Assets",
@@ -1490,7 +1540,7 @@ impl Category {
         Category::TOP
             .into_iter()
             .chain([Category::WebForms, Category::MobileForms, Category::Backend])
-            .filter(|c| *c != Category::SqlConnections)
+            .filter(|c| !matches!(c, Category::SqlConnections | Category::Insights))
             .find(|c| c.root_subdir().eq_ignore_ascii_case(top))
     }
 
@@ -2587,6 +2637,8 @@ main = "src/main.cbl"
                 // Spec 087 R33 — SQL Connections after Indexed Files.
                 Category::SqlConnections,
                 Category::CommonCode,
+                // Spec 117 §3.1 — Visual Insights after Common Code.
+                Category::Insights,
                 Category::Generated,
                 // Spec 044 R1/Q5 — External Crates after Generated Code.
                 Category::ExternalCrates,
@@ -3205,6 +3257,27 @@ mod project_kind_tests {
         println!("rename offered: {} cases, a matching name and a non-form offer none", cases.len());
     }
 
+    /// Spec 117 T27: a draft, a data source and a model go to their own lists; a frozen copy in a
+    /// version folder goes to none.
+    #[test]
+    fn insight_files_go_to_their_own_lists() {
+        assert_eq!(InsightList::of_path("insights/a/insight.cins"), Some(InsightList::Insights));
+        assert_eq!(InsightList::of_path("insights/datasources/X.CDSRC"), Some(InsightList::Datasources));
+        assert_eq!(InsightList::of_path("insights\\models\\m.csem"), Some(InsightList::Models));
+        assert_eq!(InsightList::of_path("insights/a/versions/v0001/insight.cins"), None);
+        assert_eq!(InsightList::of_path("insights/a/state.toml"), None);
+        let mut p = CoboltProject::new("Demo", "src/main.cbl");
+        for rel in ["insights/a/insight.cins", "insights/datasources/X.cdsrc", "insights/models/m.csem", "insights/a/versions/v0001/model.csem"] {
+            p.add_file(rel);
+        }
+        p.add_file_to("insights/b/insight.cins", Category::Insights);
+        assert_eq!(p.files.insights, ["insights/a/insight.cins", "insights/b/insight.cins"]);
+        assert_eq!((p.files.datasources.len(), p.files.models.len()), (1, 1));
+        assert!(p.files.assets.is_empty() && p.files.models == ["insights/models/m.csem"], "a frozen copy is in no list");
+        assert!(p.files_in(Category::Insights).is_empty(), "its rows are not a file tree");
+        assert_eq!(Category::from_root_component("insights/a"), None);
+    }
+
     /// WASM-001 R11, R12 / AC4: the tree of each kind.
     #[test]
     fn the_tree_follows_the_kind() {
@@ -3213,6 +3286,7 @@ mod project_kind_tests {
             Category::IndexedFiles,
             Category::SqlConnections,
             Category::CommonCode,
+            Category::Insights,
             Category::Generated,
             Category::ExternalCrates,
             Category::Assets,

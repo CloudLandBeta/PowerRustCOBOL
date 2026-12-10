@@ -285,3 +285,44 @@ fn insight_a_failed_publish_leaves_nothing() {
     assert!(matches!(insight::publish(&mut host, &root, "../x", &ana("2026-12-10T10:00:00Z"), &PublishOptions::default()), Err(InsightError::Failed(_))));
     clean(&dir);
 }
+
+/// T27: what the project tree shows of each data source, model and insight.
+#[test]
+fn insight_overview_rows_follow_the_state() {
+    let (dir, root, mut host) = project("overview");
+    let view = |dir: &Path| {
+        let m = std::fs::read_to_string(dir.join("PowerInsights.project.toml")).unwrap();
+        let list = |key: &str| -> Vec<String> {
+            let line = m.lines().find(|l| l.starts_with(&format!("{key} = "))).unwrap_or("x = []");
+            line.split('"').skip(1).step_by(2).map(String::from).collect()
+        };
+        insight::overview(dir, &list("insights"), &list("datasources"), &list("models"))
+    };
+    let o = view(&dir);
+    println!("{o:#?}");
+    let kinds: Vec<(String, Option<cobolt_insight::model::SourceKind>)> = o.sources.iter().map(|s| (s.name.clone(), s.kind)).collect();
+    use cobolt_insight::model::SourceKind::*;
+    assert_eq!(kinds, [("LEDGER".into(), Some(Sql)), ("CUSTMAST".into(), Some(Indexed)), ("TICKETS".into(), Some(Csv)), ("TARGETS".into(), Some(Csv))]);
+    assert_eq!(o.models.len(), 1);
+    assert_eq!((o.models[0].name.as_str(), o.models[0].problem.as_deref()), ("sales", None));
+    assert!(o.models[0].sources >= 2 && o.models[0].fields >= 5, "{:?}", o.models[0]);
+    let row = &o.insights[0];
+    assert_eq!((row.id.as_str(), row.name.as_str(), row.state, row.live, row.draft_changed), (ID, "Sales performance 2026", State::Created, None, false));
+
+    insight::publish(&mut host, &root, ID, &ana("2026-12-10T10:00:00Z"), &PublishOptions::default()).unwrap();
+    let row = view(&dir).insights[0].clone();
+    assert_eq!((row.state, row.live, row.draft_changed), (State::Published, Some(1), false));
+    // Changed in an editor: the draft differs from the live version, before any save is recorded.
+    rename(&dir, "Changed");
+    let row = view(&dir).insights[0].clone();
+    assert_eq!((row.name.as_str(), row.live, row.draft_changed), ("Changed", Some(1), true));
+    insight::archive(&root, ID, &ana("2026-12-10T10:01:00Z"), None).unwrap();
+    let row = view(&dir).insights[0].clone();
+    assert_eq!((row.state, row.live, row.last_live), (State::Archived, None, Some(1)), "Archived · last live v1");
+    // A record edited by hand is shown with its problem, not hidden.
+    let state = dir.join("insights").join(ID).join("state.toml");
+    std::fs::write(&state, std::fs::read_to_string(&state).unwrap().replace("owner = \"ana\"", "owner = \"x\"")).unwrap();
+    let row = view(&dir).insights[0].clone();
+    assert!(row.problem.as_deref().is_some_and(|p| p.contains("edited outside the IDE")), "{row:?}");
+    clean(&dir);
+}

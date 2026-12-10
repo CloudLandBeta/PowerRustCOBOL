@@ -2364,6 +2364,7 @@ dependencies = [
  "cobolt-form-host",
  "cobolt-forms",
  "cobolt-indexed",
+ "cobolt-insight",
  "cobolt-lexer",
  "cobolt-mcp",
  "cobolt-media",
