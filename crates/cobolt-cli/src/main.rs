@@ -632,6 +632,7 @@ fn cmd_backend(args: &[String]) {
     // backend build does the same on its own).
     if matches!(verb, "run" | "describe" | "check" | "release") {
         cobolt_compiler::backend_build::regenerate_identity(&backend_dir).unwrap_or_else(|e| fail(vec![e.to_string()]));
+        cobolt_compiler::backend_build::regenerate_insights(&project_dir).unwrap_or_else(|e| fail(vec![e.to_string()]));
     }
 
     match verb {

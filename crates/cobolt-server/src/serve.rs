@@ -1476,6 +1476,7 @@ async fn on_call(shared: &Arc<Shared>, conn: &mut Conn, tx: &mpsc::Sender<Messag
         let prog2 = prog.clone();
         let opts = ExecOptions {
             claims: claim_map,
+            roles: claims.as_ref().map(|c| c.roles.iter().cloned().collect()).unwrap_or_default(),
             cancel: running.hard.clone(),
             cancel_requested: running.soft.clone(),
             file_lock_wait: Duration::from_millis(file_lock_wait_ms),
@@ -1747,6 +1748,7 @@ async fn on_subscribe(shared: &Arc<Shared>, conn: &mut Conn, tx: &mpsc::Sender<M
         });
         let opts = ExecOptions {
             claims: claim_map,
+            roles: claims.as_ref().map(|c| c.roles.iter().cloned().collect()).unwrap_or_default(),
             cancel: running.hard.clone(),
             cancel_requested: running.soft.clone(),
             file_lock_wait: Duration::from_millis(shared.cfg.limits.file_lock_wait_ms),

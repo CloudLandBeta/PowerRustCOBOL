@@ -1272,7 +1272,8 @@ pub fn linker_for(engine: &Engine, abi: u32, imports: &[(String, String)]) -> Re
                             let (a, plan) = {
                                 let verbs = &caller.data().verbs;
                                 let claim = |name: &str| verbs.claim(name);
-                                cobolt_insight::service::answer_planned(std::path::Path::new(root.trim()), &record, &claim, groups.trim(), max_rows.max(0) as u64)
+                                let roles = verbs.roles();
+                                cobolt_insight::service::answer_planned(std::path::Path::new(root.trim()), &record, &claim, &roles, groups.trim(), max_rows.max(0) as u64)
                             };
                             // A63: the run the rest of the call drives, as the interpreter starts it.
                             caller.data_mut().verbs.insight = plan.map(cobolt_insight::exec::Run::new);

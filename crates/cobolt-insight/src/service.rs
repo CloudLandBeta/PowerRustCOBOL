@@ -526,21 +526,24 @@ fn load(root: &std::path::Path, id: &str, version: &str) -> Result<Served, Refus
 /// - `root` is the project folder that holds `insights/`.
 /// - `claim` answers a claim of the caller's validated token, empty when it has none, as
 ///   `WS-CLAIM` does; a claim with several values holds them separated by commas.
-/// - `groups_claims` names the claims that hold the caller's groups, separated by commas or spaces
-///   (the identity settings' roles claims).
+/// - `roles` are the caller's roles as the Backend resolved them from its identity settings (`[auth] roles_claims`, or
+///   the profile's own claims): the caller's groups, unless `groups_claims` names others.
+/// - `groups_claims`, when not blank, names the claims that hold the caller's groups instead, separated by commas or
+///   spaces. The generated INSIGHT-SERVICE leaves it blank, so the groups are always the roles the server checks a
+///   program's `roles` against, and a deployment's identity settings apply without a new Build (T19).
 /// - `max_rows` is `max_rows_per_query`; 0 for no cap.
 ///
 /// The statement is read in the record's language, checked against the frozen query of the
 /// visual in that version, and given the caller's policies ([`run`]).
-pub fn answer(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> String, groups_claims: &str, max_rows: u64) -> Answer {
-    answer_planned(root, record, claim, groups_claims, max_rows).0
+pub fn answer(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> String, roles: &[String], groups_claims: &str, max_rows: u64) -> Answer {
+    answer_planned(root, record, claim, roles, groups_claims, max_rows).0
 }
 
 /// [`answer`], and for a statement to run, how the runner runs it ([`crate::exec::plan`]): what
 /// each data program is asked for and how their rows are combined (T16). A statement whose plan
 /// would not fit `INSIGHT-REQUEST` is refused here, before any data program runs.
-pub fn answer_planned(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> String, groups_claims: &str, max_rows: u64) -> (Answer, Option<crate::exec::Plan>) {
-    match answer_inner(root, record, claim, groups_claims, max_rows) {
+pub fn answer_planned(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> String, roles: &[String], groups_claims: &str, max_rows: u64) -> (Answer, Option<crate::exec::Plan>) {
+    match answer_inner(root, record, claim, roles, groups_claims, max_rows) {
         Ok(a) => a,
         Err((note, r)) => (Answer::refused(r, note), None),
     }
@@ -553,7 +556,7 @@ fn at(note: &'static str) -> impl Fn(Refused) -> Stopped {
     move |r| (note, r)
 }
 
-fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> String, groups_claims: &str, max_rows: u64) -> Result<(Answer, Option<crate::exec::Plan>), Stopped> {
+fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> String, roles: &[String], groups_claims: &str, max_rows: u64) -> Result<(Answer, Option<crate::exec::Plan>), Stopped> {
     let q = InsightQuery::from_record(record).map_err(at(refusal::REQUEST))?;
     // An id that is no folder name, or a version that is neither `draft` nor a number, is a request no page makes;
     // `load` checks both again before it makes a path.
@@ -575,11 +578,15 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
     for p in &served.model.row_policies {
         identity.claims.entry(p.claim.clone()).or_insert_with(|| values(claim(&p.claim)));
     }
-    for name in groups_claims.split([',', ' ']).filter(|n| !n.is_empty()) {
-        for g in claim(name).split([',', ' ']).filter(|g| !g.is_empty()) {
-            if !identity.groups.iter().any(|x| x == g) {
-                identity.groups.push(g.to_string());
-            }
+    let named: Vec<&str> = groups_claims.split([',', ' ']).filter(|n| !n.is_empty()).collect();
+    let groups: Vec<String> = if named.is_empty() {
+        roles.to_vec()
+    } else {
+        named.iter().flat_map(|name| claim(name).split([',', ' ']).filter(|g| !g.is_empty()).map(String::from).collect::<Vec<_>>()).collect()
+    };
+    for g in groups {
+        if !identity.groups.contains(&g) {
+            identity.groups.push(g);
         }
     }
     Ok(match run(&sent, &frozen, &catalog, &identity, max_rows).map_err(at(refusal::STATEMENT))? {

@@ -71,6 +71,7 @@ use cobolt_forms::{Control, ControlType, Form};
 
 mod compact_helpers;
 pub mod data_binding;
+pub mod generated_dir;
 pub mod identity;
 pub mod indexed;
 pub mod insights;

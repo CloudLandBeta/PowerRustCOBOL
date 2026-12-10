@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.127 — 2026-12-10
+
+**Feature (spec 117, T19): Regenerate and every Backend Build write the Visual Insights service and its data programs.** **Why:** the generators of T16d–T18 existed, but nothing wrote their programs into a project, so a Backend could not serve an insight without hand copying. **What changed:**
+- **The folder.** `backend/generated/insights/` holds INSIGHT-SERVICE, its four copybooks, its `exports.toml` and one data program per data source in `[files] datasources` (SQL, indexed through its `.cidx`, or CSV). It is written while the project lists an insight and its generated files are removed once it lists none.
+- **Where.** Regenerate (the whole project, or a `.cdsrc`, `.cins` or `.csem`) writes it. So do `rcrun backend run|describe|check|release`, the backend build and the Web Build, wherever the identity programs are regenerated, so the programs never lag behind the data sources. `backend/src` is never touched.
+- **Safety.** A file there without the generated banner is never written over or removed: the Build names it and stops. A hand edit to a generated program is overwritten, as its banner warns. A data source's file must be `<name>.cdsrc`.
+- **A caller's groups.** A column policy now checks the roles the Backend resolved from its identity settings (`[auth] roles_claims`, or the profile's own claims), the same roles a program's `roles` are checked against. The generated service names no claim, so an operator's change to `backend.toml` applies without a new Build. A service written by hand may still name its claims in `INSIGHT-SQL-PARSE`'s `groups-claims`.
+- **Shared code.** The identity programs and the insights now use one writer for a generated folder (`cobolt_codegen::generated_dir`).
+- **Verified:** two Regenerate runs give the same bytes, equal to the generator's; a column policy follows the resolved roles on the interpreter and on the Backend module.
+
 ## 2.1.126 — 2026-12-10
 
 **Feature (spec 117, T18): the Build can generate the data programs of indexed and CSV data sources.** **Why:** a Visual Insights source over an indexed file or a CSV file needed a hand-written `DS-<NAME>` program to read its rows. **What changed:**

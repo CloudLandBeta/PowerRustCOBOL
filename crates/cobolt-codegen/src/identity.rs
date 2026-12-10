@@ -173,55 +173,8 @@ pub fn dir_of(backend_dir: &Path) -> PathBuf {
 /// without the generated mark is never overwritten or removed: it is reported instead. Answers the
 /// files written or removed; a file whose text is unchanged is not rewritten.
 pub fn sync(backend_dir: &Path, has_identity: bool) -> Result<Vec<PathBuf>, String> {
-    let dir = dir_of(backend_dir);
-    let mut changed = Vec::new();
-    let foreign = |p: &Path| -> Result<bool, String> {
-        match std::fs::read_to_string(p) {
-            Ok(t) => Ok(!is_generated(&t)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-            Err(e) => Err(format!("{}: {e}", p.display())),
-        }
-    };
-    if !has_identity {
-        if !dir.is_dir() {
-            return Ok(changed);
-        }
-        let mut entries: Vec<PathBuf> = std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.filter_map(|e| e.ok().map(|e| e.path())).collect();
-        entries.sort();
-        for p in entries {
-            if p.is_file() && !foreign(&p)? {
-                std::fs::remove_file(&p).map_err(|e| format!("{}: {e}", p.display()))?;
-                changed.push(p);
-            }
-        }
-        // Gone only when nothing of the developer's is left in it.
-        let _ = std::fs::remove_dir(&dir);
-        return Ok(changed);
-    }
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let wanted = files();
-    for (name, text) in &wanted {
-        let p = dir.join(name);
-        if foreign(&p)? {
-            return Err(format!("{} is not a generated file (it has no \"{GENERATED_MARK}\" line): move it out of {}, then build again", p.display(), dir.display()));
-        }
-        if std::fs::read_to_string(&p).ok().as_deref() == Some(text.as_str()) {
-            continue;
-        }
-        std::fs::write(&p, text).map_err(|e| format!("{}: {e}", p.display()))?;
-        changed.push(p);
-    }
-    // A generated file this version no longer writes.
-    let mut entries: Vec<PathBuf> = std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.filter_map(|e| e.ok().map(|e| e.path())).collect();
-    entries.sort();
-    for p in entries {
-        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
-        if p.is_file() && !wanted.iter().any(|(n, _)| *n == name) && !foreign(&p)? {
-            std::fs::remove_file(&p).map_err(|e| format!("{}: {e}", p.display()))?;
-            changed.push(p);
-        }
-    }
-    Ok(changed)
+    let wanted = has_identity.then(files);
+    crate::generated_dir::sync(&dir_of(backend_dir), wanted.as_deref())
 }
 
 #[cfg(test)]

@@ -1083,6 +1083,8 @@ impl WebBuildBackend for GeneratorBackend {
         })?;
         // WASM-009 T15: the identity programs follow the backend's `[identity]` section.
         cobolt_compiler::backend_build::regenerate_identity(&req.project_dir.join("backend")).map_err(|e| WebBuildError::Failed(e.to_string()))?;
+        // Spec 117 T19: the Visual Insights service and its data programs follow the project's data sources.
+        cobolt_compiler::backend_build::regenerate_insights(&req.project_dir).map_err(|e| WebBuildError::Failed(e.to_string()))?;
         // WASM-009 D9, D14: the page's reCAPTCHA site key comes from the backend, and no form or
         // copybook may hold one of the backend's identity secrets (the bundle is searched too).
         let identity = cobolt_compiler::backend_build::identity_for_build(&req.project_dir.join("backend"));

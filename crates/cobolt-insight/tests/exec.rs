@@ -111,7 +111,7 @@ fn exec_a_joined_statement_is_one_request_per_table_and_combines_into_the_answer
     let (page, donut, _) = ids();
     let sent = "SELECT l.channel, SUM(l.revenue) AS revenue\nFROM ledger AS l\nWHERE l.month IN ('Mar', 'Apr', 'May', 'Jun')\nGROUP BY l.channel\nORDER BY revenue DESC";
     let started = Instant::now();
-    let (a, plan) = answer_planned(&p.0, &record(&page, &donut, sent), &claims(&[("regions", "North, East")]), "", 50_000);
+    let (a, plan) = answer_planned(&p.0, &record(&page, &donut, sent), &claims(&[("regions", "North, East")]), &[], "", 50_000);
     let planned = started.elapsed();
     assert_eq!(a.status, STATUS_RUN, "{}", a.message);
     let plan = plan.expect("a statement to run has a plan");
@@ -156,7 +156,7 @@ fn exec_limits_masks_aggregates_and_names_a_wrong_data_program() {
     let all = claims(&[("regions", "*"), ("cognito:groups", "analysts-ne")]);
 
     let rows = "SELECT l.month, l.channel, l.revenue\nFROM ledger AS l\nWHERE l.channel = 'Web'\nORDER BY l.revenue DESC\nLIMIT 2";
-    let (a, plan) = answer_planned(&p.0, &record(&page, &table_visual, rows), &all, "", 0);
+    let (a, plan) = answer_planned(&p.0, &record(&page, &table_visual, rows), &all, &[], "", 0);
     assert_eq!(a.status, STATUS_RUN, "{}", a.message);
     let plan = plan.unwrap();
     assert_eq!(plan.requests.len(), 1);
@@ -164,12 +164,12 @@ fn exec_limits_masks_aggregates_and_names_a_wrong_data_program() {
     let t = plan.combine(&[data_program(&plan.requests[0], &LEDGER, &LEDGER_ROWS)]).unwrap();
     assert_eq!(t.to_json(), r#"{"columns":["month","channel","revenue"],"rows":[["May","Web",400],["Apr","Web",300.3]]}"#);
     let unsorted = rows.replace("ORDER BY l.revenue DESC\n", "");
-    let (_, plan) = answer_planned(&p.0, &record(&page, &table_visual, &unsorted), &all, "", 0);
+    let (_, plan) = answer_planned(&p.0, &record(&page, &table_visual, &unsorted), &all, &[], "", 0);
     let plan = plan.unwrap();
     assert_eq!(plan.requests[0].limit, Some(2), "one table, nothing grouped or sorted: the data program may stop early");
 
     let stats = "SELECT l.channel, SUM(l.revenue) AS revenue, SUM(l.orders) AS orders, SUM(l.margin) AS margin\nFROM ledger AS l\nGROUP BY l.channel\nORDER BY l.channel";
-    let (a, plan) = answer_planned(&p.0, &record(&page, &table_visual, stats), &all, "cognito:groups", 0);
+    let (a, plan) = answer_planned(&p.0, &record(&page, &table_visual, stats), &all, &[], "cognito:groups", 0);
     assert_eq!(a.status, STATUS_RUN, "{}", a.message);
     assert!(a.statement.contains("NULL AS margin"), "{}", a.statement);
     let plan = plan.unwrap();
@@ -190,7 +190,7 @@ fn exec_limits_masks_aggregates_and_names_a_wrong_data_program() {
     // A filter with more values than IR-F-VALUE holds is refused before any data program runs.
     let many: Vec<String> = (0..60).map(|i| format!("'month-{i:02}'")).collect();
     let big = format!("SELECT l.channel, SUM(l.revenue) AS revenue\nFROM ledger AS l\nWHERE l.month IN ({})\nGROUP BY l.channel", many.join(", "));
-    let (a, plan) = answer_planned(&p.0, &record(&page, &table_visual, &big), &all, "", 0);
+    let (a, plan) = answer_planned(&p.0, &record(&page, &table_visual, &big), &all, &[], "", 0);
     assert_eq!(a.status, STATUS_REFUSED);
     assert!(plan.is_none());
     assert_eq!(a.message, "The filter on l.month has more values than a data program takes (256 bytes, no tabs). Filter on fewer values.");
@@ -210,7 +210,7 @@ fn exec_every_table_of_a_four_source_statement_has_its_request() {
     let query = ins.queries.iter().find(|q| q.id == kpi.query).unwrap();
     assert!(query.text.contains("JOIN   tickets AS k"), "{}", query.text);
     let sent = "SELECT c.region, SUM(l.revenue) AS revenue, AVG(k.csat) AS csat\nFROM ledger AS l\nJOIN customers AS c ON c.cust_id = l.cust_id\nJOIN targets AS t ON t.region = c.region AND t.month = l.month\nJOIN tickets AS k ON k.cust_id = l.cust_id AND k.month = l.month\nWHERE c.segment = 'SMB'\nGROUP BY c.region";
-    let (a, plan) = answer_planned(&p.0, &record(&page, &kpi.id, sent), &all, "", 0);
+    let (a, plan) = answer_planned(&p.0, &record(&page, &kpi.id, sent), &all, &[], "", 0);
     assert_eq!(a.status, STATUS_RUN, "{}", a.message);
     let plan = plan.unwrap();
     assert_eq!(plan.requests.iter().map(|r| r.source.as_str()).collect::<Vec<_>>(), ["LEDGER-PG", "CUSTMAST", "TARGETS", "TICKETS"]);

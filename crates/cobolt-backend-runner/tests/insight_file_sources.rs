@@ -143,7 +143,7 @@ fn visual(sql: &str) -> String {
 
 /// Write the Build's `generated/insights/` with the three data programs, and load the Backend.
 fn load(dir: &Path, root: &str, custmast: (&DataSource, &IndexedDefinition), tickets: &DataSource, targets: &DataSource) -> Backend {
-    let settings = ServiceSettings { root: root.into(), sources: vec!["CUSTMAST".into(), "TICKETS".into(), "TARGETS".into()], max_rows: 3, groups_claims: "cognito:groups".into() };
+    let settings = ServiceSettings { root: root.into(), sources: vec!["CUSTMAST".into(), "TICKETS".into(), "TARGETS".into()], max_rows: 3 };
     let folder = dir.join("generated").join("insights");
     std::fs::create_dir_all(&folder).unwrap();
     for (name, text) in files(&settings).unwrap() {

@@ -137,6 +137,9 @@ pub struct RemoteState {
     /// The caller's claims, on the backend (`COBOL::"WS-CLAIM"`); read-only to
     /// the program.
     pub(crate) claims: HashMap<String, String>,
+    /// The caller's roles, on the backend, as the server resolved them from its identity settings: the groups a
+    /// Visual Insights column policy is checked against (`COBOL::"INSIGHT-SQL-PARSE"`, T19).
+    pub(crate) roles: Vec<String>,
     /// Where a host wants to see progress and warnings of a pending call.
     pub(crate) events: Option<EventSink>,
     /// A host sets this to cancel the pending call (the interpreter's thread is
@@ -352,6 +355,11 @@ impl Interpreter {
     /// Give the program the caller's claims (the backend does this per call).
     pub fn set_remote_claims(&mut self, claims: HashMap<String, String>) {
         self.remote.claims = claims;
+    }
+
+    /// Give the program the caller's roles as the server resolved them (the backend does this per call).
+    pub fn set_remote_roles(&mut self, roles: Vec<String>) {
+        self.remote.roles = roles;
     }
 
     // ── groups as JSON, for a host that is not a CALL statement ─────────────────
@@ -674,7 +682,7 @@ impl Interpreter {
         let groups = self.eval_call_arg(&using[3], span)?.as_display_string().trim().to_string();
         let claims = self.remote.claims.clone();
         let claim = move |name: &str| claims.get(name).cloned().unwrap_or_default();
-        let (a, plan) = cobolt_insight::service::answer_planned(std::path::Path::new(&root), &record, &claim, &groups, max_rows);
+        let (a, plan) = cobolt_insight::service::answer_planned(std::path::Path::new(&root), &record, &claim, &self.remote.roles, &groups, max_rows);
         self.remote.insight = plan.map(cobolt_insight::exec::Run::new);
         // A refusal is audited by the runtime, so no service, generated or written by hand, can leave it out.
         if let (Some(note), Some(report)) = (a.refused, self.remote.hooks.as_ref().and_then(|h| h.refused.as_ref())) {

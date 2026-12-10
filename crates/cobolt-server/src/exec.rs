@@ -255,6 +255,7 @@ fn run_call(unit: &mut Unit, prog: &ExportedProgram, args: &[String], opts: Exec
     let requested = opts.cancel_requested.clone();
     interp.set_cancel_flag(opts.cancel);
     interp.set_remote_claims(opts.claims);
+    interp.set_remote_roles(opts.roles);
     interp.set_file_lock_wait(Some(opts.file_lock_wait));
     let identity = opts.identity.map(|ops| Arc::new(IdentityAdapter(ops)) as Arc<dyn IdentityHook>);
     interp.set_backend_hooks(BackendHooks { progress: opts.progress, emit: opts.emit, files: opts.files, cancel_requested: opts.cancel_requested, identity, refused: opts.refused });

@@ -31,6 +31,9 @@ pub trait CallHost: Send {
     fn emit(&mut self, item: &str) -> Option<bool>;
     /// `WS-CLAIM`: the caller's claim `name`, empty when there is none.
     fn claim(&self, name: &str) -> String;
+    /// The caller's roles as the server resolved them from its identity settings: the groups of a Visual Insights
+    /// column policy (`COBOL::"INSIGHT-SQL-PARSE"`, spec 117 T19).
+    fn roles(&self) -> Vec<String>;
     /// The caller has asked to cancel.
     fn cancel_requested(&self) -> bool;
     /// `WS-FILE-PATH`: where the file named `id` is on disk.
@@ -159,6 +162,11 @@ impl Verbs {
     /// `WS-CLAIM`.
     pub(crate) fn claim(&self, name: &str) -> String {
         self.host.as_ref().map(|h| h.claim(name.trim())).unwrap_or_default()
+    }
+
+    /// The caller's resolved roles.
+    pub(crate) fn roles(&self) -> Vec<String> {
+        self.host.as_ref().map(|h| h.roles()).unwrap_or_default()
     }
 
     /// `WS-FILE-PATH`: the path and the status word.

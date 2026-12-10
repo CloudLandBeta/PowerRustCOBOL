@@ -135,7 +135,7 @@ fn project() -> Project {
 /// Write the Build's `generated/insights/` with the data program generated from `ds` and the customer master's, and
 /// load the Backend.
 fn load(dir: &Path, root: &str, ds: &DataSource) -> Backend {
-    let settings = ServiceSettings { root: root.into(), sources: vec!["LEDGER-PG".into(), "CUSTMAST".into()], max_rows: 3, groups_claims: "cognito:groups".into() };
+    let settings = ServiceSettings { root: root.into(), sources: vec!["LEDGER-PG".into(), "CUSTMAST".into()], max_rows: 3 };
     let folder = dir.join("generated").join("insights");
     std::fs::create_dir_all(&folder).unwrap();
     for (name, text) in files(&settings).unwrap() {
@@ -166,14 +166,16 @@ fn module_engine(source: &Backend) -> (Backend, Arc<dyn Engine>) {
 }
 
 fn ask(engine: &dyn Engine, b: &Backend, sql: &str) -> Value {
-    ask_as(engine, b, sql, "v-donut", "*")
+    ask_as(engine, b, sql, "v-donut", "*", &[])
 }
 
-/// `sql` for `visual`, by a caller whose claim `regions` is `regions`.
-fn ask_as(engine: &dyn Engine, b: &Backend, sql: &str, visual: &str, regions: &str) -> Value {
+/// `sql` for `visual`, by a caller whose claim `regions` is `regions` and whose roles, as the server resolved them, are
+/// `roles`.
+fn ask_as(engine: &dyn Engine, b: &Backend, sql: &str, visual: &str, regions: &str, roles: &[&str]) -> Value {
     let prog = b.program(SERVICE).expect("INSIGHT-SERVICE");
     let mut opts = ExecOptions::plain(Arc::new(AtomicBool::new(false)), Duration::from_millis(5000));
     opts.claims = [("regions", regions), ("sub", "lee")].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<HashMap<_, _>>();
+    opts.roles = roles.iter().map(|r| r.to_string()).collect();
     let query = serde_json::json!({
         "IQ-CONTRACT": 2, "IQ-INSIGHT": ID, "IQ-VERSION": "1", "IQ-PAGE": "overview", "IQ-VISUAL": visual,
         "IQ-LANG": "SQL", "IQ-TEXT-LEN": sql.len(), "IQ-TEXT": sql,
@@ -251,9 +253,20 @@ fn a_generated_sql_data_program_answers_from_sqlite_on_both_engines() {
             ("*", r#"{"columns":["region","revenue"],"rows":[["East",400.4],["North",5],["West",1200.19]]}"#),
             ("East", r#"{"columns":["region","revenue"],"rows":[["East",400.4]]}"#),
         ] {
-            let a = ask_as(engine, b, sql, JOIN_VISUAL, regions);
+            let a = ask_as(engine, b, sql, JOIN_VISUAL, regions, &[]);
             assert_eq!((text(&a, "IA-STATUS").as_str(), text(&a, "IA-JSON").as_str()), ("00", json), "{which}, the join for regions {regions}: {}", text(&a, "IA-MESSAGE"));
         }
+        // T19: the model denies margin to the group analysts-ne. The generated service names no claim: the groups are the
+        // roles the server resolved from its identity settings, whichever claim held them.
+        let sql = "SELECT l.month, l.margin FROM ledger AS l WHERE l.channel = 'Web'";
+        let margins = |roles: &[&str]| -> Vec<Value> {
+            let a = ask_as(engine, b, sql, "v-donut", "*", roles);
+            assert_eq!(text(&a, "IA-STATUS"), "00", "{which}, margin for {roles:?}: {}", text(&a, "IA-MESSAGE"));
+            let json: Value = serde_json::from_str(&text(&a, "IA-JSON")).unwrap();
+            json["rows"].as_array().unwrap().iter().map(|r| r[1].clone()).collect()
+        };
+        assert!(margins(&["staff"]).iter().any(|m| !m.is_null()), "{which}: a caller outside analysts-ne sees margin");
+        assert!(margins(&["staff", "analysts-ne"]).iter().all(Value::is_null), "{which}: analysts-ne sees no margin");
     }
 
     // A field the data program does not know (its .cdsrc has no `orders`), and a table the database does not have: 90,

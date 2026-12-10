@@ -114,33 +114,38 @@ fn serve_a_statement_inside_its_query_runs_with_the_callers_policies() {
     let want = "SELECT l.channel, SUM(l.revenue) AS revenue\nFROM ledger AS l\nJOIN customers ON customers.cust_id = l.cust_id\nWHERE customers.region IN ('North', 'East') AND l.month IN ('Mar', 'Apr', 'May', 'Jun')\nGROUP BY l.channel\nORDER BY revenue DESC\nLIMIT 50000";
     let started = Instant::now();
     for version in ["draft", "1", "v1", "0001"] {
-        let a = answer(&p.0, &record(["002", ID, version, &page, &donut, "SQL", DONUT]), &north_east, "cognito:groups", 50_000);
+        let a = answer(&p.0, &record(["002", ID, version, &page, &donut, "SQL", DONUT]), &north_east, &[], "cognito:groups", 50_000);
         assert_eq!((a.status, a.statement.as_str()), (STATUS_RUN, want), "{version}: {}", a.message);
         assert_eq!(a.message, "added: row-level security (customers.region from claim regions); added: LIMIT 50000 (max_rows_per_query)");
     }
     let per_call = started.elapsed() / 4;
 
     // Leadership sees every row.
-    let all = answer(&p.0, &record(["002", ID, "1", &page, &donut, "SQL", DONUT]), &claims(&[("regions", "*")]), "", 0);
+    let all = answer(&p.0, &record(["002", ID, "1", &page, &donut, "SQL", DONUT]), &claims(&[("regions", "*")]), &[], "", 0);
     assert_eq!((all.status, all.statement.as_str(), all.message.as_str()), (STATUS_RUN, DONUT, ""));
 
     // No claim: no rows, nothing to run.
-    let none = answer(&p.0, &record(["002", ID, "1", &page, &donut, "SQL", DONUT]), &claims(&[]), "", 0);
+    let none = answer(&p.0, &record(["002", ID, "1", &page, &donut, "SQL", DONUT]), &claims(&[]), &[], "", 0);
     assert_eq!((none.status, none.statement.as_str()), (STATUS_NO_ROWS, ""));
     assert_eq!(none.message, "The identity has no regions claim, so the row policy on customers.region leaves no rows.");
 
     // A group the model denies margin to, from the claim the identity settings name.
     let sent = "SELECT l.channel, SUM(l.revenue) AS revenue, SUM(l.margin) AS margin\nFROM ledger AS l\nGROUP BY l.channel";
     let analyst = claims(&[("regions", "North"), ("cognito:groups", "staff,analysts-ne")]);
-    let a = answer(&p.0, &record(["002", ID, "1", &page, &table, "SQL", sent]), &analyst, "cognito:groups", 0);
+    let a = answer(&p.0, &record(["002", ID, "1", &page, &table, "SQL", sent]), &analyst, &[], "cognito:groups", 0);
     assert_eq!(a.status, STATUS_RUN, "{}", a.message);
     assert!(a.statement.starts_with("SELECT l.channel, SUM(l.revenue) AS revenue, NULL AS margin\n"), "{}", a.statement);
     assert!(a.message.ends_with("added: column-level security (margin)"), "{}", a.message);
-    let not_named = answer(&p.0, &record(["002", ID, "1", &page, &table, "SQL", sent]), &analyst, "", 0);
+    let not_named = answer(&p.0, &record(["002", ID, "1", &page, &table, "SQL", sent]), &analyst, &[], "", 0);
     assert!(not_named.statement.contains("SUM(l.margin) AS margin"), "groups come only from the named claims");
+    // T19: with no claims named, the groups are the roles the Backend resolved, whatever claim held them.
+    let resolved = answer(&p.0, &record(["002", ID, "1", &page, &table, "SQL", sent]), &claims(&[("regions", "North")]), &["staff".to_string(), "analysts-ne".to_string()], "", 0);
+    assert_eq!(resolved.statement, a.statement, "the resolved roles deny margin as the named claim did");
+    let named_wins = answer(&p.0, &record(["002", ID, "1", &page, &table, "SQL", sent]), &claims(&[("regions", "North"), ("groups", "staff")]), &["analysts-ne".to_string()], "groups", 0);
+    assert!(named_wins.statement.contains("SUM(l.margin) AS margin"), "named claims replace the resolved roles: {}", named_wins.statement);
 
     // PartiQL in, canonical SQL out.
-    let pq = answer(&p.0, &record(["002", ID, "1", &page, &donut, "PARTIQL", DONUT]), &north_east, "", 0);
+    let pq = answer(&p.0, &record(["002", ID, "1", &page, &donut, "PARTIQL", DONUT]), &north_east, &[], "", 0);
     assert_eq!(pq.status, STATUS_RUN, "{}", pq.message);
     println!("T13: draft and version 1 answer the same statement with the region policy; {per_call:?} per call (load, verify, check, policies)");
 }
@@ -150,7 +155,7 @@ fn serve_refuses_what_it_cannot_serve_with_status_90() {
     let p = project("refuse");
     let (page, donut, _) = ids();
     let c = claims(&[("regions", "North")]);
-    let ask = |f: [&str; 7]| answer(&p.0, &record(f), &c, "", 0);
+    let ask = |f: [&str; 7]| answer(&p.0, &record(f), &c, &[], "", 0);
     // Each refusal names the step that refused it, in the fixed words the server logs (T16d).
     let cases: Vec<([&str; 7], String, &str)> = vec![
         (["001", ID, "1", &page, &donut, "SQL", DONUT], "IQ-CONTRACT is “001”; this backend reads contract 2.".into(), refusal::REQUEST),

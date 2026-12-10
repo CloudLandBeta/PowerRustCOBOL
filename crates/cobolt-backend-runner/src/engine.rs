@@ -225,6 +225,7 @@ pub fn refusal_name(code: i32) -> &'static str {
 /// file is resolved or published for the caller's subject); this only hands them over.
 struct Host {
     claims: HashMap<String, String>,
+    roles: Vec<String>,
     progress: Option<Box<dyn Fn(u8, &str) + Send>>,
     emit: Option<Box<dyn Fn(&str) -> bool + Send>>,
     files: Option<Arc<dyn BackendFiles>>,
@@ -245,6 +246,10 @@ impl CallHost for Host {
 
     fn claim(&self, name: &str) -> String {
         self.claims.get(name).cloned().unwrap_or_default()
+    }
+
+    fn roles(&self) -> Vec<String> {
+        self.roles.clone()
     }
 
     fn cancel_requested(&self) -> bool {
@@ -308,7 +313,7 @@ fn run_with(
     let requested = opts.cancel_requested.clone();
     // The server's file policy (`file_lock_wait_ms`): writers hold a file alone until they close it, and an OPEN waits.
     let control = CallControl::on(cancel.clone()).with_file_lock_wait(opts.file_lock_wait);
-    let host = Host { claims: opts.claims, progress: opts.progress, emit: opts.emit, files: opts.files, requested: requested.clone(), refused: opts.refused };
+    let host = Host { claims: opts.claims, roles: opts.roles, progress: opts.progress, emit: opts.emit, files: opts.files, requested: requested.clone(), refused: opts.refused };
     let texts: Vec<&str> = args.iter().map(String::as_str).collect();
     let called = match call(&texts, &control, Box::new(host)) {
         Ok(c) => c,

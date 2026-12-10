@@ -195,6 +195,25 @@ pub fn regenerate_identity(backend_dir: &Path) -> Result<(), CompilerError> {
     cobolt_codegen::identity::sync(backend_dir, backend_has_identity(backend_dir)).map(|_| ()).map_err(CompilerError::Workspace)
 }
 
+/// Bring `backend/generated/insights/` in line with the project in `project_dir` (spec 117 T19): INSIGHT-SERVICE, the
+/// copybooks and a data program per data source while the manifest lists an insight, nothing once it lists none. Every
+/// path that runs or builds a Backend calls this with [`regenerate_identity`], and Regenerate does too, so the programs
+/// never lag behind the data sources. A folder with no manifest of its own is left as it is. Only that folder is written;
+/// answers the files written or removed.
+pub fn regenerate_insights(project_dir: &Path) -> Result<Vec<std::path::PathBuf>, CompilerError> {
+    let Some(manifest) = crate::find_project_manifest(project_dir).filter(|m| m.parent().and_then(|p| p.canonicalize().ok()) == project_dir.canonicalize().ok()) else {
+        return Ok(Vec::new());
+    };
+    let view = crate::project_manifest_view(&manifest).map_err(CompilerError::Workspace)?;
+    let project = (!view.insights.is_empty()).then(|| cobolt_codegen::insights::ProjectInsights {
+        project_dir: project_dir.to_path_buf(),
+        datasources: view.datasources.clone(),
+        max_rows: view.insights_settings.max_rows_per_query,
+    });
+    cobolt_codegen::insights::sync(&project_dir.join("backend"), project.as_ref())
+        .map_err(|message| CompilerError::Semantic { file: manifest.display().to_string(), message })
+}
+
 /// What the Web Build takes from `backend/backend.toml`'s `[identity]` (WASM-009 D9, D14): the
 /// public reCAPTCHA site key for the page, and the secrets as they resolve on this machine, which
 /// no form, copybook or bundle file may hold. No file or no section gives the default.
@@ -223,6 +242,7 @@ pub fn check_contract(project_dir: &Path) -> Result<cobolt_wire::evolution::Repo
     }
     let state = backend_state(project_dir)?;
     regenerate_identity(&backend_dir)?;
+    regenerate_insights(project_dir)?;
     let mut bundle = cobolt_server::bundle::Bundle::from_dir(&backend_dir).map_err(|errs| CompilerError::Parse { file: "backend".into(), message: errs.join("\n") })?;
     bundle.state = state;
     let history = bundle.history.clone();
@@ -283,6 +303,7 @@ pub fn dev_module(project_dir: &Path) -> Result<DevModule, Vec<String>> {
     let state = backend_state(project_dir).map_err(one)?;
     let (_, external_crates) = path_settings(project_dir).map_err(one)?;
     regenerate_identity(&backend_dir).map_err(one)?;
+    regenerate_insights(project_dir).map_err(one)?;
     let mut bundle = cobolt_server::bundle::Bundle::from_dir(&backend_dir)?;
     bundle.state = state;
     let files = backend_module::program_files(project_dir);
@@ -324,6 +345,7 @@ pub fn build_backend(project_dir: &Path, opts: &BackendBuildOptions) -> Result<B
     let path = opts.path.unwrap_or(project_path);
     log(&format!("Building the backend of {}…", project_dir.display()));
     regenerate_identity(&backend_dir)?;
+    regenerate_insights(project_dir)?;
     let mut bundle = cobolt_server::bundle::Bundle::from_dir(&backend_dir).map_err(|errs| CompilerError::Parse { file: "backend".into(), message: errs.join("\n") })?;
     bundle.state = state;
     log(&format!("   state: {}", state.as_str()));

@@ -226,12 +226,14 @@ impl<H: ProjectHost> ProjectTools<H> {
                 description: Some(
                     "Regenerate the COBOL of one form (.cfrm) or indexed-file definition (.cidx), or of \
                      all of them, with the IDE's own generator, write it where the IDE writes it and \
-                     record it in the manifest as generated. Never edit generated .cbl by hand."
+                     record it in the manifest as generated. All of them, or a data source (.cdsrc), insight \
+                     (.cins) or semantic model (.csem), also rewrites the Visual Insights service and its data \
+                     programs in backend/generated/insights/, as a Build does. Never edit generated .cbl by hand."
                         .into(),
                 ),
                 input_schema: json!({
                     "type": "object",
-                    "properties": { "path": path_arg("Optional project-relative form (.cfrm, .wcfrm or .mcfrm) or .cidx; omit for all.") },
+                    "properties": { "path": path_arg("Optional project-relative form (.cfrm, .wcfrm or .mcfrm), .cidx, .cdsrc, .cins or .csem; omit for all.") },
                     "additionalProperties": false
                 }),
                 annotations: None,

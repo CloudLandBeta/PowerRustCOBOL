@@ -389,7 +389,7 @@ MAIN-PARA.
     MOVE "the source is offline" TO IS-MESSAGE
     GOBACK.
 "#;
-    let settings = ServiceSettings { root: root.clone(), sources: vec!["LEDGER-PG".into(), "CUSTMAST".into()], max_rows: 50_000, groups_claims: "cognito:groups".into() };
+    let settings = ServiceSettings { root: root.clone(), sources: vec!["LEDGER-PG".into(), "CUSTMAST".into()], max_rows: 50_000 };
     let folder = dir.join("generated").join("insights");
     std::fs::create_dir_all(&folder).unwrap();
     for (name, text) in files(&settings).unwrap() {

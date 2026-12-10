@@ -190,7 +190,7 @@ fn insights_request_copybook_is_the_record_the_runner_writes() {
 }
 
 fn settings(sources: &[&str]) -> ServiceSettings {
-    ServiceSettings { root: ".".into(), sources: sources.iter().map(|s| s.to_string()).collect(), max_rows: 50_000, groups_claims: "cognito:groups".into() }
+    ServiceSettings { root: ".".into(), sources: sources.iter().map(|s| s.to_string()).collect(), max_rows: 50_000 }
 }
 
 /// Parse (with COPY and `EXEC SQL INCLUDE` expanded, as the Backend loads a program) and check.
@@ -224,7 +224,7 @@ fn insights_service_program_parses_and_checks_clean() {
         for s in sources {
             assert!(text.contains(&format!("WHEN \"{s}\"\n                       CALL \"DS-{s}\" USING INSIGHT-REQUEST INSIGHT-RESULT")), "{s}");
         }
-        assert!(text.contains(r#"COBOL::"INSIGHT-SQL-PARSE" ( INSIGHT-QUERY "." 50000 "cognito:groups" IA-STATUS IA-MESSAGE IA-STATEMENT )"#), "{text}");
+        assert!(text.contains(r#"COBOL::"INSIGHT-SQL-PARSE" ( INSIGHT-QUERY "." 50000 " " IA-STATUS IA-MESSAGE IA-STATEMENT )"#), "{text}");
         assert!(text.lines().take(4).any(|l| l.contains(cobolt_codegen::remote_controls::GENERATED_MARK)));
         assert!(text.lines().all(|l| l == l.trim_end()) && !text.contains('\t'));
     }
@@ -245,11 +245,9 @@ fn insights_service_program_refuses_a_name_that_is_no_data_program() {
         assert!(e.contains(&format!("“{bad}”")), "{bad}: {e}");
     }
     assert_eq!(service_program(&settings(&["LEDGER", "LEDGER"])).unwrap_err(), "the data source LEDGER is named twice");
-    // A quote in a claim's name stays inside its literal.
-    let mut s = settings(&[]);
-    s.groups_claims = r#"a"b, roles"#.into();
-    let text = service_program(&s).unwrap();
-    assert!(text.contains(r#"50000 "a""b,roles" IA-STATUS"#), "{text}");
+    // T19: no claim's name is baked in; the caller's groups are the roles the Backend resolves.
+    let text = service_program(&settings(&[])).unwrap();
+    assert!(text.contains(r#"50000 " " IA-STATUS"#), "{text}");
     check_clean(&text).unwrap();
 }
 

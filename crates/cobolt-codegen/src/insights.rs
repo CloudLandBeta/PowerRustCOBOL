@@ -190,9 +190,6 @@ pub struct ServiceSettings {
     pub sources: Vec<String>,
     /// `[insights] max_rows_per_query`; 0 for no cap.
     pub max_rows: u32,
-    /// The claims that hold the caller's groups, separated by commas: the identity settings' roles claims, as the server
-    /// reads them for a role check.
-    pub groups_claims: String,
 }
 
 /// A data source's name as the data program's: 2 to 29 capital letters, digits or hyphens, a letter first and not a
@@ -226,7 +223,6 @@ pub fn service_program(settings: &ServiceSettings) -> Result<String, String> {
         }
         sources.push(s);
     }
-    let groups = settings.groups_claims.split([',', ' ']).filter(|g| !g.is_empty()).collect::<Vec<_>>().join(",");
     let mut calls = String::new();
     for s in &sources {
         calls.push_str(&format!("                   WHEN {}\n                       CALL {} USING INSIGHT-REQUEST INSIGHT-RESULT\n", literal(s), literal(&data_program(s))));
@@ -246,7 +242,8 @@ pub fn service_program(settings: &ServiceSettings) -> Result<String, String> {
            INITIALIZE INSIGHT-ANSWER
            MOVE "N" TO IA-TRUNCATED
       *> The statement checked against its version, with the caller's policies; a refusal is audited by the runtime.
-           COBOL::"INSIGHT-SQL-PARSE" ( INSIGHT-QUERY {root} {max_rows} {groups} IA-STATUS IA-MESSAGE IA-STATEMENT )
+      *> No groups claims: the caller's groups are the roles the Backend resolved from its identity settings.
+           COBOL::"INSIGHT-SQL-PARSE" ( INSIGHT-QUERY {root} {max_rows} " " IA-STATUS IA-MESSAGE IA-STATEMENT )
            IF IA-STATUS NOT = "00"
                GOBACK
            END-IF
@@ -287,7 +284,6 @@ pub fn service_program(settings: &ServiceSettings) -> Result<String, String> {
         answer = group("INSIGHT-ANSWER", ANSWER),
         root = literal(&settings.root),
         max_rows = settings.max_rows,
-        groups = literal(&groups),
     ))
 }
 
@@ -306,6 +302,78 @@ pub fn files(settings: &ServiceSettings) -> Result<Vec<(String, String)>, String
     out.push((SERVICE_FILE.to_string(), service_program(settings)?));
     out.push(("exports.toml".to_string(), exports_toml()));
     Ok(out)
+}
+
+// ── T19: the folder, from the project ───────────────────────────────────────────────────────────────────────────────
+
+/// The project folder a draft's data sources are in.
+pub const DATASOURCES_DIR: &str = "insights/datasources";
+
+/// A project's Visual Insights as the Build reads them from its manifest (T19).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectInsights {
+    /// The project folder: the `.cdsrc` paths, and an indexed source's `.cidx`, are relative to it.
+    pub project_dir: std::path::PathBuf,
+    /// `[files] datasources`: the `.cdsrc` files, as project paths.
+    pub datasources: Vec<String>,
+    /// `[insights] max_rows_per_query`.
+    pub max_rows: u32,
+}
+
+/// Every file of `backend/generated/insights/` for `project`, by name: [`files`], then each data source's program
+/// ([`data_program_file`]) in the manifest's order.
+///
+/// - The service's root is `.`: the IDE starts the Backend in the project folder, and a deployment puts `insights/` in
+///   the Backend's own (plan P5).
+/// - A data source's file is `<name>.cdsrc`, so its data program can be found from its name.
+/// - An indexed source's `.cidx` is read from the project.
+///
+/// Refused, naming the file: a `.cdsrc` outside [`DATASOURCES_DIR`], one that cannot be read or is not one, a file not
+/// named for its source, two sources of one name, and whatever its data program refuses.
+pub fn project_files(project: &ProjectInsights) -> Result<Vec<(String, String)>, String> {
+    use cobolt_insight::model::{DataSource, SourceKind};
+    let mut sources: Vec<String> = Vec::new();
+    let mut programs: Vec<(String, String)> = Vec::new();
+    for rel in &project.datasources {
+        // Where the service reads a draft's sources (`cobolt_insight::service`), so the two always agree.
+        let path = std::path::Path::new(rel);
+        let in_folder = path.parent() == Some(std::path::Path::new(DATASOURCES_DIR)) && path.components().all(|c| matches!(c, std::path::Component::Normal(_)));
+        if !in_folder {
+            return Err(format!("{rel}: a data source belongs in {DATASOURCES_DIR}/, where the Backend reads it"));
+        }
+        let text = std::fs::read_to_string(project.project_dir.join(rel)).map_err(|e| format!("{rel}: {e}"))?;
+        let ds = DataSource::from_toml(&text).map_err(|e| format!("{rel}: {e}"))?;
+        let stem = std::path::Path::new(rel).file_stem().and_then(|s| s.to_str()).unwrap_or("");
+        if stem != ds.name {
+            return Err(format!("{rel} defines the data source {}: name the file {}.cdsrc", ds.name, ds.name));
+        }
+        if sources.contains(&ds.name) {
+            return Err(format!("{rel}: the data source {} is defined twice", ds.name));
+        }
+        let program = match ds.kind {
+            SourceKind::Sql => sql_data_program(&ds),
+            SourceKind::Csv => csv_data_program(&ds),
+            SourceKind::Indexed => {
+                let cidx = ds.cidx.as_deref().ok_or_else(|| format!("{rel}: an indexed data source names its .cidx"))?;
+                let def = cobolt_indexed::load_indexed(project.project_dir.join(cidx)).map_err(|e| format!("{rel}: its .cidx {cidx} cannot be read: {e}"))?;
+                indexed_data_program(&ds, &def)
+            }
+        }
+        .map_err(|e| format!("{rel}: {e}"))?;
+        programs.push((data_program_file(&ds.name), program));
+        sources.push(ds.name);
+    }
+    let mut out = files(&ServiceSettings { root: ".".into(), sources, max_rows: project.max_rows })?;
+    out.extend(programs);
+    Ok(out)
+}
+
+/// Bring `backend/generated/insights/` in line with `project` (T19): written whole while the project has insights,
+/// removed once it has none (`None`). Only that folder is touched, and a file in it without the generated mark is
+/// never overwritten or removed ([`crate::generated_dir::sync`]). Answers the files written or removed.
+pub fn sync(backend_dir: &std::path::Path, project: Option<&ProjectInsights>) -> Result<Vec<std::path::PathBuf>, String> {
+    let wanted = project.map(project_files).transpose()?;
+    crate::generated_dir::sync(&backend_dir.join(crate::remote_controls::GENERATED_DIR).join(INSIGHTS_DIR), wanted.as_deref())
 }
 
 // ── T17b: the data program of a SQL data source ─────────────────────────────────────────────────────────────────────

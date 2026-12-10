@@ -10,6 +10,11 @@
 //! `COPYBOOKS/<stem>.SEL` / `.FD` (plan D5), each where the IDE writes it
 //! ([`crate::gen_paths`]). Each generated program is recorded in the manifest
 //! as generated — through the host, which owns the manifest.
+//!
+//! The whole project's Regenerate, and one of a data source (`.cdsrc`), an insight (`.cins`) or a semantic model
+//! (`.csem`), also brings `backend/generated/insights/` in line with the project (spec 117 T19,
+//! [`cobolt_compiler::backend_build::regenerate_insights`]), as every Build does. That folder belongs to the Build, as
+//! `backend/generated/identity/` does: its files are not listed in the manifest, and `backend/src` is never touched.
 
 use std::path::{Path, PathBuf};
 
@@ -48,22 +53,34 @@ pub fn run<H: ProjectHost>(host: &mut H, root: &ProjectRoot, path: Option<&str>)
         }
     }
     let mut written: Vec<PathBuf> = Vec::new();
+    let mut insights = path.is_none();
     for abs in &targets {
         match ext(abs).as_str() {
             e if cobolt_compiler::project_kind::is_form_extension(e) => written.push(write_form(host, root, &view.generated, abs)?),
             "cidx" => written.extend(write_indexed(host, root, &view.generated, abs)?),
+            "cdsrc" | "cins" | "csem" => insights = true,
             _ => {
                 return Err(format!(
-                    "'{}' is not a form (.cfrm, .wcfrm or .mcfrm) or an indexed definition (.cidx)",
+                    "'{}' is not a form (.cfrm, .wcfrm or .mcfrm), an indexed definition (.cidx), a data source (.cdsrc), an insight (.cins) or a semantic model (.csem)",
                     root.relative(abs).unwrap_or_default()
                 ))
             }
         }
     }
+    let mut removed: Vec<PathBuf> = Vec::new();
+    if insights {
+        let changed = cobolt_compiler::backend_build::regenerate_insights(root.dir()).map_err(|e| e.to_string())?;
+        let (kept, gone): (Vec<PathBuf>, Vec<PathBuf>) = changed.into_iter().partition(|p| p.is_file());
+        written.extend(kept);
+        removed = gone;
+    }
     host.written(&written);
-    Ok(json!({
-        "written": written.iter().filter_map(|p| root.relative(p)).collect::<Vec<_>>(),
-    }))
+    let rel = |list: &[PathBuf]| list.iter().filter_map(|p| root.relative(p)).collect::<Vec<_>>();
+    let mut reply = json!({ "written": rel(&written) });
+    if !removed.is_empty() {
+        reply["removed"] = json!(rel(&removed));
+    }
+    Ok(reply)
 }
 
 fn ext(p: &Path) -> String {

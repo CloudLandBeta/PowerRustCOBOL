@@ -49,6 +49,9 @@ pub trait IdentityOps: Send + Sync {
 pub struct ExecOptions {
     /// The caller's claims, readable by `COBOL::"WS-CLAIM"`.
     pub claims: HashMap<String, String>,
+    /// The caller's roles as this Backend resolved them (`[auth] roles_claims`, or the profile's own claims): what a
+    /// program's `roles` are checked against, and the groups of a Visual Insights column policy (spec 117 T19).
+    pub roles: Vec<String>,
     /// Set to stop the program at its next statement (timeout, shutdown, the end
     /// of the grace period after a cancel).
     pub cancel: Arc<AtomicBool>,
@@ -81,6 +84,7 @@ impl ExecOptions {
     pub fn plain(cancel: Arc<AtomicBool>, file_lock_wait: std::time::Duration) -> Self {
         ExecOptions {
             claims: HashMap::new(),
+            roles: Vec::new(),
             cancel,
             cancel_requested: Arc::new(AtomicBool::new(false)),
             file_lock_wait,
