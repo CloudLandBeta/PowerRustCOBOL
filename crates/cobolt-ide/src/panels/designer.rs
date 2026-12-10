@@ -358,7 +358,19 @@ pub fn show_props_drawer<R>(
                 .show_inside(ui, |ui| toggled = props_chevron(ui, false, tr));
             egui::CentralPanel::default()
                 .frame(props_frame)
-                .show_inside(ui, content)
+                .show_inside(ui, |ui| {
+                    // The content is drawn in a child that takes no space of its
+                    // own, clipped to the pane: something wider than the pane (a
+                    // long label, a hint, a fixed-width editor) is cut at its
+                    // edge instead of growing the drawer. A resizable panel keeps
+                    // the width its content reached, so one wide row used to
+                    // widen the pane by itself and push its rows past its left
+                    // edge (operator, 2026-12-10).
+                    let rect = ui.max_rect();
+                    let mut fixed = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(*ui.layout()));
+                    fixed.set_clip_rect(ui.clip_rect().intersect(rect));
+                    content(&mut fixed)
+                })
         });
     crate::panels::task_wizard::anchors::mark(
         ui,
@@ -558,6 +570,45 @@ mod props_drawer_tests {
             (width - PROPS_TAB_W).abs() <= 2.0,
             "collapsed drawer is {width:.1}px wide, expected the {PROPS_TAB_W}px strip"
         );
+    }
+
+    /// **Content wider than the pane never widens it.**
+    ///
+    /// A long property label or hint used to grow the drawer on its own, and the
+    /// rows then slid past the pane's left edge (operator, 2026-12-10). Only the
+    /// user's grip sets the width: it stays at the default, frame after frame.
+    #[test]
+    fn wide_content_never_widens_the_drawer() {
+        let tr = Language::English.tr();
+        let ctx = egui::Context::default();
+        let mut widths = Vec::new();
+        for _ in 0..8 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN)),
+                ..Default::default()
+            };
+            let mut border = 0.0;
+            let mut out = ctx.run_ui(input, |root| {
+                show_props_drawer(root, 0, false, SCREEN.x * 0.5, &tr, |ui| {
+                    ui.horizontal(|ui| ui.label("a property label far too long to fit ".repeat(20)));
+                    ui.add_sized([2000.0, 20.0], egui::Button::new("fixed-width editor"));
+                });
+                border = root.available_rect_before_wrap().right();
+                egui::CentralPanel::default().show_inside(root, |ui| {
+                    ui.label("canvas");
+                });
+            });
+            out.textures_delta.clear();
+            widths.push(SCREEN.x - border);
+        }
+        let expected = PROPS_DEFAULT_W + PROPS_TAB_W;
+        for (i, w) in widths.iter().enumerate() {
+            assert!(
+                (w - expected).abs() <= 2.0,
+                "frame {i}: the drawer is {w:.1}px wide with wide content, expected {expected}px \
+                 (all frames: {widths:?})"
+            );
+        }
     }
 }
 

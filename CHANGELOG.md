@@ -1,6 +1,14 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.133 — 2026-12-10
+
+**Fix: the Properties pane keeps the width you gave it; a long property name is cut with "…" instead of widening the pane.** **Why:** in the desktop, web and mobile designers, a property name or hint longer than its column made the pane widen itself, and while you resized it the names slid past its left edge and were hidden. **What changed:**
+- **Names are one line.** A property name longer than its column is cut with `…`, and hovering it shows it whole. A row is as tall as a one-word row.
+- **Values stay in their column.** A hint or an editor wider than the value column is cut at the column's edge.
+- **The pane never widens itself.** Nothing in it (the tabs, the name box, a button) can push it wider. Only dragging its left border changes its width.
+- **Tested:** wide content leaves the drawer at its width frame after frame, and a row with a long name and hint stays inside the pane at one line's height.
+
 ## 2.1.125 — 2026-12-09
 
 **Feature (spec 117, T17b): the Build can generate the data program of a SQL data source.** **Why:** a Visual Insights SQL source needed a hand-written `DS-<NAME>` program to read its rows. **What changed:**
