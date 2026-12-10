@@ -1,0 +1,377 @@
+{
+  "format": 1,
+  "id": "sales-performance-2026",
+  "model": "insights/models/sales.csem",
+  "name": "Sales performance 2026",
+  "pages": [
+    {
+      "id": "overview",
+      "name": "Overview",
+      "visuals": [
+        {
+          "anim": true,
+          "id": "v-kpi-rev",
+          "labels": true,
+          "layout": {
+            "desktop": {
+              "h": 2,
+              "w": 3,
+              "x": 0,
+              "y": 0
+            }
+          },
+          "limit": 0,
+          "measure": "revenue",
+          "measure2": "target",
+          "query": "q-sales-all-sources",
+          "scheme": "spectrum",
+          "sort": "natural",
+          "title": "Revenue vs target",
+          "titleAuto": true,
+          "type": "kpi"
+        },
+        {
+          "anim": true,
+          "id": "v-kpi-mar",
+          "labels": true,
+          "layout": {
+            "desktop": {
+              "h": 2,
+              "w": 3,
+              "x": 3,
+              "y": 0
+            }
+          },
+          "limit": 0,
+          "measure": "margin",
+          "query": "q-sales-all-sources",
+          "scheme": "spectrum",
+          "sort": "natural",
+          "title": "Margin",
+          "titleAuto": true,
+          "type": "kpi"
+        },
+        {
+          "anim": true,
+          "id": "v-kpi-ord",
+          "labels": true,
+          "layout": {
+            "desktop": {
+              "h": 2,
+              "w": 3,
+              "x": 6,
+              "y": 0
+            }
+          },
+          "limit": 0,
+          "measure": "orders",
+          "query": "q-sales-all-sources",
+          "scheme": "spectrum",
+          "sort": "natural",
+          "title": "Orders",
+          "titleAuto": true,
+          "type": "kpi"
+        },
+        {
+          "anim": true,
+          "id": "v-kpi-csat",
+          "labels": true,
+          "layout": {
+            "desktop": {
+              "h": 2,
+              "w": 3,
+              "x": 9,
+              "y": 0
+            }
+          },
+          "limit": 0,
+          "measure": "csat",
+          "query": "q-sales-all-sources",
+          "scheme": "spectrum",
+          "sort": "natural",
+          "title": "CSAT",
+          "titleAuto": true,
+          "type": "kpi"
+        },
+        {
+          "anim": true,
+          "dim": "month",
+          "id": "v-line",
+          "labels": true,
+          "layout": {
+            "desktop": {
+              "h": 5,
+              "w": 8,
+              "x": 0,
+              "y": 2
+            }
+          },
+          "limit": 0,
+          "measure": "revenue",
+          "query": "q-ledger-pg",
+          "scheme": "spectrum",
+          "sort": "natural",
+          "title": "Revenue by month",
+          "titleAuto": true,
+          "type": "line"
+        },
+        {
+          "anim": true,
+          "dim": "channel",
+          "id": "v-donut",
+          "labels": true,
+          "layout": {
+            "desktop": {
+              "h": 5,
+              "w": 4,
+              "x": 8,
+              "y": 2
+            }
+          },
+          "limit": 0,
+          "measure": "revenue",
+          "query": "q-ledger-pg",
+          "scheme": "spectrum",
+          "sort": "desc",
+          "title": "Revenue by channel",
+          "titleAuto": true,
+          "type": "donut"
+        },
+        {
+          "anim": true,
+          "dim": "channel",
+          "dim2": "month",
+          "id": "v-3d",
+          "labels": true,
+          "layout": {
+            "desktop": {
+              "h": 6,
+              "w": 6,
+              "x": 0,
+              "y": 7
+            }
+          },
+          "limit": 0,
+          "measure": "revenue",
+          "query": "q-ledger-pg",
+          "scheme": "spectrum",
+          "sort": "natural",
+          "title": "Revenue by channel and month",
+          "titleAuto": true,
+          "type": "bar3d"
+        },
+        {
+          "anim": true,
+          "dim": "month",
+          "dim2": "channel",
+          "id": "v-heat",
+          "labels": true,
+          "layout": {
+            "desktop": {
+              "h": 6,
+              "w": 6,
+              "x": 6,
+              "y": 7
+            }
+          },
+          "limit": 0,
+          "measure": "revenue",
+          "query": "q-ledger-pg",
+          "scheme": "spectrum",
+          "sort": "natural",
+          "title": "Customer satisfaction by month and region",
+          "titleAuto": false,
+          "type": "heatmap"
+        },
+        {
+          "anim": true,
+          "dim": "channel",
+          "id": "v-bar",
+          "labels": true,
+          "layout": {
+            "desktop": {
+              "h": 5,
+              "w": 4,
+              "x": 0,
+              "y": 13
+            }
+          },
+          "limit": 0,
+          "measure": "revenue",
+          "query": "q-ledger-pg",
+          "scheme": "spectrum",
+          "sort": "desc",
+          "title": "Revenue by channel",
+          "titleAuto": true,
+          "type": "bar"
+        },
+        {
+          "anim": true,
+          "dim": "channel",
+          "id": "v-table",
+          "labels": true,
+          "layout": {
+            "desktop": {
+              "h": 5,
+              "w": 8,
+              "x": 4,
+              "y": 13
+            }
+          },
+          "limit": 0,
+          "measure": "revenue",
+          "measure2": "margin",
+          "measure3": "orders",
+          "query": "q-ledger-pg",
+          "scheme": "spectrum",
+          "sort": "desc",
+          "title": "Channel detail",
+          "titleAuto": true,
+          "type": "table"
+        }
+      ]
+    },
+    {
+      "id": "regions",
+      "name": "Regions & channels",
+      "visuals": [
+        {
+          "anim": true,
+          "dim": "region",
+          "dim2": "channel",
+          "id": "v-col",
+          "labels": true,
+          "layout": {
+            "desktop": {
+              "h": 5,
+              "w": 7,
+              "x": 0,
+              "y": 0
+            }
+          },
+          "limit": 0,
+          "measure": "revenue",
+          "query": "q-sales-all-sources",
+          "scheme": "spectrum",
+          "sort": "natural",
+          "title": "Revenue by region and channel",
+          "titleAuto": true,
+          "type": "column"
+        },
+        {
+          "anim": true,
+          "id": "v-gauge",
+          "labels": true,
+          "layout": {
+            "desktop": {
+              "h": 5,
+              "w": 5,
+              "x": 7,
+              "y": 0
+            }
+          },
+          "limit": 0,
+          "measure": "revenue",
+          "measure2": "cost",
+          "query": "q-ledger-pg",
+          "scheme": "spectrum",
+          "sort": "natural",
+          "title": "Revenue attainment",
+          "titleAuto": true,
+          "type": "gauge"
+        },
+        {
+          "anim": true,
+          "dim": "channel",
+          "id": "v-scatter",
+          "labels": true,
+          "layout": {
+            "desktop": {
+              "h": 6,
+              "w": 6,
+              "x": 0,
+              "y": 5
+            }
+          },
+          "limit": 0,
+          "measure": "revenue",
+          "measure2": "margin",
+          "measure3": "orders",
+          "query": "q-ledger-pg",
+          "scheme": "spectrum",
+          "sort": "natural",
+          "title": "Margin vs revenue by channel",
+          "titleAuto": true,
+          "type": "scatter"
+        },
+        {
+          "anim": true,
+          "dim": "channel",
+          "id": "v-tree",
+          "labels": true,
+          "layout": {
+            "desktop": {
+              "h": 6,
+              "w": 6,
+              "x": 6,
+              "y": 5
+            }
+          },
+          "limit": 0,
+          "measure": "revenue",
+          "query": "q-ledger-pg",
+          "scheme": "spectrum",
+          "sort": "desc",
+          "title": "Revenue by channel",
+          "titleAuto": true,
+          "type": "treemap"
+        },
+        {
+          "anim": true,
+          "dim": "month",
+          "id": "v-area",
+          "labels": true,
+          "layout": {
+            "desktop": {
+              "h": 5,
+              "w": 12,
+              "x": 0,
+              "y": 11
+            }
+          },
+          "limit": 0,
+          "measure": "revenue",
+          "query": "q-ledger-pg",
+          "scheme": "spectrum",
+          "sort": "natural",
+          "title": "Revenue by month",
+          "titleAuto": true,
+          "type": "area"
+        }
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "q-sales-all-sources",
+      "lang": "sql",
+      "name": "Sales (all sources)",
+      "source": "ledger",
+      "text": "SELECT l.month, l.quarter, l.channel, l.revenue, l.cost,\n       l.margin, l.orders, c.region, c.segment, t.target,\n       k.csat\nFROM   ledger AS l\nJOIN   customers AS c ON c.cust_id = l.cust_id\nJOIN   targets AS t ON t.region = c.region AND t.month = l.month\nJOIN   tickets AS k ON k.cust_id = l.cust_id AND k.month = l.month"
+    },
+    {
+      "id": "q-ledger-pg",
+      "lang": "sql",
+      "name": "LEDGER-PG",
+      "source": "ledger",
+      "text": "SELECT l.month, l.quarter, l.channel, l.revenue, l.cost,\n       l.margin, l.orders\nFROM   ledger AS l"
+    }
+  ],
+  "refresh": "15m",
+  "theme": {
+    "canvas": {
+      "anim": "aurora",
+      "kind": "color"
+    }
+  }
+}

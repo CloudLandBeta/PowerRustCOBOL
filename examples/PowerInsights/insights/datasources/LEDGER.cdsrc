@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: Apache-2.0
+# The sales ledger: a table of the SQLite database data/ledger.db, through the project's SQL connection LEDGER.
+format     = 1
+name       = "LEDGER"
+kind       = "sql"
+connection = "LEDGER"
+
+[table]
+name = "ledger"
+from = "ledger"
+keys = ["cust_id", "month"]
+
+[[table.columns]]
+name   = "cust_id"
+type   = "text"
+length = 10
+hidden = true
+
+[[table.columns]]
+name   = "month"
+from   = "period_month"
+type   = "text"
+length = 7
+
+[[table.columns]]
+name   = "quarter"
+from   = "period_quarter"
+type   = "text"
+length = 2
+
+[[table.columns]]
+name   = "channel"
+type   = "text"
+length = 12
+
+[[table.columns]]
+name = "revenue"
+type = "decimal"
+
+[[table.columns]]
+name = "cost"
+type = "decimal"
+
+[[table.columns]]
+name = "margin"
+from = "revenue - cost"
+type = "decimal"
+
+[[table.columns]]
+name = "orders"
+from = "order_count"
+type = "integer"

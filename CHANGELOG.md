@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.128 — 2026-12-10
+
+**Feature (spec 117, T20): the PowerInsights example, answered end to end.** **Why:** the Visual Insights Backend had been tested piece by piece; nothing showed a real project serving an insight from all its kinds of data. **What changed:**
+- **`examples/PowerInsights`**, a Desktop project with the sample insight "Sales performance 2026" over four data sources: a sales ledger in SQLite, a customer master in an indexed file, and targets and tickets in CSV files. Its Backend, data programs and service are the ones Regenerate writes. `src/main.cbl` writes the sample data again.
+- **Tested through the server.** Every visual on both pages answers with rows, on the interpreter and on the Backend module, with the same answers. A selection in one visual filters another on the same query. The model's row policy limits a caller to their regions, and its column policy hides margin from a group. Each refused form (a statement outside its query, a `DELETE`, two statements, an unknown visual, a version never published, a count of a dimension) answers 90 and is recorded as refused.
+- **A Backend's relative paths are its project's.** `rcrun backend run` now resolves a relative file path, and the folder the Visual Insights service reads, against the project folder. Before, they followed the folder the Backend was started from, which was right only when the IDE started it.
+- **Fix: `rcrun run src/main.cbl` finds the project's copybooks.** A program named by a relative path, run from the project folder, did not find copybooks named by their project path (`COPY "COPYBOOKS/custmast.FD"`).
+- **Clearer refusal.** A version that was never published is refused as "<insight> has no version <n>.", no longer as a damaged one.
+
 ## 2.1.127 — 2026-12-10
 
 **Feature (spec 117, T19): Regenerate and every Backend Build write the Visual Insights service and its data programs.** **Why:** the generators of T16d–T18 existed, but nothing wrote their programs into a project, so a Backend could not serve an insight without hand copying. **What changed:**

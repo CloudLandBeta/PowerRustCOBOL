@@ -677,7 +677,8 @@ impl Interpreter {
             });
         }
         let record = self.eval_call_arg(&using[0], span)?.as_display_string().into_bytes();
-        let root = self.eval_call_arg(&using[1], span)?.as_display_string().trim().to_string();
+        // A relative root (the generated service's `.`) is the Backend's folder, as every file it opens (spec 117 P5).
+        let root = super::anchor_relative_path(self.eval_call_arg(&using[1], span)?.as_display_string().trim());
         let max_rows = self.eval_call_arg(&using[2], span)?.as_f64().max(0.0) as u64;
         let groups = self.eval_call_arg(&using[3], span)?.as_display_string().trim().to_string();
         let claims = self.remote.claims.clone();

@@ -172,7 +172,7 @@ fn serve_refuses_what_it_cannot_serve_with_status_90() {
         assert_eq!((a.status, a.message.as_str(), a.statement.as_str(), a.refused), (STATUS_REFUSED, why.as_str(), "", Some(*note)), "{f:?}");
     }
     let missing = ask(["002", ID, "7", &page, &donut, "SQL", DONUT]);
-    assert!(missing.status == STATUS_REFUSED && missing.message.starts_with("Version 7 of sales-performance-2026 is not served:"), "{}", missing.message);
+    assert_eq!((missing.status, missing.message.as_str()), (STATUS_REFUSED, "sales-performance-2026 has no version 7."), "a version never published is said as such");
     assert_eq!(missing.refused, Some(refusal::VERSION));
 
     // A version changed after it was published is refused by name (A8, A20).

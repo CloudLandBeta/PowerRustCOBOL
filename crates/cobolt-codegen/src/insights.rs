@@ -183,8 +183,9 @@ pub fn copybooks() -> [(&'static str, String); 4] {
 /// What INSIGHT-SERVICE is generated from: the project's data sources and settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServiceSettings {
-    /// The project folder as the running Backend sees it, the folder that holds `insights/`. The Build gives `.`: the
-    /// IDE starts the Backend in the project folder, and a deployment puts `insights/` in the Backend's own.
+    /// The project folder as the running Backend sees it, the folder that holds `insights/`. The Build gives `.`, which
+    /// the runtime resolves against the Backend's anchor, as every relative file path (plan P5): `rcrun backend run` sets
+    /// it to the project folder; a deployment's is the deployment's (M8).
     pub root: String,
     /// The names of the project's data sources (`.cdsrc`), each answered by `DS-<name>`.
     pub sources: Vec<String>,
@@ -323,8 +324,7 @@ pub struct ProjectInsights {
 /// Every file of `backend/generated/insights/` for `project`, by name: [`files`], then each data source's program
 /// ([`data_program_file`]) in the manifest's order.
 ///
-/// - The service's root is `.`: the IDE starts the Backend in the project folder, and a deployment puts `insights/` in
-///   the Backend's own (plan P5).
+/// - The service's root is `.`, resolved against the Backend's anchor (plan P5).
 /// - A data source's file is `<name>.cdsrc`, so its data program can be found from its name.
 /// - An indexed source's `.cidx` is read from the project.
 ///

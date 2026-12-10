@@ -1267,7 +1267,8 @@ pub fn linker_for(engine: &Engine, abi: u32, imports: &[(String, String)]) -> Re
                         "ins_parse",
                         |mut caller: Caller<'_, State>, q: i32, q_len: i32, root: i32, root_len: i32, groups: i32, groups_len: i32, max_rows: i64, buf: i32, cap: i32| -> i64 {
                             let Some(record) = read_mem(&mut caller, q, q_len) else { return cobolt_wasm_abi::insight::FAILED };
-                            let root = text_at(&mut caller, root, root_len);
+                            // A relative root is the Backend's folder, as the interpreter resolves it (spec 117 P5).
+                            let root = cobolt_runtime::interpreter::anchor_relative_path(text_at(&mut caller, root, root_len).trim());
                             let groups = text_at(&mut caller, groups, groups_len);
                             let (a, plan) = {
                                 let verbs = &caller.data().verbs;

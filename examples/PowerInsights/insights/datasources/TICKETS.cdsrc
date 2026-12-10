@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+# Service tickets exported as CSV, with a header; an empty csat_score is NULL.
+format        = 1
+name          = "TICKETS"
+kind          = "csv"
+path          = "data/tickets-2026.csv"
+delimiter     = ","
+header        = true
+cache_seconds = 300
+
+[table]
+name = "tickets"
+keys = ["cust_id", "month"]
+
+[[table.columns]]
+name   = "cust_id"
+type   = "text"
+hidden = true
+
+[[table.columns]]
+name = "month"
+type = "text"
+
+[[table.columns]]
+name = "channel"
+type = "text"
+
+[[table.columns]]
+name = "csat"
+from = "csat_score"
+type = "decimal"

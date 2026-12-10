@@ -1,0 +1,7 @@
+       FD  CUSTMAST
+           RECORD CONTAINS 39 CHARACTERS.
+           01 CM-REC.
+               05 CM-CUST-ID PIC X(10).
+               05 CM-REGION PIC X(12).
+               05 CM-SEGMENT PIC X(12).
+               05 CM-BALANCE PIC S9(7)V99 USAGE IS COMP-3.

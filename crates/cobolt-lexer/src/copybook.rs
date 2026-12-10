@@ -170,8 +170,11 @@ pub fn copybook_bases(program: &Path) -> Vec<PathBuf> {
             })
         })
     };
-    if let Some(root) = dir.ancestors().find(|d| !d.as_os_str().is_empty() && is_project(d)) {
-        if root != dir.as_path() {
+    // A relative program path (`rcrun run src/main.cbl` in the project folder) has no ancestor above `src`; its folder
+    // made absolute does, so the project is found however the program was named.
+    let from = if dir.is_absolute() { dir.clone() } else { std::env::current_dir().map(|cwd| cwd.join(&dir)).unwrap_or_else(|_| dir.clone()) };
+    if let Some(root) = from.ancestors().find(|d| !d.as_os_str().is_empty() && is_project(d)) {
+        if root != from.as_path() {
             bases.push(root.to_path_buf());
         }
     }

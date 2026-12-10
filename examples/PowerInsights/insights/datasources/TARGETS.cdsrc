@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+# Sales targets by region and month, a CSV file with a header.
+format    = 1
+name      = "TARGETS"
+kind      = "csv"
+path      = "data/targets-2026.csv"
+delimiter = ","
+header    = true
+
+[table]
+name = "targets"
+keys = ["region", "month"]
+
+[[table.columns]]
+name = "region"
+type = "text"
+
+[[table.columns]]
+name = "month"
+type = "text"
+
+[[table.columns]]
+name = "target"
+type = "decimal"

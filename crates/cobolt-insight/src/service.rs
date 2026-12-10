@@ -510,6 +510,10 @@ fn load(root: &std::path::Path, id: &str, version: &str) -> Result<Served, Refus
     }
     let number = version_number(version)?;
     let dir = folder.join("versions").join(crate::version::folder_name(number));
+    // A version never published is said as such, not as a damaged one.
+    if !dir.is_dir() {
+        return refused(format!("{id} has no version {number}."));
+    }
     let info = crate::version::verify(&dir).map_err(|e| Refused { message: format!("Version {number} of {id} is not served: {e}") })?;
     if info.insight != id || info.number != number {
         return refused(format!("{} holds version {} of {}, not version {number} of {id}.", dir.display(), info.number, info.insight));

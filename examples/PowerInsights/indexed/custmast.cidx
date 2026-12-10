@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<IndexedFile name="CUSTMAST" finalized="true" version="1.0">
+  <assign-path>data/custmast.dat</assign-path>
+  <access-mode>dynamic</access-mode>
+  <record-format fixed-length="39"/>
+  <storage mode="disk" compression="false" persistence="false"/>
+  <keys>
+    <primary duplicates="false" ordering="ascending"><part field="CM-CUST-ID" offset="0" length="10" encoding="bytes"/></primary>
+  </keys>
+  <fields>
+    <Field level="1" name="CM-REC" usage="display">
+      <Field level="5" name="CM-CUST-ID" pic="X(10)" usage="display" offset="0" length="10"/>
+      <Field level="5" name="CM-REGION" pic="X(12)" usage="display" offset="10" length="12"/>
+      <Field level="5" name="CM-SEGMENT" pic="X(12)" usage="display" offset="22" length="12"/>
+      <Field level="5" name="CM-BALANCE" pic="S9(7)V99" usage="comp-3" offset="34" length="5"/>
+    </Field>
+  </fields>
+</IndexedFile>

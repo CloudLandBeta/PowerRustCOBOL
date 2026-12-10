@@ -679,6 +679,10 @@ fn cmd_backend(args: &[String]) {
             println!("released: {}", path.display());
         }
         "run" => {
+            // Spec 117 P5: a relative path a Backend program opens (an indexed file, a CSV data source, the insights the
+            // Visual Insights service reads under `.`) is the project's, however the Backend was started — as the IDE's
+            // working directory already made it. Both engines resolve through this anchor.
+            cobolt_forms::assets::set_base(project_dir.canonicalize().unwrap_or_else(|_| project_dir.clone()));
             // The project's SQL connections, as `rcrun run` publishes them: an
             // `EXEC SQL CONNECT TO 'NAME'` in a backend program — the Build's
             // generated grid programs among them (WASM-005 T9) — resolves here.

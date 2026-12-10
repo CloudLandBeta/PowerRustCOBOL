@@ -2686,6 +2686,7 @@ dependencies = [
  "cobolt-compiler",
  "cobolt-forms",
  "cobolt-indexed",
+ "cobolt-insight",
  "cobolt-lexer",
  "cobolt-parser",
  "cobolt-runtime",
