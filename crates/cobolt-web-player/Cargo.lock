@@ -453,6 +453,17 @@ name = "cobolt-graphics-wire"
 version = "0.2.0"
 
 [[package]]
+name = "cobolt-insight"
+version = "0.2.0"
+dependencies = [
+ "cobolt-secret-scan",
+ "serde",
+ "serde_json",
+ "sha2",
+ "toml 0.8.23",
+]
+
+[[package]]
 name = "cobolt-lexer"
 version = "0.2.0"
 dependencies = [
@@ -463,6 +474,10 @@ dependencies = [
 
 [[package]]
 name = "cobolt-numedit"
+version = "0.2.0"
+
+[[package]]
+name = "cobolt-secret-scan"
 version = "0.2.0"
 
 [[package]]
@@ -498,6 +513,15 @@ dependencies = [
  "cobolt-graphics",
  "wasm-bindgen",
  "wasm-bindgen-futures",
+]
+
+[[package]]
+name = "cobolt-web-part-insight"
+version = "2.0.0"
+dependencies = [
+ "cobolt-insight",
+ "serde_json",
+ "wasm-bindgen",
 ]
 
 [[package]]

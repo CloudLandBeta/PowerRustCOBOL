@@ -570,7 +570,7 @@ await scenario('parts: the Mermaid renderer is fetched on first use, once, and n
   const app = await boot({ env: { hits } });
   const partHit = (h) => /part-mermaid/.test(h);
   eq(hits.filter(partHit).length, 0, 'nothing of the part is fetched at start: ' + hits.filter(partHit).join(','));
-  eq(Object.keys(app.config.player.parts).sort().join(','), 'canvas,graphics,graphics3d,mermaid,pdf', 'the parts are listed in the bundle');
+  eq(Object.keys(app.config.player.parts).sort().join(','), 'canvas,graphics,graphics3d,insight,mermaid,pdf', 'the parts are listed in the bundle');
   check(/^sha(256|384|512)-/.test(app.config.player.parts.mermaid.wasm_integrity), 'with an integrity digest');
   const t0 = performance.now();
   const svg = await app.part('mermaid', 'render', 'flowchart LR\n  A[Start] --> B[Review]\n');
@@ -600,6 +600,23 @@ await scenario('parts: the Mermaid renderer is fetched on first use, once, and n
   check(/does not include/.test(noPart), 'a part the bundle lacks is a readable error: ' + noPart);
   await app.unmount();
   return { first_call_ms: Math.round(firstMs), second_call_ms: Math.round(secondMs), part_fetches: fetched.length };
+});
+
+await scenario('parts: the Visual Insights part reads an answer and asks for a document first (spec 117 T21)', async () => {
+  const app = await boot({ env: { hits: [] } });
+  const read = JSON.parse(await app.part('insight', 'answer', JSON.stringify({
+    'IA-STATUS': '00', 'IA-TRUNCATED': ' ', 'IA-MESSAGE': ' ', 'IA-JSON': JSON.stringify({ columns: ['channel', 'revenue'], rows: [['Web', 100]] }),
+  })));
+  eq(JSON.stringify([read.status, read.truncated, read.message, read.columns, read.rows]), JSON.stringify(['00', false, '', ['channel', 'revenue'], [['Web', 100]]]), 'an INSIGHT-ANSWER, read by the built part');
+  let closed = '';
+  try {
+    await app.part('insight', 'skeleton', JSON.stringify({ page: 'overview', formFactor: 'phone' }));
+  } catch (e) {
+    closed = String((e && e.message) || e);
+  }
+  check(closed.includes('No insight is open'), 'a page asked before a document says so: ' + closed);
+  await app.unmount();
+  return { answered: read.status };
 });
 
 await scenario('parts: the Canvas 2D part runs a display list and answers the picture', async () => {

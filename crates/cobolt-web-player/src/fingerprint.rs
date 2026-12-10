@@ -53,6 +53,11 @@ pub const INPUTS: &[&str] = &[
     // The Canvas 2D part is this crate's rasteriser (WASM-018).
     "crates/cobolt-graphics/src",
     "crates/cobolt-graphics/Cargo.toml",
+    // The Visual Insights part's model, layout and statements, and the secret scan it links (spec 117 T21).
+    "crates/cobolt-insight/src",
+    "crates/cobolt-insight/Cargo.toml",
+    "crates/cobolt-secret-scan/src",
+    "crates/cobolt-secret-scan/Cargo.toml",
 ];
 
 fn is_source(p: &Path) -> bool {

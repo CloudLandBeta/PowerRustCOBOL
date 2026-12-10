@@ -32,6 +32,16 @@
       "sha256": "d8134a6a569a2dfd030272d0f429b13a5ec56c959eae568d3de23735ca381b5f"
     },
     {
+      "bytes": 11344,
+      "path": "parts/insight/insight.js",
+      "sha256": "46106f0abf77e24f408efdee86c1f66da845d4119f66ddb4efcd56843805da6f"
+    },
+    {
+      "bytes": 292846,
+      "path": "parts/insight/insight_bg.wasm",
+      "sha256": "6fee6875d2273a94fe89a4b3196441c9979f1c7d4d64465443c43e50fd60923b"
+    },
+    {
       "bytes": 7985,
       "path": "parts/mermaid/mermaid.js",
       "sha256": "2585e75ede88c4a08edb85882d76f07972c94362415cad19fb64745caca9f26d"
@@ -150,6 +160,15 @@
       "gzip_bytes": 100613,
       "name": "pdf",
       "opt_level": "s"
+    },
+    {
+      "after_bindgen_bytes": 322390,
+      "after_wasm_opt_bytes": 292846,
+      "cargo_output_bytes": 362030,
+      "glue_js_bytes": 11344,
+      "gzip_bytes": 114357,
+      "name": "insight",
+      "opt_level": "s"
     }
   ],
   "profile": {
@@ -160,7 +179,7 @@
     "strip": true,
     "wasm_opt": "-Os"
   },
-  "source_hash": "37eb32164da507f88c2e065d8b371429f597697910203116d185c870089c986c",
+  "source_hash": "f7f2ca1bf9ae1a15dd53a954e9afe4281c4f26f45af29682c149ba59c7fb9f89",
   "tools": {
     "nightly": "nightly-2026-10-22",
     "rustc_nightly": "rustc 1.101.0-nightly (1a2c4797e 2026-10-21)",

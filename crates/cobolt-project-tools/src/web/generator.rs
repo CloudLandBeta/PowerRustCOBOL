@@ -705,7 +705,13 @@ fn load_player(dir: &Path) -> PlayerInput {
 fn trim_graphics_parts<'a>(player: &mut PlayerInput, forms: impl Iterator<Item = &'a [Control]>) {
     let needed: std::collections::HashSet<&str> = forms.filter_map(cobolt_forms::web_class::graphics_part_of).collect();
     player.parts.retain(|p| !cobolt_forms::web_class::GRAPHICS_PARTS.contains(&p.name.as_str()) || needed.contains(p.name.as_str()));
+    // The Visual Insights part (spec 117 T21) goes into an insight's own bundle (T25), never a form's: no web form can
+    // show an insight before a Viewer shows one there (spec 117 M12), which will decide when a form needs it.
+    player.parts.retain(|p| p.name != INSIGHT_PART);
 }
+
+/// The player's Visual Insights part.
+const INSIGHT_PART: &str = "insight";
 
 /// Write `files` into `out` so that the folder is replaced in one step: a new
 /// folder beside it, renamed over the old one (which is removed after). A
@@ -1297,7 +1303,7 @@ mod tests {
 
     fn player() -> PlayerInput {
         let part = |n: &str| PlayerPartInput { name: n.into(), files: Vec::new(), entry_js: format!("{n}.js"), entry_wasm: format!("{n}_bg.wasm") };
-        PlayerInput { parts: ["canvas", "graphics", "graphics3d", "mermaid", "pdf"].iter().map(|n| part(n)).collect(), ..Default::default() }
+        PlayerInput { parts: ["canvas", "graphics", "graphics3d", "insight", "mermaid", "pdf"].iter().map(|n| part(n)).collect(), ..Default::default() }
     }
 
     fn names(p: &PlayerInput) -> Vec<&str> {
@@ -1308,7 +1314,7 @@ mod tests {
     fn a_project_ships_only_the_graphics_parts_its_forms_need() {
         let mut p = player();
         trim_graphics_parts(&mut p, [loaded(&["Button"])].iter().map(|c| c.as_slice()));
-        assert_eq!(names(&p), ["mermaid", "pdf"], "no graphics object: none of the three, the others untouched");
+        assert_eq!(names(&p), ["mermaid", "pdf"], "no graphics object: none of the three, the others untouched, and never the insight part");
         let mut p = player();
         trim_graphics_parts(&mut p, [loaded(&["Canvas2D"])].iter().map(|c| c.as_slice()));
         assert_eq!(names(&p), ["canvas", "mermaid", "pdf"]);

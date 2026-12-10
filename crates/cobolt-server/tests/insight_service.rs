@@ -18,10 +18,11 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use cobolt_insight::cross::{plan, CrossFilter, Filters, Selection};
+use cobolt_insight::cross::{CrossFilter, Filters, Selection};
 use cobolt_insight::fields::{query_fields, Catalog};
-use cobolt_insight::model::{DataSource, Insight, SemanticModel};
-use cobolt_insight::sql::{parse, Literal};
+use cobolt_insight::model::{DataSource, Insight, SemanticModel, Visual};
+use cobolt_insight::player::PlayerDoc;
+use cobolt_insight::sql::Literal;
 use cobolt_server::backend::Backend;
 use cobolt_server::engine::{Engine, ExecOptions};
 use serde_json::{json, Value};
@@ -62,7 +63,9 @@ struct Answer {
     refused: Vec<(u32, &'static str)>,
 }
 
-fn ask(engine: &dyn Engine, backend: &Backend, visual: &str, version: &str, sql: &str, who: &Caller) -> Answer {
+/// Call `INSIGHT-SERVICE` with `record`, an `INSIGHT-QUERY`, as `who`.
+fn ask(engine: &dyn Engine, backend: &Backend, record: &Value, who: &Caller) -> Answer {
+    let visual = record["IQ-VISUAL"].as_str().unwrap_or_default();
     let prog = backend.program(SERVICE).expect("INSIGHT-SERVICE is exported");
     let mut opts = ExecOptions::plain(Arc::new(AtomicBool::new(false)), Duration::from_secs(5));
     opts.claims = [("regions", who.regions), ("sub", "lee")].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<HashMap<_, _>>();
@@ -70,12 +73,7 @@ fn ask(engine: &dyn Engine, backend: &Backend, visual: &str, version: &str, sql:
     let refused = Arc::new(Mutex::new(Vec::new()));
     let seen = refused.clone();
     opts.refused = Some(Box::new(move |code, note| seen.lock().unwrap().push((code, note))));
-    let page = if ["v-col", "v-gauge", "v-scatter", "v-tree", "v-area"].contains(&visual) { "regions" } else { "overview" };
-    let query = json!({
-        "IQ-CONTRACT": 2, "IQ-INSIGHT": ID, "IQ-VERSION": version, "IQ-PAGE": page, "IQ-VISUAL": visual,
-        "IQ-LANG": "SQL", "IQ-TEXT-LEN": sql.len(), "IQ-TEXT": sql,
-    });
-    let r = engine.execute(prog, &[query.to_string()], opts).unwrap_or_else(|e| panic!("{visual}: {e:?}"));
+    let r = engine.execute(prog, &[record.to_string()], opts).unwrap_or_else(|e| panic!("{visual}: {e:?}"));
     let a: Value = serde_json::from_str(r.returning.as_deref().expect("the answer is RETURNING")).unwrap();
     let text = |f: &str| a[f].as_str().unwrap_or_default().trim_end().to_string();
     let json = if text("IA-JSON").is_empty() { Value::Null } else { serde_json::from_str(&text("IA-JSON")).unwrap_or_else(|e| panic!("{visual}: {e}: {}", text("IA-JSON"))) };
@@ -111,19 +109,29 @@ fn the_power_insights_example_is_answered_end_to_end_on_both_engines() {
     let compiled = cobolt_compiler::backend_module::generate(&backend, &[]).unwrap_or_else(|r| panic!("the generator refuses the example's Backend: {r:#?}"));
     let module = cobolt_backend_runner::engine::WasmEngine::start(&compiled.wasm, None, &cobolt_backend_runner::provided()).unwrap_or_else(|e| panic!("the runner refuses the module: {e}"));
 
-    // What the page sends, built from the draft as the player builds it.
+    // What the page sends, built from the draft by the player's document, as the insight part builds it (T21).
     let read = |rel: &str| std::fs::read_to_string(dir.join(rel)).unwrap();
     let insight = Insight::from_json(&read(&format!("insights/{ID}/insight.cins"))).unwrap();
     let model = SemanticModel::from_toml(&read("insights/models/sales.csem")).unwrap();
     let sources: Vec<DataSource> = ["LEDGER", "CUSTMAST", "TICKETS", "TARGETS"].iter().map(|n| DataSource::from_toml(&read(&format!("insights/datasources/{n}.cdsrc"))).unwrap()).collect();
     let catalog = Catalog::new(&sources, Some(&model)).unwrap();
+    let doc = PlayerDoc::freeze(&insight, &catalog).unwrap();
     let query = |id: &str| insight.queries.iter().find(|q| q.id == id).unwrap();
-    let sent = |v: &cobolt_insight::model::Visual, filters: &Filters| -> String {
-        let q = query(&v.query);
-        plan(v, &parse(&q.text, q.lang.into()).unwrap(), &query_fields(q, &catalog).unwrap(), filters).unwrap_or_else(|e| panic!("{}: {}", v.id, e.message)).sent.to_string()
-    };
-    let visuals: Vec<&cobolt_insight::model::Visual> = insight.pages.iter().flat_map(|p| p.visuals.iter()).collect();
+    let page_of = |v: &Visual| doc.insight.pages.iter().find(|p| p.visuals.iter().any(|w| w.id == v.id)).unwrap();
+    let sent = |v: &Visual, filters: &Filters| -> String { doc.statement(page_of(v), v, filters).unwrap_or_else(|e| panic!("{}: {e}", v.id)).sent.to_string() };
+    let visuals: Vec<&Visual> = doc.insight.pages.iter().flat_map(|p| p.visuals.iter()).collect();
     let visual = |id: &str| *visuals.iter().find(|v| v.id == id).unwrap();
+    // The record the part sends; a visual the insight has not is sent as the donut's page would name it.
+    let record = |id: &str, version: &str, sql: &str| -> Value {
+        match visuals.iter().find(|v| v.id == id) {
+            Some(v) => doc.query_record(page_of(v), v, version, sql),
+            None => {
+                let mut r = doc.query_record(page_of(visual("v-donut")), visual("v-donut"), version, sql);
+                r["IQ-VISUAL"] = json!(id);
+                r
+            }
+        }
+    };
 
     let mut report: Vec<String> = Vec::new();
     let mut answers: Vec<Vec<Value>> = Vec::new();
@@ -133,7 +141,7 @@ fn the_power_insights_example_is_answered_end_to_end_on_both_engines() {
         let mut ours: Vec<Value> = Vec::new();
         let mut timed = |visual: &str, version: &str, sql: &str, who: &Caller| -> Answer {
             let t = Instant::now();
-            let a = ask(engine, &backend, visual, version, sql, who);
+            let a = ask(engine, &backend, &record(visual, version, sql), who);
             took[k] += t.elapsed();
             if k == 0 {
                 calls += 1;

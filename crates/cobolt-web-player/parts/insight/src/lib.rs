@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+//
+// Licensed under the Apache License, Version 2.0.
+// See the LICENSE file in the project root for full license information.
+
+//! The player's Visual Insights part (spec 117 T21).
+//!
+//! The player loads it like its other parts (`parts/insight/insight.js`) and calls it with one text
+//! and gets one text back:
+//! - [`open`] the insight's document (a version's `insight.json`, [`PlayerDoc`]): the part keeps it
+//!   and answers its pages;
+//! - [`skeleton`] `{"page", "formFactor"}` (or `"width"` in CSS pixels, when the host leaves the form
+//!   factor to the page): the page's cards on that form factor's grid, and their markup;
+//! - [`requests`] `{"page", "version"}`: the frame each visual sends to `INSIGHT-SERVICE`, in the
+//!   shape of every remote call of the player, for the host to send on its connection;
+//! - [`answer`] the `RETURNING` group a call answered: its status, message, columns and rows.
+//!
+//! The part never opens a connection or holds a token: the host sends the frames, as it sends the
+//! module's calls. The visuals are drawn by T22; the cards carry an empty body until then.
+
+use std::cell::RefCell;
+
+use cobolt_insight::cross::Filters;
+use cobolt_insight::layout::cards;
+use cobolt_insight::model::FormFactor;
+use cobolt_insight::player::{call_frame, Answered, PlayerDoc};
+use serde_json::{json, Value};
+use wasm_bindgen::prelude::*;
+
+/// An insight the part has open.
+pub struct Player {
+    doc: PlayerDoc,
+}
+
+impl Player {
+    /// Open the document `text`.
+    pub fn open(text: &str) -> Result<Player, String> {
+        PlayerDoc::from_json(text).map(|doc| Player { doc }).map_err(|e| e.message)
+    }
+
+    /// The insight's name and pages, for the host's page tabs.
+    pub fn summary(&self) -> Value {
+        let i = &self.doc.insight;
+        json!({
+            "id": i.id,
+            "name": i.name,
+            "pages": i.pages.iter().map(|p| json!({ "id": p.id, "name": p.name, "visuals": p.visuals.len() })).collect::<Vec<_>>(),
+        })
+    }
+
+    /// The cards of page `page` on `ff`, and the page's markup: a grid of `ff`'s columns with one
+    /// card per visual at its cell.
+    pub fn skeleton(&self, page: &str, ff: FormFactor) -> Result<Value, String> {
+        let page = self.doc.page(page).map_err(|e| e.message)?;
+        let placed = cards(page, ff);
+        let mut html = format!(
+            "<div class=\"pr-insight-page\" data-page=\"{}\" data-form-factor=\"{}\" style=\"--pr-insight-columns:{}\">",
+            escape(&page.id),
+            ff.name(),
+            ff.columns()
+        );
+        let mut list = Vec::new();
+        for c in &placed {
+            let v = c.visual;
+            let kind = serde_json::to_value(v.kind).ok().and_then(|k| k.as_str().map(str::to_string)).unwrap_or_default();
+            html.push_str(&format!(
+                "<section class=\"pr-insight-card\" data-visual=\"{id}\" data-kind=\"{kind}\" style=\"grid-column:{} / span {};grid-row:{} / span {}\"><h3 class=\"pr-insight-title\">{title}</h3><div class=\"pr-insight-body\"></div></section>",
+                c.cell.x + 1,
+                c.cell.w,
+                c.cell.y + 1,
+                c.cell.h,
+                id = escape(&v.id),
+                title = escape(&v.title),
+            ));
+            list.push(json!({
+                "visual": v.id, "kind": kind, "title": v.title,
+                "x": c.cell.x, "y": c.cell.y, "w": c.cell.w, "h": c.cell.h, "flowed": c.flowed,
+            }));
+        }
+        html.push_str("</div>");
+        Ok(json!({ "page": page.id, "formFactor": ff.name(), "columns": ff.columns(), "cards": list, "html": html }))
+    }
+
+    /// What each visual of page `page` sends against `version` (`draft` or a version number): the
+    /// call's frame, or why the visual cannot ask yet (a slot left empty in the Studio).
+    pub fn requests(&self, page: &str, version: &str) -> Result<Value, String> {
+        let page = self.doc.page(page).map_err(|e| e.message)?;
+        let out: Vec<Value> = page
+            .visuals
+            .iter()
+            .map(|v| match self.doc.statement(page, v, &Filters::default()) {
+                Ok(planned) => {
+                    let sent = planned.sent.to_string();
+                    json!({ "visual": v.id, "frame": call_frame(&self.doc.query_record(page, v, version, &sent)), "notes": planned.notes })
+                }
+                Err(e) => json!({ "visual": v.id, "error": e.message }),
+            })
+            .collect();
+        Ok(Value::Array(out))
+    }
+}
+
+/// Read the `RETURNING` group of a call to `INSIGHT-SERVICE` (its JSON text).
+pub fn read_answer(text: &str) -> Result<Value, String> {
+    let v: Value = serde_json::from_str(text).map_err(|e| format!("The answer is not JSON: {e}"))?;
+    let a = Answered::read(&v).map_err(|e| e.message)?;
+    serde_json::to_value(a).map_err(|e| e.to_string())
+}
+
+/// The form factor an argument names: `formFactor`, else the one `width` falls in, else Desktop.
+fn form_factor(arg: &Value) -> Result<FormFactor, String> {
+    if let Some(name) = arg.get("formFactor").and_then(Value::as_str) {
+        return FormFactor::from_name(name).ok_or_else(|| format!("{name} is not a form factor: use desktop, tablet or phone."));
+    }
+    Ok(arg.get("width").and_then(Value::as_u64).map_or(FormFactor::Desktop, |w| FormFactor::for_width(w.min(u32::MAX as u64) as u32)))
+}
+
+fn argument(text: &str) -> Result<Value, String> {
+    serde_json::from_str(text).map_err(|e| format!("The part's argument is not JSON: {e}"))
+}
+
+fn text_of(arg: &Value, key: &str) -> String {
+    arg.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
+}
+
+/// Text for HTML: the five characters that end a text or an attribute, escaped.
+fn escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+thread_local! {
+    static OPEN: RefCell<Option<Player>> = const { RefCell::new(None) };
+}
+
+fn with_open<T>(f: impl FnOnce(&Player) -> Result<T, String>) -> Result<T, String> {
+    OPEN.with(|o| match o.borrow().as_ref() {
+        Some(p) => f(p),
+        None => Err("No insight is open: call open with its document first.".into()),
+    })
+}
+
+/// Open an insight's document; answers its summary.
+#[wasm_bindgen]
+pub fn open(document: &str) -> Result<String, JsError> {
+    let p = Player::open(document).map_err(|e| JsError::new(&e))?;
+    let summary = p.summary().to_string();
+    OPEN.with(|o| *o.borrow_mut() = Some(p));
+    Ok(summary)
+}
+
+/// The skeleton of a page of the open insight: `{"page", "formFactor"}` or `{"page", "width"}`.
+#[wasm_bindgen]
+pub fn skeleton(arg: &str) -> Result<String, JsError> {
+    let run = || -> Result<String, String> {
+        let arg = argument(arg)?;
+        let ff = form_factor(&arg)?;
+        with_open(|p| p.skeleton(&text_of(&arg, "page"), ff)).map(|v| v.to_string())
+    };
+    run().map_err(|e| JsError::new(&e))
+}
+
+/// The frames a page's visuals send: `{"page", "version"}`.
+#[wasm_bindgen]
+pub fn requests(arg: &str) -> Result<String, JsError> {
+    let run = || -> Result<String, String> {
+        let arg = argument(arg)?;
+        let version = text_of(&arg, "version");
+        let version = if version.trim().is_empty() { "draft".to_string() } else { version };
+        with_open(|p| p.requests(&text_of(&arg, "page"), &version)).map(|v| v.to_string())
+    };
+    run().map_err(|e| JsError::new(&e))
+}
+
+/// An `INSIGHT-ANSWER` read: `{"status", "truncated", "message", "columns", "rows"}`.
+#[wasm_bindgen]
+pub fn answer(returning: &str) -> Result<String, JsError> {
+    read_answer(returning).map(|v| v.to_string()).map_err(|e| JsError::new(&e))
+}

@@ -61,15 +61,18 @@ impl<'a> Catalog<'a> {
 }
 
 /// What a field is to a visual.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum FieldKind {
     Dimension,
     /// A measure, and how a visual adds it up.
     Measure(Aggregation),
 }
 
-/// One field of a query: a chip in the Data section, an entry of the slot pickers (A16).
-#[derive(Clone, Debug, PartialEq)]
+/// One field of a query: a chip in the Data section, an entry of the slot pickers (A16). Every
+/// name in it is logical, so a version's player document carries it (`player`, A9).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct QueryField {
     /// The name visuals bind by: the model's name for the column, or the column's own.
     pub name: String,

@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.129 — 2026-12-10
+
+**Feature (spec 117, T21): the player's Visual Insights part.** **Why:** an insight is shown in the browser and in forms by one program, built once with the player; it had none. **What changed:**
+- **A new player part, `insight`** (293 KB, 114 KB compressed). It opens an insight's document, lays out each page's cards for Desktop, Tablet or Phone, builds the request each visual sends to the Backend's `INSIGHT-SERVICE`, and reads the answers. The cards are empty until the visuals are drawn (T22).
+- **One layout for every form factor.** A card keeps the place it was given on a form factor. One with no place there follows its Desktop place: on a tablet a card takes half the width or the whole width, on a phone KPI cards and gauges go two to a row and other visuals take the whole width. A page whose host does not choose picks its form factor by width.
+- **The page holds no data source.** What a page reads is the insight with each query's fields resolved, all by their business names. No table, column, connection or file of the data sources reaches the browser.
+- **Web Builds do not include the part.** No web form can show an insight yet, so web bundles stay as they were.
+- **Fix: the shipped player is current again.** Two earlier changes to the module interface (2.1.117 and 2.1.122) had not been followed by a player rebuild. The player itself came out unchanged; its build record now matches its source, and the check that compares them passes again.
+
 ## 2.1.128 — 2026-12-10
 
 **Feature (spec 117, T20): the PowerInsights example, answered end to end.** **Why:** the Visual Insights Backend had been tested piece by piece; nothing showed a real project serving an insight from all its kinds of data. **What changed:**
