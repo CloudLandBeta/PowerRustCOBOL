@@ -7,7 +7,7 @@
 //! The lifecycle of spec 117 §8.2 (T6; R5, A5): every (state, action) pair against the
 //! authoritative table, and `state.toml`'s hand-edit detection.
 
-use cobolt_insight::state::{rules, Action, Actor, Refusal, State, StateFile, DEFAULT_RETENTION_DAYS, DEVELOPMENT};
+use cobolt_insight::state::{is_insight_id, rules, unix_seconds, utc_text, Action, Actor, Refusal, State, StateFile, DEFAULT_RETENTION_DAYS, DEVELOPMENT};
 
 const ANA: Actor = Actor { who: "ana", when: "2026-12-01T09:00:00Z" };
 const BRUNO: Actor = Actor { who: "bruno", when: "2026-12-02T10:00:00Z" };
@@ -198,4 +198,27 @@ fn state_the_file_round_trips_and_a_hand_edit_is_detected() {
     assert_eq!(e.path, "state", "{e}");
     let e = StateFile::from_toml(&text.replacen("[live]", "[live]\nproduction = 1\n\n[extra]\nx = 1\n\n[live2]", 1)).unwrap_err();
     assert_eq!(e.path, "extra", "{e}");
+}
+
+/// The history's times are written and read by one pair of functions, so a time written is the
+/// time read back, across leap years and the turn of a century.
+#[test]
+fn state_times_round_trip_through_their_text() {
+    for t in ["1970-01-01T00:00:00Z", "2000-02-29T23:59:59Z", "2026-12-10T14:20:00Z", "2100-03-01T00:00:00Z", "1969-12-31T23:59:59Z"] {
+        let secs = unix_seconds(t).unwrap();
+        assert_eq!(utc_text(secs), t);
+    }
+    for secs in (0..200).map(|i| i * 7_919_993_i64 - 400_000_000) {
+        assert_eq!(unix_seconds(&utc_text(secs)), Some(secs), "{secs}");
+    }
+}
+
+#[test]
+fn state_an_insight_id_is_a_safe_folder_name() {
+    for ok in ["sales-performance-2026", "a", "Q1_review"] {
+        assert!(is_insight_id(ok), "{ok}");
+    }
+    for bad in ["", "-x", "../x", "a/b", "a b", "ünï", &"x".repeat(65)] {
+        assert!(!is_insight_id(bad), "{bad}");
+    }
 }

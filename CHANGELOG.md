@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.135 — 2026-12-10
+
+**Feature (spec 117, T26): publishing an insight, and the rest of its lifecycle, as one call each.** **Why:** the IDE's menus and the agent's tools need one place that publishes a version and changes an insight's state, so the rules are the same whoever acts. **What changed:**
+- **Publish does every step or none.** It checks the insight and the project, regenerates the insight programs, builds the bundle, and writes the version folder. Then the Development target serves the new version. The result lists each step and how long it took. If a step fails, no version and no record are left.
+- **A version is complete.** It keeps the definition, the model, the data sources, the generated programs and the bundle, hashed and read-only. Later edits cannot change what a published version serves.
+- **The other actions:** restore an earlier version as the live one, archive, reactivate, reopen for editing, discard draft changes, remove, restore a removed insight, and delete permanently (the owner only).
+- **A changed version is refused.** Restoring or reactivating a version checks its hashes first.
+- **Changes made outside the Studio count.** A draft changed in an editor is published as an edit, not refused as "no changes".
+
 ## 2.1.134 — 2026-12-10
 
 **Fix: the secret scan finds a cloud access key ID or a service token joined to the text before it.** **Why:** the scan looked for a key only where a word started, and it took `/`, `=` and `+` as part of a word. So it missed a key in a path (`s3://bucket/AKIA…`), a query (`?key=AKIA…`) or a setting written without spaces (`aws_access_key_id=AKIA…`), and the Build shipped it. **What changed:**

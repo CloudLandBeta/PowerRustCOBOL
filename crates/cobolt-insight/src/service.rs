@@ -450,8 +450,7 @@ impl Answer {
 /// An insight's id as a folder name: letters, digits, `-` and `_`, at most 64. Anything else is
 /// refused before a path is made of it, so a page cannot name a folder outside `insights/`.
 fn safe_id(id: &str) -> Result<&str, Refused> {
-    let ok = !id.is_empty() && id.len() <= 64 && !id.starts_with('-') && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
-    if ok {
+    if crate::state::is_insight_id(id) {
         Ok(id)
     } else {
         refused(format!("“{id}” is not an insight id."))

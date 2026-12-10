@@ -40,6 +40,8 @@ pub mod host;
 pub mod http;
 /// Opening a project in PowerRustCOBOL AI from `rcrun mcp` (spec 084 R20a).
 pub mod ide_launch;
+/// Spec 117 T26: an insight's lifecycle, one call per action.
+pub mod insight;
 /// The reference documents a coding agent reads (spec 080 R7, spec 084 R13).
 pub mod patterns;
 pub mod powerchat;

@@ -475,6 +475,34 @@ impl StateFile {
     }
 }
 
+/// Is `id` an insight's id, safe as a folder name: 1 to 64 letters, digits, `-` and `_`, not
+/// starting with `-`. The Backend refuses any other (`service`), and the IDE never writes one.
+pub fn is_insight_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && !id.starts_with('-') && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// Seconds since 1970-01-01 as `YYYY-MM-DDTHH:MM:SSZ`, the inverse of [`unix_seconds`].
+pub fn utc_text(unix: i64) -> String {
+    let (days, secs) = (unix.div_euclid(86_400), unix.rem_euclid(86_400));
+    // Civil from days (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", secs / 3600, secs % 3600 / 60, secs % 60)
+}
+
+/// Now, as the history writes it.
+pub fn now_utc() -> String {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    utc_text(secs)
+}
+
 /// `YYYY-MM-DDTHH:MM:SSZ` as seconds since 1970-01-01, or None when it is not that shape.
 pub fn unix_seconds(t: &str) -> Option<i64> {
     let b = t.as_bytes();

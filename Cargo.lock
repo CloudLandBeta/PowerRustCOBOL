@@ -2528,6 +2528,7 @@ dependencies = [
  "cobolt-forms",
  "cobolt-graphics",
  "cobolt-indexed",
+ "cobolt-insight",
  "cobolt-kb",
  "cobolt-lexer",
  "cobolt-mcp",
