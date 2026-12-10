@@ -1,6 +1,17 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.125 — 2026-12-09
+
+**Feature (spec 117, T17b): the Build can generate the data program of a SQL data source.** **Why:** a Visual Insights SQL source needed a hand-written `DS-<NAME>` program to read its rows. **What changed:**
+- **The generator.** `cobolt_codegen::insights::sql_data_program` writes `ds-<name>.cbl` from the data source's `.cdsrc`. The program reads the table through the project's SQL Connection with `EXEC SQL`, and hands each row to the service with `COBOL::"INSIGHT-ROW"`.
+- **SQL text and values.** Only the source's own columns become SQL text, and a field the source does not have answers 90. Every value is a parameter.
+- **What the database applies.** Filters on text columns run in the database. A `LIMIT` runs there only when every filter does, so a limit never drops a matching row.
+- **NULL and special characters.** NULL, tabs, line breaks and backslashes in values reach the answer intact.
+- **Failures** answer 90, naming the data source and the `SQLSTATE`, never the database's tables or columns.
+- **Tested** on SQLite with the interpreter and with the Backend module, with the same answers.
+- **Not yet:** the Build does not write these programs yet (T19).
+
 ## 2.1.124 — 2026-12-09
 
 **Feature (spec 117, T17a): a Visual Insights data program can hand back NULL, and values that hold a tab or a line break.** **Why:** a row reached the service as tab-separated text, so a database's NULL arrived as empty text, and a tab inside a value split it in two. **What changed:**

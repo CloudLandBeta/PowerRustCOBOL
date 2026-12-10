@@ -20,14 +20,15 @@ cobolt-indexed = { path = "../cobolt-indexed" }
 cobolt-wire    = { path = "../cobolt-wire" }
 indexmap      = { workspace = true }
 serde          = { workspace = true }
+# Spec 117 T17b: a SQL data program `DS-<NAME>` is generated from the data source's own model (`.cdsrc`).
+# serde, serde_json, toml and sha2 only; no runtime.
+cobolt-insight = { path = "../cobolt-insight" }
 
 [dev-dependencies]
 # The generator ESCAPES a developer's text into a COBOL literal; the lexer
 # UN-escapes it. The two rules have to agree, so the round-trip guard in
 # `tests` lexes the generated source back.
 cobolt-lexer = { path = "../cobolt-lexer" }
-# Spec 117 T13: the INSIGHT-QUERY copybook and the layout the built-in reads are one layout.
-cobolt-insight = { path = "../cobolt-insight" }
 # Spec 058 T29's own Verify: the generated program must PARSE and CHECK
 # CLEAN, not merely look right. Dev-only, so nothing new ships; neither
 # crate depends on this one, so there is no cycle.

@@ -307,3 +307,386 @@ pub fn files(settings: &ServiceSettings) -> Result<Vec<(String, String)>, String
     out.push(("exports.toml".to_string(), exports_toml()));
     Ok(out)
 }
+
+// ── T17b: the data program of a SQL data source ─────────────────────────────────────────────────────────────────────
+
+/// A data program's file in `backend/generated/insights/`: `ds-<name>.cbl`, lower case.
+pub fn data_program_file(source: &str) -> String {
+    format!("ds-{}.cbl", source.to_ascii_lowercase())
+}
+
+/// The bytes one row of a data program takes, its values escaped and separated (`WS-ROW`): 64 values of 1024 bytes,
+/// escaping doubling them at most. A longer row ends the call with 90, never a cut row.
+pub const ROW_WIDTH: u32 = 131_072;
+/// The bytes of the SELECT a data program writes (`WS-STMT`).
+pub const STATEMENT_WIDTH: u32 = 32_000;
+/// The bytes of one physical column or expression.
+const COLUMN_WIDTH: usize = 4_000;
+/// The parameters one statement binds: the entries of `INCLUDE SQLDA`.
+const MAX_PARAMETERS: u32 = 100;
+
+/// `STRING <operands> … INTO <target> WITH POINTER <pointer>`, setting `WS-LONG` when it does not fit.
+fn append(indent: usize, target: &str, pointer: &str, operands: &[&str]) -> String {
+    let pad = " ".repeat(indent);
+    let mut out = format!("{pad}STRING");
+    for (i, o) in operands.iter().enumerate() {
+        if i == 0 {
+            out.push_str(&format!(" {o} DELIMITED BY SIZE\n"));
+        } else {
+            out.push_str(&format!("{pad}    {o} DELIMITED BY SIZE\n"));
+        }
+    }
+    out.push_str(&format!("{pad}    INTO {target} WITH POINTER {pointer}\n{pad}    ON OVERFLOW MOVE \"Y\" TO WS-LONG\n{pad}END-STRING\n"));
+    out
+}
+
+fn sql(indent: usize, operands: &[&str]) -> String {
+    append(indent, "WS-STMT", "WS-STMT-PTR", operands)
+}
+
+fn row(indent: usize, operands: &[&str]) -> String {
+    append(indent, "WS-ROW", "WS-ROW-PTR", operands)
+}
+
+/// A project SQL Connection's name as `CONNECT TO` reads a name: letters, digits, `-` and `_`, so it is never taken for a
+/// path or a connection string (A2: a data source names a connection, never a database).
+fn connection_name_ok(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 64 && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// Physical SQL text (a table, a column or an expression of the `.cdsrc`): one line, no control character, short enough
+/// for its item.
+fn physical_ok(text: &str) -> bool {
+    !text.trim().is_empty() && text.len() <= COLUMN_WIDTH && !text.chars().any(char::is_control)
+}
+
+/// `ds-<name>.cbl` for a SQL data source (spec 117 §7.3, T17b): the data program INSIGHT-SERVICE calls with the source's
+/// part of a query (`INSIGHT-REQUEST`), which reads the rows with `EXEC SQL` through the source's SQL Connection and hands
+/// each to the runner with `COBOL::"INSIGHT-ROW"`.
+///
+/// - **SQL text.** The only text it sends is its own: `SELECT <columns> FROM <table>`, where each logical field the request
+///   names is looked up in the `.cdsrc`'s columns, written into the program. A field the source does not have answers 90.
+///   Nothing from the request becomes SQL text; every value is a `?` parameter, bound through the SQL descriptor area.
+/// - **What is pushed down.** `EQ` and `IN` filters on **text** columns become `WHERE <column> IN (?, …)`. A value bound as
+///   text compares portably only with text (PostgreSQL refuses `integer = text`), and the runner applies every filter
+///   again, so a filter left with the runner costs rows read, never a wrong answer. `IR-LIMIT` becomes `LIMIT n` only
+///   when every filter was pushed: a limit before a filter the database did not apply would drop rows that match.
+///   `IS-PUSHED-DOWN` is `Y` when every filter was pushed.
+/// - **Rows.** Each value as text, NULL as `\N`, a tab, line break, carriage return or backslash escaped (T17a).
+/// - **Failures.** `IS-STATUS` 90 with words that name the data source and the `SQLSTATE`, never a table or column of the
+///   database; the database's own message is `DISPLAY`ed for the developer.
+/// - **The connection** is opened for the call and closed before it returns, on every path.
+///
+/// Refused: a source that is not SQL, a connection name that is not one, or physical text that cannot be written.
+pub fn sql_data_program(ds: &cobolt_insight::model::DataSource) -> Result<String, String> {
+    use cobolt_insight::model::{ColumnType, SourceKind};
+    if ds.kind != SourceKind::Sql {
+        return Err(format!("the data source {} is not a SQL source", ds.name));
+    }
+    if !source_name_ok(&ds.name) {
+        return Err(format!("“{}” is not a data source's name: use 2 to 29 capital letters, digits or hyphens, a letter first and not a hyphen last", ds.name));
+    }
+    let name = ds.name.as_str();
+    let connection = ds.connection.as_deref().unwrap_or_default();
+    if !connection_name_ok(connection) {
+        return Err(format!("the data source {name} names the SQL Connection “{connection}”: a connection's name is letters, digits, - and _"));
+    }
+    let table = ds.table.from.as_deref().unwrap_or_default();
+    if !physical_ok(table) {
+        return Err(format!("the data source {name} reads the table “{table}”, which cannot be written into its program: one line of at most {COLUMN_WIDTH} characters"));
+    }
+    let mut columns = String::new();
+    for c in &ds.table.columns {
+        let physical = c.from.as_deref().unwrap_or(&c.name);
+        if !physical_ok(physical) {
+            return Err(format!("the column {} of the data source {name} reads “{physical}”, which cannot be written into its program: one line of at most {COLUMN_WIDTH} characters", c.name));
+        }
+        columns.push_str(&format!(
+            "               WHEN {}\n                   MOVE {} TO WS-COLUMN\n                   MOVE \"{}\" TO WS-TEXT\n",
+            literal(&c.name),
+            literal(physical),
+            if c.kind == ColumnType::Text { "Y" } else { "N" }
+        ));
+    }
+    let suffix = name.replace('-', "_");
+    let (alias, statement, cursor) = (format!("DS_{suffix}"), format!("DSS_{suffix}"), format!("DSC_{suffix}"));
+    let words = |text: String| literal(&text);
+    Ok(format!(
+        r#"{banner}      *> DS-{name}: the data program of the SQL data source {name}, through the project's SQL Connection
+      *> {connection} (spec 117 §7.3). Only the columns below become SQL text; every value is a parameter.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. DS-{name}.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+           EXEC SQL INCLUDE SQLCA END-EXEC.
+           EXEC SQL INCLUDE SQLDA END-EXEC.
+       01 WS-STMT PIC X({STATEMENT_WIDTH}).
+       01 WS-STMT-PTR PIC 9(9).
+       01 WS-NAME PIC X(30).
+       01 WS-COLUMN PIC X({COLUMN_WIDTH}).
+       01 WS-TEXT PIC X(1).
+       01 WS-F PIC 9(3).
+       01 WS-V PIC 9(3).
+       01 WS-N PIC 9(3).
+       01 WS-PARAMS PIC 9(3).
+       01 WS-PUSHED PIC 9(3).
+       01 WS-WHERE PIC X(1).
+       01 WS-ITEM PIC X(256).
+       01 WS-AT PIC 9(5).
+       01 WS-LIMIT PIC Z(8)9.
+       01 WS-ROW PIC X({ROW_WIDTH}).
+       01 WS-ROW-PTR PIC 9(9).
+       01 WS-ROW-USED PIC 9(9) VALUE 0.
+       01 WS-ROW-STATUS PIC X(2).
+       01 WS-VALUE PIC X(1024).
+       01 WS-VALUE-LEN PIC 9(5).
+       01 WS-PIECE PIC X(1024).
+       01 WS-PIECE-LEN PIC 9(5).
+       01 WS-DELIM PIC X(1).
+       01 WS-SPECIAL PIC 9(5).
+       01 WS-LONG PIC X(1).
+       01 WS-CONNECTED PIC X(1).
+       01 WS-OPEN PIC X(1).
+       01 WS-DONE PIC X(1).
+       LINKAGE SECTION.
+{request}{result}
+       PROCEDURE DIVISION USING INSIGHT-REQUEST INSIGHT-RESULT.
+       MAIN-PARA.
+           MOVE "00" TO IS-STATUS
+           MOVE SPACES TO IS-MESSAGE
+           MOVE "N" TO IS-PUSHED-DOWN WS-LONG WS-CONNECTED WS-OPEN
+           PERFORM WRITE-SELECT
+           IF IS-STATUS = "00"
+               PERFORM WRITE-WHERE
+           END-IF
+           IF IS-STATUS = "00" AND WS-LONG = "Y"
+               MOVE "90" TO IS-STATUS
+               MOVE {too_long} TO IS-MESSAGE
+           END-IF
+           IF IS-STATUS = "00"
+               PERFORM READ-ROWS
+           END-IF
+           PERFORM FINISH
+           GOBACK.
+      *> SELECT <the request's fields, as the source's columns> FROM <the source's table>.
+       WRITE-SELECT.
+           MOVE SPACES TO WS-STMT
+           MOVE 1 TO WS-STMT-PTR
+{sql_select}           PERFORM VARYING WS-F FROM 1 BY 1 UNTIL WS-F > IR-FIELD-COUNT OR IS-STATUS NOT = "00"
+               MOVE IR-FIELD (WS-F) TO WS-NAME
+               PERFORM FIND-COLUMN
+               IF IS-STATUS = "00"
+                   IF WS-F > 1
+{sql_comma}                   END-IF
+{sql_column}               END-IF
+           END-PERFORM
+{sql_from}           CONTINUE.
+      *> The column a logical field reads, and whether it is text; 90 for a field the source does not have.
+       FIND-COLUMN.
+           MOVE "N" TO WS-TEXT
+           EVALUATE WS-NAME
+{columns}               WHEN OTHER
+                   MOVE "90" TO IS-STATUS
+                   MOVE SPACES TO IS-MESSAGE
+                   STRING {no_column} DELIMITED BY SIZE
+                       FUNCTION TRIM (WS-NAME) DELIMITED BY SIZE
+                       "." DELIMITED BY SIZE
+                       INTO IS-MESSAGE
+                   END-STRING
+           END-EVALUATE.
+      *> EQ and IN filters on text columns, as parameters; a LIMIT only when every filter was pushed.
+       WRITE-WHERE.
+           MOVE 0 TO WS-PARAMS WS-PUSHED
+           MOVE "N" TO WS-WHERE
+           PERFORM VARYING WS-F FROM 1 BY 1 UNTIL WS-F > IR-FILTER-COUNT OR IS-STATUS NOT = "00"
+               MOVE IR-F-FIELD (WS-F) TO WS-NAME
+               PERFORM FIND-COLUMN
+               IF IS-STATUS = "00" AND WS-TEXT = "Y"
+                  AND (IR-F-OP (WS-F) = "EQ" OR IR-F-OP (WS-F) = "IN")
+                   MOVE 0 TO WS-N
+                   INSPECT IR-F-VALUE (WS-F) TALLYING WS-N FOR ALL X"09"
+                   ADD 1 TO WS-N
+                   IF WS-PARAMS + WS-N NOT > {MAX_PARAMETERS}
+                       PERFORM PUSH-FILTER
+                   END-IF
+               END-IF
+           END-PERFORM
+           IF IS-STATUS = "00" AND WS-PUSHED = IR-FILTER-COUNT
+               MOVE "Y" TO IS-PUSHED-DOWN
+               IF IR-LIMIT > 0
+                   MOVE IR-LIMIT TO WS-LIMIT
+{sql_limit}               END-IF
+           END-IF.
+       PUSH-FILTER.
+           IF WS-WHERE = "N"
+{sql_where}               MOVE "Y" TO WS-WHERE
+           ELSE
+{sql_and}           END-IF
+{sql_in}           MOVE 1 TO WS-AT
+           PERFORM VARYING WS-V FROM 1 BY 1 UNTIL WS-V > WS-N
+               MOVE SPACES TO WS-ITEM
+               UNSTRING IR-F-VALUE (WS-F) DELIMITED BY X"09" INTO WS-ITEM WITH POINTER WS-AT
+               END-UNSTRING
+               ADD 1 TO WS-PARAMS
+               MOVE WS-ITEM TO SQLDA-VALUE (WS-PARAMS)
+               MOVE 0 TO SQLDA-IND (WS-PARAMS)
+               IF WS-V > 1
+{sql_next}               ELSE
+{sql_first}               END-IF
+           END-PERFORM
+{sql_close}           ADD 1 TO WS-PUSHED.
+      *> Connect, prepare, open with the parameters, and hand each row to the runner.
+       READ-ROWS.
+           PERFORM VARYING WS-V FROM 1 BY 1 UNTIL WS-V > {MAX_PARAMETERS}
+               SET SQLDA-DATA (WS-V) TO NULL
+               SET SQLDA-IND-PTR (WS-V) TO NULL
+           END-PERFORM
+           EXEC SQL CONNECT TO '{connection}' AS {alias} END-EXEC
+           IF SQLSTATE NOT = "00000"
+               PERFORM SQL-FAILED
+           ELSE
+               MOVE "Y" TO WS-CONNECTED
+               EXEC SQL PREPARE {statement} FROM :WS-STMT END-EXEC
+               IF SQLSTATE NOT = "00000"
+                   PERFORM SQL-FAILED
+               END-IF
+           END-IF
+           EXEC SQL DECLARE {cursor} CURSOR FOR {statement} END-EXEC
+           IF IS-STATUS = "00"
+               MOVE WS-PARAMS TO SQLDA-COUNT
+               EXEC SQL OPEN {cursor} USING DESCRIPTOR SQLDA END-EXEC
+               IF SQLSTATE NOT = "00000"
+                   PERFORM SQL-FAILED
+               ELSE
+                   MOVE "Y" TO WS-OPEN
+               END-IF
+           END-IF
+           IF IS-STATUS = "00"
+               MOVE IR-FIELD-COUNT TO SQLDA-COUNT
+               MOVE "N" TO WS-DONE
+               PERFORM UNTIL WS-DONE = "Y"
+                   EXEC SQL FETCH {cursor} USING DESCRIPTOR SQLDA END-EXEC
+                   EVALUATE SQLSTATE
+                       WHEN "00000"
+                           PERFORM HAND-ROW
+                       WHEN "02000"
+                           MOVE "Y" TO WS-DONE
+                       WHEN "01004"
+                           MOVE "90" TO IS-STATUS
+                           MOVE {value_too_long} TO IS-MESSAGE
+                       WHEN OTHER
+                           PERFORM SQL-FAILED
+                   END-EVALUATE
+                   IF IS-STATUS NOT = "00"
+                       MOVE "Y" TO WS-DONE
+                   END-IF
+               END-PERFORM
+           END-IF.
+      *> One row: its values separated by X"09", NULL as \N, a tab, line break, carriage return or backslash escaped.
+       HAND-ROW.
+           IF WS-ROW-USED > 0
+               MOVE SPACES TO WS-ROW (1:WS-ROW-USED)
+           END-IF
+           MOVE 1 TO WS-ROW-PTR
+           PERFORM VARYING WS-V FROM 1 BY 1 UNTIL WS-V > IR-FIELD-COUNT OR WS-LONG = "Y"
+               IF WS-V > 1
+{row_tab}               END-IF
+               IF SQLDA-IND (WS-V) < 0
+{row_null}               ELSE
+                   MOVE SQLDA-VALUE (WS-V) TO WS-VALUE
+      *> Its length without the field's trailing spaces (FUNCTION TRIM would take leading ones, tabs and line breaks too).
+                   MOVE FUNCTION REVERSE (WS-VALUE) TO WS-PIECE
+                   MOVE 0 TO WS-VALUE-LEN
+                   INSPECT WS-PIECE TALLYING WS-VALUE-LEN FOR LEADING SPACES
+                   COMPUTE WS-VALUE-LEN = 1024 - WS-VALUE-LEN
+                   MOVE 0 TO WS-SPECIAL
+                   INSPECT WS-VALUE TALLYING WS-SPECIAL FOR ALL X"09" ALL X"0A" ALL X"0D" ALL "\"
+                   IF WS-SPECIAL > 0
+                       PERFORM ESCAPE-VALUE
+                   ELSE
+                       IF WS-VALUE-LEN > 0
+{row_value}                       END-IF
+                   END-IF
+               END-IF
+           END-PERFORM
+           COMPUTE WS-ROW-USED = WS-ROW-PTR - 1
+           IF WS-LONG = "Y"
+               MOVE {ROW_WIDTH} TO WS-ROW-USED
+               MOVE "90" TO IS-STATUS
+               MOVE {row_too_long} TO IS-MESSAGE
+           ELSE
+               COBOL::"INSIGHT-ROW" ( IS-BATCH-HANDLE WS-ROW WS-ROW-STATUS )
+               IF WS-ROW-STATUS NOT = "00"
+                   MOVE "90" TO IS-STATUS
+                   MOVE {row_refused} TO IS-MESSAGE
+               END-IF
+           END-IF.
+       ESCAPE-VALUE.
+           MOVE 1 TO WS-AT
+           PERFORM UNTIL WS-AT > WS-VALUE-LEN OR WS-LONG = "Y"
+               MOVE SPACE TO WS-DELIM
+               MOVE 0 TO WS-PIECE-LEN
+               UNSTRING WS-VALUE (1:WS-VALUE-LEN) DELIMITED BY X"09" OR X"0A" OR X"0D" OR "\"
+                   INTO WS-PIECE DELIMITER IN WS-DELIM COUNT IN WS-PIECE-LEN
+                   WITH POINTER WS-AT
+               END-UNSTRING
+               IF WS-PIECE-LEN > 0
+{row_piece}               END-IF
+               EVALUATE WS-DELIM
+                   WHEN X"09"
+{row_t}                   WHEN X"0A"
+{row_n}                   WHEN X"0D"
+{row_r}                   WHEN "\"
+{row_backslash}               END-EVALUATE
+           END-PERFORM.
+      *> 90 in the source's words; the database's own message, which may name its tables, only to DISPLAY.
+       SQL-FAILED.
+           MOVE "90" TO IS-STATUS
+           MOVE SPACES TO IS-MESSAGE
+           STRING {failed} DELIMITED BY SIZE
+               SQLSTATE DELIMITED BY SIZE
+               ")." DELIMITED BY SIZE
+               INTO IS-MESSAGE
+           END-STRING
+           DISPLAY "DS-{name}: SQLSTATE " SQLSTATE " " FUNCTION TRIM (SQLCA-MESSAGE).
+      *> The cursor and the connection closed on every path.
+       FINISH.
+           IF WS-OPEN = "Y"
+               EXEC SQL CLOSE {cursor} END-EXEC
+               MOVE "N" TO WS-OPEN
+           END-IF
+           IF WS-CONNECTED = "Y"
+               EXEC SQL DISCONNECT {alias} END-EXEC
+               MOVE "N" TO WS-CONNECTED
+           END-IF.
+"#,
+        banner = banner(),
+        request = group("INSIGHT-REQUEST", REQUEST),
+        result = group("INSIGHT-RESULT", RESULT),
+        too_long = words(format!("The statement for the data source {name} is longer than {STATEMENT_WIDTH} characters; ask for fewer fields or values.")),
+        no_column = words(format!("The data source {name} has no field ")),
+        value_too_long = words(format!("A value of the data source {name} is longer than the 1024 characters a data program reads.")),
+        row_too_long = words(format!("A row of the data source {name} is longer than the {ROW_WIDTH} bytes a data program hands back; ask for fewer fields.")),
+        row_refused = words(format!("The Backend refused a row of the data source {name}: more rows than one call takes, or a handle that is not this call's.")),
+        failed = words(format!("The data source {name} could not be read (SQLSTATE ")),
+        sql_select = sql(11, &["\"SELECT \""]),
+        sql_comma = sql(23, &["\", \""]),
+        sql_column = sql(19, &["FUNCTION TRIM (WS-COLUMN)"]),
+        sql_from = sql(11, &["\" FROM \"", &literal(table)]),
+        sql_limit = sql(19, &["\" LIMIT \"", "FUNCTION TRIM (WS-LIMIT)"]),
+        sql_where = sql(15, &["\" WHERE \""]),
+        sql_and = sql(15, &["\" AND \""]),
+        sql_in = sql(11, &["FUNCTION TRIM (WS-COLUMN)", "\" IN (\""]),
+        sql_next = sql(19, &["\", ?\""]),
+        sql_first = sql(19, &["\"?\""]),
+        sql_close = sql(11, &["\")\""]),
+        row_tab = row(19, &["X\"09\""]),
+        row_null = row(19, &["\"\\N\""]),
+        row_value = row(27, &["WS-VALUE (1:WS-VALUE-LEN)"]),
+        row_piece = row(19, &["WS-PIECE (1:WS-PIECE-LEN)"]),
+        row_t = row(23, &["\"\\t\""]),
+        row_n = row(23, &["\"\\n\""]),
+        row_r = row(23, &["\"\\r\""]),
+        row_backslash = row(23, &["\"\\\\\""]),
+    ))
+}

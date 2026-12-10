@@ -1,0 +1,243 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+//
+// Licensed under the Apache License, Version 2.0.
+// See the LICENSE file in the project root for full license information.
+
+//! Spec 117 T17b (R1, R9): the generated data program of a SQL source, `DS-LEDGER-PG`, reads a SQLite ledger through the
+//! project's SQL Connection `LEDGER-PG` for the generated INSIGHT-SERVICE, with the same answers on the interpreter and
+//! on the Backend module.
+//!
+//! - The ledger holds a NULL revenue, a tab inside a channel's name and a backslash inside another: they reach the
+//!   answer as SQL and JSON say (T17a).
+//! - A text filter is pushed to the database as a parameter; a numeric filter stays with the runner, and then the LIMIT
+//!   stays there too: pushed alone, it would drop rows that match.
+//! - A field the data program does not know, and a table the database does not have, answer 90 in the data source's
+//!   words, never the database's table or column.
+//!
+//! In its own test binary: the SQL Connections are installed for the whole process.
+//!
+//! ```text
+//! cargo test -p cobolt-backend-runner --test insight_sql_source -- --nocapture
+//! ```
+#![cfg(feature = "sql")]
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use cobolt_backend_runner::payload::{self, Package};
+use cobolt_codegen::insights::{data_program_file, files, sql_data_program, ServiceSettings, SERVICE};
+use cobolt_insight::model::DataSource;
+use cobolt_insight::version::{make_writable, publish_snapshot, VersionInfo};
+use cobolt_program_package::backend::BackendContainer;
+use cobolt_server::backend::Backend;
+use cobolt_server::engine::{Engine, ExecOptions};
+use cobolt_server::exec::InterpreterEngine;
+use cobolt_server::testkit::backend_dir;
+use cobolt_wasm::{compile_backend, BackendProgram, Options};
+use serde_json::Value;
+
+const ID: &str = "sales-performance-2026";
+const FIX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../cobolt-insight/tests/fixtures/");
+
+/// The ledger's rows: `public.ledger` in the fixture, `ledger` in SQLite.
+const SETUP: &str = r#"
+IDENTIFICATION DIVISION.
+PROGRAM-ID. SETUP.
+DATA DIVISION.
+WORKING-STORAGE SECTION.
+    EXEC SQL INCLUDE SQLCA END-EXEC.
+01 WS-TABBED PIC X(12).
+LINKAGE SECTION.
+01 WS-STATE PIC X(5).
+PROCEDURE DIVISION RETURNING WS-STATE.
+MAIN-PARA.
+    STRING "Re" X"09" "tail" DELIMITED BY SIZE INTO WS-TABBED
+    EXEC SQL CONNECT TO 'LEDGER-PG' AS SETUP END-EXEC
+    EXEC SQL CREATE TABLE ledger (cust_id TEXT, period_month TEXT, period_quarter TEXT, channel TEXT,
+        revenue NUMERIC, cost NUMERIC, order_count INTEGER) END-EXEC
+    EXEC SQL INSERT INTO ledger VALUES ('C1', 'Mar', 'Q1', 'Web', 100.10, 50, 3) END-EXEC
+    EXEC SQL INSERT INTO ledger VALUES ('C2', 'Mar', 'Q1', :WS-TABBED, 200.20, 80, 5) END-EXEC
+    EXEC SQL INSERT INTO ledger VALUES ('C1', 'Apr', 'Q2', 'Web', 300.30, 100, 7) END-EXEC
+    EXEC SQL INSERT INTO ledger VALUES ('C3', 'May', 'Q2', 'Web', NULL, 10, 1) END-EXEC
+    EXEC SQL INSERT INTO ledger VALUES ('C2', 'Jan', 'Q1', 'Retail', 999.99, 400, 9) END-EXEC
+    EXEC SQL INSERT INTO ledger VALUES ('C4', 'Jun', 'Q2', 'Back\slash', 5, 1, 2) END-EXEC
+    EXEC SQL COMMIT END-EXEC
+    MOVE SQLSTATE TO WS-STATE
+    EXEC SQL DISCONNECT SETUP END-EXEC
+    GOBACK.
+"#;
+
+struct Project(PathBuf);
+impl Drop for Project {
+    fn drop(&mut self) {
+        make_writable(&self.0);
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The ledger's data source as the SQLite stand-in reads it: the fixture's, its table `ledger` (SQLite has no schema
+/// `public`).
+fn ledger_source() -> DataSource {
+    let mut ds = DataSource::from_toml(&std::fs::read_to_string(format!("{FIX}LEDGER-PG.cdsrc")).unwrap()).unwrap();
+    ds.table.from = Some("ledger".into());
+    ds
+}
+
+/// The sample insight, published as version 1 with that data source.
+fn project() -> Project {
+    let root = std::env::temp_dir().join(format!("prc-insight-sql-{}", std::process::id()));
+    if root.exists() {
+        make_writable(&root);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+    let read = |n: &str| std::fs::read(format!("{FIX}{n}")).unwrap();
+    let mut files = vec![("insight.cins".to_string(), read("sales-performance-2026.cins")), ("model.csem".to_string(), read("sales.csem"))];
+    files.push(("datasources/LEDGER-PG.cdsrc".to_string(), ledger_source().to_toml().into_bytes()));
+    for n in ["CUSTMAST.cdsrc", "TARGETS.cdsrc", "TICKETS.cdsrc"] {
+        files.push((format!("datasources/{n}"), read(n)));
+    }
+    let info = VersionInfo {
+        format: 1,
+        insight: ID.into(),
+        number: 1,
+        label: "v1".into(),
+        notes: String::new(),
+        author: "lee".into(),
+        time: "2026-12-09T12:00:00Z".into(),
+        draft_hash: "sha256:00".into(),
+        player: "2.1.0".into(),
+        contract: 2,
+    };
+    publish_snapshot(&root.join("insights").join(ID).join("versions"), &info, &files).unwrap();
+    Project(root)
+}
+
+/// Write the Build's `generated/insights/` with the data program generated from `ds`, and load the Backend.
+fn load(dir: &Path, root: &str, ds: &DataSource) -> Backend {
+    let settings = ServiceSettings { root: root.into(), sources: vec!["LEDGER-PG".into()], max_rows: 3, groups_claims: "cognito:groups".into() };
+    let folder = dir.join("generated").join("insights");
+    std::fs::create_dir_all(&folder).unwrap();
+    for (name, text) in files(&settings).unwrap() {
+        std::fs::write(folder.join(name), text).unwrap();
+    }
+    std::fs::write(folder.join(data_program_file(&ds.name)), sql_data_program(ds).unwrap()).unwrap();
+    Backend::load(dir).unwrap_or_else(|e| panic!("the Backend does not load: {e:#?}"))
+}
+
+/// The Backend the runner serves from the module, as a Build puts the programs in a copy of the runner.
+fn module_engine(source: &Backend) -> (Backend, Arc<dyn Engine>) {
+    let programs: Vec<_> = source.programs().collect();
+    let list: Vec<BackendProgram<'_>> = programs.iter().map(|p| BackendProgram { name: p.sig.name.clone(), program: p.program.as_ref().unwrap() }).collect();
+    let built = compile_backend(&list, &Options { native: true, ..Options::default() }).unwrap_or_else(|e| panic!("the generator refused the Backend: {e}"));
+    let container = BackendContainer {
+        state: "per-call".into(),
+        interface: source.interface.to_json().into_bytes(),
+        exports: serde_json::to_vec(&source.export_entries()).unwrap(),
+        history: b"[]".to_vec(),
+        slots: b"[]".to_vec(),
+        module: built.wasm,
+        name: "PowerTest".to_string(),
+    };
+    let loaded = payload::load(Package { container, code: None }, &cobolt_backend_runner::provided()).unwrap_or_else(|e| panic!("the runner refuses the Backend: {e:?}"));
+    (loaded.backend, loaded.engine.expect("the runner's engine"))
+}
+
+fn ask(engine: &dyn Engine, b: &Backend, sql: &str) -> Value {
+    let prog = b.program(SERVICE).expect("INSIGHT-SERVICE");
+    let mut opts = ExecOptions::plain(Arc::new(AtomicBool::new(false)), Duration::from_millis(5000));
+    opts.claims = [("regions", "*"), ("sub", "lee")].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<HashMap<_, _>>();
+    let query = serde_json::json!({
+        "IQ-CONTRACT": 2, "IQ-INSIGHT": ID, "IQ-VERSION": "1", "IQ-PAGE": "overview", "IQ-VISUAL": "v-donut",
+        "IQ-LANG": "SQL", "IQ-TEXT-LEN": sql.len(), "IQ-TEXT": sql,
+    });
+    let r = engine.execute(prog, &[query.to_string()], opts).unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+    serde_json::from_str(r.returning.as_deref().expect("the answer is RETURNING")).unwrap()
+}
+
+fn text(a: &Value, f: &str) -> String {
+    a[f].as_str().unwrap_or_default().trim_end().to_string()
+}
+
+struct Case {
+    name: &'static str,
+    sql: &'static str,
+    json: &'static str,
+}
+
+const CASES: &[Case] = &[
+    // Pushed down: the months, as parameters. A NULL revenue is left out of SUM; a tab and a backslash stay in their
+    // channels' names.
+    Case {
+        name: "the donut",
+        sql: "SELECT l.channel, SUM(l.revenue) AS revenue FROM ledger AS l WHERE l.month IN ('Mar', 'Apr', 'May', 'Jun') GROUP BY l.channel ORDER BY revenue DESC",
+        json: r#"{"columns":["channel","revenue"],"rows":[["Web",400.4],["Re\ttail",200.2],["Back\\slash",5]]}"#,
+    },
+    // A numeric filter stays with the runner, so the LIMIT the service adds (max_rows 3) must stay there too: pushed
+    // alone, the database would stop after the first three rows and Jan, the fifth, would be lost.
+    Case { name: "a numeric filter and the limit", sql: "SELECT l.month, l.orders FROM ledger AS l WHERE l.orders IN (5, 9)", json: r#"{"columns":["month","orders"],"rows":[["Mar",5],["Jan",9]]}"# },
+    // A text filter and the limit, both pushed.
+    Case { name: "a text filter and the limit", sql: "SELECT l.month, l.channel FROM ledger AS l WHERE l.channel = 'Web'", json: r#"{"columns":["month","channel"],"rows":[["Mar","Web"],["Apr","Web"],["May","Web"]]}"# },
+    // NULL answers null; an expression column (`revenue - cost`) is read as the source says.
+    Case { name: "a NULL and an expression", sql: "SELECT l.month, l.revenue, l.margin FROM ledger AS l WHERE l.month = 'May'", json: r#"{"columns":["month","revenue","margin"],"rows":[["May",null,null]]}"# },
+];
+
+#[test]
+fn a_generated_sql_data_program_answers_from_sqlite_on_both_engines() {
+    let started = Instant::now();
+    let p = project();
+    let root = p.0.to_string_lossy().into_owned();
+    let dir = backend_dir("insight-sql-source", "[contract]\nversion = \"1.0.0\"\n\n[[export]]\nprogram = \"SETUP\"\n", &[("setup.cbl", SETUP)]);
+    let db = dir.join("ledger.db");
+    std::fs::write(dir.join("sql-connections.toml"), format!("[[connection]]\nname = \"LEDGER-PG\"\nbackend = \"sqlite\"\npath = \"{}\"\ncreate-if-missing = true\n", db.display())).unwrap();
+    cobolt_runner::install_sql_connections_in(&dir, "PowerTest");
+
+    let backend = load(&dir, &root, &ledger_source());
+    let setup = InterpreterEngine
+        .execute(backend.program("SETUP").expect("SETUP"), &[], ExecOptions::plain(Arc::new(AtomicBool::new(false)), Duration::from_secs(5)))
+        .unwrap_or_else(|e| panic!("the ledger is not made: {e:?}"));
+    assert_eq!(setup.returning.as_deref().map(|s| s.trim_matches(|c| c == '"' || c == ' ')), Some("00000"), "the ledger is made: {setup:?}");
+
+    let (on_module, wasm_engine) = module_engine(&backend);
+    let mut took = [Duration::ZERO; 2];
+    for (k, (which, engine, b)) in [("interpreter", &InterpreterEngine as &dyn Engine, &backend), ("module", wasm_engine.as_ref(), &on_module)].into_iter().enumerate() {
+        for c in CASES {
+            let t = Instant::now();
+            let a = ask(engine, b, c.sql);
+            took[k] += t.elapsed();
+            assert_eq!((text(&a, "IA-STATUS").as_str(), text(&a, "IA-JSON").as_str()), ("00", c.json), "{which}, {}: {}", c.name, text(&a, "IA-MESSAGE"));
+        }
+    }
+
+    // A field the data program does not know (its .cdsrc has no `orders`), and a table the database does not have: 90,
+    // in the data source's words; neither the table nor the column of the database is named.
+    let mut no_orders = ledger_source();
+    no_orders.table.columns.retain(|c| c.name != "orders");
+    let mut no_table = ledger_source();
+    no_table.table.from = Some("ledger_gone".into());
+    for (ds, sql, message) in [
+        (no_orders, "SELECT l.month, l.orders FROM ledger AS l", "DS-LEDGER-PG answered 90: The data source LEDGER-PG has no field orders."),
+        (no_table, "SELECT l.month FROM ledger AS l", "DS-LEDGER-PG answered 90: The data source LEDGER-PG could not be read (SQLSTATE "),
+    ] {
+        let backend = load(&dir, &root, &ds);
+        let (on_module, wasm_engine) = module_engine(&backend);
+        for (which, engine, b) in [("interpreter", &InterpreterEngine as &dyn Engine, &backend), ("module", wasm_engine.as_ref(), &on_module)] {
+            let a = ask(engine, b, sql);
+            let said = text(&a, "IA-MESSAGE");
+            assert_eq!(text(&a, "IA-STATUS"), "90", "{which}, {sql}: {said}");
+            assert!(said.starts_with(message), "{which}, {sql}: {said}");
+            assert!(!said.contains("ledger_gone") && !said.contains("order_count"), "{which}: no physical name in {said}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    println!(
+        "T17b: DS-LEDGER-PG generated from its .cdsrc, over SQLite through the connection LEDGER-PG: {} calls on each engine equal to the expected answers (NULL, a tab and a backslash in values, a pushed text filter, a numeric filter and the LIMIT kept with the runner), per call {:?} on the interpreter and {:?} on the module; a field it does not know and a missing table answer 90 in the source's words ({} ms)",
+        CASES.len(),
+        took[0] / CASES.len() as u32,
+        took[1] / CASES.len() as u32,
+        started.elapsed().as_millis()
+    );
+}

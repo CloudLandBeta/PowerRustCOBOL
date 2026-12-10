@@ -193,8 +193,14 @@ fn settings(sources: &[&str]) -> ServiceSettings {
     ServiceSettings { root: ".".into(), sources: sources.iter().map(|s| s.to_string()).collect(), max_rows: 50_000, groups_claims: "cognito:groups".into() }
 }
 
+/// Parse (with COPY and `EXEC SQL INCLUDE` expanded, as the Backend loads a program) and check.
 fn check_clean(src: &str) -> Result<(), Vec<String>> {
-    let parsed = cobolt_parser::parse(cobolt_lexer::tokenize(src, cobolt_lexer::SourceFormat::Free));
+    let tokens = match cobolt_lexer::preprocess_program(src, std::path::Path::new("generated/insights/x.cbl"), cobolt_lexer::SourceFormat::Free) {
+        Some(exp) if exp.errors.is_empty() => cobolt_lexer::tokenize_expansion(&exp),
+        Some(exp) => return Err(exp.errors.iter().map(|e| format!("copybook: {e}")).collect()),
+        None => cobolt_lexer::tokenize(src, cobolt_lexer::SourceFormat::Free),
+    };
+    let parsed = cobolt_parser::parse(tokens);
     let mut errors: Vec<String> = parsed.diagnostics.iter().filter(|d| d.is_error()).map(|d| format!("line {}: {}", d.span.line, d.message)).collect();
     if let Some(program) = parsed.program {
         errors.extend(cobolt_semantic::analyze(&program).errors().map(|d| d.message.clone()));
@@ -257,4 +263,65 @@ fn insights_service_files_and_export() {
     let lines: Vec<&str> = exports.lines().filter(|l| !l.starts_with('#') && !l.is_empty()).collect();
     assert_eq!(lines, ["[[export]]", "program = \"INSIGHT-SERVICE\"", "directions = [\"in\"]"]);
     assert!(exports.lines().any(|l| l.starts_with('#') && l.contains(cobolt_codegen::remote_controls::GENERATED_MARK)), "{exports}");
+}
+
+/// T17b: the data program of a SQL source parses and checks clean, connects by the connection's name, and holds the
+/// source's physical names in its column map and its FROM only: never in a message, never a credential.
+#[test]
+fn insights_sql_data_program_parses_checks_and_keeps_physical_names_to_its_sql() {
+    use cobolt_codegen::insights::{data_program_file, sql_data_program};
+    use cobolt_insight::model::DataSource;
+    let ds = DataSource::from_toml(include_str!("../../cobolt-insight/tests/fixtures/LEDGER-PG.cdsrc")).unwrap();
+    let text = sql_data_program(&ds).unwrap();
+    check_clean(&text).unwrap_or_else(|e| panic!("{e:?}\n{text}"));
+    assert_eq!(text, sql_data_program(&ds).unwrap(), "the same bytes on every call");
+    assert_eq!(data_program_file(&ds.name), "ds-ledger-pg.cbl");
+    assert!(text.starts_with(&format!("      *> {:-<1}", "─").replace('-', "")) || text.contains(GENERATED_MARK), "the banner");
+    assert!(text.contains("PROGRAM-ID. DS-LEDGER-PG."));
+    assert!(text.contains("EXEC SQL CONNECT TO 'LEDGER-PG' AS DS_LEDGER_PG END-EXEC"), "{text}");
+    assert!(text.contains("EXEC SQL DISCONNECT DS_LEDGER_PG END-EXEC"));
+    // Each physical name on one line: the column map's MOVE, or the FROM.
+    for (physical, at) in [("public.ledger", "\"public.ledger\""), ("period_month", "MOVE \"period_month\" TO WS-COLUMN"), ("revenue - cost", "MOVE \"revenue - cost\" TO WS-COLUMN"), ("order_count", "MOVE \"order_count\" TO WS-COLUMN")] {
+        let lines: Vec<&str> = text.lines().filter(|l| l.contains(physical)).collect();
+        assert_eq!(lines.len(), 1, "{physical}: {lines:?}");
+        assert!(lines[0].contains(at) && !lines[0].contains("IS-MESSAGE"), "{physical}: {}", lines[0]);
+    }
+    // Only text columns are pushed down.
+    let marks: Vec<(String, String)> = ds.table.columns.iter().map(|c| (c.name.clone(), text.split(&format!("WHEN \"{}\"\n", c.name)).nth(1).unwrap().lines().nth(1).unwrap().trim().to_string())).collect();
+    for (name, mark) in marks {
+        let text_column = matches!(name.as_str(), "cust_id" | "month" | "quarter" | "channel");
+        assert_eq!(mark, format!("MOVE \"{}\" TO WS-TEXT", if text_column { "Y" } else { "N" }), "{name}");
+    }
+    let lower = text.to_ascii_lowercase();
+    for word in ["password", "secret", "using :"] {
+        assert!(!lower.contains(word), "no credential: {word}");
+    }
+    let connects: Vec<&str> = text.lines().filter(|l| l.contains("EXEC SQL") && l.contains("CONNECT")).collect();
+    assert_eq!(connects.len(), 2, "CONNECT and DISCONNECT only: {connects:?}");
+    assert!(connects.iter().all(|l| !l.contains(" USER ")), "the connection's user comes from the connection, never the program");
+}
+
+/// T17b: refused, naming why: a source that is not SQL, a connection named like a path, and physical text that cannot
+/// be one line of a program.
+#[test]
+fn insights_sql_data_program_refuses_what_it_cannot_write() {
+    use cobolt_codegen::insights::sql_data_program;
+    use cobolt_insight::model::DataSource;
+    let ds = DataSource::from_toml(include_str!("../../cobolt-insight/tests/fixtures/LEDGER-PG.cdsrc")).unwrap();
+    let mut indexed = DataSource::from_toml(include_str!("../../cobolt-insight/tests/fixtures/CUSTMAST.cdsrc")).unwrap();
+    indexed.name = "CUSTMAST".into();
+    assert_eq!(sql_data_program(&indexed).unwrap_err(), "the data source CUSTMAST is not a SQL source");
+    let mut path = ds.clone();
+    path.connection = Some("data/ledger.db".into());
+    assert!(sql_data_program(&path).unwrap_err().contains("names the SQL Connection “data/ledger.db”"));
+    let mut quote = ds.clone();
+    quote.connection = Some("LEDGER' AS X".into());
+    assert!(sql_data_program(&quote).is_err());
+    let mut two_lines = ds.clone();
+    two_lines.table.columns[1].from = Some("period_month\n-- x".into());
+    assert!(sql_data_program(&two_lines).unwrap_err().starts_with("the column month of the data source LEDGER-PG reads"));
+    // A quote in an expression is doubled in its literal, and still checks clean.
+    let mut quoted = ds.clone();
+    quoted.table.columns[1].from = Some("CASE WHEN period_month = 'Q\"1' THEN 1 END".into());
+    check_clean(&sql_data_program(&quoted).unwrap()).unwrap();
 }
