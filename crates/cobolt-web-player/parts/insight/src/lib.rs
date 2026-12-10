@@ -61,38 +61,29 @@ impl Player {
     pub fn skeleton(&self, page: &str, ff: FormFactor) -> Result<Value, String> {
         let page = self.doc.page(page).map_err(|e| e.message)?;
         let placed = cards(page, ff);
-        // The canvas color behind the cards (its animations and images are M11's).
+        // No style attribute (the host's CSP is `style-src 'self'`): the host places each card and colors the
+        // page and the cards from `cards`, `canvas` and `columns` through the CSSOM.
         let theme = &self.doc.insight.theme;
-        let canvas = theme.canvas.color.as_ref().map_or(String::new(), |c| format!(";background:{c}"));
-        let mut html = format!(
-            "<div class=\"pr-insight-page\" data-page=\"{}\" data-form-factor=\"{}\" style=\"--pr-insight-columns:{}{canvas}\">",
-            escape(&page.id),
-            ff.name(),
-            ff.columns()
-        );
+        let mut html = format!("<div class=\"pr-insight-page\" data-page=\"{}\" data-form-factor=\"{}\">", escape(&page.id), ff.name());
         let mut list = Vec::new();
         for c in &placed {
             let v = c.visual;
-            let colors = visuals::Paint::of(theme, v);
+            let colors = visuals::Paint::of(theme, v).colors();
             let kind = serde_json::to_value(v.kind).ok().and_then(|k| k.as_str().map(str::to_string)).unwrap_or_default();
             html.push_str(&format!(
-                "<section class=\"pr-insight-card\" data-visual=\"{id}\" data-kind=\"{kind}\" style=\"grid-column:{} / span {};grid-row:{} / span {};background:{card};color:{ink}\"><h3 class=\"pr-insight-title\">{title}</h3><div class=\"pr-insight-body\"></div></section>",
-                c.cell.x + 1,
-                c.cell.w,
-                c.cell.y + 1,
-                c.cell.h,
+                "<section class=\"pr-insight-card\" data-visual=\"{id}\" data-kind=\"{kind}\"><h3 class=\"pr-insight-title\">{title}</h3><div class=\"pr-insight-body\"></div></section>",
                 id = escape(&v.id),
                 title = escape(&v.title),
-                card = colors.card_hex(),
-                ink = colors.ink_hex(),
             ));
             list.push(json!({
                 "visual": v.id, "kind": kind, "title": v.title,
                 "x": c.cell.x, "y": c.cell.y, "w": c.cell.w, "h": c.cell.h, "flowed": c.flowed,
+                "colors": colors,
             }));
         }
         html.push_str("</div>");
-        Ok(json!({ "page": page.id, "formFactor": ff.name(), "columns": ff.columns(), "cards": list, "html": html }))
+        let canvas = theme.canvas.color.as_ref().map(|c| c.to_string());
+        Ok(json!({ "page": page.id, "formFactor": ff.name(), "columns": ff.columns(), "canvas": canvas, "cards": list, "html": html }))
     }
 
     /// What each visual of page `page` sends against `version` (`draft` or a version number): the
@@ -320,7 +311,7 @@ pub fn draw(arg: &str) -> Result<String, JsError> {
     let run = || -> Result<String, String> {
         let req = DrawRequest::from_json(&argument(arg)?)?;
         let drawn = with_open(|p| p.draw(&req))?;
-        Ok(json!({ "markup": drawn.markup, "nodes": drawn.nodes }).to_string())
+        Ok(json!({ "markup": drawn.markup, "nodes": drawn.nodes, "colors": drawn.colors }).to_string())
     };
     run().map_err(|e| JsError::new(&e))
 }

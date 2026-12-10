@@ -25,41 +25,24 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
         return Err("Choose the table's columns.".into());
     }
     let cols: Vec<(usize, String, bool)> = slots.iter().map(|(n, m)| Ok((column(a, n)?, cx.label(n), *m))).collect::<Result<_, String>>()?;
-    let p = cx.paint;
     let key = v.dim.as_deref().map(|n| column(a, n)).transpose()?;
 
-    let mut out = format!(
-        "<table class=\"pr-iv pr-iv-table\" aria-label=\"{}\" style=\"color:{};border-collapse:collapse;width:100%;font-size:12px\"><thead><tr>",
-        esc(&v.title),
-        rgb(p.ink)
-    );
+    // No style attribute: the host's strict CSP (`style-src 'self'`) would drop it. `insight.css` styles the
+    // classes with the card's colors, which the host sets as `--pr-iv-ink`, `--pr-iv-muted` and `--pr-iv-rule`.
+    let mut out = format!("<table class=\"pr-iv pr-iv-table\" aria-label=\"{}\"><thead><tr>", esc(&v.title));
     for (_, name, measure) in &cols {
-        let _ = write!(
-            out,
-            "<th scope=\"col\" style=\"color:{};text-align:{};font-weight:600;padding:4px 8px;border-bottom:1px solid {}\">{}</th>",
-            rgb(p.muted),
-            if *measure { "right" } else { "left" },
-            rgb(p.rule),
-            esc(name)
-        );
+        let _ = write!(out, "<th scope=\"col\"{}>{}</th>", if *measure { " class=\"pr-iv-num\"" } else { "" }, esc(name));
     }
     out.push_str("</tr></thead><tbody>");
     for row in &a.rows {
         let k = key.map(|i| text(&row[i])).unwrap_or_default();
         // A dimmed row keeps its text readable: the muted tone, not a fade.
-        let (class, style) = if key.is_some() && cx.dimmed(&k) { ("pr-iv-mark pr-iv-dim", format!(" style=\"color:{}\"", rgb(p.muted))) } else { ("pr-iv-mark", String::new()) };
-        let _ = write!(out, "<tr class=\"{class}\" data-key=\"{}\"{style}>", esc(&k));
+        let class = if key.is_some() && cx.dimmed(&k) { "pr-iv-mark pr-iv-dim" } else { "pr-iv-mark" };
+        let _ = write!(out, "<tr class=\"{class}\" data-key=\"{}\">", esc(&k));
         for (i, _, measure) in &cols {
             let cell = &row[*i];
             let shown = if *measure { number(cell).map_or_else(|| "—".to_string(), full) } else { text(cell) };
-            let _ = write!(
-                out,
-                "<td style=\"text-align:{};padding:4px 8px;border-bottom:1px solid {}{}\">{}</td>",
-                if *measure { "right" } else { "left" },
-                rgb(p.rule),
-                if *measure { ";font-variant-numeric:tabular-nums" } else { "" },
-                esc(&shown)
-            );
+            let _ = write!(out, "<td{}>{}</td>", if *measure { " class=\"pr-iv-num\"" } else { "" }, esc(&shown));
         }
         out.push_str("</tr>");
     }

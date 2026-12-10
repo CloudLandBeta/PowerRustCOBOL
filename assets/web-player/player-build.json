@@ -37,9 +37,9 @@
       "sha256": "24ea99e7e2ed8da1cdd91c70a00ed9c7a064f56d4fa7ac5e18d8dd6baa795ee8"
     },
     {
-      "bytes": 438040,
+      "bytes": 438029,
       "path": "parts/insight/insight_bg.wasm",
-      "sha256": "e4f996af1fbab815b1f7a83d66a8a7d770ee4f434f5c12f24e873aedf76ec504"
+      "sha256": "f16e652eb5d1baadf71225859ecd57c2cd6fd5ade9cda3d6a3c31df646b9fdf9"
     },
     {
       "bytes": 7985,
@@ -162,11 +162,11 @@
       "opt_level": "s"
     },
     {
-      "after_bindgen_bytes": 487593,
-      "after_wasm_opt_bytes": 438040,
-      "cargo_output_bytes": 540657,
+      "after_bindgen_bytes": 487758,
+      "after_wasm_opt_bytes": 438029,
+      "cargo_output_bytes": 540873,
       "glue_js_bytes": 17091,
-      "gzip_bytes": 181527,
+      "gzip_bytes": 181390,
       "name": "insight",
       "opt_level": "s"
     }
@@ -179,7 +179,7 @@
     "strip": true,
     "wasm_opt": "-Os"
   },
-  "source_hash": "bdc807fe6a2684e9266b53dd04d178a941174017029dd372c3ac8c1166082c19",
+  "source_hash": "ffa81b64eeaedd8811058e40ba814d31a86229687aebffffdb25f47be17e293c",
   "tools": {
     "nightly": "nightly-2026-10-22",
     "rustc_nightly": "rustc 1.101.0-nightly (1a2c4797e 2026-10-21)",

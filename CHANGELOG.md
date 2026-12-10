@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.133 — 2026-12-10
+
+**Feature (spec 117, T25): the Visual Insights bundle.** **Why:** a published insight needs one self-contained, verifiable package that every host runs the same way. **What changed:**
+- **A bundle per version:** the page (`index.html`, `index.js`, `insight.css`), the insight part (`insight.js`, `insight.wasm`), the frozen definition (`insight.json`) and `manifest.json`. The manifest records the version, the player and contracts it needs, and every file's SHA-256.
+- **The page is a working dashboard.** It lays the insight out for the window, asks each visual's data through the application showing it, and animates the answers. Clicks, Shift-clicks and drags cross-filter, with chips that clear and a toast that counts the updated visuals.
+- **Strict by default.** The page runs under the player's strict Content Security Policy, with no inline script or style. It never opens a connection or holds a token.
+- **Nothing private leaves the backend.** Building refuses a bundle that contains a secret, or any physical name from a data source (a connection, a file path, a table or column name), and says which file and which source.
+- **A host can check a bundle before running it:** every file is present with its recorded hash, and nothing extra is there.
+
 ## 2.1.132 — 2026-12-10
 
 **Feature (spec 117, T24): cross-filtering, brushing and slicers in Visual Insights.** **Why:** a dashboard answers the next question when clicking one chart narrows the others. **What changed:**

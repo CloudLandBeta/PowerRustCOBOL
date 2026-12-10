@@ -23,6 +23,9 @@ cobolt-forms = { path = "../cobolt-forms", default-features = false }
 # The secret scan (WASM-013 R7), its own crate since spec 117 T5 so that Visual Insights shares it;
 # re-exported as `cobolt_web_bundle::secrets`.
 cobolt-secret-scan = { path = "../cobolt-secret-scan" }
+# Visual Insights bundles (spec 117 T25): the frozen document, its data sources' physical names
+# for the A9 scan, and the contract versions the manifest pins.
+cobolt-insight = { path = "../cobolt-insight" }
 serde        = { workspace = true }
 serde_json   = { workspace = true }
 sha2         = { workspace = true }

@@ -1,0 +1,428 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+//
+// Licensed under the Apache License, Version 2.0.
+// See the LICENSE file in the project root for full license information.
+
+//! The page of a Visual Insights bundle (spec 117 §5.1, T25): `index.html`, `insight.css` and
+//! `index.js`, written by Rust at every publish and never kept as hand-edited files (WASM-002 Q6, as
+//! the host page of a Web Build). Each starts with the generated-code banner and carries no timestamp,
+//! so the same input gives the same bytes. `{{TITLE}}`, `{{CSS_SRI}}` and `{{JS_SRI}}` in the page are
+//! filled by [`super::assemble_insight_bundle`].
+
+use crate::hostpage::{BANNER_CSS, BANNER_HTML, BANNER_JS};
+
+/// `index.html`: the doctype, the banner, then the page.
+pub fn index_html() -> String {
+    let body = r###"<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- A Visual Insights bundle's page (spec 117 §5.1). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<title>{{TITLE}}</title>
+<link rel="stylesheet" href="insight.css" integrity="{{CSS_SRI}}">
+<script type="module" src="index.js" integrity="{{JS_SRI}}"></script>
+</head>
+<body>
+<main id="pr-insight" class="pr-insight">
+  <nav class="pr-insight-tabs" aria-label="Pages" hidden></nav>
+  <div class="pr-insight-filters" aria-label="Filters"></div>
+  <p class="pr-insight-notice" hidden></p>
+  <div class="pr-insight-pages"></div>
+  <div class="pr-insight-toast" role="status" aria-live="polite"></div>
+</main>
+<noscript>This insight needs JavaScript and WebAssembly.</noscript>
+</body>
+</html>
+"###;
+    format!("<!DOCTYPE html>\n{BANNER_HTML}{body}")
+}
+
+/// `insight.css`.
+pub fn insight_css() -> String {
+    let mut s = String::from(BANNER_CSS);
+    s.push_str(
+        r###"/* SPDX-License-Identifier: Apache-2.0 */
+/* A Visual Insights bundle's stylesheet (spec 117 §5.1).
+   The part's markup carries classes, never style attributes (the page's CSP is style-src 'self'): the
+   page sets each card's place and colors through the CSSOM, as --pr-insight-columns, --pr-iv-card,
+   --pr-iv-ink, --pr-iv-muted and --pr-iv-rule. */
+
+.pr-insight {
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+  margin: 0;
+  padding: 12px;
+  box-sizing: border-box;
+  min-height: 100vh;
+}
+body { margin: 0; }
+
+.pr-insight-tabs { display: flex; gap: 4px; margin-bottom: 8px; flex-wrap: wrap; }
+.pr-insight-tabs button {
+  font: inherit; border: 1px solid transparent; border-radius: 6px; padding: 4px 12px;
+  background: transparent; color: inherit; cursor: pointer;
+}
+.pr-insight-tabs button[aria-current="page"] { border-color: currentColor; font-weight: 600; }
+
+.pr-insight-filters { display: flex; gap: 6px; flex-wrap: wrap; min-height: 0; margin-bottom: 8px; }
+.pr-insight-filters:empty { display: none; }
+.pr-insight-chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px 2px 10px; border-radius: 999px;
+  background: #1f2328; color: #f6f8fa; font-size: 12px;
+}
+.pr-insight-chip button {
+  font: inherit; border: 0; border-radius: 999px; width: 20px; height: 20px; cursor: pointer;
+  background: transparent; color: inherit;
+}
+.pr-insight-chip button:focus-visible { outline: 2px solid #f6f8fa; }
+
+.pr-insight-notice { padding: 8px 12px; border-radius: 6px; background: #fff8c5; color: #1f2328; }
+
+.pr-insight-page {
+  display: grid;
+  grid-template-columns: repeat(var(--pr-insight-columns, 12), minmax(0, 1fr));
+  grid-auto-rows: 64px;
+  gap: 12px;
+  padding: 4px;
+  border-radius: 10px;
+}
+
+.pr-insight-card {
+  --pr-iv-card: #ffffff; --pr-iv-ink: #1f2328; --pr-iv-muted: #74777a; --pr-iv-rule: #d2d3d4;
+  background: var(--pr-iv-card);
+  color: var(--pr-iv-ink);
+  border-radius: 10px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.pr-insight-title { font-size: 13px; font-weight: 600; margin: 0; padding: 10px 12px 0; }
+.pr-insight-body { flex: 1; min-height: 0; padding: 6px 8px 8px; position: relative; overflow: auto; }
+.pr-insight-body > svg { display: block; }
+.pr-insight-message { color: var(--pr-iv-muted); font-size: 12px; padding: 8px 4px; margin: 0; }
+.pr-insight-busy::after {
+  content: ""; position: absolute; inset: 0; background: var(--pr-iv-card); opacity: 0.4; pointer-events: none;
+}
+
+/* Marks: a pointer on what can be selected; dimmed marks fade (their text keeps its tone, T23). */
+.pr-insight-body [data-key] { cursor: pointer; }
+/* Text on a chart lets the pointer through to the mark under it: a slice's share, a bar's value. */
+.pr-insight-body svg text { pointer-events: none; }
+.pr-iv-mark { transition: opacity 0.2s ease-out; }
+
+/* The table visual. */
+.pr-iv-table { width: 100%; border-collapse: collapse; font-size: 12px; color: var(--pr-iv-ink); }
+.pr-iv-table th { color: var(--pr-iv-muted); font-weight: 600; text-align: left; }
+.pr-iv-table th, .pr-iv-table td { padding: 4px 8px; border-bottom: 1px solid var(--pr-iv-rule); }
+.pr-iv-table .pr-iv-num { text-align: right; font-variant-numeric: tabular-nums; }
+.pr-iv-table tr.pr-iv-dim { color: var(--pr-iv-muted); }
+
+.pr-insight-toast {
+  position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+  background: #1f2328; color: #f6f8fa; border-radius: 6px; padding: 6px 14px; font-size: 12px;
+  opacity: 0; transition: opacity 0.2s ease-out; pointer-events: none;
+}
+.pr-insight-toast.pr-shown { opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pr-iv-mark, .pr-insight-toast { transition: none; }
+}
+"###,
+    );
+    s
+}
+
+/// `index.js`: the page's script.
+pub fn index_js() -> String {
+    let mut s = String::from(BANNER_JS);
+    s.push_str(
+        r###"// SPDX-License-Identifier: Apache-2.0
+// A Visual Insights bundle's page (spec 117 §5.1, T25).
+//
+// It runs the insight part (`insight.js` + `insight.wasm`) over the frozen document (`insight.json`):
+// it lays out the page for the window's width, asks each visual's data, draws it, and turns clicks,
+// Shift-clicks, drags and chip buttons into the part's gestures (§7.5).
+//
+// The page never opens a connection and never holds a token. Data is asked through the application
+// that shows the insight, which sets, before this script runs:
+//
+//   globalThis.prInsightHost = { call(frame) }  // frame: a remote-call frame's JSON text;
+//                                                // answers a Promise of the RETURNING group's JSON text
+//
+// (the desktop web view injects it; a deployed page's player provides it). Without one the page is
+// laid out and says where to open it.
+
+import init, * as part from './insight.js';
+
+const root = document.getElementById('pr-insight');
+const pages = root.querySelector('.pr-insight-pages');
+const tabs = root.querySelector('.pr-insight-tabs');
+const filters = root.querySelector('.pr-insight-filters');
+const notice = root.querySelector('.pr-insight-notice');
+const toastEl = root.querySelector('.pr-insight-toast');
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const host = globalThis.prInsightHost;
+
+const DURATION_MS = 600;
+
+const state = {
+  page: '',
+  version: 'draft',
+  answers: new Map(), // visual id → its last answer
+  running: new Map(), // visual id → its animation's token
+  brushing: null,
+  suppressClick: false,
+};
+
+const call = (fn, arg) => JSON.parse(part[fn](JSON.stringify(arg)));
+
+function cardOf(visual) {
+  return pages.querySelector(`.pr-insight-card[data-visual="${CSS.escape(visual)}"]`);
+}
+
+function message(visual, text) {
+  const card = cardOf(visual);
+  if (!card) return;
+  const body = card.querySelector('.pr-insight-body');
+  body.classList.remove('pr-insight-busy');
+  body.replaceChildren();
+  const p = document.createElement('p');
+  p.className = 'pr-insight-message';
+  p.textContent = text;
+  body.append(p);
+}
+
+function setColors(el, c) {
+  if (!c) return;
+  el.style.setProperty('--pr-iv-card', c.card);
+  el.style.setProperty('--pr-iv-ink', c.ink);
+  el.style.setProperty('--pr-iv-muted', c.muted);
+  el.style.setProperty('--pr-iv-rule', c.rule);
+}
+
+// ── layout ────────────────────────────────────────────────────────────────────
+
+function layout() {
+  const sk = call('skeleton', { page: state.page, width: Math.round(innerWidth) });
+  pages.innerHTML = sk.html; // the part's markup: every text in it is escaped
+  const page = pages.firstElementChild;
+  page.style.setProperty('--pr-insight-columns', String(sk.columns));
+  if (sk.canvas) page.style.background = sk.canvas;
+  for (const c of sk.cards) {
+    const card = cardOf(c.visual);
+    if (!card) continue;
+    card.style.gridColumn = `${c.x + 1} / span ${c.w}`;
+    card.style.gridRow = `${c.y + 1} / span ${c.h}`;
+    setColors(card, c.colors);
+  }
+  for (const [visual, answer] of state.answers) draw(visual, answer, 1, null);
+}
+
+// ── drawing ───────────────────────────────────────────────────────────────────
+
+function draw(visual, answer, t, previous) {
+  const card = cardOf(visual);
+  if (!card) return;
+  const body = card.querySelector('.pr-insight-body');
+  const r = body.getBoundingClientRect();
+  try {
+    const out = call('draw', {
+      page: state.page, visual, answer,
+      width: Math.max(40, Math.floor(r.width - 16)), height: Math.max(40, Math.floor(r.height - 14)),
+      t, previous, reduceMotion: reduceMotion.matches,
+    });
+    body.innerHTML = out.markup; // the part's markup: every text in it is escaped
+    body.classList.remove('pr-insight-busy');
+    setColors(card, out.colors);
+  } catch (e) {
+    message(visual, String((e && e.message) || e));
+  }
+}
+
+function animate(visual, answer, previous) {
+  const token = {};
+  state.running.set(visual, token);
+  if (reduceMotion.matches) {
+    draw(visual, answer, 1, null);
+    return;
+  }
+  const start = performance.now();
+  const frame = (now) => {
+    if (state.running.get(visual) !== token) return; // a newer answer took over
+    const t = Math.min(1, (now - start) / DURATION_MS);
+    draw(visual, answer, t, previous);
+    if (t < 1) requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+// ── asking ────────────────────────────────────────────────────────────────────
+
+async function ask(request) {
+  const { visual } = request;
+  if (request.error) {
+    message(visual, request.error);
+    return;
+  }
+  const body = cardOf(visual)?.querySelector('.pr-insight-body');
+  body?.classList.add('pr-insight-busy');
+  const page = state.page;
+  try {
+    const returning = await host.call(request.frame);
+    if (page !== state.page) return; // the viewer moved on
+    const answer = JSON.parse(part.answer(returning));
+    if (answer.status === '90') {
+      message(visual, answer.message || 'The data could not be read.');
+      return;
+    }
+    if (answer.status === '20') {
+      state.answers.delete(visual);
+      message(visual, 'No data for these filters.');
+      return;
+    }
+    const previous = state.answers.get(visual) || null;
+    state.answers.set(visual, answer);
+    animate(visual, answer, previous);
+  } catch (e) {
+    if (page === state.page) message(visual, String((e && e.message) || e));
+  }
+}
+
+async function show(page) {
+  state.page = page;
+  state.answers.clear();
+  state.running.clear();
+  renderChips([]);
+  for (const b of tabs.querySelectorAll('button')) b.setAttribute('aria-current', b.dataset.page === page ? 'page' : 'false');
+  layout();
+  if (!host || typeof host.call !== 'function') {
+    notice.textContent = 'This insight reaches its data through the application that shows it: open it there.';
+    notice.hidden = false;
+    return;
+  }
+  await Promise.all(call('requests', { page, version: state.version }).map(ask));
+}
+
+// ── gestures (§7.5) ───────────────────────────────────────────────────────────
+
+function renderChips(chips) {
+  filters.replaceChildren();
+  for (const chip of chips) {
+    const el = document.createElement('span');
+    el.className = 'pr-insight-chip';
+    el.title = chip.tip || '';
+    el.append(chip.text);
+    const clear = document.createElement('button');
+    clear.type = 'button';
+    clear.textContent = '×';
+    clear.setAttribute('aria-label', `Clear ${chip.text}`);
+    clear.addEventListener('click', () => gesture('clear', { what: chip.kind === 'selection' ? 'selection' : chip.field }));
+    el.append(clear);
+    filters.append(el);
+  }
+}
+
+let toastTimer = 0;
+function toast(text) {
+  if (!text) return;
+  toastEl.textContent = text;
+  toastEl.classList.add('pr-shown');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('pr-shown'), 2500);
+}
+
+function gesture(kind, arg) {
+  let out;
+  try {
+    out = call(kind, { page: state.page, version: state.version, ...arg });
+  } catch (e) {
+    toast(String((e && e.message) || e));
+    return;
+  }
+  renderChips(out.chips);
+  toast(out.toast);
+  const asked = new Set(out.requests.map((r) => r.visual));
+  // The others keep their data; their highlight may have changed (the selecting visual, the one before).
+  for (const [visual, answer] of state.answers) if (!asked.has(visual)) draw(visual, answer, 1, null);
+  if (host && typeof host.call === 'function') out.requests.forEach(ask);
+}
+
+pages.addEventListener('click', (e) => {
+  if (state.suppressClick) {
+    state.suppressClick = false;
+    return;
+  }
+  const mark = e.target.closest('.pr-insight-body [data-key]');
+  const card = e.target.closest('.pr-insight-card');
+  if (!mark || !card) return;
+  gesture('select', { visual: card.dataset.visual, value: mark.dataset.key, add: e.shiftKey });
+});
+
+// Brushing: a drag across a line or area chart selects the period between the points nearest its ends.
+pages.addEventListener('pointerdown', (e) => {
+  const card = e.target.closest('.pr-insight-card[data-kind="line"], .pr-insight-card[data-kind="area"]');
+  if (!card || e.button !== 0) return;
+  state.brushing = { visual: card.dataset.visual, x: e.clientX };
+});
+
+addEventListener('pointerup', (e) => {
+  const b = state.brushing;
+  state.brushing = null;
+  if (!b || Math.abs(e.clientX - b.x) < 8) return;
+  const card = cardOf(b.visual);
+  const answer = state.answers.get(b.visual);
+  if (!card || !answer) return;
+  const marks = [...card.querySelectorAll('.pr-insight-body circle[data-key]')].map((m) => {
+    const r = m.getBoundingClientRect();
+    return { key: m.dataset.key, x: r.left + r.width / 2 };
+  });
+  if (marks.length === 0) return;
+  const nearest = (x) => marks.reduce((best, m) => (Math.abs(m.x - x) < Math.abs(best.x - x) ? m : best)).key;
+  state.suppressClick = true;
+  gesture('brush', { visual: b.visual, from: nearest(b.x), to: nearest(e.clientX), answer });
+});
+
+// ── start ─────────────────────────────────────────────────────────────────────
+
+let resizeTimer = 0;
+addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(layout, 150);
+});
+
+async function start() {
+  const [manifest, doc] = await Promise.all([
+    fetch('manifest.json').then((r) => r.json()),
+    fetch('insight.json').then((r) => r.text()),
+  ]);
+  await init({ module_or_path: new URL('insight.wasm', import.meta.url) });
+  const summary = JSON.parse(part.open(doc));
+  state.version = String(manifest.version);
+  document.title = summary.name;
+  if (summary.pages.length > 1) {
+    for (const p of summary.pages) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.page = p.id;
+      b.textContent = p.name;
+      b.addEventListener('click', () => show(p.id));
+      tabs.append(b);
+    }
+    tabs.hidden = false;
+  }
+  await show(summary.pages[0].id);
+}
+
+start().catch((e) => {
+  notice.textContent = `This insight could not start: ${String((e && e.message) || e)}`;
+  notice.hidden = false;
+});
+"###,
+    );
+    s
+}

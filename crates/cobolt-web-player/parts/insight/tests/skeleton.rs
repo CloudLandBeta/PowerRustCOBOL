@@ -66,8 +66,12 @@ fn the_example_is_laid_out_on_each_form_factor_and_each_visual_has_its_frame() {
         ("v-kpi-csat".into(), 9, 0, 3, 2), ("v-line".into(), 0, 2, 8, 5), ("v-donut".into(), 8, 2, 4, 5),
     ]);
     let html = desktop["html"].as_str().unwrap();
-    assert!(html.starts_with("<div class=\"pr-insight-page\" data-page=\"overview\" data-form-factor=\"desktop\" style=\"--pr-insight-columns:12\">"), "{html}");
-    assert!(html.contains("<section class=\"pr-insight-card\" data-visual=\"v-donut\" data-kind=\"donut\" style=\"grid-column:9 / span 4;grid-row:3 / span 5;background:#ffffff;color:#1f2328\"><h3 class=\"pr-insight-title\">"), "{html}");
+    assert!(html.starts_with("<div class=\"pr-insight-page\" data-page=\"overview\" data-form-factor=\"desktop\">"), "{html}");
+    assert!(html.contains("<section class=\"pr-insight-card\" data-visual=\"v-donut\" data-kind=\"donut\"><h3 class=\"pr-insight-title\">"), "{html}");
+    assert!(!html.contains("style="), "no style attribute: the host's CSP is style-src 'self'");
+    let donut = desktop["cards"].as_array().unwrap().iter().find(|c| c["visual"] == "v-donut").unwrap();
+    assert_eq!(donut["colors"], json!({ "card": "#ffffff", "ink": "#1f2328", "muted": "#74777a", "rule": "#d2d3d4" }), "the host colors the card");
+    assert_eq!(desktop["columns"], 12);
     assert!(desktop["cards"].as_array().unwrap().iter().all(|c| c["flowed"] == json!(false)));
     // A width the host leaves to the page.
     assert_eq!(cobolt_web_part_insight_form_factor(390), "phone");

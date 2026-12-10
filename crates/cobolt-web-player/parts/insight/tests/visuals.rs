@@ -222,7 +222,7 @@ fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
 
 /// Every text color in `markup`, with what it is read against: `(color, background, text)`. SVG text and
 /// tspans by their `fill` (a label on a donut slice against the slice as drawn: its color at its opacity
-/// over the card); HTML by every `color:` in a `style`.
+/// over the card).
 fn text_colors(markup: &str, card: Rgb) -> Vec<(Rgb, Rgb, String)> {
     let mut out = Vec::new();
     let donut = markup.contains("pr-iv-donut");
@@ -240,9 +240,7 @@ fn text_colors(markup: &str, card: Rgb) -> Vec<(Rgb, Rgb, String)> {
         let text = &tag[tag.find('>').unwrap() + 1..];
         out.push((hex(fill), under, text[..text.find('<').unwrap_or(0)].to_string()));
     }
-    for (i, _) in markup.match_indices("color:#") {
-        out.push((hex(&markup[i + 6..i + 13]), card, "(html)".into()));
-    }
+    assert!(!markup.contains("style="), "no style attribute: the host's CSP is style-src 'self'");
     out
 }
 
@@ -275,7 +273,14 @@ fn every_drawn_text_keeps_4_5_to_1() {
                 let mut r = request(page, visual, &a, w, h);
                 r.highlight = highlight.clone().into_iter().collect();
                 let drawn = p.draw(&r).unwrap();
-                for (fg, bg, text) in text_colors(&drawn.markup, card) {
+                let mut texts = text_colors(&drawn.markup, card);
+                // The table's text takes the card's ink, and its headers and dimmed rows the muted tone, from insight.css.
+                if drawn.markup.contains("pr-iv-table") {
+                    assert_eq!(hex(&drawn.colors.card), card);
+                    texts.push((hex(&drawn.colors.ink), card, "(table cells)".into()));
+                    texts.push((hex(&drawn.colors.muted), card, "(table headers, dimmed rows)".into()));
+                }
+                for (fg, bg, text) in texts {
                     let ratio = contrast::ratio(fg, bg);
                     let at = format!("{name} · {case} · highlight {highlight:?} · {text:?} {} on {}", contrast::hex(fg), contrast::hex(bg));
                     assert!(ratio >= AA, "{at}: {ratio:.2}:1");
@@ -299,7 +304,8 @@ fn the_skeleton_wears_the_theme() {
         i.theme.card = Color::parse("#0d1117");
     });
     let s = p.skeleton("", cobolt_insight::model::FormFactor::Desktop).unwrap();
-    let html = s["html"].as_str().unwrap();
-    assert!(html.contains(";background:#101830\""), "the canvas");
-    assert!(html.contains("background:#0d1117;color:#f6f8fa"), "a dark card gets the near-white ink");
+    assert_eq!(s["canvas"], "#101830", "the canvas");
+    let card = &s["cards"][0]["colors"];
+    assert_eq!((card["card"].as_str(), card["ink"].as_str()), (Some("#0d1117"), Some("#f6f8fa")), "a dark card gets the near-white ink");
+    assert!(!s["html"].as_str().unwrap().contains("style="));
 }

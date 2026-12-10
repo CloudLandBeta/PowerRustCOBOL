@@ -153,6 +153,31 @@ pub enum IndexKey {
 }
 
 impl DataSource {
+    /// What a page must never show (A9): the connection's name, the `.cidx` and CSV paths, and every
+    /// physical table and column name that differs from its logical one. A name equal to its logical
+    /// name is the logical name, which pages use.
+    pub fn physical_names(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let mut add = |s: &str| {
+            let s = s.trim();
+            if !s.is_empty() && !out.iter().any(|o| o == s) {
+                out.push(s.to_string());
+            }
+        };
+        for s in [&self.connection, &self.cidx, &self.path].into_iter().flatten() {
+            add(s);
+        }
+        if let Some(from) = self.table.from.as_deref().filter(|f| *f != self.table.name) {
+            add(from);
+        }
+        for c in &self.table.columns {
+            if let Some(from) = c.from.as_deref().filter(|f| *f != c.name) {
+                add(from);
+            }
+        }
+        out
+    }
+
     /// Reads a `.cdsrc`. Refuses a credential, an unknown key, a wrong value, a newer format, and
     /// a definition that does not fit its kind, naming the key.
     pub fn from_toml(text: &str) -> Result<DataSource, ModelError> {

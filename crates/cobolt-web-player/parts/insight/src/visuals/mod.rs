@@ -131,11 +131,31 @@ impl Motion<'_> {
     }
 }
 
-/// What [`draw`] made: the markup, and how many elements it has.
+/// What [`draw`] made: the markup, how many elements it has, and the card's colors as `#rrggbb`, for
+/// the host to set as `--pr-iv-card`, `--pr-iv-ink`, `--pr-iv-muted` and `--pr-iv-rule` (the table's
+/// HTML takes them from `insight.css`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Drawn {
     pub markup: String,
     pub nodes: usize,
+    pub colors: Colors,
+}
+
+/// A card's colors, `#rrggbb`.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct Colors {
+    pub card: String,
+    pub ink: String,
+    pub muted: String,
+    pub rule: String,
+}
+
+impl Paint {
+    /// The colors the host sets on the card.
+    pub fn colors(&self) -> Colors {
+        let h = |c: Rgba| contrast::hex(rgb3(c));
+        Colors { card: h(self.card), ink: h(self.ink), muted: h(self.muted), rule: h(self.rule) }
+    }
 }
 
 /// The kinds Phase 1 draws (plan D8).
@@ -158,7 +178,7 @@ pub fn draw(visual: &Visual, fields: &[QueryField], answer: &Answered, w: f64, h
         other => return Err(format!("{} visuals are drawn from a later phase (plan D8).", kind_name(other))),
     };
     let nodes = markup.matches('<').count() - markup.matches("</").count();
-    Ok(Drawn { markup, nodes })
+    Ok(Drawn { markup, nodes, colors: paint.colors() })
 }
 
 /// The name the files use for a kind.

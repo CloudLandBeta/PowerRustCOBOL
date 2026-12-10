@@ -23,6 +23,7 @@ pub mod deploy;
 pub mod devserver;
 pub mod hash;
 pub mod hostpage;
+pub mod insight;
 pub mod install;
 pub mod notice;
 /// The secret scan, in its own crate since spec 117 T5 (Visual Insights refuses a credential in a
