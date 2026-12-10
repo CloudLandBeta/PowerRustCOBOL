@@ -133,7 +133,57 @@ pub struct Plan {
 }
 
 /// Rows a data program handed back for its request: one value per field, in the request's order.
-pub type Rows = Vec<Vec<String>>;
+/// A data program's rows: each value in its request's field order, `None` for SQL's NULL.
+pub type Rows = Vec<Vec<Option<String>>>;
+
+/// How a value travels in a row's text (`INSIGHT-ROW`), as PostgreSQL's `COPY` text format writes it: values separated
+/// by a tab, `\N` alone for NULL, and a backslash before `t`, `n`, `r` or another backslash for a tab, a line feed, a
+/// carriage return or a backslash inside a value. Trailing spaces of a value are not kept (a COBOL field's padding).
+pub fn decode_value(text: &str) -> Option<String> {
+    let text = text.trim_end_matches(' ');
+    if text == "\\N" {
+        return None;
+    }
+    if !text.contains('\\') {
+        return Some(text.to_string());
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('t') => out.push('\t'),
+            Some('n') => out.push('\n'),
+            Some('r') => out.push('\r'),
+            Some(other) => out.push(other),
+            None => out.push('\\'),
+        }
+    }
+    Some(out)
+}
+
+/// A value as a row's text carries it ([`decode_value`]'s inverse): what a data program writes.
+pub fn encode_value(value: Option<&str>) -> String {
+    match value {
+        None => "\\N".to_string(),
+        Some(v) => {
+            let mut out = String::with_capacity(v.len());
+            for c in v.chars() {
+                match c {
+                    '\t' => out.push_str("\\t"),
+                    '\n' => out.push_str("\\n"),
+                    '\r' => out.push_str("\\r"),
+                    '\\' => out.push_str("\\\\"),
+                    c => out.push(c),
+                }
+            }
+            out
+        }
+    }
+}
 
 /// The answer: its columns, and its rows, `None` for SQL's NULL (a masked field, the missing side
 /// of a `LEFT JOIN`, the aggregate of nothing).
@@ -250,7 +300,7 @@ impl Run {
             let source = &self.plan.requests[handle - 1].source;
             return Err(format!("DS-{source} handed back more than {MAX_BATCH_ROWS} rows. Filter the query so it reads fewer."));
         }
-        batch.push(row.trim_end().split(SEPARATOR).map(|v| v.trim_end().to_string()).collect());
+        batch.push(row.trim_end_matches(' ').split(SEPARATOR).map(decode_value).collect());
         Ok(())
     }
 
@@ -433,7 +483,7 @@ fn key_of(text: &str, numeric: bool) -> String {
 }
 
 /// A joined row: one value per (table, field), `None` for the missing side of a `LEFT JOIN`.
-type Joined = Vec<Option<Vec<String>>>;
+type Joined = Vec<Option<Vec<Option<String>>>>;
 
 impl Plan {
     /// The field position of a column in its request.
@@ -449,7 +499,7 @@ impl Plan {
 
     fn value<'r>(&self, row: &'r Joined, c: &ColumnRef, ts: &[(String, String)]) -> Option<&'r str> {
         let (i, f) = self.slot(c, ts)?;
-        row[i].as_ref().map(|r| r[f].as_str())
+        row[i].as_ref().and_then(|r| r[f].as_deref())
     }
 
     fn numeric(&self, c: &ColumnRef, ts: &[(String, String)]) -> bool {
@@ -481,19 +531,22 @@ impl Plan {
                 .iter()
                 .map(|(a, b)| if self.slot(a, &ts).is_some_and(|(i, _)| i == right) { (a.clone(), b.clone()) } else { (b.clone(), a.clone()) })
                 .collect();
-            let key_right = |row: &Vec<String>| -> String {
+            // A key with a NULL in it joins nothing, as in SQL: such a row is never indexed.
+            let key_right = |row: &Vec<Option<String>>| -> Option<String> {
                 pairs
                     .iter()
                     .map(|(r, _)| {
                         let (_, f) = self.slot(r, &ts).expect("planned");
-                        key_of(&row[f], self.numeric(r, &ts))
+                        row[f].as_deref().map(|v| key_of(v, self.numeric(r, &ts)))
                     })
-                    .collect::<Vec<_>>()
-                    .join("\u{1}")
+                    .collect::<Option<Vec<_>>>()
+                    .map(|k| k.join("\u{1}"))
             };
-            let mut index: HashMap<String, Vec<&Vec<String>>> = HashMap::new();
+            let mut index: HashMap<String, Vec<&Vec<Option<String>>>> = HashMap::new();
             for row in &batches[right] {
-                index.entry(key_right(row)).or_default().push(row);
+                if let Some(k) = key_right(row) {
+                    index.entry(k).or_default().push(row);
+                }
             }
             let mut next = Vec::new();
             for mut row in joined {
@@ -771,8 +824,9 @@ mod tests {
         [include_str!("../tests/fixtures/LEDGER-PG.cdsrc"), include_str!("../tests/fixtures/CUSTMAST.cdsrc")].iter().map(|t| DataSource::from_toml(t).unwrap()).collect()
     }
 
+    /// Rows as a data program writes them: `\\N` is NULL ([`decode_value`]).
     fn rows(r: &[&[&str]]) -> Rows {
-        r.iter().map(|row| row.iter().map(|v| v.to_string()).collect()).collect()
+        r.iter().map(|row| row.iter().map(|v| super::decode_value(v)).collect()).collect()
     }
 
     /// A LEFT JOIN keeps a ledger row without a customer (NULL segment); a WHERE on customers then
@@ -790,6 +844,37 @@ mod tests {
         let filtered = parse_sent("SELECT l.cust_id, c.segment FROM ledger AS l LEFT JOIN customers AS c ON c.cust_id = l.cust_id WHERE c.segment = 'SMB'", Dialect::Sql).unwrap();
         let p = plan(&filtered, &catalog).unwrap();
         assert_eq!(p.combine(&[ledger, customers]).unwrap().to_json(), r#"{"columns":["cust_id","segment"],"rows":[["C1","SMB"]]}"#);
+    }
+
+    /// A row's text carries NULL as `\N` and a tab, a line break or a backslash escaped (PostgreSQL's `COPY` text), and
+    /// a NULL acts as SQL's: it joins nothing, matches no filter, is left out of an aggregate, and answers `null`.
+    #[test]
+    fn a_null_and_escaped_text_cross_a_row_as_sql_reads_them() {
+        use super::{decode_value, encode_value};
+        for v in [None, Some(""), Some("plain"), Some("a\tb"), Some("two\nlines\r"), Some(r"C:\temp\N"), Some(r"\N")] {
+            assert_eq!(decode_value(&encode_value(v)), v.map(String::from), "{v:?}");
+        }
+        assert_eq!(encode_value(Some("a\tb\\")), r"a\tb\\");
+        assert_eq!((decode_value(r"\N"), decode_value(r"\N  "), decode_value("x  ")), (None, None, Some("x".into())), "a field's padding is not data");
+
+        let ds = sources();
+        let catalog = Catalog::new(&ds, None).unwrap();
+        // A NULL key joins nothing, on either side.
+        let sent = parse_sent("SELECT l.cust_id, c.segment FROM ledger AS l LEFT JOIN customers AS c ON c.cust_id = l.cust_id ORDER BY l.cust_id", Dialect::Sql).unwrap();
+        let p = plan(&sent, &catalog).unwrap();
+        let ledger = rows(&[&["C1"], &[r"\N"]]);
+        let customers = rows(&[&["SMB", "C1"], &["Gov", r"\N"]]);
+        assert_eq!(p.combine(&[ledger, customers]).unwrap().to_json(), r#"{"columns":["cust_id","segment"],"rows":[[null,null],["C1","SMB"]]}"#);
+        // A NULL is left out of SUM and COUNT of a column, groups as its own key (first, as NULLs sort), and a tab in a
+        // value stays in its value.
+        let ledger = rows(&[&["Web", "10.5"], &["Web", r"\N"], &[r"\N", "99"], &[r"Re\ttail", "1"]]);
+        let sent = parse_sent("SELECT l.channel, SUM(l.revenue) AS revenue, COUNT(l.revenue) AS n FROM ledger AS l GROUP BY l.channel ORDER BY l.channel", Dialect::Sql).unwrap();
+        let p = plan(&sent, &catalog).unwrap();
+        assert_eq!(p.combine(std::slice::from_ref(&ledger)).unwrap().to_json(), "{\"columns\":[\"channel\",\"revenue\",\"n\"],\"rows\":[[null,99,1],[\"Re\\ttail\",1,1],[\"Web\",10.5,1]]}");
+        // A NULL matches no filter.
+        let sent = parse_sent("SELECT l.channel, SUM(l.revenue) AS revenue FROM ledger AS l WHERE l.channel IN ('Web', 'Retail') GROUP BY l.channel", Dialect::Sql).unwrap();
+        let p = plan(&sent, &catalog).unwrap();
+        assert_eq!(p.combine(&[ledger]).unwrap().to_json(), r#"{"columns":["channel","revenue"],"rows":[["Web",10.5]]}"#);
     }
 
     /// A call's run: the requests in order, rows by handle, the answer only after every source,

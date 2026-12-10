@@ -18,6 +18,9 @@
 //! The layouts are the spec's, field for field. Where the spec is silent, the copybook says:
 //! an `IN` filter carries its values in `IR-F-VALUE` separated by tab characters (`X"09"`), as
 //! `COBOL::"PARTIQL-FETCH"` separates a row's values.
+//! A data program hands its rows to the runner with `COBOL::"INSIGHT-ROW"` in the same way,
+//! written as PostgreSQL's `COPY` text: `\N` alone for NULL, and a backslash before a tab, a line
+//! break or a backslash inside a value (`cobolt_insight::exec::encode_value`).
 //!
 //! And the exported program **`INSIGHT-SERVICE`** ([`service_program`], T16d), with its
 //! `exports.toml` fragment. It drives one call with the runtime's built-ins: `INSIGHT-SQL-PARSE`
@@ -96,7 +99,7 @@ const RESULT: &[Item] = &[
     item(5, "IS-STATUS", "X(2)", "00 ok, 10 partial, 90 error"),
     item(5, "IS-MESSAGE", "X(256)", ""),
     item(5, "IS-PUSHED-DOWN", "X(1)", "Y = filters were applied at the source"),
-    item(5, "IS-BATCH-HANDLE", "9(9)", "rows go to the runner's columnar batch"),
+    item(5, "IS-BATCH-HANDLE", "9(9)", "INSIGHT-ROW's handle; \\N is NULL"),
 ];
 
 const ANSWER: &[Item] = &[

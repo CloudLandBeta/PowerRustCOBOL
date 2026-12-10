@@ -1,6 +1,13 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.124 — 2026-12-09
+
+**Feature (spec 117, T17a): a Visual Insights data program can hand back NULL, and values that hold a tab or a line break.** **Why:** a row reached the service as tab-separated text, so a database's NULL arrived as empty text, and a tab inside a value split it in two. **What changed:**
+- **The row format.** `COBOL::"INSIGHT-ROW"` reads its row as PostgreSQL's `COPY` text: `\N` alone is NULL, and a backslash before `t`, `n`, `r` or a backslash is a tab, a line break, a carriage return or a backslash inside a value.
+- **NULL acts as SQL's.** It joins nothing, matches no filter, is left out of SUM, COUNT and the other aggregates, and is answered as `null`.
+- **Documented** in the built-in's reference and its six-language help.
+
 ## 2.1.123 — 2026-12-09
 
 **Feature (spec 117, T16d): the Visual Insights service is generated, and every refused statement is on record.** **Why:** a page's statement must reach the data through a program the Build writes, not one the developer must copy. A statement the Backend refuses is a security event, so the operator must see it without the log ever holding the statement. **What changed:**

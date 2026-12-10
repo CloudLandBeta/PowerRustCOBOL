@@ -75,7 +75,7 @@ fn data_program(request: &SourceRequest, table: &[(&str, &str)], rows: &[&[&str]
     let at = |f: &str| table.iter().position(|(n, _)| *n == f).unwrap_or_else(|| panic!("{} has no {f}", request.table));
     rows.iter()
         .filter(|r| request.filters.iter().all(|Filter { field, values }| values.iter().any(|v| r[at(field)].trim_end() == v)))
-        .map(|r| request.fields.iter().map(|f| r[at(f)].to_string()).collect())
+        .map(|r| request.fields.iter().map(|f| Some(r[at(f)].to_string())).collect())
         .collect()
 }
 
@@ -182,9 +182,9 @@ fn exec_limits_masks_aggregates_and_names_a_wrong_data_program() {
 
     // A data program that hands back the wrong shape, or text for a number, is named, not trusted.
     assert_eq!(plan.requests[0].fields, ["channel", "revenue", "orders"]);
-    let short: Rows = vec![vec!["Web".into(), "1".into()]];
+    let short: Rows = vec![vec![Some("Web".into()), Some("1".into())]];
     assert_eq!(plan.combine(&[short]).unwrap_err(), "DS-LEDGER-PG handed back a row of 2 values for 3 fields.");
-    let not_a_number: Rows = vec![vec!["Web".into(), "1".into(), "x".into()]];
+    let not_a_number: Rows = vec![vec![Some("Web".into()), Some("1".into()), Some("x".into())]];
     assert_eq!(plan.combine(&[not_a_number]).unwrap_err(), "orders holds “x”, which is not a number.");
 
     // A filter with more values than IR-F-VALUE holds is refused before any data program runs.
