@@ -1,6 +1,13 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.134 — 2026-12-10
+
+**Fix: the secret scan finds a cloud access key ID or a service token joined to the text before it.** **Why:** the scan looked for a key only where a word started, and it took `/`, `=` and `+` as part of a word. So it missed a key in a path (`s3://bucket/AKIA…`), a query (`?key=AKIA…`) or a setting written without spaces (`aws_access_key_id=AKIA…`), and the Build shipped it. **What changed:**
+- **Where a key can start.** A key ID (`AKIA…`, `ASIA…` and the rest) may now start after `/`, `=`, `+`, `-` or `_`. A service's token (GitHub, Google, Slack, Stripe, Anthropic, Hugging Face and the `sk-` keys) may start after `/`, `=` or `+`.
+- **No new false alarms.** The token prefixes contain `_` and `-` themselves, so a token is not looked for after those two characters: random base64url bytes would otherwise match a token's shape. A key ID glued to a letter or a digit is still not reported. The high-entropy warning still judges a base64 value as a whole.
+- **Checked against real files.** The old and new rules were run on 4,405 text files from the repository, the examples and the web player. They gave the same findings.
+
 ## 2.1.133 — 2026-12-10
 
 **Feature (spec 117, T25): the Visual Insights bundle.** **Why:** a published insight needs one self-contained, verifiable package that every host runs the same way. **What changed:**

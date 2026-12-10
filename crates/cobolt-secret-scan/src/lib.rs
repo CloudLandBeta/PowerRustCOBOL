@@ -145,10 +145,30 @@ fn in_media_data_uri(line: &str, run: &str) -> bool {
     ["image/", "font/", "audio/", "video/", "application/font"].iter().any(|p| kind.starts_with(p))
 }
 
-const AWS_PREFIXES: &[&str] =&["AKIA", "ASIA", "AIDA", "AROA", "AGPA", "ANPA", "ANVA", "APKA"];
+/// Where a token may start inside a run: the run itself, and every rest of it that follows one of
+/// `after`. A run is cut at characters a secret never holds, but `/`, `+` and `=` are base64 and
+/// also join a value to what comes before it: a path (`s3://bucket/AKIA…`), a query
+/// (`?key=AKIA…`), a setting (`aws_access_key_id=AKIA…`). The run as a whole is still what the
+/// high-entropy check judges.
+fn token_starts<'a>(line: &'a str, after: &'a [char]) -> impl Iterator<Item = &'a str> + 'a {
+    runs(line).into_iter().flat_map(move |r| {
+        std::iter::once(r).chain(r.char_indices().filter(|(_, c)| after.contains(c)).map(move |(i, c)| &r[i + c.len_utf8()..]))
+    })
+}
+
+/// A key ID begins after any character that is not a letter or a digit: its 20 capitals and digits
+/// are too strict a shape to be found by chance inside base64.
+const KEY_ID_AFTER: &[char] = &['/', '+', '=', '-', '_'];
+
+/// A service's token begins after `/`, `+` or `=` only: the prefixes hold `_` and `-` themselves,
+/// and base64url bytes are made of them, so a start after one would find a token's shape in
+/// random bytes.
+const TOKEN_AFTER: &[char] = &['/', '+', '='];
+
+const AWS_PREFIXES: &[&str] = &["AKIA", "ASIA", "AIDA", "AROA", "AGPA", "ANPA", "ANVA", "APKA"];
 
 fn has_aws_key(line: &str) -> bool {
-    runs(line).iter().any(|r| AWS_PREFIXES.iter().any(|p| r.starts_with(p) && r.len() >= 20 && r[..20].chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())))
+    token_starts(line, KEY_ID_AFTER).any(|r| AWS_PREFIXES.iter().any(|p| r.starts_with(p) && r.len() >= 20 && r[..20].chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())))
 }
 
 fn has_jwt(line: &str) -> bool {
@@ -207,7 +227,7 @@ fn has_prefixed_token(line: &str) -> Option<&'static str> {
         ("sk-ant-", "Anthropic API key", 30),
         ("hf_", "Hugging Face token", 30),
     ];
-    for r in runs(line) {
+    for r in token_starts(line, TOKEN_AFTER) {
         for (prefix, name, min) in table {
             if r.starts_with(prefix) && r.len() >= *min {
                 return Some(name);
@@ -215,7 +235,7 @@ fn has_prefixed_token(line: &str) -> Option<&'static str> {
         }
     }
     // `sk-` + 40 alphanumerics: the shape of a common LLM provider key.
-    runs(line).iter().find(|r| r.starts_with("sk-") && r.len() >= 40 && r[3..].chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')).map(|_| "API key")
+    token_starts(line, TOKEN_AFTER).find(|r| r.starts_with("sk-") && r.len() >= 40 && r[3..].chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')).map(|_| "API key")
 }
 
 /// The words a name holds when its value is a secret.
@@ -446,6 +466,48 @@ mod tests {
             assert!(shown.starts_with("forms/main.cfrm: line 1"), "{shown}");
             assert!(!shown.contains("s3cr3t") && !shown.contains("IOSFODNN7") && !shown.contains("q8Zk3vLw"), "the value is never printed: {shown}");
         }
+    }
+
+    /// A key ID or a token joined to what comes before it by `/`, `=` or `+` is found: in a path, a
+    /// query, a setting, after a separator in a name.
+    #[test]
+    fn a_key_or_token_after_a_slash_an_equals_or_a_plus_is_found() {
+        let gh = format!("{}{}", "ghp_", "abcdefghijklmnopqrstuvwxyz0123456789");
+        let cases: Vec<(String, &str)> = vec![
+            (format!("src = \"s3://bucket/{}/report.csv\"", aws()), "cloud access key id"),
+            (format!("path/{}", aws()), "cloud access key id"),
+            (format!("aws_access_key_id={}", aws()), "cloud access key id"),
+            (format!("https://example.com/x?key={}&y=1", aws()), "cloud access key id"),
+            (format!("a+{}", aws()), "cloud access key id"),
+            (format!("backup-{}", aws()), "cloud access key id"),
+            (format!("https://example.com/{gh}/x"), "GitHub token"),
+            (format!("token={gh}"), "GitHub token"),
+        ];
+        for (text, pattern) in cases {
+            assert!(errors("f", &text).contains(&pattern), "{pattern} in {text}: {:?}", errors("f", &text));
+        }
+    }
+
+    /// The new token starts find nothing that was not a finding before: a key ID glued to a letter or
+    /// a digit, a key ID's prefix followed by lowercase, base64 values holding `/` and `+`, a
+    /// base64url value holding `-` and `_`.
+    #[test]
+    fn base64_values_and_glued_prefixes_are_judged_as_before() {
+        for ok in [
+            format!("x{}", aws()),
+            format!("9{}", aws()),
+            "path/AKIAiosfodnn7example/x".to_string(),
+            "path/AKIA1234".to_string(),
+            "v = \"q8Zk/R3vL+w9Px/T2mRb==\"".to_string(),
+            "v = \"q8Zk-R3vL_w9Px-hf_T2mRb7YhN4cD6fGsJ1aXeUoIpMtB5nKz\"".to_string(),
+            "v = \"abc-sk-0123456789abcdefghijklmnopqrstuvwxyzABCDE\"".to_string(),
+        ] {
+            assert!(errors("f", &ok).is_empty(), "{ok}: {:?}", errors("f", &ok));
+        }
+        // A base64 value with `/` is still judged as a whole by the high-entropy check.
+        let b64 = "q8ZkR3vLw9/PxT2mRb7YhN4c+D6fGsJ1aXeUoIpMtB5nKz==";
+        let found = scan_text("app.js", &format!("const x = '{b64}';"), DEFAULT_ENTROPY_LEN);
+        assert_eq!(found.iter().map(|f| f.severity).collect::<Vec<_>>(), [Severity::Warning]);
     }
 
     #[test]
