@@ -15,31 +15,35 @@
 //! - [`requests`] `{"page", "version"}`: the frame each visual sends to `INSIGHT-SERVICE`, in the
 //!   shape of every remote call of the player, for the host to send on its connection;
 //! - [`answer`] the `RETURNING` group a call answered: its status, message, columns and rows;
-//! - [`draw`] one visual from its answer, for its card's size, at one frame of its motion ([`visuals`]).
+//! - [`draw`] one visual from its answer, for its card's size, at one frame of its motion ([`visuals`]);
+//! - [`select`], [`brush`], [`slice`] and [`clear`]: the viewer's selections and slicers ([`cross`]),
+//!   each answering the frames of the visuals they change, the filter bar's chips and a toast.
 //!
 //! The part never opens a connection or holds a token: the host sends the frames, as it sends the
 //! module's calls.
 
+pub mod cross;
 pub mod visuals;
 
 use std::cell::RefCell;
 
-use cobolt_insight::cross::Filters;
 use cobolt_insight::layout::cards;
 use cobolt_insight::model::FormFactor;
-use cobolt_insight::player::{call_frame, Answered, PlayerDoc};
+use cobolt_insight::player::{Answered, PlayerDoc};
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
 /// An insight the part has open.
 pub struct Player {
     doc: PlayerDoc,
+    /// The selection and slicers of the page being viewed.
+    session: cross::Session,
 }
 
 impl Player {
     /// Open the document `text`.
     pub fn open(text: &str) -> Result<Player, String> {
-        PlayerDoc::from_json(text).map(|doc| Player { doc }).map_err(|e| e.message)
+        PlayerDoc::from_json(text).map(|doc| Player { doc, session: cross::Session::default() }).map_err(|e| e.message)
     }
 
     /// The insight's name and pages, for the host's page tabs.
@@ -92,21 +96,16 @@ impl Player {
     }
 
     /// What each visual of page `page` sends against `version` (`draft` or a version number): the
-    /// call's frame, or why the visual cannot ask yet (a slot left empty in the Studio).
+    /// call's frame, or why the visual cannot ask yet (a slot left empty in the Studio). The page's
+    /// selection and slicers apply, while it is the page being viewed.
     pub fn requests(&self, page: &str, version: &str) -> Result<Value, String> {
         let page = self.doc.page(page).map_err(|e| e.message)?;
-        let out: Vec<Value> = page
-            .visuals
-            .iter()
-            .map(|v| match self.doc.statement(page, v, &Filters::default()) {
-                Ok(planned) => {
-                    let sent = planned.sent.to_string();
-                    json!({ "visual": v.id, "frame": call_frame(&self.doc.query_record(page, v, version, &sent)), "notes": planned.notes })
-                }
-                Err(e) => json!({ "visual": v.id, "error": e.message }),
-            })
-            .collect();
-        Ok(Value::Array(out))
+        Ok(Value::Array(cross::requests(&self.doc, page, &self.session, version, None)))
+    }
+
+    /// Apply a viewer's gesture on `page` (see [`cross`]).
+    pub fn gesture(&mut self, page: &str, version: &str, g: cross::Gesture) -> Result<Value, String> {
+        cross::gesture(&self.doc, &mut self.session, page, version, g)
     }
 }
 
@@ -121,7 +120,10 @@ pub struct DrawRequest {
     /// 0 to 1; a host that does not animate sends 1.
     pub t: f64,
     pub previous: Option<Answered>,
-    pub highlight: Option<String>,
+    /// The selected categories (none: the open selection, when it was made in this visual).
+    pub highlight: Vec<String>,
+    /// The selection is a brushed period.
+    pub brushed: bool,
     pub reduce_motion: bool,
 }
 
@@ -144,7 +146,12 @@ impl DrawRequest {
             height: size("height")?,
             t: v.get("t").and_then(Value::as_f64).unwrap_or(1.0),
             previous: answered("previous")?,
-            highlight: v.get("highlight").and_then(Value::as_str).map(str::to_string),
+            highlight: match v.get("highlight") {
+                Some(Value::String(s)) => vec![s.clone()],
+                Some(Value::Array(a)) => a.iter().map(|x| x.as_str().map_or_else(|| x.to_string(), str::to_string)).collect(),
+                _ => Vec::new(),
+            },
+            brushed: v.get("brushed").and_then(Value::as_bool).unwrap_or(false),
             reduce_motion: v.get("reduceMotion").and_then(Value::as_bool).unwrap_or(false),
         })
     }
@@ -157,7 +164,9 @@ impl Player {
         let v = page.visuals.iter().find(|v| v.id == r.visual).ok_or_else(|| format!("Page {} has no visual {}.", page.id, r.visual))?;
         let fields = self.doc.fields.get(&v.query).map(Vec::as_slice).unwrap_or_default();
         let paint = visuals::Paint::of(&self.doc.insight.theme, v);
-        let motion = visuals::Motion { t: r.t, previous: r.previous.as_ref(), highlight: r.highlight.as_deref(), reduce: r.reduce_motion };
+        // No highlight asked: the selection this visual made, if it made the open one.
+        let (highlight, band) = if r.highlight.is_empty() { self.session.highlight(page, &v.id) } else { (r.highlight.clone(), r.brushed) };
+        let motion = visuals::Motion { t: r.t, previous: r.previous.as_ref(), highlight: &highlight, band, reduce: r.reduce_motion };
         visuals::draw(v, fields, &r.answer, r.width, r.height, &paint, &motion)
     }
 }
@@ -210,6 +219,67 @@ fn with_open<T>(f: impl FnOnce(&Player) -> Result<T, String>) -> Result<T, Strin
         Some(p) => f(p),
         None => Err("No insight is open: call open with its document first.".into()),
     })
+}
+
+fn with_open_mut<T>(f: impl FnOnce(&mut Player) -> Result<T, String>) -> Result<T, String> {
+    OPEN.with(|o| match o.borrow_mut().as_mut() {
+        Some(p) => f(p),
+        None => Err("No insight is open: call open with its document first.".into()),
+    })
+}
+
+/// Run the gesture `kind` on the open insight: the argument's `page`, `version` (default `draft`)
+/// and the gesture's own members (see [`cross`]).
+fn gesture_export(kind: &str, arg: &str) -> Result<String, JsError> {
+    let run = || -> Result<String, String> {
+        let arg = argument(arg)?;
+        let version = text_of(&arg, "version");
+        let version = if version.trim().is_empty() { "draft".to_string() } else { version };
+        let page = text_of(&arg, "page");
+        let visual = text_of(&arg, "visual");
+        let null = Value::Null;
+        let at = |k: &str| arg.get(k).unwrap_or(&null);
+        let answer: Answered = match arg.get("answer") {
+            Some(a) => serde_json::from_value(a.clone()).map_err(|e| format!("The answer is not one the part read: {e}"))?,
+            None => Answered::default(),
+        };
+        let values = arg.get("values").and_then(Value::as_array).cloned().unwrap_or_default();
+        let what = text_of(&arg, "what");
+        let field = text_of(&arg, "field");
+        let g = match kind {
+            "select" => cross::Gesture::Select { visual: &visual, value: at("value"), add: at("add").as_bool().unwrap_or(false) },
+            "brush" => cross::Gesture::Brush { visual: &visual, from: at("from"), to: at("to"), answer: &answer },
+            "slice" => cross::Gesture::Slice { field: &field, values: &values },
+            _ => cross::Gesture::Clear { what: &what },
+        };
+        with_open_mut(|p| p.gesture(&page, &version, g)).map(|v| v.to_string())
+    };
+    run().map_err(|e| JsError::new(&e))
+}
+
+/// Click (or Shift-click, `"add": true`) a value of a visual: `{"page", "visual", "value", "add"?, "version"?}`.
+#[wasm_bindgen]
+pub fn select(arg: &str) -> Result<String, JsError> {
+    gesture_export("select", arg)
+}
+
+/// Brush a period of a line or area chart: `{"page", "visual", "from", "to", "answer", "version"?}`,
+/// `answer` being the one it was drawn from (its axis, in order).
+#[wasm_bindgen]
+pub fn brush(arg: &str) -> Result<String, JsError> {
+    gesture_export("brush", arg)
+}
+
+/// Set a slicer of the filter bar: `{"page", "field", "values", "version"?}`; no values removes it.
+#[wasm_bindgen]
+pub fn slice(arg: &str) -> Result<String, JsError> {
+    gesture_export("slice", arg)
+}
+
+/// A chip's clear button: `{"page", "what", "version"?}`, `what` being `selection`, a slicer's field or `all`.
+#[wasm_bindgen]
+pub fn clear(arg: &str) -> Result<String, JsError> {
+    gesture_export("clear", arg)
 }
 
 /// Open an insight's document; answers its summary.

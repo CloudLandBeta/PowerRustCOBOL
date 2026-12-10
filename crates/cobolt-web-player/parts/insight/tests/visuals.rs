@@ -150,7 +150,7 @@ fn each_visual_is_its_golden_picture() {
     if let Err(e) = golden("column-tween.svg", &mid.markup) {
         failures.push(e);
     }
-    let lit = p.draw(&DrawRequest { highlight: Some("Mar".into()), ..request("overview", "v-line", &cases()[4].3, 640.0, 300.0) }).unwrap();
+    let lit = p.draw(&DrawRequest { highlight: vec!["Mar".into()], ..request("overview", "v-line", &cases()[4].3, 640.0, 300.0) }).unwrap();
     if let Err(e) = well_formed("line-highlight.svg", &lit.markup).and_then(|_| golden("line-highlight.svg", &lit.markup)) {
         failures.push(e);
     }
@@ -273,7 +273,7 @@ fn every_drawn_text_keeps_4_5_to_1() {
             let cat = |k: usize| a.rows.get(k).and_then(|r| r.first()).and_then(|c| c.as_str()).map(str::to_string);
             for highlight in [None, cat(0), cat(1)] {
                 let mut r = request(page, visual, &a, w, h);
-                r.highlight = highlight.clone();
+                r.highlight = highlight.clone().into_iter().collect();
                 let drawn = p.draw(&r).unwrap();
                 for (fg, bg, text) in text_colors(&drawn.markup, card) {
                     let ratio = contrast::ratio(fg, bg);

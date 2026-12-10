@@ -233,7 +233,7 @@ fn predicate(f: &QueryField, mut values: Vec<Literal>) -> Predicate {
 
 /// A `where` value as a literal of the field's type: a number for a numeric field when it reads
 /// as one, otherwise text.
-fn literal_for(f: &QueryField, value: &str) -> Literal {
+pub fn literal_for(f: &QueryField, value: &str) -> Literal {
     let numeric = matches!(f.ty, ColumnType::Integer | ColumnType::Decimal);
     let number = !value.is_empty()
         && value.trim_start_matches('-').chars().all(|c| c.is_ascii_digit() || c == '.')

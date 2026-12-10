@@ -615,6 +615,16 @@ await scenario('parts: the Visual Insights part reads an answer and asks for a d
     closed = String((e && e.message) || e);
   }
   check(closed.includes('No insight is open'), 'a page asked before a document says so: ' + closed);
+  // The viewer's gestures (T24) are exports of the built part, and ask for a document first too.
+  for (const g of ['select', 'brush', 'slice', 'clear']) {
+    let said = '';
+    try {
+      await app.part('insight', g, JSON.stringify({ page: 'overview', visual: 'v-line', value: 'Mar' }));
+    } catch (e) {
+      said = String((e && e.message) || e);
+    }
+    check(said.includes('No insight is open'), g + ' before a document says so: ' + said);
+  }
   await app.unmount();
   return { answered: read.status };
 });

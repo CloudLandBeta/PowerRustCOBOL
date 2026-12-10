@@ -36,7 +36,7 @@ mod table;
 use std::fmt::Write as _;
 
 use cobolt_insight::fields::QueryField;
-use cobolt_insight::contrast;
+pub(crate) use cobolt_insight::contrast;
 use cobolt_insight::model::{Scheme, Theme, Visual, VisualKind};
 use cobolt_insight::player::Answered;
 use serde_json::Value;
@@ -66,7 +66,7 @@ fn rgba(c: contrast::Rgb) -> Rgba {
     [c[0], c[1], c[2], 255]
 }
 
-fn rgb3(c: Rgba) -> contrast::Rgb {
+pub(crate) fn rgb3(c: Rgba) -> contrast::Rgb {
     [c[0], c[1], c[2]]
 }
 
@@ -116,8 +116,10 @@ pub struct Motion<'a> {
     pub t: f64,
     /// The answer drawn before this one: the update tweens from it. `None` is the enter.
     pub previous: Option<&'a Answered>,
-    /// The category every other mark is dimmed against.
-    pub highlight: Option<&'a str>,
+    /// The selected categories: every other category's marks are dimmed. Empty: none.
+    pub highlight: &'a [String],
+    /// The selection is a brushed period: a line or area chart shades it.
+    pub band: bool,
     /// The viewer asked the system to reduce motion.
     pub reduce: bool,
 }
@@ -125,7 +127,7 @@ pub struct Motion<'a> {
 impl Motion<'_> {
     /// The final picture: no motion at all.
     pub fn still() -> Motion<'static> {
-        Motion { t: 1.0, previous: None, highlight: None, reduce: true }
+        Motion { t: 1.0, previous: None, highlight: &[], band: false, reduce: true }
     }
 }
 
@@ -142,7 +144,7 @@ pub const DRAWN: [VisualKind; 8] = [VisualKind::Kpi, VisualKind::Gauge, VisualKi
 /// Draw `visual` from `answer`, for a card body `w` × `h` CSS pixels.
 pub fn draw(visual: &Visual, fields: &[QueryField], answer: &Answered, w: f64, h: f64, paint: &Paint, motion: &Motion) -> Result<Drawn, String> {
     let still = motion.reduce || !visual.anim;
-    let m = Motion { t: if still { 1.0 } else { ease(motion.t.clamp(0.0, 1.0)) }, previous: if still { None } else { motion.previous }, highlight: motion.highlight, reduce: motion.reduce };
+    let m = Motion { t: if still { 1.0 } else { ease(motion.t.clamp(0.0, 1.0)) }, previous: if still { None } else { motion.previous }, highlight: motion.highlight, band: motion.band, reduce: motion.reduce };
     let cx = Cx { visual, fields, w: w.max(40.0), h: h.max(30.0), paint, motion: m };
     let markup = match visual.kind {
         VisualKind::Kpi => kpi::draw(&cx, answer)?,
@@ -191,9 +193,9 @@ impl Cx<'_> {
         from + (now - from) * self.motion.t
     }
 
-    /// Another category than `key` is highlighted.
+    /// Categories are selected and `key` is not one of them.
     pub fn dimmed(&self, key: &str) -> bool {
-        self.motion.highlight.is_some_and(|h| h != key)
+        !self.motion.highlight.is_empty() && !self.motion.highlight.iter().any(|h| h == key)
     }
 
     /// The `class` of an element of category `key`: `base`, and `pr-iv-dim` with its opacity while another

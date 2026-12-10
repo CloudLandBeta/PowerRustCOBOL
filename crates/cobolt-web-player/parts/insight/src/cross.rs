@@ -1,0 +1,233 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+//
+// Licensed under the Apache License, Version 2.0.
+// See the LICENSE file in the project root for full license information.
+
+//! Cross-filtering, brushing and slicers in the player (spec 117 §7.5, T24).
+//!
+//! The part keeps the page's **session**: the open selection and the slicers. They are never saved,
+//! and they are reset when the page changes. Each gesture changes the session and answers what the
+//! host does next:
+//! - `requests`: the frame of every visual whose statement changed, and only those (a visual on
+//!   another query sends nothing). Statements are built by [`cobolt_insight::cross::plan`], so a
+//!   selection is an `=` or `IN` predicate on the parsed tree, never text.
+//! - `chips`: the filter bar, one chip per selection or slicer, with a tooltip naming the source.
+//! - `selection`: the selecting visual and its values, for its highlight (it keeps all its data).
+//! - `toast`: how many visuals were updated.
+//!
+//! | Gesture | Call |
+//! |---|---|
+//! | Click a point, bar, slice or row; again to clear | `select {page, visual, value}` |
+//! | Shift-click to add or remove | `select {…, "add": true}` |
+//! | Drag across a line or area chart | `brush {page, visual, from, to, answer}` |
+//! | A slicer of the filter bar | `slice {page, field, values}` (no values: removed) |
+//! | A chip's clear button | `clear {page, what}`: `selection`, a slicer's field, or `all` |
+//!
+//! Keyboard selection (arrows, Enter, Shift+arrows) is the host's: it makes the same calls.
+
+use std::collections::BTreeMap;
+
+use cobolt_insight::cross::{literal_for, CrossFilter, Filters, Selection, Slicer};
+use cobolt_insight::fields::QueryField;
+use cobolt_insight::model::{Page, VisualKind};
+use cobolt_insight::player::{call_frame, Answered, PlayerDoc};
+use cobolt_insight::sql::Literal;
+use serde_json::{json, Value};
+
+/// The page's filters while the viewer works: session state only.
+#[derive(Clone, Debug, Default)]
+pub struct Session {
+    /// The page they belong to: another page starts with none.
+    pub page: String,
+    pub cross: Option<CrossFilter>,
+    pub slicers: Vec<Slicer>,
+}
+
+impl Session {
+    /// The filters of `page`: this session's when it is that page's.
+    pub fn filters(&self, page: &Page) -> (Vec<CrossFilter>, Vec<Slicer>) {
+        if self.page == page.id {
+            (self.cross.iter().cloned().collect(), self.slicers.clone())
+        } else {
+            (Vec::new(), Vec::new())
+        }
+    }
+
+    /// The highlight of `visual` on `page`: the values it selected, and whether they were brushed.
+    pub fn highlight(&self, page: &Page, visual: &str) -> (Vec<String>, bool) {
+        match &self.cross {
+            Some(c) if self.page == page.id && c.visual == visual => (c.selection.values.iter().map(shown).collect(), c.selection.brushed),
+            _ => (Vec::new(), false),
+        }
+    }
+}
+
+/// A value as the visuals key their marks.
+pub fn shown(v: &Literal) -> String {
+    match v {
+        Literal::Text(s) | Literal::Number(s) => s.clone(),
+    }
+}
+
+/// A cell of an answer as text: `None` for an empty one, which cannot be selected.
+fn cell(v: &Value) -> Option<String> {
+    match v {
+        Value::Null => None,
+        Value::String(s) => Some(s.clone()),
+        other => Some(other.to_string()),
+    }
+}
+
+/// What a gesture asks.
+pub enum Gesture<'a> {
+    Select { visual: &'a str, value: &'a Value, add: bool },
+    Brush { visual: &'a str, from: &'a Value, to: &'a Value, answer: &'a Answered },
+    Slice { field: &'a str, values: &'a [Value] },
+    Clear { what: &'a str },
+}
+
+/// The statement each visual of `page` sends under `session`, or why it cannot.
+fn statements(doc: &PlayerDoc, page: &Page, session: &Session) -> BTreeMap<String, Result<String, String>> {
+    let (cross, slicers) = session.filters(page);
+    let filters = Filters { slicers: &slicers, cross: &cross, ..Filters::default() };
+    page.visuals.iter().map(|v| (v.id.clone(), doc.statement(page, v, &filters).map(|p| p.sent.to_string()).map_err(|e| e.message))).collect()
+}
+
+/// The request of every visual of `page` under `session`: its frame and notes, or why it cannot ask.
+pub fn requests(doc: &PlayerDoc, page: &Page, session: &Session, version: &str, only: Option<&[String]>) -> Vec<Value> {
+    let (cross, slicers) = session.filters(page);
+    let filters = Filters { slicers: &slicers, cross: &cross, ..Filters::default() };
+    page.visuals
+        .iter()
+        .filter(|v| only.is_none_or(|o| o.contains(&v.id)))
+        .map(|v| match doc.statement(page, v, &filters) {
+            Ok(planned) => {
+                let sent = planned.sent.to_string();
+                json!({ "visual": v.id, "frame": call_frame(&doc.query_record(page, v, version, &sent)), "notes": planned.notes })
+            }
+            Err(e) => json!({ "visual": v.id, "error": e.message }),
+        })
+        .collect()
+}
+
+/// A field of `query`, by name.
+fn field<'a>(doc: &'a PlayerDoc, query: &str, name: &str) -> Option<&'a QueryField> {
+    doc.fields.get(query)?.iter().find(|f| f.name == name)
+}
+
+/// Apply `gesture` on `page` and answer what the host does next (see the module).
+pub fn gesture(doc: &PlayerDoc, session: &mut Session, page: &str, version: &str, gesture: Gesture) -> Result<Value, String> {
+    let page = doc.page(page).map_err(|e| e.message)?;
+    if session.page != page.id {
+        *session = Session { page: page.id.clone(), ..Session::default() };
+    }
+    let before = statements(doc, page, session);
+    let mut next = session.clone();
+    let visual_of = |id: &str| page.visuals.iter().find(|v| v.id == id).ok_or_else(|| format!("Page {} has no visual {id}.", page.id));
+    match gesture {
+        Gesture::Select { visual, value, add } => {
+            let v = visual_of(visual)?;
+            let dim = v.dim.as_deref().ok_or_else(|| format!("“{}” has no axis to select on.", v.title))?;
+            let f = field(doc, &v.query, dim).ok_or_else(|| format!("“{}” reads {dim}, which its query does not have.", v.title))?;
+            let lit = literal_for(f, &cell(value).ok_or("An empty value cannot be selected.")?);
+            // What this visual has selected by clicking (a brushed period or another visual's selection starts afresh).
+            let mut values: Vec<Literal> = match &next.cross {
+                Some(c) if c.visual == v.id && !c.selection.brushed => c.selection.values.clone(),
+                _ => Vec::new(),
+            };
+            if add {
+                match values.iter().position(|x| *x == lit) {
+                    Some(i) => {
+                        values.remove(i);
+                    }
+                    None => values.push(lit),
+                }
+            } else if values == [lit.clone()] {
+                values.clear(); // clicked again: cleared
+            } else {
+                values = vec![lit];
+            }
+            next.cross = (!values.is_empty()).then(|| CrossFilter { visual: v.id.clone(), title: v.title.clone(), query: v.query.clone(), selection: Selection::points(f, values) });
+        }
+        Gesture::Brush { visual, from, to, answer } => {
+            let v = visual_of(visual)?;
+            if !matches!(v.kind, VisualKind::Line | VisualKind::Area) {
+                return Err(format!("“{}” cannot be brushed: brushing is for line and area charts. Click its points instead.", v.title));
+            }
+            let dim = v.dim.as_deref().ok_or_else(|| format!("“{}” has no axis to brush.", v.title))?;
+            let f = field(doc, &v.query, dim).ok_or_else(|| format!("“{}” reads {dim}, which its query does not have.", v.title))?;
+            let col = answer.columns.iter().position(|c| c.eq_ignore_ascii_case(dim)).ok_or_else(|| format!("The answer has no column {dim}."))?;
+            let mut axis: Vec<Literal> = Vec::new();
+            for row in &answer.rows {
+                if let Some(t) = row.get(col).and_then(cell) {
+                    let lit = literal_for(f, &t);
+                    if !axis.contains(&lit) {
+                        axis.push(lit);
+                    }
+                }
+            }
+            let end = |x: &Value| cell(x).map(|t| literal_for(f, &t)).ok_or("An empty value cannot be brushed.");
+            let (a, b) = (end(from)?, end(to)?);
+            let sel = Selection::brush(f, &axis, &a, &b).ok_or_else(|| format!("{} or {} is not on the axis of “{}”.", shown(&a), shown(&b), v.title))?;
+            next.cross = Some(CrossFilter { visual: v.id.clone(), title: v.title.clone(), query: v.query.clone(), selection: sel });
+        }
+        Gesture::Slice { field: name, values } => {
+            let f = page.visuals.iter().find_map(|v| field(doc, &v.query, name)).ok_or_else(|| format!("No query on this page has the field {name}."))?;
+            let mut lits: Vec<Literal> = Vec::new();
+            for t in values.iter().filter_map(cell) {
+                let lit = literal_for(f, &t);
+                if !lits.contains(&lit) {
+                    lits.push(lit);
+                }
+            }
+            next.slicers.retain(|s| s.field != f.name);
+            if !lits.is_empty() {
+                next.slicers.push(Slicer { field: f.name.clone(), label: f.label.clone(), values: lits });
+            }
+        }
+        Gesture::Clear { what } => match what.trim() {
+            "" | "selection" => next.cross = None,
+            "all" => {
+                next.cross = None;
+                next.slicers.clear();
+            }
+            name => {
+                if !next.slicers.iter().any(|s| s.field == name) {
+                    return Err(format!("There is no slicer on {name} to clear."));
+                }
+                next.slicers.retain(|s| s.field != name);
+            }
+        },
+    }
+    *session = next;
+    let after = statements(doc, page, session);
+    let changed: Vec<String> = page.visuals.iter().filter(|v| before.get(&v.id) != after.get(&v.id)).map(|v| v.id.clone()).collect();
+    let sent = requests(doc, page, session, version, Some(&changed));
+    Ok(answer_of(session, sent))
+}
+
+/// The answer of a gesture: the chips, the selection, the requests and the toast.
+fn answer_of(session: &Session, requests: Vec<Value>) -> Value {
+    let mut chips: Vec<Value> = Vec::new();
+    if let Some(c) = &session.cross {
+        chips.push(json!({
+            "kind": "selection", "text": c.selection.chip(), "visual": c.visual, "query": c.query,
+            "tip": format!("Selected in “{}”; filters the visuals on query {}", c.title, c.query),
+        }));
+    }
+    for s in &session.slicers {
+        let values: Vec<String> = s.values.iter().map(shown).collect();
+        chips.push(json!({ "kind": "slicer", "field": s.field, "text": format!("{} = {}", s.label, values.join(", ")), "tip": "A slicer: filters every visual whose query has this field" }));
+    }
+    let selection = session.cross.as_ref().map_or(Value::Null, |c| {
+        json!({ "visual": c.visual, "values": c.selection.values.iter().map(shown).collect::<Vec<_>>(), "brushed": c.selection.brushed })
+    });
+    let n = requests.len();
+    let toast = match n {
+        0 => Value::Null,
+        1 => json!("1 visual updated"),
+        n => json!(format!("{n} visuals updated")),
+    };
+    json!({ "chips": chips, "selection": selection, "requests": requests, "toast": toast })
+}

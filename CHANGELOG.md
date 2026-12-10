@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.132 — 2026-12-10
+
+**Feature (spec 117, T24): cross-filtering, brushing and slicers in Visual Insights.** **Why:** a dashboard answers the next question when clicking one chart narrows the others. **What changed:**
+- **Click to filter.** Clicking a bar, slice, point or table row filters the other visuals that use the same query; clicking it again clears it. Shift-click adds or removes values.
+- **Brush a period.** Dragging across a line or area chart selects a period (for example Month = Mar–Jun). The chart keeps all its data and shades the period.
+- **Slicers** filter every visual on the page whose query has the field.
+- **Only what changed is asked again.** Visuals on another query, and visuals a filter does not reach, send nothing. The filter bar shows each selection as a chip naming where it came from, and a toast says how many visuals were updated.
+- **Selections belong to the page being viewed.** They are never saved, and they reset when the page changes.
+- Selections become `=` or `IN` conditions in each visual's query, never pasted text, so row and column policies still apply on top.
+
 ## 2.1.131 — 2026-12-10
 
 **Feature (spec 117, T23): theme colors and automatic contrast for Visual Insights.** **Why:** a dashboard's colors are the author's to choose, and its text must stay readable whatever they choose. **What changed:**

@@ -54,6 +54,23 @@ pub(super) fn draw(cx: &Cx, a: &Answered, area: bool) -> Result<String, String> 
 
     let mut out = cx.svg_open(if area { "area" } else { "line" });
     out.push_str(&fr.markup);
+    // A brushed period: a band behind the marks, from the first selected category to the last.
+    if cx.motion.band {
+        let picked: Vec<usize> = (0..n).filter(|&i| cx.motion.highlight.iter().any(|h| *h == real.cats[i])).collect();
+        if let (Some(&a), Some(&b)) = (picked.first(), picked.last()) {
+            let half = (x1 - x0) / n.max(1) as f64 / 2.0;
+            let shade = super::contrast::blend(super::rgb3(p.ink), super::rgb3(p.card), 0.08);
+            let _ = write!(
+                out,
+                "<rect class=\"pr-iv-band\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"{}\"/>",
+                num(x_of(a) - half),
+                num(y0),
+                num(x_of(b) - x_of(a) + 2.0 * half),
+                num(y1 - y0),
+                super::contrast::hex(shade)
+            );
+        }
+    }
     out.push_str("<g class=\"pr-iv-marks\">");
     for (si, name) in real.series.iter().enumerate() {
         let color = rgb(p.series(si));
