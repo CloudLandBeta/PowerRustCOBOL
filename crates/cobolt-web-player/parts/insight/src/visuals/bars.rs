@@ -91,12 +91,14 @@ pub(super) fn draw(cx: &Cx, a: &Answered, horizontal: bool) -> Result<String, St
                     let (end, anchor) = if v >= 0.0 { (x + bw + 4.0, "start") } else { (x - 4.0, "end") };
                     let s = scale.value_label(v, 10.0, if v >= 0.0 { cx.w - 4.0 - end } else { end - x0 });
                     if bh >= 10.0 && (v < 0.0 || end + text_width(&s, 10.0) <= cx.w - 4.0) {
-                        out.push_str(&label(end, y + bh / 2.0 + 3.5, anchor, 10.0, p.ink, &s, &cx.class("pr-iv-label", cat)));
+                        let (ink, class) = cx.text("pr-iv-label", cat);
+                        out.push_str(&label(end, y + bh / 2.0 + 3.5, anchor, 10.0, ink, &s, &class));
                     }
                 } else if let Some(s) = Some(scale.value_label(v, 10.0, bw + 6.0)).filter(|s| text_width(s, 10.0) <= bw + 6.0) {
                     let ty = if v >= 0.0 { y - 4.0 } else { y + bh + 11.0 };
                     if ty > y0 - 2.0 && ty < y1 + 12.0 {
-                        out.push_str(&label(x + bw / 2.0, ty, "middle", 10.0, p.ink, &s, &cx.class("pr-iv-label", cat)));
+                        let (ink, class) = cx.text("pr-iv-label", cat);
+                        out.push_str(&label(x + bw / 2.0, ty, "middle", 10.0, ink, &s, &class));
                     }
                 }
             }

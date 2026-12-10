@@ -18,7 +18,8 @@
 //!   the KPI counts up).
 //! - *Update tween*: with the previous answer, each value moves from its old value to its new one,
 //!   matched by category and series.
-//! - *Highlight*: the marks and labels of every other category are dimmed (`pr-iv-dim`, opacity 0.35).
+//! - *Highlight*: the marks of every other category are dimmed (`pr-iv-dim`, opacity 0.35); their text
+//!   takes the muted tone instead, which keeps 4.5:1 (A18).
 //! - *Reduce motion* (the viewer's system asks for it) or a visual whose `anim` is off is drawn at
 //!   `t = 1` with no tween: the final picture, at once.
 //!
@@ -35,41 +36,72 @@ mod table;
 use std::fmt::Write as _;
 
 use cobolt_insight::fields::QueryField;
-use cobolt_insight::model::{Scheme, Visual, VisualKind};
+use cobolt_insight::contrast;
+use cobolt_insight::model::{Scheme, Theme, Visual, VisualKind};
 use cobolt_insight::player::Answered;
 use serde_json::Value;
 
 /// A color: red, green, blue, alpha.
 pub type Rgba = [u8; 4];
 
-/// The colors a visual is drawn with. T23 fills them from the theme and the visual's own colors,
-/// with automatic contrast; [`Paint::for_scheme`] is the default card.
+/// The colors a visual is drawn with: its card's colors (the visual's own over the theme's), with the
+/// ink chosen for contrast when it is Auto, and its scheme's palette ([`cobolt_insight::contrast`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Paint {
     pub card: Rgba,
-    /// Text and values.
+    /// Titles, values, legends, table cells.
     pub ink: Rgba,
-    /// Axis text, captions, the gauge's track label.
+    /// Axis text, captions, a dimmed category's labels: the tone of the ink that keeps 4.5:1.
     pub muted: Rgba,
     /// Grid lines, axes, the gauge's track.
     pub rule: Rgba,
     /// The series and slices, in order.
     pub palette: Vec<Rgba>,
-    /// Above target, below target.
+    /// Above target, below target: a green and a red that read on the card.
     pub good: Rgba,
     pub bad: Rgba,
 }
 
+fn rgba(c: contrast::Rgb) -> Rgba {
+    [c[0], c[1], c[2], 255]
+}
+
+fn rgb3(c: Rgba) -> contrast::Rgb {
+    [c[0], c[1], c[2]]
+}
+
 impl Paint {
-    /// The default colors on a white card, with the scheme's palette.
+    /// The colors of `visual` under `theme`.
+    pub fn of(theme: &Theme, visual: &Visual) -> Paint {
+        Paint::build(contrast::card_colors(theme, visual.style.as_ref()), visual.scheme)
+    }
+
+    /// The default colors (a white card, Auto ink) with `scheme`'s palette.
     pub fn for_scheme(scheme: Scheme) -> Paint {
-        let hex = |list: &[u32]| list.iter().map(|c| [(c >> 16) as u8, (c >> 8) as u8, *c as u8, 255]).collect::<Vec<Rgba>>();
-        let palette = match scheme {
-            Scheme::Spectrum => hex(&[0x2563eb, 0x0d9488, 0xd97706, 0xdc2626, 0x7c3aed, 0x16a34a, 0xdb2777, 0x0891b2]),
-            Scheme::Cool => hex(&[0x1d4ed8, 0x0891b2, 0x0d9488, 0x4f46e5, 0x7c3aed, 0x0e7490, 0x2563eb, 0x6366f1]),
-            Scheme::Warm => hex(&[0xdc2626, 0xea580c, 0xd97706, 0xb45309, 0xdb2777, 0xb91c1c, 0xc2410c, 0xa16207]),
-        };
-        Paint { card: [255, 255, 255, 255], ink: [31, 35, 40, 255], muted: [87, 96, 106, 255], rule: [208, 215, 222, 255], palette, good: [21, 128, 61, 255], bad: [185, 28, 28, 255] }
+        Paint::build(contrast::card_colors(&Theme::default(), None), scheme)
+    }
+
+    fn build(c: contrast::CardColors, scheme: Scheme) -> Paint {
+        let (good, bad) = contrast::status_colors(c.card);
+        Paint {
+            card: rgba(c.card),
+            ink: rgba(c.ink),
+            muted: rgba(c.muted),
+            rule: rgba(contrast::rule(&c)),
+            palette: contrast::palette(scheme).into_iter().map(rgba).collect(),
+            good: rgba(good),
+            bad: rgba(bad),
+        }
+    }
+
+    /// The card's color, `#rrggbb`.
+    pub fn card_hex(&self) -> String {
+        contrast::hex(rgb3(self.card))
+    }
+
+    /// The ink, `#rrggbb`.
+    pub fn ink_hex(&self) -> String {
+        contrast::hex(rgb3(self.ink))
     }
 
     fn series(&self, i: usize) -> Rgba {
@@ -168,10 +200,29 @@ impl Cx<'_> {
     /// category is highlighted. One attribute, so the markup stays well-formed XML.
     pub fn class(&self, base: &str, key: &str) -> String {
         if self.dimmed(key) {
-            format!(" class=\"{base} pr-iv-dim\" opacity=\"0.35\"")
+            format!(" class=\"{base} pr-iv-dim\" opacity=\"{}\"", contrast::DIM_ALPHA)
         } else {
             format!(" class=\"{base}\"")
         }
+    }
+
+    /// The color and `class` of text about category `key` on the card. A dimmed category's text is not
+    /// faded (it would fall below 4.5:1): it takes the muted tone, which keeps it.
+    pub fn text(&self, base: &str, key: &str) -> (Rgba, String) {
+        if self.dimmed(key) {
+            (self.paint.muted, format!(" class=\"{base} pr-iv-dim\""))
+        } else {
+            (self.paint.ink, format!(" class=\"{base}\""))
+        }
+    }
+
+    /// The color and `class` of text about category `key` drawn on its mark of color `fill`: white or black,
+    /// whichever reads on the mark as it shows (dimmed or not) over the card.
+    pub fn text_on(&self, base: &str, key: &str, fill: Rgba) -> (Rgba, String) {
+        let dim = self.dimmed(key);
+        let alpha = if dim { contrast::DIM_ALPHA } else { 1.0 };
+        let ink = rgba(contrast::ink_on_mark(rgb3(fill), alpha, rgb3(self.paint.card)));
+        (ink, if dim { format!(" class=\"{base} pr-iv-dim\"") } else { format!(" class=\"{base}\"") })
     }
 
     /// The opening `<svg>` of the visual.
@@ -450,31 +501,6 @@ pub(crate) fn num(v: f64) -> String {
         "0".into()
     } else {
         s.to_string()
-    }
-}
-
-/// The text color that reads on a mark filled with `fill`: the card's or the ink, whichever contrasts
-/// more (WCAG 2 relative luminance). T23 moves the rule into `cobolt_insight::contrast`.
-pub(crate) fn ink_on(fill: Rgba, paint: &Paint) -> Rgba {
-    fn lum(c: Rgba) -> f64 {
-        let ch = |v: u8| {
-            let s = v as f64 / 255.0;
-            if s <= 0.03928 {
-                s / 12.92
-            } else {
-                ((s + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2])
-    }
-    let ratio = |a: Rgba, b: Rgba| {
-        let (x, y) = (lum(a), lum(b));
-        (x.max(y) + 0.05) / (x.min(y) + 0.05)
-    };
-    if ratio(paint.card, fill) >= ratio(paint.ink, fill) {
-        paint.card
-    } else {
-        paint.ink
     }
 }
 

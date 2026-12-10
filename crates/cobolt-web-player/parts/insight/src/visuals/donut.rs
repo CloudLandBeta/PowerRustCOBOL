@@ -100,7 +100,8 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
             let mid = (a0 + sweep / 2.0).to_radians();
             let rm = (r_out + r_in) / 2.0;
             let pct = format!("{}%", (shares[ci] * 100.0).round());
-            out.push_str(&label(centre.0 + rm * mid.cos(), centre.1 + rm * mid.sin() + 3.5, "middle", 10.0, super::ink_on(fill, p), &pct, &cx.class("pr-iv-label", c)));
+            let (ink, class) = cx.text_on("pr-iv-label", c, fill);
+            out.push_str(&label(centre.0 + rm * mid.cos(), centre.1 + rm * mid.sin() + 3.5, "middle", 10.0, ink, &pct, &class));
         }
         a0 += sweep;
     }

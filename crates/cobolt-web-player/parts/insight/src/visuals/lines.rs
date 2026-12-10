@@ -91,7 +91,8 @@ pub(super) fn draw(cx: &Cx, a: &Answered, area: bool) -> Result<String, String> 
                     esc(&tip)
                 );
                 if cx.visual.labels && real.series.len() == 1 && n <= 12 && y - 8.0 > y0 {
-                    out.push_str(&label(x, y - 8.0, "middle", 10.0, p.ink, &scale.value_label(shown.values[si][ci].unwrap_or(v), 10.0, (x1 - x0) / n as f64 - 6.0), &cx.class("pr-iv-label", cat)));
+                    let (ink, class) = cx.text("pr-iv-label", cat);
+                    out.push_str(&label(x, y - 8.0, "middle", 10.0, ink, &scale.value_label(shown.values[si][ci].unwrap_or(v), 10.0, (x1 - x0) / n as f64 - 6.0), &class));
                 }
             }
         }

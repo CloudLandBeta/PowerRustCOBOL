@@ -95,3 +95,24 @@ pub fn validate(insight: &Insight, catalog: &Catalog) -> Vec<Issue> {
     }
     out
 }
+
+/// The warnings Publish lists but does not stop on (spec §4.4): each card whose custom ink reads below
+/// 4.5:1 on its card, with the ratio. An Auto ink never does.
+pub fn contrast_warnings(insight: &Insight) -> Vec<Issue> {
+    use crate::contrast;
+    let mut out = Vec::new();
+    let theme = contrast::card_colors(&insight.theme, None);
+    if theme.flagged() {
+        out.push(issue("theme".into(), format!("The text color on the cards is hard to read: {}.", contrast::describe(theme.ratio))));
+    }
+    for (pi, page) in insight.pages.iter().enumerate() {
+        for (vi, v) in page.visuals.iter().enumerate() {
+            let Some(style) = v.style.as_ref().filter(|s| s.bg.is_some() || s.ink.is_some()) else { continue };
+            let c = contrast::card_colors(&insight.theme, Some(style));
+            if c.flagged() && c != theme {
+                out.push(issue(format!("pages[{pi}].visuals[{vi}] ({})", v.id), format!("The text color on this card is hard to read: {}.", contrast::describe(c.ratio))));
+            }
+        }
+    }
+    out
+}

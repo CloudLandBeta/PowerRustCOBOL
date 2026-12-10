@@ -57,8 +57,11 @@ impl Player {
     pub fn skeleton(&self, page: &str, ff: FormFactor) -> Result<Value, String> {
         let page = self.doc.page(page).map_err(|e| e.message)?;
         let placed = cards(page, ff);
+        // The canvas color behind the cards (its animations and images are M11's).
+        let theme = &self.doc.insight.theme;
+        let canvas = theme.canvas.color.as_ref().map_or(String::new(), |c| format!(";background:{c}"));
         let mut html = format!(
-            "<div class=\"pr-insight-page\" data-page=\"{}\" data-form-factor=\"{}\" style=\"--pr-insight-columns:{}\">",
+            "<div class=\"pr-insight-page\" data-page=\"{}\" data-form-factor=\"{}\" style=\"--pr-insight-columns:{}{canvas}\">",
             escape(&page.id),
             ff.name(),
             ff.columns()
@@ -66,15 +69,18 @@ impl Player {
         let mut list = Vec::new();
         for c in &placed {
             let v = c.visual;
+            let colors = visuals::Paint::of(theme, v);
             let kind = serde_json::to_value(v.kind).ok().and_then(|k| k.as_str().map(str::to_string)).unwrap_or_default();
             html.push_str(&format!(
-                "<section class=\"pr-insight-card\" data-visual=\"{id}\" data-kind=\"{kind}\" style=\"grid-column:{} / span {};grid-row:{} / span {}\"><h3 class=\"pr-insight-title\">{title}</h3><div class=\"pr-insight-body\"></div></section>",
+                "<section class=\"pr-insight-card\" data-visual=\"{id}\" data-kind=\"{kind}\" style=\"grid-column:{} / span {};grid-row:{} / span {};background:{card};color:{ink}\"><h3 class=\"pr-insight-title\">{title}</h3><div class=\"pr-insight-body\"></div></section>",
                 c.cell.x + 1,
                 c.cell.w,
                 c.cell.y + 1,
                 c.cell.h,
                 id = escape(&v.id),
                 title = escape(&v.title),
+                card = colors.card_hex(),
+                ink = colors.ink_hex(),
             ));
             list.push(json!({
                 "visual": v.id, "kind": kind, "title": v.title,
@@ -150,7 +156,7 @@ impl Player {
         let page = self.doc.page(&r.page).map_err(|e| e.message)?;
         let v = page.visuals.iter().find(|v| v.id == r.visual).ok_or_else(|| format!("Page {} has no visual {}.", page.id, r.visual))?;
         let fields = self.doc.fields.get(&v.query).map(Vec::as_slice).unwrap_or_default();
-        let paint = visuals::Paint::for_scheme(v.scheme);
+        let paint = visuals::Paint::of(&self.doc.insight.theme, v);
         let motion = visuals::Motion { t: r.t, previous: r.previous.as_ref(), highlight: r.highlight.as_deref(), reduce: r.reduce_motion };
         visuals::draw(v, fields, &r.answer, r.width, r.height, &paint, &motion)
     }

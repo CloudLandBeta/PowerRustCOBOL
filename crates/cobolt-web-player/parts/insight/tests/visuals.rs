@@ -17,7 +17,8 @@
 use std::path::PathBuf;
 
 use cobolt_insight::fields::Catalog;
-use cobolt_insight::model::{DataSource, Insight, SemanticModel};
+use cobolt_insight::contrast::{self, Rgb, AA};
+use cobolt_insight::model::{Color, DataSource, Insight, SemanticModel, Style, Theme};
 use cobolt_insight::player::{Answered, PlayerDoc};
 use cobolt_web_part_insight::visuals::{kind_name, DRAWN};
 use cobolt_web_part_insight::{DrawRequest, Player};
@@ -26,10 +27,16 @@ use serde_json::{json, Value};
 const EXAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../examples/PowerInsights");
 
 fn player() -> Player {
+    player_with(|_| {})
+}
+
+/// The example's player, with `change` made to its insight first.
+fn player_with(change: impl FnOnce(&mut Insight)) -> Player {
     let read = |rel: &str| std::fs::read_to_string(format!("{EXAMPLE}/{rel}")).unwrap_or_else(|e| panic!("{rel}: {e}"));
     let sources: Vec<DataSource> = ["LEDGER", "CUSTMAST", "TICKETS", "TARGETS"].iter().map(|n| DataSource::from_toml(&read(&format!("insights/datasources/{n}.cdsrc"))).unwrap()).collect();
     let model = SemanticModel::from_toml(&read("insights/models/sales.csem")).unwrap();
-    let insight = Insight::from_json(&read("insights/sales-performance-2026/insight.cins")).unwrap();
+    let mut insight = Insight::from_json(&read("insights/sales-performance-2026/insight.cins")).unwrap();
+    change(&mut insight);
     Player::open(&PlayerDoc::freeze(&insight, &Catalog::new(&sources, Some(&model)).unwrap()).unwrap().to_json()).unwrap()
 }
 
@@ -180,18 +187,7 @@ fn motion_enters_tweens_and_stops_under_reduce_motion() {
     assert!((ratio - 12000.0 / 24223.0).abs() < 0.01, "the Web bar starts at its old value: {ratio}");
     assert_eq!(from[1], end[1], "a value that did not change does not move");
     // A visual whose animation is off never moves either.
-    let mut doc: Value = serde_json::from_str(&{
-        let read = |rel: &str| std::fs::read_to_string(format!("{EXAMPLE}/{rel}")).unwrap();
-        let sources: Vec<DataSource> = ["LEDGER", "CUSTMAST", "TICKETS", "TARGETS"].iter().map(|n| DataSource::from_toml(&read(&format!("insights/datasources/{n}.cdsrc"))).unwrap()).collect();
-        let model = SemanticModel::from_toml(&read("insights/models/sales.csem")).unwrap();
-        let insight = Insight::from_json(&read("insights/sales-performance-2026/insight.cins")).unwrap();
-        PlayerDoc::freeze(&insight, &Catalog::new(&sources, Some(&model)).unwrap()).unwrap().to_json()
-    })
-    .unwrap();
-    for v in doc["insight"]["pages"][0]["visuals"].as_array_mut().unwrap() {
-        v["anim"] = json!(false);
-    }
-    let still = Player::open(&doc.to_string()).unwrap();
+    let still = player_with(|i| i.pages[0].visuals.iter_mut().for_each(|v| v.anim = false));
     assert_eq!(widths(&still.draw(&DrawRequest { t: 0.0, ..request(page, visual, &a, w, h) }).unwrap().markup), end);
 }
 
@@ -209,4 +205,101 @@ fn what_cannot_be_drawn_says_why() {
         let m = p.draw(&request(page, visual, &evil, 400.0, 260.0)).map(|d| d.markup).unwrap_or_else(|e| e);
         assert!(!m.contains("<script"), "{visual}: {m}");
     }
+}
+
+/// `#rrggbb` as a color.
+fn hex(s: &str) -> Rgb {
+    let h = |i: usize| u8::from_str_radix(&s[i..i + 2], 16).unwrap();
+    [h(1), h(3), h(5)]
+}
+
+/// The value of attribute `name` in the tag that starts at `tag`.
+fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let head = &tag[..tag.find('>').unwrap_or(tag.len())];
+    let at = head.find(&format!(" {name}=\""))? + name.len() + 3;
+    Some(&head[at..at + head[at..].find('"')?])
+}
+
+/// Every text color in `markup`, with what it is read against: `(color, background, text)`. SVG text and
+/// tspans by their `fill` (a label on a donut slice against the slice as drawn: its color at its opacity
+/// over the card); HTML by every `color:` in a `style`.
+fn text_colors(markup: &str, card: Rgb) -> Vec<(Rgb, Rgb, String)> {
+    let mut out = Vec::new();
+    let donut = markup.contains("pr-iv-donut");
+    for (i, _) in markup.match_indices('<').filter(|(i, _)| markup[*i..].starts_with("<text ") || markup[*i..].starts_with("<tspan ")) {
+        let tag = &markup[i..];
+        let Some(fill) = attr(tag, "fill").filter(|f| f.starts_with('#')) else { continue };
+        let on_mark = donut && attr(tag, "class").is_some_and(|c| c.contains("pr-iv-label"));
+        let under = if on_mark {
+            let poly = &markup[markup[..i].rfind("<polygon ").expect("a label on a slice follows it")..];
+            let alpha = attr(poly, "opacity").map_or(1.0, |o| o.parse().unwrap());
+            contrast::blend(hex(attr(poly, "fill").unwrap()), card, alpha)
+        } else {
+            card
+        };
+        let text = &tag[tag.find('>').unwrap() + 1..];
+        out.push((hex(fill), under, text[..text.find('<').unwrap_or(0)].to_string()));
+    }
+    for (i, _) in markup.match_indices("color:#") {
+        out.push((hex(&markup[i + 6..i + 13]), card, "(html)".into()));
+    }
+    out
+}
+
+/// A18 on what the part actually draws: every text color of every visual, on five themes and a visual's
+/// own card, with no highlight, its first category highlighted, and its second (so the first is dimmed),
+/// reads at 4.5:1 or more against what lies under it.
+#[test]
+fn every_drawn_text_keeps_4_5_to_1() {
+    let theme = |card: &str| Theme { card: Color::parse(card), ..Theme::default() };
+    let themes: Vec<(&str, Theme, Option<Style>)> = vec![
+        ("white", Theme::default(), None),
+        ("cream", theme("#fdf6e3"), None),
+        ("dark", theme("#0d1117"), None),
+        ("blue", theme("#2563eb"), None),
+        ("mid grey", theme("#777777"), None),
+        ("violet card", theme("#fdf6e3"), Some(Style { bg: Color::parse("#7c3aed"), ink: None })),
+    ];
+    let (mut checked, mut lowest) = (0usize, (f64::MAX, String::new()));
+    for (name, t, style) in &themes {
+        let p = player_with(|i| {
+            i.theme = t.clone();
+            if let Some(st) = style {
+                i.pages.iter_mut().flat_map(|pg| pg.visuals.iter_mut()).for_each(|v| v.style = Some(st.clone()));
+            }
+        });
+        let card = contrast::card_colors(t, style.as_ref()).card;
+        for (case, page, visual, a, w, h) in cases() {
+            let cat = |k: usize| a.rows.get(k).and_then(|r| r.first()).and_then(|c| c.as_str()).map(str::to_string);
+            for highlight in [None, cat(0), cat(1)] {
+                let mut r = request(page, visual, &a, w, h);
+                r.highlight = highlight.clone();
+                let drawn = p.draw(&r).unwrap();
+                for (fg, bg, text) in text_colors(&drawn.markup, card) {
+                    let ratio = contrast::ratio(fg, bg);
+                    let at = format!("{name} · {case} · highlight {highlight:?} · {text:?} {} on {}", contrast::hex(fg), contrast::hex(bg));
+                    assert!(ratio >= AA, "{at}: {ratio:.2}:1");
+                    checked += 1;
+                    if ratio < lowest.0 {
+                        lowest = (ratio, at);
+                    }
+                }
+            }
+        }
+    }
+    println!("A18 in the part: {checked} drawn texts, all at least 4.5:1; the lowest is {:.2}:1 ({})", lowest.0, lowest.1);
+    assert!(checked > 1000, "the walk found the texts ({checked})");
+}
+
+/// The skeleton paints the canvas and each card in the theme's colors.
+#[test]
+fn the_skeleton_wears_the_theme() {
+    let p = player_with(|i| {
+        i.theme.canvas.color = Color::parse("#101830");
+        i.theme.card = Color::parse("#0d1117");
+    });
+    let s = p.skeleton("", cobolt_insight::model::FormFactor::Desktop).unwrap();
+    let html = s["html"].as_str().unwrap();
+    assert!(html.contains(";background:#101830\""), "the canvas");
+    assert!(html.contains("background:#0d1117;color:#f6f8fa"), "a dark card gets the near-white ink");
 }

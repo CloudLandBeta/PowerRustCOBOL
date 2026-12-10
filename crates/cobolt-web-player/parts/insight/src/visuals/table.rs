@@ -46,7 +46,8 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
     out.push_str("</tr></thead><tbody>");
     for row in &a.rows {
         let k = key.map(|i| text(&row[i])).unwrap_or_default();
-        let (class, style) = if key.is_some() && cx.dimmed(&k) { ("pr-iv-mark pr-iv-dim", " style=\"opacity:0.35\"") } else { ("pr-iv-mark", "") };
+        // A dimmed row keeps its text readable: the muted tone, not a fade.
+        let (class, style) = if key.is_some() && cx.dimmed(&k) { ("pr-iv-mark pr-iv-dim", format!(" style=\"color:{}\"", rgb(p.muted))) } else { ("pr-iv-mark", String::new()) };
         let _ = write!(out, "<tr class=\"{class}\" data-key=\"{}\"{style}>", esc(&k));
         for (i, _, measure) in &cols {
             let cell = &row[*i];

@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.131 — 2026-12-10
+
+**Feature (spec 117, T23): theme colors and automatic contrast for Visual Insights.** **Why:** a dashboard's colors are the author's to choose, and its text must stay readable whatever they choose. **What changed:**
+- **The theme dresses the page.** The canvas color goes behind the cards, and each card takes the theme's card color, or the visual's own.
+- **Text picks its color.** With the text color left on Auto, it is near-white or near-black, whichever reads better on the card; axis labels and captions are a softer tone that still reads. A label on a colored slice is white or black, whichever reads on that slice.
+- **Highlighting keeps text readable.** The other categories' bars and slices fade, but their labels turn grey instead of fading out.
+- **Every text reaches WCAG AA (4.5:1)** on every visual, across light, dark, colored and grey cards, with and without a highlight: tested on what is actually drawn.
+- **A custom text color that reads poorly is allowed but flagged.** Publish will list it as a warning with its contrast ratio.
+
 ## 2.1.130 — 2026-12-10
 
 **Feature (spec 117, T22): the eight Visual Insights visuals.** **Why:** the insight part laid out empty cards; a page needs its charts. **What changed:**

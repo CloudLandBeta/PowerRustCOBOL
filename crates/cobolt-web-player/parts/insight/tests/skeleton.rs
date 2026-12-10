@@ -67,7 +67,7 @@ fn the_example_is_laid_out_on_each_form_factor_and_each_visual_has_its_frame() {
     ]);
     let html = desktop["html"].as_str().unwrap();
     assert!(html.starts_with("<div class=\"pr-insight-page\" data-page=\"overview\" data-form-factor=\"desktop\" style=\"--pr-insight-columns:12\">"), "{html}");
-    assert!(html.contains("<section class=\"pr-insight-card\" data-visual=\"v-donut\" data-kind=\"donut\" style=\"grid-column:9 / span 4;grid-row:3 / span 5\"><h3 class=\"pr-insight-title\">"), "{html}");
+    assert!(html.contains("<section class=\"pr-insight-card\" data-visual=\"v-donut\" data-kind=\"donut\" style=\"grid-column:9 / span 4;grid-row:3 / span 5;background:#ffffff;color:#1f2328\"><h3 class=\"pr-insight-title\">"), "{html}");
     assert!(desktop["cards"].as_array().unwrap().iter().all(|c| c["flowed"] == json!(false)));
     // A width the host leaves to the page.
     assert_eq!(cobolt_web_part_insight_form_factor(390), "phone");
