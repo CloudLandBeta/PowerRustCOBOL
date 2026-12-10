@@ -361,6 +361,23 @@ pub const STATUS_NO_ROWS: &str = "20";
 /// served. The message says why.
 pub const STATUS_REFUSED: &str = "90";
 
+/// Why a statement was refused, in the fixed words the server's `refused` record carries (spec 117 §7, T16d). A refusal's
+/// message may quote the statement or the caller's values, so it is never logged; these name only the step that refused.
+pub mod refusal {
+    /// The `INSIGHT-QUERY` record is not one: a contract, a language or an id it cannot be.
+    pub const REQUEST: &str = "insight request malformed";
+    /// The version asked for is not served: unknown, not published, or its files do not match their sums.
+    pub const VERSION: &str = "insight version not served";
+    /// The page, the visual or its query is not in that version.
+    pub const VISUAL: &str = "insight visual unknown";
+    /// The version's own query or data sources cannot be read.
+    pub const DAMAGED: &str = "insight version unreadable";
+    /// The statement is not the visual's query with allowed predicates, or it would not fit the data contract.
+    pub const STATEMENT: &str = "insight statement refused";
+    /// Every note, for a test that holds the log to them.
+    pub const ALL: [&str; 5] = [REQUEST, VERSION, VISUAL, DAMAGED, STATEMENT];
+}
+
 /// One `INSIGHT-QUERY` record, read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InsightQuery {
@@ -420,11 +437,13 @@ pub struct Answer {
     pub message: String,
     /// The statement to run, in canonical SQL (§7.4); empty unless the status is [`STATUS_RUN`].
     pub statement: String,
+    /// For a refusal, which step refused it, in the [`refusal`] words the server logs; `None` otherwise.
+    pub refused: Option<&'static str>,
 }
 
 impl Answer {
-    fn refused(r: Refused) -> Answer {
-        Answer { status: STATUS_REFUSED, message: r.message, statement: String::new() }
+    fn refused(r: Refused, note: &'static str) -> Answer {
+        Answer { status: STATUS_REFUSED, message: r.message, statement: String::new(), refused: Some(note) }
     }
 }
 
@@ -437,6 +456,11 @@ fn safe_id(id: &str) -> Result<&str, Refused> {
     } else {
         refused(format!("“{id}” is not an insight id."))
     }
+}
+
+/// `IQ-VERSION` as a version's number (`1`, `v1`, `0001`); `draft` is not one.
+fn version_number(version: &str) -> Result<u32, Refused> {
+    version.trim_start_matches(['v', 'V']).parse().map_err(|_| Refused { message: format!("IQ-VERSION is “{version}”; send draft or a version number.") })
 }
 
 fn read(path: &std::path::Path) -> Result<String, Refused> {
@@ -484,10 +508,7 @@ fn load(root: &std::path::Path, id: &str, version: &str) -> Result<Served, Refus
         let sources = sources_in(&insights.join("datasources"))?;
         return Ok(Served { insight, model, sources });
     }
-    let number: u32 = version
-        .trim_start_matches(['v', 'V'])
-        .parse()
-        .map_err(|_| Refused { message: format!("IQ-VERSION is “{version}”; send draft or a version number.") })?;
+    let number = version_number(version)?;
     let dir = folder.join("versions").join(crate::version::folder_name(number));
     let info = crate::version::verify(&dir).map_err(|e| Refused { message: format!("Version {number} of {id} is not served: {e}") })?;
     if info.insight != id || info.number != number {
@@ -521,19 +542,33 @@ pub fn answer(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> Str
 pub fn answer_planned(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> String, groups_claims: &str, max_rows: u64) -> (Answer, Option<crate::exec::Plan>) {
     match answer_inner(root, record, claim, groups_claims, max_rows) {
         Ok(a) => a,
-        Err(r) => (Answer::refused(r), None),
+        Err((note, r)) => (Answer::refused(r, note), None),
     }
 }
 
-fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> String, groups_claims: &str, max_rows: u64) -> Result<(Answer, Option<crate::exec::Plan>), Refused> {
-    let q = InsightQuery::from_record(record)?;
-    let served = load(root, &q.insight, &q.version)?;
-    let page = served.insight.pages.iter().find(|p| p.id == q.page).ok_or_else(|| Refused { message: format!("{} has no page “{}”.", q.insight, q.page) })?;
-    let visual = page.visuals.iter().find(|v| v.id == q.visual).ok_or_else(|| Refused { message: format!("Page “{}” has no visual “{}”.", q.page, q.visual) })?;
-    let query = served.insight.queries.iter().find(|x| x.id == visual.query).ok_or_else(|| Refused { message: format!("{} names no query “{}”.", q.insight, visual.query) })?;
-    let frozen = sql::parse(&query.text, query.lang.into()).map_err(|e| Refused { message: format!("The version's query {} does not parse: {e}", query.id) })?;
-    let sent = sql::parse_sent(&q.text, q.dialect).map_err(|e| Refused { message: e.to_string() })?;
-    let catalog = Catalog::new(&served.sources, Some(&served.model)).map_err(|e| Refused { message: e.message })?;
+/// A refusal and the step that refused it ([`refusal`]).
+type Stopped = (&'static str, Refused);
+
+fn at(note: &'static str) -> impl Fn(Refused) -> Stopped {
+    move |r| (note, r)
+}
+
+fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> String, groups_claims: &str, max_rows: u64) -> Result<(Answer, Option<crate::exec::Plan>), Stopped> {
+    let q = InsightQuery::from_record(record).map_err(at(refusal::REQUEST))?;
+    // An id that is no folder name, or a version that is neither `draft` nor a number, is a request no page makes;
+    // `load` checks both again before it makes a path.
+    safe_id(&q.insight).map_err(at(refusal::REQUEST))?;
+    if !q.version.eq_ignore_ascii_case("draft") {
+        version_number(&q.version).map_err(at(refusal::REQUEST))?;
+    }
+    let served = load(root, &q.insight, &q.version).map_err(at(refusal::VERSION))?;
+    let visual_unknown = |message: String| (refusal::VISUAL, Refused { message });
+    let page = served.insight.pages.iter().find(|p| p.id == q.page).ok_or_else(|| visual_unknown(format!("{} has no page “{}”.", q.insight, q.page)))?;
+    let visual = page.visuals.iter().find(|v| v.id == q.visual).ok_or_else(|| visual_unknown(format!("Page “{}” has no visual “{}”.", q.page, q.visual)))?;
+    let query = served.insight.queries.iter().find(|x| x.id == visual.query).ok_or_else(|| visual_unknown(format!("{} names no query “{}”.", q.insight, visual.query)))?;
+    let frozen = sql::parse(&query.text, query.lang.into()).map_err(|e| (refusal::DAMAGED, Refused { message: format!("The version's query {} does not parse: {e}", query.id) }))?;
+    let sent = sql::parse_sent(&q.text, q.dialect).map_err(|e| (refusal::STATEMENT, Refused { message: e.to_string() }))?;
+    let catalog = Catalog::new(&served.sources, Some(&served.model)).map_err(|e| (refusal::DAMAGED, Refused { message: e.message }))?;
 
     let values = |text: String| -> Vec<String> { text.split(',').map(str::trim).filter(|v| !v.is_empty()).map(String::from).collect() };
     let mut identity = Identity::default();
@@ -547,11 +582,11 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
             }
         }
     }
-    Ok(match run(&sent, &frozen, &catalog, &identity, max_rows)? {
+    Ok(match run(&sent, &frozen, &catalog, &identity, max_rows).map_err(at(refusal::STATEMENT))? {
         Outcome::Run { statement, notes, .. } => {
-            let plan = crate::exec::plan(&statement, &catalog)?;
-            (Answer { status: STATUS_RUN, message: notes.join("; "), statement: statement.to_string() }, Some(plan))
+            let plan = crate::exec::plan(&statement, &catalog).map_err(at(refusal::STATEMENT))?;
+            (Answer { status: STATUS_RUN, message: notes.join("; "), statement: statement.to_string(), refused: None }, Some(plan))
         }
-        Outcome::NoRows { reason } => (Answer { status: STATUS_NO_ROWS, message: reason, statement: String::new() }, None),
+        Outcome::NoRows { reason } => (Answer { status: STATUS_NO_ROWS, message: reason, statement: String::new(), refused: None }, None),
     })
 }

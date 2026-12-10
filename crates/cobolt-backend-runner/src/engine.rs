@@ -229,6 +229,7 @@ struct Host {
     emit: Option<Box<dyn Fn(&str) -> bool + Send>>,
     files: Option<Arc<dyn BackendFiles>>,
     requested: Arc<AtomicBool>,
+    refused: Option<cobolt_server::engine::Refusals>,
 }
 
 impl CallHost for Host {
@@ -261,6 +262,12 @@ impl CallHost for Host {
         match &self.files {
             None => FileReply::NoBackend,
             Some(files) => files.publish(std::path::Path::new(path)).map_or(FileReply::NoFile, FileReply::Text),
+        }
+    }
+
+    fn refused(&mut self, code: u32, note: &'static str) {
+        if let Some(report) = &self.refused {
+            report(code, note);
         }
     }
 }
@@ -301,7 +308,7 @@ fn run_with(
     let requested = opts.cancel_requested.clone();
     // The server's file policy (`file_lock_wait_ms`): writers hold a file alone until they close it, and an OPEN waits.
     let control = CallControl::on(cancel.clone()).with_file_lock_wait(opts.file_lock_wait);
-    let host = Host { claims: opts.claims, progress: opts.progress, emit: opts.emit, files: opts.files, requested: requested.clone() };
+    let host = Host { claims: opts.claims, progress: opts.progress, emit: opts.emit, files: opts.files, requested: requested.clone(), refused: opts.refused };
     let texts: Vec<&str> = args.iter().map(String::as_str).collect();
     let called = match call(&texts, &control, Box::new(host)) {
         Ok(c) => c,

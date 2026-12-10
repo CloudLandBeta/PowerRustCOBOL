@@ -53,6 +53,9 @@ pub struct BackendHooks {
     /// The identity service, set only when the backend's `/auth/*` routes run
     /// one of the generated `AUTH-*` programs (WASM-009 D4, D15).
     pub identity: Option<Arc<dyn IdentityHook>>,
+    /// A request refused for the caller (`code`, a fixed-vocabulary note), reported as it
+    /// happens for the server's `refused` record (spec 117 T16d).
+    pub refused: Option<Box<dyn Fn(u32, &'static str) + Send>>,
 }
 
 /// What `COBOL::"AUTH-OP"` reaches: one identity operation, its `AUTH-REQUEST`
@@ -673,6 +676,10 @@ impl Interpreter {
         let claim = move |name: &str| claims.get(name).cloned().unwrap_or_default();
         let (a, plan) = cobolt_insight::service::answer_planned(std::path::Path::new(&root), &record, &claim, &groups, max_rows);
         self.remote.insight = plan.map(cobolt_insight::exec::Run::new);
+        // A refusal is audited by the runtime, so no service, generated or written by hand, can leave it out.
+        if let (Some(note), Some(report)) = (a.refused, self.remote.hooks.as_ref().and_then(|h| h.refused.as_ref())) {
+            report(a.status.parse().unwrap_or(90), note);
+        }
         for (arg, value) in [(&using[4], a.status), (&using[5], a.message.as_str()), (&using[6], a.statement.as_str())] {
             let n = self.expr_to_name(call_arg_expr(arg));
             self.env.set_str(&n, value);

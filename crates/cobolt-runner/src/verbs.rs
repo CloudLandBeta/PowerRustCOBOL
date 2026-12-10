@@ -37,6 +37,9 @@ pub trait CallHost: Send {
     fn file_path(&self, id: &str) -> FileReply;
     /// `WS-FILE-PUBLISH`: the id the file at `path` can be fetched by.
     fn publish(&self, path: &str) -> FileReply;
+    /// A request refused for the caller (`code`, a fixed-vocabulary note), as it happens, for the server's `refused`
+    /// record (spec 117 T16d; the interpreter's `BackendHooks::refused`).
+    fn refused(&mut self, code: u32, note: &'static str);
 }
 
 /// What a file verb answers.
@@ -80,6 +83,13 @@ pub(crate) type Refused = String;
 impl Verbs {
     pub(crate) fn new(host: Option<Box<dyn CallHost>>, stop: Option<Stop>) -> Verbs {
         Verbs { host, stop, failure: None, cancelled: false, insight: None }
+    }
+
+    /// A refusal the runtime audits (`INSIGHT-SQL-PARSE` answering 90): to the call's host, when it has one.
+    pub(crate) fn refused(&mut self, code: u32, note: &'static str) {
+        if let Some(h) = self.host.as_mut() {
+            h.refused(code, note);
+        }
     }
 
     /// `WS-FAIL`: record the failure. The module ends its run.

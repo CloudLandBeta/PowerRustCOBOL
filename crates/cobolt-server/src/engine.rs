@@ -67,7 +67,15 @@ pub struct ExecOptions {
     /// The identity service, for a generated `AUTH-*` program run by the
     /// `/auth/*` routes (WASM-009 D4); never set for a WebSocket call.
     pub identity: Option<Arc<dyn IdentityOps>>,
+    /// A request the program's runtime refused for the caller, as it happens: its code and a
+    /// note from a fixed vocabulary (spec 117 T16d: `COBOL::"INSIGHT-SQL-PARSE"` answering 90).
+    /// The server writes one `refused` record for each, even when the call then fails.
+    pub refused: Option<Refusals>,
 }
+
+/// Where an engine reports a refusal: `(code, note)`, the note a `&'static str` so nothing the
+/// caller sent can reach the log through it.
+pub type Refusals = Box<dyn Fn(u32, &'static str) + Send>;
 
 impl ExecOptions {
     pub fn plain(cancel: Arc<AtomicBool>, file_lock_wait: std::time::Duration) -> Self {
@@ -81,6 +89,7 @@ impl ExecOptions {
             files: None,
             configurations: Arc::default(),
             identity: None,
+            refused: None,
         }
     }
 }

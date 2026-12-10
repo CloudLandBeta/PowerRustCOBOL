@@ -1,6 +1,19 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.123 — 2026-12-09
+
+**Feature (spec 117, T16d): the Visual Insights service is generated, and every refused statement is on record.** **Why:** a page's statement must reach the data through a program the Build writes, not one the developer must copy. A statement the Backend refuses is a security event, so the operator must see it without the log ever holding the statement. **What changed:**
+- **`INSIGHT-SERVICE` is generated** with its copybooks and its export, into `backend/generated/insights/`, and the Backend server now loads that folder:
+  - it takes the page's `INSIGHT-QUERY` and answers `INSIGHT-ANSWER`: status, message, the statement run, and the rows as JSON in up to 256 KiB;
+  - it asks each data source's program `DS-<SOURCE>` for its part;
+  - a data program that fails is named in the answer.
+- **A refused statement writes one `refused` log record**, on the interpreter and in a WebAssembly module alike:
+  - the record holds the call, the program, the user, code 90 and a fixed note saying which step refused it;
+  - the statement is never in it;
+  - the runtime writes it, so no service can leave it out, and it is written even when the program then fails the call.
+- **A data source's name may no longer end in a hyphen**, which made its data program's name invalid COBOL.
+
 ## 2.1.122 — 2026-12-09
 
 **Feature (spec 117, T16c): a Backend built as a WebAssembly module runs the Visual Insights service's built-ins.** **Why:** a Backend program that calls `COBOL::"INSIGHT-NEXT-REQUEST"`, `"INSIGHT-ROW"` or `"INSIGHT-ANSWER"` was refused by the module generator, so the Build took the slower Cargo path. **What changed:**

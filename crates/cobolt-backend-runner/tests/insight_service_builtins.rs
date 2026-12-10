@@ -6,7 +6,8 @@
 
 //! Spec 117 T16b and T16c (R9, A9, A14): the built-ins INSIGHT-SERVICE drives a call with, in a
 //! Backend run with a call's claims by the interpreter (T16b) and by the Backend runner from its
-//! module (T16c, ABI A63), each answer the same. `SERVICE` below is what T16d generates: it parses the
+//! module (T16c, ABI A63), each answer the same. T16d: the generated INSIGHT-SERVICE, in
+//! `generated/insights/` as the Build writes it, answers the same calls on both engines. `SERVICE` below is what T16d generates: it parses the
 //! page's statement, asks each source in turn (`INSIGHT-NEXT-REQUEST`), calls that source's data
 //! program, and answers (`INSIGHT-ANSWER`). The two data programs hand back their rows with
 //! `INSIGHT-ROW`, each value in its request's field order, without filtering: the runner applies
@@ -29,6 +30,7 @@ use cobolt_server::backend::Backend;
 use cobolt_server::engine::{Engine, ExecOptions};
 use cobolt_server::exec::InterpreterEngine;
 use cobolt_server::testkit::backend_dir;
+use serde_json::Value;
 use cobolt_wasm::{compile_backend, BackendProgram, Options};
 
 const EXPORTS: &str = r#"
@@ -187,9 +189,10 @@ impl Drop for Project {
     }
 }
 
-/// A project with the sample insight published as version 1.
-fn project() -> Project {
-    let root = std::env::temp_dir().join(format!("prc-insight-service-{}", std::process::id()));
+/// A project with the sample insight published as version 1, in a folder of the test's own (`tag`): the tests run at
+/// the same time.
+fn project(tag: &str) -> Project {
+    let root = std::env::temp_dir().join(format!("prc-insight-service-{tag}-{}", std::process::id()));
     if root.exists() {
         make_writable(&root);
         std::fs::remove_dir_all(&root).unwrap();
@@ -322,7 +325,7 @@ fn check(engine: &dyn Engine, backend: &Backend, root: &str, which: &str) -> Dur
 
 #[test]
 fn insight_service_builtins_answer_a_call_end_to_end_on_the_interpreter_and_on_the_module() {
-    let p = project();
+    let p = project("widths");
     let root = p.0.to_string_lossy().into_owned();
     // 400 bytes: the module's runtime takes the JSON in its answer area. 40,000: wider than that area, the runner
     // writes the JSON into the receiver where it is.
@@ -346,7 +349,7 @@ fn insight_service_builtins_answer_a_call_end_to_end_on_the_interpreter_and_on_t
 /// A receiver too narrow for every row: whole rows are left out (10) on both engines, never half a value.
 #[test]
 fn an_answer_too_wide_for_its_receiver_leaves_whole_rows_out_on_both_engines() {
-    let p = project();
+    let p = project("narrow");
     let root = p.0.to_string_lossy().into_owned();
     let (dir, backend) = backend(60);
     let (on_module, wasm_engine, _) = module_engine(&backend);
@@ -357,4 +360,90 @@ fn an_answer_too_wide_for_its_receiver_leaves_whole_rows_out_on_both_engines() {
         assert_eq!(message, "Rows were left out to fit the answer's 60 bytes. Filter or aggregate the query.", "{which}");
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T16d: the generated INSIGHT-SERVICE and its exports, in `generated/insights/` as the Build writes them, with the same
+/// data programs: the same answers on both engines, the JSON in `INSIGHT-ANSWER`, and a data program that fails named.
+#[test]
+fn the_generated_insight_service_answers_on_both_engines() {
+    use cobolt_codegen::insights::{files, ServiceSettings, SERVICE};
+    let p = project("generated");
+    let root = p.0.to_string_lossy().into_owned();
+    let (dir, _) = backend(400);
+    // Only the data programs stay in src/; the service is the Build's.
+    std::fs::remove_file(dir.join("src").join("service.cbl")).unwrap();
+    std::fs::write(dir.join("exports.toml"), "[contract]\nversion = \"1.0.0\"\n").unwrap();
+    // The customers' data program, failing: the region policy needs it, so the call must answer 90 and name it.
+    let broken = r#"
+IDENTIFICATION DIVISION.
+PROGRAM-ID. DS-CUSTMAST.
+DATA DIVISION.
+LINKAGE SECTION.
+01 INSIGHT-REQUEST PIC X(11859).
+01 INSIGHT-RESULT.
+    05 IS-STATUS          PIC X(2).
+    05 IS-MESSAGE         PIC X(256).
+PROCEDURE DIVISION USING INSIGHT-REQUEST INSIGHT-RESULT.
+MAIN-PARA.
+    MOVE "90" TO IS-STATUS
+    MOVE "the source is offline" TO IS-MESSAGE
+    GOBACK.
+"#;
+    let settings = ServiceSettings { root: root.clone(), sources: vec!["LEDGER-PG".into(), "CUSTMAST".into()], max_rows: 50_000, groups_claims: "cognito:groups".into() };
+    let folder = dir.join("generated").join("insights");
+    std::fs::create_dir_all(&folder).unwrap();
+    for (name, text) in files(&settings).unwrap() {
+        std::fs::write(folder.join(name), text).unwrap();
+    }
+    let backend = Backend::load(&dir).unwrap_or_else(|e| panic!("the Backend does not load the generated service: {e:#?}"));
+    assert!(backend.program(SERVICE).is_some(), "INSIGHT-SERVICE is exported from generated/insights/exports.toml");
+
+    let ask = |engine: &dyn Engine, b: &Backend, c: &Case| -> Value {
+        let prog = b.program(SERVICE).expect("INSIGHT-SERVICE");
+        let mut opts = ExecOptions::plain(Arc::new(AtomicBool::new(false)), Duration::from_millis(2000));
+        opts.claims = c.claims.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<HashMap<_, _>>();
+        let query = serde_json::json!({
+            "IQ-CONTRACT": 2, "IQ-INSIGHT": ID, "IQ-VERSION": "1", "IQ-PAGE": "overview", "IQ-VISUAL": c.visual,
+            "IQ-LANG": "SQL", "IQ-TEXT-LEN": c.sql.len(), "IQ-TEXT": c.sql,
+        });
+        let r = engine.execute(prog, &[query.to_string()], opts).unwrap_or_else(|e| panic!("{}: {e:?}", c.name));
+        serde_json::from_str(r.returning.as_deref().expect("the answer is RETURNING")).unwrap()
+    };
+    let (on_module, wasm_engine, _) = module_engine(&backend);
+    let mut took = [Duration::ZERO; 2];
+    for (k, (which, engine, b)) in [("interpreter", &InterpreterEngine as &dyn Engine, &backend), ("module", wasm_engine.as_ref(), &on_module)].into_iter().enumerate() {
+        for c in CASES {
+            let t = Instant::now();
+            let a = ask(engine, b, c);
+            took[k] += t.elapsed();
+            let text = |f: &str| a[f].as_str().unwrap_or_default().trim_end().to_string();
+            let len = a["IA-JSON-LEN"].as_u64().or_else(|| a["IA-JSON-LEN"].as_str().and_then(|s| s.trim().parse().ok())).unwrap_or(0) as usize;
+            assert_eq!((text("IA-STATUS").as_str(), text("IA-JSON").as_str()), (c.status, c.json), "{which}, {}: {}", c.name, text("IA-MESSAGE"));
+            assert_eq!(len, c.json.len(), "{which}, {}", c.name);
+            assert_eq!(text("IA-TRUNCATED"), "N", "{which}, {}", c.name);
+            if c.status == "00" {
+                assert!(text("IA-STATEMENT").starts_with("SELECT l.channel, SUM(l.revenue) AS revenue"), "{which}: the statement run: {}", text("IA-STATEMENT"));
+            }
+        }
+    }
+
+    // DS-CUSTMAST fails: North and East need it for the region policy, so both engines answer 90 and name it; every
+    // region reads the ledger only, and still answers.
+    std::fs::write(dir.join("src").join("ds-custmast.cbl"), broken).unwrap();
+    let backend = Backend::load(&dir).unwrap_or_else(|e| panic!("{e:#?}"));
+    let (on_module, wasm_engine, _) = module_engine(&backend);
+    for (which, engine, b) in [("interpreter", &InterpreterEngine as &dyn Engine, &backend), ("module", wasm_engine.as_ref(), &on_module)] {
+        let a = ask(engine, b, &CASES[0]);
+        let text = |f: &str| a[f].as_str().unwrap_or_default().trim_end().to_string();
+        assert_eq!((text("IA-STATUS").as_str(), text("IA-MESSAGE").as_str(), text("IA-JSON").as_str()), ("90", "DS-CUSTMAST answered 90: the source is offline", ""), "{which}");
+        let a = ask(engine, b, &CASES[1]);
+        assert_eq!(a["IA-STATUS"].as_str(), Some("00"), "{which}: a statement that needs no customers is not touched: {a}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    println!(
+        "T16d: the generated INSIGHT-SERVICE in generated/insights/, {} calls on each engine equal to the expected answers; per call {:?} on the interpreter, {:?} on the module",
+        CASES.len(),
+        took[0] / CASES.len() as u32,
+        took[1] / CASES.len() as u32
+    );
 }

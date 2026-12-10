@@ -85,6 +85,11 @@ pub fn exported_names(backend_dir: &Path) -> Vec<String> {
 /// `exports.toml`. Its exports are served only by the `/auth/*` routes, never over the WebSocket.
 pub const IDENTITY_DIR: &str = "identity";
 
+/// The folder, under [`GENERATED_DIR`], of the Visual Insights service the Build generates from the project's data
+/// sources (spec 117 T16d): `insight-service.cbl`, the `INSIGHT-*` copybooks and its `exports.toml`. Served over the
+/// WebSocket like any export.
+pub const INSIGHTS_DIR: &str = "insights";
+
 /// The folder, under `backend/`, where the Build writes the programs of a web
 /// form's data controls and their `exports.toml` (WASM-005 R16): the Build's,
 /// never the developer's, which is why it is read beside `exports.toml` and
@@ -140,7 +145,11 @@ pub fn read_exports(dir: &Path) -> Result<(String, ExportsFile), Vec<String>> {
     // Which file declared each export so far, to name both files of a clash.
     let mut origin: Vec<(String, String)> = mine.exports.iter().map(|e| (e.program.to_ascii_uppercase(), "exports.toml".to_string())).collect();
     let mut merged = mine;
-    for (rel, identity) in [(format!("{GENERATED_DIR}/exports.toml"), false), (format!("{GENERATED_DIR}/{IDENTITY_DIR}/exports.toml"), true)] {
+    for (rel, identity) in [
+        (format!("{GENERATED_DIR}/exports.toml"), false),
+        (format!("{GENERATED_DIR}/{IDENTITY_DIR}/exports.toml"), true),
+        (format!("{GENERATED_DIR}/{INSIGHTS_DIR}/exports.toml"), false),
+    ] {
         let Ok(gen_text) = std::fs::read_to_string(dir.join(&rel)) else { continue };
         let generated: GeneratedExports = toml::from_str(&gen_text).map_err(|e| vec![format!("{rel}: {e}")])?;
         let mut errs: Vec<String> = Vec::new();
@@ -195,14 +204,17 @@ pub fn load_all_programs(dir: &Path, errs: &mut Vec<String>) -> Vec<Program> {
             programs.push(p);
         }
     }
-    // WASM-009 R7: the identity programs, also generated (free format).
-    let identity_dir = generated_dir.join(IDENTITY_DIR);
-    if identity_dir.is_dir() {
-        for p in load_programs_as(&identity_dir, Some(cobolt_lexer::SourceFormat::Free), errs) {
+    // WASM-009 R7: the identity programs, and spec 117 T16d: the Visual Insights service, also generated (free format).
+    for (sub, what) in [(IDENTITY_DIR, "an identity program"), (INSIGHTS_DIR, "the Visual Insights service")] {
+        let folder = generated_dir.join(sub);
+        if !folder.is_dir() {
+            continue;
+        }
+        for p in load_programs_as(&folder, Some(cobolt_lexer::SourceFormat::Free), errs) {
             let id = &p.identification.program_id;
             if programs.iter().any(|q| q.identification.program_id.eq_ignore_ascii_case(id)) {
                 errs.push(format!(
-                    "a program of backend/src or {GENERATED_DIR}/ has the PROGRAM-ID {} of an identity program the Build generated in {GENERATED_DIR}/{IDENTITY_DIR}/; rename it",
+                    "a program of backend/src or another generated folder has the PROGRAM-ID {} of {what} the Build generated in {GENERATED_DIR}/{sub}/; rename it",
                     id.to_ascii_uppercase()
                 ));
                 continue;

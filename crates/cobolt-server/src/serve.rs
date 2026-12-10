@@ -1485,6 +1485,7 @@ async fn on_call(shared: &Arc<Shared>, conn: &mut Conn, tx: &mpsc::Sender<Messag
             configurations,
             // The identity programs are not WebSocket exports (WASM-009 D4).
             identity: None,
+            refused: Some(refusal_log(&shared, Some(call_no), conn_id, &name, subject.clone())),
         };
         let args2 = arg_texts.clone();
         let mode = if session.is_some() { StateMode::PerConnection } else { StateMode::PerCall };
@@ -1579,6 +1580,23 @@ impl BackendFiles for CallFiles {
 /// The reply to a call: each by-reference answer and the `RETURNING` answer, projected to
 /// the layouts the caller's contract version knew, plus the program's deprecation warning.
 #[allow(clippy::too_many_arguments)]
+/// The `refused` record of a request a call's runtime refused (spec 117 T16d): which call, whose, its code and its
+/// fixed-vocabulary note. Never the statement or anything else the caller sent.
+fn refusal_log(shared: &Arc<Shared>, call: Option<u64>, connection: u64, program: &str, subject: Option<String>) -> crate::engine::Refusals {
+    let (sink, program) = (shared.sink.clone(), program.to_string());
+    Box::new(move |code, note| {
+        let mut r = LogRecord::new("refused");
+        r.call = call;
+        r.connection = Some(connection);
+        r.program = Some(program.clone());
+        r.subject = subject.clone();
+        r.outcome = Some("application".into());
+        r.code = Some(code);
+        r.note = Some(note.into());
+        sink.emit(&r);
+    })
+}
+
 fn build_reply(
     shared: &Shared,
     prog: &ExportedProgram,
@@ -1737,6 +1755,7 @@ async fn on_subscribe(shared: &Arc<Shared>, conn: &mut Conn, tx: &mpsc::Sender<M
             files,
             configurations: shared.cfg.configurations.clone(),
             identity: None,
+            refused: Some(refusal_log(&shared, None, conn_id, &name, subject.clone())),
         };
         let prog2 = prog.clone();
         let outcome = tokio::task::spawn_blocking(move || engine.execute(&prog2, &arg_texts, opts)).await;

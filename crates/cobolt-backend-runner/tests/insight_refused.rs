@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+//
+// Licensed under the Apache License, Version 2.0.
+// See the LICENSE file in the project root for full license information.
+
+//! Spec 117 T16d (§7, correction 4): a statement `COBOL::"INSIGHT-SQL-PARSE"` refuses writes one
+//! `refused` record to the server's log — the call, the program, the caller's subject, code 90 and
+//! a note from a fixed vocabulary — and never the statement. The runtime writes it, on the
+//! interpreter and on a Backend module alike, so a service (generated or written by hand) cannot
+//! leave it out, and it is written even when the program then fails the call.
+//!
+//! ```text
+//! cargo test -p cobolt-backend-runner --test insight_refused -- --nocapture
+//! ```
+
+use std::sync::Arc;
+
+use cobolt_backend_runner::engine::WasmEngine;
+use cobolt_insight::service::refusal;
+use cobolt_server::backend::Backend;
+use cobolt_server::dev::mint_dev_token;
+use cobolt_server::engine::Engine;
+use cobolt_server::exec::InterpreterEngine;
+use cobolt_server::testkit::*;
+use serde_json::Value;
+
+const EXPORTS: &str = "[contract]\nversion = \"1.0.0\"\n\n[[export]]\nprogram = \"INSIGHT-PROBE\"\n";
+
+/// Sends one `INSIGHT-QUERY` built from its request, and fails the call afterwards when asked to.
+const PROBE: &str = r#"
+IDENTIFICATION DIVISION.
+PROGRAM-ID. INSIGHT-PROBE.
+DATA DIVISION.
+WORKING-STORAGE SECTION.
+01 INSIGHT-QUERY.
+    05 IQ-CONTRACT        PIC 9(3).
+    05 IQ-INSIGHT         PIC X(64).
+    05 IQ-VERSION         PIC X(16).
+    05 IQ-PAGE            PIC X(64).
+    05 IQ-VISUAL          PIC X(64).
+    05 IQ-LANG            PIC X(8).
+    05 IQ-TEXT-LEN        PIC 9(6).
+    05 IQ-TEXT            PIC X(16000).
+01 WS-STATEMENT PIC X(4000).
+LINKAGE SECTION.
+01 LK.
+    05 CONTRACT    PIC 9(3).
+    05 INSIGHT     PIC X(64).
+    05 SQL-TEXT    PIC X(200).
+    05 FAIL-AFTER  PIC X.
+    05 STATUS-OUT  PIC X(2).
+    05 MESSAGE-OUT PIC X(256).
+PROCEDURE DIVISION USING LK.
+MAIN-PARA.
+    MOVE CONTRACT TO IQ-CONTRACT
+    MOVE INSIGHT TO IQ-INSIGHT
+    MOVE "1" TO IQ-VERSION
+    MOVE "overview" TO IQ-PAGE
+    MOVE "v-donut" TO IQ-VISUAL
+    MOVE "SQL" TO IQ-LANG
+    MOVE SQL-TEXT TO IQ-TEXT
+    MOVE FUNCTION LENGTH(FUNCTION TRIM(SQL-TEXT)) TO IQ-TEXT-LEN
+    COBOL::"INSIGHT-SQL-PARSE" ( INSIGHT-QUERY "." 50000 "roles" STATUS-OUT MESSAGE-OUT WS-STATEMENT )
+    IF FAIL-AFTER = "Y"
+        COBOL::"WS-FAIL" ( 4001 "the service gave up" )
+    END-IF
+    GOBACK.
+"#;
+
+const DEV_SECRET: &str = "dev-only-secret-for-the-insight-refusals-0123";
+/// A name that must never reach the log: it is only in the statement.
+const CANARY: &str = "CANARY_TABLE_Q7";
+
+struct Case {
+    contract: u32,
+    insight: &'static str,
+    fail_after: bool,
+    note: &'static str,
+}
+
+const CASES: [Case; 3] = [
+    // Contract 1 is the data programs' record, not the page's.
+    Case { contract: 1, insight: "sales", fail_after: false, note: refusal::REQUEST },
+    // No such insight under the Backend's folder.
+    Case { contract: 2, insight: "nowhere", fail_after: false, note: refusal::VERSION },
+    // The same, and the program then fails the call: the refusal is still on record.
+    Case { contract: 2, insight: "nowhere", fail_after: true, note: refusal::VERSION },
+];
+
+fn engine_of(dir: &std::path::Path, module: bool) -> Arc<dyn Engine> {
+    if !module {
+        return Arc::new(InterpreterEngine);
+    }
+    let backend = Backend::load(dir).unwrap_or_else(|e| panic!("the Backend does not load: {e:#?}"));
+    let compiled = cobolt_compiler::backend_module::generate(&backend, &[]).unwrap_or_else(|r| panic!("the generator refuses the Backend: {r:#?}"));
+    Arc::new(WasmEngine::start(&compiled.wasm, None, &cobolt_backend_runner::provided()).unwrap_or_else(|e| panic!("the runner refuses the module: {e}")))
+}
+
+async fn on(module: bool) {
+    let which = if module { "module" } else { "interpreter" };
+    let dir = backend_dir(&format!("insight-refused-{which}"), EXPORTS, &[("insight-probe.cbl", PROBE)]);
+    let engine = engine_of(&dir, module);
+    assert_eq!(engine.name(), if module { "wasm" } else { "interpreter" });
+    let rig = rig_dev_on(engine, dir, DEV_SECRET);
+    let token = mint_dev_token(DEV_SECRET, "ana", &[], 600);
+    let mut c = Raw::connect(&rig, Some(ORIGIN)).await.expect("connect");
+    assert_eq!(c.hello("1.0.0").await["accepted"], "ok");
+    assert_eq!(c.auth(&token).await["t"], "auth-ok");
+
+    let sql = format!("SELECT x.secret FROM {CANARY} AS x");
+    for (i, case) in CASES.iter().enumerate() {
+        let req = serde_json::json!({
+            "CONTRACT": case.contract, "INSIGHT": case.insight, "SQL-TEXT": sql, "FAIL-AFTER": if case.fail_after { "Y" } else { "N" },
+            "STATUS-OUT": "", "MESSAGE-OUT": "",
+        })
+        .to_string();
+        let r = c.call(i as u64 + 1, "INSIGHT-PROBE", &[("ref", &req)], false).await;
+        if case.fail_after {
+            assert_eq!((r["t"].as_str(), r["code"].as_u64()), (Some("error"), Some(4001)), "{which}: the program failed the call: {r}");
+        } else {
+            assert_eq!(r["t"], "reply", "{which}: {r}");
+            let out: Value = r["args"][0].clone();
+            assert_eq!(out["STATUS-OUT"].as_str().map(str::trim_end), Some("90"), "{which}: {out}");
+        }
+    }
+
+    let records: Vec<Value> = rig.sink.lines().iter().map(|l| serde_json::from_str(l).unwrap()).collect();
+    let refused: Vec<&Value> = records.iter().filter(|r| r["event"] == "refused").collect();
+    assert_eq!(refused.len(), CASES.len(), "{which}: one refused record per refusal: {records:#?}");
+    for (r, case) in refused.iter().zip(CASES.iter()) {
+        assert_eq!(r["program"], "INSIGHT-PROBE", "{which}: {r}");
+        assert_eq!(r["subject"], "ana", "{which}: {r}");
+        assert_eq!(r["code"], 90, "{which}: {r}");
+        assert_eq!(r["note"], case.note, "{which}: {r}");
+        assert!(r["call"].as_u64().is_some() && r["connection"].as_u64().is_some(), "{which}: the record names its call: {r}");
+        assert!(refusal::ALL.contains(&r["note"].as_str().unwrap()), "{which}: the note is one of the fixed words: {r}");
+    }
+    let log = rig.sink.lines().join("\n");
+    assert!(!log.contains(CANARY) && !log.contains("SELECT"), "{which}: the statement never reaches the log:\n{log}");
+    println!("T16d ({which}): {} refusals, {} refused records with the call, the subject, code 90 and a fixed note; the statement is in none of {} records", CASES.len(), refused.len(), records.len());
+    rig.server.stop();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_insight_statement_leaves_one_refused_record_on_both_engines() {
+    on(false).await;
+    on(true).await;
+}

@@ -45,8 +45,8 @@ pub const DATASOURCE_FORMAT: u32 = 1;
 #[serde(deny_unknown_fields)]
 pub struct DataSource {
     pub format: u32,
-    /// Its name: two to 29 capital letters, digits or hyphens, starting with a letter. The
-    /// file is `<name>.cdsrc` and the data program `DS-<name>`.
+    /// Its name: two to 29 capital letters, digits or hyphens, a letter first and not a hyphen
+    /// last. The file is `<name>.cdsrc` and the data program `DS-<name>`, which must be a COBOL word.
     pub name: String,
     pub kind: SourceKind,
     /// `sql`: the name of one of the project's SQL Connections (`[[sql-connections]]`).
@@ -173,7 +173,7 @@ impl DataSource {
 
     fn check(&self) -> Result<(), ModelError> {
         if !is_source_name(&self.name) {
-            return Err(ModelError::at("name", format!("`{}`: use 2 to 29 capital letters, digits or hyphens, starting with a letter", self.name)));
+            return Err(ModelError::at("name", format!("`{}`: use 2 to 29 capital letters, digits or hyphens, a letter first and not a hyphen last", self.name)));
         }
         let need = |field: &str, v: &Option<String>, what: &str| match v.as_deref() {
             Some(s) if !s.trim().is_empty() => Ok(()),
@@ -245,10 +245,29 @@ fn kind_word(k: SourceKind) -> &'static str {
     }
 }
 
-/// A data source's name, as the prototype's wizard allows: `^[A-Z][A-Z0-9-]{1,28}$`.
+/// A data source's name: `^[A-Z][A-Z0-9-]{0,27}[A-Z0-9]$`. The prototype's wizard allowed a hyphen last, but
+/// `DS-<name>` is then no COBOL word (a word does not end in a hyphen), so its data program could not be written.
 pub fn is_source_name(s: &str) -> bool {
     let b = s.as_bytes();
-    (2..=29).contains(&b.len()) && b[0].is_ascii_uppercase() && b.iter().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == b'-')
+    (2..=29).contains(&b.len())
+        && b[0].is_ascii_uppercase()
+        && b[b.len() - 1] != b'-'
+        && b.iter().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == b'-')
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::is_source_name;
+
+    #[test]
+    fn a_source_name_makes_a_data_program_name() {
+        for ok in ["LEDGER-PG", "CUSTMAST", "T2", "A2345678901234567890123456789"] {
+            assert!(is_source_name(ok), "{ok}");
+        }
+        for bad in ["LEDGER-", "ledger", "1LEDGER", "L", "LEDGER_PG", "A23456789012345678901234567890", ""] {
+            assert!(!is_source_name(bad), "{bad}");
+        }
+    }
 }
 
 /// A logical table, column, dimension or measure name: `^[a-z][a-z0-9_]*$`, so it is one word in

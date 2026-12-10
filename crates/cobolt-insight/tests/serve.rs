@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use cobolt_insight::model::Insight;
-use cobolt_insight::service::{answer, InsightQuery, QUERY_LAYOUT, STATUS_NO_ROWS, STATUS_REFUSED, STATUS_RUN};
+use cobolt_insight::service::{answer, refusal, InsightQuery, QUERY_LAYOUT, STATUS_NO_ROWS, STATUS_REFUSED, STATUS_RUN};
 use cobolt_insight::version::{make_writable, publish_snapshot, VersionInfo};
 
 const SAMPLE: &str = include_str!("fixtures/sales-performance-2026.cins");
@@ -151,22 +151,24 @@ fn serve_refuses_what_it_cannot_serve_with_status_90() {
     let (page, donut, _) = ids();
     let c = claims(&[("regions", "North")]);
     let ask = |f: [&str; 7]| answer(&p.0, &record(f), &c, "", 0);
-    let cases: Vec<([&str; 7], String)> = vec![
-        (["001", ID, "1", &page, &donut, "SQL", DONUT], "IQ-CONTRACT is “001”; this backend reads contract 2.".into()),
-        (["002", ID, "1", &page, &donut, "JSON", DONUT], "IQ-LANG is “JSON”; send SQL or PARTIQL.".into()),
-        (["002", "../../etc", "1", &page, &donut, "SQL", DONUT], "“../../etc” is not an insight id.".into()),
-        (["002", ID, "latest", &page, &donut, "SQL", DONUT], "IQ-VERSION is “latest”; send draft or a version number.".into()),
-        (["002", ID, "1", "nowhere", &donut, "SQL", DONUT], format!("{ID} has no page “nowhere”.")),
-        (["002", ID, "1", &page, "v-none", "SQL", DONUT], format!("Page “{page}” has no visual “v-none”.")),
-        (["002", ID, "1", &page, &donut, "SQL", "SELECT c.region FROM customers AS c"], "The statement reads customers AS c; its query reads ledger AS l. Send the query's FROM as it is.".into()),
-        (["002", ID, "1", &page, &donut, "SQL", "SELECT l.channel FROM ledger AS l; DROP TABLE ledger"], "line 1, column 36: A query is one statement. Remove what follows the ;.".into()),
+    // Each refusal names the step that refused it, in the fixed words the server logs (T16d).
+    let cases: Vec<([&str; 7], String, &str)> = vec![
+        (["001", ID, "1", &page, &donut, "SQL", DONUT], "IQ-CONTRACT is “001”; this backend reads contract 2.".into(), refusal::REQUEST),
+        (["002", ID, "1", &page, &donut, "JSON", DONUT], "IQ-LANG is “JSON”; send SQL or PARTIQL.".into(), refusal::REQUEST),
+        (["002", "../../etc", "1", &page, &donut, "SQL", DONUT], "“../../etc” is not an insight id.".into(), refusal::REQUEST),
+        (["002", ID, "latest", &page, &donut, "SQL", DONUT], "IQ-VERSION is “latest”; send draft or a version number.".into(), refusal::REQUEST),
+        (["002", ID, "1", "nowhere", &donut, "SQL", DONUT], format!("{ID} has no page “nowhere”."), refusal::VISUAL),
+        (["002", ID, "1", &page, "v-none", "SQL", DONUT], format!("Page “{page}” has no visual “v-none”."), refusal::VISUAL),
+        (["002", ID, "1", &page, &donut, "SQL", "SELECT c.region FROM customers AS c"], "The statement reads customers AS c; its query reads ledger AS l. Send the query's FROM as it is.".into(), refusal::STATEMENT),
+        (["002", ID, "1", &page, &donut, "SQL", "SELECT l.channel FROM ledger AS l; DROP TABLE ledger"], "line 1, column 36: A query is one statement. Remove what follows the ;.".into(), refusal::STATEMENT),
     ];
-    for (f, why) in &cases {
+    for (f, why, note) in &cases {
         let a = ask(*f);
-        assert_eq!((a.status, a.message.as_str(), a.statement.as_str()), (STATUS_REFUSED, why.as_str(), ""), "{f:?}");
+        assert_eq!((a.status, a.message.as_str(), a.statement.as_str(), a.refused), (STATUS_REFUSED, why.as_str(), "", Some(*note)), "{f:?}");
     }
     let missing = ask(["002", ID, "7", &page, &donut, "SQL", DONUT]);
     assert!(missing.status == STATUS_REFUSED && missing.message.starts_with("Version 7 of sales-performance-2026 is not served:"), "{}", missing.message);
+    assert_eq!(missing.refused, Some(refusal::VERSION));
 
     // A version changed after it was published is refused by name (A8, A20).
     let frozen = p.0.join("insights").join(ID).join("versions/v0001/model.csem");
@@ -175,8 +177,9 @@ fn serve_refuses_what_it_cannot_serve_with_status_90() {
     let changed = ask(["002", ID, "1", &page, &donut, "SQL", DONUT]);
     assert_eq!(changed.status, STATUS_REFUSED);
     assert!(changed.message.starts_with("Version 1 of sales-performance-2026 is not served:") && changed.message.contains("model.csem"), "{}", changed.message);
+    assert_eq!(changed.refused, Some(refusal::VERSION), "a changed version is logged as not served");
     let draft = ask(["002", ID, "draft", &page, &donut, "SQL", DONUT]);
-    assert_eq!(draft.status, STATUS_RUN, "the draft is not the version");
+    assert_eq!((draft.status, draft.refused), (STATUS_RUN, None), "the draft is not the version");
     println!("T13: {} records refused with their reason, plus a missing and a changed version", cases.len());
 }
 

@@ -6,13 +6,16 @@
 
 //! Spec 117 T15: the Visual Insights data contract's copybooks (§7.2). They are the spec's
 //! layouts field for field, carry the generated-code banner, are the same bytes on every call,
-//! and parse and check clean inside a program.
+//! and parse and check clean inside a program. T16d: `INSIGHT-ANSWER`, and the generated
+//! `INSIGHT-SERVICE`, which parses and checks clean and holds the copybooks' groups.
 //!
 //! ```text
 //! cargo test -p cobolt-codegen insights
 //! ```
 
-use cobolt_codegen::insights::{copybooks, query_copybook, request_copybook, result_copybook, CONTRACT};
+use cobolt_codegen::insights::{
+    answer_copybook, copybooks, exports_toml, files, query_copybook, request_copybook, result_copybook, service_program, ServiceSettings, CONTRACT, JSON_WIDTH, SERVICE,
+};
 use cobolt_codegen::remote_controls::GENERATED_MARK;
 
 /// The data items of a copybook, as `level name picture [OCCURS n]`, comments dropped.
@@ -64,6 +67,18 @@ fn insights_copybooks_are_the_spec_layouts() {
         items(&result_copybook()),
         ["01 INSIGHT-RESULT.", "05 IS-STATUS PIC X(2).", "05 IS-MESSAGE PIC X(256).", "05 IS-PUSHED-DOWN PIC X(1).", "05 IS-BATCH-HANDLE PIC 9(9)."]
     );
+    assert_eq!(
+        items(&answer_copybook()),
+        [
+            "01 INSIGHT-ANSWER.",
+            "05 IA-STATUS PIC X(2).",
+            "05 IA-TRUNCATED PIC X(1).",
+            "05 IA-MESSAGE PIC X(256).",
+            "05 IA-STATEMENT PIC X(16000).",
+            "05 IA-JSON-LEN PIC 9(9).",
+            &format!("05 IA-JSON PIC X({JSON_WIDTH})."),
+        ]
+    );
     // The convention the spec leaves open is written where a data program's author reads it.
     assert!(request_copybook().contains("10 IR-F-VALUE PIC X(256)."));
     assert!(request_copybook().contains("*> IN: the values separated by X\"09\""));
@@ -79,14 +94,14 @@ fn insights_copybooks_carry_the_banner_and_are_byte_stable() {
         assert!(text.lines().all(|l| l == l.trim_end()), "{name} has no trailing blanks");
     }
     let names: Vec<&str> = first.iter().map(|(n, _)| *n).collect();
-    assert_eq!(names, ["INSIGHT-QUERY.cpy", "INSIGHT-REQUEST.cpy", "INSIGHT-RESULT.cpy"]);
+    assert_eq!(names, ["INSIGHT-QUERY.cpy", "INSIGHT-REQUEST.cpy", "INSIGHT-RESULT.cpy", "INSIGHT-ANSWER.cpy"]);
 }
 
 #[test]
 fn insights_copybooks_parse_and_check_clean_in_a_program() {
     let groups: String = copybooks().iter().map(|(_, t)| t.as_str()).collect();
     for section in ["WORKING-STORAGE", "LINKAGE"] {
-        let using = if section == "LINKAGE" { " USING INSIGHT-QUERY INSIGHT-REQUEST INSIGHT-RESULT" } else { "" };
+        let using = if section == "LINKAGE" { " USING INSIGHT-QUERY INSIGHT-REQUEST INSIGHT-RESULT INSIGHT-ANSWER" } else { "" };
         let src = format!(
             "       IDENTIFICATION DIVISION.\n       PROGRAM-ID. INSIGHT-CHECK.\n       DATA DIVISION.\n       {section} SECTION.\n{groups}       PROCEDURE DIVISION{using}.\n           MOVE 2 TO IQ-CONTRACT\n           MOVE \"EQ\" TO IR-F-OP (1)\n           MOVE \"00\" TO IS-STATUS\n           GOBACK.\n"
         );
@@ -172,4 +187,74 @@ fn insights_request_copybook_is_the_record_the_runner_writes() {
     let tail = REQUEST_LEN - 128 - 9;
     assert_eq!(&rec[tail..tail + 9], "000000025", "IR-LIMIT");
     assert_eq!(rec[tail + 9..].trim_end(), "ana", "IR-USER");
+}
+
+fn settings(sources: &[&str]) -> ServiceSettings {
+    ServiceSettings { root: ".".into(), sources: sources.iter().map(|s| s.to_string()).collect(), max_rows: 50_000, groups_claims: "cognito:groups".into() }
+}
+
+fn check_clean(src: &str) -> Result<(), Vec<String>> {
+    let parsed = cobolt_parser::parse(cobolt_lexer::tokenize(src, cobolt_lexer::SourceFormat::Free));
+    let mut errors: Vec<String> = parsed.diagnostics.iter().filter(|d| d.is_error()).map(|d| format!("line {}: {}", d.span.line, d.message)).collect();
+    if let Some(program) = parsed.program {
+        errors.extend(cobolt_semantic::analyze(&program).errors().map(|d| d.message.clone()));
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
+}
+
+/// T16d: INSIGHT-SERVICE parses and checks clean with no data source, one and several; it calls each source's data
+/// program by name, passes the settings to the parse, and is the same bytes on every call.
+#[test]
+fn insights_service_program_parses_and_checks_clean() {
+    for sources in [&[][..], &["LEDGER-PG"][..], &["LEDGER-PG", "CUSTMAST", "TICKETS-2026"][..]] {
+        let text = service_program(&settings(sources)).unwrap();
+        check_clean(&text).unwrap_or_else(|e| panic!("{sources:?}: {e:?}\n{text}"));
+        assert_eq!(text, service_program(&settings(sources)).unwrap(), "the same bytes on every call");
+        assert!(text.contains(&format!("PROGRAM-ID. {SERVICE}.")) && text.contains("PROCEDURE DIVISION USING INSIGHT-QUERY RETURNING INSIGHT-ANSWER."));
+        for s in sources {
+            assert!(text.contains(&format!("WHEN \"{s}\"\n                       CALL \"DS-{s}\" USING INSIGHT-REQUEST INSIGHT-RESULT")), "{s}");
+        }
+        assert!(text.contains(r#"COBOL::"INSIGHT-SQL-PARSE" ( INSIGHT-QUERY "." 50000 "cognito:groups" IA-STATUS IA-MESSAGE IA-STATEMENT )"#), "{text}");
+        assert!(text.lines().take(4).any(|l| l.contains(cobolt_codegen::remote_controls::GENERATED_MARK)));
+        assert!(text.lines().all(|l| l == l.trim_end()) && !text.contains('\t'));
+    }
+    // The program holds the copybooks' groups, item for item.
+    let text = service_program(&settings(&["LEDGER-PG"])).unwrap();
+    for (name, cpy) in copybooks() {
+        for line in items(&cpy).iter().filter(|l| !l.is_empty()) {
+            assert!(items(&text).contains(line), "{name}: {line}");
+        }
+    }
+}
+
+/// A source the model allows but that would not make a COBOL word, or one named twice, is refused by name.
+#[test]
+fn insights_service_program_refuses_a_name_that_is_no_data_program() {
+    for bad in ["SALES-", "sales", "1SALES", "S", "SALES_2026", "A234567890123456789012345678901"] {
+        let e = service_program(&settings(&[bad])).unwrap_err();
+        assert!(e.contains(&format!("“{bad}”")), "{bad}: {e}");
+    }
+    assert_eq!(service_program(&settings(&["LEDGER", "LEDGER"])).unwrap_err(), "the data source LEDGER is named twice");
+    // A quote in a claim's name stays inside its literal.
+    let mut s = settings(&[]);
+    s.groups_claims = r#"a"b, roles"#.into();
+    let text = service_program(&s).unwrap();
+    assert!(text.contains(r#"50000 "a""b,roles" IA-STATUS"#), "{text}");
+    check_clean(&text).unwrap();
+}
+
+/// The folder's files, in a fixed order, and the export: any signed-in caller, the query read only.
+#[test]
+fn insights_service_files_and_export() {
+    let all = files(&settings(&["LEDGER-PG"])).unwrap();
+    let names: Vec<&str> = all.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["INSIGHT-QUERY.cpy", "INSIGHT-REQUEST.cpy", "INSIGHT-RESULT.cpy", "INSIGHT-ANSWER.cpy", "insight-service.cbl", "exports.toml"]);
+    let exports = exports_toml();
+    let lines: Vec<&str> = exports.lines().filter(|l| !l.starts_with('#') && !l.is_empty()).collect();
+    assert_eq!(lines, ["[[export]]", "program = \"INSIGHT-SERVICE\"", "directions = [\"in\"]"]);
+    assert!(exports.lines().any(|l| l.starts_with('#') && l.contains(cobolt_codegen::remote_controls::GENERATED_MARK)), "{exports}");
 }

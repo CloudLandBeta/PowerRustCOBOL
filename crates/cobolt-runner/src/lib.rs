@@ -1276,6 +1276,10 @@ pub fn linker_for(engine: &Engine, abi: u32, imports: &[(String, String)]) -> Re
                             };
                             // A63: the run the rest of the call drives, as the interpreter starts it.
                             caller.data_mut().verbs.insight = plan.map(cobolt_insight::exec::Run::new);
+                            // A refusal is audited by the runner, as by the interpreter (T16d).
+                            if let Some(note) = a.refused {
+                                caller.data_mut().verbs.refused(a.status.parse().unwrap_or(90), note);
+                            }
                             let (bytes, answer) = cobolt_wasm_abi::insight::encode(a.status, &a.statement, &a.message, cap.max(0) as usize);
                             match write_mem(&mut caller, buf, &bytes) {
                                 Some(()) => answer,
