@@ -1,6 +1,17 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.137 — 2026-12-10
+
+**Feature (spec 117, T28 and T30): an insight's menu and its version and lifecycle dialogs.** **Why:** publishing, rolling back and retiring an insight belong in the IDE, and each must be allowed only when its state allows it. **What changed:**
+- **Right-click an insight in the tree** for Publish…, Discard Draft Changes, Version History…, Restore to Production…, Archive, Reactivate…, Reopen for Editing, Remove, Restore, Delete Permanently…, Duplicate… and Rename…. A command its state does not allow is greyed out, and its tooltip says why ("This insight is being served. Archive it first.").
+- **Publish…** lists what must be fixed first, takes a label, release notes and a reason, and then shows each step with its time.
+- **Version History…** lists every version with its label, notes, author and time, marks the live one, and flags one whose files changed after publishing. Each version can be opened read-only, restored to production, or copied to the draft.
+- **Confirmations where something is lost:** Discard Draft Changes, Copy to Draft, and Delete Permanently…, which names the versions that go with it.
+- **Read-only where it must be:** a published version's files, and an archived insight's draft, open read-only.
+- **Rename** changes the name people see and nothing served. **Duplicate** starts a new insight from the draft, with no versions.
+- **Fix:** Delete Permanently now updates the project open in the IDE, so a later save cannot put the deleted insight back in the project's list.
+
 ## 2.1.136 — 2026-12-10
 
 **Feature (spec 117, T27): the *Visual Insights* category in the project tree.** **Why:** a project's data sources, models and insights need one place where you can see what each one is and what state it is in. **What changed:**

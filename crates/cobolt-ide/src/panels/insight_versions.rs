@@ -1,0 +1,653 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+//
+// Licensed under the Apache License, Version 2.0.
+// See the LICENSE file in the project root for full license information.
+
+//! **An insight's menu and its dialogs** (spec 117 §3.1, §8.2, §9; T28, T30).
+//!
+//! - [`menu`] answers each command of an insight's context menu with whether it is enabled. The
+//!   state machine decides (`cobolt_insight::state`): a command is enabled exactly when its
+//!   transition is allowed, and a disabled one says the rule that refuses it, in the IDE's
+//!   language.
+//! - [`InsightDialog`] is the dialog a command opens: Publish…, Version History…, Restore to
+//!   Production…, Reactivate…, the confirmations of Discard Draft Changes, Copy to Draft and
+//!   Delete Permanently…, Rename… and Duplicate…. It never acts itself: [`InsightDialog::show`]
+//!   answers a [`Request`] that the app carries out with `cobolt_project_tools::insight` (T26),
+//!   the one place an action changes `state.toml` or a version.
+
+use cobolt_insight::state::{rules, Actor, Refusal, State, StateFile, DEVELOPMENT};
+use cobolt_project_tools::insight::{InsightRow, Outcome, Validation, VersionLine};
+
+use crate::i18n::Tr;
+
+/// The commands of an insight's context menu, in the menu's order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum InsightAction {
+    Publish,
+    Discard,
+    VersionHistory,
+    RestoreLive,
+    Archive,
+    Reactivate,
+    Reopen,
+    Remove,
+    Restore,
+    DeletePermanently,
+    Duplicate,
+    Rename,
+}
+
+impl InsightAction {
+    pub const MENU: [InsightAction; 12] = [
+        InsightAction::Publish,
+        InsightAction::Discard,
+        InsightAction::VersionHistory,
+        InsightAction::RestoreLive,
+        InsightAction::Archive,
+        InsightAction::Reactivate,
+        InsightAction::Reopen,
+        InsightAction::Remove,
+        InsightAction::Restore,
+        InsightAction::DeletePermanently,
+        InsightAction::Duplicate,
+        InsightAction::Rename,
+    ];
+
+    pub fn label(self, tr: &Tr) -> &'static str {
+        match self {
+            InsightAction::Publish => tr.ins_cmd_publish,
+            InsightAction::Discard => tr.ins_cmd_discard,
+            InsightAction::VersionHistory => tr.ins_cmd_history,
+            InsightAction::RestoreLive => tr.ins_cmd_restore_live,
+            InsightAction::Archive => tr.ins_cmd_archive,
+            InsightAction::Reactivate => tr.ins_cmd_reactivate,
+            InsightAction::Reopen => tr.ins_cmd_reopen,
+            InsightAction::Remove => tr.ins_cmd_remove,
+            InsightAction::Restore => tr.ins_cmd_restore,
+            InsightAction::DeletePermanently => tr.ins_cmd_delete,
+            InsightAction::Duplicate => tr.ins_cmd_duplicate,
+            InsightAction::Rename => tr.ins_cmd_rename,
+        }
+    }
+}
+
+/// Why a command is disabled.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Why {
+    /// The state machine's rule (`cobolt_insight::state::rules`).
+    Rule(&'static str),
+    /// Nothing has been published yet.
+    NoVersions,
+    /// The draft or the record cannot be read or trusted.
+    Problem(String),
+}
+
+impl Why {
+    pub fn text(&self, tr: &Tr) -> String {
+        match self {
+            Why::Rule(r) => rule_text(tr, r).to_string(),
+            Why::NoVersions => tr.ins_no_versions.to_string(),
+            Why::Problem(p) => p.clone(),
+        }
+    }
+}
+
+/// A rule of §8.2 in the IDE's language.
+pub fn rule_text(tr: &Tr, rule: &str) -> &'static str {
+    match rule {
+        r if r == rules::EDIT_READ_ONLY => tr.ins_rule_edit_read_only,
+        r if r == rules::PUBLISH_FROM => tr.ins_rule_publish_from,
+        r if r == rules::DISCARD_FROM => tr.ins_rule_discard_from,
+        r if r == rules::DISCARD_NO_LIVE => tr.ins_rule_discard_no_live,
+        r if r == rules::RESTORE_LIVE_FROM => tr.ins_rule_restore_live_from,
+        r if r == rules::RESTORE_LIVE_UNKNOWN || r == rules::UNKNOWN_VERSION => tr.ins_rule_unknown_version,
+        r if r == rules::ARCHIVE_FROM => tr.ins_rule_archive_from,
+        r if r == rules::REACTIVATE_FROM => tr.ins_rule_reactivate_from,
+        r if r == rules::REOPEN_FROM => tr.ins_rule_reopen_from,
+        r if r == rules::REMOVE_LIVE => tr.ins_rule_remove_live,
+        r if r == rules::REMOVE_FROM => tr.ins_rule_remove_from,
+        r if r == rules::RESTORE_FROM => tr.ins_rule_restore_from,
+        r if r == rules::RESTORE_EXPIRED => tr.ins_rule_restore_expired,
+        r if r == rules::DELETE_FROM => tr.ins_rule_delete_from,
+        r if r == rules::DELETE_OWNER => tr.ins_rule_delete_owner,
+        r if r == rules::REMOVED_HIDDEN => tr.ins_rule_removed_hidden,
+        _ => tr.ins_unreadable,
+    }
+}
+
+/// One command of the menu: enabled, or why not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MenuItem {
+    pub action: InsightAction,
+    pub why: Option<Why>,
+}
+
+impl MenuItem {
+    pub fn enabled(&self) -> bool {
+        self.why.is_none()
+    }
+}
+
+/// The menu of `row` for the person `me` at `now`, with the project's retention period. Each
+/// command asks the state machine; a draft changed in an editor counts as an edit, as Publish and
+/// Discard record it (T26).
+pub fn menu(row: &InsightRow, me: &str, now: &str, retention_days: u32) -> Vec<MenuItem> {
+    let actor = Actor { who: me, when: now };
+    let record = row.record.clone().unwrap_or_else(|| StateFile::create(&row.id, &actor));
+    // As Publish and Discard see it: a Published draft that differs from its live version is Edited.
+    let seen = if record.state == State::Published && row.draft_changed { record.edit(&actor).unwrap_or(record.clone()) } else { record.clone() };
+    let last = record.last_version;
+    let rule = |r: Result<StateFile, Refusal>| r.err().map(|r| Why::Rule(r.rule));
+    let versions = |why: Option<Why>| if last == 0 { Some(Why::NoVersions) } else { why };
+    InsightAction::MENU
+        .iter()
+        .map(|&action| {
+            let why = if let Some(p) = &row.problem {
+                Some(Why::Problem(p.clone()))
+            } else {
+                match action {
+                    InsightAction::Publish => rule(seen.publish(&actor, None)),
+                    InsightAction::Discard => rule(seen.discard(&actor)),
+                    InsightAction::VersionHistory => versions(None),
+                    InsightAction::RestoreLive => versions(rule(record.restore_live(&actor, DEVELOPMENT, last, None))),
+                    InsightAction::Archive => rule(record.archive(&actor, None)),
+                    InsightAction::Reactivate => versions(rule(record.reactivate(&actor, last.max(1), None))),
+                    InsightAction::Reopen => rule(record.reopen(&actor)),
+                    InsightAction::Remove => rule(record.remove(&actor, None)),
+                    InsightAction::Restore => rule(record.restore(&actor, retention_days)),
+                    InsightAction::DeletePermanently => rule(record.delete_permanently(&actor)),
+                    InsightAction::Duplicate => (record.state == State::Removed).then_some(Why::Rule(rules::REMOVED_HIDDEN)),
+                    // A new name is a saved change to the draft.
+                    InsightAction::Rename => rule(record.edit(&actor)),
+                }
+            };
+            MenuItem { action, why }
+        })
+        .collect()
+}
+
+// ---------------------------------------------------------------------------------------------
+// The dialogs
+
+/// What a dialog asks the app to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Request {
+    Publish { label: String, notes: String, reason: String },
+    RestoreLive(u32),
+    Reactivate(u32),
+    CopyToDraft(u32),
+    /// Open version N's definition read-only.
+    OpenVersion(u32),
+    Discard,
+    DeletePermanently,
+    Rename(String),
+    Duplicate { id: String, name: String },
+    Close,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Kind {
+    /// Validation first; the outcome with each step's time once published.
+    Publish { validation: Validation, label: String, notes: String, reason: String, outcome: Option<Result<Box<Outcome>, String>> },
+    /// Every version, newest first: Open, Restore to Production and Copy to Draft.
+    History { versions: Vec<VersionLine>, live: Option<u32>, state: State, confirm_copy: Option<u32> },
+    /// Restore to Production or Reactivate: one version to choose.
+    Choose { reactivate: bool, versions: Vec<VersionLine>, choice: u32 },
+    /// Discard Draft Changes: the draft goes back to the live version.
+    ConfirmDiscard { live: u32 },
+    /// Delete Permanently: the versions lost.
+    ConfirmDelete { versions: Vec<u32> },
+    Rename { name: String },
+    Duplicate { id: String, name: String },
+}
+
+/// The dialog of one insight.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InsightDialog {
+    pub id: String,
+    pub name: String,
+    pub kind: Kind,
+    /// The last action's failure, shown in the dialog.
+    pub error: Option<String>,
+}
+
+impl InsightDialog {
+    pub fn new(id: &str, name: &str, kind: Kind) -> Self {
+        InsightDialog { id: id.to_string(), name: name.to_string(), kind, error: None }
+    }
+
+    /// The title bar's text.
+    pub fn title(&self, tr: &Tr) -> String {
+        let what = match &self.kind {
+            Kind::Publish { .. } => tr.ins_cmd_publish,
+            Kind::History { .. } => tr.ins_cmd_history,
+            Kind::Choose { reactivate: false, .. } => tr.ins_cmd_restore_live,
+            Kind::Choose { reactivate: true, .. } => tr.ins_cmd_reactivate,
+            Kind::ConfirmDiscard { .. } => tr.ins_cmd_discard,
+            Kind::ConfirmDelete { .. } => tr.ins_cmd_delete,
+            Kind::Rename { .. } => tr.ins_cmd_rename,
+            Kind::Duplicate { .. } => tr.ins_cmd_duplicate,
+        };
+        format!("{} — {}", what.trim_end_matches('…'), self.name)
+    }
+
+    /// Draws the dialog; answers what the person asked for.
+    pub fn show(&mut self, ctx: &egui::Context, tr: &Tr) -> Option<Request> {
+        let mut open = true;
+        let mut asked = None;
+        let title = self.title(tr);
+        crate::panels::fixed_dialog::show(ctx, title, 560.0, &mut open, |ui| asked = self.body(ui, tr));
+        if !open {
+            return Some(Request::Close);
+        }
+        asked
+    }
+
+    /// The dialog's body: what [`InsightDialog::show`] draws inside the window, and what the tests
+    /// draw in a plain panel.
+    pub fn body(&mut self, ui: &mut egui::Ui, tr: &Tr) -> Option<Request> {
+        let mut asked = None;
+        let dim = crate::theme::active().text_dim;
+        let warn = crate::theme::active().warn;
+        match &mut self.kind {
+            Kind::Publish { validation, label, notes, reason, outcome } => match outcome {
+                Some(Ok(done)) => {
+                    let v = done.version.unwrap_or_default();
+                    ui.label(egui::RichText::new(tr.ins_published.replacen("{}", &v.to_string(), 1)).strong());
+                    ui.add_space(6.0);
+                    for s in &done.steps {
+                        ui.label(format!("✓ {} — {} ms", step_text(tr, s.name), s.ms));
+                    }
+                    for w in &done.warnings {
+                        ui.label(egui::RichText::new(format!("⚠ {w}")).color(warn).small());
+                    }
+                    ui.add_space(8.0);
+                    if btn(ui, true, tr.ins_btn_close).clicked() {
+                        asked = Some(Request::Close);
+                    }
+                }
+                _ => {
+                    if let Some(Err(e)) = outcome {
+                        ui.label(egui::RichText::new(e.as_str()).color(warn));
+                        ui.add_space(6.0);
+                    }
+                    if !validation.errors.is_empty() {
+                        ui.label(egui::RichText::new(tr.ins_errors).strong());
+                        for e in &validation.errors {
+                            ui.label(egui::RichText::new(format!("• {e}")).color(warn).small());
+                        }
+                        ui.add_space(6.0);
+                    }
+                    if !validation.warnings.is_empty() {
+                        ui.label(egui::RichText::new(tr.ins_warnings).strong());
+                        for w in &validation.warnings {
+                            ui.label(egui::RichText::new(format!("• {w}")).color(dim).small());
+                        }
+                        ui.add_space(6.0);
+                    }
+                    egui::Grid::new("ins_publish_form").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
+                        ui.label(tr.ins_label);
+                        ui.add(egui::TextEdit::singleline(label).desired_width(f32::INFINITY));
+                        ui.end_row();
+                        ui.label(tr.ins_notes);
+                        ui.add(egui::TextEdit::multiline(notes).desired_rows(3).desired_width(f32::INFINITY));
+                        ui.end_row();
+                        ui.label(tr.ins_reason);
+                        ui.add(egui::TextEdit::singleline(reason).desired_width(f32::INFINITY));
+                        ui.end_row();
+                    });
+                    ui.label(egui::RichText::new(tr.ins_publish_target).color(dim).small());
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        let ok = validation.errors.is_empty();
+                        if btn(ui, ok, tr.ins_btn_publish).clicked() {
+                            asked = Some(Request::Publish { label: label.clone(), notes: notes.clone(), reason: reason.clone() });
+                        }
+                        if btn(ui, true, tr.ins_btn_cancel).clicked() {
+                            asked = Some(Request::Close);
+                        }
+                    });
+                }
+            },
+            Kind::History { versions, live, state, confirm_copy } => {
+                if let Some(n) = *confirm_copy {
+                    ui.label(tr.ins_confirm_copy.replacen("{}", &n.to_string(), 1));
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if btn(ui, true, tr.ins_btn_copy).clicked() {
+                            asked = Some(Request::CopyToDraft(n));
+                        }
+                        if btn(ui, true, tr.ins_btn_cancel).clicked() {
+                            *confirm_copy = None;
+                        }
+                    });
+                } else {
+                    let can_restore = matches!(state, State::Published | State::Edited);
+                    let can_copy = !matches!(state, State::Archived | State::Removed);
+                    egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+                        egui::Grid::new("ins_history").num_columns(4).striped(true).spacing([12.0, 6.0]).show(ui, |ui| {
+                            for v in versions.iter() {
+                                version_cells(ui, tr, v, *live);
+                                ui.horizontal(|ui| {
+                                    let sound = v.verified.is_ok();
+                                    if ui.add_enabled(sound, egui::Button::new(tr.ins_btn_open).small()).clicked() {
+                                        asked = Some(Request::OpenVersion(v.number));
+                                    }
+                                    let restore = ui.add_enabled(sound && can_restore && *live != Some(v.number), egui::Button::new(tr.ins_btn_restore_live).small());
+                                    if restore.clicked() {
+                                        asked = Some(Request::RestoreLive(v.number));
+                                    }
+                                    if ui.add_enabled(sound && can_copy, egui::Button::new(tr.ins_btn_copy).small()).clicked() {
+                                        *confirm_copy = Some(v.number);
+                                    }
+                                });
+                                ui.end_row();
+                            }
+                        });
+                    });
+                    ui.add_space(8.0);
+                    if btn(ui, true, tr.ins_btn_close).clicked() {
+                        asked = Some(Request::Close);
+                    }
+                }
+            }
+            Kind::Choose { reactivate, versions, choice } => {
+                ui.label(if *reactivate { tr.ins_choose_reactivate } else { tr.ins_choose_restore });
+                ui.add_space(6.0);
+                egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                    for v in versions.iter() {
+                        ui.horizontal(|ui| {
+                            let text = version_line(tr, v);
+                            let r = ui.add_enabled(v.verified.is_ok(), egui::RadioButton::new(*choice == v.number, text));
+                            if r.clicked() {
+                                *choice = v.number;
+                            }
+                            if let Err(e) = &v.verified {
+                                ui.label(egui::RichText::new("⚠").color(warn)).on_hover_text(tr.ins_changed_version.replacen("{}", e, 1));
+                            }
+                        });
+                    }
+                });
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    let label = if *reactivate { tr.ins_cmd_reactivate } else { tr.ins_cmd_restore_live };
+                    let ok = versions.iter().any(|v| v.number == *choice && v.verified.is_ok());
+                    if btn(ui, ok, label.trim_end_matches('…')).clicked() {
+                        asked = Some(if *reactivate { Request::Reactivate(*choice) } else { Request::RestoreLive(*choice) });
+                    }
+                    if btn(ui, true, tr.ins_btn_cancel).clicked() {
+                        asked = Some(Request::Close);
+                    }
+                });
+            }
+            Kind::ConfirmDiscard { live } => {
+                ui.label(tr.ins_confirm_discard.replacen("{}", &live.to_string(), 1));
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if btn(ui, true, tr.ins_btn_discard).clicked() {
+                        asked = Some(Request::Discard);
+                    }
+                    if btn(ui, true, tr.ins_btn_cancel).clicked() {
+                        asked = Some(Request::Close);
+                    }
+                });
+            }
+            Kind::ConfirmDelete { versions } => {
+                let list = if versions.is_empty() { "—".to_string() } else { versions.iter().map(|n| format!("v{n}")).collect::<Vec<_>>().join(", ") };
+                ui.label(tr.ins_confirm_delete.replacen("{}", &self.name, 1).replacen("{}", &list, 1));
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if btn(ui, true, tr.ins_btn_delete).clicked() {
+                        asked = Some(Request::DeletePermanently);
+                    }
+                    if btn(ui, true, tr.ins_btn_cancel).clicked() {
+                        asked = Some(Request::Close);
+                    }
+                });
+            }
+            Kind::Rename { name } => {
+                ui.horizontal(|ui| {
+                    ui.label(tr.ins_name);
+                    ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY));
+                });
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if btn(ui, !name.trim().is_empty(), tr.ins_cmd_rename.trim_end_matches('…')).clicked() {
+                        asked = Some(Request::Rename(name.trim().to_string()));
+                    }
+                    if btn(ui, true, tr.ins_btn_cancel).clicked() {
+                        asked = Some(Request::Close);
+                    }
+                });
+            }
+            Kind::Duplicate { id, name } => {
+                egui::Grid::new("ins_duplicate").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
+                    ui.label(tr.ins_name);
+                    ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY));
+                    ui.end_row();
+                    ui.label(tr.ins_new_id);
+                    ui.add(egui::TextEdit::singleline(id).desired_width(f32::INFINITY));
+                    ui.end_row();
+                });
+                let id_ok = cobolt_insight::state::is_insight_id(id.trim());
+                if !id_ok {
+                    ui.label(egui::RichText::new(tr.ins_bad_id).color(dim).small());
+                }
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if btn(ui, id_ok && !name.trim().is_empty(), tr.ins_cmd_duplicate.trim_end_matches('…')).clicked() {
+                        asked = Some(Request::Duplicate { id: id.trim().to_string(), name: name.trim().to_string() });
+                    }
+                    if btn(ui, true, tr.ins_btn_cancel).clicked() {
+                        asked = Some(Request::Close);
+                    }
+                });
+            }
+        }
+        if let Some(e) = &self.error {
+            ui.add_space(6.0);
+            ui.label(egui::RichText::new(e.as_str()).color(warn));
+        }
+        asked
+    }
+}
+
+/// A dialog button. Test builds note where it was drawn, under its text.
+fn btn(ui: &mut egui::Ui, enabled: bool, text: &str) -> egui::Response {
+    let r = ui.add_enabled(enabled, egui::Button::new(text));
+    #[cfg(test)]
+    ui.data_mut(|d| d.insert_temp(egui::Id::new(("ins_btn", text.to_string())), r.rect));
+    r
+}
+
+/// A step's name as Publish lists it.
+fn step_text(tr: &Tr, step: &str) -> &'static str {
+    match step {
+        "validate" => tr.ins_step_validate,
+        "regenerate" => tr.ins_step_regenerate,
+        "bundle" => tr.ins_step_bundle,
+        "snapshot" => tr.ins_step_snapshot,
+        "live pointer" => tr.ins_step_live,
+        _ => tr.ins_step_other,
+    }
+}
+
+/// `v3 · Q4 refresh · ana · 2026-12-10 14:20` (and `· live`).
+fn version_line(tr: &Tr, v: &VersionLine) -> String {
+    match &v.info {
+        Some(i) => format!("v{} · {} · {} · {}", v.number, i.label, i.author, i.time.replace('T', " ").trim_end_matches('Z').get(..16).unwrap_or(&i.time)),
+        None => format!("v{} · {}", v.number, tr.ins_unreadable),
+    }
+}
+
+fn version_cells(ui: &mut egui::Ui, tr: &Tr, v: &VersionLine, live: Option<u32>) {
+    let warn = crate::theme::active().warn;
+    let mut head = format!("v{}", v.number);
+    if live == Some(v.number) {
+        head.push_str(&format!(" · {}", tr.ins_live_mark));
+    }
+    ui.label(egui::RichText::new(head).strong());
+    match &v.info {
+        Some(i) => {
+            let r = ui.label(&i.label);
+            if !i.notes.is_empty() {
+                r.on_hover_text(&i.notes);
+            }
+            ui.label(egui::RichText::new(format!("{} · {}", i.author, i.time.replace('T', " ").trim_end_matches('Z'))).small());
+        }
+        None => {
+            ui.label(tr.ins_unreadable);
+            ui.label("");
+        }
+    }
+    if let Err(e) = &v.verified {
+        ui.label(egui::RichText::new("⚠").color(warn)).on_hover_text(tr.ins_changed_version.replacen("{}", e, 1));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cobolt_insight::state::Actor;
+
+    const ME: &str = "ana";
+    const NOW: &str = "2026-12-10T12:00:00Z";
+
+    fn row(record: Option<StateFile>, draft_changed: bool) -> InsightRow {
+        let state = record.as_ref().map_or(State::Created, |r| r.state);
+        let live = record.as_ref().and_then(|r| r.live.get(DEVELOPMENT).copied());
+        InsightRow { rel: "insights/x/insight.cins".into(), id: "x".into(), name: "X".into(), state, live, last_live: None, draft_changed, problem: None, record }
+    }
+
+    fn enabled(r: &InsightRow, me: &str) -> Vec<InsightAction> {
+        menu(r, me, NOW, 90).into_iter().filter(|i| i.enabled()).map(|i| i.action).collect()
+    }
+
+    /// T28's Verify: every state, each command's enabled flag against the §3.1 table (with the
+    /// §8.2 table authoritative where they differ, as the spec says).
+    #[test]
+    fn each_state_enables_the_commands_of_the_table() {
+        use InsightAction::*;
+        let a = Actor { who: ME, when: "2026-12-10T10:00:00Z" };
+        let created = StateFile::create("x", &a);
+        let edited_never = created.edit(&a).unwrap();
+        let published = created.publish(&a, None).unwrap();
+        let edited_live = published.edit(&a).unwrap();
+        let archived = published.archive(&a, None).unwrap();
+        let reopened = archived.reopen(&a).unwrap();
+        let removed = archived.remove(&a, None).unwrap();
+        let cases: Vec<(&str, InsightRow, Vec<InsightAction>)> = vec![
+            ("no record yet", row(None, false), vec![Publish, Remove, Duplicate, Rename]),
+            ("Created", row(Some(created.clone()), false), vec![Publish, Remove, Duplicate, Rename]),
+            ("Edited, never published", row(Some(edited_never), false), vec![Publish, Archive, Remove, Duplicate, Rename]),
+            ("Published", row(Some(published.clone()), false), vec![VersionHistory, RestoreLive, Archive, Duplicate, Rename]),
+            ("Published, changed in an editor", row(Some(published), true), vec![Publish, Discard, VersionHistory, RestoreLive, Archive, Duplicate, Rename]),
+            ("Edited · live", row(Some(edited_live), false), vec![Publish, Discard, VersionHistory, RestoreLive, Archive, Duplicate, Rename]),
+            ("Archived", row(Some(archived), false), vec![VersionHistory, Reactivate, Reopen, Remove, Duplicate]),
+            // §9.3: Restore to Production is open to any Edited insight, a reopened one too.
+            ("Edited, reopened", row(Some(reopened), false), vec![Publish, VersionHistory, RestoreLive, Archive, Remove, Duplicate, Rename]),
+            ("Removed", row(Some(removed.clone()), false), vec![VersionHistory, Restore, DeletePermanently]),
+        ];
+        for (name, r, want) in cases {
+            assert_eq!(enabled(&r, ME), want, "{name}");
+        }
+        // Only the owner may delete permanently.
+        assert_eq!(enabled(&row(Some(removed), false), "bob"), vec![VersionHistory, Restore], "another person");
+    }
+
+    /// A disabled command says the rule, in the IDE's language.
+    #[test]
+    fn a_disabled_command_says_its_rule_in_every_language() {
+        let a = Actor { who: ME, when: "2026-12-10T10:00:00Z" };
+        let published = StateFile::create("x", &a).publish(&a, None).unwrap();
+        let items = menu(&row(Some(published), false), ME, NOW, 90);
+        let remove = items.iter().find(|i| i.action == InsightAction::Remove).unwrap();
+        assert_eq!(remove.why, Some(Why::Rule(rules::REMOVE_LIVE)));
+        for lang in crate::i18n::Language::ALL {
+            let tr = lang.tr();
+            let text = remove.why.as_ref().unwrap().text(&tr);
+            assert!(!text.is_empty() && text != tr.ins_unreadable, "{lang:?}");
+        }
+        let created = menu(&row(None, false), ME, NOW, 90);
+        let history = created.iter().find(|i| i.action == InsightAction::VersionHistory).unwrap();
+        assert_eq!(history.why, Some(Why::NoVersions));
+        // A record that cannot be trusted disables every command, saying why.
+        let mut bad = row(None, false);
+        bad.problem = Some("state.toml was edited outside the IDE".into());
+        assert!(menu(&bad, ME, NOW, 90).iter().all(|i| matches!(&i.why, Some(Why::Problem(p)) if p.contains("edited"))));
+    }
+
+    /// Every rule of the state machine has its text.
+    #[test]
+    fn every_rule_has_a_text() {
+        let tr = crate::i18n::Language::English.tr();
+        for r in [
+            rules::EDIT_READ_ONLY,
+            rules::PUBLISH_FROM,
+            rules::DISCARD_FROM,
+            rules::DISCARD_NO_LIVE,
+            rules::RESTORE_LIVE_FROM,
+            rules::RESTORE_LIVE_UNKNOWN,
+            rules::ARCHIVE_FROM,
+            rules::REACTIVATE_FROM,
+            rules::REOPEN_FROM,
+            rules::REMOVE_LIVE,
+            rules::REMOVE_FROM,
+            rules::RESTORE_FROM,
+            rules::RESTORE_EXPIRED,
+            rules::DELETE_FROM,
+            rules::DELETE_OWNER,
+            rules::REMOVED_HIDDEN,
+            rules::UNKNOWN_VERSION,
+        ] {
+            assert_ne!(rule_text(&tr, r), tr.ins_unreadable, "{r}");
+        }
+    }
+
+    /// The Publish dialog asks to publish only when validation passed; the confirmations and
+    /// Duplicate answer what their buttons say.
+    #[test]
+    fn the_dialogs_ask_for_what_their_buttons_say() {
+        let tr = crate::i18n::Language::English.tr();
+        let run = |d: &mut InsightDialog, click: &str| -> Option<Request> {
+            let ctx = egui::Context::default();
+            let mut asked = None;
+            let mut frame = |events: Vec<egui::Event>, asked: &mut Option<Request>| {
+                let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(700.0, 700.0))), events, ..Default::default() };
+                ctx.run_ui(input, |ui| {
+                    egui::CentralPanel::default().show(ui, |ui| {
+                        if let Some(r) = d.body(ui, &tr) {
+                            *asked = Some(r);
+                        }
+                    });
+                })
+                .textures_delta
+                .clear();
+            };
+            frame(vec![], &mut asked);
+            let rect: egui::Rect = ctx.data(|m| m.get_temp(egui::Id::new(("ins_btn", click.to_string())))).unwrap_or_else(|| panic!("no button {click}"));
+            let p = rect.center();
+            let b = |pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            frame(vec![egui::Event::PointerMoved(p), b(true)], &mut asked);
+            frame(vec![b(false)], &mut asked);
+            asked
+        };
+        let invalid = Validation { errors: vec!["pages[0].visuals[0].measure: \"nope\" is not a field".into()], warnings: vec![] };
+        let mut d = InsightDialog::new("x", "X", Kind::Publish { validation: invalid, label: "v2".into(), notes: String::new(), reason: String::new(), outcome: None });
+        assert_eq!(run(&mut d, tr.ins_btn_publish), None, "an error keeps Publish disabled");
+        let mut d = InsightDialog::new("x", "X", Kind::Publish { validation: Validation::default(), label: "v2".into(), notes: "n".into(), reason: String::new(), outcome: None });
+        assert_eq!(run(&mut d, tr.ins_btn_publish), Some(Request::Publish { label: "v2".into(), notes: "n".into(), reason: String::new() }));
+        let mut d = InsightDialog::new("x", "X", Kind::ConfirmDiscard { live: 2 });
+        assert_eq!(run(&mut d, tr.ins_btn_discard), Some(Request::Discard));
+        let mut d = InsightDialog::new("x", "X", Kind::ConfirmDelete { versions: vec![2, 1] });
+        assert_eq!(run(&mut d, tr.ins_btn_delete), Some(Request::DeletePermanently));
+        let mut d = InsightDialog::new("x", "X", Kind::Duplicate { id: "../bad".into(), name: "Copy".into() });
+        assert_eq!(run(&mut d, tr.ins_cmd_duplicate.trim_end_matches('…')), None, "a bad id keeps Duplicate disabled");
+        let mut d = InsightDialog::new("x", "X", Kind::Duplicate { id: "x-copy".into(), name: "Copy".into() });
+        assert_eq!(run(&mut d, tr.ins_cmd_duplicate.trim_end_matches('…')), Some(Request::Duplicate { id: "x-copy".into(), name: "Copy".into() }));
+        let mut d = InsightDialog::new("x", "X", Kind::ConfirmDiscard { live: 2 });
+        assert_eq!(run(&mut d, tr.ins_btn_cancel), Some(Request::Close));
+        assert!(d.title(&tr).ends_with("— X"));
+    }
+}

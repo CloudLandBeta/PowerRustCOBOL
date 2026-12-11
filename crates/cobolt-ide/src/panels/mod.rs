@@ -65,6 +65,8 @@ pub mod settings_form;
 pub mod spotlight;
 pub mod stylesheet_modal;
 pub mod sql_connections;
+/// Spec 117 T28, T30 — an insight's menu and its version and lifecycle dialogs.
+pub mod insight_versions;
 pub mod tab_order;
 pub mod target_picker;
 /// The Task Wizard (spec 104).

@@ -74,6 +74,8 @@ mod task_wizard_glue;
 // Spec 084 Phase D — the MCP tools that need the IDE: a child module, so they act on
 // the IDE's state as its own menus and windows do.
 mod mcp_ide_tools;
+// Spec 117 T28, T30 — the commands of an insight's context menu, on the UI thread.
+mod insight_commands;
 
 use crate::data_binding_guardian::{
     validate_binding_action, validate_binding_action_in, BindingActionGate, BindingActionGateReport,
@@ -782,6 +784,8 @@ pub struct CoboltApp {
     indexed_inspect: Option<IndexedInspectState>,
     /// Spec 087 R33 — the SQL connection editor in the main pane.
     sql_editor: Option<crate::panels::sql_connections::SqlConnectionEditor>,
+    /// Spec 117 T28, T30 — the dialog an insight's command opened.
+    insight_dialog: Option<crate::panels::insight_versions::InsightDialog>,
 
     // Inline asset preview in the Main Pane
     asset_preview: Option<AssetPreviewState>,
@@ -2398,6 +2402,7 @@ impl CoboltApp {
             inspect: None,
             indexed_inspect: None,
             sql_editor: None,
+            insight_dialog: None,
             asset_preview: None,
             raw_preferred_indexed: std::collections::HashSet::new(),
             checked: std::collections::HashMap::new(),
@@ -5959,24 +5964,7 @@ impl CoboltApp {
     }
 
     fn publish_agent_tools_snapshot(&self) {
-        let mut unsaved: Vec<PathBuf> = self
-            .designers
-            .iter()
-            .filter(|(_, d)| d.dirty)
-            .map(|(p, _)| p.clone())
-            .collect();
-        unsaved.extend(
-            self.editor
-                .tabs
-                .iter()
-                .filter(|t| t.dirty && !t.read_only)
-                .map(|t| t.path.clone()),
-        );
-        if let Some(st) = &self.inspect {
-            if st.designer.dirty {
-                unsaved.push(st.path.clone());
-            }
-        }
+        let unsaved = self.unsaved_paths();
         self.agent_tools.publish(crate::agent_kit::ide_host::Snapshot {
             manifest: self
                 .cobolt_project
@@ -12699,7 +12687,8 @@ impl CoboltApp {
             return;
         }
         self.asset_preview = None;
-        let read_only = self.path_is_generated(&path);
+        // Spec 117 §8.2 — a published version and an archived insight's draft are read-only.
+        let read_only = self.path_is_generated(&path) || self.project_dir().is_some_and(|d| insight_commands::insight_read_only(&d, &path));
         self.editor.open_file_ro(path, read_only);
     }
 
@@ -17804,6 +17793,7 @@ impl eframe::App for CoboltApp {
         self.show_web_preview(ctx);
         self.poll_web_package();
         self.show_package_modal(ctx);
+        self.show_insight_dialog(ctx);
         self.show_install_modal(ctx);
         self.poll_backend(ctx);
         // Images a property picker copied into Assets/: list them in the project.
@@ -18185,12 +18175,13 @@ impl eframe::App for CoboltApp {
                     self.show_grace_chat = false;
                 }
                 // Anything else the tree opens replaces the SQL editor.
-                if !matches!(&ev, ProjectPanelEvent::NewSqlConnection | ProjectPanelEvent::OpenSqlConnection(_)) {
+                if !matches!(&ev, ProjectPanelEvent::NewSqlConnection | ProjectPanelEvent::OpenSqlConnection(_) | ProjectPanelEvent::Insight { .. }) {
                     self.sql_editor = None;
                 }
                 match ev {
                     ProjectPanelEvent::NewSqlConnection => self.open_sql_editor(None),
                     ProjectPanelEvent::OpenSqlConnection(name) => self.open_sql_editor(Some(&name)),
+                    ProjectPanelEvent::Insight { id, name, action } => self.insight_command(id, name, action),
                     ProjectPanelEvent::OpenGraceChat => {
                         self.show_grace_chat = true;
                         self.show_project_settings = false;

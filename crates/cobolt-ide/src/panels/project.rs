@@ -86,6 +86,8 @@ pub enum ProjectPanelEvent {
     NewSqlConnection,
     /// Spec 087 R33 — a SQL Connections row: open that connection's editor.
     OpenSqlConnection(String),
+    /// Spec 117 T28 — a command of an insight's context menu.
+    Insight { id: String, name: String, action: crate::panels::insight_versions::InsightAction },
     /// User chose "Import existing…" — add an existing file of this kind.
     Add(FileKind),
     /// "Import existing…" on the Backend (WASM-001 R13): add an existing file
@@ -358,6 +360,12 @@ impl ProjectPanel {
 
     /// Drop the cached copy of a form so the controls sub-tree reloads it (after
     /// an inline-inspector edit / designer save).
+    /// Spec 117 T28 — read the Visual Insights rows again on the next frame
+    /// (an action changed a record, a draft or a version).
+    pub fn refresh_insights(&mut self) {
+        self.insights = None;
+    }
+
     pub fn refresh_form(&mut self, path: &Path) {
         self.forms.remove(path);
     }
@@ -1172,6 +1180,23 @@ impl ProjectPanel {
                 let resp = row(ui, "chart-bar", &i.name, &detail, i.problem.as_deref());
                 #[cfg(test)]
                 ui.data_mut(|d| d.insert_temp(egui::Id::new(("insight_row_text", i.rel.as_str())), format!("{} {detail}", i.name)));
+                // Spec 117 §3.1 (T28) — the commands the state machine allows, the
+                // others disabled with the rule that refuses them.
+                resp.context_menu(|ui| {
+                    let me = cobolt_project_tools::insight::local_user();
+                    let now = cobolt_insight::state::now_utc();
+                    for item in crate::panels::insight_versions::menu(i, &me, &now, proj.insights.removed_retention_days) {
+                        let b = ui.add_enabled(item.enabled(), egui::Button::new(item.action.label(tr)));
+                        let b = match &item.why {
+                            Some(why) => b.on_disabled_hover_text(why.text(tr)),
+                            None => b,
+                        };
+                        if b.clicked() {
+                            events.push(ProjectPanelEvent::Insight { id: i.id.clone(), name: i.name.clone(), action: item.action });
+                            ui.close();
+                        }
+                    }
+                });
                 if resp.clicked() {
                     open(events, &i.rel);
                 }

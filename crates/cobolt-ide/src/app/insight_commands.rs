@@ -1,0 +1,396 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+//
+// Licensed under the Apache License, Version 2.0.
+// See the LICENSE file in the project root for full license information.
+
+//! Spec 117 T28, T30 — the commands of an insight's context menu, carried out on the UI thread.
+//!
+//! The menu ([`crate::panels::insight_versions::menu`]) and the dialogs
+//! ([`crate::panels::insight_versions::InsightDialog`]) decide nothing: every action goes through
+//! `cobolt_project_tools::insight` (T26), the one place that changes a record, a draft or a
+//! version, exactly as the agent tools and `rcrun` do. The IDE passes it [`UiHost`], so a file
+//! with unsaved changes is refused and the project model stays the only writer of its manifest.
+
+use std::path::{Path, PathBuf};
+
+use cobolt_insight::state::{Actor, State, DEVELOPMENT};
+use cobolt_project_tools::host::{FileList, NoProject, ProjectHost};
+use cobolt_project_tools::insight::{self, InsightError, Outcome, PublishOptions};
+use cobolt_project_tools::ProjectRoot;
+
+use super::CoboltApp;
+use crate::i18n::Tr;
+use crate::panels::insight_versions::{rule_text, InsightAction, InsightDialog, Kind, Request};
+use crate::project_model::CoboltProject;
+
+/// The host the insight actions get on the UI thread. The IDE's own `IdeHost` asks the UI thread
+/// and waits for it, so it cannot be used from the UI thread itself; this one acts on the open
+/// project directly, as `HostRequest::Record` and `HostRequest::Relist` do.
+pub(super) struct UiHost<'a> {
+    pub root: ProjectRoot,
+    pub manifest: PathBuf,
+    pub project: &'a mut CoboltProject,
+    /// The files the IDE holds unsaved changes for.
+    pub unsaved: Vec<PathBuf>,
+    pub written: Vec<PathBuf>,
+    /// Files that left the project: their tabs and designers close.
+    pub removed: Vec<PathBuf>,
+    pub version: String,
+}
+
+impl UiHost<'_> {
+    /// `p` spelled as the IDE spells its paths: under the manifest's folder as the IDE opened it.
+    /// `ProjectRoot` canonicalizes (`/private/var/…` on macOS); the IDE's tabs do not.
+    fn ide_path(&self, p: &Path) -> PathBuf {
+        match (p.strip_prefix(self.root.dir()), self.manifest.parent()) {
+            (Ok(rel), Some(dir)) => dir.join(rel),
+            _ => p.to_path_buf(),
+        }
+    }
+}
+
+impl ProjectHost for UiHost<'_> {
+    fn project(&self) -> Result<ProjectRoot, NoProject> {
+        ProjectRoot::open(&self.manifest).map_err(|_| NoProject::NoneOpen)
+    }
+
+    fn record(&mut self, rel: &str, list: FileList) -> Result<(), String> {
+        let manifest = self.manifest.clone();
+        crate::agent_kit::ide_host::handle_record(Some(self.project), rel, list, |p| crate::project_model::save_project(p, &manifest).map_err(|e| e.to_string()))
+    }
+
+    fn unsaved(&self, abs: &Path) -> bool {
+        let same = |p: &PathBuf| p == abs || (p.canonicalize().ok().is_some_and(|c| abs.canonicalize().ok().is_some_and(|a| a == c)));
+        self.unsaved.iter().any(same)
+    }
+
+    fn written(&mut self, abs: &[PathBuf]) {
+        let mine: Vec<PathBuf> = abs.iter().map(|p| self.ide_path(p)).collect();
+        self.written.extend(mine);
+    }
+
+    fn external_crates(&self) -> Vec<String> {
+        self.project.crates.iter().map(|c| c.lib_name()).collect()
+    }
+
+    fn version(&self) -> String {
+        self.version.clone()
+    }
+
+    /// Only a removal is asked for (Delete Permanently).
+    fn relist(&mut self, from: &str, to: Option<&str>) -> Result<(), String> {
+        let from = from.replace('\\', "/");
+        match to {
+            None => {
+                self.project.remove_file(&from);
+                let _ = self.project.drain_under(&from);
+                let gone = self.manifest.parent().map_or_else(|| self.root.dir().join(&from), |d| d.join(&from));
+                self.removed.push(gone);
+            }
+            Some(to) => self.project.move_entry(&from, &to.replace('\\', "/")),
+        }
+        crate::project_model::save_project(self.project, &self.manifest).map_err(|e| e.to_string())
+    }
+}
+
+/// A done action: its outcome, the files it wrote and the files it took out of the project.
+type Done = (Outcome, Vec<PathBuf>, Vec<PathBuf>);
+
+/// An action's failure in the IDE's language.
+pub(crate) fn error_text(tr: &Tr, e: &InsightError) -> String {
+    match e {
+        InsightError::Refused(r) => rule_text(tr, r.rule).to_string(),
+        InsightError::Invalid(problems) => problems.join("\n"),
+        InsightError::Failed(text) => text.clone(),
+    }
+}
+
+/// Is `path` an insight file nobody may change: a published version's file, or the draft of an
+/// archived or removed insight (§8.2: "Archived — read-only")?
+pub(crate) fn insight_read_only(project_dir: &Path, path: &Path) -> bool {
+    let Ok(rel) = path.strip_prefix(project_dir) else { return false };
+    let parts: Vec<_> = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+    match parts.as_slice() {
+        [ins, _, versions, ..] if ins == "insights" && versions == insight::VERSIONS => true,
+        [ins, id, draft] if ins == "insights" && draft == insight::DRAFT => ProjectRoot::open(project_dir)
+            .ok()
+            .and_then(|root| insight::read_state(&root, id).ok().flatten())
+            .is_some_and(|s| matches!(s.state, State::Archived | State::Removed)),
+        _ => false,
+    }
+}
+
+impl CoboltApp {
+    /// The files the IDE holds unsaved changes for: dirty designers, dirty editor tabs, the
+    /// inspect designer. A writing tool refuses them.
+    pub(super) fn unsaved_paths(&self) -> Vec<PathBuf> {
+        let mut unsaved: Vec<PathBuf> = self.designers.iter().filter(|(_, d)| d.dirty).map(|(p, _)| p.clone()).collect();
+        unsaved.extend(self.editor.tabs.iter().filter(|t| t.dirty && !t.read_only).map(|t| t.path.clone()));
+        if let Some(st) = &self.inspect {
+            if st.designer.dirty {
+                unsaved.push(st.path.clone());
+            }
+        }
+        unsaved
+    }
+
+    fn insight_root(&self) -> Option<ProjectRoot> {
+        self.project_path.as_ref().and_then(|p| ProjectRoot::open(p).ok())
+    }
+
+    /// A command of an insight's menu: one that opens a dialog opens it; the others act at once.
+    pub(super) fn insight_command(&mut self, id: String, name: String, action: InsightAction) {
+        let tr = self.lang.tr();
+        let Some(root) = self.insight_root() else { return };
+        let record = insight::read_state(&root, &id);
+        let live = record.as_ref().ok().and_then(|r| r.as_ref()).and_then(|r| r.live.get(DEVELOPMENT).copied());
+        let last = record.as_ref().ok().and_then(|r| r.as_ref()).map_or(0, |r| r.last_version);
+        let state = record.as_ref().ok().and_then(|r| r.as_ref()).map_or(State::Created, |r| r.state);
+        let versions = || insight::versions(&root, &id);
+        let kind = match action {
+            InsightAction::Publish => {
+                let host = self.ui_probe_host(&root);
+                match host.as_ref().map(|h| insight::validate(h, &root, &id)) {
+                    Some(Ok(validation)) => Ok(Kind::Publish { validation, label: String::new(), notes: String::new(), reason: String::new(), outcome: None }),
+                    Some(Err(e)) => Err(e),
+                    None => return,
+                }
+            }
+            InsightAction::Discard => Ok(Kind::ConfirmDiscard { live: live.unwrap_or(last) }),
+            InsightAction::VersionHistory => versions().map(|versions| Kind::History { versions, live, state, confirm_copy: None }),
+            InsightAction::RestoreLive => versions().map(|versions| Kind::Choose { reactivate: false, choice: live.unwrap_or(last), versions }),
+            InsightAction::Reactivate => versions().map(|versions| Kind::Choose { reactivate: true, choice: last, versions }),
+            InsightAction::DeletePermanently => versions().map(|v| Kind::ConfirmDelete { versions: v.iter().map(|l| l.number).collect() }),
+            InsightAction::Duplicate => Ok(Kind::Duplicate { id: free_id(&root, &id), name: format!("{name} (2)") }),
+            InsightAction::Rename => Ok(Kind::Rename { name: name.clone() }),
+            InsightAction::Archive | InsightAction::Reopen | InsightAction::Remove | InsightAction::Restore => {
+                let who = insight::local_user();
+                let when = cobolt_insight::state::now_utc();
+                let actor = Actor { who: &who, when: &when };
+                let result = match action {
+                    InsightAction::Archive => insight::archive(&root, &id, &actor, None),
+                    InsightAction::Reopen => insight::reopen(&root, &id, &actor),
+                    InsightAction::Remove => insight::remove(&root, &id, &actor, None),
+                    _ => insight::restore_removed(&root, &id, &actor),
+                };
+                self.insight_done(&name, action.label(&tr), result.map(|o| (o, Vec::new(), Vec::new())));
+                return;
+            }
+        };
+        match kind {
+            Ok(kind) => self.insight_dialog = Some(InsightDialog::new(&id, &name, kind)),
+            Err(e) => self.output.push_status(tr.ins_failed.replacen("{}", action.label(&tr).trim_end_matches('…'), 1).replacen("{}", &error_text(&tr, &e), 1)),
+        }
+    }
+
+    /// A host to read with (validation); `None` without an open project.
+    fn ui_probe_host(&mut self, root: &ProjectRoot) -> Option<UiHost<'_>> {
+        let unsaved = self.unsaved_paths();
+        let manifest = self.project_path.clone()?;
+        let project = self.cobolt_project.as_mut()?;
+        Some(UiHost { root: root.clone(), manifest, project, unsaved, written: Vec::new(), removed: Vec::new(), version: crate::version::VERSION.to_string() })
+    }
+
+    /// Run `act` with a [`UiHost`]; answers its outcome with the files it wrote and removed.
+    fn with_ui_host(&mut self, act: impl FnOnce(&mut UiHost<'_>, &ProjectRoot) -> Result<Outcome, InsightError>) -> Option<Result<Done, InsightError>> {
+        let root = self.insight_root()?;
+        let mut host = self.ui_probe_host(&root)?;
+        let result = act(&mut host, &root);
+        Some(result.map(|o| (o, std::mem::take(&mut host.written), std::mem::take(&mut host.removed))))
+    }
+
+    /// Draw the open insight dialog and carry out what it asks.
+    pub(super) fn show_insight_dialog(&mut self, ctx: &egui::Context) {
+        let tr = self.lang.tr();
+        let Some(dialog) = self.insight_dialog.as_mut() else { return };
+        let Some(request) = dialog.show(ctx, &tr) else { return };
+        let (id, name) = (dialog.id.clone(), dialog.name.clone());
+        let who = insight::local_user();
+        let when = cobolt_insight::state::now_utc();
+        let actor = Actor { who: &who, when: &when };
+        let opt = |s: &str| Some(s.trim().to_string()).filter(|s| !s.is_empty());
+        let (label, result) = match request {
+            Request::Close => {
+                self.insight_dialog = None;
+                return;
+            }
+            Request::OpenVersion(n) => {
+                if let Some(root) = self.insight_root() {
+                    match insight::version_draft(&root, &id, n) {
+                        Ok(path) => {
+                            self.insight_dialog = None;
+                            self.asset_preview = None;
+                            self.editor.open_file_ro(path, true);
+                        }
+                        Err(e) => dialog_error(&mut self.insight_dialog, error_text(&tr, &e)),
+                    }
+                }
+                return;
+            }
+            Request::Publish { label, notes, reason } => {
+                let options = PublishOptions { label: opt(&label), notes: notes.trim().to_string(), reason: opt(&reason) };
+                let result = self.with_ui_host(|h, root| insight::publish(h, root, &id, &actor, &options));
+                // The dialog stays open on its outcome: each step and its time (T26).
+                if let (Some(d), Some(r)) = (self.insight_dialog.as_mut(), result.as_ref()) {
+                    if let Kind::Publish { outcome, .. } = &mut d.kind {
+                        *outcome = Some(r.as_ref().map(|(o, _, _)| Box::new(o.clone())).map_err(|e| error_text(&tr, e)));
+                    }
+                }
+                if let Some(result) = result {
+                    self.insight_done(&name, tr.ins_cmd_publish, result);
+                }
+                return;
+            }
+            Request::RestoreLive(n) => (tr.ins_cmd_restore_live, self.insight_root().map(|root| insight::restore(&root, &id, &actor, n, None).map(|o| (o, Vec::new(), Vec::new())))),
+            Request::Reactivate(n) => (tr.ins_cmd_reactivate, self.with_ui_host(|h, root| insight::reactivate(h, root, &id, &actor, n, None))),
+            Request::CopyToDraft(n) => (tr.ins_btn_copy, self.with_ui_host(|h, root| insight::copy_to_draft(h, root, &id, &actor, n))),
+            Request::Discard => (tr.ins_cmd_discard, self.with_ui_host(|h, root| insight::discard(h, root, &id, &actor))),
+            Request::DeletePermanently => (tr.ins_cmd_delete, self.with_ui_host(|h, root| insight::delete_permanently(h, root, &id, &actor))),
+            Request::Rename(new) => (tr.ins_cmd_rename, self.with_ui_host(|h, root| insight::rename(h, root, &id, &actor, &new))),
+            Request::Duplicate { id: new_id, name: new_name } => (tr.ins_cmd_duplicate, self.with_ui_host(|h, root| insight::duplicate(h, root, &id, &new_id, &new_name))),
+        };
+        let Some(result) = result else { return };
+        match result {
+            Ok(done) => {
+                self.insight_dialog = None;
+                self.insight_done(&name, label, Ok(done));
+            }
+            // A refused or failed action keeps its dialog open, saying why.
+            Err(e) => dialog_error(&mut self.insight_dialog, error_text(&tr, &e)),
+        }
+    }
+
+    /// After an action: the status line, the tabs of the files it wrote or removed, the read-only
+    /// flag of the insight drafts, and the tree.
+    fn insight_done(&mut self, name: &str, label: &str, result: Result<Done, InsightError>) {
+        let tr = self.lang.tr();
+        let what = label.trim_end_matches('…');
+        match result {
+            Ok((outcome, written, removed)) => {
+                let mut line = format!("{} — {}", what, ins_state_text(&tr, outcome.state.state));
+                if let Some(v) = outcome.state.live.get(DEVELOPMENT) {
+                    line.push_str(&format!(" · {} v{v}", tr.ins_live_mark));
+                }
+                self.output.push_status(tr.ins_status.replacen("{}", name, 1).replacen("{}", &line, 1));
+                let root = self.project_dir();
+                for w in outcome.written.iter().filter_map(|r| root.as_ref().map(|d| d.join(r))).chain(written) {
+                    self.editor.reload_file(&w);
+                }
+                for gone in removed {
+                    self.close_views_under(&gone);
+                    self.editor.tabs.retain(|t| t.path != gone);
+                    if self.editor.active >= self.editor.tabs.len() && !self.editor.tabs.is_empty() {
+                        self.editor.active = self.editor.tabs.len() - 1;
+                    }
+                }
+                if let Some(dir) = root {
+                    for tab in self.editor.tabs.iter_mut() {
+                        if tab.path.starts_with(dir.join("insights")) {
+                            tab.read_only = insight_read_only(&dir, &tab.path);
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                self.output.push_status(tr.ins_failed.replacen("{}", what, 1).replacen("{}", &error_text(&tr, &e), 1));
+            }
+        }
+        self.project.refresh_insights();
+    }
+}
+
+fn dialog_error(dialog: &mut Option<InsightDialog>, text: String) {
+    if let Some(d) = dialog.as_mut() {
+        d.error = Some(text);
+    }
+}
+
+fn ins_state_text(tr: &Tr, state: State) -> &'static str {
+    match state {
+        State::Created => tr.ins_state_created,
+        State::Edited => tr.ins_state_edited,
+        State::Published => tr.ins_state_published,
+        State::Archived => tr.ins_state_archived,
+        State::Removed => tr.ins_state_removed,
+    }
+}
+
+/// The first `<id>-2`, `<id>-3`, … that has no folder yet, kept within the 64 characters of an id.
+fn free_id(root: &ProjectRoot, id: &str) -> String {
+    let base: String = id.chars().take(60).collect();
+    (2..1000).map(|n| format!("{base}-{n}")).find(|c| !root.dir().join("insights").join(c).exists()).unwrap_or_else(|| format!("{base}-copy"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const EXAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/PowerInsights");
+    const ID: &str = "sales-performance-2026";
+
+    fn copy(src: &Path, dst: &Path) {
+        std::fs::create_dir_all(dst).unwrap();
+        for e in std::fs::read_dir(src).unwrap().flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            if ["dist", "bin", "debug", "temp", "Knowledge Base", "versions", "state.toml"].contains(&n.as_str()) {
+                continue;
+            }
+            let to = dst.join(&n);
+            if e.path().is_dir() {
+                copy(&e.path(), &to);
+            } else {
+                std::fs::copy(e.path(), to).unwrap();
+            }
+        }
+    }
+
+    /// T30: the UI thread's host. Publish, then Archive makes the draft read-only, a version is
+    /// read-only, an unsaved draft is refused, and Delete Permanently takes the draft out of the
+    /// IDE's own project model (the manifest's only writer), not only out of the file.
+    #[test]
+    fn the_ui_host_keeps_the_open_project_in_step() {
+        let dir = std::env::temp_dir().join(format!("prc-117-t30-ui-{}", std::process::id()));
+        if dir.exists() {
+            cobolt_insight::version::make_writable(&dir);
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+        copy(Path::new(EXAMPLE), &dir);
+        let root = ProjectRoot::open(&dir).unwrap();
+        // As the IDE opened it: not canonicalized, unlike `ProjectRoot`.
+        let manifest = dir.join(root.manifest().file_name().unwrap());
+        let mut project = crate::project_model::load_project(&manifest).unwrap();
+        let draft_rel = format!("insights/{ID}/insight.cins");
+        let draft = dir.join(&draft_rel);
+        assert!(project.files.insights.contains(&draft_rel));
+        let actor = Actor { who: "ana", when: "2026-12-10T10:00:00Z" };
+        fn host<'a>(root: &ProjectRoot, manifest: &Path, project: &'a mut CoboltProject, unsaved: Vec<PathBuf>) -> UiHost<'a> {
+            UiHost { root: root.clone(), manifest: manifest.to_path_buf(), project, unsaved, written: vec![], removed: vec![], version: "t".into() }
+        }
+
+        // An unsaved draft is refused.
+        let refused = insight::publish(&mut host(&root, &manifest, &mut project, vec![draft.clone()]), &root, ID, &actor, &PublishOptions::default());
+        assert!(matches!(refused, Err(InsightError::Failed(_))), "{refused:?}");
+
+        let mut h = host(&root, &manifest, &mut project, vec![]);
+        insight::publish(&mut h, &root, ID, &actor, &PublishOptions::default()).unwrap();
+        drop(h);
+        assert!(insight_read_only(&dir, &dir.join(format!("insights/{ID}/versions/v0001/insight.cins"))));
+        assert!(!insight_read_only(&dir, &draft), "a published draft is editable");
+        insight::archive(&root, ID, &actor, None).unwrap();
+        assert!(insight_read_only(&dir, &draft), "an archived draft is read-only");
+        assert!(!insight_read_only(&dir, &dir.join("forms/Main.cfrm")));
+
+        insight::remove(&root, ID, &actor, None).unwrap();
+        let mut h = host(&root, &manifest, &mut project, vec![]);
+        insight::delete_permanently(&mut h, &root, ID, &actor).unwrap();
+        assert_eq!(h.removed, std::slice::from_ref(&draft));
+        drop(h);
+        assert!(!project.files.insights.contains(&draft_rel), "the IDE's model no longer lists it");
+        let saved = std::fs::read_to_string(&manifest).unwrap();
+        assert!(!saved.contains(&draft_rel), "nor does the saved manifest");
+        assert!(!dir.join("insights").join(ID).exists());
+        cobolt_insight::version::make_writable(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

@@ -552,8 +552,25 @@ pub fn reopen(root: &ProjectRoot, id: &str, actor: &Actor) -> Result<Outcome, In
 }
 
 /// Discard Draft Changes: the draft is reset to the live version, and the insight is Published.
+///
+/// A Published insight whose draft was changed in an editor (no save recorded) is recorded as
+/// Edited first, as Publish does, so its change can be discarded.
 pub fn discard<H: ProjectHost>(host: &mut H, root: &ProjectRoot, id: &str, actor: &Actor) -> Result<Outcome, InsightError> {
-    transition_with_draft(host, root, id, actor, "discard", |s| s.discard(actor))
+    let changed = draft_differs(root, id)?;
+    transition_with_draft(host, root, id, actor, "discard", |s| {
+        let s = if s.state == State::Published && changed { s.edit(actor)? } else { s.clone() };
+        s.discard(actor)
+    })
+}
+
+/// Does the draft differ from the version Development serves? False when nothing is served.
+fn draft_differs(root: &ProjectRoot, id: &str) -> Result<bool, InsightError> {
+    let dir = folder(root, id)?;
+    let Some(state) = read_state(root, id)? else { return Ok(false) };
+    let Some(live) = state.live.get(DEVELOPMENT).copied() else { return Ok(false) };
+    let draft = std::fs::read(dir.join(DRAFT)).map_err(|e| failed(format!("{}: {e}", rel(root, &dir.join(DRAFT)))))?;
+    let served = std::fs::read_to_string(dir.join(VERSIONS).join(version::folder_name(live)).join("version.toml")).ok().and_then(|t| VersionInfo::from_toml(&t).ok());
+    Ok(served.is_some_and(|i| i.draft_hash != format!("sha256:{}", version::sha256_hex(&draft))))
 }
 
 /// Remove: hidden, restorable for `[insights] removed_retention_days`. Only when nothing is served.
@@ -580,7 +597,7 @@ pub fn delete_permanently<H: ProjectHost>(host: &mut H, root: &ProjectRoot, id: 
     let draft = dir.join(DRAFT);
     refuse_unsaved(host, root, std::slice::from_ref(&draft))?;
     let draft_rel = rel(root, &draft);
-    crate::host::relist_in_manifest(root.manifest(), &draft_rel, None).map_err(failed)?;
+    host.relist(&draft_rel, None).map_err(failed)?;
     version::make_writable(&dir);
     std::fs::remove_dir_all(&dir).map_err(|e| failed(format!("{}: {e}", rel(root, &dir))))?;
     let mut written = vec![draft_rel];
@@ -636,6 +653,8 @@ pub struct InsightRow {
     pub draft_changed: bool,
     /// The draft or the record cannot be read or trusted.
     pub problem: Option<String>,
+    /// The record, when it was read and can be trusted: what the menu asks the state machine.
+    pub record: Option<StateFile>,
 }
 
 /// The rows of the *Visual Insights* category, from the project's three lists.
@@ -678,7 +697,7 @@ fn insight_row(project_dir: &Path, rel: &str) -> InsightRow {
     let draft = project_dir.join(rel);
     let dir = draft.parent().unwrap_or(project_dir).to_path_buf();
     let id = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
-    let mut row = InsightRow { rel: rel.to_string(), id: id.clone(), name: id.clone(), state: State::Created, live: None, last_live: None, draft_changed: false, problem: None };
+    let mut row = InsightRow { rel: rel.to_string(), id: id.clone(), name: id.clone(), state: State::Created, live: None, last_live: None, draft_changed: false, problem: None, record: None };
     let bytes = match std::fs::read(&draft) {
         Ok(b) => b,
         Err(e) => {
@@ -701,6 +720,7 @@ fn insight_row(project_dir: &Path, rel: &str) -> InsightRow {
     };
     row.state = state.state;
     row.live = state.live.get(DEVELOPMENT).copied();
+    row.record = Some(state.clone());
     row.last_live = state
         .history
         .iter()
@@ -713,4 +733,117 @@ fn insight_row(project_dir: &Path, rel: &str) -> InsightRow {
         row.draft_changed = served.is_some_and(|i| i.draft_hash != hash);
     }
     row
+}
+
+// ---------------------------------------------------------------------------------------------
+// Versions, Copy to Draft, Rename and Duplicate (spec §3.1, §9.2; T30)
+
+/// The person acting in the IDE: the computer's account name. The history records it; the owner
+/// (the one who may delete permanently) is whoever acted first.
+pub fn local_user() -> String {
+    ["USER", "USERNAME", "LOGNAME"]
+        .iter()
+        .filter_map(|k| std::env::var(k).ok())
+        .map(|v| v.trim().to_string())
+        .find(|v| !v.is_empty())
+        .unwrap_or_else(|| "developer".to_string())
+}
+
+/// One published version, as Version History lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VersionLine {
+    pub number: u32,
+    /// `version.toml`, when it can be read.
+    pub info: Option<VersionInfo>,
+    /// Its files against `SHA256SUMS` (A8): `Err` names the first problem.
+    pub verified: Result<(), String>,
+}
+
+/// Every version of the insight, newest first, each checked against its hashes.
+pub fn versions(root: &ProjectRoot, id: &str) -> Result<Vec<VersionLine>, InsightError> {
+    let dir = folder(root, id)?.join(VERSIONS);
+    let mut out = Vec::new();
+    let Ok(rd) = std::fs::read_dir(&dir) else { return Ok(out) };
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Some(number) = name.strip_prefix('v').and_then(|n| n.parse::<u32>().ok()) else { continue };
+        if !e.path().is_dir() || name != version::folder_name(number) {
+            continue;
+        }
+        let info = std::fs::read_to_string(e.path().join("version.toml")).ok().and_then(|t| VersionInfo::from_toml(&t).ok());
+        let verified = version::verify(&e.path()).map(|_| ()).map_err(|e| e.to_string());
+        out.push(VersionLine { number, info, verified });
+    }
+    out.sort_by_key(|v| std::cmp::Reverse(v.number));
+    Ok(out)
+}
+
+/// The draft of version `number`'s definition, to open read-only.
+pub fn version_draft(root: &ProjectRoot, id: &str, number: u32) -> Result<PathBuf, InsightError> {
+    Ok(verified(root, id, number)?.join(DRAFT))
+}
+
+/// Copy to Draft (§9.2): version `number`'s definition replaces the draft, a saved change like any
+/// other (Created and Published become Edited). The version is verified first.
+pub fn copy_to_draft<H: ProjectHost>(host: &mut H, root: &ProjectRoot, id: &str, actor: &Actor, number: u32) -> Result<Outcome, InsightError> {
+    let t = Instant::now();
+    let state = state_or_created(root, id, actor)?;
+    let next = state.edit(actor)?;
+    let draft = reset_draft(host, root, id, number)?;
+    write_state(root, id, &next)?;
+    let mut out = outcome(id, next, Some(number), vec![Step { name: "copy to draft", ms: t.elapsed().as_millis() }]);
+    out.written = vec![rel(root, &draft)];
+    Ok(out)
+}
+
+/// Rename: the insight's display name, a saved change to the draft. Its id, folder and versions keep
+/// theirs.
+pub fn rename<H: ProjectHost>(host: &mut H, root: &ProjectRoot, id: &str, actor: &Actor, name: &str) -> Result<Outcome, InsightError> {
+    let t = Instant::now();
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(failed("An insight needs a name."));
+    }
+    let state = state_or_created(root, id, actor)?;
+    let next = state.edit(actor)?;
+    let path = folder(root, id)?.join(DRAFT);
+    refuse_unsaved(host, root, std::slice::from_ref(&path))?;
+    let mut insight = Insight::from_json(&std::fs::read_to_string(&path).map_err(|e| failed(format!("{}: {e}", rel(root, &path))))?).map_err(|e| failed(format!("{}: {e}", rel(root, &path))))?;
+    insight.name = name.to_string();
+    write_atomically(&path, insight.to_json().as_bytes()).map_err(|e| failed(format!("{}: {e}", rel(root, &path))))?;
+    host.written(std::slice::from_ref(&path));
+    write_state(root, id, &next)?;
+    let mut out = outcome(id, next, None, vec![Step { name: "rename", ms: t.elapsed().as_millis() }]);
+    out.written = vec![rel(root, &path)];
+    Ok(out)
+}
+
+/// Duplicate: a new insight `new_id` named `name`, with this one's draft and no versions or record
+/// (Created, owned by whoever acts on it first). Its draft joins the project's insights list
+/// through the host.
+pub fn duplicate<H: ProjectHost>(host: &mut H, root: &ProjectRoot, id: &str, new_id: &str, name: &str) -> Result<Outcome, InsightError> {
+    let t = Instant::now();
+    let from = folder(root, id)?.join(DRAFT);
+    let to_dir = folder(root, new_id)?;
+    if to_dir.exists() {
+        return Err(failed(format!("{} already exists; choose another id.", rel(root, &to_dir))));
+    }
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(failed("An insight needs a name."));
+    }
+    let mut insight = Insight::from_json(&std::fs::read_to_string(&from).map_err(|e| failed(format!("{}: {e}", rel(root, &from))))?).map_err(|e| failed(format!("{}: {e}", rel(root, &from))))?;
+    insight.id = new_id.to_string();
+    insight.name = name.to_string();
+    std::fs::create_dir_all(&to_dir).map_err(|e| failed(format!("{}: {e}", rel(root, &to_dir))))?;
+    let to = to_dir.join(DRAFT);
+    write_atomically(&to, insight.to_json().as_bytes()).map_err(|e| failed(format!("{}: {e}", rel(root, &to))))?;
+    let to_rel = rel(root, &to);
+    host.record(&to_rel, crate::host::FileList::Insights).map_err(failed)?;
+    let actor = Actor { who: "", when: "" };
+    let mut out = outcome(new_id, StateFile::create(new_id, &actor), None, vec![Step { name: "duplicate", ms: t.elapsed().as_millis() }]);
+    // Not written: the new insight has no record until someone acts on it.
+    out.state.history.clear();
+    out.written = vec![to_rel];
+    Ok(out)
 }

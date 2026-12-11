@@ -326,3 +326,62 @@ fn insight_overview_rows_follow_the_state() {
     assert!(row.problem.as_deref().is_some_and(|p| p.contains("edited outside the IDE")), "{row:?}");
     clean(&dir);
 }
+
+/// T30: Version History's list, Copy to Draft, Rename, Duplicate, and Discard of a change made in
+/// an editor.
+#[test]
+fn insight_versions_copy_rename_duplicate_and_discard() {
+    let (dir, root, mut host) = project("versions");
+    let folder = dir.join("insights").join(ID);
+    let v1_draft = std::fs::read(draft_path(&dir)).unwrap();
+    insight::publish(&mut host, &root, ID, &ana("2026-12-10T10:00:00Z"), &PublishOptions::default()).unwrap();
+    rename(&dir, "Second");
+    insight::publish(&mut host, &root, ID, &ana("2026-12-10T10:01:00Z"), &PublishOptions { label: Some("two".into()), ..Default::default() }).unwrap();
+
+    // Newest first, each verified; a changed one names its problem.
+    let list = insight::versions(&root, ID).unwrap();
+    assert_eq!(list.iter().map(|v| v.number).collect::<Vec<_>>(), [2, 1]);
+    assert_eq!(list[0].info.as_ref().map(|i| i.label.as_str()), Some("two"));
+    assert!(list.iter().all(|v| v.verified.is_ok()));
+    let canon = |p: PathBuf| std::fs::canonicalize(p).unwrap();
+    assert_eq!(canon(insight::version_draft(&root, ID, 1).unwrap()), canon(folder.join("versions/v0001/insight.cins")));
+
+    // Discard of a change made in an editor, with no save recorded: back to the live v2.
+    let v2_draft = std::fs::read(draft_path(&dir)).unwrap();
+    rename(&dir, "Scribble");
+    let d = insight::discard(&mut host, &root, ID, &ana("2026-12-10T10:02:00Z")).unwrap();
+    assert_eq!((d.state.state, d.version), (State::Published, Some(2)));
+    assert_eq!(std::fs::read(draft_path(&dir)).unwrap(), v2_draft);
+
+    // Copy to Draft: v1's definition, a saved change.
+    let c = insight::copy_to_draft(&mut host, &root, ID, &ana("2026-12-10T10:03:00Z"), 1).unwrap();
+    assert_eq!((c.state.state, c.state.live.get(DEVELOPMENT)), (State::Edited, Some(&2)), "Edited · live v2");
+    assert_eq!(std::fs::read(draft_path(&dir)).unwrap(), v1_draft);
+
+    // Rename: the name only, a saved change; refused while archived.
+    let r = insight::rename(&mut host, &root, ID, &ana("2026-12-10T10:04:00Z"), "  Renamed  ").unwrap();
+    assert_eq!(r.state.state, State::Edited);
+    assert!(std::fs::read_to_string(draft_path(&dir)).unwrap().contains("\"Renamed\""));
+    assert!(matches!(insight::rename(&mut host, &root, ID, &ana("2026-12-10T10:04:00Z"), " "), Err(InsightError::Failed(_))));
+
+    // Duplicate: a new draft, listed, with no versions and no record.
+    let dup = insight::duplicate(&mut host, &root, ID, "sales-copy", "Sales copy").unwrap();
+    assert_eq!(dup.written, ["insights/sales-copy/insight.cins"]);
+    let copy_dir = dir.join("insights/sales-copy");
+    assert!(copy_dir.join("insight.cins").is_file() && !copy_dir.join("versions").exists() && !copy_dir.join("state.toml").exists());
+    let draft = std::fs::read_to_string(copy_dir.join("insight.cins")).unwrap();
+    assert!(draft.contains("\"sales-copy\"") && draft.contains("\"Sales copy\""), "{draft}");
+    let manifest = std::fs::read_to_string(dir.join("PowerInsights.project.toml")).unwrap();
+    assert!(manifest.contains("insights/sales-copy/insight.cins"), "listed");
+    assert!(matches!(insight::duplicate(&mut host, &root, ID, "sales-copy", "Again"), Err(InsightError::Failed(_))), "an id in use");
+    assert!(matches!(insight::duplicate(&mut host, &root, ID, "../x", "X"), Err(InsightError::Failed(_))));
+    // The copy publishes on its own.
+    let p = insight::publish(&mut host, &root, "sales-copy", &ana("2026-12-10T10:05:00Z"), &PublishOptions::default()).unwrap();
+    assert_eq!((p.version, p.state.owner.as_str()), (Some(1), "ana"));
+
+    insight::archive(&root, ID, &ana("2026-12-10T10:06:00Z"), None).unwrap();
+    refused(insight::rename(&mut host, &root, ID, &ana("2026-12-10T10:07:00Z"), "No"), rules::EDIT_READ_ONLY);
+    refused(insight::copy_to_draft(&mut host, &root, ID, &ana("2026-12-10T10:07:00Z"), 1), rules::EDIT_READ_ONLY);
+    assert!(!insight::local_user().is_empty());
+    clean(&dir);
+}
