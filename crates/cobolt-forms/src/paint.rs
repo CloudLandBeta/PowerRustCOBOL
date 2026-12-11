@@ -6065,14 +6065,23 @@ fn draw_control_body(
             let mut contents = Vec::new();
             let mut hosted = Vec::new();
             let mut sources = Vec::new();
+            let mut insight_pages = Vec::new();
             for i in 0..mode.view_count() {
                 let mut st = ViewerPaintState::from_control(ctrl, i, None, face_alpha);
                 // What the reader has selected, so the paint can mark it.
                 st.selection = viewer_selection(painter.ctx(), &ctrl.id, i);
                 let from_host = published_viewer_document(painter.ctx(), &st.source);
-                contents.push(match &from_host {
+                // Spec 117 T38: an `insight:` source is never a file; until a host shows the
+                // insight itself, the paint shows the draft.
+                let insight = match &from_host {
                     Some(_) => None,
-                    None => viewer_first_page_content(painter.ctx(), &ctrl.id, &st.source),
+                    None => viewer_insight_content(painter.ctx(), &ctrl.id, &st.source, &st.layout),
+                };
+                insight_pages.push(insight.as_ref().map(|(_, n)| *n));
+                contents.push(match (&from_host, insight) {
+                    (Some(_), _) => None,
+                    (None, Some((content, _))) => Some(content),
+                    (None, None) => viewer_first_page_content(painter.ctx(), &ctrl.id, &st.source),
                 });
                 sources.push(st.source.clone());
                 hosted.push(from_host);
@@ -6104,7 +6113,10 @@ fn draw_control_body(
                     }
                     None => {
                         st.content = contents[i].as_deref();
-                        st.page_count = viewer_page_spans(painter.ctx(), &sources[i]).max(1);
+                        st.page_count = match insight_pages[i] {
+                            Some(n) => n,
+                            None => viewer_page_spans(painter.ctx(), &sources[i]).max(1),
+                        };
                     }
                 }
                 st.page_preview = Some(&previews[i]);
@@ -9737,6 +9749,121 @@ fn viewer_local_path(ctx: &egui::Context, source: &str) -> Option<std::path::Pat
     }
 }
 
+/// Spec 117 §11.2, T38: what a Viewer whose `Source` is an `insight:` reference shows in the
+/// form designer (and in any host that has not published the insight itself), with its page
+/// count. `None` when `source` is not an insight reference.
+///
+/// The designer shows the **draft** (`insights/<id>/insight.cins`), read again when the file
+/// changes: under `Web` the page the reference names, its visuals and the note that the insight
+/// player draws it when the form runs; under `Print` and `Page` the page as a sheet; under `Raw`
+/// the definition itself; under `Streamed` why it is not available. A bad reference, a missing
+/// insight or an unknown page is shown with its reason, as `LastError` would give it.
+pub(crate) fn viewer_insight_content(
+    ctx: &egui::Context,
+    ctrl_id: &str,
+    source: &str,
+    layout: &str,
+) -> Option<(Arc<ViewerPageContent>, usize)> {
+    let reference = crate::viewer_insight::insight_reference(source)?;
+    let draft = reference.as_ref().ok().map(|r| crate::assets::resolve(&r.draft_file()));
+    let stamp = draft
+        .as_ref()
+        .and_then(|p| std::fs::metadata(p).ok())
+        .and_then(|m| m.modified().ok());
+    let view = crate::viewer_insight::insight_layout(layout);
+    let id = egui::Id::new(("viewer-insight", ctrl_id, source.trim(), format!("{view:?}"), stamp));
+    if let Some(hit) = ctx.memory(|m| m.data.get_temp::<(Arc<ViewerPageContent>, usize)>(id)) {
+        return Some(hit);
+    }
+    let made = insight_page_content(reference, draft.as_deref(), view);
+    let made = (Arc::new(made.0), made.1);
+    ctx.memory_mut(|m| m.data.insert_temp(id, made.clone()));
+    Some(made)
+}
+
+/// [`viewer_insight_content`] without the cache: the content and the page count.
+pub(crate) fn insight_page_content(
+    reference: Result<crate::viewer_insight::InsightRef, crate::viewer_insight::InsightRefError>,
+    draft: Option<&std::path::Path>,
+    view: crate::viewer_insight::InsightLayout,
+) -> (ViewerPageContent, usize) {
+    use crate::viewer_insight::InsightLayout as L;
+    let say = |text: String| (ViewerPageContent::Text(text), 1);
+    let r = match reference {
+        Ok(r) => r,
+        Err(why) => return say(why.to_string()),
+    };
+    if view == L::Unavailable {
+        return say(crate::viewer_insight::STREAMED_REFUSED.to_string());
+    }
+    let file = r.draft_file();
+    let text = match draft.map(std::fs::read_to_string) {
+        Some(Ok(t)) => t,
+        _ => return say(format!("This project has no insight \"{}\": {file} does not exist.", r.name)),
+    };
+    if view == L::Definition {
+        return (ViewerPageContent::Text(text), 1);
+    }
+    let insight = match cobolt_insight::model::insight::Insight::from_json(&text) {
+        Ok(i) => i,
+        Err(e) => return say(format!("{file}: {e}")),
+    };
+    let pages = insight.pages.len().max(1);
+    let index = match &r.page {
+        None => 0,
+        Some(p) => match insight.pages.iter().position(|g| g.id == *p) {
+            Some(i) => i,
+            None => {
+                let ids: Vec<&str> = insight.pages.iter().map(|g| g.id.as_str()).collect();
+                return say(format!("The insight \"{}\" has no page \"{p}\": its pages are {}.", r.name, ids.join(", ")));
+            }
+        },
+    };
+    let Some(page) = insight.pages.get(index) else {
+        return say(format!("The insight \"{}\" has no page.", r.name));
+    };
+    let version = match r.pin {
+        crate::viewer_insight::InsightPin::Live => "the live version".to_string(),
+        crate::viewer_insight::InsightPin::Version(n) => format!("version {n}"),
+    };
+    let cell = |s: &str| s.replace('|', "\\|");
+    let mut md = String::new();
+    match view {
+        L::Paper => {
+            md.push_str(&format!("# {} — {}\n\n", cell(&insight.name), cell(&page.name)));
+            md.push_str(&format!(
+                "*Print layout of page {} of {}, from the draft. A running form prints {version}.*\n\n",
+                index + 1,
+                insight.pages.len()
+            ));
+        }
+        _ => {
+            md.push_str(&format!("# {}\n\n", cell(&insight.name)));
+            md.push_str(&format!(
+                "**{}** · page {} of {} · draft\n\n*When the form runs, the insight player draws this page here, interactive, from {version}.*\n\n",
+                cell(&page.name),
+                index + 1,
+                insight.pages.len()
+            ));
+        }
+    }
+    if page.visuals.is_empty() {
+        md.push_str("This page has no visual yet.\n");
+    } else {
+        md.push_str("| Visual | Type | Shows |\n|---|---|---|\n");
+        for v in &page.visuals {
+            let kind = serde_json::to_value(v.kind).ok().and_then(|k| k.as_str().map(str::to_owned)).unwrap_or_default();
+            let shows: Vec<&str> = [&v.measure, &v.measure2, &v.measure3, &v.dim, &v.dim2]
+                .into_iter()
+                .filter_map(|f| f.as_deref())
+                .collect();
+            md.push_str(&format!("| {} | {} | {} |\n", cell(&v.title), kind, cell(&shows.join(", "))));
+        }
+    }
+    let doc = crate::viewer::parse_markdown(&md);
+    (ViewerPageContent::Markdown { raw: md, doc }, pages)
+}
+
 /// What a host published for `source`, if anything.
 pub(crate) fn published_viewer_document(
     ctx: &egui::Context,
@@ -9797,6 +9924,9 @@ pub(crate) fn viewer_first_page_content(
             // model, one painter, and every rendering fix reaching both.
             ViewerPageContent::Markdown { raw, doc }
         }
+        // Never detected in a file's bytes: an `insight:` source is painted by
+        // `viewer_insight_content` before a file is looked for.
+        crate::viewer::ViewerFormat::Insight => return None,
     };
     let arc = Arc::new(content);
     ctx.memory_mut(|m| m.data.insert_temp(id, arc.clone()));
@@ -12099,8 +12229,10 @@ pub(crate) fn draw_viewer(
     // §8.8/AC25: `Streamed` shows ONE content pane and no chrome at all —
     // `chrome_layout` has already declined to place any — and what it shows
     // is the conversation, not a document.
+    // An insight under `Streamed` shows why that layout is not available (spec 117 §11.2), which
+    // `viewer_insight_content` put in `st.content`, not a conversation.
     let streamed_doc;
-    let content = if st.is_streamed() {
+    let content = if st.is_streamed() && !crate::viewer_insight::is_insight_source(&st.source) {
         streamed_doc = viewer_conversation_content(ctx, &st.conversation_html);
         streamed_doc.as_deref()
     } else {

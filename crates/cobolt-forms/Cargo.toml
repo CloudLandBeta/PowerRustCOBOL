@@ -19,6 +19,9 @@ cobolt-numedit = { path = "../cobolt-numedit" }
 # The shipped Rust-type table lives in cobolt-ast so the form model and
 # semantic analysis cannot disagree about it (spec 041 R8).
 cobolt-ast  = { path = "../cobolt-ast" }
+# A Viewer's `insight:` source (spec 117 §11.2): the insight's definition and its version folders.
+# serde, TOML and SHA-256 only, and it builds for wasm32 as the player's insight part does.
+cobolt-insight = { path = "../cobolt-insight" }
 serde       = { workspace = true }
 serde_json  = { workspace = true }
 serde_yaml  = { workspace = true }

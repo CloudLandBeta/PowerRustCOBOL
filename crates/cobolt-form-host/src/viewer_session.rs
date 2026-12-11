@@ -108,6 +108,14 @@ fn open_document_for_paint(
     // I/O — so a `http(s)://` Source is downloaded HERE, synchronously, and
     // behaves like a slow disk. Its failure travels the channel every other
     // open failure travels, and so reaches `LastError` and `onError`.
+    // An `insight:` source is never a file or a web address (spec 117 §11.2): the insight player shows it.
+    if let Some(reference) = cobolt_forms::viewer_insight::insight_reference(source) {
+        return Err(match reference {
+            Err(why) => viewer::ViewerLoadError::InsightReference(why.to_string()),
+            Ok(_) => viewer::ViewerLoadError::InsightNotADocument,
+        }
+        .to_message());
+    }
     let resolved = cobolt_forms::viewer_remote::local_path_blocking(source)
         .map_err(|e| format!("could not fetch document: {e}"))?;
     let bytes = std::fs::read(&resolved).map_err(|e| format!("could not read document: {e}"))?;
@@ -159,6 +167,8 @@ fn open_document_for_paint(
             (ViewerPageContent::Pdf(pdf), count)
         }
         ViewerFormat::Image => (ViewerPageContent::Image(viewer::decode_image(&bytes)?), 1),
+        // Never detected in a file's bytes; an `insight:` source was answered above.
+        ViewerFormat::Insight => return Err(viewer::ViewerLoadError::InsightNotADocument.to_message()),
     };
 
     Ok(cobolt_forms::paint::ViewerDocument {

@@ -61,6 +61,9 @@ pub enum ViewerFormat {
     Image,
     Pdf,
     HtmlSubset,
+    /// A Visual Insight (spec 117 §11.2): only from an `insight:` source, never detected in a
+    /// file's bytes, and shown by the insight player rather than read as a document.
+    Insight,
 }
 
 impl ViewerFormat {
@@ -71,6 +74,7 @@ impl ViewerFormat {
             Self::Image => "Image",
             Self::Pdf => "Pdf",
             Self::HtmlSubset => "HtmlSubset",
+            Self::Insight => "Insight",
         }
     }
 
@@ -86,6 +90,7 @@ impl ViewerFormat {
             "image" => Self::Image,
             "pdf" => Self::Pdf,
             "htmlsubset" | "html" | "htm" => Self::HtmlSubset,
+            "insight" => Self::Insight,
             _ => Self::Text,
         }
     }
@@ -371,6 +376,13 @@ pub enum ViewerLoadError {
     NotYetImplemented(ViewerFormat),
     #[error("could not read document: {0}")]
     Io(String),
+    /// An `insight:` source that is not well formed (spec 117 §11.2), with the reason.
+    #[error("{0}")]
+    InsightReference(String),
+    /// A well-formed `insight:` source reached a reader of files: an insight is run by the insight
+    /// player on its verified version, never read as a document.
+    #[error("an insight is shown by the insight player, not read as a document file")]
+    InsightNotADocument,
 }
 
 impl From<io::Error> for ViewerLoadError {
@@ -537,6 +549,12 @@ pub fn open_document(
         DocumentSource::Path(p) => Some(p.as_str()),
         DocumentSource::Bytes(_) => None,
     };
+    if let Some(reference) = path_hint.and_then(crate::viewer_insight::insight_reference) {
+        return Err(match reference {
+            Err(why) => ViewerLoadError::InsightReference(why.to_string()),
+            Ok(_) => ViewerLoadError::InsightNotADocument,
+        });
+    }
     let head = read_head(source, 4096)?;
     let format = detect_format(path_hint, &head).ok_or(ViewerLoadError::UnsupportedFormat)?;
     match format {
@@ -5109,6 +5127,8 @@ pub fn extension_for(format: ViewerFormat) -> &'static str {
         ViewerFormat::Image => "png",
         ViewerFormat::Pdf => "pdf",
         ViewerFormat::HtmlSubset => "html",
+        // Save As has no original bytes for an insight (§11.2): `SaveAsPdf` and `InsightExport` write it.
+        ViewerFormat::Insight => "pdf",
     }
 }
 

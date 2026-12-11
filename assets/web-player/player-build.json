@@ -37,9 +37,9 @@
       "sha256": "24ea99e7e2ed8da1cdd91c70a00ed9c7a064f56d4fa7ac5e18d8dd6baa795ee8"
     },
     {
-      "bytes": 438029,
+      "bytes": 436799,
       "path": "parts/insight/insight_bg.wasm",
-      "sha256": "b7b318e755f3db1a0d7dceb9e2e2579c14c2922b78196cb1f648a0c75015e70d"
+      "sha256": "a356754e8d10384875bf588304f96193611d5621c802bdc33a39c734aca51698"
     },
     {
       "bytes": 7985,
@@ -49,7 +49,7 @@
     {
       "bytes": 2218152,
       "path": "parts/mermaid/mermaid_bg.wasm",
-      "sha256": "6b4dfd68456f48d7af0019c7e814b1dd4124d53ce69586431da2211afbb56dd9"
+      "sha256": "c979876c29014f958a74fba184cbeb2a9aa8a1c93541707db62830d497d76e27"
     },
     {
       "bytes": 6785,
@@ -59,27 +59,27 @@
     {
       "bytes": 216654,
       "path": "parts/pdf/pdf_bg.wasm",
-      "sha256": "502b580a73314434cbd1b67a3577595d03a334f37b3caf672c77dc0b5ee44407"
+      "sha256": "54da40ab634b48b5cc4e38e5617a7d7831749fd39e30dfae1ef875d6e3f6e3bf"
     },
     {
       "bytes": 102017,
       "path": "plain/player.js",
-      "sha256": "903e21a407f94117e771483f90670e955d8b722a808c616df8ca221fb26699eb"
+      "sha256": "6521ec5db5be22459edf3f1159ffbdc9d1fece8585be1bbaf0ad081597dd5105"
     },
     {
-      "bytes": 4307802,
+      "bytes": 4294527,
       "path": "plain/player_bg.wasm",
-      "sha256": "ab69b82005ff0316cc7761105694e9280ea07206a001c8a7b03cf8f99f9f9675"
+      "sha256": "e69b4294d53a7c9fe52f9695daa0c280a2679d1bd1425cdccab01375d05d11bd"
     },
     {
       "bytes": 108304,
       "path": "threaded/player.js",
-      "sha256": "e7f7d7c2f0c67f8e6881ae5db8aaa81e0ac99639ffbca97afe28bbf4f8000385"
+      "sha256": "b5843f15bd3e5b6096093c5fae6eeca8dcdc450f2f088fe43c07401d975fd20c"
     },
     {
-      "bytes": 4107724,
+      "bytes": 4096197,
       "path": "threaded/player_bg.wasm",
-      "sha256": "b7468b8ffd526d5ea5df8e468794cc5f55ab6044bbc975907f7c9594af459e7b"
+      "sha256": "6e1dbd0affa7545dd5c9a386469697af21515160445490822c131c1f479168fc"
     },
     {
       "bytes": 4556,
@@ -97,20 +97,20 @@
   ],
   "measurements": [
     {
-      "after_bindgen_bytes": 4702394,
-      "after_wasm_opt_bytes": 4307802,
-      "cargo_output_bytes": 6222065,
+      "after_bindgen_bytes": 4690995,
+      "after_wasm_opt_bytes": 4294527,
+      "cargo_output_bytes": 6208560,
       "glue_js_bytes": 102017,
-      "gzip_bytes": 1499743,
+      "gzip_bytes": 1498392,
       "opt_level": "s",
       "variant": "plain"
     },
     {
-      "after_bindgen_bytes": 4449452,
-      "after_wasm_opt_bytes": 4107724,
-      "cargo_output_bytes": 5980062,
+      "after_bindgen_bytes": 4438647,
+      "after_wasm_opt_bytes": 4096197,
+      "cargo_output_bytes": 5967505,
       "glue_js_bytes": 108304,
-      "gzip_bytes": 1474149,
+      "gzip_bytes": 1473679,
       "opt_level": "s",
       "variant": "threaded"
     }
@@ -121,7 +121,7 @@
       "after_wasm_opt_bytes": 2218152,
       "cargo_output_bytes": 2539830,
       "glue_js_bytes": 7985,
-      "gzip_bytes": 798222,
+      "gzip_bytes": 798221,
       "name": "mermaid",
       "opt_level": "s"
     },
@@ -157,16 +157,16 @@
       "after_wasm_opt_bytes": 216654,
       "cargo_output_bytes": 265615,
       "glue_js_bytes": 6785,
-      "gzip_bytes": 100613,
+      "gzip_bytes": 100614,
       "name": "pdf",
       "opt_level": "s"
     },
     {
-      "after_bindgen_bytes": 487758,
-      "after_wasm_opt_bytes": 438029,
-      "cargo_output_bytes": 540873,
+      "after_bindgen_bytes": 485359,
+      "after_wasm_opt_bytes": 436799,
+      "cargo_output_bytes": 538205,
       "glue_js_bytes": 17091,
-      "gzip_bytes": 181390,
+      "gzip_bytes": 181150,
       "name": "insight",
       "opt_level": "s"
     }
@@ -179,7 +179,7 @@
     "strip": true,
     "wasm_opt": "-Os"
   },
-  "source_hash": "973eb6ba904ba2f959380ca17bd827dd8576b8014c6bca3aa462794617883c34",
+  "source_hash": "e8b3d1230c6eadad7fd7a076665d7a65486d80695cf9dcc4b113e9cf7c6f2826",
   "tools": {
     "nightly": "nightly-2026-10-22",
     "rustc_nightly": "rustc 1.101.0-nightly (1a2c4797e 2026-10-21)",

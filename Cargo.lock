@@ -2284,6 +2284,7 @@ dependencies = [
  "arboard",
  "cobolt-ast",
  "cobolt-docs",
+ "cobolt-insight",
  "cobolt-media",
  "cobolt-numedit",
  "egui",

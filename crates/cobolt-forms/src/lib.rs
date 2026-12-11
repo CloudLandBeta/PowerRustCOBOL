@@ -95,6 +95,8 @@ pub mod xml;
 /// and seeks real files via plain `std::fs`, none of it `egui`. The live
 /// thread/cache lives in `cobolt-form-host::viewer_session` instead.
 pub mod viewer;
+/// The Viewer's `insight:` sources (spec 117 §11.2, T38).
+pub mod viewer_insight;
 /// The CSS the Viewer's HTML subset honours: a cascade for styling, never
 /// layout, and nothing fetched.
 pub mod css;

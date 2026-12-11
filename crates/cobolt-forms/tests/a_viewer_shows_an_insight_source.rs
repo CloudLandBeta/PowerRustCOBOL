@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+//
+// Licensed under the Apache License, Version 2.0.
+// See the LICENSE file in the project root for full license information.
+
+//! Spec 117 §11.2, T38: a Viewer whose `Source` is an `insight:` reference shows the insight's
+//! draft in the form designer, by layout, and says why when it cannot. One test: the asset base
+//! (the project folder the reference is read from) is process-global.
+
+#![cfg(feature = "render")]
+
+use cobolt_forms::containers::ActiveTabs;
+use cobolt_forms::model::{Control, ControlType, PropValue, Rect as MRect};
+use cobolt_forms::render::{FormState, RenderInput, RenderMode};
+use egui::{pos2, Rect, Vec2};
+
+const FORM: Vec2 = Vec2::new(900.0, 700.0);
+
+struct Designer;
+impl FormState for Designer {}
+
+fn viewer(source: &str, layout: &str) -> Control {
+    let mut c = Control::new("VWR-1", ControlType::Viewer, 40, 40);
+    c.rect = MRect::new(40, 40, 800, 600);
+    c.set_prop("Layout", PropValue::String(layout.into()));
+    c.set_prop("Source", PropValue::String(source.into()));
+    c
+}
+
+/// Every text the frame painted, joined.
+fn painted(source: &str, layout: &str) -> String {
+    let ctx = egui::Context::default();
+    let controls = [viewer(source, layout)];
+    let active = ActiveTabs::new();
+    let mut text = String::new();
+    // Two frames: the first lays the fonts out, the second paints for real.
+    for _ in 0..2 {
+        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), FORM)), ..Default::default() };
+        let mut full = ctx.run_ui(input, |root| {
+            egui::CentralPanel::default().frame(egui::Frame::NONE).show(root, |ui| {
+                let inp = RenderInput {
+                    css_final: None,
+                    controls: &controls,
+                    state: &Designer,
+                    form_size: FORM,
+                    glass: true,
+                    mode: RenderMode::Interactive,
+                    active_tabs: &active,
+                    backdrop: Default::default(),
+                };
+                cobolt_forms::render::render_form(ui, &inp);
+            });
+        });
+        fn walk(s: &egui::Shape, into: &mut String) {
+            match s {
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, into)),
+                egui::Shape::Text(t) => {
+                    into.push_str(t.galley.text());
+                    into.push('\n');
+                }
+                _ => {}
+            }
+        }
+        text.clear();
+        for cs in &full.shapes {
+            walk(&cs.shape, &mut text);
+        }
+        full.textures_delta.clear();
+    }
+    text
+}
+
+#[test]
+fn a_viewer_shows_the_insight_draft_by_layout_and_says_why_when_it_cannot() {
+    let project = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/PowerInsights");
+    assert!(project.join("insights/sales-performance-2026/insight.cins").is_file());
+    cobolt_forms::assets::set_base(&project);
+
+    // Web: the page the reference names, its visuals, and that the player draws it at run time.
+    let web = painted("insight:sales-performance-2026#regions", "Web");
+    for needle in ["Sales performance 2026", "Regions & channels", "page 2 of 2", "draft", "insight player", "Revenue by region and channel", "gauge"] {
+        assert!(web.contains(needle), "Web shows `{needle}`:\n{web}");
+    }
+    assert!(!web.contains("Revenue vs target"), "only the page asked for: {web}");
+    // No page: the first; a pinned version is named.
+    let first = painted("insight:sales-performance-2026@3", "Web");
+    assert!(first.contains("Overview") && first.contains("page 1 of 2") && first.contains("version 3"), "{first}");
+
+    // Print and Page: the page as a sheet.
+    for layout in ["Print", "Page"] {
+        let paper = painted("insight:sales-performance-2026#overview", layout);
+        assert!(paper.contains("Sales performance 2026 — Overview") && paper.contains("Print layout of page 1 of 2"), "{layout}:\n{paper}");
+        assert!(paper.contains("Revenue vs target"), "{layout}:\n{paper}");
+    }
+
+    // Raw: the definition itself.
+    let raw = painted("insight:sales-performance-2026", "Raw");
+    assert!(raw.contains("\"id\": \"sales-performance-2026\"") && raw.contains("\"pages\""), "Raw shows insight.cins:\n{raw}");
+
+    // Streamed: not available, and why.
+    let streamed = painted("insight:sales-performance-2026", "Streamed");
+    assert!(streamed.contains("Streamed is not available for an insight"), "{streamed}");
+
+    // What cannot be shown says why.
+    let cases = [
+        ("insight:no-such-insight", "has no insight \"no-such-insight\""),
+        ("insight:sales-performance-2026#payroll", "has no page \"payroll\": its pages are overview, regions"),
+        ("insight:Sales", "\"Sales\" is not an insight's id"),
+        ("insight:sales-performance-2026@0", "\"@0\" is not a version"),
+    ];
+    for (source, why) in cases {
+        let got = painted(source, "Web");
+        println!("{source:<42} → {}", got.lines().find(|l| l.contains(why)).unwrap_or("(not found)"));
+        assert!(got.contains(why), "{source}: {got}");
+    }
+    println!("Web, page 2:\n{}", web.lines().filter(|l| !l.trim().is_empty()).take(12).collect::<Vec<_>>().join("\n"));
+}
+
+/// A picture of PowerChat's preview form with its Viewer on the insight, as the designer draws it,
+/// to look at: `PRC_T38_OUT=<dir> cargo test -p cobolt-forms --features render --test
+/// a_viewer_shows_an_insight_source -- --ignored`.
+#[test]
+#[ignore = "writes pictures to look at"]
+fn a_picture_of_the_designer() {
+    let out = std::path::PathBuf::from(std::env::var("PRC_T38_OUT").expect("PRC_T38_OUT"));
+    std::fs::create_dir_all(&out).unwrap();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let form_file = root.join("examples/PowerChat/forms/preview-form.cfrm");
+    for (layout, source, name) in [
+        ("Web", "insight:sales-performance-2026#regions", "web.png"),
+        ("Page", "insight:sales-performance-2026", "page.png"),
+        ("Raw", "insight:sales-performance-2026", "raw.png"),
+    ] {
+        let mut form = cobolt_forms::load_form(&form_file).expect("the form loads");
+        let v = form.find_control_mut("Vwr-Doc").expect("the Viewer");
+        v.set_prop("Source", PropValue::String(source.into()));
+        v.set_prop("Layout", PropValue::String(layout.into()));
+        cobolt_forms::assets::set_base(root.join("examples/PowerInsights"));
+        let opts = cobolt_forms::snapshot::SnapshotOptions { scale: 1.0, ..Default::default() };
+        let image = cobolt_forms::snapshot::render_form_image(&form, &opts);
+        let png = cobolt_forms::raster::to_png(&image).unwrap();
+        std::fs::write(out.join(name), png).unwrap();
+        println!("{name}: {:?}", image.size);
+    }
+}
