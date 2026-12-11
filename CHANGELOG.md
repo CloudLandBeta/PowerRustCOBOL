@@ -1,6 +1,18 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.154 — 2026-12-11
+
+**Fix (dependencies): the compatible updates the 2026-12-11 security advisories ask for.** **Why:** the RustSec database of 2026-12-11 reports advisories against crates in the workspace lock that a patch or minor release fixes. **What changed:**
+- `serde_json` 1.0.150 → 1.0.157 (three advisories, one a stack overflow on deeply nested input).
+- `url` 2.5.8 → 2.5.9 (a stack overflow in `Url::origin()`).
+- `cookie` 0.18.2 → 0.18.4 (private cookie nonces could repeat after a fork).
+- `rustix` 1.1.4 → 1.1.6 (an unsound xattr call).
+- `candle-core` 0.11.0 → 0.11.1. This drops `zip` 8.6 from the AI part, along with its four extraction advisories.
+- `markdownify` (document import) from `=0.3.8` to `=0.3.10`. This moves `calamine` from 0.36 to 0.38 and the last `zip` 8.6 to 9.x.
+
+Nothing else changes. The document-import, KnowledgeBase, agent, server and forms tests pass.
+
 ## 2.1.153 — 2026-12-11
 
 **Fix (dependencies): `owned_ttf_parser` 0.25.1, yanked from crates.io, is now 0.25.3.** **Why:** the supply-chain check refuses a yanked crate in the lock, and 0.25.1 (the font parser egui draws text with) was yanked. **What changed:** the workspace lock moves to 0.25.3, a patch release; nothing else changes. The IDE builds, and the forms' rendering tests (1,892) pass on it.
