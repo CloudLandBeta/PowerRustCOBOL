@@ -60,8 +60,13 @@ fn web_kinds_class_c_goes_through_the_backend_and_the_subset_is_stated() {
 }
 
 #[test]
-fn web_layers_and_backend_secrets_are_rules_and_fifteen_in_all() {
-    assert_eq!(APPLICATION_RULES.len(), 15);
+fn web_layers_backend_secrets_and_visual_insights_are_rules_and_sixteen_in_all() {
+    assert_eq!(APPLICATION_RULES.len(), 16);
+    // Spec 117 §3.4: the plugin's rule for insights.
+    let insights = rule("visual-insights");
+    for needle in ["insight_validate", "insight_render", "explicit go-ahead", "never edit them", "never by writing those files"] {
+        assert!(insights.contains(needle), "visual-insights says `{needle}`");
+    }
     let layers = rule("web-layers");
     assert!(layers.contains("LAYER-NAME::Property") && layers.contains("never a control") && layers.contains("Non-Visuals"));
     assert!(rule("backend-secrets").contains("connection string"));

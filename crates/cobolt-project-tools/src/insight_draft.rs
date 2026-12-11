@@ -348,14 +348,23 @@ pub fn free_id(root: &ProjectRoot, base: &str) -> String {
 /// one empty page. Created with no record yet, as a duplicate is; it joins the project's insights through
 /// the host. Answers its id.
 pub fn create<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, name: &str, page_name: &str) -> Result<String, InsightError> {
+    create_on(host, root, name, page_name, None)
+}
+
+/// [`create`] on the model `model` (a project path the project lists), or on the first when `None` (the agents'
+/// `insight_create`, T37).
+pub fn create_on<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, name: &str, page_name: &str, model: Option<&str>) -> Result<String, InsightError> {
     let name = name.trim();
     if name.is_empty() {
         return Err(failed("An insight needs a name."));
     }
     let view = cobolt_compiler::project_manifest_view(root.manifest()).map_err(failed)?;
-    let model = view.models.first().cloned().ok_or_else(|| {
-        failed("An insight reads a semantic model, and this project has none yet. Add a data source, then a model, first.")
-    })?;
+    let model = match model {
+        Some(m) => view.models.iter().find(|r| r.as_str() == m).cloned().ok_or_else(|| failed(format!("The project lists no model {m}.")))?,
+        None => view.models.first().cloned().ok_or_else(|| {
+            failed("An insight reads a semantic model, and this project has none yet. Add a data source, then a model, first.")
+        })?,
+    };
     let id = free_id(root, &id_for(name));
     let dir = folder(root, &id)?;
     let doc = json!({

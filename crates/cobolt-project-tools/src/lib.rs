@@ -46,6 +46,7 @@ pub mod insight;
 pub mod insight_source;
 pub mod insight_draft;
 pub mod insight_model;
+pub mod insight_render;
 pub mod insight_studio;
 pub mod json_patch;
 /// The reference documents a coding agent reads (spec 080 R7, spec 084 R13).

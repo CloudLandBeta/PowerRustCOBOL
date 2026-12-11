@@ -82,6 +82,9 @@ pub enum HostRequest {
     },
     /// These files were written: reload any editor tab showing them.
     Written(Vec<PathBuf>),
+    /// The SQL credentials the IDE keeps for the open project, for the agents' data-source tools
+    /// (spec 117 T37); they reach only the database driver.
+    SqlCredentials { reply: Sender<std::collections::HashMap<String, String>> },
     /// A tool was called (one Output line), and open forms that changed on
     /// disk should be reloaded first (T3.3).
     Called { tool: String, target: String },
@@ -156,6 +159,9 @@ pub struct IdeShared {
     /// Project files that changed on disk outside the connection, for the
     /// next tool answer to name (spec 084 R68).
     out_of_band: Mutex<Vec<String>>,
+    /// How `insight_render` reads the development Backend (spec 117 T37): the Studio's link, set by the UI
+    /// thread while a project is open.
+    insight_data: Mutex<Option<cobolt_project_tools::insight_studio::DataCaller>>,
 }
 
 impl IdeShared {
@@ -173,6 +179,7 @@ impl IdeShared {
                 listener: Mutex::new(None),
                 activity: Mutex::new(ActivityLog::default()),
                 out_of_band: Mutex::new(Vec::new()),
+                insight_data: Mutex::new(None),
             }),
             rx,
         )
@@ -192,6 +199,11 @@ impl IdeShared {
                 pending.push(rel.clone());
             }
         }
+    }
+
+    /// How `insight_render` reads the development Backend from now on (UI thread, spec 117 T37).
+    pub fn set_insight_data(&self, caller: Option<cobolt_project_tools::insight_studio::DataCaller>) {
+        *self.insight_data.lock().unwrap_or_else(|p| p.into_inner()) = caller;
     }
 
     fn take_out_of_band(&self) -> Vec<String> {
@@ -374,6 +386,19 @@ impl ProjectHost for IdeHost {
 
     fn unsaved(&self, abs: &Path) -> bool {
         self.shared.snapshot().holds_unsaved(abs)
+    }
+
+    fn insight_data(&self) -> Option<cobolt_project_tools::insight_studio::DataCaller> {
+        self.shared.insight_data.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    /// The UI thread reads them from the key store, when asked: never kept here.
+    fn sql_credentials(&self) -> std::collections::HashMap<String, String> {
+        let (reply, answer) = mpsc::channel();
+        if !self.shared.send(HostRequest::SqlCredentials { reply }) {
+            return std::collections::HashMap::new();
+        }
+        answer.recv_timeout(RECORD_TIMEOUT).unwrap_or_default()
     }
 
     fn written(&mut self, abs: &[PathBuf]) {

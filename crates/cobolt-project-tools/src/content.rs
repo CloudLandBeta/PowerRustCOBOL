@@ -251,7 +251,7 @@ pub fn server_instructions(version: &str) -> String {
 
 /// The golden rules for every application a coding agent builds (operator,
 /// 2026-10-03): `(id, rule)`, in the order they are told.
-pub const APPLICATION_RULES: [(&str, &str); 15] = [
+pub const APPLICATION_RULES: [(&str, &str); 16] = [
     (
         "responsive",
         "Responsive. Every form is responsive (`responsive=\"true\"`) and holds together at any screen \
@@ -495,6 +495,18 @@ pub const APPLICATION_RULES: [(&str, &str); 15] = [
          delete) apply to `.wcfrm` and `.mcfrm` files as to `.cfrm`.",
     ),
     (
+        "visual-insights",
+        "Visual Insights (spec 117). An insight is a dashboard over the project's data: `insights/<id>/insight.cins` \
+         (pages, visuals, queries, layouts per form factor, theme) on a semantic model (`insights/models/*.csem`) over \
+         data sources (`insights/datasources/*.cdsrc`). Work on them only with the insight tools — `insight_describe`, \
+         `insight_apply_patch` (the draft only), `datasource_add`, `model_apply_patch` — never by writing those files, a \
+         `state.toml` or a version folder. An insight change is done only when `insight_validate` is clean and you have \
+         looked at `insight_render` for each form factor that changed. `insight_publish` and `insight_restore` change \
+         what is served: call them only with the developer's explicit go-ahead in the conversation for that insight. \
+         The programs under `backend/generated/insights/` are generated: never edit them; change the data source or \
+         the model, and they are regenerated.",
+    ),
+    (
         "backend-secrets",
         "Secrets and data live on the Backend. Everything in a web bundle can be read by whoever opens the \
          page: never put an API key, a password, a token or a connection string in a form, in a program \
@@ -551,7 +563,7 @@ fn architecture() -> String {
 }
 
 /// Spec 084 R34 — which resource or tool answers which question.
-pub const RESOURCE_MAP: [(&str, &str); 14] = [
+pub const RESOURCE_MAP: [(&str, &str); 15] = [
     ("Does this control, property, method, event or built-in exist? (exact name)", "kb_lookup"),
     ("How do I …? (plain words)", "kb_search"),
     ("Every control, with its properties, events and methods", "powerrustcobol://reference/controls.md"),
@@ -564,6 +576,7 @@ pub const RESOURCE_MAP: [(&str, &str); 14] = [
     ("Did my change compile?", "regenerate, then check"),
     ("What does my form look like?", "render_form (in_shell for a ContentPane form; width and height for another window size)"),
     ("Does my form do what it should?", "run_form"),
+    ("An insight (dashboard): what it holds, change it, check it, look at it", "insight_describe, insight_apply_patch, insight_validate, insight_render"),
     ("Add an AI chat assistant to the application (only when asked)", "add_powerchat"),
     ("An EXEC RUST block needs a third-party crate (`use csv::…`)", "add_crate (remove_crate undoes it)"),
 ];

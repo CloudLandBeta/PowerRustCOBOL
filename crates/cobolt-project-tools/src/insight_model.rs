@@ -107,6 +107,46 @@ fn free_stem(models: &Path, name: &str) -> String {
     (2..10_000).map(|n| format!("{base}-{n}")).find(|c| !taken(c)).unwrap_or_else(|| format!("{base}-new"))
 }
 
+/// What in `model` does not resolve against `sources` (T37): each dimension's and measure's table is a source's
+/// logical table and its column one of that table's; each join's tables and columns; each row policy's table and
+/// column. [`SemanticModel::from_toml`] checks what the model can alone; this is the check across files, which
+/// `model_apply_patch` makes before it writes, and `model_describe` and validation (so Publish) report.
+pub fn unresolved(model: &SemanticModel, sources: &[DataSource]) -> Vec<String> {
+    let table = |name: &str| sources.iter().find(|s| s.table.name.eq_ignore_ascii_case(name));
+    let has = |t: &DataSource, column: &str| t.table.columns.iter().any(|c| c.name.eq_ignore_ascii_case(column));
+    let mut out = Vec::new();
+    let column_of = |what: &str, name: &str, t: &str, column: &str, out: &mut Vec<String>| match table(t) {
+        None => out.push(format!("{what} {name}: no data source has the table {t}")),
+        Some(ds) if !has(ds, column) => out.push(format!("{what} {name}: the table {t} ({}) has no column {column}", ds.name)),
+        Some(_) => {}
+    };
+    for d in &model.dimensions {
+        column_of("the dimension", &d.name, &d.table, d.column.as_deref().unwrap_or(&d.name), &mut out);
+    }
+    for m in &model.measures {
+        column_of("the measure", &m.name, &m.table, m.column.as_deref().unwrap_or(&m.name), &mut out);
+    }
+    for j in &model.joins {
+        let name = format!("{} → {}", j.left, j.right);
+        for (l, r) in &j.on {
+            column_of("the join", &name, &j.left, l, &mut out);
+            column_of("the join", &name, &j.right, r, &mut out);
+        }
+        if j.on.is_empty() {
+            for t in [&j.left, &j.right] {
+                if table(t).is_none() {
+                    out.push(format!("the join {name}: no data source has the table {t}"));
+                }
+            }
+        }
+    }
+    for p in &model.row_policies {
+        column_of("the row policy on", &p.claim, &p.table, &p.column, &mut out);
+    }
+    out.dedup();
+    out
+}
+
 /// *New Model*: writes the starter model named `name` and lists it with the project's models through the
 /// host. Answers its project path (`insights/models/sales.csem`).
 pub fn create<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, name: &str) -> Result<String, InsightError> {

@@ -184,7 +184,11 @@ impl CoboltApp {
     /// listens; a call that finds none has the Backend started here, as §4.1 says the IDE does, or hears why it cannot be.
     pub(super) fn sync_studio_link(&mut self, ctx: &egui::Context) {
         use crate::studio_link::{LinkTexts, StudioLink};
-        let Some(server) = &self.insight_studio else { return };
+        // The Studio's canvas and the agents' insight_render (T37) read the development Backend through
+        // the link, so it lives while a project is open; the Backend starts only on a first call.
+        if self.project_path.is_none() {
+            return;
+        }
         let tr = self.lang.tr();
         let texts = LinkTexts { stopped: tr.ins_studio_backend_stopped.to_string(), slow: tr.ins_studio_backend_slow.to_string() };
         let link = match &self.studio_link {
@@ -195,7 +199,10 @@ impl CoboltApp {
             None => {
                 let wake = ctx.clone();
                 let link = StudioLink::new(texts, move || wake.request_repaint());
-                server.set_caller(Some(link.caller()));
+                if let Some(server) = &self.insight_studio {
+                    server.set_caller(Some(link.caller()));
+                }
+                self.agent_tools.set_insight_data(Some(link.caller()));
                 self.studio_link = Some(link.clone());
                 link
             }
@@ -262,7 +269,11 @@ impl CoboltApp {
                     let host: studio::HostFactory = std::sync::Arc::new(move || {
                         Box::new(crate::agent_kit::ide_host::IdeHost::new(shared.clone())) as Box<dyn ProjectHost + Send>
                     });
-                    self.insight_studio = Some(studio::start(&studio::studio_dir()?, project, texts, host)?);
+                    let server = studio::start(&studio::studio_dir()?, project, texts, host)?;
+                    if let Some(link) = &self.studio_link {
+                        server.set_caller(Some(link.caller()));
+                    }
+                    self.insight_studio = Some(server);
                 }
             }
             let url = self.insight_studio.as_ref().expect("started above").launch_url(id)?;
@@ -460,13 +471,13 @@ impl CoboltApp {
 }
 
 impl CoboltApp {
-    /// Spec 117 T29 — open Add Data Source… on the open project. The wizard reads a SQL source with
-    /// the credentials the IDE keeps for each connection, as a built application reads them from
-    /// its environment; they reach only the database driver.
-    pub(super) fn open_datasource_wizard(&mut self) {
-        let (Some(root), Some(project)) = (self.insight_root(), self.cobolt_project.as_ref()) else { return };
-        let app = project.project.name.clone();
+    /// The SQL credentials the IDE keeps for the open project's connections, by the environment variable a
+    /// built application reads each from: for the data-source wizard (T29) and the agents' data-source tools
+    /// (T37). They reach only the database driver.
+    pub(crate) fn sql_credentials(&self) -> crate::panels::insight_datasource::Credentials {
         let mut credentials = crate::panels::insight_datasource::Credentials::new();
+        let Some(project) = self.cobolt_project.as_ref() else { return credentials };
+        let app = project.project.name.clone();
         for c in &project.sql_connections {
             for (part, var) in [("user", "USER"), ("password", "PASSWORD")] {
                 let slot = cobolt_forms::connections::sql_credential_slot(&app, &c.name, part);
@@ -475,6 +486,15 @@ impl CoboltApp {
                 }
             }
         }
+        credentials
+    }
+
+    /// Spec 117 T29 — open Add Data Source… on the open project. The wizard reads a SQL source with
+    /// the credentials the IDE keeps for each connection, as a built application reads them from
+    /// its environment; they reach only the database driver.
+    pub(super) fn open_datasource_wizard(&mut self) {
+        let credentials = self.sql_credentials();
+        let (Some(root), Some(project)) = (self.insight_root(), self.cobolt_project.as_ref()) else { return };
         let connections = project.sql_connections.iter().map(|c| c.name.clone()).collect();
         let taken = project
             .files

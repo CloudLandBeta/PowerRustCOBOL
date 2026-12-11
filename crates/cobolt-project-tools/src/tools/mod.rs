@@ -29,6 +29,7 @@ pub mod files;
 pub mod git;
 pub mod ide;
 pub mod indexed_edit;
+pub mod insight;
 pub mod kb;
 pub mod list;
 pub mod list_controls;
@@ -562,6 +563,8 @@ impl<H: ProjectHost> ProjectTools<H> {
         tools.push(indexed_edit::tool());
         tools.extend(files::tools());
         tools.extend(git::tools());
+        // Spec 117 T37: insights, data sources and models.
+        tools.extend(insight::tools());
         tools.extend(ide::tools());
         tools
     }
@@ -650,6 +653,24 @@ impl<H: ProjectHost> ProjectTools<H> {
             }
         }
         let (png, mut meta) = self.render(args, &root)?;
+        meta["project"] = json!(root.manifest_name());
+        Ok((png, meta))
+    }
+
+    /// `insight_render` with its picture (spec 117 T37): the project checks of [`Self::call`], then the PNG and
+    /// what the agent is told about it.
+    pub fn insight_render(&mut self, args: &Value) -> Result<(Vec<u8>, Value), String> {
+        let root: ProjectRoot = self.host.project().map_err(|e| e.message().to_owned())?;
+        if let Some(asked) = opt_str(args, "project") {
+            if !names_project(&root, &asked) {
+                return Err(format!(
+                    "this call is for project '{asked}', but the project open is '{}'. \
+                     Open the right one with open_project, or ask the developer.",
+                    root.manifest_name()
+                ));
+            }
+        }
+        let (png, mut meta) = insight::render(&self.host, &root, args)?;
         meta["project"] = json!(root.manifest_name());
         Ok((png, meta))
     }
@@ -822,6 +843,16 @@ impl<H: ProjectHost> ProjectTools<H> {
                 meta["png_bytes"] = json!(png.len());
                 Ok(meta)
             }
+            // Spec 117 T37: the picture travels as image content, see `call_tool`.
+            "insight_render" => {
+                let (png, mut meta) = insight::render(&self.host, &root, args)?;
+                meta["png_bytes"] = json!(png.len());
+                Ok(meta)
+            }
+            n if insight::is_insight_tool(n) => {
+                let _w = insight::writes(n).then(|| shared.write_lock.lock().unwrap_or_else(|p| p.into_inner()));
+                insight::run(&mut self.host, &root, n, args)
+            }
             _ => unreachable!("listed above"),
         }
     }
@@ -964,6 +995,12 @@ impl<H: ProjectHost> McpHandler for ProjectTools<H> {
                     content.push(Content::text(meta.to_string()));
                     ToolResult::ok(content)
                 }
+                Err(e) => ToolResult::failed(e),
+            };
+        }
+        if name == "insight_render" {
+            return match self.insight_render(arguments) {
+                Ok((png, meta)) => ToolResult::ok(vec![Content::png(&png), Content::text(meta.to_string())]),
                 Err(e) => ToolResult::failed(e),
             };
         }

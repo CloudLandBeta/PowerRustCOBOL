@@ -232,6 +232,21 @@ pub trait ProjectHost: Send {
     fn forward_call(&mut self, _name: &str, _args: &serde_json::Value) -> Option<Result<serde_json::Value, String>> {
         None
     }
+
+    /// Spec 117 T37 — how `insight_render` reads an insight's data: the IDE's development Backend, the one
+    /// the Studio's canvas reads (started on the first call when it is not running). `None` where there is
+    /// none: the page is laid out and each visual says it has no data.
+    fn insight_data(&self) -> Option<crate::insight_studio::DataCaller> {
+        None
+    }
+
+    /// Spec 117 T37 — the SQL credentials this host keeps, by the environment variable a built application
+    /// reads them from (`<APP>_<CONN>_USER`, `…_PASSWORD`), for `datasource_add`, `datasource_test` and
+    /// `datasource_sample`. They reach only the database driver; the process environment is read after
+    /// them. The IDE answers from its key store; a headless host keeps none.
+    fn sql_credentials(&self) -> std::collections::HashMap<String, String> {
+        std::collections::HashMap::new()
+    }
 }
 
 /// What a tool that needs the running IDE answers where the IDE is not

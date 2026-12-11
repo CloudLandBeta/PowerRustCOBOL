@@ -347,6 +347,8 @@ fn check_draft(d: &Draft, out: &mut Validation) {
         }
     };
     out.errors.extend(cobolt_insight::validate::validate(&d.insight, &catalog).iter().map(|i| format!("{DRAFT}: {i}")));
+    // The model across files (T37): a field or a policy on a table or column no source has would publish and fail at run time.
+    out.errors.extend(crate::insight_model::unresolved(&d.model, &d.sources).iter().map(|p| format!("{}: {p}", d.insight.model)));
     out.warnings.extend(cobolt_insight::validate::contrast_warnings(&d.insight).iter().map(|i| format!("{DRAFT}: {i}")));
 }
 
@@ -414,22 +416,7 @@ pub fn publish<H: ProjectHost>(host: &mut H, root: &ProjectRoot, id: &str, actor
 
     // 3. The bundle (T25).
     let t = Instant::now();
-    let catalog = Catalog::new(&draft.sources, Some(&draft.model)).map_err(|e| InsightError::Invalid(vec![e.message]))?;
-    let doc = PlayerDoc::freeze(&draft.insight, &catalog).map_err(|e| InsightError::Invalid(vec![e.to_string()]))?;
-    let (player_dir, player_version) = player(root)?;
-    let part = player_dir.join("parts/insight");
-    let part_js = std::fs::read(part.join("insight.js")).map_err(|e| failed(format!("{}: {e}", part.join("insight.js").display())))?;
-    let part_wasm = std::fs::read(part.join("insight_bg.wasm")).map_err(|e| failed(format!("{}: {e}", part.join("insight_bg.wasm").display())))?;
-    let bundle = cobolt_web_bundle::insight::assemble_insight_bundle(&cobolt_web_bundle::insight::InsightBundleInput {
-        doc: &doc,
-        sources: &draft.sources,
-        version: number,
-        player: &player_version,
-        part_js: &part_js,
-        part_wasm: &part_wasm,
-        entropy_len: cobolt_web_bundle::secrets::DEFAULT_ENTROPY_LEN,
-    })
-    .map_err(|e| InsightError::Invalid(e.problems))?;
+    let (bundle, player_version) = bundle_of(root, &draft, number)?;
     steps.push(Step { name: "bundle", ms: t.elapsed().as_millis() });
 
     // 4. The version folder (T7).
@@ -462,6 +449,50 @@ pub fn publish<H: ProjectHost>(host: &mut H, root: &ProjectRoot, id: &str, actor
     out.warnings = checked.warnings;
     out.written = changed.iter().map(|p| rel(root, p)).collect();
     Ok(out)
+}
+
+/// The bundle `draft` would be published in as version `number` (T25), and the player it needs.
+fn bundle_of(root: &ProjectRoot, draft: &Draft, number: u32) -> Result<(cobolt_web_bundle::insight::InsightBundle, String), InsightError> {
+    let catalog = Catalog::new(&draft.sources, Some(&draft.model)).map_err(|e| InsightError::Invalid(vec![e.message]))?;
+    let doc = PlayerDoc::freeze(&draft.insight, &catalog).map_err(|e| InsightError::Invalid(vec![e.to_string()]))?;
+    let (player_dir, player_version) = player(root)?;
+    let part = player_dir.join("parts/insight");
+    let part_js = std::fs::read(part.join("insight.js")).map_err(|e| failed(format!("{}: {e}", part.join("insight.js").display())))?;
+    let part_wasm = std::fs::read(part.join("insight_bg.wasm")).map_err(|e| failed(format!("{}: {e}", part.join("insight_bg.wasm").display())))?;
+    let bundle = cobolt_web_bundle::insight::assemble_insight_bundle(&cobolt_web_bundle::insight::InsightBundleInput {
+        doc: &doc,
+        sources: &draft.sources,
+        version: number,
+        player: &player_version,
+        part_js: &part_js,
+        part_wasm: &part_wasm,
+        entropy_len: cobolt_web_bundle::secrets::DEFAULT_ENTROPY_LEN,
+    })
+    .map_err(|e| InsightError::Invalid(e.problems))?;
+    Ok((bundle, player_version))
+}
+
+/// The bundle of the draft as Publish would make it (with the same scans), numbered 0, written nowhere: what
+/// `insight_render` (T37) shows. The files it read, for the IDE's unsaved-changes note.
+pub fn draft_bundle(root: &ProjectRoot, id: &str) -> Result<(Vec<cobolt_web_bundle::BundleFile>, Vec<PathBuf>), InsightError> {
+    let draft = read_draft(root, id).map_err(InsightError::Invalid)?;
+    let (bundle, _) = bundle_of(root, &draft, 0)?;
+    Ok((bundle.files, draft.read))
+}
+
+/// The bundle of published version `number`, read from its folder once the folder is verified against its hashes (A8).
+pub fn version_bundle(root: &ProjectRoot, id: &str, number: u32) -> Result<Vec<cobolt_web_bundle::BundleFile>, InsightError> {
+    let dir = verified(root, id, number)?.join("bundle");
+    let mut files = Vec::new();
+    let rd = std::fs::read_dir(&dir).map_err(|e| failed(format!("{}: {e}", rel(root, &dir))))?;
+    for e in rd.flatten() {
+        if e.path().is_file() {
+            let path = e.file_name().to_string_lossy().into_owned();
+            let bytes = std::fs::read(e.path()).map_err(|err| failed(format!("{}: {err}", rel(root, &e.path()))))?;
+            files.push(cobolt_web_bundle::BundleFile { path, bytes });
+        }
+    }
+    Ok(files)
 }
 
 /// The draft hash the last published version was made from, if that version is there.

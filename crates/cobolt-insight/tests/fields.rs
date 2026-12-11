@@ -215,6 +215,15 @@ fn fields_validation_names_each_problem_by_its_path() {
         ]
     );
 
+    // A dimension where the visual adds the value up (T37: the agents' patches reach no picker).
+    let mut bad = ins.clone();
+    bad.pages[1].visuals[0].measure = Some("month".into());
+    let issues: Vec<String> = validate(&bad, &cat).iter().map(ToString::to_string).collect();
+    assert_eq!(
+        issues,
+        ["pages[1].visuals[0].measure: \"month\" is a dimension; this slot is added up, so it takes a measure (measures: revenue, cost, margin, orders, target, csat)."]
+    );
+
     // A query on a table the project does not have, and a source that is not its FROM table.
     let mut bad = ins.clone();
     bad.queries[1].source = "tickets".into();

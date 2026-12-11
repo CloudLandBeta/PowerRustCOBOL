@@ -5542,6 +5542,7 @@ impl CoboltApp {
         // So does the Studio: its server answers for one project, and stops with it (A3).
         self.insight_studio = None;
         self.studio_link = None;
+        self.agent_tools.set_insight_data(None);
         self.studio_backend_starting = false;
         match load_project(&path) {
             Ok(mut proj) => {
@@ -6037,6 +6038,9 @@ impl CoboltApp {
                         None => Err("the project has not been saved yet".to_owned()),
                     });
                     let _ = reply.send(result);
+                }
+                HostRequest::SqlCredentials { reply } => {
+                    let _ = reply.send(self.sql_credentials());
                 }
                 HostRequest::Written(paths) => {
                     for p in &paths {

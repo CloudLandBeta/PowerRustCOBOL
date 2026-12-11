@@ -1,0 +1,354 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+//
+// Licensed under the Apache License, Version 2.0.
+// See the LICENSE file in the project root for full license information.
+
+//! Spec 117 T37: the Visual Insights tools, called as an agent calls them (`ProjectTools::call`) on a copy
+//! of the PowerInsights example: each answers its documented shape, and each is held by the IDE's rules.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use cobolt_project_tools::host::FileList;
+use cobolt_project_tools::insight_studio::{DataCall, DataCaller};
+use cobolt_project_tools::{HeadlessHost, NoProject, ProjectHost, ProjectRoot, ProjectTools};
+use serde_json::{json, Value};
+
+const EXAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/PowerInsights");
+const ID: &str = "sales-performance-2026";
+
+fn copy(src: &Path, dst: &Path) {
+    std::fs::create_dir_all(dst).unwrap();
+    for e in std::fs::read_dir(src).unwrap().flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        if ["dist", "bin", "debug", "temp", "Knowledge Base", "versions", "state.toml"].contains(&n.as_str()) || n.ends_with(".lck") {
+            continue;
+        }
+        let to = dst.join(&n);
+        if e.path().is_dir() {
+            copy(&e.path(), &to);
+        } else {
+            std::fs::copy(e.path(), to).unwrap();
+        }
+    }
+}
+
+fn project(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("prc-117-t37-{name}-{}", std::process::id()));
+    if dir.exists() {
+        cobolt_insight::version::make_writable(&dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+    copy(Path::new(EXAMPLE), &dir);
+    dir
+}
+
+fn clean(dir: &Path) {
+    cobolt_insight::version::make_writable(dir);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A headless host with a data caller, as the IDE gives `insight_render` its development Backend.
+struct DataHost {
+    inner: HeadlessHost,
+    caller: Option<DataCaller>,
+}
+
+impl ProjectHost for DataHost {
+    fn project(&self) -> Result<ProjectRoot, NoProject> {
+        self.inner.project()
+    }
+    fn record(&mut self, rel: &str, list: FileList) -> Result<(), String> {
+        self.inner.record(rel, list)
+    }
+    fn external_crates(&self) -> Vec<String> {
+        self.inner.external_crates()
+    }
+    fn version(&self) -> String {
+        self.inner.version()
+    }
+    fn insight_data(&self) -> Option<DataCaller> {
+        self.caller.clone()
+    }
+}
+
+fn tools(dir: &Path) -> ProjectTools<HeadlessHost> {
+    ProjectTools::new(HeadlessHost::new(dir, "test"))
+}
+
+fn ok(t: &mut ProjectTools<impl ProjectHost>, name: &str, args: Value) -> Value {
+    t.call(name, &args).unwrap_or_else(|e| panic!("{name} {args}: {e}"))
+}
+
+fn refused(t: &mut ProjectTools<impl ProjectHost>, name: &str, args: Value, says: &str) {
+    match t.call(name, &args) {
+        Ok(v) => panic!("{name} {args} was not refused: {v}"),
+        Err(e) => assert!(e.contains(says), "{name}: “{e}” does not say “{says}”"),
+    }
+}
+
+#[test]
+fn the_tool_list_has_the_phase_1_insight_tools_with_their_schemas() {
+    let listed = ProjectTools::<HeadlessHost>::tool_list_with_project();
+    for name in cobolt_project_tools::tools::insight::NAMES {
+        let t = listed.iter().find(|t| t.name == name).unwrap_or_else(|| panic!("{name} is not listed"));
+        let d = t.description.as_deref().unwrap_or_default();
+        assert!(d.len() > 80, "{name} says what it does: {d}");
+        assert!(t.input_schema["properties"]["project"].is_object(), "{name} takes the project, as every project tool");
+    }
+    for name in ["insight_publish", "insight_restore"] {
+        let d = listed.iter().find(|t| t.name == name).unwrap().description.clone().unwrap();
+        assert!(d.contains("explicit go-ahead"), "{name} states the go-ahead rule: {d}");
+    }
+}
+
+#[test]
+fn describe_validate_and_change_an_insight_as_the_studio_does() {
+    let dir = project("describe");
+    let mut t = tools(&dir);
+
+    // By its display name or its id; the model's fields and policies come with it.
+    let d = ok(&mut t, "insight_describe", json!({"name": "Sales performance 2026"}));
+    assert_eq!(d["id"], ID);
+    assert_eq!(d["state"], "created");
+    assert_eq!(d["readOnly"], Value::Null);
+    assert!(d["insight"]["pages"].as_array().unwrap().len() >= 2, "pages, visuals, layouts: {}", d["insight"]);
+    assert_eq!(d["model"]["file"], "insights/models/sales.csem");
+    assert!(d["model"]["measures"].as_array().unwrap().iter().any(|m| m["name"] == "revenue"));
+    assert_eq!(d["model"]["row_policies"][0]["claim"], "regions");
+    assert_eq!(d["versions"], json!([]));
+    assert_eq!(d["project"], "PowerInsights.project.toml", "every answer names its project");
+    refused(&mut t, "insight_describe", json!({"name": "nothing-here"}), "the project's insights are: sales-performance-2026");
+
+    // A patch on the draft; the whole result must be an insight, or nothing is written.
+    let before = std::fs::read_to_string(dir.join("insights").join(ID).join("insight.cins")).unwrap();
+    refused(&mut t, "insight_apply_patch", json!({"name": ID, "patch": [{"op": "replace", "path": "/pages/0/visuals/0/type", "value": "radar"}]}), "Nothing was written");
+    assert_eq!(std::fs::read_to_string(dir.join("insights").join(ID).join("insight.cins")).unwrap(), before, "nothing written");
+    refused(&mut t, "insight_apply_patch", json!({"name": ID, "patch": [{"op": "replace", "path": "/id", "value": "other"}]}), "cannot be changed");
+    let p = ok(&mut t, "insight_apply_patch", json!({"name": ID, "patch": [{"op": "replace", "path": "/name", "value": "Sales 2026"}]}));
+    assert_eq!((p["changed"].as_bool(), p["insight"]["name"].as_str(), p["state"].as_str()), (Some(true), Some("Sales 2026"), Some("edited")), "a saved change: Created becomes Edited");
+    assert!(p["written"].as_array().unwrap().iter().any(|w| w.as_str() == Some("insights/sales-performance-2026/insight.cins")));
+
+    // What Publish checks first.
+    let v = ok(&mut t, "insight_validate", json!({"name": ID}));
+    assert_eq!(v["ok"], true, "{v}");
+    let broken = ok(&mut t, "insight_apply_patch", json!({"name": ID, "patch": [{"op": "replace", "path": "/pages/0/visuals/0/measure", "value": "month"}]}));
+    assert!(!broken["errors"].as_array().unwrap().is_empty(), "the answer says what validation finds: {broken}");
+    let v = ok(&mut t, "insight_validate", json!({"name": ID}));
+    assert_eq!(v["ok"], false);
+    assert!(v["errors"].to_string().contains("month"), "{v}");
+    clean(&dir);
+}
+
+#[test]
+fn create_publish_list_and_restore_under_the_lifecycle_rules() {
+    let dir = project("lifecycle");
+    let mut t = tools(&dir);
+
+    let c = ok(&mut t, "insight_create", json!({"name": "Board pack", "model": "sales"}));
+    assert_eq!((c["id"].as_str(), c["state"].as_str(), c["file"].as_str()), (Some("board-pack"), Some("created"), Some("insights/board-pack/insight.cins")));
+    assert_eq!(c["insight"]["pages"][0]["name"], "Overview");
+    let manifest = std::fs::read_to_string(dir.join("PowerInsights.project.toml")).unwrap();
+    assert!(manifest.contains("insights/board-pack/insight.cins"), "listed with the project's insights");
+    refused(&mut t, "insight_create", json!({"name": "Other", "model": "costs"}), "the project's models are: insights/models/sales.csem");
+
+    // Publish: version 1, served by Development; listed and verified.
+    let p = ok(&mut t, "insight_publish", json!({"name": ID, "label": "First", "notes": "For the board"}));
+    assert_eq!((p["version"].as_u64(), p["state"].as_str(), p["live"]["development"].as_u64()), (Some(1), Some("Published"), Some(1)), "{p}");
+    let steps: Vec<&str> = p["steps"].as_array().unwrap().iter().map(|s| s["step"].as_str().unwrap()).collect();
+    assert_eq!(steps, ["validate", "regenerate", "bundle", "snapshot", "live pointer"]);
+    refused(&mut t, "insight_publish", json!({"name": ID}), "no changes");
+    ok(&mut t, "insight_apply_patch", json!({"name": ID, "patch": [{"op": "replace", "path": "/name", "value": "Sales 2026"}]}));
+    assert_eq!(ok(&mut t, "insight_publish", json!({"name": ID}))["version"], 2);
+
+    let v = ok(&mut t, "insight_versions", json!({"name": ID}));
+    assert_eq!(v["live"]["development"], 2);
+    let listed: Vec<(u64, bool, &str)> =
+        v["versions"].as_array().unwrap().iter().map(|x| (x["version"].as_u64().unwrap(), x["verified"].as_bool().unwrap(), x["label"].as_str().unwrap())).collect();
+    assert_eq!(listed, [(2, true, "v2"), (1, true, "First")], "newest first, each checked against its hashes");
+
+    // A version is read-only, and is served again only as it was published.
+    let d = ok(&mut t, "insight_describe", json!({"name": ID, "version": 1}));
+    assert_eq!(d["version"], 1);
+    assert!(d["readOnly"].as_str().unwrap().contains("read-only"));
+    let r = ok(&mut t, "insight_restore", json!({"name": ID, "version": 1, "reason": "the board asked"}));
+    assert_eq!((r["live"]["development"].as_u64(), r["version"].as_u64()), (Some(1), Some(1)), "{r}");
+    refused(&mut t, "insight_restore", json!({"name": ID, "version": 9}), "never published");
+    clean(&dir);
+}
+
+#[test]
+fn data_sources_are_read_and_added_as_the_wizard_does() {
+    let dir = project("sources");
+    let mut t = tools(&dir);
+
+    for (name, kind) in [("LEDGER", "sql"), ("TICKETS", "csv"), ("CUSTMAST", "indexed")] {
+        let r = ok(&mut t, "datasource_test", json!({"name": name}));
+        assert_eq!((r["ok"].as_bool(), r["kind"].as_str()), (Some(true), Some(kind)), "{r}");
+        assert!(r["rows"].as_u64().unwrap() > 0, "{name} has rows: {r}");
+    }
+    let s = ok(&mut t, "datasource_sample", json!({"name": "tickets", "rows": 3}));
+    assert_eq!(s["table"], "tickets");
+    assert_eq!(s["rows"].as_array().unwrap().len(), 3);
+    assert_eq!(s["columns"].as_array().unwrap().len(), s["rows"][0].as_array().unwrap().len(), "one value per logical column");
+    let ledger = ok(&mut t, "datasource_sample", json!({"name": "LEDGER", "rows": 50}));
+    assert!(ledger["rows"].as_array().unwrap().len() <= 20, "at most the wizard's 20 rows");
+    refused(&mut t, "datasource_sample", json!({"name": "PAYROLL"}), "the project's data sources are:");
+
+    // Added: read from the file, named for queries, listed and regenerated.
+    let a = ok(&mut t, "datasource_add", json!({"kind": "csv", "path": "data/targets-2026.csv", "name": "TARGETS-B", "columns": ["region", "target"]}));
+    assert_eq!((a["source"].as_str(), a["file"].as_str(), a["table"].as_str()), (Some("TARGETS-B"), Some("insights/datasources/TARGETS-B.cdsrc"), Some("targets_2026")));
+    let cols: Vec<&str> = a["columns"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
+    assert_eq!(cols, ["region", "target"]);
+    assert!(a["written"].as_array().unwrap().len() > 1, "the insight programs regenerated: {a}");
+    assert!(std::fs::read_to_string(dir.join("PowerInsights.project.toml")).unwrap().contains("insights/datasources/TARGETS-B.cdsrc"));
+    assert_eq!(ok(&mut t, "datasource_test", json!({"name": "TARGETS-B"}))["ok"], true);
+    refused(&mut t, "datasource_add", json!({"kind": "csv", "path": "data/targets-2026.csv", "name": "TARGETS-B"}), "already exists");
+    refused(&mut t, "datasource_add", json!({"kind": "csv", "path": "data/targets-2026.csv", "columns": ["salary"]}), "has no column “salary”");
+    refused(&mut t, "datasource_add", json!({"kind": "csv", "path": "../outside.csv"}), "");
+    let sql = ok(&mut t, "datasource_add", json!({"kind": "sql", "connection": "LEDGER", "from_table": "ledger", "name": "LEDGER-B"}));
+    assert_eq!(sql["table"], "ledger");
+    let text = std::fs::read_to_string(dir.join("insights/datasources/LEDGER-B.cdsrc")).unwrap();
+    assert!(text.contains("connection = \"LEDGER\"") && !text.to_ascii_lowercase().contains("password"), "no credential: {text}");
+    clean(&dir);
+}
+
+#[test]
+fn a_model_is_described_and_changed_whole_or_not_at_all() {
+    let dir = project("model");
+    let mut t = tools(&dir);
+    let path = dir.join("insights/models/sales.csem");
+
+    let m = ok(&mut t, "model_describe", json!({"name": "sales"}));
+    assert_eq!((m["file"].as_str(), m["ok"].as_bool()), (Some("insights/models/sales.csem"), Some(true)), "{m}");
+    assert_eq!(m["insights"], json!([ID]));
+    let dims = m["model"]["dimensions"].as_array().unwrap();
+    let month = dims.iter().position(|d| d["name"] == "month").unwrap();
+
+    let before = std::fs::read_to_string(&path).unwrap();
+    refused(&mut t, "model_apply_patch", json!({"name": "sales", "patch": [{"op": "replace", "path": format!("/dimensions/{month}/table"), "value": "payroll"}]}), "payroll");
+    refused(&mut t, "model_apply_patch", json!({"name": "sales", "patch": [{"op": "replace", "path": "/name", "value": "costs"}]}), "cannot be changed");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), before, "nothing written");
+
+    let c = ok(&mut t, "model_apply_patch", json!({"name": "insights/models/sales.csem", "patch": [{"op": "add", "path": format!("/dimensions/{month}/synonyms/-"), "value": "period"}]}));
+    assert_eq!(c["changed"], true);
+    assert_eq!(c["insights"], json!([ID]), "who sees the change");
+    let after = std::fs::read_to_string(&path).unwrap();
+    assert!(after.contains("\"period\""), "{after}");
+    let head = |t: &str| t.lines().take_while(|l| l.starts_with('#')).map(str::to_owned).collect::<Vec<_>>();
+    assert_eq!(head(&after), head(&before), "the leading comment is kept");
+    assert_eq!(ok(&mut t, "model_describe", json!({"name": "sales"}))["ok"], true);
+
+    // Edited by hand to name a table no source has: model_describe and insight_validate both say so.
+    std::fs::write(&path, after.replacen("table = \"customers\"", "table = \"payroll\"", 1)).unwrap();
+    let m = ok(&mut t, "model_describe", json!({"name": "sales"}));
+    assert_eq!(m["ok"], false);
+    assert!(m["problems"].to_string().contains("no data source has the table payroll"), "{m}");
+    let v = ok(&mut t, "insight_validate", json!({"name": ID}));
+    assert!(v["errors"].to_string().contains("insights/models/sales.csem: the"), "Publish would stop: {v}");
+    clean(&dir);
+}
+
+/// `insight_render` with no data caller (`rcrun mcp` alone): the page is laid out and the answer says why
+/// there is no data. Needs the web view helper; without it the tool says what to build.
+#[test]
+fn a_render_with_no_backend_lays_the_page_out_and_says_so() {
+    let dir = project("render");
+    let mut t = tools(&dir);
+    if cobolt_project_tools::web::preview::helper_path().is_none() {
+        refused(&mut t, "insight_render", json!({"name": ID}), "prc-web-preview");
+        println!("insight_render: no helper here, so the refusal was checked");
+        clean(&dir);
+        return;
+    }
+    let (png, meta) = t.insight_render(&json!({"name": ID, "form_factor": "phone"})).unwrap();
+    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+    assert_eq!((meta["width"].as_u64(), meta["form_factor"].as_str(), meta["version"].as_str()), (Some(390), Some("phone"), Some("draft")), "{meta}");
+    assert!(meta["height"].as_u64().unwrap() > 844, "a phone page of stacked visuals is pictured whole: {meta}");
+    assert!(meta["data"].as_str().unwrap().starts_with("none"), "{meta}");
+    refused(&mut t, "insight_render", json!({"name": ID, "page": "nowhere"}), "its pages are");
+    refused(&mut t, "insight_render", json!({"name": ID, "form_factor": "watch"}), "desktop, tablet or phone");
+    clean(&dir);
+}
+
+/// `insight_render` with real data: the example's Backend run by `rcrun backend run --relay`, as the IDE runs
+/// it. Saves each picture under PRC_T37_RENDER_OUT for a look. Needs the built rcrun and the helper.
+#[test]
+#[ignore = "runs the example's Backend: cargo build -p cobolt-cli --bin rcrun first"]
+fn a_render_reads_the_development_backend_as_the_identity_asked_for() {
+    use std::io::{BufRead, Write};
+    let rcrun = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/debug/rcrun");
+    assert!(rcrun.is_file(), "build rcrun first");
+    let dir = project("render-data");
+    std::fs::write(dir.join("backend/backend.toml"), "[server]\nlisten = \"127.0.0.1:0\"\n").unwrap();
+    let mut child = std::process::Command::new(&rcrun)
+        .args(["backend", "run"])
+        .arg(&dir)
+        .arg("--relay")
+        .current_dir(&dir)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    type Waiting = Arc<std::sync::Mutex<std::collections::HashMap<u64, std::sync::mpsc::Sender<Result<String, String>>>>>;
+    let stdin = Arc::new(std::sync::Mutex::new(child.stdin.take().unwrap()));
+    let waiting: Waiting = Arc::default();
+    let routed = waiting.clone();
+    let out = child.stdout.take().unwrap();
+    let (up_tx, up_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in std::io::BufReader::new(out).lines().map_while(Result::ok) {
+            if line.contains("listening") {
+                let _ = up_tx.send(());
+            }
+            if let Some(reply) = line.strip_prefix("relay-reply ") {
+                let v: Value = serde_json::from_str(reply).unwrap();
+                if let Some(tx) = routed.lock().unwrap().remove(&v["id"].as_u64().unwrap()) {
+                    let _ = tx.send(v["returning"].as_str().map(String::from).ok_or_else(|| v["error"].as_str().unwrap_or("?").to_string()));
+                }
+            }
+        }
+    });
+    up_rx.recv_timeout(std::time::Duration::from_secs(240)).expect("the Backend listens");
+    let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = calls.clone();
+    let next = Arc::new(std::sync::atomic::AtomicU64::new(1));
+    let caller: DataCaller = Arc::new(move |c: &DataCall| {
+        seen.lock().unwrap().push(c.claims.clone());
+        let id = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let (tx, rx) = std::sync::mpsc::channel();
+        waiting.lock().unwrap().insert(id, tx);
+        writeln!(stdin.lock().unwrap(), "{}", json!({"id": id, "claims": c.claims, "frame": c.frame})).map_err(|e| e.to_string())?;
+        rx.recv_timeout(std::time::Duration::from_secs(60)).map_err(|e| e.to_string())?
+    });
+    let mut t = ProjectTools::new(DataHost { inner: HeadlessHost::new(&dir, "test"), caller: Some(caller) });
+    let save = std::env::var("PRC_T37_RENDER_OUT").ok().map(PathBuf::from);
+    for (args, file) in [
+        (json!({"name": ID}), "desktop.png"),
+        (json!({"name": ID, "form_factor": "phone"}), "phone.png"),
+        (json!({"name": ID, "as": {"regions": "North"}}), "north.png"),
+        (json!({"name": ID, "page": "regions", "form_factor": "tablet"}), "regions-tablet.png"),
+    ] {
+        let (png, meta) = match t.insight_render(&args) {
+            Ok(x) => x,
+            Err(e) if e.contains("no page") => {
+                println!("skipped {args}: {e}");
+                continue;
+            }
+            Err(e) => panic!("{args}: {e}"),
+        };
+        assert!(meta.get("data").is_none(), "with data: {meta}");
+        println!("{file}: {meta}");
+        if let Some(out) = &save {
+            std::fs::create_dir_all(out).unwrap();
+            std::fs::write(out.join(file), &png).unwrap();
+        }
+    }
+    let calls = calls.lock().unwrap();
+    assert!(calls.iter().any(|c| c.get("regions").map(String::as_str) == Some("*")), "the developer reads every row");
+    assert!(calls.iter().any(|c| c.get("regions").map(String::as_str) == Some("North")), "and as the identity asked for");
+    let _ = child.kill();
+    let _ = child.wait();
+    clean(&dir);
+}
