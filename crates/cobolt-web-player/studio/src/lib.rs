@@ -22,12 +22,14 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
+pub mod canvas;
 pub mod data;
 pub mod doc;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod fingerprint;
 pub mod query;
 pub mod texts;
+pub mod visuals;
 
 use texts::Texts;
 
@@ -113,6 +115,47 @@ pub fn diagnose(arg: &str) -> Result<String, String> {
     let (diag, _) = query::diagnose(v.get("text").and_then(Value::as_str).unwrap_or(&q.text), q.lang, &catalog);
     let mut out = serde_json::to_value(&diag).map_err(|e| e.to_string())?;
     out["text"] = json!(query::diagnosis_text(&diag, t));
+    Ok(out.to_string())
+}
+
+/// The Visuals pane for `{"lang", "opened", "catalog"}` ([`visuals::pane`]).
+#[wasm_bindgen]
+pub fn visuals_pane(arg: &str) -> Result<String, String> {
+    let (_, t, d) = argument(arg)?;
+    Ok(visuals::pane(&d, t))
+}
+
+/// Adds a visual: `{"lang", "opened", "catalog", "page"?, "kind"}` answers `{"patch", "visual", "title",
+/// "needs"}` ([`visuals::drop`]).
+#[wasm_bindgen]
+pub fn drop_visual(arg: &str) -> Result<String, String> {
+    let (v, t, d) = argument(arg)?;
+    let kind = text_at(&v, "kind").and_then(visuals::kind_named).ok_or("\"kind\": one of the eight visuals")?;
+    let dropped = visuals::drop(&d, text_at(&v, "page"), kind, t)?;
+    Ok(json!({
+        "patch": dropped.patch,
+        "visual": dropped.visual,
+        "title": dropped.title,
+        "added": t.added.replacen("{}", &dropped.title, 1),
+        "needs": dropped.needs,
+    })
+    .to_string())
+}
+
+/// The canvas's player document for `{"lang", "opened", "catalog"}` ([`canvas::document`]), with the
+/// texts the page shows around the part.
+#[wasm_bindgen]
+pub fn canvas_doc(arg: &str) -> Result<String, String> {
+    let (_, t, d) = argument(arg)?;
+    let mut out = canvas::document(&d, t)?;
+    out["emptyText"] = json!(t.empty_page);
+    // §4.2: each form factor has its own layout; the canvas shows the one chosen, Desktop first.
+    out["formFactors"] = json!([
+        {"id": "desktop", "name": t.ff_desktop},
+        {"id": "tablet", "name": t.ff_tablet},
+        {"id": "phone", "name": t.ff_phone},
+    ]);
+    out["formFactorLabel"] = json!(t.form_factor);
     Ok(out.to_string())
 }
 

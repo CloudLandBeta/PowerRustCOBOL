@@ -27,6 +27,8 @@
 //!   project's insights ([`StudioProject`]), read from disk on every request so the states are current;
 //! - `GET /api/insight?id=<id>[&version=<n>]`: the draft or a version, whether it may be changed, and what
 //!   `validate` finds ([`crate::insight_draft::open`], T33);
+//! - `/part/…`: the player's `insight` part, which draws the canvas (T35);
+//! - `POST /api/call` `{"id", "frame"}`: a visual's data, through the IDE's development backend (T35);
 //! - `GET /api/catalog?id=<id>`: the model it reads and the project's data sources, for the Data pane and the
 //!   query diagnostics, which the Studio runs itself (T34);
 //! - `POST /api/patch` `{"id", "patch"}`, `POST /api/undo` and `POST /api/redo` `{"id"}`: the draft
@@ -58,6 +60,25 @@ pub const LAUNCH_TTL: Duration = Duration::from_secs(120);
 pub const COOKIE: &str = "prc_studio";
 /// The Studio built where the IDE finds its other assets, unless this names another folder.
 pub const STUDIO_DIR_ENV: &str = "PRC_INSIGHT_STUDIO_DIR";
+
+/// Where the player's `insight` part is, when not beside the Studio (T35).
+pub const PART_DIR_ENV: &str = "PRC_INSIGHT_PART_DIR";
+
+/// How the canvas's data is asked (T35): a frame of a call to `INSIGHT-SERVICE` (the part's
+/// `requests`), answered with the call's `RETURNING` group as JSON text, or why it could not be.
+/// The IDE gives the development backend's; without one the canvas says it has no data.
+pub type DataCaller = Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>;
+
+/// The player's `insight` part the canvas runs (T35): [`PART_DIR_ENV`] when set, else
+/// `web-player/parts/insight` beside the Studio's folder, the one the shipped player loads, so
+/// the canvas draws exactly as a published insight does.
+pub fn part_dir(studio: &Path) -> Option<PathBuf> {
+    let dir = match std::env::var_os(PART_DIR_ENV) {
+        Some(d) => PathBuf::from(d),
+        None => studio.parent()?.join("web-player").join("parts").join("insight"),
+    };
+    dir.join("insight.js").is_file().then_some(dir).and_then(|d| d.canonicalize().ok())
+}
 const MAX_HEAD: usize = 16 * 1024;
 /// The largest request body (a patch).
 const MAX_BODY: usize = 1024 * 1024;
@@ -89,6 +110,8 @@ pub struct StudioProject {
 pub struct StudioTexts {
     /// A1: "Start Visual Insight Studio from the PowerRustCOBOL IDE."
     pub not_launched: String,
+    /// The canvas has no way to ask for data (no development backend).
+    pub no_data: String,
 }
 
 struct Shared {
@@ -101,6 +124,9 @@ struct Shared {
     stop: AtomicBool,
     host: HostFactory,
     history: Mutex<History>,
+    /// The player's insight part, served under `/part/`.
+    part: Option<PathBuf>,
+    caller: Mutex<Option<DataCaller>>,
 }
 
 /// The running server. Dropping it stops it.
@@ -151,6 +177,7 @@ pub fn start(dir: &Path, project: StudioProject, texts: StudioTexts, host: HostF
     }
     let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0))).map_err(|e| format!("cannot listen on 127.0.0.1: {e}"))?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let part = part_dir(&dir);
     let shared = Arc::new(Shared {
         port,
         dir,
@@ -161,6 +188,8 @@ pub fn start(dir: &Path, project: StudioProject, texts: StudioTexts, host: HostF
         stop: AtomicBool::new(false),
         host,
         history: Mutex::new(History::default()),
+        part,
+        caller: Mutex::new(None),
     });
     let s = shared.clone();
     std::thread::Builder::new()
@@ -197,6 +226,11 @@ impl StudioServer {
     }
 
     /// The project the Studio answers for, when the IDE's changes (another project, a new insight, the language).
+    /// How the canvas asks for data from now on; `None` leaves it without.
+    pub fn set_caller(&self, caller: Option<DataCaller>) {
+        *self.shared.caller.lock().unwrap() = caller;
+    }
+
     pub fn set_project(&self, project: StudioProject) {
         *self.shared.project.lock().unwrap() = project;
     }
@@ -387,7 +421,16 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
             Some(Ok(n)) => Target::Version(n),
             Some(Err(_)) => return api(&mut stream, Err(ApiError::Bad("version: a number".into())), head_only),
         };
-        let answer = with_root(shared, |_, root| draft::open(root, id, target).map(|o| o.to_json()).map_err(ApiError::from));
+        // With the session's undo and redo counts for the draft, so a reloaded page keeps them.
+        let answer = with_root(shared, |_, root| {
+            let mut v = draft::open(root, id, target).map(|o| o.to_json()).map_err(ApiError::from)?;
+            if target == Target::Draft {
+                let (undo, redo) = shared.history.lock().unwrap().counts(id);
+                v["undo"] = json!(undo);
+                v["redo"] = json!(redo);
+            }
+            Ok(v)
+        });
         return api(&mut stream, answer, head_only);
     }
     if req.path == "/api/catalog" {
@@ -403,11 +446,30 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
         if !origin_is_ours(req.origin.as_deref(), shared.port) || !req.json {
             return respond(&mut stream, 403, "Forbidden", "text/plain; charset=utf-8", &[], b"a write comes from the Studio's page, as JSON", false);
         }
-        let answer = write_route(shared, &req.path, &req.body);
+        let answer = if req.path == "/api/call" { call_route(shared, &req.body) } else { write_route(shared, &req.path, &req.body) };
         return api(&mut stream, answer, false);
     }
     if req.path.starts_with("/api/") {
         return respond(&mut stream, 404, "Not Found", "text/plain; charset=utf-8", &[], b"no such route", head_only);
+    }
+    // The canvas's renderer: the player's own insight part (T35).
+    if let Some(rest) = req.path.strip_prefix("/part/") {
+        // The published page's own stylesheet, so a card looks in the Studio as it does when published.
+        if rest == "insight.css" {
+            let css = cobolt_web_bundle::insight::page::insight_css();
+            return respond(&mut stream, 200, "OK", "text/css; charset=utf-8", &[], css.as_bytes(), head_only);
+        }
+        let Some(part) = &shared.part else {
+            return respond(&mut stream, 404, "Not Found", "text/plain; charset=utf-8", &[], b"the player's insight part is not installed", head_only);
+        };
+        return match resolve(part, &format!("/{rest}")) {
+            Ok(file) => {
+                let body = std::fs::read(&file)?;
+                respond(&mut stream, 200, "OK", mime_for(&file), &[], &body, head_only)
+            }
+            Err(ResolveError::NotFound) => respond(&mut stream, 404, "Not Found", "text/plain; charset=utf-8", &[], b"not found", head_only),
+            Err(ResolveError::Refused(_)) => respond(&mut stream, 403, "Forbidden", "text/plain; charset=utf-8", &[], b"refused", head_only),
+        };
     }
     match resolve(&shared.dir, &req.path) {
         Ok(file) if file.file_name().is_some_and(|n| n == "studio-build.json") => {
@@ -423,7 +485,9 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
 }
 
 /// The routes that change the draft.
-const WRITES: &[&str] = &["/api/patch", "/api/undo", "/api/redo"];
+/// The routes that change the draft, and the canvas's data call (T35): each is a POST of the
+/// Studio's own page, as JSON.
+const WRITES: &[&str] = &["/api/patch", "/api/undo", "/api/redo", "/api/call"];
 
 /// Why an API request did not do what it asked.
 enum ApiError {
@@ -431,6 +495,8 @@ enum ApiError {
     Bad(String),
     /// The project open in the IDE is not the Studio's, or there is none (409).
     Project(String),
+    /// Nothing answers the canvas's data, or it failed (503).
+    Unavailable(String),
     Insight(InsightError),
 }
 
@@ -450,6 +516,22 @@ fn with_root<T>(shared: &Shared, f: impl FnOnce(&mut dyn ProjectHost, &crate::ro
         return Err(ApiError::Project("the IDE has another project open; open the Studio again from it".into()));
     }
     f(host.as_mut(), &root)
+}
+
+/// `POST /api/call` `{"id", "frame"}`: the canvas's data, through the IDE's caller. Only a call to
+/// `INSIGHT-SERVICE` is relayed: the Studio never runs another of the Backend's programs. Answers
+/// `{"returning"}`, the text the part's `answer` reads.
+fn call_route(shared: &Shared, body: &[u8]) -> Result<Value, ApiError> {
+    let v: Value = serde_json::from_slice(body).map_err(|e| ApiError::Bad(format!("the body is not JSON: {e}")))?;
+    v["id"].as_str().and_then(clean_id).ok_or_else(|| ApiError::Bad("\"id\": an insight id".into()))?;
+    let frame = v["frame"].as_str().ok_or_else(|| ApiError::Bad("\"frame\": the part's call frame, as text".into()))?;
+    let parsed: Value = serde_json::from_str(frame).map_err(|e| ApiError::Bad(format!("the frame is not JSON: {e}")))?;
+    if parsed["program"].as_str() != Some(cobolt_insight::player::SERVICE) {
+        return Err(ApiError::Bad(format!("the Studio calls {} only", cobolt_insight::player::SERVICE)));
+    }
+    with_root(shared, |_, _| Ok(()))?;
+    let caller = shared.caller.lock().unwrap().clone().ok_or_else(|| ApiError::Unavailable(shared.texts.no_data.clone()))?;
+    caller(frame).map(|returning| json!({ "returning": returning })).map_err(ApiError::Unavailable)
 }
 
 fn write_route(shared: &Shared, path: &str, body: &[u8]) -> Result<Value, ApiError> {
@@ -475,6 +557,7 @@ fn api(stream: &mut TcpStream, answer: Result<Value, ApiError>, head_only: bool)
         Ok(v) => (200, "OK", v),
         Err(ApiError::Bad(m)) => (400, "Bad Request", json!({"error": m})),
         Err(ApiError::Project(m)) => (409, "Conflict", json!({"error": m})),
+        Err(ApiError::Unavailable(m)) => (503, "Service Unavailable", json!({"error": m})),
         Err(ApiError::Insight(InsightError::Refused(r))) => (409, "Conflict", json!({"error": r.to_string(), "rule": r.rule})),
         Err(ApiError::Insight(InsightError::Invalid(p))) => (422, "Unprocessable Content", json!({"error": p.join("\n"), "problems": p})),
         Err(ApiError::Insight(InsightError::Failed(m))) => (409, "Conflict", json!({"error": m})),

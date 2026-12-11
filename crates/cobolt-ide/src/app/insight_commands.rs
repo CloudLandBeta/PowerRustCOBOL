@@ -203,7 +203,7 @@ impl CoboltApp {
             match &self.insight_studio {
                 Some(server) => server.set_project(project),
                 None => {
-                    let texts = studio::StudioTexts { not_launched: tr.ins_studio_not_launched.to_string() };
+                    let texts = studio::StudioTexts { not_launched: tr.ins_studio_not_launched.to_string(), no_data: tr.ins_studio_no_data.to_string() };
                     // The Studio's writes go through the IDE as an agent's do (T33): refused for a file
                     // with unsaved changes, and what is written is reloaded.
                     let shared = self.agent_tools.clone();

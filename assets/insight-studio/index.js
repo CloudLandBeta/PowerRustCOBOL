@@ -1,12 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
-// Visual Insight Studio (spec 117 T32–T34): load the Studio, ask the IDE for the session, the insight and its
-// catalog, and draw the shell, the Data pane and the Query tab. Every URL is relative to the page, which the
-// IDE serves on loopback; writes go to the draft API (T33) as JSON from this page only.
-import init, { shell, lang, data_pane, query_tab, diagnose, query_patch } from './studio.js';
+// Visual Insight Studio (spec 117 T32–T35): load the Studio, ask the IDE for the session, the insight and its
+// catalog, and draw the shell, the Data and Visuals panes, the canvas and the Query tab. Every URL is relative
+// to the page, which the IDE serves on loopback; writes go to the draft API (T33) as JSON from this page only.
+//
+// The canvas is the player's own insight part (T21–T24), served under part/: it lays the page out, builds
+// each visual's call and draws the answer, exactly as a published insight does. Its calls go through the
+// Studio's server (api/call) to the IDE's development backend.
+import init, { shell, lang, data_pane, query_tab, diagnose, query_patch, visuals_pane, drop_visual, canvas_doc } from './studio.js';
 
 const ready = init();
-const state = { lang: 'en', id: '', opened: null, catalog: null, tab: '', query: '', text: null, undo: 0, redo: 0 };
+const state = {
+  lang: 'en', id: '', opened: null, catalog: null, tab: '', query: '', text: null, undo: 0, redo: 0,
+  page: '', ff: 'desktop', canvas: null, drawing: 0, selected: '',
+};
 const app = () => document.getElementById('app');
+let part = null; // the insight part's module, once loaded
 
 function errorText(text) {
   try { return JSON.parse(text).error || text; } catch (e) { return text; }
@@ -31,9 +39,172 @@ function status(text, bad) {
   if (s) { s.textContent = text || ''; s.classList.toggle('bad', !!bad); }
 }
 
+// ── the canvas ────────────────────────────────────────────────────────────────
+
+const partCall = (fn, arg) => JSON.parse(part[fn](JSON.stringify(arg)));
+
+function cardOf(root, visual) {
+  return root.querySelector(`.pr-insight-card[data-visual="${CSS.escape(visual)}"]`);
+}
+
+function setColors(el, c) {
+  if (!c) return;
+  el.style.setProperty('--pr-iv-card', c.card);
+  el.style.setProperty('--pr-iv-ink', c.ink);
+  el.style.setProperty('--pr-iv-muted', c.muted);
+  el.style.setProperty('--pr-iv-rule', c.rule);
+}
+
+function message(root, visual, text) {
+  const body = cardOf(root, visual)?.querySelector('.pr-insight-body');
+  if (!body) return;
+  body.classList.remove('pr-insight-busy');
+  const p = document.createElement('p');
+  p.className = 'pr-insight-message';
+  p.textContent = text;
+  body.replaceChildren(p);
+}
+
+function drawCard(root, visual, answer) {
+  const card = cardOf(root, visual);
+  if (!card) return;
+  const body = card.querySelector('.pr-insight-body');
+  const r = body.getBoundingClientRect();
+  try {
+    const out = partCall('draw', {
+      page: state.page, visual, answer, t: 1,
+      width: Math.max(40, Math.floor(r.width - 16)), height: Math.max(40, Math.floor(r.height - 14)),
+    });
+    body.innerHTML = out.markup; // the part's markup: every text in it is escaped
+    body.classList.remove('pr-insight-busy');
+    setColors(card, out.colors);
+  } catch (e) {
+    message(root, visual, String((e && e.message) || e));
+  }
+}
+
+async function ask(root, generation, r) {
+  if (state.canvas.broken[r.visual]) return message(root, r.visual, state.canvas.broken[r.visual]);
+  if (r.error) return message(root, r.visual, r.error);
+  cardOf(root, r.visual)?.querySelector('.pr-insight-body')?.classList.add('pr-insight-busy');
+  try {
+    const out = await call('api/call', { id: state.id, frame: r.frame });
+    if (generation !== state.drawing) return; // the canvas was drawn again meanwhile
+    const answer = JSON.parse(part.answer(out.returning));
+    if (answer.status === '90') return message(root, r.visual, answer.message || 'The data could not be read.');
+    if (answer.status === '20') return message(root, r.visual, answer.message || '—');
+    drawCard(root, r.visual, answer);
+  } catch (e) {
+    if (generation === state.drawing) message(root, r.visual, String((e && e.message) || e));
+  }
+}
+
+async function drawCanvas() {
+  const host = app().querySelector('.canvas');
+  if (!host || !state.opened) return;
+  const generation = ++state.drawing;
+  try {
+    state.canvas = JSON.parse(canvas_doc(request()));
+    if (!part) {
+      const mod = await import('./part/insight.js');
+      await mod.default({ module_or_path: new URL('part/insight_bg.wasm', location.href) });
+      part = mod;
+    }
+    part.open(state.canvas.doc);
+  } catch (e) {
+    host.textContent = String((e && e.message) || e);
+    return;
+  }
+  if (generation !== state.drawing) return;
+  const pages = state.canvas.pages;
+  if (!pages.some((p) => p.id === state.page)) state.page = pages.length ? pages[0].id : '';
+  const root = document.createElement('div');
+  root.className = 'pr-insight';
+  root.dataset.ff = state.ff;
+  const head = document.createElement('div');
+  head.className = 'canvas-head';
+  root.append(head);
+  if (pages.length > 1) {
+    const tabs = document.createElement('nav');
+    tabs.className = 'pages';
+    for (const p of pages) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'page';
+      b.dataset.page = p.id;
+      b.textContent = p.name;
+      b.setAttribute('aria-current', p.id === state.page ? 'page' : 'false');
+      tabs.append(b);
+    }
+    head.append(tabs);
+  }
+  const ffs = document.createElement('div');
+  ffs.className = 'ffs';
+  ffs.setAttribute('role', 'group');
+  ffs.setAttribute('aria-label', state.canvas.formFactorLabel);
+  for (const f of state.canvas.formFactors) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'ff';
+    b.dataset.ff = f.id;
+    b.textContent = f.name;
+    b.setAttribute('aria-pressed', String(f.id === state.ff));
+    ffs.append(b);
+  }
+  head.append(ffs);
+  const holder = document.createElement('div');
+  root.append(holder);
+  host.replaceChildren(root);
+  if (state.canvas.empty.includes(state.page)) {
+    const p = document.createElement('p');
+    p.className = 'muted empty-page';
+    p.textContent = state.canvas.emptyText;
+    holder.append(p);
+    return;
+  }
+  // Laid out for the form factor chosen (§4.2: each has its own layout; one without flows from Desktop, T21).
+  const sk = partCall('skeleton', { page: state.page, formFactor: state.ff });
+  holder.innerHTML = sk.html; // the part's markup: every text in it is escaped
+  const pageEl = holder.firstElementChild;
+  pageEl.style.setProperty('--pr-insight-columns', String(sk.columns));
+  if (sk.canvas) pageEl.style.background = sk.canvas;
+  for (const c of sk.cards) {
+    const card = cardOf(holder, c.visual);
+    if (!card) continue;
+    card.style.gridColumn = `${c.x + 1} / span ${c.w}`;
+    card.style.gridRow = `${c.y + 1} / span ${c.h}`;
+    card.tabIndex = 0;
+    card.classList.toggle('selected', c.visual === state.selected);
+    setColors(card, c.colors);
+  }
+  await Promise.all(partCall('requests', { page: state.page, version: 'draft' }).map((r) => ask(holder, generation, r)));
+}
+
+async function addVisual(kind) {
+  let dropped;
+  try {
+    dropped = JSON.parse(drop_visual(request({ page: state.page, kind })));
+  } catch (e) {
+    status(String(e), true);
+    return;
+  }
+  try {
+    const answer = await call('api/patch', { id: state.id, patch: dropped.patch });
+    state.selected = dropped.visual; // before the canvas is drawn again, so the new card comes up selected
+    changed(answer);
+    status(dropped.needs || dropped.added, !!dropped.needs);
+  } catch (e) {
+    status(e.message, true);
+  }
+}
+
+// ── the panes ─────────────────────────────────────────────────────────────────
+
 function paint() {
   const pane = app().querySelector('.pane.data');
   if (pane && state.opened) pane.innerHTML = data_pane(request());
+  const vis = app().querySelector('.pane.visuals');
+  if (vis && state.opened) vis.innerHTML = visuals_pane(request());
   const drawer = app().querySelector('.drawer');
   if (drawer) {
     drawer.hidden = state.tab !== 'query';
@@ -56,6 +227,7 @@ function changed(answer) {
   state.redo = answer.redo || 0;
   state.text = null;
   paint();
+  drawCanvas();
   status((answer.errors || []).join(' · '), (answer.errors || []).length > 0);
 }
 
@@ -79,7 +251,10 @@ async function draw() {
   try {
     const id = encodeURIComponent(state.id);
     [state.opened, state.catalog] = await Promise.all([call('api/insight?id=' + id), call('api/catalog?id=' + id)]);
+    state.undo = state.opened.undo || 0;
+    state.redo = state.opened.redo || 0;
     paint();
+    drawCanvas();
   } catch (e) {
     status(e.message, true);
   }
@@ -90,6 +265,13 @@ async function act(path, body) {
 }
 
 document.addEventListener('click', (ev) => {
+  const card = ev.target.closest('.canvas .pr-insight-card');
+  if (card) {
+    // Selecting a visual: the Format pane edits it (T36).
+    state.selected = card.dataset.visual;
+    for (const c of app().querySelectorAll('.canvas .pr-insight-card')) c.classList.toggle('selected', c === card);
+    return;
+  }
   const t = ev.target.closest('button');
   if (!t || !app().contains(t)) return;
   if (t.classList.contains('tab')) {
@@ -98,6 +280,14 @@ document.addEventListener('click', (ev) => {
   } else if (t.classList.contains('query')) {
     state.tab = 'query'; state.query = t.dataset.query; state.text = null;
     paint();
+  } else if (t.classList.contains('kind')) {
+    addVisual(t.dataset.kind);
+  } else if (t.classList.contains('page')) {
+    state.page = t.dataset.page;
+    drawCanvas();
+  } else if (t.classList.contains('ff')) {
+    state.ff = t.dataset.ff;
+    drawCanvas();
   } else if (t.dataset.action === 'apply') {
     const ta = app().querySelector('textarea.sql');
     const patch = JSON.parse(query_patch(request({ query: ta.dataset.query, text: ta.value })));
@@ -105,6 +295,29 @@ document.addEventListener('click', (ev) => {
   } else if (t.dataset.action === 'undo' || t.dataset.action === 'redo') {
     act('api/' + t.dataset.action, { id: state.id });
   }
+});
+
+// Dragging a visual from the pane onto the canvas adds it, as a click does.
+document.addEventListener('dragstart', (ev) => {
+  const k = ev.target.closest && ev.target.closest('.kind');
+  if (k) { ev.dataTransfer.setData('application/x-prc-visual', k.dataset.kind); ev.dataTransfer.effectAllowed = 'copy'; }
+});
+document.addEventListener('dragover', (ev) => {
+  if (ev.target.closest && ev.target.closest('.canvas') && ev.dataTransfer.types.includes('application/x-prc-visual')) {
+    ev.preventDefault();
+    app().querySelector('.canvas').classList.add('dropping');
+  }
+});
+document.addEventListener('dragleave', (ev) => {
+  if (ev.target.classList && ev.target.classList.contains('canvas')) ev.target.classList.remove('dropping');
+});
+document.addEventListener('drop', (ev) => {
+  const canvas = ev.target.closest && ev.target.closest('.canvas');
+  const kind = ev.dataTransfer.getData('application/x-prc-visual');
+  if (!canvas || !kind) return;
+  ev.preventDefault();
+  canvas.classList.remove('dropping');
+  addVisual(kind);
 });
 
 document.addEventListener('change', (ev) => {
@@ -132,5 +345,10 @@ document.addEventListener('input', (ev) => {
   if (pending) pending.hidden = same;
 });
 
+let resizeTimer = 0;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(drawCanvas, 200);
+});
 window.addEventListener('hashchange', draw);
 draw();

@@ -70,7 +70,7 @@ fn the_studio_answers_only_the_browser_the_ide_launched() {
         lang: "pt".into(),
         insights: vec!["insights/sales-performance-2026/insight.cins".into()],
     };
-    let texts = StudioTexts { not_launched: "Inicie o Visual Insight Studio pelo IDE <PowerRustCOBOL>.".into() };
+    let texts = StudioTexts { not_launched: "Inicie o Visual Insight Studio pelo IDE <PowerRustCOBOL>.".into(), no_data: "Sem dados.".into() };
     let server = start(&tmp.join("studio"), project, texts, headless(&example())).unwrap();
     let p = server.port();
 
@@ -156,7 +156,7 @@ fn serve_the_built_studio_for_a_look() {
         lang: std::env::var("PRC_STUDIO_LOOK_LANG").unwrap_or_else(|_| "en".into()),
         insights: vec!["insights/sales-performance-2026/insight.cins".into()],
     };
-    let server = start(&dir, project, StudioTexts { not_launched: "Start Visual Insight Studio from the PowerRustCOBOL IDE.".into() }, headless(&proj)).unwrap();
+    let server = start(&dir, project, StudioTexts { not_launched: "Start Visual Insight Studio from the PowerRustCOBOL IDE.".into(), no_data: "The project's Backend is not running.".into() }, headless(&proj)).unwrap();
     println!("LAUNCH {}", server.launch_url(Some("sales-performance-2026")).unwrap());
     println!("LAUNCH {}", server.launch_url(None).unwrap());
     let secs = std::env::var("PRC_STUDIO_LOOK_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(300);
@@ -177,6 +177,10 @@ fn the_studio_changes_the_draft_through_its_api() {
     let tmp = std::env::temp_dir().join(format!("studio-api-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     studio_files(&tmp.join("studio"));
+    // The player's part, where the shipped assets keep it beside the Studio (T35).
+    let part_dir = tmp.join("web-player/parts/insight");
+    std::fs::create_dir_all(&part_dir).unwrap();
+    std::fs::write(part_dir.join("insight.js"), "export default function init() {}").unwrap();
     // A copy of the example: this test writes.
     fn copy(src: &Path, dst: &Path) {
         std::fs::create_dir_all(dst).unwrap();
@@ -195,7 +199,7 @@ fn the_studio_changes_the_draft_through_its_api() {
     let proj = tmp.join("PowerInsights");
     copy(&example(), &proj);
     let project = StudioProject { dir: proj.clone(), name: "PowerInsights".into(), lang: "en".into(), insights: vec!["insights/sales-performance-2026/insight.cins".into()] };
-    let server = start(&tmp.join("studio"), project, StudioTexts { not_launched: "Start it from the IDE.".into() }, headless(&proj)).unwrap();
+    let server = start(&tmp.join("studio"), project, StudioTexts { not_launched: "Start it from the IDE.".into(), no_data: "No backend.".into() }, headless(&proj)).unwrap();
     let p = server.port();
     let url = server.launch_url(None).unwrap();
     let launch = get(p, url.strip_prefix(&format!("http://127.0.0.1:{p}")).unwrap(), None);
@@ -242,6 +246,8 @@ fn the_studio_changes_the_draft_through_its_api() {
     assert!(bad.body.contains("pages"), "{}", bad.body);
     assert_eq!(post(p, "/api/patch", &cookie, Some(&ours), json, "{").status, 400);
 
+    let reopened: serde_json::Value = serde_json::from_str(&get(p, &format!("/api/insight?id={id}"), Some(&cookie)).body).unwrap();
+    assert_eq!((reopened["undo"].as_u64(), reopened["redo"].as_u64()), (Some(1), Some(0)), "a reloaded page keeps its undo");
     let u = post(p, "/api/undo", &cookie, Some(&ours), json, &format!(r#"{{"id":"{id}"}}"#));
     assert_eq!(u.status, 200, "{}", u.body);
     assert_eq!(std::fs::read_to_string(&draft).unwrap(), before);
@@ -260,6 +266,44 @@ fn the_studio_changes_the_draft_through_its_api() {
     assert_eq!(r["rule"], cobolt_insight::state::rules::EDIT_READ_ONLY);
     let v1: serde_json::Value = serde_json::from_str(&get(p, &format!("/api/insight?id={id}&version=1"), Some(&cookie)).body).unwrap();
     assert_eq!(v1["readOnly"], cobolt_project_tools::insight_draft::VERSION_READ_ONLY);
+
+    // T35: the canvas's renderer is the player's own part, beside the Studio's folder.
+    let part = get(p, "/part/insight.js", Some(&cookie));
+    assert_eq!((part.status, part.body.as_str()), (200, "export default function init() {}"));
+    assert_eq!(get(p, "/part/insight.js", None).status, 403, "behind the cookie");
+    assert_eq!(get(p, "/part/../studio/index.html", Some(&cookie)).status, 403, "inside the part's folder only");
+    let css = get(p, "/part/insight.css", Some(&cookie));
+    assert_eq!(css.status, 200);
+    assert_eq!(css.body, cobolt_web_bundle::insight::page::insight_css(), "the published page's own stylesheet");
+
+    // T35: a visual's data. Without the IDE's caller the canvas is told why; with it, the answer comes back.
+    let frame = cobolt_insight::player::call_frame(&serde_json::json!({"IQ-VISUAL": "v-line"}));
+    let body = serde_json::json!({"id": id, "frame": frame}).to_string();
+    let none = post(p, "/api/call", &cookie, Some(&ours), json, &body);
+    assert_eq!(none.status, 503, "{}", none.body);
+    assert!(none.body.contains("No backend."), "the IDE's text: {}", none.body);
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    server.set_caller(Some(std::sync::Arc::new(move |f: &str| {
+        log.lock().unwrap().push(f.to_string());
+        Ok(r#"{"IA-STATUS":"00","IA-JSON":"{\"columns\":[\"n\"],\"rows\":[[1]]}"}"#.to_string())
+    })));
+    let ok = post(p, "/api/call", &cookie, Some(&ours), json, &body);
+    assert_eq!(ok.status, 200, "{}", ok.body);
+    let ok: serde_json::Value = serde_json::from_str(&ok.body).unwrap();
+    assert!(ok["returning"].as_str().unwrap().contains("IA-STATUS"));
+    assert_eq!(seen.lock().unwrap().as_slice(), std::slice::from_ref(&frame), "the frame is relayed as the part built it");
+    // Only INSIGHT-SERVICE, only from the Studio's page, only as JSON, only by POST.
+    let other = serde_json::json!({"id": id, "frame": r#"{"program":"PAYROLL","args":[],"returning":true}"#}).to_string();
+    assert_eq!(post(p, "/api/call", &cookie, Some(&ours), json, &other).status, 400);
+    assert_eq!(post(p, "/api/call", &cookie, Some("http://evil.example"), json, &body).status, 403);
+    assert_eq!(post(p, "/api/call", &cookie, Some(&ours), "text/plain", &body).status, 403);
+    assert_eq!(get(p, "/api/call", Some(&cookie)).status, 405);
+    assert_eq!(seen.lock().unwrap().len(), 1, "none of the refused calls reached the caller");
+    server.set_caller(Some(std::sync::Arc::new(|_: &str| Err("the Backend stopped".to_string()))));
+    let failed = post(p, "/api/call", &cookie, Some(&ours), json, &body);
+    assert_eq!(failed.status, 503);
+    assert!(failed.body.contains("the Backend stopped"));
     drop(server);
     cobolt_insight::version::make_writable(&tmp);
     let _ = std::fs::remove_dir_all(&tmp);
