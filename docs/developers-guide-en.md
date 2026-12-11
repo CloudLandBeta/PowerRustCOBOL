@@ -2251,7 +2251,10 @@ flowchart LR
   **left border** to widen it — the border
   brightens as you hover it. It is a **drawer**: the
   vertically-centered **◀** tab hides it (leaving a thin **▶** tab to slide it
-  back), and it reopens at the width you last set.
+  back), and it reopens at the width you last set. Only your drag changes that
+  width: a property name longer than its column is cut with `…` (hover it to
+  read it whole), and a value or hint wider than the pane is cut at its edge,
+  so the pane never widens itself.
   **Search the properties and events.** The box above the **Properties** and
   **Events** tabs narrows the list as you type. A row shows when it matches
   by its **name** (`capt` finds Caption), by a **word in its explanation**,

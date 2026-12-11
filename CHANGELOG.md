@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.147 — 2026-12-11
+
+**Integration: main's Properties pane fix reaches the Visual Insights work.** The fix below was released on main as 2.1.133, a number the Visual Insights bundle (T25) also took on this branch; this build carries both.
+
+**Fix: the Properties pane keeps the width you gave it; a long property name is cut with "…" instead of widening the pane.** **Why:** in the desktop, web and mobile designers, a property name or hint longer than its column made the pane widen itself, and while you resized it the names slid past its left edge and were hidden. **What changed:**
+- **Names are one line.** A property name longer than its column is cut with `…`, and hovering it shows it whole. A row is as tall as a one-word row.
+- **Values stay in their column.** A hint or an editor wider than the value column is cut at the column's edge.
+- **The pane never widens itself.** Nothing in it (the tabs, the name box, a button) can push it wider. Only dragging its left border changes its width.
+- **Tested:** wide content leaves the drawer at its width frame after frame, and a row with a long name and hint stays inside the pane at one line's height.
+
 ## 2.1.146 — 2026-12-11
 
 **Feature (spec 117, T37): the coding agents' insight tools.** **Why:** an agent working on a project should build and check an insight the way the developer does, through the product's own rules, and see what it made. **What changed:** the MCP server gains 13 tools: `insight_create`, `insight_describe`, `insight_apply_patch` (the draft only; a refused patch writes nothing and says why), `insight_validate`, `insight_render`, `insight_versions`, `insight_publish` and `insight_restore` (both only with the developer's explicit go-ahead), `datasource_add`, `datasource_test`, `datasource_sample`, `model_describe` and `model_apply_patch`. `insight_render` returns a PNG of the bundle Publish would make (or of a version) at desktop, tablet or phone width and the page's full height, with the development Backend's data in the IDE, read as the developer or as the claims given; without a Backend it draws the layout and says so. The server instructions gain the `visual-insights` rule. Validation now refuses a dimension in a slot that is added up, and reports a model naming a table or column no data source has (both were let through before). The player's insight part and the Studio were rebuilt for that check. In the IDE, the Studio's link to the development Backend is made when a project opens, and the data-source tools read SQL credentials from the IDE's key store.

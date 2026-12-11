@@ -14329,12 +14329,9 @@ fn property_row_keyed(ui: &mut Ui, label: &str, key: Option<&str>, value: impl F
         .interact_size
         .y
         .max(ui.text_style_height(&egui::TextStyle::Body) + 10.0);
-    let approx_chars_per_line = ((split - 6.0) / 8.0).floor().max(1.0) as usize;
-    // A wide (CJK) character takes two places.
-    let label_width: usize = shown.chars().map(|c| if c.is_ascii() { 1 } else { 2 }).sum();
-    let label_lines = label_width.div_ceil(approx_chars_per_line).clamp(1, 3);
-    let content_height =
-        base_height.max(ui.text_style_height(&egui::TextStyle::Body) * label_lines as f32 + 10.0);
+    // The label is ONE line, cut with "…" where the column ends (see `row_cell`),
+    // so the row's height no longer depends on how long its label is.
+    let content_height = base_height;
     // A row taller than one line (the Definition for AI text area) keeps its content whole.
     let content_height = TALL_ROW.with(|t| t.get()).map_or(content_height, |h| content_height.max(h));
     let row_height = content_height + 2.0 * V_PAD;
@@ -14391,88 +14388,98 @@ fn property_row_keyed(ui: &mut Ui, label: &str, key: Option<&str>, value: impl F
 
     let left_rect = Rect::from_min_max(rect.min, egui::pos2(sep_x, rect.bottom()));
     let right_rect = Rect::from_min_max(egui::pos2(sep_x, rect.top()), rect.max);
-    let cell_pad = egui::vec2(3.0, 0.0);
-    ui.scope_builder(
-        egui::UiBuilder::new().max_rect(left_rect.shrink2(cell_pad)),
-        |ui| {
-            if !enabled {
-                ui.disable();
+    row_cell(ui, left_rect, enabled, |ui| {
+        let key = row_key(label, key);
+        // 056 R65 — overridden for the viewed breakpoint: a marker, and
+        // the way back to the base design.
+        if OVERRIDDEN.with(|o| o.borrow().contains(&key.to_ascii_lowercase())) {
+            let tip = RESET_LABEL.with(|l| l.borrow().clone());
+            if ui
+                .add(egui::Button::new(RichText::new("↺").color(crate::theme::active().accent)).frame(false))
+                .on_hover_text(tip)
+                .clicked()
+            {
+                RESET_REQUEST.with(|r| *r.borrow_mut() = Some(key.clone()));
             }
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                let key = row_key(label, key);
-                // 056 R65 — overridden for the viewed breakpoint: a marker, and
-                // the way back to the base design.
-                if OVERRIDDEN.with(|o| o.borrow().contains(&key.to_ascii_lowercase())) {
-                    let tip = RESET_LABEL.with(|l| l.borrow().clone());
-                    if ui
-                        .add(egui::Button::new(RichText::new("↺").color(crate::theme::active().accent)).frame(false))
-                        .on_hover_text(tip)
-                        .clicked()
-                    {
-                        RESET_REQUEST.with(|r| *r.borrow_mut() = Some(key.clone()));
+        }
+        // WASM-007 R12 — a stylesheet or the control's Style (CSS) wins over this value.
+        if let Some(tip) = CSS_MARKS.with(|m| m.borrow().get(&key.to_ascii_lowercase()).cloned()) {
+            let lk = key.to_ascii_lowercase();
+            let src = CSS_SOURCES.with(|m| m.borrow().get(&lk).cloned());
+            let mark = ui
+                .add(egui::Label::new(RichText::new("CSS").small().strong().color(crate::theme::active().accent)).sense(egui::Sense::click()))
+                .on_hover_text(tip);
+            // The two actions of a CSS row: only a mark that has a declaration of its own.
+            if let Some(sheet) = src {
+                mark.context_menu(|ui| {
+                    let (go, rm) = CSS_ROW_LABELS.with(|l| l.borrow().clone());
+                    if sheet.is_some() && ui.button(go).clicked() {
+                        CSS_ROW_REQUEST.with(|r| *r.borrow_mut() = Some((true, key.clone())));
+                        ui.close();
                     }
-                }
-                // WASM-007 R12 — a stylesheet or the control's Style (CSS) wins over this value.
-                if let Some(tip) = CSS_MARKS.with(|m| m.borrow().get(&key.to_ascii_lowercase()).cloned()) {
-                    let lk = key.to_ascii_lowercase();
-                    let src = CSS_SOURCES.with(|m| m.borrow().get(&lk).cloned());
-                    let mark = ui
-                        .add(egui::Label::new(RichText::new("CSS").small().strong().color(crate::theme::active().accent)).sense(egui::Sense::click()))
-                        .on_hover_text(tip);
-                    // The two actions of a CSS row: only a mark that has a declaration of its own.
-                    if let Some(sheet) = src {
-                        mark.context_menu(|ui| {
-                            let (go, rm) = CSS_ROW_LABELS.with(|l| l.borrow().clone());
-                            if sheet.is_some() && ui.button(go).clicked() {
-                                CSS_ROW_REQUEST.with(|r| *r.borrow_mut() = Some((true, key.clone())));
-                                ui.close();
-                            }
-                            if ui.button(rm).clicked() {
-                                CSS_ROW_REQUEST.with(|r| *r.borrow_mut() = Some((false, key.clone())));
-                                ui.close();
-                            }
-                        });
+                    if ui.button(rm).clicked() {
+                        CSS_ROW_REQUEST.with(|r| *r.borrow_mut() = Some((false, key.clone())));
+                        ui.close();
                     }
-                }
-                let r = ui.add(egui::Label::new(shown).wrap());
-                // A row may carry its own tooltip (the Definition for AI rows: it depends on what is selected).
-                let help = ROW_TIP.with(|t| t.get()).or_else(|| prop_help_text(ui, &key));
-                if help.is_none() {
-                    record_help_miss(label);
-                }
-                // WASM-004 R6 — approximate in a browser: still edited here, and its tooltip says how.
-                match (approximate_tip(&key), help) {
-                    (Some(approx), Some(t)) => {
-                        r.on_hover_text(format!("{approx}\n\n{t}"));
-                    }
-                    (Some(approx), None) => {
-                        r.on_hover_text(approx);
-                    }
-                    (None, Some(t)) => {
-                        r.on_hover_text(t);
-                    }
-                    (None, None) => {}
-                }
-            });
-        },
-    );
-    ui.scope_builder(
-        egui::UiBuilder::new().max_rect(right_rect.shrink2(cell_pad)),
-        |ui| {
-            if !enabled {
-                ui.disable();
+                });
             }
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                // WASM-036 R5: a value the page gives in CSS the canvas cannot read is shown as written, read-only.
-                match css_unknown {
+        }
+        // One line, cut with "…" when the column is narrower than the
+        // label; hovering a cut label shows it whole.
+        let r = ui.add(egui::Label::new(shown).truncate());
+        // A row may carry its own tooltip (the Definition for AI rows: it depends on what is selected).
+        let help = ROW_TIP.with(|t| t.get()).or_else(|| prop_help_text(ui, &key));
+        if help.is_none() {
+            record_help_miss(label);
+        }
+        // WASM-004 R6 — approximate in a browser: still edited here, and its tooltip says how.
+        match (approximate_tip(&key), help) {
+            (Some(approx), Some(t)) => {
+                r.on_hover_text(format!("{approx}\n\n{t}"));
+            }
+            (Some(approx), None) => {
+                r.on_hover_text(approx);
+            }
+            (None, Some(t)) => {
+                r.on_hover_text(t);
+            }
+            (None, None) => {}
+        }
+    });
+    row_cell(ui, right_rect, enabled, |ui| {
+        // WASM-036 R5: a value the page gives in CSS the canvas cannot read is shown as written, read-only.
+        match css_unknown {
                     Some(text) => {
                         ui.label(RichText::new(text).monospace().weak());
                     }
                     None => value(ui),
                 }
-            });
-        },
+    });
+}
+
+/// One cell of a property row, laid out left to right inside `cell`, and
+/// NEVER wider than it.
+///
+/// The cell is a child that takes no space in the row: what it holds cannot
+/// widen the row, so it cannot widen the pane. A label or a hint longer than
+/// the cell is cut with "…", and anything else that does not fit (a value
+/// editor wider than the column) is clipped at the cell's edge. The rows used
+/// to hand their width back to the pane: a long label or hint grew the row,
+/// the drawer stored the grown width, and the pane widened itself and slid its
+/// rows past its own left edge (operator, 2026-12-10). The pane's width is the
+/// user's grip's alone (GOLDEN RULE — a window may never resize itself).
+fn row_cell<R>(ui: &mut Ui, cell: Rect, enabled: bool, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let mut cell_ui = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(cell.shrink2(egui::vec2(3.0, 0.0)))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
+    cell_ui.set_clip_rect(cell_ui.clip_rect().intersect(cell));
+    cell_ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+    if !enabled {
+        cell_ui.disable();
+    }
+    add(&mut cell_ui)
 }
 
 /// A property row taller than one line, with its own tooltip on the label: `content_h` is the height of what
@@ -20058,6 +20065,59 @@ mod property_split_tests {
         });
         full.textures_delta.clear();
         (seen, full.platform_output.cursor_icon)
+    }
+
+    /// **A long label or hint never widens its row, and a label is one line.**
+    ///
+    /// The label used to wrap to up to three lines and a value-cell hint
+    /// extended past the row; both handed their width back to the pane, which
+    /// then widened itself (operator, 2026-12-10). Now the label is cut with
+    /// "…" and the row is as wide as the pane gave it, and as tall as a
+    /// one-word row.
+    #[test]
+    fn a_long_label_or_hint_stays_inside_its_row() {
+        const W: f32 = 480.0;
+        let ctx = egui::Context::default();
+        for frame_no in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(W, 400.0))),
+                ..Default::default()
+            };
+            let mut used = egui::Rect::NOTHING;
+            let (mut long_h, mut short_h) = (0.0, 0.0);
+            let mut full = ctx.run_ui(input, |ui| {
+                egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
+                    if ui.data(|d| d.get_temp::<f32>(property_split_id())).is_none() {
+                        ui.data_mut(|d| d.insert_temp(property_split_id(), START));
+                    }
+                    let top = ui.cursor().top();
+                    property_row(
+                        ui,
+                        "Background colour of the highlighted icon when the pointer rests on it in the rail",
+                        |ui| {
+                            ui.label("(locks X/Y against the mouse, while the keyboard still moves it) ".repeat(6));
+                        },
+                    );
+                    let mid = ui.cursor().top();
+                    property_row(ui, "Size", |ui| {
+                        ui.label("Medium");
+                    });
+                    short_h = ui.cursor().top() - mid;
+                    long_h = mid - top;
+                    used = ui.min_rect();
+                });
+            });
+            full.textures_delta.clear();
+            assert!(
+                used.width() <= W + 0.5,
+                "frame {frame_no}: the rows took {:.1}px of a {W}px pane",
+                used.width()
+            );
+            assert!(
+                (long_h - short_h).abs() < 0.5,
+                "frame {frame_no}: the long-label row is {long_h:.1}px tall, a one-word row {short_h:.1}px"
+            );
+        }
     }
 
     #[test]
