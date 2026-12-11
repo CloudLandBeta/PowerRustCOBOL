@@ -300,6 +300,65 @@ impl CoboltApp {
     }
 }
 
+impl CoboltApp {
+    /// Spec 117 T29 — open Add Data Source… on the open project. The wizard reads a SQL source with
+    /// the credentials the IDE keeps for each connection, as a built application reads them from
+    /// its environment; they reach only the database driver.
+    pub(super) fn open_datasource_wizard(&mut self) {
+        let (Some(root), Some(project)) = (self.insight_root(), self.cobolt_project.as_ref()) else { return };
+        let app = project.project.name.clone();
+        let mut credentials = crate::panels::insight_datasource::Credentials::new();
+        for c in &project.sql_connections {
+            for (part, var) in [("user", "USER"), ("password", "PASSWORD")] {
+                let slot = cobolt_forms::connections::sql_credential_slot(&app, &c.name, part);
+                if let Some(v) = self.llm.api_keys.get(&slot).filter(|v| !v.is_empty()) {
+                    credentials.insert(cobolt_forms::connections::sql_env_var(&app, &c.name, var), v.clone());
+                }
+            }
+        }
+        let connections = project.sql_connections.iter().map(|c| c.name.clone()).collect();
+        let taken = project
+            .files
+            .datasources
+            .iter()
+            .filter_map(|r| Path::new(r).file_stem().and_then(|s| s.to_str()).map(str::to_string))
+            .collect();
+        self.datasource_wizard = Some(crate::panels::insight_datasource::DataSourceWizard::new(root, connections, credentials, taken));
+    }
+
+    /// Draw the wizard, and write what it asks to add.
+    pub(super) fn show_datasource_wizard(&mut self, ctx: &egui::Context) {
+        use crate::panels::insight_datasource::WizardRequest;
+        let tr = self.lang.tr();
+        let Some(wizard) = self.datasource_wizard.as_mut() else { return };
+        match wizard.show(ctx, &tr) {
+            WizardRequest::None => {}
+            WizardRequest::Close => self.datasource_wizard = None,
+            WizardRequest::Add(ds) => {
+                let Some(root) = self.insight_root() else { return };
+                let Some(mut host) = self.ui_probe_host(&root) else { return };
+                let result = cobolt_project_tools::insight_source::add_source(&mut host, &root, &ds);
+                let written = std::mem::take(&mut host.written);
+                match result {
+                    Ok(added) => {
+                        self.datasource_wizard = None;
+                        self.output.push_status(tr.dsw_added.replacen("{}", &ds.name, 1).replacen("{}", &added.rel, 1));
+                        for w in written {
+                            self.editor.reload_file(&w);
+                        }
+                        self.project.refresh_insights();
+                    }
+                    Err(e) => {
+                        if let Some(w) = self.datasource_wizard.as_mut() {
+                            w.error = Some(e);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn dialog_error(dialog: &mut Option<InsightDialog>, text: String) {
     if let Some(d) = dialog.as_mut() {
         d.error = Some(text);
@@ -380,6 +439,23 @@ mod tests {
         insight::archive(&root, ID, &actor, None).unwrap();
         assert!(insight_read_only(&dir, &draft), "an archived draft is read-only");
         assert!(!insight_read_only(&dir, &dir.join("forms/Main.cfrm")));
+
+        // T29: a data source added through the UI host joins the IDE's own model, and is saved.
+        let (found, _) = cobolt_project_tools::insight_source::csv_columns(&dir, "data/targets-2026.csv", ',', true).unwrap();
+        let ds = cobolt_project_tools::insight_source::Choice {
+            name: "TARGETS-UI".into(),
+            table: "targets_ui".into(),
+            origin: cobolt_project_tools::insight_source::Origin::Csv { path: "data/targets-2026.csv".into(), delimiter: ',', header: true },
+            picks: found.into_iter().map(cobolt_project_tools::insight_source::Pick::new).collect(),
+        }
+        .source()
+        .unwrap();
+        let mut h = host(&root, &manifest, &mut project, vec![]);
+        let added = cobolt_project_tools::insight_source::add_source(&mut h, &root, &ds).unwrap();
+        assert!(h.written.iter().all(|p| p.starts_with(&dir)), "spelled as the IDE spells them: {:?}", h.written);
+        drop(h);
+        assert!(project.files.datasources.contains(&added.rel));
+        assert!(std::fs::read_to_string(&manifest).unwrap().contains(&added.rel));
 
         insight::remove(&root, ID, &actor, None).unwrap();
         let mut h = host(&root, &manifest, &mut project, vec![]);

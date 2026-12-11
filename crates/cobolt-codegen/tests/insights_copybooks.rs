@@ -421,6 +421,24 @@ fn insights_indexed_data_program_refuses_what_it_cannot_read() {
     let mut group = ds.clone();
     group.table.columns[2].from = Some("CM-REC".into());
     assert!(indexed_data_program(&group, &custmast_cidx()).is_err());
+    // T29: a column marked as a key must be that key of the file (§6.2, a pushdown candidate).
+    let mut marked = ds.clone();
+    marked.table.columns[1].index = Some(cobolt_insight::model::IndexKey::Alternate);
+    assert_eq!(
+        indexed_data_program(&marked, &custmast_cidx()).unwrap_err(),
+        "the column region of the data source CUSTMAST is marked as an alternate key, but CM-REGION is not an alternate key of CUSTMAST"
+    );
+    let mut with_alternate = custmast_cidx();
+    with_alternate.keys.alternates.push(cobolt_indexed::KeyDef {
+        name: Some("CM-REGION".into()),
+        parts: vec![cobolt_indexed::KeyPartDef { field_name: "CM-REGION".into(), offset: 10, length: 12, encoding: cobolt_indexed::KeyEncodingDef::Bytes }],
+        duplicates_allowed: true,
+        ordering: cobolt_indexed::KeyOrderingDef::Ascending,
+    });
+    assert!(indexed_data_program(&marked, &with_alternate).is_ok(), "the file has that key");
+    let mut wrong_primary = ds.clone();
+    wrong_primary.table.columns[2].index = Some(cobolt_insight::model::IndexKey::Primary);
+    assert!(indexed_data_program(&wrong_primary, &custmast_cidx()).unwrap_err().contains("is not the primary key of CUSTMAST"));
 }
 
 /// T18: the CSV data program parses and checks clean with a header and without one, splits by the source's delimiter, and

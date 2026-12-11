@@ -41,7 +41,11 @@ fn datasource_the_four_fixtures_load() {
     let cust = DataSource::from_toml(CUSTMAST).unwrap();
     assert_eq!((cust.kind, cust.cidx.as_deref(), cust.lang()), (SourceKind::Indexed, Some("indexed/custmast.cidx"), Lang::Sql));
     assert_eq!(cust.table.columns[0].index, Some(IndexKey::Primary));
-    assert_eq!(cust.table.columns[1].index, Some(IndexKey::Alternate));
+    // `custmast.cidx` has no alternate key, so the fixture marks none (T29); a mark reads back.
+    assert_eq!(cust.table.columns[1].index, None);
+    let mut marked = cust.clone();
+    marked.table.columns[1].index = Some(IndexKey::Alternate);
+    assert_eq!(DataSource::from_toml(&marked.to_toml()).unwrap(), marked);
 
     let tickets = DataSource::from_toml(TICKETS).unwrap();
     assert_eq!((tickets.kind, tickets.lang(), tickets.cache_seconds), (SourceKind::Csv, Lang::Partiql, Some(300)));

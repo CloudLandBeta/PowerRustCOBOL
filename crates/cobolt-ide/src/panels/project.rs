@@ -86,6 +86,8 @@ pub enum ProjectPanelEvent {
     NewSqlConnection,
     /// Spec 087 R33 — a SQL Connections row: open that connection's editor.
     OpenSqlConnection(String),
+    /// Spec 117 T29 — Add Data Source… on the Visual Insights category.
+    AddDataSource,
     /// Spec 117 T28 — a command of an insight's context menu.
     Insight { id: String, name: String, action: crate::panels::insight_versions::InsightAction },
     /// User chose "Import existing…" — add an existing file of this kind.
@@ -1112,15 +1114,31 @@ impl ProjectPanel {
             })
             .inner
         };
-        let group = |ui: &mut Ui, id: &str, label: &str, body: &mut dyn FnMut(&mut Ui)| {
+        // A group's header; `add` is the command its `+` and its right-click run. Answers whether
+        // it was asked for.
+        let group = |ui: &mut Ui, id: &str, label: &str, add: Option<&str>, body: &mut dyn FnMut(&mut Ui)| -> bool {
+            let mut asked = false;
             egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), ui.make_persistent_id(("insights_group", id)), true)
                 .show_header(ui, |ui| {
-                    ui.label(RichText::new(label).strong());
+                    let r = ui.label(RichText::new(label).strong());
+                    if let Some(cmd) = add {
+                        if ui.small_button("+").on_hover_text(cmd).clicked() {
+                            asked = true;
+                        }
+                        r.context_menu(|ui| {
+                            if ui.button(cmd).clicked() {
+                                asked = true;
+                                ui.close();
+                            }
+                        });
+                    }
                 })
                 .body(|ui| body(ui));
+            asked
         };
 
-        group(ui, "sources", tr.ins_data_sources, &mut |ui| {
+        // Spec 117 T29 — Add Data Source….
+        let add_source = group(ui, "sources", tr.ins_data_sources, Some(tr.ins_cmd_add_source), &mut |ui| {
             if rows.sources.is_empty() {
                 return empty(ui);
             }
@@ -1139,7 +1157,11 @@ impl ProjectPanel {
                 }
             }
         });
-        group(ui, "models", tr.ins_models, &mut |ui| {
+        if add_source {
+            events.push(ProjectPanelEvent::AddDataSource);
+        }
+
+        group(ui, "models", tr.ins_models, None, &mut |ui| {
             if rows.models.is_empty() {
                 return empty(ui);
             }
@@ -1155,7 +1177,7 @@ impl ProjectPanel {
             }
         });
         let show_removed = &mut self.show_removed_insights;
-        group(ui, "insights", tr.ins_insights, &mut |ui| {
+        group(ui, "insights", tr.ins_insights, None, &mut |ui| {
             let shown: Vec<_> = rows.insights.iter().filter(|i| *show_removed || i.state != State::Removed).collect();
             if shown.is_empty() {
                 empty(ui);

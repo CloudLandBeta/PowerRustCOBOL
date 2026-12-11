@@ -935,7 +935,20 @@ pub fn indexed_data_program(ds: &cobolt_insight::model::DataSource, cidx: &cobol
     for c in &ds.table.columns {
         let wanted = c.from.clone().unwrap_or_else(|| c.name.to_ascii_uppercase().replace('_', "-"));
         match cidx_field(&cidx.fields, &wanted) {
-            Some(f) => fields.push((c.name.clone(), f)),
+            Some(f) => {
+                // §6.2: a column marked as a key is a pushdown candidate, so it must be that key.
+                let is = |k: &cobolt_indexed::KeyDef| k.parts.iter().any(|p| p.field_name.eq_ignore_ascii_case(&f));
+                let ok = match c.index {
+                    None => true,
+                    Some(cobolt_insight::model::IndexKey::Primary) => is(&cidx.keys.primary),
+                    Some(cobolt_insight::model::IndexKey::Alternate) => cidx.keys.alternates.iter().any(is),
+                };
+                if !ok {
+                    let which = if c.index == Some(cobolt_insight::model::IndexKey::Primary) { "the primary key" } else { "an alternate key" };
+                    return Err(format!("the column {} of the data source {name} is marked as {which}, but {f} is not {which} of {}", c.name, cidx.name));
+                }
+                fields.push((c.name.clone(), f))
+            }
             None => return Err(format!("the column {} of the data source {name} reads “{wanted}”, which is not an elementary field of {}'s record", c.name, cidx.name)),
         }
     }

@@ -22,7 +22,6 @@ name   = "region"
 from   = "CM-REGION"
 type   = "text"
 length = 12
-index  = "alternate"
 
 [[table.columns]]
 name   = "segment"

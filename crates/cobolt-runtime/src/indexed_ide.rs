@@ -292,6 +292,86 @@ pub fn create_empty_from_definition(def: &IndexedDefinition, path: &Path) -> std
     Ok(())
 }
 
+/// The store for `def`'s file at `path`, by the engine that wrote it. `describe`: give a file that
+/// carries no description this definition's, on its first open that may write (the grid browser);
+/// a reader that must write nothing passes false.
+fn store_for(def: &IndexedDefinition, path: &Path, record_len: usize, describe: bool) -> Box<dyn IndexedStore> {
+    let (primary, alternates) = key_specs_from_def(def);
+    match def.storage {
+        // The definition says DISK, but that names a COBOL storage class,
+        // not a physical format — sniff the file's own bytes for which
+        // engine actually wrote it (see `sniff_disk_format`). A file that
+        // does not exist yet sniffs as `Prcidxd1`, matching what
+        // `create_empty_from_definition` would create for this same
+        // definition.
+        // MEMORY too (1.80.37): edits made here must reach the file, and a
+        // MEMORY program never writes one. The disk engine edits it in
+        // place, and turns a legacy `PRCIDX1` file into `PRCIDXD1` on this
+        // I-O open, every record kept.
+        StorageMode::Disk | StorageMode::Memory => match sniff_disk_format(path) {
+            DiskFormat::Redb => {
+                let mut f = crate::indexed_redb::RedbIndexedFile::new(
+                    path, record_len, primary, alternates,
+                );
+                // Lenient, like the in-memory arm below: the browser is
+                // for looking at rows, not for enforcing the schema a
+                // COBOL program's own OPEN would.
+                f.set_strict_metadata(false);
+                if describe {
+                    f.set_definition(Some(definition_text_of(def)));
+                }
+                Box::new(f)
+            }
+            DiskFormat::Prcidxd1 => {
+                let mut f = crate::indexed_disk::DiskIndexedFile::new(
+                    path, record_len, primary, alternates,
+                );
+                // Browsing a file that carries no description gives it the
+                // one this definition has: the first open that may write.
+                if describe {
+                    f.set_definition(Some(definition_text_of(def)));
+                }
+                Box::new(f)
+            }
+        },
+    }
+}
+
+/// The first `limit` records of an indexed file in primary-key order, read with OPEN INPUT: the
+/// file is not changed, not even given a description (spec 117 T29, a data source's preview). A
+/// file that does not exist is reported, never created.
+pub fn read_first(def: &IndexedDefinition, path: &Path, limit: usize) -> Result<Vec<Vec<u8>>, String> {
+    if !path.is_file() {
+        return Err(format!("{} does not exist", path.display()));
+    }
+    let record_len = match def.record_format {
+        RecordFormatDef::Fixed { length } => length as usize,
+        RecordFormatDef::Variable { max_length, .. } => max_length as usize,
+    };
+    let mut file = store_for(def, path, record_len, false);
+    let st = file.open(OpenMode::Input);
+    if st != status::OK {
+        return Err(format!("OPEN INPUT failed: FILE STATUS {st}"));
+    }
+    file.set_key_of_reference(0);
+    let _ = file.start(StartOp::Ge, &[]);
+    let mut rows = Vec::new();
+    while rows.len() < limit {
+        let (rec, st) = file.read_seq(ReadDir::Next);
+        match (st, rec) {
+            (s, Some(r)) if s == status::OK => rows.push(r.to_vec()),
+            (s, _) if s == status::EOF => break,
+            (s, _) if s == status::OK => continue,
+            (s, _) => {
+                file.close();
+                return Err(format!("READ NEXT failed: FILE STATUS {s}"));
+            }
+        }
+    }
+    file.close();
+    Ok(rows)
+}
+
 /// In-memory grid session over an indexed file (IDE grid browser).
 pub struct GridSession {
     file: Box<dyn IndexedStore>,
@@ -306,44 +386,11 @@ impl GridSession {
             RecordFormatDef::Fixed { length } => length as usize,
             RecordFormatDef::Variable { max_length, .. } => max_length as usize,
         };
-        let (primary, alternates) = key_specs_from_def(def);
+        let (primary, _) = key_specs_from_def(def);
         let primary_offset = primary.offset;
         let primary_len = primary.len;
 
-        let mut file: Box<dyn IndexedStore> = match def.storage {
-            // The definition says DISK, but that names a COBOL storage class,
-            // not a physical format — sniff the file's own bytes for which
-            // engine actually wrote it (see `sniff_disk_format`). A file that
-            // does not exist yet sniffs as `Prcidxd1`, matching what
-            // `create_empty_from_definition` would create for this same
-            // definition.
-            // MEMORY too (1.80.37): edits made here must reach the file, and a
-            // MEMORY program never writes one. The disk engine edits it in
-            // place, and turns a legacy `PRCIDX1` file into `PRCIDXD1` on this
-            // I-O open, every record kept.
-            StorageMode::Disk | StorageMode::Memory => match sniff_disk_format(path) {
-                DiskFormat::Redb => {
-                    let mut f = crate::indexed_redb::RedbIndexedFile::new(
-                        path, record_len, primary, alternates,
-                    );
-                    // Lenient, like the in-memory arm below: the browser is
-                    // for looking at rows, not for enforcing the schema a
-                    // COBOL program's own OPEN would.
-                    f.set_strict_metadata(false);
-                    f.set_definition(Some(definition_text_of(def)));
-                    Box::new(f)
-                }
-                DiskFormat::Prcidxd1 => {
-                    let mut f = crate::indexed_disk::DiskIndexedFile::new(
-                        path, record_len, primary, alternates,
-                    );
-                    // Browsing a file that carries no description gives it the
-                    // one this definition has: the first open that may write.
-                    f.set_definition(Some(definition_text_of(def)));
-                    Box::new(f)
-                }
-            },
-        };
+        let mut file = store_for(def, path, record_len, true);
 
         let st = file.open(OpenMode::Io);
         if st != status::OK {

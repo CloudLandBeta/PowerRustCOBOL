@@ -786,6 +786,8 @@ pub struct CoboltApp {
     sql_editor: Option<crate::panels::sql_connections::SqlConnectionEditor>,
     /// Spec 117 T28, T30 — the dialog an insight's command opened.
     insight_dialog: Option<crate::panels::insight_versions::InsightDialog>,
+    /// Spec 117 T29 — Add Data Source….
+    datasource_wizard: Option<crate::panels::insight_datasource::DataSourceWizard>,
 
     // Inline asset preview in the Main Pane
     asset_preview: Option<AssetPreviewState>,
@@ -2403,6 +2405,7 @@ impl CoboltApp {
             indexed_inspect: None,
             sql_editor: None,
             insight_dialog: None,
+            datasource_wizard: None,
             asset_preview: None,
             raw_preferred_indexed: std::collections::HashSet::new(),
             checked: std::collections::HashMap::new(),
@@ -17794,6 +17797,7 @@ impl eframe::App for CoboltApp {
         self.poll_web_package();
         self.show_package_modal(ctx);
         self.show_insight_dialog(ctx);
+        self.show_datasource_wizard(ctx);
         self.show_install_modal(ctx);
         self.poll_backend(ctx);
         // Images a property picker copied into Assets/: list them in the project.
@@ -18175,13 +18179,14 @@ impl eframe::App for CoboltApp {
                     self.show_grace_chat = false;
                 }
                 // Anything else the tree opens replaces the SQL editor.
-                if !matches!(&ev, ProjectPanelEvent::NewSqlConnection | ProjectPanelEvent::OpenSqlConnection(_) | ProjectPanelEvent::Insight { .. }) {
+                if !matches!(&ev, ProjectPanelEvent::NewSqlConnection | ProjectPanelEvent::OpenSqlConnection(_) | ProjectPanelEvent::Insight { .. } | ProjectPanelEvent::AddDataSource) {
                     self.sql_editor = None;
                 }
                 match ev {
                     ProjectPanelEvent::NewSqlConnection => self.open_sql_editor(None),
                     ProjectPanelEvent::OpenSqlConnection(name) => self.open_sql_editor(Some(&name)),
                     ProjectPanelEvent::Insight { id, name, action } => self.insight_command(id, name, action),
+                    ProjectPanelEvent::AddDataSource => self.open_datasource_wizard(),
                     ProjectPanelEvent::OpenGraceChat => {
                         self.show_grace_chat = true;
                         self.show_project_settings = false;

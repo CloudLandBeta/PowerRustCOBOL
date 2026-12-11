@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.138 — 2026-12-10
+
+**Feature (spec 117, T29): Add Data Source… for Visual Insights.** **Why:** an insight reads its data through data sources, and adding one should not mean writing a `.cdsrc` by hand. **What changed:**
+- **The `+` next to *Data Sources*** in the project tree (or a right-click on it) opens a wizard for a SQL table or view, an indexed file, or a CSV file.
+- **It reads what the source offers:** a connection's tables and their columns, an indexed file's fields and keys, a CSV file's columns (with or without a header, separated by a comma, semicolon, tab or bar). It proposes names and types, and shows the first 20 rows. *Test* reads the chosen columns again.
+- **Previews change nothing.** An indexed file is opened for reading only, and a SQLite file that is not there is reported, never created.
+- **No password goes anywhere.** A SQL source names one of the project's SQL connections; its user and password stay in the IDE's key store. A file that would hold something that looks like a secret is refused before it is written.
+- **Add** writes `insights/datasources/<NAME>.cdsrc`, lists it in the project and generates its data program.
+- **Fix:** a data source column marked as a key that its indexed file does not have is now refused when its program is generated. The PowerInsights example had one such mark, now corrected.
+
 ## 2.1.137 — 2026-12-10
 
 **Feature (spec 117, T28 and T30): an insight's menu and its version and lifecycle dialogs.** **Why:** publishing, rolling back and retiring an insight belong in the IDE, and each must be allowed only when its state allows it. **What changed:**
