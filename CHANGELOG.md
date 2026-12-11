@@ -1,6 +1,10 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.139 — 2026-12-10
+
+**Test (spec 117, T31): every Visual Insights text is checked in the six languages.** **Why:** the category, its menus, its dialogs and the data-source wizard show 111 texts, and a missing or untranslated one would show English to a Portuguese, Spanish, French, Japanese or Chinese user. **What changed:** a test reads every Visual Insights text of each language from the IDE's tables and fails on one that is missing, empty, left in English, or that lost a `{}` placeholder. Names that stay English (*Visual Insights*, SQL) and words that are the same in a language are listed as allowed.
+
 ## 2.1.138 — 2026-12-10
 
 **Feature (spec 117, T29): Add Data Source… for Visual Insights.** **Why:** an insight reads its data through data sources, and adding one should not mean writing a `.cdsrc` by hand. **What changed:**

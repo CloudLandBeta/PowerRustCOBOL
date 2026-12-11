@@ -20160,3 +20160,60 @@ mod project_kind_strings_wasm001 {
         println!("i18n WASM-001: {} strings x 6 languages (placeholders kept, no copy of English beyond product names)", en.len());
     }
 }
+
+#[cfg(test)]
+mod insight_strings_117 {
+    /// One language's Visual Insights strings (`cat_insights`, `ins_*`, `dsw_*`), read from its
+    /// table in this file, so a string added to the category, its menus, its dialogs or the
+    /// data-source wizard is checked without anyone listing it here.
+    fn table(lang: &str) -> std::collections::BTreeMap<String, String> {
+        let src = include_str!("i18n.rs");
+        let start = src.find(&format!("\nconst {lang}: Tr = Tr {{")).unwrap_or_else(|| panic!("no {lang} table"));
+        let body = &src[start + 1..];
+        let end = body[1..].find("\nconst ").map_or(body.len(), |e| e + 1);
+        body[..end]
+            .lines()
+            .filter_map(|l| {
+                let l = l.trim();
+                let (name, rest) = l.split_once(':')?;
+                if !(name == "cat_insights" || name.starts_with("ins_") || name.starts_with("dsw_")) {
+                    return None;
+                }
+                let value = rest.trim().strip_prefix('"')?.strip_suffix("\",")?;
+                Some((name.to_owned(), value.to_owned()))
+            })
+            .collect()
+    }
+
+    /// Spec 117 T31 — every Visual Insights string is in the six languages, none empty, each a
+    /// translation (not a copy of the English) with the English's `{}` placeholders. The listed
+    /// exceptions are names that stay English (the product's *Visual Insights*, SQL, the status
+    /// line's own format) and words that are the same in that language.
+    #[test]
+    fn every_visual_insights_string_is_in_six_languages() {
+        let en = table("EN");
+        assert!(en.len() >= 111, "only {} Visual Insights strings found in English", en.len());
+        let same_ok = |lang: &str, key: &str| {
+            matches!(key, "cat_insights" | "ins_kind_sql")
+                || (matches!(lang, "ES" | "PT" | "FR") && key == "ins_insights")
+                || (matches!(lang, "ES" | "PT") && matches!(key, "ins_status" | "dsw_type_decimal"))
+                || (lang == "FR" && matches!(key, "dsw_col_type" | "dsw_type_date"))
+        };
+        let mut bad = Vec::new();
+        for lang in ["ES", "PT", "JA", "ZH", "FR"] {
+            let t = table(lang);
+            for (key, english) in &en {
+                match t.get(key) {
+                    None => bad.push(format!("{lang}/{key}: missing")),
+                    Some(v) if v.trim().is_empty() => bad.push(format!("{lang}/{key}: empty")),
+                    Some(v) if v == english && !same_ok(lang, key) => bad.push(format!("{lang}/{key}: the English text")),
+                    Some(v) if v.matches("{}").count() != english.matches("{}").count() => bad.push(format!("{lang}/{key}: placeholders")),
+                    Some(_) => {}
+                }
+            }
+            assert_eq!(t.len(), en.len(), "{lang} has strings English lacks");
+        }
+        assert!(en.values().all(|v| !v.trim().is_empty()), "an empty English string");
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
+}
