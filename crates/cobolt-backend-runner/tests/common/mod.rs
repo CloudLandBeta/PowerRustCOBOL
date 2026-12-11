@@ -35,12 +35,30 @@ pub fn copy_tree(from: &Path, to: &Path) {
     }
 }
 
+/// Where these tests' Builds stage their files: a folder of this test process ([`options`]), never the developer's
+/// build folder. Until 2026-12-11 the Builds staged in the developer's own, writing into and clearing the folder of the
+/// shipped project a scratch copy is named after, and leaving a `cobolt-build-prc-…-<pid>-backend` of 110–240 MB behind
+/// at every run.
+pub fn build_root() -> PathBuf {
+    std::env::temp_dir().join(format!("prc-backend-staging-{}", std::process::id()))
+}
+
+/// One Build at a time in this process, and its staging cleared when it is done.
+pub struct OneBuild(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
+
+impl Drop for OneBuild {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(build_root());
+    }
+}
+
 /// The Build stages its files in a folder named after the project's folder (`cobolt-build-<name>-backend`), and every
 /// scratch copy here is a folder named after the shipped project, so two tests that finish a Build of the same project
-/// would write into, and clear, one folder. A test that completes a Build holds this for its length.
-pub fn one_build_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+/// would write into, and clear, one folder. A test that completes a Build holds this for its length; at its end the
+/// staging goes.
+pub fn one_build_at_a_time() -> OneBuild {
     static BUILD: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    BUILD.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    OneBuild(BUILD.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
 }
 
 /// A copy of a shipped project's Backend in a scratch folder: its manifest, `backend/` and `COPYBOOKS/`.
@@ -75,7 +93,7 @@ pub fn runner_with_sbom(dir: &Path) -> PathBuf {
 }
 
 pub fn options(runner: &Path, path: Option<BackendPath>) -> BackendBuildOptions {
-    BackendBuildOptions { runner: Some(runner.to_path_buf()), path, ..BackendBuildOptions::default() }
+    BackendBuildOptions { runner: Some(runner.to_path_buf()), path, build_dir: Some(build_root()), ..BackendBuildOptions::default() }
 }
 
 /// Every file under `dir` with its bytes, for the check that a Build changed no source.

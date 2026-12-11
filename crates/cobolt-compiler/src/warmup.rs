@@ -330,8 +330,25 @@ pub(crate) fn build_variant(
 
     let mut last_tail = Vec::new();
     for offline in [true, false] {
-        match runner.build(&CargoBuild { dir, cache, profile, offline, priority }, on) {
-            Ended::Success => return Ok(Built::Done),
+        let request = CargoBuild { dir, cache, profile, offline, priority };
+        match runner.build(&request, on) {
+            Ended::Success => {
+                // The variant's units are recorded, so the cache keeps them until the next warm-up
+                // (`cache_sweep`), whether or not a program has used them yet.
+                if let Some(json) = runner.units(&request) {
+                    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    let used = crate::cache_sweep::Use {
+                        kind: crate::cache_sweep::Kind::Warmup,
+                        name: name.trim_start_matches("cobolt-build-").to_owned(),
+                        profile: profile.folder().to_owned(),
+                        staging: None,
+                        exe: None,
+                        units: crate::cache_sweep::units_in_cargo_json(&json, cache),
+                    };
+                    let _ = crate::cache_sweep::record(cache, &used);
+                }
+                return Ok(Built::Done);
+            }
             Ended::Stopped => return Ok(Built::Stopped),
             Ended::NotRun(why) => return Err(format!("cannot run cargo: {why}")),
             Ended::Failed { tail, .. } => last_tail = tail,

@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.152 — 2026-12-11
+
+**Fix: the compiled-crate cache lets go of what no program uses.** **Why:** cargo never removes anything from the folder it compiles into, and every program adds its own copy of each crate whose dependencies or features differ from another's. The cache every Build shares (`shared-target` in the build folder) only grew: on one machine it reached 31 GB and filled the disk, so builds and tests stopped with *No space left on device*. **What changed:** after each Build, the cache records which compiled crates that program used; the platform's warm-up records its own. Once a day, after a Build and only when no other build is running (the sweep takes cargo's own lock), it removes:
+- what no recorded program uses and nothing has touched for seven days;
+- incremental compile data untouched for seven days;
+- program staging folders untouched for thirty days.
+
+The Build log says how much was freed. Nothing that is still used is removed: a program rebuilds with every crate it uses still compiled, which a test proves with real cargo. A removed crate is simply compiled again if a program needs it later. Backend Builds take a staging folder of their own (`BackendBuildOptions::build_dir`), and the Backend runner's tests use one, so test runs no longer write into, or clear, the developer's build folder, nor leave a 110–240 MB folder behind each time. Spec 101: R16 added, R7 amended (proposed).
+
 ## 2.1.151 — 2026-12-11
 
 **Fix (tests): the reference-projects check admits PowerInsights.** **Why:** the check that every reference project builds with no Rust toolchain finds the Desktop examples with neither `EXEC RUST` nor an External Crate, and fails when one joins without a stated reason, so that none is admitted by accident. The PowerInsights example has qualified since 2.1.128 and nobody had named it, so the check failed. **What changed:** PowerInsights is named, with its reason, and held to the same rule: it builds on the WebAssembly path with no toolchain, 14 of 14 checks. The benchmarks (the ten-times project, the 30-second Build goal and pixel parity) still measure the five original projects.

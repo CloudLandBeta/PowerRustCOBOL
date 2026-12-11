@@ -55,6 +55,7 @@ use serde::Deserialize;
 use thiserror::Error;
 
 mod build_cache;
+mod cache_sweep;
 pub mod warmup;
 pub mod backend_build;
 pub mod backend_module;
@@ -4025,6 +4026,20 @@ fn build_core(
     // The platform in the cache is now this version's: later full builds keep it.
     if let Some(cache) = &shared {
         warmup::mark_current_warm(cache, opts.debug);
+        // What this program used, so the cache keeps it; and, once a day, what nothing uses goes
+        // (`cache_sweep`: cargo never removes a unit, and the cache reached 31 GB).
+        let used = cache_sweep::Use {
+            kind: cache_sweep::Kind::Program,
+            name: bin_name.clone(),
+            profile: if opts.debug { "debug" } else { "release" }.to_owned(),
+            staging: Some(build_dir.clone()),
+            exe: Some(exe_name.clone()),
+            units: cache_sweep::units_in_cargo_json(&json, cache),
+        };
+        if let Err(e) = cache_sweep::record(cache, &used) {
+            log(&format!("⚠️  Could not record what this program uses in the compiled-crate cache: {e}"));
+        }
+        cache_sweep::sweep_if_due(cache, &build_root, &log);
     }
 
     // ── 11. Copy binary to bin/ ───────────────────────────────────────────────

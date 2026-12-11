@@ -71,6 +71,10 @@ pub struct BackendBuildOptions {
     /// The Backend runner a module is put into; `None` looks in [`backend_module::BACKEND_RUNNER_ENV`], then beside the
     /// running program.
     pub runner: Option<PathBuf>,
+    /// The folder builds are staged in (`<build_dir>/cobolt-build-<name>-backend`), overriding the process-wide setting,
+    /// the environment variable [`crate::BUILD_DIR_ENV`] and the default, as [`crate::BuildOptions::build_dir`] does for
+    /// a program. A test gives one of its own, so it never writes into, or clears, the developer's build folder.
+    pub build_dir: Option<PathBuf>,
 }
 
 /// What a backend build produced.
@@ -441,8 +445,8 @@ pub fn build_backend(project_dir: &Path, opts: &BackendBuildOptions) -> Result<B
     if let (Some(module), Some(runner), true) = (&module, &runner, reasons.is_empty()) {
         log(&format!("🧩 WebAssembly module path: {} bytes of module, the Backend runner {}", module.wasm.len(), runner.runner.display()));
         let (bin_dir, staging) = match &opts.target {
-            Some(target) => (target.bin_dir.clone(), build_staging_dir(None, &bin_name).join(format!("module-{}", target.system))),
-            None => (project_dir.join("bin"), build_staging_dir(None, &bin_name).join("module")),
+            Some(target) => (target.bin_dir.clone(), build_staging_dir(opts.build_dir.as_deref(), &bin_name).join(format!("module-{}", target.system))),
+            None => (project_dir.join("bin"), build_staging_dir(opts.build_dir.as_deref(), &bin_name).join("module")),
         };
         let made = backend_module::build_module(
             &ModuleBuild { backend: &backend, module, state, application: &name, runner, exe_name: &exe, bin_dir: &bin_dir, staging: &staging, machine_code: opts.target.is_none() },
@@ -540,7 +544,7 @@ fn cargo_build(
     if !crates_path.join("cobolt-server").is_dir() {
         return Err(CompilerError::Workspace(format!("{} has no cobolt-server crate", crates_path.display())));
     }
-    let build_dir = build_staging_dir(None, &bin_name);
+    let build_dir = build_staging_dir(opts.build_dir.as_deref(), &bin_name);
     let src_dir = build_dir.join("src");
     let assets_dir = build_dir.join("assets");
     for d in [&src_dir, &assets_dir] {

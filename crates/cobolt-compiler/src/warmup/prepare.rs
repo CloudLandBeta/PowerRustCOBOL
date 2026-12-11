@@ -138,6 +138,13 @@ pub enum Ended {
 pub trait CargoRunner {
     /// Run `request`, giving `on` every [`Tick`] as it happens, and stop at the first [`Flow::Stop`].
     fn build(&mut self, request: &CargoBuild<'_>, on: &mut dyn FnMut(Tick) -> Flow) -> Ended;
+
+    /// After a [`CargoRunner::build`] that succeeded: cargo's `--message-format=json` stream for the
+    /// same request, every unit fresh, so the cache can record what the variant uses
+    /// (`cache_sweep`). `None` when it cannot say; a fake has nothing to say.
+    fn units(&mut self, _request: &CargoBuild<'_>) -> Option<String> {
+        None
+    }
 }
 
 /// How long the real runner waits for cargo to say something before it sends a [`Tick::Quiet`].
@@ -162,6 +169,18 @@ pub fn tick_of(line: &str) -> Option<Tick> {
 pub struct SystemCargo;
 
 impl CargoRunner for SystemCargo {
+    fn units(&mut self, request: &CargoBuild<'_>) -> Option<String> {
+        let out = build_cache::cargo_at(request.priority)
+            .args(request.profile.cargo_args())
+            .args(["--offline", "--message-format=json"])
+            .current_dir(request.dir)
+            .env("CARGO_TARGET_DIR", request.cache)
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
+        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
     fn build(&mut self, request: &CargoBuild<'_>, on: &mut dyn FnMut(Tick) -> Flow) -> Ended {
         let mut command = build_cache::cargo_at(request.priority);
         command.args(request.profile.cargo_args());

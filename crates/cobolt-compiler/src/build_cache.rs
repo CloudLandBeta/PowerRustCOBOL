@@ -24,8 +24,10 @@
 //!
 //! Everything here is a plain function over folders, so it is tested without
 //! running cargo. The pieces that do run cargo ([`sdk_crates_in_graph`],
-//! [`clean_platform`]) are the only ones that delete anything from the cache,
-//! and they do it through cargo, which holds the cache's lock while it does.
+//! [`clean_platform`]) delete through cargo, which holds the cache's lock while
+//! it does. The one other thing that deletes is `cache_sweep` (spec 101 R16):
+//! it lets go of the units no program uses, and only while it holds cargo's own
+//! locks, so no build runs beside it.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

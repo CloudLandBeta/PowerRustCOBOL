@@ -15,10 +15,11 @@ use cobolt_compiler::backend_build::build_backend;
 use cobolt_compiler::backend_module::{BackendEngine, BackendPath};
 
 mod common;
-use common::{options, project, run, runner_with_sbom};
+use common::{one_build_at_a_time, options, project, run, runner_with_sbom};
 
 #[test]
 fn a_backend_builds_with_neither_cargo_nor_rustc_on_the_machine() {
+    let _one = one_build_at_a_time();
     let empty = std::env::temp_dir().join(format!("prc-backend-no-toolchain-path-{}", std::process::id()));
     std::fs::create_dir_all(&empty).unwrap();
     // The runner and the projects are prepared first; only the Build runs without a toolchain.
