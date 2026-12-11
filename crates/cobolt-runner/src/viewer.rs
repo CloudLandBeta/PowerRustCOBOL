@@ -47,7 +47,7 @@ impl ViewerPort for Viewers {
             if load {
                 viewer_door::written(side, prop, &value);
             } else {
-                viewer_door::mirror_alias(side, prop, &value);
+                viewer_door::path_written(side, prop, &value);
             }
         });
     }

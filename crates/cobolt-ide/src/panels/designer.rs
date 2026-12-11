@@ -7860,6 +7860,26 @@ impl DesignerPanel {
     }
 
     pub fn set_property(&mut self, ctrl_id: &str, key: &str, value: PropValue) {
+        // Spec 117 §11.2 (divergence 29): `Web` is an insight's layout. A Viewer whose source
+        // becomes an `insight:` reference while its `Layout` is `Page` changes to `Web`, in the same
+        // undo step. `Layout` goes first, so the source's own write no longer meets the rule.
+        if key.eq_ignore_ascii_case("Source") || key.eq_ignore_ascii_case("View1Source") {
+            let layout = self
+                .form
+                .find_control(ctrl_id)
+                .filter(|c| c.control_type == cobolt_forms::ControlType::Viewer)
+                .and_then(|c| {
+                    let current = c.get_prop("Layout").map(|v| v.as_str().to_owned()).unwrap_or_default();
+                    cobolt_forms::viewer_insight::layout_for_new_source(value.as_str(), &current)
+                });
+            if let Some(layout) = layout {
+                self.set_properties_in_one_step(
+                    ctrl_id,
+                    vec![("Layout".to_owned(), PropValue::String(layout.to_owned())), (key.to_owned(), value)],
+                );
+                return;
+            }
+        }
         // 056 R65 — while a breakpoint is viewed, an overridable property is
         // that breakpoint's override; anything else edits the base design, and
         // the View at bar says so.

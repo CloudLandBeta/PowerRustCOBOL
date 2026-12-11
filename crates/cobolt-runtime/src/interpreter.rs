@@ -14684,7 +14684,8 @@ impl Interpreter {
             // re-opening it here.
             if self.is_viewer(root) && !self.viewer_loading {
                 self.viewer_loading = true;
-                crate::viewer_door::mirror_alias(&mut ViewerOn { interp: self, obj: root }, &key, &val);
+                // An insight source loads here (`viewer_door::path_written`, spec 117).
+                crate::viewer_door::path_written(&mut ViewerOn { interp: self, obj: root }, &key, &val);
                 self.viewer_loading = false;
             }
         }
@@ -15571,7 +15572,7 @@ impl Interpreter {
             // The Viewer's own rules live in `viewer_door`, which the desktop runner
             // shares (DESKTOP-WASM-001 T50): `LoadBytes`, Save As and Save as PDF,
             // Print and Share, §8.2's append surface, §8.8's conversations, Jump to
-            // latest and Find.
+            // latest, Find, and an insight's methods (spec 117 §11.2).
             "LOADBYTES" | "SAVEAS" | "SAVEASPDF" | "SAVE-AS-PDF" | "PRINT" | "SHARE"
             | "APPENDHTML" | "APPEND-HTML" | "APPENDMARKDOWN" | "APPEND-MARKDOWN" | "APPENDRAW"
             | "APPEND-RAW" | "APPENDTOMESSAGE" | "APPEND-TO-MESSAGE" | "REPLACEMESSAGE"
@@ -15579,7 +15580,8 @@ impl Interpreter {
             | "NEW-CONVERSATION" | "SELECTCONVERSATION" | "SELECT-CONVERSATION"
             | "REGISTERCONVERSATION" | "REGISTER-CONVERSATION" | "JUMPTOLATEST" | "JUMP-TO-LATEST"
             | "FINDNEXT" | "FIND-NEXT" | "FINDPREVIOUS" | "FIND-PREVIOUS" | "FIND" | "FINDCLOSE"
-            | "FIND-CLOSE" => {
+            | "FIND-CLOSE" | "INSIGHTGOTOPAGE" | "INSIGHTSETFILTER" | "INSIGHTCLEARFILTERS" | "INSIGHTASK"
+            | "INSIGHTEXPORT" | "INSIGHTREFRESH" => {
                 let texts: Vec<String> = args.iter().map(|v| v.as_display_string()).collect();
                 match self.with_viewer(obj, |st, side| crate::viewer_door::method(st, side, &m, &texts)).flatten() {
                     Some(answer) => val(answer),

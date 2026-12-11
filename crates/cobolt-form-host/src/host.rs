@@ -1077,7 +1077,10 @@ impl FormBody {
                 if view == 0 && path.is_empty() {
                     path = ctrl.get_prop("Source").map(|v| v.as_str().trim().to_owned()).unwrap_or_default();
                 }
-                if path.is_empty() {
+                // An insight is painted from its definition (`paint::viewer_insight_content`), never
+                // decoded as a document: asking the worker would leave it unanswered, and the frames
+                // coming, for good (spec 117 §11.2).
+                if path.is_empty() || cobolt_forms::viewer_insight::is_insight_source(&path) {
                     continue;
                 }
                 let page = cobolt_forms::viewer::view_prop("Page", view);

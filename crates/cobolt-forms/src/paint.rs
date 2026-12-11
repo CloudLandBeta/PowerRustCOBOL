@@ -6075,7 +6075,22 @@ fn draw_control_body(
                 // insight itself, the paint shows the draft.
                 let insight = match &from_host {
                     Some(_) => None,
-                    None => viewer_insight_content(painter.ctx(), &ctrl.id, &st.source, &st.layout),
+                    None => {
+                        // A host that loaded the insight reports the version it shows: then the
+                        // paint shows that version at the view's page, not the draft.
+                        let prop = |name: &str| {
+                            let own = ctrl.get_prop(&crate::viewer::view_prop(name, i)).map(|v| v.as_i64());
+                            match own {
+                                Some(n) if n > 0 || i > 0 => Some(n),
+                                _ if i == 0 => ctrl.get_prop(name).map(|v| v.as_i64()),
+                                _ => None,
+                            }
+                        };
+                        let running = prop("InsightVersion")
+                            .filter(|v| *v > 0)
+                            .map(|v| (v as u32, prop("Page").unwrap_or(1).max(1) as usize - 1));
+                        viewer_insight_content(painter.ctx(), &ctrl.id, &st.source, &st.layout, running)
+                    }
                 };
                 insight_pages.push(insight.as_ref().map(|(_, n)| *n));
                 contents.push(match (&from_host, insight) {
@@ -9749,45 +9764,53 @@ fn viewer_local_path(ctx: &egui::Context, source: &str) -> Option<std::path::Pat
     }
 }
 
-/// Spec 117 §11.2, T38: what a Viewer whose `Source` is an `insight:` reference shows in the
-/// form designer (and in any host that has not published the insight itself), with its page
-/// count. `None` when `source` is not an insight reference.
+/// What a Viewer whose `Source` is an `insight:` reference shows until a host runs the insight
+/// player (spec 117 §11.2, T38 and T39), with the insight's page count; `None` for any other source.
 ///
 /// The designer shows the **draft** (`insights/<id>/insight.cins`), read again when the file
 /// changes: under `Web` the page the reference names, its visuals and the note that the insight
 /// player draws it when the form runs; under `Print` and `Page` the page as a sheet; under `Raw`
 /// the definition itself; under `Streamed` why it is not available. A bad reference, a missing
 /// insight or an unknown page is shown with its reason, as `LastError` would give it.
+///
+/// A running form shows what its host loaded (`running`: the version `InsightVersion` reports and
+/// the view's current page, from 0): that version's definition, at that page.
 pub(crate) fn viewer_insight_content(
     ctx: &egui::Context,
     ctrl_id: &str,
     source: &str,
     layout: &str,
+    running: Option<(u32, usize)>,
 ) -> Option<(Arc<ViewerPageContent>, usize)> {
     let reference = crate::viewer_insight::insight_reference(source)?;
-    let draft = reference.as_ref().ok().map(|r| crate::assets::resolve(&r.draft_file()));
-    let stamp = draft
+    let file = reference.as_ref().ok().map(|r| match running {
+        Some((v, _)) => crate::assets::resolve(&format!("{}/insight.cins", r.version_folder(v))),
+        None => crate::assets::resolve(&r.draft_file()),
+    });
+    let stamp = file
         .as_ref()
         .and_then(|p| std::fs::metadata(p).ok())
         .and_then(|m| m.modified().ok());
     let view = crate::viewer_insight::insight_layout(layout);
-    let id = egui::Id::new(("viewer-insight", ctrl_id, source.trim(), format!("{view:?}"), stamp));
+    let id = egui::Id::new(("viewer-insight", ctrl_id, source.trim(), format!("{view:?}"), stamp, running));
     if let Some(hit) = ctx.memory(|m| m.data.get_temp::<(Arc<ViewerPageContent>, usize)>(id)) {
         return Some(hit);
     }
-    let made = insight_page_content(reference, draft.as_deref(), view);
+    let made = insight_page_content(reference, file.as_deref(), view, running);
     let made = (Arc::new(made.0), made.1);
     ctx.memory_mut(|m| m.data.insert_temp(id, made.clone()));
     Some(made)
 }
 
-/// [`viewer_insight_content`] without the cache: the content and the page count.
+/// [`viewer_insight_content`] without the cache: the content and the page count. `file` is the
+/// draft's definition, or with `running` the loaded version's.
 pub(crate) fn insight_page_content(
     reference: Result<crate::viewer_insight::InsightRef, crate::viewer_insight::InsightRefError>,
-    draft: Option<&std::path::Path>,
+    file: Option<&std::path::Path>,
     view: crate::viewer_insight::InsightLayout,
+    running: Option<(u32, usize)>,
 ) -> (ViewerPageContent, usize) {
-    use crate::viewer_insight::InsightLayout as L;
+    use crate::viewer_insight::{InsightLayout as L, Shown};
     let say = |text: String| (ViewerPageContent::Text(text), 1);
     let r = match reference {
         Ok(r) => r,
@@ -9796,72 +9819,40 @@ pub(crate) fn insight_page_content(
     if view == L::Unavailable {
         return say(crate::viewer_insight::STREAMED_REFUSED.to_string());
     }
-    let file = r.draft_file();
-    let text = match draft.map(std::fs::read_to_string) {
+    let name = match running {
+        Some((v, _)) => format!("{}/insight.cins", r.version_folder(v)),
+        None => r.draft_file(),
+    };
+    let text = match file.map(std::fs::read_to_string) {
         Some(Ok(t)) => t,
-        _ => return say(format!("This project has no insight \"{}\": {file} does not exist.", r.name)),
+        _ => return say(format!("This project has no insight \"{}\": {name} does not exist.", r.name)),
     };
     if view == L::Definition {
         return (ViewerPageContent::Text(text), 1);
     }
     let insight = match cobolt_insight::model::insight::Insight::from_json(&text) {
         Ok(i) => i,
-        Err(e) => return say(format!("{file}: {e}")),
+        Err(e) => return say(format!("{name}: {e}")),
     };
     let pages = insight.pages.len().max(1);
-    let index = match &r.page {
-        None => 0,
-        Some(p) => match insight.pages.iter().position(|g| g.id == *p) {
-            Some(i) => i,
-            None => {
-                let ids: Vec<&str> = insight.pages.iter().map(|g| g.id.as_str()).collect();
-                return say(format!("The insight \"{}\" has no page \"{p}\": its pages are {}.", r.name, ids.join(", ")));
-            }
+    let (index, shown) = match running {
+        Some((v, page)) => (page.min(pages - 1), Shown::Version(v)),
+        None => match crate::viewer_insight::page_index(&insight, r.page.as_deref()) {
+            Ok(i) => (i, Shown::Draft(r.pin)),
+            Err(why) => return say(format!("{}.", capitalised(&why))),
         },
     };
-    let Some(page) = insight.pages.get(index) else {
-        return say(format!("The insight \"{}\" has no page.", r.name));
-    };
-    let version = match r.pin {
-        crate::viewer_insight::InsightPin::Live => "the live version".to_string(),
-        crate::viewer_insight::InsightPin::Version(n) => format!("version {n}"),
-    };
-    let cell = |s: &str| s.replace('|', "\\|");
-    let mut md = String::new();
-    match view {
-        L::Paper => {
-            md.push_str(&format!("# {} — {}\n\n", cell(&insight.name), cell(&page.name)));
-            md.push_str(&format!(
-                "*Print layout of page {} of {}, from the draft. A running form prints {version}.*\n\n",
-                index + 1,
-                insight.pages.len()
-            ));
-        }
-        _ => {
-            md.push_str(&format!("# {}\n\n", cell(&insight.name)));
-            md.push_str(&format!(
-                "**{}** · page {} of {} · draft\n\n*When the form runs, the insight player draws this page here, interactive, from {version}.*\n\n",
-                cell(&page.name),
-                index + 1,
-                insight.pages.len()
-            ));
-        }
-    }
-    if page.visuals.is_empty() {
-        md.push_str("This page has no visual yet.\n");
-    } else {
-        md.push_str("| Visual | Type | Shows |\n|---|---|---|\n");
-        for v in &page.visuals {
-            let kind = serde_json::to_value(v.kind).ok().and_then(|k| k.as_str().map(str::to_owned)).unwrap_or_default();
-            let shows: Vec<&str> = [&v.measure, &v.measure2, &v.measure3, &v.dim, &v.dim2]
-                .into_iter()
-                .filter_map(|f| f.as_deref())
-                .collect();
-            md.push_str(&format!("| {} | {} | {} |\n", cell(&v.title), kind, cell(&shows.join(", "))));
-        }
-    }
+    let md = crate::viewer_insight::page_markdown(&insight, index, view == L::Paper, shown);
     let doc = crate::viewer::parse_markdown(&md);
     (ViewerPageContent::Markdown { raw: md, doc }, pages)
+}
+
+fn capitalised(s: &str) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().chain(c).collect(),
+        None => String::new(),
+    }
 }
 
 /// What a host published for `source`, if anything.

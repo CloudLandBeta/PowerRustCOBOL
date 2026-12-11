@@ -243,6 +243,9 @@ pub fn is_known_method(name: &str) -> bool {
             | "LOADBYTES" | "SAVEAS" | "SAVEASPDF" | "SAVE-AS-PDF" | "PRINT" | "SHARE"
             | "FIND" | "FINDNEXT" | "FIND-NEXT" | "FINDPREVIOUS" | "FIND-PREVIOUS"
             | "FINDCLOSE" | "FIND-CLOSE"
+        // Viewer showing an insight (spec 117 §11.2)
+            | "INSIGHTGOTOPAGE" | "INSIGHTSETFILTER" | "INSIGHTCLEARFILTERS" | "INSIGHTASK"
+            | "INSIGHTEXPORT" | "INSIGHTREFRESH"
         // Viewer conversation mode (058 §8)
             | "APPENDHTML" | "APPEND-HTML" | "APPENDMARKDOWN" | "APPEND-MARKDOWN"
             | "APPENDRAW" | "APPEND-RAW" | "APPENDTOMESSAGE" | "APPEND-TO-MESSAGE"

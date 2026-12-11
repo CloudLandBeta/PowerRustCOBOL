@@ -117,7 +117,8 @@ impl Host {
     }
 
     /// The program's `MOVE` to the member `prop` of the control `idx` (already stored): on a Viewer, the
-    /// other spelling of the property is kept in step.
+    /// other spelling of the property is kept in step, and an insight source is loaded
+    /// (`viewer_door::path_written`, spec 117).
     pub(super) fn viewer_member_written(&mut self, inst: u32, idx: usize, prop: &str) {
         self.with_viewer(inst, idx, |port, v| port.written(inst, v, prop, false));
     }

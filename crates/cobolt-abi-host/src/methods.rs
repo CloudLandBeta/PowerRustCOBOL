@@ -761,6 +761,14 @@ pub fn call(tree: &mut FormTree, ctl: usize, method: &str, args: &[&str]) -> Res
                 }
             }
         }
+        // Spec 117 §11.2: a web form's Viewer shows no insight in this version (T41; M12 brings it).
+        "INSIGHTGOTOPAGE" | "INSIGHTSETFILTER" | "INSIGHTCLEARFILTERS" | "INSIGHTASK" | "INSIGHTEXPORT" | "INSIGHTREFRESH"
+            if is_class(&tree.ctls[ctl], ControlType::Viewer) =>
+        {
+            return Err(MethodError::Unsupported(format!(
+                "{method} acts on an insight, and a Viewer in a web or mobile form does not show insights in this version; open the insight's published page in the browser instead"
+            )))
+        }
         "PRINT" | "SHARE" | "SAVEAS" | "SAVEASPDF" | "SAVE-AS-PDF" if is_class(&tree.ctls[ctl], ControlType::Viewer) => {
             return Err(MethodError::Unsupported(format!(
                 "{method} needs the operating system (class D); use the backend to produce the document and download it"

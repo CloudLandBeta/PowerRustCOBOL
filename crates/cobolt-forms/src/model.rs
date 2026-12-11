@@ -1686,6 +1686,21 @@ pub fn runtime_property_names_for(type_name: &str) -> &'static [&'static str] {
     // member ended (`00` written, `91` read-only binding, `92` the value does not fit its field),
     // why, and the edits waiting for repair (one `card TAB member TAB property TAB value` per line).
     const GROUP_BOX: &[&str] = &["CommitStatus", "LastError", "PendingEdits"];
+    // Spec 117 §11.2 — what a running Viewer reports about the insight it shows: the version
+    // after `@Live` was resolved and the current cross-filter, per view (the unprefixed names are
+    // view 1's), the sheets of the last print or PDF, and what `onInsightVisualClick` was for.
+    const VIEWER: &[&str] = &[
+        "InsightVersion",
+        "InsightSelection",
+        "View1InsightVersion",
+        "View1InsightSelection",
+        "View2InsightVersion",
+        "View2InsightSelection",
+        "PrintedSheets",
+        "ClickedVisual",
+        "ClickedField",
+        "ClickedValue",
+    ];
     match ControlType::from_str(type_name) {
         ControlType::MenuBar => MENU_BAR,
         ControlType::SideMenu => SIDE_MENU,
@@ -1695,6 +1710,7 @@ pub fn runtime_property_names_for(type_name: &str) -> &'static [&'static str] {
         ControlType::DataGrid => DATA_GRID,
         ControlType::TreeView => TREE_VIEW,
         ControlType::GroupBox => GROUP_BOX,
+        ControlType::Viewer => VIEWER,
         ControlType::KnowledgeBase => KNOWLEDGE_BASE,
         ControlType::RestClient | ControlType::WebSearch => ASYNC,
         // Spec 078: each AWS control's answers, from the catalogue.
@@ -4286,6 +4302,13 @@ impl ControlType {
                 "onConversationCreated",
                 "onConversationSelected",
                 "onContentRendered",
+                // Spec 117 §11.2: an insight's own (`viewer_insight::EVENTS`).
+                "onInsightVisualClick",
+                "onInsightSelectionChanged",
+                "onInsightFilterChanged",
+                "onInsightAsked",
+                "onInsightVersionChanged",
+                "onInsightArchived",
                 "onClick",
                 "onDblClick",
                 "onDoubleClick",
@@ -6846,6 +6869,16 @@ impl Control {
                     props.insert(format!("{view}SearchCurrentMatch"), PropValue::Int(0));
                     props.insert(format!("{view}SearchMatchCount"), PropValue::Int(0));
                     props.insert(format!("{view}FindOpen"), PropValue::Bool(false));
+                    // Spec 117 §11.2: how the view shows an insight. Saved with the form; the
+                    // unprefixed names are view 1's, as for the other view properties.
+                    for (name, default) in crate::viewer_insight::SETTINGS {
+                        let value = if crate::viewer_insight::BOOL_SETTINGS.contains(&name) {
+                            PropValue::Bool(default == "true")
+                        } else {
+                            PropValue::String(default.into())
+                        };
+                        props.insert(format!("{view}{name}"), value);
+                    }
                 }
             }
 

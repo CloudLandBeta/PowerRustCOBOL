@@ -264,3 +264,57 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) {
         }
     }
 }
+
+/// Test support for the hosts that show an insight (spec 117 T39): an insight published the way
+/// the IDE publishes it, with only its definition in each version.
+#[doc(hidden)]
+pub mod testing {
+    use std::path::Path;
+
+    use crate::state::{Actor, StateFile};
+
+    const WHEN: &str = "2026-12-11T00:00:00Z";
+
+    fn actor() -> Actor<'static> {
+        Actor { who: "test", when: WHEN }
+    }
+
+    /// Writes `insights/<id>/` under `root`: one published version per definition in `versions`
+    /// (1, 2, …), the last one live on Development and also the draft, and `state.toml`.
+    pub fn publish(root: &Path, id: &str, versions: &[&str]) -> Result<(), String> {
+        let dir = root.join("insights").join(id);
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let mut state = StateFile::create(id, &actor());
+        for (i, text) in versions.iter().enumerate() {
+            if i > 0 {
+                state = state.edit(&actor()).map_err(|e| e.to_string())?;
+            }
+            state = state.publish(&actor(), None).map_err(|e| e.to_string())?;
+            let info = super::VersionInfo {
+                format: super::VERSION_FORMAT,
+                insight: id.to_string(),
+                number: state.last_version,
+                label: format!("v{}", state.last_version),
+                notes: String::new(),
+                author: "test".into(),
+                time: WHEN.into(),
+                draft_hash: format!("sha256:{}", super::sha256_hex(text.as_bytes())),
+                player: "1.0.0".into(),
+                contract: 1,
+            };
+            super::publish_snapshot(&dir.join("versions"), &info, &[("insight.cins".to_string(), text.as_bytes().to_vec())])
+                .map_err(|e| e.to_string())?;
+            std::fs::write(dir.join("insight.cins"), text).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(dir.join("state.toml"), state.to_toml()).map_err(|e| e.to_string())
+    }
+
+    /// Archives the insight `id` under `root`.
+    pub fn archive(root: &Path, id: &str) -> Result<(), String> {
+        let path = root.join("insights").join(id).join("state.toml");
+        let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+        let state = StateFile::from_toml(&text).map_err(|e| e.to_string())?.file;
+        let state = state.archive(&actor(), None).map_err(|e| e.to_string())?;
+        std::fs::write(&path, state.to_toml()).map_err(|e| e.to_string())
+    }
+}

@@ -2146,6 +2146,7 @@ dependencies = [
  "cobolt-compiler",
  "cobolt-form-host",
  "cobolt-forms",
+ "cobolt-insight",
  "cobolt-lexer",
  "cobolt-mcp",
  "cobolt-media",

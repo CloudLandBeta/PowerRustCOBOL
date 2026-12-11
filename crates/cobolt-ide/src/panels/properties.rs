@@ -6032,6 +6032,24 @@ impl PropertiesPanel {
                     .set_props
                     .push((id.to_owned(), key.into(), PropValue::String(picked)));
             }
+            // Spec 117 §11.2: the project's insights, with their state, as `insight:<id>`.
+            ui.menu_button("📊", |ui| {
+                let insights = project_insights();
+                if insights.is_empty() {
+                    ui.label(egui::RichText::new(tr.prop_viewer_no_insights).weak());
+                }
+                for (insight_id, name, state) in insights {
+                    let text = format!("{name}  ·  {state}");
+                    if ui.button(text).on_hover_text(format!("insight:{insight_id}")).clicked() {
+                        let picked = format!("insight:{insight_id}");
+                        *buf = picked.clone();
+                        action.set_props.push((id.to_owned(), key.into(), PropValue::String(picked)));
+                        ui.close();
+                    }
+                }
+            })
+            .response
+            .on_hover_text(tr.prop_viewer_insight_pick);
             if ui
                 .add_enabled(!cur.is_empty(), egui::Button::new("✕"))
                 .on_hover_text(tr.settings_bg_clear)
@@ -10165,7 +10183,7 @@ impl PropertiesPanel {
                 self.document_picker_row(ui, ctrl, id, "Source", "Source", tr, action);
                 combo_row_inline(
                     ui, id, "Format", ctrl, action,
-                    &["", "Text", "Markdown", "Image", "Pdf", "HtmlSubset"],
+                    &["", "Text", "Markdown", "Image", "Pdf", "HtmlSubset", "Insight"],
                 );
 
                 section_header(ui, tr.sec_viewer_view);
@@ -10214,6 +10232,34 @@ impl PropertiesPanel {
                     );
                 }
                 ui.add_space(4.0);
+
+                // Spec 117 §11.2: how each view shows an insight, for a view whose source is one.
+                for view in [1usize, 2] {
+                    let source = ctrl
+                        .get_prop(&format!("View{view}Source"))
+                        .map(|v| v.as_str().to_owned())
+                        .filter(|s| !s.trim().is_empty())
+                        .or_else(|| (view == 1).then(|| ctrl.get_prop("Source").map(|v| v.as_str().to_owned())).flatten())
+                        .unwrap_or_default();
+                    if !cobolt_forms::viewer_insight::is_insight_source(&source) || (view == 2 && !split_on) {
+                        continue;
+                    }
+                    section_header(ui, tr.sec_viewer_insight);
+                    if view == 2 {
+                        ui.label(egui::RichText::new(tr.viewer_second_view_hint).small().weak());
+                    }
+                    let key = |name: &str| format!("View{view}{name}");
+                    combo_row_inline(ui, id, &key("InsightFormFactor"), ctrl, action, &cobolt_forms::viewer_insight::FORM_FACTORS);
+                    combo_row_inline(ui, id, &key("InsightMode"), ctrl, action, &cobolt_forms::viewer_insight::MODES);
+                    text_prop_row(ui, id, &key("InsightFilters"), &key("InsightFilters"), ctrl, action, &mut self.text_bufs);
+                    text_prop_row(ui, id, &key("InsightAllowExport"), &key("InsightAllowExport"), ctrl, action, &mut self.text_bufs);
+                    bool_row_inline(ui, id, &key("InsightAllowShare"), &key("InsightAllowShare"), ctrl, action);
+                    bool_row_inline(ui, id, &key("InsightAskBar"), &key("InsightAskBar"), ctrl, action);
+                    bool_row_inline(ui, id, &key("InsightAllowNotes"), &key("InsightAllowNotes"), ctrl, action);
+                    text_prop_row(ui, id, &key("InsightIdentity"), &key("InsightIdentity"), ctrl, action, &mut self.text_bufs);
+                    text_prop_row(ui, id, &key("InsightBackendConfig"), &key("InsightBackendConfig"), ctrl, action, &mut self.text_bufs);
+                    ui.add_space(4.0);
+                }
 
                 section_header(ui, tr.sec_viewer_find);
                 bool_row_inline(ui, id, "View1FindOpen", "Find bar open", ctrl, action);
@@ -15825,6 +15871,32 @@ fn busy_row_readonly(ui: &mut Ui, ctrl: &Control) {
 /// a repaint, and the write lands on `lost_focus` — the same shape the
 /// Snackbar's `Text` row already uses, lifted out so three Viewer rows do
 /// not each repeat it.
+/// The project's insights for the Viewer's Source picker (spec 117 §11.2): each folder under
+/// `insights/` that holds an `insight.cins`, as its id, its name and its state, in name order. Read
+/// only while the picker's menu is open.
+fn project_insights() -> Vec<(String, String, String)> {
+    let root = cobolt_forms::assets::resolve("insights");
+    let Ok(entries) = std::fs::read_dir(&root) else { return Vec::new() };
+    let mut out = Vec::new();
+    for e in entries.flatten() {
+        let dir = e.path();
+        let Some(id) = dir.file_name().and_then(|n| n.to_str()).map(str::to_owned) else { continue };
+        let Ok(text) = std::fs::read_to_string(dir.join("insight.cins")) else { continue };
+        if !cobolt_insight::state::is_insight_id(&id) {
+            continue;
+        }
+        let name = cobolt_insight::model::insight::Insight::from_json(&text).map(|i| i.name).unwrap_or_else(|_| id.clone());
+        let state = std::fs::read_to_string(dir.join("state.toml"))
+            .ok()
+            .and_then(|t| cobolt_insight::state::StateFile::from_toml(&t).ok())
+            .map(|r| r.file.state.word())
+            .unwrap_or("Created");
+        out.push((id, name, state.to_owned()));
+    }
+    out.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+    out
+}
+
 fn text_prop_row(
     ui: &mut Ui,
     ctrl_id: &str,

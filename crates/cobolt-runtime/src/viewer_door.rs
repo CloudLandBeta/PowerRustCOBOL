@@ -116,6 +116,9 @@ pub fn conversation<'a>(state: &'a mut ViewerState, side: &dyn ViewerSide) -> &'
 pub fn method(state: &mut ViewerState, side: &mut dyn ViewerSide, m: &str, args: &[String]) -> Option<Option<String>> {
     let arg = |i: usize| args.get(i).map(|v| v.trim().to_string()).unwrap_or_default();
     let content = || args.first().cloned().unwrap_or_default();
+    if let Some(answer) = insight_method(side, m, args) {
+        return Some(answer);
+    }
     let answer = match m {
         "LOADBYTES" => {
             // R1's byte-buffer load. The bytes live beside the object rather than in a property: a
@@ -153,7 +156,10 @@ pub fn method(state: &mut ViewerState, side: &mut dyn ViewerSide, m: &str, args:
         // document.
         "SAVEAS" => {
             let path = arg(0);
-            if path.trim().is_empty() {
+            if showing_insight(side) {
+                // §11.2: an insight has no original bytes; the reason names what to use instead.
+                fail(side, cobolt_forms::viewer_insight::SAVE_AS_REFUSED);
+            } else if path.trim().is_empty() {
                 side.set(SAVE_AS_PDF, String::new());
                 let suggested = suggested_filename(state, side);
                 side.set(SAVE_AS_REQUEST, suggested);
@@ -191,12 +197,13 @@ pub fn method(state: &mut ViewerState, side: &mut dyn ViewerSide, m: &str, args:
         // R19/R20: the OS does the printing and the sharing. The request is left for the host to pick
         // up; the Complete/Cancelled event comes back through `report_os_outcome`, because only the OS
         // dialog knows which of the two happened.
-        "PRINT" => {
-            ask_os(state, side, ViewerOsAction::Print);
-            None
-        }
-        "SHARE" => {
-            ask_os(state, side, ViewerOsAction::Share);
+        "PRINT" | "SHARE" => {
+            let action = if m == "PRINT" { ViewerOsAction::Print } else { ViewerOsAction::Share };
+            if showing_insight(side) {
+                ask_os_insight(side, action);
+            } else {
+                ask_os(state, side, action);
+            }
             None
         }
         // ── §8.2's append surface ──
@@ -321,6 +328,275 @@ pub fn method(state: &mut ViewerState, side: &mut dyn ViewerSide, m: &str, args:
     Some(answer)
 }
 
+// ── Spec 117 §11.2: a Viewer showing an insight (T39) ───────────────────────────────────────────
+//
+// A running form opens the published version an `insight:` source resolves to, verified against its
+// `SHA256SUMS` first (A20), and reports it: `Format` = `Insight`, `InsightVersion`, the page count and
+// the page. What the rules keep about it travels as properties of the control (`_InsightPages`), so
+// the interpreter and the desktop runner hold it alike. The insight player that draws the page
+// interactively is the host's (T40); until then the Viewer paints the page's summary.
+
+/// The pages of the insight shown, one `id<TAB>name` per line.
+pub const INSIGHT_PAGES: &str = "_InsightPages";
+/// Set once `InsightRefresh` found the insight archived, so `onInsightArchived` is raised once.
+const INSIGHT_ARCHIVED: &str = "_InsightArchived";
+
+/// Write view 1's `name` under both spellings (`View1<name>` and `<name>`). The rules' own writes
+/// are not mirrored by the write hook, which is off while they run.
+fn set_view1(side: &mut dyn ViewerSide, name: &str, value: String) {
+    side.set(&format!("View1{name}"), value.clone());
+    side.set(name, value);
+}
+
+/// Whether the Viewer is showing an insight that loaded.
+fn showing_insight(side: &dyn ViewerSide) -> bool {
+    cobolt_forms::viewer::ViewerFormat::from_str(&side.get("Format")) == cobolt_forms::viewer::ViewerFormat::Insight
+        && cobolt_forms::viewer_insight::is_insight_source(&side.get("_LoadedSource"))
+}
+
+fn fail(side: &mut dyn ViewerSide, why: impl Into<String>) {
+    side.set("LastError", why.into());
+    side.event("onError");
+}
+
+/// The pages of `opened`, as [`INSIGHT_PAGES`] keeps them.
+fn pages_text(opened: &cobolt_forms::viewer_insight::OpenedInsight) -> String {
+    opened.insight.pages.iter().map(|p| format!("{}\t{}", p.id, p.name.replace(['\t', '\n'], " "))).collect::<Vec<_>>().join("\n")
+}
+
+/// Report `opened` as shown: its version, its pages and `page` (from 0).
+fn publish_insight(side: &mut dyn ViewerSide, opened: &cobolt_forms::viewer_insight::OpenedInsight, page: usize) {
+    side.set(INSIGHT_PAGES, pages_text(opened));
+    side.set("_PageCount", opened.insight.pages.len().max(1).to_string());
+    set_view1(side, "InsightVersion", opened.version.to_string());
+    set_view1(side, "Page", (page + 1).to_string());
+}
+
+/// [`open_source`] for an `insight:` source: the reference read, the version opened and verified,
+/// the page found; or R4's failure, which leaves what was shown before.
+fn open_insight(side: &mut dyn ViewerSide, path: &str) -> bool {
+    use cobolt_forms::viewer_insight as vi;
+    let opened = match vi::insight_reference(path) {
+        None => unreachable!("open_insight is called for an insight source"),
+        Some(Err(why)) => Err(cobolt_forms::viewer::ViewerLoadError::InsightReference(why.to_string()).to_message()),
+        Some(Ok(r)) => vi::open_version(&r).map_err(|e| e.to_string()).and_then(|o| {
+            vi::page_index(&o.insight, r.page.as_deref()).map(|page| (o, page))
+        }),
+    };
+    let opened = opened.and_then(|o| {
+        if vi::insight_layout(&side.get("Layout")) == vi::InsightLayout::Unavailable {
+            Err(vi::STREAMED_REFUSED.to_string())
+        } else {
+            Ok(o)
+        }
+    });
+    match opened {
+        Ok((opened, page)) => {
+            // Web is an insight's default layout (divergence 29).
+            if let Some(layout) = vi::layout_for_new_source(path, &side.get("Layout")) {
+                side.set("Layout", layout.to_string());
+            }
+            side.set("Progress", "100".into());
+            side.event("onLoadProgress");
+            side.set("Format", cobolt_forms::viewer::ViewerFormat::Insight.as_str().to_string());
+            side.set("LastError", String::new());
+            side.set("_LoadedSource", path.to_string());
+            side.set(INSIGHT_ARCHIVED, String::new());
+            set_view1(side, "InsightSelection", String::new());
+            publish_insight(side, &opened, page);
+            side.event("onLoaded");
+            true
+        }
+        Err(why) => {
+            side.set("LastError", why);
+            let previous = side.get("_LoadedSource");
+            for name in ["Source", "View1Source"] {
+                side.put_quiet(name, previous.clone());
+            }
+            side.event("onError");
+            false
+        }
+    }
+}
+
+/// The insight methods of §11.2 (`m`, upper case): what each answers, or `None` when `m` is not one.
+fn insight_method(side: &mut dyn ViewerSide, m: &str, args: &[String]) -> Option<Option<String>> {
+    use cobolt_forms::viewer_insight as vi;
+    let arg = |i: usize| args.get(i).map(|v| v.trim().to_string()).unwrap_or_default();
+    if !matches!(m, "INSIGHTGOTOPAGE" | "INSIGHTSETFILTER" | "INSIGHTCLEARFILTERS" | "INSIGHTASK" | "INSIGHTEXPORT" | "INSIGHTREFRESH") {
+        return None;
+    }
+    if !showing_insight(side) {
+        fail(side, vi::NO_INSIGHT);
+        return Some(None);
+    }
+    match m {
+        "INSIGHTGOTOPAGE" => {
+            let wanted = arg(0);
+            let pages = side.get(INSIGHT_PAGES);
+            let found = pages.lines().position(|l| {
+                let (id, name) = l.split_once('\t').unwrap_or((l, ""));
+                id.eq_ignore_ascii_case(&wanted) || (!name.is_empty() && name.eq_ignore_ascii_case(&wanted))
+            });
+            match found {
+                Some(i) => set_view1(side, "Page", (i + 1).to_string()),
+                None => {
+                    let ids: Vec<&str> = pages.lines().map(|l| l.split('\t').next().unwrap_or(l)).collect();
+                    fail(side, format!("the insight has no page \"{wanted}\": its pages are {}", ids.join(", ")));
+                }
+            }
+        }
+        "INSIGHTSETFILTER" => match vi::set_filter(&view_prop(side, "InsightFilters"), &arg(0), &arg(1)) {
+            Ok(filters) => {
+                set_view1(side, "InsightFilters", filters);
+                side.event("onInsightFilterChanged");
+            }
+            Err(why) => fail(side, why),
+        },
+        "INSIGHTCLEARFILTERS" => {
+            let had_filters = !view_prop(side, "InsightFilters").trim().is_empty();
+            let had_selection = !view_prop(side, "InsightSelection").trim().is_empty();
+            if had_filters {
+                set_view1(side, "InsightFilters", String::new());
+                side.event("onInsightFilterChanged");
+            }
+            if had_selection {
+                set_view1(side, "InsightSelection", String::new());
+                side.event("onInsightSelectionChanged");
+            }
+        }
+        "INSIGHTASK" => {
+            if !truthy(&view_prop(side, "InsightAskBar")) {
+                fail(side, vi::ASK_BAR_OFF);
+            } else {
+                fail(side, vi::ASK_LATER);
+            }
+        }
+        "INSIGHTEXPORT" => {
+            let (word, path) = (arg(0), arg(1));
+            match vi::export_format(&word) {
+                None => fail(side, format!("InsightExport writes {}; \"{word}\" is not one of them", vi::EXPORT_FORMATS.join(", "))),
+                Some(f) if !vi::export_allowed(&view_prop(side, "InsightAllowExport"), f) => {
+                    fail(side, format!("InsightAllowExport does not list {f}: add it to the list to allow this export"))
+                }
+                Some(_) if path.is_empty() => fail(side, "InsightExport names the file to write: InsightExport(format, path)"),
+                Some(_) => fail(side, vi::EXPORT_NEEDS_PLAYER),
+            }
+        }
+        "INSIGHTREFRESH" => refresh_insight(side),
+        _ => unreachable!(),
+    }
+    Some(None)
+}
+
+/// `InsightRefresh()`: the insight's record read again. Archived or removed since it loaded raises
+/// `onInsightArchived` once and leaves the page shown; for `@Live`, a different live version is
+/// opened (verified) and `onInsightVersionChanged` raised.
+fn refresh_insight(side: &mut dyn ViewerSide) {
+    use cobolt_forms::viewer_insight as vi;
+    let source = side.get("_LoadedSource");
+    let Some(Ok(reference)) = vi::insight_reference(&source) else { return };
+    let state = match vi::read_state(&reference) {
+        Ok(s) => s,
+        Err(e) => return fail(side, e.to_string()),
+    };
+    if vi::withdrawn(&state) {
+        if side.get(INSIGHT_ARCHIVED).trim().is_empty() {
+            side.set(INSIGHT_ARCHIVED, "1".into());
+            side.event("onInsightArchived");
+        }
+        return;
+    }
+    side.set(INSIGHT_ARCHIVED, String::new());
+    let version = match vi::resolve_version(&reference, &state) {
+        Ok(v) => v,
+        Err(e) => return fail(side, e.to_string()),
+    };
+    if version.to_string() == view_prop(side, "InsightVersion").trim() {
+        return;
+    }
+    match vi::open_version(&reference) {
+        Ok(opened) => {
+            // The page the reader is on, by its id, when the new version still has it.
+            let current = parse_i(view_prop(side, "Page")).max(1) as usize - 1;
+            let id = side.get(INSIGHT_PAGES).lines().nth(current).map(|l| l.split('\t').next().unwrap_or(l).to_string());
+            let page = id.and_then(|id| vi::page_index(&opened.insight, Some(&id)).ok()).unwrap_or(0);
+            publish_insight(side, &opened, page);
+            side.event("onInsightVersionChanged");
+        }
+        Err(e) => fail(side, e.to_string()),
+    }
+}
+
+/// The current page of the insight shown, as the Viewer prints it: the version opened again (and
+/// verified) and the page laid out as its print layout (divergence 30), written as a PDF at `dest`.
+/// `PrintedSheets` reports the sheets written.
+#[cfg(feature = "pdf")]
+fn insight_page_pdf(side: &mut dyn ViewerSide, dest: &std::path::Path) -> Result<(), String> {
+    use cobolt_forms::viewer_insight as vi;
+    let source = side.get("_LoadedSource");
+    let reference = match vi::insight_reference(&source) {
+        Some(Ok(r)) => r,
+        _ => return Err(vi::NO_INSIGHT.to_string()),
+    };
+    let version: u32 = view_prop(side, "InsightVersion").trim().parse().unwrap_or(0);
+    let pinned = vi::InsightRef { pin: vi::InsightPin::Version(version), ..reference };
+    let opened = vi::open_version(&pinned).map_err(|e| e.to_string())?;
+    let page = (parse_i(view_prop(side, "Page")).max(1) as usize - 1).min(opened.insight.pages.len().saturating_sub(1));
+    let md = vi::page_markdown(&opened.insight, page, true, vi::Shown::Version(opened.version));
+    let mut viewer = cobolt_forms::Control::new(side.name(), cobolt_forms::ControlType::Viewer, 0, 0);
+    let size = side.get("FontSize");
+    if !size.trim().is_empty() {
+        viewer.set_prop("FontSize", cobolt_forms::PropValue::String(size));
+    }
+    let title = opened.insight.pages.get(page).map(|p| format!("{} — {}", opened.insight.name, p.name)).unwrap_or_else(|| opened.insight.name.clone());
+    cobolt_forms::viewer_pdf::markdown_to_pdf(&viewer, &md, &title, dest)?;
+    let sheets = std::fs::read(dest).map(|b| pdf_pages(&b)).unwrap_or(0);
+    side.set("PrintedSheets", sheets.max(1).to_string());
+    Ok(())
+}
+
+#[cfg(not(feature = "pdf"))]
+fn insight_page_pdf(_side: &mut dyn ViewerSide, _dest: &std::path::Path) -> Result<(), String> {
+    Err("this application was built without Save as PDF".to_string())
+}
+
+/// The pages of a PDF: its `/Type /Page` objects (not `/Pages`).
+#[cfg_attr(not(feature = "pdf"), allow(dead_code))]
+fn pdf_pages(bytes: &[u8]) -> usize {
+    let mut n = 0;
+    for (i, w) in bytes.windows(5).enumerate() {
+        if w == b"/Type" {
+            let rest = &bytes[i + 5..];
+            let rest = &rest[rest.iter().take_while(|b| b.is_ascii_whitespace()).count()..];
+            if rest.starts_with(b"/Page") && !rest[5..].starts_with(b"s") {
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
+/// `Print()` and `Share()` of an insight: its current page as a PDF in the temporary folder, handed to
+/// the operating system as a document is. Share asks `InsightAllowShare` first.
+fn ask_os_insight(side: &mut dyn ViewerSide, action: ViewerOsAction) {
+    if action == ViewerOsAction::Share && !truthy(&view_prop(side, "InsightAllowShare")) {
+        return fail(side, "sharing this insight is off: set InsightAllowShare to true to allow it");
+    }
+    let name = side.get("_LoadedSource").trim().trim_start_matches(|c: char| c != ':').trim_start_matches(':').replace(['@', '#', '/', '\\'], "-");
+    let path = std::env::temp_dir().join("powerrustcobol-viewer").join(format!("{name}.pdf"));
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    match insight_page_pdf(side, &path) {
+        Ok(()) => {
+            let prop = if action == ViewerOsAction::Print { PRINT_REQUEST } else { SHARE_REQUEST };
+            side.set(prop, path.to_string_lossy().into_owned());
+        }
+        Err(e) => fail(side, e),
+    }
+}
+
 /// Publish what the engine paints, and raise §8.2 item 6's `onContentRendered` unless `rendered` is
 /// false: clearing a pane is not content arriving.
 ///
@@ -397,6 +673,18 @@ pub fn mirror_alias(side: &mut dyn ViewerSide, prop: &str, val: &str) {
         "SearchCurrentMatch",
         "SearchMatchCount",
         "FindOpen",
+        // Spec 117 §11.2: how view 1 shows an insight, and what it reports.
+        "InsightFormFactor",
+        "InsightMode",
+        "InsightIdentity",
+        "InsightAskBar",
+        "InsightAllowNotes",
+        "InsightAllowExport",
+        "InsightAllowShare",
+        "InsightFilters",
+        "InsightBackendConfig",
+        "InsightVersion",
+        "InsightSelection",
     ];
     let other = if let Some(rest) = prop.strip_prefix("View1") {
         if !ALIASED.iter().any(|a| a.eq_ignore_ascii_case(rest)) {
@@ -466,6 +754,15 @@ pub fn open_source(side: &mut dyn ViewerSide, source: &str) -> bool {
         side.set("Progress", "0".into());
         return true;
     }
+    if cobolt_forms::viewer_insight::is_insight_source(&path) {
+        return open_insight(side, &path);
+    }
+    // A document replaces an insight: what was reported about it goes.
+    if !side.get(INSIGHT_PAGES).is_empty() {
+        side.set(INSIGHT_PAGES, String::new());
+        set_view1(side, "InsightVersion", String::new());
+        set_view1(side, "InsightSelection", String::new());
+    }
     let resolved = cobolt_forms::assets::resolve(&path);
     let src = DocumentSource::Path(resolved.to_string_lossy().into_owned());
 
@@ -510,6 +807,18 @@ pub fn open_source(side: &mut dyn ViewerSide, source: &str) -> bool {
 /// Whether writing `prop` starts a load: either spelling of the source.
 pub fn is_source(prop: &str) -> bool {
     prop.eq_ignore_ascii_case("Source") || prop.eq_ignore_ascii_case("View1Source")
+}
+
+/// A handler's `MOVE`/`SET … TO VWR-1::Source` (a write by path, not by `SetProperty`). A document
+/// written this way is only mirrored: the host draws it (spec 058). An insight is loaded here, as
+/// `written` loads it: it is verified, its version and pages reported and its events raised, which no
+/// host does while drawing (spec 117 §11.2, A20). Shared by the interpreter and the runner.
+pub fn path_written(side: &mut dyn ViewerSide, prop: &str, val: &str) {
+    if is_source(prop) && cobolt_forms::viewer_insight::is_insight_source(val) {
+        written(side, prop, val);
+    } else {
+        mirror_alias(side, prop, val);
+    }
 }
 
 /// The program wrote `prop` (`val`) on the Viewer: a source starts a load, and an aliased view
@@ -558,6 +867,18 @@ pub fn suggested_filename(state: &ViewerState, side: &dyn ViewerSide) -> String 
 /// The name the Save as PDF panel opens with: `conversation.pdf` for a conversation, else the
 /// document's own proposed name as a `.pdf`.
 pub fn suggested_pdf_name(state: &ViewerState, side: &dyn ViewerSide) -> String {
+    // An insight's page: `<insight>-<page>.pdf`.
+    if showing_insight(side) {
+        let source = side.get("_LoadedSource");
+        if let Some(Ok(r)) = cobolt_forms::viewer_insight::insight_reference(&source) {
+            let page = parse_i(view_prop(side, "Page")).max(1) as usize - 1;
+            let id = side.get(INSIGHT_PAGES).lines().nth(page).map(|l| l.split('\t').next().unwrap_or(l).to_string());
+            return match id {
+                Some(id) => format!("{}-{id}.pdf", r.name),
+                None => format!("{}.pdf", r.name),
+            };
+        }
+    }
     if !side.get("_ConversationHtml").trim().is_empty() || side.get("Layout").trim().eq_ignore_ascii_case("Streamed") {
         return "conversation.pdf".to_string();
     }
@@ -587,6 +908,9 @@ pub fn save_as(state: &ViewerState, side: &dyn ViewerSide, path: &str) -> Result
     if dest.is_empty() {
         return Err("no destination path".to_string());
     }
+    if showing_insight(side) {
+        return Err(cobolt_forms::viewer_insight::SAVE_AS_REFUSED.to_string());
+    }
     let bytes = document_bytes(state, &side.get("Source"))?;
     std::fs::write(dest, &bytes).map_err(|e| format!("could not write document: {e}"))
 }
@@ -594,11 +918,15 @@ pub fn save_as(state: &ViewerState, side: &dyn ViewerSide, path: &str) -> Result
 /// `SaveAsPdf`: the conversation a `Streamed` Viewer holds, or its Markdown or text document, laid out
 /// as a PDF at `path`; a PDF document is copied as it stands. Other formats say what the method takes.
 #[cfg(feature = "pdf")]
-pub fn save_as_pdf(state: &ViewerState, side: &dyn ViewerSide, path: &str) -> Result<(), String> {
+pub fn save_as_pdf(state: &ViewerState, side: &mut dyn ViewerSide, path: &str) -> Result<(), String> {
     use cobolt_forms::viewer::ViewerFormat;
     let dest = std::path::Path::new(path.trim());
     if dest.as_os_str().is_empty() {
         return Err("no destination path".to_string());
+    }
+    // §11.2: an insight's current page, as its print layout.
+    if showing_insight(side) {
+        return insight_page_pdf(side, dest);
     }
     let title = dest.file_stem().and_then(|s| s.to_str()).unwrap_or("Document").to_string();
     // The PDF is what the Viewer paints, so the painting follows the Viewer's own settings: its bubble
@@ -630,7 +958,7 @@ pub fn save_as_pdf(state: &ViewerState, side: &dyn ViewerSide, path: &str) -> Re
 }
 
 #[cfg(not(feature = "pdf"))]
-pub fn save_as_pdf(_state: &ViewerState, _side: &dyn ViewerSide, _path: &str) -> Result<(), String> {
+pub fn save_as_pdf(_state: &ViewerState, _side: &mut dyn ViewerSide, _path: &str) -> Result<(), String> {
     Err("this application was built without Save as PDF".to_string())
 }
 
