@@ -194,5 +194,37 @@ fn new_insight_makes_a_blank_listed_draft() {
     let e = draft::create(&mut host, &root, "Another", "Page 1").unwrap_err();
     assert!(e.to_string().contains("semantic model"), "{e}");
     assert!(!dir.join("insights/another").exists());
+
+    // New Model (divergence 23) makes one from the project's data sources; then the insight can be made.
+    let rel = cobolt_project_tools::insight_model::create(&mut host, &root, "Sales").unwrap();
+    assert_eq!(rel, "insights/models/sales-2.csem", "sales.csem is still on disk");
+    let manifest = std::fs::read_to_string(root.manifest()).unwrap();
+    assert!(manifest.contains("insights/models/sales-2.csem"), "listed: {manifest}");
+    let model = cobolt_insight::model::semantic::SemanticModel::from_toml(&std::fs::read_to_string(dir.join(&rel)).unwrap()).unwrap();
+    assert_eq!(model.name, "sales-2");
+    // Every source's default query resolves against it: each of its fields is one of the model's.
+    let view = cobolt_compiler::project_manifest_view(root.manifest()).unwrap();
+    let sources: Vec<_> = view
+        .datasources
+        .iter()
+        .map(|r| cobolt_insight::model::datasource::DataSource::from_toml(&std::fs::read_to_string(dir.join(r)).unwrap()).unwrap())
+        .collect();
+    let catalog = cobolt_insight::fields::Catalog::new(&sources, Some(&model)).unwrap();
+    for ds in &sources {
+        let q = cobolt_insight::sql::parse(&cobolt_insight::fields::default_query_text(ds), ds.lang().into()).unwrap();
+        let fields = cobolt_insight::fields::resolve(&q, &catalog).unwrap_or_else(|e| panic!("{}: {}", ds.name, e.message));
+        assert!(!fields.is_empty(), "{}", ds.name);
+    }
+    let id = draft::create(&mut host, &root, "Another", "Page 1").unwrap();
+    assert_eq!(draft::open(&root, &id, Target::Draft).unwrap().insight["model"], "insights/models/sales-2.csem");
+
+    // With no data source there is nothing to name, and it says so.
+    let text = std::fs::read_to_string(root.manifest()).unwrap();
+    let start = text.find("datasources = [").unwrap();
+    let end = start + text[start..].find(']').unwrap() + 1;
+    std::fs::write(root.manifest(), format!("{}datasources = []{}", &text[..start], &text[end..])).unwrap();
+    let e = cobolt_project_tools::insight_model::create(&mut host, &root, "Other").unwrap_err();
+    assert!(e.to_string().contains("Add a data source first"), "{e}");
+    assert!(!dir.join("insights/models/other.csem").exists());
     clean(&dir);
 }

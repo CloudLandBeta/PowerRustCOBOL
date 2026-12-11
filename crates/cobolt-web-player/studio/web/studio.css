@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* Visual Insight Studio (spec 117 T32): the shell. The panes are filled by T33–T36. */
+/* Visual Insight Studio (spec 117 T32–T34): the shell, the Data pane and the Query tab. */
 :root {
   color-scheme: light dark;
   --bg: #f6f7f9;
@@ -8,15 +8,18 @@
   --muted: #59636e;
   --line: #d0d7de;
   --accent: #0b63ce;
+  --good: #1a7f37;
+  --bad: #b42318;
+  --code: #eef1f4;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 14px;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #16181c; --panel: #1f2228; --ink: #e6e8eb; --muted: #a3abb5; --line: #353a42; --accent: #5aa2ff; }
+  :root { --bg: #16181c; --panel: #1f2228; --ink: #e6e8eb; --muted: #a3abb5; --line: #353a42; --accent: #5aa2ff; --good: #4ac26b; --bad: #ff7b72; --code: #16181c; }
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); }
-#app { display: grid; grid-template-rows: auto 1fr auto; height: 100%; }
+#app { display: grid; grid-template-rows: auto 1fr auto auto; height: 100%; }
 .bar { display: flex; gap: 16px; align-items: baseline; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .bar .product { font-weight: 600; }
 .bar .project, .bar .state { color: var(--muted); }
@@ -29,6 +32,42 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); 
 .canvas { overflow: auto; }
 .tabs { display: flex; gap: 4px; padding: 6px 12px; background: var(--panel); border-top: 1px solid var(--line); }
 .tab { font: inherit; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 4px 12px; cursor: pointer; }
+.tab[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.tabs .spacer { flex: 1; }
+.tabs button[data-action] { font: inherit; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+.tabs button:disabled { opacity: .45; cursor: default; }
+.status { color: var(--muted); padding: 4px 8px; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status.bad { color: var(--bad); }
+.pane h3 { font-size: 12px; color: var(--muted); margin: 16px 0 6px; }
+.muted { color: var(--muted); }
+.problem { color: var(--bad); }
+.empty { color: var(--muted); }
+.source { margin: 0 0 8px; }
+.source summary { cursor: pointer; padding: 2px 0; }
+.source .table { font-weight: 600; }
+.badge { font-size: 11px; padding: 0 6px; border: 1px solid var(--accent); color: var(--accent); border-radius: 8px; }
+.fields, .queries { list-style: none; margin: 4px 0 0; padding: 0 0 0 12px; }
+.field { padding: 2px 0; }
+.field.measure span { color: var(--accent); }
+.query { font: inherit; color: var(--accent); background: none; border: 0; padding: 2px 0; cursor: pointer; text-align: left; }
+.drawer { background: var(--panel); border-top: 1px solid var(--line); padding: 8px 16px 12px; max-height: 45vh; overflow: auto; }
+.query-head { display: flex; gap: 12px; align-items: baseline; margin-bottom: 6px; }
+.query-head select { font: inherit; }
+textarea.sql, pre.sql { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 13px; }
+textarea.sql { width: 100%; resize: vertical; background: var(--code); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+textarea.sql[readonly] { opacity: .8; }
+pre.sql { background: var(--code); border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin: 0; white-space: pre-wrap; }
+.drawer h3 { font-size: 12px; color: var(--muted); margin: 12px 0 4px; }
+.diag { margin: 6px 0; }
+.diag.ok { color: var(--good); }
+.diag.bad { color: var(--bad); }
+.note { color: var(--muted); font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12px; margin: 2px 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.chip { font-size: 12px; padding: 1px 8px; border: 1px solid var(--line); border-radius: 10px; }
+.chip.measure { border-color: var(--accent); color: var(--accent); }
+.drawer button[data-action="apply"] { font: inherit; color: #fff; background: var(--accent); border: 0; border-radius: 6px; padding: 4px 14px; cursor: pointer; }
+.drawer button[data-action="apply"]:disabled { opacity: .45; cursor: default; }
+button:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tab:focus-visible, .picker a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .picker { padding: 24px; }
 .picker ul { list-style: none; padding: 0; margin: 0; max-width: 640px; }

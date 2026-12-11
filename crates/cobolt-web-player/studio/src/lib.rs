@@ -10,17 +10,23 @@
 //! (`/s/<token>/`), and the API beside them (`/s/<token>/api/…`, `cobolt-project-tools`
 //! `insight_studio`). The page (`web/index.js`) asks `api/session` and hands its text to
 //! [`shell`], which answers the Studio's markup in the IDE's language: the title bar with the
-//! insight and its state, and the five panes of Phase 1 (Data, Visuals, Format, Query, Theme),
-//! which T33–T36 fill.
+//! insight and its state, and the five panes of Phase 1 (Data, Visuals, Format, Query, Theme).
+//! The page then asks `api/insight` and `api/catalog` and fills them: [`data_pane`] and [`query_tab`]
+//! (T34, [`data`], [`query`]), checking a query as it is typed ([`diagnose`]); the draft is changed
+//! through `api/patch`, `api/undo` and `api/redo` (T33).
 //!
 //! The Studio holds no secret and opens no connection of its own: everything goes through the API
 //! of the IDE that launched it, under the same path.
 
 use serde::Deserialize;
+use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
+pub mod data;
+pub mod doc;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod fingerprint;
+pub mod query;
 pub mod texts;
 
 use texts::Texts;
@@ -72,6 +78,61 @@ pub fn lang(session: &str) -> String {
     serde_json::from_str::<Session>(session).map(|s| Texts::of(&s.lang).code.to_string()).unwrap_or_else(|_| "en".to_string())
 }
 
+fn argument(arg: &str) -> Result<(Value, &'static Texts, doc::Doc), String> {
+    let v: Value = serde_json::from_str(arg).map_err(|e| format!("the Studio's request: {e}"))?;
+    let t = Texts::of(v.get("lang").and_then(Value::as_str).unwrap_or("en"));
+    let d = doc::Doc::from_value(&v)?;
+    Ok((v, t, d))
+}
+
+fn text_at<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
+    v.get(key).and_then(Value::as_str).filter(|s| !s.is_empty())
+}
+
+/// The Data pane for `{"lang", "opened", "catalog"}` ([`data::pane`]).
+#[wasm_bindgen]
+pub fn data_pane(arg: &str) -> Result<String, String> {
+    let (_, t, d) = argument(arg)?;
+    Ok(data::pane(&d, t))
+}
+
+/// The Query tab for `{"lang", "opened", "catalog", "query"?, "text"?, "visual"?}` ([`query::tab`]).
+#[wasm_bindgen]
+pub fn query_tab(arg: &str) -> Result<String, String> {
+    let (v, t, d) = argument(arg)?;
+    Ok(query::tab(&d, text_at(&v, "query"), v.get("text").and_then(Value::as_str), text_at(&v, "visual"), t))
+}
+
+/// Checks `{"lang", "opened", "catalog", "query", "text"}` as it is typed: `{"ok", "message", "line",
+/// "column", "fields", "text"}`, where `text` is the message as the tab shows it.
+#[wasm_bindgen]
+pub fn diagnose(arg: &str) -> Result<String, String> {
+    let (v, t, d) = argument(arg)?;
+    let q = text_at(&v, "query").and_then(|id| d.insight.queries.iter().find(|q| q.id == id)).ok_or("no such query")?;
+    let catalog = d.catalog()?;
+    let (diag, _) = query::diagnose(v.get("text").and_then(Value::as_str).unwrap_or(&q.text), q.lang, &catalog);
+    let mut out = serde_json::to_value(&diag).map_err(|e| e.to_string())?;
+    out["text"] = json!(query::diagnosis_text(&diag, t));
+    Ok(out.to_string())
+}
+
+/// The JSON Patch that saves `text` as query `id`'s text: it tests the text it replaces, so a query
+/// changed meanwhile (by an agent, in the editor) is not overwritten.
+#[wasm_bindgen]
+pub fn query_patch(arg: &str) -> Result<String, String> {
+    let (v, _, d) = argument(arg)?;
+    let id = text_at(&v, "query").ok_or("no query")?;
+    let i = d.insight.queries.iter().position(|q| q.id == id).ok_or("no such query")?;
+    let text = v.get("text").and_then(Value::as_str).ok_or("no text")?;
+    let path = format!("/queries/{i}/text");
+    Ok(json!([
+        {"op": "test", "path": format!("/queries/{i}/id"), "value": id},
+        {"op": "test", "path": path, "value": d.insight.queries[i].text},
+        {"op": "replace", "path": path, "value": text},
+    ])
+    .to_string())
+}
+
 /// The Studio's markup. Every value from the session is escaped.
 pub fn markup(s: &Session) -> String {
     let t = Texts::of(&s.lang);
@@ -117,8 +178,17 @@ pub fn markup(s: &Session) -> String {
     out.push_str(&format!("<section class=\"canvas\" aria-label=\"{0}\"></section>", esc(t.canvas)));
     out.push_str(&format!("<aside class=\"pane format\" aria-label=\"{0}\"><h2>{0}</h2></aside>", esc(t.format)));
     out.push_str("</main>");
+    out.push_str("<section class=\"drawer\" hidden></section>");
+    let edits = match &s.insight {
+        Some(i) if !i.read_only() => format!(
+            "<span class=\"spacer\"></span><button type=\"button\" data-action=\"undo\" disabled>{}</button><button type=\"button\" data-action=\"redo\" disabled>{}</button><span class=\"status\" role=\"status\"></span>",
+            esc(t.undo),
+            esc(t.redo)
+        ),
+        _ => "<span class=\"spacer\"></span><span class=\"status\" role=\"status\"></span>".to_string(),
+    };
     out.push_str(&format!(
-        "<footer class=\"tabs\"><button type=\"button\" class=\"tab\" data-tab=\"query\">{}</button><button type=\"button\" class=\"tab\" data-tab=\"theme\">{}</button></footer>",
+        "<footer class=\"tabs\"><button type=\"button\" class=\"tab\" data-tab=\"query\" aria-pressed=\"false\">{}</button><button type=\"button\" class=\"tab\" data-tab=\"theme\" aria-pressed=\"false\">{}</button>{edits}</footer>",
         esc(t.query),
         esc(t.theme)
     ));
@@ -161,7 +231,8 @@ mod tests {
         for pane in ["Data", "Visuals", "Format"] {
             assert!(en.contains(&format!("<h2>{pane}</h2>")), "{pane}");
         }
-        assert!(en.contains("data-tab=\"query\">Query<") && en.contains("data-tab=\"theme\">Theme<"));
+        assert!(en.contains("data-tab=\"query\" aria-pressed=\"false\">Query<") && en.contains("data-tab=\"theme\" aria-pressed=\"false\">Theme<"));
+        assert!(en.contains("data-action=\"undo\" disabled>Undo<"), "an editable insight has Undo");
         assert!(!en.contains("class=\"readonly\""));
         let pt = shell(&session("pt", "archived")).unwrap();
         assert!(pt.contains(">Dados<") && pt.contains(">Arquivado · no ar v2<") && pt.contains("class=\"readonly\""), "{pt}");

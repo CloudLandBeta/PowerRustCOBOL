@@ -27,6 +27,8 @@
 //!   project's insights ([`StudioProject`]), read from disk on every request so the states are current;
 //! - `GET /api/insight?id=<id>[&version=<n>]`: the draft or a version, whether it may be changed, and what
 //!   `validate` finds ([`crate::insight_draft::open`], T33);
+//! - `GET /api/catalog?id=<id>`: the model it reads and the project's data sources, for the Data pane and the
+//!   query diagnostics, which the Studio runs itself (T34);
 //! - `POST /api/patch` `{"id", "patch"}`, `POST /api/undo` and `POST /api/redo` `{"id"}`: the draft
 //!   changed ([`crate::insight_draft`]), written through the IDE's host so it refuses a file with unsaved
 //!   changes and reloads what was written. A write must come from the Studio's own page: the cookie, an
@@ -373,14 +375,27 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
         let body = session_json(&project, query_value(&req.query, "insight").and_then(clean_id)).to_string();
         return respond(&mut stream, 200, "OK", "application/json; charset=utf-8", &[], body.as_bytes(), head_only);
     }
+    // An id is a name, never a path: refused before it reaches the project (as the POST routes do).
+    let id_or_bad = || query_value(&req.query, "id").and_then(clean_id).ok_or_else(|| ApiError::Bad("id: an insight id".into()));
     if req.path == "/api/insight" {
-        let id = query_value(&req.query, "id").and_then(clean_id).unwrap_or("");
+        let id = match id_or_bad() {
+            Ok(id) => id,
+            Err(e) => return api(&mut stream, Err(e), head_only),
+        };
         let target = match query_value(&req.query, "version").map(str::parse::<u32>) {
             None => Target::Draft,
             Some(Ok(n)) => Target::Version(n),
             Some(Err(_)) => return api(&mut stream, Err(ApiError::Bad("version: a number".into())), head_only),
         };
         let answer = with_root(shared, |_, root| draft::open(root, id, target).map(|o| o.to_json()).map_err(ApiError::from));
+        return api(&mut stream, answer, head_only);
+    }
+    if req.path == "/api/catalog" {
+        let id = match id_or_bad() {
+            Ok(id) => id,
+            Err(e) => return api(&mut stream, Err(e), head_only),
+        };
+        let answer = with_root(shared, |_, root| draft::catalog(root, id).map_err(ApiError::from));
         return api(&mut stream, answer, head_only);
     }
     if write {

@@ -90,6 +90,8 @@ pub enum ProjectPanelEvent {
     AddDataSource,
     /// Spec 117 T33 — *New Insight…* on the Insights group.
     NewInsight,
+    /// Spec 117 T34 — *New Model* on the Models group (divergence 23).
+    NewModel,
     /// Spec 117 T28 — a command of an insight's context menu.
     Insight { id: String, name: String, action: crate::panels::insight_versions::InsightAction },
     /// User chose "Import existing…" — add an existing file of this kind.
@@ -1163,7 +1165,8 @@ impl ProjectPanel {
             events.push(ProjectPanelEvent::AddDataSource);
         }
 
-        group(ui, "models", tr.ins_models, None, &mut |ui| {
+        // Spec 117 T34 — New Model (divergence 23).
+        let new_model = group(ui, "models", tr.ins_models, Some(tr.ins_cmd_new_model), &mut |ui| {
             if rows.models.is_empty() {
                 return empty(ui);
             }
@@ -1178,6 +1181,9 @@ impl ProjectPanel {
                 }
             }
         });
+        if new_model {
+            events.push(ProjectPanelEvent::NewModel);
+        }
         let show_removed = &mut self.show_removed_insights;
         let new_insight = group(ui, "insights", tr.ins_insights, Some(tr.ins_cmd_new_insight), &mut |ui| {
             let shown: Vec<_> = rows.insights.iter().filter(|i| *show_removed || i.state != State::Removed).collect();

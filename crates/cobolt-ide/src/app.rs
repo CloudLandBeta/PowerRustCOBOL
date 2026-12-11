@@ -18197,6 +18197,7 @@ impl eframe::App for CoboltApp {
                     ProjectPanelEvent::Insight { id, name, action } => self.insight_command(id, name, action),
                     ProjectPanelEvent::AddDataSource => self.open_datasource_wizard(),
                     ProjectPanelEvent::NewInsight => self.new_insight_dialog(),
+                    ProjectPanelEvent::NewModel => self.new_model_dialog(),
                     ProjectPanelEvent::OpenGraceChat => {
                         self.show_grace_chat = true;
                         self.show_project_settings = false;

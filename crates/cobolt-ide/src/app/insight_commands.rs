@@ -144,6 +144,27 @@ impl CoboltApp {
         self.insight_dialog = Some(InsightDialog::new("", "", Kind::NewInsight { name: String::new() }));
     }
 
+    /// *New Model* (spec 117 §3.1, T34, divergence 23): the dialog that names it.
+    pub(super) fn new_model_dialog(&mut self) {
+        self.insight_dialog = Some(InsightDialog::new("", "", Kind::NewModel { name: String::new() }));
+    }
+
+    /// Writes the starter model `name` from the project's data sources and opens it in the editor, where the
+    /// developer names the fields and adds the policies. A refusal keeps the dialog open.
+    fn create_model(&mut self, name: &str) {
+        let tr = self.lang.tr();
+        let Some(root) = self.insight_root() else { return };
+        let Some(mut host) = self.ui_probe_host(&root) else { return };
+        match cobolt_project_tools::insight_model::create(&mut host, &root, name) {
+            Ok(rel) => {
+                self.insight_dialog = None;
+                self.project.refresh_insights();
+                self.open_in_editor(root.dir().join(rel));
+            }
+            Err(e) => dialog_error(&mut self.insight_dialog, error_text(&tr, &e)),
+        }
+    }
+
     /// Creates the blank insight `name` and opens it in the Studio (§4.1). A refusal keeps the dialog open.
     fn create_insight(&mut self, name: &str) {
         let tr = self.lang.tr();
@@ -325,6 +346,10 @@ impl CoboltApp {
             Request::Duplicate { id: new_id, name: new_name } => (tr.ins_cmd_duplicate, self.with_ui_host(|h, root| insight::duplicate(h, root, &id, &new_id, &new_name))),
             Request::Create(new_name) => {
                 self.create_insight(&new_name);
+                return;
+            }
+            Request::CreateModel(new_name) => {
+                self.create_model(&new_name);
                 return;
             }
         };
@@ -547,6 +572,17 @@ mod tests {
         assert_eq!(new_id, "board-pack");
         assert!(project.files.insights.contains(&new_rel), "{:?}", project.files.insights);
         assert!(std::fs::read_to_string(&manifest).unwrap().contains(&new_rel));
+
+        // T34: New Model lists its model through the IDE's model too, over every source (the UI's one included).
+        let mut h = host(&root, &manifest, &mut project, vec![]);
+        let model_rel = cobolt_project_tools::insight_model::create(&mut h, &root, "Board").unwrap();
+        drop(h);
+        assert_eq!(model_rel, "insights/models/board.csem");
+        assert!(project.files.models.contains(&model_rel), "{:?}", project.files.models);
+        assert!(std::fs::read_to_string(&manifest).unwrap().contains(&model_rel));
+        let starter = cobolt_insight::model::semantic::SemanticModel::from_toml(&std::fs::read_to_string(dir.join(&model_rel)).unwrap()).unwrap();
+        assert!(!starter.dimensions.is_empty() && !starter.measures.is_empty(), "{starter:?}");
+        assert!(starter.dimensions.iter().any(|d| d.table == "targets_ui") || starter.measures.iter().any(|m| m.table == "targets_ui"), "the source added through the UI is in it");
 
         insight::remove(&root, ID, &actor, None).unwrap();
         let mut h = host(&root, &manifest, &mut project, vec![]);

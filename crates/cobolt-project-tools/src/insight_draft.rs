@@ -258,6 +258,44 @@ fn step<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, id: &str, act
     finish(root, id, true, written, history)
 }
 
+/// What the Studio resolves an insight's queries against (T34): the model the insight names and every
+/// data source the project lists, in the project's order (the first is the *Default*, §7.4). A file that
+/// cannot be read is a problem in the answer, not a failure, so the Data pane still shows the others.
+pub fn catalog(root: &ProjectRoot, id: &str) -> Result<Value, InsightError> {
+    let path = draft_path(root, id)?;
+    let insight = Insight::from_json(&read_text(root, &path)?).map_err(|e| InsightError::Invalid(vec![format!("{}: {e}", rel(root, &path))]))?;
+    let view = cobolt_compiler::project_manifest_view(root.manifest()).map_err(failed)?;
+    let mut problems = Vec::new();
+    let model = match root.resolve(&insight.model) {
+        Ok(p) if Path::new(&insight.model).starts_with("insights/models") => match std::fs::read_to_string(&p) {
+            Ok(t) => match cobolt_insight::model::semantic::SemanticModel::from_toml(&t) {
+                Ok(m) => serde_json::to_value(m).map_err(failed)?,
+                Err(e) => {
+                    problems.push(format!("{}: {e}", insight.model));
+                    Value::Null
+                }
+            },
+            Err(e) => {
+                problems.push(format!("{}: {e}", insight.model));
+                Value::Null
+            }
+        },
+        _ => {
+            problems.push(format!("The insight names the model “{}”, which is not under insights/models/.", insight.model));
+            Value::Null
+        }
+    };
+    let mut sources = Vec::new();
+    for r in &view.datasources {
+        let text = root.resolve(r).map_err(|e| e.to_string()).and_then(|p| std::fs::read_to_string(p).map_err(|e| e.to_string()));
+        match text.and_then(|t| cobolt_insight::model::datasource::DataSource::from_toml(&t).map_err(|e| e.to_string())) {
+            Ok(ds) => sources.push(json!({"rel": r, "source": serde_json::to_value(ds).map_err(failed)?})),
+            Err(e) => problems.push(format!("{r}: {e}")),
+        }
+    }
+    Ok(json!({"model": model, "sources": sources, "problems": problems, "maxRows": view.insights_settings.max_rows_per_query}))
+}
+
 /// An id from a name: lower-case letters and digits, other runs as `-`, at most 48 characters.
 pub fn id_for(name: &str) -> String {
     let mut out = String::new();

@@ -28,6 +28,26 @@ pub struct Texts {
     pub published: &'static str,
     pub archived: &'static str,
     pub removed: &'static str,
+    pub no_sources: &'static str,
+    pub default_source: &'static str,
+    pub dimension: &'static str,
+    pub measure: &'static str,
+    pub queries_here: &'static str,
+    pub used_one: &'static str,
+    pub used_many: &'static str,
+    pub no_queries: &'static str,
+    pub query_ok: &'static str,
+    pub at_line: &'static str,
+    pub apply: &'static str,
+    pub apply_to_see: &'static str,
+    pub sent: &'static str,
+    pub secured: &'static str,
+    pub plan: &'static str,
+    pub no_visual_reads: &'static str,
+    pub for_visual: &'static str,
+    pub undo: &'static str,
+    pub redo: &'static str,
+    pub as_developer: &'static str,
 }
 
 impl Texts {
@@ -54,7 +74,16 @@ impl Texts {
         }
     }
 
-    pub fn all(&self) -> [&'static str; 16] {
+    /// *1 visual*, *3 visuals*.
+    pub fn used_by(&self, n: usize) -> String {
+        if n == 1 {
+            self.used_one.to_string()
+        } else {
+            self.used_many.replacen("{}", &n.to_string(), 1)
+        }
+    }
+
+    pub fn all(&self) -> [&'static str; 36] {
         [
             self.title,
             self.data,
@@ -72,6 +101,26 @@ impl Texts {
             self.published,
             self.archived,
             self.removed,
+            self.no_sources,
+            self.default_source,
+            self.dimension,
+            self.measure,
+            self.queries_here,
+            self.used_one,
+            self.used_many,
+            self.no_queries,
+            self.query_ok,
+            self.at_line,
+            self.apply,
+            self.apply_to_see,
+            self.sent,
+            self.secured,
+            self.plan,
+            self.no_visual_reads,
+            self.for_visual,
+            self.undo,
+            self.redo,
+            self.as_developer,
         ]
     }
 }
@@ -96,6 +145,26 @@ static EN: Texts = Texts {
     published: "Published",
     archived: "Archived",
     removed: "Removed",
+    no_sources: "No data source yet. Add one in the IDE: the + of Data Sources.",
+    default_source: "Default",
+    dimension: "Dimension",
+    measure: "Measure",
+    queries_here: "Queries in this insight",
+    used_one: "1 visual",
+    used_many: "{} visuals",
+    no_queries: "No query yet.",
+    query_ok: "Checks: {} fields.",
+    at_line: "Line {}, column {}: {}",
+    apply: "Apply",
+    apply_to_see: "Apply the query to see what runs.",
+    sent: "Sent",
+    secured: "Run with the policies",
+    plan: "Plan",
+    no_visual_reads: "No visual reads this query yet.",
+    for_visual: "For the visual “{}”",
+    undo: "Undo",
+    redo: "Redo",
+    as_developer: "As the developer: an Owner, who sees every row a policy allows.",
 };
 
 static ES: Texts = Texts {
@@ -116,6 +185,26 @@ static ES: Texts = Texts {
     published: "Publicado",
     archived: "Archivado",
     removed: "Quitado",
+    no_sources: "Aún no hay fuentes de datos. Agregue una en el IDE: el + de Fuentes de datos.",
+    default_source: "Predeterminada",
+    dimension: "Dimensión",
+    measure: "Medida",
+    queries_here: "Consultas de este insight",
+    used_one: "1 visualización",
+    used_many: "{} visualizaciones",
+    no_queries: "Aún no hay consultas.",
+    query_ok: "Correcta: {} campos.",
+    at_line: "Línea {}, columna {}: {}",
+    apply: "Aplicar",
+    apply_to_see: "Aplique la consulta para ver lo que se ejecuta.",
+    sent: "Enviada",
+    secured: "Ejecutada con las políticas",
+    plan: "Plan de ejecución",
+    no_visual_reads: "Ninguna visualización lee esta consulta todavía.",
+    for_visual: "Para la visualización «{}»",
+    undo: "Deshacer",
+    redo: "Rehacer",
+    as_developer: "Como desarrollador: un Propietario, que ve todas las filas que permite una política.",
 };
 
 static PT: Texts = Texts {
@@ -136,6 +225,26 @@ static PT: Texts = Texts {
     published: "Publicado",
     archived: "Arquivado",
     removed: "Removido",
+    no_sources: "Ainda não há fonte de dados. Adicione uma no IDE: o + de Fontes de dados.",
+    default_source: "Padrão",
+    dimension: "Dimensão",
+    measure: "Medida",
+    queries_here: "Consultas deste insight",
+    used_one: "1 visual",
+    used_many: "{} visuais",
+    no_queries: "Ainda não há consulta.",
+    query_ok: "Tudo certo: {} campos.",
+    at_line: "Linha {}, coluna {}: {}",
+    apply: "Aplicar",
+    apply_to_see: "Aplique a consulta para ver o que roda.",
+    sent: "Enviada",
+    secured: "Executada com as políticas",
+    plan: "Plano",
+    no_visual_reads: "Nenhum visual lê esta consulta ainda.",
+    for_visual: "Para o visual “{}”",
+    undo: "Desfazer",
+    redo: "Refazer",
+    as_developer: "Como desenvolvedor: um Dono, que vê todas as linhas que uma política permite.",
 };
 
 static JA: Texts = Texts {
@@ -156,6 +265,26 @@ static JA: Texts = Texts {
     published: "公開済み",
     archived: "アーカイブ済み",
     removed: "削除済み",
+    no_sources: "データソースはまだありません。IDE の「データソース」の + から追加してください。",
+    default_source: "既定",
+    dimension: "ディメンション",
+    measure: "メジャー",
+    queries_here: "このインサイトのクエリ",
+    used_one: "ビジュアル 1 個",
+    used_many: "ビジュアル {} 個",
+    no_queries: "クエリはまだありません。",
+    query_ok: "問題ありません: フィールド {} 個。",
+    at_line: "{} 行 {} 列: {}",
+    apply: "適用",
+    apply_to_see: "実行される内容を見るにはクエリを適用してください。",
+    sent: "送信",
+    secured: "ポリシー適用後の実行",
+    plan: "実行計画",
+    no_visual_reads: "このクエリを読むビジュアルはまだありません。",
+    for_visual: "ビジュアル「{}」",
+    undo: "元に戻す",
+    redo: "やり直す",
+    as_developer: "開発者として: ポリシーが許可するすべての行を見られるオーナーです。",
 };
 
 static ZH: Texts = Texts {
@@ -176,6 +305,26 @@ static ZH: Texts = Texts {
     published: "已发布",
     archived: "已归档",
     removed: "已移除",
+    no_sources: "还没有数据源。请在 IDE 中通过“数据源”的 + 添加。",
+    default_source: "默认",
+    dimension: "维度",
+    measure: "度量",
+    queries_here: "此洞察中的查询",
+    used_one: "1 个视觉对象",
+    used_many: "{} 个视觉对象",
+    no_queries: "还没有查询。",
+    query_ok: "检查通过：{} 个字段。",
+    at_line: "第 {} 行，第 {} 列：{}",
+    apply: "应用",
+    apply_to_see: "应用查询后即可查看实际执行的内容。",
+    sent: "已发送",
+    secured: "应用策略后执行",
+    plan: "执行计划",
+    no_visual_reads: "还没有视觉对象读取此查询。",
+    for_visual: "视觉对象“{}”",
+    undo: "撤销",
+    redo: "重做",
+    as_developer: "以开发者身份：所有者，可看到策略允许的所有行。",
 };
 
 static FR: Texts = Texts {
@@ -196,4 +345,24 @@ static FR: Texts = Texts {
     published: "Publié",
     archived: "Archivé",
     removed: "Retiré",
+    no_sources: "Aucune source de données pour l'instant. Ajoutez-en une dans l'IDE : le + de Sources de données.",
+    default_source: "Par défaut",
+    dimension: "Dimension",
+    measure: "Mesure",
+    queries_here: "Requêtes de cet insight",
+    used_one: "1 visuel",
+    used_many: "{} visuels",
+    no_queries: "Aucune requête pour l'instant.",
+    query_ok: "Valide : {} champs.",
+    at_line: "Ligne {}, colonne {} : {}",
+    apply: "Appliquer",
+    apply_to_see: "Appliquez la requête pour voir ce qui s'exécute.",
+    sent: "Envoyée",
+    secured: "Exécutée avec les politiques",
+    plan: "Plan d'exécution",
+    no_visual_reads: "Aucun visuel ne lit encore cette requête.",
+    for_visual: "Pour le visuel « {} »",
+    undo: "Annuler",
+    redo: "Rétablir",
+    as_developer: "En tant que développeur : un Propriétaire, qui voit toutes les lignes qu'une politique autorise.",
 };

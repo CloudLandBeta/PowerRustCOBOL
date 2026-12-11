@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+//
+// Licensed under the Apache License, Version 2.0.
+// See the LICENSE file in the project root for full license information.
+
+//! *New Model* (spec 117 §3.1, divergence 23): a starter semantic model, `insights/models/<name>.csem`, over every
+//! data source of the project, so the first insight has something to read. It is a start, written to be edited:
+//!
+//! - each visible column of each logical table is a field: a **measure** added up with `SUM` when it is a
+//!   number and not one of the table's keys, otherwise a **dimension**; a hidden column (a key kept for
+//!   joining) is not a field;
+//! - a field is named after its column; when another table already gave that name, after the table and the
+//!   column (`tickets_month`), since a model's names are unique;
+//! - a table **joins** another (left join, so no row of the first is lost) when it has a column named after
+//!   the other table's one key;
+//! - no row or column policy: who may see what is the developer's to write (§10).
+//!
+//! It is written only when every data source reads and the model passes its own check.
+
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use cobolt_insight::model::datasource::{ColumnType, DataSource};
+use cobolt_insight::model::semantic::{Aggregation, Better, Dimension, JoinType, Measure, ModelJoin, SemanticModel, ValueFormat, SEMANTIC_FORMAT};
+
+use crate::host::{FileList, ProjectHost};
+use crate::insight::{failed, rel, write_atomically, InsightError};
+use crate::insight_draft::id_for;
+use crate::root::ProjectRoot;
+
+/// *Order date* from `order_date`.
+fn label_for(name: &str) -> String {
+    let words = name.replace('_', " ");
+    let mut c = words.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().chain(c).collect(),
+        None => String::new(),
+    }
+}
+
+/// The starter model `name` over `sources` (see the module's rules).
+pub fn starter(name: &str, sources: &[DataSource]) -> SemanticModel {
+    let mut taken = BTreeSet::new();
+    let mut dimensions = Vec::new();
+    let mut measures = Vec::new();
+    for ds in sources {
+        let t = &ds.table;
+        for c in t.columns.iter().filter(|c| !c.hidden) {
+            let mut field = c.name.clone();
+            if taken.contains(&field) {
+                field = format!("{}_{}", t.name, c.name);
+                let base = field.clone();
+                let mut n = 2;
+                while taken.contains(&field) {
+                    field = format!("{base}_{n}");
+                    n += 1;
+                }
+            }
+            taken.insert(field.clone());
+            let column = (field != c.name).then(|| c.name.clone());
+            let number = matches!(c.kind, ColumnType::Integer | ColumnType::Decimal);
+            if number && !t.keys.contains(&c.name) {
+                measures.push(Measure {
+                    label: label_for(&c.name),
+                    name: field,
+                    table: t.name.clone(),
+                    column,
+                    agg: Aggregation::Sum,
+                    format: if c.kind == ColumnType::Integer { ValueFormat::Int } else { ValueFormat::Dec },
+                    better: Better::Up,
+                    synonyms: Vec::new(),
+                });
+            } else {
+                dimensions.push(Dimension { label: label_for(&c.name), name: field, table: t.name.clone(), column, synonyms: Vec::new() });
+            }
+        }
+    }
+    let mut joins: Vec<ModelJoin> = Vec::new();
+    for a in sources {
+        for b in sources {
+            let (a, b) = (&a.table, &b.table);
+            let [key] = b.keys.as_slice() else { continue };
+            if a.name == b.name || !a.columns.iter().any(|c| &c.name == key) {
+                continue;
+            }
+            // One join per pair of tables: the first found, in the project's order.
+            if joins.iter().any(|j| (j.left == a.name && j.right == b.name) || (j.left == b.name && j.right == a.name)) {
+                continue;
+            }
+            joins.push(ModelJoin { left: a.name.clone(), right: b.name.clone(), on: vec![(key.clone(), key.clone())], kind: JoinType::Left });
+        }
+    }
+    SemanticModel { format: SEMANTIC_FORMAT, name: name.to_string(), dimensions, measures, joins, row_policies: Vec::new(), column_policies: Vec::new() }
+}
+
+/// A file stem from a name, `-2`… when one is taken.
+fn free_stem(models: &Path, name: &str) -> String {
+    let base = match id_for(name) {
+        s if s == "insight" => "model".to_string(),
+        s => s,
+    };
+    let taken = |s: &str| models.join(format!("{s}.csem")).exists();
+    if !taken(&base) {
+        return base;
+    }
+    (2..10_000).map(|n| format!("{base}-{n}")).find(|c| !taken(c)).unwrap_or_else(|| format!("{base}-new"))
+}
+
+/// *New Model*: writes the starter model named `name` and lists it with the project's models through the
+/// host. Answers its project path (`insights/models/sales.csem`).
+pub fn create<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, name: &str) -> Result<String, InsightError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(failed("A model needs a name."));
+    }
+    let view = cobolt_compiler::project_manifest_view(root.manifest()).map_err(failed)?;
+    if view.datasources.is_empty() {
+        return Err(failed("A model names the fields of the project's data sources, and this project has none yet. Add a data source first."));
+    }
+    let mut sources = Vec::new();
+    let mut problems = Vec::new();
+    for r in &view.datasources {
+        let text = root.resolve(r).map_err(|e| e.to_string()).and_then(|p| std::fs::read_to_string(p).map_err(|e| e.to_string()));
+        match text.and_then(|t| DataSource::from_toml(&t).map_err(|e| e.to_string())) {
+            Ok(ds) => sources.push(ds),
+            Err(e) => problems.push(format!("{r}: {e}")),
+        }
+    }
+    if !problems.is_empty() {
+        return Err(InsightError::Invalid(problems));
+    }
+    let dir = root.dir().join("insights").join("models");
+    let stem = free_stem(&dir, name);
+    let model = starter(&stem, &sources);
+    let text = model.to_toml();
+    // What is written must read back: the same check every reader makes.
+    SemanticModel::from_toml(&text).map_err(|e| failed(format!("the starter model does not check: {e}")))?;
+    let path = dir.join(format!("{stem}.csem"));
+    std::fs::create_dir_all(&dir).map_err(|e| failed(format!("{}: {e}", rel(root, &dir))))?;
+    write_atomically(&path, text.as_bytes()).map_err(|e| failed(format!("{}: {e}", rel(root, &path))))?;
+    let r = rel(root, &path);
+    if let Err(e) = host.record(&r, FileList::Models) {
+        let _ = std::fs::remove_file(&path);
+        return Err(failed(e));
+    }
+    Ok(r)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn source(toml: &str) -> DataSource {
+        DataSource::from_toml(toml).unwrap()
+    }
+
+    #[test]
+    fn a_starter_model_names_every_visible_column_once_and_joins_on_keys() {
+        let ledger = source(
+            "format = 1\nname = \"LEDGER\"\nkind = \"csv\"\npath = \"l.csv\"\n[table]\nname = \"ledger\"\ncolumns = [\
+             {name = \"month\", type = \"text\"}, {name = \"cust_id\", type = \"integer\", hidden = true}, \
+             {name = \"revenue\", type = \"decimal\"}, {name = \"orders\", type = \"integer\"}]\n",
+        );
+        let customers = source(
+            "format = 1\nname = \"CUSTMAST\"\nkind = \"csv\"\npath = \"c.csv\"\n[table]\nname = \"customers\"\nkeys = [\"cust_id\"]\ncolumns = [\
+             {name = \"cust_id\", type = \"integer\"}, {name = \"region\", type = \"text\"}, {name = \"month\", type = \"date\"}]\n",
+        );
+        let m = starter("sales", &[ledger, customers]);
+        let dims: Vec<(&str, &str, Option<&str>)> = m.dimensions.iter().map(|d| (d.name.as_str(), d.table.as_str(), d.column.as_deref())).collect();
+        assert_eq!(
+            dims,
+            [("month", "ledger", None), ("cust_id", "customers", None), ("region", "customers", None), ("customers_month", "customers", Some("month"))],
+            "a key is a dimension even when it is a number; a name already taken is prefixed with the table"
+        );
+        let measures: Vec<(&str, ValueFormat)> = m.measures.iter().map(|x| (x.name.as_str(), x.format)).collect();
+        assert_eq!(measures, [("revenue", ValueFormat::Dec), ("orders", ValueFormat::Int)], "the hidden key is not a field");
+        assert!(m.measures.iter().all(|x| x.agg == Aggregation::Sum));
+        assert_eq!(m.dimensions[3].label, "Month");
+        assert_eq!(m.joins.len(), 1);
+        assert_eq!((m.joins[0].left.as_str(), m.joins[0].right.as_str(), m.joins[0].kind), ("ledger", "customers", JoinType::Left));
+        assert_eq!(m.joins[0].on, [("cust_id".to_string(), "cust_id".to_string())]);
+        assert!(m.row_policies.is_empty() && m.column_policies.is_empty(), "policies are the developer's to write");
+        SemanticModel::from_toml(&m.to_toml()).expect("it passes its own check");
+    }
+
+    #[test]
+    fn labels_read_as_words() {
+        assert_eq!(label_for("order_date"), "Order date");
+        assert_eq!(label_for("csat"), "Csat");
+    }
+}

@@ -191,6 +191,8 @@ pub enum Request {
     Duplicate { id: String, name: String },
     /// New Insight: a blank insight of this name.
     Create(String),
+    /// New Model: a starter model of this name.
+    CreateModel(String),
     Close,
 }
 
@@ -209,6 +211,8 @@ pub enum Kind {
     Rename { name: String },
     /// *New Insight…* (blank), spec 117 §3.1, T33.
     NewInsight { name: String },
+    /// *New Model*, spec 117 §3.1, T34 (divergence 23).
+    NewModel { name: String },
     Duplicate { id: String, name: String },
 }
 
@@ -239,6 +243,7 @@ impl InsightDialog {
             Kind::Rename { .. } => tr.ins_cmd_rename,
             Kind::Duplicate { .. } => tr.ins_cmd_duplicate,
             Kind::NewInsight { .. } => return tr.ins_cmd_new_insight.trim_end_matches('…').to_string(),
+            Kind::NewModel { .. } => return tr.ins_cmd_new_model.trim_end_matches('…').to_string(),
         };
         format!("{} — {}", what.trim_end_matches('…'), self.name)
     }
@@ -261,6 +266,7 @@ impl InsightDialog {
         let mut asked = None;
         let dim = crate::theme::active().text_dim;
         let warn = crate::theme::active().warn;
+        let model = matches!(self.kind, Kind::NewModel { .. });
         match &mut self.kind {
             Kind::Publish { validation, label, notes, reason, outcome } => match outcome {
                 Some(Ok(done)) => {
@@ -417,7 +423,7 @@ impl InsightDialog {
                     }
                 });
             }
-            Kind::NewInsight { name } => {
+            Kind::NewInsight { name } | Kind::NewModel { name } => {
                 ui.horizontal(|ui| {
                     ui.label(tr.ins_name);
                     ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY));
@@ -425,7 +431,8 @@ impl InsightDialog {
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if btn(ui, !name.trim().is_empty(), tr.ins_btn_create).clicked() {
-                        asked = Some(Request::Create(name.trim().to_string()));
+                        let name = name.trim().to_string();
+                        asked = Some(if model { Request::CreateModel(name) } else { Request::Create(name) });
                     }
                     if btn(ui, true, tr.ins_btn_cancel).clicked() {
                         asked = Some(Request::Close);

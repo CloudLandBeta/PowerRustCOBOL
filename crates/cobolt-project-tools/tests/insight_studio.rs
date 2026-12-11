@@ -148,13 +148,15 @@ fn the_studio_answers_only_the_browser_the_ide_launched() {
 #[ignore = "serves the built Studio for a person to look at"]
 fn serve_the_built_studio_for_a_look() {
     let dir = cobolt_project_tools::insight_studio::studio_dir().unwrap();
+    // A copy, to try the edits without changing the example.
+    let proj = std::env::var_os("PRC_STUDIO_LOOK_PROJECT").map(PathBuf::from).unwrap_or_else(example);
     let project = StudioProject {
-        dir: example(),
+        dir: proj.clone(),
         name: "PowerInsights".into(),
         lang: std::env::var("PRC_STUDIO_LOOK_LANG").unwrap_or_else(|_| "en".into()),
         insights: vec!["insights/sales-performance-2026/insight.cins".into()],
     };
-    let server = start(&dir, project, StudioTexts { not_launched: "Start Visual Insight Studio from the PowerRustCOBOL IDE.".into() }, headless(&example())).unwrap();
+    let server = start(&dir, project, StudioTexts { not_launched: "Start Visual Insight Studio from the PowerRustCOBOL IDE.".into() }, headless(&proj)).unwrap();
     println!("LAUNCH {}", server.launch_url(Some("sales-performance-2026")).unwrap());
     println!("LAUNCH {}", server.launch_url(None).unwrap());
     let secs = std::env::var("PRC_STUDIO_LOOK_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(300);
@@ -208,6 +210,17 @@ fn the_studio_changes_the_draft_through_its_api() {
     assert!(opened["readOnly"].is_null() && opened["errors"].as_array().unwrap().is_empty(), "{opened}");
     assert_eq!(get(p, &format!("/api/insight?id={id}"), None).status, 403, "behind the cookie");
     assert_eq!(get(p, &format!("/api/insight?id={id}&version=x"), Some(&cookie)).status, 400);
+    assert_eq!(get(p, "/api/insight?id=..%2Fsecrets", Some(&cookie)).status, 400, "an id is a name, never a path");
+
+    // T34: the catalog the Studio checks queries against: the insight's model, every source in the project's order.
+    let catalog: serde_json::Value = serde_json::from_str(&get(p, &format!("/api/catalog?id={id}"), Some(&cookie)).body).unwrap();
+    assert_eq!(catalog["model"]["name"], "sales", "{catalog}");
+    let names: Vec<&str> = catalog["sources"].as_array().unwrap().iter().map(|s| s["source"]["name"].as_str().unwrap()).collect();
+    assert_eq!(names.first(), Some(&"LEDGER"), "the first is the Default: {names:?}");
+    assert!(names.len() >= 4 && catalog["problems"].as_array().unwrap().is_empty(), "{catalog}");
+    assert_eq!(catalog["maxRows"], 50_000);
+    assert_eq!(get(p, &format!("/api/catalog?id={id}"), None).status, 403, "behind the cookie");
+    assert_eq!(get(p, "/api/catalog?id=..%2Fsecrets", Some(&cookie)).status, 400, "an id is a name, never a path");
 
     let patch = format!(r#"{{"id":"{id}","patch":[{{"op":"replace","path":"/name","value":"Renamed in the Studio"}}]}}"#);
     // A write from another page, without its Origin, or not as JSON: refused, nothing written.
