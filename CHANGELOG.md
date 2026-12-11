@@ -1,6 +1,10 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.144 — 2026-12-11
+
+**Feature (spec 117, T35 part 2): the Studio's canvas shows the project's data.** **Why:** a developer designs an insight against real rows, and the Studio is meant to start the development Backend it needs. **What changed:** each visual on the Studio's canvas now asks the project's development Backend, the same one Run → Start Backend and the Preview run, and draws what it answers. When no Backend is running, the first visual's request starts it (the Output panel says so) and the canvas waits for it; when it cannot start, each card says why. The data is read as the developer sees it in the Query tab: every row a row policy allows with its "all rows" value. The IDE still holds no token for this and opens no connection itself: `rcrun backend run --relay` takes the Studio's requests on its standard input and makes each call through its own endpoint, so it is checked, limited and logged like a browser's call. A Desktop project with insights now has Start and Stop Backend in the Run menu, since its insights give it a Backend.
+
 ## 2.1.143 — 2026-12-11
 
 **Feature (spec 117, T35 part 1): the Studio's canvas and Visuals pane.** **Why:** a developer builds an insight by placing visuals on a page and seeing it as viewers will. **What changed:** the canvas shows the insight's page drawn by the same player part and stylesheet a published insight uses, so what the Studio shows is what viewers get; page tabs switch pages, and Desktop, Tablet or Phone shows each form factor's layout. A query that does not check costs only its own visuals, each saying why, so an unfinished draft still draws. The Visuals pane lists the eight visuals: a click, or a drag onto the canvas, adds one that reads the first data source's default query (added to the insight the first time), with its fields chosen, a title from them (*Revenue by Month*), and the first free place on the page; it is one change, which Undo takes back. Undo also survives reloading the Studio. The cards ask for their data through the IDE; until the development backend is connected (part 2) each says the project's Backend is not running.

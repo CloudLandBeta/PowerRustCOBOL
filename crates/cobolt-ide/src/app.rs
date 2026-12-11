@@ -790,6 +790,10 @@ pub struct CoboltApp {
     datasource_wizard: Option<crate::panels::insight_datasource::DataSourceWizard>,
     /// Spec 117 T32: the Studio's loopback server, while the project it was opened for is open.
     insight_studio: Option<cobolt_project_tools::insight_studio::StudioServer>,
+    /// Spec 117 T35: how the Studio's canvas reaches the project's development Backend, once the Studio is open.
+    studio_link: Option<std::sync::Arc<crate::studio_link::StudioLink>>,
+    /// The Backend was started because the Studio asked for data, and has not listened yet.
+    studio_backend_starting: bool,
 
     // Inline asset preview in the Main Pane
     asset_preview: Option<AssetPreviewState>,
@@ -2409,6 +2413,8 @@ impl CoboltApp {
             insight_dialog: None,
             datasource_wizard: None,
             insight_studio: None,
+            studio_link: None,
+            studio_backend_starting: false,
             asset_preview: None,
             raw_preferred_indexed: std::collections::HashSet::new(),
             checked: std::collections::HashMap::new(),
@@ -3182,6 +3188,17 @@ impl CoboltApp {
 
     /// The folder of the open project when it has a backend to run
     /// (`backend/exports.toml`, WASM-003 D5).
+    /// The project's folder when its Backend serves its insights (spec 117 Q4: a Desktop project gains one with its first
+    /// insight): Start Backend runs it, and Visual Insight Studio asks it for data (T35). A Web or Mobile project's is
+    /// [`Self::backend_project_dir`]'s.
+    fn insight_backend_dir(&self) -> Option<PathBuf> {
+        if !self.cobolt_project.as_ref().is_some_and(|p| p.needs_backend()) {
+            return None;
+        }
+        let dir = self.project_path.as_ref()?.parent()?.to_path_buf();
+        dir.join("backend").join("exports.toml").is_file().then_some(dir)
+    }
+
     fn backend_project_dir(&self) -> Option<PathBuf> {
         if !self.is_web_project() {
             return None;
@@ -3193,7 +3210,7 @@ impl CoboltApp {
     /// Run menu → Start Backend: `rcrun backend run <project>` as a child
     /// (WASM-003 R20); a backend already running is stopped first.
     fn start_backend(&mut self) {
-        let Some(dir) = self.backend_project_dir() else {
+        let Some(dir) = self.backend_project_dir().or_else(|| self.insight_backend_dir()) else {
             return;
         };
         self.stop_backend();
@@ -5524,6 +5541,8 @@ impl CoboltApp {
         self.stop_backend();
         // So does the Studio: its server answers for one project, and stops with it (A3).
         self.insight_studio = None;
+        self.studio_link = None;
+        self.studio_backend_starting = false;
         match load_project(&path) {
             Ok(mut proj) => {
                 let dir = path.parent().map(|p| p.to_owned());
@@ -17809,6 +17828,7 @@ impl eframe::App for CoboltApp {
         self.show_datasource_wizard(ctx);
         self.show_install_modal(ctx);
         self.poll_backend(ctx);
+        self.sync_studio_link(ctx);
         // Images a property picker copied into Assets/: list them in the project.
         let imported = crate::project_model::take_imported_assets();
         if !imported.is_empty() {
@@ -18036,7 +18056,7 @@ impl eframe::App for CoboltApp {
                                 ui.separator();
                                 if ui.button(tr.menu_check_only).clicked() { self.do_check(); ui.close(); }
                                 // WASM-003 R20 — the project's backend, beside its forms.
-                                if self.backend_project_dir().is_some() {
+                                if self.backend_project_dir().is_some() || self.insight_backend_dir().is_some() {
                                     ui.separator();
                                     let backend_up = self.backend_run.is_some();
                                     if ui.add_enabled(!backend_up, egui::Button::new(tr.backend_start)).clicked() {

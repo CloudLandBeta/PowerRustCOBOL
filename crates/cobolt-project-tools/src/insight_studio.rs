@@ -67,7 +67,15 @@ pub const PART_DIR_ENV: &str = "PRC_INSIGHT_PART_DIR";
 /// How the canvas's data is asked (T35): a frame of a call to `INSIGHT-SERVICE` (the part's
 /// `requests`), answered with the call's `RETURNING` group as JSON text, or why it could not be.
 /// The IDE gives the development backend's; without one the canvas says it has no data.
-pub type DataCaller = Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>;
+pub type DataCaller = Arc<dyn Fn(&DataCall) -> Result<String, String> + Send + Sync>;
+
+/// One call the canvas asks the IDE to make: the part's frame, as an identity with these claims (the developer's, from the
+/// insight's model; *Viewing as* another identity, §4.2, comes later). The answer is the `RETURNING` group's JSON text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DataCall {
+    pub frame: String,
+    pub claims: std::collections::BTreeMap<String, String>,
+}
 
 /// The player's `insight` part the canvas runs (T35): [`PART_DIR_ENV`] when set, else
 /// `web-player/parts/insight` beside the Studio's folder, the one the shipped player loads, so
@@ -523,15 +531,19 @@ fn with_root<T>(shared: &Shared, f: impl FnOnce(&mut dyn ProjectHost, &crate::ro
 /// `{"returning"}`, the text the part's `answer` reads.
 fn call_route(shared: &Shared, body: &[u8]) -> Result<Value, ApiError> {
     let v: Value = serde_json::from_slice(body).map_err(|e| ApiError::Bad(format!("the body is not JSON: {e}")))?;
-    v["id"].as_str().and_then(clean_id).ok_or_else(|| ApiError::Bad("\"id\": an insight id".into()))?;
+    let id = v["id"].as_str().and_then(clean_id).ok_or_else(|| ApiError::Bad("\"id\": an insight id".into()))?;
     let frame = v["frame"].as_str().ok_or_else(|| ApiError::Bad("\"frame\": the part's call frame, as text".into()))?;
     let parsed: Value = serde_json::from_str(frame).map_err(|e| ApiError::Bad(format!("the frame is not JSON: {e}")))?;
     if parsed["program"].as_str() != Some(cobolt_insight::player::SERVICE) {
         return Err(ApiError::Bad(format!("the Studio calls {} only", cobolt_insight::player::SERVICE)));
     }
-    with_root(shared, |_, _| Ok(()))?;
+    // The insight the page opened, whose model the claims come from: never another's.
+    if parsed["args"][0]["json"]["IQ-INSIGHT"].as_str().map(str::trim) != Some(id) {
+        return Err(ApiError::Bad(format!("the frame asks for another insight than {id}")));
+    }
+    let claims = with_root(shared, |_, root| draft::developer_claims(root, id).map_err(ApiError::from))?;
     let caller = shared.caller.lock().unwrap().clone().ok_or_else(|| ApiError::Unavailable(shared.texts.no_data.clone()))?;
-    caller(frame).map(|returning| json!({ "returning": returning })).map_err(ApiError::Unavailable)
+    caller(&DataCall { frame: frame.to_string(), claims }).map(|returning| json!({ "returning": returning })).map_err(ApiError::Unavailable)
 }
 
 fn write_route(shared: &Shared, path: &str, body: &[u8]) -> Result<Value, ApiError> {

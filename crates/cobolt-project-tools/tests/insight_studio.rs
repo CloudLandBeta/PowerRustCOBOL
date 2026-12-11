@@ -157,10 +157,60 @@ fn serve_the_built_studio_for_a_look() {
         insights: vec!["insights/sales-performance-2026/insight.cins".into()],
     };
     let server = start(&dir, project, StudioTexts { not_launched: "Start Visual Insight Studio from the PowerRustCOBOL IDE.".into(), no_data: "The project's Backend is not running.".into() }, headless(&proj)).unwrap();
+    // `PRC_STUDIO_LOOK_RCRUN`: the canvas's data from the project's development Backend, relayed by `rcrun backend run
+    // --relay` with the line protocol the IDE speaks (`cobolt-ide/src/backend_run.rs`).
+    let _backend = std::env::var_os("PRC_STUDIO_LOOK_RCRUN").map(|rcrun| relay_backend(&server, &PathBuf::from(rcrun), &proj));
     println!("LAUNCH {}", server.launch_url(Some("sales-performance-2026")).unwrap());
     println!("LAUNCH {}", server.launch_url(None).unwrap());
     let secs = std::env::var("PRC_STUDIO_LOOK_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(300);
     std::thread::sleep(std::time::Duration::from_secs(secs));
+    if let Some(mut backend) = _backend {
+        let _ = backend.kill();
+    }
+}
+
+/// The look's development Backend: `rcrun backend run --relay` as a child, its replies routed to the Studio's calls.
+fn relay_backend(server: &cobolt_project_tools::insight_studio::StudioServer, rcrun: &Path, proj: &Path) -> std::process::Child {
+    use std::io::{BufRead, Write};
+    use std::sync::mpsc::Sender;
+    use std::sync::{Arc, Mutex};
+    type Waiting = Arc<Mutex<std::collections::HashMap<u64, Sender<Result<String, String>>>>>;
+    let mut child = std::process::Command::new(rcrun)
+        .args(["backend", "run"])
+        .arg(proj)
+        .arg("--relay")
+        .current_dir(proj)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    println!("BACKEND-PID {}", child.id());
+    let stdin = Arc::new(Mutex::new(child.stdin.take().unwrap()));
+    let waiting: Waiting = Arc::default();
+    let routed = waiting.clone();
+    let out = child.stdout.take().unwrap();
+    std::thread::spawn(move || {
+        for line in std::io::BufReader::new(out).lines().map_while(Result::ok) {
+            match line.strip_prefix("relay-reply ") {
+                Some(reply) => {
+                    let v: serde_json::Value = serde_json::from_str(reply).unwrap();
+                    if let Some(tx) = routed.lock().unwrap().remove(&v["id"].as_u64().unwrap()) {
+                        let _ = tx.send(v["returning"].as_str().map(String::from).ok_or_else(|| v["error"].as_str().unwrap_or("?").to_string()));
+                    }
+                }
+                None => println!("backend: {line}"),
+            }
+        }
+    });
+    let next = Arc::new(std::sync::atomic::AtomicU64::new(1));
+    server.set_caller(Some(Arc::new(move |c: &cobolt_project_tools::insight_studio::DataCall| {
+        let id = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let (tx, rx) = std::sync::mpsc::channel();
+        waiting.lock().unwrap().insert(id, tx);
+        writeln!(stdin.lock().unwrap(), "{}", serde_json::json!({"id": id, "claims": c.claims, "frame": c.frame})).map_err(|e| e.to_string())?;
+        rx.recv_timeout(std::time::Duration::from_secs(60)).map_err(|e| e.to_string())?
+    })));
+    child
 }
 
 fn post(port: u16, path: &str, cookie: &str, origin: Option<&str>, content_type: &str, body: &str) -> Answer {
@@ -277,15 +327,16 @@ fn the_studio_changes_the_draft_through_its_api() {
     assert_eq!(css.body, cobolt_web_bundle::insight::page::insight_css(), "the published page's own stylesheet");
 
     // T35: a visual's data. Without the IDE's caller the canvas is told why; with it, the answer comes back.
-    let frame = cobolt_insight::player::call_frame(&serde_json::json!({"IQ-VISUAL": "v-line"}));
+    let frame = cobolt_insight::player::call_frame(&serde_json::json!({"IQ-INSIGHT": id, "IQ-VISUAL": "v-line"}));
     let body = serde_json::json!({"id": id, "frame": frame}).to_string();
     let none = post(p, "/api/call", &cookie, Some(&ours), json, &body);
     assert_eq!(none.status, 503, "{}", none.body);
     assert!(none.body.contains("No backend."), "the IDE's text: {}", none.body);
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let log = seen.clone();
-    server.set_caller(Some(std::sync::Arc::new(move |f: &str| {
-        log.lock().unwrap().push(f.to_string());
+    server.set_caller(Some(std::sync::Arc::new(move |c: &cobolt_project_tools::insight_studio::DataCall| {
+        assert_eq!(c.claims.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect::<Vec<_>>(), [("regions", "*")], "the developer, as the Query tab runs");
+        log.lock().unwrap().push(c.frame.clone());
         Ok(r#"{"IA-STATUS":"00","IA-JSON":"{\"columns\":[\"n\"],\"rows\":[[1]]}"}"#.to_string())
     })));
     let ok = post(p, "/api/call", &cookie, Some(&ours), json, &body);
@@ -296,11 +347,14 @@ fn the_studio_changes_the_draft_through_its_api() {
     // Only INSIGHT-SERVICE, only from the Studio's page, only as JSON, only by POST.
     let other = serde_json::json!({"id": id, "frame": r#"{"program":"PAYROLL","args":[],"returning":true}"#}).to_string();
     assert_eq!(post(p, "/api/call", &cookie, Some(&ours), json, &other).status, 400);
+    let elsewhere = cobolt_insight::player::call_frame(&serde_json::json!({"IQ-INSIGHT": "another-insight", "IQ-VISUAL": "v-line"}));
+    let elsewhere = post(p, "/api/call", &cookie, Some(&ours), json, &serde_json::json!({"id": id, "frame": elsewhere}).to_string());
+    assert_eq!(elsewhere.status, 400, "a frame for another insight: {}", elsewhere.body);
     assert_eq!(post(p, "/api/call", &cookie, Some("http://evil.example"), json, &body).status, 403);
     assert_eq!(post(p, "/api/call", &cookie, Some(&ours), "text/plain", &body).status, 403);
     assert_eq!(get(p, "/api/call", Some(&cookie)).status, 405);
     assert_eq!(seen.lock().unwrap().len(), 1, "none of the refused calls reached the caller");
-    server.set_caller(Some(std::sync::Arc::new(|_: &str| Err("the Backend stopped".to_string()))));
+    server.set_caller(Some(std::sync::Arc::new(|_: &cobolt_project_tools::insight_studio::DataCall| Err("the Backend stopped".to_string()))));
     let failed = post(p, "/api/call", &cookie, Some(&ours), json, &body);
     assert_eq!(failed.status, 503);
     assert!(failed.body.contains("the Backend stopped"));

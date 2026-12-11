@@ -72,6 +72,7 @@ mod project_model;
 pub mod project_upgrade;
 mod runner;
 pub mod secrets;
+mod studio_link;
 mod target_select;
 pub mod theme;
 pub mod theme_ui;

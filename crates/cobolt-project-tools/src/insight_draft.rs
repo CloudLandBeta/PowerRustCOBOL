@@ -261,27 +261,47 @@ fn step<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, id: &str, act
 /// What the Studio resolves an insight's queries against (T34): the model the insight names and every
 /// data source the project lists, in the project's order (the first is the *Default*, §7.4). A file that
 /// cannot be read is a problem in the answer, not a failure, so the Data pane still shows the others.
+/// The semantic model an insight names, or why it cannot be read.
+fn model_of(root: &ProjectRoot, insight: &Insight) -> Result<cobolt_insight::model::semantic::SemanticModel, String> {
+    match root.resolve(&insight.model) {
+        Ok(p) if Path::new(&insight.model).starts_with("insights/models") => std::fs::read_to_string(&p)
+            .map_err(|e| e.to_string())
+            .and_then(|t| cobolt_insight::model::semantic::SemanticModel::from_toml(&t).map_err(|e| e.to_string()))
+            .map_err(|e| format!("{}: {e}", insight.model)),
+        _ => Err(format!("The insight names the model “{}”, which is not under insights/models/.", insight.model)),
+    }
+}
+
+/// The developer's claims for the draft of `id` (spec 117 §4.3: in the IDE, an Owner): each row policy's claim set to its
+/// value for every row, where the model gives one, as the Studio's Query tab runs (`studio/src/query.rs` `developer`). A
+/// policy with none still applies; a model that cannot be read gives none, and the service then says why.
+pub fn developer_claims(root: &ProjectRoot, id: &str) -> Result<std::collections::BTreeMap<String, String>, InsightError> {
+    let path = draft_path(root, id)?;
+    let insight = Insight::from_json(&read_text(root, &path)?).map_err(|e| InsightError::Invalid(vec![format!("{}: {e}", rel(root, &path))]))?;
+    let mut claims: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+    for p in model_of(root, &insight).map(|m| m.row_policies).unwrap_or_default() {
+        if let Some(all) = p.all_rows {
+            let values = claims.entry(p.claim).or_default();
+            if !values.split(',').any(|v| v == all) {
+                if !values.is_empty() {
+                    values.push(',');
+                }
+                values.push_str(&all);
+            }
+        }
+    }
+    Ok(claims)
+}
+
 pub fn catalog(root: &ProjectRoot, id: &str) -> Result<Value, InsightError> {
     let path = draft_path(root, id)?;
     let insight = Insight::from_json(&read_text(root, &path)?).map_err(|e| InsightError::Invalid(vec![format!("{}: {e}", rel(root, &path))]))?;
     let view = cobolt_compiler::project_manifest_view(root.manifest()).map_err(failed)?;
     let mut problems = Vec::new();
-    let model = match root.resolve(&insight.model) {
-        Ok(p) if Path::new(&insight.model).starts_with("insights/models") => match std::fs::read_to_string(&p) {
-            Ok(t) => match cobolt_insight::model::semantic::SemanticModel::from_toml(&t) {
-                Ok(m) => serde_json::to_value(m).map_err(failed)?,
-                Err(e) => {
-                    problems.push(format!("{}: {e}", insight.model));
-                    Value::Null
-                }
-            },
-            Err(e) => {
-                problems.push(format!("{}: {e}", insight.model));
-                Value::Null
-            }
-        },
-        _ => {
-            problems.push(format!("The insight names the model “{}”, which is not under insights/models/.", insight.model));
+    let model = match model_of(root, &insight) {
+        Ok(m) => serde_json::to_value(m).map_err(failed)?,
+        Err(problem) => {
+            problems.push(problem);
             Value::Null
         }
     };

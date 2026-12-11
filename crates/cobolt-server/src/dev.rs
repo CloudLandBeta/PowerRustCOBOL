@@ -22,6 +22,7 @@
 //! and calls [`DevServer::stop`]. `rcrun backend run` is the same thing for a
 //! terminal.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -67,6 +68,12 @@ pub struct DevServer {
     secret: String,
     /// `ws://127.0.0.1:PORT/ws` (or `wss://` when the folder's `backend.toml` has TLS).
     pub url: String,
+    /// The Backend's contract version, which a client names in its `hello`.
+    contract: String,
+    /// How many calls one connection may have in flight (`[limits] max_calls_per_connection`).
+    calls_per_connection: usize,
+    /// The certificate a `wss://` run presents, for the relay to trust (`[tls] cert_chain`).
+    cert_pem: Option<Vec<u8>>,
 }
 
 fn fresh_secret() -> String {
@@ -77,9 +84,31 @@ fn fresh_secret() -> String {
 
 /// A development token: HS256, `sub`, `roles`, valid `ttl_secs`.
 pub fn mint_dev_token(secret: &str, sub: &str, roles: &[&str], ttl_secs: i64) -> String {
+    mint_dev_token_with(secret, sub, roles, &BTreeMap::new(), ttl_secs).unwrap_or_default()
+}
+
+/// The names a token's validity rests on: never a simulated claim.
+const RESERVED_CLAIMS: [&str; 9] = ["sub", "roles", "groups", "iat", "exp", "nbf", "iss", "aud", "jti"];
+
+/// A development token whose payload also carries `claims`, which the programs read with `COBOL::"WS-CLAIM"` as they read a
+/// signed-in caller's (spec 117 §4.2: in the IDE, *Viewing as* simulates claims, developer-only). A name the token's
+/// validity or roles rest on is refused.
+pub fn mint_dev_token_with(secret: &str, sub: &str, roles: &[&str], claims: &BTreeMap<String, String>, ttl_secs: i64) -> Result<String, String> {
+    let mut body = serde_json::Map::new();
+    for (name, value) in claims {
+        if RESERVED_CLAIMS.contains(&name.as_str()) || name.trim().is_empty() {
+            return Err(format!("“{name}” is not a claim a development identity may set"));
+        }
+        body.insert(name.clone(), serde_json::Value::String(value.clone()));
+    }
     let now = crate::jwt::now();
-    let claims = serde_json::json!({"sub": sub, "roles": roles, "iat": now, "exp": now + ttl_secs, "iss": "prc-dev"});
-    jsonwebtoken::encode(&jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256), &claims, &jsonwebtoken::EncodingKey::from_secret(secret.as_bytes())).unwrap_or_default()
+    body.insert("sub".into(), serde_json::json!(sub));
+    body.insert("roles".into(), serde_json::json!(roles));
+    body.insert("iat".into(), serde_json::json!(now));
+    body.insert("exp".into(), serde_json::json!(now + ttl_secs));
+    body.insert("iss".into(), serde_json::json!("prc-dev"));
+    jsonwebtoken::encode(&jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256), &serde_json::Value::Object(body), &jsonwebtoken::EncodingKey::from_secret(secret.as_bytes()))
+        .map_err(|e| e.to_string())
 }
 
 impl DevServer {
@@ -115,11 +144,14 @@ impl DevServer {
         }
         let resolved = cfg.resolve(RunMode::Development, &opts.backend_dir)?;
         let tls = resolved.tls.is_some();
+        let contract = backend.interface.contract.clone();
+        let calls_per_connection = resolved.limits.max_calls_per_connection.max(1);
+        let cert_pem = cfg.tls.cert_chain.as_ref().and_then(|p| std::fs::read(if p.is_absolute() { p.clone() } else { opts.backend_dir.join(p) }).ok());
         let sink = MemorySink::new();
         let to: Arc<dyn LogSink> = if opts.echo { Arc::new(EchoSink(sink.clone())) } else { Arc::new(sink.clone()) };
         let handle = crate::serve::start(resolved, backend, Options { sink: Some(to), fetcher: None, identity_http: None, engine }).map_err(|e| vec![e])?;
         let url = format!("{}://{}/ws", if tls { "wss" } else { "ws" }, handle.addr);
-        Ok(DevServer { handle, sink, secret, url })
+        Ok(DevServer { handle, sink, secret, url, contract, calls_per_connection, cert_pem })
     }
 
     pub fn addr(&self) -> std::net::SocketAddr {
@@ -139,6 +171,158 @@ impl DevServer {
     pub fn stop(self) {
         self.handle.stop();
     }
+
+    /// The relay to this run for the IDE's Visual Insight Studio (spec 117 T35): calls made as a simulated identity.
+    #[cfg(feature = "client")]
+    pub fn relay(&self) -> Relay {
+        Relay {
+            url: self.url.clone(),
+            secret: self.secret.clone(),
+            contract: self.contract.clone(),
+            cert_pem: self.cert_pem.clone(),
+            slots: self.calls_per_connection,
+            clients: std::sync::Mutex::new(std::collections::HashMap::new()),
+        }
+    }
+}
+
+/// What starts a reply line of the relay on standard output (`rcrun backend run --relay`); the IDE mirrors it.
+pub const RELAY_REPLY: &str = "relay-reply ";
+
+/// **The development relay** (spec 117 T35). The IDE's Visual Insight Studio asks the project's Backend for a visual's data
+/// as the developer — or, later, as the identity *Viewing as* simulates (§4.2) — without holding a token or opening a
+/// socket of its own: `rcrun backend run --relay` reads one request per line on standard input, from the IDE that started
+/// it, and this relay makes the call through the run's own WebSocket endpoint with a development token that carries the
+/// simulated claims. So the call is checked, limited, run and logged exactly as a browser's would be, and the run's
+/// secret never leaves the process.
+#[cfg(feature = "client")]
+pub struct Relay {
+    url: String,
+    secret: String,
+    contract: String,
+    cert_pem: Option<Vec<u8>>,
+    slots: usize,
+    /// One connection per simulated identity (the claims, as JSON), with its calls in flight.
+    clients: std::sync::Mutex<std::collections::HashMap<String, (crate::client::WsClient, Arc<Slots>)>>,
+}
+
+/// A connection's calls in flight, kept within what the server allows one connection, so a page that asks for many visuals
+/// at once waits instead of being refused.
+#[cfg(feature = "client")]
+struct Slots {
+    free: std::sync::Mutex<usize>,
+    freed: std::sync::Condvar,
+}
+
+#[cfg(feature = "client")]
+impl Slots {
+    fn take(&self) {
+        let mut free = self.free.lock().unwrap_or_else(|e| e.into_inner());
+        while *free == 0 {
+            free = self.freed.wait(free).unwrap_or_else(|e| e.into_inner());
+        }
+        *free -= 1;
+    }
+    fn give(&self) {
+        *self.free.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+        self.freed.notify_one();
+    }
+}
+
+/// The relay's token: minted afresh each time the client asks, so a long session never holds an expired one.
+#[cfg(feature = "client")]
+struct Minted {
+    secret: String,
+    claims: BTreeMap<String, String>,
+}
+
+#[cfg(feature = "client")]
+impl crate::client::TokenSource for Minted {
+    fn token(&self) -> Option<String> {
+        mint_dev_token_with(&self.secret, RELAY_SUBJECT, &[], &self.claims, 3600).ok()
+    }
+    fn refresh(&self) -> Option<String> {
+        self.token()
+    }
+}
+
+/// Who the relay's calls come from: the developer, as the development token says.
+pub const RELAY_SUBJECT: &str = "developer";
+
+#[cfg(feature = "client")]
+impl Relay {
+    /// Call with `frame` — a remote-call frame's JSON text (`{"program", "args": [{"mode", "json"}], "returning"}`, as
+    /// the player builds it) — as an identity with `claims` and no roles (the developer in the Studio, an Owner, belongs to
+    /// no identity-provider group). Answers the `RETURNING` group's JSON text, or why the call failed.
+    pub fn call(&self, claims: &BTreeMap<String, String>, frame: &str) -> Result<String, String> {
+        let request = request_of(frame)?;
+        // The claims are checked before a connection is made for them.
+        mint_dev_token_with(&self.secret, RELAY_SUBJECT, &[], claims, 60)?;
+        let key = serde_json::to_string(claims).unwrap_or_default();
+        let (client, slots) = {
+            let mut clients = self.clients.lock().unwrap_or_else(|e| e.into_inner());
+            let entry = clients.entry(key).or_insert_with(|| {
+                let mut cfg = crate::client::ClientConfig::new(self.url.clone(), self.contract.clone());
+                cfg.client_name = format!("prc-studio-relay/{}", env!("CARGO_PKG_VERSION"));
+                cfg.extra_root_pem = self.cert_pem.clone();
+                cfg.token = Some(Arc::new(Minted { secret: self.secret.clone(), claims: claims.clone() }));
+                (crate::client::WsClient::new(cfg), Arc::new(Slots { free: std::sync::Mutex::new(self.slots), freed: std::sync::Condvar::new() }))
+            });
+            (entry.0.clone(), entry.1.clone())
+        };
+        slots.take();
+        let mut client = client;
+        let reply = cobolt_wire::call::Transport::call(&mut client, &request);
+        slots.give();
+        let reply = reply.map_err(|e| e.to_string())?;
+        Ok(reply.returning.unwrap_or_default())
+    }
+
+    /// One request line, `{"id": N, "claims": {name: value}, "frame": "…"}`, answered as the line to print after
+    /// [`RELAY_REPLY`]: `{"id": N, "returning": "…"}` or `{"id": N, "error": "…"}`.
+    pub fn answer_line(&self, line: &str) -> String {
+        let parsed: serde_json::Value = match serde_json::from_str(line) {
+            Ok(v) => v,
+            Err(e) => return serde_json::json!({"id": null, "error": format!("not a relay request: {e}")}).to_string(),
+        };
+        let id = parsed.get("id").cloned().unwrap_or(serde_json::Value::Null);
+        let claims: Result<BTreeMap<String, String>, String> = match parsed.get("claims") {
+            None | Some(serde_json::Value::Null) => Ok(BTreeMap::new()),
+            Some(serde_json::Value::Object(m)) => m
+                .iter()
+                .map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())).ok_or_else(|| format!("the claim {k} is not text")))
+                .collect(),
+            Some(_) => Err("claims is not an object".to_string()),
+        };
+        let answer = claims.and_then(|claims| match parsed.get("frame").and_then(|f| f.as_str()) {
+            Some(frame) => self.call(&claims, frame),
+            None => Err("the request has no frame".to_string()),
+        });
+        match answer {
+            Ok(returning) => serde_json::json!({"id": id, "returning": returning}).to_string(),
+            Err(error) => serde_json::json!({"id": id, "error": error}).to_string(),
+        }
+    }
+}
+
+/// A remote-call frame's JSON text, as a call.
+#[cfg(feature = "client")]
+fn request_of(frame: &str) -> Result<cobolt_wire::call::CallRequest, String> {
+    use cobolt_wire::call::{ArgMode, ArgPayload, CallRequest};
+    let v: serde_json::Value = serde_json::from_str(frame).map_err(|e| format!("the frame is not JSON: {e}"))?;
+    let program = v.get("program").and_then(|p| p.as_str()).filter(|p| !p.trim().is_empty()).ok_or("the frame names no program")?;
+    let mut args = Vec::new();
+    for a in v.get("args").and_then(|a| a.as_array()).map(Vec::as_slice).unwrap_or_default() {
+        let mode = match a.get("mode").and_then(|m| m.as_str()) {
+            Some("value") => ArgMode::Value,
+            Some("reference") => ArgMode::Reference,
+            other => return Err(format!("an argument's mode is {other:?}, not value or reference")),
+        };
+        let json = a.get("json").ok_or("an argument has no json")?;
+        args.push(ArgPayload { mode, json: json.to_string() });
+    }
+    let wants_returning = v.get("returning").and_then(|r| r.as_bool()).unwrap_or(false);
+    Ok(CallRequest { program: program.trim().to_ascii_uppercase(), args, wants_returning, idempotency_key: None })
 }
 
 /// Write the interface description of the backend in `backend_dir` to

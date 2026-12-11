@@ -180,6 +180,58 @@ impl CoboltApp {
         }
     }
 
+    /// Once a frame, while the Studio is open (T35): its canvas's calls go to the relay of the project's Backend when it
+    /// listens; a call that finds none has the Backend started here, as §4.1 says the IDE does, or hears why it cannot be.
+    pub(super) fn sync_studio_link(&mut self, ctx: &egui::Context) {
+        use crate::studio_link::{LinkTexts, StudioLink};
+        let Some(server) = &self.insight_studio else { return };
+        let tr = self.lang.tr();
+        let texts = LinkTexts { stopped: tr.ins_studio_backend_stopped.to_string(), slow: tr.ins_studio_backend_slow.to_string() };
+        let link = match &self.studio_link {
+            Some(link) => {
+                link.set_texts(texts);
+                link.clone()
+            }
+            None => {
+                let wake = ctx.clone();
+                let link = StudioLink::new(texts, move || wake.request_repaint());
+                server.set_caller(Some(link.caller()));
+                self.studio_link = Some(link.clone());
+                link
+            }
+        };
+        let project_dir = self.project_path.as_ref().and_then(|p| p.parent()).map(|p| p.to_path_buf());
+        let relay = self
+            .backend_run
+            .as_ref()
+            .filter(|r| r.is_running() && r.url().is_some() && Some(&r.project_dir) == project_dir.as_ref())
+            .map(|r| r.relay());
+        let up = relay.is_some();
+        link.set_relay(relay);
+        if up {
+            self.studio_backend_starting = false;
+            return;
+        }
+        // The Backend started for the Studio ended before it listened: the Output panel has its lines.
+        if self.studio_backend_starting && self.backend_run.is_none() {
+            self.studio_backend_starting = false;
+            link.refuse(tr.ins_studio_backend_failed.to_string());
+        }
+        if link.take_wanted() && self.backend_run.is_none() {
+            if self.backend_project_dir().or_else(|| self.insight_backend_dir()).is_none() {
+                link.refuse(tr.ins_studio_no_backend.to_string());
+                return;
+            }
+            self.output.push_status(tr.ins_studio_backend_starting.to_string());
+            self.start_backend();
+            if self.backend_run.is_some() {
+                self.studio_backend_starting = true;
+            } else {
+                link.refuse(tr.ins_studio_backend_failed.to_string());
+            }
+        }
+    }
+
     /// What the Studio answers for: the open project, its insights and the IDE's language.
     fn studio_project(&self) -> Option<cobolt_project_tools::insight_studio::StudioProject> {
         let p = self.cobolt_project.as_ref()?;

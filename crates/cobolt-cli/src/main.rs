@@ -532,6 +532,7 @@ fn cmd_backend(args: &[String]) {
     let mut dir: Option<PathBuf> = None;
     let mut listen: Option<String> = None;
     let mut page_origin: Option<String> = None;
+    let mut relay = false;
     let mut debug = false;
     let mut quiet = false;
     let mut accept_breaking = false;
@@ -572,6 +573,8 @@ fn cmd_backend(args: &[String]) {
                     }
                 }
             }
+            // Spec 117 T35: the IDE that started this run sends its Visual Insight Studio's calls on standard input.
+            "--relay" => relay = true,
             "--debug" => debug = true,
             "--quiet" | "-q" => quiet = true,
             "--accept-breaking" => accept_breaking = true,
@@ -712,6 +715,23 @@ fn cmd_backend(args: &[String]) {
             println!("backend listening on {}", server.url);
             println!("development token (valid for this run only; HS256, roles user and admin):");
             println!("{token}");
+            if relay {
+                // One request per line from the parent (the IDE), answered on standard output as `relay-reply {…}` lines,
+                // each on its own thread so a slow visual does not hold the others. The calls go through this run's own
+                // endpoint, as a browser's do; the secret they are signed with stays in this process.
+                let relay = std::sync::Arc::new(server.relay());
+                std::thread::spawn(move || {
+                    use std::io::BufRead;
+                    for line in std::io::stdin().lock().lines() {
+                        let Ok(line) = line else { break };
+                        if line.trim().is_empty() {
+                            continue;
+                        }
+                        let relay = relay.clone();
+                        std::thread::spawn(move || println!("{}{}", cobolt_server::dev::RELAY_REPLY, relay.answer_line(&line)));
+                    }
+                });
+            }
             println!("Press Ctrl-C to stop.");
             cobolt_server::standalone::wait_for_interrupt();
             server.stop();
@@ -787,6 +807,8 @@ fn cmd_help() {
         "                                         loopback address, a development token printed)\n",
         "         [--listen host:port]            Default 127.0.0.1:0 (a free port)\n",
         "         [--page-origin origin]          The page's origin; only it may connect (default: any, warned)\n",
+        "         [--relay]                       Answer the IDE's Visual Insight Studio calls, one JSON\n",
+        "                                         request per line on standard input\n",
         "         [--engine interpreter|wasm]     What runs the programs: the interpreter (default) or the\n",
         "                                         Backend's WebAssembly module, as a built file runs it\n",
         "  rcrun backend describe [dir]          Write and print the interface description\n",
