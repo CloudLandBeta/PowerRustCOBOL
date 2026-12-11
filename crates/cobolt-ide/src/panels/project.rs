@@ -1222,6 +1222,10 @@ impl ProjectPanel {
                 if resp.clicked() {
                     open(events, &i.rel);
                 }
+                // §4.1: a double-click opens the Studio, as its menu's first command does.
+                if resp.double_clicked() && i.state != State::Removed && i.problem.is_none() {
+                    events.push(ProjectPanelEvent::Insight { id: i.id.clone(), name: i.name.clone(), action: crate::panels::insight_versions::InsightAction::OpenInStudio });
+                }
             }
             let any_removed = rows.insights.iter().any(|i| i.state == State::Removed);
             if any_removed || *show_removed {

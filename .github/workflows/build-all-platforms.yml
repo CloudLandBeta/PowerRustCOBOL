@@ -538,7 +538,7 @@ jobs:
           else
             res="dist/$PKG"
           fi
-          for a in assets/themes assets/images/screenshots assets/animations assets/licenses; do
+          for a in assets/themes assets/images/screenshots assets/animations assets/licenses assets/insight-studio; do
             test -d "$res/$a" || { echo "::error::the package is missing $a, which the app reads at run time"; exit 1; }
           done
           if [ -e "$res/assets/knowledge" ]; then

@@ -788,6 +788,8 @@ pub struct CoboltApp {
     insight_dialog: Option<crate::panels::insight_versions::InsightDialog>,
     /// Spec 117 T29 — Add Data Source….
     datasource_wizard: Option<crate::panels::insight_datasource::DataSourceWizard>,
+    /// Spec 117 T32: the Studio's loopback server, while the project it was opened for is open.
+    insight_studio: Option<cobolt_project_tools::insight_studio::StudioServer>,
 
     // Inline asset preview in the Main Pane
     asset_preview: Option<AssetPreviewState>,
@@ -2406,6 +2408,7 @@ impl CoboltApp {
             sql_editor: None,
             insight_dialog: None,
             datasource_wizard: None,
+            insight_studio: None,
             asset_preview: None,
             raw_preferred_indexed: std::collections::HashSet::new(),
             checked: std::collections::HashMap::new(),
@@ -5519,6 +5522,8 @@ impl CoboltApp {
         self.run_on_device = None;
         self.browser_confirm = None;
         self.stop_backend();
+        // So does the Studio: its server answers for one project, and stops with it (A3).
+        self.insight_studio = None;
         match load_project(&path) {
             Ok(mut proj) => {
                 let dir = path.parent().map(|p| p.to_owned());

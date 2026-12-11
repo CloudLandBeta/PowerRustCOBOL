@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+#
+# Licensed under the Apache License, Version 2.0.
+# See the LICENSE file in the project root for full license information.
+
+# Visual Insight Studio (spec 117 §3.3, D1, T32): the editor of an insight's draft, a Rust web app the IDE
+# serves on loopback with a one-time token. It is a workspace of its own beside the player's (divergences 2
+# and 21): the wasm-bindgen pin and the wasm-only dependencies stay out of the main lock, as the player's do,
+# and its lock is not the player's, whose every change makes the shipped player stale.
+# Built by `examples/build_studio.rs` into assets/insight-studio/; it is not a part, and no Web bundle carries it.
+
+[package]
+name        = "cobolt-insight-studio"
+description = "Visual Insight Studio: the browser editor of an insight's draft, served by the IDE (spec 117)"
+version     = "2.0.0"
+edition     = "2021"
+rust-version = "1.92"
+license     = "Apache-2.0"
+publish     = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+cobolt-insight = { path = "../../cobolt-insight" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wasm-bindgen = "=0.2.129"
+
+# The build record's fingerprint (`fingerprint`, native only: the browser build never computes it).
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+sha2 = "0.10"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

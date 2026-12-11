@@ -139,6 +139,50 @@ impl CoboltApp {
         self.project_path.as_ref().and_then(|p| ProjectRoot::open(p).ok())
     }
 
+    /// What the Studio answers for: the open project, its insights and the IDE's language.
+    fn studio_project(&self) -> Option<cobolt_project_tools::insight_studio::StudioProject> {
+        let p = self.cobolt_project.as_ref()?;
+        let dir = self.project_path.as_ref()?.parent()?.to_path_buf();
+        Some(cobolt_project_tools::insight_studio::StudioProject {
+            dir,
+            name: p.project.name.clone(),
+            lang: self.lang.code().to_string(),
+            insights: p.files.insights.clone(),
+        })
+    }
+
+    /// Spec 117 §4.1 (T32): Visual Insight Studio in the browser, on `id` (or the picker). The IDE serves
+    /// it on loopback for as long as the project is open, and every launch is a new one-time token.
+    pub(super) fn open_insight_studio(&mut self, id: Option<&str>, name: &str) {
+        use cobolt_project_tools::insight_studio as studio;
+        use cobolt_project_tools::web::preview::{open_in_browser, BrowserChoice};
+        let tr = self.lang.tr();
+        let Some(project) = self.studio_project() else { return };
+        let result = (|| -> Result<String, String> {
+            match &self.insight_studio {
+                Some(server) => server.set_project(project),
+                None => {
+                    let texts = studio::StudioTexts { not_launched: tr.ins_studio_not_launched.to_string() };
+                    self.insight_studio = Some(studio::start(&studio::studio_dir()?, project, texts)?);
+                }
+            }
+            let url = self.insight_studio.as_ref().expect("started above").launch_url(id)?;
+            // The browser the project's Preview uses, unless that is a program's path, which the
+            // Preview confirms before it runs and the Studio does not ask about.
+            let setting = self.cobolt_project.as_ref().map(|p| p.web_settings().preview_browser).unwrap_or_default();
+            let choice = match BrowserChoice::parse(&setting) {
+                BrowserChoice::Path(_) => BrowserChoice::System,
+                c => c,
+            };
+            open_in_browser(&url, &choice)?;
+            Ok(url)
+        })();
+        match result {
+            Ok(_) => self.output.push_status(tr.ins_studio_opened.replacen("{}", name, 1)),
+            Err(e) => self.output.push_status(tr.ins_studio_failed.replacen("{}", &e, 1)),
+        }
+    }
+
     /// A command of an insight's menu: one that opens a dialog opens it; the others act at once.
     pub(super) fn insight_command(&mut self, id: String, name: String, action: InsightAction) {
         let tr = self.lang.tr();
@@ -149,6 +193,10 @@ impl CoboltApp {
         let state = record.as_ref().ok().and_then(|r| r.as_ref()).map_or(State::Created, |r| r.state);
         let versions = || insight::versions(&root, &id);
         let kind = match action {
+            InsightAction::OpenInStudio => {
+                self.open_insight_studio(Some(&id), &name);
+                return;
+            }
             InsightAction::Publish => {
                 let host = self.ui_probe_host(&root);
                 match host.as_ref().map(|h| insight::validate(h, &root, &id)) {
@@ -265,6 +313,10 @@ impl CoboltApp {
     /// flag of the insight drafts, and the tree.
     fn insight_done(&mut self, name: &str, label: &str, result: Result<Done, InsightError>) {
         let tr = self.lang.tr();
+        // An open Studio lists the project's insights as they are now (a rename, a duplicate, a delete).
+        if let (Some(server), Some(project)) = (&self.insight_studio, self.studio_project()) {
+            server.set_project(project);
+        }
         let what = label.trim_end_matches('…');
         match result {
             Ok((outcome, written, removed)) => {

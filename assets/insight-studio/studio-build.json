@@ -1,0 +1,35 @@
+{
+  "files": [
+    {
+      "bytes": 537,
+      "path": "index.html",
+      "sha256": "f8b064707461cfcba51dbef5f218916f99d4fcb5026ffe467033be9825f70bf5"
+    },
+    {
+      "bytes": 1066,
+      "path": "index.js",
+      "sha256": "119b5a94773aa1ba5f5018ce374135c79a69d4b4d30b518df42951e86710a767"
+    },
+    {
+      "bytes": 2382,
+      "path": "studio.css",
+      "sha256": "b28efc8b8f6aaab8a1faef8b38153bac7c3d49c0a1253420fbc7fb8216b6465d"
+    },
+    {
+      "bytes": 8927,
+      "path": "studio.js",
+      "sha256": "434d2ea928fe0383561de7b5a642574cd59f3462627b76b3dd4c39d1e49b9001"
+    },
+    {
+      "bytes": 92511,
+      "path": "studio_bg.wasm",
+      "sha256": "b0b9c649b751876e6dd7430003cd220a81c9632b172e02f18732de9aeb340993"
+    }
+  ],
+  "source_hash": "d3fa5a09723960df5079e34a26ff34ed18de0810d164ea4771681db5e3a560cc",
+  "tools": {
+    "rustc": "rustc 1.95.0 (59807616e 2026-04-14)",
+    "wasm-bindgen": "wasm-bindgen 0.2.129",
+    "wasm-opt": "wasm-opt version 133"
+  }
+}

@@ -874,7 +874,7 @@ fn read_request(stream: &TcpStream) -> Result<Request, (u16, &'static str)> {
 }
 
 /// Is `host` (a `Host` header) one of this server's own names?
-fn host_is_ours(host: Option<&str>, port: u16) -> bool {
+pub(crate) fn host_is_ours(host: Option<&str>, port: u16) -> bool {
     let Some(host) = host else { return false };
     let host = host.to_ascii_lowercase();
     host == format!("127.0.0.1:{port}") || host == format!("localhost:{port}") || host == format!("[::1]:{port}")

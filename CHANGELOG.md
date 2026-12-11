@@ -1,6 +1,10 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.140 — 2026-12-10
+
+**Feature (spec 117, T32): Visual Insight Studio opens from the IDE, in the browser.** **Why:** an insight is edited in the Studio, a web app the IDE serves only to the developer who launched it, so nothing else on the machine or on the web can reach a project's drafts. **What changed:** *Open in Visual Insight Studio* is the first command of an insight's menu (and a double-click on it). The IDE serves the Studio on `127.0.0.1` and opens the browser with a launch link that works once: it is exchanged for a session cookie that scripts cannot read, so a link left in the history opens nothing, and a request without it shows "Start Visual Insight Studio from the PowerRustCOBOL IDE." The Studio shows the insight, its state and live version in the IDE's language, with its Data, Visuals and Format panes and its Query and Theme tabs, which the next tasks fill; without an insight it lists the project's. Its 92 KB of WebAssembly is built by its own step (`build_studio`) into `assets/insight-studio/`, and tests fail when that build is out of date with its source. Opening another project stops the server.
+
 ## 2.1.139 — 2026-12-10
 
 **Test (spec 117, T31): every Visual Insights text is checked in the six languages.** **Why:** the category, its menus, its dialogs and the data-source wizard show 111 texts, and a missing or untranslated one would show English to a Portuguese, Spanish, French, Japanese or Chinese user. **What changed:** a test reads every Visual Insights text of each language from the IDE's tables and fails on one that is missing, empty, left in English, or that lost a `{}` placeholder. Names that stay English (*Visual Insights*, SQL) and words that are the same in a language are listed as allowed.

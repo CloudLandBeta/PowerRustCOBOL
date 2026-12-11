@@ -24,6 +24,8 @@ use crate::i18n::Tr;
 /// The commands of an insight's context menu, in the menu's order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum InsightAction {
+    /// §3.1: launch Visual Insight Studio on the draft (T32).
+    OpenInStudio,
     Publish,
     Discard,
     VersionHistory,
@@ -39,7 +41,8 @@ pub enum InsightAction {
 }
 
 impl InsightAction {
-    pub const MENU: [InsightAction; 12] = [
+    pub const MENU: [InsightAction; 13] = [
+        InsightAction::OpenInStudio,
         InsightAction::Publish,
         InsightAction::Discard,
         InsightAction::VersionHistory,
@@ -56,6 +59,7 @@ impl InsightAction {
 
     pub fn label(self, tr: &Tr) -> &'static str {
         match self {
+            InsightAction::OpenInStudio => tr.ins_cmd_open_studio,
             InsightAction::Publish => tr.ins_cmd_publish,
             InsightAction::Discard => tr.ins_cmd_discard,
             InsightAction::VersionHistory => tr.ins_cmd_history,
@@ -147,6 +151,8 @@ pub fn menu(row: &InsightRow, me: &str, now: &str, retention_days: u32) -> Vec<M
                 Some(Why::Problem(p.clone()))
             } else {
                 match action {
+                    // §3.1: not Removed. An Archived insight opens read-only.
+                    InsightAction::OpenInStudio => (record.state == State::Removed).then_some(Why::Rule(rules::REMOVED_HIDDEN)),
                     InsightAction::Publish => rule(seen.publish(&actor, None)),
                     InsightAction::Discard => rule(seen.discard(&actor)),
                     InsightAction::VersionHistory => versions(None),
@@ -538,15 +544,15 @@ mod tests {
         let reopened = archived.reopen(&a).unwrap();
         let removed = archived.remove(&a, None).unwrap();
         let cases: Vec<(&str, InsightRow, Vec<InsightAction>)> = vec![
-            ("no record yet", row(None, false), vec![Publish, Remove, Duplicate, Rename]),
-            ("Created", row(Some(created.clone()), false), vec![Publish, Remove, Duplicate, Rename]),
-            ("Edited, never published", row(Some(edited_never), false), vec![Publish, Archive, Remove, Duplicate, Rename]),
-            ("Published", row(Some(published.clone()), false), vec![VersionHistory, RestoreLive, Archive, Duplicate, Rename]),
-            ("Published, changed in an editor", row(Some(published), true), vec![Publish, Discard, VersionHistory, RestoreLive, Archive, Duplicate, Rename]),
-            ("Edited · live", row(Some(edited_live), false), vec![Publish, Discard, VersionHistory, RestoreLive, Archive, Duplicate, Rename]),
-            ("Archived", row(Some(archived), false), vec![VersionHistory, Reactivate, Reopen, Remove, Duplicate]),
+            ("no record yet", row(None, false), vec![OpenInStudio, Publish, Remove, Duplicate, Rename]),
+            ("Created", row(Some(created.clone()), false), vec![OpenInStudio, Publish, Remove, Duplicate, Rename]),
+            ("Edited, never published", row(Some(edited_never), false), vec![OpenInStudio, Publish, Archive, Remove, Duplicate, Rename]),
+            ("Published", row(Some(published.clone()), false), vec![OpenInStudio, VersionHistory, RestoreLive, Archive, Duplicate, Rename]),
+            ("Published, changed in an editor", row(Some(published), true), vec![OpenInStudio, Publish, Discard, VersionHistory, RestoreLive, Archive, Duplicate, Rename]),
+            ("Edited · live", row(Some(edited_live), false), vec![OpenInStudio, Publish, Discard, VersionHistory, RestoreLive, Archive, Duplicate, Rename]),
+            ("Archived", row(Some(archived), false), vec![OpenInStudio, VersionHistory, Reactivate, Reopen, Remove, Duplicate]),
             // §9.3: Restore to Production is open to any Edited insight, a reopened one too.
-            ("Edited, reopened", row(Some(reopened), false), vec![Publish, VersionHistory, RestoreLive, Archive, Remove, Duplicate, Rename]),
+            ("Edited, reopened", row(Some(reopened), false), vec![OpenInStudio, Publish, VersionHistory, RestoreLive, Archive, Remove, Duplicate, Rename]),
             ("Removed", row(Some(removed.clone()), false), vec![VersionHistory, Restore, DeletePermanently]),
         ];
         for (name, r, want) in cases {

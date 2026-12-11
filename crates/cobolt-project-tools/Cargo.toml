@@ -47,6 +47,8 @@ cobolt-kb       = { path = "../cobolt-kb" }
 tungstenite     = { version = "0.28", default-features = false, features = ["handshake"] }
 # The IDE's machine configuration, for the tool server's port (spec 084 R20a).
 dirs            = "5.0"
+# The Visual Insight Studio's launch tokens and session secret (spec 117 T32); already in the lock (cobolt-runtime).
+getrandom       = "0.4"
 
 serde      = { workspace = true }
 serde_json = { workspace = true }

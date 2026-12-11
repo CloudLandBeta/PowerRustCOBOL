@@ -1,0 +1,41 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Visual Insight Studio (spec 117 T32): the shell. The panes are filled by T33–T36. */
+:root {
+  color-scheme: light dark;
+  --bg: #f6f7f9;
+  --panel: #ffffff;
+  --ink: #1f2328;
+  --muted: #59636e;
+  --line: #d0d7de;
+  --accent: #0b63ce;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 14px;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #16181c; --panel: #1f2228; --ink: #e6e8eb; --muted: #a3abb5; --line: #353a42; --accent: #5aa2ff; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); }
+#app { display: grid; grid-template-rows: auto 1fr auto; height: 100%; }
+.bar { display: flex; gap: 16px; align-items: baseline; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.bar .product { font-weight: 600; }
+.bar .project, .bar .state { color: var(--muted); }
+.bar .insight { font-weight: 600; }
+.bar .readonly { margin-left: auto; padding: 2px 8px; border: 1px solid var(--line); border-radius: 10px; color: var(--muted); }
+.studio { display: grid; grid-template-columns: minmax(180px, 240px) minmax(160px, 200px) 1fr minmax(220px, 300px); min-height: 0; }
+.pane { background: var(--panel); border-right: 1px solid var(--line); padding: 8px 12px; overflow: auto; }
+.pane.format { border-right: 0; border-left: 1px solid var(--line); }
+.pane h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 4px 0 8px; }
+.canvas { overflow: auto; }
+.tabs { display: flex; gap: 4px; padding: 6px 12px; background: var(--panel); border-top: 1px solid var(--line); }
+.tab { font: inherit; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 4px 12px; cursor: pointer; }
+.tab:focus-visible, .picker a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.picker { padding: 24px; }
+.picker ul { list-style: none; padding: 0; margin: 0; max-width: 640px; }
+.picker li { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.picker a { color: var(--accent); }
+.picker .state, .picker .empty { color: var(--muted); }
+@media (max-width: 900px) {
+  .studio { grid-template-columns: 1fr; grid-auto-rows: minmax(120px, auto); }
+  .pane, .pane.format { border: 0; border-bottom: 1px solid var(--line); }
+}
