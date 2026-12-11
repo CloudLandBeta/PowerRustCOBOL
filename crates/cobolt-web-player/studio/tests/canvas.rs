@@ -170,7 +170,7 @@ fn the_canvas_document_keeps_the_page_when_a_query_does_not_check() {
     insight["queries"][i]["text"] = json!("SELECT l.nps FROM ledger AS l");
     let canvas: Value = serde_json::from_str(&canvas_doc(&request("en", &insight, None).to_string()).unwrap()).unwrap();
     let broken = canvas["broken"].as_object().unwrap();
-    assert_eq!(broken.len(), 10, "the ten visuals of LEDGER-PG: {broken:?}");
+    assert_eq!(broken.len(), 9, "the nine visuals of LEDGER-PG: {broken:?}");
     assert!(broken["v-line"].as_str().unwrap().starts_with("The query “LEDGER-PG” does not check: "), "{broken:?}");
     PlayerDoc::from_json(canvas["doc"].as_str().unwrap()).expect("still opens");
 }

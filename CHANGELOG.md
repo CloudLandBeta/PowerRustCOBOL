@@ -1,6 +1,10 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.149 — 2026-12-11
+
+**Fix (example): PowerInsights' heatmap shows what its title says.** **Why:** the heatmap on the Overview page is titled *Customer satisfaction by month and region*, but it read revenue by month and channel; heatmaps are not drawn yet, so it was seen only when the Viewer's designer listed the page's visuals. **What changed:** it reads CSAT by month and region from the query that has them (`q-sales-all-sources`), in the example and in the test copy. The tests that count the visuals each query reaches were updated, for example a brush on the line now updates four visuals.
+
 ## 2.1.148 — 2026-12-11
 
 **Feature (spec 117, T38): a Viewer's `Source` can name an insight.** **Why:** a form shows an insight in the Viewer it already has, as it shows any document. **What changed:** `Source` takes `insight:<name>[@Live | @<version>][#<page>]` (for example `insight:sales-performance-2026#overview`, or `@4` to pin a version), and a badly written reference is refused with the reason and the form to write. In the form designer, the Viewer shows the insight's draft: under `Web`, the page named with its visuals and a note that the insight player draws it when the form runs; under `Print` and `Page`, the page's print layout on a paper sheet; under `Raw`, the definition; under `Streamed`, why that layout is not available. A missing insight or an unknown page says so and lists the pages there are. The Viewer gains the `Insight` format. An `insight:` source is never read as a file or a web address: until the running form hosts the insight player (a later task), the Viewer raises `onError` saying so.

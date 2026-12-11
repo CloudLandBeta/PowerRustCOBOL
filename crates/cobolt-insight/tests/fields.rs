@@ -161,10 +161,12 @@ fn fields_moving_a_visual_keeps_what_still_exists() {
     assert_eq!(r.filled, [(Slot::Measure, Some("revenue".to_string()), "csat".to_string())]);
     assert_eq!(r.needs, None);
 
-    // The heatmap keeps both dimensions.
+    // The heatmap (CSAT by month and region) keeps the month and CSAT; TICKETS has no region, so another
+    // dimension takes its place.
     let mut heat = visual(0, 7);
     let r = rebind(&mut heat, &id, &tickets);
-    assert_eq!((r.kept.as_slice(), r.needs.as_deref()), ([Slot::Dim, Slot::Dim2].as_slice(), None));
+    assert_eq!((r.kept.as_slice(), r.needs.as_deref()), ([Slot::Dim, Slot::Measure].as_slice(), None));
+    assert_eq!(r.filled, [(Slot::Dim2, Some("region".to_string()), "channel".to_string())]);
 
     // The scatter needs two measures and tickets has one: it says so instead of failing.
     let mut scatter = visual(1, 2);

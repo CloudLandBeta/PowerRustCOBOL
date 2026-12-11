@@ -94,7 +94,8 @@ fn cross_brushing_mar_jun_reaches_the_same_query_only() {
         // Every statement a page sends reads back as the same tree.
         assert_eq!(parse_sent(&sql, cobolt_insight::sql::Dialect::Sql).unwrap(), planned.sent, "{sql}");
     }
-    assert_eq!((updated, untouched), (5, 4));
+    // Five visuals beside the line are on another query: the four KPIs and the heatmap.
+    assert_eq!((updated, untouched), (4, 5));
 
     // The donut's statement, as the page sends it, and as INSIGHT-SERVICE runs it for North and East.
     let donut = &ins.pages[0].visuals[5];

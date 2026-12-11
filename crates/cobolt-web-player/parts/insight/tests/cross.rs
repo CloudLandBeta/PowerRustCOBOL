@@ -77,17 +77,17 @@ fn brushing_mar_jun_requeries_the_same_query_with_t12s_text() {
 
     let got = sent(&out);
     assert_eq!(got, expected, "each visual on the line's query, with T12's text, and nothing else");
-    assert_eq!(got.len(), 5);
+    assert_eq!(got.len(), 4);
     for (v, sql) in &got {
         assert!(sql.contains("month IN ('Mar', 'Apr', 'May', 'Jun')"), "{v}:\n{sql}");
     }
     let others: Vec<&str> = page.visuals.iter().filter(|v| v.query != line.query).map(|v| v.id.as_str()).collect();
-    assert_eq!(others.len(), 4, "the four KPIs are on another query");
-    assert!(got.iter().all(|(v, _)| !others.contains(&v.as_str()) && v != "v-line"), "the KPIs and the line itself sent nothing");
+    assert_eq!(others.len(), 5, "the four KPIs and the heatmap (CSAT) are on another query");
+    assert!(got.iter().all(|(v, _)| !others.contains(&v.as_str()) && v != "v-line"), "the others and the line itself sent nothing");
     assert_eq!(out["chips"][0]["text"], "Month = Mar–Jun");
     assert!(out["chips"][0]["tip"].as_str().unwrap().contains(&line.title));
     assert_eq!(out["selection"], json!({ "visual": "v-line", "values": ["Mar", "Apr", "May", "Jun"], "brushed": true }));
-    assert_eq!(out["toast"], "5 visuals updated");
+    assert_eq!(out["toast"], "4 visuals updated");
     let donut = got.iter().find(|(v, _)| v == "v-donut").unwrap();
     println!("the donut sends, after the brush:\n{}", donut.1);
 
@@ -101,7 +101,7 @@ fn brushing_mar_jun_requeries_the_same_query_with_t12s_text() {
     assert!(drawn.markup.contains("class=\"pr-iv-band\""), "the band");
     assert_eq!(drawn.markup.matches("pr-iv-mark pr-iv-dim").count(), 2, "Jan and Feb dimmed");
 
-    // Clear: the five go back to their whole statements, and only they.
+    // Clear: the four go back to their whole statements, and only they.
     let cleared = p.gesture("overview", "draft", Gesture::Clear { what: "selection" }).unwrap();
     let back = sent(&cleared);
     assert_eq!(back.iter().map(|(v, _)| v.clone()).collect::<Vec<_>>(), expected.iter().map(|(v, _)| v.clone()).collect::<Vec<_>>());
@@ -120,11 +120,11 @@ fn clicks_select_toggle_and_extend() {
     let one = click(&mut p, "v-donut", "Web", false);
     assert_eq!(one["chips"][0]["text"], "Channel = Web");
     assert!(sent(&one).iter().all(|(v, s)| v != "v-donut" && s.contains("channel = 'Web'")), "{:?}", sent(&one));
-    assert_eq!(sent(&one).len(), 5);
+    assert_eq!(sent(&one).len(), 4);
 
     let again = click(&mut p, "v-donut", "Web", false);
     assert_eq!(again["selection"], Value::Null, "clicked again: cleared");
-    assert_eq!(sent(&again).len(), 5);
+    assert_eq!(sent(&again).len(), 4);
 
     click(&mut p, "v-donut", "Web", false);
     let two = click(&mut p, "v-donut", "Retail", true);
@@ -140,7 +140,7 @@ fn clicks_select_toggle_and_extend() {
     let by: std::collections::BTreeMap<String, String> = sent(&bar).into_iter().collect();
     assert!(by["v-donut"].contains("channel = 'Partner'"), "{}", by["v-donut"]);
     assert!(!by["v-bar"].contains("channel =") && !by["v-bar"].contains("channel IN"), "{}", by["v-bar"]);
-    assert_eq!(by.len(), 6, "the line too: it was filtered by Retail, now by Partner");
+    assert_eq!(by.len(), 5, "the line too: it was filtered by Retail, now by Partner");
 
     // What cannot be selected says why.
     let kpi = p.gesture("overview", "draft", Gesture::Select { visual: "v-kpi-rev", value: &json!(1), add: false }).unwrap_err();

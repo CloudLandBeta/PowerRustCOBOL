@@ -163,7 +163,7 @@
         {
           "anim": true,
           "dim": "month",
-          "dim2": "channel",
+          "dim2": "region",
           "id": "v-heat",
           "labels": true,
           "layout": {
@@ -175,8 +175,8 @@
             }
           },
           "limit": 0,
-          "measure": "revenue",
-          "query": "q-ledger-pg",
+          "measure": "csat",
+          "query": "q-sales-all-sources",
           "scheme": "spectrum",
           "sort": "natural",
           "title": "Customer satisfaction by month and region",
