@@ -1,6 +1,10 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.153 — 2026-12-11
+
+**Fix (dependencies): `owned_ttf_parser` 0.25.1, yanked from crates.io, is now 0.25.3.** **Why:** the supply-chain check refuses a yanked crate in the lock, and 0.25.1 (the font parser egui draws text with) was yanked. **What changed:** the workspace lock moves to 0.25.3, a patch release; nothing else changes. The IDE builds, and the forms' rendering tests (1,892) pass on it.
+
 ## 2.1.152 — 2026-12-11
 
 **Fix: the compiled-crate cache lets go of what no program uses.** **Why:** cargo never removes anything from the folder it compiles into, and every program adds its own copy of each crate whose dependencies or features differ from another's. The cache every Build shares (`shared-target` in the build folder) only grew: on one machine it reached 31 GB and filled the disk, so builds and tests stopped with *No space left on device*. **What changed:** after each Build, the cache records which compiled crates that program used; the platform's warm-up records its own. Once a day, after a Build and only when no other build is running (the sweep takes cargo's own lock), it removes:
