@@ -10,8 +10,8 @@
 //!
 //! The reference projects are the Desktop examples with neither `EXEC RUST` nor an External Crate
 //! (R17's note, C7). The test finds them itself, so a new example that qualifies is held to the
-//! same rule, and it fails when the list it finds is not the five the spec names without anyone
-//! having said why.
+//! same rule, and it fails when the list it finds is not the one `SPEC_NAMES` gives, with a reason for each
+//! project admitted after the spec's five, so none joins without anyone having said why.
 //!
 //! One test, because it takes `cargo` and `rustc` away from the whole process (`PATH` becomes an
 //! empty folder, `CARGO_HOME` and `RUSTUP_HOME` point at empty folders): the runner is built first,
@@ -24,8 +24,15 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
-/// The five reference projects the spec names (R17's note).
-const SPEC_NAMES: [&str; 5] = ["PowerCallOfDuty", "PowerCloud", "PowerCobolCraft", "PowerGraphics", "PowerSpatial"];
+/// The reference projects: the five the spec names (R17's note), and the ones admitted since, each
+/// with its reason.
+///
+/// - **PowerInsights** (spec 117 T20, 2.1.128; admitted 2026-12-11): the Visual Insights example. A
+///   Desktop project with neither `EXEC RUST` nor an External Crate, so the rule holds it to AC1 as
+///   it holds the five. The benchmarks of `cobolt-bench` (`ten_times::REFERENCE_PROJECTS`: the
+///   ten-times project, the 30 s goal, pixel parity) stay on the five they were measured on;
+///   extending them is DESKTOP-WASM-001's to decide.
+const SPEC_NAMES: [&str; 6] = ["PowerCallOfDuty", "PowerCloud", "PowerCobolCraft", "PowerGraphics", "PowerInsights", "PowerSpatial"];
 
 fn ms(t: Instant) -> f64 {
     t.elapsed().as_secs_f64() * 1000.0
@@ -142,7 +149,7 @@ fn every_reference_project_builds_on_the_webassembly_path_with_no_toolchain() {
     };
     check("cargo and rustc cannot be started".into(), no_rustc, &mut failures);
     check(
-        format!("the reference projects found under examples/ are the five the spec names (found {found:?})"),
+        format!("the reference projects found under examples/ are the ones SPEC_NAMES admits (found {found:?})"),
         found == SPEC_NAMES,
         &mut failures,
     );
