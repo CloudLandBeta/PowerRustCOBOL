@@ -6023,6 +6023,10 @@ impl CoboltApp {
                     for p in &paths {
                         self.editor.reload_file(p);
                     }
+                    // Spec 117 T33: a draft changed in the Studio or by an agent changes its row's state.
+                    if paths.iter().any(|p| p.components().any(|c| c.as_os_str() == "insights")) {
+                        self.project.refresh_insights();
+                    }
                 }
                 HostRequest::Called { tool, target } => {
                     self.reload_forms_changed_on_disk();
@@ -18192,6 +18196,7 @@ impl eframe::App for CoboltApp {
                     ProjectPanelEvent::OpenSqlConnection(name) => self.open_sql_editor(Some(&name)),
                     ProjectPanelEvent::Insight { id, name, action } => self.insight_command(id, name, action),
                     ProjectPanelEvent::AddDataSource => self.open_datasource_wizard(),
+                    ProjectPanelEvent::NewInsight => self.new_insight_dialog(),
                     ProjectPanelEvent::OpenGraceChat => {
                         self.show_grace_chat = true;
                         self.show_project_settings = false;

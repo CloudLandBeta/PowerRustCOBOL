@@ -139,6 +139,26 @@ impl CoboltApp {
         self.project_path.as_ref().and_then(|p| ProjectRoot::open(p).ok())
     }
 
+    /// *New Insight…* (spec 117 §3.1, T33): the dialog that names it.
+    pub(super) fn new_insight_dialog(&mut self) {
+        self.insight_dialog = Some(InsightDialog::new("", "", Kind::NewInsight { name: String::new() }));
+    }
+
+    /// Creates the blank insight `name` and opens it in the Studio (§4.1). A refusal keeps the dialog open.
+    fn create_insight(&mut self, name: &str) {
+        let tr = self.lang.tr();
+        let Some(root) = self.insight_root() else { return };
+        let Some(mut host) = self.ui_probe_host(&root) else { return };
+        match cobolt_project_tools::insight_draft::create(&mut host, &root, name, tr.ins_first_page) {
+            Ok(id) => {
+                self.insight_dialog = None;
+                self.project.refresh_insights();
+                self.open_insight_studio(Some(&id), name);
+            }
+            Err(e) => dialog_error(&mut self.insight_dialog, error_text(&tr, &e)),
+        }
+    }
+
     /// What the Studio answers for: the open project, its insights and the IDE's language.
     fn studio_project(&self) -> Option<cobolt_project_tools::insight_studio::StudioProject> {
         let p = self.cobolt_project.as_ref()?;
@@ -163,7 +183,13 @@ impl CoboltApp {
                 Some(server) => server.set_project(project),
                 None => {
                     let texts = studio::StudioTexts { not_launched: tr.ins_studio_not_launched.to_string() };
-                    self.insight_studio = Some(studio::start(&studio::studio_dir()?, project, texts)?);
+                    // The Studio's writes go through the IDE as an agent's do (T33): refused for a file
+                    // with unsaved changes, and what is written is reloaded.
+                    let shared = self.agent_tools.clone();
+                    let host: studio::HostFactory = std::sync::Arc::new(move || {
+                        Box::new(crate::agent_kit::ide_host::IdeHost::new(shared.clone())) as Box<dyn ProjectHost + Send>
+                    });
+                    self.insight_studio = Some(studio::start(&studio::studio_dir()?, project, texts, host)?);
                 }
             }
             let url = self.insight_studio.as_ref().expect("started above").launch_url(id)?;
@@ -297,6 +323,10 @@ impl CoboltApp {
             Request::DeletePermanently => (tr.ins_cmd_delete, self.with_ui_host(|h, root| insight::delete_permanently(h, root, &id, &actor))),
             Request::Rename(new) => (tr.ins_cmd_rename, self.with_ui_host(|h, root| insight::rename(h, root, &id, &actor, &new))),
             Request::Duplicate { id: new_id, name: new_name } => (tr.ins_cmd_duplicate, self.with_ui_host(|h, root| insight::duplicate(h, root, &id, &new_id, &new_name))),
+            Request::Create(new_name) => {
+                self.create_insight(&new_name);
+                return;
+            }
         };
         let Some(result) = result else { return };
         match result {
@@ -508,6 +538,15 @@ mod tests {
         drop(h);
         assert!(project.files.datasources.contains(&added.rel));
         assert!(std::fs::read_to_string(&manifest).unwrap().contains(&added.rel));
+
+        // T33: New Insight lists its draft through the IDE's model, and the draft it writes is a blank insight.
+        let mut h = host(&root, &manifest, &mut project, vec![]);
+        let new_id = cobolt_project_tools::insight_draft::create(&mut h, &root, "Board pack", "Page 1").unwrap();
+        drop(h);
+        let new_rel = format!("insights/{new_id}/insight.cins");
+        assert_eq!(new_id, "board-pack");
+        assert!(project.files.insights.contains(&new_rel), "{:?}", project.files.insights);
+        assert!(std::fs::read_to_string(&manifest).unwrap().contains(&new_rel));
 
         insight::remove(&root, ID, &actor, None).unwrap();
         let mut h = host(&root, &manifest, &mut project, vec![]);

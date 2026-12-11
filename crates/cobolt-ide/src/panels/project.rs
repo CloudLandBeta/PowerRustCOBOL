@@ -88,6 +88,8 @@ pub enum ProjectPanelEvent {
     OpenSqlConnection(String),
     /// Spec 117 T29 — Add Data Source… on the Visual Insights category.
     AddDataSource,
+    /// Spec 117 T33 — *New Insight…* on the Insights group.
+    NewInsight,
     /// Spec 117 T28 — a command of an insight's context menu.
     Insight { id: String, name: String, action: crate::panels::insight_versions::InsightAction },
     /// User chose "Import existing…" — add an existing file of this kind.
@@ -1177,7 +1179,7 @@ impl ProjectPanel {
             }
         });
         let show_removed = &mut self.show_removed_insights;
-        group(ui, "insights", tr.ins_insights, None, &mut |ui| {
+        let new_insight = group(ui, "insights", tr.ins_insights, Some(tr.ins_cmd_new_insight), &mut |ui| {
             let shown: Vec<_> = rows.insights.iter().filter(|i| *show_removed || i.state != State::Removed).collect();
             if shown.is_empty() {
                 empty(ui);
@@ -1235,6 +1237,9 @@ impl ProjectPanel {
                 });
             }
         });
+        if new_insight {
+            events.push(ProjectPanelEvent::NewInsight);
+        }
     }
 
     fn show_category(

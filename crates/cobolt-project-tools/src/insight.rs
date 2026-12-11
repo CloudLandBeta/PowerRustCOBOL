@@ -83,7 +83,7 @@ impl From<Refusal> for InsightError {
     }
 }
 
-fn failed(e: impl std::fmt::Display) -> InsightError {
+pub(crate) fn failed(e: impl std::fmt::Display) -> InsightError {
     InsightError::Failed(e.to_string())
 }
 
@@ -171,7 +171,7 @@ pub fn folder(root: &ProjectRoot, id: &str) -> Result<PathBuf, InsightError> {
     Ok(root.dir().join("insights").join(id))
 }
 
-fn rel(root: &ProjectRoot, abs: &Path) -> String {
+pub(crate) fn rel(root: &ProjectRoot, abs: &Path) -> String {
     root.relative(abs).unwrap_or_else(|| abs.display().to_string())
 }
 
@@ -203,7 +203,7 @@ fn read_state_file(path: &Path, shown: &str, id: &str) -> Result<Option<StateFil
 
 /// The record, or a new one (Created, owned by `actor`) for a draft that has none yet: one written
 /// by an agent, by hand or by an example. The draft must exist.
-fn state_or_created(root: &ProjectRoot, id: &str, actor: &Actor) -> Result<StateFile, InsightError> {
+pub(crate) fn state_or_created(root: &ProjectRoot, id: &str, actor: &Actor) -> Result<StateFile, InsightError> {
     if let Some(s) = read_state(root, id)? {
         return Ok(s);
     }
@@ -214,7 +214,7 @@ fn state_or_created(root: &ProjectRoot, id: &str, actor: &Actor) -> Result<State
     Ok(StateFile::create(id, actor))
 }
 
-fn write_state(root: &ProjectRoot, id: &str, state: &StateFile) -> Result<(), InsightError> {
+pub(crate) fn write_state(root: &ProjectRoot, id: &str, state: &StateFile) -> Result<(), InsightError> {
     let path = folder(root, id)?.join(STATE);
     write_atomically(&path, state.to_toml().as_bytes()).map_err(|e| failed(format!("{}: {e}", rel(root, &path))))
 }
@@ -294,7 +294,7 @@ fn read_draft(root: &ProjectRoot, id: &str) -> Result<Draft, Vec<String>> {
     }
 }
 
-fn refuse_unsaved<H: ProjectHost>(host: &H, root: &ProjectRoot, paths: &[PathBuf]) -> Result<(), InsightError> {
+pub(crate) fn refuse_unsaved<H: ProjectHost + ?Sized>(host: &H, root: &ProjectRoot, paths: &[PathBuf]) -> Result<(), InsightError> {
     match paths.iter().find(|p| host.unsaved(p)) {
         Some(p) => Err(failed(format!("{} has unsaved changes in the IDE; save or close it, then try again.", rel(root, p)))),
         None => Ok(()),
@@ -324,6 +324,18 @@ fn check_errors<H: ProjectHost>(host: &H, root: &ProjectRoot, out: &mut Validati
         out.errors.push(format!("Check: {at}: {}", f.message));
     }
     Ok(())
+}
+
+/// What the Studio shows beside a draft (T33): the problems `validate` finds (the draft resolves against
+/// the model and the sources, every query and slot) and the contrast warnings. Check is not run: it reads
+/// the whole project, and Publish runs it.
+pub(crate) fn draft_issues(root: &ProjectRoot, id: &str) -> Validation {
+    let mut out = Validation::default();
+    match read_draft(root, id) {
+        Err(problems) => out.errors.extend(problems),
+        Ok(d) => check_draft(&d, &mut out),
+    }
+    out
 }
 
 fn check_draft(d: &Draft, out: &mut Validation) {

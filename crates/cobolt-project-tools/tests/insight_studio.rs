@@ -10,7 +10,8 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 
-use cobolt_project_tools::insight_studio::{start, StudioProject, StudioTexts, COOKIE};
+use cobolt_project_tools::insight_studio::{start, HostFactory, StudioProject, StudioTexts, COOKIE};
+use cobolt_project_tools::HeadlessHost;
 
 struct Answer {
     status: u16,
@@ -48,6 +49,11 @@ fn studio_files(dir: &Path) {
     std::fs::write(dir.join("studio-build.json"), "{}").unwrap();
 }
 
+fn headless(dir: &Path) -> HostFactory {
+    let dir = dir.to_path_buf();
+    std::sync::Arc::new(move || Box::new(HeadlessHost::new(&dir, "test")) as Box<dyn cobolt_project_tools::ProjectHost + Send>)
+}
+
 fn example() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/PowerInsights")
 }
@@ -65,7 +71,7 @@ fn the_studio_answers_only_the_browser_the_ide_launched() {
         insights: vec!["insights/sales-performance-2026/insight.cins".into()],
     };
     let texts = StudioTexts { not_launched: "Inicie o Visual Insight Studio pelo IDE <PowerRustCOBOL>.".into() };
-    let server = start(&tmp.join("studio"), project, texts).unwrap();
+    let server = start(&tmp.join("studio"), project, texts, headless(&example())).unwrap();
     let p = server.port();
 
     // Without the launch: the page that says to start it from the IDE, escaped, in the IDE's language.
@@ -148,9 +154,100 @@ fn serve_the_built_studio_for_a_look() {
         lang: std::env::var("PRC_STUDIO_LOOK_LANG").unwrap_or_else(|_| "en".into()),
         insights: vec!["insights/sales-performance-2026/insight.cins".into()],
     };
-    let server = start(&dir, project, StudioTexts { not_launched: "Start Visual Insight Studio from the PowerRustCOBOL IDE.".into() }).unwrap();
+    let server = start(&dir, project, StudioTexts { not_launched: "Start Visual Insight Studio from the PowerRustCOBOL IDE.".into() }, headless(&example())).unwrap();
     println!("LAUNCH {}", server.launch_url(Some("sales-performance-2026")).unwrap());
     println!("LAUNCH {}", server.launch_url(None).unwrap());
     let secs = std::env::var("PRC_STUDIO_LOOK_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(300);
     std::thread::sleep(std::time::Duration::from_secs(secs));
+}
+
+fn post(port: u16, path: &str, cookie: &str, origin: Option<&str>, content_type: &str, body: &str) -> Answer {
+    let origin = origin.map(|o| format!("Origin: {o}\r\n")).unwrap_or_default();
+    raw(
+        port,
+        &format!("POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nCookie: {cookie}\r\n{origin}Content-Type: {content_type}\r\nContent-Length: {}\r\n\r\n{body}", body.len()),
+    )
+}
+
+/// T33 over the Studio's API: open, patch, undo and redo; a write only from the Studio's page.
+#[test]
+fn the_studio_changes_the_draft_through_its_api() {
+    let tmp = std::env::temp_dir().join(format!("studio-api-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    studio_files(&tmp.join("studio"));
+    // A copy of the example: this test writes.
+    fn copy(src: &Path, dst: &Path) {
+        std::fs::create_dir_all(dst).unwrap();
+        for e in std::fs::read_dir(src).unwrap().flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            if ["dist", "bin", "debug", "temp", "Knowledge Base", "versions", "state.toml"].contains(&n.as_str()) {
+                continue;
+            }
+            if e.path().is_dir() {
+                copy(&e.path(), &dst.join(&n));
+            } else {
+                std::fs::copy(e.path(), dst.join(&n)).unwrap();
+            }
+        }
+    }
+    let proj = tmp.join("PowerInsights");
+    copy(&example(), &proj);
+    let project = StudioProject { dir: proj.clone(), name: "PowerInsights".into(), lang: "en".into(), insights: vec!["insights/sales-performance-2026/insight.cins".into()] };
+    let server = start(&tmp.join("studio"), project, StudioTexts { not_launched: "Start it from the IDE.".into() }, headless(&proj)).unwrap();
+    let p = server.port();
+    let url = server.launch_url(None).unwrap();
+    let launch = get(p, url.strip_prefix(&format!("http://127.0.0.1:{p}")).unwrap(), None);
+    let cookie = header(&launch, "Set-Cookie").unwrap().split(';').next().unwrap().to_owned();
+    let ours = format!("http://127.0.0.1:{p}");
+    let json = "application/json";
+    let id = "sales-performance-2026";
+    let draft = proj.join("insights").join(id).join("insight.cins");
+
+    let opened: serde_json::Value = serde_json::from_str(&get(p, &format!("/api/insight?id={id}"), Some(&cookie)).body).unwrap();
+    assert_eq!(opened["insight"]["id"], id);
+    assert!(opened["readOnly"].is_null() && opened["errors"].as_array().unwrap().is_empty(), "{opened}");
+    assert_eq!(get(p, &format!("/api/insight?id={id}"), None).status, 403, "behind the cookie");
+    assert_eq!(get(p, &format!("/api/insight?id={id}&version=x"), Some(&cookie)).status, 400);
+
+    let patch = format!(r#"{{"id":"{id}","patch":[{{"op":"replace","path":"/name","value":"Renamed in the Studio"}}]}}"#);
+    // A write from another page, without its Origin, or not as JSON: refused, nothing written.
+    let before = std::fs::read_to_string(&draft).unwrap();
+    for (origin, ct) in [(Some("http://evil.example"), json), (None, json), (Some(ours.as_str()), "text/plain")] {
+        assert_eq!(post(p, "/api/patch", &cookie, origin, ct, &patch).status, 403, "{origin:?} {ct}");
+    }
+    assert_eq!(get(p, "/api/patch", Some(&cookie)).status, 405, "a write is a POST");
+    assert_eq!(std::fs::read_to_string(&draft).unwrap(), before);
+
+    let a = post(p, "/api/patch", &cookie, Some(&ours), json, &patch);
+    assert_eq!(a.status, 200, "{}", a.body);
+    let v: serde_json::Value = serde_json::from_str(&a.body).unwrap();
+    assert_eq!((v["changed"].as_bool(), v["undo"].as_u64(), v["state"].as_str()), (Some(true), Some(1), Some("edited")));
+    assert!(std::fs::read_to_string(&draft).unwrap().contains("Renamed in the Studio"));
+
+    let bad = post(p, "/api/patch", &cookie, Some(&ours), json, &format!(r#"{{"id":"{id}","patch":[{{"op":"remove","path":"/pages"}}]}}"#));
+    assert_eq!(bad.status, 422, "{}", bad.body);
+    assert!(bad.body.contains("pages"), "{}", bad.body);
+    assert_eq!(post(p, "/api/patch", &cookie, Some(&ours), json, "{").status, 400);
+
+    let u = post(p, "/api/undo", &cookie, Some(&ours), json, &format!(r#"{{"id":"{id}"}}"#));
+    assert_eq!(u.status, 200, "{}", u.body);
+    assert_eq!(std::fs::read_to_string(&draft).unwrap(), before);
+    assert_eq!(post(p, "/api/redo", &cookie, Some(&ours), json, &format!(r#"{{"id":"{id}"}}"#)).status, 200);
+    assert!(std::fs::read_to_string(&draft).unwrap().contains("Renamed in the Studio"));
+
+    // Archived: the rule, as a conflict.
+    let ana = cobolt_insight::state::Actor { who: "ana", when: "2026-12-10T10:00:00Z" };
+    let root = cobolt_project_tools::ProjectRoot::open(&proj).unwrap();
+    let mut host = HeadlessHost::new(&proj, "test");
+    cobolt_project_tools::insight::publish(&mut host, &root, id, &ana, &Default::default()).unwrap();
+    cobolt_project_tools::insight::archive(&root, id, &ana, None).unwrap();
+    let r = post(p, "/api/patch", &cookie, Some(&ours), json, &patch);
+    assert_eq!(r.status, 409, "{}", r.body);
+    let r: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+    assert_eq!(r["rule"], cobolt_insight::state::rules::EDIT_READ_ONLY);
+    let v1: serde_json::Value = serde_json::from_str(&get(p, &format!("/api/insight?id={id}&version=1"), Some(&cookie)).body).unwrap();
+    assert_eq!(v1["readOnly"], cobolt_project_tools::insight_draft::VERSION_READ_ONLY);
+    drop(server);
+    cobolt_insight::version::make_writable(&tmp);
+    let _ = std::fs::remove_dir_all(&tmp);
 }

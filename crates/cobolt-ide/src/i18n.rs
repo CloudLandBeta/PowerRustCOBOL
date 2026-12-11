@@ -2302,6 +2302,10 @@ pub struct Tr {
     /// a name or a reason, as each text says.
     /// Spec 117 T32 — the insight menu's first command, and the Studio's own texts.
     pub ins_cmd_open_studio: &'static str,
+    /// Spec 117 T33 — New Insight…, its button, and the name of a new insight's first page.
+    pub ins_cmd_new_insight: &'static str,
+    pub ins_btn_create: &'static str,
+    pub ins_first_page: &'static str,
     pub ins_studio_not_launched: &'static str,
     pub ins_studio_opened: &'static str,
     pub ins_studio_failed: &'static str,
@@ -5115,6 +5119,9 @@ const EN: Tr = Tr {
     ins_kind_indexed: "Indexed",
     ins_kind_csv: "File (CSV)",
     ins_unreadable: "cannot be read",
+    ins_cmd_new_insight: "New Insight…",
+    ins_btn_create: "Create",
+    ins_first_page: "Page 1",
     ins_cmd_open_studio: "Open in Visual Insight Studio",
     ins_studio_not_launched: "Start Visual Insight Studio from the PowerRustCOBOL IDE.",
     ins_studio_opened: "Visual Insight Studio opened {} in your browser.",
@@ -7732,6 +7739,9 @@ const ES: Tr = Tr {
     ins_kind_indexed: "Indexado",
     ins_kind_csv: "Archivo (CSV)",
     ins_unreadable: "no se puede leer",
+    ins_cmd_new_insight: "Nuevo insight…",
+    ins_btn_create: "Crear",
+    ins_first_page: "Página 1",
     ins_cmd_open_studio: "Abrir en Visual Insight Studio",
     ins_studio_not_launched: "Inicie Visual Insight Studio desde el IDE de PowerRustCOBOL.",
     ins_studio_opened: "Visual Insight Studio abrió {} en su navegador.",
@@ -10349,6 +10359,9 @@ const PT: Tr = Tr {
     ins_kind_indexed: "Indexado",
     ins_kind_csv: "Arquivo (CSV)",
     ins_unreadable: "não pode ser lido",
+    ins_cmd_new_insight: "Novo insight…",
+    ins_btn_create: "Criar",
+    ins_first_page: "Página 1",
     ins_cmd_open_studio: "Abrir no Visual Insight Studio",
     ins_studio_not_launched: "Abra o Visual Insight Studio pelo IDE do PowerRustCOBOL.",
     ins_studio_opened: "O Visual Insight Studio abriu {} no seu navegador.",
@@ -12965,6 +12978,9 @@ const JA: Tr = Tr {
     ins_kind_indexed: "索引",
     ins_kind_csv: "ファイル (CSV)",
     ins_unreadable: "読み込めません",
+    ins_cmd_new_insight: "新しいインサイト…",
+    ins_btn_create: "作成",
+    ins_first_page: "ページ 1",
     ins_cmd_open_studio: "Visual Insight Studio で開く",
     ins_studio_not_launched: "Visual Insight Studio は PowerRustCOBOL IDE から起動してください。",
     ins_studio_opened: "Visual Insight Studio がブラウザーで {} を開きました。",
@@ -15587,6 +15603,9 @@ const ZH: Tr = Tr {
     ins_kind_indexed: "索引",
     ins_kind_csv: "文件 (CSV)",
     ins_unreadable: "无法读取",
+    ins_cmd_new_insight: "新建洞察…",
+    ins_btn_create: "创建",
+    ins_first_page: "第 1 页",
     ins_cmd_open_studio: "在 Visual Insight Studio 中打开",
     ins_studio_not_launched: "请从 PowerRustCOBOL IDE 启动 Visual Insight Studio。",
     ins_studio_opened: "Visual Insight Studio 已在浏览器中打开 {}。",
@@ -18205,6 +18224,9 @@ const FR: Tr = Tr {
     ins_kind_indexed: "Indexé",
     ins_kind_csv: "Fichier (CSV)",
     ins_unreadable: "illisible",
+    ins_cmd_new_insight: "Nouvel insight…",
+    ins_btn_create: "Créer",
+    ins_first_page: "Page 1",
     ins_cmd_open_studio: "Ouvrir dans Visual Insight Studio",
     ins_studio_not_launched: "Lancez Visual Insight Studio depuis l'IDE PowerRustCOBOL.",
     ins_studio_opened: "Visual Insight Studio a ouvert {} dans votre navigateur.",
@@ -20217,7 +20239,7 @@ mod insight_strings_117 {
     /// Spec 117 T31 — every Visual Insights string is in the six languages, none empty, each a
     /// translation (not a copy of the English) with the English's `{}` placeholders. The listed
     /// exceptions are names that stay English (the product's *Visual Insights*, SQL, the status
-    /// line's own format) and words that are the same in that language.
+    /// line's own format) and words that are the same in that language (*Page 1* in French).
     #[test]
     fn every_visual_insights_string_is_in_six_languages() {
         let en = table("EN");
@@ -20226,7 +20248,7 @@ mod insight_strings_117 {
             matches!(key, "cat_insights" | "ins_kind_sql")
                 || (matches!(lang, "ES" | "PT" | "FR") && key == "ins_insights")
                 || (matches!(lang, "ES" | "PT") && matches!(key, "ins_status" | "dsw_type_decimal"))
-                || (lang == "FR" && matches!(key, "dsw_col_type" | "dsw_type_date"))
+                || (lang == "FR" && matches!(key, "dsw_col_type" | "dsw_type_date" | "ins_first_page"))
         };
         let mut bad = Vec::new();
         for lang in ["ES", "PT", "JA", "ZH", "FR"] {

@@ -1,0 +1,334 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+//
+// Licensed under the Apache License, Version 2.0.
+// See the LICENSE file in the project root for full license information.
+
+//! **An insight's draft, as the Studio and the agents change it** (spec 117 R6, R8, §3.4; T33).
+//!
+//! - [`open`] reads the draft or a published version, with whether it may be changed and why not, and the
+//!   problems `cobolt-insight::validate` finds in it.
+//! - [`apply_patch`] applies a JSON Patch ([`crate::json_patch`]) to the **draft only**. A version is
+//!   read-only (R8), and an Archived or Removed insight's draft is refused by the state machine (T6), with
+//!   its rule. The patch is applied whole or not at all; the result must be a well-formed insight with the
+//!   same id, and is written in its canonical form. A change is a saved edit: Created and Published become
+//!   Edited, so the live version is served unchanged until the next Publish (R6). The problems `validate`
+//!   finds are answered with the result, not refused: a draft may be unfinished, and Publish refuses it.
+//! - [`undo`] and [`redo`] step through the changes made in this session ([`History`]), through the same
+//!   checks. A draft changed elsewhere since (the editor, another tool) ends the history rather than
+//!   overwriting that change.
+//! - [`create`] is *New Insight…*: a blank insight on the project's first model, Created.
+//!
+//! Nothing here holds the IDE's state: the host answers what it holds unsaved and records new files.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use cobolt_insight::model::insight::{Insight, FORMAT};
+use cobolt_insight::state::{Action, Actor, Refusal, State, StateFile};
+use serde_json::{json, Value};
+
+use crate::host::{FileList, ProjectHost};
+use crate::root::ProjectRoot;
+use crate::insight::{draft_issues, failed, folder, refuse_unsaved, rel, state_or_created, version_draft, write_atomically, write_state, InsightError, DRAFT};
+
+/// R8: a published version is never changed.
+pub const VERSION_READ_ONLY: &str = "a published version is read-only; copy it to the draft to change it";
+/// The changes [`History`] keeps for each insight.
+pub const MAX_UNDO: usize = 100;
+
+/// The draft, or published version N.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    Draft,
+    Version(u32),
+}
+
+/// An insight as the Studio opens it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Opened {
+    pub id: String,
+    pub target: Target,
+    /// The definition, as JSON.
+    pub insight: Value,
+    pub state: State,
+    /// Why it cannot be changed (a state machine rule, or [`VERSION_READ_ONLY`]); `None` when it can.
+    pub read_only: Option<&'static str>,
+    /// What `validate` finds (empty for a version, which was valid when published).
+    pub errors: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+impl Opened {
+    pub fn to_json(&self) -> Value {
+        json!({
+            "id": self.id,
+            "version": match self.target { Target::Draft => Value::Null, Target::Version(n) => json!(n) },
+            "insight": self.insight,
+            "state": self.state,
+            "readOnly": self.read_only,
+            "errors": self.errors,
+            "warnings": self.warnings,
+        })
+    }
+}
+
+/// A change made: the draft as it is now, and what can be undone or redone.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Changed {
+    pub opened: Opened,
+    /// False when the patch left the draft as it was (nothing written, nothing recorded).
+    pub changed: bool,
+    pub undo: usize,
+    pub redo: usize,
+    /// The files written, project-relative.
+    pub written: Vec<String>,
+}
+
+impl Changed {
+    pub fn to_json(&self) -> Value {
+        let mut v = self.opened.to_json();
+        v["changed"] = json!(self.changed);
+        v["undo"] = json!(self.undo);
+        v["redo"] = json!(self.redo);
+        v["written"] = json!(self.written);
+        v
+    }
+}
+
+/// One change: the draft's bytes before and after.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Step {
+    before: String,
+    after: String,
+}
+
+#[derive(Debug, Default)]
+struct Stack {
+    undo: Vec<Step>,
+    redo: Vec<Step>,
+}
+
+/// The changes made to each insight's draft in this session, for undo and redo.
+#[derive(Debug, Default)]
+pub struct History {
+    stacks: HashMap<String, Stack>,
+}
+
+impl History {
+    pub fn counts(&self, id: &str) -> (usize, usize) {
+        self.stacks.get(id).map_or((0, 0), |s| (s.undo.len(), s.redo.len()))
+    }
+
+    fn push(&mut self, id: &str, step: Step) {
+        let s = self.stacks.entry(id.to_string()).or_default();
+        s.redo.clear();
+        s.undo.push(step);
+        if s.undo.len() > MAX_UNDO {
+            s.undo.remove(0);
+        }
+    }
+
+    /// Forgets an insight's changes (its draft changed elsewhere, or it was deleted).
+    pub fn forget(&mut self, id: &str) {
+        self.stacks.remove(id);
+    }
+}
+
+fn draft_path(root: &ProjectRoot, id: &str) -> Result<PathBuf, InsightError> {
+    Ok(folder(root, id)?.join(DRAFT))
+}
+
+fn read_text(root: &ProjectRoot, p: &Path) -> Result<String, InsightError> {
+    std::fs::read_to_string(p).map_err(|e| failed(format!("{}: {e}", rel(root, p))))
+}
+
+/// Why the draft of an insight in `state` cannot be changed, if it cannot.
+fn draft_rule(state: &StateFile, actor: &Actor) -> Option<&'static str> {
+    state.edit(actor).err().map(|r| r.rule)
+}
+
+/// Opens the draft or a version.
+pub fn open(root: &ProjectRoot, id: &str, target: Target) -> Result<Opened, InsightError> {
+    let actor = Actor { who: "", when: "" };
+    let record = state_or_created(root, id, &actor)?;
+    let (path, read_only) = match target {
+        Target::Draft => (draft_path(root, id)?, draft_rule(&record, &actor)),
+        Target::Version(n) => (version_draft(root, id, n)?, Some(VERSION_READ_ONLY)),
+    };
+    let text = read_text(root, &path)?;
+    let insight = Insight::from_json(&text).map_err(|e| InsightError::Invalid(vec![format!("{}: {e}", rel(root, &path))]))?;
+    let (errors, warnings) = match target {
+        Target::Draft => {
+            let v = draft_issues(root, id);
+            (v.errors, v.warnings)
+        }
+        Target::Version(_) => (Vec::new(), Vec::new()),
+    };
+    let insight = serde_json::from_str(&insight.to_json()).map_err(failed)?;
+    Ok(Opened { id: id.to_string(), target, insight, state: record.state, read_only, errors, warnings })
+}
+
+/// Checks that the draft may be changed now, and answers the record it becomes.
+fn may_change<H: ProjectHost + ?Sized>(host: &H, root: &ProjectRoot, id: &str, target: Target, actor: &Actor) -> Result<(StateFile, StateFile, PathBuf), InsightError> {
+    let record = state_or_created(root, id, actor)?;
+    if let Target::Version(_) = target {
+        return Err(InsightError::Refused(Refusal { action: Action::Edit, state: record.state, rule: VERSION_READ_ONLY }));
+    }
+    let next = record.edit(actor)?;
+    let path = draft_path(root, id)?;
+    refuse_unsaved(host, root, std::slice::from_ref(&path))?;
+    Ok((record, next, path))
+}
+
+/// Writes `text` as the draft and the record, if it changed, and answers the draft as it is now.
+fn write<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, id: &str, path: &Path, text: &str, record: &StateFile, next: &StateFile) -> Result<Vec<String>, InsightError> {
+    write_atomically(path, text.as_bytes()).map_err(|e| failed(format!("{}: {e}", rel(root, path))))?;
+    let mut written = vec![rel(root, path)];
+    if next != record {
+        write_state(root, id, next)?;
+        written.push(rel(root, &folder(root, id)?.join(crate::insight::STATE)));
+    }
+    host.written(&[path.to_path_buf()]);
+    Ok(written)
+}
+
+/// The canonical text of a patched definition, or why it is not an insight of `id`.
+fn canonical(root: &ProjectRoot, path: &Path, id: &str, doc: &Value) -> Result<String, InsightError> {
+    let insight = Insight::from_json(&doc.to_string()).map_err(|e| InsightError::Invalid(vec![format!("{}: {e}", rel(root, path))]))?;
+    if insight.id != id {
+        return Err(InsightError::Invalid(vec![format!("id: an insight's id is its folder's name, “{id}”; it cannot be changed (Duplicate makes a copy under another id)")]));
+    }
+    Ok(insight.to_json())
+}
+
+/// Applies `patch` to the draft of `id`.
+pub fn apply_patch<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, id: &str, actor: &Actor, target: Target, patch: &Value, history: &mut History) -> Result<Changed, InsightError> {
+    let (record, next, path) = may_change(host, root, id, target, actor)?;
+    let before = read_text(root, &path)?;
+    let doc: Value = serde_json::from_str(&before).map_err(|e| InsightError::Invalid(vec![format!("{}: {e}", rel(root, &path))]))?;
+    let patched = crate::json_patch::apply(&doc, patch).map_err(|e| InsightError::Invalid(vec![e]))?;
+    let after = canonical(root, &path, id, &patched)?;
+    if after == before {
+        return finish(root, id, false, Vec::new(), history);
+    }
+    let written = write(host, root, id, &path, &after, &record, &next)?;
+    history.push(id, Step { before, after });
+    finish(root, id, true, written, history)
+}
+
+fn finish(root: &ProjectRoot, id: &str, changed: bool, written: Vec<String>, history: &History) -> Result<Changed, InsightError> {
+    let opened = open(root, id, Target::Draft)?;
+    let (undo, redo) = history.counts(id);
+    Ok(Changed { opened, changed, undo, redo, written })
+}
+
+/// Undoes the last change made to the draft in this session.
+pub fn undo<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, id: &str, actor: &Actor, history: &mut History) -> Result<Changed, InsightError> {
+    step(host, root, id, actor, history, true)
+}
+
+/// Makes again the last change undone.
+pub fn redo<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, id: &str, actor: &Actor, history: &mut History) -> Result<Changed, InsightError> {
+    step(host, root, id, actor, history, false)
+}
+
+fn step<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, id: &str, actor: &Actor, history: &mut History, back: bool) -> Result<Changed, InsightError> {
+    let (record, next, path) = may_change(host, root, id, Target::Draft, actor)?;
+    let Some(stack) = history.stacks.get_mut(id) else {
+        return Err(failed(if back { "There is nothing to undo." } else { "There is nothing to redo." }));
+    };
+    let Some(s) = (if back { stack.undo.last() } else { stack.redo.last() }).cloned() else {
+        return Err(failed(if back { "There is nothing to undo." } else { "There is nothing to redo." }));
+    };
+    let (expected, wanted) = if back { (&s.after, &s.before) } else { (&s.before, &s.after) };
+    if read_text(root, &path)? != *expected {
+        history.forget(id);
+        return Err(failed(format!("{} changed outside the Studio since; its undo history is cleared so that change is kept.", rel(root, &path))));
+    }
+    let written = write(host, root, id, &path, wanted, &record, &next)?;
+    let stack = history.stacks.get_mut(id).expect("present above");
+    if back {
+        stack.undo.pop();
+        stack.redo.push(s);
+    } else {
+        stack.redo.pop();
+        stack.undo.push(s);
+    }
+    finish(root, id, true, written, history)
+}
+
+/// An id from a name: lower-case letters and digits, other runs as `-`, at most 48 characters.
+pub fn id_for(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars().flat_map(char::to_lowercase) {
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    let out: String = out.trim_end_matches('-').chars().take(48).collect();
+    let out = out.trim_end_matches('-').to_string();
+    if out.is_empty() {
+        "insight".to_string()
+    } else {
+        out
+    }
+}
+
+/// `base`, or `base-2`, `base-3`… : the first id with no folder under `insights/`.
+pub fn free_id(root: &ProjectRoot, base: &str) -> String {
+    let taken = |c: &str| root.dir().join("insights").join(c).exists();
+    if !taken(base) {
+        return base.to_string();
+    }
+    (2..10_000).map(|n| format!("{base}-{n}")).find(|c| !taken(c)).unwrap_or_else(|| format!("{base}-new"))
+}
+
+/// *New Insight…* (blank): `insights/<id>/insight.cins` named `name`, on the project's first model, with
+/// one empty page. Created with no record yet, as a duplicate is; it joins the project's insights through
+/// the host. Answers its id.
+pub fn create<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, name: &str, page_name: &str) -> Result<String, InsightError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(failed("An insight needs a name."));
+    }
+    let view = cobolt_compiler::project_manifest_view(root.manifest()).map_err(failed)?;
+    let model = view.models.first().cloned().ok_or_else(|| {
+        failed("An insight reads a semantic model, and this project has none yet. Add a data source, then a model, first.")
+    })?;
+    let id = free_id(root, &id_for(name));
+    let dir = folder(root, &id)?;
+    let doc = json!({
+        "format": FORMAT,
+        "id": id,
+        "name": name,
+        "model": model,
+        "pages": [{"id": "page-1", "name": page_name, "visuals": []}],
+    });
+    let path = dir.join(DRAFT);
+    let text = canonical(root, &path, &id, &doc)?;
+    std::fs::create_dir_all(&dir).map_err(|e| failed(format!("{}: {e}", rel(root, &dir))))?;
+    write_atomically(&path, text.as_bytes()).map_err(|e| failed(format!("{}: {e}", rel(root, &path))))?;
+    if let Err(e) = host.record(&rel(root, &path), FileList::Insights) {
+        // Not listed, so not an insight: take the folder back rather than leave a stray.
+        let _ = std::fs::remove_dir_all(&dir);
+        return Err(failed(e));
+    }
+    Ok(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_id_is_made_from_the_name() {
+        assert_eq!(id_for("Sales performance 2026"), "sales-performance-2026");
+        assert_eq!(id_for("  Q3 — Board pack!! "), "q3-board-pack");
+        assert_eq!(id_for("Ação Ñ"), "a-o");
+        assert_eq!(id_for("日本"), "insight");
+        assert_eq!(id_for(&"x".repeat(80)).len(), 48);
+    }
+}

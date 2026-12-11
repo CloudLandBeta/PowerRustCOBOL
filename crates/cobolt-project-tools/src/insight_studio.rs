@@ -23,9 +23,15 @@
 //! - **A strict content policy**: the Studio loads only its own files, and may connect only to this server.
 //!
 //! The routes, behind the cookie: the Studio's files (`/`, `/index.js`, …) and its API under `/api/`:
-//! `GET /api/session[?insight=<id>]` answers the project, the IDE's language, the insight asked for and the
-//! project's insights ([`StudioProject`]), read from disk on every request so the states are current.
-//! The draft's own routes are T33's.
+//! - `GET /api/session[?insight=<id>]`: the project, the IDE's language, the insight asked for and the
+//!   project's insights ([`StudioProject`]), read from disk on every request so the states are current;
+//! - `GET /api/insight?id=<id>[&version=<n>]`: the draft or a version, whether it may be changed, and what
+//!   `validate` finds ([`crate::insight_draft::open`], T33);
+//! - `POST /api/patch` `{"id", "patch"}`, `POST /api/undo` and `POST /api/redo` `{"id"}`: the draft
+//!   changed ([`crate::insight_draft`]), written through the IDE's host so it refuses a file with unsaved
+//!   changes and reloads what was written. A write must come from the Studio's own page: the cookie, an
+//!   `Origin` of this server and a JSON body. Refused: 409 with the rule; not an insight: 422 with the
+//!   problems.
 //!
 //! One connection, one request, one thread; `Connection: close`, as the Preview's server.
 
@@ -39,7 +45,10 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use crate::web::devserver::{host_is_ours, mime_for, resolve, ResolveError};
+use crate::host::ProjectHost;
+use crate::insight::InsightError;
+use crate::insight_draft::{self as draft, History, Target};
+use crate::web::devserver::{host_is_ours, mime_for, origin_is_ours, resolve, ResolveError};
 
 /// How long a launch URL stays good if no browser opens it.
 pub const LAUNCH_TTL: Duration = Duration::from_secs(120);
@@ -48,6 +57,12 @@ pub const COOKIE: &str = "prc_studio";
 /// The Studio built where the IDE finds its other assets, unless this names another folder.
 pub const STUDIO_DIR_ENV: &str = "PRC_INSIGHT_STUDIO_DIR";
 const MAX_HEAD: usize = 16 * 1024;
+/// The largest request body (a patch).
+const MAX_BODY: usize = 1024 * 1024;
+
+/// A host for one request, on the request's thread: the IDE's (which refuses files with unsaved changes,
+/// records through its project model and reloads what was written), or a headless one in tests.
+pub type HostFactory = Arc<dyn Fn() -> Box<dyn ProjectHost + Send> + Send + Sync>;
 
 /// The content policy of every answer: the Studio's own files, WebAssembly compiled from them, and requests
 /// to this server only.
@@ -82,6 +97,8 @@ struct Shared {
     project: Mutex<StudioProject>,
     launches: Mutex<HashMap<String, Instant>>,
     stop: AtomicBool,
+    host: HostFactory,
+    history: Mutex<History>,
 }
 
 /// The running server. Dropping it stops it.
@@ -125,7 +142,7 @@ fn clean_id(id: &str) -> Option<&str> {
 }
 
 /// Starts the server on a free loopback port, serving the Studio in `dir`.
-pub fn start(dir: &Path, project: StudioProject, texts: StudioTexts) -> Result<StudioServer, String> {
+pub fn start(dir: &Path, project: StudioProject, texts: StudioTexts, host: HostFactory) -> Result<StudioServer, String> {
     let dir = dir.canonicalize().map_err(|e| format!("{}: {e}", dir.display()))?;
     if !dir.join("index.html").is_file() {
         return Err(format!("{}: the Studio is not built there", dir.display()));
@@ -140,6 +157,8 @@ pub fn start(dir: &Path, project: StudioProject, texts: StudioTexts) -> Result<S
         project: Mutex::new(project),
         launches: Mutex::new(HashMap::new()),
         stop: AtomicBool::new(false),
+        host,
+        history: Mutex::new(History::default()),
     });
     let s = shared.clone();
     std::thread::Builder::new()
@@ -205,11 +224,14 @@ struct Request {
     query: String,
     host: Option<String>,
     cookie: Option<String>,
+    origin: Option<String>,
+    json: bool,
+    body: Vec<u8>,
 }
 
 fn read_request(stream: &TcpStream) -> Option<Request> {
     stream.set_read_timeout(Some(Duration::from_secs(5))).ok();
-    let mut reader = BufReader::new(stream.take(MAX_HEAD as u64));
+    let mut reader = BufReader::new(stream.take((MAX_HEAD + MAX_BODY) as u64));
     let mut line = String::new();
     reader.read_line(&mut line).ok()?;
     let mut parts = line.split_whitespace();
@@ -218,10 +240,13 @@ fn read_request(stream: &TcpStream) -> Option<Request> {
     if !parts.next().is_some_and(|v| v.starts_with("HTTP/1.")) {
         return None;
     }
-    let (mut host, mut cookie) = (None, None);
+    let (mut host, mut cookie, mut origin, mut json, mut length) = (None, None, None, false, 0usize);
+    let mut read = line.len();
     loop {
         let mut h = String::new();
-        if reader.read_line(&mut h).ok()? == 0 {
+        let n = reader.read_line(&mut h).ok()?;
+        read += n;
+        if n == 0 || read > MAX_HEAD {
             return None;
         }
         let h = h.trim_end();
@@ -233,12 +258,26 @@ fn read_request(stream: &TcpStream) -> Option<Request> {
                 host = Some(value.trim().to_owned());
             } else if name.eq_ignore_ascii_case("cookie") {
                 cookie = Some(value.trim().to_owned());
+            } else if name.eq_ignore_ascii_case("origin") {
+                origin = Some(value.trim().to_owned());
+            } else if name.eq_ignore_ascii_case("content-type") {
+                json = value.trim().to_ascii_lowercase().starts_with("application/json");
+            } else if name.eq_ignore_ascii_case("content-length") {
+                length = value.trim().parse().ok()?;
             }
         }
     }
+    let mut body = Vec::new();
+    if method == "POST" && length > 0 {
+        if length > MAX_BODY {
+            return None;
+        }
+        body.resize(length, 0);
+        reader.read_exact(&mut body).ok()?;
+    }
     let target = target.split('#').next().unwrap_or("");
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
-    Some(Request { method, path: path.to_owned(), query: query.to_owned(), host, cookie })
+    Some(Request { method, path: path.to_owned(), query: query.to_owned(), host, cookie, origin, json, body })
 }
 
 /// The value of the session cookie in a `Cookie` header.
@@ -305,8 +344,11 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
         return respond(&mut stream, 421, "Misdirected Request", "text/plain; charset=utf-8", &[], b"not this server's name", false);
     }
     let head_only = req.method == "HEAD";
-    if req.method != "GET" && !head_only {
-        return respond(&mut stream, 405, "Method Not Allowed", "text/plain; charset=utf-8", &[("Allow", "GET, HEAD".into())], b"method not allowed", false);
+    let write = WRITES.contains(&req.path.as_str());
+    let allowed = if write { req.method == "POST" } else { req.method == "GET" || head_only };
+    if !allowed {
+        let allow = if write { "POST" } else { "GET, HEAD" };
+        return respond(&mut stream, 405, "Method Not Allowed", "text/plain; charset=utf-8", &[("Allow", allow.into())], b"method not allowed", false);
     }
     // The launch: a token good once trades for the session cookie.
     if let Some(token) = req.path.strip_prefix("/launch/") {
@@ -331,6 +373,24 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
         let body = session_json(&project, query_value(&req.query, "insight").and_then(clean_id)).to_string();
         return respond(&mut stream, 200, "OK", "application/json; charset=utf-8", &[], body.as_bytes(), head_only);
     }
+    if req.path == "/api/insight" {
+        let id = query_value(&req.query, "id").and_then(clean_id).unwrap_or("");
+        let target = match query_value(&req.query, "version").map(str::parse::<u32>) {
+            None => Target::Draft,
+            Some(Ok(n)) => Target::Version(n),
+            Some(Err(_)) => return api(&mut stream, Err(ApiError::Bad("version: a number".into())), head_only),
+        };
+        let answer = with_root(shared, |_, root| draft::open(root, id, target).map(|o| o.to_json()).map_err(ApiError::from));
+        return api(&mut stream, answer, head_only);
+    }
+    if write {
+        // Only the Studio's own page writes: a request of another origin, or not JSON, is refused.
+        if !origin_is_ours(req.origin.as_deref(), shared.port) || !req.json {
+            return respond(&mut stream, 403, "Forbidden", "text/plain; charset=utf-8", &[], b"a write comes from the Studio's page, as JSON", false);
+        }
+        let answer = write_route(shared, &req.path, &req.body);
+        return api(&mut stream, answer, false);
+    }
     if req.path.starts_with("/api/") {
         return respond(&mut stream, 404, "Not Found", "text/plain; charset=utf-8", &[], b"no such route", head_only);
     }
@@ -345,6 +405,66 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
         Err(ResolveError::NotFound) => respond(&mut stream, 404, "Not Found", "text/plain; charset=utf-8", &[], b"not found", head_only),
         Err(ResolveError::Refused(_)) => respond(&mut stream, 403, "Forbidden", "text/plain; charset=utf-8", &[], b"refused", head_only),
     }
+}
+
+/// The routes that change the draft.
+const WRITES: &[&str] = &["/api/patch", "/api/undo", "/api/redo"];
+
+/// Why an API request did not do what it asked.
+enum ApiError {
+    /// The request itself is wrong (400).
+    Bad(String),
+    /// The project open in the IDE is not the Studio's, or there is none (409).
+    Project(String),
+    Insight(InsightError),
+}
+
+impl From<InsightError> for ApiError {
+    fn from(e: InsightError) -> Self {
+        ApiError::Insight(e)
+    }
+}
+
+/// Runs `f` with a host and the project's root, when the IDE's open project is still the Studio's.
+fn with_root<T>(shared: &Shared, f: impl FnOnce(&mut dyn ProjectHost, &crate::root::ProjectRoot) -> Result<T, ApiError>) -> Result<T, ApiError> {
+    let mut host = (shared.host)();
+    let root = host.project().map_err(|e| ApiError::Project(e.message().to_string()))?;
+    let ours = shared.project.lock().unwrap().dir.clone();
+    let same = |a: &Path, b: &Path| a.canonicalize().ok().zip(b.canonicalize().ok()).is_some_and(|(x, y)| x == y);
+    if !same(root.dir(), &ours) {
+        return Err(ApiError::Project("the IDE has another project open; open the Studio again from it".into()));
+    }
+    f(host.as_mut(), &root)
+}
+
+fn write_route(shared: &Shared, path: &str, body: &[u8]) -> Result<Value, ApiError> {
+    let v: Value = serde_json::from_slice(body).map_err(|e| ApiError::Bad(format!("the body is not JSON: {e}")))?;
+    let id = v["id"].as_str().and_then(clean_id).ok_or_else(|| ApiError::Bad("\"id\": an insight id".into()))?.to_string();
+    let who = crate::insight::local_user();
+    let when = cobolt_insight::state::now_utc();
+    let actor = cobolt_insight::state::Actor { who: &who, when: &when };
+    with_root(shared, |host, root| {
+        let mut history = shared.history.lock().unwrap();
+        let changed = match path {
+            "/api/patch" => draft::apply_patch(host, root, &id, &actor, Target::Draft, &v["patch"], &mut history),
+            "/api/undo" => draft::undo(host, root, &id, &actor, &mut history),
+            _ => draft::redo(host, root, &id, &actor, &mut history),
+        };
+        Ok(changed?.to_json())
+    })
+}
+
+/// An API answer as JSON: the value, or `{"error", …}` with its status.
+fn api(stream: &mut TcpStream, answer: Result<Value, ApiError>, head_only: bool) -> std::io::Result<()> {
+    let (status, reason, body) = match answer {
+        Ok(v) => (200, "OK", v),
+        Err(ApiError::Bad(m)) => (400, "Bad Request", json!({"error": m})),
+        Err(ApiError::Project(m)) => (409, "Conflict", json!({"error": m})),
+        Err(ApiError::Insight(InsightError::Refused(r))) => (409, "Conflict", json!({"error": r.to_string(), "rule": r.rule})),
+        Err(ApiError::Insight(InsightError::Invalid(p))) => (422, "Unprocessable Content", json!({"error": p.join("\n"), "problems": p})),
+        Err(ApiError::Insight(InsightError::Failed(m))) => (409, "Conflict", json!({"error": m})),
+    };
+    respond(stream, status, reason, "application/json; charset=utf-8", &[], body.to_string().as_bytes(), head_only)
 }
 
 #[cfg(test)]

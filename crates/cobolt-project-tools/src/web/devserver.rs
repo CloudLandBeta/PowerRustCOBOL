@@ -881,7 +881,7 @@ pub(crate) fn host_is_ours(host: Option<&str>, port: u16) -> bool {
 }
 
 /// Is `origin` (an `Origin` header) this server's own?
-fn origin_is_ours(origin: Option<&str>, port: u16) -> bool {
+pub(crate) fn origin_is_ours(origin: Option<&str>, port: u16) -> bool {
     let Some(origin) = origin else { return false };
     let origin = origin.to_ascii_lowercase();
     origin == format!("http://127.0.0.1:{port}") || origin == format!("http://localhost:{port}")

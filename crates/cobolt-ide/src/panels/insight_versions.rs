@@ -189,6 +189,8 @@ pub enum Request {
     DeletePermanently,
     Rename(String),
     Duplicate { id: String, name: String },
+    /// New Insight: a blank insight of this name.
+    Create(String),
     Close,
 }
 
@@ -205,6 +207,8 @@ pub enum Kind {
     /// Delete Permanently: the versions lost.
     ConfirmDelete { versions: Vec<u32> },
     Rename { name: String },
+    /// *New Insight…* (blank), spec 117 §3.1, T33.
+    NewInsight { name: String },
     Duplicate { id: String, name: String },
 }
 
@@ -234,6 +238,7 @@ impl InsightDialog {
             Kind::ConfirmDelete { .. } => tr.ins_cmd_delete,
             Kind::Rename { .. } => tr.ins_cmd_rename,
             Kind::Duplicate { .. } => tr.ins_cmd_duplicate,
+            Kind::NewInsight { .. } => return tr.ins_cmd_new_insight.trim_end_matches('…').to_string(),
         };
         format!("{} — {}", what.trim_end_matches('…'), self.name)
     }
@@ -406,6 +411,21 @@ impl InsightDialog {
                 ui.horizontal(|ui| {
                     if btn(ui, true, tr.ins_btn_delete).clicked() {
                         asked = Some(Request::DeletePermanently);
+                    }
+                    if btn(ui, true, tr.ins_btn_cancel).clicked() {
+                        asked = Some(Request::Close);
+                    }
+                });
+            }
+            Kind::NewInsight { name } => {
+                ui.horizontal(|ui| {
+                    ui.label(tr.ins_name);
+                    ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY));
+                });
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if btn(ui, !name.trim().is_empty(), tr.ins_btn_create).clicked() {
+                        asked = Some(Request::Create(name.trim().to_string()));
                     }
                     if btn(ui, true, tr.ins_btn_cancel).clicked() {
                         asked = Some(Request::Close);
