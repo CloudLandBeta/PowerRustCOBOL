@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-// Visual Insight Studio (spec 117 T32–T35): load the Studio, ask the IDE for the session, the insight and its
-// catalog, and draw the shell, the Data and Visuals panes, the canvas and the Query tab. Every URL is relative
+// Visual Insight Studio (spec 117 T32–T36): load the Studio, ask the IDE for the session, the insight and its
+// catalog, and draw the shell, the Data, Visuals and Format panes, the canvas and the Query tab. Every URL is relative
 // to the page, which the IDE serves on loopback; writes go to the draft API (T33) as JSON from this page only.
 //
 // The canvas is the player's own insight part (T21–T24), served under part/: it lays the page out, builds
 // each visual's call and draws the answer, exactly as a published insight does. Its calls go through the
 // Studio's server (api/call) to the IDE's development backend.
-import init, { shell, lang, data_pane, query_tab, diagnose, query_patch, visuals_pane, drop_visual, canvas_doc } from './studio.js';
+import init, { shell, lang, data_pane, query_tab, diagnose, query_patch, visuals_pane, drop_visual, canvas_doc, format_pane, format_change } from './studio.js';
 
 const ready = init();
 const state = {
@@ -200,6 +200,45 @@ async function addVisual(kind) {
 
 // ── the panes ─────────────────────────────────────────────────────────────────
 
+// The Format pane: the selected visual's, or the theme's with nothing selected (T36).
+function paintFormat() {
+  const pane = app().querySelector('.pane.format');
+  if (!pane || !state.opened) return;
+  let body = pane.querySelector('.fmt-body');
+  if (!body) {
+    body = document.createElement('div');
+    body.className = 'fmt-body';
+    pane.append(body);
+  }
+  body.innerHTML = format_pane(request({ visual: state.selected }));
+}
+
+function select(visual) {
+  state.selected = visual;
+  for (const c of app().querySelectorAll('.canvas .pr-insight-card')) c.classList.toggle('selected', c.dataset.visual === visual);
+  paintFormat();
+}
+
+async function formatChange(el) {
+  const fmt = el.closest('.fmt');
+  const value = el.type === 'checkbox' ? String(el.checked) : (el.dataset.value !== undefined ? el.dataset.value : el.value);
+  let changedBy;
+  try {
+    changedBy = JSON.parse(format_change(request({ visual: fmt?.dataset.visual || '', what: el.dataset.change, value, slot: el.dataset.slot || '' })));
+  } catch (e) {
+    status(String(e), true);
+    paintFormat(); // the picker shows what the draft still holds
+    return;
+  }
+  try {
+    changed(await call('api/patch', { id: state.id, patch: changedBy.patch }));
+    status(changedBy.message);
+  } catch (e) {
+    status(e.message, true);
+    paintFormat();
+  }
+}
+
 function paint() {
   const pane = app().querySelector('.pane.data');
   if (pane && state.opened) pane.innerHTML = data_pane(request());
@@ -214,6 +253,7 @@ function paint() {
       if (ta && state.text !== null) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
     }
   }
+  paintFormat();
   for (const b of app().querySelectorAll('.tab')) b.setAttribute('aria-pressed', String(b.dataset.tab === state.tab));
   const u = app().querySelector('[data-action="undo"]');
   const r = app().querySelector('[data-action="redo"]');
@@ -268,13 +308,19 @@ document.addEventListener('click', (ev) => {
   const card = ev.target.closest('.canvas .pr-insight-card');
   if (card) {
     // Selecting a visual: the Format pane edits it (T36).
-    state.selected = card.dataset.visual;
-    for (const c of app().querySelectorAll('.canvas .pr-insight-card')) c.classList.toggle('selected', c === card);
+    select(card.dataset.visual);
     return;
   }
   const t = ev.target.closest('button');
+  if (!t && ev.target.closest('.canvas') && state.selected) {
+    // A click on the page around the cards: nothing selected, so the Format pane shows the theme.
+    select('');
+    return;
+  }
   if (!t || !app().contains(t)) return;
-  if (t.classList.contains('tab')) {
+  if (t.classList.contains('reset') && t.dataset.change) {
+    formatChange(t);
+  } else if (t.classList.contains('tab')) {
     state.tab = state.tab === t.dataset.tab ? '' : t.dataset.tab;
     paint();
   } else if (t.classList.contains('query')) {
@@ -321,7 +367,9 @@ document.addEventListener('drop', (ev) => {
 });
 
 document.addEventListener('change', (ev) => {
-  if (ev.target.matches('select[data-role="query"]')) {
+  if (ev.target.closest('.pane.format') && ev.target.dataset.change) {
+    formatChange(ev.target);
+  } else if (ev.target.matches('select[data-role="query"]')) {
     state.query = ev.target.value; state.text = null;
     paint();
   }

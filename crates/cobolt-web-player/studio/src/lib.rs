@@ -27,6 +27,7 @@ pub mod data;
 pub mod doc;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod fingerprint;
+pub mod format;
 pub mod query;
 pub mod texts;
 pub mod visuals;
@@ -116,6 +117,24 @@ pub fn diagnose(arg: &str) -> Result<String, String> {
     let mut out = serde_json::to_value(&diag).map_err(|e| e.to_string())?;
     out["text"] = json!(query::diagnosis_text(&diag, t));
     Ok(out.to_string())
+}
+
+/// The Format pane for `{"lang", "opened", "catalog", "visual"?}`: the visual's, or the theme's ([`format::pane`]).
+#[wasm_bindgen]
+pub fn format_pane(arg: &str) -> Result<String, String> {
+    let (v, t, d) = argument(arg)?;
+    Ok(format::pane(&d, text_at(&v, "visual"), t))
+}
+
+/// A change in the Format pane: `{"lang", "opened", "catalog", "visual"?, "what", "value", "slot"?}` answers `{"patch",
+/// "message"}` ([`format::change`]).
+#[wasm_bindgen]
+pub fn format_change(arg: &str) -> Result<String, String> {
+    let (v, t, d) = argument(arg)?;
+    let what = text_at(&v, "what").ok_or("\"what\": what changes")?;
+    let value = v.get("value").and_then(Value::as_str).unwrap_or_default();
+    let changed = format::change(&d, text_at(&v, "visual"), what, value, text_at(&v, "slot"), t)?;
+    Ok(json!({"patch": changed.patch, "message": changed.message}).to_string())
 }
 
 /// The Visuals pane for `{"lang", "opened", "catalog"}` ([`visuals::pane`]).

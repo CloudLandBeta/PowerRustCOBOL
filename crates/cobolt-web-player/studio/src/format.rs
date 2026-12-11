@@ -1,0 +1,348 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+//
+// Licensed under the Apache License, Version 2.0.
+// See the LICENSE file in the project root for full license information.
+
+//! **The Format pane** (spec 117 §4.2, §4.4, T36).
+//!
+//! With a visual selected it shows the visual's **Data**: its data source and its query (picking either rebinds the
+//! visual as T11's `rebind` does: a slot whose field the new query has is kept, an empty required slot is filled, the
+//! rest is said), and one picker per slot the visual's kind draws, offering exactly the query's fields (a measure slot
+//! its measures). Then its title and its **Colors**: the card and the text over the theme's, with the contrast ratio of
+//! text on card, flagged when it is below WCAG AA. With nothing selected it shows the insight's **Theme**: background,
+//! card and text colors (§4.4).
+//!
+//! Every change is one JSON Patch for the draft (T33): the visual replaced whole after a test of its id, the theme
+//! added whole, and a new default query added when a source is picked whose query the insight has not.
+
+use cobolt_insight::contrast::{self, card_colors, AA, AAA};
+use cobolt_insight::fields::{default_query, query_fields, rebind, FieldKind, QueryField, Slot};
+use cobolt_insight::model::insight::{Color, Style, Theme, Visual, VisualKind};
+use serde_json::{json, Value};
+
+use crate::doc::Doc;
+use crate::esc;
+use crate::texts::Texts;
+use crate::visuals::{auto_title, kind_label};
+
+/// The slots a visual of `kind` draws (§15's roles: Axis `dim`, Stack by `dim2`, Value `measure`, Reference `measure2`,
+/// Size `measure3`), as Phase 1's player reads them: a KPI or gauge its value against a reference, a chart its axis,
+/// series, value and reference rule, a donut its slices and values, a table every slot as a column.
+pub fn slots_of(kind: VisualKind) -> &'static [Slot] {
+    match kind {
+        VisualKind::Kpi | VisualKind::Gauge => &[Slot::Measure, Slot::Measure2],
+        VisualKind::Column | VisualKind::Bar | VisualKind::Line | VisualKind::Area => &[Slot::Dim, Slot::Dim2, Slot::Measure, Slot::Measure2],
+        VisualKind::Donut => &[Slot::Dim, Slot::Measure],
+        VisualKind::Table => &Slot::ALL,
+        // The kinds a later phase draws: what they cannot be drawn without.
+        other => Slot::required(other),
+    }
+}
+
+pub fn slot_label(slot: Slot, t: &Texts) -> &'static str {
+    match slot {
+        Slot::Dim => t.slot_axis,
+        Slot::Dim2 => t.slot_stack,
+        Slot::Measure => t.slot_value,
+        Slot::Measure2 => t.slot_reference,
+        Slot::Measure3 => t.slot_size,
+    }
+}
+
+/// Puts `value` in `slot` of `v` (T11's own setter is the model's).
+fn set_slot(v: &mut Visual, slot: Slot, value: Option<String>) {
+    match slot {
+        Slot::Dim => v.dim = value,
+        Slot::Dim2 => v.dim2 = value,
+        Slot::Measure => v.measure = value,
+        Slot::Measure2 => v.measure2 = value,
+        Slot::Measure3 => v.measure3 = value,
+    }
+}
+
+fn slot_named(key: &str) -> Option<Slot> {
+    Slot::ALL.into_iter().find(|s| s.key() == key)
+}
+
+/// What a slot's picker offers: the query's fields (A16), and only its measures for a measure slot.
+pub fn slot_choices(fields: &[QueryField], slot: Slot) -> Vec<&QueryField> {
+    fields.iter().filter(|f| !slot.wants_measure() || matches!(f.kind, FieldKind::Measure(_))).collect()
+}
+
+/// "Contrast 17.6:1 · passes WCAG AAA", in the Studio's language (§4.4).
+pub fn contrast_text(ratio: f64, t: &Texts) -> String {
+    let shown = format!("{:.1}", (ratio * 10.0).floor() / 10.0);
+    let words = if ratio >= AAA {
+        t.contrast_aaa
+    } else if ratio >= AA {
+        t.contrast_aa
+    } else {
+        t.contrast_low
+    };
+    words.replacen("{}", &shown, 1)
+}
+
+/// Where visual `id` is: its page's index and its own.
+fn locate(doc: &Doc, id: &str) -> Option<(usize, usize)> {
+    doc.insight.pages.iter().enumerate().find_map(|(pi, p)| p.visuals.iter().position(|v| v.id == id).map(|vi| (pi, vi)))
+}
+
+/// The fields of query `id`, or why they cannot be had.
+fn fields_of(doc: &Doc, id: &str) -> Result<Vec<QueryField>, String> {
+    let q = doc.insight.queries.iter().find(|q| q.id == id).ok_or_else(|| format!("the insight has no query {id}"))?;
+    query_fields(q, &doc.catalog()?).map_err(|e| e.message)
+}
+
+fn disabled(doc: &Doc) -> &'static str {
+    if doc.read_only.is_some() {
+        " disabled"
+    } else {
+        ""
+    }
+}
+
+/// The pane for visual `visual` (the theme when it is not given or not found).
+pub fn pane(doc: &Doc, visual: Option<&str>, t: &Texts) -> String {
+    match visual.and_then(|id| locate(doc, id)) {
+        Some((pi, vi)) => visual_pane(doc, &doc.insight.pages[pi].visuals[vi], t),
+        None => theme_pane(doc, t),
+    }
+}
+
+fn color_row(out: &mut String, what: &str, label: &str, value: &str, set: bool, reset: &str, off: &str) {
+    out.push_str(&format!(
+        "<div class=\"row\"><label>{0} <input type=\"color\" data-change=\"{what}\" aria-label=\"{0}\" value=\"{1}\"{off}></label>",
+        esc(label),
+        esc(value)
+    ));
+    if set {
+        out.push_str(&format!("<button type=\"button\" class=\"reset\" data-change=\"{what}\" data-value=\"\"{off}>{}</button>", esc(reset)));
+    }
+    out.push_str("</div>");
+}
+
+fn contrast_line(out: &mut String, ratio: f64, t: &Texts) {
+    let low = if ratio < AA { " low" } else { "" };
+    out.push_str(&format!("<p class=\"contrast{low}\">{}</p>", esc(&contrast_text(ratio, t))));
+}
+
+fn theme_pane(doc: &Doc, t: &Texts) -> String {
+    let off = disabled(doc);
+    let theme = &doc.insight.theme;
+    let colors = card_colors(theme, None);
+    let mut out = format!("<p class=\"muted hint\">{}</p><h3>{}</h3>", esc(t.f_pick_hint), esc(t.theme));
+    out.push_str("<div class=\"fmt\" data-theme=\"1\">");
+    let canvas = theme.canvas.color.as_ref().map(|c| c.as_str().to_string());
+    color_row(&mut out, "canvas", t.f_background, canvas.as_deref().unwrap_or("#f4f6f8"), canvas.is_some(), t.f_auto, off);
+    color_row(&mut out, "card", t.f_card, &contrast::hex(colors.card), theme.card.is_some(), t.f_auto, off);
+    color_row(&mut out, "ink", t.f_text, &contrast::hex(colors.ink), theme.ink.is_some(), t.f_auto, off);
+    contrast_line(&mut out, colors.ratio, t);
+    out.push_str("</div>");
+    out
+}
+
+fn visual_pane(doc: &Doc, v: &Visual, t: &Texts) -> String {
+    let off = disabled(doc);
+    let mut out = format!("<div class=\"fmt\" data-visual=\"{}\"><h3>{}</h3>", esc(&v.id), esc(kind_label(v.kind, t)));
+
+    // Title.
+    out.push_str(&format!(
+        "<div class=\"row\"><label>{0} <input type=\"text\" data-change=\"title\" aria-label=\"{0}\" value=\"{1}\"{off}></label></div>",
+        esc(t.f_title),
+        esc(&v.title)
+    ));
+    out.push_str(&format!(
+        "<div class=\"row\"><label class=\"check\"><input type=\"checkbox\" data-change=\"title_auto\"{}{off}> {}</label></div>",
+        if v.title_auto { " checked" } else { "" },
+        esc(t.f_title_auto)
+    ));
+
+    // Data: the source, the query, the slots.
+    out.push_str(&format!("<h3>{}</h3>", esc(t.data)));
+    let query = doc.insight.queries.iter().find(|q| q.id == v.query);
+    out.push_str(&format!("<div class=\"row\"><label>{0} <select data-change=\"source\" aria-label=\"{0}\"{off}>", esc(t.f_source)));
+    for s in &doc.sources {
+        let current = query.is_some_and(|q| q.source.eq_ignore_ascii_case(&s.table.name));
+        out.push_str(&format!(
+            "<option value=\"{}\"{}>{} · {}</option>",
+            esc(&s.name),
+            if current { " selected" } else { "" },
+            esc(&s.table.name),
+            esc(&s.name)
+        ));
+    }
+    out.push_str("</select></label></div>");
+    out.push_str(&format!("<div class=\"row\"><label>{0} <select data-change=\"query\" aria-label=\"{0}\"{off}>", esc(t.query)));
+    for q in &doc.insight.queries {
+        out.push_str(&format!(
+            "<option value=\"{}\"{}>{} — {}</option>",
+            esc(&q.id),
+            if q.id == v.query { " selected" } else { "" },
+            esc(&q.name),
+            esc(&t.used_by(doc.visuals_of(&q.id).len()))
+        ));
+    }
+    out.push_str("</select></label></div>");
+    match fields_of(doc, &v.query) {
+        Ok(fields) => {
+            for &slot in slots_of(v.kind) {
+                let required = Slot::required(v.kind).contains(&slot);
+                let held = slot.get(v);
+                out.push_str(&format!(
+                    "<div class=\"row\"><label>{0} <select data-change=\"slot\" data-slot=\"{1}\" aria-label=\"{0}\"{off}>",
+                    esc(slot_label(slot, t)),
+                    slot.key()
+                ));
+                if !required || held.is_none() {
+                    out.push_str(&format!("<option value=\"\"{}>{}</option>", if held.is_none() { " selected" } else { "" }, esc(t.f_none)));
+                }
+                for f in slot_choices(&fields, slot) {
+                    out.push_str(&format!(
+                        "<option value=\"{}\"{}>{}</option>",
+                        esc(&f.name),
+                        if held == Some(f.name.as_str()) { " selected" } else { "" },
+                        esc(&f.label)
+                    ));
+                }
+                out.push_str("</select></label></div>");
+                if required && held.is_none() {
+                    out.push_str(&format!("<p class=\"needs\">{}</p>", esc(&t.rb_needs.replace("{slot}", slot_label(slot, t)))));
+                }
+            }
+        }
+        Err(why) => {
+            let name = query.map_or(v.query.as_str(), |q| q.name.as_str());
+            out.push_str(&format!("<p class=\"needs\">{}</p>", esc(&t.query_broken.replacen("{}", name, 1).replacen("{}", &why, 1))));
+        }
+    }
+
+    // Colors: the visual's over the theme's.
+    out.push_str(&format!("<h3>{}</h3>", esc(t.f_colors)));
+    let colors = card_colors(&doc.insight.theme, v.style.as_ref());
+    let style = v.style.clone().unwrap_or_default();
+    color_row(&mut out, "bg", t.f_card, &contrast::hex(colors.card), style.bg.is_some(), t.f_inherit, off);
+    color_row(&mut out, "ink", t.f_text, &contrast::hex(colors.ink), style.ink.is_some(), t.f_inherit, off);
+    contrast_line(&mut out, colors.ratio, t);
+    out.push_str("</div>");
+    out
+}
+
+/// What a change does: the patch, and what to tell the developer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Changed {
+    pub patch: Value,
+    pub message: String,
+}
+
+fn color_value(value: &str) -> Result<Option<Color>, String> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Ok(None);
+    }
+    Color::parse(value).map(Some).ok_or_else(|| format!("{value} is not a color (#rrggbb)"))
+}
+
+/// Applies `what` = `value` (and `slot`, for a slot) to visual `visual`, or to the theme when no visual is given.
+pub fn change(doc: &Doc, visual: Option<&str>, what: &str, value: &str, slot: Option<&str>, t: &Texts) -> Result<Changed, String> {
+    if let Some(why) = &doc.read_only {
+        return Err(why.clone());
+    }
+    let Some(id) = visual else { return change_theme(doc, what, value, t) };
+    let (pi, vi) = locate(doc, id).ok_or_else(|| format!("the insight has no visual {id}"))?;
+    let mut insight = doc.insight.clone();
+    let mut v = insight.pages[pi].visuals[vi].clone();
+    let catalog = doc.catalog()?;
+    let mut notes: Vec<String> = Vec::new();
+    let mut rebind_to = |insight: &mut cobolt_insight::model::insight::Insight, v: &mut Visual, qid: String| -> Result<Vec<QueryField>, String> {
+        let q = insight.queries.iter().find(|q| q.id == qid).ok_or_else(|| format!("the insight has no query {qid}"))?;
+        let fields = query_fields(q, &catalog).map_err(|e| e.message)?;
+        let label = |name: &str| fields.iter().find(|f| f.name == name).map_or(name.to_string(), |f| f.label.clone());
+        let rb = rebind(v, &qid, &fields);
+        for (s, _, now) in &rb.filled {
+            notes.push(t.rb_filled.replace("{slot}", slot_label(*s, t)).replace("{field}", &label(now)));
+        }
+        for (s, gone) in &rb.cleared {
+            notes.push(t.rb_cleared.replace("{slot}", slot_label(*s, t)).replace("{field}", gone));
+        }
+        Ok(fields)
+    };
+    let fields: Vec<QueryField> = match what {
+        "source" => {
+            let source = doc.sources.iter().find(|s| s.name == value).ok_or_else(|| format!("the project has no data source {value}"))?;
+            let qid = default_query(&mut insight, source);
+            rebind_to(&mut insight, &mut v, qid)?
+        }
+        "query" => rebind_to(&mut insight, &mut v, value.to_string())?,
+        "slot" => {
+            let slot = slot.and_then(slot_named).ok_or("\"slot\": one of dim, dim2, measure, measure2, measure3")?;
+            let fields = fields_of(doc, &v.query)?;
+            if value.is_empty() {
+                set_slot(&mut v, slot, None);
+            } else if slot_choices(&fields, slot).iter().any(|f| f.name == value) {
+                set_slot(&mut v, slot, Some(value.to_string()));
+            } else {
+                return Err(format!("{value} is not a field {} can show from this query", slot_label(slot, t)));
+            }
+            fields
+        }
+        "title" => {
+            let title = value.trim();
+            v.title_auto = title.is_empty();
+            v.title = title.to_string();
+            fields_of(doc, &v.query).unwrap_or_default()
+        }
+        "title_auto" => {
+            v.title_auto = value == "true";
+            fields_of(doc, &v.query).unwrap_or_default()
+        }
+        "bg" | "ink" => {
+            let color = color_value(value)?;
+            let mut style = v.style.clone().unwrap_or_default();
+            if what == "bg" {
+                style.bg = color;
+            } else {
+                style.ink = color;
+            }
+            v.style = (style != Style::default()).then_some(style);
+            fields_of(doc, &v.query).unwrap_or_default()
+        }
+        other => return Err(format!("the Format pane changes no {other}")),
+    };
+    if v.title_auto {
+        v.title = auto_title(&v, &fields, t);
+    }
+    for &s in Slot::required(v.kind) {
+        if s.get(&v).is_none() {
+            notes.push(t.rb_needs.replace("{slot}", slot_label(s, t)));
+        }
+    }
+
+    let mut patch = Vec::new();
+    if insight.queries.len() > doc.insight.queries.len() {
+        let added = insight.queries.last().cloned().ok_or("no query added")?;
+        if doc.insight.queries.is_empty() {
+            patch.push(json!({"op": "add", "path": "/queries", "value": [added]}));
+        } else {
+            patch.push(json!({"op": "add", "path": "/queries/-", "value": added}));
+        }
+    }
+    let at = format!("/pages/{pi}/visuals/{vi}");
+    patch.push(json!({"op": "test", "path": format!("{at}/id"), "value": v.id}));
+    patch.push(json!({"op": "replace", "path": at, "value": serde_json::to_value(&v).map_err(|e| e.to_string())?}));
+    let message = if notes.is_empty() { t.f_changed.replacen("{}", &v.title, 1) } else { notes.join(" ") };
+    Ok(Changed { patch: Value::Array(patch), message })
+}
+
+fn change_theme(doc: &Doc, what: &str, value: &str, t: &Texts) -> Result<Changed, String> {
+    let mut theme: Theme = doc.insight.theme.clone();
+    let color = color_value(value)?;
+    match what {
+        "canvas" => theme.canvas.color = color,
+        "card" => theme.card = color,
+        "ink" => theme.ink = color,
+        other => return Err(format!("the theme has no {other} to change here")),
+    }
+    let value = serde_json::to_value(&theme).map_err(|e| e.to_string())?;
+    Ok(Changed { patch: json!([{"op": "add", "path": "/theme", "value": value}]), message: t.f_changed.replacen("{}", t.theme, 1) })
+}

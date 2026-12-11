@@ -1,6 +1,10 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.145 — 2026-12-11
+
+**Feature (spec 117, T36): the Studio's Format pane.** **Why:** after placing a visual, a developer chooses what it shows and how it looks. **What changed:** selecting a visual on the canvas shows its Format pane. *Data* picks the data source and the query; switching keeps every field the new query also has and fills what the visual cannot be drawn without, and says what changed (*Value now shows CSAT.*). There is one picker per role the visual draws (Axis, Stack by, Value, Reference, Size), offering only the query's fields, and only its measures for a measure. The title follows the fields until you type one. *Colors* sets the card and text over the theme's, with the contrast of text on card (*Contrast 12.9:1 · passes WCAG AAA*), shown in red below WCAG AA, and *As the theme* resets either one. With nothing selected (a click beside the cards), the pane sets the theme's background, card and text colors. Each change is one step that Undo takes back, and the canvas redraws with the new data at once.
+
 ## 2.1.144 — 2026-12-11
 
 **Feature (spec 117, T35 part 2): the Studio's canvas shows the project's data.** **Why:** a developer designs an insight against real rows, and the Studio is meant to start the development Backend it needs. **What changed:** each visual on the Studio's canvas now asks the project's development Backend, the same one Run → Start Backend and the Preview run, and draws what it answers. When no Backend is running, the first visual's request starts it (the Output panel says so) and the canvas waits for it; when it cannot start, each card says why. The data is read as the developer sees it in the Query tab: every row a row policy allows with its "all rows" value. The IDE still holds no token for this and opens no connection itself: `rcrun backend run --relay` takes the Studio's requests on its standard input and makes each call through its own endpoint, so it is checked, limited and logged like a browser's call. A Desktop project with insights now has Start and Stop Backend in the Run menu, since its insights give it a Backend.
