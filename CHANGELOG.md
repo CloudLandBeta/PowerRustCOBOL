@@ -1,6 +1,19 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.166 — 2026-12-12
+
+**Spec 117 T41: a Viewer that shows an insight is web class C. Check refuses it on a web or mobile form until a later version, and says what to do instead.** **Why:** the Viewer is class B on the web (`web_class.rs`): its documents work in the browser. An `insight:` source does not. The browser player for a Viewer is Phase 2 (spec §11.3, M12), so a web or mobile form that named one would build and then show nothing. Check now says so at the line that names it.
+- **The class is the source's (`cobolt-forms/src/web_class.rs`).** New `VIEWER_SOURCES` (`Source`, `View1Source`, `View2Source`) and `viewer_source_class(source)`: C for an `insight:` source, B for any document. `insight_on_web_alternative(name)` gives the message's way out: open the insight's own page, `/insights/<name>/` where the insights are deployed, for example from a Hyperlink.
+- **Check refuses both ways of naming one (`cobolt-project-tools/src/web/classes.rs`, `insight_viewers`).**
+  - A designed `insight:` source on any of the three properties is refused at the control's line, as "<id> (Viewer) <property> insight:<name>".
+  - When the form has a Viewer, a quoted `insight:` in the form's code (`'insight:…'` or `"insight:…"`) is refused at that line, as "the source insight:<name> in the form's code".
+- **One test for "the form's code names an insight".** `form_code_names_an_insight` moves from the compiler's `runtime_features.rs` to `cobolt-forms/src/viewer_insight.rs` (with `code_names_an_insight` for one string), so the desktop runtime-feature check and the web check read code the same way.
+- **The reference** for the Viewer's `Source` says it: "On a web or mobile form, Check refuses an `insight:` source until a later version: link to the insight's own page instead."
+- **Tests:** `web_class_an_insight_source_is_class_c_and_a_document_stays_b` (forms) and `web_classes_a_viewer_showing_an_insight_is_refused_until_a_later_version` (project-tools: a designed source at line 3, a code literal at line 8).
+- **Verified:** cobolt-forms 908 pass, cobolt-project-tools 336 pass, cobolt-compiler `--lib` 296 pass (its one failure, the SDK closure guard, came from 2.1.162 and is fixed in 2.1.165) and its integration tests 52 pass, 8 ignored.
+
+
 ## 2.1.165 — 2026-12-12
 
 **Fix: the SDK ships `markdownify`, the crate `cobolt-docs` now depends on.** **Why:** 2.1.162 vendored markdownify 0.3.10 in `crates/markdownify` and made `cobolt-docs` depend on it by path, but did not add it to `SDK_CRATES`, the redistributable set. `stage_sdk` copies exactly that list and `sdk_manifest` names exactly those crates as workspace members. An installed SDK would therefore have held `cobolt-docs` without the crate it needs, and every program that links `cobolt-docs` (through `cobolt-kb` and `cobolt-runtime`) would have failed to build there. The guard `sdk_crate_set_is_closed_under_path_dependencies` caught it: "cobolt-docs depends on markdownify, which the SDK does not ship".

@@ -82,6 +82,24 @@ pub fn is_insight_source(source: &str) -> bool {
     s.len() >= SCHEME.len() && s[..SCHEME.len()].eq_ignore_ascii_case(SCHEME)
 }
 
+/// Does COBOL text quote an `insight:` source (`"insight:…"` or `'insight:…'`, in any case)?
+pub fn code_names_an_insight(code: &str) -> bool {
+    let code = code.to_ascii_lowercase();
+    code.contains("\"insight:") || code.contains("'insight:")
+}
+
+/// Does any code of `form` (its controls' and its own event handlers, its procedures, its
+/// WORKING-STORAGE) quote an `insight:` source? A handler may show an insight the designer did not.
+pub fn form_code_names_an_insight(form: &crate::model::Form) -> bool {
+    fn controls(cs: &[crate::model::Control]) -> bool {
+        cs.iter().any(|c| c.events.iter().any(|e| code_names_an_insight(&e.code)) || controls(&c.children))
+    }
+    code_names_an_insight(&form.user_ws_source)
+        || form.user_procedures.iter().any(|p| code_names_an_insight(&p.code))
+        || form.form_events.iter().any(|e| code_names_an_insight(&e.code))
+        || controls(&form.controls)
+}
+
 /// `None` when `source` is not an insight reference; otherwise the reference or why it is wrong.
 pub fn insight_reference(source: &str) -> Option<Result<InsightRef, InsightRefError>> {
     if !is_insight_source(source) {

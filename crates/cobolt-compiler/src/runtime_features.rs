@@ -307,7 +307,7 @@ pub fn scan_forms<'a>(forms: impl IntoIterator<Item = &'a cobolt_forms::Form>) -
         // Spec 117 T40: a Viewer whose code sets an `insight:` source (`SET VWR-1::Source TO
         // "insight:sales"`) shows an insight as one designed with it does.
         let has_viewer = flatten(&form.controls).iter().any(|c| c.control_type == cobolt_forms::ControlType::Viewer);
-        if has_viewer && form_code_names_an_insight(form) {
+        if has_viewer && cobolt_forms::viewer_insight::form_code_names_an_insight(form) {
             found.insight_view = true;
         }
         // Any form → HTTP. See above.
@@ -344,16 +344,6 @@ pub fn scan_forms<'a>(forms: impl IntoIterator<Item = &'a cobolt_forms::Form>) -
         }
     }
     found
-}
-
-/// Whether any code of `form` (its controls' and its own event handlers, its procedures, its
-/// WORKING-STORAGE) holds an `insight:` source.
-fn form_code_names_an_insight(form: &cobolt_forms::Form) -> bool {
-    let names = |code: &str| code.to_ascii_lowercase().contains("\"insight:") || code.to_ascii_lowercase().contains("'insight:");
-    names(&form.user_ws_source)
-        || form.user_procedures.iter().any(|p| names(&p.code))
-        || form.form_events.iter().any(|e| names(&e.code))
-        || flatten(&form.controls).iter().any(|c| c.events.iter().any(|e| names(&e.code)))
 }
 
 /// What a backend program's declared control needs (WASM-005 T11): the

@@ -286,6 +286,29 @@ const VIEWER_EXCEPTIONS: &[Exception] = &[
     x(Operation::Method("Share"), D, "offer a Hyperlink to the document instead"),
 ];
 
+/// The Viewer properties that hold a source.
+pub const VIEWER_SOURCES: &[&str] = &["Source", "View1Source", "View2Source"];
+
+/// Spec 117 R19: the class of what a Viewer shows. An `insight:` source reads its data through the
+/// Backend (`INSIGHT-SERVICE`), so it is class C; a document stays class B. A web or mobile form's
+/// Viewer shows insights with M12; until then Check refuses the source
+/// ([`insight_on_web_alternative`]) and the browser's insight methods answer *unsupported*.
+pub fn viewer_source_class(source: &str) -> Class {
+    if crate::viewer_insight::is_insight_source(source) {
+        C
+    } else {
+        B
+    }
+}
+
+/// What Check prints beside a web or mobile form's Viewer showing the insight `name`, until M12:
+/// the insight's own page, at the address the browser deployment serves it from (spec §11.3).
+pub fn insight_on_web_alternative(name: &str) -> String {
+    format!(
+        "a Viewer in a web or mobile form shows insights in a later version: open the insight's own page in the browser instead, /insights/{name}/ where the insights are deployed (a Hyperlink to it)"
+    )
+}
+
 // The spec names as D the actions that start a program, open a terminal or print through the
 // OS; `share` follows the Viewer's Share. `screenshot`, `copy`, `cut` and `paste` are not named
 // and stay A (the browser's clipboard, a capture of the page) — WASM-004 tasks.md, a working
@@ -671,6 +694,22 @@ mod tests {
         let mut c = Control::new("X", ControlType::RestClient, 0, 0);
         c.set_prop(BACKEND_ROLES, PropValue::String(DEFAULT_BACKEND_ROLES.into()));
         assert!(backend_roles(&c).is_empty(), "\"authenticated\" is the default, not a role");
+    }
+
+    /// Spec 117 T41 (R19): what a Viewer shows sets its class. An `insight:` source reads through the
+    /// Backend (C); a document, a URL or nothing stays B. The alternative names the insight's page.
+    #[test]
+    fn web_class_an_insight_source_is_class_c_and_a_document_stays_b() {
+        for source in ["insight:sales", "  INSIGHT:sales@Live ", "insight:sales@3#overview"] {
+            assert_eq!(viewer_source_class(source), C, "{source:?}");
+        }
+        for source in ["", "data/report.pdf", "https://example.com/a.html", "insights/sales.pdf"] {
+            assert_eq!(viewer_source_class(source), B, "{source:?}");
+        }
+        assert_eq!(class_of(&ControlType::Viewer), B, "the Viewer itself stays class B");
+        assert_eq!(VIEWER_SOURCES, ["Source", "View1Source", "View2Source"]);
+        let alt = insight_on_web_alternative("sales");
+        assert!(alt.contains("later version") && alt.contains("/insights/sales/"), "{alt}");
     }
 
     /// WASM-005 T12 (operator, 2026-10-24) — the Viewer's upload slot: unset, the types it

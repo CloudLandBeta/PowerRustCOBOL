@@ -16,11 +16,15 @@
 //! - a ToolBar button whose action is class D (`run-app`, `open-terminal`,
 //!   `print`, `share`) — at the ToolBar's line;
 //! - a handler's call of a class D method (a Viewer's `Print`, `Share`) — at the
-//!   developer's own handler line.
+//!   developer's own handler line;
+//! - a Viewer showing an insight (spec 117 R19, until M12) — an `insight:` source
+//!   set in the designer at the Viewer's line, and one quoted in the form's code at
+//!   that line of the form file.
 
 use cobolt_wasm::module::SourceLine;
 use cobolt_compiler::ProjectKind;
-use cobolt_forms::web_class::{alternative_of, class_of, unavailable_operation, Class};
+use cobolt_forms::viewer_insight::{code_names_an_insight, insight_reference, is_insight_source};
+use cobolt_forms::web_class::{alternative_of, class_of, insight_on_web_alternative, unavailable_operation, viewer_source_class, Class, VIEWER_SOURCES};
 use cobolt_forms::model::{Control, ControlType, Form};
 
 use super::{WebDiagnostic, WebDiagnosticKind};
@@ -61,8 +65,48 @@ fn all_controls<'a>(cs: &'a [Control], out: &mut Vec<&'a Control>) {
     }
 }
 
+/// The insight's name in an `insight:` source, or the source itself when it does not read.
+fn insight_name(source: &str) -> String {
+    match insight_reference(source) {
+        Some(Ok(r)) => r.name,
+        _ => source.trim()["insight:".len().min(source.trim().len())..].to_owned(),
+    }
+}
+
+/// Spec 117 R19 (T41): a web or mobile form's Viewer shows no insight until M12. Each `insight:`
+/// source set in the designer is refused at its Viewer's line, and, when the form has a Viewer, an
+/// `insight:` source quoted in its code at that line of the form file.
+fn insight_viewers(rel: &str, cfrm: &str, controls: &[&Control]) -> Vec<WebDiagnostic> {
+    let viewers: Vec<&&Control> = controls.iter().filter(|c| c.control_type == ControlType::Viewer).collect();
+    let mut out = Vec::new();
+    for c in &viewers {
+        for prop in VIEWER_SOURCES {
+            let source = c.get_prop(prop).map(|v| v.as_str().to_owned()).unwrap_or_default();
+            if viewer_source_class(&source) == Class::C {
+                let location = at(rel, control_line(cfrm, &c.id));
+                out.push(refusal(location, format!("{} (Viewer) {prop} {}", c.id, source.trim()), &insight_on_web_alternative(&insight_name(&source))));
+            }
+        }
+    }
+    if !viewers.is_empty() {
+        for (i, line) in cfrm.lines().enumerate() {
+            if line.trim_start().starts_with("<Property") || !code_names_an_insight(line) {
+                continue;
+            }
+            let lower = line.to_ascii_lowercase();
+            let start = lower.find("\"insight:").or_else(|| lower.find("'insight:")).map_or(0, |p| p + 1);
+            let source: String = line[start..].chars().take_while(|ch| *ch != '"' && *ch != '\'').collect();
+            if is_insight_source(&source) {
+                out.push(refusal(at(rel, i + 1), format!("the source {source} in the form's code"), &insight_on_web_alternative(&insight_name(&source))));
+            }
+        }
+    }
+    out
+}
+
 /// The class D controls of `form` and the class D ToolBar actions, each at its
-/// line in `cfrm` (the form file `rel`). None on a Desktop project's form.
+/// line in `cfrm` (the form file `rel`), and its Viewers showing an insight
+/// (until M12). None on a Desktop project's form.
 pub fn unavailable_controls(kind: ProjectKind, rel: &str, cfrm: &str, form: &Form) -> Vec<WebDiagnostic> {
     if kind.is_desktop() {
         return Vec::new();
@@ -70,7 +114,7 @@ pub fn unavailable_controls(kind: ProjectKind, rel: &str, cfrm: &str, form: &For
     let mut controls = Vec::new();
     all_controls(&form.controls, &mut controls);
     let mut out = Vec::new();
-    for c in controls {
+    for &c in &controls {
         let location = at(rel, control_line(cfrm, &c.id));
         if class_of(&c.control_type) == Class::D {
             let alternative = alternative_of(&c.control_type).unwrap_or_default();
@@ -86,6 +130,7 @@ pub fn unavailable_controls(kind: ProjectKind, rel: &str, cfrm: &str, form: &For
             }
         }
     }
+    out.extend(insight_viewers(rel, cfrm, &controls));
     out
 }
 
@@ -196,6 +241,46 @@ mod tests {
         assert!(text[1].contains("BTN-PRINT") && text[1].contains("onClick"), "{}", text[1]);
         assert!(got.iter().all(|d| d.kind == WebDiagnosticKind::UnavailableOnWeb && !d.alternative.is_empty()));
         assert!(findings("mobileforms/prints.mcfrm").len() == 2, "a mobile form too");
+    }
+
+    /// Spec 117 T41 (R19): a web or mobile form's Viewer shows no insight until M12. A source set in
+    /// the designer and one a handler quotes are refused at their lines, naming the insight's own
+    /// page; a document Viewer, and the same form on the desktop, are not.
+    #[test]
+    fn web_classes_a_viewer_showing_an_insight_is_refused_until_a_later_version() {
+        let cfrm = r#"<?xml version="1.0" encoding="UTF-8"?>
+<Form name="DASH" title="Dashboard" width="640" height="480">
+  <Control id="VWR-1" type="Viewer" x="10" y="10" w="300" h="200"><Property name="Source">insight:sales-performance-2026</Property></Control>
+  <Control id="VWR-2" type="Viewer" x="320" y="10" w="300" h="200"><Property name="Source">data/report.pdf</Property></Control>
+  <Control id="BTN-SHOW" type="Button" x="10" y="220" w="100" h="30">
+    <Property name="Caption">Show</Property>
+    <Event name="onClick" paragraph="BTN-SHOW--ONCLICK"><![CDATA[       PROCEDURE DIVISION.
+           MOVE "insight:churn@Live" TO VWR-2::Source.
+]]></Event>
+  </Control>
+</Form>
+"#;
+        let form = cobolt_forms::xml::load_form_from_str(cfrm).unwrap();
+        let got = unavailable_controls(ProjectKind::Web, "webforms/dash.wcfrm", cfrm, &form);
+        for d in &got {
+            println!("{d}");
+        }
+        let text: Vec<String> = got.iter().map(|d| d.to_string()).collect();
+        assert_eq!(got.len(), 2, "{text:#?}");
+        assert_eq!(
+            text[0],
+            "webforms/dash.wcfrm:3: VWR-1 (Viewer) Source insight:sales-performance-2026 — a Viewer in a web or mobile form shows insights in a later version: open the insight's own page in the browser instead, /insights/sales-performance-2026/ where the insights are deployed (a Hyperlink to it)"
+        );
+        assert!(text[1].starts_with("webforms/dash.wcfrm:8: the source insight:churn@Live in the form's code — "), "{}", text[1]);
+        assert!(text[1].contains("/insights/churn/"), "{}", text[1]);
+        assert!(got.iter().all(|d| d.kind == WebDiagnosticKind::UnavailableOnWeb));
+        assert_eq!(unavailable_controls(ProjectKind::Mobile, "mobileforms/dash.mcfrm", cfrm, &form).len(), 2, "a mobile form too");
+        assert!(unavailable_controls(ProjectKind::Desktop, "forms/dash.cfrm", cfrm, &form).is_empty(), "a desktop Viewer shows insights");
+
+        // Without a Viewer, a quoted `insight:` is just text.
+        let no_viewer = cfrm.replace("type=\"Viewer\"", "type=\"Panel\"");
+        let form = cobolt_forms::xml::load_form_from_str(&no_viewer).unwrap();
+        assert!(unavailable_controls(ProjectKind::Web, "webforms/dash.wcfrm", &no_viewer, &form).is_empty());
     }
 
     #[test]

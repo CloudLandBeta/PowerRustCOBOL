@@ -8824,7 +8824,7 @@ pub fn property_reference_for(control: &str, name: &str) -> Option<(&'static str
         )),
         ("Viewer", "Source") => Some((
             "file path, URL, or `insight:<name>[@Live | @<version>][#<page>]`",
-            "The document the Viewer shows (view 1; `View1Source` is the same). Setting it starts a load: `onLoadProgress`, then `onLoaded` or `onError` with `LastError`; a failed load leaves the previous document shown. An `insight:` reference shows a Visual Insight (spec 117): the live version, or the one pinned with `@`, verified against its `SHA256SUMS` first, at the page named after `#`.",
+            "The document the Viewer shows (view 1; `View1Source` is the same). Setting it starts a load: `onLoadProgress`, then `onLoaded` or `onError` with `LastError`; a failed load leaves the previous document shown. An `insight:` reference shows a Visual Insight (spec 117): the live version, or the one pinned with `@`, verified against its `SHA256SUMS` first, at the page named after `#`. On a web or mobile form, Check refuses an `insight:` source until a later version: link to the insight's own page instead.",
         )),
         ("Viewer", "Format") => Some((
             "one of: `Text` | `Markdown` | `Image` | `Pdf` | `HtmlSubset` | `Insight` (runtime-set)",
