@@ -1,6 +1,22 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.159 — 2026-12-11
+
+**Fix (supply chain): `deny.toml` follows the RustSec database of 2026-12-11, and the supply-chain test is green again.** **Why:** the test fails on any advisory the baseline does not explain. 2.1.154, 2.1.155 and 2.1.157 took every upgrade that was available. This entry records, with a reason each, the advisories that have no safe upgrade yet, and removes the entries that no longer apply.
+- **Removed:**
+  - the four zip 8.6 entries and the calamine 0.36 entry: zip 8.6 is gone, and calamine is 0.38;
+  - the nine wasmtime 44 entries: wasmtime is 48;
+  - `gemm` from the `paste` reason: candle 0.11 no longer pulls it in.
+- **Added, with no safe upgrade yet:**
+  - calamine 0.38 (RUSTSEC-2026-0628). markdownify 0.3.10, its newest release, requires ^0.38, and the fix is 0.39. A hostile spreadsheet can make the import panic or allocate too much. Reading spreadsheets with calamine directly is its own task.
+  - curve25519-dalek 4.1.3 (RUSTSEC-2026-0620). The affected AVX-512 code is built only by a nightly compiler, and we build on stable. The move to the next RustCrypto generation (jsonwebtoken, x25519-dalek) is its own task.
+  - heapless 0.8 through rstar 0.13, nine advisories. parry3d 0.31, its newest release, requires rstar 0.13, and rstar uses only heapless's binary heap, which none of the nine names.
+  - chrono and chrono-tz, now marked unmaintained, with no vulnerability recorded. The move to jiff is its own task.
+- `cargo deny check advisories` is clean for the workspace and for the web player's own lock, and the bans of both server closures hold.
+
+**Tests passed:** cobolt-compiler `supply_chain`.
+
 ## 2.1.158 — 2026-12-11
 
 **Fix (External Crates): after a dependency update, adding a crate failed with "failed to select a version".** **Why:** the probe that checks whether a crate fits the platform starts from a copy of the SDK's `Cargo.lock`. The probe sits in the temporary folder, so it outlasts an SDK update, but it took that copy only once and kept it forever. When the SDK's crates later asked for newer versions, the probe still held the old pins and could not resolve. That happened after 2.1.154: `markdownify` 0.3.10 asks for `flate2` 1.1.10, and a probe from before had 1.1.9.
