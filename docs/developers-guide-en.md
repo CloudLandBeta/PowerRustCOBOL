@@ -21669,10 +21669,10 @@ second view's when the Viewer is split.
 
 | Property | Meaning |
 |---|---|
-| `InsightFormFactor` | `Auto` (default; chosen by the control's own width), `Desktop`, `Tablet`, `Phone` or `Paper`. *In this version the page always lays itself out for the Viewer's width, as `Auto` does.* |
-| `InsightMode` | `Interactive` (default: a click selects and filters), `ReadOnly` or `Kiosk` (no toolbar; the pages are cycled). *In this version the page is always `Interactive`.* |
+| `InsightFormFactor` | `Auto` (default; chosen by the control's own width), `Desktop`, `Tablet`, `Phone` or `Paper`. `Paper` shows the print layout, whatever the `Layout`. *In this version that is the page's summary: its name, its page and its visuals, without data.* |
+| `InsightMode` | `Interactive` (default: a click selects and filters), `ReadOnly` (a click or a drag selects nothing; the program's filters still apply) or `Kiosk` (no toolbar; the next page every 30 seconds while nobody touches the page). |
 | `InsightFilters` | The filters, as JSON: `{"slicers":[{"field":"channel","values":["Retail"]}]}`. Set in the designer, they are the initial filters. |
-| `InsightIdentity` | The Authentication or AwsCognito control whose signed-in user the Backend sees, so the row policies apply to that user. *In this version the Backend sees the identity the form was started with (its `COBOLT_BACKEND_TOKEN`).* |
+| `InsightIdentity` | The Authentication or AwsCognito control whose signed-in user the Backend sees, so the row policies apply to that user. *In this version the Backend can see only the identity the form was started with (its `COBOLT_BACKEND_TOKEN`), so a view that names a control here does not run its insight: it sets `LastError` and raises `onError`. Leave it empty to show the insight with the application's identity.* |
 | `InsightBackendConfig` | Where the data comes from. *In this version the page uses the Backend the form was given (`COBOLT_BACKEND_URL`).* |
 | `InsightAllowExport`, `InsightAllowShare`, `InsightAskBar`, `InsightAllowNotes` | Permissions for features that come with later versions. All are off by default. |
 | `InsightVersion` | Read-only: the version shown, with `@Live` resolved. |
@@ -21741,10 +21741,17 @@ the one its environment names, as any Desktop application that calls a Backend d
   table). A file may name a scatter, heatmap, treemap or 3D bar; each says that it comes in a
   later version.
 - **Not yet:** asking in words, notes, export, sharing, data sources other than SQL, indexed and
-  CSV, and moving or resizing cards with the mouse in the Studio. On the desktop the page does not
-  apply `InsightFormFactor`, `InsightMode`, `InsightIdentity` or `InsightBackendConfig` yet: you
-  can set them, and the form keeps them, but the page is laid out for the Viewer's width, is
-  always interactive, and reads its data as the form's own Backend identity.
+  CSV, and moving or resizing cards with the mouse in the Studio. `Paper` shows the page's
+  summary, not its drawn print layout with data.
+- **Identity and Backend.** The page reads its data through the Backend the form was given
+  (`COBOLT_BACKEND_URL`), as the identity the form was started with: `InsightBackendConfig` is
+  kept but not applied yet, and a view whose `InsightIdentity` names a control refuses to run
+  rather than show that user rows meant for another identity.
+- **A split Viewer.** Only the first view runs the page; the second shows the page's summary.
+- **Versions published before 2.1.172.** A version keeps the page it was published with, and the
+  page of an earlier version does not know `InsightFormFactor` or `InsightMode`: it lays itself
+  out for the Viewer's width and stays interactive (`Kiosk` still hides the toolbar). Publish a
+  new version to apply them.
 - **Publishing stays in the project.** A version is published to the project's `insights/`
   folder: Development, in the spec's terms. Promoting it to other environments comes with the
   deployment.

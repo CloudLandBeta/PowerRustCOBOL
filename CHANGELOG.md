@@ -1,6 +1,18 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.172 — 2026-12-12
+
+**Visual Insights: a desktop Viewer applies `InsightFormFactor` and `InsightMode`, and refuses an `InsightIdentity` it cannot apply (spec 117, divergence 55).**
+- `InsightFormFactor`: `Desktop`, `Tablet` and `Phone` lay the page out in that layout whatever the Viewer's width; `Auto` keeps choosing by the width. `Paper` runs no page: the Viewer paints the print layout, which is still the page's summary (name, page, visuals, no data) until the paper layouts come.
+- `InsightMode`: `ReadOnly` makes a click, a drag and a chip's × select nothing, while the program's filters still apply. `Kiosk` hides the Viewer's toolbar and the rest of its chrome, and shows the next page every 30 seconds while nobody touches the page.
+- `InsightIdentity`: the Backend can see only the identity the application was started with, so a view that names a control here no longer shows that user another identity's rows. It does not run its insight; it sets `LastError` once and raises `onError`. Leave the property empty to keep the earlier behaviour.
+- `InsightBackendConfig` is kept but not applied yet. On the desktop it means a remote Backend, which comes in a later version.
+- The page learns the view through a new `prInsightSetView`, so a version published before 2.1.172 keeps laying itself out by width. Publish a new version to apply the form factor and the mode.
+- Updated texts: the reference, the property help in six languages, and the Developer's Guide §27.5 and §27.8.
+- The shipped web player was rebuilt.
+
+
 ## 2.1.171 — 2026-12-12
 
 **Docs: the Developer's Guide has a chapter on Visual Insights (chapter 27; Caveats moves to 28).** It covers:

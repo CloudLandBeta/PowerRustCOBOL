@@ -38,6 +38,8 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
+pub use cobolt_forms::viewer_insight::PageView;
+
 /// The scheme the bundle is served under: `prinsight://bundle/<file>` (on Windows wry maps it to
 /// `http://prinsight.bundle/<file>`).
 pub const SCHEME: &str = "prinsight";
@@ -230,6 +232,27 @@ pub fn slicers_script(filters: &str) -> String {
     format!("globalThis.prInsightSetSlicers && globalThis.prInsightSetSlicers({})", Value::String(filters.to_string()))
 }
 
+/// How the page is laid out and used (`InsightFormFactor`, `InsightMode`), as the page reads it:
+/// `{formFactor, mode, kioskSeconds}`.
+pub fn view_json(view: &PageView) -> String {
+    serde_json::json!({
+        "formFactor": view.form_factor,
+        "mode": view.mode,
+        "kioskSeconds": cobolt_forms::viewer_insight::KIOSK_PAGE_SECONDS,
+    })
+    .to_string()
+}
+
+/// The script that tells a running page a new view.
+pub fn view_script(view: &PageView) -> String {
+    format!("globalThis.prInsightSetView && globalThis.prInsightSetView({})", Value::String(view_json(view)))
+}
+
+/// The view the page starts with, set before its script runs so its first layout is already right.
+pub fn view_init_script(view: &PageView) -> String {
+    format!("globalThis.prInsightView = {};", view_json(view))
+}
+
 // ── popups (T1 (a)) ───────────────────────────────────────────────────────────────────────────────
 
 /// Whether a web view at `view` must be hidden: an area drawn above it overlaps it by more than a
@@ -270,6 +293,23 @@ pub struct ViewerFound {
     pub pages: Vec<String>,
     /// Where view 1's content was painted this frame, if it was.
     pub rect: Option<egui::Rect>,
+    /// `InsightFormFactor` and `InsightMode`, as the page is told them.
+    pub view: PageView,
+    /// `InsightIdentity`: the control whose signed-in user the Backend should see, or empty.
+    pub identity: String,
+}
+
+/// Why `f`'s insight is not run although its bundle is sound, if it is not. A view whose
+/// `InsightIdentity` names a control is refused: the Backend would see the identity the application
+/// was started with, not that control's user, and the insight's row policies would be applied to
+/// the wrong user (divergence 55). The refusal is the form's to see, in `LastError`.
+pub fn refused_view(f: &ViewerFound) -> Option<String> {
+    let control = f.identity.trim();
+    (!control.is_empty()).then(|| {
+        format!(
+            "InsightIdentity is not applied in this version: the Backend would see the identity the application was started with (COBOLT_BACKEND_TOKEN), not the user signed in to {control}, so the insight does not run. Leave InsightIdentity empty to show it with the application's identity."
+        )
+    })
 }
 
 /// What the host does to a form for the page.
@@ -371,10 +411,18 @@ pub trait HostWindow {}
 #[cfg(not(insight_web_view))]
 impl<T> HostWindow for T {}
 
-/// The key a web view is kept under: its form, its control, its source and version. A new version
-/// or source is a new web view.
+/// The key a web view is kept under: its form, its control, its source and version, and its
+/// `InsightIdentity`. A new version, source or identity is a new web view (and a refusal is not
+/// repeated for the same key).
 pub fn key_of(f: &ViewerFound) -> String {
-    format!("{}\u{1}{}\u{1}{}\u{1}{}", f.owner.as_deref().unwrap_or(""), f.ctrl_id.to_ascii_uppercase(), f.source, f.version)
+    format!(
+        "{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}",
+        f.owner.as_deref().unwrap_or(""),
+        f.ctrl_id.to_ascii_uppercase(),
+        f.source,
+        f.version,
+        f.identity.trim().to_ascii_uppercase()
+    )
 }
 
 /// The verified bundle of the version `f` shows, and what its page may ask for (A20): the
@@ -414,7 +462,11 @@ pub fn open_checked<V>(
     if failed.contains(&key) {
         return (None, Vec::new());
     }
-    match bundle_for(f, anchor).and_then(|(bundle, shown)| open(bundle, shown)) {
+    let checked = match refused_view(f) {
+        Some(why) => Err(why),
+        None => bundle_for(f, anchor),
+    };
+    match checked.and_then(|(bundle, shown)| open(bundle, shown)) {
         Ok(view) => (Some(view), Vec::new()),
         Err(why) => {
             failed.insert(key);
@@ -458,7 +510,7 @@ pub mod native {
     use wry::http::{header, Response};
     use wry::{Rect, WebView, WebViewBuilder};
 
-    use super::{answer_script, bundle_path, call_backend, checked_frame, host_script, is_bundle_url, page_note, page_url, serve, slicers_script, PageNote, Shown, SCHEME};
+    use super::{answer_script, bundle_path, call_backend, checked_frame, host_script, is_bundle_url, page_note, page_url, serve, slicers_script, view_init_script, view_script, PageNote, PageView, Shown, SCHEME};
 
     enum Inbound {
         Call { id: u64, frame: String },
@@ -475,6 +527,8 @@ pub mod native {
         bounds: Option<[f64; 4]>,
         visible: bool,
         filters: Option<String>,
+        /// The view last told to the page (`InsightFormFactor`, `InsightMode`).
+        view: PageView,
         ready: bool,
         ctx: egui::Context,
         /// Checked calls not sent yet, and how many are at the Backend: a page asks for all its
@@ -486,7 +540,7 @@ pub mod native {
 
     impl InsightWebView {
         /// Build the web view on `window` for `bundle` (already verified), showing `shown`.
-        pub fn open(window: &impl HasWindowHandle, bundle: VerifiedBundle, shown: Shown, ctx: egui::Context) -> Result<Self, String> {
+        pub fn open(window: &impl HasWindowHandle, bundle: VerifiedBundle, shown: Shown, view: PageView, ctx: egui::Context) -> Result<Self, String> {
             let files = Arc::new(bundle.files);
             let inbox: Arc<Mutex<Vec<Inbound>>> = Arc::default();
             let to_inbox = inbox.clone();
@@ -504,7 +558,7 @@ pub mod native {
                         .body(std::borrow::Cow::Owned(bytes.to_vec()))
                         .unwrap_or_else(|_| Response::new(std::borrow::Cow::Borrowed(&b""[..])))
                 })
-                .with_initialization_script(host_script())
+                .with_initialization_script(format!("{}\n{}", view_init_script(&view), host_script()))
                 .with_url(page_url())
                 .with_navigation_handler(|url| is_bundle_url(&url))
                 .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
@@ -523,7 +577,7 @@ pub mod native {
                 });
             let webview = builder.build_as_child(window).map_err(|e| format!("the insight's web view could not be made: {e}"))?;
             let (answers_tx, answers) = mpsc::channel();
-            Ok(InsightWebView { webview, shown, inbox, answers_tx, answers, bounds: None, visible: false, filters: None, ready: false, ctx, waiting: Default::default(), in_flight: 0 })
+            Ok(InsightWebView { webview, shown, inbox, answers_tx, answers, bounds: None, visible: false, filters: None, view, ready: false, ctx, waiting: Default::default(), in_flight: 0 })
         }
 
         /// Place the web view on `rect` (egui points; the window's logical points are these times
@@ -560,6 +614,17 @@ pub mod native {
             }
         }
 
+        /// The form's `InsightFormFactor` and `InsightMode`, sent to the page when they change (the
+        /// page starts with the ones the web view was opened with).
+        pub fn set_view(&mut self, view: &PageView) {
+            if &self.view != view {
+                self.view = view.clone();
+                if self.ready {
+                    let _ = self.webview.evaluate_script(&view_script(view));
+                }
+            }
+        }
+
         /// Take what the page asked since the last frame: each call checked, then made off this
         /// thread; each answer that came back handed to the page; the page's notes returned.
         pub fn pump(&mut self) -> Vec<PageNote> {
@@ -578,6 +643,8 @@ pub mod native {
                         if let Some(f) = self.filters.clone() {
                             let _ = self.webview.evaluate_script(&slicers_script(&f));
                         }
+                        // A view changed between the opening and the page being ready.
+                        let _ = self.webview.evaluate_script(&view_script(&self.view));
                         notes.push(PageNote::Ready);
                     }
                     Inbound::Note(n) => notes.push(n),
@@ -630,7 +697,7 @@ pub mod native {
             if !views.open.contains_key(&key) {
                 let anchor = cobolt_forms::assets::current_base();
                 let (view, told) = super::open_checked(&mut views.failed, &f, anchor.as_deref(), |bundle, shown| {
-                    InsightWebView::open(window, bundle, shown, ctx.clone())
+                    InsightWebView::open(window, bundle, shown, f.view.clone(), ctx.clone())
                 });
                 out.extend(told);
                 let Some(view) = view else { continue };
@@ -646,6 +713,7 @@ pub mod native {
                 None => slot.view.hide(),
             }
             slot.view.set_filters(&f.filters);
+            slot.view.set_view(&f.view);
             // The form moved the page (InsightGoToPage, Page): the web view follows.
             if f.page != slot.page {
                 if let Some(id) = f.pages.get(f.page.saturating_sub(1) as usize) {
@@ -759,6 +827,21 @@ mod tests {
         refused("not json".into(), "not JSON");
     }
 
+    /// Spec 117 §11.2 (divergence 55): the form's InsightFormFactor and InsightMode reach the page as
+    /// the object its `prInsightSetView` reads, at the opening and on each change.
+    #[test]
+    fn the_form_factor_and_mode_reach_the_page_as_its_view() {
+        let view = PageView::of("Phone", "Kiosk");
+        let script = view_script(&view);
+        let arg = script.strip_prefix("globalThis.prInsightSetView && globalThis.prInsightSetView(").and_then(|s| s.strip_suffix(')')).expect(&script);
+        let text: String = serde_json::from_str(arg).unwrap();
+        let told: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(told, serde_json::json!({"formFactor": "phone", "mode": "kiosk", "kioskSeconds": cobolt_forms::viewer_insight::KIOSK_PAGE_SECONDS}));
+        let init = view_init_script(&PageView::of("Auto", "ReadOnly"));
+        let first: Value = serde_json::from_str(init.strip_prefix("globalThis.prInsightView = ").and_then(|s| s.strip_suffix(';')).unwrap()).unwrap();
+        assert_eq!((first["formFactor"].as_str(), first["mode"].as_str()), (Some(""), Some("readonly")), "Auto: the page's own width chooses");
+    }
+
     #[test]
     fn the_pages_notes_become_the_forms_properties_and_events() {
         let pages = page_ids("overview\tOverview\nregions\tBy region\n");
@@ -784,7 +867,7 @@ mod tests {
         );
         assert_eq!(page_script("regions"), r#"globalThis.prInsightShowPage && globalThis.prInsightShowPage("regions")"#);
         // A new version or source is a new web view; the case of the control's name is not.
-        let f = |id: &str, v: u32| ViewerFound { owner: None, ctrl_id: id.into(), source: "insight:sales".into(), version: v, filters: String::new(), page: 1, pages: pages.clone(), rect: None };
+        let f = |id: &str, v: u32| ViewerFound { owner: None, ctrl_id: id.into(), source: "insight:sales".into(), version: v, filters: String::new(), page: 1, pages: pages.clone(), rect: None, view: PageView::of("", ""), identity: String::new() };
         assert_eq!(key_of(&f("vwr-1", 3)), key_of(&f("VWR-1", 3)));
         assert_ne!(key_of(&f("VWR-1", 3)), key_of(&f("VWR-1", 4)));
     }
@@ -832,6 +915,8 @@ mod tests {
             page: 1,
             pages: vec!["p1".into()],
             rect: None,
+            view: PageView::of("", ""),
+            identity: String::new(),
         };
 
         // Verified: the web view is opened with the bundle, for the insight and version shown.
@@ -871,6 +956,42 @@ mod tests {
         assert!(view.is_none());
         assert_eq!(told.last().map(|t| &t.1), Some(&Effect::Event { ctrl_id: "VWR-1".into(), event: "onError".into() }));
         println!("bundle check before the web view: verified opens, tampered and missing refuse once");
+    }
+
+    /// Divergence 55: a view whose InsightIdentity names a control does not run its insight (the
+    /// Backend would see the application's identity, not that user), and says why once; cleared,
+    /// the same version opens.
+    #[test]
+    fn a_view_with_an_identity_the_backend_cannot_see_runs_nothing_and_says_why() {
+        let root = tempfile::tempdir().unwrap();
+        published(root.path(), 1);
+        let viewer = |identity: &str| ViewerFound {
+            owner: None,
+            ctrl_id: "VWR-1".into(),
+            source: "insight:sales".into(),
+            version: 1,
+            filters: String::new(),
+            page: 1,
+            pages: vec!["p1".into()],
+            rect: None,
+            view: PageView::of("", ""),
+            identity: identity.into(),
+        };
+        let mut failed = std::collections::HashSet::new();
+        let (view, told) = open_checked(&mut failed, &viewer("COG-1"), Some(root.path()), |_, _| -> Result<(), String> { panic!("opened") });
+        assert!(view.is_none());
+        match &told[0].1 {
+            Effect::Write { prop, value, .. } => {
+                assert_eq!(prop, "LastError");
+                assert!(value.starts_with("InsightIdentity is not applied") && value.contains("COG-1"), "{value}");
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(told[1].1, Effect::Event { ctrl_id: "VWR-1".into(), event: "onError".into() });
+        let (_, again) = open_checked(&mut failed, &viewer("COG-1"), Some(root.path()), |_, _| -> Result<(), String> { panic!("opened") });
+        assert!(again.is_empty(), "told once");
+        let (view, told) = open_checked(&mut failed, &viewer(" "), Some(root.path()), |_, _| Ok(()));
+        assert!(view.is_some() && told.is_empty(), "no identity: the application's, as before");
     }
 
     #[test]

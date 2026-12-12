@@ -111,6 +111,9 @@ body { margin: 0; }
 
 /* Marks: a pointer on what can be selected; dimmed marks fade (their text keeps its tone, T23). */
 .pr-insight-body [data-key] { cursor: pointer; }
+/* InsightMode ReadOnly: the marks and a chip's × do nothing. */
+#pr-insight[data-mode="readonly"] .pr-insight-body [data-key] { cursor: default; }
+.pr-insight-chip button:disabled { cursor: default; opacity: 0.4; }
 /* Text on a chart lets the pointer through to the mark under it: a slice's share, a bar's value. */
 .pr-insight-body svg text { pointer-events: none; }
 .pr-iv-mark { transition: opacity 0.2s ease-out; }
@@ -158,7 +161,12 @@ pub fn index_js() -> String {
 // value of which visual was clicked, and what is selected (a desktop form's InsightSelection, the
 // Clicked… properties and their events), and may call
 // `globalThis.prInsightSetSlicers(json)` with the application's slicers (a form's InsightFilters:
-// field names and values, never SQL).
+// field names and values, never SQL), and `globalThis.prInsightSetView(json)` with how the page is
+// laid out and used (a form's InsightFormFactor and InsightMode): `{formFactor, mode, kioskSeconds}`,
+// where `formFactor` is `desktop`, `tablet`, `phone` or empty (the page's own width chooses), and
+// `mode` is `interactive`, `readonly` (a click or a drag selects nothing) or `kiosk` (the next page
+// every `kioskSeconds`, the wait starting again at each gesture). A host may set
+// `globalThis.prInsightView` to the same object before this script runs, for the first layout.
 //
 // (the desktop web view injects it; a deployed page's player provides it). Without one the page is
 // laid out and says where to open it.
@@ -185,6 +193,7 @@ const state = {
   running: new Map(), // visual id → its animation's token
   brushing: null,
   suppressClick: false,
+  view: { formFactor: '', mode: 'interactive', kioskSeconds: 30 }, // prInsightSetView
 };
 
 const call = (fn, arg) => JSON.parse(part[fn](JSON.stringify(arg)));
@@ -216,7 +225,9 @@ function setColors(el, c) {
 // ── layout ────────────────────────────────────────────────────────────────────
 
 function layout() {
-  const sk = call('skeleton', { page: state.page, width: Math.round(innerWidth) });
+  const sk = call('skeleton', state.view.formFactor
+    ? { page: state.page, formFactor: state.view.formFactor }
+    : { page: state.page, width: Math.round(innerWidth) });
   pages.innerHTML = sk.html; // the part's markup: every text in it is escaped
   const page = pages.firstElementChild;
   page.style.setProperty('--pr-insight-columns', String(sk.columns));
@@ -336,7 +347,9 @@ async function show(page) {
 
 // ── gestures (§7.5) ───────────────────────────────────────────────────────────
 
+let currentChips = [];
 function renderChips(chips) {
+  currentChips = chips;
   filters.replaceChildren();
   for (const chip of chips) {
     const el = document.createElement('span');
@@ -347,7 +360,8 @@ function renderChips(chips) {
     clear.type = 'button';
     clear.textContent = '×';
     clear.setAttribute('aria-label', `Clear ${chip.text}`);
-    clear.addEventListener('click', () => gesture('clear', { what: chip.kind === 'selection' ? 'selection' : chip.field }));
+    clear.disabled = state.view.mode === 'readonly';
+    clear.addEventListener('click', () => readerMay() && gesture('clear', { what: chip.kind === 'selection' ? 'selection' : chip.field }));
     el.append(clear);
     filters.append(el);
   }
@@ -385,11 +399,19 @@ function gesture(kind, arg) {
   if (host && typeof host.call === 'function') out.requests.forEach(ask);
 }
 
+// A reader's gesture: refused in ReadOnly, and in Kiosk it starts the page's wait again.
+function readerMay() {
+  if (state.view.mode === 'readonly') return false;
+  kioskWait();
+  return true;
+}
+
 pages.addEventListener('click', (e) => {
   if (state.suppressClick) {
     state.suppressClick = false;
     return;
   }
+  if (!readerMay()) return;
   const mark = e.target.closest('.pr-insight-body [data-key]');
   const card = e.target.closest('.pr-insight-card');
   if (!mark || !card) return;
@@ -399,7 +421,7 @@ pages.addEventListener('click', (e) => {
 // Brushing: a drag across a line or area chart selects the period between the points nearest its ends.
 pages.addEventListener('pointerdown', (e) => {
   const card = e.target.closest('.pr-insight-card[data-kind="line"], .pr-insight-card[data-kind="area"]');
-  if (!card || e.button !== 0) return;
+  if (!card || e.button !== 0 || state.view.mode === 'readonly') return;
   state.brushing = { visual: card.dataset.visual, x: e.clientX };
 });
 
@@ -417,6 +439,7 @@ addEventListener('pointerup', (e) => {
   if (marks.length === 0) return;
   const nearest = (x) => marks.reduce((best, m) => (Math.abs(m.x - x) < Math.abs(best.x - x) ? m : best)).key;
   state.suppressClick = true;
+  if (!readerMay()) return;
   gesture('brush', { visual: b.visual, from: nearest(b.x), to: nearest(e.clientX), answer });
 });
 
@@ -441,6 +464,41 @@ globalThis.prInsightShowPage = (id) => {
   if (id && id !== state.page && [...tabs.querySelectorAll('button')].some((b) => b.dataset.page === id)) show(id);
 };
 
+// How the application lays the page out and lets it be used (a form's InsightFormFactor and
+// InsightMode). An unknown word is the default, as the form's lists offer only the known ones.
+function setView(v) {
+  const ff = ['desktop', 'tablet', 'phone'].includes(String(v?.formFactor || '').toLowerCase()) ? String(v.formFactor).toLowerCase() : '';
+  const mode = ['readonly', 'kiosk'].includes(String(v?.mode || '').toLowerCase()) ? String(v.mode).toLowerCase() : 'interactive';
+  const seconds = Number(v?.kioskSeconds) > 0 ? Number(v.kioskSeconds) : 30;
+  const relayout = ff !== state.view.formFactor;
+  const was = state.view.mode;
+  state.view = { formFactor: ff, mode, kioskSeconds: seconds };
+  root.dataset.mode = mode;
+  if (mode !== was) renderChips(currentChips); // a chip's × is off in ReadOnly
+  if (relayout && state.page) layout();
+  kioskWait();
+}
+
+globalThis.prInsightSetView = (json) => {
+  try {
+    setView(json ? JSON.parse(json) : {});
+  } catch {
+    // Not JSON: the view stays as it was.
+  }
+};
+
+// Kiosk: the next page (after the last, the first) every kioskSeconds while nobody touches the page.
+let kioskTimer = 0;
+function kioskWait() {
+  clearTimeout(kioskTimer);
+  if (state.view.mode !== 'kiosk') return;
+  kioskTimer = setTimeout(() => {
+    const ids = [...tabs.querySelectorAll('button')].map((b) => b.dataset.page);
+    if (ids.length > 1) show(ids[(ids.indexOf(state.page) + 1) % ids.length]);
+    kioskWait();
+  }, state.view.kioskSeconds * 1000);
+}
+
 // ── start ─────────────────────────────────────────────────────────────────────
 
 let resizeTimer = 0;
@@ -456,6 +514,7 @@ async function start() {
   ]);
   await init({ module_or_path: new URL('insight.wasm', import.meta.url) });
   const summary = JSON.parse(part.open(doc));
+  if (globalThis.prInsightView) setView(globalThis.prInsightView);
   state.version = String(manifest.version);
   document.title = summary.name;
   if (summary.pages.length > 1) {
@@ -464,7 +523,10 @@ async function start() {
       b.type = 'button';
       b.dataset.page = p.id;
       b.textContent = p.name;
-      b.addEventListener('click', () => show(p.id));
+      b.addEventListener('click', () => {
+        kioskWait();
+        show(p.id);
+      });
       tabs.append(b);
     }
     tabs.hidden = false;

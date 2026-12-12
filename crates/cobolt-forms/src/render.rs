@@ -6621,6 +6621,9 @@ fn viewer_view_interactive(
     }
 
     let streamed = st.layout == "Streamed";
+    // As the paint decides it (`draw_viewer`): `Streamed`, or an insight in `InsightMode` Kiosk, wears no
+    // chrome (toolbar, Find, filmstrip, slider); only `Streamed` is a conversation.
+    let chromeless = streamed || st.kiosk;
     let chrome = vw::chrome_layout(
         vw::ViewRect::new(screen.min.x, screen.min.y, screen.width(), screen.height()),
         // `filmstrip_shown()`, not the raw property: `Cards` replaces the
@@ -6629,7 +6632,7 @@ fn viewer_view_interactive(
         // the last paint produced.
         &vw::ChromeOpts {
             fullscreen: st.fullscreen,
-            streamed,
+            streamed: chromeless,
             filmstrip: st.filmstrip_shown(),
             find_open: st.find_open,
         },
@@ -6851,7 +6854,7 @@ fn viewer_view_interactive(
     let field_focused = ui.ctx().memory(|m| m.focused()) == Some(field_id);
     let mut find_busy = false;
 
-    if enabled && !streamed {
+    if enabled && !chromeless {
         // R26: Ctrl+F / Cmd+F opens the bar and puts the caret in it.
         let open_shortcut = ui.input_mut(|i| {
             i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)
@@ -6862,7 +6865,7 @@ fn viewer_view_interactive(
         }
     }
 
-    if find_open && !streamed {
+    if find_open && !chromeless {
         for (control, slot) in chrome.find_bar.map(vw::find_slots).unwrap_or_default() {
             let r = to_rect(slot);
             // The field is registered under the id its focus is requested

@@ -223,6 +223,59 @@ pub fn insight_layout(layout: &str) -> InsightLayout {
     }
 }
 
+/// What a Viewer shows for an insight under `layout` with `InsightFormFactor` = `form_factor`:
+/// `Paper` shows the page's print layout whatever the layout, as `Print` does; any other form
+/// factor leaves the layout as it is. Only an [`InsightLayout::Interactive`] view runs the player.
+pub fn shown_layout(layout: &str, form_factor: &str) -> InsightLayout {
+    if form_factor.trim().eq_ignore_ascii_case("paper") {
+        InsightLayout::Paper
+    } else {
+        insight_layout(layout)
+    }
+}
+
+/// How a view's insight page is laid out and used, as the host tells the page (spec 117 §11.2):
+/// `InsightFormFactor` (`Auto` lays out by the Viewer's own width; `Desktop`, `Tablet` or `Phone`
+/// forces that layout) and `InsightMode` (`Interactive`; `ReadOnly`, where selecting does nothing;
+/// `Kiosk`, which hides the toolbar and shows the next page every [`KIOSK_PAGE_SECONDS`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageView {
+    /// `desktop`, `tablet` or `phone`, or empty for `Auto`.
+    pub form_factor: String,
+    /// `interactive`, `readonly` or `kiosk`.
+    pub mode: String,
+}
+
+/// How long a `Kiosk` view shows each page before the next, in seconds; a click, a drag or a chip
+/// starts the wait again, so a person reading a page is not moved on.
+pub const KIOSK_PAGE_SECONDS: u32 = 30;
+
+impl PageView {
+    /// The view of `InsightFormFactor` and `InsightMode` as a form holds them: an unknown word is the
+    /// default (`Auto`, `Interactive`), as the IDE's lists offer only the known ones.
+    pub fn of(form_factor: &str, mode: &str) -> PageView {
+        let ff = match form_factor.trim().to_ascii_lowercase().as_str() {
+            f @ ("desktop" | "tablet" | "phone") => f.to_string(),
+            _ => String::new(),
+        };
+        let mode = match mode.trim().to_ascii_lowercase().as_str() {
+            m @ ("readonly" | "kiosk") => m.to_string(),
+            _ => "interactive".to_string(),
+        };
+        PageView { form_factor: ff, mode }
+    }
+
+    /// Whether the Viewer's toolbar is hidden (`Kiosk`).
+    pub fn hides_toolbar(&self) -> bool {
+        self.mode == "kiosk"
+    }
+}
+
+/// Whether a view's `InsightMode` is `Kiosk`: its toolbar is hidden.
+pub fn is_kiosk(mode: &str) -> bool {
+    mode.trim().eq_ignore_ascii_case("kiosk")
+}
+
 /// `Web` is the default layout for an insight, while `Page` is a document's. A form writes every
 /// property, so a Viewer cannot tell a `Page` left as it was from one chosen; the rule is applied
 /// when `Source` changes instead: a Viewer whose `Source` becomes an insight while its `Layout` is
@@ -252,10 +305,24 @@ pub const SETTINGS: [(&str, &str); 9] = [
 /// The boolean ones among [`SETTINGS`].
 pub const BOOL_SETTINGS: [&str; 3] = ["InsightAskBar", "InsightAllowNotes", "InsightAllowShare"];
 
+/// A view's insight setting (`InsightMode`, `InsightFormFactor`, …): `View1…`/`View2…`, with the
+/// unprefixed name reaching view 1 while the per-view value is still its default (the Viewer's
+/// alias rule, as for `Zoom`).
+pub fn view_setting(ctrl: &crate::Control, name: &str, view: usize) -> String {
+    let default = SETTINGS.iter().find(|(n, _)| *n == name).map_or("", |(_, d)| *d);
+    let read = |n: &str| ctrl.get_prop(n).map(|v| v.as_str().trim().to_owned()).filter(|s| !s.is_empty());
+    let own = read(&crate::viewer::view_prop(name, view));
+    match own {
+        Some(v) if view > 0 || !v.eq_ignore_ascii_case(default) => v,
+        _ if view == 0 => read(name).or(own).unwrap_or_else(|| default.to_owned()),
+        _ => own.unwrap_or_else(|| default.to_owned()),
+    }
+}
+
 /// `InsightFormFactor`'s words; `Auto` chooses by the control's width.
 pub const FORM_FACTORS: [&str; 5] = ["Auto", "Desktop", "Tablet", "Phone", "Paper"];
 
-/// `InsightMode`'s words; `Kiosk` hides the toolbar and cycles the pages.
+/// `InsightMode`'s words; `Kiosk` hides the toolbar and cycles the pages ([`KIOSK_PAGE_SECONDS`]).
 pub const MODES: [&str; 3] = ["Interactive", "ReadOnly", "Kiosk"];
 
 /// What a running Viewer reports about the insight it shows, per view (read-only; never saved).
@@ -522,6 +589,37 @@ pub const NO_INSIGHT: &str = "the Viewer is not showing an insight: set Source t
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_views_form_factor_and_mode_reach_the_page_and_paper_shows_the_print_layout() {
+        assert_eq!(PageView::of("Auto", "Interactive"), PageView { form_factor: String::new(), mode: "interactive".into() });
+        assert_eq!(PageView::of(" phone ", "ReadOnly"), PageView { form_factor: "phone".into(), mode: "readonly".into() });
+        assert_eq!(PageView::of("Paper", "nonsense").form_factor, "", "Paper runs no page: the paint shows its print layout");
+        assert!(PageView::of("", "KIOSK").hides_toolbar() && !PageView::of("", "ReadOnly").hides_toolbar());
+        assert_eq!(shown_layout("Web", "Paper"), InsightLayout::Paper);
+        assert_eq!(shown_layout("Web", "Phone"), InsightLayout::Interactive);
+        assert_eq!(shown_layout("Raw", "Desktop"), InsightLayout::Definition);
+        assert!(is_kiosk(" Kiosk") && !is_kiosk("Interactive"));
+    }
+
+    #[test]
+    fn a_views_setting_is_its_own_and_the_unprefixed_name_is_view_ones_while_its_own_is_the_default() {
+        let viewer = |props: &[(&str, &str)]| {
+            let mut c = crate::Control::new("VWR-1", crate::ControlType::Viewer, 0, 0);
+            for (n, v) in props {
+                c.set_prop(*n, crate::PropValue::String((*v).to_string()));
+            }
+            c
+        };
+        let c = viewer(&[("View1InsightMode", "Interactive"), ("InsightMode", "Kiosk")]);
+        assert_eq!(view_setting(&c, "InsightMode", 0), "Kiosk", "a program wrote the short name");
+        let c = viewer(&[("View1InsightMode", "ReadOnly"), ("InsightMode", "Kiosk")]);
+        assert_eq!(view_setting(&c, "InsightMode", 0), "ReadOnly", "a real per-view value wins");
+        assert_eq!(view_setting(&c, "InsightMode", 1), "Interactive", "view 2 never reads the short name");
+        let c = viewer(&[("View2InsightFormFactor", "Paper")]);
+        assert_eq!((view_setting(&c, "InsightFormFactor", 0).as_str(), view_setting(&c, "InsightFormFactor", 1).as_str()), ("Auto", "Paper"));
+    }
+
     use super::*;
 
     fn ok(s: &str) -> InsightRef {

@@ -6089,7 +6089,12 @@ fn draw_control_body(
                         let running = prop("InsightVersion")
                             .filter(|v| *v > 0)
                             .map(|v| (v as u32, prop("Page").unwrap_or(1).max(1) as usize - 1));
-                        viewer_insight_content(painter.ctx(), &ctrl.id, &st.source, &st.layout, running)
+                        // `InsightFormFactor` Paper shows the print layout, whatever the layout.
+                        let layout = match crate::viewer_insight::shown_layout(&st.layout, &crate::viewer_insight::view_setting(ctrl, "InsightFormFactor", i)) {
+                            crate::viewer_insight::InsightLayout::Paper => "Print".to_owned(),
+                            _ => st.layout.clone(),
+                        };
+                        viewer_insight_content(painter.ctx(), &ctrl.id, &st.source, &layout, running)
                     }
                 };
                 insight_pages.push(insight.as_ref().map(|(_, n)| *n));
@@ -11762,6 +11767,8 @@ pub(crate) struct ViewerPaintState<'a> {
     /// `View1Source` whenever the two views hold different documents.
     pub source: String,
     pub layout: String,
+    /// An insight shown in `InsightMode` Kiosk: no toolbar, Find, filmstrip or slider (spec 117 §11.2).
+    pub kiosk: bool,
     pub font_size: f32,
     pub alpha_mul: f32,
     pub zoom_pct: i64,
@@ -11846,6 +11853,8 @@ impl<'a> ViewerPaintState<'a> {
             view_index,
             source: source.trim().to_owned(),
             layout: text("Layout").unwrap_or_else(|| "Page".into()).trim().to_owned(),
+            kiosk: crate::viewer_insight::is_insight_source(&source)
+                && crate::viewer_insight::is_kiosk(&crate::viewer_insight::view_setting(ctrl, "InsightMode", view_index)),
             font_size: crate::layout::fonts::resolve_font_size(ctrl, 14.0, 4.0, f32::MAX),
             alpha_mul,
             zoom_pct: crate::viewer::clamp_zoom(zoom),
@@ -12176,7 +12185,8 @@ pub(crate) fn draw_viewer(
         view_rect_of(rect),
         &crate::viewer::ChromeOpts {
             fullscreen: st.fullscreen,
-            streamed: st.is_streamed(),
+            // A Kiosk insight wears no chrome, as `Streamed` does: the page is the whole view.
+            streamed: st.is_streamed() || st.kiosk,
             filmstrip: st.filmstrip_shown(),
             find_open: st.find_open,
         },
@@ -22004,6 +22014,7 @@ mod theme_render_tests {
             view_index: 0,
             source: String::new(),
             layout: layout.to_string(),
+            kiosk: false,
             font_size,
             alpha_mul: 1.0,
             zoom_pct: crate::viewer::ZOOM_DEFAULT_PCT,
@@ -22528,6 +22539,43 @@ method. Nothing in the control is reachable only by mouse.";
             rows.iter().any(|r| r.contains("10\u{00a0}kg")),
             "a non-breaking space must not be a wrap point — rows: {rows:?}"
         );
+    }
+
+    /// Spec 117 §11.2 (divergence 55): an insight in `InsightMode` Kiosk is painted with no toolbar,
+    /// and only an insight is: `Kiosk` on a document's Viewer changes nothing.
+    #[test]
+    fn a_kiosk_insight_wears_no_toolbar_and_a_document_ignores_kiosk() {
+        let viewer = |source: &str| {
+            let mut c = Control::new("V1", crate::model::ControlType::Viewer, 0, 0);
+            c.set_prop("Source", crate::model::PropValue::String(source.to_string()));
+            c.set_prop("View1InsightMode", crate::model::PropValue::String("Kiosk".to_string()));
+            c
+        };
+        assert!(ViewerPaintState::from_control(&viewer("insight:sales"), 0, None, 1.0).kiosk);
+        assert!(!ViewerPaintState::from_control(&viewer("Assets/report.pdf"), 0, None, 1.0).kiosk);
+
+        let content = ViewerPageContent::Text("An insight's summary.".into());
+        let rect = egui::Rect::from_min_size(Pos2::new(10.0, 10.0), Vec2::new(420.0, 320.0));
+        let toolbar = |kiosk: bool| {
+            let ctx = egui::Context::default();
+            let ctrl = Control::new("V1", crate::model::ControlType::Viewer, 0, 0);
+            let mut input = egui::RawInput::default();
+            input.screen_rect = Some(egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(520.0, 420.0)));
+            let mut hits = 0;
+            let mut out = ctx.run_ui(input, |root| {
+                egui::CentralPanel::default().frame(egui::Frame::NONE).show_inside(root, |ui| {
+                    let mut st = test_viewer_state(&content, "Web", 14.0);
+                    st.kiosk = kiosk;
+                    hits = draw_viewer(ui.painter(), rect, &ctrl, &st).toolbar_hits.len();
+                });
+            });
+            out.textures_delta.clear();
+            let laid_out = viewer_measurements(&ctx, "V1", 0).unwrap_or_default().chrome.and_then(|c| c.toolbar).is_some();
+            (laid_out, hits)
+        };
+        let (shown, shown_hits) = toolbar(false);
+        assert!(shown && shown_hits > 0, "an interactive insight keeps its toolbar");
+        assert_eq!(toolbar(true), (false, 0), "Kiosk: no toolbar laid out, nothing to press");
     }
 
     /// Spec 058 — **`Cards` and the filmstrip are the same list**, so only one
