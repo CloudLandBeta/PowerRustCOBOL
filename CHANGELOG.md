@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.173 — 2026-12-12
+
+**The System Knowledge Base the assistant searches is rebuilt from the current documentation (spec 117, T43).**
+- **What changes:** `assets/knowledge/chunked.data` now holds the reference as it stands. That includes the Visual Insights chapter and the Viewer's insight properties (`InsightSelection` appears in 16 passages). The store it replaces dated from 2.1.116.
+- **How it was built:** with the operator's go-ahead, the semantic model `multilingual-e5-small` was downloaded from huggingface.co into `~/PowerRustCOBOL/data/models/multilingual-e5-small/`. Its files are 655, 17,082,730 and 470,641,600 bytes, and the tokenizer's and weights' SHA-256 equal the ids Hugging Face publishes. `build_chunked_kb` (release, Metal, 63 s) wrote 4,511 records from 8 documents, 16,035,840 bytes.
+- **Checked:** `cargo test -p cobolt-ide --bin cobolt-ide grace_host`: 73 passed, 0 failed. `prebuilt_chunked_kb_matches_the_published_documentation` and `a_menu_reorder_request_retrieves_the_sidemenu_structure` pass again; both had failed since 2.1.116. The IDE's one known red left is `every_document_ships_in_every_language` (documents shipped in English only).
+- **Not checked:** a `kb_lookup` through the IDE's MCP (the IDE was not running). The release IDE must be rebuilt to embed the new store.
+
+
 ## 2.1.172 — 2026-12-12
 
 **Visual Insights: a desktop Viewer applies `InsightFormFactor` and `InsightMode`, and refuses an `InsightIdentity` it cannot apply (spec 117, divergence 55).**
