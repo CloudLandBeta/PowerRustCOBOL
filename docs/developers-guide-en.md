@@ -74,9 +74,10 @@ See the LICENSE file in the project root for full license information.
 24. [The Backend and the secure channel](#24-the-backend-and-the-secure-channel)
 25. [Mobile applications: Android and iOS](#25-mobile-applications-android-and-ios)
 26. [Graphics: Canvas 2D, Canvas 3D and the graphics objects](#26-graphics-canvas-2d-canvas-3d-and-the-graphics-objects)
-27. [Caveats and current limitations](#27-caveats-and-current-limitations)
-28. [Appendix A — Coming from PowerCOBOL / isCOBOL](#appendix-a--coming-from-powercobol--iscobol)
-29. [Appendix B — Glossary](#appendix-b--glossary)
+27. [Visual Insights](#27-visual-insights)
+28. [Caveats and current limitations](#28-caveats-and-current-limitations)
+29. [Appendix A — Coming from PowerCOBOL / isCOBOL](#appendix-a--coming-from-powercobol--iscobol)
+30. [Appendix B — Glossary](#appendix-b--glossary)
 
 ---
 
@@ -7032,6 +7033,10 @@ or bytes your program already holds:
 ```cobol
        INVOKE VWR-1::LoadBytes(WS-DOCUMENT-BUFFER)
 ```
+
+On a desktop form there is a fourth: an `insight:` reference, such as
+`insight:sales-performance-2026`, shows a published Visual Insight, an interactive dashboard
+whose data comes from the project's Backend. §27 covers it.
 
 > **Note — in a Web or Mobile application,** `LoadBytes` takes the **text** of a plain-text,
 > Markdown or HTML document: a letter the Backend built, handed to the form and shown by the
@@ -21313,7 +21318,438 @@ readable message in `LastError` that names the setting to raise, never a crash.
 
 ---
 
-## 27. Caveats and current limitations
+## 27. Visual Insights
+
+A **Visual Insight** is an interactive dashboard of your application's data: pages of charts,
+KPI cards and tables. A click on a bar, a slice or a month filters every other visual on the
+page. You build one in the **Visual Insight Studio**, publish it as a numbered version, and show it
+in a **Viewer** on a desktop form, where your COBOL can turn its pages, set its filters and
+hear what the user selected.
+
+Three rules shape everything in this chapter:
+
+- **The data stays in the Backend.** An insight reads indexed files, CSV files and SQL tables
+  through programs generated into the project's Backend. The page that draws the visuals holds
+  no query text, no SQL and no PartiQL. It names the visual it wants and sends the filters as
+  field names and values. The Backend builds the statement and applies the row and column
+  policies.
+- **A published version never changes.** Publish freezes the insight, its model, its data sources,
+  its Backend programs and its page into `versions/v000n`, with a `SHA256SUMS` of every file.
+  A Viewer checks those hashes before it shows anything.
+- **No credential is ever written into a project file.** A data source names one of the project's
+  SQL connections, whose user and password come from the key store in the IDE and from
+  environment variables in a built application (§15).
+
+`examples/PowerInsights` holds a complete one: four data sources (a SQLite ledger, an indexed
+customer master, a CSV of targets and one of support tickets), a model named `sales`, the insight
+*Sales performance 2026* with two pages, and the form `SalesDashboard.cfrm` that shows it. Open
+it from **File ▸ Open Project**.
+
+```mermaid
+flowchart LR
+    DS["Data sources<br/>.cdsrc"] --> M["Model<br/>.csem"]
+    M --> I["Insight draft<br/>insight.cins"]
+    I -->|Publish| V["Version v000n<br/>frozen + SHA256SUMS"]
+    V --> VW["Viewer on a .cfrm<br/>Source = insight:…"]
+    VW -->|"visual + filters as values"| B["Backend<br/>INSIGHT-SERVICE → DS-*"]
+    B -->|rows| VW
+```
+
+### 27.1 The three files
+
+Everything an insight needs lives under the project's `insights/` folder and is listed in the
+manifest. You never edit the manifest by hand: the IDE and the agent tools do it.
+
+| File | Manifest list | What it is |
+|---|---|---|
+| `insights/datasources/<NAME>.cdsrc` | `datasources` | One **data source**: a SQL table through a named connection, an indexed file through its `.cidx`, or a CSV file. It gives the source's logical table and the columns it exposes, with their names, types and keys. |
+| `insights/models/<name>.csem` | `models` | A **model**: the business names over the sources' columns. *Dimensions* are what you group by, *measures* are what you add up (with their aggregation and format), and the joins between tables. It also holds the **security**: row policies and column policies. |
+| `insights/<id>/insight.cins` | `insights` | The **insight**: its pages, its visuals, the queries they read and its theme colors. This is the *draft*, the file the Studio edits. |
+
+A data source, from the example (`LEDGER.cdsrc`). The table's column `period_month` is the
+source's `month`, and `margin` is computed from two columns:
+
+```toml
+format     = 1
+name       = "LEDGER"
+kind       = "sql"
+connection = "LEDGER"
+
+[table]
+name = "ledger"
+from = "ledger"
+keys = ["cust_id", "month"]
+
+[[table.columns]]
+name   = "month"
+from   = "period_month"
+type   = "text"
+length = 7
+
+[[table.columns]]
+name = "margin"
+from = "revenue - cost"
+type = "decimal"
+```
+
+The security of the example's model (`sales.csem`): a caller sees only the regions their
+`regions` claim names (`*` for all of them), and the group `analysts-ne` never sees cost or margin:
+
+```toml
+[[row_policies]]
+table    = "customers"
+column   = "region"
+claim    = "regions"
+all_rows = "*"
+
+[[column_policies]]
+fields      = ["cost", "margin"]
+deny_groups = ["analysts-ne"]
+```
+
+The policies are applied in the Backend to every statement it runs, whatever visual asked and
+whatever filters it sent.
+
+**Project settings.** The manifest's `[insights]` table holds four settings, each with a default:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `backend_config` | `"insights"` | The `[[configuration]]` of `backend/backend.toml` the insight service uses. |
+| `removed_retention_days` | `90` | How long a Removed insight can be restored. |
+| `max_rows_per_query` | `50000` | The most rows one query may return to a visual. The Backend adds the `LIMIT`. |
+| `publish_requires_role` | `"Publisher"` | The role a person needs to publish. It is kept for the deployment that comes in a later version; the IDE does not check it. |
+
+> **Note — a Desktop project gains a Backend with its first insight.** A Desktop application
+> has no Backend (§24) until it has an insight. The first **New Insight…** creates `backend/`,
+> because the data programs must run somewhere other than the form. From then on, **Run** and
+> **Debug** of a form in that project start the project's Backend, wait until it listens, and
+> tell the form where it is.
+
+### 27.2 The *Visual Insights* category of the project tree
+
+Every project kind (Desktop, Web and Mobile) shows a **Visual Insights** category, after
+Common Code and before Generated Code, with three groups:
+
+- **Data Sources:** each source with its kind. The group's **+** (or its right-click menu)
+  opens **Add Data Source…**.
+- **Models:** each model with the sources it reads and its number of fields. **+** is
+  **New Model**.
+- **Insights:** each insight with its state and its live version, and *draft changed* when the
+  draft differs from the live version. **+** is **New Insight…**.
+
+A row that cannot be read, or a record edited by hand, shows ⚠ with the reason. A click on a row
+opens its file in the editor. A published version's files open read-only.
+
+> 📷 **Screenshot needed** — `insights-tree.png`. Open `examples/PowerInsights`, publish
+> *Sales performance 2026* once, expand **Visual Insights** and its three groups; capture the
+> tree with the insight's row showing *Published · live v1*.
+
+**Add Data Source…** is a wizard:
+
+1. Choose the kind: **SQL**, **Indexed** or **CSV**.
+2. For SQL, pick one of the project's connections and press **Connect**. Its tables are listed
+   (SQLite, PostgreSQL and MySQL) and the first is read at once. For Indexed, pick a `.cidx`:
+   its record's elementary fields become columns, without the record's common prefix
+   (`CM-CUST-ID` becomes `cust_id`), each marked with its key. For CSV, pick the file, its
+   separator (`,`, `;`, tab or `|`) and whether it has a header. The types are inferred from
+   the first 200 rows.
+3. Name the source (a free name is proposed) and its table as queries will call it. Then choose
+   the columns: use or not, name, what each reads, type, key, hidden.
+4. The first 20 rows are shown. **Test** reads them again with your choices, and **Add** writes
+   the `.cdsrc`.
+
+Reading a source never writes to it: an indexed file is opened INPUT, and a SQLite file that does
+not exist is not created. You never type a password in the wizard.
+
+**New Model** writes a starter model over every data source. Each visible column becomes a field:
+a **measure** (`SUM`) when it is a number and not a key, otherwise a **dimension**. A table is
+left-joined to another when it has a column named after that table's single key. No policy is
+written: add your row and column policies to the `.csem` in the editor.
+
+**New Insight…** asks for a name and writes `insights/<id>/insight.cins` with one empty page on
+the project's first model. The id comes from the name (`Sales performance 2026` becomes
+`sales-performance-2026`). A project with no model is asked to add a data source and a model
+first.
+
+### 27.3 Visual Insight Studio
+
+**Open in Visual Insight Studio**, the first command of an insight's right-click menu, opens the
+Studio. A double-click on the insight's row does the same. The Studio is a web application that
+the IDE serves on `127.0.0.1` and opens in the project's Preview browser:
+
+- Each **Open** mints a one-time launch token, good for 120 seconds. The browser trades it for a
+  session cookie. A launch address used a second time, or copied from the history, opens
+  nothing.
+- Every request without that session is refused, and the page says how to open the Studio from
+  the IDE.
+- The Studio reads and writes the **draft** only, through the IDE. A change the IDE holds
+  unsaved for the same file is protected: the Studio's write is refused until you save it.
+
+> 📷 **Screenshot needed** — `insight-studio.png`. In the Studio on
+> `examples/PowerInsights` at 1440 px, select the line chart on the Overview page; capture the
+> Data pane, the page with its cards and the Format pane showing the line chart's slots.
+
+The Studio has three panes around the page, and two tabs:
+
+| Part | What you do there |
+|---|---|
+| **Data pane** | See each data source as its logical table, with its fields as a query reads them (Σ a measure, ▦ a dimension). The first source is the *Default*. Below are the queries of this insight and how many visuals read each; a click opens a query in the Query tab. |
+| **Visuals pane** | Add one of the eight visuals: **KPI**, **gauge**, **column**, **bar**, **line**, **area**, **donut** and **table**. Click one or drag it onto the page. A new visual reads the first source's default query, its slots are filled from that query's fields, and it is titled from its fields in the IDE's language (*Revenue by Month*). It goes to the first free place of its size. |
+| **Format pane** | With a visual selected: its title (*Title from the fields* keeps it in step with the slots), its data source or query, one picker per slot the visual draws, and its card and text colors. A slot that adds up offers only measures. With nothing selected: the theme's background, card and text colors, each with *Auto*. |
+| **Query tab** | The query's text, checked as you type (*Line 4, column 16: Expected a value in quotes, found the end.*). Its fields. Then, for a visual that reads it, three statements: **Sent** (what the visual asks for), **Run with the policies** (with what the Backend adds, such as the row limit) and **Plan** (what each data program is asked for). **Apply** writes the query when it checks. |
+| **Theme tab** | The insight's colors. Every text color is checked against its background: one below WCAG AA is flagged with its contrast ratio. |
+
+Above the page, **Desktop**, **Tablet** and **Phone** show each form factor's own layout.
+**Undo** and **Redo** in the footer keep the last 100 changes of each insight while the project is
+open. An insight that is Archived or Removed opens read-only.
+
+**The page is the published page.** The Studio draws the visuals with the same player and
+stylesheet a published version uses, and its data comes from the project's **development
+Backend**: the one **Run ▸ Start Backend** runs. If it is not running, the Studio's first call
+starts it (the Output panel says so) and waits for it. The Studio reads the data as you, the
+developer, an Owner: every row policy's `all_rows` value is your claim, so you see every row.
+
+> **Note — a query names the rows; the Backend does the arithmetic.** A query in the Query tab
+> is SQL or PartiQL over the sources' logical tables, never the database's own tables. It is one
+> `SELECT` of plain columns, joined on keys, with an optional fixed filter of `=` and `IN`:
+>
+> ```sql
+> SELECT l.month, l.channel, l.revenue, c.region
+> FROM   ledger AS l
+> JOIN   customers AS c ON c.cust_id = l.cust_id
+> WHERE  l.channel IN ('Web', 'Retail')
+> ```
+>
+> Each visual's grouping, totals, sorting and limit come from its slots, and the Backend adds them
+> when it builds the statement (the *Sent* statement shows the result). Anything outside this
+> grammar is refused with a message that says what to write instead. The text is frozen with each
+> version and read by the Backend only: a published page carries each query's field names, never
+> its text.
+
+### 27.4 Publishing and versions
+
+An insight is always in one of five states:
+
+```mermaid
+stateDiagram-v2
+    [*] --> Created: New Insight
+    Created --> Published: Publish
+    Created --> Edited: a change
+    Edited --> Published: Publish, or Discard Draft Changes
+    Published --> Edited: a change
+    Published --> Archived: Archive
+    Edited --> Archived: Archive
+    Archived --> Published: Reactivate
+    Archived --> Edited: Reopen for Editing
+    Created --> Removed: Remove
+    Edited --> Removed: Remove (nothing live)
+    Archived --> Removed: Remove
+    Removed --> Archived: Restore (to the state it left)
+    Removed --> [*]: Delete Permanently
+```
+
+| State | Meaning |
+|---|---|
+| **Created** | New, never published. |
+| **Edited** | The draft has changes that are not published. The live version, if there is one, is served unchanged. |
+| **Published** | A live version exists and the draft has no changes since. |
+| **Archived** | Withdrawn: no version is served and the draft is read-only. |
+| **Removed** | Deleted, restorable for `removed_retention_days`. **Restore** puts it back in the state it was removed from. |
+
+The right-click menu of an insight row has twelve commands: **Publish…**, **Discard Draft
+Changes**, **Version History…**, **Restore to Production…**, **Archive**, **Reactivate…**,
+**Reopen for Editing**, **Remove**, **Restore**, **Delete Permanently…**, **Duplicate…** and
+**Rename…**. A command the state does not allow is disabled, and its tooltip gives the rule
+that refuses it. Two rules worth knowing:
+
+- An insight with a live version cannot be removed. Archive it first, so nobody is shown a
+  version that is about to disappear.
+- Only the insight's owner (whoever acted on it first) can **Delete Permanently**, and only once
+  it is Removed.
+
+**Publish…** lists the validation errors (Publish stays disabled while there is one) and the
+warnings, such as a color below AA. It takes a label, release notes and a reason, then runs five
+steps and shows each with its time:
+
+1. **Validate** the draft against its model and sources, and run the project's Check.
+2. **Regenerate** the Backend's insight programs.
+3. **Build the page**: the bundle that draws the insight, with its own `manifest.json`.
+4. **Freeze** `insight.cins`, the model, the data sources, the Backend programs' source and the
+   bundle into `insights/<id>/versions/v000n/`, with `SHA256SUMS`.
+5. **Record** the version in `insights/<id>/state.toml`, which then points to it as live.
+
+The record is written last, so a failure at any step leaves no version and no record.
+
+**Version History…** lists every version, newest first, with its label, notes, author and time.
+The live one is marked, and ⚠ marks one whose files no longer match their hashes. Each version
+offers **Open** (read-only), **Restore to Production** (it becomes the live version again) and
+**Copy to Draft** (its definition replaces the draft, after you confirm). **Rename…** changes the
+display name only; the id, the folder and the versions keep theirs. **Duplicate…** copies the
+draft to a new insight with no versions.
+
+### 27.5 Showing an insight in a Viewer
+
+On a desktop form (`.cfrm`), set a Viewer's `Source` to an `insight:` reference:
+
+| Reference | Shows |
+|---|---|
+| `insight:sales-performance-2026` | the live version, at its first page |
+| `insight:sales-performance-2026@Live` | the same, spelled out |
+| `insight:sales-performance-2026@2` | version 2, whatever is live |
+| `insight:sales-performance-2026#regions` | the live version, at the page `regions` |
+
+In the designer, the 📊 menu beside `Source` lists the project's insights with their state.
+Choosing one sets the reference and the `Layout` to `Web`. The designer shows the draft: the
+insight's name, the page, and each visual with its type and fields. When the form runs, the
+Viewer:
+
+1. reads the insight's record and resolves the version (`@n`, or the live one);
+2. checks every file of that version against its `SHA256SUMS`, then the page's own
+   `manifest.json`. A changed or planted file stops everything here: `onError` is raised, and
+   `LastError` names the file;
+3. opens the page in a web view placed over the Viewer's content, and serves it the bundle's
+   files from memory, those files only. The page reaches nothing else.
+
+Each visual then asks the Backend for its rows. The request names the insight, the version, the
+page and the visual, and carries the filters as field names and values. The Backend reads the
+frozen query of that version, builds the statement, applies the policies for the signed-in user
+and answers the rows. A value such as `x' OR '1'='1` stays one value.
+
+`examples/PowerInsights/forms/SalesDashboard.cfrm` shows the insight with buttons for its two
+pages, a ComboBox that filters by channel and a line that reports what the user picked:
+
+```cobol
+      *> CMB-CHANNEL, onSelectedIndexChanged. The channel travels as a value, never as SQL:
+      *> the Backend builds the filter from the field's name and the value.
+           IF    CMB-CHANNEL::SelectedIndex > 1
+               VWR-SALES::InsightSetFilter( "channel" CMB-CHANNEL::GetSelected() )
+           ELSE
+               VWR-SALES::InsightSetFilter( "channel" "" )
+           END-IF
+
+      *> BTN-REGIONS, onClick
+           VWR-SALES::InsightGoToPage( "regions" )
+
+      *> BTN-CLEAR, onClick
+           VWR-SALES::InsightClearFilters()
+           SET     CMB-CHANNEL::SelectedIndex    TO    1
+
+      *> VWR-SALES, onLoaded
+           MOVE    SPACES                        TO    LBL-STATUS::Caption
+           STRING    "Version " VWR-SALES::InsightVersion::Trim() " is shown."
+               INTO LBL-STATUS::Caption
+
+      *> VWR-SALES, onInsightVisualClick
+           MOVE    SPACES                        TO    LBL-STATUS::Caption
+           STRING    "Picked " VWR-SALES::ClickedField::Trim() " = " VWR-SALES::ClickedValue::Trim()
+               INTO LBL-STATUS::Caption
+
+      *> VWR-SALES, onError: not published, a file that does not match its hash,
+      *> or a Backend that does not answer
+           SET     LBL-STATUS::Caption           TO    VWR-SALES::LastError
+```
+
+> 📷 **Screenshot needed** — `insight-viewer-form.png`. Publish *Sales performance 2026*,
+> start the Backend and run `SalesDashboard`; choose *Retail* in the channel list and click a
+> month in the line chart; capture the form with the status line showing the pick.
+
+**Methods**
+
+| Method | What it does |
+|---|---|
+| `InsightGoToPage( name )` | Shows the page `name`, by its id or its name as the insight shows it. `Page` follows. An unknown page raises `onError`, and `LastError` lists the pages there are. |
+| `InsightSetFilter( field value )` | Filters on `field = value`, as a slicer does. It replaces any filter on that field and applies to every visual whose query has the field. An empty value removes the field's filter. |
+| `InsightClearFilters()` | Clears the filters and the selection. |
+| `InsightRefresh()` | Reads the record again. For a live reference, a version published since is opened (verified first) and `onInsightVersionChanged` raised. An insight archived or removed since raises `onInsightArchived`. |
+| `InsightAsk( text )` | Asking in words comes with a later version. Today it raises `onError` saying so. |
+| `InsightExport( format path )` | Exporting data comes with a later version. Today it raises `onError` saying so. `SaveAsPdf` writes the current page. |
+
+**Properties.** These are per view: the unprefixed name is view 1's, and `View2Insight…` is the
+second view's when the Viewer is split.
+
+| Property | Meaning |
+|---|---|
+| `InsightFormFactor` | `Auto` (default; chosen by the control's own width), `Desktop`, `Tablet`, `Phone` or `Paper`. *In this version the page always lays itself out for the Viewer's width, as `Auto` does.* |
+| `InsightMode` | `Interactive` (default: a click selects and filters), `ReadOnly` or `Kiosk` (no toolbar; the pages are cycled). *In this version the page is always `Interactive`.* |
+| `InsightFilters` | The filters, as JSON: `{"slicers":[{"field":"channel","values":["Retail"]}]}`. Set in the designer, they are the initial filters. |
+| `InsightIdentity` | The Authentication or AwsCognito control whose signed-in user the Backend sees, so the row policies apply to that user. *In this version the Backend sees the identity the form was started with (its `COBOLT_BACKEND_TOKEN`).* |
+| `InsightBackendConfig` | Where the data comes from. *In this version the page uses the Backend the form was given (`COBOLT_BACKEND_URL`).* |
+| `InsightAllowExport`, `InsightAllowShare`, `InsightAskBar`, `InsightAllowNotes` | Permissions for features that come with later versions. All are off by default. |
+| `InsightVersion` | Read-only: the version shown, with `@Live` resolved. |
+| `InsightSelection` | Read-only: what the user selected, as JSON: `{"brushed":true,"values":["Mar","Apr"],"visual":"v-line"}`. Empty when nothing is selected. |
+| `ClickedVisual`, `ClickedField`, `ClickedValue` | Read-only, in `onInsightVisualClick`: the visual clicked, and the field and value at the point. |
+| `Format` | `Insight` once an insight has loaded. |
+
+**Events:** `onInsightVisualClick`, `onInsightSelectionChanged`, `onInsightFilterChanged`,
+`onInsightVersionChanged` and `onInsightArchived`, besides the Viewer's own `onLoaded` and
+`onError`. (`onInsightAsked` belongs to asking in words, which comes later.)
+
+**Layouts.** `Web` is the interactive page. `Print` and `Page` show the page's print layout on a
+paper sheet, and `Raw` shows `insight.cins`. `Streamed` is refused with its reason.
+
+> **Note — the Viewer runs no script, except the insight player.** A Viewer never runs a
+> document's scripts: an HTML file with a `<script>` is shown as a document, and its script does
+> not run. The single exception is the insight player, for an `insight:` source whose files
+> passed the hash check. A `.html` file is never treated as an insight.
+
+### 27.6 Working with a coding agent
+
+The plugin's MCP server has 13 tools for insights. They call exactly what the IDE's commands
+call:
+
+| Tools | For |
+|---|---|
+| `insight_create`, `insight_describe`, `insight_apply_patch`, `insight_validate` | creating an insight, reading it, changing its draft (a JSON Patch, applied whole or not at all) and checking it |
+| `insight_render` | a picture of a page, at a form factor, read as an identity you choose (the row policies apply) |
+| `insight_publish`, `insight_versions`, `insight_restore` | publishing, listing versions and restoring one |
+| `datasource_add`, `datasource_test`, `datasource_sample` | adding, testing and sampling a data source (20 rows at most) |
+| `model_describe`, `model_apply_patch` | reading a model and changing it. A change that names a table or column no source has is refused. |
+
+`insight_publish` and `insight_restore` need your explicit go-ahead in the conversation, and the
+version's history records that an agent acted with it. The plugin's rule asks the agent to work
+through the tools, never to edit the generated programs, and to call a change done only when
+`insight_validate` is clean and it has looked at `insight_render`'s picture.
+
+### 27.7 What runs where
+
+| Part | Where |
+|---|---|
+| The Studio | In the browser, served by the IDE on `127.0.0.1`. |
+| The data programs | In the project's Backend, generated into `backend/generated/insights/`: `insight-service.cbl` (`INSIGHT-SERVICE`, the one entry point), one `ds-<source>.cbl` per data source, and the `INSIGHT-*` copybooks. Regenerate rewrites them; do not edit them. |
+| The page of a published version | In a web view inside the Viewer, from the version's verified bundle. |
+| The data a page shows | From the Backend: the development Backend in the IDE; in a built application, the Backend found through `COBOLT_BACKEND_URL` and `COBOLT_BACKEND_TOKEN`. |
+
+A built Desktop application links the web view only when one of its forms has a Viewer on an
+`insight:` source (or quotes one in its code). It does not start a Backend of its own: it uses
+the one its environment names, as any Desktop application that calls a Backend does.
+
+### 27.8 Caveats
+
+- **Desktop forms only, for now.** On a Web (`.wcfrm`) or Mobile (`.mcfrm`) form, Check refuses
+  a Viewer whose `Source` is an `insight:` reference, and the same reference quoted in the form's
+  code. Link to the insight's own page with a Hyperlink instead, where the insights are deployed.
+  Deploying insights to a web server, and showing them in web and mobile forms, come in a later
+  version.
+- **Where the page is drawn.** On macOS and Windows, the page runs in the Viewer on the main
+  window and in the ContentPane's active form. A form opened as a window of its own, and every
+  form on Linux, show the page's summary instead: the insight's name, the page and its visuals.
+  On Windows this has not yet been checked by hand.
+- **Menus over the page.** While a menu, popup or tooltip of the form overlaps the Viewer, the
+  web view is hidden so the menu shows whole, and it comes back when the menu closes. The
+  Viewer's background shows in its place meanwhile.
+- **Visuals.** Phase 1 draws eight visuals (KPI, gauge, column, bar, line, area, donut and
+  table). A file may name a scatter, heatmap, treemap or 3D bar; each says that it comes in a
+  later version.
+- **Not yet:** asking in words, notes, export, sharing, data sources other than SQL, indexed and
+  CSV, and moving or resizing cards with the mouse in the Studio. On the desktop the page does not
+  apply `InsightFormFactor`, `InsightMode`, `InsightIdentity` or `InsightBackendConfig` yet: you
+  can set them, and the form keeps them, but the page is laid out for the Viewer's width, is
+  always interactive, and reads its data as the form's own Backend identity.
+- **Publishing stays in the project.** A version is published to the project's `insights/`
+  folder: Development, in the spec's terms. Promoting it to other environments comes with the
+  deployment.
+
+## 28. Caveats and current limitations
 
 A consolidated list so you are never surprised:
 

@@ -1,6 +1,21 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.171 — 2026-12-12
+
+**Docs: the Developer's Guide has a chapter on Visual Insights (chapter 27; Caveats moves to 28).** It covers:
+- the three files and the project's `[insights]` settings;
+- the *Visual Insights* category of the tree, the data-source wizard, *New Model* and *New Insight…*;
+- Visual Insight Studio: how it is opened and protected, its panes and tabs, and where its data comes from;
+- the five states, the twelve commands, what Publish does in its five steps, and the version history;
+- showing an insight in a Viewer: the `insight:` reference, what a running form checks before it shows anything, the example form's handlers, and every method, property and event, each saying what this version does;
+- the 13 MCP tools;
+- what runs where, and the caveats.
+
+It has two diagrams and three screenshot placeholders. The Viewer's section in chapter 8 points to it. Every name, default and rule in it was read from the code that implements it.
+- **Not done:** the prebuilt System KB (`assets/knowledge/chunked.data`) is not regenerated. `build_chunked_kb` needs the semantic model, which is not on this Mac, and downloading it needs the operator's go-ahead. The KB was already stale since 2.1.116, and `prebuilt_chunked_kb_matches_the_published_documentation` stays red as before (spec 117 T43).
+
+
 ## 2.1.170 — 2026-12-12
 
 **Fix: a desktop form showing a Visual Insight now hears a click on a visual: `onInsightVisualClick` is raised with `ClickedVisual`, `ClickedField` and `ClickedValue` set. The Viewer's texts also say what this version does with four insight settings, and `InsightExport`'s message is corrected.** **Why:** the reference publishes the event and the three properties, and the example form `SalesDashboard` handles it, but the published page told the desktop host only that it was ready, which page it showed and what was selected. So the handler never ran and the properties stayed empty. Writing the Developer's Guide chapter from the code found it (spec 117 divergence 55).
