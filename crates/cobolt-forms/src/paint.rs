@@ -6144,7 +6144,10 @@ fn draw_control_body(
                     .unwrap_or(Color32::from_gray(250)),
                 Color32::from_gray(25),
             );
-            draw_viewer_views(painter, rect, ctrl, mode, percent, &states, ink, face_alpha);
+            let (painted, _) = draw_viewer_views(painter, rect, ctrl, mode, percent, &states, ink, face_alpha);
+            if let Some(chrome) = painted.first().and_then(|r| r.chrome.as_ref()) {
+                record_viewer_content(painter, &ctrl.id, egui_rect_of(chrome.content));
+            }
             if let Some(shadow) = regular_shadow.as_ref().filter(|shadow| shadow.overlay) {
                 draw_regular_drop_shadow(painter, shadow, face_alpha);
             }
@@ -12460,6 +12463,29 @@ pub(crate) fn draw_viewer(
 /// R21.1's "attach, don't reload" is upstream of this: two views pointed at
 /// the same path resolve to the same cached content, so the same decode is
 /// painted twice rather than decoded twice.
+fn viewer_content_id(ctrl_id: &str) -> egui::Id {
+    egui::Id::new(("prc-viewer-content", ctrl_id.to_ascii_uppercase()))
+}
+
+/// Keep where view 1's content was painted in this pass, clipped to what is visible.
+fn record_viewer_content(painter: &egui::Painter, ctrl_id: &str, content: egui::Rect) {
+    let ctx = painter.ctx();
+    let visible = content.intersect(painter.clip_rect());
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data_mut(|d| d.insert_temp(viewer_content_id(ctrl_id), (visible, pass)));
+}
+
+/// Spec 117 T40: where the Viewer `ctrl_id` painted view 1's content in this pass, clipped to what
+/// is visible, for a host that places a native view there (the insight's web view). `None` when
+/// it was not painted in this pass.
+pub fn viewer_content_rect(ctx: &egui::Context, ctrl_id: &str) -> Option<egui::Rect> {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data(|d| d.get_temp::<(egui::Rect, u64)>(viewer_content_id(ctrl_id)))
+        .filter(|(_, p)| *p == pass)
+        .map(|(r, _)| r)
+        .filter(|r| r.is_positive())
+}
+
 pub(crate) fn draw_viewer_views(
     painter: &egui::Painter,
     rect: egui::Rect,

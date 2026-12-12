@@ -5108,8 +5108,15 @@ tracing         = "0.1"
         // generated application is thin glue over it, exactly like run-form.
         // eframe/egui stay direct dependencies — `EXEC RUST` blocks compile
         // against them (cobolt_windows, ViewportBuilder, …).
+        // Spec 117 T40: the insight web view only for a form that shows an insight (wry and the
+        // system web engine are linked for nothing else).
+        let host_feats = if features.insight_view {
+            if feats.is_empty() { "\"insight-view\"".to_string() } else { format!("{feats}, \"insight-view\"") }
+        } else {
+            feats.clone()
+        };
         s.push_str(&format!(
-            r#"cobolt-form-host = {{ path = "{cp}/cobolt-form-host", default-features = false, features = [{feats}] }}
+            r#"cobolt-form-host = {{ path = "{cp}/cobolt-form-host", default-features = false, features = [{host_feats}] }}
 cobolt-forms    = {{ path = "{cp}/cobolt-forms", features = ["render"] }}
 cobolt-media    = {{ path = "{cp}/cobolt-media" }}
 eframe          = {{ version = "0.36", features = ["default_fonts"] }}
@@ -8905,10 +8912,10 @@ pub fn property_reference(name: &str) -> Option<(&'static str, &'static str)> {
         "InsightAllowNotes" => (BOOL_DOMAIN, "Viewer, per view, for an insight. Lets the user attach notes to the visuals. Default off; notes come with a later version."),
         "InsightAllowExport" => ("a list of `CSV`, `JSON`, `XML`, `SQL`, `PDF`, `PNG`, or `All`; empty allows none", "Viewer, per view, for an insight. The formats `InsightExport` may write, separated by commas: `\"CSV,JSON,PDF\"`. Empty (the default) allows none; an export of a format not listed raises `onError` naming it."),
         "InsightAllowShare" => (BOOL_DOMAIN, "Viewer, per view, for an insight. Lets `Share()` hand the current page to the operating system as a PDF. Default off: `Share()` raises `onError` saying so."),
-        "InsightFilters" => ("SQL predicates joined by `AND`, or empty", "Viewer, per view, for an insight. The filters the insight is shown with, as SQL predicates: `region = 'South' AND channel = 'Web'`. They behave like the filter bar's slicers: each applies to every visual whose query has the field. Set in the designer, they are the initial filters; `InsightSetFilter` and `InsightClearFilters` change them at run time and raise `onInsightFilterChanged`."),
+        "InsightFilters" => ("slicers as JSON, or empty", "Viewer, per view, for an insight. The filters the insight is shown with, as the filter bar's slicers: `{\"slicers\":[{\"field\":\"region\",\"values\":[\"South\"]}]}`. Field names and values, never SQL: the Backend builds the statement. Each applies to every visual whose query has the field. Set in the designer, they are the initial filters; `InsightSetFilter` and `InsightClearFilters` change them at run time and raise `onInsightFilterChanged`."),
         "InsightBackendConfig" => ("free text, or empty", "Viewer, per view, for an insight. Where the insight's data comes from: on the web and on mobile, the backend configuration; on the desktop, the local backend (empty) or a remote one."),
         "InsightVersion" => ("integer, runtime-only, read-only", "Viewer, per view. The version of the insight shown, after `@Live` was resolved; empty while no insight is shown. `InsightRefresh()` moves it when another version went live, raising `onInsightVersionChanged`."),
-        "InsightSelection" => ("SQL predicates, runtime-only, read-only", "Viewer, per view. The current cross-filter (what the user selected in a visual) as SQL predicates, for example `month IN ('Mar', 'Apr', 'May', 'Jun')`; `onInsightSelectionChanged` follows each change. Empty when nothing is selected."),
+        "InsightSelection" => ("JSON, runtime-only, read-only", "Viewer, per view. The current cross-filter (what the user selected in a visual) as the visual and its values, for example `{\"brushed\":true,\"values\":[\"Mar\",\"Apr\"],\"visual\":\"v-line\"}`; `onInsightSelectionChanged` follows each change. Empty when nothing is selected."),
         "PrintedSheets" => ("integer, runtime-only, read-only", "Viewer. The sheets written by the last `Print()` or `SaveAsPdf` of an insight's page."),
         "ClickedVisual" => ("text, runtime-only, read-only", "Viewer, in `onInsightVisualClick`. The id of the visual the user clicked."),
         "ClickedField" => ("text, runtime-only, read-only", "Viewer, in `onInsightVisualClick`. The field of the point, bar, slice or cell clicked."),
@@ -10028,22 +10035,22 @@ pub fn property_reference(name: &str) -> Option<(&'static str, &'static str)> {
         "View1InsightAllowShare" => (BOOL_DOMAIN, "Viewer. Lets `Share()` hand view 1's current page to the operating system. The unprefixed `InsightAllowShare` is an alias for it."),
         "View1InsightAskBar" => (BOOL_DOMAIN, "Viewer. Shows the ask bar in view 1 and allows `InsightAsk`. The unprefixed `InsightAskBar` is an alias for it."),
         "View1InsightBackendConfig" => ("free text, or empty", "Viewer. Where view 1's insight gets its data: the backend configuration. The unprefixed `InsightBackendConfig` is an alias for it."),
-        "View1InsightFilters" => ("SQL predicates joined by `AND`, or empty", "Viewer. The filters view 1's insight is shown with, as SQL predicates. The unprefixed `InsightFilters` is an alias for it."),
+        "View1InsightFilters" => ("slicers as JSON, or empty", "Viewer. The filters view 1's insight is shown with, as slicers (field names and values). The unprefixed `InsightFilters` is an alias for it."),
         "View1InsightFormFactor" => ("one of: `Auto` | `Desktop` | `Tablet` | `Phone` | `Paper` (default `Auto`)", "Viewer. Which of the insight's layouts view 1's pages are drawn in (`Auto` chooses by the control's width). The unprefixed `InsightFormFactor` is an alias for it."),
         "View1InsightIdentity" => ("a control's name, or empty", "Viewer. The Authentication or AwsCognito control whose user view 1's insight backend sees. The unprefixed `InsightIdentity` is an alias for it."),
         "View1InsightMode" => ("one of: `Interactive` | `ReadOnly` | `Kiosk` (default `Interactive`)", "Viewer. How view 1 lets the user work with the insight: `Interactive`, `ReadOnly` or `Kiosk`. The unprefixed `InsightMode` is an alias for it."),
-        "View1InsightSelection" => ("SQL predicates, runtime-only, read-only", "Viewer. View 1's current cross-filter, as SQL predicates. The unprefixed `InsightSelection` is an alias for it."),
+        "View1InsightSelection" => ("JSON, runtime-only, read-only", "Viewer. View 1's current cross-filter, as the visual and its values. The unprefixed `InsightSelection` is an alias for it."),
         "View1InsightVersion" => ("integer, runtime-only, read-only", "Viewer. The version of the insight view 1 shows, after `@Live` was resolved. The unprefixed `InsightVersion` is an alias for it."),
         "View2InsightAllowExport" => ("a list of `CSV`, `JSON`, `XML`, `SQL`, `PDF`, `PNG`, or `All`; empty allows none", "Viewer. The formats `InsightExport` may write from view 2, separated by commas. Meaningful only when `SplitMode` is `LeftRight` or `TopBottom`."),
         "View2InsightAllowNotes" => (BOOL_DOMAIN, "Viewer. Lets the user attach notes to view 2's visuals. Meaningful only when `SplitMode` is `LeftRight` or `TopBottom`."),
         "View2InsightAllowShare" => (BOOL_DOMAIN, "Viewer. Lets `Share()` hand view 2's current page to the operating system. Meaningful only when `SplitMode` is `LeftRight` or `TopBottom`."),
         "View2InsightAskBar" => (BOOL_DOMAIN, "Viewer. Shows the ask bar in view 2 and allows `InsightAsk`. Meaningful only when `SplitMode` is `LeftRight` or `TopBottom`."),
         "View2InsightBackendConfig" => ("free text, or empty", "Viewer. Where view 2's insight gets its data: the backend configuration. Meaningful only when `SplitMode` is `LeftRight` or `TopBottom`."),
-        "View2InsightFilters" => ("SQL predicates joined by `AND`, or empty", "Viewer. The filters view 2's insight is shown with, as SQL predicates. Meaningful only when `SplitMode` is `LeftRight` or `TopBottom`."),
+        "View2InsightFilters" => ("slicers as JSON, or empty", "Viewer. The filters view 2's insight is shown with, as slicers (field names and values). Meaningful only when `SplitMode` is `LeftRight` or `TopBottom`."),
         "View2InsightFormFactor" => ("one of: `Auto` | `Desktop` | `Tablet` | `Phone` | `Paper` (default `Auto`)", "Viewer. Which of the insight's layouts view 2's pages are drawn in (`Auto` chooses by the control's width). Meaningful only when `SplitMode` is `LeftRight` or `TopBottom`."),
         "View2InsightIdentity" => ("a control's name, or empty", "Viewer. The Authentication or AwsCognito control whose user view 2's insight backend sees. Meaningful only when `SplitMode` is `LeftRight` or `TopBottom`."),
         "View2InsightMode" => ("one of: `Interactive` | `ReadOnly` | `Kiosk` (default `Interactive`)", "Viewer. How view 2 lets the user work with the insight: `Interactive`, `ReadOnly` or `Kiosk`. Meaningful only when `SplitMode` is `LeftRight` or `TopBottom`."),
-        "View2InsightSelection" => ("SQL predicates, runtime-only, read-only", "Viewer. View 2's current cross-filter, as SQL predicates. Meaningful only when `SplitMode` is `LeftRight` or `TopBottom`."),
+        "View2InsightSelection" => ("JSON, runtime-only, read-only", "Viewer. View 2's current cross-filter, as the visual and its values. Meaningful only when `SplitMode` is `LeftRight` or `TopBottom`."),
         "View2InsightVersion" => ("integer, runtime-only, read-only", "Viewer. The version of the insight view 2 shows, after `@Live` was resolved. Meaningful only when `SplitMode` is `LeftRight` or `TopBottom`."),
         _ => return None,
     })
@@ -10098,7 +10105,7 @@ fn event_reference(name: &str) -> &'static str {
         "onConversationSelected" => "`SelectConversation(id)` made a past conversation current, carrying its id in `ConversationId`. This is your cue to send that conversation's content back with the Append methods: the control holds none of it",
         "onContentRendered" => "appended content finished LAYING OUT — not merely being accepted",
         "onInsightVisualClick" => "the user clicked a point, bar, slice, tile or cell of an insight's visual — `ClickedVisual`, `ClickedField` and `ClickedValue` say which",
-        "onInsightSelectionChanged" => "the insight's cross-filter changed — a selection made, extended or cleared; `InsightSelection` holds it as SQL predicates",
+        "onInsightSelectionChanged" => "the insight's cross-filter changed — a selection made, extended or cleared; `InsightSelection` holds it as the visual and its values",
         "onInsightFilterChanged" => "the insight's filters changed — `InsightSetFilter`, `InsightClearFilters` or the filter bar; `InsightFilters` holds them",
         "onInsightAsked" => "a question asked in the insight's ask bar was answered",
         "onInsightVersionChanged" => "`InsightRefresh()` found another version live and opened it; `InsightVersion` holds its number",
@@ -10586,7 +10593,7 @@ pub fn control_method_docs(name: &str) -> Vec<(&'static str, &'static str)> {
             ),
             (
                 "InsightSetFilter(field: String, value: String)",
-                "Insight. Filter the insight on `field = value`, as a slicer of the filter bar does: it replaces any filter already on that field and applies to every visual whose query has the field. The predicate is built from the name and the value, never pasted into SQL. `InsightFilters` holds the result; `onInsightFilterChanged` follows.",
+                "Insight. Filter the insight on `field = value`, as a slicer of the filter bar does: it replaces any filter already on that field and applies to every visual whose query has the field. The field and the value travel as values, never SQL: the Backend builds the predicate. An empty value removes the field's filter. `InsightFilters` holds the result; `onInsightFilterChanged` follows.",
             ),
             (
                 "InsightClearFilters()",

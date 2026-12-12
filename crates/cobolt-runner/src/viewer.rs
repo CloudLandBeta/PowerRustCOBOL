@@ -56,6 +56,10 @@ impl ViewerPort for Viewers {
         self.with(inst, v, false, |state, side| viewer_door::input(state, side, prop, value))
     }
 
+    fn opened(&mut self, inst: u32, v: &mut dyn ViewerAccess) {
+        self.with(inst, v, true, |_, side| viewer_door::designed(side));
+    }
+
     fn release(&mut self, inst: u32) {
         self.kept.retain(|(i, _), _| *i != inst);
     }

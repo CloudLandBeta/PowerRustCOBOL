@@ -804,6 +804,21 @@ pub fn open_source(side: &mut dyn ViewerSide, source: &str) -> bool {
     }
 }
 
+/// The form opened with this Viewer as designed (spec 117 T40): an `insight:` source opens the
+/// version the reference names, as a handler writing it would (verified, its version and pages
+/// reported, `onLoaded` or `onError` raised). Without this a running form would show the draft's
+/// summary of a designed insight, and no host could start its player. A document source is left
+/// to the host, which draws it (spec 058). Shared by the interpreter and the runner.
+pub fn designed(side: &mut dyn ViewerSide) {
+    if !side.get("_LoadedSource").trim().is_empty() {
+        return;
+    }
+    let source = [side.get("Source"), side.get("View1Source")].into_iter().find(|s| !s.trim().is_empty()).unwrap_or_default();
+    if cobolt_forms::viewer_insight::is_insight_source(source.trim()) {
+        written(side, "Source", source.trim());
+    }
+}
+
 /// Whether writing `prop` starts a load: either spelling of the source.
 pub fn is_source(prop: &str) -> bool {
     prop.eq_ignore_ascii_case("Source") || prop.eq_ignore_ascii_case("View1Source")

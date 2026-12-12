@@ -99,6 +99,13 @@ pub fn set_default_transport_factory(f: impl Fn() -> Option<Box<dyn Transport>> 
     DEFAULT_TRANSPORT.set(Box::new(f)).is_ok()
 }
 
+/// A transport from the process-wide factory, for a host that calls the backend itself rather
+/// than through an interpreter: the insight page's data requests (spec 117 T40). `None` when no
+/// backend is configured.
+pub fn default_transport() -> Option<Box<dyn Transport>> {
+    DEFAULT_TRANSPORT.get().and_then(|f| f())
+}
+
 /// Where the application's MAIN form hears of the backend's version and warnings (WASM-014 T9), for every
 /// interpreter of the process: the root form's, the child forms', the compiled binary's. Registered once by the
 /// host that runs the main form; the events are `onBackendVersion` and `onBackendWarning`.

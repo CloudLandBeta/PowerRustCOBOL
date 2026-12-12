@@ -22,7 +22,9 @@
 //! | [`service`] | what INSIGHT-SERVICE runs: the check against the frozen query, then the row and column policies | T12 |
 //! | [`validate`] | the checks of Open, Check and Publish, with the path of each problem | T11 |
 //! | [`contrast`] | theme colors and automatic contrast | T23 |
+//! | [`bundle`] | a published version's bundle, verified and read into memory for a host that runs it | T40 |
 
+pub mod bundle;
 pub mod contrast;
 pub mod cross;
 pub mod exec;

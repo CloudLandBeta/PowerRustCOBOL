@@ -154,6 +154,11 @@ pub fn index_js() -> String {
 //   globalThis.prInsightHost = { call(frame) }  // frame: a remote-call frame's JSON text;
 //                                                // answers a Promise of the RETURNING group's JSON text
 //
+// A host may also offer `note(o)`, which the page tells when it is ready, which page it shows and
+// what is selected (a desktop form's InsightSelection and its events), and may call
+// `globalThis.prInsightSetSlicers(json)` with the application's slicers (a form's InsightFilters:
+// field names and values, never SQL).
+//
 // (the desktop web view injects it; a deployed page's player provides it). Without one the page is
 // laid out and says where to open it.
 
@@ -172,6 +177,8 @@ const DURATION_MS = 600;
 
 const state = {
   page: '',
+  appSlicers: [], // the application's slicers (prInsightSetSlicers), on every page
+  selection: 'null', // the last selection told to the host, as JSON
   version: 'draft',
   answers: new Map(), // visual id → its last answer
   running: new Map(), // visual id → its animation's token
@@ -293,13 +300,31 @@ async function ask(request) {
   }
 }
 
+const note = (o) => {
+  if (host && typeof host.note === 'function') host.note(o);
+};
+
 async function show(page) {
   state.page = page;
+  const number = [...tabs.querySelectorAll('button')].findIndex((b) => b.dataset.page === page) + 1;
+  note({ note: 'page', page, number: Math.max(1, number) });
+  if (state.selection !== 'null') {
+    state.selection = 'null';
+    note({ note: 'selection', selection: null });
+  }
   state.answers.clear();
   state.running.clear();
   renderChips([]);
   for (const b of tabs.querySelectorAll('button')) b.setAttribute('aria-current', b.dataset.page === page ? 'page' : 'false');
   layout();
+  // The application's slicers hold on every page: set before the page asks, so its first requests carry them.
+  for (const s of state.appSlicers) {
+    try {
+      renderChips(call('slice', { page, version: state.version, field: s.field, values: s.values }).chips);
+    } catch {
+      // A field no query of this page has: the slicer waits for a page that has it.
+    }
+  }
   if (!host || typeof host.call !== 'function') {
     notice.textContent = 'This insight reaches its data through the application that shows it: open it there.';
     notice.hidden = false;
@@ -346,6 +371,11 @@ function gesture(kind, arg) {
   }
   renderChips(out.chips);
   toast(out.toast);
+  const selection = JSON.stringify(out.selection ?? null);
+  if (selection !== state.selection) {
+    state.selection = selection;
+    note({ note: 'selection', selection: out.selection ?? null });
+  }
   const asked = new Set(out.requests.map((r) => r.visual));
   // The others keep their data; their highlight may have changed (the selecting visual, the one before).
   for (const [visual, answer] of state.answers) if (!asked.has(visual)) draw(visual, answer, 1, null);
@@ -387,6 +417,27 @@ addEventListener('pointerup', (e) => {
   gesture('brush', { visual: b.visual, from: nearest(b.x), to: nearest(e.clientX), answer });
 });
 
+// The application's slicers (a form's InsightFilters), applied as the filter bar's: each field set
+// to its values, and the fields it set before and no longer names cleared.
+globalThis.prInsightSetSlicers = (json) => {
+  let wanted = [];
+  try {
+    wanted = json ? JSON.parse(json).slicers || [] : [];
+  } catch {
+    return;
+  }
+  wanted = wanted.map((s) => ({ field: String(s.field), values: (s.values || []).map(String) }));
+  const fields = new Set(wanted.map((s) => s.field));
+  for (const s of state.appSlicers) if (!fields.has(s.field)) gesture('clear', { what: s.field });
+  state.appSlicers = wanted;
+  if (state.page) for (const s of wanted) gesture('slice', s);
+};
+
+// The application moved the page (a desktop form's InsightGoToPage or Page).
+globalThis.prInsightShowPage = (id) => {
+  if (id && id !== state.page && [...tabs.querySelectorAll('button')].some((b) => b.dataset.page === id)) show(id);
+};
+
 // ── start ─────────────────────────────────────────────────────────────────────
 
 let resizeTimer = 0;
@@ -415,6 +466,7 @@ async function start() {
     }
     tabs.hidden = false;
   }
+  note({ note: 'ready' });
   await show(summary.pages[0].id);
 }
 

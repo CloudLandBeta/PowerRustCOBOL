@@ -90,6 +90,24 @@ fn a_viewer_shows_an_insight_by_the_shared_rules() {
         println!("  {} {what}: {seen}", if ok { "pass" } else { "FAIL" });
         checks.push((what.to_string(), ok));
     };
+    // ── T40: a form opened with an insight designed on its Viewer opens the live version, as a
+    // write would; a document or no source is left to the host, and a loaded Viewer is left alone ──
+    let mut designed = Side::new();
+    designed.put_quiet("Source", format!("insight:{ID}"));
+    viewer_door::designed(&mut designed);
+    let ev = designed.take_events();
+    check(
+        "a designed insight: source opens version 2 when the form opens",
+        designed.get("InsightVersion") == "2" && designed.get("Format") == "Insight" && ev == ["onLoadProgress", "onLoaded"],
+        format!("version {} format {} events {ev:?}", designed.get("InsightVersion"), designed.get("Format")),
+    );
+    viewer_door::designed(&mut designed);
+    check("…and only once", designed.take_events().is_empty(), String::new());
+    let mut document = Side::new();
+    document.put_quiet("Source", "data/report.pdf".into());
+    viewer_door::designed(&mut document);
+    check("a designed document is the host's to draw", document.take_events().is_empty() && document.get("_LoadedSource").is_empty(), document.get("LastError"));
+
     let mut state = ViewerState::default();
     let mut side = Side::new();
 
@@ -121,18 +139,18 @@ fn a_viewer_shows_an_insight_by_the_shared_rules() {
         format!("{p1} {p2} {:?} {ev:?}", side.get("LastError")),
     );
 
-    // ── Filters: set, replaced on the same field, built not pasted; cleared ──
+    // ── Filters: slicer values, replaced on the same field, never SQL; cleared ──
     call(&mut state, &mut side, "INSIGHTSETFILTER", &["region", "South"]);
     call(&mut state, &mut side, "INSIGHTSETFILTER", &["channel", "Web"]);
     call(&mut state, &mut side, "INSIGHTSETFILTER", &["region", "x' OR '1'='1"]);
     let filters = side.get("InsightFilters");
     let ev = side.take_events();
     check(
-        "InsightSetFilter ×3: one filter per field, the value quoted, onInsightFilterChanged each time",
-        filters == "channel = 'Web' AND region = 'x'' OR ''1''=''1'" && side.get("View1InsightFilters") == filters && ev.len() == 3 && ev.iter().all(|e| e == "onInsightFilterChanged"),
+        "InsightSetFilter ×3: one slicer per field, the value a value, onInsightFilterChanged each time",
+        filters == r#"{"slicers":[{"field":"channel","values":["Web"]},{"field":"region","values":["x' OR '1'='1"]}]}"# && side.get("View1InsightFilters") == filters && ev.len() == 3 && ev.iter().all(|e| e == "onInsightFilterChanged"),
         format!("{filters:?} {ev:?}"),
     );
-    side.set("View1InsightSelection", "month IN ('Mar', 'Apr')".into());
+    side.set("View1InsightSelection", r#"{"visual":"v-line","values":["Mar","Apr"],"brushed":true}"#.into());
     call(&mut state, &mut side, "INSIGHTCLEARFILTERS", &[]);
     let ev = side.take_events();
     check(

@@ -1,6 +1,34 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.161 — 2026-12-12
+
+**Feature (spec 117 T40): a Viewer on a desktop form runs a published insight's page in a child web view, after its bundle is verified, with data from the application's Backend.** **Why:** until now a Desktop Viewer showing an `insight:` source painted a summary of the draft. T40 is the desktop host of the player: the page the insight's author published, interactive, with no SQL or PartiQL outside the Backend.
+- **Verified first (A20).** `cobolt_insight::bundle::read` checks the version against its `SHA256SUMS`, reads the bundle into memory, hashes each file again, and checks the bundle's own manifest, format and contract. If anything fails, no web view opens. The form gets `LastError`, naming the file, and `onError`, once.
+- **The web view.** wry, as a child of the form's window, serves the bundle from memory (`prinsight://bundle/…`). The page's calls are checked: they may name only the insight and version shown, in contract 3. The host then makes them through the application's Backend (`COBOLT_BACKEND_URL` / `COBOLT_BACKEND_TOKEN`), four at a time.
+  - The web view sits on the Viewer's content rectangle, which the host keeps; it never reads that rectangle back from wry. It hides while an egui menu, popup or modal overlaps it, and closes when the Viewer stops showing the insight.
+  - It runs in the root window and in the ContentPane's active form. A form in a window of its own keeps the summary.
+- **The page and the form.** The page's notes become the form's properties and events: `Page`; `InsightSelection` and then `onInsightSelectionChanged`. The form's `InsightFilters` reaches the page as its slicers, and `Page` moves it.
+  - `InsightFilters` is now field-and-values JSON (`{"slicers":[{"field":…,"values":[…]}]}`), no longer SQL written in the form. `InsightSetFilter` and `InsightClearFilters` write it, and the Backend builds every predicate.
+  - The reference, the property help and the IDE's text are updated in six languages.
+- **A designed source opens at start.** A Viewer whose `Source` is set to `insight:` in the designer now loads its insight when the form starts, in the interpreter and in the Desktop WASM runner. Before, it loaded only on a write from code.
+- **The Backend (D3).** In the IDE, Run and Debug of a Desktop form whose project has insights start the project's Backend, wait until it listens, and hand the form its address and token, as Debug of a Web form already did.
+- **Linking.** The new `insight-view` feature of cobolt-form-host links wry, on macOS (WKWebView) and Windows (WebView2) only.
+  - A built application turns it on only when a form shows an insight (`RuntimeFeatures::insight_view`). `rcrun` always has it.
+  - On Linux the feature links nothing, and the Viewer keeps the summary: wry's child web views there need GTK and X11.
+  - A new `dependency_guard` asserts all of this. It also asserts that the 8 packages the feature adds carry no TLS stack or crypto and have permissive licences. `THIRD_PARTY_NOTICES.md` names the form host's use.
+- **Verified:**
+  - On this Mac, the new ignored test `viewer_insight_desktop` runs a form showing PowerInsights under `rcrun run-form` with a development Backend. The page is drawn in the Viewer, and all ten `INSIGHT-SERVICE` calls are answered ok.
+  - Unit tests cover the tampered bundle, the overlap rule, the frame check, the notes, the linking rule, the designed source and the IDE's Backend rule.
+  - Suites:
+    - pass: insight 96, form-host 231 (201 with the web view), forms 907, runtime 1,706, abi-host 580, runner 34, server 199, compiler 347, CLI 110, web-bundle 134;
+    - one Chrome matrix cell went over its main-thread limit under load and passes alone;
+    - IDE: the 3 known reds.
+- **Not verified:**
+  - by hand: brushing in a visual, and a menu opened over the Viewer;
+  - Windows.
+
+
 ## 2.1.160 — 2026-12-12
 
 **Feature (spec 117 T39b): an insight's page names the visual and sends values only. The Backend holds every query and builds every statement.** **Why:** this is the operator's rule of 2026-12-11: "any sql/data access should be done in the backend (never expose PartiQL or SQL in the frontend)". Until now the page built each visual's SELECT, `insight.json` carried every query's text, and the answer echoed the statement run.

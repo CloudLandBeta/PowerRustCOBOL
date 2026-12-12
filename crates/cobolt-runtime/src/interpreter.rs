@@ -4202,6 +4202,16 @@ impl Interpreter {
                 }
             }
         }
+        // Spec 117 T40: a Viewer designed with an `insight:` source opens its published version now,
+        // as a handler's write would open it.
+        let viewers: Vec<String> = self.control_tree.iter().map(|(id, _)| id.clone()).filter(|id| self.is_viewer(id)).collect();
+        if !self.viewer_loading {
+            for id in viewers {
+                self.viewer_loading = true;
+                crate::viewer_door::designed(&mut ViewerOn { interp: self, obj: &id });
+                self.viewer_loading = false;
+            }
+        }
         if !own_form_props.is_empty() {
             if let Some(tx) = &self.form_host_tx {
                 let _ = tx.send(crate::form_host::FormRequest::PublishFormProps {

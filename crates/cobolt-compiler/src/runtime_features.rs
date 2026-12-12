@@ -150,6 +150,12 @@ pub struct RuntimeFeatures {
     /// heaviest part of the runtime, so only a form that holds one of the seven links it. It is
     /// never part of [`Self::shared_platform`]'s fixed set.
     pub graphics: bool,
+    /// Spec 117 T40 - a Viewer that shows an insight runs its page in a child web view (wry and the
+    /// system web engine). Not a feature of the runtime but of `cobolt-form-host` (`insight-view`),
+    /// so it is not in [`Self::as_toml_features`]. On for a form whose Viewer has an `insight:`
+    /// source, designed or set by its code; never in [`Self::all`] or [`Self::shared_platform`]'s
+    /// fixed set.
+    pub insight_view: bool,
 }
 
 /// The seven graphics controls and objects (WASM-018 R1), as the form file names them.
@@ -179,6 +185,9 @@ impl RuntimeFeatures {
             audio: true,
             remote: true,
             graphics: true,
+            // Read from the forms, which a build always reads; a program it cannot read shows no
+            // insight of its own, and the web engine is a system library on Linux.
+            insight_view: false,
         }
     }
 
@@ -198,6 +207,7 @@ impl RuntimeFeatures {
             audio: self.audio || other.audio,
             remote: self.remote || other.remote,
             graphics: self.graphics || other.graphics,
+            insight_view: self.insight_view || other.insight_view,
         }
     }
 
@@ -294,6 +304,12 @@ impl RuntimeFeatures {
 pub fn scan_forms<'a>(forms: impl IntoIterator<Item = &'a cobolt_forms::Form>) -> RuntimeFeatures {
     let mut found = RuntimeFeatures::default();
     for form in forms {
+        // Spec 117 T40: a Viewer whose code sets an `insight:` source (`SET VWR-1::Source TO
+        // "insight:sales"`) shows an insight as one designed with it does.
+        let has_viewer = flatten(&form.controls).iter().any(|c| c.control_type == cobolt_forms::ControlType::Viewer);
+        if has_viewer && form_code_names_an_insight(form) {
+            found.insight_view = true;
+        }
         // Any form → HTTP. See above.
         found.http = true;
         for ctrl in flatten(&form.controls) {
@@ -312,6 +328,12 @@ pub fn scan_forms<'a>(forms: impl IntoIterator<Item = &'a cobolt_forms::Form>) -
             if ctrl.control_type == cobolt_forms::ControlType::Viewer {
                 found.pdf = true;
                 found.office = true;
+                let designed = ["Source", "View1Source", "View2Source"]
+                    .iter()
+                    .any(|p| ctrl.get_prop(p).is_some_and(|v| cobolt_forms::viewer_insight::is_insight_source(v.as_str().trim())));
+                if designed {
+                    found.insight_view = true;
+                }
             }
             if ctrl.control_type.as_str().starts_with("Aws") {
                 found.aws = true;
@@ -322,6 +344,16 @@ pub fn scan_forms<'a>(forms: impl IntoIterator<Item = &'a cobolt_forms::Form>) -
         }
     }
     found
+}
+
+/// Whether any code of `form` (its controls' and its own event handlers, its procedures, its
+/// WORKING-STORAGE) holds an `insight:` source.
+fn form_code_names_an_insight(form: &cobolt_forms::Form) -> bool {
+    let names = |code: &str| code.to_ascii_lowercase().contains("\"insight:") || code.to_ascii_lowercase().contains("'insight:");
+    names(&form.user_ws_source)
+        || form.user_procedures.iter().any(|p| names(&p.code))
+        || form.form_events.iter().any(|e| names(&e.code))
+        || flatten(&form.controls).iter().any(|c| c.events.iter().any(|e| names(&e.code)))
 }
 
 /// What a backend program's declared control needs (WASM-005 T11): the
@@ -452,6 +484,7 @@ fn scan_rust(source: &str) -> RuntimeFeatures {
         audio: source.contains("audio_runtime"),
         remote: source.contains("cobolt_server"),
         graphics: source.contains("cobolt_graphics"),
+        insight_view: false,
     }
 }
 
@@ -780,6 +813,33 @@ mod tests {
         assert!(f.office, "…and opens Office files as their text");
         let plain = form_with(cobolt_forms::ControlType::Button);
         assert!(!scan_forms([&plain]).pdf, "no Viewer, no PDF writer");
+    }
+
+    /// Spec 117 T40: a Viewer showing an insight, designed or set by its code, links the insight
+    /// web view in the form host, and only there; any other Viewer does not.
+    #[test]
+    fn a_viewer_showing_an_insight_links_the_web_view_and_no_other_does() {
+        let plain = form_with(cobolt_forms::ControlType::Viewer);
+        assert!(!scan_forms([&plain]).insight_view, "a document Viewer links no web engine");
+        let mut designed = form_with(cobolt_forms::ControlType::Viewer);
+        designed.controls[0].set_prop("Source", "insight:sales#regions");
+        assert!(scan_forms([&designed]).insight_view);
+        let mut coded = form_with(cobolt_forms::ControlType::Viewer);
+        coded.controls[0].events.push(cobolt_forms::model::EventBinding { event: "onClick".into(), paragraph: "C-1--ONCLICK".into(), code: "SET C-1::Source TO \"insight:sales\"".into() });
+        assert!(scan_forms([&coded]).insight_view, "set by its code");
+        let mut no_viewer = form_with(cobolt_forms::ControlType::Button);
+        no_viewer.controls[0].events.push(cobolt_forms::model::EventBinding { event: "onClick".into(), paragraph: "C-1--ONCLICK".into(), code: "DISPLAY \"insight:sales\"".into() });
+        assert!(!scan_forms([&no_viewer]).insight_view, "no Viewer, nothing to show it in");
+        assert!(!RuntimeFeatures::all().insight_view);
+
+        let dir = std::path::Path::new("/crates");
+        let block = crate::base_dependency_block(dir, true, scan_forms([&designed]));
+        let host = block.lines().find(|l| l.starts_with("cobolt-form-host")).unwrap();
+        let runtime = block.lines().find(|l| l.starts_with("cobolt-runtime")).unwrap();
+        assert!(host.contains("\"insight-view\""), "{host}");
+        assert!(!runtime.contains("insight-view"), "not a feature of the runtime: {runtime}");
+        let none = crate::base_dependency_block(dir, true, scan_forms([&plain]));
+        assert!(!none.contains("insight-view"));
     }
 
     /// A WebSearch control rides the same client.

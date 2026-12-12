@@ -204,7 +204,7 @@ fn run_binary(p: &Project, exe: &Path, script: &Value) -> String {
 
 /// Version 2, page 2, `Insight`, the filter, and the two events in order.
 fn judge(host: &str, got: &[String]) -> bool {
-    let want = ["2", "2", "Insight", "region = 'South'", "loaded\nfilter changed"];
+    let want = ["2", "2", "Insight", r#"{"slicers":[{"field":"region","values":["South"]}]}"#, "loaded\nfilter changed"];
     let ok = got.iter().map(String::as_str).eq(want.iter().copied());
     println!("    {host:<40} {:<70} {}", got.join(" | ").replace('\n', " / "), if ok { "pass" } else { "DIFFERS" });
     ok

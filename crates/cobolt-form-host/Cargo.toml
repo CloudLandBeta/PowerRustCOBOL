@@ -31,6 +31,12 @@ aws = ["cobolt-runtime/aws"]
 images = ["cobolt-runtime/images"]
 audio = ["cobolt-runtime/audio"]
 graphics = ["cobolt-runtime/graphics"]
+# Spec 117 T40: a Viewer showing an insight runs its page in a child web view (wry over the
+# system engine: WKWebView on macOS, WebView2 on Windows). Off by default; `rcrun` and a built
+# application whose form shows an insight turn it on. On Linux the feature links nothing and the
+# Viewer keeps the page's summary until a Runner proves WebKitGTK as a child of an eframe window
+# (`build.rs` sets `insight_web_view` where the web view is built).
+insight-view = ["dep:wry"]
 
 [dependencies]
 cobolt-ast     = { path = "../cobolt-ast" }
@@ -41,6 +47,8 @@ cobolt-media   = { path = "../cobolt-media" }
 # WASM-005 R13: a web form's bound grid is seeded with the endpoints the Build
 # generated for it, named as `cobolt_wire::controls::endpoint_name` names them.
 cobolt-wire    = { path = "../cobolt-wire" }
+# Spec 117 T40: a published insight's bundle, verified before its page runs (A20).
+cobolt-insight = { path = "../cobolt-insight" }
 
 # The `@DBG` debug link (debug_link.rs) is a JSON line protocol. Its types
 # are `cobolt_runtime::debugger`'s, so only the codec is needed here.
@@ -56,6 +64,11 @@ image       = { version = "0.25", default-features = false, features = ["png", "
 # "tried to handle event while another event is currently being handled".
 rfd      = "0.14"
 pollster = "0.3"
+
+# Spec 117 T40: the insight web view, on the systems where it is built (see `insight-view`). The
+# same wry line as cobolt-web-preview's helper (T1 measured it as a child of an eframe window).
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+wry = { version = "0.57", default-features = false, features = ["os-webview"], optional = true }
 
 [dev-dependencies]
 pretty_assertions = { workspace = true }

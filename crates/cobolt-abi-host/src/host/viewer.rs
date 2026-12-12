@@ -51,6 +51,9 @@ pub trait ViewerPort {
     fn input(&mut self, inst: u32, v: &mut dyn ViewerAccess, prop: &str, value: &str) -> bool;
     /// The instance `inst` ended: what its Viewers kept goes.
     fn release(&mut self, inst: u32);
+    /// The instance `inst` was made with the Viewer `v` as designed (spec 117 T40): a designed
+    /// `insight:` source opens now, as a program's write would open it.
+    fn opened(&mut self, _inst: u32, _v: &mut dyn ViewerAccess) {}
 }
 
 /// A Viewer of a form the host holds.
@@ -84,6 +87,14 @@ impl ViewerAccess for On<'_> {
 }
 
 impl Host {
+    /// Spec 117 T40: tell the port about each Viewer of the instance `inst` just made.
+    pub(super) fn viewers_opened(&mut self, inst: u32) {
+        let count = self.trees.get(&inst).map(|t| t.ctls.len()).unwrap_or(0);
+        for idx in 0..count {
+            self.with_viewer(inst, idx, |port, on| port.opened(inst, on));
+        }
+    }
+
     /// Run `f` with the port on the Viewer `idx` of instance `inst`: `None` when there is no port, or
     /// the control is not a Viewer.
     fn with_viewer<R>(&mut self, inst: u32, idx: usize, f: impl FnOnce(&mut dyn ViewerPort, &mut On<'_>) -> R) -> Option<R> {

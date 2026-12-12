@@ -449,84 +449,43 @@ fn pin_words(pin: InsightPin) -> String {
     }
 }
 
-/// The predicates of an `InsightFilters` text, split at each `AND` that is not inside a quoted
-/// value or name.
-pub fn split_filters(filters: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    let mut quote: Option<char> = None;
-    let chars: Vec<char> = filters.chars().collect();
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        match quote {
-            Some(q) if c == q => quote = None,
-            Some(_) => {}
-            None if c == '\'' || c == '"' => quote = Some(c),
-            None => {
-                let starts_word = i == 0 || chars[i - 1].is_whitespace();
-                let is_and = chars.len() > i + 3
-                    && chars[i..i + 3].iter().zip("and".chars()).all(|(a, b)| a.to_ascii_lowercase() == b)
-                    && chars[i + 3].is_whitespace();
-                if starts_word && is_and {
-                    out.push(cur.trim().to_string());
-                    cur.clear();
-                    i += 4;
-                    continue;
-                }
-            }
-        }
-        cur.push(c);
-        i += 1;
+/// The form's filters, read from an `InsightFilters` text: slicers, as a page sends them
+/// (`{"slicers":[{"field":"region","values":["South"]}]}`), or none when empty. No SQL: a form
+/// names fields and values, and the Backend builds the statement (operator rule 2026-12-11).
+pub fn read_filters(text: &str) -> Result<Vec<cobolt_insight::cross::SlicerValues>, String> {
+    let f = cobolt_insight::cross::FilterValues::from_json(text)
+        .map_err(|e| format!("InsightFilters is not a list of slicers ({e}); write {{\"slicers\":[{{\"field\":\"region\",\"values\":[\"South\"]}}]}}, or use InsightSetFilter"))?;
+    if !f.selections.is_empty() {
+        return Err("InsightFilters holds slicers only: a selection is made on the page, and InsightSelection reports it".into());
     }
-    out.push(cur.trim().to_string());
-    out.retain(|p| !p.is_empty());
-    out
+    Ok(f.slicers)
 }
 
-/// The column a predicate is on: its first name, unquoted (`region` for `region = 'South'`).
-fn predicate_field(predicate: &str) -> String {
-    let p = predicate.trim();
-    if let Some(rest) = p.strip_prefix('"') {
-        let mut name = String::new();
-        let mut chars = rest.chars().peekable();
-        while let Some(c) = chars.next() {
-            if c == '"' {
-                if chars.peek() == Some(&'"') {
-                    name.push('"');
-                    chars.next();
-                    continue;
-                }
-                break;
-            }
-            name.push(c);
-        }
-        return name;
+/// `slicers` as `InsightFilters` holds them: empty for none.
+pub fn filters_text(slicers: Vec<cobolt_insight::cross::SlicerValues>) -> String {
+    if slicers.is_empty() {
+        String::new()
+    } else {
+        cobolt_insight::cross::FilterValues { slicers, selections: Vec::new() }.to_json()
     }
-    p.split(|c: char| c.is_whitespace() || "=<>!(".contains(c)).next().unwrap_or("").to_string()
 }
 
-/// `InsightSetFilter(field, value)`: the filters `filters` with `field = value` in place of any
-/// filter already on `field`, as a slicer replaces its value. The predicate is built from the
-/// name and the value, never by pasting them into SQL: the name is quoted when it is not a plain
-/// word, and the value is a number when it reads as one, otherwise a quoted text.
+/// `InsightSetFilter(field, value)`: the filters `filters` with the slicer `field = value` in place
+/// of any slicer already on `field` (whatever its case), as a slicer of the filter bar replaces its
+/// value. An empty value removes the field's slicer. The field and the value are values, never SQL:
+/// the Backend reads them as a slicer and builds the predicate itself.
 pub fn set_filter(filters: &str, field: &str, value: &str) -> Result<String, String> {
-    use cobolt_insight::sql::{ColumnRef, Literal, Predicate};
     let field = field.trim();
     if field.is_empty() {
         return Err("InsightSetFilter names a field: InsightSetFilter(field, value)".into());
     }
+    let mut slicers = read_filters(filters)?;
+    slicers.retain(|s| !s.field.eq_ignore_ascii_case(field));
     let value = value.trim();
-    let number = !value.is_empty()
-        && value.strip_prefix('-').unwrap_or(value).chars().all(|c| c.is_ascii_digit() || c == '.')
-        && value.matches('.').count() <= 1
-        && value.strip_prefix('-').unwrap_or(value).starts_with(|c: char| c.is_ascii_digit());
-    let literal = if number { Literal::Number(value.to_string()) } else { Literal::Text(value.to_string()) };
-    let predicate = Predicate::Eq(ColumnRef { qualifier: None, name: field.to_string() }, literal).to_string();
-    let mut kept: Vec<String> =
-        split_filters(filters).into_iter().filter(|p| !predicate_field(p).eq_ignore_ascii_case(field)).collect();
-    kept.push(predicate);
-    Ok(kept.join(" AND "))
+    if !value.is_empty() {
+        slicers.push(cobolt_insight::cross::SlicerValues { field: field.to_string(), values: vec![value.to_string()] });
+    }
+    Ok(filters_text(slicers))
 }
 
 /// `LastError` for `InsightAsk` in this version.
@@ -637,29 +596,29 @@ mod tests {
     }
 
     #[test]
-    fn a_filter_replaces_the_one_on_its_field_and_is_built_not_pasted() {
+    fn a_filter_replaces_the_one_on_its_field_and_is_a_value_not_sql() {
         let f = set_filter("", "region", "South").unwrap();
-        assert_eq!(f, "region = 'South'");
+        assert_eq!(f, r#"{"slicers":[{"field":"region","values":["South"]}]}"#);
         let f = set_filter(&f, "channel", "Web").unwrap();
-        assert_eq!(f, "region = 'South' AND channel = 'Web'");
+        assert_eq!(f, r#"{"slicers":[{"field":"region","values":["South"]},{"field":"channel","values":["Web"]}]}"#);
         // A slicer has one value: setting the field again replaces it, whatever its case.
         let f = set_filter(&f, "REGION", "North").unwrap();
-        assert_eq!(f, "channel = 'Web' AND REGION = 'North'");
-        // A number reads as one; a quote in a value stays inside the literal; a name that is not a
-        // plain word is quoted, so nothing the program passes becomes SQL of its own.
-        assert_eq!(set_filter("", "year", "2026").unwrap(), "year = 2026");
+        assert_eq!(f, r#"{"slicers":[{"field":"channel","values":["Web"]},{"field":"REGION","values":["North"]}]}"#);
+        // An empty value removes the field's slicer; the last one gone leaves no filters.
+        let f = set_filter(&f, "region", "").unwrap();
+        assert_eq!(f, r#"{"slicers":[{"field":"channel","values":["Web"]}]}"#);
+        assert_eq!(set_filter(&f, "channel", " ").unwrap(), "");
+        // A value is a value: nothing a program passes becomes SQL, here or in the Backend.
         let hostile = set_filter("", "region", "x' OR '1'='1").unwrap();
-        println!("hostile value  → {hostile}");
-        assert_eq!(hostile, "region = 'x'' OR ''1''=''1'");
-        let hostile = set_filter("", "region = 1 OR 1", "a").unwrap();
-        println!("hostile field  → {hostile}");
-        assert_eq!(hostile, "\"region = 1 OR 1\" = 'a'");
+        assert_eq!(read_filters(&hostile).unwrap()[0].values, ["x' OR '1'='1"]);
+        assert!(!hostile.contains(" OR '1'='1' "), "{hostile}");
         assert!(set_filter("", "  ", "a").unwrap_err().contains("names a field"));
-        // An AND inside a quoted value does not split it, and the predicate on another field is kept.
-        let f = "note = 'salt AND pepper' AND region = 'South'";
-        assert_eq!(split_filters(f), vec!["note = 'salt AND pepper'", "region = 'South'"]);
-        assert_eq!(set_filter(f, "region", "East").unwrap(), "note = 'salt AND pepper' AND region = 'East'");
-        assert_eq!(split_filters("brand = 'Ândago' and region = 'Sul'"), vec!["brand = 'Ândago'", "region = 'Sul'"]);
+        // What is not slicers is refused with the shape to write: the SQL T39 accepted, a selection.
+        let sql = set_filter("region = 'South'", "channel", "Web").unwrap_err();
+        assert!(sql.starts_with("InsightFilters is not a list of slicers") && sql.contains(r#"{"slicers":"#), "{sql}");
+        let sel = read_filters(r#"{"selections":[{"visual":"v","field":"f","values":["x"]}]}"#).unwrap_err();
+        assert!(sel.contains("slicers only"), "{sel}");
+        assert!(read_filters("").unwrap().is_empty());
     }
 
     #[test]

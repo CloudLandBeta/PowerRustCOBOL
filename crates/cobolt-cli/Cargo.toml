@@ -51,8 +51,11 @@ cobolt-mcp           = { path = "../cobolt-mcp" }
 cobolt-project-tools = { path = "../cobolt-project-tools" }
 
 # Standalone GUI form runner (`rcrun run-form`) — the shared form host, so Run
-# Form in the IDE is exactly what `rcrun build` ships (spec 042).
-cobolt-form-host = { path = "../cobolt-form-host" }
+# Form in the IDE is exactly what `rcrun build` ships (spec 042). Spec 117 T40:
+# with `insight-view`, a Viewer showing an insight runs its page in a child web
+# view (WKWebView, WebView2); on Linux the feature links nothing and the Viewer
+# keeps painting the page's summary until a Runner proves WebKitGTK.
+cobolt-form-host = { path = "../cobolt-form-host", features = ["insight-view"] }
 cobolt-forms = { path = "../cobolt-forms", features = ["render"] }
 cobolt-media = { path = "../cobolt-media" }
 egui         = "0.36"

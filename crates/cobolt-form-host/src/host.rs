@@ -692,6 +692,7 @@ impl FormHost {
             group_fit_started: None,
             group_fit_zoom: 1.0,
             group_fit_pass_zoom: None,
+            insight_views: Default::default(),
             screen_area: cobolt_os_blur::usable_screen_area,
             hooks,
             last_pane_backdrop_rect: None,
@@ -1097,6 +1098,45 @@ impl FormBody {
         if wanted_repaint {
             ctx.request_repaint();
         }
+    }
+
+    /// Spec 117 T40: this form's Viewers showing an insight that loaded, as the insight web views
+    /// need them; `owner` names the form for the effects that come back.
+    pub(crate) fn insight_viewers(&self, ctx: &egui::Context, owner: Option<&str>) -> Vec<crate::insight_view::ViewerFound> {
+        use cobolt_forms::ControlType;
+        self.controls
+            .iter()
+            .filter(|c| c.control_type == ControlType::Viewer)
+            .map(|c| match self.state.keys().find(|k| k.eq_ignore_ascii_case(&c.id)) {
+                Some(k) => cobolt_forms::render::merge_props(c, self.state[k].props.iter()),
+                None => c.clone(),
+            })
+            .filter_map(|c| {
+                let prop = |n: &str| c.get_prop(n).map(|v| v.as_str().trim().to_owned()).unwrap_or_default();
+                let source = prop("_LoadedSource");
+                let version: u32 = prop("InsightVersion").parse().unwrap_or(0);
+                let insight = cobolt_forms::viewer::ViewerFormat::from_str(&prop("Format")) == cobolt_forms::viewer::ViewerFormat::Insight;
+                (insight && version > 0 && cobolt_forms::viewer_insight::is_insight_source(&source)).then(|| crate::insight_view::ViewerFound {
+                    owner: owner.map(str::to_string),
+                    rect: cobolt_forms::paint::viewer_content_rect(ctx, &c.id),
+                    filters: prop("InsightFilters"),
+                    page: prop("Page").parse().unwrap_or(1),
+                    pages: crate::insight_view::page_ids(&prop("_InsightPages")),
+                    ctrl_id: c.id.clone(),
+                    source,
+                    version,
+                })
+            })
+            .collect()
+    }
+
+    /// Write a control's property from the host, as the user changing it would: the host's state
+    /// and the interpreter's both.
+    pub(crate) fn host_write(&mut self, ctrl_id: &str, prop: &str, value: &str) {
+        let key = self.resolve_ctrl_key(ctrl_id);
+        self.state_entry_mut(&key).set(prop, value.to_owned());
+        let _ = self.input_tx.send(StateUpdate::new(ctrl_id, prop, value));
+        self.wake_for_input(ctrl_id);
     }
 
     /// Everything this form's decode threads have finished, by source path.
@@ -4323,6 +4363,8 @@ pub struct FormHost {
     /// controls no longer hold it). `None` for a window host and for a form with
     /// no rail.
     root_rail_id: Option<String>,
+    /// Spec 117 T40: the insight web views of this window (feature `insight-view`).
+    insight_views: crate::insight_view::Views,
 }
 
 impl FormHost {
@@ -6159,6 +6201,7 @@ impl eframe::App for FormHost {
         #[cfg(feature = "graphics")]
         crate::canvas::share_window_device(root_ui.ctx(), frame);
         self.ui_impl(root_ui);
+        self.tick_insight_views(root_ui.ctx(), frame);
     }
 }
 
@@ -6198,6 +6241,34 @@ impl FormHost {
         match self.pane.active_occupant.as_ref().and_then(|k| self.pane.occupants.get(k)) {
             Some(occ) => &occ.body,
             None => &self.root,
+        }
+    }
+
+    /// Spec 117 T40: the insight web views of the forms in this window (the root form and the
+    /// ContentPane's form), after the frame was painted, and what their pages told the forms. A
+    /// child window is a viewport of its own, whose Viewer keeps painting the page's summary.
+    fn tick_insight_views(&mut self, ctx: &egui::Context, window: &eframe::Frame) {
+        let mut found = self.root.insight_viewers(ctx, None);
+        if let Some(k) = self.pane.active_occupant.clone() {
+            if let Some(occ) = self.pane.occupants.get(&k) {
+                found.extend(occ.body.insight_viewers(ctx, Some(&k)));
+            }
+        }
+        if found.is_empty() && self.insight_views.is_empty() {
+            return;
+        }
+        for (owner, effect) in self.insight_views.tick(window, ctx, found) {
+            let body = match owner {
+                None => &mut self.root,
+                Some(k) => match self.pane.occupants.get_mut(&k) {
+                    Some(occ) => &mut occ.body,
+                    None => continue,
+                },
+            };
+            match effect {
+                crate::insight_view::Effect::Write { ctrl_id, prop, value } => body.host_write(&ctrl_id, &prop, &value),
+                crate::insight_view::Effect::Event { ctrl_id, event } => body.send_event(FormEvent::new(&ctrl_id, &event)),
+            }
         }
     }
 

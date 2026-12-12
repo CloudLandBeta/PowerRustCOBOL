@@ -350,6 +350,14 @@ enum BackendForDebug {
     Down,
 }
 
+/// Whether a form run on this machine starts the project's Backend first and waits until it
+/// listens: Debug of a Web or Mobile form (fix 2.0.430), and Run or Debug of a Desktop form whose
+/// project has a Backend for its insights (spec 117 D3: a Viewer showing an insight reads its data
+/// through that Backend, as a page does).
+fn form_run_waits_for_backend(debug: bool, web_backend: bool, insight_backend: bool) -> bool {
+    (debug && web_backend) || insight_backend
+}
+
 fn backend_for_debug(running: bool, said_address: bool, said_token: bool) -> BackendForDebug {
     match (running, said_address && said_token) {
         (false, _) => BackendForDebug::Down,
@@ -1093,9 +1101,10 @@ pub struct CoboltApp {
     backend_inspector: std::sync::Arc<cobolt_project_tools::web::inspector::Inspector>,
     /// The Backend ended with an error: the top-bar button stays red until it is clicked.
     backend_failed: bool,
-    /// A Debug of a Web or Mobile form waiting for the Backend to say its
-    /// address and its token: the form, and until when it waits (fix 2.0.430).
-    debug_waits_for_backend: Option<(PathBuf, Form, std::time::Instant)>,
+    /// A form run waiting for the Backend to say its address and its token:
+    /// the form, until when it waits, and whether it is a Debug (fix 2.0.430;
+    /// spec 117 D3 for a Desktop project's insights).
+    debug_waits_for_backend: Option<(PathBuf, Form, std::time::Instant, bool)>,
 
     // Cross-window pending actions
     /// A file path waiting to be opened in the code editor (set by a designer
@@ -3231,12 +3240,15 @@ impl CoboltApp {
         )
     }
 
-    /// A Debug that waited for the Backend starts nothing, and says so.
+    /// A form run that waited for the Backend starts nothing, and says so.
     fn debug_gives_up_on_backend(&mut self) {
-        if self.debug_waits_for_backend.take().is_some() {
-            self.output.push_status(
-                crate::ui_text::ide("Debug was not started: the Backend is not listening.").to_owned(),
-            );
+        if let Some((_, _, _, debug)) = self.debug_waits_for_backend.take() {
+            let text = if debug {
+                "Debug was not started: the Backend is not listening."
+            } else {
+                "The form was not started: the Backend is not listening."
+            };
+            self.output.push_status(crate::ui_text::ide(text).to_owned());
         }
     }
 
@@ -3311,8 +3323,8 @@ impl CoboltApp {
         if let Some(deadline) = self.debug_waits_for_backend.as_ref().map(|wait| wait.2) {
             match self.backend_state_for_debug() {
                 BackendForDebug::Ready => {
-                    if let Some((form_path, form, _)) = self.debug_waits_for_backend.take() {
-                        self.spawn_form_run(form_path, form, true);
+                    if let Some((form_path, form, _, debug)) = self.debug_waits_for_backend.take() {
+                        self.spawn_form_run(form_path, form, debug);
                     }
                 }
                 BackendForDebug::ComingUp if std::time::Instant::now() < deadline => {}
@@ -4020,20 +4032,26 @@ impl CoboltApp {
     /// open in a designer or not — spec 037 R5).
     fn spawn_form_run(&mut self, form_path: PathBuf, form: Form, debug: bool) {
         // Debug of a Web or Mobile form whose project has a Backend starts the
-        // Backend first, as Run does (fix 2.0.430). The form's process is told
-        // the Backend's address and token when it starts, so it waits until
-        // the Backend has said both; `poll_backend` then comes back here.
-        if debug && self.backend_project_dir().is_some() {
+        // Backend first, as Run does (fix 2.0.430), and so do Run and Debug of
+        // a Desktop form whose project's Backend serves its insights (spec 117
+        // D3). The form's process is told the Backend's address and token when
+        // it starts, so it waits until the Backend has said both;
+        // `poll_backend` then comes back here.
+        let web_backend = self.backend_project_dir().is_some();
+        let insight_backend = !self.is_web_project() && self.insight_backend_dir().is_some();
+        if form_run_waits_for_backend(debug, web_backend, insight_backend) {
             if self.backend_state_for_debug() == BackendForDebug::Down {
                 self.start_backend();
             }
             if self.backend_state_for_debug() == BackendForDebug::ComingUp {
                 let wait = crate::panels::web_preview::BACKEND_WAIT;
-                self.output.push_status(crate::ui_text::idef(
-                    "Waiting for the project's Backend: Debug begins when it listens (at most {} s).",
-                    &[&wait.as_secs()],
-                ));
-                self.debug_waits_for_backend = Some((form_path, form, std::time::Instant::now() + wait));
+                let text = if debug {
+                    "Waiting for the project's Backend: Debug begins when it listens (at most {} s)."
+                } else {
+                    "Waiting for the project's Backend: the form starts when it listens (at most {} s)."
+                };
+                self.output.push_status(crate::ui_text::idef(text, &[&wait.as_secs()]));
+                self.debug_waits_for_backend = Some((form_path, form, std::time::Instant::now() + wait, debug));
                 return;
             }
             // Still down: it could not be started, which `start_backend` said.
@@ -4213,9 +4231,10 @@ impl CoboltApp {
         let mut secrets: Vec<(String, String)> = self.credential_env(&form);
         // A Web or Mobile form run on this machine calls its Backend as the
         // page does: it is told where the Backend the IDE runs listens, and
-        // the token of that run. With no Backend up the form still runs, and
-        // the developer is told why its calls will fail.
-        if let Some(dir) = self.backend_project_dir() {
+        // the token of that run. So is a Desktop form whose project's Backend
+        // serves its insights (spec 117 D3). With no Backend up the form still
+        // runs, and the developer is told why its calls will fail.
+        if let Some(dir) = self.backend_project_dir().or_else(|| self.insight_backend_dir()) {
             let run = self.backend_run.as_ref().filter(|r| r.is_running());
             let interface = dir.join(cobolt_compiler::project_kind::BACKEND_FOLDER).join("contract").join("interface.json");
             let backend = local_backend_env(
@@ -26290,11 +26309,34 @@ mod build_profile_tests {
         let texts = [
             "Waiting for the project's Backend: Debug begins when it listens (at most {} s).",
             "Debug was not started: the Backend is not listening.",
+            "Waiting for the project's Backend: the form starts when it listens (at most {} s).",
+            "The form was not started: the Backend is not listening.",
         ];
         for text in texts {
             assert!(crate::ui_text::has_ide(text), "{text:?} is in the IDE's table, in six languages");
         }
         println!("Backend before Debug: {} states (2 down, 3 coming up, 1 ready), {} messages in six languages", table.len(), texts.len());
+    }
+
+    /// Spec 117 D3: a Desktop project gains a Backend with its first insight, and a Viewer showing
+    /// the insight reads its data through it. So Run and Debug of a Desktop form start that Backend
+    /// first, as Debug does for a Web or Mobile form; a Web form's Run stays the Preview's.
+    #[test]
+    fn a_desktop_form_whose_project_has_insights_waits_for_the_backend_on_run_and_debug() {
+        use super::form_run_waits_for_backend;
+        // (debug, a Web or Mobile Backend, a Desktop Backend for insights) -> waits
+        let table = [
+            ((false, false, false), false, "Run of a Desktop form, no insight: no Backend"),
+            ((true, false, false), false, "Debug of a Desktop form, no insight: no Backend"),
+            ((false, false, true), true, "Run of a Desktop form, the project has insights"),
+            ((true, false, true), true, "Debug of a Desktop form, the project has insights"),
+            ((false, true, false), false, "Run Form of a Web form: the Preview's, unchanged"),
+            ((true, true, false), true, "Debug of a Web form (fix 2.0.430)"),
+        ];
+        for ((debug, web, insight), want, why) in table {
+            assert_eq!(form_run_waits_for_backend(debug, web, insight), want, "{why}");
+        }
+        println!("Backend before a form run: {} cases", table.len());
     }
 
     /// Fix 2.0.297: a Web or Mobile project's Run Form runs the application where Run does

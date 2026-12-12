@@ -163,6 +163,12 @@ impl DevServer {
         mint_dev_token(&self.secret, sub, roles, 3600)
     }
 
+    /// A token this run accepts, carrying `claims` too (a model's row policy reads one, such as
+    /// `regions`; spec 117 T40's desktop check signs in with one).
+    pub fn dev_token_with(&self, sub: &str, roles: &[&str], claims: &BTreeMap<String, String>) -> Result<String, String> {
+        mint_dev_token_with(&self.secret, sub, roles, claims, 3600)
+    }
+
     /// The log so far, one JSON line per record (never a token).
     pub fn log_lines(&self) -> Vec<String> {
         self.sink.lines()

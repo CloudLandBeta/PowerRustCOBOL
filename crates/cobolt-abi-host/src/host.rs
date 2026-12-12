@@ -2011,6 +2011,7 @@ impl Host {
                 self.grids.insert((inst, ctl), grid);
             }
         }
+        self.viewers_opened(inst);
         Ok(())
     }
 

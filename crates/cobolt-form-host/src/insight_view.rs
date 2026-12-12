@@ -1,0 +1,888 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+//
+// Licensed under the Apache License, Version 2.0.
+// See the LICENSE file in the project root for full license information.
+
+//! A Viewer showing an insight on the desktop (spec 117 T40; D2, D3, A20).
+//!
+//! The insight's page runs in a child web view placed on the Viewer's content rectangle, the
+//! technique Spike A (T1) measured. What this module holds:
+//!
+//! - **The bundle, verified and in memory** ([`cobolt_insight::bundle::read`]): the version folder
+//!   against its `SHA256SUMS`, each file of `bundle/` read once and checked again, and the
+//!   bundle's own manifest. The web view is served those bytes through a private scheme, never the
+//!   folder, so a file changed after the check is never run. Nothing else is served.
+//! - **The page's one way out** ([`checked_frame`]): the page asks for data through
+//!   `prInsightHost.call(frame)`, which this host injects. A frame must be a call to
+//!   `INSIGHT-SERVICE` with one `INSIGHT-QUERY` of contract 3 for the insight and version shown;
+//!   anything else is refused without a call. The call goes to the application's Backend through
+//!   the same client a form's `CALL … WITH WEBSOCKET LINKAGE` uses, so the page holds no address,
+//!   no token and no statement (operator rule 2026-12-11). Navigation away from the bundle and new
+//!   windows are refused.
+//! - **The form's side** ([`PageNote`]): the page reports its page and selection; the host sets
+//!   `Page` and `InsightSelection` and raises `onInsightPageChanged` and
+//!   `onInsightSelectionChanged`. The form's filters (`InsightFilters`, slicers) reach the page as
+//!   the same values a slicer sends.
+//! - **Popups** ([`covered`], [`areas_above`]): a native web view always covers egui (T1 (a)), so
+//!   it is hidden while any area egui drew above the Viewer's layer overlaps its rectangle, and
+//!   shown again when none does (operator, 2026-12-09). The host keeps the rectangle it set; wry's `bounds()`
+//!   is never read back (T1 (d)).
+//!
+//! The parts that need no web view (the bundle check, the frame check, the notes, the overlap rule)
+//! are always built and tested; the web view itself is built only with the `insight-view` feature
+//! on macOS and Windows (`cfg(insight_web_view)`, set by `build.rs`), which a built application
+//! links only when one of its forms shows an insight. On Linux the Viewer keeps the page's summary.
+
+use std::collections::BTreeMap;
+
+use serde_json::Value;
+
+/// The scheme the bundle is served under: `prinsight://bundle/<file>` (on Windows wry maps it to
+/// `http://prinsight.bundle/<file>`).
+pub const SCHEME: &str = "prinsight";
+
+/// The page's address.
+pub fn page_url() -> String {
+    if cfg!(windows) {
+        format!("http://{SCHEME}.bundle/index.html")
+    } else {
+        format!("{SCHEME}://bundle/index.html")
+    }
+}
+
+/// Whether `url` is one of the bundle's own addresses (the only ones the web view may load).
+pub fn is_bundle_url(url: &str) -> bool {
+    url.starts_with(&format!("{SCHEME}://bundle/")) || url.starts_with(&format!("http://{SCHEME}.bundle/"))
+}
+
+/// The bundle's file an address names, if it names one: the path, without query or fragment.
+pub fn bundle_path(url: &str) -> Option<&str> {
+    let rest = url.strip_prefix(&format!("{SCHEME}://bundle/")).or_else(|| url.strip_prefix(&format!("http://{SCHEME}.bundle/")))?;
+    let end = rest.find(['?', '#']).unwrap_or(rest.len());
+    let path = &rest[..end];
+    (!path.is_empty() && !path.contains("..")).then_some(path)
+}
+
+/// What the scheme answers for `path`: the file's bytes and type, or 404.
+pub fn serve<'a>(files: &'a BTreeMap<String, Vec<u8>>, path: &str) -> (u16, &'static str, &'a [u8]) {
+    match files.get(path) {
+        Some(bytes) => (200, mime(path), bytes.as_slice()),
+        None => (404, "text/plain", b"not in the bundle"),
+    }
+}
+
+fn mime(path: &str) -> &'static str {
+    match path.rsplit('.').next().unwrap_or("") {
+        "html" => "text/html; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "js" => "text/javascript; charset=utf-8",
+        "wasm" => "application/wasm",
+        "json" => "application/json",
+        _ => "application/octet-stream",
+    }
+}
+
+/// The insight a web view shows: what every frame the page sends must name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shown {
+    pub insight: String,
+    pub version: u32,
+}
+
+/// The request a frame carries, once checked: the call to make.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckedCall {
+    pub program: String,
+    /// The `INSIGHT-QUERY` record's JSON.
+    pub record: String,
+}
+
+/// Check a frame the page sent (`prInsightHost.call`): a call to `INSIGHT-SERVICE`, returning, with
+/// exactly one argument by value, an `INSIGHT-QUERY` of contract 3 for the insight and version
+/// shown, and no other field. Anything else is refused, and no call is made.
+pub fn checked_frame(frame: &str, shown: &Shown) -> Result<CheckedCall, String> {
+    use cobolt_insight::player::{QUERY_CONTRACT, SERVICE};
+    let v: Value = serde_json::from_str(frame).map_err(|e| format!("the page sent a frame that is not JSON: {e}"))?;
+    let o = v.as_object().ok_or("the page sent a frame that is not an object")?;
+    if let Some(k) = o.keys().find(|k| !["program", "args", "returning"].contains(&k.as_str())) {
+        return Err(format!("the page's frame has a field {k} that a data request does not have"));
+    }
+    if o.get("program").and_then(Value::as_str) != Some(SERVICE) {
+        return Err(format!("the page may call {SERVICE} only"));
+    }
+    if o.get("returning") != Some(&Value::Bool(true)) {
+        return Err("the page's call must ask for the answer (returning)".into());
+    }
+    let args = o.get("args").and_then(Value::as_array).ok_or("the page's call has no arguments")?;
+    let [arg] = args.as_slice() else { return Err("the page's call must carry exactly one INSIGHT-QUERY".into()) };
+    let arg = arg.as_object().ok_or("the page's argument is not an object")?;
+    if arg.get("mode").and_then(Value::as_str) != Some("value") || arg.len() != 2 {
+        return Err("the page's INSIGHT-QUERY must be passed by value, with nothing else".into());
+    }
+    let record = arg.get("json").and_then(Value::as_object).ok_or("the page's INSIGHT-QUERY is not a record")?;
+    const FIELDS: [&str; 7] = ["IQ-CONTRACT", "IQ-INSIGHT", "IQ-VERSION", "IQ-PAGE", "IQ-VISUAL", "IQ-FILTERS-LEN", "IQ-FILTERS"];
+    if let Some(k) = record.keys().find(|k| !FIELDS.contains(&k.as_str())) {
+        return Err(format!("the page's INSIGHT-QUERY has a field {k} that contract {QUERY_CONTRACT} does not have"));
+    }
+    let number = |k: &str| record.get(k).and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())));
+    let text = |k: &str| record.get(k).and_then(Value::as_str).map(str::trim).unwrap_or("");
+    if number("IQ-CONTRACT") != Some(u64::from(QUERY_CONTRACT)) {
+        return Err(format!("the page's INSIGHT-QUERY is not contract {QUERY_CONTRACT}"));
+    }
+    if text("IQ-INSIGHT") != shown.insight {
+        return Err(format!("the page asked for the insight {}, while {} is shown", text("IQ-INSIGHT"), shown.insight));
+    }
+    if text("IQ-VERSION") != shown.version.to_string() {
+        return Err(format!("the page asked for version {}, while version {} is shown", text("IQ-VERSION"), shown.version));
+    }
+    // The filters are values only; the Backend reads them strictly again, and this check is the
+    // host's own: what is not values never leaves the window.
+    let filters = text("IQ-FILTERS");
+    cobolt_insight::cross::FilterValues::from_json(filters).map_err(|e| format!("the page's filters were refused: {e}"))?;
+    Ok(CheckedCall { program: SERVICE.to_string(), record: Value::Object(record.clone()).to_string() })
+}
+
+/// What the page tells the form.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PageNote {
+    /// The page is showing `page` (an id of the insight's pages), from 1 in `number`.
+    Page { page: String, number: u32 },
+    /// The selection changed: its JSON as `InsightSelection` holds it, empty when cleared.
+    Selection(String),
+    /// The page is laid out and asking for its data.
+    Ready,
+}
+
+/// Read a note the page posted (`{"note": "page"|"selection"|"ready", …}`), or `None` for one this
+/// host does not know (a later page may say more; it is not an error).
+pub fn page_note(body: &Value) -> Option<PageNote> {
+    match body.get("note")?.as_str()? {
+        "page" => Some(PageNote::Page {
+            page: body.get("page")?.as_str()?.to_string(),
+            number: u32::try_from(body.get("number")?.as_u64()?).ok()?,
+        }),
+        "selection" => Some(PageNote::Selection(match body.get("selection") {
+            None | Some(Value::Null) => String::new(),
+            Some(v) => v.to_string(),
+        })),
+        "ready" => Some(PageNote::Ready),
+        _ => None,
+    }
+}
+
+/// The script injected before the page's own: `prInsightHost`, whose `call` posts the frame to this
+/// host and resolves with the `RETURNING` group's JSON text, and whose `note` tells the form.
+pub fn host_script() -> String {
+    r#"(() => {
+  const pending = new Map();
+  let next = 1;
+  const post = (o) => window.ipc.postMessage(JSON.stringify(o));
+  Object.defineProperty(globalThis, '__prInsightAnswer', {
+    value: (id, ok, text) => {
+      const p = pending.get(id);
+      if (!p) return;
+      pending.delete(id);
+      ok ? p.resolve(text) : p.reject(new Error(text));
+    },
+  });
+  Object.defineProperty(globalThis, 'prInsightHost', {
+    value: Object.freeze({
+      call(frame) {
+        const id = next++;
+        return new Promise((resolve, reject) => {
+          pending.set(id, { resolve, reject });
+          post({ call: id, frame: String(frame) });
+        });
+      },
+      note(o) {
+        post(Object.assign({}, o));
+      },
+    }),
+  });
+})();"#
+        .to_string()
+}
+
+/// The script that answers call `id`.
+pub fn answer_script(id: u64, result: &Result<String, String>) -> String {
+    let (ok, text) = match result {
+        Ok(t) => (true, t.as_str()),
+        Err(e) => (false, e.as_str()),
+    };
+    format!("__prInsightAnswer({id}, {ok}, {})", Value::String(text.to_string()))
+}
+
+/// The script that sets the page's slicers to the form's filters (`InsightFilters`, the slicers
+/// JSON), when the page offers `prInsightSetSlicers`.
+pub fn slicers_script(filters: &str) -> String {
+    format!("globalThis.prInsightSetSlicers && globalThis.prInsightSetSlicers({})", Value::String(filters.to_string()))
+}
+
+// ── popups (T1 (a)) ───────────────────────────────────────────────────────────────────────────────
+
+/// Whether a web view at `view` must be hidden: an area drawn above it overlaps it by more than a
+/// hairline.
+pub fn covered(view: egui::Rect, above: &[egui::Rect]) -> bool {
+    view.is_positive() && above.iter().any(|r| r.is_positive() && r.intersect(view).area() > 1.0)
+}
+
+/// The rectangles of the areas egui drew above `layer` in the last frame: every visible area of a
+/// higher order (popups, menus, tooltips, modals). A form's other windows are viewports of their
+/// own, each with its own native window, so a window of the same order never covers this one.
+pub fn areas_above(ctx: &egui::Context, layer: egui::LayerId) -> Vec<egui::Rect> {
+    ctx.memory(|m| {
+        let mut above: Vec<egui::LayerId> = m.areas().visible_layer_ids().into_iter().filter(|l| l.order > layer.order).collect();
+        above.sort_by_key(|l| (l.order, l.id.value()));
+        above.into_iter().filter_map(|l| m.area_rect(l.id)).collect()
+    })
+}
+
+
+// ── the per-frame driver ──────────────────────────────────────────────────────────────────────────
+
+/// A Viewer of a form in this window that shows a loaded insight, as the host found it this frame.
+#[derive(Debug, Clone)]
+pub struct ViewerFound {
+    /// The form that owns it: `None` for the root form, the occupant's key for a ContentPane form.
+    pub owner: Option<String>,
+    pub ctrl_id: String,
+    /// The `insight:` source loaded (`_LoadedSource`).
+    pub source: String,
+    /// `InsightVersion`.
+    pub version: u32,
+    /// `InsightFilters`.
+    pub filters: String,
+    /// `Page`, from 1.
+    pub page: u32,
+    /// The insight's page ids, in order (`_InsightPages`).
+    pub pages: Vec<String>,
+    /// Where view 1's content was painted this frame, if it was.
+    pub rect: Option<egui::Rect>,
+}
+
+/// What the host does to a form for the page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Effect {
+    /// Write a property as the user changing it would.
+    Write { ctrl_id: String, prop: String, value: String },
+    /// Raise an event on the control.
+    Event { ctrl_id: String, event: String },
+}
+
+/// The effects of a page's note on the Viewer `ctrl_id`, given the pages of its insight.
+pub fn effects_of(note: &PageNote, ctrl_id: &str, pages: &[String]) -> Vec<Effect> {
+    let write = |prop: &str, value: String| Effect::Write { ctrl_id: ctrl_id.to_string(), prop: prop.to_string(), value };
+    match note {
+        PageNote::Ready => Vec::new(),
+        PageNote::Page { page, number } => {
+            let n = pages.iter().position(|p| p == page).map(|i| i as u32 + 1).unwrap_or(*number).max(1);
+            vec![write("View1Page", n.to_string()), write("Page", n.to_string())]
+        }
+        PageNote::Selection(sel) => vec![
+            write("View1InsightSelection", sel.clone()),
+            write("InsightSelection", sel.clone()),
+            Effect::Event { ctrl_id: ctrl_id.to_string(), event: "onInsightSelectionChanged".into() },
+        ],
+    }
+}
+
+/// The script that shows the page `id`, when the page offers `prInsightShowPage`.
+pub fn page_script(id: &str) -> String {
+    format!("globalThis.prInsightShowPage && globalThis.prInsightShowPage({})", Value::String(id.to_string()))
+}
+
+/// The pages of `_InsightPages` (one `id<TAB>name` per line), by id.
+pub fn page_ids(pages: &str) -> Vec<String> {
+    pages.lines().filter_map(|l| l.split('\t').next()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect()
+}
+
+/// The web views of a window, one per Viewer showing an insight, kept across frames.
+#[derive(Default)]
+pub struct Views {
+    #[cfg(insight_web_view)]
+    open: std::collections::HashMap<String, native::Slot>,
+    /// Viewers whose insight could not run, by key, so the error is raised once.
+    #[cfg(insight_web_view)]
+    failed: std::collections::HashSet<String>,
+}
+
+impl Views {
+    /// How many web views are open.
+    pub fn len(&self) -> usize {
+        #[cfg(insight_web_view)]
+        {
+            self.open.len()
+        }
+        #[cfg(not(insight_web_view))]
+        {
+            0
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// One frame: open, place, hide, pump and close the web views of `found`, and say what the
+    /// forms must be told. Where no web view is built nothing opens, and the Viewer keeps painting
+    /// the page's summary.
+    #[allow(unused_variables)]
+    pub fn tick<W>(&mut self, window: &W, ctx: &egui::Context, found: Vec<ViewerFound>) -> Vec<(Option<String>, Effect)>
+    where
+        W: HostWindow,
+    {
+        #[cfg(insight_web_view)]
+        {
+            native::tick(self, window, ctx, found)
+        }
+        #[cfg(not(insight_web_view))]
+        {
+            Vec::new()
+        }
+    }
+}
+
+/// The window a web view is a child of.
+#[cfg(insight_web_view)]
+pub trait HostWindow: wry::raw_window_handle::HasWindowHandle {}
+#[cfg(insight_web_view)]
+impl<T: wry::raw_window_handle::HasWindowHandle> HostWindow for T {}
+/// The window a web view is a child of (no web view in this build).
+#[cfg(not(insight_web_view))]
+pub trait HostWindow {}
+#[cfg(not(insight_web_view))]
+impl<T> HostWindow for T {}
+
+/// The key a web view is kept under: its form, its control, its source and version. A new version
+/// or source is a new web view.
+pub fn key_of(f: &ViewerFound) -> String {
+    format!("{}\u{1}{}\u{1}{}\u{1}{}", f.owner.as_deref().unwrap_or(""), f.ctrl_id.to_ascii_uppercase(), f.source, f.version)
+}
+
+/// The verified bundle of the version `f` shows, and what its page may ask for (A20): the
+/// `insight:` reference read, the version's folder resolved against the project (`anchor`), its
+/// files read into memory and checked against the version's sums and the bundle's manifest. The
+/// error names what is wrong (the file that changed, a missing bundle), for `LastError`.
+pub fn bundle_for(f: &ViewerFound, anchor: Option<&std::path::Path>) -> Result<(cobolt_insight::bundle::VerifiedBundle, Shown), String> {
+    use cobolt_forms::viewer_insight as vi;
+    let reference = match vi::insight_reference(&f.source) {
+        Some(Ok(r)) => r,
+        Some(Err(e)) => return Err(e.to_string()),
+        None => return Err(format!("{} is not an insight source", f.source)),
+    };
+    let dir = cobolt_forms::assets::resolve_in(anchor, &reference.version_folder(f.version));
+    let bundle = cobolt_insight::bundle::read(&dir).map_err(|e| format!("the insight \"{}\" version {} cannot run: {e}", reference.name, f.version))?;
+    Ok((bundle, Shown { insight: reference.name.clone(), version: f.version }))
+}
+
+/// What a form is told when its Viewer's insight cannot run: `LastError`, then `onError`.
+pub fn failure_effects(ctrl_id: &str, why: String) -> Vec<Effect> {
+    vec![
+        Effect::Write { ctrl_id: ctrl_id.to_string(), prop: "LastError".into(), value: why },
+        Effect::Event { ctrl_id: ctrl_id.to_string(), event: "onError".into() },
+    ]
+}
+
+/// Opens `f`'s web view with `open`, which is given the bundle only once it is verified. When the
+/// bundle or the web view fails, nothing is open, the form is told why once, and `failed` keeps the
+/// key so the next frames do not tell it again.
+pub fn open_checked<V>(
+    failed: &mut std::collections::HashSet<String>,
+    f: &ViewerFound,
+    anchor: Option<&std::path::Path>,
+    open: impl FnOnce(cobolt_insight::bundle::VerifiedBundle, Shown) -> Result<V, String>,
+) -> (Option<V>, Vec<(Option<String>, Effect)>) {
+    let key = key_of(f);
+    if failed.contains(&key) {
+        return (None, Vec::new());
+    }
+    match bundle_for(f, anchor).and_then(|(bundle, shown)| open(bundle, shown)) {
+        Ok(view) => (Some(view), Vec::new()),
+        Err(why) => {
+            failed.insert(key);
+            (None, failure_effects(&f.ctrl_id, why).into_iter().map(|e| (f.owner.clone(), e)).collect())
+        }
+    }
+}
+
+// ── the web view (macOS and Windows, feature `insight-view`) ──────────────────────────────────────
+
+/// How many of one page's calls are at the Backend at a time; the rest wait their turn. The
+/// Backend takes 8 calls at a time on one connection by default, and the form's own CALLs share it.
+pub const CALLS_AT_ONCE: usize = 4;
+
+/// One data call the page asked for, made off the window's thread.
+pub fn call_backend(call: &CheckedCall) -> Result<String, String> {
+    use cobolt_wire::call::{ArgMode, ArgPayload, CallRequest};
+    let mut transport = cobolt_runtime::interpreter::remote::default_transport()
+        .ok_or("this application has no Backend configured: an insight reads its data through the application's Backend")?;
+    let request = CallRequest {
+        program: call.program.clone(),
+        args: vec![ArgPayload { mode: ArgMode::Value, json: call.record.clone() }],
+        wants_returning: true,
+        idempotency_key: None,
+    };
+    let reply = transport.call(&request).map_err(|e| e.to_string())?;
+    reply.returning.ok_or_else(|| "the Backend's INSIGHT-SERVICE gave no answer".to_string())
+}
+
+#[cfg(insight_web_view)]
+pub mod native {
+    //! The child web view: built on the form's window, placed on the Viewer's content rectangle
+    //! each frame, hidden under egui's popups, and pumped for the page's calls and notes.
+
+    use std::sync::mpsc::{self, Receiver, Sender};
+    use std::sync::{Arc, Mutex};
+
+    use cobolt_insight::bundle::VerifiedBundle;
+    use wry::raw_window_handle::HasWindowHandle;
+    use wry::dpi::{LogicalPosition, LogicalSize};
+    use wry::http::{header, Response};
+    use wry::{Rect, WebView, WebViewBuilder};
+
+    use super::{answer_script, bundle_path, call_backend, checked_frame, host_script, is_bundle_url, page_note, page_url, serve, slicers_script, PageNote, Shown, SCHEME};
+
+    enum Inbound {
+        Call { id: u64, frame: String },
+        Note(PageNote),
+    }
+
+    /// A Viewer's insight page.
+    pub struct InsightWebView {
+        webview: WebView,
+        shown: Shown,
+        inbox: Arc<Mutex<Vec<Inbound>>>,
+        answers_tx: Sender<(u64, Result<String, String>)>,
+        answers: Receiver<(u64, Result<String, String>)>,
+        bounds: Option<[f64; 4]>,
+        visible: bool,
+        filters: Option<String>,
+        ready: bool,
+        ctx: egui::Context,
+        /// Checked calls not sent yet, and how many are at the Backend: a page asks for all its
+        /// visuals at once, and the Backend takes only so many calls at a time on one connection
+        /// (`[limits] max_calls_per_connection`, 8 by default), which the form's own CALLs share.
+        waiting: std::collections::VecDeque<(u64, super::CheckedCall)>,
+        in_flight: usize,
+    }
+
+    impl InsightWebView {
+        /// Build the web view on `window` for `bundle` (already verified), showing `shown`.
+        pub fn open(window: &impl HasWindowHandle, bundle: VerifiedBundle, shown: Shown, ctx: egui::Context) -> Result<Self, String> {
+            let files = Arc::new(bundle.files);
+            let inbox: Arc<Mutex<Vec<Inbound>>> = Arc::default();
+            let to_inbox = inbox.clone();
+            let repaint = ctx.clone();
+            let builder = WebViewBuilder::new()
+                .with_custom_protocol(SCHEME.to_string(), move |_id, request| {
+                    let url = request.uri().to_string();
+                    let (status, mime, bytes) = match bundle_path(&url) {
+                        Some(path) => serve(&files, path),
+                        None => (404, "text/plain", &b"not in the bundle"[..]),
+                    };
+                    Response::builder()
+                        .status(status)
+                        .header(header::CONTENT_TYPE, mime)
+                        .body(std::borrow::Cow::Owned(bytes.to_vec()))
+                        .unwrap_or_else(|_| Response::new(std::borrow::Cow::Borrowed(&b""[..])))
+                })
+                .with_initialization_script(host_script())
+                .with_url(page_url())
+                .with_navigation_handler(|url| is_bundle_url(&url))
+                .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
+                .with_devtools(false)
+                .with_visible(false)
+                .with_ipc_handler(move |request| {
+                    let Ok(body) = serde_json::from_str::<serde_json::Value>(request.body()) else { return };
+                    let item = match (body.get("call").and_then(serde_json::Value::as_u64), body.get("frame").and_then(serde_json::Value::as_str)) {
+                        (Some(id), Some(frame)) => Some(Inbound::Call { id, frame: frame.to_string() }),
+                        _ => page_note(&body).map(Inbound::Note),
+                    };
+                    if let Some(item) = item {
+                        to_inbox.lock().unwrap_or_else(|e| e.into_inner()).push(item);
+                        repaint.request_repaint();
+                    }
+                });
+            let webview = builder.build_as_child(window).map_err(|e| format!("the insight's web view could not be made: {e}"))?;
+            let (answers_tx, answers) = mpsc::channel();
+            Ok(InsightWebView { webview, shown, inbox, answers_tx, answers, bounds: None, visible: false, filters: None, ready: false, ctx, waiting: Default::default(), in_flight: 0 })
+        }
+
+        /// Place the web view on `rect` (egui points; the window's logical points are these times
+        /// `zoom`), and show it unless `covered`. The rectangle is the host's: never read back.
+        pub fn place(&mut self, zoom: f32, rect: egui::Rect, covered: bool) {
+            let z = f64::from(zoom);
+            let b = [f64::from(rect.min.x) * z, f64::from(rect.min.y) * z, f64::from(rect.width()) * z, f64::from(rect.height()) * z];
+            if self.bounds != Some(b) && rect.is_positive() {
+                let r = Rect { position: LogicalPosition::new(b[0], b[1]).into(), size: LogicalSize::new(b[2], b[3]).into() };
+                if self.webview.set_bounds(r).is_ok() {
+                    self.bounds = Some(b);
+                }
+            }
+            let show = !covered && rect.is_positive();
+            if show != self.visible && self.webview.set_visible(show).is_ok() {
+                self.visible = show;
+            }
+        }
+
+        /// Hide the web view (the Viewer is not painted this frame).
+        pub fn hide(&mut self) {
+            if self.visible && self.webview.set_visible(false).is_ok() {
+                self.visible = false;
+            }
+        }
+
+        /// The form's filters (`InsightFilters`), sent to the page when they change and once it is ready.
+        pub fn set_filters(&mut self, filters: &str) {
+            if self.filters.as_deref() != Some(filters) {
+                self.filters = Some(filters.to_string());
+                if self.ready {
+                    let _ = self.webview.evaluate_script(&slicers_script(filters));
+                }
+            }
+        }
+
+        /// Take what the page asked since the last frame: each call checked, then made off this
+        /// thread; each answer that came back handed to the page; the page's notes returned.
+        pub fn pump(&mut self) -> Vec<PageNote> {
+            let items: Vec<Inbound> = std::mem::take(&mut *self.inbox.lock().unwrap_or_else(|e| e.into_inner()));
+            let mut notes = Vec::new();
+            for item in items {
+                match item {
+                    Inbound::Call { id, frame } => match checked_frame(&frame, &self.shown) {
+                        Ok(call) => self.waiting.push_back((id, call)),
+                        Err(why) => {
+                            let _ = self.webview.evaluate_script(&answer_script(id, &Err(why)));
+                        }
+                    },
+                    Inbound::Note(PageNote::Ready) => {
+                        self.ready = true;
+                        if let Some(f) = self.filters.clone() {
+                            let _ = self.webview.evaluate_script(&slicers_script(&f));
+                        }
+                        notes.push(PageNote::Ready);
+                    }
+                    Inbound::Note(n) => notes.push(n),
+                }
+            }
+            while let Ok((id, answer)) = self.answers.try_recv() {
+                self.in_flight = self.in_flight.saturating_sub(1);
+                let _ = self.webview.evaluate_script(&answer_script(id, &answer));
+            }
+            while self.in_flight < super::CALLS_AT_ONCE {
+                let Some((id, call)) = self.waiting.pop_front() else { break };
+                self.in_flight += 1;
+                let tx = self.answers_tx.clone();
+                let ctx = self.ctx.clone();
+                std::thread::spawn(move || {
+                    let _ = tx.send((id, call_backend(&call)));
+                    ctx.request_repaint();
+                });
+            }
+            notes
+        }
+
+        /// The insight and version this web view shows.
+        pub fn shown(&self) -> &Shown {
+            &self.shown
+        }
+
+        /// Show the page `id`.
+        pub fn show_page(&mut self, id: &str) {
+            let _ = self.webview.evaluate_script(&super::page_script(id));
+        }
+    }
+
+    /// An open web view and the page it was last told or reported.
+    pub(super) struct Slot {
+        view: InsightWebView,
+        page: u32,
+        seen: bool,
+    }
+
+    pub(super) fn tick(views: &mut super::Views, window: &impl HasWindowHandle, ctx: &egui::Context, found: Vec<super::ViewerFound>) -> Vec<(Option<String>, super::Effect)> {
+        use super::{areas_above, covered, effects_of, key_of};
+        let mut out = Vec::new();
+        for slot in views.open.values_mut() {
+            slot.seen = false;
+        }
+        let above = areas_above(ctx, egui::LayerId::background());
+        for f in found {
+            let key = key_of(&f);
+            if !views.open.contains_key(&key) {
+                let anchor = cobolt_forms::assets::current_base();
+                let (view, told) = super::open_checked(&mut views.failed, &f, anchor.as_deref(), |bundle, shown| {
+                    InsightWebView::open(window, bundle, shown, ctx.clone())
+                });
+                out.extend(told);
+                let Some(view) = view else { continue };
+                views.open.insert(key.clone(), Slot { view, page: f.page, seen: false });
+            }
+            let Some(slot) = views.open.get_mut(&key) else { continue };
+            slot.seen = true;
+            match f.rect {
+                Some(r) => {
+                    let zoom = ctx.zoom_factor();
+                    slot.view.place(zoom, r, covered(r, &above));
+                }
+                None => slot.view.hide(),
+            }
+            slot.view.set_filters(&f.filters);
+            // The form moved the page (InsightGoToPage, Page): the web view follows.
+            if f.page != slot.page {
+                if let Some(id) = f.pages.get(f.page.saturating_sub(1) as usize) {
+                    slot.view.show_page(id);
+                }
+                slot.page = f.page;
+            }
+            for note in slot.view.pump() {
+                if let super::PageNote::Page { number, .. } = &note {
+                    slot.page = *number;
+                }
+                out.extend(effects_of(&note, &f.ctrl_id, &f.pages).into_iter().map(|e| (f.owner.clone(), e)));
+            }
+        }
+        // A Viewer that no longer shows its insight takes its web view with it.
+        views.open.retain(|_, s| s.seen);
+        out
+    }
+
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{pos2, Rect};
+
+    fn shown() -> Shown {
+        Shown { insight: "sales".into(), version: 3 }
+    }
+
+    fn frame(record: Value) -> String {
+        cobolt_insight::player::call_frame(&record)
+    }
+
+    fn record(filters: &str) -> Value {
+        serde_json::json!({
+            "IQ-CONTRACT": 3, "IQ-INSIGHT": "sales", "IQ-VERSION": "3", "IQ-PAGE": "overview", "IQ-VISUAL": "v-donut",
+            "IQ-FILTERS-LEN": filters.len(), "IQ-FILTERS": filters,
+        })
+    }
+
+    #[test]
+    fn a_popup_that_overlaps_hides_the_web_view_and_one_that_does_not_leaves_it() {
+        let view = Rect::from_min_max(pos2(100.0, 100.0), pos2(500.0, 400.0));
+        let menu_over = Rect::from_min_max(pos2(450.0, 80.0), pos2(600.0, 200.0));
+        let menu_beside = Rect::from_min_max(pos2(520.0, 80.0), pos2(700.0, 200.0));
+        let touching = Rect::from_min_max(pos2(500.0, 100.0), pos2(600.0, 200.0));
+        assert!(covered(view, &[menu_over]), "overlapping: hidden");
+        assert!(!covered(view, &[menu_beside]), "beside: shown");
+        assert!(!covered(view, &[touching]), "an edge in common is not an overlap");
+        assert!(!covered(view, &[]), "closed: shown again");
+        assert!(!covered(Rect::NOTHING, &[menu_over]), "a Viewer with no rectangle has nothing to hide");
+    }
+
+    #[test]
+    fn the_areas_above_a_layer_are_those_of_a_higher_order() {
+        let ctx = egui::Context::default();
+        let viewer = egui::LayerId::background();
+        let mut drawn = None;
+        for _ in 0..2 {
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                let ctx = ui.ctx().clone();
+                egui::Area::new(egui::Id::new("menu")).order(egui::Order::Foreground).fixed_pos(pos2(10.0, 10.0)).show(&ctx, |ui| {
+                    ui.label("a menu item");
+                });
+                drawn = Some(areas_above(&ctx, viewer));
+            });
+            out.textures_delta.clear();
+        }
+        let above = drawn.unwrap();
+        assert_eq!(above.len(), 1, "{above:?}");
+        assert!(above[0].min == pos2(10.0, 10.0), "{above:?}");
+        // Nothing is above the topmost layer.
+        assert!(areas_above(&ctx, egui::LayerId::new(egui::Order::Debug, egui::Id::new("top"))).is_empty());
+    }
+
+    #[test]
+    fn the_page_may_ask_for_the_insight_shown_and_nothing_else() {
+        let ok = checked_frame(&frame(record("")), &shown()).unwrap();
+        assert_eq!(ok.program, "INSIGHT-SERVICE");
+        assert!(ok.record.contains("\"IQ-VISUAL\":\"v-donut\""));
+        let slicer = r#"{"slicers":[{"field":"region","values":["x' OR '1'='1"]}]}"#;
+        assert!(checked_frame(&frame(record(slicer)), &shown()).is_ok(), "a hostile value is a value");
+
+        let refused = |f: String, says: &str| {
+            let e = checked_frame(&f, &shown()).unwrap_err();
+            assert!(e.contains(says), "{e} (wanted {says})");
+        };
+        let mut other = record("");
+        other["IQ-INSIGHT"] = "payroll".into();
+        refused(frame(other), "the insight payroll");
+        let mut old = record("");
+        old["IQ-VERSION"] = "2".into();
+        refused(frame(old), "version 2");
+        let mut sql = record("");
+        sql["IQ-TEXT"] = "SELECT * FROM ledger".into();
+        refused(frame(sql), "a field IQ-TEXT");
+        let mut two = record("");
+        two["IQ-CONTRACT"] = 2.into();
+        refused(frame(two), "not contract 3");
+        refused(frame(record(r#"{"statement":"SELECT 1"}"#)), "filters were refused");
+        refused(r#"{"program":"PAYROLL","args":[],"returning":true}"#.into(), "INSIGHT-SERVICE only");
+        refused(
+            serde_json::json!({ "program": "INSIGHT-SERVICE", "args": [{ "mode": "reference", "json": record("") }], "returning": true }).to_string(),
+            "by value",
+        );
+        refused(
+            serde_json::json!({ "program": "INSIGHT-SERVICE", "args": [{ "mode": "value", "json": record("") }], "returning": true, "token": "x" }).to_string(),
+            "a field token",
+        );
+        refused("not json".into(), "not JSON");
+    }
+
+    #[test]
+    fn the_pages_notes_become_the_forms_properties_and_events() {
+        let pages = page_ids("overview\tOverview\nregions\tBy region\n");
+        assert_eq!(pages, ["overview", "regions"]);
+        let w = |p: &str, v: &str| Effect::Write { ctrl_id: "VWR-1".into(), prop: p.into(), value: v.into() };
+        assert_eq!(effects_of(&PageNote::Page { page: "regions".into(), number: 9 }, "VWR-1", &pages), [w("View1Page", "2"), w("Page", "2")], "the page's own position wins");
+        let sel = r#"{"values":["Web"],"visual":"v-donut"}"#;
+        assert_eq!(
+            effects_of(&PageNote::Selection(sel.into()), "VWR-1", &pages),
+            [w("View1InsightSelection", sel), w("InsightSelection", sel), Effect::Event { ctrl_id: "VWR-1".into(), event: "onInsightSelectionChanged".into() }]
+        );
+        assert!(effects_of(&PageNote::Ready, "VWR-1", &pages).is_empty());
+        assert_eq!(page_script("regions"), r#"globalThis.prInsightShowPage && globalThis.prInsightShowPage("regions")"#);
+        // A new version or source is a new web view; the case of the control's name is not.
+        let f = |id: &str, v: u32| ViewerFound { owner: None, ctrl_id: id.into(), source: "insight:sales".into(), version: v, filters: String::new(), page: 1, pages: pages.clone(), rect: None };
+        assert_eq!(key_of(&f("vwr-1", 3)), key_of(&f("VWR-1", 3)));
+        assert_ne!(key_of(&f("VWR-1", 3)), key_of(&f("VWR-1", 4)));
+    }
+
+    /// A version published under `root/insights/sales/versions`, holding a bundle this host speaks.
+    fn published(root: &std::path::Path, version: u32) -> std::path::PathBuf {
+        use cobolt_insight::version::{publish_snapshot, sha256_hex, VersionInfo, VERSION_FORMAT};
+        let files: Vec<(&str, &[u8])> = vec![("index.html", b"<!doctype html>"), ("insight.json", b"{}"), ("insight.wasm", b"\0asm")];
+        let hashes: serde_json::Map<String, Value> = files.iter().map(|(p, b)| (p.to_string(), Value::String(sha256_hex(b)))).collect();
+        let manifest = serde_json::json!({
+            "format": 1,
+            "document": cobolt_insight::player::PLAYER_FORMAT,
+            "contract": cobolt_insight::service::QUERY_CONTRACT,
+            "files": hashes,
+        });
+        let mut all = vec![("insight.cins".to_string(), b"{}".to_vec())];
+        all.extend(files.into_iter().map(|(p, b)| (format!("bundle/{p}"), b.to_vec())));
+        all.push(("bundle/manifest.json".into(), manifest.to_string().into_bytes()));
+        let info = VersionInfo {
+            format: VERSION_FORMAT,
+            insight: "sales".into(),
+            number: version,
+            label: format!("v{version}"),
+            notes: String::new(),
+            author: "test".into(),
+            time: "2026-12-12T00:00:00Z".into(),
+            draft_hash: "sha256:0".into(),
+            player: "1.0.0".into(),
+            contract: cobolt_insight::service::QUERY_CONTRACT,
+        };
+        publish_snapshot(&root.join("insights/sales/versions"), &info, &all).unwrap()
+    }
+
+    /// T40 Verify (A20): a tampered bundle opens no web view; the form gets `LastError`, naming the
+    /// file, and `onError`, once. A verified one reaches the web view, as the insight it is.
+    #[test]
+    fn a_tampered_bundle_opens_no_web_view_and_the_form_is_told_once() {
+        let root = tempfile::tempdir().unwrap();
+        let viewer = |version: u32| ViewerFound {
+            owner: Some("pane-1".into()),
+            ctrl_id: "VWR-1".into(),
+            source: "insight:sales".into(),
+            version,
+            filters: String::new(),
+            page: 1,
+            pages: vec!["p1".into()],
+            rect: None,
+        };
+
+        // Verified: the web view is opened with the bundle, for the insight and version shown.
+        published(root.path(), 1);
+        let mut failed = std::collections::HashSet::new();
+        let (view, told) = open_checked(&mut failed, &viewer(1), Some(root.path()), |b, shown| Ok((b.files.len(), shown)));
+        assert_eq!(view, Some((4, Shown { insight: "sales".into(), version: 1 })));
+        assert!(told.is_empty() && failed.is_empty());
+
+        // Tampered after it was published: no web view, and the form is told which file.
+        let dir = published(root.path(), 2);
+        cobolt_insight::version::make_writable(&dir);
+        std::fs::write(dir.join("bundle/index.html"), b"<script>steal()</script>").unwrap();
+        let mut opened = false;
+        let (view, told) = open_checked(&mut failed, &viewer(2), Some(root.path()), |_, _| {
+            opened = true;
+            Ok(())
+        });
+        assert!(view.is_none() && !opened, "a tampered bundle never reaches the web view");
+        assert_eq!(told.len(), 2, "{told:?}");
+        assert!(told.iter().all(|(owner, _)| owner.as_deref() == Some("pane-1")));
+        match &told[0].1 {
+            Effect::Write { ctrl_id, prop, value } => {
+                assert_eq!((ctrl_id.as_str(), prop.as_str()), ("VWR-1", "LastError"));
+                assert!(value.contains("the insight \"sales\" version 2 cannot run") && value.contains("bundle/index.html"), "{value}");
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(told[1].1, Effect::Event { ctrl_id: "VWR-1".into(), event: "onError".into() });
+
+        // The next frames say nothing more, and open nothing.
+        let (view, told) = open_checked(&mut failed, &viewer(2), Some(root.path()), |_, _| -> Result<(), String> { panic!("opened") });
+        assert!(view.is_none() && told.is_empty());
+
+        // A version that was never published: told too, naming no web view.
+        let (view, told) = open_checked(&mut failed, &viewer(9), Some(root.path()), |_, _| Ok(()));
+        assert!(view.is_none());
+        assert_eq!(told.last().map(|t| &t.1), Some(&Effect::Event { ctrl_id: "VWR-1".into(), event: "onError".into() }));
+        println!("bundle check before the web view: verified opens, tampered and missing refuse once");
+    }
+
+    #[test]
+    fn without_a_web_view_nothing_opens_and_the_forms_are_told_nothing() {
+        // The parts every build has: a window with no insight shown opens nothing.
+        #[allow(unused_mut)] // ticked only where no web view is built: a test has no window
+        let mut views = Views::default();
+        let ctx = egui::Context::default();
+        #[cfg(not(insight_web_view))]
+        assert!(views.tick(&(), &ctx, Vec::new()).is_empty());
+        let _ = &ctx;
+        assert!(views.is_empty());
+    }
+
+    #[test]
+    fn the_bundle_is_served_by_its_own_paths_only() {
+        let mut files = BTreeMap::new();
+        files.insert("index.html".to_string(), b"<!doctype html>".to_vec());
+        files.insert("insight.wasm".to_string(), b"\0asm".to_vec());
+        let url = page_url();
+        assert!(is_bundle_url(&url));
+        assert_eq!(bundle_path(&url), Some("index.html"));
+        assert_eq!(serve(&files, "index.html").0, 200);
+        assert_eq!(serve(&files, "insight.wasm").1, "application/wasm");
+        assert_eq!(serve(&files, "secret.txt").0, 404);
+        assert_eq!(bundle_path(&format!("{SCHEME}://bundle/../SHA256SUMS")), None);
+        assert_eq!(bundle_path(&format!("{SCHEME}://bundle/insight.json?x=1#y")), Some("insight.json"));
+        assert!(!is_bundle_url("https://example.com/"));
+        assert!(!is_bundle_url("file:///etc/passwd"));
+    }
+
+    #[test]
+    fn the_page_notes_and_the_answers_are_read_and_written_as_json() {
+        assert_eq!(page_note(&serde_json::json!({"note": "page", "page": "regions", "number": 2})), Some(PageNote::Page { page: "regions".into(), number: 2 }));
+        assert_eq!(page_note(&serde_json::json!({"note": "selection", "selection": null})), Some(PageNote::Selection(String::new())));
+        let sel = page_note(&serde_json::json!({"note": "selection", "selection": {"visual": "v-donut", "values": ["Web"]}})).unwrap();
+        assert_eq!(sel, PageNote::Selection(r#"{"values":["Web"],"visual":"v-donut"}"#.into()));
+        assert_eq!(page_note(&serde_json::json!({"note": "later"})), None);
+        assert_eq!(answer_script(7, &Ok("{\"a\":\"</script>\"}".into())), r#"__prInsightAnswer(7, true, "{\"a\":\"</script>\"}")"#);
+        assert_eq!(answer_script(8, &Err("no".into())), r#"__prInsightAnswer(8, false, "no")"#);
+        assert!(host_script().contains("prInsightHost") && host_script().contains("window.ipc.postMessage"));
+    }
+}

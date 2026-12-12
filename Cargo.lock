@@ -2246,6 +2246,7 @@ dependencies = [
  "cobolt-ast",
  "cobolt-forms",
  "cobolt-graphics",
+ "cobolt-insight",
  "cobolt-lexer",
  "cobolt-media",
  "cobolt-os-blur",
@@ -2261,6 +2262,7 @@ dependencies = [
  "rfd",
  "serde_json",
  "tempfile",
+ "wry",
 ]
 
 [[package]]
