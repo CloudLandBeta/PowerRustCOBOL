@@ -3766,13 +3766,23 @@ fn build_core(
     // ── 9a. Same versions in every program, and the stale-platform rule ──────
     // A program with no lock of its own starts from the SDK's, so two programs
     // resolve the same version of every third-party crate they share and the
-    // shared cache applies between them (spec 101 R4). It is a preference, not
-    // a requirement: if this machine cannot supply a pinned version, the seed is
-    // dropped and the program resolves as it always has.
+    // shared cache applies between them (spec 101 R4), and follows the SDK's
+    // again when it changes, keeping its own External Crates (2.1.164). It is a
+    // preference, not a requirement: if this machine cannot supply a pinned
+    // version, the seed is dropped and the program resolves as it always has.
     let mut seeded = false;
-    if shared.is_some() && build_cache::seed_lock(&workspace_root, &build_dir) {
-        seeded = true;
-        log("🔒 Starting this program's Cargo.lock from the SDK's, so every program uses the same crate versions");
+    if shared.is_some() {
+        match build_cache::seed_lock(&workspace_root, &build_dir) {
+            build_cache::Seed::Kept => {}
+            build_cache::Seed::Started => {
+                seeded = true;
+                log("🔒 Starting this program's Cargo.lock from the SDK's, so every program uses the same crate versions");
+            }
+            build_cache::Seed::Followed => {
+                seeded = true;
+                log("🔒 The SDK's Cargo.lock has changed — moving this program's onto it, its own External Crates kept");
+            }
+        }
     }
     // Spec 101 R15 — a platform crate that is stale in the cache (its sources
     // differ from what was compiled, though its files do not look newer, so cargo

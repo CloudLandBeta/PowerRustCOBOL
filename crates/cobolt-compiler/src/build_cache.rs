@@ -261,24 +261,117 @@ pub(crate) fn check_platform(workspace_root: &Path, cache: &Path) -> std::io::Re
 
 // ── A program's lock ─────────────────────────────────────────────────────────
 
+/// What [`seed_lock`] did to a program's `Cargo.lock`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Seed {
+    /// Nothing: the program's lock follows the SDK's already, or there is no SDK lock to follow.
+    Kept,
+    /// A program with no lock was given the SDK's.
+    Started,
+    /// The SDK's lock changed since the program's was seeded: the program's lock is the SDK's again,
+    /// with the program's own packages carried over.
+    Followed,
+}
+
+/// The record beside a program's lock of the SDK lock it was seeded from.
+pub(crate) const SEED_RECORD: &str = "Cargo.lock.sdk";
+
 /// Start a program's `Cargo.lock` from the SDK's, so two programs resolve the
-/// same version of every third-party crate they share (spec 101 R4). Only a
-/// program with no lock of its own is seeded; the answer is whether it was.
-pub(crate) fn seed_lock(workspace_root: &Path, build_dir: &Path) -> bool {
+/// same version of every third-party crate they share (spec 101 R4), and keep
+/// it there when the SDK's lock moves.
+///
+/// The build folders live in the user's cache and outlast an SDK update. Until
+/// 2.1.164 a program was seeded only when it had no lock, so after a dependency
+/// bump it kept the old pins forever: it missed the shared libraries, or did
+/// not resolve at all (`cobolt-build-aliasdemo` kept `ab_glyph` 0.2.32 beside
+/// the SDK's 0.2.33 and failed with E0616). The SDK lock a program was seeded
+/// from is now kept beside its lock as `Cargo.lock.sdk`, as the External Crates
+/// probe does (2.1.158), and a program whose record differs from the SDK's lock
+/// — or that has a lock and no record, seeded before the record existed — is
+/// seeded again.
+///
+/// A reseed keeps what is the program's own: every package of its lock whose
+/// NAME the SDK's lock does not have — its root, its vendored External Crates
+/// (path packages under `[patch.crates-io]`) and the registry crates only they
+/// bring in — is carried over with its pin. A name the SDK's lock has takes the
+/// SDK's version: that is the point of the seed. Cargo drops what is unused and
+/// re-resolves a dependency edge whose version is no longer in the lock.
+///
+/// A lock cargo resolved afresh after a dropped seed (`NextAttempt::DropSeed`)
+/// keeps its record, so it is left alone until the SDK's lock changes again.
+pub(crate) fn seed_lock(workspace_root: &Path, build_dir: &Path) -> Seed {
     let target = build_dir.join("Cargo.lock");
-    if target.exists() {
-        return false;
+    let record = build_dir.join(SEED_RECORD);
+    let Ok(sdk) = std::fs::read_to_string(workspace_root.join("Cargo.lock")) else {
+        return Seed::Kept;
+    };
+    let own = std::fs::read_to_string(&target).ok();
+    let seed = match &own {
+        None => Seed::Started,
+        Some(_) if std::fs::read_to_string(&record).is_ok_and(|seed| seed == sdk) => return Seed::Kept,
+        Some(_) => Seed::Followed,
+    };
+    let lock = match &own {
+        Some(own) => followed_lock(&sdk, own),
+        None => sdk.clone(),
+    };
+    if std::fs::write(&target, lock).is_ok() && std::fs::write(&record, &sdk).is_ok() {
+        return seed;
     }
-    let source = workspace_root.join("Cargo.lock");
-    if !source.is_file() {
-        return false;
+    // A write that stopped halfway must not be left for cargo to choke on, and
+    // a record without its lock would keep a broken one.
+    let _ = std::fs::remove_file(&record);
+    match own {
+        Some(own) => {
+            let _ = std::fs::write(&target, own);
+        }
+        None => {
+            let _ = std::fs::remove_file(&target);
+        }
     }
-    if std::fs::copy(&source, &target).is_ok() {
-        return true;
+    Seed::Kept
+}
+
+/// The SDK's lock, with every `[[package]]` of the program's lock whose name the
+/// SDK's lock does not have appended ([`seed_lock`]).
+fn followed_lock(sdk: &str, own: &str) -> String {
+    let sdk_names: std::collections::HashSet<&str> =
+        lock_packages(sdk).iter().filter_map(|p| package_name(p)).collect();
+    let mut out = sdk.trim_end().to_string();
+    out.push('\n');
+    for package in lock_packages(own) {
+        if package_name(package).is_some_and(|name| !sdk_names.contains(name)) {
+            out.push('\n');
+            out.push_str(package.trim_end());
+            out.push('\n');
+        }
     }
-    // A copy that stopped halfway must not be left for cargo to choke on.
-    let _ = std::fs::remove_file(&target);
-    false
+    out
+}
+
+/// The `[[package]]` sections of a `Cargo.lock`, each from its header to the next section.
+fn lock_packages(lock: &str) -> Vec<&str> {
+    let mut starts: Vec<(usize, bool)> = Vec::new();
+    let mut at = 0;
+    for line in lock.split_inclusive('\n') {
+        if line.starts_with('[') {
+            starts.push((at, line.trim_end() == "[[package]]"));
+        }
+        at += line.len();
+    }
+    starts
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, package))| *package)
+        .map(|(i, (from, _))| &lock[*from..starts.get(i + 1).map_or(lock.len(), |next| next.0)])
+        .collect()
+}
+
+/// The `name = "…"` of one `[[package]]` section.
+fn package_name(package: &str) -> Option<&str> {
+    package
+        .lines()
+        .find_map(|l| l.strip_prefix("name = \"")?.strip_suffix('"'))
 }
 
 /// What a program's build does after one `cargo build` attempt ([`after_cargo_attempt`]).
@@ -622,22 +715,161 @@ mod tests {
     }
 
     #[test]
-    fn a_lock_is_seeded_only_when_the_program_has_none() {
+    fn a_lock_is_seeded_when_the_program_has_none_and_kept_while_the_sdks_is_unchanged() {
         let sdk = temp_dir("seed-sdk");
         let program = temp_dir("seed-prog");
         std::fs::write(sdk.join("Cargo.lock"), "sdk lock").unwrap();
-        assert!(seed_lock(&sdk, &program), "a program without a lock is seeded");
+        assert_eq!(seed_lock(&sdk, &program), Seed::Started, "a program without a lock is seeded");
         assert_eq!(std::fs::read_to_string(program.join("Cargo.lock")).unwrap(), "sdk lock");
+        assert_eq!(std::fs::read_to_string(program.join(SEED_RECORD)).unwrap(), "sdk lock", "the seed is recorded");
         std::fs::write(program.join("Cargo.lock"), "its own").unwrap();
-        assert!(!seed_lock(&sdk, &program), "a lock the program has is kept");
+        assert_eq!(seed_lock(&sdk, &program), Seed::Kept, "a lock the program has is kept while the SDK's is the same");
         assert_eq!(std::fs::read_to_string(program.join("Cargo.lock")).unwrap(), "its own");
         let bare = temp_dir("seed-bare");
         let other = temp_dir("seed-other");
-        assert!(!seed_lock(&bare, &other), "an SDK with no lock seeds nothing");
+        assert_eq!(seed_lock(&bare, &other), Seed::Kept, "an SDK with no lock seeds nothing");
         assert!(!other.join("Cargo.lock").exists());
+        assert!(!other.join(SEED_RECORD).exists());
         for d in [sdk, program, bare, other] {
             let _ = std::fs::remove_dir_all(d);
         }
+    }
+
+    const SDK_LOCK_1: &str = "\
+# This file is automatically @generated by Cargo.
+# It is not intended for manual editing.
+version = 4
+
+[[package]]
+name = \"ab_glyph\"
+version = \"0.2.32\"
+source = \"registry+https://github.com/rust-lang/crates.io-index\"
+dependencies = [
+ \"owned_ttf_parser\",
+]
+
+[[package]]
+name = \"owned_ttf_parser\"
+version = \"0.25.0\"
+source = \"registry+https://github.com/rust-lang/crates.io-index\"
+";
+
+    /// The 2026-12-11 case: the SDK moved `ab_glyph` and `owned_ttf_parser` on.
+    const SDK_LOCK_2: &str = "\
+# This file is automatically @generated by Cargo.
+# It is not intended for manual editing.
+version = 4
+
+[[package]]
+name = \"ab_glyph\"
+version = \"0.2.33\"
+source = \"registry+https://github.com/rust-lang/crates.io-index\"
+dependencies = [
+ \"owned_ttf_parser\",
+]
+
+[[package]]
+name = \"owned_ttf_parser\"
+version = \"0.25.1\"
+source = \"registry+https://github.com/rust-lang/crates.io-index\"
+";
+
+    /// A program's lock after its first build: the SDK's, plus its root, a vendored External Crate
+    /// (a `[patch]`ed path package, so no `source`) and a registry crate only that crate brings in.
+    fn program_lock(sdk: &str) -> String {
+        format!(
+            "{sdk}
+[[package]]
+name = \"aliasdemo\"
+version = \"0.1.0\"
+dependencies = [
+ \"ab_glyph\",
+ \"vendored_thing\",
+]
+
+[[package]]
+name = \"only_mine\"
+version = \"1.4.2\"
+source = \"registry+https://github.com/rust-lang/crates.io-index\"
+checksum = \"{}\"
+
+[[package]]
+name = \"vendored_thing\"
+version = \"0.3.0\"
+dependencies = [
+ \"ab_glyph\",
+ \"only_mine\",
+]
+",
+            "a".repeat(64)
+        )
+    }
+
+    /// An SDK update moves a program's lock onto the SDK's new pins, and the program's own packages
+    /// — its vendored External Crates and what only they bring in — keep their resolution.
+    #[test]
+    fn a_programs_lock_follows_the_sdks_when_it_changes_and_keeps_its_own_crates() {
+        let sdk = temp_dir("follow-sdk");
+        let program = temp_dir("follow-prog");
+        std::fs::write(sdk.join("Cargo.lock"), SDK_LOCK_1).unwrap();
+        assert_eq!(seed_lock(&sdk, &program), Seed::Started);
+        // cargo then adds the program's own packages to the lock.
+        std::fs::write(program.join("Cargo.lock"), program_lock(SDK_LOCK_1)).unwrap();
+        assert_eq!(seed_lock(&sdk, &program), Seed::Kept);
+
+        std::fs::write(sdk.join("Cargo.lock"), SDK_LOCK_2).unwrap();
+        assert_eq!(seed_lock(&sdk, &program), Seed::Followed, "the SDK moved on");
+        let lock = std::fs::read_to_string(program.join("Cargo.lock")).unwrap();
+        let packages: Vec<(&str, &str)> = lock_packages(&lock)
+            .iter()
+            .map(|p| {
+                let version = p.lines().find_map(|l| l.strip_prefix("version = \"")?.strip_suffix('"')).unwrap();
+                (package_name(p).unwrap(), version)
+            })
+            .collect();
+        assert_eq!(
+            packages,
+            [
+                ("ab_glyph", "0.2.33"),
+                ("owned_ttf_parser", "0.25.1"),
+                ("aliasdemo", "0.1.0"),
+                ("only_mine", "1.4.2"),
+                ("vendored_thing", "0.3.0"),
+            ],
+            "the SDK's new pins, and the program's own packages kept: {lock}"
+        );
+        assert!(lock.starts_with(SDK_LOCK_2.trim_end()), "the SDK's lock comes first, whole: {lock}");
+        assert!(lock.contains(&"a".repeat(64)), "a carried package keeps its checksum");
+        assert_eq!(std::fs::read_to_string(program.join(SEED_RECORD)).unwrap(), SDK_LOCK_2, "the new seed is recorded");
+        assert_eq!(seed_lock(&sdk, &program), Seed::Kept, "followed once, then kept");
+
+        // A program seeded before the record existed has a lock and no record: it follows too.
+        std::fs::write(program.join("Cargo.lock"), program_lock(SDK_LOCK_1)).unwrap();
+        std::fs::remove_file(program.join(SEED_RECORD)).unwrap();
+        assert_eq!(seed_lock(&sdk, &program), Seed::Followed, "no record, seeded again");
+        let lock = std::fs::read_to_string(program.join("Cargo.lock")).unwrap();
+        assert!(lock.contains("version = \"0.2.33\"") && !lock.contains("version = \"0.2.32\""), "{lock}");
+        assert!(lock.contains("name = \"vendored_thing\""), "{lock}");
+
+        // A lock cargo resolved afresh after a dropped seed keeps its record and is left alone.
+        std::fs::write(program.join("Cargo.lock"), "resolved afresh").unwrap();
+        assert_eq!(seed_lock(&sdk, &program), Seed::Kept);
+        assert_eq!(std::fs::read_to_string(program.join("Cargo.lock")).unwrap(), "resolved afresh");
+        for d in [sdk, program] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    /// The followed lock is one cargo reads: the SDK's packages and the program's own, nothing twice.
+    #[test]
+    fn a_followed_lock_holds_each_name_once() {
+        let lock = followed_lock(SDK_LOCK_2, &program_lock(SDK_LOCK_1));
+        let names: Vec<&str> = lock_packages(&lock).iter().filter_map(|p| package_name(p)).collect();
+        let mut unique = names.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(names.len(), unique.len(), "{lock}");
+        assert_eq!(lock.matches("version = 4").count(), 1, "{lock}");
     }
 
     #[test]

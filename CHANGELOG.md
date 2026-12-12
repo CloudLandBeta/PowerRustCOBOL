@@ -1,6 +1,28 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.164 — 2026-12-12
+
+**Fix: a program's `Cargo.lock` follows the SDK's when it changes, and keeps the program's own External Crates.** **Why:** a program's build folder (`~/Library/Caches/PowerRustCOBOL/builds/cobolt-build-<name>`) outlasts an SDK update, and `build_cache::seed_lock` seeded the lock only when the program had none. After a dependency bump an existing program kept the old pins forever. It then missed the shared libraries (spec 101 R4: the same versions in every program) or did not resolve at all. On 2026-12-11 `cobolt-build-aliasdemo` kept ab_glyph 0.2.32 with owned_ttf_parser 0.25.3 after the SDK had moved to ab_glyph 0.2.33, and its build failed with E0616 (`face` is private). The External Crates probe had the same flaw and was fixed in 2.1.158; this is the same fix for the build.
+- **The seed is recorded.** The SDK lock a program was seeded from is kept beside its lock as `Cargo.lock.sdk`, as the probe does. A program is seeded again when that record differs from the SDK's lock, or when it has a lock and no record (every program seeded before this release).
+- **What a reseed keeps.** The new lock is the SDK's, plus every package of the program's old lock whose *name* the SDK's lock does not have. That covers:
+  - the program's root;
+  - its vendored External Crates (path packages under `[patch.crates-io]`);
+  - the registry crates that only they bring in, with their pins and checksums.
+  - A name the SDK's lock has takes the SDK's version: that is the point of the seed. Cargo drops what is no longer used, and re-resolves a dependency edge whose version is no longer in the lock (checked with cargo 1.95 on a lock with dangling edges).
+- **Unchanged:** a program whose record matches the SDK's lock keeps its own lock untouched. A reseed that this machine cannot resolve is dropped as before (`NextAttempt::DropSeed`), and the lock cargo then resolves afresh keeps its record, so it is left alone until the SDK's lock changes again.
+- **The build log says which happened.** A first seed still logs "Starting this program's Cargo.lock from the SDK's". A reseed logs "The SDK's Cargo.lock has changed — moving this program's onto it, its own External Crates kept". `seed_lock` now answers `Seed::Kept`, `Started` or `Followed`; `build_core`, the Backend build, the warm-up and the generated-code compile check call it as before.
+- **Tests (`build_cache`):**
+  - `a_lock_is_seeded_when_the_program_has_none_and_kept_while_the_sdks_is_unchanged` replaces `a_lock_is_seeded_only_when_the_program_has_none`, and checks the record.
+  - `a_programs_lock_follows_the_sdks_when_it_changes_and_keeps_its_own_crates` replays the aliasdemo case: the SDK moves ab_glyph 0.2.32 → 0.2.33 and owned_ttf_parser 0.25.0 → 0.25.1. The program's lock takes both, and keeps its root, a vendored crate and a registry crate only that crate uses, with its checksum. It also covers a lock with no record, and a lock resolved afresh after a dropped seed.
+  - `a_followed_lock_holds_each_name_once`.
+- **Verified** on HEAD plus this change alone, in a clean worktree:
+  - `build_cache`: 15 pass;
+  - `cobolt-compiler --lib`, without the 13 tests that build whole programs: 283 pass and 0 fail before the run was stopped. The disk was down to 560 MB free;
+  - not run here, for disk space: those 13 tests (among them `the_cache_never_makes_a_build_fail`, the dropped-seed path) and the integration tests;
+  - not finished: 8 program-building tests still running when the run was stopped, among them `generated_binary_source_actually_compiles`.
+
+
 ## 2.1.162 — 2026-12-12
 
 **Supply chain: document import reads spreadsheets with calamine 0.40 itself; RUSTSEC-2026-0628 leaves the `deny.toml` baseline.** **Why:** the advisory says a hostile `.xls`, `.xlsb` or `.ods` can make calamine before 0.39 panic or allocate without bound. cobolt-docs reached calamine 0.38 through markdownify 0.3.10, its newest release, which requires `^0.38` and has no feature that turns the spreadsheet reader off. So the 2026-12-11 baseline (2.1.159) waived it.

@@ -567,9 +567,17 @@ fn cargo_build(
     // dropped and cargo resolves as it would without it. The staging folder and
     // its `target/` are per project and kept between builds, so a second build
     // recompiles only what changed.
-    let mut seeded = crate::build_cache::seed_lock(&root, &build_dir);
-    if seeded {
-        log("   starting Cargo.lock from the SDK's, so the backend uses the tested crate versions");
+    let mut seeded = false;
+    match crate::build_cache::seed_lock(&root, &build_dir) {
+        crate::build_cache::Seed::Kept => {}
+        crate::build_cache::Seed::Started => {
+            seeded = true;
+            log("   starting Cargo.lock from the SDK's, so the backend uses the tested crate versions");
+        }
+        crate::build_cache::Seed::Followed => {
+            seeded = true;
+            log("   the SDK's Cargo.lock has changed — moving the backend's onto it");
+        }
     }
     let target_dir = build_dir.join("target");
     let mut attempt_offline = true;
