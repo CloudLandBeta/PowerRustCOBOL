@@ -39,10 +39,12 @@ thiserror       = { workspace = true }
 # Build's start-up measurement. A generated module's only contact with the
 # outside is ABI v1, which this host implements over files and a console
 # (WASM-ABI-v1 §8). `wasmtime` (operator, 2026-10-22, WASM-010 Q2): pinned to
-# 44.0.3, the newest line whose `rust-version` is 1.92; its `runtime` feature
+# 44.0.3 then, the newest line whose `rust-version` was ours (1.92); since
+# 2026-12-11 to 48.0.11, its long-term-support line, whose `rust-version` is
+# ours now (1.95) and which the security fixes reach; its `runtime` feature
 # compiles one C helper (`helpers.c`), allowed by `tests/dependency_guard.rs`.
 [dependencies.wasmtime]
-version          = "=44.0.3"
+version          = "=48.0.11"
 default-features = false
 features         = ["cranelift", "runtime", "std"]
 optional         = true

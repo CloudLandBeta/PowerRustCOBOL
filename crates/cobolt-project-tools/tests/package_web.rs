@@ -254,7 +254,7 @@ fn stand_in(dir: &Path, system: System) -> RunnerManifest {
         "bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1,
         "components": [
             {"type": "file", "name": "prc-backend-runner", "hashes": [{"alg": "SHA-256", "content": sha(&runner)}]},
-            {"type": "library", "name": "wasmtime", "version": "44.0.3", "licenses": [{"license": {"name": "Apache-2.0"}}]},
+            {"type": "library", "name": "wasmtime", "version": "48.0.11", "licenses": [{"license": {"name": "Apache-2.0"}}]},
         ]
     }))
     .unwrap();

@@ -544,7 +544,7 @@ mod tests {
         let runner = serde_json::json!({
             "components": [
                 cobolt_wire::sbom::file_component("prc-backend-runner", "00"),
-                cobolt_wire::sbom::library_component("wasmtime", "44.0.3", "Apache-2.0"),
+                cobolt_wire::sbom::library_component("wasmtime", "48.0.11", "Apache-2.0"),
                 cobolt_wire::sbom::library_component("tokio", "1.40.0", "MIT"),
             ]
         })

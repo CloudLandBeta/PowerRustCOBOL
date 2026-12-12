@@ -192,7 +192,7 @@ fn the_host_tree_of_cobolt_wasm_compiles_no_c_but_wasmtimes_helper_and_is_permis
     let tree = tree(&root, Some("cobolt-wasm"), Some("host"), false);
     let meta = metadata(&root);
     let wt = tree.iter().find(|p| p.name == "wasmtime").expect("wasmtime is in the host tree");
-    assert_eq!(wt.version, "44.0.3", "wasmtime is pinned to the last line with rust-version 1.92");
+    assert_eq!(wt.version, "48.0.11", "wasmtime is pinned to its long-term-support line 48, whose rust-version is the workspace's 1.95");
     assert!(!tree.iter().any(|p| p.name.starts_with("wasmi")), "wasmi left cobolt-wasm (WASM-010 D2)");
     let with_scripts = tree.iter().filter(|p| meta.get(&(p.name.clone(), p.version.clone())).map(|m| m.has_build_script).unwrap_or(false)).count();
     let native = tree

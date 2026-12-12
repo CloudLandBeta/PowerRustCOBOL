@@ -28,7 +28,7 @@ cobolt-parser   = { path = "../cobolt-parser" }
 cobolt-semantic = { path = "../cobolt-semantic" }
 # The web build (WASM-010 T19): the WebAssembly generator, with its `host` feature
 # so the Build measures the module's start-up natively on wasmtime (operator,
-# 2026-10-22: wasmtime 44.0.3, the IDE included), and the bundler.
+# 2026-10-22: wasmtime, the IDE included; 48.0.11 since 2026-12-11), and the bundler.
 cobolt-wasm       = { path = "../cobolt-wasm" }
 cobolt-web-bundle = { path = "../cobolt-web-bundle" }
 # Spec 117 T26: an insight's lifecycle (state, versions, validation).

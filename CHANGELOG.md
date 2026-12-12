@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.155 — 2026-12-11
+
+**Fix (dependencies): wasmtime 44.0.3 → 48.0.11, its long-term-support line.** **Why:** the RustSec database of 2026-12-11 lists 14 advisories against wasmtime 44. Among them are memory corruption, stack-limit and Spectre-guard fixes, plus Cranelift offset overflows. Wasmtime no longer patches 44; every fix went to 36, 48, 50 and 51. wasmtime is no longer only in the test runners: the Backend runner, the desktop runner (`prc-runner`) and the Build run on it. It was pinned to 44.0.3 because that was the newest release that built with Rust 1.92. The platform has been built with Rust 1.95 since 2.0.469, and 48 is the long-term-support line that 1.95 builds; 50 and 51 need 1.97. **What changed:**
+- The pin moves to `=48.0.11` in cobolt-runner-engine, cobolt-runner, cobolt-wasm and the web player's native tests, and in both locks. Cranelift moves from 0.131 to 0.135.
+- No line of our code changed: the engine settings, pooling, epoch interruption and precompiled modules all build as before.
+- The web player's lock also takes serde_json 1.0.157 and url 2.5.9, as the workspace's did in 2.1.154.
+- THIRD_PARTY_NOTICES names the new versions.
+
+**Tests passed:** runner-engine 7, runner 34, wasm 85, wasm-abi 66, backend-runner 40, compiler 329, project-tools 335, cli 110, the player's native tests 249. Two reds predate this change; 2.1.156 fixes both.
+
 ## 2.1.154 — 2026-12-11
 
 **Fix (dependencies): the compatible updates the 2026-12-11 security advisories ask for.** **Why:** the RustSec database of 2026-12-11 reports advisories against crates in the workspace lock that a patch or minor release fixes. **What changed:**

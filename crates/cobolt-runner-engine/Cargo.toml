@@ -14,10 +14,10 @@ license.workspace      = true
 repository.workspace   = true
 
 [dependencies]
-# The engine the generator's tests already run on (WASM-010 Q2, pinned to 44.0.3),
+# The engine the generator's tests already run on (WASM-010 Q2; pinned to 48.0.11, the LTS line, since 2026-12-11),
 # with `parallel-compilation` so machine code is made on every core (plan §4.6).
 # `runtime` compiles wasmtime's one C helper, allowed by cobolt-wasm's dependency guard.
-wasmtime = { version = "=44.0.3", default-features = false, features = ["cranelift", "runtime", "std", "parallel-compilation"] }
+wasmtime = { version = "=48.0.11", default-features = false, features = ["cranelift", "runtime", "std", "parallel-compilation"] }
 # The host's target triple, the same crate and line wasmtime itself parses triples with.
 target-lexicon = "0.13"
 # The machine code's checksum and the cache's keys.

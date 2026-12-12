@@ -60,7 +60,7 @@ fn stand_in(dir: &Path, name: &str) -> RunnerFiles {
         "bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1,
         "components": [
             cobolt_wire::sbom::file_component("prc-backend-runner", "00"),
-            cobolt_wire::sbom::library_component("wasmtime", "44.0.3", "Apache-2.0"),
+            cobolt_wire::sbom::library_component("wasmtime", "48.0.11", "Apache-2.0"),
         ]
     });
     let sbom_path = dir.join(BACKEND_RUNNER_SBOM);

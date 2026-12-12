@@ -190,7 +190,7 @@ License and texts:
          base16 0.2 (Thom Chiovoloni), encoding-index-japanese / -korean / -simpchinese / -singlebyte / -tradchinese 1.20141219 and
          encoding_index_tests (Kang Seonghoon)
        Apache-2.0 WITH LLVM-exception — licenses/Apache-2.0-with-LLVM-exception.txt
-         wasmtime 44 and its internal crates, cranelift-* 0.131, pulley-* 44, regalloc2 0.15 (The Wasmtime / Cranelift Project Developers),
+         wasmtime 48 and its internal crates, cranelift-* 0.135, pulley-* 48, regalloc2 0.15 (The Wasmtime / Cranelift Project Developers),
          target-lexicon 0.12 and 0.13 (Dan Gohman and contributors)
        (MIT OR Apache-2.0) AND NCSA
          libfuzzer-sys 0.4 (The rust-fuzz Project Developers), which embeds LLVM's libFuzzer; its MIT and Apache-2.0 texts are in the crate

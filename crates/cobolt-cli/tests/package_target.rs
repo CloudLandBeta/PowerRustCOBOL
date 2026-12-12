@@ -185,7 +185,7 @@ fn the_package_of_every_system_through_the_command_line() {
     runner.extend(format!("stand-in runner of {system} ").bytes().cycle().take(6000));
     let sbom = serde_json::to_vec_pretty(&serde_json::json!({
         "bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1,
-        "components": [{"type": "library", "name": "wasmtime", "version": "44.0.3", "licenses": [{"license": {"name": "Apache-2.0"}}]}]
+        "components": [{"type": "library", "name": "wasmtime", "version": "48.0.11", "licenses": [{"license": {"name": "Apache-2.0"}}]}]
     }))
     .unwrap();
     std::fs::write(folder.join(system.runner_name()), &runner).unwrap();
