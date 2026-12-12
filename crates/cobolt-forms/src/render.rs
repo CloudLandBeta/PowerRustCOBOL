@@ -6567,7 +6567,15 @@ fn viewer_view_interactive(
     let mut st = crate::paint::ViewerPaintState::from_control(ctrl, view_index, None, alpha);
     let source = st.source.clone();
     let content = crate::paint::viewer_first_page_content(ui.ctx(), &ctrl.id, &source);
-    let page_count = crate::paint::viewer_page_spans(ui.ctx(), &source).max(1);
+    // An insight is never decoded as a document, so no page spans are cached for it: its pages are
+    // the insight's own, which the runtime reports in `_PageCount` when it opens one (spec 117
+    // §11.2). Counted from the cache, an insight had one page, and the clamp below wrote `Page` back
+    // to 1 the frame after `InsightGoToPage` moved it (T42).
+    let page_count = if crate::viewer_insight::is_insight_source(&source) {
+        ctrl.get_prop("_PageCount").map(|v| v.as_i64()).unwrap_or(1).max(1) as usize
+    } else {
+        crate::paint::viewer_page_spans(ui.ctx(), &source).max(1)
+    };
     st.content = content.as_deref();
     st.page_count = page_count;
 
@@ -18966,6 +18974,49 @@ mod tests {
         let by_event = copied(&frame(vec![egui::Event::Copy]));
         println!("streamed viewer — dragged across the reply, Cmd/Ctrl+C (Event::Copy) copied {by_event:?}");
         assert!(by_event.contains("twenty working days"), "Cmd/Ctrl+C must copy the selection: {by_event:?}");
+    }
+
+    /// Spec 117 T42: a Viewer showing an insight keeps the page `InsightGoToPage` chose. An insight is
+    /// never decoded as a document, so its pages are the `_PageCount` the runtime reported; counted
+    /// from the document cache it had one, and the paint wrote `Page` back to 1.
+    #[test]
+    fn a_viewer_showing_an_insight_keeps_the_page_the_program_chose() {
+        let mut viewer = ctrl("VWR", ControlType::Viewer, 10, 10, 560, 360);
+        for (k, v) in [
+            ("Source", "insight:sales-performance-2026"),
+            ("_LoadedSource", "insight:sales-performance-2026"),
+            ("Format", "Insight"),
+            ("_PageCount", "2"),
+            ("Page", "2"),
+            ("View1Page", "2"),
+        ] {
+            viewer.set_prop(k, crate::PropValue::String(v.into()));
+        }
+        let controls = vec![viewer];
+        let ctx = egui::Context::default();
+        let active = ActiveTabs::new();
+        let mut writes = Vec::new();
+        for _ in 0..3 {
+            let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), Vec2::new(600.0, 400.0))), ..Default::default() };
+            let mut out = ctx.run_ui(raw, |root_ui| {
+                egui::CentralPanel::default().show_inside(root_ui, |ui| {
+                    let input = RenderInput {
+                        css_final: None,
+                        controls: &controls,
+                        state: &DesignedVisibility,
+                        form_size: Vec2::new(600.0, 400.0),
+                        glass: true,
+                        mode: RenderMode::Interactive,
+                        active_tabs: &active,
+                        backdrop: Default::default(),
+                    };
+                    writes.extend(render_form(ui, &input).prop_updates);
+                });
+            });
+            out.textures_delta.clear();
+        }
+        let pages: Vec<&(String, String, String)> = writes.iter().filter(|(c, p, _)| c == "VWR" && (p == "Page" || p == "View1Page")).collect();
+        assert!(pages.iter().all(|(_, _, v)| v == "2"), "page 2 of the insight stays page 2: {pages:?}");
     }
 
     /// A real Viewer, driven through `render_form` the way a person drives it:

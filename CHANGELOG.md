@@ -1,6 +1,14 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.167 — 2026-12-12
+
+**Fix: a Viewer showing an insight keeps the page `InsightGoToPage` chose. It no longer goes back to page 1 the next frame.** **Why:** the Viewer's paint clamps `Page` to the document's page count and writes the result back. It counted pages from the document cache (`viewer_page_spans`), which an insight never fills: an insight is painted from its definition and never decoded as a document (spec 117 §11.2). So every insight had one page, and the frame after `InsightGoToPage("regions")` moved `Page` to 2, the paint wrote `Page` and `View1Page` back to 1. A handler that read `Page` in the same statement block saw 2, which is why the T39 host test (`viewer_insight_hosts`) passed. Any later read, and the page the desktop web view was told to show, said 1. The PowerInsights example's Regions button (T42) found it.
+- **The change (`cobolt-forms/src/render.rs`):** for an `insight:` source, the page count is the `_PageCount` the runtime writes when it opens the insight (`viewer_door::publish_insight`). Every other source counts its decoded pages as before.
+- **Test:** `a_viewer_showing_an_insight_keeps_the_page_the_program_chose` (cobolt-forms, feature `render`). It renders an insight Viewer on page 2 of 2 for three frames: before the fix the paint wrote `Page` and `View1Page` back to 1 every frame; now nothing writes anything but 2.
+- **Verified:** cobolt-forms with `render`: 1,544 unit tests and every integration test pass; without it, 818. cobolt-form-host 203 (and 203 with `insight-view`); the runtime's `viewer_insight_door`; cobolt-cli `viewer_insight_hosts`. Without the fix the new test fails, writing page 1 back.
+
+
 ## 2.1.166 — 2026-12-12
 
 **Spec 117 T41: a Viewer that shows an insight is web class C. Check refuses it on a web or mobile form until a later version, and says what to do instead.** **Why:** the Viewer is class B on the web (`web_class.rs`): its documents work in the browser. An `insight:` source does not. The browser player for a Viewer is Phase 2 (spec §11.3, M12), so a web or mobile form that named one would build and then show nothing. Check now says so at the line that names it.
