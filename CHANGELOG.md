@@ -23,6 +23,44 @@
   - not finished: 8 program-building tests still running when the run was stopped, among them `generated_binary_source_actually_compiles`.
 
 
+## 2.1.163 — 2026-12-12
+
+**Supply chain: the Backend's token and sealed-channel cryptography moves to the next RustCrypto generation. RUSTSEC-2026-0620 and RUSTSEC-2023-0071 leave the `deny.toml` baseline.** **Why:** `curve25519-dalek` 4.1.3 reached the lock through `x25519-dalek` 2 (cobolt-wire's sealed channel) and through `ed25519-dalek` 2 (under jsonwebtoken 11). Its 4.x AVX-512 backend carries RUSTSEC-2026-0620. The fix is 5.x, and 5.x only comes with jsonwebtoken 12, so the 2026-12-11 baseline (2.1.159) waived it and left the move as its own task.
+- **The versions:**
+  - jsonwebtoken 11.1 → 12.0, still on the `rust_crypto` backend;
+  - x25519-dalek 2 → 3, curve25519-dalek 4.1.3 → 5.1 and ed25519-dalek 2 → 3;
+  - in the server's test kit, p256 0.13 → 0.14 and rsa 0.9 → 0.10;
+  - pulled along: p384 0.14, ecdsa 0.17, elliptic-curve 0.14, crypto-bigint 0.7, signature 3, der 0.8, pkcs1 0.8, pkcs8 0.11, sec1 0.8 and spki 0.8.
+  - `num-bigint-dig` and `pem` leave the lock.
+  - The web player's own lock moves to x25519-dalek 3 / curve25519-dalek 5 as well.
+  - hkdf, sha2, hmac and chacha20poly1305 stay as they are: nothing here needs them to move.
+- **Code:**
+  - jsonwebtoken 12 makes `EncodingKey::from_secret` and `DecodingKey::from_secret` fallible, and refuses an empty HMAC key. The development-token check (`jwt.rs`) and `mint_dev_token_with` (`dev.rs`) now return that refusal as the error they already returned (`TOKEN_INVALID` / the message). An empty development secret now verifies nothing; before, it accepted tokens signed with an empty key.
+  - The test kit draws randomness from `getrandom`'s `SysRng` (feature `sys_rng`), not from `rand_core::OsRng`, which is gone in rand_core 0.10. It takes SHA-256 and the `signature` traits from `rsa`'s re-exports. The direct `rand_core` and `signature` dependencies are gone.
+  - The test kit uses `rsa::PrivateKey` / `PublicKey`, `to_sec1_point`, and `Generate::generate_from_rng`.
+  - The RSA test issuer's JWKS writes `n` and `e` with `n_bytes()` / `e_bytes()`, the same trimmed big-endian bytes as before, so `e` is still `AQAB`.
+  - Four call sites in the server's tests unwrap the fallible HMAC key; no assertion changes. The fuzzer's "empty HMAC key" case now yields a token with no signature, which is refused all the same.
+- **Formats unchanged:**
+  - cobolt-wire's sealed channel, including its RFC 7748 vector test, passes as it was;
+  - the token tests (`token_rules`, `fuzz_tokens`, `loopback`) pass unchanged.
+- **Still pure Rust:** no ring, aws-lc or rustls in the server's or the player's closure. Both ban lists (`deny-bans.toml`) pass.
+- **`deny.toml`:**
+  - RUSTSEC-2026-0620 is removed: curve25519-dalek 4 has left both locks.
+  - RUSTSEC-2023-0071 (rsa 0.9, Marvin) is removed: rsa 0.9 has left the lock.
+  - The reason on RUSTSEC-2026-0387 (crypto-bigint 0.5) now says it comes only through aws-config's p256 0.13.
+  - The "Added 2026-12-11" vulnerability heading is gone: with RUSTSEC-2026-0628 (2.1.162) and RUSTSEC-2026-0620 retired, it has no entries left.
+- **`THIRD_PARTY_NOTICES.md`** names the Backend's token and sealed-channel crypto crates, with their licences.
+- **Verified** on HEAD 62758dc9 plus this change:
+  - `cargo deny check advisories`: ok for the main lock and for the web player's;
+  - both `deny-bans.toml` lists, server and player: ok;
+  - `cobolt-wire --all-features`: 60 pass;
+  - `cobolt-server --features testkit`: 199 pass, 0 fail, in 32 binaries. `loopback`, `remote_bindings` and `remote_indexed_file` were re-run after a full disk failed them;
+  - `cobolt-compiler --test supply_chain`: passes;
+  - `cobolt-backend-runner`: 40 pass, 1 ignored;
+  - the web player: its `wasm32-unknown-unknown` check builds, and its `dependency_guard` passes (7).
+  - Not run: a compile check of cobolt-cli and cobolt-web-tests. The disk filled again. Neither calls jsonwebtoken or the crypto crates directly.
+
+
 ## 2.1.162 — 2026-12-12
 
 **Supply chain: document import reads spreadsheets with calamine 0.40 itself; RUSTSEC-2026-0628 leaves the `deny.toml` baseline.** **Why:** the advisory says a hostile `.xls`, `.xlsb` or `.ods` can make calamine before 0.39 panic or allocate without bound. cobolt-docs reached calamine 0.38 through markdownify 0.3.10, its newest release, which requires `^0.38` and has no feature that turns the spreadsheet reader off. So the 2026-12-11 baseline (2.1.159) waived it.

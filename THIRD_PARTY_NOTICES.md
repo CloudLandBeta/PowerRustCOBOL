@@ -140,6 +140,21 @@ Homepage: https://github.com/RustCrypto — https://github.com/zkcrypto/ff
 License: Apache-2.0 OR MIT (ff and group: MIT/Apache-2.0)
 Used by: aws-config (the P-256 key of an `aws login` session); pure Rust
 
+Component: The Backend's token and sealed-channel cryptography — jsonwebtoken 12 (feature `rust_crypto`);
+           RustCrypto rsa 0.10, p256 0.14, p384 0.14, ecdsa 0.17, elliptic-curve 0.14, primeorder,
+           primefield, crypto-bigint 0.7, crypto-primes, rfc6979, sec1 0.8, signature 3, ed25519 3,
+           der 0.8, spki 0.8, pkcs1 0.8, pkcs8 0.11, serdect; ff 0.14, group 0.14, wnaf;
+           dalek-cryptography curve25519-dalek 5, x25519-dalek 3, ed25519-dalek 3; fiat-crypto 0.3
+Homepage: https://github.com/Keats/jsonwebtoken — https://github.com/RustCrypto —
+          https://github.com/dalek-cryptography/curve25519-dalek — https://github.com/zkcrypto
+License: jsonwebtoken MIT; the RustCrypto crates Apache-2.0 OR MIT (ff, group, wnaf: MIT/Apache-2.0);
+         curve25519-dalek, x25519-dalek, ed25519-dalek BSD-3-Clause; fiat-crypto MIT OR Apache-2.0 OR BSD-1-Clause
+Used by: cobolt-server (verifying sign-in tokens: RS/PS, ES256/ES384, EdDSA, and HS256 for development
+         tokens) and cobolt-wire's sealed channel (X25519), linked by the Backend and by the web player;
+         the test kit signs its test tokens and certificate with rsa and p256. Pure Rust: no ring, no aws-lc-rs
+Notes: Unmodified. Moved together on 2026-12-12 from jsonwebtoken 11 / rsa 0.9 / p256 0.13 /
+       curve25519-dalek 4 (RUSTSEC-2026-0620, RUSTSEC-2023-0071).
+
 Component: time 0.3 (time, time-core, time-macros), deranged, num-conv, powerfmt
 Homepage: https://github.com/time-rs/time
 License: MIT OR Apache-2.0

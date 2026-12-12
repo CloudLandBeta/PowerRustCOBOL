@@ -15,7 +15,7 @@ repository.workspace   = true
 
 [features]
 # `cobolt_server::testkit`: the loopback tests' certificate, identity provider and raw client. Not in `default`.
-testkit = ["server", "client", "interpreter", "dep:rcgen", "dep:p256", "dep:rand_core", "dep:rsa", "dep:signature", "jsonwebtoken/use_pem"]
+testkit = ["server", "client", "interpreter", "dep:rcgen", "dep:p256", "dep:rsa", "getrandom/sys_rng", "jsonwebtoken/use_pem"]
 default = ["server", "client", "interpreter"]
 
 # Reading a backend project and packing it: the programs, `exports.toml`, the
@@ -89,7 +89,7 @@ flate2          = { workspace = true, optional = true }
 cobolt-runtime  = { path = "../cobolt-runtime", default-features = false, optional = true }
 # JSON Web Tokens verified with the RustCrypto backend (rsa, p256, p384, hmac,
 # sha2, ed25519-dalek): pure Rust, no ring, no aws-lc-rs.
-jsonwebtoken = { version = "11", default-features = false, features = ["rust_crypto"], optional = true }
+jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"], optional = true }
 # The issuer's keys (JWKS) are fetched with the operating system's TLS.
 ureq      = { version = "2", default-features = false, features = ["json", "gzip", "native-tls"], optional = true }
 tracing-subscriber = { workspace = true, optional = true }
@@ -111,10 +111,9 @@ base64    = { version = "0.22", optional = true }
 getrandom = { version = "0.4", optional = true }
 # The test kit (WASM-015 D5): a certificate authority and an identity provider of one, RustCrypto only.
 rcgen     = { version = "0.14", default-features = false, features = ["pem"], optional = true }
-p256      = { version = "0.13", features = ["ecdsa", "pkcs8", "pem"], optional = true }
-rand_core = { version = "0.6", features = ["getrandom"], optional = true }
-rsa       = { version = "0.9", features = ["sha2"], optional = true }
-signature = { version = "2", optional = true }
+# The randomness is `getrandom`'s `SysRng` (its `sys_rng` feature); SHA-256 and the `signature` traits are the ones `rsa` re-exports.
+p256      = { version = "0.14", features = ["ecdsa", "pkcs8", "pem"], optional = true }
+rsa       = { version = "0.10", optional = true }
 
 # The Backend as a Windows service (spec 113): the Service Control Manager's own functions, nothing else.
 # The version already in the lock file (0.61.2); Windows only, and only with `server`.

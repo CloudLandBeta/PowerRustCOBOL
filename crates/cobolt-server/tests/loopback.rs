@@ -274,7 +274,7 @@ async fn tokens_are_accepted_and_refused_for_the_right_reasons() {
     let hs = jsonwebtoken::encode(
         &jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256),
         &claims(AUDIENCE, &rig.issuer.issuer, now + 600, json!({})),
-        &jsonwebtoken::EncodingKey::from_secret(rig.issuer.jwks().as_bytes()),
+        &jsonwebtoken::EncodingKey::from_secret(rig.issuer.jwks().as_bytes()).unwrap(),
     )
     .unwrap();
     cases.push(("HS256 with the public key as the secret", hs, 2001));

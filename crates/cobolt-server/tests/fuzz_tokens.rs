@@ -320,13 +320,14 @@ fn forged(rng: &mut Rng, env: &mut Env, doc: &str) -> (String, bool) {
             };
             let mut jh = jsonwebtoken::Header::new(alg);
             jh.kid = kid.as_str().map(str::to_owned);
-            jsonwebtoken::encode(&jh, &good, &jsonwebtoken::EncodingKey::from_secret(&secret)).unwrap_or_default()
+            // jsonwebtoken 12 will not make an empty HMAC key: that case is then a token with no signature at all.
+            jsonwebtoken::EncodingKey::from_secret(&secret).and_then(|k| jsonwebtoken::encode(&jh, &good, &k)).unwrap_or_default()
         }
         // The development secret itself: genuine where the secret is configured, with the header the test picks.
         _ => {
             let mut jh = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256);
             jh.kid = kid.as_str().map(str::to_owned);
-            let t = jsonwebtoken::encode(&jh, &good, &jsonwebtoken::EncodingKey::from_secret(DEV_SECRET.as_bytes())).unwrap_or_default();
+            let t = jsonwebtoken::EncodingKey::from_secret(DEV_SECRET.as_bytes()).and_then(|k| jsonwebtoken::encode(&jh, &good, &k)).unwrap_or_default();
             env.dev_known.insert(signing_input(&t).to_owned(), t.clone());
             t
         }

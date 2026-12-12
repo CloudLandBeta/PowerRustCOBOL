@@ -101,7 +101,7 @@ async fn an_unsigned_token_and_a_shared_secret_token_are_never_accepted() {
     let forged = jsonwebtoken::encode(
         &jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256),
         &claims(json!({})),
-        &jsonwebtoken::EncodingKey::from_secret(issuer.jwks().as_bytes()),
+        &jsonwebtoken::EncodingKey::from_secret(issuer.jwks().as_bytes()).unwrap(),
     )
     .unwrap();
     let (code, message) = refused(&v, &forged).await;

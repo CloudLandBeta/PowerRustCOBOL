@@ -107,8 +107,8 @@ pub fn mint_dev_token_with(secret: &str, sub: &str, roles: &[&str], claims: &BTr
     body.insert("iat".into(), serde_json::json!(now));
     body.insert("exp".into(), serde_json::json!(now + ttl_secs));
     body.insert("iss".into(), serde_json::json!("prc-dev"));
-    jsonwebtoken::encode(&jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256), &serde_json::Value::Object(body), &jsonwebtoken::EncodingKey::from_secret(secret.as_bytes()))
-        .map_err(|e| e.to_string())
+    let key = jsonwebtoken::EncodingKey::from_secret(secret.as_bytes()).map_err(|e| e.to_string())?;
+    jsonwebtoken::encode(&jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256), &serde_json::Value::Object(body), &key).map_err(|e| e.to_string())
 }
 
 impl DevServer {

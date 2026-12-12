@@ -143,7 +143,9 @@ impl TokenValidator {
             v.validate_aud = false;
             v.validate_nbf = true;
             v.set_required_spec_claims(&["exp", "sub"]);
-            let data = jsonwebtoken::decode::<Value>(token, &DecodingKey::from_secret(secret.as_bytes()), &v).map_err(map_jwt_error)?;
+            // jsonwebtoken 12 refuses an empty HMAC key when the key is made: an empty secret verifies nothing.
+            let key = DecodingKey::from_secret(secret.as_bytes()).map_err(map_jwt_error)?;
+            let data = jsonwebtoken::decode::<Value>(token, &key, &v).map_err(map_jwt_error)?;
             return self.extract(&data.claims, true);
         }
 

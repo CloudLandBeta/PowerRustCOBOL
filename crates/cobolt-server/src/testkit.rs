@@ -25,7 +25,8 @@ use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use p256::ecdsa::SigningKey;
 use p256::pkcs8::EncodePrivateKey;
-use rand_core::OsRng;
+use getrandom::rand_core::UnwrapErr;
+use getrandom::SysRng;
 use serde_json::{json, Value};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
@@ -44,7 +45,7 @@ use crate::serve::{Options, ServerHandle};
 // under 2048 bits. The key is made once per machine and kept in the temp folder.
 
 struct TestKey {
-    signing: rsa::pkcs1v15::SigningKey<sha2::Sha256>,
+    signing: rsa::pkcs1v15::SigningKey<rsa::sha2::Sha256>,
     public_der: Vec<u8>,
 }
 
@@ -59,7 +60,7 @@ impl rcgen::PublicKeyData for TestKey {
 
 impl rcgen::SigningKey for TestKey {
     fn sign(&self, msg: &[u8]) -> Result<Vec<u8>, rcgen::Error> {
-        use signature::{SignatureEncoding, Signer};
+        use rsa::signature::{SignatureEncoding, Signer};
         let sig = self.signing.sign(msg);
         Ok(sig.to_vec())
     }
@@ -96,10 +97,10 @@ pub fn test_cert() -> TestCert {
 fn make_cert() -> TestCert {
     use rsa::pkcs1::EncodeRsaPublicKey;
     use rsa::pkcs8::EncodePrivateKey as _;
-    let private = rsa::RsaPrivateKey::new(&mut OsRng, 2048).expect("rsa key");
+    let private = rsa::PrivateKey::new(&mut SysRng, 2048).expect("rsa key");
     let key_pem = private.to_pkcs8_pem(rsa::pkcs8::LineEnding::LF).expect("pkcs8").to_string();
-    let public_der = rsa::RsaPublicKey::from(&private).to_pkcs1_der().expect("pkcs1").as_bytes().to_vec();
-    let key = TestKey { signing: rsa::pkcs1v15::SigningKey::<sha2::Sha256>::new(private), public_der };
+    let public_der = rsa::PublicKey::from(&private).to_pkcs1_der().expect("pkcs1").as_bytes().to_vec();
+    let key = TestKey { signing: rsa::pkcs1v15::SigningKey::<rsa::sha2::Sha256>::new(private), public_der };
     let mut params = rcgen::CertificateParams::new(vec!["localhost".to_string()]).expect("params");
     params.subject_alt_names.push(rcgen::SanType::IpAddress(IpAddr::from([127, 0, 0, 1])));
     params.distinguished_name.push(rcgen::DnType::CommonName, "prc-test-backend");
@@ -120,13 +121,14 @@ pub struct Issuer {
 
 impl Issuer {
     pub fn new(issuer: &str, kid: &str) -> Self {
-        let signing = SigningKey::random(&mut OsRng);
+        use p256::elliptic_curve::Generate;
+        let signing = SigningKey::generate_from_rng(&mut UnwrapErr(SysRng));
         let pkcs8_der = signing.to_pkcs8_der().expect("der").as_bytes().to_vec();
         Issuer { issuer: issuer.to_string(), kid: kid.to_string(), signing, pkcs8_der }
     }
 
     pub fn jwks(&self) -> String {
-        let p = self.signing.verifying_key().to_encoded_point(false);
+        let p = self.signing.verifying_key().to_sec1_point(false);
         let (x, y) = (p.x().unwrap(), p.y().unwrap());
         json!({"keys": [{"kty": "EC", "crv": "P-256", "alg": "ES256", "use": "sig", "kid": self.kid,
                          "x": URL_SAFE_NO_PAD.encode(x), "y": URL_SAFE_NO_PAD.encode(y)}]})
@@ -202,8 +204,7 @@ pub fn backend_dir(name: &str, exports: &str, sources: &[(&str, &str)]) -> std::
 }
 
 fn rand_suffix() -> u64 {
-    use rand_core::RngCore;
-    OsRng.next_u64()
+    getrandom::u64().expect("random")
 }
 
 // ── a running server ──────────────────────────────────────────────────────────
@@ -558,22 +559,22 @@ pub struct RsaIssuer {
     pub issuer: String,
     pub kid: String,
     key_pem: String,
-    public: rsa::RsaPublicKey,
+    public: rsa::PublicKey,
 }
 
 impl RsaIssuer {
     pub fn new(issuer: &str, kid: &str) -> Self {
         use rsa::pkcs8::DecodePrivateKey;
         let key_pem = test_cert().key_pem;
-        let private = rsa::RsaPrivateKey::from_pkcs8_pem(&key_pem).expect("the test key");
-        RsaIssuer { issuer: issuer.to_string(), kid: kid.to_string(), key_pem, public: rsa::RsaPublicKey::from(&private) }
+        let private = rsa::PrivateKey::from_pkcs8_pem(&key_pem).expect("the test key");
+        RsaIssuer { issuer: issuer.to_string(), kid: kid.to_string(), key_pem, public: rsa::PublicKey::from(&private) }
     }
 
     pub fn jwks(&self) -> String {
         use rsa::traits::PublicKeyParts;
         json!({"keys": [{"kty": "RSA", "alg": "RS256", "use": "sig", "kid": self.kid,
-                         "n": URL_SAFE_NO_PAD.encode(self.public.n().to_bytes_be()),
-                         "e": URL_SAFE_NO_PAD.encode(self.public.e().to_bytes_be())}]})
+                         "n": URL_SAFE_NO_PAD.encode(self.public.n_bytes()),
+                         "e": URL_SAFE_NO_PAD.encode(self.public.e_bytes())}]})
         .to_string()
     }
 
