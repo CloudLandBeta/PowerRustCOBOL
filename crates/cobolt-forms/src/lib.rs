@@ -48,6 +48,8 @@ pub mod menu;
 pub mod connections;
 /// Spec 056 — responsive layout: one pure solver shared by every surface.
 pub mod layout;
+// A ComboBox's or ListBox's `SelectedIndex` and `Value` kept in step, in every host.
+pub mod list_selection;
 pub mod model;
 // The numeric-edited PICTURE engine. It lives here, not in `cobolt-runtime`,
 // because a TextBox carrying a `Picture` has to show the *same* edited text the

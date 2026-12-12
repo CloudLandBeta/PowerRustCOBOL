@@ -13392,48 +13392,24 @@ impl Interpreter {
     /// The index counts the items as the list SHOWS them (Sorted applied), as
     /// a pick reports it; -1 or an index past the end clears the selection.
     fn sync_list_selection(&mut self, obj: &str, prop: &str, val: &str) {
+        use cobolt_forms::list_selection as sel;
         let by_index = prop.eq_ignore_ascii_case("SelectedIndex");
         if !((by_index || prop.eq_ignore_ascii_case("Value")) && self.is_list_object(obj)) {
             return;
         }
-        let mut items: Vec<String> = self.obj_get(obj, "Items").lines().map(str::to_owned).collect();
-        if matches!(self.obj_get(obj, "Sorted").as_str(), "1" | "true" | "TRUE" | "True") {
-            items.sort_by_key(|a| a.to_lowercase());
-        }
-        if !by_index {
-            // The other direction (operator, 2026-10-03): `MOVE EMP-UF TO
-            // CBO-UF::Value` showed the item but left SelectedIndex where it
-            // was, so GetSelectedIndex() answered the old position. The index
-            // follows the value: the first item equal to it as the list SHOWS
-            // it, counting from 1, or 0 when no item is (a typed value in an
-            // editable combo). A COBOL field arrives space-padded, so trailing
-            // spaces do not count.
-            let wanted = val.trim_end();
-            let index = items
-                .iter()
-                .position(|item| item.trim_end() == wanted)
-                .map_or(0, |i| i as i64 + 1)
-                .to_string();
-            if self.obj_get(obj, "SelectedIndex") != index {
-                self.objects.set_property(obj, "SelectedIndex", index.clone());
-                if let Some(tx) = &self.state_tx {
-                    let _ = tx.send(StateUpdate::new(obj.to_string(), "SelectedIndex".to_string(), index));
-                }
-            }
-            return;
-        }
-        // From 1, as COBOL counts: 1 is the first item; 0 (or less) selects nothing.
-        let chosen = val
-            .trim()
-            .parse::<i64>()
-            .ok()
-            .and_then(|i| usize::try_from(i - 1).ok())
-            .and_then(|i| items.get(i).cloned())
-            .unwrap_or_default();
-        if self.obj_get(obj, "Value") != chosen {
-            self.objects.set_property(obj, "Value", chosen.clone());
+        let (items, sorted) = (self.obj_get(obj, "Items"), sel::sorted_flag(&self.obj_get(obj, "Sorted")));
+        // Either way round, as every host does it (`cobolt_forms::list_selection`). The other
+        // direction (operator, 2026-10-03): `MOVE EMP-UF TO CBO-UF::Value` showed the item but left
+        // SelectedIndex where it was, so GetSelectedIndex() answered the old position.
+        let (other, follows) = if by_index {
+            ("Value", sel::value_at(&items, sorted, val))
+        } else {
+            ("SelectedIndex", sel::index_of(&items, sorted, val))
+        };
+        if self.obj_get(obj, other) != follows {
+            self.objects.set_property(obj, other, follows.clone());
             if let Some(tx) = &self.state_tx {
-                let _ = tx.send(StateUpdate::new(obj.to_string(), "Value".to_string(), chosen));
+                let _ = tx.send(StateUpdate::new(obj.to_string(), other.to_string(), follows));
             }
         }
     }

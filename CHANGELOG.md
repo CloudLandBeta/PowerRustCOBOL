@@ -1,6 +1,23 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.169 — 2026-12-12
+
+**Fix: in a web or mobile application, and in a desktop one built on the WebAssembly path, a program's write of a ComboBox's or ListBox's `SelectedIndex` now moves `Value` with it, and a write of `Value` moves the index. `GetSelected()` answers the item selected.** **Why:** the interpreter (`rcrun`, binaries built on the Cargo path) kept the two in step either way round, counting the items as the list shows them, `Sorted` applied. The WebAssembly host (`cobolt-abi-host`, which serves the browser and the desktop runner) did so only for `SetSelectedIndex`, and without `Sorted`. So `MOVE 3 TO CMB-1::SelectedIndex`, then `CMB-1::GetSelected()`, answered the item picked before; `MOVE "Retail" TO CMB-1::Value` left `GetSelectedIndex()` on the old position; and `SetSelectedIndex` on a sorted list picked the item at that place in the list as typed, not as shown.
+- **One rule, shared (`cobolt-forms/src/list_selection.rs`):** `value_at`, the item an index selects (from 1; 0, a position past the end or text that is no number selects none and clears `Value`), and `index_of`, the first item equal to a value with trailing spaces ignored (0 when none is, for example a typed value in an editable ComboBox). Both count the items as the list shows them (`shown_items`, the painters' case-blind stable sort).
+- **Where it applies:**
+  - the interpreter's `sync_list_selection` now calls it, with the same behaviour as before;
+  - the WebAssembly host's `FormTree::set` applies it on every program write of either property. The follower is stored quietly: no event of its own, as in the interpreter;
+  - `SetSelectedIndex` there is now a plain write of `SelectedIndex`.
+- **Unchanged:** a pick on screen still writes both (the desktop renderer and the browser player each did already). Host input is stored as it arrives: an editable ComboBox sends its typed text and then index 0, and syncing that would wipe the text.
+- **Found** while writing the T42 example's test (spec 117 divergence 54).
+- **Tests:**
+  - `list_selection` (3 tests);
+  - cobolt-abi-host `a_programs_selected_index_or_value_moves_the_other_as_the_list_shows_it`: the property path, a padded value, a value no item has, `Sorted` and 0, on a ComboBox and a ListBox. It fails on the property path without the fix;
+  - the interpreter's `set_selected_index_moves_the_value_of_a_combo_and_a_list`, unchanged, still passes.
+- **Verified:** cobolt-forms 911, cobolt-abi-host 291, cobolt-runner 34, cobolt-runtime unit tests 585 plus its five ComboBox/ListBox integration suites (17), the web player 266 (its shipped build in `assets/web-player` is rebuilt from this source, so the freshness check passes).
+
+
 ## 2.1.168 — 2026-12-12
 
 **Spec 117 T42: the PowerInsights example has a dashboard form, `forms/SalesDashboard.cfrm`, whose Viewer shows the published insight; A20 is proved on the desktop host.** **Why:** R19 says insights are viewed through the existing Viewer, and the example had insights but no form to show one in.

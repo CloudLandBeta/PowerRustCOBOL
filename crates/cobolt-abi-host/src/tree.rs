@@ -898,6 +898,26 @@ impl FormTree {
         if is_radio && toggle && turned_on(&value) {
             self.clear_radio_group(ctl);
         }
+        // A ComboBox's or ListBox's selection: the program wrote `SelectedIndex` or `Value`, and the
+        // other follows, as in the interpreter (`cobolt_forms::list_selection`). Quietly: the program
+        // wrote one property, and the follower raises no event of its own.
+        if matches!(&self.ctls[ctl].kind, Kind::Control(ControlType::ComboBox | ControlType::ListBox))
+            && (key == "selectedindex" || key == "value")
+        {
+            use cobolt_forms::list_selection as sel;
+            let (items, sorted) = (self.get(ctl, "Items"), sel::sorted_flag(&self.get(ctl, "Sorted")));
+            let (other, spelled, follows) = if key == "selectedindex" {
+                ("value", "Value", sel::value_at(&items, sorted, &value))
+            } else {
+                ("selectedindex", "SelectedIndex", sel::index_of(&items, sorted, &value))
+            };
+            if self.get(ctl, spelled) != follows {
+                self.ctls[ctl].props.insert(other.to_owned(), follows);
+                self.spelled.insert((ctl, other.to_owned()), spelled.to_owned());
+                self.touch(ctl, other);
+                self.ctls[ctl].ui_raw.retain(|k| k != other);
+            }
+        }
         // A program's `SET TMR::Enabled` starts and stops a Timer, whatever its design.
         if key == "enabled" && matches!(&self.ctls[ctl].kind, Kind::Control(ControlType::Timer)) {
             self.ctls[ctl].timer_on = turned_on(&value);

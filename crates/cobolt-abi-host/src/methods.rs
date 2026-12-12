@@ -438,17 +438,8 @@ pub fn call(tree: &mut FormTree, ctl: usize, method: &str, args: &[&str]) -> Res
         }
         "GETSELECTED" => return answer(tree.get(ctl, "Value")),
         "GETSELECTEDINDEX" | "GETINDEX" => return answer(tree.get(ctl, "SelectedIndex")),
-        "SETSELECTEDINDEX" | "SETINDEX" => {
-            put(tree, ctl, "SelectedIndex", &arg(0), &mut out);
-            // Keep `Value` in step with the index, as the control does when the user picks.
-            if let Some(i) = index1(&arg(0)) {
-                let items = tree.get(ctl, "Items");
-                if let Some(l) = items.lines().nth(i) {
-                    let l = l.to_owned();
-                    put(tree, ctl, "Value", &l, &mut out);
-                }
-            }
-        }
+        // `Value` follows the index (`FormTree::set`), as the control's own pick writes both.
+        "SETSELECTEDINDEX" | "SETINDEX" => put(tree, ctl, "SelectedIndex", &arg(0), &mut out),
         "GETCOUNT" => return answer(count(&tree.get(ctl, "Items")).to_string()),
         "LOADFROMFILE" => {
             return Err(MethodError::Unsupported(
@@ -1030,6 +1021,30 @@ mod tests {
         assert_eq!(t.get(lst, "Items"), "three");
         call(&mut t, lst, "Clear", &[]).unwrap();
         assert_eq!(val(call(&mut t, lst, "GetCount", &[])), "0");
+    }
+
+    /// A program's write of `SelectedIndex` moves `Value` with it, and a write of `Value` moves the
+    /// index, counting the items as the list shows them (`Sorted` applied), as the interpreter does
+    /// (`cobolt_forms::list_selection`). `GetSelected()` answers `Value`: before, only
+    /// `SetSelectedIndex` moved it, without `Sorted`, so `SET CMB-1::SelectedIndex TO 3` left it on
+    /// the item picked before.
+    #[test]
+    fn a_programs_selected_index_or_value_moves_the_other_as_the_list_shows_it() {
+        let (mut t, cmb) = crate::tree::testing::tree_with("ComboBox", "CMB-1", &[("Items", "pear\napple\nfig")]);
+        t.set(cmb, "SelectedIndex", "2");
+        assert_eq!(val(call(&mut t, cmb, "GetSelected", &[])), "apple", "the property, not only the method");
+        t.set(cmb, "Value", "fig   ");
+        assert_eq!(t.get(cmb, "SelectedIndex"), "3", "a padded COBOL field finds its item");
+        t.set(cmb, "Value", "typed in");
+        assert_eq!(t.get(cmb, "SelectedIndex"), "0", "a value no item has selects none");
+        t.set(cmb, "Sorted", "true");
+        call(&mut t, cmb, "SetSelectedIndex", &["3"]).unwrap();
+        assert_eq!(val(call(&mut t, cmb, "GetSelected", &[])), "pear", "sorted: apple, fig, pear");
+        t.set(cmb, "SelectedIndex", "0");
+        assert_eq!(val(call(&mut t, cmb, "GetSelected", &[])), "", "0 clears it");
+        let (mut t, lst) = crate::tree::testing::tree_with("ListBox", "LST-1", &[("Items", "AC\nAL\nAM")]);
+        t.set(lst, "SelectedIndex", "2");
+        assert_eq!(val(call(&mut t, lst, "GetSelected", &[])), "AL");
     }
 
     #[test]
