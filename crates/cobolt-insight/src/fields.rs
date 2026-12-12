@@ -70,7 +70,8 @@ pub enum FieldKind {
 }
 
 /// One field of a query: a chip in the Data section, an entry of the slot pickers (A16). Every
-/// name in it is logical, so a version's player document carries it (`player`, A9).
+/// name in it is logical. A page sees a field only as a [`PageField`]: its table, alias and column
+/// are where the query reads it, and stay in the Backend (T39b).
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct QueryField {
@@ -90,6 +91,62 @@ pub struct QueryField {
 impl QueryField {
     pub fn is_measure(&self) -> bool {
         matches!(self.kind, FieldKind::Measure(_))
+    }
+
+    /// The field as a page sees it.
+    pub fn page_field(&self) -> PageField {
+        PageField { name: self.name.clone(), label: self.label.clone(), kind: self.kind, ty: self.ty }
+    }
+}
+
+/// A field as the player's document carries it (T39b): what a visual binds, shows and filters by,
+/// and nothing of where the query reads it. The page names fields by [`PageField::name`]; the
+/// Backend finds the column.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageField {
+    pub name: String,
+    pub label: String,
+    pub kind: FieldKind,
+    pub ty: ColumnType,
+}
+
+/// What the page and the Backend both know of a field: enough to bind a slot, name a chip and type
+/// a value. [`QueryField`] (the Backend's) and [`PageField`] (the page's) both are one.
+pub trait Named {
+    fn name(&self) -> &str;
+    fn label(&self) -> &str;
+    fn kind(&self) -> FieldKind;
+    fn ty(&self) -> ColumnType;
+}
+
+impl Named for QueryField {
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn label(&self) -> &str {
+        &self.label
+    }
+    fn kind(&self) -> FieldKind {
+        self.kind
+    }
+    fn ty(&self) -> ColumnType {
+        self.ty
+    }
+}
+
+impl Named for PageField {
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn label(&self) -> &str {
+        &self.label
+    }
+    fn kind(&self) -> FieldKind {
+        self.kind
+    }
+    fn ty(&self) -> ColumnType {
+        self.ty
     }
 }
 

@@ -9,9 +9,10 @@
 //! The part keeps the page's **session**: the open selection and the slicers. They are never saved,
 //! and they are reset when the page changes. Each gesture changes the session and answers what the
 //! host does next:
-//! - `requests`: the frame of every visual whose statement changed, and only those (a visual on
-//!   another query sends nothing). Statements are built by [`cobolt_insight::cross::plan`], so a
-//!   selection is an `=` or `IN` predicate on the parsed tree, never text.
+//! - `requests`: the frame of every visual whose request changed, and only those (a visual on
+//!   another query sends nothing). A request names the visual and carries the filters that reach it
+//!   as field names and values ([`cobolt_insight::cross::reach`]); the Backend builds the statement,
+//!   and the page never holds one (operator rule 2026-12-11, T39b).
 //! - `chips`: the filter bar, one chip per selection or slicer, with a tooltip naming the source.
 //! - `selection`: the selecting visual and its values, for its highlight (it keeps all its data).
 //! - `toast`: how many visuals were updated.
@@ -28,8 +29,8 @@
 
 use std::collections::BTreeMap;
 
-use cobolt_insight::cross::{literal_for, CrossFilter, Filters, Selection, Slicer};
-use cobolt_insight::fields::QueryField;
+use cobolt_insight::cross::{literal_for, ready, CrossFilter, Selection, Slicer};
+use cobolt_insight::fields::PageField;
 use cobolt_insight::model::{Page, VisualKind};
 use cobolt_insight::player::{call_frame, Answered, PlayerDoc};
 use cobolt_insight::sql::Literal;
@@ -87,32 +88,38 @@ pub enum Gesture<'a> {
     Clear { what: &'a str },
 }
 
-/// The statement each visual of `page` sends under `session`, or why it cannot.
-fn statements(doc: &PlayerDoc, page: &Page, session: &Session) -> BTreeMap<String, Result<String, String>> {
+/// What each visual of `page` sends under `session` (the filters that reach it, as JSON), or why it
+/// cannot ask yet.
+fn asks(doc: &PlayerDoc, page: &Page, session: &Session) -> BTreeMap<String, Result<String, String>> {
     let (cross, slicers) = session.filters(page);
-    let filters = Filters { slicers: &slicers, cross: &cross, ..Filters::default() };
-    page.visuals.iter().map(|v| (v.id.clone(), doc.statement(page, v, &filters).map(|p| p.sent.to_string()).map_err(|e| e.message))).collect()
+    page.visuals
+        .iter()
+        .map(|v| {
+            let sent = ready(v, doc.fields_of(v)).map(|()| doc.filters(v, &slicers, &cross).0.to_json()).map_err(|e| format!("{}: {}", v.title, e.message));
+            (v.id.clone(), sent)
+        })
+        .collect()
 }
 
-/// The request of every visual of `page` under `session`: its frame and notes, or why it cannot ask.
+/// The request of every visual of `page` under `session`: its frame and the notes of the filters
+/// that do not reach it, or why it cannot ask yet.
 pub fn requests(doc: &PlayerDoc, page: &Page, session: &Session, version: &str, only: Option<&[String]>) -> Vec<Value> {
     let (cross, slicers) = session.filters(page);
-    let filters = Filters { slicers: &slicers, cross: &cross, ..Filters::default() };
     page.visuals
         .iter()
         .filter(|v| only.is_none_or(|o| o.contains(&v.id)))
-        .map(|v| match doc.statement(page, v, &filters) {
-            Ok(planned) => {
-                let sent = planned.sent.to_string();
-                json!({ "visual": v.id, "frame": call_frame(&doc.query_record(page, v, version, &sent)), "notes": planned.notes })
+        .map(|v| match ready(v, doc.fields_of(v)) {
+            Ok(()) => {
+                let (sent, notes) = doc.filters(v, &slicers, &cross);
+                json!({ "visual": v.id, "frame": call_frame(&doc.query_record(page, v, version, &sent)), "notes": notes })
             }
-            Err(e) => json!({ "visual": v.id, "error": e.message }),
+            Err(e) => json!({ "visual": v.id, "error": format!("{}: {}", v.title, e.message) }),
         })
         .collect()
 }
 
 /// A field of `query`, by name.
-fn field<'a>(doc: &'a PlayerDoc, query: &str, name: &str) -> Option<&'a QueryField> {
+fn field<'a>(doc: &'a PlayerDoc, query: &str, name: &str) -> Option<&'a PageField> {
     doc.fields.get(query)?.iter().find(|f| f.name == name)
 }
 
@@ -122,7 +129,7 @@ pub fn gesture(doc: &PlayerDoc, session: &mut Session, page: &str, version: &str
     if session.page != page.id {
         *session = Session { page: page.id.clone(), ..Session::default() };
     }
-    let before = statements(doc, page, session);
+    let before = asks(doc, page, session);
     let mut next = session.clone();
     let visual_of = |id: &str| page.visuals.iter().find(|v| v.id == id).ok_or_else(|| format!("Page {} has no visual {id}.", page.id));
     match gesture {
@@ -201,7 +208,7 @@ pub fn gesture(doc: &PlayerDoc, session: &mut Session, page: &str, version: &str
         },
     }
     *session = next;
-    let after = statements(doc, page, session);
+    let after = asks(doc, page, session);
     let changed: Vec<String> = page.visuals.iter().filter(|v| before.get(&v.id) != after.get(&v.id)).map(|v| v.id.clone()).collect();
     let sent = requests(doc, page, session, version, Some(&changed));
     Ok(answer_of(session, sent))

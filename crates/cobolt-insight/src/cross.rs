@@ -4,14 +4,19 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! What the page sends for one visual (spec 117 §7.4) and cross-filtering (§7.5).
+//! The statement of one visual (spec 117 §7.4) and cross-filtering (§7.5).
 //!
-//! [`plan`] builds the statement as a tree ([`Sent`]): the visual's dimensions, the model's
-//! aggregate of each measure, the query's FROM, JOIN and fixed WHERE, then the filters that reach
-//! the visual, GROUP BY, ORDER BY and LIMIT. Selections, slicers and `where` filters become `=` or
-//! `IN` predicates on that tree, never text (plan D11): a value is a [`Literal`] the printer
-//! escapes, so `x' OR '1'='1` stays one value. INSIGHT-SERVICE checks the statement and adds the
-//! policies ([`crate::service`]).
+//! **The page sends values; the Backend builds the statement** (operator rule 2026-12-11, T39b).
+//! The page works out which of its filters reach each visual ([`reach`]), and sends them as field
+//! names and values ([`FilterValues`], `INSIGHT-QUERY` contract 3). It never holds a query's text
+//! or a statement.
+//!
+//! [`plan`], in the Backend, builds the statement as a tree ([`Sent`]): the visual's dimensions,
+//! the model's aggregate of each measure, the query's FROM, JOIN and fixed WHERE, then the filters
+//! that reach the visual, GROUP BY, ORDER BY and LIMIT. Selections, slicers and `where` filters
+//! become `=` or `IN` predicates on that tree, never text (plan D11): a value is a [`Literal`] the
+//! printer escapes, so `x' OR '1'='1` stays one value. INSIGHT-SERVICE then checks the statement
+//! and adds the policies ([`crate::service`]).
 //!
 //! **Who is filtered.** A selection filters the other visuals on the **same query**; the
 //! selecting visual keeps its data and highlights the selection. A slicer or a `where` filter
@@ -22,7 +27,9 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use crate::fields::{FieldKind, QueryField, Slot};
+use serde::{Deserialize, Serialize};
+
+use crate::fields::{FieldKind, Named, QueryField, Slot};
 use crate::model::{ColumnType, Sort, Visual};
 use crate::sql::{self, ColumnRef, Literal, OrderKey, Predicate, Sent, SentItem};
 
@@ -40,29 +47,23 @@ pub struct Selection {
 
 impl Selection {
     /// A click on one data point, bar, slice, tile, cell, bubble or row.
-    pub fn point(field: &QueryField, value: Literal) -> Selection {
+    pub fn point(field: &impl Named, value: Literal) -> Selection {
         Selection::points(field, vec![value])
     }
 
     /// Shift-click: several values of one field, each once.
-    pub fn points(field: &QueryField, values: Vec<Literal>) -> Selection {
-        let mut unique: Vec<Literal> = Vec::new();
-        for v in values {
-            if !unique.contains(&v) {
-                unique.push(v);
-            }
-        }
-        Selection { field: field.name.clone(), label: field.label.clone(), values: unique, brushed: false }
+    pub fn points(field: &impl Named, values: Vec<Literal>) -> Selection {
+        Selection { field: field.name().to_string(), label: field.label().to_string(), values: unique(values), brushed: false }
     }
 
     /// A drag across a line or area chart from `from` to `to`: every value of `axis` between
     /// them, both included, in axis order (months in calendar order). `None` when either end is
     /// not on the axis.
-    pub fn brush(field: &QueryField, axis: &[Literal], from: &Literal, to: &Literal) -> Option<Selection> {
+    pub fn brush(field: &impl Named, axis: &[Literal], from: &Literal, to: &Literal) -> Option<Selection> {
         let a = axis.iter().position(|v| v == from)?;
         let b = axis.iter().position(|v| v == to)?;
         let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
-        Some(Selection { field: field.name.clone(), label: field.label.clone(), values: axis[lo..=hi].to_vec(), brushed: true })
+        Some(Selection { field: field.name().to_string(), label: field.label().to_string(), values: axis[lo..=hi].to_vec(), brushed: true })
     }
 
     /// The filter bar's chip: *Month = Mar–Jun*, *Channel = Web*, *Channel = Web, Store*.
@@ -76,8 +77,19 @@ impl Selection {
     }
 }
 
-/// A value as people read it.
-fn shown(v: &Literal) -> String {
+/// Each value once, in order.
+fn unique(values: Vec<Literal>) -> Vec<Literal> {
+    let mut out: Vec<Literal> = Vec::new();
+    for v in values {
+        if !out.contains(&v) {
+            out.push(v);
+        }
+    }
+    out
+}
+
+/// A value as people read it, and as the page sends it.
+pub fn shown(v: &Literal) -> String {
     match v {
         Literal::Text(s) | Literal::Number(s) => s.clone(),
     }
@@ -135,12 +147,121 @@ fn plan_error<T>(message: impl Into<String>) -> Result<T, PlanError> {
     Err(PlanError { message: message.into() })
 }
 
-/// The statement `visual` sends over its `query` (whose fields are `fields`), with the filters
-/// that reach it.
-pub fn plan(visual: &Visual, query: &sql::Query, fields: &[QueryField], filters: &Filters) -> Result<Planned, PlanError> {
-    let field = |name: &str| fields.iter().find(|f| f.name == name);
-    let mut dims: Vec<&QueryField> = Vec::new();
-    let mut measures: Vec<&QueryField> = Vec::new();
+/// Which of the session's filters reach a visual, and why the others do not (for the Query tab
+/// and the answer's message).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reach<'a> {
+    pub slicers: Vec<&'a Slicer>,
+    pub cross: Vec<&'a CrossFilter>,
+    pub notes: Vec<String>,
+}
+
+/// The slicers and selections that reach `visual`, whose query has the fields for which `has`
+/// answers true. A slicer reaches every visual whose query has its field. A selection reaches the
+/// other visuals on the **same query**; the selecting visual keeps its data and highlights it.
+/// The page asks this to know what to send, and the Backend asks it again before it builds.
+pub fn reach<'a>(visual: &Visual, has: &dyn Fn(&str) -> bool, slicers: &'a [Slicer], cross: &'a [CrossFilter]) -> Reach<'a> {
+    let mut out = Reach { slicers: Vec::new(), cross: Vec::new(), notes: Vec::new() };
+    for s in slicers {
+        if has(&s.field) {
+            out.slicers.push(s);
+        } else {
+            out.notes.push(not_filtered(&s.label));
+        }
+    }
+    for c in cross {
+        if c.visual == visual.id {
+            continue; // the selecting visual keeps its data and highlights the selection
+        }
+        if c.query != visual.query {
+            out.notes.push(format!("Not cross-filtered by {}: “{}” uses another query", c.selection.chip(), c.title));
+        } else if has(&c.selection.field) {
+            out.cross.push(c);
+        } else {
+            out.notes.push(not_filtered(&c.selection.label));
+        }
+    }
+    out
+}
+
+fn not_filtered(label: &str) -> String {
+    format!("Not filtered by {label}: no table in this query has it")
+}
+
+/// The filters a page sends with one visual's request: `IQ-FILTERS` of `INSIGHT-QUERY` contract 3
+/// (T39b). Field names and values only, as JSON; no table, column, operator or statement. Each
+/// value is sent as text, and the Backend types it by its field ([`literal_for`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilterValues {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slicers: Vec<SlicerValues>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub selections: Vec<SelectionValues>,
+}
+
+/// A slicer as the page sends it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SlicerValues {
+    pub field: String,
+    pub values: Vec<String>,
+}
+
+/// A selection as the page sends it, with the visual it was made in.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SelectionValues {
+    pub visual: String,
+    pub field: String,
+    pub values: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub brushed: bool,
+}
+
+impl FilterValues {
+    /// What the page sends for the filters that reach a visual.
+    pub fn of(reach: &Reach) -> FilterValues {
+        let values = |v: &[Literal]| v.iter().map(shown).collect();
+        FilterValues {
+            slicers: reach.slicers.iter().map(|s| SlicerValues { field: s.field.clone(), values: values(&s.values) }).collect(),
+            selections: reach
+                .cross
+                .iter()
+                .map(|c| SelectionValues { visual: c.visual.clone(), field: c.selection.field.clone(), values: values(&c.selection.values), brushed: c.selection.brushed })
+                .collect(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.slicers.is_empty() && self.selections.is_empty()
+    }
+
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).expect("filter values are always JSON")
+    }
+
+    /// Read `IQ-FILTERS`. Anything but this shape (an unknown key, a value that is not text, a
+    /// slicer or selection with no value) is refused, and the message says what.
+    pub fn from_json(text: &str) -> Result<FilterValues, String> {
+        if text.trim().is_empty() {
+            return Ok(FilterValues::default());
+        }
+        let f: FilterValues = serde_json::from_str(text).map_err(|e| format!("IQ-FILTERS is not the filters of contract 3: {e}"))?;
+        if let Some(s) = f.slicers.iter().find(|s| s.values.is_empty()) {
+            return Err(format!("IQ-FILTERS has a slicer on {} with no value.", s.field));
+        }
+        if let Some(s) = f.selections.iter().find(|s| s.values.is_empty()) {
+            return Err(format!("IQ-FILTERS has a selection on {} with no value.", s.field));
+        }
+        Ok(f)
+    }
+}
+
+/// The dimensions and measures `visual` binds, each a field of its query, or why it cannot ask yet.
+fn bound<'f, F: Named>(visual: &Visual, fields: &'f [F]) -> Result<(Vec<&'f F>, Vec<&'f F>), PlanError> {
+    let mut dims: Vec<&F> = Vec::new();
+    let mut measures: Vec<&F> = Vec::new();
     for slot in Slot::ALL {
         let Some(name) = slot.get(visual) else {
             if Slot::required(visual.kind).contains(&slot) {
@@ -149,18 +270,32 @@ pub fn plan(visual: &Visual, query: &sql::Query, fields: &[QueryField], filters:
             }
             continue;
         };
-        let Some(f) = field(name) else {
-            let names: Vec<&str> = fields.iter().map(|f| f.name.as_str()).collect();
+        let Some(f) = fields.iter().find(|f| f.name() == name) else {
+            let names: Vec<&str> = fields.iter().map(|f| f.name()).collect();
             return plan_error(format!("\"{name}\" is not a field of its query (fields: {}).", names.join(", ")));
         };
-        match (slot.wants_measure(), f.kind) {
+        match (slot.wants_measure(), f.kind()) {
             (false, _) => dims.push(f),
             (true, FieldKind::Measure(_)) => measures.push(f),
             (true, FieldKind::Dimension) => {
-                return plan_error(format!("{} is a dimension. Choose a measure for {}.", f.label, slot.key()));
+                return plan_error(format!("{} is a dimension. Choose a measure for {}.", f.label(), slot.key()));
             }
         }
     }
+    Ok((dims, measures))
+}
+
+/// Whether `visual` can ask for data with the fields of its query: the page asks before it sends,
+/// so a visual with an empty slot shows why on its card instead.
+pub fn ready(visual: &Visual, fields: &[impl Named]) -> Result<(), PlanError> {
+    bound(visual, fields).map(|_| ())
+}
+
+/// The statement `visual` sends over its `query` (whose fields are `fields`), with the filters
+/// that reach it. The Backend's: the page never builds one (T39b).
+pub fn plan(visual: &Visual, query: &sql::Query, fields: &[QueryField], filters: &Filters) -> Result<Planned, PlanError> {
+    let field = |name: &str| fields.iter().find(|f| f.name == name);
+    let (dims, measures) = bound(visual, fields)?;
 
     let mut items: Vec<SentItem> = dims.iter().map(|f| SentItem::Column { column: column(f), name: renamed(f) }).collect();
     for f in &measures {
@@ -170,31 +305,22 @@ pub fn plan(visual: &Visual, query: &sql::Query, fields: &[QueryField], filters:
 
     let mut filter = query.filter.clone();
     let mut notes = Vec::new();
-    let by_field = |name: &str, label: &str, values: Vec<Literal>, filter: &mut Vec<Predicate>, notes: &mut Vec<String>| {
-        match field(name) {
-            Some(f) => filter.push(predicate(f, values)),
-            None => notes.push(format!("Not filtered by {label}: no table in this query has it")),
-        }
-    };
     for filters_map in [filters.page, visual.filter.as_ref()].into_iter().flatten() {
         for (name, value) in filters_map {
-            let value = field(name).map_or(Literal::Text(value.clone()), |f| literal_for(f, value));
-            by_field(name, name, vec![value], &mut filter, &mut notes);
+            match field(name) {
+                Some(f) => filter.push(predicate(f, vec![literal_for(f, value)])),
+                None => notes.push(not_filtered(name)),
+            }
         }
     }
-    for s in filters.slicers {
-        by_field(&s.field, &s.label, s.values.clone(), &mut filter, &mut notes);
+    let reached = reach(visual, &|name| field(name).is_some(), filters.slicers, filters.cross);
+    for s in &reached.slicers {
+        filter.push(predicate(field(&s.field).expect("reach keeps the query's fields"), s.values.clone()));
     }
-    for c in filters.cross {
-        if c.visual == visual.id {
-            continue; // the selecting visual keeps its data and highlights the selection
-        }
-        if c.query != visual.query {
-            notes.push(format!("Not cross-filtered by {}: “{}” uses another query", c.selection.chip(), c.title));
-            continue;
-        }
-        by_field(&c.selection.field, &c.selection.label, c.selection.values.clone(), &mut filter, &mut notes);
+    for c in &reached.cross {
+        filter.push(predicate(field(&c.selection.field).expect("reach keeps the query's fields"), c.selection.values.clone()));
     }
+    notes.extend(reached.notes);
 
     let group_by: Vec<ColumnRef> = dims.iter().map(|f| column(f)).collect();
     let order_by = match visual.sort {
@@ -231,10 +357,10 @@ fn predicate(f: &QueryField, mut values: Vec<Literal>) -> Predicate {
     }
 }
 
-/// A `where` value as a literal of the field's type: a number for a numeric field when it reads
-/// as one, otherwise text.
-pub fn literal_for(f: &QueryField, value: &str) -> Literal {
-    let numeric = matches!(f.ty, ColumnType::Integer | ColumnType::Decimal);
+/// A value as a literal of the field's type: a number for a numeric field when it reads as one,
+/// otherwise text. The type is the field's, never the sender's.
+pub fn literal_for(f: &impl Named, value: &str) -> Literal {
+    let numeric = matches!(f.ty(), ColumnType::Integer | ColumnType::Decimal);
     let number = !value.is_empty()
         && value.trim_start_matches('-').chars().all(|c| c.is_ascii_digit() || c == '.')
         && value.matches('.').count() <= 1

@@ -106,10 +106,33 @@ fn project() -> Project {
     let read = |n: &str| std::fs::read(format!("{FIX}{n}")).unwrap();
     let mut cins: Value = serde_json::from_slice(&read("sales-performance-2026.cins")).unwrap();
     let pages = cins["pages"][0]["visuals"].as_array_mut().unwrap();
-    let mut joined = pages.iter().find(|v| v["id"] == "v-donut").unwrap().clone();
-    joined["id"] = JOIN_VISUAL.into();
-    joined["query"] = "q-ledger-customers".into();
-    pages.push(joined);
+    let donut = pages.iter().find(|v| v["id"] == "v-donut").unwrap().clone();
+    // Since T39b a page names a visual and the Backend builds its statement: each shape a case needs is a visual.
+    for (id, query, dim, dim2, measure, measure2) in [
+        (JOIN_VISUAL, "q-ledger-customers", "region", None, "revenue", None),
+        ("v-month-orders", "q-ledger-pg", "month", None, "orders", None),
+        ("v-month-channel", "q-ledger-pg", "month", Some("channel"), "orders", None),
+        ("v-month-money", "q-ledger-pg", "month", None, "revenue", Some("margin")),
+    ] {
+        let mut v = donut.clone();
+        let o = v.as_object_mut().unwrap();
+        for k in ["dim2", "measure2", "measure3"] {
+            o.remove(k);
+        }
+        o.insert("id".into(), id.into());
+        o.insert("type".into(), "table".into());
+        o.insert("query".into(), query.into());
+        o.insert("dim".into(), dim.into());
+        o.insert("measure".into(), measure.into());
+        o.insert("sort".into(), "natural".into());
+        if let Some(d) = dim2 {
+            o.insert("dim2".into(), d.into());
+        }
+        if let Some(m) = measure2 {
+            o.insert("measure2".into(), m.into());
+        }
+        pages.push(v);
+    }
     cins["queries"].as_array_mut().unwrap().push(serde_json::json!({ "id": "q-ledger-customers", "lang": "sql", "name": "Ledger by region", "source": "ledger", "text": JOIN_QUERY }));
     let mut files = vec![("insight.cins".to_string(), serde_json::to_vec_pretty(&cins).unwrap()), ("model.csem".to_string(), read("sales.csem"))];
     files.push(("datasources/LEDGER-PG.cdsrc".to_string(), ledger_source().to_toml().into_bytes()));
@@ -126,7 +149,7 @@ fn project() -> Project {
         time: "2026-12-09T12:00:00Z".into(),
         draft_hash: "sha256:00".into(),
         player: "2.1.0".into(),
-        contract: 2,
+        contract: 3,
     };
     publish_snapshot(&root.join("insights").join(ID).join("versions"), &info, &files).unwrap();
     Project(root)
@@ -165,22 +188,23 @@ fn module_engine(source: &Backend) -> (Backend, Arc<dyn Engine>) {
     (loaded.backend, loaded.engine.expect("the runner's engine"))
 }
 
-fn ask(engine: &dyn Engine, b: &Backend, sql: &str) -> Value {
-    ask_as(engine, b, sql, "v-donut", "*", &[])
+/// Ask for `visual` with the slicers `filters` (JSON), as leadership.
+fn ask(engine: &dyn Engine, b: &Backend, visual: &str, filters: &str) -> Value {
+    ask_as(engine, b, visual, filters, "*", &[])
 }
 
-/// `sql` for `visual`, by a caller whose claim `regions` is `regions` and whose roles, as the server resolved them, are
-/// `roles`.
-fn ask_as(engine: &dyn Engine, b: &Backend, sql: &str, visual: &str, regions: &str, roles: &[&str]) -> Value {
+/// `visual` with the slicers `filters`, by a caller whose claim `regions` is `regions` and whose roles, as the server
+/// resolved them, are `roles`.
+fn ask_as(engine: &dyn Engine, b: &Backend, visual: &str, filters: &str, regions: &str, roles: &[&str]) -> Value {
     let prog = b.program(SERVICE).expect("INSIGHT-SERVICE");
     let mut opts = ExecOptions::plain(Arc::new(AtomicBool::new(false)), Duration::from_millis(5000));
     opts.claims = [("regions", regions), ("sub", "lee")].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<HashMap<_, _>>();
     opts.roles = roles.iter().map(|r| r.to_string()).collect();
     let query = serde_json::json!({
-        "IQ-CONTRACT": 2, "IQ-INSIGHT": ID, "IQ-VERSION": "1", "IQ-PAGE": "overview", "IQ-VISUAL": visual,
-        "IQ-LANG": "SQL", "IQ-TEXT-LEN": sql.len(), "IQ-TEXT": sql,
+        "IQ-CONTRACT": 3, "IQ-INSIGHT": ID, "IQ-VERSION": "1", "IQ-PAGE": "overview", "IQ-VISUAL": visual,
+        "IQ-FILTERS-LEN": filters.len(), "IQ-FILTERS": filters,
     });
-    let r = engine.execute(prog, &[query.to_string()], opts).unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+    let r = engine.execute(prog, &[query.to_string()], opts).unwrap_or_else(|e| panic!("{visual} {filters}: {e:?}"));
     serde_json::from_str(r.returning.as_deref().expect("the answer is RETURNING")).unwrap()
 }
 
@@ -190,7 +214,8 @@ fn text(a: &Value, f: &str) -> String {
 
 struct Case {
     name: &'static str,
-    sql: &'static str,
+    visual: &'static str,
+    filters: &'static str,
     json: &'static str,
 }
 
@@ -199,16 +224,31 @@ const CASES: &[Case] = &[
     // channels' names.
     Case {
         name: "the donut",
-        sql: "SELECT l.channel, SUM(l.revenue) AS revenue FROM ledger AS l WHERE l.month IN ('Mar', 'Apr', 'May', 'Jun') GROUP BY l.channel ORDER BY revenue DESC",
+        visual: "v-donut",
+        filters: r#"{"slicers":[{"field":"month","values":["Mar","Apr","May","Jun"]}]}"#,
         json: r#"{"columns":["channel","revenue"],"rows":[["Web",400.4],["Re\ttail",200.2],["Back\\slash",5]]}"#,
     },
-    // A numeric filter stays with the runner, so the LIMIT the service adds (max_rows 3) must stay there too: pushed
-    // alone, the database would stop after the first three rows and Jan, the fifth, would be lost.
-    Case { name: "a numeric filter and the limit", sql: "SELECT l.month, l.orders FROM ledger AS l WHERE l.orders IN (5, 9)", json: r#"{"columns":["month","orders"],"rows":[["Mar",5],["Jan",9]]}"# },
-    // A text filter and the limit, both pushed.
-    Case { name: "a text filter and the limit", sql: "SELECT l.month, l.channel FROM ledger AS l WHERE l.channel = 'Web'", json: r#"{"columns":["month","channel"],"rows":[["Mar","Web"],["Apr","Web"],["May","Web"]]}"# },
+    // A numeric filter stays with the runner, and so does the LIMIT the service adds (max_rows 3).
+    Case {
+        name: "a numeric filter and the limit",
+        visual: "v-month-orders",
+        filters: r#"{"slicers":[{"field":"orders","values":["5","9"]}]}"#,
+        json: r#"{"columns":["month","orders"],"rows":[["Mar",5],["Jan",9]]}"#,
+    },
+    // A text filter pushed; the limit cuts the grouped answer at three.
+    Case {
+        name: "a text filter and the limit",
+        visual: "v-month-channel",
+        filters: r#"{"slicers":[{"field":"channel","values":["Web"]}]}"#,
+        json: r#"{"columns":["month","channel","orders"],"rows":[["Mar","Web",3],["Apr","Web",7],["May","Web",1]]}"#,
+    },
     // NULL answers null; an expression column (`revenue - cost`) is read as the source says.
-    Case { name: "a NULL and an expression", sql: "SELECT l.month, l.revenue, l.margin FROM ledger AS l WHERE l.month = 'May'", json: r#"{"columns":["month","revenue","margin"],"rows":[["May",null,null]]}"# },
+    Case {
+        name: "a NULL and an expression",
+        visual: "v-month-money",
+        filters: r#"{"slicers":[{"field":"month","values":["May"]}]}"#,
+        json: r#"{"columns":["month","revenue","margin"],"rows":[["May",null,null]]}"#,
+    },
 ];
 
 #[test]
@@ -242,28 +282,27 @@ fn a_generated_sql_data_program_answers_from_sqlite_on_both_engines() {
     for (k, (which, engine, b)) in [("interpreter", &InterpreterEngine as &dyn Engine, &backend), ("module", wasm_engine.as_ref(), &on_module)].into_iter().enumerate() {
         for c in CASES {
             let t = Instant::now();
-            let a = ask(engine, b, c.sql);
+            let a = ask(engine, b, c.visual, c.filters);
             took[k] += t.elapsed();
             assert_eq!((text(&a, "IA-STATUS").as_str(), text(&a, "IA-JSON").as_str()), ("00", c.json), "{which}, {}: {}", c.name, text(&a, "IA-MESSAGE"));
         }
         // T18: the ledger joined to the customer master, an indexed file; the row policy keeps a caller to the regions
         // their claim names. A NULL revenue is left out of SUM.
-        let sql = "SELECT c.region, SUM(l.revenue) AS revenue FROM ledger AS l JOIN customers AS c ON c.cust_id = l.cust_id GROUP BY c.region ORDER BY c.region";
         for (regions, json) in [
-            ("*", r#"{"columns":["region","revenue"],"rows":[["East",400.4],["North",5],["West",1200.19]]}"#),
+            ("*", r#"{"columns":["region","revenue"],"rows":[["East",400.4],["West",1200.19],["North",5]]}"#),
             ("East", r#"{"columns":["region","revenue"],"rows":[["East",400.4]]}"#),
         ] {
-            let a = ask_as(engine, b, sql, JOIN_VISUAL, regions, &[]);
+            let a = ask_as(engine, b, JOIN_VISUAL, "", regions, &[]);
             assert_eq!((text(&a, "IA-STATUS").as_str(), text(&a, "IA-JSON").as_str()), ("00", json), "{which}, the join for regions {regions}: {}", text(&a, "IA-MESSAGE"));
         }
         // T19: the model denies margin to the group analysts-ne. The generated service names no claim: the groups are the
         // roles the server resolved from its identity settings, whichever claim held them.
-        let sql = "SELECT l.month, l.margin FROM ledger AS l WHERE l.channel = 'Web'";
+        let web = r#"{"slicers":[{"field":"channel","values":["Web"]}]}"#;
         let margins = |roles: &[&str]| -> Vec<Value> {
-            let a = ask_as(engine, b, sql, "v-donut", "*", roles);
+            let a = ask_as(engine, b, "v-month-money", web, "*", roles);
             assert_eq!(text(&a, "IA-STATUS"), "00", "{which}, margin for {roles:?}: {}", text(&a, "IA-MESSAGE"));
             let json: Value = serde_json::from_str(&text(&a, "IA-JSON")).unwrap();
-            json["rows"].as_array().unwrap().iter().map(|r| r[1].clone()).collect()
+            json["rows"].as_array().unwrap().iter().map(|r| r[2].clone()).collect()
         };
         assert!(margins(&["staff"]).iter().any(|m| !m.is_null()), "{which}: a caller outside analysts-ne sees margin");
         assert!(margins(&["staff", "analysts-ne"]).iter().all(Value::is_null), "{which}: analysts-ne sees no margin");
@@ -275,17 +314,17 @@ fn a_generated_sql_data_program_answers_from_sqlite_on_both_engines() {
     no_orders.table.columns.retain(|c| c.name != "orders");
     let mut no_table = ledger_source();
     no_table.table.from = Some("ledger_gone".into());
-    for (ds, sql, message) in [
-        (no_orders, "SELECT l.month, l.orders FROM ledger AS l", "DS-LEDGER-PG answered 90: The data source LEDGER-PG has no field orders."),
-        (no_table, "SELECT l.month FROM ledger AS l", "DS-LEDGER-PG answered 90: The data source LEDGER-PG could not be read (SQLSTATE "),
+    for (ds, visual, message) in [
+        (no_orders, "v-month-orders", "DS-LEDGER-PG answered 90: The data source LEDGER-PG has no field orders."),
+        (no_table, "v-month-orders", "DS-LEDGER-PG answered 90: The data source LEDGER-PG could not be read (SQLSTATE "),
     ] {
         let backend = load(&dir, &root, &ds);
         let (on_module, wasm_engine) = module_engine(&backend);
         for (which, engine, b) in [("interpreter", &InterpreterEngine as &dyn Engine, &backend), ("module", wasm_engine.as_ref(), &on_module)] {
-            let a = ask(engine, b, sql);
+            let a = ask(engine, b, visual, "");
             let said = text(&a, "IA-MESSAGE");
-            assert_eq!(text(&a, "IA-STATUS"), "90", "{which}, {sql}: {said}");
-            assert!(said.starts_with(message), "{which}, {sql}: {said}");
+            assert_eq!(text(&a, "IA-STATUS"), "90", "{which}, {visual}: {said}");
+            assert!(said.starts_with(message), "{which}, {visual}: {said}");
             assert!(!said.contains("ledger_gone") && !said.contains("order_count"), "{which}: no physical name in {said}");
         }
     }

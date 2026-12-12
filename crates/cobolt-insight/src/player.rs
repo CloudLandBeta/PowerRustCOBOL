@@ -4,18 +4,20 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! What the player reads and sends (spec 117 T21).
+//! What the player reads and sends (spec 117 T21; T39b).
 //!
-//! **The player's document** ([`PlayerDoc`], a version's `insight.json`) is the insight with each
-//! query's fields already resolved (*proposed*, plan §9). The page builds every visual's statement
-//! from it, as the Studio does, but never holds a data source: the fields carry logical tables,
-//! aliases and columns only, so no physical table, column, connection or path reaches the browser
-//! (A9).
+//! **The player's document** ([`PlayerDoc`], a version's `insight.json`) is what the page needs to
+//! lay out and draw the insight, and nothing it would need to query: the pages, the visuals and
+//! the theme, and the fields of each query as a [`PageField`] (a name, a label, a kind and a
+//! type). No query's text, no table, alias or column, no data source and no model path reaches the
+//! browser (A9; operator rule 2026-12-11, plan §9).
 //!
-//! **What the page sends** is the statement [`crate::cross::plan`] builds, in an `INSIGHT-QUERY`
-//! ([`PlayerDoc::query_record`]), in the frame every remote call of the player uses
-//! ([`call_frame`]): `INSIGHT-SERVICE`, its one argument, and the `RETURNING` `INSIGHT-ANSWER` wanted.
-//! [`Answered::read`] reads that answer back.
+//! **What the page sends** is a reference and values: an `INSIGHT-QUERY` of contract 3
+//! ([`PlayerDoc::query_record`]) names the insight, the version, the page and the visual, and
+//! carries the filters that reach the visual as field names and values ([`FilterValues`]). The
+//! Backend builds the statement ([`crate::service`]). The record goes in the frame every remote
+//! call of the player uses ([`call_frame`]): `INSIGHT-SERVICE`, its one argument, and the
+//! `RETURNING` `INSIGHT-ANSWER` wanted. [`Answered::read`] reads that answer back.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -23,28 +25,42 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::cross::{plan, Filters, Planned};
-use crate::fields::{query_fields, Catalog, QueryField};
-use crate::model::{Insight, Page, Lang, Visual};
-use crate::sql;
+use crate::cross::{reach, CrossFilter, FilterValues, Slicer};
+use crate::fields::{query_fields, Catalog, PageField, QueryField};
+use crate::model::{Insight, Page, Theme, Visual};
 
-/// The version of [`PlayerDoc`]'s layout.
-pub const PLAYER_FORMAT: u32 = 1;
+/// The version of [`PlayerDoc`]'s layout. 2 since T39b: no query text, fields without their
+/// columns.
+pub const PLAYER_FORMAT: u32 = 2;
 
 /// The program every data request of the page calls.
 pub const SERVICE: &str = "INSIGHT-SERVICE";
 
-/// The contract of `INSIGHT-QUERY` the page fills (spec §7.2).
-pub const QUERY_CONTRACT: u32 = 2;
+/// The contract of `INSIGHT-QUERY` the page fills (spec §7.2, amended by T39b).
+pub const QUERY_CONTRACT: u32 = crate::service::QUERY_CONTRACT;
 
-/// The insight as the player reads it: the definition, and the fields of each of its queries.
+/// The insight as the page sees it: its id and name, how often it refreshes, its pages and its
+/// theme. Its queries are known by id only, as the keys of [`PlayerDoc::fields`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlayerInsight {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh: Option<String>,
+    pub pages: Vec<Page>,
+    #[serde(default)]
+    pub theme: Theme,
+}
+
+/// The insight as the player reads it: the pages and theme, and the fields of each of its queries.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlayerDoc {
     pub format: u32,
-    pub insight: Insight,
+    pub insight: PlayerInsight,
     /// The fields of each query, by the query's id.
-    pub fields: BTreeMap<String, Vec<QueryField>>,
+    pub fields: BTreeMap<String, Vec<PageField>>,
 }
 
 /// Why the player cannot read a document or build a request. The message says what is wrong.
@@ -75,20 +91,37 @@ impl PlayerDoc {
             let f = query_fields(q, catalog).map_err(|e| PlayerError::new(format!("Query {}: {}", q.id, e.message)))?;
             fields.insert(q.id.clone(), f);
         }
-        Ok(PlayerDoc { format: PLAYER_FORMAT, insight: insight.clone(), fields })
+        Ok(PlayerDoc::new(insight, &fields))
+    }
+
+    /// The document of `insight` whose queries have the fields `fields` (by query id): what the
+    /// page may see of them, and of the insight.
+    pub fn new(insight: &Insight, fields: &BTreeMap<String, Vec<QueryField>>) -> PlayerDoc {
+        PlayerDoc {
+            format: PLAYER_FORMAT,
+            insight: PlayerInsight {
+                id: insight.id.clone(),
+                name: insight.name.clone(),
+                refresh: insight.refresh.clone(),
+                pages: insight.pages.clone(),
+                theme: insight.theme.clone(),
+            },
+            fields: fields.iter().map(|(q, f)| (q.clone(), f.iter().map(QueryField::page_field).collect())).collect(),
+        }
     }
 
     pub fn to_json(&self) -> String {
         serde_json::to_string_pretty(self).expect("a player document is always JSON")
     }
 
-    /// Read a document. One of a later layout, or one whose visuals read a query it does not
+    /// Read a document. One of another layout, or one whose visuals read a query it does not
     /// resolve, is refused.
     pub fn from_json(text: &str) -> Result<PlayerDoc, PlayerError> {
-        let doc: PlayerDoc = serde_json::from_str(text).map_err(|e| PlayerError::new(format!("The insight's document cannot be read: {e}")))?;
-        if doc.format != PLAYER_FORMAT {
-            return Err(PlayerError::new(format!("The insight's document has format {}; this player reads format {PLAYER_FORMAT}. Publish the insight again.", doc.format)));
+        let format = serde_json::from_str::<Value>(text).ok().and_then(|v| v.get("format").and_then(Value::as_u64));
+        if let Some(f) = format.filter(|&f| f != u64::from(PLAYER_FORMAT)) {
+            return Err(PlayerError::new(format!("The insight's document has format {f}; this player reads format {PLAYER_FORMAT}. Publish the insight again.")));
         }
+        let doc: PlayerDoc = serde_json::from_str(text).map_err(|e| PlayerError::new(format!("The insight's document cannot be read: {e}")))?;
         for v in doc.insight.pages.iter().flat_map(|p| &p.visuals) {
             if !doc.fields.contains_key(&v.query) {
                 return Err(PlayerError::new(format!("Visual {} reads the query {}, which the document does not carry. Publish the insight again.", v.id, v.query)));
@@ -107,34 +140,32 @@ impl PlayerDoc {
         })
     }
 
-    /// The statement `visual` sends under `filters` (the page's own filter is added here), and the
-    /// notes of the filters that do not reach it.
-    pub fn statement(&self, page: &Page, visual: &Visual, filters: &Filters) -> Result<Planned, PlayerError> {
-        let query = self
-            .insight
-            .queries
-            .iter()
-            .find(|q| q.id == visual.query)
-            .ok_or_else(|| PlayerError::new(format!("Visual {} reads the query {}, which the insight does not have.", visual.id, visual.query)))?;
-        let parsed = sql::parse(&query.text, query.lang.into()).map_err(|r| PlayerError::new(format!("Query {}: {r}", query.id)))?;
-        let fields = &self.fields[&visual.query];
-        let filters = Filters { page: filters.page.or(page.filter.as_ref()), ..*filters };
-        plan(visual, &parsed, fields, &filters).map_err(|e| PlayerError::new(format!("{}: {}", visual.title, e.message)))
+    /// The fields of the query `visual` reads.
+    pub fn fields_of(&self, visual: &Visual) -> &[PageField] {
+        self.fields.get(&visual.query).map(Vec::as_slice).unwrap_or_default()
     }
 
-    /// The `INSIGHT-QUERY` for `sent`, the statement of `visual` on `page`, against `version`
-    /// (`draft` or a version number).
-    pub fn query_record(&self, page: &Page, visual: &Visual, version: &str, sent: &str) -> Value {
-        let lang = self.insight.queries.iter().find(|q| q.id == visual.query).map_or(Lang::Sql, |q| q.lang);
+    /// What `visual` sends of the session's slicers and selections: the ones that reach it, as
+    /// values, and the notes of the ones that do not. Whether it can ask at all is
+    /// [`crate::cross::ready`].
+    pub fn filters(&self, visual: &Visual, slicers: &[Slicer], cross: &[CrossFilter]) -> (FilterValues, Vec<String>) {
+        let fields = self.fields_of(visual);
+        let reached = reach(visual, &|name| fields.iter().any(|f| f.name == name), slicers, cross);
+        (FilterValues::of(&reached), reached.notes)
+    }
+
+    /// The `INSIGHT-QUERY` (contract 3) for `visual` on `page` against `version` (`draft` or a
+    /// version number), with the filters that reach it.
+    pub fn query_record(&self, page: &Page, visual: &Visual, version: &str, filters: &FilterValues) -> Value {
+        let text = if filters.is_empty() { String::new() } else { filters.to_json() };
         json!({
             "IQ-CONTRACT": QUERY_CONTRACT,
             "IQ-INSIGHT": self.insight.id,
             "IQ-VERSION": version,
             "IQ-PAGE": page.id,
             "IQ-VISUAL": visual.id,
-            "IQ-LANG": match lang { Lang::Sql => "SQL", Lang::Partiql => "PARTIQL" },
-            "IQ-TEXT-LEN": sent.len(),
-            "IQ-TEXT": sent,
+            "IQ-FILTERS-LEN": text.len(),
+            "IQ-FILTERS": text,
         })
     }
 }

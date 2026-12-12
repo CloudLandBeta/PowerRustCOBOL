@@ -21,12 +21,15 @@
 //! The version's `SHA256SUMS` (T7) covers the bundle; `manifest.json` is what a host checks before
 //! it runs the bundle (A20).
 //!
-//! Before anything is written, two scans refuse the bundle, naming the file:
+//! Before anything is written, three scans refuse the bundle, naming the file:
 //! - the project's secret scan (the Web Build's own rules) over every text the bundle holds;
 //! - **A9:** a data source's physical names (connection, `.cidx` and CSV paths, physical table and
-//!   column names, [`DataSource::physical_names`]) anywhere in a text, as a whole word.
+//!   column names, [`DataSource::physical_names`]) anywhere in a text, as a whole word;
+//! - **T39b:** a query's text, or any text in `insight.json` shaped as a statement (`SELECT … FROM`).
+//!   Data access is the Backend's alone: a page names its visual and sends values, and the Backend
+//!   builds the statement from the version's own query (operator rule 2026-12-11).
 
-use cobolt_insight::model::DataSource;
+use cobolt_insight::model::{DataSource, Query};
 use cobolt_insight::player::{PlayerDoc, PLAYER_FORMAT, QUERY_CONTRACT, SERVICE};
 use serde_json::{json, Map, Value};
 
@@ -43,6 +46,8 @@ pub struct InsightBundleInput<'a> {
     pub doc: &'a PlayerDoc,
     /// The data sources the insight reads: their physical names must not reach the bundle.
     pub sources: &'a [DataSource],
+    /// The insight's queries: their text must not reach the bundle (T39b).
+    pub queries: &'a [Query],
     /// The version being published.
     pub version: u32,
     /// The player the bundle needs (its `player-build.json` version, as `select_player` pins it).
@@ -117,6 +122,24 @@ pub fn physical_names(sources: &[DataSource]) -> Vec<(String, String)> {
     out
 }
 
+/// `text` with every run of white space made one space, trimmed.
+fn words(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Every string of `v`, keys included.
+fn strings_of(v: &Value, out: &mut Vec<String>) {
+    match v {
+        Value::String(s) => out.push(s.clone()),
+        Value::Array(a) => a.iter().for_each(|x| strings_of(x, out)),
+        Value::Object(o) => o.iter().for_each(|(k, x)| {
+            out.push(k.clone());
+            strings_of(x, out)
+        }),
+        _ => {}
+    }
+}
+
 /// Build the bundle of `input`, or say every reason it cannot be.
 pub fn assemble_insight_bundle(input: &InsightBundleInput) -> Result<InsightBundle, InsightBundleError> {
     let insight_json = input.doc.to_json();
@@ -150,6 +173,30 @@ pub fn assemble_insight_bundle(input: &InsightBundleInput) -> Result<InsightBund
             if whole_word(text, &name) {
                 problems.push(format!("{path} names `{name}`, a physical name of the data source {source} (A9): pages name logical tables and fields only."));
             }
+        }
+    }
+    // The document's strings as they read once decoded: an escape (`\n`) must not hide a query.
+    let doc: Option<Value> = files.iter().find(|f| f.path == "insight.json").and_then(|f| serde_json::from_slice(&f.bytes).ok());
+    let mut strings = Vec::new();
+    if let Some(d) = &doc {
+        strings_of(d, &mut strings);
+    }
+    let decoded = strings.iter().map(|s| words(s)).collect::<Vec<_>>().join("\n");
+    for q in input.queries {
+        let wanted = words(&q.text);
+        if wanted.is_empty() {
+            continue;
+        }
+        for (path, text) in &texts {
+            if words(text).contains(&wanted) || (path == "insight.json" && decoded.contains(&wanted)) {
+                problems.push(format!("{path} holds the text of the query {} (T39b): a page names its visual, and the Backend holds and builds the statement.", q.name));
+            }
+        }
+    }
+    for s in &strings {
+        let w = words(s).to_ascii_uppercase();
+        if w.strip_prefix("SELECT ").is_some_and(|after| after.contains(" FROM ") || after.starts_with("FROM ")) {
+            problems.push(format!("insight.json holds a statement, “{}” (T39b): a page names its visual, and the Backend holds and builds the statement.", s.chars().take(60).collect::<String>()));
         }
     }
     if !problems.is_empty() {

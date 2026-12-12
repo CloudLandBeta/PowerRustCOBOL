@@ -453,6 +453,28 @@ pub fn read_backend_port(project_dir: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// A Backend address on this machine (`ws://127.0.0.1:…`, `ws://localhost:…`) is where the IDE run starts the
+/// Backend, ahead of `backend.toml` (`devbackend::plan`). So when the Backend port is typed, such an address takes the
+/// same port: the two can no longer disagree, which left the page calling the old port. An empty address (the run
+/// then uses `backend.toml`), a `wss://` one or another machine's is left as it is, and so is the address while the
+/// box does not hold a port.
+pub fn follow_backend_port(draft: &mut SettingsDraft) {
+    let Some(port) = draft.backend_port.trim().parse::<u16>().ok().filter(|p| *p != 0) else {
+        return;
+    };
+    let url = match draft.kind {
+        ProjectKind::Web => &mut draft.web.backend_url,
+        ProjectKind::Mobile => match &mut draft.mobile {
+            Some(m) => &mut m.backend_url,
+            None => return,
+        },
+        ProjectKind::Desktop => return,
+    };
+    if let Some(followed) = cobolt_project_tools::web::devbackend::with_loopback_port(url, port) {
+        *url = followed;
+    }
+}
+
 /// Is `text` a port a Backend can listen on (a whole number from 1 to 65535)?
 pub fn backend_port_ok(text: &str) -> bool {
     text.trim().parse::<u16>().is_ok_and(|p| p != 0)
@@ -1397,10 +1419,14 @@ pub fn show(ui: &mut Ui, draft: &mut SettingsDraft, tr: &Tr, theme: &Theme, lay:
             });
         });
         note(ui, lay, tr.pk_set_backend_build_path_note, dim);
+        let mut port_typed = false;
         row(ui, lay, tr.pk_set_backend_port, |ui| {
             let w = ui.available_width();
-            ui.add(egui::TextEdit::singleline(&mut draft.backend_port).hint_text("8443").desired_width(w));
+            port_typed = ui.add(egui::TextEdit::singleline(&mut draft.backend_port).hint_text("8443").desired_width(w)).changed();
         });
+        if port_typed {
+            follow_backend_port(draft);
+        }
         if backend_port_ok(&draft.backend_port) {
             note(ui, lay, tr.pk_set_backend_port_hint, dim);
         } else {
@@ -2041,6 +2067,43 @@ mod tests {
         }
         assert_eq!(std::fs::read_to_string(&path).unwrap(), after, "a refused draft writes nothing");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Typing the Backend port moves a Backend address on this machine to the same port, Web and Mobile, so a saved
+    /// project never builds its page for one port while the run starts the Backend on another. An empty, `wss://` or
+    /// remote address is kept, and nothing moves while the box does not hold a port.
+    #[test]
+    fn typing_the_backend_port_moves_a_local_backend_address_to_it() {
+        let llm = LlmConfig::load_defaults_for_test();
+        let mut web = web_project();
+        web.web.as_mut().unwrap().backend_url = "ws://127.0.0.1:8443/ws".into();
+        let mut draft = SettingsDraft::from_project(&web, &llm);
+        draft.backend_port = "8447".into();
+        follow_backend_port(&mut draft);
+        assert_eq!(draft.web.backend_url, "ws://127.0.0.1:8447/ws");
+        draft.apply_kind(&mut web);
+        assert_eq!(web.web.as_ref().unwrap().backend_url, "ws://127.0.0.1:8447/ws", "saved with the port");
+
+        for half_typed in ["", "0", "84x", "70000"] {
+            draft.backend_port = half_typed.into();
+            follow_backend_port(&mut draft);
+            assert_eq!(draft.web.backend_url, "ws://127.0.0.1:8447/ws", "{half_typed:?} is not a port");
+        }
+
+        draft.backend_port = "9000".into();
+        for kept in ["", "wss://127.0.0.1:8443", "wss://api.example.com/ws", "ws://192.168.1.10:8443"] {
+            draft.web.backend_url = kept.into();
+            follow_backend_port(&mut draft);
+            assert_eq!(draft.web.backend_url, kept, "{kept:?} is not the IDE run's");
+        }
+
+        let mut mobile = mobile_project(MobilePlatform::Ios);
+        mobile.mobile.as_mut().unwrap().backend_url = "ws://localhost:8443".into();
+        let mut draft = SettingsDraft::from_project(&mobile, &llm);
+        draft.backend_port = "8447".into();
+        follow_backend_port(&mut draft);
+        assert_eq!(draft.mobile.as_ref().unwrap().backend_url, "ws://localhost:8447");
+        println!("backend port 8443 -> 8447 moved ws://127.0.0.1 and ws://localhost (Web, Mobile); kept empty, wss and remote addresses");
     }
 
     /// The Backend's development port is the project's own setting: read from `[server] listen`, written back with

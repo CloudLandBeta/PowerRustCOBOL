@@ -4,9 +4,10 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! Spec 117 T16d (§7, correction 4): a statement `COBOL::"INSIGHT-SQL-PARSE"` refuses writes one
+//! Spec 117 T16d (§7, correction 4): a request `COBOL::"INSIGHT-SQL-PARSE"` refuses writes one
 //! `refused` record to the server's log — the call, the program, the caller's subject, code 90 and
-//! a note from a fixed vocabulary — and never the statement. The runtime writes it, on the
+//! a note from a fixed vocabulary — and never what was asked (since T39b, the filters' names and
+//! values). The runtime writes it, on the
 //! interpreter and on a Backend module alike, so a service (generated or written by hand) cannot
 //! leave it out, and it is written even when the program then fails the call.
 //!
@@ -39,15 +40,14 @@ WORKING-STORAGE SECTION.
     05 IQ-VERSION         PIC X(16).
     05 IQ-PAGE            PIC X(64).
     05 IQ-VISUAL          PIC X(64).
-    05 IQ-LANG            PIC X(8).
-    05 IQ-TEXT-LEN        PIC 9(6).
-    05 IQ-TEXT            PIC X(16000).
+    05 IQ-FILTERS-LEN     PIC 9(6).
+    05 IQ-FILTERS         PIC X(16000).
 01 WS-STATEMENT PIC X(4000).
 LINKAGE SECTION.
 01 LK.
     05 CONTRACT    PIC 9(3).
     05 INSIGHT     PIC X(64).
-    05 SQL-TEXT    PIC X(200).
+    05 FILTERS-IN  PIC X(200).
     05 FAIL-AFTER  PIC X.
     05 STATUS-OUT  PIC X(2).
     05 MESSAGE-OUT PIC X(256).
@@ -58,9 +58,8 @@ MAIN-PARA.
     MOVE "1" TO IQ-VERSION
     MOVE "overview" TO IQ-PAGE
     MOVE "v-donut" TO IQ-VISUAL
-    MOVE "SQL" TO IQ-LANG
-    MOVE SQL-TEXT TO IQ-TEXT
-    MOVE FUNCTION LENGTH(FUNCTION TRIM(SQL-TEXT)) TO IQ-TEXT-LEN
+    MOVE FILTERS-IN TO IQ-FILTERS
+    MOVE FUNCTION LENGTH(FUNCTION TRIM(FILTERS-IN)) TO IQ-FILTERS-LEN
     COBOL::"INSIGHT-SQL-PARSE" ( INSIGHT-QUERY "." 50000 "roles" STATUS-OUT MESSAGE-OUT WS-STATEMENT )
     IF FAIL-AFTER = "Y"
         COBOL::"WS-FAIL" ( 4001 "the service gave up" )
@@ -69,7 +68,7 @@ MAIN-PARA.
 "#;
 
 const DEV_SECRET: &str = "dev-only-secret-for-the-insight-refusals-0123";
-/// A name that must never reach the log: it is only in the statement.
+/// A name that must never reach the log: it is only in the filters.
 const CANARY: &str = "CANARY_TABLE_Q7";
 
 struct Case {
@@ -79,13 +78,15 @@ struct Case {
     note: &'static str,
 }
 
-const CASES: [Case; 3] = [
+const CASES: [Case; 4] = [
     // Contract 1 is the data programs' record, not the page's.
     Case { contract: 1, insight: "sales", fail_after: false, note: refusal::REQUEST },
+    // Contract 2 carried a statement from the page; none is taken since T39b.
+    Case { contract: 2, insight: "sales", fail_after: false, note: refusal::REQUEST },
     // No such insight under the Backend's folder.
-    Case { contract: 2, insight: "nowhere", fail_after: false, note: refusal::VERSION },
+    Case { contract: 3, insight: "nowhere", fail_after: false, note: refusal::VERSION },
     // The same, and the program then fails the call: the refusal is still on record.
-    Case { contract: 2, insight: "nowhere", fail_after: true, note: refusal::VERSION },
+    Case { contract: 3, insight: "nowhere", fail_after: true, note: refusal::VERSION },
 ];
 
 fn engine_of(dir: &std::path::Path, module: bool) -> Arc<dyn Engine> {
@@ -108,10 +109,10 @@ async fn on(module: bool) {
     assert_eq!(c.hello("1.0.0").await["accepted"], "ok");
     assert_eq!(c.auth(&token).await["t"], "auth-ok");
 
-    let sql = format!("SELECT x.secret FROM {CANARY} AS x");
+    let filters = format!(r#"{{"slicers":[{{"field":"{CANARY}","values":["x"]}}]}}"#);
     for (i, case) in CASES.iter().enumerate() {
         let req = serde_json::json!({
-            "CONTRACT": case.contract, "INSIGHT": case.insight, "SQL-TEXT": sql, "FAIL-AFTER": if case.fail_after { "Y" } else { "N" },
+            "CONTRACT": case.contract, "INSIGHT": case.insight, "FILTERS-IN": filters, "FAIL-AFTER": if case.fail_after { "Y" } else { "N" },
             "STATUS-OUT": "", "MESSAGE-OUT": "",
         })
         .to_string();
@@ -137,8 +138,8 @@ async fn on(module: bool) {
         assert!(refusal::ALL.contains(&r["note"].as_str().unwrap()), "{which}: the note is one of the fixed words: {r}");
     }
     let log = rig.sink.lines().join("\n");
-    assert!(!log.contains(CANARY) && !log.contains("SELECT"), "{which}: the statement never reaches the log:\n{log}");
-    println!("T16d ({which}): {} refusals, {} refused records with the call, the subject, code 90 and a fixed note; the statement is in none of {} records", CASES.len(), refused.len(), records.len());
+    assert!(!log.contains(CANARY) && !log.contains("SELECT"), "{which}: what was asked never reaches the log:\n{log}");
+    println!("T16d ({which}): {} refusals, {} refused records with the call, the subject, code 90 and a fixed note; what was asked is in none of {} records", CASES.len(), refused.len(), records.len());
     rig.server.stop();
 }
 

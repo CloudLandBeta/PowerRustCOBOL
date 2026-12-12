@@ -5,10 +5,15 @@
 // See the LICENSE file in the project root for full license information.
 
 //! What INSIGHT-SERVICE runs (spec 117 §7.4, §10), as Rust the built-in `INSIGHT-SQL-PARSE` (T13)
-//! hands to the generated backend:
+//! hands to the generated backend.
 //!
-//! 1. [`check`] compares the statement a page sent with the frozen query of its visual in that
-//!    version. The tables and joins must be the query's, its fixed filter must be there, every
+//! The page names a visual and sends the filters that reach it as values (`INSIGHT-QUERY`
+//! contract 3, T39b): no query text or statement comes from it, and none goes back. The service
+//! loads the version, reads the visual's frozen query, and builds the statement with
+//! [`crate::cross::plan`]. Then:
+//!
+//! 1. [`check`] compares the statement with the frozen query, a second guard on what `plan`
+//!    built. The tables and joins must be the query's, its fixed filter must be there, every
 //!    column must be a field of the query, every aggregate the model's for that measure, and
 //!    the extra predicates `=` or `IN` on fields. Anything else is refused (status 90, A14).
 //! 2. [`secure`] adds the policies of the identity, after the check, so no statement can leave
@@ -22,7 +27,8 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 
-use crate::fields::{resolve, Catalog, FieldKind, QueryField};
+use crate::cross::{literal_for, plan, CrossFilter, FilterValues, Filters, Selection, Slicer};
+use crate::fields::{query_fields, resolve, Catalog, FieldKind, QueryField};
 use crate::model::{ColumnAction, SemanticModel};
 use crate::sql::{self, Aggregate, ColumnRef, Columns, Join, JoinKind, Literal, Predicate, SelectItem, Sent, SentItem, TableRef};
 
@@ -337,21 +343,22 @@ fn join_to(s: &mut Sent, model: &SemanticModel, target: &str) -> Option<String> 
 
 // ── `COBOL::"INSIGHT-SQL-PARSE"` (T13) ───────────────────────────────────────────────────────────
 
-/// `INSIGHT-QUERY` (contract 2, §7.2), as the built-in reads the group: each field's width, in
-/// order. `cobolt-codegen`'s `INSIGHT-QUERY.cpy` is the same layout; a test holds the two equal.
-pub const QUERY_LAYOUT: [(&str, usize); 8] = [
+/// `INSIGHT-QUERY` (contract 3, §7.2 as amended by T39b), as the built-in reads the group: each
+/// field's width, in order. `cobolt-codegen`'s `INSIGHT-QUERY.cpy` is the same layout; a test
+/// holds the two equal.
+pub const QUERY_LAYOUT: [(&str, usize); 7] = [
     ("IQ-CONTRACT", 3),
     ("IQ-INSIGHT", 64),
     ("IQ-VERSION", 16),
     ("IQ-PAGE", 64),
     ("IQ-VISUAL", 64),
-    ("IQ-LANG", 8),
-    ("IQ-TEXT-LEN", 6),
-    ("IQ-TEXT", 16000),
+    ("IQ-FILTERS-LEN", 6),
+    ("IQ-FILTERS", 16000),
 ];
 
-/// The data contract `INSIGHT-QUERY` carries.
-pub const QUERY_CONTRACT: u32 = 2;
+/// The data contract `INSIGHT-QUERY` carries. Contract 2, in which the page sent the statement,
+/// is refused (T39b).
+pub const QUERY_CONTRACT: u32 = 3;
 
 /// The built-in's status: the statement is to be run.
 pub const STATUS_RUN: &str = "00";
@@ -368,14 +375,16 @@ pub mod refusal {
     pub const REQUEST: &str = "insight request malformed";
     /// The version asked for is not served: unknown, not published, or its files do not match their sums.
     pub const VERSION: &str = "insight version not served";
-    /// The page, the visual or its query is not in that version.
+    /// The page, the visual or its query is not in that version, or the visual cannot ask yet (a slot left empty).
     pub const VISUAL: &str = "insight visual unknown";
+    /// A filter names a field or a selecting visual the version does not have.
+    pub const FILTERS: &str = "insight filters refused";
     /// The version's own query or data sources cannot be read.
     pub const DAMAGED: &str = "insight version unreadable";
-    /// The statement is not the visual's query with allowed predicates, or it would not fit the data contract.
+    /// The statement built is not the visual's query with allowed predicates, or it would not fit the data contract.
     pub const STATEMENT: &str = "insight statement refused";
     /// Every note, for a test that holds the log to them.
-    pub const ALL: [&str; 5] = [REQUEST, VERSION, VISUAL, DAMAGED, STATEMENT];
+    pub const ALL: [&str; 6] = [REQUEST, VERSION, VISUAL, FILTERS, DAMAGED, STATEMENT];
 }
 
 /// One `INSIGHT-QUERY` record, read.
@@ -386,8 +395,8 @@ pub struct InsightQuery {
     pub version: String,
     pub page: String,
     pub visual: String,
-    pub dialect: sql::Dialect,
-    pub text: String,
+    /// The slicers and selections that reach the visual, as the page sent them.
+    pub filters: FilterValues,
 }
 
 impl InsightQuery {
@@ -407,23 +416,19 @@ impl InsightQuery {
         let version = text(field(16));
         let page = text(field(64));
         let visual = text(field(64));
-        let lang = text(field(8));
         let len = text(field(6));
         let body = field(16000);
         if contract.parse::<u32>().ok() != Some(QUERY_CONTRACT) {
-            return refused(format!("IQ-CONTRACT is “{contract}”; this backend reads contract {QUERY_CONTRACT}."));
+            // Contract 2 carried the statement itself; a page sends none since T39b.
+            return refused(format!("IQ-CONTRACT is “{contract}”; this backend reads contract {QUERY_CONTRACT}, in which the page names the visual and sends no statement."));
         }
-        let dialect = match lang.to_ascii_uppercase().as_str() {
-            "SQL" => sql::Dialect::Sql,
-            "PARTIQL" => sql::Dialect::Partiql,
-            _ => return refused(format!("IQ-LANG is “{lang}”; send SQL or PARTIQL.")),
-        };
-        let n: usize = len.parse().map_err(|_| Refused { message: format!("IQ-TEXT-LEN is “{len}”, not a length.") })?;
+        let n: usize = if len.is_empty() { 0 } else { len.parse().map_err(|_| Refused { message: format!("IQ-FILTERS-LEN is “{len}”, not a length.") })? };
         if n > body.len() {
-            return refused(format!("IQ-TEXT-LEN is {n}, longer than IQ-TEXT."));
+            return refused(format!("IQ-FILTERS-LEN is {n}, longer than IQ-FILTERS."));
         }
-        let text = std::str::from_utf8(&body[..n]).map_err(|_| Refused { message: "IQ-TEXT is not UTF-8 text.".into() })?.to_string();
-        Ok(InsightQuery { insight, version, page, visual, dialect, text })
+        let json = std::str::from_utf8(&body[..n]).map_err(|_| Refused { message: "IQ-FILTERS is not UTF-8 text.".into() })?;
+        let filters = FilterValues::from_json(json).map_err(|message| Refused { message })?;
+        Ok(InsightQuery { insight, version, page, visual, filters })
     }
 }
 
@@ -432,10 +437,13 @@ impl InsightQuery {
 pub struct Answer {
     /// [`STATUS_RUN`], [`STATUS_NO_ROWS`] or [`STATUS_REFUSED`].
     pub status: &'static str,
-    /// Why it was refused or has no rows; for a statement to run, the notes of what was added,
-    /// separated by `; `.
+    /// Why it was refused or has no rows; for a statement to run, the notes of the filters that do
+    /// not reach the visual and of what was added, separated by `; `. The page shows it, so it
+    /// names fields and visuals, never a statement.
     pub message: String,
     /// The statement to run, in canonical SQL (§7.4); empty unless the status is [`STATUS_RUN`].
+    /// It stays in the Backend: the generated service keeps it in its own storage, and the answer
+    /// to the page does not carry it (T39b).
     pub statement: String,
     /// For a refusal, which step refused it, in the [`refusal`] words the server logs; `None` otherwise.
     pub refused: Option<&'static str>,
@@ -536,8 +544,8 @@ fn load(root: &std::path::Path, id: &str, version: &str) -> Result<Served, Refus
 ///   program's `roles` against, and a deployment's identity settings apply without a new Build (T19).
 /// - `max_rows` is `max_rows_per_query`; 0 for no cap.
 ///
-/// The statement is read in the record's language, checked against the frozen query of the
-/// visual in that version, and given the caller's policies ([`run`]).
+/// The statement is built from the visual's frozen query in that version and the filters the page
+/// sent ([`statement_for`]), checked against that query and given the caller's policies ([`run`]).
 pub fn answer(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> String, roles: &[String], groups_claims: &str, max_rows: u64) -> Answer {
     answer_planned(root, record, claim, roles, groups_claims, max_rows).0
 }
@@ -573,8 +581,8 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
     let visual = page.visuals.iter().find(|v| v.id == q.visual).ok_or_else(|| visual_unknown(format!("Page “{}” has no visual “{}”.", q.page, q.visual)))?;
     let query = served.insight.queries.iter().find(|x| x.id == visual.query).ok_or_else(|| visual_unknown(format!("{} names no query “{}”.", q.insight, visual.query)))?;
     let frozen = sql::parse(&query.text, query.lang.into()).map_err(|e| (refusal::DAMAGED, Refused { message: format!("The version's query {} does not parse: {e}", query.id) }))?;
-    let sent = sql::parse_sent(&q.text, q.dialect).map_err(|e| (refusal::STATEMENT, Refused { message: e.to_string() }))?;
     let catalog = Catalog::new(&served.sources, Some(&served.model)).map_err(|e| (refusal::DAMAGED, Refused { message: e.message }))?;
+    let (sent, reach_notes) = statement_for(&served.insight, page, visual, &frozen, &catalog, &q.filters)?;
 
     let values = |text: String| -> Vec<String> { text.split(',').map(str::trim).filter(|v| !v.is_empty()).map(String::from).collect() };
     let mut identity = Identity::default();
@@ -595,8 +603,60 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
     Ok(match run(&sent, &frozen, &catalog, &identity, max_rows).map_err(at(refusal::STATEMENT))? {
         Outcome::Run { statement, notes, .. } => {
             let plan = crate::exec::plan(&statement, &catalog).map_err(at(refusal::STATEMENT))?;
-            (Answer { status: STATUS_RUN, message: notes.join("; "), statement: statement.to_string(), refused: None }, Some(plan))
+            let message = reach_notes.into_iter().chain(notes).collect::<Vec<_>>().join("; ");
+            (Answer { status: STATUS_RUN, message, statement: statement.to_string(), refused: None }, Some(plan))
         }
         Outcome::NoRows { reason } => (Answer { status: STATUS_NO_ROWS, message: reason, statement: String::new(), refused: None }, None),
     })
+}
+
+/// The statement `visual` on `page` runs under the filters a page sent, built from the version's
+/// own definition: the visual's frozen query, the page's and the visual's `where`, and the slicers
+/// and selections that reach it ([`plan`]). Also the notes of the filters that do not reach it.
+///
+/// Refused ([`refusal::FILTERS`]): a slicer on a field no query of the insight has; a selection
+/// made in a visual the page does not have, or on a field its query does not have. Refused
+/// ([`refusal::VISUAL`]): a visual that cannot ask yet, a slot left empty in a draft.
+pub fn statement_for(
+    insight: &crate::model::Insight,
+    page: &crate::model::Page,
+    visual: &crate::model::Visual,
+    frozen: &sql::Query,
+    catalog: &Catalog,
+    asked: &FilterValues,
+) -> Result<(Sent, Vec<String>), Stopped> {
+    let filters_refused = |message: String| (refusal::FILTERS, Refused { message });
+    // Every query's fields: a slicer may be on a field of another query of the page.
+    let mut fields_by_query: BTreeMap<&str, Vec<QueryField>> = BTreeMap::new();
+    for q in &insight.queries {
+        let f = if q.id == visual.query { resolve(frozen, catalog) } else { query_fields(q, catalog) };
+        if let Ok(f) = f {
+            fields_by_query.insert(q.id.as_str(), f);
+        }
+    }
+    let own: &[QueryField] = fields_by_query
+        .get(visual.query.as_str())
+        .map(Vec::as_slice)
+        .ok_or_else(|| (refusal::DAMAGED, Refused { message: format!("The version's query {} does not resolve.", visual.query) }))?;
+    let anywhere = |name: &str| fields_by_query.values().flatten().find(|f| f.name == name);
+
+    let mut slicers = Vec::new();
+    for s in &asked.slicers {
+        let f = anywhere(&s.field).ok_or_else(|| filters_refused(format!("A slicer names the field “{}”, which no query of {} has.", s.field, insight.id)))?;
+        slicers.push(Slicer { field: f.name.clone(), label: f.label.clone(), values: s.values.iter().map(|v| literal_for(f, v)).collect() });
+    }
+    let mut cross = Vec::new();
+    for c in &asked.selections {
+        let by = page.visuals.iter().find(|v| v.id == c.visual).ok_or_else(|| filters_refused(format!("A selection was made in “{}”, which page “{}” does not have.", c.visual, page.id)))?;
+        let f = fields_by_query
+            .get(by.query.as_str())
+            .and_then(|fs| fs.iter().find(|f| f.name == c.field))
+            .ok_or_else(|| filters_refused(format!("A selection in “{}” names the field “{}”, which its query does not have.", by.title, c.field)))?;
+        let values = c.values.iter().map(|v| literal_for(f, v)).collect();
+        let selection = Selection { brushed: c.brushed, ..Selection::points(f, values) };
+        cross.push(CrossFilter { visual: by.id.clone(), title: by.title.clone(), query: by.query.clone(), selection });
+    }
+    let filters = Filters { page: page.filter.as_ref(), slicers: &slicers, cross: &cross };
+    let planned = plan(visual, frozen, own, &filters).map_err(|e| (refusal::VISUAL, Refused { message: format!("{}: {}", visual.title, e.message) }))?;
+    Ok((planned.sent, planned.notes))
 }

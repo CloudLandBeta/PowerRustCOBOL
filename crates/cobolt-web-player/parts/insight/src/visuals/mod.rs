@@ -35,7 +35,7 @@ mod table;
 
 use std::fmt::Write as _;
 
-use cobolt_insight::fields::QueryField;
+use cobolt_insight::fields::PageField;
 pub(crate) use cobolt_insight::contrast;
 use cobolt_insight::model::{Scheme, Theme, Visual, VisualKind};
 use cobolt_insight::player::Answered;
@@ -162,7 +162,7 @@ impl Paint {
 pub const DRAWN: [VisualKind; 8] = [VisualKind::Kpi, VisualKind::Gauge, VisualKind::Column, VisualKind::Bar, VisualKind::Line, VisualKind::Area, VisualKind::Donut, VisualKind::Table];
 
 /// Draw `visual` from `answer`, for a card body `w` × `h` CSS pixels.
-pub fn draw(visual: &Visual, fields: &[QueryField], answer: &Answered, w: f64, h: f64, paint: &Paint, motion: &Motion) -> Result<Drawn, String> {
+pub fn draw(visual: &Visual, fields: &[PageField], answer: &Answered, w: f64, h: f64, paint: &Paint, motion: &Motion) -> Result<Drawn, String> {
     let still = motion.reduce || !visual.anim;
     let m = Motion { t: if still { 1.0 } else { ease(motion.t.clamp(0.0, 1.0)) }, previous: if still { None } else { motion.previous }, highlight: motion.highlight, band: motion.band, reduce: motion.reduce };
     let cx = Cx { visual, fields, w: w.max(40.0), h: h.max(30.0), paint, motion: m };
@@ -194,7 +194,7 @@ fn ease(t: f64) -> f64 {
 /// What every visual draws with.
 pub(crate) struct Cx<'a> {
     pub visual: &'a Visual,
-    pub fields: &'a [QueryField],
+    pub fields: &'a [PageField],
     pub w: f64,
     pub h: f64,
     pub paint: &'a Paint,

@@ -4,10 +4,11 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! Spec 117 T13 (R9, R12, A14): `COBOL::"INSIGHT-SQL-PARSE"` in a Backend program, called with the
-//! claims a server gives a call. A statement inside its visual's query comes back with the caller's
-//! row policy and the row cap; one outside it is refused with status 90 and its reason; a caller
-//! without the policy's claim gets status 20 and no statement.
+//! Spec 117 T13 (R9, R12, A14) and T39b: `COBOL::"INSIGHT-SQL-PARSE"` in a Backend program, called
+//! with the claims a server gives a call. The record names a visual and carries the filters that
+//! reach it as values (contract 3); the built-in builds the visual's statement and answers it with
+//! the caller's row policy and the row cap. A filter on a field the version lacks is refused with
+//! status 90 and its reason; a caller without the policy's claim gets status 20 and no statement.
 //!
 //! The interpreter's engine runs it from the sources (T13a); the Backend runner's engine runs the module the
 //! generator made of the same sources, through the `insights` capability (ABI A62, T13b). Both call
@@ -52,9 +53,8 @@ WORKING-STORAGE SECTION.
     05 IQ-VERSION         PIC X(16).
     05 IQ-PAGE            PIC X(64).
     05 IQ-VISUAL          PIC X(64).
-    05 IQ-LANG            PIC X(8).
-    05 IQ-TEXT-LEN        PIC 9(6).
-    05 IQ-TEXT            PIC X(16000).
+    05 IQ-FILTERS-LEN     PIC 9(6).
+    05 IQ-FILTERS         PIC X(16000).
 LINKAGE SECTION.
 01 LK.
     05 ROOT        PIC X(300).
@@ -62,21 +62,19 @@ LINKAGE SECTION.
     05 VERSION-IN  PIC X(16).
     05 PAGE-IN     PIC X(64).
     05 VISUAL-IN   PIC X(64).
-    05 LANG-IN     PIC X(8).
-    05 SQL-TEXT    PIC X(2000).
+    05 FILTERS-IN  PIC X(2000).
     05 STATUS-OUT  PIC X(2).
     05 MESSAGE-OUT PIC X(256).
     05 STATEMENT   PIC X(2000).
 PROCEDURE DIVISION USING LK.
 MAIN-PARA.
-    MOVE 2 TO IQ-CONTRACT
+    MOVE 3 TO IQ-CONTRACT
     MOVE INSIGHT TO IQ-INSIGHT
     MOVE VERSION-IN TO IQ-VERSION
     MOVE PAGE-IN TO IQ-PAGE
     MOVE VISUAL-IN TO IQ-VISUAL
-    MOVE LANG-IN TO IQ-LANG
-    MOVE SQL-TEXT TO IQ-TEXT
-    MOVE FUNCTION LENGTH(FUNCTION TRIM(SQL-TEXT)) TO IQ-TEXT-LEN
+    MOVE FILTERS-IN TO IQ-FILTERS
+    MOVE FUNCTION LENGTH(FUNCTION TRIM(FILTERS-IN)) TO IQ-FILTERS-LEN
     COBOL::"INSIGHT-SQL-PARSE" ( INSIGHT-QUERY ROOT 50000 "cognito:groups" STATUS-OUT MESSAGE-OUT STATEMENT )
     GOBACK.
 "#;
@@ -114,7 +112,7 @@ fn project() -> Project {
         time: "2026-12-09T12:00:00Z".into(),
         draft_hash: "sha256:00".into(),
         player: "2.1.0".into(),
-        contract: 2,
+        contract: 3,
     };
     publish_snapshot(&root.join("insights").join(ID).join("versions"), &info, &files).unwrap();
     Project(root)
@@ -123,20 +121,21 @@ fn project() -> Project {
 struct Case {
     name: &'static str,
     visual: &'static str,
-    sql: &'static str,
+    filters: &'static str,
     claims: &'static [(&'static str, &'static str)],
     status: &'static str,
     message: &'static str,
     statement: &'static str,
 }
 
-const DONUT: &str = "SELECT l.channel, SUM(l.revenue) AS revenue FROM ledger AS l WHERE l.month IN ('Mar', 'Apr', 'May', 'Jun') GROUP BY l.channel ORDER BY revenue DESC";
+/// A slicer on month, as the page sends it.
+const SPRING: &str = r#"{"slicers":[{"field":"month","values":["Mar","Apr","May","Jun"]}]}"#;
 
 const CASES: &[Case] = &[
     Case {
         name: "inside its query, North and East",
         visual: "v-donut",
-        sql: DONUT,
+        filters: SPRING,
         claims: &[("regions", "North,East"), ("sub", "ana")],
         status: "00",
         message: "added: row-level security (customers.region from claim regions); added: LIMIT 50000 (max_rows_per_query)",
@@ -145,45 +144,45 @@ const CASES: &[Case] = &[
     Case {
         name: "a group denied margin",
         visual: "v-table",
-        sql: "SELECT l.channel, SUM(l.margin) AS margin FROM ledger AS l GROUP BY l.channel",
+        filters: "",
         claims: &[("regions", "*"), ("cognito:groups", "analysts-ne")],
         status: "00",
         message: "added: column-level security (margin); added: LIMIT 50000 (max_rows_per_query)",
-        statement: "SELECT l.channel, NULL AS margin\nFROM ledger AS l\nGROUP BY l.channel\nLIMIT 50000",
+        statement: "SELECT l.channel, SUM(l.revenue) AS revenue, NULL AS margin, SUM(l.orders) AS orders\nFROM ledger AS l\nGROUP BY l.channel\nORDER BY revenue DESC\nLIMIT 50000",
     },
     Case {
         name: "no regions claim",
         visual: "v-donut",
-        sql: DONUT,
+        filters: SPRING,
         claims: &[("sub", "ana")],
         status: "20",
         message: "The identity has no regions claim, so the row policy on customers.region leaves no rows.",
         statement: "",
     },
     Case {
-        name: "outside its query",
+        name: "a field no query has",
         visual: "v-donut",
-        sql: "SELECT c.region FROM customers AS c",
+        filters: r#"{"slicers":[{"field":"nowhere","values":["x"]}]}"#,
         claims: &[("regions", "North")],
         status: "90",
-        message: "The statement reads customers AS c; its query reads ledger AS l. Send the query's FROM as it is.",
+        message: "A slicer names the field “nowhere”, which no query of sales-performance-2026 has.",
         statement: "",
     },
     Case {
         name: "a value that is SQL",
         visual: "v-donut",
-        sql: "SELECT l.channel, SUM(l.revenue) AS revenue FROM ledger AS l WHERE l.channel = 'x'' OR ''1''=''1' GROUP BY l.channel",
+        filters: r#"{"slicers":[{"field":"channel","values":["x' OR '1'='1"]}]}"#,
         claims: &[("regions", "*")],
         status: "00",
         message: "added: LIMIT 50000 (max_rows_per_query)",
-        statement: "SELECT l.channel, SUM(l.revenue) AS revenue\nFROM ledger AS l\nWHERE l.channel = 'x'' OR ''1''=''1'\nGROUP BY l.channel\nLIMIT 50000",
+        statement: "SELECT l.channel, SUM(l.revenue) AS revenue\nFROM ledger AS l\nWHERE l.channel = 'x'' OR ''1''=''1'\nGROUP BY l.channel\nORDER BY revenue DESC\nLIMIT 50000",
     },
 ];
 
 fn args(root: &str, c: &Case) -> String {
     serde_json::json!({
-        "ROOT": root, "INSIGHT": ID, "VERSION-IN": "1", "PAGE-IN": "overview", "VISUAL-IN": c.visual, "LANG-IN": "SQL",
-        "SQL-TEXT": c.sql, "STATUS-OUT": "", "MESSAGE-OUT": "", "STATEMENT": "",
+        "ROOT": root, "INSIGHT": ID, "VERSION-IN": "1", "PAGE-IN": "overview", "VISUAL-IN": c.visual,
+        "FILTERS-IN": c.filters, "STATUS-OUT": "", "MESSAGE-OUT": "", "STATEMENT": "",
     })
     .to_string()
 }

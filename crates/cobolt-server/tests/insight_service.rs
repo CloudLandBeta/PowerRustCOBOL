@@ -8,9 +8,10 @@
 //!
 //! The example is copied, regenerated as a Build regenerates it (`backend/generated/insights/`), anchored at its folder
 //! as `rcrun backend run` anchors it (plan P5), and its SQL connection installed as `rcrun` installs it. Then every visual
-//! of the sample insight sends the statement its page sends ([`cobolt_insight::cross::plan`]), one visual is
-//! cross-filtered by another's selection, the model's row and column policies are applied to callers who differ, and each
-//! refused form answers 90 with a `refused` record — on the interpreter and on the Backend as a module, which must agree.
+//! of the sample insight asks as its page asks (`INSIGHT-QUERY` contract 3: the visual and the filters that reach it, as
+//! values; the Backend builds the statement, T39b), one visual is cross-filtered by another's selection, the model's row
+//! and column policies are applied to callers who differ, and each refused form answers 90 with a `refused` record — on
+//! the interpreter and on the Backend as a module, which must agree. No answer carries a statement.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -18,7 +19,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use cobolt_insight::cross::{CrossFilter, Filters, Selection};
+use cobolt_insight::cross::{CrossFilter, FilterValues, Selection, SlicerValues};
 use cobolt_insight::fields::{query_fields, Catalog};
 use cobolt_insight::model::{DataSource, Insight, SemanticModel, Visual};
 use cobolt_insight::player::PlayerDoc;
@@ -61,6 +62,8 @@ struct Answer {
     message: String,
     json: Value,
     refused: Vec<(u32, &'static str)>,
+    /// The whole `RETURNING` group, as the page receives it.
+    whole: String,
 }
 
 /// Call `INSIGHT-SERVICE` with `record`, an `INSIGHT-QUERY`, as `who`.
@@ -78,7 +81,8 @@ fn ask(engine: &dyn Engine, backend: &Backend, record: &Value, who: &Caller) -> 
     let text = |f: &str| a[f].as_str().unwrap_or_default().trim_end().to_string();
     let json = if text("IA-JSON").is_empty() { Value::Null } else { serde_json::from_str(&text("IA-JSON")).unwrap_or_else(|e| panic!("{visual}: {e}: {}", text("IA-JSON"))) };
     let refused = refused.lock().unwrap().clone();
-    Answer { status: text("IA-STATUS"), message: text("IA-MESSAGE"), json, refused }
+    let whole = r.returning.clone().unwrap_or_default();
+    Answer { status: text("IA-STATUS"), message: text("IA-MESSAGE"), json, refused, whole }
 }
 
 fn rows(a: &Answer) -> Vec<Value> {
@@ -118,15 +122,16 @@ fn the_power_insights_example_is_answered_end_to_end_on_both_engines() {
     let doc = PlayerDoc::freeze(&insight, &catalog).unwrap();
     let query = |id: &str| insight.queries.iter().find(|q| q.id == id).unwrap();
     let page_of = |v: &Visual| doc.insight.pages.iter().find(|p| p.visuals.iter().any(|w| w.id == v.id)).unwrap();
-    let sent = |v: &Visual, filters: &Filters| -> String { doc.statement(page_of(v), v, filters).unwrap_or_else(|e| panic!("{}: {e}", v.id)).sent.to_string() };
+    // What a visual sends of the session's selection: the filters that reach it, as values.
+    let sent = |v: &Visual, cross: &[CrossFilter]| -> FilterValues { doc.filters(v, &[], cross).0 };
     let visuals: Vec<&Visual> = doc.insight.pages.iter().flat_map(|p| p.visuals.iter()).collect();
     let visual = |id: &str| *visuals.iter().find(|v| v.id == id).unwrap();
     // The record the part sends; a visual the insight has not is sent as the donut's page would name it.
-    let record = |id: &str, version: &str, sql: &str| -> Value {
+    let record = |id: &str, version: &str, filters: &FilterValues| -> Value {
         match visuals.iter().find(|v| v.id == id) {
-            Some(v) => doc.query_record(page_of(v), v, version, sql),
+            Some(v) => doc.query_record(page_of(v), v, version, filters),
             None => {
-                let mut r = doc.query_record(page_of(visual("v-donut")), visual("v-donut"), version, sql);
+                let mut r = doc.query_record(page_of(visual("v-donut")), visual("v-donut"), version, filters);
                 r["IQ-VISUAL"] = json!(id);
                 r
             }
@@ -139,9 +144,11 @@ fn the_power_insights_example_is_answered_end_to_end_on_both_engines() {
     let mut calls = 0u32;
     for (k, (which, engine)) in [("interpreter", &cobolt_server::exec::InterpreterEngine as &dyn Engine), ("module", &module as &dyn Engine)].into_iter().enumerate() {
         let mut ours: Vec<Value> = Vec::new();
-        let mut timed = |visual: &str, version: &str, sql: &str, who: &Caller| -> Answer {
+        let mut timed_record = |visual: &str, record: &Value, who: &Caller| -> Answer {
             let t = Instant::now();
-            let a = ask(engine, &backend, &record(visual, version, sql), who);
+            let a = ask(engine, &backend, record, who);
+            // T39b: nothing with a statement reaches the page, answered or refused.
+            assert!(!a.whole.contains("STATEMENT") && !a.whole.contains("SELECT ") && !a.whole.contains("FROM "), "{which}, {visual}: the answer carries a statement: {}", a.whole);
             took[k] += t.elapsed();
             if k == 0 {
                 calls += 1;
@@ -149,10 +156,12 @@ fn the_power_insights_example_is_answered_end_to_end_on_both_engines() {
             ours.push(json!([visual, a.status, a.json]));
             a
         };
+        let mut timed = |visual: &str, version: &str, filters: &FilterValues, who: &Caller| -> Answer { timed_record(visual, &record(visual, version, filters), who) };
+        let none = FilterValues::default();
 
         // Every visual of the draft, as its page asks for it.
         for v in &visuals {
-            let a = timed(&v.id, "draft", &sent(v, &Filters::default()), &EVERYONE);
+            let a = timed(&v.id, "draft", &none, &EVERYONE);
             assert_eq!(a.status, "00", "{which}, {}: {}", v.id, a.message);
             assert!(!rows(&a).is_empty(), "{which}, {}: rows", v.id);
             assert!(a.refused.is_empty(), "{which}, {}: nothing refused", v.id);
@@ -161,40 +170,48 @@ fn the_power_insights_example_is_answered_end_to_end_on_both_engines() {
             }
         }
         // The four sources joined: revenue against target, over the 36 ledger rows.
-        let kpi = timed("v-kpi-rev", "draft", &sent(visual("v-kpi-rev"), &Filters::default()), &EVERYONE);
+        let kpi = timed("v-kpi-rev", "draft", &none, &EVERYONE);
         assert_eq!(column(&kpi, "revenue"), [json!(72225)], "{which}: {}", kpi.json);
 
         // Cross-filter: Web selected in the donut narrows the bar on the same query, never the donut itself.
         let donut = visual("v-donut");
         let channel = query_fields(query(&donut.query), &catalog).unwrap().into_iter().find(|f| f.name == "channel").unwrap();
         let cross = [CrossFilter { visual: donut.id.clone(), title: donut.title.clone(), query: donut.query.clone(), selection: Selection::point(&channel, Literal::Text("Web".into())) }];
-        let filters = Filters { cross: &cross, ..Filters::default() };
-        let table = timed("v-table", "draft", &sent(visual("v-table"), &filters), &EVERYONE);
+        let table = timed("v-table", "draft", &sent(visual("v-table"), &cross), &EVERYONE);
         assert_eq!(table.status, "00", "{which}: {}", table.message);
         assert_eq!(column(&table, "channel"), [json!("Web")], "{which}: only Web: {}", table.json);
-        let whole = timed("v-donut", "draft", &sent(donut, &filters), &EVERYONE);
+        assert!(sent(donut, &cross).is_empty(), "the selecting visual sends no selection of its own");
+        let whole = timed("v-donut", "draft", &sent(donut, &cross), &EVERYONE);
         assert_eq!(rows(&whole).len(), 3, "{which}: the selecting visual keeps its data");
 
         // The row policy: East sees its two customers only; the column policy: analysts-ne sees no margin.
-        let east = timed("v-col", "draft", &sent(visual("v-col"), &Filters::default()), &Caller { regions: "East", roles: &["staff"] });
+        let east = timed("v-col", "draft", &none, &Caller { regions: "East", roles: &["staff"] });
         assert_eq!(east.status, "00", "{which}: {}", east.message);
         assert!(column(&east, "region").iter().all(|r| r == "East"), "{which}: {}", east.json);
-        let analysts = timed("v-table", "draft", &sent(visual("v-table"), &Filters::default()), &Caller { regions: "*", roles: &["staff", "analysts-ne"] });
+        let analysts = timed("v-table", "draft", &none, &Caller { regions: "*", roles: &["staff", "analysts-ne"] });
         assert!(column(&analysts, "margin").iter().all(Value::is_null), "{which}: no margin for analysts-ne: {}", analysts.json);
-        let nobody = timed("v-col", "draft", &sent(visual("v-col"), &Filters::default()), &Caller { regions: "", roles: &[] });
+        let nobody = timed("v-col", "draft", &none, &Caller { regions: "", roles: &[] });
         assert_eq!(nobody.status, "20", "{which}: no regions claim, no rows: {}", nobody.message);
 
         // Refused: each answers 90 and the runtime reports it.
-        let donut_sql = sent(donut, &Filters::default());
-        for (name, visual, version, sql) in [
-            ("outside its query", "v-donut", "draft", "SELECT c.region FROM customers AS c".to_string()),
-            ("a statement that writes", "v-donut", "draft", "DELETE FROM ledger".to_string()),
-            ("two statements", "v-donut", "draft", format!("{donut_sql}; SELECT 1")),
-            ("a visual the page has not", "v-gone", "draft", donut_sql.clone()),
-            ("a version never published", "v-donut", "7", donut_sql.clone()),
-            ("a count of a dimension", "v-donut", "draft", "SELECT COUNT(l.channel) AS n FROM ledger AS l".to_string()),
+        let slicer = |field: &str| FilterValues { slicers: vec![SlicerValues { field: field.into(), values: vec!["x".into()] }], ..FilterValues::default() };
+        let raw = |contract: u32, filters: &str| -> Value {
+            let mut r = record("v-donut", "draft", &none);
+            r["IQ-CONTRACT"] = json!(contract);
+            r["IQ-FILTERS"] = json!(filters);
+            r["IQ-FILTERS-LEN"] = json!(filters.len());
+            r
+        };
+        for (name, visual, r) in [
+            ("a field no query has", "v-donut", record("v-donut", "draft", &slicer("nowhere"))),
+            ("a selection in a visual the page has not", "v-donut", raw(3, r#"{"selections":[{"visual":"v-gone","field":"channel","values":["Web"]}]}"#)),
+            ("a statement in place of the filters", "v-donut", raw(3, r#"{"statement":"SELECT c.region FROM customers AS c"}"#)),
+            ("a contract-2 statement", "v-donut", raw(2, "SELECT c.region FROM customers AS c")),
+            ("a visual the page has not", "v-gone", record("v-gone", "draft", &none)),
+            ("a version never published", "v-donut", record("v-donut", "7", &none)),
         ] {
-            let a = timed(visual, version, &sql, &EVERYONE);
+            let version = r["IQ-VERSION"].as_str().unwrap_or_default().to_string();
+            let a = timed_record(visual, &r, &EVERYONE);
             assert_eq!(a.status, "90", "{which}, {name}: {}", a.message);
             assert!(a.json.is_null(), "{which}, {name}: no rows");
             assert_eq!(a.refused.len(), 1, "{which}, {name}: one refused record");

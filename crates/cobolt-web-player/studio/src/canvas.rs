@@ -16,7 +16,7 @@
 use std::collections::BTreeMap;
 
 use cobolt_insight::fields::query_fields;
-use cobolt_insight::player::{PlayerDoc, PLAYER_FORMAT};
+use cobolt_insight::player::PlayerDoc;
 use serde_json::{json, Value};
 
 use crate::doc::Doc;
@@ -48,7 +48,8 @@ pub fn document(doc: &Doc, t: &Texts) -> Result<Value, String> {
             broken.insert(v.id.clone(), t.query_broken.replacen("{}", &v.query, 1).replacen("{}", "—", 1));
         }
     }
-    let player = PlayerDoc { format: PLAYER_FORMAT, insight: doc.insight.clone(), fields };
+    // The page's document: fields by name, label and type, never a query's text (T39b).
+    let player = PlayerDoc::new(&doc.insight, &fields);
     let pages: Vec<Value> = doc.insight.pages.iter().map(|p| json!({"id": p.id, "name": p.name})).collect();
     let empty: Vec<&str> = doc.insight.pages.iter().filter(|p| p.visuals.is_empty()).map(|p| p.id.as_str()).collect();
     Ok(json!({ "doc": player.to_json(), "broken": broken, "pages": pages, "empty": empty }))

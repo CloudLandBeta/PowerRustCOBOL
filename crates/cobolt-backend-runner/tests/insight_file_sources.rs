@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 use cobolt_backend_runner::payload::{self, Package};
 use cobolt_codegen::insights::{csv_data_program, data_program_file, files, indexed_data_program, ServiceSettings, SERVICE};
 use cobolt_indexed::IndexedDefinition;
-use cobolt_insight::model::DataSource;
+use cobolt_insight::model::{Column, ColumnType, DataSource};
 use cobolt_insight::version::{make_writable, publish_snapshot, VersionInfo};
 use cobolt_program_package::backend::BackendContainer;
 use cobolt_server::backend::Backend;
@@ -71,9 +71,11 @@ fn fixture(name: &str) -> DataSource {
     DataSource::from_toml(&std::fs::read_to_string(format!("{FIX}{name}.cdsrc")).unwrap()).unwrap()
 }
 
-/// The data sources as this test's files are: their paths in `dir`, TARGETS without a header and separated by `;`.
+/// The data sources as this test's files are: their paths in `dir`, TARGETS without a header and separated by `;`, and
+/// the customer master's balance as a column, so a visual over customers alone has a measure.
 fn sources(dir: &Path) -> (DataSource, DataSource, DataSource) {
-    let custmast = fixture("CUSTMAST");
+    let mut custmast = fixture("CUSTMAST");
+    custmast.table.columns.push(Column { name: "balance".into(), from: Some("CM-BALANCE".into()), kind: ColumnType::Decimal, length: None, index: None, hidden: false });
     let mut tickets = fixture("TICKETS");
     tickets.path = Some(dir.join("tickets.csv").to_string_lossy().into_owned());
     let mut targets = fixture("TARGETS");
@@ -106,39 +108,57 @@ fn project(custmast: &DataSource, tickets: &DataSource, targets: &DataSource) ->
         time: "2026-12-10T12:00:00Z".into(),
         draft_hash: "sha256:00".into(),
         player: "2.1.0".into(),
-        contract: 2,
+        contract: 3,
     };
     publish_snapshot(&root.join("insights").join(ID).join("versions"), &info, &files).unwrap();
     Project(root)
 }
 
-/// The sample insight with a visual over each of this test's tables alone: a statement must read its visual's FROM.
+/// A visual of this test: a table over one of its tables alone, as `(id, query, dim, dim2, measure, sort)`.
+type Shape = (&'static str, &'static str, &'static str, Option<&'static str>, &'static str, &'static str);
+
+/// The visuals the cases ask for. Since T39b a page names a visual and the Backend builds its statement, so each shape
+/// of statement a case needs is a visual of the version.
+const VISUALS: &[Shape] = &[
+    ("v-customers", "q-customers", "region", Some("segment"), "balance", "natural"),
+    ("v-tickets", "q-tickets", "month", Some("channel"), "csat", "natural"),
+    ("v-ticket-months", "q-tickets", "month", None, "csat", "natural"),
+    ("v-ticket-channels", "q-tickets", "channel", None, "csat", "natural"),
+    ("v-targets", "q-targets", "region", None, "target", "asc"),
+];
+
+/// The sample insight with [`VISUALS`] and a query over each of this test's tables alone.
 fn insight() -> Vec<u8> {
     let mut cins: Value = serde_json::from_str(&std::fs::read_to_string(format!("{FIX}sales-performance-2026.cins")).unwrap()).unwrap();
     let visuals = cins["pages"][0]["visuals"].as_array_mut().unwrap();
     let donut = visuals.iter().find(|v| v["id"] == "v-donut").unwrap().clone();
+    for (id, query, dim, dim2, measure, sort) in VISUALS {
+        let mut v = donut.clone();
+        let o = v.as_object_mut().unwrap();
+        for k in ["dim2", "measure2", "measure3"] {
+            o.remove(k);
+        }
+        o.insert("id".into(), (*id).into());
+        o.insert("type".into(), "table".into());
+        o.insert("query".into(), (*query).into());
+        o.insert("dim".into(), (*dim).into());
+        if let Some(d) = dim2 {
+            o.insert("dim2".into(), (*d).into());
+        }
+        o.insert("measure".into(), (*measure).into());
+        o.insert("sort".into(), (*sort).into());
+        visuals.push(v);
+    }
     let queries = [
-        ("customers", "SELECT c.region, c.segment FROM customers AS c"),
+        ("customers", "SELECT c.region, c.segment, c.balance FROM customers AS c"),
         ("tickets", "SELECT t.month, t.channel, t.csat FROM tickets AS t"),
         ("targets", "SELECT g.region, g.month, g.target FROM targets AS g"),
     ];
-    for (table, _) in queries {
-        let mut v = donut.clone();
-        v["id"] = format!("v-{table}").into();
-        v["query"] = format!("q-{table}").into();
-        visuals.push(v);
-    }
     let list = cins["queries"].as_array_mut().unwrap();
     for (table, text) in queries {
         list.push(serde_json::json!({ "id": format!("q-{table}"), "lang": "sql", "name": table, "source": table, "text": text }));
     }
     serde_json::to_vec_pretty(&cins).unwrap()
-}
-
-/// The visual whose query reads the statement's table.
-fn visual(sql: &str) -> String {
-    let table = sql.split(" FROM ").nth(1).unwrap().split(' ').next().unwrap();
-    format!("v-{table}")
 }
 
 /// Write the Build's `generated/insights/` with the three data programs, and load the Backend.
@@ -174,15 +194,16 @@ fn module_engine(source: &Backend) -> (Backend, Arc<dyn Engine>) {
     (loaded.backend, loaded.engine.expect("the runner's engine"))
 }
 
-fn ask(engine: &dyn Engine, b: &Backend, sql: &str, regions: &str) -> Value {
+/// Ask for `visual` with the slicers `filters` (JSON), as `regions`.
+fn ask(engine: &dyn Engine, b: &Backend, visual: &str, filters: &str, regions: &str) -> Value {
     let prog = b.program(SERVICE).expect("INSIGHT-SERVICE");
     let mut opts = ExecOptions::plain(Arc::new(AtomicBool::new(false)), Duration::from_millis(5000));
     opts.claims = [("regions", regions), ("sub", "lee")].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<HashMap<_, _>>();
     let query = serde_json::json!({
-        "IQ-CONTRACT": 2, "IQ-INSIGHT": ID, "IQ-VERSION": "1", "IQ-PAGE": "overview", "IQ-VISUAL": visual(sql),
-        "IQ-LANG": "SQL", "IQ-TEXT-LEN": sql.len(), "IQ-TEXT": sql,
+        "IQ-CONTRACT": 3, "IQ-INSIGHT": ID, "IQ-VERSION": "1", "IQ-PAGE": "overview", "IQ-VISUAL": visual,
+        "IQ-FILTERS-LEN": filters.len(), "IQ-FILTERS": filters,
     });
-    let r = engine.execute(prog, &[query.to_string()], opts).unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+    let r = engine.execute(prog, &[query.to_string()], opts).unwrap_or_else(|e| panic!("{visual} {filters}: {e:?}"));
     serde_json::from_str(r.returning.as_deref().expect("the answer is RETURNING")).unwrap()
 }
 
@@ -192,73 +213,82 @@ fn text(a: &Value, f: &str) -> String {
 
 struct Case {
     name: &'static str,
-    sql: &'static str,
+    visual: &'static str,
+    filters: &'static str,
     regions: &'static str,
     json: &'static str,
 }
 
 const CASES: &[Case] = &[
-    // The customer master in key order; a backslash stays in its value.
+    // The customer master in key order, grouped as it was read; a backslash stays in its value.
     Case {
         name: "every customer",
-        sql: "SELECT c.region, c.segment FROM customers AS c WHERE c.segment IN ('Retail', 'Small\\Biz')",
+        visual: "v-customers",
+        filters: r#"{"slicers":[{"field":"segment","values":["Retail","Small\\Biz"]}]}"#,
         regions: "*",
-        json: r#"{"columns":["region","segment"],"rows":[["East","Retail"],["West","Small\\Biz"],["North","Retail"]]}"#,
+        json: r#"{"columns":["region","segment","balance"],"rows":[["East","Retail",12.5],["West","Small\\Biz",12.5],["North","Retail",12.5]]}"#,
     },
     // The row policy's regions are a filter like any other: pushed into the SELECT as a parameter.
     Case {
         name: "the row policy",
-        sql: "SELECT c.region, c.segment FROM customers AS c",
+        visual: "v-customers",
+        filters: "",
         regions: "East",
-        json: r#"{"columns":["region","segment"],"rows":[["East","Retail"],["East","Enterprise"]]}"#,
+        json: r#"{"columns":["region","segment","balance"],"rows":[["East","Retail",12.5],["East","Enterprise",12.5]]}"#,
     },
-    // Every filter pushed, so the program stops at the service's limit (3 rows).
+    // Every filter pushed; the service's limit (3 rows) cuts the grouped answer.
     Case {
-        name: "the limit on a pushed filter",
-        sql: "SELECT c.segment FROM customers AS c WHERE c.region IN ('East', 'West', 'North')",
+        name: "the limit after a pushed filter",
+        visual: "v-customers",
+        filters: r#"{"slicers":[{"field":"region","values":["East","West","North"]}]}"#,
         regions: "*",
-        json: r#"{"columns":["segment"],"rows":[["Retail"],["Small\\Biz"],["Enterprise"]]}"#,
+        json: r#"{"columns":["region","segment","balance"],"rows":[["East","Retail",12.5],["West","Small\\Biz",12.5],["East","Enterprise",12.5]]}"#,
     },
     // A text filter applied in the CSV program; a doubled quote and a line break inside quotes; a CRLF ends a line.
     Case {
         name: "quoted values",
-        sql: "SELECT t.month, t.channel, t.csat FROM tickets AS t WHERE t.month = 'Apr'",
+        visual: "v-tickets",
+        filters: r#"{"slicers":[{"field":"month","values":["Apr"]}]}"#,
         regions: "*",
         json: r#"{"columns":["month","channel","csat"],"rows":[["Apr","Phone \"hotline\"",3.25],["Apr","Two\nlines",5]]}"#,
     },
     // An empty number is NULL, and AVG leaves it out; the blank line is skipped.
     Case {
         name: "an empty number",
-        sql: "SELECT t.month, AVG(t.csat) AS csat FROM tickets AS t GROUP BY t.month ORDER BY t.month",
+        visual: "v-ticket-months",
+        filters: "",
         regions: "*",
-        json: r#"{"columns":["month","csat"],"rows":[["Apr",4.125],["Mar",4.5],["May",null]]}"#,
+        json: r#"{"columns":["month","csat"],"rows":[["Mar",4.5],["Apr",4.125],["May",null]]}"#,
     },
     // A short line's missing values are NULL, text or not.
     Case {
         name: "a short line",
-        sql: "SELECT t.month, t.channel, t.csat FROM tickets AS t WHERE t.month = 'May'",
+        visual: "v-tickets",
+        filters: r#"{"slicers":[{"field":"month","values":["May"]}]}"#,
         regions: "*",
         json: r#"{"columns":["month","channel","csat"],"rows":[["May",null,null]]}"#,
     },
-    // A numeric filter stays with the runner, so the limit (3 rows) stays there too: stopping at three lines, the program
-    // would lose the fourth, the only one that matches.
+    // A numeric filter stays with the runner, the value typed by its field.
     Case {
-        name: "a numeric filter and the limit",
-        sql: "SELECT t.month, t.csat FROM tickets AS t WHERE t.csat IN (5)",
+        name: "a numeric filter",
+        visual: "v-ticket-months",
+        filters: r#"{"slicers":[{"field":"csat","values":["5"]}]}"#,
         regions: "*",
         json: r#"{"columns":["month","csat"],"rows":[["Apr",5]]}"#,
     },
     // A delimiter inside quotes is a value's.
     Case {
         name: "a delimiter in a value",
-        sql: "SELECT t.channel FROM tickets AS t WHERE t.channel = 'Retail, outlet'",
+        visual: "v-ticket-channels",
+        filters: r#"{"slicers":[{"field":"channel","values":["Retail, outlet"]}]}"#,
         regions: "*",
-        json: r#"{"columns":["channel"],"rows":[["Retail, outlet"]]}"#,
+        json: r#"{"columns":["channel","csat"],"rows":[["Retail, outlet",null]]}"#,
     },
     // No header: the columns in the .cdsrc's order; a tab in a value is escaped on the way and back in the answer.
     Case {
         name: "no header",
-        sql: "SELECT g.region, g.target FROM targets AS g WHERE g.month = 'Apr' ORDER BY g.target",
+        visual: "v-targets",
+        filters: r#"{"slicers":[{"field":"month","values":["Apr"]}]}"#,
         regions: "*",
         json: r#"{"columns":["region","target"],"rows":[["East",1500],["We\tst",2000]]}"#,
     },
@@ -290,7 +320,7 @@ fn generated_indexed_and_csv_data_programs_answer_on_both_engines() {
     for (k, (which, engine, b)) in [("interpreter", &InterpreterEngine as &dyn Engine, &backend), ("module", wasm_engine.as_ref(), &on_module)].into_iter().enumerate() {
         for c in CASES {
             let t = Instant::now();
-            let a = ask(engine, b, c.sql, c.regions);
+            let a = ask(engine, b, c.visual, c.filters, c.regions);
             took[k] += t.elapsed();
             assert_eq!((text(&a, "IA-STATUS").as_str(), text(&a, "IA-JSON").as_str()), ("00", c.json), "{which}, {}: {}", c.name, text(&a, "IA-MESSAGE"));
         }
@@ -301,17 +331,17 @@ fn generated_indexed_and_csv_data_programs_answer_on_both_engines() {
     gone_tickets.path = Some(data.join("gone.csv").to_string_lossy().into_owned());
     let mut gone_cidx = cidx.clone();
     gone_cidx.assign_path = data.join("gone.dat").to_string_lossy().into_owned();
-    for (cm, tk, sql, message) in [
-        (&cidx, &gone_tickets, "SELECT t.month FROM tickets AS t", "DS-TICKETS answered 90: The data source TICKETS could not be read (file status 35)."),
-        (&gone_cidx, &tickets, "SELECT c.region FROM customers AS c", "DS-CUSTMAST answered 90: The data source CUSTMAST could not be read (file status 35)."),
+    for (cm, tk, visual, message) in [
+        (&cidx, &gone_tickets, "v-ticket-months", "DS-TICKETS answered 90: The data source TICKETS could not be read (file status 35)."),
+        (&gone_cidx, &tickets, "v-customers", "DS-CUSTMAST answered 90: The data source CUSTMAST could not be read (file status 35)."),
     ] {
         let backend = load(&dir, &root, (&custmast, cm), tk, &targets);
         let (on_module, wasm_engine) = module_engine(&backend);
         for (which, engine, b) in [("interpreter", &InterpreterEngine as &dyn Engine, &backend), ("module", wasm_engine.as_ref(), &on_module)] {
-            let a = ask(engine, b, sql, "*");
+            let a = ask(engine, b, visual, "", "*");
             let said = text(&a, "IA-MESSAGE");
-            assert_eq!(text(&a, "IA-STATUS"), "90", "{which}, {sql}: {said}");
-            assert_eq!(said, message, "{which}, {sql}");
+            assert_eq!(text(&a, "IA-STATUS"), "90", "{which}, {visual}: {said}");
+            assert_eq!(said, message, "{which}, {visual}");
         }
     }
     let _ = std::fs::remove_dir_all(&dir);

@@ -8,12 +8,13 @@
 //! the Build into `backend/generated/insights/` with the generated-code banner and rewritten
 //! whole, like the identity programs' `AUTH-GROUPS.cpy`.
 //!
-//! - `INSIGHT-QUERY` (contract 2): what the page sends, one SELECT over logical tables.
+//! - `INSIGHT-QUERY` (contract 3): what the page sends, the visual it asks for and the filters that
+//!   reach it as field names and values. No statement: the Backend builds it (T39b).
 //! - `INSIGHT-REQUEST` (contract 1): the parsed form INSIGHT-SERVICE hands each data program, so
 //!   contract-1 data programs, hand-written ones included, keep working.
 //! - `INSIGHT-RESULT`: what a data program answers.
-//! - `INSIGHT-ANSWER`: what INSIGHT-SERVICE answers the page (T16d): the status, the message, the
-//!   statement run and the rows as JSON.
+//! - `INSIGHT-ANSWER`: what INSIGHT-SERVICE answers the page (T16d): the status, the message and the
+//!   rows as JSON. The statement run stays in the service's own storage (T39b).
 //!
 //! The layouts are the spec's, field for field. Where the spec is silent, the copybook says:
 //! an `IN` filter carries its values in `IR-F-VALUE` separated by tab characters (`X"09"`), as
@@ -24,8 +25,8 @@
 //!
 //! And the exported program **`INSIGHT-SERVICE`** ([`service_program`], T16d), with its
 //! `exports.toml` fragment. It drives one call with the runtime's built-ins: `INSIGHT-SQL-PARSE`
-//! checks the page's statement against its version and gives it the caller's policies (a refusal
-//! is audited by the runtime), `INSIGHT-NEXT-REQUEST` hands each data program `DS-<SOURCE>` its
+//! builds the visual's statement from its version and the page's filters, checks it and gives it
+//! the caller's policies (a refusal is audited by the runtime), `INSIGHT-NEXT-REQUEST` hands each data program `DS-<SOURCE>` its
 //! part, the data programs give their rows with `INSIGHT-ROW`, and `INSIGHT-ANSWER` combines them.
 //! Like the identity programs, it holds its groups itself rather than `COPY` them, from the same
 //! item tables as the copybooks, so the two cannot drift.
@@ -33,7 +34,7 @@
 /// The folder, under `backend/generated/`, these files are in.
 pub const INSIGHTS_DIR: &str = "insights";
 /// The data contract the copybooks describe.
-pub const CONTRACT: u32 = 2;
+pub const CONTRACT: u32 = 3;
 /// The copybooks' file names.
 pub const QUERY_COPYBOOK: &str = "INSIGHT-QUERY.cpy";
 pub const REQUEST_COPYBOOK: &str = "INSIGHT-REQUEST.cpy";
@@ -69,14 +70,13 @@ const fn table(level: u8, name: &'static str, pic: &'static str, times: u32, not
 }
 
 const QUERY: &[Item] = &[
-    item(5, "IQ-CONTRACT", "9(3)", "2"),
+    item(5, "IQ-CONTRACT", "9(3)", "3"),
     item(5, "IQ-INSIGHT", "X(64)", "the insight's id"),
     item(5, "IQ-VERSION", "X(16)", "draft or the version number"),
     item(5, "IQ-PAGE", "X(64)", "the page's id"),
     item(5, "IQ-VISUAL", "X(64)", "the visual's id, or the paper row source"),
-    item(5, "IQ-LANG", "X(8)", "SQL or PARTIQL"),
-    item(5, "IQ-TEXT-LEN", "9(6)", "the length of IQ-TEXT in use"),
-    item(5, "IQ-TEXT", "X(16000)", "the SELECT"),
+    item(5, "IQ-FILTERS-LEN", "9(6)", "the length of IQ-FILTERS in use"),
+    item(5, "IQ-FILTERS", "X(16000)", "the slicers and selections, JSON"),
 ];
 
 const REQUEST: &[Item] = &[
@@ -106,7 +106,6 @@ const ANSWER: &[Item] = &[
     item(5, "IA-STATUS", "X(2)", "00 rows, 10 rows left out, 20 no rows, 90 refused or failed"),
     item(5, "IA-TRUNCATED", "X(1)", "Y when rows were left out to fit IA-JSON"),
     item(5, "IA-MESSAGE", "X(256)", "why, or what the service added"),
-    item(5, "IA-STATEMENT", "X(16000)", "the statement run, in canonical SQL"),
     item(5, "IA-JSON-LEN", "9(9)", "the length of IA-JSON in use"),
     item(5, "IA-JSON", "X(262144)", "{\"columns\":[...],\"rows\":[[...]]}"),
 ];
@@ -155,9 +154,9 @@ fn copybook(title: &str, name: &str, items: &[Item]) -> String {
     format!("{}      *> {title}\n{}", banner(), group(name, items))
 }
 
-/// `INSIGHT-QUERY.cpy`: what the page sends (contract 2).
+/// `INSIGHT-QUERY.cpy`: what the page sends (contract 3).
 pub fn query_copybook() -> String {
-    copybook("INSIGHT-QUERY (contract 2): the SELECT a page sends, over logical tables.", "INSIGHT-QUERY", QUERY)
+    copybook("INSIGHT-QUERY (contract 3): the visual a page asks for, and its filters as values.", "INSIGHT-QUERY", QUERY)
 }
 
 /// `INSIGHT-REQUEST.cpy`: what INSIGHT-SERVICE hands each data program (contract 1).
@@ -205,7 +204,8 @@ fn literal(text: &str) -> String {
     format!("\"{}\"", text.replace('"', "\"\""))
 }
 
-/// `insight-service.cbl`: the exported program that answers a page's statement (spec 117 §7.1, T16d).
+/// `insight-service.cbl`: the exported program that answers a page's request for one visual (spec 117 §7.1, T16d,
+/// T39b).
 ///
 /// - The query comes in (`USING`) and the answer goes out (`RETURNING`), so the reply carries the answer only.
 /// - The project folder is [`ServiceSettings::root`].
@@ -230,21 +230,24 @@ pub fn service_program(settings: &ServiceSettings) -> Result<String, String> {
     }
     calls.push_str("                   WHEN OTHER\n                       MOVE \"90\" TO IA-STATUS\n                       MOVE SPACES TO IA-MESSAGE\n                       STRING \"This Backend has no data program for the data source \" DELIMITED BY SIZE\n                           FUNCTION TRIM(IR-SOURCE) DELIMITED BY SIZE\n                           \"; build the project again.\" DELIMITED BY SIZE\n                           INTO IA-MESSAGE\n                       GOBACK\n");
     Ok(format!(
-        r#"{banner}      *> INSIGHT-SERVICE: answers a Visual Insights page's statement (spec 117 §7.1).
+        r#"{banner}      *> INSIGHT-SERVICE: answers a Visual Insights page's request for one visual (spec 117 §7.1).
        IDENTIFICATION DIVISION.
        PROGRAM-ID. {SERVICE}.
        DATA DIVISION.
        WORKING-STORAGE SECTION.
 {request}{result}       01 WS-HANDLE PIC 9(9).
+      *> The statement run: the Backend's own, never in the answer.
+       01 WS-STATEMENT PIC X(16000).
        LINKAGE SECTION.
 {query}{answer}
        PROCEDURE DIVISION USING INSIGHT-QUERY RETURNING INSIGHT-ANSWER.
        MAIN-PARA.
            INITIALIZE INSIGHT-ANSWER
            MOVE "N" TO IA-TRUNCATED
-      *> The statement checked against its version, with the caller's policies; a refusal is audited by the runtime.
+      *> The visual's statement, built from its version and the page's filters, checked, with the caller's policies;
+      *> a refusal is audited by the runtime.
       *> No groups claims: the caller's groups are the roles the Backend resolved from its identity settings.
-           COBOL::"INSIGHT-SQL-PARSE" ( INSIGHT-QUERY {root} {max_rows} " " IA-STATUS IA-MESSAGE IA-STATEMENT )
+           COBOL::"INSIGHT-SQL-PARSE" ( INSIGHT-QUERY {root} {max_rows} " " IA-STATUS IA-MESSAGE WS-STATEMENT )
            IF IA-STATUS NOT = "00"
                GOBACK
            END-IF

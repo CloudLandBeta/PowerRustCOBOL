@@ -128,6 +128,34 @@ fn host_and_port(url: &str) -> Option<(String, u16)> {
     .filter(|(h, _)| !h.is_empty())
 }
 
+/// `url` with its port replaced by `port`, when it is a plain `ws://` address of this machine — the address a
+/// development run starts the Backend at (see [`plan`]), so it must follow the Backend port of the project's
+/// properties. The scheme, host and path are kept as written. `None` for an empty address, a `wss://` one or one of
+/// another machine: those are not the IDE run's to change.
+pub fn with_loopback_port(url: &str, port: u16) -> Option<String> {
+    let url = url.trim();
+    let (scheme, rest) = url.split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("ws") {
+        return None;
+    }
+    let (host, _) = host_and_port(url)?;
+    if !is_loopback_host(&host) {
+        return None;
+    }
+    let (authority, tail) = rest.split_at(rest.find(['/', '?', '#']).unwrap_or(rest.len()));
+    let (userinfo, host_port) = match authority.rsplit_once('@') {
+        Some((u, h)) => (Some(u), h),
+        None => (None, authority),
+    };
+    let host_part = if host_port.starts_with('[') {
+        &host_port[..=host_port.find(']')?]
+    } else {
+        host_port.rsplit_once(':').map_or(host_port, |(h, _)| h)
+    };
+    let userinfo = userinfo.map(|u| format!("{u}@")).unwrap_or_default();
+    Some(format!("{scheme}://{userinfo}{host_part}:{port}{tail}"))
+}
+
 /// The port of a `host:port` listen address; `None` when it is not one.
 fn listen_port(listen: &str) -> Option<u16> {
     let (_, port) = listen.trim().rsplit_once(':')?;
@@ -175,6 +203,27 @@ mod tests {
 
     const FREE: fn(u16) -> bool = |_| true;
     const TAKEN: fn(u16) -> bool = |_| false;
+
+    /// A plain `ws://` address of this machine follows the Backend port, keeping how it was written; any other
+    /// address is not the IDE run's and is left alone.
+    #[test]
+    fn a_loopback_ws_address_takes_the_new_backend_port_and_nothing_else_does() {
+        let follow = |url: &str| with_loopback_port(url, 8447);
+        assert_eq!(follow("ws://127.0.0.1:8443").as_deref(), Some("ws://127.0.0.1:8447"));
+        assert_eq!(follow(" ws://localhost:8443/ws?x=1 ").as_deref(), Some("ws://localhost:8447/ws?x=1"));
+        assert_eq!(follow("ws://[::1]:8443/ws").as_deref(), Some("ws://[::1]:8447/ws"));
+        assert_eq!(follow("WS://app.localhost/ws").as_deref(), Some("WS://app.localhost:8447/ws"), "no port written");
+        assert_eq!(follow("ws://[::1]").as_deref(), Some("ws://[::1]:8447"));
+        assert_eq!(follow("ws://127.0.0.1:8447").as_deref(), Some("ws://127.0.0.1:8447"), "already there");
+        for kept in ["", "wss://127.0.0.1:8443", "wss://api.example.com/ws", "ws://192.168.1.10:8443", "ws://localhost.evil.com:8443", "http://127.0.0.1:8443"] {
+            assert_eq!(follow(kept), None, "{kept:?}");
+        }
+        // What it writes is what a run then starts the Backend at.
+        assert_eq!(
+            plan(&follow("ws://127.0.0.1:8443/ws").unwrap(), Some("127.0.0.1:8447"), FREE),
+            DevBackendPlan::Start { listen: "127.0.0.1:8447".into(), bake_reported: false }
+        );
+    }
 
     #[test]
     fn an_empty_manifest_address_starts_the_backend_on_its_configured_port_and_bakes_what_it_reports() {

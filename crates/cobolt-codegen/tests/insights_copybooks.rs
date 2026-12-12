@@ -29,7 +29,7 @@ fn items(copybook: &str) -> Vec<String> {
 
 #[test]
 fn insights_copybooks_are_the_spec_layouts() {
-    assert_eq!(CONTRACT, 2);
+    assert_eq!(CONTRACT, 3);
     assert_eq!(
         items(&query_copybook()),
         [
@@ -39,9 +39,8 @@ fn insights_copybooks_are_the_spec_layouts() {
             "05 IQ-VERSION PIC X(16).",
             "05 IQ-PAGE PIC X(64).",
             "05 IQ-VISUAL PIC X(64).",
-            "05 IQ-LANG PIC X(8).",
-            "05 IQ-TEXT-LEN PIC 9(6).",
-            "05 IQ-TEXT PIC X(16000).",
+            "05 IQ-FILTERS-LEN PIC 9(6).",
+            "05 IQ-FILTERS PIC X(16000).",
         ]
     );
     assert_eq!(
@@ -74,7 +73,6 @@ fn insights_copybooks_are_the_spec_layouts() {
             "05 IA-STATUS PIC X(2).",
             "05 IA-TRUNCATED PIC X(1).",
             "05 IA-MESSAGE PIC X(256).",
-            "05 IA-STATEMENT PIC X(16000).",
             "05 IA-JSON-LEN PIC 9(9).",
             &format!("05 IA-JSON PIC X({JSON_WIDTH})."),
         ]
@@ -103,7 +101,7 @@ fn insights_copybooks_parse_and_check_clean_in_a_program() {
     for section in ["WORKING-STORAGE", "LINKAGE"] {
         let using = if section == "LINKAGE" { " USING INSIGHT-QUERY INSIGHT-REQUEST INSIGHT-RESULT INSIGHT-ANSWER" } else { "" };
         let src = format!(
-            "       IDENTIFICATION DIVISION.\n       PROGRAM-ID. INSIGHT-CHECK.\n       DATA DIVISION.\n       {section} SECTION.\n{groups}       PROCEDURE DIVISION{using}.\n           MOVE 2 TO IQ-CONTRACT\n           MOVE \"EQ\" TO IR-F-OP (1)\n           MOVE \"00\" TO IS-STATUS\n           GOBACK.\n"
+            "       IDENTIFICATION DIVISION.\n       PROGRAM-ID. INSIGHT-CHECK.\n       DATA DIVISION.\n       {section} SECTION.\n{groups}       PROCEDURE DIVISION{using}.\n           MOVE 3 TO IQ-CONTRACT\n           MOVE \"EQ\" TO IR-F-OP (1)\n           MOVE \"00\" TO IS-STATUS\n           GOBACK.\n"
         );
         let parsed = cobolt_parser::parse(cobolt_lexer::tokenize(&src, cobolt_lexer::SourceFormat::Free));
         let errors: Vec<String> =
@@ -224,7 +222,10 @@ fn insights_service_program_parses_and_checks_clean() {
         for s in sources {
             assert!(text.contains(&format!("WHEN \"{s}\"\n                       CALL \"DS-{s}\" USING INSIGHT-REQUEST INSIGHT-RESULT")), "{s}");
         }
-        assert!(text.contains(r#"COBOL::"INSIGHT-SQL-PARSE" ( INSIGHT-QUERY "." 50000 " " IA-STATUS IA-MESSAGE IA-STATEMENT )"#), "{text}");
+        assert!(text.contains(r#"COBOL::"INSIGHT-SQL-PARSE" ( INSIGHT-QUERY "." 50000 " " IA-STATUS IA-MESSAGE WS-STATEMENT )"#), "{text}");
+        // T39b: the statement run is the service's own; the answer to the page has no place for it.
+        assert!(text.contains("01 WS-STATEMENT PIC X(16000)."), "{text}");
+        assert!(!text.contains("IA-STATEMENT") && !answer_copybook().contains("STATEMENT"), "the answer carries no statement");
         assert!(text.lines().take(4).any(|l| l.contains(cobolt_codegen::remote_controls::GENERATED_MARK)));
         assert!(text.lines().all(|l| l == l.trim_end()) && !text.contains('\t'));
     }

@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use cobolt_insight::cross::Filters;
+use cobolt_insight::cross::FilterValues;
 use cobolt_insight::fields::Catalog;
 use cobolt_insight::model::{DataSource, Insight, SemanticModel};
 use cobolt_insight::player::{call_frame, Answered, PlayerDoc};
@@ -75,7 +75,7 @@ fn the_studio_asks_the_development_backend_as_a_simulated_identity() {
         .pages
         .iter()
         .flat_map(|p| p.visuals.iter().map(move |v| (p, v)))
-        .map(|(p, v)| (v.id.clone(), call_frame(&doc.query_record(p, v, "draft", &doc.statement(p, v, &Filters::default()).unwrap().sent.to_string()))))
+        .map(|(p, v)| (v.id.clone(), call_frame(&doc.query_record(p, v, "draft", &FilterValues::default()))))
         .collect();
     assert!(frames.len() > 8, "more visuals than one connection carries at once: {}", frames.len());
 

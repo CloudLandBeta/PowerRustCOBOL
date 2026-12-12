@@ -1,6 +1,26 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.160 — 2026-12-12
+
+**Feature (spec 117 T39b): an insight's page names the visual and sends values only. The Backend holds every query and builds every statement.** **Why:** this is the operator's rule of 2026-12-11: "any sql/data access should be done in the backend (never expose PartiQL or SQL in the frontend)". Until now the page built each visual's SELECT, `insight.json` carried every query's text, and the answer echoed the statement run.
+- **The request.** `INSIGHT-QUERY` contract 3 holds the insight, version, page and visual, plus `IQ-FILTERS`: the slicers and selections as field names and string values, in strict JSON. A record of any other contract is refused. A slicer on a field no query has, or a selection in a visual or on a field the version lacks, is refused as *insight filters refused*.
+- **The statement.** The Backend builds it from the version's frozen query with the same planner as before (`cross::plan`). It recomputes which filters reach the visual (`cross::reach`) and trusts nothing the page sent; `check` and `secure` run as before. A value such as `x' OR '1'='1` stays one literal.
+- **The answer** loses `IA-STATEMENT`. The generated service keeps the statement in its own `WS-STATEMENT`. `COBOL::"INSIGHT-SQL-PARSE"` keeps its name and arguments, so the ABI and the runtime crates are unchanged.
+- **The page's document** (format 2) carries fields by name, label, kind and type. It holds no query, no table, column or alias, and no model path. The player's insight part shrank from 437 KB to 377 KB.
+- **The bundle** is refused when a file holds a query's text, or `insight.json` holds any string shaped `SELECT … FROM`.
+- **Rebuilt:**
+  - the player and the Studio (the player's other parts change with the lock updates of 2.1.157);
+  - `examples/PowerInsights/backend/generated/insights/`.
+- **Fixed in passing:**
+  - The threat model's TM-29 named the player's MSRV test by its old name (`…_1_92`, renamed in 2.1.156).
+  - The T37 render test left its Backend running when it failed, which held the test's output open; it is now stopped on every exit.
+- **Verified:**
+  - Every insight test of cobolt-insight, codegen, server, backend-runner (with and without `sql`), web-bundle, project-tools, the player's part and the Studio passes, and so does the end-to-end render through the development Backend.
+  - Putting `IA-STATEMENT` back on purpose fails the copybook, the answer test on both engines, and the example's generated-folder check.
+  - Suites: insight 93, codegen 147, web-bundle 170, server 199, backend-runner 40, compiler 346 and project-tools 335 pass. IDE: 2,171 pass, plus the 3 known reds.
+
+
 ## 2.1.159 — 2026-12-11
 
 **Fix (supply chain): `deny.toml` follows the RustSec database of 2026-12-11, and the supply-chain test is green again.** **Why:** the test fails on any advisory the baseline does not explain. 2.1.154, 2.1.155 and 2.1.157 took every upgrade that was available. This entry records, with a reason each, the advisories that have no safe upgrade yet, and removes the entries that no longer apply.

@@ -462,6 +462,7 @@ fn bundle_of(root: &ProjectRoot, draft: &Draft, number: u32) -> Result<(cobolt_w
     let bundle = cobolt_web_bundle::insight::assemble_insight_bundle(&cobolt_web_bundle::insight::InsightBundleInput {
         doc: &doc,
         sources: &draft.sources,
+        queries: &draft.insight.queries,
         version: number,
         player: &player_version,
         part_js: &part_js,

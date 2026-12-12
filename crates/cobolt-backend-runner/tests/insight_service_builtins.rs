@@ -7,8 +7,9 @@
 //! Spec 117 T16b and T16c (R9, A9, A14): the built-ins INSIGHT-SERVICE drives a call with, in a
 //! Backend run with a call's claims by the interpreter (T16b) and by the Backend runner from its
 //! module (T16c, ABI A63), each answer the same. T16d: the generated INSIGHT-SERVICE, in
-//! `generated/insights/` as the Build writes it, answers the same calls on both engines. `SERVICE` below is what T16d generates: it parses the
-//! page's statement, asks each source in turn (`INSIGHT-NEXT-REQUEST`), calls that source's data
+//! `generated/insights/` as the Build writes it, answers the same calls on both engines, and its answer carries no
+//! statement (T39b). `SERVICE` below is what T16d generates: it has the built-in build the visual's statement from the
+//! page's filters, asks each source in turn (`INSIGHT-NEXT-REQUEST`), calls that source's data
 //! program, and answers (`INSIGHT-ANSWER`). The two data programs hand back their rows with
 //! `INSIGHT-ROW`, each value in its request's field order, without filtering: the runner applies
 //! every predicate again after the join.
@@ -77,9 +78,8 @@ WORKING-STORAGE SECTION.
     05 IQ-VERSION         PIC X(16).
     05 IQ-PAGE            PIC X(64).
     05 IQ-VISUAL          PIC X(64).
-    05 IQ-LANG            PIC X(8).
-    05 IQ-TEXT-LEN        PIC 9(6).
-    05 IQ-TEXT            PIC X(16000).
+    05 IQ-FILTERS-LEN     PIC 9(6).
+    05 IQ-FILTERS         PIC X(16000).
 {REQUEST_AND_RESULT}
 01 WS-HANDLE   PIC 9(9).
 01 WS-STATEMENT PIC X(4000).
@@ -87,7 +87,7 @@ LINKAGE SECTION.
 01 LK.
     05 ROOT        PIC X(300).
     05 VISUAL-IN   PIC X(64).
-    05 SQL-TEXT    PIC X(2000).
+    05 FILTERS-IN  PIC X(2000).
     05 STATUS-OUT  PIC X(2).
     05 MESSAGE-OUT PIC X(256).
     05 JSON-OUT    PIC X({json_width}).
@@ -96,14 +96,13 @@ LINKAGE SECTION.
     05 SOURCES     PIC 9(2).
 PROCEDURE DIVISION USING LK.
 MAIN-PARA.
-    MOVE 2 TO IQ-CONTRACT
+    MOVE 3 TO IQ-CONTRACT
     MOVE "sales-performance-2026" TO IQ-INSIGHT
     MOVE "1" TO IQ-VERSION
     MOVE "overview" TO IQ-PAGE
     MOVE VISUAL-IN TO IQ-VISUAL
-    MOVE "SQL" TO IQ-LANG
-    MOVE SQL-TEXT TO IQ-TEXT
-    MOVE FUNCTION LENGTH(FUNCTION TRIM(SQL-TEXT)) TO IQ-TEXT-LEN
+    MOVE FILTERS-IN TO IQ-FILTERS
+    MOVE FUNCTION LENGTH(FUNCTION TRIM(FILTERS-IN)) TO IQ-FILTERS-LEN
     COBOL::"INSIGHT-SQL-PARSE" ( INSIGHT-QUERY ROOT 50000 "cognito:groups" STATUS-OUT MESSAGE-OUT WS-STATEMENT )
     IF STATUS-OUT NOT = "00"
         GOBACK
@@ -212,7 +211,7 @@ fn project(tag: &str) -> Project {
         time: "2026-12-09T12:00:00Z".into(),
         draft_hash: "sha256:00".into(),
         player: "2.1.0".into(),
-        contract: 2,
+        contract: 3,
     };
     publish_snapshot(&root.join("insights").join(ID).join("versions"), &info, &files).unwrap();
     Project(root)
@@ -234,21 +233,22 @@ fn backend(json_width: usize) -> (PathBuf, Backend) {
 struct Case {
     name: &'static str,
     visual: &'static str,
-    sql: &'static str,
+    filters: &'static str,
     claims: &'static [(&'static str, &'static str)],
     status: &'static str,
     json: &'static str,
     sources: u32,
 }
 
-const DONUT: &str = "SELECT l.channel, SUM(l.revenue) AS revenue FROM ledger AS l WHERE l.month IN ('Mar', 'Apr', 'May', 'Jun') GROUP BY l.channel ORDER BY revenue DESC";
+/// A slicer on month, as the page sends it.
+const SPRING: &str = r#"{"slicers":[{"field":"month","values":["Mar","Apr","May","Jun"]}]}"#;
 
 const CASES: &[Case] = &[
     // The region policy joins customers in: two sources, the policy and the months applied after the join.
     Case {
         name: "the donut for North and East",
         visual: "v-donut",
-        sql: DONUT,
+        filters: SPRING,
         claims: &[("regions", "North,East"), ("sub", "ana")],
         status: "00",
         json: r#"{"columns":["channel","revenue"],"rows":[["Web",400.4],["Retail",200.2]]}"#,
@@ -258,19 +258,19 @@ const CASES: &[Case] = &[
     Case {
         name: "the donut for every region",
         visual: "v-donut",
-        sql: DONUT,
+        filters: SPRING,
         claims: &[("regions", "*"), ("sub", "lee")],
         status: "00",
         json: r#"{"columns":["channel","revenue"],"rows":[["Web",800.4],["Retail",200.2]]}"#,
         sources: 1,
     },
-    // Outside the visual's query: refused by the parse, no data program runs.
-    Case { name: "outside its query", visual: "v-donut", sql: "SELECT c.region FROM customers AS c", claims: &[("regions", "*")], status: "90", json: "", sources: 0 },
+    // A field no query of the version has: refused by the parse, no data program runs.
+    Case { name: "a field no query has", visual: "v-donut", filters: r#"{"slicers":[{"field":"nowhere","values":["x"]}]}"#, claims: &[("regions", "*")], status: "90", json: "", sources: 0 },
 ];
 
 fn args(root: &str, c: &Case) -> String {
     serde_json::json!({
-        "ROOT": root, "VISUAL-IN": c.visual, "SQL-TEXT": c.sql, "STATUS-OUT": "", "MESSAGE-OUT": "", "JSON-OUT": "", "JSON-LEN": 0, "USER-SEEN": "", "SOURCES": 0,
+        "ROOT": root, "VISUAL-IN": c.visual, "FILTERS-IN": c.filters, "STATUS-OUT": "", "MESSAGE-OUT": "", "JSON-OUT": "", "JSON-LEN": 0, "USER-SEEN": "", "SOURCES": 0,
     })
     .to_string()
 }
@@ -403,8 +403,8 @@ MAIN-PARA.
         let mut opts = ExecOptions::plain(Arc::new(AtomicBool::new(false)), Duration::from_millis(2000));
         opts.claims = c.claims.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<HashMap<_, _>>();
         let query = serde_json::json!({
-            "IQ-CONTRACT": 2, "IQ-INSIGHT": ID, "IQ-VERSION": "1", "IQ-PAGE": "overview", "IQ-VISUAL": c.visual,
-            "IQ-LANG": "SQL", "IQ-TEXT-LEN": c.sql.len(), "IQ-TEXT": c.sql,
+            "IQ-CONTRACT": 3, "IQ-INSIGHT": ID, "IQ-VERSION": "1", "IQ-PAGE": "overview", "IQ-VISUAL": c.visual,
+            "IQ-FILTERS-LEN": c.filters.len(), "IQ-FILTERS": c.filters,
         });
         let r = engine.execute(prog, &[query.to_string()], opts).unwrap_or_else(|e| panic!("{}: {e:?}", c.name));
         serde_json::from_str(r.returning.as_deref().expect("the answer is RETURNING")).unwrap()
@@ -421,9 +421,9 @@ MAIN-PARA.
             assert_eq!((text("IA-STATUS").as_str(), text("IA-JSON").as_str()), (c.status, c.json), "{which}, {}: {}", c.name, text("IA-MESSAGE"));
             assert_eq!(len, c.json.len(), "{which}, {}", c.name);
             assert_eq!(text("IA-TRUNCATED"), "N", "{which}, {}", c.name);
-            if c.status == "00" {
-                assert!(text("IA-STATEMENT").starts_with("SELECT l.channel, SUM(l.revenue) AS revenue"), "{which}: the statement run: {}", text("IA-STATEMENT"));
-            }
+            // T39b: the statement run stays in the service; the page's answer has no place for it.
+            assert!(a.get("IA-STATEMENT").is_none(), "{which}, {}: the answer carries the statement: {a}", c.name);
+            assert!(!a.to_string().contains("SELECT") && !a.to_string().contains("ledger"), "{which}, {}: the answer names the query: {a}", c.name);
         }
     }
 

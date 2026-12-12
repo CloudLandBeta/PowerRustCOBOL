@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
-use cobolt_insight::cross::Filters;
+use cobolt_insight::cross::FilterValues;
 use cobolt_insight::fields::{default_query_text, Catalog};
 use cobolt_insight::model::datasource::DataSource;
 use cobolt_insight::model::insight::{FormFactor, Insight};
@@ -99,14 +99,18 @@ fn a_dropped_column_chart_reads_the_default_query_and_is_valid() {
     assert!(others.iter().all(|c| cell.x + cell.w <= c.x || c.x + c.w <= cell.x || cell.y + cell.h <= c.y || c.y + c.h <= cell.y), "{cell:?} overlaps");
     assert_eq!((cell.w, v.layout.len()), (6, 1));
 
-    // No error state: the insight validates, and the page can build its statement.
+    // No error state: the insight validates, and the Backend can build the visual's statement.
     let sources = sources();
     let model = model();
     let catalog = Catalog::new(&sources, Some(&model)).unwrap();
     let issues = validate(&typed, &catalog);
     assert!(issues.is_empty(), "{issues:?}");
+    let query = typed.queries.iter().find(|q| q.id == v.query).unwrap();
+    let frozen = cobolt_insight::sql::parse(&query.text, query.lang.into()).unwrap();
+    let (sent, _) = cobolt_insight::service::statement_for(&typed, page, v, &frozen, &catalog, &FilterValues::default()).unwrap_or_else(|e| panic!("{}", e.1.message));
+    let sent = sent.to_string();
     let doc = PlayerDoc::freeze(&typed, &catalog).unwrap();
-    let sent = doc.statement(page, v, &Filters::default()).unwrap().sent.to_string();
+    assert!(cobolt_insight::cross::ready(v, doc.fields_of(v)).is_ok());
     assert!(sent.contains("SUM(") && sent.contains("GROUP BY"), "{sent}");
 
     // A second drop on the same source shares the query; a KPI is a third of a column's width.

@@ -9,7 +9,7 @@
       *>  PowerRustCOBOL and its components are distributed under the
       *>  Apache 2.0 License.
       *> ───────────────────────────────────────────────────────────
-      *> INSIGHT-SERVICE: answers a Visual Insights page's statement (spec 117 §7.1).
+      *> INSIGHT-SERVICE: answers a Visual Insights page's request for one visual (spec 117 §7.1).
        IDENTIFICATION DIVISION.
        PROGRAM-ID. INSIGHT-SERVICE.
        DATA DIVISION.
@@ -34,21 +34,21 @@
           05 IS-PUSHED-DOWN PIC X(1).           *> Y = filters were applied at the source
           05 IS-BATCH-HANDLE PIC 9(9).          *> INSIGHT-ROW's handle; \N is NULL
        01 WS-HANDLE PIC 9(9).
+      *> The statement run: the Backend's own, never in the answer.
+       01 WS-STATEMENT PIC X(16000).
        LINKAGE SECTION.
        01 INSIGHT-QUERY.
-          05 IQ-CONTRACT PIC 9(3).              *> 2
+          05 IQ-CONTRACT PIC 9(3).              *> 3
           05 IQ-INSIGHT PIC X(64).              *> the insight's id
           05 IQ-VERSION PIC X(16).              *> draft or the version number
           05 IQ-PAGE PIC X(64).                 *> the page's id
           05 IQ-VISUAL PIC X(64).               *> the visual's id, or the paper row source
-          05 IQ-LANG PIC X(8).                  *> SQL or PARTIQL
-          05 IQ-TEXT-LEN PIC 9(6).              *> the length of IQ-TEXT in use
-          05 IQ-TEXT PIC X(16000).              *> the SELECT
+          05 IQ-FILTERS-LEN PIC 9(6).           *> the length of IQ-FILTERS in use
+          05 IQ-FILTERS PIC X(16000).           *> the slicers and selections, JSON
        01 INSIGHT-ANSWER.
           05 IA-STATUS PIC X(2).                *> 00 rows, 10 rows left out, 20 no rows, 90 refused or failed
           05 IA-TRUNCATED PIC X(1).             *> Y when rows were left out to fit IA-JSON
           05 IA-MESSAGE PIC X(256).             *> why, or what the service added
-          05 IA-STATEMENT PIC X(16000).         *> the statement run, in canonical SQL
           05 IA-JSON-LEN PIC 9(9).              *> the length of IA-JSON in use
           05 IA-JSON PIC X(262144).             *> {"columns":[...],"rows":[[...]]}
 
@@ -56,9 +56,10 @@
        MAIN-PARA.
            INITIALIZE INSIGHT-ANSWER
            MOVE "N" TO IA-TRUNCATED
-      *> The statement checked against its version, with the caller's policies; a refusal is audited by the runtime.
+      *> The visual's statement, built from its version and the page's filters, checked, with the caller's policies;
+      *> a refusal is audited by the runtime.
       *> No groups claims: the caller's groups are the roles the Backend resolved from its identity settings.
-           COBOL::"INSIGHT-SQL-PARSE" ( INSIGHT-QUERY "." 50000 " " IA-STATUS IA-MESSAGE IA-STATEMENT )
+           COBOL::"INSIGHT-SQL-PARSE" ( INSIGHT-QUERY "." 50000 " " IA-STATUS IA-MESSAGE WS-STATEMENT )
            IF IA-STATUS NOT = "00"
                GOBACK
            END-IF

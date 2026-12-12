@@ -26,6 +26,11 @@ fn sources() -> Vec<DataSource> {
     ["LEDGER", "CUSTMAST", "TICKETS", "TARGETS"].iter().map(|n| DataSource::from_toml(&read(&format!("examples/PowerInsights/insights/datasources/{n}.cdsrc"))).unwrap()).collect()
 }
 
+/// The example's queries.
+fn queries() -> Vec<cobolt_insight::model::Query> {
+    Insight::from_json(&read("examples/PowerInsights/insights/sales-performance-2026/insight.cins")).unwrap().queries
+}
+
 fn doc_with(change: impl FnOnce(&mut Insight)) -> PlayerDoc {
     let sources = sources();
     let model = SemanticModel::from_toml(&read("examples/PowerInsights/insights/models/sales.csem")).unwrap();
@@ -51,7 +56,9 @@ fn part() -> Part {
 }
 
 fn input<'a>(doc: &'a PlayerDoc, sources: &'a [DataSource], p: &'a Part) -> InsightBundleInput<'a> {
-    InsightBundleInput { doc, sources, version: 3, player: &p.player, part_js: &p.js, part_wasm: &p.wasm, entropy_len: 0 }
+    // The example's queries, for the scan; leaked once so a test's input can borrow them.
+    let queries: &'static [cobolt_insight::model::Query] = Box::leak(queries().into_boxed_slice());
+    InsightBundleInput { doc, sources, queries, version: 3, player: &p.player, part_js: &p.js, part_wasm: &p.wasm, entropy_len: 0 }
 }
 
 /// A2, R4: the bundle has its files, `manifest.json` lists every other one with its SHA-256, and
@@ -63,7 +70,7 @@ fn the_example_bundles_with_a_manifest_of_its_hashes() {
     let paths: Vec<&str> = b.files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(paths, ["index.html", "insight.css", "index.js", "insight.js", "insight.wasm", "insight.json", "manifest.json"]);
     let m = &b.manifest;
-    assert_eq!((m["insight"].as_str(), m["version"].as_u64(), m["service"].as_str(), m["contract"].as_u64()), (Some("sales-performance-2026"), Some(3), Some("INSIGHT-SERVICE"), Some(2)));
+    assert_eq!((m["insight"].as_str(), m["version"].as_u64(), m["service"].as_str(), m["contract"].as_u64()), (Some("sales-performance-2026"), Some(3), Some("INSIGHT-SERVICE"), Some(3)));
     assert!(!p.player.is_empty() && m["player"] == p.player.as_str(), "the player it needs: {}", m["player"]);
     let listed = m["files"].as_object().unwrap();
     assert_eq!(listed.len(), 6, "every file but the manifest");
@@ -83,6 +90,17 @@ fn the_example_bundles_with_a_manifest_of_its_hashes() {
     // The document is the player's: it opens.
     let back = PlayerDoc::from_json(std::str::from_utf8(&b.file("insight.json").unwrap().bytes).unwrap()).unwrap();
     assert_eq!(back.insight.id, "sales-performance-2026");
+    // T39b: no file holds a query, its text or a statement; the page knows fields by name only.
+    for f in b.files.iter().filter(|f| f.path != "insight.wasm") {
+        let text = String::from_utf8_lossy(&f.bytes);
+        for q in queries() {
+            assert!(!text.contains(&q.text), "{} holds the query {}", f.path, q.name);
+        }
+    }
+    let json = String::from_utf8_lossy(&b.file("insight.json").unwrap().bytes).to_string();
+    for key in ["\"queries\":", "\"text\":", "\"alias\":", "\"table\":", "\"column\":"] {
+        assert!(!json.contains(key), "insight.json holds {key}");
+    }
 
     assert!(verify_insight_bundle(&b.files).is_ok());
     let mut changed = b.files.clone();
@@ -121,6 +139,16 @@ fn a_physical_name_or_a_secret_fails_the_scan_with_its_file() {
     let secret = doc_with(|i| i.pages[0].visuals[0].title = "key AKIAIOSFODNN7EXAMPLE".into());
     let err = assemble_insight_bundle(&input(&secret, &sources, &p)).unwrap_err();
     assert!(err.problems.iter().any(|m| m.contains("insight.json")), "{err}");
+
+    // T39b: a query's text, or a statement, planted in the definition fails the scan too.
+    let q = &queries()[0];
+    let leaked = doc_with(|i| i.pages[0].visuals[0].title = format!("see  {}", q.text.replace(' ', "\n ")));
+    let err = assemble_insight_bundle(&input(&leaked, &sources, &p)).unwrap_err();
+    assert!(err.problems.iter().any(|m| m.starts_with(&format!("insight.json holds the text of the query {} (T39b)", q.name))), "{err}");
+    let shaped = doc_with(|i| i.pages[0].visuals[0].title = "select x from anywhere".into());
+    let err = assemble_insight_bundle(&input(&shaped, &sources, &p)).unwrap_err();
+    assert_eq!(err.problems.len(), 1, "{err}");
+    assert!(err.problems[0].starts_with("insight.json holds a statement, “select x from anywhere” (T39b)"), "{err}");
 
     let not_wasm = Part { wasm: b"nope".to_vec(), ..part() };
     let doc = doc_with(|_| {});

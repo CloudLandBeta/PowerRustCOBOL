@@ -282,20 +282,31 @@ fn a_render_reads_the_development_backend_as_the_identity_asked_for() {
     assert!(rcrun.is_file(), "build rcrun first");
     let dir = project("render-data");
     std::fs::write(dir.join("backend/backend.toml"), "[server]\nlisten = \"127.0.0.1:0\"\n").unwrap();
-    let mut child = std::process::Command::new(&rcrun)
-        .args(["backend", "run"])
-        .arg(&dir)
-        .arg("--relay")
-        .current_dir(&dir)
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
+    // Stopped when the test ends, a failed assertion included: a Backend left running holds the
+    // test's output open, and whoever reads it waits for ever.
+    struct Reaped(std::process::Child);
+    impl Drop for Reaped {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let mut child = Reaped(
+        std::process::Command::new(&rcrun)
+            .args(["backend", "run"])
+            .arg(&dir)
+            .arg("--relay")
+            .current_dir(&dir)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
     type Waiting = Arc<std::sync::Mutex<std::collections::HashMap<u64, std::sync::mpsc::Sender<Result<String, String>>>>>;
-    let stdin = Arc::new(std::sync::Mutex::new(child.stdin.take().unwrap()));
+    let stdin = Arc::new(std::sync::Mutex::new(child.0.stdin.take().unwrap()));
     let waiting: Waiting = Arc::default();
     let routed = waiting.clone();
-    let out = child.stdout.take().unwrap();
+    let out = child.0.stdout.take().unwrap();
     let (up_tx, up_rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         for line in std::io::BufReader::new(out).lines().map_while(Result::ok) {
@@ -348,7 +359,6 @@ fn a_render_reads_the_development_backend_as_the_identity_asked_for() {
     let calls = calls.lock().unwrap();
     assert!(calls.iter().any(|c| c.get("regions").map(String::as_str) == Some("*")), "the developer reads every row");
     assert!(calls.iter().any(|c| c.get("regions").map(String::as_str) == Some("North")), "and as the identity asked for");
-    let _ = child.kill();
-    let _ = child.wait();
+    drop(child);
     clean(&dir);
 }

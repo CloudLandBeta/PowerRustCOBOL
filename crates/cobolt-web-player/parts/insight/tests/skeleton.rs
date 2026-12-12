@@ -86,8 +86,10 @@ fn the_example_is_laid_out_on_each_form_factor_and_each_visual_has_its_frame() {
             assert_eq!((frame["program"].as_str(), frame["returning"].as_bool()), (Some("INSIGHT-SERVICE"), Some(true)));
             let q = &frame["args"][0]["json"];
             assert_eq!((q["IQ-INSIGHT"].as_str(), q["IQ-PAGE"].as_str(), q["IQ-VISUAL"].as_str()), (Some("sales-performance-2026"), Some(page), Some(visual)));
-            assert!(q["IQ-TEXT"].as_str().unwrap().starts_with("SELECT "), "{q}");
-            assert_eq!(q["IQ-TEXT-LEN"].as_u64().unwrap() as usize, q["IQ-TEXT"].as_str().unwrap().len());
+            // T39b: the visual is named and no statement travels; with no filters, IQ-FILTERS is empty.
+            assert_eq!(q["IQ-CONTRACT"], 3, "{q}");
+            assert!(q.get("IQ-TEXT").is_none() && q.get("IQ-LANG").is_none(), "{q}");
+            assert_eq!((q["IQ-FILTERS-LEN"].as_u64(), q["IQ-FILTERS"].as_str()), (Some(0), Some("")), "{q}");
         }
         block.push(format!("  {page:<8} {} frames to INSIGHT-SERVICE", reqs.as_array().unwrap().len()));
     }

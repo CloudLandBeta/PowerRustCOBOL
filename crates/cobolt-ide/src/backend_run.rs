@@ -389,7 +389,7 @@ mod tests {
     /// replies never reach the Output panel; after Stop a call hears that the run stopped.
     #[test]
     fn the_run_relays_the_studios_calls_as_a_simulated_identity() {
-        use cobolt_insight::cross::Filters;
+        use cobolt_insight::cross::FilterValues;
         use cobolt_insight::fields::Catalog;
         use cobolt_insight::model::{DataSource, Insight, SemanticModel};
         use cobolt_insight::player::{call_frame, Answered, PlayerDoc};
@@ -429,7 +429,7 @@ mod tests {
         let doc = PlayerDoc::freeze(&insight, &Catalog::new(&sources, Some(&model)).unwrap()).unwrap();
         let page = &doc.insight.pages[0];
         let kpi = page.visuals.iter().find(|v| v.id == "v-kpi-rev").unwrap();
-        let frame = call_frame(&doc.query_record(page, kpi, "draft", &doc.statement(page, kpi, &Filters::default()).unwrap().sent.to_string()));
+        let frame = call_frame(&doc.query_record(page, kpi, "draft", &FilterValues::default()));
 
         let relay = run.relay();
         let as_ = |regions: &str| BTreeMap::from([("regions".to_string(), regions.to_string())]);

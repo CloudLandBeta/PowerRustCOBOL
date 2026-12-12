@@ -16,9 +16,11 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use cobolt_insight::exec::{Filter, Rows, SourceRequest, REQUEST_LEN};
-use cobolt_insight::model::Insight;
-use cobolt_insight::service::{answer_planned, QUERY_LAYOUT, STATUS_REFUSED, STATUS_RUN};
+use cobolt_insight::exec::{self, Filter, Plan, Rows, SourceRequest, REQUEST_LEN};
+use cobolt_insight::fields::Catalog;
+use cobolt_insight::model::{DataSource, Insight, SemanticModel};
+use cobolt_insight::service::{answer_planned, run, Identity, Outcome, QUERY_LAYOUT, STATUS_RUN};
+use cobolt_insight::sql;
 
 const SAMPLE: &str = include_str!("fixtures/sales-performance-2026.cins");
 const MODEL: &str = include_str!("fixtures/sales.csem");
@@ -53,9 +55,10 @@ fn project(name: &str) -> Project {
     Project(root)
 }
 
-fn record(page: &str, visual: &str, text: &str) -> Vec<u8> {
-    let len = format!("{:06}", text.len());
-    let values = ["002", ID, "draft", page, visual, "SQL", len.as_str(), text];
+/// An `INSIGHT-QUERY` (contract 3) for `visual` with the filters `filters`.
+fn record(page: &str, visual: &str, filters: &str) -> Vec<u8> {
+    let len = format!("{:06}", filters.len());
+    let values = ["003", ID, "draft", page, visual, len.as_str(), filters];
     let mut out = Vec::new();
     for ((_, width), v) in QUERY_LAYOUT.iter().zip(values) {
         let mut b = v.as_bytes().to_vec();
@@ -63,6 +66,28 @@ fn record(page: &str, visual: &str, text: &str) -> Vec<u8> {
         out.extend(b);
     }
     out
+}
+
+/// A statement checked against `visual`'s query and secured for `identity`, and how it runs: the shapes no visual
+/// of the sample asks for (a plain row list, a LIMIT, a filter of 60 values) reach the runner only this way since
+/// the Backend builds every statement it runs (T39b).
+fn secured(visual: &str, sent: &str, identity: &Identity) -> Result<(String, Plan), String> {
+    let ins = Insight::from_json(SAMPLE).unwrap();
+    let v = ins.pages.iter().flat_map(|p| &p.visuals).find(|v| v.id == visual).unwrap();
+    let q = ins.queries.iter().find(|q| q.id == v.query).unwrap();
+    let sources: Vec<DataSource> = SOURCES.iter().map(|(_, t)| DataSource::from_toml(t).unwrap()).collect();
+    let model = SemanticModel::from_toml(MODEL).unwrap();
+    let catalog = Catalog::new(&sources, Some(&model)).unwrap();
+    let frozen = sql::parse(&q.text, q.lang.into()).unwrap();
+    let sent = sql::parse_sent(sent, sql::Dialect::Sql).map_err(|e| e.to_string())?;
+    match run(&sent, &frozen, &catalog, identity, 0).map_err(|r| r.message)? {
+        Outcome::Run { statement, .. } => exec::plan(&statement, &catalog).map(|p| (statement.to_string(), p)).map_err(|r| r.message),
+        Outcome::NoRows { reason } => Err(reason),
+    }
+}
+
+fn identity(regions: &str, groups: &[&str]) -> Identity {
+    Identity { claims: [("regions".to_string(), vec![regions.to_string()])].into(), groups: groups.iter().map(|g| g.to_string()).collect() }
 }
 
 fn claims(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> String {
@@ -109,9 +134,10 @@ fn ids() -> (String, String, String) {
 fn exec_a_joined_statement_is_one_request_per_table_and_combines_into_the_answer() {
     let p = project("join");
     let (page, donut, _) = ids();
-    let sent = "SELECT l.channel, SUM(l.revenue) AS revenue\nFROM ledger AS l\nWHERE l.month IN ('Mar', 'Apr', 'May', 'Jun')\nGROUP BY l.channel\nORDER BY revenue DESC";
+    // The page sends a slicer on month; the Backend builds the statement.
+    let spring = r#"{"slicers":[{"field":"month","values":["Mar","Apr","May","Jun"]}]}"#;
     let started = Instant::now();
-    let (a, plan) = answer_planned(&p.0, &record(&page, &donut, sent), &claims(&[("regions", "North, East")]), &[], "", 50_000);
+    let (a, plan) = answer_planned(&p.0, &record(&page, &donut, spring), &claims(&[("regions", "North, East")]), &[], "", 50_000);
     let planned = started.elapsed();
     assert_eq!(a.status, STATUS_RUN, "{}", a.message);
     let plan = plan.expect("a statement to run has a plan");
@@ -151,25 +177,24 @@ fn exec_a_joined_statement_is_one_request_per_table_and_combines_into_the_answer
 /// COUNT, AVG, MIN and MAX; and a data program that answers the wrong shape is named.
 #[test]
 fn exec_limits_masks_aggregates_and_names_a_wrong_data_program() {
-    let p = project("shapes");
-    let (page, _, table_visual) = ids();
-    let all = claims(&[("regions", "*"), ("cognito:groups", "analysts-ne")]);
+    let (_, _, table_visual) = ids();
+    let all = identity("*", &[]);
 
     let rows = "SELECT l.month, l.channel, l.revenue\nFROM ledger AS l\nWHERE l.channel = 'Web'\nORDER BY l.revenue DESC\nLIMIT 2";
-    let (a, plan) = answer_planned(&p.0, &record(&page, &table_visual, rows), &all, &[], "", 0);
-    assert_eq!(a.status, STATUS_RUN, "{}", a.message);
-    let plan = plan.unwrap();
+    let (_, plan) = secured(&table_visual, rows, &all).unwrap();
     assert_eq!(plan.requests.len(), 1);
     assert_eq!(plan.requests[0].limit, None, "sorted after it: the data program reads everything");
     let t = plan.combine(&[data_program(&plan.requests[0], &LEDGER, &LEDGER_ROWS)]).unwrap();
     assert_eq!(t.to_json(), r#"{"columns":["month","channel","revenue"],"rows":[["May","Web",400],["Apr","Web",300.3]]}"#);
     let unsorted = rows.replace("ORDER BY l.revenue DESC\n", "");
-    let (_, plan) = answer_planned(&p.0, &record(&page, &table_visual, &unsorted), &all, &[], "", 0);
-    let plan = plan.unwrap();
+    let (_, plan) = secured(&table_visual, &unsorted, &all).unwrap();
     assert_eq!(plan.requests[0].limit, Some(2), "one table, nothing grouped or sorted: the data program may stop early");
 
-    let stats = "SELECT l.channel, SUM(l.revenue) AS revenue, SUM(l.orders) AS orders, SUM(l.margin) AS margin\nFROM ledger AS l\nGROUP BY l.channel\nORDER BY l.channel";
-    let (a, plan) = answer_planned(&p.0, &record(&page, &table_visual, stats), &all, &[], "cognito:groups", 0);
+    // The table visual as the Backend builds it, for an identity denied margin.
+    let p = project("shapes");
+    let (page, ..) = ids();
+    let analyst = claims(&[("regions", "*"), ("cognito:groups", "analysts-ne")]);
+    let (a, plan) = answer_planned(&p.0, &record(&page, &table_visual, ""), &analyst, &[], "cognito:groups", 0);
     assert_eq!(a.status, STATUS_RUN, "{}", a.message);
     assert!(a.statement.contains("NULL AS margin"), "{}", a.statement);
     let plan = plan.unwrap();
@@ -177,7 +202,7 @@ fn exec_limits_masks_aggregates_and_names_a_wrong_data_program() {
     let t = plan.combine(&[data_program(&plan.requests[0], &LEDGER, &LEDGER_ROWS)]).unwrap();
     assert_eq!(
         t.to_json(),
-        r#"{"columns":["channel","revenue","orders","margin"],"rows":[["Retail",1150.14,12,null],["Web",807.4,15,null]]}"#
+        r#"{"columns":["channel","revenue","margin","orders"],"rows":[["Retail",1150.14,null,12],["Web",807.4,null,15]]}"#
     );
 
     // A data program that hands back the wrong shape, or text for a number, is named, not trusted.
@@ -190,10 +215,12 @@ fn exec_limits_masks_aggregates_and_names_a_wrong_data_program() {
     // A filter with more values than IR-F-VALUE holds is refused before any data program runs.
     let many: Vec<String> = (0..60).map(|i| format!("'month-{i:02}'")).collect();
     let big = format!("SELECT l.channel, SUM(l.revenue) AS revenue\nFROM ledger AS l\nWHERE l.month IN ({})\nGROUP BY l.channel", many.join(", "));
-    let (a, plan) = answer_planned(&p.0, &record(&page, &table_visual, &big), &all, &[], "", 0);
-    assert_eq!(a.status, STATUS_REFUSED);
-    assert!(plan.is_none());
-    assert_eq!(a.message, "The filter on l.month has more values than a data program takes (256 bytes, no tabs). Filter on fewer values.");
+    assert_eq!(secured(&table_visual, &big, &all).unwrap_err(), "The filter on l.month has more values than a data program takes (256 bytes, no tabs). Filter on fewer values.");
+    // And so it is when a page's slicer carries them.
+    let values: Vec<String> = (0..60).map(|i| format!("\"month-{i:02}\"")).collect();
+    let slicer = format!(r#"{{"slicers":[{{"field":"month","values":[{}]}}]}}"#, values.join(","));
+    let (a, plan) = answer_planned(&p.0, &record(&page, &table_visual, &slicer), &analyst, &[], "", 0);
+    assert_eq!((a.status, plan.is_none()), ("90", true), "{}", a.message);
     println!("T16a: limit pushed to one unsorted table; SUM over 7 rows with margin masked and never read; a wrong-shaped data program named; an oversized filter refused");
 }
 
@@ -201,18 +228,14 @@ fn exec_limits_masks_aggregates_and_names_a_wrong_data_program() {
 /// customers pushed to CUSTMAST alone.
 #[test]
 fn exec_every_table_of_a_four_source_statement_has_its_request() {
-    let p = project("left");
-    let (page, _, _) = ids();
-    let all = claims(&[("regions", "*")]);
+    let all = identity("*", &[]);
     let ins = Insight::from_json(SAMPLE).unwrap();
     // The revenue KPI reads the widest query; its FROM and JOINs are sent as they are.
     let kpi = &ins.pages[0].visuals[0];
     let query = ins.queries.iter().find(|q| q.id == kpi.query).unwrap();
     assert!(query.text.contains("JOIN   tickets AS k"), "{}", query.text);
     let sent = "SELECT c.region, SUM(l.revenue) AS revenue, AVG(k.csat) AS csat\nFROM ledger AS l\nJOIN customers AS c ON c.cust_id = l.cust_id\nJOIN targets AS t ON t.region = c.region AND t.month = l.month\nJOIN tickets AS k ON k.cust_id = l.cust_id AND k.month = l.month\nWHERE c.segment = 'SMB'\nGROUP BY c.region";
-    let (a, plan) = answer_planned(&p.0, &record(&page, &kpi.id, sent), &all, &[], "", 0);
-    assert_eq!(a.status, STATUS_RUN, "{}", a.message);
-    let plan = plan.unwrap();
+    let (_, plan) = secured(&kpi.id, sent, &all).unwrap();
     assert_eq!(plan.requests.iter().map(|r| r.source.as_str()).collect::<Vec<_>>(), ["LEDGER-PG", "CUSTMAST", "TARGETS", "TICKETS"]);
     assert_eq!(plan.requests[1].filters, [Filter { field: "segment".into(), values: vec!["SMB".into()] }]);
     assert!(plan.requests.iter().skip(2).all(|r| r.filters.is_empty()));

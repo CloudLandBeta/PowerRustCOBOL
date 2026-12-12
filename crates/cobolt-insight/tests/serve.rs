@@ -65,17 +65,18 @@ fn project(name: &str) -> Project {
         time: "2026-12-09T12:00:00Z".into(),
         draft_hash: "sha256:00".into(),
         player: "2.1.0".into(),
-        contract: 2,
+        contract: 3,
     };
     publish_snapshot(&ins.join(ID).join("versions"), &info, &files).unwrap();
     Project(root)
 }
 
-/// An `INSIGHT-QUERY` record, each field padded to its width.
-fn record(fields: [&str; 7]) -> Vec<u8> {
-    let [contract, insight, version, page, visual, lang, text] = fields;
-    let len = format!("{:06}", text.len());
-    let values = [contract, insight, version, page, visual, lang, len.as_str(), text];
+/// An `INSIGHT-QUERY` record (contract 3), each field padded to its width: contract, insight,
+/// version, page, visual and the filters' JSON.
+fn record(fields: [&str; 6]) -> Vec<u8> {
+    let [contract, insight, version, page, visual, filters] = fields;
+    let len = format!("{:06}", filters.len());
+    let values = [contract, insight, version, page, visual, len.as_str(), filters];
     let mut out = Vec::new();
     for ((_, width), v) in QUERY_LAYOUT.iter().zip(values) {
         let mut b = v.as_bytes().to_vec();
@@ -85,106 +86,159 @@ fn record(fields: [&str; 7]) -> Vec<u8> {
     out
 }
 
+/// The slicer the old page turned into `l.month IN ('Mar', 'Apr', 'May', 'Jun')`.
+const SPRING: &str = r#"{"slicers":[{"field":"month","values":["Mar","Apr","May","Jun"]}]}"#;
+/// The donut's statement under [`SPRING`], before the policies.
 const DONUT: &str = "SELECT l.channel, SUM(l.revenue) AS revenue\nFROM ledger AS l\nWHERE l.month IN ('Mar', 'Apr', 'May', 'Jun')\nGROUP BY l.channel\nORDER BY revenue DESC";
 
 fn claims(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> String {
     move |name: &str| pairs.iter().find(|(n, _)| *n == name).map(|(_, v)| v.to_string()).unwrap_or_default()
 }
 
-fn ids() -> (String, String, String) {
+/// The overview page, its donut, its table and its line (on the donut's query).
+fn ids() -> (String, String, String, String) {
     let ins = Insight::from_json(SAMPLE).unwrap();
     let page = &ins.pages[0];
-    (page.id.clone(), page.visuals[5].id.clone(), page.visuals[9].id.clone())
+    (page.id.clone(), page.visuals[5].id.clone(), page.visuals[9].id.clone(), page.visuals[4].id.clone())
 }
 
 #[test]
 fn serve_the_layout_is_the_copybooks() {
-    assert_eq!(QUERY_LAYOUT.iter().map(|(_, w)| w).sum::<usize>(), 16225);
-    let (page, donut, _) = ids();
-    let q = InsightQuery::from_record(&record(["002", ID, "draft", &page, &donut, "partiql", "SELECT 'São'"])).unwrap();
-    assert_eq!((q.insight.as_str(), q.version.as_str(), q.text.as_str()), (ID, "draft", "SELECT 'São'"), "IQ-TEXT-LEN counts bytes");
+    assert_eq!(QUERY_LAYOUT.iter().map(|(_, w)| w).sum::<usize>(), 16217);
+    assert!(QUERY_LAYOUT.iter().all(|(n, _)| !n.contains("TEXT") && !n.contains("LANG")), "no statement and no language in contract 3");
+    let (page, donut, ..) = ids();
+    let filters = r#"{"slicers":[{"field":"channel","values":["São"]}]}"#;
+    let q = InsightQuery::from_record(&record(["003", ID, "draft", &page, &donut, filters])).unwrap();
+    assert_eq!((q.insight.as_str(), q.version.as_str(), q.visual.as_str()), (ID, "draft", donut.as_str()));
+    assert_eq!(q.filters.slicers[0].values, ["São"], "IQ-FILTERS-LEN counts bytes");
+    let none = InsightQuery::from_record(&record(["003", ID, "1", &page, &donut, ""])).unwrap();
+    assert!(none.filters.is_empty());
 }
 
-/// The draft and version 1 answer the same; the policies come from the caller's claims and groups.
+/// The draft and version 1 answer the same; the Backend builds the statement, and the policies come
+/// from the caller's claims and groups.
 #[test]
-fn serve_a_statement_inside_its_query_runs_with_the_callers_policies() {
+fn serve_the_backend_builds_the_statement_and_adds_the_callers_policies() {
     let p = project("run");
-    let (page, donut, table) = ids();
+    let (page, donut, table, line) = ids();
     let north_east = claims(&[("regions", "North, East"), ("sub", "ana")]);
     let want = "SELECT l.channel, SUM(l.revenue) AS revenue\nFROM ledger AS l\nJOIN customers ON customers.cust_id = l.cust_id\nWHERE customers.region IN ('North', 'East') AND l.month IN ('Mar', 'Apr', 'May', 'Jun')\nGROUP BY l.channel\nORDER BY revenue DESC\nLIMIT 50000";
     let started = Instant::now();
     for version in ["draft", "1", "v1", "0001"] {
-        let a = answer(&p.0, &record(["002", ID, version, &page, &donut, "SQL", DONUT]), &north_east, &[], "cognito:groups", 50_000);
+        let a = answer(&p.0, &record(["003", ID, version, &page, &donut, SPRING]), &north_east, &[], "cognito:groups", 50_000);
         assert_eq!((a.status, a.statement.as_str()), (STATUS_RUN, want), "{version}: {}", a.message);
         assert_eq!(a.message, "added: row-level security (customers.region from claim regions); added: LIMIT 50000 (max_rows_per_query)");
     }
     let per_call = started.elapsed() / 4;
 
     // Leadership sees every row.
-    let all = answer(&p.0, &record(["002", ID, "1", &page, &donut, "SQL", DONUT]), &claims(&[("regions", "*")]), &[], "", 0);
+    let all = answer(&p.0, &record(["003", ID, "1", &page, &donut, SPRING]), &claims(&[("regions", "*")]), &[], "", 0);
     assert_eq!((all.status, all.statement.as_str(), all.message.as_str()), (STATUS_RUN, DONUT, ""));
+    // No filters: the visual's own statement.
+    let plain = answer(&p.0, &record(["003", ID, "1", &page, &donut, ""]), &claims(&[("regions", "*")]), &[], "", 0);
+    assert_eq!(plain.statement, "SELECT l.channel, SUM(l.revenue) AS revenue\nFROM ledger AS l\nGROUP BY l.channel\nORDER BY revenue DESC");
 
     // No claim: no rows, nothing to run.
-    let none = answer(&p.0, &record(["002", ID, "1", &page, &donut, "SQL", DONUT]), &claims(&[]), &[], "", 0);
+    let none = answer(&p.0, &record(["003", ID, "1", &page, &donut, SPRING]), &claims(&[]), &[], "", 0);
     assert_eq!((none.status, none.statement.as_str()), (STATUS_NO_ROWS, ""));
     assert_eq!(none.message, "The identity has no regions claim, so the row policy on customers.region leaves no rows.");
 
     // A group the model denies margin to, from the claim the identity settings name.
-    let sent = "SELECT l.channel, SUM(l.revenue) AS revenue, SUM(l.margin) AS margin\nFROM ledger AS l\nGROUP BY l.channel";
     let analyst = claims(&[("regions", "North"), ("cognito:groups", "staff,analysts-ne")]);
-    let a = answer(&p.0, &record(["002", ID, "1", &page, &table, "SQL", sent]), &analyst, &[], "cognito:groups", 0);
+    let a = answer(&p.0, &record(["003", ID, "1", &page, &table, ""]), &analyst, &[], "cognito:groups", 0);
     assert_eq!(a.status, STATUS_RUN, "{}", a.message);
-    assert!(a.statement.starts_with("SELECT l.channel, SUM(l.revenue) AS revenue, NULL AS margin\n"), "{}", a.statement);
+    assert!(a.statement.starts_with("SELECT l.channel, SUM(l.revenue) AS revenue, NULL AS margin, SUM(l.orders) AS orders\n"), "{}", a.statement);
     assert!(a.message.ends_with("added: column-level security (margin)"), "{}", a.message);
-    let not_named = answer(&p.0, &record(["002", ID, "1", &page, &table, "SQL", sent]), &analyst, &[], "", 0);
+    let not_named = answer(&p.0, &record(["003", ID, "1", &page, &table, ""]), &analyst, &[], "", 0);
     assert!(not_named.statement.contains("SUM(l.margin) AS margin"), "groups come only from the named claims");
     // T19: with no claims named, the groups are the roles the Backend resolved, whatever claim held them.
-    let resolved = answer(&p.0, &record(["002", ID, "1", &page, &table, "SQL", sent]), &claims(&[("regions", "North")]), &["staff".to_string(), "analysts-ne".to_string()], "", 0);
+    let resolved = answer(&p.0, &record(["003", ID, "1", &page, &table, ""]), &claims(&[("regions", "North")]), &["staff".to_string(), "analysts-ne".to_string()], "", 0);
     assert_eq!(resolved.statement, a.statement, "the resolved roles deny margin as the named claim did");
-    let named_wins = answer(&p.0, &record(["002", ID, "1", &page, &table, "SQL", sent]), &claims(&[("regions", "North"), ("groups", "staff")]), &["analysts-ne".to_string()], "groups", 0);
+    let named_wins = answer(&p.0, &record(["003", ID, "1", &page, &table, ""]), &claims(&[("regions", "North"), ("groups", "staff")]), &["analysts-ne".to_string()], "groups", 0);
     assert!(named_wins.statement.contains("SUM(l.margin) AS margin"), "named claims replace the resolved roles: {}", named_wins.statement);
+    // A filter on margin, which this identity may not see, is refused rather than run.
+    let on_margin = answer(&p.0, &record(["003", ID, "1", &page, &table, r#"{"slicers":[{"field":"margin","values":["1"]}]}"#]), &analyst, &[], "cognito:groups", 0);
+    assert_eq!((on_margin.status, on_margin.refused), (STATUS_REFUSED, Some(refusal::STATEMENT)), "{}", on_margin.message);
 
-    // PartiQL in, canonical SQL out.
-    let pq = answer(&p.0, &record(["002", ID, "1", &page, &donut, "PARTIQL", DONUT]), &north_east, &[], "", 0);
-    assert_eq!(pq.status, STATUS_RUN, "{}", pq.message);
-    println!("T13: draft and version 1 answer the same statement with the region policy; {per_call:?} per call (load, verify, check, policies)");
+    // A selection in the line filters the donut (same query); the line keeps its data. A slicer on a field the
+    // donut's query lacks is a note in the message, never a statement.
+    let leadership = claims(&[("regions", "*")]);
+    let cross = format!(r#"{{"slicers":[{{"field":"region","values":["North"]}}],"selections":[{{"visual":"{line}","field":"month","values":["Mar","Apr"],"brushed":true}}]}}"#);
+    let d = answer(&p.0, &record(["003", ID, "1", &page, &donut, &cross]), &leadership, &[], "", 0);
+    assert!(d.statement.contains("WHERE l.month IN ('Mar', 'Apr')\n"), "{}", d.statement);
+    assert_eq!(d.message, "Not filtered by Region: no table in this query has it");
+    let l = answer(&p.0, &record(["003", ID, "1", &page, &line, &cross]), &leadership, &[], "", 0);
+    assert!(!l.statement.contains("WHERE"), "the selecting visual keeps its data: {}", l.statement);
+
+    // A value stays one value, whatever it holds.
+    let sly = r#"{"slicers":[{"field":"channel","values":["x' OR '1'='1"]}]}"#;
+    let v = answer(&p.0, &record(["003", ID, "1", &page, &donut, sly]), &leadership, &[], "", 0);
+    assert!(v.statement.contains("WHERE l.channel = 'x'' OR ''1''=''1'\n"), "{}", v.statement);
+    println!("T13/T39b: draft and version 1 build the same statement with the region policy; {per_call:?} per call (load, verify, build, check, policies)");
 }
 
 #[test]
 fn serve_refuses_what_it_cannot_serve_with_status_90() {
     let p = project("refuse");
-    let (page, donut, _) = ids();
+    let (page, donut, _, line) = ids();
     let c = claims(&[("regions", "North")]);
-    let ask = |f: [&str; 7]| answer(&p.0, &record(f), &c, &[], "", 0);
+    let ask = |f: [&str; 6]| answer(&p.0, &record(f), &c, &[], "", 0);
+    let on_region = format!(r#"{{"selections":[{{"visual":"{line}","field":"region","values":["North"]}}]}}"#);
     // Each refusal names the step that refused it, in the fixed words the server logs (T16d).
-    let cases: Vec<([&str; 7], String, &str)> = vec![
-        (["001", ID, "1", &page, &donut, "SQL", DONUT], "IQ-CONTRACT is “001”; this backend reads contract 2.".into(), refusal::REQUEST),
-        (["002", ID, "1", &page, &donut, "JSON", DONUT], "IQ-LANG is “JSON”; send SQL or PARTIQL.".into(), refusal::REQUEST),
-        (["002", "../../etc", "1", &page, &donut, "SQL", DONUT], "“../../etc” is not an insight id.".into(), refusal::REQUEST),
-        (["002", ID, "latest", &page, &donut, "SQL", DONUT], "IQ-VERSION is “latest”; send draft or a version number.".into(), refusal::REQUEST),
-        (["002", ID, "1", "nowhere", &donut, "SQL", DONUT], format!("{ID} has no page “nowhere”."), refusal::VISUAL),
-        (["002", ID, "1", &page, "v-none", "SQL", DONUT], format!("Page “{page}” has no visual “v-none”."), refusal::VISUAL),
-        (["002", ID, "1", &page, &donut, "SQL", "SELECT c.region FROM customers AS c"], "The statement reads customers AS c; its query reads ledger AS l. Send the query's FROM as it is.".into(), refusal::STATEMENT),
-        (["002", ID, "1", &page, &donut, "SQL", "SELECT l.channel FROM ledger AS l; DROP TABLE ledger"], "line 1, column 36: A query is one statement. Remove what follows the ;.".into(), refusal::STATEMENT),
+    let cases: Vec<([&str; 6], String, &str)> = vec![
+        (["001", ID, "1", &page, &donut, ""], "IQ-CONTRACT is “001”; this backend reads contract 3, in which the page names the visual and sends no statement.".into(), refusal::REQUEST),
+        (["003", "../../etc", "1", &page, &donut, ""], "“../../etc” is not an insight id.".into(), refusal::REQUEST),
+        (["003", ID, "latest", &page, &donut, ""], "IQ-VERSION is “latest”; send draft or a version number.".into(), refusal::REQUEST),
+        (["003", ID, "1", "nowhere", &donut, ""], format!("{ID} has no page “nowhere”."), refusal::VISUAL),
+        (["003", ID, "1", &page, "v-none", ""], format!("Page “{page}” has no visual “v-none”."), refusal::VISUAL),
+        (["003", ID, "1", &page, &donut, r#"{"slicers":[{"field":"nowhere","values":["1"]}]}"#], format!("A slicer names the field “nowhere”, which no query of {ID} has."), refusal::FILTERS),
+        (["003", ID, "1", &page, &donut, r#"{"selections":[{"visual":"v-none","field":"month","values":["Mar"]}]}"#], format!("A selection was made in “v-none”, which page “{page}” does not have."), refusal::FILTERS),
+        (["003", ID, "1", &page, &donut, &on_region], "A selection in “Revenue by month” names the field “region”, which its query does not have.".into(), refusal::FILTERS),
+        (["003", ID, "1", &page, &donut, r#"{"slicers":[{"field":"channel","values":[]}]}"#], "IQ-FILTERS has a slicer on channel with no value.".into(), refusal::REQUEST),
     ];
     for (f, why, note) in &cases {
-        let a = ask(*f);
+        let a = ask(f.clone());
         assert_eq!((a.status, a.message.as_str(), a.statement.as_str(), a.refused), (STATUS_REFUSED, why.as_str(), "", Some(*note)), "{f:?}");
     }
-    let missing = ask(["002", ID, "7", &page, &donut, "SQL", DONUT]);
+    // What a page sent before T39b: contract 2, with a statement where the filters now are.
+    let mut old = b"002".to_vec();
+    for (v, w) in [(ID, 64), ("1", 16), (page.as_str(), 64), (donut.as_str(), 64), ("SQL", 8)] {
+        let mut b = v.as_bytes().to_vec();
+        b.resize(w, b' ');
+        old.extend(b);
+    }
+    old.extend(format!("{:06}SELECT 1", 8).bytes());
+    let a = answer(&p.0, &old, &c, &[], "", 0);
+    assert_eq!((a.status, a.refused), (STATUS_REFUSED, Some(refusal::REQUEST)), "{}", a.message);
+    assert!(a.message.starts_with("IQ-CONTRACT is “002”"), "{}", a.message);
+    // A statement in place of the filters is not filters.
+    let smuggled = ask(["003", ID, "1", &page, &donut, r#"{"statement":"SELECT 1"}"#]);
+    assert_eq!((smuggled.status, smuggled.refused), (STATUS_REFUSED, Some(refusal::REQUEST)));
+    assert!(smuggled.message.starts_with("IQ-FILTERS is not the filters of contract 3"), "{}", smuggled.message);
+
+    let missing = ask(["003", ID, "7", &page, &donut, ""]);
     assert_eq!((missing.status, missing.message.as_str()), (STATUS_REFUSED, "sales-performance-2026 has no version 7."), "a version never published is said as such");
     assert_eq!(missing.refused, Some(refusal::VERSION));
+
+    // A draft visual with an empty slot cannot ask yet.
+    let draft_path = p.0.join("insights").join(ID).join("insight.cins");
+    let mut draft: serde_json::Value = serde_json::from_str(SAMPLE).unwrap();
+    draft["pages"][0]["visuals"][5].as_object_mut().unwrap().remove("measure");
+    std::fs::write(&draft_path, serde_json::to_string_pretty(&draft).unwrap()).unwrap();
+    let unfinished = ask(["003", ID, "draft", &page, &donut, ""]);
+    assert_eq!((unfinished.status, unfinished.refused), (STATUS_REFUSED, Some(refusal::VISUAL)), "{}", unfinished.message);
+    assert!(unfinished.message.contains("Needs a measure"), "{}", unfinished.message);
+    std::fs::write(&draft_path, SAMPLE).unwrap();
 
     // A version changed after it was published is refused by name (A8, A20).
     let frozen = p.0.join("insights").join(ID).join("versions/v0001/model.csem");
     make_writable(&p.0);
     std::fs::write(&frozen, MODEL.replace("analysts-ne", "nobody")).unwrap();
-    let changed = ask(["002", ID, "1", &page, &donut, "SQL", DONUT]);
+    let changed = ask(["003", ID, "1", &page, &donut, ""]);
     assert_eq!(changed.status, STATUS_REFUSED);
     assert!(changed.message.starts_with("Version 1 of sales-performance-2026 is not served:") && changed.message.contains("model.csem"), "{}", changed.message);
     assert_eq!(changed.refused, Some(refusal::VERSION), "a changed version is logged as not served");
-    let draft = ask(["002", ID, "draft", &page, &donut, "SQL", DONUT]);
+    let draft = ask(["003", ID, "draft", &page, &donut, ""]);
     assert_eq!((draft.status, draft.refused), (STATUS_RUN, None), "the draft is not the version");
-    println!("T13: {} records refused with their reason, plus a missing and a changed version", cases.len());
+    println!("T13/T39b: {} records refused with their reason, plus contract 2, a statement in the filters, a missing version, an unfinished visual and a changed version", cases.len());
 }
-

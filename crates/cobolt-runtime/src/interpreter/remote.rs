@@ -666,9 +666,10 @@ impl Interpreter {
     }
 
     /// `COBOL::"INSIGHT-SQL-PARSE"( query root max-rows groups-claims status message statement )`
-    /// (spec 117 §7.4, T13): the `INSIGHT-QUERY` group checked against the version's frozen
-    /// query and given the caller's policies, by `cobolt_insight::service::answer`, which the
-    /// WebAssembly runner calls too. A Backend program's only; the claims are the caller's.
+    /// (spec 117 §7.4, T13, T39b): the statement of the visual the `INSIGHT-QUERY` group names,
+    /// built from the version's frozen query and the filters the page sent, checked, and given the
+    /// caller's policies, by `cobolt_insight::service::answer`, which the WebAssembly runner calls
+    /// too. A Backend program's only; the claims are the caller's.
     pub(super) fn builtin_insight_sql_parse(&mut self, using: &[CallArg], span: Span) -> Result<(), RuntimeError> {
         self.in_backend("INSIGHT-SQL-PARSE")?;
         if using.len() < 7 {
