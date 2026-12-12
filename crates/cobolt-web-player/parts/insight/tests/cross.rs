@@ -72,6 +72,7 @@ fn brushing_mar_jun_requeries_the_same_query_with_the_brush_as_values() {
     let mut p = Player::open(&d.to_json()).unwrap();
     let a = months();
     let out = p.gesture("overview", "draft", Gesture::Brush { visual: "v-line", from: &json!("Jun"), to: &json!("Mar"), answer: &a }).unwrap();
+    assert_eq!(out["clicked"], Value::Null, "a brush is not a click");
 
     // What reaches each visual for the same brush.
     let page = d.page("overview").unwrap();
@@ -134,8 +135,12 @@ fn clicks_select_toggle_and_extend() {
     assert!(sent(&one).iter().all(|(v, f)| v != "v-donut" && selected(f) == ["Web"]), "{:?}", sent(&one));
     assert_eq!(sent(&one).len(), 4);
 
+    // What was clicked, for a host's onInsightVisualClick: the visual, its axis's field and the value.
+    assert_eq!(one["clicked"], json!({"visual": "v-donut", "field": "channel", "value": "Web"}));
+
     let again = click(&mut p, "v-donut", "Web", false);
     assert_eq!(again["selection"], Value::Null, "clicked again: cleared");
+    assert_eq!(again["clicked"]["value"], "Web", "a click that clears the selection is still a click");
     assert_eq!(sent(&again).len(), 4);
 
     click(&mut p, "v-donut", "Web", false);

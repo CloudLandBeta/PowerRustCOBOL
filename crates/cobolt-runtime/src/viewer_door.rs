@@ -480,7 +480,7 @@ fn insight_method(side: &mut dyn ViewerSide, m: &str, args: &[String]) -> Option
                     fail(side, format!("InsightAllowExport does not list {f}: add it to the list to allow this export"))
                 }
                 Some(_) if path.is_empty() => fail(side, "InsightExport names the file to write: InsightExport(format, path)"),
-                Some(_) => fail(side, vi::EXPORT_NEEDS_PLAYER),
+                Some(_) => fail(side, vi::EXPORT_LATER),
             }
         }
         "INSIGHTREFRESH" => refresh_insight(side),

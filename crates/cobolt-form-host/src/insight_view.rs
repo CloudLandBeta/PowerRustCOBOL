@@ -152,9 +152,11 @@ pub enum PageNote {
     Selection(String),
     /// The page is laid out and asking for its data.
     Ready,
+    /// A value of a visual was clicked: the visual's id, the field of its axis and the value.
+    Click { visual: String, field: String, value: String },
 }
 
-/// Read a note the page posted (`{"note": "page"|"selection"|"ready", …}`), or `None` for one this
+/// Read a note the page posted (`{"note": "page"|"selection"|"click"|"ready", …}`), or `None` for one this
 /// host does not know (a later page may say more; it is not an error).
 pub fn page_note(body: &Value) -> Option<PageNote> {
     match body.get("note")?.as_str()? {
@@ -167,6 +169,15 @@ pub fn page_note(body: &Value) -> Option<PageNote> {
             Some(v) => v.to_string(),
         })),
         "ready" => Some(PageNote::Ready),
+        "click" => Some(PageNote::Click {
+            visual: body.get("visual")?.as_str()?.to_string(),
+            field: body.get("field")?.as_str()?.to_string(),
+            value: match body.get("value")? {
+                Value::String(s) => s.clone(),
+                Value::Null => return None,
+                v => v.to_string(),
+            },
+        }),
         _ => None,
     }
 }
@@ -279,6 +290,12 @@ pub fn effects_of(note: &PageNote, ctrl_id: &str, pages: &[String]) -> Vec<Effec
             let n = pages.iter().position(|p| p == page).map(|i| i as u32 + 1).unwrap_or(*number).max(1);
             vec![write("View1Page", n.to_string()), write("Page", n.to_string())]
         }
+        PageNote::Click { visual, field, value } => vec![
+            write("ClickedVisual", visual.clone()),
+            write("ClickedField", field.clone()),
+            write("ClickedValue", value.clone()),
+            Effect::Event { ctrl_id: ctrl_id.to_string(), event: "onInsightVisualClick".into() },
+        ],
         PageNote::Selection(sel) => vec![
             write("View1InsightSelection", sel.clone()),
             write("InsightSelection", sel.clone()),
@@ -754,6 +771,17 @@ mod tests {
             [w("View1InsightSelection", sel), w("InsightSelection", sel), Effect::Event { ctrl_id: "VWR-1".into(), event: "onInsightSelectionChanged".into() }]
         );
         assert!(effects_of(&PageNote::Ready, "VWR-1", &pages).is_empty());
+        // A click: what was clicked, then onInsightVisualClick, which reads them.
+        let click = PageNote::Click { visual: "v-donut".into(), field: "channel".into(), value: "Web".into() };
+        assert_eq!(
+            effects_of(&click, "VWR-1", &pages),
+            [
+                w("ClickedVisual", "v-donut"),
+                w("ClickedField", "channel"),
+                w("ClickedValue", "Web"),
+                Effect::Event { ctrl_id: "VWR-1".into(), event: "onInsightVisualClick".into() },
+            ]
+        );
         assert_eq!(page_script("regions"), r#"globalThis.prInsightShowPage && globalThis.prInsightShowPage("regions")"#);
         // A new version or source is a new web view; the case of the control's name is not.
         let f = |id: &str, v: u32| ViewerFound { owner: None, ctrl_id: id.into(), source: "insight:sales".into(), version: v, filters: String::new(), page: 1, pages: pages.clone(), rect: None };
@@ -880,6 +908,11 @@ mod tests {
         assert_eq!(page_note(&serde_json::json!({"note": "selection", "selection": null})), Some(PageNote::Selection(String::new())));
         let sel = page_note(&serde_json::json!({"note": "selection", "selection": {"visual": "v-donut", "values": ["Web"]}})).unwrap();
         assert_eq!(sel, PageNote::Selection(r#"{"values":["Web"],"visual":"v-donut"}"#.into()));
+        assert_eq!(
+            page_note(&serde_json::json!({"note": "click", "visual": "v-line", "field": "month", "value": "Mar"})),
+            Some(PageNote::Click { visual: "v-line".into(), field: "month".into(), value: "Mar".into() })
+        );
+        assert_eq!(page_note(&serde_json::json!({"note": "click", "visual": "v-line", "field": "month"})), None, "no value: no click");
         assert_eq!(page_note(&serde_json::json!({"note": "later"})), None);
         assert_eq!(answer_script(7, &Ok("{\"a\":\"</script>\"}".into())), r#"__prInsightAnswer(7, true, "{\"a\":\"</script>\"}")"#);
         assert_eq!(answer_script(8, &Err("no".into())), r#"__prInsightAnswer(8, false, "no")"#);

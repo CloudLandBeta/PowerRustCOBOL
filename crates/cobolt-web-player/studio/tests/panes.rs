@@ -59,11 +59,11 @@ fn the_data_pane_lists_each_source_its_fields_and_the_queries() {
     // Fields with their kind: revenue is a measure, month a dimension.
     assert!(pane.contains("class=\"field measure\" title=\"Measure · revenue\""), "{pane}");
     assert!(pane.contains("class=\"field dimension\" title=\"Dimension · month\""), "{pane}");
-    // The queries, and how many visuals read each (the example: 5 on q-sales-all-sources, 10 on q-ledger-pg).
-    assert!(pane.contains("data-query=\"q-sales-all-sources\">Sales (all sources)</button> <span class=\"muted\">5 visuals</span>"), "{pane}");
-    assert!(pane.contains("data-query=\"q-ledger-pg\">LEDGER-PG</button> <span class=\"muted\">10 visuals</span>"), "{pane}");
+    // The queries, and how many visuals read each (the example: 6 on q-sales-all-sources, 9 on q-ledger-pg, since its heatmap reads CSAT by region from the first, 2.1.149).
+    assert!(pane.contains("data-query=\"q-sales-all-sources\">Sales (all sources)</button> <span class=\"muted\">6 visuals</span>"), "{pane}");
+    assert!(pane.contains("data-query=\"q-ledger-pg\">LEDGER-PG</button> <span class=\"muted\">9 visuals</span>"), "{pane}");
     let pt = data_pane(&request("pt", None).to_string()).unwrap();
-    assert!(pt.contains(">Padrão<") && pt.contains("Consultas deste insight") && pt.contains("10 visuais"), "{pt}");
+    assert!(pt.contains(">Padrão<") && pt.contains("Consultas deste insight") && pt.contains("9 visuais"), "{pt}");
 }
 
 /// T34's Verify: an invalid query, typed, answers the line and column and what to write.

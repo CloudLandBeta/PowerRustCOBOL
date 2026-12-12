@@ -511,9 +511,9 @@ pub const ASK_LATER: &str =
     "InsightAsk is not available in this version: asking an insight in words comes with Generative BI, in a later version";
 /// `LastError` for `InsightAsk` while the ask bar is off.
 pub const ASK_BAR_OFF: &str = "InsightAsk needs the ask bar: set InsightAskBar to true first";
-/// `LastError` for `InsightExport` until a host runs the insight player and its backend (T40).
-pub const EXPORT_NEEDS_PLAYER: &str =
-    "InsightExport needs the insight player and its backend, which this version of the Viewer does not run yet; SaveAsPdf writes the current page";
+/// `LastError` for `InsightExport`: exporting an insight comes in a later version (spec 117 Phase 2).
+pub const EXPORT_LATER: &str =
+    "InsightExport is not available in this version: exporting an insight's data comes in a later version; SaveAsPdf writes the current page";
 /// `LastError` for `SaveAs` on an insight (§11.2).
 pub const SAVE_AS_REFUSED: &str =
     "SaveAs has no original bytes to write for an insight: use SaveAsPdf for the current page, or InsightExport for its data";

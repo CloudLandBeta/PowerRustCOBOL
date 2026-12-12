@@ -1,6 +1,27 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.170 — 2026-12-12
+
+**Fix: a desktop form showing a Visual Insight now hears a click on a visual: `onInsightVisualClick` is raised with `ClickedVisual`, `ClickedField` and `ClickedValue` set. The Viewer's texts also say what this version does with four insight settings, and `InsightExport`'s message is corrected.** **Why:** the reference publishes the event and the three properties, and the example form `SalesDashboard` handles it, but the published page told the desktop host only that it was ready, which page it showed and what was selected. So the handler never ran and the properties stayed empty. Writing the Developer's Guide chapter from the code found it (spec 117 divergence 55).
+- **The click, end to end:**
+  - the insight part's `select` gesture answers `clicked`: the visual, the field of its axis and the value (`null` for a brush, a slicer or a clear);
+  - the page (`cobolt-web-bundle` `insight/page.rs`) sends it to the host as a `click` note, before the selection note;
+  - the desktop host (`cobolt-form-host` `insight_view.rs`) writes the three properties and raises `onInsightVisualClick`, then `onInsightSelectionChanged` as before.
+  - A click that clears the selection is still a click.
+- **Said as it is:**
+  - `InsightFormFactor`, `InsightMode`, `InsightIdentity` and `InsightBackendConfig` are kept with the form but not applied by the desktop page yet. The page lays out for the Viewer's width, is always interactive, and reads its data with the form's own Backend identity (`COBOLT_BACKEND_URL`, `COBOLT_BACKEND_TOKEN`). The reference and the IDE's help for both views, in six languages, now say so.
+  - `InsightExport` no longer says the Viewer does not run the insight player (it has since the desktop web view of 2.1.161). Its message, reference and help say that export comes in a later version.
+- **The shipped player and Studio are rebuilt from this source.**
+- **Also:** the Studio's Data pane test counted the example's visuals per query from before 2.1.149 (its heatmap moved to *Sales (all sources)*): now 6 and 9.
+- **Tests:**
+  - the part's `clicks_select_toggle_and_extend` checks `clicked` for a click, and for a click that clears; the brush test checks a brush is no click;
+  - form-host `the_pages_notes_become_the_forms_properties_and_events` checks the three writes, then the event, and `the_page_notes_and_the_answers_are_read_and_written_as_json` checks a click note read, and refused with no value;
+  - runtime `viewer_insight_door` checks the new export message.
+- **Verified:** the insight part (its cross, skeleton and visual tests), the player 266 (freshness after the rebuild), the Studio 21 (freshness after the rebuild), form-host lib 203 and `insight_view` with the web view 8, web-bundle `insight` 3 (Node parses the page), runtime `viewer_insight_door`, forms `viewer_insight` 7, compiler lib 297, CLI `example_sales_dashboard` and `viewer_insight_hosts` 4, IDE 2,130 passed with the 3 known reds (`every_document_ships_in_every_language`, the stale prebuilt KB, `a_menu_reorder_request_retrieves_the_sidemenu_structure`).
+- **Not verified:** a real click in the web view on this Mac. The page's script is checked for syntax by Node, and each piece by its unit test.
+
+
 ## 2.1.169 — 2026-12-12
 
 **Fix: in a web or mobile application, and in a desktop one built on the WebAssembly path, a program's write of a ComboBox's or ListBox's `SelectedIndex` now moves `Value` with it, and a write of `Value` moves the index. `GetSelected()` answers the item selected.** **Why:** the interpreter (`rcrun`, binaries built on the Cargo path) kept the two in step either way round, counting the items as the list shows them, `Sorted` applied. The WebAssembly host (`cobolt-abi-host`, which serves the browser and the desktop runner) did so only for `SetSelectedIndex`, and without `Sorted`. So `MOVE 3 TO CMB-1::SelectedIndex`, then `CMB-1::GetSelected()`, answered the item picked before; `MOVE "Retail" TO CMB-1::Value` left `GetSelectedIndex()` on the old position; and `SetSelectedIndex` on a sorted list picked the item at that place in the list as typed, not as shown.

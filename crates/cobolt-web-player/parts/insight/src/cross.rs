@@ -16,6 +16,8 @@
 //! - `chips`: the filter bar, one chip per selection or slicer, with a tooltip naming the source.
 //! - `selection`: the selecting visual and its values, for its highlight (it keeps all its data).
 //! - `toast`: how many visuals were updated.
+//! - `clicked`: for a click (`select`), the visual, the field of its axis and the value, which a host
+//!   reports as `onInsightVisualClick`; `null` for every other gesture.
 //!
 //! | Gesture | Call |
 //! |---|---|
@@ -132,12 +134,15 @@ pub fn gesture(doc: &PlayerDoc, session: &mut Session, page: &str, version: &str
     let before = asks(doc, page, session);
     let mut next = session.clone();
     let visual_of = |id: &str| page.visuals.iter().find(|v| v.id == id).ok_or_else(|| format!("Page {} has no visual {id}.", page.id));
+    // A click on a value: the visual, its axis's field and the value, for the host's `onInsightVisualClick`.
+    let mut clicked = Value::Null;
     match gesture {
         Gesture::Select { visual, value, add } => {
             let v = visual_of(visual)?;
             let dim = v.dim.as_deref().ok_or_else(|| format!("“{}” has no axis to select on.", v.title))?;
             let f = field(doc, &v.query, dim).ok_or_else(|| format!("“{}” reads {dim}, which its query does not have.", v.title))?;
             let lit = literal_for(f, &cell(value).ok_or("An empty value cannot be selected.")?);
+            clicked = json!({ "visual": v.id, "field": f.name, "value": shown(&lit) });
             // What this visual has selected by clicking (a brushed period or another visual's selection starts afresh).
             let mut values: Vec<Literal> = match &next.cross {
                 Some(c) if c.visual == v.id && !c.selection.brushed => c.selection.values.clone(),
@@ -211,7 +216,9 @@ pub fn gesture(doc: &PlayerDoc, session: &mut Session, page: &str, version: &str
     let after = asks(doc, page, session);
     let changed: Vec<String> = page.visuals.iter().filter(|v| before.get(&v.id) != after.get(&v.id)).map(|v| v.id.clone()).collect();
     let sent = requests(doc, page, session, version, Some(&changed));
-    Ok(answer_of(session, sent))
+    let mut answer = answer_of(session, sent);
+    answer["clicked"] = clicked;
+    Ok(answer)
 }
 
 /// The answer of a gesture: the chips, the selection, the requests and the toast.

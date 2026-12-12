@@ -177,7 +177,7 @@ fn a_viewer_shows_an_insight_by_the_shared_rules() {
     let ev = side.take_events();
     check(
         "InsightAsk and InsightExport raise onError with their reason",
-        off.contains("InsightAskBar") && later.contains("later version") && not_listed.contains("does not list CSV") && unknown.contains("\"xlsx\"") && needs.contains("insight player") && ev.len() == 5,
+        off.contains("InsightAskBar") && later.contains("later version") && not_listed.contains("does not list CSV") && unknown.contains("\"xlsx\"") && needs.contains("later version") && needs.contains("SaveAsPdf") && ev.len() == 5,
         format!("{off:?} / {later:?} / {not_listed:?} / {unknown:?} / {needs:?}"),
     );
 

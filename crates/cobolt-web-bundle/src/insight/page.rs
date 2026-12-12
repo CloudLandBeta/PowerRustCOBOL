@@ -154,8 +154,9 @@ pub fn index_js() -> String {
 //   globalThis.prInsightHost = { call(frame) }  // frame: a remote-call frame's JSON text;
 //                                                // answers a Promise of the RETURNING group's JSON text
 //
-// A host may also offer `note(o)`, which the page tells when it is ready, which page it shows and
-// what is selected (a desktop form's InsightSelection and its events), and may call
+// A host may also offer `note(o)`, which the page tells when it is ready, which page it shows, which
+// value of which visual was clicked, and what is selected (a desktop form's InsightSelection, the
+// Clicked… properties and their events), and may call
 // `globalThis.prInsightSetSlicers(json)` with the application's slicers (a form's InsightFilters:
 // field names and values, never SQL).
 //
@@ -371,6 +372,8 @@ function gesture(kind, arg) {
   }
   renderChips(out.chips);
   toast(out.toast);
+  // A click on a value is told first (a desktop form's onInsightVisualClick), then the selection it made.
+  if (out.clicked) note({ note: 'click', visual: out.clicked.visual, field: out.clicked.field, value: out.clicked.value });
   const selection = JSON.stringify(out.selection ?? null);
   if (selection !== state.selection) {
     state.selection = selection;
