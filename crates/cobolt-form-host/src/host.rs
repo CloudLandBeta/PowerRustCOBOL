@@ -11632,6 +11632,44 @@ mod parity {
         }
     }
 
+    /// Spec 117 A20 (T42): only a Viewer showing a published `insight:` source is handed to the
+    /// insight web view. A `.html` file stays the Viewer's HTML subset, which never runs a script
+    /// (`viewer.rs`, `javascript_is_dropped_and_an_unsupported_layout_degrades_to_its_content`),
+    /// even when the form sets `Format` to `Insight` itself. An insight that is not published
+    /// (version 0) opens nothing either.
+    #[test]
+    fn only_a_published_insight_source_gets_a_web_view_and_a_html_file_never_does() {
+        let (ev_tx, _ev_rx) = mpsc::channel();
+        let (input_tx, _input_rx) = mpsc::channel();
+        let mut body = timer_body(ev_tx, input_tx, Arc::new(AtomicUsize::new(0)));
+        let viewers = [
+            ("VWR-HTML", "Assets/page-with-script.html", "HtmlSubset", ""),
+            ("VWR-SPOOF", "Assets/page-with-script.html", "Insight", "1"),
+            ("VWR-URL", "https://example.com/page.html", "Insight", "1"),
+            ("VWR-UNPUB", "insight:sales-performance-2026", "Insight", "0"),
+            ("VWR-INS", "insight:sales-performance-2026", "Insight", "1"),
+        ];
+        body.controls = viewers
+            .iter()
+            .map(|(id, source, _, _)| {
+                let mut c = cobolt_forms::Control::new(*id, cobolt_forms::ControlType::Viewer, 0, 0);
+                c.set_prop("Source", cobolt_forms::PropValue::String((*source).into()));
+                c
+            })
+            .collect();
+        for (id, source, format, version) in viewers {
+            let s = body.state_entry_mut(id);
+            s.set("_LoadedSource", source.to_owned());
+            s.set("Format", format.to_owned());
+            s.set("InsightVersion", version.to_owned());
+        }
+        let found = body.insight_viewers(&egui::Context::default(), None);
+        let ids: Vec<&str> = found.iter().map(|f| f.ctrl_id.as_str()).collect();
+        assert_eq!(ids, ["VWR-INS"], "a .html file or a web address never reaches the web view");
+        assert_eq!(found[0].source, "insight:sales-performance-2026");
+        assert_eq!(found[0].version, 1);
+    }
+
     /// Operator (2026-09-27): PowerChat's Documents upload — "I can select the
     /// file, but it does not get processed nor even appear in the folder". The
     /// form sets the zone's `DestinationFolder` from COBOL at run time; the

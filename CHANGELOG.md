@@ -1,6 +1,28 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.168 — 2026-12-12
+
+**Spec 117 T42: the PowerInsights example has a dashboard form, `forms/SalesDashboard.cfrm`, whose Viewer shows the published insight; A20 is proved on the desktop host.** **Why:** R19 says insights are viewed through the existing Viewer, and the example had insights but no form to show one in.
+- **The form (`SALES-DASHBOARD`):**
+  - A Viewer (`VWR-SALES`) whose `Source` is `insight:sales-performance-2026`: the live version, verified against its manifest before the player starts.
+  - A channel ComboBox. `InsightSetFilter("channel", …)` sends the channel to the Backend as a value, never as SQL; "All channels" removes the filter.
+  - Overview and Regions buttons (`InsightGoToPage`), and Clear filters (`InsightClearFilters`).
+  - A status line: `onLoaded` gives the version, `onInsightVisualClick` what was picked, `onInsightSelectionChanged` a cleared selection, and `onError` why the insight cannot be shown, for example that it is not published yet.
+  - A filters line that `onInsightFilterChanged` fills from `InsightFilters`.
+- **Its handlers** are written inline as the code-style rule says (`VWR-SALES::InsightGoToPage( "regions" )`). Every element has a Definition for AI.
+- **Layout:** the Spatial look; responsive from 560 to any width. Below 1024 points the title and the filters line give way, and the channel and the three buttons close up on the right. Pictured with `render_form` at 560, 800, 1024 and 1200 points.
+- **Through the coding-agent tools** (`rcrun mcp` on the example): the form was written, regenerated, given its definitions, checked (0 errors, 0 warnings) and pictured. `run_form` on the example as it ships, with the insight unpublished, puts "the insight "sales-performance-2026" cannot be shown: … the insight was never saved by the IDE" in the status line. The manifest lists the form, which `add_to_project` sealed as the main form, the example's only one.
+- **Tests:**
+  - `cobolt-cli/tests/example_sales_dashboard.rs`, which runs the example's own form with `rcrun run-form --headless`:
+    - published: the status line reads "Version 1 is shown…"; picking Retail sets `InsightFilters` to `{"slicers":[{"field":"channel","values":["Retail"]}]}` and the filters line to match; Regions turns to page 2; Clear filters empties the filters and resets the ComboBox;
+    - not published: the status line says why, and no version is shown;
+    - A20: a Viewer given a `.html` file holding a `<script>` is not taken for an insight (no version, no error, never `Insight`).
+  - `cobolt-form-host` `only_a_published_insight_source_gets_a_web_view_and_a_html_file_never_does`. Of five Viewers, only the published `insight:` source is handed to the insight web view. Not a `.html` file shown as HTML, not a `.html` file whose `Format` the program set to `Insight`, not a web address, and not an insight at version 0.
+- **Not done here:** the manual A10 check (the same brushing in the Studio and in the running form gives the same selection) needs a person at the screen. It is left for the Phase 1 acceptance (T44).
+- **Verified:** `example_sales_dashboard` 3 pass, `viewer_insight_hosts` 1 pass; cobolt-form-host 203 (and 203 with `insight-view`), with the new web-view test; cobolt-forms with `render` 1,544 unit tests.
+
+
 ## 2.1.167 — 2026-12-12
 
 **Fix: a Viewer showing an insight keeps the page `InsightGoToPage` chose. It no longer goes back to page 1 the next frame.** **Why:** the Viewer's paint clamps `Page` to the document's page count and writes the result back. It counted pages from the document cache (`viewer_page_spans`), which an insight never fills: an insight is painted from its definition and never decoded as a document (spec 117 §11.2). So every insight had one page, and the frame after `InsightGoToPage("regions")` moved `Page` to 2, the paint wrote `Page` and `View1Page` back to 1. A handler that read `Page` in the same statement block saw 2, which is why the T39 host test (`viewer_insight_hosts`) passed. Any later read, and the page the desktop web view was told to show, said 1. The PowerInsights example's Regions button (T42) found it.

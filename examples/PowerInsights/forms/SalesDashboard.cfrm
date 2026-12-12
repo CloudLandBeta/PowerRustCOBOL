@@ -1,0 +1,366 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Form name="SALES-DASHBOARD" title="Sales performance 2026" width="1200" height="768" background="40404008" transparency="50" grid-size="8" snap-to-grid="true" target="Custom" definition="The sales dashboard: shows the published Visual Insight &apos;Sales performance 2026&apos; in a Viewer, with buttons for its two pages, a channel filter and a status line that says what the user picked." index-base="1" start-position="Center" responsive="true">
+  <FormLayout MinFormHeight="480" MinFormWidth="560"/>
+  <Breakpoints>
+    <Breakpoint name="Compact" min-width="0" font-factor="1">
+      <Override control="LBL-TITLE" property="Visible">0</Override>
+      <Override control="LBL-FILTERS" property="Visible">0</Override>
+      <Override control="CMB-CHANNEL" property="X">702</Override>
+      <Override control="CMB-CHANNEL" property="Width">150</Override>
+      <Override control="BTN-OVERVIEW" property="X">860</Override>
+      <Override control="BTN-OVERVIEW" property="Width">100</Override>
+      <Override control="BTN-REGIONS" property="X">968</Override>
+      <Override control="BTN-REGIONS" property="Width">100</Override>
+      <Override control="BTN-CLEAR" property="X">1076</Override>
+      <Override control="BTN-CLEAR" property="Width">100</Override>
+    </Breakpoint>
+    <Breakpoint name="Medium" min-width="600" font-factor="1">
+      <Override control="LBL-TITLE" property="Visible">0</Override>
+      <Override control="LBL-FILTERS" property="Visible">0</Override>
+      <Override control="CMB-CHANNEL" property="X">702</Override>
+      <Override control="CMB-CHANNEL" property="Width">150</Override>
+      <Override control="BTN-OVERVIEW" property="X">860</Override>
+      <Override control="BTN-OVERVIEW" property="Width">100</Override>
+      <Override control="BTN-REGIONS" property="X">968</Override>
+      <Override control="BTN-REGIONS" property="Width">100</Override>
+      <Override control="BTN-CLEAR" property="X">1076</Override>
+      <Override control="BTN-CLEAR" property="Width">100</Override>
+    </Breakpoint>
+    <Breakpoint name="Expanded" min-width="1024" font-factor="1"/>
+  </Breakpoints>
+  <repository><![CDATA[           CLASS RUST-BOOL IS "Rust.bool"
+           CLASS RUST-CHAR IS "Rust.char"
+           CLASS RUST-I8 IS "Rust.i8"
+           CLASS RUST-I16 IS "Rust.i16"
+           CLASS RUST-I32 IS "Rust.i32"
+           CLASS RUST-I64 IS "Rust.i64"
+           CLASS RUST-I128 IS "Rust.i128"
+           CLASS RUST-ISIZE IS "Rust.isize"
+           CLASS RUST-U8 IS "Rust.u8"
+           CLASS RUST-U16 IS "Rust.u16"
+           CLASS RUST-U32 IS "Rust.u32"
+           CLASS RUST-U64 IS "Rust.u64"
+           CLASS RUST-U128 IS "Rust.u128"
+           CLASS RUST-USIZE IS "Rust.usize"
+           CLASS RUST-F32 IS "Rust.f32"
+           CLASS RUST-F64 IS "Rust.f64"
+           CLASS RUST-STR IS "Rust.str"
+           CLASS RUST-UNIT IS "Rust.unit"
+           CLASS RUST-STRING IS "Rust.String"
+           CLASS RUST-OSSTRING IS "Rust.OsString"
+           CLASS RUST-OSSTR IS "Rust.OsStr"
+           CLASS RUST-CSTRING IS "Rust.CString"
+           CLASS RUST-CSTR IS "Rust.CStr"
+           CLASS RUST-PATH IS "Rust.Path"
+           CLASS RUST-PATHBUF IS "Rust.PathBuf"
+           CLASS RUST-VEC IS "Rust.Vec"
+           CLASS RUST-VECDEQUE IS "Rust.VecDeque"
+           CLASS RUST-LINKEDLIST IS "Rust.LinkedList"
+           CLASS RUST-HASHMAP IS "Rust.HashMap"
+           CLASS RUST-BTREEMAP IS "Rust.BTreeMap"
+           CLASS RUST-HASHSET IS "Rust.HashSet"
+           CLASS RUST-BTREESET IS "Rust.BTreeSet"
+           CLASS RUST-BINARYHEAP IS "Rust.BinaryHeap"
+           CLASS RUST-OPTION IS "Rust.Option"
+           CLASS RUST-RESULT IS "Rust.Result"
+           CLASS RUST-BOX IS "Rust.Box"
+           CLASS RUST-RC IS "Rust.Rc"
+           CLASS RUST-ARC IS "Rust.Arc"
+           CLASS RUST-WEAK IS "Rust.Weak"
+           CLASS RUST-CELL IS "Rust.Cell"
+           CLASS RUST-REFCELL IS "Rust.RefCell"
+           CLASS RUST-MUTEX IS "Rust.Mutex"
+           CLASS RUST-RWLOCK IS "Rust.RwLock"
+           CLASS RUST-COW IS "Rust.Cow"
+           CLASS RUST-DURATION IS "Rust.Duration"
+           CLASS RUST-INSTANT IS "Rust.Instant"
+           CLASS RUST-SYSTEMTIME IS "Rust.SystemTime"
+           CLASS RUST-RANGE IS "Rust.Range"]]></repository>
+  <form-events>
+    <Event name="onLoad" paragraph="SALES-DASHBOARD--ONLOAD"><![CDATA[       ENVIRONMENT DIVISION.
+
+       DATA DIVISION.
+
+       PROCEDURE DIVISION.
+           *> The Viewer opens the insight's live version by itself, verified
+           *> against its manifest first: publish it in the Insights tree before
+           *> running this form, or onError says it is not published.
+           SET     LBL-STATUS::Caption           TO    "Opening the insight…"
+]]></Event>
+    <Event name="onClose" paragraph="SALES-DASHBOARD--ONCLOSE">
+    </Event>
+  </form-events>
+  <Control id="LBL-TITLE" type="Label" x="24" y="16" w="540" h="40" tab-order="0" z-order="0" visible="true" enabled="true">
+    <Property name="Caption">Sales performance 2026</Property>
+    <Property name="FontSize">22</Property>
+    <Property name="Bold">true</Property>
+    <Property name="ForegroundColor">#FFFFFFFF</Property>
+    <Property name="BackgroundColor">#00000000</Property>
+    <Property name="VerticalAlignment">Middle</Property>
+    <Property name="Anchor">Top,Left,Right</Property>
+    <Property name="ShadowEnabled">false</Property>
+    <Property name="ShadowColor">#000000</Property>
+    <Property name="ShadowLightColor">#FFFFFFFF</Property>
+    <Property name="ShadowOpacity">6</Property>
+    <Property name="ShadowDirection">SouthEast</Property>
+    <Property name="ShadowDistance">7</Property>
+    <Property name="ShadowBlur">true</Property>
+    <Property name="ShadowBlurStrength">8</Property>
+    <Property name="BackgroundGradientEnabled">false</Property>
+    <Property name="BackgroundGradientStartColor">#F0F0F0</Property>
+    <Property name="BackgroundGradientEndColor">#C8D0DC</Property>
+    <Property name="BackgroundGradientDirection">South</Property>
+    <Property name="CornerRadius">0</Property>
+    <Property name="BorderStyle">None</Property>
+    <Property name="Definition">The dashboard&apos;s title, the insight&apos;s name, over the Viewer.</Property>
+  </Control>
+  <Control id="CMB-CHANNEL" type="ComboBox" x="580" y="20" w="196" h="36" tab-order="1" z-order="0" visible="true" enabled="true">
+    <Property name="Items">All channels
+Web
+Retail
+Partner</Property>
+    <Property name="SelectedIndex">1</Property>
+    <Property name="ForegroundColor">#FFFFFFFF</Property>
+    <Property name="BackgroundColor">#36383EB3</Property>
+    <Property name="BorderStyle">None</Property>
+    <Property name="CornerRadius">10</Property>
+    <Property name="FontSize">14</Property>
+    <Property name="Tooltip">Show one channel in every visual that has the field</Property>
+    <Property name="Anchor">Top,Right</Property>
+    <Property name="ShadowEnabled">false</Property>
+    <Property name="ShadowColor">#000000</Property>
+    <Property name="ShadowLightColor">#FFFFFFFF</Property>
+    <Property name="ShadowOpacity">6</Property>
+    <Property name="ShadowDirection">SouthEast</Property>
+    <Property name="ShadowDistance">7</Property>
+    <Property name="ShadowBlur">true</Property>
+    <Property name="ShadowBlurStrength">8</Property>
+    <Property name="BackgroundGradientEnabled">false</Property>
+    <Property name="BackgroundGradientStartColor">#F0F0F0</Property>
+    <Property name="BackgroundGradientEndColor">#C8D0DC</Property>
+    <Property name="BackgroundGradientDirection">South</Property>
+    <Property name="EnterAsTab">true</Property>
+    <Property name="Definition">Filters every visual of the insight to one sales channel (Web, Retail or Partner); &apos;All channels&apos; removes the filter. The value goes to the Backend as a value, never as SQL.</Property>
+    <Event name="onSelectedIndexChanged" paragraph="CMB-CHANNEL--ONSELECTEDINDEXCHANGED"><![CDATA[       ENVIRONMENT DIVISION.
+
+       DATA DIVISION.
+
+       PROCEDURE DIVISION.
+           *> The channel travels as a value, never as SQL: the Backend builds the
+           *> filter from the field's name and the value. An empty value removes it.
+           IF    CMB-CHANNEL::SelectedIndex > 1
+               VWR-SALES::InsightSetFilter( "channel" CMB-CHANNEL::GetSelected() )
+           ELSE
+               VWR-SALES::InsightSetFilter( "channel" "" )
+           END-IF
+]]></Event>
+  </Control>
+  <Control id="BTN-OVERVIEW" type="Button" x="788" y="18" w="124" h="40" tab-order="2" z-order="0" visible="true" enabled="true">
+    <Property name="Caption">Overview</Property>
+    <Property name="FontSize">14</Property>
+    <Property name="CornerRadius">12</Property>
+    <Property name="Tooltip">The insight&apos;s Overview page</Property>
+    <Property name="BackgroundColor">#36383EB3</Property>
+    <Property name="BackgroundGradientEnabled">true</Property>
+    <Property name="BackgroundGradientStartColor">#4E4E4EB3</Property>
+    <Property name="BackgroundGradientEndColor">#000000B3</Property>
+    <Property name="BackgroundGradientDirection">South</Property>
+    <Property name="ForegroundColor">#FFFFFFFF</Property>
+    <Property name="BorderStyle">None</Property>
+    <Property name="ShadowEnabled">true</Property>
+    <Property name="ShadowOpacity">6</Property>
+    <Property name="ShadowColor">#000000FF</Property>
+    <Property name="ShadowLightColor">#4E4E4EFF</Property>
+    <Property name="ShadowDirection">SouthEast</Property>
+    <Property name="ShadowDistance">7</Property>
+    <Property name="ShadowBlur">true</Property>
+    <Property name="ShadowBlurStrength">8</Property>
+    <Property name="Anchor">Top,Right</Property>
+    <Property name="Definition">Shows the insight&apos;s Overview page: the four KPIs, revenue by month and revenue by channel.</Property>
+    <Event name="onClick" paragraph="BTN-OVERVIEW--ONCLICK"><![CDATA[       ENVIRONMENT DIVISION.
+
+       DATA DIVISION.
+
+       PROCEDURE DIVISION.
+           VWR-SALES::InsightGoToPage( "overview" )
+]]></Event>
+  </Control>
+  <Control id="BTN-REGIONS" type="Button" x="920" y="18" w="124" h="40" tab-order="3" z-order="0" visible="true" enabled="true">
+    <Property name="Caption">Regions</Property>
+    <Property name="FontSize">14</Property>
+    <Property name="CornerRadius">12</Property>
+    <Property name="Tooltip">The insight&apos;s Regions &amp; channels page</Property>
+    <Property name="BackgroundColor">#36383EB3</Property>
+    <Property name="BackgroundGradientEnabled">true</Property>
+    <Property name="BackgroundGradientStartColor">#4E4E4EB3</Property>
+    <Property name="BackgroundGradientEndColor">#000000B3</Property>
+    <Property name="BackgroundGradientDirection">South</Property>
+    <Property name="ForegroundColor">#FFFFFFFF</Property>
+    <Property name="BorderStyle">None</Property>
+    <Property name="ShadowEnabled">true</Property>
+    <Property name="ShadowOpacity">6</Property>
+    <Property name="ShadowColor">#000000FF</Property>
+    <Property name="ShadowLightColor">#4E4E4EFF</Property>
+    <Property name="ShadowDirection">SouthEast</Property>
+    <Property name="ShadowDistance">7</Property>
+    <Property name="ShadowBlur">true</Property>
+    <Property name="ShadowBlurStrength">8</Property>
+    <Property name="Anchor">Top,Right</Property>
+    <Property name="Definition">Shows the insight&apos;s &apos;Regions &amp; channels&apos; page: revenue by region, the gauge, the scatter, the treemap and the area chart.</Property>
+    <Event name="onClick" paragraph="BTN-REGIONS--ONCLICK"><![CDATA[       ENVIRONMENT DIVISION.
+
+       DATA DIVISION.
+
+       PROCEDURE DIVISION.
+           VWR-SALES::InsightGoToPage( "regions" )
+]]></Event>
+  </Control>
+  <Control id="BTN-CLEAR" type="Button" x="1052" y="18" w="124" h="40" tab-order="4" z-order="0" visible="true" enabled="true">
+    <Property name="Caption">Clear filters</Property>
+    <Property name="FontSize">14</Property>
+    <Property name="CornerRadius">12</Property>
+    <Property name="Tooltip">Remove the filters and the selection</Property>
+    <Property name="BackgroundColor">#36383EB3</Property>
+    <Property name="BackgroundGradientEnabled">true</Property>
+    <Property name="BackgroundGradientStartColor">#4E4E4EB3</Property>
+    <Property name="BackgroundGradientEndColor">#000000B3</Property>
+    <Property name="BackgroundGradientDirection">South</Property>
+    <Property name="ForegroundColor">#FFFFFFFF</Property>
+    <Property name="BorderStyle">None</Property>
+    <Property name="ShadowEnabled">true</Property>
+    <Property name="ShadowOpacity">6</Property>
+    <Property name="ShadowColor">#000000FF</Property>
+    <Property name="ShadowLightColor">#4E4E4EFF</Property>
+    <Property name="ShadowDirection">SouthEast</Property>
+    <Property name="ShadowDistance">7</Property>
+    <Property name="ShadowBlur">true</Property>
+    <Property name="ShadowBlurStrength">8</Property>
+    <Property name="Anchor">Top,Right</Property>
+    <Property name="Definition">Removes the channel filter and any selection made by clicking a visual, so every visual shows all the data again.</Property>
+    <Event name="onClick" paragraph="BTN-CLEAR--ONCLICK"><![CDATA[       ENVIRONMENT DIVISION.
+
+       DATA DIVISION.
+
+       PROCEDURE DIVISION.
+           VWR-SALES::InsightClearFilters()
+           SET     CMB-CHANNEL::SelectedIndex    TO    1
+]]></Event>
+  </Control>
+  <Control id="VWR-SALES" type="Viewer" x="24" y="72" w="1152" h="628" tab-order="5" z-order="0" visible="true" enabled="true">
+    <Property name="Source">insight:sales-performance-2026</Property>
+    <Property name="Layout">Web</Property>
+    <Property name="InsightMode">Interactive</Property>
+    <Property name="InsightFormFactor">Auto</Property>
+    <Property name="BackgroundColor">#F8FAFCF2</Property>
+    <Property name="ForegroundColor">#0F172AFF</Property>
+    <Property name="BorderStyle">None</Property>
+    <Property name="CornerRadius">16</Property>
+    <Property name="Anchor">Top,Bottom,Left,Right</Property>
+    <Property name="ShadowEnabled">false</Property>
+    <Property name="ShadowColor">#000000</Property>
+    <Property name="ShadowLightColor">#FFFFFFFF</Property>
+    <Property name="ShadowOpacity">6</Property>
+    <Property name="ShadowDirection">SouthEast</Property>
+    <Property name="ShadowDistance">7</Property>
+    <Property name="ShadowBlur">true</Property>
+    <Property name="ShadowBlurStrength">8</Property>
+    <Property name="BackgroundGradientEnabled">false</Property>
+    <Property name="BackgroundGradientStartColor">#F0F0F0</Property>
+    <Property name="BackgroundGradientEndColor">#C8D0DC</Property>
+    <Property name="BackgroundGradientDirection">South</Property>
+    <Property name="Definition">The Viewer that shows the insight&apos;s live version (insight:sales-performance-2026), verified against its manifest, with its data from the project&apos;s Backend; clicking a visual cross-filters the others.</Property>
+    <Event name="onLoaded" paragraph="VWR-SALES--ONLOADED"><![CDATA[       ENVIRONMENT DIVISION.
+
+       DATA DIVISION.
+
+       PROCEDURE DIVISION.
+           MOVE    SPACES                        TO    LBL-STATUS::Caption
+           STRING    "Version " VWR-SALES::InsightVersion::Trim() " is shown. Click a bar, a slice or a month to filter the other visuals."
+               INTO LBL-STATUS::Caption
+]]></Event>
+    <Event name="onError" paragraph="VWR-SALES--ONERROR"><![CDATA[       ENVIRONMENT DIVISION.
+
+       DATA DIVISION.
+
+       PROCEDURE DIVISION.
+           *> Not published yet, a bundle that does not match its manifest, or a
+           *> Backend that does not answer: LastError says which.
+           SET     LBL-STATUS::Caption           TO    VWR-SALES::LastError
+]]></Event>
+    <Event name="onInsightVisualClick" paragraph="VWR-SALES--ONINSIGHTVISUALCLICK"><![CDATA[       ENVIRONMENT DIVISION.
+
+       DATA DIVISION.
+
+       PROCEDURE DIVISION.
+           MOVE    SPACES                        TO    LBL-STATUS::Caption
+           STRING    "Picked " VWR-SALES::ClickedField::Trim() " = " VWR-SALES::ClickedValue::Trim()
+               INTO LBL-STATUS::Caption
+]]></Event>
+    <Event name="onInsightSelectionChanged" paragraph="VWR-SALES--ONINSIGHTSELECTIONCHANGED"><![CDATA[       ENVIRONMENT DIVISION.
+
+       DATA DIVISION.
+
+       PROCEDURE DIVISION.
+           IF    VWR-SALES::InsightSelection::Trim()::Len = 0
+               SET     LBL-STATUS::Caption       TO    "Selection cleared: every visual shows all the data."
+           END-IF
+]]></Event>
+    <Event name="onInsightFilterChanged" paragraph="VWR-SALES--ONINSIGHTFILTERCHANGED"><![CDATA[       ENVIRONMENT DIVISION.
+
+       DATA DIVISION.
+
+       PROCEDURE DIVISION.
+           MOVE    SPACES                        TO    LBL-FILTERS::Caption
+           STRING    "Filters: " VWR-SALES::InsightFilters::Trim() INTO LBL-FILTERS::Caption
+]]></Event>
+  </Control>
+  <Control id="LBL-STATUS" type="Label" x="24" y="712" w="760" h="40" tab-order="6" z-order="0" visible="true" enabled="true">
+    <Property name="Caption">Opening the insight…</Property>
+    <Property name="FontSize">14</Property>
+    <Property name="ForegroundColor">#FFFFFFFF</Property>
+    <Property name="BackgroundColor">#00000000</Property>
+    <Property name="VerticalAlignment">Middle</Property>
+    <Property name="WordWrap">true</Property>
+    <Property name="Anchor">Bottom,Left,Right</Property>
+    <Property name="ShadowEnabled">false</Property>
+    <Property name="ShadowColor">#000000</Property>
+    <Property name="ShadowLightColor">#FFFFFFFF</Property>
+    <Property name="ShadowOpacity">6</Property>
+    <Property name="ShadowDirection">SouthEast</Property>
+    <Property name="ShadowDistance">7</Property>
+    <Property name="ShadowBlur">true</Property>
+    <Property name="ShadowBlurStrength">8</Property>
+    <Property name="BackgroundGradientEnabled">false</Property>
+    <Property name="BackgroundGradientStartColor">#F0F0F0</Property>
+    <Property name="BackgroundGradientEndColor">#C8D0DC</Property>
+    <Property name="BackgroundGradientDirection">South</Property>
+    <Property name="CornerRadius">0</Property>
+    <Property name="BorderStyle">None</Property>
+    <Property name="Definition">The status line: the version shown, what the user clicked in a visual, or why the insight could not be shown (not published, a tampered bundle, no Backend).</Property>
+  </Control>
+  <Control id="LBL-FILTERS" type="Label" x="800" y="712" w="376" h="40" tab-order="7" z-order="0" visible="true" enabled="true">
+    <Property name="Caption">Filters: none</Property>
+    <Property name="FontSize">12</Property>
+    <Property name="ForegroundColor">#E5E7EBFF</Property>
+    <Property name="BackgroundColor">#00000000</Property>
+    <Property name="VerticalAlignment">Middle</Property>
+    <Property name="TextAlignment">Right</Property>
+    <Property name="WordWrap">true</Property>
+    <Property name="Anchor">Bottom,Right</Property>
+    <Property name="ShadowEnabled">false</Property>
+    <Property name="ShadowColor">#000000</Property>
+    <Property name="ShadowLightColor">#FFFFFFFF</Property>
+    <Property name="ShadowOpacity">6</Property>
+    <Property name="ShadowDirection">SouthEast</Property>
+    <Property name="ShadowDistance">7</Property>
+    <Property name="ShadowBlur">true</Property>
+    <Property name="ShadowBlurStrength">8</Property>
+    <Property name="BackgroundGradientEnabled">false</Property>
+    <Property name="BackgroundGradientStartColor">#F0F0F0</Property>
+    <Property name="BackgroundGradientEndColor">#C8D0DC</Property>
+    <Property name="BackgroundGradientDirection">South</Property>
+    <Property name="CornerRadius">0</Property>
+    <Property name="BorderStyle">None</Property>
+    <Property name="Definition">The filters the insight is shown with, as the Viewer reports them after each change.</Property>
+  </Control>
+</Form>

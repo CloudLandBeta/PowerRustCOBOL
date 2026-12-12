@@ -14,10 +14,10 @@ built_with_version = ""
 
 [files]
 sources = ["src/main.cbl"]
-forms = []
+forms = ["forms/SalesDashboard.cfrm"]
 assets = ["data/tickets-2026.csv", "data/targets-2026.csv"]
 documentation = []
-generated = ["generated/custmast-indexed.cbl"]
+generated = ["generated/custmast-indexed.cbl", "generated/SalesDashboard.cbl"]
 indexed = ["indexed/custmast.cidx"]
 models = ["insights/models/sales.csem"]
 datasources = ["insights/datasources/LEDGER.cdsrc", "insights/datasources/CUSTMAST.cdsrc", "insights/datasources/TICKETS.cdsrc", "insights/datasources/TARGETS.cdsrc"]
@@ -54,8 +54,8 @@ focus-ring-color = ""
 focus-ring-pulse = false
 responsive = true
 breakpoints = "Compact:0:1;Medium:600:1;Expanded:1024:1"
-main-form = ""
-main-form-seal = ""
+main-form = "SALESDASHBOARD"
+main-form-seal = "b814aaa7542adfd0d3ac49a2cfb8c0016d483bb0a4177159bce481b22ed790f1"
 
 [ai]
 schema_version = 1
