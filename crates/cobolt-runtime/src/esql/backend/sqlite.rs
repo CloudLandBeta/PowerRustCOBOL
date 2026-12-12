@@ -69,7 +69,8 @@ pub fn map_error(e: rusqlite::Error) -> SqlError {
         rusqlite::Error::SqliteFailure(f, msg) => {
             let message = msg.clone().unwrap_or_else(|| e.to_string());
             let lower = message.to_ascii_lowercase();
-            let ext = f.extended_code;
+            // A `NonZero<i32>` since rusqlite 0.38; the constants stay plain `i32`.
+            let ext: i32 = f.extended_code.into();
             let state = match ext {
                 ffi::SQLITE_CONSTRAINT_UNIQUE | ffi::SQLITE_CONSTRAINT_PRIMARYKEY => "23505",
                 ffi::SQLITE_CONSTRAINT_NOTNULL => "23502",
@@ -152,7 +153,6 @@ impl Backend for SqliteBackend {
         let mut stmt = self.conn.prepare_cached(sql).map_err(map_error)?;
         let columns: Vec<Column> = stmt
             .columns()
-            .iter()
             .map(|c| Column { name: c.name().to_string(), decl_type: c.decl_type().map(str::to_string), nullable: None })
             .collect();
         let n = columns.len();
@@ -189,7 +189,6 @@ impl Backend for SqliteBackend {
         let stmt = self.conn.prepare_cached(sql).map_err(map_error)?;
         let cols = stmt
             .columns()
-            .iter()
             .map(|c| Column { name: c.name().to_string(), decl_type: c.decl_type().map(str::to_string), nullable: None })
             .collect();
         Ok((super::untyped_params(stmt.parameter_count()), cols))

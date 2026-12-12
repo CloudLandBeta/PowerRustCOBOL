@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.157 — 2026-12-11
+
+**Fix (dependencies): rusqlite 0.32 → 0.44, and ab_glyph 0.2.33.** **Why:** the RustSec database of 2026-12-11 reports an advisory against the SQLite that rusqlite 0.32 bundles (`libsqlite3-sys` 0.30). No 0.32 release takes the fixed SQLite; 0.44 bundles it (`libsqlite3-sys` 0.41).
+- Two lines of the SQLite backend in cobolt-runtime follow the new API: the extended error code is a `NonZero<i32>` and is turned back into an `i32` before it is matched, and `columns()` is already an iterator.
+- The lock also lists `sqlite-wasm-rs` and `rsqlite-vfs`. They sit behind rusqlite's WebAssembly-only feature, which we do not turn on, so nothing new is built.
+- `ab_glyph` 0.2.32 → 0.2.33. **Why:** `owned_ttf_parser` 0.25.3 (taken in 2.1.153, because 0.25.1 was yanked) made a field private that `ab_glyph` 0.2.32 reads, and 0.2.33, released the same day, reads it through the method. The workspace does not build `ab_glyph`, but a program that links an older egui does, and it starts from this lock.
+
+**Tests passed:** runtime 1706, runner 34 (also with `sql`), stdlib 9, server 199, backend-runner 40, form-host 224, cli 110, project-tools 335, the IDE 2128. The IDE has four reds: the three known ones (two documentation checks and one help-search ranking), and the External Crates probe test that 2.1.158 fixes.
+
 ## 2.1.156 — 2026-12-11
 
 **Fix (tests): two test failures that depended on what had been built before, or on an old limit.**

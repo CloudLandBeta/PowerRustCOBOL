@@ -138,4 +138,4 @@ pretty_assertions = "1"
 # Mesh architecture dependencies
 rig-core = { version = "0.40.0", default-features = false, features = ["reqwest", "derive", "native-tls"] }  # native-tls, not rustls: keeps aws-lc-rs/ring (C) out
 tokio    = { version = "1", features = ["full"] }
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
