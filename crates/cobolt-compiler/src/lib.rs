@@ -4810,7 +4810,7 @@ fn walk_controls(controls: &[cobolt_forms::Control]) -> Vec<&cobolt_forms::Contr
 /// [`sdk_manifest`] names exactly this list as the workspace members — keeping
 /// both beside [`resolve_workspace_root`] is what stops the shipped layout and
 /// the layout we look for from drifting apart.
-pub const SDK_CRATES: [&str; 23] = [
+pub const SDK_CRATES: [&str; 24] = [
     "cobolt-ast",
     "cobolt-codegen",
     // Decimal arithmetic, shared by the interpreter and the WebAssembly
@@ -4857,6 +4857,10 @@ pub const SDK_CRATES: [&str; 23] = [
     // WASM-005 — the group <-> JSON mapping and the remote-call seam.
     // `cobolt-runtime` depends on it, so the closure guard requires it here.
     "cobolt-wire",
+    // markdownify 0.3.10, vendored and trimmed for `cobolt-docs` (2.1.162: the
+    // published crate pins calamine ^0.38). `cobolt-docs` depends on it, so the
+    // closure guard requires it here.
+    "markdownify",
 ];
 
 /// Paths outside `crates/` that a build reads from the workspace root.

@@ -1,6 +1,13 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.165 — 2026-12-12
+
+**Fix: the SDK ships `markdownify`, the crate `cobolt-docs` now depends on.** **Why:** 2.1.162 vendored markdownify 0.3.10 in `crates/markdownify` and made `cobolt-docs` depend on it by path, but did not add it to `SDK_CRATES`, the redistributable set. `stage_sdk` copies exactly that list and `sdk_manifest` names exactly those crates as workspace members. An installed SDK would therefore have held `cobolt-docs` without the crate it needs, and every program that links `cobolt-docs` (through `cobolt-kb` and `cobolt-runtime`) would have failed to build there. The guard `sdk_crate_set_is_closed_under_path_dependencies` caught it: "cobolt-docs depends on markdownify, which the SDK does not ship".
+- **The change:** `SDK_CRATES` gains `markdownify` (23 → 24 crates), with a comment saying why it is there and when it can go (when the published crate takes calamine 0.39 or later).
+- **Verified:** the `sdk` tests of `cobolt-compiler`, 14 pass, among them the closure guard, `sdk_manifest_members_match_the_copied_crates` and `a_staged_sdk_holds_every_file_its_crates_bake_in`. The full `cobolt-compiler --lib` run before the fix had 296 pass and this 1 fail.
+
+
 ## 2.1.164 — 2026-12-12
 
 **Fix: a program's `Cargo.lock` follows the SDK's when it changes, and keeps the program's own External Crates.** **Why:** a program's build folder (`~/Library/Caches/PowerRustCOBOL/builds/cobolt-build-<name>`) outlasts an SDK update, and `build_cache::seed_lock` seeded the lock only when the program had none. After a dependency bump an existing program kept the old pins forever. It then missed the shared libraries (spec 101 R4: the same versions in every program) or did not resolve at all. On 2026-12-11 `cobolt-build-aliasdemo` kept ab_glyph 0.2.32 with owned_ttf_parser 0.25.3 after the SDK had moved to ab_glyph 0.2.33, and its build failed with E0616 (`face` is private). The External Crates probe had the same flaw and was fixed in 2.1.158; this is the same fix for the build.
