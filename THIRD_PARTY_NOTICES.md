@@ -31,6 +31,21 @@ License: MIT — Copyright (c) 2022 Jeremy Thomas (full text: crates/cobolt-form
 File: crates/cobolt-forms/src/bulma-0.9.4.min.css (unmodified), embedded in every binary
 Used by: cobolt-forms (the Viewer styles a page that links Bulma with it)
 
+Component: markdownify 0.3.10 (vendored, trimmed)
+Homepage: https://github.com/Skardyy/mcat — https://crates.io/crates/markdownify
+License: MIT — Copyright (c) 2025 Meron Bossin (full text: crates/markdownify/LICENSE)
+Files: crates/markdownify/src — docx.rs, opendoc.rs and error.rs unmodified but for a header and their
+       tests (which read fixtures the published crate does not ship); lib.rs and sheets.rs keep only
+       `parse_text`, `to_markdown_table` and `parse_csv`. The calamine reader is removed: the published
+       crate requires calamine ^0.38, which RUSTSEC-2026-0628 affects.
+Used by: cobolt-docs (document import: Word, OpenDocument text and presentations, CSV)
+
+Component: calamine 0.40
+Homepage: https://github.com/tafia/calamine
+License: MIT
+Used by: cobolt-docs (document import: Excel and OpenDocument spreadsheets); pure Rust,
+         with its compound-file reader cfb 0.17 (MIT)
+
 Component: egui / eframe / egui_extras
 Homepage: https://github.com/emilk/egui
 License: MIT OR Apache-2.0

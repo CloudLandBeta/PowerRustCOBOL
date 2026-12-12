@@ -16,9 +16,14 @@ repository.workspace   = true
 # Every dependency is pure Rust (spec 074 R18): an application that imports
 # documents builds without a C compiler.
 [dependencies]
-# Word, Excel (incl. old .xls), OpenDocument and CSV. Pinned: we call its
-# format modules directly, below its own detection.
-markdownify = "=0.3.10"
+# Word, OpenDocument text and presentations, and CSV. A trimmed copy of
+# markdownify 0.3.10 in crates/markdownify: the published crate requires
+# calamine ^0.38, which RUSTSEC-2026-0628 affects. We call its format modules
+# directly, below its own detection.
+markdownify = { path = "../markdownify" }
+# Excel (.xlsx, .xls, .xlsb) and OpenDocument spreadsheets. 0.39 is the first
+# release without RUSTSEC-2026-0628; 0.40 fixes more panics on malformed files.
+calamine    = { version = "0.40", default-features = false }
 # HTML (spec 074 R23).
 htmd        = "=0.5.5"
 # PDF page text — the same reader and settings as the Viewer in cobolt-forms.

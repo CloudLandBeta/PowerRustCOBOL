@@ -1,0 +1,27 @@
+# Vendored from markdownify 0.3.10 (https://github.com/Skardyy/mcat), MIT,
+# Copyright (c) 2025 Meron Bossin (see LICENSE). Only what cobolt-docs calls is
+# kept: Word, OpenDocument text and presentations, and delimited tables. The
+# spreadsheet reader is gone, and with it calamine: the published crate
+# requires calamine ^0.38, and RUSTSEC-2026-0628 is fixed only in 0.39.
+# cobolt-docs reads spreadsheets with calamine itself. Return to the published
+# crate once a release takes calamine 0.39 or later.
+
+[package]
+name         = "markdownify"
+version      = "0.3.10"
+edition      = "2024"
+description  = "markdownify 0.3.10 trimmed to Word, OpenDocument and delimited tables (vendored for cobolt-docs)"
+license      = "MIT"
+repository   = "https://github.com/Skardyy/mcat"
+publish      = false
+
+[lib]
+doctest = false
+
+[dependencies]
+base64      = "0.23.1"
+csv         = "1.4.0"
+encoding_rs = "0.8.42"
+quick-xml   = "0.41.0"
+thiserror   = "2.0.21"
+zip         = { version = "9.0.5", default-features = false, features = ["deflate-flate2"] }

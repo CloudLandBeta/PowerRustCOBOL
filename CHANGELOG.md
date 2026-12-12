@@ -1,6 +1,35 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.162 — 2026-12-12
+
+**Supply chain: document import reads spreadsheets with calamine 0.40 itself; RUSTSEC-2026-0628 leaves the `deny.toml` baseline.** **Why:** the advisory says a hostile `.xls`, `.xlsb` or `.ods` can make calamine before 0.39 panic or allocate without bound. cobolt-docs reached calamine 0.38 through markdownify 0.3.10, its newest release, which requires `^0.38` and has no feature that turns the spreadsheet reader off. So the 2026-12-11 baseline (2.1.159) waived it.
+- **Spreadsheets.** `office::workbook` now opens Excel (`.xlsx`, `.xls`) and OpenDocument spreadsheets with calamine 0.40 directly. 0.39 is the first fixed release; 0.40 fixes more panics and large allocations in the XLS, XLSB and ODS readers.
+  - The reader takes `.xlsb` too, but the format sniffer still does not send `.xlsb` to it: such a file is treated as a ZIP archive, as before.
+  - The Markdown is the same as before: `## <sheet>`, then one table per sheet with the first row as its header, and dates written as dates.
+  - A sheet that cannot be read, or that has no rows, is still left out.
+- **markdownify is now vendored, trimmed** (`crates/markdownify`, MIT, a new workspace member with `publish = false`). It keeps only what cobolt-docs calls:
+  - Word, OpenDocument text and presentations, and CSV;
+  - `docx.rs`, `opendoc.rs` and `error.rs` are unchanged, apart from a header and their tests, which read fixtures the published crate does not ship.
+  - With the spreadsheet reader gone, the lock no longer has calamine 0.38, and markdownify no longer pulls in `infer`, `lzma-rust2` or `tar`. cfb goes from 0.14 to 0.17.
+  - Go back to the published crate once a release takes calamine 0.39 or later.
+- **`deny.toml`:** the RUSTSEC-2026-0628 entry is removed. `THIRD_PARTY_NOTICES.md` names the vendored markdownify (with its licence text) and calamine.
+- **Test:** `a_malformed_spreadsheet_does_not_panic` calls the reader directly, because `convert` would catch a panic and hide it. It runs 313 hostile inputs, and each must be refused as damaged, or read into under 1 MB of Markdown:
+  - two cells at opposite corners of a sheet;
+  - an ODS space run of 4 billion;
+  - rows and columns repeated 4 billion times;
+  - noise in an `.xls` and in `.xlsb` records;
+  - truncated packages;
+  - a sweep of single-byte damage.
+  - Result: 204 refused, 109 read, 0 panics, about 1.5 s. Against calamine 0.38 the same test is killed by the system for memory.
+  - `a_workbook_is_the_tables_markdownify_wrote` pins the exact Markdown for an `.xlsx` and an `.ods`.
+- **Verified:** on HEAD plus this change alone, in a clean worktree:
+  - `cargo deny --offline check` passes for advisories, licenses and sources;
+  - cobolt-docs: 7 unit and 7 format tests pass;
+  - cobolt-kb: every suite passes (23 unit tests), 0 failed;
+  - `cobolt-compiler --test supply_chain`: 8 checks pass on 2 locks, and both negative fixtures fail as they must.
+
+
 ## 2.1.161 — 2026-12-12
 
 **Feature (spec 117 T40): a Viewer on a desktop form runs a published insight's page in a child web view, after its bundle is verified, with data from the application's Backend.** **Why:** until now a Desktop Viewer showing an `insight:` source painted a summary of the draft. T40 is the desktop host of the player: the page the insight's author published, interactive, with no SQL or PartiQL outside the Backend.
