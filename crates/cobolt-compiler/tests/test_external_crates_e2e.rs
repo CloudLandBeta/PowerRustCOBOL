@@ -23,7 +23,7 @@ use std::time::Instant;
 use cobolt_compiler::{build_project, external_crates, BuildOptions};
 
 const CSV_VERSION: &str = "1.4.0";
-const SERDE_VERSION: &str = "1.0.229";
+const SERDE_VERSION: &str = "1.0.230";
 
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -96,7 +96,7 @@ url = "https://crates.io/crates/csv"
 [[crates]]
 name = "serde"
 requirement = ""
-version = "1.0.229"
+version = "1.0.230"
 features = ["derive"]
 url = "https://crates.io/crates/serde"
 "#;
@@ -207,7 +207,7 @@ fn external_crates_build_run_manifest_and_determinism() {
     let manifest1 = std::fs::read_to_string(&manifest_path)
         .unwrap_or_else(|e| panic!("missing {}: {e}", manifest_path.display()));
     assert!(manifest1.contains("| csv | 1.4.0 | https://crates.io/crates/csv |"));
-    assert!(manifest1.contains("| serde | 1.0.229 | https://crates.io/crates/serde |"));
+    assert!(manifest1.contains("| serde | 1.0.230 | https://crates.io/crates/serde |"));
 
     // ── AC5 + R10/R15 — the staged lockfile: exactly ONE serde, and the pins
     //    resolve as path (vendored) packages, i.e. no `source =` line ─────────

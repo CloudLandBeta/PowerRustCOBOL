@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.158 — 2026-12-11
+
+**Fix (External Crates): after a dependency update, adding a crate failed with "failed to select a version".** **Why:** the probe that checks whether a crate fits the platform starts from a copy of the SDK's `Cargo.lock`. The probe sits in the temporary folder, so it outlasts an SDK update, but it took that copy only once and kept it forever. When the SDK's crates later asked for newer versions, the probe still held the old pins and could not resolve. That happened after 2.1.154: `markdownify` 0.3.10 asks for `flate2` 1.1.10, and a probe from before had 1.1.9.
+- The probe keeps its own lock while the SDK's lock is unchanged, and is seeded again when the SDK's lock changes. It keeps the copy it was seeded from beside the lock (`Cargo.lock.sdk`) to tell.
+- A probe from an earlier release has a lock and no record of its seed, and is seeded again.
+
+**Fix (tests): the External Crates end-to-end test vendored serde 1.0.229, which crates.io has since yanked.** It now vendors 1.0.230.
+
+**Tests passed:** the probe's lock test, the IDE's live system closure, both External Crates end-to-end tests (vendoring, manifest, determinism and the alias build).
+
 ## 2.1.157 — 2026-12-11
 
 **Fix (dependencies): rusqlite 0.32 → 0.44, and ab_glyph 0.2.33.** **Why:** the RustSec database of 2026-12-11 reports an advisory against the SQLite that rusqlite 0.32 bundles (`libsqlite3-sys` 0.30). No 0.32 release takes the fixed SQLite; 0.44 bundles it (`libsqlite3-sys` 0.41).

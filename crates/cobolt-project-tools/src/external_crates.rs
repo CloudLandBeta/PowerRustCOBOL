@@ -451,18 +451,29 @@ fn probe(
 /// asks for `zip ^8.6.0`. Every External Crates probe then failed with "version 8.6.0 is yanked",
 /// whatever crate was being added. A lock that already holds the yanked release is still honoured, so
 /// the probe asks only the question it exists to ask: does the *candidate* fit the graph the
-/// platform is built from. Only a probe with no lock of its own is seeded; a copy that cannot be made
-/// leaves the probe to resolve as it always did.
+/// platform is built from.
+///
+/// The probe keeps the lock it has while the SDK's lock is the one it was seeded from, and is seeded
+/// again when the SDK's lock changes. The probes live in the temporary folder and outlast an SDK
+/// update: a probe that kept its first lock forever resolved against the old pins, and after
+/// `markdownify` 0.3.10 (which asks for `flate2 ^1.1.10`) every probe seeded before it failed with
+/// "failed to select a version for `flate2`". The SDK lock it was seeded from is kept beside it as
+/// `Cargo.lock.sdk`. A copy that cannot be made leaves the probe to resolve as it always did.
 fn seed_probe_lock(crates_path: &Path, scratch: &Path) {
     let target = scratch.join("Cargo.lock");
-    if target.exists() {
-        return;
-    }
+    let seeded_from = scratch.join("Cargo.lock.sdk");
     let Some(source) = crates_path.parent().map(|root| root.join("Cargo.lock")).filter(|p| p.is_file()) else {
         return;
     };
-    if std::fs::copy(&source, &target).is_err() {
+    let Ok(sdk) = std::fs::read(&source) else {
+        return;
+    };
+    if target.exists() && std::fs::read(&seeded_from).is_ok_and(|seed| seed == sdk) {
+        return;
+    }
+    if std::fs::write(&target, &sdk).is_err() || std::fs::write(&seeded_from, &sdk).is_err() {
         let _ = std::fs::remove_file(&target);
+        let _ = std::fs::remove_file(&seeded_from);
     }
 }
 
@@ -1075,9 +1086,11 @@ mod tests {
     }
     /// A probe starts from the SDK's lock: a graph that holds a yanked release (every `zip` before
     /// 9.0.3, through `markdownify`) resolves from a lock that has it and not from a fresh one.
-    /// Only a probe with no lock of its own is seeded, and one is not seeded from nothing.
+    /// The probe keeps its own lock while the SDK's is unchanged, is seeded again when the SDK's
+    /// lock changes (a stale seed broke every probe after `markdownify` 0.3.10), and is not
+    /// seeded from nothing.
     #[test]
-    fn a_probe_starts_from_the_sdks_lock_and_never_replaces_its_own() {
+    fn a_probe_starts_from_the_sdks_lock_and_follows_it_when_it_changes() {
         let root = std::env::temp_dir().join(format!("prc-probe-lock-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("crates")).unwrap();
@@ -1091,6 +1104,16 @@ mod tests {
         std::fs::write(scratch.join("Cargo.lock"), "# the probe's own\n").unwrap();
         seed_probe_lock(&root.join("crates"), &scratch);
         assert_eq!(std::fs::read_to_string(scratch.join("Cargo.lock")).unwrap(), "# the probe's own\n", "a lock it has is kept");
+
+        std::fs::write(root.join("Cargo.lock"), "# the SDK's next lock\n").unwrap();
+        seed_probe_lock(&root.join("crates"), &scratch);
+        assert_eq!(std::fs::read_to_string(scratch.join("Cargo.lock")).unwrap(), "# the SDK's next lock\n", "the SDK moved on");
+
+        // A probe from before the seed was recorded has a lock and no record: seeded again.
+        std::fs::remove_file(scratch.join("Cargo.lock.sdk")).unwrap();
+        std::fs::write(scratch.join("Cargo.lock"), "# a stale seed\n").unwrap();
+        seed_probe_lock(&root.join("crates"), &scratch);
+        assert_eq!(std::fs::read_to_string(scratch.join("Cargo.lock")).unwrap(), "# the SDK's next lock\n", "no record, reseeded");
 
         let bare = std::env::temp_dir().join(format!("prc-probe-nolock-{}", std::process::id()));
         std::fs::create_dir_all(bare.join("crates")).unwrap();
