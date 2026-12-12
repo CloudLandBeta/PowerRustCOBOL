@@ -29,13 +29,18 @@ fn main() {
         .env("RUSTFLAGS", rustflags)
         .env("CARGO_TARGET_DIR", &target_dir)
         .args([
-            "build",
+            "rustc",
             "-p",
             "cobolt-wasm-rt",
             "--target",
             "wasm32-unknown-unknown",
             "--release",
             "--lib",
+            // Both, as the manifest listed until 2026-12-11: the same rustc invocation, so the same blob, byte for byte
+            // (the `cdylib` alone lets rustc internalise more and gives other bytes). This build has its own target folder,
+            // so its unhashed `rlib` meets no other.
+            "--crate-type",
+            "rlib,cdylib",
             "--config",
             "profile.release.opt-level=\"s\"",
             "--config",

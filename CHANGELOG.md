@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.156 — 2026-12-11
+
+**Fix (tests): two test failures that depended on what had been built before, or on an old limit.**
+- **cobolt-wasm's `json_vectors` failed to compile after some other builds** (*mismatched types: two `CobolNumeric`s*). **Why:** `cobolt-wasm-rt` was both an `rlib` and a `cdylib`. Cargo names such a library without its hash, so each build that compiled it against a different variant of `cobolt-decimal` wrote over the same file. A later test then linked the copy made for another build: the Backend runner's tests, run first, broke this one. **What changed:**
+  - The crate is an `rlib` only.
+  - `build_rt` now asks for both types itself, in its own target folder. That is the same compiler call as before, so `rt.wasm` is byte-identical (rebuilt and compared). Only `rt.sources.hash` follows the manifest.
+- **The web player's dependency guard asked for Rust 1.92.** **Why:** since 2.0.469 the workspace's floor, and the release Rust the player is built with, is 1.95. The workspace crates the player uses declare 1.95, so the guard failed on our own crates. **What changed:** the player's `rust-version` and the guard's limit are now 1.95.
+
+**Tests passed:** cobolt-wasm 176, json_vectors also after the Backend runner's build, the player's dependency guard 7.
+
 ## 2.1.155 — 2026-12-11
 
 **Fix (dependencies): wasmtime 44.0.3 → 48.0.11, its long-term-support line.** **Why:** the RustSec database of 2026-12-11 lists 14 advisories against wasmtime 44. Among them are memory corruption, stack-limit and Spectre-guard fixes, plus Cranelift offset overflows. Wasmtime no longer patches 44; every fix went to 36, 48, 50 and 51. wasmtime is no longer only in the test runners: the Backend runner, the desktop runner (`prc-runner`) and the Build run on it. It was pinned to 44.0.3 because that was the newest release that built with Rust 1.92. The platform has been built with Rust 1.95 since 2.0.469, and 48 is the long-term-support line that 1.95 builds; 50 and 51 need 1.97. **What changed:**

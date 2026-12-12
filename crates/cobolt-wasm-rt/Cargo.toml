@@ -14,10 +14,15 @@ license.workspace      = true
 repository.workspace   = true
 
 [lib]
-# `cdylib` is what `cargo run -p cobolt-wasm --example build_rt` compiles to
-# wasm32 and commits as `crates/cobolt-wasm/assets/rt.wasm`; `rlib` is what the
-# native unit tests and the differential harness link.
-crate-type = ["rlib", "cdylib"]
+# `rlib` only: what the native unit tests, the differential harness and the
+# Backend runner link. `cargo run -p cobolt-wasm --example build_rt` asks for the
+# `cdylib` it commits as `crates/cobolt-wasm/assets/rt.wasm` itself
+# (`cargo rustc --crate-type rlib,cdylib`, in a target folder of its own). Until 2026-12-11 the manifest listed both,
+# and cargo names a library that is also a `cdylib` without its hash, so every
+# build that compiled this crate against another variant of `cobolt-decimal`
+# wrote the same `libcobolt_wasm_rt.rlib`, and the next build linked the wrong
+# one (E0308: two `CobolNumeric`s).
+crate-type = ["rlib"]
 
 # On wasm32 this crate is `no_std` and allocator-free (see lib.rs). It has no
 # dependency but the decimal kernel, which is `no_std` itself.

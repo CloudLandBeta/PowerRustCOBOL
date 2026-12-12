@@ -17,8 +17,10 @@
 //! * **no second HTTP or TLS stack** — the browser's own `WebSocket` is the only transport;
 //! * **the glue and the tool agree** — `wasm-bindgen` in the lock is the version the build step
 //!   requires of the installed CLI, exactly (WASM-017 R17);
-//! * **permissive licences and MSRV 1.92** — every package of the browser closure (Leptos's included,
-//!   WASM-016 T16) carries a licence on the permissive list and asks for no Rust above 1.92.
+//! * **permissive licences and MSRV 1.95** — every package of the browser closure (Leptos's included,
+//!   WASM-016 T16) carries a licence on the permissive list and asks for no Rust above 1.95, the floor of the
+//!   workspace and the release Rust the player is built with (2.0.469; it was 1.92 until 2026-12-11, and failed
+//!   since 2.0.469 on the workspace's own crates, which declare 1.95).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
@@ -41,7 +43,7 @@ const ALLOWED_LICENCES: &[&str] = &[
     "LLVM-exception",
 ];
 
-const MAX_MSRV: (u32, u32) = (1, 92);
+const MAX_MSRV: (u32, u32) = (1, 95);
 
 fn licence_ok(expr: &str) -> bool {
     if expr.trim().is_empty() {
@@ -190,7 +192,7 @@ fn licences_and_msrv() -> BTreeMap<String, Vec<(String, String, Option<String>)>
 }
 
 #[test]
-fn every_package_of_the_browser_build_is_permissive_and_builds_on_rust_1_92() {
+fn every_package_of_the_browser_build_is_permissive_and_builds_on_rust_1_95() {
     let meta = licences_and_msrv();
     let mut wasm = closure("wasm32-unknown-unknown", &[]);
     wasm.extend(closure("wasm32-unknown-unknown", &["--features", "threaded"]));
@@ -213,7 +215,7 @@ fn every_package_of_the_browser_build_is_permissive_and_builds_on_rust_1_92() {
 fn the_licence_and_msrv_rules_read_spdx_and_versions_as_written() {
     assert!(licence_ok("MIT OR Apache-2.0") && licence_ok("Apache-2.0 WITH LLVM-exception") && licence_ok("MIT/Apache-2.0"));
     assert!(!licence_ok("GPL-3.0-only") && !licence_ok("") && !licence_ok("MIT AND GPL-2.0"));
-    assert!(msrv_ok("1.88") && msrv_ok("1.92.0") && !msrv_ok("1.93") && !msrv_ok("2.0"));
+    assert!(msrv_ok("1.88") && msrv_ok("1.95.0") && !msrv_ok("1.96") && !msrv_ok("2.0"));
 }
 
 #[test]
