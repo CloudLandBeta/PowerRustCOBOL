@@ -1095,6 +1095,10 @@ pub struct CoboltApp {
     /// application path the project names, asked once per project folder on
     /// this machine (WASM-008 D11).
     browser_confirm: Option<(WebIntent, PathBuf)>,
+    /// A run waiting for ports another program holds: the dialog that asks for others (operator, 2026-12-13).
+    port_dialog: Option<crate::panels::port_conflict::PortDialog>,
+    /// The developer kept the ports as they are: the run that follows does not ask again.
+    ports_kept: bool,
     /// The project's backend started from the Run menu: a child
     /// `rcrun backend run` (WASM-003 R20), or by the web Preview of a
     /// project with a Backend (WASM-008 R6); dropping it stops it.
@@ -1481,12 +1485,16 @@ pub(crate) fn resizable_tool_box(
     default_size: egui::Vec2,
     body: impl FnOnce(&mut egui::Ui),
 ) {
+    // Never larger than the IDE's window, less room for the title bar and a margin: the developer resizes it, and no
+    // content can push it past the screen.
+    let min = egui::vec2(380.0, 220.0);
+    let cap = (ui.ctx().content_rect().size() - egui::vec2(48.0, 96.0)).max(min);
     egui::Resize::default()
         .id_salt(id_salt)
         .resizable([true, true])
-        .min_size(egui::vec2(380.0, 220.0))
-        .max_size(egui::vec2(4000.0, 4000.0))
-        .default_size(default_size) // seed only
+        .min_size(min)
+        .max_size(cap)
+        .default_size(default_size.min(cap)) // seed only
         .show(ui, |ui| {
             // `sz` is the Resize box: user/default state, bounded — NOT
             // "remaining space" of an auto-sizing container.
@@ -2547,6 +2555,8 @@ impl CoboltApp {
             studio: Default::default(),
             web_preview: WebPreview::default(),
             browser_confirm: None,
+            port_dialog: None,
+            ports_kept: false,
             backend_run: None,
             backend_window: Default::default(),
             backend_window_live: false,
@@ -3065,6 +3075,10 @@ impl CoboltApp {
                 }
             }
         }
+        // The ports the run needs, held by another program: a dialog asks for others before anything starts.
+        if matches!(intent, WebIntent::Show) && !self.ports_ready(crate::panels::port_conflict::PendingRun::Show, Some(launch.page_port)) {
+            return;
+        }
         for idx in 0..self.designers.len() {
             if self.designers[idx].1.dirty {
                 self.do_save_designer(idx);
@@ -3107,6 +3121,7 @@ impl CoboltApp {
                 self.start_web(intent);
             }
         }
+        self.show_port_dialog(ctx);
         let wants_frame = self.web_preview.poll(std::time::Instant::now());
         let tr = self.lang.tr();
         for note in self.web_preview.take_outbox() {
@@ -3215,6 +3230,116 @@ impl CoboltApp {
         dir.join("backend").join("exports.toml").is_file().then_some(dir)
     }
 
+    /// Before a run that serves the page (`page_port`) or starts the Backend: are the ports it needs free, or held by
+    /// the IDE itself for this run? When another program holds one, the dialog that asks for another opens and the run
+    /// waits for it (`false`). A run the developer told to keep the ports goes on without asking again.
+    fn ports_ready(&mut self, then: crate::panels::port_conflict::PendingRun, page_port: Option<u16>) -> bool {
+        use crate::panels::port_conflict::{self as pc, PendingRun};
+        use cobolt_project_tools::web::devbackend;
+        if std::mem::take(&mut self.ports_kept) {
+            return true;
+        }
+        if self.port_dialog.is_some() {
+            return false;
+        }
+        let (Some(manifest), Some(p)) = (self.project_path.clone(), self.cobolt_project.as_ref()) else { return true };
+        let dir = manifest.parent().map(Path::to_path_buf).unwrap_or_default();
+        let listen = devbackend::configured_listen(&dir);
+        let has_backend = dir.join("backend").join("exports.toml").is_file();
+        // Run ▸ Start Backend listens where backend.toml says; a Preview where the project's Backend address says, else
+        // there too.
+        let url = match then {
+            PendingRun::Backend => String::new(),
+            PendingRun::Show => cobolt_project_tools::web::WebBuildRequest::from_manifest(&manifest).map(|r| r.web.backend_url).unwrap_or_default(),
+        };
+        let page_served = self.web_preview.serving().then(|| self.web_preview.page_port()).flatten();
+        let backend_port = self.backend_run.as_ref().filter(|r| r.is_running()).and_then(|r| r.url()).and_then(devbackend::loopback_port_of);
+        let ours = |port: u16| page_served == Some(port) || backend_port == Some(port);
+        let conflicts = pc::find(page_port, has_backend.then_some((url.as_str(), listen.as_deref())), ours, devbackend::loopback_port_is_free);
+        if conflicts.is_empty() {
+            return true;
+        }
+        self.port_dialog = Some(pc::PortDialog::new(then, &p.project.name, conflicts, devbackend::loopback_port_is_free));
+        false
+    }
+
+    /// The dialog of a run waiting for ports, every frame, and what its answer starts.
+    fn show_port_dialog(&mut self, ctx: &Context) {
+        use crate::panels::port_conflict::{PendingRun, PortAnswer};
+        let Some(mut dialog) = self.port_dialog.take() else { return };
+        let unsaved = self.settings_form.as_ref().is_some_and(|f| f.is_dirty());
+        let answer = dialog.show(ctx, unsaved, &cobolt_project_tools::web::devbackend::loopback_port_is_free);
+        let then = dialog.then;
+        match answer {
+            None => {
+                self.port_dialog = Some(dialog);
+                return;
+            }
+            Some(PortAnswer::Cancel) => return,
+            Some(PortAnswer::Keep) => self.ports_kept = true,
+            Some(PortAnswer::Change(ports)) => {
+                if let Err(e) = self.save_ports(&ports) {
+                    self.output.push_status(crate::ui_text::idef("The new port could not be saved: {}", &[&e]));
+                    return;
+                }
+            }
+        }
+        match then {
+            PendingRun::Show => self.start_web(WebIntent::Show),
+            PendingRun::Backend => self.start_backend(),
+        }
+    }
+
+    /// Save the ports the developer chose in the project's settings, as Project Settings saves them: the Backend's in
+    /// `[server] listen` of backend/backend.toml and in the project's loopback Backend address, which must name the
+    /// same port; the page's in `preview_port`.
+    fn save_ports(&mut self, ports: &[(crate::panels::port_conflict::PortRole, u16)]) -> Result<(), String> {
+        use crate::panels::port_conflict::PortRole;
+        use cobolt_project_tools::web::devbackend::with_loopback_port;
+        let dir = self.project_dir().ok_or("no project is open")?;
+        let name = self.cobolt_project.as_ref().ok_or("no project is open")?.project.name.clone();
+        let mut said = Vec::new();
+        for &(role, port) in ports {
+            match role {
+                PortRole::Backend => {
+                    crate::panels::web_settings::write_backend_port(&dir, &port.to_string())?;
+                    let p = self.cobolt_project.as_mut().ok_or("no project is open")?;
+                    if let Some(w) = p.web.as_mut() {
+                        if let Some(url) = with_loopback_port(&w.backend_url, port) {
+                            w.backend_url = url;
+                        }
+                    }
+                    if let Some(m) = p.mobile.as_mut() {
+                        if let Some(url) = with_loopback_port(&m.backend_url, port) {
+                            m.backend_url = url;
+                        }
+                    }
+                    said.push(crate::ui_text::idef("The Backend of {} now listens on port {}.", &[&name, &port]));
+                }
+                PortRole::Page => {
+                    let p = self.cobolt_project.as_mut().ok_or("no project is open")?;
+                    match p.mobile.as_mut() {
+                        Some(m) => m.preview_port = port,
+                        None => p.web_settings_mut().preview_port = port,
+                    }
+                    said.push(crate::ui_text::idef("The page of {} is now served on port {}.", &[&name, &port]));
+                }
+            }
+        }
+        self.do_save_project();
+        // Project Settings shows what was saved (it had no unsaved edits: the dialog waits for those).
+        if let Some(p) = &self.cobolt_project {
+            let mut form = crate::panels::settings_form::SettingsForm::new(p, &self.llm);
+            form.load_backend_exports(&dir);
+            form.share_studio(self.studio.clone());
+            self.settings_form = Some(form);
+        }
+        for s in said {
+            self.output.push_status(s);
+        }
+        Ok(())
+    }
+
     fn backend_project_dir(&self) -> Option<PathBuf> {
         if !self.is_web_project() {
             return None;
@@ -3229,6 +3354,9 @@ impl CoboltApp {
         let Some(dir) = self.backend_project_dir().or_else(|| self.insight_backend_dir()) else {
             return;
         };
+        if !self.ports_ready(crate::panels::port_conflict::PendingRun::Backend, None) {
+            return;
+        }
         self.stop_backend();
         let tr = self.lang.tr();
         // The port backend/backend.toml names, taken by another process (another application, an installed service):

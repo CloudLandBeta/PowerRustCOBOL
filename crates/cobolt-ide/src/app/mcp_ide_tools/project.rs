@@ -50,6 +50,114 @@ fn merge(value: &mut Value, patch: &Value) {
     }
 }
 
+/// `patch` with each dotted key (`"web.preview_port"`) written as the path it names (`{"web":{"preview_port":…}}`),
+/// at any depth. A key that is itself a key of `current` at that place (a map entry whose name holds a dot) is kept
+/// as it is.
+fn expand_dotted(patch: &Value, current: Option<&Value>) -> Value {
+    let Value::Object(p) = patch else { return patch.clone() };
+    let mut out = Value::Object(Map::new());
+    for (k, v) in p {
+        let here = current.and_then(|c| c.get(k));
+        let (path, inner): (Vec<&str>, Option<&Value>) = if k.contains('.') && here.is_none() {
+            let parts: Vec<&str> = k.split('.').collect();
+            let mut at = current;
+            for part in &parts {
+                at = at.and_then(|c| c.get(*part));
+            }
+            (parts, at)
+        } else {
+            (vec![k.as_str()], here)
+        };
+        let mut wrapped = expand_dotted(v, inner);
+        for part in path.iter().rev() {
+            let mut m = Map::new();
+            m.insert((*part).to_owned(), wrapped);
+            wrapped = Value::Object(m);
+        }
+        merge(&mut out, &wrapped);
+    }
+    out
+}
+
+/// Every leaf of `patch` (a value that is not an object, or an empty object), as its path.
+fn leaf_paths(patch: &Value) -> Vec<Vec<String>> {
+    fn walk(v: &Value, at: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
+        match v {
+            Value::Object(m) if !m.is_empty() => {
+                for (k, inner) in m {
+                    at.push(k.clone());
+                    walk(inner, at, out);
+                    at.pop();
+                }
+            }
+            _ => out.push(at.clone()),
+        }
+    }
+    let mut out = Vec::new();
+    walk(patch, &mut Vec::new(), &mut out);
+    out
+}
+
+fn at_path<'a>(v: &'a Value, path: &[String]) -> Option<&'a Value> {
+    path.iter().try_fold(v, |at, k| at.get(k))
+}
+
+/// The paths in `v` whose last name is `name`, at most four deep: where a field given in the wrong place really is.
+fn paths_named(v: &Value, name: &str) -> Vec<Vec<String>> {
+    fn walk(v: &Value, name: &str, at: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
+        let Value::Object(m) = v else { return };
+        if at.len() >= 4 {
+            return;
+        }
+        for (k, inner) in m {
+            at.push(k.clone());
+            if k == name {
+                out.push(at.clone());
+            }
+            walk(inner, name, at, out);
+            at.pop();
+        }
+    }
+    let mut out = Vec::new();
+    walk(v, name, &mut Vec::new(), &mut out);
+    out
+}
+
+/// `{"a":{"b":…}}` for the path `a.b`: how a nested field is written.
+fn nested_form(path: &[String]) -> String {
+    let mut s = "…".to_owned();
+    for k in path.iter().rev() {
+        s = format!("{{\"{k}\":{s}}}");
+    }
+    s
+}
+
+/// What a patch did once it went through the model (`before` and `after` as the model writes them): the fields it
+/// changed, as dotted paths. A field of the patch the model does not have — it would be dropped without a word — is
+/// refused, named, with where a field of that name is when there is one. `what` names the thing patched, for the
+/// message.
+fn patch_outcome(before: &Value, after: &Value, patch: &Value, what: &str) -> Result<Vec<String>, String> {
+    let mut changed = Vec::new();
+    for path in leaf_paths(patch) {
+        // The first name along the path the model has neither before nor after: the field that does not exist.
+        let known = (1..=path.len()).find(|n| at_path(before, &path[..*n]).is_none() && at_path(after, &path[..*n]).is_none());
+        if let Some(n) = known {
+            let unknown = &path[..n];
+            let dotted = unknown.join(".");
+            let last = unknown.last().map(String::as_str).unwrap_or_default();
+            let mut why = format!("'{dotted}' is not a field of {what}: nothing was changed");
+            if let Some(real) = paths_named(before, last).into_iter().chain(paths_named(after, last)).find(|p| p.as_slice() != unknown) {
+                why.push_str(&format!("; '{}' is, written as {}", real.join("."), nested_form(&real)));
+            }
+            return Err(why);
+        }
+        if at_path(before, &path) != at_path(after, &path) {
+            changed.push(path.join("."));
+        }
+    }
+    Ok(changed)
+}
+
 impl CoboltApp {
     // ── Forms (R56, R57) ────────────────────────────────────────────────────
 
@@ -183,8 +291,9 @@ impl CoboltApp {
         }
         let values = args.get("values").filter(|v| v.is_object()).ok_or("'values' is required: the settings to change, shaped as project_settings answers them")?;
         let proj = self.cobolt_project.as_ref().ok_or("no project is open in the IDE")?;
-        let mut v = serde_json::to_value(proj).map_err(|e| e.to_string())?;
-        let mut patch = values.clone();
+        let before = serde_json::to_value(proj).map_err(|e| e.to_string())?;
+        let mut v = before.clone();
+        let mut patch = expand_dotted(values, Some(&before));
         let mut secrets: Vec<(String, String)> = Vec::new();
         if let Some(map) = patch.as_object_mut() {
             for k in NOT_SETTINGS {
@@ -202,7 +311,11 @@ impl CoboltApp {
         merge(&mut v, &patch);
         let next: crate::project_model::CoboltProject =
             serde_json::from_value(v).map_err(|e| format!("those values do not fit Project Settings: {e}"))?;
-        let changed: Vec<String> = patch.as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default();
+        let after = serde_json::to_value(&next).map_err(|e| e.to_string())?;
+        let changed = patch_outcome(&before, &after, &patch, "Project Settings")?;
+        if changed.is_empty() && secrets.is_empty() {
+            return Ok(json!({ "changed": changed, "secrets": 0, "saved": false, "note": "every value given is already set" }));
+        }
         self.cobolt_project = Some(next);
         for (slot, key) in &secrets {
             if key.is_empty() {
@@ -253,7 +366,8 @@ impl CoboltApp {
             Some(i) => serde_json::to_value(&project.sql_connections[i]).map_err(|e| e.to_string())?,
             None => json!({ "name": name }),
         };
-        let mut fields = args.get("fields").cloned().unwrap_or_else(|| json!({}));
+        let before = v.clone();
+        let mut fields = expand_dotted(&args.get("fields").cloned().unwrap_or_else(|| json!({})), Some(&before));
         let user = fields.as_object_mut().and_then(|m| m.remove("user")).and_then(|u| u.as_str().map(str::to_owned));
         if let Some(m) = fields.as_object_mut() {
             m.remove("password");
@@ -262,6 +376,8 @@ impl CoboltApp {
         merge(&mut v, &fields);
         let def: cobolt_forms::connections::SqlConnection =
             serde_json::from_value(v).map_err(|e| format!("those fields do not make a SQL connection: {e}"))?;
+        let after = serde_json::to_value(&def).map_err(|e| e.to_string())?;
+        patch_outcome(&before, &after, &fields, "a SQL connection")?;
         if !["sqlite", "postgresql", "mysql"].contains(&def.backend.as_str()) {
             return Err(format!("'{}' is not an engine: sqlite, postgresql or mysql", def.backend));
         }
@@ -557,5 +673,54 @@ impl CoboltApp {
         std::fs::write(&abs, &formatted).map_err(|e| format!("{rel} cannot be written: {e}"))?;
         self.editor.reload_file(&abs);
         Ok(json!({ "path": rel, "changed": true }))
+    }
+}
+
+#[cfg(test)]
+mod settings_patch_tests {
+    use super::*;
+
+    fn settings() -> Value {
+        json!({ "project": { "name": "P" }, "web": { "preview_port": 28612, "backend_url": "ws://127.0.0.1:8444/ws" }, "env": { "a.b": "1" } })
+    }
+
+    /// What the model keeps of a merged patch: only the fields it has (serde drops the others).
+    fn through_model(v: &Value) -> Value {
+        let mut out = v.clone();
+        if let Some(web) = out.get_mut("web").and_then(Value::as_object_mut) {
+            web.retain(|k, _| k == "preview_port" || k == "backend_url");
+        }
+        if let Some(m) = out.as_object_mut() {
+            m.retain(|k, _| ["project", "web", "env"].contains(&k.as_str()));
+        }
+        out
+    }
+
+    fn apply(patch: Value) -> Result<Vec<String>, String> {
+        let before = settings();
+        let patch = expand_dotted(&patch, Some(&before));
+        let mut v = before.clone();
+        merge(&mut v, &patch);
+        patch_outcome(&before, &through_model(&v), &patch, "Project Settings")
+    }
+
+    /// The report: `{"web.preview_port": 28613}` answered `changed` and wrote nothing. A dotted key is now the path it
+    /// names; a field the model does not have is refused with where the field of that name is.
+    #[test]
+    fn a_dotted_key_is_a_path_and_an_unknown_field_is_refused_never_dropped() {
+        assert_eq!(apply(json!({ "web.preview_port": 28613 })), Ok(vec!["web.preview_port".to_owned()]));
+        assert_eq!(apply(json!({ "web": { "preview_port": 28613 } })), Ok(vec!["web.preview_port".to_owned()]));
+        let err = apply(json!({ "preview_port": 28613 })).unwrap_err();
+        assert!(err.contains("'preview_port' is not a field of Project Settings") && err.contains(r#"{"web":{"preview_port":…}}"#), "{err}");
+        let err = apply(json!({ "web": { "preview_prot": 1 } })).unwrap_err();
+        assert!(err.starts_with("'web.preview_prot' is not a field"), "{err}");
+        let err = apply(json!({ "nothing.here": 1 })).unwrap_err();
+        assert!(err.starts_with("'nothing' is not a field"), "{err}");
+        // Only what really changed is said; the value already set is not.
+        assert_eq!(apply(json!({ "web": { "preview_port": 28612, "backend_url": "ws://127.0.0.1:8445/ws" } })), Ok(vec!["web.backend_url".to_owned()]));
+        assert_eq!(apply(json!({ "web.preview_port": 28612 })), Ok(vec![]));
+        // A map entry whose name holds a dot stays that entry.
+        assert_eq!(apply(json!({ "env": { "a.b": "2" } })), Ok(vec!["env.a.b".to_owned()]));
+        println!("dotted key -> path; unknown and misspelled fields refused with the real place; unchanged values not listed");
     }
 }

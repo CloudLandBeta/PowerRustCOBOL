@@ -19751,11 +19751,41 @@ address five times.
 > served on the new port, the old one is released, and a running Backend is stopped and
 > started again so that it is told the new address.
 
-> **Caveat** — if another program already holds the port, the Run stops with a message that
-> names it, and nothing is started. The IDE never picks a different port in its place, since
-> that would change the address of the page between runs. Stop the other program, or choose
-> another port in the settings. Two projects whose names give the same default port cannot be
-> run at the same time; give one of them a port of its own.
+**A tab open on the old port follows the page.** When the page's port changes, in the
+settings or with **Change and run**, and a browser tab is still open on the page the IDE was
+serving, that tab is not left behind with *The Preview has stopped*. The IDE keeps serving
+the old page until the new one is ready, then tells the tab the new address, and the tab
+goes there with the form it was showing. No second tab is opened, and the Output says
+`The tab open on … goes to …`. A tab in the background may take up to a minute to notice,
+because the browser slows its timers, so the old port stays served for about 75 seconds
+after the move and is then released. A tab on a page the IDE no longer served, such as one
+left from before the IDE was restarted, has no one to tell it. It shows that the Preview has
+stopped, and the new page opens in a tab of its own. A Mobile project's page always opens
+in its own tab as well, because the IDE sets up its phone frame there.
+
+**A port another program holds.** Before **Run**, **Preview** or **Run ▸ Start Backend** starts
+anything, the IDE looks at the ports it needs: the page's and the Backend's. When another
+program already holds one (another application, a service installed on the machine), the
+run waits and the **Port in use** dialog says which port, what it is for, and proposes the
+next free one; you can type another, and the dialog says whether it is free.
+
+- **Change and run** saves the new port in the project's settings, as if you had typed it
+  there: the Backend's in `[server] listen` of `backend/backend.toml` and in a Backend address
+  of this machine (`ws://127.0.0.1:…`), which must name the same port; the page's as
+  `preview_port`. Then the run starts, and every later run uses the new port, so the address
+  of the page still stays the same from run to run.
+- **Keep and run** appears when the port is the one your Backend address names. What listens
+  there may be this project's Backend, started outside the IDE (from a terminal, under a
+  debugger): the page is built for that address and calls it.
+- **Cancel** starts nothing.
+
+A port the IDE itself holds for the run (the page it is already serving, the Backend it
+already runs) is not in the way: the run reuses it. While Project Settings has changes you
+have not saved, **Change and run** waits for you to save or cancel them, so the two do not mix.
+
+> **Caveat** — the IDE never picks a different port on its own: it asks, and a port changes
+> only when you say so. Two projects whose names give the same default port cannot be run at
+> the same time; the dialog offers the second one a port of its own.
 
 **What the Output says while the page starts.** The Backend and the frontend are two things
 that start one after the other, and the Output names each. First the Backend's own lines (where

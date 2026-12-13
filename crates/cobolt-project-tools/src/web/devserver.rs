@@ -81,6 +81,9 @@ pub const WATCH_INTERVAL: Duration = Duration::from_millis(150);
 /// The longest `GET /__prc/version?since=…&wait=…` is held: a larger `wait` is cut to this. The page asks for 25 s,
 /// which every browser and every proxy on this machine's loopback holds without giving up.
 pub const LONG_POLL_MAX: Duration = Duration::from_secs(30);
+/// How long after its last poll a page counts as open: longer than a long poll, and than the minute a browser may wait
+/// before it runs the timer of a tab in the background.
+pub const PAGE_OPEN_WINDOW: Duration = Duration::from_secs(70);
 
 /// How a server is started.
 #[derive(Debug, Clone)]
@@ -160,6 +163,14 @@ struct State {
     dev_backend: Mutex<Option<DevBackend>>,
     /// The size `/__prc/phone` frames the application at; `None`: no such page.
     phone: Mutex<Option<PhoneFrame>>,
+    /// The address the page has moved to (the project's page port was changed): `/__prc/version` names it, and the
+    /// page goes there.
+    moved_to: Mutex<Option<String>>,
+    /// The requests for `/__prc/version` being held right now.
+    held: AtomicU64,
+    /// When the last request for `/__prc/version` arrived or was answered: a page is open on this server while it
+    /// polls (a browser may slow the timers of a tab in the background to one a minute).
+    last_poll: Mutex<Option<Instant>>,
 }
 
 impl State {
@@ -170,6 +181,13 @@ impl State {
             *rev += 1;
         }
         self.rev_changed.notify_all();
+    }
+
+    /// A page asked `/__prc/version`, or is being answered.
+    fn saw_poll(&self) {
+        if let Ok(mut t) = self.last_poll.lock() {
+            *t = Some(Instant::now());
+        }
     }
 
     /// Count one change of the bundle, for the page to see.
@@ -204,6 +222,12 @@ impl State {
     /// poll, the revision the answer is for (read before the rest, so what follows is at least that new).
     fn version_body(&self, rev: Option<u64>) -> String {
         let version = self.version.load(Ordering::SeqCst);
+        if let Some(moved) = self.moved_to.lock().ok().and_then(|m| m.clone()) {
+            return match rev {
+                Some(rev) => serde_json::json!({ "version": version, "moved": moved, "rev": rev }).to_string(),
+                None => serde_json::json!({ "version": version, "moved": moved }).to_string(),
+            };
+        }
         let errors = self.build_errors.lock().map(|e| e.clone()).unwrap_or_default();
         match (rev, errors.is_empty()) {
             (None, true) => format!("{{\"version\":{version}}}"),
@@ -534,6 +558,29 @@ impl ServerHandle {
         format!("{}{}", self.url().trim_end_matches('/'), PHONE_PATH)
     }
 
+    /// The page is now served at `url`, a loopback `http://` address (the project's page port was changed): every
+    /// page open on this server is told at its next poll — a held one at once — and goes there, keeping its path and
+    /// the form in its address. Answers whether a page is open on this server, so the caller need not open another
+    /// tab. Another address is refused (`false`, nothing told).
+    pub fn announce_move(&self, url: &str) -> bool {
+        let lower = url.to_ascii_lowercase();
+        if !["http://127.0.0.1:", "http://localhost:", "http://[::1]:"].iter().any(|p| lower.starts_with(p)) {
+            return false;
+        }
+        let open = self.page_open();
+        if let Ok(mut m) = self.state.moved_to.lock() {
+            *m = Some(url.to_owned());
+        }
+        self.state.bump();
+        open
+    }
+
+    /// Is a page open on this server: a poll held now, or one within [`PAGE_OPEN_WINDOW`].
+    pub fn page_open(&self) -> bool {
+        self.state.held.load(Ordering::SeqCst) > 0
+            || self.state.last_poll.lock().ok().and_then(|t| *t).is_some_and(|t| t.elapsed() <= PAGE_OPEN_WINDOW)
+    }
+
     /// The texts the page shows, in the developer's language.
     pub fn set_page_strings(&self, strings: PageStrings) {
         if let Ok(mut s) = self.state.page_strings.lock() {
@@ -593,6 +640,9 @@ pub fn start(dir: &Path, options: &ServeOptions) -> Result<ServerHandle, ServeEr
         page_strings: Mutex::new(PageStrings::default()),
         dev_backend: Mutex::new(None),
         phone: Mutex::new(None),
+        moved_to: Mutex::new(None),
+        held: AtomicU64::new(0),
+        last_poll: Mutex::new(None),
     });
     let mut threads = Vec::new();
     {
@@ -1036,8 +1086,12 @@ return fetch(host.getAttribute('data-pr-config')||'config.json',{cache:'no-store
 .then(function(c){var t0=performance.now();return Promise.resolve(app.update(c)).then(function(a){
 send({event:'updated',how:String(a),ms:Math.round((performance.now()-t0)*10)/10});return a;});});});}
 function reload(){flush();location.reload();}
+function moved(to){flush();var w=window;try{if(window.top&&window.top.location.origin===location.origin){w=window.top;}}catch(x){}
+var u=new URL(to);if(!/^http:$/.test(u.protocol)||!/^(127\.0\.0\.1|localhost|\[::1\])$/.test(u.hostname)){return;}
+u.pathname=w.location.pathname;u.search=w.location.search;u.hash=w.location.hash;w.location.replace(u.href);}
 function poll(){var t0=Date.now(),asked=rev;
-fetch('/__prc/version?since='+rev+'&wait=25000',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){fails=0;hideBanner();showErrors(j.errors);
+fetch('/__prc/version?since='+rev+'&wait=25000',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){fails=0;hideBanner();
+if(typeof j.moved==='string'){moved(j.moved);return;}showErrors(j.errors);
 rev=typeof j.rev==='number'?j.rev:0;pause=Date.now()-t0<100&&rev===asked?150:0;
 if(v===null){v=j.version;return;}if(j.version===v){return;}v=j.version;
 return inPlace().then(function(a){if(a==='reload'||a==='unmounted'){reload();}},reload);},
@@ -1109,7 +1163,11 @@ fn handle(mut stream: TcpStream, state: &State) -> std::io::Result<()> {
             }
         };
         // A long poll is held here, on this request's own thread, until the page has something to hear of.
+        state.saw_poll();
+        state.held.fetch_add(1, Ordering::SeqCst);
         let rev = query.map(|(since, wait)| state.hold_for_change(since, wait));
+        state.held.fetch_sub(1, Ordering::SeqCst);
+        state.saw_poll();
         let body = state.version_body(rev);
         respond(&mut stream, 200, "OK", "application/json; charset=utf-8", &[], body.as_bytes(), head_only, state)?;
         return finish(stream, state);
@@ -1512,6 +1570,35 @@ mod tests {
 
     /// Live reload: the script is added to `index.html` as it is sent (the file
     /// is untouched), and the change count moves when a file changes.
+    #[test]
+    fn a_moved_page_is_told_its_new_address_and_a_held_poll_wakes_for_it() {
+        let (outer, root) = bundle("moved");
+        let server = start(&root, &ServeOptions::default()).unwrap();
+        let p = server.port();
+        assert!(!server.page_open(), "no page has polled yet");
+        let (first, _) = ask(p, 0, 0);
+        let rev = first["rev"].as_u64().unwrap();
+        let held = long_poll(p, rev, 25_000);
+        let t = Instant::now();
+        while server.state.held.load(Ordering::SeqCst) == 0 {
+            assert!(t.elapsed() < Duration::from_secs(5), "the poll was never held");
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!server.announce_move("https://example.com/"), "only a loopback http address is announced");
+        assert!(server.announce_move("http://127.0.0.1:40001/"), "a page is open: its poll is held");
+        let (answer, when) = held.join().unwrap();
+        assert_eq!(answer["moved"].as_str(), Some("http://127.0.0.1:40001/"), "{answer}");
+        let woke = when.duration_since(t);
+        assert!(woke < Duration::from_secs(5), "the held poll woke at once, not at its 25 s: {woke:?}");
+        let (later, _) = ask(p, 0, 0);
+        assert_eq!(later["moved"].as_str(), Some("http://127.0.0.1:40001/"), "a page that polls later is told too");
+        let script = String::from_utf8_lossy(&get(p, RELOAD_SCRIPT_PATH).body).into_owned();
+        assert!(script.contains("j.moved") && script.contains("location.replace"), "the page goes where it is told");
+        println!("devserver: a held poll answered with the new address in {woke:?}; a non-loopback address refused");
+        drop(server);
+        let _ = std::fs::remove_dir_all(&outer);
+    }
+
     #[test]
     fn live_reload_adds_its_script_and_counts_changes() {
         let (outer, root) = bundle("reload");

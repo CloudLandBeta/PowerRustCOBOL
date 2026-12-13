@@ -57,6 +57,7 @@ pub mod new_project;
 pub mod run_progress;
 pub mod objects_list;
 pub mod output;
+pub mod port_conflict;
 pub mod project;
 pub mod prompt_review;
 pub mod properties;

@@ -1,6 +1,19 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.179 — 2026-12-13
+
+**A port another program holds is asked about before a run, a tab open on the old port follows the page, `set_project_settings` no longer claims changes it never made, and Add Data Source stays inside the screen.**
+- **Port in use (operator, 2026-12-13):** before Run, Preview or Start Backend starts anything, the IDE looks at the page's port and the Backend's. When another program holds one, the new *Port in use* dialog names the port and what it is for, and proposes the next free one, which can be typed over (it says whether it is free). **Change and run** saves the port in the project's settings (`[server] listen` and a loopback Backend address together, or `preview_port`) and runs; **Keep and run** is offered for the port the Backend address names, for a Backend started outside the IDE; **Cancel** starts nothing. A port the IDE already holds for the run is not in the way. It waits while Project Settings has unsaved changes. An agent's run answers that the developer is being asked.
+- **A tab follows the page (operator, 2026-12-13):** when the page's port changes and a tab is open on the page the IDE was serving, the old server is kept, tells the tab the new address once the new page is ready, and the tab goes there with the form it showed; no second tab is opened, and the Output says so. The old port is released about 75 s later, so a tab in the background has time to notice. Only a loopback `http://` address is ever announced, and the page goes only to one.
+- **`set_project_settings` and `set_sql_connection`:** a dotted key (`"web.preview_port"`) is a path; a field the settings do not have is refused, nothing is written, and the error names where such a field is (before, it was dropped and the answer still listed it as changed). `changed` lists only the fields whose value changed; a value already set answers `changed: []` and saves nothing. The tool's description says how a nested field is written.
+- **Add Data Source (operator, 2026-12-13):** a table of many columns grew the window past the screen, frame after frame. The window is now laid out in fixed parts (sources at the top; the first rows and the buttons at the bottom) and the columns take what is left and scroll both ways. Every tool box that can be resized is kept inside the IDE's window, when it opens and when it is dragged; only the developer changes its size.
+- **Texts:** the dialog's texts and the tab's Output line in the six languages.
+- **Docs:** Developer's Guide §23.8, *A port another program holds* and *A tab open on the old port follows the page*.
+- **Checked:** the IDE binary (2,147 passed; the one failure, `every_document_ships_in_every_language`, fails without these changes too), with new tests `a_tab_open_on_the_old_page_port_follows_the_page_to_the_new_one`, `a_dotted_key_is_a_path_and_an_unknown_field_is_refused_never_dropped`, `many_columns_scroll_and_the_window_keeps_its_size_inside_the_screen` (80 columns on a 700 px screen: 608 px over 40 frames), and the port dialog's; `cobolt-project-tools` devserver (25 passed, new `a_moved_page_is_told_its_new_address_and_a_held_poll_wakes_for_it`). In the running IDE: Change and run past a port held by another program; a browser tab moved from 28612 to 28613 with its form and three connections, no new tab, and 28612 released after the wait; `set_project_settings` refusing `preview_port`, writing `web.preview_port`, and answering `changed: []` for the same value again.
+- **Not checked:** Add Data Source in the running IDE (the window could not be opened from the agent tools); Linux and Windows.
+
+
 ## 2.1.178 — 2026-12-13
 
 **The Viewer's properties pick the insight to show and the page it opens at (spec 117, T49).**

@@ -281,152 +281,160 @@ impl DataSourceWizard {
         asked
     }
 
-    /// The window's body: what [`DataSourceWizard::show`] draws, and what the tests draw.
+    /// The window's body: what [`DataSourceWizard::show`] draws, and what the tests draw. It fills the box it is
+    /// given and never asks for more: the header, the first rows and the buttons are panels of their own, and the
+    /// columns take what is left, scrolling. An estimated height for them grew the window past the screen (the
+    /// resize box keeps the largest content it has seen, and an estimate a few pixels short grows it every frame).
     pub fn body(&mut self, ui: &mut egui::Ui, tr: &Tr) -> WizardRequest {
         let mut asked = WizardRequest::None;
         let dim = crate::theme::active().text_dim;
         let warn = crate::theme::active().warn;
         let busy = self.busy();
 
-        // 1. The kind.
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(tr.dsw_kind).strong());
-            for (kind, label) in [(SourceKind::Sql, tr.ins_kind_sql), (SourceKind::Indexed, tr.ins_kind_indexed), (SourceKind::Csv, tr.ins_kind_csv)] {
-                if ui.add_enabled(!busy, egui::RadioButton::new(self.kind == kind, label)).clicked() && self.kind != kind {
-                    self.kind = kind;
-                    self.clear_found();
-                }
+        // The buttons, and what stops Add, at the foot.
+        egui::Panel::bottom(ui.id().with("dsw_footer")).resizable(false).show_separator_line(false).frame(egui::Frame::NONE).show(ui, |ui| {
+            for p in &self.problems {
+                ui.label(egui::RichText::new(format!("• {p}")).color(warn).small());
             }
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                let ready = !self.picks.is_empty() && !busy;
+                if btn(ui, ready, tr.dsw_test).clicked() {
+                    self.test();
+                }
+                if btn(ui, ready, tr.dsw_add).clicked() {
+                    if let Some(ds) = self.add() {
+                        asked = WizardRequest::Add(Box::new(ds));
+                    }
+                }
+                if btn(ui, true, tr.ins_btn_cancel).clicked() {
+                    asked = WizardRequest::Close;
+                }
+            });
         });
-        ui.add_space(4.0);
 
-        // 2. Where the rows come from.
-        match self.kind {
-            SourceKind::Sql => {
-                if self.connections.is_empty() {
-                    ui.label(egui::RichText::new(tr.dsw_no_connections).color(dim));
-                } else {
-                    ui.horizontal(|ui| {
-                        ui.label(tr.dsw_connection);
-                        let before = self.connection.clone();
-                        egui::ComboBox::from_id_salt("dsw_connection").selected_text(&self.connection).show_ui(ui, |ui| {
-                            for c in self.connections.clone() {
-                                ui.selectable_value(&mut self.connection, c.clone(), c);
-                            }
-                        });
-                        if before != self.connection {
-                            self.tables.clear();
-                            self.table.clear();
-                            self.clear_found();
-                        }
-                        if btn(ui, !busy, tr.dsw_connect).clicked() {
-                            self.connect();
-                        }
-                    });
-                    if !self.tables.is_empty() {
+        // Where the rows come from, and the source's names.
+        egui::Panel::top(ui.id().with("dsw_header")).resizable(false).show_separator_line(false).frame(egui::Frame::NONE).show(ui, |ui| {
+            // 1. The kind.
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(tr.dsw_kind).strong());
+                for (kind, label) in [(SourceKind::Sql, tr.ins_kind_sql), (SourceKind::Indexed, tr.ins_kind_indexed), (SourceKind::Csv, tr.ins_kind_csv)] {
+                    if ui.add_enabled(!busy, egui::RadioButton::new(self.kind == kind, label)).clicked() && self.kind != kind {
+                        self.kind = kind;
+                        self.clear_found();
+                    }
+                }
+            });
+            ui.add_space(4.0);
+
+            // 2. Where the rows come from.
+            match self.kind {
+                SourceKind::Sql => {
+                    if self.connections.is_empty() {
+                        ui.label(egui::RichText::new(tr.dsw_no_connections).color(dim));
+                    } else {
                         ui.horizontal(|ui| {
-                            ui.label(tr.dsw_table);
-                            let before = self.table.clone();
-                            egui::ComboBox::from_id_salt("dsw_table").selected_text(&self.table).show_ui(ui, |ui| {
-                                for t in self.tables.clone() {
-                                    ui.selectable_value(&mut self.table, t.clone(), t);
+                            ui.label(tr.dsw_connection);
+                            let before = self.connection.clone();
+                            egui::ComboBox::from_id_salt("dsw_connection").selected_text(&self.connection).show_ui(ui, |ui| {
+                                for c in self.connections.clone() {
+                                    ui.selectable_value(&mut self.connection, c.clone(), c);
                                 }
                             });
-                            if before != self.table && !busy {
+                            if before != self.connection {
+                                self.tables.clear();
+                                self.table.clear();
+                                self.clear_found();
+                            }
+                            if btn(ui, !busy, tr.dsw_connect).clicked() {
+                                self.connect();
+                            }
+                        });
+                        if !self.tables.is_empty() {
+                            ui.horizontal(|ui| {
+                                ui.label(tr.dsw_table);
+                                let before = self.table.clone();
+                                egui::ComboBox::from_id_salt("dsw_table").selected_text(&self.table).show_ui(ui, |ui| {
+                                    for t in self.tables.clone() {
+                                        ui.selectable_value(&mut self.table, t.clone(), t);
+                                    }
+                                });
+                                if before != self.table && !busy {
+                                    self.read_columns();
+                                }
+                            });
+                        }
+                    }
+                }
+                SourceKind::Indexed => {
+                    if self.cidx_files.is_empty() {
+                        ui.label(egui::RichText::new(tr.dsw_no_cidx).color(dim));
+                    } else {
+                        ui.horizontal(|ui| {
+                            ui.label(tr.dsw_cidx);
+                            let before = self.cidx.clone();
+                            egui::ComboBox::from_id_salt("dsw_cidx").selected_text(&self.cidx).show_ui(ui, |ui| {
+                                for f in self.cidx_files.clone() {
+                                    ui.selectable_value(&mut self.cidx, f.clone(), f);
+                                }
+                            });
+                            if before != self.cidx && !busy {
+                                self.read_columns();
+                            }
+                        });
+                    }
+                }
+                SourceKind::Csv => {
+                    if self.csv_files.is_empty() {
+                        ui.label(egui::RichText::new(tr.dsw_no_csv).color(dim));
+                    } else {
+                        ui.horizontal(|ui| {
+                            ui.label(tr.dsw_csv);
+                            let before = (self.csv.clone(), self.delimiter, self.header);
+                            egui::ComboBox::from_id_salt("dsw_csv").selected_text(&self.csv).show_ui(ui, |ui| {
+                                for f in self.csv_files.clone() {
+                                    ui.selectable_value(&mut self.csv, f.clone(), f);
+                                }
+                            });
+                            ui.label(tr.dsw_delimiter);
+                            egui::ComboBox::from_id_salt("dsw_delimiter").width(60.0).selected_text(delimiter_text(self.delimiter)).show_ui(ui, |ui| {
+                                for d in [',', ';', '\t', '|'] {
+                                    ui.selectable_value(&mut self.delimiter, d, delimiter_text(d));
+                                }
+                            });
+                            ui.checkbox(&mut self.header, tr.dsw_header);
+                            if before != (self.csv.clone(), self.delimiter, self.header) && !self.csv.is_empty() && !busy {
                                 self.read_columns();
                             }
                         });
                     }
                 }
             }
-            SourceKind::Indexed => {
-                if self.cidx_files.is_empty() {
-                    ui.label(egui::RichText::new(tr.dsw_no_cidx).color(dim));
-                } else {
-                    ui.horizontal(|ui| {
-                        ui.label(tr.dsw_cidx);
-                        let before = self.cidx.clone();
-                        egui::ComboBox::from_id_salt("dsw_cidx").selected_text(&self.cidx).show_ui(ui, |ui| {
-                            for f in self.cidx_files.clone() {
-                                ui.selectable_value(&mut self.cidx, f.clone(), f);
-                            }
-                        });
-                        if before != self.cidx && !busy {
-                            self.read_columns();
-                        }
-                    });
-                }
-            }
-            SourceKind::Csv => {
-                if self.csv_files.is_empty() {
-                    ui.label(egui::RichText::new(tr.dsw_no_csv).color(dim));
-                } else {
-                    ui.horizontal(|ui| {
-                        ui.label(tr.dsw_csv);
-                        let before = (self.csv.clone(), self.delimiter, self.header);
-                        egui::ComboBox::from_id_salt("dsw_csv").selected_text(&self.csv).show_ui(ui, |ui| {
-                            for f in self.csv_files.clone() {
-                                ui.selectable_value(&mut self.csv, f.clone(), f);
-                            }
-                        });
-                        ui.label(tr.dsw_delimiter);
-                        egui::ComboBox::from_id_salt("dsw_delimiter").width(60.0).selected_text(delimiter_text(self.delimiter)).show_ui(ui, |ui| {
-                            for d in [',', ';', '\t', '|'] {
-                                ui.selectable_value(&mut self.delimiter, d, delimiter_text(d));
-                            }
-                        });
-                        ui.checkbox(&mut self.header, tr.dsw_header);
-                        if before != (self.csv.clone(), self.delimiter, self.header) && !self.csv.is_empty() && !busy {
-                            self.read_columns();
-                        }
-                    });
-                }
-            }
-        }
-        if busy {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.label(egui::RichText::new(tr.dsw_reading).color(dim));
-            });
-        }
-        if let Some(e) = &self.error {
-            ui.label(egui::RichText::new(e.as_str()).color(warn));
-        }
-
-        // 3. The columns, the names, and the first rows.
-        if !self.picks.is_empty() {
-            ui.separator();
-            egui::Grid::new("dsw_names").num_columns(4).spacing([8.0, 4.0]).show(ui, |ui| {
-                ui.label(tr.dsw_name);
-                ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(200.0));
-                ui.label(tr.dsw_logical);
-                ui.add(egui::TextEdit::singleline(&mut self.logical).desired_width(160.0));
-                ui.end_row();
-            });
-            ui.add_space(4.0);
-            let preview_h = if self.preview.is_some() { 170.0 } else { 0.0 };
-            let cols_h = (ui.available_height() - preview_h - 70.0).max(90.0);
-            egui::ScrollArea::vertical().id_salt("dsw_columns").max_height(cols_h).show(ui, |ui| {
-                egui::Grid::new("dsw_columns_grid").num_columns(6).striped(true).spacing([10.0, 4.0]).show(ui, |ui| {
-                    for h in [tr.dsw_col_use, tr.dsw_col_name, tr.dsw_col_from, tr.dsw_col_type, tr.dsw_col_key, tr.dsw_col_hidden] {
-                        ui.label(egui::RichText::new(h).small().color(dim));
-                    }
-                    ui.end_row();
-                    for (i, p) in self.picks.iter_mut().enumerate() {
-                        ui.checkbox(&mut p.include, "");
-                        ui.add_enabled(p.include, egui::TextEdit::singleline(&mut p.found.name).desired_width(140.0));
-                        ui.label(egui::RichText::new(if p.found.from.is_empty() { format!("#{}", i + 1) } else { p.found.from.clone() }).small().color(dim));
-                        egui::ComboBox::from_id_salt(("dsw_type", i)).width(90.0).selected_text(type_text(tr, p.found.kind)).show_ui(ui, |ui| {
-                            for t in [ColumnType::Text, ColumnType::Integer, ColumnType::Decimal, ColumnType::Date, ColumnType::Boolean] {
-                                ui.selectable_value(&mut p.found.kind, t, type_text(tr, t));
-                            }
-                        });
-                        ui.add_enabled(p.include, egui::Checkbox::without_text(&mut p.key));
-                        ui.add_enabled(p.include, egui::Checkbox::without_text(&mut p.hidden));
-                        ui.end_row();
-                    }
+            if busy {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(egui::RichText::new(tr.dsw_reading).color(dim));
                 });
-            });
+            }
+            if let Some(e) = &self.error {
+                ui.label(egui::RichText::new(e.as_str()).color(warn));
+            }
+
+            if !self.picks.is_empty() {
+                ui.separator();
+                egui::Grid::new("dsw_names").num_columns(4).spacing([8.0, 4.0]).show(ui, |ui| {
+                    ui.label(tr.dsw_name);
+                    ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(200.0));
+                    ui.label(tr.dsw_logical);
+                    ui.add(egui::TextEdit::singleline(&mut self.logical).desired_width(160.0));
+                    ui.end_row();
+                });
+                ui.add_space(4.0);
+            }
+        });
+
+        // The first rows, above the buttons.
+        egui::Panel::bottom(ui.id().with("dsw_preview_panel")).resizable(false).show_separator_line(false).frame(egui::Frame::NONE).show(ui, |ui| {
             if let Some(pv) = &self.preview {
                 ui.separator();
                 ui.label(egui::RichText::new(tr.dsw_preview.replacen("{}", &pv.rows.len().to_string(), 1)).small().color(dim));
@@ -445,23 +453,32 @@ impl DataSourceWizard {
                     });
                 });
             }
-        }
-        for p in &self.problems {
-            ui.label(egui::RichText::new(format!("• {p}")).color(warn).small());
-        }
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            let ready = !self.picks.is_empty() && !busy;
-            if btn(ui, ready, tr.dsw_test).clicked() {
-                self.test();
-            }
-            if btn(ui, ready, tr.dsw_add).clicked() {
-                if let Some(ds) = self.add() {
-                    asked = WizardRequest::Add(Box::new(ds));
-                }
-            }
-            if btn(ui, true, tr.ins_btn_cancel).clicked() {
-                asked = WizardRequest::Close;
+        });
+
+        // The columns: the rest of the window, scrolling however many there are.
+        egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
+            if !self.picks.is_empty() {
+                egui::ScrollArea::both().id_salt("dsw_columns").auto_shrink([false, false]).show(ui, |ui| {
+                    egui::Grid::new("dsw_columns_grid").num_columns(6).striped(true).spacing([10.0, 4.0]).show(ui, |ui| {
+                        for h in [tr.dsw_col_use, tr.dsw_col_name, tr.dsw_col_from, tr.dsw_col_type, tr.dsw_col_key, tr.dsw_col_hidden] {
+                            ui.label(egui::RichText::new(h).small().color(dim));
+                        }
+                        ui.end_row();
+                        for (i, p) in self.picks.iter_mut().enumerate() {
+                            ui.checkbox(&mut p.include, "");
+                            ui.add_enabled(p.include, egui::TextEdit::singleline(&mut p.found.name).desired_width(140.0));
+                            ui.label(egui::RichText::new(if p.found.from.is_empty() { format!("#{}", i + 1) } else { p.found.from.clone() }).small().color(dim));
+                            egui::ComboBox::from_id_salt(("dsw_type", i)).width(90.0).selected_text(type_text(tr, p.found.kind)).show_ui(ui, |ui| {
+                                for t in [ColumnType::Text, ColumnType::Integer, ColumnType::Decimal, ColumnType::Date, ColumnType::Boolean] {
+                                    ui.selectable_value(&mut p.found.kind, t, type_text(tr, t));
+                                }
+                            });
+                            ui.add_enabled(p.include, egui::Checkbox::without_text(&mut p.key));
+                            ui.add_enabled(p.include, egui::Checkbox::without_text(&mut p.hidden));
+                            ui.end_row();
+                        }
+                    });
+                });
             }
         });
         asked
@@ -543,6 +560,9 @@ mod tests {
             .textures_delta
             .clear();
         };
+        // Two frames first: the window's panels take their sizes from the frame before, so a button settles on the
+        // second.
+        frame(w, vec![], &mut asked);
         frame(w, vec![], &mut asked);
         let rect: egui::Rect = ctx.data(|m| m.get_temp(egui::Id::new(("dsw_btn", text.to_string())))).unwrap_or_else(|| panic!("no button {text}"));
         let p = rect.center();
@@ -550,6 +570,47 @@ mod tests {
         frame(w, vec![egui::Event::PointerMoved(p), b(true)], &mut asked);
         frame(w, vec![b(false)], &mut asked);
         asked
+    }
+
+    /// The report: a table of many columns grew the window past the screen, frame after frame. However many columns a
+    /// source has, the window keeps its size, inside the IDE's window, and the columns scroll.
+    #[test]
+    fn many_columns_scroll_and_the_window_keeps_its_size_inside_the_screen() {
+        let dir = std::env::temp_dir().join(format!("prc-117-wide-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        copy(Path::new(EXAMPLE), &dir);
+        let root = ProjectRoot::open(&dir).unwrap();
+        let mut w = DataSourceWizard::new(root, vec!["LEDGER".into()], Credentials::new(), Vec::new());
+        let tr = crate::i18n::Language::English.tr();
+        assert_eq!(click(&mut w, tr.dsw_connect), WizardRequest::None);
+        wait(&mut w);
+        wait(&mut w);
+        let one = w.picks.first().cloned().expect("the table's columns");
+        w.picks = (0..80)
+            .map(|i| {
+                let mut p = one.clone();
+                p.found.name = format!("COLUMN-{i}");
+                p
+            })
+            .collect();
+        let ctx = egui::Context::default();
+        let screen = egui::vec2(1000.0, 700.0);
+        let id = egui::Id::new("insight_datasource_wizard");
+        let mut heights = Vec::new();
+        for _ in 0..40 {
+            let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, screen)), ..Default::default() };
+            ctx.run_ui(input, |ui| {
+                let _ = w.show(ui.ctx(), &tr);
+            })
+            .textures_delta
+            .clear();
+            heights.push(ctx.memory(|m| m.area_rect(id)).expect("the window was drawn").height());
+        }
+        let last = *heights.last().unwrap();
+        assert!(last <= screen.y, "the window is {last} high on a screen {} high: {heights:?}", screen.y);
+        assert!(heights[10..].iter().all(|h| (h - last).abs() < 0.5), "the window keeps its size: {heights:?}");
+        println!("80 columns: the window stays {last:.0} px high on a {:.0} px screen over 40 frames", screen.y);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// T29: each kind through the wizard, as a person would: connect and pick, read, rename, Add.

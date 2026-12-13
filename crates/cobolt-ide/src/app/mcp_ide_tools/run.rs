@@ -100,6 +100,9 @@ impl CoboltApp {
         if !self.backend_run.as_ref().is_some_and(|r| r.is_running()) {
             self.start_backend();
         }
+        if self.port_dialog.is_some() {
+            return Err(PORT_ASKED.to_owned());
+        }
         Ok(self.mcp_backend_status())
     }
 
@@ -150,6 +153,9 @@ impl CoboltApp {
         self.start_web(WebIntent::Show);
         if self.browser_confirm.is_some() {
             return Err(Some("the IDE is asking the developer to confirm the browser it opens the page in; ask them to answer it".to_owned()));
+        }
+        if self.port_dialog.is_some() {
+            return Err(Some(PORT_ASKED.to_owned()));
         }
         Ok(Wait::WebUrl)
     }
@@ -451,3 +457,6 @@ mod studio_target_tests {
         assert!(bad.contains("true or false"), "{bad}");
     }
 }
+
+/// A run that waits for the developer to choose a free port (operator, 2026-12-13).
+const PORT_ASKED: &str = "a port the run needs is used by another program; the IDE is asking the developer to choose another, then it runs. Ask them to answer it";

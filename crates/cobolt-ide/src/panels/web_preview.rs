@@ -130,6 +130,9 @@ pub enum Note {
     PageUpdated { how: String, ms: f64 },
     /// The Preview was stopped; an open tab says so at its next polls.
     PreviewStopped,
+    /// The project's page moved to another port: the tab open on the old address goes to the new one, and no other
+    /// tab is opened.
+    TabFollows { from: String, to: String },
     /// The developer cancelled the Run under way, in the progress window.
     RunCancelled,
     /// The served `config.json` carries the development token of the Backend
@@ -390,6 +393,7 @@ impl Note {
                 }]
             }
             Note::PreviewStopped => vec![tr.pk_prev_stopped.to_owned()],
+            Note::TabFollows { from, to } => vec![fill(tr.pk_prev_tab_follows, &[from, to])],
             Note::RunCancelled => vec![tr.pk_prev_cancelled.to_owned()],
             Note::TokenUnused { url } => vec![tr.pk_prev_token_unused.replacen("{}", url, 1)],
             Note::NotTheDevice { platform, install, width, height } => vec![
@@ -719,7 +723,14 @@ pub struct WebPreview {
     /// The Backend inspector (operator, 2026-11-08): when set, the page calls the Backend through its proxy.
     inspector: Option<Arc<Inspector>>,
     proxy: Option<Proxy>,
+    /// The server of the page this Preview replaced when the project's page port changed: kept serving until the new
+    /// page is, then it sends the tabs open on it there, and goes [`MOVE_GRACE`] later (the deadline, `None` until then).
+    moving: Option<(ServerHandle, Option<Instant>)>,
 }
+
+/// How long the old server of a moved page stays to send its tabs on: a tab in the background may poll only once a
+/// minute.
+const MOVE_GRACE: Duration = Duration::from_secs(75);
 
 impl WebPreview {
     /// The Backend inspector the page's calls go through (set once by the IDE).
@@ -870,7 +881,7 @@ impl WebPreview {
         if self.reuse(&launch, intent) {
             return true;
         }
-        let served = self.begin(intent);
+        let served = self.begin(&launch, intent);
         self.begin_progress(&launch, intent, false);
         if !self.claim_page_port(&launch, intent, served) {
             return true;
@@ -923,13 +934,23 @@ impl WebPreview {
         true
     }
 
-    /// A start that shows the page is a new Preview: the old one goes. Answers whether a server was serving, which this
-    /// start has just stopped.
-    fn begin(&mut self, intent: Intent) -> bool {
+    /// A start that shows the page is a new Preview: the old one goes. Answers whether a server was serving on the
+    /// port this start claims, which it has just stopped. The old page of the same project on another port (its port
+    /// was changed) keeps being served until the new one is, so that the tabs open on it can be sent there.
+    fn begin(&mut self, launch: &Launch, intent: Intent) -> bool {
         let mut stopped = false;
         if intent != Intent::Build {
+            // An older move is over; a server that holds the port this start claims is handed over like the last one.
+            if let Some((old, _)) = self.moving.take() {
+                stopped = old.port() == launch.page_port;
+            }
+            let same = self.launch.as_ref().is_some_and(|l| l.manifest == launch.manifest);
             // A Preview of another project is replaced, not stacked.
-            stopped = self.live.take().is_some();
+            match self.live.take() {
+                Some(old) if same && old.server.port() != launch.page_port => self.moving = Some((old.server, None)),
+                Some(_) => stopped = true,
+                None => {}
+            }
             self.notes.clear();
             self.opened = None;
             self.backend_for = None;
@@ -980,7 +1001,7 @@ impl WebPreview {
         }
         let manifest_url = WebBuildRequest::from_manifest(&launch.manifest).map(|r| r.web.backend_url).unwrap_or_default();
         launch.backend_url = None;
-        let served = self.begin(intent);
+        let served = self.begin(&launch, intent);
         self.begin_progress(&launch, intent, true);
         // The page's port is the project's, the same on every run, claimed before the Backend starts so that it is
         // told the page's origin and accepts that one and no other.
@@ -1185,7 +1206,7 @@ impl WebPreview {
     /// running finishes on its thread and its result is dropped. A browser tab
     /// left open says, at its next polls, that the Preview has stopped.
     pub fn stop(&mut self) {
-        if self.live.take().is_some() {
+        if self.live.take().is_some() | self.moving.take().is_some() {
             self.say(Note::PreviewStopped);
         }
         // A build cannot be interrupted inside a step: it is told to stop at the next one, and until it ends nothing
@@ -1221,6 +1242,7 @@ impl WebPreview {
             self.say(Note::BackendTimeout { secs: BACKEND_WAIT.as_secs() });
         }
         self.poll_winding_down();
+        self.poll_moving(now);
         self.poll_job();
         self.poll_events();
         self.poll_device();
@@ -1360,6 +1382,19 @@ impl WebPreview {
         }
     }
 
+    /// The old server of a moved page goes at its deadline, or at once when the start that replaced it serves nothing
+    /// (it failed, or was refused before building).
+    fn poll_moving(&mut self, now: Instant) {
+        let gone = match &self.moving {
+            Some((_, Some(deadline))) => now >= *deadline,
+            Some((_, None)) => self.live.is_none() && !self.building() && self.backend_wait.is_none(),
+            None => false,
+        };
+        if gone {
+            self.moving = None;
+        }
+    }
+
     fn serve(&mut self, bundle: &Path, isolation: Isolation) {
         let Some(launch) = self.launch.clone() else { return };
         if !bundle.join("index.html").is_file() {
@@ -1381,9 +1416,26 @@ impl WebPreview {
         if launch.has_backend && !self.notes.iter().any(|n| matches!(n, Note::BackendReady { .. } | Note::BackendTaken { .. } | Note::BackendRemote { .. })) {
             self.say(Note::BackendOff);
         }
+        // The tabs open on the page this one replaced are sent here; one that goes is the tab of this run (a Mobile
+        // project's page is still opened: its phone frame is set up there).
+        let to = server.url();
+        let followed = self.moving.as_mut().filter(|(_, deadline)| deadline.is_none()).map(|(old, deadline)| {
+            *deadline = Some(Instant::now() + MOVE_GRACE);
+            (old.url(), old.announce_move(&to))
+        });
+        // With no tab open on it, the old server has no one to send on: it goes now.
+        if followed.as_ref().is_some_and(|(_, open)| !open) {
+            self.moving = None;
+        }
         let watcher = SourceWatcher::new(&launch.manifest, launch.kind, launch.has_backend);
         self.live = Some(Live { server, watcher });
-        self.open_page();
+        match followed {
+            Some((from, true)) if launch.kind != ProjectKind::Mobile => {
+                self.say(Note::TabFollows { from, to: to.clone() });
+                self.opened = Some((to, launch.browser.clone()));
+            }
+            _ => self.open_page(),
+        }
     }
 
     /// Open the served page in the project's browser (WASM-008 R12): a named
@@ -1993,6 +2045,59 @@ mod tests {
         assert!(devbackend::loopback_port_is_free(first), "the old port was given back");
         assert!(!devbackend::loopback_port_is_free(second), "the new one is served");
         println!("port {first} served, then {second} after the setting changed; {first} free again");
+        p.close();
+        let _ = std::fs::remove_dir_all(manifest.parent().unwrap());
+    }
+
+    /// The page's port is changed while a tab is open on it: the old server keeps serving until the new page is, then
+    /// sends the tab there (keeping its path and form), opens no other tab, and goes after [`MOVE_GRACE`].
+    #[test]
+    fn a_tab_open_on_the_old_page_port_follows_the_page_to_the_new_one() {
+        quiet();
+        let manifest = project("tab-follows");
+        let first = devbackend::free_loopback_port().expect("a free port");
+        let second = (0..50).filter_map(|_| devbackend::free_loopback_port()).find(|p| *p != first).expect("another free port");
+        let fake = Fake::new();
+        let (mut p, mut ide) = (WebPreview::default(), None);
+        let l = Launch { page_port: first, ..launch(&manifest, fake.clone()) };
+        assert!(p.start_with_backend(l, Intent::Show, &mut ide, Path::new("/nonexistent/rcrun")).is_some());
+        wait_until(&mut p, "the page to be served", |p| p.serving() && p.page_port() == Some(first));
+        let old = p.url().unwrap();
+        // The tab: it has read the revision, and holds a long poll on it, as the page's script does.
+        let seen: serde_json::Value = serde_json::from_str(&http_get(&old, "/__prc/version?since=0&wait=0")).unwrap();
+        let rev = seen["rev"].as_u64().unwrap();
+        let tab = {
+            let old = old.clone();
+            std::thread::spawn(move || http_get(&old, &format!("/__prc/version?since={rev}&wait=25000")))
+        };
+        let held = Instant::now() + Duration::from_secs(5);
+        while !p.live.as_ref().is_some_and(|l| l.server.page_open()) {
+            assert!(Instant::now() < held, "the tab's poll never arrived");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let _ = p.take_outbox();
+        let t = Instant::now();
+        let l = Launch { page_port: second, ..launch(&manifest, fake.clone()) };
+        assert!(p.start_with_backend(l, Intent::Show, &mut ide, Path::new("/nonexistent/rcrun")).is_some());
+        assert!(!devbackend::loopback_port_is_free(first), "the old page is still served while the new one builds");
+        wait_until(&mut p, "the new page to be served", |p| p.serving() && p.page_port() == Some(second));
+        let new = p.url().unwrap();
+        let answer: serde_json::Value = serde_json::from_str(&tab.join().unwrap()).unwrap();
+        assert_eq!(answer["moved"].as_str(), Some(new.as_str()), "the held poll is answered with the new address: {answer}");
+        let ms = t.elapsed().as_millis();
+        let notes = p.take_outbox();
+        assert!(notes.contains(&Note::TabFollows { from: old.clone(), to: new.clone() }), "{notes:?}");
+        assert!(!notes.iter().any(|n| matches!(n, Note::Opened { .. })), "no other tab is opened: {notes:?}");
+        // A tab that polls later (one in the background) is told too, until the old server goes.
+        let late: serde_json::Value = serde_json::from_str(&http_get(&old, "/__prc/version")).unwrap();
+        assert_eq!(late["moved"].as_str(), Some(new.as_str()));
+        p.poll(Instant::now() + MOVE_GRACE + Duration::from_secs(1));
+        assert!(devbackend::loopback_port_is_free(first), "the old port is given back after the grace");
+        for &lang in Language::ALL {
+            let text = Note::TabFollows { from: old.clone(), to: new.clone() }.text(&lang.tr());
+            assert!(text.contains(&old) && text.contains(&new) && !text.contains("{}"), "{lang:?}: {text}");
+        }
+        println!("tab on {old} sent to {new} {ms} ms after the Run; no new tab; {first} free after the grace");
         p.close();
         let _ = std::fs::remove_dir_all(manifest.parent().unwrap());
     }

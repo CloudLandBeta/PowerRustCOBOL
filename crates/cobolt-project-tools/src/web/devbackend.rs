@@ -128,6 +128,12 @@ fn host_and_port(url: &str) -> Option<(String, u16)> {
     .filter(|(h, _)| !h.is_empty())
 }
 
+/// The port of a `ws://` / `wss://` address of this machine (`ws://127.0.0.1:8443/ws` → 8443); `None` for another
+/// machine's address or one that does not read as an address.
+pub fn loopback_port_of(url: &str) -> Option<u16> {
+    host_and_port(url).filter(|(h, _)| is_loopback_host(h)).map(|(_, p)| p)
+}
+
 /// `url` with its port replaced by `port`, when it is a plain `ws://` address of this machine — the address a
 /// development run starts the Backend at (see [`plan`]), so it must follow the Backend port of the project's
 /// properties. The scheme, host and path are kept as written. `None` for an empty address, a `wss://` one or one of

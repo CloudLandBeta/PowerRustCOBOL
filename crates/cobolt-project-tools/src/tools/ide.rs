@@ -92,9 +92,11 @@ pub fn tools() -> Vec<Tool> {
         tool(
             "set_project_settings",
             "Change Project Settings fields through the IDE's project model, which saves and seals the project. \
-             `values` maps a field name, as project_settings answers it, to its new value. A secret goes to the \
-             IDE's secret store and is never answered back.",
-            json!({ "values": { "type": "object", "description": "Field name → new value." } }),
+             `values` has the shape project_settings answers, with only what changes: a nested field is \
+             {\"web\":{\"preview_port\":28613}}, or its dotted path \"web.preview_port\". A field the settings do not \
+             have is refused, nothing is changed, and the answer's `changed` lists the fields whose value really \
+             changed. A secret goes to the IDE's secret store and is never answered back.",
+            json!({ "values": { "type": "object", "description": "The fields to change, nested as project_settings answers them (or as dotted paths) → their new values." } }),
             &["values"],
         ),
         tool(
