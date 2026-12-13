@@ -93,8 +93,9 @@ impl CoboltApp {
 
     pub(super) fn mcp_start_backend(&mut self) -> Result<Value, String> {
         self.mcp_root()?;
-        if self.backend_project_dir().is_none() {
-            return Err("this project has no Backend (a Web or Mobile project with backend/exports.toml)".to_owned());
+        // A Desktop project gains a Backend with its first insight (spec 117 Q4), as Run → Start Backend knows.
+        if self.backend_project_dir().or_else(|| self.insight_backend_dir()).is_none() {
+            return Err("this project has no Backend (backend/exports.toml: a Web or Mobile project, or a Desktop project with insights)".to_owned());
         }
         if !self.backend_run.as_ref().is_some_and(|r| r.is_running()) {
             self.start_backend();

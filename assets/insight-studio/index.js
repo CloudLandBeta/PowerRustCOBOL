@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Visual Insight Studio (spec 117 T32–T36): load the Studio, ask the IDE for the session, the insight and its
-// catalog, and draw the shell, the Data, Visuals and Format panes, the canvas and the Query tab. Every URL is relative
+// Visual Insight Studio (spec 117 T32–T36, T45): load the Studio, ask the IDE for the session, the insight and its
+// catalog, and draw the shell (the title bar, the left rail, the stage and the inspector), the Data, Visuals,
+// Format and Query panes and the canvas. Every URL is relative
 // to the page, which the IDE serves on loopback; writes go to the draft API (T33) as JSON from this page only.
 //
 // The canvas is the player's own insight part (T21–T24), served under part/: it lays the page out, builds
@@ -10,8 +11,8 @@ import init, { shell, lang, data_pane, query_tab, diagnose, query_patch, visuals
 
 const ready = init();
 const state = {
-  lang: 'en', id: '', opened: null, catalog: null, tab: '', query: '', text: null, undo: 0, redo: 0,
-  page: '', ff: 'desktop', canvas: null, drawing: 0, selected: '',
+  lang: 'en', id: '', opened: null, catalog: null, query: '', text: null, undo: 0, redo: 0,
+  page: '', ff: 'desktop', canvas: null, drawing: 0, selected: '', left: 'visuals', right: 'format', preview: false, unanswered: false,
 };
 const app = () => document.getElementById('app');
 let part = null; // the insight part's module, once loaded
@@ -95,7 +96,8 @@ async function ask(root, generation, r) {
     if (answer.status === '20') return message(root, r.visual, answer.message || '—');
     drawCard(root, r.visual, answer);
   } catch (e) {
-    if (generation === state.drawing) message(root, r.visual, String((e && e.message) || e));
+    // No answer (the Backend is not up, or failed to start): the canvas asks again when the window is back in front.
+    if (generation === state.drawing) { state.unanswered = true; message(root, r.visual, String((e && e.message) || e)); }
   }
 }
 
@@ -103,6 +105,7 @@ async function drawCanvas() {
   const host = app().querySelector('.canvas');
   if (!host || !state.opened) return;
   const generation = ++state.drawing;
+  state.unanswered = false;
   try {
     state.canvas = JSON.parse(canvas_doc(request()));
     if (!part) {
@@ -118,40 +121,11 @@ async function drawCanvas() {
   if (generation !== state.drawing) return;
   const pages = state.canvas.pages;
   if (!pages.some((p) => p.id === state.page)) state.page = pages.length ? pages[0].id : '';
+  paintPages(pages);
+  paintFormFactor(null);
   const root = document.createElement('div');
   root.className = 'pr-insight';
   root.dataset.ff = state.ff;
-  const head = document.createElement('div');
-  head.className = 'canvas-head';
-  root.append(head);
-  if (pages.length > 1) {
-    const tabs = document.createElement('nav');
-    tabs.className = 'pages';
-    for (const p of pages) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'page';
-      b.dataset.page = p.id;
-      b.textContent = p.name;
-      b.setAttribute('aria-current', p.id === state.page ? 'page' : 'false');
-      tabs.append(b);
-    }
-    head.append(tabs);
-  }
-  const ffs = document.createElement('div');
-  ffs.className = 'ffs';
-  ffs.setAttribute('role', 'group');
-  ffs.setAttribute('aria-label', state.canvas.formFactorLabel);
-  for (const f of state.canvas.formFactors) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'ff';
-    b.dataset.ff = f.id;
-    b.textContent = f.name;
-    b.setAttribute('aria-pressed', String(f.id === state.ff));
-    ffs.append(b);
-  }
-  head.append(ffs);
   const holder = document.createElement('div');
   root.append(holder);
   host.replaceChildren(root);
@@ -167,6 +141,7 @@ async function drawCanvas() {
   holder.innerHTML = sk.html; // the part's markup: every text in it is escaped
   const pageEl = holder.firstElementChild;
   pageEl.style.setProperty('--pr-insight-columns', String(sk.columns));
+  paintFormFactor(sk.columns);
   if (sk.canvas) pageEl.style.background = sk.canvas;
   for (const c of sk.cards) {
     const card = cardOf(holder, c.visual);
@@ -178,6 +153,35 @@ async function drawCanvas() {
     setColors(card, c.colors);
   }
   await Promise.all(partCall('requests', { page: state.page, version: 'draft' }).map((r) => ask(holder, generation, r)));
+}
+
+// The page tabs of the stage's context bar (T45); the + after them is not in this version yet.
+function paintPages(pages) {
+  const nav = app().querySelector('.ctx .pgs');
+  if (!nav) return;
+  nav.replaceChildren(...pages.map((p) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pg' + (p.id === state.page ? ' on' : '');
+    b.dataset.page = p.id;
+    b.textContent = p.name;
+    b.setAttribute('aria-current', p.id === state.page ? 'page' : 'false');
+    return b;
+  }));
+}
+
+// The form factor chosen: the title bar's buttons, the device frame and its caption (`Desktop · 12-column grid`).
+function paintFormFactor(columns) {
+  for (const b of app().querySelectorAll('.ffs .ff[data-ff]')) {
+    b.classList.toggle('on', b.dataset.ff === state.ff);
+    b.setAttribute('aria-pressed', String(b.dataset.ff === state.ff));
+  }
+  const device = app().querySelector('.device');
+  if (device) device.dataset.ff = state.ff;
+  const cap = app().querySelector('.dev-cap .cap-grid');
+  if (cap && state.canvas && state.canvas.gridCaption) {
+    cap.textContent = columns ? state.canvas.gridCaption[state.ff].replace('{}', String(columns)) : '';
+  }
 }
 
 async function addVisual(kind) {
@@ -217,6 +221,7 @@ function select(visual) {
   state.selected = visual;
   for (const c of app().querySelectorAll('.canvas .pr-insight-card')) c.classList.toggle('selected', c.dataset.visual === visual);
   paintFormat();
+  if (state.right === 'query') { state.text = null; paint(); }
 }
 
 async function formatChange(el) {
@@ -245,20 +250,47 @@ function paint() {
   const vis = app().querySelector('.pane.visuals');
   if (vis && state.opened) vis.innerHTML = visuals_pane(request());
   const drawer = app().querySelector('.drawer');
-  if (drawer) {
-    drawer.hidden = state.tab !== 'query';
-    if (state.tab === 'query' && state.opened) {
-      drawer.innerHTML = query_tab(request({ query: state.query, text: state.text }));
-      const ta = drawer.querySelector('textarea.sql');
-      if (ta && state.text !== null) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
-    }
+  if (drawer && state.right === 'query' && state.opened) {
+    drawer.innerHTML = query_tab(request({ query: shownQuery(), text: state.text, visual: state.selected }));
+    const ta = drawer.querySelector('textarea.sql');
+    if (ta && state.text !== null) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
   }
   paintFormat();
-  for (const b of app().querySelectorAll('.tab')) b.setAttribute('aria-pressed', String(b.dataset.tab === state.tab));
+  paintTabs();
   const u = app().querySelector('[data-action="undo"]');
   const r = app().querySelector('[data-action="redo"]');
   if (u) u.disabled = state.undo === 0;
   if (r) r.disabled = state.redo === 0;
+}
+
+// The query the Query pane shows: the selected visual's, else the one chosen in Data, else the first.
+function shownQuery() {
+  if (state.selected && state.opened) {
+    for (const p of state.opened.insight.pages || []) {
+      const v = (p.visuals || []).find((x) => x.id === state.selected);
+      if (v) return v.query;
+    }
+  }
+  return state.query;
+}
+
+// The two rails' tabs: which is on, which pane shows.
+function paintTabs() {
+  for (const [kind, on] of [['ltab', state.left], ['rtab', state.right]]) {
+    for (const b of app().querySelectorAll(`[data-${kind}]`)) {
+      const me = b.dataset[kind] === on;
+      b.classList.toggle('on', me);
+      b.setAttribute('aria-selected', String(me));
+    }
+  }
+  for (const p of app().querySelectorAll('.left .pane')) p.hidden = p.dataset.pane !== state.left;
+  for (const p of app().querySelectorAll('.right .pane')) p.hidden = p.dataset.pane !== state.right;
+  app().classList.toggle('is-preview', state.preview);
+  for (const b of app().querySelectorAll('[data-mode]')) {
+    const me = (b.dataset.mode === 'preview') === state.preview;
+    b.classList.toggle('on', me);
+    b.setAttribute('aria-pressed', String(me));
+  }
 }
 
 function changed(answer) {
@@ -306,13 +338,14 @@ async function act(path, body) {
 
 document.addEventListener('click', (ev) => {
   const card = ev.target.closest('.canvas .pr-insight-card');
+  if (card && state.preview) return; // Preview: the page as its users see it, nothing to select
   if (card) {
     // Selecting a visual: the Format pane edits it (T36).
     select(card.dataset.visual);
     return;
   }
   const t = ev.target.closest('button');
-  if (!t && ev.target.closest('.canvas') && state.selected) {
+  if (!t && ev.target.closest('.canvas') && state.selected && !state.preview) {
     // A click on the page around the cards: nothing selected, so the Format pane shows the theme.
     select('');
     return;
@@ -320,18 +353,27 @@ document.addEventListener('click', (ev) => {
   if (!t || !app().contains(t)) return;
   if (t.classList.contains('reset') && t.dataset.change) {
     formatChange(t);
-  } else if (t.classList.contains('tab')) {
-    state.tab = state.tab === t.dataset.tab ? '' : t.dataset.tab;
+  } else if (t.dataset.ltab) {
+    state.left = t.dataset.ltab;
+    paintTabs();
+  } else if (t.dataset.rtab) {
+    state.right = t.dataset.rtab; state.text = null;
     paint();
-  } else if (t.classList.contains('query')) {
-    state.tab = 'query'; state.query = t.dataset.query; state.text = null;
+  } else if (t.dataset.mode) {
+    state.preview = t.dataset.mode === 'preview';
+    if (state.preview) select('');
+    paintTabs();
+    drawCanvas(); // the canvas is wider without the rails
+  } else if (t.classList.contains('query') && t.dataset.query) {
+    state.right = 'query'; state.query = t.dataset.query; state.text = null;
+    if (state.selected) select('');
     paint();
   } else if (t.classList.contains('kind')) {
     addVisual(t.dataset.kind);
-  } else if (t.classList.contains('page')) {
+  } else if (t.classList.contains('pg') && t.dataset.page) {
     state.page = t.dataset.page;
     drawCanvas();
-  } else if (t.classList.contains('ff')) {
+  } else if (t.classList.contains('ff') && t.dataset.ff) {
     state.ff = t.dataset.ff;
     drawCanvas();
   } else if (t.dataset.action === 'apply') {
@@ -399,4 +441,8 @@ window.addEventListener('resize', () => {
   resizeTimer = setTimeout(drawCanvas, 200);
 });
 window.addEventListener('hashchange', draw);
+// A canvas whose calls had no answer asks again when the developer comes back to it, e.g. after starting or fixing the
+// Backend in the IDE; never on a timer, which would start a failing Backend over and over.
+window.addEventListener('focus', () => { if (state.unanswered) drawCanvas(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && state.unanswered) drawCanvas(); });
 draw();

@@ -28,6 +28,7 @@ pub mod doc;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod fingerprint;
 pub mod format;
+pub mod icons;
 pub mod query;
 pub mod texts;
 pub mod visuals;
@@ -175,6 +176,14 @@ pub fn canvas_doc(arg: &str) -> Result<String, String> {
         {"id": "phone", "name": t.ff_phone},
     ]);
     out["formFactorLabel"] = json!(t.form_factor);
+    // The device frame's caption (T45): `Desktop · {}-column grid`, its columns filled in by the page from
+    // the part's layout.
+    out["gridCaption"] = json!({
+        "desktop": t.cap_grid.replacen("{}", t.ff_desktop, 1),
+        "tablet": t.cap_grid.replacen("{}", t.ff_tablet, 1),
+        "phone": t.cap_grid.replacen("{}", t.ff_phone, 1),
+    });
+    out["queryPick"] = json!(t.query_pick);
     Ok(out.to_string())
 }
 
@@ -195,33 +204,28 @@ pub fn query_patch(arg: &str) -> Result<String, String> {
     .to_string())
 }
 
-/// The Studio's markup. Every value from the session is escaped.
+/// The Studio's markup (spec 117 §4.2, T45): the title bar, the left rail (Data, Visuals, Templates, Layers),
+/// the stage (the Ask bar, the status strip, the pages and slicers, the canvas in its device frame) and the
+/// inspector (Format, Query, Notes, Code), laid out as the approved prototype is. What this version does not
+/// have yet is shown disabled, its reason in its title (operator, 2026-12-12). Every value from the session is
+/// escaped.
 pub fn markup(s: &Session) -> String {
     let t = Texts::of(&s.lang);
     let mut out = String::new();
-    out.push_str("<header class=\"bar\">");
-    out.push_str(&format!("<span class=\"product\">{}</span>", esc(t.title)));
-    out.push_str(&format!("<span class=\"project\">{}</span>", esc(&s.project)));
-    match &s.insight {
-        Some(i) => {
-            out.push_str(&format!("<span class=\"insight\">{}</span>", esc(&i.name)));
-            let mut state = t.state(&i.state).to_string();
-            if let Some(v) = i.live {
-                state.push_str(&format!(" · {} v{v}", t.live));
-            }
-            out.push_str(&format!("<span class=\"state state-{}\">{}</span>", esc(&i.state), esc(&state)));
-            if i.read_only() {
-                out.push_str(&format!("<span class=\"readonly\">{}</span>", esc(t.read_only)));
-            }
-        }
-        None => out.push_str(&format!("<span class=\"insight none\">{}</span>", esc(t.choose))),
-    }
-    out.push_str("</header>");
-    if s.insight.is_none() {
-        out.push_str("<main class=\"picker\"><ul>");
+    out.push_str("<header class=\"top glass\">");
+    out.push_str(&later_button("btn sm ide", &format!("{}{}", icons::icon("back"), esc(t.ide)), t.ide, t));
+    out.push_str(&format!(
+        "<div class=\"brand\"><span class=\"logo\">{}</span><div><b>{}</b><small>{}</small></div></div>",
+        icons::icon("logo"),
+        esc(t.title),
+        esc(&s.project)
+    ));
+    let Some(i) = &s.insight else {
+        out.push_str(&format!("<span class=\"name none\">{}</span></header>", esc(t.choose)));
+        out.push_str("<main class=\"picker glass\"><ul>");
         for i in &s.insights {
             out.push_str(&format!(
-                "<li><a href=\"#insight={}\">{}</a> <span class=\"state state-{}\">{}</span></li>",
+                "<li><a href=\"#insight={}\">{}</a> <span class=\"st st-{}\">{}</span></li>",
                 esc(&i.id),
                 esc(&i.name),
                 esc(&i.state),
@@ -233,28 +237,148 @@ pub fn markup(s: &Session) -> String {
         }
         out.push_str("</ul></main>");
         return out;
+    };
+    out.push_str(&format!("<span class=\"name\">{}</span>", esc(&i.name)));
+    out.push_str(&format!("<span class=\"st st-{}\">{}</span>", esc(&i.state), esc(t.state(&i.state))));
+    if let Some(v) = i.live {
+        out.push_str(&format!("<span class=\"st st-live\">{} v{v}</span>", esc(t.live)));
     }
-    out.push_str("<main class=\"studio\">");
-    out.push_str(&format!("<nav class=\"pane data\" aria-label=\"{0}\"><h2>{0}</h2></nav>", esc(t.data)));
-    out.push_str(&format!("<nav class=\"pane visuals\" aria-label=\"{0}\"><h2>{0}</h2></nav>", esc(t.visuals)));
-    out.push_str(&format!("<section class=\"canvas\" aria-label=\"{0}\"></section>", esc(t.canvas)));
-    out.push_str(&format!("<aside class=\"pane format\" aria-label=\"{0}\"><h2>{0}</h2></aside>", esc(t.format)));
-    out.push_str("</main>");
-    out.push_str("<section class=\"drawer\" hidden></section>");
-    let edits = match &s.insight {
-        Some(i) if !i.read_only() => format!(
-            "<span class=\"spacer\"></span><button type=\"button\" data-action=\"undo\" disabled>{}</button><button type=\"button\" data-action=\"redo\" disabled>{}</button><span class=\"status\" role=\"status\"></span>",
+    if i.read_only() {
+        out.push_str(&format!("<span class=\"st st-readonly\">{}{}</span>", icons::icon("lock"), esc(t.read_only)));
+    }
+    out.push_str(&format!(
+        "<div class=\"seg modes\" role=\"group\" aria-label=\"{}\"><button type=\"button\" class=\"on\" data-mode=\"design\" aria-pressed=\"true\">{}</button><button type=\"button\" data-mode=\"preview\" aria-pressed=\"false\">{}</button></div>",
+        esc(t.design),
+        esc(t.design),
+        esc(t.preview)
+    ));
+    out.push_str(&format!("<div class=\"seg ffs\" role=\"group\" aria-label=\"{}\">", esc(t.form_factor)));
+    for (id, name) in [("desktop", t.ff_desktop), ("tablet", t.ff_tablet), ("phone", t.ff_phone)] {
+        out.push_str(&format!(
+            "<button type=\"button\" class=\"ff{}\" data-ff=\"{id}\" aria-pressed=\"{}\" title=\"{}\">{}<span>{}</span></button>",
+            if id == "desktop" { " on" } else { "" },
+            id == "desktop",
+            esc(name),
+            icons::icon(id),
+            esc(name)
+        ));
+    }
+    out.push_str(&later_button("ff", &format!("{}<span>{}</span>", icons::icon("paper"), esc(t.paper)), t.paper, t));
+    out.push_str("</div><span class=\"sp\"></span>");
+    out.push_str(&format!(
+        "<label class=\"who\" title=\"{}\"><span class=\"av\" aria-hidden=\"true\">DV</span><span class=\"vh\">{}</span><select disabled><option>{}</option></select></label>",
+        esc(&format!("{} — {}", t.viewing_as, t.later)),
+        esc(t.viewing_as),
+        esc(t.as_dev_rows)
+    ));
+    for (icon, label) in [("versions", t.versions), ("export", t.export), ("share", t.share)] {
+        out.push_str(&later_button("btn", &format!("{}<span>{}</span>", icons::icon(icon), esc(label)), label, t));
+    }
+    out.push_str(&later_button("btn pri", &format!("{}<span>{}</span>", icons::icon("publish"), esc(t.publish)), t.publish, t));
+    if !i.read_only() {
+        out.push_str(&format!(
+            "<button type=\"button\" class=\"ib\" data-action=\"undo\" title=\"{0}\" aria-label=\"{0}\" disabled>{1}</button><button type=\"button\" class=\"ib\" data-action=\"redo\" title=\"{2}\" aria-label=\"{2}\" disabled>{3}</button>",
             esc(t.undo),
-            esc(t.redo)
-        ),
-        _ => "<span class=\"spacer\"></span><span class=\"status\" role=\"status\"></span>".to_string(),
+            icons::icon("undo"),
+            esc(t.redo),
+            icons::icon("redo")
+        ));
+    }
+    out.push_str("</header>");
+
+    out.push_str("<div class=\"main\">");
+    // The left rail.
+    out.push_str(&format!("<aside class=\"left glass\" aria-label=\"{}\"><nav class=\"tabs\" role=\"tablist\">", esc(t.data)));
+    out.push_str(&rail_tab("ltab", "data", "data", t.data, false));
+    out.push_str(&rail_tab("ltab", "visuals", "visuals", t.visuals, true));
+    out.push_str(&later_tab("templates", t.templates, t));
+    out.push_str(&later_tab("layers", t.layers, t));
+    out.push_str("</nav>");
+    out.push_str(&format!("<div class=\"pane data\" data-pane=\"data\" role=\"tabpanel\" aria-label=\"{}\" hidden></div>", esc(t.data)));
+    out.push_str(&format!("<div class=\"pane visuals\" data-pane=\"visuals\" role=\"tabpanel\" aria-label=\"{}\"></div>", esc(t.visuals)));
+    out.push_str("</aside>");
+
+    // The stage.
+    out.push_str("<section class=\"stage\">");
+    out.push_str(&format!(
+        "<form class=\"ask glass\" title=\"{}\"><div class=\"ask-row\"><span class=\"spark\">{}</span><input type=\"text\" placeholder=\"{}\" aria-label=\"{}\" disabled><button type=\"button\" class=\"btn pri\" disabled>{}</button></div><div class=\"chips\">",
+        esc(t.later),
+        icons::icon("spark"),
+        esc(t.ask_hint),
+        esc(t.ask_hint),
+        esc(t.generate)
+    ));
+    for s in [t.sugg_1, t.sugg_2, t.sugg_3] {
+        out.push_str(&format!("<button type=\"button\" class=\"chip-s\" disabled>{}</button>", esc(s)));
+    }
+    out.push_str("</div></form>");
+    let (strip_class, strip_icon, strip_text) = match (i.state.as_str(), i.live) {
+        ("archived" | "removed", _) => ("strip glass ro", "lock", t.read_only.to_string()),
+        ("published", Some(v)) => ("strip glass", "info", t.strip_published.replacen("{}", &v.to_string(), 1)),
+        ("edited", Some(v)) => ("strip glass", "info", t.strip_edited.replacen("{}", &v.to_string(), 1)),
+        _ => ("strip glass", "info", t.strip_created.to_string()),
     };
     out.push_str(&format!(
-        "<footer class=\"tabs\"><button type=\"button\" class=\"tab\" data-tab=\"query\" aria-pressed=\"false\">{}</button><button type=\"button\" class=\"tab\" data-tab=\"theme\" aria-pressed=\"false\">{}</button>{edits}</footer>",
-        esc(t.query),
-        esc(t.theme)
+        "<div class=\"{strip_class}\">{}<span class=\"strip-text\">{}</span><span class=\"sp\"></span>{}</div>",
+        icons::icon(strip_icon),
+        esc(&strip_text),
+        later_button("btn sm", &esc(t.versions), t.versions, t)
     ));
+    out.push_str(&format!(
+        "<div class=\"ctx glass\"><nav class=\"pgs\" aria-label=\"{}\"></nav>{}<span class=\"vsep\"></span><label class=\"slc\" title=\"{}\">{}<span>{}</span><select disabled><option>—</option></select></label><span class=\"sp\"></span><span class=\"status\" role=\"status\"></span><span class=\"rls\">{}</span></div>",
+        esc(t.pages),
+        later_button("pg add", &icons::icon("plus"), t.add_page, t),
+        esc(&format!("{} — {}", t.slicers, t.later)),
+        icons::icon("filter"),
+        esc(t.slicers),
+        esc(t.your_access)
+    ));
+    out.push_str(&format!(
+        "<div class=\"viewport\"><div class=\"device\" data-ff=\"desktop\"><div class=\"dev-cap\"><span class=\"cap-grid\"></span><span>{}</span></div><section class=\"screen canvas\" aria-label=\"{}\"></section></div></div>",
+        esc(t.cap_player),
+        esc(t.canvas)
+    ));
+    out.push_str("</section>");
+
+    // The inspector.
+    out.push_str(&format!("<aside class=\"right glass\" aria-label=\"{}\"><nav class=\"tabs\" role=\"tablist\">", esc(t.format)));
+    out.push_str(&rail_tab("rtab", "format", "format", t.format, true));
+    out.push_str(&rail_tab("rtab", "query", "query", t.query, false));
+    out.push_str(&later_tab("notes", t.notes, t));
+    out.push_str(&later_tab("code", t.code_tab, t));
+    out.push_str("</nav>");
+    out.push_str(&format!("<div class=\"pane format\" data-pane=\"format\" role=\"tabpanel\" aria-label=\"{}\"></div>", esc(t.format)));
+    out.push_str(&format!("<div class=\"pane query drawer\" data-pane=\"query\" role=\"tabpanel\" aria-label=\"{}\" hidden></div>", esc(t.query)));
+    out.push_str("</aside></div>");
     out
+}
+
+/// A tab of a rail: `kind` is `ltab` (left) or `rtab` (the inspector).
+fn rail_tab(kind: &str, id: &str, icon: &str, label: &str, on: bool) -> String {
+    format!(
+        "<button type=\"button\" class=\"{kind}{}\" data-{kind}=\"{id}\" role=\"tab\" aria-selected=\"{on}\">{}<span>{}</span></button>",
+        if on { " on" } else { "" },
+        icons::icon(icon),
+        esc(label)
+    )
+}
+
+/// A tab of a feature this version does not have yet: shown, disabled, its reason in its title.
+fn later_tab(icon: &str, label: &str, t: &Texts) -> String {
+    format!(
+        "<button type=\"button\" class=\"later\" role=\"tab\" aria-selected=\"false\" aria-disabled=\"true\" disabled title=\"{}\">{}<span>{}</span></button>",
+        esc(&format!("{label} — {}", t.later)),
+        icons::icon(icon),
+        esc(label)
+    )
+}
+
+/// A button of a feature this version does not have yet. `inner` is markup already escaped.
+fn later_button(class: &str, inner: &str, label: &str, t: &Texts) -> String {
+    format!(
+        "<button type=\"button\" class=\"{class} later\" disabled aria-disabled=\"true\" title=\"{}\">{inner}</button>",
+        esc(&format!("{label} — {}", t.later))
+    )
 }
 
 /// Text for HTML: `& < > " '` escaped.
@@ -287,19 +411,34 @@ mod tests {
     #[test]
     fn the_shell_speaks_the_ides_language_and_escapes_what_it_shows() {
         let en = shell(&session("en", "published")).unwrap();
-        assert!(en.contains(">Visual Insight Studio<") && en.contains(">PowerInsights<"));
+        assert!(en.contains("<b>Visual Insight Studio</b>") && en.contains("<small>PowerInsights</small>"));
         assert!(en.contains("Sales &lt;2026&gt;") && !en.contains("<2026>"), "{en}");
-        assert!(en.contains(">Published · live v2<"));
-        for pane in ["Data", "Visuals", "Format"] {
-            assert!(en.contains(&format!("<h2>{pane}</h2>")), "{pane}");
+        assert!(en.contains("class=\"st st-published\">Published<") && en.contains("class=\"st st-live\">live v2<"), "{en}");
+        assert!(en.contains("matches v2, which production serves"), "the strip says the state in words");
+        // The prototype's layout (T45): the title bar, the rails' tabs, the stage, the inspector.
+        for part in ["<header class=\"top glass\">", "<aside class=\"left glass\"", "<section class=\"stage\">", "<aside class=\"right glass\""] {
+            assert!(en.contains(part), "{part}");
         }
-        assert!(en.contains("data-tab=\"query\" aria-pressed=\"false\">Query<") && en.contains("data-tab=\"theme\" aria-pressed=\"false\">Theme<"));
-        assert!(en.contains("data-action=\"undo\" disabled>Undo<"), "an editable insight has Undo");
-        assert!(!en.contains("class=\"readonly\""));
+        for (rail, tab, label) in [("ltab", "data", "Data"), ("ltab", "visuals", "Visuals"), ("rtab", "format", "Format"), ("rtab", "query", "Query")] {
+            assert!(en.contains(&format!("data-{rail}=\"{tab}\" role=\"tab\"")) && en.contains(&format!("<span>{label}</span>")), "{tab}");
+        }
+        assert!(en.contains("data-mode=\"preview\"") && en.contains("data-ff=\"tablet\""), "Preview and the form factors work");
+        assert!(en.contains("data-action=\"undo\" title=\"Undo\" aria-label=\"Undo\" disabled>"), "an editable insight has Undo");
+        assert!(!en.contains("st-readonly"));
+        // What this version does not have yet is there, disabled, its reason in its title.
+        for later in ["Paper", "Versions", "Export", "Share", "Publish", "Templates", "Layers", "Notes", "Code", "Add a page"] {
+            let title = format!("title=\"{later} — Not in this version yet.\"");
+            let at = en.find(&title).unwrap_or_else(|| panic!("{later}: {en}"));
+            let tag = &en[en[..at].rfind('<').unwrap()..at];
+            assert!(tag.contains(" disabled"), "{later}: {tag}");
+        }
+        assert!(en.contains("placeholder=\"Ask for a visual, a dashboard or a printable report\" aria-label=") && en.contains(" disabled><button type=\"button\" class=\"btn pri\" disabled>Generate<"));
         let pt = shell(&session("pt", "archived")).unwrap();
-        assert!(pt.contains(">Dados<") && pt.contains(">Arquivado · no ar v2<") && pt.contains("class=\"readonly\""), "{pt}");
+        assert!(pt.contains("<span>Dados</span>") && pt.contains(">Arquivado<") && pt.contains(">no ar v2<") && pt.contains("st-readonly"), "{pt}");
+        assert!(!pt.contains("data-action=\"undo\""), "a read-only insight has no Undo");
+        assert!(pt.contains("title=\"Publicar — Ainda não está nesta versão.\""), "{pt}");
         let ja = shell(&session("ja", "edited")).unwrap();
-        assert!(ja.contains("<h2>データ</h2>"), "{ja}");
+        assert!(ja.contains("<span>データ</span>") && ja.contains("v2"), "{ja}");
         assert_eq!(lang(&session("zh", "created")), "zh");
         assert_eq!(lang(&session("xx", "created")), "en", "an unknown language is English");
         assert!(shell("{").is_err());
@@ -312,7 +451,7 @@ mod tests {
         let fr = shell(s).unwrap();
         assert!(fr.contains("href=\"#insight=a-1\">A &quot;x&quot;</a>"), "{fr}");
         assert!(fr.contains(">Retiré<") && fr.contains(">Choisissez un insight<"), "{fr}");
-        assert!(!fr.contains("class=\"studio\""));
+        assert!(!fr.contains("class=\"main\""));
         let none = shell(r#"{"project":"P","lang":"es","insights":[]}"#).unwrap();
         assert!(none.contains("class=\"empty\""), "{none}");
     }

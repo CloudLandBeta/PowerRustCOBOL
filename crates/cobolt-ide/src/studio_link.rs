@@ -26,6 +26,16 @@ const START_WAIT: Duration = Duration::from_secs(60);
 /// How long a call waits for its answer (a Backend's own call limit is shorter).
 const CALL_WAIT: Duration = Duration::from_secs(120);
 
+/// How long after a Backend started for the Studio failed before a call starts it again (T45). The canvas asks once per
+/// visual and again on every redraw; without a pause, a Backend that cannot start (its port taken, a compile error) is
+/// started over and over, and the Output panel fills with the same failure.
+pub const RETRY_AFTER: Duration = Duration::from_secs(30);
+
+/// Whether a call that finds no Backend may start one, `failed_at` being when the last start made for the Studio failed.
+pub fn may_start(failed_at: Option<Instant>, now: Instant) -> bool {
+    failed_at.map_or(true, |t| now.saturating_duration_since(t) >= RETRY_AFTER)
+}
+
 /// What a call that has no data says, in the IDE's language.
 #[derive(Debug, Clone)]
 pub struct LinkTexts {
@@ -143,6 +153,16 @@ impl StudioLink {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// T45: a failed start is not repeated by the calls that follow it, and is tried again after the pause.
+    #[test]
+    fn a_failed_start_waits_before_the_next() {
+        let now = Instant::now();
+        assert!(may_start(None, now), "never failed: start");
+        assert!(!may_start(Some(now), now), "it just failed: the calls give up with the reason, nothing is started");
+        assert!(!may_start(Some(now), now + RETRY_AFTER - Duration::from_millis(1)));
+        assert!(may_start(Some(now), now + RETRY_AFTER), "after the pause, a call starts it again");
+    }
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn texts() -> LinkTexts {

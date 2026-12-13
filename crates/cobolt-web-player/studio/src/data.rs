@@ -10,16 +10,18 @@
 //! resolved by `cobolt-insight` from the source's default query.
 
 use cobolt_insight::fields::{default_query_text, resolve, FieldKind};
+use cobolt_insight::model::SourceKind;
 use cobolt_insight::sql;
 
 use crate::doc::Doc;
-use crate::esc;
+use crate::{esc, icons};
 use crate::texts::Texts;
 
-/// The pane's markup.
+/// The pane's markup: each source a card (its logical table, its name, its kind and where it reads, *Default* on the
+/// first), its fields typed (a dimension, a measure with its aggregation, a key the other tables join on), then
+/// the insight's queries (T45: the prototype's layout).
 pub fn pane(doc: &Doc, t: &Texts) -> String {
     let mut out = String::new();
-    out.push_str(&format!("<h2>{}</h2>", esc(t.data)));
     for p in &doc.problems {
         out.push_str(&format!("<p class=\"problem\">{}</p>", esc(p)));
     }
@@ -34,11 +36,19 @@ pub fn pane(doc: &Doc, t: &Texts) -> String {
         out.push_str(&format!("<p class=\"empty\">{}</p>", esc(t.no_sources)));
     }
     for (i, ds) in doc.sources.iter().enumerate() {
+        let (kind, badge) = match ds.kind {
+            SourceKind::Sql => (t.src_sql.replacen("{}", ds.connection.as_deref().unwrap_or("—"), 1), "SQL"),
+            SourceKind::Indexed => (t.src_indexed.replacen("{}", ds.cidx.as_deref().unwrap_or("—"), 1), "ISAM"),
+            SourceKind::Csv => (t.src_csv.replacen("{}", ds.path.as_deref().unwrap_or("—"), 1), "CSV"),
+        };
+        let badge = if i == 0 { format!("<span class=\"badge def\">{}</span>", esc(t.default_source)) } else { format!("<span class=\"badge\">{badge}</span>") };
         out.push_str(&format!(
-            "<details class=\"source\" open><summary><span class=\"table\">{}</span> <span class=\"muted\">{}</span>{}</summary>",
+            "<details class=\"src\"{}><summary class=\"src-hd\">{}<span class=\"src-t\"><b>{}</b><small>{} · {}</small></span>{badge}</summary>",
+            if i == 0 { " open" } else { "" },
+            icons::icon("data"),
             esc(&ds.table.name),
             esc(&ds.name),
-            if i == 0 { format!(" <span class=\"badge\">{}</span>", esc(t.default_source)) } else { String::new() }
+            esc(&kind)
         ));
         let fields = catalog.as_ref().ok_or_else(String::new).and_then(|c| {
             let q = sql::parse(&default_query_text(ds), ds.lang().into()).map_err(|e| e.to_string())?;
@@ -46,17 +56,20 @@ pub fn pane(doc: &Doc, t: &Texts) -> String {
         });
         match fields {
             Ok(fields) => {
-                out.push_str("<ul class=\"fields\">");
+                out.push_str("<ul class=\"flds\">");
                 for f in fields {
-                    let (class, mark) = match f.kind {
-                        FieldKind::Measure(_) => ("measure", "Σ"),
-                        FieldKind::Dimension => ("dimension", "▦"),
+                    let key = ds.table.keys.iter().any(|k| k == &f.column || k == &f.name);
+                    let (class, icon, kind, agg) = match f.kind {
+                        _ if key => ("keyf", "key", t.key, String::new()),
+                        FieldKind::Measure(a) => ("meaf", "measure", t.measure, a.sql().to_ascii_lowercase()),
+                        FieldKind::Dimension => ("dimf", "dim", t.dimension, String::new()),
                     };
-                    let kind = if f.is_measure() { t.measure } else { t.dimension };
                     out.push_str(&format!(
-                        "<li class=\"field {class}\" title=\"{}\"><span aria-hidden=\"true\">{mark}</span> {}</li>",
+                        "<li class=\"fld {class}\" title=\"{}\">{}<span class=\"fl\">{}</span><span class=\"agg\">{}</span></li>",
                         esc(&format!("{kind} · {}", f.name)),
-                        esc(&f.label)
+                        icons::icon(icon),
+                        esc(&f.label),
+                        esc(&agg)
                     ));
                 }
                 out.push_str("</ul>");
@@ -66,12 +79,13 @@ pub fn pane(doc: &Doc, t: &Texts) -> String {
         }
         out.push_str("</details>");
     }
-    out.push_str(&format!("<h3>{}</h3><ul class=\"queries\">", esc(t.queries_here)));
+    out.push_str(&format!("<h4 class=\"cap\">{}</h4><ul class=\"queries\">", esc(t.queries_here)));
     for q in &doc.insight.queries {
         let n = doc.visuals_of(&q.id).len();
         out.push_str(&format!(
-            "<li><button type=\"button\" class=\"query\" data-query=\"{}\">{}</button> <span class=\"muted\">{}</span></li>",
+            "<li><button type=\"button\" class=\"query\" data-query=\"{}\">{}{}</button> <span class=\"muted\">{}</span></li>",
             esc(&q.id),
+            icons::icon("query"),
             esc(&q.name),
             esc(&t.used_by(n))
         ));

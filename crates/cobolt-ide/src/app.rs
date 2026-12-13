@@ -802,6 +802,8 @@ pub struct CoboltApp {
     studio_link: Option<std::sync::Arc<crate::studio_link::StudioLink>>,
     /// The Backend was started because the Studio asked for data, and has not listened yet.
     studio_backend_starting: bool,
+    /// When the last Backend started for the Studio failed: calls give up at once for a while (T45).
+    studio_backend_failed_at: Option<std::time::Instant>,
 
     // Inline asset preview in the Main Pane
     asset_preview: Option<AssetPreviewState>,
@@ -2424,6 +2426,7 @@ impl CoboltApp {
             insight_studio: None,
             studio_link: None,
             studio_backend_starting: false,
+            studio_backend_failed_at: None,
             asset_preview: None,
             raw_preferred_indexed: std::collections::HashSet::new(),
             checked: std::collections::HashMap::new(),
@@ -3224,6 +3227,12 @@ impl CoboltApp {
         };
         self.stop_backend();
         let tr = self.lang.tr();
+        // The port backend/backend.toml names, taken by another process (another application, an installed service):
+        // the Backend would only fail to listen, so it is not started, as the Preview does not start it (T45).
+        if let Some(port) = busy_backend_port(&dir) {
+            self.output.push_status(tr.pk_prev_backend_port_busy.replacen("{}", &port.to_string(), 1));
+            return;
+        }
         match crate::backend_run::BackendRun::spawn(&crate::backend_run::rcrun(), &dir) {
             Ok(run) => self.backend_run = Some(run),
             Err(e) => self.output.push_status(tr.backend_start_failed.replacen("{}", &e.to_string(), 1)),
@@ -5563,6 +5572,7 @@ impl CoboltApp {
         self.studio_link = None;
         self.agent_tools.set_insight_data(None);
         self.studio_backend_starting = false;
+        self.studio_backend_failed_at = None;
         match load_project(&path) {
             Ok(mut proj) => {
                 let dir = path.parent().map(|p| p.to_owned());
@@ -23447,6 +23457,16 @@ fn tracked_generated_rel(
     )
 }
 
+/// The port `backend/backend.toml` of `project_dir` names, when another process holds it; `None` when it is free or no
+/// port is named (the run then says what it does).
+fn busy_backend_port(project_dir: &Path) -> Option<u16> {
+    use cobolt_project_tools::web::devbackend::{self, DevBackendPlan};
+    match devbackend::plan("", devbackend::configured_listen(project_dir).as_deref(), devbackend::loopback_port_is_free) {
+        DevBackendPlan::PortBusy { port } => Some(port),
+        _ => None,
+    }
+}
+
 /// Whether a modal claimed by `host` should render in that designer's viewport
 /// rather than in the IDE main window.
 ///
@@ -23467,6 +23487,27 @@ fn modal_hosted_by_open_designer<'a>(
     match host {
         None => false,
         Some(h) => open.any(|p| p == h),
+    }
+}
+
+#[cfg(test)]
+mod busy_backend_port_tests {
+    use super::busy_backend_port;
+
+    /// T45: the port of backend/backend.toml, held by another process, is reported before a start; a free one is not.
+    #[test]
+    fn a_port_held_elsewhere_is_reported_before_the_backend_starts() {
+        let dir = std::env::temp_dir().join(format!("prc-busy-port-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("backend")).unwrap();
+        let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = held.local_addr().unwrap().port();
+        std::fs::write(dir.join("backend/backend.toml"), format!("[server]\nlisten = \"127.0.0.1:{port}\"\n")).unwrap();
+        assert_eq!(busy_backend_port(&dir), Some(port));
+        drop(held);
+        assert_eq!(busy_backend_port(&dir), None, "free again: the Backend may start");
+        std::fs::remove_file(dir.join("backend/backend.toml")).unwrap();
+        assert_eq!(busy_backend_port(&dir), None, "no port named: the run says what it does");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

@@ -90,11 +90,12 @@ body { margin: 0; }
 }
 
 .pr-insight-card {
-  --pr-iv-card: #ffffff; --pr-iv-ink: #1f2328; --pr-iv-muted: #74777a; --pr-iv-rule: #d2d3d4;
+  --pr-iv-card: #131b2e; --pr-iv-ink: #f6f8fa; --pr-iv-muted: #858a94; --pr-iv-rule: #404757;
   background: var(--pr-iv-card);
   color: var(--pr-iv-ink);
-  border-radius: 10px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  border-radius: 12px;
+  border: 1px solid rgba(148, 170, 210, 0.15);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
   display: flex;
   flex-direction: column;
   min-width: 0;

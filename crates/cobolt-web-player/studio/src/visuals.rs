@@ -22,7 +22,7 @@ use cobolt_insight::model::insight::{Cell, FormFactor, Page, Visual, VisualKind}
 use serde_json::{json, Value};
 
 use crate::doc::Doc;
-use crate::esc;
+use crate::{esc, icons};
 use crate::texts::Texts;
 
 /// The grid's columns on Desktop.
@@ -61,16 +61,40 @@ pub fn kind_label(kind: VisualKind, t: &Texts) -> &'static str {
     }
 }
 
-/// The pane's markup. Nothing can be added to a read-only insight, nor without a data source.
+/// The visuals the player does not draw yet (plan D8, M15), shown in the pane disabled (T45).
+const LATER: [(&str, &str); 4] = [("treemap", "treemap"), ("scatter", "scatter"), ("heatmap", "heatmap"), ("bar3d", "bar3d")];
+
+fn later_label(name: &str, t: &Texts) -> &'static str {
+    match name {
+        "treemap" => t.kind_treemap,
+        "scatter" => t.kind_scatter,
+        "heatmap" => t.kind_heatmap,
+        _ => t.kind_3d,
+    }
+}
+
+/// The pane's markup: a tile per visual, as the prototype's Visuals tab has them. Nothing can be added to a
+/// read-only insight, nor without a data source; the four visuals the player does not draw yet are shown
+/// disabled, with their reason.
 pub fn pane(doc: &Doc, t: &Texts) -> String {
     let off = doc.read_only.is_some() || doc.sources.is_empty();
-    let mut out = format!("<h2>{}</h2><div class=\"kinds\">", esc(t.visuals));
+    let mut out = format!("<h4 class=\"cap\">{}</h4><div class=\"tiles\">", esc(t.drag_onto));
     for (kind, name) in KINDS {
         out.push_str(&format!(
-            "<button type=\"button\" class=\"kind\" data-kind=\"{name}\" draggable=\"{}\"{}><span class=\"glyph glyph-{name}\" aria-hidden=\"true\"></span>{}</button>",
+            "<button type=\"button\" class=\"tile kind\" data-kind=\"{name}\" draggable=\"{}\"{}>{}<span>{}</span></button>",
             !off,
             if off { " disabled" } else { "" },
+            icons::icon(name),
             esc(kind_label(kind, t))
+        ));
+    }
+    for (name, icon) in LATER {
+        let label = later_label(name, t);
+        out.push_str(&format!(
+            "<button type=\"button\" class=\"tile later\" disabled aria-disabled=\"true\" title=\"{}\">{}<span>{}</span></button>",
+            esc(&format!("{label} — {}", t.later)),
+            icons::icon(icon),
+            esc(label)
         ));
     }
     out.push_str("</div>");

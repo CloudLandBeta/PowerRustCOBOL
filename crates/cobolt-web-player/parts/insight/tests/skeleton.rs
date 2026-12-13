@@ -70,7 +70,7 @@ fn the_example_is_laid_out_on_each_form_factor_and_each_visual_has_its_frame() {
     assert!(html.contains("<section class=\"pr-insight-card\" data-visual=\"v-donut\" data-kind=\"donut\"><h3 class=\"pr-insight-title\">"), "{html}");
     assert!(!html.contains("style="), "no style attribute: the host's CSP is style-src 'self'");
     let donut = desktop["cards"].as_array().unwrap().iter().find(|c| c["visual"] == "v-donut").unwrap();
-    assert_eq!(donut["colors"], json!({ "card": "#ffffff", "ink": "#1f2328", "muted": "#74777a", "rule": "#d2d3d4" }), "the host colors the card");
+    assert_eq!(donut["colors"], json!({ "card": "#131b2e", "ink": "#f6f8fa", "muted": "#858a94", "rule": "#404757" }), "the host colors the card: the dark glass card nobody colored, its ink Auto (T45)");
     assert_eq!(desktop["columns"], 12);
     assert!(desktop["cards"].as_array().unwrap().iter().all(|c| c["flowed"] == json!(false)));
     // A width the host leaves to the page.

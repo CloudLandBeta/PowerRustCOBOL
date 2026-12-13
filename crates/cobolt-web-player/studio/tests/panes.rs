@@ -48,20 +48,24 @@ fn with(mut v: Value, extra: Value) -> String {
 #[test]
 fn the_data_pane_lists_each_source_its_fields_and_the_queries() {
     let pane = data_pane(&request("en", None).to_string()).unwrap();
-    // Every source as its logical table, the first one Default.
-    for table in ["ledger", "customers", "tickets", "targets"] {
-        assert!(pane.contains(&format!("<span class=\"table\">{table}</span>")), "{table}: {pane}");
+    // Every source a card (T45): its logical table, its name, its kind and where it reads; the first one Default.
+    for (table, source, kind) in [("ledger", "LEDGER", "SQL · connection LEDGER"), ("customers", "CUSTMAST", "Indexed file · indexed/custmast.cidx"), ("tickets", "TICKETS", "CSV file · data/tickets-2026.csv"), ("targets", "TARGETS", "CSV file")] {
+        assert!(pane.contains(&format!("<b>{table}</b><small>{source} · {kind}")), "{table}: {pane}");
     }
-    let first = pane.find("<span class=\"table\">ledger</span>").unwrap();
-    let default = pane.find("<span class=\"badge\">Default</span>").unwrap();
-    assert!(default > first && default < pane.find("<span class=\"table\">customers</span>").unwrap(), "Default is the first source's");
-    assert_eq!(pane.matches("class=\"badge\"").count(), 1);
-    // Fields with their kind: revenue is a measure, month a dimension.
-    assert!(pane.contains("class=\"field measure\" title=\"Measure · revenue\""), "{pane}");
-    assert!(pane.contains("class=\"field dimension\" title=\"Dimension · month\""), "{pane}");
+    let first = pane.find("<b>ledger</b>").unwrap();
+    let default = pane.find("<span class=\"badge def\">Default</span>").unwrap();
+    assert!(default > first && default < pane.find("<b>customers</b>").unwrap(), "Default is the first source's");
+    assert_eq!(pane.matches("class=\"badge def\"").count(), 1);
+    assert!(pane.contains("<span class=\"badge\">ISAM</span>") && pane.contains("<span class=\"badge\">CSV</span>"), "the others say their kind");
+    assert_eq!(pane.matches("<details class=\"src\" open>").count(), 1, "the Default is open");
+    // Fields with their kind: revenue a measure with its aggregation, quarter a dimension, month the ledger's key.
+    assert!(pane.contains("class=\"fld meaf\" title=\"Measure · revenue\""), "{pane}");
+    assert!(pane.contains("<span class=\"fl\">Revenue</span><span class=\"agg\">sum</span>"), "{pane}");
+    assert!(pane.contains("class=\"fld dimf\" title=\"Dimension · quarter\""), "{pane}");
+    assert!(pane.contains("class=\"fld keyf\" title=\"Key · month\""), "{pane}");
     // The queries, and how many visuals read each (the example: 6 on q-sales-all-sources, 9 on q-ledger-pg, since its heatmap reads CSAT by region from the first, 2.1.149).
-    assert!(pane.contains("data-query=\"q-sales-all-sources\">Sales (all sources)</button> <span class=\"muted\">6 visuals</span>"), "{pane}");
-    assert!(pane.contains("data-query=\"q-ledger-pg\">LEDGER-PG</button> <span class=\"muted\">9 visuals</span>"), "{pane}");
+    assert!(pane.contains("data-query=\"q-sales-all-sources\"><svg") && pane.contains("</svg>Sales (all sources)</button> <span class=\"muted\">6 visuals</span>"), "{pane}");
+    assert!(pane.contains("data-query=\"q-ledger-pg\"><svg") && pane.contains("</svg>LEDGER-PG</button> <span class=\"muted\">9 visuals</span>"), "{pane}");
     let pt = data_pane(&request("pt", None).to_string()).unwrap();
     assert!(pt.contains(">Padrão<") && pt.contains("Consultas deste insight") && pt.contains("9 visuais"), "{pt}");
 }

@@ -139,16 +139,16 @@ fn the_rules_read_as_the_spec_says() {
 fn publish_warns_of_a_custom_pair_below_aa() {
     let mut insight = Insight::from_json(SAMPLE).unwrap();
     assert!(contrast_warnings(&insight).is_empty(), "the sample's Auto ink reads everywhere");
-    // One card with a custom pale ink: one warning, naming it.
+    // One card with a custom ink too dark for the default dark card (T45): one warning, naming it.
     let v = &mut insight.pages[0].visuals[0];
     let id = v.id.clone();
-    v.style = Some(Style { bg: None, ink: Color::parse("#cccccc") });
+    v.style = Some(Style { bg: None, ink: Color::parse("#2a2f3a") });
     let w = contrast_warnings(&insight);
     assert_eq!(w.len(), 1, "{w:?}");
     assert!(w[0].path.contains(&id) && w[0].message.contains("below WCAG AA"), "{}", w[0]);
     // A theme ink below AA: one warning for the theme, none repeated for cards that only inherit it.
     insight.pages[0].visuals[0].style = None;
-    insight.theme.ink = Color::parse("#dddddd");
+    insight.theme.ink = Color::parse("#333333");
     let w = contrast_warnings(&insight);
     assert_eq!(w.iter().map(|i| i.path.as_str()).collect::<Vec<_>>(), ["theme"]);
 }

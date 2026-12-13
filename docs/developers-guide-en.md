@@ -21487,26 +21487,43 @@ the IDE serves on `127.0.0.1` and opens in the project's Preview browser:
 
 > 📷 **Screenshot needed** — `insight-studio.png`. In the Studio on
 > `examples/PowerInsights` at 1440 px, select the line chart on the Overview page; capture the
-> Data pane, the page with its cards and the Format pane showing the line chart's slots.
+> whole window: the title bar, the Visuals tab with its tiles, the page with its cards and the
+> Format tab showing the line chart's slots.
 
-The Studio has three panes around the page, and two tabs:
+The Studio is laid out in four parts: a **title bar**, a **left rail** with four tabs, the
+**stage** with the page, and an **inspector** with four tabs.
 
 | Part | What you do there |
 |---|---|
-| **Data pane** | See each data source as its logical table, with its fields as a query reads them (Σ a measure, ▦ a dimension). The first source is the *Default*. Below are the queries of this insight and how many visuals read each; a click opens a query in the Query tab. |
-| **Visuals pane** | Add one of the eight visuals: **KPI**, **gauge**, **column**, **bar**, **line**, **area**, **donut** and **table**. Click one or drag it onto the page. A new visual reads the first source's default query, its slots are filled from that query's fields, and it is titled from its fields in the IDE's language (*Revenue by Month*). It goes to the first free place of its size. |
-| **Format pane** | With a visual selected: its title (*Title from the fields* keeps it in step with the slots), its data source or query, one picker per slot the visual draws, and its card and text colors. A slot that adds up offers only measures. With nothing selected: the theme's background, card and text colors, each with *Auto*. |
-| **Query tab** | The query's text, checked as you type (*Line 4, column 16: Expected a value in quotes, found the end.*). Its fields. Then, for a visual that reads it, three statements: **Sent** (what the visual asks for), **Run with the policies** (with what the Backend adds, such as the row limit) and **Plan** (what each data program is asked for). **Apply** writes the query when it checks. |
-| **Theme tab** | The insight's colors. Every text color is checked against its background: one below WCAG AA is flagged with its contrast ratio. |
+| **Title bar** | The insight's name and its state (*Created*, *Edited*, *Published*…, with *live v3* when a version is live). **Design** edits the page; **Preview** hides the rails and the selection and shows the page as its users see it. **Desktop**, **Tablet** and **Phone** show each form factor's own layout, in a device frame. **Undo** and **Redo** keep the last 100 changes of each insight while the project is open. |
+| **Visuals tab** (left) | Add one of the eight visuals: **KPI card**, **gauge**, **column**, **bar**, **line**, **area**, **donut** and **table**. Click a tile or drag it onto the page. A new visual reads the first source's default query, its slots are filled from that query's fields, and it is titled from its fields in the IDE's language (*Revenue by Month*). It goes to the first free place of its size. |
+| **Data tab** (left) | Each data source as a card: its logical table, its name, its kind and where it reads (*SQL · connection LEDGER*, *Indexed file*, *CSV file*). The first source is the *Default*. Its fields as a query reads them, each marked as a dimension, a measure (with how it adds up, such as *sum*) or a key. Below are the queries of this insight and how many visuals read each; a click opens a query in the Query tab. |
+| **Status strip** | The insight's state in words: not published yet, a draft with changes while production serves *v2*, or published. |
+| **Page tabs** | The insight's pages; a click shows one. |
+| **Format tab** (inspector) | With a visual selected: its title (*Title from the fields* keeps it in step with the slots), its data source or query, one picker per slot the visual draws, and its card and text colors. A slot that adds up offers only measures. With nothing selected: the theme's background, card and text colors, each with *Auto*. Every text color is checked against its background: one below WCAG AA is flagged with its contrast ratio. |
+| **Query tab** (inspector) | The selected visual's query, or the one chosen in the Data tab. Its text, checked as you type (*Line 4, column 16: Expected a value in quotes, found the end.*). Its fields. Then, for a visual that reads it, three statements: **Sent** (what the visual asks for), **Run with the policies** (with what the Backend adds, such as the row limit) and **Plan** (what each data program is asked for). **Apply** writes the query when it checks. |
 
-Above the page, **Desktop**, **Tablet** and **Phone** show each form factor's own layout.
-**Undo** and **Redo** in the footer keep the last 100 changes of each insight while the project is
-open. An insight that is Archived or Removed opens read-only.
+An insight that is Archived or Removed opens read-only.
+
+**What comes in a later version is shown, disabled.** The Studio already shows where these will be,
+and each says *Not in this version yet* when you point at it: **Paper**, **Viewing as**,
+**Versions**, **Export**, **Share** and **Publish** in the title bar (publish from the insight's
+menu in the IDE), the **Templates** and **Layers** tabs, the **Ask** bar and its suggestions, a
+new page (**+**), **Slicers**, the **Notes** and **Code** tabs, and four visuals: **treemap**,
+**scatter**, **heatmap** and **3D columns**.
+
+**A card nobody colored is dark.** With the theme's card left as *Auto*, a card is the dark glass
+panel of the Spatial theme, and its text is near-white. Pick a card color in the Format tab to
+change it; the text follows it unless you pick a text color too.
 
 **The page is the published page.** The Studio draws the visuals with the same player and
 stylesheet a published version uses, and its data comes from the project's **development
 Backend**: the one **Run ▸ Start Backend** runs. If it is not running, the Studio's first call
-starts it (the Output panel says so) and waits for it. The Studio reads the data as you, the
+starts it (the Output panel says so) and waits for it. When the port `backend/backend.toml` names
+is taken by another program, the Backend is not started, and the Output panel names the port.
+After a start that failed, the cards say so and the Studio does not start it again for 30
+seconds; once you have fixed the cause, come back to the Studio's window and the page asks again.
+The Studio reads the data as you, the
 developer, an Owner: every row policy's `all_rows` value is your claim, so you see every row.
 
 > **Note — a query names the rows; the Backend does the arithmetic.** A query in the Query tab

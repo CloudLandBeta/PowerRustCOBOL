@@ -127,7 +127,7 @@ fn each_visual_is_its_golden_picture() {
     let mut block = vec!["T22: the eight visuals, drawn from fixed rows".to_string()];
     let mut failures = Vec::new();
     let mut kinds = Vec::new();
-    let mut index = String::from("<!doctype html><meta charset=\"utf-8\"><title>Spec 117 T22 golden visuals</title><body style=\"font-family:system-ui,sans-serif;background:#eef1f5;margin:24px\">\n");
+    let mut index = String::from("<!doctype html><meta charset=\"utf-8\"><title>Spec 117 T22 golden visuals</title><body style=\"font-family:system-ui,sans-serif;background:#0a0f1d;color:#f6f8fa;margin:24px\">\n");
     let mut total_nodes = 0;
     for (name, page, visual, a, w, h) in cases() {
         let drawn = p.draw(&request(page, visual, &a, w, h)).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -138,7 +138,7 @@ fn each_visual_is_its_golden_picture() {
         kinds.push(name);
         total_nodes += drawn.nodes;
         block.push(format!("  {name:<7} {visual:<10} {w:>4}×{h:<4} {:>4} nodes", drawn.nodes));
-        index.push_str(&format!("<section style=\"display:inline-block;vertical-align:top;margin:8px;padding:12px;background:#fff;border-radius:10px;width:{w}px\"><h3 style=\"margin:0 0 6px;font-size:13px\">{name}</h3>{}</section>\n", drawn.markup));
+        index.push_str(&format!("<section style=\"display:inline-block;vertical-align:top;margin:8px;padding:12px;background:#131b2e;border-radius:10px;width:{w}px\"><h3 style=\"margin:0 0 6px;font-size:13px\">{name}</h3>{}</section>\n", drawn.markup));
     }
     // A frame of the column chart's update, halfway from the previous answer; the line with March highlighted.
     let (_, _, _, col, _, _) = &cases()[2];
@@ -155,8 +155,8 @@ fn each_visual_is_its_golden_picture() {
         failures.push(e);
     }
     assert_eq!(lit.markup.matches(" pr-iv-dim\"").count(), 5 * 2, "the five other months' markers and labels are dimmed");
-    index.push_str(&format!("<section style=\"display:inline-block;margin:8px;padding:12px;background:#fff;border-radius:10px\"><h3 style=\"margin:0 0 6px;font-size:13px\">column, update tween at t = 0.5</h3>{}</section>\n", mid.markup));
-    index.push_str(&format!("<section style=\"display:inline-block;margin:8px;padding:12px;background:#fff;border-radius:10px\"><h3 style=\"margin:0 0 6px;font-size:13px\">line, March highlighted</h3>{}</section>\n", lit.markup));
+    index.push_str(&format!("<section style=\"display:inline-block;margin:8px;padding:12px;background:#131b2e;border-radius:10px\"><h3 style=\"margin:0 0 6px;font-size:13px\">column, update tween at t = 0.5</h3>{}</section>\n", mid.markup));
+    index.push_str(&format!("<section style=\"display:inline-block;margin:8px;padding:12px;background:#131b2e;border-radius:10px\"><h3 style=\"margin:0 0 6px;font-size:13px\">line, March highlighted</h3>{}</section>\n", lit.markup));
     if std::env::var_os("UPDATE_GOLDEN").is_some() {
         std::fs::write(golden_dir().join("index.html"), index).unwrap();
     }

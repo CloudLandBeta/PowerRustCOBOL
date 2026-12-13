@@ -42,8 +42,9 @@ pub const BLACK: Rgb = [0, 0, 0];
 /// The Auto inks: soft enough to read as text, not pure.
 pub const NEAR_WHITE: Rgb = [246, 248, 250];
 pub const NEAR_BLACK: Rgb = [31, 35, 40];
-/// A card nobody colored.
-pub const DEFAULT_CARD: Rgb = WHITE;
+/// A card nobody colored: the approved design's dark glass panel (spec 117 T45; the Studio and the forms
+/// that show an insight wear the Spatial theme's dark glass). Its ink is *Auto*, so near-white.
+pub const DEFAULT_CARD: Rgb = [0x13, 0x1b, 0x2e];
 
 /// The relative luminance of `c` (WCAG 2.x).
 pub fn luminance(c: Rgb) -> f64 {

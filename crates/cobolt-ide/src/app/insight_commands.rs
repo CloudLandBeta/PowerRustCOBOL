@@ -217,11 +217,13 @@ impl CoboltApp {
         link.set_relay(relay);
         if up {
             self.studio_backend_starting = false;
+            self.studio_backend_failed_at = None;
             return;
         }
         // The Backend started for the Studio ended before it listened: the Output panel has its lines.
         if self.studio_backend_starting && self.backend_run.is_none() {
             self.studio_backend_starting = false;
+            self.studio_backend_failed_at = Some(std::time::Instant::now());
             link.refuse(tr.ins_studio_backend_failed.to_string());
         }
         if link.take_wanted() && self.backend_run.is_none() {
@@ -229,11 +231,18 @@ impl CoboltApp {
                 link.refuse(tr.ins_studio_no_backend.to_string());
                 return;
             }
+            // A start that just failed is not repeated for each visual and each redraw (T45): the calls give up
+            // with the reason the Output panel already has, until the pause is over.
+            if !crate::studio_link::may_start(self.studio_backend_failed_at, std::time::Instant::now()) {
+                link.refuse(tr.ins_studio_backend_failed.to_string());
+                return;
+            }
             self.output.push_status(tr.ins_studio_backend_starting.to_string());
             self.start_backend();
             if self.backend_run.is_some() {
                 self.studio_backend_starting = true;
             } else {
+                self.studio_backend_failed_at = Some(std::time::Instant::now());
                 link.refuse(tr.ins_studio_backend_failed.to_string());
             }
         }

@@ -1,6 +1,20 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.174 — 2026-12-12
+
+**Visual Insight Studio is rebuilt in the approved prototype's layout and look (spec 117, T45; divergence 56).**
+- **Why:** the operator found that the Studio did not resemble the approved prototype. Plan §5 had cut Phase 1 to five panes, and no task checked the look.
+- **Layout:** a title bar (the insight's name, state and live version, Design/Preview, Desktop/Tablet/Phone, undo and redo), a left rail with Visuals (a tile grid) and Data (each source a card with its kind, its connection, *Default*, and its fields typed as dimension, measure with its aggregation, or key), a stage (the Ask bar, a status strip that says the state in words, page tabs and slicers, the canvas in a device frame with its caption), and an inspector with Format and Query (the selected visual's query).
+- **Look:** dark glass, written anew from the prototype's palette (nothing of its file is copied, plan §7), system fonts only, new line icons (`studio/src/icons.rs`).
+- **Shown, disabled, "Not in this version yet" (operator, 2026-12-12):** Paper, *Viewing as*, Versions, Export, Share, Publish, Templates, Layers, the Ask bar and its suggestions, a new page, slicers, Notes, Code, and the treemap, scatter, heatmap and 3D-columns tiles. 39 new texts in the six languages.
+- **Default change:** a card nobody colored is the prototype's dark panel (`contrast::DEFAULT_CARD` `#131b2e`, was white), so its *Auto* ink is near-white. The Studio, a published page and a Spatial form's Viewer match the approved design. `insight.css` and the Theme swatches follow. The ten golden visuals changed in color only (identical once colors are masked).
+- **The development Backend:** Start Backend (Run menu, agents, the Studio) no longer starts a Backend whose `backend/backend.toml` port another process holds; the Output panel names the port, as the Preview does. After a failed start, the Studio's calls give up at once for 30 s instead of starting it again for each visual and each redraw (`studio_link::may_start`). A canvas with unanswered calls asks again when its window comes back in front. The agents' `start_backend` accepts a Desktop project with insights (Q4).
+- **Docs:** Developer's Guide §27.3 describes the new layout, what is disabled, the dark default card and the Backend's retry. The System KB rebuilt identical.
+- **Checked:** the Studio's tests (shell, panes, canvas, format, freshness), the player workspace (goldens, skeleton, freshness), `cobolt-insight`, `cobolt-web-bundle insight`, and `cobolt-ide` `studio_link`, `busy_backend_port` and `insight` (16 passed). The Studio was compared side by side with the prototype at 1512×900 on PowerInsights, with live data through `rcrun backend run --relay`.
+- **Known, not fixed here:** adding data sources through the IDE put `backend/generated/insights/*` into the manifest's `backend` list, so Check reports the `DS-*` calls as unknown and Publish fails on that project. With the committed PowerInsights manifest the publish tests pass. The release IDE must be rebuilt for the Backend fixes.
+
+
 ## 2.1.173 — 2026-12-12
 
 **The System Knowledge Base the assistant searches is rebuilt from the current documentation (spec 117, T43).**
