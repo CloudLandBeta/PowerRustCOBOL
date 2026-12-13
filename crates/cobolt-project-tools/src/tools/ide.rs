@@ -150,8 +150,10 @@ pub fn tools() -> Vec<Tool> {
         tool("stop_run", "Stop the application run_project started.", json!({}), &[]),
         tool(
             "start_backend",
-            "Start a Web or Mobile project's Backend as Run ▸ Start Backend does. Answers its address; \
-             backend_status says whether it answers. Runs the developer's code.",
+            "Start the project's Backend as Run ▸ Start Backend does: a Web or Mobile project's, or a Desktop \
+             project's once it has insights. Not started when another process holds the port backend/backend.toml \
+             names (read_output says which). Answers its address; backend_status says whether it answers. Runs the \
+             developer's code.",
             json!({}),
             &[],
         ),
@@ -161,6 +163,20 @@ pub fn tools() -> Vec<Tool> {
             "start_web_preview",
             "Build a Web or Mobile project's page and serve it as the Web Preview does; answers its address.",
             json!({}),
+            &[],
+        ),
+        tool(
+            "open_insight_studio",
+            "Open Visual Insight Studio on an insight, as Open in Visual Insight Studio in the insight's menu does: the \
+             IDE serves the Studio on 127.0.0.1 and opens it in the project's Preview browser. Without `name`, the \
+             Studio lists the project's insights. With `browser` false the IDE opens nothing and answers \
+             `launch_url`, a one-time address good for 120 seconds, for a browser you drive yourself (to look at the \
+             Studio, screenshot it or check a change); it is the developer's session, so open it nowhere else. The \
+             Studio edits the draft; its cards read the development Backend, which the first card starts.",
+            json!({
+                "name": s("Optional: the insight's id or its name, as insight_describe takes it."),
+                "browser": { "type": "boolean", "description": "Optional, true by default: open the Studio in the project's Preview browser. False: answer `launch_url` instead." },
+            }),
             &[],
         ),
         tool(

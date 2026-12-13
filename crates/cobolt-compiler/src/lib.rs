@@ -1307,7 +1307,10 @@ pub struct ManifestView {
     pub generated: Vec<String>,
     pub indexed: Vec<String>,
     /// `[files] backend` — the files of the Backend part of a Web or Mobile
-    /// project (WASM-001). Empty for a Desktop project.
+    /// project (WASM-001), or of a Desktop project with insights. Never what
+    /// `backend/generated/` holds, even where an earlier IDE listed it (spec 117
+    /// T45): those programs are rewritten by every run and build, which read the
+    /// whole folder, and checked one by one their calls to each other look unknown.
     pub backend: Vec<String>,
     /// `[files] insights`, `datasources` and `models` (spec 117 §3.2). Empty without insights.
     pub insights: Vec<String>,
@@ -1412,7 +1415,7 @@ pub fn project_manifest_view(manifest_path: &Path) -> Result<ManifestView, Strin
         documentation: m.files.documentation,
         generated: m.files.generated,
         indexed: m.files.indexed,
-        backend: m.files.backend,
+        backend: m.files.backend.into_iter().filter(|rel| !rel.replace('\\', "/").starts_with("backend/generated/")).collect(),
         insights: m.files.insights,
         datasources: m.files.datasources,
         models: m.files.models,

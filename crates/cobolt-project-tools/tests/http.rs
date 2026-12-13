@@ -114,8 +114,8 @@ fn http_transport_answers_every_row_of_the_table() {
     let list = json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}).to_string();
     let (code, body) = post(p, "/mcp", "", &list);
     let v: Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(v["result"]["tools"].as_array().unwrap().len(), 78);
-    rows.push(("tools/list (78)", code));
+    assert_eq!(v["result"]["tools"].as_array().unwrap().len(), 79);
+    rows.push(("tools/list (79)", code));
 
     let note = json!({"jsonrpc":"2.0","method":"notifications/initialized"}).to_string();
     let (code, body) = post(p, "/mcp", "", &note);
@@ -187,8 +187,19 @@ fn http_transport_answers_every_row_of_the_table() {
     assert!(v["result"]["content"][0]["text"].as_str().unwrap().contains("WS-NOT-DECLARED"));
     rows.push(("check, right token", code));
     let (code, body) = post_as(p, "/mcp", "", &check);
-    assert_eq!((code, body.as_str()), (401, ""), "no token");
-    rows.push(("no token", code));
+    assert_eq!(code, 401, "no token");
+    let why: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(why["error"], "invalid_token");
+    assert!(why["error_description"].as_str().unwrap().contains("Configure Claude Code"), "{body}");
+    assert!(!body.contains(TOKEN), "the token is never told");
+    rows.push(("no token (says where the token comes from)", code));
+    // T45: a client answered 401 looks for OAuth; it finds none, and the 404 says why.
+    for path in ["/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server", "/register"] {
+        let (code, body) = post_as(p, path, "", "{}");
+        assert_eq!(code, 404, "{path}");
+        assert!(body.contains("has no OAuth"), "{path}: {body}");
+    }
+    rows.push(("OAuth discovery and registration (404, saying why)", 404));
     let (code, _) = post_as(p, "/mcp", "Authorization: Bearer tok-wrong\r\n", &check);
     assert_eq!(code, 401, "wrong token");
     rows.push(("wrong token", code));

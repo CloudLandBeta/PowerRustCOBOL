@@ -267,6 +267,66 @@ fn a_new_web_projects_backend_checks_clean_and_answers_its_health_probe() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Spec 117 T45: a `--relay` run is the IDE's child, and the IDE holds its standard input for as long as it lives. When
+/// that input ends, however the IDE ended (a quit, a crash, a kill that runs no clean-up), the run stops and frees its
+/// port, so the next IDE can start the project's Backend there. While the input is open, it keeps running.
+#[test]
+fn a_relay_run_stops_when_its_standard_input_ends() {
+    let dir = project("relay-eof");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rcrun"))
+        .args(["backend", "run", "--listen", "127.0.0.1:0", "--relay"])
+        .arg(&dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("starts");
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut url = String::new();
+    for line in lines.by_ref().map_while(Result::ok) {
+        if let Some(u) = line.strip_prefix("backend listening on ") {
+            url = u.to_string();
+            break;
+        }
+    }
+    if url.is_empty() {
+        let _ = child.kill();
+        let mut e = String::new();
+        let _ = child.stderr.take().unwrap().read_to_string(&mut e);
+        panic!("the relay run did not start: {e}");
+    }
+    let port: u16 = url["ws://127.0.0.1:".len()..].split('/').next().unwrap().parse().unwrap();
+    std::thread::sleep(Duration::from_millis(800));
+    assert!(child.try_wait().unwrap().is_none(), "a relay run whose input is open keeps running");
+    assert!(TcpStream::connect(("127.0.0.1", port)).is_ok(), "and keeps listening");
+
+    // The parent gone: its end of every pipe closes at once, the ones that read the run's output included, so
+    // nothing the run writes on its way out has anyone to go to.
+    drop(child.stdin.take());
+    drop(lines);
+    let stderr = child.stderr.take();
+    drop(stderr);
+    let ended = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break Some(status);
+        }
+        if ended.elapsed() > Duration::from_secs(15) {
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    if status.is_none() {
+        let _ = child.kill();
+        let _ = child.wait();
+        panic!("the relay run outlived its standard input");
+    }
+    assert!(status.unwrap().success(), "it stopped, not crashed: {status:?}");
+    assert!(TcpStream::connect(("127.0.0.1", port)).is_err(), "its port is free again");
+    println!("relay run: input closed → stopped in {:.0} ms, port {port} free", ended.elapsed().as_secs_f64() * 1000.0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// WASM-009 T18: `rcrun backend auth test` prints one line per check and never a configured value,
 /// and fails when a check fails (here the provider is a closed loopback port). `rcrun backend check`
 /// brings the identity programs in line with `[identity]` first (D4) - they join the backend, not

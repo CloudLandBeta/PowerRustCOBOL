@@ -39,8 +39,10 @@ struct EchoSink(MemorySink);
 impl LogSink for EchoSink {
     fn emit(&self, record: &LogRecord) {
         self.0.emit(record);
+        // As `StdoutSink`: the IDE that reads this may be gone, and a lost line must not panic the call's thread (T46).
         if let Ok(line) = serde_json::to_string(record) {
-            eprintln!("{line}");
+            use std::io::Write;
+            let _ = writeln!(std::io::stderr().lock(), "{line}");
         }
     }
 }

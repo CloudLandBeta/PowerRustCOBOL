@@ -80,6 +80,7 @@ pub const PANES: &[(&str, &[&str])] = &[
     ("Run and Stop", &["run_project", "run_status", "stop_run"]),
     ("Backend window", &["start_backend", "backend_status", "stop_backend"]),
     ("Web Preview", &["start_web_preview"]),
+    ("Visual Insight Studio", &["open_insight_studio"]),
     ("Run on Device", &["run_mobile", "create_android_studio_project"]),
     ("Debugger", &["debug_start", "debug_breakpoints", "debug_control", "debug_state"]),
     ("Project Knowledge Base", &["project_kb_search", "project_kb_reindex"]),

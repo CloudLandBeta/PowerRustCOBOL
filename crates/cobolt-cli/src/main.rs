@@ -715,11 +715,14 @@ fn cmd_backend(args: &[String]) {
             println!("backend listening on {}", server.url);
             println!("development token (valid for this run only; HS256, roles user and admin):");
             println!("{token}");
+            // What ends the run: Ctrl-C, and with `--relay` the end of standard input too.
+            let (stop, stopped) = std::sync::mpsc::channel::<()>();
             if relay {
                 // One request per line from the parent (the IDE), answered on standard output as `relay-reply {…}` lines,
                 // each on its own thread so a slow visual does not hold the others. The calls go through this run's own
                 // endpoint, as a browser's do; the secret they are signed with stays in this process.
                 let relay = std::sync::Arc::new(server.relay());
+                let stop = stop.clone();
                 std::thread::spawn(move || {
                     use std::io::BufRead;
                     for line in std::io::stdin().lock().lines() {
@@ -728,12 +731,25 @@ fn cmd_backend(args: &[String]) {
                             continue;
                         }
                         let relay = relay.clone();
-                        std::thread::spawn(move || println!("{}{}", cobolt_server::dev::RELAY_REPLY, relay.answer_line(&line)));
+                        std::thread::spawn(move || {
+                            use std::io::Write;
+                            let _ = writeln!(std::io::stdout().lock(), "{}{}", cobolt_server::dev::RELAY_REPLY, relay.answer_line(&line));
+                        });
                     }
+                    // The parent holds the other end of standard input for as long as it lives: its end is the parent
+                    // gone, however it ended (quit, crash, killed), and the run must not outlive it holding the port.
+                    // Stop first: the parent read standard error too, so the notice may have no one to go to.
+                    let _ = stop.send(());
+                    use std::io::Write;
+                    let _ = writeln!(std::io::stderr().lock(), "rcrun backend: standard input ended (the process that started this run is gone): stopping");
                 });
             }
             println!("Press Ctrl-C to stop.");
-            cobolt_server::standalone::wait_for_interrupt();
+            std::thread::spawn(move || {
+                cobolt_server::standalone::wait_for_interrupt();
+                let _ = stop.send(());
+            });
+            let _ = stopped.recv();
             server.stop();
         }
         _ => {
@@ -808,7 +824,8 @@ fn cmd_help() {
         "         [--listen host:port]            Default 127.0.0.1:0 (a free port)\n",
         "         [--page-origin origin]          The page's origin; only it may connect (default: any, warned)\n",
         "         [--relay]                       Answer the IDE's Visual Insight Studio calls, one JSON\n",
-        "                                         request per line on standard input\n",
+        "                                         request per line on standard input; the run stops\n",
+        "                                         when standard input ends\n",
         "         [--engine interpreter|wasm]     What runs the programs: the interpreter (default) or the\n",
         "                                         Backend's WebAssembly module, as a built file runs it\n",
         "  rcrun backend describe [dir]          Write and print the interface description\n",

@@ -17,6 +17,7 @@
 //! | `Host` not `127.0.0.1:<port>` / `localhost:<port>` | `403` |
 //! | `Content-Type` not `application/json` | `415` |
 //! | chunked, or no `Content-Length` | `411`; a body over the MCP cap → `413` |
+//! | an OAuth discovery or registration path (`/.well-known/oauth-…`, `/register`, …) | `404`, saying why (T45) |
 //! | any other path | `404` |
 //!
 //! Every response closes its connection. Each connection has its own thread,
@@ -138,6 +139,16 @@ fn read_head(reader: &mut impl BufRead) -> io::Result<Option<Head>> {
     Ok(Some(Head { method, path, headers }))
 }
 
+/// Why a request was not admitted, in the words of an OAuth error (T45). There is no OAuth here: an MCP client that is
+/// answered `401` looks for an authorization server, finds none and says only that registration failed. This body is
+/// what it can show instead — the token is missing or old, and where the developer gets the right one.
+const NO_TOKEN: &str = "{\"error\":\"invalid_token\",\"error_description\":\"PowerRustCOBOL AI admits a coding agent by the access token that Configure Claude Code wrote into its settings, and has no OAuth. This request carried no token, or an old one: in PowerRustCOBOL AI choose Settings > Configure Claude Code, then reconnect.\"}";
+
+/// Whether `path` is one an MCP client asks while it looks for OAuth (RFC 8414, RFC 9728, RFC 7591, OpenID).
+fn oauth_path(path: &str) -> bool {
+    path.starts_with("/.well-known/oauth-") || path.starts_with("/.well-known/openid") || matches!(path, "/register" | "/authorize" | "/token")
+}
+
 fn respond(stream: &mut TcpStream, status: &str, extra: &str, body: &[u8]) -> io::Result<()> {
     let ct = if body.is_empty() { "" } else { "Content-Type: application/json\r\n" };
     write!(
@@ -194,6 +205,9 @@ fn handle<H: McpHandler>(
         }
     }
     let path = head.path.split('?').next().unwrap_or_default();
+    if oauth_path(path) {
+        return respond(stream, "404 Not Found", "", NO_TOKEN.as_bytes());
+    }
     if path != "/mcp" {
         return respond(stream, "404 Not Found", "", b"");
     }
@@ -226,7 +240,7 @@ fn handle<H: McpHandler>(
         .unwrap_or_default();
     let admitted = (gate.token)().is_some_and(|expected| same_token(given, &expected));
     if !admitted {
-        return respond(stream, "401 Unauthorized", "WWW-Authenticate: Bearer\r\n", b"");
+        return respond(stream, "401 Unauthorized", "WWW-Authenticate: Bearer error=\"invalid_token\"\r\n", NO_TOKEN.as_bytes());
     }
     let mut body = vec![0u8; len];
     reader.read_exact(&mut body)?;

@@ -319,7 +319,7 @@ fn tools_over_serve_list_check_refuse_paths_and_answer_no_project() {
             "insight_publish", "insight_restore", "datasource_add", "datasource_test", "datasource_sample", "model_describe", "model_apply_patch",
             "apply_change_set", "project_settings", "set_project_settings", "sql_connections", "set_sql_connection", "remove_sql_connection",
             "test_sql_connection", "save_project", "package_project", "upgrade_project", "run_project", "run_status", "stop_run", "start_backend",
-            "backend_status", "stop_backend", "start_web_preview", "run_mobile", "create_android_studio_project", "debug_start", "debug_breakpoints",
+            "backend_status", "stop_backend", "start_web_preview", "open_insight_studio", "run_mobile", "create_android_studio_project", "debug_start", "debug_breakpoints",
             "debug_control", "debug_state", "project_kb_search", "project_kb_reindex", "indexed_records", "read_output", "read_diagnostics", "beautify",
             "ide_settings", "set_ide_settings", "ide_state", "ide_picture", "ide_command", "ide_widget"
         ]
@@ -366,7 +366,7 @@ fn tools_over_serve_list_check_refuse_paths_and_answer_no_project() {
             refused += 1;
         }
     }
-    assert_eq!((refused, knowledge, ide_only), (66, 2, 8));
+    assert_eq!((refused, knowledge, ide_only), (67, 2, 8));
     println!(
         "serve: no project → {refused} project tools answered \"no project open\", {knowledge} knowledge tools answered, {ide_only} IDE-only tools said they need the IDE"
     );

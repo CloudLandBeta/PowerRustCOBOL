@@ -263,29 +263,43 @@ impl CoboltApp {
     /// Spec 117 §4.1 (T32): Visual Insight Studio in the browser, on `id` (or the picker). The IDE serves
     /// it on loopback for as long as the project is open, and every launch is a new one-time token.
     pub(super) fn open_insight_studio(&mut self, id: Option<&str>, name: &str) {
+        let tr = self.lang.tr();
+        if self.studio_project().is_none() {
+            return;
+        }
+        match self.studio_launch(id, true) {
+            Ok(_) => self.output.push_status(tr.ins_studio_opened.replacen("{}", name, 1)),
+            Err(e) => self.output.push_status(tr.ins_studio_failed.replacen("{}", &e, 1)),
+        }
+    }
+
+    /// The Studio's server for the open project, started when it is not yet, and a new one-time launch address for
+    /// `id` (an insight's id; `None` lists them). With `browse`, the address is opened in the project's Preview
+    /// browser, as the insight's menu does; without, it is only answered (the agents' `open_insight_studio`, T45).
+    pub(super) fn studio_launch(&mut self, id: Option<&str>, browse: bool) -> Result<String, String> {
         use cobolt_project_tools::insight_studio as studio;
         use cobolt_project_tools::web::preview::{open_in_browser, BrowserChoice};
         let tr = self.lang.tr();
-        let Some(project) = self.studio_project() else { return };
-        let result = (|| -> Result<String, String> {
-            match &self.insight_studio {
-                Some(server) => server.set_project(project),
-                None => {
-                    let texts = studio::StudioTexts { not_launched: tr.ins_studio_not_launched.to_string(), no_data: tr.ins_studio_no_data.to_string() };
-                    // The Studio's writes go through the IDE as an agent's do (T33): refused for a file
-                    // with unsaved changes, and what is written is reloaded.
-                    let shared = self.agent_tools.clone();
-                    let host: studio::HostFactory = std::sync::Arc::new(move || {
-                        Box::new(crate::agent_kit::ide_host::IdeHost::new(shared.clone())) as Box<dyn ProjectHost + Send>
-                    });
-                    let server = studio::start(&studio::studio_dir()?, project, texts, host)?;
-                    if let Some(link) = &self.studio_link {
-                        server.set_caller(Some(link.caller()));
-                    }
-                    self.insight_studio = Some(server);
+        let project = self.studio_project().ok_or_else(|| "no project is open in the IDE".to_owned())?;
+        match &self.insight_studio {
+            Some(server) => server.set_project(project),
+            None => {
+                let texts = studio::StudioTexts { not_launched: tr.ins_studio_not_launched.to_string(), no_data: tr.ins_studio_no_data.to_string() };
+                // The Studio's writes go through the IDE as an agent's do (T33): refused for a file
+                // with unsaved changes, and what is written is reloaded.
+                let shared = self.agent_tools.clone();
+                let host: studio::HostFactory = std::sync::Arc::new(move || {
+                    Box::new(crate::agent_kit::ide_host::IdeHost::new(shared.clone())) as Box<dyn ProjectHost + Send>
+                });
+                let server = studio::start(&studio::studio_dir()?, project, texts, host)?;
+                if let Some(link) = &self.studio_link {
+                    server.set_caller(Some(link.caller()));
                 }
+                self.insight_studio = Some(server);
             }
-            let url = self.insight_studio.as_ref().expect("started above").launch_url(id)?;
+        }
+        let url = self.insight_studio.as_ref().expect("started above").launch_url(id)?;
+        if browse {
             // The browser the project's Preview uses, unless that is a program's path, which the
             // Preview confirms before it runs and the Studio does not ask about.
             let setting = self.cobolt_project.as_ref().map(|p| p.web_settings().preview_browser).unwrap_or_default();
@@ -294,12 +308,8 @@ impl CoboltApp {
                 c => c,
             };
             open_in_browser(&url, &choice)?;
-            Ok(url)
-        })();
-        match result {
-            Ok(_) => self.output.push_status(tr.ins_studio_opened.replacen("{}", name, 1)),
-            Err(e) => self.output.push_status(tr.ins_studio_failed.replacen("{}", &e, 1)),
         }
+        Ok(url)
     }
 
     /// A command of an insight's menu: one that opens a dialog opens it; the others act at once.

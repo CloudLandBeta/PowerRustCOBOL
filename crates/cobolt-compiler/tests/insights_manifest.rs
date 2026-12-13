@@ -89,3 +89,25 @@ fn insights_the_table_is_left_out_while_it_holds_the_defaults() {
     assert_eq!((w.isolation, w.max_payload_bytes, w.call_timeout_ms), (web.isolation, web.max_payload_bytes, web.call_timeout_ms));
     assert_eq!(toml::from_str::<InsightsWebSettings>("").unwrap(), w);
 }
+
+/// T45: an earlier IDE listed the programs `backend/generated/` holds as Backend files; checked one by one, the calls
+/// INSIGHT-SERVICE makes to its data programs looked unknown and Publish failed. The view never lists them.
+#[test]
+fn insights_the_view_leaves_out_the_generated_backend_programs() {
+    let path = manifest(
+        "generated",
+        r#"[project]
+name = "Shop"
+version = "1.0.0"
+main = ""
+
+[files]
+forms = ["forms/MAIN.cfrm"]
+insights = ["insights/sales/insight.cins"]
+backend = ["backend/src/health.cbl", "backend/generated/insights/insight-service.cbl", "backend/generated/insights/INSIGHT-QUERY.cpy", "backend/COPYBOOKS/WS-STATUS.cpy"]
+"#,
+    );
+    let v = project_manifest_view(&path).unwrap();
+    assert_eq!(v.backend, ["backend/src/health.cbl", "backend/COPYBOOKS/WS-STATUS.cpy"]);
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}

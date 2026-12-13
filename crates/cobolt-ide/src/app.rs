@@ -804,6 +804,9 @@ pub struct CoboltApp {
     studio_backend_starting: bool,
     /// When the last Backend started for the Studio failed: calls give up at once for a while (T45).
     studio_backend_failed_at: Option<std::time::Instant>,
+    /// The main window is minimised or wholly covered, so eframe runs `logic` and no `ui` (T45): what an agent
+    /// or the Studio asks is answered from `logic` meanwhile, and what needs a drawn frame says so at once.
+    window_hidden: bool,
 
     // Inline asset preview in the Main Pane
     asset_preview: Option<AssetPreviewState>,
@@ -2427,6 +2430,7 @@ impl CoboltApp {
             studio_link: None,
             studio_backend_starting: false,
             studio_backend_failed_at: None,
+            window_hidden: false,
             asset_preview: None,
             raw_preferred_indexed: std::collections::HashSet::new(),
             checked: std::collections::HashMap::new(),
@@ -6099,6 +6103,8 @@ impl CoboltApp {
                         },
                         Err,
                     );
+                    // The next call must find the project open: the tools read the snapshot, not the frame (T46).
+                    self.publish_agent_tools_snapshot();
                     let _ = reply.send(result);
                 }
                 HostRequest::IdeTool { name, args, reply } => self.mcp_ide_tool(&name, &args, reply),
@@ -6115,6 +6121,8 @@ impl CoboltApp {
                         },
                         Err,
                     );
+                    // The next call must find the project open: the tools read the snapshot, not the frame (T46).
+                    self.publish_agent_tools_snapshot();
                     let _ = reply.send(result);
                 }
             }
@@ -17310,6 +17318,21 @@ impl CoboltApp {
 }
 
 impl eframe::App for CoboltApp {
+    /// Before every frame, and on its own while the window is minimised or wholly covered — when eframe runs no
+    /// `ui` at all. The agents' tools, the Studio's writes and the Backend the Studio starts must not wait for the
+    /// developer to bring the IDE to the front (T45), so while it is hidden they are served from here.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.window_hidden = ctx.input(|i| i.viewport().visible()) == Some(false);
+        if self.window_hidden {
+            crate::ui_text::begin(self.lang);
+            self.publish_agent_tools_snapshot();
+            self.drain_agent_tools();
+            self.mcp_frame(ctx);
+            self.poll_backend(ctx);
+            self.sync_studio_link(ctx);
+        }
+    }
+
     /// Clear to fully transparent so the OS compositor blends our semi-transparent
     /// panels directly against the desktop wallpaper.
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {

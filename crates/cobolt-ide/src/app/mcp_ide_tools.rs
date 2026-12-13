@@ -258,6 +258,13 @@ impl CoboltApp {
     /// Answer one IDE tool call (spec 084 R56–R72). `reply` is answered before
     /// this returns, except by the tools that wait for a later frame.
     pub(super) fn mcp_ide_tool(&mut self, name: &str, args: &Value, reply: Reply) {
+        // A picture and the widgets need a drawn frame, which a hidden window does not get (T45).
+        if self.window_hidden && matches!(name, "ide_picture" | "ide_widget") {
+            let _ = reply.send(Err(format!(
+                "{name} needs the IDE's window on screen: it is minimised or covered by another window"
+            )));
+            return;
+        }
         // The tools whose answer comes from a later frame keep the reply.
         let waits = match name {
             "start_web_preview" => self.mcp_start_web_preview(),
@@ -310,6 +317,7 @@ impl CoboltApp {
             "start_backend" => self.mcp_start_backend(),
             "backend_status" => Ok(self.mcp_backend_status()),
             "stop_backend" => self.mcp_stop_backend(),
+            "open_insight_studio" => self.mcp_open_insight_studio(args),
             "run_mobile" => self.mcp_run_mobile(args),
             "debug_start" => self.mcp_debug_start(args),
             "debug_breakpoints" => self.mcp_debug_breakpoints(args),

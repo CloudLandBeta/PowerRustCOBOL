@@ -15212,6 +15212,7 @@ So the tools cover what the IDE offers you:
 | Project Settings and SQL Connections | `project_settings`, `set_project_settings`, `sql_connections`, `set_sql_connection`, `remove_sql_connection`, `test_sql_connection` — a password or a key goes to the IDE's secret store and is never answered back |
 | Save, package, upgrade | `save_project`, `package_project` (a Web project: the install package of every system this computer can make, in `to` or `dist/backend`, section 23.11; `runner_dir` names a folder of runners; the answer comes at once and the steps arrive in the Output), `upgrade_project` |
 | Run, the Backend, the Web Preview, a device | `run_project`, `run_status`, `stop_run`, `start_backend`, `backend_status`, `stop_backend`, `start_web_preview`, `run_mobile`, `create_android_studio_project` |
+| Visual Insight Studio | `open_insight_studio` — opens the Studio on an insight, in the project's Preview browser as the insight's menu does; with `browser` false, it answers a one-time launch address (good for 120 seconds) for a browser the agent drives itself, to look at the Studio or check a change |
 | The debugger | `debug_start`, `debug_breakpoints`, `debug_control` (continue, pause, step over, into or out, stop), `debug_state` |
 | Output, problems, Beautify | `read_output`, `read_diagnostics`, `beautify` |
 | The Knowledge Bases | `project_kb_search`, `project_kb_reindex`, `app_kb_search` (your application's `assets/KB`), `kb_lookup`, `kb_search` |
@@ -15220,7 +15221,9 @@ So the tools cover what the IDE offers you:
 | The IDE window | `ide_state` (tabs, designers, selection, panels), `ide_picture`, `ide_command` (open, activate or close a tab, go to a line, select controls, pick a layer, show or hide a panel, a menu entry), `ide_widget` (for anything else, by the widget's label) |
 
 The tools that need the IDE answer only while it runs; through `rcrun` they
-say to open it. Nothing the agent does through them discards your unsaved
+say to open it. They answer while the IDE's window is minimised or covered by
+another window too, except `ide_picture` and `ide_widget`, which need it on
+screen and say so. Nothing the agent does through them discards your unsaved
 work: closing a tab, quitting, or a dialog button that would throw changes
 away is refused until you save. Grace and the IDE's own AI agents are not
 reached through the connection, and there is no run on the iOS simulator yet.
@@ -21523,6 +21526,9 @@ starts it (the Output panel says so) and waits for it. When the port `backend/ba
 is taken by another program, the Backend is not started, and the Output panel names the port.
 After a start that failed, the cards say so and the Studio does not start it again for 30
 seconds; once you have fixed the cause, come back to the Studio's window and the page asks again.
+The IDE serves the Studio with its window behind the browser or minimised; you do not need to
+bring it to the front. The Backend the IDE started stops with the IDE, however the IDE ends, so
+the port is free for the next start.
 The Studio reads the data as you, the
 developer, an Owner: every row policy's `all_rows` value is your claim, so you see every row.
 
@@ -21732,7 +21738,7 @@ through the tools, never to edit the generated programs, and to call a change do
 | Part | Where |
 |---|---|
 | The Studio | In the browser, served by the IDE on `127.0.0.1`. |
-| The data programs | In the project's Backend, generated into `backend/generated/insights/`: `insight-service.cbl` (`INSIGHT-SERVICE`, the one entry point), one `ds-<source>.cbl` per data source, and the `INSIGHT-*` copybooks. Regenerate rewrites them; do not edit them. |
+| The data programs | In the project's Backend, generated into `backend/generated/insights/`: `insight-service.cbl` (`INSIGHT-SERVICE`, the one entry point), one `ds-<source>.cbl` per data source, and the `INSIGHT-*` copybooks. Regenerate rewrites them; do not edit them. They are not listed in the project's Backend files: every run and build reads the whole folder. |
 | The page of a published version | In a web view inside the Viewer, from the version's verified bundle. |
 | The data a page shows | From the Backend: the development Backend in the IDE; in a built application, the Backend found through `COBOLT_BACKEND_URL` and `COBOLT_BACKEND_TOKEN`. |
 

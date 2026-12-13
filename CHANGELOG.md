@@ -1,6 +1,20 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.175 — 2026-12-13
+
+**The agents can open the Visual Insight Studio, the IDE answers them while its window is covered, and the Backend stops with the IDE (spec 117, T46).**
+- **New agent tool `open_insight_studio`:** takes an insight's id or name and opens the Studio on it, starting the Studio's server when needed. With `browser: false` it returns a one-time launch address (good once, for `LAUNCH_TTL` seconds) instead of opening the browser. The Studio command and the tool share `studio_launch`.
+- **The IDE answers while minimised or covered:** eframe 0.36 runs only `App::logic` for a hidden window, and the IDE handled agent requests, the Studio's calls and the Backend's poll while drawing, so they waited until the window came back (the browser usually covers the IDE). `logic` now does that work while the window is hidden. `ide_picture` and `ide_widget` need a drawn window and refuse at once with the reason.
+- **The Backend stops with the IDE:** `rcrun backend run --relay` stops when its standard input ends, so a Backend the IDE started no longer outlives it and keeps the port. The server's log sinks (`StdoutSink`, the dev `EchoSink`) drop a line they cannot write instead of panicking on a closed pipe; that panic had killed the stop.
+- **Publish on a project with insight data sources:** the IDE no longer lists `backend/generated/` files in the manifest's Backend files and drops any already listed; the compiler's manifest view leaves them out for every other reader. This fixes the known issue in 2.1.174.
+- **A request without the token:** the agent server's 401 now carries an OAuth-shaped body and `WWW-Authenticate: Bearer error="invalid_token"`, saying the token is missing or old and pointing to Settings ▸ Configure Claude Code. The OAuth discovery and registration paths answer 404 with the same explanation ("has no OAuth"), never the token.
+- **`open_project` then another tool:** the IDE publishes the new project to the agent tools before it answers `open_project` or `create_project`, so the next call no longer finds "no project open".
+- **Docs:** Developer's Guide tool table, §27.3 (the Studio with the IDE behind the browser, the Backend stopping with the IDE) and the Backend files; the System KB rebuilt identical (4,511 records; `prebuilt_chunked_kb_matches_the_published_documentation` passes).
+- **Checked:** `cobolt-project-tools` (tools, http, insight drafts with the committed manifest), `cobolt-server` (all targets), `cobolt-cli` `backend_cli` (new `a_relay_run_stops_when_its_standard_input_ends`, which fails with the old code), `cobolt-compiler` `insights_manifest`, and the IDE binary (2,135 passed; `every_document_ships_in_every_language` still red, as before). Live with the release IDE: with the window covered, `ide_state`, `start_backend` and `backend_status` answered; after the IDE quit, its Backend was gone and port 8447 free; `backend_status` right after `open_project` found the project.
+- **Not checked:** `open_insight_studio` through MCP (the session's tool list predates it). `fuzz_dispatch` failed once ("a task panicked") and then passed four runs in a row; the cause is not found.
+
+
 ## 2.1.174 — 2026-12-12
 
 **Visual Insight Studio is rebuilt in the approved prototype's layout and look (spec 117, T45; divergence 56).**

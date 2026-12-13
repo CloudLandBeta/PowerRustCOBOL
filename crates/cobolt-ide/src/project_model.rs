@@ -1075,12 +1075,22 @@ impl CoboltProject {
     /// Adopt the COBOL files that sit under `backend/` on disk but that the
     /// manifest does not list (a program or copybook written outside the IDE).
     /// Only a project with a Backend has one to adopt into: a Web or Mobile
-    /// project, or a Desktop project with an insight (spec 117 T14). Nothing is
-    /// ever removed; the adopted paths are returned, in sorted order.
+    /// project, or a Desktop project with an insight (spec 117 T14). The
+    /// adopted paths are returned, in sorted order.
+    ///
+    /// `backend/generated/` is never adopted: the identity programs and the
+    /// insights' INSIGHT-SERVICE and data programs are rewritten there by every
+    /// run and build, which read the whole folder; listed, Check compiled each
+    /// on its own and reported the programs they call as unknown, so Publish
+    /// failed (T45). Entries an earlier IDE listed there are dropped — the only
+    /// thing ever removed.
     pub fn adopt_backend_files(&mut self, root: &Path) -> Vec<String> {
+        let generated = format!("{}/generated/", Category::Backend.root_subdir());
+        self.files.backend.retain(|rel| !rel.replace('\\', "/").starts_with(&generated));
         if !self.needs_backend() {
             return Vec::new();
         }
+        let generated_dir = root.join(Category::Backend.root_subdir()).join("generated");
         let mut found = Vec::new();
         let mut stack = vec![root.join(Category::Backend.root_subdir())];
         while let Some(dir) = stack.pop() {
@@ -1088,7 +1098,9 @@ impl CoboltProject {
             for entry in entries.flatten() {
                 let p = entry.path();
                 if p.is_dir() {
-                    stack.push(p);
+                    if p != generated_dir {
+                        stack.push(p);
+                    }
                 } else if let Ok(rel) = p.strip_prefix(root) {
                     let rel = rel.to_string_lossy().replace('\\', "/");
                     let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
@@ -3323,16 +3335,25 @@ mod project_kind_tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("backend/src")).unwrap();
         std::fs::create_dir_all(dir.join("backend/COPYBOOKS")).unwrap();
-        for f in ["backend/src/a.cbl", "backend/COPYBOOKS/r.cpy", "backend/COPYBOOKS/notes.txt"] {
+        std::fs::create_dir_all(dir.join("backend/generated/insights")).unwrap();
+        for f in [
+            "backend/src/a.cbl",
+            "backend/COPYBOOKS/r.cpy",
+            "backend/COPYBOOKS/notes.txt",
+            "backend/generated/insights/insight-service.cbl",
+            "backend/generated/insights/INSIGHT-QUERY.cpy",
+        ] {
             std::fs::write(dir.join(f), "").unwrap();
         }
         let mut web = CoboltProject::new("W", "");
         web.project.kind = ProjectKind::Web;
         web.files.backend.push("backend/src/a.cbl".into());
+        // What an earlier IDE adopted (T45): the generated programs, which never belong in the list.
+        web.files.backend.push("backend/generated/insights/insight-service.cbl".into());
         let manifest = dir.join("W.project.toml");
         save_project(&web, &manifest).unwrap();
         let loaded = load_project(&manifest).unwrap();
-        assert_eq!(loaded.files.backend, ["backend/src/a.cbl", "backend/COPYBOOKS/r.cpy"]);
+        assert_eq!(loaded.files.backend, ["backend/src/a.cbl", "backend/COPYBOOKS/r.cpy"], "backend/generated/ is neither adopted nor kept");
 
         // A Desktop project without insights has no Backend: `backend/src/x.cbl` is Common Code, as it always was.
         let mut desktop = CoboltProject::new("D", "");

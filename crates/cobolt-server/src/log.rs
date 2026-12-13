@@ -69,8 +69,11 @@ pub struct StdoutSink;
 
 impl LogSink for StdoutSink {
     fn emit(&self, record: &LogRecord) {
+        // A log line that cannot be written is lost, never a panic in the thread that serves the call: the reader of
+        // standard output may be gone (a log shipper that stopped, the IDE that started a development run) (T46).
         if let Ok(line) = serde_json::to_string(record) {
-            println!("{line}");
+            use std::io::Write;
+            let _ = writeln!(std::io::stdout().lock(), "{line}");
         }
     }
 }

@@ -103,6 +103,26 @@ impl CoboltApp {
         Ok(self.mcp_backend_status())
     }
 
+    /// `open_insight_studio` (spec 117 T45): the Studio on an insight, in the Preview browser or as a one-time address
+    /// for the agent's own browser.
+    pub(super) fn mcp_open_insight_studio(&mut self, args: &Value) -> Result<Value, String> {
+        let dir = self.mcp_root()?;
+        let StudioTarget { id, name, browse } = studio_target(&dir, args)?;
+        let url = self.studio_launch(id.as_deref(), browse)?;
+        let tr = self.lang.tr();
+        self.output.push_status(if browse {
+            tr.ins_studio_opened.replacen("{}", &name, 1)
+        } else {
+            format!("Visual Insight Studio: {name}")
+        });
+        let secs = cobolt_project_tools::insight_studio::LAUNCH_TTL.as_secs();
+        Ok(if browse {
+            json!({ "insight": id, "opened": true })
+        } else {
+            json!({ "insight": id, "opened": false, "launch_url": url, "good_for_seconds": secs, "good_once": true })
+        })
+    }
+
     pub(super) fn mcp_backend_status(&mut self) -> Value {
         let run = self.backend_run.as_ref();
         let url = run.and_then(|r| r.url()).map(str::to_owned);
@@ -374,4 +394,60 @@ fn answers_at(url: &str) -> bool {
         .ok()
         .and_then(|mut a| a.next())
         .is_some_and(|a| std::net::TcpStream::connect_timeout(&a, std::time::Duration::from_millis(300)).is_ok())
+}
+
+/// What `open_insight_studio` was asked for: the insight (its id, `None` for the Studio's list), what the Output panel
+/// calls it, and whether the Studio opens in the Preview browser or only its address is answered.
+#[derive(Debug, PartialEq)]
+pub(super) struct StudioTarget {
+    pub id: Option<String>,
+    pub name: String,
+    pub browse: bool,
+}
+
+/// `open_insight_studio`'s arguments read against the project in `dir`: `name` is an insight's id or its name, as
+/// insight_describe takes it; `browser` is true unless it says false.
+pub(super) fn studio_target(dir: &std::path::Path, args: &Value) -> Result<StudioTarget, String> {
+    let root = cobolt_project_tools::ProjectRoot::open(dir)?;
+    let id = arg_str(args, "name").map(|g| cobolt_project_tools::tools::insight::insight_id(&root, g)).transpose()?;
+    let browse = match args.get("browser") {
+        None | Some(Value::Null) => true,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err("`browser` is true or false".to_owned()),
+    };
+    // What the Output panel calls it: the insight's name, as its menu says it.
+    let name = id
+        .as_deref()
+        .and_then(|id| std::fs::read_to_string(root.dir().join("insights").join(id).join(cobolt_project_tools::insight::DRAFT)).ok())
+        .and_then(|t| cobolt_insight::model::Insight::from_json(&t).ok())
+        .map(|i| i.name)
+        .or_else(|| id.clone())
+        .unwrap_or_else(|| "Visual Insight Studio".to_owned());
+    Ok(StudioTarget { id, name, browse })
+}
+
+#[cfg(test)]
+mod studio_target_tests {
+    use super::*;
+    use serde_json::json;
+
+    const EXAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/PowerInsights");
+
+    /// T45: `open_insight_studio` takes an insight by its id or its name, lists them without one, opens the browser
+    /// unless told not to, and refuses an insight the project does not have, naming the ones it has.
+    #[test]
+    fn open_insight_studio_reads_its_arguments_against_the_project() {
+        let dir = std::path::Path::new(EXAMPLE);
+        let by_id = studio_target(dir, &json!({ "name": "sales-performance-2026" })).unwrap();
+        assert_eq!((by_id.id.as_deref(), by_id.browse), (Some("sales-performance-2026"), true));
+        assert_eq!(by_id.name, "Sales performance 2026", "the Output panel says the insight's name");
+        let by_name = studio_target(dir, &json!({ "name": "  sales PERFORMANCE 2026 ", "browser": false })).unwrap();
+        assert_eq!(by_name, StudioTarget { browse: false, ..by_id });
+        let list = studio_target(dir, &json!({})).unwrap();
+        assert_eq!((list.id, list.browse), (None, true), "no name: the Studio's list");
+        let unknown = studio_target(dir, &json!({ "name": "nowhere" })).unwrap_err();
+        assert!(unknown.contains("sales-performance-2026"), "{unknown}");
+        let bad = studio_target(dir, &json!({ "browser": "no" })).unwrap_err();
+        assert!(bad.contains("true or false"), "{bad}");
+    }
 }
