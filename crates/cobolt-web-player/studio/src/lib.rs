@@ -299,12 +299,14 @@ pub fn markup(s: &Session) -> String {
 
     out.push_str("<div class=\"main\">");
     // The left rail.
-    out.push_str(&format!("<aside class=\"left glass\" aria-label=\"{}\"><nav class=\"tabs\" role=\"tablist\">", esc(t.queries)));
+    out.push_str(&format!("<aside class=\"left glass\" aria-label=\"{}\"><div class=\"rhead\"><nav class=\"tabs\" role=\"tablist\">", esc(t.queries)));
     out.push_str(&rail_tab("ltab", "queries", "query", t.queries, false));
     out.push_str(&rail_tab("ltab", "visuals", "visuals", t.visuals, true));
     out.push_str(&later_tab("templates", t.templates, t));
     out.push_str(&later_tab("layers", t.layers, t));
     out.push_str("</nav>");
+    out.push_str(&fold("left", t.pane_left));
+    out.push_str("</div>");
     out.push_str(&format!("<div class=\"pane queries\" data-pane=\"queries\" role=\"tabpanel\" aria-label=\"{}\" hidden></div>", esc(t.queries)));
     out.push_str(&format!("<div class=\"pane visuals\" data-pane=\"visuals\" role=\"tabpanel\" aria-label=\"{}\"></div>", esc(t.visuals)));
     out.push_str("</aside>");
@@ -354,12 +356,14 @@ pub fn markup(s: &Session) -> String {
     out.push_str(&splitter("right", t));
 
     // The inspector.
-    out.push_str(&format!("<aside class=\"right glass\" aria-label=\"{}\"><nav class=\"tabs\" role=\"tablist\">", esc(t.format)));
+    out.push_str(&format!("<aside class=\"right glass\" aria-label=\"{}\"><div class=\"rhead\">", esc(t.format)));
+    out.push_str(&fold("right", t.pane_right));
+    out.push_str("<nav class=\"tabs\" role=\"tablist\">");
     out.push_str(&rail_tab("rtab", "format", "format", t.format, true));
     out.push_str(&rail_tab("rtab", "query", "query", t.query, false));
     out.push_str(&later_tab("notes", t.notes, t));
     out.push_str(&later_tab("code", t.code_tab, t));
-    out.push_str("</nav>");
+    out.push_str("</nav></div>");
     out.push_str(&format!("<div class=\"pane format\" data-pane=\"format\" role=\"tabpanel\" aria-label=\"{}\"></div>", esc(t.format)));
     out.push_str(&format!("<div class=\"pane query drawer\" data-pane=\"query\" role=\"tabpanel\" aria-label=\"{}\" hidden></div>", esc(t.query)));
     out.push_str("</aside></div>");
@@ -374,10 +378,21 @@ fn splitter(side: &str, t: &Texts) -> String {
     )
 }
 
-/// A tab of a rail: `kind` is `ltab` (left) or `rtab` (the inspector).
+/// A rail's own collapse chevron (T48), as the IDE's toolbox and properties pane have: the left rail folds to an
+/// icon rail, the inspector to a strip that holds only this button. It flips the same state as the title bar's toggle.
+fn fold(side: &str, label: &str) -> String {
+    format!(
+        "<button type=\"button\" class=\"ib fold\" data-toggle=\"{side}\" aria-pressed=\"true\" title=\"{0}\" aria-label=\"{0}\">{1}</button>",
+        esc(label),
+        icons::icon("chev")
+    )
+}
+
+/// A tab of a rail: `kind` is `ltab` (left) or `rtab` (the inspector). Its title names it when the rail is folded
+/// to icons.
 fn rail_tab(kind: &str, id: &str, icon: &str, label: &str, on: bool) -> String {
     format!(
-        "<button type=\"button\" class=\"{kind}{}\" data-{kind}=\"{id}\" role=\"tab\" aria-selected=\"{on}\">{}<span>{}</span></button>",
+        "<button type=\"button\" class=\"{kind}{}\" data-{kind}=\"{id}\" role=\"tab\" aria-selected=\"{on}\" title=\"{2}\">{1}<span>{2}</span></button>",
         if on { " on" } else { "" },
         icons::icon(icon),
         esc(label)
@@ -446,13 +461,25 @@ mod tests {
         assert!(en.contains("data-mode=\"preview\"") && en.contains("data-ff=\"tablet\""), "Preview and the form factors work");
         assert!(en.contains("data-action=\"undo\" title=\"Undo\" aria-label=\"Undo\" disabled>"), "an editable insight has Undo");
         assert!(!en.contains("st-readonly"));
-        // Each rail has its toggle in the title bar and its splitter (T47).
-        for (side, label) in [("left", "Show or hide the left pane"), ("right", "Show or hide the right pane")] {
-            assert!(en.contains(&format!("data-toggle=\"{side}\" aria-pressed=\"true\" title=\"{label}\"")), "{side}");
+        // Each rail has its toggle in the title bar, its own chevron (T48) and its splitter (T47).
+        for (side, label) in [("left", "Collapse the left pane to icons, or expand it"), ("right", "Collapse or expand the right pane")] {
+            let toggle = format!("data-toggle=\"{side}\" aria-pressed=\"true\" title=\"{label}\"");
+            assert_eq!(en.matches(&toggle).count(), 2, "{side}: the title bar's and the rail's");
+            assert!(en.contains(&format!("class=\"ib fold\" {toggle}")), "{side}");
             assert!(en.contains(&format!("data-split=\"{side}\" role=\"separator\"")), "{side}");
         }
-        let [l, sl, st, sr, r] = ["<aside class=\"left", "data-split=\"left\"", "<section class=\"stage\"", "data-split=\"right\"", "<aside class=\"right"].map(|p| en.find(p).unwrap());
-        assert!(l < sl && sl < st && st < sr && sr < r, "the splitters sit between the rails and the stage");
+        let [l, fl, sl, st, sr, r, fr] = [
+            "<aside class=\"left",
+            "class=\"ib fold\" data-toggle=\"left\"",
+            "data-split=\"left\"",
+            "<section class=\"stage\"",
+            "data-split=\"right\"",
+            "<aside class=\"right",
+            "class=\"ib fold\" data-toggle=\"right\"",
+        ]
+        .map(|p| en.find(p).unwrap());
+        assert!(l < fl && fl < sl && sl < st && st < sr && sr < r && r < fr, "the splitters sit between the rails and the stage, each chevron in its rail");
+        assert!(en.contains("role=\"tab\" aria-selected=\"true\" title=\"Visuals\">"), "a tab is named on the folded rail");
         // What this version does not have yet is there, disabled, its reason in its title.
         for later in ["Paper", "Versions", "Export", "Share", "Publish", "Templates", "Layers", "Notes", "Code", "Add a page"] {
             let title = format!("title=\"{later} — Not in this version yet.\"");

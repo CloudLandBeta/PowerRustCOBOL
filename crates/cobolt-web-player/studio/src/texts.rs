@@ -396,9 +396,9 @@ static EN: Texts = Texts {
     key: "Key",
     your_access: "Your access: every row (developer)",
     pages: "Pages",
-    pane_left: "Show or hide the left pane",
-    pane_right: "Show or hide the right pane",
-    resize: "Drag to resize. Double-click for the default width.",
+    pane_left: "Collapse the left pane to icons, or expand it",
+    pane_right: "Collapse or expand the right pane",
+    resize: "Drag to resize; too narrow, the pane collapses. Double-click for the default width.",
 };
 
 static ES: Texts = Texts {
@@ -514,9 +514,9 @@ static ES: Texts = Texts {
     key: "Clave",
     your_access: "Su acceso: todas las filas (desarrollador)",
     pages: "Páginas",
-    pane_left: "Mostrar u ocultar el panel izquierdo",
-    pane_right: "Mostrar u ocultar el panel derecho",
-    resize: "Arrastre para cambiar el tamaño. Doble clic para el ancho predeterminado.",
+    pane_left: "Contraer el panel izquierdo a iconos, o expandirlo",
+    pane_right: "Contraer o expandir el panel derecho",
+    resize: "Arrastre para cambiar el tamaño; demasiado estrecho, el panel se contrae. Doble clic para el ancho predeterminado.",
 };
 
 static PT: Texts = Texts {
@@ -632,9 +632,9 @@ static PT: Texts = Texts {
     key: "Chave",
     your_access: "Seu acesso: todas as linhas (desenvolvedor)",
     pages: "Páginas",
-    pane_left: "Mostrar ou ocultar o painel esquerdo",
-    pane_right: "Mostrar ou ocultar o painel direito",
-    resize: "Arraste para redimensionar. Clique duas vezes para a largura padrão.",
+    pane_left: "Recolher o painel esquerdo em ícones, ou expandi-lo",
+    pane_right: "Recolher ou expandir o painel direito",
+    resize: "Arraste para redimensionar; estreito demais, o painel se recolhe. Clique duas vezes para a largura padrão.",
 };
 
 static JA: Texts = Texts {
@@ -750,9 +750,9 @@ static JA: Texts = Texts {
     key: "キー",
     your_access: "アクセス範囲: すべての行 (開発者)",
     pages: "ページ",
-    pane_left: "左パネルの表示/非表示",
-    pane_right: "右パネルの表示/非表示",
-    resize: "ドラッグしてサイズを変更します。ダブルクリックで既定の幅に戻ります。",
+    pane_left: "左パネルをアイコンに折りたたむ/展開する",
+    pane_right: "右パネルを折りたたむ/展開する",
+    resize: "ドラッグしてサイズを変更します。狭くしすぎるとパネルは折りたたまれます。ダブルクリックで既定の幅に戻ります。",
 };
 
 static ZH: Texts = Texts {
@@ -868,9 +868,9 @@ static ZH: Texts = Texts {
     key: "键",
     your_access: "您的访问权限：所有行（开发者）",
     pages: "页面",
-    pane_left: "显示或隐藏左侧面板",
-    pane_right: "显示或隐藏右侧面板",
-    resize: "拖动以调整大小。双击恢复默认宽度。",
+    pane_left: "将左侧面板折叠为图标，或展开",
+    pane_right: "折叠或展开右侧面板",
+    resize: "拖动以调整大小；过窄时面板会折叠。双击恢复默认宽度。",
 };
 
 static FR: Texts = Texts {
@@ -986,7 +986,7 @@ static FR: Texts = Texts {
     key: "Clé",
     your_access: "Votre accès : toutes les lignes (développeur)",
     pages: "Pages",
-    pane_left: "Afficher ou masquer le volet gauche",
-    pane_right: "Afficher ou masquer le volet droit",
-    resize: "Faites glisser pour redimensionner. Double-cliquez pour la largeur par défaut.",
+    pane_left: "Réduire le volet gauche en icônes, ou le développer",
+    pane_right: "Réduire ou développer le volet droit",
+    resize: "Faites glisser pour redimensionner ; trop étroit, le volet se réduit. Double-cliquez pour la largeur par défaut.",
 };

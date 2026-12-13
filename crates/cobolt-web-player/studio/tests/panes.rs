@@ -54,9 +54,11 @@ fn the_queries_pane_lists_each_query_its_tables_and_the_open_one_s_fields() {
     assert!(!pane.contains("class=\"src") && !pane.contains("<b>customers</b>"), "{pane}");
     // Each query a card: its name, its language and the tables it reads (FROM, then each JOIN), the visuals that read it
     // (the example: 6 on q-sales-all-sources, 9 on q-ledger-pg, since its heatmap reads CSAT by region from the first).
-    assert!(pane.contains("data-query=\"q-sales-all-sources\" aria-pressed=\"true\"><svg"), "the first is open with none chosen: {pane}");
+    assert!(pane.contains("data-query=\"q-sales-all-sources\" aria-pressed=\"true\" title=\"Sales (all sources) — SQL · ledger, customers, targets, tickets\"><svg"), "the first is open with none chosen: {pane}");
+    assert!(pane.contains("<span class=\"q-m\" aria-hidden=\"true\">SA</span>"), "its letters on the folded rail (T48): {pane}");
     assert!(pane.contains("<b>Sales (all sources)</b><small title=\"SQL · ledger, customers, targets, tickets\">SQL · ledger, customers, targets, tickets</small></span><span class=\"badge\">6 visuals</span>"), "{pane}");
-    assert!(pane.contains("data-query=\"q-ledger-pg\" aria-pressed=\"false\"><svg"), "{pane}");
+    assert!(pane.contains("data-query=\"q-ledger-pg\" aria-pressed=\"false\" title=\"LEDGER-PG — SQL · ledger\"><svg"), "{pane}");
+    assert!(pane.contains("<span class=\"q-m\" aria-hidden=\"true\">LP</span>"), "{pane}");
     assert!(pane.contains("<b>LEDGER-PG</b><small title=\"SQL · ledger\">SQL · ledger</small></span><span class=\"badge\">9 visuals</span>"), "{pane}");
     assert_eq!(pane.matches("<li class=\"qcard on\">").count(), 1);
     assert_eq!(pane.matches("<ul class=\"flds\">").count(), 1, "only the open one lists its fields");

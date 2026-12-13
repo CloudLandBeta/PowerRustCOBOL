@@ -157,7 +157,7 @@ fn nothing_is_added_to_a_read_only_insight_or_without_a_source() {
     assert!(visuals_pane(&none.to_string()).unwrap().contains("No data source yet"));
     assert!(drop_visual(&with(request("en", &insight, None), json!({"kind": "scatter"}))).unwrap_err().contains("eight visuals"), "Phase 1 has eight");
     let pane = visuals_pane(&request("fr", &insight, None).to_string()).unwrap();
-    assert!(pane.contains("data-kind=\"donut\" draggable=\"true\"") && pane.contains("Graphique en anneau"), "{pane}");
+    assert!(pane.contains("data-kind=\"donut\" draggable=\"true\" title=\"Graphique en anneau\">"), "named on the folded rail (T48): {pane}");
     // T45: the four visuals the player does not draw yet are shown as tiles, disabled, with their reason; none can be dropped.
     assert_eq!(pane.matches("class=\"tile kind\"").count(), 8, "{pane}");
     assert_eq!(pane.matches("class=\"tile later\" disabled aria-disabled=\"true\" title=\"").count(), 4, "{pane}");

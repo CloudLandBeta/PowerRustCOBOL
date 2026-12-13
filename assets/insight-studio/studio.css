@@ -118,8 +118,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .ib:disabled { opacity: .4; cursor: default; }
 
 /* ── the three columns ─────────────────────────────────────────────────────── */
-/* Each rail's width is the developer's (--lw-user, --rw-user, set by the page from its splitter) or the default;
-   a hidden rail and its splitter take no room (T47). */
+/* Each rail's width is the developer's (--lw-user, --rw-user, set by the page from its splitter) or the default
+   (T47). A folded rail is an icon rail on the left and a strip with only its chevron on the right, as the IDE's
+   toolbox and properties pane fold (T48); its splitter stays, so dragging it out opens the rail again. */
 .main {
   --lw: var(--lw-user, 280px); --rw: var(--rw-user, 320px); --ls: 10px; --rs: 10px;
   flex: 1; min-height: 0; display: grid; grid-template-columns: var(--lw) var(--ls) minmax(0, 1fr) var(--rs) var(--rw);
@@ -129,9 +130,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .stage { grid-column: 3; }
 .split-right { grid-column: 4; }
 .right { grid-column: 5; }
-.no-left .main { --lw: 0px; --ls: 0px; }
-.no-right .main { --rw: 0px; --rs: 0px; }
-.no-left .left, .no-left .split-left, .no-right .right, .no-right .split-right { display: none; }
 .is-preview .main { grid-template-columns: minmax(0, 1fr); }
 .is-preview .stage { grid-column: 1; }
 .is-preview .left, .is-preview .right, .is-preview .split, .is-preview .pane-t, .is-preview .ask, .is-preview .strip { display: none; }
@@ -146,11 +144,20 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .dragging-split, .dragging-split * { cursor: col-resize !important; user-select: none; }
 .pane-t:not(.on) { color: var(--faint); }
 .pane-t.on { color: var(--fg); }
-.tabs { display: flex; gap: 2px; padding: 6px; border-bottom: 1px solid var(--line); flex: none; }
+/* A rail's head: its tabs and its chevron. The tabs are cells of one width that wrap to a new line rather than
+   shrink (T48): the left rail's fit its longest label, the inspector's are shorter. */
+.rhead { display: flex; align-items: flex-start; border-bottom: 1px solid var(--line); flex: none; }
+.tabs { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--tabw), 1fr)); gap: 2px; padding: 6px; }
+.left { --tabw: 86px; }
+.right { --tabw: 60px; }
+.rhead .fold { flex: none; margin: 8px 4px; }
+.right .fold .i { transform: scaleX(-1); } /* an open inspector folds to the right */
+.q-m { display: none; }
 .tabs button {
-  flex: 1; border: 0; background: transparent; border-radius: 8px; padding: 6px 4px; font-size: 11.5px; font-weight: 700;
+  min-width: 0; border: 0; background: transparent; border-radius: 8px; padding: 6px 4px; font-size: 11.5px; font-weight: 700;
   color: var(--muted); cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 3px;
 }
+.tabs button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tabs button.on { background: var(--hi2); color: var(--fg); }
 .tabs button:not(.on):not(:disabled):hover { color: var(--fg); }
 .pane { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px 16px; }
@@ -187,7 +194,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .fld .agg { margin-left: auto; font-size: 10px; color: var(--faint); font-family: var(--font-mono); }
 
 /* Visuals: a tile grid. */
-.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; } /* wrap, never squeeze */
 .tile {
   border: 1px solid var(--line); background: var(--hi); border-radius: 10px; padding: 10px 4px 8px; display: flex;
   flex-direction: column; align-items: center; gap: 6px; cursor: grab; font-size: 11px; font-weight: 600; color: var(--muted);
@@ -280,6 +287,35 @@ pre.sql { background: var(--code); border: 1px solid var(--line); border-radius:
 button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visible,
 .canvas .pr-insight-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
+/* ── folded rails (T48); a narrow window stacks the rails instead, open ──────── */
+@media (min-width: 861px) {
+  .fold-left .main { --lw: 60px; }
+  .fold-right .main { --rw: 36px; }
+  .fold-left .left .tabs button span, .fold-left .left .tile span, .fold-left .left .q-t {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  .fold-left .left .rhead { flex-direction: column-reverse; align-items: center; }
+  .fold-left .left .tabs { flex: none; display: flex; flex-direction: column; padding: 4px 0 6px; }
+  .fold-left .left .tabs button { width: 40px; padding: 8px 0; }
+  .fold-left .left .fold { margin: 8px 0 0; }
+  .fold-left .left .fold .i { transform: scaleX(-1); }
+  .fold-left .left .pane { padding: 8px 8px 12px; }
+  .fold-left .left .cap, .fold-left .left .hint, .fold-left .left .badge, .fold-left .left .flds,
+  .fold-left .left .qcard > button.query > .i, .fold-left .left .muted { display: none; }
+  .fold-left .left .tiles { grid-template-columns: 1fr; }
+  .fold-left .left .tile { padding: 9px 0; }
+  .fold-left .left .qcard > button.query { justify-content: center; padding: 7px 0; }
+  .fold-left .left .q-m {
+    display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; font-size: 10.5px; font-weight: 800;
+    letter-spacing: .02em; background: var(--hi2); color: var(--accent);
+  }
+  .fold-left .left .qcard.bad .q-m { color: var(--bad); }
+  .fold-right .right .tabs, .fold-right .right .pane { display: none; }
+  .fold-right .right .rhead { justify-content: center; border-bottom: 0; }
+  .fold-right .right .fold { margin: 8px 0; }
+  .fold-right .right .fold .i { transform: none; }
+}
+
 @media (max-width: 1180px) {
   .main { --lw: var(--lw-user, 240px); --rw: var(--rw-user, 280px); }
   .ffs button span, .top .btn span, .brand small, .who select { display: none; }
@@ -287,7 +323,7 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
 @media (max-width: 860px) {
   .main { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .left, .stage, .right { grid-column: 1; }
-  .split { display: none; }
+  .split, .fold, .pane-t { display: none; }
   .left, .right { max-height: 46vh; }
 }
 @media (prefers-reduced-motion: reduce) {

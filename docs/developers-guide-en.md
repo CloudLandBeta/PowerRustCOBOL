@@ -21508,11 +21508,17 @@ The Studio is laid out in four parts: a **title bar**, a **left rail** with four
 
 An insight that is Archived or Removed opens read-only.
 
-**The rails can be hidden and resized.** The two buttons at the right end of the title bar show or
-hide the left rail and the inspector. Drag the strip between a rail and the page to make the rail
-wider or narrower; drag it almost shut to hide the rail, and double-click it for the default width.
-With the strip focused, the arrow keys move it and **Home** gives the default width. The Studio
-remembers what you chose, for every insight, in that browser.
+**The rails fold and resize, as the IDE's toolbox and properties pane do.** Drag the strip between
+a rail and the page to make the rail wider or narrower. Its tabs and the Visuals tiles keep their
+size and move to the next line when they no longer fit. Make the left rail narrower than its widest
+tab and it folds to an icon rail: its tabs and the open tab's buttons become icons (each named when
+you point at it), and each query shows two letters, *SA* for *Sales (all sources)*. Make the
+inspector narrower than 240 px and it folds to a thin strip with only its chevron. A rail's chevron
+(at the top of the rail) and the two buttons at the right end of the title bar fold it or open it
+again. A folded rail opens at the width it had; drag its strip out to open it at another. Double-click
+the strip for the default width. With the strip focused, the arrow keys move it, and **Home** opens
+the rail at the default width. The Studio remembers what you chose, for every insight, in that
+browser. In a window narrower than 860 px the rails stack under the page, open.
 
 **What comes in a later version is shown, disabled.** The Studio already shows where these will be,
 and each says *Not in this version yet* when you point at it: **Paper**, **Viewing as**,

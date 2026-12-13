@@ -1,6 +1,19 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.177 — 2026-12-13
+
+**The Visual Insight Studio's rails wrap instead of squeezing, and fold as the IDE's toolbox and properties pane do (spec 117, T48).**
+- **Wrap, never squeeze (operator, 2026-12-13):** a rail's tabs are cells of one width on a grid that wraps (2×2 on the left at the default width; the inspector's four in one row), and the Visuals tiles keep at least 76 px and wrap. A tab's label is never cut.
+- **The left rail folds to an icon rail:** narrower than 140 px (its widest tab beside its chevron), it is a 60 px rail with its chevron, its tabs as icons and the open tab's buttons as icons. A visual's icon is still clicked or dragged onto the canvas; a query shows two letters (*SA* for *Sales (all sources)*). Each icon keeps its name in its title and for assistive technology.
+- **The inspector folds completely:** narrower than 240 px, it is a 36 px strip holding only its chevron, as the IDE's properties pane.
+- **Each rail has its own chevron**, which flips the same state as the title bar's toggle. The splitter stays on a folded rail, so dragging it out opens it. A folded rail opens at the width it had before the drag that folded it; double-click and Home open it at the default width. In a window narrower than 860 px the rails stack open, with no fold controls.
+- **Texts:** the pane toggles and the splitter say *collapse* and *expand*, in the six languages.
+- **Docs:** Developer's Guide §27.3.
+- **Checked:** the Studio's tests (shell, panes, canvas, icons, freshness) and `cobolt-ide prebuilt_chunked_kb`. In a browser at 1512×900 and 800 px against a read-only stand-in server serving PowerInsights: the wrapped tabs and tiles, folding and opening each rail by drag, chevron, title-bar toggle, keys, Home and double-click, the width kept over a fold and a reload, no script errors.
+- **Not checked:** the IDE's own Studio server.
+
+
 ## 2.1.176 — 2026-12-13
 
 **The Visual Insight Studio's left rail lists the insight's queries, and both side panes can be hidden, shown and resized (spec 117, T47).**

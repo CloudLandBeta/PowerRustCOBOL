@@ -81,7 +81,7 @@ pub fn pane(doc: &Doc, t: &Texts) -> String {
     let mut out = format!("<h4 class=\"cap\">{}</h4><div class=\"tiles\">", esc(t.drag_onto));
     for (kind, name) in KINDS {
         out.push_str(&format!(
-            "<button type=\"button\" class=\"tile kind\" data-kind=\"{name}\" draggable=\"{}\"{}>{}<span>{}</span></button>",
+            "<button type=\"button\" class=\"tile kind\" data-kind=\"{name}\" draggable=\"{}\" title=\"{3}\"{}>{}<span>{3}</span></button>",
             !off,
             if off { " disabled" } else { "" },
             icons::icon(name),

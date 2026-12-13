@@ -12,8 +12,10 @@ import init, { shell, lang, queries_pane, query_tab, diagnose, query_patch, visu
 const ready = init();
 // The rails (T47): declared before `state`, whose panes are read from the page's storage.
 const PANES_KEY = 'prc-insight-studio.panes';
-const MIN_RAIL = 200;   // narrower than this, a rail's panes do not fit
-const HIDE_BELOW = 120; // dragged narrower than this, the rail is hidden
+// The narrowest an open rail may be (T48): the left one holds its widest tab (86 px, studio.css --tabw) beside its
+// chevron, and one Visuals tile; the inspector, as the IDE's properties pane, its narrowest usable form. Narrower than
+// that, a rail folds: the left one to an icon rail, the inspector to a strip with only its chevron.
+const MIN_OPEN = { left: 140, right: 240 };
 const MIN_STAGE = 360;
 
 const state = {
@@ -386,7 +388,7 @@ document.addEventListener('click', (ev) => {
     paintPanes();
     drawCanvas(); // the canvas is wider, or narrower
   } else if (t.classList.contains('query') && t.dataset.query) {
-    // A query opens in the inspector, shown if it was hidden.
+    // A query opens in the inspector, opened if it was folded.
     state.right = 'query'; state.query = t.dataset.query; state.text = null;
     if (state.selected) select('');
     const shown = state.panes.right.shown;
@@ -461,7 +463,8 @@ document.addEventListener('input', (ev) => {
   if (pending) pending.hidden = same;
 });
 
-// ── the rails: shown or hidden, and their widths (T47) ────────────────────────
+// ── the rails: open or folded, and their widths (T47, T48) ────────────────────
+// `shown` is true while a rail is open; a folded rail keeps the width it had, for when it opens again.
 
 function loadPanes() {
   const panes = { left: { shown: true, width: 0 }, right: { shown: true, width: 0 } };
@@ -470,7 +473,7 @@ function loadPanes() {
     for (const side of ['left', 'right']) {
       const p = saved[side] || {};
       if (typeof p.shown === 'boolean') panes[side].shown = p.shown;
-      if (Number.isFinite(p.width) && p.width >= MIN_RAIL) panes[side].width = Math.round(p.width);
+      if (Number.isFinite(p.width) && p.width >= MIN_OPEN[side]) panes[side].width = Math.round(p.width);
     }
   } catch (e) { /* no storage, or not ours: the defaults */ }
   return panes;
@@ -480,12 +483,12 @@ function savePanes() {
   try { localStorage.setItem(PANES_KEY, JSON.stringify(state.panes)); } catch (e) { /* kept for this page only */ }
 }
 
-// The rails as state.panes says: hidden or shown, at the developer's width or the default (0).
+// The rails as state.panes says: open or folded, at the developer's width or the default (0).
 function paintPanes() {
   const el = app();
   for (const [side, prop] of [['left', '--lw-user'], ['right', '--rw-user']]) {
     const p = state.panes[side];
-    el.classList.toggle('no-' + side, !p.shown);
+    el.classList.toggle('fold-' + side, !p.shown);
     if (p.width) el.style.setProperty(prop, p.width + 'px'); else el.style.removeProperty(prop);
     for (const b of el.querySelectorAll(`[data-toggle="${side}"]`)) {
       b.classList.toggle('on', p.shown);
@@ -502,11 +505,19 @@ function maxRail(side) {
   const main = app().querySelector('.main');
   const other = app().querySelector(side === 'left' ? '.right' : '.left');
   const otherWidth = other && other.offsetParent ? other.getBoundingClientRect().width + 10 : 0;
-  return Math.max(MIN_RAIL, main.getBoundingClientRect().width - otherWidth - 10 - MIN_STAGE);
+  return Math.max(MIN_OPEN[side], main.getBoundingClientRect().width - otherWidth - 10 - MIN_STAGE);
 }
 
+// A rail asked to be `width` wide: narrower than it can be open, it folds and keeps its width; otherwise it opens at
+// that width, as far as the stage allows.
 function setRail(side, width) {
-  state.panes[side].width = Math.round(Math.min(maxRail(side), Math.max(MIN_RAIL, width)));
+  const p = state.panes[side];
+  if (width < MIN_OPEN[side]) {
+    p.shown = false;
+  } else {
+    p.shown = true;
+    p.width = Math.round(Math.min(maxRail(side), width));
+  }
   paintPanes();
 }
 
@@ -517,7 +528,7 @@ document.addEventListener('pointerdown', (ev) => {
   ev.preventDefault();
   const side = split.dataset.split;
   const rail = app().querySelector(side === 'left' ? '.left' : '.right');
-  drag = { side, split, before: { ...state.panes[side] }, startX: ev.clientX, startWidth: rail.getBoundingClientRect().width, raw: 0 };
+  drag = { side, split, startX: ev.clientX, startWidth: rail.getBoundingClientRect().width, before: state.panes[side].width };
   split.setPointerCapture(ev.pointerId);
   split.classList.add('dragging');
   document.documentElement.classList.add('dragging-split');
@@ -525,8 +536,7 @@ document.addEventListener('pointerdown', (ev) => {
 document.addEventListener('pointermove', (ev) => {
   if (!drag) return;
   const dx = ev.clientX - drag.startX;
-  drag.raw = drag.startWidth + (drag.side === 'left' ? dx : -dx);
-  setRail(drag.side, drag.raw);
+  setRail(drag.side, drag.startWidth + (drag.side === 'left' ? dx : -dx));
 });
 function endDrag(ev) {
   if (!drag) return;
@@ -535,10 +545,8 @@ function endDrag(ev) {
   d.split.classList.remove('dragging');
   document.documentElement.classList.remove('dragging-split');
   try { d.split.releasePointerCapture(ev.pointerId); } catch (e) { /* already released */ }
-  if (d.raw && d.raw < HIDE_BELOW) {
-    // Dragged almost shut: hidden, its width as it was, for when it is shown again.
-    state.panes[d.side] = { shown: false, width: d.before.width };
-  }
+  // Dragged shut: it opens again at the width it had before this drag, not one it passed on the way.
+  if (!state.panes[d.side].shown) state.panes[d.side].width = d.before;
   savePanes();
   paintPanes();
   drawCanvas(); // the visuals are drawn for their new size
@@ -548,22 +556,25 @@ document.addEventListener('pointercancel', endDrag);
 document.addEventListener('dblclick', (ev) => {
   const split = ev.target.closest && ev.target.closest('[data-split]');
   if (!split) return;
-  state.panes[split.dataset.split].width = 0; // the default width
+  state.panes[split.dataset.split] = { shown: true, width: 0 }; // open, at the default width
   savePanes();
   paintPanes();
   drawCanvas();
 });
-// From the keyboard: the arrows move the splitter 16 px, Home gives the default width.
+// From the keyboard: the arrows move the splitter 16 px (a folded rail opens at its width), Home opens it at the default.
 document.addEventListener('keydown', (ev) => {
   const split = ev.target.closest && ev.target.closest('[data-split]');
   if (!split) return;
   const side = split.dataset.split;
   const rail = app().querySelector(side === 'left' ? '.left' : '.right');
   const step = ev.key === 'ArrowRight' ? 16 : ev.key === 'ArrowLeft' ? -16 : 0;
-  if (step) {
-    setRail(side, rail.getBoundingClientRect().width + (side === 'left' ? step : -step));
+  const grow = side === 'left' ? step : -step;
+  if (step && !state.panes[side].shown) {
+    if (grow > 0) { state.panes[side].shown = true; paintPanes(); }
+  } else if (step) {
+    setRail(side, rail.getBoundingClientRect().width + grow);
   } else if (ev.key === 'Home') {
-    state.panes[side].width = 0;
+    state.panes[side] = { shown: true, width: 0 };
     paintPanes();
   } else {
     return;

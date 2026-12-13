@@ -51,11 +51,13 @@ pub fn pane(doc: &Doc, shown: Option<&str>, t: &Texts) -> String {
         let reads = tables(q);
         let meta = if reads.is_empty() { lang.to_string() } else { format!("{lang} · {}", reads.join(", ")) };
         out.push_str(&format!(
-            "<li class=\"qcard{}{}\"><button type=\"button\" class=\"query\" data-query=\"{}\" aria-pressed=\"{open}\">{}<span class=\"q-t\"><b>{}</b><small title=\"{}\">{}</small></span><span class=\"badge\">{}</span></button>",
+            "<li class=\"qcard{}{}\"><button type=\"button\" class=\"query\" data-query=\"{}\" aria-pressed=\"{open}\" title=\"{}\">{}<span class=\"q-m\" aria-hidden=\"true\">{}</span><span class=\"q-t\"><b>{}</b><small title=\"{}\">{}</small></span><span class=\"badge\">{}</span></button>",
             if open { " on" } else { "" },
             if broken.is_some() { " bad" } else { "" },
             esc(&q.id),
+            esc(&format!("{} — {}", q.name, broken.as_deref().unwrap_or(&meta))),
             icons::icon("query"),
+            esc(&monogram(&q.name)),
             esc(&q.name),
             esc(broken.as_deref().unwrap_or(&meta)),
             esc(broken.as_deref().unwrap_or(&meta)),
@@ -107,4 +109,17 @@ fn fields(doc: &Doc, fields: &[QueryField], t: &Texts) -> String {
     }
     out.push_str("</ul>");
     out
+}
+
+
+/// The two letters that stand for a query on the folded rail (T48): the first letters of its first two words
+/// (*Sales (all sources)* → `SA`, *LEDGER-PG* → `LP`), or the first two of a one-word name.
+pub fn monogram(name: &str) -> String {
+    let words: Vec<&str> = name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let letters: String = match words.as_slice() {
+        [] => "?".to_string(),
+        [one] => one.chars().take(2).collect(),
+        [a, b, ..] => a.chars().take(1).chain(b.chars().take(1)).collect(),
+    };
+    letters.to_uppercase()
 }
