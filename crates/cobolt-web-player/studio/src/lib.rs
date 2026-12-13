@@ -10,9 +10,9 @@
 //! (`/s/<token>/`), and the API beside them (`/s/<token>/api/…`, `cobolt-project-tools`
 //! `insight_studio`). The page (`web/index.js`) asks `api/session` and hands its text to
 //! [`shell`], which answers the Studio's markup in the IDE's language: the title bar with the
-//! insight and its state, and the five panes of Phase 1 (Data, Visuals, Format, Query, Theme).
-//! The page then asks `api/insight` and `api/catalog` and fills them: [`data_pane`] and [`query_tab`]
-//! (T34, [`data`], [`query`]), checking a query as it is typed ([`diagnose`]); the draft is changed
+//! insight and its state, the left rail (Queries, Visuals), the stage and the inspector (Format, Query).
+//! The page then asks `api/insight` and `api/catalog` and fills them: [`queries_pane`] and [`query_tab`]
+//! (T34, T47, [`queries`], [`query`]), checking a query as it is typed ([`diagnose`]); the draft is changed
 //! through `api/patch`, `api/undo` and `api/redo` (T33).
 //!
 //! The Studio holds no secret and opens no connection of its own: everything goes through the API
@@ -23,12 +23,12 @@ use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
 pub mod canvas;
-pub mod data;
 pub mod doc;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod fingerprint;
 pub mod format;
 pub mod icons;
+pub mod queries;
 pub mod query;
 pub mod texts;
 pub mod visuals;
@@ -93,11 +93,12 @@ fn text_at<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key).and_then(Value::as_str).filter(|s| !s.is_empty())
 }
 
-/// The Data pane for `{"lang", "opened", "catalog"}` ([`data::pane`]).
+/// The Queries pane for `{"lang", "opened", "catalog", "query"?}`, `query` the one the inspector shows
+/// ([`queries::pane`]).
 #[wasm_bindgen]
-pub fn data_pane(arg: &str) -> Result<String, String> {
-    let (_, t, d) = argument(arg)?;
-    Ok(data::pane(&d, t))
+pub fn queries_pane(arg: &str) -> Result<String, String> {
+    let (v, t, d) = argument(arg)?;
+    Ok(queries::pane(&d, text_at(&v, "query"), t))
 }
 
 /// The Query tab for `{"lang", "opened", "catalog", "query"?, "text"?, "visual"?}` ([`query::tab`]).
@@ -204,10 +205,11 @@ pub fn query_patch(arg: &str) -> Result<String, String> {
     .to_string())
 }
 
-/// The Studio's markup (spec 117 §4.2, T45): the title bar, the left rail (Data, Visuals, Templates, Layers),
+/// The Studio's markup (spec 117 §4.2, T45, T47): the title bar, the left rail (Queries, Visuals, Templates, Layers),
 /// the stage (the Ask bar, the status strip, the pages and slicers, the canvas in its device frame) and the
 /// inspector (Format, Query, Notes, Code), laid out as the approved prototype is. What this version does not
-/// have yet is shown disabled, its reason in its title (operator, 2026-12-12). Every value from the session is
+/// have yet is shown disabled, its reason in its title (operator, 2026-12-12). Each rail can be hidden from the
+/// title bar and resized by the splitter beside it (T47; the page keeps both). Every value from the session is
 /// escaped.
 pub fn markup(s: &Session) -> String {
     let t = Texts::of(&s.lang);
@@ -284,19 +286,29 @@ pub fn markup(s: &Session) -> String {
             icons::icon("redo")
         ));
     }
+    // The rails' toggles (T47): pressed while the rail shows.
+    out.push_str("<span class=\"vsep\"></span>");
+    for (side, icon, label) in [("left", "pane-left", t.pane_left), ("right", "pane-right", t.pane_right)] {
+        out.push_str(&format!(
+            "<button type=\"button\" class=\"ib pane-t on\" data-toggle=\"{side}\" aria-pressed=\"true\" title=\"{0}\" aria-label=\"{0}\">{1}</button>",
+            esc(label),
+            icons::icon(icon)
+        ));
+    }
     out.push_str("</header>");
 
     out.push_str("<div class=\"main\">");
     // The left rail.
-    out.push_str(&format!("<aside class=\"left glass\" aria-label=\"{}\"><nav class=\"tabs\" role=\"tablist\">", esc(t.data)));
-    out.push_str(&rail_tab("ltab", "data", "data", t.data, false));
+    out.push_str(&format!("<aside class=\"left glass\" aria-label=\"{}\"><nav class=\"tabs\" role=\"tablist\">", esc(t.queries)));
+    out.push_str(&rail_tab("ltab", "queries", "query", t.queries, false));
     out.push_str(&rail_tab("ltab", "visuals", "visuals", t.visuals, true));
     out.push_str(&later_tab("templates", t.templates, t));
     out.push_str(&later_tab("layers", t.layers, t));
     out.push_str("</nav>");
-    out.push_str(&format!("<div class=\"pane data\" data-pane=\"data\" role=\"tabpanel\" aria-label=\"{}\" hidden></div>", esc(t.data)));
+    out.push_str(&format!("<div class=\"pane queries\" data-pane=\"queries\" role=\"tabpanel\" aria-label=\"{}\" hidden></div>", esc(t.queries)));
     out.push_str(&format!("<div class=\"pane visuals\" data-pane=\"visuals\" role=\"tabpanel\" aria-label=\"{}\"></div>", esc(t.visuals)));
     out.push_str("</aside>");
+    out.push_str(&splitter("left", t));
 
     // The stage.
     out.push_str("<section class=\"stage\">");
@@ -339,6 +351,7 @@ pub fn markup(s: &Session) -> String {
         esc(t.canvas)
     ));
     out.push_str("</section>");
+    out.push_str(&splitter("right", t));
 
     // The inspector.
     out.push_str(&format!("<aside class=\"right glass\" aria-label=\"{}\"><nav class=\"tabs\" role=\"tablist\">", esc(t.format)));
@@ -351,6 +364,14 @@ pub fn markup(s: &Session) -> String {
     out.push_str(&format!("<div class=\"pane query drawer\" data-pane=\"query\" role=\"tabpanel\" aria-label=\"{}\" hidden></div>", esc(t.query)));
     out.push_str("</aside></div>");
     out
+}
+
+/// The splitter beside a rail (T47): dragged, or moved with the arrow keys, it sets the rail's width.
+fn splitter(side: &str, t: &Texts) -> String {
+    format!(
+        "<div class=\"split split-{side}\" data-split=\"{side}\" role=\"separator\" aria-orientation=\"vertical\" tabindex=\"0\" title=\"{0}\" aria-label=\"{0}\"></div>",
+        esc(t.resize)
+    )
 }
 
 /// A tab of a rail: `kind` is `ltab` (left) or `rtab` (the inspector).
@@ -419,12 +440,19 @@ mod tests {
         for part in ["<header class=\"top glass\">", "<aside class=\"left glass\"", "<section class=\"stage\">", "<aside class=\"right glass\""] {
             assert!(en.contains(part), "{part}");
         }
-        for (rail, tab, label) in [("ltab", "data", "Data"), ("ltab", "visuals", "Visuals"), ("rtab", "format", "Format"), ("rtab", "query", "Query")] {
+        for (rail, tab, label) in [("ltab", "queries", "Queries"), ("ltab", "visuals", "Visuals"), ("rtab", "format", "Format"), ("rtab", "query", "Query")] {
             assert!(en.contains(&format!("data-{rail}=\"{tab}\" role=\"tab\"")) && en.contains(&format!("<span>{label}</span>")), "{tab}");
         }
         assert!(en.contains("data-mode=\"preview\"") && en.contains("data-ff=\"tablet\""), "Preview and the form factors work");
         assert!(en.contains("data-action=\"undo\" title=\"Undo\" aria-label=\"Undo\" disabled>"), "an editable insight has Undo");
         assert!(!en.contains("st-readonly"));
+        // Each rail has its toggle in the title bar and its splitter (T47).
+        for (side, label) in [("left", "Show or hide the left pane"), ("right", "Show or hide the right pane")] {
+            assert!(en.contains(&format!("data-toggle=\"{side}\" aria-pressed=\"true\" title=\"{label}\"")), "{side}");
+            assert!(en.contains(&format!("data-split=\"{side}\" role=\"separator\"")), "{side}");
+        }
+        let [l, sl, st, sr, r] = ["<aside class=\"left", "data-split=\"left\"", "<section class=\"stage\"", "data-split=\"right\"", "<aside class=\"right"].map(|p| en.find(p).unwrap());
+        assert!(l < sl && sl < st && st < sr && sr < r, "the splitters sit between the rails and the stage");
         // What this version does not have yet is there, disabled, its reason in its title.
         for later in ["Paper", "Versions", "Export", "Share", "Publish", "Templates", "Layers", "Notes", "Code", "Add a page"] {
             let title = format!("title=\"{later} — Not in this version yet.\"");
@@ -434,11 +462,11 @@ mod tests {
         }
         assert!(en.contains("placeholder=\"Ask for a visual, a dashboard or a printable report\" aria-label=") && en.contains(" disabled><button type=\"button\" class=\"btn pri\" disabled>Generate<"));
         let pt = shell(&session("pt", "archived")).unwrap();
-        assert!(pt.contains("<span>Dados</span>") && pt.contains(">Arquivado<") && pt.contains(">no ar v2<") && pt.contains("st-readonly"), "{pt}");
+        assert!(pt.contains("<span>Consultas</span>") && pt.contains(">Arquivado<") && pt.contains(">no ar v2<") && pt.contains("st-readonly"), "{pt}");
         assert!(!pt.contains("data-action=\"undo\""), "a read-only insight has no Undo");
         assert!(pt.contains("title=\"Publicar — Ainda não está nesta versão.\""), "{pt}");
         let ja = shell(&session("ja", "edited")).unwrap();
-        assert!(ja.contains("<span>データ</span>") && ja.contains("v2"), "{ja}");
+        assert!(ja.contains("<span>クエリ</span>") && ja.contains("v2"), "{ja}");
         assert_eq!(lang(&session("zh", "created")), "zh");
         assert_eq!(lang(&session("xx", "created")), "en", "an unknown language is English");
         assert!(shell("{").is_err());

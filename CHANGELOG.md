@@ -1,6 +1,17 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.176 — 2026-12-13
+
+**The Visual Insight Studio's left rail lists the insight's queries, and both side panes can be hidden, shown and resized (spec 117, T47).**
+- **Queries replaces Data (operator, 2026-12-13):** the data-source cards were display-only, so the left rail now lists the insight's queries. Each card shows the query's language, the tables it reads (FROM and JOIN, from the parsed query) and how many visuals use it. The query shown in the Query tab is open, with its fields typed as dimension, measure with its aggregation, or key. A query that no longer checks shows its diagnosis on the card. Clicking a card opens it in the Query tab and shows the inspector if it was hidden. The data sources stay in the IDE's Data Sources. `studio/src/data.rs` becomes `studio/src/queries.rs`; `data_pane` becomes `queries_pane`.
+- **Hide, show and resize the rails:** two buttons at the right of the title bar show or hide the left rail and the inspector. A splitter between each rail and the stage resizes it; dragging it almost shut hides the rail and keeps its width for when it comes back; a double-click restores the default width; with the splitter focused, the arrow keys move it 16 px and Home restores it. The stage keeps at least 360 px. The choice is remembered per browser (`prc-insight-studio.panes`). Preview mode and narrow windows hide the splitters and the buttons.
+- **Texts:** *Queries*, the two pane buttons and *Drag to resize* in the six languages; the four source-kind texts the old Data pane used are gone.
+- **Docs:** Developer's Guide §27.3 (the Queries tab, the rails).
+- **Checked:** the Studio's tests (shell, panes with the new `the_queries_pane_lists_each_query_its_tables_and_the_open_one_s_fields`, icons, freshness), `cobolt-project-tools --test insight_studio`, and `cobolt-ide prebuilt_chunked_kb` (the Guide change needs no KB rebuild). In a browser at 1512×900 against a read-only stand-in server serving PowerInsights: the Queries list, hiding the inspector, resizing, a reload keeping widths and hidden rails, a query click reopening the inspector, drag-to-hide, double-click and the keyboard.
+- **Not checked:** the IDE's own Studio server (the session's tool list predates `open_insight_studio`).
+
+
 ## 2.1.175 — 2026-12-13
 
 **The agents can open the Visual Insight Studio, the IDE answers them while its window is covered, and the Backend stops with the IDE (spec 117, T46).**

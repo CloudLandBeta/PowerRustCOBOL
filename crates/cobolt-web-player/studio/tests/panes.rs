@@ -4,14 +4,14 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! Spec 117 T34: the Data pane and the Query tab on the example's insight, model and data sources, as the
+//! Spec 117 T34, T47: the Queries pane and the Query tab on the example's insight, model and data sources, as the
 //! Studio's API answers them.
 
 use std::path::{Path, PathBuf};
 
 use cobolt_insight::model::datasource::DataSource;
 use cobolt_insight::model::semantic::SemanticModel;
-use cobolt_insight_studio::{data_pane, diagnose, query_patch, query_tab};
+use cobolt_insight_studio::{diagnose, queries_pane, query_patch, query_tab};
 use serde_json::{json, Value};
 
 fn example() -> PathBuf {
@@ -45,29 +45,42 @@ fn with(mut v: Value, extra: Value) -> String {
     v.to_string()
 }
 
+/// T47: the Queries pane lists the insight's queries, not the data sources (kept in the IDE). Each card says the
+/// tables it reads and how many visuals read it; the one the inspector shows is open, with its fields typed.
 #[test]
-fn the_data_pane_lists_each_source_its_fields_and_the_queries() {
-    let pane = data_pane(&request("en", None).to_string()).unwrap();
-    // Every source a card (T45): its logical table, its name, its kind and where it reads; the first one Default.
-    for (table, source, kind) in [("ledger", "LEDGER", "SQL · connection LEDGER"), ("customers", "CUSTMAST", "Indexed file · indexed/custmast.cidx"), ("tickets", "TICKETS", "CSV file · data/tickets-2026.csv"), ("targets", "TARGETS", "CSV file")] {
-        assert!(pane.contains(&format!("<b>{table}</b><small>{source} · {kind}")), "{table}: {pane}");
-    }
-    let first = pane.find("<b>ledger</b>").unwrap();
-    let default = pane.find("<span class=\"badge def\">Default</span>").unwrap();
-    assert!(default > first && default < pane.find("<b>customers</b>").unwrap(), "Default is the first source's");
-    assert_eq!(pane.matches("class=\"badge def\"").count(), 1);
-    assert!(pane.contains("<span class=\"badge\">ISAM</span>") && pane.contains("<span class=\"badge\">CSV</span>"), "the others say their kind");
-    assert_eq!(pane.matches("<details class=\"src\" open>").count(), 1, "the Default is open");
-    // Fields with their kind: revenue a measure with its aggregation, quarter a dimension, month the ledger's key.
+fn the_queries_pane_lists_each_query_its_tables_and_the_open_one_s_fields() {
+    let pane = queries_pane(&request("en", None).to_string()).unwrap();
+    // No data source cards any more.
+    assert!(!pane.contains("class=\"src") && !pane.contains("<b>customers</b>"), "{pane}");
+    // Each query a card: its name, its language and the tables it reads (FROM, then each JOIN), the visuals that read it
+    // (the example: 6 on q-sales-all-sources, 9 on q-ledger-pg, since its heatmap reads CSAT by region from the first).
+    assert!(pane.contains("data-query=\"q-sales-all-sources\" aria-pressed=\"true\"><svg"), "the first is open with none chosen: {pane}");
+    assert!(pane.contains("<b>Sales (all sources)</b><small title=\"SQL · ledger, customers, targets, tickets\">SQL · ledger, customers, targets, tickets</small></span><span class=\"badge\">6 visuals</span>"), "{pane}");
+    assert!(pane.contains("data-query=\"q-ledger-pg\" aria-pressed=\"false\"><svg"), "{pane}");
+    assert!(pane.contains("<b>LEDGER-PG</b><small title=\"SQL · ledger\">SQL · ledger</small></span><span class=\"badge\">9 visuals</span>"), "{pane}");
+    assert_eq!(pane.matches("<li class=\"qcard on\">").count(), 1);
+    assert_eq!(pane.matches("<ul class=\"flds\">").count(), 1, "only the open one lists its fields");
+    // The open one's fields with their kind: revenue a measure with its aggregation, quarter a dimension, month a key.
     assert!(pane.contains("class=\"fld meaf\" title=\"Measure · revenue\""), "{pane}");
     assert!(pane.contains("<span class=\"fl\">Revenue</span><span class=\"agg\">sum</span>"), "{pane}");
     assert!(pane.contains("class=\"fld dimf\" title=\"Dimension · quarter\""), "{pane}");
     assert!(pane.contains("class=\"fld keyf\" title=\"Key · month\""), "{pane}");
-    // The queries, and how many visuals read each (the example: 6 on q-sales-all-sources, 9 on q-ledger-pg, since its heatmap reads CSAT by region from the first, 2.1.149).
-    assert!(pane.contains("data-query=\"q-sales-all-sources\"><svg") && pane.contains("</svg>Sales (all sources)</button> <span class=\"muted\">6 visuals</span>"), "{pane}");
-    assert!(pane.contains("data-query=\"q-ledger-pg\"><svg") && pane.contains("</svg>LEDGER-PG</button> <span class=\"muted\">9 visuals</span>"), "{pane}");
-    let pt = data_pane(&request("pt", None).to_string()).unwrap();
-    assert!(pt.contains(">Padrão<") && pt.contains("Consultas deste insight") && pt.contains("9 visuais"), "{pt}");
+    assert!(pane.contains("title=\"Dimension · region\""), "a joined table's field: {pane}");
+
+    // The one the inspector shows is the open one.
+    let ledger = queries_pane(&with(request("en", None), json!({"query": "q-ledger-pg"}))).unwrap();
+    assert!(ledger.contains("data-query=\"q-ledger-pg\" aria-pressed=\"true\"") && ledger.contains("data-query=\"q-sales-all-sources\" aria-pressed=\"false\""), "{ledger}");
+    assert!(!ledger.contains("title=\"Dimension · region\""), "the ledger's own fields only: {ledger}");
+
+    // A query that does not check says why, in its card.
+    let mut broken = request("en", None);
+    broken["opened"]["insight"]["queries"][1]["text"] = json!("SELECT l.nps FROM ledger AS l");
+    let pane = queries_pane(&broken.to_string()).unwrap();
+    let card = &pane[pane.find("<li class=\"qcard bad\">").expect("a bad card")..];
+    assert!(card[..card.find("</li>").unwrap()].contains("nps"), "{card}");
+
+    let pt = queries_pane(&request("pt", None).to_string()).unwrap();
+    assert!(pt.contains("9 visuais") && pt.contains("title=\"Medida · revenue\""), "{pt}");
 }
 
 /// T34's Verify: an invalid query, typed, answers the line and column and what to write.

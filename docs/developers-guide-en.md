@@ -21500,13 +21500,19 @@ The Studio is laid out in four parts: a **title bar**, a **left rail** with four
 |---|---|
 | **Title bar** | The insight's name and its state (*Created*, *Edited*, *Published*…, with *live v3* when a version is live). **Design** edits the page; **Preview** hides the rails and the selection and shows the page as its users see it. **Desktop**, **Tablet** and **Phone** show each form factor's own layout, in a device frame. **Undo** and **Redo** keep the last 100 changes of each insight while the project is open. |
 | **Visuals tab** (left) | Add one of the eight visuals: **KPI card**, **gauge**, **column**, **bar**, **line**, **area**, **donut** and **table**. Click a tile or drag it onto the page. A new visual reads the first source's default query, its slots are filled from that query's fields, and it is titled from its fields in the IDE's language (*Revenue by Month*). It goes to the first free place of its size. |
-| **Data tab** (left) | Each data source as a card: its logical table, its name, its kind and where it reads (*SQL · connection LEDGER*, *Indexed file*, *CSV file*). The first source is the *Default*. Its fields as a query reads them, each marked as a dimension, a measure (with how it adds up, such as *sum*) or a key. Below are the queries of this insight and how many visuals read each; a click opens a query in the Query tab. |
+| **Queries tab** (left) | The insight's queries, each a card with its language, the logical tables it reads (*SQL · ledger, customers*) and how many visuals read it. A click opens the query in the Query tab, showing the inspector if it was hidden. The query the Query tab shows is open in the list too, with its fields, each marked as a dimension, a measure (with how it adds up, such as *sum*) or a key. A query that no longer checks says why, in red. The data sources themselves are in the IDE, under **Data Sources**. |
 | **Status strip** | The insight's state in words: not published yet, a draft with changes while production serves *v2*, or published. |
 | **Page tabs** | The insight's pages; a click shows one. |
 | **Format tab** (inspector) | With a visual selected: its title (*Title from the fields* keeps it in step with the slots), its data source or query, one picker per slot the visual draws, and its card and text colors. A slot that adds up offers only measures. With nothing selected: the theme's background, card and text colors, each with *Auto*. Every text color is checked against its background: one below WCAG AA is flagged with its contrast ratio. |
-| **Query tab** (inspector) | The selected visual's query, or the one chosen in the Data tab. Its text, checked as you type (*Line 4, column 16: Expected a value in quotes, found the end.*). Its fields. Then, for a visual that reads it, three statements: **Sent** (what the visual asks for), **Run with the policies** (with what the Backend adds, such as the row limit) and **Plan** (what each data program is asked for). **Apply** writes the query when it checks. |
+| **Query tab** (inspector) | The selected visual's query, or the one chosen in the Queries tab. Its text, checked as you type (*Line 4, column 16: Expected a value in quotes, found the end.*). Its fields. Then, for a visual that reads it, three statements: **Sent** (what the visual asks for), **Run with the policies** (with what the Backend adds, such as the row limit) and **Plan** (what each data program is asked for). **Apply** writes the query when it checks. |
 
 An insight that is Archived or Removed opens read-only.
+
+**The rails can be hidden and resized.** The two buttons at the right end of the title bar show or
+hide the left rail and the inspector. Drag the strip between a rail and the page to make the rail
+wider or narrower; drag it almost shut to hide the rail, and double-click it for the default width.
+With the strip focused, the arrow keys move it and **Home** gives the default width. The Studio
+remembers what you chose, for every insight, in that browser.
 
 **What comes in a later version is shown, disabled.** The Studio already shows where these will be,
 and each says *Not in this version yet* when you point at it: **Paper**, **Viewing as**,
