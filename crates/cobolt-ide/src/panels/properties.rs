@@ -6032,24 +6032,6 @@ impl PropertiesPanel {
                     .set_props
                     .push((id.to_owned(), key.into(), PropValue::String(picked)));
             }
-            // Spec 117 §11.2: the project's insights, with their state, as `insight:<id>`.
-            ui.menu_button("📊", |ui| {
-                let insights = project_insights();
-                if insights.is_empty() {
-                    ui.label(egui::RichText::new(tr.prop_viewer_no_insights).weak());
-                }
-                for (insight_id, name, state) in insights {
-                    let text = format!("{name}  ·  {state}");
-                    if ui.button(text).on_hover_text(format!("insight:{insight_id}")).clicked() {
-                        let picked = format!("insight:{insight_id}");
-                        *buf = picked.clone();
-                        action.set_props.push((id.to_owned(), key.into(), PropValue::String(picked)));
-                        ui.close();
-                    }
-                }
-            })
-            .response
-            .on_hover_text(tr.prop_viewer_insight_pick);
             if ui
                 .add_enabled(!cur.is_empty(), egui::Button::new("✕"))
                 .on_hover_text(tr.settings_bg_clear)
@@ -10181,6 +10163,7 @@ impl PropertiesPanel {
             ControlType::Viewer if phase == TypeSection::Basic => {
                 section_header(ui, tr.sec_viewer_document);
                 self.document_picker_row(ui, ctrl, id, "Source", "Source", tr, action);
+                insight_source_rows(ui, ctrl, id, "Source", tr, action);
                 combo_row_inline(
                     ui, id, "Format", ctrl, action,
                     &["", "Text", "Markdown", "Image", "Pdf", "HtmlSubset", "Insight"],
@@ -10220,6 +10203,7 @@ impl PropertiesPanel {
                     self.document_picker_row(
                         ui, ctrl, id, "View2Source", "View2 Source", tr, action,
                     );
+                    insight_source_rows(ui, ctrl, id, "View2Source", tr, action);
                     int_prop_row(
                         ui, id, "View2Zoom", "View2 Zoom (%)", ctrl, action, 25..=1600, None, 100,
                     );
@@ -15871,11 +15855,136 @@ fn busy_row_readonly(ui: &mut Ui, ctrl: &Control) {
 /// a repaint, and the write lands on `lost_focus` — the same shape the
 /// Snackbar's `Text` row already uses, lifted out so three Viewer rows do
 /// not each repeat it.
-/// The project's insights for the Viewer's Source picker (spec 117 §11.2): each folder under
-/// `insights/` that holds an `insight.cins`, as its id, its name and its state, in name order. Read
-/// only while the picker's menu is open.
+/// Spec 117 T49 — the *Insight* and *Start page* rows under a Viewer's source (`Source`, or `View2Source` when the
+/// Viewer is split): two pickers that write the `insight:` reference, so nobody types it. *Insight* lists the
+/// project's insights with their state; *Start page* appears once the source is an insight and lists its pages (of the
+/// pinned version when the reference pins one, else of the draft). `Source` stays the one place the choice is kept:
+/// code that sets it, and the text row above, change what these rows show.
+fn insight_source_rows(ui: &mut Ui, ctrl: &Control, id: &str, key: &str, tr: &crate::i18n::Tr, action: &mut InspectorAction) {
+    use cobolt_forms::viewer_insight::{insight_reference, source_for_insight, source_with_page};
+    let cur = ctrl.get_prop(key).map(|v| v.as_str().to_owned()).unwrap_or_default();
+    let parsed = insight_reference(&cur);
+    let insights = cached(&format!("insights:{}", project_path("insights").display()), project_insights);
+    let view2 = key == "View2Source";
+    let (label, help, page_label, page_help) = if view2 {
+        ("View2 Insight", "View2Insight", "View2 Start page", "View2InsightStartPage")
+    } else {
+        ("Insight", "Insight", "Start page", "InsightStartPage")
+    };
+    let set = |action: &mut InspectorAction, value: String| action.set_props.push((id.to_owned(), key.to_owned(), PropValue::String(value)));
+    property_row_keyed(ui, label, Some(help), |ui| {
+        let none = crate::ui_text::tx("(none)");
+        let shown = match &parsed {
+            Some(Ok(r)) => insights.iter().find(|i| i.0 == r.name).map(|i| i.1.clone()).unwrap_or_else(|| format!("{} ⚠", r.name)),
+            Some(Err(_)) => format!("{} ⚠", cur.trim()),
+            None => none.to_owned(),
+        };
+        egui::ComboBox::from_id_salt(format!("insrc_{id}_{key}"))
+            .selected_text(shown)
+            .width(ui.available_width())
+            .show_ui(ui, |ui| {
+                if ui.selectable_label(parsed.is_none(), none).clicked() && parsed.is_some() {
+                    set(action, String::new());
+                }
+                if insights.is_empty() {
+                    ui.label(egui::RichText::new(tr.prop_viewer_no_insights).weak());
+                }
+                for (insight_id, name, state) in insights.iter() {
+                    let on = matches!(&parsed, Some(Ok(r)) if &r.name == insight_id);
+                    let text = format!("{name}  ·  {state}");
+                    if ui.selectable_label(on, text).on_hover_text(format!("insight:{insight_id}")).clicked() && !on {
+                        set(action, source_for_insight(&cur, insight_id));
+                    }
+                }
+            })
+            .response
+            .on_hover_text(tr.prop_viewer_insight_pick);
+    });
+    let Some(Ok(reference)) = parsed else { return };
+    let file = match reference.pin {
+        cobolt_forms::viewer_insight::InsightPin::Version(n) => format!("{}/insight.cins", reference.version_folder(n)),
+        cobolt_forms::viewer_insight::InsightPin::Live => reference.draft_file(),
+    };
+    let path = project_path(&file);
+    let pages = cached(&format!("pages:{}", path.display()), || insight_pages(&path));
+    property_row_keyed(ui, page_label, Some(page_help), |ui| {
+        let first = crate::ui_text::tx("First page");
+        let shown = match &reference.page {
+            None => first.to_owned(),
+            Some(p) => pages.iter().find(|(pid, _)| pid == p).map(|(_, n)| n.clone()).unwrap_or_else(|| format!("{p} ⚠")),
+        };
+        egui::ComboBox::from_id_salt(format!("inspage_{id}_{key}"))
+            .selected_text(shown)
+            .width(ui.available_width())
+            .show_ui(ui, |ui| {
+                if ui.selectable_label(reference.page.is_none(), first).clicked() && reference.page.is_some() {
+                    if let Some(s) = source_with_page(&cur, None) {
+                        set(action, s);
+                    }
+                }
+                for (page_id, name) in pages.iter() {
+                    let on = reference.page.as_deref() == Some(page_id.as_str());
+                    let text = name.clone();
+                    if ui.selectable_label(on, text).on_hover_text(format!("#{page_id}")).clicked() && !on {
+                        if let Some(s) = source_with_page(&cur, Some(page_id)) {
+                            set(action, s);
+                        }
+                    }
+                }
+            });
+    });
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The project a test draws the insight rows against, without moving the process-wide asset anchor.
+    static TEST_PROJECT: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// `rel`, a path in the open project (the asset anchor; a test's own project in tests).
+fn project_path(rel: &str) -> std::path::PathBuf {
+    #[cfg(test)]
+    if let Some(root) = TEST_PROJECT.with(|t| t.borrow().clone()) {
+        return root.join(rel);
+    }
+    cobolt_forms::assets::resolve(rel)
+}
+
+/// The pages of the insight definition at `path`, as their id and name, in their order; none when it does not read.
+fn insight_pages(path: &std::path::Path) -> Vec<(String, String)> {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|t| cobolt_insight::model::insight::Insight::from_json(&t).ok())
+        .map(|i| i.pages.into_iter().map(|p| (p.id, p.name)).collect())
+        .unwrap_or_default()
+}
+
+/// `read()`'s answer for `key`, read again at most every two seconds: the Properties pane is drawn each frame, and the
+/// insight rows need not read the project's files that often (T49).
+fn cached<T: Clone + 'static>(key: &str, read: impl FnOnce() -> T) -> T {
+    use std::any::Any;
+    thread_local! {
+        static CACHE: std::cell::RefCell<std::collections::HashMap<String, (std::time::Instant, Box<dyn Any>)>> =
+            std::cell::RefCell::new(std::collections::HashMap::new());
+    }
+    let fresh = CACHE.with(|c| {
+        c.borrow()
+            .get(key)
+            .filter(|(at, _)| at.elapsed() < std::time::Duration::from_secs(2))
+            .and_then(|(_, v)| v.downcast_ref::<T>().cloned())
+    });
+    if let Some(v) = fresh {
+        return v;
+    }
+    let v = read();
+    CACHE.with(|c| c.borrow_mut().insert(key.to_owned(), (std::time::Instant::now(), Box::new(v.clone()))));
+    v
+}
+
+/// The project's insights for the Viewer's *Insight* row (spec 117 §11.2, T49): each folder under
+/// `insights/` that holds an `insight.cins`, as its id, its name and its state, in name order.
 fn project_insights() -> Vec<(String, String, String)> {
-    let root = cobolt_forms::assets::resolve("insights");
+    let root = project_path("insights");
     let Ok(entries) = std::fs::read_dir(&root) else { return Vec::new() };
     let mut out = Vec::new();
     for e in entries.flatten() {
@@ -20913,6 +21022,40 @@ mod label_help_tests {
         }
         println!("{} family checks over {panes} panes ({} control types × 3 states + 4 layout modes), {} split", checked, cobolt_forms::ControlType::ALL.len(), broken.len());
         assert!(broken.is_empty(), "{} groups of properties that go together are split:\n{}", broken.len(), broken.join("\n"));
+    }
+
+    /// Spec 117 T49: a Viewer's *Insight* row names the insight its `Source` shows, and its *Start page* row the page,
+    /// read from the project; a source that is no insight shows (none) and no page row.
+    #[test]
+    fn a_viewers_insight_and_start_page_rows_name_what_its_source_shows() {
+        let project = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/PowerInsights");
+        let texts = |lang: crate::i18n::Language, source: &str| {
+            let mut c = Control::new("VWR-1".to_owned(), cobolt_forms::ControlType::Viewer, 0, 0);
+            c.properties.insert("Source".to_owned(), PropValue::String(source.to_owned()));
+            let mut form = Form::new("F", "F", 640, 480);
+            form.controls.push(c.clone());
+            TEST_PROJECT.with(|t| *t.borrow_mut() = Some(project.clone()));
+            let out = crate::ui_text::probe::texts(lang, &PropertiesPanel::new, &|panel, ui, tr| {
+                let _ = panel.show(ui, &form, Some(&c), &[], tr);
+            });
+            TEST_PROJECT.with(|t| *t.borrow_mut() = None);
+            out
+        };
+        use crate::i18n::Language::{English, Japanese};
+        let t = texts(English, "insight:sales-performance-2026#regions");
+        for want in ["Insight", "Sales performance 2026", "Start page", "Regions & channels"] {
+            assert!(t.iter().any(|x| x == want), "{want}: {t:?}");
+        }
+        let t = texts(English, "insight:sales-performance-2026");
+        assert!(t.iter().any(|x| x == "First page"), "no #page is the first page: {t:?}");
+        let t = texts(English, "insight:sales-performance-2026#gone");
+        assert!(t.iter().any(|x| x == "gone ⚠"), "a page the insight has not: {t:?}");
+        let t = texts(English, "insight:no-such-insight");
+        assert!(t.iter().any(|x| x == "no-such-insight ⚠"), "an insight the project has not: {t:?}");
+        let t = texts(English, "docs/manual.pdf");
+        assert!(t.iter().any(|x| x == "(none)") && !t.iter().any(|x| x == "Start page"), "{t:?}");
+        let t = texts(Japanese, "insight:sales-performance-2026");
+        assert!(t.iter().any(|x| x == "開始ページ") && t.iter().any(|x| x == "最初のページ"), "{t:?}");
     }
 
     /// Every label the Props tab shows — for the form and for each control

@@ -195,6 +195,24 @@ impl InsightRef {
     }
 }
 
+/// The `Source` a Viewer gets when the designer's *Insight* row picks insight `id` (T49): the source as it is
+/// when it already names that insight, with its version and page; otherwise `insight:<id>`, at the live version and
+/// the first page, since a pinned version or a page of another insight need not exist in this one.
+pub fn source_for_insight(current: &str, id: &str) -> String {
+    match insight_reference(current) {
+        Some(Ok(r)) if r.name == id => r.to_source(),
+        _ => format!("{SCHEME}{id}"),
+    }
+}
+
+/// The `Source` with the page the insight opens at set to `page`, or cleared for the first page (T49), its
+/// insight and version kept. `None` when `current` is not a well-formed insight reference.
+pub fn source_with_page(current: &str, page: Option<&str>) -> Option<String> {
+    let mut r = insight_reference(current)?.ok()?;
+    r.page = page.map(str::to_owned);
+    Some(r.to_source())
+}
+
 /// What a Viewer shows for an insight under each `Layout` (§11.2 *Layouts with an insight*).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InsightLayout {
@@ -589,6 +607,22 @@ pub const NO_INSIGHT: &str = "the Viewer is not showing an insight: set Source t
 
 #[cfg(test)]
 mod tests {
+
+    /// The designer's Insight and Start page rows write `Source` (T49): picking another insight starts it at the live
+    /// version and the first page; picking the same one, or a page, keeps the rest of the reference.
+    #[test]
+    fn the_designers_insight_and_page_rows_write_the_source() {
+        assert_eq!(source_for_insight("", "sales"), "insight:sales");
+        assert_eq!(source_for_insight("docs/a.pdf", "sales"), "insight:sales");
+        assert_eq!(source_for_insight("insight:sales@2#regions", "sales"), "insight:sales@2#regions", "the same insight keeps its pin and page");
+        assert_eq!(source_for_insight("insight:sales@2#regions", "ops"), "insight:ops", "another insight starts afresh");
+        assert_eq!(source_for_insight("insight:Bad Name", "ops"), "insight:ops");
+        assert_eq!(source_with_page("insight:sales", Some("regions")).as_deref(), Some("insight:sales#regions"));
+        assert_eq!(source_with_page("insight:sales@3#regions", Some("overview")).as_deref(), Some("insight:sales@3#overview"));
+        assert_eq!(source_with_page("insight:sales@Live#regions", None).as_deref(), Some("insight:sales"), "the first page needs no #");
+        assert_eq!(source_with_page("docs/a.pdf", Some("x")), None);
+        assert_eq!(source_with_page("insight:sales#", Some("x")), None, "a broken reference is left for the developer to fix");
+    }
 
     #[test]
     fn a_views_form_factor_and_mode_reach_the_page_and_paper_shows_the_print_layout() {

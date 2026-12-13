@@ -21633,8 +21633,15 @@ On a desktop form (`.cfrm`), set a Viewer's `Source` to an `insight:` reference:
 | `insight:sales-performance-2026@2` | version 2, whatever is live |
 | `insight:sales-performance-2026#regions` | the live version, at the page `regions` |
 
-In the designer, the 📊 menu beside `Source` lists the project's insights with their state.
-Choosing one sets the reference and the `Layout` to `Web`. The designer shows the draft: the
+In the designer you need not type the reference. Under `Source`, the **Insight** row lists the
+project's insights with their state; choosing one writes `insight:<id>` into `Source`, and a
+`Layout` of `Page` becomes `Web`, the insight's layout. Once `Source` is an insight, the **Start page** row lists its pages (the
+pinned version's when the reference pins one, `@n`, otherwise the draft's) and writes the page
+as `#<page>`; *First page* removes it. Choosing the insight that is already shown keeps the
+version and the page; choosing another starts at its live version and first page. A name the
+project does not have shows ⚠. `Source` is still the one place the choice is kept: these two
+rows only write it, and a split Viewer has the same two rows under `View2 Source`. At run time,
+`InsightGoToPage` changes the page. The designer shows the draft: the
 insight's name, the page, and each visual with its type and fields. When the form runs, the
 Viewer:
 

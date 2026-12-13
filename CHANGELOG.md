@@ -1,6 +1,17 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.178 — 2026-12-13
+
+**The Viewer's properties pick the insight to show and the page it opens at (spec 117, T49).**
+- **Insight (operator, 2026-12-13):** a combo under the Viewer's `Source` lists the project's insights with their state and writes `insight:<id>`. Picking the insight already shown keeps the reference's version and page; picking another starts at its live version and first page; *(none)* clears an insight source. It replaces the 📊 menu beside `Source`.
+- **Start page:** once `Source` is an insight, a combo lists its pages (the pinned version's for `@n`, else the draft's) and writes `#<page>`; *First page* removes it.
+- **No new property:** `Source` stays the one place the choice is kept, so code that sets it and the two rows always agree. An insight or page the project does not have shows ⚠. A split Viewer has the same rows under `View2 Source`. `cobolt_forms::viewer_insight::{source_for_insight, source_with_page}` do the writing.
+- **Texts:** the row labels and their explanations in the six languages.
+- **Docs:** Developer's Guide §27.5.
+- **Checked:** `cobolt-forms` (824 passed, new `the_designers_insight_and_page_rows_write_the_source`); the IDE binary (2,136 passed, new `a_viewers_insight_and_start_page_rows_name_what_its_source_shows`; `every_document_ships_in_every_language` still red, as before). Live in the release IDE on PowerInsights' SalesDashboard: the rows showed *Sales performance 2026* and *First page*; picking *Regions & channels* wrote `insight:sales-performance-2026#regions`, and *First page* took it off.
+
+
 ## 2.1.177 — 2026-12-13
 
 **The Visual Insight Studio's rails wrap instead of squeezing, and fold as the IDE's toolbox and properties pane do (spec 117, T48).**
