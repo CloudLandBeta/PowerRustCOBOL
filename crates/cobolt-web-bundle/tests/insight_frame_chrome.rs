@@ -40,7 +40,7 @@ localStorage.setItem('session-token', 'the player keeps this');
 addEventListener('DOMContentLoaded', () => {
   const f = document.createElement('iframe');
   f.setAttribute('sandbox', 'allow-scripts');
-  f.src = '/insights/sales-performance-2026/v0003/index.html';
+  f.src = '/insights/sales-performance-2026/' + (new URLSearchParams(location.search).get('v') || 'v0003') + '/index.html';
   f.width = 1200;
   f.height = 800;
   addEventListener('message', (e) => {
@@ -71,7 +71,8 @@ fn serve(files: Vec<(String, Vec<u8>)>) -> u16 {
             if BufReader::new(&s).read_line(&mut line).is_err() {
                 continue;
             }
-            let path = line.split_whitespace().nth(1).unwrap_or("/").to_owned();
+            // The query is the page's (which version the stand-in frames); the file is the path.
+            let path = line.split_whitespace().nth(1).unwrap_or("/").split('?').next().unwrap_or("/").to_owned();
             let (status, body, mut headers) = if path == "/" {
                 ("200 OK", PARENT_HTML.as_bytes().to_vec(), vec![("Content-Type", "text/html".to_owned())])
             } else if path == "/parent.js" {
@@ -122,7 +123,17 @@ fn insight_frame_chrome_the_page_takes_its_host_from_the_player_and_nothing_else
     let dir = format!("{ROOT}/assets/web-player");
     let (js, wasm) = (std::fs::read(format!("{dir}/parts/insight/insight.js")).unwrap(), std::fs::read(format!("{dir}/parts/insight/insight_bg.wasm")).unwrap());
     let bundle = assemble_insight_bundle(&InsightBundleInput { doc: &doc, sources: &sources, queries: &insight.queries, version: 3, player: "2.1.0", part_js: &js, part_wasm: &wasm, entropy_len: 0 }).unwrap();
-    let files: Vec<(String, Vec<u8>)> = bundle.files.iter().map(|f| (format!("/insights/sales-performance-2026/v0003/{}", f.path), f.bytes.clone())).collect();
+    let mut files: Vec<(String, Vec<u8>)> = bundle.files.iter().map(|f| (format!("/insights/sales-performance-2026/v0003/{}", f.path), f.bytes.clone())).collect();
+    // P13: the same page, served with another insight.js (v0004) or another insight.wasm (v0005) than it pins.
+    for (folder, changed, extra) in [("v0004", "insight.js", &b"\n// changed\n"[..]), ("v0005", "insight.wasm", &[0u8][..])] {
+        for f in &bundle.files {
+            let mut bytes = f.bytes.clone();
+            if f.path == changed {
+                bytes.extend_from_slice(extra);
+            }
+            files.push((format!("/insights/sales-performance-2026/{folder}/{}", f.path), bytes));
+        }
+    }
     let port = serve(files);
 
     let chrome = Chrome::launch(&exe).unwrap();
@@ -163,5 +174,23 @@ fn insight_frame_chrome_the_page_takes_its_host_from_the_player_and_nothing_else
     let messages = inside["messages"].as_array().unwrap();
     assert!(!messages.is_empty() && messages.iter().all(|m| m.as_str().unwrap_or("").contains("No data in this test.")), "the parent's refusal is shown on the visuals: {inside}");
     assert!(page.exceptions.is_empty(), "{:#?}", page.exceptions);
+
+    // P13: a page served with a part it does not pin runs nothing of it. Another insight.js: the module graph fails,
+    // so the page never says hello. Another insight.wasm: the page says it could not start, and asks for nothing.
+    page.navigate(&format!("http://127.0.0.1:{port}/?v=v0004")).unwrap();
+    std::thread::sleep(std::time::Duration::from_secs(6));
+    let other_js = page.eval("JSON.stringify(window.t61)").unwrap();
+    let other_js: Value = serde_json::from_str(other_js.as_str().unwrap()).unwrap();
+    assert_eq!((other_js["hellos"].as_array().map(Vec::len), other_js["calls"].as_array().map(Vec::len)), (Some(0), Some(0)), "another insight.js runs nothing: {other_js}");
+    page.navigate(&format!("http://127.0.0.1:{port}/?v=v0005")).unwrap();
+    page.wait_for("window.t61 && t61.hellos.length === 1", 30).unwrap();
+    let frames = chrome.frames().unwrap();
+    let target = frames.iter().find(|f| f["url"].as_str().is_some_and(|u| u.ends_with("/v0005/index.html"))).unwrap_or_else(|| panic!("the frame is a target: {frames:#?}"));
+    let mut frame = chrome.attach(target["webSocketDebuggerUrl"].as_str().unwrap()).unwrap();
+    frame.wait_for("!document.querySelector('.pr-insight-notice').hidden", 30).unwrap();
+    let notice = frame.eval("document.querySelector('.pr-insight-notice').textContent").unwrap();
+    assert_eq!(notice.as_str(), Some("This insight could not start: insight.wasm could not be read as it was published (the network failed, or the server sent another copy)"));
+    assert_eq!(page.eval("t61.calls.length").unwrap(), json!(0), "another insight.wasm asks for nothing");
+    println!("P13: a page served with another insight.js said no hello; with another insight.wasm it showed “{}”", notice.as_str().unwrap_or_default());
     println!("T61: the page in a sandboxed frame took its host, made {} calls, told ready and its page; {} cards, {} CSS rules", calls.len(), inside["cards"], inside["rules"]);
 }

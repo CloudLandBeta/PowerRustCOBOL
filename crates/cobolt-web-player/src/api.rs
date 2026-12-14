@@ -752,7 +752,7 @@ impl Inner {
                     // A page's data call (spec 117 T61): its answer goes back through the page's port.
                     let answered = self.host.borrow_mut().insight_answer(id, frame);
                     if let Some(a) = answered {
-                        self.insight_reply(a.inst, a.ctl, a.ask, a.result);
+                        self.insight_heard(a);
                     }
                 }
                 Out::Answer { id, frame } => self.host.borrow_mut().remote_answer(id, frame),
@@ -1140,7 +1140,7 @@ impl Inner {
                         } else if crate::insight::is_insight_id(id) {
                             let answered = self.host.borrow_mut().insight_answer(id, f);
                             if let Some(a) = answered {
-                                self.insight_reply(a.inst, a.ctl, a.ask, a.result);
+                                self.insight_heard(a);
                             }
                         } else {
                             self.host.borrow_mut().remote_answer(id, f);

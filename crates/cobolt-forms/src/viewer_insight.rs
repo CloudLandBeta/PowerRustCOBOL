@@ -676,11 +676,46 @@ pub fn checked_frame(frame: &str, shown: &ShownVersion) -> Result<CheckedCall, S
     if text("IQ-VERSION") != shown.version.to_string() {
         return Err(format!("the page asked for version {}, while version {} is shown", text("IQ-VERSION"), shown.version));
     }
+    // A page asks for its visuals. What only a host asks (the manifest, P13) is no visual's id.
+    if text("IQ-VISUAL").starts_with('@') {
+        return Err(format!("the page asked for {}, which is not a visual", text("IQ-VISUAL")));
+    }
     // The filters are values only; the Backend reads them strictly again, and this check is the
     // host's own: what is not values never leaves the window.
     let filters = text("IQ-FILTERS");
     cobolt_insight::cross::FilterValues::from_json(filters).map_err(|e| format!("the page's filters were refused: {e}"))?;
     Ok(CheckedCall { program: SERVICE.to_string(), record: Value::Object(record.clone()).to_string() })
+}
+
+/// The Backend call that asks it to vouch for a version's `manifest.json` (spec 117 plan P13): `INSIGHT-SERVICE` with
+/// the manifest request ([`cobolt_insight::service::MANIFEST_VISUAL`]) and the SHA-256 of the manifest the web server
+/// gave, as a frame like the page's own. A browser host makes it before it shows the page.
+pub fn manifest_call(insight: &str, version: u32, sha256: &str) -> String {
+    use cobolt_insight::player::{QUERY_CONTRACT, SERVICE};
+    let filters = serde_json::json!({ "sha256": sha256 }).to_string();
+    let record = serde_json::json!({
+        "IQ-CONTRACT": QUERY_CONTRACT, "IQ-INSIGHT": insight, "IQ-VERSION": version.to_string(), "IQ-PAGE": "",
+        "IQ-VISUAL": cobolt_insight::service::MANIFEST_VISUAL, "IQ-FILTERS-LEN": filters.len(), "IQ-FILTERS": filters,
+    });
+    serde_json::json!({ "program": SERVICE, "args": [{ "mode": "value", "json": record }], "returning": true }).to_string()
+}
+
+/// Whether the Backend's answer to [`manifest_call`] (the `INSIGHT-ANSWER` group's JSON) vouches for `sha256`: status
+/// `00` and that hash. `Err` says why not, as the Backend said it.
+pub fn vouched(returning: &str, sha256: &str) -> Result<(), String> {
+    let a: Value = serde_json::from_str(returning).map_err(|_| "the Backend's answer is not an INSIGHT-ANSWER".to_string())?;
+    let text = |k: &str| a.get(k).and_then(Value::as_str).map(str::trim).unwrap_or_default().to_string();
+    if text("IA-STATUS") != "00" {
+        let why = text("IA-MESSAGE");
+        return Err(if why.is_empty() { format!("the Backend answered {}", text("IA-STATUS")) } else { why });
+    }
+    let table: Value = serde_json::from_str(&text("IA-JSON")).unwrap_or(Value::Null);
+    let hash = table.pointer("/rows/0/0").and_then(Value::as_str).unwrap_or_default();
+    if hash.eq_ignore_ascii_case(sha256) {
+        Ok(())
+    } else {
+        Err("the Backend vouched for another manifest".into())
+    }
 }
 
 /// What the page tells the form.
@@ -934,6 +969,30 @@ mod tests {
         let sel = read_filters(r#"{"selections":[{"visual":"v","field":"f","values":["x"]}]}"#).unwrap_err();
         assert!(sel.contains("slicers only"), "{sel}");
         assert!(read_filters("").unwrap().is_empty());
+    }
+
+    /// P13: the call a browser host makes for the manifest, its answer read, and a page that asks for it refused.
+    #[test]
+    fn a_host_asks_the_backend_to_vouch_for_a_manifest_and_a_page_cannot() {
+        let sha = "ab".repeat(32);
+        let call: Value = serde_json::from_str(&manifest_call("sales", 3, &sha)).unwrap();
+        assert_eq!((call["program"].as_str(), call["returning"].as_bool()), (Some("INSIGHT-SERVICE"), Some(true)));
+        let record = &call["args"][0]["json"];
+        assert_eq!((record["IQ-INSIGHT"].as_str(), record["IQ-VERSION"].as_str(), record["IQ-PAGE"].as_str(), record["IQ-VISUAL"].as_str()), (Some("sales"), Some("3"), Some(""), Some("@manifest")));
+        let filters = record["IQ-FILTERS"].as_str().unwrap();
+        assert_eq!((filters, record["IQ-FILTERS-LEN"].as_u64()), (format!("{{\"sha256\":\"{sha}\"}}").as_str(), Some(filters.len() as u64)));
+
+        let answer = |status: &str, message: &str, json: &str| serde_json::json!({ "IA-STATUS": status, "IA-MESSAGE": message, "IA-JSON": json }).to_string();
+        let table = format!("{{\"columns\":[\"manifest\"],\"rows\":[[\"{sha}\"]]}}");
+        assert_eq!(vouched(&answer("00", "", &table), &sha), Ok(()));
+        assert_eq!(vouched(&answer("00", "", &table), &"cd".repeat(32)), Err("the Backend vouched for another manifest".into()));
+        assert_eq!(vouched(&answer("90", "not the published one.", ""), &sha), Err("not the published one.".into()));
+        assert_eq!(vouched(&answer("90", "", ""), &sha), Err("the Backend answered 90".into()));
+        assert!(vouched("pong", &sha).is_err());
+
+        // The same call, sent by a page: refused before it leaves the window.
+        let shown = ShownVersion { insight: "sales".into(), version: 3 };
+        assert_eq!(checked_frame(&manifest_call("sales", 3, &sha), &shown), Err("the page asked for @manifest, which is not a visual".into()));
     }
 
     #[test]

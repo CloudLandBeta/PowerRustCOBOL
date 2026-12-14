@@ -55,6 +55,7 @@ fn project(name: &str) -> Project {
         std::fs::write(ins.join("datasources").join(n), t).unwrap();
         files.push((format!("datasources/{n}"), t.as_bytes().to_vec()));
     }
+    files.push(("bundle/manifest.json".to_string(), BUNDLE_MANIFEST.as_bytes().to_vec()));
     let info = VersionInfo {
         format: 1,
         insight: ID.into(),
@@ -70,6 +71,9 @@ fn project(name: &str) -> Project {
     publish_snapshot(&ins.join(ID).join("versions"), &info, &files).unwrap();
     Project(root)
 }
+
+/// The version's web manifest, as far as the Backend cares: bytes whose SHA-256 it vouches for.
+const BUNDLE_MANIFEST: &str = "{\"format\":1,\"insight\":\"sales-performance-2026\",\"version\":1}";
 
 /// An `INSIGHT-QUERY` record (contract 3), each field padded to its width: contract, insight,
 /// version, page, visual and the filters' JSON.
@@ -333,4 +337,66 @@ fn serve_a_deployment_serves_what_its_target_file_says() {
 
     assert!(TargetFile::of(&live.archive(&ana, None).unwrap().remove(&ana, None).unwrap(), PRODUCTION, &[1]).is_none(), "a Removed insight is not deployed");
     assert!(TargetFile::of(&live, "staging", &[1]).is_none());
+}
+
+/// P13: the Backend vouches for a version's `manifest.json`. The player sends the SHA-256 of the manifest the web server
+/// gave it; the Backend compares it with the version's own, verified against `SHA256SUMS`. A match runs no data program
+/// and answers the hash; anything else is refused with status 90 and a refusal the runtime audits.
+#[test]
+fn serve_the_backend_vouches_for_a_versions_manifest() {
+    use cobolt_insight::service::{answer_run, manifest_record, MANIFEST_VISUAL};
+    use cobolt_insight::version::sha256_hex;
+    let p = project("manifest");
+    let own = sha256_hex(BUNDLE_MANIFEST.as_bytes());
+    let c = claims(&[]);
+    let ask = |record: Vec<u8>, drafts: Drafts| answer_run(&p.0, &record, &c, &[], "", 0, drafts);
+
+    let (a, run) = ask(manifest_record(ID, 1, &own), Drafts::Refused);
+    assert_eq!((a.status, a.refused, a.statement.as_str()), (STATUS_RUN, None, ""), "{}", a.message);
+    assert_eq!((a.about.insight.as_str(), a.about.version.as_str(), a.about.visual.as_str()), (ID, "1", MANIFEST_VISUAL));
+    let mut run = run.expect("a run that answers the hash");
+    assert_eq!(run.next_request("ana"), None, "no data program is asked");
+    assert_eq!(run.answer(16000).unwrap(), (format!("{{\"columns\":[\"manifest\"],\"rows\":[[\"{own}\"]]}}"), false));
+    let (upper, _) = ask(manifest_record(ID, 1, &own.to_ascii_uppercase()), Drafts::Refused);
+    assert_eq!(upper.status, STATUS_RUN, "hexadecimal in either case");
+
+    // Another manifest: the web folder's copy was changed or replaced. Audited, with what was asked for.
+    let (a, run) = ask(manifest_record(ID, 1, &sha256_hex(b"{}")), Drafts::Refused);
+    assert_eq!((a.status, a.refused, run.is_none()), (STATUS_REFUSED, Some(refusal::MANIFEST), true));
+    assert_eq!(a.message, format!("The manifest.json the web server gave for version 1 of {ID} is not the published one."));
+    assert_eq!(a.about.visual, MANIFEST_VISUAL);
+
+    // Not a request a player makes.
+    for (record, why) in [
+        (manifest_record(ID, 1, "abc"), "64 hexadecimal digits"),
+        (record(["003", ID, "1", "overview", MANIFEST_VISUAL, &format!("{{\"sha256\":\"{own}\"}}")]), "names no page"),
+        (record(["003", ID, "1", "", MANIFEST_VISUAL, "{}"]), "64 hexadecimal digits"),
+        (record(["002", ID, "1", "", MANIFEST_VISUAL, &format!("{{\"sha256\":\"{own}\"}}")]), "contract 3"),
+        (record(["003", "../x", "1", "", MANIFEST_VISUAL, &format!("{{\"sha256\":\"{own}\"}}")]), ""),
+    ] {
+        let (a, run) = ask(record, Drafts::Served);
+        assert_eq!((a.status, a.refused, run.is_none()), (STATUS_REFUSED, Some(refusal::REQUEST), true), "{}", a.message);
+        assert!(a.message.contains(why), "{why}: {}", a.message);
+    }
+    // A draft has no manifest, in a development run as in a release one.
+    let draft = record(["003", ID, "draft", "", MANIFEST_VISUAL, &format!("{{\"sha256\":\"{own}\"}}")]);
+    for drafts in [Drafts::Served, Drafts::Refused] {
+        let (a, _) = ask(draft.clone(), drafts);
+        assert_eq!((a.status, a.refused), (STATUS_REFUSED, Some(refusal::REQUEST)), "{}", a.message);
+    }
+    // A version never published, and one whose files no longer match their sums: not served, so nothing to vouch for.
+    let (a, _) = ask(manifest_record(ID, 2, &own), Drafts::Refused);
+    assert_eq!((a.status, a.refused, a.message.as_str()), (STATUS_REFUSED, Some(refusal::VERSION), format!("{ID} has no version 2.").as_str()));
+    let kept = p.0.join("insights").join(ID).join("versions").join(cobolt_insight::version::folder_name(1)).join("bundle/manifest.json");
+    make_writable(&p.0);
+    std::fs::write(&kept, "{}").unwrap();
+    let (a, _) = ask(manifest_record(ID, 1, &sha256_hex(b"{}")), Drafts::Refused);
+    assert_eq!((a.status, a.refused), (STATUS_REFUSED, Some(refusal::VERSION)), "{}", a.message);
+
+    // A visual's request is untouched: its run asks the data programs.
+    let (page, donut, ..) = ids();
+    std::fs::write(&kept, BUNDLE_MANIFEST).unwrap();
+    let (a, run) = answer_run(&p.0, &record(["003", ID, "1", &page, &donut, ""]), &claims(&[("regions", "*")]), &[], "", 0, Drafts::Refused);
+    assert_eq!(a.status, STATUS_RUN, "{}", a.message);
+    assert!(run.unwrap().plan().is_some_and(|plan| !plan.requests.is_empty()));
 }

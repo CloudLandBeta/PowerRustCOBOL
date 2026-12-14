@@ -256,7 +256,10 @@ pub const MAX_BATCH_ROWS: usize = 1_000_000;
 /// The interpreter and the WebAssembly runner both keep one, so both answer the same.
 #[derive(Clone, Debug)]
 pub struct Run {
-    plan: Plan,
+    /// `None` for a run whose answer is already known ([`Run::answered`]).
+    plan: Option<Plan>,
+    /// The answer of a run that asks no data program.
+    answered: Option<String>,
     next: usize,
     batches: Vec<Rows>,
     /// The first row refused, and why: [`Run::answer`] answers it.
@@ -266,17 +269,22 @@ pub struct Run {
 impl Run {
     pub fn new(plan: Plan) -> Run {
         let n = plan.requests.len();
-        Run { plan, next: 0, batches: vec![Vec::new(); n], failed: None }
+        Run { plan: Some(plan), answered: None, next: 0, batches: vec![Vec::new(); n], failed: None }
     }
 
-    pub fn plan(&self) -> &Plan {
-        &self.plan
+    /// A run that asks no data program and answers `json` (a manifest request, P13).
+    pub fn answered(json: String) -> Run {
+        Run { plan: None, answered: Some(json), next: 0, batches: Vec::new(), failed: None }
+    }
+
+    pub fn plan(&self) -> Option<&Plan> {
+        self.plan.as_ref()
     }
 
     /// `COBOL::"INSIGHT-NEXT-REQUEST"`: the next data program's `INSIGHT-REQUEST` and the handle
     /// its rows go to (1 for the first source), or `None` when every source has been asked.
     pub fn next_request(&mut self, user: &str) -> Option<(usize, Vec<u8>)> {
-        let r = self.plan.requests.get(self.next)?;
+        let r = self.plan.as_ref()?.requests.get(self.next)?;
         self.next += 1;
         Some((self.next, r.to_record(user)))
     }
@@ -297,7 +305,7 @@ impl Run {
             return Err(format!("{handle} is not a batch of this call; use the handle INSIGHT-NEXT-REQUEST gave."));
         };
         if batch.len() >= MAX_BATCH_ROWS {
-            let source = &self.plan.requests[handle - 1].source;
+            let source = self.plan.as_ref().map_or("", |p| p.requests[handle - 1].source.as_str());
             return Err(format!("DS-{source} handed back more than {MAX_BATCH_ROWS} rows. Filter the query so it reads fewer."));
         }
         batch.push(row.trim_end_matches(' ').split(SEPARATOR).map(decode_value).collect());
@@ -310,11 +318,15 @@ impl Run {
         if let Some(e) = &self.failed {
             return Err(e.clone());
         }
-        if self.next < self.plan.requests.len() {
-            let source = &self.plan.requests[self.next].source;
+        let Some(plan) = &self.plan else {
+            let json = self.answered.clone().unwrap_or_default();
+            return if json.len() <= cap { Ok((json, false)) } else { Err(format!("The answer is longer than its {cap} bytes.")) };
+        };
+        if self.next < plan.requests.len() {
+            let source = &plan.requests[self.next].source;
             return Err(format!("DS-{source} was not asked yet; call INSIGHT-NEXT-REQUEST until its handle is 0."));
         }
-        let table = self.plan.combine(&self.batches)?;
+        let table = plan.combine(&self.batches)?;
         table.to_json_within(cap).ok_or_else(|| format!("The answer's columns alone are longer than its {cap} bytes."))
     }
 }

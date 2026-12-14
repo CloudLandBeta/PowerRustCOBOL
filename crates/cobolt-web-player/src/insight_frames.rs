@@ -61,6 +61,9 @@ impl Drop for Port {
 pub(crate) struct Frames {
     listener: Option<(web_sys::Window, Closure<dyn FnMut(MessageEvent)>)>,
     ports: BTreeMap<(u32, usize), Port>,
+    /// The Viewers waiting for the Backend to vouch for a manifest (P13), and who to tell. Dropping one tells its opener
+    /// that the Viewer moved on.
+    vouching: BTreeMap<(u32, usize), futures::channel::oneshot::Sender<Result<(), String>>>,
 }
 
 impl Frames {
@@ -70,6 +73,7 @@ impl Frames {
             let _ = w.remove_event_listener_with_callback("message", cb.as_ref().unchecked_ref());
         }
         self.ports.clear();
+        self.vouching.clear();
     }
 }
 
@@ -225,11 +229,45 @@ impl Inner {
 
     /// The Viewer `ctl` of instance `inst` shows the insight no more: its port goes.
     pub(crate) fn insight_drop(&self, inst: u32, ctl: usize) {
-        self.insight.borrow_mut().ports.remove(&(inst, ctl));
+        let mut frames = self.insight.borrow_mut();
+        frames.ports.remove(&(inst, ctl));
+        frames.vouching.remove(&(inst, ctl));
     }
 
     /// The instance `inst` closed: its pages' ports go.
     pub(crate) fn insight_drop_instance(&self, inst: u32) {
-        self.insight.borrow_mut().ports.retain(|(i, _), _| *i != inst);
+        let mut frames = self.insight.borrow_mut();
+        frames.ports.retain(|(i, _), _| *i != inst);
+        frames.vouching.retain(|(i, _), _| *i != inst);
+    }
+
+    /// Ask the Backend to vouch for the manifest of version `version` of `insight`, whose SHA-256 is `sha256`, before
+    /// the Viewer `ctl` shows it (P13). The answer comes on the receiver; it is cancelled when the Viewer moves on.
+    pub(crate) fn insight_vouch(&self, inst: u32, ctl: usize, insight: String, version: u32, sha256: String) -> futures::channel::oneshot::Receiver<Result<(), String>> {
+        let (tx, rx) = futures::channel::oneshot::channel();
+        self.insight.borrow_mut().vouching.insert((inst, ctl), tx);
+        self.push(Inbox::Raw(Box::new(move |inner| {
+            let sent = inner.host.borrow_mut().insight_vouch(inst, ctl, &insight, version, &sha256);
+            if let Err(why) = sent {
+                if let Some(tx) = inner.insight.borrow_mut().vouching.remove(&(inst, ctl)) {
+                    let _ = tx.send(Err(why));
+                }
+            }
+        })));
+        rx
+    }
+
+    /// A Backend answer for an insight: a page's call goes back to its frame, the manifest's verdict to the Viewer's
+    /// opener.
+    pub(crate) fn insight_heard(&self, reply: cobolt_abi_host::host::InsightReply) {
+        match reply {
+            cobolt_abi_host::host::InsightReply::Page(a) => self.insight_reply(a.inst, a.ctl, a.ask, a.result),
+            cobolt_abi_host::host::InsightReply::Vouched { inst, ctl, result } => {
+                let tx = self.insight.borrow_mut().vouching.remove(&(inst, ctl));
+                if let Some(tx) = tx {
+                    let _ = tx.send(result);
+                }
+            }
+        }
     }
 }

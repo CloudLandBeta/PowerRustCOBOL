@@ -180,6 +180,9 @@ MAIN-PARA.
 const ID: &str = "sales-performance-2026";
 const FIX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../cobolt-insight/tests/fixtures/");
 
+/// The version's web manifest: the Backend vouches for its SHA-256 (P13).
+const BUNDLE_MANIFEST: &str = "{\"format\":1,\"insight\":\"sales-performance-2026\",\"version\":1}";
+
 struct Project(PathBuf);
 impl Drop for Project {
     fn drop(&mut self) {
@@ -201,6 +204,7 @@ fn project(tag: &str) -> Project {
     for n in ["LEDGER-PG.cdsrc", "CUSTMAST.cdsrc", "TARGETS.cdsrc", "TICKETS.cdsrc"] {
         files.push((format!("datasources/{n}"), read(n)));
     }
+    files.push(("bundle/manifest.json".to_string(), BUNDLE_MANIFEST.as_bytes().to_vec()));
     let info = VersionInfo {
         format: 1,
         insight: ID.into(),
@@ -425,6 +429,32 @@ MAIN-PARA.
             assert!(a.get("IA-STATEMENT").is_none(), "{which}, {}: the answer carries the statement: {a}", c.name);
             assert!(!a.to_string().contains("SELECT") && !a.to_string().contains("ledger"), "{which}, {}: the answer names the query: {a}", c.name);
         }
+    }
+
+    // P13: the manifest request, through the same service. No data program runs; a match answers the hash, another
+    // manifest is refused with the reason.
+    let own = cobolt_insight::version::sha256_hex(BUNDLE_MANIFEST.as_bytes());
+    let manifest = |engine: &dyn Engine, b: &Backend, sha: &str| -> Value {
+        let record = cobolt_insight::service::manifest_record(ID, 1, sha);
+        let prog = b.program(SERVICE).expect("INSIGHT-SERVICE");
+        let opts = ExecOptions::plain(Arc::new(AtomicBool::new(false)), Duration::from_millis(2000));
+        let filters = format!("{{\"sha256\":\"{sha}\"}}");
+        let query = serde_json::json!({
+            "IQ-CONTRACT": 3, "IQ-INSIGHT": ID, "IQ-VERSION": "1", "IQ-PAGE": "", "IQ-VISUAL": cobolt_insight::service::MANIFEST_VISUAL,
+            "IQ-FILTERS-LEN": filters.len(), "IQ-FILTERS": filters,
+        });
+        assert!(String::from_utf8_lossy(&record).contains(&format!("{{\"sha256\":\"{sha}\"}}")));
+        let r = engine.execute(prog, &[query.to_string()], opts).unwrap_or_else(|e| panic!("the manifest: {e:?}"));
+        serde_json::from_str(r.returning.as_deref().expect("the answer is RETURNING")).unwrap()
+    };
+    for (which, engine, b) in [("interpreter", &InterpreterEngine as &dyn Engine, &backend), ("module", wasm_engine.as_ref(), &on_module)] {
+        let a = manifest(engine, b, &own);
+        let text = |f: &str| a[f].as_str().unwrap_or_default().trim_end().to_string();
+        assert_eq!((text("IA-STATUS").as_str(), text("IA-JSON")), ("00", format!("{{\"columns\":[\"manifest\"],\"rows\":[[\"{own}\"]]}}")), "{which}: {}", text("IA-MESSAGE"));
+        let a = manifest(engine, b, &"0".repeat(64));
+        let text = |f: &str| a[f].as_str().unwrap_or_default().trim_end().to_string();
+        assert_eq!((text("IA-STATUS").as_str(), text("IA-JSON").as_str()), ("90", ""), "{which}");
+        assert_eq!(text("IA-MESSAGE"), format!("The manifest.json the web server gave for version 1 of {ID} is not the published one."), "{which}");
     }
 
     // DS-CUSTMAST fails: North and East need it for the region policy, so both engines answer 90 and name it; every

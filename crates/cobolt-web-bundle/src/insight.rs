@@ -145,7 +145,13 @@ pub fn assemble_insight_bundle(input: &InsightBundleInput) -> Result<InsightBund
     let insight_json = input.doc.to_json();
     let title = esc(&input.doc.insight.name);
     let (css, js) = (page::insight_css(), page::index_js());
-    let html = page::index_html().replace("{{TITLE}}", &title).replace("{{CSS_SRI}}", &hash::sri(css.as_bytes())).replace("{{JS_SRI}}", &hash::sri(js.as_bytes()));
+    // The page pins every file it runs (P13): a copy served to its frame other than the one checked is not run.
+    let html = page::index_html()
+        .replace("{{TITLE}}", &title)
+        .replace("{{CSS_SRI}}", &hash::sri(css.as_bytes()))
+        .replace("{{JS_SRI}}", &hash::sri(js.as_bytes()))
+        .replace("{{PART_JS_SRI}}", &hash::sri(input.part_js))
+        .replace("{{PART_WASM_SRI}}", &hash::sri(input.part_wasm));
 
     let mut files = vec![
         BundleFile { path: "index.html".into(), bytes: html.into_bytes() },

@@ -751,13 +751,28 @@ impl Shared {
         let weak = Rc::downgrade(self);
         let inner = inner.clone();
         wasm_bindgen_futures::spawn_local(async move {
+            let current = |weak: &std::rc::Weak<Self>| {
+                let sh = weak.upgrade()?;
+                let mut now = false;
+                sh.with_ui(inst, |ui| now = ui.viewer_src.get(&ctl) == Some(&src));
+                now.then_some(sh)
+            };
             let outcome = read_insight(&src).await;
-            let Some(sh) = weak.upgrade() else { return };
-            let mut current = false;
-            sh.with_ui(inst, |ui| current = ui.viewer_src.get(&ctl) == Some(&src));
-            if !current {
+            if current(&weak).is_none() {
                 return;
             }
+            // The web folder the files came from is not the anchor: the Backend vouches for the manifest they were
+            // checked against (P13), or the page is not shown.
+            let outcome = match outcome {
+                Ok(o) => match inner.insight_vouch(inst, ctl, o.insight.clone(), o.version, o.manifest_sha256.clone()).await {
+                    Ok(Ok(())) => Ok(o),
+                    Ok(Err(why)) => Err(format!("Version {} of the insight \"{}\" was not shown: the Backend did not vouch for its manifest ({why})", o.version, o.insight)),
+                    // The Viewer moved on.
+                    Err(_) => return,
+                },
+                Err(why) => Err(why),
+            };
+            let Some(sh) = current(&weak) else { return };
             match outcome {
                 Ok(o) => {
                     let show = crate::view::viewer::InsightShow { url: o.url.clone(), version: o.version, name: o.name.clone() };
@@ -1012,6 +1027,9 @@ impl Shared {
 /// A published version, read and checked.
 struct OpenedInsight {
     url: String,
+    /// The insight's id, and the SHA-256 of the `manifest.json` the files were checked against.
+    insight: String,
+    manifest_sha256: String,
     version: u32,
     name: String,
     pages: Vec<(String, String)>,
@@ -1050,6 +1068,7 @@ async fn read_insight(src: &str) -> Result<OpenedInsight, String> {
     let dir = format!("{base}{}/", cobolt_insight::version::folder_name(version));
     let refused = |why: String| format!("Version {version} of the insight \"{id}\" was not shown: {why}");
     let manifest = fetch_bytes(&format!("{dir}manifest.json")).await.map_err(|e| refused(format!("its manifest could not be read ({e})")))?;
+    let manifest_sha256 = cobolt_insight::version::sha256_hex(&manifest);
     let manifest: serde_json::Value = serde_json::from_slice(&manifest).map_err(|e| refused(format!("its manifest is not JSON ({e})")))?;
     if manifest["insight"].as_str() != Some(id.as_str()) || manifest["version"].as_u64() != Some(u64::from(version)) {
         return Err(refused("its manifest names another insight or version".into()));
@@ -1079,7 +1098,7 @@ async fn read_insight(src: &str) -> Result<OpenedInsight, String> {
         None => return Err(refused("it has no page".into())),
         Some(p) => pages.iter().position(|(id, _)| id == p).ok_or_else(|| refused(format!("it has no page \"{p}\"")))?,
     };
-    Ok(OpenedInsight { url: format!("{dir}index.html"), version, name: doc.insight.name.clone(), pages, page })
+    Ok(OpenedInsight { url: format!("{dir}index.html"), insight: id, manifest_sha256, version, name: doc.insight.name.clone(), pages, page })
 }
 
 pub(crate) async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {

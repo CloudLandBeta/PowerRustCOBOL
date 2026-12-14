@@ -52,6 +52,9 @@ LINKAGE SECTION.
     05 CONTRACT    PIC 9(3).
     05 INSIGHT     PIC X(64).
     05 FILTERS-IN  PIC X(200).
+    05 PAGE-IN     PIC X(64).
+    05 ROOT-IN     PIC X(256).
+    05 VISUAL-IN   PIC X(64).
     05 FAIL-AFTER  PIC X.
     05 STATUS-OUT  PIC X(2).
     05 MESSAGE-OUT PIC X(256).
@@ -60,11 +63,11 @@ MAIN-PARA.
     MOVE CONTRACT TO IQ-CONTRACT
     MOVE INSIGHT TO IQ-INSIGHT
     MOVE "1" TO IQ-VERSION
-    MOVE "overview" TO IQ-PAGE
-    MOVE "v-donut" TO IQ-VISUAL
+    MOVE PAGE-IN TO IQ-PAGE
+    MOVE VISUAL-IN TO IQ-VISUAL
     MOVE FILTERS-IN TO IQ-FILTERS
     MOVE FUNCTION LENGTH(FUNCTION TRIM(FILTERS-IN)) TO IQ-FILTERS-LEN
-    COBOL::"INSIGHT-SQL-PARSE" ( INSIGHT-QUERY "." 50000 "roles" STATUS-OUT MESSAGE-OUT WS-STATEMENT )
+    COBOL::"INSIGHT-SQL-PARSE" ( INSIGHT-QUERY ROOT-IN 50000 "roles" STATUS-OUT MESSAGE-OUT WS-STATEMENT )
     IF FAIL-AFTER = "Y"
         COBOL::"WS-FAIL" ( 4001 "the service gave up" )
     END-IF
@@ -78,24 +81,31 @@ const CANARY: &str = "CANARY_TABLE_Q7";
 struct Case {
     contract: u32,
     insight: &'static str,
+    /// A player's manifest request (P13) instead of a visual's.
+    manifest: bool,
     fail_after: bool,
     note: &'static str,
     /// The insight as the `audit` record names it.
     audited: &'static str,
 }
 
-const CASES: [Case; 5] = [
+const CASES: [Case; 6] = [
     // Contract 1 is the data programs' record, not the page's.
-    Case { contract: 1, insight: "sales", fail_after: false, note: refusal::REQUEST, audited: "sales" },
+    Case { contract: 1, insight: "sales", manifest: false, fail_after: false, note: refusal::REQUEST, audited: "sales" },
     // Contract 2 carried a statement from the page; none is taken since T39b.
-    Case { contract: 2, insight: "sales", fail_after: false, note: refusal::REQUEST, audited: "sales" },
+    Case { contract: 2, insight: "sales", manifest: false, fail_after: false, note: refusal::REQUEST, audited: "sales" },
     // No such insight under the Backend's folder.
-    Case { contract: 3, insight: "nowhere", fail_after: false, note: refusal::VERSION, audited: "nowhere" },
+    Case { contract: 3, insight: "nowhere", manifest: false, fail_after: false, note: refusal::VERSION, audited: "nowhere" },
     // The same, and the program then fails the call: the refusal is still on record.
-    Case { contract: 3, insight: "nowhere", fail_after: true, note: refusal::VERSION, audited: "nowhere" },
+    Case { contract: 3, insight: "nowhere", manifest: false, fail_after: true, note: refusal::VERSION, audited: "nowhere" },
     // A name that is no folder name: refused as a request, and audited as `?`, not as written.
-    Case { contract: 3, insight: "../etc/passwd x", fail_after: false, note: refusal::REQUEST, audited: "?" },
+    Case { contract: 3, insight: "../etc/passwd x", manifest: false, fail_after: false, note: refusal::REQUEST, audited: "?" },
+    // P13: a manifest other than the published version's, as a web server that was tampered with would give it.
+    Case { contract: 3, insight: PUBLISHED, manifest: true, fail_after: false, note: refusal::MANIFEST, audited: PUBLISHED },
 ];
+
+/// The insight published in the Backend's folder (version 1, its bundle's manifest only).
+const PUBLISHED: &str = "published";
 
 fn engine_of(dir: &std::path::Path, module: bool) -> Arc<dyn Engine> {
     if !module {
@@ -109,8 +119,11 @@ fn engine_of(dir: &std::path::Path, module: bool) -> Arc<dyn Engine> {
 async fn on(module: bool) {
     let which = if module { "module" } else { "interpreter" };
     let dir = backend_dir(&format!("insight-refused-{which}"), EXPORTS, &[("insight-probe.cbl", PROBE)]);
+    let info = cobolt_insight::version::VersionInfo { format: 1, insight: PUBLISHED.into(), number: 1, label: "v1".into(), notes: String::new(), author: "ana".into(), time: "2026-12-14T12:00:00Z".into(), draft_hash: "sha256:00".into(), player: "2.1.0".into(), contract: 3 };
+    cobolt_insight::version::publish_snapshot(&dir.join("insights").join(PUBLISHED).join("versions"), &info, &[("bundle/manifest.json".into(), b"{}".to_vec())]).unwrap();
     let engine = engine_of(&dir, module);
     assert_eq!(engine.name(), if module { "wasm" } else { "interpreter" });
+    let root = dir.to_string_lossy().into_owned();
     let rig = rig_dev_on(engine, dir, DEV_SECRET);
     let token = mint_dev_token(DEV_SECRET, "ana", &[], 600);
     let mut c = Raw::connect(&rig, Some(ORIGIN)).await.expect("connect");
@@ -119,8 +132,9 @@ async fn on(module: bool) {
 
     let filters = format!(r#"{{"slicers":[{{"field":"{CANARY}","values":["x"]}}]}}"#);
     for (i, case) in CASES.iter().enumerate() {
+        let (page, visual, sent) = if case.manifest { ("", refusal_visual(), format!(r#"{{"sha256":"{}"}}"#, "0".repeat(64))) } else { ("overview", "v-donut", filters.clone()) };
         let req = serde_json::json!({
-            "CONTRACT": case.contract, "INSIGHT": case.insight, "FILTERS-IN": filters, "FAIL-AFTER": if case.fail_after { "Y" } else { "N" },
+            "CONTRACT": case.contract, "INSIGHT": case.insight, "FILTERS-IN": sent, "PAGE-IN": page, "VISUAL-IN": visual, "ROOT-IN": root, "FAIL-AFTER": if case.fail_after { "Y" } else { "N" },
             "STATUS-OUT": "", "MESSAGE-OUT": "",
         })
         .to_string();
@@ -152,7 +166,9 @@ async fn on(module: bool) {
         for key in ["call", "connection", "program", "subject", "code", "note"] {
             assert_eq!(a[key], r[key], "{which}: the audit record has the refused record's {key}: {a}");
         }
-        assert_eq!((a["insight"].as_str(), a["version"].as_str(), a["page"].as_str(), a["visual"].as_str()), (Some(case.audited), Some("1"), Some("overview"), Some("v-donut")), "{which}: {a}");
+        // A manifest request names no page; the record leaves an empty name out.
+        let (page, visual) = if case.manifest { ("", refusal_visual()) } else { ("overview", "v-donut") };
+        assert_eq!((a["insight"].as_str(), a["version"].as_str(), a["page"].as_str().unwrap_or_default(), a["visual"].as_str()), (Some(case.audited), Some("1"), page, Some(visual)), "{which}: {a}");
     }
     let log = rig.sink.lines().join("\n");
     assert!(!log.contains(CANARY) && !log.contains("SELECT") && !log.contains("passwd"), "{which}: what was asked never reaches the log:\n{log}");
@@ -170,4 +186,9 @@ async fn on(module: bool) {
 async fn a_refused_insight_statement_leaves_one_refused_record_on_both_engines() {
     on(false).await;
     on(true).await;
+}
+
+/// The visual a manifest request names (P13).
+fn refusal_visual() -> &'static str {
+    cobolt_insight::service::MANIFEST_VISUAL
 }

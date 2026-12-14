@@ -14,6 +14,9 @@
 //!   Backend call the form's own `CALL`s are; its answer ([`Host::insight_answer`]) goes back to the
 //!   frame that asked;
 //! - a note ([`Host::insight_note`]) becomes the Viewer's properties and events, as on the desktop.
+//!
+//! Before the page is shown, the player asks the Backend to vouch for the version's `manifest.json`
+//! ([`Host::insight_vouch`], plan P13): the web folder the files came from is not the anchor.
 
 use super::*;
 use cobolt_forms::viewer_insight as vi;
@@ -26,13 +29,21 @@ pub(super) struct InsightFrame {
     pub pages: Vec<String>,
 }
 
-/// A page's data call in flight.
+/// A call in flight for a Viewer's insight.
 #[derive(Debug, Clone)]
 pub(super) struct InsightCall {
     pub inst: u32,
     pub ctl: usize,
-    /// The page's own number for the call, which its answer carries back.
-    pub ask: u64,
+    pub kind: CallKind,
+}
+
+/// Who a call in flight answers.
+#[derive(Debug, Clone)]
+pub(super) enum CallKind {
+    /// A page's data call, by the page's own number for it, which its answer carries back.
+    Page { ask: u64 },
+    /// The player's question about the manifest whose SHA-256 this is (P13).
+    Manifest { sha256: String },
 }
 
 /// A page's data call waiting its turn: at most [`vi::CALLS_AT_ONCE`] of one page's calls are at the
@@ -43,6 +54,15 @@ pub(super) struct InsightWaiting {
     pub ctl: usize,
     pub ask: u64,
     pub frame: Vec<u8>,
+}
+
+/// What a Backend answer is for: a page's call, or the player's question about a manifest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InsightReply {
+    Page(InsightAnswered),
+    /// Whether the Backend vouched for the manifest of the version the Viewer `ctl` is about to show; `Err` says why
+    /// not.
+    Vouched { inst: u32, ctl: usize, result: Result<(), String> },
 }
 
 /// An answer for a page: which frame, which of its calls, and what to give it.
@@ -155,17 +175,38 @@ impl Host {
             let Some(w) = self.insight_waiting.remove(at) else { return };
             let id = self.next_insight_id;
             self.next_insight_id = crate::insight::next_id(id);
-            self.insight_calls.insert(id, InsightCall { inst, ctl, ask: w.ask });
+            self.insight_calls.insert(id, InsightCall { inst, ctl, kind: CallKind::Page { ask: w.ask } });
             self.outbox.push(Outbound::Request { id, frame: w.frame });
         }
     }
 
-    /// The Backend answered call `id` of a page: what to give which frame, or `None` when its Viewer
+    /// Ask the Backend whether `sha256` is the SHA-256 of the `manifest.json` of version `version` of `insight`, which
+    /// the Viewer `ctl` is about to show (P13). Its answer comes back as [`InsightReply::Vouched`]. `Err`: nothing was
+    /// sent.
+    pub fn insight_vouch(&mut self, inst: u32, ctl: usize, insight: &str, version: u32, sha256: &str) -> Result<(), String> {
+        let bytes = vi::manifest_call(insight, version, sha256).into_bytes();
+        if bytes.len() > self.layout.frame_size as usize {
+            return Err("the manifest's call is larger than a call may be".into());
+        }
+        let id = self.next_insight_id;
+        self.next_insight_id = crate::insight::next_id(id);
+        self.insight_calls.insert(id, InsightCall { inst, ctl, kind: CallKind::Manifest { sha256: sha256.to_string() } });
+        self.outbox.push(Outbound::Request { id, frame: bytes });
+        Ok(())
+    }
+
+    /// The Backend answered call `id`: what to give which frame, or the manifest's verdict; `None` when its Viewer
     /// moved on (a new source, a closed form).
-    pub fn insight_answer(&mut self, id: u32, frame: Vec<u8>) -> Option<InsightAnswered> {
+    pub fn insight_answer(&mut self, id: u32, frame: Vec<u8>) -> Option<InsightReply> {
         let call = self.insight_calls.remove(&id)?;
-        self.insight_send(call.inst, call.ctl);
-        Some(InsightAnswered { inst: call.inst, ctl: call.ctl, ask: call.ask, result: crate::insight::answer_text(&frame) })
+        let result = crate::insight::answer_text(&frame);
+        Some(match call.kind {
+            CallKind::Page { ask } => {
+                self.insight_send(call.inst, call.ctl);
+                InsightReply::Page(InsightAnswered { inst: call.inst, ctl: call.ctl, ask, result })
+            }
+            CallKind::Manifest { sha256 } => InsightReply::Vouched { inst: call.inst, ctl: call.ctl, result: result.and_then(|r| vi::vouched(&r, &sha256)) },
+        })
     }
 
     /// The page of the Viewer `ctl` posted `note` (`{"note": "page"|"selection"|"click"|"ready", …}`):

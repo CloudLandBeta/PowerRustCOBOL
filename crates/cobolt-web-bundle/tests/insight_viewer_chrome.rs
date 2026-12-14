@@ -30,6 +30,7 @@ use cobolt_web_bundle::devserver::{serve, ServeOptions};
 use cobolt_web_bundle::insight::{assemble_insight_bundle, InsightBundleInput};
 use cobolt_web_bundle::{assemble_bundle, BundleOptions, Isolation, PlayerInput};
 use serde_json::{json, Value};
+use support::backend::Backend;
 use support::cdp::{find_chrome, Chrome, Page};
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
@@ -49,6 +50,57 @@ fn version_files() -> Vec<(String, Vec<u8>)> {
     let (js, wasm) = (std::fs::read(format!("{dir}/parts/insight/insight.js")).unwrap(), std::fs::read(format!("{dir}/parts/insight/insight_bg.wasm")).unwrap());
     let b = assemble_insight_bundle(&InsightBundleInput { doc: &doc, sources: &sources, queries: &insight.queries, version: 3, player: "2.1.0", part_js: &js, part_wasm: &wasm, entropy_len: 0 }).unwrap();
     b.files.iter().map(|f| (f.path.clone(), f.bytes.clone())).collect()
+}
+
+/// The Backend's folder: the same version published as the IDE publishes it, its bundle under `bundle/` and every file
+/// in its `SHA256SUMS` (P13: what the Backend vouches for).
+fn publish_for_backend(root: &Path, bundle: &[(String, Vec<u8>)]) {
+    use cobolt_insight::version::{publish_snapshot, VersionInfo};
+    let mut files = vec![
+        ("insight.cins".to_string(), read(&format!("examples/PowerInsights/insights/{ID}/insight.cins")).into_bytes()),
+        ("model.csem".to_string(), read("examples/PowerInsights/insights/models/sales.csem").into_bytes()),
+    ];
+    for n in ["LEDGER", "CUSTMAST", "TICKETS", "TARGETS"] {
+        files.push((format!("datasources/{n}.cdsrc"), read(&format!("examples/PowerInsights/insights/datasources/{n}.cdsrc")).into_bytes()));
+    }
+    files.extend(bundle.iter().map(|(p, b)| (format!("bundle/{p}"), b.clone())));
+    let info = VersionInfo { format: 1, insight: ID.into(), number: 3, label: "v3".into(), notes: String::new(), author: "ana".into(), time: "2026-12-14T12:00:00Z".into(), draft_hash: "sha256:00".into(), player: "2.1.0".into(), contract: 3 };
+    publish_snapshot(&root.join("insights").join(ID).join("versions"), &info, &files).unwrap();
+}
+
+/// The `INSIGHT-QUERY` a call carries, wherever the frame holds it.
+fn query_of(v: &Value) -> Option<&serde_json::Map<String, Value>> {
+    match v {
+        Value::Object(o) if o.contains_key("IQ-VISUAL") => Some(o),
+        Value::Object(o) => o.values().find_map(query_of),
+        Value::Array(a) => a.iter().find_map(query_of),
+        _ => None,
+    }
+}
+
+/// What this test's Backend answers: the manifest request as `INSIGHT-SERVICE` answers it (the shared engine, over the
+/// published folder), and every visual "no data".
+fn insight_service(root: &Path, call: &Value) -> Value {
+    use cobolt_insight::service::{answer_run, Drafts, QUERY_LAYOUT};
+    let Some(q) = query_of(call) else { return json!("pong") };
+    let mut record = Vec::new();
+    for (name, width) in QUERY_LAYOUT {
+        let mut b = match &q.get(name) {
+            Some(Value::String(t)) => t.clone().into_bytes(),
+            Some(other) => other.to_string().into_bytes(),
+            None => Vec::new(),
+        };
+        b.resize(width, b' ');
+        record.extend(b);
+    }
+    let (status, message, json) = if q.get("IQ-VISUAL").and_then(Value::as_str) == Some(cobolt_insight::service::MANIFEST_VISUAL) {
+        let (a, run) = answer_run(root, &record, &|_| String::new(), &[], "", 0, Drafts::Refused);
+        let json = run.and_then(|r| r.answer(16000).ok()).map(|(j, _)| j).unwrap_or_default();
+        (a.status.to_string(), a.message, json)
+    } else {
+        ("90".to_string(), "This test's Backend has no data.".to_string(), String::new())
+    };
+    json!({ "IA-STATUS": status, "IA-MESSAGE": message, "IA-TRUNCATED": "N", "IA-JSON-LEN": json.len(), "IA-JSON": json })
 }
 
 fn write(dir: &Path, rel: &str, bytes: &[u8]) {
@@ -105,9 +157,16 @@ fn insight_viewer_chrome_a_web_forms_viewer_shows_a_verified_version_in_a_sandbo
     };
     let started = std::time::Instant::now();
     let player_out = support::built_player();
+    // The Backend, with version 3 published in its folder: it vouches for that version's manifest (P13).
+    let files = version_files();
+    let backend_root = tempfile::tempdir().unwrap();
+    publish_for_backend(backend_root.path(), &files);
+    let calls = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let root = backend_root.path().to_path_buf();
+    let backend = Backend::start_answering(0, 0, calls.clone(), std::sync::Arc::new(move |call| insight_service(&root, call)));
     let mut input = support::input_with(
         PlayerInput { plain: Some(support::player_variant(&player_out, "plain")), parts: support::player_parts(&player_out), ..Default::default() },
-        BundleOptions { isolation: Isolation::RequireCorp, insights: true, ..Default::default() },
+        BundleOptions { isolation: Isolation::RequireCorp, insights: true, backend_origins: vec![backend.url()], ..Default::default() },
     );
     for f in input.forms.iter_mut().filter(|f| f.name == MAIN_FORM) {
         let viewers = viewer("VWR-LIVE", 420, &format!("insight:{ID}")) + &viewer("VWR-TAMPERED", 1100, &format!("insight:{ID}@5")) + &viewer("VWR-ARCHIVED", 1780, "insight:gone");
@@ -119,7 +178,6 @@ fn insight_viewer_chrome_a_web_forms_viewer_shows_a_verified_version_in_a_sandbo
 
     // As the web package deploys them: the live pointer, version 3, a version 5 whose document changed after it was
     // published (its manifest still lists the old hash), and an archived insight.
-    let files = version_files();
     write(dir.path(), &format!("insights/{ID}/live.json"), br#"{"version":3,"archived":false}"#);
     for (path, bytes) in &files {
         write(dir.path(), &format!("insights/{ID}/v0003/{path}"), bytes);
@@ -164,8 +222,13 @@ fn insight_viewer_chrome_a_web_forms_viewer_shows_a_verified_version_in_a_sandbo
     assert!(s["archived"]["error"].as_str().unwrap().contains("archived"), "{s}");
     assert_eq!((s["tampered"]["format"].as_str(), s["tampered"]["loaded"].as_str()), (Some(""), Some("")), "nothing of a refused version is shown: {s}");
 
+    // The Backend was asked to vouch for the manifest, once, before the page was shown.
+    let asked: Vec<Value> = calls.lock().unwrap().iter().map(|c| serde_json::from_str(c).unwrap()).collect();
+    let manifests = asked.iter().filter(|c| query_of(c).and_then(|q| q.get("IQ-VISUAL")).and_then(Value::as_str) == Some("@manifest")).count();
+    assert_eq!(manifests, 1, "one manifest request for the one version shown: {asked:#?}");
+
     // Inside the frame: its own origin is opaque; it took its host, asked for its visuals' data through it, and shows
-    // the answer (the transport's refusal: this bundle has no Backend).
+    // the Backend's answer.
     let target = {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
         loop {
@@ -180,7 +243,7 @@ fn insight_viewer_chrome_a_web_forms_viewer_shows_a_verified_version_in_a_sandbo
     let mut frame = chrome.attach(target["webSocketDebuggerUrl"].as_str().unwrap()).unwrap();
     let refused = frame_wait(
         &mut frame,
-        "(() => { const m = [...document.querySelectorAll('.pr-insight-message')].map(p => p.textContent); return m.length > 0 && m.every(t => t.includes('backend')) ? m.length : 0; })()",
+        "(() => { const m = [...document.querySelectorAll('.pr-insight-message')].map(p => p.textContent); return m.length > 0 && m.every(t => t.includes('has no data')) ? m.length : 0; })()",
         30,
         "each visual shows its call's refusal",
     );
@@ -209,10 +272,27 @@ fn insight_viewer_chrome_a_web_forms_viewer_shows_a_verified_version_in_a_sandbo
     assert!(page.exceptions.is_empty(), "the player threw: {:#?}", page.exceptions);
     assert!(frame.exceptions.is_empty(), "the page threw: {:#?}", frame.exceptions);
     drop(frame);
+
+    // P13: the web folder's manifest replaced by another that still lists every file's hash (here the same manifest,
+    // written compactly). The player's own checks pass; the Backend does not vouch for it, so nothing is shown.
+    let kept = dir.path().join(format!("insights/{ID}/v0003/manifest.json"));
+    let m: Value = serde_json::from_slice(&std::fs::read(&kept).unwrap()).unwrap();
+    std::fs::write(&kept, serde_json::to_vec(&m).unwrap()).unwrap();
+    page.navigate(&format!("{}/index.html", server.url())).unwrap();
+    page.wait_through_navigation("!!window.PowerRustCOBOL && !!document.getElementById('pr-app')", 40).unwrap();
+    page.eval(HELPERS).unwrap();
+    let refused_live = "(".to_owned() + PROPS + ").then(t => t && JSON.parse(t).live.error !== '')";
+    page.wait_for(&refused_live, 60).unwrap_or_else(|e| panic!("the forged manifest was not refused: {e}; {}", props(&mut page)));
+    let forged = props(&mut page);
+    let why = forged["live"]["error"].as_str().unwrap().to_owned();
+    assert_eq!(why, format!("Version 3 of the insight \"{ID}\" was not shown: the Backend did not vouch for its manifest (The manifest.json the web server gave for version 3 of {ID} is not the published one.)"));
+    assert_eq!((forged["live"]["format"].as_str(), forged["frames"].clone()), (Some(""), json!([])), "nothing of it is shown: {forged}");
+    assert!(page.exceptions.is_empty(), "the player threw: {:#?}", page.exceptions);
     drop(page);
     server.stop();
+    backend.kill();
     println!(
-        "T61 in Chrome: insight:{ID} resolved to v3 and verified, shown in a sandboxed frame ({} visuals asked through the host and showed its answer); Page both ways and InsightMode reached the page; a changed insight.json was refused (`{tampered}`), an archived insight too; {:.1} s",
+        "T61 in Chrome: insight:{ID} resolved to v3 and verified, shown in a sandboxed frame ({} visuals asked through the host and showed its answer); Page both ways and InsightMode reached the page; a changed insight.json was refused (`{tampered}`), an archived insight too; a manifest the Backend did not vouch for was refused (`{why}`); {:.1} s",
         refused,
         started.elapsed().as_secs_f64()
     );

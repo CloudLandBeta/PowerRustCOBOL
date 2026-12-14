@@ -26,7 +26,9 @@ pub fn index_html() -> String {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{{CSP}}">
 <title>{{TITLE}}</title>
+<meta name="pr-insight-wasm" content="{{PART_WASM_SRI}}">
 <link rel="stylesheet" href="insight.css" integrity="{{CSS_SRI}}" crossorigin="anonymous">
+<link rel="modulepreload" href="insight.js" integrity="{{PART_JS_SRI}}" crossorigin="anonymous">
 <script type="module" src="index.js" integrity="{{JS_SRI}}" crossorigin="anonymous"></script>
 </head>
 <body>
@@ -183,6 +185,12 @@ pub fn index_js() -> String {
 // `{t: 'page', id}` and `{t: 'view', json}`. The frame's origin is opaque, so the page can reach
 // neither the player's document nor its storage. Without a host the page is laid out and says where
 // to open it.
+//
+// Every file the page runs is pinned by `index.html` (spec 117 plan P13), whose own hash is in the
+// version's manifest: `index.js` and the stylesheet by their integrity, `insight.js` by a
+// `modulepreload` with its integrity (the module map then holds that copy, and the import below takes
+// it), and `insight.wasm` by the hash in `<meta name="pr-insight-wasm">`, fetched with it. A copy that
+// differs from the one the host checked is not run.
 
 import init, * as part from './insight.js';
 
@@ -571,7 +579,13 @@ async function start() {
     fetch('manifest.json').then((r) => r.json()),
     fetch('insight.json').then((r) => r.text()),
   ]);
-  await init({ module_or_path: new URL('insight.wasm', import.meta.url) });
+  const wasmIntegrity = document.querySelector('meta[name="pr-insight-wasm"]')?.content || '';
+  if (!wasmIntegrity) throw new Error('the page names no hash for insight.wasm');
+  // A copy other than the pinned one fails the fetch as a network error does; both are said the same way.
+  const wasm = fetch(new URL('insight.wasm', import.meta.url), { integrity: wasmIntegrity }).catch(() => {
+    throw new Error('insight.wasm could not be read as it was published (the network failed, or the server sent another copy)');
+  });
+  await init({ module_or_path: wasm });
   const summary = JSON.parse(part.open(doc));
   if (globalThis.prInsightView) setView(globalThis.prInsightView);
   state.version = String(manifest.version);

@@ -1,6 +1,42 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.201 — 2026-12-14
+
+**The Backend now vouches for the insight a browser shows, and a page runs no `insight.js` or `insight.wasm` but its own (spec 117 T61, plan P13).**
+- **Why:** a browser fetches a version's `manifest.json` from the same web folder as the files it lists. Checking the files against it (2.1.200) proved that the copy is whole, not that it is the published one.
+- **The Backend vouches for the manifest.** The player sends the SHA-256 of the manifest it was given. `INSIGHT-SERVICE` compares it with `bundle/manifest.json` of the version it serves, which is checked against `SHA256SUMS` and must be served by the deployment's `target.toml`.
+  - **The request:** an `INSIGHT-QUERY` of contract 3 whose `IQ-VISUAL` is `@manifest` (`cobolt_insight::service::MANIFEST_VISUAL`, `manifest_record`).
+  - **On a match:** `INSIGHT-SQL-PARSE` answers `00`, no data program runs, and `INSIGHT-ANSWER` answers the hash.
+  - **Anything else** is status 90 with a reason. Another manifest has the new note `insight manifest mismatch` and is audited in the Backend's log like any refusal.
+  - **Nothing else changes:** not the generated service, the ABI, nor either engine. The runtime keeps the run through `service::answer_run` and `exec::Run::answered`.
+- **The player shows nothing until the Backend vouches.**
+  - `Host::insight_vouch` sends the request, and its answer comes back as `InsightReply::Vouched`. The frame is drawn and `onLoaded` raised only on a `00` answer for that hash.
+  - A refusal, no answer or no Backend sets `LastError` (*… the Backend did not vouch for its manifest (…)*) and raises `onError`.
+  - A page cannot send the request: `checked_frame` refuses a visual named with `@`.
+- **The page pins every file it runs**, from `index.html`, whose hash is in the manifest:
+  - `insight.js` with `<link rel="modulepreload" integrity>`, so the import takes the checked copy;
+  - `insight.wasm` with `<meta name="pr-insight-wasm">`, fetched with `integrity`.
+  - Another copy runs nothing: another `insight.js` stops the page before it starts, and another `insight.wasm` shows *This insight could not start: insight.wasm could not be read as it was published …*.
+  - This holds in the browser's sandboxed frame and in the desktop's web view alike, for versions published from this release on.
+- **Tests:**
+  - `cobolt-insight`: `serve_the_backend_vouches_for_a_versions_manifest`.
+  - `cobolt-backend-runner`:
+    - `insight_service_builtins`: the generated service answers the manifest on the interpreter and on the module.
+    - `insight_refused`: 6 refusals, the manifest's audited on both engines.
+  - `cobolt-forms` and `cobolt-abi-host`: the call, its answer, and a page's request refused.
+  - `insight_frame_chrome`: another `insight.js` and another `insight.wasm`.
+  - `insight_viewer_chrome`, with a mock Backend that answers with the real `answer_run` over a published version 3: one manifest request before the page is shown, and a manifest rewritten compactly (every hash still right) refused.
+  - The browser tests' mock Backend moved to `tests/support/backend.rs`.
+  - By hand on this Mac: a `wry` web view on the desktop's private scheme laid out the whole bundle (12 cards) and refused another `insight.wasm`.
+- **Still open:**
+  - The frame fetches `index.html` itself. Giving it the checked bytes needs a spike (`srcdoc` and its policy).
+  - A page that never says hello leaves the Viewer blank, without `onError`.
+- **Also:** `insight_lifecycle`'s overview test reads the example's manifest with `project_manifest_view`, as the product does. Its own one-line reader found no data source once the arrays were written over several lines. It also finds the example's model and insight by name, so the example may hold more.
+- **Assets:** `assets/web-player/` rebuilt.
+- **Not regenerated:** the System KB, after the guide's one-sentence change in §27.5.
+
+
 ## 2.1.200 — 2026-12-14
 
 **A web form's Viewer shows a published insight in the browser: the version is checked, then its page runs in a sandboxed frame that reaches the form only through the player (spec 117 M8, T61's player half).**

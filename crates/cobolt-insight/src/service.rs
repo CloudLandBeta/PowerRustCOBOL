@@ -400,8 +400,10 @@ pub mod refusal {
     pub const DAMAGED: &str = "insight version unreadable";
     /// The statement built is not the visual's query with allowed predicates, or it would not fit the data contract.
     pub const STATEMENT: &str = "insight statement refused";
+    /// The manifest a player fetched is not the version's own (P13): the web folder's copy was changed or replaced.
+    pub const MANIFEST: &str = "insight manifest mismatch";
     /// Every note, for a test that holds the log to them.
-    pub const ALL: [&str; 6] = [REQUEST, VERSION, VISUAL, FILTERS, DAMAGED, STATEMENT];
+    pub const ALL: [&str; 7] = [REQUEST, VERSION, VISUAL, FILTERS, DAMAGED, STATEMENT, MANIFEST];
 }
 
 /// One `INSIGHT-QUERY` record, read.
@@ -492,18 +494,21 @@ pub struct About {
 impl About {
     /// The names `record` gives, by [`QUERY_LAYOUT`].
     pub fn from_record(record: &[u8]) -> About {
-        let field = |name: &str| -> String {
+        let raw = |name: &str| -> String {
             let mut from = 0;
             for (n, width) in QUERY_LAYOUT {
                 if n == name {
                     let bytes = &record[from.min(record.len())..(from + width).min(record.len())];
-                    return plain_name(String::from_utf8_lossy(bytes).trim());
+                    return String::from_utf8_lossy(bytes).trim().to_string();
                 }
                 from += width;
             }
             String::new()
         };
-        About { insight: field("IQ-INSIGHT"), version: field("IQ-VERSION"), page: field("IQ-PAGE"), visual: field("IQ-VISUAL") }
+        let field = |name: &str| plain_name(&raw(name));
+        // A manifest request (P13) is audited as one, though `@` is no plain name.
+        let visual = Some(raw("IQ-VISUAL")).filter(|v| v == MANIFEST_VISUAL).unwrap_or_else(|| field("IQ-VISUAL"));
+        About { insight: field("IQ-INSIGHT"), version: field("IQ-VERSION"), page: field("IQ-PAGE"), visual }
     }
 }
 
@@ -573,7 +578,17 @@ fn load(root: &std::path::Path, id: &str, version: &str) -> Result<Served, Refus
         let sources = sources_in(&insights.join("datasources"))?;
         return Ok(Served { insight, model, sources });
     }
-    let number = version_number(version)?;
+    let dir = verified_version(root, id, version_number(version)?)?;
+    let insight = parse_insight(&dir.join("insight.cins"))?;
+    let model = parse_model(&dir.join("model.csem"))?;
+    let sources = sources_in(&dir.join("datasources"))?;
+    Ok(Served { insight, model, sources })
+}
+
+/// The folder of version `number` of `id` under `root`'s `insights/`, once it is known to be served: the deployment
+/// serves it (an archived insight nothing), it was published, and its files match its `SHA256SUMS` (A8, A20).
+fn verified_version(root: &std::path::Path, id: &str, number: u32) -> Result<std::path::PathBuf, Refused> {
+    let folder = root.join("insights").join(safe_id(id)?);
     // A deployment says what it serves (T58, T59): an archived insight nothing, and only the versions it carries. A
     // project folder has no `target.toml`, and serves every version it has.
     let deployed = folder.join(crate::target::TARGET_FILE);
@@ -595,10 +610,90 @@ fn load(root: &std::path::Path, id: &str, version: &str) -> Result<Served, Refus
     if info.insight != id || info.number != number {
         return refused(format!("{} holds version {} of {}, not version {number} of {id}.", dir.display(), info.number, info.insight));
     }
-    let insight = parse_insight(&dir.join("insight.cins"))?;
-    let model = parse_model(&dir.join("model.csem"))?;
-    let sources = sources_in(&dir.join("datasources"))?;
-    Ok(Served { insight, model, sources })
+    Ok(dir)
+}
+
+// ── P13: the Backend vouches for a version's manifest ───────────────────────────────────────────────────────────────
+
+/// `IQ-VISUAL` of a manifest request (spec 117 plan P13), with `IQ-PAGE` blank: no visual is named so, as a visual's
+/// id has no `@`.
+///
+/// A browser fetches a version's `manifest.json` from the same web folder as the files it lists, so checking the files
+/// against it proves the copy is whole, not that it is the published one. The player sends the manifest's SHA-256 in
+/// `IQ-FILTERS` as `{"sha256":"<hex>"}`; the Backend compares it with `bundle/manifest.json` of the version it
+/// serves, verified against its `SHA256SUMS`, and answers `00` with `{"columns":["manifest"],"rows":[["<hex>"]]}`, or
+/// refuses ([`refusal::MANIFEST`], audited). Only a published version has a manifest.
+pub const MANIFEST_VISUAL: &str = "@manifest";
+
+/// The bundle's manifest inside a version folder.
+const BUNDLE_MANIFEST: &str = "bundle/manifest.json";
+
+/// `INSIGHT-QUERY` for a manifest request (the player's half of [`MANIFEST_VISUAL`]): contract 3, the insight, the
+/// version, no page, and the SHA-256 the player computed.
+pub fn manifest_record(insight: &str, version: u32, sha256: &str) -> Vec<u8> {
+    let body = serde_json::json!({ "sha256": sha256 }).to_string();
+    let mut out = Vec::new();
+    let values = [QUERY_CONTRACT.to_string(), insight.to_string(), version.to_string(), String::new(), MANIFEST_VISUAL.to_string(), body.len().to_string(), body];
+    for ((_, width), v) in QUERY_LAYOUT.iter().zip(values) {
+        let mut b = v.into_bytes();
+        b.resize(*width, b' ');
+        out.extend(b);
+    }
+    out
+}
+
+/// What a manifest request names: the insight, the version (as the page wrote it) and the SHA-256 sent, when
+/// `IQ-VISUAL` is [`MANIFEST_VISUAL`]; `None` for any other request.
+fn manifest_asked(record: &[u8]) -> Option<Result<(String, String, String), Refused>> {
+    let mut fields = Vec::new();
+    let mut from = 0;
+    for (_, width) in QUERY_LAYOUT {
+        let end = (from + width).min(record.len());
+        fields.push(&record[from.min(record.len())..end]);
+        from += width;
+    }
+    let text = |i: usize| String::from_utf8_lossy(fields[i]).trim().to_string();
+    if text(4) != MANIFEST_VISUAL {
+        return None;
+    }
+    Some((|| {
+        if text(0).parse::<u32>().ok() != Some(QUERY_CONTRACT) {
+            return refused(format!("IQ-CONTRACT is “{}”; this backend reads contract {QUERY_CONTRACT}.", text(0)));
+        }
+        if !text(3).is_empty() {
+            return refused("A manifest request names no page.");
+        }
+        let n: usize = text(5).parse().map_err(|_| Refused { message: format!("IQ-FILTERS-LEN is “{}”, not a length.", text(5)) })?;
+        let body = fields[6].get(..n).ok_or_else(|| Refused { message: format!("IQ-FILTERS-LEN is {n}, longer than IQ-FILTERS.") })?;
+        let sent: serde_json::Value = serde_json::from_slice(body).map_err(|_| Refused { message: "A manifest request sends {\"sha256\": …}.".into() })?;
+        let sha = sent.get("sha256").and_then(serde_json::Value::as_str).unwrap_or_default().to_ascii_lowercase();
+        if sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return refused("A manifest request sends the manifest's SHA-256 as 64 hexadecimal digits.");
+        }
+        Ok((text(1), text(2), sha))
+    })())
+}
+
+/// The answer to a manifest request ([`MANIFEST_VISUAL`]): the version's own `bundle/manifest.json` hash compared with
+/// the one the player sent.
+fn manifest_answer(root: &std::path::Path, asked: Result<(String, String, String), Refused>, drafts: Drafts) -> Result<(Answer, Option<String>), Stopped> {
+    let (id, version, sent) = asked.map_err(at(refusal::REQUEST))?;
+    safe_id(&id).map_err(at(refusal::REQUEST))?;
+    if version.eq_ignore_ascii_case("draft") {
+        // Said the same way whatever the run: only a published version is shown from a manifest.
+        let why = if drafts == Drafts::Served { "a draft has no manifest; a Viewer shows a published version" } else { "this Backend serves published versions only" };
+        return Err((refusal::REQUEST, Refused { message: format!("{id} is asked for its draft's manifest: {why}.") }));
+    }
+    let number = version_number(&version).map_err(at(refusal::REQUEST))?;
+    let dir = verified_version(root, &id, number).map_err(at(refusal::VERSION))?;
+    // Verified above: the file matches its line in SHA256SUMS.
+    let bytes = std::fs::read(dir.join(BUNDLE_MANIFEST)).map_err(|_| (refusal::DAMAGED, Refused { message: format!("Version {number} of {id} has no {BUNDLE_MANIFEST}.") }))?;
+    let own = crate::version::sha256_hex(&bytes);
+    if own != sent {
+        return Err((refusal::MANIFEST, Refused { message: format!("The manifest.json the web server gave for version {number} of {id} is not the published one.") }));
+    }
+    let table = crate::exec::Table { columns: vec![crate::exec::OutColumn { name: "manifest".into(), numeric: false }], rows: vec![vec![Some(own)]] };
+    Ok((Answer { status: STATUS_RUN, message: String::new(), statement: String::new(), refused: None, about: About::default() }, Some(table.to_json())))
 }
 
 /// `COBOL::"INSIGHT-SQL-PARSE"`: what INSIGHT-SERVICE does with one `INSIGHT-QUERY`, shared by
@@ -644,6 +739,21 @@ pub fn answer_planned(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str
         Ok((a, plan)) => (Answer { about, ..a }, plan),
         Err((note, r)) => (Answer::refused(r, note, about), None),
     }
+}
+
+/// [`answer_planned`] as the runner keeps it for the rest of the call: the [`crate::exec::Run`] that
+/// `INSIGHT-NEXT-REQUEST`, `INSIGHT-ROW` and `INSIGHT-ANSWER` drive. A manifest request ([`MANIFEST_VISUAL`]) asks no
+/// data program, and its run answers what the Backend vouched for.
+pub fn answer_run(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> String, roles: &[String], groups_claims: &str, max_rows: u64, drafts: Drafts) -> (Answer, Option<crate::exec::Run>) {
+    let about = About::from_record(record);
+    if let Some(asked) = manifest_asked(record) {
+        return match manifest_answer(root, asked, drafts) {
+            Ok((a, json)) => (Answer { about, ..a }, json.map(crate::exec::Run::answered)),
+            Err((note, r)) => (Answer::refused(r, note, about), None),
+        };
+    }
+    let (a, plan) = answer_planned(root, record, claim, roles, groups_claims, max_rows, drafts);
+    (a, plan.map(crate::exec::Run::new))
 }
 
 /// A refusal and the step that refused it ([`refusal`]).

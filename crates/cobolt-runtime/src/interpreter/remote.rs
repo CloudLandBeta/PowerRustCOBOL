@@ -699,8 +699,8 @@ impl Interpreter {
         let claim = move |name: &str| claims.get(name).cloned().unwrap_or_default();
         // Without hooks there is no server to say it is a development run: published versions only.
         let drafts = if self.remote.hooks.as_ref().is_some_and(|h| h.drafts) { cobolt_insight::service::Drafts::Served } else { cobolt_insight::service::Drafts::Refused };
-        let (a, plan) = cobolt_insight::service::answer_planned(std::path::Path::new(&root), &record, &claim, &self.remote.roles, &groups, max_rows, drafts);
-        self.remote.insight = plan.map(cobolt_insight::exec::Run::new);
+        let (a, run) = cobolt_insight::service::answer_run(std::path::Path::new(&root), &record, &claim, &self.remote.roles, &groups, max_rows, drafts);
+        self.remote.insight = run;
         // A refusal is audited by the runtime, so no service, generated or written by hand, can leave it out.
         if let (Some(note), Some(report)) = (a.refused, self.remote.hooks.as_ref().and_then(|h| h.refused.as_ref())) {
             report(a.status.parse().unwrap_or(90), note, &a.about);

@@ -21789,7 +21789,9 @@ Viewer:
    `manifest.json`. A changed or planted file stops everything here: `onError` is raised, and
    `LastError` names the file;
 3. opens the page in a web view placed over the Viewer's content, and serves it the bundle's
-   files from memory, those files only. The page reaches nothing else.
+   files from memory, those files only. The page reaches nothing else. Its `index.html` pins the
+   files it runs by their hashes, so a page published from 2.1.201 on runs no `insight.js` or
+   `insight.wasm` but its own: another copy stops it with *This insight could not start*.
 
 Each visual then asks the Backend for its rows. The request names the insight, the version, the
 page and the visual, and carries the filters as field names and values. The Backend reads the

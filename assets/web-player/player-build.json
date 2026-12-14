@@ -64,22 +64,22 @@
     {
       "bytes": 104399,
       "path": "plain/player.js",
-      "sha256": "21af6dcf0b309522717f65f271602cf120d0b673396b742ce396782dbd8a8bea"
+      "sha256": "6ad4148f098575aa5e2fbd1d348f09e42bdb6196fd6c9396797e10bb0f0f0dcb"
     },
     {
-      "bytes": 4487071,
+      "bytes": 4508390,
       "path": "plain/player_bg.wasm",
-      "sha256": "fdf3daf5badeb8892ce20c348465d5d44449df249aeefa3476baf493b04e0c89"
+      "sha256": "6d0635387efe06396195af3e550e3b2ee47ae13b4e2c8e5315642e026922b467"
     },
     {
       "bytes": 110686,
       "path": "threaded/player.js",
-      "sha256": "bb7ff1eb35599080759168fbb07b92047c8d8bc1a3321a4d98026fa81c84fd5f"
+      "sha256": "bdf3eb9b636b55cbb1c2bb05e456e701a11181a832167b23dcac9d294c0fca4d"
     },
     {
-      "bytes": 4272238,
+      "bytes": 4292920,
       "path": "threaded/player_bg.wasm",
-      "sha256": "1fcc1d2d3b50730925b9b47b94ed4943990ff0d87a9c507a6474b720224c81d7"
+      "sha256": "f75fa645a262ce681de216b35170fedb66235274e23b242a6758100339fa6d0f"
     },
     {
       "bytes": 4556,
@@ -97,20 +97,20 @@
   ],
   "measurements": [
     {
-      "after_bindgen_bytes": 4905497,
-      "after_wasm_opt_bytes": 4487071,
-      "cargo_output_bytes": 6441229,
+      "after_bindgen_bytes": 4929188,
+      "after_wasm_opt_bytes": 4508390,
+      "cargo_output_bytes": 6466821,
       "glue_js_bytes": 104399,
-      "gzip_bytes": 1562849,
+      "gzip_bytes": 1569949,
       "opt_level": "s",
       "variant": "plain"
     },
     {
-      "after_bindgen_bytes": 4635500,
-      "after_wasm_opt_bytes": 4272238,
-      "cargo_output_bytes": 6181927,
+      "after_bindgen_bytes": 4658319,
+      "after_wasm_opt_bytes": 4292920,
+      "cargo_output_bytes": 6206609,
       "glue_js_bytes": 110686,
-      "gzip_bytes": 1536589,
+      "gzip_bytes": 1543512,
       "opt_level": "s",
       "variant": "threaded"
     }
@@ -179,7 +179,7 @@
     "strip": true,
     "wasm_opt": "-Os"
   },
-  "source_hash": "ced9ddd24214992044e8a800f7e923e8d85068502ae32bac547a91ba912546c7",
+  "source_hash": "f84be33b18f99b1add52a5974c3f7eb545258a17cc622846ca55055fa35bfef8",
   "tools": {
     "nightly": "nightly-2026-10-22",
     "rustc_nightly": "rustc 1.101.0-nightly (1a2c4797e 2026-10-21)",

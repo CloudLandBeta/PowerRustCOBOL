@@ -1270,15 +1270,15 @@ pub fn linker_for(engine: &Engine, abi: u32, imports: &[(String, String)]) -> Re
                             // A relative root is the Backend's folder, as the interpreter resolves it (spec 117 P5).
                             let root = cobolt_runtime::interpreter::anchor_relative_path(text_at(&mut caller, root, root_len).trim());
                             let groups = text_at(&mut caller, groups, groups_len);
-                            let (a, plan) = {
+                            let (a, run) = {
                                 let verbs = &caller.data().verbs;
                                 let claim = |name: &str| verbs.claim(name);
                                 let roles = verbs.roles();
                                 let drafts = if verbs.drafts() { cobolt_insight::service::Drafts::Served } else { cobolt_insight::service::Drafts::Refused };
-                                cobolt_insight::service::answer_planned(std::path::Path::new(root.trim()), &record, &claim, &roles, groups.trim(), max_rows.max(0) as u64, drafts)
+                                cobolt_insight::service::answer_run(std::path::Path::new(root.trim()), &record, &claim, &roles, groups.trim(), max_rows.max(0) as u64, drafts)
                             };
                             // A63: the run the rest of the call drives, as the interpreter starts it.
-                            caller.data_mut().verbs.insight = plan.map(cobolt_insight::exec::Run::new);
+                            caller.data_mut().verbs.insight = run;
                             // A refusal is audited by the runner, as by the interpreter (T16d).
                             if let Some(note) = a.refused {
                                 caller.data_mut().verbs.refused(a.status.parse().unwrap_or(90), note, &a.about);

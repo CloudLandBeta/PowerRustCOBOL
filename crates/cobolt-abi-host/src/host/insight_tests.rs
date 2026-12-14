@@ -124,7 +124,7 @@ fn a_pages_call_is_checked_sent_rebuilt_and_answered_to_the_frame_that_asked() {
     refused(&mut h, json!({ "program": "INSIGHT-SERVICE", "args": [{ "mode": "value", "json": record("sales", "3", "") }], "returning": true, "token": "x" }).to_string(), "a field token");
 
     // The answer goes to the frame and call that asked, once.
-    let answered = h.insight_answer(id, br#"{"result":{"returning":{"IA-STATUS":"00"}}}"#.to_vec()).unwrap();
+    let Some(InsightReply::Page(answered)) = h.insight_answer(id, br#"{"result":{"returning":{"IA-STATUS":"00"}}}"#.to_vec()) else { panic!("the page's answer") };
     assert_eq!((answered.inst, answered.ctl, answered.ask), (0, v, 7));
     assert_eq!(answered.result.map(|t| serde_json::from_str::<Value>(&t).unwrap()), Ok(json!({"IA-STATUS": "00"})));
     assert!(h.insight_answer(id, b"{}".to_vec()).is_none(), "answered once");
@@ -152,7 +152,7 @@ fn at_most_four_of_a_pages_calls_are_out_at_a_time_as_on_the_desktop() {
     let first = sent_ids(&mut h);
     assert_eq!(first.len(), cobolt_forms::viewer_insight::CALLS_AT_ONCE, "four out, two waiting");
     // One answered: the next goes out, in the order the page asked.
-    let a = h.insight_answer(first[0], br#"{"result":{"returning":{}}}"#.to_vec()).unwrap();
+    let Some(InsightReply::Page(a)) = h.insight_answer(first[0], br#"{"result":{"returning":{}}}"#.to_vec()) else { panic!("the page's answer") };
     assert_eq!(a.ask, 1);
     let next = sent_ids(&mut h);
     assert_eq!(next.len(), 1);
@@ -193,4 +193,44 @@ fn a_pages_notes_are_the_viewers_properties_and_events() {
     h.insight_call(0, v, 1, &frame(record("sales", "3", ""))).unwrap();
     h.destroy(0);
     assert!(h.insight_frames.is_empty() && h.insight_calls.is_empty());
+}
+
+/// P13: before the page is shown, the Backend is asked to vouch for the manifest. Its answer is the player's, never a
+/// page's; a Viewer that moved on hears nothing of it.
+#[test]
+fn the_backend_is_asked_to_vouch_for_a_manifest_before_the_page_is_shown() {
+    let mut h = host();
+    let v = h.trees[&0].by_name("VWR-1").unwrap();
+    let sha = "ab".repeat(32);
+    h.insight_vouch(0, v, "sales", 3, &sha).unwrap();
+    let out = h.take_outbox();
+    let [Outbound::Request { id, frame: bytes }] = out.as_slice() else { panic!("one request: {out:?}") };
+    let id = *id;
+    assert!(crate::insight::is_insight_id(id));
+    let sent: Value = serde_json::from_slice(bytes).unwrap();
+    assert_eq!((sent["program"].as_str(), sent["args"][0]["json"]["IQ-VISUAL"].as_str()), (Some("INSIGHT-SERVICE"), Some("@manifest")));
+
+    let reply = |status: &str, message: &str, hash: &str| {
+        let table = format!("{{\"columns\":[\"manifest\"],\"rows\":[[\"{hash}\"]]}}");
+        json!({ "result": { "returning": { "IA-STATUS": status, "IA-MESSAGE": message, "IA-JSON": if status == "00" { table } else { String::new() } } } }).to_string().into_bytes()
+    };
+    assert_eq!(h.insight_answer(id, reply("00", "", &sha)), Some(InsightReply::Vouched { inst: 0, ctl: v, result: Ok(()) }));
+    assert_eq!(h.insight_answer(id, reply("00", "", &sha)), None, "answered once");
+    assert!(queue(&h).is_empty() && h.insight_shown(0, v).is_none(), "the player shows the version; the answer alone shows nothing");
+
+    h.insight_vouch(0, v, "sales", 3, &sha).unwrap();
+    let refused = sent_ids(&mut h)[0];
+    assert_eq!(h.insight_answer(refused, reply("90", "not the published one.", "")), Some(InsightReply::Vouched { inst: 0, ctl: v, result: Err("not the published one.".into()) }));
+    h.insight_vouch(0, v, "sales", 3, &sha).unwrap();
+    let other = sent_ids(&mut h)[0];
+    assert_eq!(h.insight_answer(other, reply("00", "", &"cd".repeat(32))), Some(InsightReply::Vouched { inst: 0, ctl: v, result: Err("the Backend vouched for another manifest".into()) }));
+    // The transport's refusal: not vouched.
+    h.insight_vouch(0, v, "sales", 3, &sha).unwrap();
+    let down = sent_ids(&mut h)[0];
+    assert!(matches!(h.insight_answer(down, br#"{"error":{"message":"unreachable"}}"#.to_vec()), Some(InsightReply::Vouched { result: Err(_), .. })));
+
+    h.insight_vouch(0, v, "sales", 3, &sha).unwrap();
+    let late = sent_ids(&mut h)[0];
+    h.insight_closed(0, v);
+    assert_eq!(h.insight_answer(late, reply("00", "", &sha)), None, "the Viewer moved on");
 }

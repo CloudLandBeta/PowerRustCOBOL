@@ -300,7 +300,7 @@ mod scripted;
 mod viewer;
 pub use self::viewer::{ViewerAccess, ViewerPort};
 mod insight;
-pub use self::insight::InsightAnswered;
+pub use self::insight::{InsightAnswered, InsightReply};
 
 /// Where a form a program opens on the desktop wants its window, read from `OpenFormSync`'s and
 /// `OpenFormAsync`'s arguments after the form's name as the interpreter reads them (spec 037 R21):
