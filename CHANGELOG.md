@@ -1,6 +1,14 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.190 — 2026-12-14
+
+**The desktop insight harness runs a project's own form (spec 117, T44's pictures).**
+- `viewer_insight_desktop` (ignored; opens a window on this Mac) took only its own test form and the example in this tree. `PRC_T40_PROJECT=<folder>` now copies another project (a clean copy of the committed example while the tree's has edits), and `PRC_T40_FORM=<name>` runs that project's `forms/<name>.cfrm` (`SalesDashboard` for the Developer's Guide picture). Without them it does what it did.
+- **Checked:** run with both set on a copy of the committed example: `SalesDashboard` opened with the insight drawn, *Retail* chosen and April clicked (status *Picked month = Apr*, chips *Month = Apr* and *Channel = Retail*), every `INSIGHT-SERVICE` call answered; the test passed.
+- The guide's three pictures (`insights-tree.png`, `insight-studio.png`, `insight-viewer-form.png`) were taken from scratch copies and left in `assets/images/`, uncommitted, for the operator.
+
+
 ## 2.1.189 — 2026-12-14
 
 **A measure added up another way says so wherever it shows, not only in the title (spec 117, T53's leftover).**

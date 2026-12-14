@@ -22,6 +22,10 @@
 //! For the checks by hand (T44: a real click, brushing, `ReadOnly` and `Kiosk`), `PRC_T40_HOLD=<seconds>` keeps
 //! the form open that long, or until its window is closed, and `PRC_T40_MODE=ReadOnly|Kiosk` sets the Viewer's
 //! `InsightMode`. The label at the top says the last click (`onInsightVisualClick`), and the list each selection as it is heard.
+//!
+//! `PRC_T40_PROJECT=<folder>` copies that project instead of the example in this tree (a clean copy of the
+//! committed example, say, while the tree's has edits), and `PRC_T40_FORM=<name>` runs that project's own form
+//! (`forms/<name>.cfrm`, `SalesDashboard` for the Developer's Guide picture) instead of the test's.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -117,18 +121,23 @@ fn a_running_forms_viewer_shows_a_published_insight_in_a_web_view() {
         cobolt_insight::version::make_writable(&dir);
         std::fs::remove_dir_all(&dir).unwrap();
     }
-    copy(Path::new(EXAMPLE), &dir);
+    let example = std::env::var_os("PRC_T40_PROJECT").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(EXAMPLE));
+    copy(&example, &dir);
     let root = cobolt_project_tools::ProjectRoot::open(&dir).unwrap();
     let mut host = cobolt_project_tools::HeadlessHost::new(&dir, "test");
     let actor = cobolt_insight::state::Actor { who: "developer", when: "2026-12-12T00:00:00Z" };
     let published = cobolt_project_tools::insight::publish(&mut host, &root, ID, &actor, &Default::default()).unwrap();
     println!("published: {}", published.to_json());
-    let form = form();
-    let cfrm = dir.join(format!("forms/{FORM}.cfrm"));
-    std::fs::create_dir_all(cfrm.parent().unwrap()).unwrap();
-    cobolt_forms::save_form(&form, &cfrm).unwrap();
+    let own = std::env::var("PRC_T40_FORM").ok().filter(|f| !f.is_empty());
+    let name = own.clone().unwrap_or_else(|| FORM.to_string());
+    let cfrm = dir.join(format!("forms/{name}.cfrm"));
+    if own.is_none() {
+        std::fs::create_dir_all(cfrm.parent().unwrap()).unwrap();
+        cobolt_forms::save_form(&form(), &cfrm).unwrap();
+    }
     let form = cobolt_forms::load_form(&cfrm).unwrap();
-    let cbl = dir.join(format!("generated/{FORM}.cbl"));
+    let cbl = dir.join(format!("generated/{name}.cbl"));
+    std::fs::create_dir_all(cbl.parent().unwrap()).unwrap();
     std::fs::write(&cbl, cobolt_codegen::generate(&form)).unwrap();
 
     // The Backend, as the IDE's Run starts it, signed in with every region.
