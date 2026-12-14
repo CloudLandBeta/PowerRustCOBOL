@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.191 — 2026-12-14
+
+**The Developer's Guide shows Visual Insights instead of asking for pictures (spec 117, T44).**
+- §27's three placeholders are filled, in the form the IDE's screenshot tool writes (`doc_shots.rs`): each instruction kept as a `<!-- 📷 … -->` comment so the shot can be retaken, and the image under `assets/images/screenshots/`.
+- `insights-tree.png`: the Project tree with Visual Insights, its Data Sources, Models and Insights groups open, and *Sales performance 2026* showing *Published · live v1*.
+- `insight-studio.png`: the Studio at 1440 px with the line chart selected, its Visuals tiles, the page with data, and the Format tab with the chart's slots.
+- `insight-viewer-form.png`: `SalesDashboard` running with *Retail* chosen and April clicked (status *Picked month = Apr*, chips *Month = Apr* and *Channel = Retail*).
+- All three were taken on scratch copies of the committed example (the IDE in a scratch home, the built Studio, the form through `viewer_insight_desktop`), the see-through glass put over a dark backdrop, and the two wide ones scaled to the tool's 1,600 px.
+
+
 ## 2.1.190 — 2026-12-14
 
 **The desktop insight harness runs a project's own form (spec 117, T44's pictures).**

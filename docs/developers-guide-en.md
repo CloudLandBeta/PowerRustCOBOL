@@ -21474,9 +21474,8 @@ A row that cannot be read, or a record edited by hand, shows ⚠ with the reason
 opens it in the **model editor** (below); a click on another row opens its file in the text
 editor. A published version's files open read-only.
 
-> 📷 **Screenshot needed** — `insights-tree.png`. Open `examples/PowerInsights`, publish
-> *Sales performance 2026* once, expand **Visual Insights** and its three groups; capture the
-> tree with the insight's row showing *Published · live v1*.
+<!-- 📷 insights-tree.png — Open `examples/PowerInsights`, publish *Sales performance 2026* once, expand **Visual Insights** and its three groups; capture the tree with the insight's row showing *Published · live v1*. -->
+<p align="center"><img src="../assets/images/screenshots/insights-tree.png" alt="The Project tree of examples/PowerInsights with Visual Insights open: its Data Sources, Models and Insights groups, and the Sales performance 2026 row showing Published · live v1" width="440"></p>
 
 **Add Data Source…** asks what a data tool asks: a source, then its tables.
 
@@ -21578,10 +21577,8 @@ the IDE serves on `127.0.0.1` and opens in the project's Preview browser:
 - The Studio reads and writes the **draft** only, through the IDE. A change the IDE holds
   unsaved for the same file is protected: the Studio's write is refused until you save it.
 
-> 📷 **Screenshot needed** — `insight-studio.png`. In the Studio on
-> `examples/PowerInsights` at 1440 px, select the line chart on the Overview page; capture the
-> whole window: the title bar, the Visuals tab with its tiles, the page with its cards and the
-> Format tab showing the line chart's slots.
+<!-- 📷 insight-studio.png — In the Studio on `examples/PowerInsights` at 1440 px, select the line chart on the Overview page; capture the whole window: the title bar, the Visuals tab with its tiles, the page with its cards and the Format tab showing the line chart's slots. -->
+<p align="center"><img src="../assets/images/screenshots/insight-studio.png" alt="The Studio on examples/PowerInsights with the line chart selected on the Overview page: the title bar, the Visuals tab with its tiles, the page with its cards, and the Format tab with the line chart's slots" width="900"></p>
 
 The Studio is laid out in four parts, from left to right under a **title bar**: a **left rail**
 with four tabs, the **inspector** with four tabs beside it, and the **stage** with the page, which
@@ -21820,9 +21817,8 @@ pages, a ComboBox that filters by channel and a line that reports what the user 
            SET     LBL-STATUS::Caption           TO    VWR-SALES::LastError
 ```
 
-> 📷 **Screenshot needed** — `insight-viewer-form.png`. Publish *Sales performance 2026*,
-> start the Backend and run `SalesDashboard`; choose *Retail* in the channel list and click a
-> month in the line chart; capture the form with the status line showing the pick.
+<!-- 📷 insight-viewer-form.png — Publish *Sales performance 2026*, start the Backend and run `SalesDashboard`; choose *Retail* in the channel list and click a month in the line chart; capture the form with the status line showing the pick. -->
+<p align="center"><img src="../assets/images/screenshots/insight-viewer-form.png" alt="The SalesDashboard form running with Retail chosen in the channel list and April clicked in the line chart: the status line reads Picked month = Apr, and the filter chips show Month = Apr and Channel = Retail" width="900"></p>
 
 **Methods**
 
