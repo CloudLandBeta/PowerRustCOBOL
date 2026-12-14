@@ -26,8 +26,8 @@ pub fn index_html() -> String {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{{CSP}}">
 <title>{{TITLE}}</title>
-<link rel="stylesheet" href="insight.css" integrity="{{CSS_SRI}}">
-<script type="module" src="index.js" integrity="{{JS_SRI}}"></script>
+<link rel="stylesheet" href="insight.css" integrity="{{CSS_SRI}}" crossorigin="anonymous">
+<script type="module" src="index.js" integrity="{{JS_SRI}}" crossorigin="anonymous"></script>
 </head>
 <body>
 <main id="pr-insight" class="pr-insight">
@@ -175,8 +175,14 @@ pub fn index_js() -> String {
 // every `kioskSeconds`, the wait starting again at each gesture). A host may set
 // `globalThis.prInsightView` to the same object before this script runs, for the first layout.
 //
-// (the desktop web view injects it; a deployed page's player provides it). Without one the page is
-// laid out and says where to open it.
+// The desktop web view injects it. A deployed application's player shows the page in a sandboxed
+// frame instead (plan §10.6), where nothing can be injected: with no host and a parent, the page posts
+// `{t: 'pr-insight-hello'}` to its parent and takes one MessagePort, from its parent only, in a
+// `{t: 'pr-insight-host', view}` answer. Over that port it sends `{t: 'call', id, frame}` and
+// `{t: 'note', note}`, and it hears `{t: 'answer', id, ok, returning | error}`, `{t: 'slicers', json}`,
+// `{t: 'page', id}` and `{t: 'view', json}`. The frame's origin is opaque, so the page can reach
+// neither the player's document nor its storage. Without a host the page is laid out and says where
+// to open it.
 
 import init, * as part from './insight.js';
 
@@ -187,7 +193,7 @@ const filters = root.querySelector('.pr-insight-filters');
 const notice = root.querySelector('.pr-insight-notice');
 const toastEl = root.querySelector('.pr-insight-toast');
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const host = globalThis.prInsightHost;
+let host = globalThis.prInsightHost;
 
 const DURATION_MS = 600;
 
@@ -197,6 +203,7 @@ const state = {
   selection: 'null', // the last selection told to the host, as JSON
   version: 'draft',
   answers: new Map(), // visual id → its last answer
+  messages: new Map(), // visual id → what it says instead of data, kept across a relayout
   running: new Map(), // visual id → its animation's token
   brushing: null,
   suppressClick: false,
@@ -210,6 +217,7 @@ function cardOf(visual) {
 }
 
 function message(visual, text) {
+  state.messages.set(visual, text);
   const card = cardOf(visual);
   if (!card) return;
   const body = card.querySelector('.pr-insight-body');
@@ -247,6 +255,7 @@ function layout() {
     setColors(card, c.colors);
   }
   for (const [visual, answer] of state.answers) draw(visual, answer, 1, null);
+  for (const [visual, text] of state.messages) message(visual, text);
 }
 
 // ── drawing ───────────────────────────────────────────────────────────────────
@@ -312,6 +321,7 @@ async function ask(request) {
       return;
     }
     const previous = state.answers.get(visual) || null;
+    state.messages.delete(visual);
     state.answers.set(visual, answer);
     animate(visual, answer, previous);
   } catch (e) {
@@ -332,6 +342,7 @@ async function show(page) {
     note({ note: 'selection', selection: null });
   }
   state.answers.clear();
+  state.messages.clear();
   state.running.clear();
   renderChips([]);
   for (const b of tabs.querySelectorAll('button')) b.setAttribute('aria-current', b.dataset.page === page ? 'page' : 'false');
@@ -514,7 +525,48 @@ addEventListener('resize', () => {
   resizeTimer = setTimeout(layout, 150);
 });
 
+// The host a player gives the page shown in its frame, or null when no parent answers in time.
+function frameHost() {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      removeEventListener('message', hello);
+      resolve(null);
+    }, 5000);
+    function hello(e) {
+      if (e.source !== parent || !e.data || e.data.t !== 'pr-insight-host' || !e.ports || e.ports.length !== 1) return;
+      clearTimeout(timer);
+      removeEventListener('message', hello);
+      const port = e.ports[0];
+      const waiting = new Map();
+      let next = 1;
+      port.onmessage = (m) => {
+        const d = m.data || {};
+        if (d.t === 'answer' && waiting.has(d.id)) {
+          const w = waiting.get(d.id);
+          waiting.delete(d.id);
+          if (d.ok) w.resolve(String(d.returning));
+          else w.reject(new Error(String(d.error || 'the application refused the call')));
+        } else if (d.t === 'slicers') globalThis.prInsightSetSlicers(d.json);
+        else if (d.t === 'page') globalThis.prInsightShowPage(d.id);
+        else if (d.t === 'view') globalThis.prInsightSetView(d.json);
+      };
+      if (e.data.view) globalThis.prInsightView = e.data.view;
+      resolve({
+        call: (frame) => new Promise((ok, fail) => {
+          const id = next++;
+          waiting.set(id, { resolve: ok, reject: fail });
+          port.postMessage({ t: 'call', id, frame });
+        }),
+        note: (o) => port.postMessage({ t: 'note', note: o }),
+      });
+    }
+    addEventListener('message', hello);
+    parent.postMessage({ t: 'pr-insight-hello' }, '*');
+  });
+}
+
 async function start() {
+  if (!host && parent !== window) host = await frameHost();
   const [manifest, doc] = await Promise.all([
     fetch('manifest.json').then((r) => r.json()),
     fetch('insight.json').then((r) => r.text()),

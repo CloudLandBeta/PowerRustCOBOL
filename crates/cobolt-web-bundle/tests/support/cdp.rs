@@ -109,6 +109,14 @@ impl Chrome {
         Ok(v.as_array().cloned().unwrap_or_default().into_iter().filter(|p| p["type"] == "page").collect())
     }
 
+    /// The frames Chrome runs in a process of their own (`/json/list` entries of type `iframe`): a sandboxed frame is
+    /// one (spec 117 T61), and is reached by [`Chrome::attach`] to its `webSocketDebuggerUrl`.
+    pub fn frames(&self) -> Result<Vec<Value>, String> {
+        let answer = http(self.port, "GET", "/json/list")?;
+        let v: Value = serde_json::from_str(&answer).map_err(|e| format!("/json/list answered no JSON ({e}): {answer}"))?;
+        Ok(v.as_array().cloned().unwrap_or_default().into_iter().filter(|p| p["type"] == "iframe").collect())
+    }
+
     /// Talk to a page Chrome already has open, by its `webSocketDebuggerUrl`.
     pub fn attach(&self, ws_url: &str) -> Result<Page, String> {
         let stream = TcpStream::connect(("127.0.0.1", self.port)).map_err(|e| e.to_string())?;

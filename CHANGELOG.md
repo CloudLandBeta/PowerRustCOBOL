@@ -1,6 +1,24 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.199 — 2026-12-14
+
+**A published insight's page can run in a sandboxed frame and take its host from the application that shows it; a visual's message no longer disappears when the page is laid out again (spec 117 M8, T61's page half).**
+- **The handshake (plan §10.6):** with no `prInsightHost` injected and a parent, the page posts `{t: 'pr-insight-hello'}` to its parent. It takes one `MessagePort`, only from `parent`, in a `{t: 'pr-insight-host', view}` answer, and otherwise waits 5 s and says where to open it, as before.
+  - The page sends `call` and `note` over the port. It hears `answer`, `slicers`, `page` and `view`.
+  - The desktop's injected host, and `insight_render`'s, are unchanged.
+- **`crossorigin="anonymous"`** on the page's stylesheet and module, so their SRI checks hold when the page's origin is opaque. Checked in Chrome (sandboxed frame) and WebKit (`insight_render` through `prc-web-preview`).
+- **Fixed:** a visual whose data was refused or empty lost its message when the page was laid out again (a resize, a form factor). The page now keeps each message until the visual's data arrives or the page changes. A Viewer on the desktop had the same bug.
+- **`insight::page::PAGE_CSP`** is used by the page and by T60's nginx header.
+- **Not yet (T61's player half):** the web player showing an `insight:` Viewer in such a frame, the player's `frame-src 'self'`, and the manifest check of P13.
+- **Tests:** `cobolt-web-bundle` `insight_frame_chrome`. The example's real bundle and part, in a sandboxed frame of a stand-in player that answers each call with a refusal:
+  - one hello, from origin `null`; 12 calls for `INSIGHT-SERVICE`, none naming a statement;
+  - the `ready` and `page` notes;
+  - inside the frame (a target of its own): the origin `null`, the player's storage unreachable, the stylesheet's 31 rules loaded, and the refusal on the visuals.
+
+  The test support gained `Chrome::frames`.
+
+
 ## 2.1.198 — 2026-12-14
 
 **An operator's change to a deployed insight records why (spec 117 M8, T65 closed).**
