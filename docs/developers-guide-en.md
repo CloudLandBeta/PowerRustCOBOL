@@ -21963,7 +21963,7 @@ sudo /opt/myapp/bin/myapp-backend insight prune sales --keep 3
 
 Each change takes effect at the next request, with no restart and no nginx reload. Each one is
 recorded as a line in `insights-audit.log` in the installation folder, naming the user who ran
-`sudo`. Whoever can write the installation folder can run these commands. A new package, once
+`sudo`, with the reason you give in `--reason "…"`, if you give one. Whoever can write the installation folder can run these commands. A new package, once
 installed, replaces what they changed. On a development computer,
 `rcrun insight … --folder DIR` does the same on a folder you name.
 

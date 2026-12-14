@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.198 — 2026-12-14
+
+**An operator's change to a deployed insight records why (spec 117 M8, T65 closed).**
+- **`insight activate|archive|reactivate|prune … --reason TEXT`:** the reason, trimmed, goes into the change's audit line as `reason` (empty when none is given), on the installed Backend and on `rcrun insight`. With 2.1.194's refusal lines, every audited event now names who, when, the insight, and the version or the refused page and visual, plus the action and the reason for a change:
+  - a refused request goes to the Backend's log, as an `audit` record beside its `refused` one;
+  - an operator's change goes to `insights-audit.log` in the installation folder, which the Backend's log rotation never removes.
+- **Tests:** `cobolt-insight` `operate`, a reason through `apply` and one through the command line; `cobolt-backend-runner` `insight_operate`, the usage.
+- **Docs:** Developer's Guide §27.7.
+
+
 ## 2.1.197 — 2026-12-14
 
 **The installed Backend runs the operator's insight commands on its own installation, and the install scripts now install the package's insights (spec 117 M8, T64; plan §10.2 C5, P12).**

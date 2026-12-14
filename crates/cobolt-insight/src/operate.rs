@@ -171,8 +171,8 @@ fn check_version(root: &Path, id: &str, t: &TargetFile, n: u32) -> Result<(), St
 }
 
 /// Makes `change` to the deployment of `id` in the installation at `root`, as `actor`, and records it in
-/// [`AUDIT_FILE`]. Refused, it changes nothing.
-pub fn apply(root: &Path, id: &str, change: Change, actor: &str) -> Result<Done, String> {
+/// [`AUDIT_FILE`] with `reason` (the operator's words, or empty). Refused, it changes nothing.
+pub fn apply(root: &Path, id: &str, change: Change, actor: &str, reason: &str) -> Result<Done, String> {
     if !is_insight_id(id) {
         return Err(format!("“{id}” is not an insight's id."));
     }
@@ -265,6 +265,7 @@ pub fn apply(root: &Path, id: &str, change: Change, actor: &str) -> Result<Done,
         "time": crate::state::now_utc(),
         "action": change.verb(),
         "actor": actor,
+        "reason": reason.trim(),
         "insight": id,
         "target": after.target,
         "live_before": before.live,
@@ -288,8 +289,10 @@ pub fn actor_from_env() -> String {
 /// The usage of the commands, as `program` (the installed Backend's name, or `rcrun`) is called.
 pub fn usage(program: &str, folder_required: bool) -> String {
     let f = if folder_required { " --folder DIR" } else { " [--folder DIR]" };
+    // Why, in the audit line.
+    let r = " [--reason TEXT]";
     format!(
-        "usage: {program} insight list{f}\n       {program} insight versions <id>{f}\n       {program} insight activate <id> --version N{f}\n       {program} insight archive <id>{f}\n       {program} insight reactivate <id> --version N{f}\n       {program} insight prune <id> --keep N{f}\n"
+        "usage: {program} insight list{f}\n       {program} insight versions <id>{f}\n       {program} insight activate <id> --version N{r}{f}\n       {program} insight archive <id>{r}{f}\n       {program} insight reactivate <id> --version N{r}{f}\n       {program} insight prune <id> --keep N{r}{f}\n"
     )
 }
 
@@ -301,11 +304,15 @@ pub fn cli(program: &str, default_root: Option<&Path>, args: &[String], actor: &
         2
     };
     let mut words: Vec<&str> = Vec::new();
-    let (mut folder, mut number, mut keep): (Option<PathBuf>, Option<u32>, Option<usize>) = (None, None, None);
+    let (mut folder, mut number, mut keep, mut reason): (Option<PathBuf>, Option<u32>, Option<usize>, String) = (None, None, None, String::new());
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut value = |name: &str| it.next().cloned().ok_or_else(|| format!("{name} needs a value."));
         match a.as_str() {
+            "--reason" => match value("--reason") {
+                Ok(v) => reason = v,
+                Err(e) => return usage_error(err, e),
+            },
             "--folder" => match value("--folder") {
                 Ok(v) => folder = Some(PathBuf::from(v)),
                 Err(e) => return usage_error(err, e),
@@ -378,10 +385,10 @@ pub fn cli(program: &str, default_root: Option<&Path>, args: &[String], actor: &
             }
             Err(e) => refused(err, e),
         },
-        (["activate", id], Some(n), None) => report(apply(&root, id, Change::Activate(n), actor), out, err),
-        (["archive", id], None, None) => report(apply(&root, id, Change::Archive, actor), out, err),
-        (["reactivate", id], Some(n), None) => report(apply(&root, id, Change::Reactivate(n), actor), out, err),
-        (["prune", id], None, Some(k)) => report(apply(&root, id, Change::Prune { keep: k }, actor), out, err),
+        (["activate", id], Some(n), None) => report(apply(&root, id, Change::Activate(n), actor, &reason), out, err),
+        (["archive", id], None, None) => report(apply(&root, id, Change::Archive, actor, &reason), out, err),
+        (["reactivate", id], Some(n), None) => report(apply(&root, id, Change::Reactivate(n), actor, &reason), out, err),
+        (["prune", id], None, Some(k)) => report(apply(&root, id, Change::Prune { keep: k }, actor, &reason), out, err),
         ([], _, _) => usage_error(err, "Which command?".into()),
         _ => usage_error(err, format!("insight {} is not a command these take.", args.join(" "))),
     }

@@ -84,7 +84,7 @@ fn insight_operate_the_installed_backend_answers_on_its_own_installation() {
     assert_eq!(code, 1);
     assert!(err.contains("Version 9 of sales is not installed here"), "{err}");
     let (code, out, _) = run(&["insight", "--help"]);
-    assert!(code == 0 && out.contains("app-backend insight activate <id> --version N [--folder DIR]"), "{out}");
+    assert!(code == 0 && out.contains("app-backend insight activate <id> --version N [--reason TEXT] [--folder DIR]"), "{out}");
     let (code, out, _) = run(&["--help"]);
     assert!(code == 0 && out.contains("backend insight list|versions"), "the Backend's own usage names the commands: {out}");
     println!("T64: the installed Backend ran list, activate and two refusals on {}", root.display());

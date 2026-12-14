@@ -87,11 +87,11 @@ fn operate_rolls_back_archives_and_reactivates_with_one_audit_line_each() {
     assert_eq!(vs.iter().map(|c| (c.number, c.info.is_ok(), c.live)).collect::<Vec<_>>(), [(1, true, false), (2, true, false), (3, true, true)]);
 
     // A rollback (§9.3): the Backend's file and the page's pointer move together.
-    let done = apply(root, "sales", Change::Activate(2), "ops").unwrap();
+    let done = apply(root, "sales", Change::Activate(2), "ops", " v3 shows the wrong totals ").unwrap();
     assert!(done.changed && done.message.contains("Version 2 of sales is live on production (was 3)"), "{}", done.message);
     assert_eq!((target(root).live, live_json(root)["version"].as_u64()), (Some(2), Some(2)));
     // Asked again: nothing written, nothing audited.
-    assert!(!apply(root, "sales", Change::Activate(2), "ops").unwrap().changed);
+    assert!(!apply(root, "sales", Change::Activate(2), "ops", "").unwrap().changed);
     assert_eq!(audit(root).len(), 1);
 
     // Refusals change nothing.
@@ -101,30 +101,30 @@ fn operate_rolls_back_archives_and_reactivates_with_one_audit_line_each() {
         (Change::Reactivate(1), "sales is not archived"),
         (Change::Prune { keep: 0 }, "--keep must be 1 or more"),
     ] {
-        let e = apply(root, "sales", change, "ops").unwrap_err();
+        let e = apply(root, "sales", change, "ops", "").unwrap_err();
         assert!(e.contains(says), "{change:?}: {e}");
     }
-    assert!(apply(root, "../etc", Change::Archive, "ops").unwrap_err().contains("is not an insight's id"));
-    assert!(apply(root, "other", Change::Archive, "ops").unwrap_err().contains("other is not deployed here"));
+    assert!(apply(root, "../etc", Change::Archive, "ops", "").unwrap_err().contains("is not an insight's id"));
+    assert!(apply(root, "other", Change::Archive, "ops", "").unwrap_err().contains("other is not deployed here"));
     // A version whose files changed after it was published is not pointed at.
     let page = root.join("insights/sales/versions/v0001/bundle/index.html");
     make_writable(&root.join("insights/sales/versions/v0001"));
     std::fs::write(&page, "<p>changed</p>").unwrap();
-    let e = apply(root, "sales", Change::Activate(1), "ops").unwrap_err();
+    let e = apply(root, "sales", Change::Activate(1), "ops", "").unwrap_err();
     assert!(e.contains("Version 1 of sales cannot be trusted") && e.contains("Install the package again"), "{e}");
     assert_eq!(std::fs::read(root.join("insights/sales/target.toml")).unwrap(), before, "a refusal writes nothing");
 
     // Archive: the page's mark first, then the pointer and the Backend's file.
-    let done = apply(root, "sales", Change::Archive, "ops").unwrap();
+    let done = apply(root, "sales", Change::Archive, "ops", "").unwrap();
     assert!(done.message.contains("answers 410 Gone"), "{}", done.message);
     let t = target(root);
     assert_eq!((t.archived, t.live, marked(root)), (true, None, true));
     assert_eq!(live_json(root), serde_json::json!({ "archived": true, "version": null }));
-    assert!(apply(root, "sales", Change::Activate(3), "ops").unwrap_err().contains("sales is archived: reactivate it"));
-    assert!(!apply(root, "sales", Change::Archive, "ops").unwrap().changed);
+    assert!(apply(root, "sales", Change::Activate(3), "ops", "").unwrap_err().contains("sales is archived: reactivate it"));
+    assert!(!apply(root, "sales", Change::Archive, "ops", "").unwrap().changed);
 
     // Reactivate with a version: the mark goes last.
-    apply(root, "sales", Change::Reactivate(3), "ops").unwrap();
+    apply(root, "sales", Change::Reactivate(3), "ops", "").unwrap();
     let t = target(root);
     assert_eq!((t.archived, t.live, marked(root)), (false, Some(3), false));
     assert_eq!(live_json(root), serde_json::json!({ "archived": false, "version": 3 }));
@@ -136,6 +136,7 @@ fn operate_rolls_back_archives_and_reactivates_with_one_audit_line_each() {
         assert!(l["time"].as_str().is_some_and(|t| t.ends_with('Z')), "{l}");
     }
     assert_eq!((lines[0]["live_before"].as_u64(), lines[0]["live"].as_u64()), (Some(3), Some(2)));
+    assert_eq!((lines[0]["reason"].as_str(), lines[1]["reason"].as_str()), (Some("v3 shows the wrong totals"), Some("")), "the operator's reason, trimmed (T65)");
     println!("T64: activate, archive and reactivate on one installation; 6 refusals changed nothing; {} audit lines", lines.len());
 }
 
@@ -143,7 +144,7 @@ fn operate_rolls_back_archives_and_reactivates_with_one_audit_line_each() {
 fn operate_prune_keeps_the_newest_the_live_one_and_the_one_before_it() {
     let d = install("prune", &[1, 2, 3, 4, 5, 6], Some(3));
     let root = d.0.as_path();
-    let done = apply(root, "sales", Change::Prune { keep: 1 }, "ops").unwrap();
+    let done = apply(root, "sales", Change::Prune { keep: 1 }, "ops", "").unwrap();
     assert!(done.message.contains("version 1, 4, 5 removed; 2, 3, 6 kept"), "{}", done.message);
     assert_eq!(target(root).versions, [2, 3, 6]);
     for n in [1, 4, 5] {
@@ -153,9 +154,9 @@ fn operate_prune_keeps_the_newest_the_live_one_and_the_one_before_it() {
         assert!(root.join("insights/sales/versions").join(folder_name(n)).join("SHA256SUMS").is_file(), "v{n} stays");
     }
     assert_eq!(audit(root)[0]["removed"], serde_json::json!([1, 4, 5]));
-    assert!(!apply(root, "sales", Change::Prune { keep: 1 }, "ops").unwrap().changed, "nothing more to prune");
+    assert!(!apply(root, "sales", Change::Prune { keep: 1 }, "ops", "").unwrap().changed, "nothing more to prune");
     // The rollback target survived: activating it still works.
-    apply(root, "sales", Change::Activate(2), "ops").unwrap();
+    apply(root, "sales", Change::Activate(2), "ops", "").unwrap();
 }
 
 #[test]
@@ -193,7 +194,9 @@ fn operate_the_command_line_reads_as_the_operator_types_it() {
         assert!(err.contains(says) && err.contains("usage: app-backend insight list --folder DIR"), "{args:?}: {err}");
     }
     let (code, out, _) = run(&["--help"], Some(root));
-    assert!(code == 0 && out.contains("insight prune <id> --keep N [--folder DIR]"), "{out}");
+    assert!(code == 0 && out.contains("insight prune <id> --keep N [--reason TEXT] [--folder DIR]"), "{out}");
+    assert_eq!(run(&["archive", "sales", "--reason", "replaced by the Q1 insight"], Some(root)).0, 0);
+    assert!(std::fs::read_to_string(root.join(AUDIT_FILE)).unwrap().contains(r#""reason":"replaced by the Q1 insight""#));
 }
 
 /// What the service asks of the target file it reads at each request (`TargetFile::serves`) follows each change, so a
@@ -204,9 +207,9 @@ fn operate_what_the_service_reads_follows_each_change() {
     let root = d.0.as_path();
     let t = target(root);
     assert!(t.serves(1) && t.serves(2));
-    apply(root, "sales", Change::Prune { keep: 1 }, "ops").unwrap();
+    apply(root, "sales", Change::Prune { keep: 1 }, "ops", "").unwrap();
     assert!(target(root).serves(1), "the one before the live one is kept");
-    apply(root, "sales", Change::Archive, "ops").unwrap();
+    apply(root, "sales", Change::Archive, "ops", "").unwrap();
     let t = target(root);
     assert!(!t.serves(1) && !t.serves(2), "an archived insight serves no version");
 }
