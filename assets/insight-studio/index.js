@@ -501,7 +501,25 @@ document.addEventListener('click', (ev) => {
     paintDrawer();
   } else if (t.dataset.action === 'undo' || t.dataset.action === 'redo') {
     act('api/' + t.dataset.action, { id: state.id });
+  } else if (t.dataset.tool === 'state') {
+    statePop(t.getAttribute('aria-expanded') !== 'true');
   }
+});
+
+// The state icon's popover (operator, 2026-12-14): the insight's state in words, open while its icon is lit. A click
+// anywhere else, or Escape, closes it.
+function statePop(open) {
+  const b = app().querySelector('[data-tool="state"]');
+  const pop = app().querySelector('#tool-state-pop');
+  if (!b || !pop) return;
+  b.setAttribute('aria-expanded', String(open));
+  pop.hidden = !open;
+}
+document.addEventListener('click', (ev) => {
+  if (!(ev.target.closest && ev.target.closest('.tool-at'))) statePop(false);
+}, true);
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape') statePop(false);
 });
 
 // Dragging a visual from the pane onto the canvas adds it, as a click does.

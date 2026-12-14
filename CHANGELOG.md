@@ -1,6 +1,19 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.184 — 2026-12-14
+
+**The Studio's Ask bar and state strip become a toolbar of icons in the title bar, so the page keeps the window's height (spec 117; operator, 2026-12-14).**
+- **The toolbar**, after the panes' toggles: **✦ Ask**, disabled, its tooltip saying what it will do and that it is not in this version yet; and the **state** icon (ⓘ, or 🔒 for a read-only insight), its tooltip the state in words. A click opens that sentence in a popover under it, for a reader without a pointer to hover; a click anywhere else, a second click or Esc closes it. Each icon is named for assistive technology; the toolbar is a `role="toolbar"`.
+- **Every icon answers a click:** pressed (smaller, lit) while held, and lit while what it opens is open (`aria-expanded`).
+- **Gone from above the page:** the Ask bar with its three suggestions and *Generate* (they come back with Ask), and the strip's *Versions* button (the title bar has it). The page starts right under the title bar.
+- **Fixed on the way:** the title bar is lifted above the panes, so its popovers open over them; a popover has a solid background.
+- **Texts:** *Tools* in six languages; `generate` and the three suggestions removed.
+- **Docs:** Developer's Guide §27.3.
+- **Rebuilt:** `assets/insight-studio`.
+- **Checked:** on the committed files alone, the Studio (24 passed; the shell test checks the toolbar is the title bar's last part, Ask disabled with its reason, the state in words in the tooltip and the popover, the lock for a read-only insight, and no Ask bar or strip above the page), its freshness, the player's freshness (6 passed). Live in the built Studio at 1500×860 with a running Backend: the page starts 108 px from the top; a real click on the state icon opened its sentence over the panes and lit the icon; a click elsewhere, a second click and Esc each closed it; the toolbar hides in Preview; no script errors. (In the working tree two canvas tests fail on the PowerInsights example's uncommitted edits of 07:58–08:04, not on this change; they pass on the committed files.)
+
+
 ## 2.1.183 — 2026-12-14
 
 **The Studio puts the inspector beside the left rail and the insight on the right (spec 117; operator, 2026-12-14).**

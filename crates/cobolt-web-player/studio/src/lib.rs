@@ -226,8 +226,8 @@ pub fn canvas_doc(arg: &str) -> Result<String, String> {
 }
 
 /// The Studio's markup (spec 117 §4.2, T45, T47): the title bar, the left rail (Queries, Visuals, Templates, Layers),
-/// the stage (the Ask bar, the status strip, the pages and slicers, the canvas in its device frame) and the
-/// inspector (Format, Query, Notes, Code), laid out as the approved prototype is. What this version does not
+/// the inspector (Format, Query, Notes, Code) and the stage (the pages and slicers, the canvas in its device frame),
+/// with the Ask bar and the state strip as icons in the title bar's toolbar (operator, 2026-12-14). What this version does not
 /// have yet is shown disabled, its reason in its title (operator, 2026-12-12). Each rail can be hidden from the
 /// title bar and resized by the splitter beside it (T47; the page keeps both). Every value from the session is
 /// escaped.
@@ -315,7 +315,28 @@ pub fn markup(s: &Session) -> String {
             icons::icon(icon)
         ));
     }
-    out.push_str("</header>");
+    // The toolbar (operator, 2026-12-14): what the Ask bar and the state strip held above the page, as icons with
+    // their tooltips, so the page keeps the height. Ask is not in this version yet; the state icon says the
+    // insight's state in words, in its tooltip and, when clicked, in a popover under it.
+    let (state_icon, state_text) = match (i.state.as_str(), i.live) {
+        ("archived" | "removed", _) => ("lock", t.read_only.to_string()),
+        ("published", Some(v)) => ("info", t.strip_published.replacen("{}", &v.to_string(), 1)),
+        ("edited", Some(v)) => ("info", t.strip_edited.replacen("{}", &v.to_string(), 1)),
+        _ => ("info", t.strip_created.to_string()),
+    };
+    out.push_str(&format!("<span class=\"vsep tools-sep\"></span><div class=\"tools\" role=\"toolbar\" aria-label=\"{}\">", esc(t.toolbar)));
+    out.push_str(&format!(
+        "<button type=\"button\" class=\"ib later\" data-tool=\"ask\" disabled aria-disabled=\"true\" title=\"{0}\" aria-label=\"{0}\">{1}</button>",
+        esc(&format!("{} — {}", t.ask_hint, t.later)),
+        icons::icon("spark")
+    ));
+    out.push_str(&format!(
+        "<span class=\"tool-at\"><button type=\"button\" class=\"ib tool-state{}\" data-tool=\"state\" aria-expanded=\"false\" aria-controls=\"tool-state-pop\" title=\"{1}\" aria-label=\"{1}\">{2}</button><span class=\"tool-pop glass\" id=\"tool-state-pop\" role=\"note\" hidden>{1}</span></span>",
+        if i.read_only() { " ro" } else { "" },
+        esc(&state_text),
+        icons::icon(state_icon)
+    ));
+    out.push_str("</div></header>");
 
     out.push_str("<div class=\"main\">");
     // The left rail.
@@ -348,30 +369,6 @@ pub fn markup(s: &Session) -> String {
 
     // The insight, on the right: the rest of the width.
     out.push_str("<section class=\"stage\">");
-    out.push_str(&format!(
-        "<form class=\"ask glass\" title=\"{}\"><div class=\"ask-row\"><span class=\"spark\">{}</span><input type=\"text\" placeholder=\"{}\" aria-label=\"{}\" disabled><button type=\"button\" class=\"btn pri\" disabled>{}</button></div><div class=\"chips\">",
-        esc(t.later),
-        icons::icon("spark"),
-        esc(t.ask_hint),
-        esc(t.ask_hint),
-        esc(t.generate)
-    ));
-    for s in [t.sugg_1, t.sugg_2, t.sugg_3] {
-        out.push_str(&format!("<button type=\"button\" class=\"chip-s\" disabled>{}</button>", esc(s)));
-    }
-    out.push_str("</div></form>");
-    let (strip_class, strip_icon, strip_text) = match (i.state.as_str(), i.live) {
-        ("archived" | "removed", _) => ("strip glass ro", "lock", t.read_only.to_string()),
-        ("published", Some(v)) => ("strip glass", "info", t.strip_published.replacen("{}", &v.to_string(), 1)),
-        ("edited", Some(v)) => ("strip glass", "info", t.strip_edited.replacen("{}", &v.to_string(), 1)),
-        _ => ("strip glass", "info", t.strip_created.to_string()),
-    };
-    out.push_str(&format!(
-        "<div class=\"{strip_class}\">{}<span class=\"strip-text\">{}</span><span class=\"sp\"></span>{}</div>",
-        icons::icon(strip_icon),
-        esc(&strip_text),
-        later_button("btn sm", &esc(t.versions), t.versions, t)
-    ));
     out.push_str(&format!(
         "<div class=\"ctx glass\"><nav class=\"pgs\" aria-label=\"{}\"></nav>{}<span class=\"vsep\"></span><label class=\"slc\" title=\"{}\">{}<span>{}</span><select disabled><option>—</option></select></label><span class=\"sp\"></span><span class=\"status\" role=\"status\"></span><span class=\"rls\">{}</span></div>",
         esc(t.pages),
@@ -472,7 +469,15 @@ mod tests {
         assert!(en.contains("<b>Visual Insight Studio</b>") && en.contains("<small>PowerInsights</small>"));
         assert!(en.contains("Sales &lt;2026&gt;") && !en.contains("<2026>"), "{en}");
         assert!(en.contains("class=\"st st-published\">Published<") && en.contains("class=\"st st-live\">live v2<"), "{en}");
-        assert!(en.contains("matches v2, which production serves"), "the strip says the state in words");
+        // The toolbar (operator, 2026-12-14): Ask and the state as icons, each named by its tooltip; nothing above the page.
+        let state_icon = "data-tool=\"state\" aria-expanded=\"false\" aria-controls=\"tool-state-pop\" title=\"";
+        let at = en.find(state_icon).expect("the state icon");
+        assert!(en[at..].contains("matches v2, which production serves"), "the state in words, in its tooltip");
+        assert!(en.contains("id=\"tool-state-pop\" role=\"note\" hidden>") , "and in its popover");
+        assert!(en.contains("data-tool=\"ask\" disabled aria-disabled=\"true\" title=\"Ask for a visual, a dashboard or a printable report — Not in this version yet.\""));
+        let [tb, ask, st, end] = ["role=\"toolbar\"", "data-tool=\"ask\"", "data-tool=\"state\"", "</header>"].map(|p| en.find(p).unwrap());
+        assert!(tb < ask && ask < st && st < end, "the toolbar is the title bar's last part");
+        assert!(!en.contains("class=\"ask") && !en.contains("class=\"strip"), "no Ask bar or strip above the page");
         // The layout: the title bar, then the left rail, the inspector and the insight on the right (T45; operator,
         // 2026-12-14).
         for part in ["<header class=\"top glass\">", "<aside class=\"left glass\"", "<aside class=\"inspector glass\"", "<section class=\"stage\">"] {
@@ -510,9 +515,9 @@ mod tests {
             let tag = &en[en[..at].rfind('<').unwrap()..at];
             assert!(tag.contains(" disabled"), "{later}: {tag}");
         }
-        assert!(en.contains("placeholder=\"Ask for a visual, a dashboard or a printable report\" aria-label=") && en.contains(" disabled><button type=\"button\" class=\"btn pri\" disabled>Generate<"));
         let pt = shell(&session("pt", "archived")).unwrap();
         assert!(pt.contains("<span>Conjuntos de dados</span>") && pt.contains(">Arquivado<") && pt.contains(">no ar v2<") && pt.contains("st-readonly"), "{pt}");
+        assert!(pt.contains("class=\"ib tool-state ro\""), "a read-only insight's state icon is the lock's");
         assert!(!pt.contains("data-action=\"undo\""), "a read-only insight has no Undo");
         assert!(pt.contains("title=\"Publicar — Ainda não está nesta versão.\""), "{pt}");
         let ja = shell(&session("ja", "edited")).unwrap();

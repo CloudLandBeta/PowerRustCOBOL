@@ -61,7 +61,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .later { opacity: .45; cursor: not-allowed !important; }
 
 /* ── the title bar ─────────────────────────────────────────────────────────── */
-.top { flex: none; display: flex; align-items: center; gap: 10px; padding: 7px 10px; flex-wrap: wrap; }
+.top { flex: none; display: flex; align-items: center; gap: 10px; padding: 7px 10px; flex-wrap: wrap; position: relative; z-index: 20; } /* its popovers open over the panes */
 .brand { display: flex; align-items: center; gap: 9px; }
 .logo {
   width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center;
@@ -116,6 +116,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .ib:hover:not(:disabled) { background: var(--hi2); color: var(--fg); }
 .ib:disabled { opacity: .4; cursor: default; }
+/* Every icon answers a click (operator, 2026-12-14): pressed while held, lit while what it opens is open. */
+.ib { transition: background .12s, color .12s, transform .08s; }
+.ib:active:not(:disabled) { transform: scale(.88); background: var(--hi2); color: var(--accent); }
+.ib[aria-expanded="true"] { background: var(--hi2); color: var(--fg); border-color: var(--line2); }
 
 /* ── the three columns ─────────────────────────────────────────────────────── */
 /* The left rail, the inspector beside it, and the insight on the right with the rest of the width (operator,
@@ -134,7 +138,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .stage { grid-column: 5; }
 .is-preview .main { grid-template-columns: minmax(0, 1fr); }
 .is-preview .stage { grid-column: 1; }
-.is-preview .left, .is-preview .inspector, .is-preview .split, .is-preview .pane-t, .is-preview .ask, .is-preview .strip { display: none; }
+.is-preview .left, .is-preview .inspector, .is-preview .split, .is-preview .pane-t, .is-preview .tools, .is-preview .tools-sep { display: none; }
 .left, .inspector { min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .split { position: relative; cursor: col-resize; touch-action: none; outline: none; }
 .split::before { content: ""; position: absolute; top: 0; bottom: 0; left: -4px; right: -4px; } /* an 18 px grip */
@@ -208,16 +212,16 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* ── the stage ─────────────────────────────────────────────────────────────── */
 .stage { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
-.ask { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 8px; margin: 0; cursor: not-allowed; }
-.ask-row { display: flex; align-items: center; gap: 8px; background: var(--hi); border: 1px solid var(--line2); border-radius: 11px; padding: 4px 4px 4px 10px; opacity: .6; }
-.ask-row .spark { color: var(--accent); display: inline-flex; }
-.ask-row input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 7px 2px; outline: none; font-size: 13.5px; cursor: not-allowed; }
-.chips { display: flex; gap: 6px; flex-wrap: wrap; }
-.chip-s { border: 1px solid var(--line); background: var(--hi); border-radius: 999px; padding: 4px 10px; font-size: 11.5px; color: var(--muted); opacity: .55; cursor: not-allowed; }
-.strip { flex: none; display: flex; align-items: center; gap: 8px; padding: 7px 10px; font-size: 12px; line-height: 1.45; }
-.strip > .i { color: var(--accent); }
-.strip.ro { border-color: rgba(246, 196, 83, .4); }
-.strip.ro > .i { color: var(--warn); }
+/* The toolbar (operator, 2026-12-14): Ask and the state as icons in the title bar; the state's popover under it. */
+.tools { display: flex; align-items: center; gap: 2px; }
+.tools .ib .i, .tool-state .i { color: var(--accent); }
+.tool-state.ro .i { color: var(--warn); }
+.tool-at { position: relative; display: inline-flex; }
+.tool-pop {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; width: max-content; max-width: min(420px, 80vw);
+  padding: 8px 11px; font-size: 12px; line-height: 1.45; white-space: normal;
+  background: var(--panel-solid); border-color: var(--line2); /* a popover is read over the panes, not through */
+}
 .ctx { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 8px; flex-wrap: wrap; }
 .pgs { display: flex; gap: 4px; flex-wrap: wrap; }
 .pg {
