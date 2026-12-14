@@ -1,6 +1,27 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.194 — 2026-12-14
+
+**A refused insight request is audited: insight, version, page and visual, never the filters (spec 117 M8, T65; plan §10 C4).**
+- **Before:** the Backend's log recorded a refusal as one `refused` line: call, program, subject, code 90 and a fixed note. Nothing said what had been asked for, so an operator could not tell which insight was refused.
+- **Now:**
+  - Each refusal also writes an `audit` line. It repeats the `refused` line's fields and adds `insight`, `version`, `page` and `visual`.
+  - `cobolt_insight::service::About` reads these from the `INSIGHT-QUERY` record's fixed places, by `QUERY_LAYOUT`. A request refused as unreadable is audited too.
+  - A name that is not a plain name (letters, digits, `-`, `_`, `.`, at most 64) is written `?`. Filter values are never kept.
+- **Wiring:**
+  - `Answer.about` carries the names.
+  - The refusal hook becomes `(code, note, &About)` on every path: `cobolt_server::engine::Refusals`, the interpreter's `BackendHooks.refused`, and the WebAssembly runner's `CallHost::refused`.
+  - The server's `refusal_log` writes both lines.
+  - `LogRecord` gains the four optional fields. Other records are unchanged.
+- **Tests:**
+  - `cobolt-insight` `serve_a_refusal_says_what_was_asked_for_and_nothing_else`: plain names, `?` for the others, a short record, and an unreadable request.
+  - `cobolt-backend-runner` `insight_refused`, on the interpreter and the module: 5 refusals give 5 `refused` and 5 `audit` lines, with matching call, subject, code and note. `../etc/passwd x` is audited as `?`, and no filter or statement reaches the log.
+  - `cobolt-server` `insight_service` and `cobolt-runtime` hook tests still pass.
+- **Docs:** Developer's Guide §27.7, with an example `audit` line.
+- **Left for T64:** the `audit` lines of `rcrun insight`'s actions (who, the action and its reason).
+
+
 ## 2.1.193 — 2026-12-14
 
 **Promote: an insight's version moves Development → Test → Production (spec 117 M8, T57; decision D5).**

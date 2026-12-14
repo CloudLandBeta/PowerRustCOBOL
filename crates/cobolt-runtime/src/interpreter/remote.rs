@@ -18,6 +18,9 @@
 //! and the wire key is the data-name *as declared*. The environment is where
 //! the values are.
 
+/// What a refused insight request named, for the server's `audit` record (spec 117 T65).
+pub use cobolt_insight::service::About as InsightAbout;
+
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -53,9 +56,9 @@ pub struct BackendHooks {
     /// The identity service, set only when the backend's `/auth/*` routes run
     /// one of the generated `AUTH-*` programs (WASM-009 D4, D15).
     pub identity: Option<Arc<dyn IdentityHook>>,
-    /// A request refused for the caller (`code`, a fixed-vocabulary note), reported as it
-    /// happens for the server's `refused` record (spec 117 T16d).
-    pub refused: Option<Box<dyn Fn(u32, &'static str) + Send>>,
+    /// A request refused for the caller (`code`, a fixed-vocabulary note, and the names the request gave), reported as
+    /// it happens for the server's `refused` and `audit` records (spec 117 T16d, T65).
+    pub refused: Option<Box<dyn Fn(u32, &'static str, &InsightAbout) + Send>>,
     /// Whether `COBOL::"INSIGHT-SQL-PARSE"` serves an insight's draft: a development run's Backend only. A release
     /// Backend serves published versions only (spec 117 §8.3, T58).
     pub drafts: bool,
@@ -700,7 +703,7 @@ impl Interpreter {
         self.remote.insight = plan.map(cobolt_insight::exec::Run::new);
         // A refusal is audited by the runtime, so no service, generated or written by hand, can leave it out.
         if let (Some(note), Some(report)) = (a.refused, self.remote.hooks.as_ref().and_then(|h| h.refused.as_ref())) {
-            report(a.status.parse().unwrap_or(90), note);
+            report(a.status.parse().unwrap_or(90), note, &a.about);
         }
         for (arg, value) in [(&using[4], a.status), (&using[5], a.message.as_str()), (&using[6], a.statement.as_str())] {
             let n = self.expr_to_name(call_arg_expr(arg));

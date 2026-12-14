@@ -266,3 +266,26 @@ fn serve_a_release_backend_refuses_the_draft() {
     let gone = answer(&p.0, &record(["003", ID, "draft", &page, &donut, ""]), &c, &[], "", 0, Drafts::Refused);
     assert_eq!(gone.message, format!("{ID} is asked for its draft; this Backend serves published versions only."));
 }
+
+/// T65: what a refused request named, for the Backend's `audit` record. Read from the record's fixed places, so a
+/// request refused as unreadable is audited too; a name that is not a plain name is `?`; the filters are never kept.
+#[test]
+fn serve_a_refusal_says_what_was_asked_for_and_nothing_else() {
+    use cobolt_insight::service::{About, QUERY_LAYOUT};
+    let record = |fields: &[&str]| -> Vec<u8> {
+        let mut r = Vec::new();
+        for ((_, width), text) in QUERY_LAYOUT.iter().zip(fields) {
+            let mut f = text.as_bytes().to_vec();
+            f.resize(*width, b' ');
+            r.extend(f);
+        }
+        r
+    };
+    let plain = About::from_record(&record(&["003", "sales-2026", "4", "overview", "v.donut_1", "000000", ""]));
+    assert_eq!(plain, About { insight: "sales-2026".into(), version: "4".into(), page: "overview".into(), visual: "v.donut_1".into() });
+    let odd = About::from_record(&record(&["999", "x' OR '1'='1", "draft", "../../etc", "", "000012", r#"{"secret":1}"#]));
+    assert_eq!(odd, About { insight: "?".into(), version: "draft".into(), page: "?".into(), visual: String::new() });
+    assert_eq!(About::from_record(b"003sal"), About { insight: "sal".into(), ..About::default() }, "a short record reads what it has");
+    let a = cobolt_insight::service::answer(std::path::Path::new("/nowhere"), &record(&["001", "sales", "1", "p", "v", "000000", ""]), &|_| String::new(), &[], "", 0, cobolt_insight::service::Drafts::Refused);
+    assert_eq!((a.refused, a.about.insight.as_str(), a.about.visual.as_str()), (Some(cobolt_insight::service::refusal::REQUEST), "sales", "v"), "{}", a.message);
+}

@@ -70,18 +70,23 @@ pub struct ExecOptions {
     /// The identity service, for a generated `AUTH-*` program run by the
     /// `/auth/*` routes (WASM-009 D4); never set for a WebSocket call.
     pub identity: Option<Arc<dyn IdentityOps>>,
-    /// A request the program's runtime refused for the caller, as it happens: its code and a
-    /// note from a fixed vocabulary (spec 117 T16d: `COBOL::"INSIGHT-SQL-PARSE"` answering 90).
-    /// The server writes one `refused` record for each, even when the call then fails.
+    /// A request the program's runtime refused for the caller, as it happens: its code, a note from
+    /// a fixed vocabulary and the names the request gave (spec 117 T16d: `COBOL::"INSIGHT-SQL-PARSE"`
+    /// answering 90). The server writes one `refused` and one `audit` record for each, even when the
+    /// call then fails (T65).
     pub refused: Option<Refusals>,
     /// Whether `COBOL::"INSIGHT-SQL-PARSE"` serves an insight's draft: only in a development run (`RunMode::Development`).
     /// A release run serves published versions only (spec 117 §8.3, T58). `false` unless the server says otherwise.
     pub drafts: bool,
 }
 
-/// Where an engine reports a refusal: `(code, note)`, the note a `&'static str` so nothing the
-/// caller sent can reach the log through it.
-pub type Refusals = Box<dyn Fn(u32, &'static str) + Send>;
+/// Where an engine reports a refusal: `(code, note, about)`. The note is a `&'static str`, so nothing the caller
+/// sent reaches the log through it. `about` holds the names the request gave, each a plain name or `?`
+/// ([`InsightAbout`]).
+pub type Refusals = Box<dyn Fn(u32, &'static str, &InsightAbout) + Send>;
+
+/// What a refused insight request named (spec 117 T65): the `audit` record's insight, version, page and visual.
+pub use cobolt_runtime::interpreter::remote::InsightAbout;
 
 impl ExecOptions {
     pub fn plain(cancel: Arc<AtomicBool>, file_lock_wait: std::time::Duration) -> Self {

@@ -21910,6 +21910,18 @@ the one its environment names, as any Desktop application that calls a Backend d
 > only.”*, and the refusal is written to the Backend's log like any other. Publish before you
 > point a built application at an insight.
 
+**What the Backend's log says about a refusal.** Every request the insight service refuses, on a
+built Backend or a development one, writes two JSON lines. The `refused` line has the call, the
+program, the caller's subject, code 90 and why, in a fixed word. The `audit` line repeats them and
+adds the `insight`, `version`, `page` and `visual` the request named:
+
+```json
+{"ts":1765720000.123,"event":"audit","call":7,"connection":3,"program":"INSIGHT-SERVICE","subject":"ana","outcome":"application","code":90,"note":"insight version not served","insight":"sales-performance-2026","version":"draft","page":"overview","visual":"v-donut"}
+```
+
+A name that is not a plain name (letters, digits, `-`, `_` and `.`, at most 64) is written `?`.
+The filter values the page sent are in neither line.
+
 ### 27.8 Caveats
 
 - **Desktop forms only, for now.** On a Web (`.wcfrm`) or Mobile (`.mcfrm`) form, Check refuses

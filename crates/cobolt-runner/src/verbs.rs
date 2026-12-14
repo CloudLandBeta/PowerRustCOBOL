@@ -43,9 +43,9 @@ pub trait CallHost: Send {
     fn file_path(&self, id: &str) -> FileReply;
     /// `WS-FILE-PUBLISH`: the id the file at `path` can be fetched by.
     fn publish(&self, path: &str) -> FileReply;
-    /// A request refused for the caller (`code`, a fixed-vocabulary note), as it happens, for the server's `refused`
-    /// record (spec 117 T16d; the interpreter's `BackendHooks::refused`).
-    fn refused(&mut self, code: u32, note: &'static str);
+    /// A request refused for the caller (`code`, a fixed-vocabulary note, the names the request gave), as it happens,
+    /// for the server's `refused` and `audit` records (spec 117 T16d, T65; the interpreter's `BackendHooks::refused`).
+    fn refused(&mut self, code: u32, note: &'static str, about: &cobolt_insight::service::About);
 }
 
 /// What a file verb answers.
@@ -92,9 +92,9 @@ impl Verbs {
     }
 
     /// A refusal the runtime audits (`INSIGHT-SQL-PARSE` answering 90): to the call's host, when it has one.
-    pub(crate) fn refused(&mut self, code: u32, note: &'static str) {
+    pub(crate) fn refused(&mut self, code: u32, note: &'static str, about: &cobolt_insight::service::About) {
         if let Some(h) = self.host.as_mut() {
-            h.refused(code, note);
+            h.refused(code, note, about);
         }
     }
 

@@ -275,9 +275,9 @@ impl CallHost for Host {
         }
     }
 
-    fn refused(&mut self, code: u32, note: &'static str) {
+    fn refused(&mut self, code: u32, note: &'static str, about: &cobolt_server::engine::InsightAbout) {
         if let Some(report) = &self.refused {
-            report(code, note);
+            report(code, note, about);
         }
     }
 }

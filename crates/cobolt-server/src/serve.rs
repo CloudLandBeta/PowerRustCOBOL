@@ -1583,10 +1583,11 @@ impl BackendFiles for CallFiles {
 /// the layouts the caller's contract version knew, plus the program's deprecation warning.
 #[allow(clippy::too_many_arguments)]
 /// The `refused` record of a request a call's runtime refused (spec 117 T16d): which call, whose, its code and its
-/// fixed-vocabulary note. Never the statement or anything else the caller sent.
+/// fixed-vocabulary note. Never the statement or anything else the caller sent. Then its `audit` record (T65): the
+/// same, with the insight, version, page and visual the request named, each a plain name or `?`, never a filter value.
 fn refusal_log(shared: &Arc<Shared>, call: Option<u64>, connection: u64, program: &str, subject: Option<String>) -> crate::engine::Refusals {
     let (sink, program) = (shared.sink.clone(), program.to_string());
-    Box::new(move |code, note| {
+    Box::new(move |code, note, about| {
         let mut r = LogRecord::new("refused");
         r.call = call;
         r.connection = Some(connection);
@@ -1596,6 +1597,11 @@ fn refusal_log(shared: &Arc<Shared>, call: Option<u64>, connection: u64, program
         r.code = Some(code);
         r.note = Some(note.into());
         sink.emit(&r);
+        let named = |n: &str| Some(n.to_string()).filter(|n| !n.is_empty());
+        let mut a = r;
+        a.event = "audit";
+        (a.insight, a.version, a.page, a.visual) = (named(&about.insight), named(&about.version), named(&about.page), named(&about.visual));
+        sink.emit(&a);
     })
 }
 

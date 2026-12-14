@@ -464,12 +464,53 @@ pub struct Answer {
     pub statement: String,
     /// For a refusal, which step refused it, in the [`refusal`] words the server logs; `None` otherwise.
     pub refused: Option<&'static str>,
+    /// What the request named, for the Backend's `audit` record of a refusal (plan §10 C4, T65).
+    pub about: About,
 }
 
 impl Answer {
-    fn refused(r: Refused, note: &'static str) -> Answer {
-        Answer { status: STATUS_REFUSED, message: r.message, statement: String::new(), refused: Some(note) }
+    fn refused(r: Refused, note: &'static str, about: About) -> Answer {
+        Answer { status: STATUS_REFUSED, message: r.message, statement: String::new(), refused: Some(note), about }
     }
+}
+
+/// The names an `INSIGHT-QUERY` record gives: the insight, the version, the page and the visual (plan §10 C4, T65).
+///
+/// It is read from the record's fixed places, whatever else the record holds, so a request refused because it could
+/// not be read is still audited with what it named. Each name is kept only when it is a plain name: at most 64
+/// letters, digits, `-`, `_` or `.`. Anything else is `?`, an absent name is empty. A filter value is never kept: the
+/// audit names what was asked for, never what the caller sent as data.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct About {
+    pub insight: String,
+    /// `draft`, or the version number, as the page wrote it.
+    pub version: String,
+    pub page: String,
+    pub visual: String,
+}
+
+impl About {
+    /// The names `record` gives, by [`QUERY_LAYOUT`].
+    pub fn from_record(record: &[u8]) -> About {
+        let field = |name: &str| -> String {
+            let mut from = 0;
+            for (n, width) in QUERY_LAYOUT {
+                if n == name {
+                    let bytes = &record[from.min(record.len())..(from + width).min(record.len())];
+                    return plain_name(String::from_utf8_lossy(bytes).trim());
+                }
+                from += width;
+            }
+            String::new()
+        };
+        About { insight: field("IQ-INSIGHT"), version: field("IQ-VERSION"), page: field("IQ-PAGE"), visual: field("IQ-VISUAL") }
+    }
+}
+
+/// `name` when it is a plain name; `?` otherwise; empty when empty.
+fn plain_name(name: &str) -> String {
+    let plain = name.len() <= 64 && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
+    if plain { name.to_string() } else { "?".to_string() }
 }
 
 /// An insight's id as a folder name: letters, digits, `-` and `_`, at most 64. Anything else is
@@ -586,9 +627,10 @@ pub enum Drafts {
 /// each data program is asked for and how their rows are combined (T16). A statement whose plan
 /// would not fit `INSIGHT-REQUEST` is refused here, before any data program runs.
 pub fn answer_planned(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> String, roles: &[String], groups_claims: &str, max_rows: u64, drafts: Drafts) -> (Answer, Option<crate::exec::Plan>) {
+    let about = About::from_record(record);
     match answer_inner(root, record, claim, roles, groups_claims, max_rows, drafts) {
-        Ok(a) => a,
-        Err((note, r)) => (Answer::refused(r, note), None),
+        Ok((a, plan)) => (Answer { about, ..a }, plan),
+        Err((note, r)) => (Answer::refused(r, note, about), None),
     }
 }
 
@@ -639,9 +681,9 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
         Outcome::Run { statement, notes, .. } => {
             let plan = crate::exec::plan(&statement, &catalog).map_err(at(refusal::STATEMENT))?;
             let message = reach_notes.into_iter().chain(notes).collect::<Vec<_>>().join("; ");
-            (Answer { status: STATUS_RUN, message, statement: statement.to_string(), refused: None }, Some(plan))
+            (Answer { status: STATUS_RUN, message, statement: statement.to_string(), refused: None, about: About::default() }, Some(plan))
         }
-        Outcome::NoRows { reason } => (Answer { status: STATUS_NO_ROWS, message: reason, statement: String::new(), refused: None }, None),
+        Outcome::NoRows { reason } => (Answer { status: STATUS_NO_ROWS, message: reason, statement: String::new(), refused: None, about: About::default() }, None),
     })
 }
 

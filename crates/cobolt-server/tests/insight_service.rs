@@ -82,7 +82,7 @@ fn ask_as(engine: &dyn Engine, backend: &Backend, record: &Value, who: &Caller, 
     opts.roles = who.roles.iter().map(|r| r.to_string()).collect();
     let refused = Arc::new(Mutex::new(Vec::new()));
     let seen = refused.clone();
-    opts.refused = Some(Box::new(move |code, note| seen.lock().unwrap().push((code, note))));
+    opts.refused = Some(Box::new(move |code, note, _about| seen.lock().unwrap().push((code, note))));
     let r = engine.execute(prog, &[record.to_string()], opts).unwrap_or_else(|e| panic!("{visual}: {e:?}"));
     let a: Value = serde_json::from_str(r.returning.as_deref().expect("the answer is RETURNING")).unwrap();
     let text = |f: &str| a[f].as_str().unwrap_or_default().trim_end().to_string();

@@ -11,6 +11,11 @@
 //! ended. **Never** a token, a password, a payload or a claim: a record has no
 //! field that could hold one, which is stronger than a filter that tries to
 //! remove them. Sizes are logged, contents are not.
+//!
+//! An `audit` record (spec 117 plan §10 C4, T65) is what an operator answers for:
+//! a refused insight request, with the insight, version, page and visual it
+//! named, each a plain name or `?` (`cobolt_insight::service::About`). It never
+//! carries the filter values the request sent.
 
 use std::sync::{Arc, Mutex};
 
@@ -21,7 +26,7 @@ use serde::Serialize;
 pub struct LogRecord {
     /// Seconds since the epoch, with milliseconds.
     pub ts: f64,
-    /// `call`, `connect`, `disconnect`, `refused`, `auth`, `start`, `stop`, `warning`.
+    /// `call`, `connect`, `disconnect`, `refused`, `audit`, `auth`, `start`, `stop`, `warning`.
     pub event: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub call: Option<u64>,
@@ -49,12 +54,21 @@ pub struct LogRecord {
     pub state: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// An `audit` record's subject: the insight, the version, the page and the visual, each a plain name or `?`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub insight: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub visual: Option<String>,
 }
 
 impl LogRecord {
     pub fn new(event: &'static str) -> Self {
         let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
-        LogRecord { ts, event, call: None, connection: None, program: None, subject: None, duration_ms: None, outcome: None, code: None, bytes_in: None, bytes_out: None, state: None, note: None }
+        LogRecord { ts, event, call: None, connection: None, program: None, subject: None, duration_ms: None, outcome: None, code: None, bytes_in: None, bytes_out: None, state: None, note: None, insight: None, version: None, page: None, visual: None }
     }
 }
 

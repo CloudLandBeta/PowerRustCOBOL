@@ -11,6 +11,10 @@
 //! interpreter and on a Backend module alike, so a service (generated or written by hand) cannot
 //! leave it out, and it is written even when the program then fails the call.
 //!
+//! T65 (plan §10 C4): beside each `refused` record, an `audit` record with the same call, subject,
+//! code and note, and the insight, version, page and visual the request named. A name that is not
+//! a plain name is written `?`; the filters are in neither record.
+//!
 //! ```text
 //! cargo test -p cobolt-backend-runner --test insight_refused -- --nocapture
 //! ```
@@ -76,17 +80,21 @@ struct Case {
     insight: &'static str,
     fail_after: bool,
     note: &'static str,
+    /// The insight as the `audit` record names it.
+    audited: &'static str,
 }
 
-const CASES: [Case; 4] = [
+const CASES: [Case; 5] = [
     // Contract 1 is the data programs' record, not the page's.
-    Case { contract: 1, insight: "sales", fail_after: false, note: refusal::REQUEST },
+    Case { contract: 1, insight: "sales", fail_after: false, note: refusal::REQUEST, audited: "sales" },
     // Contract 2 carried a statement from the page; none is taken since T39b.
-    Case { contract: 2, insight: "sales", fail_after: false, note: refusal::REQUEST },
+    Case { contract: 2, insight: "sales", fail_after: false, note: refusal::REQUEST, audited: "sales" },
     // No such insight under the Backend's folder.
-    Case { contract: 3, insight: "nowhere", fail_after: false, note: refusal::VERSION },
+    Case { contract: 3, insight: "nowhere", fail_after: false, note: refusal::VERSION, audited: "nowhere" },
     // The same, and the program then fails the call: the refusal is still on record.
-    Case { contract: 3, insight: "nowhere", fail_after: true, note: refusal::VERSION },
+    Case { contract: 3, insight: "nowhere", fail_after: true, note: refusal::VERSION, audited: "nowhere" },
+    // A name that is no folder name: refused as a request, and audited as `?`, not as written.
+    Case { contract: 3, insight: "../etc/passwd x", fail_after: false, note: refusal::REQUEST, audited: "?" },
 ];
 
 fn engine_of(dir: &std::path::Path, module: bool) -> Arc<dyn Engine> {
@@ -137,9 +145,24 @@ async fn on(module: bool) {
         assert!(r["call"].as_u64().is_some() && r["connection"].as_u64().is_some(), "{which}: the record names its call: {r}");
         assert!(refusal::ALL.contains(&r["note"].as_str().unwrap()), "{which}: the note is one of the fixed words: {r}");
     }
+    // T65: an `audit` record beside each `refused` one, naming what was asked for.
+    let audit: Vec<&Value> = records.iter().filter(|r| r["event"] == "audit").collect();
+    assert_eq!(audit.len(), CASES.len(), "{which}: one audit record per refusal: {records:#?}");
+    for ((a, r), case) in audit.iter().zip(refused.iter()).zip(CASES.iter()) {
+        for key in ["call", "connection", "program", "subject", "code", "note"] {
+            assert_eq!(a[key], r[key], "{which}: the audit record has the refused record's {key}: {a}");
+        }
+        assert_eq!((a["insight"].as_str(), a["version"].as_str(), a["page"].as_str(), a["visual"].as_str()), (Some(case.audited), Some("1"), Some("overview"), Some("v-donut")), "{which}: {a}");
+    }
     let log = rig.sink.lines().join("\n");
-    assert!(!log.contains(CANARY) && !log.contains("SELECT"), "{which}: what was asked never reaches the log:\n{log}");
-    println!("T16d ({which}): {} refusals, {} refused records with the call, the subject, code 90 and a fixed note; what was asked is in none of {} records", CASES.len(), refused.len(), records.len());
+    assert!(!log.contains(CANARY) && !log.contains("SELECT") && !log.contains("passwd"), "{which}: what was asked never reaches the log:\n{log}");
+    println!(
+        "T16d/T65 ({which}): {} refusals, {} refused and {} audit records with the call, the subject, code 90, a fixed note and the names asked for; the filters are in none of {} records",
+        CASES.len(),
+        refused.len(),
+        audit.len(),
+        records.len()
+    );
     rig.server.stop();
 }
 
