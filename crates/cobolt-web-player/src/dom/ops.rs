@@ -696,10 +696,23 @@ impl Shared {
                 .collect()
         };
         for (ctl, src, url) in todo {
-            self.with_ui(inst, |ui| {
-                ui.viewer_src.insert(ctl, src.clone());
-                ui.viewer_docs.remove(&ctl);
-            });
+            let was_insight = {
+                let mut was = false;
+                self.with_ui(inst, |ui| {
+                    ui.viewer_src.insert(ctl, src.clone());
+                    ui.viewer_docs.remove(&ctl);
+                    was = ui.viewer_insight.remove(&ctl).is_some();
+                });
+                was
+            };
+            if was_insight {
+                inner.insight_drop(inst, ctl);
+                inner.host.borrow_mut().insight_closed(inst, ctl);
+            }
+            if cobolt_forms::viewer_insight::is_insight_source(&src) {
+                self.open_insight(inner, inst, ctl, src);
+                continue;
+            }
             let weak = Rc::downgrade(self);
             let inner = inner.clone();
             wasm_bindgen_futures::spawn_local(async move {
@@ -727,6 +740,42 @@ impl Shared {
                 }
             });
         }
+    }
+
+    /// Open the insight a Viewer's `Source` names (spec 117 T61): the version resolved, its files checked
+    /// against its manifest ([`read_insight`]), then its page shown in the Viewer's frame and the control
+    /// told, as the desktop tells it; or why not, in `LastError` and `onError`. A source changed meanwhile
+    /// wins: the outcome of the old one is dropped.
+    fn open_insight(self: &Rc<Self>, inner: &Rc<Inner>, inst: u32, ctl: usize, src: String) {
+        inner.insight_listen();
+        let weak = Rc::downgrade(self);
+        let inner = inner.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            let outcome = read_insight(&src).await;
+            let Some(sh) = weak.upgrade() else { return };
+            let mut current = false;
+            sh.with_ui(inst, |ui| current = ui.viewer_src.get(&ctl) == Some(&src));
+            if !current {
+                return;
+            }
+            match outcome {
+                Ok(o) => {
+                    let show = crate::view::viewer::InsightShow { url: o.url.clone(), version: o.version, name: o.name.clone() };
+                    sh.with_ui(inst, |ui| {
+                        ui.viewer_insight.insert(ctl, show);
+                    });
+                    inner.push(Inbox::Raw(Box::new(move |inner| inner.host.borrow_mut().insight_opened(inst, ctl, &src, o.version, &o.pages, o.page))));
+                }
+                Err(why) => {
+                    // Nothing to draw: the Viewer shows `LastError`.
+                    sh.with_ui(inst, |ui| {
+                        ui.viewer_docs.insert(ctl, crate::view::viewer::LoadedDoc { format: crate::view::viewer::DocFormat::Text, text: String::new(), error: None });
+                    });
+                    inner.push(Inbox::Raw(Box::new(move |inner| inner.host.borrow_mut().insight_failed(inst, ctl, &why))));
+                }
+            }
+            sh.mark_dirty(inst, ctl);
+        });
     }
 
     /// The Mermaid diagrams the instance's Viewers show that the Mermaid part has not been asked about:
@@ -960,6 +1009,79 @@ impl Shared {
 }
 
 /// `fetch(url)` of a file of the bundle, as text.
+/// A published version, read and checked.
+struct OpenedInsight {
+    url: String,
+    version: u32,
+    name: String,
+    pages: Vec<(String, String)>,
+    page: usize,
+}
+
+/// Read the version an `insight:` source names, as the site serves it (T59, T60): `@Live` is the
+/// version `insights/<id>/live.json` names (an archived insight is refused), `@<n>` that one. Every
+/// file the version's `manifest.json` lists is fetched and checked against its SHA-256, and the
+/// manifest must name this insight and version; a missing file, a file it does not list among the
+/// page's own, or one byte changed refuses the whole version (A20). The page's document gives its
+/// name and pages.
+///
+/// What this proves is that the copy is whole. That it is the published one comes from the Backend,
+/// which holds the verified version folder (plan P13): not checked here yet.
+async fn read_insight(src: &str) -> Result<OpenedInsight, String> {
+    use cobolt_forms::viewer_insight::{insight_reference, InsightPin};
+    let r = match insight_reference(src) {
+        Some(Ok(r)) => r,
+        Some(Err(why)) => return Err(cobolt_forms::viewer::ViewerLoadError::InsightReference(why.to_string()).to_message()),
+        None => return Err(format!("`{src}` is not an insight")),
+    };
+    let id = r.name.clone();
+    let base = format!("insights/{id}/");
+    let version = match r.pin {
+        InsightPin::Version(n) => n,
+        InsightPin::Live => {
+            let text = fetch_text(&format!("{base}live.json")).await.map_err(|e| format!("The insight \"{id}\" is not published on this site ({e})."))?;
+            let live: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("The insight \"{id}\" has an unreadable live.json ({e})."))?;
+            if live["archived"] == serde_json::Value::Bool(true) {
+                return Err(format!("The insight \"{id}\" is archived."));
+            }
+            live["version"].as_u64().and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0).ok_or_else(|| format!("The insight \"{id}\" has no live version."))?
+        }
+    };
+    let dir = format!("{base}{}/", cobolt_insight::version::folder_name(version));
+    let refused = |why: String| format!("Version {version} of the insight \"{id}\" was not shown: {why}");
+    let manifest = fetch_bytes(&format!("{dir}manifest.json")).await.map_err(|e| refused(format!("its manifest could not be read ({e})")))?;
+    let manifest: serde_json::Value = serde_json::from_slice(&manifest).map_err(|e| refused(format!("its manifest is not JSON ({e})")))?;
+    if manifest["insight"].as_str() != Some(id.as_str()) || manifest["version"].as_u64() != Some(u64::from(version)) {
+        return Err(refused("its manifest names another insight or version".into()));
+    }
+    let files = manifest["files"].as_object().ok_or_else(|| refused("its manifest lists no files".into()))?;
+    const PAGE: [&str; 6] = ["index.html", "insight.css", "index.js", "insight.js", "insight.wasm", "insight.json"];
+    if let Some(odd) = files.keys().find(|k| !PAGE.contains(&k.as_str())) {
+        return Err(refused(format!("its manifest lists {odd}, which is not a file of an insight's page")));
+    }
+    if let Some(missing) = PAGE.iter().find(|p| !files.contains_key(**p)) {
+        return Err(refused(format!("its manifest does not list {missing}")));
+    }
+    let mut doc = Vec::new();
+    for (path, want) in files {
+        let bytes = fetch_bytes(&format!("{dir}{path}")).await.map_err(|e| refused(format!("{path} could not be read ({e})")))?;
+        if Some(cobolt_insight::version::sha256_hex(&bytes).as_str()) != want.as_str() {
+            return Err(refused(format!("{path} does not match its manifest")));
+        }
+        if path == "insight.json" {
+            doc = bytes;
+        }
+    }
+    let doc = cobolt_insight::player::PlayerDoc::from_json(std::str::from_utf8(&doc).map_err(|e| refused(e.to_string()))?).map_err(|e| refused(e.to_string()))?;
+    let pages: Vec<(String, String)> = doc.insight.pages.iter().map(|p| (p.id.clone(), p.name.clone())).collect();
+    let page = match r.page.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+        None if !pages.is_empty() => 0,
+        None => return Err(refused("it has no page".into())),
+        Some(p) => pages.iter().position(|(id, _)| id == p).ok_or_else(|| refused(format!("it has no page \"{p}\"")))?,
+    };
+    Ok(OpenedInsight { url: format!("{dir}index.html"), version, name: doc.insight.name.clone(), pages, page })
+}
+
 pub(crate) async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
     let w = web_sys::window().ok_or("no window")?;
     let resp = wasm_bindgen_futures::JsFuture::from(w.fetch_with_str(url)).await.map_err(|e| format!("{e:?}"))?;

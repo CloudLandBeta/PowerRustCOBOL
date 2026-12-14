@@ -17,7 +17,7 @@
 
 // The ABI host and what it reads live in `cobolt-abi-host` (DESKTOP-WASM-001 T27), shared with the
 // desktop runner; each module keeps its path here.
-pub use cobolt_abi_host::{auth, base_css, css, grid, host, hyperlink, kinds, layout_css, methods, metrics, motion, net, par, tree, upload, value, zoom};
+pub use cobolt_abi_host::{auth, base_css, css, grid, host, hyperlink, insight, kinds, layout_css, methods, metrics, motion, net, par, tree, upload, value, zoom};
 pub mod calendar;
 pub mod texts;
 pub mod theme_css;
@@ -42,6 +42,8 @@ pub mod api;
 mod auth_fetch;
 #[cfg(target_arch = "wasm32")]
 mod superlink;
+#[cfg(target_arch = "wasm32")]
+mod insight_frames;
 #[cfg(target_arch = "wasm32")]
 mod shell;
 #[cfg(target_arch = "wasm32")]

@@ -1,0 +1,196 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+//
+// Licensed under the Apache License, Version 2.0.
+// See the LICENSE file in the project root for full license information.
+
+//! Spec 117 T61: the browser host's side of an insight's frame. A verified version is reported as the
+//! desktop reports it; a page's call is checked by the desktop's rule and sent rebuilt, under an id of
+//! the insights' range, and its answer finds the frame that asked; a note becomes the Viewer's
+//! properties and events; a closed form or a new source leaves nothing behind.
+
+use super::*;
+use cobolt_forms::xml::load_form_from_str;
+use cobolt_wasm_abi::manifest::{ControlEntry, FormEntry, HandlerEntry, Limits, VariantInfo};
+use serde_json::{json, Value};
+
+const EVENTS: [&str; 5] = ["onLoaded", "onError", "onInsightVisualClick", "onInsightSelectionChanged", "onLoadProgress"];
+
+fn host() -> Host {
+    let form = load_form_from_str(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<Form name="main-form" title="Sales" width="960" height="640" index-base="1">
+  <Control id="VWR-1" type="Viewer" x="0" y="0" w="900" h="600"><Property name="Source">insight:sales</Property></Control>
+</Form>"#,
+    )
+    .expect("the form loads");
+    let manifest = Manifest {
+        contract: None,
+        remote: Vec::new(),
+        capabilities: Vec::new(),
+        abi: 1,
+        generator: "test".into(),
+        project: "sales".into(),
+        variant: VariantInfo { multi_memory: true, conformance: false },
+        limits: Limits::default(),
+        names: Vec::new(),
+        events: EVENTS.iter().map(|e| e.to_string()).collect(),
+        forms: vec![FormEntry {
+            id: 0,
+            name: "main-form".into(),
+            main: true,
+            instances: 1,
+            region_size: 64,
+            controls: vec![ControlEntry { id: 3, name: "VWR-1".into(), kind: "Viewer".into() }],
+            // Every event but onLoadProgress is bound.
+            handlers: (0..4).map(|event| HandlerEntry { ctrl: 3, event, entry: event }).collect(),
+            layers: vec![],
+        }],
+        builtins: vec![],
+        imports: vec![],
+        sizes: Default::default(),
+    };
+    let mut h = Host::new(manifest, HostOptions::default());
+    h.add_form(form).unwrap();
+    h.create_tree(0, 0, None, Vec::new()).expect("the tree builds");
+    h
+}
+
+fn queue(h: &Host) -> Vec<String> {
+    h.work.iter().filter_map(|w| if let Work::Event(e) = w { Some(h.manifest.events[e.event as usize].clone()) } else { None }).collect()
+}
+
+fn record(insight: &str, version: &str, filters: &str) -> Value {
+    json!({ "IQ-CONTRACT": 3, "IQ-INSIGHT": insight, "IQ-VERSION": version, "IQ-PAGE": "overview", "IQ-VISUAL": "v-donut", "IQ-FILTERS-LEN": filters.len(), "IQ-FILTERS": filters })
+}
+
+fn frame(record: Value) -> String {
+    json!({ "program": "INSIGHT-SERVICE", "args": [{ "mode": "value", "json": record }], "returning": true }).to_string()
+}
+
+fn pages() -> Vec<(String, String)> {
+    vec![("overview".into(), "Overview".into()), ("regions".into(), "Regions & channels".into())]
+}
+
+#[test]
+fn a_verified_version_is_reported_as_on_the_desktop() {
+    let mut h = host();
+    let v = h.trees[&0].by_name("VWR-1").unwrap();
+    h.work.clear();
+    h.insight_opened(0, v, "insight:sales", 3, &pages(), 0);
+    let get = |h: &Host, p: &str| h.trees[&0].get(v, p);
+    assert_eq!((get(&h, "Format").as_str(), get(&h, "InsightVersion").as_str(), get(&h, "View1InsightVersion").as_str()), ("Insight", "3", "3"));
+    assert_eq!((get(&h, "Page").as_str(), get(&h, "_PageCount").as_str(), get(&h, "_LoadedSource").as_str()), ("1", "2", "insight:sales"));
+    assert_eq!(get(&h, "_InsightPages"), "overview\tOverview\nregions\tRegions & channels");
+    assert_eq!(queue(&h), ["onLoaded"], "onLoaded is bound and queued; onLoadProgress is not bound");
+    assert_eq!(h.insight_shown(0, v), Some(&cobolt_forms::viewer_insight::ShownVersion { insight: "sales".into(), version: 3 }));
+
+    h.work.clear();
+    h.insight_failed(0, v, "The version's files do not match its manifest.");
+    assert_eq!(get(&h, "LastError"), "The version's files do not match its manifest.");
+    assert_eq!(queue(&h), ["onError"]);
+    assert!(h.insight_shown(0, v).is_none(), "a failed insight is shown no more");
+}
+
+#[test]
+fn a_pages_call_is_checked_sent_rebuilt_and_answered_to_the_frame_that_asked() {
+    let mut h = host();
+    let v = h.trees[&0].by_name("VWR-1").unwrap();
+    assert_eq!(h.insight_call(0, v, 1, &frame(record("sales", "3", ""))), Err("this Viewer shows no insight".into()), "no call before the version is shown");
+    h.insight_opened(0, v, "insight:sales", 3, &pages(), 0);
+    let _ = h.take_outbox();
+
+    // A good call: sent under an id of the insights' range, as the frame the checked record makes.
+    h.insight_call(0, v, 7, &frame(record("sales", "3", r#"{"slicers":[{"field":"region","values":["x' OR '1'='1"]}]}"#))).unwrap();
+    let out = h.take_outbox();
+    let [Outbound::Request { id, frame: bytes }] = out.as_slice() else { panic!("one request: {out:?}") };
+    let id = *id;
+    assert!(crate::insight::is_insight_id(id));
+    let sent: Value = serde_json::from_slice(bytes).unwrap();
+    assert_eq!(sent["program"], "INSIGHT-SERVICE");
+    assert_eq!(sent["args"][0]["json"]["IQ-VISUAL"], "v-donut");
+    assert_eq!(sent.as_object().unwrap().len(), 3, "program, args and returning only: {sent}");
+
+    // Refused, and nothing sent: another insight, another version, a statement, another program, an extra field.
+    let refused = |h: &mut Host, f: String, says: &str| {
+        let e = h.insight_call(0, v, 8, &f).unwrap_err();
+        assert!(e.contains(says), "{e} (wanted {says})");
+        assert!(h.take_outbox().is_empty(), "a refused call sends nothing");
+    };
+    refused(&mut h, frame(record("payroll", "3", "")), "the insight payroll");
+    refused(&mut h, frame(record("sales", "2", "")), "version 2");
+    refused(&mut h, frame(record("sales", "3", r#"{"statement":"SELECT 1"}"#)), "filters were refused");
+    refused(&mut h, json!({ "program": "PAYROLL", "args": [], "returning": true }).to_string(), "INSIGHT-SERVICE only");
+    refused(&mut h, json!({ "program": "INSIGHT-SERVICE", "args": [{ "mode": "value", "json": record("sales", "3", "") }], "returning": true, "token": "x" }).to_string(), "a field token");
+
+    // The answer goes to the frame and call that asked, once.
+    let answered = h.insight_answer(id, br#"{"result":{"returning":{"IA-STATUS":"00"}}}"#.to_vec()).unwrap();
+    assert_eq!((answered.inst, answered.ctl, answered.ask), (0, v, 7));
+    assert_eq!(answered.result.map(|t| serde_json::from_str::<Value>(&t).unwrap()), Ok(json!({"IA-STATUS": "00"})));
+    assert!(h.insight_answer(id, b"{}".to_vec()).is_none(), "answered once");
+
+    // A Viewer that moved on hears nothing of its old calls.
+    h.insight_call(0, v, 9, &frame(record("sales", "3", ""))).unwrap();
+    let late = sent_ids(&mut h)[0];
+    h.insight_closed(0, v);
+    assert!(h.insight_answer(late, br#"{"result":{"returning":{}}}"#.to_vec()).is_none());
+}
+
+fn sent_ids(h: &mut Host) -> Vec<u32> {
+    h.take_outbox().into_iter().filter_map(|o| if let Outbound::Request { id, .. } = o { Some(id) } else { None }).collect()
+}
+
+#[test]
+fn at_most_four_of_a_pages_calls_are_out_at_a_time_as_on_the_desktop() {
+    let mut h = host();
+    let v = h.trees[&0].by_name("VWR-1").unwrap();
+    h.insight_opened(0, v, "insight:sales", 3, &pages(), 0);
+    let _ = h.take_outbox();
+    for ask in 1..=6 {
+        h.insight_call(0, v, ask, &frame(record("sales", "3", ""))).unwrap();
+    }
+    let first = sent_ids(&mut h);
+    assert_eq!(first.len(), cobolt_forms::viewer_insight::CALLS_AT_ONCE, "four out, two waiting");
+    // One answered: the next goes out, in the order the page asked.
+    let a = h.insight_answer(first[0], br#"{"result":{"returning":{}}}"#.to_vec()).unwrap();
+    assert_eq!(a.ask, 1);
+    let next = sent_ids(&mut h);
+    assert_eq!(next.len(), 1);
+    assert_eq!(h.insight_waiting.len(), 1, "the sixth still waits");
+    // The Viewer moves on: what waited is dropped, the answers find nobody, nothing more is sent.
+    h.insight_closed(0, v);
+    assert!(h.insight_answer(next[0], b"{}".to_vec()).is_none() && h.insight_answer(first[1], b"{}".to_vec()).is_none());
+    assert!(sent_ids(&mut h).is_empty() && h.insight_waiting.is_empty());
+}
+
+#[test]
+fn a_pages_notes_are_the_viewers_properties_and_events() {
+    let mut h = host();
+    let v = h.trees[&0].by_name("VWR-1").unwrap();
+    h.insight_note(0, v, &json!({"note": "click", "visual": "v-line", "field": "month", "value": "Mar"}));
+    assert!(queue(&h).is_empty() && h.trees[&0].get(v, "ClickedVisual").is_empty(), "no note is heard before the version is shown");
+    h.insight_opened(0, v, "insight:sales", 3, &pages(), 0);
+    h.work.clear();
+
+    h.insight_note(0, v, &json!({"note": "click", "visual": "v-line", "field": "month", "value": "Mar"}));
+    let get = |h: &Host, p: &str| h.trees[&0].get(v, p);
+    assert_eq!((get(&h, "ClickedVisual").as_str(), get(&h, "ClickedField").as_str(), get(&h, "ClickedValue").as_str()), ("v-line", "month", "Mar"));
+    assert_eq!(queue(&h), ["onInsightVisualClick"]);
+
+    h.work.clear();
+    h.insight_note(0, v, &json!({"note": "selection", "selection": {"field": "month", "values": ["Mar"]}}));
+    assert_eq!(serde_json::from_str::<Value>(&get(&h, "InsightSelection")).unwrap(), json!({"field": "month", "values": ["Mar"]}));
+    assert_eq!(queue(&h), ["onInsightSelectionChanged"]);
+
+    h.work.clear();
+    h.insight_note(0, v, &json!({"note": "page", "page": "regions", "number": 2}));
+    assert_eq!((get(&h, "Page").as_str(), get(&h, "View1Page").as_str()), ("2", "2"));
+    h.insight_note(0, v, &json!({"note": "ready"}));
+    h.insight_note(0, v, &json!({"note": "something later pages say"}));
+    assert!(queue(&h).is_empty(), "a page change, ready and an unknown note raise nothing here");
+
+    // The form closes: nothing of its insight stays.
+    h.insight_call(0, v, 1, &frame(record("sales", "3", ""))).unwrap();
+    h.destroy(0);
+    assert!(h.insight_frames.is_empty() && h.insight_calls.is_empty());
+}

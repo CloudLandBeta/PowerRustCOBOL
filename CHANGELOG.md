@@ -1,6 +1,34 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.200 — 2026-12-14
+
+**A web form's Viewer shows a published insight in the browser: the version is checked, then its page runs in a sandboxed frame that reaches the form only through the player (spec 117 M8, T61's player half).**
+- **Opening:** an `insight:` source resolves `@Live` through `insights/<id>/live.json` and refuses an archived insight. `@<n>` names a version.
+  - Every file the version's `manifest.json` lists is fetched and checked against its SHA-256. The manifest must name this insight and version, and list exactly an insight page's six files. Any mismatch refuses the version, with `LastError` and `onError`, and no frame is drawn.
+  - The control then reports the insight as the desktop does: `Format` Insight, `InsightVersion`, the pages, `Page`, `onLoaded`.
+- **The frame:** `<iframe sandbox="allow-scripts">` on the version's `index.html`, filling the Viewer's content box. The page's origin is `null`. The player answers a hello only from a frame it drew, of a Viewer showing a verified version, and hands over one `MessagePort`.
+- **The rules are the desktop's,** now in `cobolt_forms::viewer_insight` for both hosts: `checked_frame`, `page_note`, `effects_of`, `view_json`, `view_setting_with` and `CALLS_AT_ONCE`.
+  - A call is checked, then sent rebuilt as one Backend call. Calls use an id range of their own (`cobolt_abi_host::insight`), and at most 4 of a page's calls are out at once. The answer goes back to the frame that asked.
+  - A note becomes the Viewer's properties and events (`ClickedVisual`, `InsightSelection`, `Page`, `onInsightVisualClick`, `onInsightSelectionChanged`).
+  - The form's `InsightFilters`, `Page`, `InsightFormFactor` and `InsightMode` reach the page when they change. A page the reader opens is not sent back.
+- **CSP:** a bundle with insights may frame its own origin (`frame-src 'self'`), and the Build says so. Without insights it frames nothing, as before. The Authentication control's id range now ends where the insights' starts.
+- **The bundle's development server** serves `/insights/` as T60's nginx does: the page's policy with `frame-ancestors 'self'` and CORS on a version's files, and `no-store` on `live.json` (`csp::insight_file_headers`).
+- **Not yet:**
+  - P13's anchor in the Backend (`IQ-MANIFEST`) and the page's check of `insight.js` and `insight.wasm`. The player proves the copy is whole, not that it is the published one; the sandbox is the containment until then.
+  - The insight methods in the browser, the IDE Preview's server, and lifting Check's `.wcfrm` refusal (T63).
+- **Assets:** `assets/web-player/` rebuilt (plain and threaded).
+- **Tests:**
+  - `cobolt-abi-host` `host::insight_tests` (4) and `insight` (2).
+  - `cobolt-web-bundle` `csp_origins` and the `csp` lib test.
+  - `insight_viewer_chrome`, in Chrome with the real player and the example's version 3:
+    - the frame, sandboxed, filling the Viewer;
+    - 12 calls through the host, each visual showing the answer (no Backend: the transport's refusal);
+    - `Page` both ways and `InsightMode` reaching the page;
+    - a changed `insight.json` refused, and an archived insight refused.
+  - The player's 11 test binaries, `e2e_chrome`, `page_viewer_load_bytes`, `isolation_chrome`, `budget`, `size_report`, `player_versions` and `web_build` still pass.
+
+
 ## 2.1.199 — 2026-12-14
 
 **A published insight's page can run in a sandboxed frame and take its host from the application that shows it; a visual's message no longer disappears when the page is laid out again (spec 117 M8, T61's page half).**

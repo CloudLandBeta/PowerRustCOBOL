@@ -426,6 +426,7 @@ impl Shared {
         self.adopt();
         self.sync_timers(inner, inst);
         self.ensure_viewer_docs(inner, inst);
+        inner.insight_sync(inst);
         self.ensure_mermaid(inner, inst);
         self.sync_find(inner, inst);
         if let (OpenMode::Root, Some(menu)) = (mode, built.side_menu) {
@@ -680,6 +681,7 @@ impl Shared {
         }
         self.sync_timers(inner, inst);
         self.ensure_viewer_docs(inner, inst);
+        inner.insight_sync(inst);
         self.ensure_mermaid(inner, inst);
         self.sync_find(inner, inst);
         // Phase D: what moves (P4).

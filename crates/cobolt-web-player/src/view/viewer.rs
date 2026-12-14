@@ -32,6 +32,36 @@ use super::{MermaidState, VNode, ViewCtx};
 use crate::value::{fmt_number, parse_f64, truthy};
 use crate::hyperlink::{check, Policy};
 
+/// A verified insight version a Viewer shows (spec 117 T61; plan §10.6): its page is drawn in an
+/// `<iframe sandbox="allow-scripts">`, so it runs with an opaque origin and reaches nothing of this
+/// document. The frame is the only node the Viewer makes from an address, and the address is the
+/// application's own `insights/<id>/vNNNN/index.html`, which the player verified before drawing it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InsightShow {
+    /// The page's address, relative to the application.
+    pub url: String,
+    pub version: u32,
+    /// The insight's name, the frame's title for a screen reader.
+    pub name: String,
+}
+
+/// The frame of an insight's page, marked with its instance and control so the player knows whose
+/// hello it hears (`insight_frames.rs`).
+fn insight_frame(cx: &ViewCtx, i: usize, show: &InsightShow) -> VNode {
+    VNode::new("iframe")
+        .key(format!("insight-v{}", show.version))
+        .class("pr-insight-page")
+        .attr("sandbox", "allow-scripts")
+        .attr("referrerpolicy", "no-referrer")
+        .attr("title", show.name.clone())
+        .attr("data-pr-insight", format!("{}:{i}", cx.tree.inst))
+        .attr("src", show.url.clone())
+        .style("width", "100%")
+        .style("height", "100%")
+        .style("border", "0")
+        .style("display", "block")
+}
+
 /// A document the page has read for a Viewer: its text and how to read it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LoadedDoc {
@@ -471,7 +501,10 @@ pub fn view(cx: &ViewCtx, i: usize) -> VNode {
     let zoom = parse_f64(&cx.tree.get(i, "Zoom")).or_else(|| parse_f64(&cx.tree.get(i, "View1Zoom"))).unwrap_or(100.0).clamp(25.0, 1600.0);
     let mut content = VNode::new("div").key("content").class("pr-content").style("font-size", format!("{}%", fmt_number(zoom)));
     let conv = cx.tree.conversation(i).filter(|c| !c.is_empty());
-    if let Some(c) = conv {
+    if let Some(show) = cx.ui.viewer_insight.get(&i) {
+        // The frame takes the whole content area.
+        content = content.class("pr-insight").style("height", "100%").style("overflow", "hidden").child(insight_frame(cx, i, show));
+    } else if let Some(c) = conv {
         content = content.class("pr-conversation").children(conversation(cx, c, i));
     } else if let Some(doc) = cx.ui.viewer_docs.get(&i) {
         match &doc.error {

@@ -492,6 +492,11 @@ pub(crate) trait Surface {
     /// A user's act the host cannot perform by itself: resolve a menu item, show a notice, open a window.
     fn act(&self, inner: &Rc<Inner>, inst: u32, ctl: usize, act: Act);
     /// A read-back of the Canvas2D `ctl` (`GetPixel`, `ToImage` ...), answered by the Canvas part (WASM-018 T25).
+    /// The elements of the page that match `selector`, searched from the player's root (inside its shadow root when it
+    /// has one, where the document's own search does not reach).
+    fn query_all(&self, _selector: &str) -> Vec<web_sys::Element> {
+        Vec::new()
+    }
     fn gfx_sync(&self, _inner: &Rc<Inner>, _inst: u32, _ctl: usize, _part: &str, _kind: &str, _size: (f64, f64), _method: &str, _args: &[String], _queued: Vec<(usize, crate::tree::GfxItem)>) -> crate::host::GfxAnswer {
         crate::host::GfxAnswer::NotLoaded
     }
@@ -572,6 +577,8 @@ pub(crate) struct Inner {
     /// Inside the mobile shell, what hears a return from the background (WASM-012 R11): the target, the event and the
     /// listener, kept while the page is mounted and taken off at unmount.
     resume: RefCell<Vec<(web_sys::EventTarget, &'static str, Closure<dyn FnMut(web_sys::Event)>)>>,
+    /// The pages of the insights the Viewers show, and the listener for their hellos (spec 117 T61).
+    pub(crate) insight: RefCell<crate::insight_frames::Frames>,
 }
 
 /// Is `ev`, of kind `kind`, the application coming back from the background? The mobile shell's `pr-shell` event with
@@ -740,6 +747,13 @@ impl Inner {
                 Out::Answer { id, frame } if crate::grid::is_grid_id(id) => {
                     // A remote grid's call (WASM-005 T16): the rows or the save's outcome are the host's.
                     self.host.borrow_mut().grid_answer(id, frame);
+                }
+                Out::Answer { id, frame } if crate::insight::is_insight_id(id) => {
+                    // A page's data call (spec 117 T61): its answer goes back through the page's port.
+                    let answered = self.host.borrow_mut().insight_answer(id, frame);
+                    if let Some(a) = answered {
+                        self.insight_reply(a.inst, a.ctl, a.ask, a.result);
+                    }
                 }
                 Out::Answer { id, frame } => self.host.borrow_mut().remote_answer(id, frame),
                 Out::State(s) => {
@@ -1123,6 +1137,11 @@ impl Inner {
                         let f = net::error_frame(id, net::class::TRANSPORT, net::code::NOT_CONFIGURED, &e, Some(false));
                         if crate::grid::is_grid_id(id) {
                             self.host.borrow_mut().grid_answer(id, f);
+                        } else if crate::insight::is_insight_id(id) {
+                            let answered = self.host.borrow_mut().insight_answer(id, f);
+                            if let Some(a) = answered {
+                                self.insight_reply(a.inst, a.ctl, a.ask, a.result);
+                            }
                         } else {
                             self.host.borrow_mut().remote_answer(id, f);
                         }
@@ -1159,6 +1178,7 @@ impl Inner {
                     continue;
                 }
                 Effect::Closed { inst } => {
+                    self.insight_drop_instance(*inst);
                     self.super_closed(*inst);
                     if let Some(sf) = self.surface.borrow().as_ref() {
                         sf.closed(self, *inst);
@@ -1514,6 +1534,7 @@ impl Player {
             hosted_return: RefCell::new(hosted_return),
             superlink: RefCell::new(Default::default()),
             resume: RefCell::new(Vec::new()),
+            insight: RefCell::new(Default::default()),
         });
         *inner.weak.borrow_mut() = Rc::downgrade(&inner);
         if !inner.cfg.backend_origins.is_empty() {
@@ -1917,6 +1938,7 @@ impl Player {
             for (target, kind, cb) in inner.resume.borrow_mut().drain(..) {
                 let _ = target.remove_event_listener_with_callback(kind, cb.as_ref().unchecked_ref());
             }
+            inner.insight.borrow_mut().clear();
             // The look at the gamepads stops with the page (WASM-018 T28).
             *inner.gamepad.borrow_mut() = (Vec::new(), None);
             // The graphics device the 3D part opened for the page goes with it (WASM-018 T26).

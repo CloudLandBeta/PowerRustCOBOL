@@ -299,6 +299,8 @@ pub use self::partiql::{PartiqlControl, PartiqlEffects, PartiqlPort};
 mod scripted;
 mod viewer;
 pub use self::viewer::{ViewerAccess, ViewerPort};
+mod insight;
+pub use self::insight::InsightAnswered;
 
 /// Where a form a program opens on the desktop wants its window, read from `OpenFormSync`'s and
 /// `OpenFormAsync`'s arguments after the form's name as the interpreter reads them (spec 037 R21):
@@ -719,6 +721,13 @@ pub struct Host {
     /// The grids' backend calls in flight: `id → what was asked`.
     grid_calls: BTreeMap<u32, GridCall>,
     next_grid_id: u32,
+    /// Viewers showing an insight's page in a frame (spec 117 T61), per instance and control.
+    insight_frames: BTreeMap<(u32, usize), self::insight::InsightFrame>,
+    /// The pages' data calls in flight: `id → which frame asked`.
+    insight_calls: BTreeMap<u32, self::insight::InsightCall>,
+    /// The pages' data calls waiting their turn, oldest first.
+    insight_waiting: std::collections::VecDeque<self::insight::InsightWaiting>,
+    next_insight_id: u32,
     /// Instances whose close was requested while their own task was running.
     close_after: Vec<u32>,
     /// A form whose start-up trapped (a run-time error in `onLoad`): the `pr_cancel(-1)` that
@@ -877,6 +886,10 @@ impl Host {
             grids: BTreeMap::new(),
             grid_calls: BTreeMap::new(),
             next_grid_id: crate::grid::ID_BASE,
+            insight_frames: BTreeMap::new(),
+            insight_calls: BTreeMap::new(),
+            insight_waiting: std::collections::VecDeque::new(),
+            next_insight_id: crate::insight::ID_BASE,
             close_after: Vec::new(),
             recovering: None,
             viewport: None,
@@ -2063,6 +2076,9 @@ impl Host {
         // A grid's answer that arrives after its form closed has nowhere to go.
         self.grids.retain(|(i, _), _| *i != inst);
         self.grid_calls.retain(|_, c| c.inst != inst);
+        self.insight_frames.retain(|(i, _), _| *i != inst);
+        self.insight_calls.retain(|_, c| c.inst != inst);
+        self.insight_waiting.retain(|w| w.inst != inst);
         let dead: Vec<i32> = self.tasks.iter().filter(|(_, t)| t.inst == inst).map(|(id, _)| *id).collect();
         for id in dead {
             if let Some(t) = self.tasks.remove(&id) {
@@ -3935,13 +3951,13 @@ impl Host {
             match op {
                 Op::Backend(call) => {
                     let id = self.next_auth_id;
-                    self.next_auth_id = self.next_auth_id.wrapping_add(1).max(crate::auth::https::ID_BASE);
+                    self.next_auth_id = crate::auth::https::next_id(self.next_auth_id);
                     self.auth_calls.insert(id, (inst, ctl, call.clone()));
                     self.effects.push(Effect::AuthCall { id, call });
                 }
                 Op::Captcha { action } => {
                     let id = self.next_auth_id;
-                    self.next_auth_id = self.next_auth_id.wrapping_add(1).max(crate::auth::https::ID_BASE);
+                    self.next_auth_id = crate::auth::https::next_id(self.next_auth_id);
                     let site_key = self.trees.get(&inst).and_then(|t| t.auth(ctl)).map(|u| u.machine.cfg.recaptcha_site_key.clone()).unwrap_or_default();
                     self.auth_captchas.insert(id, (inst, ctl));
                     self.effects.push(Effect::AuthCaptcha { id, site_key, action });
@@ -4326,6 +4342,8 @@ mod partiql_tests;
 mod scripted_tests;
 #[cfg(test)]
 mod viewer_tests;
+#[cfg(test)]
+mod insight_tests;
 #[cfg(test)]
 mod window_tests;
 #[cfg(test)]

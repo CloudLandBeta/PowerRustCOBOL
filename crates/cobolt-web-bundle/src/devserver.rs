@@ -219,10 +219,14 @@ fn handle(mut stream: TcpStream, root: &Path, opts: &ServeOptions, log: &Mutex<V
         respond(&mut stream, "403 Forbidden", &headers, b"forbidden", method == "HEAD");
         return;
     };
+    // An insight's files, as nginx serves them (spec 117 T60, T61).
+    let insight = crate::csp::insight_file_headers(target.split(['?', '#']).next().unwrap_or(""));
+    let no_store = insight.iter().any(|(k, _)| *k == "Cache-Control");
+    headers.extend(insight.into_iter().map(|(k, v)| (k.to_owned(), v)));
     match std::fs::read(&path) {
         Ok(bytes) => {
             headers.push(("Content-Type".into(), mime(path.to_str().unwrap_or("")).into()));
-            if opts.no_cache {
+            if opts.no_cache && !no_store {
                 headers.push(("Cache-Control".into(), "no-cache".into()));
             }
             respond(&mut stream, "200 OK", &headers, &bytes, method == "HEAD");

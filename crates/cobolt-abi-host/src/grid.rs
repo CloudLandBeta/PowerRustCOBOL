@@ -42,8 +42,8 @@ use cobolt_wire::controls::{endpoint_name, MAX_WINDOW_ROWS};
 use cobolt_wire::error::codes;
 use serde_json::{json, Value};
 
-/// Ids at or above this are a remote grid's calls; the Authentication control's lie between its own
-/// base and this one, the program module's below both.
+/// Ids at or above this are a remote grid's calls; the insights' pages' lie between their own base and
+/// this one, the Authentication control's below theirs, the program module's below all.
 pub const ID_BASE: u32 = 0xC000_0000;
 
 pub fn is_grid_id(id: u32) -> bool {
@@ -390,7 +390,7 @@ mod tests {
         assert!(is_grid_id(ID_BASE) && is_grid_id(u32::MAX));
         assert!(!is_grid_id(1) && !is_grid_id(0x7fff_ffff) && !is_grid_id(crate::auth::https::ID_BASE));
         assert!(!crate::auth::https::is_auth_id(ID_BASE), "an id of the grids' range is not the Authentication control's");
-        assert!(crate::auth::https::is_auth_id(ID_BASE - 1));
+        assert!(!crate::auth::https::is_auth_id(ID_BASE - 1) && crate::insight::is_insight_id(ID_BASE - 1), "the insights' range lies between");
     }
 
     /// The frames fit the catalogue's layouts — what the generated programs read — and are built as

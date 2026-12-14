@@ -95,7 +95,7 @@ pub fn built_player() -> PathBuf {
     let out = crate_dir.join("target-player/out-test");
     let wasm = out.join("plain/player_bg.wasm");
     let stamp = wasm.metadata().and_then(|m| m.modified()).ok().filter(|_| out.join("parts/mermaid/mermaid_bg.wasm").exists());
-    let sources = newest(&crate_dir.join("src")).max(newest(&crate_dir.join("examples"))).max(newest(&crate_dir.join("parts"))).max(newest(&repo_root().join("crates/cobolt-forms/src"))).max(
+    let sources = newest(&crate_dir.join("src")).max(newest(&crate_dir.join("examples"))).max(newest(&crate_dir.join("parts"))).max(newest(&repo_root().join("crates/cobolt-forms/src"))).max(newest(&repo_root().join("crates/cobolt-abi-host/src"))).max(newest(&repo_root().join("crates/cobolt-insight/src"))).max(
         crate_dir.join("Cargo.toml").metadata().and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH),
     );
     if stamp.map(|s| s < sources).unwrap_or(true) {

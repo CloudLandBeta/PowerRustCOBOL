@@ -68,6 +68,21 @@ fn with_a_site_key_exactly_the_recaptcha_prefixes_are_opened_where_they_are_need
     assert!(out.report.notes.iter().any(|n| n.contains("reCAPTCHA")), "the build says what it opened");
 }
 
+/// Spec 117 T61 — an application that deploys insights may frame its own origin (a Viewer shows an insight's page in
+/// a sandboxed frame), and nothing more; one with none frames nothing.
+#[test]
+fn with_insights_the_page_may_frame_its_own_origin_and_nothing_else() {
+    let d = directives(BundleOptions { insights: true, ..Default::default() });
+    assert_eq!(get(&d, "frame-src"), "'self'");
+    assert_eq!(get(&d, "default-src"), "'none'");
+    assert!(get(&d, "script-src").starts_with("'self' 'wasm-unsafe-eval'"));
+    let out = support::assemble(stub_player(), BundleOptions { insights: true, ..Default::default() });
+    assert!(out.report.notes.iter().any(|n| n.contains("frame-src 'self'")), "the build says what it opened");
+    let both = directives(BundleOptions { insights: true, recaptcha_site_key: "site-key".into(), ..Default::default() });
+    let frame = get(&both, "frame-src");
+    assert!(frame.split(' ').any(|s| s == "'self'") && frame.contains("https://www.google.com/recaptcha/"), "{frame}");
+}
+
 /// WASM-006 T8 — the project's extra link schemes reach the player as `options.link_schemes`, and a
 /// `config.json` written before the control was named Hyperlink (`options.weblink_schemes`) still
 /// widens the policy: the loader reads either key.

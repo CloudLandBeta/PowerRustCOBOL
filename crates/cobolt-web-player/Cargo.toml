@@ -56,6 +56,9 @@ test-hooks = []
 
 [dependencies]
 cobolt-forms    = { path = "../cobolt-forms", default-features = false }
+# A Viewer's insight (spec 117 T61): the version's manifest, its hashes and its pages are read as the
+# desktop reads them. Already in the player's graph through `cobolt-forms`; named for its own calls.
+cobolt-insight  = { path = "../cobolt-insight" }
 cobolt-wasm-abi = { path = "../cobolt-wasm-abi" }
 # The ABI host and what it reads (DESKTOP-WASM-001 T27): this crate's pure half until then, now shared
 # with the desktop runner. Its modules keep their paths here (`src/lib.rs` re-exports them).
@@ -107,7 +110,7 @@ web-sys = { version = "0.3", features = [
     "CssStyleSheet", "CssRuleList", "DocumentFragment", "CanvasRenderingContext2d", "DomException", "ScrollToOptions",
     "ScrollBehavior", "FocusOptions", "HtmlCollection", "ProgressEvent", "StorageEvent",
     "PageTransitionEvent", "HashChangeEvent", "PopStateEvent", "HtmlLinkElement", "HtmlStyleElement", "HtmlHeadElement",
-    "console", "Range", "ImageData", "MessageChannel", "MessagePort",
+    "console", "Range", "ImageData", "MessageChannel", "MessagePort", "HtmlIFrameElement",
 ] }
 
 [dev-dependencies]

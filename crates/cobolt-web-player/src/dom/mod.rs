@@ -1041,6 +1041,10 @@ fn focus_net_modal(rec: &NodeRec, failed: bool) {
 // ── the Surface the driver talks to ─────────────────────────────────────────
 
 impl Surface for Dom {
+    fn query_all(&self, selector: &str) -> Vec<Element> {
+        let Ok(list) = self.sh.root.query_selector_all(selector) else { return Vec::new() };
+        (0..list.length()).filter_map(|i| list.item(i)).filter_map(|n| n.dyn_into::<Element>().ok()).collect()
+    }
     fn opened(&self, inner: &Rc<Inner>, inst: u32, mode: OpenMode) {
         // A form opens again (the IDE's preview takes a new module in place): the application runs again.
         self.sh.clear_ended();

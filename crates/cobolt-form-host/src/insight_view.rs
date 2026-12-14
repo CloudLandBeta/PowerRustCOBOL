@@ -39,6 +39,9 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 
 pub use cobolt_forms::viewer_insight::PageView;
+// The page's host rules, shared with the browser's player (T61): what a frame may ask, what a note
+// does to the form, the view the page is told.
+pub use cobolt_forms::viewer_insight::{checked_frame, effects_of, page_ids, page_note, view_json, CheckedCall, Effect, PageNote, ShownVersion as Shown, CALLS_AT_ONCE};
 
 /// The scheme the bundle is served under: `prinsight://bundle/<file>` (on Windows wry maps it to
 /// `http://prinsight.bundle/<file>`).
@@ -82,105 +85,6 @@ fn mime(path: &str) -> &'static str {
         "wasm" => "application/wasm",
         "json" => "application/json",
         _ => "application/octet-stream",
-    }
-}
-
-/// The insight a web view shows: what every frame the page sends must name.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Shown {
-    pub insight: String,
-    pub version: u32,
-}
-
-/// The request a frame carries, once checked: the call to make.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CheckedCall {
-    pub program: String,
-    /// The `INSIGHT-QUERY` record's JSON.
-    pub record: String,
-}
-
-/// Check a frame the page sent (`prInsightHost.call`): a call to `INSIGHT-SERVICE`, returning, with
-/// exactly one argument by value, an `INSIGHT-QUERY` of contract 3 for the insight and version
-/// shown, and no other field. Anything else is refused, and no call is made.
-pub fn checked_frame(frame: &str, shown: &Shown) -> Result<CheckedCall, String> {
-    use cobolt_insight::player::{QUERY_CONTRACT, SERVICE};
-    let v: Value = serde_json::from_str(frame).map_err(|e| format!("the page sent a frame that is not JSON: {e}"))?;
-    let o = v.as_object().ok_or("the page sent a frame that is not an object")?;
-    if let Some(k) = o.keys().find(|k| !["program", "args", "returning"].contains(&k.as_str())) {
-        return Err(format!("the page's frame has a field {k} that a data request does not have"));
-    }
-    if o.get("program").and_then(Value::as_str) != Some(SERVICE) {
-        return Err(format!("the page may call {SERVICE} only"));
-    }
-    if o.get("returning") != Some(&Value::Bool(true)) {
-        return Err("the page's call must ask for the answer (returning)".into());
-    }
-    let args = o.get("args").and_then(Value::as_array).ok_or("the page's call has no arguments")?;
-    let [arg] = args.as_slice() else { return Err("the page's call must carry exactly one INSIGHT-QUERY".into()) };
-    let arg = arg.as_object().ok_or("the page's argument is not an object")?;
-    if arg.get("mode").and_then(Value::as_str) != Some("value") || arg.len() != 2 {
-        return Err("the page's INSIGHT-QUERY must be passed by value, with nothing else".into());
-    }
-    let record = arg.get("json").and_then(Value::as_object).ok_or("the page's INSIGHT-QUERY is not a record")?;
-    const FIELDS: [&str; 7] = ["IQ-CONTRACT", "IQ-INSIGHT", "IQ-VERSION", "IQ-PAGE", "IQ-VISUAL", "IQ-FILTERS-LEN", "IQ-FILTERS"];
-    if let Some(k) = record.keys().find(|k| !FIELDS.contains(&k.as_str())) {
-        return Err(format!("the page's INSIGHT-QUERY has a field {k} that contract {QUERY_CONTRACT} does not have"));
-    }
-    let number = |k: &str| record.get(k).and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())));
-    let text = |k: &str| record.get(k).and_then(Value::as_str).map(str::trim).unwrap_or("");
-    if number("IQ-CONTRACT") != Some(u64::from(QUERY_CONTRACT)) {
-        return Err(format!("the page's INSIGHT-QUERY is not contract {QUERY_CONTRACT}"));
-    }
-    if text("IQ-INSIGHT") != shown.insight {
-        return Err(format!("the page asked for the insight {}, while {} is shown", text("IQ-INSIGHT"), shown.insight));
-    }
-    if text("IQ-VERSION") != shown.version.to_string() {
-        return Err(format!("the page asked for version {}, while version {} is shown", text("IQ-VERSION"), shown.version));
-    }
-    // The filters are values only; the Backend reads them strictly again, and this check is the
-    // host's own: what is not values never leaves the window.
-    let filters = text("IQ-FILTERS");
-    cobolt_insight::cross::FilterValues::from_json(filters).map_err(|e| format!("the page's filters were refused: {e}"))?;
-    Ok(CheckedCall { program: SERVICE.to_string(), record: Value::Object(record.clone()).to_string() })
-}
-
-/// What the page tells the form.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PageNote {
-    /// The page is showing `page` (an id of the insight's pages), from 1 in `number`.
-    Page { page: String, number: u32 },
-    /// The selection changed: its JSON as `InsightSelection` holds it, empty when cleared.
-    Selection(String),
-    /// The page is laid out and asking for its data.
-    Ready,
-    /// A value of a visual was clicked: the visual's id, the field of its axis and the value.
-    Click { visual: String, field: String, value: String },
-}
-
-/// Read a note the page posted (`{"note": "page"|"selection"|"click"|"ready", …}`), or `None` for one this
-/// host does not know (a later page may say more; it is not an error).
-pub fn page_note(body: &Value) -> Option<PageNote> {
-    match body.get("note")?.as_str()? {
-        "page" => Some(PageNote::Page {
-            page: body.get("page")?.as_str()?.to_string(),
-            number: u32::try_from(body.get("number")?.as_u64()?).ok()?,
-        }),
-        "selection" => Some(PageNote::Selection(match body.get("selection") {
-            None | Some(Value::Null) => String::new(),
-            Some(v) => v.to_string(),
-        })),
-        "ready" => Some(PageNote::Ready),
-        "click" => Some(PageNote::Click {
-            visual: body.get("visual")?.as_str()?.to_string(),
-            field: body.get("field")?.as_str()?.to_string(),
-            value: match body.get("value")? {
-                Value::String(s) => s.clone(),
-                Value::Null => return None,
-                v => v.to_string(),
-            },
-        }),
-        _ => None,
     }
 }
 
@@ -230,17 +134,6 @@ pub fn answer_script(id: u64, result: &Result<String, String>) -> String {
 /// JSON), when the page offers `prInsightSetSlicers`.
 pub fn slicers_script(filters: &str) -> String {
     format!("globalThis.prInsightSetSlicers && globalThis.prInsightSetSlicers({})", Value::String(filters.to_string()))
-}
-
-/// How the page is laid out and used (`InsightFormFactor`, `InsightMode`), as the page reads it:
-/// `{formFactor, mode, kioskSeconds}`.
-pub fn view_json(view: &PageView) -> String {
-    serde_json::json!({
-        "formFactor": view.form_factor,
-        "mode": view.mode,
-        "kioskSeconds": cobolt_forms::viewer_insight::KIOSK_PAGE_SECONDS,
-    })
-    .to_string()
 }
 
 /// The script that tells a running page a new view.
@@ -312,46 +205,9 @@ pub fn refused_view(f: &ViewerFound) -> Option<String> {
     })
 }
 
-/// What the host does to a form for the page.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Effect {
-    /// Write a property as the user changing it would.
-    Write { ctrl_id: String, prop: String, value: String },
-    /// Raise an event on the control.
-    Event { ctrl_id: String, event: String },
-}
-
-/// The effects of a page's note on the Viewer `ctrl_id`, given the pages of its insight.
-pub fn effects_of(note: &PageNote, ctrl_id: &str, pages: &[String]) -> Vec<Effect> {
-    let write = |prop: &str, value: String| Effect::Write { ctrl_id: ctrl_id.to_string(), prop: prop.to_string(), value };
-    match note {
-        PageNote::Ready => Vec::new(),
-        PageNote::Page { page, number } => {
-            let n = pages.iter().position(|p| p == page).map(|i| i as u32 + 1).unwrap_or(*number).max(1);
-            vec![write("View1Page", n.to_string()), write("Page", n.to_string())]
-        }
-        PageNote::Click { visual, field, value } => vec![
-            write("ClickedVisual", visual.clone()),
-            write("ClickedField", field.clone()),
-            write("ClickedValue", value.clone()),
-            Effect::Event { ctrl_id: ctrl_id.to_string(), event: "onInsightVisualClick".into() },
-        ],
-        PageNote::Selection(sel) => vec![
-            write("View1InsightSelection", sel.clone()),
-            write("InsightSelection", sel.clone()),
-            Effect::Event { ctrl_id: ctrl_id.to_string(), event: "onInsightSelectionChanged".into() },
-        ],
-    }
-}
-
 /// The script that shows the page `id`, when the page offers `prInsightShowPage`.
 pub fn page_script(id: &str) -> String {
     format!("globalThis.prInsightShowPage && globalThis.prInsightShowPage({})", Value::String(id.to_string()))
-}
-
-/// The pages of `_InsightPages` (one `id<TAB>name` per line), by id.
-pub fn page_ids(pages: &str) -> Vec<String> {
-    pages.lines().filter_map(|l| l.split('\t').next()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect()
 }
 
 /// The web views of a window, one per Viewer showing an insight, kept across frames.
@@ -477,9 +333,6 @@ pub fn open_checked<V>(
 
 // ── the web view (macOS and Windows, feature `insight-view`) ──────────────────────────────────────
 
-/// How many of one page's calls are at the Backend at a time; the rest wait their turn. The
-/// Backend takes 8 calls at a time on one connection by default, and the form's own CALLs share it.
-pub const CALLS_AT_ONCE: usize = 4;
 
 /// One data call the page asked for, made off the window's thread.
 pub fn call_backend(call: &CheckedCall) -> Result<String, String> {

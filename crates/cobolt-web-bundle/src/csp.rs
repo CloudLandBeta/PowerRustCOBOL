@@ -195,6 +195,32 @@ pub fn nginx_static(headers: &[(String, String)], indent: &str) -> String {
 /// request, so archiving or reactivating an insight on a server needs no reload.
 pub const INSIGHT_ARCHIVED_MARK: &str = cobolt_insight::operate::ARCHIVED_MARK;
 
+/// What a development server adds to the answer for `path` (a URL path, without query) under `/insights/`, as
+/// [`nginx_insights`] has nginx add it: a version's file (`/insights/<id>/vNNNN/<file>`) carries the page's own policy
+/// with `frame-ancestors 'self'` and `Access-Control-Allow-Origin: *`; `live.json` is never cached. Nothing for any
+/// other path (spec 117 T61: the player frames the page, whose origin is opaque).
+pub fn insight_file_headers(path: &str) -> Vec<(&'static str, String)> {
+    let Some(rest) = path.strip_prefix("/insights/") else { return Vec::new() };
+    let mut parts = rest.split('/');
+    let (Some(id), Some(second)) = (parts.next(), parts.next()) else { return Vec::new() };
+    let id_ok = !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    if !id_ok {
+        return Vec::new();
+    }
+    let third = parts.next();
+    if second == "live.json" && third.is_none() {
+        return vec![("Cache-Control", "no-store".into())];
+    }
+    let version = second.strip_prefix('v').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    if version && third.is_some_and(|f| !f.is_empty()) {
+        return vec![
+            ("Content-Security-Policy", format!("{}; frame-ancestors 'self'", crate::insight::page::PAGE_CSP)),
+            ("Access-Control-Allow-Origin", "*".into()),
+        ];
+    }
+    Vec::new()
+}
+
 /// The nginx locations of a site whose application has Visual Insights (spec 117 §11.3; plan §10 C1, §10.6), to sit in
 /// the server block after [`nginx_static`]. Three locations, each repeating `headers`, since nginx drops the server's
 /// `add_header` lines in a location that has its own:
@@ -313,6 +339,17 @@ pub(crate) fn nginx_rules_hold(text: &str, headers: &[(String, String)]) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_development_server_serves_an_insights_files_as_nginx_does() {
+        let v = insight_file_headers("/insights/sales-2026/v0003/insight.wasm");
+        assert_eq!(v[1], ("Access-Control-Allow-Origin", "*".to_owned()));
+        assert!(v[0].0 == "Content-Security-Policy" && v[0].1.ends_with("; frame-ancestors 'self'") && v[0].1.starts_with("default-src 'none'"), "{v:?}");
+        assert_eq!(insight_file_headers("/insights/sales-2026/live.json"), [("Cache-Control", "no-store".to_owned())]);
+        for other in ["/index.html", "/insights/", "/insights/sales-2026/", "/insights/sales-2026/v0003/", "/insights/sales 2026/v1/a", "/insights/a/vx/index.html", "/insights/a/live.json/x", "/player/insights/a/v1/x"] {
+            assert!(insight_file_headers(other).is_empty(), "{other}");
+        }
+    }
 
     fn policy() -> Policy {
         build(&CspOptions::strict(), &["wss://api.example.com/ws".into()], &Embed::Window)

@@ -1,0 +1,235 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+//
+// Licensed under the Apache License, Version 2.0.
+// See the LICENSE file in the project root for full license information.
+
+//! **The pages of the insights a form's Viewers show** (spec 117 T61; plan §10.6).
+//!
+//! A Viewer whose verified source is an insight draws an `<iframe sandbox="allow-scripts">` on the
+//! version's page (`view/viewer.rs`). The page runs with an opaque origin: it cannot reach this
+//! document, its storage or its token. It asks its parent for a host (`{t: 'pr-insight-hello'}`), and
+//! the player answers only a frame it drew, of a Viewer that shows a verified version, whose
+//! origin is `null`. The answer carries one end of a `MessageChannel`; over it:
+//!
+//! - the page's `call` is the host's to check and send (`Host::insight_call`), and its `answer` comes
+//!   back through the same port;
+//! - the page's `note` becomes the Viewer's properties and events (`Host::insight_note`);
+//! - the form's `InsightFilters`, `Page` and `InsightFormFactor`/`InsightMode` reach the page as
+//!   `slicers`, `page` and `view` when they change ([`Inner::insight_sync`]).
+//!
+//! Every closure is owned here and dropped with its port, its form or the player.
+
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+use js_sys::{Array, Reflect};
+use wasm_bindgen::prelude::*;
+use wasm_bindgen::JsCast;
+use web_sys::{HtmlIFrameElement, MessageChannel, MessageEvent, MessagePort};
+
+use crate::api::{Inbox, Inner};
+use cobolt_forms::viewer_insight as vi;
+
+/// The attribute that marks a Viewer's frame, as `<instance>:<control>`.
+pub const FRAME_ATTR: &str = "data-pr-insight";
+
+/// What a frame was last told, so that only a change is sent.
+#[derive(Default)]
+struct Sent {
+    filters: String,
+    page: String,
+    view: String,
+}
+
+/// One page's port, and the listener that hears it.
+struct Port {
+    port: MessagePort,
+    _on: Closure<dyn FnMut(MessageEvent)>,
+    sent: Sent,
+}
+
+impl Drop for Port {
+    fn drop(&mut self) {
+        self.port.set_onmessage(None);
+        self.port.close();
+    }
+}
+
+/// The player's listener for hellos, and the open ports by instance and control.
+#[derive(Default)]
+pub(crate) struct Frames {
+    listener: Option<(web_sys::Window, Closure<dyn FnMut(MessageEvent)>)>,
+    ports: BTreeMap<(u32, usize), Port>,
+}
+
+impl Frames {
+    /// Take everything down: the listener off the window, every port closed.
+    pub(crate) fn clear(&mut self) {
+        if let Some((w, cb)) = self.listener.take() {
+            let _ = w.remove_event_listener_with_callback("message", cb.as_ref().unchecked_ref());
+        }
+        self.ports.clear();
+    }
+}
+
+fn get_str(v: &JsValue, key: &str) -> Option<String> {
+    Reflect::get(v, &key.into()).ok().and_then(|v| v.as_string())
+}
+
+fn post(port: &MessagePort, json: serde_json::Value) {
+    if let Ok(v) = js_sys::JSON::parse(&json.to_string()) {
+        let _ = port.post_message(&v);
+    }
+}
+
+/// The view the page is told: `InsightFormFactor` and `InsightMode` of view 1.
+fn view_of(tree: &cobolt_abi_host::tree::FormTree, ctl: usize) -> String {
+    // The desktop's rule: `View1…`, with the unprefixed name reaching view 1 while that is still its default.
+    let setting = |n: &str| vi::view_setting_with(|p| tree.get(ctl, p), n, 0);
+    vi::view_json(&vi::PageView::of(&setting("InsightFormFactor"), &setting("InsightMode")))
+}
+
+impl Inner {
+    /// Listen for the pages' hellos, once (when a first Viewer shows an insight).
+    pub(crate) fn insight_listen(self: &Rc<Self>) {
+        if self.insight.borrow().listener.is_some() {
+            return;
+        }
+        let Some(w) = web_sys::window() else { return };
+        let weak = Rc::downgrade(self);
+        let cb = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
+            if let Some(inner) = weak.upgrade() {
+                inner.insight_hello(&e);
+            }
+        });
+        let _ = w.add_event_listener_with_callback("message", cb.as_ref().unchecked_ref());
+        self.insight.borrow_mut().listener = Some((w, cb));
+    }
+
+    /// A message to this window: a page's hello is answered with its port when it comes from a frame
+    /// this player drew, with an opaque origin, for a Viewer showing a verified version. Anything else
+    /// is not this module's and is left alone.
+    fn insight_hello(self: &Rc<Self>, e: &MessageEvent) {
+        if get_str(&e.data(), "t").as_deref() != Some("pr-insight-hello") || e.origin() != "null" {
+            return;
+        }
+        let Some(source) = e.source() else { return };
+        let frames = match self.surface.borrow().as_ref() {
+            Some(sf) => sf.query_all(&format!("iframe[{FRAME_ATTR}]")),
+            None => return,
+        };
+        let found = frames.into_iter().filter_map(|n| n.dyn_into::<HtmlIFrameElement>().ok()).find_map(|f| {
+            let win = f.content_window()?;
+            js_sys::Object::is(&win, &source).then(|| (f.get_attribute(FRAME_ATTR), win))
+        });
+        let Some((Some(mark), win)) = found else { return };
+        let Some((inst, ctl)) = mark.split_once(':').and_then(|(i, c)| Some((i.parse::<u32>().ok()?, c.parse::<usize>().ok()?))) else { return };
+        let view = {
+            let host = self.host.borrow();
+            if host.insight_shown(inst, ctl).is_none() {
+                return;
+            }
+            let Some(tree) = host.trees.get(&inst) else { return };
+            view_of(tree, ctl)
+        };
+        let Ok(channel) = MessageChannel::new() else { return };
+        let weak = Rc::downgrade(self);
+        let on = Closure::<dyn FnMut(MessageEvent)>::new(move |m: MessageEvent| {
+            if let Some(inner) = weak.upgrade() {
+                inner.insight_port_message(inst, ctl, &m);
+            }
+        });
+        let port = channel.port1();
+        port.set_onmessage(Some(on.as_ref().unchecked_ref()));
+        let answer = serde_json::json!({ "t": "pr-insight-host", "view": serde_json::from_str::<serde_json::Value>(&view).unwrap_or_default() });
+        let Ok(answer) = js_sys::JSON::parse(&answer.to_string()) else { return };
+        // An opaque origin can only be addressed as "*"; the window is the frame's own, checked above.
+        if win.post_message_with_transfer(&answer, "*", &Array::of1(&channel.port2())).is_err() {
+            return;
+        }
+        // The page starts on its first page with no slicers: what the form holds already is sent next.
+        let first = self.host.borrow().insight_pages(inst, ctl).first().cloned().unwrap_or_default();
+        self.insight.borrow_mut().ports.insert((inst, ctl), Port { port, _on: on, sent: Sent { filters: String::new(), page: first, view } });
+        self.push(Inbox::Raw(Box::new(move |inner| inner.insight_sync(inst))));
+    }
+
+    /// A message on the port of the Viewer `ctl` of instance `inst`.
+    fn insight_port_message(self: &Rc<Self>, inst: u32, ctl: usize, m: &MessageEvent) {
+        let d = m.data();
+        match get_str(&d, "t").as_deref() {
+            Some("call") => {
+                let ask = Reflect::get(&d, &"id".into()).ok().and_then(|v| v.as_f64()).filter(|n| *n >= 0.0 && n.fract() == 0.0).map(|n| n as u64);
+                let (Some(ask), Some(frame)) = (ask, get_str(&d, "frame")) else { return };
+                self.push(Inbox::Raw(Box::new(move |inner| {
+                    let sent = inner.host.borrow_mut().insight_call(inst, ctl, ask, &frame);
+                    if let Err(why) = sent {
+                        inner.insight_reply(inst, ctl, ask, Err(why));
+                    }
+                })));
+            }
+            Some("note") => {
+                let Some(note) = Reflect::get(&d, &"note".into()).ok().and_then(|n| js_sys::JSON::stringify(&n).ok()).and_then(|s| s.as_string()) else { return };
+                let Ok(note) = serde_json::from_str::<serde_json::Value>(&note) else { return };
+                // The page moved itself: the form's `Page` follows, and is not sent back to it.
+                if note.get("note").and_then(|n| n.as_str()) == Some("page") {
+                    if let (Some(p), Some(port)) = (note.get("page").and_then(|p| p.as_str()), self.insight.borrow_mut().ports.get_mut(&(inst, ctl))) {
+                        port.sent.page = p.to_owned();
+                    }
+                }
+                self.push(Inbox::Raw(Box::new(move |inner| inner.host.borrow_mut().insight_note(inst, ctl, &note))));
+            }
+            _ => {}
+        }
+    }
+
+    /// Give the page of the Viewer `ctl` the outcome of its call `ask`.
+    pub(crate) fn insight_reply(&self, inst: u32, ctl: usize, ask: u64, result: Result<String, String>) {
+        let ports = self.insight.borrow();
+        let Some(p) = ports.ports.get(&(inst, ctl)) else { return };
+        post(
+            &p.port,
+            match result {
+                Ok(returning) => serde_json::json!({ "t": "answer", "id": ask, "ok": true, "returning": returning }),
+                Err(error) => serde_json::json!({ "t": "answer", "id": ask, "ok": false, "error": error }),
+            },
+        );
+    }
+
+    /// Tell each page of instance `inst` what changed in its form: `InsightFilters` as slicers, `Page`
+    /// as the page's id, and the view.
+    pub(crate) fn insight_sync(&self, inst: u32) {
+        let host = self.host.borrow();
+        let Some(tree) = host.trees.get(&inst) else { return };
+        let mut ports = self.insight.borrow_mut();
+        for (&(_, ctl), p) in ports.ports.range_mut((inst, 0)..=(inst, usize::MAX)) {
+            let filters = tree.get(ctl, "InsightFilters");
+            if filters != p.sent.filters {
+                post(&p.port, serde_json::json!({ "t": "slicers", "json": filters }));
+                p.sent.filters = filters;
+            }
+            let number: usize = tree.get(ctl, "Page").trim().parse().unwrap_or(1);
+            if let Some(page) = host.insight_pages(inst, ctl).get(number.max(1) - 1) {
+                if *page != p.sent.page {
+                    post(&p.port, serde_json::json!({ "t": "page", "id": page }));
+                    p.sent.page = page.clone();
+                }
+            }
+            let view = view_of(tree, ctl);
+            if view != p.sent.view {
+                post(&p.port, serde_json::json!({ "t": "view", "json": view }));
+                p.sent.view = view;
+            }
+        }
+    }
+
+    /// The Viewer `ctl` of instance `inst` shows the insight no more: its port goes.
+    pub(crate) fn insight_drop(&self, inst: u32, ctl: usize) {
+        self.insight.borrow_mut().ports.remove(&(inst, ctl));
+    }
+
+    /// The instance `inst` closed: its pages' ports go.
+    pub(crate) fn insight_drop_instance(&self, inst: u32) {
+        self.insight.borrow_mut().ports.retain(|(i, _), _| *i != inst);
+    }
+}

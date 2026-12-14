@@ -550,6 +550,7 @@ dependencies = [
  "any_spawner",
  "cobolt-abi-host",
  "cobolt-forms",
+ "cobolt-insight",
  "cobolt-wasm-abi",
  "cobolt-wire",
  "futures",

@@ -27,6 +27,7 @@ pub mod css;
 pub mod grid;
 pub mod host;
 pub mod hyperlink;
+pub mod insight;
 pub mod kinds;
 pub mod layout_css;
 pub mod menus;

@@ -1043,7 +1043,17 @@ pub mod https {
     pub const ID_BASE: u32 = 0x8000_0000;
 
     pub fn is_auth_id(id: u32) -> bool {
-        id >= ID_BASE && id < crate::grid::ID_BASE
+        (ID_BASE..crate::insight::ID_BASE).contains(&id)
+    }
+
+    /// The id after `id`, kept in the range (the insights' pages have the next one, spec 117 T61).
+    pub fn next_id(id: u32) -> u32 {
+        let n = id.wrapping_add(1);
+        if is_auth_id(n) {
+            n
+        } else {
+            ID_BASE
+        }
     }
 
     /// The header every identity POST carries: no HTML form can send it, so a cross-site form cannot

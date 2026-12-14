@@ -887,6 +887,14 @@ pub fn assemble_bundle(input: &BundleInput) -> Result<BundleOutput, BundleError>
         }
         notes.push("a reCAPTCHA site key is configured: the Content-Security-Policy allows Google's reCAPTCHA scripts and frame (WASM-009 R4)".into());
     }
+    // Spec 117 T61 (plan §10.6): a Viewer shows an insight's published page in a sandboxed frame of this
+    // origin (`insights/<id>/vNNNN/index.html`), so the player may frame its own origin, and only then.
+    if o.insights {
+        if !csp_opts.extra_frame.iter().any(|x| x == "'self'") {
+            csp_opts.extra_frame.push("'self'".into());
+        }
+        notes.push("the application deploys insights: the Content-Security-Policy lets a Viewer frame an insight's page on this site (frame-src 'self'; spec 117)".into());
+    }
     let stylesheet_cfg = input.stylesheet.as_ref().map(|css| {
         let p = b.add_hashed("stylesheet.css", css.clone().into_bytes());
         json!({"url": p, "integrity": b.sri_of(&p)})

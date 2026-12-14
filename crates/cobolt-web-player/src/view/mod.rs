@@ -319,6 +319,8 @@ pub struct UiState {
     pub viewer_docs: BTreeMap<usize, viewer::LoadedDoc>,
     /// The `Source` value already asked for, by control (a document is read once per value).
     pub viewer_src: BTreeMap<usize, String>,
+    /// The verified insight version a Viewer shows in a sandboxed frame, by control (spec 117 T61).
+    pub viewer_insight: BTreeMap<usize, viewer::InsightShow>,
     /// The `LoadBytes` call already shown, by control (the control's `_LoadBytesSeq` when it was drawn): a document the
     /// program supplied is drawn once per call.
     pub viewer_bytes_seq: BTreeMap<usize, String>,

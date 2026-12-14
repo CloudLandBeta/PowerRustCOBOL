@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+//
+// Licensed under the Apache License, Version 2.0.
+// See the LICENSE file in the project root for full license information.
+
+//! Spec 117 T61: **a Viewer of a web form shows a published insight, in a real browser.** The Build's bundle around the
+//! fixture program, with the player built from this tree, a main form that gains three Viewers, and the example's real
+//! insight version deployed beside it as the web package lays it out (`insights/<id>/live.json`, `insights/<id>/vNNNN/`):
+//!
+//! - `insight:sales-performance-2026` resolves `@Live` to version 3, whose files are checked against its manifest; the
+//!   control reports it as the desktop does (`Format`, `InsightVersion`, `Page`, the page count), and the page runs in
+//!   an `<iframe sandbox="allow-scripts">`. The page takes its host from the player, asks for each visual's data
+//!   through it, and shows the answer, here the transport's refusal (the bundle has no Backend). The form's `Page`,
+//!   `InsightMode` and `InsightFormFactor` reach the page; a tab the reader clicks in the page becomes the form's `Page`.
+//! - a version whose `insight.json` changed after it was published is refused, with `LastError`, and no frame is drawn;
+//! - an archived insight is refused, with `LastError`.
+//!
+//! With no Chrome on the machine (`CHROME` names one) the test says it was skipped, and why.
+
+mod support;
+
+use std::path::Path;
+
+use cobolt_insight::fields::Catalog;
+use cobolt_insight::model::{DataSource, Insight, SemanticModel};
+use cobolt_insight::player::PlayerDoc;
+use cobolt_wasm_abi::fixture::standard::MAIN_FORM;
+use cobolt_web_bundle::devserver::{serve, ServeOptions};
+use cobolt_web_bundle::insight::{assemble_insight_bundle, InsightBundleInput};
+use cobolt_web_bundle::{assemble_bundle, BundleOptions, Isolation, PlayerInput};
+use serde_json::{json, Value};
+use support::cdp::{find_chrome, Chrome, Page};
+
+const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+const ID: &str = "sales-performance-2026";
+
+fn read(rel: &str) -> String {
+    std::fs::read_to_string(format!("{ROOT}/{rel}")).unwrap_or_else(|e| panic!("{rel}: {e}"))
+}
+
+/// The example's insight as version 3 of a deployed application: its page's files and its manifest.
+fn version_files() -> Vec<(String, Vec<u8>)> {
+    let sources: Vec<DataSource> = ["LEDGER", "CUSTMAST", "TICKETS", "TARGETS"].iter().map(|n| DataSource::from_toml(&read(&format!("examples/PowerInsights/insights/datasources/{n}.cdsrc"))).unwrap()).collect();
+    let model = SemanticModel::from_toml(&read("examples/PowerInsights/insights/models/sales.csem")).unwrap();
+    let insight = Insight::from_json(&read(&format!("examples/PowerInsights/insights/{ID}/insight.cins"))).unwrap();
+    let doc = PlayerDoc::freeze(&insight, &Catalog::new(&sources, Some(&model)).unwrap()).unwrap();
+    let dir = format!("{ROOT}/assets/web-player");
+    let (js, wasm) = (std::fs::read(format!("{dir}/parts/insight/insight.js")).unwrap(), std::fs::read(format!("{dir}/parts/insight/insight_bg.wasm")).unwrap());
+    let b = assemble_insight_bundle(&InsightBundleInput { doc: &doc, sources: &sources, queries: &insight.queries, version: 3, player: "2.1.0", part_js: &js, part_wasm: &wasm, entropy_len: 0 }).unwrap();
+    b.files.iter().map(|f| (f.path.clone(), f.bytes.clone())).collect()
+}
+
+fn write(dir: &Path, rel: &str, bytes: &[u8]) {
+    let p = dir.join(rel);
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(p, bytes).unwrap();
+}
+
+fn viewer(id: &str, y: i32, source: &str) -> String {
+    format!("  <Control id=\"{id}\" type=\"Viewer\" x=\"8\" y=\"{y}\" w=\"960\" h=\"640\"><Property name=\"ShowToolbar\">false</Property><Property name=\"Source\">{source}</Property></Control>\n")
+}
+
+/// The Viewers' properties, as the player holds them.
+const PROPS: &str = r#"__pr.handle().then(a => {
+  const s = JSON.parse(a.player.snapshot());
+  const inst = Object.values(s).find(i => i.form === 'main-form');
+  if (!inst) return null;
+  // The snapshot names properties in lower case.
+  const pick = (n) => { const c = inst.controls[n] || {}; return { format: c.format || '', version: c.insightversion || '', page: c.page || '', pages: c._pagecount || '', error: c.lasterror || '', loaded: c._loadedsource || '' }; };
+  return JSON.stringify({ live: pick('VWR-LIVE'), tampered: pick('VWR-TAMPERED'), archived: pick('VWR-ARCHIVED'), frames: [...__pr.root().querySelectorAll('iframe[data-pr-insight]')].map(f => ({ src: f.getAttribute('src'), sandbox: f.getAttribute('sandbox') })) });
+})"#;
+
+const HELPERS: &str = r#"
+window.__pr = {
+  app() { return document.getElementById('pr-app'); },
+  root() { const a = this.app(); return a && a.shadowRoot; },
+  handle() { return PowerRustCOBOL.mount(this.app()); },
+  // Write a property of the live Viewer as the program would.
+  set(prop, value) {
+    return this.handle().then(a => {
+      const s = JSON.parse(a.player.snapshot());
+      const inst = Number(Object.entries(s).find(([, i]) => i.form === 'main-form')[0]);
+      return a.player.invoke(inst, 'VWR-LIVE', 'SetProperty', [prop, value]);
+    });
+  },
+};
+true
+"#;
+
+fn props(p: &mut Page) -> Value {
+    p.eval(PROPS).ok().and_then(|v| v.as_str().map(str::to_owned)).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null)
+}
+
+/// Evaluate `expr` in the page's frame until it is truthy.
+fn frame_wait(f: &mut Page, expr: &str, secs: u64, what: &str) -> Value {
+    f.wait_for(expr, secs).unwrap_or_else(|e| panic!("{what}: {e}\nframe console: {:#?}\nexceptions: {:#?}", f.console, f.exceptions))
+}
+
+#[test]
+fn insight_viewer_chrome_a_web_forms_viewer_shows_a_verified_version_in_a_sandboxed_frame() {
+    let Some(exe) = find_chrome() else {
+        println!("SKIPPED: no Chrome was found (set CHROME to a Chrome or Chromium executable to run this test)");
+        return;
+    };
+    let started = std::time::Instant::now();
+    let player_out = support::built_player();
+    let mut input = support::input_with(
+        PlayerInput { plain: Some(support::player_variant(&player_out, "plain")), parts: support::player_parts(&player_out), ..Default::default() },
+        BundleOptions { isolation: Isolation::RequireCorp, insights: true, ..Default::default() },
+    );
+    for f in input.forms.iter_mut().filter(|f| f.name == MAIN_FORM) {
+        let viewers = viewer("VWR-LIVE", 420, &format!("insight:{ID}")) + &viewer("VWR-TAMPERED", 1100, &format!("insight:{ID}@5")) + &viewer("VWR-ARCHIVED", 1780, "insight:gone");
+        f.cfrm = f.cfrm.replace("</Form>", &format!("{viewers}</Form>"));
+    }
+    let out = assemble_bundle(&input).unwrap_or_else(|e| panic!("{e}"));
+    let dir = tempfile::tempdir().unwrap();
+    support::write_bundle(&out, dir.path());
+
+    // As the web package deploys them: the live pointer, version 3, a version 5 whose document changed after it was
+    // published (its manifest still lists the old hash), and an archived insight.
+    let files = version_files();
+    write(dir.path(), &format!("insights/{ID}/live.json"), br#"{"version":3,"archived":false}"#);
+    for (path, bytes) in &files {
+        write(dir.path(), &format!("insights/{ID}/v0003/{path}"), bytes);
+        let bytes = match path.as_str() {
+            "manifest.json" => {
+                let mut m: Value = serde_json::from_slice(bytes).unwrap();
+                m["version"] = json!(5);
+                serde_json::to_vec(&m).unwrap()
+            }
+            "insight.json" => [bytes.as_slice(), b" "].concat(),
+            _ => bytes.clone(),
+        };
+        write(dir.path(), &format!("insights/{ID}/v0005/{path}"), &bytes);
+    }
+    write(dir.path(), "insights/gone/live.json", br#"{"version":1,"archived":true}"#);
+
+    let server = serve(dir.path(), "127.0.0.1:0", ServeOptions { isolation: Isolation::RequireCorp, ..Default::default() }).unwrap();
+    let chrome = Chrome::launch(&exe).unwrap_or_else(|e| panic!("{e}"));
+    let mut page = chrome.new_page().unwrap_or_else(|e| panic!("{e}"));
+    page.resize(1280, 900).unwrap();
+    page.navigate(&format!("{}/index.html", server.url())).unwrap();
+    page.wait_through_navigation("!!window.PowerRustCOBOL && !!document.getElementById('pr-app')", 40).unwrap_or_else(|e| panic!("the page did not load: {e}"));
+    page.eval(HELPERS).unwrap();
+    let settled = "(" .to_owned() + PROPS + ").then(t => { if (!t) return false; const s = JSON.parse(t); return s.live.version === '3' && s.tampered.error !== '' && s.archived.error !== ''; })";
+    if let Err(e) = page.wait_for(&settled, 60) {
+        panic!("the Viewers did not settle: {e}\n{}\nconsole: {:#?}\nexceptions: {:#?}\nlog: {:#?}", props(&mut page), page.console, page.exceptions, page.browser_log);
+    }
+    let s = props(&mut page);
+    // The live version, reported as the desktop reports it, in a sandboxed frame of its own page.
+    assert_eq!((s["live"]["format"].as_str(), s["live"]["page"].as_str(), s["live"]["error"].as_str()), (Some("Insight"), Some("1"), Some("")), "{s}");
+    assert!(s["live"]["pages"].as_str().unwrap().parse::<u32>().unwrap() >= 2, "the example has pages to move between: {s}");
+    assert_eq!(s["frames"], json!([{ "src": format!("insights/{ID}/v0003/index.html"), "sandbox": "allow-scripts" }]), "one frame, the verified version's, sandboxed: {s}");
+    // The frame fills the Viewer's content box (960 x 640, no toolbar, less the Viewer's own padding and border).
+    let fit: Value = page
+        .eval("(() => { const r = __pr.root(); const e = r.querySelector('[data-pr-form=\"main-form\"] [data-name=\"VWR-LIVE\"]'), v = e.getBoundingClientRect(), s = getComputedStyle(e); const f = r.querySelector('iframe[data-pr-insight]').getBoundingClientRect(); const edge = (side) => parseFloat(s['padding' + side]) + parseFloat(s['border' + side + 'Width']); return { cw: v.width - edge('Left') - edge('Right'), ch: v.height - edge('Top') - edge('Bottom'), fw: f.width, fh: f.height }; })()")
+        .unwrap();
+    let close = |a: &str, b: &str| (fit[a].as_f64().unwrap() - fit[b].as_f64().unwrap()).abs() <= 1.0;
+    assert!(close("cw", "fw") && close("ch", "fh") && fit["fw"].as_f64().unwrap() > 900.0, "the frame fills the Viewer's content box: {fit}");
+    // The tampered version and the archived insight: refused, with a reason, and no frame.
+    let tampered = s["tampered"]["error"].as_str().unwrap();
+    assert!(tampered.contains("insight.json does not match its manifest") && tampered.contains("Version 5"), "{tampered}");
+    assert!(s["archived"]["error"].as_str().unwrap().contains("archived"), "{s}");
+    assert_eq!((s["tampered"]["format"].as_str(), s["tampered"]["loaded"].as_str()), (Some(""), Some("")), "nothing of a refused version is shown: {s}");
+
+    // Inside the frame: its own origin is opaque; it took its host, asked for its visuals' data through it, and shows
+    // the answer (the transport's refusal: this bundle has no Backend).
+    let target = {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        loop {
+            let frames = chrome.frames().unwrap();
+            if let Some(f) = frames.iter().find(|f| f["url"].as_str().is_some_and(|u| u.ends_with("/v0003/index.html"))) {
+                break f.clone();
+            }
+            assert!(std::time::Instant::now() < deadline, "the page's frame is not a target: {frames:#?}");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    };
+    let mut frame = chrome.attach(target["webSocketDebuggerUrl"].as_str().unwrap()).unwrap();
+    let refused = frame_wait(
+        &mut frame,
+        "(() => { const m = [...document.querySelectorAll('.pr-insight-message')].map(p => p.textContent); return m.length > 0 && m.every(t => t.includes('backend')) ? m.length : 0; })()",
+        30,
+        "each visual shows its call's refusal",
+    );
+    let inside: Value = serde_json::from_str(
+        frame
+            .eval("JSON.stringify({ origin: self.origin, rules: [...document.styleSheets].reduce((n, s) => n + s.cssRules.length, 0), notice: document.querySelector('.pr-insight-notice').hidden, tabs: [...document.querySelectorAll('.pr-insight-tabs button')].map(b => b.dataset.page), current: document.querySelector('.pr-insight-tabs button[aria-current=\"page\"]')?.dataset.page })")
+            .unwrap()
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(inside["origin"], "null", "{inside}");
+    assert!(inside["rules"].as_u64().unwrap_or(0) > 10 && inside["notice"] == true, "laid out with its stylesheet, no notice: {inside}");
+    let tabs: Vec<String> = inside["tabs"].as_array().unwrap().iter().map(|t| t.as_str().unwrap().to_owned()).collect();
+    assert_eq!(inside["current"].as_str(), Some(tabs[0].as_str()), "{inside}");
+
+    // The form's Page reaches the page; the reader's tab reaches the form's Page.
+    page.eval("__pr.set('Page', '2')").unwrap();
+    frame_wait(&mut frame, &format!("document.querySelector('.pr-insight-tabs button[aria-current=\"page\"]')?.dataset.page === {}", json!(tabs[1])), 10, "the form's Page 2 shows the second page");
+    frame.eval(&format!("document.querySelector('.pr-insight-tabs button[data-page={}]').click(), true", json!(tabs[0]))).unwrap();
+    page.wait_for(&("(".to_owned() + PROPS + ").then(t => JSON.parse(t).live.page === '1')"), 10).unwrap_or_else(|e| panic!("the reader's tab did not become the form's Page: {e}; {}", props(&mut page)));
+    // The mode reaches the page.
+    page.eval("__pr.set('InsightMode', 'ReadOnly')").unwrap();
+    frame_wait(&mut frame, "document.querySelector('[data-mode]')?.dataset.mode === 'readonly'", 10, "InsightMode ReadOnly reaches the page");
+
+    assert!(page.exceptions.is_empty(), "the player threw: {:#?}", page.exceptions);
+    assert!(frame.exceptions.is_empty(), "the page threw: {:#?}", frame.exceptions);
+    drop(frame);
+    drop(page);
+    server.stop();
+    println!(
+        "T61 in Chrome: insight:{ID} resolved to v3 and verified, shown in a sandboxed frame ({} visuals asked through the host and showed its answer); Page both ways and InsightMode reached the page; a changed insight.json was refused (`{tampered}`), an archived insight too; {:.1} s",
+        refused,
+        started.elapsed().as_secs_f64()
+    );
+}
