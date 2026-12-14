@@ -190,6 +190,46 @@ pub fn nginx_static(headers: &[(String, String)], indent: &str) -> String {
     s
 }
 
+/// The name of the empty file whose presence in `insights/<id>/` of the web folder says the insight is archived: its
+/// page answers 410 Gone. A deployment writes it with an archived insight's `live.json`; nginx tests for it on each
+/// request, so archiving or reactivating an insight on a server needs no reload.
+pub const INSIGHT_ARCHIVED_MARK: &str = "ARCHIVED";
+
+/// The nginx locations of a site whose application has Visual Insights (spec 117 §11.3; plan §10 C1, §10.6), to sit in
+/// the server block after [`nginx_static`]. Three locations, each repeating `headers`, since nginx drops the server's
+/// `add_header` lines in a location that has its own:
+/// - **a version's files** (`/insights/<id>/vNNNN/…`): cached for a year (a version never changes), with the page's
+///   own policy as a header plus `frame-ancestors 'self'` in place of the application's, and
+///   `Access-Control-Allow-Origin: *`, because the player shows the page in a sandboxed frame whose origin is opaque,
+///   so the page's module, its WebAssembly and its JSON are cross-origin fetches. They hold no data and no physical
+///   name (A2, A9).
+/// - **`live.json`**, the version the target serves: never cached.
+/// - **`/insights/<id>/`**, the insight's own page: `410 Gone` when the insight is archived
+///   ([`INSIGHT_ARCHIVED_MARK`]), otherwise `insights/<id>/index.html`, revalidated each time.
+///
+/// The application's own pages keep their policy: every location matches under `/insights/` only.
+pub fn nginx_insights(headers: &[(String, String)], indent: &str) -> String {
+    let line = |k: &str, v: &str| format!("{indent}    add_header {k} \"{}\" always;\n", v.replace('"', "\\\""));
+    let all: String = headers.iter().map(|(k, v)| line(k, v)).collect();
+    let version: String = headers
+        .iter()
+        .map(|(k, v)| match k.as_str() {
+            "Content-Security-Policy" | "Content-Security-Policy-Report-Only" => String::new(),
+            _ => line(k, v),
+        })
+        .collect::<String>()
+        + &line("Content-Security-Policy", &format!("{}; frame-ancestors 'self'", crate::insight::page::PAGE_CSP))
+        + &line("Access-Control-Allow-Origin", "*");
+    let id = "[A-Za-z0-9_-]+";
+    let mut s = format!("\n{indent}# Visual Insights (spec 117 §11.3): each version's page, its live pointer, and each insight's own page.\n");
+    s.push_str(&format!("{indent}location ~ \"^/insights/{id}/v[0-9]+/\" {{\n{version}{indent}    add_header Cache-Control \"{IMMUTABLE_CACHE}\";\n{indent}    try_files $uri =404;\n{indent}}}\n"));
+    s.push_str(&format!("{indent}location ~ \"^/insights/{id}/live\\.json$\" {{\n{all}{indent}    add_header Cache-Control \"no-store\" always;\n{indent}    try_files $uri =404;\n{indent}}}\n"));
+    s.push_str(&format!(
+        "{indent}location ~ \"^/insights/({id})/?$\" {{\n{indent}    if (-f $document_root/insights/$1/{INSIGHT_ARCHIVED_MARK}) {{ return 410; }}\n{all}{indent}    add_header Cache-Control \"no-cache\";\n{indent}    try_files /insights/$1/index.html =404;\n{indent}}}\n"
+    ));
+    s
+}
+
 /// The headers of an nginx snippet that [`nginx_static`] wrote with no indent: the inverse of it, so that what a package
 /// puts in the site it installs is what the Build wrote into `hosting/nginx.conf`, not a policy worked out a second time.
 /// Only the lines at the top level count (the `Cache-Control` of the two locations, and their copies, do not).
@@ -250,7 +290,7 @@ pub(crate) fn nginx_rules_hold(text: &str, headers: &[(String, String)]) -> Resu
     }
     let (mut block, mut found): (Option<(String, String)>, usize) = (None, 0);
     for line in text.lines().map(str::trim) {
-        if line.starts_with("location ~*") && !line.starts_with("location ~* \"") {
+        if (line.starts_with("location ~*") && !line.starts_with("location ~* \"")) || (line.starts_with("location ~ ") && !line.starts_with("location ~ \"")) {
             return Err(format!("the expression is not quoted: {line}"));
         }
         if line.starts_with("location ") && line.ends_with('{') {

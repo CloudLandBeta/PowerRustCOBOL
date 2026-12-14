@@ -11,6 +11,8 @@ pub struct Kit<'a> {
     pub project: &'a str,
     /// The Content Security Policy and the other headers every response carries.
     pub headers: &'a [(String, String)],
+    /// The application has Visual Insights: the nginx sites gain their three locations ([`crate::csp::nginx_insights`]).
+    pub insights: bool,
 }
 
 /// The six documentation languages: `(file code, name)`.
@@ -70,7 +72,7 @@ server {{
 
     root /var/www/{n};
     index index.html;
-{assets}
+{assets}{insights}
     # The Backend: the page opens wss://app.example.com/ws ([web] backend_url).
     location /ws {{
         proxy_pass http://127.0.0.1:8443;
@@ -89,7 +91,16 @@ server {{
 }}
 "#,
         assets = crate::csp::nginx_static(k.headers, "    "),
+        insights = insight_locations(k),
     )
+}
+
+fn insight_locations(k: &Kit) -> String {
+    if k.insights {
+        crate::csp::nginx_insights(k.headers, "    ")
+    } else {
+        String::new()
+    }
 }
 
 fn nginx_task(k: &Kit) -> String {
@@ -100,7 +111,7 @@ server {{
     listen 8080;
     root /usr/share/nginx/html;
     index index.html;
-{assets}
+{assets}{insights}
     location = /healthz {{ return 200 "ok"; add_header Content-Type text/plain; }}
     location /ws {{
         proxy_pass http://127.0.0.1:8443;
@@ -118,6 +129,7 @@ server {{
 }}
 "#,
         assets = crate::csp::nginx_static(k.headers, "    "),
+        insights = insight_locations(k),
     )
 }
 
@@ -457,7 +469,7 @@ mod tests {
     use super::*;
 
     fn kit() -> Vec<(String, String)> {
-        files(&Kit { project: "Power Oficina", headers: &headers() })
+        files(&Kit { project: "Power Oficina", headers: &headers(), insights: false })
     }
 
     fn headers() -> Vec<(String, String)> {
@@ -515,6 +527,24 @@ mod tests {
             assert_eq!(crate::csp::nginx_rules_hold(text, &headers()), Ok(2), "{name}:\n{text}");
             assert!(text.contains("location ~* \"\\.[0-9a-f]{8}\\.(js|css|wasm|cfrm|json)$\" {"), "{name}");
             assert!(text.contains("add_header Cache-Control \"public, max-age=31536000, immutable\";"), "{name}: no `always`, an error is not cached for a year");
+        }
+    }
+
+    /// Spec 117 T60: with insights, both nginx files gain the three `/insights/` locations, each with every header;
+    /// a version's files carry the page's own policy and CORS, and nothing else of the site changes.
+    #[test]
+    fn the_nginx_files_serve_the_insights_only_when_there_are_some() {
+        let with = files(&Kit { project: "Power Oficina", headers: &headers(), insights: true });
+        let without = kit();
+        for name in ["nginx/site.conf", "docker/nginx-task.conf"] {
+            let text = &with.iter().find(|(k, _)| k.ends_with(name)).unwrap().1;
+            let plain = &without.iter().find(|(k, _)| k.ends_with(name)).unwrap().1;
+            assert_eq!(crate::csp::nginx_rules_hold(text, &headers()), Ok(5), "{name}:\n{text}");
+            assert!(!plain.contains("/insights/"), "{name}: no insight location without insights");
+            assert_eq!(text.replace(&crate::csp::nginx_insights(&headers(), "    "), ""), *plain, "{name}: the locations are all that is added");
+            for want in ["location ~ \"^/insights/[A-Za-z0-9_-]+/v[0-9]+/\" {", "location ~ \"^/insights/[A-Za-z0-9_-]+/live\\.json$\" {", "add_header Cache-Control \"no-store\" always;", "add_header Access-Control-Allow-Origin \"*\" always;", "frame-ancestors 'self'\" always;", "if (-f $document_root/insights/$1/ARCHIVED) { return 410; }"] {
+                assert!(text.contains(want), "{name} lacks {want}");
+            }
         }
     }
 

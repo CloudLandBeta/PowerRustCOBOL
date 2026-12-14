@@ -21934,6 +21934,12 @@ archived insight is refused with *this insight has been archived*, and any other
 draft, the record, the models and the data sources are never packaged. The package's notes name
 the target and each insight that has no version on it.
 
+The site that the install script writes (and the nginx files in `hosting/deploy/`) serves each
+version's files under `/insights/<id>/vNNNN/`. These files are cached for a year and carry the
+page's own policy, so they can be framed only by the application's own pages. `live.json` is never
+cached. The insight's page at `/insights/<id>/` answers *410 Gone* while the insight is archived.
+The application's own pages keep their policy.
+
 ### 27.8 Caveats
 
 - **Desktop forms only, for now.** On a Web (`.wcfrm`) or Mobile (`.mcfrm`) form, Check refuses

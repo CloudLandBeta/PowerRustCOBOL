@@ -83,6 +83,8 @@ pub struct Install<'a> {
     pub server_name: String,
     /// The address the page opens is `wss://`: TLS ends in nginx, which needs a certificate and a key.
     pub wss: bool,
+    /// The package carries Visual Insights: the site gains their three locations ([`crate::csp::nginx_insights`]).
+    pub insights: bool,
 }
 
 impl Install<'_> {
@@ -165,6 +167,9 @@ impl Install<'_> {
         }
         s.push_str("\n    root \"@WEB_ROOT@\";\n    index index.html;\n");
         s.push_str(&crate::csp::nginx_static(self.headers, "    "));
+        if self.insights {
+            s.push_str(&crate::csp::nginx_insights(self.headers, "    "));
+        }
         if let Some(b) = &self.backend {
             let a = &b.addr;
             s.push_str(&format!(
@@ -251,6 +256,7 @@ mod tests {
             backend: backend.then(|| BackendFacts { exe: if os == TargetOs::Windows { "power-oficina-backend.exe".into() } else { "power-oficina-backend".into() }, addr: "127.0.0.1:8443".into(), port: 8443, required_secrets: vec!["CRM_TOKEN".into(), "COOKIE_KEY".into()], has_kb: true }),
             server_name: "oficina.example.com".into(),
             wss,
+            insights: false,
         }
     }
 

@@ -1,6 +1,27 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.196 — 2026-12-14
+
+**The nginx site serves the insights: each version's files, its live pointer, and each insight's page, or 410 when the insight is archived (spec 117 M8, T60; T56 decided).**
+- **T56, decided (plan §10.6):** the player will show a version's page in a sandboxed frame (`sandbox="allow-scripts"`, an opaque origin) and hand it its host over a `MessageChannel`. Loading the page into the player's own document was rejected: it would let the page read the player's storage and token.
+  - Measured in headless Chrome 156 with the real insight part: the page cannot reach the player; it starts in 5–8 ms, gets its host in 9–11 ms, and a call takes 0.04 ms.
+  - Measured again behind nginx under COEP `require-corp` and `credentialless`.
+  - Firefox and Safari were not measured.
+- **`csp::nginx_insights`:** three locations under `/insights/`, each repeating the site's headers.
+  - A version's files (`/insights/<id>/vNNNN/`) are cached for a year and carry `Access-Control-Allow-Origin: *`, because the sandboxed frame fetches them cross-origin. In place of the application's policy they carry the page's own (`insight::page::PAGE_CSP`) with `frame-ancestors 'self'`.
+  - `live.json` is never cached.
+  - `/insights/<id>/` serves the insight's page, revalidated, or answers `410 Gone` while `insights/<id>/ARCHIVED` exists. The deployment writes that empty file for an archived insight. Archiving on a server will need no nginx reload.
+- **Where:** the install script's site gets the locations when the package carries insights (`Install::insights`). So does the deployment kit's `nginx/site.conf` and `docker/nginx-task.conf` when the project lists insights (`BundleOptions::insights`, `Kit::insights`). The application's own locations and policy are unchanged. A project with no insights gets the same files as before.
+- **`csp::nginx_rules_hold`** (test helper) now also requires a `location ~` expression to be quoted.
+- **Not yet:** the player's `frame-src 'self'` and the page's handshake (T61), the insight's page itself (T62), and the operator commands (T64, waiting on P12).
+- **Tests:**
+  - `cobolt-web-bundle` `insight_nginx`: the generated site, run by a real nginx on a loopback port, answers a version's file, a missing version, `live.json`, the insight's page with and without its slash, an archived insight (410, with the headers), and the application's page with its policy. With no nginx it says it was skipped.
+  - `deploy` `the_nginx_files_serve_the_insights_only_when_there_are_some`.
+  - `insight_deploy`: the archived insight's mark.
+- **Docs:** Developer's Guide §27.7, what the site serves.
+
+
 ## 2.1.195 — 2026-12-14
 
 **A Web package carries the insights' published versions, and the installed Backend serves only what it carries (spec 117 M8, T59; the rest of T58).**

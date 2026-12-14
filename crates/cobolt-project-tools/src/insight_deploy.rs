@@ -13,6 +13,7 @@
 //! insights/<id>/target.toml        what this deployment serves (cobolt_insight::target), hashed
 //! web/insights/<id>/vNNNN/…        each version's bundle/, the page the browser loads
 //! web/insights/<id>/live.json      { "version": N, "archived": false }, the version the target serves
+//! web/insights/<id>/ARCHIVED       an empty file, only when the insight is archived: nginx answers 410 for its page
 //! ```
 //!
 //! The package is for **Production** when an insight has a version there, otherwise for **Test** when one has a version
@@ -132,6 +133,10 @@ pub fn deployment(project_dir: &Path, listed: &[String]) -> Result<Deployment, S
         let live = serde_json::json!({ "version": deployed.live, "archived": deployed.archived });
         files.push((format!("insights/{id}/{TARGET_FILE}"), Content::Made(deployed.to_toml().into_bytes())));
         files.push((format!("web/insights/{id}/live.json"), Content::Made(format!("{live}\n").into_bytes())));
+        if deployed.archived {
+            // nginx answers 410 for the insight's page while this file is there (T60).
+            files.push((format!("web/insights/{id}/{}", cobolt_web_bundle::csp::INSIGHT_ARCHIVED_MARK), Content::Made(Vec::new())));
+        }
         insights.push(id);
     }
     Ok(Deployment { target, files, notes, insights })

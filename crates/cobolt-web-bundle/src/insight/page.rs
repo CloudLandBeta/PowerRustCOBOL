@@ -13,6 +13,10 @@
 use crate::hostpage::{BANNER_CSS, BANNER_HTML, BANNER_JS};
 
 /// `index.html`: the doctype, the banner, then the page.
+/// The page's Content Security Policy, as its `<meta>` says it. A server that serves a version's files sends it as a
+/// header too, with `frame-ancestors 'self'`, which a `<meta>` cannot carry ([`crate::csp::nginx_insights`]).
+pub const PAGE_CSP: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'";
+
 pub fn index_html() -> String {
     let body = r###"<!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- A Visual Insights bundle's page (spec 117 §5.1). -->
@@ -20,7 +24,7 @@ pub fn index_html() -> String {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="{{CSP}}">
 <title>{{TITLE}}</title>
 <link rel="stylesheet" href="insight.css" integrity="{{CSS_SRI}}">
 <script type="module" src="index.js" integrity="{{JS_SRI}}"></script>
@@ -37,7 +41,7 @@ pub fn index_html() -> String {
 </body>
 </html>
 "###;
-    format!("<!DOCTYPE html>\n{BANNER_HTML}{body}")
+    format!("<!DOCTYPE html>\n{BANNER_HTML}{}", body.replace("{{CSP}}", PAGE_CSP))
 }
 
 /// `insight.css`.

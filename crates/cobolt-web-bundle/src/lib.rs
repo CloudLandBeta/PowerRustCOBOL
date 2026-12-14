@@ -284,6 +284,9 @@ pub struct BundleOptions {
     pub theme: Option<String>,
     /// The browsers the stylesheets are checked against (WASM-007 R10).
     pub browsers: cobolt_forms::stylesheet_lint::Browsers,
+    /// The project lists Visual Insights (spec 117 M8): the deployment kit's nginx sites serve them
+    /// ([`csp::nginx_insights`]).
+    pub insights: bool,
 }
 
 /// The stand-in face the desktop's painter letters "Arial" in (egui's built-in proportional font), shipped with
@@ -332,6 +335,7 @@ impl Default for BundleOptions {
             backdrop: None,
             theme: None,
             browsers: cobolt_forms::stylesheet_lint::Browsers::default(),
+            insights: false,
         }
     }
 }
@@ -1094,7 +1098,7 @@ pub fn assemble_bundle(input: &BundleInput) -> Result<BundleOutput, BundleError>
         b.add(path, content.into_bytes());
     }
     // the deployment kit: nginx, Docker, ECR, Fargate, API Gateway and the six READMEs
-    for (path, content) in deploy::files(&deploy::Kit { project: &input.project, headers: &headers }) {
+    for (path, content) in deploy::files(&deploy::Kit { project: &input.project, headers: &headers, insights: o.insights }) {
         b.add(path, content.into_bytes());
     }
 

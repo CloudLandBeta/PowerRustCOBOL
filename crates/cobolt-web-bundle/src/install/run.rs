@@ -471,6 +471,7 @@ mod tests {
             backend: backend.then(|| BackendFacts { exe: "app-backend".into(), addr: "127.0.0.1:50529".into(), port: 50529, required_secrets: vec!["DB_PASS".into(), "API_KEY".into()], has_kb: false }),
             server_name: if backend { String::new() } else { "_".into() },
             wss,
+            insights: false,
         };
         i.script()
     }

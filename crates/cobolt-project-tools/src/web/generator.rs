@@ -1181,6 +1181,8 @@ impl WebBuildBackend for GeneratorBackend {
             },
             theme: sheets.theme.take(),
             browsers: browsers_of(&req.web.browsers),
+            // Spec 117 T60: the deployment kit's nginx sites serve the insights the project lists.
+            insights: cobolt_compiler::project_manifest_view(&req.manifest).is_ok_and(|v| !v.insights.is_empty()),
             recaptcha_site_key: identity.site_key.unwrap_or_default(),
             sign_in_form: req.web.sign_in_form.clone(),
             known_secrets,

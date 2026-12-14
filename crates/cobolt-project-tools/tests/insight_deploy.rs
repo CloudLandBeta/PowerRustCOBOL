@@ -113,10 +113,12 @@ fn deploy_carries_every_published_version_and_what_the_target_serves() {
         "web/insights/sales/v0002/insight.json",
         "web/insights/sales/live.json",
         "insights/old/target.toml",
+        "web/insights/old/ARCHIVED",
         "web/insights/pilot/live.json",
     ] {
         assert!(n.contains(&want), "{want} is deployed: {n:#?}");
     }
+    assert!(!n.iter().any(|f| f.ends_with("/ARCHIVED") && !f.starts_with("web/insights/old/")), "only the archived insight is marked (T60): {n:#?}");
     for (name, _) in &dep.files {
         assert!(!name.ends_with("state.toml") && name != "insights/sales/insight.cins" && !name.contains("/gone/") && !name.contains("/fresh/"), "{name} is not deployed");
         assert!(!name.starts_with("insights/datasources") && !name.starts_with("insights/models"), "{name}");

@@ -874,6 +874,8 @@ fn write_package(checked: &Checked, page: &Page, made: &Made, os: TargetOs, syst
         // Spec 119: the installer asks the server's name or IP address; a site with no Backend answers to any name.
         server_name: if production.is_some() { String::new() } else { "_".into() },
         wss: production.is_some_and(|p| p.uses_wss),
+        // Spec 117 T60: the site serves the insights the zip carries.
+        insights: !checked.insights.insights.is_empty(),
     };
     // Each file of the package: its name, its bytes' place in the stage, and whether it is run.
     let mut files: Vec<(String, PathBuf, bool)> = vec![(format!("{stem}.zip"), zip_path, false)];
