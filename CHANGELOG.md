@@ -1,6 +1,17 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.188 — 2026-12-14
+
+**The Studio's Preview cross-filters as the published page does (spec 117 T55; divergence 57; operator, 2026-12-14: "Yes, do it").**
+- **Why:** Preview drew with the player's own part but ignored a reader's gestures, so the page could not be tried as its readers use it, and A10's check (the same brushing in the Studio and in a form's Viewer) could not be made.
+- **Preview now:** a click on a value selects it (Shift adds), a drag across a line or area chart brushes a period, and a filter bar above the page shows a chip per selection with its × to clear it. Each visual the part asks again is answered through the Studio's relay to the development Backend, as the canvas's other calls are, with the filters in the call (field names and values, never SQL). The part's status ("4 visuals updated") shows in the stage's bar.
+- **The session:** kept while the document and the page stay (a form factor or a rail changed keeps the brush); another page, another document or Design starts with none. Design keeps its own clicks: they select a visual to format.
+- **Texts:** the filter bar's name and a chip's clear button in six languages (`filters`, `clear_chip`; `canvas_doc` answers `filtersLabel`, `clearChip`).
+- **Docs:** Developer's Guide §27.3 (Preview).
+- **Checked:** the Studio's tests (new `the_canvas_names_preview_s_filter_bar_in_every_language`). The two canvas tests that fail on the working tree's example edits pass on the committed files. Live in the built Studio with a running Backend, on the example's insight: a real click on March → the chip *Month = Mar*, "4 visuals updated", the donut March's 11.7K; its × cleared it; a drag March–June → *Month = Mar–Jun*, the band shaded, the donut 51.5K (11,700 + 12,375 + 13,250 + 14,125); the brush kept through Tablet and back; another page and Design without chips; Design's click still selects a visual; no console error. The same gestures in a running form's Viewer (2.1.187) gave the same chips and the same "4 visuals updated": A10's side-by-side check.
+
+
 ## 2.1.187 — 2026-12-14
 
 **A drag over a chart no longer selects its text (spec 117 T44, found in the hand checks).**

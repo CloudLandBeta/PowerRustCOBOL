@@ -21,6 +21,9 @@ const MIN_STAGE = 360;
 const state = {
   lang: 'en', id: '', opened: null, catalog: null, query: '', draft: null, table: '', samples: {}, undo: 0, redo: 0,
   page: '', ff: 'desktop', canvas: null, drawing: 0, selected: '', left: 'visuals', inspector: 'format', preview: false, unanswered: false,
+  // Preview's reader (T55): each visual's last answer (to redraw its highlight, to brush it), the filter bar's chips, the
+  // document and page the part's session belongs to, and a brush being dragged.
+  answers: new Map(), chips: [], openedDoc: '', openedPage: '', holder: null, brushing: null, suppressClick: false,
   panes: loadPanes(),
 };
 const app = () => document.getElementById('app');
@@ -101,8 +104,11 @@ async function ask(root, generation, r) {
     const out = await call('api/call', { id: state.id, frame: r.frame });
     if (generation !== state.drawing) return; // the canvas was drawn again meanwhile
     const answer = JSON.parse(part.answer(out.returning));
-    if (answer.status === '90') return message(root, r.visual, answer.message || 'The data could not be read.');
-    if (answer.status === '20') return message(root, r.visual, answer.message || '—');
+    if (answer.status === '90' || answer.status === '20') {
+      state.answers.delete(r.visual);
+      return message(root, r.visual, answer.message || (answer.status === '90' ? 'The data could not be read.' : '—'));
+    }
+    state.answers.set(r.visual, answer);
     drawCard(root, r.visual, answer);
   } catch (e) {
     // No answer (the Backend is not up, or failed to start): the canvas asks again when the window is back in front.
@@ -122,22 +128,39 @@ async function drawCanvas() {
       await mod.default({ module_or_path: new URL('part/insight_bg.wasm', location.href) });
       part = mod;
     }
-    part.open(state.canvas.doc);
+    const pages = state.canvas.pages;
+    if (!pages.some((p) => p.id === state.page)) state.page = pages.length ? pages[0].id : '';
+    // The part's session holds what a reader selected (T55). Preview keeps it while the document and the page stay, so a
+    // form factor or a rail changed does not lose it; Design, another page or another document starts with none.
+    if (!state.preview || state.canvas.doc !== state.openedDoc || state.page !== state.openedPage) {
+      part.open(state.canvas.doc);
+      state.chips = [];
+    }
+    state.openedDoc = state.preview ? state.canvas.doc : '';
+    state.openedPage = state.page;
   } catch (e) {
     host.textContent = String((e && e.message) || e);
     return;
   }
   if (generation !== state.drawing) return;
-  const pages = state.canvas.pages;
-  if (!pages.some((p) => p.id === state.page)) state.page = pages.length ? pages[0].id : '';
-  paintPages(pages);
+  state.answers.clear();
+  paintPages(state.canvas.pages);
   paintFormFactor(null);
   const root = document.createElement('div');
   root.className = 'pr-insight';
   root.dataset.ff = state.ff;
+  if (state.preview) {
+    // The filter bar of the published page: a chip per selection or slicer, each with its ×.
+    const bar = document.createElement('div');
+    bar.className = 'pr-insight-filters';
+    bar.setAttribute('aria-label', state.canvas.filtersLabel || 'Filters');
+    root.append(bar);
+  }
   const holder = document.createElement('div');
   root.append(holder);
   host.replaceChildren(root);
+  state.holder = holder;
+  paintChips();
   if (state.canvas.empty.includes(state.page)) {
     const p = document.createElement('p');
     p.className = 'muted empty-page';
@@ -163,6 +186,79 @@ async function drawCanvas() {
   }
   await Promise.all(partCall('requests', { page: state.page, version: 'draft' }).map((r) => ask(holder, generation, r)));
 }
+
+// ── Preview's reader (T55): the published page's gestures, on the same part ──────────────────────────────────
+// A click on a value selects it (Shift adds), a drag across a line or area chart brushes a period, a chip's × clears
+// what it shows; each visual the part asks again is answered through the Backend as the canvas's other calls are,
+// with the filters in the call (never SQL). Design keeps its own clicks: they select a visual to format.
+
+function paintChips() {
+  const bar = app().querySelector('.canvas .pr-insight-filters');
+  if (!bar) return;
+  bar.replaceChildren(...state.chips.map((chip) => {
+    const el = document.createElement('span');
+    el.className = 'pr-insight-chip';
+    el.title = chip.tip || '';
+    el.append(chip.text);
+    const clear = document.createElement('button');
+    clear.type = 'button';
+    clear.textContent = '×';
+    clear.dataset.clear = chip.kind === 'selection' ? 'selection' : chip.field;
+    clear.setAttribute('aria-label', (state.canvas.clearChip || 'Clear {}').replace('{}', chip.text));
+    el.append(clear);
+    return el;
+  }));
+}
+
+function gesture(kind, arg) {
+  if (!part || !state.holder) return;
+  let out;
+  try {
+    out = partCall(kind, Object.assign({ page: state.page, version: 'draft' }, arg));
+  } catch (e) {
+    status(String((e && e.message) || e), true);
+    return;
+  }
+  state.chips = out.chips || [];
+  paintChips();
+  status(out.toast || '');
+  const asked = new Set(out.requests.map((r) => r.visual));
+  // The others keep their data; their highlight may have changed.
+  for (const [visual, answer] of state.answers) if (!asked.has(visual)) drawCard(state.holder, visual, answer);
+  const generation = state.drawing;
+  out.requests.forEach((r) => ask(state.holder, generation, r));
+}
+
+function previewClick(ev, card) {
+  if (state.suppressClick) {
+    state.suppressClick = false;
+    return;
+  }
+  const mark = ev.target.closest('.pr-insight-body [data-key]');
+  if (mark) gesture('select', { visual: card.dataset.visual, value: mark.dataset.key, add: ev.shiftKey });
+}
+
+document.addEventListener('pointerdown', (ev) => {
+  if (!state.preview || ev.button !== 0) return;
+  const card = ev.target.closest && ev.target.closest('.canvas .pr-insight-card[data-kind="line"], .canvas .pr-insight-card[data-kind="area"]');
+  if (card) state.brushing = { visual: card.dataset.visual, x: ev.clientX };
+});
+document.addEventListener('pointerup', (ev) => {
+  const b = state.brushing;
+  state.brushing = null;
+  if (!b || !state.preview || Math.abs(ev.clientX - b.x) < 8) return;
+  const card = cardOf(app(), b.visual);
+  const answer = state.answers.get(b.visual);
+  if (!card || !answer) return;
+  const marks = [...card.querySelectorAll('.pr-insight-body circle[data-key]')].map((m) => {
+    const r = m.getBoundingClientRect();
+    return { key: m.dataset.key, x: r.left + r.width / 2 };
+  });
+  if (marks.length === 0) return;
+  const nearest = (x) => marks.reduce((best, m) => (Math.abs(m.x - x) < Math.abs(best.x - x) ? m : best)).key;
+  state.suppressClick = true; // the click that ends the drag is not a selection
+  gesture('brush', { visual: b.visual, from: nearest(b.x), to: nearest(ev.clientX), answer });
+});
 
 // The page tabs of the stage's context bar (T45); the + after them is not in this version yet.
 function paintPages(pages) {
@@ -444,8 +540,10 @@ async function act(path, body) {
 }
 
 document.addEventListener('click', (ev) => {
+  const chipX = ev.target.closest('.canvas .pr-insight-chip button[data-clear]');
+  if (chipX && state.preview) return gesture('clear', { what: chipX.dataset.clear });
   const card = ev.target.closest('.canvas .pr-insight-card');
-  if (card && state.preview) return; // Preview: the page as its users see it, nothing to select
+  if (card && state.preview) return previewClick(ev, card); // Preview: the page as its readers use it (T55)
   if (card) {
     // Selecting a visual: the Format pane edits it (T36).
     select(card.dataset.visual);

@@ -97,6 +97,10 @@ pub struct Texts {
     pub code_tab: &'static str,
     pub ask_hint: &'static str,
     pub toolbar: &'static str,
+    /// Preview's filter bar: the chips of what a reader selected (T55).
+    pub filters: &'static str,
+    /// A chip's clear button: `{}` is the chip's text.
+    pub clear_chip: &'static str,
     pub add_page: &'static str,
     pub slicers: &'static str,
     pub drag_onto: &'static str,
@@ -184,7 +188,7 @@ impl Texts {
         }
     }
 
-    pub fn all(&self) -> [&'static str; 137] {
+    pub fn all(&self) -> [&'static str; 139] {
         [
             self.title,
             self.data,
@@ -271,6 +275,8 @@ impl Texts {
             self.code_tab,
             self.ask_hint,
             self.toolbar,
+            self.filters,
+            self.clear_chip,
             self.add_page,
             self.slicers,
             self.drag_onto,
@@ -416,6 +422,8 @@ static EN: Texts = Texts {
     code_tab: "Code",
     ask_hint: "Ask for a visual, a dashboard or a printable report",
     toolbar: "Tools",
+    filters: "Filters",
+    clear_chip: "Clear {}",
     add_page: "Add a page",
     slicers: "Slicers",
     drag_onto: "Drag onto the canvas",
@@ -557,6 +565,8 @@ static ES: Texts = Texts {
     code_tab: "Código",
     ask_hint: "Pida un visual, un panel o un informe imprimible",
     toolbar: "Herramientas",
+    filters: "Filtros",
+    clear_chip: "Quitar {}",
     add_page: "Añadir una página",
     slicers: "Segmentaciones",
     drag_onto: "Arrastre al lienzo",
@@ -698,6 +708,8 @@ static PT: Texts = Texts {
     code_tab: "Código",
     ask_hint: "Peça um visual, um painel ou um relatório para imprimir",
     toolbar: "Ferramentas",
+    filters: "Filtros",
+    clear_chip: "Remover {}",
     add_page: "Adicionar uma página",
     slicers: "Segmentações",
     drag_onto: "Arraste para a tela",
@@ -839,6 +851,8 @@ static JA: Texts = Texts {
     code_tab: "コード",
     ask_hint: "ビジュアル、ダッシュボード、印刷用レポートを依頼してください",
     toolbar: "ツール",
+    filters: "フィルター",
+    clear_chip: "{} を解除",
     add_page: "ページを追加",
     slicers: "スライサー",
     drag_onto: "キャンバスにドラッグ",
@@ -980,6 +994,8 @@ static ZH: Texts = Texts {
     code_tab: "代码",
     ask_hint: "请求一个可视化对象、仪表板或可打印报表",
     toolbar: "工具",
+    filters: "筛选器",
+    clear_chip: "清除 {}",
     add_page: "添加页面",
     slicers: "切片器",
     drag_onto: "拖到画布上",
@@ -1121,6 +1137,8 @@ static FR: Texts = Texts {
     code_tab: "Code",
     ask_hint: "Demandez un visuel, un tableau de bord ou un rapport imprimable",
     toolbar: "Outils",
+    filters: "Filtres",
+    clear_chip: "Retirer {}",
     add_page: "Ajouter une page",
     slicers: "Segments",
     drag_onto: "Faites glisser sur le canevas",

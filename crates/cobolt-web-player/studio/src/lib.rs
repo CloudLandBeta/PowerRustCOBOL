@@ -222,6 +222,9 @@ pub fn canvas_doc(arg: &str) -> Result<String, String> {
         "phone": t.cap_grid.replacen("{}", t.ff_phone, 1),
     });
     out["queryPick"] = json!(t.query_pick);
+    // Preview's filter bar (T55): what a reader selected, as the published page shows it.
+    out["filtersLabel"] = json!(t.filters);
+    out["clearChip"] = json!(t.clear_chip);
     Ok(out.to_string())
 }
 

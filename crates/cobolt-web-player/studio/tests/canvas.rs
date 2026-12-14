@@ -193,3 +193,20 @@ fn the_canvas_document_keeps_the_page_when_a_query_does_not_check() {
     assert!(broken["v-line"].as_str().unwrap().starts_with("The dataset “LEDGER-PG” does not check: nps is not a column of ledger"), "{broken:?}");
     PlayerDoc::from_json(canvas["doc"].as_str().unwrap()).expect("still opens");
 }
+
+/// T55: Preview's filter bar is named, and each chip's × says what it clears, in the Studio's language.
+#[test]
+fn the_canvas_names_preview_s_filter_bar_in_every_language() {
+    let insight: Value = serde_json::from_str(&read("insights/sales-performance-2026/insight.cins")).unwrap();
+    let mut seen = std::collections::BTreeSet::new();
+    for lang in ["en", "es", "pt", "ja", "zh", "fr"] {
+        let canvas: Value = serde_json::from_str(&canvas_doc(&request(lang, &insight, None).to_string()).unwrap()).unwrap();
+        let (bar, clear) = (canvas["filtersLabel"].as_str().unwrap(), canvas["clearChip"].as_str().unwrap());
+        assert!(!bar.is_empty(), "{lang}");
+        assert_eq!(clear.matches("{}").count(), 1, "{lang}: the chip's text goes in once: {clear}");
+        seen.insert(clear.to_string());
+    }
+    assert_eq!(seen.len(), 6, "each language its own: {seen:?}");
+    let en: Value = serde_json::from_str(&canvas_doc(&request("en", &insight, None).to_string()).unwrap()).unwrap();
+    assert_eq!((en["filtersLabel"].as_str(), en["clearChip"].as_str()), (Some("Filters"), Some("Clear {}")));
+}
