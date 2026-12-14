@@ -104,7 +104,9 @@ body { margin: 0; }
 }
 .pr-insight-title { font-size: 13px; font-weight: 600; margin: 0; padding: 10px 12px 0; }
 .pr-insight-body { flex: 1; min-height: 0; padding: 6px 8px 8px; position: relative; overflow: auto; }
-.pr-insight-body > svg { display: block; }
+/* A chart is a picture: a drag over it brushes or does nothing, never selects its text (a table's
+   text stays selectable, to copy). */
+.pr-insight-body > svg { display: block; -webkit-user-select: none; user-select: none; }
 .pr-insight-message { color: var(--pr-iv-muted); font-size: 12px; padding: 8px 4px; margin: 0; }
 .pr-insight-busy::after {
   content: ""; position: absolute; inset: 0; background: var(--pr-iv-card); opacity: 0.4; pointer-events: none;

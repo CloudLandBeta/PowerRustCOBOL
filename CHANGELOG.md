@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.187 — 2026-12-14
+
+**A drag over a chart no longer selects its text (spec 117 T44, found in the hand checks).**
+- **Found:** with `InsightMode = ReadOnly`, a drag across the line chart selected nothing, as it should, but the browser text-selected the whole chart and left it highlighted. In Interactive the same selection happened under the brush, hidden by its redraw.
+- **Fixed:** a chart's picture (`.pr-insight-body > svg`) is not text-selectable, in every mode; a table's text stays selectable, to copy (`cobolt-web-bundle` `insight/page.rs`, the published page's stylesheet, which the Studio's canvas also uses).
+- **T44's checks by hand,** in a running form's Viewer (the desktop web view, 2.1.186 build): a real click on a point (`onInsightVisualClick`, the chip, 4 visuals requeried), brushing March–June, ReadOnly (nothing selected; the program's filter applies; the chip's × disabled), Kiosk (no toolbar; the next page after 30 s). Not checkable: A10's Studio half, since the Studio's Preview does not cross-filter (spec divergence 57, for the operator).
+- **Checked:** `cobolt-web-bundle` (all pass). Live in the built Studio, whose canvas loads this stylesheet: a chart's SVG computes `user-select: none`, a table cell `auto`.
+
+
 ## 2.1.186 — 2026-12-14
 
 **A KPI's change is colored by the measure's *Better when*: a cost under budget is good news (spec 117; operator, 2026-12-14).**
