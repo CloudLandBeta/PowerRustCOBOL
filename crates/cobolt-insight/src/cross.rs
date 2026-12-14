@@ -29,7 +29,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::fields::{FieldKind, Named, QueryField, Slot};
+use crate::fields::{added_up, Named, QueryField, Slot};
 use crate::model::{ColumnType, Sort, Visual};
 use crate::sql::{self, ColumnRef, Literal, OrderKey, Predicate, Sent, SentItem};
 
@@ -275,12 +275,12 @@ fn bound<'f, F: Named>(visual: &Visual, fields: &'f [F]) -> Result<(Vec<&'f F>, 
             let names: Vec<&str> = fields.iter().map(|f| f.name()).collect();
             return plan_error(format!("\"{name}\" is not a field of its query (fields: {}).", names.join(", ")));
         };
-        match (slot.wants_measure(), f.kind()) {
-            (false, _) => dims.push(f),
-            (true, FieldKind::Measure(_)) => measures.push((slot, f)),
-            (true, FieldKind::Dimension) => {
-                return plan_error(format!("{} is a dimension. Choose a measure for {}.", f.label(), slot.key()));
-            }
+        if !slot.wants_measure() {
+            dims.push(f);
+        } else if added_up(f.kind(), visual.agg.get(slot.key()).copied()).is_some() {
+            measures.push((slot, f));
+        } else {
+            return plan_error(format!("{} is a dimension. Choose a measure for {}, or count it.", f.label(), slot.key()));
         }
     }
     Ok((dims, measures))
@@ -300,8 +300,7 @@ pub fn plan(visual: &Visual, query: &sql::Query, fields: &[QueryField], filters:
 
     let mut items: Vec<SentItem> = dims.iter().map(|f| SentItem::Column { column: column(f), name: renamed(f) }).collect();
     for (slot, f) in &measures {
-        let FieldKind::Measure(own) = f.kind else { unreachable!("measures hold measures") };
-        let agg = visual.agg.get(slot.key()).copied().unwrap_or(own);
+        let agg = added_up(f.kind, visual.agg.get(slot.key()).copied()).expect("bound keeps what a slot can add up");
         items.push(SentItem::Aggregate { agg: agg.into(), arg: Some(column(f)), name: f.name.clone() });
     }
 

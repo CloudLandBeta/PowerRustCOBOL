@@ -91,12 +91,16 @@ pub fn validate(insight: &Insight, catalog: &Catalog) -> Vec<Issue> {
                             format!("\"{name}\" is not a field of its query (fields: {}).", names.join(", ")),
                         ));
                     }
-                    // A measure slot is added up (§7.4), so it takes a measure (A16: its picker offers only those).
-                    Some(f) if slot.wants_measure() && !f.is_measure() => {
+                    // A measure slot is added up (§7.4), so it takes a measure, or a dimension it counts (T54).
+                    Some(f) if slot.wants_measure() && crate::fields::added_up(f.kind, visual.agg.get(slot.key()).copied()).is_none() => {
                         let measures: Vec<&str> = available.iter().filter(|f| f.is_measure()).map(|f| f.name.as_str()).collect();
                         out.push(issue(
                             format!("{at}.{}", slot.key()),
-                            format!("\"{name}\" is a dimension; this slot is added up, so it takes a measure (measures: {}).", measures.join(", ")),
+                            format!(
+                                "\"{name}\" is a dimension; this slot is added up, so it takes a measure (measures: {}), or counts the dimension (\"agg\": {{\"{}\": \"count\"}}).",
+                                measures.join(", "),
+                                slot.key()
+                            ),
                         ));
                     }
                     Some(_) => {}

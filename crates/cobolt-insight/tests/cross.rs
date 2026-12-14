@@ -280,3 +280,41 @@ fn cross_a_visuals_chosen_aggregation_is_sent_and_accepted_for_that_visual_only(
     tidy_aggregations(&mut donut, &fields);
     assert!(donut.agg.is_empty());
 }
+
+/// T54: a dimension in a value slot is counted, and only counted. The plan sends COUNT, the
+/// service runs it for the visual that counts it, and refuses it for any other.
+#[test]
+fn cross_a_dimension_in_a_value_slot_is_counted_for_that_visual_only() {
+    use cobolt_insight::fields::{set_aggregation, Slot};
+    use cobolt_insight::model::semantic::Aggregation;
+    use cobolt_insight::service::chosen;
+    use cobolt_insight::validate::validate;
+    let w = world();
+    let cat = Catalog::new(&w.sources, Some(&w.model)).unwrap();
+    let mut ins = w.insight.clone();
+    let donut = ins.pages[0].visuals[5].clone();
+    let q = ins.queries.iter().find(|q| q.id == donut.query).unwrap().clone();
+    let frozen = q.parsed().unwrap();
+    let fields = query_fields(&q, &cat).unwrap();
+
+    // Not counted, a dimension cannot be added up.
+    let mut counted = donut.clone();
+    counted.measure = Some("month".into());
+    assert!(plan(&counted, &frozen, &fields, &Filters::default()).unwrap_err().message.contains("is a dimension"));
+    // Counted, the slot holds it; only *count* is kept for a dimension.
+    set_aggregation(&mut counted, Slot::Measure, Aggregation::Avg, &fields);
+    assert!(counted.agg.is_empty(), "a dimension is not averaged");
+    set_aggregation(&mut counted, Slot::Measure, Aggregation::Count, &fields);
+    assert_eq!(Slot::Measure.aggregation(&counted, &fields), Some(Aggregation::Count));
+    let sent = plan(&counted, &frozen, &fields, &Filters::default()).unwrap().sent;
+    assert!(sent.to_string().starts_with("SELECT l.channel, COUNT(l.month) AS month"), "{sent}");
+    assert!(matches!(run(&sent, &frozen, &cat, &chosen(&counted), &north_east(), 0).unwrap(), Outcome::Run { .. }));
+    assert_eq!(run(&sent, &frozen, &cat, &[], &north_east(), 0).unwrap_err().message, "month is a dimension; the model adds up measures only.");
+
+    // The insight validates with it, and names the fix without it.
+    ins.pages[0].visuals[5] = counted.clone();
+    assert!(validate(&ins, &cat).iter().all(|i| !i.to_string().contains("visuals[5]")), "{:?}", validate(&ins, &cat));
+    counted.agg.clear();
+    ins.pages[0].visuals[5] = counted;
+    assert!(validate(&ins, &cat).iter().any(|i| i.to_string().contains("counts the dimension")));
+}

@@ -158,7 +158,7 @@ fn fields_moving_a_visual_keeps_what_still_exists() {
     let mut ins = Insight::from_json(SAMPLE).unwrap();
     let id = default_query(&mut ins, cat.source_of("tickets").unwrap());
     let tickets = query_fields(ins.queries.last().unwrap(), &cat).unwrap();
-    let mut visual = |p: usize, v: usize| ins.pages[p].visuals[v].clone();
+    let visual = |p: usize, v: usize| ins.pages[p].visuals[v].clone();
 
     // The line: month stays, revenue goes, csat takes its place.
     let mut line = visual(0, 4);
@@ -230,7 +230,7 @@ fn fields_validation_names_each_problem_by_its_path() {
     let issues: Vec<String> = validate(&bad, &cat).iter().map(ToString::to_string).collect();
     assert_eq!(
         issues,
-        ["pages[1].visuals[0].measure: \"month\" is a dimension; this slot is added up, so it takes a measure (measures: revenue, cost, margin, orders, target, csat)."]
+        ["pages[1].visuals[0].measure: \"month\" is a dimension; this slot is added up, so it takes a measure (measures: revenue, cost, margin, orders, target, csat), or counts the dimension (\"agg\": {\"measure\": \"count\"})."]
     );
 
     // A query on a table the project does not have, and a source that is not its FROM table.

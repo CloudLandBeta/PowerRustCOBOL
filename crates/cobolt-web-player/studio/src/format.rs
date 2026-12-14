@@ -10,7 +10,8 @@
 //! visual as T11's `rebind` does: a slot whose field the new dataset has is kept, an empty required slot is filled, the
 //! rest is said). Then the **field wells** (T53), one per slot the visual's kind draws, each holding its field as a chip
 //! (a measure's with its aggregation), and the dataset's fields by dimension and measure: a click puts a field in the
-//! first free well that takes it, a drag puts it in the well it is dropped on, and a measure well takes measures only.
+//! first free well of its kind, a drag puts it in the well it is dropped on. A value well adds its field up, so a
+//! dimension dropped there is counted (T54).
 //! Then its title and its **Colors**: the card and the text over the theme's, with the contrast ratio of
 //! text on card, flagged when it is below WCAG AA. With nothing selected it shows the insight's **Theme**: background,
 //! card and text colors (§4.4).
@@ -19,7 +20,7 @@
 //! added whole, and a new default query added when a source is picked whose query the insight has not.
 
 use cobolt_insight::contrast::{self, card_colors, AA, AAA};
-use cobolt_insight::fields::{default_query, rebind, set_aggregation, tidy_aggregations, FieldKind, QueryField, Slot};
+use cobolt_insight::fields::{added_up, default_query, rebind, set_aggregation, tidy_aggregations, QueryField, Slot};
 use cobolt_insight::model::insight::{Color, Style, Theme, Visual, VisualKind};
 use cobolt_insight::model::semantic::Aggregation;
 use serde_json::{json, Value};
@@ -91,9 +92,17 @@ fn agg_key(agg: Aggregation) -> String {
     agg.sql().to_ascii_lowercase()
 }
 
-/// Whether `slot` can hold `f`: a measure slot adds its field up, so it takes measures; the others take any field.
-fn takes(slot: Slot, f: &QueryField) -> bool {
-    !slot.wants_measure() || f.is_measure()
+/// Puts `f` in `slot` of `v`: a value slot adds it up by `carried` (the aggregation of the well a chip left), else by
+/// its own; a dimension there is counted, the one way it can be added up (T54).
+fn place(v: &mut Visual, slot: Slot, f: &QueryField, carried: Option<Aggregation>) {
+    set_slot(v, slot, Some(f.name.clone()));
+    v.agg.remove(slot.key());
+    if slot.wants_measure() {
+        let agg = if f.is_measure() { carried } else { Some(Aggregation::Count) };
+        if let Some(agg) = agg {
+            v.agg.insert(slot.key().to_string(), agg);
+        }
+    }
 }
 
 /// "Contrast 17.6:1 · passes WCAG AAA", in the Studio's language (§4.4).
@@ -245,10 +254,9 @@ fn wells(out: &mut String, v: &Visual, fields: &[QueryField], t: &Texts, off: &s
         let held = slot.get(v);
         let label = slot_label(slot, t);
         out.push_str(&format!(
-            "<div class=\"well{}\" data-well=\"{}\" data-wants=\"{}\"><span class=\"well-label\">{}{}</span>",
+            "<div class=\"well{}\" data-well=\"{}\"><span class=\"well-label\">{}{}</span>",
             if required && held.is_none() { " needs" } else { "" },
             slot.key(),
-            if slot.wants_measure() { "measure" } else { "field" },
             esc(label),
             if required { " <span class=\"req\" aria-hidden=\"true\">*</span>" } else { "" }
         ));
@@ -263,7 +271,10 @@ fn wells(out: &mut String, v: &Visual, fields: &[QueryField], t: &Texts, off: &s
                     slot.key(),
                     esc(shown)
                 ));
-                if let Some(agg) = slot.aggregation(v, fields) {
+                // A counted dimension has one way to be added up: said, not picked.
+                if field.is_some_and(|f| !f.is_measure()) && slot.aggregation(v, fields).is_some() {
+                    out.push_str(&format!("<span class=\"agg-fixed\">{}</span>", esc(t.agg_count)));
+                } else if let Some(agg) = slot.aggregation(v, fields) {
                     let aria = t.agg_of.replacen("{}", shown, 1);
                     out.push_str(&format!("<select class=\"agg\" data-change=\"agg\" data-slot=\"{}\" aria-label=\"{}\" title=\"{1}\"{off}>", slot.key(), esc(&aria)));
                     for a in AGGREGATIONS {
@@ -283,7 +294,7 @@ fn wells(out: &mut String, v: &Visual, fields: &[QueryField], t: &Texts, off: &s
                 }
                 out.push_str("</span>");
             }
-            None => out.push_str(&format!("<span class=\"well-empty\">{}</span>", esc(if slot.wants_measure() { t.drop_measure } else { t.drop_field }))),
+            None => out.push_str(&format!("<span class=\"well-empty\">{}</span>", esc(t.drop_field))),
         }
         out.push_str("</div>");
         if required && held.is_none() {
@@ -380,9 +391,6 @@ pub fn change(doc: &Doc, visual: Option<&str>, what: &str, value: &str, slot: Op
                 set_slot(&mut v, slot, None);
             } else {
                 let f = field_named(&fields, value)?;
-                if !takes(slot, f) {
-                    return Err(t.wants_measure.replace("{slot}", slot_label(slot, t)).replace("{field}", &f.label));
-                }
                 let carried = match from.and_then(slot_named) {
                     Some(left) if what == "move" && left != slot => {
                         let agg = v.agg.remove(left.key());
@@ -391,11 +399,7 @@ pub fn change(doc: &Doc, visual: Option<&str>, what: &str, value: &str, slot: Op
                     }
                     _ => None,
                 };
-                set_slot(&mut v, slot, Some(f.name.clone()));
-                v.agg.remove(slot.key());
-                if let Some(agg) = carried.filter(|_| slot.wants_measure()) {
-                    v.agg.insert(slot.key().to_string(), agg);
-                }
+                place(&mut v, slot, f, carried);
                 notes.push(t.rb_filled.replace("{slot}", slot_label(slot, t)).replace("{field}", &f.label));
             }
             fields
@@ -404,15 +408,13 @@ pub fn change(doc: &Doc, visual: Option<&str>, what: &str, value: &str, slot: Op
             let fields = fields_of(doc, &v.query)?;
             let f = field_named(&fields, value)?;
             let wells = slots_of(v.kind);
-            // A measure goes to a measure well first; a dimension to a dimension well. A free well first, else the
-            // first that takes it.
-            let order: Vec<Slot> = wells.iter().copied().filter(|s| s.wants_measure() == f.is_measure()).chain(wells.iter().copied().filter(|s| s.wants_measure() != f.is_measure())).filter(|s| takes(*s, f)).collect();
+            // A measure goes to a value well first, a dimension to an axis well (a KPI has none: there it is counted).
+            // A free well first, else the first of its kind.
+            let order: Vec<Slot> = wells.iter().copied().filter(|s| s.wants_measure() == f.is_measure()).chain(wells.iter().copied().filter(|s| s.wants_measure() != f.is_measure())).collect();
             let Some(&slot) = order.iter().find(|s| s.get(&v).is_none()).or(order.first()) else {
-                let first = wells.first().map_or("", |s| slot_label(*s, t));
-                return Err(t.wants_measure.replace("{slot}", first).replace("{field}", &f.label));
+                return Err(format!("{} draws no field", kind_label(v.kind, t)));
             };
-            set_slot(&mut v, slot, Some(f.name.clone()));
-            v.agg.remove(slot.key());
+            place(&mut v, slot, f, None);
             notes.push(t.rb_filled.replace("{slot}", slot_label(slot, t)).replace("{field}", &f.label));
             fields
         }
@@ -421,7 +423,11 @@ pub fn change(doc: &Doc, visual: Option<&str>, what: &str, value: &str, slot: Op
             let agg = agg_named(value).ok_or_else(|| format!("{value} is not an aggregation (sum, avg, min, max, count)"))?;
             let fields = fields_of(doc, &v.query)?;
             let name = slot.get(&v).ok_or_else(|| t.rb_needs.replace("{slot}", slot_label(slot, t)))?.to_string();
-            let label = fields.iter().find(|f| f.name == name).map_or(name.clone(), |f| f.label.clone());
+            let held = field_named(&fields, &name)?;
+            let label = held.label.clone();
+            if added_up(held.kind, Some(agg)) != Some(agg) {
+                return Err(t.only_count.replace("{field}", &label));
+            }
             set_aggregation(&mut v, slot, agg, &fields);
             notes.push(t.agg_changed.replace("{slot}", slot_label(slot, t)).replace("{agg}", agg_label(agg, t)).replace("{field}", &label));
             fields

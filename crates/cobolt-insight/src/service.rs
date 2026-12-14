@@ -146,6 +146,8 @@ pub fn check(sent: &Sent, frozen: &sql::Query, catalog: &Catalog, chosen: &[(Str
                             Aggregate::from(model).name()
                         ))
                     }
+                    // T54: a dimension is counted only where the version's visual counts it.
+                    FieldKind::Dimension if *agg == Aggregate::Count && chosen.iter().any(|(name, a)| *name == f.name && a == agg) => {}
                     FieldKind::Dimension => {
                         return refused(format!("{} is a dimension; the model adds up measures only.", f.name));
                     }

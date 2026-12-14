@@ -121,6 +121,30 @@ fn describe_validate_and_change_an_insight_as_the_studio_does() {
     assert_eq!(d["project"], "PowerInsights.project.toml", "every answer names its project");
     refused(&mut t, "insight_describe", json!({"name": "nothing-here"}), "the project's insights are: sales-performance-2026");
 
+    // What a visual runs, for the agent only: the statement sent, the one run with the policies, the data programs' plan.
+    assert!(d.get("statements").is_none(), "only when asked");
+    let one = ok(&mut t, "insight_describe", json!({"name": ID, "visual": "v-donut"}));
+    let s = &one["statements"];
+    assert_eq!(s.as_array().unwrap().len(), 1, "{s}");
+    assert_eq!(s[0]["visual"], "v-donut");
+    assert!(s[0]["sent"].as_str().unwrap().starts_with("SELECT l.channel, SUM(l.revenue) AS revenue\nFROM ledger AS l"), "{s}");
+    assert!(s[0]["run"].as_str().unwrap().contains("LIMIT"), "the Backend's cap: {s}");
+    assert!(s[0]["plan"][0]["program"].as_str().unwrap().starts_with("DS-"), "{s}");
+    let all = ok(&mut t, "insight_describe", json!({"name": ID, "statements": true}));
+    let visuals: usize = all["insight"]["pages"].as_array().unwrap().iter().map(|p| p["visuals"].as_array().unwrap().len()).sum();
+    assert_eq!(all["statements"].as_array().unwrap().len(), visuals);
+    refused(&mut t, "insight_describe", json!({"name": ID, "visual": "v-nothing"}), "has no visual v-nothing");
+    // T53: an aggregation the visual chose is what it sends, and what the Backend runs.
+    let page = all["insight"]["pages"].as_array().unwrap().iter().position(|p| p["visuals"].as_array().unwrap().iter().any(|v| v["id"] == "v-donut")).unwrap();
+    let at = all["insight"]["pages"][page]["visuals"].as_array().unwrap().iter().position(|v| v["id"] == "v-donut").unwrap();
+    ok(&mut t, "insight_apply_patch", json!({"name": ID, "patch": [{"op": "add", "path": format!("/pages/{page}/visuals/{at}/agg"), "value": {"measure": "avg"}}]}));
+    let avg = ok(&mut t, "insight_describe", json!({"name": ID, "visual": "v-donut"}));
+    assert!(avg["statements"][0]["sent"].as_str().unwrap().contains("AVG(l.revenue) AS revenue"), "{avg}");
+    assert!(avg["statements"][0]["run"].as_str().unwrap().contains("AVG(l.revenue) AS revenue"), "{avg}");
+    let before_avg = std::fs::read_to_string(dir.join("insights").join(ID).join("insight.cins")).unwrap();
+    assert!(before_avg.contains("\"agg\""), "stored on the visual");
+    ok(&mut t, "insight_apply_patch", json!({"name": ID, "patch": [{"op": "remove", "path": format!("/pages/{page}/visuals/{at}/agg")}]}));
+
     // A patch on the draft; the whole result must be an insight, or nothing is written.
     let before = std::fs::read_to_string(dir.join("insights").join(ID).join("insight.cins")).unwrap();
     refused(&mut t, "insight_apply_patch", json!({"name": ID, "patch": [{"op": "replace", "path": "/pages/0/visuals/0/type", "value": "radar"}]}), "Nothing was written");

@@ -21592,10 +21592,13 @@ well for each slot the visual draws: a KPI's **Value** and **Reference**; a char
 table. A required well is marked \*. Under the wells are the dataset's **fields**, as
 **Dimensions** and **Measures** chips. A field the visual already shows is marked ✓.
 
-- **Click** a field to put it in the first free well that takes it: a measure in a value well, a
-  dimension in an axis well. When every such well is full, it replaces the first one's field.
-- **Drag** a field onto the well you want, or drag a chip from one well to another. While you
-  drag a dimension, the value wells dim: a value well adds its field up, so it takes measures only.
+- **Click** a field to put it in the first free well of its kind: a measure in a value well, a
+  dimension in an axis well. When every such well is full, it replaces the first one's field. A
+  KPI or a gauge has no axis well, so a dimension clicked there is counted in its Value.
+- **Drag** a field onto the well you want, or drag a chip from one well to another.
+- A value well adds its field up. A **dimension** dropped there is counted: its chip says
+  **Count**, the one way a dimension can be added up (*Count of Channel by Month*: the rows that
+  have a channel, month by month).
 - A measure's chip picks how it is added up: **Sum**, **Average**, **Minimum**, **Maximum** or
   **Count**. It starts with the model's own aggregation. Another choice is stored on the visual
   (`"agg": {"measure": "avg"}` in `insight.cins`), and a title kept from the fields says it:
@@ -21808,7 +21811,7 @@ call:
 
 | Tools | For |
 |---|---|
-| `insight_create`, `insight_describe`, `insight_apply_patch`, `insight_validate` | creating an insight, reading it, changing its draft (a JSON Patch, applied whole or not at all) and checking it |
+| `insight_create`, `insight_describe`, `insight_apply_patch`, `insight_validate` | creating an insight, reading it, changing its draft (a JSON Patch, applied whole or not at all) and checking it. `insight_describe` with `statements` (or `visual`) adds what each visual runs: the SQL statement the Backend builds, the same after the check and the policies as you the developer see it, and what each data program is asked for. Only the IDE answers these; the Studio and the page never see them |
 | `insight_render` | a picture of a page, at a form factor, read as an identity you choose (the row policies apply) |
 | `insight_publish`, `insight_versions`, `insight_restore` | publishing, listing versions and restoring one |
 | `datasource_add`, `datasource_test`, `datasource_sample` | adding, testing and sampling a data source (20 rows at most) |

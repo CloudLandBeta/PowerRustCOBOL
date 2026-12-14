@@ -528,16 +528,12 @@ document.addEventListener('drop', (ev) => {
 });
 
 // ── field wells (T53): a field from the list, or a chip from its well, dragged onto a well ──────────────
-// A measure well takes measures only: while a dimension is dragged it is dimmed and refuses the drop.
+// Every well takes every field: a value well counts a dimension (T54).
 const FIELD = 'application/x-prc-field';
 let dragging = null; // { field, kind, from }
 
 function clearWells() {
-  for (const w of app().querySelectorAll('.fmt .well')) w.classList.remove('over', 'refuse');
-}
-
-function wellTakes(w) {
-  return w.dataset.wants !== 'measure' || dragging?.kind === 'measure';
+  for (const w of app().querySelectorAll('.fmt .well')) w.classList.remove('over');
 }
 
 document.addEventListener('dragstart', (ev) => {
@@ -546,11 +542,10 @@ document.addEventListener('dragstart', (ev) => {
   dragging = { field: f.dataset.field, kind: f.dataset.kind, from: f.dataset.from || '' };
   ev.dataTransfer.setData(FIELD, f.dataset.field);
   ev.dataTransfer.effectAllowed = 'move';
-  for (const w of app().querySelectorAll('.fmt .well')) w.classList.toggle('refuse', !wellTakes(w));
 });
 document.addEventListener('dragover', (ev) => {
   const w = ev.target.closest && ev.target.closest('.fmt .well');
-  if (w && dragging && ev.dataTransfer.types.includes(FIELD) && wellTakes(w)) {
+  if (w && dragging && ev.dataTransfer.types.includes(FIELD)) {
     ev.preventDefault();
     ev.dataTransfer.dropEffect = 'move';
     w.classList.add('over');

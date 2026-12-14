@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+//
+// Licensed under the Apache License, Version 2.0.
+// See the LICENSE file in the project root for full license information.
+
+//! **What a visual runs** (spec 117 §7.4, T52 follow-up): for an agent in the IDE, the three
+//! statements the Studio's Query tab showed before datasets replaced it. They are the Backend's
+//! and the IDE's to know, never the browser's (operator rule 2026-12-11), so they are answered by
+//! `insight_describe` only.
+//!
+//! For each visual:
+//! 1. **sent**: the statement the Backend builds for it from its dataset, its slots and its page's
+//!    fixed filter, with no slicer or selection ([`cobolt_insight::service::statement_for`]), and its notes;
+//! 2. **run**: that statement after the check and the policies, as the developer sees it: an
+//!    Owner, every row policy's claim set to its `all_rows` value ([`cobolt_insight::service::run`]);
+//! 3. **plan**: what each data program `DS-<source>` is asked for ([`cobolt_insight::exec::plan`]).
+//!
+//! What stops a step is said in `problem`, or in `no_rows` when a policy leaves no rows.
+
+use cobolt_insight::cross::FilterValues;
+use cobolt_insight::fields::Catalog;
+use cobolt_insight::model::{DataSource, Insight, Page, SemanticModel, Visual};
+use cobolt_insight::service::{chosen, run, statement_for, Identity, Outcome};
+use serde_json::{json, Value};
+
+/// The developer in the IDE: each row policy's claim set to its value for every row, where the model gives one.
+pub fn developer(model: Option<&SemanticModel>) -> Identity {
+    let mut id = Identity::default();
+    for p in model.iter().flat_map(|m| m.row_policies.iter()) {
+        if let Some(all) = &p.all_rows {
+            id.claims.entry(p.claim.clone()).or_default().push(all.clone());
+        }
+    }
+    id
+}
+
+/// The statements of every visual of `insight` (or of visual `only`), over `sources` and `model`, capped at
+/// `max_rows` as the Backend caps them.
+pub fn statements(insight: &Insight, sources: &[DataSource], model: Option<&SemanticModel>, max_rows: u64, only: Option<&str>) -> Result<Vec<Value>, String> {
+    let catalog = Catalog::new(sources, model).map_err(|e| e.message)?;
+    let identity = developer(model);
+    let mut out = Vec::new();
+    for page in &insight.pages {
+        for visual in page.visuals.iter().filter(|v| only.is_none_or(|id| v.id == id)) {
+            let mut entry = json!({ "page": page.id, "visual": visual.id, "title": visual.title, "query": visual.query });
+            out.push(match one(insight, page, visual, &catalog, &identity, max_rows, &mut entry) {
+                Ok(()) => entry,
+                Err(problem) => {
+                    entry["problem"] = json!(problem);
+                    entry
+                }
+            });
+        }
+    }
+    if let Some(id) = only {
+        if out.is_empty() {
+            let known: Vec<&str> = insight.pages.iter().flat_map(|p| p.visuals.iter().map(|v| v.id.as_str())).collect();
+            return Err(format!("{} has no visual {id} (its visuals: {}).", insight.id, known.join(", ")));
+        }
+    }
+    Ok(out)
+}
+
+fn one(insight: &Insight, page: &Page, visual: &Visual, catalog: &Catalog, identity: &Identity, max_rows: u64, entry: &mut Value) -> Result<(), String> {
+    let query = insight.queries.iter().find(|q| q.id == visual.query).ok_or_else(|| format!("The insight has no query {}.", visual.query))?;
+    let parsed = query.parsed().map_err(|e| format!("Its query does not read: {e}"))?;
+    let (sent, notes) = statement_for(insight, page, visual, &parsed, catalog, &FilterValues::default()).map_err(|(_, r)| r.message)?;
+    entry["sent"] = json!(sent.to_string());
+    entry["notes"] = json!(notes);
+    match run(&sent, &parsed, catalog, &chosen(visual), identity, max_rows).map_err(|r| r.message)? {
+        Outcome::NoRows { reason } => entry["no_rows"] = json!(reason),
+        Outcome::Run { statement, notes, restricted } => {
+            entry["run"] = json!(statement.to_string());
+            entry["run_notes"] = json!(notes);
+            if !restricted.is_empty() {
+                entry["restricted"] = json!(restricted.iter().map(|(f, how)| format!("{f}: {how:?}")).collect::<Vec<_>>());
+            }
+            let exec = cobolt_insight::exec::plan(&statement, catalog).map_err(|r| r.message)?;
+            entry["plan"] = json!(exec
+                .requests
+                .iter()
+                .map(|r| json!({
+                    "program": format!("DS-{}", r.source),
+                    "table": r.table,
+                    "alias": r.alias,
+                    "fields": r.fields,
+                    "filters": r.filters.iter().map(|f| format!("{} {} {}", f.field, f.op(), f.values.join(", "))).collect::<Vec<_>>(),
+                    "limit": r.limit,
+                }))
+                .collect::<Vec<_>>());
+        }
+    }
+    Ok(())
+}

@@ -99,10 +99,16 @@ pub fn tools() -> Vec<Tool> {
             "insight_describe",
             "An insight as the Studio opens it: its definition (pages, visuals with their queries, slots, layouts per form \
              factor, theme), its state and whether it can be changed, what validation finds, its versions, and the model's \
-             fields and security policies. With `version`, that published version, read-only. Read-only.",
+             fields and security policies. With `version`, that published version, read-only. With `statements` (or \
+             `visual`), what each visual (or that one) runs, for you only: `sent`, the SQL statement the Backend builds \
+             from its dataset, slots and page filter; `run`, the same after the check and the row and column policies, \
+             as you the developer see it (each row policy's `all_rows` claim); and `plan`, what each data program \
+             DS-<source> is asked for. The page never sees them. Read-only.",
             json!({
                 "name": s(INSIGHT),
                 "version": { "type": "integer", "description": "Optional: a published version's number." },
+                "statements": { "type": "boolean", "description": "Optional: add `statements`, what every visual runs." },
+                "visual": { "type": "string", "description": "Optional: add `statements` for this visual only (its id)." },
             }),
             &["name"],
         ),
@@ -438,6 +444,19 @@ fn describe(root: &ProjectRoot, args: &Value) -> Result<Value, String> {
     v["sources"] = json!(catalog["sources"].as_array().map(|a| a.iter().map(|s| json!({ "name": s["source"]["name"], "table": s["source"]["table"]["name"], "kind": s["source"]["kind"] })).collect::<Vec<_>>()));
     if catalog["problems"].as_array().is_some_and(|p| !p.is_empty()) {
         v["problems"] = catalog["problems"].clone();
+    }
+    let only = args.get("visual").and_then(Value::as_str);
+    if only.is_some() || args.get("statements").and_then(Value::as_bool) == Some(true) {
+        let insight: Insight = serde_json::from_value(v["insight"].clone()).map_err(|e| e.to_string())?;
+        let model: Option<SemanticModel> = (!catalog["model"].is_null()).then(|| serde_json::from_value(catalog["model"].clone())).transpose().map_err(|e| e.to_string())?;
+        let sources: Vec<DataSource> = catalog["sources"]
+            .as_array()
+            .map(|a| a.iter().map(|s| serde_json::from_value(s["source"].clone())).collect::<Result<_, _>>())
+            .transpose()
+            .map_err(|e| e.to_string())?
+            .unwrap_or_default();
+        let max_rows = catalog["maxRows"].as_u64().unwrap_or(0);
+        v["statements"] = json!(crate::insight_statements::statements(&insight, &sources, model.as_ref(), max_rows, only)?);
     }
     Ok(v)
 }

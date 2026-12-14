@@ -1,6 +1,18 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.182 — 2026-12-14
+
+**A dimension dropped in a value well is counted, as in a data and analytics tool, and `insight_describe` gives an agent what each visual runs (spec 117, T54 and T52's follow-up).**
+- **Count a dimension (T54):** every field well now takes every field. A dimension in a value well (Value, Reference, Size) is counted: its chip says **Count**, the visual stores `"agg": {"measure": "count"}`, and a title kept from the fields says *Count of Channel by Month*. A dimension clicked on a KPI or a gauge, which have no axis well, is counted in their Value. Count is the one way a dimension is added up: another aggregation is refused with why (`fields::added_up`); COUNT(DISTINCT …) stays refused by the grammar.
+- **The Backend decides:** `cross::plan` sends `COUNT(column)` for a counted dimension, and `service::check` runs it only when the version's visual counts that field; otherwise a dimension is still refused. `validate` names the fix: `"agg": {"measure": "count"}`.
+- **What runs, for an agent (T52 follow-up):** `insight_describe` with `statements: true`, or `visual: "<id>"`, adds for each visual the SQL statement the Backend builds (`service::statement_for`), the same after the check and the row and column policies as the developer sees it, and what each data program `DS-<source>` is asked for (`insight_statements.rs`). Only the IDE answers it; the Studio and the page never see a statement.
+- **Texts:** *only counted* in the six languages; the measure-only texts are gone.
+- **Docs:** Developer's Guide §27.3 *Field wells*, and the agent tools' table.
+- **Rebuilt:** `assets/insight-studio` and `assets/web-player`.
+- **Checked:** the committed files alone: `cobolt-insight` (all pass, new `cross_a_dimension_in_a_value_slot_is_counted_for_that_visual_only`: COUNT sent and run for the visual that counts the field, refused for any other, and validation naming the fix); `cobolt-project-tools` lib (200 passed), `insight_tools` (`describe_validate_and_change_an_insight_as_the_studio_does` now reads the donut's three statements, all visuals' with `statements`, refuses an unknown visual, and sees `AVG` in both statements after a patch sets it), `insight_studio`, `insight_drafts`, `insight_lifecycle`; the Studio (24 passed, the counting cases in `tests/format.rs`); the player freshness (6 passed); the IDE binary (2,144 passed; the one failure, `every_document_ships_in_every_language`, fails without these changes too). Live in the built Studio with a running Backend: Channel dragged into the line's Value well became *Count of Channel by Month*, its chip said Count, the Backend answered 6 rows a month, and the visual stored `"agg": {"measure": "count"}`.
+
+
 ## 2.1.181 — 2026-12-14
 
 **The Studio's Format tab has field wells: the dataset's fields are clicked or dragged into a visual's wells, and a measure's chip chooses how it is added up (spec 117, T53).**

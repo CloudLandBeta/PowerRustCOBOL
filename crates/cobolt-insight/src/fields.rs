@@ -449,14 +449,14 @@ impl Slot {
     }
 
     /// How `v` adds up the field in this slot: the visual's own choice (T53), else the field's
-    /// (`fields`). None for a dimension slot, an empty one, or a field that is not a measure.
+    /// (`fields`); a dimension only when it is counted (T54). None for a dimension slot, an empty
+    /// one, or a dimension that is not counted.
     pub fn aggregation(self, v: &Visual, fields: &[QueryField]) -> Option<Aggregation> {
         if !self.wants_measure() {
             return None;
         }
         let name = self.get(v)?;
-        let FieldKind::Measure(own) = fields.iter().find(|f| f.name == name)?.kind else { return None };
-        Some(v.agg.get(self.key()).copied().unwrap_or(own))
+        added_up(fields.iter().find(|f| f.name == name)?.kind, v.agg.get(self.key()).copied())
     }
 
     pub fn get(self, v: &Visual) -> Option<&str> {
@@ -561,6 +561,17 @@ pub fn rebind(visual: &mut Visual, query: &str, fields: &[QueryField]) -> Reboun
     out
 }
 
+/// How a value slot adds up a field of `kind` when the visual chose `chosen`: a measure by the
+/// choice, else by its own aggregation (T53); a dimension only counted, one value per row that
+/// has it (T54). None: the slot cannot hold this field.
+pub fn added_up(kind: FieldKind, chosen: Option<Aggregation>) -> Option<Aggregation> {
+    match (kind, chosen) {
+        (FieldKind::Measure(own), chosen) => Some(chosen.unwrap_or(own)),
+        (FieldKind::Dimension, Some(Aggregation::Count)) => Some(Aggregation::Count),
+        (FieldKind::Dimension, _) => None,
+    }
+}
+
 /// Sets how `visual` adds up the field in measure `slot` (T53): kept only when it differs from
 /// the field's own aggregation, so a visual that follows the model stores nothing.
 pub fn set_aggregation(visual: &mut Visual, slot: Slot, agg: Aggregation, fields: &[QueryField]) {
@@ -569,7 +580,7 @@ pub fn set_aggregation(visual: &mut Visual, slot: Slot, agg: Aggregation, fields
 }
 
 /// Drops the aggregations `visual` no longer needs: on a slot that is not a measure slot, is
-/// empty, holds a field that is not a measure of `fields`, or names the field's own.
+/// empty, holds no field of `fields`, names a measure's own, or is not *count* for a dimension.
 pub fn tidy_aggregations(visual: &mut Visual, fields: &[QueryField]) {
     let keep: BTreeMap<String, Aggregation> = visual
         .agg
@@ -577,7 +588,11 @@ pub fn tidy_aggregations(visual: &mut Visual, fields: &[QueryField]) {
         .filter(|(key, agg)| {
             let Some(slot) = Slot::from_key(key).filter(|s| s.wants_measure()) else { return false };
             let Some(name) = slot.get(visual) else { return false };
-            matches!(fields.iter().find(|f| f.name == name).map(|f| f.kind), Some(FieldKind::Measure(own)) if own != **agg)
+            match fields.iter().find(|f| f.name == name).map(|f| f.kind) {
+                Some(FieldKind::Measure(own)) => own != **agg,
+                Some(FieldKind::Dimension) => **agg == Aggregation::Count,
+                None => false,
+            }
         })
         .map(|(k, a)| (k.clone(), *a))
         .collect();

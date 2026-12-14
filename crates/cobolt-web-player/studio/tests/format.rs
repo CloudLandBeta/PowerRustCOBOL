@@ -121,7 +121,6 @@ fn the_wells_hold_the_slots_and_the_field_list_offers_the_datasets_fields() {
     assert_eq!(held(&html, "dim2"), None);
     assert!(html.contains("<span class=\"well-empty\">Drop a field here</span>"));
     assert_eq!(held(&html, "measure3").as_deref(), Some("orders"));
-    assert!(html.contains("data-well=\"measure\" data-wants=\"measure\""));
     // A measure's chip says how it is added up; a required well has no remove button, an optional one does.
     assert!(html.contains("aria-label=\"Aggregation of Revenue\"") && html.contains("<option value=\"sum\" selected>Sum</option>"));
     assert!(!html.contains("data-change=\"slot\" data-slot=\"measure\" data-value=\"\""));
@@ -139,16 +138,22 @@ fn the_wells_hold_the_slots_and_the_field_list_offers_the_datasets_fields() {
     let ja = format_pane(&request("ja", &doc, None, json!({"visual": "v-table"}))).unwrap();
     assert!(ja.contains("軸") && ja.contains("積み上げ") && ja.contains("フィールドウェル"));
 
-    // A dimension is refused by a measure well, with why; a measure is taken.
-    let refused = format_change(&request("en", &doc, None, json!({"visual": "v-table", "what": "slot", "slot": "measure", "value": "channel"}))).unwrap_err();
-    assert_eq!(refused, "Value adds its field up, so it takes a measure: Channel is a dimension.");
+    // A dimension in a value well is counted (T54), and can only be counted; a measure is taken as it is.
+    let mut c = doc.clone();
+    apply(&mut c, &change(&doc, json!({"visual": "v-table", "what": "slot", "slot": "measure", "value": "channel"}))["patch"]);
+    assert_eq!((visual(&c, "v-table")["measure"].as_str(), &visual(&c, "v-table")["agg"]), (Some("channel"), &json!({"measure": "count"})));
+    valid(&c);
+    let counted = format_pane(&request("en", &c, None, json!({"visual": "v-table"}))).unwrap();
+    assert!(counted.contains("<span class=\"agg-fixed\">Count</span>"), "said, not picked");
+    let refused = format_change(&request("en", &c, None, json!({"visual": "v-table", "what": "agg", "slot": "measure", "value": "avg"}))).unwrap_err();
+    assert_eq!(refused, "Channel is a dimension: it can only be counted.");
     let mut d = doc.clone();
     apply(&mut d, &change(&doc, json!({"visual": "v-table", "what": "slot", "slot": "measure3", "value": "cost"}))["patch"]);
     assert_eq!(visual(&d, "v-table")["measure3"], "cost");
     valid(&d);
 }
 
-/// T53: a click puts a field in the first free well that takes it, a drag moves a chip between wells with its
+/// T53, T54: a click puts a field in the first free well of its kind, a drag moves a chip between wells with its
 /// aggregation, and a measure's aggregation is chosen on its chip, stored only when it is not the field's own.
 #[test]
 fn fields_go_into_wells_by_click_or_drag_and_a_measure_chooses_its_aggregation() {
@@ -163,9 +168,11 @@ fn fields_go_into_wells_by_click_or_drag_and_a_measure_chooses_its_aggregation()
     apply(&mut e, &change(&d, json!({"visual": "v-table", "what": "add", "value": "cost"}))["patch"]);
     assert_eq!(visual(&e, "v-table")["measure"], "cost");
     valid(&e);
-    // A KPI has no well for a dimension.
-    let refused = format_change(&request("en", &doc, None, json!({"visual": "v-kpi-rev", "what": "add", "value": "channel"}))).unwrap_err();
-    assert!(refused.contains("takes a measure"), "{refused}");
+    // A KPI has no axis well: a dimension clicked there is counted in its Value.
+    let mut k = doc.clone();
+    apply(&mut k, &change(&doc, json!({"visual": "v-kpi-rev", "what": "add", "value": "channel"}))["patch"]);
+    assert_eq!((visual(&k, "v-kpi-rev")["measure"].as_str(), &visual(&k, "v-kpi-rev")["agg"]), (Some("channel"), &json!({"measure": "count"})));
+    valid(&k);
 
     // The donut's values become an average: stored, said, and in the title it keeps from the fields.
     let mut a = doc.clone();
