@@ -1411,6 +1411,9 @@ impl WebPreview {
         };
         server.set_page_strings(launch.page_strings.clone());
         server.set_dev_backend(self.dev_backend.clone());
+        // Spec 117 T63: a Viewer showing `insight:` frames the version Development serves, from the project's own
+        // published versions, as the installed site serves them.
+        server.set_insights(launch.manifest.parent().map(Path::to_path_buf));
         self.say(Note::Serving { name: launch.name.clone(), url: server.url() });
         // A Backend this Preview did not arrange (a start without one) is said to be off.
         if launch.has_backend && !self.notes.iter().any(|n| matches!(n, Note::BackendReady { .. } | Note::BackendTaken { .. } | Note::BackendRemote { .. })) {

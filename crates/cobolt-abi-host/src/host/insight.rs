@@ -97,6 +97,51 @@ impl Host {
     /// (`(id, name)`, in order), and shows page `page` (from 0) in the Viewer `ctl`: the control reports
     /// it as the desktop's does (`Format` = `Insight`, `InsightVersion`, the pages, `Page`, `onLoaded`).
     pub fn insight_opened(&mut self, inst: u32, ctl: usize, source: &str, version: u32, pages: &[(String, String)], page: usize) {
+        self.insight_show(inst, ctl, source, version, pages, page, "onLoaded");
+    }
+
+    /// `InsightRefresh` found another version live for the `@Live` source the Viewer `ctl` shows (T63): the player
+    /// verified it and the Backend vouched for it. The reader stays on the page they were on, by its id, when the new
+    /// version has it, else on the first; the page's calls in flight are answered nowhere; `onInsightVersionChanged`,
+    /// as on the desktop.
+    pub fn insight_version_changed(&mut self, inst: u32, ctl: usize, source: &str, version: u32, pages: &[(String, String)]) {
+        let Some(tree) = self.trees.get(&inst) else { return };
+        if ctl >= tree.ctls.len() {
+            return;
+        }
+        let at = tree.get(ctl, "Page").trim().parse::<usize>().unwrap_or(1).max(1) - 1;
+        let id = tree.get(ctl, vi::PAGES_PROP).lines().nth(at).map(|l| l.split('\t').next().unwrap_or(l).to_string());
+        let page = id.and_then(|id| pages.iter().position(|(p, _)| *p == id)).unwrap_or(0);
+        self.insight_closed(inst, ctl);
+        self.insight_show(inst, ctl, source, version, pages, page, "onInsightVersionChanged");
+    }
+
+    /// `InsightRefresh` read whether the insight the Viewer `ctl` shows is archived (T63): archived raises
+    /// `onInsightArchived` once and leaves the page shown, as on the desktop; not archived clears that mark.
+    pub fn insight_archived(&mut self, inst: u32, ctl: usize, archived: bool) {
+        let Some(tree) = self.trees.get(&inst) else { return };
+        if ctl >= tree.ctls.len() {
+            return;
+        }
+        let marked = !tree.get(ctl, vi::ARCHIVED_PROP).trim().is_empty();
+        if archived && !marked {
+            self.insight_set(inst, ctl, vi::ARCHIVED_PROP, "1");
+            self.insight_event(inst, ctl, "onInsightArchived");
+        } else if !archived && marked {
+            self.insight_set(inst, ctl, vi::ARCHIVED_PROP, "");
+        }
+    }
+
+    /// `InsightRefresh` could not read the insight again: why, in `LastError`, and `onError`. What the Viewer shows
+    /// stays, as on the desktop.
+    pub fn insight_refresh_failed(&mut self, inst: u32, ctl: usize, why: &str) {
+        self.insight_set(inst, ctl, "LastError", why);
+        self.insight_event(inst, ctl, "onError");
+    }
+
+    /// Show version `version` of the insight `source` names on page `page` (from 0), and raise `event`.
+    #[allow(clippy::too_many_arguments)]
+    fn insight_show(&mut self, inst: u32, ctl: usize, source: &str, version: u32, pages: &[(String, String)], page: usize, event: &str) {
         let Some(tree) = self.trees.get(&inst) else { return };
         if ctl >= tree.ctls.len() {
             return;
@@ -105,16 +150,20 @@ impl Host {
         if let Some(layout) = vi::layout_for_new_source(source, &tree.get(ctl, "Layout")) {
             self.insight_set(inst, ctl, "Layout", layout);
         }
-        self.insight_set(inst, ctl, "Progress", "100");
-        self.insight_event(inst, ctl, "onLoadProgress");
+        // A version changed by `InsightRefresh` is not a load, as on the desktop.
+        if event == "onLoaded" {
+            self.insight_set(inst, ctl, "Progress", "100");
+            self.insight_event(inst, ctl, "onLoadProgress");
+        }
         self.insight_set(inst, ctl, "Format", cobolt_forms::viewer::ViewerFormat::Insight.as_str());
         self.insight_set(inst, ctl, "LastError", "");
         self.insight_set(inst, ctl, "_LoadedSource", source);
+        self.insight_set(inst, ctl, vi::ARCHIVED_PROP, "");
         for p in ["View1InsightSelection", "InsightSelection"] {
             self.insight_set(inst, ctl, p, "");
         }
         let listed: Vec<String> = pages.iter().map(|(id, name)| format!("{id}\t{}", name.replace(['\t', '\n'], " "))).collect();
-        self.insight_set(inst, ctl, "_InsightPages", &listed.join("\n"));
+        self.insight_set(inst, ctl, vi::PAGES_PROP, &listed.join("\n"));
         self.insight_set(inst, ctl, "_PageCount", &pages.len().max(1).to_string());
         for p in ["View1InsightVersion", "InsightVersion"] {
             self.insight_set(inst, ctl, p, &version.to_string());
@@ -123,7 +172,7 @@ impl Host {
             self.insight_set(inst, ctl, p, &(page + 1).to_string());
         }
         self.insight_frames.insert((inst, ctl), InsightFrame { shown: vi::ShownVersion { insight: reference.name.clone(), version }, pages: pages.iter().map(|(id, _)| id.clone()).collect() });
-        self.insight_event(inst, ctl, "onLoaded");
+        self.insight_event(inst, ctl, event);
     }
 
     /// The insight `source` could not be shown in the Viewer `ctl`: why, in `LastError`, and `onError`.

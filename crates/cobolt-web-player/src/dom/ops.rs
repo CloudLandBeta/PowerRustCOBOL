@@ -793,6 +793,64 @@ impl Shared {
         });
     }
 
+    /// `InsightRefresh` on the Viewer `ctl` (spec 117 T63), as the desktop's: `live.json` read again. Archived raises
+    /// `onInsightArchived` once and leaves the page shown. For an `@Live` source with another version live, that
+    /// version is read, checked and vouched for as when it opened, then shown on the page the reader was on, with
+    /// `onInsightVersionChanged`. What cannot be read is `LastError` and `onError`, and the page stays.
+    pub(super) fn refresh_insight(self: &Rc<Self>, inner: &Rc<Inner>, inst: u32, ctl: usize) {
+        use cobolt_forms::viewer_insight::{insight_reference, InsightPin};
+        let mut src = None;
+        self.with_ui(inst, |ui| src = ui.viewer_insight.contains_key(&ctl).then(|| ui.viewer_src.get(&ctl).cloned()).flatten());
+        let Some(src) = src else { return };
+        let Some(Ok(reference)) = insight_reference(&src) else { return };
+        let weak = Rc::downgrade(self);
+        let inner = inner.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            let current = |weak: &std::rc::Weak<Self>| {
+                let sh = weak.upgrade()?;
+                let mut now = false;
+                sh.with_ui(inst, |ui| now = ui.viewer_src.get(&ctl) == Some(&src) && ui.viewer_insight.contains_key(&ctl));
+                now.then_some(sh)
+            };
+            let failed = |inner: &Rc<Inner>, why: String| inner.push(Inbox::Raw(Box::new(move |inner| inner.host.borrow_mut().insight_refresh_failed(inst, ctl, &why))));
+            let live = read_live(&reference.name).await;
+            if current(&weak).is_none() {
+                return;
+            }
+            let (live, archived) = match live {
+                Ok(l) => l,
+                Err(why) => return failed(&inner, why),
+            };
+            inner.push(Inbox::Raw(Box::new(move |inner| inner.host.borrow_mut().insight_archived(inst, ctl, archived))));
+            let shown = inner.host.try_borrow().ok().and_then(|h| h.insight_shown(inst, ctl).map(|s| s.version));
+            if archived || reference.pin != InsightPin::Live || live.is_none() || live == shown {
+                return;
+            }
+            let opened = read_insight(&src).await;
+            if current(&weak).is_none() {
+                return;
+            }
+            let o = match opened {
+                Ok(o) => o,
+                Err(why) => return failed(&inner, why),
+            };
+            match inner.insight_vouch(inst, ctl, o.insight.clone(), o.version, o.manifest_sha256.clone()).await {
+                Ok(Ok(())) => {}
+                Ok(Err(why)) => return failed(&inner, format!("Version {} of the insight \"{}\" was not shown: the Backend did not vouch for its manifest ({why})", o.version, o.insight)),
+                Err(_) => return,
+            }
+            let Some(sh) = current(&weak) else { return };
+            // The old version's page is answered no more; the new one draws a frame of its own (keyed by version).
+            inner.insight_drop(inst, ctl);
+            let show = crate::view::viewer::InsightShow { url: o.url.clone(), version: o.version, name: o.name.clone() };
+            sh.with_ui(inst, |ui| {
+                ui.viewer_insight.insert(ctl, show);
+            });
+            inner.push(Inbox::Raw(Box::new(move |inner| inner.host.borrow_mut().insight_version_changed(inst, ctl, &src, o.version, &o.pages))));
+            sh.mark_dirty(inst, ctl);
+        });
+    }
+
     /// The Mermaid diagrams the instance's Viewers show that the Mermaid part has not been asked about:
     /// ask once each (WASM-016 R13). The part is a module of its own that the loader fetches the first
     /// time this runs, so a form with no diagram never pays for it; the diagram reads "loading" until
@@ -1044,7 +1102,7 @@ struct OpenedInsight {
 /// name and pages.
 ///
 /// What this proves is that the copy is whole. That it is the published one comes from the Backend,
-/// which holds the verified version folder (plan P13): not checked here yet.
+/// which holds the verified version folder and vouches for the manifest (plan P13, [`Shared::open_insight`]).
 async fn read_insight(src: &str) -> Result<OpenedInsight, String> {
     use cobolt_forms::viewer_insight::{insight_reference, InsightPin};
     let r = match insight_reference(src) {
@@ -1056,14 +1114,10 @@ async fn read_insight(src: &str) -> Result<OpenedInsight, String> {
     let base = format!("insights/{id}/");
     let version = match r.pin {
         InsightPin::Version(n) => n,
-        InsightPin::Live => {
-            let text = fetch_text(&format!("{base}live.json")).await.map_err(|e| format!("The insight \"{id}\" is not published on this site ({e})."))?;
-            let live: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("The insight \"{id}\" has an unreadable live.json ({e})."))?;
-            if live["archived"] == serde_json::Value::Bool(true) {
-                return Err(format!("The insight \"{id}\" is archived."));
-            }
-            live["version"].as_u64().and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0).ok_or_else(|| format!("The insight \"{id}\" has no live version."))?
-        }
+        InsightPin::Live => match read_live(&id).await? {
+            (_, true) => return Err(format!("The insight \"{id}\" is archived.")),
+            (version, false) => version.ok_or_else(|| format!("The insight \"{id}\" has no live version."))?,
+        },
     };
     let dir = format!("{base}{}/", cobolt_insight::version::folder_name(version));
     let refused = |why: String| format!("Version {version} of the insight \"{id}\" was not shown: {why}");
@@ -1099,6 +1153,15 @@ async fn read_insight(src: &str) -> Result<OpenedInsight, String> {
         Some(p) => pages.iter().position(|(id, _)| id == p).ok_or_else(|| refused(format!("it has no page \"{p}\"")))?,
     };
     Ok(OpenedInsight { url: format!("{dir}index.html"), insight: id, manifest_sha256, version, name: doc.insight.name.clone(), pages, page })
+}
+
+/// What the site's `insights/<id>/live.json` says (T59, T60): the version its target serves, if any, and whether the
+/// insight is archived.
+async fn read_live(id: &str) -> Result<(Option<u32>, bool), String> {
+    let text = fetch_text(&format!("insights/{id}/live.json")).await.map_err(|e| format!("The insight \"{id}\" is not published on this site ({e})."))?;
+    let live: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("The insight \"{id}\" has an unreadable live.json ({e})."))?;
+    let version = live["version"].as_u64().and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0);
+    Ok((version, live["archived"] == serde_json::Value::Bool(true)))
 }
 
 pub(crate) async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {

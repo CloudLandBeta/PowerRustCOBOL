@@ -1,6 +1,34 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.202 — 2026-12-14
+
+**A web form's Viewer shows insights: Check allows it, the insight methods work in the browser, and the Preview serves the project's published versions (spec 117 T63).**
+- **Check:** an `insight:` source on a Web form (`.wcfrm`) is no longer refused. A Mobile form (`.mcfrm`) still is, until M12, with the insight's own page as the alternative (`insight_on_mobile_alternative`).
+- **The methods in the browser are the desktop's.** The rules moved from `cobolt-runtime` to `cobolt_forms::viewer_insight::method`, behind a small `InsightSide` trait both hosts implement: `InsightGoToPage`, `InsightSetFilter`, `InsightClearFilters`, `InsightAsk` and `InsightExport` answer alike from the Viewer's properties.
+- **`InsightRefresh` in the browser** is a page command: the player reads the site's `live.json` again.
+  - **Archived:** `onInsightArchived` is raised once, and the page stays.
+  - **Another live version** (`@Live`): it is read, checked against its manifest and vouched for by the Backend, as when it opened. It is then shown in a frame of its own, on the page the reader was on, with `onInsightVersionChanged`.
+  - **A record that cannot be read:** `LastError` and `onError`, and the page stays.
+  - The host gains `insight_version_changed`, `insight_archived` and `insight_refresh_failed`. Its insight events now include `onInsightFilterChanged`, `onInsightVersionChanged` and `onInsightArchived`.
+- **The IDE's Preview serves `/insights/`** as the installed site does (`ServerHandle::set_insights`, `devserver::insight_answer`).
+  - Each version's page comes from the project's `insights/<id>/versions/vNNNN/bundle/`, byte for byte (no reload script), with the page's own policy.
+  - `live.json` names the version live on **Development**.
+  - Nothing else is served: not the draft, `state.toml`, a version's other files, a folder, or a removed insight.
+- **Tests:**
+  - `cobolt-forms`: `the_insight_methods_answer_alike_on_every_host`.
+  - abi-host: `the_insight_methods_and_a_refresh_in_the_browser_are_the_desktops`.
+  - project-tools:
+    - `the_preview_serves_the_published_insights_as_the_installed_site_does`;
+    - `web_classes_a_mobile_viewer_showing_an_insight_is_refused_until_a_later_version`.
+  - `insight_viewer_chrome`, in Chrome:
+    - `InsightGoToPage` moves the page, and a page it lacks is refused;
+    - `InsightRefresh` shows version 4, vouched for, on the same page, then finds it archived.
+  - The desktop's `viewer_insight_door` and `viewer_insight_hosts` pass unchanged.
+- **Docs:** the Developer's Guide §27.8 and the `Source` reference say web forms show insights. The `InsightRefresh` row covers the web.
+- **Assets:** `assets/web-player/` rebuilt.
+
+
 ## 2.1.201 — 2026-12-14
 
 **The Backend now vouches for the insight a browser shows, and a page runs no `insight.js` or `insight.wasm` but its own (spec 117 T61, plan P13).**

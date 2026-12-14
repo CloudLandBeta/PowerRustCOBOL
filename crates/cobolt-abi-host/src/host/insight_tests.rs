@@ -14,7 +14,16 @@ use cobolt_forms::xml::load_form_from_str;
 use cobolt_wasm_abi::manifest::{ControlEntry, FormEntry, HandlerEntry, Limits, VariantInfo};
 use serde_json::{json, Value};
 
-const EVENTS: [&str; 5] = ["onLoaded", "onError", "onInsightVisualClick", "onInsightSelectionChanged", "onLoadProgress"];
+const EVENTS: [&str; 8] = [
+    "onLoaded",
+    "onError",
+    "onInsightVisualClick",
+    "onInsightSelectionChanged",
+    "onInsightFilterChanged",
+    "onInsightVersionChanged",
+    "onInsightArchived",
+    "onLoadProgress",
+];
 
 fn host() -> Host {
     let form = load_form_from_str(
@@ -43,7 +52,7 @@ fn host() -> Host {
             region_size: 64,
             controls: vec![ControlEntry { id: 3, name: "VWR-1".into(), kind: "Viewer".into() }],
             // Every event but onLoadProgress is bound.
-            handlers: (0..4).map(|event| HandlerEntry { ctrl: 3, event, entry: event }).collect(),
+            handlers: (0..EVENTS.len() as u32 - 1).map(|event| HandlerEntry { ctrl: 3, event, entry: event }).collect(),
             layers: vec![],
         }],
         builtins: vec![],
@@ -233,4 +242,58 @@ fn the_backend_is_asked_to_vouch_for_a_manifest_before_the_page_is_shown() {
     let late = sent_ids(&mut h)[0];
     h.insight_closed(0, v);
     assert_eq!(h.insight_answer(late, reply("00", "", &sha)), None, "the Viewer moved on");
+}
+
+/// T63: the insight methods in the browser are the desktop's rules on the Viewer's properties; `InsightRefresh` is a
+/// command to the page, whose reading of `live.json` the host reports as the desktop does.
+#[test]
+fn the_insight_methods_and_a_refresh_in_the_browser_are_the_desktops() {
+    use crate::tree::Change;
+    let mut h = host();
+    let v = h.trees[&0].by_name("VWR-1").unwrap();
+    let get = |h: &Host, p: &str| h.trees[&0].get(v, p);
+    let call = |h: &mut Host, m: &str, args: &[&str]| {
+        let tree = h.trees.get_mut(&0).unwrap();
+        tree.take_changes();
+        let out = crate::methods::call(tree, v, m, args).expect("answered");
+        let commands: Vec<String> = tree.take_changes().into_iter().filter_map(|c| if let Change::Command { name, .. } = c { Some(name) } else { None }).collect();
+        (out.events.iter().map(|e| e.event).collect::<Vec<_>>(), commands)
+    };
+    // Showing no insight yet.
+    assert_eq!(call(&mut h, "InsightGoToPage", &["regions"]).0, ["onError"]);
+    assert_eq!(get(&h, "LastError"), cobolt_forms::viewer_insight::NO_INSIGHT);
+
+    h.insight_opened(0, v, "insight:sales", 3, &pages(), 0);
+    assert_eq!(call(&mut h, "InsightGoToPage", &["Regions & channels"]), (vec![], vec![]));
+    assert_eq!((get(&h, "Page").as_str(), get(&h, "View1Page").as_str()), ("2", "2"));
+    assert_eq!(call(&mut h, "InsightSetFilter", &["region", "South"]).0, ["onInsightFilterChanged"]);
+    assert!(get(&h, "InsightFilters").contains("South"));
+    assert_eq!(call(&mut h, "InsightClearFilters", &[]).0, ["onInsightFilterChanged"]);
+    assert_eq!(call(&mut h, "InsightRefresh", &[]), (vec![], vec![cobolt_forms::viewer_insight::REFRESH_COMMAND.to_string()]), "the page reads live.json");
+
+    // What the page found. Archived: once, and the page stays.
+    h.work.clear();
+    h.insight_archived(0, v, true);
+    h.insight_archived(0, v, true);
+    assert_eq!(queue(&h), ["onInsightArchived"]);
+    assert!(h.insight_shown(0, v).is_some());
+    h.insight_archived(0, v, false);
+    assert_eq!(get(&h, cobolt_forms::viewer_insight::ARCHIVED_PROP), "");
+
+    // Another version live: shown on the page the reader was on, by its id, which is now the third.
+    h.work.clear();
+    let v4 = vec![("summary".to_string(), "Summary".to_string()), ("overview".to_string(), "Overview".to_string()), ("regions".to_string(), "Regions".to_string())];
+    h.insight_version_changed(0, v, "insight:sales", 4, &v4);
+    assert_eq!((get(&h, "InsightVersion").as_str(), get(&h, "Page").as_str(), get(&h, "_PageCount").as_str()), ("4", "3", "3"));
+    assert_eq!(queue(&h), ["onInsightVersionChanged"], "not a load: no onLoaded");
+    assert_eq!(h.insight_shown(0, v).map(|s| s.version), Some(4));
+    // A page the new version does not have: its first.
+    h.insight_version_changed(0, v, "insight:sales", 5, &pages()[..1]);
+    assert_eq!(get(&h, "Page"), "1");
+
+    // A record that cannot be read: why, and the page stays.
+    h.work.clear();
+    h.insight_refresh_failed(0, v, "The insight \"sales\" is not published on this site (404).");
+    assert_eq!(queue(&h), ["onError"]);
+    assert_eq!(h.insight_shown(0, v).map(|s| s.version), Some(5));
 }

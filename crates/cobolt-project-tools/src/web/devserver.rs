@@ -161,6 +161,8 @@ struct State {
     /// The development Backend of this run: its address and token, put into
     /// the served `config.json` only (WASM-008 R6, D4).
     dev_backend: Mutex<Option<DevBackend>>,
+    /// The project whose published insights `/insights/` serves (spec 117 T63), `None` for none.
+    insights: Mutex<Option<PathBuf>>,
     /// The size `/__prc/phone` frames the application at; `None`: no such page.
     phone: Mutex<Option<PhoneFrame>>,
     /// The address the page has moved to (the project's page port was changed): `/__prc/version` names it, and the
@@ -546,6 +548,14 @@ impl ServerHandle {
         }
     }
 
+    /// Serve the published insights of the project at `project` under `/insights/`, as the installed site does
+    /// (spec 117 T63): `None` serves nothing there. See [`insight_answer`].
+    pub fn set_insights(&self, project: Option<PathBuf>) {
+        if let Ok(mut i) = self.state.insights.lock() {
+            *i = project;
+        }
+    }
+
     /// Serve `/__prc/phone` with the application framed at `frame` (`None`: not served).
     pub fn set_phone(&self, frame: Option<PhoneFrame>) {
         if let Ok(mut f) = self.state.phone.lock() {
@@ -639,6 +649,7 @@ pub fn start(dir: &Path, options: &ServeOptions) -> Result<ServerHandle, ServeEr
         build_errors: Mutex::new(Vec::new()),
         page_strings: Mutex::new(PageStrings::default()),
         dev_backend: Mutex::new(None),
+        insights: Mutex::new(None),
         phone: Mutex::new(None),
         moved_to: Mutex::new(None),
         held: AtomicU64::new(0),
@@ -1184,6 +1195,23 @@ fn handle(mut stream: TcpStream, state: &State) -> std::io::Result<()> {
             return finish(stream, state);
         }
     }
+    if bare.starts_with("/insights/") {
+        // An insight's files are the published version's, as nginx serves them: never the bundle's folder, never with
+        // the reload script (the player checks every byte against the version's manifest), and with the page's own
+        // policy (spec 117 T60, T61, T63).
+        let project = state.insights.lock().ok().and_then(|p| p.clone());
+        let headers: Vec<(&str, String)> = cobolt_web_bundle::csp::insight_file_headers(bare).into_iter().filter(|(k, _)| *k != "Cache-Control").collect();
+        match project.map_or(InsightAnswer::NotFound, |p| insight_answer(&p, bare)) {
+            InsightAnswer::File(file) => match std::fs::read(&file) {
+                Ok(body) => respond(&mut stream, 200, "OK", mime_for(&file), &headers, &body, head_only, state)?,
+                Err(_) => text_response(&mut stream, 404, "Not Found", "not found", head_only, state)?,
+            },
+            InsightAnswer::Live(body) => respond(&mut stream, 200, "OK", "application/json; charset=utf-8", &headers, &body, head_only, state)?,
+            InsightAnswer::Refused => text_response(&mut stream, 403, "Forbidden", "refused", head_only, state)?,
+            InsightAnswer::NotFound => text_response(&mut stream, 404, "Not Found", "not found", head_only, state)?,
+        }
+        return finish(stream, state);
+    }
     match resolve(&state.root, &request.path) {
         Ok(file) => match std::fs::read(&file) {
             Ok(mut body) => {
@@ -1206,6 +1234,75 @@ fn handle(mut stream: TcpStream, state: &State) -> std::io::Result<()> {
         Err(ResolveError::NotFound) => text_response(&mut stream, 404, "Not Found", "not found", head_only, state)?,
     }
     finish(stream, state)
+}
+
+/// What the Preview answers for a path under `/insights/` (spec 117 T63).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InsightAnswer {
+    /// A file of a published version's page (`insights/<id>/versions/vNNNN/bundle/…`).
+    File(PathBuf),
+    /// `live.json`: the version Development serves, as the package writes it for its target.
+    Live(Vec<u8>),
+    /// A path that would leave the version's page.
+    Refused,
+    /// Anything else: no such insight, version or file, a removed insight, or a path the installed site does not serve.
+    NotFound,
+}
+
+/// The answer for `path` (a URL path without its query) under `/insights/`, from the project at `project`:
+/// `/insights/<id>/live.json` is the version live on **Development** (the target a developer's run shows, as the
+/// desktop Viewer reads it) and whether the insight is archived; `/insights/<id>/vNNNN/<file>` is that file of the
+/// version's `bundle/`. The version's files are served as published: the player checks them against the manifest
+/// and asks the Backend to vouch for it. The draft, `state.toml` and the version's other files are never served.
+pub fn insight_answer(project: &Path, path: &str) -> InsightAnswer {
+    use cobolt_insight::state::{State as Lifecycle, StateFile, DEVELOPMENT};
+    let Some(rest) = path.strip_prefix("/insights/") else { return InsightAnswer::NotFound };
+    let (id, rest) = rest.split_once('/').unwrap_or((rest, ""));
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+        return InsightAnswer::NotFound;
+    }
+    let folder = project.join("insights").join(id);
+    let numbers = || -> Vec<u32> {
+        let mut out: Vec<u32> = std::fs::read_dir(folder.join("versions"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                name.strip_prefix('v').and_then(|d| d.parse::<u32>().ok()).filter(|n| cobolt_insight::version::folder_name(*n) == name)
+            })
+            .collect();
+        out.sort_unstable();
+        out
+    };
+    let Some(record) = std::fs::read_to_string(folder.join("state.toml")).ok().and_then(|t| StateFile::from_toml(&t).ok()).map(|r| r.file) else {
+        return InsightAnswer::NotFound;
+    };
+    if record.state == Lifecycle::Removed {
+        return InsightAnswer::NotFound;
+    }
+    if rest == "live.json" {
+        let Some(deployed) = cobolt_insight::target::TargetFile::of(&record, DEVELOPMENT, &numbers()) else { return InsightAnswer::NotFound };
+        let live = serde_json::json!({ "version": deployed.live, "archived": deployed.archived });
+        return InsightAnswer::Live(format!("{live}\n").into_bytes());
+    }
+    let Some((version, file)) = rest.split_once('/') else { return InsightAnswer::NotFound };
+    let Some(n) = version.strip_prefix('v').and_then(|d| d.parse::<u32>().ok()).filter(|n| cobolt_insight::version::folder_name(*n) == version) else {
+        return InsightAnswer::NotFound;
+    };
+    // A folder is not a file, as nginx's `try_files $uri` has it: the player names each file.
+    if file.is_empty() || file.ends_with('/') || n > record.last_version {
+        return InsightAnswer::NotFound;
+    }
+    // `resolve` keeps the answer inside the canonical folder it is given.
+    let Ok(page) = std::fs::canonicalize(folder.join("versions").join(version).join("bundle")) else { return InsightAnswer::NotFound };
+    match resolve(&page, &format!("/{file}")) {
+        // `resolve` turns a folder into its `index.html`; nginx does not.
+        Ok(_) if page.join(file).is_dir() => InsightAnswer::NotFound,
+        Ok(found) => InsightAnswer::File(found),
+        Err(ResolveError::Refused(_)) => InsightAnswer::Refused,
+        Err(ResolveError::NotFound) => InsightAnswer::NotFound,
+    }
 }
 
 fn finish(mut stream: TcpStream, state: &State) -> std::io::Result<()> {
@@ -1287,6 +1384,100 @@ mod tests {
 
     fn get(port: u16, path: &str) -> Reply {
         raw(port, &format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"))
+    }
+
+    /// Insight `id` of a project at `project`, with `versions` published (a page under `bundle/`) and `record`.
+    fn published(project: &Path, id: &str, versions: &[u32], record: &cobolt_insight::state::StateFile) {
+        let folder = project.join("insights").join(id);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("insight.cins"), "{\"the\": \"draft\"}").unwrap();
+        for &n in versions {
+            let info = cobolt_insight::version::VersionInfo {
+                format: 1,
+                insight: id.into(),
+                number: n,
+                label: format!("v{n}"),
+                notes: String::new(),
+                author: "ana".into(),
+                time: "2026-12-14T12:00:00Z".into(),
+                draft_hash: "sha256:00".into(),
+                player: "2.1.0".into(),
+                contract: 3,
+            };
+            let files = vec![
+                ("insight.cins".to_string(), format!("{{\"version\": {n}}}").into_bytes()),
+                ("bundle/index.html".to_string(), format!("<!doctype html><p>v{n}</p>").into_bytes()),
+                ("bundle/manifest.json".to_string(), b"{}".to_vec()),
+            ];
+            cobolt_insight::version::publish_snapshot(&folder.join("versions"), &info, &files).unwrap();
+        }
+        std::fs::write(folder.join("state.toml"), record.to_toml()).unwrap();
+    }
+
+    #[test]
+    fn the_preview_serves_the_published_insights_as_the_installed_site_does() {
+        use cobolt_insight::state::{Actor, StateFile};
+        let ana = Actor { who: "ana", when: "2026-12-14T12:00:00Z" };
+        let (outer, root) = bundle("insights");
+        let project = outer.join("project");
+        // sales: v1 then v2 published, v2 live on Development; old: archived; gone: removed.
+        let sales = StateFile::create("sales", &ana).publish(&ana, None).unwrap().edit(&ana).unwrap().publish(&ana, None).unwrap();
+        published(&project, "sales", &[1, 2], &sales);
+        published(&project, "old", &[1], &StateFile::create("old", &ana).publish(&ana, None).unwrap().archive(&ana, None).unwrap());
+        let gone = StateFile::create("gone", &ana).publish(&ana, None).unwrap().archive(&ana, None).unwrap().remove(&ana, None).unwrap();
+        published(&project, "gone", &[1], &gone);
+        std::fs::write(project.join("insights/sales/draft-secret.txt"), "DRAFT").unwrap();
+
+        // With live reload on, as the Preview runs.
+        let server = start(&root, &ServeOptions::default()).unwrap();
+        assert_eq!(get(server.port(), "/insights/sales/live.json").status, 404, "nothing is served before the project is set");
+        server.set_insights(Some(project.clone()));
+
+        let live = get(server.port(), "/insights/sales/live.json");
+        assert_eq!(live.status, 200);
+        assert_eq!(live.header("Cache-Control"), Some("no-store"));
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&live.body).unwrap(), serde_json::json!({ "version": 2, "archived": false }));
+        let old = get(server.port(), "/insights/old/live.json");
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&old.body).unwrap()["archived"], true);
+        assert_eq!(get(server.port(), "/insights/gone/live.json").status, 404, "a removed insight is not served");
+
+        // A version's page: its bytes as published (no reload script), with the page's own policy, readable from the
+        // sandboxed frame's opaque origin.
+        for (path, want) in [("/insights/sales/v0001/index.html", "<!doctype html><p>v1</p>"), ("/insights/sales/v0002/index.html", "<!doctype html><p>v2</p>")] {
+            let page = get(server.port(), path);
+            assert_eq!(page.status, 200, "{path}");
+            assert_eq!(String::from_utf8_lossy(&page.body), want, "{path}: served as published");
+            assert_eq!(page.header("Content-Type"), Some("text/html; charset=utf-8"));
+            assert_eq!(page.header("Access-Control-Allow-Origin"), Some("*"));
+            let csp = page.header("Content-Security-Policy").unwrap_or_default();
+            assert!(csp.ends_with("frame-ancestors 'self'") && csp.starts_with(cobolt_web_bundle::insight::page::PAGE_CSP), "{path}: {csp}");
+        }
+        assert_eq!(get(server.port(), "/insights/sales/v0002/manifest.json").header("Content-Type"), Some("application/json; charset=utf-8"));
+
+        // Nothing but a version's page: not the draft, the record, the version's other files, a later version, or a
+        // way out of the page's folder.
+        for path in [
+            "/insights/sales/insight.cins",
+            "/insights/sales/state.toml",
+            "/insights/sales/draft-secret.txt",
+            "/insights/sales/v0002/insight.cins",
+            "/insights/sales/v0002/SHA256SUMS",
+            "/insights/sales/v0003/index.html",
+            // A folder, as nginx's `try_files $uri` answers it: the player names `index.html`.
+            "/insights/sales/v0002/",
+            "/insights/sales/v2/index.html",
+            "/insights/sales/versions/v0001/bundle/index.html",
+            "/insights/../index.html",
+            "/insights/nope/live.json",
+            "/insights/gone/v0001/index.html",
+        ] {
+            let r = get(server.port(), path);
+            assert!(r.status == 404 || r.status == 403, "{path}: {}", r.status);
+            assert!(!String::from_utf8_lossy(&r.body).contains("DRAFT") && !String::from_utf8_lossy(&r.body).contains("version"), "{path}");
+        }
+        assert_eq!(get(server.port(), "/insights/sales/v0002/..%2F..%2Finsight.cins").status, 403);
+        cobolt_insight::version::make_writable(&outer);
+        let _ = std::fs::remove_dir_all(&outer);
     }
 
     #[test]

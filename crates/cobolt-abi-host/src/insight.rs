@@ -47,7 +47,18 @@ pub fn answer_text(frame: &[u8]) -> Result<String, String> {
 }
 
 /// The events an insight raises on its Viewer, by name (a host queues an event by a static name).
-pub const EVENTS: [&str; 6] = ["onLoadProgress", "onLoaded", "onError", "onInsightVisualClick", "onInsightSelectionChanged", "onInsightPageChanged"];
+pub const EVENTS: [&str; 9] = [
+    "onLoadProgress",
+    "onLoaded",
+    "onError",
+    "onInsightVisualClick",
+    "onInsightSelectionChanged",
+    "onInsightPageChanged",
+    "onInsightFilterChanged",
+    // `InsightRefresh` (T63).
+    "onInsightVersionChanged",
+    "onInsightArchived",
+];
 
 pub fn event_name(name: &str) -> Option<&'static str> {
     EVENTS.into_iter().find(|e| e.eq_ignore_ascii_case(name))

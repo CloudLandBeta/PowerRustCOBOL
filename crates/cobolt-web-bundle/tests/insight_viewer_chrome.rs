@@ -40,21 +40,21 @@ fn read(rel: &str) -> String {
     std::fs::read_to_string(format!("{ROOT}/{rel}")).unwrap_or_else(|e| panic!("{rel}: {e}"))
 }
 
-/// The example's insight as version 3 of a deployed application: its page's files and its manifest.
-fn version_files() -> Vec<(String, Vec<u8>)> {
+/// The example's insight as version `version` of a deployed application: its page's files and its manifest.
+fn version_files(version: u32) -> Vec<(String, Vec<u8>)> {
     let sources: Vec<DataSource> = ["LEDGER", "CUSTMAST", "TICKETS", "TARGETS"].iter().map(|n| DataSource::from_toml(&read(&format!("examples/PowerInsights/insights/datasources/{n}.cdsrc"))).unwrap()).collect();
     let model = SemanticModel::from_toml(&read("examples/PowerInsights/insights/models/sales.csem")).unwrap();
     let insight = Insight::from_json(&read(&format!("examples/PowerInsights/insights/{ID}/insight.cins"))).unwrap();
     let doc = PlayerDoc::freeze(&insight, &Catalog::new(&sources, Some(&model)).unwrap()).unwrap();
     let dir = format!("{ROOT}/assets/web-player");
     let (js, wasm) = (std::fs::read(format!("{dir}/parts/insight/insight.js")).unwrap(), std::fs::read(format!("{dir}/parts/insight/insight_bg.wasm")).unwrap());
-    let b = assemble_insight_bundle(&InsightBundleInput { doc: &doc, sources: &sources, queries: &insight.queries, version: 3, player: "2.1.0", part_js: &js, part_wasm: &wasm, entropy_len: 0 }).unwrap();
+    let b = assemble_insight_bundle(&InsightBundleInput { doc: &doc, sources: &sources, queries: &insight.queries, version, player: "2.1.0", part_js: &js, part_wasm: &wasm, entropy_len: 0 }).unwrap();
     b.files.iter().map(|f| (f.path.clone(), f.bytes.clone())).collect()
 }
 
 /// The Backend's folder: the same version published as the IDE publishes it, its bundle under `bundle/` and every file
 /// in its `SHA256SUMS` (P13: what the Backend vouches for).
-fn publish_for_backend(root: &Path, bundle: &[(String, Vec<u8>)]) {
+fn publish_for_backend(root: &Path, version: u32, bundle: &[(String, Vec<u8>)]) {
     use cobolt_insight::version::{publish_snapshot, VersionInfo};
     let mut files = vec![
         ("insight.cins".to_string(), read(&format!("examples/PowerInsights/insights/{ID}/insight.cins")).into_bytes()),
@@ -64,7 +64,7 @@ fn publish_for_backend(root: &Path, bundle: &[(String, Vec<u8>)]) {
         files.push((format!("datasources/{n}.cdsrc"), read(&format!("examples/PowerInsights/insights/datasources/{n}.cdsrc")).into_bytes()));
     }
     files.extend(bundle.iter().map(|(p, b)| (format!("bundle/{p}"), b.clone())));
-    let info = VersionInfo { format: 1, insight: ID.into(), number: 3, label: "v3".into(), notes: String::new(), author: "ana".into(), time: "2026-12-14T12:00:00Z".into(), draft_hash: "sha256:00".into(), player: "2.1.0".into(), contract: 3 };
+    let info = VersionInfo { format: 1, insight: ID.into(), number: version, label: format!("v{version}"), notes: String::new(), author: "ana".into(), time: "2026-12-14T12:00:00Z".into(), draft_hash: "sha256:00".into(), player: "2.1.0".into(), contract: 3 };
     publish_snapshot(&root.join("insights").join(ID).join("versions"), &info, &files).unwrap();
 }
 
@@ -119,7 +119,7 @@ const PROPS: &str = r#"__pr.handle().then(a => {
   const inst = Object.values(s).find(i => i.form === 'main-form');
   if (!inst) return null;
   // The snapshot names properties in lower case.
-  const pick = (n) => { const c = inst.controls[n] || {}; return { format: c.format || '', version: c.insightversion || '', page: c.page || '', pages: c._pagecount || '', error: c.lasterror || '', loaded: c._loadedsource || '' }; };
+  const pick = (n) => { const c = inst.controls[n] || {}; return { format: c.format || '', version: c.insightversion || '', page: c.page || '', pages: c._pagecount || '', error: c.lasterror || '', loaded: c._loadedsource || '', archivedmark: c._insightarchived || '', filters: c.insightfilters || '' }; };
   return JSON.stringify({ live: pick('VWR-LIVE'), tampered: pick('VWR-TAMPERED'), archived: pick('VWR-ARCHIVED'), frames: [...__pr.root().querySelectorAll('iframe[data-pr-insight]')].map(f => ({ src: f.getAttribute('src'), sandbox: f.getAttribute('sandbox') })) });
 })"#;
 
@@ -134,6 +134,14 @@ window.__pr = {
       const s = JSON.parse(a.player.snapshot());
       const inst = Number(Object.entries(s).find(([, i]) => i.form === 'main-form')[0]);
       return a.player.invoke(inst, 'VWR-LIVE', 'SetProperty', [prop, value]);
+    });
+  },
+  // Call a method of the live Viewer as the program would.
+  invoke(method, args) {
+    return this.handle().then(a => {
+      const s = JSON.parse(a.player.snapshot());
+      const inst = Number(Object.entries(s).find(([, i]) => i.form === 'main-form')[0]);
+      return a.player.invoke(inst, 'VWR-LIVE', method, args);
     });
   },
 };
@@ -158,9 +166,12 @@ fn insight_viewer_chrome_a_web_forms_viewer_shows_a_verified_version_in_a_sandbo
     let started = std::time::Instant::now();
     let player_out = support::built_player();
     // The Backend, with version 3 published in its folder: it vouches for that version's manifest (P13).
-    let files = version_files();
+    let files = version_files(3);
+    // Version 4, published since: `InsightRefresh` finds it once live.json names it (T63).
+    let files_v4 = version_files(4);
     let backend_root = tempfile::tempdir().unwrap();
-    publish_for_backend(backend_root.path(), &files);
+    publish_for_backend(backend_root.path(), 3, &files);
+    publish_for_backend(backend_root.path(), 4, &files_v4);
     let calls = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let root = backend_root.path().to_path_buf();
     let backend = Backend::start_answering(0, 0, calls.clone(), std::sync::Arc::new(move |call| insight_service(&root, call)));
@@ -191,6 +202,9 @@ fn insight_viewer_chrome_a_web_forms_viewer_shows_a_verified_version_in_a_sandbo
             _ => bytes.clone(),
         };
         write(dir.path(), &format!("insights/{ID}/v0005/{path}"), &bytes);
+    }
+    for (path, bytes) in &files_v4 {
+        write(dir.path(), &format!("insights/{ID}/v0004/{path}"), bytes);
     }
     write(dir.path(), "insights/gone/live.json", br#"{"version":1,"archived":true}"#);
 
@@ -269,9 +283,35 @@ fn insight_viewer_chrome_a_web_forms_viewer_shows_a_verified_version_in_a_sandbo
     page.eval("__pr.set('InsightMode', 'ReadOnly')").unwrap();
     frame_wait(&mut frame, "document.querySelector('[data-mode]')?.dataset.mode === 'readonly'", 10, "InsightMode ReadOnly reaches the page");
 
+    // T63: the methods, as the program calls them. InsightGoToPage moves the form's Page and the page with it.
+    page.eval(&format!("__pr.invoke('InsightGoToPage', [{}])", json!(tabs[1]))).unwrap();
+    frame_wait(&mut frame, &format!("document.querySelector('.pr-insight-tabs button[aria-current=\"page\"]')?.dataset.page === {}", json!(tabs[1])), 10, "InsightGoToPage shows the second page");
+    assert_eq!(props(&mut page)["live"]["page"], "2");
+    page.eval("__pr.invoke('InsightGoToPage', ['no-such-page'])").unwrap();
+    page.wait_for(&("(".to_owned() + PROPS + ").then(t => JSON.parse(t).live.error.includes('no-such-page'))"), 10).unwrap_or_else(|e| panic!("a page it does not have: {e}; {}", props(&mut page)));
     assert!(page.exceptions.is_empty(), "the player threw: {:#?}", page.exceptions);
     assert!(frame.exceptions.is_empty(), "the page threw: {:#?}", frame.exceptions);
     drop(frame);
+
+    // InsightRefresh with version 4 live: read, checked and vouched for as at the start, then shown in a frame of its
+    // own on the page the reader was on.
+    write(dir.path(), &format!("insights/{ID}/live.json"), br#"{"version":4,"archived":false}"#);
+    page.eval("__pr.invoke('InsightRefresh', [])").unwrap();
+    let to_v4 = "(".to_owned() + PROPS + &format!(").then(t => {{ const s = t && JSON.parse(t); return !!s && s.live.version === '4' && s.frames.length === 1 && s.frames[0].src === 'insights/{ID}/v0004/index.html'; }})");
+    page.wait_for(&to_v4, 30).unwrap_or_else(|e| panic!("InsightRefresh did not show version 4: {e}; {}", props(&mut page)));
+    let s4 = props(&mut page);
+    assert_eq!(s4["live"]["page"], "2", "the reader stays on the page they were on: {s4}");
+    let asked: Vec<Value> = calls.lock().unwrap().iter().map(|c| serde_json::from_str(c).unwrap()).collect();
+    let vouched: Vec<&str> = asked.iter().filter_map(query_of).filter(|q| q.get("IQ-VISUAL").and_then(Value::as_str) == Some("@manifest")).filter_map(|q| q.get("IQ-VERSION").and_then(Value::as_str)).collect();
+    assert_eq!(vouched.iter().map(|v| v.trim()).collect::<Vec<_>>(), ["3", "4"], "version 4 was vouched for before it was shown");
+    // Archived since: raised once, and the page stays.
+    write(dir.path(), &format!("insights/{ID}/live.json"), br#"{"version":4,"archived":true}"#);
+    page.eval("__pr.invoke('InsightRefresh', [])").unwrap();
+    page.wait_for(&("(".to_owned() + PROPS + ").then(t => JSON.parse(t).live.archivedmark === '1')"), 20).unwrap_or_else(|e| panic!("InsightRefresh did not find it archived: {e}; {}", props(&mut page)));
+    let archived = props(&mut page);
+    assert_eq!((archived["live"]["version"].as_str(), archived["frames"].as_array().map(Vec::len)), (Some("4"), Some(1)), "the page stays: {archived}");
+    write(dir.path(), &format!("insights/{ID}/live.json"), br#"{"version":3,"archived":false}"#);
+    assert!(page.exceptions.is_empty(), "the player threw: {:#?}", page.exceptions);
 
     // P13: the web folder's manifest replaced by another that still lists every file's hash (here the same manifest,
     // written compactly). The player's own checks pass; the Backend does not vouch for it, so nothing is shown.
@@ -292,7 +332,7 @@ fn insight_viewer_chrome_a_web_forms_viewer_shows_a_verified_version_in_a_sandbo
     server.stop();
     backend.kill();
     println!(
-        "T61 in Chrome: insight:{ID} resolved to v3 and verified, shown in a sandboxed frame ({} visuals asked through the host and showed its answer); Page both ways and InsightMode reached the page; a changed insight.json was refused (`{tampered}`), an archived insight too; a manifest the Backend did not vouch for was refused (`{why}`); {:.1} s",
+        "T61 in Chrome: insight:{ID} resolved to v3 and verified, shown in a sandboxed frame ({} visuals asked through the host and showed its answer); Page both ways and InsightMode reached the page; InsightGoToPage moved it, and InsightRefresh showed v4 (vouched) on the same page, then found it archived; a changed insight.json was refused (`{tampered}`), an archived insight too; a manifest the Backend did not vouch for was refused (`{why}`); {:.1} s",
         refused,
         started.elapsed().as_secs_f64()
     );

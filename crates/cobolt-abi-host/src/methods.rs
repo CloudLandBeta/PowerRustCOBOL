@@ -752,13 +752,32 @@ pub fn call(tree: &mut FormTree, ctl: usize, method: &str, args: &[&str]) -> Res
                 }
             }
         }
-        // Spec 117 §11.2: a web form's Viewer shows no insight in this version (T41; M12 brings it).
-        "INSIGHTGOTOPAGE" | "INSIGHTSETFILTER" | "INSIGHTCLEARFILTERS" | "INSIGHTASK" | "INSIGHTEXPORT" | "INSIGHTREFRESH"
-            if is_class(&tree.ctls[ctl], ControlType::Viewer) =>
-        {
-            return Err(MethodError::Unsupported(format!(
-                "{method} acts on an insight, and a Viewer in a web or mobile form does not show insights in this version; open the insight's published page in the browser instead"
-            )))
+        // Spec 117 §11.2 (T63): the desktop's rules, from the Viewer's properties. `InsightRefresh` is a command to
+        // the page, which reads the site's `live.json` again.
+        _ if is_class(&tree.ctls[ctl], ControlType::Viewer) && cobolt_forms::viewer_insight::METHODS.contains(&m.as_str()) => {
+            use cobolt_forms::viewer_insight as vi;
+            struct Side<'a> {
+                tree: &'a mut FormTree,
+                ctl: usize,
+                out: &'a mut Outcome,
+            }
+            impl vi::InsightSide for Side<'_> {
+                fn get(&self, prop: &str) -> String {
+                    self.tree.get(self.ctl, prop)
+                }
+                fn set(&mut self, prop: &str, value: String) {
+                    put(self.tree, self.ctl, prop, &value, self.out);
+                }
+                fn event(&mut self, name: &str) {
+                    if let Some(event) = vi::EVENTS.iter().chain(["onError"].iter()).find(|e| **e == name) {
+                        self.out.events.push(EventReq { ctl: self.ctl, event: *event });
+                    }
+                }
+            }
+            let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+            if vi::method(&mut Side { tree, ctl, out: &mut out }, &m, &args) == Some(vi::MethodDone::Refresh) {
+                tree.command(ctl, vi::REFRESH_COMMAND, Vec::new());
+            }
         }
         "PRINT" | "SHARE" | "SAVEAS" | "SAVEASPDF" | "SAVE-AS-PDF" if is_class(&tree.ctls[ctl], ControlType::Viewer) => {
             return Err(MethodError::Unsupported(format!(

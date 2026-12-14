@@ -611,6 +611,143 @@ pub const SAVE_AS_REFUSED: &str =
 /// `LastError` for an insight method while the Viewer shows no insight.
 pub const NO_INSIGHT: &str = "the Viewer is not showing an insight: set Source to insight:<name> first";
 
+// ── the insight methods (§11.2), on every host ──────────────────────────────────────────────────────
+//
+// The desktop's interpreter and runner (`cobolt-runtime`'s Viewer door) and the browser's host
+// (`cobolt-abi-host`) answer the methods alike from the Viewer's properties: which page the insight
+// has, its filters, its selection. Only `InsightRefresh` reads the insight's record again, which each
+// host reads from where it is: the project's files, or the site's `live.json`.
+
+/// The insight methods of §11.2, upper case.
+pub const METHODS: [&str; 6] = ["INSIGHTGOTOPAGE", "INSIGHTSETFILTER", "INSIGHTCLEARFILTERS", "INSIGHTASK", "INSIGHTEXPORT", "INSIGHTREFRESH"];
+
+/// The pages of the insight a Viewer shows, one `id<TAB>name` per line: a property each host keeps
+/// and no program reads.
+pub const PAGES_PROP: &str = "_InsightPages";
+
+/// Set once `InsightRefresh` found the insight archived, so `onInsightArchived` is raised once.
+pub const ARCHIVED_PROP: &str = "_InsightArchived";
+
+/// A Viewer as the insight methods see it, on any host.
+pub trait InsightSide {
+    /// A property, as the program reads it (empty when it has none).
+    fn get(&self, prop: &str) -> String;
+    /// Write a property as the program's own write would.
+    fn set(&mut self, prop: &str, value: String);
+    /// Raise one of the control's events.
+    fn event(&mut self, name: &str);
+}
+
+/// The command the browser's host sends its page for `InsightRefresh` (the player reads `live.json` again).
+pub const REFRESH_COMMAND: &str = "insight-refresh";
+
+/// What the host does once [`method`] has answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MethodDone {
+    /// Nothing more: the properties and events are the answer.
+    Done,
+    /// `InsightRefresh` on a Viewer showing an insight: the host reads the insight's record again.
+    Refresh,
+}
+
+fn truthy(s: &str) -> bool {
+    let t = s.trim();
+    t == "1" || t.eq_ignore_ascii_case("true") || t.eq_ignore_ascii_case("yes") || t.eq_ignore_ascii_case("on")
+}
+
+/// View 1's `name`, under either spelling.
+pub fn view1(side: &dyn InsightSide, name: &str) -> String {
+    let prefixed = side.get(&format!("View1{name}"));
+    if prefixed.is_empty() {
+        side.get(name)
+    } else {
+        prefixed
+    }
+}
+
+/// Write view 1's `name` under both spellings (`View1<name>` and `<name>`).
+pub fn set_view1(side: &mut dyn InsightSide, name: &str, value: String) {
+    side.set(&format!("View1{name}"), value.clone());
+    side.set(name, value);
+}
+
+/// `LastError` and `onError`.
+pub fn fail(side: &mut dyn InsightSide, why: impl Into<String>) {
+    side.set("LastError", why.into());
+    side.event("onError");
+}
+
+/// Whether the Viewer is showing an insight that loaded.
+pub fn showing(side: &dyn InsightSide) -> bool {
+    crate::viewer::ViewerFormat::from_str(&side.get("Format")) == crate::viewer::ViewerFormat::Insight && is_insight_source(&side.get("_LoadedSource"))
+}
+
+/// One of the insight methods (`m`, upper case) with the program's arguments: `None` when `m` is not
+/// one. A method on a Viewer showing no insight fails with [`NO_INSIGHT`].
+pub fn method(side: &mut dyn InsightSide, m: &str, args: &[String]) -> Option<MethodDone> {
+    if !METHODS.contains(&m) {
+        return None;
+    }
+    let arg = |i: usize| args.get(i).map(|v| v.trim().to_string()).unwrap_or_default();
+    if !showing(side) {
+        fail(side, NO_INSIGHT);
+        return Some(MethodDone::Done);
+    }
+    match m {
+        "INSIGHTGOTOPAGE" => {
+            let wanted = arg(0);
+            let pages = side.get(PAGES_PROP);
+            let found = pages.lines().position(|l| {
+                let (id, name) = l.split_once('\t').unwrap_or((l, ""));
+                id.eq_ignore_ascii_case(&wanted) || (!name.is_empty() && name.eq_ignore_ascii_case(&wanted))
+            });
+            match found {
+                Some(i) => set_view1(side, "Page", (i + 1).to_string()),
+                None => {
+                    let ids: Vec<&str> = pages.lines().map(|l| l.split('\t').next().unwrap_or(l)).collect();
+                    fail(side, format!("the insight has no page \"{wanted}\": its pages are {}", ids.join(", ")));
+                }
+            }
+        }
+        "INSIGHTSETFILTER" => match set_filter(&view1(side, "InsightFilters"), &arg(0), &arg(1)) {
+            Ok(filters) => {
+                set_view1(side, "InsightFilters", filters);
+                side.event("onInsightFilterChanged");
+            }
+            Err(why) => fail(side, why),
+        },
+        "INSIGHTCLEARFILTERS" => {
+            let had_filters = !view1(side, "InsightFilters").trim().is_empty();
+            let had_selection = !view1(side, "InsightSelection").trim().is_empty();
+            if had_filters {
+                set_view1(side, "InsightFilters", String::new());
+                side.event("onInsightFilterChanged");
+            }
+            if had_selection {
+                set_view1(side, "InsightSelection", String::new());
+                side.event("onInsightSelectionChanged");
+            }
+        }
+        "INSIGHTASK" => {
+            let why = if truthy(&view1(side, "InsightAskBar")) { ASK_LATER } else { ASK_BAR_OFF };
+            fail(side, why);
+        }
+        "INSIGHTEXPORT" => {
+            let (word, path) = (arg(0), arg(1));
+            match export_format(&word) {
+                None => fail(side, format!("InsightExport writes {}; \"{word}\" is not one of them", EXPORT_FORMATS.join(", "))),
+                Some(f) if !export_allowed(&view1(side, "InsightAllowExport"), f) => {
+                    fail(side, format!("InsightAllowExport does not list {f}: add it to the list to allow this export"))
+                }
+                Some(_) if path.is_empty() => fail(side, "InsightExport names the file to write: InsightExport(format, path)"),
+                Some(_) => fail(side, EXPORT_LATER),
+            }
+        }
+        _ => return Some(MethodDone::Refresh),
+    }
+    Some(MethodDone::Done)
+}
+
 // ── the page's host (T40, T61) ───────────────────────────────────────────────────────────────────
 //
 // What every host of an insight's page holds alike, the desktop's web view (`cobolt-form-host`) and
@@ -969,6 +1106,78 @@ mod tests {
         let sel = read_filters(r#"{"selections":[{"visual":"v","field":"f","values":["x"]}]}"#).unwrap_err();
         assert!(sel.contains("slicers only"), "{sel}");
         assert!(read_filters("").unwrap().is_empty());
+    }
+
+    /// A Viewer's properties and the events it raised, as a host keeps them.
+    #[derive(Default)]
+    struct FakeSide {
+        props: std::collections::BTreeMap<String, String>,
+        events: Vec<String>,
+    }
+    impl InsightSide for FakeSide {
+        fn get(&self, prop: &str) -> String {
+            self.props.get(prop).cloned().unwrap_or_default()
+        }
+        fn set(&mut self, prop: &str, value: String) {
+            self.props.insert(prop.to_string(), value);
+        }
+        fn event(&mut self, name: &str) {
+            self.events.push(name.to_string());
+        }
+    }
+
+    /// T63: the insight methods every host answers alike, from the Viewer's properties.
+    #[test]
+    fn the_insight_methods_answer_alike_on_every_host() {
+        let call = |side: &mut FakeSide, m: &str, args: &[&str]| {
+            side.events.clear();
+            let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+            method(side, m, &args)
+        };
+        let mut side = FakeSide::default();
+        assert_eq!(call(&mut side, "SHOW", &[]), None, "not an insight method");
+        assert_eq!(call(&mut side, "INSIGHTGOTOPAGE", &["regions"]), Some(MethodDone::Done));
+        assert_eq!((side.get("LastError").as_str(), side.events.as_slice()), (NO_INSIGHT, &["onError".to_string()][..]));
+
+        for (k, v) in [("Format", "Insight"), ("_LoadedSource", "insight:sales@Live"), (PAGES_PROP, "overview\tOverview\nregions\tRegions & channels"), ("Page", "1")] {
+            side.set(k, v.into());
+        }
+        side.set("LastError", String::new());
+        // A page by its id or its name, in any case.
+        call(&mut side, "INSIGHTGOTOPAGE", &["Regions & Channels"]);
+        assert_eq!((side.get("Page").as_str(), side.get("View1Page").as_str()), ("2", "2"));
+        call(&mut side, "INSIGHTGOTOPAGE", &["overview"]);
+        assert_eq!(side.get("Page"), "1");
+        call(&mut side, "INSIGHTGOTOPAGE", &["nope"]);
+        assert_eq!(side.get("LastError"), "the insight has no page \"nope\": its pages are overview, regions");
+
+        call(&mut side, "INSIGHTSETFILTER", &["region", "South"]);
+        assert_eq!(side.events, ["onInsightFilterChanged"]);
+        assert!(side.get("InsightFilters").contains("South") && side.get("View1InsightFilters") == side.get("InsightFilters"));
+        side.set("InsightSelection", "{\"x\":1}".into());
+        call(&mut side, "INSIGHTCLEARFILTERS", &[]);
+        assert_eq!(side.events, ["onInsightFilterChanged", "onInsightSelectionChanged"]);
+        assert!(side.get("InsightFilters").is_empty() && side.get("InsightSelection").is_empty());
+        call(&mut side, "INSIGHTCLEARFILTERS", &[]);
+        assert!(side.events.is_empty(), "nothing to clear raises nothing");
+
+        call(&mut side, "INSIGHTASK", &["why"]);
+        assert_eq!(side.get("LastError"), ASK_BAR_OFF);
+        side.set("InsightAskBar", "true".into());
+        call(&mut side, "INSIGHTASK", &["why"]);
+        assert_eq!(side.get("LastError"), ASK_LATER);
+        call(&mut side, "INSIGHTEXPORT", &["DOCX", "a.docx"]);
+        assert!(side.get("LastError").contains("\"DOCX\" is not one of them"), "{}", side.get("LastError"));
+        call(&mut side, "INSIGHTEXPORT", &["CSV", "a.csv"]);
+        assert!(side.get("LastError").starts_with("InsightAllowExport does not list CSV"), "{}", side.get("LastError"));
+        side.set("InsightAllowExport", "CSV".into());
+        call(&mut side, "INSIGHTEXPORT", &["CSV", "a.csv"]);
+        assert_eq!(side.get("LastError"), EXPORT_LATER);
+
+        // The record is read again by the host, from where it is.
+        side.set("LastError", String::new());
+        assert_eq!(call(&mut side, "INSIGHTREFRESH", &[]), Some(MethodDone::Refresh));
+        assert!(side.events.is_empty() && side.get("LastError").is_empty());
     }
 
     /// P13: the call a browser host makes for the manifest, its answer read, and a page that asks for it refused.

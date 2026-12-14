@@ -21842,7 +21842,7 @@ pages, a ComboBox that filters by channel and a line that reports what the user 
 | `InsightGoToPage( name )` | Shows the page `name`, by its id or its name as the insight shows it. `Page` follows. An unknown page raises `onError`, and `LastError` lists the pages there are. |
 | `InsightSetFilter( field value )` | Filters on `field = value`, as a slicer does. It replaces any filter on that field and applies to every visual whose query has the field. An empty value removes the field's filter. |
 | `InsightClearFilters()` | Clears the filters and the selection. |
-| `InsightRefresh()` | Reads the record again. For a live reference, a version published since is opened (verified first) and `onInsightVersionChanged` raised. An insight archived or removed since raises `onInsightArchived`. |
+| `InsightRefresh()` | Reads the record again. For a live reference, a version published since is opened (verified first) and `onInsightVersionChanged` raised, on the page the reader was on when the new version has it. An insight archived or removed since raises `onInsightArchived` and stays shown. On a web form the record is the site's `live.json`, and the Backend vouches for the new version before it is shown. |
 | `InsightAsk( text )` | Asking in words comes with a later version. Today it raises `onError` saying so. |
 | `InsightExport( format path )` | Exporting data comes with a later version. Today it raises `onError` saying so. `SaveAsPdf` writes the current page. |
 
@@ -21971,11 +21971,14 @@ installed, replaces what they changed. On a development computer,
 
 ### 27.8 Caveats
 
-- **Desktop forms only, for now.** On a Web (`.wcfrm`) or Mobile (`.mcfrm`) form, Check refuses
-  a Viewer whose `Source` is an `insight:` reference, and the same reference quoted in the form's
-  code. Link to the insight's own page with a Hyperlink instead, where the insights are deployed.
-  Deploying insights to a web server, and showing them in web and mobile forms, come in a later
-  version.
+- **Desktop and web forms, not mobile ones yet.** A Viewer on a Web (`.wcfrm`) form shows the
+  version the site serves, in a sandboxed frame, once the Backend has vouched for it; its
+  properties, methods and events are the desktop's. The Preview serves the project's published
+  versions, with the one live on Development as `@Live`; an installed package serves the target it
+  was built for. A Web project's insight needs its Backend, for its data and for that check. On a
+  Mobile (`.mcfrm`) form, Check refuses a Viewer whose `Source` is an `insight:` reference, and the
+  same reference quoted in the form's code: link to the insight's own page with a Hyperlink
+  instead, where the insights are deployed.
 - **Where the page is drawn.** On macOS and Windows, the page runs in the Viewer on the main
   window and in the ContentPane's active form. A form opened as a window of its own, and every
   form on Linux, show the page's summary instead: the insight's name, the page and its visuals.

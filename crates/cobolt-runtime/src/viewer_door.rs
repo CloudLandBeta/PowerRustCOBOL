@@ -337,9 +337,9 @@ pub fn method(state: &mut ViewerState, side: &mut dyn ViewerSide, m: &str, args:
 // interactively is the host's (T40); until then the Viewer paints the page's summary.
 
 /// The pages of the insight shown, one `id<TAB>name` per line.
-pub const INSIGHT_PAGES: &str = "_InsightPages";
+pub const INSIGHT_PAGES: &str = cobolt_forms::viewer_insight::PAGES_PROP;
 /// Set once `InsightRefresh` found the insight archived, so `onInsightArchived` is raised once.
-const INSIGHT_ARCHIVED: &str = "_InsightArchived";
+const INSIGHT_ARCHIVED: &str = cobolt_forms::viewer_insight::ARCHIVED_PROP;
 
 /// Write view 1's `name` under both spellings (`View1<name>` and `<name>`). The rules' own writes
 /// are not mirrored by the write hook, which is off while they run.
@@ -419,72 +419,27 @@ fn open_insight(side: &mut dyn ViewerSide, path: &str) -> bool {
     }
 }
 
-/// The insight methods of §11.2 (`m`, upper case): what each answers, or `None` when `m` is not one.
+/// The insight methods of §11.2 (`m`, upper case): the rules every host shares
+/// ([`cobolt_forms::viewer_insight::method`]), and `InsightRefresh` from the project's files. `None` when `m` is
+/// not one of them.
 fn insight_method(side: &mut dyn ViewerSide, m: &str, args: &[String]) -> Option<Option<String>> {
     use cobolt_forms::viewer_insight as vi;
-    let arg = |i: usize| args.get(i).map(|v| v.trim().to_string()).unwrap_or_default();
-    if !matches!(m, "INSIGHTGOTOPAGE" | "INSIGHTSETFILTER" | "INSIGHTCLEARFILTERS" | "INSIGHTASK" | "INSIGHTEXPORT" | "INSIGHTREFRESH") {
-        return None;
+    /// The door's side as the shared rules see it.
+    struct Side<'a>(&'a mut dyn ViewerSide);
+    impl vi::InsightSide for Side<'_> {
+        fn get(&self, prop: &str) -> String {
+            self.0.get(prop)
+        }
+        fn set(&mut self, prop: &str, value: String) {
+            self.0.set(prop, value);
+        }
+        fn event(&mut self, name: &str) {
+            self.0.event(name);
+        }
     }
-    if !showing_insight(side) {
-        fail(side, vi::NO_INSIGHT);
-        return Some(None);
-    }
-    match m {
-        "INSIGHTGOTOPAGE" => {
-            let wanted = arg(0);
-            let pages = side.get(INSIGHT_PAGES);
-            let found = pages.lines().position(|l| {
-                let (id, name) = l.split_once('\t').unwrap_or((l, ""));
-                id.eq_ignore_ascii_case(&wanted) || (!name.is_empty() && name.eq_ignore_ascii_case(&wanted))
-            });
-            match found {
-                Some(i) => set_view1(side, "Page", (i + 1).to_string()),
-                None => {
-                    let ids: Vec<&str> = pages.lines().map(|l| l.split('\t').next().unwrap_or(l)).collect();
-                    fail(side, format!("the insight has no page \"{wanted}\": its pages are {}", ids.join(", ")));
-                }
-            }
-        }
-        "INSIGHTSETFILTER" => match vi::set_filter(&view_prop(side, "InsightFilters"), &arg(0), &arg(1)) {
-            Ok(filters) => {
-                set_view1(side, "InsightFilters", filters);
-                side.event("onInsightFilterChanged");
-            }
-            Err(why) => fail(side, why),
-        },
-        "INSIGHTCLEARFILTERS" => {
-            let had_filters = !view_prop(side, "InsightFilters").trim().is_empty();
-            let had_selection = !view_prop(side, "InsightSelection").trim().is_empty();
-            if had_filters {
-                set_view1(side, "InsightFilters", String::new());
-                side.event("onInsightFilterChanged");
-            }
-            if had_selection {
-                set_view1(side, "InsightSelection", String::new());
-                side.event("onInsightSelectionChanged");
-            }
-        }
-        "INSIGHTASK" => {
-            if !truthy(&view_prop(side, "InsightAskBar")) {
-                fail(side, vi::ASK_BAR_OFF);
-            } else {
-                fail(side, vi::ASK_LATER);
-            }
-        }
-        "INSIGHTEXPORT" => {
-            let (word, path) = (arg(0), arg(1));
-            match vi::export_format(&word) {
-                None => fail(side, format!("InsightExport writes {}; \"{word}\" is not one of them", vi::EXPORT_FORMATS.join(", "))),
-                Some(f) if !vi::export_allowed(&view_prop(side, "InsightAllowExport"), f) => {
-                    fail(side, format!("InsightAllowExport does not list {f}: add it to the list to allow this export"))
-                }
-                Some(_) if path.is_empty() => fail(side, "InsightExport names the file to write: InsightExport(format, path)"),
-                Some(_) => fail(side, vi::EXPORT_LATER),
-            }
-        }
-        "INSIGHTREFRESH" => refresh_insight(side),
-        _ => unreachable!(),
+    match vi::method(&mut Side(side), m, args)? {
+        vi::MethodDone::Done => {}
+        vi::MethodDone::Refresh => refresh_insight(side),
     }
     Some(None)
 }

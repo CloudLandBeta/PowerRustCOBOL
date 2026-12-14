@@ -515,6 +515,7 @@ impl Shared {
             match name.as_str() {
                 "playanimation" | "play" | "stopanimation" | "pause" => verbs.push((ctl, name, args)),
                 "find-next" | "find-prev" => self.find_step(inner, inst, ctl, name == "find-next"),
+                n if n == cobolt_forms::viewer_insight::REFRESH_COMMAND => self.refresh_insight(inner, inst, ctl),
                 "dismiss-all" => {
                     let ids: Vec<u32> = self.state.try_borrow().map(|st| st.toasts.iter().filter(|t| t.inst == inst && t.ctl == ctl).map(|t| t.id).collect()).unwrap_or_default();
                     for id in ids {

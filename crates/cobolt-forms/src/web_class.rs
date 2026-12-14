@@ -290,9 +290,9 @@ const VIEWER_EXCEPTIONS: &[Exception] = &[
 pub const VIEWER_SOURCES: &[&str] = &["Source", "View1Source", "View2Source"];
 
 /// Spec 117 R19: the class of what a Viewer shows. An `insight:` source reads its data through the
-/// Backend (`INSIGHT-SERVICE`), so it is class C; a document stays class B. A web or mobile form's
-/// Viewer shows insights with M12; until then Check refuses the source
-/// ([`insight_on_web_alternative`]) and the browser's insight methods answer *unsupported*.
+/// Backend (`INSIGHT-SERVICE`), so it is class C; a document stays class B. A web form's Viewer shows
+/// insights (T61, T63); a mobile form's shows them with M12, and until then Check refuses the source
+/// ([`insight_on_mobile_alternative`]).
 pub fn viewer_source_class(source: &str) -> Class {
     if crate::viewer_insight::is_insight_source(source) {
         C
@@ -301,11 +301,11 @@ pub fn viewer_source_class(source: &str) -> Class {
     }
 }
 
-/// What Check prints beside a web or mobile form's Viewer showing the insight `name`, until M12:
-/// the insight's own page, at the address the browser deployment serves it from (spec §11.3).
-pub fn insight_on_web_alternative(name: &str) -> String {
+/// What Check prints beside a mobile form's Viewer showing the insight `name`, until M12: the
+/// insight's own page, at the address the browser deployment serves it from (spec §11.3).
+pub fn insight_on_mobile_alternative(name: &str) -> String {
     format!(
-        "a Viewer in a web or mobile form shows insights in a later version: open the insight's own page in the browser instead, /insights/{name}/ where the insights are deployed (a Hyperlink to it)"
+        "a Viewer in a mobile form shows insights in a later version: open the insight's own page in the browser instead, /insights/{name}/ where the insights are deployed (a Hyperlink to it)"
     )
 }
 
@@ -708,7 +708,7 @@ mod tests {
         }
         assert_eq!(class_of(&ControlType::Viewer), B, "the Viewer itself stays class B");
         assert_eq!(VIEWER_SOURCES, ["Source", "View1Source", "View2Source"]);
-        let alt = insight_on_web_alternative("sales");
+        let alt = insight_on_mobile_alternative("sales");
         assert!(alt.contains("later version") && alt.contains("/insights/sales/"), "{alt}");
     }
 
