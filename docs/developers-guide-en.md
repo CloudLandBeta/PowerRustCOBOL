@@ -21533,8 +21533,10 @@ the IDE serves on `127.0.0.1` and opens in the project's Preview browser:
 > whole window: the title bar, the Visuals tab with its tiles, the page with its cards and the
 > Format tab showing the line chart's slots.
 
-The Studio is laid out in four parts: a **title bar**, a **left rail** with four tabs, the
-**stage** with the page, and an **inspector** with four tabs.
+The Studio is laid out in four parts, from left to right under a **title bar**: a **left rail**
+with four tabs, the **inspector** with four tabs beside it, and the **stage** with the page, which
+takes the rest of the width. What you pick on the left is worked on right next to it, and the page
+gets the widest part of the window.
 
 | Part | What you do there |
 |---|---|
@@ -21548,17 +21550,19 @@ The Studio is laid out in four parts: a **title bar**, a **left rail** with four
 
 An insight that is Archived or Removed opens read-only.
 
-**The rails fold and resize, as the IDE's toolbox and properties pane do.** Drag the strip between
-a rail and the page to make the rail wider or narrower. Its tabs and the Visuals tiles keep their
+**The rails fold and resize, as the IDE's toolbox and properties pane do.** Drag the strip on a
+rail's right edge to make the rail wider or narrower; the page takes what is left. Its tabs and the Visuals tiles keep their
 size and move to the next line when they no longer fit. Make the left rail narrower than its widest
 tab and it folds to an icon rail: its tabs and the open tab's buttons become icons (each named when
 you point at it), and each dataset shows two letters, *SA* for *Sales (all sources)*. Make the
-inspector narrower than 240 px and it folds to a thin strip with only its chevron. A rail's chevron
+inspector narrower than 240 px and it folds to a thin strip with only its chevron. Both fold to
+the left, and the page widens. A rail's chevron
 (at the top of the rail) and the two buttons at the right end of the title bar fold it or open it
 again. A folded rail opens at the width it had; drag its strip out to open it at another. Double-click
 the strip for the default width. With the strip focused, the arrow keys move it, and **Home** opens
 the rail at the default width. The Studio remembers what you chose, for every insight, in that
-browser. In a window narrower than 860 px the rails stack under the page, open.
+browser. In a window narrower than 860 px they stack, open: the left rail, the inspector, then the
+page.
 
 **What comes in a later version is shown, disabled.** The Studio already shows where these will be,
 and each says *Not in this version yet* when you point at it: **Paper**, **Viewing as**,

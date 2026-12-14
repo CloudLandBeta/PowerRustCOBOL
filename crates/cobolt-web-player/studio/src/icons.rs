@@ -51,7 +51,7 @@ fn paths(name: &str) -> &'static str {
         "scatter" => "<path d='M4 4v16h16'/><circle cx='9' cy='14' r='1.5'/><circle cx='13' cy='9' r='1.5'/><circle cx='17' cy='12' r='1.5'/><circle cx='11' cy='16' r='1'/>",
         "heatmap" => "<rect x='3' y='4' width='5' height='5'/><rect x='9.5' y='4' width='5' height='5'/><rect x='16' y='4' width='5' height='5'/><rect x='3' y='10.5' width='5' height='5'/><rect x='9.5' y='10.5' width='5' height='5'/><rect x='16' y='10.5' width='5' height='5'/>",
         "pane-left" => "<rect x='3' y='4' width='18' height='16' rx='2'/><path d='M9 4v16'/><path d='M5.5 8h1.5'/><path d='M5.5 11h1.5'/>",
-        "pane-right" => "<rect x='3' y='4' width='18' height='16' rx='2'/><path d='M15 4v16'/><path d='M17 8h1.5'/><path d='M17 11h1.5'/>",
+        "pane-inspector" => "<rect x='3' y='4' width='18' height='16' rx='2'/><path d='M7.5 4v16'/><path d='M13.5 4v16'/><path d='M9.75 8h1.5'/><path d='M9.75 11h1.5'/>",
         "chev" => "<path d='M14.5 6l-6 6 6 6'/>",
         "bar3d" => "<path d='M4 20h16'/><path d='M6 20v-8l3-2v8'/><path d='M6 12h3'/><path d='M12 20V7l3-2v13'/><path d='M12 7h3'/>",
         _ => "<circle cx='12' cy='12' r='8'/>",
@@ -76,7 +76,7 @@ mod tests {
         for name in [
             "logo", "back", "desktop", "tablet", "phone", "paper", "undo", "redo", "data", "visuals", "templates", "layers", "format", "query",
             "notes", "code", "spark", "info", "lock", "versions", "export", "share", "publish", "plus", "filter", "dim", "measure", "key", "kpi",
-            "gauge", "column", "bar", "line", "area", "donut", "table", "treemap", "scatter", "heatmap", "bar3d", "pane-left", "pane-right", "chev",
+            "gauge", "column", "bar", "line", "area", "donut", "table", "treemap", "scatter", "heatmap", "bar3d", "pane-left", "pane-inspector", "chev",
         ] {
             assert_ne!(paths(name), paths("no such icon"), "{name}");
             let svg = icon(name);

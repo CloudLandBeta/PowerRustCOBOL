@@ -150,7 +150,7 @@ pub struct Texts {
     pub your_access: &'static str,
     pub pages: &'static str,
     pub pane_left: &'static str,
-    pub pane_right: &'static str,
+    pub pane_inspector: &'static str,
     pub resize: &'static str,
 }
 
@@ -327,7 +327,7 @@ impl Texts {
             self.your_access,
             self.pages,
             self.pane_left,
-            self.pane_right,
+            self.pane_inspector,
             self.resize,
         ]
     }
@@ -475,7 +475,7 @@ static EN: Texts = Texts {
     your_access: "Your access: every row (developer)",
     pages: "Pages",
     pane_left: "Collapse the left pane to icons, or expand it",
-    pane_right: "Collapse or expand the right pane",
+    pane_inspector: "Collapse or expand the inspector",
     resize: "Drag to resize; too narrow, the pane collapses. Double-click for the default width.",
 };
 
@@ -619,7 +619,7 @@ static ES: Texts = Texts {
     your_access: "Su acceso: todas las filas (desarrollador)",
     pages: "Páginas",
     pane_left: "Contraer el panel izquierdo a iconos, o expandirlo",
-    pane_right: "Contraer o expandir el panel derecho",
+    pane_inspector: "Contraer o expandir el inspector",
     resize: "Arrastre para cambiar el tamaño; demasiado estrecho, el panel se contrae. Doble clic para el ancho predeterminado.",
 };
 
@@ -763,7 +763,7 @@ static PT: Texts = Texts {
     your_access: "Seu acesso: todas as linhas (desenvolvedor)",
     pages: "Páginas",
     pane_left: "Recolher o painel esquerdo em ícones, ou expandi-lo",
-    pane_right: "Recolher ou expandir o painel direito",
+    pane_inspector: "Recolher ou expandir o inspetor",
     resize: "Arraste para redimensionar; estreito demais, o painel se recolhe. Clique duas vezes para a largura padrão.",
 };
 
@@ -907,7 +907,7 @@ static JA: Texts = Texts {
     your_access: "アクセス範囲: すべての行 (開発者)",
     pages: "ページ",
     pane_left: "左パネルをアイコンに折りたたむ/展開する",
-    pane_right: "右パネルを折りたたむ/展開する",
+    pane_inspector: "インスペクターを折りたたむ/展開する",
     resize: "ドラッグしてサイズを変更します。狭くしすぎるとパネルは折りたたまれます。ダブルクリックで既定の幅に戻ります。",
 };
 
@@ -1051,7 +1051,7 @@ static ZH: Texts = Texts {
     your_access: "您的访问权限：所有行（开发者）",
     pages: "页面",
     pane_left: "将左侧面板折叠为图标，或展开",
-    pane_right: "折叠或展开右侧面板",
+    pane_inspector: "折叠或展开检查器",
     resize: "拖动以调整大小；过窄时面板会折叠。双击恢复默认宽度。",
 };
 
@@ -1195,6 +1195,6 @@ static FR: Texts = Texts {
     your_access: "Votre accès : toutes les lignes (développeur)",
     pages: "Pages",
     pane_left: "Réduire le volet gauche en icônes, ou le développer",
-    pane_right: "Réduire ou développer le volet droit",
+    pane_inspector: "Réduire ou développer l’inspecteur",
     resize: "Faites glisser pour redimensionner ; trop étroit, le volet se réduit. Double-cliquez pour la largeur par défaut.",
 };

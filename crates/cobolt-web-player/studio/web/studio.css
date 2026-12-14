@@ -118,22 +118,24 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .ib:disabled { opacity: .4; cursor: default; }
 
 /* ── the three columns ─────────────────────────────────────────────────────── */
-/* Each rail's width is the developer's (--lw-user, --rw-user, set by the page from its splitter) or the default
-   (T47). A folded rail is an icon rail on the left and a strip with only its chevron on the right, as the IDE's
-   toolbox and properties pane fold (T48); its splitter stays, so dragging it out opens the rail again. */
+/* The left rail, the inspector beside it, and the insight on the right with the rest of the width (operator,
+   2026-12-14). Each rail's width is the developer's (--lw-user, --iw-user, set by the page from the splitter on its
+   right edge) or the default (T47). A folded rail is an icon rail (the left one) or a strip with only its chevron
+   (the inspector), as the IDE's toolbox and properties pane fold (T48); its splitter stays, so dragging it out opens
+   the rail again. */
 .main {
-  --lw: var(--lw-user, 280px); --rw: var(--rw-user, 320px); --ls: 10px; --rs: 10px;
-  flex: 1; min-height: 0; display: grid; grid-template-columns: var(--lw) var(--ls) minmax(0, 1fr) var(--rs) var(--rw);
+  --lw: var(--lw-user, 280px); --iw: var(--iw-user, 320px); --ls: 10px; --is: 10px;
+  flex: 1; min-height: 0; display: grid; grid-template-columns: var(--lw) var(--ls) var(--iw) var(--is) minmax(0, 1fr);
 }
 .left { grid-column: 1; }
 .split-left { grid-column: 2; }
-.stage { grid-column: 3; }
-.split-right { grid-column: 4; }
-.right { grid-column: 5; }
+.inspector { grid-column: 3; }
+.split-inspector { grid-column: 4; }
+.stage { grid-column: 5; }
 .is-preview .main { grid-template-columns: minmax(0, 1fr); }
 .is-preview .stage { grid-column: 1; }
-.is-preview .left, .is-preview .right, .is-preview .split, .is-preview .pane-t, .is-preview .ask, .is-preview .strip { display: none; }
-.left, .right { min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.is-preview .left, .is-preview .inspector, .is-preview .split, .is-preview .pane-t, .is-preview .ask, .is-preview .strip { display: none; }
+.left, .inspector { min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .split { position: relative; cursor: col-resize; touch-action: none; outline: none; }
 .split::before { content: ""; position: absolute; top: 0; bottom: 0; left: -4px; right: -4px; } /* an 18 px grip */
 .split::after {
@@ -149,9 +151,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .rhead { display: flex; align-items: flex-start; border-bottom: 1px solid var(--line); flex: none; }
 .tabs { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--tabw), 1fr)); gap: 2px; padding: 6px; }
 .left { --tabw: 86px; }
-.right { --tabw: 60px; }
+.inspector { --tabw: 60px; }
 .rhead .fold { flex: none; margin: 8px 4px; }
-.right .fold .i { transform: scaleX(-1); } /* an open inspector folds to the right */
 .q-m { display: none; }
 .tabs button {
   min-width: 0; border: 0; background: transparent; border-radius: 8px; padding: 6px 4px; font-size: 11.5px; font-weight: 700;
@@ -347,7 +348,7 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
 /* ── folded rails (T48); a narrow window stacks the rails instead, open ──────── */
 @media (min-width: 861px) {
   .fold-left .main { --lw: 60px; }
-  .fold-right .main { --rw: 36px; }
+  .fold-inspector .main { --iw: 36px; }
   .fold-left .left .tabs button span, .fold-left .left .tile span, .fold-left .left .q-t {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
   }
@@ -367,21 +368,21 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
     letter-spacing: .02em; background: var(--hi2); color: var(--accent);
   }
   .fold-left .left .qcard.bad .q-m { color: var(--bad); }
-  .fold-right .right .tabs, .fold-right .right .pane { display: none; }
-  .fold-right .right .rhead { justify-content: center; border-bottom: 0; }
-  .fold-right .right .fold { margin: 8px 0; }
-  .fold-right .right .fold .i { transform: none; }
+  .fold-inspector .inspector .tabs, .fold-inspector .inspector .pane { display: none; }
+  .fold-inspector .inspector .rhead { justify-content: center; border-bottom: 0; }
+  .fold-inspector .inspector .fold { margin: 8px 0; }
+  .fold-inspector .inspector .fold .i { transform: scaleX(-1); }
 }
 
 @media (max-width: 1180px) {
-  .main { --lw: var(--lw-user, 240px); --rw: var(--rw-user, 280px); }
+  .main { --lw: var(--lw-user, 240px); --iw: var(--iw-user, 280px); }
   .ffs button span, .top .btn span, .brand small, .who select { display: none; }
 }
 @media (max-width: 860px) {
   .main { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .left, .stage, .right { grid-column: 1; }
+  .left, .stage, .inspector { grid-column: 1; }
   .split, .fold, .pane-t { display: none; }
-  .left, .right { max-height: 46vh; }
+  .left, .inspector { max-height: 46vh; }
 }
 @media (prefers-reduced-motion: reduce) {
   .device { transition: none; }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Visual Insight Studio (spec 117 T32–T36, T45): load the Studio, ask the IDE for the session, the insight and its
-// catalog, and draw the shell (the title bar, the left rail, the stage and the inspector), the Queries, Visuals,
+// catalog, and draw the shell (the title bar, the left rail, the inspector and the insight on the right), the Queries, Visuals,
 // Format and Dataset panes and the canvas. The rails can be hidden and resized (T47); the page remembers how. Every URL is relative
 // to the page, which the IDE serves on loopback; writes go to the draft API (T33) as JSON from this page only.
 //
@@ -15,12 +15,12 @@ const PANES_KEY = 'prc-insight-studio.panes';
 // The narrowest an open rail may be (T48): the left one holds its widest tab (86 px, studio.css --tabw) beside its
 // chevron, and one Visuals tile; the inspector, as the IDE's properties pane, its narrowest usable form. Narrower than
 // that, a rail folds: the left one to an icon rail, the inspector to a strip with only its chevron.
-const MIN_OPEN = { left: 140, right: 240 };
+const MIN_OPEN = { left: 140, inspector: 240 };
 const MIN_STAGE = 360;
 
 const state = {
   lang: 'en', id: '', opened: null, catalog: null, query: '', draft: null, table: '', samples: {}, undo: 0, redo: 0,
-  page: '', ff: 'desktop', canvas: null, drawing: 0, selected: '', left: 'visuals', right: 'format', preview: false, unanswered: false,
+  page: '', ff: 'desktop', canvas: null, drawing: 0, selected: '', left: 'visuals', inspector: 'format', preview: false, unanswered: false,
   panes: loadPanes(),
 };
 const app = () => document.getElementById('app');
@@ -231,7 +231,7 @@ function select(visual) {
   for (const c of app().querySelectorAll('.canvas .pr-insight-card')) c.classList.toggle('selected', c.dataset.visual === visual);
   paintFormat();
   paintQueries(); // the selected visual's query is the one open
-  if (state.right === 'query') { fresh(); paint(); }
+  if (state.inspector === 'query') { fresh(); paint(); }
 }
 
 function formatChange(el) {
@@ -282,7 +282,7 @@ function paint() {
 // tables, read by the IDE once per table and kept for the session.
 function paintDrawer() {
   const drawer = app().querySelector('.drawer');
-  if (!drawer || state.right !== 'query' || !state.opened) return;
+  if (!drawer || state.inspector !== 'query' || !state.opened) return;
   try {
     drawer.innerHTML = dataset_tab(request({ query: shownQuery(), draft: state.draft, table: state.table, samples: state.samples }));
   } catch (e) {
@@ -345,10 +345,10 @@ async function applyDataset() {
 
 // Opens a dataset in the inspector, opening the inspector if it was folded.
 function openDataset(id) {
-  state.right = 'query'; state.query = id; fresh();
+  state.inspector = 'query'; state.query = id; fresh();
   if (state.selected) select('');
-  const shown = state.panes.right.shown;
-  state.panes.right.shown = true;
+  const shown = state.panes.inspector.shown;
+  state.panes.inspector.shown = true;
   if (!shown) { savePanes(); paintPanes(); }
   paint();
   if (!shown) drawCanvas();
@@ -381,7 +381,7 @@ function shownQuery() {
 
 // The two rails' tabs: which is on, which pane shows.
 function paintTabs() {
-  for (const [kind, on] of [['ltab', state.left], ['rtab', state.right]]) {
+  for (const [kind, on] of [['ltab', state.left], ['itab', state.inspector]]) {
     for (const b of app().querySelectorAll(`[data-${kind}]`)) {
       const me = b.dataset[kind] === on;
       b.classList.toggle('on', me);
@@ -389,7 +389,7 @@ function paintTabs() {
     }
   }
   for (const p of app().querySelectorAll('.left .pane')) p.hidden = p.dataset.pane !== state.left;
-  for (const p of app().querySelectorAll('.right .pane')) p.hidden = p.dataset.pane !== state.right;
+  for (const p of app().querySelectorAll('.inspector .pane')) p.hidden = p.dataset.pane !== state.inspector;
   app().classList.toggle('is-preview', state.preview);
   paintPanes();
   for (const b of app().querySelectorAll('[data-mode]')) {
@@ -464,8 +464,8 @@ document.addEventListener('click', (ev) => {
   } else if (t.dataset.ltab) {
     state.left = t.dataset.ltab;
     paintTabs();
-  } else if (t.dataset.rtab) {
-    state.right = t.dataset.rtab; fresh();
+  } else if (t.dataset.itab) {
+    state.inspector = t.dataset.itab; fresh();
     paint();
   } else if (t.dataset.mode) {
     state.preview = t.dataset.mode === 'preview';
@@ -588,11 +588,12 @@ document.addEventListener('change', (ev) => {
 // `shown` is true while a rail is open; a folded rail keeps the width it had, for when it opens again.
 
 function loadPanes() {
-  const panes = { left: { shown: true, width: 0 }, right: { shown: true, width: 0 } };
+  const panes = { left: { shown: true, width: 0 }, inspector: { shown: true, width: 0 } };
   try {
     const saved = JSON.parse(localStorage.getItem(PANES_KEY) || '{}');
-    for (const side of ['left', 'right']) {
-      const p = saved[side] || {};
+    for (const side of ['left', 'inspector']) {
+      // The inspector was kept as `right` while it sat on the right (T47, T48).
+      const p = saved[side] || (side === 'inspector' && saved.right) || {};
       if (typeof p.shown === 'boolean') panes[side].shown = p.shown;
       if (Number.isFinite(p.width) && p.width >= MIN_OPEN[side]) panes[side].width = Math.round(p.width);
     }
@@ -607,7 +608,7 @@ function savePanes() {
 // The rails as state.panes says: open or folded, at the developer's width or the default (0).
 function paintPanes() {
   const el = app();
-  for (const [side, prop] of [['left', '--lw-user'], ['right', '--rw-user']]) {
+  for (const [side, prop] of [['left', '--lw-user'], ['inspector', '--iw-user']]) {
     const p = state.panes[side];
     el.classList.toggle('fold-' + side, !p.shown);
     if (p.width) el.style.setProperty(prop, p.width + 'px'); else el.style.removeProperty(prop);
@@ -616,7 +617,7 @@ function paintPanes() {
       b.setAttribute('aria-pressed', String(p.shown));
     }
     const split = el.querySelector(`[data-split="${side}"]`);
-    const rail = el.querySelector(side === 'left' ? '.left' : '.right');
+    const rail = el.querySelector('.' + side);
     if (split && rail) split.setAttribute('aria-valuenow', String(Math.round(rail.getBoundingClientRect().width)));
   }
 }
@@ -624,7 +625,7 @@ function paintPanes() {
 // The widest a rail may be: the stage keeps MIN_STAGE beside the other rail.
 function maxRail(side) {
   const main = app().querySelector('.main');
-  const other = app().querySelector(side === 'left' ? '.right' : '.left');
+  const other = app().querySelector(side === 'left' ? '.inspector' : '.left');
   const otherWidth = other && other.offsetParent ? other.getBoundingClientRect().width + 10 : 0;
   return Math.max(MIN_OPEN[side], main.getBoundingClientRect().width - otherWidth - 10 - MIN_STAGE);
 }
@@ -648,7 +649,7 @@ document.addEventListener('pointerdown', (ev) => {
   if (!split || ev.button !== 0) return;
   ev.preventDefault();
   const side = split.dataset.split;
-  const rail = app().querySelector(side === 'left' ? '.left' : '.right');
+  const rail = app().querySelector('.' + side);
   drag = { side, split, startX: ev.clientX, startWidth: rail.getBoundingClientRect().width, before: state.panes[side].width };
   split.setPointerCapture(ev.pointerId);
   split.classList.add('dragging');
@@ -657,7 +658,7 @@ document.addEventListener('pointerdown', (ev) => {
 document.addEventListener('pointermove', (ev) => {
   if (!drag) return;
   const dx = ev.clientX - drag.startX;
-  setRail(drag.side, drag.startWidth + (drag.side === 'left' ? dx : -dx));
+  setRail(drag.side, drag.startWidth + dx); // each splitter is on its rail's right edge
 });
 function endDrag(ev) {
   if (!drag) return;
@@ -687,12 +688,11 @@ document.addEventListener('keydown', (ev) => {
   const split = ev.target.closest && ev.target.closest('[data-split]');
   if (!split) return;
   const side = split.dataset.split;
-  const rail = app().querySelector(side === 'left' ? '.left' : '.right');
-  const step = ev.key === 'ArrowRight' ? 16 : ev.key === 'ArrowLeft' ? -16 : 0;
-  const grow = side === 'left' ? step : -step;
-  if (step && !state.panes[side].shown) {
+  const rail = app().querySelector('.' + side);
+  const grow = ev.key === 'ArrowRight' ? 16 : ev.key === 'ArrowLeft' ? -16 : 0; // each splitter is on its rail's right edge
+  if (grow && !state.panes[side].shown) {
     if (grow > 0) { state.panes[side].shown = true; paintPanes(); }
-  } else if (step) {
+  } else if (grow) {
     setRail(side, rail.getBoundingClientRect().width + grow);
   } else if (ev.key === 'Home') {
     state.panes[side] = { shown: true, width: 0 };

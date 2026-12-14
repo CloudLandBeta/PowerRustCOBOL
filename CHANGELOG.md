@@ -1,6 +1,18 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.183 — 2026-12-14
+
+**The Studio puts the inspector beside the left rail and the insight on the right (spec 117; operator, 2026-12-14).**
+- **Layout:** left rail, inspector, then the stage with the page, which takes the rest of the width. What is picked in the left rail is worked on right next to it, and the page gets the widest part of the window.
+- **Splitters and folding:** each rail's splitter is on its right edge, so dragging right widens it, and → widens it from the keyboard. Both rails fold to the left (the inspector to a 36 px strip), and the page widens. In a window narrower than 860 px they stack open: left rail, inspector, page.
+- **Names:** the inspector is called the inspector everywhere, no longer "right": its toggle says *Collapse or expand the inspector* in six languages, with an icon of its own; in the page, `.inspector`, `data-toggle`/`data-split="inspector"`, `data-itab`. A width saved under the old name is still read.
+- **The desktop Viewer test, for the checks by hand (T44):** `viewer_insight_desktop` takes `PRC_T40_HOLD` (keep the form open), `PRC_T40_MODE` (`ReadOnly`, `Kiosk`) and `PRC_T40_RCRUN` (an rcrun inside an app bundle, for a tool that drives apps by bundle); the form's label says the last `onInsightVisualClick`.
+- **Docs:** Developer's Guide §27.3.
+- **Rebuilt:** `assets/insight-studio`.
+- **Checked:** the Studio's tests (24 passed; the shell test checks the order left rail, inspector, page, each chevron at its rail's end and each splitter on its right edge), its freshness, the player's freshness (6 passed), `insight_studio` (2 passed). Live in the built Studio with a running Backend at 1500×860: left rail 280 px, inspector 320 px beside it, the page 852 px on the right; a real drag of the inspector's splitter to the right made it 420 px and was kept; its chevron folded it to 36 px (the page 1,136 px) and opened it at 420; → and Home moved it; at 800 px the three stack in order; no script errors.
+
+
 ## 2.1.182 — 2026-12-14
 
 **A dimension dropped in a value well is counted, as in a data and analytics tool, and `insight_describe` gives an agent what each visual runs (spec 117, T54 and T52's follow-up).**

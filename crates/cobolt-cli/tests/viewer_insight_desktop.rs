@@ -18,6 +18,10 @@
 //! cargo build -p cobolt-cli --bin rcrun
 //! PRC_T40_OUT=/some/folder cargo test -p cobolt-cli --test viewer_insight_desktop -- --ignored --nocapture
 //! ```
+//!
+//! For the checks by hand (T44: a real click, brushing, `ReadOnly` and `Kiosk`), `PRC_T40_HOLD=<seconds>` keeps
+//! the form open that long, or until its window is closed, and `PRC_T40_MODE=ReadOnly|Kiosk` sets the Viewer's
+//! `InsightMode`. The label at the top says the last click (`onInsightVisualClick`), and the list each selection as it is heard.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -72,13 +76,21 @@ fn form() -> Form {
     let mut f = Form::new("INSIGHT-DESK", "Insight on the desktop", 1100, 720);
     f.form_format = FormFormat::Both;
     f.responsive = true;
-    control(&mut f, "VWR-1", ControlType::Viewer, (16, 56, 800, 640), &[("Source", &format!("insight:{ID}")), ("Layout", "Web"), ("ShowToolbar", "false")]);
+    let mode = std::env::var("PRC_T40_MODE").unwrap_or_default();
+    let mut viewer = vec![("Source", format!("insight:{ID}")), ("Layout", "Web".into()), ("ShowToolbar", "false".into())];
+    if !mode.is_empty() {
+        viewer.push(("InsightMode", mode));
+    }
+    let viewer: Vec<(&str, &str)> = viewer.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    control(&mut f, "VWR-1", ControlType::Viewer, (16, 56, 800, 640), &viewer);
     control(&mut f, "LST-EV", ControlType::ListBox, (832, 56, 252, 500), &[]);
     control(&mut f, "CMB-1", ControlType::ComboBox, (16, 12, 300, 32), &[("Items", "One|Two|Three|Four|Five|Six|Seven|Eight")]);
+    control(&mut f, "LBL-CLICK", ControlType::Label, (548, 12, 536, 32), &[("Caption", "No click yet")]);
     control(&mut f, "BTN-WEB", ControlType::Button, (332, 12, 200, 32), &[("Caption", "Filter: channel Web")]);
     on(&mut f, "VWR-1", "onLoaded", &["INVOKE LST-EV \"AddItem\" USING \"loaded\""]);
     on(&mut f, "VWR-1", "onError", &["INVOKE LST-EV \"AddItem\" USING VWR-1::LastError"]);
     on(&mut f, "VWR-1", "onInsightSelectionChanged", &["INVOKE LST-EV \"AddItem\" USING VWR-1::InsightSelection"]);
+    on(&mut f, "VWR-1", "onInsightVisualClick", &["STRING \"Clicked \" VWR-1::ClickedVisual \" at \" VWR-1::ClickedValue INTO LBL-CLICK::Caption"]);
     on(&mut f, "VWR-1", "onInsightFilterChanged", &["INVOKE LST-EV \"AddItem\" USING VWR-1::InsightFilters"]);
     on(&mut f, "BTN-WEB", "onClick", &["INVOKE VWR-1::InsightSetFilter( \"channel\" \"Web\" )"]);
     f
@@ -92,7 +104,9 @@ fn screencapture(path: &Path) {
 #[test]
 #[ignore = "opens a window on this Mac and takes pictures of the screen: cargo build -p cobolt-cli --bin rcrun first"]
 fn a_running_forms_viewer_shows_a_published_insight_in_a_web_view() {
-    let rcrun = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/debug/rcrun");
+    // `PRC_T40_RCRUN`: another rcrun, for example a copy inside an app bundle, so a tool that drives apps by
+    // their bundle can be let into the form's window.
+    let rcrun = std::env::var_os("PRC_T40_RCRUN").map(PathBuf::from).unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/debug/rcrun"));
     assert!(rcrun.is_file(), "build rcrun first");
     let out = std::env::var_os("PRC_T40_OUT").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("prc-t40-out"));
     std::fs::create_dir_all(&out).unwrap();
@@ -138,10 +152,18 @@ fn a_running_forms_viewer_shows_a_published_insight_in_a_web_view() {
         .env("COBOLT_BACKEND_TOKEN", &token)
         .spawn()
         .unwrap();
-    std::thread::sleep(Duration::from_secs(12));
-    screencapture(&out.join("t40-1-insight.png"));
-    std::thread::sleep(Duration::from_secs(4));
-    screencapture(&out.join("t40-2-later.png"));
+    if let Some(hold) = std::env::var("PRC_T40_HOLD").ok().and_then(|s| s.parse::<u64>().ok()) {
+        println!("HOLD form pid {} for {hold} s (close its window to end sooner)", child.id());
+        let until = std::time::Instant::now() + Duration::from_secs(hold);
+        while std::time::Instant::now() < until && child.try_wait().ok().flatten().is_none() {
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    } else {
+        std::thread::sleep(Duration::from_secs(12));
+        screencapture(&out.join("t40-1-insight.png"));
+        std::thread::sleep(Duration::from_secs(4));
+        screencapture(&out.join("t40-2-later.png"));
+    }
     let _ = child.kill();
     let _ = child.wait();
 

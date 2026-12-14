@@ -10,7 +10,7 @@
 //! (`/s/<token>/`), and the API beside them (`/s/<token>/api/…`, `cobolt-project-tools`
 //! `insight_studio`). The page (`web/index.js`) asks `api/session` and hands its text to
 //! [`shell`], which answers the Studio's markup in the IDE's language: the title bar with the
-//! insight and its state, the left rail (Datasets, Visuals), the stage and the inspector (Format, Dataset).
+//! insight and its state, the left rail (Datasets, Visuals), the inspector (Format, Dataset) and the insight on the right.
 //! The page then asks `api/insight` and `api/catalog` and fills them: [`queries_pane`] and [`dataset_tab`]
 //! (T34, T47, T52, [`queries`], [`dataset`]); the draft is changed through `api/patch`, `api/undo` and `api/redo`
 //! (T33). A query is a dataset here, never a statement: the IDE answers each as its dataset and writes the
@@ -308,7 +308,7 @@ pub fn markup(s: &Session) -> String {
     }
     // The rails' toggles (T47): pressed while the rail shows.
     out.push_str("<span class=\"vsep\"></span>");
-    for (side, icon, label) in [("left", "pane-left", t.pane_left), ("right", "pane-right", t.pane_right)] {
+    for (side, icon, label) in [("left", "pane-left", t.pane_left), ("inspector", "pane-inspector", t.pane_inspector)] {
         out.push_str(&format!(
             "<button type=\"button\" class=\"ib pane-t on\" data-toggle=\"{side}\" aria-pressed=\"true\" title=\"{0}\" aria-label=\"{0}\">{1}</button>",
             esc(label),
@@ -332,7 +332,21 @@ pub fn markup(s: &Session) -> String {
     out.push_str("</aside>");
     out.push_str(&splitter("left", t));
 
-    // The stage.
+    // The inspector, beside the left rail (operator, 2026-12-14): what is picked on the left is worked on next to it.
+    out.push_str(&format!("<aside class=\"inspector glass\" aria-label=\"{}\"><div class=\"rhead\"><nav class=\"tabs\" role=\"tablist\">", esc(t.format)));
+    out.push_str(&rail_tab("itab", "format", "format", t.format, true));
+    out.push_str(&rail_tab("itab", "query", "query", t.query, false));
+    out.push_str(&later_tab("notes", t.notes, t));
+    out.push_str(&later_tab("code", t.code_tab, t));
+    out.push_str("</nav>");
+    out.push_str(&fold("inspector", t.pane_inspector));
+    out.push_str("</div>");
+    out.push_str(&format!("<div class=\"pane format\" data-pane=\"format\" role=\"tabpanel\" aria-label=\"{}\"></div>", esc(t.format)));
+    out.push_str(&format!("<div class=\"pane query drawer\" data-pane=\"query\" role=\"tabpanel\" aria-label=\"{}\" hidden></div>", esc(t.query)));
+    out.push_str("</aside>");
+    out.push_str(&splitter("inspector", t));
+
+    // The insight, on the right: the rest of the width.
     out.push_str("<section class=\"stage\">");
     out.push_str(&format!(
         "<form class=\"ask glass\" title=\"{}\"><div class=\"ask-row\"><span class=\"spark\">{}</span><input type=\"text\" placeholder=\"{}\" aria-label=\"{}\" disabled><button type=\"button\" class=\"btn pri\" disabled>{}</button></div><div class=\"chips\">",
@@ -373,24 +387,11 @@ pub fn markup(s: &Session) -> String {
         esc(t.canvas)
     ));
     out.push_str("</section>");
-    out.push_str(&splitter("right", t));
-
-    // The inspector.
-    out.push_str(&format!("<aside class=\"right glass\" aria-label=\"{}\"><div class=\"rhead\">", esc(t.format)));
-    out.push_str(&fold("right", t.pane_right));
-    out.push_str("<nav class=\"tabs\" role=\"tablist\">");
-    out.push_str(&rail_tab("rtab", "format", "format", t.format, true));
-    out.push_str(&rail_tab("rtab", "query", "query", t.query, false));
-    out.push_str(&later_tab("notes", t.notes, t));
-    out.push_str(&later_tab("code", t.code_tab, t));
-    out.push_str("</nav></div>");
-    out.push_str(&format!("<div class=\"pane format\" data-pane=\"format\" role=\"tabpanel\" aria-label=\"{}\"></div>", esc(t.format)));
-    out.push_str(&format!("<div class=\"pane query drawer\" data-pane=\"query\" role=\"tabpanel\" aria-label=\"{}\" hidden></div>", esc(t.query)));
-    out.push_str("</aside></div>");
+    out.push_str("</div>");
     out
 }
 
-/// The splitter beside a rail (T47): dragged, or moved with the arrow keys, it sets the rail's width.
+/// The splitter on a rail's right edge (T47): dragged, or moved with the arrow keys, it sets the rail's width.
 fn splitter(side: &str, t: &Texts) -> String {
     format!(
         "<div class=\"split split-{side}\" data-split=\"{side}\" role=\"separator\" aria-orientation=\"vertical\" tabindex=\"0\" title=\"{0}\" aria-label=\"{0}\"></div>",
@@ -399,7 +400,8 @@ fn splitter(side: &str, t: &Texts) -> String {
 }
 
 /// A rail's own collapse chevron (T48), as the IDE's toolbox and properties pane have: the left rail folds to an
-/// icon rail, the inspector to a strip that holds only this button. It flips the same state as the title bar's toggle.
+/// icon rail, the inspector to a strip that holds only this button; both fold to the left, toward the window's edge,
+/// and the insight takes the width. It flips the same state as the title bar's toggle.
 fn fold(side: &str, label: &str) -> String {
     format!(
         "<button type=\"button\" class=\"ib fold\" data-toggle=\"{side}\" aria-pressed=\"true\" title=\"{0}\" aria-label=\"{0}\">{1}</button>",
@@ -408,7 +410,7 @@ fn fold(side: &str, label: &str) -> String {
     )
 }
 
-/// A tab of a rail: `kind` is `ltab` (left) or `rtab` (the inspector). Its title names it when the rail is folded
+/// A tab of a rail: `kind` is `ltab` (left) or `itab` (the inspector). Its title names it when the rail is folded
 /// to icons.
 fn rail_tab(kind: &str, id: &str, icon: &str, label: &str, on: bool) -> String {
     format!(
@@ -471,34 +473,35 @@ mod tests {
         assert!(en.contains("Sales &lt;2026&gt;") && !en.contains("<2026>"), "{en}");
         assert!(en.contains("class=\"st st-published\">Published<") && en.contains("class=\"st st-live\">live v2<"), "{en}");
         assert!(en.contains("matches v2, which production serves"), "the strip says the state in words");
-        // The prototype's layout (T45): the title bar, the rails' tabs, the stage, the inspector.
-        for part in ["<header class=\"top glass\">", "<aside class=\"left glass\"", "<section class=\"stage\">", "<aside class=\"right glass\""] {
+        // The layout: the title bar, then the left rail, the inspector and the insight on the right (T45; operator,
+        // 2026-12-14).
+        for part in ["<header class=\"top glass\">", "<aside class=\"left glass\"", "<aside class=\"inspector glass\"", "<section class=\"stage\">"] {
             assert!(en.contains(part), "{part}");
         }
-        for (rail, tab, label) in [("ltab", "queries", "Datasets"), ("ltab", "visuals", "Visuals"), ("rtab", "format", "Format"), ("rtab", "query", "Dataset")] {
+        for (rail, tab, label) in [("ltab", "queries", "Datasets"), ("ltab", "visuals", "Visuals"), ("itab", "format", "Format"), ("itab", "query", "Dataset")] {
             assert!(en.contains(&format!("data-{rail}=\"{tab}\" role=\"tab\"")) && en.contains(&format!("<span>{label}</span>")), "{tab}");
         }
         assert!(en.contains("data-mode=\"preview\"") && en.contains("data-ff=\"tablet\""), "Preview and the form factors work");
         assert!(en.contains("data-action=\"undo\" title=\"Undo\" aria-label=\"Undo\" disabled>"), "an editable insight has Undo");
         assert!(!en.contains("st-readonly"));
         // Each rail has its toggle in the title bar, its own chevron (T48) and its splitter (T47).
-        for (side, label) in [("left", "Collapse the left pane to icons, or expand it"), ("right", "Collapse or expand the right pane")] {
+        for (side, label) in [("left", "Collapse the left pane to icons, or expand it"), ("inspector", "Collapse or expand the inspector")] {
             let toggle = format!("data-toggle=\"{side}\" aria-pressed=\"true\" title=\"{label}\"");
             assert_eq!(en.matches(&toggle).count(), 2, "{side}: the title bar's and the rail's");
             assert!(en.contains(&format!("class=\"ib fold\" {toggle}")), "{side}");
             assert!(en.contains(&format!("data-split=\"{side}\" role=\"separator\"")), "{side}");
         }
-        let [l, fl, sl, st, sr, r, fr] = [
+        let [l, fl, sl, i, fi, si, st] = [
             "<aside class=\"left",
             "class=\"ib fold\" data-toggle=\"left\"",
             "data-split=\"left\"",
+            "<aside class=\"inspector",
+            "class=\"ib fold\" data-toggle=\"inspector\"",
+            "data-split=\"inspector\"",
             "<section class=\"stage\"",
-            "data-split=\"right\"",
-            "<aside class=\"right",
-            "class=\"ib fold\" data-toggle=\"right\"",
         ]
         .map(|p| en.find(p).unwrap());
-        assert!(l < fl && fl < sl && sl < st && st < sr && sr < r && r < fr, "the splitters sit between the rails and the stage, each chevron in its rail");
+        assert!(l < fl && fl < sl && sl < i && i < fi && fi < si && si < st, "left rail, inspector, insight; each chevron at its rail's end, each splitter on its right edge");
         assert!(en.contains("role=\"tab\" aria-selected=\"true\" title=\"Visuals\">"), "a tab is named on the folded rail");
         // What this version does not have yet is there, disabled, its reason in its title.
         for later in ["Paper", "Versions", "Export", "Share", "Publish", "Templates", "Layers", "Notes", "Code", "Add a page"] {
