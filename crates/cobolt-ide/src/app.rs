@@ -22027,6 +22027,7 @@ impl CoboltApp {
                 // while a layer or the Non-Visuals tab is active.
                 d.properties.form_size_locked = !d.form_resizable();
                 d.properties.web_project = web_project;
+                d.properties.cognito_controls = crate::panels::properties::cognito_control_ids(&d.form.controls);
                 // WASM-036: the rows read the values the canvas paints, at its size and in its scheme.
                 let (cw, ch) = d.canvas_size();
                 d.properties.css_env = Some((cw, ch, d.css_scheme));

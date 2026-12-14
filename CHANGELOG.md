@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.205 — 2026-12-14
+
+**The Properties pane picks a Viewer's `InsightIdentity` from the form's AwsCognito controls (spec 117 T66).**
+- **The choices:** *(the application)*, or one of the form's AwsCognito controls, nested ones included. A name that is neither is still shown, marked *(not an AwsCognito control of this form)*, so a renamed or deleted control is seen and changed rather than lost.
+- **View 1 shows what runs:** the unprefixed `InsightIdentity` alias included. A choice there also clears the alias, so the alias cannot outlive the choice.
+- **Texts:** both new labels are in the six languages (`ui_text_data.rs`).
+- **Tests:** `properties_identity_117_tests`. They check that controls are found nested or not, and that the row shows the application, a control, or a marked stranger, in each language. The IDE's `ui_text`, `properties` and `prop_help` suites still pass.
+
+
 ## 2.1.204 — 2026-12-14
 
 **A desktop insight can read its data as the user signed in to an AwsCognito control (spec 117 T66, divergence 55).**

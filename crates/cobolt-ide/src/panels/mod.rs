@@ -120,6 +120,10 @@ mod tests {
 #[cfg(test)]
 mod properties_perspective_096_tests;
 
+// Spec 117 T66 — the Viewer's InsightIdentity pick-list.
+#[cfg(test)]
+mod properties_identity_117_tests;
+
 // Spec 104 — the Task Wizard where it touches the IDE's own surfaces.
 #[cfg(test)]
 mod task_wizard_104_tests;

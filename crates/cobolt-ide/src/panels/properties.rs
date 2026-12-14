@@ -4543,6 +4543,9 @@ pub struct PropertiesPanel {
     /// Mobile, so the form's `Instances` row is shown (a Desktop form has no
     /// fixed memory and the property means nothing there).
     pub web_project: bool,
+    /// Spec 117 T66 — set by the app each frame: the AwsCognito controls of the form, which a
+    /// Viewer's `InsightIdentity` may name.
+    pub cognito_controls: Vec<String>,
     /// WASM-007 R12 — the project's and the form's stylesheets, `(label, text)` in cascade order,
     /// set by the app on a web or mobile project (empty otherwise). The designer's badge reads them too.
     pub css_sheets: Vec<(String, String)>,
@@ -4822,6 +4825,7 @@ impl PropertiesPanel {
             overridden: Default::default(),
             form_size_locked: false,
             web_project: false,
+            cognito_controls: Vec::new(),
             css_sheets: Vec::new(),
             css_project_sheet: None,
             css_sheet_files: Vec::new(),
@@ -10240,7 +10244,7 @@ impl PropertiesPanel {
                     bool_row_inline(ui, id, &key("InsightAllowShare"), &key("InsightAllowShare"), ctrl, action);
                     bool_row_inline(ui, id, &key("InsightAskBar"), &key("InsightAskBar"), ctrl, action);
                     bool_row_inline(ui, id, &key("InsightAllowNotes"), &key("InsightAllowNotes"), ctrl, action);
-                    text_prop_row(ui, id, &key("InsightIdentity"), &key("InsightIdentity"), ctrl, action, &mut self.text_bufs);
+                    identity_row(ui, id, view, ctrl, action, &self.cognito_controls);
                     text_prop_row(ui, id, &key("InsightBackendConfig"), &key("InsightBackendConfig"), ctrl, action, &mut self.text_bufs);
                     ui.add_space(4.0);
                 }
@@ -16003,6 +16007,52 @@ fn project_insights() -> Vec<(String, String, String)> {
         out.push((id, name, state.to_owned()));
     }
     out.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+    out
+}
+
+/// Spec 117 T66 — a Viewer's `InsightIdentity`: the application's own identity, or one of the form's
+/// AwsCognito controls. A name that is none of them (a control since renamed or deleted) stays shown,
+/// marked, so it is seen and changed rather than lost. View 1 shows what runs, the unprefixed alias
+/// included, and a choice there clears the alias so that it cannot outlive the choice.
+fn identity_row(ui: &mut Ui, ctrl_id: &str, view: usize, ctrl: &Control, action: &mut InspectorAction, cognito: &[String]) {
+    let key = format!("View{view}InsightIdentity");
+    let key = key.as_str();
+    let application = crate::ui_text::tx("(the application)").to_owned();
+    let alias = ctrl.get_prop("InsightIdentity").map(|v| v.as_str().trim().to_owned()).unwrap_or_default();
+    let current = cobolt_forms::viewer_insight::view_setting(ctrl, "InsightIdentity", if view == 1 { 0 } else { view });
+    let known = current.is_empty() || cognito.iter().any(|c| c.eq_ignore_ascii_case(&current));
+    let shown = match (current.is_empty(), known) {
+        (true, _) => application.clone(),
+        (false, true) => current.clone(),
+        (false, false) => crate::ui_text::txf("{} (not an AwsCognito control of this form)", &[&current]),
+    };
+    property_row_keyed(ui, key, Some(key), |ui| {
+        egui::ComboBox::from_id_salt(format!("pg_{ctrl_id}_{key}"))
+            .selected_text(shown)
+            .width(ui.available_width())
+            .show_ui(ui, |ui| {
+                let options = std::iter::once((String::new(), application.clone())).chain(cognito.iter().map(|c| (c.clone(), c.clone())));
+                for (value, label) in options {
+                    if ui.selectable_label(value.eq_ignore_ascii_case(&current), label).clicked() && !value.eq_ignore_ascii_case(&current) {
+                        action.set_props.push((ctrl_id.to_owned(), key.to_owned(), PropValue::String(value)));
+                        if view == 1 && !alias.is_empty() {
+                            action.set_props.push((ctrl_id.to_owned(), "InsightIdentity".to_owned(), PropValue::String(String::new())));
+                        }
+                    }
+                }
+            });
+    });
+}
+
+/// The ids of the AwsCognito controls among `controls` and their children (spec 117 T66).
+pub fn cognito_control_ids(controls: &[Control]) -> Vec<String> {
+    let mut out = Vec::new();
+    for c in controls {
+        if c.control_type == ControlType::AwsCognito {
+            out.push(c.id.clone());
+        }
+        out.extend(cognito_control_ids(&c.children));
+    }
     out
 }
 
