@@ -17,7 +17,7 @@
 //! added whole, and a new default query added when a source is picked whose query the insight has not.
 
 use cobolt_insight::contrast::{self, card_colors, AA, AAA};
-use cobolt_insight::fields::{default_query, query_fields, rebind, FieldKind, QueryField, Slot};
+use cobolt_insight::fields::{default_query, rebind, FieldKind, QueryField, Slot};
 use cobolt_insight::model::insight::{Color, Style, Theme, Visual, VisualKind};
 use serde_json::{json, Value};
 
@@ -91,7 +91,7 @@ fn locate(doc: &Doc, id: &str) -> Option<(usize, usize)> {
 /// The fields of query `id`, or why they cannot be had.
 fn fields_of(doc: &Doc, id: &str) -> Result<Vec<QueryField>, String> {
     let q = doc.insight.queries.iter().find(|q| q.id == id).ok_or_else(|| format!("the insight has no query {id}"))?;
-    query_fields(q, &doc.catalog()?).map_err(|e| e.message)
+    doc.fields(q, &doc.catalog()?)
 }
 
 fn disabled(doc: &Doc) -> &'static str {
@@ -260,7 +260,7 @@ pub fn change(doc: &Doc, visual: Option<&str>, what: &str, value: &str, slot: Op
     let mut notes: Vec<String> = Vec::new();
     let mut rebind_to = |insight: &mut cobolt_insight::model::insight::Insight, v: &mut Visual, qid: String| -> Result<Vec<QueryField>, String> {
         let q = insight.queries.iter().find(|q| q.id == qid).ok_or_else(|| format!("the insight has no query {qid}"))?;
-        let fields = query_fields(q, &catalog).map_err(|e| e.message)?;
+        let fields = doc.fields(q, &catalog)?;
         let label = |name: &str| fields.iter().find(|f| f.name == name).map_or(name.to_string(), |f| f.label.clone());
         let rb = rebind(v, &qid, &fields);
         for (s, _, now) in &rb.filled {

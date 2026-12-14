@@ -15,7 +15,6 @@
 
 use std::collections::BTreeMap;
 
-use cobolt_insight::fields::query_fields;
 use cobolt_insight::player::PlayerDoc;
 use serde_json::{json, Value};
 
@@ -29,13 +28,13 @@ pub fn document(doc: &Doc, t: &Texts) -> Result<Value, String> {
     let mut fields = BTreeMap::new();
     let mut bad: BTreeMap<&str, String> = BTreeMap::new();
     for q in &doc.insight.queries {
-        match query_fields(q, &catalog) {
+        match doc.fields(q, &catalog) {
             Ok(f) => {
                 fields.insert(q.id.clone(), f);
             }
             Err(e) => {
                 fields.insert(q.id.clone(), Vec::new());
-                bad.insert(&q.id, t.query_broken.replacen("{}", &q.name, 1).replacen("{}", &e.message, 1));
+                bad.insert(&q.id, t.query_broken.replacen("{}", &q.name, 1).replacen("{}", &e, 1));
             }
         }
     }

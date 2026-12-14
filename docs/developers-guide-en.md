@@ -21477,19 +21477,29 @@ opens its file in the editor. A published version's files open read-only.
 > *Sales performance 2026* once, expand **Visual Insights** and its three groups; capture the
 > tree with the insight's row showing *Published · live v1*.
 
-**Add Data Source…** is a wizard:
+**Add Data Source…** asks what a data tool asks: a source, then its tables.
 
-1. Choose the kind: **SQL**, **Indexed** or **CSV**.
-2. For SQL, pick one of the project's connections and press **Connect**. Its tables are listed
-   (SQLite, PostgreSQL and MySQL) and the first is read at once. For Indexed, pick a `.cidx`:
-   its record's elementary fields become columns, without the record's common prefix
-   (`CM-CUST-ID` becomes `cust_id`), each marked with its key. For CSV, pick the file, its
-   separator (`,`, `;`, tab or `|`) and whether it has a header. The types are inferred from
-   the first 200 rows.
-3. Name the source (a free name is proposed) and its table as queries will call it. Then choose
-   the columns: use or not, name, what each reads, type, key, hidden.
-4. The first 20 rows are shown. **Test** reads them again with your choices, and **Add** writes
-   the `.cdsrc`.
+1. **Choose a source on the left.** The window lists the project's SQL Connections, its `.cidx`
+   files and its CSV files, with a search box. **New SQL connection…** opens the IDE's
+   connection dialog. The new connection is listed as soon as it is saved.
+2. **Tick the tables.** A SQL connection lists its tables and views (SQLite, PostgreSQL and
+   MySQL), with a search box and **Select all**. An indexed or CSV file is one table. A table
+   that one of the project's sources already reads says *already read by …* and is not ticked.
+3. **Look before adding.** The highlighted table shows its columns, with the type and key each
+   will have, and its first 20 rows. For a CSV file, choose its separator (`,`, `;`, tab or `|`)
+   here, and whether its first line names the columns.
+4. **Add.** **Add *n* tables** writes one `.cdsrc` for each ticked table. Each source gets every
+   column, typed as the database declares it (for a file, as its first 200 rows show), with the
+   key the database declares or the `.cidx` primary key. A source's name is free in the project
+   (`ORDERS`, then `ORDERS-2`), and so is its table's name in queries (`orders`, then `orders_2`).
+   An indexed file's fields become columns without the record's common prefix (`CM-CUST-ID`
+   becomes `cust_id`).
+
+Nothing about a field is asked: fields are renamed, hidden and typed in the dataset, where an
+insight chooses what it reads. To change them before adding, use **Edit fields…** on the
+highlighted table. For each column you can set whether it is used, its name, what it reads, its
+type, whether it is a key, and whether it is hidden. You can also set the table's name in
+queries. A table that cannot be added says why, and the tables that could be added are written.
 
 Reading a source never writes to it: an indexed file is opened INPUT, and a SQLite file that does
 not exist is not created. You never type a password in the wizard.
@@ -21529,12 +21539,12 @@ The Studio is laid out in four parts: a **title bar**, a **left rail** with four
 | Part | What you do there |
 |---|---|
 | **Title bar** | The insight's name and its state (*Created*, *Edited*, *Published*…, with *live v3* when a version is live). **Design** edits the page; **Preview** hides the rails and the selection and shows the page as its users see it. **Desktop**, **Tablet** and **Phone** show each form factor's own layout, in a device frame. **Undo** and **Redo** keep the last 100 changes of each insight while the project is open. |
-| **Visuals tab** (left) | Add one of the eight visuals: **KPI card**, **gauge**, **column**, **bar**, **line**, **area**, **donut** and **table**. Click a tile or drag it onto the page. A new visual reads the first source's default query, its slots are filled from that query's fields, and it is titled from its fields in the IDE's language (*Revenue by Month*). It goes to the first free place of its size. |
-| **Queries tab** (left) | The insight's queries, each a card with its language, the logical tables it reads (*SQL · ledger, customers*) and how many visuals read it. A click opens the query in the Query tab, showing the inspector if it was hidden. The query the Query tab shows is open in the list too, with its fields, each marked as a dimension, a measure (with how it adds up, such as *sum*) or a key. A query that no longer checks says why, in red. The data sources themselves are in the IDE, under **Data Sources**. |
+| **Visuals tab** (left) | Add one of the eight visuals: **KPI card**, **gauge**, **column**, **bar**, **line**, **area**, **donut** and **table**. Click a tile or drag it onto the page. A new visual reads the first source's default dataset (every field of its table), its slots are filled from that dataset's fields, and it is titled from its fields in the IDE's language (*Revenue by Month*). It goes to the first free place of its size. |
+| **Datasets tab** (left) | The insight's datasets, each a card with the logical tables it reads (*ledger, customers*) and how many visuals read it. A click opens the dataset in the Dataset tab, showing the inspector if it was hidden. The dataset the Dataset tab shows is open in the list too, with its fields, each marked as a dimension, a measure (with how it adds up, such as *sum*) or a key. A dataset that no longer checks says why, in red. **+ New dataset from a table…** starts one with every field of the table you choose, and opens it. The data sources themselves are in the IDE, under **Data Sources**. |
 | **Status strip** | The insight's state in words: not published yet, a draft with changes while production serves *v2*, or published. |
 | **Page tabs** | The insight's pages; a click shows one. |
-| **Format tab** (inspector) | With a visual selected: its title (*Title from the fields* keeps it in step with the slots), its data source or query, one picker per slot the visual draws, and its card and text colors. A slot that adds up offers only measures. With nothing selected: the theme's background, card and text colors, each with *Auto*. Every text color is checked against its background: one below WCAG AA is flagged with its contrast ratio. |
-| **Query tab** (inspector) | The selected visual's query, or the one chosen in the Queries tab. Its text, checked as you type (*Line 4, column 16: Expected a value in quotes, found the end.*). Its fields. Then, for a visual that reads it, three statements: **Sent** (what the visual asks for), **Run with the policies** (with what the Backend adds, such as the row limit) and **Plan** (what each data program is asked for). **Apply** writes the query when it checks. |
+| **Format tab** (inspector) | With a visual selected: its title (*Title from the fields* keeps it in step with the slots), its data source or dataset, one picker per slot the visual draws, and its card and text colors. A slot that adds up offers only measures. With nothing selected: the theme's background, card and text colors, each with *Auto*. Every text color is checked against its background: one below WCAG AA is flagged with its contrast ratio. |
+| **Dataset tab** (inspector) | The selected visual's dataset, or the one chosen in the Datasets tab, built as in a data and analytics tool. **Tables**: the first, then each table joined to the ones before it, **Inner join** or **Left join**, on one or more pairs of columns that must be equal. **Add a table…** joins the new table on the columns it shares with the ones before it, keys first; change the pairs if that is not the join you want. **Fields**: every column of every table, ticked when the dataset keeps it, with the name it is shown under (leave it empty for the model's label); **Every field** keeps them all. **Filters**: a column and the values it keeps, separated by commas. Under them, whether the dataset checks (*Checks: 9 fields.*, or what is missing, such as *customers is joined on no column*), and its fields. Click a table to see its first rows, which the IDE reads from the source. **Apply** writes the dataset when it checks; **Discard** forgets what you changed. |
 
 An insight that is Archived or Removed opens read-only.
 
@@ -21542,7 +21552,7 @@ An insight that is Archived or Removed opens read-only.
 a rail and the page to make the rail wider or narrower. Its tabs and the Visuals tiles keep their
 size and move to the next line when they no longer fit. Make the left rail narrower than its widest
 tab and it folds to an icon rail: its tabs and the open tab's buttons become icons (each named when
-you point at it), and each query shows two letters, *SA* for *Sales (all sources)*. Make the
+you point at it), and each dataset shows two letters, *SA* for *Sales (all sources)*. Make the
 inspector narrower than 240 px and it folds to a thin strip with only its chevron. A rail's chevron
 (at the top of the rail) and the two buttons at the right end of the title bar fold it or open it
 again. A folded rail opens at the width it had; drag its strip out to open it at another. Double-click
@@ -21574,9 +21584,13 @@ the port is free for the next start.
 The Studio reads the data as you, the
 developer, an Owner: every row policy's `all_rows` value is your claim, so you see every row.
 
-> **Note — a query names the rows; the Backend does the arithmetic.** A query in the Query tab
-> is SQL or PartiQL over the sources' logical tables, never the database's own tables. It is one
-> `SELECT` of plain columns, joined on keys, with an optional fixed filter of `=` and `IN`:
+> **Note — a dataset names the rows; the Backend does the arithmetic.** A dataset reads the
+> sources' logical tables, never the database's own tables: plain columns, joined on keys, with an
+> optional fixed filter of values. Each visual's grouping, totals, sorting and limit come from its
+> slots, and the Backend adds them when it builds the statement it runs.
+>
+> The IDE stores each dataset in `insight.cins` as one SQL or PartiQL `SELECT` (PartiQL for an
+> indexed or CSV source), which only the IDE and the Backend read:
 >
 > ```sql
 > SELECT l.month, l.channel, l.revenue, c.region
@@ -21585,11 +21599,11 @@ developer, an Owner: every row policy's `all_rows` value is your claim, so you s
 > WHERE  l.channel IN ('Web', 'Retail')
 > ```
 >
-> Each visual's grouping, totals, sorting and limit come from its slots, and the Backend adds them
-> when it builds the statement (the *Sent* statement shows the result). Anything outside this
-> grammar is refused with a message that says what to write instead. The text is frozen with each
-> version and read by the Backend only: a published page carries each query's field names, never
-> its text.
+> The Studio never sees that text: the IDE gives it each query as its dataset and writes the
+> dataset you apply as the text, and it refuses a change from the browser that carries a query's
+> text. A query written in the file that the Studio cannot show as a dataset says why in its card;
+> change it in the IDE, in the insight's file. The text is frozen with each version: a published
+> page carries each query's field names, never its text.
 
 ### 27.4 Publishing and versions
 

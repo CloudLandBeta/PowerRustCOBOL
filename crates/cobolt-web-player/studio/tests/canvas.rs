@@ -81,12 +81,19 @@ fn a_dropped_column_chart_reads_the_default_query_and_is_valid() {
     // The example has no default query on LEDGER yet: the drop adds it, then the visual.
     let ops: Vec<&str> = d["patch"].as_array().unwrap().iter().map(|o| o["op"].as_str().unwrap()).collect();
     assert_eq!(ops, ["add", "test", "add"], "{d}");
-    assert_eq!(d["patch"][0]["value"]["text"], default_query_text(&sources()[0]), "the first source's (Default) query");
+    // The first source's (Default) query, as a dataset (T52): the IDE writes its text when it stores the draft.
+    assert_eq!(d["patch"][0]["value"]["dataset"], json!({"tables": [{"table": "ledger"}], "all": true}), "the first source's (Default) query");
+    assert!(d["patch"][0]["value"].get("text").is_none(), "{d}");
     assert_eq!(d["visual"], "v-column");
     apply(&mut insight, &d["patch"]);
     assert_eq!(insight["queries"].as_array().unwrap().len(), queries + 1);
 
-    let typed = Insight::from_json(&insight.to_string()).unwrap();
+    let mut typed = Insight::from_json(&insight.to_string()).unwrap();
+    for q in &mut typed.queries {
+        q.settle();
+    }
+    let added = typed.queries.iter().find(|q| q.id == "q-ledger").unwrap();
+    assert_eq!(added.text, default_query_text(&sources()[0]), "stored as the text a default query has always had");
     let page = &typed.pages[0];
     let v = page.visuals.iter().find(|v| v.id == "v-column").unwrap();
     assert_eq!(v.query, "q-ledger", "{v:?}");
@@ -176,12 +183,13 @@ fn the_canvas_document_keeps_the_page_when_a_query_does_not_check() {
     let doc = PlayerDoc::from_json(canvas["doc"].as_str().unwrap()).expect("the part reads it");
     assert_eq!(doc.fields.len(), 2);
 
-    // One query broken: its visuals say why, the others still draw, and the part still opens the page.
+    // One dataset broken: its visuals say why, the others still draw, and the part still opens the page.
     let i = insight["queries"].as_array().unwrap().iter().position(|q| q["id"] == "q-ledger-pg").unwrap();
-    insight["queries"][i]["text"] = json!("SELECT l.nps FROM ledger AS l");
+    insight["queries"][i]["text"] = json!("");
+    insight["queries"][i]["dataset"] = json!({"tables": [{"table": "ledger", "alias": "l"}], "fields": [{"table": "l", "column": "nps"}]});
     let canvas: Value = serde_json::from_str(&canvas_doc(&request("en", &insight, None).to_string()).unwrap()).unwrap();
     let broken = canvas["broken"].as_object().unwrap();
     assert_eq!(broken.len(), 9, "the nine visuals of LEDGER-PG: {broken:?}");
-    assert!(broken["v-line"].as_str().unwrap().starts_with("The query “LEDGER-PG” does not check: "), "{broken:?}");
+    assert!(broken["v-line"].as_str().unwrap().starts_with("The dataset “LEDGER-PG” does not check: nps is not a column of ledger"), "{broken:?}");
     PlayerDoc::from_json(canvas["doc"].as_str().unwrap()).expect("still opens");
 }

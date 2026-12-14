@@ -580,7 +580,7 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
     let page = served.insight.pages.iter().find(|p| p.id == q.page).ok_or_else(|| visual_unknown(format!("{} has no page “{}”.", q.insight, q.page)))?;
     let visual = page.visuals.iter().find(|v| v.id == q.visual).ok_or_else(|| visual_unknown(format!("Page “{}” has no visual “{}”.", q.page, q.visual)))?;
     let query = served.insight.queries.iter().find(|x| x.id == visual.query).ok_or_else(|| visual_unknown(format!("{} names no query “{}”.", q.insight, visual.query)))?;
-    let frozen = sql::parse(&query.text, query.lang.into()).map_err(|e| (refusal::DAMAGED, Refused { message: format!("The version's query {} does not parse: {e}", query.id) }))?;
+    let frozen = query.parsed().map_err(|e| (refusal::DAMAGED, Refused { message: format!("The version's query {} does not parse: {e}", query.id) }))?;
     let catalog = Catalog::new(&served.sources, Some(&served.model)).map_err(|e| (refusal::DAMAGED, Refused { message: e.message }))?;
     let (sent, reach_notes) = statement_for(&served.insight, page, visual, &frozen, &catalog, &q.filters)?;
 

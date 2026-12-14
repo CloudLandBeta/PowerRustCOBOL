@@ -195,7 +195,18 @@ fn write<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, id: &str, pa
 
 /// The canonical text of a patched definition, or why it is not an insight of `id`.
 fn canonical(root: &ProjectRoot, path: &Path, id: &str, doc: &Value) -> Result<String, InsightError> {
-    let insight = Insight::from_json(&doc.to_string()).map_err(|e| InsightError::Invalid(vec![format!("{}: {e}", rel(root, path))]))?;
+    let mut insight = Insight::from_json(&doc.to_string()).map_err(|e| InsightError::Invalid(vec![format!("{}: {e}", rel(root, path))]))?;
+    // A query the Studio sent as a dataset is stored as its text (T52); one that is not a query says why.
+    let mut problems = Vec::new();
+    for (i, q) in insight.queries.iter_mut().enumerate() {
+        q.settle();
+        if let Some(ds) = &q.dataset {
+            problems.push(format!("queries[{i}] ({}): {}", q.name, ds.query().err().unwrap_or_default()));
+        }
+    }
+    if !problems.is_empty() {
+        return Err(InsightError::Invalid(problems));
+    }
     if insight.id != id {
         return Err(InsightError::Invalid(vec![format!("id: an insight's id is its folder's name, “{id}”; it cannot be changed (Duplicate makes a copy under another id)")]));
     }
@@ -273,7 +284,7 @@ fn model_of(root: &ProjectRoot, insight: &Insight) -> Result<cobolt_insight::mod
 }
 
 /// The developer's claims for the draft of `id` (spec 117 §4.3: in the IDE, an Owner): each row policy's claim set to its
-/// value for every row, where the model gives one, as the Studio's Query tab runs (`studio/src/query.rs` `developer`). A
+/// value for every row, where the model gives one, as the Studio's canvas runs the insight. A
 /// policy with none still applies; a model that cannot be read gives none, and the service then says why.
 pub fn developer_claims(root: &ProjectRoot, id: &str) -> Result<std::collections::BTreeMap<String, String>, InsightError> {
     let path = draft_path(root, id)?;

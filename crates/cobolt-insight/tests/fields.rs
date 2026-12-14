@@ -133,10 +133,17 @@ fn fields_a_new_visual_reads_the_first_available_default_query() {
     let id = default_query(&mut ins, tickets);
     assert_eq!(id, "q-tickets");
     let q = ins.queries.last().unwrap();
-    assert_eq!((q.name.as_str(), q.source.as_str(), q.text.as_str()), ("TICKETS", "tickets", "SELECT *\nFROM tickets"));
+    // A dataset, as the Studio adds it (T52), with no text; stored, it is the text.
+    assert_eq!((q.name.as_str(), q.source.as_str(), q.text.as_str()), ("TICKETS", "tickets", ""));
+    assert!(q.dataset.as_ref().is_some_and(|d| d.all && d.tables.len() == 1));
     assert_eq!(q.lang, tickets.lang(), "a CSV source's query is PartiQL");
+    let mut stored = q.clone();
+    stored.settle();
+    assert_eq!((stored.text.as_str(), stored.dataset.is_none()), ("SELECT *\nFROM tickets", true));
     assert_eq!(default_query(&mut ins, tickets), id, "visuals dropped on one source share its default query");
-    ins.queries.last_mut().unwrap().text = "select * from \"tickets\" -- the same query".into();
+    let last = ins.queries.last_mut().unwrap();
+    last.dataset = None;
+    last.text = "select * from \"tickets\" -- the same query".into();
     assert_eq!(default_query(&mut ins, tickets), id, "recognised however it is spelled");
     assert_eq!(ins.queries.len(), before + 1);
     assert_eq!(names(&query_fields(ins.queries.last().unwrap(), &cat).unwrap()), ["month", "channel", "csat"]);

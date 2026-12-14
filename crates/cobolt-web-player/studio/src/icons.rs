@@ -33,6 +33,7 @@ fn paths(name: &str) -> &'static str {
         "export" => "<path d='M12 4v11'/><path d='M7 10l5 5 5-5'/><path d='M5 20h14'/>",
         "share" => "<circle cx='6' cy='12' r='2.5'/><circle cx='18' cy='6' r='2.5'/><circle cx='18' cy='18' r='2.5'/><path d='M8.2 10.8l7.6-3.6'/><path d='M8.2 13.2l7.6 3.6'/>",
         "publish" => "<path d='M12 16V4'/><path d='M7 9l5-5 5 5'/><path d='M5 20h14'/>",
+        "close" => "<path d='M6 6l12 12'/><path d='M18 6L6 18'/>",
         "plus" => "<path d='M12 5v14'/><path d='M5 12h14'/>",
         "filter" => "<path d='M4 5h16l-6 7v6l-4 2v-8z'/>",
         "dim" => "<path d='M4 12V5h7l9 9-7 7z'/><circle cx='8' cy='9' r='1.2'/>",

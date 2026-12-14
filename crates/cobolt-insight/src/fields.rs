@@ -178,7 +178,7 @@ struct Scoped<'a> {
 
 /// The fields of a stored query: its text read in its language, then resolved.
 pub fn query_fields(query: &Query, catalog: &Catalog) -> Result<Vec<QueryField>, FieldError> {
-    let parsed = sql::parse(&query.text, query.lang.into()).map_err(|r| FieldError::new(r.to_string()))?;
+    let parsed = query.parsed().map_err(FieldError::new)?;
     resolve(&parsed, catalog)
 }
 
@@ -377,7 +377,7 @@ pub fn default_query_text(source: &DataSource) -> String {
 pub fn default_query(insight: &mut Insight, source: &DataSource) -> String {
     let wanted = sql::parse(&default_query_text(source), sql::Dialect::Sql).ok();
     let existing = insight.queries.iter().find(|q| {
-        q.source.eq_ignore_ascii_case(&source.table.name) && sql::parse(&q.text, q.lang.into()).ok() == wanted
+        q.source.eq_ignore_ascii_case(&source.table.name) && q.parsed().ok() == wanted
     });
     if let Some(q) = existing {
         return q.id.clone();
@@ -394,7 +394,14 @@ pub fn default_query(insight: &mut Insight, source: &DataSource) -> String {
         name: source.name.clone(),
         source: source.table.name.clone(),
         lang: source.lang(),
-        text: default_query_text(source),
+        // As a dataset: the Studio, which adds it, holds no query text (T52); the IDE writes the text when it stores it.
+        text: String::new(),
+        dataset: Some(crate::dataset::Dataset {
+            tables: vec![crate::dataset::DatasetTable { table: source.table.name.clone(), alias: None, join: None }],
+            all: true,
+            fields: Vec::new(),
+            filters: Vec::new(),
+        }),
     });
     id
 }

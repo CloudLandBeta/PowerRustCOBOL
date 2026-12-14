@@ -4,24 +4,23 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! **The Queries pane** (spec 117 §4.2, R12, R17; T34, T47): the insight's queries, each a card with the logical
-//! tables it reads and how many visuals read it. A click opens the query in the inspector's Query tab. The query
-//! shown there is open in the pane too, with its fields typed as a visual binds them: a dimension, a measure with
-//! its aggregation, or a key the tables join on. A query that no longer checks says why.
+//! **The Datasets pane** (spec 117 §4.2, R12, R17; T34, T47, T52): the insight's queries as datasets, each a card with
+//! the logical tables it reads and how many visuals read it. A click opens the dataset in the inspector's Dataset
+//! tab. The one shown there is open in the pane too, with its fields typed as a visual binds them: a dimension, a
+//! measure with its aggregation, or a key the tables join on. A dataset that no longer checks says why. *New
+//! dataset* starts one from a table of the project's data sources, with every field of it.
 //!
 //! The data sources themselves are kept in the IDE (its Data Sources): the pane lists only what the insight uses
 //! (operator, 2026-12-13, T47).
 
 use cobolt_insight::fields::{FieldKind, QueryField};
-use cobolt_insight::model::insight::{Lang, Query};
-use cobolt_insight::sql;
+use cobolt_insight::model::insight::Query;
 
 use crate::doc::Doc;
-use crate::query::diagnose;
 use crate::texts::Texts;
 use crate::{esc, icons};
 
-/// The pane's markup. `shown` is the query the inspector shows; with none, the first is open, as the Query tab
+/// The pane's markup. `shown` is the query the inspector shows; with none, the first is open, as the Dataset tab
 /// shows the first.
 pub fn pane(doc: &Doc, shown: Option<&str>, t: &Texts) -> String {
     let mut out = String::new();
@@ -37,19 +36,20 @@ pub fn pane(doc: &Doc, shown: Option<&str>, t: &Texts) -> String {
     };
     if doc.sources.is_empty() {
         out.push_str(&format!("<p class=\"empty\">{}</p>", esc(t.no_sources)));
+    } else if doc.read_only.is_none() {
+        out.push_str(&format!("<select class=\"ds-new\" data-role=\"new-dataset\" aria-label=\"{0}\"><option value=\"\">+ {0}</option>", esc(t.new_dataset)));
+        for s in &doc.sources {
+            out.push_str(&format!("<option value=\"{}\">{} · {}</option>", esc(&s.table.name), esc(&s.table.name), esc(&s.name)));
+        }
+        out.push_str("</select>");
     }
     let shown = shown.and_then(|id| doc.insight.queries.iter().find(|q| q.id == id)).or_else(|| doc.insight.queries.first()).map(|q| q.id.as_str());
     out.push_str("<ul class=\"qcards\">");
     for q in &doc.insight.queries {
         let open = shown == Some(q.id.as_str());
-        let checked = catalog.as_ref().map(|c| diagnose(&q.text, q.lang, c).0);
-        let broken = checked.as_ref().filter(|d| !d.ok).map(|d| crate::query::diagnosis_text(d, t));
-        let lang = match q.lang {
-            Lang::Sql => "SQL",
-            Lang::Partiql => "PartiQL",
-        };
-        let reads = tables(q);
-        let meta = if reads.is_empty() { lang.to_string() } else { format!("{lang} · {}", reads.join(", ")) };
+        let checked = catalog.as_ref().map(|c| doc.fields(q, c));
+        let broken = checked.as_ref().and_then(|r| r.as_ref().err()).cloned();
+        let meta = tables(q).join(", ");
         out.push_str(&format!(
             "<li class=\"qcard{}{}\"><button type=\"button\" class=\"query\" data-query=\"{}\" aria-pressed=\"{open}\" title=\"{}\">{}<span class=\"q-m\" aria-hidden=\"true\">{}</span><span class=\"q-t\"><b>{}</b><small title=\"{}\">{}</small></span><span class=\"badge\">{}</span></button>",
             if open { " on" } else { "" },
@@ -64,8 +64,8 @@ pub fn pane(doc: &Doc, shown: Option<&str>, t: &Texts) -> String {
             esc(&t.used_by(doc.visuals_of(&q.id).len()))
         ));
         if open {
-            if let Some(d) = checked.as_ref().filter(|d| d.ok) {
-                out.push_str(&fields(doc, &d.fields, t));
+            if let Some(Ok(f)) = &checked {
+                out.push_str(&fields(doc, f, t));
             }
         }
         out.push_str("</li>");
@@ -77,13 +77,12 @@ pub fn pane(doc: &Doc, shown: Option<&str>, t: &Texts) -> String {
     out
 }
 
-/// The logical tables `q` reads, FROM first, then each JOIN's, once each; none when its text does not parse.
+/// The logical tables `q`'s dataset reads, the first first, once each; none without a dataset.
 fn tables(q: &Query) -> Vec<String> {
-    let Ok(parsed) = sql::parse(&q.text, q.lang.into()) else { return Vec::new() };
-    let mut out = vec![parsed.from.table.clone()];
-    for j in &parsed.joins {
-        if !out.contains(&j.table.table) {
-            out.push(j.table.table.clone());
+    let mut out: Vec<String> = Vec::new();
+    for t in q.dataset.iter().flat_map(|d| d.tables.iter()) {
+        if !out.contains(&t.table) {
+            out.push(t.table.clone());
         }
     }
     out

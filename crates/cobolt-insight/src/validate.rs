@@ -14,7 +14,6 @@ use std::fmt;
 
 use crate::fields::{query_fields, Catalog, QueryField, Slot};
 use crate::model::Insight;
-use crate::sql;
 
 /// One problem: where it is, and what is wrong.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,10 +47,11 @@ pub fn validate(insight: &Insight, catalog: &Catalog) -> Vec<Issue> {
             continue;
         }
         ids.insert(q.id.as_str(), i);
-        let parsed = match sql::parse(&q.text, q.lang.into()) {
+        let at = if q.dataset.is_some() { "dataset" } else { "text" };
+        let parsed = match q.parsed() {
             Ok(p) => p,
             Err(r) => {
-                out.push(issue(format!("queries[{i}].text"), r.to_string()));
+                out.push(issue(format!("queries[{i}].{at}"), r));
                 continue;
             }
         };
@@ -65,7 +65,7 @@ pub fn validate(insight: &Insight, catalog: &Catalog) -> Vec<Issue> {
             Ok(f) => {
                 fields.insert(q.id.as_str(), f);
             }
-            Err(e) => out.push(issue(format!("queries[{i}].text"), e.message)),
+            Err(e) => out.push(issue(format!("queries[{i}].{at}"), e.message)),
         }
     }
 

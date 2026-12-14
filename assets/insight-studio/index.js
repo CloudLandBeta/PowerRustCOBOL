@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Visual Insight Studio (spec 117 T32–T36, T45): load the Studio, ask the IDE for the session, the insight and its
 // catalog, and draw the shell (the title bar, the left rail, the stage and the inspector), the Queries, Visuals,
-// Format and Query panes and the canvas. The rails can be hidden and resized (T47); the page remembers how. Every URL is relative
+// Format and Dataset panes and the canvas. The rails can be hidden and resized (T47); the page remembers how. Every URL is relative
 // to the page, which the IDE serves on loopback; writes go to the draft API (T33) as JSON from this page only.
 //
 // The canvas is the player's own insight part (T21–T24), served under part/: it lays the page out, builds
 // each visual's call and draws the answer, exactly as a published insight does. Its calls go through the
 // Studio's server (api/call) to the IDE's development backend.
-import init, { shell, lang, queries_pane, query_tab, diagnose, query_patch, visuals_pane, drop_visual, canvas_doc, format_pane, format_change } from './studio.js';
+import init, { shell, lang, queries_pane, dataset_tab, dataset_change, dataset_patch, new_dataset, visuals_pane, drop_visual, canvas_doc, format_pane, format_change } from './studio.js';
 
 const ready = init();
 // The rails (T47): declared before `state`, whose panes are read from the page's storage.
@@ -19,7 +19,7 @@ const MIN_OPEN = { left: 140, right: 240 };
 const MIN_STAGE = 360;
 
 const state = {
-  lang: 'en', id: '', opened: null, catalog: null, query: '', text: null, undo: 0, redo: 0,
+  lang: 'en', id: '', opened: null, catalog: null, query: '', draft: null, table: '', samples: {}, undo: 0, redo: 0,
   page: '', ff: 'desktop', canvas: null, drawing: 0, selected: '', left: 'visuals', right: 'format', preview: false, unanswered: false,
   panes: loadPanes(),
 };
@@ -231,7 +231,7 @@ function select(visual) {
   for (const c of app().querySelectorAll('.canvas .pr-insight-card')) c.classList.toggle('selected', c.dataset.visual === visual);
   paintFormat();
   paintQueries(); // the selected visual's query is the one open
-  if (state.right === 'query') { state.text = null; paint(); }
+  if (state.right === 'query') { fresh(); paint(); }
 }
 
 async function formatChange(el) {
@@ -264,12 +264,7 @@ function paint() {
   paintQueries();
   const vis = app().querySelector('.pane.visuals');
   if (vis && state.opened) vis.innerHTML = visuals_pane(request());
-  const drawer = app().querySelector('.drawer');
-  if (drawer && state.right === 'query' && state.opened) {
-    drawer.innerHTML = query_tab(request({ query: shownQuery(), text: state.text, visual: state.selected }));
-    const ta = drawer.querySelector('textarea.sql');
-    if (ta && state.text !== null) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
-  }
+  paintDrawer();
   paintFormat();
   paintTabs();
   const u = app().querySelector('[data-action="undo"]');
@@ -278,7 +273,97 @@ function paint() {
   if (r) r.disabled = state.redo === 0;
 }
 
-// The query the Query pane shows: the selected visual's, else the one chosen in Queries, else the first.
+// The Dataset tab (T52): the shown query's dataset, or the draft of it being changed, and the first rows of one of its
+// tables, read by the IDE once per table and kept for the session.
+function paintDrawer() {
+  const drawer = app().querySelector('.drawer');
+  if (!drawer || state.right !== 'query' || !state.opened) return;
+  try {
+    drawer.innerHTML = dataset_tab(request({ query: shownQuery(), draft: state.draft, table: state.table, samples: state.samples }));
+  } catch (e) {
+    drawer.textContent = String(e);
+    return;
+  }
+  const want = drawer.querySelector('[data-sample]')?.dataset.sample;
+  if (want && !(want in state.samples)) loadSample(want);
+}
+
+async function loadSample(table) {
+  state.samples[table] = null; // being read
+  try {
+    state.samples[table] = await call('api/sample?table=' + encodeURIComponent(table));
+  } catch (e) {
+    state.samples[table] = { error: e.message };
+  }
+  paintDrawer();
+}
+
+// Another dataset shown: no draft, its first table previewed.
+function fresh() {
+  state.draft = null;
+  state.table = '';
+}
+
+// A change made in the Dataset tab: the draft as it is now, drawn again.
+function datasetChange(el) {
+  const what = el.dataset.ds;
+  if (el.tagName === 'SELECT' && (what === 'add_table' || what === 'add_filter') && !el.value) return;
+  const arg = { query: shownQuery(), draft: state.draft, what, value: el.tagName === 'BUTTON' ? '' : el.value, checked: !!el.checked };
+  for (const k of ['at', 'pair', 'side']) if (el.dataset[k] !== undefined) arg[k] = Number(el.dataset[k]);
+  if (what === 'tick') arg.value = el.dataset.col;
+  if (what === 'label') arg.column = el.dataset.col;
+  try {
+    state.draft = JSON.parse(dataset_change(request(arg))).dataset;
+  } catch (e) {
+    status(String(e), true);
+  }
+  paintDrawer();
+}
+
+// Apply: the draft as the query's dataset, which the IDE writes as the query's text.
+async function applyDataset() {
+  let patch;
+  try {
+    patch = JSON.parse(dataset_patch(request({ query: shownQuery(), draft: state.draft })));
+  } catch (e) {
+    status(String(e), true);
+    return;
+  }
+  try {
+    const answer = await call('api/patch', { id: state.id, patch });
+    fresh();
+    changed(answer);
+  } catch (e) {
+    status(e.message, true);
+  }
+}
+
+// Opens a dataset in the inspector, opening the inspector if it was folded.
+function openDataset(id) {
+  state.right = 'query'; state.query = id; fresh();
+  if (state.selected) select('');
+  const shown = state.panes.right.shown;
+  state.panes.right.shown = true;
+  if (!shown) { savePanes(); paintPanes(); }
+  paint();
+  if (!shown) drawCanvas();
+}
+
+// New dataset: every field of a table, opened in the Dataset tab.
+async function newDataset(table) {
+  let made;
+  try {
+    made = JSON.parse(new_dataset(request({ table })));
+    if (made.patch.length) changed(await call('api/patch', { id: state.id, patch: made.patch }));
+  } catch (e) {
+    status((e && e.message) || String(e), true);
+    paintQueries();
+    return;
+  }
+  openDataset(made.query);
+}
+
+// The query the Dataset pane shows: the selected visual's, else the one chosen in Queries, else the first.
 function shownQuery() {
   if (state.selected && state.opened) {
     for (const p of state.opened.insight.pages || []) {
@@ -313,7 +398,7 @@ function changed(answer) {
   state.opened = answer;
   state.undo = answer.undo || 0;
   state.redo = answer.redo || 0;
-  state.text = null;
+  state.draft = null;
   paint();
   drawCanvas();
   status((answer.errors || []).join(' · '), (answer.errors || []).length > 0);
@@ -374,7 +459,7 @@ document.addEventListener('click', (ev) => {
     state.left = t.dataset.ltab;
     paintTabs();
   } else if (t.dataset.rtab) {
-    state.right = t.dataset.rtab; state.text = null;
+    state.right = t.dataset.rtab; fresh();
     paint();
   } else if (t.dataset.mode) {
     state.preview = t.dataset.mode === 'preview';
@@ -388,14 +473,8 @@ document.addEventListener('click', (ev) => {
     paintPanes();
     drawCanvas(); // the canvas is wider, or narrower
   } else if (t.classList.contains('query') && t.dataset.query) {
-    // A query opens in the inspector, opened if it was folded.
-    state.right = 'query'; state.query = t.dataset.query; state.text = null;
-    if (state.selected) select('');
-    const shown = state.panes.right.shown;
-    state.panes.right.shown = true;
-    if (!shown) savePanes();
-    paint();
-    if (!shown) drawCanvas();
+    // A dataset opens in the inspector, opened if it was folded.
+    openDataset(t.dataset.query);
   } else if (t.classList.contains('kind')) {
     addVisual(t.dataset.kind);
   } else if (t.classList.contains('pg') && t.dataset.page) {
@@ -404,10 +483,16 @@ document.addEventListener('click', (ev) => {
   } else if (t.classList.contains('ff') && t.dataset.ff) {
     state.ff = t.dataset.ff;
     drawCanvas();
+  } else if (t.dataset.preview !== undefined) {
+    state.table = t.dataset.preview;
+    paintDrawer();
+  } else if (t.dataset.ds) {
+    datasetChange(t);
   } else if (t.dataset.action === 'apply') {
-    const ta = app().querySelector('textarea.sql');
-    const patch = JSON.parse(query_patch(request({ query: ta.dataset.query, text: ta.value })));
-    act('api/patch', { id: state.id, patch });
+    applyDataset();
+  } else if (t.dataset.action === 'discard') {
+    state.draft = null;
+    paintDrawer();
   } else if (t.dataset.action === 'undo' || t.dataset.action === 'redo') {
     act('api/' + t.dataset.action, { id: state.id });
   }
@@ -440,27 +525,13 @@ document.addEventListener('change', (ev) => {
   if (ev.target.closest('.pane.format') && ev.target.dataset.change) {
     formatChange(ev.target);
   } else if (ev.target.matches('select[data-role="query"]')) {
-    state.query = ev.target.value; state.text = null;
+    state.query = ev.target.value; fresh();
     paint();
+  } else if (ev.target.matches('select[data-role="new-dataset"]') && ev.target.value) {
+    newDataset(ev.target.value);
+  } else if (ev.target.closest('.drawer') && ev.target.dataset.ds) {
+    datasetChange(ev.target);
   }
-});
-
-// Checked as it is typed (T9's messages); the tab is not redrawn, so the caret stays where it is.
-document.addEventListener('input', (ev) => {
-  const ta = ev.target;
-  if (!ta.matches('textarea.sql')) return;
-  state.text = ta.value;
-  const d = JSON.parse(diagnose(request({ query: ta.dataset.query, text: ta.value })));
-  const p = app().querySelector('.drawer .diag');
-  if (p) { p.textContent = d.text; p.className = 'diag ' + (d.ok ? 'ok' : 'bad'); }
-  const query = (state.opened.insight.queries || []).find((q) => q.id === ta.dataset.query);
-  const apply = app().querySelector('[data-action="apply"]');
-  if (apply) apply.disabled = !d.ok || !query || query.text === ta.value;
-  const same = !!query && query.text === ta.value;
-  const results = app().querySelector('.drawer .results');
-  const pending = app().querySelector('.drawer .pending');
-  if (results) results.hidden = !same;
-  if (pending) pending.hidden = same;
 });
 
 // ── the rails: open or folded, and their widths (T47, T48) ────────────────────

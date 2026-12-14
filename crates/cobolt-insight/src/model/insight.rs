@@ -199,6 +199,10 @@ pub struct Style {
 }
 
 /// A named query (§7.4). `text` is checked against the grammar by validation (T11), not here.
+///
+/// It is stored as `text`, which only the IDE and the Backend read. The Studio in the browser holds its `dataset`
+/// instead, and no text (T52, the rule of 2026-12-11): the IDE answers one for the other. When a query has both,
+/// the dataset is the newer, and [`Query::settle`] writes the text from it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Query {
@@ -207,7 +211,48 @@ pub struct Query {
     /// The data source of its FROM table, by the source's logical name.
     pub source: String,
     pub lang: Lang,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dataset: Option<crate::dataset::Dataset>,
+}
+
+impl Query {
+    /// The query's value: its dataset's when it has one, else its text's.
+    pub fn parsed(&self) -> Result<crate::sql::Query, String> {
+        match &self.dataset {
+            Some(ds) => ds.query(),
+            None => crate::sql::parse(&self.text, self.lang.into()).map_err(|r| r.to_string()),
+        }
+    }
+
+    /// As stored: the text written from the dataset when it has one, and no dataset. A dataset that is not a query
+    /// is kept, so validation says why.
+    pub fn settle(&mut self) {
+        if let Some(ds) = &self.dataset {
+            if let Ok(text) = ds.text(self.lang.into()) {
+                self.text = text;
+                self.source = ds.tables[0].table.clone();
+                self.dataset = None;
+            }
+        }
+    }
+
+    /// As the Studio is given it: the dataset in place of the text. A text that is not a query of the grammar gives
+    /// no dataset, and the answer says why, in the grammar's words.
+    pub fn for_studio(&self) -> (Query, Option<String>) {
+        let mut q = self.clone();
+        let problem = match crate::sql::parse(&self.text, self.lang.into()) {
+            Ok(parsed) if self.dataset.is_none() => {
+                q.dataset = Some(crate::dataset::Dataset::of(&parsed));
+                None
+            }
+            Ok(_) => None,
+            Err(r) => Some(r.message),
+        };
+        q.text.clear();
+        (q, problem)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

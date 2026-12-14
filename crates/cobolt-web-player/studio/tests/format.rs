@@ -146,7 +146,7 @@ fn changing_the_source_keeps_the_valid_slots() {
     apply(&mut d, &c["patch"]);
     let after = visual(&d, "v-line");
     let query = d["queries"].as_array().unwrap().iter().find(|q| q["id"] == after["query"]).unwrap();
-    assert_eq!(query["text"].as_str().unwrap().split_whitespace().collect::<Vec<_>>(), ["SELECT", "*", "FROM", "tickets"]);
+    assert_eq!(query["dataset"], json!({"tables": [{"table": "tickets"}], "all": true}), "every field of tickets, as a dataset (T52)");
     assert_eq!(after["dim"], "month", "month is in the tickets query: kept");
     assert_eq!(after["measure"], "csat", "revenue is not: the required Value is filled with the tickets' measure");
     let message = c["message"].as_str().unwrap();

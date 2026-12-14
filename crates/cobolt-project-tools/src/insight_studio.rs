@@ -431,7 +431,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
         };
         // With the session's undo and redo counts for the draft, so a reloaded page keeps them.
         let answer = with_root(shared, |_, root| {
-            let mut v = draft::open(root, id, target).map(|o| o.to_json()).map_err(ApiError::from)?;
+            let mut v = for_studio(draft::open(root, id, target).map(|o| o.to_json()).map_err(ApiError::from)?);
             if target == Target::Draft {
                 let (undo, redo) = shared.history.lock().unwrap().counts(id);
                 v["undo"] = json!(undo);
@@ -439,6 +439,16 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
             }
             Ok(v)
         });
+        return api(&mut stream, answer, head_only);
+    }
+    // A table's first rows, for the Dataset tab's preview (T52): values only, read by the IDE through the source's
+    // own reader with the credentials it keeps.
+    if req.path == "/api/sample" {
+        let table = match query_value(&req.query, "table").filter(|t| cobolt_insight::model::is_logical_name(t)) {
+            Some(t) => t.to_string(),
+            None => return api(&mut stream, Err(ApiError::Bad("table: a logical table's name".into())), head_only),
+        };
+        let answer = with_root(shared, |host, root| sample(&*host, root, &table));
         return api(&mut stream, answer, head_only);
     }
     if req.path == "/api/catalog" {
@@ -555,12 +565,87 @@ fn write_route(shared: &Shared, path: &str, body: &[u8]) -> Result<Value, ApiErr
     with_root(shared, |host, root| {
         let mut history = shared.history.lock().unwrap();
         let changed = match path {
-            "/api/patch" => draft::apply_patch(host, root, &id, &actor, Target::Draft, &v["patch"], &mut history),
+            "/api/patch" => draft::apply_patch(host, root, &id, &actor, Target::Draft, &studio_patch(&v["patch"])?, &mut history),
             "/api/undo" => draft::undo(host, root, &id, &actor, &mut history),
             _ => draft::redo(host, root, &id, &actor, &mut history),
         };
-        Ok(changed?.to_json())
+        Ok(for_studio(changed?.to_json()))
     })
+}
+
+/// An answer about an insight as the Studio is given it (T52; the rule of 2026-12-11): each query's dataset in place of
+/// its text. A query whose text is not one of the grammar has no dataset; `queryProblems` says why, by its id.
+fn for_studio(mut v: Value) -> Value {
+    let mut problems = serde_json::Map::new();
+    if let Some(queries) = v["insight"]["queries"].as_array_mut() {
+        for q in queries.iter_mut() {
+            let Ok(query) = serde_json::from_value::<cobolt_insight::model::insight::Query>(q.clone()) else {
+                if let Some(o) = q.as_object_mut() {
+                    o.remove("text");
+                }
+                continue;
+            };
+            let (shown, problem) = query.for_studio();
+            if let Some(p) = problem {
+                problems.insert(query.id.clone(), json!(p));
+            }
+            *q = serde_json::to_value(shown).unwrap_or(Value::Null);
+        }
+    }
+    v["queryProblems"] = Value::Object(problems);
+    v
+}
+
+/// The Studio's patch, checked: it writes a query as a dataset, never as text (T52). A dataset replaced in a query is
+/// added, as the stored query holds text and no dataset; the IDE writes the text when it stores the draft.
+fn studio_patch(patch: &Value) -> Result<Value, ApiError> {
+    fn has_text(v: &Value) -> bool {
+        match v {
+            Value::Object(o) => o.get("text").is_some_and(|t| !t.as_str().unwrap_or("x").is_empty()) || o.get("queries").is_some_and(has_text_in_queries),
+            _ => false,
+        }
+    }
+    fn has_text_in_queries(v: &Value) -> bool {
+        v.as_array().is_some_and(|a| a.iter().any(has_text))
+    }
+    let ops = patch.as_array().ok_or_else(|| ApiError::Bad("patch: an array of operations".into()))?;
+    let mut out = Vec::with_capacity(ops.len());
+    for op in ops {
+        let path = op["path"].as_str().unwrap_or_default();
+        let value = &op["value"];
+        let segments: Vec<&str> = path.split('/').skip(1).collect();
+        let refused = match segments.as_slice() {
+            ["queries", _, "text", ..] => true,
+            ["queries", _] => has_text(value),
+            ["queries"] => has_text_in_queries(value) || has_text(value),
+            [] => value.get("queries").is_some_and(has_text_in_queries),
+            _ => false,
+        };
+        if refused {
+            return Err(ApiError::Bad(format!("{path}: the Studio writes a query as its dataset (tables, joins, fields), not as text")));
+        }
+        let mut op = op.clone();
+        if matches!(segments.as_slice(), ["queries", _, "dataset"]) && op["op"] == "replace" {
+            op["op"] = json!("add");
+        }
+        out.push(op);
+    }
+    Ok(Value::Array(out))
+}
+
+/// `GET /api/sample?table=<logical table>`: the first rows of the data source that holds that table, as
+/// `{"table", "source", "columns", "rows"}`.
+fn sample(host: &dyn ProjectHost, root: &crate::root::ProjectRoot, table: &str) -> Result<Value, ApiError> {
+    let view = cobolt_compiler::project_manifest_view(root.manifest()).map_err(|e| ApiError::Project(e.to_string()))?;
+    for r in &view.datasources {
+        let Ok(text) = root.resolve(r).and_then(|p| std::fs::read_to_string(p).map_err(|e| e.to_string())) else { continue };
+        let Ok(ds) = cobolt_insight::model::DataSource::from_toml(&text) else { continue };
+        if ds.table.name.eq_ignore_ascii_case(table) {
+            let p = crate::tools::insight::preview(host, root, &ds).map_err(ApiError::Unavailable)?;
+            return Ok(json!({"table": ds.table.name, "source": ds.name, "columns": p.columns, "rows": p.rows}));
+        }
+    }
+    Err(ApiError::Bad(format!("no data source of the project holds the table {table}")))
 }
 
 /// An API answer as JSON: the value, or `{"error", …}` with its status.

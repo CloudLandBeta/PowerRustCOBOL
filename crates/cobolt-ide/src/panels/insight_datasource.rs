@@ -4,45 +4,87 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! **Add Data Source…** (spec 117 §6, R1, A1, A2; T29): the wizard a project's *Visual Insights*
+//! **Add Data Source…** (spec 117 §6, R1, A1, A2; T29, T51): the window a project's *Visual Insights*
 //! category opens.
 //!
-//! Pick the kind (SQL, indexed file, CSV file), then where the rows come from: one of the
-//! project's SQL Connections and one of its tables, a `.cidx`, or a CSV file. The wizard reads what
-//! the source offers and its first rows; choose the columns, their names, types and keys, and
-//! *Add*. Reading happens on a worker thread, so a slow database never stops the IDE.
+//! It asks what a data tool asks (operator, 2026-12-13: "get inspired by Amazon QuickSight"): a source on the
+//! left (one of the project's SQL Connections, `.cidx` files or CSV files), then the source's tables, ticked. The
+//! highlighted table shows its columns, with the type and key the source declares, and its first rows. **Add**
+//! makes one data source of each ticked table, with every column, its declared types and keys, and a free name:
+//! nothing more is asked. *Edit fields…* still lets a developer rename, type, key, hide or leave out a column
+//! before adding; otherwise that is the dataset's work (T52).
 //!
-//! The wizard decides nothing about files: finding, previewing and writing are
-//! `cobolt_project_tools::insight_source`, which the agent tools share. *Add* answers a
-//! [`WizardRequest::Add`] that the app writes through its UI-thread host. No credential is typed
-//! here or written anywhere: a SQL source names a connection, whose user and password stay in the
-//! IDE's key store.
+//! Reading happens on a worker thread, so a slow database never stops the IDE. The window decides nothing
+//! about files: finding, previewing and writing are `cobolt_project_tools::insight_source`, which the agent tools
+//! share. *Add* answers a [`WizardRequest::Add`] that the app writes through its UI-thread host. No credential is
+//! typed here or written anywhere: a SQL source names a connection, whose user and password stay in the IDE's key
+//! store.
 
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver};
 
 use cobolt_insight::model::{ColumnType, DataSource, SourceKind};
-use cobolt_project_tools::insight_source::{self as src, Choice, Found, Origin, Pick, Preview};
+use cobolt_project_tools::insight_source::{self as src, Choice, Origin, Pick, Preview};
 use cobolt_project_tools::ProjectRoot;
 
 use crate::i18n::Tr;
+use crate::ui_text::{ide, idef};
 
-/// The window's first size; then it keeps the size the grip gives it.
-pub const WIZARD_SEED: [f32; 2] = [760.0, 560.0];
+/// The window's first size; then it keeps the size the grip gives it, inside the IDE's window.
+pub const WIZARD_SEED: [f32; 2] = [920.0, 600.0];
 
-/// What the wizard asks the app to do.
+/// What the window asks the app to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WizardRequest {
     None,
     Close,
-    Add(Box<DataSource>),
+    /// Open the IDE's dialog for a new SQL connection; the window stays and lists it when it is saved.
+    NewConnection,
+    /// Write these sources, one per ticked table.
+    Add(Vec<DataSource>),
+}
+
+/// Where tables come from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Place {
+    /// One of the project's SQL Connections, by name.
+    Sql(String),
+    /// A `.cidx`, as a project path: one table.
+    Indexed(String),
+    /// A CSV file, as a project path: one table.
+    Csv(String),
+}
+
+impl Place {
+    pub fn name(&self) -> &str {
+        match self {
+            Place::Sql(n) | Place::Indexed(n) | Place::Csv(n) => n,
+        }
+    }
+}
+
+/// One table of the chosen source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableRow {
+    pub name: String,
+    pub ticked: bool,
+    /// The project's data source that already reads it.
+    pub read_by: Option<String>,
+}
+
+/// What the highlighted table offers: its columns, as they would be added, and its first rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Detail {
+    pub table: String,
+    pub picks: Vec<Pick>,
+    pub preview: Preview,
 }
 
 /// A worker's answer.
 enum Job {
     Tables(Result<Vec<String>, String>),
-    Columns(Result<(Vec<Found>, Preview), String>),
-    Preview(Result<Preview, String>),
+    Detail(String, Result<Detail, String>),
+    Sources(Result<Vec<DataSource>, Vec<String>>),
 }
 
 /// The SQL credentials the IDE holds, by environment variable name (`<APP>_<CONN>_USER`…): what a
@@ -53,55 +95,58 @@ pub type Credentials = HashMap<String, String>;
 pub struct DataSourceWizard {
     root: ProjectRoot,
     credentials: Credentials,
-    /// The project's source names, for a free default name.
-    taken: Vec<String>,
-    pub kind: SourceKind,
+    /// The project's data sources: their names are taken, and a table one of them reads says so.
+    existing: Vec<DataSource>,
     pub connections: Vec<String>,
-    pub connection: String,
-    pub tables: Vec<String>,
-    pub table: String,
     pub cidx_files: Vec<String>,
-    pub cidx: String,
     pub csv_files: Vec<String>,
-    pub csv: String,
+    pub place: Option<Place>,
+    pub find_place: String,
+    pub tables: Vec<TableRow>,
+    pub find_table: String,
+    pub highlighted: Option<String>,
+    pub detail: Option<Detail>,
+    /// Columns edited with *Edit fields…*, by table: added as they are here.
+    pub edited: HashMap<String, Vec<Pick>>,
+    /// The logical table's name given with *Edit fields…*, by table.
+    pub logical: HashMap<String, String>,
+    pub editing: bool,
+    /// A CSV file's separator and whether its first line names the columns.
     pub delimiter: char,
     pub header: bool,
-    /// The columns found, with what was chosen for each.
-    pub picks: Vec<Pick>,
-    pub name: String,
-    pub logical: String,
-    pub preview: Option<Preview>,
     pub error: Option<String>,
     pub problems: Vec<String>,
+    /// What the worker made of the ticked tables, for the next frame to ask the app to add.
+    ready: Option<Vec<DataSource>>,
     pending: Option<Receiver<Job>>,
 }
 
 impl DataSourceWizard {
-    /// A wizard for the project at `root`, offering its SQL Connections `connections`.
-    pub fn new(root: ProjectRoot, connections: Vec<String>, credentials: Credentials, taken: Vec<String>) -> Self {
+    /// A window for the project at `root`, offering its SQL Connections `connections`; `existing` are the project's
+    /// data sources.
+    pub fn new(root: ProjectRoot, connections: Vec<String>, credentials: Credentials, existing: Vec<DataSource>) -> Self {
         let (cidx_files, csv_files) = src::local_files(root.dir());
-        let kind = if connections.is_empty() && !cidx_files.is_empty() { SourceKind::Indexed } else { SourceKind::Sql };
         DataSourceWizard {
             root,
             credentials,
-            taken,
-            kind,
-            connection: connections.first().cloned().unwrap_or_default(),
+            existing,
             connections,
-            tables: Vec::new(),
-            table: String::new(),
             cidx_files,
-            cidx: String::new(),
             csv_files,
-            csv: String::new(),
+            place: None,
+            find_place: String::new(),
+            tables: Vec::new(),
+            find_table: String::new(),
+            highlighted: None,
+            detail: None,
+            edited: HashMap::new(),
+            logical: HashMap::new(),
+            editing: false,
             delimiter: ',',
             header: true,
-            picks: Vec::new(),
-            name: String::new(),
-            logical: String::new(),
-            preview: None,
             error: None,
             problems: Vec::new(),
+            ready: None,
             pending: None,
         }
     }
@@ -110,25 +155,22 @@ impl DataSourceWizard {
         self.pending.is_some()
     }
 
-    fn origin(&self) -> Option<Origin> {
-        match self.kind {
-            SourceKind::Sql if !self.table.is_empty() => Some(Origin::Sql { connection: self.connection.clone(), table: self.table.clone() }),
-            SourceKind::Indexed if !self.cidx.is_empty() => Some(Origin::Indexed { cidx: self.cidx.clone() }),
-            SourceKind::Csv if !self.csv.is_empty() => Some(Origin::Csv { path: self.csv.clone(), delimiter: self.delimiter, header: self.header }),
-            _ => None,
+    /// The project's SQL Connections changed (one was added from here): list them, with the credentials the IDE
+    /// now holds.
+    pub fn set_connections(&mut self, connections: Vec<String>, credentials: Credentials) {
+        self.connections = connections;
+        self.credentials = credentials;
+    }
+
+    /// A source was written: its table now says so, and its name is taken.
+    pub fn added(&mut self, ds: DataSource) {
+        for row in self.tables.iter_mut().filter(|r| r.ticked) {
+            if self.place.as_ref().is_some_and(|p| reads(&ds, p, &row.name)) {
+                row.ticked = false;
+                row.read_by = Some(ds.name.clone());
+            }
         }
-    }
-
-    /// What *Add* would write.
-    pub fn choice(&self) -> Option<Choice> {
-        Some(Choice { name: self.name.trim().to_string(), table: self.logical.trim().to_string(), origin: self.origin()?, picks: self.picks.clone() })
-    }
-
-    fn clear_found(&mut self) {
-        self.picks.clear();
-        self.preview = None;
-        self.error = None;
-        self.problems.clear();
+        self.existing.push(ds);
     }
 
     fn env(&self) -> impl Fn(&str) -> Option<String> + Send + 'static {
@@ -145,59 +187,94 @@ impl DataSourceWizard {
         self.error = None;
     }
 
-    /// Read the connection's tables.
-    pub fn connect(&mut self) {
+    /// The project's source that reads `table` at `place`.
+    fn read_by(&self, place: &Place, table: &str) -> Option<String> {
+        self.existing.iter().find(|ds| reads(ds, place, table)).map(|ds| ds.name.clone())
+    }
+
+    /// Choose where the tables come from. A SQL connection's tables are read; a file is its one table,
+    /// highlighted, and ticked unless a source reads it already.
+    pub fn choose(&mut self, place: Place) {
         self.tables.clear();
-        self.table.clear();
-        self.clear_found();
-        let (root, connection, env) = (self.root.clone(), self.connection.clone(), self.env());
-        self.run(move || Job::Tables(src::sql_target(&root, &connection, &env).and_then(|t| src::sql_tables(&t))));
-    }
-
-    /// Read what the chosen table or file offers, and its first rows.
-    pub fn read_columns(&mut self) {
-        self.clear_found();
-        let root = self.root.clone();
-        match self.origin() {
-            Some(Origin::Sql { connection, table }) => {
-                let env = self.env();
-                self.run(move || {
-                    Job::Columns(src::sql_target(&root, &connection, &env).and_then(|t| {
-                        let found = src::sql_columns(&t, &table)?;
-                        let preview = src::sql_preview(&t, &table, &found)?;
-                        Ok((found, preview))
-                    }))
-                });
+        self.find_table.clear();
+        self.highlighted = None;
+        self.detail = None;
+        self.edited.clear();
+        self.logical.clear();
+        self.editing = false;
+        self.problems.clear();
+        self.place = Some(place.clone());
+        match place {
+            Place::Sql(connection) => {
+                let (root, env) = (self.root.clone(), self.env());
+                self.run(move || Job::Tables(src::sql_target(&root, &connection, &env).and_then(|t| src::sql_tables(&t))));
             }
-            Some(Origin::Indexed { cidx }) => self.run(move || {
-                Job::Columns(src::indexed_columns(root.dir(), &cidx).and_then(|found| {
-                    let preview = src::indexed_preview(root.dir(), &cidx, &found)?;
-                    Ok((found, preview))
-                }))
-            }),
-            Some(Origin::Csv { path, delimiter, header }) => self.run(move || Job::Columns(src::csv_columns(root.dir(), &path, delimiter, header))),
-            None => {}
+            Place::Indexed(ref file) | Place::Csv(ref file) => {
+                let read_by = self.read_by(&place, file);
+                self.tables = vec![TableRow { name: file.clone(), ticked: read_by.is_none(), read_by }];
+                self.highlight(file.clone());
+            }
         }
     }
 
-    /// *Test*: read the chosen columns' first rows again.
-    pub fn test(&mut self) {
-        let chosen: Vec<Found> = self.picks.iter().filter(|p| p.include).map(|p| p.found.clone()).collect();
-        let root = self.root.clone();
-        match self.origin() {
-            Some(Origin::Sql { connection, table }) => {
-                let env = self.env();
-                self.run(move || Job::Preview(src::sql_target(&root, &connection, &env).and_then(|t| src::sql_preview(&t, &table, &chosen))));
-            }
-            Some(Origin::Indexed { cidx }) => self.run(move || Job::Preview(src::indexed_preview(root.dir(), &cidx, &chosen))),
-            Some(Origin::Csv { path, delimiter, header }) => self.run(move || {
-                Job::Preview(src::csv_columns(root.dir(), &path, delimiter, header).map(|(found, all)| {
-                    let at: Vec<usize> = chosen.iter().filter_map(|c| found.iter().position(|f| f.from == c.from && f.name == c.name).or_else(|| found.iter().position(|f| f.from == c.from))).collect();
-                    Preview { columns: chosen.iter().map(|c| c.name.clone()).collect(), rows: all.rows.iter().map(|r| at.iter().map(|&i| r.get(i).cloned().unwrap_or_default()).collect()).collect() }
-                }))
-            }),
-            None => {}
+    /// Show `table`'s columns and first rows.
+    pub fn highlight(&mut self, table: String) {
+        self.highlighted = Some(table.clone());
+        self.detail = None;
+        self.editing = false;
+        let Some(place) = self.place.clone() else { return };
+        let (root, env, csv) = (self.root.clone(), self.env(), (self.delimiter, self.header));
+        self.run(move || Job::Detail(table.clone(), read_table(&root, &place, &table, csv, &env)));
+    }
+
+    /// The ticked tables, in the order they are listed.
+    pub fn ticked(&self) -> Vec<String> {
+        self.tables.iter().filter(|r| r.ticked).map(|r| r.name.clone()).collect()
+    }
+
+    /// *Add*: read every ticked table and make its source, on the worker. The next frame asks the app to write them,
+    /// or shows what stops them.
+    pub fn add(&mut self) {
+        let Some(place) = self.place.clone() else { return };
+        let tables = self.ticked();
+        if tables.is_empty() {
+            return;
         }
+        self.problems.clear();
+        let (root, env, csv) = (self.root.clone(), self.env(), (self.delimiter, self.header));
+        let (edited, logical) = (self.edited.clone(), self.logical.clone());
+        let mut names: Vec<String> = self.existing.iter().map(|d| d.name.clone()).collect();
+        let mut logicals: Vec<String> = self.existing.iter().map(|d| d.table.name.clone()).collect();
+        self.run(move || {
+            let mut out = Vec::new();
+            let mut problems = Vec::new();
+            for table in tables {
+                let picks = match edited.get(&table) {
+                    Some(p) => p.clone(),
+                    None => match read_table(&root, &place, &table, csv, &env) {
+                        Ok(d) => d.picks,
+                        Err(e) => {
+                            problems.push(format!("{table}: {e}"));
+                            continue;
+                        }
+                    },
+                };
+                let hint = src::source_name(&table);
+                let name = free(&names, &hint, |base, n| format!("{}-{n}", base.chars().take(26).collect::<String>().trim_end_matches('-')));
+                let wanted = logical.get(&table).cloned().unwrap_or_else(|| src::logical_name(&hint.to_ascii_lowercase(), ""));
+                let table_name = free(&logicals, &wanted, |base, n| format!("{base}_{n}"));
+                let choice = Choice { name: name.clone(), table: table_name.clone(), origin: origin(&place, &table, csv), picks };
+                match choice.source() {
+                    Ok(ds) => {
+                        names.push(name);
+                        logicals.push(table_name);
+                        out.push(ds);
+                    }
+                    Err(p) => problems.extend(p.into_iter().map(|p| format!("{table}: {p}"))),
+                }
+            }
+            Job::Sources(if problems.is_empty() { Ok(out) } else { Err(problems) })
+        });
     }
 
     /// Take a worker's answer, if one came. Answers whether one did.
@@ -207,52 +284,34 @@ impl DataSourceWizard {
         self.pending = None;
         match job {
             Job::Tables(Ok(tables)) => {
-                self.table = tables.first().cloned().unwrap_or_default();
-                self.tables = tables;
-                if !self.table.is_empty() {
-                    self.read_columns();
+                let place = self.place.clone();
+                self.tables = tables
+                    .into_iter()
+                    .map(|name| {
+                        let read_by = place.as_ref().and_then(|p| self.read_by(p, &name));
+                        TableRow { name, ticked: false, read_by }
+                    })
+                    .collect();
+                // The first table no source reads yet is shown, as a data tool shows one.
+                if let Some(first) = self.tables.iter().find(|r| r.read_by.is_none()).or(self.tables.first()).map(|r| r.name.clone()) {
+                    self.highlight(first);
                 }
             }
-            Job::Columns(Ok((found, preview))) => {
-                let hint = match self.origin() {
-                    Some(Origin::Sql { table, .. }) => table,
-                    Some(Origin::Indexed { cidx }) => cidx,
-                    Some(Origin::Csv { path, .. }) => path,
-                    None => String::new(),
-                };
-                self.name = self.free_name(&src::source_name(&hint));
-                self.logical = src::logical_name(&src::source_name(&hint).to_ascii_lowercase(), "");
-                self.picks = found.into_iter().map(Pick::new).collect();
-                self.preview = Some(preview);
+            Job::Detail(table, Ok(detail)) => {
+                if self.highlighted.as_deref() == Some(table.as_str()) {
+                    self.detail = Some(detail);
+                }
             }
-            Job::Preview(Ok(preview)) => self.preview = Some(preview),
-            Job::Tables(Err(e)) | Job::Columns(Err(e)) | Job::Preview(Err(e)) => self.error = Some(e),
+            Job::Sources(Ok(sources)) => self.ready = Some(sources),
+            Job::Sources(Err(problems)) => self.problems = problems,
+            Job::Tables(Err(e)) => self.error = Some(e),
+            Job::Detail(table, Err(e)) => {
+                if self.highlighted.as_deref() == Some(table.as_str()) {
+                    self.error = Some(e);
+                }
+            }
         }
         true
-    }
-
-    /// `base`, or `base-2`, `base-3`… when the project has a source of that name.
-    fn free_name(&self, base: &str) -> String {
-        let taken = |n: &str| self.taken.iter().any(|t| t.eq_ignore_ascii_case(n));
-        if !taken(base) {
-            return base.to_string();
-        }
-        (2..1000).map(|n| format!("{}-{n}", base.chars().take(26).collect::<String>().trim_end_matches('-'))).find(|n| !taken(n)).unwrap_or_else(|| base.to_string())
-    }
-
-    /// *Add*: the data source, or the problems that stop it.
-    pub fn add(&mut self) -> Option<DataSource> {
-        let choice = self.choice()?;
-        match choice.source() {
-            Ok(ds) => {
-                self.problems.clear();
-                Some(ds)
-            }
-            Err(p) => {
-                self.problems = p;
-                None
-            }
-        }
     }
 
     /// Draw the window; answers what the person asked for.
@@ -282,210 +341,301 @@ impl DataSourceWizard {
     }
 
     /// The window's body: what [`DataSourceWizard::show`] draws, and what the tests draw. It fills the box it is
-    /// given and never asks for more: the header, the first rows and the buttons are panels of their own, and the
-    /// columns take what is left, scrolling. An estimated height for them grew the window past the screen (the
-    /// resize box keeps the largest content it has seen, and an estimate a few pixels short grows it every frame).
+    /// given and never asks for more: the buttons, the sources and the tables are panels of their own, and every
+    /// list scrolls (a resize box keeps the largest content it has seen, so a body that asked for more grew the
+    /// window past the screen).
     pub fn body(&mut self, ui: &mut egui::Ui, tr: &Tr) -> WizardRequest {
+        if let Some(sources) = self.ready.take() {
+            return WizardRequest::Add(sources);
+        }
         let mut asked = WizardRequest::None;
         let dim = crate::theme::active().text_dim;
         let warn = crate::theme::active().warn;
         let busy = self.busy();
 
         // The buttons, and what stops Add, at the foot.
-        egui::Panel::bottom(ui.id().with("dsw_footer")).resizable(false).show_separator_line(false).frame(egui::Frame::NONE).show(ui, |ui| {
+        egui::Panel::bottom(ui.id().with("dsw_footer")).resizable(false).show_separator_line(true).frame(egui::Frame::NONE).show(ui, |ui| {
+            ui.add_space(6.0);
             for p in &self.problems {
                 ui.label(egui::RichText::new(format!("• {p}")).color(warn).small());
             }
-            ui.add_space(6.0);
             ui.horizontal(|ui| {
-                let ready = !self.picks.is_empty() && !busy;
-                if btn(ui, ready, tr.dsw_test).clicked() {
-                    self.test();
-                }
-                if btn(ui, ready, tr.dsw_add).clicked() {
-                    if let Some(ds) = self.add() {
-                        asked = WizardRequest::Add(Box::new(ds));
-                    }
+                let n = self.tables.iter().filter(|r| r.ticked).count();
+                let label = match n {
+                    0 => ide("Add tables").to_string(),
+                    1 => ide("Add 1 table").to_string(),
+                    n => idef("Add {} tables", &[&n]),
+                };
+                if btn(ui, n > 0 && !busy, &label).clicked() {
+                    self.add();
                 }
                 if btn(ui, true, tr.ins_btn_cancel).clicked() {
                     asked = WizardRequest::Close;
                 }
-            });
-        });
-
-        // Where the rows come from, and the source's names.
-        egui::Panel::top(ui.id().with("dsw_header")).resizable(false).show_separator_line(false).frame(egui::Frame::NONE).show(ui, |ui| {
-            // 1. The kind.
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(tr.dsw_kind).strong());
-                for (kind, label) in [(SourceKind::Sql, tr.ins_kind_sql), (SourceKind::Indexed, tr.ins_kind_indexed), (SourceKind::Csv, tr.ins_kind_csv)] {
-                    if ui.add_enabled(!busy, egui::RadioButton::new(self.kind == kind, label)).clicked() && self.kind != kind {
-                        self.kind = kind;
-                        self.clear_found();
-                    }
-                }
-            });
-            ui.add_space(4.0);
-
-            // 2. Where the rows come from.
-            match self.kind {
-                SourceKind::Sql => {
-                    if self.connections.is_empty() {
-                        ui.label(egui::RichText::new(tr.dsw_no_connections).color(dim));
-                    } else {
-                        ui.horizontal(|ui| {
-                            ui.label(tr.dsw_connection);
-                            let before = self.connection.clone();
-                            egui::ComboBox::from_id_salt("dsw_connection").selected_text(&self.connection).show_ui(ui, |ui| {
-                                for c in self.connections.clone() {
-                                    ui.selectable_value(&mut self.connection, c.clone(), c);
-                                }
-                            });
-                            if before != self.connection {
-                                self.tables.clear();
-                                self.table.clear();
-                                self.clear_found();
-                            }
-                            if btn(ui, !busy, tr.dsw_connect).clicked() {
-                                self.connect();
-                            }
-                        });
-                        if !self.tables.is_empty() {
-                            ui.horizontal(|ui| {
-                                ui.label(tr.dsw_table);
-                                let before = self.table.clone();
-                                egui::ComboBox::from_id_salt("dsw_table").selected_text(&self.table).show_ui(ui, |ui| {
-                                    for t in self.tables.clone() {
-                                        ui.selectable_value(&mut self.table, t.clone(), t);
-                                    }
-                                });
-                                if before != self.table && !busy {
-                                    self.read_columns();
-                                }
-                            });
-                        }
-                    }
-                }
-                SourceKind::Indexed => {
-                    if self.cidx_files.is_empty() {
-                        ui.label(egui::RichText::new(tr.dsw_no_cidx).color(dim));
-                    } else {
-                        ui.horizontal(|ui| {
-                            ui.label(tr.dsw_cidx);
-                            let before = self.cidx.clone();
-                            egui::ComboBox::from_id_salt("dsw_cidx").selected_text(&self.cidx).show_ui(ui, |ui| {
-                                for f in self.cidx_files.clone() {
-                                    ui.selectable_value(&mut self.cidx, f.clone(), f);
-                                }
-                            });
-                            if before != self.cidx && !busy {
-                                self.read_columns();
-                            }
-                        });
-                    }
-                }
-                SourceKind::Csv => {
-                    if self.csv_files.is_empty() {
-                        ui.label(egui::RichText::new(tr.dsw_no_csv).color(dim));
-                    } else {
-                        ui.horizontal(|ui| {
-                            ui.label(tr.dsw_csv);
-                            let before = (self.csv.clone(), self.delimiter, self.header);
-                            egui::ComboBox::from_id_salt("dsw_csv").selected_text(&self.csv).show_ui(ui, |ui| {
-                                for f in self.csv_files.clone() {
-                                    ui.selectable_value(&mut self.csv, f.clone(), f);
-                                }
-                            });
-                            ui.label(tr.dsw_delimiter);
-                            egui::ComboBox::from_id_salt("dsw_delimiter").width(60.0).selected_text(delimiter_text(self.delimiter)).show_ui(ui, |ui| {
-                                for d in [',', ';', '\t', '|'] {
-                                    ui.selectable_value(&mut self.delimiter, d, delimiter_text(d));
-                                }
-                            });
-                            ui.checkbox(&mut self.header, tr.dsw_header);
-                            if before != (self.csv.clone(), self.delimiter, self.header) && !self.csv.is_empty() && !busy {
-                                self.read_columns();
-                            }
-                        });
-                    }
-                }
-            }
-            if busy {
-                ui.horizontal(|ui| {
+                if busy {
                     ui.spinner();
                     ui.label(egui::RichText::new(tr.dsw_reading).color(dim));
-                });
-            }
-            if let Some(e) = &self.error {
-                ui.label(egui::RichText::new(e.as_str()).color(warn));
-            }
+                }
+            });
+        });
 
-            if !self.picks.is_empty() {
-                ui.separator();
-                egui::Grid::new("dsw_names").num_columns(4).spacing([8.0, 4.0]).show(ui, |ui| {
-                    ui.label(tr.dsw_name);
-                    ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(200.0));
-                    ui.label(tr.dsw_logical);
-                    ui.add(egui::TextEdit::singleline(&mut self.logical).desired_width(160.0));
-                    ui.end_row();
-                });
-                ui.add_space(4.0);
+        // The sources, on the left.
+        egui::Panel::left(ui.id().with("dsw_sources")).resizable(false).exact_size(240.0).show_separator_line(true).frame(egui::Frame::NONE).show(ui, |ui| {
+            ui.label(egui::RichText::new(ide("Sources")).strong());
+            ui.add(egui::TextEdit::singleline(&mut self.find_place).hint_text(ide("Search")).desired_width(f32::INFINITY));
+            ui.add_space(4.0);
+            let find = self.find_place.trim().to_lowercase();
+            let mut chosen = None;
+            egui::ScrollArea::vertical().id_salt("dsw_sources_list").auto_shrink([false, false]).show(ui, |ui| {
+                let groups: [(&str, &str, Vec<Place>, &str); 3] = [
+                    ("🗄", ide("SQL Connections"), self.connections.iter().cloned().map(Place::Sql).collect(), tr.dsw_no_connections),
+                    ("🗂", ide("Indexed files"), self.cidx_files.iter().cloned().map(Place::Indexed).collect(), tr.dsw_no_cidx),
+                    ("📄", ide("CSV files"), self.csv_files.iter().cloned().map(Place::Csv).collect(), tr.dsw_no_csv),
+                ];
+                for (i, (icon, title, places, none)) in groups.into_iter().enumerate() {
+                    ui.add_space(4.0);
+                    ui.label(egui::RichText::new(title).small().color(dim));
+                    let shown: Vec<&Place> = places.iter().filter(|p| find.is_empty() || p.name().to_lowercase().contains(&find)).collect();
+                    if places.is_empty() {
+                        ui.label(egui::RichText::new(none).small().color(dim));
+                    }
+                    for place in shown {
+                        let on = self.place.as_ref() == Some(place);
+                        let r = ui.add_enabled(!busy || on, egui::Button::selectable(on, format!("{icon}  {}", place.name())).truncate());
+                        #[cfg(test)]
+                        ui.data_mut(|d| d.insert_temp(egui::Id::new(("dsw_btn", place.name().to_string())), r.rect));
+                        if r.clicked() && !on {
+                            chosen = Some(place.clone());
+                        }
+                    }
+                    if i == 0 && btn(ui, true, ide("New SQL connection…")).clicked() {
+                        asked = WizardRequest::NewConnection;
+                    }
+                }
+            });
+            if let Some(place) = chosen {
+                self.choose(place);
             }
         });
 
-        // The first rows, above the buttons.
-        egui::Panel::bottom(ui.id().with("dsw_preview_panel")).resizable(false).show_separator_line(false).frame(egui::Frame::NONE).show(ui, |ui| {
-            if let Some(pv) = &self.preview {
-                ui.separator();
-                ui.label(egui::RichText::new(tr.dsw_preview.replacen("{}", &pv.rows.len().to_string(), 1)).small().color(dim));
-                egui::ScrollArea::both().id_salt("dsw_preview").max_height(150.0).show(ui, |ui| {
-                    egui::Grid::new("dsw_preview_grid").striped(true).spacing([12.0, 2.0]).show(ui, |ui| {
-                        for c in &pv.columns {
-                            ui.label(egui::RichText::new(c).small().strong());
+        egui::CentralPanel::default().frame(egui::Frame::NONE.inner_margin(egui::Margin { left: 10, ..Default::default() })).show(ui, |ui| {
+            let Some(place) = self.place.clone() else {
+                ui.add_space(24.0);
+                ui.label(egui::RichText::new(ide("Choose a source on the left: one of the project's SQL Connections, indexed files or CSV files.")).color(dim));
+                if let Some(e) = &self.error {
+                    ui.label(egui::RichText::new(e.as_str()).color(warn));
+                }
+                return;
+            };
+            // The source's tables: a search, Select all, and a tick per table.
+            let list_h = (ui.available_height() * 0.42).clamp(130.0, 300.0);
+            egui::Panel::top(ui.id().with("dsw_tables")).resizable(false).exact_size(list_h).show_separator_line(true).frame(egui::Frame::NONE).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(idef("Tables in {}", &[&place.name()])).strong());
+                    if matches!(place, Place::Sql(_)) {
+                        ui.add(egui::TextEdit::singleline(&mut self.find_table).hint_text(ide("Search")).desired_width(180.0));
+                        let find = self.find_table.trim().to_lowercase();
+                        if btn(ui, !self.tables.is_empty(), ide("Select all")).clicked() {
+                            for r in self.tables.iter_mut().filter(|r| r.read_by.is_none() && (find.is_empty() || r.name.to_lowercase().contains(&find))) {
+                                r.ticked = true;
+                            }
                         }
-                        ui.end_row();
-                        for r in &pv.rows {
-                            for v in r {
-                                ui.label(egui::RichText::new(v).small().monospace());
+                    }
+                });
+                ui.label(egui::RichText::new(ide("Tick the tables to add. Each becomes a data source with every column, typed and keyed as the source declares; its fields are renamed, hidden and typed later, in the dataset.")).small().color(dim));
+                if let Some(e) = &self.error {
+                    ui.label(egui::RichText::new(e.as_str()).color(warn));
+                }
+                let find = self.find_table.trim().to_lowercase();
+                let mut highlight = None;
+                egui::ScrollArea::vertical().id_salt("dsw_tables_list").auto_shrink([false, false]).show(ui, |ui| {
+                    for row in self.tables.iter_mut().filter(|r| find.is_empty() || r.name.to_lowercase().contains(&find)) {
+                        ui.horizontal(|ui| {
+                            ui.add_enabled(row.read_by.is_none(), egui::Checkbox::without_text(&mut row.ticked));
+                            let on = self.highlighted.as_deref() == Some(row.name.as_str());
+                            if ui.add(egui::Button::selectable(on, &row.name)).clicked() && !on {
+                                highlight = Some(row.name.clone());
+                            }
+                            if let Some(by) = &row.read_by {
+                                ui.label(egui::RichText::new(idef("already read by {}", &[by])).small().color(dim));
+                            }
+                        });
+                    }
+                });
+                if let Some(t) = highlight {
+                    self.highlight(t);
+                }
+            });
+
+            // The highlighted table: its columns and first rows, or its fields to edit.
+            egui::CentralPanel::default().frame(egui::Frame::NONE.inner_margin(egui::Margin { top: 6, ..Default::default() })).show(ui, |ui| {
+                let Some(table) = self.highlighted.clone() else { return };
+                let Some(detail) = self.detail.clone() else {
+                    if busy {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(egui::RichText::new(tr.dsw_reading).color(dim));
+                        });
+                    }
+                    return;
+                };
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(&table).strong());
+                    ui.label(egui::RichText::new(idef("{} columns", &[&detail.picks.len()])).small().color(dim));
+                    if let Place::Csv(_) = place {
+                        let before = (self.delimiter, self.header);
+                        ui.label(tr.dsw_delimiter);
+                        egui::ComboBox::from_id_salt("dsw_delimiter").width(60.0).selected_text(delimiter_text(self.delimiter)).show_ui(ui, |ui| {
+                            for d in [',', ';', '\t', '|'] {
+                                ui.selectable_value(&mut self.delimiter, d, delimiter_text(d));
+                            }
+                        });
+                        ui.checkbox(&mut self.header, tr.dsw_header);
+                        if before != (self.delimiter, self.header) && !busy {
+                            self.edited.remove(&table);
+                            self.highlight(table.clone());
+                        }
+                    }
+                    let label = if self.editing { ide("Done") } else { ide("Edit fields…") };
+                    if btn(ui, !busy, label).clicked() {
+                        self.editing = !self.editing;
+                    }
+                });
+                if self.editing {
+                    let hint = src::source_name(&table);
+                    let logical = self.logical.entry(table.clone()).or_insert_with(|| src::logical_name(&hint.to_ascii_lowercase(), ""));
+                    ui.horizontal(|ui| {
+                        ui.label(tr.dsw_logical);
+                        ui.add(egui::TextEdit::singleline(logical).desired_width(180.0));
+                    });
+                    let picks = self.edited.entry(table.clone()).or_insert_with(|| detail.picks.clone());
+                    egui::ScrollArea::both().id_salt("dsw_fields").auto_shrink([false, false]).show(ui, |ui| fields_grid(ui, tr, picks));
+                    return;
+                }
+                // The columns as they will be added, beside the first rows.
+                let picks = self.edited.get(&table).cloned().unwrap_or(detail.picks);
+                egui::Panel::left(ui.id().with("dsw_columns")).resizable(false).exact_size(230.0).show_separator_line(true).frame(egui::Frame::NONE).show(ui, |ui| {
+                    egui::ScrollArea::vertical().id_salt("dsw_columns_list").auto_shrink([false, false]).show(ui, |ui| {
+                        egui::Grid::new("dsw_columns_grid").num_columns(3).spacing([8.0, 2.0]).show(ui, |ui| {
+                            for p in picks.iter().filter(|p| p.include) {
+                                ui.label(egui::RichText::new(&p.found.name).small());
+                                ui.label(egui::RichText::new(type_text(tr, p.found.kind)).small().color(dim));
+                                ui.label(if p.key { egui::RichText::new(format!("🔑 {}", tr.dsw_col_key)).small() } else { egui::RichText::new("") });
+                                ui.end_row();
+                            }
+                        });
+                    });
+                });
+                egui::CentralPanel::default().frame(egui::Frame::NONE.inner_margin(egui::Margin { left: 8, ..Default::default() })).show(ui, |ui| {
+                    let pv = &detail.preview;
+                    ui.label(egui::RichText::new(tr.dsw_preview.replacen("{}", &pv.rows.len().to_string(), 1)).small().color(dim));
+                    egui::ScrollArea::both().id_salt("dsw_preview").auto_shrink([false, false]).show(ui, |ui| {
+                        egui::Grid::new("dsw_preview_grid").striped(true).spacing([12.0, 2.0]).show(ui, |ui| {
+                            for c in &pv.columns {
+                                ui.label(egui::RichText::new(c).small().strong());
                             }
                             ui.end_row();
-                        }
-                    });
-                });
-            }
-        });
-
-        // The columns: the rest of the window, scrolling however many there are.
-        egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
-            if !self.picks.is_empty() {
-                egui::ScrollArea::both().id_salt("dsw_columns").auto_shrink([false, false]).show(ui, |ui| {
-                    egui::Grid::new("dsw_columns_grid").num_columns(6).striped(true).spacing([10.0, 4.0]).show(ui, |ui| {
-                        for h in [tr.dsw_col_use, tr.dsw_col_name, tr.dsw_col_from, tr.dsw_col_type, tr.dsw_col_key, tr.dsw_col_hidden] {
-                            ui.label(egui::RichText::new(h).small().color(dim));
-                        }
-                        ui.end_row();
-                        for (i, p) in self.picks.iter_mut().enumerate() {
-                            ui.checkbox(&mut p.include, "");
-                            ui.add_enabled(p.include, egui::TextEdit::singleline(&mut p.found.name).desired_width(140.0));
-                            ui.label(egui::RichText::new(if p.found.from.is_empty() { format!("#{}", i + 1) } else { p.found.from.clone() }).small().color(dim));
-                            egui::ComboBox::from_id_salt(("dsw_type", i)).width(90.0).selected_text(type_text(tr, p.found.kind)).show_ui(ui, |ui| {
-                                for t in [ColumnType::Text, ColumnType::Integer, ColumnType::Decimal, ColumnType::Date, ColumnType::Boolean] {
-                                    ui.selectable_value(&mut p.found.kind, t, type_text(tr, t));
+                            for r in &pv.rows {
+                                for v in r {
+                                    ui.label(egui::RichText::new(v).small().monospace());
                                 }
-                            });
-                            ui.add_enabled(p.include, egui::Checkbox::without_text(&mut p.key));
-                            ui.add_enabled(p.include, egui::Checkbox::without_text(&mut p.hidden));
-                            ui.end_row();
-                        }
+                                ui.end_row();
+                            }
+                        });
                     });
                 });
-            }
+            });
         });
         asked
     }
 }
 
-/// A wizard button. Test builds note where it was drawn, under its text.
+/// The columns of `table` at `place`, each included, typed as the source declares (or its values show) and keyed as
+/// it declares, with its first rows.
+fn read_table(root: &ProjectRoot, place: &Place, table: &str, csv: (char, bool), env: &dyn Fn(&str) -> Option<String>) -> Result<Detail, String> {
+    let (picks, preview) = match place {
+        Place::Sql(connection) => {
+            let target = src::sql_target(root, connection, env)?;
+            let found = src::sql_columns(&target, table)?;
+            let keys = src::sql_keys(&target, table)?;
+            let preview = src::sql_preview(&target, table, &found)?;
+            let picks = found
+                .into_iter()
+                .map(|f| {
+                    let key = keys.contains(&f.from);
+                    let mut p = Pick::new(f);
+                    p.key |= key;
+                    p
+                })
+                .collect();
+            (picks, preview)
+        }
+        Place::Indexed(cidx) => {
+            let found = src::indexed_columns(root.dir(), cidx)?;
+            let preview = src::indexed_preview(root.dir(), cidx, &found)?;
+            (found.into_iter().map(Pick::new).collect(), preview)
+        }
+        Place::Csv(path) => {
+            let (found, preview) = src::csv_columns(root.dir(), path, csv.0, csv.1)?;
+            (found.into_iter().map(Pick::new).collect(), preview)
+        }
+    };
+    Ok(Detail { table: table.to_string(), picks, preview })
+}
+
+fn origin(place: &Place, table: &str, csv: (char, bool)) -> Origin {
+    match place {
+        Place::Sql(connection) => Origin::Sql { connection: connection.clone(), table: table.to_string() },
+        Place::Indexed(cidx) => Origin::Indexed { cidx: cidx.clone() },
+        Place::Csv(path) => Origin::Csv { path: path.clone(), delimiter: csv.0, header: csv.1 },
+    }
+}
+
+/// Whether `ds` reads `table` at `place`.
+fn reads(ds: &DataSource, place: &Place, table: &str) -> bool {
+    match place {
+        Place::Sql(connection) => {
+            ds.kind == SourceKind::Sql && ds.connection.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(connection)) && ds.table.from.as_deref().unwrap_or(&ds.table.name) == table
+        }
+        Place::Indexed(cidx) => ds.kind == SourceKind::Indexed && ds.cidx.as_deref() == Some(cidx.as_str()),
+        Place::Csv(path) => ds.kind == SourceKind::Csv && ds.path.as_deref() == Some(path.as_str()),
+    }
+}
+
+/// `base`, or the first of `next(base, 2)`, `next(base, 3)`… that `taken` has not (case ignored).
+fn free(taken: &[String], base: &str, next: impl Fn(&str, u32) -> String) -> String {
+    let used = |n: &str| taken.iter().any(|t| t.eq_ignore_ascii_case(n));
+    if !used(base) {
+        return base.to_string();
+    }
+    (2..1000).map(|n| next(base, n)).find(|n| !used(n)).unwrap_or_else(|| base.to_string())
+}
+
+/// *Edit fields…*: each column's use, name, type, key and whether it is kept out of the field list.
+fn fields_grid(ui: &mut egui::Ui, tr: &Tr, picks: &mut [Pick]) {
+    let dim = crate::theme::active().text_dim;
+    egui::Grid::new("dsw_fields_grid").num_columns(6).striped(true).spacing([10.0, 4.0]).show(ui, |ui| {
+        for h in [tr.dsw_col_use, tr.dsw_col_name, tr.dsw_col_from, tr.dsw_col_type, tr.dsw_col_key, tr.dsw_col_hidden] {
+            ui.label(egui::RichText::new(h).small().color(dim));
+        }
+        ui.end_row();
+        for (i, p) in picks.iter_mut().enumerate() {
+            ui.checkbox(&mut p.include, "");
+            ui.add_enabled(p.include, egui::TextEdit::singleline(&mut p.found.name).desired_width(140.0));
+            ui.label(egui::RichText::new(if p.found.from.is_empty() { format!("#{}", i + 1) } else { p.found.from.clone() }).small().color(dim));
+            egui::ComboBox::from_id_salt(("dsw_type", i)).width(90.0).selected_text(type_text(tr, p.found.kind)).show_ui(ui, |ui| {
+                for t in [ColumnType::Text, ColumnType::Integer, ColumnType::Decimal, ColumnType::Date, ColumnType::Boolean] {
+                    ui.selectable_value(&mut p.found.kind, t, type_text(tr, t));
+                }
+            });
+            ui.add_enabled(p.include, egui::Checkbox::without_text(&mut p.key));
+            ui.add_enabled(p.include, egui::Checkbox::without_text(&mut p.hidden));
+            ui.end_row();
+        }
+    });
+}
+
+/// A button. Test builds note where it was drawn, under its text.
 fn btn(ui: &mut egui::Ui, enabled: bool, text: &str) -> egui::Response {
     let r = ui.add_enabled(enabled, egui::Button::new(text));
     #[cfg(test)]
@@ -572,32 +722,150 @@ mod tests {
         asked
     }
 
-    /// The report: a table of many columns grew the window past the screen, frame after frame. However many columns a
-    /// source has, the window keeps its size, inside the IDE's window, and the columns scroll.
-    #[test]
-    fn many_columns_scroll_and_the_window_keeps_its_size_inside_the_screen() {
-        let dir = std::env::temp_dir().join(format!("prc-117-wide-{}", std::process::id()));
+    /// The project's data sources, as the app hands them to the window.
+    fn existing(dir: &Path) -> Vec<DataSource> {
+        std::fs::read_dir(dir.join(src::FOLDER))
+            .unwrap()
+            .flatten()
+            .filter_map(|e| std::fs::read_to_string(e.path()).ok())
+            .filter_map(|t| DataSource::from_toml(&t).ok())
+            .collect()
+    }
+
+    /// One frame of the body; answers what it asked.
+    fn draw(w: &mut DataSourceWizard) -> WizardRequest {
+        let tr = crate::i18n::Language::English.tr();
+        let ctx = egui::Context::default();
+        let mut asked = WizardRequest::None;
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 900.0))), ..Default::default() };
+        ctx.run_ui(input, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| asked = w.body(ui, &tr));
+        })
+        .textures_delta
+        .clear();
+        asked
+    }
+
+    /// A copy of PowerInsights whose LEDGER database also has an `orders` table with a two-column key and a
+    /// `regions` table with none.
+    fn project(tag: &str) -> (std::path::PathBuf, DataSourceWizard) {
+        let dir = std::env::temp_dir().join(format!("prc-117-t51-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         copy(Path::new(EXAMPLE), &dir);
+        let target = cobolt_runtime::esql::catalog::Target::Sqlite { path: dir.join("data/ledger.db"), create: false };
+        let mut db = cobolt_runtime::esql::backend::open_target(&target).unwrap();
+        for sql in [
+            "CREATE TABLE orders (line INTEGER, order_id INTEGER, amount NUMERIC, PRIMARY KEY (order_id, line))",
+            "INSERT INTO orders VALUES (1, 10, 99.5)",
+            "CREATE TABLE regions (region TEXT, manager TEXT)",
+            "INSERT INTO regions VALUES ('East', 'Ana')",
+        ] {
+            db.execute(sql, &[]).unwrap();
+        }
+        drop(db);
         let root = ProjectRoot::open(&dir).unwrap();
-        let mut w = DataSourceWizard::new(root, vec!["LEDGER".into()], Credentials::new(), Vec::new());
+        let w = DataSourceWizard::new(root, vec!["LEDGER".into()], Credentials::new(), existing(&dir));
+        (dir, w)
+    }
+
+    /// T51, as QuickSight asks: a source, then its tables ticked; *Add* makes one source of each, with every column,
+    /// the key the database declares, and free names. Nothing about a field is asked.
+    #[test]
+    fn a_source_then_its_tables_ticked_and_add_makes_one_source_each() {
+        let (dir, mut w) = project("tables");
+        assert_eq!(click(&mut w, "LEDGER"), WizardRequest::None, "the connection is a source on the left");
+        wait(&mut w);
+        assert_eq!(w.tables.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["ledger", "orders", "regions"]);
+        assert_eq!(w.tables[0].read_by.as_deref(), Some("LEDGER"), "the table a source reads says so");
+        assert_eq!(w.highlighted.as_deref(), Some("orders"), "the first table no source reads is shown");
+        wait(&mut w);
+        let d = w.detail.clone().expect("its columns and rows");
+        assert_eq!(d.picks.iter().filter(|p| p.key).map(|p| p.found.name.as_str()).collect::<Vec<_>>(), ["line", "order_id"]);
+        assert_eq!(d.preview.rows.len(), 1);
+
+        // Select all ticks the tables no source reads; Add makes two sources.
+        assert_eq!(click(&mut w, "Select all"), WizardRequest::None);
+        assert_eq!(w.ticked(), ["orders", "regions"], "a table already read is not ticked");
+        assert_eq!(click(&mut w, "Add 2 tables"), WizardRequest::None);
+        wait(&mut w);
+        let WizardRequest::Add(sources) = draw(&mut w) else { panic!("{:?} {:?}", w.problems, w.error) };
+        let got: Vec<_> = sources.iter().map(|s| (s.name.as_str(), s.table.name.as_str(), s.table.from.as_deref(), s.connection.as_deref())).collect();
+        assert_eq!(got, [("ORDERS", "orders", Some("orders"), Some("LEDGER")), ("REGIONS", "regions", Some("regions"), Some("LEDGER"))]);
+        assert_eq!(sources[0].table.keys, ["line", "order_id"], "the keys the database declares");
+        assert_eq!(sources[0].table.columns.len(), 3, "every column");
+        assert!(sources[1].table.keys.is_empty(), "a table with no declared key has none");
+        assert!(sources.iter().all(|s| !s.to_toml().to_ascii_lowercase().contains("password")));
+
+        // Once written, the tables say so and their names are taken.
+        for s in sources {
+            w.added(s);
+        }
+        assert!(w.ticked().is_empty());
+        assert_eq!(w.tables[1].read_by.as_deref(), Some("ORDERS"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A file is its one table. One a source reads is not ticked; *Edit fields…* renames, leaves out and names the table
+    /// before adding, and the names stay free of the project's.
+    #[test]
+    fn a_file_is_one_table_and_edit_fields_changes_what_is_added() {
+        let (dir, mut w) = project("files");
+        assert_eq!(w.cidx_files, ["indexed/custmast.cidx"]);
+        w.choose(Place::Indexed("indexed/custmast.cidx".into()));
+        wait(&mut w);
+        assert_eq!(w.tables[0].read_by.as_deref(), Some("CUSTMAST"));
+        assert!(w.ticked().is_empty(), "a file a source reads is not ticked");
+        assert!(w.detail.as_ref().unwrap().picks[0].key, "the .cidx primary key is a key");
+
+        w.choose(Place::Csv("data/targets-2026.csv".into()));
+        wait(&mut w);
+        assert_eq!(w.tables[0].read_by.as_deref(), Some("TARGETS"));
+        w.tables[0].ticked = true; // a second source over the same file, as a developer may want
+        assert_eq!(click(&mut w, "Edit fields…"), WizardRequest::None);
+        assert!(w.editing);
+        draw(&mut w);
+        let picks = w.edited.get_mut("data/targets-2026.csv").expect("the fields to edit");
+        picks[1].found.name = "period".into();
+        picks[2].include = false;
+        w.logical.insert("data/targets-2026.csv".into(), "targets".into());
+        assert_eq!(click(&mut w, "Add 1 table"), WizardRequest::None);
+        wait(&mut w);
+        let WizardRequest::Add(sources) = draw(&mut w) else { panic!("{:?}", w.problems) };
+        let s = &sources[0];
+        assert_eq!((s.name.as_str(), s.table.name.as_str(), s.path.as_deref()), ("TARGETS-2026", "targets_2", Some("data/targets-2026.csv")));
+        assert_eq!(s.table.columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["region", "period"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The report: a table of many columns grew the window past the screen, frame after frame. However many columns a
+    /// table has, the window keeps its size, inside the IDE's window, and the lists scroll.
+    #[test]
+    fn many_columns_scroll_and_the_window_keeps_its_size_inside_the_screen() {
+        let (dir, mut w) = project("wide");
         let tr = crate::i18n::Language::English.tr();
-        assert_eq!(click(&mut w, tr.dsw_connect), WizardRequest::None);
+        w.choose(Place::Sql("LEDGER".into()));
         wait(&mut w);
         wait(&mut w);
-        let one = w.picks.first().cloned().expect("the table's columns");
-        w.picks = (0..80)
+        let mut d = w.detail.clone().expect("the table's columns");
+        let one = d.picks[0].clone();
+        d.picks = (0..80)
             .map(|i| {
                 let mut p = one.clone();
-                p.found.name = format!("COLUMN-{i}");
+                p.found.name = format!("column_{i}");
                 p
             })
             .collect();
+        d.preview.columns = d.picks.iter().map(|p| p.found.name.clone()).collect();
+        d.preview.rows = (0..20).map(|r| (0..80).map(|c| format!("{r}-{c}")).collect()).collect();
+        w.detail = Some(d);
         let ctx = egui::Context::default();
         let screen = egui::vec2(1000.0, 700.0);
         let id = egui::Id::new("insight_datasource_wizard");
         let mut heights = Vec::new();
-        for _ in 0..40 {
+        for frame in 0..60 {
+            if frame == 30 {
+                w.editing = true; // the field grid too
+            }
             let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, screen)), ..Default::default() };
             ctx.run_ui(input, |ui| {
                 let _ = w.show(ui.ctx(), &tr);
@@ -609,66 +877,7 @@ mod tests {
         let last = *heights.last().unwrap();
         assert!(last <= screen.y, "the window is {last} high on a screen {} high: {heights:?}", screen.y);
         assert!(heights[10..].iter().all(|h| (h - last).abs() < 0.5), "the window keeps its size: {heights:?}");
-        println!("80 columns: the window stays {last:.0} px high on a {:.0} px screen over 40 frames", screen.y);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// T29: each kind through the wizard, as a person would: connect and pick, read, rename, Add.
-    /// What *Add* answers is a source with no credential, and a name the project has not used.
-    #[test]
-    fn the_wizard_reads_each_kind_and_asks_to_add_it() {
-        let dir = std::env::temp_dir().join(format!("prc-117-t29-ui-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        copy(Path::new(EXAMPLE), &dir);
-        let root = ProjectRoot::open(&dir).unwrap();
-        let taken = vec!["LEDGER".to_string(), "CUSTMAST".to_string(), "TARGETS".to_string(), "TICKETS".to_string()];
-        let mut w = DataSourceWizard::new(root, vec!["LEDGER".into()], Credentials::new(), taken);
-        assert_eq!(w.kind, SourceKind::Sql);
-        assert_eq!(w.cidx_files, ["indexed/custmast.cidx"]);
-        assert!(w.csv_files.contains(&"data/targets-2026.csv".to_string()));
-
-        // SQL: Connect reads the tables, the first table's columns and rows follow.
-        let tr = crate::i18n::Language::English.tr();
-        assert_eq!(click(&mut w, tr.dsw_connect), WizardRequest::None);
-        wait(&mut w);
-        wait(&mut w);
-        assert_eq!(w.table, "ledger", "{:?}", w.error);
-        assert_eq!(w.name, "LEDGER-2", "a free name");
-        assert!(!w.picks.is_empty() && w.preview.as_ref().is_some_and(|p| !p.rows.is_empty()));
-        match click(&mut w, tr.dsw_add) {
-            WizardRequest::Add(ds) => {
-                assert_eq!((ds.name.as_str(), ds.kind, ds.connection.as_deref(), ds.table.from.as_deref()), ("LEDGER-2", SourceKind::Sql, Some("LEDGER"), Some("ledger")));
-                assert!(!ds.to_toml().to_ascii_lowercase().contains("password"));
-            }
-            other => panic!("{other:?} {:?}", w.problems),
-        }
-
-        // Indexed: the .cidx's fields, a column left out, Test reads only the chosen ones.
-        w.kind = SourceKind::Indexed;
-        w.cidx = "indexed/custmast.cidx".into();
-        w.read_columns();
-        wait(&mut w);
-        assert_eq!(w.picks.iter().map(|p| p.found.name.as_str()).collect::<Vec<_>>()[..3], ["cust_id", "region", "segment"]);
-        assert!(w.picks[0].key, "the primary key is a join key");
-        w.picks.iter_mut().skip(3).for_each(|p| p.include = false);
-        assert_eq!(click(&mut w, tr.dsw_test), WizardRequest::None);
-        wait(&mut w);
-        assert_eq!(w.preview.as_ref().unwrap().columns, ["cust_id", "region", "segment"]);
-        // A bad name stops Add, saying why.
-        w.name = "custmast 2".into();
-        assert_eq!(click(&mut w, tr.dsw_add), WizardRequest::None);
-        assert!(w.problems.iter().any(|p| p.contains("not a data source's name")));
-        w.name = "CUSTOMERS".into();
-        assert!(matches!(click(&mut w, tr.dsw_add), WizardRequest::Add(ds) if ds.cidx.as_deref() == Some("indexed/custmast.cidx")));
-
-        // CSV: the header's columns and their types.
-        w.kind = SourceKind::Csv;
-        w.csv = "data/targets-2026.csv".into();
-        w.read_columns();
-        wait(&mut w);
-        assert_eq!(w.name, "TARGETS-2026");
-        assert_eq!(w.picks.iter().map(|p| (p.found.name.as_str(), p.found.kind)).collect::<Vec<_>>(), [("region", ColumnType::Text), ("month", ColumnType::Text), ("target", ColumnType::Decimal)]);
-        assert_eq!(click(&mut w, tr.ins_btn_cancel), WizardRequest::Close);
+        println!("80 columns: the window stays {last:.0} px high on a {:.0} px screen over 60 frames", screen.y);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

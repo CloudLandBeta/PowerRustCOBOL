@@ -135,7 +135,7 @@ impl CoboltApp {
         unsaved
     }
 
-    fn insight_root(&self) -> Option<ProjectRoot> {
+    pub(super) fn insight_root(&self) -> Option<ProjectRoot> {
         self.project_path.as_ref().and_then(|p| ProjectRoot::open(p).ok())
     }
 
@@ -508,49 +508,75 @@ impl CoboltApp {
         credentials
     }
 
-    /// Spec 117 T29 — open Add Data Source… on the open project. The wizard reads a SQL source with
+    /// Spec 117 T29, T51 — open Add Data Source… on the open project. The window reads a SQL source with
     /// the credentials the IDE keeps for each connection, as a built application reads them from
     /// its environment; they reach only the database driver.
     pub(super) fn open_datasource_wizard(&mut self) {
         let credentials = self.sql_credentials();
         let (Some(root), Some(project)) = (self.insight_root(), self.cobolt_project.as_ref()) else { return };
         let connections = project.sql_connections.iter().map(|c| c.name.clone()).collect();
-        let taken = project
+        // The project's sources: their names are taken, and a table one of them reads says so.
+        let existing = project
             .files
             .datasources
             .iter()
-            .filter_map(|r| Path::new(r).file_stem().and_then(|s| s.to_str()).map(str::to_string))
+            .filter_map(|r| std::fs::read_to_string(root.dir().join(r)).ok())
+            .filter_map(|t| cobolt_insight::model::DataSource::from_toml(&t).ok())
             .collect();
-        self.datasource_wizard = Some(crate::panels::insight_datasource::DataSourceWizard::new(root, connections, credentials, taken));
+        self.datasource_wizard = Some(crate::panels::insight_datasource::DataSourceWizard::new(root, connections, credentials, existing));
     }
 
-    /// Draw the wizard, and write what it asks to add.
+    /// Draw the window, and write what it asks to add: one source per ticked table.
     pub(super) fn show_datasource_wizard(&mut self, ctx: &egui::Context) {
         use crate::panels::insight_datasource::WizardRequest;
         let tr = self.lang.tr();
+        // A connection added from the window (New SQL connection…) is listed at once, with its credentials.
+        let names: Vec<String> = self.cobolt_project.as_ref().map(|p| p.sql_connections.iter().map(|c| c.name.clone()).collect()).unwrap_or_default();
+        if self.datasource_wizard.as_ref().is_some_and(|w| w.connections != names) {
+            let credentials = self.sql_credentials();
+            if let Some(w) = self.datasource_wizard.as_mut() {
+                w.set_connections(names, credentials);
+            }
+        }
         let Some(wizard) = self.datasource_wizard.as_mut() else { return };
         match wizard.show(ctx, &tr) {
             WizardRequest::None => {}
             WizardRequest::Close => self.datasource_wizard = None,
-            WizardRequest::Add(ds) => {
+            WizardRequest::NewConnection => self.open_sql_editor(None),
+            WizardRequest::Add(sources) => {
                 let Some(root) = self.insight_root() else { return };
                 let Some(mut host) = self.ui_probe_host(&root) else { return };
-                let result = cobolt_project_tools::insight_source::add_source(&mut host, &root, &ds);
+                let mut problems = Vec::new();
+                let mut added = Vec::new();
+                let mut said = Vec::new();
+                for ds in sources {
+                    match cobolt_project_tools::insight_source::add_source(&mut host, &root, &ds) {
+                        Ok(a) => {
+                            said.push(tr.dsw_added.replacen("{}", &ds.name, 1).replacen("{}", &a.rel, 1));
+                            added.push(ds);
+                        }
+                        Err(e) => problems.push(format!("{}: {e}", ds.name)),
+                    }
+                }
                 let written = std::mem::take(&mut host.written);
-                match result {
-                    Ok(added) => {
-                        self.datasource_wizard = None;
-                        self.output.push_status(tr.dsw_added.replacen("{}", &ds.name, 1).replacen("{}", &added.rel, 1));
-                        for w in written {
-                            self.editor.reload_file(&w);
-                        }
-                        self.project.refresh_insights();
+                drop(host);
+                for line in said {
+                    self.output.push_status(line);
+                }
+                for w in written {
+                    self.editor.reload_file(&w);
+                }
+                if !added.is_empty() {
+                    self.project.refresh_insights();
+                }
+                if problems.is_empty() {
+                    self.datasource_wizard = None;
+                } else if let Some(w) = self.datasource_wizard.as_mut() {
+                    // What was written stays written; the window says what was not, and keeps those tables ticked.
+                    for ds in added {
+                        w.added(ds);
                     }
-                    Err(e) => {
-                        if let Some(w) = self.datasource_wizard.as_mut() {
-                            w.error = Some(e);
-                        }
-                    }
+                    w.problems = problems;
                 }
             }
         }

@@ -215,6 +215,37 @@ pub fn sql_columns(target: &Target, table: &str) -> Result<Vec<Found>, String> {
     Ok(found)
 }
 
+/// The columns of `table`'s primary key, as the database declares them (physical names, in key
+/// order): SQLite's `pragma_table_info`, `information_schema` for the others. Empty for a view or a
+/// table with no primary key. Adding a table asks nothing more (T51): its key is the database's.
+pub fn sql_keys(target: &Target, table: &str) -> Result<Vec<String>, String> {
+    if !sql_tables(target)?.iter().any(|t| t == table) {
+        return Err(format!("the database has no table or view named {table}"));
+    }
+    let lit = |s: &str| format!("'{}'", s.replace('\'', "''"));
+    let kind = kind_of(target);
+    let sql = match kind {
+        BackendKind::Sqlite => format!("SELECT name FROM pragma_table_info({}) WHERE pk > 0 ORDER BY pk", lit(table)),
+        BackendKind::MySql => format!(
+            "SELECT column_name FROM information_schema.key_column_usage WHERE table_schema = DATABASE() AND table_name = {} AND constraint_name = 'PRIMARY' ORDER BY ordinal_position",
+            lit(table)
+        ),
+        _ => {
+            let (schema, name) = table.split_once('.').unwrap_or(("public", table));
+            format!(
+                "SELECT k.column_name FROM information_schema.table_constraints c JOIN information_schema.key_column_usage k \
+                 ON k.constraint_name = c.constraint_name AND k.table_schema = c.table_schema AND k.table_name = c.table_name \
+                 WHERE c.constraint_type = 'PRIMARY KEY' AND c.table_schema = {} AND c.table_name = {} ORDER BY k.ordinal_position",
+                lit(schema),
+                lit(name)
+            )
+        }
+    };
+    let mut db = cobolt_runtime::esql::backend::open_target(target).map_err(|e| e.message.clone())?;
+    let rows = db.query(&sql, &[]).map_err(|e| e.message.clone())?;
+    Ok(rows.rows.into_iter().filter_map(|r| r.into_iter().next()).map(|v| v.display()).filter(|s| !s.is_empty()).collect())
+}
+
 /// The first rows of `table`'s columns `columns` (physical names from [`sql_columns`]).
 pub fn sql_preview(target: &Target, table: &str, columns: &[Found]) -> Result<Preview, String> {
     if !sql_tables(target)?.iter().any(|t| t == table) {
@@ -609,6 +640,29 @@ mod tests {
         }
         assert_eq!(common_prefix(&["CM-CUST-ID", "CM-REGION"]), "CM-");
         assert_eq!(common_prefix(&["CM-CUST-ID", "XX-REGION"]), "");
+    }
+
+    /// T51: a table is added with the key its database declares, in key order; a view or a table with
+    /// none has no key, and a table the database has not is refused.
+    #[test]
+    fn a_tables_primary_key_is_read_from_the_database() {
+        let path = std::env::temp_dir().join(format!("prc-117-t51-keys-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let target = Target::Sqlite { path: path.clone(), create: true };
+        let mut db = cobolt_runtime::esql::backend::open_target(&target).unwrap();
+        for ddl in [
+            "CREATE TABLE orders (line INTEGER, order_id INTEGER, note TEXT, PRIMARY KEY (order_id, line))",
+            "CREATE TABLE notes (body TEXT)",
+            "CREATE VIEW recent AS SELECT order_id FROM orders",
+        ] {
+            db.execute(ddl, &[]).unwrap();
+        }
+        drop(db);
+        assert_eq!(sql_keys(&target, "orders").unwrap(), ["order_id", "line"]);
+        assert!(sql_keys(&target, "notes").unwrap().is_empty());
+        assert!(sql_keys(&target, "recent").unwrap().is_empty());
+        assert!(sql_keys(&target, "missing").is_err());
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

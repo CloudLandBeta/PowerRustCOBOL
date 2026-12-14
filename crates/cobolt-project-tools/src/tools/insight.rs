@@ -474,7 +474,7 @@ fn versions(root: &ProjectRoot, id: &str) -> Result<Value, String> {
 // ---------------------------------------------------------------------------------------------
 // Data sources
 
-fn sql_env<H: ProjectHost>(host: &H) -> impl Fn(&str) -> Option<String> {
+fn sql_env<H: ProjectHost + ?Sized>(host: &H) -> impl Fn(&str) -> Option<String> {
     let creds = host.sql_credentials();
     move |k: &str| creds.get(k).cloned().or_else(|| cobolt_runtime::esql::catalog::process_env(k))
 }
@@ -485,7 +485,7 @@ fn found_of(c: &Column) -> Found {
 }
 
 /// The source's first rows (at most [`src::PREVIEW_ROWS`]), by its logical column names.
-fn preview<H: ProjectHost>(host: &H, root: &ProjectRoot, ds: &DataSource) -> Result<Preview, String> {
+pub(crate) fn preview<H: ProjectHost + ?Sized>(host: &H, root: &ProjectRoot, ds: &DataSource) -> Result<Preview, String> {
     let columns: Vec<Found> = ds.table.columns.iter().map(found_of).collect();
     match ds.kind {
         SourceKind::Sql => {

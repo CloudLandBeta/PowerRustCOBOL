@@ -28,6 +28,8 @@ pub struct Doc {
     /// Files of the catalog that could not be read.
     pub problems: Vec<String>,
     pub max_rows: u64,
+    /// The queries the IDE could not answer as datasets, by id: why (T52).
+    pub query_problems: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Deserialize)]
@@ -49,7 +51,21 @@ impl Doc {
         };
         let problems = catalog.get("problems").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
         let max_rows = catalog.get("maxRows").and_then(Value::as_u64).unwrap_or(DEFAULT_MAX_ROWS);
-        Ok(Doc { insight, read_only, sources: sources.into_iter().map(|e| e.source).collect(), model, problems, max_rows })
+        let query_problems = opened
+            .get("queryProblems")
+            .and_then(Value::as_object)
+            .map(|o| o.iter().filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_string()))).collect())
+            .unwrap_or_default();
+        Ok(Doc { insight, read_only, sources: sources.into_iter().map(|e| e.source).collect(), model, problems, max_rows, query_problems })
+    }
+
+    /// Query `q`'s fields, or why it has none: what the IDE said of a query it could not answer as a dataset, else
+    /// what the check of its dataset says.
+    pub fn fields(&self, q: &cobolt_insight::model::insight::Query, catalog: &Catalog) -> Result<Vec<cobolt_insight::fields::QueryField>, String> {
+        if let Some(p) = self.query_problems.get(&q.id) {
+            return Err(p.clone());
+        }
+        cobolt_insight::fields::query_fields(q, catalog).map_err(|e| e.message)
     }
 
     pub fn catalog(&self) -> Result<Catalog<'_>, String> {

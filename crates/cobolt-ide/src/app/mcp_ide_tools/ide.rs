@@ -686,6 +686,15 @@ impl CoboltApp {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 "asked the IDE to close (this connection ends with it)"
             }
+            // Spec 117 T51: the window the project tree's Data Sources [+] opens; the developer answers it. An agent
+            // adds a source itself with datasource_add.
+            "adddatasource" | "adddatasources" => {
+                if self.insight_root().is_none() {
+                    return Err("no project is open in the IDE".into());
+                }
+                self.open_datasource_wizard();
+                "opened Add Data Source: the developer picks a source and its tables (an agent adds one with datasource_add)"
+            }
             "configureclaudecode" => {
                 self.do_configure_claude_code();
                 "configured Claude Code"

@@ -10,10 +10,11 @@
 //! (`/s/<token>/`), and the API beside them (`/s/<token>/api/…`, `cobolt-project-tools`
 //! `insight_studio`). The page (`web/index.js`) asks `api/session` and hands its text to
 //! [`shell`], which answers the Studio's markup in the IDE's language: the title bar with the
-//! insight and its state, the left rail (Queries, Visuals), the stage and the inspector (Format, Query).
-//! The page then asks `api/insight` and `api/catalog` and fills them: [`queries_pane`] and [`query_tab`]
-//! (T34, T47, [`queries`], [`query`]), checking a query as it is typed ([`diagnose`]); the draft is changed
-//! through `api/patch`, `api/undo` and `api/redo` (T33).
+//! insight and its state, the left rail (Datasets, Visuals), the stage and the inspector (Format, Dataset).
+//! The page then asks `api/insight` and `api/catalog` and fills them: [`queries_pane`] and [`dataset_tab`]
+//! (T34, T47, T52, [`queries`], [`dataset`]); the draft is changed through `api/patch`, `api/undo` and `api/redo`
+//! (T33). A query is a dataset here, never a statement: the IDE answers each as its dataset and writes the
+//! dataset it is sent as the query's text (operator rule, 2026-12-11).
 //!
 //! The Studio holds no secret and opens no connection of its own: everything goes through the API
 //! of the IDE that launched it, under the same path.
@@ -23,13 +24,13 @@ use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
 pub mod canvas;
+pub mod dataset;
 pub mod doc;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod fingerprint;
 pub mod format;
 pub mod icons;
 pub mod queries;
-pub mod query;
 pub mod texts;
 pub mod visuals;
 
@@ -101,24 +102,60 @@ pub fn queries_pane(arg: &str) -> Result<String, String> {
     Ok(queries::pane(&d, text_at(&v, "query"), t))
 }
 
-/// The Query tab for `{"lang", "opened", "catalog", "query"?, "text"?, "visual"?}` ([`query::tab`]).
-#[wasm_bindgen]
-pub fn query_tab(arg: &str) -> Result<String, String> {
-    let (v, t, d) = argument(arg)?;
-    Ok(query::tab(&d, text_at(&v, "query"), v.get("text").and_then(Value::as_str), text_at(&v, "visual"), t))
+fn dataset_arg(v: &Value) -> Result<Option<cobolt_insight::dataset::Dataset>, String> {
+    match v.get("draft") {
+        None | Some(Value::Null) => Ok(None),
+        Some(d) => serde_json::from_value(d.clone()).map(Some).map_err(|e| format!("the dataset: {e}")),
+    }
 }
 
-/// Checks `{"lang", "opened", "catalog", "query", "text"}` as it is typed: `{"ok", "message", "line",
-/// "column", "fields", "text"}`, where `text` is the message as the tab shows it.
+/// The Dataset tab for `{"lang", "opened", "catalog", "query"?, "draft"?, "table"?, "samples"?}` ([`dataset::tab`]).
 #[wasm_bindgen]
-pub fn diagnose(arg: &str) -> Result<String, String> {
+pub fn dataset_tab(arg: &str) -> Result<String, String> {
     let (v, t, d) = argument(arg)?;
-    let q = text_at(&v, "query").and_then(|id| d.insight.queries.iter().find(|q| q.id == id)).ok_or("no such query")?;
+    let draft = dataset_arg(&v)?;
+    Ok(dataset::tab(&d, text_at(&v, "query"), draft.as_ref(), text_at(&v, "table"), v.get("samples"), t))
+}
+
+/// A change in the Dataset tab: `{"lang", "opened", "catalog", "query", "draft"?, "what", "value", "at"?, "pair"?, "side"?,
+/// "checked"?}` answers `{"dataset"}`, the draft as it is now ([`dataset::change`], [`dataset::relabel`]).
+#[wasm_bindgen]
+pub fn dataset_change(arg: &str) -> Result<String, String> {
+    let (v, _, d) = argument(arg)?;
+    let id = text_at(&v, "query").ok_or("no query")?;
+    let ds = match dataset_arg(&v)? {
+        Some(ds) => ds,
+        None => dataset::of_query(&d, id)?.clone(),
+    };
     let catalog = d.catalog()?;
-    let (diag, _) = query::diagnose(v.get("text").and_then(Value::as_str).unwrap_or(&q.text), q.lang, &catalog);
-    let mut out = serde_json::to_value(&diag).map_err(|e| e.to_string())?;
-    out["text"] = json!(query::diagnosis_text(&diag, t));
-    Ok(out.to_string())
+    let what = text_at(&v, "what").ok_or("\"what\": what changes")?;
+    let value = v.get("value").and_then(Value::as_str).unwrap_or_default();
+    let n = |k: &str| v.get(k).and_then(Value::as_u64).map(|n| n as usize);
+    let ds = if what == "label" {
+        dataset::relabel(&catalog, ds, text_at(&v, "column").ok_or("no column")?, value)?
+    } else {
+        let edit = dataset::Edit { what, value, at: n("at"), pair: n("pair"), side: n("side"), checked: v.get("checked").and_then(Value::as_bool).unwrap_or(false) };
+        dataset::change(&catalog, ds, &edit)?
+    };
+    Ok(json!({"dataset": ds}).to_string())
+}
+
+/// The patch that applies `{"lang", "opened", "catalog", "query", "draft"}`: the draft as the query's dataset.
+#[wasm_bindgen]
+pub fn dataset_patch(arg: &str) -> Result<String, String> {
+    let (v, _, d) = argument(arg)?;
+    let id = text_at(&v, "query").ok_or("no query")?;
+    let ds = dataset_arg(&v)?.ok_or("no dataset")?;
+    Ok(dataset::patch(&d, id, &ds)?.to_string())
+}
+
+/// A new dataset: `{"lang", "opened", "catalog", "table"}` answers `{"patch", "query"}` ([`dataset::new_dataset`]).
+#[wasm_bindgen]
+pub fn new_dataset(arg: &str) -> Result<String, String> {
+    let (v, _, d) = argument(arg)?;
+    let table = text_at(&v, "table").ok_or("no table")?;
+    let (patch, query) = dataset::new_dataset(&d, table)?;
+    Ok(json!({"patch": patch, "query": query}).to_string())
 }
 
 /// The Format pane for `{"lang", "opened", "catalog", "visual"?}`: the visual's, or the theme's ([`format::pane`]).
@@ -186,23 +223,6 @@ pub fn canvas_doc(arg: &str) -> Result<String, String> {
     });
     out["queryPick"] = json!(t.query_pick);
     Ok(out.to_string())
-}
-
-/// The JSON Patch that saves `text` as query `id`'s text: it tests the text it replaces, so a query
-/// changed meanwhile (by an agent, in the editor) is not overwritten.
-#[wasm_bindgen]
-pub fn query_patch(arg: &str) -> Result<String, String> {
-    let (v, _, d) = argument(arg)?;
-    let id = text_at(&v, "query").ok_or("no query")?;
-    let i = d.insight.queries.iter().position(|q| q.id == id).ok_or("no such query")?;
-    let text = v.get("text").and_then(Value::as_str).ok_or("no text")?;
-    let path = format!("/queries/{i}/text");
-    Ok(json!([
-        {"op": "test", "path": format!("/queries/{i}/id"), "value": id},
-        {"op": "test", "path": path, "value": d.insight.queries[i].text},
-        {"op": "replace", "path": path, "value": text},
-    ])
-    .to_string())
 }
 
 /// The Studio's markup (spec 117 §4.2, T45, T47): the title bar, the left rail (Queries, Visuals, Templates, Layers),
@@ -455,7 +475,7 @@ mod tests {
         for part in ["<header class=\"top glass\">", "<aside class=\"left glass\"", "<section class=\"stage\">", "<aside class=\"right glass\""] {
             assert!(en.contains(part), "{part}");
         }
-        for (rail, tab, label) in [("ltab", "queries", "Queries"), ("ltab", "visuals", "Visuals"), ("rtab", "format", "Format"), ("rtab", "query", "Query")] {
+        for (rail, tab, label) in [("ltab", "queries", "Datasets"), ("ltab", "visuals", "Visuals"), ("rtab", "format", "Format"), ("rtab", "query", "Dataset")] {
             assert!(en.contains(&format!("data-{rail}=\"{tab}\" role=\"tab\"")) && en.contains(&format!("<span>{label}</span>")), "{tab}");
         }
         assert!(en.contains("data-mode=\"preview\"") && en.contains("data-ff=\"tablet\""), "Preview and the form factors work");
@@ -489,11 +509,11 @@ mod tests {
         }
         assert!(en.contains("placeholder=\"Ask for a visual, a dashboard or a printable report\" aria-label=") && en.contains(" disabled><button type=\"button\" class=\"btn pri\" disabled>Generate<"));
         let pt = shell(&session("pt", "archived")).unwrap();
-        assert!(pt.contains("<span>Consultas</span>") && pt.contains(">Arquivado<") && pt.contains(">no ar v2<") && pt.contains("st-readonly"), "{pt}");
+        assert!(pt.contains("<span>Conjuntos de dados</span>") && pt.contains(">Arquivado<") && pt.contains(">no ar v2<") && pt.contains("st-readonly"), "{pt}");
         assert!(!pt.contains("data-action=\"undo\""), "a read-only insight has no Undo");
         assert!(pt.contains("title=\"Publicar — Ainda não está nesta versão.\""), "{pt}");
         let ja = shell(&session("ja", "edited")).unwrap();
-        assert!(ja.contains("<span>クエリ</span>") && ja.contains("v2"), "{ja}");
+        assert!(ja.contains("<span>データセット</span>") && ja.contains("v2"), "{ja}");
         assert_eq!(lang(&session("zh", "created")), "zh");
         assert_eq!(lang(&session("xx", "created")), "en", "an unknown language is English");
         assert!(shell("{").is_err());

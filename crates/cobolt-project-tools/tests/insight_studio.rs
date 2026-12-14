@@ -304,6 +304,62 @@ fn the_studio_changes_the_draft_through_its_api() {
     assert_eq!(post(p, "/api/redo", &cookie, Some(&ours), json, &format!(r#"{{"id":"{id}"}}"#)).status, 200);
     assert!(std::fs::read_to_string(&draft).unwrap().contains("Renamed in the Studio"));
 
+    // T52: no statement reaches the browser. Each query comes as its dataset, with no text.
+    let answered = get(p, &format!("/api/insight?id={id}"), Some(&cookie)).body;
+    let shown: serde_json::Value = serde_json::from_str(&answered).unwrap();
+    for q in shown["insight"]["queries"].as_array().unwrap() {
+        assert!(q.get("text").is_none() && q["dataset"]["tables"].is_array(), "{q}");
+    }
+    assert!(!answered.contains("SELECT") && shown["queryProblems"].as_object().unwrap().is_empty(), "{answered}");
+    let ledger = shown["insight"]["queries"].as_array().unwrap().iter().position(|q| q["id"] == "q-ledger-pg").unwrap();
+    // A patch that names a query's text is refused, and nothing is written.
+    let before = std::fs::read_to_string(&draft).unwrap();
+    for op in [
+        serde_json::json!({"op": "replace", "path": format!("/queries/{ledger}/text"), "value": "SELECT l.month FROM ledger AS l"}),
+        serde_json::json!({"op": "add", "path": "/queries/-", "value": {"id": "q-x", "name": "X", "source": "ledger", "lang": "sql", "text": "SELECT * FROM ledger"}}),
+        serde_json::json!({"op": "replace", "path": "/queries", "value": [{"id": "q-x", "name": "X", "source": "ledger", "lang": "sql", "text": "SELECT * FROM ledger"}]}),
+    ] {
+        let r = post(p, "/api/patch", &cookie, Some(&ours), json, &serde_json::json!({"id": id, "patch": [op]}).to_string());
+        assert_eq!(r.status, 400, "{}", r.body);
+        assert!(r.body.contains("as its dataset"), "{}", r.body);
+    }
+    assert_eq!(std::fs::read_to_string(&draft).unwrap(), before);
+    // A dataset is stored as the query's text, and answered back as a dataset.
+    let dataset = serde_json::json!({
+        "tables": [{"table": "ledger", "alias": "l"}],
+        "fields": [{"table": "l", "column": "month"}, {"table": "l", "column": "revenue", "as": "Net revenue"}],
+        "filters": [{"table": "l", "column": "channel", "values": [{"text": "Web"}]}],
+    });
+    let ops = serde_json::json!([
+        {"op": "test", "path": format!("/queries/{ledger}/id"), "value": "q-ledger-pg"},
+        {"op": "replace", "path": format!("/queries/{ledger}/dataset"), "value": dataset},
+    ]);
+    let r = post(p, "/api/patch", &cookie, Some(&ours), json, &serde_json::json!({"id": id, "patch": ops}).to_string());
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert!(!r.body.contains("SELECT"), "the answer holds no statement: {}", r.body);
+    let v: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+    assert_eq!(v["insight"]["queries"][ledger]["dataset"], dataset, "{v}");
+    let stored = std::fs::read_to_string(&draft).unwrap();
+    assert!(!stored.contains("\"dataset\""), "stored as text: {stored}");
+    let stored: serde_json::Value = serde_json::from_str(&stored).unwrap();
+    let text = stored["queries"][ledger]["text"].as_str().unwrap();
+    assert!(text.contains("l.revenue AS \"Net revenue\"") && text.contains("l.channel = 'Web'"), "{text}");
+    // A dataset that is no query says why, by the query's place.
+    let r = post(p, "/api/patch", &cookie, Some(&ours), json, &serde_json::json!({"id": id, "patch": [{"op": "add", "path": format!("/queries/{ledger}/dataset"), "value": {"tables": []}}]}).to_string());
+    assert_eq!(r.status, 422, "{}", r.body);
+    assert!(r.body.contains(&format!("queries[{ledger}]")) && r.body.contains("at least one table"), "{}", r.body);
+    assert_eq!(post(p, "/api/undo", &cookie, Some(&ours), json, &format!(r#"{{"id":"{id}"}}"#)).status, 200);
+
+    // T52: a table's first rows, read by the IDE through the source's own reader.
+    let rows = get(p, "/api/sample?table=targets", Some(&cookie));
+    assert_eq!(rows.status, 200, "{}", rows.body);
+    let rows: serde_json::Value = serde_json::from_str(&rows.body).unwrap();
+    assert_eq!(rows["source"], "TARGETS");
+    assert!(rows["columns"].as_array().unwrap().iter().any(|c| c == "region") && !rows["rows"].as_array().unwrap().is_empty(), "{rows}");
+    assert_eq!(get(p, "/api/sample?table=targets", None).status, 403, "behind the cookie");
+    assert_eq!(get(p, "/api/sample?table=nowhere", Some(&cookie)).status, 400);
+    assert_eq!(get(p, "/api/sample?table=..%2Fx", Some(&cookie)).status, 400, "a table is a name");
+
     // Archived: the rule, as a conflict.
     let ana = cobolt_insight::state::Actor { who: "ana", when: "2026-12-10T10:00:00Z" };
     let root = cobolt_project_tools::ProjectRoot::open(&proj).unwrap();
@@ -335,7 +391,7 @@ fn the_studio_changes_the_draft_through_its_api() {
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let log = seen.clone();
     server.set_caller(Some(std::sync::Arc::new(move |c: &cobolt_project_tools::insight_studio::DataCall| {
-        assert_eq!(c.claims.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect::<Vec<_>>(), [("regions", "*")], "the developer, as the Query tab runs");
+        assert_eq!(c.claims.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect::<Vec<_>>(), [("regions", "*")], "the developer, as the canvas runs");
         log.lock().unwrap().push(c.frame.clone());
         Ok(r#"{"IA-STATUS":"00","IA-JSON":"{\"columns\":[\"n\"],\"rows\":[[1]]}"}"#.to_string())
     })));

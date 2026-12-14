@@ -27,6 +27,7 @@
 pub mod bundle;
 pub mod contrast;
 pub mod cross;
+pub mod dataset;
 pub mod exec;
 pub mod fields;
 pub mod layout;
