@@ -207,6 +207,8 @@ const DURATION_MS = 600;
 
 const state = {
   page: '',
+  started: false, // the pages' tabs are built: before then a page asked for is kept in `wanted`
+  wanted: '', // the page the application asked for before the page had started
   appSlicers: [], // the application's slicers (prInsightSetSlicers), on every page
   selection: 'null', // the last selection told to the host, as JSON
   version: 'draft',
@@ -487,6 +489,11 @@ globalThis.prInsightSetSlicers = (json) => {
 
 // The application moved the page (a desktop form's InsightGoToPage or Page).
 globalThis.prInsightShowPage = (id) => {
+  // Asked before the tabs exist (the host answers the hello at once): shown first, once started.
+  if (!state.started) {
+    state.wanted = id ? String(id) : '';
+    return;
+  }
   if (id && id !== state.page && [...tabs.querySelectorAll('button')].some((b) => b.dataset.page === id)) show(id);
 };
 
@@ -604,8 +611,12 @@ async function start() {
     }
     tabs.hidden = false;
   }
+  state.started = true;
   note({ note: 'ready' });
-  await show(summary.pages[0].id);
+  // The page the application asked for before the page started (a desktop host names it beforehand, a browser host
+  // as soon as it hears the hello), when the insight has it; else the first.
+  const wanted = state.wanted || String(globalThis.prInsightStartPage || '');
+  await show(summary.pages.some((p) => p.id === wanted) ? wanted : summary.pages[0].id);
 }
 
 start().catch((e) => {

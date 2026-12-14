@@ -22020,6 +22020,10 @@ installed, replaces what they changed. On a development computer,
   `InsightBackendConfig` is kept but not applied yet. On a desktop form only an AwsCognito
   control can be named: the Authentication control is for web and mobile forms.
 - **A split Viewer.** Only the first view runs the page; the second shows the page's summary.
+- **A page that does not start.** The page has 20 seconds to start. Past that, the Viewer takes it
+  down, `LastError` says *Version 3 of the insight "sales" was not shown: its page did not start
+  within 20 seconds*, and `onError` is raised. This is what happens when the site serves the
+  version's `index.html` as something other than what was published.
 - **Versions published before 2.1.172.** A version keeps the page it was published with, and the
   page of an earlier version does not know `InsightFormFactor` or `InsightMode`: it lays itself
   out for the Viewer's width and stays interactive (`Kiosk` still hides the toolbar). Publish a

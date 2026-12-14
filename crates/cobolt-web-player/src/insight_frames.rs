@@ -64,7 +64,12 @@ pub(crate) struct Frames {
     /// The Viewers waiting for the Backend to vouch for a manifest (P13), and who to tell. Dropping one tells its opener
     /// that the Viewer moved on.
     vouching: BTreeMap<(u32, usize), futures::channel::oneshot::Sender<Result<(), String>>>,
+    /// The pages shown and not yet heard from: each one's deadline ([`HELLO_MS`]). A hello cancels it.
+    hellos_due: BTreeMap<(u32, usize), crate::api::Timeout>,
 }
+
+/// How long a shown page has to say hello: the desktop's rule ([`vi::HELLO_SECONDS`]).
+pub(crate) const HELLO_MS: u32 = vi::HELLO_SECONDS * 1000;
 
 impl Frames {
     /// Take everything down: the listener off the window, every port closed.
@@ -74,6 +79,7 @@ impl Frames {
         }
         self.ports.clear();
         self.vouching.clear();
+        self.hellos_due.clear();
     }
 }
 
@@ -154,7 +160,11 @@ impl Inner {
         }
         // The page starts on its first page with no slicers: what the form holds already is sent next.
         let first = self.host.borrow().insight_pages(inst, ctl).first().cloned().unwrap_or_default();
-        self.insight.borrow_mut().ports.insert((inst, ctl), Port { port, _on: on, sent: Sent { filters: String::new(), page: first, view } });
+        {
+            let mut frames = self.insight.borrow_mut();
+            frames.ports.insert((inst, ctl), Port { port, _on: on, sent: Sent { filters: String::new(), page: first, view } });
+            frames.hellos_due.remove(&(inst, ctl));
+        }
         self.push(Inbox::Raw(Box::new(move |inner| inner.insight_sync(inst))));
     }
 
@@ -232,6 +242,25 @@ impl Inner {
         let mut frames = self.insight.borrow_mut();
         frames.ports.remove(&(inst, ctl));
         frames.vouching.remove(&(inst, ctl));
+        frames.hellos_due.remove(&(inst, ctl));
+    }
+
+    /// The page of the Viewer `ctl` was just shown: unless it says hello within [`HELLO_MS`], `then` is queued on the
+    /// player's inbox (never run inside the timer, whose handle it may drop).
+    pub(crate) fn insight_expect_hello(self: &Rc<Self>, inst: u32, ctl: usize, then: impl FnOnce(&Rc<Inner>) + 'static) {
+        let weak = Rc::downgrade(self);
+        let timer = crate::api::Timeout::new(HELLO_MS, move || {
+            if let Some(inner) = weak.upgrade() {
+                inner.push(Inbox::Raw(Box::new(then)));
+            }
+        });
+        self.insight.borrow_mut().hellos_due.insert((inst, ctl), timer);
+    }
+
+    /// Whether the page of the Viewer `ctl` is still due to say hello, its deadline passed: forgets the deadline.
+    pub(crate) fn insight_hello_overdue(&self, inst: u32, ctl: usize) -> bool {
+        let mut frames = self.insight.borrow_mut();
+        frames.hellos_due.remove(&(inst, ctl)).is_some() && !frames.ports.contains_key(&(inst, ctl))
     }
 
     /// The instance `inst` closed: its pages' ports go.
@@ -239,6 +268,7 @@ impl Inner {
         let mut frames = self.insight.borrow_mut();
         frames.ports.retain(|(i, _), _| *i != inst);
         frames.vouching.retain(|(i, _), _| *i != inst);
+        frames.hellos_due.retain(|(i, _), _| *i != inst);
     }
 
     /// Ask the Backend to vouch for the manifest of version `version` of `insight`, whose SHA-256 is `sha256`, before

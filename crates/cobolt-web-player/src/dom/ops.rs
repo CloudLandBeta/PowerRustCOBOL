@@ -779,6 +779,7 @@ impl Shared {
                     sh.with_ui(inst, |ui| {
                         ui.viewer_insight.insert(ctl, show);
                     });
+                    sh.expect_hello(&inner, inst, ctl, o.version, &o.insight);
                     inner.push(Inbox::Raw(Box::new(move |inner| inner.host.borrow_mut().insight_opened(inst, ctl, &src, o.version, &o.pages, o.page))));
                 }
                 Err(why) => {
@@ -790,6 +791,29 @@ impl Shared {
                 }
             }
             sh.mark_dirty(inst, ctl);
+        });
+    }
+
+    /// The page of version `version` of `insight`, just shown in the Viewer `ctl`, must say hello in time: if it does
+    /// not, and the Viewer still shows that version, the frame goes and the form is told, in `LastError` and `onError`.
+    fn expect_hello(self: &Rc<Self>, inner: &Rc<Inner>, inst: u32, ctl: usize, version: u32, insight: &str) {
+        let weak = Rc::downgrade(self);
+        let insight = insight.to_owned();
+        inner.insight_expect_hello(inst, ctl, move |inner| {
+            let still = inner.host.borrow().insight_shown(inst, ctl).is_some_and(|s| s.version == version && s.insight == insight);
+            if !inner.insight_hello_overdue(inst, ctl) || !still {
+                return;
+            }
+            let why = cobolt_forms::viewer_insight::no_hello(&cobolt_forms::viewer_insight::ShownVersion { insight: insight.clone(), version });
+            inner.insight_drop(inst, ctl);
+            if let Some(sh) = weak.upgrade() {
+                sh.with_ui(inst, |ui| {
+                    ui.viewer_insight.remove(&ctl);
+                    ui.viewer_docs.insert(ctl, crate::view::viewer::LoadedDoc { format: crate::view::viewer::DocFormat::Text, text: String::new(), error: None });
+                });
+                sh.mark_dirty(inst, ctl);
+            }
+            inner.host.borrow_mut().insight_failed(inst, ctl, &why);
         });
     }
 
@@ -846,6 +870,7 @@ impl Shared {
             sh.with_ui(inst, |ui| {
                 ui.viewer_insight.insert(ctl, show);
             });
+            sh.expect_hello(&inner, inst, ctl, o.version, &o.insight);
             inner.push(Inbox::Raw(Box::new(move |inner| inner.host.borrow_mut().insight_version_changed(inst, ctl, &src, o.version, &o.pages))));
             sh.mark_dirty(inst, ctl);
         });

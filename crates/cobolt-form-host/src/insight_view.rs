@@ -141,6 +141,12 @@ pub fn view_script(view: &PageView) -> String {
     format!("globalThis.prInsightSetView && globalThis.prInsightSetView({})", Value::String(view_json(view)))
 }
 
+/// The page the page starts on, set before its script runs: the form's `Page` when the web view is opened again (a
+/// new version, the same reader), so the reader stays where they were rather than being sent back to the first.
+pub fn start_page_script(id: &str) -> String {
+    format!("globalThis.prInsightStartPage = {};", Value::String(id.to_string()))
+}
+
 /// The view the page starts with, set before its script runs so its first layout is already right.
 pub fn view_init_script(view: &PageView) -> String {
     format!("globalThis.prInsightView = {};", view_json(view))
@@ -407,7 +413,7 @@ pub mod native {
     use wry::http::{header, Response};
     use wry::{Rect, WebView, WebViewBuilder};
 
-    use super::{answer_script, bundle_path, call_backend, checked_frame, host_script, is_bundle_url, page_note, page_url, serve, slicers_script, view_init_script, view_script, PageNote, PageView, Shown, SCHEME};
+    use super::{answer_script, bundle_path, call_backend, checked_frame, host_script, is_bundle_url, page_note, page_url, serve, slicers_script, start_page_script, view_init_script, view_script, PageNote, PageView, Shown, SCHEME};
 
     enum Inbound {
         Call { id: u64, frame: String },
@@ -429,6 +435,8 @@ pub mod native {
         /// The view last told to the page (`InsightFormFactor`, `InsightMode`).
         view: PageView,
         ready: bool,
+        /// Whether the page sent anything at all.
+        heard: bool,
         ctx: egui::Context,
         /// Checked calls not sent yet, and how many are at the Backend: a page asks for all its
         /// visuals at once, and the Backend takes only so many calls at a time on one connection
@@ -439,7 +447,7 @@ pub mod native {
 
     impl InsightWebView {
         /// Build the web view on `window` for `bundle` (already verified), showing `shown`.
-        pub fn open(window: &impl HasWindowHandle, bundle: VerifiedBundle, shown: Shown, identity: Option<super::Identity>, view: PageView, ctx: egui::Context) -> Result<Self, String> {
+        pub fn open(window: &impl HasWindowHandle, bundle: VerifiedBundle, shown: Shown, identity: Option<super::Identity>, view: PageView, start: Option<String>, ctx: egui::Context) -> Result<Self, String> {
             let files = Arc::new(bundle.files);
             let inbox: Arc<Mutex<Vec<Inbound>>> = Arc::default();
             let to_inbox = inbox.clone();
@@ -457,7 +465,7 @@ pub mod native {
                         .body(std::borrow::Cow::Owned(bytes.to_vec()))
                         .unwrap_or_else(|_| Response::new(std::borrow::Cow::Borrowed(&b""[..])))
                 })
-                .with_initialization_script(format!("{}\n{}", view_init_script(&view), host_script()))
+                .with_initialization_script(format!("{}\n{}\n{}", view_init_script(&view), start.as_deref().map(start_page_script).unwrap_or_default(), host_script()))
                 .with_url(page_url())
                 .with_navigation_handler(|url| is_bundle_url(&url))
                 .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
@@ -476,7 +484,7 @@ pub mod native {
                 });
             let webview = builder.build_as_child(window).map_err(|e| format!("the insight's web view could not be made: {e}"))?;
             let (answers_tx, answers) = mpsc::channel();
-            Ok(InsightWebView { webview, shown, identity, inbox, answers_tx, answers, bounds: None, visible: false, filters: None, view, ready: false, ctx, waiting: Default::default(), in_flight: 0 })
+            Ok(InsightWebView { webview, shown, identity, inbox, answers_tx, answers, bounds: None, visible: false, filters: None, view, ready: false, heard: false, ctx, waiting: Default::default(), in_flight: 0 })
         }
 
         /// Place the web view on `rect` (egui points; the window's logical points are these times
@@ -529,6 +537,7 @@ pub mod native {
         pub fn pump(&mut self) -> Vec<PageNote> {
             let items: Vec<Inbound> = std::mem::take(&mut *self.inbox.lock().unwrap_or_else(|e| e.into_inner()));
             let mut notes = Vec::new();
+            self.heard |= !items.is_empty();
             for item in items {
                 match item {
                     Inbound::Call { id, frame } => match checked_frame(&frame, &self.shown) {
@@ -567,6 +576,12 @@ pub mod native {
             notes
         }
 
+        /// Whether the page has been heard from: ready, a call or a note. A version published before the page said
+        /// `ready` (2.1.161) still calls for its visuals, and is not taken for one that never started.
+        pub fn heard_from(&self) -> bool {
+            self.ready || self.heard
+        }
+
         /// The insight and version this web view shows.
         pub fn shown(&self) -> &Shown {
             &self.shown
@@ -583,6 +598,8 @@ pub mod native {
         view: InsightWebView,
         page: u32,
         seen: bool,
+        /// When the page was opened: it has [`cobolt_forms::viewer_insight::HELLO_SECONDS`] to say it is ready.
+        opened: std::time::Instant,
     }
 
     pub(super) fn tick(views: &mut super::Views, window: &impl HasWindowHandle, ctx: &egui::Context, found: Vec<super::ViewerFound>) -> Vec<(Option<String>, super::Effect)> {
@@ -597,11 +614,11 @@ pub mod native {
             if !views.open.contains_key(&key) {
                 let anchor = cobolt_forms::assets::current_base();
                 let (view, told) = super::open_checked(&mut views.failed, &f, anchor.as_deref(), |bundle, shown, identity| {
-                    InsightWebView::open(window, bundle, shown, identity, f.view.clone(), ctx.clone())
+                    InsightWebView::open(window, bundle, shown, identity, f.view.clone(), f.pages.get(f.page.saturating_sub(1) as usize).cloned(), ctx.clone())
                 });
                 out.extend(told);
                 let Some(view) = view else { continue };
-                views.open.insert(key.clone(), Slot { view, page: f.page, seen: false });
+                views.open.insert(key.clone(), Slot { view, page: f.page, seen: false, opened: std::time::Instant::now() });
             }
             let Some(slot) = views.open.get_mut(&key) else { continue };
             slot.seen = true;
@@ -626,6 +643,19 @@ pub mod native {
                     slot.page = *number;
                 }
                 out.extend(effects_of(&note, &f.ctrl_id, &f.pages).into_iter().map(|e| (f.owner.clone(), e)));
+            }
+            // A page that never says it is ready is taken down and the form told, once, as in the browser.
+            if !slot.view.heard_from() {
+                let limit = std::time::Duration::from_secs(cobolt_forms::viewer_insight::HELLO_SECONDS.into());
+                match limit.checked_sub(slot.opened.elapsed()) {
+                    Some(left) => ctx.request_repaint_after(left),
+                    None => {
+                        let why = cobolt_forms::viewer_insight::no_hello(slot.view.shown());
+                        out.extend(super::failure_effects(&f.ctrl_id, why).into_iter().map(|e| (f.owner.clone(), e)));
+                        views.failed.insert(key.clone());
+                        slot.seen = false;
+                    }
+                }
             }
         }
         // A Viewer that no longer shows its insight takes its web view with it.
@@ -737,6 +767,7 @@ mod tests {
         let text: String = serde_json::from_str(arg).unwrap();
         let told: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(told, serde_json::json!({"formFactor": "phone", "mode": "kiosk", "kioskSeconds": cobolt_forms::viewer_insight::KIOSK_PAGE_SECONDS}));
+        assert_eq!(start_page_script("p\"2"), r#"globalThis.prInsightStartPage = "p\"2";"#, "a page id is a JSON string");
         let init = view_init_script(&PageView::of("Auto", "ReadOnly"));
         let first: Value = serde_json::from_str(init.strip_prefix("globalThis.prInsightView = ").and_then(|s| s.strip_suffix(';')).unwrap()).unwrap();
         assert_eq!((first["formFactor"].as_str(), first["mode"].as_str()), (Some(""), Some("readonly")), "Auto: the page's own width chooses");

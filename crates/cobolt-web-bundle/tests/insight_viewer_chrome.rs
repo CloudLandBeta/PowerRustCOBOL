@@ -174,7 +174,23 @@ fn insight_viewer_chrome_a_web_forms_viewer_shows_a_verified_version_in_a_sandbo
     publish_for_backend(backend_root.path(), 4, &files_v4);
     let calls = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let root = backend_root.path().to_path_buf();
-    let backend = Backend::start_answering(0, 0, calls.clone(), std::sync::Arc::new(move |call| insight_service(&root, call)));
+    // A file to replace the moment the Backend is asked to vouch: after the player has read and checked the version's
+    // files, before the frame loads its page (the frame fetches `index.html` itself).
+    let swap_on_vouch: std::sync::Arc<std::sync::Mutex<Option<(std::path::PathBuf, Vec<u8>)>>> = Default::default();
+    let swap = swap_on_vouch.clone();
+    let backend = Backend::start_answering(
+        0,
+        0,
+        calls.clone(),
+        std::sync::Arc::new(move |call| {
+            if query_of(call).and_then(|q| q.get("IQ-VISUAL")).and_then(Value::as_str) == Some(cobolt_insight::service::MANIFEST_VISUAL) {
+                if let Some((path, bytes)) = swap.lock().unwrap().take() {
+                    std::fs::write(path, bytes).unwrap();
+                }
+            }
+            insight_service(&root, call)
+        }),
+    );
     let mut input = support::input_with(
         PlayerInput { plain: Some(support::player_variant(&player_out, "plain")), parts: support::player_parts(&player_out), ..Default::default() },
         BundleOptions { isolation: Isolation::RequireCorp, insights: true, backend_origins: vec![backend.url()], ..Default::default() },
@@ -328,11 +344,31 @@ fn insight_viewer_chrome_a_web_forms_viewer_shows_a_verified_version_in_a_sandbo
     assert_eq!(why, format!("Version 3 of the insight \"{ID}\" was not shown: the Backend did not vouch for its manifest (The manifest.json the web server gave for version 3 of {ID} is not the published one.)"));
     assert_eq!((forged["live"]["format"].as_str(), forged["frames"].clone()), (Some(""), json!([])), "nothing of it is shown: {forged}");
     assert!(page.exceptions.is_empty(), "the player threw: {:#?}", page.exceptions);
+
+    // A page that never says hello (its `index.html` checked by the player, then served to the frame as something else): the
+    // Viewer does not stay blank and untold. Past the deadline its frame goes and the form is told.
+    let original = files.iter().find(|(p, _)| p == "manifest.json").unwrap().1.clone();
+    std::fs::write(&kept, &original).unwrap();
+    let index = dir.path().join(format!("insights/{ID}/v0003/index.html"));
+    let page_html = std::fs::read(&index).unwrap();
+    *swap_on_vouch.lock().unwrap() = Some((index.clone(), b"<!doctype html><html><body>silent</body></html>".to_vec()));
+    page.navigate(&format!("{}/index.html", server.url())).unwrap();
+    page.wait_through_navigation("!!window.PowerRustCOBOL && !!document.getElementById('pr-app')", 40).unwrap();
+    page.eval(HELPERS).unwrap();
+    let silent_shown = "(".to_owned() + PROPS + ").then(t => { const s = t && JSON.parse(t); return !!s && s.frames.length === 1; })";
+    page.wait_for(&silent_shown, 40).unwrap_or_else(|e| panic!("the silent page's frame was not drawn: {e}; {}", props(&mut page)));
+    let told = "(".to_owned() + PROPS + ").then(t => t && JSON.parse(t).live.error !== '')";
+    page.wait_for(&told, 40).unwrap_or_else(|e| panic!("a page that never said hello was not reported: {e}; {}", props(&mut page)));
+    let silent = props(&mut page);
+    assert_eq!(silent["live"]["error"].as_str(), Some(format!("Version 3 of the insight \"{ID}\" was not shown: its page did not start within 20 seconds").as_str()), "{silent}");
+    assert_eq!(silent["frames"], json!([]), "its frame went: {silent}");
+    std::fs::write(&index, page_html).unwrap();
+    assert!(page.exceptions.is_empty(), "the player threw: {:#?}", page.exceptions);
     drop(page);
     server.stop();
     backend.kill();
     println!(
-        "T61 in Chrome: insight:{ID} resolved to v3 and verified, shown in a sandboxed frame ({} visuals asked through the host and showed its answer); Page both ways and InsightMode reached the page; InsightGoToPage moved it, and InsightRefresh showed v4 (vouched) on the same page, then found it archived; a changed insight.json was refused (`{tampered}`), an archived insight too; a manifest the Backend did not vouch for was refused (`{why}`); {:.1} s",
+        "T61 in Chrome: insight:{ID} resolved to v3 and verified, shown in a sandboxed frame ({} visuals asked through the host and showed its answer); Page both ways and InsightMode reached the page; InsightGoToPage moved it, and InsightRefresh showed v4 (vouched) on the same page, then found it archived; a changed insight.json was refused (`{tampered}`), an archived insight too; a manifest the Backend did not vouch for was refused (`{why}`); a page that never said hello was reported; {:.1} s",
         refused,
         started.elapsed().as_secs_f64()
     );

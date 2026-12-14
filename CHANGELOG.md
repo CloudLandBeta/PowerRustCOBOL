@@ -1,6 +1,22 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.206 — 2026-12-14
+
+**An insight's page that never starts is reported, and a reader stays on their page when a new version opens (spec 117 T61, T63).**
+- **A page that never says hello is now reported.** It used to leave the Viewer blank, and the form was never told. Now it has 20 seconds (`viewer_insight::HELLO_SECONDS`), and then the host takes it down and tells the form: `LastError` reads *Version 3 of the insight "sales" was not shown: its page did not start within 20 seconds*, and `onError` is raised (`viewer_insight::no_hello`, the same on every host). Two causes: an `index.html` served as something else (the one file a manifest does not pin), or a script that fails before it runs.
+  - **In the browser,** the player keeps one deadline per Viewer, and a hello cancels it.
+  - **On the desktop,** anything the page sends counts as hearing from it. A version published before the page said `ready` (2.1.161) still calls for its visuals, so it is not taken down.
+- **Fixed: after a refresh, the reader could be sent back to the first page.** The host names the page before the new version's page has built its tabs. The page used to drop that request, start on its first page, and tell the form so.
+  - It now keeps the page it was asked for and starts there (`state.wanted`).
+  - A desktop host names the page in the web view's start script (`start_page_script`), so a desktop view opened again for a new version keeps the reader's page as well.
+  - Versions published from now on carry this. A version keeps the page it was published with.
+- **Tests:**
+  - `insight_viewer_chrome`: a version whose `index.html` is served silent is reported after 20 s and its frame goes. The refresh to v4 keeps the reader on page 2; this failed every time once the player was already built.
+  - `cobolt-forms`: `a_page_that_never_says_hello_is_reported_alike_on_every_host`.
+  - form-host: `start_page_script`.
+
+
 ## 2.1.205 — 2026-12-14
 
 **The Properties pane picks a Viewer's `InsightIdentity` from the form's AwsCognito controls (spec 117 T66).**

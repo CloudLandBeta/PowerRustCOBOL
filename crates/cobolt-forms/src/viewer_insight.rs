@@ -760,6 +760,16 @@ use serde_json::Value;
 /// Backend takes 8 calls at a time on one connection by default, and the form's own CALLs share it.
 pub const CALLS_AT_ONCE: usize = 4;
 
+/// How long a shown page has to say hello, on every host. Past it the host takes the page down and tells the form
+/// ([`no_hello`]): a page that never starts (its `index.html` served as something else, a script that fails before it
+/// runs) must not leave the Viewer blank and the form untold.
+pub const HELLO_SECONDS: u32 = 20;
+
+/// What `LastError` says of the page of `shown` that did not say hello within [`HELLO_SECONDS`].
+pub fn no_hello(shown: &ShownVersion) -> String {
+    format!("Version {} of the insight \"{}\" was not shown: its page did not start within {HELLO_SECONDS} seconds", shown.version, shown.insight)
+}
+
 /// The insight a web view shows: what every frame the page sends must name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShownVersion {
@@ -1144,6 +1154,14 @@ mod tests {
     }
 
     /// T62: the standalone page's form loads as any form does: one Viewer filling it, showing the live version.
+    /// Every host says the same of a page that never started, and gives it the same time.
+    #[test]
+    fn a_page_that_never_says_hello_is_reported_alike_on_every_host() {
+        assert_eq!(HELLO_SECONDS, 20);
+        let why = no_hello(&ShownVersion { insight: "sales".into(), version: 3 });
+        assert_eq!(why, "Version 3 of the insight \"sales\" was not shown: its page did not start within 20 seconds");
+    }
+
     #[test]
     fn the_standalone_pages_form_is_one_viewer_filling_the_window() {
         let text = standalone_form(&standalone_form_name(2), "sales-2026", "Sales & <margins>");
