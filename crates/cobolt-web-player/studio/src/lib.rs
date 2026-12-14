@@ -165,14 +165,14 @@ pub fn format_pane(arg: &str) -> Result<String, String> {
     Ok(format::pane(&d, text_at(&v, "visual"), t))
 }
 
-/// A change in the Format pane: `{"lang", "opened", "catalog", "visual"?, "what", "value", "slot"?}` answers `{"patch",
-/// "message"}` ([`format::change`]).
+/// A change in the Format pane: `{"lang", "opened", "catalog", "visual"?, "what", "value", "slot"?, "from"?}` answers
+/// `{"patch", "message"}` ([`format::change`]).
 #[wasm_bindgen]
 pub fn format_change(arg: &str) -> Result<String, String> {
     let (v, t, d) = argument(arg)?;
     let what = text_at(&v, "what").ok_or("\"what\": what changes")?;
     let value = v.get("value").and_then(Value::as_str).unwrap_or_default();
-    let changed = format::change(&d, text_at(&v, "visual"), what, value, text_at(&v, "slot"), t)?;
+    let changed = format::change(&d, text_at(&v, "visual"), what, value, text_at(&v, "slot"), text_at(&v, "from"), t)?;
     Ok(json!({"patch": changed.patch, "message": changed.message}).to_string())
 }
 

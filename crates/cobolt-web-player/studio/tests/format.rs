@@ -4,7 +4,8 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! Spec 117 T36: the Format pane on the example's draft. A slot's picker offers exactly the query's fields (A16); picking
+//! Spec 117 T36, T53: the Format pane on the example's draft. The field wells hold the slots and the field list offers
+//! exactly the dataset's fields (A16), clicked or dragged into a well, a measure with its aggregation; picking
 //! another source keeps every slot whose field the new query has (A15); colors carry their contrast; with nothing
 //! selected the pane formats the theme; and every change is one patch the draft takes and that still validates.
 
@@ -76,11 +77,18 @@ fn visual<'a>(insight: &'a Value, id: &str) -> &'a Value {
     insight["pages"].as_array().unwrap().iter().flat_map(|p| p["visuals"].as_array().unwrap()).find(|v| v["id"] == id).unwrap()
 }
 
-/// The options of the picker of `slot` in the pane's markup, by value.
-fn options(html: &str, slot: &str) -> Vec<String> {
-    let start = html.find(&format!("data-slot=\"{slot}\"")).unwrap_or_else(|| panic!("no {slot} picker in {html}"));
-    let picker = &html[start..start + html[start..].find("</select>").unwrap()];
-    picker.split("<option value=\"").skip(1).map(|o| o[..o.find('"').unwrap()].to_string()).collect()
+/// The field the well of `slot` holds in the pane's markup, if any.
+fn held(html: &str, slot: &str) -> Option<String> {
+    let start = html.find(&format!("data-well=\"{slot}\"")).unwrap_or_else(|| panic!("no {slot} well in {html}"));
+    let well = &html[start..start + html[start..].find("</div>").unwrap()];
+    well.find("data-field=\"").map(|at| well[at + 12..].split('"').next().unwrap().to_string())
+}
+
+/// The fields the field list offers in the group headed `title`, by name.
+fn listed(html: &str, title: &str) -> Vec<String> {
+    let start = html.find(&format!("<h5>{title}</h5>")).unwrap_or_else(|| panic!("no {title} in {html}"));
+    let group = &html[start..start + html[start..].find("</div>").unwrap()];
+    group.split("data-value=\"").skip(1).map(|o| o[..o.find('"').unwrap()].to_string()).collect()
 }
 
 fn valid(insight: &Value) {
@@ -91,9 +99,10 @@ fn valid(insight: &Value) {
     assert!(issues.is_empty(), "{issues:?}");
 }
 
-/// A16: each slot's picker lists exactly the query's fields as T11 resolves them; a measure slot its measures.
+/// A16, T53: the wells hold the slots the visual's kind draws, and the field list offers exactly the dataset's fields
+/// as T11 resolves them, by dimension and measure. A measure well takes measures only.
 #[test]
-fn a_slot_offers_exactly_the_querys_fields() {
+fn the_wells_hold_the_slots_and_the_field_list_offers_the_datasets_fields() {
     let doc = insight();
     let html = format_pane(&request("en", &doc, None, json!({"visual": "v-table"}))).unwrap();
     let parsed = Insight::from_json(&doc.to_string()).unwrap();
@@ -102,34 +111,93 @@ fn a_slot_offers_exactly_the_querys_fields() {
     let catalog = Catalog::new(&sources, Some(&model)).unwrap();
     let q = parsed.queries.iter().find(|q| q.id == "q-ledger-pg").unwrap();
     let fields = query_fields(q, &catalog).unwrap();
-    let all: Vec<String> = fields.iter().map(|f| f.name.clone()).collect();
+    let dims: Vec<String> = fields.iter().filter(|f| matches!(f.kind, FieldKind::Dimension)).map(|f| f.name.clone()).collect();
     let measures: Vec<String> = fields.iter().filter(|f| matches!(f.kind, FieldKind::Measure(_))).map(|f| f.name.clone()).collect();
-    // A table draws every slot; a required one held has no "(none)", an optional one does.
-    assert_eq!(options(&html, "dim"), all, "Axis: the query's fields");
-    assert_eq!(options(&html, "dim2")[1..], all[..], "Stack by: (none), then the fields");
-    assert_eq!(options(&html, "measure"), measures, "Value: the measures");
-    assert_eq!(options(&html, "measure3")[1..], measures[..]);
-    assert!(html.contains("value=\"channel\" selected"), "the slot's field is selected");
+    assert_eq!(listed(&html, "Dimensions"), dims);
+    assert_eq!(listed(&html, "Measures"), measures);
+    assert!(html.contains("class=\"fchip dim used\" draggable=\"true\" data-change=\"add\" data-value=\"channel\""), "a field in use is marked");
+    // A table draws every slot: each well holds its field, an empty one says what it takes.
+    assert_eq!(held(&html, "dim").as_deref(), Some("channel"));
+    assert_eq!(held(&html, "dim2"), None);
+    assert!(html.contains("<span class=\"well-empty\">Drop a field here</span>"));
+    assert_eq!(held(&html, "measure3").as_deref(), Some("orders"));
+    assert!(html.contains("data-well=\"measure\" data-wants=\"measure\""));
+    // A measure's chip says how it is added up; a required well has no remove button, an optional one does.
+    assert!(html.contains("aria-label=\"Aggregation of Revenue\"") && html.contains("<option value=\"sum\" selected>Sum</option>"));
+    assert!(!html.contains("data-change=\"slot\" data-slot=\"measure\" data-value=\"\""));
+    assert!(html.contains("data-change=\"slot\" data-slot=\"measure3\" data-value=\"\""));
     // A KPI draws its value and reference only; a donut its slices and values.
     let kpi = format_pane(&request("en", &doc, None, json!({"visual": "v-kpi-rev"}))).unwrap();
-    assert!(!kpi.contains("data-slot=\"dim\"") && kpi.contains("data-slot=\"measure2\""), "{kpi}");
+    assert!(!kpi.contains("data-well=\"dim\"") && kpi.contains("data-well=\"measure2\""), "{kpi}");
     let donut = format_pane(&request("en", &doc, None, json!({"visual": "v-donut"}))).unwrap();
-    assert!(!donut.contains("data-slot=\"dim2\"") && !donut.contains("data-slot=\"measure2\""));
-    // The source and the query it reads are chosen; the query says how many visuals share it.
+    assert!(!donut.contains("data-well=\"dim2\"") && !donut.contains("data-well=\"measure2\""));
+    // The source and the dataset it reads are chosen; the dataset says how many visuals share it.
     assert!(html.contains("<option value=\"LEDGER\" selected>ledger · LEDGER</option>"), "{html}");
     assert!(html.contains("<option value=\"q-ledger-pg\" selected>"));
     assert!(html.contains("visuals</option>"));
-    // In Japanese, the slots' roles.
+    // In Japanese, the slots' roles and the field wells.
     let ja = format_pane(&request("ja", &doc, None, json!({"visual": "v-table"}))).unwrap();
-    assert!(ja.contains("軸") && ja.contains("積み上げ"));
+    assert!(ja.contains("軸") && ja.contains("積み上げ") && ja.contains("フィールドウェル"));
 
-    // A field the slot cannot show is refused; one it can is taken.
+    // A dimension is refused by a measure well, with why; a measure is taken.
     let refused = format_change(&request("en", &doc, None, json!({"visual": "v-table", "what": "slot", "slot": "measure", "value": "channel"}))).unwrap_err();
-    assert!(refused.contains("channel"), "{refused}");
+    assert_eq!(refused, "Value adds its field up, so it takes a measure: Channel is a dimension.");
     let mut d = doc.clone();
-    apply(&mut d, &change(&doc, json!({"visual": "v-table", "what": "slot", "slot": "measure3", "value": "orders"}))["patch"]);
-    assert_eq!(visual(&d, "v-table")["measure3"], "orders");
+    apply(&mut d, &change(&doc, json!({"visual": "v-table", "what": "slot", "slot": "measure3", "value": "cost"}))["patch"]);
+    assert_eq!(visual(&d, "v-table")["measure3"], "cost");
     valid(&d);
+}
+
+/// T53: a click puts a field in the first free well that takes it, a drag moves a chip between wells with its
+/// aggregation, and a measure's aggregation is chosen on its chip, stored only when it is not the field's own.
+#[test]
+fn fields_go_into_wells_by_click_or_drag_and_a_measure_chooses_its_aggregation() {
+    let doc = insight();
+    // A click on a dimension: the free Stack by well; on a measure when every measure well is full: the Value well.
+    let mut d = doc.clone();
+    let c = change(&doc, json!({"visual": "v-table", "what": "add", "value": "month"}));
+    apply(&mut d, &c["patch"]);
+    assert_eq!(visual(&d, "v-table")["dim2"], "month");
+    assert!(c["message"].as_str().unwrap().contains("Stack by now shows Month."), "{c}");
+    let mut e = d.clone();
+    apply(&mut e, &change(&d, json!({"visual": "v-table", "what": "add", "value": "cost"}))["patch"]);
+    assert_eq!(visual(&e, "v-table")["measure"], "cost");
+    valid(&e);
+    // A KPI has no well for a dimension.
+    let refused = format_change(&request("en", &doc, None, json!({"visual": "v-kpi-rev", "what": "add", "value": "channel"}))).unwrap_err();
+    assert!(refused.contains("takes a measure"), "{refused}");
+
+    // The donut's values become an average: stored, said, and in the title it keeps from the fields.
+    let mut a = doc.clone();
+    let c = change(&doc, json!({"visual": "v-donut", "what": "agg", "slot": "measure", "value": "avg"}));
+    apply(&mut a, &c["patch"]);
+    assert_eq!(visual(&a, "v-donut")["agg"], json!({"measure": "avg"}));
+    assert_eq!(visual(&a, "v-donut")["title"], "Average of Revenue by Channel");
+    assert_eq!(c["message"], "Value: Average of Revenue.");
+    valid(&a);
+    let html = format_pane(&request("en", &a, None, json!({"visual": "v-donut"}))).unwrap();
+    assert!(html.contains("<option value=\"avg\" selected>Average</option>"));
+    // Back to the field's own: nothing stored.
+    let mut b = a.clone();
+    apply(&mut b, &change(&a, json!({"visual": "v-donut", "what": "agg", "slot": "measure", "value": "sum"}))["patch"]);
+    assert!(visual(&b, "v-donut").get("agg").is_none(), "{}", visual(&b, "v-donut"));
+    assert_eq!(visual(&b, "v-donut")["title"], "Revenue by Channel");
+    // No aggregation on a dimension well.
+    assert!(format_change(&request("en", &doc, None, json!({"visual": "v-donut", "what": "agg", "slot": "dim", "value": "avg"}))).is_err());
+
+    // Dragging Orders, counted, from Size to Reference: Size empties, Reference holds it, still counted.
+    let mut m = doc.clone();
+    apply(&mut m, &change(&doc, json!({"visual": "v-table", "what": "agg", "slot": "measure3", "value": "count"}))["patch"]);
+    let before = m.clone();
+    apply(&mut m, &change(&before, json!({"visual": "v-table", "what": "move", "slot": "measure2", "from": "measure3", "value": "orders"}))["patch"]);
+    let v = visual(&m, "v-table");
+    assert_eq!((v["measure2"].as_str(), v.get("measure3")), (Some("orders"), None));
+    assert_eq!(v["agg"], json!({"measure2": "count"}));
+    valid(&m);
+    // Emptying a well drops its aggregation.
+    let mut x = m.clone();
+    apply(&mut x, &change(&m, json!({"visual": "v-table", "what": "slot", "slot": "measure2", "value": ""}))["patch"]);
+    assert!(visual(&x, "v-table").get("agg").is_none());
 }
 
 /// A15: picking another source rebinds the visual to that source's default query and keeps every slot whose field the

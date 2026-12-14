@@ -234,12 +234,17 @@ function select(visual) {
   if (state.right === 'query') { fresh(); paint(); }
 }
 
-async function formatChange(el) {
+function formatChange(el) {
   const fmt = el.closest('.fmt');
   const value = el.type === 'checkbox' ? String(el.checked) : (el.dataset.value !== undefined ? el.dataset.value : el.value);
+  return formatSend({ visual: fmt?.dataset.visual || '', what: el.dataset.change, value, slot: el.dataset.slot || '', from: '' });
+}
+
+// One change of the Format pane: `what` = `value`, in well `slot`, a chip leaving well `from` (T53).
+async function formatSend(asked) {
   let changedBy;
   try {
-    changedBy = JSON.parse(format_change(request({ visual: fmt?.dataset.visual || '', what: el.dataset.change, value, slot: el.dataset.slot || '' })));
+    changedBy = JSON.parse(format_change(request(asked)));
   } catch (e) {
     status(String(e), true);
     paintFormat(); // the picker shows what the draft still holds
@@ -453,7 +458,8 @@ document.addEventListener('click', (ev) => {
     return;
   }
   if (!t || !app().contains(t)) return;
-  if (t.classList.contains('reset') && t.dataset.change) {
+  if (t.dataset.change && (t.classList.contains('reset') || t.classList.contains('fchip') || t.classList.contains('chip-x'))) {
+    // A reset, a field clicked into the first free well, a chip taken out of its well (T53).
     formatChange(t);
   } else if (t.dataset.ltab) {
     state.left = t.dataset.ltab;
@@ -519,6 +525,55 @@ document.addEventListener('drop', (ev) => {
   ev.preventDefault();
   canvas.classList.remove('dropping');
   addVisual(kind);
+});
+
+// ── field wells (T53): a field from the list, or a chip from its well, dragged onto a well ──────────────
+// A measure well takes measures only: while a dimension is dragged it is dimmed and refuses the drop.
+const FIELD = 'application/x-prc-field';
+let dragging = null; // { field, kind, from }
+
+function clearWells() {
+  for (const w of app().querySelectorAll('.fmt .well')) w.classList.remove('over', 'refuse');
+}
+
+function wellTakes(w) {
+  return w.dataset.wants !== 'measure' || dragging?.kind === 'measure';
+}
+
+document.addEventListener('dragstart', (ev) => {
+  const f = ev.target.closest && ev.target.closest('.fmt [data-field][draggable="true"]');
+  if (!f) return;
+  dragging = { field: f.dataset.field, kind: f.dataset.kind, from: f.dataset.from || '' };
+  ev.dataTransfer.setData(FIELD, f.dataset.field);
+  ev.dataTransfer.effectAllowed = 'move';
+  for (const w of app().querySelectorAll('.fmt .well')) w.classList.toggle('refuse', !wellTakes(w));
+});
+document.addEventListener('dragover', (ev) => {
+  const w = ev.target.closest && ev.target.closest('.fmt .well');
+  if (w && dragging && ev.dataTransfer.types.includes(FIELD) && wellTakes(w)) {
+    ev.preventDefault();
+    ev.dataTransfer.dropEffect = 'move';
+    w.classList.add('over');
+  }
+});
+document.addEventListener('dragleave', (ev) => {
+  const w = ev.target.closest && ev.target.closest('.fmt .well');
+  if (w && !w.contains(ev.relatedTarget)) w.classList.remove('over');
+});
+document.addEventListener('drop', (ev) => {
+  const w = ev.target.closest && ev.target.closest('.fmt .well');
+  const d = dragging;
+  if (!w || !d) return;
+  ev.preventDefault();
+  dragging = null;
+  clearWells();
+  if (d.from === w.dataset.well) return; // dropped back where it was
+  const visual = w.closest('.fmt')?.dataset.visual || '';
+  formatSend({ visual, what: d.from ? 'move' : 'slot', value: d.field, slot: w.dataset.well, from: d.from });
+});
+document.addEventListener('dragend', () => {
+  dragging = null;
+  clearWells();
 });
 
 document.addEventListener('change', (ev) => {

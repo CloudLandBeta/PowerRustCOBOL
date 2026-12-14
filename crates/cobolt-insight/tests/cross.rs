@@ -104,7 +104,7 @@ fn cross_brushing_mar_jun_reaches_the_same_query_only() {
         sent.to_string(),
         "SELECT l.channel, SUM(l.revenue) AS revenue\nFROM ledger AS l\nWHERE l.month IN ('Mar', 'Apr', 'May', 'Jun')\nGROUP BY l.channel\nORDER BY revenue DESC"
     );
-    let Outcome::Run { statement, notes, restricted } = run(&sent, &parsed_of(&donut.query), &cat, &north_east(), 50_000).unwrap() else {
+    let Outcome::Run { statement, notes, restricted } = run(&sent, &parsed_of(&donut.query), &cat, &[], &north_east(), 50_000).unwrap() else {
         panic!("North and East see rows")
     };
     assert_eq!(
@@ -118,7 +118,7 @@ fn cross_brushing_mar_jun_reaches_the_same_query_only() {
     // The column chart reads customers already: the policy uses its alias, no join is added.
     let col = &ins.pages[1].visuals[0];
     let sent = plan(col, &parsed_of(&col.query), &fields_of(&col.query), &Filters::default()).unwrap().sent;
-    let Outcome::Run { statement, .. } = run(&sent, &parsed_of(&col.query), &cat, &north_east(), 0).unwrap() else { panic!() };
+    let Outcome::Run { statement, .. } = run(&sent, &parsed_of(&col.query), &cat, &[], &north_east(), 0).unwrap() else { panic!() };
     assert_eq!(statement.joins.len(), 3);
     assert!(statement.to_string().contains("WHERE c.region IN ('North', 'East')"), "{statement}");
     println!("A17: {updated} visuals on the brushed query re-query with month IN (Mar..Jun), {untouched} on another query keep their data with a reason; the run statement adds the region policy (joining customers when needed)");
@@ -180,20 +180,20 @@ fn cross_policies_fail_closed_and_mask_what_a_group_may_not_see() {
 
     // Leadership's "*" sees every row: no policy predicate, no join.
     let all = Identity { claims: [("regions".to_string(), vec!["*".to_string()])].into(), groups: vec![] };
-    let Outcome::Run { statement, .. } = run(&sent, &frozen, &cat, &all, 0).unwrap() else { panic!() };
+    let Outcome::Run { statement, .. } = run(&sent, &frozen, &cat, &[], &all, 0).unwrap() else { panic!() };
     assert_eq!(*statement, sent);
 
     // Without the claim: no rows, and nothing runs.
     let nobody = Identity::default();
     assert_eq!(
-        run(&sent, &frozen, &cat, &nobody, 0).unwrap(),
+        run(&sent, &frozen, &cat, &[], &nobody, 0).unwrap(),
         Outcome::NoRows { reason: "The identity has no regions claim, so the row policy on customers.region leaves no rows.".into() }
     );
 
     // analysts-ne may not see cost and margin: margin is sent as NULL, flagged as hidden.
     let mut analyst = north_east();
     analyst.groups = vec!["analysts-ne".into()];
-    let Outcome::Run { statement, notes, restricted } = run(&sent, &frozen, &cat, &analyst, 0).unwrap() else { panic!() };
+    let Outcome::Run { statement, notes, restricted } = run(&sent, &frozen, &cat, &[], &analyst, 0).unwrap() else { panic!() };
     let sql = statement.to_string();
     assert!(sql.starts_with("SELECT l.channel, SUM(l.revenue) AS revenue, NULL AS margin, SUM(l.orders) AS orders\n"), "{sql}");
     assert_eq!(restricted, [("margin".to_string(), ColumnAction::Hide)]);
@@ -202,14 +202,14 @@ fn cross_policies_fail_closed_and_mask_what_a_group_may_not_see() {
     // Nor may the page filter on what the group may not see.
     let mut filtering: Sent = sent.clone();
     filtering.filter.push(Predicate::Eq(cobolt_insight::sql::ColumnRef { qualifier: Some("l".into()), name: "cost".into() }, Literal::Number("0".into())));
-    assert_eq!(run(&filtering, &frozen, &cat, &analyst, 0).unwrap_err().message, "cost is restricted for this identity, so the statement cannot filter on it.");
+    assert_eq!(run(&filtering, &frozen, &cat, &[], &analyst, 0).unwrap_err().message, "cost is restricted for this identity, so the statement cannot filter on it.");
 
     // A policy on a table the model cannot reach refuses the statement.
     let mut unreachable = w.model.clone();
     unreachable.joins.clear();
     let cat2 = Catalog::new(&w.sources, Some(&unreachable)).unwrap();
     assert_eq!(
-        run(&sent, &frozen, &cat2, &north_east(), 0).unwrap_err().message,
+        run(&sent, &frozen, &cat2, &[], &north_east(), 0).unwrap_err().message,
         "The row policy on customers cannot be applied: the model joins none of this statement's tables to it."
     );
 }
@@ -222,7 +222,7 @@ fn cross_the_service_refuses_what_leaves_the_query() {
     let frozen = parse("SELECT l.month, l.channel, l.revenue FROM ledger AS l WHERE l.channel = 'Web'", cobolt_insight::sql::Dialect::Sql).unwrap();
     let ok = "SELECT l.month, SUM(l.revenue) AS revenue FROM ledger AS l WHERE l.channel = 'Web' AND l.month IN ('Mar') GROUP BY l.month ORDER BY revenue DESC LIMIT 10";
     let sent = |t: &str| parse_sent(t, cobolt_insight::sql::Dialect::Sql).unwrap();
-    let checked = check(&sent(ok), &frozen, &cat).unwrap();
+    let checked = check(&sent(ok), &frozen, &cat, &[]).unwrap();
     assert_eq!((checked.items.clone(), checked.extra.clone()), (vec!["month".to_string(), "revenue".to_string()], vec![(1, "month".to_string())]));
 
     let cases = [
@@ -239,7 +239,44 @@ fn cross_the_service_refuses_what_leaves_the_query() {
         ("SELECT l.month FROM ledger AS l WHERE l.channel = 'Web' ORDER BY l.orders", "l.orders is not a field of the version's query."),
     ];
     for (text, why) in cases {
-        assert_eq!(check(&sent(text), &frozen, &cat).unwrap_err().message, why, "{text}");
+        assert_eq!(check(&sent(text), &frozen, &cat, &[]).unwrap_err().message, why, "{text}");
     }
     println!("A14 at the service: 1 statement inside the query accepted, {} outside it refused with their reason", cases.len());
+}
+
+/// T53: a visual's measure slot may add its field up another way than the model's. The plan sends
+/// that aggregate, the service accepts it because the visual names it, and refuses it otherwise.
+#[test]
+fn cross_a_visuals_chosen_aggregation_is_sent_and_accepted_for_that_visual_only() {
+    use cobolt_insight::fields::{set_aggregation, tidy_aggregations, Slot};
+    use cobolt_insight::model::semantic::Aggregation;
+    use cobolt_insight::service::chosen;
+    let w = world();
+    let cat = Catalog::new(&w.sources, Some(&w.model)).unwrap();
+    let ins = &w.insight;
+    let mut donut = ins.pages[0].visuals[5].clone();
+    let q = ins.queries.iter().find(|q| q.id == donut.query).unwrap();
+    let frozen = q.parsed().unwrap();
+    let fields = query_fields(q, &cat).unwrap();
+
+    // The model's own aggregation is not stored; another one is, and only for a slot holding a measure.
+    set_aggregation(&mut donut, Slot::Measure, Aggregation::Sum, &fields);
+    assert!(donut.agg.is_empty(), "SUM is revenue's own: nothing to keep");
+    set_aggregation(&mut donut, Slot::Measure, Aggregation::Avg, &fields);
+    assert_eq!(Slot::Measure.aggregation(&donut, &fields), Some(Aggregation::Avg));
+    assert_eq!(serde_json::to_value(&donut).unwrap()["agg"], serde_json::json!({"measure": "avg"}));
+
+    let sent = plan(&donut, &frozen, &fields, &Filters::default()).unwrap().sent;
+    assert!(sent.to_string().starts_with("SELECT l.channel, AVG(l.revenue) AS revenue"), "{sent}");
+    assert!(matches!(run(&sent, &frozen, &cat, &chosen(&donut), &north_east(), 0).unwrap(), Outcome::Run { .. }));
+    assert_eq!(
+        run(&sent, &frozen, &cat, &[], &north_east(), 0).unwrap_err().message,
+        "AVG(l.revenue) is not how the model adds up revenue: it uses SUM.",
+        "another visual, or one that did not choose AVG, cannot send it"
+    );
+
+    // Emptying the slot drops the choice.
+    donut.measure = None;
+    tidy_aggregations(&mut donut, &fields);
+    assert!(donut.agg.is_empty());
 }

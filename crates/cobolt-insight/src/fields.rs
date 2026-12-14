@@ -443,6 +443,22 @@ impl Slot {
         matches!(self, Slot::Measure | Slot::Measure2 | Slot::Measure3)
     }
 
+    /// The slot whose member of the insight file is `key`.
+    pub fn from_key(key: &str) -> Option<Slot> {
+        Slot::ALL.into_iter().find(|s| s.key() == key)
+    }
+
+    /// How `v` adds up the field in this slot: the visual's own choice (T53), else the field's
+    /// (`fields`). None for a dimension slot, an empty one, or a field that is not a measure.
+    pub fn aggregation(self, v: &Visual, fields: &[QueryField]) -> Option<Aggregation> {
+        if !self.wants_measure() {
+            return None;
+        }
+        let name = self.get(v)?;
+        let FieldKind::Measure(own) = fields.iter().find(|f| f.name == name)?.kind else { return None };
+        Some(v.agg.get(self.key()).copied().unwrap_or(own))
+    }
+
     pub fn get(self, v: &Visual) -> Option<&str> {
         match self {
             Slot::Dim => v.dim.as_deref(),
@@ -541,5 +557,29 @@ pub fn rebind(visual: &mut Visual, query: &str, fields: &[QueryField]) -> Reboun
         let what = if first.wants_measure() { "a measure" } else { "a dimension" };
         out.needs = Some(format!("Needs {what}. Add one in Format → Data, or choose another data source."));
     }
+    tidy_aggregations(visual, fields);
     out
+}
+
+/// Sets how `visual` adds up the field in measure `slot` (T53): kept only when it differs from
+/// the field's own aggregation, so a visual that follows the model stores nothing.
+pub fn set_aggregation(visual: &mut Visual, slot: Slot, agg: Aggregation, fields: &[QueryField]) {
+    visual.agg.insert(slot.key().to_string(), agg);
+    tidy_aggregations(visual, fields);
+}
+
+/// Drops the aggregations `visual` no longer needs: on a slot that is not a measure slot, is
+/// empty, holds a field that is not a measure of `fields`, or names the field's own.
+pub fn tidy_aggregations(visual: &mut Visual, fields: &[QueryField]) {
+    let keep: BTreeMap<String, Aggregation> = visual
+        .agg
+        .iter()
+        .filter(|(key, agg)| {
+            let Some(slot) = Slot::from_key(key).filter(|s| s.wants_measure()) else { return false };
+            let Some(name) = slot.get(visual) else { return false };
+            matches!(fields.iter().find(|f| f.name == name).map(|f| f.kind), Some(FieldKind::Measure(own)) if own != **agg)
+        })
+        .map(|(k, a)| (k.clone(), *a))
+        .collect();
+    visual.agg = keep;
 }

@@ -21543,7 +21543,7 @@ The Studio is laid out in four parts: a **title bar**, a **left rail** with four
 | **Datasets tab** (left) | The insight's datasets, each a card with the logical tables it reads (*ledger, customers*) and how many visuals read it. A click opens the dataset in the Dataset tab, showing the inspector if it was hidden. The dataset the Dataset tab shows is open in the list too, with its fields, each marked as a dimension, a measure (with how it adds up, such as *sum*) or a key. A dataset that no longer checks says why, in red. **+ New dataset from a table…** starts one with every field of the table you choose, and opens it. The data sources themselves are in the IDE, under **Data Sources**. |
 | **Status strip** | The insight's state in words: not published yet, a draft with changes while production serves *v2*, or published. |
 | **Page tabs** | The insight's pages; a click shows one. |
-| **Format tab** (inspector) | With a visual selected: its title (*Title from the fields* keeps it in step with the slots), its data source or dataset, one picker per slot the visual draws, and its card and text colors. A slot that adds up offers only measures. With nothing selected: the theme's background, card and text colors, each with *Auto*. Every text color is checked against its background: one below WCAG AA is flagged with its contrast ratio. |
+| **Format tab** (inspector) | With a visual selected: its title (*Title from the fields* keeps it in step with the slots), its data source or dataset, its **field wells** and the dataset's **fields** (below), and its card and text colors. With nothing selected: the theme's background, card and text colors, each with *Auto*. Every text color is checked against its background: one below WCAG AA is flagged with its contrast ratio. |
 | **Dataset tab** (inspector) | The selected visual's dataset, or the one chosen in the Datasets tab, built as in a data and analytics tool. **Tables**: the first, then each table joined to the ones before it, **Inner join** or **Left join**, on one or more pairs of columns that must be equal. **Add a table…** joins the new table on the columns it shares with the ones before it, keys first; change the pairs if that is not the join you want. **Fields**: every column of every table, ticked when the dataset keeps it, with the name it is shown under (leave it empty for the model's label); **Every field** keeps them all. **Filters**: a column and the values it keeps, separated by commas. Under them, whether the dataset checks (*Checks: 9 fields.*, or what is missing, such as *customers is joined on no column*), and its fields. Click a table to see its first rows, which the IDE reads from the source. **Apply** writes the dataset when it checks; **Discard** forgets what you changed. |
 
 An insight that is Archived or Removed opens read-only.
@@ -21583,6 +21583,29 @@ bring it to the front. The Backend the IDE started stops with the IDE, however t
 the port is free for the next start.
 The Studio reads the data as you, the
 developer, an Owner: every row policy's `all_rows` value is your claim, so you see every row.
+
+#### Field wells
+
+A visual's slots are **field wells**, as in a data and analytics tool. The Format tab shows one
+well for each slot the visual draws: a KPI's **Value** and **Reference**; a chart's **Axis**,
+**Stack by**, **Value** and **Reference**; a donut's **Axis** and **Value**; every slot for a
+table. A required well is marked \*. Under the wells are the dataset's **fields**, as
+**Dimensions** and **Measures** chips. A field the visual already shows is marked ✓.
+
+- **Click** a field to put it in the first free well that takes it: a measure in a value well, a
+  dimension in an axis well. When every such well is full, it replaces the first one's field.
+- **Drag** a field onto the well you want, or drag a chip from one well to another. While you
+  drag a dimension, the value wells dim: a value well adds its field up, so it takes measures only.
+- A measure's chip picks how it is added up: **Sum**, **Average**, **Minimum**, **Maximum** or
+  **Count**. It starts with the model's own aggregation. Another choice is stored on the visual
+  (`"agg": {"measure": "avg"}` in `insight.cins`), and a title kept from the fields says it:
+  *Average of Revenue by Channel*. A chip moved to another value well keeps its aggregation.
+- **✕** takes a field out of an optional well. A required well changes when you drop another
+  field on it.
+
+The page never sends an aggregation. The Backend builds each visual's statement from the visual
+in the version, so it adds a field up another way only when that visual says so; any other
+aggregation is refused, as before.
 
 > **Note — a dataset names the rows; the Backend does the arithmetic.** A dataset reads the
 > sources' logical tables, never the database's own tables: plain columns, joined on keys, with an

@@ -14,8 +14,8 @@
 //!
 //! 1. [`check`] compares the statement with the frozen query, a second guard on what `plan`
 //!    built. The tables and joins must be the query's, its fixed filter must be there, every
-//!    column must be a field of the query, every aggregate the model's for that measure, and
-//!    the extra predicates `=` or `IN` on fields. Anything else is refused (status 90, A14).
+//!    column must be a field of the query, every aggregate the model's for that measure or the
+//!    one the version's visual chose for it (T53), and the extra predicates `=` or `IN` on fields. Anything else is refused (status 90, A14).
 //! 2. [`secure`] adds the policies of the identity, after the check, so no statement can leave
 //!    them out. A row policy becomes a predicate, joining the policy's table on the model's
 //!    joins when the statement does not read it. A field a column policy denies becomes
@@ -71,8 +71,22 @@ pub struct Checked {
     pub extra: Vec<(usize, String)>,
 }
 
-/// §7.4 step 1: does `sent` stay inside `frozen`, its visual's query in the version?
-pub fn check(sent: &Sent, frozen: &sql::Query, catalog: &Catalog) -> Result<Checked, Refused> {
+/// The aggregations a visual chose over its fields' own (T53), as field and aggregate: what
+/// [`check`] accepts besides the model's, because the version's visual names them.
+pub fn chosen(visual: &crate::model::Visual) -> Vec<(String, Aggregate)> {
+    visual
+        .agg
+        .iter()
+        .filter_map(|(key, agg)| {
+            let slot = crate::fields::Slot::from_key(key).filter(|s| s.wants_measure())?;
+            Some((slot.get(visual)?.to_string(), Aggregate::from(*agg)))
+        })
+        .collect()
+}
+
+/// §7.4 step 1: does `sent` stay inside `frozen`, its visual's query in the version? An aggregate
+/// is the model's for its measure, or one `chosen` names for it ([`chosen`]).
+pub fn check(sent: &Sent, frozen: &sql::Query, catalog: &Catalog, chosen: &[(String, Aggregate)]) -> Result<Checked, Refused> {
     let fields = resolve(frozen, catalog).map_err(|e| Refused { message: format!("The version's query does not resolve: {e}") })?;
     if !same_table(&sent.from, &frozen.from) {
         return refused(format!("The statement reads {}; its query reads {}. Send the query's FROM as it is.", sent.from, frozen.from));
@@ -123,6 +137,7 @@ pub fn check(sent: &Sent, frozen: &sql::Query, catalog: &Catalog) -> Result<Chec
                 let f = field_of(column)?;
                 match f.kind {
                     FieldKind::Measure(model) if Aggregate::from(model) == *agg => {}
+                    FieldKind::Measure(_) if chosen.iter().any(|(name, a)| *name == f.name && a == agg) => {}
                     FieldKind::Measure(model) => {
                         return refused(format!(
                             "{}({column}) is not how the model adds up {}: it uses {}.",
@@ -266,8 +281,8 @@ pub fn secure(sent: &Sent, checked: &Checked, catalog: &Catalog, identity: &Iden
 }
 
 /// Both steps: the statement INSIGHT-SERVICE runs for `sent`, or why it is refused.
-pub fn run(sent: &Sent, frozen: &sql::Query, catalog: &Catalog, identity: &Identity, max_rows: u64) -> Result<Outcome, Refused> {
-    let checked = check(sent, frozen, catalog)?;
+pub fn run(sent: &Sent, frozen: &sql::Query, catalog: &Catalog, chosen: &[(String, Aggregate)], identity: &Identity, max_rows: u64) -> Result<Outcome, Refused> {
+    let checked = check(sent, frozen, catalog, chosen)?;
     secure(sent, &checked, catalog, identity, max_rows)
 }
 
@@ -600,7 +615,7 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
             identity.groups.push(g);
         }
     }
-    Ok(match run(&sent, &frozen, &catalog, &identity, max_rows).map_err(at(refusal::STATEMENT))? {
+    Ok(match run(&sent, &frozen, &catalog, &chosen(visual), &identity, max_rows).map_err(at(refusal::STATEMENT))? {
         Outcome::Run { statement, notes, .. } => {
             let plan = crate::exec::plan(&statement, &catalog).map_err(at(refusal::STATEMENT))?;
             let message = reach_notes.into_iter().chain(notes).collect::<Vec<_>>().join("; ");

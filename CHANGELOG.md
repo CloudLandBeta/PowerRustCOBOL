@@ -1,6 +1,19 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.181 — 2026-12-14
+
+**The Studio's Format tab has field wells: the dataset's fields are clicked or dragged into a visual's wells, and a measure's chip chooses how it is added up (spec 117, T53).**
+- **Field wells (operator, 2026-12-13):** the slot pickers become one well per slot the visual draws (Axis, Stack by, Value, Reference, Size), each holding its field as a chip; a required well is marked \*. Under them the dataset's fields are listed as **Dimensions** and **Measures** chips, ✓ on those in use. A click puts a field in the first free well that takes it (else the first that does); a drag puts it on the well it is dropped on, or moves a chip between wells. A value well adds its field up, so it takes measures only: while a dimension is dragged it dims and refuses the drop. ✕ empties an optional well.
+- **Aggregation on the chip:** a measure's chip picks Sum, Average, Minimum, Maximum or Count. A choice other than the model's is stored on the visual (`"agg": {"measure": "avg"}`; `fields::{set_aggregation, tidy_aggregations}`, `Slot::aggregation`), kept when the chip moves to another value well, dropped when the well empties or the field changes, and a title kept from the fields says it (*Average of Revenue by Channel*). `validate` checks the keys.
+- **The Backend decides:** the page still sends no aggregation. `cross::plan` builds the visual's statement with its chosen aggregate, and `service::check` and `run` accept an aggregate other than the model's only when the version's visual names it (`service::chosen`); anything else is refused as before.
+- **Texts:** the wells, the field list and the aggregations in the six languages.
+- **Docs:** Developer's Guide §27.3, *Field wells*, and the Format tab row.
+- **Rebuilt:** `assets/insight-studio` and `assets/web-player` (the insight part links `cobolt-insight`).
+- **Checked:** `cobolt-insight` (all pass, new `cross_a_visuals_chosen_aggregation_is_sent_and_accepted_for_that_visual_only`: AVG sent and run for the visual that chose it, refused without it); the Studio (24 passed, new `fields_go_into_wells_by_click_or_drag_and_a_measure_chooses_its_aggregation`); `cobolt-project-tools` lib (200 passed), `insight_studio`, `insight_tools`; the player freshness (6 passed); the IDE binary (2,144 passed; the one failure, `every_document_ships_in_every_language`, fails without these changes too), all on the committed files alone. The two failures in `insight_drafts` and `insight_lifecycle` come from uncommitted `examples/` edits in this working tree; they pass on the committed examples. Live in the built Studio with a running Backend, on a copy of PowerInsights: the donut switched to Average showed 6,018.75 instead of 72.2K and retitled itself; a click put Segment in the line's free Stack by; a drag put Cost in its Reference and the chart drew it; a dragged dimension dimmed both value wells and was refused; only the donut stored `agg`.
+- **Not done:** legends and table headers on the page still show the field's label without its aggregation (the title says it); a dimension dropped in a value well to count it is refused.
+
+
 ## 2.1.180 — 2026-12-14
 
 **Data is added and shaped as in a data and analytics tool: Add Data Source picks a source and ticks its tables, and the Studio builds datasets (tables, joins, fields, filters) instead of showing SQL (spec 117, T51 and T52).**

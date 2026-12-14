@@ -92,6 +92,11 @@ pub struct Visual {
     pub measure2: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub measure3: Option<String>,
+    /// How a measure slot adds its field up, by the slot's key (`measure`, `measure2`, `measure3`), when the
+    /// visual chose another aggregation than the field's own (T53). Only a choice that differs is kept, and the
+    /// Backend accepts it because the version's own visual names it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub agg: BTreeMap<String, super::semantic::Aggregation>,
     #[serde(default)]
     pub sort: Sort,
     /// Show the first `limit` rows only; 0 shows all.

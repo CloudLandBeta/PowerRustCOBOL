@@ -162,8 +162,8 @@ export function drop_visual(arg) {
 }
 
 /**
- * A change in the Format pane: `{"lang", "opened", "catalog", "visual"?, "what", "value", "slot"?}` answers `{"patch",
- * "message"}` ([`format::change`]).
+ * A change in the Format pane: `{"lang", "opened", "catalog", "visual"?, "what", "value", "slot"?, "from"?}` answers
+ * `{"patch", "message"}` ([`format::change`]).
  * @param {string} arg
  * @returns {string}
  */

@@ -80,7 +80,7 @@ fn secured(visual: &str, sent: &str, identity: &Identity) -> Result<(String, Pla
     let catalog = Catalog::new(&sources, Some(&model)).unwrap();
     let frozen = sql::parse(&q.text, q.lang.into()).unwrap();
     let sent = sql::parse_sent(sent, sql::Dialect::Sql).map_err(|e| e.to_string())?;
-    match run(&sent, &frozen, &catalog, identity, 0).map_err(|r| r.message)? {
+    match run(&sent, &frozen, &catalog, &[], identity, 0).map_err(|r| r.message)? {
         Outcome::Run { statement, .. } => exec::plan(&statement, &catalog).map(|p| (statement.to_string(), p)).map_err(|r| r.message),
         Outcome::NoRows { reason } => Err(reason),
     }

@@ -102,6 +102,14 @@ pub fn validate(insight: &Insight, catalog: &Catalog) -> Vec<Issue> {
                     Some(_) => {}
                 }
             }
+            // T53: an aggregation is chosen for a measure slot that holds a field.
+            for key in visual.agg.keys() {
+                match Slot::from_key(key) {
+                    Some(slot) if slot.wants_measure() && slot.get(visual).is_some() => {}
+                    Some(slot) if slot.wants_measure() => out.push(issue(format!("{at}.agg.{key}"), format!("The {key} slot holds no field to add up."))),
+                    _ => out.push(issue(format!("{at}.agg.{key}"), "An aggregation is chosen for a measure slot: measure, measure2 or measure3.".to_string())),
+                }
+            }
         }
     }
     out

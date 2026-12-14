@@ -6,10 +6,12 @@
 
 //! **The Format pane** (spec 117 §4.2, §4.4, T36).
 //!
-//! With a visual selected it shows the visual's **Data**: its data source and its query (picking either rebinds the
-//! visual as T11's `rebind` does: a slot whose field the new query has is kept, an empty required slot is filled, the
-//! rest is said), and one picker per slot the visual's kind draws, offering exactly the query's fields (a measure slot
-//! its measures). Then its title and its **Colors**: the card and the text over the theme's, with the contrast ratio of
+//! With a visual selected it shows the visual's **Data**: its data source and its dataset (picking either rebinds the
+//! visual as T11's `rebind` does: a slot whose field the new dataset has is kept, an empty required slot is filled, the
+//! rest is said). Then the **field wells** (T53), one per slot the visual's kind draws, each holding its field as a chip
+//! (a measure's with its aggregation), and the dataset's fields by dimension and measure: a click puts a field in the
+//! first free well that takes it, a drag puts it in the well it is dropped on, and a measure well takes measures only.
+//! Then its title and its **Colors**: the card and the text over the theme's, with the contrast ratio of
 //! text on card, flagged when it is below WCAG AA. With nothing selected it shows the insight's **Theme**: background,
 //! card and text colors (§4.4).
 //!
@@ -17,12 +19,14 @@
 //! added whole, and a new default query added when a source is picked whose query the insight has not.
 
 use cobolt_insight::contrast::{self, card_colors, AA, AAA};
-use cobolt_insight::fields::{default_query, rebind, FieldKind, QueryField, Slot};
+use cobolt_insight::fields::{default_query, rebind, set_aggregation, tidy_aggregations, FieldKind, QueryField, Slot};
 use cobolt_insight::model::insight::{Color, Style, Theme, Visual, VisualKind};
+use cobolt_insight::model::semantic::Aggregation;
 use serde_json::{json, Value};
 
 use crate::doc::Doc;
 use crate::esc;
+use crate::icons;
 use crate::texts::Texts;
 use crate::visuals::{auto_title, kind_label};
 
@@ -62,12 +66,34 @@ fn set_slot(v: &mut Visual, slot: Slot, value: Option<String>) {
 }
 
 fn slot_named(key: &str) -> Option<Slot> {
-    Slot::ALL.into_iter().find(|s| s.key() == key)
+    Slot::from_key(key)
 }
 
-/// What a slot's picker offers: the query's fields (A16), and only its measures for a measure slot.
-pub fn slot_choices(fields: &[QueryField], slot: Slot) -> Vec<&QueryField> {
-    fields.iter().filter(|f| !slot.wants_measure() || matches!(f.kind, FieldKind::Measure(_))).collect()
+/// The aggregations a measure well offers, in the order its picker lists them.
+pub const AGGREGATIONS: [Aggregation; 5] = [Aggregation::Sum, Aggregation::Avg, Aggregation::Min, Aggregation::Max, Aggregation::Count];
+
+pub fn agg_label(agg: Aggregation, t: &Texts) -> &'static str {
+    match agg {
+        Aggregation::Sum => t.agg_sum,
+        Aggregation::Avg => t.agg_avg,
+        Aggregation::Min => t.agg_min,
+        Aggregation::Max => t.agg_max,
+        Aggregation::Count => t.agg_count,
+    }
+}
+
+/// The aggregation an option's value names: the insight file's own word (`avg`), which is its SQL function's.
+fn agg_named(key: &str) -> Option<Aggregation> {
+    AGGREGATIONS.into_iter().find(|a| a.sql().eq_ignore_ascii_case(key))
+}
+
+fn agg_key(agg: Aggregation) -> String {
+    agg.sql().to_ascii_lowercase()
+}
+
+/// Whether `slot` can hold `f`: a measure slot adds its field up, so it takes measures; the others take any field.
+fn takes(slot: Slot, f: &QueryField) -> bool {
+    !slot.wants_measure() || f.is_measure()
 }
 
 /// "Contrast 17.6:1 · passes WCAG AAA", in the Studio's language (§4.4).
@@ -190,30 +216,8 @@ fn visual_pane(doc: &Doc, v: &Visual, t: &Texts) -> String {
     out.push_str("</select></label></div>");
     match fields_of(doc, &v.query) {
         Ok(fields) => {
-            for &slot in slots_of(v.kind) {
-                let required = Slot::required(v.kind).contains(&slot);
-                let held = slot.get(v);
-                out.push_str(&format!(
-                    "<div class=\"row\"><label>{0} <select data-change=\"slot\" data-slot=\"{1}\" aria-label=\"{0}\"{off}>",
-                    esc(slot_label(slot, t)),
-                    slot.key()
-                ));
-                if !required || held.is_none() {
-                    out.push_str(&format!("<option value=\"\"{}>{}</option>", if held.is_none() { " selected" } else { "" }, esc(t.f_none)));
-                }
-                for f in slot_choices(&fields, slot) {
-                    out.push_str(&format!(
-                        "<option value=\"{}\"{}>{}</option>",
-                        esc(&f.name),
-                        if held == Some(f.name.as_str()) { " selected" } else { "" },
-                        esc(&f.label)
-                    ));
-                }
-                out.push_str("</select></label></div>");
-                if required && held.is_none() {
-                    out.push_str(&format!("<p class=\"needs\">{}</p>", esc(&t.rb_needs.replace("{slot}", slot_label(slot, t)))));
-                }
-            }
+            wells(&mut out, v, &fields, t, off);
+            field_list(&mut out, v, &fields, t, off);
         }
         Err(why) => {
             let name = query.map_or(v.query.as_str(), |q| q.name.as_str());
@@ -232,6 +236,91 @@ fn visual_pane(doc: &Doc, v: &Visual, t: &Texts) -> String {
     out
 }
 
+/// The field wells (T53): one per slot `v`'s kind draws, a drop target holding its field as a chip.
+fn wells(out: &mut String, v: &Visual, fields: &[QueryField], t: &Texts, off: &str) {
+    out.push_str(&format!("<h4>{}</h4><div class=\"wells\">", esc(t.wells)));
+    let draggable = if off.is_empty() { "true" } else { "false" };
+    for &slot in slots_of(v.kind) {
+        let required = Slot::required(v.kind).contains(&slot);
+        let held = slot.get(v);
+        let label = slot_label(slot, t);
+        out.push_str(&format!(
+            "<div class=\"well{}\" data-well=\"{}\" data-wants=\"{}\"><span class=\"well-label\">{}{}</span>",
+            if required && held.is_none() { " needs" } else { "" },
+            slot.key(),
+            if slot.wants_measure() { "measure" } else { "field" },
+            esc(label),
+            if required { " <span class=\"req\" aria-hidden=\"true\">*</span>" } else { "" }
+        ));
+        match held {
+            Some(name) => {
+                let field = fields.iter().find(|f| f.name == name);
+                let shown = field.map_or(name, |f| f.label.as_str());
+                let kind = if field.is_some_and(QueryField::is_measure) { "measure" } else { "dim" };
+                out.push_str(&format!(
+                    "<span class=\"chip {kind}\" draggable=\"{draggable}\" data-field=\"{}\" data-kind=\"{kind}\" data-from=\"{}\"><span class=\"chip-name\">{}</span>",
+                    esc(name),
+                    slot.key(),
+                    esc(shown)
+                ));
+                if let Some(agg) = slot.aggregation(v, fields) {
+                    let aria = t.agg_of.replacen("{}", shown, 1);
+                    out.push_str(&format!("<select class=\"agg\" data-change=\"agg\" data-slot=\"{}\" aria-label=\"{}\" title=\"{1}\"{off}>", slot.key(), esc(&aria)));
+                    for a in AGGREGATIONS {
+                        out.push_str(&format!("<option value=\"{}\"{}>{}</option>", agg_key(a), if a == agg { " selected" } else { "" }, esc(agg_label(a, t))));
+                    }
+                    out.push_str("</select>");
+                }
+                // A required well is changed by dropping another field on it, never left empty.
+                if !required {
+                    let remove = t.remove_from.replacen("{}", label, 1);
+                    out.push_str(&format!(
+                        "<button type=\"button\" class=\"chip-x\" data-change=\"slot\" data-slot=\"{}\" data-value=\"\" title=\"{}\" aria-label=\"{1}\"{off}>{}</button>",
+                        slot.key(),
+                        esc(&remove),
+                        icons::icon("close")
+                    ));
+                }
+                out.push_str("</span>");
+            }
+            None => out.push_str(&format!("<span class=\"well-empty\">{}</span>", esc(if slot.wants_measure() { t.drop_measure } else { t.drop_field }))),
+        }
+        out.push_str("</div>");
+        if required && held.is_none() {
+            out.push_str(&format!("<p class=\"needs\">{}</p>", esc(&t.rb_needs.replace("{slot}", label))));
+        }
+    }
+    out.push_str("</div>");
+}
+
+/// The dataset's fields, by dimension and measure: each a chip to click or drag into a well. A field the visual
+/// shows already is marked.
+fn field_list(out: &mut String, v: &Visual, fields: &[QueryField], t: &Texts, off: &str) {
+    out.push_str(&format!("<h4>{}</h4><p class=\"hint\">{}</p><div class=\"field-list\">", esc(t.ds_fields), esc(t.fields_hint)));
+    let draggable = if off.is_empty() { "true" } else { "false" };
+    for (title, measures) in [(t.dims, false), (t.measures, true)] {
+        let group: Vec<&QueryField> = fields.iter().filter(|f| f.is_measure() == measures).collect();
+        if group.is_empty() {
+            continue;
+        }
+        let kind = if measures { "measure" } else { "dim" };
+        out.push_str(&format!("<div class=\"fl-group\"><h5>{}</h5>", esc(title)));
+        for f in group {
+            let used = Slot::ALL.iter().any(|s| s.get(v) == Some(f.name.as_str()));
+            out.push_str(&format!(
+                "<button type=\"button\" class=\"fchip {kind}{}\" draggable=\"{draggable}\" data-change=\"add\" data-value=\"{}\" data-field=\"{1}\" data-kind=\"{kind}\" title=\"{}.{}\"{off}>{}</button>",
+                if used { " used" } else { "" },
+                esc(&f.name),
+                esc(&f.table),
+                esc(&f.column),
+                esc(&f.label)
+            ));
+        }
+        out.push_str("</div>");
+    }
+    out.push_str("</div>");
+}
+
 /// What a change does: the patch, and what to tell the developer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Changed {
@@ -247,8 +336,14 @@ fn color_value(value: &str) -> Result<Option<Color>, String> {
     Color::parse(value).map(Some).ok_or_else(|| format!("{value} is not a color (#rrggbb)"))
 }
 
-/// Applies `what` = `value` (and `slot`, for a slot) to visual `visual`, or to the theme when no visual is given.
-pub fn change(doc: &Doc, visual: Option<&str>, what: &str, value: &str, slot: Option<&str>, t: &Texts) -> Result<Changed, String> {
+/// Applies `what` = `value` to visual `visual`, or to the theme when no visual is given. `slot` is the well a field
+/// goes to, or whose aggregation changes; `from` the well a dragged chip leaves (T53).
+///
+/// - `slot`: puts field `value` in well `slot` (`""` empties it).
+/// - `add`: puts field `value` in the first free well that takes it, else in the first that does.
+/// - `move`: puts field `value` in well `slot` and empties well `from`; a measure keeps its aggregation.
+/// - `agg`: how well `slot` adds its field up (`sum`, `avg`, `min`, `max`, `count`).
+pub fn change(doc: &Doc, visual: Option<&str>, what: &str, value: &str, slot: Option<&str>, from: Option<&str>, t: &Texts) -> Result<Changed, String> {
     if let Some(why) = &doc.read_only {
         return Err(why.clone());
     }
@@ -278,16 +373,57 @@ pub fn change(doc: &Doc, visual: Option<&str>, what: &str, value: &str, slot: Op
             rebind_to(&mut insight, &mut v, qid)?
         }
         "query" => rebind_to(&mut insight, &mut v, value.to_string())?,
-        "slot" => {
+        "slot" | "move" => {
             let slot = slot.and_then(slot_named).ok_or("\"slot\": one of dim, dim2, measure, measure2, measure3")?;
             let fields = fields_of(doc, &v.query)?;
             if value.is_empty() {
                 set_slot(&mut v, slot, None);
-            } else if slot_choices(&fields, slot).iter().any(|f| f.name == value) {
-                set_slot(&mut v, slot, Some(value.to_string()));
             } else {
-                return Err(format!("{value} is not a field {} can show from this query", slot_label(slot, t)));
+                let f = field_named(&fields, value)?;
+                if !takes(slot, f) {
+                    return Err(t.wants_measure.replace("{slot}", slot_label(slot, t)).replace("{field}", &f.label));
+                }
+                let carried = match from.and_then(slot_named) {
+                    Some(left) if what == "move" && left != slot => {
+                        let agg = v.agg.remove(left.key());
+                        set_slot(&mut v, left, None);
+                        agg
+                    }
+                    _ => None,
+                };
+                set_slot(&mut v, slot, Some(f.name.clone()));
+                v.agg.remove(slot.key());
+                if let Some(agg) = carried.filter(|_| slot.wants_measure()) {
+                    v.agg.insert(slot.key().to_string(), agg);
+                }
+                notes.push(t.rb_filled.replace("{slot}", slot_label(slot, t)).replace("{field}", &f.label));
             }
+            fields
+        }
+        "add" => {
+            let fields = fields_of(doc, &v.query)?;
+            let f = field_named(&fields, value)?;
+            let wells = slots_of(v.kind);
+            // A measure goes to a measure well first; a dimension to a dimension well. A free well first, else the
+            // first that takes it.
+            let order: Vec<Slot> = wells.iter().copied().filter(|s| s.wants_measure() == f.is_measure()).chain(wells.iter().copied().filter(|s| s.wants_measure() != f.is_measure())).filter(|s| takes(*s, f)).collect();
+            let Some(&slot) = order.iter().find(|s| s.get(&v).is_none()).or(order.first()) else {
+                let first = wells.first().map_or("", |s| slot_label(*s, t));
+                return Err(t.wants_measure.replace("{slot}", first).replace("{field}", &f.label));
+            };
+            set_slot(&mut v, slot, Some(f.name.clone()));
+            v.agg.remove(slot.key());
+            notes.push(t.rb_filled.replace("{slot}", slot_label(slot, t)).replace("{field}", &f.label));
+            fields
+        }
+        "agg" => {
+            let slot = slot.and_then(slot_named).filter(|s| s.wants_measure()).ok_or("\"slot\": one of measure, measure2, measure3")?;
+            let agg = agg_named(value).ok_or_else(|| format!("{value} is not an aggregation (sum, avg, min, max, count)"))?;
+            let fields = fields_of(doc, &v.query)?;
+            let name = slot.get(&v).ok_or_else(|| t.rb_needs.replace("{slot}", slot_label(slot, t)))?.to_string();
+            let label = fields.iter().find(|f| f.name == name).map_or(name.clone(), |f| f.label.clone());
+            set_aggregation(&mut v, slot, agg, &fields);
+            notes.push(t.agg_changed.replace("{slot}", slot_label(slot, t)).replace("{agg}", agg_label(agg, t)).replace("{field}", &label));
             fields
         }
         "title" => {
@@ -313,6 +449,7 @@ pub fn change(doc: &Doc, visual: Option<&str>, what: &str, value: &str, slot: Op
         }
         other => return Err(format!("the Format pane changes no {other}")),
     };
+    tidy_aggregations(&mut v, &fields);
     if v.title_auto {
         v.title = auto_title(&v, &fields, t);
     }
@@ -336,6 +473,13 @@ pub fn change(doc: &Doc, visual: Option<&str>, what: &str, value: &str, slot: Op
     patch.push(json!({"op": "replace", "path": at, "value": serde_json::to_value(&v).map_err(|e| e.to_string())?}));
     let message = if notes.is_empty() { t.f_changed.replacen("{}", &v.title, 1) } else { notes.join(" ") };
     Ok(Changed { patch: Value::Array(patch), message })
+}
+
+fn field_named<'f>(fields: &'f [QueryField], name: &str) -> Result<&'f QueryField, String> {
+    fields.iter().find(|f| f.name == name).ok_or_else(|| {
+        let names: Vec<&str> = fields.iter().map(|f| f.name.as_str()).collect();
+        format!("{name} is not a field of this dataset (fields: {})", names.join(", "))
+    })
 }
 
 fn change_theme(doc: &Doc, what: &str, value: &str, t: &Texts) -> Result<Changed, String> {

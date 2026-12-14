@@ -106,7 +106,12 @@ pub fn pane(doc: &Doc, t: &Texts) -> String {
 /// The title a visual's slots give it: *Revenue by month*, *Revenue*, *Month*.
 pub fn auto_title(v: &Visual, fields: &[QueryField], t: &Texts) -> String {
     let label = |slot: Slot| slot.get(v).and_then(|name| fields.iter().find(|f| f.name == name)).map(|f| f.label.clone());
-    match (label(Slot::Measure), label(Slot::Dim)) {
+    // A value the visual adds up its own way says how (T53): *Average of Revenue by Month*.
+    let value = label(Slot::Measure).map(|m| match v.agg.get(Slot::Measure.key()) {
+        Some(&agg) => t.title_agg.replace("{agg}", crate::format::agg_label(agg, t)).replace("{m}", &m),
+        None => m,
+    });
+    match (value, label(Slot::Dim)) {
         (Some(m), Some(d)) => t.title_by.replace("{m}", &m).replace("{d}", &d),
         (Some(m), None) => m,
         (None, Some(d)) => d,

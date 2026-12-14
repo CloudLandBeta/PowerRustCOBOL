@@ -265,6 +265,33 @@ select option { background: var(--panel-solid); color: var(--fg); }
 .fmt :disabled { opacity: .5; }
 .chip { font-size: 11.5px; padding: 2px 8px; border: 1px solid var(--line2); border-radius: 999px; color: var(--violet); }
 .chip.measure { border-color: rgba(76, 201, 240, .5); color: var(--accent); }
+
+/* T53 — the field wells and the dataset's fields */
+.fmt h4 { font-size: 11.5px; color: var(--muted); margin: 12px 0 6px; font-weight: 600; }
+.fmt h5 { flex-basis: 100%; font-size: 10.5px; color: var(--faint); margin: 6px 0 2px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+.fmt .hint { font-size: 11.5px; color: var(--faint); margin: 0 0 6px; }
+.wells { display: flex; flex-direction: column; gap: 6px; }
+.well { border: 1px dashed var(--line2); border-radius: 9px; padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; transition: border-color .12s, background .12s, opacity .12s; }
+.well.needs { border-color: var(--warn); }
+.well.over { border-style: solid; border-color: var(--accent); background: rgba(76, 201, 240, .08); }
+.well.refuse { opacity: .4; }
+.well-label { font-size: 11px; color: var(--muted); }
+.well-label .req { color: var(--warn); }
+.well-empty { font-size: 12px; color: var(--faint); font-style: italic; }
+.well .chip { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; max-width: 100%; padding: 3px 4px 3px 10px; background: var(--hi); cursor: grab; }
+.well .chip[draggable="false"] { cursor: default; }
+.well .chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fmt .well select.agg { width: auto; padding: 1px 4px; font-size: 11px; border-radius: 6px; }
+.chip-x { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
+.chip-x:hover { background: var(--line); color: var(--fg); }
+.chip-x svg { width: 12px; height: 12px; }
+.field-list { display: flex; flex-direction: column; gap: 4px; }
+.fl-group { display: flex; flex-wrap: wrap; gap: 5px; }
+.fchip { font: inherit; font-size: 11.5px; padding: 3px 10px; border: 1px solid var(--line2); border-radius: 999px; background: transparent; color: var(--violet); cursor: grab; }
+.fchip.measure { border-color: rgba(76, 201, 240, .5); color: var(--accent); }
+.fchip.used { background: var(--hi); }
+.fchip.used::before { content: "✓ "; }
+.fchip:hover:not(:disabled) { border-color: currentColor; }
 .query-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; font-size: 12px; color: var(--muted); }
 .query-head select { background: var(--hi); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; font-size: 12px; color: var(--fg); }
 /* The Dataset tab (T52): tables and their joins, fields, filters, the first rows. */

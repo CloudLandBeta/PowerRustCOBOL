@@ -259,9 +259,10 @@ impl FilterValues {
 }
 
 /// The dimensions and measures `visual` binds, each a field of its query, or why it cannot ask yet.
-fn bound<'f, F: Named>(visual: &Visual, fields: &'f [F]) -> Result<(Vec<&'f F>, Vec<&'f F>), PlanError> {
+/// Each measure comes with the slot that holds it, whose aggregation the visual may have chosen (T53).
+fn bound<'f, F: Named>(visual: &Visual, fields: &'f [F]) -> Result<(Vec<&'f F>, Vec<(Slot, &'f F)>), PlanError> {
     let mut dims: Vec<&F> = Vec::new();
-    let mut measures: Vec<&F> = Vec::new();
+    let mut measures: Vec<(Slot, &F)> = Vec::new();
     for slot in Slot::ALL {
         let Some(name) = slot.get(visual) else {
             if Slot::required(visual.kind).contains(&slot) {
@@ -276,7 +277,7 @@ fn bound<'f, F: Named>(visual: &Visual, fields: &'f [F]) -> Result<(Vec<&'f F>, 
         };
         match (slot.wants_measure(), f.kind()) {
             (false, _) => dims.push(f),
-            (true, FieldKind::Measure(_)) => measures.push(f),
+            (true, FieldKind::Measure(_)) => measures.push((slot, f)),
             (true, FieldKind::Dimension) => {
                 return plan_error(format!("{} is a dimension. Choose a measure for {}.", f.label(), slot.key()));
             }
@@ -298,8 +299,9 @@ pub fn plan(visual: &Visual, query: &sql::Query, fields: &[QueryField], filters:
     let (dims, measures) = bound(visual, fields)?;
 
     let mut items: Vec<SentItem> = dims.iter().map(|f| SentItem::Column { column: column(f), name: renamed(f) }).collect();
-    for f in &measures {
-        let FieldKind::Measure(agg) = f.kind else { unreachable!("measures hold measures") };
+    for (slot, f) in &measures {
+        let FieldKind::Measure(own) = f.kind else { unreachable!("measures hold measures") };
+        let agg = visual.agg.get(slot.key()).copied().unwrap_or(own);
         items.push(SentItem::Aggregate { agg: agg.into(), arg: Some(column(f)), name: f.name.clone() });
     }
 
@@ -327,7 +329,7 @@ pub fn plan(visual: &Visual, query: &sql::Query, fields: &[QueryField], filters:
         Sort::Natural => Vec::new(),
         Sort::Asc | Sort::Desc => {
             let key = match measures.first() {
-                Some(m) => ColumnRef { qualifier: None, name: m.name.clone() },
+                Some((_, m)) => ColumnRef { qualifier: None, name: m.name.clone() },
                 None => column(dims[0]),
             };
             vec![OrderKey { key, descending: visual.sort == Sort::Desc }]
