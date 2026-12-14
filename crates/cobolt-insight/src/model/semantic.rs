@@ -104,7 +104,8 @@ pub struct Measure {
     /// How a visual adds it up (§7.4: the visual adds `SUM` or `AVG` from the model).
     pub agg: Aggregation,
     pub format: ValueFormat,
-    /// Which way is good, for colors and arrows: up unless set.
+    /// Which way is good: up unless set (revenue), down for a measure such as cost. A KPI's change
+    /// against its reference is drawn in the good color when it moves this way.
     #[serde(default, skip_serializing_if = "Better::is_up")]
     pub better: Better,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -148,6 +149,7 @@ pub enum ValueFormat {
     Percent,
 }
 
+/// Which way a measure is good (the model editor's *Better when*).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Better {
@@ -157,8 +159,16 @@ pub enum Better {
 }
 
 impl Better {
-    fn is_up(&self) -> bool {
+    pub fn is_up(&self) -> bool {
         *self == Better::Up
+    }
+
+    /// Whether moving from a reference by `gap` (positive: above it) is good news.
+    pub fn is_good(self, gap: f64) -> bool {
+        match self {
+            Better::Up => gap >= 0.0,
+            Better::Down => gap <= 0.0,
+        }
     }
 }
 

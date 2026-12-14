@@ -309,3 +309,37 @@ fn the_skeleton_wears_the_theme() {
     assert_eq!((card["card"].as_str(), card["ink"].as_str()), (Some("#0d1117"), Some("#f6f8fa")), "a dark card gets the near-white ink");
     assert!(!s["html"].as_str().unwrap().contains("style="));
 }
+
+/// The KPI's change against its reference: the arrow says which way, the color whether that is good, by
+/// the Value's *Better when* in the model. Revenue is better up; set it down and the same numbers turn
+/// from bad news to good, the arrow staying where the value is.
+#[test]
+fn a_kpi_colors_its_change_by_which_way_the_measure_is_better() {
+    use cobolt_insight::model::semantic::Better;
+    let read = |rel: &str| std::fs::read_to_string(format!("{EXAMPLE}/{rel}")).unwrap();
+    let sources: Vec<DataSource> = ["LEDGER", "CUSTMAST", "TICKETS", "TARGETS"].iter().map(|n| DataSource::from_toml(&read(&format!("insights/datasources/{n}.cdsrc"))).unwrap()).collect();
+    let insight = Insight::from_json(&read("insights/sales-performance-2026/insight.cins")).unwrap();
+    let gap = |better: Better, rows: Value| -> (String, String) {
+        let mut model = SemanticModel::from_toml(&read("insights/models/sales.csem")).unwrap();
+        model.measures.iter_mut().find(|m| m.name == "revenue").unwrap().better = better;
+        let doc = PlayerDoc::freeze(&insight, &Catalog::new(&sources, Some(&model)).unwrap()).unwrap();
+        let json = doc.to_json();
+        let told: Vec<String> = serde_json::from_str::<Value>(&json).unwrap()["fields"].as_object().unwrap().values().flat_map(|f| f.as_array().unwrap().clone()).filter(|f| f.get("better").is_some()).map(|f| format!("{}={}", f["name"].as_str().unwrap(), f["better"].as_str().unwrap())).collect();
+        // The example's model has cost better down already; revenue is told only when it is set down.
+        assert!(told.iter().all(|t| t == "cost=down" || t == "revenue=down") && told.contains(&"cost=down".to_string()), "{told:?}");
+        assert_eq!(told.contains(&"revenue=down".to_string()), better == Better::Down, "the page is told only when it is down: {told:?}");
+        let drawn = Player::open(&json).unwrap().draw(&request("overview", "v-kpi-rev", &answer(&["revenue", "target"], rows), 280.0, 120.0)).unwrap();
+        let tspan = drawn.markup.split("<tspan fill=\"").nth(1).expect("a change against the reference");
+        let (fill, rest) = tspan.split_once('"').unwrap();
+        (rest.split('>').nth(1).unwrap().chars().take(1).collect(), fill.to_string())
+    };
+    let (below, above) = (json!([[72225, 73800]]), json!([[75000, 73800]]));
+    let (up_below, up_above) = (gap(Better::Up, below.clone()), gap(Better::Up, above.clone()));
+    let (down_below, down_above) = (gap(Better::Down, below), gap(Better::Down, above));
+    let (good, bad) = (up_above.1.clone(), up_below.1.clone());
+    assert_ne!(good, bad);
+    assert_eq!(up_below, ("▼".into(), bad.clone()), "revenue under target: bad news");
+    assert_eq!(up_above, ("▲".into(), good.clone()));
+    assert_eq!(down_below, ("▼".into(), good), "better down: under the reference is good news, the arrow still down");
+    assert_eq!(down_above, ("▲".into(), bad));
+}

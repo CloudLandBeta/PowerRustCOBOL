@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.186 — 2026-12-14
+
+**A KPI's change is colored by the measure's *Better when*: a cost under budget is good news (spec 117; operator, 2026-12-14).**
+- **The KPI card:** with a Reference, its arrow still says which way the Value is from it (▲ above, ▼ below), and its color now says whether that is good, by the Value's *Better when* in the semantic model. Revenue under target stays a red ▼; a measure set to *↓ Lower*, such as cost, under its reference is a green ▼. Until now the model kept the setting and nothing read it: every KPI was green above and red below.
+- **How it reaches the page:** `QueryField` and the page's `PageField` carry `better`, from the model's measure (up for anything else); the page document writes it only when it is *down*, so a document from before reads as it did. `Better::is_good(gap)`; the part's `Cx::better(field)`.
+- **Docs:** Developer's Guide §27.2 (*Better when*, with the KPI's arrow and color).
+- **Rebuilt:** `assets/web-player` (the insight part) and `assets/insight-studio` (both link `cobolt-insight`).
+- **Checked:** on the committed files alone: `cobolt-insight` (all pass); the insight part (all pass, the golden pictures unchanged; new `a_kpi_colors_its_change_by_which_way_the_measure_is_better`: the same numbers red ▼ for revenue better up and green ▼ for revenue better down, ▲ the other way round, and the page told `better` only when it is down); the player's freshness (6 passed); the Studio (24 passed); `cobolt-project-tools` lib (200 passed), `insight_tools`, `insight_studio`. Live in the built Studio with a running Backend, on a scratch copy of PowerInsights: *Revenue vs target* showed ▼ 32.6% in green (#4ade80) with revenue set to *↓ Lower*, and in red (#f87171) with the model as shipped.
+
+
 ## 2.1.185 — 2026-12-14
 
 **Semantic models open in a model editor in the Main Pane, not as TOML: dimensions, measures, joins, row policies and column policies, one row per entry, with tables and columns picked from the project's data sources (spec 117 T50).**

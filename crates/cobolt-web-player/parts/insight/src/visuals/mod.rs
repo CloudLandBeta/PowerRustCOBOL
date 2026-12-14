@@ -36,6 +36,7 @@ mod table;
 use std::fmt::Write as _;
 
 use cobolt_insight::fields::PageField;
+use cobolt_insight::model::semantic::Better;
 pub(crate) use cobolt_insight::contrast;
 use cobolt_insight::model::{Scheme, Theme, Visual, VisualKind};
 use cobolt_insight::player::Answered;
@@ -205,6 +206,11 @@ impl Cx<'_> {
     /// What people see for field `name`.
     pub fn label(&self, name: &str) -> String {
         self.fields.iter().find(|f| f.name == name).map_or_else(|| name.to_string(), |f| f.label.clone())
+    }
+
+    /// Which way field `name` is good (the model's *Better when*); up when the page does not say.
+    pub fn better(&self, name: &str) -> Better {
+        self.fields.iter().find(|f| f.name == name).map_or(Better::Up, |f| f.better)
     }
 
     /// The value `now` has reached in this frame, from `before` (`None`: from zero).

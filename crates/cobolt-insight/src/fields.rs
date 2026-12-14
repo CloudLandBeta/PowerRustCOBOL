@@ -19,6 +19,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use crate::model::semantic::Better;
 use crate::model::{Aggregation, Column, ColumnType, DataSource, Insight, LogicalTable, Query, SemanticModel, Visual, VisualKind};
 use crate::sql::{self, ColumnRef, Columns, SelectItem, TableRef};
 
@@ -86,6 +87,9 @@ pub struct QueryField {
     pub table: String,
     pub alias: String,
     pub column: String,
+    /// Which way the measure is good, from the model; up for anything else.
+    #[serde(default, skip_serializing_if = "Better::is_up")]
+    pub better: Better,
 }
 
 impl QueryField {
@@ -95,7 +99,7 @@ impl QueryField {
 
     /// The field as a page sees it.
     pub fn page_field(&self) -> PageField {
-        PageField { name: self.name.clone(), label: self.label.clone(), kind: self.kind, ty: self.ty }
+        PageField { name: self.name.clone(), label: self.label.clone(), kind: self.kind, ty: self.ty, better: self.better }
     }
 }
 
@@ -109,6 +113,10 @@ pub struct PageField {
     pub label: String,
     pub kind: FieldKind,
     pub ty: ColumnType,
+    /// Which way the measure is good, for a KPI's colors; written only when it is down, so a
+    /// document from before it reads as it did.
+    #[serde(default, skip_serializing_if = "Better::is_up")]
+    pub better: Better,
 }
 
 /// What the page and the Backend both know of a field: enough to bind a slot, name a chip and type
@@ -318,12 +326,13 @@ fn and_list<S: AsRef<str>>(items: &[S], word: &str) -> String {
 fn field(catalog: &Catalog, s: &Scoped, c: &Column, renamed: Option<&str>) -> QueryField {
     let table = s.table.name.as_str();
     let numeric = matches!(c.kind, ColumnType::Integer | ColumnType::Decimal);
-    let (name, label, kind) = match catalog.model.and_then(|m| model_field(m, table, &c.name)) {
+    let (name, label, kind, better) = match catalog.model.and_then(|m| model_field(m, table, &c.name)) {
         Some(found) => found,
         None => (
             c.name.clone(),
             c.name.clone(),
             if numeric { FieldKind::Measure(Aggregation::Sum) } else { FieldKind::Dimension },
+            Better::Up,
         ),
     };
     QueryField {
@@ -334,28 +343,29 @@ fn field(catalog: &Catalog, s: &Scoped, c: &Column, renamed: Option<&str>) -> Qu
         table: table.to_string(),
         alias: s.alias.clone(),
         column: c.name.clone(),
+        better,
     }
 }
 
 /// The model's field for a column: the one declared on that table and column, else one of the
 /// same name on another table (a conformed dimension such as `month`).
-fn model_field(m: &SemanticModel, table: &str, column: &str) -> Option<(String, String, FieldKind)> {
+fn model_field(m: &SemanticModel, table: &str, column: &str) -> Option<(String, String, FieldKind, Better)> {
     let on = |t: &str, col: &Option<String>, name: &str| {
         t.eq_ignore_ascii_case(table) && col.as_deref().unwrap_or(name).eq_ignore_ascii_case(column)
     };
     if let Some(d) = m.dimensions.iter().find(|d| on(&d.table, &d.column, &d.name)) {
-        return Some((d.name.clone(), d.label.clone(), FieldKind::Dimension));
+        return Some((d.name.clone(), d.label.clone(), FieldKind::Dimension, Better::Up));
     }
     if let Some(x) = m.measures.iter().find(|x| on(&x.table, &x.column, &x.name)) {
-        return Some((x.name.clone(), x.label.clone(), FieldKind::Measure(x.agg)));
+        return Some((x.name.clone(), x.label.clone(), FieldKind::Measure(x.agg), x.better));
     }
     if let Some(d) = m.dimensions.iter().find(|d| d.name.eq_ignore_ascii_case(column)) {
-        return Some((d.name.clone(), d.label.clone(), FieldKind::Dimension));
+        return Some((d.name.clone(), d.label.clone(), FieldKind::Dimension, Better::Up));
     }
     m.measures
         .iter()
         .find(|x| x.name.eq_ignore_ascii_case(column))
-        .map(|x| (x.name.clone(), x.label.clone(), FieldKind::Measure(x.agg)))
+        .map(|x| (x.name.clone(), x.label.clone(), FieldKind::Measure(x.agg), x.better))
 }
 
 // ── The default query and the first available source (R16) ─────────────────────────────────

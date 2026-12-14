@@ -5,7 +5,9 @@
 // See the LICENSE file in the project root for full license information.
 
 //! The KPI card: the Value in full, large, and with a Reference its gap to it ("vs Target 70,000 ·
-//! ▲ 3.2%"), in the good color above it and the bad one below. It counts up on enter.
+//! ▲ 3.2%"). The arrow says which way the Value is from the Reference; the color says whether that
+//! is good, by the Value's *Better when* in the model: above is good for revenue, below for cost.
+//! It counts up on enter.
 
 use cobolt_insight::player::Answered;
 
@@ -38,7 +40,8 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
         let line = match (value, target) {
             (Some(x), Some(t)) if t != 0.0 => {
                 let gap = (x - t) / t.abs() * 100.0;
-                let (arrow, color) = if gap >= 0.0 { ("▲", p.good) } else { ("▼", p.bad) };
+                let arrow = if gap >= 0.0 { "▲" } else { "▼" };
+                let color = if cx.better(measure).is_good(gap) { p.good } else { p.bad };
                 Some((format!("vs {name} {} · ", full(t)), format!("{arrow} {}%", full((gap.abs() * 10.0).round() / 10.0)), color))
             }
             (_, Some(t)) => Some((format!("vs {name} {}", full(t)), String::new(), p.muted)),

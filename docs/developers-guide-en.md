@@ -21524,7 +21524,10 @@ of the file is a section with one row per entry:
 | **Column policies** | The fields, the groups that may not see them, and whether they are hidden or masked (kept, with blank values). |
 
 Each column's header says what the column means when the pointer rests on it. *Better when*, for
-example, says which way is good news for the measure: higher for revenue, lower for cost.
+example, says which way is good news for the measure: higher for revenue, lower for cost. A KPI
+card with a Reference follows it: its arrow says which way the value is from the reference (▲
+above, ▼ below), and its color says whether that is good. Revenue under target is a red ▼; cost
+under budget is a green ▼.
 
 - Tables and columns are picked from the project's data sources, so a field names a column that
   exists. A column left at *(same as name)* is the field's own name. A table or column the sources
