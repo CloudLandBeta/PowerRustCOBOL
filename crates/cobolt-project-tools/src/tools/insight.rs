@@ -13,7 +13,7 @@
 //! with the same words: a version is never changed (R8), an Archived or Removed insight is read-only,
 //! a file the IDE holds unsaved is not written over.
 //!
-//! `insight_publish` and `insight_restore` change what is served; their descriptions say the agent needs
+//! `insight_publish`, `insight_restore` and `insight_promote` change what is served; their descriptions say the agent needs
 //! the developer's explicit go-ahead in the conversation first, as the plugin's rule does.
 //!
 //! An insight is named by its id (its folder under `insights/`) or its display name; a data source by
@@ -35,7 +35,7 @@ use crate::insight_source::{self as src, Choice, Found, Origin, Pick, Preview};
 use crate::root::ProjectRoot;
 
 /// The tools, in the order the spec lists them.
-pub const NAMES: [&str; 13] = [
+pub const NAMES: [&str; 14] = [
     "insight_create",
     "insight_describe",
     "insight_apply_patch",
@@ -44,6 +44,7 @@ pub const NAMES: [&str; 13] = [
     "insight_versions",
     "insight_publish",
     "insight_restore",
+    "insight_promote",
     "datasource_add",
     "datasource_test",
     "datasource_sample",
@@ -53,7 +54,7 @@ pub const NAMES: [&str; 13] = [
 
 /// The tools that write: they take the server's write lock.
 pub fn writes(name: &str) -> bool {
-    matches!(name, "insight_create" | "insight_apply_patch" | "insight_publish" | "insight_restore" | "datasource_add" | "model_apply_patch")
+    matches!(name, "insight_create" | "insight_apply_patch" | "insight_publish" | "insight_restore" | "insight_promote" | "datasource_add" | "model_apply_patch")
 }
 
 pub fn is_insight_tool(name: &str) -> bool {
@@ -181,6 +182,19 @@ pub fn tools() -> Vec<Tool> {
                 "reason": s("Optional: why, for the insight's history."),
             }),
             &["name", "version"],
+        ),
+        tool(
+            "insight_promote",
+            "Promote a version to the next target: the version Development serves goes to Test, the version Test serves \
+             goes to Production (verified against its hashes first). The draft is not changed. ONLY with the developer's \
+             explicit go-ahead in this conversation for this insight, version and target. Changes the project.",
+            json!({
+                "name": s(INSIGHT),
+                "target": { "type": "string", "enum": ["test", "production"], "description": "Where the version goes: test (from development) or production (from test)." },
+                "version": { "type": "integer", "description": "The version to promote: the one the target before serves." },
+                "reason": s("Optional: why, for the insight's history."),
+            }),
+            &["name", "target", "version"],
         ),
         tool(
             "datasource_add",
@@ -378,6 +392,13 @@ pub fn run<H: ProjectHost>(host: &mut H, root: &ProjectRoot, name: &str, args: &
             let number = args.get("version").and_then(Value::as_u64).ok_or("insight_restore needs a 'version', a number")? as u32;
             let reason = opt_str(args, "reason").unwrap_or_else(|| "Restored by a coding agent, with the developer's go-ahead".to_string());
             insight::restore(root, &id, &actor, number, Some(&reason)).map(|o| o.to_json()).map_err(err)
+        }
+        "insight_promote" => {
+            let id = insight_id(root, &need_str(args, "name", name)?)?;
+            let target = need_str(args, "target", name)?;
+            let number = args.get("version").and_then(Value::as_u64).ok_or("insight_promote needs a 'version', a number")? as u32;
+            let reason = opt_str(args, "reason").unwrap_or_else(|| "Promoted by a coding agent, with the developer's go-ahead".to_string());
+            insight::promote(root, &id, &actor, target.trim(), number, Some(&reason)).map(|o| o.to_json()).map_err(err)
         }
         "datasource_add" => datasource_add(host, root, args),
         "datasource_test" => {

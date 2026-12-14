@@ -1,6 +1,21 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.193 — 2026-12-14
+
+**Promote: an insight's version moves Development → Test → Production (spec 117 M8, T57; decision D5).**
+- **Model** (`cobolt_insight::state`): the targets `TEST` and `PRODUCTION` beside `DEVELOPMENT`, `TARGETS` in promotion order, `promoted_from`. `StateFile::promote(actor, target, version, reason)` puts on Test the version Development serves, and on Production the version Test serves. The state and the draft do not change. It refuses with a rule: an insight with nothing published (`PROMOTE_FROM`), a target other than Test or Production (`PROMOTE_TARGET`), a version the target before does not serve (`PROMOTE_NOT_LIVE`, so Test cannot be skipped), and a version the target already serves (`PROMOTE_SAME`). Removed stays `REMOVED_HIDDEN`. Archive still clears every target. `restore_live` refuses a name that is not a target (`NO_TARGET`).
+- **History:** each entry gains an optional `target`, set by Promote and Restore. A `state.toml` written before keeps its hash, since the field is left out when unset and `STATE_FORMAT` stays 1. The tree's *last live* counts only what Development served.
+- **Project tools:** `insight::promote` refuses first, then checks the version's files against their hashes (A8), then writes the record. The new agent tool `insight_promote` (68 project tools) needs the developer's explicit go-ahead, like `insight_publish` and `insight_restore`, and the plugin's rule names it.
+- **IDE:** the insight menu gains **Promote…** after Restore to Production. It is enabled while either step would move a pointer; otherwise it shows the rule. The dialog shows what each target serves, takes a reason, and offers *Promote vN to Test* and *Promote vN to Production*. A step is offered only when the version's files verify and the target serves another version. Version History marks each version with the targets that serve it, and the status line names them. The texts are in six languages (French says *Recette* for Test).
+- **Not yet:** at run time `@Live` is still Development's version. The Test and Production pointers wait for deployment (T59). `[insights] publish_requires_role` is not checked: the IDE has no signed-in role, and the record names who promoted.
+- **Tests:**
+  - `cobolt-insight` `state`: the transition table, now 22 allowed and 44 refused, plus `state_a_version_is_promoted_one_target_at_a_time` (every refusal, the chain, the history's target, the TOML round trip, the hash of a pre-M8 file).
+  - `cobolt-project-tools` `insight_tools` (the agent tool, end to end) and `tools`.
+  - `cobolt-ide` `insight_versions` (the menu per state, the rule texts, the dialog's buttons) and the six-language test.
+- **Docs:** Developer's Guide §27.4 (Promote) and §27.6 (`insight_promote`).
+
+
 ## 2.1.192 — 2026-12-14
 
 **A built Backend serves published insight versions only, never the draft (spec 117 §8.3; plan §10 C3, the first part of T58).**

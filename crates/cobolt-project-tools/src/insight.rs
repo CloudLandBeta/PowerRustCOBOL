@@ -580,6 +580,19 @@ pub fn restore(root: &ProjectRoot, id: &str, actor: &Actor, number: u32, reason:
     transition(root, id, actor, "restore", |s| s.restore_live(actor, DEVELOPMENT, number, reason))
 }
 
+/// Promote (vN) to `target` (M8, T57): the version live on the target before it goes live on `target` too, Development
+/// to Test, Test to Production. The draft and the state are unchanged; the state machine's refusal comes first, then
+/// the version is verified (A8), then the record is written.
+///
+/// `[insights] publish_requires_role` is not checked here: the IDE has no signed-in role. A deployed target checks it
+/// when the operator moves its pointer (T64); the record names who promoted, either way.
+pub fn promote(root: &ProjectRoot, id: &str, actor: &Actor, target: &str, number: u32, reason: Option<&str>) -> Result<Outcome, InsightError> {
+    let state = state_or_created(root, id, actor)?;
+    state.promote(actor, target, number, reason)?;
+    verified(root, id, number)?;
+    transition(root, id, actor, "promote", |s| s.promote(actor, target, number, reason))
+}
+
 /// Archive: nothing is served; the draft becomes read-only.
 pub fn archive(root: &ProjectRoot, id: &str, actor: &Actor, reason: Option<&str>) -> Result<Outcome, InsightError> {
     transition(root, id, actor, "archive", |s| s.archive(actor, reason))
@@ -769,7 +782,8 @@ fn insight_row(project_dir: &Path, rel: &str) -> InsightRow {
         .history
         .iter()
         .rev()
-        .find(|e| matches!(e.action, cobolt_insight::state::Action::Publish | cobolt_insight::state::Action::RestoreLive | cobolt_insight::state::Action::Reactivate))
+        // What Development served last: a Restore to Production on another target (M8) does not count.
+        .find(|e| matches!(e.action, cobolt_insight::state::Action::Publish | cobolt_insight::state::Action::RestoreLive | cobolt_insight::state::Action::Reactivate) && e.target.as_deref().is_none_or(|t| t == DEVELOPMENT))
         .and_then(|e| e.version);
     if let Some(live) = row.live {
         let hash = format!("sha256:{}", version::sha256_hex(&bytes));

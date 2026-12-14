@@ -97,7 +97,7 @@ fn the_tool_list_has_the_phase_1_insight_tools_with_their_schemas() {
         assert!(d.len() > 80, "{name} says what it does: {d}");
         assert!(t.input_schema["properties"]["project"].is_object(), "{name} takes the project, as every project tool");
     }
-    for name in ["insight_publish", "insight_restore"] {
+    for name in ["insight_publish", "insight_restore", "insight_promote"] {
         let d = listed.iter().find(|t| t.name == name).unwrap().description.clone().unwrap();
         assert!(d.contains("explicit go-ahead"), "{name} states the go-ahead rule: {d}");
     }
@@ -199,6 +199,17 @@ fn create_publish_list_and_restore_under_the_lifecycle_rules() {
     let r = ok(&mut t, "insight_restore", json!({"name": ID, "version": 1, "reason": "the board asked"}));
     assert_eq!((r["live"]["development"].as_u64(), r["version"].as_u64()), (Some(1), Some(1)), "{r}");
     refused(&mut t, "insight_restore", json!({"name": ID, "version": 9}), "never published");
+
+    // Promote (M8, T57): what Development serves goes to Test, what Test serves to Production, one step at a time.
+    refused(&mut t, "insight_promote", json!({"name": ID, "target": "production", "version": 1}), "promoted from the target before it");
+    refused(&mut t, "insight_promote", json!({"name": ID, "target": "test", "version": 2}), "promoted from the target before it");
+    refused(&mut t, "insight_promote", json!({"name": ID, "target": "staging", "version": 1}), "Test or to Production");
+    let p = ok(&mut t, "insight_promote", json!({"name": ID, "target": "test", "version": 1}));
+    assert_eq!((p["live"]["development"].as_u64(), p["live"]["test"].as_u64()), (Some(1), Some(1)), "{p}");
+    let p = ok(&mut t, "insight_promote", json!({"name": ID, "target": "production", "version": 1, "reason": "go live"}));
+    assert_eq!(p["live"]["production"].as_u64(), Some(1), "{p}");
+    let v = ok(&mut t, "insight_versions", json!({"name": ID}));
+    assert_eq!((v["live"]["development"].as_u64(), v["live"]["test"].as_u64(), v["live"]["production"].as_u64()), (Some(1), Some(1), Some(1)), "{v}");
     clean(&dir);
 }
 

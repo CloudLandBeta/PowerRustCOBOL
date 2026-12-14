@@ -501,8 +501,8 @@ pub const APPLICATION_RULES: [(&str, &str); 16] = [
          data sources (`insights/datasources/*.cdsrc`). Work on them only with the insight tools — `insight_describe`, \
          `insight_apply_patch` (the draft only), `datasource_add`, `model_apply_patch` — never by writing those files, a \
          `state.toml` or a version folder. An insight change is done only when `insight_validate` is clean and you have \
-         looked at `insight_render` for each form factor that changed. `insight_publish` and `insight_restore` change \
-         what is served: call them only with the developer's explicit go-ahead in the conversation for that insight. \
+         looked at `insight_render` for each form factor that changed. `insight_publish`, `insight_restore` and \
+         `insight_promote` change what is served: call them only with the developer's explicit go-ahead in the conversation for that insight. \
          The programs under `backend/generated/insights/` are generated: never edit them; change the data source or \
          the model, and they are regenerated.",
     ),

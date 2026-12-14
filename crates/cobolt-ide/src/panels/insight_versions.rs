@@ -11,12 +11,14 @@
 //!   transition is allowed, and a disabled one says the rule that refuses it, in the IDE's
 //!   language.
 //! - [`InsightDialog`] is the dialog a command opens: Publish…, Version History…, Restore to
-//!   Production…, Reactivate…, the confirmations of Discard Draft Changes, Copy to Draft and
+//!   Production…, Promote… (M8, T57), Reactivate…, the confirmations of Discard Draft Changes, Copy to Draft and
 //!   Delete Permanently…, Rename… and Duplicate…. It never acts itself: [`InsightDialog::show`]
 //!   answers a [`Request`] that the app carries out with `cobolt_project_tools::insight` (T26),
 //!   the one place an action changes `state.toml` or a version.
 
-use cobolt_insight::state::{rules, Actor, Refusal, State, StateFile, DEVELOPMENT};
+use std::collections::BTreeMap;
+
+use cobolt_insight::state::{rules, Actor, Refusal, State, StateFile, DEVELOPMENT, PRODUCTION, TARGETS, TEST};
 use cobolt_project_tools::insight::{InsightRow, Outcome, Validation, VersionLine};
 
 use crate::i18n::Tr;
@@ -30,6 +32,8 @@ pub enum InsightAction {
     Discard,
     VersionHistory,
     RestoreLive,
+    /// M8 (T57): the version Development serves goes to Test, the one Test serves to Production.
+    Promote,
     Archive,
     Reactivate,
     Reopen,
@@ -41,12 +45,13 @@ pub enum InsightAction {
 }
 
 impl InsightAction {
-    pub const MENU: [InsightAction; 13] = [
+    pub const MENU: [InsightAction; 14] = [
         InsightAction::OpenInStudio,
         InsightAction::Publish,
         InsightAction::Discard,
         InsightAction::VersionHistory,
         InsightAction::RestoreLive,
+        InsightAction::Promote,
         InsightAction::Archive,
         InsightAction::Reactivate,
         InsightAction::Reopen,
@@ -64,6 +69,7 @@ impl InsightAction {
             InsightAction::Discard => tr.ins_cmd_discard,
             InsightAction::VersionHistory => tr.ins_cmd_history,
             InsightAction::RestoreLive => tr.ins_cmd_restore_live,
+            InsightAction::Promote => tr.ins_cmd_promote,
             InsightAction::Archive => tr.ins_cmd_archive,
             InsightAction::Reactivate => tr.ins_cmd_reactivate,
             InsightAction::Reopen => tr.ins_cmd_reopen,
@@ -116,7 +122,21 @@ pub fn rule_text(tr: &Tr, rule: &str) -> &'static str {
         r if r == rules::DELETE_FROM => tr.ins_rule_delete_from,
         r if r == rules::DELETE_OWNER => tr.ins_rule_delete_owner,
         r if r == rules::REMOVED_HIDDEN => tr.ins_rule_removed_hidden,
+        r if r == rules::PROMOTE_FROM => tr.ins_rule_promote_from,
+        r if r == rules::PROMOTE_TARGET => tr.ins_rule_promote_target,
+        r if r == rules::PROMOTE_NOT_LIVE => tr.ins_rule_promote_not_live,
+        r if r == rules::PROMOTE_SAME => tr.ins_rule_promote_same,
+        r if r == rules::NO_TARGET => tr.ins_rule_no_target,
         _ => tr.ins_unreadable,
+    }
+}
+
+/// A target's name in the IDE's language: Development, Test, Production.
+pub fn target_text(tr: &Tr, target: &str) -> &'static str {
+    match target {
+        TEST => tr.ins_target_test,
+        PRODUCTION => tr.ins_target_production,
+        _ => tr.ins_target_development,
     }
 }
 
@@ -157,6 +177,18 @@ pub fn menu(row: &InsightRow, me: &str, now: &str, retention_days: u32) -> Vec<M
                     InsightAction::Discard => rule(seen.discard(&actor)),
                     InsightAction::VersionHistory => versions(None),
                     InsightAction::RestoreLive => versions(rule(record.restore_live(&actor, DEVELOPMENT, last, None))),
+                    // Enabled when either step would move a pointer; otherwise the first step's refusal says why.
+                    InsightAction::Promote => versions({
+                        let mut steps = [(TEST, DEVELOPMENT), (PRODUCTION, TEST)]
+                            .map(|(to, from)| record.promote(&actor, to, record.live.get(from).copied().unwrap_or(0), None))
+                            .into_iter();
+                        let first = steps.next().expect("two steps");
+                        if first.is_ok() || steps.any(|r| r.is_ok()) {
+                            None
+                        } else {
+                            rule(first)
+                        }
+                    }),
                     InsightAction::Archive => rule(record.archive(&actor, None)),
                     InsightAction::Reactivate => versions(rule(record.reactivate(&actor, last.max(1), None))),
                     InsightAction::Reopen => rule(record.reopen(&actor)),
@@ -181,6 +213,8 @@ pub fn menu(row: &InsightRow, me: &str, now: &str, retention_days: u32) -> Vec<M
 pub enum Request {
     Publish { label: String, notes: String, reason: String },
     RestoreLive(u32),
+    /// Promote (vN) to Test or Production (M8, T57).
+    Promote { target: String, version: u32, reason: String },
     Reactivate(u32),
     CopyToDraft(u32),
     /// Open version N's definition read-only.
@@ -200,8 +234,11 @@ pub enum Request {
 pub enum Kind {
     /// Validation first; the outcome with each step's time once published.
     Publish { validation: Validation, label: String, notes: String, reason: String, outcome: Option<Result<Box<Outcome>, String>> },
-    /// Every version, newest first: Open, Restore to Production and Copy to Draft.
-    History { versions: Vec<VersionLine>, live: Option<u32>, state: State, confirm_copy: Option<u32> },
+    /// Every version, newest first: Open, Restore to Production and Copy to Draft. `live` is each
+    /// target's live pointer.
+    History { versions: Vec<VersionLine>, live: BTreeMap<String, u32>, state: State, confirm_copy: Option<u32> },
+    /// Promote (M8, T57): what each target serves, and the two steps.
+    Promote { live: BTreeMap<String, u32>, versions: Vec<VersionLine>, reason: String },
     /// Restore to Production or Reactivate: one version to choose.
     Choose { reactivate: bool, versions: Vec<VersionLine>, choice: u32 },
     /// Discard Draft Changes: the draft goes back to the live version.
@@ -236,6 +273,7 @@ impl InsightDialog {
         let what = match &self.kind {
             Kind::Publish { .. } => tr.ins_cmd_publish,
             Kind::History { .. } => tr.ins_cmd_history,
+            Kind::Promote { .. } => tr.ins_cmd_promote,
             Kind::Choose { reactivate: false, .. } => tr.ins_cmd_restore_live,
             Kind::Choose { reactivate: true, .. } => tr.ins_cmd_reactivate,
             Kind::ConfirmDiscard { .. } => tr.ins_cmd_discard,
@@ -342,16 +380,17 @@ impl InsightDialog {
                 } else {
                     let can_restore = matches!(state, State::Published | State::Edited);
                     let can_copy = !matches!(state, State::Archived | State::Removed);
+                    let development = live.get(DEVELOPMENT).copied();
                     egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
                         egui::Grid::new("ins_history").num_columns(4).striped(true).spacing([12.0, 6.0]).show(ui, |ui| {
                             for v in versions.iter() {
-                                version_cells(ui, tr, v, *live);
+                                version_cells(ui, tr, v, live);
                                 ui.horizontal(|ui| {
                                     let sound = v.verified.is_ok();
                                     if ui.add_enabled(sound, egui::Button::new(tr.ins_btn_open).small()).clicked() {
                                         asked = Some(Request::OpenVersion(v.number));
                                     }
-                                    let restore = ui.add_enabled(sound && can_restore && *live != Some(v.number), egui::Button::new(tr.ins_btn_restore_live).small());
+                                    let restore = ui.add_enabled(sound && can_restore && development != Some(v.number), egui::Button::new(tr.ins_btn_restore_live).small());
                                     if restore.clicked() {
                                         asked = Some(Request::RestoreLive(v.number));
                                     }
@@ -368,6 +407,45 @@ impl InsightDialog {
                         asked = Some(Request::Close);
                     }
                 }
+            }
+            Kind::Promote { live, versions, reason } => {
+                ui.label(egui::RichText::new(tr.ins_promote_intro).color(dim).small());
+                ui.add_space(6.0);
+                egui::Grid::new("ins_promote").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+                    for t in TARGETS {
+                        ui.label(egui::RichText::new(target_text(tr, t)).strong());
+                        match live.get(t).and_then(|n| versions.iter().find(|v| v.number == *n)) {
+                            Some(v) => ui.label(version_line(tr, v)),
+                            None => ui.label(live.get(t).map_or("—".to_string(), |n| format!("v{n}"))),
+                        };
+                        ui.end_row();
+                    }
+                    ui.label(tr.ins_reason);
+                    ui.add(egui::TextEdit::singleline(reason).desired_width(f32::INFINITY));
+                    ui.end_row();
+                });
+                ui.add_space(8.0);
+                // A step moves the version the target before serves, when its files are sound and the
+                // target serves another.
+                let step = |to: &str, from: &str| -> Option<u32> {
+                    let n = *live.get(from)?;
+                    let sound = versions.iter().any(|v| v.number == n && v.verified.is_ok());
+                    (sound && live.get(to) != Some(&n)).then_some(n)
+                };
+                ui.horizontal(|ui| {
+                    for (to, from, text) in [(TEST, DEVELOPMENT, tr.ins_btn_promote_test), (PRODUCTION, TEST, tr.ins_btn_promote_production)] {
+                        let n = step(to, from);
+                        let shown = live.get(from).map_or("—".to_string(), |n| n.to_string());
+                        if btn(ui, n.is_some(), &text.replacen("{}", &shown, 1)).clicked() {
+                            if let Some(n) = n {
+                                asked = Some(Request::Promote { target: to.to_string(), version: n, reason: reason.trim().to_string() });
+                            }
+                        }
+                    }
+                    if btn(ui, true, tr.ins_btn_cancel).clicked() {
+                        asked = Some(Request::Close);
+                    }
+                });
             }
             Kind::Choose { reactivate, versions, choice } => {
                 ui.label(if *reactivate { tr.ins_choose_reactivate } else { tr.ins_choose_restore });
@@ -514,11 +592,17 @@ fn version_line(tr: &Tr, v: &VersionLine) -> String {
     }
 }
 
-fn version_cells(ui: &mut egui::Ui, tr: &Tr, v: &VersionLine, live: Option<u32>) {
+fn version_cells(ui: &mut egui::Ui, tr: &Tr, v: &VersionLine, live: &BTreeMap<String, u32>) {
     let warn = crate::theme::active().warn;
     let mut head = format!("v{}", v.number);
-    if live == Some(v.number) {
+    // `· live` where Development serves it, then each other target that serves it (M8).
+    if live.get(DEVELOPMENT) == Some(&v.number) {
         head.push_str(&format!(" · {}", tr.ins_live_mark));
+    }
+    for t in [TEST, PRODUCTION] {
+        if live.get(t) == Some(&v.number) {
+            head.push_str(&format!(" · {}", target_text(tr, t)));
+        }
     }
     ui.label(egui::RichText::new(head).strong());
     match &v.info {
@@ -574,9 +658,9 @@ mod tests {
             ("no record yet", row(None, false), vec![OpenInStudio, Publish, Remove, Duplicate, Rename]),
             ("Created", row(Some(created.clone()), false), vec![OpenInStudio, Publish, Remove, Duplicate, Rename]),
             ("Edited, never published", row(Some(edited_never), false), vec![OpenInStudio, Publish, Archive, Remove, Duplicate, Rename]),
-            ("Published", row(Some(published.clone()), false), vec![OpenInStudio, VersionHistory, RestoreLive, Archive, Duplicate, Rename]),
-            ("Published, changed in an editor", row(Some(published), true), vec![OpenInStudio, Publish, Discard, VersionHistory, RestoreLive, Archive, Duplicate, Rename]),
-            ("Edited · live", row(Some(edited_live), false), vec![OpenInStudio, Publish, Discard, VersionHistory, RestoreLive, Archive, Duplicate, Rename]),
+            ("Published", row(Some(published.clone()), false), vec![OpenInStudio, VersionHistory, RestoreLive, Promote, Archive, Duplicate, Rename]),
+            ("Published, changed in an editor", row(Some(published.clone()), true), vec![OpenInStudio, Publish, Discard, VersionHistory, RestoreLive, Promote, Archive, Duplicate, Rename]),
+            ("Edited · live", row(Some(edited_live), false), vec![OpenInStudio, Publish, Discard, VersionHistory, RestoreLive, Promote, Archive, Duplicate, Rename]),
             ("Archived", row(Some(archived), false), vec![OpenInStudio, VersionHistory, Reactivate, Reopen, Remove, Duplicate]),
             // §9.3: Restore to Production is open to any Edited insight, a reopened one too.
             ("Edited, reopened", row(Some(reopened), false), vec![OpenInStudio, Publish, VersionHistory, RestoreLive, Archive, Remove, Duplicate, Rename]),
@@ -585,6 +669,12 @@ mod tests {
         for (name, r, want) in cases {
             assert_eq!(enabled(&r, ME), want, "{name}");
         }
+        // M8: Promote stays enabled while a step remains, and says why once every target serves its version.
+        let tested = published.promote(&a, TEST, 1, None).unwrap();
+        assert!(enabled(&row(Some(tested.clone()), false), ME).contains(&Promote), "v1 can still go to Production");
+        let everywhere = tested.promote(&a, PRODUCTION, 1, None).unwrap();
+        let item = menu(&row(Some(everywhere), false), ME, NOW, 90).into_iter().find(|i| i.action == Promote).unwrap();
+        assert_eq!(item.why, Some(Why::Rule(rules::PROMOTE_SAME)));
         // Only the owner may delete permanently.
         assert_eq!(enabled(&row(Some(removed), false), "bob"), vec![VersionHistory, Restore], "another person");
     }
@@ -633,6 +723,11 @@ mod tests {
             rules::DELETE_OWNER,
             rules::REMOVED_HIDDEN,
             rules::UNKNOWN_VERSION,
+            rules::PROMOTE_FROM,
+            rules::PROMOTE_TARGET,
+            rules::PROMOTE_NOT_LIVE,
+            rules::PROMOTE_SAME,
+            rules::NO_TARGET,
         ] {
             assert_ne!(rule_text(&tr, r), tr.ins_unreadable, "{r}");
         }
@@ -679,6 +774,18 @@ mod tests {
         assert_eq!(run(&mut d, tr.ins_cmd_duplicate.trim_end_matches('…')), None, "a bad id keeps Duplicate disabled");
         let mut d = InsightDialog::new("x", "X", Kind::Duplicate { id: "x-copy".into(), name: "Copy".into() });
         assert_eq!(run(&mut d, tr.ins_cmd_duplicate.trim_end_matches('…')), Some(Request::Duplicate { id: "x-copy".into(), name: "Copy".into() }));
+        // Promote (M8): each step moves the version the target before serves.
+        let line = |number| VersionLine { number, info: None, verified: Ok(()) };
+        let live: BTreeMap<String, u32> = [(DEVELOPMENT.to_string(), 2), (TEST.to_string(), 1)].into();
+        let promote = |live: &BTreeMap<String, u32>| InsightDialog::new("x", "X", Kind::Promote { live: live.clone(), versions: vec![line(2), line(1)], reason: String::new() });
+        assert_eq!(run(&mut promote(&live), "Promote v2 to Test"), Some(Request::Promote { target: TEST.into(), version: 2, reason: String::new() }));
+        assert_eq!(run(&mut promote(&live), "Promote v1 to Production"), Some(Request::Promote { target: PRODUCTION.into(), version: 1, reason: String::new() }));
+        let mut done = live.clone();
+        done.insert(PRODUCTION.to_string(), 1);
+        done.insert(TEST.to_string(), 2);
+        assert_eq!(run(&mut promote(&done), "Promote v2 to Production"), Some(Request::Promote { target: PRODUCTION.into(), version: 2, reason: String::new() }));
+        done.insert(PRODUCTION.to_string(), 2);
+        assert_eq!(run(&mut promote(&done), "Promote v2 to Test"), None, "Test already serves v2");
         let mut d = InsightDialog::new("x", "X", Kind::ConfirmDiscard { live: 2 });
         assert_eq!(run(&mut d, tr.ins_btn_cancel), Some(Request::Close));
         assert!(d.title(&tr).ends_with("— X"));

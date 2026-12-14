@@ -21717,8 +21717,8 @@ stateDiagram-v2
 | **Archived** | Withdrawn: no version is served and the draft is read-only. |
 | **Removed** | Deleted, restorable for `removed_retention_days`. **Restore** puts it back in the state it was removed from. |
 
-The right-click menu of an insight row has twelve commands: **Publish…**, **Discard Draft
-Changes**, **Version History…**, **Restore to Production…**, **Archive**, **Reactivate…**,
+The right-click menu of an insight row has thirteen commands: **Publish…**, **Discard Draft
+Changes**, **Version History…**, **Restore to Production…**, **Promote…**, **Archive**, **Reactivate…**,
 **Reopen for Editing**, **Remove**, **Restore**, **Delete Permanently…**, **Duplicate…** and
 **Rename…**. A command the state does not allow is disabled, and its tooltip gives the rule
 that refuses it. Two rules worth knowing:
@@ -21747,6 +21747,19 @@ offers **Open** (read-only), **Restore to Production** (it becomes the live vers
 **Copy to Draft** (its definition replaces the draft, after you confirm). **Rename…** changes the
 display name only; the id, the folder and the versions keep theirs. **Duplicate…** copies the
 draft to a new insight with no versions.
+
+**Promote…** moves a version toward production. An insight has three targets, Development, Test
+and Production, and each serves at most one version. Publish puts a new version on Development
+only. Promote then copies it one step at a time: the version Development serves goes to Test,
+and the version Test serves goes to Production. A version cannot skip Test, and a target that
+already serves the version is not offered. The dialog shows what each target serves, takes an
+optional reason for the history, and checks the version's files against their hashes before
+the record changes. The draft never changes. Version History marks each version with the
+targets that serve it, and Archive takes the insight off every target.
+
+Promote changes only the project's record. In this release the Test and Production pointers
+are recorded for the deployment to come: a Viewer's `@Live` is still the version Development
+serves.
 
 ### 27.5 Showing an insight in a Viewer
 
@@ -21868,11 +21881,11 @@ call:
 |---|---|
 | `insight_create`, `insight_describe`, `insight_apply_patch`, `insight_validate` | creating an insight, reading it, changing its draft (a JSON Patch, applied whole or not at all) and checking it. `insight_describe` with `statements` (or `visual`) adds what each visual runs: the SQL statement the Backend builds, the same after the check and the policies as you the developer see it, and what each data program is asked for. Only the IDE answers these; the Studio and the page never see them |
 | `insight_render` | a picture of a page, at a form factor, read as an identity you choose (the row policies apply) |
-| `insight_publish`, `insight_versions`, `insight_restore` | publishing, listing versions and restoring one |
+| `insight_publish`, `insight_versions`, `insight_restore`, `insight_promote` | publishing, listing versions, restoring one and promoting one to Test or Production |
 | `datasource_add`, `datasource_test`, `datasource_sample` | adding, testing and sampling a data source (20 rows at most) |
 | `model_describe`, `model_apply_patch` | reading a model and changing it. A change that names a table or column no source has is refused. |
 
-`insight_publish` and `insight_restore` need your explicit go-ahead in the conversation, and the
+`insight_publish`, `insight_restore` and `insight_promote` need your explicit go-ahead in the conversation, and the
 version's history records that an agent acted with it. The plugin's rule asks the agent to work
 through the tools, never to edit the generated programs, and to call a change done only when
 `insight_validate` is clean and it has looked at `insight_render`'s picture.

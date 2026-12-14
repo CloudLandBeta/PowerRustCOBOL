@@ -321,7 +321,8 @@ impl CoboltApp {
         let tr = self.lang.tr();
         let Some(root) = self.insight_root() else { return };
         let record = insight::read_state(&root, &id);
-        let live = record.as_ref().ok().and_then(|r| r.as_ref()).and_then(|r| r.live.get(DEVELOPMENT).copied());
+        let pointers = record.as_ref().ok().and_then(|r| r.as_ref()).map(|r| r.live.clone()).unwrap_or_default();
+        let live = pointers.get(DEVELOPMENT).copied();
         let last = record.as_ref().ok().and_then(|r| r.as_ref()).map_or(0, |r| r.last_version);
         let state = record.as_ref().ok().and_then(|r| r.as_ref()).map_or(State::Created, |r| r.state);
         let versions = || insight::versions(&root, &id);
@@ -339,7 +340,8 @@ impl CoboltApp {
                 }
             }
             InsightAction::Discard => Ok(Kind::ConfirmDiscard { live: live.unwrap_or(last) }),
-            InsightAction::VersionHistory => versions().map(|versions| Kind::History { versions, live, state, confirm_copy: None }),
+            InsightAction::VersionHistory => versions().map(|versions| Kind::History { versions, live: pointers.clone(), state, confirm_copy: None }),
+            InsightAction::Promote => versions().map(|versions| Kind::Promote { live: pointers.clone(), versions, reason: String::new() }),
             InsightAction::RestoreLive => versions().map(|versions| Kind::Choose { reactivate: false, choice: live.unwrap_or(last), versions }),
             InsightAction::Reactivate => versions().map(|versions| Kind::Choose { reactivate: true, choice: last, versions }),
             InsightAction::DeletePermanently => versions().map(|v| Kind::ConfirmDelete { versions: v.iter().map(|l| l.number).collect() }),
@@ -424,6 +426,10 @@ impl CoboltApp {
                 return;
             }
             Request::RestoreLive(n) => (tr.ins_cmd_restore_live, self.insight_root().map(|root| insight::restore(&root, &id, &actor, n, None).map(|o| (o, Vec::new(), Vec::new())))),
+            Request::Promote { target, version, reason } => (
+                tr.ins_cmd_promote,
+                self.insight_root().map(|root| insight::promote(&root, &id, &actor, &target, version, opt(&reason).as_deref()).map(|o| (o, Vec::new(), Vec::new()))),
+            ),
             Request::Reactivate(n) => (tr.ins_cmd_reactivate, self.with_ui_host(|h, root| insight::reactivate(h, root, &id, &actor, n, None))),
             Request::CopyToDraft(n) => (tr.ins_btn_copy, self.with_ui_host(|h, root| insight::copy_to_draft(h, root, &id, &actor, n))),
             Request::Discard => (tr.ins_cmd_discard, self.with_ui_host(|h, root| insight::discard(h, root, &id, &actor))),
@@ -464,6 +470,11 @@ impl CoboltApp {
                 let mut line = format!("{} — {}", what, ins_state_text(&tr, outcome.state.state));
                 if let Some(v) = outcome.state.live.get(DEVELOPMENT) {
                     line.push_str(&format!(" · {} v{v}", tr.ins_live_mark));
+                }
+                for t in [cobolt_insight::state::TEST, cobolt_insight::state::PRODUCTION] {
+                    if let Some(v) = outcome.state.live.get(t) {
+                        line.push_str(&format!(" · {} v{v}", crate::panels::insight_versions::target_text(&tr, t)));
+                    }
                 }
                 self.output.push_status(tr.ins_status.replacen("{}", name, 1).replacen("{}", &line, 1));
                 let root = self.project_dir();

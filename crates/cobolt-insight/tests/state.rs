@@ -7,7 +7,7 @@
 //! The lifecycle of spec 117 §8.2 (T6; R5, A5): every (state, action) pair against the
 //! authoritative table, and `state.toml`'s hand-edit detection.
 
-use cobolt_insight::state::{is_insight_id, rules, unix_seconds, utc_text, Action, Actor, Refusal, State, StateFile, DEFAULT_RETENTION_DAYS, DEVELOPMENT};
+use cobolt_insight::state::{is_insight_id, promoted_from, rules, unix_seconds, utc_text, Action, Actor, Refusal, State, StateFile, DEFAULT_RETENTION_DAYS, DEVELOPMENT, PRODUCTION, TARGETS, TEST};
 
 const ANA: Actor = Actor { who: "ana", when: "2026-12-01T09:00:00Z" };
 const BRUNO: Actor = Actor { who: "bruno", when: "2026-12-02T10:00:00Z" };
@@ -42,6 +42,7 @@ fn run(f: &StateFile, action: Action) -> Result<StateFile, Refusal> {
         Action::RestoreLive => f.restore_live(&a, DEVELOPMENT, 1, None),
         Action::Archive => f.archive(&a, None),
         Action::Reactivate => f.reactivate(&a, 1, None),
+        Action::Promote => f.promote(&a, TEST, 1, None),
         Action::Reopen => f.reopen(&a),
         Action::Remove => f.remove(&a, None),
         Action::Restore => f.restore(&a, DEFAULT_RETENTION_DAYS),
@@ -86,6 +87,9 @@ fn expected(start: &str, action: Action) -> Result<Option<State>, &'static str> 
         (_, Reactivate) => Err(rules::REACTIVATE_FROM),
         (Archived, Reopen) => Ok(Some(Edited)),
         (_, Reopen) => Err(rules::REOPEN_FROM),
+        (Published | Edited, Promote) if state == Published || live => Ok(Some(state)),
+        (Edited, Promote) => Err(rules::PROMOTE_NOT_LIVE),
+        (_, Promote) => Err(rules::PROMOTE_FROM),
         (_, Remove) if live || state == Published => Err(rules::REMOVE_LIVE),
         (_, Remove) => Ok(Some(Removed)),
         (_, Restore) => Err(rules::RESTORE_FROM),
@@ -147,8 +151,8 @@ fn state_every_state_and_action_pair_follows_the_table() {
     println!("  allowed {allowed}, refused {refused}, each refusal naming its rule");
     println!("  plus: delete by a non-owner, restore after retention, restore to an unknown version");
     assert!(bad.is_empty(), "pairs that differ from the table:\n{}", bad.join("\n"));
-    // Created 3, Edited with nothing live 4, Edited with v1 live 5, Published 3, Archived 3, Removed 2.
-    assert_eq!((allowed, refused), (20, 40));
+    // Created 3, Edited with nothing live 4, Edited with v1 live 6, Published 4, Archived 3, Removed 2.
+    assert_eq!((allowed, refused), (22, 44));
 }
 
 #[test]
@@ -221,4 +225,47 @@ fn state_an_insight_id_is_a_safe_folder_name() {
     for bad in ["", "-x", "../x", "a/b", "a b", "ünï", &"x".repeat(65)] {
         assert!(!is_insight_id(bad), "{bad}");
     }
+}
+
+/// Promote (M8, T57): a version moves Development → Test → Production one target at a time, each move recorded with
+/// its target; Restore to Production moves one target's pointer, and Archive clears them all.
+#[test]
+fn state_a_version_is_promoted_one_target_at_a_time() {
+    assert_eq!(TARGETS, [DEVELOPMENT, TEST, PRODUCTION]);
+    assert_eq!((promoted_from(TEST), promoted_from(PRODUCTION), promoted_from(DEVELOPMENT), promoted_from("staging")), (Some(DEVELOPMENT), Some(TEST), None, None));
+    let v1 = StateFile::create("s", &ANA).edit(&ANA).unwrap().publish(&ANA, None).unwrap();
+    // Not to Production first, not to a target that is not one, not a version Development does not serve.
+    assert_eq!(v1.promote(&ANA, PRODUCTION, 1, None).unwrap_err().rule, rules::PROMOTE_NOT_LIVE);
+    assert_eq!(v1.promote(&ANA, "staging", 1, None).unwrap_err().rule, rules::PROMOTE_TARGET);
+    assert_eq!(v1.promote(&ANA, DEVELOPMENT, 1, None).unwrap_err().rule, rules::PROMOTE_TARGET);
+    assert_eq!(v1.promote(&ANA, TEST, 2, None).unwrap_err().rule, rules::PROMOTE_NOT_LIVE);
+    let tested = v1.promote(&BRUNO, TEST, 1, Some("for the pilot")).unwrap();
+    assert_eq!((tested.state, tested.live[TEST], tested.live.get(PRODUCTION)), (State::Published, 1, None));
+    assert_eq!(tested.promote(&ANA, TEST, 1, None).unwrap_err().rule, rules::PROMOTE_SAME, "Test already serves v1");
+    let e = tested.history.last().unwrap();
+    assert_eq!((e.action, e.version, e.target.as_deref(), e.reason.as_deref(), e.who.as_str()), (Action::Promote, Some(1), Some(TEST), Some("for the pilot"), "bruno"));
+    // v2 goes to Development; Test keeps v1, which is what Production may take.
+    let v2 = tested.edit(&ANA).unwrap().publish(&ANA, None).unwrap();
+    assert_eq!(v2.promote(&ANA, PRODUCTION, 2, None).unwrap_err().rule, rules::PROMOTE_NOT_LIVE);
+    let live = v2.promote(&ANA, PRODUCTION, 1, None).unwrap();
+    assert_eq!((live.live[DEVELOPMENT], live.live[TEST], live.live[PRODUCTION]), (2, 1, 1));
+    // An Edited draft does not stop a promotion: the pointers move, the draft is untouched.
+    let edited = live.edit(&ANA).unwrap().promote(&ANA, TEST, 2, None).unwrap();
+    assert_eq!((edited.state, edited.live[TEST]), (State::Edited, 2));
+    // Restore to Production names its target, and only a target.
+    let back = edited.restore_live(&ANA, PRODUCTION, 1, Some("rollback")).unwrap();
+    assert_eq!(back.history.last().unwrap().target.as_deref(), Some(PRODUCTION));
+    assert_eq!(edited.restore_live(&ANA, "staging", 1, None).unwrap_err().rule, rules::NO_TARGET);
+    // Publish names no target (it moves Development as part of its transition); Archive clears every target.
+    assert_eq!(v2.history.last().unwrap().target, None);
+    let archived = back.archive(&ANA, None).unwrap();
+    assert!(archived.live.is_empty());
+    assert_eq!(archived.promote(&ANA, TEST, 1, None).unwrap_err().rule, rules::PROMOTE_FROM);
+    // The file keeps the targets and its hash; one written before M8 (no target) reads as it did.
+    let read = StateFile::from_toml(&back.to_toml()).unwrap();
+    assert!(!read.edited);
+    assert_eq!(read.file, StateFile { hash: read.file.hash.clone(), ..back.clone() });
+    let old = v1.to_toml();
+    assert!(!old.contains("target"), "{old}");
+    assert!(!StateFile::from_toml(&old).unwrap().edited, "a record written before M8 keeps its hash");
 }

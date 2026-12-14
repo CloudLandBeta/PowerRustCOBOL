@@ -55,6 +55,25 @@ pub const STATE_FORMAT: u32 = 1;
 /// The Phase 1 deployment target (plan D5).
 pub const DEVELOPMENT: &str = "development";
 
+/// The Test target (M8, T57): a version reaches it only by Promote, from Development.
+pub const TEST: &str = "test";
+
+/// The Production target (M8, T57): a version reaches it only by Promote, from Test.
+pub const PRODUCTION: &str = "production";
+
+/// Every target, in the order a version is promoted through them.
+pub const TARGETS: [&str; 3] = [DEVELOPMENT, TEST, PRODUCTION];
+
+/// The target a version is promoted from to reach `target`: Development for Test, Test for Production; `None` for
+/// Development (a version reaches it by Publish) and for a name that is no target.
+pub fn promoted_from(target: &str) -> Option<&'static str> {
+    match target {
+        TEST => Some(DEVELOPMENT),
+        PRODUCTION => Some(TEST),
+        _ => None,
+    }
+}
+
 /// How long a Removed insight can be restored, unless the manifest says otherwise (§3.2).
 pub const DEFAULT_RETENTION_DAYS: u32 = 90;
 
@@ -109,6 +128,8 @@ pub enum Action {
     Archive,
     /// Reactivate (vN).
     Reactivate,
+    /// Promote (vN) to the next target: Development to Test, Test to Production (M8, T57).
+    Promote,
     /// Reopen for Editing.
     Reopen,
     Remove,
@@ -119,13 +140,14 @@ pub enum Action {
 
 impl Action {
     /// Every action that starts from an existing insight (all but [`Action::Create`]).
-    pub const ON_AN_INSIGHT: [Action; 10] = [
+    pub const ON_AN_INSIGHT: [Action; 11] = [
         Action::Edit,
         Action::Publish,
         Action::Discard,
         Action::RestoreLive,
         Action::Archive,
         Action::Reactivate,
+        Action::Promote,
         Action::Reopen,
         Action::Remove,
         Action::Restore,
@@ -142,6 +164,7 @@ impl Action {
             Action::RestoreLive => "Restore to Production",
             Action::Archive => "Archive",
             Action::Reactivate => "Reactivate",
+            Action::Promote => "Promote",
             Action::Reopen => "Reopen for Editing",
             Action::Remove => "Remove",
             Action::Restore => "Restore",
@@ -166,6 +189,11 @@ pub struct Entry {
     pub to: Option<State>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<u32>,
+    /// The target whose live pointer the action moved, for Promote and Restore to Production; unset for an action that
+    /// moves Development as part of its transition (Publish, Reactivate) or no pointer at all. Unset in a file written
+    /// before M8, which keeps its hash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
 }
@@ -250,6 +278,11 @@ pub mod rules {
     pub const DELETE_OWNER: &str = "only the insight's owner can delete it permanently";
     pub const REMOVED_HIDDEN: &str = "a Removed insight is hidden; restore it first";
     pub const UNKNOWN_VERSION: &str = "that version was never published";
+    pub const PROMOTE_FROM: &str = "only a Published or Edited insight has a live version to promote";
+    pub const PROMOTE_TARGET: &str = "a version is promoted to Test or to Production";
+    pub const PROMOTE_NOT_LIVE: &str = "a version is promoted from the target before it: it must be live on Development to reach Test, and on Test to reach Production";
+    pub const PROMOTE_SAME: &str = "that version is already live on that target";
+    pub const NO_TARGET: &str = "the targets are Development, Test and Production";
 }
 
 impl StateFile {
@@ -327,8 +360,34 @@ impl StateFile {
         if version == 0 || version > self.last_version {
             return Err(self.refuse(Action::RestoreLive, rules::RESTORE_LIVE_UNKNOWN));
         }
+        if !TARGETS.contains(&target) {
+            return Err(self.refuse(Action::RestoreLive, rules::NO_TARGET));
+        }
         let mut f = self.go(actor, Action::RestoreLive, self.state, Some(version), reason);
         f.live.insert(target.to_string(), version);
+        f.mark_target(target);
+        Ok(f)
+    }
+
+    /// Promote (vN) to `target`: the version live on the target before it (Development for Test, Test for Production)
+    /// goes live on `target` too. The state and the draft are unchanged; the caller checks the version's files first
+    /// and, for Production, the role `publish_requires_role` names (M8, T57).
+    pub fn promote(&self, actor: &Actor, target: &str, version: u32, reason: Option<&str>) -> Result<StateFile, Refusal> {
+        match self.state {
+            State::Published | State::Edited => {}
+            State::Removed => return Err(self.refuse(Action::Promote, rules::REMOVED_HIDDEN)),
+            _ => return Err(self.refuse(Action::Promote, rules::PROMOTE_FROM)),
+        }
+        let Some(from) = promoted_from(target) else { return Err(self.refuse(Action::Promote, rules::PROMOTE_TARGET)) };
+        if self.live.get(from) != Some(&version) {
+            return Err(self.refuse(Action::Promote, rules::PROMOTE_NOT_LIVE));
+        }
+        if self.live.get(target) == Some(&version) {
+            return Err(self.refuse(Action::Promote, rules::PROMOTE_SAME));
+        }
+        let mut f = self.go(actor, Action::Promote, self.state, Some(version), reason);
+        f.live.insert(target.to_string(), version);
+        f.mark_target(target);
         Ok(f)
     }
 
@@ -422,6 +481,13 @@ impl StateFile {
         }
     }
 
+    /// Names the target the last recorded action moved.
+    fn mark_target(&mut self, target: &str) {
+        if let Some(e) = self.history.last_mut() {
+            e.target = Some(target.to_string());
+        }
+    }
+
     fn refuse(&self, action: Action, rule: &'static str) -> Refusal {
         Refusal { action, state: self.state, rule }
     }
@@ -442,6 +508,7 @@ impl StateFile {
             from,
             to,
             version,
+            target: None,
             reason: reason.map(str::to_string),
         });
     }
