@@ -560,18 +560,33 @@ fn load(root: &std::path::Path, id: &str, version: &str) -> Result<Served, Refus
 ///   spaces. The generated INSIGHT-SERVICE leaves it blank, so the groups are always the roles the server checks a
 ///   program's `roles` against, and a deployment's identity settings apply without a new Build (T19).
 /// - `max_rows` is `max_rows_per_query`; 0 for no cap.
+/// - `drafts` says whether this Backend serves an insight's draft: a development run's only ([`Drafts`]).
 ///
 /// The statement is built from the visual's frozen query in that version and the filters the page
 /// sent ([`statement_for`]), checked against that query and given the caller's policies ([`run`]).
-pub fn answer(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> String, roles: &[String], groups_claims: &str, max_rows: u64) -> Answer {
-    answer_planned(root, record, claim, roles, groups_claims, max_rows).0
+pub fn answer(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> String, roles: &[String], groups_claims: &str, max_rows: u64, drafts: Drafts) -> Answer {
+    answer_planned(root, record, claim, roles, groups_claims, max_rows, drafts).0
+}
+
+/// Whether a Backend serves an insight's **draft** (`IQ-VERSION` `draft`), or published versions only (spec 117 §8.3,
+/// plan §10 C3, T58).
+///
+/// Production serves a version, never the draft: a release Backend refuses it with status 90 and the refusal is
+/// audited, whatever files it finds beside it. Only a development run (`rcrun backend run`, the IDE's Start and its
+/// relay for the Studio) serves the draft. There is no default: every caller says which it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Drafts {
+    /// A development run: the draft is served with the project's model and sources.
+    Served,
+    /// A release run: only published versions are served.
+    Refused,
 }
 
 /// [`answer`], and for a statement to run, how the runner runs it ([`crate::exec::plan`]): what
 /// each data program is asked for and how their rows are combined (T16). A statement whose plan
 /// would not fit `INSIGHT-REQUEST` is refused here, before any data program runs.
-pub fn answer_planned(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> String, roles: &[String], groups_claims: &str, max_rows: u64) -> (Answer, Option<crate::exec::Plan>) {
-    match answer_inner(root, record, claim, roles, groups_claims, max_rows) {
+pub fn answer_planned(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> String, roles: &[String], groups_claims: &str, max_rows: u64, drafts: Drafts) -> (Answer, Option<crate::exec::Plan>) {
+    match answer_inner(root, record, claim, roles, groups_claims, max_rows, drafts) {
         Ok(a) => a,
         Err((note, r)) => (Answer::refused(r, note), None),
     }
@@ -584,13 +599,16 @@ fn at(note: &'static str) -> impl Fn(Refused) -> Stopped {
     move |r| (note, r)
 }
 
-fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> String, roles: &[String], groups_claims: &str, max_rows: u64) -> Result<(Answer, Option<crate::exec::Plan>), Stopped> {
+fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> String, roles: &[String], groups_claims: &str, max_rows: u64, drafts: Drafts) -> Result<(Answer, Option<crate::exec::Plan>), Stopped> {
     let q = InsightQuery::from_record(record).map_err(at(refusal::REQUEST))?;
     // An id that is no folder name, or a version that is neither `draft` nor a number, is a request no page makes;
     // `load` checks both again before it makes a path.
     safe_id(&q.insight).map_err(at(refusal::REQUEST))?;
     if !q.version.eq_ignore_ascii_case("draft") {
         version_number(&q.version).map_err(at(refusal::REQUEST))?;
+    } else if drafts == Drafts::Refused {
+        // Before any file is read: a release Backend does not look for a draft, so none it finds beside it is served.
+        return Err((refusal::VERSION, Refused { message: format!("{} is asked for its draft; this Backend serves published versions only.", q.insight) }));
     }
     let served = load(root, &q.insight, &q.version).map_err(at(refusal::VERSION))?;
     let visual_unknown = |message: String| (refusal::VISUAL, Refused { message });

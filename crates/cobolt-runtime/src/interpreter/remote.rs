@@ -56,6 +56,9 @@ pub struct BackendHooks {
     /// A request refused for the caller (`code`, a fixed-vocabulary note), reported as it
     /// happens for the server's `refused` record (spec 117 T16d).
     pub refused: Option<Box<dyn Fn(u32, &'static str) + Send>>,
+    /// Whether `COBOL::"INSIGHT-SQL-PARSE"` serves an insight's draft: a development run's Backend only. A release
+    /// Backend serves published versions only (spec 117 §8.3, T58).
+    pub drafts: bool,
 }
 
 /// What `COBOL::"AUTH-OP"` reaches: one identity operation, its `AUTH-REQUEST`
@@ -691,7 +694,9 @@ impl Interpreter {
         let groups = self.eval_call_arg(&using[3], span)?.as_display_string().trim().to_string();
         let claims = self.remote.claims.clone();
         let claim = move |name: &str| claims.get(name).cloned().unwrap_or_default();
-        let (a, plan) = cobolt_insight::service::answer_planned(std::path::Path::new(&root), &record, &claim, &self.remote.roles, &groups, max_rows);
+        // Without hooks there is no server to say it is a development run: published versions only.
+        let drafts = if self.remote.hooks.as_ref().is_some_and(|h| h.drafts) { cobolt_insight::service::Drafts::Served } else { cobolt_insight::service::Drafts::Refused };
+        let (a, plan) = cobolt_insight::service::answer_planned(std::path::Path::new(&root), &record, &claim, &self.remote.roles, &groups, max_rows, drafts);
         self.remote.insight = plan.map(cobolt_insight::exec::Run::new);
         // A refusal is audited by the runtime, so no service, generated or written by hand, can leave it out.
         if let (Some(note), Some(report)) = (a.refused, self.remote.hooks.as_ref().and_then(|h| h.refused.as_ref())) {

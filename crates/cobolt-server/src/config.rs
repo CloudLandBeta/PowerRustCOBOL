@@ -671,6 +671,9 @@ impl IdentitySection {
 #[derive(Debug, Clone)]
 pub struct Resolved {
     pub name: String,
+    /// How this Backend runs: a development run serves an insight's draft, a release run serves published versions only
+    /// (spec 117 §8.3, T58).
+    pub mode: RunMode,
     pub listen: std::net::SocketAddr,
     pub health_listen: Option<std::net::SocketAddr>,
     pub tls: Option<TlsSource>,
@@ -1021,6 +1024,7 @@ impl ServerConfig {
         };
         Ok(Resolved {
             name: self.server.name.clone().unwrap_or_else(|| "prc-backend".to_string()),
+            mode,
             listen: listen.expect("checked"),
             health_listen,
             tls,

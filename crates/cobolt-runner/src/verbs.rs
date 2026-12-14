@@ -34,6 +34,9 @@ pub trait CallHost: Send {
     /// The caller's roles as the server resolved them from its identity settings: the groups of a Visual Insights
     /// column policy (`COBOL::"INSIGHT-SQL-PARSE"`, spec 117 T19).
     fn roles(&self) -> Vec<String>;
+    /// Whether `COBOL::"INSIGHT-SQL-PARSE"` serves an insight's draft: a development run's Backend only (the
+    /// interpreter's `BackendHooks::drafts`; spec 117 §8.3, T58). A release Backend serves published versions only.
+    fn drafts(&self) -> bool;
     /// The caller has asked to cancel.
     fn cancel_requested(&self) -> bool;
     /// `WS-FILE-PATH`: where the file named `id` is on disk.
@@ -167,6 +170,11 @@ impl Verbs {
     /// The caller's resolved roles.
     pub(crate) fn roles(&self) -> Vec<String> {
         self.host.as_ref().map(|h| h.roles()).unwrap_or_default()
+    }
+
+    /// Whether the draft is served: only when the host says this is a development run.
+    pub(crate) fn drafts(&self) -> bool {
+        self.host.as_ref().is_some_and(|h| h.drafts())
     }
 
     /// `WS-FILE-PATH`: the path and the status word.

@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use cobolt_insight::model::Insight;
-use cobolt_insight::service::{answer, refusal, InsightQuery, QUERY_LAYOUT, STATUS_NO_ROWS, STATUS_REFUSED, STATUS_RUN};
+use cobolt_insight::service::{answer, refusal, Drafts, InsightQuery, QUERY_LAYOUT, STATUS_NO_ROWS, STATUS_REFUSED, STATUS_RUN};
 use cobolt_insight::version::{make_writable, publish_snapshot, VersionInfo};
 
 const SAMPLE: &str = include_str!("fixtures/sales-performance-2026.cins");
@@ -125,54 +125,54 @@ fn serve_the_backend_builds_the_statement_and_adds_the_callers_policies() {
     let want = "SELECT l.channel, SUM(l.revenue) AS revenue\nFROM ledger AS l\nJOIN customers ON customers.cust_id = l.cust_id\nWHERE customers.region IN ('North', 'East') AND l.month IN ('Mar', 'Apr', 'May', 'Jun')\nGROUP BY l.channel\nORDER BY revenue DESC\nLIMIT 50000";
     let started = Instant::now();
     for version in ["draft", "1", "v1", "0001"] {
-        let a = answer(&p.0, &record(["003", ID, version, &page, &donut, SPRING]), &north_east, &[], "cognito:groups", 50_000);
+        let a = answer(&p.0, &record(["003", ID, version, &page, &donut, SPRING]), &north_east, &[], "cognito:groups", 50_000, Drafts::Served);
         assert_eq!((a.status, a.statement.as_str()), (STATUS_RUN, want), "{version}: {}", a.message);
         assert_eq!(a.message, "added: row-level security (customers.region from claim regions); added: LIMIT 50000 (max_rows_per_query)");
     }
     let per_call = started.elapsed() / 4;
 
     // Leadership sees every row.
-    let all = answer(&p.0, &record(["003", ID, "1", &page, &donut, SPRING]), &claims(&[("regions", "*")]), &[], "", 0);
+    let all = answer(&p.0, &record(["003", ID, "1", &page, &donut, SPRING]), &claims(&[("regions", "*")]), &[], "", 0, Drafts::Refused);
     assert_eq!((all.status, all.statement.as_str(), all.message.as_str()), (STATUS_RUN, DONUT, ""));
     // No filters: the visual's own statement.
-    let plain = answer(&p.0, &record(["003", ID, "1", &page, &donut, ""]), &claims(&[("regions", "*")]), &[], "", 0);
+    let plain = answer(&p.0, &record(["003", ID, "1", &page, &donut, ""]), &claims(&[("regions", "*")]), &[], "", 0, Drafts::Refused);
     assert_eq!(plain.statement, "SELECT l.channel, SUM(l.revenue) AS revenue\nFROM ledger AS l\nGROUP BY l.channel\nORDER BY revenue DESC");
 
     // No claim: no rows, nothing to run.
-    let none = answer(&p.0, &record(["003", ID, "1", &page, &donut, SPRING]), &claims(&[]), &[], "", 0);
+    let none = answer(&p.0, &record(["003", ID, "1", &page, &donut, SPRING]), &claims(&[]), &[], "", 0, Drafts::Refused);
     assert_eq!((none.status, none.statement.as_str()), (STATUS_NO_ROWS, ""));
     assert_eq!(none.message, "The identity has no regions claim, so the row policy on customers.region leaves no rows.");
 
     // A group the model denies margin to, from the claim the identity settings name.
     let analyst = claims(&[("regions", "North"), ("cognito:groups", "staff,analysts-ne")]);
-    let a = answer(&p.0, &record(["003", ID, "1", &page, &table, ""]), &analyst, &[], "cognito:groups", 0);
+    let a = answer(&p.0, &record(["003", ID, "1", &page, &table, ""]), &analyst, &[], "cognito:groups", 0, Drafts::Refused);
     assert_eq!(a.status, STATUS_RUN, "{}", a.message);
     assert!(a.statement.starts_with("SELECT l.channel, SUM(l.revenue) AS revenue, NULL AS margin, SUM(l.orders) AS orders\n"), "{}", a.statement);
     assert!(a.message.ends_with("added: column-level security (margin)"), "{}", a.message);
-    let not_named = answer(&p.0, &record(["003", ID, "1", &page, &table, ""]), &analyst, &[], "", 0);
+    let not_named = answer(&p.0, &record(["003", ID, "1", &page, &table, ""]), &analyst, &[], "", 0, Drafts::Refused);
     assert!(not_named.statement.contains("SUM(l.margin) AS margin"), "groups come only from the named claims");
     // T19: with no claims named, the groups are the roles the Backend resolved, whatever claim held them.
-    let resolved = answer(&p.0, &record(["003", ID, "1", &page, &table, ""]), &claims(&[("regions", "North")]), &["staff".to_string(), "analysts-ne".to_string()], "", 0);
+    let resolved = answer(&p.0, &record(["003", ID, "1", &page, &table, ""]), &claims(&[("regions", "North")]), &["staff".to_string(), "analysts-ne".to_string()], "", 0, Drafts::Refused);
     assert_eq!(resolved.statement, a.statement, "the resolved roles deny margin as the named claim did");
-    let named_wins = answer(&p.0, &record(["003", ID, "1", &page, &table, ""]), &claims(&[("regions", "North"), ("groups", "staff")]), &["analysts-ne".to_string()], "groups", 0);
+    let named_wins = answer(&p.0, &record(["003", ID, "1", &page, &table, ""]), &claims(&[("regions", "North"), ("groups", "staff")]), &["analysts-ne".to_string()], "groups", 0, Drafts::Refused);
     assert!(named_wins.statement.contains("SUM(l.margin) AS margin"), "named claims replace the resolved roles: {}", named_wins.statement);
     // A filter on margin, which this identity may not see, is refused rather than run.
-    let on_margin = answer(&p.0, &record(["003", ID, "1", &page, &table, r#"{"slicers":[{"field":"margin","values":["1"]}]}"#]), &analyst, &[], "cognito:groups", 0);
+    let on_margin = answer(&p.0, &record(["003", ID, "1", &page, &table, r#"{"slicers":[{"field":"margin","values":["1"]}]}"#]), &analyst, &[], "cognito:groups", 0, Drafts::Refused);
     assert_eq!((on_margin.status, on_margin.refused), (STATUS_REFUSED, Some(refusal::STATEMENT)), "{}", on_margin.message);
 
     // A selection in the line filters the donut (same query); the line keeps its data. A slicer on a field the
     // donut's query lacks is a note in the message, never a statement.
     let leadership = claims(&[("regions", "*")]);
     let cross = format!(r#"{{"slicers":[{{"field":"region","values":["North"]}}],"selections":[{{"visual":"{line}","field":"month","values":["Mar","Apr"],"brushed":true}}]}}"#);
-    let d = answer(&p.0, &record(["003", ID, "1", &page, &donut, &cross]), &leadership, &[], "", 0);
+    let d = answer(&p.0, &record(["003", ID, "1", &page, &donut, &cross]), &leadership, &[], "", 0, Drafts::Refused);
     assert!(d.statement.contains("WHERE l.month IN ('Mar', 'Apr')\n"), "{}", d.statement);
     assert_eq!(d.message, "Not filtered by Region: no table in this query has it");
-    let l = answer(&p.0, &record(["003", ID, "1", &page, &line, &cross]), &leadership, &[], "", 0);
+    let l = answer(&p.0, &record(["003", ID, "1", &page, &line, &cross]), &leadership, &[], "", 0, Drafts::Refused);
     assert!(!l.statement.contains("WHERE"), "the selecting visual keeps its data: {}", l.statement);
 
     // A value stays one value, whatever it holds.
     let sly = r#"{"slicers":[{"field":"channel","values":["x' OR '1'='1"]}]}"#;
-    let v = answer(&p.0, &record(["003", ID, "1", &page, &donut, sly]), &leadership, &[], "", 0);
+    let v = answer(&p.0, &record(["003", ID, "1", &page, &donut, sly]), &leadership, &[], "", 0, Drafts::Refused);
     assert!(v.statement.contains("WHERE l.channel = 'x'' OR ''1''=''1'\n"), "{}", v.statement);
     println!("T13/T39b: draft and version 1 build the same statement with the region policy; {per_call:?} per call (load, verify, build, check, policies)");
 }
@@ -182,7 +182,7 @@ fn serve_refuses_what_it_cannot_serve_with_status_90() {
     let p = project("refuse");
     let (page, donut, _, line) = ids();
     let c = claims(&[("regions", "North")]);
-    let ask = |f: [&str; 6]| answer(&p.0, &record(f), &c, &[], "", 0);
+    let ask = |f: [&str; 6]| answer(&p.0, &record(f), &c, &[], "", 0, Drafts::Served);
     let on_region = format!(r#"{{"selections":[{{"visual":"{line}","field":"region","values":["North"]}}]}}"#);
     // Each refusal names the step that refused it, in the fixed words the server logs (T16d).
     let cases: Vec<([&str; 6], String, &str)> = vec![
@@ -208,7 +208,7 @@ fn serve_refuses_what_it_cannot_serve_with_status_90() {
         old.extend(b);
     }
     old.extend(format!("{:06}SELECT 1", 8).bytes());
-    let a = answer(&p.0, &old, &c, &[], "", 0);
+    let a = answer(&p.0, &old, &c, &[], "", 0, Drafts::Refused);
     assert_eq!((a.status, a.refused), (STATUS_REFUSED, Some(refusal::REQUEST)), "{}", a.message);
     assert!(a.message.starts_with("IQ-CONTRACT is “002”"), "{}", a.message);
     // A statement in place of the filters is not filters.
@@ -241,4 +241,28 @@ fn serve_refuses_what_it_cannot_serve_with_status_90() {
     let draft = ask(["003", ID, "draft", &page, &donut, ""]);
     assert_eq!((draft.status, draft.refused), (STATUS_RUN, None), "the draft is not the version");
     println!("T13/T39b: {} records refused with their reason, plus contract 2, a statement in the filters, a missing version, an unfinished visual and a changed version", cases.len());
+}
+
+/// Production serves a version, never the draft (spec 117 §8.3, plan §10 C3, T58): a release Backend refuses the draft
+/// before it reads a file, and audits it as a version not served; a development run serves it; versions are served by both.
+#[test]
+fn serve_a_release_backend_refuses_the_draft() {
+    let p = project("release");
+    let (page, donut, ..) = ids();
+    let c = claims(&[("regions", "North")]);
+    for drafts in [Drafts::Served, Drafts::Refused] {
+        let v1 = answer(&p.0, &record(["003", ID, "1", &page, &donut, ""]), &c, &[], "", 0, drafts);
+        assert_eq!((v1.status, v1.refused), (STATUS_RUN, None), "{drafts:?}: {}", v1.message);
+    }
+    let developing = answer(&p.0, &record(["003", ID, "draft", &page, &donut, ""]), &c, &[], "", 0, Drafts::Served);
+    assert_eq!((developing.status, developing.refused), (STATUS_RUN, None), "{}", developing.message);
+    for asked in ["draft", "DRAFT"] {
+        let released = answer(&p.0, &record(["003", ID, asked, &page, &donut, ""]), &c, &[], "", 0, Drafts::Refused);
+        assert_eq!((released.status, released.statement.as_str(), released.refused), (STATUS_REFUSED, "", Some(refusal::VERSION)), "{asked}");
+        assert_eq!(released.message, format!("{ID} is asked for its draft; this Backend serves published versions only."));
+    }
+    // Not even a draft that cannot be read is looked at: the refusal comes first.
+    std::fs::remove_file(p.0.join("insights").join(ID).join("insight.cins")).unwrap();
+    let gone = answer(&p.0, &record(["003", ID, "draft", &page, &donut, ""]), &c, &[], "", 0, Drafts::Refused);
+    assert_eq!(gone.message, format!("{ID} is asked for its draft; this Backend serves published versions only."));
 }

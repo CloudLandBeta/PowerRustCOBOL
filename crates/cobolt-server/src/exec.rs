@@ -258,7 +258,7 @@ fn run_call(unit: &mut Unit, prog: &ExportedProgram, args: &[String], opts: Exec
     interp.set_remote_roles(opts.roles);
     interp.set_file_lock_wait(Some(opts.file_lock_wait));
     let identity = opts.identity.map(|ops| Arc::new(IdentityAdapter(ops)) as Arc<dyn IdentityHook>);
-    interp.set_backend_hooks(BackendHooks { progress: opts.progress, emit: opts.emit, files: opts.files, cancel_requested: opts.cancel_requested, identity, refused: opts.refused });
+    interp.set_backend_hooks(BackendHooks { progress: opts.progress, emit: opts.emit, files: opts.files, cancel_requested: opts.cancel_requested, identity, refused: opts.refused, drafts: opts.drafts });
 
     // 1. Read the arguments into the parameters, all or nothing each, before anything runs.
     *sound = true;

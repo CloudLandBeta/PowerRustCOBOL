@@ -19,7 +19,7 @@ use std::time::Instant;
 use cobolt_insight::exec::{self, Filter, Plan, Rows, SourceRequest, REQUEST_LEN};
 use cobolt_insight::fields::Catalog;
 use cobolt_insight::model::{DataSource, Insight, SemanticModel};
-use cobolt_insight::service::{answer_planned, run, Identity, Outcome, QUERY_LAYOUT, STATUS_RUN};
+use cobolt_insight::service::{answer_planned, run, Drafts, Identity, Outcome, QUERY_LAYOUT, STATUS_RUN};
 use cobolt_insight::sql;
 
 const SAMPLE: &str = include_str!("fixtures/sales-performance-2026.cins");
@@ -137,7 +137,7 @@ fn exec_a_joined_statement_is_one_request_per_table_and_combines_into_the_answer
     // The page sends a slicer on month; the Backend builds the statement.
     let spring = r#"{"slicers":[{"field":"month","values":["Mar","Apr","May","Jun"]}]}"#;
     let started = Instant::now();
-    let (a, plan) = answer_planned(&p.0, &record(&page, &donut, spring), &claims(&[("regions", "North, East")]), &[], "", 50_000);
+    let (a, plan) = answer_planned(&p.0, &record(&page, &donut, spring), &claims(&[("regions", "North, East")]), &[], "", 50_000, Drafts::Served);
     let planned = started.elapsed();
     assert_eq!(a.status, STATUS_RUN, "{}", a.message);
     let plan = plan.expect("a statement to run has a plan");
@@ -194,7 +194,7 @@ fn exec_limits_masks_aggregates_and_names_a_wrong_data_program() {
     let p = project("shapes");
     let (page, ..) = ids();
     let analyst = claims(&[("regions", "*"), ("cognito:groups", "analysts-ne")]);
-    let (a, plan) = answer_planned(&p.0, &record(&page, &table_visual, ""), &analyst, &[], "cognito:groups", 0);
+    let (a, plan) = answer_planned(&p.0, &record(&page, &table_visual, ""), &analyst, &[], "cognito:groups", 0, Drafts::Served);
     assert_eq!(a.status, STATUS_RUN, "{}", a.message);
     assert!(a.statement.contains("NULL AS margin"), "{}", a.statement);
     let plan = plan.unwrap();
@@ -219,7 +219,7 @@ fn exec_limits_masks_aggregates_and_names_a_wrong_data_program() {
     // And so it is when a page's slicer carries them.
     let values: Vec<String> = (0..60).map(|i| format!("\"month-{i:02}\"")).collect();
     let slicer = format!(r#"{{"slicers":[{{"field":"month","values":[{}]}}]}}"#, values.join(","));
-    let (a, plan) = answer_planned(&p.0, &record(&page, &table_visual, &slicer), &analyst, &[], "", 0);
+    let (a, plan) = answer_planned(&p.0, &record(&page, &table_visual, &slicer), &analyst, &[], "", 0, Drafts::Served);
     assert_eq!((a.status, plan.is_none()), ("90", true), "{}", a.message);
     println!("T16a: limit pushed to one unsorted table; SUM over 7 rows with margin masked and never read; a wrong-shaped data program named; an oversized filter refused");
 }

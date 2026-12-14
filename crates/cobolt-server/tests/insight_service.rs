@@ -66,11 +66,18 @@ struct Answer {
     whole: String,
 }
 
-/// Call `INSIGHT-SERVICE` with `record`, an `INSIGHT-QUERY`, as `who`.
+/// Call `INSIGHT-SERVICE` with `record`, an `INSIGHT-QUERY`, as `who`, on a development run's Backend (which serves the
+/// draft, as `rcrun backend run` does).
 fn ask(engine: &dyn Engine, backend: &Backend, record: &Value, who: &Caller) -> Answer {
+    ask_as(engine, backend, record, who, true)
+}
+
+/// [`ask`], on a development run's Backend (`drafts`) or a release one.
+fn ask_as(engine: &dyn Engine, backend: &Backend, record: &Value, who: &Caller, drafts: bool) -> Answer {
     let visual = record["IQ-VISUAL"].as_str().unwrap_or_default();
     let prog = backend.program(SERVICE).expect("INSIGHT-SERVICE is exported");
     let mut opts = ExecOptions::plain(Arc::new(AtomicBool::new(false)), Duration::from_secs(5));
+    opts.drafts = drafts;
     opts.claims = [("regions", who.regions), ("sub", "lee")].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<HashMap<_, _>>();
     opts.roles = who.roles.iter().map(|r| r.to_string()).collect();
     let refused = Arc::new(Mutex::new(Vec::new()));
@@ -222,6 +229,14 @@ fn the_power_insights_example_is_answered_end_to_end_on_both_engines() {
             if k == 0 {
                 report.push(format!("  refused ({name}): 90, \"{}\" [{}]", a.message, a.refused[0].1));
             }
+        }
+        // A release Backend serves published versions only (spec 117 §8.3, T58): the draft is refused, and reported.
+        let released = ask_as(engine, &backend, &record("v-donut", "draft", &none), &EVERYONE, false);
+        assert_eq!((released.status.as_str(), released.json.is_null()), ("90", true), "{which}: {}", released.message);
+        assert_eq!(released.message, format!("{ID} is asked for its draft; this Backend serves published versions only."), "{which}");
+        assert_eq!(released.refused, vec![(90, cobolt_insight::service::refusal::VERSION)], "{which}");
+        if k == 0 {
+            report.push(format!("  refused (the draft, asked of a release Backend): 90, \"{}\" [{}]", released.message, released.refused[0].1));
         }
         answers.push(ours);
     }

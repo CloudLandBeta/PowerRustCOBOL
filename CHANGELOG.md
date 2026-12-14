@@ -1,6 +1,17 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.192 — 2026-12-14
+
+**A built Backend serves published insight versions only, never the draft (spec 117 §8.3; plan §10 C3, the first part of T58).**
+- **Found** planning M8: `INSIGHT-SERVICE` served `IQ-VERSION draft` on any Backend that found `insights/<id>/insight.cins` beside it. Nothing ships the draft today, so nothing leaked, but "production serves a version, never the draft" held only because of what happened to be copied.
+- **Now** the service is told how its Backend runs: `cobolt_insight::service::Drafts` (`Served` or `Refused`, no default) on `answer` and `answer_planned`. A release Backend (the built binary, `RunMode::Release`) refuses the draft with status 90 before it reads a file, and the runtime reports the refusal for the log as it does every other. A development run (`rcrun backend run`, the IDE's Start and its relay for the Studio and the agents) serves it as before.
+- **Wired through both engines:** `Resolved.mode`, `ExecOptions.drafts` (false unless the server says it is a development run), the interpreter's `BackendHooks.drafts` and the WebAssembly runner's `CallHost::drafts`. Without a server to say so, the draft is refused.
+- **Tests:** `cobolt-insight` `serve_a_release_backend_refuses_the_draft` (versions served either way; the draft refused, even unreadable); `cobolt-server` `insight_service`: the same draft request refused and reported on the interpreter and on the module.
+- **Docs:** Developer's Guide §27.7, *the draft stays in development*.
+- **Planned (spec files, outside git):** spec 117's M8 (browser deployment) broken down as T56–T67 with plan §10: one package for the application and its insights, the standalone page as the web player showing one Viewer, Promote between targets, `rcrun insight`, the audit record; open questions P8–P11 for the operator.
+
+
 ## 2.1.191 — 2026-12-14
 
 **The Developer's Guide shows Visual Insights instead of asking for pictures (spec 117, T44).**

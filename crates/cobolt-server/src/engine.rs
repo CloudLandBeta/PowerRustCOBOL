@@ -74,6 +74,9 @@ pub struct ExecOptions {
     /// note from a fixed vocabulary (spec 117 T16d: `COBOL::"INSIGHT-SQL-PARSE"` answering 90).
     /// The server writes one `refused` record for each, even when the call then fails.
     pub refused: Option<Refusals>,
+    /// Whether `COBOL::"INSIGHT-SQL-PARSE"` serves an insight's draft: only in a development run (`RunMode::Development`).
+    /// A release run serves published versions only (spec 117 §8.3, T58). `false` unless the server says otherwise.
+    pub drafts: bool,
 }
 
 /// Where an engine reports a refusal: `(code, note)`, the note a `&'static str` so nothing the
@@ -94,6 +97,7 @@ impl ExecOptions {
             configurations: Arc::default(),
             identity: None,
             refused: None,
+            drafts: false,
         }
     }
 }

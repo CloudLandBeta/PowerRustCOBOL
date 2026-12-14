@@ -1487,6 +1487,7 @@ async fn on_call(shared: &Arc<Shared>, conn: &mut Conn, tx: &mpsc::Sender<Messag
             // The identity programs are not WebSocket exports (WASM-009 D4).
             identity: None,
             refused: Some(refusal_log(&shared, Some(call_no), conn_id, &name, subject.clone())),
+            drafts: shared.cfg.mode == crate::config::RunMode::Development,
         };
         let args2 = arg_texts.clone();
         let mode = if session.is_some() { StateMode::PerConnection } else { StateMode::PerCall };
@@ -1758,6 +1759,7 @@ async fn on_subscribe(shared: &Arc<Shared>, conn: &mut Conn, tx: &mpsc::Sender<M
             configurations: shared.cfg.configurations.clone(),
             identity: None,
             refused: Some(refusal_log(&shared, None, conn_id, &name, subject.clone())),
+            drafts: shared.cfg.mode == crate::config::RunMode::Development,
         };
         let prog2 = prog.clone();
         let outcome = tokio::task::spawn_blocking(move || engine.execute(&prog2, &arg_texts, opts)).await;

@@ -21890,6 +21890,13 @@ A built Desktop application links the web view only when one of its forms has a 
 `insight:` source (or quotes one in its code). It does not start a Backend of its own: it uses
 the one its environment names, as any Desktop application that calls a Backend does.
 
+> **Note — the draft stays in development.** A Backend serves an insight's draft only while it
+> runs for development (the IDE's Start, `rcrun backend run`), which is what the Studio and the
+> agents' pictures read. A built Backend serves published versions only: a page that asks it for
+> the draft gets status 90, *“… is asked for its draft; this Backend serves published versions
+> only.”*, and the refusal is written to the Backend's log like any other. Publish before you
+> point a built application at an insight.
+
 ### 27.8 Caveats
 
 - **Desktop forms only, for now.** On a Web (`.wcfrm`) or Mobile (`.mcfrm`) form, Check refuses
