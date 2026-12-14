@@ -35,7 +35,7 @@ mod table;
 
 use std::fmt::Write as _;
 
-use cobolt_insight::fields::PageField;
+use cobolt_insight::fields::{slot_caption, PageField, Slot};
 use cobolt_insight::model::semantic::Better;
 pub(crate) use cobolt_insight::contrast;
 use cobolt_insight::model::{Scheme, Theme, Visual, VisualKind};
@@ -208,6 +208,19 @@ impl Cx<'_> {
         self.fields.iter().find(|f| f.name == name).map_or_else(|| name.to_string(), |f| f.label.clone())
     }
 
+    /// What people see for field `name` in this visual's slots (T53): its label, said with the visual's own
+    /// aggregation when a measure slot holding it adds it up another way ("Average of Revenue").
+    pub fn named(&self, name: &str) -> String {
+        let label = self.label(name);
+        let v = self.visual;
+        for slot in [Slot::Measure, Slot::Measure2, Slot::Measure3] {
+            if slot.get(v) == Some(name) && v.agg.contains_key(slot.key()) {
+                return slot_caption(v, slot.key(), &label);
+            }
+        }
+        label
+    }
+
     /// Which way field `name` is good (the model's *Better when*); up when the page does not say.
     pub fn better(&self, name: &str) -> Better {
         self.fields.iter().find(|f| f.name == name).map_or(Better::Up, |f| f.better)
@@ -314,7 +327,7 @@ impl Grid {
         let mut cats: Vec<String> = Vec::new();
         let mut series: Vec<String> = Vec::new();
         if d2.is_none() {
-            series.push(cx.label(measure));
+            series.push(cx.named(measure));
         }
         let mut cells: Vec<(usize, usize, Option<f64>)> = Vec::new();
         let mut reference: Vec<Option<f64>> = Vec::new();
@@ -353,8 +366,8 @@ impl Grid {
             series,
             values,
             reference: r.map(|_| reference),
-            measure: cx.label(measure),
-            reference_label: v.measure2.as_deref().map(|n| cx.label(n)).unwrap_or_default(),
+            measure: cx.named(measure),
+            reference_label: v.measure2.as_deref().map(|n| cx.named(n)).unwrap_or_default(),
         })
     }
 

@@ -1,6 +1,18 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.189 — 2026-12-14
+
+**A measure added up another way says so wherever it shows, not only in the title (spec 117, T53's leftover).**
+- **Found:** a visual that averages Revenue was titled *Average of Revenue by Channel*, but its legend, a table's header and a KPI's or gauge's reference still said *Revenue* over averaged values.
+- **The visual carries the words:** `Visual.captions`, by slot (`"captions": {"measure": "Average of {}"}`), a template the player fills with the field's current label, so a label changed in the model still shows. The Studio writes it in its own language whenever the Format pane changes a visual, as it writes the title. It is kept only beside an aggregation (`tidy_aggregations` drops it with it), and `validate` checks it (beside an aggregation, `{}` once). A visual with an aggregation and no caption (an agent's patch, a visual made before this version) is named in English (`Aggregation::caption`), not by the bare label.
+- **The player:** `Cx::named` names a measure slot's field in the series legend, a table's header, the KPI's and the gauge's reference and their tooltips (`fields::slot_caption`).
+- **Decided (spec divergence 55, the operator's standing instruction):** applying the desktop Viewer's `InsightIdentity` (a Backend connection per signed-in user) moves to Phase 2 with the browser's identity (M8), so there is one identity path to secure; Phase 1 keeps refusing such a view, so no rows reach the wrong user.
+- **Docs:** Developer's Guide §27.3 (field wells: captions).
+- **Rebuilt:** `assets/web-player` and `assets/insight-studio` (both link `cobolt-insight`).
+- **Checked:** on the committed files alone: `cobolt-insight` (new `fields_a_caption_goes_with_its_aggregation`), the insight part (new `a_measure_added_up_another_way_says_so_in_the_table_header`; the golden pictures unchanged), the player's freshness, the Studio (`format`: the caption in English and Portuguese, dropped with the aggregation, a counted dimension's *Count of {}*), `cobolt-project-tools` (lib, `insight_tools`, `insight_studio`), `cobolt-web-bundle`. Live in the built Studio with a running Backend: Revenue set to *Average* on *Channel detail* → the header *Average of Revenue* over the averaged values (Web 2,018.58), the draft storing `{"measure": "Average of {}"}`; undone after.
+
+
 ## 2.1.188 — 2026-12-14
 
 **The Studio's Preview cross-filters as the published page does (spec 117 T55; divergence 57; operator, 2026-12-14: "Yes, do it").**

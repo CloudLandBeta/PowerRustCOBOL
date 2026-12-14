@@ -133,6 +133,19 @@ impl Aggregation {
             Aggregation::Count => "COUNT",
         }
     }
+
+    /// How a field added up this way is named when the visual that does it carries no caption of its own
+    /// ([`Visual::captions`](super::insight::Visual::captions)): `{}` is the field's label. English, as the
+    /// player has no language of its own; the Studio writes each visual's caption in its language.
+    pub fn caption(self) -> &'static str {
+        match self {
+            Aggregation::Sum => "Sum of {}",
+            Aggregation::Avg => "Average of {}",
+            Aggregation::Min => "Minimum of {}",
+            Aggregation::Max => "Maximum of {}",
+            Aggregation::Count => "Count of {}",
+        }
+    }
 }
 
 /// How a value is shown.

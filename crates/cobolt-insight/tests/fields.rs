@@ -244,3 +244,43 @@ fn fields_validation_names_each_problem_by_its_path() {
         "queries[1].source: \"tickets\" is not the table this query reads first (ledger).",
     ]);
 }
+
+/// T53's leftover: a caption names a slot's field with the visual's own aggregation. It is kept only beside the
+/// aggregation (the tidy drops it with it), holds `{}` once, and without one the aggregation's own words name it.
+#[test]
+fn fields_a_caption_goes_with_its_aggregation() {
+    use cobolt_insight::fields::{slot_caption, tidy_aggregations};
+    let (srcs, m) = (sources(), model());
+    let cat = Catalog::new(&srcs, Some(&m)).unwrap();
+    let ins = Insight::from_json(SAMPLE).unwrap();
+    let at = (1, 0);
+    let mut good = ins.clone();
+    let v = &mut good.pages[at.0].visuals[at.1];
+    let key = Slot::Measure.key().to_string();
+    v.agg.insert(key.clone(), Aggregation::Avg);
+    assert_eq!(slot_caption(v, &key, "Revenue"), "Average of Revenue", "no caption: the aggregation's own words");
+    v.captions.insert(key.clone(), "Média de {}".into());
+    assert_eq!(slot_caption(v, &key, "Revenue"), "Média de Revenue");
+    assert_eq!(slot_caption(v, "measure2", "Cost"), "Cost", "a slot that follows the model");
+    assert_eq!(validate(&good, &cat), []);
+
+    let mut bad = good.clone();
+    bad.pages[at.0].visuals[at.1].captions.insert(key.clone(), "Média".into());
+    bad.pages[at.0].visuals[at.1].captions.insert("measure2".into(), "{} total".into());
+    let issues: Vec<String> = validate(&bad, &cat).iter().map(ToString::to_string).collect();
+    assert_eq!(issues.len(), 2, "{issues:?}");
+    assert!(issues[0].starts_with("pages[1].visuals[0].captions.measure: A caption holds {} once"), "{issues:?}");
+    assert!(issues[1].starts_with("pages[1].visuals[0].captions.measure2: A caption is kept only beside an aggregation"), "{issues:?}");
+
+    // Back to the field's own aggregation: the tidy drops the caption with it.
+    let mut back = good.clone();
+    let fields = query_fields(&back.queries.iter().find(|q| q.id == back.pages[at.0].visuals[at.1].query).unwrap().clone(), &cat).unwrap();
+    let v = &mut back.pages[at.0].visuals[at.1];
+    let own = match fields.iter().find(|f| Some(f.name.as_str()) == v.measure.as_deref()).unwrap().kind {
+        FieldKind::Measure(a) => a,
+        FieldKind::Dimension => panic!("the sample's measure"),
+    };
+    v.agg.insert(key.clone(), own);
+    tidy_aggregations(v, &fields);
+    assert!(v.agg.is_empty() && v.captions.is_empty(), "{:?} {:?}", v.agg, v.captions);
+}

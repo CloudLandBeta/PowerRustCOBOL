@@ -24,7 +24,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
     let reference = match v.measure2.as_deref() {
         Some(n) => {
             column(a, n)?;
-            total(a, n).map(|r| (cx.label(n), r))
+            total(a, n).map(|r| (cx.named(n), r))
         }
         None => None,
     };
@@ -53,7 +53,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
                 arc(180.0 * frac),
                 rgb(p.series(0)),
                 num(stroke),
-                super::esc(&cx.label(measure)),
+                super::esc(&cx.named(measure)),
                 full(x)
             ));
         }

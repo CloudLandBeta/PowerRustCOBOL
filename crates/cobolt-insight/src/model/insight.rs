@@ -97,6 +97,13 @@ pub struct Visual {
     /// Backend accepts it because the version's own visual names it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub agg: BTreeMap<String, super::semantic::Aggregation>,
+    /// How a legend, a table's header or a reference names the field of a slot in [`Visual::agg`]: a template
+    /// with `{}` for the field's label, in the language the visual was made in (`"Average of {}"`). Kept only
+    /// beside an aggregation; a slot with an aggregation and no caption is named by [`Aggregation::caption`].
+    ///
+    /// [`Aggregation::caption`]: super::semantic::Aggregation::caption
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub captions: BTreeMap<String, String>,
     #[serde(default)]
     pub sort: Sort,
     /// Show the first `limit` rows only; 0 shows all.

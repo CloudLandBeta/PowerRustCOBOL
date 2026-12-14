@@ -456,6 +456,9 @@ pub fn change(doc: &Doc, visual: Option<&str>, what: &str, value: &str, slot: Op
         other => return Err(format!("the Format pane changes no {other}")),
     };
     tidy_aggregations(&mut v, &fields);
+    // A slot added up its own way is named so in the page's legends, headers and references, in the Studio's
+    // language, as the title is: a template the player fills with the field's label (T53's leftover).
+    v.captions = v.agg.iter().map(|(key, &agg)| (key.clone(), t.title_agg.replace("{agg}", agg_label(agg, t)).replace("{m}", "{}"))).collect();
     if v.title_auto {
         v.title = auto_title(&v, &fields, t);
     }

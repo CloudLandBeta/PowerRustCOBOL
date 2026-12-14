@@ -114,6 +114,14 @@ pub fn validate(insight: &Insight, catalog: &Catalog) -> Vec<Issue> {
                     _ => out.push(issue(format!("{at}.agg.{key}"), "An aggregation is chosen for a measure slot: measure, measure2 or measure3.".to_string())),
                 }
             }
+            // A caption names the field of a slot that has an aggregation, once.
+            for (key, caption) in &visual.captions {
+                if !visual.agg.contains_key(key) {
+                    out.push(issue(format!("{at}.captions.{key}"), format!("A caption is kept only beside an aggregation: the {key} slot has none in \"agg\".")));
+                } else if caption.matches("{}").count() != 1 {
+                    out.push(issue(format!("{at}.captions.{key}"), "A caption holds {} once, where the field's label goes (\"Average of {}\").".to_string()));
+                }
+            }
         }
     }
     out

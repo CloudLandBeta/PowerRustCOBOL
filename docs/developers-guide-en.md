@@ -21656,7 +21656,12 @@ table. A required well is marked \*. Under the wells are the dataset's **fields*
 - A measure's chip picks how it is added up: **Sum**, **Average**, **Minimum**, **Maximum** or
   **Count**. It starts with the model's own aggregation. Another choice is stored on the visual
   (`"agg": {"measure": "avg"}` in `insight.cins`), and a title kept from the fields says it:
-  *Average of Revenue by Channel*. A chip moved to another value well keeps its aggregation.
+  *Average of Revenue by Channel*. So do the legend, a table's header and a KPI's or gauge's
+  reference: the Studio stores the words in its language beside the choice
+  (`"captions": {"measure": "Average of {}"}`, where `{}` is the field's label, so a label changed
+  in the model still shows). A visual given an aggregation without a caption, by an agent's patch
+  say, is named in English: *Average of Revenue*. A chip moved to another value well keeps its
+  aggregation.
 - **✕** takes a field out of an optional well. A required well changes when you drop another
   field on it.
 

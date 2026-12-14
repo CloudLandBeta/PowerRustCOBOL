@@ -607,4 +607,15 @@ pub fn tidy_aggregations(visual: &mut Visual, fields: &[QueryField]) {
         .map(|(k, a)| (k.clone(), *a))
         .collect();
     visual.agg = keep;
+    let agg = &visual.agg;
+    visual.captions.retain(|key, _| agg.contains_key(key));
+}
+
+/// The name a slot of `visual` shows its field `label` by (T53): said with the visual's own aggregation when the
+/// slot has one (its caption, else [`Aggregation::caption`]), else the label as it is.
+pub fn slot_caption(visual: &Visual, key: &str, label: &str) -> String {
+    match visual.agg.get(key) {
+        Some(agg) => visual.captions.get(key).map(String::as_str).unwrap_or(agg.caption()).replacen("{}", label, 1),
+        None => label.to_string(),
+    }
 }

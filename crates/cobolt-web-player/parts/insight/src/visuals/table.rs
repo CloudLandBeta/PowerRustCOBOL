@@ -24,7 +24,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
     if slots.is_empty() {
         return Err("Choose the table's columns.".into());
     }
-    let cols: Vec<(usize, String, bool)> = slots.iter().map(|(n, m)| Ok((column(a, n)?, cx.label(n), *m))).collect::<Result<_, String>>()?;
+    let cols: Vec<(usize, String, bool)> = slots.iter().map(|(n, m)| Ok((column(a, n)?, cx.named(n), *m))).collect::<Result<_, String>>()?;
     let key = v.dim.as_deref().map(|n| column(a, n)).transpose()?;
 
     // No style attribute: the host's strict CSP (`style-src 'self'`) would drop it. `insight.css` styles the

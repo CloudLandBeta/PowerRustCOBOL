@@ -172,6 +172,7 @@ fn fields_go_into_wells_by_click_or_drag_and_a_measure_chooses_its_aggregation()
     let mut k = doc.clone();
     apply(&mut k, &change(&doc, json!({"visual": "v-kpi-rev", "what": "add", "value": "channel"}))["patch"]);
     assert_eq!((visual(&k, "v-kpi-rev")["measure"].as_str(), &visual(&k, "v-kpi-rev")["agg"]), (Some("channel"), &json!({"measure": "count"})));
+    assert_eq!(visual(&k, "v-kpi-rev")["captions"], json!({"measure": "Count of {}"}), "named as counted wherever it shows");
     valid(&k);
 
     // The donut's values become an average: stored, said, and in the title it keeps from the fields.
@@ -181,13 +182,20 @@ fn fields_go_into_wells_by_click_or_drag_and_a_measure_chooses_its_aggregation()
     assert_eq!(visual(&a, "v-donut")["agg"], json!({"measure": "avg"}));
     assert_eq!(visual(&a, "v-donut")["title"], "Average of Revenue by Channel");
     assert_eq!(c["message"], "Value: Average of Revenue.");
+    assert_eq!(visual(&a, "v-donut")["captions"], json!({"measure": "Average of {}"}), "the legend's words, as the title's");
     valid(&a);
+    // In the Studio's language, as the title is.
+    let mut p = doc.clone();
+    apply(&mut p, &format_change(&request("pt", &doc, None, json!({"visual": "v-donut", "what": "agg", "slot": "measure", "value": "avg"}))).map(|s| serde_json::from_str::<Value>(&s).unwrap()).unwrap()["patch"]);
+    assert_eq!(visual(&p, "v-donut")["captions"]["measure"].as_str().unwrap().matches("{}").count(), 1);
+    assert_ne!(visual(&p, "v-donut")["captions"], visual(&a, "v-donut")["captions"], "Portuguese words: {}", visual(&p, "v-donut")["captions"]);
+    valid(&p);
     let html = format_pane(&request("en", &a, None, json!({"visual": "v-donut"}))).unwrap();
     assert!(html.contains("<option value=\"avg\" selected>Average</option>"));
     // Back to the field's own: nothing stored.
     let mut b = a.clone();
     apply(&mut b, &change(&a, json!({"visual": "v-donut", "what": "agg", "slot": "measure", "value": "sum"}))["patch"]);
-    assert!(visual(&b, "v-donut").get("agg").is_none(), "{}", visual(&b, "v-donut"));
+    assert!(visual(&b, "v-donut").get("agg").is_none() && visual(&b, "v-donut").get("captions").is_none(), "{}", visual(&b, "v-donut"));
     assert_eq!(visual(&b, "v-donut")["title"], "Revenue by Channel");
     // No aggregation on a dimension well.
     assert!(format_change(&request("en", &doc, None, json!({"visual": "v-donut", "what": "agg", "slot": "dim", "value": "avg"}))).is_err());

@@ -21,7 +21,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
     let value = sum(m, &a.rows);
     let before = cx.motion.previous.and_then(|p| column(p, measure).ok().and_then(|i| sum(i, &p.rows)));
     let reference = match v.measure2.as_deref() {
-        Some(n) => Some((cx.label(n), sum(column(a, n)?, &a.rows))),
+        Some(n) => Some((cx.named(n), sum(column(a, n)?, &a.rows))),
         None => None,
     };
 
@@ -35,7 +35,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
         None => "—".into(),
     };
     out.push_str(&label(w / 2.0, cy + big * 0.35, "middle", big, p.ink, &shown, " font-weight=\"600\" class=\"pr-iv-value\""));
-    out.push_str(&format!("<title>{}: {}</title>", super::esc(&cx.label(measure)), value.map_or("—".into(), full)));
+    out.push_str(&format!("<title>{}: {}</title>", super::esc(&cx.named(measure)), value.map_or("—".into(), full)));
     if let Some((name, target)) = reference {
         let line = match (value, target) {
             (Some(x), Some(t)) if t != 0.0 => {

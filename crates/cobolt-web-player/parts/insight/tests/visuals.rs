@@ -343,3 +343,32 @@ fn a_kpi_colors_its_change_by_which_way_the_measure_is_better() {
     assert_eq!(down_below, ("▼".into(), good), "better down: under the reference is good news, the arrow still down");
     assert_eq!(down_above, ("▲".into(), bad));
 }
+
+/// T53's leftover: a measure the visual adds up its own way is named so wherever it shows, not only in the
+/// title. A table's header, here: the visual's caption, in the language it was made in; without one, the
+/// aggregation's own words; a slot that follows the model, the label alone.
+#[test]
+fn a_measure_added_up_another_way_says_so_in_the_table_header() {
+    use cobolt_insight::model::semantic::Aggregation;
+    let header = |change: &dyn Fn(&mut cobolt_insight::model::insight::Visual)| -> String {
+        let p = player_with(|i| {
+            let v = i.pages.iter_mut().flat_map(|p| p.visuals.iter_mut()).find(|v| v.id == "v-table").unwrap();
+            change(v);
+        });
+        let a = answer(&["channel", "revenue", "margin", "orders"], json!([["Web", 24223, 9484.23, 111]]));
+        let markup = p.draw(&request("overview", "v-table", &a, 620.0, 300.0)).unwrap().markup;
+        markup.split("<thead>").nth(1).unwrap().split("</thead>").next().unwrap().to_string()
+    };
+    let column = |key: &str| key.to_string();
+    let plain = header(&|_| {});
+    assert!(plain.contains(">Revenue</th>"), "{plain}");
+    let avg = header(&|v| {
+        v.agg.insert(column("measure"), Aggregation::Avg);
+    });
+    assert!(avg.contains(">Average of Revenue</th>") && avg.contains(">Margin</th>"), "only the slot that adds up its own way: {avg}");
+    let pt = header(&|v| {
+        v.agg.insert(column("measure"), Aggregation::Avg);
+        v.captions.insert(column("measure"), "Média de {}".into());
+    });
+    assert!(pt.contains(">Média de Revenue</th>"), "{pt}");
+}
