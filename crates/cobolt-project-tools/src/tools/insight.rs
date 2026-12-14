@@ -624,43 +624,15 @@ fn read_model(root: &ProjectRoot, rel: &str) -> Result<(String, SemanticModel), 
     Ok((text, model))
 }
 
-/// The project's data sources, and the problems of any that cannot be read.
-fn sources(root: &ProjectRoot) -> Result<(Vec<DataSource>, Vec<String>), String> {
-    let mut out = Vec::new();
-    let mut problems = Vec::new();
-    for r in &view(root)?.datasources {
-        match root.resolve(r).and_then(|p| std::fs::read_to_string(p).map_err(|e| e.to_string())).and_then(|t| DataSource::from_toml(&t).map_err(|e| e.to_string())) {
-            Ok(ds) => out.push(ds),
-            Err(e) => problems.push(format!("{r}: {e}")),
-        }
-    }
-    Ok((out, problems))
-}
-
-/// The insights that read the model at `rel`.
-fn readers(root: &ProjectRoot, rel: &str) -> Result<Vec<String>, String> {
-    let mut out = Vec::new();
-    for r in &view(root)?.insights {
-        let insight = root.resolve(r).ok().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| Insight::from_json(&t).ok());
-        if let Some(i) = insight.filter(|i| i.model == rel) {
-            out.push(i.id);
-        }
-    }
-    Ok(out)
-}
-
 fn model_describe(root: &ProjectRoot, args: &Value) -> Result<Value, String> {
     let rel = model_rel(root, &need_str(args, "name", "model_describe")?)?;
     let (_, model) = read_model(root, &rel)?;
-    let (sources, mut problems) = sources(root)?;
-    if let Err(e) = cobolt_insight::fields::Catalog::new(&sources, Some(&model)) {
-        problems.push(e.message);
-    }
-    problems.extend(crate::insight_model::unresolved(&model, &sources));
+    let (sources, mut problems) = crate::insight_model::project_sources(root)?;
+    problems.extend(crate::insight_model::refusals(&model, &sources));
     Ok(json!({
         "file": rel,
         "model": serde_json::to_value(&model).map_err(|e| e.to_string())?,
-        "insights": readers(root, &rel)?,
+        "insights": crate::insight_model::readers(root, &rel)?,
         "ok": problems.is_empty(),
         "problems": problems,
     }))
@@ -673,34 +645,20 @@ fn model_apply_patch<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Va
     if host.unsaved(&path) {
         return Err(format!("{rel} has unsaved changes in the IDE; ask the developer to save or close it, then try again"));
     }
-    let (before, model) = read_model(root, &rel)?;
+    let (_, model) = read_model(root, &rel)?;
     let doc = serde_json::to_value(&model).map_err(|e| e.to_string())?;
     let patched = crate::json_patch::apply(&doc, patch)?;
     let changed: SemanticModel = serde_json::from_value(patched).map_err(|e| format!("the patched model is not a model: {e}"))?;
-    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
-    if changed.name != stem {
-        return Err(format!("name: a model's name is its file's, “{stem}”; it cannot be changed"));
-    }
-    // The leading comment is the developer's; the rest is written as the model writes itself.
-    let head: String = before.lines().take_while(|l| l.trim_start().starts_with('#') || l.trim().is_empty()).map(|l| format!("{l}\n")).collect();
-    let text = format!("{head}{}", changed.to_toml());
-    let back = SemanticModel::from_toml(&text).map_err(|e| format!("the patched model does not check: {e}"))?;
-    let (sources, _) = sources(root)?;
-    cobolt_insight::fields::Catalog::new(&sources, Some(&back)).map_err(|e| format!("the patched model does not resolve against the data sources: {}", e.message))?;
-    let unresolved = crate::insight_model::unresolved(&back, &sources);
-    if !unresolved.is_empty() {
-        return Err(format!("the patched model does not resolve against the data sources:\n- {}", unresolved.join("\n- ")));
-    }
-    if back == model {
+    let saved = crate::insight_model::save(root, &rel, &changed).map_err(|e| e.replacen("the model", "the patched model", 1))?;
+    if !saved.changed {
         return Ok(json!({ "file": rel, "changed": false, "model": doc }));
     }
-    insight::write_atomically(&path, text.as_bytes()).map_err(|e| format!("{rel}: {e}"))?;
-    host.written(std::slice::from_ref(&path));
+    host.written(std::slice::from_ref(&saved.path));
     Ok(json!({
         "file": rel,
         "changed": true,
-        "model": serde_json::to_value(&back).map_err(|e| e.to_string())?,
-        "insights": readers(root, &rel)?,
+        "model": serde_json::to_value(&saved.model).map_err(|e| e.to_string())?,
+        "insights": crate::insight_model::readers(root, &rel)?,
         "written": [rel],
     }))
 }

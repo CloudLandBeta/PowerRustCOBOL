@@ -21470,8 +21470,9 @@ Common Code and before Generated Code, with three groups:
 - **Insights:** each insight with its state and its live version, and *draft changed* when the
   draft differs from the live version. **+** is **New Insight…**.
 
-A row that cannot be read, or a record edited by hand, shows ⚠ with the reason. A click on a row
-opens its file in the editor. A published version's files open read-only.
+A row that cannot be read, or a record edited by hand, shows ⚠ with the reason. A click on a model
+opens it in the **model editor** (below); a click on another row opens its file in the text
+editor. A published version's files open read-only.
 
 > 📷 **Screenshot needed** — `insights-tree.png`. Open `examples/PowerInsights`, publish
 > *Sales performance 2026* once, expand **Visual Insights** and its three groups; capture the
@@ -21507,7 +21508,53 @@ not exist is not created. You never type a password in the wizard.
 **New Model** writes a starter model over every data source. Each visible column becomes a field:
 a **measure** (`SUM`) when it is a number and not a key, otherwise a **dimension**. A table is
 left-joined to another when it has a column named after that table's single key. No policy is
-written: add your row and column policies to the `.csem` in the editor.
+written: add your row and column policies in the model editor.
+
+#### The model editor
+
+A click on a model in the tree opens it in the Main Pane as what it holds, not as TOML. Each part
+of the file is a section with one row per entry:
+
+| Section | Each row |
+|---|---|
+| **Dimensions** | Name, label, table, column, synonyms. |
+| **Measures** | The same, plus the aggregation (sum, average, minimum, maximum, count), the format (money, whole number, decimal, percentage) and which way is better (↑ higher or ↓ lower). |
+| **Joins** | The left and right tables, the kind (inner, or left to keep the rows with no match) and the pairs of columns that must be equal. **+ Pair** adds one. |
+| **Row policies** | The table and column, the claim that lists what a person may see, and the claim value that means every row (`*`, say). |
+| **Column policies** | The fields, the groups that may not see them, and whether they are hidden or masked (kept, with blank values). |
+
+Each column's header says what the column means when the pointer rests on it. *Better when*, for
+example, says which way is good news for the measure: higher for revenue, lower for cost.
+
+- Tables and columns are picked from the project's data sources, so a field names a column that
+  exists. A column left at *(same as name)* is the field's own name. A table or column the sources
+  do not have shows ⚠.
+- **+ Dimension** and **+ Measure** list each data source's columns; a column already used by a
+  field is marked ✓. The new field is named after the column, or after the table and the column
+  when that name is taken (`customers_region`). A measure over a number column adds it up; over any
+  other column, it counts.
+- Synonyms and groups are typed as words separated by commas.
+- ↑ ↓ reorder a row and 🗑 removes it.
+
+What is wrong with the model is listed under the buttons as you type: a name used twice, a table or
+column no data source has, a join without columns, a policy on a field the model does not have.
+**Save** waits until the list is empty, so a model the editor writes always reads back and resolves
+against the sources. This is the same check an agent's `model_apply_patch` passes, and the two
+write the same way: the file's leading comment stays, the rest is written in the model's own
+layout, and nothing is written when the model has not changed. **Cmd+S** (Ctrl+S) saves it with the
+rest of the project.
+
+The line under the title names the insights that read the model. Insights name fields by their
+names, so renaming or removing a field breaks the queries that use it; check them in the Studio.
+
+- **Revert** reads the file again and drops your changes.
+- **Edit as text** opens the `.csem` in a text tab, for comments or anything the editor does not
+  show. It is offered while there are no unsaved changes.
+- The editor watches the file. When it changes on disk (a text tab, an agent, git), an editor
+  with no unsaved changes reloads it; one with changes says so and offers **Reload from disk**.
+- While the editor holds unsaved changes, an agent's `model_apply_patch` on that model is
+  refused, as for any unsaved file.
+- A model file that does not read opens as text, with the reason in Output, so you can mend it.
 
 **New Insight…** asks for a name and writes `insights/<id>/insight.cins` with one empty page on
 the project's first model. The id comes from the name (`Sales performance 2026` becomes

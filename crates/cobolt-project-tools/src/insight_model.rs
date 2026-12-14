@@ -30,7 +30,7 @@ use crate::insight_draft::id_for;
 use crate::root::ProjectRoot;
 
 /// *Order date* from `order_date`.
-fn label_for(name: &str) -> String {
+pub fn label_for(name: &str) -> String {
     let words = name.replace('_', " ");
     let mut c = words.chars();
     match c.next() {
@@ -145,6 +145,91 @@ pub fn unresolved(model: &SemanticModel, sources: &[DataSource]) -> Vec<String> 
     }
     out.dedup();
     out
+}
+
+/// The project's data sources, in the manifest's order, and the problems of those that cannot be read.
+pub fn project_sources(root: &ProjectRoot) -> Result<(Vec<DataSource>, Vec<String>), String> {
+    let view = cobolt_compiler::project_manifest_view(root.manifest()).map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    let mut problems = Vec::new();
+    for r in &view.datasources {
+        match root.resolve(r).map_err(|e| e.to_string()).and_then(|p| std::fs::read_to_string(p).map_err(|e| e.to_string())).and_then(|t| DataSource::from_toml(&t).map_err(|e| e.to_string())) {
+            Ok(ds) => out.push(ds),
+            Err(e) => problems.push(format!("{r}: {e}")),
+        }
+    }
+    Ok((out, problems))
+}
+
+/// The ids of the insights that read the model at `rel`.
+pub fn readers(root: &ProjectRoot, rel: &str) -> Result<Vec<String>, String> {
+    let view = cobolt_compiler::project_manifest_view(root.manifest()).map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for r in &view.insights {
+        let insight = root.resolve(r).ok().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| cobolt_insight::model::Insight::from_json(&t).ok());
+        if let Some(i) = insight.filter(|i| i.model == rel) {
+            out.push(i.id);
+        }
+    }
+    Ok(out)
+}
+
+/// What the file that held `before` becomes when it holds `model`: its leading comment, which is the
+/// developer's, then the model as it writes itself.
+pub fn text_over(before: &str, model: &SemanticModel) -> String {
+    let head: String = before.lines().take_while(|l| l.trim_start().starts_with('#') || l.trim().is_empty()).map(|l| format!("{l}\n")).collect();
+    format!("{head}{}", model.to_toml())
+}
+
+/// Why `model` may not be written over `sources`; empty when it may: the model's own check (what every
+/// reader makes) and the check across files ([`unresolved`]). The model editor shows them as they arise;
+/// [`save`] refuses while there are any.
+pub fn refusals(model: &SemanticModel, sources: &[DataSource]) -> Vec<String> {
+    if let Err(e) = SemanticModel::from_toml(&model.to_toml()) {
+        return vec![e.to_string()];
+    }
+    let mut out = Vec::new();
+    if let Err(e) = cobolt_insight::fields::Catalog::new(sources, Some(model)) {
+        out.push(e.message);
+    }
+    out.extend(unresolved(model, sources));
+    out
+}
+
+/// What [`save`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Saved {
+    /// The model as written, read back.
+    pub model: SemanticModel,
+    /// `false` when the file already held this model: nothing was written.
+    pub changed: bool,
+    /// The file, absolute.
+    pub path: std::path::PathBuf,
+}
+
+/// Writes `model` to the model file `rel` (`insights/models/sales.csem`), the one way both the IDE's model
+/// editor and `model_apply_patch` change a model: its name stays the file's, the leading comment is kept, and it
+/// is written only when it checks and resolves against the project's data sources ([`refusals`]) and differs
+/// from what the file holds.
+pub fn save(root: &ProjectRoot, rel: &str, model: &SemanticModel) -> Result<Saved, String> {
+    let path = root.resolve(rel).map_err(|e| e.to_string())?;
+    let before = std::fs::read_to_string(&path).map_err(|e| format!("{rel}: {e}"))?;
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+    if model.name != stem {
+        return Err(format!("name: a model's name is its file's, “{stem}”; it cannot be changed"));
+    }
+    let text = text_over(&before, model);
+    let back = SemanticModel::from_toml(&text).map_err(|e| format!("the model does not check: {e}"))?;
+    let (sources, _) = project_sources(root)?;
+    let refused = refusals(&back, &sources);
+    if !refused.is_empty() {
+        return Err(format!("the model does not resolve against the data sources:\n- {}", refused.join("\n- ")));
+    }
+    if SemanticModel::from_toml(&before).is_ok_and(|m| m == back) {
+        return Ok(Saved { model: back, changed: false, path });
+    }
+    write_atomically(&path, text.as_bytes()).map_err(|e| format!("{rel}: {e}"))?;
+    Ok(Saved { model: back, changed: true, path })
 }
 
 /// *New Model*: writes the starter model named `name` and lists it with the project's models through the

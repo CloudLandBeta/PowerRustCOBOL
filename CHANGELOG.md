@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.185 — 2026-12-14
+
+**Semantic models open in a model editor in the Main Pane, not as TOML: dimensions, measures, joins, row policies and column policies, one row per entry, with tables and columns picked from the project's data sources (spec 117 T50).**
+- **Each row** moves up or down or is removed; **+ Dimension** and **+ Measure** list every source's columns and add a field over the one picked (a measure over a number sums, over anything else counts). Synonyms and denied groups are typed as words separated by commas.
+- **Every column's header** explains the column when the pointer rests on it: *Better when* says which way is good news for the measure (higher for revenue, lower for cost).
+- **Problems show as you type** (a name used twice, an unknown table or column, a join with no columns), and **Save** stays off until there are none. **Revert**, **Edit as text** (only with nothing unsaved) and **Close** (asks first when there are unsaved changes); Cmd+S saves the model with the rest of the project.
+- **One write path:** the editor and the agent tool `model_apply_patch` both save through `insight_model::save`, which keeps the file's leading comment, refuses a model that does not check or does not resolve against the data sources, and writes nothing when the model is unchanged.
+- **Unsaved work is kept:** the agent tools refuse to write a model the editor holds unsaved; a text tab with unsaved changes to the same file stops Save; the project tree does not replace an editor with unsaved changes. The editor looks at the file every 2 seconds: a clean editor reloads a change made on disk, one with unsaved changes says so and offers **Reload from disk**.
+- **Texts:** 100 in six languages. **Docs:** Developer's Guide §27.2, *The model editor*.
+
 ## 2.1.184 — 2026-12-14
 
 **The Studio's Ask bar and state strip become a toolbar of icons in the title bar, so the page keeps the window's height (spec 117; operator, 2026-12-14).**

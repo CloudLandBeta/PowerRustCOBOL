@@ -76,6 +76,8 @@ mod task_wizard_glue;
 mod mcp_ide_tools;
 // Spec 117 T28, T30 — the commands of an insight's context menu, on the UI thread.
 mod insight_commands;
+// Spec 117 T50 — the semantic model editor in the Main Pane.
+mod model_editing;
 
 use crate::data_binding_guardian::{
     validate_binding_action, validate_binding_action_in, BindingActionGate, BindingActionGateReport,
@@ -792,6 +794,8 @@ pub struct CoboltApp {
     indexed_inspect: Option<IndexedInspectState>,
     /// Spec 087 R33 — the SQL connection editor in the main pane.
     sql_editor: Option<crate::panels::sql_connections::SqlConnectionEditor>,
+    /// Spec 117 T50 — a semantic model open in the model editor.
+    model_editor: Option<crate::panels::model_editor::ModelEditor>,
     /// Spec 117 T28, T30 — the dialog an insight's command opened.
     insight_dialog: Option<crate::panels::insight_versions::InsightDialog>,
     /// Spec 117 T29 — Add Data Source….
@@ -2432,6 +2436,7 @@ impl CoboltApp {
             inspect: None,
             indexed_inspect: None,
             sql_editor: None,
+            model_editor: None,
             insight_dialog: None,
             datasource_wizard: None,
             insight_studio: None,
@@ -12845,6 +12850,7 @@ impl CoboltApp {
             || self.inspect.as_ref().is_some_and(|st| st.designer.dirty)
             || self.editor.any_dirty()
             || self.settings_dirty()
+            || self.model_editor.as_ref().is_some_and(|e| e.dirty())
     }
 
     /// Persist everything unsaved, used by the close dialog's "Save before close".
@@ -12872,6 +12878,10 @@ impl CoboltApp {
                 self.after_form_saved(&p);
             }
         }
+        // Spec 117 T50 — before the text tabs, so a tab with unsaved changes to the same model stops it.
+        if self.model_editor.as_ref().is_some_and(|e| e.dirty()) {
+            self.save_model_editor();
+        }
         if let Err(e) = self.editor.save_all_dirty() {
             self.output.push_status(crate::ui_text::idef("Save failed: {}", &[&e]));
         }
@@ -12887,6 +12897,15 @@ impl CoboltApp {
             return;
         }
         self.asset_preview = None;
+        // Spec 117 T50 — a model opens in the model editor; anything else takes its place.
+        if self.is_model_file(&path) && self.open_model_editor(path.clone()) {
+            return;
+        }
+        if self.model_editor.as_ref().is_some_and(|e| e.dirty()) {
+            self.output.push_status(crate::ui_text::idef("{} has unsaved changes; save or revert them first", &[&self.model_editor.as_ref().map(|e| e.rel.clone()).unwrap_or_default()]));
+            return;
+        }
+        self.model_editor = None;
         // Spec 117 §8.2 — a published version and an archived insight's draft are read-only.
         let read_only = self.path_is_generated(&path) || self.project_dir().is_some_and(|d| insight_commands::insight_read_only(&d, &path));
         self.editor.open_file_ro(path, read_only);
@@ -18395,6 +18414,17 @@ impl eframe::App for CoboltApp {
                 if !matches!(&ev, ProjectPanelEvent::NewSqlConnection | ProjectPanelEvent::OpenSqlConnection(_) | ProjectPanelEvent::Insight { .. } | ProjectPanelEvent::AddDataSource) {
                     self.sql_editor = None;
                 }
+                // Spec 117 T50 — and the model editor, unless it holds unsaved changes. Open decides for
+                // itself (another model, or a file in its place).
+                if !matches!(&ev, ProjectPanelEvent::Open(_) | ProjectPanelEvent::Insight { .. } | ProjectPanelEvent::AddDataSource | ProjectPanelEvent::NewModel | ProjectPanelEvent::NewInsight) {
+                    match self.model_editor.as_ref() {
+                        Some(ed) if ed.dirty() => {
+                            let line = crate::ui_text::idef("{} has unsaved changes; save or revert them first", &[&ed.rel]);
+                            self.output.push_status(line);
+                        }
+                        _ => self.model_editor = None,
+                    }
+                }
                 match ev {
                     ProjectPanelEvent::NewSqlConnection => self.open_sql_editor(None),
                     ProjectPanelEvent::OpenSqlConnection(name) => self.open_sql_editor(Some(&name)),
@@ -18602,6 +18632,8 @@ impl eframe::App for CoboltApp {
             self.show_settings_pane(root_ui, &tr);
         } else if self.sql_editor.is_some() {
             self.show_sql_editor(root_ui, &tr);
+        } else if self.model_editor.is_some() {
+            self.show_model_editor(root_ui);
         } else if self.indexed_inspect.is_some() {
             self.show_indexed_inspector(root_ui, &tr);
         } else if self.asset_preview.is_some() {

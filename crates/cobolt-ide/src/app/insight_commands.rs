@@ -132,6 +132,10 @@ impl CoboltApp {
                 unsaved.push(st.path.clone());
             }
         }
+        // Spec 117 T50 — a model with unsaved changes in the model editor.
+        if let Some(ed) = self.model_editor.as_ref().filter(|e| e.dirty()) {
+            unsaved.push(ed.path.clone());
+        }
         unsaved
     }
 
