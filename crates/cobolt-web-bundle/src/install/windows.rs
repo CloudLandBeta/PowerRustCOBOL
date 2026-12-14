@@ -386,6 +386,17 @@ try {
 
     if ($HasBackend) {
         Swap-Dir (Join-Path $Pkg 'bin') (Join-Path $InstallDir 'bin')
+        # The insights this package deploys (spec 117 T59) replace the last run's; a package with none takes them away.
+        $pkgInsights = Join-Path $Pkg 'insights'
+        $insights = Join-Path $InstallDir 'insights'
+        if (Test-Path -LiteralPath $pkgInsights) {
+            Swap-Dir $pkgInsights $insights
+        } elseif (Test-Path -LiteralPath $insights) {
+            $insightsPrev = "$insights.prev"
+            if (Test-Path -LiteralPath $insightsPrev) { Remove-Item -LiteralPath $insightsPrev -Recurse -Force }
+            Rename-Item -LiteralPath $insights -NewName (Split-Path $insightsPrev -Leaf)
+            Add-Undo ({ Rename-Item -LiteralPath $insightsPrev -NewName (Split-Path $insights -Leaf) }.GetNewClosure())
+        }
 
         $toml = Join-Path $InstallDir 'backend.toml'
         $newToml = Join-Path $Pkg 'backend.toml'
@@ -536,7 +547,7 @@ try {
     if ($Cert) { $state += "CERT=$Cert" }
     if ($Key) { $state += "KEY=$Key" }
     [System.IO.File]::WriteAllText($StateFile, (($state -join "`r`n") + "`r`n"), $Utf8)
-    foreach ($p in @((Join-Path $InstallDir 'web.prev'), (Join-Path $InstallDir 'bin.prev'))) { if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue } }
+    foreach ($p in @((Join-Path $InstallDir 'web.prev'), (Join-Path $InstallDir 'bin.prev'), (Join-Path $InstallDir 'insights.prev'))) { if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue } }
 
     if ($Update) { Say (Msg 'done_update') } else { Say (Msg 'done') }
     $scheme = if ($Wss) { 'https' } else { 'http' }

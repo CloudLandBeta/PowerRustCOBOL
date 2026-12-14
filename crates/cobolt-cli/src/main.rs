@@ -105,6 +105,12 @@ fn main() {
         Some("package") => cmd_package(&args[2..]),
         Some("mcp") => cmd_mcp(&args[2..]),
         Some("backend") => cmd_backend(&args[2..]),
+        // Spec 117 T64: the operator's commands on an installation folder; the installed Backend answers the same ones
+        // (`<exe> insight …`) on the installation it is in.
+        Some("insight") => {
+            let code = cobolt_insight::operate::cli("rcrun", None, &args[2..], &cobolt_insight::operate::actor_from_env(), &mut std::io::stdout().lock(), &mut std::io::stderr().lock());
+            process::exit(code);
+        }
         Some("version") => cmd_version(),
         Some("help") | Some("--help") | Some("-h") => cmd_help(),
         Some(other) => {
@@ -837,6 +843,10 @@ fn cmd_help() {
         "         [--debug] [--accept-breaking] [--quiet]\n",
         "  rcrun backend auth test [dir]         Test the [identity] provider and reCAPTCHA settings\n",
         "                                         (one line per check; no value is printed)\n",
+        "  rcrun insight list --folder DIR       The insights an installed application deploys (spec 117 §11.4);\n",
+        "  rcrun insight versions|activate|archive|reactivate|prune <id> … --folder DIR\n",
+        "                                         see `rcrun insight --help`. On the server, the installed\n",
+        "                                         Backend answers the same: bin/<exe> insight …\n",
         "  rcrun version                         Print version\n",
         "  rcrun help                            Print this message\n",
         "\n",

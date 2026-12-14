@@ -1,6 +1,25 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.197 — 2026-12-14
+
+**The installed Backend runs the operator's insight commands on its own installation, and the install scripts now install the package's insights (spec 117 M8, T64; plan §10.2 C5, P12).**
+- **Fixed (T59):** the install scripts (`install/unix.rs`, `install/windows.rs`) did not copy the package's `insights/` folder, so an installed Backend found none of the versions the package carried. They now install it beside the Backend, replacing the last run's, as `web/` and `bin/` are replaced. A package with no insights takes the old folder away, so no stale deployment is served. Undoing a failed install restores it.
+- **`cobolt_insight::operate`:** the commands on an installation folder.
+  - `list`; `versions <id>`, each version checked against its `SHA256SUMS`.
+  - `activate <id> --version N`, which is also how you roll back (§9.3); `archive <id>`; `reactivate <id> --version N`.
+  - `prune <id> --keep N` keeps the newest N, the live version and the one before it.
+
+  A change is checked first: the version must be carried, intact, and have its page, and the insight's state must allow the change. A refused change writes nothing, and asking for what already is writes nothing and is not audited. Each file is written by a temporary file and a rename, in an order that never serves what is not there. The Backend's `target.toml` changes before the page's `live.json` when a version goes live. When an insight is archived, the `ARCHIVED` mark is written first. Nothing needs a restart or an nginx reload. Each change appends one JSON line (`kind: audit`, action, user, insight, target, before and after) to `insights-audit.log` in the installation folder. That file survives reinstalls.
+- **Where they run (C5, P12 as proposed):** the server has no `rcrun`. The installed Backend answers `<exe> insight …` before it loads anything, on the installation whose `bin/` it is in (`standalone::main_with`, so both the Cargo-built Backend and the module runner answer). On a development computer, `rcrun insight … --folder DIR` does the same. Exit codes: 0 done, 1 refused, 2 usage.
+- **Who may run them (P10, decided in T64):** whoever can write the installation folder: the operating system's permissions are the control, and the audit line names `SUDO_USER`, else the session's user. A group list in a file that the same people can edit would add nothing.
+- **Tests:**
+  - `cobolt-insight` `operate` (4): a rollback, archive and reactivate with one audit line each; six refusals that write nothing, including a version changed after publishing; prune; the command line.
+  - `cobolt-backend-runner` `insight_operate`: the runner copied into a scratch installation's `bin/` and run from elsewhere.
+  - `install::unix` `the_insights_are_installed_beside_the_backend_and_taken_away_with_the_package`, the script's own step run on three packages and undone.
+- **Docs:** Developer's Guide §27.7, *operating the insights of an installed application*; `rcrun help`.
+
+
 ## 2.1.196 — 2026-12-14
 
 **The nginx site serves the insights: each version's files, its live pointer, and each insight's page, or 410 when the insight is archived (spec 117 M8, T60; T56 decided).**

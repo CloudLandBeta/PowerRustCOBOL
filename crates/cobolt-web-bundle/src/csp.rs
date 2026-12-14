@@ -193,7 +193,7 @@ pub fn nginx_static(headers: &[(String, String)], indent: &str) -> String {
 /// The name of the empty file whose presence in `insights/<id>/` of the web folder says the insight is archived: its
 /// page answers 410 Gone. A deployment writes it with an archived insight's `live.json`; nginx tests for it on each
 /// request, so archiving or reactivating an insight on a server needs no reload.
-pub const INSIGHT_ARCHIVED_MARK: &str = "ARCHIVED";
+pub const INSIGHT_ARCHIVED_MARK: &str = cobolt_insight::operate::ARCHIVED_MARK;
 
 /// The nginx locations of a site whose application has Visual Insights (spec 117 §11.3; plan §10 C1, §10.6), to sit in
 /// the server block after [`nginx_static`]. Three locations, each repeating `headers`, since nginx drops the server's

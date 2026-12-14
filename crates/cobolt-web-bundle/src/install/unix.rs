@@ -519,6 +519,16 @@ done
 if [ "$HAS_BACKEND" = 1 ]; then
   swap_dir "$WORK/pkg/bin" "$INSTALL_DIR/bin"
   must chmod 755 "$INSTALL_DIR/bin" "$INSTALL_DIR/bin/$EXE"
+  # The insights this package deploys (spec 117 T59) replace the last run's; a package with none takes them away.
+  if [ -d "$WORK/pkg/insights" ]; then
+    swap_dir "$WORK/pkg/insights" "$INSTALL_DIR/insights"
+    find "$INSTALL_DIR/insights" -type d -exec chmod 755 {} +
+    find "$INSTALL_DIR/insights" -type f -exec chmod 644 {} +
+  elif [ -e "$INSTALL_DIR/insights" ]; then
+    rm -rf "$INSTALL_DIR/insights.prev"
+    must mv "$INSTALL_DIR/insights" "$INSTALL_DIR/insights.prev"
+    undo "mv $(q "$INSTALL_DIR/insights.prev") $(q "$INSTALL_DIR/insights")"
+  fi
 
   if [ -f "$INSTALL_DIR/backend.toml" ]; then
     cp -p "$INSTALL_DIR/backend.toml" "$WORK/toml.prev"
@@ -632,7 +642,7 @@ mkdir -p "$STATE_DIR"
   [ -z "$CERT" ] || printf 'CERT=%s\n' "$CERT"
   [ -z "$KEY" ] || printf 'KEY=%s\n' "$KEY"
 } >"$STATE_DIR/install.conf"
-rm -rf "$INSTALL_DIR/web.prev" "$INSTALL_DIR/bin.prev"
+rm -rf "$INSTALL_DIR/web.prev" "$INSTALL_DIR/bin.prev" "$INSTALL_DIR/insights.prev"
 
 if command -v getenforce >/dev/null 2>&1 && [ "$(getenforce 2>/dev/null)" = Enforcing ]; then
   warn "$(fmt "$M_w_selinux" "chcon -R -t httpd_sys_content_t $INSTALL_DIR/web; setsebool -P httpd_can_network_connect 1")"
@@ -870,6 +880,65 @@ mod tests {
         assert_eq!(std::fs::read(pkg.join("web").join("app.wasm")).unwrap(), binary, "a binary file is not edited");
         // The site the script writes for nginx gets the name in its security header too.
         assert!(text.contains("sed -e \"s|$(esc_re \"$PLACEHOLDER\")|$PAGE_HOST|g\""), "the nginx site is named too");
+    }
+
+    /// Spec 117 T59/T60: the step that installs the package's insights beside the Backend, run three times on one folder:
+    /// a first package with insights, a second that replaces them (the old ones kept until the end, as `web/` is), and a
+    /// third with none, which takes them away so the Backend serves no stale deployment. Undoing restores each.
+    #[cfg(unix)]
+    #[test]
+    fn the_insights_are_installed_beside_the_backend_and_taken_away_with_the_package() {
+        let text = sample(TargetOs::Linux, Lang::En, true, true).script();
+        let helper = |name: &str| {
+            let start = text.find(&format!("\n{name}() {{")).unwrap_or_else(|| panic!("{name} is in the script")) + 1;
+            let end = start + text[start..].find("\n}\n").unwrap() + 3;
+            text[start..end].to_owned()
+        };
+        let one_line = |name: &str| text.lines().find(|l| l.starts_with(&format!("{name}() {{"))).unwrap_or_else(|| panic!("{name}")).to_owned();
+        let start = text.find("  # The insights this package deploys").expect("the step is in the script");
+        let end = start + text[start..].find("\n  fi\n").unwrap() + "\n  fi\n".len();
+        let step = &text[start..end];
+        let cleanup = text.lines().find(|l| l.starts_with("rm -rf \"$INSTALL_DIR/web.prev\"")).unwrap();
+        assert!(cleanup.contains("\"$INSTALL_DIR/insights.prev\""), "{cleanup}");
+
+        let tmp = tempfile::tempdir().unwrap();
+        let (work, install) = (tmp.path().join("work"), tmp.path().join("install"));
+        std::fs::create_dir_all(&install).unwrap();
+        let run = |pkg: &[(&str, &str)], then: &str| {
+            let _ = std::fs::remove_dir_all(&work);
+            for (f, t) in pkg {
+                let p = work.join("pkg").join(f);
+                std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+                std::fs::write(p, t).unwrap();
+            }
+            std::fs::create_dir_all(work.join("pkg")).unwrap();
+            let script = format!(
+                "set -u\nUNDO=()\nfail() {{ echo \"FAIL $1\" >&2; exit 1; }}\nfmt() {{ printf '%s' \"$1\"; }}\nM_e_failed=failed\n{}\n{}\n{}\n{}\nWORK={}\nINSTALL_DIR={}\n{step}{then}\n",
+                one_line("q"),
+                one_line("undo"),
+                one_line("must"),
+                helper("swap_dir"),
+                work.display(),
+                install.display()
+            );
+            let out = std::process::Command::new("bash").arg("-c").arg(&script).output().unwrap();
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        };
+        let read = |rel: &str| std::fs::read_to_string(install.join(rel)).ok();
+        let undo_all = "\nfor ((i=${#UNDO[@]}-1; i>=0; i--)); do eval \"${UNDO[$i]}\"; done";
+
+        run(&[("insights/sales/target.toml", "v1"), ("insights/sales/versions/v0001/SHA256SUMS", "x")], &format!("\n{cleanup}"));
+        assert_eq!(read("insights/sales/target.toml").as_deref(), Some("v1"), "a first package installs its insights");
+        run(&[("insights/sales/target.toml", "v2")], "");
+        assert_eq!((read("insights/sales/target.toml").as_deref(), read("insights.prev/sales/target.toml").as_deref()), (Some("v2"), Some("v1")), "a second replaces them, keeping the old until the end");
+        assert!(read("insights/sales/versions/v0001/SHA256SUMS").is_none(), "nothing of the old deployment is left in the new one");
+        run(&[], &format!("\n{cleanup}"));
+        assert!(!install.join("insights").exists() && !install.join("insights.prev").exists(), "a package with no insights takes them away");
+        run(&[("insights/sales/target.toml", "v3")], &format!("\n{cleanup}"));
+        run(&[], undo_all);
+        assert_eq!(read("insights/sales/target.toml").as_deref(), Some("v3"), "undoing a package with none puts them back");
+        run(&[("insights/sales/target.toml", "v4")], undo_all);
+        assert_eq!(read("insights/sales/target.toml").as_deref(), Some("v3"), "undoing a package with insights puts the last ones back");
     }
 
     /// 2.1.95: a browser sends the site's name in lowercase, so the name typed is written in lowercase in the page, in

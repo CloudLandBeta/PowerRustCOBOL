@@ -10,6 +10,7 @@
 //! <backend> [--config backend.toml] [--env-file FILE] [--log-file FILE]
 //!           [--service [--service-name NAME]]   (Windows only)
 //!           [--check] [--describe] [--version]
+//! <backend> insight list|versions|activate|archive|reactivate|prune …   (spec 117 §11.4)
 //! ```
 //!
 //! `--check` validates the configuration and prints what it would do;
@@ -35,7 +36,7 @@ use crate::log::{LogSink, StdoutSink};
 use crate::logfile::{LogWriter, RotatingLog};
 use crate::serve::Options;
 
-const USAGE: &str = "usage: backend [--config backend.toml] [--env-file FILE] [--log-file FILE] [--service [--service-name NAME]] [--check] [--describe] [--version]";
+const USAGE: &str = "usage: backend [--config backend.toml] [--env-file FILE] [--log-file FILE] [--service [--service-name NAME]] [--check] [--describe] [--version]\n       backend insight list|versions|activate|archive|reactivate|prune … (backend insight --help)";
 
 /// The arguments of a run.
 #[derive(Debug, Default, Clone)]
@@ -105,6 +106,17 @@ fn parse(args: &[String]) -> Parsed {
     Parsed::Run(a)
 }
 
+/// `<backend> insight …`: [`cobolt_insight::operate::cli`] on the installation folder, the one that holds `bin/` with
+/// this executable in it (as an install script lays it out), unless `--folder` names another.
+fn insight_command(args: &[String]) -> i32 {
+    let exe = std::env::current_exe().ok();
+    let program = exe.as_deref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "backend".into());
+    let installed = exe.as_deref().and_then(|p| p.parent()).filter(|bin| bin.file_name().is_some_and(|n| n == "bin")).and_then(|bin| bin.parent()).map(PathBuf::from);
+    let root = installed.or_else(|| std::env::current_dir().ok());
+    let actor = cobolt_insight::operate::actor_from_env();
+    cobolt_insight::operate::cli(&program, root.as_deref(), args, &actor, &mut std::io::stdout().lock(), &mut std::io::stderr().lock())
+}
+
 /// Where the backend says things: standard error, and the log file when there is one. A service has
 /// no terminal, so with a log file the lines go there and to standard error only when someone is looking.
 pub(crate) struct Out {
@@ -155,6 +167,11 @@ pub fn main(bundle: &[u8], args: Vec<String>) -> i32 {
 /// [`main`] for a Backend that is not packed as programs: the arguments, the options, the service and the exit codes are
 /// the same, and only the loading differs.
 pub fn main_with(load: &Loader<'_>, args: Vec<String>) -> i32 {
+    // Spec 117 T64 (plan §10.2 C5, P12): the operator's commands on the installation this Backend runs from. The
+    // server has no `rcrun`, so the Backend answers them; nothing is loaded and nothing listens.
+    if args.first().map(String::as_str) == Some("insight") {
+        return insight_command(&args[1..]);
+    }
     let a = match parse(&args) {
         Parsed::Run(a) => a,
         Parsed::Leave(code) => return code,

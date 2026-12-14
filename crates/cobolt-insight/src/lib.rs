@@ -32,6 +32,7 @@ pub mod exec;
 pub mod fields;
 pub mod layout;
 pub mod model;
+pub mod operate;
 pub mod player;
 pub mod service;
 pub mod sql;

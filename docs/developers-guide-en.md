@@ -21940,6 +21940,33 @@ page's own policy, so they can be framed only by the application's own pages. `l
 cached. The insight's page at `/insights/<id>/` answers *410 Gone* while the insight is archived.
 The application's own pages keep their policy.
 
+**Operating the insights of an installed application.** On the server, the installed Backend
+answers the operator's commands on the installation it is in. Run it from its `bin/` folder, with
+`sudo` on Linux and macOS:
+
+```bash
+sudo /opt/myapp/bin/myapp-backend insight list
+sudo /opt/myapp/bin/myapp-backend insight versions sales
+sudo /opt/myapp/bin/myapp-backend insight activate sales --version 2
+sudo /opt/myapp/bin/myapp-backend insight archive sales
+sudo /opt/myapp/bin/myapp-backend insight reactivate sales --version 3
+sudo /opt/myapp/bin/myapp-backend insight prune sales --keep 3
+```
+
+- **activate** points the insight at another version the package carried. This is also how you
+  roll back. The version is checked against its hashes first.
+- **archive** makes the page answer *410 Gone*, and the Backend then serves none of the insight's
+  versions.
+- **reactivate** brings an archived insight back with the version you name.
+- **prune** removes the versions that are not among the newest ones you keep, the live one, and
+  the one before it.
+
+Each change takes effect at the next request, with no restart and no nginx reload. Each one is
+recorded as a line in `insights-audit.log` in the installation folder, naming the user who ran
+`sudo`. Whoever can write the installation folder can run these commands. A new package, once
+installed, replaces what they changed. On a development computer,
+`rcrun insight … --folder DIR` does the same on a folder you name.
+
 ### 27.8 Caveats
 
 - **Desktop forms only, for now.** On a Web (`.wcfrm`) or Mobile (`.mcfrm`) form, Check refuses

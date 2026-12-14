@@ -25,6 +25,8 @@ cobolt-semantic = { path = "../cobolt-semantic" }
 # `kb-semantic`: Run Form carries the built-in semantic model, so a
 # KnowledgeBase set to Builtin behaves as in the built application (spec 068).
 cobolt-runtime  = { path = "../cobolt-runtime", features = ["kb-semantic"] }
+# Spec 117 T64: `rcrun insight` on an installation folder (`cobolt_insight::operate`).
+cobolt-insight  = { path = "../cobolt-insight" }
 cobolt-stdlib   = { path = "../cobolt-stdlib" }
 tracing              = { workspace = true }
 tracing-subscriber   = { workspace = true }

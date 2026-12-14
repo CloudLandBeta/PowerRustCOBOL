@@ -1,0 +1,401 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+//
+// Licensed under the Apache License, Version 2.0.
+// See the LICENSE file in the project root for full license information.
+
+//! **Operating a deployed target** (spec 117 §11.4, T64; plan §10.2 C5, P10, P12): the operator's commands on an
+//! installed application, run by the installed Backend (`<exe> insight …`) and by `rcrun insight --folder DIR`.
+//!
+//! An installation, as a package lays it out (`cobolt_project_tools::insight_deploy`) and its install script puts it:
+//!
+//! ```text
+//! <install>/insights/<id>/target.toml      what this deployment serves (crate::target), read by the Backend
+//! <install>/insights/<id>/versions/vNNNN/  each version carried, checked against its SHA256SUMS
+//! <install>/web/insights/<id>/live.json    the version the insight's page loads, read by the browser
+//! <install>/web/insights/<id>/ARCHIVED     present while the insight is archived: nginx answers 410
+//! <install>/web/insights/<id>/vNNNN/       each version's page
+//! <install>/insights-audit.log             one JSON line per change made here
+//! ```
+//!
+//! Each change is checked first (the version carried and intact, the insight's state), then written file by file, each
+//! by a temporary file and a rename, in the order that never serves what is not there: the Backend's `target.toml`
+//! before the page's pointer when a version goes live, the page's mark before the Backend's file when an insight is
+//! archived. Nothing needs a restart or a reload: the Backend reads `target.toml` at each request and nginx tests for
+//! the mark at each request. Who may run them is who may write the installation folder (P10, as decided in T64: the
+//! operating system's permissions are the control; the audit line names the user).
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use crate::state::is_insight_id;
+use crate::target::{TargetFile, TARGET_FILE};
+use crate::version;
+
+/// The empty file whose presence says an insight is archived; nginx answers 410 for its page while it is there.
+pub const ARCHIVED_MARK: &str = "ARCHIVED";
+
+/// Where each change made by these commands is recorded, in the installation folder: one JSON line each.
+pub const AUDIT_FILE: &str = "insights-audit.log";
+
+/// An insight as an installation serves it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Deployed {
+    pub id: String,
+    /// What its `target.toml` says, or why it cannot be read.
+    pub target: Result<TargetFile, String>,
+}
+
+/// One version carried by an installation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Carried {
+    pub number: u32,
+    /// What its `version.toml` says, once its files are checked, or why they do not check.
+    pub info: Result<version::VersionInfo, String>,
+    pub live: bool,
+}
+
+/// A change to one insight's deployment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+    /// Serve this version (a rollback is the same: §9.3).
+    Activate(u32),
+    /// Serve nothing; the page answers 410.
+    Archive,
+    /// An archived insight serves this version again.
+    Reactivate(u32),
+    /// Remove the versions that are not among the newest `keep`, the live one, and the one before it.
+    Prune { keep: usize },
+}
+
+impl Change {
+    fn verb(&self) -> &'static str {
+        match self {
+            Change::Activate(_) => "activate",
+            Change::Archive => "archive",
+            Change::Reactivate(_) => "reactivate",
+            Change::Prune { .. } => "prune",
+        }
+    }
+}
+
+/// What a change did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Done {
+    /// What to tell the operator.
+    pub message: String,
+    /// Whether anything was written (a change asked of what already is writes nothing and is not audited).
+    pub changed: bool,
+}
+
+fn target_path(root: &Path, id: &str) -> PathBuf {
+    root.join("insights").join(id).join(TARGET_FILE)
+}
+
+fn web_dir(root: &Path, id: &str) -> PathBuf {
+    root.join("web").join("insights").join(id)
+}
+
+fn version_dir(root: &Path, id: &str, n: u32) -> PathBuf {
+    root.join("insights").join(id).join("versions").join(version::folder_name(n))
+}
+
+fn read_target(root: &Path, id: &str) -> Result<TargetFile, String> {
+    let path = target_path(root, id);
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("{id} is not deployed here ({}: {e}).", path.display()))?;
+    TargetFile::from_toml(&text).map_err(|e| format!("{id}'s deployment cannot be trusted ({}: {e}).", path.display()))
+}
+
+/// Every insight the installation at `root` deploys, by id.
+pub fn list(root: &Path) -> Result<Vec<Deployed>, String> {
+    let dir = root.join("insights");
+    let entries = match std::fs::read_dir(&dir) {
+        Ok(e) => e,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(format!("{} cannot be read: {e}", dir.display())),
+    };
+    let mut ids: Vec<String> = entries
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().join(TARGET_FILE).is_file())
+        .filter_map(|e| e.file_name().to_str().map(str::to_owned))
+        .filter(|id| is_insight_id(id))
+        .collect();
+    ids.sort();
+    Ok(ids.into_iter().map(|id| Deployed { target: read_target(root, &id), id }).collect())
+}
+
+/// The versions the installation carries of `id`, each checked against its `SHA256SUMS`.
+pub fn versions(root: &Path, id: &str) -> Result<Vec<Carried>, String> {
+    if !is_insight_id(id) {
+        return Err(format!("“{id}” is not an insight's id."));
+    }
+    let t = read_target(root, id)?;
+    Ok(t.versions
+        .iter()
+        .map(|&n| Carried { number: n, info: version::verify(&version_dir(root, id, n)).map_err(|e| e.to_string()), live: t.live == Some(n) && !t.archived })
+        .collect())
+}
+
+/// Writes `bytes` to `path` by a temporary file beside it and a rename, so a reader sees the old file or the new one.
+fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let dir = path.parent().ok_or_else(|| format!("{} has no folder", path.display()))?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("{} cannot be created: {e}", dir.display()))?;
+    let tmp = dir.join(format!(".{}.{}.tmp", path.file_name().and_then(|n| n.to_str()).unwrap_or("file"), std::process::id()));
+    let written = (|| {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, path)
+    })();
+    written.map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("{} cannot be written: {e}", path.display())
+    })
+}
+
+fn live_json(t: &TargetFile) -> String {
+    format!("{}\n", serde_json::json!({ "version": t.live, "archived": t.archived }))
+}
+
+/// A version that may go live: carried, and its files as published.
+fn check_version(root: &Path, id: &str, t: &TargetFile, n: u32) -> Result<(), String> {
+    if !t.versions.contains(&n) {
+        let carried: Vec<String> = t.versions.iter().map(|v| v.to_string()).collect();
+        return Err(format!("Version {n} of {id} is not installed here (installed: {}).", if carried.is_empty() { "none".into() } else { carried.join(", ") }));
+    }
+    version::verify(&version_dir(root, id, n)).map(|_| ()).map_err(|e| format!("Version {n} of {id} cannot be trusted: {e}. Install the package again."))?;
+    if !web_dir(root, id).join(version::folder_name(n)).join("index.html").is_file() {
+        return Err(format!("Version {n} of {id} has no page under web/insights/{id}/{}/. Install the package again.", version::folder_name(n)));
+    }
+    Ok(())
+}
+
+/// Makes `change` to the deployment of `id` in the installation at `root`, as `actor`, and records it in
+/// [`AUDIT_FILE`]. Refused, it changes nothing.
+pub fn apply(root: &Path, id: &str, change: Change, actor: &str) -> Result<Done, String> {
+    if !is_insight_id(id) {
+        return Err(format!("“{id}” is not an insight's id."));
+    }
+    let before = read_target(root, id)?;
+    let mut after = before.clone();
+    let mark = web_dir(root, id).join(ARCHIVED_MARK);
+    let nothing = |message: String| Ok(Done { message, changed: false });
+    let mut removed: Vec<u32> = Vec::new();
+    let message = match change {
+        Change::Activate(n) => {
+            if before.archived {
+                return Err(format!("{id} is archived: reactivate it with a version (insight reactivate {id} --version N)."));
+            }
+            if before.live == Some(n) {
+                return nothing(format!("Version {n} of {id} is already live on {}; nothing changed.", before.target));
+            }
+            check_version(root, id, &before, n)?;
+            after.live = Some(n);
+            replace(&target_path(root, id), after.to_toml().as_bytes())?;
+            replace(&web_dir(root, id).join("live.json"), live_json(&after).as_bytes())?;
+            format!("Version {n} of {id} is live on {} (was {}).", after.target, before.live.map_or("none".into(), |v| v.to_string()))
+        }
+        Change::Reactivate(n) => {
+            if !before.archived {
+                return Err(format!("{id} is not archived: use insight activate {id} --version {n}."));
+            }
+            check_version(root, id, &before, n)?;
+            after.archived = false;
+            after.live = Some(n);
+            replace(&target_path(root, id), after.to_toml().as_bytes())?;
+            replace(&web_dir(root, id).join("live.json"), live_json(&after).as_bytes())?;
+            match std::fs::remove_file(&mark) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(format!("{} cannot be removed: {e}; {id} serves version {n}, but its page still answers 410.", mark.display())),
+            }
+            format!("{id} is reactivated on {}: version {n} is live.", after.target)
+        }
+        Change::Archive => {
+            if before.archived {
+                return nothing(format!("{id} is already archived; nothing changed."));
+            }
+            after.archived = true;
+            after.live = None;
+            replace(&mark, b"")?;
+            replace(&web_dir(root, id).join("live.json"), live_json(&after).as_bytes())?;
+            replace(&target_path(root, id), after.to_toml().as_bytes())?;
+            format!("{id} is archived on {}: its page answers 410 Gone and the Backend serves none of its versions.", after.target)
+        }
+        Change::Prune { keep } => {
+            if keep == 0 {
+                return Err("--keep must be 1 or more.".into());
+            }
+            let mut kept: Vec<u32> = before.versions.iter().rev().take(keep).copied().collect();
+            if let Some(live) = before.live {
+                kept.push(live);
+                if let Some(prev) = before.versions.iter().filter(|&&v| v < live).max() {
+                    kept.push(*prev);
+                }
+            }
+            removed = before.versions.iter().copied().filter(|v| !kept.contains(v)).collect();
+            if removed.is_empty() {
+                return nothing(format!("{id} keeps all {} of its versions; nothing changed.", before.versions.len()));
+            }
+            after.versions.retain(|v| !removed.contains(v));
+            // The Backend stops serving them before their files go.
+            replace(&target_path(root, id), after.to_toml().as_bytes())?;
+            let mut left = Vec::new();
+            for &n in &removed {
+                for dir in [version_dir(root, id, n), web_dir(root, id).join(version::folder_name(n))] {
+                    // A published version is read-only (§9.2); a version no longer served may go.
+                    version::make_writable(&dir);
+                    if let Err(e) = std::fs::remove_dir_all(&dir) {
+                        if e.kind() != std::io::ErrorKind::NotFound {
+                            left.push(format!("{}: {e}", dir.display()));
+                        }
+                    }
+                }
+            }
+            let names: Vec<String> = removed.iter().map(|v| v.to_string()).collect();
+            let mut m = format!("{id}: version {} removed; {} kept.", names.join(", "), after.versions.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(", "));
+            if !left.is_empty() {
+                m.push_str(&format!(" No longer served, but not deleted: {}.", left.join("; ")));
+            }
+            m
+        }
+    };
+    let record = serde_json::json!({
+        "kind": "audit",
+        "time": crate::state::now_utc(),
+        "action": change.verb(),
+        "actor": actor,
+        "insight": id,
+        "target": after.target,
+        "live_before": before.live,
+        "live": after.live,
+        "archived": after.archived,
+        "removed": removed,
+    });
+    let path = root.join(AUDIT_FILE);
+    let appended = std::fs::OpenOptions::new().create(true).append(true).open(&path).and_then(|mut f| f.write_all(format!("{record}\n").as_bytes()));
+    if let Err(e) = appended {
+        return Err(format!("{message} But the audit line could not be written to {}: {e}.", path.display()));
+    }
+    Ok(Done { message, changed: true })
+}
+
+/// Who runs the command, as the audit line names them: the user who called `sudo`, else the session's user.
+pub fn actor_from_env() -> String {
+    ["SUDO_USER", "USER", "USERNAME"].iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.trim().is_empty())).unwrap_or_else(|| "unknown".into())
+}
+
+/// The usage of the commands, as `program` (the installed Backend's name, or `rcrun`) is called.
+pub fn usage(program: &str, folder_required: bool) -> String {
+    let f = if folder_required { " --folder DIR" } else { " [--folder DIR]" };
+    format!(
+        "usage: {program} insight list{f}\n       {program} insight versions <id>{f}\n       {program} insight activate <id> --version N{f}\n       {program} insight archive <id>{f}\n       {program} insight reactivate <id> --version N{f}\n       {program} insight prune <id> --keep N{f}\n"
+    )
+}
+
+/// Runs `args` (what follows `insight`) on the installation at `--folder`, or at `default_root`. Exit codes: 0 done,
+/// 1 refused, 2 a usage error.
+pub fn cli(program: &str, default_root: Option<&Path>, args: &[String], actor: &str, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
+    let usage_error = |err: &mut dyn Write, what: String| {
+        let _ = writeln!(err, "{what}\n{}", usage(program, default_root.is_none()));
+        2
+    };
+    let mut words: Vec<&str> = Vec::new();
+    let (mut folder, mut number, mut keep): (Option<PathBuf>, Option<u32>, Option<usize>) = (None, None, None);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut value = |name: &str| it.next().cloned().ok_or_else(|| format!("{name} needs a value."));
+        match a.as_str() {
+            "--folder" => match value("--folder") {
+                Ok(v) => folder = Some(PathBuf::from(v)),
+                Err(e) => return usage_error(err, e),
+            },
+            "--version" => match value("--version").and_then(|v| v.trim().parse::<u32>().ok().filter(|n| *n > 0).ok_or(format!("--version {v} is not a version number."))) {
+                Ok(n) => number = Some(n),
+                Err(e) => return usage_error(err, e),
+            },
+            "--keep" => match value("--keep").and_then(|v| v.trim().parse::<usize>().ok().filter(|n| *n > 0).ok_or(format!("--keep {v} is not a number of versions."))) {
+                Ok(n) => keep = Some(n),
+                Err(e) => return usage_error(err, e),
+            },
+            "-h" | "--help" => {
+                let _ = write!(out, "{}", usage(program, default_root.is_none()));
+                return 0;
+            }
+            other if other.starts_with('-') => return usage_error(err, format!("Unknown option {other}.")),
+            other => words.push(other),
+        }
+    }
+    let Some(root) = folder.or_else(|| default_root.map(Path::to_path_buf)) else {
+        return usage_error(err, "--folder names the installation folder.".into());
+    };
+    let refused = |err: &mut dyn Write, e: String| {
+        let _ = writeln!(err, "{e}");
+        1
+    };
+    match (words.as_slice(), number, keep) {
+        (["list"], None, None) => match list(&root) {
+            Ok(rows) if rows.is_empty() => {
+                let _ = writeln!(out, "No insight is deployed in {}.", root.display());
+                0
+            }
+            Ok(rows) => {
+                let _ = writeln!(out, "{:<24} {:<12} {:<9} {:<10} versions", "insight", "target", "live", "state");
+                let mut code = 0;
+                for r in rows {
+                    match r.target {
+                        Ok(t) => {
+                            let live = t.live.map_or("-".into(), |v| v.to_string());
+                            let vs: Vec<String> = t.versions.iter().map(|v| v.to_string()).collect();
+                            let _ = writeln!(out, "{:<24} {:<12} {:<9} {:<10} {}", r.id, t.target, live, if t.archived { "archived" } else { "active" }, vs.join(", "));
+                        }
+                        Err(e) => {
+                            code = 1;
+                            let _ = writeln!(out, "{:<24} {e}", r.id);
+                        }
+                    }
+                }
+                code
+            }
+            Err(e) => refused(err, e),
+        },
+        (["versions", id], None, None) => match versions(&root, id) {
+            Ok(rows) => {
+                let mut code = 0;
+                for c in rows {
+                    let live = if c.live { " (live)" } else { "" };
+                    match c.info {
+                        Ok(i) => {
+                            let _ = writeln!(out, "{:>5}{live}  {}  {}  {}", c.number, i.label, i.time, i.author);
+                        }
+                        Err(e) => {
+                            code = 1;
+                            let _ = writeln!(out, "{:>5}{live}  cannot be trusted: {e}", c.number);
+                        }
+                    }
+                }
+                code
+            }
+            Err(e) => refused(err, e),
+        },
+        (["activate", id], Some(n), None) => report(apply(&root, id, Change::Activate(n), actor), out, err),
+        (["archive", id], None, None) => report(apply(&root, id, Change::Archive, actor), out, err),
+        (["reactivate", id], Some(n), None) => report(apply(&root, id, Change::Reactivate(n), actor), out, err),
+        (["prune", id], None, Some(k)) => report(apply(&root, id, Change::Prune { keep: k }, actor), out, err),
+        ([], _, _) => usage_error(err, "Which command?".into()),
+        _ => usage_error(err, format!("insight {} is not a command these take.", args.join(" "))),
+    }
+}
+
+fn report(done: Result<Done, String>, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
+    match done {
+        Ok(d) => {
+            let _ = writeln!(out, "{}", d.message);
+            0
+        }
+        Err(e) => {
+            let _ = writeln!(err, "{e}");
+            1
+        }
+    }
+}
