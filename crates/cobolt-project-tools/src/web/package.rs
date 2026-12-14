@@ -22,6 +22,8 @@
 //!   backend.toml        production: made from backend/backend.toml of the project (see [`production_config`])
 //!   data/               the project's data/, only a seed for a first install
 //!   assets/KB/          the project's Application Knowledge Base, when it has one
+//!   insights/<id>/      each insight's published versions and its target.toml (spec 117 T59, crate::insight_deploy)
+//!   web/insights/<id>/  each version's page and live.json
 //!   LICENSE  NOTICE  NOTICE-RUNTIME.txt
 //! ```
 //!
@@ -561,7 +563,7 @@ fn twin_of(target_exe: &Path, runner_path: &Path, work: &Path) -> Result<PathBuf
 }
 
 /// Everything the zip holds, from the project's folder, the bundle, the Backend and the production settings.
-fn zip_entries(project_dir: &Path, bundle: &Path, backend: Option<(&Path, &Production)>) -> Result<Vec<Entry>, String> {
+fn zip_entries(project_dir: &Path, bundle: &Path, backend: Option<(&Path, &Production)>, insights: &crate::insight_deploy::Deployment) -> Result<Vec<Entry>, String> {
     let mut entries = Vec::new();
     let mut files = Vec::new();
     // The deployment kit (`hosting/`) is for hosting the files somewhere else: an installed server has no use for it; a source map is a debug file.
@@ -592,6 +594,14 @@ fn zip_entries(project_dir: &Path, bundle: &Path, backend: Option<(&Path, &Produ
             for (rel, path) in kb {
                 entries.push(Entry { name: format!("assets/KB/{rel}"), source: Source::Path(path), mode: 0o644 });
             }
+        }
+        // Spec 117 T59: the insights' versions beside the Backend, their pages beside the site's.
+        for (name, content) in &insights.files {
+            let source = match content {
+                crate::insight_deploy::Content::File(p) => Source::Path(p.clone()),
+                crate::insight_deploy::Content::Made(b) => Source::Bytes(b.clone()),
+            };
+            entries.push(Entry { name: name.clone(), source, mode: 0o644 });
         }
     }
     entries.push(Entry { name: "LICENSE".into(), source: Source::Bytes(cobolt_compiler::LICENSE_TEXT.as_bytes().to_vec()), mode: 0o644 });
@@ -678,6 +688,8 @@ struct Checked {
     request: WebBuildRequest,
     project_dir: PathBuf,
     production: Option<Production>,
+    /// The insights the package carries (spec 117 T59); empty without a Backend to serve them.
+    insights: crate::insight_deploy::Deployment,
 }
 
 /// Spec 121: with `[auth] own_sessions = true` no token is accepted, so a program of `exports.toml` that is not `public`
@@ -732,7 +744,17 @@ fn check_project(manifest: &Path) -> Result<Checked, PackageError> {
     } else {
         None
     };
-    Ok(Checked { request, project_dir, production })
+    // Spec 117 T59: the insights' versions, checked before anything is built, so a damaged one stops the package here.
+    let listed = cobolt_compiler::project_manifest_view(manifest).map(|v| v.insights).map_err(PackageError::Refused)?;
+    let insights = match (&production, listed.is_empty()) {
+        (_, true) => crate::insight_deploy::Deployment::default(),
+        (Some(_), false) => crate::insight_deploy::deployment(&project_dir, &listed).map_err(PackageError::Refused)?,
+        (None, false) => crate::insight_deploy::Deployment {
+            notes: vec!["The project has insights but no Backend to serve their data: they are not packaged.".into()],
+            ..Default::default()
+        },
+    };
+    Ok(Checked { request, project_dir, production, insights })
 }
 
 /// The page, built once whatever the number of systems: the bundle and the security headers its hosting kit carries.
@@ -824,7 +846,7 @@ fn write_package(checked: &Checked, page: &Page, made: &Made, os: TargetOs, syst
     let production = checked.production.as_ref();
     let stage = Scratch::new("stage").map_err(PackageError::Failed)?;
     let stem = file_stem(&checked.request.name);
-    let entries = zip_entries(&checked.project_dir, &page.bundle, made.exe.as_deref().zip(production)).map_err(PackageError::Failed)?;
+    let entries = zip_entries(&checked.project_dir, &page.bundle, made.exe.as_deref().zip(production), &checked.insights).map_err(PackageError::Failed)?;
     let zip_path = stage.0.join(format!("{stem}.zip"));
     let (zip_bytes, sha256, files_in_zip) = write_zip(&zip_path, entries).map_err(PackageError::Failed)?;
 
@@ -908,7 +930,7 @@ fn write_package(checked: &Checked, page: &Page, made: &Made, os: TargetOs, syst
         wss: install.wss,
         required_secrets: production.map(|p| p.required_secrets.clone()).unwrap_or_default(),
         backend: made.made.clone(),
-        notes: Vec::new(),
+        notes: checked.insights.notes.clone(),
         timings: Vec::new(),
         seconds: 0.0,
     })
@@ -944,7 +966,7 @@ pub fn package_web_with(
     let page = build_page(&checked.request)?;
     let made = build_and_prove(&checked, foreign, runner.as_ref(), &mut m)?;
     let mut packaged = write_package(&checked, &page, &made, target_os(foreign), foreign.or_else(System::host), &options.lang, out_dir, false, &mut m)?;
-    packaged.notes = made.notes;
+    packaged.notes.splice(0..0, made.notes);
     packaged.timings = m.finish();
     packaged.seconds = started.elapsed().as_secs_f64();
     Ok(packaged)
@@ -1090,7 +1112,7 @@ pub fn package_web_all_with(
             let dir = stage.join(folder);
             let mut packaged = write_package(&checked, &page, made, os, system, &options.lang, &dir, true, &mut m)?;
             packaged.timings = m.finish();
-            packaged.notes = made.notes.clone();
+            packaged.notes.splice(0..0, made.notes.iter().cloned());
             let launcher = std::fs::read_dir(&dir)
                 .ok()
                 .and_then(|d| d.filter_map(Result::ok).map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "command" || x == "cmd")));
@@ -1399,13 +1421,50 @@ mod tests {
         (0..z.len()).map(|i| z.by_index(i).unwrap().name().unwrap().into_owned()).collect()
     }
 
+    /// Spec 117 T59: the insights' deployment goes into the zip with the Backend that serves it, and not into a site
+    /// with no Backend.
+    #[test]
+    fn the_zip_carries_the_insights_beside_their_backend() {
+        use crate::insight_deploy::{Content, Deployment};
+        let tmp = tempfile::tempdir().unwrap();
+        let (project, bundle, exe) = fixture(tmp.path());
+        let page = project.join("insights/sales/versions/v0001/bundle/index.html");
+        std::fs::create_dir_all(page.parent().unwrap()).unwrap();
+        std::fs::write(&page, "<p>v1</p>").unwrap();
+        let deployed = Deployment {
+            target: cobolt_insight::state::PRODUCTION,
+            files: vec![
+                ("insights/sales/versions/v0001/bundle/index.html".into(), Content::File(page.clone())),
+                ("web/insights/sales/v0001/index.html".into(), Content::File(page)),
+                ("insights/sales/target.toml".into(), Content::Made(b"format = 1\n".to_vec())),
+                ("web/insights/sales/live.json".into(), Content::Made(b"{\"version\":1}\n".to_vec())),
+            ],
+            notes: vec![],
+            insights: vec!["sales".into()],
+        };
+        let production = production_config(GOOD, "backend/backend.toml", "wss://oficina.example.com/ws").unwrap();
+        let with = tmp.path().join("with.zip");
+        write_zip(&with, zip_entries(&project, &bundle, Some((&exe, &production)), &deployed).unwrap()).unwrap();
+        let names = listing(&with);
+        for want in ["insights/sales/versions/v0001/bundle/index.html", "web/insights/sales/v0001/index.html", "insights/sales/target.toml", "web/insights/sales/live.json", "web/index.html", "backend.toml"] {
+            assert!(names.iter().any(|x| x == want), "{want}: {names:?}");
+        }
+        let mut z = zip::ZipArchive::new(std::fs::File::open(&with).unwrap()).unwrap();
+        let mut live = String::new();
+        std::io::Read::read_to_string(&mut z.by_name("web/insights/sales/live.json").unwrap(), &mut live).unwrap();
+        assert_eq!(live, "{\"version\":1}\n");
+        let site = tmp.path().join("site.zip");
+        write_zip(&site, zip_entries(&project, &bundle, None, &deployed).unwrap()).unwrap();
+        assert!(!listing(&site).iter().any(|x| x.contains("insights/")), "no Backend, no insights");
+    }
+
     #[test]
     fn the_zip_holds_what_runs_and_nothing_else_and_is_the_same_bytes_twice() {
         let started = Instant::now();
         let tmp = tempfile::tempdir().unwrap();
         let (project, bundle, exe) = fixture(tmp.path());
         let production = production_config(GOOD, "backend/backend.toml", "wss://oficina.example.com/ws").unwrap();
-        let entries = || zip_entries(&project, &bundle, Some((&exe, &production))).unwrap();
+        let entries = || zip_entries(&project, &bundle, Some((&exe, &production)), &Default::default()).unwrap();
         let (a, b) = (tmp.path().join("a.zip"), tmp.path().join("b.zip"));
         let (bytes_a, sha_a, n) = write_zip(&a, entries()).unwrap();
         let (bytes_b, sha_b, _) = write_zip(&b, entries()).unwrap();
@@ -1432,7 +1491,7 @@ mod tests {
         assert_eq!(z.by_name("web/index.html").unwrap().unix_mode(), Some(0o100644));
         // A project with no Backend: the site only.
         let site_only = tmp.path().join("site.zip");
-        write_zip(&site_only, zip_entries(&project, &bundle, None).unwrap()).unwrap();
+        write_zip(&site_only, zip_entries(&project, &bundle, None, &Default::default()).unwrap()).unwrap();
         let site = listing(&site_only);
         assert!(site.iter().all(|x| x.starts_with("web/") || x == "LICENSE" || x.starts_with("NOTICE")), "{site:?}");
         println!(

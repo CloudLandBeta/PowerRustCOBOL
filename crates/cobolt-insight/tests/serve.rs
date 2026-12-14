@@ -289,3 +289,48 @@ fn serve_a_refusal_says_what_was_asked_for_and_nothing_else() {
     let a = cobolt_insight::service::answer(std::path::Path::new("/nowhere"), &record(&["001", "sales", "1", "p", "v", "000000", ""]), &|_| String::new(), &[], "", 0, cobolt_insight::service::Drafts::Refused);
     assert_eq!((a.refused, a.about.insight.as_str(), a.about.visual.as_str()), (Some(cobolt_insight::service::refusal::REQUEST), "sales", "v"), "{}", a.message);
 }
+
+/// T58/T59: a deployment's `target.toml` says what it serves. An archived insight serves nothing, a version the package
+/// does not carry is not served, and a file changed by hand serves nothing of that insight. A project folder has none.
+#[test]
+fn serve_a_deployment_serves_what_its_target_file_says() {
+    use cobolt_insight::state::{Actor, StateFile, PRODUCTION, TEST};
+    use cobolt_insight::target::{TargetFile, TARGET_FILE};
+    let p = project("target");
+    let (page, donut, ..) = ids();
+    let c = claims(&[("regions", "North")]);
+    let ask = |version: &str| answer(&p.0, &record(["003", ID, version, &page, &donut, ""]), &c, &[], "", 0, Drafts::Refused);
+    let file = p.0.join("insights").join(ID).join(TARGET_FILE);
+    assert_eq!(ask("1").status, STATUS_RUN, "no target.toml: a project folder serves its versions");
+
+    let ana = Actor { who: "ana", when: "2026-12-14T12:00:00Z" };
+    let v1 = StateFile::create(ID, &ana).publish(&ana, None).unwrap();
+    let tested = v1.promote(&ana, TEST, 1, None).unwrap();
+    let live = tested.promote(&ana, PRODUCTION, 1, None).unwrap();
+    let production = TargetFile::of(&live, PRODUCTION, &[1, 1]).unwrap();
+    assert_eq!((production.live, production.versions.as_slice(), production.archived), (Some(1), &[1][..], false));
+    assert_eq!(TargetFile::of(&v1, PRODUCTION, &[1]).unwrap().live, None, "nothing promoted: Production serves no version yet");
+    std::fs::write(&file, production.to_toml()).unwrap();
+    assert_eq!(TargetFile::from_toml(&production.to_toml()).unwrap(), TargetFile { hash: TargetFile::from_toml(&production.to_toml()).unwrap().hash, ..production.clone() });
+    assert_eq!(ask("1").status, STATUS_RUN, "a version the package carries");
+
+    let without = TargetFile { versions: vec![], ..production.clone() };
+    std::fs::write(&file, without.to_toml()).unwrap();
+    let a = ask("1");
+    assert_eq!((a.status, a.refused, a.message.as_str()), (STATUS_REFUSED, Some(refusal::VERSION), format!("Version 1 of {ID} is not deployed here.").as_str()));
+
+    let archived = TargetFile::of(&live.archive(&ana, None).unwrap(), PRODUCTION, &[1]).unwrap();
+    assert_eq!((archived.archived, archived.live), (true, None));
+    std::fs::write(&file, archived.to_toml()).unwrap();
+    let a = ask("1");
+    assert_eq!((a.status, a.refused, a.message.as_str()), (STATUS_REFUSED, Some(refusal::VERSION), format!("{ID}: this insight has been archived.").as_str()));
+
+    // Edited by hand: archived = false written over, the hash kept. The whole file is refused.
+    std::fs::write(&file, archived.to_toml().replace("archived = true", "archived = false")).unwrap();
+    let a = ask("1");
+    assert_eq!((a.status, a.refused), (STATUS_REFUSED, Some(refusal::VERSION)), "{}", a.message);
+    assert!(a.message.contains("cannot be trusted") && a.message.contains("hash"), "{}", a.message);
+
+    assert!(TargetFile::of(&live.archive(&ana, None).unwrap().remove(&ana, None).unwrap(), PRODUCTION, &[1]).is_none(), "a Removed insight is not deployed");
+    assert!(TargetFile::of(&live, "staging", &[1]).is_none());
+}

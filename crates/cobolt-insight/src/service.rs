@@ -574,6 +574,18 @@ fn load(root: &std::path::Path, id: &str, version: &str) -> Result<Served, Refus
         return Ok(Served { insight, model, sources });
     }
     let number = version_number(version)?;
+    // A deployment says what it serves (T58, T59): an archived insight nothing, and only the versions it carries. A
+    // project folder has no `target.toml`, and serves every version it has.
+    let deployed = folder.join(crate::target::TARGET_FILE);
+    if deployed.is_file() {
+        let target = crate::target::TargetFile::from_toml(&read(&deployed)?).map_err(|e| Refused { message: format!("{id}'s deployment cannot be trusted: {e}") })?;
+        if target.archived {
+            return refused(format!("{id}: this insight has been archived."));
+        }
+        if !target.serves(number) {
+            return refused(format!("Version {number} of {id} is not deployed here."));
+        }
+    }
     let dir = folder.join("versions").join(crate::version::folder_name(number));
     // A version never published is said as such, not as a damaged one.
     if !dir.is_dir() {

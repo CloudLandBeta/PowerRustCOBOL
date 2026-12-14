@@ -1,6 +1,30 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.195 — 2026-12-14
+
+**A Web package carries the insights' published versions, and the installed Backend serves only what it carries (spec 117 M8, T59; the rest of T58).**
+- **`cobolt_insight::target`:** `insights/<id>/target.toml` records what one deployment serves: the target, its live version, whether the insight is archived, and the versions carried. It is hashed like `state.toml`. `TargetFile::of(state, target, versions)` builds it from the record. A Removed insight is not deployed, and an archived one serves nothing whatever pointer it kept.
+- **Service (T58):** where it finds a `target.toml`, the service refuses with 90 (audited as a version not served):
+  - an archived insight, with *this insight has been archived*;
+  - a version the deployment does not carry, with *not deployed here*;
+  - a file whose hash does not match, with *cannot be trusted*.
+
+  A project folder has no `target.toml` and serves every version it has, as before.
+- **Package (T59, plan §10 C1, P11 as proposed):** `crate::insight_deploy::deployment` runs in the package's first step, so problems stop it before anything is built. For each insight the manifest lists that is not Removed, it adds:
+  - every published version, checked against its `SHA256SUMS` (A8), under `insights/<id>/versions/vNNNN/`;
+  - each version's `bundle/` under `web/insights/<id>/vNNNN/`;
+  - `insights/<id>/target.toml` and `web/insights/<id>/live.json`.
+
+  The package is for Production when an insight has a version there, else for Test. The package's notes name the target, each insight with no version on it, and each never published. A changed version, a `state.toml` edited by hand, or a list entry outside `insights/<id>/insight.cins` stops the package. Never packaged: the draft, the record, the models and the data sources. A project with insights but no Backend packages none of them, and says so.
+- **Not yet:** the nginx locations and the shell page for `web/insights/` (T60, T61). An end-to-end package of a Web project with an insight is left for M8's acceptance (T67).
+- **Tests:**
+  - `cobolt-insight` `serve_a_deployment_serves_what_its_target_file_says`.
+  - `cobolt-project-tools` `insight_deploy` (3 tests): what is carried and what is not, the Test package, a changed page and an edited record refused.
+  - `web::package` `the_zip_carries_the_insights_beside_their_backend`, and `package_web`'s refusal tests unchanged.
+- **Docs:** Developer's Guide §27.7, *what a Web package carries of the insights*.
+
+
 ## 2.1.194 — 2026-12-14
 
 **A refused insight request is audited: insight, version, page and visual, never the filters (spec 117 M8, T65; plan §10 C4).**

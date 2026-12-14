@@ -36,5 +36,6 @@ pub mod player;
 pub mod service;
 pub mod sql;
 pub mod state;
+pub mod target;
 pub mod validate;
 pub mod version;

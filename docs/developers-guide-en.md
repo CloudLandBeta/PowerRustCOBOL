@@ -21922,6 +21922,18 @@ adds the `insight`, `version`, `page` and `visual` the request named:
 A name that is not a plain name (letters, digits, `-`, `_` and `.`, at most 64) is written `?`.
 The filter values the page sent are in neither line.
 
+**What a Web package carries of the insights.** When a Web project with a Backend is packaged
+(**Package Project…**, `rcrun package`), the zip carries every published version of each insight that is
+not removed, checked against its hashes first. A version changed since it was published stops the
+package, and so does a `state.toml` edited by hand. The package is for Production when an insight
+has a version there (see **Promote…**), otherwise for Test. For each insight it also writes
+`insights/<id>/target.toml`, which records the version that target serves, whether the insight is
+archived, and the versions carried. The installed Backend serves only what that file says: an
+archived insight is refused with *this insight has been archived*, and any other version with
+*not deployed here*. A `target.toml` changed by hand serves nothing until the next package. The
+draft, the record, the models and the data sources are never packaged. The package's notes name
+the target and each insight that has no version on it.
+
 ### 27.8 Caveats
 
 - **Desktop forms only, for now.** On a Web (`.wcfrm`) or Mobile (`.mcfrm`) form, Check refuses
