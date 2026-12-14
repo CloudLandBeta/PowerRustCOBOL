@@ -1201,7 +1201,29 @@ fn handle(mut stream: TcpStream, state: &State) -> std::io::Result<()> {
         // policy (spec 117 T60, T61, T63).
         let project = state.insights.lock().ok().and_then(|p| p.clone());
         let headers: Vec<(&str, String)> = cobolt_web_bundle::csp::insight_file_headers(bare).into_iter().filter(|(k, _)| *k != "Cache-Control").collect();
-        match project.map_or(InsightAnswer::NotFound, |p| insight_answer(&p, bare)) {
+        let answer = match shell_path(bare) {
+            Some((_, false)) => InsightAnswer::Redirect(format!("{bare}/")),
+            // The page itself is the bundle's, served as the application's page is; an archived insight's is gone.
+            Some((id, true)) if project.as_deref().is_some_and(|p| insight_archived(p, id)) => InsightAnswer::Gone,
+            Some((id, true)) => match resolve(&state.root, &format!("/insights/{id}/index.html")) {
+                Ok(file) => InsightAnswer::Shell(file),
+                Err(_) => InsightAnswer::NotFound,
+            },
+            None => project.map_or(InsightAnswer::NotFound, |p| insight_answer(&p, bare)),
+        };
+        match answer {
+            InsightAnswer::Shell(file) => match std::fs::read(&file) {
+                Ok(body) => {
+                    let body = if state.live_reload { with_reload_script(&body) } else { body };
+                    respond(&mut stream, 200, "OK", "text/html; charset=utf-8", &[], &body, head_only, state)?
+                }
+                Err(_) => text_response(&mut stream, 404, "Not Found", "not found", head_only, state)?,
+            },
+            InsightAnswer::Redirect(to) => respond(&mut stream, 301, "Moved Permanently", "text/plain; charset=utf-8", &[("Location", to)], b"", head_only, state)?,
+            InsightAnswer::Gone => {
+                let body = format!("{}\n", cobolt_web_bundle::csp::ARCHIVED_TEXT);
+                respond(&mut stream, 410, "Gone", "text/plain; charset=utf-8", &[], body.as_bytes(), head_only, state)?
+            }
             InsightAnswer::File(file) => match std::fs::read(&file) {
                 Ok(body) => respond(&mut stream, 200, "OK", mime_for(&file), &headers, &body, head_only, state)?,
                 Err(_) => text_response(&mut stream, 404, "Not Found", "not found", head_only, state)?,
@@ -1247,6 +1269,34 @@ pub enum InsightAnswer {
     Refused,
     /// Anything else: no such insight, version or file, a removed insight, or a path the installed site does not serve.
     NotFound,
+    /// The insight's own page (T62), the bundle's `insights/<id>/index.html`.
+    Shell(PathBuf),
+    /// `/insights/<id>` without its slash: where the page's base is right.
+    Redirect(String),
+    /// The page of an archived insight.
+    Gone,
+}
+
+/// The insight id of a path naming its own page (T62), and whether it is written as the page needs: `/insights/<id>/`
+/// or `/insights/<id>/index.html` (`true`), or `/insights/<id>` (`false`).
+fn shell_path(path: &str) -> Option<(&str, bool)> {
+    let rest = path.strip_prefix("/insights/")?;
+    let (id, tail) = rest.split_once('/').unwrap_or((rest, "-"));
+    let id_ok = !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    match tail {
+        _ if !id_ok => None,
+        "-" => Some((id, false)),
+        "" | "index.html" => Some((id, true)),
+        _ => None,
+    }
+}
+
+/// Whether the insight `id` of the project at `project` is archived, by its record.
+fn insight_archived(project: &Path, id: &str) -> bool {
+    std::fs::read_to_string(project.join("insights").join(id).join("state.toml"))
+        .ok()
+        .and_then(|t| cobolt_insight::state::StateFile::from_toml(&t).ok())
+        .is_some_and(|r| r.file.state == cobolt_insight::state::State::Archived)
 }
 
 /// The answer for `path` (a URL path without its query) under `/insights/`, from the project at `project`:
@@ -1476,6 +1526,25 @@ mod tests {
             assert!(!String::from_utf8_lossy(&r.body).contains("DRAFT") && !String::from_utf8_lossy(&r.body).contains("version"), "{path}");
         }
         assert_eq!(get(server.port(), "/insights/sales/v0002/..%2F..%2Finsight.cins").status, 403);
+
+        // T62: the insight's own page is the bundle's, served as the application's page is (with the reload script);
+        // without its slash it is sent to where its base is right; an archived insight's is gone.
+        for id in ["sales", "old"] {
+            std::fs::create_dir_all(root.join("insights").join(id)).unwrap();
+            std::fs::write(root.join("insights").join(id).join("index.html"), format!("<!doctype html><html><head></head><body>the page of {id}</body></html>")).unwrap();
+        }
+        for path in ["/insights/sales/", "/insights/sales/index.html"] {
+            let page = get(server.port(), path);
+            let body = String::from_utf8_lossy(&page.body).into_owned();
+            assert_eq!(page.status, 200, "{path}");
+            assert!(body.contains("the page of sales") && body.contains(RELOAD_SCRIPT_PATH), "{path}: {body}");
+            assert_eq!(page.header("Access-Control-Allow-Origin"), None, "{path}: the application's page, not a version's");
+        }
+        let moved = get(server.port(), "/insights/sales");
+        assert_eq!((moved.status, moved.header("Location")), (301, Some("/insights/sales/")));
+        let gone = get(server.port(), "/insights/old/");
+        assert_eq!((gone.status, String::from_utf8_lossy(&gone.body).trim()), (410, cobolt_web_bundle::csp::ARCHIVED_TEXT));
+        assert_eq!(get(server.port(), "/insights/nope/").status, 404, "no page for an insight the bundle has none for");
         cobolt_insight::version::make_writable(&outer);
         let _ = std::fs::remove_dir_all(&outer);
     }

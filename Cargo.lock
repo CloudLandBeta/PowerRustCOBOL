@@ -2542,6 +2542,7 @@ dependencies = [
  "cobolt-wasm",
  "cobolt-wasm-abi",
  "cobolt-web-bundle",
+ "cobolt-wire",
  "dirs 5.0.1",
  "egui",
  "flate2",

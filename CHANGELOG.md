@@ -1,6 +1,35 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.203 — 2026-12-14
+
+**Each insight of a Web project has a page of its own at `/insights/<id>/` (spec 117 T62, plan C2).**
+- **The page is the application's own,** started on a form the Web Build makes for the insight. The form is never a file of the project: one Viewer filling the window, with no toolbar, showing `insight:<id>@Live`.
+  - The forms are named `PR-INSIGHT-1`, `PR-INSIGHT-2` and so on, in the order the manifest lists the insights (`viewer_insight::standalone_form`, `generator::standalone_pages`).
+  - A form of the project that takes one of those names stops the Build, naming it.
+- **The bundle writes `insights/<id>/index.html`** (`BundleOptions::insight_pages`):
+  - the application's host page, titled with the insight's name, with `data-pr-start` set to its form;
+  - with `<base href="../../">`, so every file and call is the application's;
+  - with that page's policy allowing `base-uri 'self'` (`csp::with_base_self`). The application's own pages keep `base-uri 'none'`.
+- **The loader resolves the application's files against the document's base** (`document.baseURI`), not its address, and so does the isolation shim's worker URL. On every other page the two are the same.
+- **nginx:**
+  - `/insights/<id>/` and `/insights/<id>/index.html` serve that page, with the same policy as a header.
+  - `/insights/<id>` is sent to `/insights/<id>/`.
+  - An archived insight answers `410` with *This insight has been archived.* (`csp::ARCHIVED_TEXT`).
+- **The IDE's Preview** serves the page the same way, with its reload script: `301` without the slash, `410` when Development's record is archived.
+- **Tests:**
+  - `cobolt-forms`: `the_standalone_pages_form_is_one_viewer_filling_the_window`.
+  - project-tools: the Preview's `devserver` test.
+  - web-bundle: `csp_origins` `an_insights_own_page_is_the_applications_based_at_the_root` (the page's base, form, escaped title and policy; a missing form or a bad id stops the build); `deploy`'s nginx test (six locations, every header), and `insight_nginx` on a real nginx (the page, its redirect, the archived body).
+  - **`insight_page_chrome`** (new), in Chrome. A Web project from the template lists the example's insight, publishes v1 as the IDE does, and is built by the real Web Build:
+    - `/insights/<id>` lands on `/insights/<id>/`, on `PR-INSIGHT-1`;
+    - its Viewer shows v1, vouched for by the Backend, filling the window, and its visuals asked for their data;
+    - the application's own page is unchanged;
+    - once archived, the page answers *This insight has been archived.*
+  - project-tools gains `cobolt-wire` (feature `channel`) as a dev-dependency, for the browser tests' Backend.
+- **Not yet:** the Authentication control on the page of an insight whose model has row or column policies (T62's identity half).
+
+
 ## 2.1.202 — 2026-12-14
 
 **A web form's Viewer shows insights: Check allows it, the insight methods work in the browser, and the Preview serves the project's published versions (spec 117 T63).**

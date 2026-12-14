@@ -99,3 +99,28 @@ fn the_link_schemes_reach_the_player_under_the_new_key_and_the_old_one_is_still_
         "the loader passes either key to the player"
     );
 }
+
+/// Spec 117 T62 — an insight's own page is the application's page, started on the insight's form and based at the
+/// bundle's root: only that page may name a base (`base-uri 'self'`), and both may frame their own origin. A page for a
+/// form the bundle lacks, or for an id that is no folder name, stops the build.
+#[test]
+fn an_insights_own_page_is_the_applications_based_at_the_root() {
+    use cobolt_web_bundle::{assemble_bundle, InsightPage};
+    let input = |pages: Vec<InsightPage>| support::input_with(stub_player(), BundleOptions { insight_pages: pages, ..Default::default() });
+    let form = input(Vec::new()).forms[0].name.clone();
+    let page = |id: &str, form: &str| InsightPage { id: id.into(), form: form.into(), title: "Sales & more".into() };
+    let out = assemble_bundle(&input(vec![page("sales", &form)])).unwrap_or_else(|e| panic!("{e}"));
+    let shell = out.text("insights/sales/index.html").expect("the insight's page");
+    let index = out.text("index.html").unwrap();
+    assert!(shell.contains("<base href=\"../../\">"), "{shell}");
+    assert!(shell.find("Content-Security-Policy") < shell.find("<base "), "the policy comes before the base it allows: {shell}");
+    assert!(shell.contains(&format!("data-pr-start=\"{form}\"")), "{shell}");
+    assert!(shell.contains("<title>Sales &amp; more"), "the title is the insight's, escaped: {shell}");
+    assert!(shell.contains("base-uri &#39;self&#39;") || shell.contains("base-uri 'self'"), "{shell}");
+    assert!(!index.contains("<base ") && (index.contains("base-uri &#39;none&#39;") || index.contains("base-uri 'none'")), "{index}");
+    assert_eq!(get(&directives(BundleOptions { insight_pages: vec![page("sales", &form)], ..Default::default() }), "frame-src"), "'self'");
+    for (bad, why) in [(page("sales", "NO-SUCH-FORM"), "NO-SUCH-FORM"), (page("../x", &form), "../x")] {
+        let err = assemble_bundle(&input(vec![bad])).err().unwrap_or_else(|| panic!("a page for {why} was built")).to_string();
+        assert!(err.contains(why), "the refusal names {why}: {err}");
+    }
+}

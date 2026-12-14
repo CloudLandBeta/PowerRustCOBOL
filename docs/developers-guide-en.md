@@ -21939,8 +21939,24 @@ the target and each insight that has no version on it.
 The site that the install script writes (and the nginx files in `hosting/deploy/`) serves each
 version's files under `/insights/<id>/vNNNN/`. These files are cached for a year and carry the
 page's own policy, so they can be framed only by the application's own pages. `live.json` is never
-cached. The insight's page at `/insights/<id>/` answers *410 Gone* while the insight is archived.
-The application's own pages keep their policy.
+cached. The application's own pages keep their policy.
+
+**Each insight's own page.** In a Web project, each insight the project lists has a page of its
+own at `/insights/<id>/`, a link you can share. It is the application's page, started on a form
+that the Web Build makes for the insight. The form holds one Viewer that fills the window, with no
+toolbar, showing `insight:<id>@Live`, and the page is titled with the insight's name. The form is
+not a file of your project, and you do not edit it. These forms are named `PR-INSIGHT-1`,
+`PR-INSIGHT-2` and so on, in the order the project lists its insights, so do not give one of your
+own forms such a name: the Build stops if you do.
+
+- `/insights/<id>` without the final slash is sent to `/insights/<id>/`.
+- While the insight is archived, the page answers *410 Gone*, with the text *This insight has
+  been archived.*
+- The page names the site's root as its base, so it loads the same files as the application.
+  Its policy allows that (`base-uri 'self'`) and is otherwise the application's.
+- The IDE's Preview serves the page the same way.
+- If the insight's model has row or column policies, the page does not yet ask the user to sign
+  in. Show such an insight on a form of your own, behind the application's sign-in.
 
 **Operating the insights of an installed application.** On the server, the installed Backend
 answers the operator's commands on the installation it is in. Run it from its `bin/` folder, with
@@ -21977,8 +21993,8 @@ installed, replaces what they changed. On a development computer,
   versions, with the one live on Development as `@Live`; an installed package serves the target it
   was built for. A Web project's insight needs its Backend, for its data and for that check. On a
   Mobile (`.mcfrm`) form, Check refuses a Viewer whose `Source` is an `insight:` reference, and the
-  same reference quoted in the form's code: link to the insight's own page with a Hyperlink
-  instead, where the insights are deployed.
+  same reference quoted in the form's code: link to the insight's own page (`/insights/<id>/` on
+  the Web application's site, see *Each insight's own page* in §27.7) with a Hyperlink instead.
 - **Where the page is drawn.** On macOS and Windows, the page runs in the Viewer on the main
   window and in the ContentPane's active form. A form opened as a window of its own, and every
   form on Linux, show the page's summary instead: the insight's name, the page and its visuals.

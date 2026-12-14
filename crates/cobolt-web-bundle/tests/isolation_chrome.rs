@@ -159,15 +159,16 @@ fn shim(chrome: &Chrome) -> Outcome {
     p.resize(1024, 768)?;
     let t0 = Instant::now();
     p.navigate(&format!("{}/index.html", server.url()))?;
-    // the shim registers its worker, which re-serves the page with the headers, and the page reloads itself once
-    if let Err(e) = p.wait_for("self.crossOriginIsolated === true", 25) {
+    // the shim registers its worker, which re-serves the page with the headers, and the page reloads itself once:
+    // an evaluation that lands while it does is "not yet", not a failure (a run of 2.1.203 failed so here).
+    if let Err(e) = p.wait_through_navigation("self.crossOriginIsolated === true", 25) {
         let regs = p.eval("navigator.serviceWorker.getRegistrations().then(r => r.map(x => (x.active ? 'active' : x.installing ? 'installing' : x.waiting ? 'waiting' : 'none') + ' ' + x.scope).join('; ') || 'no registration')").map(|v| v.as_str().unwrap_or("").to_owned()).unwrap_or_default();
         return Err(format!("the shim never isolated the page: {e}; registrations: {regs}; console: {:?}; exceptions: {:?}; browser: {:?}", p.console, p.exceptions, p.browser_log));
     }
     let isolated_ms = t0.elapsed().as_millis();
     // The reloaded page is isolated from its first moment, before its scripts have run: until the loader has
     // defined `PowerRustCOBOL` that is "not yet", and a script that threw on it would end `wait_for` on its first look.
-    p.wait_for("document.readyState === 'complete' && typeof PowerRustCOBOL !== 'undefined'", 25)?;
+    p.wait_through_navigation("document.readyState === 'complete' && typeof PowerRustCOBOL !== 'undefined'", 25)?;
     p.eval(HELPERS)?;
     p.wait_for("__pr.handle().then(a => Object.keys(JSON.parse(a.player.snapshot())).length > 0)", 40)?;
     let (c, iso) = choice(&mut p)?;

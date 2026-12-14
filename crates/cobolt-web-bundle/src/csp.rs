@@ -195,6 +195,15 @@ pub fn nginx_static(headers: &[(String, String)], indent: &str) -> String {
 /// request, so archiving or reactivating an insight on a server needs no reload.
 pub const INSIGHT_ARCHIVED_MARK: &str = cobolt_insight::operate::ARCHIVED_MARK;
 
+/// What an archived insight's page says (spec §10, T62), the body of its `410 Gone`.
+pub const ARCHIVED_TEXT: &str = "This insight has been archived.";
+
+/// `policy` (a policy's text) with `base-uri 'self'` in place of `'none'`: the policy of a page below the bundle's
+/// root, which names the root as its `<base>` (spec 117 T62). Still no other origin may be the base.
+pub fn with_base_self(policy: &str) -> String {
+    policy.replace("base-uri 'none'", "base-uri 'self'")
+}
+
 /// What a development server adds to the answer for `path` (a URL path, without query) under `/insights/`, as
 /// [`nginx_insights`] has nginx add it: a version's file (`/insights/<id>/vNNNN/<file>`) carries the page's own policy
 /// with `frame-ancestors 'self'` and `Access-Control-Allow-Origin: *`; `live.json` is never cached. Nothing for any
@@ -230,8 +239,10 @@ pub fn insight_file_headers(path: &str) -> Vec<(&'static str, String)> {
 ///   so the page's module, its WebAssembly and its JSON are cross-origin fetches. They hold no data and no physical
 ///   name (A2, A9).
 /// - **`live.json`**, the version the target serves: never cached.
-/// - **`/insights/<id>/`**, the insight's own page: `410 Gone` when the insight is archived
-///   ([`INSIGHT_ARCHIVED_MARK`]), otherwise `insights/<id>/index.html`, revalidated each time.
+/// - **`/insights/<id>/`**, the insight's own page (T62): `410 Gone`, *This insight has been archived.*, when the
+///   insight is archived ([`INSIGHT_ARCHIVED_MARK`]), otherwise `insights/<id>/index.html`, revalidated each time, with
+///   the application's policy but `base-uri 'self'` ([`with_base_self`]): the page names the site's root as its base.
+///   `/insights/<id>` is sent to `/insights/<id>/`, where that base is right.
 ///
 /// The application's own pages keep their policy: every location matches under `/insights/` only.
 pub fn nginx_insights(headers: &[(String, String)], indent: &str) -> String {
@@ -246,12 +257,20 @@ pub fn nginx_insights(headers: &[(String, String)], indent: &str) -> String {
         .collect::<String>()
         + &line("Content-Security-Policy", &format!("{}; frame-ancestors 'self'", crate::insight::page::PAGE_CSP))
         + &line("Access-Control-Allow-Origin", "*");
+    let shell: String = headers
+        .iter()
+        .map(|(k, v)| match k.as_str() {
+            "Content-Security-Policy" | "Content-Security-Policy-Report-Only" => line(k, &with_base_self(v)),
+            _ => line(k, v),
+        })
+        .collect();
     let id = "[A-Za-z0-9_-]+";
     let mut s = format!("\n{indent}# Visual Insights (spec 117 §11.3): each version's page, its live pointer, and each insight's own page.\n");
     s.push_str(&format!("{indent}location ~ \"^/insights/{id}/v[0-9]+/\" {{\n{version}{indent}    add_header Cache-Control \"{IMMUTABLE_CACHE}\";\n{indent}    try_files $uri =404;\n{indent}}}\n"));
     s.push_str(&format!("{indent}location ~ \"^/insights/{id}/live\\.json$\" {{\n{all}{indent}    add_header Cache-Control \"no-store\" always;\n{indent}    try_files $uri =404;\n{indent}}}\n"));
+    s.push_str(&format!("{indent}location ~ \"^/insights/{id}$\" {{\n{all}{indent}    absolute_redirect off;\n{indent}    return 301 $uri/;\n{indent}}}\n"));
     s.push_str(&format!(
-        "{indent}location ~ \"^/insights/({id})/?$\" {{\n{indent}    if (-f $document_root/insights/$1/{INSIGHT_ARCHIVED_MARK}) {{ return 410; }}\n{all}{indent}    add_header Cache-Control \"no-cache\";\n{indent}    try_files /insights/$1/index.html =404;\n{indent}}}\n"
+        "{indent}location ~ \"^/insights/({id})/(index\\.html)?$\" {{\n{indent}    default_type \"text/plain; charset=utf-8\";\n{indent}    if (-f $document_root/insights/$1/{INSIGHT_ARCHIVED_MARK}) {{ return 410 \"{ARCHIVED_TEXT}\\n\"; }}\n{shell}{indent}    add_header Cache-Control \"no-cache\";\n{indent}    try_files /insights/$1/index.html =404;\n{indent}}}\n"
     ));
     s
 }

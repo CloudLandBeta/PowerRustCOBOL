@@ -824,6 +824,41 @@ pub fn checked_frame(frame: &str, shown: &ShownVersion) -> Result<CheckedCall, S
     Ok(CheckedCall { program: SERVICE.to_string(), record: Value::Object(record.clone()).to_string() })
 }
 
+// ── the standalone page (T62) ───────────────────────────────────────────────────────────────────────
+//
+// `/insights/<id>/` on a deployed Web application is the application's own page, started on a form
+// the Web Build makes for the insight: one Viewer filling the window, showing the live version. The
+// form is never a file of the project (C2).
+
+/// The Viewer of a standalone page's form.
+pub const STANDALONE_VIEWER: &str = "VWR-INSIGHT";
+
+/// The name of the form the Web Build makes for the `n`-th insight the project lists (from 1).
+pub fn standalone_form_name(n: usize) -> String {
+    format!("PR-INSIGHT-{n}")
+}
+
+/// The form (`.wcfrm` text) of the standalone page of the insight `id`, named `form` and titled `title`: one
+/// responsive form whose only control is a Viewer filling it, with no toolbar, showing `insight:<id>@Live`. The
+/// application's theme is the Build's to apply, as for its own forms. `id` must be an insight id.
+pub fn standalone_form(form: &str, id: &str, title: &str) -> String {
+    assert!(!id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'), "not an insight id: {id:?}");
+    let attr = |v: &str| v.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+<Form name=\"{form}\" title=\"{title}\" width=\"1280\" height=\"800\" responsive=\"true\">\n\
+  <Control id=\"{STANDALONE_VIEWER}\" type=\"Viewer\" x=\"0\" y=\"0\" w=\"1280\" h=\"800\">\n\
+    <Property name=\"Dock\">Fill</Property>\n\
+    <Property name=\"ShowToolbar\">false</Property>\n\
+    <Property name=\"AccessibleLabel\">{title}</Property>\n\
+    <Property name=\"Source\">{SCHEME}{id}@Live</Property>\n\
+  </Control>\n\
+</Form>\n",
+        form = attr(form),
+        title = attr(title),
+    )
+}
+
 /// The Backend call that asks it to vouch for a version's `manifest.json` (spec 117 plan P13): `INSIGHT-SERVICE` with
 /// the manifest request ([`cobolt_insight::service::MANIFEST_VISUAL`]) and the SHA-256 of the manifest the web server
 /// gave, as a frame like the page's own. A browser host makes it before it shows the page.
@@ -1106,6 +1141,21 @@ mod tests {
         let sel = read_filters(r#"{"selections":[{"visual":"v","field":"f","values":["x"]}]}"#).unwrap_err();
         assert!(sel.contains("slicers only"), "{sel}");
         assert!(read_filters("").unwrap().is_empty());
+    }
+
+    /// T62: the standalone page's form loads as any form does: one Viewer filling it, showing the live version.
+    #[test]
+    fn the_standalone_pages_form_is_one_viewer_filling_the_window() {
+        let text = standalone_form(&standalone_form_name(2), "sales-2026", "Sales & <margins>");
+        let form = crate::xml::load_form_from_str(&text).expect("it loads");
+        assert_eq!((form.name.as_str(), form.title.as_str(), form.main_form), ("PR-INSIGHT-2", "Sales & <margins>", false));
+        assert_eq!(form.controls.len(), 1);
+        let v = &form.controls[0];
+        assert_eq!((v.id.as_str(), v.control_type.clone()), (STANDALONE_VIEWER, crate::model::ControlType::Viewer));
+        let prop = |n: &str| v.get_prop(n).map(|p| p.to_xml_string()).unwrap_or_default();
+        assert_eq!((prop("Source").as_str(), prop("Dock").as_str()), ("insight:sales-2026@Live", "Fill"));
+        assert!(v.get_prop("ShowToolbar").is_some_and(|p| !p.as_bool()), "no toolbar");
+        assert!(matches!(insight_reference(&prop("Source")), Some(Ok(r)) if r.name == "sales-2026" && r.pin == InsightPin::Live));
     }
 
     /// A Viewer's properties and the events it raised, as a host keeps them.

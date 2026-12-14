@@ -287,6 +287,20 @@ pub struct BundleOptions {
     /// The project lists Visual Insights (spec 117 M8): the deployment kit's nginx sites serve them
     /// ([`csp::nginx_insights`]).
     pub insights: bool,
+    /// Each insight's standalone page (spec 117 T62): `insights/<id>/index.html`, the application's page started on
+    /// the form made for it. Implies [`BundleOptions::insights`].
+    pub insight_pages: Vec<InsightPage>,
+}
+
+/// One insight's standalone page (spec 117 T62; plan §10 C2), served at `/insights/<id>/`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InsightPage {
+    /// The insight's id.
+    pub id: String,
+    /// The form the page starts on: one of the application's, made by the Build for this insight.
+    pub form: String,
+    /// The page's title, before the application's.
+    pub title: String,
 }
 
 /// The stand-in face the desktop's painter letters "Arial" in (egui's built-in proportional font), shipped with
@@ -336,6 +350,7 @@ impl Default for BundleOptions {
             theme: None,
             browsers: cobolt_forms::stylesheet_lint::Browsers::default(),
             insights: false,
+            insight_pages: Vec::new(),
         }
     }
 }
@@ -889,7 +904,7 @@ pub fn assemble_bundle(input: &BundleInput) -> Result<BundleOutput, BundleError>
     }
     // Spec 117 T61 (plan §10.6): a Viewer shows an insight's published page in a sandboxed frame of this
     // origin (`insights/<id>/vNNNN/index.html`), so the player may frame its own origin, and only then.
-    if o.insights {
+    if o.insights || !o.insight_pages.is_empty() {
         if !csp_opts.extra_frame.iter().any(|x| x == "'self'") {
             csp_opts.extra_frame.push("'self'".into());
         }
@@ -1071,10 +1086,13 @@ pub fn assemble_bundle(input: &BundleInput) -> Result<BundleOutput, BundleError>
     let (app_css_sri, loader_sri, app_js_sri) = (b.sri_of(&app_css_path), b.sri_of(&loader_path), b.sri_of(&app_js_path));
     let csp_meta = policy.meta_content();
     let noscript = texts_all("noscript", "This application needs JavaScript.");
-    let render_page = |start: Option<&str>, title: &str| -> String {
+    let render_page_at = |start: Option<&str>, title: &str, base: Option<&str>| -> String {
+        // A page below the bundle's root names it as its base, which its policy then allows (and only that).
+        let csp = if base.is_some() { csp::with_base_self(&csp_meta) } else { csp_meta.clone() };
         hostpage::page_html(&hostpage::Page {
             lang: &o.locale,
-            csp: &csp_meta,
+            csp: &csp,
+            base,
             title,
             app_css: &app_css_path,
             app_css_sri: &app_css_sri,
@@ -1091,7 +1109,17 @@ pub fn assemble_bundle(input: &BundleInput) -> Result<BundleOutput, BundleError>
             noscript: &noscript,
         })
     };
+    let render_page = |start: Option<&str>, title: &str| -> String { render_page_at(start, title, None) };
     b.add("index.html".into(), render_page(None, &o.title).into_bytes());
+    // Spec 117 T62: `/insights/<id>/` is the application's page one folder down, on the insight's own form.
+    for p in &o.insight_pages {
+        let id_ok = !p.id.is_empty() && p.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+        if !id_ok || manifest.form_by_name(&p.form).is_none() {
+            return Err(BundleError { problems: vec![format!("the page of the insight {:?} starts on the form {:?}, which the program does not have", p.id, p.form)] });
+        }
+        let title = format!("{} — {}", p.title, o.title);
+        b.add(format!("insights/{}/index.html", p.id), render_page_at(Some(&p.form), &title, Some("../../")).into_bytes());
+    }
     if o.style == AppStyle::Standalone {
         for mf in &manifest.forms {
             let title = format!("{} — {}", mf.name, o.title);

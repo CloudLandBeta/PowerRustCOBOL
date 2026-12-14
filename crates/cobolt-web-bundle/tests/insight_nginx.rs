@@ -156,15 +156,18 @@ fn insight_nginx_serves_versions_pointers_and_archived_pages_as_planned() {
     assert_eq!(header(&h, "access-control-allow-origin"), None);
     assert_eq!(header(&h, "content-security-policy"), Some(app_csp.as_str()));
 
-    // The insight's own page, and an archived one.
-    for path in ["/insights/sales/", "/insights/sales"] {
+    // The insight's own page (T62): the application's policy, but its base may be the site's root; and an archived one.
+    for path in ["/insights/sales/", "/insights/sales/index.html"] {
         let (status, h, body) = get(port, path);
         assert_eq!((status, body.as_str()), (200, "the page of sales"), "{path}");
         assert_eq!(header(&h, "cache-control"), Some("no-cache"), "{path}");
-        assert_eq!(header(&h, "content-security-policy"), Some(app_csp.as_str()), "{path}");
+        assert_eq!(header(&h, "content-security-policy"), Some(csp::with_base_self(&app_csp).as_str()), "{path}");
+        assert!(app_csp.contains("base-uri 'none'"), "{app_csp}");
     }
-    let (status, h, _) = get(port, "/insights/old/");
-    assert_eq!(status, 410, "an archived insight's page is gone");
+    let (status, h, _) = get(port, "/insights/sales");
+    assert_eq!((status, header(&h, "location")), (301, Some("/insights/sales/")), "to where the page's base is right");
+    let (status, h, body) = get(port, "/insights/old/");
+    assert_eq!((status, body.trim()), (410, csp::ARCHIVED_TEXT), "an archived insight's page is gone, and says so");
     assert_eq!(header(&h, "x-content-type-options"), Some("nosniff"), "the refusal carries the headers");
     assert_eq!(get(port, "/insights/old/v0001/index.html").0, 200, "its versions stay: the Backend refuses their data (target.toml)");
 
@@ -177,5 +180,5 @@ fn insight_nginx_serves_versions_pointers_and_archived_pages_as_planned() {
     let version = Command::new(&bin).arg("-v").output().map(|o| String::from_utf8_lossy(&o.stderr).trim().to_owned()).unwrap_or_default();
     let warnings: Vec<String> = String::from_utf8_lossy(&checked.stderr).lines().filter(|l| l.contains("[warn]")).map(str::to_owned).collect();
     assert!(warnings.iter().all(|w| w.contains("duplicate extension \"wasm\"")), "nginx -t warned of more than the known duplicate .wasm type: {warnings:#?}");
-    println!("T60: {version} served 5 insight answers and the application's page as planned");
+    println!("T60, T62: {version} served the insights' answers (the page and its redirect, archived, versions, live.json) and the application's page as planned");
 }

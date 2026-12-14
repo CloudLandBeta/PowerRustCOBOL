@@ -209,8 +209,10 @@ export function choose(p, config, overrides = {}) {
 
 // ── small helpers ────────────────────────────────────────────────────────────
 
+// Against the document's base, which is its address unless the page names another (an insight's page names the
+// bundle's root, spec 117 T62).
 function resolveUrl(env, rel, base) {
-  const b = base || (env.location && env.location.href) || 'http://localhost/';
+  const b = base || (env.document && env.document.baseURI) || (env.location && env.location.href) || 'http://localhost/';
   return new URL(rel, b).href;
 }
 
@@ -1407,7 +1409,7 @@ pub fn coi_register_js() -> String {
       url = self.trustedTypes
         .createPolicy('pr-coi', {
           createScriptURL: function (u) {
-            var abs = new URL(u, location.href);
+            var abs = new URL(u, document.baseURI);
             if (abs.origin !== location.origin) throw new TypeError('the isolation worker must come from this origin');
             return abs.href;
           },
@@ -1497,6 +1499,9 @@ pub struct Page<'a> {
     pub config: &'a str,
     /// The form a standalone entry page opens (WASM-011), or `None` for the application's page.
     pub start: Option<&'a str>,
+    /// The bundle's root, relative to a page below it (`../../` for an insight's page, spec 117 T62): written as the
+    /// page's `<base>`, which its `csp` must allow. `None` for a page at the root.
+    pub base: Option<&'a str>,
     pub noscript: &'a str,
 }
 
@@ -1512,7 +1517,7 @@ pub fn page_html(p: &Page<'_>) -> String {
 <html lang=\"{lang}\">
 <head>
 <meta charset=\"utf-8\">
-<meta http-equiv=\"Content-Security-Policy\" content=\"{csp}\">
+<meta http-equiv=\"Content-Security-Policy\" content=\"{csp}\">{base}
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\">
 <meta name=\"color-scheme\" content=\"light dark\">
 <title>{title}</title>
@@ -1530,6 +1535,8 @@ pub fn page_html(p: &Page<'_>) -> String {
 ",
         lang = esc(p.lang),
         csp = esc(p.csp),
+        // After the policy, which governs it.
+        base = p.base.map(|b| format!("\n<base href=\"{}\">", esc(b))).unwrap_or_default(),
         title = esc(p.title),
         app_css = p.app_css,
         app_css_sri = p.app_css_sri,

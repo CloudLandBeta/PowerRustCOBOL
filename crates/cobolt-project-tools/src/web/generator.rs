@@ -153,10 +153,18 @@ impl GeneratorBackend {
     ) -> Result<Vec<LoadedForm>, WebBuildError> {
         let mut forms = Vec::new();
         let mut refused = Vec::new();
-        for rel in &req.forms {
+        // Spec 117 T62: each insight's standalone page starts on a form the Build makes, never a file of the project.
+        let made: Vec<(String, Option<String>)> = standalone_pages(req)
+            .into_iter()
+            .map(|p| (format!("insights/{}/page.wcfrm", p.id), Some(cobolt_forms::viewer_insight::standalone_form(&p.form, &p.id, &p.title))))
+            .collect();
+        for (rel, text) in req.forms.iter().map(|rel| (rel.clone(), None)).chain(made) {
+            let rel = &rel;
             let path = req.project_dir.join(rel);
-            let cfrm = std::fs::read_to_string(&path)
-                .map_err(|e| WebBuildError::Failed(format!("cannot read {rel}: {e}")))?;
+            let cfrm = match text {
+                Some(t) => t,
+                None => std::fs::read_to_string(&path).map_err(|e| WebBuildError::Failed(format!("cannot read {rel}: {e}")))?,
+            };
             let form = cobolt_forms::xml::load_form_from_str(&cfrm)
                 .map_err(|e| WebBuildError::Failed(format!("{rel}: {e}")))?;
             // The theme the form is drawn in — its own, else the project's default (`[forms] theme`) — travels
@@ -281,6 +289,12 @@ impl GeneratorBackend {
             let dir = path.parent().unwrap_or(&req.project_dir);
             if let Some((file, message)) = cobolt_compiler::menu_load_path_problem(stem, dir, &f.form, &map) {
                 refused.push(diag(file, WebDiagnosticKind::Other, String::new(), message));
+            }
+        }
+        // A form of the project may not take the name of an insight's page.
+        for p in standalone_pages(req) {
+            if let Some(f) = forms.iter().find(|f| f.form.name.eq_ignore_ascii_case(&p.form) && !f.rel.starts_with("insights/")) {
+                refused.push(diag(f.rel.clone(), WebDiagnosticKind::Other, f.form.name.clone(), format!("the name {} is the Build's, for the page of the insight {}: rename the form", p.form, p.id)));
             }
         }
         if !refused.is_empty() {
@@ -478,6 +492,41 @@ pub fn write_backend_programs(
 /// The form specs the generator takes, made by the builder the Desktop Build uses too
 /// (`cobolt_compiler::form_spec`, DESKTOP-WASM-001 T28). The first form of the manifest is the
 /// main form.
+/// One insight's standalone page (spec 117 T62; plan §10 C2): `/insights/<id>/`, started on the form `form` the Build
+/// makes for it, titled `title`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StandalonePage {
+    pub id: String,
+    pub form: String,
+    pub title: String,
+}
+
+/// The standalone pages of a Web project: one for each insight its manifest lists, in that order, titled with the
+/// insight's name (its id when the draft does not read). None for another kind: a Mobile form shows insights with M12.
+pub fn standalone_pages(req: &WebBuildRequest) -> Vec<StandalonePage> {
+    if req.kind != cobolt_compiler::project_kind::ProjectKind::Web {
+        return Vec::new();
+    }
+    let Ok(view) = cobolt_compiler::project_manifest_view(&req.manifest) else { return Vec::new() };
+    view.insights
+        .iter()
+        .filter_map(|rel| match rel.split(['/', '\\']).collect::<Vec<_>>().as_slice() {
+            ["insights", id, "insight.cins"] if !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') => Some((id.to_string(), rel)),
+            _ => None,
+        })
+        .enumerate()
+        .map(|(i, (id, rel))| {
+            let title = std::fs::read_to_string(req.project_dir.join(rel))
+                .ok()
+                .and_then(|t| cobolt_insight::model::insight::Insight::from_json(&t).ok())
+                .map(|i| i.name.trim().to_owned())
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| id.clone());
+            StandalonePage { form: cobolt_forms::viewer_insight::standalone_form_name(i + 1), id, title }
+        })
+        .collect()
+}
+
 fn form_specs(forms: &[LoadedForm]) -> Vec<FormSpec<'_>> {
     forms
         .iter()
@@ -1183,6 +1232,11 @@ impl WebBuildBackend for GeneratorBackend {
             browsers: browsers_of(&req.web.browsers),
             // Spec 117 T60: the deployment kit's nginx sites serve the insights the project lists.
             insights: cobolt_compiler::project_manifest_view(&req.manifest).is_ok_and(|v| !v.insights.is_empty()),
+            // Spec 117 T62: each insight's page, at `/insights/<id>/`, on the form made for it.
+            insight_pages: standalone_pages(req)
+                .into_iter()
+                .map(|p| cobolt_web_bundle::InsightPage { id: p.id, form: p.form, title: p.title })
+                .collect(),
             recaptcha_site_key: identity.site_key.unwrap_or_default(),
             sign_in_form: req.web.sign_in_form.clone(),
             known_secrets,

@@ -85,6 +85,9 @@ tempfile    = "3"
 tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
 png         = "0.17"
 base64      = "0.22"
+# The browser tests' Backend (`cobolt-web-bundle/tests/support/backend.rs`, reached by path) seals its channel as the
+# player does (spec 117 T62's standalone page asks it to vouch for a version).
+cobolt-wire = { path = "../cobolt-wire", features = ["channel"] }
 # The desktop's half of the comparison harness (WASM-004 T33, tests/desktop_comparison_chrome.rs): the run form's
 # geometry and events (`render::render_form`) and its picture (`snapshot::render_form_image`), behind the model's
 # `render` feature; egui at the version cobolt-forms uses, already in the lock file.
