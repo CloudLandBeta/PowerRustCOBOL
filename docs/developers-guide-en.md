@@ -21854,7 +21854,7 @@ second view's when the Viewer is split.
 | `InsightFormFactor` | `Auto` (default; chosen by the control's own width), `Desktop`, `Tablet`, `Phone` or `Paper`. `Paper` shows the print layout, whatever the `Layout`. *In this version that is the page's summary: its name, its page and its visuals, without data.* |
 | `InsightMode` | `Interactive` (default: a click selects and filters), `ReadOnly` (a click or a drag selects nothing; the program's filters still apply) or `Kiosk` (no toolbar; the next page every 30 seconds while nobody touches the page). |
 | `InsightFilters` | The filters, as JSON: `{"slicers":[{"field":"channel","values":["Retail"]}]}`. Set in the designer, they are the initial filters. |
-| `InsightIdentity` | The Authentication or AwsCognito control whose signed-in user the Backend sees, so the row policies apply to that user. *In this version the Backend can see only the identity the form was started with (its `COBOLT_BACKEND_TOKEN`), so a view that names a control here does not run its insight: it sets `LastError` and raises `onError`. Leave it empty to show the insight with the application's identity.* |
+| `InsightIdentity` | The AwsCognito control of the same form whose signed-in user the insight's data calls are made as, so the model's row and column policies apply to that user. Each call carries that user's access token, read when the call is made; the page never sees it. With no one signed in, the calls fail and the visuals say so. A name that is not an AwsCognito control of the form sets `LastError` and raises `onError`, and the insight does not run. Leave it empty to read the data as the application (its `COBOLT_BACKEND_TOKEN`). The Backend must accept the user pool's tokens: see the note below. |
 | `InsightBackendConfig` | Where the data comes from. *In this version the page uses the Backend the form was given (`COBOLT_BACKEND_URL`).* |
 | `InsightAllowExport`, `InsightAllowShare`, `InsightAskBar`, `InsightAllowNotes` | Permissions for features that come with later versions. All are off by default. |
 | `InsightVersion` | Read-only: the version shown, with `@Live` resolved. |
@@ -21868,6 +21868,13 @@ second view's when the Viewer is split.
 
 **Layouts.** `Web` is the interactive page. `Print` and `Page` show the page's print layout on a
 paper sheet, and `Raw` shows `insight.cins`. `Streamed` is refused with its reason.
+
+> **Note — the Backend must accept the user's token.** With `InsightIdentity`, the Backend checks
+> the user's Cognito access token as it checks any other caller's. Give the Backend the same user
+> pool and the same app client as the AwsCognito control: `[identity] provider = "cognito"` with
+> the pool's `region`, `user_pool_id` and `client_id` (section 24.10), or `[auth]` with the pool as
+> its `issuer`. A token from another pool or app client is refused, and the visuals show the
+> refusal.
 
 > **Note — the Viewer runs no script, except the insight player.** A Viewer never runs a
 > document's scripts: an HTML file with a `<script>` is shown as a document, and its script does
@@ -22009,9 +22016,9 @@ installed, replaces what they changed. On a development computer,
   CSV, and moving or resizing cards with the mouse in the Studio. `Paper` shows the page's
   summary, not its drawn print layout with data.
 - **Identity and Backend.** The page reads its data through the Backend the form was given
-  (`COBOLT_BACKEND_URL`), as the identity the form was started with: `InsightBackendConfig` is
-  kept but not applied yet, and a view whose `InsightIdentity` names a control refuses to run
-  rather than show that user rows meant for another identity.
+  (`COBOLT_BACKEND_URL`), as the application or as the user of its `InsightIdentity`.
+  `InsightBackendConfig` is kept but not applied yet. On a desktop form only an AwsCognito
+  control can be named: the Authentication control is for web and mobile forms.
 - **A split Viewer.** Only the first view runs the page; the second shows the page's summary.
 - **Versions published before 2.1.172.** A version keeps the page it was published with, and the
   page of an earlier version does not know `InsightFormFactor` or `InsightMode`: it lays itself

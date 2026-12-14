@@ -28,7 +28,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{mpsc as std_mpsc, Arc};
+use std::sync::{mpsc as std_mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::STANDARD as B64;
@@ -117,6 +117,11 @@ pub struct ClientConfig {
     /// The session this client names in every `hello` (WASM-014 R9): 32 lowercase hex characters kept in memory only, so a
     /// reconnect continues the session and a new client starts another.
     pub session: String,
+    /// Every call carries `token`'s token as read when the call is made, and fails with
+    /// `authentication 2000` without one (spec 117 T66: an insight shown as the user signed in to a
+    /// control). The connection's own sign-in never stands in for a call: when the user signs out
+    /// or another signs in, the next call is theirs.
+    pub per_call_token: bool,
 }
 
 impl ClientConfig {
@@ -134,7 +139,17 @@ impl ClientConfig {
             max_payload: None,
             retry: cobolt_wire::retry::Policy::default(),
             session: random_hex(16),
+            per_call_token: false,
         }
+    }
+}
+
+/// A token read from a function each time it is asked for (spec 117 T66): a signed-in control's.
+pub struct FnToken(pub cobolt_runtime::interpreter::remote::IdentityToken);
+
+impl TokenSource for FnToken {
+    fn token(&self) -> Option<String> {
+        (self.0)()
     }
 }
 
@@ -589,10 +604,29 @@ pub fn config_from_vars(var: impl Fn(&str) -> Option<String>) -> Option<ClientCo
 /// embedded child forms', a compiled application's. They all share **one connection**.
 /// Returns whether a backend is configured; without one nothing is registered and a
 /// remote call fails with `transport 1003 no backend configured`, never silently.
+///
+/// It registers too how a host calls that backend as a user signed in to a control (spec 117 T66): one
+/// more connection per identity, every call of which carries that user's token, read at the call.
 pub fn install_default_from_env() -> bool {
     let Some(cfg) = config_from_env() else { return false };
+    let identities: Mutex<HashMap<String, WsClient>> = Mutex::default();
+    let base = cfg.clone();
+    cobolt_runtime::interpreter::remote::set_identity_transport_factory(move |key, token| {
+        let mut held = identities.lock().unwrap_or_else(|e| e.into_inner());
+        let client = held.entry(key.to_string()).or_insert_with(|| WsClient::new(identity_config(&base, token)));
+        Some(Box::new(client.clone()) as Box<dyn Transport>)
+    });
     let client = WsClient::new(cfg);
     cobolt_runtime::interpreter::remote::set_default_transport_factory(move || Some(Box::new(client.clone()) as Box<dyn Transport>))
+}
+
+/// `base` with the token of a signed-in user in place of the application's, sent with every call.
+pub fn identity_config(base: &ClientConfig, token: cobolt_runtime::interpreter::remote::IdentityToken) -> ClientConfig {
+    let mut cfg = base.clone();
+    cfg.token = Some(Arc::new(FnToken(token)));
+    cfg.per_call_token = true;
+    cfg.session = random_hex(16);
+    cfg
 }
 
 // ── the connection ────────────────────────────────────────────────────────────
@@ -966,6 +1000,18 @@ impl Actor {
             }
             Cmd::Call { id, program, args, returning, key, safe, deadline, notes } => {
                 let mut pc = PendingCall { program, args, returning, key, safe, deadline, notes, sent: false, attempts: 1, refreshed: false, token: None };
+                if self.cfg.per_call_token {
+                    let src = self.cfg.token.clone();
+                    let token = tokio::task::spawn_blocking(move || src.and_then(|s| s.token())).await.ok().flatten();
+                    match token {
+                        Some(t) => pc.token = Some(t),
+                        None => {
+                            let e = CallError::new(ErrorClass::Authentication, codes::TOKEN_MISSING, "no one is signed in to make this call as: nothing was sent");
+                            let _ = pc.notes.send(Note::Done(Err(e.may_have_run(false))));
+                            return;
+                        }
+                    }
+                }
                 // The project's limit is known before connecting: an oversized call
                 // never opens a connection.
                 if let Some(e) = self.oversized(&pc, id, None) {

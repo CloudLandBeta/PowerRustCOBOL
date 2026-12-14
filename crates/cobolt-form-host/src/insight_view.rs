@@ -190,19 +190,55 @@ pub struct ViewerFound {
     pub view: PageView,
     /// `InsightIdentity`: the control whose signed-in user the Backend should see, or empty.
     pub identity: String,
+    /// The `Connection` of the control `identity` names, when that is an AwsCognito control of the
+    /// same form; `None` when it names no such control.
+    pub identity_connection: Option<String>,
 }
 
-/// Why `f`'s insight is not run although its bundle is sound, if it is not. A view whose
-/// `InsightIdentity` names a control is refused: the Backend would see the identity the application
-/// was started with, not that control's user, and the insight's row policies would be applied to
-/// the wrong user (divergence 55). The refusal is the form's to see, in `LastError`.
-pub fn refused_view(f: &ViewerFound) -> Option<String> {
+/// The user a view's data calls are made as (spec 117 T66): the one signed in to `control`, whose
+/// tokens the runtime keeps under `owner`. The token is read at each call and never reaches the page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Identity {
+    pub control: String,
+    pub owner: String,
+}
+
+/// Whom `f`'s data calls are made as: `None` for the application's own identity (an empty
+/// `InsightIdentity`), or the user signed in to the AwsCognito control it names. An error, for
+/// `LastError`, when it names anything else: the insight's row and column policies would otherwise
+/// be applied to the wrong user, so nothing runs (divergence 55).
+pub fn identity_of(f: &ViewerFound) -> Result<Option<Identity>, String> {
     let control = f.identity.trim();
-    (!control.is_empty()).then(|| {
-        format!(
-            "InsightIdentity is not applied in this version: the Backend would see the identity the application was started with (COBOLT_BACKEND_TOKEN), not the user signed in to {control}, so the insight does not run. Leave InsightIdentity empty to show it with the application's identity."
-        )
-    })
+    if control.is_empty() {
+        return Ok(None);
+    }
+    let Some(connection) = f.identity_connection.as_deref() else {
+        return Err(format!(
+            "InsightIdentity names {control}, which is not an AwsCognito control of this form, so the insight does not run. Name the AwsCognito control the user signs in with, or leave InsightIdentity empty to show it with the application's identity."
+        ));
+    };
+    identity_owner(control, connection).map(|owner| Some(Identity { control: control.to_ascii_uppercase(), owner }))
+}
+
+#[cfg(feature = "aws")]
+fn identity_owner(control: &str, connection: &str) -> Result<String, String> {
+    cobolt_runtime::aws::secrets::owner_of(connection, control).map_err(|e| format!("InsightIdentity: {e}, so the insight does not run."))
+}
+
+#[cfg(not(feature = "aws"))]
+fn identity_owner(control: &str, _connection: &str) -> Result<String, String> {
+    Err(format!("InsightIdentity names {control}, but this application was built without the AWS controls, so the insight does not run."))
+}
+
+/// The token of the user signed in through `identity`, read now.
+#[cfg(feature = "aws")]
+fn identity_token(identity: &Identity) -> Option<String> {
+    cobolt_runtime::aws::secrets::access_token(&identity.owner)
+}
+
+#[cfg(not(feature = "aws"))]
+fn identity_token(_identity: &Identity) -> Option<String> {
+    None
 }
 
 /// The script that shows the page `id`, when the page offers `prInsightShowPage`.
@@ -312,17 +348,14 @@ pub fn open_checked<V>(
     failed: &mut std::collections::HashSet<String>,
     f: &ViewerFound,
     anchor: Option<&std::path::Path>,
-    open: impl FnOnce(cobolt_insight::bundle::VerifiedBundle, Shown) -> Result<V, String>,
+    open: impl FnOnce(cobolt_insight::bundle::VerifiedBundle, Shown, Option<Identity>) -> Result<V, String>,
 ) -> (Option<V>, Vec<(Option<String>, Effect)>) {
     let key = key_of(f);
     if failed.contains(&key) {
         return (None, Vec::new());
     }
-    let checked = match refused_view(f) {
-        Some(why) => Err(why),
-        None => bundle_for(f, anchor),
-    };
-    match checked.and_then(|(bundle, shown)| open(bundle, shown)) {
+    let checked = identity_of(f).and_then(|identity| bundle_for(f, anchor).map(|(bundle, shown)| (bundle, shown, identity)));
+    match checked.and_then(|(bundle, shown, identity)| open(bundle, shown, identity)) {
         Ok(view) => (Some(view), Vec::new()),
         Err(why) => {
             failed.insert(key);
@@ -334,11 +367,22 @@ pub fn open_checked<V>(
 // ── the web view (macOS and Windows, feature `insight-view`) ──────────────────────────────────────
 
 
-/// One data call the page asked for, made off the window's thread.
-pub fn call_backend(call: &CheckedCall) -> Result<String, String> {
+/// One data call the page asked for, made off the window's thread: as the application, or as the
+/// user signed in through `identity` (spec 117 T66), whose token goes with the call and nowhere else.
+pub fn call_backend(call: &CheckedCall, identity: Option<&Identity>) -> Result<String, String> {
     use cobolt_wire::call::{ArgMode, ArgPayload, CallRequest};
-    let mut transport = cobolt_runtime::interpreter::remote::default_transport()
-        .ok_or("this application has no Backend configured: an insight reads its data through the application's Backend")?;
+    const NO_BACKEND: &str = "this application has no Backend configured: an insight reads its data through the application's Backend";
+    let mut transport = match identity {
+        None => cobolt_runtime::interpreter::remote::default_transport().ok_or(NO_BACKEND)?,
+        Some(id) => {
+            if identity_token(id).is_none() {
+                return Err(format!("no one is signed in to {}: the insight reads its data as that user", id.control));
+            }
+            let reader = id.clone();
+            let token: cobolt_runtime::interpreter::remote::IdentityToken = std::sync::Arc::new(move || identity_token(&reader));
+            cobolt_runtime::interpreter::remote::identity_transport(&id.owner, token).ok_or(NO_BACKEND)?
+        }
+    };
     let request = CallRequest {
         program: call.program.clone(),
         args: vec![ArgPayload { mode: ArgMode::Value, json: call.record.clone() }],
@@ -374,6 +418,8 @@ pub mod native {
     pub struct InsightWebView {
         webview: WebView,
         shown: Shown,
+        /// Whom the page's data calls are made as: `None` for the application.
+        identity: Option<super::Identity>,
         inbox: Arc<Mutex<Vec<Inbound>>>,
         answers_tx: Sender<(u64, Result<String, String>)>,
         answers: Receiver<(u64, Result<String, String>)>,
@@ -393,7 +439,7 @@ pub mod native {
 
     impl InsightWebView {
         /// Build the web view on `window` for `bundle` (already verified), showing `shown`.
-        pub fn open(window: &impl HasWindowHandle, bundle: VerifiedBundle, shown: Shown, view: PageView, ctx: egui::Context) -> Result<Self, String> {
+        pub fn open(window: &impl HasWindowHandle, bundle: VerifiedBundle, shown: Shown, identity: Option<super::Identity>, view: PageView, ctx: egui::Context) -> Result<Self, String> {
             let files = Arc::new(bundle.files);
             let inbox: Arc<Mutex<Vec<Inbound>>> = Arc::default();
             let to_inbox = inbox.clone();
@@ -430,7 +476,7 @@ pub mod native {
                 });
             let webview = builder.build_as_child(window).map_err(|e| format!("the insight's web view could not be made: {e}"))?;
             let (answers_tx, answers) = mpsc::channel();
-            Ok(InsightWebView { webview, shown, inbox, answers_tx, answers, bounds: None, visible: false, filters: None, view, ready: false, ctx, waiting: Default::default(), in_flight: 0 })
+            Ok(InsightWebView { webview, shown, identity, inbox, answers_tx, answers, bounds: None, visible: false, filters: None, view, ready: false, ctx, waiting: Default::default(), in_flight: 0 })
         }
 
         /// Place the web view on `rect` (egui points; the window's logical points are these times
@@ -512,8 +558,9 @@ pub mod native {
                 self.in_flight += 1;
                 let tx = self.answers_tx.clone();
                 let ctx = self.ctx.clone();
+                let identity = self.identity.clone();
                 std::thread::spawn(move || {
-                    let _ = tx.send((id, call_backend(&call)));
+                    let _ = tx.send((id, call_backend(&call, identity.as_ref())));
                     ctx.request_repaint();
                 });
             }
@@ -549,8 +596,8 @@ pub mod native {
             let key = key_of(&f);
             if !views.open.contains_key(&key) {
                 let anchor = cobolt_forms::assets::current_base();
-                let (view, told) = super::open_checked(&mut views.failed, &f, anchor.as_deref(), |bundle, shown| {
-                    InsightWebView::open(window, bundle, shown, f.view.clone(), ctx.clone())
+                let (view, told) = super::open_checked(&mut views.failed, &f, anchor.as_deref(), |bundle, shown, identity| {
+                    InsightWebView::open(window, bundle, shown, identity, f.view.clone(), ctx.clone())
                 });
                 out.extend(told);
                 let Some(view) = view else { continue };
@@ -720,7 +767,7 @@ mod tests {
         );
         assert_eq!(page_script("regions"), r#"globalThis.prInsightShowPage && globalThis.prInsightShowPage("regions")"#);
         // A new version or source is a new web view; the case of the control's name is not.
-        let f = |id: &str, v: u32| ViewerFound { owner: None, ctrl_id: id.into(), source: "insight:sales".into(), version: v, filters: String::new(), page: 1, pages: pages.clone(), rect: None, view: PageView::of("", ""), identity: String::new() };
+        let f = |id: &str, v: u32| ViewerFound { owner: None, ctrl_id: id.into(), source: "insight:sales".into(), version: v, filters: String::new(), page: 1, pages: pages.clone(), rect: None, view: PageView::of("", ""), identity: String::new(), identity_connection: None };
         assert_eq!(key_of(&f("vwr-1", 3)), key_of(&f("VWR-1", 3)));
         assert_ne!(key_of(&f("VWR-1", 3)), key_of(&f("VWR-1", 4)));
     }
@@ -770,12 +817,13 @@ mod tests {
             rect: None,
             view: PageView::of("", ""),
             identity: String::new(),
+            identity_connection: None,
         };
 
         // Verified: the web view is opened with the bundle, for the insight and version shown.
         published(root.path(), 1);
         let mut failed = std::collections::HashSet::new();
-        let (view, told) = open_checked(&mut failed, &viewer(1), Some(root.path()), |b, shown| Ok((b.files.len(), shown)));
+        let (view, told) = open_checked(&mut failed, &viewer(1), Some(root.path()), |b, shown, _| Ok((b.files.len(), shown)));
         assert_eq!(view, Some((4, Shown { insight: "sales".into(), version: 1 })));
         assert!(told.is_empty() && failed.is_empty());
 
@@ -784,7 +832,7 @@ mod tests {
         cobolt_insight::version::make_writable(&dir);
         std::fs::write(dir.join("bundle/index.html"), b"<script>steal()</script>").unwrap();
         let mut opened = false;
-        let (view, told) = open_checked(&mut failed, &viewer(2), Some(root.path()), |_, _| {
+        let (view, told) = open_checked(&mut failed, &viewer(2), Some(root.path()), |_, _, _| {
             opened = true;
             Ok(())
         });
@@ -801,24 +849,24 @@ mod tests {
         assert_eq!(told[1].1, Effect::Event { ctrl_id: "VWR-1".into(), event: "onError".into() });
 
         // The next frames say nothing more, and open nothing.
-        let (view, told) = open_checked(&mut failed, &viewer(2), Some(root.path()), |_, _| -> Result<(), String> { panic!("opened") });
+        let (view, told) = open_checked(&mut failed, &viewer(2), Some(root.path()), |_, _, _| -> Result<(), String> { panic!("opened") });
         assert!(view.is_none() && told.is_empty());
 
         // A version that was never published: told too, naming no web view.
-        let (view, told) = open_checked(&mut failed, &viewer(9), Some(root.path()), |_, _| Ok(()));
+        let (view, told) = open_checked(&mut failed, &viewer(9), Some(root.path()), |_, _, _| Ok(()));
         assert!(view.is_none());
         assert_eq!(told.last().map(|t| &t.1), Some(&Effect::Event { ctrl_id: "VWR-1".into(), event: "onError".into() }));
         println!("bundle check before the web view: verified opens, tampered and missing refuse once");
     }
 
-    /// Divergence 55: a view whose InsightIdentity names a control does not run its insight (the
-    /// Backend would see the application's identity, not that user), and says why once; cleared,
-    /// the same version opens.
+    /// Spec 117 T66 (divergence 55): a view whose InsightIdentity names anything but an AwsCognito
+    /// control of its form runs nothing and says why once; one that names such a control opens as
+    /// that control's user; an empty one is the application's, as before.
     #[test]
-    fn a_view_with_an_identity_the_backend_cannot_see_runs_nothing_and_says_why() {
+    fn a_view_runs_as_the_user_signed_in_to_its_cognito_control_or_not_at_all() {
         let root = tempfile::tempdir().unwrap();
         published(root.path(), 1);
-        let viewer = |identity: &str| ViewerFound {
+        let viewer = |identity: &str, connection: Option<&str>| ViewerFound {
             owner: None,
             ctrl_id: "VWR-1".into(),
             source: "insight:sales".into(),
@@ -829,22 +877,69 @@ mod tests {
             rect: None,
             view: PageView::of("", ""),
             identity: identity.into(),
+            identity_connection: connection.map(str::to_string),
+        };
+        let refused = |told: &[(Option<String>, Effect)], want: &str| {
+            match &told[0].1 {
+                Effect::Write { prop, value, .. } => assert!(prop == "LastError" && value.contains(want) && value.contains("does not run"), "{value}"),
+                other => panic!("{other:?}"),
+            }
+            assert_eq!(told[1].1, Effect::Event { ctrl_id: "VWR-1".into(), event: "onError".into() });
         };
         let mut failed = std::collections::HashSet::new();
-        let (view, told) = open_checked(&mut failed, &viewer("COG-1"), Some(root.path()), |_, _| -> Result<(), String> { panic!("opened") });
+        let (view, told) = open_checked(&mut failed, &viewer("TXT-1", None), Some(root.path()), |_, _, _| -> Result<(), String> { panic!("opened") });
         assert!(view.is_none());
-        match &told[0].1 {
-            Effect::Write { prop, value, .. } => {
-                assert_eq!(prop, "LastError");
-                assert!(value.starts_with("InsightIdentity is not applied") && value.contains("COG-1"), "{value}");
-            }
-            other => panic!("{other:?}"),
-        }
-        assert_eq!(told[1].1, Effect::Event { ctrl_id: "VWR-1".into(), event: "onError".into() });
-        let (_, again) = open_checked(&mut failed, &viewer("COG-1"), Some(root.path()), |_, _| -> Result<(), String> { panic!("opened") });
+        refused(&told, "TXT-1, which is not an AwsCognito control");
+        let (_, again) = open_checked(&mut failed, &viewer("TXT-1", None), Some(root.path()), |_, _, _| -> Result<(), String> { panic!("opened") });
         assert!(again.is_empty(), "told once");
-        let (view, told) = open_checked(&mut failed, &viewer(" "), Some(root.path()), |_, _| Ok(()));
-        assert!(view.is_some() && told.is_empty(), "no identity: the application's, as before");
+        let (view, told) = open_checked(&mut failed, &viewer(" ", None), Some(root.path()), |_, _, identity| Ok(identity));
+        assert!(told.is_empty());
+        assert_eq!(view, Some(None), "no identity: the application's, as before");
+
+        #[cfg(feature = "aws")]
+        {
+            cobolt_runtime::aws::connections::publish(vec![cobolt_forms::connections::AwsConnection { id: "c-17".into(), name: "AWS-1".into(), ..Default::default() }]);
+            let (view, told) = open_checked(&mut failed, &viewer("COG-9", Some("NOWHERE")), Some(root.path()), |_, _, _| -> Result<(), String> { panic!("opened") });
+            assert!(view.is_none());
+            refused(&told, "the AWS connection NOWHERE");
+            let (view, told) = open_checked(&mut failed, &viewer("cog-1", Some("aws-1")), Some(root.path()), |_, _, identity| Ok(identity));
+            assert!(told.is_empty(), "{told:?}");
+            let identity = view.flatten().expect("opened as the control's user");
+            assert_eq!(identity, Identity { control: "COG-1".into(), owner: "c-17/COG-1".into() });
+            calls_carry_the_token_read_at_each_call(&identity);
+        }
+    }
+
+    /// Each data call reads the control's token when it is made: user A, then B after B signed in,
+    /// then nothing sent at all once the user signed out.
+    #[cfg(feature = "aws")]
+    fn calls_carry_the_token_read_at_each_call(identity: &Identity) {
+        use cobolt_runtime::aws::secrets;
+        use cobolt_wire::call::{CallReply, CallRequest, Transport};
+        use cobolt_wire::CallError;
+        use std::sync::Mutex;
+        static SENT: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+        struct AsUser(String, cobolt_runtime::interpreter::remote::IdentityToken);
+        impl Transport for AsUser {
+            fn call(&mut self, request: &CallRequest) -> Result<CallReply, CallError> {
+                let token = (self.1)().unwrap_or_default();
+                SENT.lock().unwrap().push((self.0.clone(), token.clone()));
+                assert_eq!(request.program, "INSIGHT-SERVICE");
+                Ok(CallReply { returning: Some(format!("{{\"as\":\"{token}\"}}")), ..Default::default() })
+            }
+        }
+        let _ = cobolt_runtime::interpreter::remote::set_identity_transport_factory(|key, token| Some(Box::new(AsUser(key.to_string(), token)) as Box<dyn Transport>));
+        let call = CheckedCall { program: "INSIGHT-SERVICE".into(), record: "{}".into() };
+        let before = SENT.lock().unwrap().len();
+        assert_eq!(call_backend(&call, Some(identity)), Err("no one is signed in to COG-1: the insight reads its data as that user".into()));
+        secrets::keep(&identity.owner, vec![("AccessToken".into(), "token-of-ana".into()), ("IdToken".into(), "id-of-ana".into())]);
+        assert_eq!(call_backend(&call, Some(identity)).as_deref(), Ok("{\"as\":\"token-of-ana\"}"));
+        secrets::keep(&identity.owner, vec![("AccessToken".into(), "token-of-bea".into())]);
+        assert_eq!(call_backend(&call, Some(identity)).as_deref(), Ok("{\"as\":\"token-of-bea\"}"));
+        secrets::forget(&identity.owner);
+        assert!(call_backend(&call, Some(identity)).unwrap_err().starts_with("no one is signed in to COG-1"));
+        let sent: Vec<(String, String)> = SENT.lock().unwrap()[before..].to_vec();
+        assert_eq!(sent, vec![("c-17/COG-1".to_string(), "token-of-ana".to_string()), ("c-17/COG-1".to_string(), "token-of-bea".to_string())], "the access token only, read at each call");
     }
 
     #[test]

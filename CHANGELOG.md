@@ -1,6 +1,28 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.204 — 2026-12-14
+
+**A desktop insight can read its data as the user signed in to an AwsCognito control (spec 117 T66, divergence 55).**
+- **`InsightIdentity` naming an AwsCognito control of the same form** makes every data call of that Viewer's page carry that user's Cognito access token.
+  - The token is read when the call is made, so a sign-out or another user's sign-in applies to the very next call.
+  - The token goes with the call only. The page never sees it.
+  - With no one signed in, the call fails, *no one is signed in to COG-1*, and nothing is sent.
+- **What is refused:** a name that is not an AwsCognito control of the form, or whose `Connection` the application does not have. That view sets `LastError` and raises `onError`, once, and the insight does not run. Before, any name was refused this way.
+- **The client** (`cobolt_server::client`):
+  - `ClientConfig::per_call_token`: every call carries the token read at that moment and fails with `authentication 2000` without one. The connection's earlier sign-in never stands in for it.
+  - `identity_config` and `FnToken`.
+  - `install_default_from_env` also registers the runtime's new identity transport (`remote::set_identity_transport_factory`, `identity_transport`): one connection per identity, beside the application's.
+- **The runtime:** `aws::secrets::owner_of` and `access_token`, the key under which a sign-in's tokens are already kept.
+- **Tests:**
+  - form-host `a_view_runs_as_the_user_signed_in_to_its_cognito_control_or_not_at_all`: the refusals; the identity a view opens with; calls as user A, then B, then none sent once signed out.
+  - server `loopback` `an_identity_client_calls_as_the_user_signed_in_at_each_call`, on a real Backend: the program reads user A, then B, on the same connection; signed out is `authentication 2000`; the application's own client is still the application.
+- **Docs:** the reference tables, the IDE's help in six languages, and the Guide §27.5. The new note says the Backend must accept the user pool's tokens (`[identity] provider = "cognito"`).
+- **Not yet:**
+  - A local Backend receiving the operating-system user when `InsightIdentity` is empty.
+  - The two-user check with a row policy, through the desktop web view, against a real user pool (the Runner).
+
+
 ## 2.1.203 — 2026-12-14
 
 **Each insight of a Web project has a page of its own at `/insights/<id>/` (spec 117 T62, plan C2).**

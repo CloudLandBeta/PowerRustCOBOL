@@ -1100,6 +1100,18 @@ impl FormBody {
         }
     }
 
+    /// Spec 117 T66: the `Connection` of this form's AwsCognito control named `name`, as it stands
+    /// now; `None` when the form has no AwsCognito control of that name.
+    fn cognito_connection(&self, name: &str) -> Option<String> {
+        let name = name.trim();
+        let c = self.controls.iter().find(|c| !name.is_empty() && c.id.eq_ignore_ascii_case(name) && c.control_type == cobolt_forms::ControlType::AwsCognito)?;
+        let merged = match self.state.keys().find(|k| k.eq_ignore_ascii_case(&c.id)) {
+            Some(k) => cobolt_forms::render::merge_props(c, self.state[k].props.iter()),
+            None => c.clone(),
+        };
+        Some(merged.get_prop("Connection").map(|v| v.as_str().trim().to_owned()).unwrap_or_default())
+    }
+
     /// Spec 117 T40: this form's Viewers showing an insight that loaded, as the insight web views
     /// need them; `owner` names the form for the effects that come back.
     pub(crate) fn insight_viewers(&self, ctx: &egui::Context, owner: Option<&str>) -> Vec<crate::insight_view::ViewerFound> {
@@ -1122,6 +1134,7 @@ impl FormBody {
                 let paper = cobolt_forms::viewer_insight::shown_layout("Web", &form_factor) == cobolt_forms::viewer_insight::InsightLayout::Paper;
                 (insight && !paper && version > 0 && cobolt_forms::viewer_insight::is_insight_source(&source)).then(|| crate::insight_view::ViewerFound {
                     view: crate::insight_view::PageView::of(&form_factor, &setting("InsightMode")),
+                    identity_connection: self.cognito_connection(&setting("InsightIdentity")),
                     identity: setting("InsightIdentity"),
                     owner: owner.map(str::to_string),
                     rect: cobolt_forms::paint::viewer_content_rect(ctx, &c.id),

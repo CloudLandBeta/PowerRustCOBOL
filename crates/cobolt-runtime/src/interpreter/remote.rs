@@ -112,6 +112,28 @@ pub fn default_transport() -> Option<Box<dyn Transport>> {
     DEFAULT_TRANSPORT.get().and_then(|f| f())
 }
 
+/// The token of a signed-in user, read each time a call is made (spec 117 T66): `None` while no one
+/// is signed in.
+pub type IdentityToken = std::sync::Arc<dyn Fn() -> Option<String> + Send + Sync>;
+
+type IdentityTransports = Box<dyn Fn(&str, IdentityToken) -> Option<Box<dyn Transport>> + Send + Sync>;
+static IDENTITY_TRANSPORT: OnceLock<IdentityTransports> = OnceLock::new();
+
+/// Register, once per process, how a host calls the same Backend as a user signed in through one of
+/// the form's controls rather than as the application (spec 117 T66, an insight's `InsightIdentity`).
+/// The factory is given a key naming the identity and its token: every call it carries must send
+/// that token, read when the call is made, and must fail rather than go out without one. Returns
+/// false if one was registered already.
+pub fn set_identity_transport_factory(f: impl Fn(&str, IdentityToken) -> Option<Box<dyn Transport>> + Send + Sync + 'static) -> bool {
+    IDENTITY_TRANSPORT.set(Box::new(f)).is_ok()
+}
+
+/// A transport whose every call is made as the user `token` reads, for the identity `key`. `None`
+/// when no Backend is configured.
+pub fn identity_transport(key: &str, token: IdentityToken) -> Option<Box<dyn Transport>> {
+    IDENTITY_TRANSPORT.get().and_then(|f| f(key, token))
+}
+
 /// Where the application's MAIN form hears of the backend's version and warnings (WASM-014 T9), for every
 /// interpreter of the process: the root form's, the child forms', the compiled binary's. Registered once by the
 /// host that runs the main form; the events are `onBackendVersion` and `onBackendWarning`.

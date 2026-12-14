@@ -1352,3 +1352,44 @@ fn the_suite_names_the_engine_it_runs_on() {
     let rig = new_rig("engine-name", "");
     print_engine_block("LOOPBACK", &rig, t.elapsed());
 }
+
+/// Spec 117 T66: a client made for a signed-in user (`identity_config`) sends that user's token with
+/// every call, read when the call is made. The program sees user A, then user B once B signed in on
+/// the same connection, and with no one signed in the call fails with `authentication 2000`: the
+/// connection's earlier sign-in never stands in for it.
+#[test]
+fn an_identity_client_calls_as_the_user_signed_in_at_each_call() {
+    use cobolt_server::client::{identity_config, ClientConfig, StaticToken, WsClient};
+    use cobolt_wire::call::{ArgMode, ArgPayload, CallRequest, Transport};
+    use std::sync::{Arc, Mutex};
+    let rig = new_rig("identity-per-call", "");
+    let mut base = ClientConfig::new(format!("wss://localhost:{}/ws", rig.server.addr.port()), "1.2.0");
+    base.extra_root_pem = Some(rig.cert.cert_pem.clone().into_bytes());
+    base.origin = Some(ORIGIN.to_string());
+    base.interface = Some(rig.interface());
+    base.token = Some(Arc::new(StaticToken(good_token(&rig, "the-application", json!({})))));
+    let signed_in: Arc<Mutex<Option<String>>> = Arc::default();
+    let reader = signed_in.clone();
+    let mut client = WsClient::new(identity_config(&base, Arc::new(move || reader.lock().unwrap().clone())));
+    let request = CallRequest { program: "GET-CUSTOMER".into(), args: vec![ArgPayload { mode: ArgMode::Reference, json: REQ.into() }], wants_returning: true, idempotency_key: None };
+    let caller = |client: &mut WsClient| -> Result<String, cobolt_wire::CallError> {
+        let reply = client.call(&request)?;
+        let arg: Value = serde_json::from_str(reply.args[0].as_deref().unwrap()).unwrap();
+        Ok(arg["CUST-NAME"].as_str().unwrap_or("").trim().to_owned())
+    };
+
+    let refused = caller(&mut client).expect_err("no one signed in");
+    assert_eq!((refused.class, refused.code), (cobolt_wire::error::ErrorClass::Authentication, 2000), "{refused:?}");
+    *signed_in.lock().unwrap() = Some(good_token(&rig, "user-a", json!({})));
+    assert_eq!(caller(&mut client).unwrap(), "user-a");
+    *signed_in.lock().unwrap() = Some(good_token(&rig, "user-b", json!({})));
+    assert_eq!(caller(&mut client).unwrap(), "user-b", "the same connection, the user signed in now");
+    *signed_in.lock().unwrap() = None;
+    let refused = caller(&mut client).expect_err("signed out");
+    assert_eq!((refused.class, refused.code), (cobolt_wire::error::ErrorClass::Authentication, 2000), "never the earlier user's sign-in: {refused:?}");
+    // The application's own client is still the application.
+    let mut app = WsClient::new(base);
+    let reply = app.call(&request).unwrap();
+    let arg: Value = serde_json::from_str(reply.args[0].as_deref().unwrap()).unwrap();
+    assert_eq!(arg["CUST-NAME"].as_str().unwrap().trim(), "the-application");
+}

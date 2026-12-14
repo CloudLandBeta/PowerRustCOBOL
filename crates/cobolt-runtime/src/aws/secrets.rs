@@ -31,3 +31,20 @@ pub fn get(owner: &str, name: &str) -> Option<String> {
 pub fn forget(owner: &str) {
     store().lock().unwrap_or_else(|e| e.into_inner()).remove(owner);
 }
+
+/// The key under which the control `control`, on the connection its `Connection` property names,
+/// keeps its sign-in's tokens (the key [`super::ops`] keeps them under). An error names a
+/// connection the project does not have.
+pub fn owner_of(connection: &str, control: &str) -> Result<String, String> {
+    let conn = super::connections::find(connection).ok_or_else(|| {
+        let name = if connection.trim().is_empty() { "(none)" } else { connection.trim() };
+        format!("{} names the AWS connection {name}, which this application does not have", control.trim())
+    })?;
+    Ok(format!("{}/{}", conn.id, control.trim().to_ascii_uppercase()))
+}
+
+/// The access token of the user signed in through the control kept under `owner`, if one is (spec
+/// 117 T66). It is lent for one call and never shown.
+pub fn access_token(owner: &str) -> Option<String> {
+    get(owner, "AccessToken").filter(|t| !t.trim().is_empty())
+}
