@@ -1,6 +1,17 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.207 — 2026-12-17
+
+**PowerChat is a reference project on the Cargo path (DESKTOP-WASM-001 T51; operator, 2026-12-17).**
+- PowerChat now meets the reference-project rule: a Desktop example with neither `EXEC RUST` nor an External Crate. Its `KB-1` KnowledgeBase links the built-in semantic model (`[rag] embedder = "builtin"`), which the runner does not carry, so its Build takes the Cargo path. That had turned `reference_projects` red since the 2.1.192 sweep.
+- The operator chose to allow the Cargo build. `reference_projects` gains `CARGO_PATH`: the projects the rule finds that are admitted on the Cargo path, each with the reason their Build must give.
+  - PowerChat must stop at the toolchain check for `D_KB_SEMANTIC` and for no other reason.
+  - If its Build ever reaches the WebAssembly path, the test asks for the entry to be removed.
+  - A folder where it has gained an External Crate leaves it out by the rule, and the test says so.
+- Tests: `reference_projects`, run on a clean checkout (7 projects found; PowerChat on the Cargo path; 15 of 15 checks) and in a working folder where PowerChat has an External Crate (6 found; 14 of 14).
+
+
 ## 2.1.206 — 2026-12-14
 
 **An insight's page that never starts is reported, and a reader stays on their page when a new version opens (spec 117 T61, T63).**

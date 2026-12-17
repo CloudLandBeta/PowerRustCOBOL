@@ -10,8 +10,11 @@
 //!
 //! The reference projects are the Desktop examples with neither `EXEC RUST` nor an External Crate
 //! (R17's note, C7). The test finds them itself, so a new example that qualifies is held to the
-//! same rule, and it fails when the list it finds is not the one `SPEC_NAMES` gives, with a reason for each
-//! project admitted after the spec's five, so none joins without anyone having said why.
+//! same rule, and it fails when the list it finds is not the one `SPEC_NAMES` and `CARGO_PATH` give, with a
+//! reason for each project admitted after the spec's five, so none joins without anyone having said why.
+//! A project in `CARGO_PATH` is held to the opposite: it must stop at the toolchain check, for the reason
+//! the list gives and no other. It is checked when the rule finds it: a working folder where it has gained an
+//! External Crate or an `EXEC RUST` block leaves it out by the rule itself, and the test says so.
 //!
 //! One test, because it takes `cargo` and `rustc` away from the whole process (`PATH` becomes an
 //! empty folder, `CARGO_HOME` and `RUSTUP_HOME` point at empty folders): the runner is built first,
@@ -33,6 +36,16 @@ use std::time::Instant;
 ///   ten-times project, the 30 s goal, pixel parity) stay on the five they were measured on;
 ///   extending them is DESKTOP-WASM-001's to decide.
 const SPEC_NAMES: [&str; 6] = ["PowerCallOfDuty", "PowerCloud", "PowerCobolCraft", "PowerGraphics", "PowerInsights", "PowerSpatial"];
+
+/// The projects the rule finds that are admitted on the Cargo path, each with the reason the Build
+/// must give (`cobolt_wasm::support`'s text), so a new reason, or a project that stops needing Cargo,
+/// is seen.
+///
+/// - **PowerChat** (admitted 2026-12-14 by the operator): neither `EXEC RUST` nor an External Crate,
+///   but its `KB-1` KnowledgeBase links the built-in semantic model (`[rag] embedder = "builtin"`),
+///   which the runner does not carry (T47b). The Cargo path builds the model into the program; that
+///   is the intended path for such a project, not a gap.
+const CARGO_PATH: [(&str, &str); 1] = [("PowerChat", cobolt_wasm::support::D_KB_SEMANTIC)];
 
 fn ms(t: Instant) -> f64 {
     t.elapsed().as_secs_f64() * 1000.0
@@ -148,13 +161,16 @@ fn every_reference_project_builds_on_the_webassembly_path_with_no_toolchain() {
         }
     };
     check("cargo and rustc cannot be started".into(), no_rustc, &mut failures);
+    let mut admitted: Vec<&str> = SPEC_NAMES.iter().copied().chain(CARGO_PATH.iter().map(|(n, _)| *n).filter(|n| found.iter().any(|f| f == n))).collect();
+    admitted.sort();
+    let left_out: Vec<&str> = CARGO_PATH.iter().map(|(n, _)| *n).filter(|n| !found.iter().any(|f| f == n)).collect();
     check(
-        format!("the reference projects found under examples/ are the ones SPEC_NAMES admits (found {found:?})"),
-        found == SPEC_NAMES,
+        format!("the reference projects found under examples/ are the ones SPEC_NAMES and CARGO_PATH admit (found {found:?})"),
+        found == admitted,
         &mut failures,
     );
 
-    let (mut total_ms, mut total_bytes) = (0.0, 0u64);
+    let (mut total_ms, mut total_bytes, mut built_count) = (0.0, 0u64, 0usize);
     for name in &found {
         let from = examples.join(name);
         let copy = root.join("projects").join(name);
@@ -164,6 +180,24 @@ fn every_reference_project_builds_on_the_webassembly_path_with_no_toolchain() {
         let t = Instant::now();
         let built = build_project(&manifest, &opts);
         let took = ms(t);
+        if let Some((_, why)) = CARGO_PATH.iter().find(|(n, _)| n == name) {
+            match built {
+                Err(CompilerError::CargoNeedsToolchain { reason, .. }) => {
+                    let said = reason.to_string();
+                    check(format!("{name}: took the Cargo path for its admitted reason, not: {said}"), said.contains(why), &mut failures);
+                    rows.push(format!("  {name:<18} Cargo path (admitted): {said}"));
+                }
+                Ok(b) => {
+                    check(format!("{name}: admitted on the Cargo path, but built on {:?}: take it out of CARGO_PATH", b.path), false, &mut failures);
+                    rows.push(format!("  {name:<18} built on {:?}, not the Cargo path", b.path));
+                }
+                Err(e) => {
+                    check(format!("{name}: the Build failed: {e}"), false, &mut failures);
+                    rows.push(format!("  {name:<18} FAILED: {e}"));
+                }
+            }
+            continue;
+        }
         match built {
             Ok(b) => {
                 let bytes = fs::metadata(&b.binary_path).map(|m| m.len()).unwrap_or(0);
@@ -171,6 +205,7 @@ fn every_reference_project_builds_on_the_webassembly_path_with_no_toolchain() {
                 check(format!("{name}: bin/<name> is written"), bytes > 0, &mut failures);
                 total_ms += took;
                 total_bytes += bytes;
+                built_count += 1;
                 rows.push(format!("  {name:<18} WebAssembly   {:>8.1} ms   {:>6.1} MB", took, bytes as f64 / 1e6));
             }
             Err(CompilerError::CargoNeedsToolchain { reason, .. }) => {
@@ -187,10 +222,13 @@ fn every_reference_project_builds_on_the_webassembly_path_with_no_toolchain() {
     println!("== reference_projects: every reference project on the WebAssembly path, no toolchain (DESKTOP-WASM-001 T51, AC1 local half) ==");
     println!("  the runner built in {runner_ms:.0} ms while cargo was on PATH; then PATH, CARGO_HOME and RUSTUP_HOME emptied");
     println!("  found under examples/ (Desktop, no EXEC RUST, no External Crate): {}", found.join(", "));
+    if !left_out.is_empty() {
+        println!("  admitted on the Cargo path but not a reference project in this folder (an External Crate or EXEC RUST): {}", left_out.join(", "));
+    }
     for r in &rows {
         println!("{r}");
     }
-    println!("  builds: {} in {total_ms:.0} ms, {:.1} MB of programs written", found.len(), total_bytes as f64 / 1e6);
+    println!("  WebAssembly builds: {built_count} in {total_ms:.0} ms, {:.1} MB of programs written", total_bytes as f64 / 1e6);
     println!("  result: {} of {checks} checks passed", checks - failures.len());
     let _ = fs::remove_dir_all(&root);
     assert!(failures.is_empty(), "{failures:#?}");
