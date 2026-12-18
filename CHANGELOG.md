@@ -1,6 +1,19 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.213 — 2026-12-18
+
+**Fixed: an insight's own page showed the draft's name on the site (spec 117 T67, found in the Linux container check).**
+- **The bug.** Each insight of a Web project has its own page at `/insights/<id>/`, and that page was titled with the **draft's** name. A rename that was never published reached the deployed site. In the container, Production served v1 while the page said "… (v2)".
+- **The fix.** The page is now titled with the name of the version the highest environment serves when the project is built: Production, then Test, then Development. With nothing published, it uses the insight's id.
+- **The container check (T67).** It ran on Debian 12 with systemd and nginx, with `rcrun` built natively there.
+  - A Web copy of PowerInsights was packaged for Production and installed with its script.
+  - The site served the page, `live.json` and the version files with the caching the Guide describes.
+  - The installed Backend's `insight activate`, `archive` and `reactivate` each took effect at the next request, with no restart and no nginx reload, and each wrote an audit line.
+  - Repackaging with this fix and updating the install gave the page v1's name.
+- Tests: `generator::an_insights_page_is_named_after_a_published_version_never_the_draft`, plus `web_build` (28), `insight_page_chrome`, `insight_lifecycle` and `insight_deploy`. The Developer's Guide (§27.8) says where the title comes from.
+
+
 ## 2.1.212 — 2026-12-18
 
 **The shipped knowledge base is rebuilt, and a stale tool count is fixed (spec 117 T44, T67).**

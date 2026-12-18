@@ -504,8 +504,30 @@ pub struct StandalonePage {
     pub requires_sign_in: bool,
 }
 
+/// The name an insight's own page is titled with (spec 117 T67, found in the Container check, 2026-12-18): the name of
+/// the version the highest environment serves (Production, then Test, then Development), as the package chooses its
+/// target. Never the draft's: a renamed draft is not published, and its name must not reach a deployed page. The id
+/// when no version is live, or the version's insight does not read.
+pub fn published_title(project_dir: &Path, id: &str, insight_rel: &str) -> String {
+    let Some(dir) = project_dir.join(insight_rel).parent().map(Path::to_path_buf) else { return id.to_string() };
+    let live = std::fs::read_to_string(dir.join("state.toml"))
+        .ok()
+        .and_then(|t| cobolt_insight::state::StateFile::from_toml(&t).ok())
+        .map(|r| r.file.live)
+        .unwrap_or_default();
+    ["production", "test", "development"]
+        .iter()
+        .find_map(|target| live.get(*target))
+        .and_then(|n| std::fs::read_to_string(dir.join("versions").join(cobolt_insight::version::folder_name(*n)).join("insight.cins")).ok())
+        .and_then(|t| cobolt_insight::model::insight::Insight::from_json(&t).ok())
+        .map(|i| i.name.trim().to_owned())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| id.to_string())
+}
+
 /// The standalone pages of a Web project: one for each insight its manifest lists, in that order, titled with the
-/// insight's name (its id when the draft does not read). None for another kind: a Mobile form shows insights with M12.
+/// name of a published version ([`published_title`]), never the draft's. None for another kind: a Mobile form shows
+/// insights with M12.
 pub fn standalone_pages(req: &WebBuildRequest) -> Vec<StandalonePage> {
     if req.kind != cobolt_compiler::project_kind::ProjectKind::Web {
         return Vec::new();
@@ -519,12 +541,7 @@ pub fn standalone_pages(req: &WebBuildRequest) -> Vec<StandalonePage> {
         })
         .enumerate()
         .map(|(i, (id, rel))| {
-            let title = std::fs::read_to_string(req.project_dir.join(rel))
-                .ok()
-                .and_then(|t| cobolt_insight::model::insight::Insight::from_json(&t).ok())
-                .map(|i| i.name.trim().to_owned())
-                .filter(|n| !n.is_empty())
-                .unwrap_or_else(|| id.clone());
+            let title = published_title(&req.project_dir, &id, rel);
             let requires_sign_in = cobolt_insight::sign_in::page_requires_sign_in(&req.project_dir, rel);
             StandalonePage { form: cobolt_forms::viewer_insight::standalone_form_name(i + 1), id, title, requires_sign_in }
         })
@@ -1364,6 +1381,44 @@ fn is_font_path(p: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Spec 117 T67 (the Container check): a deployed page showed the draft's new name while Production served v1.
+    /// The page is named after the version the highest environment serves; a renamed draft never reaches it.
+    #[test]
+    fn an_insights_page_is_named_after_a_published_version_never_the_draft() {
+        let base = std::env::temp_dir().join(format!("prc-published-title-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let dir = base.join("insights").join("sales");
+        let example = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/PowerInsights/insights/sales-performance-2026/insight.cins")).unwrap();
+        let named = |name: &str| {
+            let mut v: serde_json::Value = serde_json::from_str(&example).unwrap();
+            v["name"] = serde_json::Value::String(name.to_string());
+            serde_json::to_string_pretty(&v).unwrap()
+        };
+        let rel = "insights/sales/insight.cins";
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("insight.cins"), named("Layoffs plan, not published")).unwrap();
+        assert_eq!(published_title(&base, "sales", rel), "sales", "nothing published: the id, not the draft's name");
+
+        for (n, name) in [(1, "Sales 2026"), (2, "Sales 2026, revised")] {
+            let v = dir.join("versions").join(cobolt_insight::version::folder_name(n));
+            std::fs::create_dir_all(&v).unwrap();
+            std::fs::write(v.join("insight.cins"), named(name)).unwrap();
+        }
+        let actor = cobolt_insight::state::Actor { who: "ana", when: "2026-12-18T12:00:00Z" };
+        let mut state = cobolt_insight::state::StateFile::create("sales", &actor);
+        let write = |state: &cobolt_insight::state::StateFile| std::fs::write(dir.join("state.toml"), state.to_toml()).unwrap();
+        state.live.insert("development".into(), 2);
+        write(&state);
+        assert_eq!(published_title(&base, "sales", rel), "Sales 2026, revised", "Development's version");
+        state.live.insert("test".into(), 1);
+        write(&state);
+        assert_eq!(published_title(&base, "sales", rel), "Sales 2026", "Test's, above Development's");
+        state.live.insert("production".into(), 2);
+        write(&state);
+        assert_eq!(published_title(&base, "sales", rel), "Sales 2026, revised", "Production's, above all");
+        let _ = std::fs::remove_dir_all(&base);
+    }
 
     fn loaded(kinds: &[&str]) -> Vec<Control> {
         kinds.iter().enumerate().map(|(i, k)| Control::new(format!("C-{i}"), cobolt_forms::model::ControlType::from_str(k), 0, 0)).collect()

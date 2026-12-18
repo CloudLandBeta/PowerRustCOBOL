@@ -22004,7 +22004,9 @@ cached. The application's own pages keep their policy.
 **Each insight's own page.** In a Web project, each insight the project lists has a page of its
 own at `/insights/<id>/`, a link you can share. It is the application's page, started on a form
 that the Web Build makes for the insight. The form holds one Viewer that fills the window, with no
-toolbar, showing `insight:<id>@Live`, and the page is titled with the insight's name. The form is
+toolbar, showing `insight:<id>@Live`, and the page is titled with the name of the version the
+highest environment serves when the project is built (Production, then Test, then Development),
+never the draft's: an unpublished name does not reach the site. The form is
 not a file of your project, and you do not edit it. These forms are named `PR-INSIGHT-1`,
 `PR-INSIGHT-2` and so on, in the order the project lists its insights, so do not give one of your
 own forms such a name: the Build stops if you do.
