@@ -44,41 +44,26 @@ fn answer(columns: &[&str], rows: Value) -> Answered {
     Answered { status: "00".into(), columns: columns.iter().map(|c| c.to_string()).collect(), rows: serde_json::from_value(rows).unwrap(), ..Answered::default() }
 }
 
-/// The example's totals: the ledger's 36 rows, the targets, and the customers' regions.
-fn months(scale: f64) -> Value {
-    json!([["Jan", 9750.0 * scale], ["Feb", 11025.0 * scale], ["Mar", 11700.0 * scale], ["Apr", 12375.0 * scale], ["May", 13250.0 * scale], ["Jun", 14125.0 * scale]])
+/// The golden cases, shared with the browser host's test (`tests/golden/cases.json`): each a draw request and the
+/// golden file it must equal. The first eight are one of each kind Phase 1 draws; then a frame of the column chart's
+/// update tween and the line with March highlighted.
+fn golden_cases() -> Vec<Value> {
+    let text = std::fs::read_to_string(golden_dir().join("cases.json")).expect("tests/golden/cases.json");
+    let doc: Value = serde_json::from_str(&text).expect("cases.json is JSON");
+    doc["cases"].as_array().expect("cases.json has cases").clone()
 }
 
-/// `(golden file, page, visual, answer, width, height)`: one of each kind Phase 1 draws.
-fn cases() -> Vec<(&'static str, &'static str, &'static str, Answered, f64, f64)> {
-    vec![
-        ("kpi", "overview", "v-kpi-rev", answer(&["revenue", "target"], json!([[72225, 73800]])), 280.0, 120.0),
-        ("gauge", "regions", "v-gauge", answer(&["revenue", "cost"], json!([[72225, 42859.71]])), 380.0, 260.0),
-        (
-            "column",
-            "regions",
-            "v-col",
-            answer(
-                &["region", "channel", "revenue"],
-                json!([["East", "Partner", 7550], ["East", "Retail", 8120], ["East", "Web", 8300], ["North", "Partner", 4100], ["North", "Retail", 4475], ["North", "Web", 3980],
-                       ["South", "Partner", 6200], ["South", "Retail", 5600], ["South", "Web", 6150], ["West", "Partner", 6129], ["West", "Retail", 5828], ["West", "Web", 5793]]),
-            ),
-            560.0,
-            300.0,
-        ),
-        ("bar", "overview", "v-bar", answer(&["channel", "revenue"], json!([["Web", 24223], ["Retail", 24023], ["Partner", 23979]])), 380.0, 240.0),
-        ("line", "overview", "v-line", answer(&["month", "revenue"], months(1.0)), 640.0, 300.0),
-        ("area", "regions", "v-area", answer(&["month", "revenue"], months(1.0)), 900.0, 300.0),
-        ("donut", "overview", "v-donut", answer(&["channel", "revenue"], json!([["Web", 24223], ["Retail", 24023], ["Partner", 23979]])), 360.0, 300.0),
-        (
-            "table",
-            "overview",
-            "v-table",
-            answer(&["channel", "revenue", "margin", "orders"], json!([["Web", 24223, 9484.23, 111], ["Retail", 24023, 9696.03, 122], ["Partner", 23979, null, 122]])),
-            620.0,
-            300.0,
-        ),
-    ]
+/// `(name, page, visual, answer, width, height)`: one of each kind Phase 1 draws, from the shared cases.
+fn cases() -> Vec<(String, String, String, Answered, f64, f64)> {
+    golden_cases()
+        .iter()
+        .take(8)
+        .map(|c| {
+            let r = DrawRequest::from_json(c).unwrap_or_else(|e| panic!("{c}: {e}"));
+            let name = c["file"].as_str().unwrap().split('.').next().unwrap().to_string();
+            (name, r.page, r.visual, r.answer, r.width, r.height)
+        })
+        .collect()
 }
 
 fn golden_dir() -> PathBuf {
@@ -130,27 +115,32 @@ fn each_visual_is_its_golden_picture() {
     let mut index = String::from("<!doctype html><meta charset=\"utf-8\"><title>Spec 117 T22 golden visuals</title><body style=\"font-family:system-ui,sans-serif;background:#0a0f1d;color:#f6f8fa;margin:24px\">\n");
     let mut total_nodes = 0;
     for (name, page, visual, a, w, h) in cases() {
-        let drawn = p.draw(&request(page, visual, &a, w, h)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let drawn = p.draw(&request(&page, &visual, &a, w, h)).unwrap_or_else(|e| panic!("{name}: {e}"));
         let file = if name == "table" { "table.html".to_string() } else { format!("{name}.svg") };
         if let Err(e) = well_formed(&file, &drawn.markup).and_then(|_| golden(&file, &drawn.markup)) {
             failures.push(e);
         }
-        kinds.push(name);
+        kinds.push(name.clone());
         total_nodes += drawn.nodes;
         block.push(format!("  {name:<7} {visual:<10} {w:>4}×{h:<4} {:>4} nodes", drawn.nodes));
         index.push_str(&format!("<section style=\"display:inline-block;vertical-align:top;margin:8px;padding:12px;background:#131b2e;border-radius:10px;width:{w}px\"><h3 style=\"margin:0 0 6px;font-size:13px\">{name}</h3>{}</section>\n", drawn.markup));
     }
-    // A frame of the column chart's update, halfway from the previous answer; the line with March highlighted.
+    // A frame of the column chart's update, halfway from the previous answer (half of each value); the line with March
+    // highlighted.
+    let shared = golden_cases();
+    let (tween, highlight) = (DrawRequest::from_json(&shared[8]).unwrap(), DrawRequest::from_json(&shared[9]).unwrap());
     let (_, _, _, col, _, _) = &cases()[2];
     let mut before = col.clone();
     for row in &mut before.rows {
         row[2] = json!(row[2].as_f64().unwrap() * 0.5);
     }
-    let mid = p.draw(&DrawRequest { t: 0.5, previous: Some(before.clone()), ..request("regions", "v-col", col, 560.0, 300.0) }).unwrap();
+    assert_eq!((shared[8]["file"].as_str(), tween.t, tween.previous.as_ref(), &tween.answer), (Some("column-tween.svg"), 0.5, Some(&before), col), "the tween case is half of each column");
+    let mid = p.draw(&tween).unwrap();
     if let Err(e) = golden("column-tween.svg", &mid.markup) {
         failures.push(e);
     }
-    let lit = p.draw(&DrawRequest { highlight: vec!["Mar".into()], ..request("overview", "v-line", &cases()[4].3, 640.0, 300.0) }).unwrap();
+    assert_eq!((shared[9]["file"].as_str(), highlight.highlight.as_slice(), &highlight.answer), (Some("line-highlight.svg"), &["Mar".to_string()][..], &cases()[4].3), "the highlight case is the line with March");
+    let lit = p.draw(&highlight).unwrap();
     if let Err(e) = well_formed("line-highlight.svg", &lit.markup).and_then(|_| golden("line-highlight.svg", &lit.markup)) {
         failures.push(e);
     }
@@ -171,7 +161,7 @@ fn each_visual_is_its_golden_picture() {
 fn motion_enters_tweens_and_stops_under_reduce_motion() {
     let p = player();
     let (_, page, visual, a, w, h) = cases().remove(3); // the bar chart
-    let at = |t: f64, reduce: bool, previous: Option<Answered>| p.draw(&DrawRequest { t, reduce_motion: reduce, previous, ..request(page, visual, &a, w, h) }).unwrap().markup;
+    let at = |t: f64, reduce: bool, previous: Option<Answered>| p.draw(&DrawRequest { t, reduce_motion: reduce, previous, ..request(&page, &visual, &a, w, h) }).unwrap().markup;
     let widths = |m: &str| -> Vec<f64> {
         m.split("<rect data-key=").skip(1).map(|r| r.split("width=\"").nth(1).unwrap().split('"').next().unwrap().parse().unwrap()).collect()
     };
@@ -188,7 +178,7 @@ fn motion_enters_tweens_and_stops_under_reduce_motion() {
     assert_eq!(from[1], end[1], "a value that did not change does not move");
     // A visual whose animation is off never moves either.
     let still = player_with(|i| i.pages[0].visuals.iter_mut().for_each(|v| v.anim = false));
-    assert_eq!(widths(&still.draw(&DrawRequest { t: 0.0, ..request(page, visual, &a, w, h) }).unwrap().markup), end);
+    assert_eq!(widths(&still.draw(&DrawRequest { t: 0.0, ..request(&page, &visual, &a, w, h) }).unwrap().markup), end);
 }
 
 #[test]
@@ -270,7 +260,7 @@ fn every_drawn_text_keeps_4_5_to_1() {
         for (case, page, visual, a, w, h) in cases() {
             let cat = |k: usize| a.rows.get(k).and_then(|r| r.first()).and_then(|c| c.as_str()).map(str::to_string);
             for highlight in [None, cat(0), cat(1)] {
-                let mut r = request(page, visual, &a, w, h);
+                let mut r = request(&page, &visual, &a, w, h);
                 r.highlight = highlight.clone().into_iter().collect();
                 let drawn = p.draw(&r).unwrap();
                 let mut texts = text_colors(&drawn.markup, card);

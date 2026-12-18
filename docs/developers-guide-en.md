@@ -21757,9 +21757,9 @@ optional reason for the history, and checks the version's files against their ha
 the record changes. The draft never changes. Version History marks each version with the
 targets that serve it, and Archive takes the insight off every target.
 
-Promote changes only the project's record. In this release the Test and Production pointers
-are recorded for the deployment to come: a Viewer's `@Live` is still the version Development
-serves.
+Promote changes only the project's record. In the IDE, a Viewer's `@Live` is the version
+Development serves. A Web package carries the version Production serves, or Test's when nothing
+is on Production; see §27.8.
 
 ### 27.5 Showing an insight in a Viewer
 
@@ -21931,6 +21931,21 @@ adds the `insight`, `version`, `page` and `visual` the request named:
 A name that is not a plain name (letters, digits, `-`, `_` and `.`, at most 64) is written `?`.
 The filter values the page sent are in neither line.
 
+### 27.8 Deploying insights to the web
+
+A Web project's insights go to the server with the application, in its package. There is no
+second package and no second site. In order:
+
+1. **Publish** the insight, and **Promote…** the version to Test, then to Production (§27.4).
+2. **Package Project…** (or `rcrun package`): the package carries the versions, checked against
+   their hashes.
+3. Install the package on the server with its script, as for any Web application.
+4. Share the insight's own link, `https://<your-site>/insights/<id>/`.
+5. Afterwards, on the server, **activate**, **archive** or **reactivate** a version with the
+   installed Backend's commands, with no new package.
+
+<!-- 📷 insight-version-history-targets.png — In examples/PowerInsights, publish *Sales performance 2026* three times, promote v1 to Production and v2 to Test, then open **Version History…**; capture the dialog with v3 marked Development, v2 Test and v1 Production. -->
+
 **What a Web package carries of the insights.** When a Web project with a Backend is packaged
 (**Package Project…**, `rcrun package`), the zip carries every published version of each insight that is
 not removed, checked against its hashes first. A version changed since it was published stops the
@@ -21998,7 +22013,9 @@ recorded as a line in `insights-audit.log` in the installation folder, naming th
 installed, replaces what they changed. On a development computer,
 `rcrun insight … --folder DIR` does the same on a folder you name.
 
-### 27.8 Caveats
+<!-- 📷 insight-standalone-page.png — Package and install a Web copy of examples/PowerInsights with its insight on Production, open `https://<server>/insights/sales-performance-2026/` in a browser at 1280 × 800, signed in; capture the whole window: the insight filling it, its tabs at the top, the address bar showing the link. -->
+
+### 27.9 Caveats
 
 - **Desktop and web forms, not mobile ones yet.** A Viewer on a Web (`.wcfrm`) form shows the
   version the site serves, in a sandboxed frame, once the Backend has vouched for it; its
@@ -22007,7 +22024,7 @@ installed, replaces what they changed. On a development computer,
   was built for. A Web project's insight needs its Backend, for its data and for that check. On a
   Mobile (`.mcfrm`) form, Check refuses a Viewer whose `Source` is an `insight:` reference, and the
   same reference quoted in the form's code: link to the insight's own page (`/insights/<id>/` on
-  the Web application's site, see *Each insight's own page* in §27.7) with a Hyperlink instead.
+  the Web application's site, see *Each insight's own page* in §27.8) with a Hyperlink instead.
 - **Where the page is drawn.** On macOS and Windows, the page runs in the Viewer on the main
   window and in the ContentPane's active form. A form opened as a window of its own, and every
   form on Linux, show the page's summary instead: the insight's name, the page and its visuals.

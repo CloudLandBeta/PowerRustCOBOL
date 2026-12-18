@@ -1,0 +1,516 @@
+{
+ "about": "Spec 117 T22: the golden cases, each a draw request of the insight part plus the golden file it must equal. Read by the part's own test (tests/visuals.rs) and by the browser host's test (cobolt-web-bundle tests/insight_viewer_chrome.rs), which draws them with the shipped insight.wasm in the page's sandboxed frame.",
+ "cases": [
+  {
+   "file": "kpi.svg",
+   "page": "overview",
+   "visual": "v-kpi-rev",
+   "answer": {
+    "status": "00",
+    "truncated": false,
+    "message": "",
+    "columns": [
+     "revenue",
+     "target"
+    ],
+    "rows": [
+     [
+      72225,
+      73800
+     ]
+    ]
+   },
+   "width": 280.0,
+   "height": 120.0,
+   "t": 1.0
+  },
+  {
+   "file": "gauge.svg",
+   "page": "regions",
+   "visual": "v-gauge",
+   "answer": {
+    "status": "00",
+    "truncated": false,
+    "message": "",
+    "columns": [
+     "revenue",
+     "cost"
+    ],
+    "rows": [
+     [
+      72225,
+      42859.71
+     ]
+    ]
+   },
+   "width": 380.0,
+   "height": 260.0,
+   "t": 1.0
+  },
+  {
+   "file": "column.svg",
+   "page": "regions",
+   "visual": "v-col",
+   "answer": {
+    "status": "00",
+    "truncated": false,
+    "message": "",
+    "columns": [
+     "region",
+     "channel",
+     "revenue"
+    ],
+    "rows": [
+     [
+      "East",
+      "Partner",
+      7550
+     ],
+     [
+      "East",
+      "Retail",
+      8120
+     ],
+     [
+      "East",
+      "Web",
+      8300
+     ],
+     [
+      "North",
+      "Partner",
+      4100
+     ],
+     [
+      "North",
+      "Retail",
+      4475
+     ],
+     [
+      "North",
+      "Web",
+      3980
+     ],
+     [
+      "South",
+      "Partner",
+      6200
+     ],
+     [
+      "South",
+      "Retail",
+      5600
+     ],
+     [
+      "South",
+      "Web",
+      6150
+     ],
+     [
+      "West",
+      "Partner",
+      6129
+     ],
+     [
+      "West",
+      "Retail",
+      5828
+     ],
+     [
+      "West",
+      "Web",
+      5793
+     ]
+    ]
+   },
+   "width": 560.0,
+   "height": 300.0,
+   "t": 1.0
+  },
+  {
+   "file": "bar.svg",
+   "page": "overview",
+   "visual": "v-bar",
+   "answer": {
+    "status": "00",
+    "truncated": false,
+    "message": "",
+    "columns": [
+     "channel",
+     "revenue"
+    ],
+    "rows": [
+     [
+      "Web",
+      24223
+     ],
+     [
+      "Retail",
+      24023
+     ],
+     [
+      "Partner",
+      23979
+     ]
+    ]
+   },
+   "width": 380.0,
+   "height": 240.0,
+   "t": 1.0
+  },
+  {
+   "file": "line.svg",
+   "page": "overview",
+   "visual": "v-line",
+   "answer": {
+    "status": "00",
+    "truncated": false,
+    "message": "",
+    "columns": [
+     "month",
+     "revenue"
+    ],
+    "rows": [
+     [
+      "Jan",
+      9750.0
+     ],
+     [
+      "Feb",
+      11025.0
+     ],
+     [
+      "Mar",
+      11700.0
+     ],
+     [
+      "Apr",
+      12375.0
+     ],
+     [
+      "May",
+      13250.0
+     ],
+     [
+      "Jun",
+      14125.0
+     ]
+    ]
+   },
+   "width": 640.0,
+   "height": 300.0,
+   "t": 1.0
+  },
+  {
+   "file": "area.svg",
+   "page": "regions",
+   "visual": "v-area",
+   "answer": {
+    "status": "00",
+    "truncated": false,
+    "message": "",
+    "columns": [
+     "month",
+     "revenue"
+    ],
+    "rows": [
+     [
+      "Jan",
+      9750.0
+     ],
+     [
+      "Feb",
+      11025.0
+     ],
+     [
+      "Mar",
+      11700.0
+     ],
+     [
+      "Apr",
+      12375.0
+     ],
+     [
+      "May",
+      13250.0
+     ],
+     [
+      "Jun",
+      14125.0
+     ]
+    ]
+   },
+   "width": 900.0,
+   "height": 300.0,
+   "t": 1.0
+  },
+  {
+   "file": "donut.svg",
+   "page": "overview",
+   "visual": "v-donut",
+   "answer": {
+    "status": "00",
+    "truncated": false,
+    "message": "",
+    "columns": [
+     "channel",
+     "revenue"
+    ],
+    "rows": [
+     [
+      "Web",
+      24223
+     ],
+     [
+      "Retail",
+      24023
+     ],
+     [
+      "Partner",
+      23979
+     ]
+    ]
+   },
+   "width": 360.0,
+   "height": 300.0,
+   "t": 1.0
+  },
+  {
+   "file": "table.html",
+   "page": "overview",
+   "visual": "v-table",
+   "answer": {
+    "status": "00",
+    "truncated": false,
+    "message": "",
+    "columns": [
+     "channel",
+     "revenue",
+     "margin",
+     "orders"
+    ],
+    "rows": [
+     [
+      "Web",
+      24223,
+      9484.23,
+      111
+     ],
+     [
+      "Retail",
+      24023,
+      9696.03,
+      122
+     ],
+     [
+      "Partner",
+      23979,
+      null,
+      122
+     ]
+    ]
+   },
+   "width": 620.0,
+   "height": 300.0,
+   "t": 1.0
+  },
+  {
+   "file": "column-tween.svg",
+   "page": "regions",
+   "visual": "v-col",
+   "answer": {
+    "status": "00",
+    "truncated": false,
+    "message": "",
+    "columns": [
+     "region",
+     "channel",
+     "revenue"
+    ],
+    "rows": [
+     [
+      "East",
+      "Partner",
+      7550
+     ],
+     [
+      "East",
+      "Retail",
+      8120
+     ],
+     [
+      "East",
+      "Web",
+      8300
+     ],
+     [
+      "North",
+      "Partner",
+      4100
+     ],
+     [
+      "North",
+      "Retail",
+      4475
+     ],
+     [
+      "North",
+      "Web",
+      3980
+     ],
+     [
+      "South",
+      "Partner",
+      6200
+     ],
+     [
+      "South",
+      "Retail",
+      5600
+     ],
+     [
+      "South",
+      "Web",
+      6150
+     ],
+     [
+      "West",
+      "Partner",
+      6129
+     ],
+     [
+      "West",
+      "Retail",
+      5828
+     ],
+     [
+      "West",
+      "Web",
+      5793
+     ]
+    ]
+   },
+   "width": 560.0,
+   "height": 300.0,
+   "t": 0.5,
+   "previous": {
+    "status": "00",
+    "truncated": false,
+    "message": "",
+    "columns": [
+     "region",
+     "channel",
+     "revenue"
+    ],
+    "rows": [
+     [
+      "East",
+      "Partner",
+      3775.0
+     ],
+     [
+      "East",
+      "Retail",
+      4060.0
+     ],
+     [
+      "East",
+      "Web",
+      4150.0
+     ],
+     [
+      "North",
+      "Partner",
+      2050.0
+     ],
+     [
+      "North",
+      "Retail",
+      2237.5
+     ],
+     [
+      "North",
+      "Web",
+      1990.0
+     ],
+     [
+      "South",
+      "Partner",
+      3100.0
+     ],
+     [
+      "South",
+      "Retail",
+      2800.0
+     ],
+     [
+      "South",
+      "Web",
+      3075.0
+     ],
+     [
+      "West",
+      "Partner",
+      3064.5
+     ],
+     [
+      "West",
+      "Retail",
+      2914.0
+     ],
+     [
+      "West",
+      "Web",
+      2896.5
+     ]
+    ]
+   }
+  },
+  {
+   "file": "line-highlight.svg",
+   "page": "overview",
+   "visual": "v-line",
+   "answer": {
+    "status": "00",
+    "truncated": false,
+    "message": "",
+    "columns": [
+     "month",
+     "revenue"
+    ],
+    "rows": [
+     [
+      "Jan",
+      9750.0
+     ],
+     [
+      "Feb",
+      11025.0
+     ],
+     [
+      "Mar",
+      11700.0
+     ],
+     [
+      "Apr",
+      12375.0
+     ],
+     [
+      "May",
+      13250.0
+     ],
+     [
+      "Jun",
+      14125.0
+     ]
+    ]
+   },
+   "width": 640.0,
+   "height": 300.0,
+   "t": 1.0,
+   "highlight": [
+    "Mar"
+   ]
+  }
+ ]
+}

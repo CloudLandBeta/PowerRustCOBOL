@@ -1,6 +1,19 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.209 — 2026-12-18
+
+**The golden pictures of Phase 1 are drawn through the browser host; the Guide gains its chapter on deploying insights (spec 117 T61, T67).**
+- **Golden pictures in the browser (T61's last check).** The golden cases of the insight part moved from its test's code to `parts/insight/tests/golden/cases.json`: each case is a draw request plus the golden file it must equal. Two tests read it:
+  - the part's own test (`visuals`), as before;
+  - `insight_viewer_chrome`, which draws all ten cases with the shipped `insight.wasm` inside the page's sandboxed frame of a web form's Viewer, and compares each with its golden file byte for byte.
+- **Fixed: the shipped player was stale after 2.1.208.** Its fingerprint covers `cobolt-insight` and `cobolt-forms`, which 2.1.208 changed. `assets/web-player` is rebuilt, and `freshness` passes again.
+- **Developer's Guide §27.8, *Deploying insights to the web*.** It puts the steps in order (publish and promote, package, install, share the link, operate on the server) and gathers what was spread through §27.7: what the package carries, the site, each insight's own page, and the operator's commands. It has two screenshot placeholders: Version History with three targets, and the standalone page. Caveats is now §27.9.
+  - Corrected in §27.4: a Web package carries the version Production serves, or Test's. The old text said the Test and Production pointers were only recorded "for the deployment to come".
+- **About the srcdoc spike (T61):** not adopted, so nothing changed in the product. Measured in headless Chrome: a `srcdoc` frame inherits the application's policy, so the page's `<base>` is ignored (`base-uri 'none'`) and Trusted Types blocks its drawing.
+- Tests: `visuals` (7) and `insight_viewer_chrome` on a clean checkout, and `freshness` (6). In a working folder where the example insight was edited after the goldens were made, both golden tests fail alike.
+
+
 ## 2.1.208 — 2026-12-18
 
 **An insight's own page asks who is reading it when its model has security policies (spec 117 T62).**

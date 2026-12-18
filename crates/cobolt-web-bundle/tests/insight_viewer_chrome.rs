@@ -290,6 +290,30 @@ fn insight_viewer_chrome_a_web_forms_viewer_shows_a_verified_version_in_a_sandbo
     let tabs: Vec<String> = inside["tabs"].as_array().unwrap().iter().map(|t| t.as_str().unwrap().to_owned()).collect();
     assert_eq!(inside["current"].as_str(), Some(tabs[0].as_str()), "{inside}");
 
+    // The golden pictures of Phase 1, drawn through the browser host: the shared golden cases drawn by the page's own
+    // insight.wasm, in its sandboxed frame, before any selection, equal the golden files byte for byte.
+    let golden_dir = Path::new(ROOT).join("crates/cobolt-web-player/parts/insight/tests/golden");
+    let cases: Value = serde_json::from_str(&std::fs::read_to_string(golden_dir.join("cases.json")).unwrap()).unwrap();
+    let drawn_in_chrome: Value = serde_json::from_str(
+        frame
+            .eval(&format!(
+                "import(new URL('insight.js', location.href).href).then(m => JSON.stringify(Object.fromEntries({}.map(c => [c.file, JSON.parse(m.draw(JSON.stringify(c))).markup]))))",
+                cases["cases"]
+            ))
+            .unwrap_or_else(|e| panic!("the page's part did not draw the golden cases: {e}; frame console {:?}", frame.console))
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let mut goldens = 0;
+    for c in cases["cases"].as_array().unwrap() {
+        let file = c["file"].as_str().unwrap();
+        let want = std::fs::read_to_string(golden_dir.join(file)).unwrap();
+        let got = drawn_in_chrome[file].as_str().unwrap_or_default();
+        assert_eq!(got, want.trim_end(), "{file}, drawn by the shipped insight.wasm in the browser host's frame, is not its golden picture");
+        goldens += 1;
+    }
+
     // The form's Page reaches the page; the reader's tab reaches the form's Page.
     page.eval("__pr.set('Page', '2')").unwrap();
     frame_wait(&mut frame, &format!("document.querySelector('.pr-insight-tabs button[aria-current=\"page\"]')?.dataset.page === {}", json!(tabs[1])), 10, "the form's Page 2 shows the second page");
@@ -368,7 +392,7 @@ fn insight_viewer_chrome_a_web_forms_viewer_shows_a_verified_version_in_a_sandbo
     server.stop();
     backend.kill();
     println!(
-        "T61 in Chrome: insight:{ID} resolved to v3 and verified, shown in a sandboxed frame ({} visuals asked through the host and showed its answer); Page both ways and InsightMode reached the page; InsightGoToPage moved it, and InsightRefresh showed v4 (vouched) on the same page, then found it archived; a changed insight.json was refused (`{tampered}`), an archived insight too; a manifest the Backend did not vouch for was refused (`{why}`); a page that never said hello was reported; {:.1} s",
+        "T61 in Chrome: insight:{ID} resolved to v3 and verified, shown in a sandboxed frame ({} visuals asked through the host and showed its answer; the {goldens} golden pictures drawn there by the shipped insight.wasm); Page both ways and InsightMode reached the page; InsightGoToPage moved it, and InsightRefresh showed v4 (vouched) on the same page, then found it archived; a changed insight.json was refused (`{tampered}`), an archived insight too; a manifest the Backend did not vouch for was refused (`{why}`); a page that never said hello was reported; {:.1} s",
         refused,
         started.elapsed().as_secs_f64()
     );
