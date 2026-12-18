@@ -1,6 +1,14 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.212 — 2026-12-18
+
+**The shipped knowledge base is rebuilt, and a stale tool count is fixed (spec 117 T44, T67).**
+- **The prebuilt KB** (`assets/knowledge/chunked.data`) is rebuilt from the reference documentation of this version: 4,512 records from 8 documents. It was stale for `form_designer_controls.md`, whose `InsightIdentity` rows 2.1.211 changed. It was built on a clean checkout, so no uncommitted work went into it.
+- **Fixed: `cobolt-project-tools`'s `http` test** counted 79 MCP tools. There have been 80 since `insight_promote` (2.1.193).
+- The T44 sweep is recorded in spec 117's tasks. Every crate is green except the IDE's baseline red, `every_document_ships_in_every_language`.
+
+
 ## 2.1.211 — 2026-12-18
 
 **A local Backend can answer a desktop insight as the computer's user, with a warning (spec 117 T66).**
