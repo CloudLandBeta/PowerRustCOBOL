@@ -23,6 +23,7 @@
 //! | [`validate`] | the checks of Open, Check and Publish, with the path of each problem | T11 |
 //! | [`contrast`] | theme colors and automatic contrast | T23 |
 //! | [`bundle`] | a published version's bundle, verified and read into memory for a host that runs it | T40 |
+//! | [`sign_in`] | whether an insight's own page must ask who is reading it | T62 |
 
 pub mod bundle;
 pub mod contrast;
@@ -35,6 +36,7 @@ pub mod model;
 pub mod operate;
 pub mod player;
 pub mod service;
+pub mod sign_in;
 pub mod sql;
 pub mod state;
 pub mod target;

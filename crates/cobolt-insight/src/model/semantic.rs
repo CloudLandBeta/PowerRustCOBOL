@@ -275,6 +275,11 @@ impl SemanticModel {
         toml::to_string(self).expect("a semantic model serialises to TOML")
     }
 
+    /// Whether the model restricts rows or columns by the person asking: then only a signed-in person sees it (§10).
+    pub fn has_policies(&self) -> bool {
+        !self.row_policies.is_empty() || !self.column_policies.is_empty()
+    }
+
     /// Every field by name.
     pub fn fields(&self) -> BTreeMap<&str, Field<'_>> {
         let mut out = BTreeMap::new();

@@ -21962,8 +21962,14 @@ own forms such a name: the Build stops if you do.
 - The page names the site's root as its base, so it loads the same files as the application.
   Its policy allows that (`base-uri 'self'`) and is otherwise the application's.
 - The IDE's Preview serves the page the same way.
-- If the insight's model has row or column policies, the page does not yet ask the user to sign
-  in. Show such an insight on a form of your own, behind the application's sign-in.
+- **Sign-in.** If the insight's model has row or column policies, the page asks who is reading
+  it. Its form requires sign-in, so a signed-out user is sent to your application's sign-in
+  form, and comes back to the insight after signing in (see *Protecting forms*). The Backend
+  then applies the policies to that user's claims. The project needs a sign-in form for this:
+  without one, the Build stops and names the insight.
+  - The Build looks at the draft's model and at the model of every published version, because
+    an operator can make any of them live without a new Build. A model it cannot read counts as
+    restricted.
 
 **Operating the insights of an installed application.** On the server, the installed Backend
 answers the operator's commands on the installation it is in. Run it from its `bin/` folder, with

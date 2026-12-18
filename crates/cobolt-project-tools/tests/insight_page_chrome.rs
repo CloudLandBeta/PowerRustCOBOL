@@ -8,7 +8,13 @@
 //! template lists the example's insight and publishes version 1 as the IDE does; the real Web Build makes the
 //! insight's form and its page; the Preview's server serves both, as the installed site does. `/insights/<id>` is
 //! sent to `/insights/<id>/`, which is the application's page started on that form: one Viewer showing version 1,
-//! vouched for by the Backend, in its sandboxed frame. Archived, the page is gone and says so.
+//! vouched for by the Backend, in its sandboxed frame.
+//!
+//! Then the draft takes the example's real model, which restricts rows by region and hides cost and margin from a
+//! group (§10). The page must now ask who is reading it: with no sign-in form the Build is refused, naming the insight;
+//! with one, a signed-out reader is shown the application's sign-in form, and the Backend is never asked about the
+//! insight. (The sign-in itself and the way back to the protected form are the player's, proven for every protected
+//! form by `acceptance_sign_in_route_chrome`.) Archived, the page is gone and says so.
 
 #[path = "../../cobolt-web-bundle/tests/support/cdp.rs"]
 #[allow(dead_code)]
@@ -114,6 +120,12 @@ fn insight_page_chrome_the_standalone_page_shows_the_live_version_on_a_form_of_i
     };
     copy(&format!("{ID}/insight.cins"));
     copy("models/sales.csem");
+    // First without the model's security, so the page is open to anyone the site lets in.
+    let model_path = folder.join("insights/models/sales.csem");
+    let restricted_model = std::fs::read_to_string(&model_path).unwrap();
+    let open_model = restricted_model.split("[[row_policies]]").next().unwrap().to_string();
+    assert!(!open_model.contains("_policies"), "the example's policies come last in its model:\n{restricted_model}");
+    std::fs::write(&model_path, &open_model).unwrap();
     for s in SOURCES {
         copy(&format!("datasources/{s}.cdsrc"));
     }
@@ -197,6 +209,43 @@ fn insight_page_chrome_the_standalone_page_shows_the_live_version_on_a_form_of_i
     assert!(page.exceptions.is_empty() && frame.exceptions.is_empty(), "{:#?} {:#?}", page.exceptions, frame.exceptions);
     drop(frame);
 
+    // The draft takes the real model: rows by region, cost and margin hidden from a group. Its page asks for a sign-in,
+    // and the project has no sign-in form: the Build says which insight, and why.
+    std::fs::write(&model_path, &restricted_model).unwrap();
+    let refused = tools.call("build", &json!({})).unwrap();
+    let said = refused.to_string();
+    assert!(
+        refused["status"] != "built" && said.contains(&format!("the insight {ID} has row or column policies")) && said.contains("no sign-in form"),
+        "a restricted insight's page with no sign-in form: {refused}"
+    );
+    // With a sign-in form, the Build makes the page protected.
+    std::fs::write(
+        folder.join("webforms/sign-in.wcfrm"),
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Form name=\"SIGN-IN\" title=\"Sign in\" width=\"640\" height=\"560\" responsive=\"true\">\n  <Control id=\"AUTH-1\" type=\"Authentication\" x=\"120\" y=\"20\" w=\"400\" h=\"520\"></Control>\n</Form>\n",
+    )
+    .unwrap();
+    let text = std::fs::read_to_string(&manifest).unwrap();
+    let text = text.replacen("forms = [\"webforms/", "forms = [\"webforms/sign-in.wcfrm\", \"webforms/", 1);
+    assert!(text.contains("webforms/sign-in.wcfrm"), "the template's manifest lists no forms:\n{text}");
+    std::fs::write(&manifest, &text).unwrap();
+    tools.call("open_project", &json!({"path": manifest.to_string_lossy()})).unwrap();
+    let rebuilt = tools.call("build", &json!({})).unwrap();
+    assert_eq!(rebuilt["status"], "built", "{rebuilt}");
+    // Signed out, the reader is shown the application's sign-in form, and nothing about the insight is asked.
+    let manifests_before = calls.lock().unwrap().len();
+    page.navigate(&format!("{}insights/{ID}/", server.url())).unwrap();
+    page.wait_through_navigation("!!window.PowerRustCOBOL && !!document.getElementById('pr-app')", 40).unwrap();
+    const SIGN_IN: &str = "PowerRustCOBOL.mount(document.getElementById('pr-app')).then(a => { const s = JSON.parse(a.player.snapshot()); \
+        return JSON.stringify(Object.values(s).map(i => ({ form: i.form, auth: !!(i.controls && i.controls['AUTH-1']), viewer: !!(i.controls && i.controls['VWR-INSIGHT']) }))); })";
+    page.wait_for(&format!("({SIGN_IN}).then(t => JSON.parse(t).some(i => i.auth))"), 30)
+        .unwrap_or_else(|e| panic!("the sign-in form did not show: {e}; {:?}; console {:?}", page.eval(SIGN_IN), page.console));
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    let open: Value = serde_json::from_str(page.eval(SIGN_IN).unwrap().as_str().unwrap()).unwrap();
+    assert!(open.as_array().unwrap().iter().all(|i| i["viewer"] == json!(false)), "the insight's form is not opened signed out: {open}");
+    let frames: Value = page.eval("document.getElementById('pr-app').shadowRoot.querySelectorAll('iframe[data-pr-insight]').length").unwrap();
+    assert_eq!(frames, json!(0), "no insight frame signed out");
+    assert_eq!(calls.lock().unwrap().len(), manifests_before, "the Backend is not asked about the insight signed out");
+
     // The application's own page is still the application's.
     page.navigate(&server.url()).unwrap();
     page.wait_through_navigation("!!window.PowerRustCOBOL && !!document.getElementById('pr-app')", 40).unwrap();
@@ -214,7 +263,7 @@ fn insight_page_chrome_the_standalone_page_shows_the_live_version_on_a_form_of_i
     cobolt_insight::version::make_writable(&base);
     let _ = std::fs::remove_dir_all(&base);
     println!(
-        "T62 in Chrome: /insights/{ID} -> /insights/{ID}/, the application's page on PR-INSIGHT-1, its Viewer showing v1 (vouched) and filling the window; archived, 410 \"{}\"; {:.1} s",
+        "T62 in Chrome: /insights/{ID} -> /insights/{ID}/, the application's page on PR-INSIGHT-1, its Viewer showing v1 (vouched) and filling the window; with the model's policies, refused without a sign-in form and, with one, the sign-in form shown signed out and nothing asked; archived, 410 \"{}\"; {:.1} s",
         cobolt_web_bundle::csp::ARCHIVED_TEXT,
         started.elapsed().as_secs_f64()
     );

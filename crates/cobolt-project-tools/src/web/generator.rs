@@ -156,7 +156,7 @@ impl GeneratorBackend {
         // Spec 117 T62: each insight's standalone page starts on a form the Build makes, never a file of the project.
         let made: Vec<(String, Option<String>)> = standalone_pages(req)
             .into_iter()
-            .map(|p| (format!("insights/{}/page.wcfrm", p.id), Some(cobolt_forms::viewer_insight::standalone_form(&p.form, &p.id, &p.title))))
+            .map(|p| (format!("insights/{}/page.wcfrm", p.id), Some(cobolt_forms::viewer_insight::standalone_form(&p.form, &p.id, &p.title, p.requires_sign_in))))
             .collect();
         for (rel, text) in req.forms.iter().map(|rel| (rel.clone(), None)).chain(made) {
             let rel = &rel;
@@ -499,6 +499,9 @@ pub struct StandalonePage {
     pub id: String,
     pub form: String,
     pub title: String,
+    /// The insight's model has row or column policies in the draft or in a version that could be live
+    /// ([`cobolt_insight::sign_in::page_requires_sign_in`]): the page's form is `RequiresSignIn`.
+    pub requires_sign_in: bool,
 }
 
 /// The standalone pages of a Web project: one for each insight its manifest lists, in that order, titled with the
@@ -522,7 +525,8 @@ pub fn standalone_pages(req: &WebBuildRequest) -> Vec<StandalonePage> {
                 .map(|i| i.name.trim().to_owned())
                 .filter(|n| !n.is_empty())
                 .unwrap_or_else(|| id.clone());
-            StandalonePage { form: cobolt_forms::viewer_insight::standalone_form_name(i + 1), id, title }
+            let requires_sign_in = cobolt_insight::sign_in::page_requires_sign_in(&req.project_dir, rel);
+            StandalonePage { form: cobolt_forms::viewer_insight::standalone_form_name(i + 1), id, title, requires_sign_in }
         })
         .collect()
 }
@@ -970,8 +974,16 @@ fn identity_findings(req: &WebBuildRequest, forms: &[LoadedForm], warnings: &mut
     let toml = std::fs::read_to_string(req.project_dir.join("backend").join("backend.toml")).ok();
     let manifest = req.manifest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let mut errors = Vec::new();
-    for f in cobolt_compiler::identity_rules::identity_rules(&refs, &req.web, toml.as_deref()) {
+    let pages = standalone_pages(req);
+    for mut f in cobolt_compiler::identity_rules::identity_rules(&refs, &req.web, toml.as_deref()) {
         let form = f.subject.split(" ▸ ").next().unwrap_or("");
+        // The Build's own form of an insight's page is not the developer's to fix: say which insight, and why.
+        if let Some(p) = pages.iter().find(|p| p.form.eq_ignore_ascii_case(form) && f.message.contains("no sign-in form")) {
+            f.message = format!(
+                "the insight {} has row or column policies, so its own page (/insights/{}/) asks who is reading it, and the project has no sign-in form: add a form with an Authentication control, or name one in web.sign_in_form",
+                p.id, p.id
+            );
+        }
         let location = forms.iter().find(|l| l.form.name.eq_ignore_ascii_case(form)).map(|l| l.rel.replace('\\', "/")).unwrap_or_else(|| manifest.clone());
         let d = diag(location, WebDiagnosticKind::Other, f.subject, f.message);
         if f.error {

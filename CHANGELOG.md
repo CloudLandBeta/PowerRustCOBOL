@@ -1,6 +1,21 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.208 — 2026-12-18
+
+**An insight's own page asks who is reading it when its model has security policies (spec 117 T62).**
+- An insight's page at `/insights/<id>/` now requires sign-in when its model has row or column policies (§10: "an insight with security policies always does"). The Web Build marks the page's form `RequiresSignIn`.
+  - A signed-out reader is sent to the application's own sign-in form, and comes back to the insight after `onSignedIn`. The Backend then applies the policies to that reader's claims.
+  - The page never gets a sign-in of its own, and it never holds a token.
+- **The answer covers every version that could be live** (`cobolt_insight::sign_in::page_requires_sign_in`): the draft's model and the frozen model of each published version, because an operator can make any of them live without a new Build. A model that cannot be read counts as restricted.
+- **Without a sign-in form, the Build stops,** naming the insight: *the insight sales has row or column policies, so its own page (/insights/sales/) asks who is reading it, and the project has no sign-in form*.
+- Tests:
+  - `insight_page_chrome`: the page open with an unrestricted model. With the example's real model and no sign-in form, the Build is refused. With a sign-in form, a signed-out reader is shown it, no insight frame is drawn, and the Backend is asked nothing.
+  - `cobolt-insight` `a_page_asks_for_a_sign_in_when_any_version_that_could_be_live_is_restricted`.
+  - `cobolt-forms` `the_standalone_pages_form_is_one_viewer_filling_the_window`.
+- Developer's Guide §27.7: *Sign-in* under *Each insight's own page*.
+
+
 ## 2.1.207 — 2026-12-17
 
 **PowerChat is a reference project on the Cargo path (DESKTOP-WASM-001 T51; operator, 2026-12-17).**
