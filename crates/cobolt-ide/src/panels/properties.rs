@@ -16027,7 +16027,7 @@ fn identity_row(ui: &mut Ui, ctrl_id: &str, view: usize, ctrl: &Control, action:
         (false, false) => crate::ui_text::txf("{} (not an AwsCognito control of this form)", &[&current]),
     };
     property_row_keyed(ui, key, Some(key), |ui| {
-        egui::ComboBox::from_id_salt(format!("pg_{ctrl_id}_{key}"))
+        let combo = egui::ComboBox::from_id_salt(format!("pg_{ctrl_id}_{key}"))
             .selected_text(shown)
             .width(ui.available_width())
             .show_ui(ui, |ui| {
@@ -16041,8 +16041,17 @@ fn identity_row(ui: &mut Ui, ctrl_id: &str, view: usize, ctrl: &Control, action:
                     }
                 }
             });
+        if current.is_empty() {
+            combo.response.on_hover_text(APPLICATION_IDENTITY_WARNING);
+        }
     });
 }
+
+/// Spec 117 T66 (operator 2026-12-18, in English): what an empty `InsightIdentity` lends the computer's user.
+pub const APPLICATION_IDENTITY_WARNING: &str = "Warning: with (the application), the insight's data calls carry the application's own token, or none. \
+A local Backend with auth.local_os_user = true answers a call that carries none as this computer's user, with its groups, \
+and any program on this computer can call that Backend as that user. Name an AwsCognito control here when the insight's \
+row or column policies must know who is reading.";
 
 /// The ids of the AwsCognito controls among `controls` and their children (spec 117 T66).
 pub fn cognito_control_ids(controls: &[Control]) -> Vec<String> {

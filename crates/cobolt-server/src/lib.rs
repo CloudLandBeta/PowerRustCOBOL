@@ -58,6 +58,8 @@ pub mod limits;
 #[cfg(feature = "server")]
 pub mod log;
 #[cfg(feature = "server")]
+pub mod os_user;
+#[cfg(feature = "server")]
 pub mod logfile;
 #[cfg(feature = "server")]
 pub mod serve;

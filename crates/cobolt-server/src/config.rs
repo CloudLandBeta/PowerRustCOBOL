@@ -124,6 +124,12 @@ pub struct AuthSection {
     /// checks it): the Backend accepts no token, so it has no issuer, and every exported program
     /// must be `public` (spec 121). Never with `issuer` or `[identity]`.
     pub own_sessions: bool,
+    /// A local Backend answers a call that carries no token as the operating-system user it runs as, its
+    /// groups as roles (spec 117 T66): for a desktop insight whose Viewer names no `InsightIdentity`.
+    /// Only on loopback, never for a browser page (a connection that sent an `Origin`), never with
+    /// `own_sessions` or `unsafe_allow_any_origin`; every start warns that any program on the computer
+    /// can call as that user.
+    pub local_os_user: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -700,8 +706,10 @@ pub struct Resolved {
     pub dev_token_secret: Option<Secret>,
     /// The controls' named configurations, read (WASM-005 T11).
     pub configurations: std::sync::Arc<Configurations>,
-    /// Warnings to print at start (an `unsafe_*` in a development run).
+    /// Warnings to print at start (an `unsafe_*` in a development run, `auth.local_os_user`).
     pub warnings: Vec<String>,
+    /// `[auth] local_os_user = true`: the user a call with no token runs as (spec 117 T66).
+    pub os_user: Option<crate::os_user::OsUser>,
 }
 
 /// The TLS identity, read. Its `Debug` gives sizes, never bytes.
@@ -886,6 +894,35 @@ impl ServerConfig {
             }
         }
 
+        // The operating-system user (spec 117 T66).
+        let os_user = if self.auth.local_os_user {
+            if let Some(addr) = listen {
+                if !addr.ip().is_loopback() {
+                    errs.push(format!(
+                        "auth.local_os_user = true and server.listen {addr} is not a loopback address: the operating-system user is lent only to programs on this computer; listen on 127.0.0.1 or [::1], or turn it off"
+                    ));
+                }
+            }
+            if self.auth.own_sessions {
+                errs.push("auth.local_os_user = true and auth.own_sessions = true are both set: an application that checks its own sessions says who is calling itself; remove one of them".to_string());
+            }
+            if self.unsafe_allow_any_origin {
+                errs.push("auth.local_os_user = true and unsafe_allow_any_origin are both set: any web page open on this computer could then call as its user; remove one of them".to_string());
+            }
+            match crate::os_user::OsUser::current() {
+                Ok(u) => {
+                    warnings.push(u.warning());
+                    Some(u)
+                }
+                Err(e) => {
+                    errs.push(format!("auth.local_os_user: {e}"));
+                    None
+                }
+            }
+        } else {
+            None
+        };
+
         // Authentication
         let mut algorithms = Vec::new();
         let names: Vec<String> = if self.auth.algorithms.is_empty() { vec!["RS256".into(), "ES256".into()] } else { self.auth.algorithms.clone() };
@@ -922,7 +959,7 @@ impl ServerConfig {
             if self.identity.is_some() {
                 errs.push("auth.own_sessions = true and [identity] are both set: [identity] signs users in through a provider; remove one of them".to_string());
             }
-        } else if self.auth.issuer.is_empty() && self.unsafe_dev_token_secret.is_none() && !auth_from_identity {
+        } else if self.auth.issuer.is_empty() && self.unsafe_dev_token_secret.is_none() && !auth_from_identity && !self.auth.local_os_user {
             errs.push("auth.issuer is empty: with no issuer no token can be accepted, and only programs declared public would answer (an application that checks its own sessions, with every exported program public, says so with [auth] own_sessions = true)".to_string());
         }
         for i in &self.auth.issuer {
@@ -1054,6 +1091,7 @@ impl ServerConfig {
             dev_token_secret,
             configurations: std::sync::Arc::new(configurations),
             warnings,
+            os_user,
         })
     }
 }

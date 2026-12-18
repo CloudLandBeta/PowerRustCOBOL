@@ -1353,6 +1353,63 @@ fn the_suite_names_the_engine_it_runs_on() {
     print_engine_block("LOOPBACK", &rig, t.elapsed());
 }
 
+/// Spec 117 T66 (operator 2026-12-18): with `auth.local_os_user`, a call that carries no token, from a program on this
+/// computer that is not a browser page, runs as the operating-system user the Backend runs as, its groups its roles.
+/// A token still wins; a connection that sent an `Origin` (a browser page) is never lent the user; every start warns.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_local_backend_answers_a_call_with_no_token_as_the_computers_user() {
+    let me = cobolt_server::os_user::OsUser::current().expect("the user is read");
+    let rig = cobolt_server::testkit::rig_for_desktop(backend_dir("os-user", EXPORTS, &sources()), "local_os_user = true\n");
+    let warned = rig.sink.records().iter().filter(|r| r.event == "warning").filter_map(|r| r.note.clone()).find(|n| n.contains("auth.local_os_user"));
+    let warned = warned.expect("the start warns");
+    assert!(warned.contains(&format!("\"{}\"", me.name)) && warned.contains("Any program on this computer"), "{warned}");
+
+    // A desktop program: no Origin, no token.
+    let mut c = Raw::connect(&rig, None).await.expect("connect");
+    let h = c.hello("1.2.0").await;
+    assert_eq!(h["accepted"], "ok", "{h}");
+    let r = c.call(1, "GET-CUSTOMER", &[("ref", REQ)], true).await;
+    assert_eq!(r["t"], "reply", "{r}");
+    assert_eq!(r["args"][0]["CUST-NAME"], me.name.as_str(), "the program read the computer's user through WS-CLAIM");
+    // Its groups are its roles: ADMIN-ONLY needs `admin`.
+    let r = c.call(2, "ADMIN-ONLY", &[("ref", "{\"MSG\":\"\"}")], false).await;
+    if me.groups.iter().any(|g| g == "admin") {
+        assert_eq!(r["t"], "reply", "the user is in the group admin: {r}");
+    } else {
+        assert_eq!((class(&r), code(&r)), ("authorisation".to_string(), 3000), "the user is not in the group admin: {r}");
+    }
+    // A token still wins.
+    let a = c.auth(&good_token(&rig, "user-42", json!({}))).await;
+    assert_eq!(a["t"], "auth-ok", "{a}");
+    let r = c.call(3, "GET-CUSTOMER", &[("ref", REQ)], true).await;
+    assert_eq!(r["args"][0]["CUST-NAME"], "user-42", "{r}");
+
+    // A browser page is never the computer's user.
+    let mut page = Raw::connect(&rig, Some(ORIGIN)).await.expect("connect");
+    let h = page.hello("1.2.0").await;
+    assert_eq!(h["accepted"], "ok", "{h}");
+    let r = page.call(1, "GET-CUSTOMER", &[("ref", REQ)], true).await;
+    assert_eq!((class(&r), code(&r)), ("authentication".to_string(), 2000), "{r}");
+    println!("auth.local_os_user: \"{}\" (groups {}) without a token, the token's user with one, a browser page refused 2000; the start warned", me.name, me.groups.join(", "));
+    rig.server.stop();
+}
+
+/// Spec 117 T66: `auth.local_os_user` is refused off loopback, with `own_sessions`, and with `unsafe_allow_any_origin`;
+/// it needs no issuer.
+#[test]
+fn the_computers_user_is_lent_only_on_loopback_and_never_to_any_origin() {
+    use cobolt_server::config::{RunMode, ServerConfig};
+    let resolve = |toml: &str, mode: RunMode| ServerConfig::from_toml(toml).expect("parses").resolve(mode, std::path::Path::new("."));
+    let ok = resolve("[server]\nlisten = \"127.0.0.1:0\"\nallow_missing_origin = true\n[auth]\nlocal_os_user = true\n", RunMode::Release).expect("no issuer needed");
+    assert!(ok.os_user.is_some() && ok.warnings.iter().any(|w| w.contains("auth.local_os_user is on")), "{:?}", ok.warnings);
+    let e = resolve("[server]\nlisten = \"0.0.0.0:8443\"\nallow_missing_origin = true\n[tls]\ncert_chain = \"c.pem\"\nprivate_key = \"k.pem\"\n[auth]\nlocal_os_user = true\n", RunMode::Release).unwrap_err();
+    assert!(e.iter().any(|m| m.contains("auth.local_os_user = true and server.listen 0.0.0.0:8443 is not a loopback address")), "{e:?}");
+    let e = resolve("[server]\nlisten = \"127.0.0.1:0\"\nallow_missing_origin = true\n[auth]\nlocal_os_user = true\nown_sessions = true\n", RunMode::Release).unwrap_err();
+    assert!(e.iter().any(|m| m.contains("auth.own_sessions = true are both set")), "{e:?}");
+    let e = resolve("unsafe_allow_any_origin = true\n[server]\nlisten = \"127.0.0.1:0\"\n[auth]\nlocal_os_user = true\n", RunMode::Development).unwrap_err();
+    assert!(e.iter().any(|m| m.contains("unsafe_allow_any_origin are both set")), "{e:?}");
+}
+
 /// Spec 117 T66: a client made for a signed-in user (`identity_config`) sends that user's token with
 /// every call, read when the call is made. The program sees user A, then user B once B signed in on
 /// the same connection, and with no one signed in the call fails with `authentication 2000`: the

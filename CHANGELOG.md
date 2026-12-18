@@ -1,6 +1,27 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.211 — 2026-12-18
+
+**A local Backend can answer a desktop insight as the computer's user, with a warning (spec 117 T66).**
+- **New `backend.toml` setting `[auth] local_os_user = true`.** A call that carries no token, from a program on this computer that is not a browser page, runs as the operating-system user the Backend runs as.
+  - Its name is the subject (`sub`), and its groups are its roles and its `groups` claim.
+  - The model's column policies and the exported programs' `roles` apply to those groups.
+  - A token, when a call carries one, still wins.
+  - A desktop insight whose Viewer leaves `InsightIdentity` empty reads its data so.
+- **The warning.** Any program on the computer can call such a Backend as that user, so its policies protect nothing from someone who can run a program there. It is said in three places:
+  - the Backend's log at every start (the IDE's Output panel for a run);
+  - the Properties pane, on an empty `InsightIdentity`;
+  - the reference and the Developer's Guide (§27.5 *The computer's user*, and the `backend.toml` section).
+- **Limits:**
+  - The setting is refused unless `server.listen` is a loopback address, and refused together with `own_sessions` or `unsafe_allow_any_origin`.
+  - A connection that sends an `Origin` (a browser page) is never lent the user.
+  - It needs no `issuer`.
+  - It works on Linux and macOS. On Windows the Backend refuses to start with it.
+- **The bundle's size ledger is recorded again (T44 sweep).** `size_report` failed: the test player's `player_bg.wasm` measured 4,539,495 bytes against 4,301,538 recorded on 2026-11-21 (+5.5 %, limit +5 %). The growth is spec 117's browser work, which was deliberate: the Viewer's insight members, the sandboxed frame host, and the manifest checks. The ledger now holds the sizes the sweep measured, the insight part's two files included.
+- Tests: `loopback` checks this Mac's user and groups through `WS-CLAIM`, a program allowed by the group `admin`, a token's user once signed in, a browser page refused with 2000, and the warning. The configuration's refusals and the module's own tests run too.
+
+
 ## 2.1.210 — 2026-12-18
 
 **Fixed: the Studio's shipped build record was stale (spec 117 T44 sweep).**

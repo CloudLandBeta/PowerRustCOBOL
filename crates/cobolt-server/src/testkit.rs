@@ -372,7 +372,7 @@ pub fn rig_dev(dir: std::path::PathBuf, dev_secret: &str) -> Rig {
 
 /// [`rig_dev`] on the engine given.
 pub fn rig_dev_on(engine: Arc<dyn ProgramEngine>, dir: std::path::PathBuf, dev_secret: &str) -> Rig {
-    rig_core(engine, dir, "", &format!("unsafe_dev_token_secret = {dev_secret:?}\n"), crate::backend::StateMode::PerCall, None, RunMode::Development)
+    rig_core(engine, dir, "", &format!("unsafe_dev_token_secret = {dev_secret:?}\n"), "", crate::backend::StateMode::PerCall, None, RunMode::Development)
 }
 
 fn rig_full(
@@ -382,7 +382,14 @@ fn rig_full(
     state: crate::backend::StateMode,
     identity_http: Option<Arc<dyn crate::identity::client::Http>>,
 ) -> Rig {
-    rig_core(engine, dir, extra_toml, "", state, identity_http, RunMode::Release)
+    rig_core(engine, dir, extra_toml, "", "", state, identity_http, RunMode::Release)
+}
+
+/// [`rig`] for a Backend that desktop programs call (spec 117 T66): `allow_missing_origin` in `[server]`, so a
+/// client that sends no `Origin` connects, and `auth_toml` in `[auth]`.
+pub fn rig_for_desktop(dir: std::path::PathBuf, auth_toml: &str) -> Rig {
+    let engine = engine_for(&dir, crate::backend::StateMode::PerCall);
+    rig_core(engine, dir, auth_toml, "", "allow_missing_origin = true\n", crate::backend::StateMode::PerCall, None, RunMode::Release)
 }
 
 /// `top_toml` is written before the first table, `extra_toml` after `[auth]`.
@@ -391,6 +398,7 @@ fn rig_core(
     dir: std::path::PathBuf,
     extra_toml: &str,
     top_toml: &str,
+    server_toml: &str,
     state: crate::backend::StateMode,
     identity_http: Option<Arc<dyn crate::identity::client::Http>>,
     mode: RunMode,
@@ -408,6 +416,7 @@ fn rig_core(
 listen = "127.0.0.1:0"
 allowed_origins = ["{ORIGIN}"]
 name = "test-backend"
+{server_toml}
 [tls]
 cert_chain = "server-cert.pem"
 private_key = "server-key.pem"

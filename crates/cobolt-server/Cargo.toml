@@ -121,6 +121,11 @@ rsa       = { version = "0.10", optional = true }
 
 # The Backend as a Windows service (spec 113): the Service Control Manager's own functions, nothing else.
 # The version already in the lock file (0.61.2); Windows only, and only with `server`.
+# The operating-system user and its groups, for `auth.local_os_user` (spec 117 T66). Already in the
+# lock through tokio, so this adds no new code to the build.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", default-features = false, features = ["Win32_Foundation", "Win32_System_Services"], optional = true }
 

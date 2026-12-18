@@ -20718,6 +20718,13 @@ with an `issuer` or `[identity]`, and refuses to start when a program of `export
 `public = true` (with no token it could never be called), naming each one. Every program then
 checks the session itself; a program that forgets to is open to anyone who reaches the Backend.
 
+**A local Backend that answers as the computer's user.** `[auth] local_os_user = true` makes a
+call that carries no token run as the operating-system user the Backend runs as, with its groups
+as roles. It is for a desktop application and its Backend on one person's computer (section 27.5,
+*The computer's user*). The Backend refuses it off loopback and together with `own_sessions` or
+`unsafe_allow_any_origin`, never lends it to a browser page, and warns at every start that any
+program on the computer can call as that user.
+
 The built executable takes these arguments, which the install script of section 23.11 passes
 for you when it makes the Backend a service:
 
@@ -21854,7 +21861,7 @@ second view's when the Viewer is split.
 | `InsightFormFactor` | `Auto` (default; chosen by the control's own width), `Desktop`, `Tablet`, `Phone` or `Paper`. `Paper` shows the print layout, whatever the `Layout`. *In this version that is the page's summary: its name, its page and its visuals, without data.* |
 | `InsightMode` | `Interactive` (default: a click selects and filters), `ReadOnly` (a click or a drag selects nothing; the program's filters still apply) or `Kiosk` (no toolbar; the next page every 30 seconds while nobody touches the page). |
 | `InsightFilters` | The filters, as JSON: `{"slicers":[{"field":"channel","values":["Retail"]}]}`. Set in the designer, they are the initial filters. |
-| `InsightIdentity` | The AwsCognito control of the same form whose signed-in user the insight's data calls are made as, so the model's row and column policies apply to that user. Each call carries that user's access token, read when the call is made; the page never sees it. With no one signed in, the calls fail and the visuals say so. A name that is not an AwsCognito control of the form sets `LastError` and raises `onError`, and the insight does not run. Leave it empty to read the data as the application (its `COBOLT_BACKEND_TOKEN`). The Backend must accept the user pool's tokens: see the note below. |
+| `InsightIdentity` | The AwsCognito control of the same form whose signed-in user the insight's data calls are made as, so the model's row and column policies apply to that user. Each call carries that user's access token, read when the call is made; the page never sees it. With no one signed in, the calls fail and the visuals say so. A name that is not an AwsCognito control of the form sets `LastError` and raises `onError`, and the insight does not run. Leave it empty to read the data as the application (its `COBOLT_BACKEND_TOKEN`, or no token), or as the computer's user on a local Backend: see *The computer's user* below. The Backend must accept the user pool's tokens: see the note below. |
 | `InsightBackendConfig` | Where the data comes from. *In this version the page uses the Backend the form was given (`COBOLT_BACKEND_URL`).* |
 | `InsightAllowExport`, `InsightAllowShare`, `InsightAskBar`, `InsightAllowNotes` | Permissions for features that come with later versions. All are off by default. |
 | `InsightVersion` | Read-only: the version shown, with `@Live` resolved. |
@@ -21875,6 +21882,37 @@ paper sheet, and `Raw` shows `insight.cins`. `Streamed` is refused with its reas
 > the pool's `region`, `user_pool_id` and `client_id` (section 24.10), or `[auth]` with the pool as
 > its `issuer`. A token from another pool or app client is refused, and the visuals show the
 > refusal.
+
+**The computer's user.** A desktop application whose Backend runs on the same computer, for the
+person who uses it, can leave `InsightIdentity` empty and let the Backend answer as the
+operating-system user. In the Backend's `backend.toml`:
+
+```toml
+[server]
+listen = "127.0.0.1:8443"
+allow_missing_origin = true
+
+[auth]
+local_os_user = true
+```
+
+A call that carries no token, from a program on this computer that is not a browser page, then
+runs as the user the Backend runs as: its name is the subject (`sub`), and its groups are its
+roles and its `groups` claim. The model's column policies (`deny_groups`) and the exported
+programs' `roles` apply to those groups. A row policy reads the claim it names, and the
+operating-system user has only `sub` and `groups`: a policy on another claim shows that user no
+rows. A token, when a call carries one, still wins.
+
+> **Warning — any program on the computer can call as that user.** The Backend cannot tell which
+> program is calling. Every program on the computer that can reach the port is that user to it,
+> so the policies protect nothing from someone who can run a program there. Use it only for a
+> Backend that serves one person on their own computer. The Backend says so at every start, in its
+> log and in the IDE's Output panel, and the Properties pane says so on an empty
+> `InsightIdentity`. The setting is refused unless `server.listen` is a loopback address, and
+> together with `own_sessions` or `unsafe_allow_any_origin`. A connection that sends an `Origin`
+> (a browser page) is never lent the user. It works on Linux and macOS; on Windows the Backend
+> refuses to start with it. In the IDE's Run the form carries the development token, so the
+> calls are made as `developer`; the computer's user applies to the built application.
 
 > **Note — the Viewer runs no script, except the insight player.** A Viewer never runs a
 > document's scripts: an HTML file with a `<script>` is shown as a document, and its script does
@@ -22039,7 +22077,8 @@ installed, replaces what they changed. On a development computer,
   CSV, and moving or resizing cards with the mouse in the Studio. `Paper` shows the page's
   summary, not its drawn print layout with data.
 - **Identity and Backend.** The page reads its data through the Backend the form was given
-  (`COBOLT_BACKEND_URL`), as the application or as the user of its `InsightIdentity`.
+  (`COBOLT_BACKEND_URL`), as the application, as the user of its `InsightIdentity`, or, on a
+  local Backend with `local_os_user`, as the computer's user.
   `InsightBackendConfig` is kept but not applied yet. On a desktop form only an AwsCognito
   control can be named: the Authentication control is for web and mobile forms.
 - **A split Viewer.** Only the first view runs the page; the second shows the page's summary.

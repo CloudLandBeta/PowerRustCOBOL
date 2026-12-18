@@ -546,6 +546,8 @@ async fn upgrade(State(c): State<ConnCtx>, mut req: Request) -> Response {
         shared.sink.emit(&r);
         return plain(StatusCode::FORBIDDEN, "origin not allowed");
     }
+    // Spec 117 T66: the operating-system user, for a program on this computer that is not a browser page.
+    let os_user = shared.cfg.os_user.as_ref().filter(|_| h.get(header::ORIGIN).is_none() && c.peer.ip().is_loopback()).map(|u| u.claims());
     let version_13 = h.get(header::SEC_WEBSOCKET_VERSION).is_some_and(|v| v.as_bytes() == b"13");
     let Some(accept) = h.get(header::SEC_WEBSOCKET_KEY).filter(|_| version_13).map(|k| derive_accept_key(k.as_bytes())) else {
         return plain(StatusCode::BAD_REQUEST, "not a WebSocket handshake");
@@ -563,7 +565,7 @@ async fn upgrade(State(c): State<ConnCtx>, mut req: Request) -> Response {
         let mut r = LogRecord::new("connect");
         r.connection = Some(conn_id);
         shared.sink.emit(&r);
-        session(shared.clone(), ws, peer, conn_id).await;
+        session(shared.clone(), ws, peer, conn_id, os_user).await;
         let mut r = LogRecord::new("disconnect");
         r.connection = Some(conn_id);
         shared.sink.emit(&r);
@@ -784,6 +786,9 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     ws: tokio_tungstenite::WebSocketStream<S>,
     peer: SocketAddr,
     conn_id: u64,
+    // The operating-system user's claims, when this connection is lent them (`auth.local_os_user`): it is that
+    // user until it authenticates with a token, and a call's own token still wins.
+    os_user: Option<Claims>,
 ) {
     let (mut sink, mut stream) = ws.split();
     // Everything the connection says goes through this queue; its length is also how far a
@@ -826,7 +831,7 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
         id: conn_id,
         peer,
         hello: None,
-        claims: None,
+        claims: os_user,
         rate: Bucket::new(shared.cfg.limits.connection_rate.0, shared.cfg.limits.connection_rate.1),
         auth_failures: 0,
         said_bye: false,
