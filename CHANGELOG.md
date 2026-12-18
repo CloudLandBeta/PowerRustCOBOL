@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.215 — 2026-12-18
+
+**Visual Insight Studio, Phase 1 accepted (spec 117 T44).**
+- **What Phase 1 delivers.** The **Visual Insights** category in the Project tree (data sources, models, insights), the Studio, served by the IDE and opened in the browser, versions with Publish, Version History and Restore, the generated Backend (`INSIGHT-SERVICE` and one data program per source), and the Viewer's `Insight` format on desktop forms, with every version checked against its manifest before it is shown.
+- **How it was accepted.**
+  - Every Phase 1 criterion names its passing test, or a dated check by hand (the same brushing and filters in the Studio and in a running form, and ReadOnly and Kiosk in the desktop web view).
+  - Two full test sweeps on clean checkouts, on 2026-12-17 and 18, left only the known failure that predates the spec: Portuguese falls back to English for 11 documents.
+  - The Developer's Guide (chapter 27) and its screenshots, and the shipped knowledge base, are up to date.
+- **What comes next.** Browser deployment (M8): the Install check with a real installation, and sign-in through a real identity provider.
+
 ## 2.1.214 — 2026-12-18
 
 **Changed: every page that shows an insight asks who is reading it (spec 117 T67, operator's decision).**
