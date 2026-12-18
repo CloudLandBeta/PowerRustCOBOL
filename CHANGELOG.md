@@ -1,6 +1,13 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.210 — 2026-12-18
+
+**Fixed: the Studio's shipped build record was stale (spec 117 T44 sweep).**
+- `assets/insight-studio` is built from the Studio's sources and `cobolt-insight`. `cobolt-insight` changed from 2.1.192 onward without a Studio rebuild, so the Studio's `freshness` test failed in the T44 sweep.
+- The Studio is rebuilt. Its files come out the same; only `studio-build.json`, the record of what it was built from, changes. All 5 `freshness` tests pass.
+
+
 ## 2.1.209 — 2026-12-18
 
 **The golden pictures of Phase 1 are drawn through the browser host; the Guide gains its chapter on deploying insights (spec 117 T61, T67).**
