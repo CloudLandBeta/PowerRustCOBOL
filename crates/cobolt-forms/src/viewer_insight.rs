@@ -852,16 +852,16 @@ pub fn standalone_form_name(n: usize) -> String {
 /// responsive form whose only control is a Viewer filling it, with no toolbar, showing `insight:<id>@Live`. The
 /// application's theme is the Build's to apply, as for its own forms. `id` must be an insight id.
 ///
-/// With `requires_sign_in` (the insight's model has row or column policies, §10: "an insight with security policies
-/// always does"), the form is `RequiresSignIn`: a signed-out reader is sent to the application's own sign-in form and
+/// The form is `RequiresSignIn`, whatever the insight's model says (operator, 2026-12-18): the Backend reads an
+/// insight's data only for a signed-in user. A signed-out reader is sent to the application's own sign-in form and
 /// brought back to the insight after `onSignedIn`, so the Backend sees the reader's claims. The page never gets a
 /// sign-in of its own.
-pub fn standalone_form(form: &str, id: &str, title: &str, requires_sign_in: bool) -> String {
+pub fn standalone_form(form: &str, id: &str, title: &str) -> String {
     assert!(!id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'), "not an insight id: {id:?}");
     let attr = |v: &str| v.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
-<Form name=\"{form}\" title=\"{title}\" width=\"1280\" height=\"800\" responsive=\"true\"{protected}>\n\
+<Form name=\"{form}\" title=\"{title}\" width=\"1280\" height=\"800\" responsive=\"true\" requires-sign-in=\"true\">\n\
   <Control id=\"{STANDALONE_VIEWER}\" type=\"Viewer\" x=\"0\" y=\"0\" w=\"1280\" h=\"800\">\n\
     <Property name=\"Dock\">Fill</Property>\n\
     <Property name=\"ShowToolbar\">false</Property>\n\
@@ -871,7 +871,6 @@ pub fn standalone_form(form: &str, id: &str, title: &str, requires_sign_in: bool
 </Form>\n",
         form = attr(form),
         title = attr(title),
-        protected = if requires_sign_in { " requires-sign-in=\"true\"" } else { "" },
     )
 }
 
@@ -1170,12 +1169,10 @@ mod tests {
 
     #[test]
     fn the_standalone_pages_form_is_one_viewer_filling_the_window() {
-        let text = standalone_form(&standalone_form_name(2), "sales-2026", "Sales & <margins>", false);
+        let text = standalone_form(&standalone_form_name(2), "sales-2026", "Sales & <margins>");
         let form = crate::xml::load_form_from_str(&text).expect("it loads");
         assert_eq!((form.name.as_str(), form.title.as_str(), form.main_form), ("PR-INSIGHT-2", "Sales & <margins>", false));
-        assert!(!form.requires_sign_in, "an insight without policies is open to anyone the site lets in");
-        let restricted = crate::xml::load_form_from_str(&standalone_form(&standalone_form_name(2), "sales-2026", "Sales", true)).expect("it loads");
-        assert!(restricted.requires_sign_in, "an insight with policies asks who is reading it");
+        assert!(form.requires_sign_in, "every insight's page asks who is reading it");
         assert_eq!(form.controls.len(), 1);
         let v = &form.controls[0];
         assert_eq!((v.id.as_str(), v.control_type.clone()), (STANDALONE_VIEWER, crate::model::ControlType::Viewer));

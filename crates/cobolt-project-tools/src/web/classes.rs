@@ -107,6 +107,38 @@ fn insight_viewers(kind: ProjectKind, rel: &str, cfrm: &str, controls: &[&Contro
     out
 }
 
+/// The insights a form's Viewers show (spec 117, operator 2026-12-18: every page that shows an insight asks who is
+/// reading it): each `insight:` source set in the designer, with its Viewer's line, and, when the form has a Viewer,
+/// each quoted in its code, with that line of the form file. The insight's name, or the source when it does not read.
+pub fn insights_shown(cfrm: &str, form: &Form) -> Vec<(usize, String)> {
+    let mut controls = Vec::new();
+    all_controls(&form.controls, &mut controls);
+    let viewers: Vec<&&Control> = controls.iter().filter(|c| c.control_type == ControlType::Viewer).collect();
+    let mut out = Vec::new();
+    for c in &viewers {
+        for prop in VIEWER_SOURCES {
+            let source = c.get_prop(prop).map(|v| v.as_str().to_owned()).unwrap_or_default();
+            if viewer_source_class(&source) == Class::C {
+                out.push((control_line(cfrm, &c.id), insight_name(&source)));
+            }
+        }
+    }
+    if !viewers.is_empty() {
+        for (i, line) in cfrm.lines().enumerate() {
+            if line.trim_start().starts_with("<Property") || !code_names_an_insight(line) {
+                continue;
+            }
+            let lower = line.to_ascii_lowercase();
+            let start = lower.find("\"insight:").or_else(|| lower.find("'insight:")).map_or(0, |p| p + 1);
+            let source: String = line[start..].chars().take_while(|ch| *ch != '"' && *ch != '\'').collect();
+            if is_insight_source(&source) {
+                out.push((i + 1, insight_name(&source)));
+            }
+        }
+    }
+    out
+}
+
 /// The class D controls of `form` and the class D ToolBar actions, each at its
 /// line in `cfrm` (the form file `rel`), and a mobile form's Viewers showing
 /// an insight (until M12). None on a Desktop project's form.

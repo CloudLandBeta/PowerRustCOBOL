@@ -6,22 +6,24 @@
 
 //! Spec 117 T62 (plan §10 C2): an insight's standalone page, end to end in Chrome. A Web project made from the
 //! template lists the example's insight and publishes version 1 as the IDE does; the real Web Build makes the
-//! insight's form and its page; the Preview's server serves both, as the installed site does. `/insights/<id>` is
-//! sent to `/insights/<id>/`, which is the application's page started on that form: one Viewer showing version 1,
-//! vouched for by the Backend, in its sandboxed frame.
+//! insight's form and its page; the Preview's server serves both, as the installed site does.
 //!
-//! Then the draft takes the example's real model, which restricts rows by region and hides cost and margin from a
-//! group (§10). The page must now ask who is reading it: with no sign-in form the Build is refused, naming the insight;
-//! with one, a signed-out reader is shown the application's sign-in form, and the Backend is never asked about the
-//! insight. (The sign-in itself and the way back to the protected form are the player's, proven for every protected
-//! form by `acceptance_sign_in_route_chrome`.) Archived, the page is gone and says so.
+//! The Backend reads an insight's data only for a signed-in user (operator, 2026-12-18), and this test's Backend (the
+//! mock's sign-in, with `INSIGHT-SERVICE` refusing a caller who has not signed in) does the same. So every page that
+//! shows an insight asks who is reading it: the Build is refused with no sign-in form, naming the insight; for a form
+//! of the developer's that shows it without `RequiresSignIn`, naming the form; and with `auth.own_sessions`, which
+//! accepts no token. Built, `/insights/<id>` is sent to `/insights/<id>/`, where a signed-out reader is shown the
+//! application's sign-in form and the Backend is asked nothing. Signed in, the page is the application's started on
+//! the insight's form: one Viewer showing version 1, vouched for by the Backend, in its sandboxed frame, every call
+//! signed in. The draft then takes the example's real model, with row and column policies, and still builds.
+//! Archived, the page is gone and says so.
 
 #[path = "../../cobolt-web-bundle/tests/support/cdp.rs"]
 #[allow(dead_code)]
 mod cdp;
-#[path = "../../cobolt-web-bundle/tests/support/backend.rs"]
+#[path = "../../cobolt-web-bundle/examples/mock_backend.rs"]
 #[allow(dead_code)]
-mod backend;
+mod mock;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -95,6 +97,28 @@ fn viewer(page: &mut cdp::Page) -> Value {
     page.eval(VIEWER).ok().and_then(|v| v.as_str().map(str::to_owned)).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null)
 }
 
+/// The Authentication control, wherever its form is, and what it shows (as `acceptance_sign_in_route_chrome` drives it).
+const SIGN_IN_HELPERS: &str = r#"
+window.__s = {
+  auth() { const c = document.getElementById('pr-app').shadowRoot.querySelector('[data-name="AUTH-1"]'); return c && (c.matches('.pr-auth') ? c : c.querySelector('.pr-auth')); },
+  screen() { const a = this.auth(); return a ? a.dataset.authScreen : null; },
+  rect(e) { const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; },
+};
+true
+"#;
+
+/// Sign `ana` in through the page's Authentication control, as a reader types it.
+fn sign_in(page: &mut cdp::Page) -> Result<(), String> {
+    for (field, text) in [("user", "ana"), ("password", "s3cret!")] {
+        page.click_at(&format!("(() => {{ const e = __s.auth().querySelector('input[name={field}]'); return e && __s.rect(e); }})()"))?;
+        page.eval(&format!("(() => {{ const i = __s.auth().querySelector('input[name={field}]'); i.select(); return true; }})()"))?;
+        page.type_text(text)?;
+    }
+    page.call("Input.dispatchKeyEvent", json!({"type": "keyDown", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "nativeVirtualKeyCode": 13, "text": "\r"}))?;
+    page.call("Input.dispatchKeyEvent", json!({"type": "keyUp", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "nativeVirtualKeyCode": 13}))?;
+    page.wait_for("__s.screen() === 'SignedIn' || !__s.auth()", 15).map(|_| ())
+}
+
 #[test]
 fn insight_page_chrome_the_standalone_page_shows_the_live_version_on_a_form_of_its_own() {
     let Some(exe) = cdp::find_chrome() else {
@@ -120,7 +144,7 @@ fn insight_page_chrome_the_standalone_page_shows_the_live_version_on_a_form_of_i
     };
     copy(&format!("{ID}/insight.cins"));
     copy("models/sales.csem");
-    // First without the model's security, so the page is open to anyone the site lets in.
+    // First without the model's security.
     let model_path = folder.join("insights/models/sales.csem");
     let restricted_model = std::fs::read_to_string(&model_path).unwrap();
     let open_model = restricted_model.split("[[row_policies]]").next().unwrap().to_string();
@@ -135,9 +159,15 @@ fn insight_page_chrome_the_standalone_page_shows_the_live_version_on_a_form_of_i
         std::fs::create_dir_all(to.parent().unwrap()).unwrap();
         std::fs::copy(Path::new(EXAMPLE).join("..").join(rel), to).unwrap_or_else(|e| panic!("{rel}: {e}"));
     }
+    // The Backend: the mock's sign-in (`ana`), and INSIGHT-SERVICE answered for a signed-in caller only, as the real
+    // Backend answers a program that is not public.
+    *mock::LOG.lock().unwrap() = Some(Vec::new());
     let calls = Arc::new(Mutex::new(Vec::new()));
     let project = folder.clone();
-    let backend = backend::Backend::start_answering(0, 0, calls.clone(), Arc::new(move |call| insight_service(&project, call)));
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let backend_url = format!("ws://127.0.0.1:{}/ws", listener.local_addr().unwrap().port());
+    let answering = mock::Answering { answer: Arc::new(move |call: &Value| insight_service(&project, call)), calls: calls.clone() };
+    std::thread::spawn(move || mock::serve_answering(listener, 3600, None, Some(answering)));
     let listed = format!(
         "insights = [\"insights/{ID}/insight.cins\"]\ndatasources = [{}]\nmodels = [\"insights/models/sales.csem\"]\n",
         SOURCES.iter().map(|s| format!("\"insights/datasources/{s}.cdsrc\"")).collect::<Vec<_>>().join(", ")
@@ -145,8 +175,8 @@ fn insight_page_chrome_the_standalone_page_shows_the_live_version_on_a_form_of_i
     let text = std::fs::read_to_string(&manifest).unwrap();
     let text = in_section(&text, "files", &listed);
     // The template names no Backend yet: this test's is the one the page calls.
-    let text = text.replacen("backend_url = \"\"", &format!("backend_url = \"{}\"", backend.url()), 1);
-    assert!(text.contains(&backend.url()), "the template's manifest has no `backend_url` to set:\n{text}");
+    let text = text.replacen("backend_url = \"\"", &format!("backend_url = \"{}\"", backend_url), 1);
+    assert!(text.contains(&backend_url), "the template's manifest has no `backend_url` to set:\n{text}");
     std::fs::write(&manifest, &text).unwrap();
 
     // Version 1, published as the IDE publishes it: live on Development.
@@ -157,6 +187,47 @@ fn insight_page_chrome_the_standalone_page_shows_the_live_version_on_a_form_of_i
 
     tools.call("open_project", &json!({"path": manifest.to_string_lossy()})).unwrap();
     web::link(Arc::new(GeneratorBackend));
+    // The Backend reads an insight's data only for a signed-in user, so the insight's own page asks who is reading it
+    // (operator, 2026-12-18): with no sign-in form, the Build is refused, naming the insight.
+    let refused = tools.call("build", &json!({})).unwrap();
+    let said = refused.to_string();
+    assert!(
+        refused["status"] != "built" && said.contains(&format!("the insight {ID} has a page of its own")) && said.contains("no sign-in form"),
+        "an insight's page with no sign-in form: {refused}"
+    );
+    std::fs::write(
+        folder.join("webforms/sign-in.wcfrm"),
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Form name=\"SIGN-IN\" title=\"Sign in\" width=\"640\" height=\"560\" responsive=\"true\">\n  <Control id=\"AUTH-1\" type=\"Authentication\" x=\"120\" y=\"20\" w=\"400\" h=\"520\"></Control>\n</Form>\n",
+    )
+    .unwrap();
+    // A form of the developer's that shows the insight asks too.
+    let report = |protected: bool| {
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Form name=\"REPORT\" title=\"Report\" width=\"960\" height=\"700\" responsive=\"true\"{}>\n  <Control id=\"VWR-1\" type=\"Viewer\" x=\"8\" y=\"8\" w=\"940\" h=\"680\"><Property name=\"Source\">insight:{ID}</Property></Control>\n</Form>\n",
+            if protected { " requires-sign-in=\"true\"" } else { "" }
+        )
+    };
+    std::fs::write(folder.join("webforms/report.wcfrm"), report(false)).unwrap();
+    let text = std::fs::read_to_string(&manifest).unwrap();
+    let text = text.replacen("forms = [\"webforms/", "forms = [\"webforms/sign-in.wcfrm\", \"webforms/report.wcfrm\", \"webforms/", 1);
+    assert!(text.contains("webforms/sign-in.wcfrm"), "the template's manifest lists no forms:\n{text}");
+    std::fs::write(&manifest, &text).unwrap();
+    tools.call("open_project", &json!({"path": manifest.to_string_lossy()})).unwrap();
+    let refused = tools.call("build", &json!({})).unwrap();
+    let said = refused.to_string();
+    assert!(
+        refused["status"] != "built" && said.contains(&format!("the form `REPORT` shows the insight {ID}")) && said.contains("RequiresSignIn") && said.contains("report.wcfrm"),
+        "a form showing an insight without RequiresSignIn: {refused}"
+    );
+    std::fs::write(folder.join("webforms/report.wcfrm"), report(true)).unwrap();
+    // An application that checks its own sessions accepts no token, so it cannot show insights.
+    let toml_path = folder.join("backend/backend.toml");
+    let backend_toml = std::fs::read_to_string(&toml_path).unwrap_or_default();
+    assert!(!backend_toml.lines().any(|l| l.trim() == "[auth]"), "the template's backend.toml has an [auth] table:\n{backend_toml}");
+    std::fs::write(&toml_path, format!("{backend_toml}\n[auth]\nown_sessions = true\n")).unwrap();
+    let refused = tools.call("build", &json!({})).unwrap();
+    assert!(refused["status"] != "built" && refused.to_string().contains("auth.own_sessions = true"), "own sessions with insights: {refused}");
+    std::fs::write(&toml_path, &backend_toml).unwrap();
     let built = tools.call("build", &json!({})).unwrap();
     assert_eq!(built["status"], "built", "{built}\nmanifest:\n{text}");
     let req = WebBuildRequest::from_manifest(&manifest).unwrap();
@@ -174,8 +245,25 @@ fn insight_page_chrome_the_standalone_page_shows_the_live_version_on_a_form_of_i
     // Without its slash: sent to the page.
     page.navigate(&format!("{}insights/{ID}", server.url())).unwrap_or_else(|e| panic!("{e}"));
     page.wait_through_navigation("!!window.PowerRustCOBOL && !!document.getElementById('pr-app')", 40).unwrap_or_else(|e| panic!("the page did not load: {e}; console {:?}; exceptions {:?}", page.console, page.exceptions));
+
+    // Signed out, the reader is shown the application's sign-in form, and nothing about the insight is asked.
+    const SIGN_IN: &str = "PowerRustCOBOL.mount(document.getElementById('pr-app')).then(a => { const s = JSON.parse(a.player.snapshot()); \
+        return JSON.stringify(Object.values(s).map(i => ({ form: i.form, auth: !!(i.controls && i.controls['AUTH-1']), viewer: !!(i.controls && i.controls['VWR-INSIGHT']) }))); })";
+    page.wait_for(&format!("({SIGN_IN}).then(t => JSON.parse(t).some(i => i.auth))"), 30)
+        .unwrap_or_else(|e| panic!("the sign-in form did not show: {e}; {:?}; console {:?}", page.eval(SIGN_IN), page.console));
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    let open: Value = serde_json::from_str(page.eval(SIGN_IN).unwrap().as_str().unwrap()).unwrap();
+    assert!(open.as_array().unwrap().iter().all(|i| i["viewer"] == json!(false)), "the insight's form is not opened signed out: {open}");
+    let frames: Value = page.eval("document.getElementById('pr-app').shadowRoot.querySelectorAll('iframe[data-pr-insight]').length").unwrap();
+    assert_eq!(frames, json!(0), "no insight frame signed out");
+    let program_calls = || mock::LOG.lock().unwrap().clone().unwrap_or_default().into_iter().filter(|l| l.starts_with("call:")).collect::<Vec<_>>();
+    assert!(program_calls().is_empty(), "the Backend is not asked about the insight signed out: {:?}", program_calls());
+
+    // Signed in, the page opens its form, whose Viewer shows the live version.
+    page.eval(SIGN_IN_HELPERS).unwrap();
+    sign_in(&mut page).unwrap_or_else(|e| panic!("sign-in: {e}"));
     let shown = format!("({VIEWER}).then(t => {{ const s = t && JSON.parse(t); return !!s && (s.version === '1' || s.error !== ''); }})");
-    page.wait_for(&shown, 60).unwrap_or_else(|e| panic!("the Viewer did not settle: {e}; {}; console {:?}; exceptions {:?}", viewer(&mut page), page.console, page.exceptions));
+    page.wait_for(&shown, 60).unwrap_or_else(|e| panic!("the Viewer did not settle after the sign-in: {e}; {}; {:?}; console {:?}; exceptions {:?}", viewer(&mut page), page.eval(SIGN_IN), page.console, page.exceptions));
     let s = viewer(&mut page);
     assert_eq!((s["form"].as_str(), s["format"].as_str(), s["version"].as_str(), s["error"].as_str()), (Some("PR-INSIGHT-1"), Some("Insight"), Some("1"), Some("")), "{s}");
     assert_eq!(s["frames"], json!([format!("insights/{ID}/v0001/index.html")]), "{s}");
@@ -188,7 +276,7 @@ fn insight_page_chrome_the_standalone_page_shows_the_live_version_on_a_form_of_i
         .unwrap();
     assert!(fill["w"].as_f64().unwrap() > 0.9 * fill["vw"].as_f64().unwrap() && fill["h"].as_f64().unwrap() > 0.8 * fill["vh"].as_f64().unwrap(), "the frame fills the window: {fill}");
 
-    // The version was vouched for, and the page asked for its visuals' data through the host.
+    // The version was vouched for, and the page asked for its visuals' data through the host, signed in.
     let target = {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
         loop {
@@ -206,45 +294,15 @@ fn insight_page_chrome_the_standalone_page_shows_the_live_version_on_a_form_of_i
         .unwrap_or_else(|e| panic!("the visuals did not show the Backend's answer: {e}; frame console {:?}", frame.console));
     let asked: Vec<Value> = calls.lock().unwrap().iter().map(|c| serde_json::from_str(c).unwrap()).collect();
     assert_eq!(asked.iter().filter_map(query_of).filter(|q| q.get("IQ-VISUAL").and_then(Value::as_str) == Some("@manifest")).count(), 1, "{asked:#?}");
+    let said = program_calls();
+    assert!(!said.is_empty() && said.iter().all(|l| l.ends_with("(signed in)")), "every call came signed in: {said:?}");
     assert!(page.exceptions.is_empty() && frame.exceptions.is_empty(), "{:#?} {:#?}", page.exceptions, frame.exceptions);
     drop(frame);
 
-    // The draft takes the real model: rows by region, cost and margin hidden from a group. Its page asks for a sign-in,
-    // and the project has no sign-in form: the Build says which insight, and why.
+    // The draft takes the real model, with rows by region and cost and margin hidden from a group: still built.
     std::fs::write(&model_path, &restricted_model).unwrap();
-    let refused = tools.call("build", &json!({})).unwrap();
-    let said = refused.to_string();
-    assert!(
-        refused["status"] != "built" && said.contains(&format!("the insight {ID} has row or column policies")) && said.contains("no sign-in form"),
-        "a restricted insight's page with no sign-in form: {refused}"
-    );
-    // With a sign-in form, the Build makes the page protected.
-    std::fs::write(
-        folder.join("webforms/sign-in.wcfrm"),
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Form name=\"SIGN-IN\" title=\"Sign in\" width=\"640\" height=\"560\" responsive=\"true\">\n  <Control id=\"AUTH-1\" type=\"Authentication\" x=\"120\" y=\"20\" w=\"400\" h=\"520\"></Control>\n</Form>\n",
-    )
-    .unwrap();
-    let text = std::fs::read_to_string(&manifest).unwrap();
-    let text = text.replacen("forms = [\"webforms/", "forms = [\"webforms/sign-in.wcfrm\", \"webforms/", 1);
-    assert!(text.contains("webforms/sign-in.wcfrm"), "the template's manifest lists no forms:\n{text}");
-    std::fs::write(&manifest, &text).unwrap();
-    tools.call("open_project", &json!({"path": manifest.to_string_lossy()})).unwrap();
     let rebuilt = tools.call("build", &json!({})).unwrap();
     assert_eq!(rebuilt["status"], "built", "{rebuilt}");
-    // Signed out, the reader is shown the application's sign-in form, and nothing about the insight is asked.
-    let manifests_before = calls.lock().unwrap().len();
-    page.navigate(&format!("{}insights/{ID}/", server.url())).unwrap();
-    page.wait_through_navigation("!!window.PowerRustCOBOL && !!document.getElementById('pr-app')", 40).unwrap();
-    const SIGN_IN: &str = "PowerRustCOBOL.mount(document.getElementById('pr-app')).then(a => { const s = JSON.parse(a.player.snapshot()); \
-        return JSON.stringify(Object.values(s).map(i => ({ form: i.form, auth: !!(i.controls && i.controls['AUTH-1']), viewer: !!(i.controls && i.controls['VWR-INSIGHT']) }))); })";
-    page.wait_for(&format!("({SIGN_IN}).then(t => JSON.parse(t).some(i => i.auth))"), 30)
-        .unwrap_or_else(|e| panic!("the sign-in form did not show: {e}; {:?}; console {:?}", page.eval(SIGN_IN), page.console));
-    std::thread::sleep(std::time::Duration::from_millis(1500));
-    let open: Value = serde_json::from_str(page.eval(SIGN_IN).unwrap().as_str().unwrap()).unwrap();
-    assert!(open.as_array().unwrap().iter().all(|i| i["viewer"] == json!(false)), "the insight's form is not opened signed out: {open}");
-    let frames: Value = page.eval("document.getElementById('pr-app').shadowRoot.querySelectorAll('iframe[data-pr-insight]').length").unwrap();
-    assert_eq!(frames, json!(0), "no insight frame signed out");
-    assert_eq!(calls.lock().unwrap().len(), manifests_before, "the Backend is not asked about the insight signed out");
 
     // The application's own page is still the application's.
     page.navigate(&server.url()).unwrap();
@@ -259,11 +317,10 @@ fn insight_page_chrome_the_standalone_page_shows_the_live_version_on_a_form_of_i
         .unwrap_or_else(|e| panic!("the archived insight's page: {e}"));
     drop(page);
     server.stop();
-    backend.kill();
     cobolt_insight::version::make_writable(&base);
     let _ = std::fs::remove_dir_all(&base);
     println!(
-        "T62 in Chrome: /insights/{ID} -> /insights/{ID}/, the application's page on PR-INSIGHT-1, its Viewer showing v1 (vouched) and filling the window; with the model's policies, refused without a sign-in form and, with one, the sign-in form shown signed out and nothing asked; archived, 410 \"{}\"; {:.1} s",
+        "T62 in Chrome: refused without a sign-in form, for a form showing the insight without RequiresSignIn, and with auth.own_sessions; /insights/{ID} -> /insights/{ID}/, the sign-in form signed out and nothing asked; signed in, the application's page on PR-INSIGHT-1, its Viewer showing v1 (vouched) and filling the window, every call signed in; archived, 410 \"{}\"; {:.1} s",
         cobolt_web_bundle::csp::ARCHIVED_TEXT,
         started.elapsed().as_secs_f64()
     );

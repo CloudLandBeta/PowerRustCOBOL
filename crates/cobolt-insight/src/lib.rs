@@ -36,7 +36,6 @@ pub mod model;
 pub mod operate;
 pub mod player;
 pub mod service;
-pub mod sign_in;
 pub mod sql;
 pub mod state;
 pub mod target;

@@ -20717,6 +20717,8 @@ The Backend then accepts no token: it starts with no `issuer`, refuses `own_sess
 with an `issuer` or `[identity]`, and refuses to start when a program of `exports.toml` is not
 `public = true` (with no token it could never be called), naming each one. Every program then
 checks the session itself; a program that forgets to is open to anyone who reaches the Backend.
+Such an application cannot show insights: their data is read only for a user an identity
+provider signed in, so the Web Build stops when a project with `own_sessions` shows one.
 
 **A local Backend that answers as the computer's user.** `[auth] local_os_user = true` makes a
 call that carries no token run as the operating-system user the Backend runs as, with its groups
@@ -22017,14 +22019,13 @@ own forms such a name: the Build stops if you do.
 - The page names the site's root as its base, so it loads the same files as the application.
   Its policy allows that (`base-uri 'self'`) and is otherwise the application's.
 - The IDE's Preview serves the page the same way.
-- **Sign-in.** If the insight's model has row or column policies, the page asks who is reading
-  it. Its form requires sign-in, so a signed-out user is sent to your application's sign-in
-  form, and comes back to the insight after signing in (see *Protecting forms*). The Backend
-  then applies the policies to that user's claims. The project needs a sign-in form for this:
-  without one, the Build stops and names the insight.
-  - The Build looks at the draft's model and at the model of every published version, because
-    an operator can make any of them live without a new Build. A model it cannot read counts as
-    restricted.
+- **Sign-in.** The page always asks who is reading it, whether or not the insight's model has
+  row or column policies: the Backend reads an insight's data only for a signed-in user. Its form
+  requires sign-in, so a signed-out user is sent to your application's sign-in form, and comes
+  back to the insight after signing in (see *Protecting forms*). The Backend then applies the
+  model's policies, if it has any, to that user's claims. A Web project with insights therefore
+  needs a sign-in form, and a Backend with an identity provider: without a sign-in form, the
+  Build stops and names the insight.
 
 **Operating the insights of an installed application.** On the server, the installed Backend
 answers the operator's commands on the installation it is in. Run it from its `bin/` folder, with
@@ -22061,7 +22062,11 @@ installed, replaces what they changed. On a development computer,
   version the site serves, in a sandboxed frame, once the Backend has vouched for it; its
   properties, methods and events are the desktop's. The Preview serves the project's published
   versions, with the one live on Development as `@Live`; an installed package serves the target it
-  was built for. A Web project's insight needs its Backend, for its data and for that check. On a
+  was built for. A Web project's insight needs its Backend, for its data and for that check.
+  Because that Backend reads an insight's data only for a signed-in user, a form that shows an
+  insight must have `RequiresSignIn` set: the Build stops and names the form if it does not.
+  For the same reason, the Build stops when `backend.toml` says `[auth] own_sessions = true`
+  (an application that checks its own sessions accepts no token). On a
   Mobile (`.mcfrm`) form, Check refuses a Viewer whose `Source` is an `insight:` reference, and the
   same reference quoted in the form's code: link to the insight's own page (`/insights/<id>/` on
   the Web application's site, see *Each insight's own page* in §27.8) with a Hyperlink instead.

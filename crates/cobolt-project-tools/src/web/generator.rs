@@ -156,7 +156,9 @@ impl GeneratorBackend {
         // Spec 117 T62: each insight's standalone page starts on a form the Build makes, never a file of the project.
         let made: Vec<(String, Option<String>)> = standalone_pages(req)
             .into_iter()
-            .map(|p| (format!("insights/{}/page.wcfrm", p.id), Some(cobolt_forms::viewer_insight::standalone_form(&p.form, &p.id, &p.title, p.requires_sign_in))))
+            // Every page that shows an insight asks who is reading it (operator, 2026-12-18): the Backend answers
+            // INSIGHT-SERVICE only for a signed-in caller, whether or not the model has policies.
+            .map(|p| (format!("insights/{}/page.wcfrm", p.id), Some(cobolt_forms::viewer_insight::standalone_form(&p.form, &p.id, &p.title))))
             .collect();
         for (rel, text) in req.forms.iter().map(|rel| (rel.clone(), None)).chain(made) {
             let rel = &rel;
@@ -499,9 +501,6 @@ pub struct StandalonePage {
     pub id: String,
     pub form: String,
     pub title: String,
-    /// The insight's model has row or column policies in the draft or in a version that could be live
-    /// ([`cobolt_insight::sign_in::page_requires_sign_in`]): the page's form is `RequiresSignIn`.
-    pub requires_sign_in: bool,
 }
 
 /// The name an insight's own page is titled with (spec 117 T67, found in the Container check, 2026-12-18): the name of
@@ -542,8 +541,7 @@ pub fn standalone_pages(req: &WebBuildRequest) -> Vec<StandalonePage> {
         .enumerate()
         .map(|(i, (id, rel))| {
             let title = published_title(&req.project_dir, &id, rel);
-            let requires_sign_in = cobolt_insight::sign_in::page_requires_sign_in(&req.project_dir, rel);
-            StandalonePage { form: cobolt_forms::viewer_insight::standalone_form_name(i + 1), id, title, requires_sign_in }
+            StandalonePage { form: cobolt_forms::viewer_insight::standalone_form_name(i + 1), id, title }
         })
         .collect()
 }
@@ -997,7 +995,7 @@ fn identity_findings(req: &WebBuildRequest, forms: &[LoadedForm], warnings: &mut
         // The Build's own form of an insight's page is not the developer's to fix: say which insight, and why.
         if let Some(p) = pages.iter().find(|p| p.form.eq_ignore_ascii_case(form) && f.message.contains("no sign-in form")) {
             f.message = format!(
-                "the insight {} has row or column policies, so its own page (/insights/{}/) asks who is reading it, and the project has no sign-in form: add a form with an Authentication control, or name one in web.sign_in_form",
+                "the insight {} has a page of its own (/insights/{}/), which asks who is reading it: the Backend reads an insight's data only for a signed-in user. The project has no sign-in form: add a form with an Authentication control, or name one in web.sign_in_form",
                 p.id, p.id
             );
         }
@@ -1008,6 +1006,36 @@ fn identity_findings(req: &WebBuildRequest, forms: &[LoadedForm], warnings: &mut
         } else {
             warnings.push(d);
         }
+    }
+    // Operator, 2026-12-18: a form of the developer's that shows an insight asks who is reading it, as the insight's own
+    // page does. Without it, its visuals would fail for every reader who had not signed in elsewhere first.
+    let mut shown_anywhere = !pages.is_empty();
+    if req.kind == cobolt_compiler::project_kind::ProjectKind::Web {
+        for l in forms.iter().filter(|l| !pages.iter().any(|p| p.form.eq_ignore_ascii_case(&l.form.name))) {
+            let shown = super::classes::insights_shown(&l.cfrm, &l.form);
+            shown_anywhere |= !shown.is_empty();
+            if let Some((line, insight)) = shown.first().filter(|_| !l.form.requires_sign_in) {
+                errors.push(diag(
+                    format!("{}:{line}", l.rel.replace('\\', "/")),
+                    WebDiagnosticKind::Other,
+                    format!("{} ▸ insight {insight}", l.form.name),
+                    format!(
+                        "the form `{}` shows the insight {insight}, and the Backend reads an insight's data only for a signed-in user: set the form's RequiresSignIn",
+                        l.form.name
+                    ),
+                ));
+            }
+        }
+    }
+    // An application that checks its own sessions accepts no token, so INSIGHT-SERVICE could never be called.
+    let own_sessions = toml.as_deref().and_then(|t| t.parse::<toml::Table>().ok()).and_then(|d| d.get("auth")?.get("own_sessions")?.as_bool()).unwrap_or(false);
+    if own_sessions && shown_anywhere {
+        errors.push(diag(
+            "backend/backend.toml".to_string(),
+            WebDiagnosticKind::Other,
+            "auth.own_sessions".to_string(),
+            "the project shows insights, and backend.toml says auth.own_sessions = true: the Backend reads an insight's data only for a user an identity provider signed in, and an application that checks its own sessions accepts no token. Name an identity provider ([identity] or [auth] issuer), or take the insights out of the project".to_string(),
+        ));
     }
     if errors.is_empty() {
         Ok(())

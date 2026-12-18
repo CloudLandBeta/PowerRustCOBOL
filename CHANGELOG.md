@@ -1,6 +1,18 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.214 — 2026-12-18
+
+**Changed: every page that shows an insight asks who is reading it (spec 117 T67, operator's decision).**
+- **Why.** The Backend reads an insight's data only for a signed-in user. Until now, an insight with no row or column policies got a page that did not ask for sign-in, so on a deployed site an anonymous reader saw the page and every visual failed with "no token". The Linux container check found it; the earlier browser test missed it because its stand-in Backend did not check tokens.
+- **The insight's own page** (`/insights/<id>/`) now always requires sign-in: a signed-out reader is sent to the application's sign-in form and brought back to the insight.
+- **The Web Build stops**, naming what to fix:
+  - when the project's insights have pages and the project has no sign-in form;
+  - when a web form shows an insight and does not have `RequiresSignIn`;
+  - when `backend.toml` says `[auth] own_sessions = true` and the project shows insights (that Backend accepts no token).
+- **Tests.** The insight page's Chrome test now signs in through the mock Backend's identity routes, and its Backend refuses an anonymous call as the real one does. It checks the three refusals, the sign-in form shown signed out with nothing asked, and, signed in, the live version shown with every call made signed in.
+- The rule that asked for sign-in only for insights with policies (`cobolt_insight::sign_in`) is removed. The Developer's Guide (§27.8, §27.9 and *own sessions*) says the new rule. The web player and the Studio are rebuilt.
+
 ## 2.1.213 — 2026-12-18
 
 **Fixed: an insight's own page showed the draft's name on the site (spec 117 T67, found in the Linux container check).**

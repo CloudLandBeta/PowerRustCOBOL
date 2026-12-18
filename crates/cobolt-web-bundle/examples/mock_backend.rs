@@ -318,6 +318,20 @@ pub fn main() {
 
 /// Serve `listener` until the process ends: the identity requests on `/auth/`, the WebSocket otherwise.
 pub fn serve(listener: TcpListener, ttl: u64, first_ttl: Option<u64>) {
+    serve_answering(listener, ttl, first_ttl, None);
+}
+
+/// Program calls answered by a test of its own (spec 117: the insight page's test), as the real Backend answers a
+/// program that is not public: a caller who has not signed in is refused (2000), and the calls of one who has are
+/// kept in `calls` and answered `answer(call)`.
+pub struct Answering {
+    pub answer: Arc<dyn Fn(&Value) -> Value + Send + Sync>,
+    pub calls: Arc<Mutex<Vec<String>>>,
+}
+
+/// [`serve`], each program call answered as `answering` says, or `pong` without it.
+pub fn serve_answering(listener: TcpListener, ttl: u64, first_ttl: Option<u64>, answering: Option<Answering>) {
+    let answering = answering.map(Arc::new);
     let state = Arc::new(Mutex::new(State { ttl, first_ttl, ..State::default() }));
     {
         let mut st = state.lock().unwrap();
@@ -326,6 +340,7 @@ pub fn serve(listener: TcpListener, ttl: u64, first_ttl: Option<u64>) {
     }
     for stream in listener.incoming().flatten() {
         let state = state.clone();
+        let answering = answering.clone();
         std::thread::spawn(move || {
             // An identity request is plain HTTP on `/auth/`; anything else is the WebSocket.
             let mut peek = [0u8; 64];
@@ -395,7 +410,18 @@ pub fn serve(listener: TcpListener, ttl: u64, first_ttl: Option<u64>) {
                     Some("call") => {
                         let id = v.get("id").and_then(Value::as_u64).unwrap_or(0);
                         say(format!("call: a program request{}", if who.is_some() { " (signed in)" } else { "" }));
-                        send(&mut ws, &mut tx, ok(id, json!("pong")));
+                        match (&answering, &who) {
+                            (None, _) => send(&mut ws, &mut tx, ok(id, json!("pong"))),
+                            (Some(_), None) => send(
+                                &mut ws,
+                                &mut tx,
+                                json!({"t": "error", "id": id, "class": "authentication", "code": 2000, "message": "this program answers a signed-in caller only"}).to_string(),
+                            ),
+                            (Some(a), Some(_)) => {
+                                a.calls.lock().unwrap_or_else(|e| e.into_inner()).push(text.clone());
+                                send(&mut ws, &mut tx, json!({"t": "reply", "id": id, "args": [], "returning": (a.answer)(&v)}).to_string());
+                            }
+                        }
                     }
                     _ => {}
                 }
