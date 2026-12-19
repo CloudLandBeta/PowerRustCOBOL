@@ -19,6 +19,7 @@
 //! - [`run`] computes a step's rows (the Output's, or any step's for the preview grid) from the sources' rows.
 
 mod check;
+mod push;
 mod run;
 
 #[cfg(test)]

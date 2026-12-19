@@ -487,7 +487,9 @@ pub fn plan(sent: &Sent, catalog: &Catalog) -> Result<Plan, Refused> {
         requests[0].limit = sent.limit;
     }
     // What the data programs are asked: a source's table as it is, a curated table as its flow's Source steps, each
-    // with the columns that step reads. The statement's filters on a curated table are applied after its flow runs.
+    // with the columns that step reads and the statement's filters the flow lets through to it (R13). The statement's
+    // filters on a curated table are all applied again after its flow runs, so a filter that cannot be pushed is lost
+    // to no one.
     let asks = requests;
     let mut requests: Vec<SourceRequest> = Vec::new();
     let mut feeds = Vec::new();
@@ -501,8 +503,16 @@ pub fn plan(sent: &Sent, catalog: &Catalog) -> Result<Plan, Refused> {
                 let mut reads = Vec::new();
                 for (step, source, fields) in c.reads() {
                     let ds = catalog.sources().find(|d| d.name == source).ok_or_else(|| Refused { message: format!("The flow {} reads {source}, which is not a data source of this project.", c.table.name) })?;
+                    let mut filters: Vec<Filter> = Vec::new();
+                    for f in &ask.filters {
+                        for (_, column) in c.origins(&f.field).into_iter().filter(|(s, _)| s == step) {
+                            if filters.len() < MAX_FILTERS {
+                                filters.push(Filter { field: column, values: f.values.clone() });
+                            }
+                        }
+                    }
                     reads.push(requests.len());
-                    requests.push(SourceRequest { source: source.to_string(), table: ds.table.name.clone(), alias: format!("{}.{step}", c.table.name), fields, filters: Vec::new(), limit: None });
+                    requests.push(SourceRequest { source: source.to_string(), table: ds.table.name.clone(), alias: format!("{}.{step}", c.table.name), fields, filters, limit: None });
                 }
                 feeds.push(Feed::Flow { curated: Box::new(c.clone()), reads });
             }
@@ -731,12 +741,14 @@ impl Plan {
             out.push(match feed {
                 Feed::Source(k) => Cow::Borrowed(&batches[*k]),
                 Feed::Flow { curated, reads } => {
+                    // The run reads the Output's Source steps in the order `Curated::reads` lists them: the k-th read
+                    // is the k-th request, with that step's filters.
+                    let mut next = reads.iter();
                     let mut read = |source: &str, columns: &[String]| -> Result<Rows, String> {
-                        reads
-                            .iter()
-                            .find(|&&k| self.requests[k].source == source && self.requests[k].fields == columns)
-                            .map(|&k| batches[k].clone())
-                            .ok_or_else(|| format!("{source} was not asked for {}.", columns.join(", ")))
+                        match next.next() {
+                            Some(&k) if self.requests[k].source == source && self.requests[k].fields == columns => Ok(batches[k].clone()),
+                            _ => Err(format!("{source} was not asked for {}.", columns.join(", "))),
+                        }
                     };
                     let cx = FlowContext { sources: &[], providers: &[] };
                     let t = flow::run(&curated.flow, &curated.analysis, &cx, None, &mut read, &self.today).map_err(|e| format!("The flow {}: {e}", curated.table.name))?;

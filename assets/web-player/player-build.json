@@ -67,19 +67,19 @@
       "sha256": "7caedd94aea2a4175a33554a90c338066b6be223a89b333f66628eaf0f176735"
     },
     {
-      "bytes": 4537711,
+      "bytes": 4537717,
       "path": "plain/player_bg.wasm",
-      "sha256": "890225974a5ffed22d49ba8a2c08bad04838f2fe35b111e5eb92d02c84c66420"
+      "sha256": "4c51d6ecf35db19edbe1fd1bf0cf0bfe41b740cc7afb09bf9d636ad8dc3ef9a1"
     },
     {
       "bytes": 110686,
       "path": "threaded/player.js",
-      "sha256": "d651fd309899690e1a7047f77e3328cccb56a8f0ee32dcafa88f8cb81e45e537"
+      "sha256": "9b2bd16dab41fe48b0ca4092d80eb0b564933ffe6e24b23a02c5facb31e431c7"
     },
     {
       "bytes": 4323977,
       "path": "threaded/player_bg.wasm",
-      "sha256": "b90edf3a61e6630a082412535bb6a641e832873a0592da4c3f0961e11617dd18"
+      "sha256": "e4bcdc9a8d9bddb162c35091717782e1c528989a6f283a2fb44eeaa0287f70da"
     },
     {
       "bytes": 4556,
@@ -97,20 +97,20 @@
   ],
   "measurements": [
     {
-      "after_bindgen_bytes": 4960023,
-      "after_wasm_opt_bytes": 4537711,
-      "cargo_output_bytes": 6500665,
+      "after_bindgen_bytes": 4960031,
+      "after_wasm_opt_bytes": 4537717,
+      "cargo_output_bytes": 6500675,
       "glue_js_bytes": 104399,
-      "gzip_bytes": 1581898,
+      "gzip_bytes": 1581894,
       "opt_level": "s",
       "variant": "plain"
     },
     {
-      "after_bindgen_bytes": 4692393,
+      "after_bindgen_bytes": 4692370,
       "after_wasm_opt_bytes": 4323977,
-      "cargo_output_bytes": 6244410,
+      "cargo_output_bytes": 6244383,
       "glue_js_bytes": 110686,
-      "gzip_bytes": 1556390,
+      "gzip_bytes": 1556377,
       "opt_level": "s",
       "variant": "threaded"
     }
@@ -179,7 +179,7 @@
     "strip": true,
     "wasm_opt": "-Os"
   },
-  "source_hash": "4a2fc2ec19a5e8e420bf22211a9a0a93d4ef8dd74e3c974f5e5bc4bd09823080",
+  "source_hash": "3fef0968bc4eedd553458d0f7b0b6e6a0f7722adf053c9d7fb4d6f40f233765d",
   "tools": {
     "nightly": "nightly-2026-10-22",
     "rustc_nightly": "rustc 1.101.0-nightly (1a2c4797e 2026-10-21)",

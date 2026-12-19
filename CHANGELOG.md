@@ -1,6 +1,20 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.220 — 2026-12-19
+
+**Faster, under the hood: a visual's filters on a curated dataset reach the data program (spec 118, T7).** The flow then reads only the rows it needs.
+- **What gets pushed.** A filter on a curated field, from the query, a slicer, a cross-filter or a row policy, is added to the request of each Source step that gives that field's values unchanged.
+  - It passes back through a Filter step.
+  - It passes through a Calculate or Enrich step that does not make the field, through a rename, and through an Aggregate's group key.
+  - It goes into each branch of a Union, and into the kept side of a Join.
+- **Where it stops.** At a field the flow computes or retypes, at an Aggregate's value, and at the side of an outer join that is filled with NULLs.
+- **The answer doesn't change.** Every filter still applies after the flow runs, so a pushed filter only changes how many rows are read.
+- **Tests:**
+  - On the sales flow, Channel goes to the ledger's request and Region to the customers'. The tickets' CSAT, on the left join's NULL side, is not pushed. The answer is the same with and without pushing.
+  - A flow with a union, a rename, a retype, a calculation and a grouping, each case checked.
+  - The player and the Studio are rebuilt.
+
 ## 2.1.219 — 2026-12-19
 
 **New, under the hood: prep flows are project files and versions freeze them (spec 118, T8).** The IDE and the Studio don't show flows yet; that comes with the Data mode.

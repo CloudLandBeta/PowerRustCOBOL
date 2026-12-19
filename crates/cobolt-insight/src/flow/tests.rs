@@ -512,3 +512,69 @@ fn the_outputs_policies_secure_a_curated_dataset_as_a_models_do() {
     assert!(!statement.to_string().contains("WHERE"));
     assert!(matches!(secure_run(&sent, &frozen, &catalog, &[], &Identity::default(), 0).unwrap(), Outcome::NoRows { .. }));
 }
+
+// ---- Pushdown (T7) ----
+
+/// A data program that keeps only the rows its request's filters let through, as the generated DS-* programs do.
+fn serve(r: &crate::exec::SourceRequest) -> Rows {
+    let (names, rows) = table(&r.source);
+    let at = |f: &str| names.iter().position(|n| *n == f).unwrap_or_else(|| panic!("{} has no {f}", r.source));
+    rows.iter()
+        .filter(|row| r.filters.iter().all(|f| f.values.iter().any(|v| row[at(&f.field)] == v)))
+        .map(|row| r.fields.iter().map(|f| crate::exec::decode_value(row[at(f)])).collect())
+        .collect()
+}
+
+#[test]
+fn a_filter_on_a_curated_field_is_asked_of_the_data_program_that_reads_it() {
+    let ds = sources();
+    let curated = [curated_sales()];
+    let c = &curated[0];
+    let pair = |s: &str, col: &str| vec![(s.to_string(), col.to_string())];
+    assert_eq!(c.origins("channel"), pair("ledger", "channel"), "the ledger's: the tickets' channel is channel_2");
+    assert_eq!(c.origins("region"), pair("customers", "region"), "the right side of an inner join is kept");
+    assert_eq!(c.origins("month"), pair("ledger", "month"), "a key of the left join: from its preserved side only");
+    assert!(c.origins("csat").is_empty(), "the tickets' side of the left join is filled with NULLs");
+    assert!(c.origins("no_such_field").is_empty());
+
+    let catalog = Catalog::new(&ds, None).unwrap().with_curated(&curated, TODAY).unwrap();
+    let sent = parse_sent("SELECT s.region, SUM(s.revenue) AS revenue FROM sales_prepared AS s WHERE s.channel = 'Web' AND s.region IN ('North', 'East') AND s.csat = 4.5 GROUP BY s.region", Dialect::Sql).unwrap();
+    let p = plan(&sent, &catalog).unwrap();
+    let asked: Vec<String> =
+        p.requests.iter().map(|r| format!("{}: {}", r.alias, r.filters.iter().map(|f| format!("{} in {}", f.field, f.values.join("/"))).collect::<Vec<_>>().join(", "))).collect();
+    assert_eq!(asked, ["sales_prepared.ledger: channel in Web", "sales_prepared.customers: region in North/East", "sales_prepared.tickets: "], "AC4");
+    let batches: Vec<Rows> = p.requests.iter().map(serve).collect();
+    assert_eq!(p.combine(&batches).unwrap().to_json(), r#"{"columns":["region","revenue"],"rows":[["North",1200.5]]}"#, "the csat filter, not pushed, applies after the flow");
+    let unpushed: Vec<Rows> = p.requests.iter().map(|r| read(&r.source, &r.fields).unwrap()).collect();
+    assert_eq!(p.combine(&batches).unwrap().to_json(), p.combine(&unpushed).unwrap().to_json(), "pushing changes what is read, not the answer");
+}
+
+#[test]
+fn a_filter_passes_back_through_unions_renames_calculations_and_group_keys_and_stops_where_values_change() {
+    let ds = sources();
+    let f = flow(&format!(
+        r#"[{LEDGER},
+            {{ "id": "l2", "kind": "source", "source": "LEDGER-PG", "columns": ["month", "quarter", "channel", "revenue"] }},
+            {{ "id": "u", "kind": "union", "inputs": ["l", "l2"] }},
+            {{ "id": "f", "kind": "fields", "inputs": ["u"], "columns": [{{ "column": "channel", "rename": "sales_channel" }}, {{ "column": "quarter", "type": "integer" }}] }},
+            {{ "id": "k", "kind": "calculate", "inputs": ["f"], "columns": [{{ "name": "double", "formula": "[revenue] * 2", "type": "decimal" }}] }},
+            {{ "id": "g", "kind": "aggregate", "inputs": ["k"], "group": ["month", "sales_channel", "quarter", "double"],
+               "values": [{{ "name": "revenue", "op": "sum", "column": "revenue" }}] }},
+            {}]"#,
+        output(
+            "g",
+            r#"[{ "column": "month", "label": "Month", "role": "dimension" },
+                { "column": "sales_channel", "name": "channel", "label": "Channel", "role": "dimension" },
+                { "column": "quarter", "label": "Quarter", "role": "dimension" },
+                { "column": "double", "label": "Double", "role": "dimension" },
+                { "column": "revenue", "label": "Revenue", "role": "measure", "agg": "sum" }]"#
+        )
+    ));
+    let c = Curated::new(f, &FlowContext { sources: &ds, providers: &[] }).unwrap_or_else(|p| panic!("{p:?}"));
+    let both = |col: &str| vec![("l".to_string(), col.to_string()), ("l2".to_string(), col.to_string())];
+    assert_eq!(c.origins("month"), both("month"), "a group key, through the calculation, into each branch of the union");
+    assert_eq!(c.origins("channel"), both("channel"), "the Output's name, then the name before the rename");
+    assert!(c.origins("quarter").is_empty(), "retyped: its values are not the source's");
+    assert!(c.origins("double").is_empty(), "computed by the flow");
+    assert!(c.origins("revenue").is_empty(), "an aggregate's value");
+}
