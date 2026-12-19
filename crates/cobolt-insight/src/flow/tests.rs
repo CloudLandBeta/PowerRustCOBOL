@@ -13,7 +13,7 @@ use super::*;
 use crate::exec::{plan, Rows};
 use crate::fields::Catalog;
 use crate::formula::{EvalContext, Value};
-use crate::model::{ColumnType, DataSource, SemanticModel};
+use crate::model::{Better, ColumnType, DataSource, SemanticModel};
 use crate::sql::{parse_sent, Dialect};
 
 fn sources() -> Vec<DataSource> {
@@ -424,4 +424,91 @@ fn a_run_stops_at_the_row_that_fails_and_refuses_a_flow_with_problems() {
     assert!(e.to_string().starts_with("Step out: The flow has a problem to fix first. Step out, fields[0].column: The input has no column colour."), "{e}");
     assert_eq!(run_lines(&broken, &[], Some("l")).unwrap().len(), 6);
     assert_eq!(run_lines(&broken, &[], Some("zz")).unwrap_err().message, "There is no step zz.");
+}
+
+// ---- The engine (T5, T6) ----
+
+fn curated_sales() -> Curated {
+    let ds = sources();
+    Curated::new(Flow::from_json(SALES).unwrap(), &FlowContext { sources: &ds, providers: &[] }).unwrap()
+}
+
+/// A statement over the catalog with the sales flow, planned, its data programs answered from [`table`], combined.
+fn answer(statement: &str, catalog: &Catalog) -> (Vec<String>, String) {
+    let sent = parse_sent(statement, Dialect::Sql).unwrap();
+    let p = plan(&sent, catalog).unwrap_or_else(|r| panic!("{}", r.message));
+    let asked: Vec<String> = p.requests.iter().map(|r| format!("{} {} [{}]", r.source, r.alias, r.fields.join(","))).collect();
+    let batches: Vec<Rows> = p.requests.iter().map(|r| read(&r.source, &r.fields).unwrap()).collect();
+    (asked, p.combine(&batches).unwrap().to_json())
+}
+
+#[test]
+fn a_curated_dataset_is_a_table_of_the_catalog_with_its_own_fields() {
+    let ds = sources();
+    let model = SemanticModel::from_toml(include_str!("../../tests/fixtures/sales.csem")).unwrap();
+    let curated = [curated_sales()];
+    let catalog = Catalog::new(&ds, Some(&model)).unwrap().with_curated(&curated, TODAY).unwrap();
+    assert_eq!(catalog.table_names(), ["ledger", "customers", "tickets", "targets", "sales_prepared"]);
+    let q = crate::sql::parse("SELECT * FROM sales_prepared", Dialect::Sql).unwrap();
+    let fields = crate::fields::resolve(&q, &catalog).unwrap();
+    let shown: Vec<String> = fields.iter().map(|f| format!("{}:{}:{:?}", f.name, f.label, f.kind)).collect();
+    assert_eq!(shown[..3], ["month:Month:Dimension", "quarter:Quarter:Dimension", "channel:Channel:Dimension"]);
+    assert_eq!(shown[9], "csat:CSAT:Measure(Avg)");
+    assert_eq!(fields.iter().find(|f| f.name == "cost").unwrap().better, Better::Down, "the Output's, not a guess");
+    // A flow may not take a source's table name, nor another flow's.
+    let mut clash = curated_sales();
+    clash.table.name = "ledger".into();
+    let clashes = [clash];
+    assert!(Catalog::new(&ds, None).unwrap().with_curated(&clashes, TODAY).unwrap_err().message.contains("has the name of LEDGER-PG's table"));
+    let twice = [curated_sales(), curated_sales()];
+    assert!(Catalog::new(&ds, None).unwrap().with_curated(&twice, TODAY).unwrap_err().message.contains("Two flows are named sales_prepared"));
+}
+
+#[test]
+fn the_engine_answers_a_query_on_a_curated_dataset_and_joins_it_to_a_source() {
+    let ds = sources();
+    let curated = [curated_sales()];
+    let catalog = Catalog::new(&ds, None).unwrap().with_curated(&curated, TODAY).unwrap();
+    let (asked, json) = answer("SELECT s.region, SUM(s.revenue) AS revenue FROM sales_prepared AS s WHERE s.channel = 'Web' GROUP BY s.region ORDER BY s.region", &catalog);
+    assert_eq!(
+        asked,
+        [
+            "LEDGER-PG sales_prepared.ledger [cust_id,month,quarter,channel,revenue,cost,margin,orders]",
+            "CUSTMAST sales_prepared.customers [cust_id,region,segment]",
+            "TICKETS sales_prepared.tickets [cust_id,month,channel,csat]",
+        ],
+        "each Source step is one data program's request"
+    );
+    assert_eq!(json, r#"{"columns":["region","revenue"],"rows":[["North",2500.99]]}"#, "the C1 January row twice, once per ticket, as the model's left join gives it");
+    let (asked, json) = answer(
+        "SELECT s.region, SUM(s.revenue) AS revenue, MAX(t.target) AS target FROM sales_prepared AS s JOIN targets AS t ON t.region = s.region AND t.month = s.month GROUP BY s.region ORDER BY s.region",
+        &catalog,
+    );
+    assert_eq!(asked.len(), 4);
+    assert!(asked[3].starts_with("TARGETS t ["), "{asked:?}");
+    assert_eq!(json, r#"{"columns":["region","revenue","target"],"rows":[["North",2401,1000],["South",300,250]]}"#);
+}
+
+#[test]
+fn the_outputs_policies_secure_a_curated_dataset_as_a_models_do() {
+    use crate::service::{run as secure_run, Identity, Outcome};
+    let ds = sources();
+    let model = SemanticModel::from_toml(include_str!("../../tests/fixtures/sales.csem")).unwrap();
+    let curated = [curated_sales()];
+    let catalog = Catalog::new(&ds, Some(&model)).unwrap().with_curated(&curated, TODAY).unwrap();
+    assert_eq!(crate::service::row_claims(&catalog), ["regions"], "the model's and the flow's claim, once");
+    let frozen = crate::sql::parse("SELECT s.month, s.region, s.revenue, s.cost FROM sales_prepared AS s", Dialect::Sql).unwrap();
+    let sent = parse_sent("SELECT s.region, SUM(s.revenue) AS revenue, SUM(s.cost) AS cost FROM sales_prepared AS s GROUP BY s.region", Dialect::Sql).unwrap();
+    let who = |regions: &str, groups: &[&str]| Identity { claims: [("regions".to_string(), vec![regions.to_string()])].into(), groups: groups.iter().map(|g| g.to_string()).collect() };
+    let Outcome::Run { statement, notes, restricted } = secure_run(&sent, &frozen, &catalog, &[], &who("North", &["analysts-ne"]), 0).unwrap() else { panic!("rows") };
+    assert_eq!(statement.to_string().replace('\n', " "), "SELECT s.region, SUM(s.revenue) AS revenue, NULL AS cost FROM sales_prepared AS s WHERE s.region = 'North' GROUP BY s.region");
+    assert_eq!(notes, ["added: row-level security (s.region from claim regions)", "added: column-level security (cost)"]);
+    assert_eq!(restricted.len(), 1);
+    let p = plan(&statement, &catalog).unwrap();
+    let batches: Vec<Rows> = p.requests.iter().map(|r| read(&r.source, &r.fields).unwrap()).collect();
+    assert_eq!(p.combine(&batches).unwrap().to_json(), r#"{"columns":["region","revenue","cost"],"rows":[["North",2510.99,null]]}"#);
+    // `*` reads every row; no claim reads none.
+    let Outcome::Run { statement, .. } = secure_run(&sent, &frozen, &catalog, &[], &who("*", &[]), 0).unwrap() else { panic!("rows") };
+    assert!(!statement.to_string().contains("WHERE"));
+    assert!(matches!(secure_run(&sent, &frozen, &catalog, &[], &Identity::default(), 0).unwrap(), Outcome::NoRows { .. }));
 }

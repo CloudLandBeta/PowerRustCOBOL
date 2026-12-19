@@ -1,6 +1,17 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.218 — 2026-12-19
+
+**New, under the hood: the insight engine reads curated datasets (spec 118, T5 and T6).** A checked prep flow is now a table the engine can query, join and secure like a data source's. The IDE and the Studio don't offer flows yet, and versions don't carry them yet.
+- **In the catalog.** Each flow's Output is a table named after the flow, listed after the data sources' tables. Its fields carry the Output's labels, roles, aggregations and which way is better, not the model's guesses. A flow can't take a source's table name or another flow's.
+- **In a query.** A statement may read a curated dataset alone, or join it to a source's table.
+  - Each Source step of the flow is one request to its data program, with the columns the step reads.
+  - The flow runs over those rows, then the statement's joins, filters, grouping and order apply as usual.
+  - A Source step with more than 64 columns is refused with the fix: list the columns the flow needs.
+- **Security.** The Output's row and column policies apply to the curated dataset as a model's apply to its tables: a row policy adds its predicate from the reader's claim, and a column policy hides or masks the field for the groups it names. A statement that reads only curated datasets gets the flow's policies, not the model's, since the model's joins can't reach a flow.
+- **Tests:** the sales flow read alone and joined to the targets, each sum checked by hand, and its policies through the same `run` the Backend calls: the region predicate, the masked cost, `*` for every row, and no rows without the claim. The engine's existing tests are unchanged. The player and the Studio are rebuilt.
+
 ## 2.1.217 — 2026-12-19
 
 **New, under the hood: prep flows and their formula language (spec 118, milestone 1).** The groundwork for building an insight's data graphically, with sources, joins, filters, calculations and enrichment instead of a model file. Nothing changes on screen yet; the Studio's Data mode comes in a later version.

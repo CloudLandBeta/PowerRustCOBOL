@@ -24,6 +24,8 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};
 
 use crate::fields::Catalog;
+use crate::flow::{self, Curated, FlowContext};
+use crate::formula::EvalContext;
 use crate::model::ColumnType;
 use crate::service::Refused;
 use crate::sql::{Aggregate, ColumnRef, JoinKind, Literal, Predicate, Sent, SentItem};
@@ -127,10 +129,28 @@ pub struct OutColumn {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plan {
     pub statement: Sent,
+    /// What the data programs are asked for, in order: one request per data-source table of the statement, and for
+    /// a curated table one per Source step of its flow (spec 118 T6).
     pub requests: Vec<SourceRequest>,
     pub columns: Vec<OutColumn>,
-    /// For each request, whether each of its fields is a number (for comparing and joining).
+    /// What the statement needs of each of its tables, in FROM-then-JOIN order: the fields its rows hold and the
+    /// filters on them. For a data-source table it is that table's request.
+    asks: Vec<SourceRequest>,
+    /// For each table, whether each of its fields is a number (for comparing and joining).
     numeric_fields: Vec<Vec<bool>>,
+    /// For each table, where its rows come from.
+    feeds: Vec<Feed>,
+    /// What a flow's `TODAY()` reads.
+    today: EvalContext,
+}
+
+/// Where a table's rows come from.
+#[derive(Clone, Debug, PartialEq)]
+enum Feed {
+    /// One data program's rows: the request at this index.
+    Source(usize),
+    /// A curated dataset: its flow run over its Source steps' rows, each the request at its index.
+    Flow { curated: Box<Curated>, reads: Vec<usize> },
 }
 
 /// Rows a data program handed back for its request: one value per field, in the request's order.
@@ -354,7 +374,7 @@ fn resolve(sent_tables: &[(String, String)], catalog: &Catalog, c: &ColumnRef) -
             None => refused(format!("{q}.{} names no table of the statement.", c.name)),
         };
     }
-    let has = |i: &usize| catalog.source_of(&sent_tables[*i].0).is_some_and(|ds| ds.table.columns.iter().any(|col| col.name.eq_ignore_ascii_case(&name)));
+    let has = |i: &usize| catalog.table(&sent_tables[*i].0).is_some_and(|t| t.columns.iter().any(|col| col.name.eq_ignore_ascii_case(&name)));
     let found: Vec<usize> = (0..sent_tables.len()).filter(has).collect();
     match found.as_slice() {
         [i] => Ok((*i, name)),
@@ -379,16 +399,19 @@ pub fn plan(sent: &Sent, catalog: &Catalog) -> Result<Plan, Refused> {
     let mut requests: Vec<SourceRequest> = Vec::new();
     let mut numeric_fields: Vec<Vec<bool>> = Vec::new();
     for (table, alias) in &ts {
-        let Some(ds) = catalog.source_of(table) else {
-            return refused(format!("No data source has the table {table}."));
+        let source = match (catalog.source_of(table), catalog.curated_of(table)) {
+            (Some(ds), _) => ds.name.clone(),
+            (None, Some(c)) => c.table.name.clone(),
+            (None, None) => return refused(format!("No data source or flow has the table {table}.")),
         };
-        requests.push(SourceRequest { source: ds.name.clone(), table: ds.table.name.clone(), alias: alias.clone(), fields: Vec::new(), filters: Vec::new(), limit: None });
+        let name = catalog.table(table).expect("found above").name.clone();
+        requests.push(SourceRequest { source, table: name, alias: alias.clone(), fields: Vec::new(), filters: Vec::new(), limit: None });
         numeric_fields.push(Vec::new());
     }
     let numeric_of = |i: usize, column: &str| -> bool {
         catalog
-            .source_of(&ts[i].0)
-            .and_then(|ds| ds.table.columns.iter().find(|c| c.name.eq_ignore_ascii_case(column)))
+            .table(&ts[i].0)
+            .and_then(|t| t.columns.iter().find(|c| c.name.eq_ignore_ascii_case(column)))
             .is_some_and(|c| matches!(c.kind, ColumnType::Integer | ColumnType::Decimal))
     };
     let need = |requests: &mut Vec<SourceRequest>, numeric_fields: &mut Vec<Vec<bool>>, c: &ColumnRef| -> Result<(), Refused> {
@@ -451,8 +474,8 @@ pub fn plan(sent: &Sent, catalog: &Catalog) -> Result<Plan, Refused> {
     // `COUNT(*)` alone needs a row from each table, so each request asks for at least one field.
     for (i, r) in requests.iter_mut().enumerate() {
         if r.fields.is_empty() {
-            let ds = catalog.source_of(&r.table).expect("resolved above");
-            let first = ds.table.keys.first().cloned().or_else(|| ds.table.columns.first().map(|c| c.name.clone())).unwrap_or_default();
+            let t = catalog.table(&r.table).expect("resolved above");
+            let first = t.keys.first().cloned().or_else(|| t.columns.first().map(|c| c.name.clone())).unwrap_or_default();
             numeric_fields[i].push(numeric_of(i, &first));
             r.fields.push(first);
         }
@@ -463,9 +486,32 @@ pub fn plan(sent: &Sent, catalog: &Catalog) -> Result<Plan, Refused> {
     if requests.len() == 1 && !aggregated && sent.order_by.is_empty() {
         requests[0].limit = sent.limit;
     }
+    // What the data programs are asked: a source's table as it is, a curated table as its flow's Source steps, each
+    // with the columns that step reads. The statement's filters on a curated table are applied after its flow runs.
+    let asks = requests;
+    let mut requests: Vec<SourceRequest> = Vec::new();
+    let mut feeds = Vec::new();
+    for ask in &asks {
+        match catalog.curated_of(&ask.table) {
+            None => {
+                feeds.push(Feed::Source(requests.len()));
+                requests.push(ask.clone());
+            }
+            Some(c) => {
+                let mut reads = Vec::new();
+                for (step, source, fields) in c.reads() {
+                    let ds = catalog.sources().find(|d| d.name == source).ok_or_else(|| Refused { message: format!("The flow {} reads {source}, which is not a data source of this project.", c.table.name) })?;
+                    reads.push(requests.len());
+                    requests.push(SourceRequest { source: source.to_string(), table: ds.table.name.clone(), alias: format!("{}.{step}", c.table.name), fields, filters: Vec::new(), limit: None });
+                }
+                feeds.push(Feed::Flow { curated: Box::new(c.clone()), reads });
+            }
+        }
+    }
     for r in &requests {
         if r.fields.len() > MAX_FIELDS {
-            return refused(format!("The statement needs {} columns of {}; a data program is asked for at most {MAX_FIELDS}.", r.fields.len(), r.table));
+            let hint = if r.alias.contains('.') { " List the columns the flow needs in its Source step." } else { "" };
+            return refused(format!("The statement needs {} columns of {}; a data program is asked for at most {MAX_FIELDS}.{hint}", r.fields.len(), r.table));
         }
         if r.filters.len() > MAX_FILTERS {
             return refused(format!("The statement filters {} {} times; a data program takes at most {MAX_FILTERS} filters.", r.table, r.filters.len()));
@@ -480,7 +526,7 @@ pub fn plan(sent: &Sent, catalog: &Catalog) -> Result<Plan, Refused> {
             }
         }
     }
-    Ok(Plan { statement: sent.clone(), requests, columns, numeric_fields })
+    Ok(Plan { statement: sent.clone(), requests, columns, asks, numeric_fields, feeds, today: catalog.today() })
 }
 
 /// A value as compared and joined: a number in its canonical form, text without its trailing
@@ -504,9 +550,9 @@ impl Plan {
         let name = c.name.to_ascii_lowercase();
         let i = match &c.qualifier {
             Some(q) => ts.iter().position(|(_, a)| a.eq_ignore_ascii_case(q))?,
-            None => self.requests.iter().position(|r| r.fields.contains(&name))?,
+            None => self.asks.iter().position(|r| r.fields.contains(&name))?,
         };
-        let f = self.requests[i].fields.iter().position(|x| *x == name)?;
+        let f = self.asks[i].fields.iter().position(|x| *x == name)?;
         Some((i, f))
     }
 
@@ -533,6 +579,7 @@ impl Plan {
         }
         let ts = tables(&self.statement);
         let s = &self.statement;
+        let batches = self.tables_rows(batches)?;
 
         // FROM, then each JOIN by a hash of its keys.
         let mut joined: Vec<Joined> = batches[0].iter().map(|r| vec![Some(r.clone())]).collect();
@@ -556,7 +603,7 @@ impl Plan {
                     .map(|k| k.join("\u{1}"))
             };
             let mut index: HashMap<String, Vec<&Vec<Option<String>>>> = HashMap::new();
-            for row in &batches[right] {
+            for row in batches[right].iter() {
                 if let Some(k) = key_right(row) {
                     index.entry(k).or_default().push(row);
                 }
@@ -673,6 +720,36 @@ impl Plan {
             rows.truncate(usize::try_from(n).unwrap_or(usize::MAX));
         }
         Ok(Table { columns: self.columns.clone(), rows })
+    }
+
+    /// Each table's rows, in its ask's field order: a data program's as it answered, a curated table's by running its
+    /// flow over its Source steps' rows.
+    fn tables_rows<'b>(&self, batches: &'b [Rows]) -> Result<Vec<std::borrow::Cow<'b, Rows>>, String> {
+        use std::borrow::Cow;
+        let mut out = Vec::with_capacity(self.feeds.len());
+        for (feed, ask) in self.feeds.iter().zip(&self.asks) {
+            out.push(match feed {
+                Feed::Source(k) => Cow::Borrowed(&batches[*k]),
+                Feed::Flow { curated, reads } => {
+                    let mut read = |source: &str, columns: &[String]| -> Result<Rows, String> {
+                        reads
+                            .iter()
+                            .find(|&&k| self.requests[k].source == source && self.requests[k].fields == columns)
+                            .map(|&k| batches[k].clone())
+                            .ok_or_else(|| format!("{source} was not asked for {}.", columns.join(", ")))
+                    };
+                    let cx = FlowContext { sources: &[], providers: &[] };
+                    let t = flow::run(&curated.flow, &curated.analysis, &cx, None, &mut read, &self.today).map_err(|e| format!("The flow {}: {e}", curated.table.name))?;
+                    let at: Vec<usize> = ask
+                        .fields
+                        .iter()
+                        .map(|f| t.columns.iter().position(|c| c.name.eq_ignore_ascii_case(f)).ok_or_else(|| format!("The flow {} has no field {f}.", curated.table.name)))
+                        .collect::<Result<_, _>>()?;
+                    Cow::Owned(t.rows.iter().map(|row| at.iter().map(|&i| row[i].clone()).collect()).collect())
+                }
+            });
+        }
+        Ok(out)
     }
 
     fn aggregate(&self, agg: Aggregate, arg: Option<&ColumnRef>, members: &[&Joined], ts: &[(String, String)]) -> Result<Option<String>, String> {

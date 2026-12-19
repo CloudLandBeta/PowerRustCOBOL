@@ -21,13 +21,28 @@ use std::fmt;
 
 use crate::model::semantic::Better;
 use crate::model::{Aggregation, Column, ColumnType, DataSource, Insight, LogicalTable, Query, SemanticModel, Visual, VisualKind};
+use crate::flow::{Curated, Role};
+use crate::formula::EvalContext;
 use crate::sql::{self, ColumnRef, Columns, SelectItem, TableRef};
 
-/// The project's logical tables, one per data source in project order, and its semantic model.
-#[derive(Debug)]
+/// The project's logical tables, one per data source in project order, its semantic model, and its curated datasets
+/// (spec 118 T5): one table per checked flow, after the sources'.
 pub struct Catalog<'a> {
     sources: Vec<&'a DataSource>,
     model: Option<&'a SemanticModel>,
+    curated: Vec<&'a Curated>,
+    /// The day a flow's `TODAY()` reads, fixed for the call.
+    today: EvalContext,
+}
+
+impl fmt::Debug for Catalog<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Catalog")
+            .field("sources", &self.sources.iter().map(|d| d.name.as_str()).collect::<Vec<_>>())
+            .field("model", &self.model.map(|m| m.name.as_str()))
+            .field("curated", &self.curated.iter().map(|c| c.table.name.as_str()).collect::<Vec<_>>())
+            .finish()
+    }
 }
 
 impl<'a> Catalog<'a> {
@@ -43,7 +58,23 @@ impl<'a> Catalog<'a> {
                 )));
             }
         }
-        Ok(Catalog { sources: sources.iter().collect(), model })
+        Ok(Catalog { sources: sources.iter().collect(), model, curated: Vec::new(), today: EvalContext { today: 0 } })
+    }
+
+    /// The catalog with the project's curated datasets, each named after its flow, which no data source's table may
+    /// share; `today` is what their formulas' `TODAY()` reads.
+    pub fn with_curated(mut self, curated: &'a [Curated], today: EvalContext) -> Result<Catalog<'a>, FieldError> {
+        for c in curated {
+            if let Some(ds) = self.source_of(&c.table.name) {
+                return Err(FieldError::new(format!("The flow {} has the name of {}'s table. Rename the flow.", c.table.name, ds.name)));
+            }
+            if self.curated_of(&c.table.name).is_some() {
+                return Err(FieldError::new(format!("Two flows are named {}.", c.table.name)));
+            }
+            self.curated.push(c);
+        }
+        self.today = today;
+        Ok(self)
     }
 
     /// The data source whose logical table is `table`.
@@ -51,13 +82,37 @@ impl<'a> Catalog<'a> {
         self.sources.iter().copied().find(|ds| ds.table.name.eq_ignore_ascii_case(table))
     }
 
+    /// The curated dataset named `table`.
+    pub fn curated_of(&self, table: &str) -> Option<&'a Curated> {
+        self.curated.iter().copied().find(|c| c.table.name.eq_ignore_ascii_case(table))
+    }
+
+    /// The logical table named `table`: a data source's or a curated dataset's.
+    pub fn table(&self, table: &str) -> Option<&'a LogicalTable> {
+        self.source_of(table).map(|ds| &ds.table).or_else(|| self.curated_of(table).map(|c| &c.table))
+    }
+
+    /// Every table's name: the sources', then the curated datasets'.
+    pub fn table_names(&self) -> Vec<&'a str> {
+        self.sources.iter().map(|d| d.table.name.as_str()).chain(self.curated.iter().map(|c| c.table.name.as_str())).collect()
+    }
+
     /// The sources, in project order.
     pub fn sources(&self) -> impl Iterator<Item = &'a DataSource> + '_ {
         self.sources.iter().copied()
     }
 
+    /// The curated datasets, in the order given.
+    pub fn curated(&self) -> impl Iterator<Item = &'a Curated> + '_ {
+        self.curated.iter().copied()
+    }
+
     pub fn model(&self) -> Option<&'a SemanticModel> {
         self.model
+    }
+
+    pub fn today(&self) -> EvalContext {
+        self.today
     }
 }
 
@@ -262,19 +317,19 @@ pub fn resolve(query: &sql::Query, catalog: &Catalog) -> Result<Vec<QueryField>,
 }
 
 fn enter<'a>(scope: &mut Vec<Scoped<'a>>, t: &TableRef, catalog: &Catalog<'a>) -> Result<(), FieldError> {
-    let ds = catalog.source_of(&t.table).ok_or_else(|| {
-        let known: Vec<&str> = catalog.sources().map(|d| d.table.name.as_str()).collect();
+    let table = catalog.table(&t.table).ok_or_else(|| {
+        let known = catalog.table_names();
         FieldError::new(format!(
             "{} is not a table of this project's data sources ({}). Add the data source, or leave the table out.",
             t.table,
             if known.is_empty() { "none yet".to_string() } else { known.join(", ") }
         ))
     })?;
-    let alias = t.alias.clone().unwrap_or_else(|| ds.table.name.clone());
+    let alias = t.alias.clone().unwrap_or_else(|| table.name.clone());
     if scope.iter().any(|s| s.alias.eq_ignore_ascii_case(&alias)) {
         return Err(FieldError::new(format!("{alias} names two tables. Give each table its own alias.")));
     }
-    scope.push(Scoped { alias, table: &ds.table });
+    scope.push(Scoped { alias, table });
     Ok(())
 }
 
@@ -326,7 +381,15 @@ fn and_list<S: AsRef<str>>(items: &[S], word: &str) -> String {
 fn field(catalog: &Catalog, s: &Scoped, c: &Column, renamed: Option<&str>) -> QueryField {
     let table = s.table.name.as_str();
     let numeric = matches!(c.kind, ColumnType::Integer | ColumnType::Decimal);
-    let (name, label, kind, better) = match catalog.model.and_then(|m| model_field(m, table, &c.name)) {
+    // A curated dataset's field says what it is itself; the model speaks for the sources' tables.
+    let curated = catalog.curated_of(table).and_then(|cu| cu.field(&c.name)).map(|f| {
+        let kind = match f.role {
+            Role::Dimension => FieldKind::Dimension,
+            Role::Measure => FieldKind::Measure(f.agg.unwrap_or(Aggregation::Sum)),
+        };
+        (f.name.clone(), f.label.clone(), kind, f.better)
+    });
+    let (name, label, kind, better) = match curated.or_else(|| catalog.model.and_then(|m| model_field(m, table, &c.name))) {
         Some(found) => found,
         None => (
             c.name.clone(),

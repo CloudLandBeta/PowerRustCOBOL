@@ -219,60 +219,69 @@ pub fn secure(sent: &Sent, checked: &Checked, catalog: &Catalog, identity: &Iden
     let mut notes = Vec::new();
     let mut restricted = Vec::new();
 
-    if let Some(model) = catalog.model() {
-        // Row policies: one predicate each, first in WHERE, in the model's order.
-        let mut added = 0;
-        for p in &model.row_policies {
-            let values = identity.claims.get(&p.claim).filter(|v| !v.is_empty());
-            let Some(values) = values else {
-                return Ok(Outcome::NoRows {
-                    reason: format!("The identity has no {} claim, so the row policy on {}.{} leaves no rows.", p.claim, p.table, p.column),
-                });
-            };
-            if p.all_rows.as_ref().is_some_and(|all| values.contains(all)) {
-                continue;
-            }
-            let alias = match alias_of(&statement, &p.table) {
-                Some(a) => a,
-                None => join_to(&mut statement, model, &p.table).ok_or_else(|| Refused {
-                    message: format!("The row policy on {} cannot be applied: the model joins none of this statement's tables to it.", p.table),
-                })?,
-            };
-            let column = ColumnRef { qualifier: Some(alias), name: p.column.clone() };
-            let mut literals: Vec<Literal> = values.iter().map(|v| Literal::Text(v.clone())).collect();
-            let predicate = if literals.len() == 1 { Predicate::Eq(column.clone(), literals.remove(0)) } else { Predicate::In(column.clone(), literals) };
-            statement.filter.insert(added, predicate);
-            added += 1;
-            notes.push(format!("added: row-level security ({column} from claim {})", p.claim));
+    // Row policies: one predicate each, first in WHERE: the model's, in its order, then each curated dataset's that
+    // the statement reads (spec 118 R27). A statement that reads only curated datasets reads no table of the model,
+    // so the model's are not its: a flow's Output declares its own.
+    let reads_a_source = std::iter::once(&sent.from).chain(sent.joins.iter().map(|j| &j.table)).any(|t| catalog.curated_of(&t.table).is_none());
+    let mut rules: Vec<(&str, &str, &str, Option<&String>, bool)> = Vec::new();
+    if let Some(model) = catalog.model().filter(|_| reads_a_source) {
+        rules.extend(model.row_policies.iter().map(|p| (p.table.as_str(), p.column.as_str(), p.claim.as_str(), p.all_rows.as_ref(), false)));
+    }
+    for c in catalog.curated().filter(|c| alias_of(sent, &c.table.name).is_some()) {
+        rules.extend(c.policies().0.iter().map(|p| (c.table.name.as_str(), p.field.as_str(), p.claim.as_str(), p.all_rows.as_ref(), true)));
+    }
+    let mut added = 0;
+    for (table, column, claim, all_rows, curated) in rules {
+        let values = identity.claims.get(claim).filter(|v| !v.is_empty());
+        let Some(values) = values else {
+            return Ok(Outcome::NoRows { reason: format!("The identity has no {claim} claim, so the row policy on {table}.{column} leaves no rows.") });
+        };
+        if all_rows.is_some_and(|all| values.contains(all)) {
+            continue;
         }
+        let alias = match (alias_of(&statement, table), curated, catalog.model()) {
+            (Some(a), ..) => a,
+            (None, false, Some(model)) => join_to(&mut statement, model, table).ok_or_else(|| Refused {
+                message: format!("The row policy on {table} cannot be applied: the model joins none of this statement's tables to it."),
+            })?,
+            (None, ..) => return refused(format!("The row policy on {table} cannot be applied: the statement does not read it.")),
+        };
+        let column = ColumnRef { qualifier: Some(alias), name: column.to_string() };
+        let mut literals: Vec<Literal> = values.iter().map(|v| Literal::Text(v.clone())).collect();
+        let predicate = if literals.len() == 1 { Predicate::Eq(column.clone(), literals.remove(0)) } else { Predicate::In(column.clone(), literals) };
+        statement.filter.insert(added, predicate);
+        added += 1;
+        notes.push(format!("added: row-level security ({column} from claim {claim})"));
+    }
 
-        // Column policies: what this identity's groups are denied.
-        let mut denied: BTreeMap<&str, ColumnAction> = BTreeMap::new();
-        for c in &model.column_policies {
-            if c.deny_groups.iter().any(|g| identity.groups.contains(g)) {
-                for f in &c.fields {
-                    denied.entry(f.as_str()).or_insert(c.action);
-                }
+    // Column policies: what this identity's groups are denied, by the model or by a curated dataset read.
+    let mut denied: BTreeMap<&str, ColumnAction> = BTreeMap::new();
+    let model_policies = catalog.model().map(|m| m.column_policies.as_slice()).unwrap_or_default();
+    let curated_policies = catalog.curated().filter(|c| alias_of(sent, &c.table.name).is_some()).flat_map(|c| c.policies().1);
+    for c in model_policies.iter().chain(curated_policies) {
+        if c.deny_groups.iter().any(|g| identity.groups.contains(g)) {
+            for f in &c.fields {
+                denied.entry(f.as_str()).or_insert(c.action);
             }
         }
-        if let Some((_, field)) = checked.extra.iter().find(|(_, f)| denied.contains_key(f.as_str())) {
-            return refused(format!("{field} is restricted for this identity, so the statement cannot filter on it."));
+    }
+    if let Some((_, field)) = checked.extra.iter().find(|(_, f)| denied.contains_key(f.as_str())) {
+        return refused(format!("{field} is restricted for this identity, so the statement cannot filter on it."));
+    }
+    let mut masked = Vec::new();
+    for (item, field) in statement.items.iter_mut().zip(&checked.items) {
+        if let Some(action) = denied.get(field.as_str()) {
+            let name = output_name(item).to_string();
+            restricted.push((name.clone(), *action));
+            masked.push(name.clone());
+            *item = SentItem::Null { name };
         }
-        let mut masked = Vec::new();
-        for (item, field) in statement.items.iter_mut().zip(&checked.items) {
-            if let Some(action) = denied.get(field.as_str()) {
-                let name = output_name(item).to_string();
-                restricted.push((name.clone(), *action));
-                masked.push(name.clone());
-                *item = SentItem::Null { name };
-            }
-        }
-        let keep = |fields: &[String], i: usize| !denied.contains_key(fields[i].as_str());
-        statement.group_by = statement.group_by.iter().enumerate().filter(|(i, _)| keep(&checked.group_by, *i)).map(|(_, c)| c.clone()).collect();
-        statement.order_by = statement.order_by.iter().enumerate().filter(|(i, _)| keep(&checked.order_by, *i)).map(|(_, k)| k.clone()).collect();
-        if !masked.is_empty() {
-            notes.push(format!("added: column-level security ({})", masked.join(", ")));
-        }
+    }
+    let keep = |fields: &[String], i: usize| !denied.contains_key(fields[i].as_str());
+    statement.group_by = statement.group_by.iter().enumerate().filter(|(i, _)| keep(&checked.group_by, *i)).map(|(_, c)| c.clone()).collect();
+    statement.order_by = statement.order_by.iter().enumerate().filter(|(i, _)| keep(&checked.order_by, *i)).map(|(_, k)| k.clone()).collect();
+    if !masked.is_empty() {
+        notes.push(format!("added: column-level security ({})", masked.join(", ")));
     }
 
     if max_rows > 0 && statement.limit.is_none_or(|n| n > max_rows) {
@@ -286,6 +295,18 @@ pub fn secure(sent: &Sent, checked: &Checked, catalog: &Catalog, identity: &Iden
 pub fn run(sent: &Sent, frozen: &sql::Query, catalog: &Catalog, chosen: &[(String, Aggregate)], identity: &Identity, max_rows: u64) -> Result<Outcome, Refused> {
     let checked = check(sent, frozen, catalog, chosen)?;
     secure(sent, &checked, catalog, identity, max_rows)
+}
+
+/// Every claim a row policy of the catalog reads: the model's, then the curated datasets'.
+pub fn row_claims(catalog: &Catalog) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let model = catalog.model().map(|m| m.row_policies.iter().map(|p| p.claim.as_str()).collect::<Vec<_>>()).unwrap_or_default();
+    for c in model.into_iter().chain(catalog.curated().flat_map(|c| c.policies().0.iter().map(|p| p.claim.as_str()))) {
+        if !out.iter().any(|o| o == c) {
+            out.push(c.to_string());
+        }
+    }
+    out
 }
 
 /// The alias the statement reads `table` by.
@@ -785,8 +806,8 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
 
     let values = |text: String| -> Vec<String> { text.split(',').map(str::trim).filter(|v| !v.is_empty()).map(String::from).collect() };
     let mut identity = Identity::default();
-    for p in &served.model.row_policies {
-        identity.claims.entry(p.claim.clone()).or_insert_with(|| values(claim(&p.claim)));
+    for c in row_claims(&catalog) {
+        identity.claims.entry(c.clone()).or_insert_with(|| values(claim(&c)));
     }
     let named: Vec<&str> = groups_claims.split([',', ' ']).filter(|n| !n.is_empty()).collect();
     let groups: Vec<String> = if named.is_empty() {

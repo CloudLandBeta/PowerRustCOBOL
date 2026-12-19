@@ -32,7 +32,7 @@ pub use check::{Analysis, CuratedField, FlowContext, Problem, Schema, SchemaColu
 pub use run::{run, NodeTable, ReadSource, RunError};
 
 use crate::formula::Value;
-use crate::model::{json, Aggregation, Better, ColumnPolicy, ColumnType, ModelError, ValueFormat};
+use crate::model::{json, Aggregation, Better, Column, ColumnPolicy, ColumnType, LogicalTable, ModelError, ValueFormat};
 
 /// The `format` this version reads and writes.
 pub const FLOW_FORMAT: u32 = 1;
@@ -391,5 +391,65 @@ impl Flow {
     /// The step with this id.
     pub fn node(&self, id: &str) -> Option<&Node> {
         self.nodes.iter().find(|n| n.id() == id)
+    }
+}
+
+/// A checked flow, ready for the catalog (T5): its Output as a logical table named after the flow, which queries,
+/// datasets and visuals read as they read a data source's table (R2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Curated {
+    pub flow: Flow,
+    pub analysis: Analysis,
+    /// The curated fields as columns: name, type, none hidden.
+    pub table: LogicalTable,
+}
+
+impl Curated {
+    /// The flow, if it has no problem; else its problems (R10: an insight does not read a flow with one).
+    pub fn new(flow: Flow, cx: &FlowContext<'_>) -> Result<Curated, Vec<Problem>> {
+        let analysis = flow.analyze(cx);
+        if !analysis.is_ok() {
+            return Err(analysis.problems);
+        }
+        let columns = analysis.fields.iter().map(|f| Column { name: f.name.clone(), from: None, kind: f.ty, length: None, index: None, hidden: false }).collect();
+        let table = LogicalTable { name: flow.name.clone(), from: None, keys: Vec::new(), columns };
+        Ok(Curated { flow, analysis, table })
+    }
+
+    /// A curated field, by name.
+    pub fn field(&self, name: &str) -> Option<&CuratedField> {
+        self.analysis.fields.iter().find(|f| f.name.eq_ignore_ascii_case(name))
+    }
+
+    /// The Output's row and column policies.
+    pub fn policies(&self) -> (&[FlowRowPolicy], &[ColumnPolicy]) {
+        match self.analysis.output.as_deref().and_then(|id| self.flow.node(id)) {
+            Some(Node::Output { row_policies, column_policies, .. }) => (row_policies, column_policies),
+            _ => (&[], &[]),
+        }
+    }
+
+    /// The Source steps the Output reads, in the order a run asks them, with the columns each reads.
+    pub fn reads(&self) -> Vec<(&str, &str, Vec<String>)> {
+        let Some(out) = self.analysis.output.as_deref() else { return Vec::new() };
+        let mut needed = std::collections::BTreeSet::new();
+        let mut stack = vec![out];
+        while let Some(id) = stack.pop() {
+            if needed.insert(id) {
+                if let Some(n) = self.flow.node(id) {
+                    stack.extend(n.inputs().iter().map(String::as_str));
+                }
+            }
+        }
+        self.analysis
+            .order
+            .iter()
+            .map(|&i| &self.flow.nodes[i])
+            .filter(|n| needed.contains(n.id()))
+            .filter_map(|n| match n {
+                Node::Source { id, source, .. } => Some((id.as_str(), source.as_str(), self.analysis.schema(id)?.iter().map(|c| c.name.clone()).collect())),
+                _ => None,
+            })
+            .collect()
     }
 }
