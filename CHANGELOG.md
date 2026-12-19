@@ -1,6 +1,27 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.217 — 2026-12-19
+
+**New, under the hood: prep flows and their formula language (spec 118, milestone 1).** The groundwork for building an insight's data graphically, with sources, joins, filters, calculations and enrichment instead of a model file. Nothing changes on screen yet; the Studio's Data mode comes in a later version.
+- **Prep flows.** A flow is a file, `insights/flows/<name>.cflow`: a graph of steps that ends in one Output, the curated dataset the visuals will read.
+  - The steps are Source, Join (inner, left, right, full), Union, Filter, Calculate, Aggregate (sum, count, distinct count, average, minimum, maximum, first, last), Fields (rename, retype, remove), Enrich and Output.
+  - The Output says what a model says today for each field: its label, dimension or measure, aggregation, format, which way is better and synonyms. It also carries the row and column policies.
+  - A flow holds names and formulas, never SQL or PartiQL. A file with a member it does not know is refused.
+- **Checks, step by step.** Each problem is listed at its step, in its member, and says what to do. The checks cover ids, inputs, loops and the single Output, unknown sources and columns, join keys of different types, unions that stack different types, formulas, aggregates, field changes, enrichment maps and the Output's fields and policies.
+  - Each step's columns are inferred with their types, so a column that goes away is marked where it was used.
+  - **Sensitivity.** Each field is *none*, *internal*, *personal* or *special*. A column computed from a personal value is personal. A field's sensitivity can be raised, never lowered.
+- **Running a flow.** A flow runs in memory over its sources' rows, for the Output or for any step (the preview grid's job, later). Decimals are exact, and NULL works as in SQL.
+  - The first row whose formula fails, a division by zero for example, stops the run and names the step and the row.
+  - An enrichment provider is asked once for each different key.
+- **Formulas.** A small, typed, spreadsheet-like language: `IF([revenue] = 0, NULL, ([revenue] - [cost]) / [revenue])`.
+  - Columns are written `[name]`, text `"in quotes"`.
+  - Operators: `+ - * /`, `&` to join text, `= <> < <= > >=`, `AND OR NOT`.
+  - 43 functions for logic, text, numbers and dates, among them `FISCALQUARTER`, `DATEADD`, `DATEDIFF` and `DIVIDE`, which answers NULL where `/` would divide by zero.
+  - Every error gives the character where it is and the fix. For example, `SUBSTRING` gets *Did you mean MID?*, and `'North'` gets *Text is written in double quotes*.
+- **Exact decimals shared.** The engine's decimal type moved to its own module and gained multiplication, division, rounding, floor, ceiling and remainder. Each operation refuses an overflow instead of giving a wrong value; the engine's sums and averages are unchanged.
+- **Tests:** a test for every operator, function, NULL rule and error, and a failing flow for every check. A flow that joins and groups the example's ledger and customers gives the same rows the engine gives for the model's query. The player and the Studio are rebuilt.
+
 ## 2.1.216 — 2026-12-19
 
 **New in the Visual Insight Studio: keys to remove, cut, copy, paste and undo a visual.**

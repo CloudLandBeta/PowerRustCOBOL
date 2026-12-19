@@ -1,0 +1,30 @@
+{
+  "format": 1,
+  "name": "sales_prepared",
+  "label": "Sales (prepared)",
+  "nodes": [
+    { "id": "ledger", "kind": "source", "source": "LEDGER-PG" },
+    { "id": "customers", "kind": "source", "source": "CUSTMAST", "columns": ["cust_id", "region", "segment"] },
+    { "id": "tickets", "kind": "source", "source": "TICKETS" },
+    { "id": "with_customers", "kind": "join", "inputs": ["ledger", "customers"], "how": "inner", "on": [["cust_id", "cust_id"]] },
+    { "id": "with_tickets", "kind": "join", "inputs": ["with_customers", "tickets"], "how": "left",
+      "on": [["cust_id", "cust_id"], ["month", "month"]] },
+    { "id": "out", "kind": "output", "inputs": ["with_tickets"],
+      "fields": [
+        { "column": "month", "label": "Month", "role": "dimension", "synonyms": ["period", "monthly"] },
+        { "column": "quarter", "label": "Quarter", "role": "dimension" },
+        { "column": "channel", "label": "Channel", "role": "dimension", "synonyms": ["sales channel"] },
+        { "column": "region", "label": "Region", "role": "dimension", "synonyms": ["area", "territory"] },
+        { "column": "segment", "label": "Segment", "role": "dimension" },
+        { "column": "revenue", "label": "Revenue", "role": "measure", "agg": "sum", "format": "money", "synonyms": ["sales", "turnover"] },
+        { "column": "cost", "label": "Cost", "role": "measure", "agg": "sum", "format": "money", "better": "down" },
+        { "column": "margin", "label": "Margin", "role": "measure", "agg": "sum", "format": "money" },
+        { "column": "orders", "label": "Orders", "role": "measure", "agg": "sum", "format": "int" },
+        { "column": "csat", "label": "CSAT", "role": "measure", "agg": "avg", "format": "dec", "synonyms": ["satisfaction"] }
+      ],
+      "row_policies": [{ "field": "region", "claim": "regions", "all_rows": "*" }],
+      "column_policies": [{ "fields": ["cost", "margin"], "deny_groups": ["analysts-ne"] }]
+    }
+  ],
+  "layout": { "ledger": [40, 60], "customers": [40, 220], "tickets": [40, 380], "with_customers": [260, 140], "with_tickets": [480, 260], "out": [700, 260] }
+}

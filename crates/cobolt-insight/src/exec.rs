@@ -19,6 +19,7 @@
 //! with exact decimal arithmetic, its `ORDER BY` and its `LIMIT`. COBOL drives each step; this is
 //! only the arithmetic of combining.
 
+use crate::decimal::Dec;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};
 
@@ -702,12 +703,12 @@ impl Plan {
                 let mut sum = Dec::ZERO;
                 for v in &present {
                     let d = Dec::parse(v).ok_or_else(|| format!("{} holds “{v}”, which is not a number.", c.name))?;
-                    sum = sum.add(d).ok_or_else(|| format!("The sum of {} is too large.", c.name))?;
+                    sum = sum.checked_add(d).ok_or_else(|| format!("The sum of {} is too large.", c.name))?;
                 }
                 if agg == Aggregate::Sum {
                     Ok(Some(sum.to_string()))
                 } else {
-                    Ok(Some(sum.div(present.len() as i128).ok_or_else(|| format!("The average of {} is too large.", c.name))?.to_string()))
+                    Ok(Some(sum.div_count(present.len() as i128).ok_or_else(|| format!("The average of {} is too large.", c.name))?.to_string()))
                 }
             }
             Aggregate::Count => unreachable!(),
@@ -732,102 +733,10 @@ fn compare(a: Option<&str>, b: Option<&str>, numeric: bool) -> Ordering {
     }
 }
 
-/// An exact decimal: `m × 10^-s`. Money is summed without rounding; an average keeps six more
-/// places than its sum and rounds half away from zero.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Dec {
-    m: i128,
-    s: u32,
-}
-
-const MAX_SCALE: u32 = 18;
-
-impl Dec {
-    const ZERO: Dec = Dec { m: 0, s: 0 };
-
-    /// `12`, `-12.50`, `+0.5`, `0007`, and COBOL's trailing sign `12.50-`; spaces around it.
-    fn parse(text: &str) -> Option<Dec> {
-        let t = text.trim();
-        let (neg, body) = if let Some(r) = t.strip_prefix('-') {
-            (true, r)
-        } else if let Some(r) = t.strip_prefix('+') {
-            (false, r)
-        } else if let Some(r) = t.strip_suffix('-') {
-            (true, r)
-        } else {
-            (false, t.strip_suffix('+').unwrap_or(t))
-        };
-        let (int, frac) = body.split_once('.').unwrap_or((body, ""));
-        if int.is_empty() && frac.is_empty() || !int.bytes().chain(frac.bytes()).all(|b| b.is_ascii_digit()) || frac.len() as u32 > MAX_SCALE {
-            return None;
-        }
-        let mut m: i128 = 0;
-        for b in int.bytes().chain(frac.bytes()) {
-            m = m.checked_mul(10)?.checked_add(i128::from(b - b'0'))?;
-        }
-        Some(Dec { m: if neg { -m } else { m }, s: frac.len() as u32 }.trimmed())
-    }
-
-    fn trimmed(mut self) -> Dec {
-        while self.s > 0 && self.m % 10 == 0 {
-            self.m /= 10;
-            self.s -= 1;
-        }
-        self
-    }
-
-    fn scaled(self, s: u32) -> Option<i128> {
-        self.m.checked_mul(10i128.checked_pow(s - self.s)?)
-    }
-
-    fn add(self, o: Dec) -> Option<Dec> {
-        let s = self.s.max(o.s);
-        Some(Dec { m: self.scaled(s)?.checked_add(o.scaled(s)?)?, s }.trimmed())
-    }
-
-    fn div(self, n: i128) -> Option<Dec> {
-        let s = (self.s + 6).min(MAX_SCALE);
-        let num = self.scaled(s)?.checked_mul(10)?;
-        let q = num / n;
-        let rounded = if q >= 0 { (q + 5) / 10 } else { (q - 5) / 10 };
-        Some(Dec { m: rounded, s }.trimmed())
-    }
-}
-
-impl Ord for Dec {
-    fn cmp(&self, o: &Dec) -> Ordering {
-        let s = self.s.max(o.s);
-        match (self.scaled(s), o.scaled(s)) {
-            (Some(a), Some(b)) => a.cmp(&b),
-            // Beyond i128 at this scale: compare as floating point, which orders them correctly.
-            _ => (self.m as f64 / 10f64.powi(self.s as i32)).total_cmp(&(o.m as f64 / 10f64.powi(o.s as i32))),
-        }
-    }
-}
-
-impl PartialOrd for Dec {
-    fn partial_cmp(&self, o: &Dec) -> Option<Ordering> {
-        Some(self.cmp(o))
-    }
-}
-
-impl std::fmt::Display for Dec {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let digits = self.m.unsigned_abs().to_string();
-        let sign = if self.m < 0 { "-" } else { "" };
-        if self.s == 0 {
-            return write!(f, "{sign}{digits}");
-        }
-        let s = self.s as usize;
-        let padded = format!("{digits:0>width$}", width = s + 1);
-        let (int, frac) = padded.split_at(padded.len() - s);
-        write!(f, "{sign}{int}.{frac}")
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{plan, Dec, Rows};
+    use super::{plan, Rows};
+    use crate::decimal::Dec;
     use crate::fields::Catalog;
     use crate::model::DataSource;
     use crate::sql::{parse_sent, Dialect};
@@ -944,10 +853,10 @@ mod tests {
         for bad in ["", "-", ".", "1.2.3", "12a", "1e5", "N/A"] {
             assert!(Dec::parse(bad).is_none(), "{bad}");
         }
-        assert_eq!(d("0.1").add(d("0.2")).unwrap().to_string(), "0.3", "no binary rounding");
-        assert_eq!(d("10").div(3).unwrap().to_string(), "3.333333");
-        assert_eq!(d("-10").div(3).unwrap().to_string(), "-3.333333");
-        assert_eq!(d("2").div(3).unwrap().to_string(), "0.666667", "half away from zero");
+        assert_eq!(d("0.1").checked_add(d("0.2")).unwrap().to_string(), "0.3", "no binary rounding");
+        assert_eq!(d("10").div_count(3).unwrap().to_string(), "3.333333");
+        assert_eq!(d("-10").div_count(3).unwrap().to_string(), "-3.333333");
+        assert_eq!(d("2").div_count(3).unwrap().to_string(), "0.666667", "half away from zero");
         assert!(d("9.5") < d("10") && d("-1") < d("0.01"));
     }
 }

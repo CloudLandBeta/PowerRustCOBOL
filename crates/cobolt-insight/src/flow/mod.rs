@@ -1,0 +1,395 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+//
+// Licensed under the Apache License, Version 2.0.
+// See the LICENSE file in the project root for full license information.
+
+//! **Prep flows** (spec 118 §4.1, R1–R5; plan §3.1; T3, T4): a curated dataset built as a graph of steps — sources,
+//! joins, unions, filters, calculations, aggregations, field changes and enrichment — ending in one Output, whose
+//! fields are what a model's dimensions and measures are today.
+//!
+//! A flow is a JSON file, `insights/flows/<name>.cflow`. It holds names and formulas, never SQL or PartiQL (R5; the
+//! operator's rule of 2026-12-11): a Source names one of the project's data sources, and every condition and
+//! calculation is a [`formula`](crate::formula). The same code checks a flow in the Studio, as the developer edits it,
+//! and in the Backend, before it runs one.
+//!
+//! - [`Flow::from_json`] reads a file and refuses what is not a flow; [`Flow::to_json`] writes it back canonically.
+//! - [`Flow::analyze`] checks it against the project's data sources and enrichment providers and infers each step's
+//!   columns, their types and their sensitivity (R4, R10, R25); every problem is listed at its step.
+//! - [`run`] computes a step's rows (the Output's, or any step's for the preview grid) from the sources' rows.
+
+mod check;
+mod run;
+
+#[cfg(test)]
+mod tests;
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+pub use check::{Analysis, CuratedField, FlowContext, Problem, Schema, SchemaColumn};
+pub use run::{run, NodeTable, ReadSource, RunError};
+
+use crate::formula::Value;
+use crate::model::{json, Aggregation, Better, ColumnPolicy, ColumnType, ModelError, ValueFormat};
+
+/// The `format` this version reads and writes.
+pub const FLOW_FORMAT: u32 = 1;
+
+/// A prep flow: a `.cflow` file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Flow {
+    pub format: u32,
+    /// The curated dataset's logical table name, the file's stem: lower case, a letter first.
+    pub name: String,
+    /// What the Studio and the IDE's tree call it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Refresh::is_live")]
+    pub refresh: Refresh,
+    pub nodes: Vec<Node>,
+    /// Where each step sits on the Studio's canvas, by id; never read by the engine.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub layout: BTreeMap<String, (i32, i32)>,
+}
+
+/// When a flow's rows are computed (R14).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Refresh {
+    pub mode: RefreshMode,
+    /// A materialized flow's schedule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub every_minutes: Option<u32>,
+}
+
+impl Refresh {
+    pub fn is_live(&self) -> bool {
+        *self == Refresh::default()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RefreshMode {
+    /// On every query, from the sources (the default, plan P3).
+    #[default]
+    Live,
+    /// On a schedule, into an extract the queries read.
+    Materialized,
+}
+
+/// One step of a flow.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+pub enum Node {
+    /// One data source's table: the columns listed, or all of them.
+    Source {
+        id: String,
+        /// The data source's name (`LEDGER`), as its `.cdsrc` names it.
+        source: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        columns: Option<Vec<String>>,
+    },
+    /// Two inputs, on pairs of equal columns (left's, right's).
+    Join { id: String, inputs: Vec<String>, how: JoinHow, on: Vec<(String, String)> },
+    /// Two or more inputs, their columns matched by name.
+    Union { id: String, inputs: Vec<String> },
+    /// The rows for which a condition is TRUE.
+    Filter { id: String, inputs: Vec<String>, formula: String },
+    /// Columns added or replaced, each a formula, in order: a column may read the ones before it.
+    Calculate { id: String, inputs: Vec<String>, columns: Vec<Calculated> },
+    /// One row per group, with the values computed over it.
+    Aggregate {
+        id: String,
+        inputs: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        group: Vec<String>,
+        values: Vec<AggValue>,
+    },
+    /// Columns renamed, retyped or removed; the others pass unchanged.
+    Fields { id: String, inputs: Vec<String>, columns: Vec<FieldChange> },
+    /// Columns added by an enrichment provider (§4.5).
+    Enrich {
+        id: String,
+        inputs: Vec<String>,
+        /// The provider's name (`geo.country`).
+        provider: String,
+        /// Each value the provider reads, from a column: provider input → column.
+        map: BTreeMap<String, String>,
+        /// Each column added, from a provider output: new column → provider output.
+        add: BTreeMap<String, String>,
+        /// Why the data is sent, for providers that send it out of the project (R22).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        purpose: Option<String>,
+    },
+    /// The curated dataset: its fields and its security.
+    Output {
+        id: String,
+        inputs: Vec<String>,
+        fields: Vec<OutputField>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        row_policies: Vec<FlowRowPolicy>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        column_policies: Vec<ColumnPolicy>,
+    },
+}
+
+impl Node {
+    pub fn id(&self) -> &str {
+        match self {
+            Node::Source { id, .. }
+            | Node::Join { id, .. }
+            | Node::Union { id, .. }
+            | Node::Filter { id, .. }
+            | Node::Calculate { id, .. }
+            | Node::Aggregate { id, .. }
+            | Node::Fields { id, .. }
+            | Node::Enrich { id, .. }
+            | Node::Output { id, .. } => id,
+        }
+    }
+
+    /// The steps it reads, in order.
+    pub fn inputs(&self) -> &[String] {
+        match self {
+            Node::Source { .. } => &[],
+            Node::Join { inputs, .. }
+            | Node::Union { inputs, .. }
+            | Node::Filter { inputs, .. }
+            | Node::Calculate { inputs, .. }
+            | Node::Aggregate { inputs, .. }
+            | Node::Fields { inputs, .. }
+            | Node::Enrich { inputs, .. }
+            | Node::Output { inputs, .. } => inputs,
+        }
+    }
+
+    /// Its `kind`, as the file writes it.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Node::Source { .. } => "source",
+            Node::Join { .. } => "join",
+            Node::Union { .. } => "union",
+            Node::Filter { .. } => "filter",
+            Node::Calculate { .. } => "calculate",
+            Node::Aggregate { .. } => "aggregate",
+            Node::Fields { .. } => "fields",
+            Node::Enrich { .. } => "enrich",
+            Node::Output { .. } => "output",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum JoinHow {
+    /// The rows that match.
+    Inner,
+    /// Every left row; the right's columns NULL where none matches.
+    Left,
+    /// Every right row; the left's columns NULL where none matches.
+    Right,
+    /// Every row of both.
+    Full,
+}
+
+/// A Calculate step's column.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Calculated {
+    pub name: String,
+    pub formula: String,
+    /// The column's type, when the formula's is not the one wanted (`integer` for a whole number) or cannot be
+    /// known (`NULL` alone).
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    pub ty: Option<ColumnType>,
+}
+
+/// An Aggregate step's value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AggValue {
+    pub name: String,
+    pub op: AggOp,
+    /// The column it reads; none for `count`, which then counts rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AggOp {
+    Sum,
+    /// Rows, or the column's values that are not NULL.
+    Count,
+    /// The column's different values, NULL left out.
+    CountDistinct,
+    Avg,
+    Min,
+    Max,
+    /// The first value that is not NULL, in the input's order.
+    First,
+    /// The last value that is not NULL, in the input's order.
+    Last,
+}
+
+impl AggOp {
+    pub fn word(self) -> &'static str {
+        match self {
+            AggOp::Sum => "sum",
+            AggOp::Count => "count",
+            AggOp::CountDistinct => "count_distinct",
+            AggOp::Avg => "avg",
+            AggOp::Min => "min",
+            AggOp::Max => "max",
+            AggOp::First => "first",
+            AggOp::Last => "last",
+        }
+    }
+}
+
+/// A Fields step's change to one column.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FieldChange {
+    pub column: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rename: Option<String>,
+    /// Text reads as any type (NULL where it does not); any type writes as text; a decimal becomes a whole number
+    /// rounded half away from zero.
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    pub ty: Option<ColumnType>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub remove: bool,
+}
+
+/// A curated field: what a model's dimension or measure says, read from a column of the Output's input.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutputField {
+    pub column: String,
+    /// The field's name, when it is not the column's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub label: String,
+    pub role: Role,
+    /// How a visual adds a measure up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agg: Option<Aggregation>,
+    /// How a measure is shown; from its type unless set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<ValueFormat>,
+    #[serde(default, skip_serializing_if = "Better::is_up")]
+    pub better: Better,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub synonyms: Vec<String>,
+    /// Raised above what the flow infers; never lowered below it (R25).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sensitivity: Option<Sensitivity>,
+}
+
+impl OutputField {
+    /// The field's name.
+    pub fn field_name(&self) -> &str {
+        self.name.as_deref().unwrap_or(&self.column)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    Dimension,
+    Measure,
+}
+
+/// `field IN claim("claim")` on every query of the curated dataset (spec 117 §10).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FlowRowPolicy {
+    /// A dimension of the Output.
+    pub field: String,
+    pub claim: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub all_rows: Option<String>,
+}
+
+/// How much care a value needs (R25), lowest first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Sensitivity {
+    /// No care beyond the insight's own security.
+    #[default]
+    #[serde(rename = "none")]
+    Unrestricted,
+    /// The organisation's, not the public's.
+    Internal,
+    /// About a person who can be identified: hidden until the developer names who may see it (R26).
+    Personal,
+    /// The special categories of personal data (health, beliefs, biometrics…): also needs a purpose.
+    Special,
+}
+
+impl Sensitivity {
+    /// As the file writes it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Sensitivity::Unrestricted => "none",
+            Sensitivity::Internal => "internal",
+            Sensitivity::Personal => "personal",
+            Sensitivity::Special => "special",
+        }
+    }
+}
+
+/// An enrichment provider (§4.5): what it reads, what it adds, and the lookup. Tier 1 providers are reference data in
+/// the project; tiers 2 and 3 (M5) reach a service.
+pub trait Provider {
+    fn name(&self) -> &str;
+    /// The values it reads, by name and type.
+    fn inputs(&self) -> Vec<(String, ColumnType)>;
+    /// The columns it can add.
+    fn outputs(&self) -> Vec<ProviderColumn>;
+    /// One row's outputs, in the order of [`Provider::outputs`], NULL for what it does not know.
+    fn lookup(&self, inputs: &[Value]) -> Result<Vec<Value>, String>;
+}
+
+/// A column a provider can add.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderColumn {
+    pub name: String,
+    pub ty: ColumnType,
+    pub sensitivity: Sensitivity,
+}
+
+impl Flow {
+    /// Reads a `.cflow`: its format first, then its structure, refusing a member it does not know. The checks that
+    /// need the project (sources, providers) are [`Flow::analyze`]'s.
+    pub fn from_json(text: &str) -> Result<Flow, ModelError> {
+        if let Ok(serde_json::Value::Object(m)) = serde_json::from_str::<serde_json::Value>(text) {
+            match m.get("format").and_then(|v| v.as_u64()) {
+                Some(f) if f == u64::from(FLOW_FORMAT) => {}
+                Some(f) => {
+                    return Err(ModelError::at(
+                        "format",
+                        format!("format {f} is not one this version reads (it reads format {FLOW_FORMAT}); open it with a newer PowerRustCOBOL"),
+                    ))
+                }
+                None => return Err(ModelError::at("format", format!("missing; a flow file starts with \"format\": {FLOW_FORMAT}"))),
+            }
+        }
+        json::read(text)
+    }
+
+    /// The flow in canonical JSON.
+    pub fn to_json(&self) -> String {
+        json::write(self)
+    }
+
+    /// The step with this id.
+    pub fn node(&self, id: &str) -> Option<&Node> {
+        self.nodes.iter().find(|n| n.id() == id)
+    }
+}
