@@ -1,6 +1,27 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.221 — 2026-12-19
+
+**New, under the hood: the Studio's server can make, change and preview prep flows (spec 118, T14).** This is the groundwork for the Studio's Data mode, the graphical editor where you add sources, joins, filters and calculations. The Studio's page doesn't use these routes yet; the canvas comes next.
+- **The routes,** behind the Studio's session cookie like the rest:
+  - `GET /api/flows`: the project's flows, each with how many problems it has.
+  - `GET /api/flow?name=`: one flow, what the engine infers for each step (its columns, the curated fields, the problems), and the data sources the palette offers.
+  - `GET /api/flow/preview?name=&node=`: a step's rows.
+  - `POST /api/flow/create`, `/patch`, `/undo` and `/redo`. Only the Studio's own page may send these, as JSON.
+- **Making a flow.**
+  - New flow writes a blank `insights/flows/<name>.cflow` and lists it in the manifest. The name can't be one a data source's table already has.
+  - A change is a JSON Patch, applied whole or not at all. The IDE writes the result in its canonical form.
+  - A patch that breaks the file or renames the flow is refused, and nothing is written.
+  - Undo and redo work as they do for an insight's draft. A change made outside the Studio ends the history and is kept.
+- **Preview.**
+  - A step's rows are the flow run up to that step over each source's first 1,000 rows, read by the IDE with the credentials it keeps. At most 200 rows are answered.
+  - The page gets values only, never a query or a file path.
+  - The data-source readers now take a row limit. The data-source preview still shows 20 rows.
+- **Tests:**
+  - A flow made step by step on a copy of the example: a filter on East above 2,500 previewed from its CSV, a calculation checked row by row, and undo and redo. A change made elsewhere is kept.
+  - The same through the Studio's server: the cookie, writes refused from another page, names that aren't names refused, and a reloaded page keeping its undo count.
+
 ## 2.1.220 — 2026-12-19
 
 **Faster, under the hood: a visual's filters on a curated dataset reach the data program (spec 118, T7).** The flow then reads only the rows it needs.

@@ -133,6 +133,27 @@ impl History {
     pub fn forget(&mut self, id: &str) {
         self.stacks.remove(id);
     }
+    /// Records a change of another file the Studio edits (a flow, T14), under its own key.
+    pub(crate) fn record(&mut self, key: &str, before: String, after: String) {
+        self.push(key, Step { before, after });
+    }
+
+    /// The text the last change (`back`) or the last change undone expects the file to hold, and the text it writes.
+    pub(crate) fn next_step(&self, key: &str, back: bool) -> Option<(String, String)> {
+        let s = self.stacks.get(key)?;
+        let step = if back { s.undo.last() } else { s.redo.last() }?;
+        Some(if back { (step.after.clone(), step.before.clone()) } else { (step.before.clone(), step.after.clone()) })
+    }
+
+    /// Moves the last change from undo to redo (`back`), or back.
+    pub(crate) fn stepped(&mut self, key: &str, back: bool) {
+        if let Some(s) = self.stacks.get_mut(key) {
+            let (from, to) = if back { (&mut s.undo, &mut s.redo) } else { (&mut s.redo, &mut s.undo) };
+            if let Some(step) = from.pop() {
+                to.push(step);
+            }
+        }
+    }
 }
 
 fn draft_path(root: &ProjectRoot, id: &str) -> Result<PathBuf, InsightError> {

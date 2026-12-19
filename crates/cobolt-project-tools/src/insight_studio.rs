@@ -31,6 +31,9 @@
 //! - `POST /api/call` `{"id", "frame"}`: a visual's data, through the IDE's development backend (T35);
 //! - `GET /api/catalog?id=<id>`: the model it reads and the project's data sources, for the Data pane and the
 //!   query diagnostics, which the Studio runs itself (T34);
+//! - the Data mode's flows (spec 118 T14, [`crate::insight_flow`]): `GET /api/flows`, `GET /api/flow?name=<flow>`,
+//!   `GET /api/flow/preview?name=<flow>&node=<step>`, and `POST /api/flow/create`, `/api/flow/patch`,
+//!   `/api/flow/undo`, `/api/flow/redo`;
 //! - `POST /api/patch` `{"id", "patch"}`, `POST /api/undo` and `POST /api/redo` `{"id"}`: the draft
 //!   changed ([`crate::insight_draft`]), written through the IDE's host so it refuses a file with unsaved
 //!   changes and reloads what was written. A write must come from the Studio's own page: the cookie, an
@@ -459,12 +462,43 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
         let answer = with_root(shared, |_, root| draft::catalog(root, id).map_err(ApiError::from));
         return api(&mut stream, answer, head_only);
     }
+    // The Data mode (spec 118 T14): the project's flows, one flow with what the engine infers, a step's rows.
+    if req.path == "/api/flows" {
+        let answer = with_root(shared, |_, root| crate::insight_flow::list(root).map_err(ApiError::from));
+        return api(&mut stream, answer, head_only);
+    }
+    if req.path == "/api/flow" || req.path == "/api/flow/preview" {
+        let Some(name) = query_value(&req.query, "name").filter(|n| cobolt_insight::model::is_logical_name(n)) else {
+            return api(&mut stream, Err(ApiError::Bad("name: a flow's name".into())), head_only);
+        };
+        let answer = if req.path == "/api/flow" {
+            with_root(shared, |_, root| {
+                let mut v = crate::insight_flow::open(root, name)?;
+                let (undo, redo) = shared.history.lock().unwrap().counts(&format!("flow:{name}"));
+                v["undo"] = json!(undo);
+                v["redo"] = json!(redo);
+                Ok(v)
+            })
+        } else {
+            match query_value(&req.query, "node").filter(|n| clean_id(n).is_some()) {
+                Some(node) => with_root(shared, |host, root| crate::insight_flow::preview(&*host, root, name, node).map_err(ApiError::from)),
+                None => Err(ApiError::Bad("node: a step's id".into())),
+            }
+        };
+        return api(&mut stream, answer, head_only);
+    }
     if write {
         // Only the Studio's own page writes: a request of another origin, or not JSON, is refused.
         if !origin_is_ours(req.origin.as_deref(), shared.port) || !req.json {
             return respond(&mut stream, 403, "Forbidden", "text/plain; charset=utf-8", &[], b"a write comes from the Studio's page, as JSON", false);
         }
-        let answer = if req.path == "/api/call" { call_route(shared, &req.body) } else { write_route(shared, &req.path, &req.body) };
+        let answer = if req.path == "/api/call" {
+            call_route(shared, &req.body)
+        } else if req.path.starts_with("/api/flow/") {
+            flow_route(shared, &req.path, &req.body)
+        } else {
+            write_route(shared, &req.path, &req.body)
+        };
         return api(&mut stream, answer, false);
     }
     if req.path.starts_with("/api/") {
@@ -505,7 +539,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
 /// The routes that change the draft.
 /// The routes that change the draft, and the canvas's data call (T35): each is a POST of the
 /// Studio's own page, as JSON.
-const WRITES: &[&str] = &["/api/patch", "/api/undo", "/api/redo", "/api/call"];
+const WRITES: &[&str] = &["/api/patch", "/api/undo", "/api/redo", "/api/call", "/api/flow/create", "/api/flow/patch", "/api/flow/undo", "/api/flow/redo"];
 
 /// Why an API request did not do what it asked.
 enum ApiError {
@@ -570,6 +604,23 @@ fn write_route(shared: &Shared, path: &str, body: &[u8]) -> Result<Value, ApiErr
             _ => draft::redo(host, root, &id, &actor, &mut history),
         };
         Ok(for_studio(changed?.to_json()))
+    })
+}
+
+/// `POST /api/flow/create` `{"name", "label"}`, `/api/flow/patch` `{"name", "patch"}`, `/api/flow/undo` and
+/// `/api/flow/redo` `{"name"}`: a flow made or changed (spec 118 T14), written through the IDE's host.
+fn flow_route(shared: &Shared, path: &str, body: &[u8]) -> Result<Value, ApiError> {
+    let v: Value = serde_json::from_slice(body).map_err(|e| ApiError::Bad(format!("the body is not JSON: {e}")))?;
+    let name = v["name"].as_str().filter(|n| cobolt_insight::model::is_logical_name(n)).ok_or_else(|| ApiError::Bad("\"name\": a flow's name".into()))?.to_string();
+    with_root(shared, |host, root| {
+        let mut history = shared.history.lock().unwrap();
+        let answer = match path {
+            "/api/flow/create" => crate::insight_flow::create(host, root, &name, v["label"].as_str().unwrap_or_default()),
+            "/api/flow/patch" => crate::insight_flow::apply_patch(host, root, &name, &v["patch"], &mut history),
+            "/api/flow/undo" => crate::insight_flow::undo(host, root, &name, &mut history),
+            _ => crate::insight_flow::redo(host, root, &name, &mut history),
+        };
+        Ok(answer?)
     })
 }
 

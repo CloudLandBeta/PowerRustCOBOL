@@ -526,19 +526,24 @@ fn found_of(c: &Column) -> Found {
 
 /// The source's first rows (at most [`src::PREVIEW_ROWS`]), by its logical column names.
 pub(crate) fn preview<H: ProjectHost + ?Sized>(host: &H, root: &ProjectRoot, ds: &DataSource) -> Result<Preview, String> {
+    rows(host, root, ds, src::PREVIEW_ROWS)
+}
+
+/// The source's first `limit` rows, by its logical column names: what a flow's preview reads (spec 118 T14).
+pub(crate) fn rows<H: ProjectHost + ?Sized>(host: &H, root: &ProjectRoot, ds: &DataSource, limit: usize) -> Result<Preview, String> {
     let columns: Vec<Found> = ds.table.columns.iter().map(found_of).collect();
     match ds.kind {
         SourceKind::Sql => {
             let connection = ds.connection.as_deref().ok_or("the source names no SQL connection")?;
             let target = src::sql_target(root, connection, &sql_env(host))?;
-            src::sql_preview(&target, ds.table.from.as_deref().unwrap_or(&ds.table.name), &columns)
+            src::sql_rows(&target, ds.table.from.as_deref().unwrap_or(&ds.table.name), &columns, limit)
         }
-        SourceKind::Indexed => src::indexed_preview(root.dir(), ds.cidx.as_deref().ok_or("the source names no .cidx")?, &columns),
+        SourceKind::Indexed => src::indexed_rows(root.dir(), ds.cidx.as_deref().ok_or("the source names no .cidx")?, &columns, limit),
         SourceKind::Csv => {
             let path = ds.path.as_deref().ok_or("the source names no file")?;
             let delimiter = ds.delimiter.as_deref().and_then(|d| d.chars().next()).unwrap_or(',');
             let header = ds.header.unwrap_or(true);
-            let (found, all) = src::csv_columns(root.dir(), path, delimiter, header)?;
+            let (found, all) = src::csv_rows(root.dir(), path, delimiter, header, limit)?;
             // The source's columns, by their header (or, with none, by the name the file's position gives).
             let mut at = Vec::new();
             for c in &ds.table.columns {

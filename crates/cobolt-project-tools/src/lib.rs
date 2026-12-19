@@ -46,6 +46,7 @@ pub mod insight;
 pub mod insight_source;
 pub mod insight_deploy;
 pub mod insight_draft;
+pub mod insight_flow;
 pub mod insight_model;
 pub mod insight_render;
 /// Spec 117 — what each visual runs, for an agent (`insight_describe`), never for the browser.

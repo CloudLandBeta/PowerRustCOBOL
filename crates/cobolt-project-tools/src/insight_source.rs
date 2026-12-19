@@ -248,12 +248,17 @@ pub fn sql_keys(target: &Target, table: &str) -> Result<Vec<String>, String> {
 
 /// The first rows of `table`'s columns `columns` (physical names from [`sql_columns`]).
 pub fn sql_preview(target: &Target, table: &str, columns: &[Found]) -> Result<Preview, String> {
+    sql_rows(target, table, columns, PREVIEW_ROWS)
+}
+
+/// The first `limit` rows of `table`'s columns `columns`; a NULL is an empty value.
+pub fn sql_rows(target: &Target, table: &str, columns: &[Found], limit: usize) -> Result<Preview, String> {
     if !sql_tables(target)?.iter().any(|t| t == table) {
         return Err(format!("the database has no table or view named {table}"));
     }
     let kind = kind_of(target);
     let list = columns.iter().map(|c| quoted(kind, &c.from)).collect::<Vec<_>>().join(", ");
-    let sql = format!("SELECT {} FROM {} LIMIT {PREVIEW_ROWS}", if list.is_empty() { "*".to_string() } else { list }, quoted(kind, table));
+    let sql = format!("SELECT {} FROM {} LIMIT {limit}", if list.is_empty() { "*".to_string() } else { list }, quoted(kind, table));
     let mut db = cobolt_runtime::esql::backend::open_target(target).map_err(|e| e.message.clone())?;
     let rows = db.query(&sql, &[]).map_err(|e| e.message.clone())?;
     Ok(Preview {
@@ -322,11 +327,16 @@ fn single_leaves<'a>(f: &'a cobolt_indexed::IndexedField, out: &mut Vec<&'a cobo
 
 /// The first records of the `.cidx`'s file, read with `OPEN INPUT`.
 pub fn indexed_preview(project_dir: &Path, cidx: &str, columns: &[Found]) -> Result<Preview, String> {
+    indexed_rows(project_dir, cidx, columns, PREVIEW_ROWS)
+}
+
+/// The first `limit` records of the `.cidx`'s file.
+pub fn indexed_rows(project_dir: &Path, cidx: &str, columns: &[Found], limit: usize) -> Result<Preview, String> {
     let def = load_cidx(project_dir, cidx)?;
     let root = def.record_root().ok_or_else(|| format!("{cidx} describes no record"))?;
     let leaves = root.all_leaves();
     let data = cobolt_indexed::resolve_path(project_dir, &def.assign_path);
-    let records = cobolt_runtime::indexed_ide::read_first(&def, &data, PREVIEW_ROWS)?;
+    let records = cobolt_runtime::indexed_ide::read_first(&def, &data, limit)?;
     let cells = |rec: &[u8]| -> Vec<String> {
         columns
             .iter()
@@ -399,10 +409,15 @@ pub fn infer_type<'a>(values: impl Iterator<Item = &'a str> + Clone) -> ColumnTy
 /// without one, the columns are `column_1`, `column_2`, … read by position. The types are
 /// inferred from the first 200 rows.
 pub fn csv_columns(project_dir: &Path, path: &str, delimiter: char, header: bool) -> Result<(Vec<Found>, Preview), String> {
+    csv_rows(project_dir, path, delimiter, header, PREVIEW_ROWS)
+}
+
+/// As [`csv_columns`], with the first `limit` rows (the types are still inferred from the first 200).
+pub fn csv_rows(project_dir: &Path, path: &str, delimiter: char, header: bool, limit: usize) -> Result<(Vec<Found>, Preview), String> {
     let text = std::fs::read_to_string(project_dir.join(path)).map_err(|e| format!("{path}: {e}"))?;
     let mut lines = text.lines().filter(|l| !l.trim().is_empty());
     let heads: Option<Vec<String>> = if header { Some(csv_values(lines.next().ok_or_else(|| format!("{path} is empty"))?, delimiter)) } else { None };
-    let rows: Vec<Vec<String>> = lines.take(200).map(|l| csv_values(l, delimiter)).collect();
+    let rows: Vec<Vec<String>> = lines.take(limit.max(200)).map(|l| csv_values(l, delimiter)).collect();
     let width = heads.as_ref().map_or_else(|| rows.iter().map(Vec::len).max().unwrap_or(0), Vec::len);
     if width == 0 {
         return Err(format!("{path} has no columns"));
@@ -411,14 +426,14 @@ pub fn csv_columns(project_dir: &Path, path: &str, delimiter: char, header: bool
         .map(|i| {
             let from = heads.as_ref().and_then(|h| h.get(i)).cloned().unwrap_or_default();
             let name = if from.is_empty() { format!("column_{}", i + 1) } else { logical_name(&from, "") };
-            let kind = infer_type(rows.iter().map(move |r| r.get(i).map_or("", String::as_str)));
+            let kind = infer_type(rows.iter().take(200).map(move |r| r.get(i).map_or("", String::as_str)));
             Found { name, from, kind, length: None, index: None }
         })
         .collect();
     unique(&mut found);
     let preview = Preview {
         columns: found.iter().map(|c| c.name.clone()).collect(),
-        rows: rows.iter().take(PREVIEW_ROWS).map(|r| (0..width).map(|i| r.get(i).cloned().unwrap_or_default()).collect()).collect(),
+        rows: rows.iter().take(limit).map(|r| (0..width).map(|i| r.get(i).cloned().unwrap_or_default()).collect()).collect(),
     };
     Ok((found, preview))
 }

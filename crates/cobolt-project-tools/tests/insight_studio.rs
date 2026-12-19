@@ -418,3 +418,77 @@ fn the_studio_changes_the_draft_through_its_api() {
     cobolt_insight::version::make_writable(&tmp);
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+/// Spec 118 T14 over the Studio's API: a flow made, changed, undone and previewed; a write only from the Studio's page.
+#[test]
+fn the_studio_makes_and_previews_a_flow_through_its_api() {
+    let tmp = std::env::temp_dir().join(format!("studio-flow-api-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    studio_files(&tmp.join("studio"));
+    fn copy(src: &Path, dst: &Path) {
+        std::fs::create_dir_all(dst).unwrap();
+        for e in std::fs::read_dir(src).unwrap().flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            if ["dist", "bin", "debug", "temp", "Knowledge Base", "versions", "state.toml"].contains(&n.as_str()) {
+                continue;
+            }
+            if e.path().is_dir() {
+                copy(&e.path(), &dst.join(&n));
+            } else {
+                std::fs::copy(e.path(), dst.join(&n)).unwrap();
+            }
+        }
+    }
+    let proj = tmp.join("PowerInsights");
+    copy(&example(), &proj);
+    let project = StudioProject { dir: proj.clone(), name: "PowerInsights".into(), lang: "en".into(), insights: vec![] };
+    let server = start(&tmp.join("studio"), project, StudioTexts { not_launched: "Start it from the IDE.".into(), no_data: "No backend.".into() }, headless(&proj)).unwrap();
+    let p = server.port();
+    let url = server.launch_url(None).unwrap();
+    let launch = get(p, url.strip_prefix(&format!("http://127.0.0.1:{p}")).unwrap(), None);
+    let cookie = header(&launch, "Set-Cookie").unwrap().split(';').next().unwrap().to_owned();
+    let ours = format!("http://127.0.0.1:{p}");
+    let json = "application/json";
+    let body = |a: &Answer| -> serde_json::Value { serde_json::from_str(&a.body).unwrap_or_else(|e| panic!("{e}: {}", a.body)) };
+
+    assert_eq!(body(&get(p, "/api/flows", Some(&cookie)))["flows"], serde_json::json!([]));
+    assert_eq!(get(p, "/api/flows", None).status, 403, "behind the cookie");
+    let create = r#"{"name":"east_targets","label":"East targets"}"#;
+    assert_eq!(post(p, "/api/flow/create", &cookie, Some("http://evil.example"), json, create).status, 403, "only the Studio's page writes");
+    assert!(!proj.join("insights/flows/east_targets.cflow").exists());
+    let made = post(p, "/api/flow/create", &cookie, Some(&ours), json, create);
+    assert_eq!(made.status, 200, "{}", made.body);
+    assert_eq!(post(p, "/api/flow/create", &cookie, Some(&ours), json, r#"{"name":"../x"}"#).status, 400, "a name, never a path");
+
+    let nodes = serde_json::json!([
+        {"op": "add", "path": "/nodes/-", "value": {"id": "t", "kind": "source", "source": "TARGETS"}},
+        {"op": "add", "path": "/nodes/-", "value": {"id": "east", "kind": "filter", "inputs": ["t"], "formula": "[region] = \"East\""}},
+        {"op": "add", "path": "/nodes/-", "value": {"id": "out", "kind": "output", "inputs": ["east"], "fields": [
+            {"column": "month", "label": "Month", "role": "dimension"}, {"column": "target", "label": "Target", "role": "measure", "agg": "sum"}]}},
+    ]);
+    let changed = post(p, "/api/flow/patch", &cookie, Some(&ours), json, &serde_json::json!({"name": "east_targets", "patch": nodes}).to_string());
+    assert_eq!(changed.status, 200, "{}", changed.body);
+    let v = body(&changed);
+    assert!(v["analysis"]["problems"].as_array().unwrap().is_empty(), "{v}");
+    assert_eq!((v["undo"].as_u64(), v["changed"].as_bool()), (Some(1), Some(true)));
+    let bad = post(p, "/api/flow/patch", &cookie, Some(&ours), json, r#"{"name":"east_targets","patch":[{"op":"replace","path":"/format","value":9}]}"#);
+    assert_eq!(bad.status, 422, "{}", bad.body);
+
+    let reopened = body(&get(p, "/api/flow?name=east_targets", Some(&cookie)));
+    assert_eq!((reopened["undo"].as_u64(), reopened["redo"].as_u64()), (Some(1), Some(0)), "a reloaded page keeps its undo");
+    let preview = get(p, "/api/flow/preview?name=east_targets&node=east", Some(&cookie));
+    assert_eq!(preview.status, 200, "{}", preview.body);
+    let rows = body(&preview)["rows"].as_array().unwrap().clone();
+    assert!(!rows.is_empty() && rows.iter().all(|r| r[0] == "East"), "{rows:?}");
+    assert!(!preview.body.contains("SELECT") && !preview.body.contains("targets-2026.csv"), "values only: {}", preview.body);
+    assert_eq!(get(p, "/api/flow/preview?name=east_targets&node=..%2Fx", Some(&cookie)).status, 400);
+
+    let u = post(p, "/api/flow/undo", &cookie, Some(&ours), json, r#"{"name":"east_targets"}"#);
+    assert_eq!(u.status, 200, "{}", u.body);
+    assert_eq!(body(&u)["flow"]["nodes"], serde_json::json!([]));
+    assert_eq!(post(p, "/api/flow/redo", &cookie, Some(&ours), json, r#"{"name":"east_targets"}"#).status, 200);
+    let listed = body(&get(p, "/api/flows", Some(&cookie)));
+    assert_eq!(listed["flows"][0]["problems"], 0, "{listed}");
+    drop(server);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
