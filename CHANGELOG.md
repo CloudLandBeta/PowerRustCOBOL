@@ -1,6 +1,57 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.222 — 2026-12-19
+
+**New: the Studio's Data mode, a graphical editor for prep flows (spec 118, T15).** A third mode, **Data**, sits beside Design and Preview. You build the curated data your visuals read by adding steps to a canvas and connecting them.
+- **The left side.**
+  - The project's flows, each with how many problems it has.
+  - New flow: type a name and press Enter.
+  - Add a data source from the list.
+  - The palette: Join, Union, Filter, Calculate, Aggregate, Fields and Output. Each one is added after the selected step.
+- **The canvas.**
+  - Each step is a box that shows:
+    - its kind and name;
+    - a line about what it does (a source's name, a join's keys, a filter's formula);
+    - its column count;
+    - a red mark when it has a problem, which its tooltip explains.
+  - Drag a step to move it. The place is saved in the flow.
+  - Drag from a step's right dot onto another step to connect them.
+  - Click a connection to select it. Delete removes the selected step or connection.
+  - Undo and redo work here too, with the buttons or Cmd/Ctrl+Z and Shift+Cmd/Ctrl+Z.
+  - A new step is placed beside the one it follows and scrolled into view.
+  - A flow without saved places is laid out by depth, left to right.
+- **What gets proposed for you.**
+  - A source step is named after its table.
+  - When a Join gets its second input, it proposes keys: the columns the two sides share by name and type, with ones ending in `id`, `key` or `code` preferred.
+  - An Output proposes its curated fields from what it reads:
+    - numbers become measures, added up;
+    - everything else becomes a dimension, with a readable label;
+    - hidden columns, such as keys, are left out.
+  - Connections that make no sense are refused, with the reason: a loop, a step reading itself, or a source reading another step.
+- **The right side.**
+  - The selected step's problems and columns, with their types and sensitivity.
+  - For an Output, its curated fields.
+  - Its rows: the flow run up to that step over the first 1,000 rows of each source.
+- **How it works.**
+  - The page only sends the changes.
+  - The Studio's Rust (`studio/src/flows.rs`) draws the canvas and makes each change as a JSON Patch.
+  - The IDE checks and writes the change, and answers with what the engine infers.
+  - The texts are in the IDE's six languages.
+- **Not yet:**
+  - The settings of each step: a filter's formula, a calculation, a join's keys and kind, an aggregate's groups, the fields' names and types (T16).
+  - Enrich steps (M3).
+  - The Flows group in the IDE's project tree (T18).
+- **Tests.**
+  - The canvas draws every step and connection with its problems, in the language asked for.
+  - A flow is built one gesture at a time, and every patch is checked by the engine itself:
+    - two sources and a join with its proposed key;
+    - a filter, and an Output with its proposed fields;
+    - the refused connections;
+    - a move, a cut connection, and a deleted step with every link to it.
+  - Layout by depth, and the preview grid.
+  - Checked by hand in a browser on a copy of the example: creating a flow, adding sources, connecting, moving, deleting, and undoing.
+
 ## 2.1.221 — 2026-12-19
 
 **New, under the hood: the Studio's server can make, change and preview prep flows (spec 118, T14).** This is the groundwork for the Studio's Data mode, the graphical editor where you add sources, joins, filters and calculations. The Studio's page doesn't use these routes yet; the canvas comes next.

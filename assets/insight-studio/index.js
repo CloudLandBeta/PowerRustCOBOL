@@ -7,7 +7,8 @@
 // The canvas is the player's own insight part (T21–T24), served under part/: it lays the page out, builds
 // each visual's call and draws the answer, exactly as a published insight does. Its calls go through the
 // Studio's server (api/call) to the IDE's development backend.
-import init, { shell, lang, queries_pane, dataset_tab, dataset_change, dataset_patch, new_dataset, visuals_pane, drop_visual, copy_visual, remove_visual, paste_visual, canvas_doc, format_pane, format_change } from './studio.js';
+import init, { shell, lang, queries_pane, dataset_tab, dataset_change, dataset_patch, new_dataset, visuals_pane, drop_visual, copy_visual, remove_visual, paste_visual, canvas_doc, format_pane, format_change,
+  flow_stage, flow_preview, flow_add, flow_connect, flow_move, flow_remove, flow_unlink } from './studio.js';
 
 const ready = init();
 // The rails (T47): declared before `state`, whose panes are read from the page's storage.
@@ -25,6 +26,8 @@ const state = {
   // document and page the part's session belongs to, and a brush being dragged.
   answers: new Map(), chips: [], openedDoc: '', openedPage: '', holder: null, brushing: null, suppressClick: false,
   panes: loadPanes(),
+  // The Data mode (spec 118 T15): the project's flows, the flow open, its selected step or connection, a gesture.
+  data: false, flows: null, flow: null, fsel: '', fedge: '', fgesture: null, fpreview: 0, freveal: '',
 };
 const app = () => document.getElementById('app');
 let part = null; // the insight part's module, once loaded
@@ -464,8 +467,8 @@ function paint() {
   paintTabs();
   const u = app().querySelector('[data-action="undo"]');
   const r = app().querySelector('[data-action="redo"]');
-  if (u) u.disabled = state.undo === 0;
-  if (r) r.disabled = state.redo === 0;
+  if (u) u.disabled = (state.data ? (state.flow?.undo || 0) : state.undo) === 0;
+  if (r) r.disabled = (state.data ? (state.flow?.redo || 0) : state.redo) === 0;
 }
 
 // The Dataset tab (T52): the shown query's dataset, or the draft of it being changed, and the first rows of one of its
@@ -581,9 +584,13 @@ function paintTabs() {
   for (const p of app().querySelectorAll('.left .pane')) p.hidden = p.dataset.pane !== state.left;
   for (const p of app().querySelectorAll('.inspector .pane')) p.hidden = p.dataset.pane !== state.inspector;
   app().classList.toggle('is-preview', state.preview);
+  app().classList.toggle('is-data', state.data);
+  const fhost = app().querySelector('.fhost');
+  if (fhost) fhost.hidden = !state.data;
   paintPanes();
+  const mode = state.data ? 'data' : state.preview ? 'preview' : 'design';
   for (const b of app().querySelectorAll('[data-mode]')) {
-    const me = (b.dataset.mode === 'preview') === state.preview;
+    const me = b.dataset.mode === mode;
     b.classList.toggle('on', me);
     b.setAttribute('aria-pressed', String(me));
   }
@@ -661,9 +668,11 @@ document.addEventListener('click', (ev) => {
     paint();
   } else if (t.dataset.mode) {
     state.preview = t.dataset.mode === 'preview';
-    if (state.preview) select('');
+    state.data = t.dataset.mode === 'data';
+    if (state.preview || state.data) select('');
     paintTabs();
-    drawCanvas(); // the canvas is wider without the rails
+    if (state.data) openData();
+    else { paint(); drawCanvas(); } // the canvas is wider without the rails
   } else if (t.dataset.toggle) {
     const p = state.panes[t.dataset.toggle];
     p.shown = !p.shown;
@@ -691,6 +700,8 @@ document.addEventListener('click', (ev) => {
   } else if (t.dataset.action === 'discard') {
     state.draft = null;
     paintDrawer();
+  } else if ((t.dataset.action === 'undo' || t.dataset.action === 'redo') && state.data) {
+    flowStep(t.dataset.action);
   } else if (t.dataset.action === 'undo' || t.dataset.action === 'redo') {
     act('api/' + t.dataset.action, { id: state.id });
   } else if (t.dataset.tool === 'state') {
@@ -927,3 +938,247 @@ window.addEventListener('hashchange', draw);
 window.addEventListener('focus', () => { if (state.unanswered) drawCanvas(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && state.unanswered) drawCanvas(); });
 draw();
+
+// ── the Data mode (spec 118 T15): a prep flow as a graph of steps ─────────────────────────────────────────
+// The markup and every change are made by the Studio's Rust (flows.rs); this page only sends them to the IDE
+// (api/flow/…), which checks and writes the flow and answers it with what the engine infers.
+
+const fhost = () => app().querySelector('.fhost');
+const flowArg = (extra) => JSON.stringify(Object.assign({ lang: state.lang, flow: state.flow }, extra || {}));
+
+function paintData() {
+  const host = fhost();
+  if (!host || !state.data) return;
+  const keep = host.querySelector('.fstage')?.scrollLeft || 0;
+  const keepTop = host.querySelector('.fstage')?.scrollTop || 0;
+  host.innerHTML = flow_stage(JSON.stringify({ lang: state.lang, flows: state.flows || { flows: [] }, flow: state.flow, selected: state.fsel, edge: state.fedge }));
+  const stage = host.querySelector('.fstage');
+  if (stage) { stage.scrollLeft = keep; stage.scrollTop = keepTop; }
+  paintTabs();
+  const u = app().querySelector('[data-action="undo"]');
+  const r = app().querySelector('[data-action="redo"]');
+  if (u) u.disabled = !state.flow || !state.flow.undo;
+  if (r) r.disabled = !state.flow || !state.flow.redo;
+  if (state.freveal) reveal(state.freveal);
+  state.freveal = '';
+  if (state.fsel) previewStep(state.fsel);
+}
+
+// A step just added may be past the canvas's visible part: scroll it in.
+function reveal(id) {
+  const stage = fhost()?.querySelector('.fstage');
+  const node = stage?.querySelector(`.fnode[data-node="${CSS.escape(id)}"]`);
+  if (!stage || !node) return;
+  const s = stage.getBoundingClientRect();
+  const n = node.getBoundingClientRect();
+  const pad = 24;
+  if (n.right > s.right - pad) stage.scrollLeft += n.right - s.right + pad;
+  else if (n.left < s.left + pad) stage.scrollLeft -= s.left + pad - n.left;
+  if (n.bottom > s.bottom - pad) stage.scrollTop += n.bottom - s.bottom + pad;
+  else if (n.top < s.top + pad) stage.scrollTop -= s.top + pad - n.top;
+}
+
+async function previewStep(node) {
+  const n = ++state.fpreview;
+  const box = () => fhost()?.querySelector(`.fpreview[data-preview-of="${CSS.escape(node)}"]`);
+  try {
+    const p = await call(`api/flow/preview?name=${encodeURIComponent(state.flow.name)}&node=${encodeURIComponent(node)}`);
+    if (n === state.fpreview && box()) box().innerHTML = flow_preview(JSON.stringify({ lang: state.lang, preview: p }));
+  } catch (e) {
+    if (n === state.fpreview && box()) { const b = box(); b.textContent = ''; const m = document.createElement('p'); m.className = 'fnone bad'; m.textContent = e.message; b.append(m); }
+  }
+}
+
+async function openData() {
+  try {
+    state.flows = await call('api/flows');
+    const names = state.flows.flows.map((f) => f.name);
+    if (!state.flow || !names.includes(state.flow.name)) {
+      state.flow = names.length ? await call('api/flow?name=' + encodeURIComponent(names[0])) : null;
+      state.fsel = ''; state.fedge = '';
+    }
+    paintData();
+  } catch (e) {
+    status(e.message, true);
+  }
+}
+
+async function openFlow(name) {
+  try {
+    state.flow = await call('api/flow?name=' + encodeURIComponent(name));
+    state.fsel = ''; state.fedge = '';
+    paintData();
+  } catch (e) {
+    status(e.message, true);
+  }
+}
+
+// After a change: the flow as the IDE wrote it, and the list's problem counts.
+async function flowChanged(answer) {
+  state.flow = answer;
+  const ids = (answer.flow.nodes || []).map((n) => n.id);
+  if (state.fsel && !ids.includes(state.fsel)) state.fsel = '';
+  state.fedge = '';
+  try { state.flows = await call('api/flows'); } catch (e) { /* the list stays as it was */ }
+  paintData();
+  status('', false);
+}
+
+// `made` makes the change (flows.rs); `before`, given what it made, readies the page for the answer.
+async function flowPatch(made, before) {
+  let answer;
+  try { answer = JSON.parse(made()); } catch (e) { status(String((e && e.message) || e), true); return null; }
+  if (!answer.patch || answer.patch.length === 0) return answer;
+  if (before) before(answer);
+  try {
+    await flowChanged(await call('api/flow/patch', { name: state.flow.name, patch: answer.patch }));
+    return answer;
+  } catch (e) {
+    // Refused: the flow is as it was, and a step selected for it may not be there.
+    if (!(state.flow.flow.nodes || []).some((n) => n.id === state.fsel)) state.fsel = '';
+    state.freveal = '';
+    paintData();
+    status(e.message, true);
+    return null;
+  }
+}
+
+async function flowStep(which) {
+  if (!state.flow) return;
+  try { await flowChanged(await call('api/flow/' + which, { name: state.flow.name })); } catch (e) { status(e.message, true); }
+}
+
+async function newFlow(name) {
+  if (!name) return;
+  try {
+    state.flow = await call('api/flow/create', { name, label: '' });
+    state.fsel = ''; state.fedge = '';
+    state.flows = await call('api/flows');
+    paintData();
+  } catch (e) {
+    status(e.message, true);
+  }
+}
+
+async function addStep(kind, source) {
+  await flowPatch(() => flow_add(flowArg({ kind, source: source || '', after: state.fsel })), (made) => {
+    state.fsel = made.id; state.freveal = made.id;
+  });
+}
+
+function removeSelected() {
+  if (state.fedge) return flowPatch(() => flow_unlink(flowArg({ edge: state.fedge })));
+  if (state.fsel) {
+    const id = state.fsel;
+    return flowPatch(() => flow_remove(flowArg({ id })));
+  }
+  return null;
+}
+
+// A point of the pointer in the canvas's own coordinates.
+function svgPoint(svg, ev) {
+  const m = svg.getScreenCTM();
+  if (!m) return { x: ev.clientX, y: ev.clientY };
+  const p = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(m.inverse());
+  return { x: p.x, y: p.y };
+}
+
+document.addEventListener('click', (ev) => {
+  if (!state.data || !fhost()?.contains(ev.target)) return;
+  ev.stopImmediatePropagation();
+  const t = ev.target.closest('button');
+  if (t?.dataset.flow) return openFlow(t.dataset.flow);
+  if (t?.dataset.flowact === 'remove') return removeSelected();
+  if (t?.dataset.step) return addStep(t.dataset.step);
+}, true);
+
+document.addEventListener('submit', (ev) => {
+  const f = ev.target.closest && ev.target.closest('form[data-flowact="new"]');
+  if (!f) return;
+  ev.preventDefault();
+  newFlow(f.elements.name.value.trim());
+});
+
+document.addEventListener('change', (ev) => {
+  if (!state.data || !ev.target.matches('select[data-flowsource]') || !ev.target.value) return;
+  ev.stopImmediatePropagation();
+  addStep('source', ev.target.value);
+}, true);
+
+document.addEventListener('pointerdown', (ev) => {
+  if (!state.data || ev.button !== 0) return;
+  const svg = ev.target.closest && ev.target.closest('svg.fcanvas');
+  if (!svg) return;
+  const p = svgPoint(svg, ev);
+  const out = ev.target.closest('[data-out]');
+  const node = ev.target.closest('.fnode');
+  const edge = ev.target.closest('[data-edge]');
+  if (out) {
+    state.fgesture = { kind: 'connect', from: out.dataset.out, svg, x0: p.x, y0: p.y };
+  } else if (node) {
+    const m = /translate\(([-\d.]+)[ ,]+([-\d.]+)\)/.exec(node.getAttribute('transform') || '');
+    state.fgesture = { kind: 'move', id: node.dataset.node, node, svg, x0: p.x, y0: p.y, nx: m ? +m[1] : 0, ny: m ? +m[2] : 0, moved: false };
+  } else if (edge) {
+    state.fsel = ''; state.fedge = edge.dataset.edge; paintData(); return;
+  } else {
+    if (state.fsel || state.fedge) { state.fsel = ''; state.fedge = ''; paintData(); }
+    return;
+  }
+  ev.preventDefault();
+  try { svg.setPointerCapture(ev.pointerId); } catch (e) { /* a pointer the page did not see go down */ }
+}, true);
+
+document.addEventListener('pointermove', (ev) => {
+  const g = state.fgesture;
+  if (!g) return;
+  const p = svgPoint(g.svg, ev);
+  if (g.kind === 'move') {
+    const dx = p.x - g.x0, dy = p.y - g.y0;
+    if (!g.moved && Math.hypot(dx, dy) < 4) return;
+    g.moved = true;
+    g.node.setAttribute('transform', `translate(${Math.max(0, g.nx + dx)} ${Math.max(0, g.ny + dy)})`);
+  } else {
+    const path = g.svg.querySelector('.fdrag');
+    const bend = Math.max(40, Math.abs(p.x - g.x0) / 2);
+    path?.setAttribute('d', `M${g.x0} ${g.y0} C${g.x0 + bend} ${g.y0} ${p.x - bend} ${p.y} ${p.x} ${p.y}`);
+  }
+});
+
+async function endFlowGesture(ev) {
+  const g = state.fgesture;
+  if (!g) return;
+  state.fgesture = null;
+  if (g.kind === 'move') {
+    if (!g.moved) { state.fsel = g.id; state.fedge = ''; paintData(); return; }
+    const p = svgPoint(g.svg, ev);
+    state.fsel = g.id;
+    const r = await flowPatch(() => flow_move(flowArg({ id: g.id, x: g.nx + p.x - g.x0, y: g.ny + p.y - g.y0 })));
+    if (r && r.patch && r.patch.length === 0) paintData();
+    return;
+  }
+  g.svg.querySelector('.fdrag')?.setAttribute('d', '');
+  const under = document.elementFromPoint(ev.clientX, ev.clientY);
+  const to = under && under.closest && under.closest('.fnode');
+  if (!to || to.dataset.node === g.from) return;
+  state.fsel = to.dataset.node;
+  await flowPatch(() => flow_connect(flowArg({ from: g.from, to: to.dataset.node })));
+}
+document.addEventListener('pointerup', endFlowGesture);
+document.addEventListener('pointercancel', () => { state.fgesture = null; paintData(); });
+
+document.addEventListener('keydown', (ev) => {
+  if (!state.data) return;
+  const typing = ev.target.closest && ev.target.closest('input, textarea, select, [contenteditable="true"]');
+  if (typing) return;
+  const mod = ev.metaKey || ev.ctrlKey;
+  if (!mod && (ev.key === 'Delete' || ev.key === 'Backspace') && (state.fsel || state.fedge)) {
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    removeSelected();
+  } else if (mod && ev.key.toLowerCase() === 'z') {
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    flowStep(ev.shiftKey ? 'redo' : 'undo');
+  } else if (ev.key === 'Escape' && (state.fsel || state.fedge)) {
+    state.fsel = ''; state.fedge = ''; paintData();
+  }
+}, true);
+

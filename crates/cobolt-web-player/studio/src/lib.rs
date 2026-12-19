@@ -26,6 +26,8 @@ use wasm_bindgen::prelude::*;
 pub mod canvas;
 pub mod dataset;
 pub mod doc;
+pub mod flow_texts;
+pub mod flows;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod fingerprint;
 pub mod format;
@@ -304,10 +306,11 @@ pub fn markup(s: &Session) -> String {
         out.push_str(&format!("<span class=\"st st-readonly\">{}{}</span>", icons::icon("lock"), esc(t.read_only)));
     }
     out.push_str(&format!(
-        "<div class=\"seg modes\" role=\"group\" aria-label=\"{}\"><button type=\"button\" class=\"on\" data-mode=\"design\" aria-pressed=\"true\">{}</button><button type=\"button\" data-mode=\"preview\" aria-pressed=\"false\">{}</button></div>",
+        "<div class=\"seg modes\" role=\"group\" aria-label=\"{}\"><button type=\"button\" class=\"on\" data-mode=\"design\" aria-pressed=\"true\">{}</button><button type=\"button\" data-mode=\"preview\" aria-pressed=\"false\">{}</button><button type=\"button\" data-mode=\"data\" aria-pressed=\"false\">{}</button></div>",
         esc(t.design),
         esc(t.design),
-        esc(t.preview)
+        esc(t.preview),
+        esc(flow_texts::FlowTexts::of(t.code).mode)
     ));
     out.push_str(&format!("<div class=\"seg ffs\" role=\"group\" aria-label=\"{}\">", esc(t.form_factor)));
     for (id, name) in [("desktop", t.ff_desktop), ("tablet", t.ff_tablet), ("phone", t.ff_phone)] {
@@ -420,7 +423,56 @@ pub fn markup(s: &Session) -> String {
     ));
     out.push_str("</section>");
     out.push_str("</div>");
+    // The Data mode's stage (spec 118 T15), drawn by the page with [`flow_stage`] while the mode is on.
+    out.push_str("<div class=\"fhost\" hidden></div>");
     out
+}
+
+/// The JSON argument of the Data mode's functions.
+fn flow_arg(arg: &str) -> Result<Value, String> {
+    serde_json::from_str(arg).map_err(|e| format!("the argument is not JSON: {e}"))
+}
+
+/// The Data mode's stage for `{"lang", "flows", "flow", "selected", "edge"}` ([`flows::stage`]).
+#[wasm_bindgen]
+pub fn flow_stage(arg: &str) -> Result<String, String> {
+    Ok(flows::stage(&flow_arg(arg)?))
+}
+
+/// A step's rows for `{"lang", "preview"}` ([`flows::preview_grid`]).
+#[wasm_bindgen]
+pub fn flow_preview(arg: &str) -> Result<String, String> {
+    Ok(flows::preview_grid(&flow_arg(arg)?))
+}
+
+/// A step added: `{"flow", "kind", "source"?, "after"?}` answers `{"id", "patch"}` ([`flows::add`]).
+#[wasm_bindgen]
+pub fn flow_add(arg: &str) -> Result<String, String> {
+    flows::add(&flow_arg(arg)?).map(|v| v.to_string())
+}
+
+/// A connection made: `{"lang", "flow", "from", "to"}` answers `{"patch"}` ([`flows::connect`]).
+#[wasm_bindgen]
+pub fn flow_connect(arg: &str) -> Result<String, String> {
+    flows::connect(&flow_arg(arg)?).map(|v| v.to_string())
+}
+
+/// A step moved: `{"flow", "id", "x", "y"}` answers `{"patch"}` ([`flows::move_to`]).
+#[wasm_bindgen]
+pub fn flow_move(arg: &str) -> Result<String, String> {
+    flows::move_to(&flow_arg(arg)?).map(|v| v.to_string())
+}
+
+/// A step deleted: `{"flow", "id"}` answers `{"patch"}` ([`flows::remove`]).
+#[wasm_bindgen]
+pub fn flow_remove(arg: &str) -> Result<String, String> {
+    flows::remove(&flow_arg(arg)?).map(|v| v.to_string())
+}
+
+/// A connection deleted: `{"flow", "edge"}` answers `{"patch"}` ([`flows::unlink`]).
+#[wasm_bindgen]
+pub fn flow_unlink(arg: &str) -> Result<String, String> {
+    flows::unlink(&flow_arg(arg)?).map(|v| v.to_string())
 }
 
 /// The splitter on a rail's right edge (T47): dragged, or moved with the arrow keys, it sets the rail's width.
