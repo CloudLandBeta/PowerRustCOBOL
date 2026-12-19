@@ -1214,6 +1214,9 @@ fn cmd_package(args: &[String]) {
         datasources: Vec<String>,
         #[serde(default)]
         models: Vec<String>,
+        /// The prep flows (spec 118 R1).
+        #[serde(default)]
+        flows: Vec<String>,
     }
     #[derive(Deserialize)]
     struct CoboltProject {
@@ -1318,6 +1321,7 @@ fn cmd_package(args: &[String]) {
         .chain(proj.files.insights.iter())
         .chain(proj.files.datasources.iter())
         .chain(proj.files.models.iter())
+        .chain(proj.files.flows.iter())
         .map(|s| s.as_str())
         .collect();
 

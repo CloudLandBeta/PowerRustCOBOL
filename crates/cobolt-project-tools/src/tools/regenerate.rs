@@ -58,7 +58,7 @@ pub fn run<H: ProjectHost>(host: &mut H, root: &ProjectRoot, path: Option<&str>)
         match ext(abs).as_str() {
             e if cobolt_compiler::project_kind::is_form_extension(e) => written.push(write_form(host, root, &view.generated, abs)?),
             "cidx" => written.extend(write_indexed(host, root, &view.generated, abs)?),
-            "cdsrc" | "cins" | "csem" => insights = true,
+            "cdsrc" | "cins" | "csem" | "cflow" => insights = true,
             _ => {
                 return Err(format!(
                     "'{}' is not a form (.cfrm, .wcfrm or .mcfrm), an indexed definition (.cidx), a data source (.cdsrc), an insight (.cins) or a semantic model (.csem)",

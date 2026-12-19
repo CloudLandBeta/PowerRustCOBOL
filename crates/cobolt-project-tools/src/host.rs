@@ -58,11 +58,13 @@ pub enum FileList {
     Insights,
     Datasources,
     Models,
+    /// Prep flows (`.cflow`, spec 118 R1): curated datasets built as graphs.
+    Flows,
 }
 
 impl FileList {
     /// Every list, in the order `list_files` reports them.
-    pub const ALL: [FileList; 10] = [
+    pub const ALL: [FileList; 11] = [
         FileList::Forms,
         FileList::Indexed,
         FileList::Sources,
@@ -73,6 +75,7 @@ impl FileList {
         FileList::Insights,
         FileList::Datasources,
         FileList::Models,
+        FileList::Flows,
     ];
 
     /// The manifest key.
@@ -88,6 +91,7 @@ impl FileList {
             FileList::Insights => "insights",
             FileList::Datasources => "datasources",
             FileList::Models => "models",
+            FileList::Flows => "flows",
         }
     }
 
@@ -128,6 +132,7 @@ impl FileList {
             "cins" => FileList::Insights,
             "cdsrc" => FileList::Datasources,
             "csem" => FileList::Models,
+            "cflow" => FileList::Flows,
             "md" | "markdown" | "txt" | "rst" | "adoc" | "pdf" | "html" | "htm" => {
                 FileList::Documentation
             }

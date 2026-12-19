@@ -729,6 +729,7 @@ pub fn handle_record(
         FileList::Insights => project.add_to_insight_list(rel, InsightList::Insights),
         FileList::Datasources => project.add_to_insight_list(rel, InsightList::Datasources),
         FileList::Models => project.add_to_insight_list(rel, InsightList::Models),
+        FileList::Flows => project.add_to_insight_list(rel, InsightList::Flows),
     }
     save(project)
 }

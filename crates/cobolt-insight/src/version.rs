@@ -17,6 +17,7 @@
 //!   insight.cins          the frozen definition
 //!   model.csem            the frozen model
 //!   datasources/*.cdsrc   the frozen sources (no credentials)
+//!   flows/*.cflow         the frozen prep flows (spec 118 R15)
 //!   backend/              the frozen INSIGHT-SERVICE and DS-* programs
 //!   bundle/               the web bundle (§5.1), with its own manifest.json
 //!   SHA256SUMS            every other file's hash

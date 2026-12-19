@@ -573,11 +573,23 @@ fn sources_in(dir: &std::path::Path) -> Result<Vec<crate::model::DataSource>, Re
         .collect()
 }
 
-/// What a version (or the draft) serves: its definition, its model and its sources.
+/// The prep flows of a folder, every `*.cflow` in name order (spec 118 R1); none when there is no such folder.
+pub fn flows_in(dir: &std::path::Path) -> Result<Vec<crate::flow::Flow>, Refused> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Ok(Vec::new()) };
+    let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "cflow")).collect();
+    paths.sort();
+    paths
+        .iter()
+        .map(|p| crate::flow::Flow::from_json(&read(p)?).map_err(|e| Refused { message: format!("{}: {e}", p.display()) }))
+        .collect()
+}
+
+/// What a version (or the draft) serves: its definition, its model, its sources and its flows.
 struct Served {
     insight: crate::model::Insight,
     model: SemanticModel,
     sources: Vec<crate::model::DataSource>,
+    flows: Vec<crate::flow::Flow>,
 }
 
 /// Loads `insights/<id>/` under the project folder `root`: the draft, with the project's model
@@ -597,13 +609,15 @@ fn load(root: &std::path::Path, id: &str, version: &str) -> Result<Served, Refus
         }
         let model = parse_model(&root.join(rel))?;
         let sources = sources_in(&insights.join("datasources"))?;
-        return Ok(Served { insight, model, sources });
+        let flows = flows_in(&insights.join("flows"))?;
+        return Ok(Served { insight, model, sources, flows });
     }
     let dir = verified_version(root, id, version_number(version)?)?;
     let insight = parse_insight(&dir.join("insight.cins"))?;
     let model = parse_model(&dir.join("model.csem"))?;
     let sources = sources_in(&dir.join("datasources"))?;
-    Ok(Served { insight, model, sources })
+    let flows = flows_in(&dir.join("flows"))?;
+    Ok(Served { insight, model, sources, flows })
 }
 
 /// The folder of version `number` of `id` under `root`'s `insights/`, once it is known to be served: the deployment
@@ -801,7 +815,21 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
     let visual = page.visuals.iter().find(|v| v.id == q.visual).ok_or_else(|| visual_unknown(format!("Page “{}” has no visual “{}”.", q.page, q.visual)))?;
     let query = served.insight.queries.iter().find(|x| x.id == visual.query).ok_or_else(|| visual_unknown(format!("{} names no query “{}”.", q.insight, visual.query)))?;
     let frozen = query.parsed().map_err(|e| (refusal::DAMAGED, Refused { message: format!("The version's query {} does not parse: {e}", query.id) }))?;
-    let catalog = Catalog::new(&served.sources, Some(&served.model)).map_err(|e| (refusal::DAMAGED, Refused { message: e.message }))?;
+    // The flows: a version's were checked when it was published, so one that does not check now is damage. A draft's
+    // flow with a problem is left out (the Studio shows the problem), and a query that reads it is refused by name.
+    let is_draft = q.version.eq_ignore_ascii_case("draft");
+    let (curated, broken) = crate::flow::Curated::all(served.flows, &served.sources);
+    for (name, problems) in &broken {
+        let reads_it = std::iter::once(&frozen.from).chain(frozen.joins.iter().map(|j| &j.table)).any(|t| t.table.eq_ignore_ascii_case(name));
+        if !is_draft || reads_it {
+            let why = problems.first().map(|p| p.to_string()).unwrap_or_default();
+            let code = if is_draft { refusal::STATEMENT } else { refusal::DAMAGED };
+            return Err((code, Refused { message: format!("The flow {name} does not check: {why}") }));
+        }
+    }
+    let catalog = Catalog::new(&served.sources, Some(&served.model))
+        .and_then(|c| c.with_curated(&curated, crate::formula::EvalContext::now()))
+        .map_err(|e| (refusal::DAMAGED, Refused { message: e.message }))?;
     let (sent, reach_notes) = statement_for(&served.insight, page, visual, &frozen, &catalog, &q.filters)?;
 
     let values = |text: String| -> Vec<String> { text.split(',').map(str::trim).filter(|v| !v.is_empty()).map(String::from).collect() };

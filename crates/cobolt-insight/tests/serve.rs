@@ -400,3 +400,80 @@ fn serve_the_backend_vouches_for_a_versions_manifest() {
     assert_eq!(a.status, STATUS_RUN, "{}", a.message);
     assert!(run.unwrap().plan().is_some_and(|plan| !plan.requests.is_empty()));
 }
+
+/// Spec 118 T8: a project whose insight reads a curated dataset. The donut's query reads the sales flow, which the
+/// draft finds under `insights/flows/` and version 1 in its own frozen `flows/`.
+fn project_with_flow(name: &str) -> Project {
+    let root = std::env::temp_dir().join(format!("cobolt-insight-serve-flow-{name}-{}", std::process::id()));
+    if root.exists() {
+        make_writable(&root);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+    let mut doc: serde_json::Value = serde_json::from_str(SAMPLE).unwrap();
+    let (_, donut, ..) = ids();
+    let query = doc["pages"][0]["visuals"].as_array().unwrap().iter().find(|v| v["id"] == donut.as_str()).unwrap()["query"].clone();
+    for q in doc["queries"].as_array_mut().unwrap() {
+        if q["id"] == query {
+            q["text"] = "SELECT s.month, s.channel, s.region, s.revenue FROM sales_prepared AS s".into();
+        }
+    }
+    let insight = serde_json::to_string_pretty(&doc).unwrap();
+    let ins = root.join("insights");
+    for d in [ins.join(ID), ins.join("models"), ins.join("datasources"), ins.join("flows")] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    std::fs::write(ins.join(ID).join("insight.cins"), &insight).unwrap();
+    std::fs::write(ins.join("models/sales.csem"), MODEL).unwrap();
+    std::fs::write(ins.join("flows/sales_prepared.cflow"), FLOW).unwrap();
+    let mut files = vec![
+        ("insight.cins".to_string(), insight.into_bytes()),
+        ("model.csem".to_string(), MODEL.as_bytes().to_vec()),
+        ("flows/sales_prepared.cflow".to_string(), FLOW.as_bytes().to_vec()),
+        ("bundle/manifest.json".to_string(), BUNDLE_MANIFEST.as_bytes().to_vec()),
+    ];
+    for (n, t) in SOURCES {
+        std::fs::write(ins.join("datasources").join(n), t).unwrap();
+        files.push((format!("datasources/{n}"), t.as_bytes().to_vec()));
+    }
+    let info = VersionInfo {
+        format: 1,
+        insight: ID.into(),
+        number: 1,
+        label: "v1".into(),
+        notes: String::new(),
+        author: "ana".into(),
+        time: "2026-12-19T12:00:00Z".into(),
+        draft_hash: "sha256:00".into(),
+        player: "2.1.0".into(),
+        contract: 3,
+    };
+    publish_snapshot(&ins.join(ID).join("versions"), &info, &files).unwrap();
+    Project(root)
+}
+
+const FLOW: &str = include_str!("fixtures/sales.cflow");
+
+#[test]
+fn serve_a_curated_dataset_from_the_draft_and_from_the_versions_frozen_flow() {
+    let p = project_with_flow("curated");
+    let (page, donut, ..) = ids();
+    let north_east = claims(&[("regions", "North, East")]);
+    let want = "SELECT s.channel, SUM(s.revenue) AS revenue\nFROM sales_prepared AS s\nWHERE s.region IN ('North', 'East') AND s.month IN ('Mar', 'Apr', 'May', 'Jun')\nGROUP BY s.channel\nORDER BY revenue DESC";
+    for version in ["draft", "1"] {
+        let a = answer(&p.0, &record(["003", ID, version, &page, &donut, SPRING]), &north_east, &[], "", 0, Drafts::Served);
+        assert_eq!((a.status, a.statement.as_str()), (STATUS_RUN, want), "{version}: {}", a.message);
+        assert_eq!(a.message, "added: row-level security (s.region from claim regions)", "the flow's policy, not the model's join to customers");
+    }
+    let none = answer(&p.0, &record(["003", ID, "1", &page, &donut, SPRING]), &claims(&[]), &[], "", 0, Drafts::Served);
+    assert_eq!(none.status, STATUS_NO_ROWS, "{}", none.message);
+
+    // A draft flow that does not check is refused by name, for the query that reads it; the version keeps its own.
+    let broken = FLOW.replace("\"source\": \"TICKETS\"", "\"source\": \"NO-SUCH-SOURCE\"");
+    std::fs::write(p.0.join("insights/flows/sales_prepared.cflow"), broken).unwrap();
+    let d = answer(&p.0, &record(["003", ID, "draft", &page, &donut, SPRING]), &north_east, &[], "", 0, Drafts::Served);
+    assert_eq!((d.status, d.refused), (STATUS_REFUSED, Some(refusal::STATEMENT)), "{}", d.message);
+    assert!(d.message.starts_with("The flow sales_prepared does not check: "), "{}", d.message);
+    std::fs::remove_file(p.0.join("insights/flows/sales_prepared.cflow")).unwrap();
+    let v = answer(&p.0, &record(["003", ID, "1", &page, &donut, SPRING]), &north_east, &[], "", 0, Drafts::Served);
+    assert_eq!((v.status, v.statement.as_str()), (STATUS_RUN, want), "the version answers from its frozen flow: {}", v.message);
+}

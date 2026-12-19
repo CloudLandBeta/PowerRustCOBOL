@@ -25,7 +25,7 @@ pub fn run(root: &ProjectRoot) -> Result<Value, String> {
         }
         // The Visual Insights lists appear once a project has one, so a project without insights
         // answers as before (spec 117 §3.2).
-        let insights = matches!(list, FileList::Insights | FileList::Datasources | FileList::Models);
+        let insights = matches!(list, FileList::Insights | FileList::Datasources | FileList::Models | FileList::Flows);
         let entries = match list {
             FileList::Forms => &view.forms,
             FileList::Indexed => &view.indexed,
@@ -37,6 +37,7 @@ pub fn run(root: &ProjectRoot) -> Result<Value, String> {
             FileList::Insights => &view.insights,
             FileList::Datasources => &view.datasources,
             FileList::Models => &view.models,
+            FileList::Flows => &view.flows,
         };
         if insights && entries.is_empty() {
             continue;

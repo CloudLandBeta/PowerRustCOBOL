@@ -232,7 +232,10 @@ struct Draft {
     insight: Insight,
     model: SemanticModel,
     sources: Vec<DataSource>,
-    /// `(path in the version folder, bytes)`: `insight.cins`, `model.csem`, `datasources/*.cdsrc`.
+    /// The project's prep flows that check (spec 118), and those that do not, with their problems.
+    curated: Vec<cobolt_insight::flow::Curated>,
+    broken: Vec<(String, Vec<cobolt_insight::flow::Problem>)>,
+    /// `(path in the version folder, bytes)`: `insight.cins`, `model.csem`, `datasources/*.cdsrc`, `flows/*.cflow`.
     files: Vec<(String, Vec<u8>)>,
     /// The project files read, for the IDE's unsaved-changes check.
     read: Vec<PathBuf>,
@@ -287,8 +290,32 @@ fn read_draft(root: &ProjectRoot, id: &str) -> Result<Draft, Vec<String>> {
         }
         read_paths.push(p);
     }
+    // The prep flows (spec 118 R15): frozen with the version, as its sources are, so a version answers as it did.
+    let mut flows = Vec::new();
+    for r in &view.flows {
+        let p = match root.resolve(r) {
+            Ok(p) => p,
+            Err(e) => {
+                problems.push(e);
+                continue;
+            }
+        };
+        match read(&p) {
+            Ok(bytes) => match cobolt_insight::flow::Flow::from_json(&String::from_utf8_lossy(&bytes)) {
+                Ok(f) => {
+                    let name = p.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+                    files.push((format!("flows/{name}"), bytes));
+                    flows.push(f);
+                }
+                Err(e) => problems.push(format!("{r}: {e}")),
+            },
+            Err(e) => problems.push(e),
+        }
+        read_paths.push(p);
+    }
+    let (curated, broken) = cobolt_insight::flow::Curated::all(flows, &sources);
     if problems.is_empty() {
-        Ok(Draft { insight, model, sources, files, read: read_paths })
+        Ok(Draft { insight, model, sources, curated, broken, files, read: read_paths })
     } else {
         Err(problems)
     }
@@ -338,8 +365,19 @@ pub(crate) fn draft_issues(root: &ProjectRoot, id: &str) -> Validation {
     out
 }
 
+impl Draft {
+    /// The catalog the draft is read against: the sources, the model and the flows that check.
+    fn catalog(&self) -> Result<Catalog<'_>, cobolt_insight::fields::FieldError> {
+        Catalog::new(&self.sources, Some(&self.model))?.with_curated(&self.curated, cobolt_insight::formula::EvalContext::now())
+    }
+}
+
 fn check_draft(d: &Draft, out: &mut Validation) {
-    let catalog = match Catalog::new(&d.sources, Some(&d.model)) {
+    // A version freezes every flow, so every flow must check before one is published (spec 118 R10).
+    for (name, problems) in &d.broken {
+        out.errors.extend(problems.iter().map(|p| format!("insights/flows/{name}.cflow: {p}")));
+    }
+    let catalog = match d.catalog() {
         Ok(c) => c,
         Err(e) => {
             out.errors.push(e.message);
@@ -453,7 +491,7 @@ pub fn publish<H: ProjectHost>(host: &mut H, root: &ProjectRoot, id: &str, actor
 
 /// The bundle `draft` would be published in as version `number` (T25), and the player it needs.
 fn bundle_of(root: &ProjectRoot, draft: &Draft, number: u32) -> Result<(cobolt_web_bundle::insight::InsightBundle, String), InsightError> {
-    let catalog = Catalog::new(&draft.sources, Some(&draft.model)).map_err(|e| InsightError::Invalid(vec![e.message]))?;
+    let catalog = draft.catalog().map_err(|e| InsightError::Invalid(vec![e.message]))?;
     let doc = PlayerDoc::freeze(&draft.insight, &catalog).map_err(|e| InsightError::Invalid(vec![e.to_string()]))?;
     let (player_dir, player_version) = player(root)?;
     let part = player_dir.join("parts/insight");

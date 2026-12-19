@@ -416,6 +416,22 @@ impl Curated {
         Ok(Curated { flow, analysis, table })
     }
 
+    /// Every flow of a project or a version checked against its sources: the ones that check, in the order given, and
+    /// the others with their problems. Enrichment providers come with M3; until then a flow with an Enrich step does
+    /// not check.
+    pub fn all(flows: Vec<Flow>, sources: &[crate::model::DataSource]) -> (Vec<Curated>, Vec<(String, Vec<Problem>)>) {
+        let cx = FlowContext { sources, providers: &[] };
+        let (mut good, mut bad) = (Vec::new(), Vec::new());
+        for f in flows {
+            let name = f.name.clone();
+            match Curated::new(f, &cx) {
+                Ok(c) => good.push(c),
+                Err(p) => bad.push((name, p)),
+            }
+        }
+        (good, bad)
+    }
+
     /// A curated field, by name.
     pub fn field(&self, name: &str) -> Option<&CuratedField> {
         self.analysis.fields.iter().find(|f| f.name.eq_ignore_ascii_case(name))

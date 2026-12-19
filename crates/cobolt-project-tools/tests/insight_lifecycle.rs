@@ -385,3 +385,33 @@ fn insight_versions_copy_rename_duplicate_and_discard() {
     assert!(!insight::local_user().is_empty());
     clean(&dir);
 }
+
+/// Spec 118 T8 (R15): a version freezes the project's flows with it, and Publish refuses while a flow does not check.
+#[test]
+fn insight_a_version_freezes_the_projects_flows() {
+    use cobolt_project_tools::{FileList, ProjectHost};
+    let (dir, root, mut host) = project("flows");
+    let flow = include_str!("../../cobolt-insight/tests/fixtures/sales.cflow").replace("\"LEDGER-PG\"", "\"LEDGER\"");
+    let rel = "insights/flows/sales_prepared.cflow";
+    std::fs::create_dir_all(dir.join("insights/flows")).unwrap();
+    std::fs::write(dir.join(rel), flow.replace("\"source\": \"TICKETS\"", "\"source\": \"NO-SUCH-SOURCE\"")).unwrap();
+    host.record(rel, FileList::Flows).unwrap();
+    let manifest = std::fs::read_to_string(root.manifest()).unwrap();
+    assert!(manifest.contains("flows = [\"insights/flows/sales_prepared.cflow\"]") || manifest.contains("\"insights/flows/sales_prepared.cflow\""), "{manifest}");
+
+    let checked = insight::validate(&host, &root, ID).unwrap();
+    assert!(checked.errors.iter().any(|e| e.starts_with("insights/flows/sales_prepared.cflow: ")), "{:?}", checked.errors);
+    assert!(insight::publish(&mut host, &root, ID, &ana("2026-12-19T10:00:00Z"), &PublishOptions::default()).is_err(), "a flow with a problem is not published");
+
+    std::fs::write(dir.join(rel), &flow).unwrap();
+    let checked = insight::validate(&host, &root, ID).unwrap();
+    assert!(checked.errors.is_empty(), "{:?}", checked.errors);
+    let one = insight::publish(&mut host, &root, ID, &ana("2026-12-19T10:05:00Z"), &PublishOptions::default()).unwrap();
+    let v1 = dir.join("insights").join(ID).join("versions/v0001");
+    version::verify(&v1).unwrap();
+    assert_eq!(std::fs::read_to_string(v1.join("flows/sales_prepared.cflow")).unwrap(), flow, "frozen byte for byte");
+    let sums = std::fs::read_to_string(v1.join(version::SUMS)).unwrap();
+    assert!(sums.contains("  flows/sales_prepared.cflow\n") || sums.contains(" flows/sales_prepared.cflow"), "{sums}");
+    assert_eq!(one.version, Some(1));
+    clean(&dir);
+}

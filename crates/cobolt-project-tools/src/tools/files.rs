@@ -210,7 +210,7 @@ fn list_for(root: &ProjectRoot, rel: &str) -> Option<FileList> {
     if first == "insights" {
         let frozen = rel.split('/').any(|part| part == "versions");
         return match list {
-            FileList::Insights | FileList::Datasources | FileList::Models if !frozen => Some(list),
+            FileList::Insights | FileList::Datasources | FileList::Models | FileList::Flows if !frozen => Some(list),
             _ => None,
         };
     }

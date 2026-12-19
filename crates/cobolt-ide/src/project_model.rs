@@ -884,14 +884,18 @@ pub struct ProjectFiles {
     pub datasources: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub models: Vec<String>,
+    /// The prep flows (`insights/flows/*.cflow`, spec 118 R1): curated datasets built as graphs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flows: Vec<String>,
 }
 
-/// The three Visual Insights lists of `[files]` (spec 117 §3.2).
+/// The Visual Insights lists of `[files]` (spec 117 §3.2, spec 118 R1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InsightList {
     Insights,
     Datasources,
     Models,
+    Flows,
 }
 
 impl InsightList {
@@ -903,7 +907,7 @@ impl InsightList {
         segs.len() > 3 && segs[0] == "insights" && segs[2] == "versions"
     }
 
-    /// The list a file belongs in by its extension: `.cins`, `.cdsrc` or `.csem`. A file inside a
+    /// The list a file belongs in by its extension: `.cins`, `.cdsrc`, `.csem` or `.cflow`. A file inside a
     /// version folder is frozen, the IDE's, and in none (plan §9, T8).
     pub fn of_path(rel: &str) -> Option<InsightList> {
         if InsightList::is_frozen(rel) {
@@ -914,6 +918,7 @@ impl InsightList {
             Some("cins") => Some(InsightList::Insights),
             Some("cdsrc") => Some(InsightList::Datasources),
             Some("csem") => Some(InsightList::Models),
+            Some("cflow") => Some(InsightList::Flows),
             _ => None,
         }
     }
@@ -1164,6 +1169,7 @@ impl CoboltProject {
             InsightList::Insights => &mut self.files.insights,
             InsightList::Datasources => &mut self.files.datasources,
             InsightList::Models => &mut self.files.models,
+            InsightList::Flows => &mut self.files.flows,
         };
         if !files.contains(&rel) {
             files.push(rel);
@@ -1213,10 +1219,11 @@ impl CoboltProject {
         self.files.insights.retain(|f| f != &rel);
         self.files.datasources.retain(|f| f != &rel);
         self.files.models.retain(|f| f != &rel);
+        self.files.flows.retain(|f| f != &rel);
     }
 
     /// Every tracked file list, mutably (spec 033 folder ops iterate all of them).
-    fn all_lists_mut(&mut self) -> [&mut Vec<String>; 10] {
+    fn all_lists_mut(&mut self) -> [&mut Vec<String>; 11] {
         let ProjectFiles {
             sources,
             forms,
@@ -1228,8 +1235,9 @@ impl CoboltProject {
             insights,
             datasources,
             models,
+            flows,
         } = &mut self.files;
-        [sources, forms, assets, documentation, generated, indexed, backend, insights, datasources, models]
+        [sources, forms, assets, documentation, generated, indexed, backend, insights, datasources, models, flows]
     }
 
     /// Rewrite every tracked path under the folder `old_dir` to sit under
@@ -1372,6 +1380,7 @@ impl CoboltProject {
             .chain(self.files.insights.iter())
             .chain(self.files.datasources.iter())
             .chain(self.files.models.iter())
+            .chain(self.files.flows.iter())
             .map(|s| s.as_str())
     }
 
@@ -3276,6 +3285,8 @@ mod project_kind_tests {
         assert_eq!(InsightList::of_path("insights/a/insight.cins"), Some(InsightList::Insights));
         assert_eq!(InsightList::of_path("insights/datasources/X.CDSRC"), Some(InsightList::Datasources));
         assert_eq!(InsightList::of_path("insights\\models\\m.csem"), Some(InsightList::Models));
+        assert_eq!(InsightList::of_path("insights/flows/sales_prepared.cflow"), Some(InsightList::Flows), "spec 118 R1");
+        assert_eq!(InsightList::of_path("insights/a/versions/v0001/flows/f.cflow"), None, "a frozen flow is in no list");
         assert_eq!(InsightList::of_path("insights/a/versions/v0001/insight.cins"), None);
         assert_eq!(InsightList::of_path("insights/a/state.toml"), None);
         let mut p = CoboltProject::new("Demo", "src/main.cbl");

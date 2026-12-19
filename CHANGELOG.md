@@ -1,6 +1,24 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.219 — 2026-12-19
+
+**New, under the hood: prep flows are project files and versions freeze them (spec 118, T8).** The IDE and the Studio don't show flows yet; that comes with the Data mode.
+- **In the project.** A flow is a file `insights/flows/<name>.cflow`. The manifest lists it under `[files] flows`, beside `insights`, `datasources` and `models`.
+  - Each copy of the manifest reads the new list: the IDE, the compiler, `rcrun`'s packaging, and the agent tools (`list_files`, `add_to_project`).
+  - A `.cflow` file goes to that list; one inside a version folder stays in none.
+- **Publish.**
+  - Every flow of the project must check before a version is published. Each problem is listed under the flow's file.
+  - The version freezes the flows under `flows/`, hashed in `SHA256SUMS` like its sources, so it answers as it did when it was published.
+- **The Backend.**
+  - Reads a draft's flows from `insights/flows/` and a version's from its own `flows/`, and serves each curated dataset to the insight's queries with the flow's row and column policies.
+  - A version's flow that no longer checks is reported as damage.
+  - A draft's flow with a problem is left out. A query that reads it is refused with the flow's name and its first problem.
+- **Tests:**
+  - The donut on a curated dataset, from the draft and from version 1, with the flow's region policy. Version 1 still answers after the draft's flow is broken and then deleted.
+  - Publish refuses a broken flow, then freezes the fixed one byte for byte.
+  - The player and the Studio are rebuilt.
+
 ## 2.1.218 — 2026-12-19
 
 **New, under the hood: the insight engine reads curated datasets (spec 118, T5 and T6).** A checked prep flow is now a table the engine can query, join and secure like a data source's. The IDE and the Studio don't offer flows yet, and versions don't carry them yet.
