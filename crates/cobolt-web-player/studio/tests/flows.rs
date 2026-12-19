@@ -200,3 +200,138 @@ fn a_flow_without_a_layout_is_laid_out_by_depth() {
     let g = flows::preview_grid(&json!({"lang": "en", "preview": {"columns": [{"name": "a", "type": "text"}, {"name": "b", "type": "decimal"}], "rows": [["x<y", null]], "total": 1, "sampleRows": 1000}}));
     assert!(g.contains("<td>x&lt;y</td><td class=\"null\">NULL</td>") && g.contains("1 rows, from the first 1000 rows of each source"), "{g}");
 }
+
+/// Applies one setting of step `id` and answers the flow after it.
+fn setting(doc: &Value, id: &str, what: &str, value: &str, extra: Value) -> Value {
+    let mut arg = json!({"lang": "en", "flow": opened(doc), "id": id, "what": what, "value": value});
+    for (k, v) in extra.as_object().unwrap() {
+        arg[k] = v.clone();
+    }
+    let answer = flows::set_step(&arg).unwrap_or_else(|e| panic!("{what} {value}: {e}"));
+    apply(doc, &answer["patch"])
+}
+
+fn node<'a>(doc: &'a Value, id: &str) -> &'a Value {
+    doc["nodes"].as_array().unwrap().iter().find(|n| n["id"] == id).unwrap_or_else(|| panic!("no step {id}"))
+}
+
+fn problems_of(doc: &Value, id: &str) -> Vec<String> {
+    opened(doc)["analysis"]["problems"].as_array().unwrap().iter().filter(|p| p["node"] == id).map(|p| p["text"].as_str().unwrap().to_string()).collect()
+}
+
+fn add_after(doc: &Value, kind: &str, after: &str) -> Value {
+    apply(doc, &flows::add(&json!({"flow": opened(doc), "kind": kind, "after": after})).unwrap()["patch"])
+}
+
+fn check(doc: &Value, id: &str, at: Option<usize>, formula: &str) -> (bool, String) {
+    let v = flows::check_formula(&json!({"lang": "en", "flow": opened(doc), "id": id, "at": at, "formula": formula}));
+    (v["ok"].as_bool().unwrap(), v["text"].as_str().unwrap().to_string())
+}
+
+#[test]
+fn each_kind_of_step_is_set_in_the_inspector_and_the_engine_agrees() {
+    let mut doc: Value = serde_json::from_str(include_str!("../../../cobolt-insight/tests/fixtures/sales.cflow")).unwrap();
+
+    // A filter, its formula checked as it is typed against the columns it reads.
+    doc = add_after(&doc, "filter", "with_tickets");
+    assert_eq!(check(&doc, "filter", None, ""), (false, "Write a formula.".into()));
+    assert_eq!(check(&doc, "filter", None, "[revenue] + 1"), (false, "A filter's formula must give TRUE or FALSE.".into()));
+    let (ok, said) = check(&doc, "filter", None, "[revenu] > 1");
+    assert!(!ok && said.starts_with("At character"), "{said}");
+    assert_eq!(check(&doc, "filter", None, "[revenue] > 1000 AND [channel] <> \"Internal\""), (true, "The formula gives TRUE or FALSE.".into()));
+    doc = setting(&doc, "filter", "formula", "[revenue] > 1000 AND [channel] <> \"Internal\"", json!({}));
+    assert!(problems_of(&doc, "filter").is_empty(), "{:?}", problems_of(&doc, "filter"));
+
+    // Calculations, each reading the ones above it.
+    doc = add_after(&doc, "calculate", "filter");
+    doc = setting(&doc, "calculate", "calc-add", "", json!({}));
+    doc = setting(&doc, "calculate", "calc-add", "", json!({}));
+    let names: Vec<&str> = node(&doc, "calculate")["columns"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["new_column", "new_column_2"]);
+    doc = setting(&doc, "calculate", "calc-name", " net ", json!({"at": 0}));
+    doc = setting(&doc, "calculate", "calc-formula", "[revenue] - [cost]", json!({"at": 0}));
+    doc = setting(&doc, "calculate", "calc-name", "net_share", json!({"at": "1"}));
+    assert_eq!(check(&doc, "calculate", Some(1), "DIVIDE([net], [revenue])"), (true, "The formula gives a number.".into()));
+    assert!(!check(&doc, "calculate", Some(0), "DIVIDE([net], [revenue])").0, "a column reads only the ones above it");
+    doc = setting(&doc, "calculate", "calc-formula", "DIVIDE([net], [revenue])", json!({"at": 1}));
+    doc = setting(&doc, "calculate", "calc-type", "decimal", json!({"at": 1}));
+    assert_eq!(node(&doc, "calculate")["columns"][1]["type"], "decimal");
+    doc = setting(&doc, "calculate", "calc-type", "", json!({"at": 1}));
+    assert!(node(&doc, "calculate")["columns"][1].get("type").is_none(), "From the formula: no type written");
+    assert!(problems_of(&doc, "calculate").is_empty(), "{:?}", problems_of(&doc, "calculate"));
+
+    // An aggregate: groups in the order the step reads them, values that name a column when they need one.
+    doc = add_after(&doc, "aggregate", "calculate");
+    doc = setting(&doc, "aggregate", "group", "", json!({"column": "region", "checked": true}));
+    doc = setting(&doc, "aggregate", "group", "", json!({"column": "month", "checked": true}));
+    assert_eq!(node(&doc, "aggregate")["group"], json!(["month", "region"]));
+    doc = setting(&doc, "aggregate", "value-add", "", json!({}));
+    assert_eq!(node(&doc, "aggregate")["values"][1], json!({"name": "sum_revenue", "op": "sum", "column": "revenue"}));
+    doc = setting(&doc, "aggregate", "value-op", "avg", json!({"at": 0}));
+    assert_eq!(node(&doc, "aggregate")["values"][0], json!({"name": "row_count", "op": "avg", "column": "revenue"}), "an average reads a column");
+    doc = setting(&doc, "aggregate", "value-op", "count", json!({"at": 0}));
+    doc = setting(&doc, "aggregate", "value-column", "", json!({"at": 0}));
+    assert_eq!(node(&doc, "aggregate")["values"][0], json!({"name": "row_count", "op": "count"}));
+    doc = setting(&doc, "aggregate", "group", "", json!({"column": "region", "checked": false}));
+    assert_eq!(node(&doc, "aggregate")["group"], json!(["month"]));
+    assert!(problems_of(&doc, "aggregate").is_empty(), "{:?}", problems_of(&doc, "aggregate"));
+
+    // Fields: a change that changes nothing is not kept.
+    doc = add_after(&doc, "fields", "aggregate");
+    doc = setting(&doc, "fields", "field-rename", "revenue", json!({"column": "sum_revenue"}));
+    doc = setting(&doc, "fields", "field-remove", "", json!({"column": "row_count", "checked": true}));
+    assert_eq!(node(&doc, "fields")["columns"], json!([{"column": "sum_revenue", "rename": "revenue"}, {"column": "row_count", "remove": true}]));
+    doc = setting(&doc, "fields", "field-remove", "", json!({"column": "row_count", "checked": false}));
+    assert_eq!(node(&doc, "fields")["columns"], json!([{"column": "sum_revenue", "rename": "revenue"}]));
+    let fields_out = opened(&doc)["analysis"]["schemas"]["fields"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(fields_out, ["month", "row_count", "revenue"]);
+
+    // A join: its kind, and its pairs.
+    doc = setting(&doc, "with_tickets", "how", "full", json!({}));
+    doc = setting(&doc, "with_tickets", "on-remove", "", json!({"at": 1}));
+    assert_eq!(node(&doc, "with_tickets")["on"], json!([["cust_id", "cust_id"]]));
+    doc = setting(&doc, "with_tickets", "on-add", "", json!({}));
+    assert_eq!(node(&doc, "with_tickets")["on"], json!([["cust_id", "cust_id"], ["month", "month"]]), "the next column both sides share");
+    doc = setting(&doc, "with_tickets", "how", "left", json!({}));
+
+    // The Output's fields.
+    doc = setting(&doc, "out", "out-role", "measure", json!({"at": 0}));
+    assert_eq!((node(&doc, "out")["fields"][0]["role"].as_str(), node(&doc, "out")["fields"][0]["agg"].as_str()), (Some("measure"), Some("count")), "text is counted");
+    doc = setting(&doc, "out", "out-role", "dimension", json!({"at": 0}));
+    assert!(node(&doc, "out")["fields"][0].get("agg").is_none());
+    doc = setting(&doc, "out", "out-label", " Satisfaction ", json!({"at": 9}));
+    doc = setting(&doc, "out", "out-remove", "", json!({"at": 8}));
+    assert_eq!(node(&doc, "out")["fields"].as_array().unwrap().len(), 9);
+    doc = setting(&doc, "out", "out-add", "orders", json!({}));
+    assert_eq!(node(&doc, "out")["fields"][9], json!({"column": "orders", "label": "Orders", "role": "measure", "agg": "sum"}));
+    assert!(problems_of(&doc, "out").is_empty(), "{:?}", problems_of(&doc, "out"));
+
+    // A step renamed: what reads it and its place follow; a bad or taken name is refused, in the developer's language.
+    doc = setting(&doc, "filter", "id", "big_sales", json!({}));
+    assert_eq!(node(&doc, "calculate")["inputs"], json!(["big_sales"]));
+    assert!(doc["layout"]["big_sales"].is_array() && doc["layout"].get("filter").is_none());
+    let refuse = |value: &str, lang: &str| flows::set_step(&json!({"lang": lang, "flow": opened(&doc), "id": "big_sales", "what": "id", "value": value})).unwrap_err();
+    assert_eq!(refuse("9x", "en"), "A step's name is letters, digits, _ and -, starting with a letter.");
+    assert_eq!(refuse("out", "pt"), "Já existe outra etapa chamada out.");
+    let foreign = flows::set_step(&json!({"flow": opened(&doc), "id": "big_sales", "what": "how", "value": "inner"})).unwrap_err();
+    assert_eq!(foreign, "how is a setting of a join step, and big_sales is a filter step");
+    assert!(flows::set_step(&json!({"flow": opened(&doc), "id": "with_tickets", "what": "how", "value": "cross"})).is_err());
+
+    // The inspector draws each kind's editors.
+    let o = opened(&doc);
+    let draw = |id: &str, lang: &str| flows::stage(&json!({"lang": lang, "flows": {"flows": []}, "flow": o, "selected": id, "edge": ""}));
+    assert!(draw("ledger", "en").contains("data-fset=\"source\"") && draw("ledger", "en").contains("<option value=\"LEDGER-PG\" selected>"));
+    let join = draw("with_tickets", "en");
+    assert!(join.contains("data-fset=\"how\"") && join.contains("data-fset=\"on-left\" data-at=\"1\"") && join.contains("data-fset=\"on-add\""), "{join}");
+    let filter = draw("big_sales", "en");
+    assert!(filter.contains("<textarea class=\"fcode\" data-fset=\"formula\"") && filter.contains("data-insert=\"[revenue]\"") && filter.contains("data-insert=\"FISCALQUARTER(\""));
+    assert!(filter.contains("<p class=\"fcheck ok\" data-check>The formula gives TRUE or FALSE.</p>"), "{filter}");
+    let calc = draw("calculate", "pt");
+    assert!(calc.contains("data-fset=\"calc-formula\" data-at=\"1\"") && calc.contains("A fórmula dá um número.") && calc.contains("Pela fórmula"), "{calc}");
+    let agg = draw("aggregate", "en");
+    assert!(agg.contains("data-fset=\"group\" data-column=\"month\" checked") && agg.contains("data-fset=\"value-op\" data-at=\"1\""), "{agg}");
+    let fields = draw("fields", "en");
+    assert!(fields.contains("data-fset=\"field-rename\" data-column=\"sum_revenue\" value=\"revenue\""), "{fields}");
+    let out = draw("out", "en");
+    assert!(out.contains("data-fset=\"out-agg\" data-at=\"5\"") && out.contains("Curated fields") && !out.contains("<option value=\"orders\">"), "orders is used: {out}");
+}

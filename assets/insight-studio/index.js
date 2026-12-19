@@ -8,7 +8,7 @@
 // each visual's call and draws the answer, exactly as a published insight does. Its calls go through the
 // Studio's server (api/call) to the IDE's development backend.
 import init, { shell, lang, queries_pane, dataset_tab, dataset_change, dataset_patch, new_dataset, visuals_pane, drop_visual, copy_visual, remove_visual, paste_visual, canvas_doc, format_pane, format_change,
-  flow_stage, flow_preview, flow_add, flow_connect, flow_move, flow_remove, flow_unlink } from './studio.js';
+  flow_stage, flow_preview, flow_add, flow_connect, flow_move, flow_remove, flow_unlink, flow_set, flow_formula } from './studio.js';
 
 const ready = init();
 // The rails (T47): declared before `state`, whose panes are read from the page's storage.
@@ -951,9 +951,15 @@ function paintData() {
   if (!host || !state.data) return;
   const keep = host.querySelector('.fstage')?.scrollLeft || 0;
   const keepTop = host.querySelector('.fstage')?.scrollTop || 0;
+  const scrolled = host.querySelector('.finspect')?.scrollTop || 0;
+  const focused = editorKey(document.activeElement);
   host.innerHTML = flow_stage(JSON.stringify({ lang: state.lang, flows: state.flows || { flows: [] }, flow: state.flow, selected: state.fsel, edge: state.fedge }));
   const stage = host.querySelector('.fstage');
   if (stage) { stage.scrollLeft = keep; stage.scrollTop = keepTop; }
+  const inspect = host.querySelector('.finspect');
+  if (inspect) inspect.scrollTop = scrolled;
+  // The editor that had the focus has it again, so Tab goes on from field to field across the repaint.
+  if (focused) host.querySelector(focused)?.focus();
   paintTabs();
   const u = app().querySelector('[data-action="undo"]');
   const r = app().querySelector('[data-action="redo"]');
@@ -1085,6 +1091,7 @@ function svgPoint(svg, ev) {
 
 document.addEventListener('click', (ev) => {
   if (!state.data || !fhost()?.contains(ev.target)) return;
+  if (ev.target.closest('button[data-fset], button[data-insert]')) return; // a step's settings: handled below
   ev.stopImmediatePropagation();
   const t = ev.target.closest('button');
   if (t?.dataset.flow) return openFlow(t.dataset.flow);
@@ -1179,6 +1186,97 @@ document.addEventListener('keydown', (ev) => {
     flowStep(ev.shiftKey ? 'redo' : 'undo');
   } else if (ev.key === 'Escape' && (state.fsel || state.fedge)) {
     state.fsel = ''; state.fedge = ''; paintData();
+  }
+}, true);
+
+// ── a step's settings (spec 118 T16): each editor says what it changes, flows.rs makes the patch ────────────
+function editorKey(el) {
+  if (!el || !el.dataset || !el.dataset.fset || !fhost()?.contains(el)) return '';
+  let k = `[data-fset="${CSS.escape(el.dataset.fset)}"]`;
+  if (el.dataset.at !== undefined) k += `[data-at="${CSS.escape(el.dataset.at)}"]`;
+  if (el.dataset.column !== undefined) k += `[data-column="${CSS.escape(el.dataset.column)}"]`;
+  return k;
+}
+
+function setStep(el) {
+  const of = el.closest('.fsettings')?.dataset.of || state.fsel;
+  const arg = { id: of, what: el.dataset.fset, value: el.type === 'checkbox' ? '' : (el.value ?? '') };
+  if (el.dataset.at !== undefined) arg.at = Number(el.dataset.at);
+  if (el.dataset.column !== undefined) arg.column = el.dataset.column;
+  if (el.type === 'checkbox') arg.checked = el.checked;
+  // A rename moves the selection with the step; a change written as the selection moved on keeps it where it went.
+  return flowPatch(() => flow_set(flowArg(arg)), (made) => { if (state.fsel === of) state.fsel = made.id || of; });
+}
+
+document.addEventListener('change', (ev) => {
+  const el = ev.target;
+  if (!state.data || !el.dataset || !el.dataset.fset || !fhost()?.contains(el)) return;
+  ev.stopImmediatePropagation();
+  if (!el.matches('textarea.fcode')) setStep(el);
+}, true);
+
+// A formula is written when it loses the focus with other text than it had: the chips change it from the script, and a
+// browser sends no change for that.
+document.addEventListener('focusout', (ev) => {
+  const area = ev.target;
+  if (!state.data || !area.matches || !area.matches('textarea.fcode') || !fhost()?.contains(area)) return;
+  if (area.value !== area.defaultValue) setStep(area);
+});
+
+document.addEventListener('click', (ev) => {
+  if (!state.data || !fhost()?.contains(ev.target)) return;
+  const b = ev.target.closest('button[data-fset]');
+  if (b) { ev.stopImmediatePropagation(); setStep(b); return; }
+  const chip = ev.target.closest('button[data-insert]');
+  if (chip) {
+    ev.stopImmediatePropagation();
+    const area = chip.closest('.fformula')?.querySelector('textarea');
+    if (!area) return;
+    const at = area.selectionStart ?? area.value.length;
+    const end = area.selectionEnd ?? at;
+    area.value = area.value.slice(0, at) + chip.dataset.insert + area.value.slice(end);
+    const caret = at + chip.dataset.insert.length;
+    area.focus();
+    area.setSelectionRange(caret, caret);
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+}, true);
+
+// A chip pressed keeps the formula's focus: the formula is written when it loses it, not before the chip is inserted.
+document.addEventListener('pointerdown', (ev) => {
+  if (state.data && ev.target.closest && ev.target.closest('button[data-insert]')) ev.preventDefault();
+}, true);
+
+// The formula checked as it is typed, by the engine's own parser and type checker (flow_settings.rs).
+document.addEventListener('input', (ev) => {
+  const area = ev.target;
+  if (!state.data || !area.matches || !area.matches('textarea.fcode') || !state.flow) return;
+  const arg = { id: area.closest('.fsettings')?.dataset.of || state.fsel, formula: area.value };
+  if (area.dataset.at !== undefined) arg.at = Number(area.dataset.at);
+  const out = area.closest('.fformula')?.querySelector('[data-check]');
+  if (!out) return;
+  try {
+    const v = JSON.parse(flow_formula(flowArg(arg)));
+    out.textContent = v.text;
+    out.className = 'fcheck ' + (v.ok ? 'ok' : 'bad');
+  } catch (e) {
+    out.textContent = String((e && e.message) || e);
+    out.className = 'fcheck bad';
+  }
+});
+
+// Cmd/Ctrl+Enter writes a formula; Escape puts back the one written.
+document.addEventListener('keydown', (ev) => {
+  const area = ev.target;
+  if (!state.data || !area.matches || !area.matches('textarea.fcode')) return;
+  if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) {
+    ev.preventDefault();
+    area.blur();
+  } else if (ev.key === 'Escape') {
+    ev.preventDefault();
+    area.value = area.defaultValue;
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+    area.blur();
   }
 }, true);
 

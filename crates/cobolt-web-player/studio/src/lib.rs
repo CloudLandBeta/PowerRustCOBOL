@@ -26,6 +26,7 @@ use wasm_bindgen::prelude::*;
 pub mod canvas;
 pub mod dataset;
 pub mod doc;
+pub mod flow_settings;
 pub mod flow_texts;
 pub mod flows;
 #[cfg(not(target_arch = "wasm32"))]
@@ -467,6 +468,20 @@ pub fn flow_move(arg: &str) -> Result<String, String> {
 #[wasm_bindgen]
 pub fn flow_remove(arg: &str) -> Result<String, String> {
     flows::remove(&flow_arg(arg)?).map(|v| v.to_string())
+}
+
+/// A step's setting changed: `{"lang", "flow", "id", "what", "value", "at"?, "column"?, "checked"?}` answers
+/// `{"patch", "id"}` ([`flow_settings::set`]).
+#[wasm_bindgen]
+pub fn flow_set(arg: &str) -> Result<String, String> {
+    flow_settings::set(&flow_arg(arg)?).map(|v| v.to_string())
+}
+
+/// A formula as it is typed: `{"lang", "flow", "id", "at"?, "formula"}` answers `{"ok", "text"}`
+/// ([`flow_settings::formula_check`]).
+#[wasm_bindgen]
+pub fn flow_formula(arg: &str) -> Result<String, String> {
+    Ok(flow_settings::formula_check(&flow_arg(arg)?).to_string())
 }
 
 /// A connection deleted: `{"flow", "edge"}` answers `{"patch"}` ([`flows::unlink`]).

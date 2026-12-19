@@ -1,6 +1,47 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.223 — 2026-12-19
+
+**New: you can now set up each step of a prep flow in the Studio's Data mode (spec 118, T16).** Select a step on the canvas and edit it in the inspector on the right.
+- **Every step.** You can rename it. The steps that read it, and its place on the canvas, follow the new name. A bad or taken name is refused with the reason.
+- **Source.** Choose its data source.
+- **Join.**
+  - What to keep: matching rows only, every left row, every right row, or every row of both sides.
+  - The pairs of matching columns: add, change or remove them. A new pair takes the next column both sides share.
+- **Filter.** Its condition, in the formula editor.
+- **Calculate.**
+  - Add, rename and remove columns.
+  - Each column is a formula that can read the columns above it.
+  - Its type comes from the formula, unless you pick one.
+- **Aggregate.**
+  - Group by: tick the columns. They're kept in the order the step reads them.
+  - Values: name, how to summarize, and of which column, with "(rows)" for a plain count.
+  - A new value sums the first number column that isn't grouped. Switching a count to anything else gives it a column.
+- **Fields.** For each column the step reads, a new name, a new type, or Remove. A row you leave unchanged isn't written.
+- **Output.**
+  - Each curated field has a label and a role.
+  - A measure is summarized as sum, average, minimum, maximum or count. Making a text field a measure counts it.
+  - Remove a field, or add one from the columns not yet used.
+- **The formula editor.**
+  - Your formula is checked as you type. Either it says what the formula gives ("a number", "TRUE or FALSE"…), or it shows the error and the character where it is.
+  - The check is the engine's own parser and type checker, run in the browser against the columns the step reads: the same code the Backend runs.
+  - A filter must give TRUE or FALSE.
+  - **Columns and functions** opens chips that insert a `[column]` or a function at the cursor, without leaving the formula.
+  - The formula is saved when you leave it, or with Cmd/Ctrl+Enter. Escape puts back the saved one.
+- **Small things.**
+  - The inspector is wider.
+  - After each change, the field you were on keeps the focus, so Tab moves on as usual.
+  - A change is saved to the step it was made on, even if your click on the canvas has already selected another.
+  - A setting that belongs to another kind of step is refused.
+- **Fixed.** Renaming a step no longer writes `"inputs": null` into the flow's source steps, which made the IDE refuse the change.
+- **Tests:**
+  - Every kind of step is set from the fixture flow, and the engine checks the result after each change.
+  - The formula check: empty, a misspelled column, a filter that isn't TRUE or FALSE, and a column that may read only the ones above it.
+  - Renaming, including refusals in Portuguese.
+  - The editors each kind of step draws.
+  - Checked by hand in a browser: a filter written with the column chips, calculations saved on leaving the field, and an Output's roles and summaries.
+
 ## 2.1.222 — 2026-12-19
 
 **New: the Studio's Data mode, a graphical editor for prep flows (spec 118, T15).** A third mode, **Data**, sits beside Design and Preview. You build the curated data your visuals read by adding steps to a canvas and connecting them.

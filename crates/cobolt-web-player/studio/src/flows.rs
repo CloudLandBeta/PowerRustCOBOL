@@ -31,23 +31,23 @@ const MARGIN: i64 = 32;
 /// The kinds the palette adds after a step, in its order. Enrich comes with the providers (M3).
 pub const PALETTE: &[&str] = &["join", "union", "filter", "calculate", "aggregate", "fields", "output"];
 
-fn esc(s: &str) -> String {
+pub(crate) fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
 }
 
-fn nodes(flow: &Value) -> &[Value] {
+pub(crate) fn nodes(flow: &Value) -> &[Value] {
     flow["nodes"].as_array().map(Vec::as_slice).unwrap_or(&[])
 }
 
-fn id_of(n: &Value) -> &str {
+pub(crate) fn id_of(n: &Value) -> &str {
     n["id"].as_str().unwrap_or_default()
 }
 
-fn inputs_of(n: &Value) -> Vec<&str> {
+pub(crate) fn inputs_of(n: &Value) -> Vec<&str> {
     n["inputs"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default()
 }
 
-fn index_of(flow: &Value, id: &str) -> Option<usize> {
+pub(crate) fn index_of(flow: &Value, id: &str) -> Option<usize> {
     nodes(flow).iter().position(|n| id_of(n) == id)
 }
 
@@ -93,7 +93,7 @@ fn problems_of<'a>(analysis: &'a Value, id: &str) -> Vec<&'a str> {
     analysis["problems"].as_array().map(|a| a.iter().filter(|p| p["node"].as_str() == Some(id)).filter_map(|p| p["text"].as_str()).collect()).unwrap_or_default()
 }
 
-fn columns_of<'a>(analysis: &'a Value, id: &str) -> &'a [Value] {
+pub(crate) fn columns_of<'a>(analysis: &'a Value, id: &str) -> &'a [Value] {
     analysis["schemas"][id].as_array().map(Vec::as_slice).unwrap_or(&[])
 }
 
@@ -252,18 +252,7 @@ pub fn stage(arg: &Value) -> String {
                 esc(t.remove_step)
             ));
             out.push_str(&problem_list(t, &problems_of(analysis, selected)));
-            if kind == "output" {
-                out.push_str(&format!("<h4>{}</h4><table class=\"fcolumns\"><tbody>", esc(t.curated)));
-                for f in analysis["fields"].as_array().map(Vec::as_slice).unwrap_or(&[]) {
-                    out.push_str(&format!(
-                        "<tr><td>{}</td><td class=\"ty\">{}</td><td class=\"ty\">{}</td></tr>",
-                        esc(f["label"].as_str().unwrap_or_default()),
-                        esc(f["role"].as_str().unwrap_or_default()),
-                        esc(f["type"].as_str().unwrap_or_default())
-                    ));
-                }
-                out.push_str("</tbody></table>");
-            }
+            out.push_str(&crate::flow_settings::settings(arg["lang"].as_str().unwrap_or("en"), opened, selected));
             let cols = columns_of(analysis, selected);
             out.push_str(&format!("<h4>{}</h4><table class=\"fcolumns\"><tbody>", esc(&t.columns_n.replacen("{}", &cols.len().to_string(), 1))));
             for c in cols {
@@ -363,24 +352,30 @@ fn place(flow: &Value, after: Option<&str>) -> (i64, i64) {
 /// The fields an Output proposes for the columns it reads: each a dimension, a number a measure added up, a hidden
 /// column (a key, most often) left out.
 fn proposed_fields(columns: &[Value]) -> Vec<Value> {
-    columns
-        .iter()
-        .filter(|c| !c["hidden"].as_bool().unwrap_or(false))
-        .filter_map(|c| {
-            let name = c["name"].as_str()?;
-            let label: String = name
-                .split('_')
-                .filter(|w| !w.is_empty())
-                .enumerate()
-                .map(|(i, w)| if i == 0 { w[..1].to_uppercase() + &w[1..] } else { w.to_string() })
-                .collect::<Vec<_>>()
-                .join(" ");
-            Some(match c["type"].as_str() {
-                Some("integer" | "decimal") => json!({"column": name, "label": label, "role": "measure", "agg": "sum"}),
-                _ => json!({"column": name, "label": label, "role": "dimension"}),
-            })
+    columns.iter().filter(|c| !c["hidden"].as_bool().unwrap_or(false)).filter_map(field_for).collect()
+}
+
+/// The field an Output proposes for a column: a number a measure added up, anything else a dimension, labelled from
+/// its name (`unit_price` → "Unit price").
+pub(crate) fn field_for(c: &Value) -> Option<Value> {
+    let name = c["name"].as_str()?;
+    let label: String = name
+        .split('_')
+        .filter(|w| !w.is_empty())
+        .enumerate()
+        .map(|(i, w)| {
+            let mut ch = w.chars();
+            match (i, ch.next()) {
+                (0, Some(f)) => f.to_uppercase().chain(ch).collect(),
+                _ => w.to_string(),
+            }
         })
-        .collect()
+        .collect::<Vec<_>>()
+        .join(" ");
+    Some(match c["type"].as_str() {
+        Some("integer" | "decimal") => json!({"column": name, "label": label, "role": "measure", "agg": "sum"}),
+        _ => json!({"column": name, "label": label, "role": "dimension"}),
+    })
 }
 
 /// The keys a Join proposes between `left` and `right`: the columns of the same name and type that look like keys
@@ -526,4 +521,14 @@ pub fn unlink(arg: &Value) -> Result<Value, String> {
     let i = index_of(flow, to).ok_or("no such step")?;
     let kept: Vec<&str> = inputs_of(&nodes(flow)[i]).into_iter().filter(|x| *x != from).collect();
     Ok(json!({"patch": [{"op": "replace", "path": format!("/nodes/{i}/inputs"), "value": kept}]}))
+}
+
+/// A step's setting changed ([`crate::flow_settings::set`]), for the tests and the page alike.
+pub fn set_step(arg: &Value) -> Result<Value, String> {
+    crate::flow_settings::set(arg)
+}
+
+/// A formula as it is typed ([`crate::flow_settings::formula_check`]).
+pub fn check_formula(arg: &Value) -> Value {
+    crate::flow_settings::formula_check(arg)
 }
