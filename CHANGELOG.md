@@ -1,6 +1,20 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.216 — 2026-12-19
+
+**New in the Visual Insight Studio: keys to remove, cut, copy, paste and undo a visual.**
+- In Design, with a visual selected:
+  - **Delete** or **Backspace** removes it from the insight.
+  - **⌘X / Ctrl+X** cuts it, and **⌘C / Ctrl+C** copies it.
+  - **⌘V / Ctrl+V** pastes it onto the page shown. A cut pasted back keeps its name and place; a copy gets a new name (`v-line-copy`) and the first free place.
+  - **⌘Z / Ctrl+Z** undoes and **⇧⌘Z / Ctrl+Y** redoes, as the toolbar's arrows do.
+- Every change goes through the draft's undo, and the status line says what happened in the Studio's six languages.
+- The visual's dataset stays in the insight. A visual is pasted only into an insight that has its dataset.
+- The keys do nothing while a field, a list or the Code tab has the keyboard, in Preview, or on a read-only insight.
+- **Tests:** a new Chrome test drives the built Studio with the real keys (⌘ and Ctrl) and checks the canvas and the draft on disk; the Studio's own tests cover the patches and the refusals.
+- The Developer's Guide's Studio section has a table of the keys. The Studio is rebuilt.
+
 ## 2.1.215 — 2026-12-18
 
 **Visual Insight Studio, Phase 1 accepted (spec 117 T44).**

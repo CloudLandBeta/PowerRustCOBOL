@@ -200,6 +200,38 @@ pub fn drop_visual(arg: &str) -> Result<String, String> {
     .to_string())
 }
 
+/// The visual `{"visual"}` as the clipboard carries it ([`visuals::clip`]), for ⌘C / Ctrl+C: `{"clip", "copied"}`.
+#[wasm_bindgen]
+pub fn copy_visual(arg: &str) -> Result<String, String> {
+    let (v, t, d) = argument(arg)?;
+    let (title, clip) = visuals::clip(&d, text_at(&v, "visual").ok_or("\"visual\": the visual to copy")?)?;
+    Ok(json!({ "clip": clip.to_string(), "copied": t.copied.replacen("{}", &title, 1) }).to_string())
+}
+
+/// Removing the visual `{"visual"}` ([`visuals::remove`]): `{"patch", "clip", "removed", "cut"}`, the last two the
+/// status line's words for Delete and for ⌘X / Ctrl+X.
+#[wasm_bindgen]
+pub fn remove_visual(arg: &str) -> Result<String, String> {
+    let (v, t, d) = argument(arg)?;
+    let removed = visuals::remove(&d, text_at(&v, "visual").ok_or("\"visual\": the visual to remove")?)?;
+    Ok(json!({
+        "patch": removed.patch,
+        "clip": removed.clip.to_string(),
+        "removed": t.visual_removed.replacen("{}", &removed.title, 1),
+        "cut": t.cut.replacen("{}", &removed.title, 1),
+    })
+    .to_string())
+}
+
+/// Pasting the clipboard's text `{"clip"}` on page `{"page"}` ([`visuals::paste`]): `{"patch", "visual", "pasted"}`.
+#[wasm_bindgen]
+pub fn paste_visual(arg: &str) -> Result<String, String> {
+    let (v, t, d) = argument(arg)?;
+    let clip: Value = serde_json::from_str(v.get("clip").and_then(Value::as_str).unwrap_or("")).map_err(|_| t.paste_nothing.to_string())?;
+    let pasted = visuals::paste(&d, text_at(&v, "page"), &clip, t)?;
+    Ok(json!({ "patch": pasted.patch, "visual": pasted.visual, "pasted": t.pasted.replacen("{}", &pasted.title, 1) }).to_string())
+}
+
 /// The canvas's player document for `{"lang", "opened", "catalog"}` ([`canvas::document`]), with the
 /// texts the page shows around the part.
 #[wasm_bindgen]

@@ -7,7 +7,7 @@
 // The canvas is the player's own insight part (T21–T24), served under part/: it lays the page out, builds
 // each visual's call and draws the answer, exactly as a published insight does. Its calls go through the
 // Studio's server (api/call) to the IDE's development backend.
-import init, { shell, lang, queries_pane, dataset_tab, dataset_change, dataset_patch, new_dataset, visuals_pane, drop_visual, canvas_doc, format_pane, format_change } from './studio.js';
+import init, { shell, lang, queries_pane, dataset_tab, dataset_change, dataset_patch, new_dataset, visuals_pane, drop_visual, copy_visual, remove_visual, paste_visual, canvas_doc, format_pane, format_change } from './studio.js';
 
 const ready = init();
 // The rails (T47): declared before `state`, whose panes are read from the page's storage.
@@ -19,7 +19,7 @@ const MIN_OPEN = { left: 140, inspector: 240 };
 const MIN_STAGE = 360;
 
 const state = {
-  lang: 'en', id: '', opened: null, catalog: null, query: '', draft: null, table: '', samples: {}, undo: 0, redo: 0,
+  lang: 'en', id: '', opened: null, catalog: null, query: '', draft: null, table: '', samples: {}, undo: 0, redo: 0, clip: '',
   page: '', ff: 'desktop', canvas: null, drawing: 0, selected: '', left: 'visuals', inspector: 'format', preview: false, unanswered: false,
   // Preview's reader (T55): each visual's last answer (to redraw its highlight, to brush it), the filter bar's chips, the
   // document and page the part's session belongs to, and a brush being dragged.
@@ -306,6 +306,100 @@ async function addVisual(kind) {
     status(e.message, true);
   }
 }
+
+// ── the keys on the canvas (operator, 2026-12-19) ─────────────────────────────
+// Delete or Backspace removes the selected visual; ⌘X / Ctrl+X cuts it and ⌘C / Ctrl+C copies it, to the clipboard as
+// text the Studio recognises; ⌘V / Ctrl+V pastes one onto the page; ⌘Z / Ctrl+Z undoes, ⇧⌘Z / Ctrl+Y redoes. Every
+// change goes through the draft's undo. Never while a field, a list or the code editor has the keyboard, and never in
+// Preview, where the page is the readers'.
+const typing = (el) => !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+const editing = (ev) => !!state.opened && !state.preview && !typing(ev.target);
+
+// The clipboard: the system's when the page may write it, and the Studio's own copy for a paste that gets no event.
+function toClipboard(text) {
+  state.clip = text;
+  try { navigator.clipboard.writeText(text).catch(() => {}); } catch (e) { /* the Studio's own copy is enough */ }
+}
+
+async function removeVisual(cut) {
+  let r;
+  try {
+    r = JSON.parse(remove_visual(request({ visual: state.selected })));
+  } catch (e) {
+    status(String(e), true);
+    return;
+  }
+  if (cut) toClipboard(r.clip);
+  try {
+    const answer = await call('api/patch', { id: state.id, patch: r.patch });
+    state.selected = '';
+    changed(answer);
+    status(cut ? r.cut : r.removed, false);
+  } catch (e) {
+    status(e.message, true);
+  }
+}
+
+async function pasteVisual(text) {
+  let r;
+  try {
+    r = JSON.parse(paste_visual(request({ page: state.page, clip: text })));
+  } catch (e) {
+    status(String(e), true);
+    return;
+  }
+  try {
+    const answer = await call('api/patch', { id: state.id, patch: r.patch });
+    state.selected = r.visual;
+    changed(answer);
+    status(r.pasted, false);
+  } catch (e) {
+    status(e.message, true);
+  }
+}
+
+let pastePending = 0;
+document.addEventListener('keydown', (ev) => {
+  if (!editing(ev) || ev.altKey) return;
+  const mod = ev.metaKey || ev.ctrlKey;
+  const key = ev.key.toLowerCase();
+  if (!mod && (ev.key === 'Delete' || ev.key === 'Backspace') && state.selected) {
+    ev.preventDefault();
+    removeVisual(false);
+  } else if (mod && !ev.shiftKey && key === 'x' && state.selected) {
+    ev.preventDefault();
+    removeVisual(true);
+  } else if (mod && !ev.shiftKey && key === 'c' && state.selected && !String(getSelection()).trim()) {
+    ev.preventDefault();
+    try {
+      const c = JSON.parse(copy_visual(request({ visual: state.selected })));
+      toClipboard(c.clip);
+      status(c.copied, false);
+    } catch (e) {
+      status(String(e), true);
+    }
+  } else if (mod && !ev.shiftKey && key === 'v') {
+    // The browser's paste event carries the system clipboard; without one, the Studio's own copy is pasted.
+    clearTimeout(pastePending);
+    pastePending = setTimeout(() => { if (state.clip) pasteVisual(state.clip); }, 60);
+  } else if (mod && key === 'z') {
+    ev.preventDefault();
+    if (!(ev.shiftKey ? state.redo : state.undo)) return;
+    act('api/' + (ev.shiftKey ? 'redo' : 'undo'), { id: state.id });
+  } else if (ev.ctrlKey && !ev.metaKey && key === 'y') {
+    ev.preventDefault();
+    if (state.redo) act('api/redo', { id: state.id });
+  }
+});
+document.addEventListener('paste', (ev) => {
+  if (!editing(ev)) return;
+  clearTimeout(pastePending);
+  const text = (ev.clipboardData && ev.clipboardData.getData('text/plain')) || '';
+  ev.preventDefault();
+  // Text that is not a visual is refused by the Studio's own words ("The clipboard holds no visual to paste.").
+  if (text) pasteVisual(text);
+  else if (state.clip) pasteVisual(state.clip);
+});
 
 // ── the panes ─────────────────────────────────────────────────────────────────
 

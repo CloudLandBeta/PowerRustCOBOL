@@ -21606,6 +21606,22 @@ gets the widest part of the window.
 
 An insight that is Archived or Removed opens read-only.
 
+**Keys on the page.** In Design, with a visual selected (click it):
+
+| Key | What it does |
+|---|---|
+| **Delete** or **Backspace** | Removes the visual from the insight. |
+| **⌘X** / **Ctrl+X** | Cuts it: removes it and keeps it on the clipboard. |
+| **⌘C** / **Ctrl+C** | Copies it. |
+| **⌘V** / **Ctrl+V** | Pastes the visual on the clipboard onto the page shown, selected. A cut pasted back keeps its name (`v-line`); a copy pasted beside the original gets a new one (`v-line-copy`). It keeps its place when that place is free, or takes the first free one. |
+| **⌘Z** / **Ctrl+Z**, **⇧⌘Z** / **Ctrl+Y** | Undoes or redoes, as the toolbar's arrows do. |
+
+A visual's dataset stays in the insight when the visual goes, because other visuals may read it,
+and a visual you add later can use it. A visual is pasted only into an insight that has its
+dataset. The
+keys do nothing while a field, a list or the Code tab has the keyboard (there, they edit the
+text), in Preview, or on an insight that opened read-only.
+
 **The rails fold and resize, as the IDE's toolbox and properties pane do.** Drag the strip on a
 rail's right edge to make the rail wider or narrower; the page takes what is left. Its tabs and the Visuals tiles keep their
 size and move to the next line when they no longer fit. Make the left rail narrower than its widest

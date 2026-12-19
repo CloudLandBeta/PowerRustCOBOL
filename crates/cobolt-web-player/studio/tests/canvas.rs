@@ -16,7 +16,7 @@ use cobolt_insight::model::insight::{FormFactor, Insight};
 use cobolt_insight::model::semantic::SemanticModel;
 use cobolt_insight::player::PlayerDoc;
 use cobolt_insight::validate::validate;
-use cobolt_insight_studio::{canvas_doc, drop_visual, visuals_pane};
+use cobolt_insight_studio::{canvas_doc, copy_visual, drop_visual, paste_visual, remove_visual, visuals_pane};
 use serde_json::{json, Value};
 
 fn example() -> PathBuf {
@@ -52,7 +52,7 @@ fn with(mut v: Value, extra: Value) -> String {
     v.to_string()
 }
 
-/// The patch's `add` and `test` operations, as the draft API applies them (T33).
+/// The patch's `add`, `remove` and `test` operations, as the draft API applies them (T33).
 fn apply(doc: &mut Value, patch: &Value) {
     for op in patch.as_array().unwrap() {
         let path = op["path"].as_str().unwrap();
@@ -62,6 +62,9 @@ fn apply(doc: &mut Value, patch: &Value) {
             "add" if last == "-" => doc.pointer_mut(parent).unwrap().as_array_mut().unwrap().push(op["value"].clone()),
             "add" => {
                 doc.pointer_mut(parent).unwrap().as_object_mut().unwrap().insert(last.to_string(), op["value"].clone());
+            }
+            "remove" => {
+                doc.pointer_mut(parent).unwrap().as_array_mut().unwrap().remove(last.parse().unwrap());
             }
             other => panic!("unexpected op {other}"),
         }
@@ -209,4 +212,68 @@ fn the_canvas_names_preview_s_filter_bar_in_every_language() {
     assert_eq!(seen.len(), 6, "each language its own: {seen:?}");
     let en: Value = serde_json::from_str(&canvas_doc(&request("en", &insight, None).to_string()).unwrap()).unwrap();
     assert_eq!((en["filtersLabel"].as_str(), en["clearChip"].as_str()), (Some("Filters"), Some("Clear {}")));
+}
+
+/// Operator, 2026-12-19: Delete removes the selected visual, ⌘X cuts it, ⌘C copies it, ⌘V pastes it. The draft's undo
+/// is the IDE's; what is tested here is what each key sends.
+#[test]
+fn a_visual_is_removed_cut_copied_and_pasted_back() {
+    let mut insight: Value = serde_json::from_str(&read("insights/sales-performance-2026/insight.cins")).unwrap();
+    let first = insight["pages"][0]["visuals"][0].clone();
+    let id = first["id"].as_str().unwrap().to_string();
+    let title = first["title"].as_str().unwrap().to_string();
+    let count = insight["pages"][0]["visuals"].as_array().unwrap().len();
+    let queries = insight["queries"].clone();
+
+    // Removed: the page and the visual are tested first, so a stale page removes nothing; the dataset stays.
+    let r: Value = serde_json::from_str(&remove_visual(&with(request("en", &insight, None), json!({"visual": id}))).unwrap()).unwrap();
+    let ops: Vec<&str> = r["patch"].as_array().unwrap().iter().map(|o| o["op"].as_str().unwrap()).collect();
+    assert_eq!(ops, ["test", "test", "remove"], "{r}");
+    assert_eq!(r["removed"], format!("Removed “{title}”. Undo (⌘Z or Ctrl+Z) brings it back."));
+    assert_eq!(r["cut"], format!("Cut “{title}”. Paste it with ⌘V or Ctrl+V."));
+    let mut cut = insight.clone();
+    apply(&mut cut, &r["patch"]);
+    assert_eq!(cut["pages"][0]["visuals"].as_array().unwrap().len(), count - 1);
+    assert!(!cut["pages"][0]["visuals"].as_array().unwrap().iter().any(|v| v["id"] == json!(id)));
+    assert_eq!(cut["queries"], queries, "removing a visual keeps the datasets");
+
+    // A cut pasted back keeps its id, its place and its form factors.
+    let clip = r["clip"].as_str().unwrap();
+    let p: Value = serde_json::from_str(&paste_visual(&with(request("en", &cut, None), json!({"page": "overview", "clip": clip}))).unwrap()).unwrap();
+    assert_eq!((p["visual"].as_str(), p["pasted"].as_str()), (Some(id.as_str()), Some(format!("Pasted “{title}”.").as_str())), "{p}");
+    apply(&mut cut, &p["patch"]);
+    let back = cut["pages"][0]["visuals"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(back, first, "the same visual, as it was");
+    let typed = Insight::from_json(&cut.to_string()).unwrap();
+    let (sources, model) = (sources(), model());
+    let catalog = Catalog::new(&sources, Some(&model)).unwrap();
+    assert!(validate(&typed, &catalog).is_empty(), "the insight with the pasted visual validates");
+
+    // Copied and pasted while the original is there: a new id, and the first free place on Desktop.
+    let c: Value = serde_json::from_str(&copy_visual(&with(request("en", &insight, None), json!({"visual": id}))).unwrap()).unwrap();
+    assert_eq!(c["copied"], format!("Copied “{title}”. Paste it with ⌘V or Ctrl+V."));
+    let p: Value = serde_json::from_str(&paste_visual(&with(request("en", &insight, None), json!({"page": "overview", "clip": c["clip"]}))).unwrap()).unwrap();
+    assert_eq!(p["visual"], format!("{id}-copy"));
+    apply(&mut insight, &p["patch"]);
+    let twin = insight["pages"][0]["visuals"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(twin["layout"].as_object().unwrap().len(), 1, "moved: its other form factors flow from Desktop: {twin}");
+    let typed = Insight::from_json(&insight.to_string()).unwrap();
+    let page = &typed.pages[0];
+    let cell = page.visuals.last().unwrap().layout[&FormFactor::Desktop];
+    let others: Vec<_> = cobolt_insight::layout::cards(page, FormFactor::Desktop).into_iter().filter(|x| x.visual.id != format!("{id}-copy")).map(|x| x.cell).collect();
+    assert!(others.iter().all(|o| cell.x + cell.w <= o.x || o.x + o.w <= cell.x || cell.y + cell.h <= o.y || o.y + o.h <= cell.y), "{cell:?} overlaps");
+    let again: Value = serde_json::from_str(&paste_visual(&with(request("en", &insight, None), json!({"page": "overview", "clip": c["clip"]}))).unwrap()).unwrap();
+    assert_eq!(again["visual"], format!("{id}-copy-2"), "ids stay unique");
+
+    // Refused, in the reader's language: text that is not a visual, a visual whose dataset this insight lacks, and a
+    // read-only insight.
+    let pt = |extra: Value| with(request("pt", &insight, None), extra);
+    assert_eq!(paste_visual(&pt(json!({"clip": "hello"}))).unwrap_err(), "A área de transferência não tem nenhum visual para colar.");
+    let mut foreign: Value = serde_json::from_str(c["clip"].as_str().unwrap()).unwrap();
+    foreign["visual"]["query"] = json!("q-elsewhere");
+    let refused = paste_visual(&pt(json!({"clip": foreign.to_string()}))).unwrap_err();
+    assert!(refused.contains(&title) && refused.contains("não pode ser colado"), "{refused}");
+    let ro = with(request("en", &insight, Some("This insight is read-only.")), json!({"visual": id}));
+    assert!(remove_visual(&ro).unwrap_err().contains("read-only"));
+    assert!(remove_visual(&with(request("en", &insight, None), json!({"visual": "v-nowhere"}))).is_err());
 }

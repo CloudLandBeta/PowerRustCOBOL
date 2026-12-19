@@ -146,6 +146,92 @@ pub struct Dropped {
     pub needs: Option<String>,
 }
 
+/// The clipboard's marker for a visual of the Studio (⌘C, ⌘X; operator, 2026-12-19).
+pub const CLIP_KIND: &str = "powerrustcobol/insight-visual";
+
+/// What removing a visual does.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Removed {
+    /// The JSON Patch for the draft: the page and the visual tested, then the visual removed.
+    pub patch: Value,
+    pub title: String,
+    /// The visual as the clipboard carries it, for a cut ([`clip`]).
+    pub clip: Value,
+}
+
+/// Where the visual `id` is: its page's index and its own.
+fn find(doc: &Doc, id: &str) -> Option<(usize, usize)> {
+    doc.insight.pages.iter().enumerate().find_map(|(pi, p)| p.visuals.iter().position(|v| v.id == id).map(|vi| (pi, vi)))
+}
+
+/// The visual `id` as the clipboard carries it: the marker, the insight it came from, and the visual itself.
+pub fn clip(doc: &Doc, id: &str) -> Result<(String, Value), String> {
+    let (pi, vi) = find(doc, id).ok_or_else(|| format!("the insight has no visual {id}"))?;
+    let v = &doc.insight.pages[pi].visuals[vi];
+    Ok((v.title.clone(), json!({"kind": CLIP_KIND, "insight": doc.insight.id, "visual": v})))
+}
+
+/// Removes the visual `id` from its page (Delete, or ⌘X / Ctrl+X, which copies it first). Its dataset stays: other
+/// visuals may read it, and the Dataset pane is where a dataset is removed. The draft's undo brings the visual back.
+pub fn remove(doc: &Doc, id: &str) -> Result<Removed, String> {
+    if let Some(why) = &doc.read_only {
+        return Err(why.clone());
+    }
+    let (pi, vi) = find(doc, id).ok_or_else(|| format!("the insight has no visual {id}"))?;
+    let (title, clip) = clip(doc, id)?;
+    let patch = json!([
+        {"op": "test", "path": format!("/pages/{pi}/id"), "value": doc.insight.pages[pi].id},
+        {"op": "test", "path": format!("/pages/{pi}/visuals/{vi}/id"), "value": id},
+        {"op": "remove", "path": format!("/pages/{pi}/visuals/{vi}")},
+    ]);
+    Ok(Removed { patch, title, clip })
+}
+
+/// Adds the visual the clipboard carries ([`clip`]) to page `page_id` (the first page when it is not found). It keeps
+/// its id when no visual has it (a cut pasted back), or takes `<id>-copy`, `<id>-copy-2`…; it keeps its place on the
+/// Desktop grid when that place is free, or takes the first free one, its other form factors then flowing from Desktop.
+/// Its dataset must be one of this insight's: a visual is not pasted without the query it reads.
+pub fn paste(doc: &Doc, page_id: Option<&str>, clip: &Value, t: &Texts) -> Result<Dropped, String> {
+    if let Some(why) = &doc.read_only {
+        return Err(why.clone());
+    }
+    if clip.get("kind").and_then(Value::as_str) != Some(CLIP_KIND) {
+        return Err(t.paste_nothing.to_string());
+    }
+    let mut visual: Visual = clip.get("visual").cloned().and_then(|v| serde_json::from_value(v).ok()).ok_or(t.paste_nothing)?;
+    if !doc.insight.queries.iter().any(|q| q.id == visual.query) {
+        return Err(t.paste_no_dataset.replacen("{}", &visual.title, 1));
+    }
+    let insight = &doc.insight;
+    let pi = page_id.and_then(|id| insight.pages.iter().position(|p| p.id == id)).unwrap_or(0);
+    let page = insight.pages.get(pi).ok_or("the insight has no page")?;
+    let taken = |id: &str| insight.pages.iter().flat_map(|p| p.visuals.iter()).any(|v| v.id == id);
+    if taken(&visual.id) {
+        let base = format!("{}-copy", visual.id);
+        let mut id = base.clone();
+        let mut n = 2;
+        while taken(&id) {
+            id = format!("{base}-{n}");
+            n += 1;
+        }
+        visual.id = id;
+    }
+    let want = visual.layout.get(&FormFactor::Desktop).copied().unwrap_or(Cell { x: 0, y: 0, w: 6, h: DEFAULT_ROWS });
+    let busy = cards(page, FormFactor::Desktop).into_iter().any(|c| want.x < c.cell.x + c.cell.w && c.cell.x < want.x + want.w && want.y < c.cell.y + c.cell.h && c.cell.y < want.y + want.h);
+    if busy || !visual.layout.contains_key(&FormFactor::Desktop) {
+        visual.layout.clear();
+        visual.layout.insert(FormFactor::Desktop, free_cell(page, want.w.min(COLUMNS), want.h));
+    }
+    let patch = json!([
+        {"op": "test", "path": format!("/pages/{pi}/id"), "value": page.id},
+        match page.visuals.is_empty() {
+            true => json!({"op": "add", "path": format!("/pages/{pi}/visuals"), "value": [visual]}),
+            false => json!({"op": "add", "path": format!("/pages/{pi}/visuals/-"), "value": visual}),
+        },
+    ]);
+    Ok(Dropped { patch, visual: visual.id, title: visual.title, needs: None })
+}
+
 /// Adds a visual of `kind` to page `page_id` (the first page when it is not found).
 pub fn drop(doc: &Doc, page_id: Option<&str>, kind: VisualKind, t: &Texts) -> Result<Dropped, String> {
     if let Some(why) = &doc.read_only {
