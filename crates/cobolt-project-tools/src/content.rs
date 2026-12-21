@@ -506,7 +506,7 @@ pub const APPLICATION_RULES: [(&str, &str); 16] = [
          A prep flow's Enrich step looks rows up in a reference table: add one from a project CSV with `reference_add`, \
          never by writing `insights/reference/`; `reference_install` downloads a dataset, so it too waits for the \
          developer's explicit go-ahead. \
-         `datasource_add` gives each column a sensitivity from its name and first rows: keep it, and set one lower \
+         `datasource_add` and `reference_add` give each column a sensitivity from its name and first rows: keep it, and set one lower \
          only when the developer says so, never to make a field visible. \
          The programs under `backend/generated/insights/` are generated: never edit them; change the data source or \
          the model, and they are regenerated.",

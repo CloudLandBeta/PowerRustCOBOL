@@ -92,6 +92,12 @@ pub enum ProjectPanelEvent {
     NewInsight,
     /// Spec 117 T34 — *New Model* on the Models group (divergence 23).
     NewModel,
+    /// Spec 118 R11 — *New Flow…* on the Flows group.
+    NewFlow,
+    /// Spec 118 R11 — *Open in Visual Insight Studio* on a flow: its Data mode on it.
+    OpenFlow(String),
+    /// Spec 118 T18 — *Add Reference Table…* on the Reference Tables group.
+    AddReference,
     /// Spec 117 T28 — a command of an insight's context menu.
     Insight { id: String, name: String, action: crate::panels::insight_versions::InsightAction },
     /// User chose "Import existing…" — add an existing file of this kind.
@@ -203,6 +209,38 @@ pub struct ProjectPanel {
     insights: Option<InsightsCache>,
     /// Spec 117 §3.1 — *Show removed*: Removed insights are listed.
     show_removed_insights: bool,
+    /// Spec 118 T18 — the Flows and Reference Tables rows, read again when one of their files changes.
+    prep: Option<PrepCache>,
+}
+
+/// The Flows and Reference Tables rows, and what they were read from. Checking a flow reads its sources and the
+/// reference tables (an IP table is tens of MB), so the rows are read again only when a file they come from changes:
+/// the manifest, a data source, a flow or a table. The files are looked at at most once a second.
+struct PrepCache {
+    looked_at: std::time::Instant,
+    stamp: Vec<(PathBuf, Option<(u64, SystemTime)>)>,
+    flows: Vec<cobolt_project_tools::insight_flow::FlowRow>,
+    references: Vec<cobolt_project_tools::insight_reference::ReferenceRow>,
+    /// Why neither could be read (the manifest).
+    error: Option<String>,
+}
+
+/// The size and modification time of each file the rows are read from.
+fn prep_stamp(root: &Path, proj: &CoboltProject) -> Vec<(PathBuf, Option<(u64, SystemTime)>)> {
+    let manifest = std::fs::read_dir(root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.to_string_lossy().ends_with(".project.toml"));
+    let listed = proj.files.datasources.iter().chain(&proj.files.flows).chain(&proj.files.references).map(|r| root.join(r));
+    manifest
+        .chain(listed)
+        .map(|p| {
+            let meta = std::fs::metadata(&p).ok().and_then(|m| Some((m.len(), m.modified().ok()?)));
+            (p, meta)
+        })
+        .collect()
 }
 
 /// What the Visual Insights rows were read from, and when.
@@ -244,6 +282,7 @@ impl Default for ProjectPanel {
             project_kind: cobolt_compiler::ProjectKind::Desktop,
             insights: None,
             show_removed_insights: false,
+            prep: None,
         }
     }
 }
@@ -1079,11 +1118,12 @@ impl ProjectPanel {
             });
     }
 
-    /// Spec 117 §3.1 (T27) — Data Sources, Models and Insights, each a group
-    /// of rows. A row opens its file; an insight's row shows its state, its
+    /// Spec 117 §3.1 (T27), spec 118 R11 (T18) — Data Sources, Reference Tables, Flows, Models and Insights, each
+    /// a group of rows. A row opens its file; an insight's row shows its state, its
     /// live version and whether the draft differs from it. Removed insights
     /// are listed only with *Show removed*.
     fn show_insight_rows(&mut self, ui: &mut Ui, proj: &CoboltProject, events: &mut Vec<ProjectPanelEvent>, tr: &Tr) {
+        use crate::ui_text::{ide, idef};
         use cobolt_insight::model::SourceKind;
         use cobolt_insight::state::State;
         let Some(root) = self.root.clone() else { return };
@@ -1163,6 +1203,94 @@ impl ProjectPanel {
         });
         if add_source {
             events.push(ProjectPanelEvent::AddDataSource);
+        }
+
+        // Spec 118 T18 — the reference tables and the flows, read again when one of their files changes.
+        let stamp_due = self.prep.as_ref().is_none_or(|c| c.looked_at.elapsed() >= std::time::Duration::from_secs(1));
+        if stamp_due {
+            let stamp = prep_stamp(&root, proj);
+            let changed = self.prep.as_ref().is_none_or(|c| c.stamp != stamp);
+            if changed {
+                let files = &proj.files;
+                let read = cobolt_project_tools::ProjectRoot::open(&root).map(|r| {
+                    let flows = cobolt_project_tools::insight_flow::rows_listed(&r, &files.datasources, &files.flows, &files.references).0;
+                    (flows, cobolt_project_tools::insight_reference::rows_listed(&r, &files.references))
+                });
+                let (flows, references, error) = match read {
+                    Ok((f, r)) => (f, r, None),
+                    Err(e) => (Vec::new(), Vec::new(), Some(e)),
+                };
+                self.prep = Some(PrepCache { looked_at: std::time::Instant::now(), stamp, flows, references, error });
+            } else if let Some(c) = self.prep.as_mut() {
+                c.looked_at = std::time::Instant::now();
+            }
+        }
+        let (flows, references, prep_error) = self.prep.as_ref().map(|c| (c.flows.clone(), c.references.clone(), c.error.clone())).unwrap_or_default();
+        let add_reference = group(ui, "references", ide("Reference Tables"), Some(ide("Add Reference Table…")), &mut |ui| {
+            if let Some(e) = &prep_error {
+                ui.label(RichText::new(format!("  ⚠ {e}")).color(crate::theme::active().warn).small());
+                return;
+            }
+            if references.is_empty() {
+                return empty(ui);
+            }
+            for t in &references {
+                let detail = if t.problem.is_some() {
+                    tr.ins_unreadable.to_string()
+                } else {
+                    idef("{} rows · key {}", &[&t.rows, &t.key.join(", ")])
+                };
+                let resp = row(ui, "table", &t.name, &detail, t.problem.as_deref());
+                let resp = match (&t.label, &t.source, &t.licence) {
+                    (None, None, None) => resp,
+                    _ => resp.on_hover_text([t.label.clone(), t.source.clone(), t.licence.clone()].into_iter().flatten().collect::<Vec<_>>().join("\n")),
+                };
+                #[cfg(test)]
+                ui.data_mut(|d| d.insert_temp(egui::Id::new(("insight_row_text", t.rel.as_str())), format!("{} {detail}", t.name)));
+                if resp.clicked() {
+                    open(events, &t.rel);
+                }
+            }
+        });
+        if add_reference {
+            events.push(ProjectPanelEvent::AddReference);
+        }
+
+        // Spec 118 R11 — New Flow… and Open in Studio open the Data mode on the flow.
+        let new_flow = group(ui, "flows", ide("Flows"), Some(ide("New Flow…")), &mut |ui| {
+            if prep_error.is_some() {
+                return;
+            }
+            if flows.is_empty() {
+                return empty(ui);
+            }
+            for f in &flows {
+                let detail = match (&f.unreadable, f.problems.len()) {
+                    (Some(_), _) => tr.ins_unreadable.to_string(),
+                    (None, 0) => idef("{} steps", &[&f.steps]),
+                    (None, n) => idef("{} steps · {} problems", &[&f.steps, &n]),
+                };
+                let problem = f.unreadable.clone().or_else(|| (!f.problems.is_empty()).then(|| f.problems.iter().take(5).cloned().collect::<Vec<_>>().join("\n")));
+                let shown = if f.label.trim().is_empty() { f.name.as_str() } else { f.label.as_str() };
+                let resp = row(ui, "data-flow", shown, &detail, problem.as_deref());
+                #[cfg(test)]
+                ui.data_mut(|d| d.insert_temp(egui::Id::new(("insight_row_text", f.rel.as_str())), format!("{shown} {detail}")));
+                resp.context_menu(|ui| {
+                    if ui.add_enabled(f.unreadable.is_none(), egui::Button::new(tr.ins_cmd_open_studio)).clicked() {
+                        events.push(ProjectPanelEvent::OpenFlow(f.name.clone()));
+                        ui.close();
+                    }
+                });
+                if resp.clicked() {
+                    open(events, &f.rel);
+                }
+                if resp.double_clicked() && f.unreadable.is_none() {
+                    events.push(ProjectPanelEvent::OpenFlow(f.name.clone()));
+                }
+            }
+        });
+        if new_flow {
+            events.push(ProjectPanelEvent::NewFlow);
         }
 
         // Spec 117 T34 — New Model (divergence 23).
@@ -3640,6 +3768,54 @@ mod insights_category_rows {
 
     fn text(ctx: &egui::Context, rel: &str) -> Option<String> {
         ctx.data(|d| d.get_temp(egui::Id::new(("insight_row_text", rel))))
+    }
+
+    /// Spec 118 R11 (T18) — the category lists the reference tables with their rows and key, and the flows with their
+    /// steps and problems (a file that cannot be read says so); the rows are read again when a flow's file changes.
+    #[test]
+    fn the_category_lists_reference_tables_and_flows() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::write(root.join("Demo.project.toml"), "[project]\nname = \"Demo\"\nversion = \"1.0.0\"\nstructure = 1\nmain = \"\"\n\n[files]\nsources = []\n").unwrap();
+        let pr = cobolt_project_tools::ProjectRoot::open(root).unwrap();
+        let mut host = cobolt_project_tools::HeadlessHost::new(root, "test");
+        let table = cobolt_project_tools::insight_reference::NewTable {
+            name: "suppliers".into(),
+            csv: b"code,rating\nA1,5\nB2,3\nC3,4\n".to_vec(),
+            key: vec!["code".into()],
+            source: Some("Purchasing".into()),
+            ..Default::default()
+        };
+        cobolt_project_tools::insight_reference::add(&mut host, &pr, &table).unwrap();
+        cobolt_project_tools::insight_flow::create(&mut host, &pr, "clean_sales", "Clean sales").unwrap();
+        std::fs::write(root.join("insights/flows/broken.cflow"), "{ not a flow").unwrap();
+        let mut proj = CoboltProject::new("Demo", "src/main.cbl");
+        for rel in ["insights/reference/suppliers.cref", "insights/reference/suppliers.csv", "insights/flows/clean_sales.cflow", "insights/flows/broken.cflow"] {
+            proj.add_file(rel);
+        }
+        assert_eq!((proj.files.flows.len(), proj.files.references.len()), (2, 2));
+
+        let ctx = egui::Context::default();
+        let mut panel = ProjectPanel { root: Some(root.to_path_buf()), ..Default::default() };
+        let mut out = Vec::new();
+        frame(&ctx, 0.0, vec![], &mut panel, &proj, &mut out);
+        frame(&ctx, 0.4, vec![], &mut panel, &proj, &mut out);
+        assert_eq!(text(&ctx, "insights/reference/suppliers.cref").as_deref(), Some("suppliers 3 rows · key code"));
+        assert_eq!(text(&ctx, "insights/reference/suppliers.csv"), None, "a table's CSV is not a row of its own");
+        assert_eq!(text(&ctx, "insights/flows/clean_sales.cflow").as_deref(), Some("Clean sales 0 steps · 1 problems"), "a blank flow has no Output yet");
+        let tr = crate::i18n::Language::English.tr();
+        assert_eq!(text(&ctx, "insights/flows/broken.cflow"), Some(format!("broken {}", tr.ins_unreadable)));
+
+        // A step added outside the tree (the Studio writes the file): the row says so once the file changed.
+        let path = root.join("insights/flows/clean_sales.cflow");
+        let mut flow: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        flow["nodes"] = serde_json::json!([{"id": "out", "kind": "output", "inputs": [], "fields": []}]);
+        std::fs::write(&path, flow.to_string()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        frame(&ctx, 1.6, vec![], &mut panel, &proj, &mut out);
+        let row = text(&ctx, "insights/flows/clean_sales.cflow").unwrap();
+        assert!(row.starts_with("Clean sales 1 steps · ") && row.ends_with(" problems"), "{row}");
+        assert!(out.is_empty(), "drawing asks for nothing");
     }
 
     /// Spec 117 §3.1 (T27) — the category lists the data sources with their

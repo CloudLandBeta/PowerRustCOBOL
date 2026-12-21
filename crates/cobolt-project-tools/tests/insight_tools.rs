@@ -457,7 +457,20 @@ fn a_reference_table_is_added_and_a_flow_enriches_from_it() {
     let a = ok(&mut t, "reference_add", args.clone());
     assert_eq!((a["provider"].as_str(), a["rows"].as_u64(), a["rel"].as_str()), (Some("ref.managers"), Some(3), Some("insights/reference/managers.cref")), "{a}");
     assert_eq!(a["catalogue"]["outputs"], json!([{"name": "manager", "type": "text", "sensitivity": "personal"}, {"name": "headcount", "type": "integer", "sensitivity": "none"}]));
+    assert_eq!(a["proposed"], json!({}), "every level given stands, even none: nothing is proposed");
     refused(&mut t, "reference_add", args, "already");
+    // A level not given is proposed from the column's name and first rows, and declared (spec 118 T12, T18).
+    std::fs::write(dir.join("data/contacts_by_region.csv"), "region,contact_email,notes
+East,a@x.com,ok
+West,b@y.org,
+North,c@z.net,late
+").unwrap();
+    let c = ok(&mut t, "reference_add", json!({"name": "region_contacts", "path": "data/contacts_by_region.csv", "key": ["region"]}));
+    assert_eq!(c["proposed"]["contact_email"]["sensitivity"], "personal", "{c}");
+    assert!(c["proposed"]["contact_email"]["why"].as_str().unwrap().contains("email"), "{c}");
+    assert!(c["proposed"].get("notes").is_none(), "{c}");
+    let cref = std::fs::read_to_string(dir.join("insights/reference/region_contacts.cref")).unwrap();
+    assert!(cref.contains("name = \"contact_email\"\nsensitivity = \"personal\""), "{cref}");
     refused(&mut t, "reference_add", json!({"name": "bad", "path": "data/managers.csv", "key": ["zone"]}), "zone");
     refused(&mut t, "reference_add", json!({"name": "Bad Name", "path": "data/managers.csv", "key": ["region"]}), "");
     refused(&mut t, "reference_add", json!({"name": "far", "path": "../outside.csv", "key": ["region"]}), "");

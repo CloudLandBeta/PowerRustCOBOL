@@ -800,6 +800,8 @@ pub struct CoboltApp {
     insight_dialog: Option<crate::panels::insight_versions::InsightDialog>,
     /// Spec 117 T29 — Add Data Source….
     datasource_wizard: Option<crate::panels::insight_datasource::DataSourceWizard>,
+    /// Spec 118 T18 — Add Reference Table….
+    reference_dialog: Option<crate::panels::insight_reference::ReferenceDialog>,
     /// Spec 117 T32: the Studio's loopback server, while the project it was opened for is open.
     insight_studio: Option<cobolt_project_tools::insight_studio::StudioServer>,
     /// Spec 117 T35: how the Studio's canvas reaches the project's development Backend, once the Studio is open.
@@ -2439,6 +2441,7 @@ impl CoboltApp {
             model_editor: None,
             insight_dialog: None,
             datasource_wizard: None,
+            reference_dialog: None,
             insight_studio: None,
             studio_link: None,
             studio_backend_starting: false,
@@ -18029,6 +18032,7 @@ impl eframe::App for CoboltApp {
         self.show_package_modal(ctx);
         self.show_insight_dialog(ctx);
         self.show_datasource_wizard(ctx);
+        self.show_reference_dialog(ctx);
         self.show_install_modal(ctx);
         self.poll_backend(ctx);
         self.sync_studio_link(ctx);
@@ -18411,12 +18415,31 @@ impl eframe::App for CoboltApp {
                     self.show_grace_chat = false;
                 }
                 // Anything else the tree opens replaces the SQL editor.
-                if !matches!(&ev, ProjectPanelEvent::NewSqlConnection | ProjectPanelEvent::OpenSqlConnection(_) | ProjectPanelEvent::Insight { .. } | ProjectPanelEvent::AddDataSource) {
+                if !matches!(
+                    &ev,
+                    ProjectPanelEvent::NewSqlConnection
+                        | ProjectPanelEvent::OpenSqlConnection(_)
+                        | ProjectPanelEvent::Insight { .. }
+                        | ProjectPanelEvent::AddDataSource
+                        | ProjectPanelEvent::AddReference
+                        | ProjectPanelEvent::NewFlow
+                        | ProjectPanelEvent::OpenFlow(_)
+                ) {
                     self.sql_editor = None;
                 }
                 // Spec 117 T50 — and the model editor, unless it holds unsaved changes. Open decides for
                 // itself (another model, or a file in its place).
-                if !matches!(&ev, ProjectPanelEvent::Open(_) | ProjectPanelEvent::Insight { .. } | ProjectPanelEvent::AddDataSource | ProjectPanelEvent::NewModel | ProjectPanelEvent::NewInsight) {
+                if !matches!(
+                    &ev,
+                    ProjectPanelEvent::Open(_)
+                        | ProjectPanelEvent::Insight { .. }
+                        | ProjectPanelEvent::AddDataSource
+                        | ProjectPanelEvent::NewModel
+                        | ProjectPanelEvent::NewInsight
+                        | ProjectPanelEvent::AddReference
+                        | ProjectPanelEvent::NewFlow
+                        | ProjectPanelEvent::OpenFlow(_)
+                ) {
                     match self.model_editor.as_ref() {
                         Some(ed) if ed.dirty() => {
                             let line = crate::ui_text::idef("{} has unsaved changes; save or revert them first", &[&ed.rel]);
@@ -18432,6 +18455,9 @@ impl eframe::App for CoboltApp {
                     ProjectPanelEvent::AddDataSource => self.open_datasource_wizard(),
                     ProjectPanelEvent::NewInsight => self.new_insight_dialog(),
                     ProjectPanelEvent::NewModel => self.new_model_dialog(),
+                    ProjectPanelEvent::NewFlow => self.new_flow_dialog(),
+                    ProjectPanelEvent::OpenFlow(name) => self.open_flow_in_studio(&name),
+                    ProjectPanelEvent::AddReference => self.open_reference_dialog(),
                     ProjectPanelEvent::OpenGraceChat => {
                         self.show_grace_chat = true;
                         self.show_project_settings = false;

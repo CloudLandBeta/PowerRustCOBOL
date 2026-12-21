@@ -249,7 +249,9 @@ pub fn tools() -> Vec<Tool> {
              jurisdictions, supplier ratings, IP ranges to countries): the CSV is copied to insights/reference/<name>.csv \
              and described in <name>.cref, with the CSV's SHA-256, and both are listed. It becomes the provider \
              ref.<name>, which runs in the Backend: no value leaves it. A CSV in which two rows share a key, or two IP \
-             ranges overlap, is refused. Changes the project.",
+             ranges overlap, is refused. A column whose sensitivity you do not give is classified from its name and \
+             first rows, and declared when that says more than none: the answer's `proposed` says which and why. Keep \
+             it; give a lower level only when the developer says so. Changes the project.",
             json!({
                 "name": s("The table's name: lower case letters, digits and _, starting with a letter (postal_regions)."),
                 "path": s("The CSV, as a project path. Its first line names the columns."),
@@ -265,7 +267,7 @@ pub fn tools() -> Vec<Tool> {
                     "name": s("A column of the CSV."),
                     "type": { "type": "string", "enum": ["text", "integer", "decimal", "date", "boolean"] },
                     "sensitivity": { "type": "string", "enum": ["none", "internal", "personal", "special"] },
-                }, "required": ["name"] }, "description": "Optional: a column's type (text when absent) and sensitivity (none when absent)." },
+                }, "required": ["name"] }, "description": "Optional: a column's type (text when absent) and sensitivity (classified from its name and first rows when absent)." },
             }),
             &["name", "path", "key"],
         ),

@@ -23,8 +23,8 @@
 //! - **A strict content policy**: the Studio loads only its own files, and may connect only to this server.
 //!
 //! The routes, behind the cookie: the Studio's files (`/`, `/index.js`, …) and its API under `/api/`:
-//! - `GET /api/session[?insight=<id>]`: the project, the IDE's language, the insight asked for and the
-//!   project's insights ([`StudioProject`]), read from disk on every request so the states are current;
+//! - `GET /api/session[?insight=<id>][&flow=<name>]`: the project, the IDE's language, the insight and the flow asked
+//!   for, and the project's insights and flows ([`StudioProject`]), read from disk on every request so the states are current;
 //! - `GET /api/insight?id=<id>[&version=<n>]`: the draft or a version, whether it may be changed, and what
 //!   `validate` finds ([`crate::insight_draft::open`], T33);
 //! - `/part/…`: the player's `insight` part, which draws the canvas (T35);
@@ -228,11 +228,21 @@ impl StudioServer {
 
     /// A new launch URL for the browser, opening `insight` (an id) or the picker. Good once, for [`LAUNCH_TTL`].
     pub fn launch_url(&self, insight: Option<&str>) -> Result<String, String> {
+        self.launch_url_at(insight, None)
+    }
+
+    /// A new launch URL that opens the Data mode on `flow` (spec 118 R11): in `insight`'s Studio when one is given,
+    /// otherwise in the Studio of the project's flows alone. A name that is not a flow's is left out.
+    pub fn launch_url_at(&self, insight: Option<&str>, flow: Option<&str>) -> Result<String, String> {
         let token = random_hex()?;
         let mut launches = self.shared.launches.lock().unwrap();
         launches.retain(|_, at| at.elapsed() < LAUNCH_TTL);
         launches.insert(token.clone(), Instant::now());
-        let query = insight.and_then(clean_id).map(|i| format!("?insight={i}")).unwrap_or_default();
+        let args: Vec<String> = [("insight", insight.and_then(clean_id)), ("flow", flow.filter(|f| cobolt_insight::model::is_logical_name(f)))]
+            .into_iter()
+            .filter_map(|(k, v)| v.map(|v| format!("{k}={v}")))
+            .collect();
+        let query = if args.is_empty() { String::new() } else { format!("?{}", args.join("&")) };
         Ok(format!("http://127.0.0.1:{}/launch/{token}{query}", self.shared.port))
     }
 
@@ -369,16 +379,21 @@ fn not_launched(stream: &mut TcpStream, shared: &Shared, head_only: bool) -> std
     respond(stream, 403, "Forbidden", "text/html; charset=utf-8", &[], body.as_bytes(), head_only)
 }
 
-/// `api/session`'s answer.
-pub fn session_json(project: &StudioProject, insight: Option<&str>) -> Value {
+/// `api/session`'s answer: the project, the language, the insight asked for, the flow asked for (spec 118 R11; its
+/// name when the project has it), and the project's insights and flows for the list.
+pub fn session_json(project: &StudioProject, insight: Option<&str>, flow: Option<&str>) -> Value {
     let overview = crate::insight::overview(&project.dir, &project.insights, &[], &[]);
     let row = |r: &crate::insight::InsightRow| json!({"id": r.id, "name": r.name, "state": r.state, "live": r.live});
     let chosen = insight.and_then(|id| overview.insights.iter().find(|r| r.id == id)).map(row);
+    let flows = crate::root::ProjectRoot::open(&project.dir).ok().and_then(|root| crate::insight_flow::names(&root).ok()).unwrap_or_default();
+    let flow = flow.and_then(|f| flows.iter().find(|(n, _)| n == f)).map(|(n, _)| n.clone());
     json!({
         "project": project.name,
         "lang": project.lang,
         "insight": chosen,
+        "flow": flow,
         "insights": overview.insights.iter().map(row).collect::<Vec<_>>(),
+        "flows": flows.iter().map(|(name, label)| json!({"name": name, "label": label})).collect::<Vec<_>>(),
     })
 }
 
@@ -408,7 +423,11 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
         if !fresh || head_only {
             return not_launched(&mut stream, shared, head_only);
         }
-        let to = query_value(&req.query, "insight").and_then(clean_id).map(|i| format!("/#insight={i}")).unwrap_or_else(|| "/".into());
+        let hash: Vec<String> = [("insight", query_value(&req.query, "insight").and_then(clean_id)), ("flow", query_value(&req.query, "flow").filter(|f| cobolt_insight::model::is_logical_name(f)))]
+            .into_iter()
+            .filter_map(|(k, v)| v.map(|v| format!("{k}={v}")))
+            .collect();
+        let to = if hash.is_empty() { "/".to_string() } else { format!("/#{}", hash.join("&")) };
         let cookie = format!("{COOKIE}={}; HttpOnly; SameSite=Strict; Path=/", shared.secret);
         return respond(&mut stream, 303, "See Other", "text/plain; charset=utf-8", &[("Location", to), ("Set-Cookie", cookie)], b"", false);
     }
@@ -417,7 +436,8 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
     }
     if req.path == "/api/session" {
         let project = shared.project.lock().unwrap().clone();
-        let body = session_json(&project, query_value(&req.query, "insight").and_then(clean_id)).to_string();
+        let flow = query_value(&req.query, "flow").filter(|f| cobolt_insight::model::is_logical_name(f));
+        let body = session_json(&project, query_value(&req.query, "insight").and_then(clean_id), flow).to_string();
         return respond(&mut stream, 200, "OK", "application/json; charset=utf-8", &[], body.as_bytes(), head_only);
     }
     // An id is a name, never a path: refused before it reaches the project (as the POST routes do).

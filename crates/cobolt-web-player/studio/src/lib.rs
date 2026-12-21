@@ -52,6 +52,20 @@ pub struct Session {
     /// The project's insights, for the picker.
     #[serde(default)]
     pub insights: Vec<InsightInfo>,
+    /// The flow the Studio was opened on (spec 118 R11): its Data mode starts on it.
+    #[serde(default)]
+    pub flow: Option<String>,
+    /// The project's flows, for the picker.
+    #[serde(default)]
+    pub flows: Vec<FlowInfo>,
+}
+
+/// One prep flow, as the picker lists it.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+pub struct FlowInfo {
+    pub name: String,
+    #[serde(default)]
+    pub label: String,
 }
 
 /// One insight, as the Studio lists it.
@@ -281,6 +295,9 @@ pub fn markup(s: &Session) -> String {
         esc(&s.project)
     ));
     let Some(i) = &s.insight else {
+        if s.flow.is_some() {
+            return data_only(s, t, out);
+        }
         out.push_str(&format!("<span class=\"name none\">{}</span></header>", esc(t.choose)));
         out.push_str("<main class=\"picker glass\"><ul>");
         for i in &s.insights {
@@ -295,7 +312,18 @@ pub fn markup(s: &Session) -> String {
         if s.insights.is_empty() {
             out.push_str(&format!("<li class=\"empty\">{}</li>", esc(t.no_insights)));
         }
-        out.push_str("</ul></main>");
+        out.push_str("</ul>");
+        // The project's flows (spec 118 R11): each opens the Data mode on it.
+        if !s.flows.is_empty() {
+            let ft = flow_texts::FlowTexts::of(t.code);
+            out.push_str(&format!("<h2>{}</h2><ul>", esc(ft.flows)));
+            for f in &s.flows {
+                let label = if f.label.trim().is_empty() { &f.name } else { &f.label };
+                out.push_str(&format!("<li><a href=\"#flow={}\">{}</a> <code>{}</code></li>", esc(&f.name), esc(label), esc(&f.name)));
+            }
+            out.push_str("</ul>");
+        }
+        out.push_str("</main>");
         return out;
     };
     out.push_str(&format!("<span class=\"name\">{}</span>", esc(&i.name)));
@@ -426,6 +454,34 @@ pub fn markup(s: &Session) -> String {
     out.push_str("</div>");
     // The Data mode's stage (spec 118 T15), drawn by the page with [`flow_stage`] while the mode is on.
     out.push_str("<div class=\"fhost\" hidden></div>");
+    out
+}
+
+/// The Studio opened on a flow with no insight (spec 118 R11): the title bar with the modes, Design and Preview
+/// disabled with the reason, and the Data mode's stage, which the page draws with [`flow_stage`]. `out` holds the
+/// title bar's start.
+fn data_only(s: &Session, t: &'static Texts, mut out: String) -> String {
+    let ft = flow_texts::FlowTexts::of(t.code);
+    let name = s.flow.as_deref().unwrap_or_default();
+    let label = s.flows.iter().find(|f| f.name == name).map(|f| f.label.as_str()).filter(|l| !l.trim().is_empty()).unwrap_or(name);
+    out.push_str(&format!("<span class=\"name\">{}</span>", esc(label)));
+    out.push_str(&format!(
+        "<div class=\"seg modes\" role=\"group\" aria-label=\"{0}\"><button type=\"button\" data-mode=\"design\" aria-pressed=\"false\" disabled title=\"{3}\">{0}</button><button type=\"button\" data-mode=\"preview\" aria-pressed=\"false\" disabled title=\"{3}\">{1}</button><button type=\"button\" class=\"on\" data-mode=\"data\" aria-pressed=\"true\">{2}</button></div>",
+        esc(t.design),
+        esc(t.preview),
+        esc(ft.mode),
+        esc(ft.needs_insight)
+    ));
+    out.push_str("<span class=\"sp\"></span><span class=\"status\" role=\"status\"></span>");
+    out.push_str(&format!(
+        "<button type=\"button\" class=\"ib\" data-action=\"undo\" title=\"{0}\" aria-label=\"{0}\" disabled>{1}</button><button type=\"button\" class=\"ib\" data-action=\"redo\" title=\"{2}\" aria-label=\"{2}\" disabled>{3}</button>",
+        esc(t.undo),
+        icons::icon("undo"),
+        esc(t.redo),
+        icons::icon("redo")
+    ));
+    out.push_str("</header>");
+    out.push_str("<div class=\"fhost data-only\"></div>");
     out
 }
 
@@ -562,6 +618,26 @@ mod tests {
         format!(
             r#"{{"project":"PowerInsights","lang":"{lang}","insight":{{"id":"sales","name":"Sales <2026>","state":"{state}","live":2}},"insights":[]}}"#
         )
+    }
+
+    /// Spec 118 R11: opened on a flow with no insight, the Studio is its Data mode, Design and Preview disabled with
+    /// the reason; the list without either names the project's flows beside its insights, each opening its Data mode.
+    #[test]
+    fn a_flow_opens_the_data_mode_alone_and_the_list_names_the_flows() {
+        let alone = shell(r#"{"project":"P","lang":"en","insight":null,"flow":"clean_sales","flows":[{"name":"clean_sales","label":"Clean <sales>"}],"insights":[]}"#).unwrap();
+        assert!(alone.contains("<span class=\"name\">Clean &lt;sales&gt;</span>"), "{alone}");
+        assert!(alone.contains("data-mode=\"design\" aria-pressed=\"false\" disabled title=\"The Design and Preview modes work on an insight"), "{alone}");
+        assert!(alone.contains("class=\"on\" data-mode=\"data\" aria-pressed=\"true\""), "{alone}");
+        assert!(alone.contains("<div class=\"fhost data-only\"></div>") && alone.contains("class=\"status\""), "{alone}");
+        assert!(!alone.contains("class=\"main\"") && !alone.contains("picker"), "no insight's rails, and not the list");
+        for l in ["es", "pt", "ja", "zh", "fr"] {
+            let t = shell(&format!(r#"{{"project":"P","lang":"{l}","flow":"f","flows":[{{"name":"f"}}],"insights":[]}}"#)).unwrap();
+            assert!(t.contains(&esc(flow_texts::FlowTexts::of(l).needs_insight)) && t.contains("<span class=\"name\">f</span>"), "{l}: the name stands for an empty label");
+        }
+        let list = shell(r#"{"project":"P","lang":"en","insight":null,"flows":[{"name":"clean_sales","label":"Clean sales"}],"insights":[{"id":"a","name":"A","state":"created"}]}"#).unwrap();
+        assert!(list.contains("<h2>Flows</h2><ul><li><a href=\"#flow=clean_sales\">Clean sales</a> <code>clean_sales</code></li></ul>"), "{list}");
+        let none = shell(r#"{"project":"P","lang":"en","insights":[]}"#).unwrap();
+        assert!(!none.contains("<h2>"), "no flows, no heading");
     }
 
     /// The shell in the IDE's language, the insight's name escaped, its state and live version.

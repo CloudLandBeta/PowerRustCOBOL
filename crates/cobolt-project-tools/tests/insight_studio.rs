@@ -143,7 +143,7 @@ fn the_studio_answers_only_the_browser_the_ide_launched() {
 }
 
 /// For a look in a real browser: serves the built Studio (`assets/insight-studio`) on the example and
-/// prints two launch URLs, for `PRC_STUDIO_LOOK_SECS` seconds. `cargo test --test insight_studio -- --ignored --nocapture`.
+/// prints two launch URLs (three with `PRC_STUDIO_LOOK_FLOW`), for `PRC_STUDIO_LOOK_SECS` seconds. `cargo test --test insight_studio -- --ignored --nocapture`.
 #[test]
 #[ignore = "serves the built Studio for a person to look at"]
 fn serve_the_built_studio_for_a_look() {
@@ -162,6 +162,10 @@ fn serve_the_built_studio_for_a_look() {
     let _backend = std::env::var_os("PRC_STUDIO_LOOK_RCRUN").map(|rcrun| relay_backend(&server, &PathBuf::from(rcrun), &proj));
     println!("LAUNCH {}", server.launch_url(Some("sales-performance-2026")).unwrap());
     println!("LAUNCH {}", server.launch_url(None).unwrap());
+    // `PRC_STUDIO_LOOK_FLOW`: the Data mode on that flow alone (spec 118 R11).
+    if let Ok(flow) = std::env::var("PRC_STUDIO_LOOK_FLOW") {
+        println!("LAUNCH {}", server.launch_url_at(None, Some(&flow)).unwrap());
+    }
     let secs = std::env::var("PRC_STUDIO_LOOK_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(300);
     std::thread::sleep(std::time::Duration::from_secs(secs));
     if let Some(mut backend) = _backend {
@@ -491,4 +495,44 @@ fn the_studio_makes_and_previews_a_flow_through_its_api() {
     assert_eq!(listed["flows"][0]["problems"], 0, "{listed}");
     drop(server);
     let _ = std::fs::remove_dir_all(&tmp);
+}
+
+/// Spec 118 R11: a launch on a flow opens the Data mode on it, with or without an insight; the session names it when
+/// the project has it, and lists the project's flows for the Studio's list. A name that is not a flow's is left out
+/// of the launch.
+#[test]
+fn a_launch_on_a_flow_opens_its_data_mode() {
+    let tmp = std::env::temp_dir().join(format!("studio-flow-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    studio_files(&tmp.join("studio"));
+    let proj = tmp.join("project");
+    std::fs::create_dir_all(&proj).unwrap();
+    std::fs::write(proj.join("Flows.project.toml"), "[project]\nname = \"Flows\"\nversion = \"1.0.0\"\nstructure = 1\nmain = \"\"\n\n[files]\nsources = []\n").unwrap();
+    let root = cobolt_project_tools::ProjectRoot::open(&proj).unwrap();
+    let mut host = HeadlessHost::new(&proj, "test");
+    cobolt_project_tools::insight_flow::create(&mut host, &root, "clean_sales", "Clean sales").unwrap();
+    let project = StudioProject { dir: proj.clone(), name: "Flows".into(), lang: "en".into(), insights: vec![] };
+    let texts = StudioTexts { not_launched: "Start it from the IDE.".into(), no_data: "No data.".into() };
+    let server = start(&tmp.join("studio"), project, texts, headless(&proj)).unwrap();
+    let p = server.port();
+
+    let url = server.launch_url_at(None, Some("clean_sales")).unwrap();
+    let path = url.strip_prefix(&format!("http://127.0.0.1:{p}")).unwrap().to_owned();
+    assert!(path.ends_with("?flow=clean_sales"), "{path}");
+    let first = get(p, &path, None);
+    assert_eq!(header(&first, "Location"), Some("/#flow=clean_sales"));
+    let cookie = header(&first, "Set-Cookie").unwrap().split(';').next().unwrap().to_owned();
+    let both = server.launch_url_at(Some("sales-2026"), Some("clean_sales")).unwrap();
+    assert!(both.ends_with("?insight=sales-2026&flow=clean_sales"), "{both}");
+    let bad = server.launch_url_at(None, Some("../x")).unwrap();
+    assert!(!bad.contains('?'), "not a flow's name: left out, {bad}");
+
+    let s: serde_json::Value = serde_json::from_str(&get(p, "/api/session?flow=clean_sales", Some(&cookie)).body).unwrap();
+    assert_eq!(s["flow"], "clean_sales");
+    assert!(s["insight"].is_null());
+    assert_eq!(s["flows"], serde_json::json!([{"name": "clean_sales", "label": "Clean sales"}]));
+    let other: serde_json::Value = serde_json::from_str(&get(p, "/api/session?flow=nowhere", Some(&cookie)).body).unwrap();
+    assert!(other["flow"].is_null(), "a flow the project does not have is not opened: {other}");
+    server.stop();
+    std::fs::remove_dir_all(&tmp).ok();
 }

@@ -15212,7 +15212,7 @@ So the tools cover what the IDE offers you:
 | Project Settings and SQL Connections | `project_settings`, `set_project_settings`, `sql_connections`, `set_sql_connection`, `remove_sql_connection`, `test_sql_connection` — a password or a key goes to the IDE's secret store and is never answered back |
 | Save, package, upgrade | `save_project`, `package_project` (a Web project: the install package of every system this computer can make, in `to` or `dist/backend`, section 23.11; `runner_dir` names a folder of runners; the answer comes at once and the steps arrive in the Output), `upgrade_project` |
 | Run, the Backend, the Web Preview, a device | `run_project`, `run_status`, `stop_run`, `start_backend`, `backend_status`, `stop_backend`, `start_web_preview`, `run_mobile`, `create_android_studio_project` |
-| Visual Insight Studio | `open_insight_studio` — opens the Studio on an insight, in the project's Preview browser as the insight's menu does; with `browser` false, it answers a one-time launch address (good for 120 seconds) for a browser the agent drives itself, to look at the Studio or check a change |
+| Visual Insight Studio | `open_insight_studio` — opens the Studio on an insight, in the project's Preview browser as the insight's menu does, or with `flow` in its Data mode on a prep flow; with `browser` false, it answers a one-time launch address (good for 120 seconds) for a browser the agent drives itself, to look at the Studio or check a change |
 | The debugger | `debug_start`, `debug_breakpoints`, `debug_control` (continue, pause, step over, into or out, stop), `debug_state` |
 | Output, problems, Beautify | `read_output`, `read_diagnostics`, `beautify` |
 | The Knowledge Bases | `project_kb_search`, `project_kb_reindex`, `app_kb_search` (your application's `assets/KB`), `kb_lookup`, `kb_search` |
@@ -21470,10 +21470,19 @@ whatever filters it sent.
 ### 27.2 The *Visual Insights* category of the project tree
 
 Every project kind (Desktop, Web and Mobile) shows a **Visual Insights** category, after
-Common Code and before Generated Code, with three groups:
+Common Code and before Generated Code, with five groups:
 
 - **Data Sources:** each source with its kind. The group's **+** (or its right-click menu)
   opens **Add Data Source…**.
+- **Reference Tables:** each table an Enrich step of a prep flow can look rows up in, with its
+  number of rows and its key; hover over it for its label, source and licence. **+** is
+  **Add Reference Table…** (below).
+- **Flows:** each prep flow with its number of steps, and its problems when it has some (hover
+  over ⚠ to read them). **+** is **New Flow…**: it asks for the flow's name (letters, digits
+  and `_`, the name insights read its result by) and a label, creates the flow, and opens
+  Visual Insight Studio in its **Data** mode on it. A double-click on a flow, or **Open in
+  Visual Insight Studio** in its right-click menu, does the same for a flow that exists. The
+  Studio opened on a flow alone shows only its Data mode; Design and Preview work on an insight.
 - **Models:** each model with the sources it reads and its number of fields. **+** is
   **New Model**.
 - **Insights:** each insight with its state and its live version, and *draft changed* when the
@@ -21483,7 +21492,18 @@ A row that cannot be read, or a record edited by hand, shows ⚠ with the reason
 opens it in the **model editor** (below); a click on another row opens its file in the text
 editor. A published version's files open read-only.
 
-<!-- 📷 insights-tree.png — Open `examples/PowerInsights`, publish *Sales performance 2026* once, expand **Visual Insights** and its three groups; capture the tree with the insight's row showing *Published · live v1*. -->
+**Add Reference Table…** lists the project's CSV files (those outside `insights/reference/`).
+The file you choose shows its columns: tick the column, or columns, a lookup reads (the key;
+the first column is ticked for you), and choose how a value is matched: **Exact**, **Folded**
+(ignoring case, accents, spaces and punctuation) or **IP range** (the key is the first and the
+last address of each range). Each other column shows the sensitivity its name and first rows
+propose, with the reason on hover, as **Add Data Source…** does; keep it, or choose another.
+**Add** copies the CSV to `insights/reference/<name>.csv`, writes its descriptor
+`<name>.cref` with the CSV's SHA-256 and the sensitivities, and lists both. The table becomes
+the provider `ref.<name>`, whose lookups run in the Backend. A CSV in which two rows share a
+key, or two IP ranges overlap, is refused before anything is written.
+
+<!-- 📷 insights-tree.png — Open `examples/PowerInsights`, publish *Sales performance 2026* once, expand **Visual Insights** and its five groups; capture the tree with the insight's row showing *Published · live v1*. -->
 <p align="center"><img src="../assets/images/screenshots/insights-tree.png" alt="The Project tree of examples/PowerInsights with Visual Insights open: its Data Sources, Models and Insights groups, and the Sales performance 2026 row showing Published · live v1" width="440"></p>
 
 **Add Data Source…** asks what a data tool asks: a source, then its tables.
@@ -21964,7 +21984,7 @@ call:
 | `insight_render` | a picture of a page, at a form factor, read as an identity you choose (the row policies apply) |
 | `insight_publish`, `insight_versions`, `insight_restore`, `insight_promote` | publishing, listing versions, restoring one and promoting one to Test or Production |
 | `datasource_add`, `datasource_test`, `datasource_sample` | adding, testing and sampling a data source (20 rows at most). `datasource_add` gives each column a sensitivity, as the wizard proposes, with the reason in `why`; its `sensitivity` argument sets a column's yourself |
-| `reference_add`, `reference_install` | adding a reference table from a project CSV (`insights/reference/`, the provider `ref.<name>` of a prep flow's Enrich step), and installing a dataset the product knows how to fetch: `ip_country` downloads IP-to-country data (PDDL-1.0) and checks its SHA-256 |
+| `reference_add`, `reference_install` | adding a reference table from a project CSV (`insights/reference/`, the provider `ref.<name>` of a prep flow's Enrich step; a column given no sensitivity is classified from its name and first rows, and the answer's `proposed` says why), and installing a dataset the product knows how to fetch: `ip_country` downloads IP-to-country data (PDDL-1.0) and checks its SHA-256 |
 | `model_describe`, `model_apply_patch` | reading a model and changing it. A change that names a table or column no source has is refused. |
 
 `insight_publish`, `insight_restore`, `insight_promote` and `reference_install` (it goes to the network) need your

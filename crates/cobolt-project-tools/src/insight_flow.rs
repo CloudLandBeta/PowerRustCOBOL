@@ -10,7 +10,7 @@
 //! writes it: it sends JSON Patches here, and the IDE writes the result, as it does an insight's draft
 //! ([`crate::insight_draft`]).
 //!
-//! - [`list`] the project's flows, each with how many problems it has.
+//! - [`list`] the project's flows, each with how many problems it has; [`names`] only their names and labels.
 //! - [`open`] a flow: its definition, what the engine infers for each step (its columns, the curated fields, the
 //!   problems), and the project's data sources the palette offers.
 //! - [`create`] a blank flow, listed in the manifest.
@@ -52,17 +52,22 @@ fn bad_name(name: &str) -> InsightError {
 /// those that cannot be read.
 fn sources(root: &ProjectRoot) -> Result<(Vec<DataSource>, Providers, Vec<String>), InsightError> {
     let view = cobolt_compiler::project_manifest_view(root.manifest()).map_err(failed)?;
+    Ok(sources_of(root, &view.datasources, &view.references))
+}
+
+/// [`sources`] for the lists given.
+fn sources_of(root: &ProjectRoot, datasources: &[String], references: &[String]) -> (Vec<DataSource>, Providers, Vec<String>) {
     let (mut out, mut problems) = (Vec::new(), Vec::new());
-    for r in &view.datasources {
+    for r in datasources {
         let text = root.resolve(r).and_then(|p| std::fs::read_to_string(p).map_err(|e| e.to_string()));
         match text.and_then(|t| DataSource::from_toml(&t).map_err(|e| e.to_string())) {
             Ok(ds) => out.push(ds),
             Err(e) => problems.push(format!("{r}: {e}")),
         }
     }
-    let (providers, table_problems) = crate::insight_reference::providers(root)?;
+    let (tables, table_problems) = crate::insight_reference::load_listed(root, references);
     problems.extend(table_problems);
-    Ok((out, providers, problems))
+    (out, Providers::with_tables(tables.into_iter().map(|l| l.table).collect()), problems)
 }
 
 /// The manifest's flows: `(name, project-relative path)`, the name being the file's.
@@ -103,21 +108,69 @@ pub fn analysis_json(flow: &Flow, a: &Analysis) -> Value {
     })
 }
 
-/// The project's flows.
-pub fn list(root: &ProjectRoot) -> Result<Value, InsightError> {
-    let (ds, providers, mut problems) = sources(root)?;
+/// A flow as the IDE's tree lists it (spec 118 R11, T18).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FlowRow {
+    /// The `.cflow`, project-relative.
+    pub rel: String,
+    /// The file's name, which is the flow's.
+    pub name: String,
+    pub label: String,
+    pub steps: usize,
+    /// What the engine finds, each as its text: a flow may be unfinished (R10).
+    pub problems: Vec<String>,
+    /// Why the file cannot be read; it has no steps or problems then.
+    pub unreadable: Option<String>,
+}
+
+/// Every flow of the manifest, each read and checked as the Studio checks it. Never fails for one flow: a file that
+/// cannot be read is a row with the reason. Answers with the problems of the data sources and tables the flows read.
+pub fn rows(root: &ProjectRoot) -> Result<(Vec<FlowRow>, Vec<String>), InsightError> {
+    let view = cobolt_compiler::project_manifest_view(root.manifest()).map_err(failed)?;
+    Ok(rows_listed(root, &view.datasources, &view.flows, &view.references))
+}
+
+/// [`rows`] for the lists given, as the IDE holds them: the data sources, the flows and the reference tables.
+pub fn rows_listed(root: &ProjectRoot, datasources: &[String], flows: &[String], references: &[String]) -> (Vec<FlowRow>, Vec<String>) {
+    let (ds, providers, problems) = sources_of(root, datasources, references);
     let refs = providers.refs();
-    let mut flows = Vec::new();
-    for (name, r) in listed(root)? {
-        match root.resolve(&r).map_err(failed).and_then(|p| read(root, &p)) {
+    let rows = flows
+        .iter()
+        .map(|r| (Path::new(r).file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string(), r.clone()))
+        .map(|(name, r)| match root.resolve(&r).map_err(failed).and_then(|p| read(root, &p)) {
             Ok((_, f)) => {
                 let a = f.analyze(&FlowContext { sources: &ds, providers: &refs });
-                flows.push(json!({"name": name, "label": f.label, "rel": r, "problems": a.problems.len()}));
+                FlowRow { rel: r, name, label: f.label.clone(), steps: f.nodes.len(), problems: a.problems.iter().map(|p| p.to_string()).collect(), unreadable: None }
             }
-            Err(e) => problems.push(e.to_string()),
+            Err(e) => FlowRow { rel: r, name, label: String::new(), steps: 0, problems: Vec::new(), unreadable: Some(e.to_string()) },
+        })
+        .collect();
+    (rows, problems)
+}
+
+/// The project's flows.
+pub fn list(root: &ProjectRoot) -> Result<Value, InsightError> {
+    let (rows, mut problems) = rows(root)?;
+    let mut flows = Vec::new();
+    for f in rows {
+        match f.unreadable {
+            None => flows.push(json!({"name": f.name, "label": f.label, "rel": f.rel, "problems": f.problems.len()})),
+            Some(e) => problems.push(e),
         }
     }
     Ok(json!({"flows": flows, "problems": problems}))
+}
+
+/// The project's flows by name and label only, in the manifest's order, without running the engine: what the Studio's
+/// list and its session need. A flow whose file cannot be read is listed by its name, its label empty.
+pub fn names(root: &ProjectRoot) -> Result<Vec<(String, String)>, InsightError> {
+    Ok(listed(root)?
+        .into_iter()
+        .map(|(name, r)| {
+            let label = root.resolve(&r).ok().and_then(|p| read(root, &p).ok()).map(|(_, f)| f.label).unwrap_or_default();
+            (name, label)
+        })
+        .collect())
 }
 
 /// A flow, with what the engine infers, and the sources and enrichment providers the palette offers.

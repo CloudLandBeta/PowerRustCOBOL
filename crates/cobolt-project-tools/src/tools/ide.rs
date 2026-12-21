@@ -174,9 +174,12 @@ pub fn tools() -> Vec<Tool> {
              Studio lists the project's insights. With `browser` false the IDE opens nothing and answers \
              `launch_url`, a one-time address good for 120 seconds, for a browser you drive yourself (to look at the \
              Studio, screenshot it or check a change); it is the developer's session, so open it nowhere else. The \
-             Studio edits the draft; its cards read the development Backend, which the first card starts.",
+             Studio edits the draft; its cards read the development Backend, which the first card starts. With `flow`, \
+             the Studio opens in its Data mode on that prep flow, in the insight's Studio when `name` is given too, \
+             otherwise in the Data mode alone.",
             json!({
                 "name": s("Optional: the insight's id or its name, as insight_describe takes it."),
+                "flow": s("Optional: a prep flow's name (insights/flows/<name>.cflow): the Data mode opens on it."),
                 "browser": { "type": "boolean", "description": "Optional, true by default: open the Studio in the project's Preview browser. False: answer `launch_url` instead." },
             }),
             &[],

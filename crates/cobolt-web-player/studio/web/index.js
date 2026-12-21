@@ -608,10 +608,15 @@ function changed(answer) {
 
 async function draw() {
   await ready;
-  state.id = new URLSearchParams(location.hash.slice(1)).get('insight') || '';
+  const hash = new URLSearchParams(location.hash.slice(1));
+  state.id = hash.get('insight') || '';
+  // A flow in the address (spec 118 R11): the Data mode starts on it, with or without an insight.
+  const asked = new URLSearchParams();
+  if (state.id) asked.set('insight', state.id);
+  if (hash.get('flow')) asked.set('flow', hash.get('flow'));
   let session;
   try {
-    const res = await fetch('api/session' + (state.id ? '?insight=' + encodeURIComponent(state.id) : ''), { cache: 'no-store' });
+    const res = await fetch('api/session' + (asked.toString() ? '?' + asked : ''), { cache: 'no-store' });
     session = await res.text();
     if (!res.ok) { app().textContent = session; return; }
   } catch (e) {
@@ -623,7 +628,10 @@ async function draw() {
   paintPanes();
   document.documentElement.lang = state.lang;
   try { app().innerHTML = shell(session); } catch (e) { app().textContent = String(e); return; }
-  if (!JSON.parse(session).insight) return;
+  const s = JSON.parse(session);
+  state.data = !!s.flow;
+  if (state.data) { state.preview = false; state.flow = null; state.fsel = ''; state.fedge = ''; paintTabs(); }
+  if (!s.insight) { if (s.flow) openData(s.flow); return; }
   try {
     const id = encodeURIComponent(state.id);
     [state.opened, state.catalog] = await Promise.all([call('api/insight?id=' + id), call('api/catalog?id=' + id)]);
@@ -631,6 +639,7 @@ async function draw() {
     state.redo = state.opened.redo || 0;
     paint();
     drawCanvas();
+    if (s.flow) openData(s.flow);
   } catch (e) {
     status(e.message, true);
   }
@@ -995,12 +1004,14 @@ async function previewStep(node) {
   }
 }
 
-async function openData() {
+// The Data mode on the flow open, else on `wanted` (the one the Studio was opened on), else on the first.
+async function openData(wanted) {
   try {
     state.flows = await call('api/flows');
     const names = state.flows.flows.map((f) => f.name);
     if (!state.flow || !names.includes(state.flow.name)) {
-      state.flow = names.length ? await call('api/flow?name=' + encodeURIComponent(names[0])) : null;
+      const first = names.includes(wanted) ? wanted : names[0];
+      state.flow = first ? await call('api/flow?name=' + encodeURIComponent(first)) : null;
       state.fsel = ''; state.fedge = '';
     }
     paintData();

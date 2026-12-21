@@ -169,6 +169,81 @@ impl CoboltApp {
         }
     }
 
+    /// *New Flow…* (spec 118 R11): the dialog that names it.
+    pub(super) fn new_flow_dialog(&mut self) {
+        self.insight_dialog = Some(InsightDialog::new("", "", Kind::NewFlow { name: String::new(), label: String::new() }));
+    }
+
+    /// Creates the blank flow `name` and opens the Studio's Data mode on it (spec 118 R11). A refusal keeps the
+    /// dialog open, saying why.
+    fn create_flow(&mut self, name: &str, label: &str) {
+        let tr = self.lang.tr();
+        let Some(root) = self.insight_root() else { return };
+        let Some(mut host) = self.ui_probe_host(&root) else { return };
+        match cobolt_project_tools::insight_flow::create(&mut host, &root, name, label) {
+            Ok(_) => {
+                self.insight_dialog = None;
+                self.project.refresh_insights();
+                self.open_flow_in_studio(name);
+            }
+            Err(e) => dialog_error(&mut self.insight_dialog, error_text(&tr, &e)),
+        }
+    }
+
+    /// *Open in Visual Insight Studio* on a flow (spec 118 R11): the Studio's Data mode on it, with no insight.
+    pub(super) fn open_flow_in_studio(&mut self, flow: &str) {
+        let tr = self.lang.tr();
+        if self.studio_project().is_none() {
+            return;
+        }
+        match self.studio_launch_at(None, Some(flow), true) {
+            Ok(_) => self.output.push_status(tr.ins_studio_opened.replacen("{}", flow, 1)),
+            Err(e) => self.output.push_status(tr.ins_studio_failed.replacen("{}", &e, 1)),
+        }
+    }
+
+    /// *Add Reference Table…* (spec 118 T18) on the open project.
+    pub(super) fn open_reference_dialog(&mut self) {
+        let Some(root) = self.insight_root() else { return };
+        self.reference_dialog = Some(crate::panels::insight_reference::ReferenceDialog::new(root.dir()));
+    }
+
+    /// Draw Add Reference Table…, and write the table it asks to add with the agents' `reference_add`.
+    pub(super) fn show_reference_dialog(&mut self, ctx: &egui::Context) {
+        use crate::panels::insight_reference::{added_text, ReferenceRequest};
+        let tr = self.lang.tr();
+        let Some(root) = self.insight_root() else {
+            self.reference_dialog = None;
+            return;
+        };
+        let Some(dialog) = self.reference_dialog.as_mut() else { return };
+        match dialog.show(ctx, root.dir(), &tr) {
+            ReferenceRequest::None => {}
+            ReferenceRequest::Close => self.reference_dialog = None,
+            ReferenceRequest::Add(table) => {
+                let Some(mut host) = self.ui_probe_host(&root) else { return };
+                let result = cobolt_project_tools::insight_reference::add(&mut host, &root, &table);
+                let written = std::mem::take(&mut host.written);
+                drop(host);
+                match result {
+                    Ok(answer) => {
+                        self.output.push_status(added_text(&answer));
+                        for w in written {
+                            self.editor.reload_file(&w);
+                        }
+                        self.reference_dialog = None;
+                        self.project.refresh_insights();
+                    }
+                    Err(e) => {
+                        if let Some(d) = self.reference_dialog.as_mut() {
+                            d.error = Some(error_text(&tr, &e));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// Creates the blank insight `name` and opens it in the Studio (§4.1). A refusal keeps the dialog open.
     fn create_insight(&mut self, name: &str) {
         let tr = self.lang.tr();
@@ -281,6 +356,11 @@ impl CoboltApp {
     /// `id` (an insight's id; `None` lists them). With `browse`, the address is opened in the project's Preview
     /// browser, as the insight's menu does; without, it is only answered (the agents' `open_insight_studio`, T45).
     pub(super) fn studio_launch(&mut self, id: Option<&str>, browse: bool) -> Result<String, String> {
+        self.studio_launch_at(id, None, browse)
+    }
+
+    /// [`Self::studio_launch`], its Data mode on `flow` when one is given (spec 118 R11).
+    pub(super) fn studio_launch_at(&mut self, id: Option<&str>, flow: Option<&str>, browse: bool) -> Result<String, String> {
         use cobolt_project_tools::insight_studio as studio;
         use cobolt_project_tools::web::preview::{open_in_browser, BrowserChoice};
         let tr = self.lang.tr();
@@ -302,7 +382,7 @@ impl CoboltApp {
                 self.insight_studio = Some(server);
             }
         }
-        let url = self.insight_studio.as_ref().expect("started above").launch_url(id)?;
+        let url = self.insight_studio.as_ref().expect("started above").launch_url_at(id, flow)?;
         if browse {
             // The browser the project's Preview uses, unless that is a program's path, which the
             // Preview confirms before it runs and the Studio does not ask about.
@@ -442,6 +522,10 @@ impl CoboltApp {
             }
             Request::CreateModel(new_name) => {
                 self.create_model(&new_name);
+                return;
+            }
+            Request::CreateFlow { name: new_name, label: new_label } => {
+                self.create_flow(&new_name, &new_label);
                 return;
             }
         };

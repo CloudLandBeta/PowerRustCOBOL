@@ -182,7 +182,10 @@ impl Table {
         let mut at = Vec::new();
         for (i, h) in header.iter().enumerate().filter(|(i, _)| !key_at.contains(i)) {
             let d = def.columns.iter().find(|c| c.name.eq_ignore_ascii_case(h));
-            outputs.push(ProviderColumn { name: h.clone(), ty: d.and_then(|d| d.ty).unwrap_or(ColumnType::Text), sensitivity: d.and_then(|d| d.sensitivity).unwrap_or_default() });
+            // The declaration stands, even `none`; an undeclared column is as sensitive as its name says, as a data
+            // source's is (spec 118 T12).
+            let sensitivity = d.and_then(|d| d.sensitivity).or_else(|| crate::classify::by_name(h).map(|f| f.sensitivity)).unwrap_or_default();
+            outputs.push(ProviderColumn { name: h.clone(), ty: d.and_then(|d| d.ty).unwrap_or(ColumnType::Text), sensitivity });
             at.push(i);
         }
         if outputs.is_empty() {
@@ -228,6 +231,21 @@ impl Table {
             Match::Folded => fold(text),
             _ => text.trim().to_string(),
         }
+    }
+
+    /// What its first rows and names say of each column it adds whose sensitivity it does not declare, when they say
+    /// more than *none* (spec 118 T12): what adding a table proposes, so the descriptor declares it.
+    pub fn proposed(&self) -> Vec<(String, crate::classify::Finding)> {
+        const SAMPLE: usize = 1000;
+        self.outputs
+            .iter()
+            .zip(&self.at)
+            .filter(|(o, _)| !self.def.columns.iter().any(|c| c.name.eq_ignore_ascii_case(&o.name) && c.sensitivity.is_some()))
+            .filter_map(|(o, &i)| {
+                let f = crate::classify::column(&o.name, self.rows.iter().take(SAMPLE).filter_map(|r| r.get(i)).map(String::as_str))?;
+                (f.sensitivity > Sensitivity::Unrestricted).then(|| (o.name.clone(), f))
+            })
+            .collect()
     }
 
     /// The number of rows it holds.

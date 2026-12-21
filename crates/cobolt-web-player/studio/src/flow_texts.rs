@@ -56,6 +56,8 @@ pub struct FlowTexts {
     pub would_loop: &'static str,
     pub same_step: &'static str,
     pub after_selected: &'static str,
+    /// The disabled Design and Preview of the Studio opened on a flow alone (spec 118 R11).
+    pub needs_insight: &'static str,
 }
 
 impl FlowTexts {
@@ -107,7 +109,7 @@ impl FlowTexts {
             self.hint_filter, self.hint_calculate, self.hint_aggregate, self.hint_fields, self.hint_output, self.enrich, self.hint_enrich, self.canvas_hint,
             self.empty_flow, self.no_step, self.columns, self.columns_n, self.curated, self.problems, self.no_problems,
             self.remove_step, self.step_removed, self.rows, self.preview_note, self.loading, self.no_rows, self.cannot_feed_source,
-            self.would_loop, self.same_step, self.after_selected,
+            self.would_loop, self.same_step, self.after_selected, self.needs_insight,
         ]
     }
 }
@@ -156,6 +158,7 @@ static EN: FlowTexts = FlowTexts {
     would_loop: "That connection would make a loop.",
     same_step: "A step cannot read itself.",
     after_selected: "New steps are added after the selected step.",
+    needs_insight: "The Design and Preview modes work on an insight: open one from Visual Insights in the IDE.",
 };
 
 static ES: FlowTexts = FlowTexts {
@@ -202,6 +205,7 @@ static ES: FlowTexts = FlowTexts {
     would_loop: "Esa conexión formaría un ciclo.",
     same_step: "Un paso no puede leerse a sí mismo.",
     after_selected: "Los pasos nuevos se añaden después del paso seleccionado.",
+    needs_insight: "Los modos Diseño y Vista previa trabajan sobre un insight: abra uno desde Visual Insights en el IDE.",
 };
 
 static PT: FlowTexts = FlowTexts {
@@ -248,6 +252,7 @@ static PT: FlowTexts = FlowTexts {
     would_loop: "Essa ligação formaria um ciclo.",
     same_step: "Uma etapa não pode ler a si mesma.",
     after_selected: "As novas etapas entram depois da etapa selecionada.",
+    needs_insight: "Os modos Design e Visualizar trabalham sobre um insight: abra um em Visual Insights no IDE.",
 };
 
 static JA: FlowTexts = FlowTexts {
@@ -294,6 +299,7 @@ static JA: FlowTexts = FlowTexts {
     would_loop: "その接続はループになります。",
     same_step: "ステップは自分自身を読めません。",
     after_selected: "新しいステップは選択中のステップの後に追加されます。",
+    needs_insight: "デザインとプレビューはインサイトに対して動作します。IDE の Visual Insights から開いてください。",
 };
 
 static ZH: FlowTexts = FlowTexts {
@@ -340,6 +346,7 @@ static ZH: FlowTexts = FlowTexts {
     would_loop: "该连接会形成循环。",
     same_step: "步骤不能读取自身。",
     after_selected: "新步骤添加在所选步骤之后。",
+    needs_insight: "设计和预览针对洞察：请在 IDE 的 Visual Insights 中打开一个。",
 };
 
 static FR: FlowTexts = FlowTexts {
@@ -386,6 +393,7 @@ static FR: FlowTexts = FlowTexts {
     would_loop: "Cette liaison formerait une boucle.",
     same_step: "Une étape ne peut pas se lire elle-même.",
     after_selected: "Les nouvelles étapes s'ajoutent après l'étape sélectionnée.",
+    needs_insight: "Les modes Conception et Aperçu portent sur un insight : ouvrez-en un depuis Visual Insights dans l'IDE.",
 };
 
 /// The inspector's settings of a step (spec 118 T16), apart from the canvas's texts above.

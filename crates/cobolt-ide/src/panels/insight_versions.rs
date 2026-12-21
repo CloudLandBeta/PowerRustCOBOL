@@ -227,6 +227,8 @@ pub enum Request {
     Create(String),
     /// New Model: a starter model of this name.
     CreateModel(String),
+    /// New Flow (spec 118 R11): a blank flow of this name and label.
+    CreateFlow { name: String, label: String },
     Close,
 }
 
@@ -250,6 +252,8 @@ pub enum Kind {
     NewInsight { name: String },
     /// *New Model*, spec 117 §3.1, T34 (divergence 23).
     NewModel { name: String },
+    /// *New Flow…*, spec 118 R11: its name (a table's, which insights read) and its label.
+    NewFlow { name: String, label: String },
     Duplicate { id: String, name: String },
 }
 
@@ -282,6 +286,7 @@ impl InsightDialog {
             Kind::Duplicate { .. } => tr.ins_cmd_duplicate,
             Kind::NewInsight { .. } => return tr.ins_cmd_new_insight.trim_end_matches('…').to_string(),
             Kind::NewModel { .. } => return tr.ins_cmd_new_model.trim_end_matches('…').to_string(),
+            Kind::NewFlow { .. } => return crate::ui_text::ide("New Flow…").trim_end_matches('…').to_string(),
         };
         format!("{} — {}", what.trim_end_matches('…'), self.name)
     }
@@ -511,6 +516,32 @@ impl InsightDialog {
                     if btn(ui, !name.trim().is_empty(), tr.ins_btn_create).clicked() {
                         let name = name.trim().to_string();
                         asked = Some(if model { Request::CreateModel(name) } else { Request::Create(name) });
+                    }
+                    if btn(ui, true, tr.ins_btn_cancel).clicked() {
+                        asked = Some(Request::Close);
+                    }
+                });
+            }
+            Kind::NewFlow { name, label } => {
+                use crate::ui_text::ide;
+                ui.label(egui::RichText::new(ide("A flow prepares data for the project's insights: its result is a table every insight can read, by the flow's name.")).color(dim).small());
+                ui.add_space(6.0);
+                egui::Grid::new("ins_new_flow").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
+                    ui.label(tr.ins_name);
+                    ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY).hint_text("clean_sales"));
+                    ui.end_row();
+                    ui.label(ide("Label"));
+                    ui.add(egui::TextEdit::singleline(label).desired_width(f32::INFINITY));
+                    ui.end_row();
+                });
+                let ok = cobolt_insight::model::is_logical_name(name.trim());
+                if !name.trim().is_empty() && !ok {
+                    ui.label(egui::RichText::new(ide("The name is letters, digits and _, starting with a letter.")).color(dim).small());
+                }
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if btn(ui, ok, tr.ins_btn_create).clicked() {
+                        asked = Some(Request::CreateFlow { name: name.trim().to_string(), label: label.trim().to_string() });
                     }
                     if btn(ui, true, tr.ins_btn_cancel).clicked() {
                         asked = Some(Request::Close);

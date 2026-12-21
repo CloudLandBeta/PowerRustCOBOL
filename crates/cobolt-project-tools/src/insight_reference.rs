@@ -38,25 +38,88 @@ pub struct Loaded {
 
 /// The manifest's reference tables: each loaded, and the problems of those that cannot be, each under its file.
 pub fn load(root: &ProjectRoot) -> Result<(Vec<Loaded>, Vec<String>), InsightError> {
-    let view = cobolt_compiler::project_manifest_view(root.manifest()).map_err(failed)?;
     let (mut out, mut problems) = (Vec::new(), Vec::new());
-    for r in view.references.iter().filter(|r| r.to_ascii_lowercase().ends_with(".cref")) {
-        let loaded = (|| -> Result<Loaded, String> {
-            let p = root.resolve(r)?;
-            let cref = std::fs::read(&p).map_err(|e| format!("cannot be read: {e}"))?;
-            let def = RefTable::from_toml(&String::from_utf8_lossy(&cref))?;
-            let csv_path = p.parent().unwrap_or(Path::new(".")).join(&def.file);
-            let csv = std::fs::read(&csv_path).map_err(|e| format!("{} cannot be read: {e}", def.file))?;
-            let files = [(p.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string(), cref), (def.file.clone(), csv)];
-            let table = Arc::new(Table::new(def, &files[1].1)?);
-            Ok(Loaded { rel: r.clone(), table, files })
-        })();
+    for (r, loaded) in each(root)? {
         match loaded {
             Ok(l) => out.push(l),
             Err(e) => problems.push(format!("{r}: {e}")),
         }
     }
     Ok((out, problems))
+}
+
+/// Each descriptor the manifest lists, loaded or with the reason it cannot be.
+fn each(root: &ProjectRoot) -> Result<Vec<(String, Result<Loaded, String>)>, InsightError> {
+    let view = cobolt_compiler::project_manifest_view(root.manifest()).map_err(failed)?;
+    Ok(each_of(root, &view.references))
+}
+
+/// Each descriptor of `listed` (a `references` list), loaded or with the reason it cannot be.
+fn each_of(root: &ProjectRoot, listed: &[String]) -> Vec<(String, Result<Loaded, String>)> {
+    listed.iter().filter(|r| r.to_ascii_lowercase().ends_with(".cref")).map(|r| (r.clone(), load_one(root, r))).collect()
+}
+
+/// [`load`] for the tables of `listed`, a `references` list as the IDE holds it.
+pub fn load_listed(root: &ProjectRoot, listed: &[String]) -> (Vec<Loaded>, Vec<String>) {
+    let (mut out, mut problems) = (Vec::new(), Vec::new());
+    for (r, loaded) in each_of(root, listed) {
+        match loaded {
+            Ok(l) => out.push(l),
+            Err(e) => problems.push(format!("{r}: {e}")),
+        }
+    }
+    (out, problems)
+}
+
+fn load_one(root: &ProjectRoot, r: &str) -> Result<Loaded, String> {
+    let p = root.resolve(r)?;
+    let cref = std::fs::read(&p).map_err(|e| format!("cannot be read: {e}"))?;
+    let def = RefTable::from_toml(&String::from_utf8_lossy(&cref))?;
+    let csv_path = p.parent().unwrap_or(Path::new(".")).join(&def.file);
+    let csv = std::fs::read(&csv_path).map_err(|e| format!("{} cannot be read: {e}", def.file))?;
+    let files = [(p.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string(), cref), (def.file.clone(), csv)];
+    let table = Arc::new(Table::new(def, &files[1].1)?);
+    Ok(Loaded { rel: r.to_string(), table, files })
+}
+
+/// A reference table as the IDE's tree lists it (spec 118 R11, T18).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReferenceRow {
+    /// The `.cref`, project-relative.
+    pub rel: String,
+    /// The table's name (its provider is `ref.<name>`), or the file's when it cannot be read.
+    pub name: String,
+    pub label: Option<String>,
+    pub rows: usize,
+    pub key: Vec<String>,
+    /// Where its data comes from, and on what terms.
+    pub source: Option<String>,
+    pub licence: Option<String>,
+    /// Why it cannot be loaded: an Enrich step cannot use it then.
+    pub problem: Option<String>,
+}
+
+/// Every reference table of the manifest, as the tree lists it. Never fails for one table.
+pub fn rows(root: &ProjectRoot) -> Result<Vec<ReferenceRow>, InsightError> {
+    let view = cobolt_compiler::project_manifest_view(root.manifest()).map_err(failed)?;
+    Ok(rows_listed(root, &view.references))
+}
+
+/// [`rows`] for `listed`, a `references` list as the IDE holds it.
+pub fn rows_listed(root: &ProjectRoot, listed: &[String]) -> Vec<ReferenceRow> {
+    each_of(root, listed)
+        .into_iter()
+        .map(|(r, loaded)| match loaded {
+            Ok(l) => {
+                let d = &l.table.def;
+                ReferenceRow { rel: r, name: d.name.clone(), label: d.label.clone(), rows: l.table.len(), key: d.key.clone(), source: d.source.clone(), licence: d.licence.clone(), problem: None }
+            }
+            Err(e) => {
+                let name = Path::new(&r).file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
+                ReferenceRow { rel: r.clone(), name, label: None, rows: 0, key: Vec::new(), source: None, licence: None, problem: Some(format!("{r}: {e}")) }
+            }
+        })
+        .collect()
 }
 
 /// The providers the project's flows may use: the product's, then the project's tables that load. The problems of
@@ -71,7 +134,7 @@ fn toml_string(s: &str) -> String {
 }
 
 /// What [`add`] is given: the table's name and CSV, and what the descriptor says of it.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NewTable {
     pub name: String,
     pub label: Option<String>,
@@ -121,8 +184,24 @@ fn descriptor(t: &NewTable) -> String {
 /// Adds a reference table: `insights/reference/<name>.csv` and `<name>.cref`, both listed. The table is loaded
 /// first, so a CSV with two rows for a key (or a key column it does not have) is refused before anything is written.
 /// A name the project has already is refused: to change a table, change its files.
+///
+/// Each column it adds whose sensitivity `t` does not give is classified from its name and first rows, as a data
+/// source's is (spec 118 T12), and declared in the descriptor when that says more than *none*; the answer's
+/// `proposed` says which, and why. A level given stands, even `none`.
 pub fn add<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, t: &NewTable) -> Result<Value, InsightError> {
-    write_table(host, root, t, false)
+    let def = RefTable::from_toml(&descriptor(t)).map_err(|e| InsightError::Invalid(vec![e]))?;
+    let proposed = Table::new(def, &t.csv).map_err(|e| InsightError::Invalid(vec![e]))?.proposed();
+    let mut t = t.clone();
+    for (name, f) in &proposed {
+        let level = Some(f.sensitivity.word().to_string());
+        match t.columns.iter_mut().find(|c| c.0.eq_ignore_ascii_case(name)) {
+            Some(c) => c.2 = level,
+            None => t.columns.push((name.clone(), None, level)),
+        }
+    }
+    let mut answer = write_table(host, root, &t, false)?;
+    answer["proposed"] = proposed.iter().map(|(name, f)| (name.clone(), json!({"sensitivity": f.sensitivity, "why": f.reason()}))).collect::<serde_json::Map<_, _>>().into();
+    Ok(answer)
 }
 
 /// Writes `t`'s two files, the CSV first and its descriptor last, so a reader between the two sees a CSV whose

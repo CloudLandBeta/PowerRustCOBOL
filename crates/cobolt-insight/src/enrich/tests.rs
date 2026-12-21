@@ -172,6 +172,19 @@ sensitivity = "personal"
         t.lookup(&inputs.iter().map(|i| Value::Text(i.to_string())).collect::<Vec<_>>()).unwrap()
     }
 
+    /// Spec 118 T12, T18: a column the descriptor does not give a sensitivity is as sensitive as its name says, as a
+    /// data source's is, and what its rows say too is what adding the table proposes; a level given stands, even none.
+    #[test]
+    fn an_undeclared_column_is_read_by_its_name_and_its_rows_propose_more() {
+        let cref = "format = 1\nname = \"contacts\"\nfile = \"contacts.csv\"\nkey = [\"code\"]\n\n[[columns]]\nname = \"phone\"\nsensitivity = \"none\"\n";
+        let csv = "code,email,phone,reach\nA,a@x.com,+55 21 99999-0000,b@y.org\nB,c@x.com,+55 21 98888-0000,d@y.org\nC,e@x.com,+55 21 97777-0000,f@y.org\n";
+        let t = table(cref, csv).unwrap();
+        let levels: Vec<(String, Sensitivity)> = t.outputs().into_iter().map(|o| (o.name, o.sensitivity)).collect();
+        assert_eq!(levels, [("email".into(), Sensitivity::Personal), ("phone".into(), Sensitivity::Unrestricted), ("reach".into(), Sensitivity::Unrestricted)]);
+        let proposed: Vec<(String, Sensitivity)> = t.proposed().into_iter().map(|(n, f)| (n, f.sensitivity)).collect();
+        assert_eq!(proposed, [("email".into(), Sensitivity::Personal), ("reach".into(), Sensitivity::Personal)], "phone's none stands");
+    }
+
     #[test]
     fn a_table_is_found_by_its_key_and_answers_typed_columns_with_their_sensitivity() {
         let t = table(POSTAL, POSTAL_CSV).unwrap();

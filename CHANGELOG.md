@@ -1,6 +1,23 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.228 — 2026-12-21
+
+**New: the project tree lists prep flows and reference tables, and opens the Studio on a flow (spec 118, T18).** The **Visual Insights** category now has five groups: Data Sources, Reference Tables, Flows, Models and Insights.
+- **Flows.** Each flow is shown with its number of steps, and its problems when it has some; hover over ⚠ to read them. **+** is **New Flow…**: name the flow and give it a label, and it is created and opened in Visual Insight Studio's **Data** mode. A double-click on a flow, or **Open in Visual Insight Studio** in its menu, opens the Data mode on it. A click opens its file.
+- **Opened on a flow alone, the Studio shows only its Data mode.** Design and Preview are disabled, and their tooltip says they work on an insight. The Studio's list of insights now lists the project's flows too, each opening its Data mode.
+- **Reference Tables.** Each table is shown with its number of rows and its key; hover over it for its label, source and licence. **+** is **Add Reference Table…**:
+  - Choose one of the project's CSV files, tick the column or columns a lookup reads, and choose Exact, Folded or IP range matching.
+  - Each other column shows the sensitivity its name and first rows propose, with the reason on hover, as Add Data Source does. Keep it or choose another.
+  - **Add** copies the CSV into `insights/reference/` and writes its descriptor, as the `reference_add` tool does.
+- **The rows stay current.** They are read again when a flow, a data source, a table or the project file changes. Checking a flow reads the reference tables, so the rows are not re-read every second.
+
+**Improved: a reference table's columns get a sensitivity like a data source's (spec 118, T12).**
+- A column whose descriptor gives no sensitivity is as sensitive as its name says (`email`, `phone`…). Before, it was *none*.
+- `reference_add` proposes a level for each column it is not given one for, from the column's name and first rows, and writes it in the descriptor. The answer's new `proposed` member says which columns got one, and why. A level that is given stands, even *none*.
+
+**Improved: `open_insight_studio` takes a `flow`.** The agents' tool opens the Studio's Data mode on a prep flow, in an insight's Studio when `name` is given too.
+
 ## 2.1.227 — 2026-12-21
 
 **New: every data source column gets a sensitivity, proposed from its name and its first rows (spec 118, T12).** The proposal is *none*, *internal*, *personal* or *special*.

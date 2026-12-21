@@ -666,7 +666,7 @@ fn delimiter_text(d: char) -> String {
     }
 }
 
-fn sensitivity_text(tr: &Tr, s: Sensitivity) -> &'static str {
+pub(crate) fn sensitivity_text(tr: &Tr, s: Sensitivity) -> &'static str {
     match s {
         Sensitivity::Unrestricted => tr.dsw_sens_none,
         Sensitivity::Internal => tr.dsw_sens_internal,

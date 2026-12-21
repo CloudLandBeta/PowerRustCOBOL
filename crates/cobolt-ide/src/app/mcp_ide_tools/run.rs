@@ -110,8 +110,8 @@ impl CoboltApp {
     /// for the agent's own browser.
     pub(super) fn mcp_open_insight_studio(&mut self, args: &Value) -> Result<Value, String> {
         let dir = self.mcp_root()?;
-        let StudioTarget { id, name, browse } = studio_target(&dir, args)?;
-        let url = self.studio_launch(id.as_deref(), browse)?;
+        let StudioTarget { id, flow, name, browse } = studio_target(&dir, args)?;
+        let url = self.studio_launch_at(id.as_deref(), flow.as_deref(), browse)?;
         let tr = self.lang.tr();
         self.output.push_status(if browse {
             tr.ins_studio_opened.replacen("{}", &name, 1)
@@ -120,9 +120,9 @@ impl CoboltApp {
         });
         let secs = cobolt_project_tools::insight_studio::LAUNCH_TTL.as_secs();
         Ok(if browse {
-            json!({ "insight": id, "opened": true })
+            json!({ "insight": id, "flow": flow, "opened": true })
         } else {
-            json!({ "insight": id, "opened": false, "launch_url": url, "good_for_seconds": secs, "good_once": true })
+            json!({ "insight": id, "flow": flow, "opened": false, "launch_url": url, "good_for_seconds": secs, "good_once": true })
         })
     }
 
@@ -407,6 +407,8 @@ fn answers_at(url: &str) -> bool {
 #[derive(Debug, PartialEq)]
 pub(super) struct StudioTarget {
     pub id: Option<String>,
+    /// The flow its Data mode opens on (spec 118 R11).
+    pub flow: Option<String>,
     pub name: String,
     pub browse: bool,
 }
@@ -421,6 +423,18 @@ pub(super) fn studio_target(dir: &std::path::Path, args: &Value) -> Result<Studi
         Some(Value::Bool(b)) => *b,
         Some(_) => return Err("`browser` is true or false".to_owned()),
     };
+    // A flow by its name, which the project must have (spec 118 R11).
+    let flow = match arg_str(args, "flow") {
+        None => None,
+        Some(f) => {
+            let flows = cobolt_project_tools::insight_flow::names(&root).map_err(|e| e.to_string())?;
+            let found = flows.iter().find(|(n, _)| n.eq_ignore_ascii_case(f.trim())).map(|(n, _)| n.clone());
+            Some(found.ok_or_else(|| {
+                let names: Vec<&str> = flows.iter().map(|(n, _)| n.as_str()).collect();
+                format!("the project has no flow {f}; its flows: {}", if names.is_empty() { "none".to_owned() } else { names.join(", ") })
+            })?)
+        }
+    };
     // What the Output panel calls it: the insight's name, as its menu says it.
     let name = id
         .as_deref()
@@ -428,8 +442,9 @@ pub(super) fn studio_target(dir: &std::path::Path, args: &Value) -> Result<Studi
         .and_then(|t| cobolt_insight::model::Insight::from_json(&t).ok())
         .map(|i| i.name)
         .or_else(|| id.clone())
+        .or_else(|| flow.clone())
         .unwrap_or_else(|| "Visual Insight Studio".to_owned());
-    Ok(StudioTarget { id, name, browse })
+    Ok(StudioTarget { id, flow, name, browse })
 }
 
 #[cfg(test)]
@@ -455,6 +470,26 @@ mod studio_target_tests {
         assert!(unknown.contains("sales-performance-2026"), "{unknown}");
         let bad = studio_target(dir, &json!({ "browser": "no" })).unwrap_err();
         assert!(bad.contains("true or false"), "{bad}");
+        let none = studio_target(dir, &json!({ "flow": "clean_sales" })).unwrap_err();
+        assert!(none.contains("its flows: none"), "{none}");
+    }
+
+    /// Spec 118 R11: `open_insight_studio` takes a flow by its name, in any case, and names it in the Output panel;
+    /// a flow the project does not have is refused, naming the ones it has.
+    #[test]
+    fn open_insight_studio_takes_a_flow() {
+        let dir = std::env::temp_dir().join(format!("prc-118-r11-tool-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Flows.project.toml"), "[project]\nname = \"Flows\"\nversion = \"1.0.0\"\nstructure = 1\nmain = \"\"\n\n[files]\nsources = []\n").unwrap();
+        let root = cobolt_project_tools::ProjectRoot::open(&dir).unwrap();
+        let mut host = cobolt_project_tools::HeadlessHost::new(&dir, "test");
+        cobolt_project_tools::insight_flow::create(&mut host, &root, "clean_sales", "Clean sales").unwrap();
+        let alone = studio_target(&dir, &json!({ "flow": "CLEAN_SALES", "browser": false })).unwrap();
+        assert_eq!(alone, StudioTarget { id: None, flow: Some("clean_sales".into()), name: "clean_sales".into(), browse: false });
+        let no_flow = studio_target(&dir, &json!({ "flow": "nowhere" })).unwrap_err();
+        assert!(no_flow.contains("its flows: clean_sales"), "{no_flow}");
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
 
