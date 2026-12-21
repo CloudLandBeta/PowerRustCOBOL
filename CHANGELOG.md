@@ -1,6 +1,24 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.225 — 2026-12-21
+
+**New: a prep flow can enrich rows from the project's own reference tables (spec 118, T11).** A reference table is a CSV in `insights/reference/` with a small descriptor (`<name>.cref`) beside it. Postal codes to regions, tax jurisdictions and supplier ratings are typical. An Enrich step uses it as the provider `ref.<name>`, next to the product's `geo.country` and `geo.subdivision`.
+- **Adding one.** The agent tool `reference_add` copies a project CSV in, names the columns a lookup reads, and lists both files under the manifest's new `[files] references`.
+  - It records the CSV's SHA-256. A CSV changed by hand afterwards is refused rather than read, and the flow that uses it says why.
+  - Each added column can be given a type (text, integer, decimal, date, boolean) and a sensitivity, so a personal column stays personal through every later step.
+- **Matching.** `exact` compares the text as it is. `folded` ignores case, accents, spaces and punctuation. `ip_range` finds the range an address falls in, for IPv4 and IPv6; an IPv4-mapped IPv6 address counts as IPv4.
+- **No guessing.** A table with two rows for one key, or with overlapping IP ranges, is refused when it's added. A value that matches nothing gives NULL.
+- **The same tables everywhere.** The Studio's palette, the flow preview, Publish and the Backend all check and run a flow with the same providers. A draft reads `insights/reference/`. Publish freezes both files of every table in the version, so a published version keeps answering from the data it was published with.
+- **Lookups run in the Backend.** No value leaves it.
+
+**New: IP address to country, on request (spec 118, T10).** The agent tool `reference_install` with `dataset = "ip_country"` downloads sapics/ip-location-db's `user-country` files, IPv4 and IPv6 (public domain, PDDL-1.0, updated daily). It checks each file against the SHA-256 the release publishes beside it, and writes the table `ref.ip_country` with its source and release date.
+- A digest that doesn't match writes nothing, and the previous table stays as it was.
+- It goes to the network, so an agent calls it only with the developer's go-ahead. Run it again to update the data.
+
+**Changed: the agent tools list two more.** `reference_add` and `reference_install`, for 82 in all; the Visual Insights golden rule names them.
+
+
 ## 2.1.224 — 2026-12-21
 
 **New: prep flows can enrich rows from reference data that ships with the product (spec 118, T9 and T10).** Add an **Enrich** step from the Data mode's palette. Pick a provider, the column it looks up and the columns to add.

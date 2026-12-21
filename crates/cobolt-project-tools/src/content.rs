@@ -503,6 +503,9 @@ pub const APPLICATION_RULES: [(&str, &str); 16] = [
          `state.toml` or a version folder. An insight change is done only when `insight_validate` is clean and you have \
          looked at `insight_render` for each form factor that changed. `insight_publish`, `insight_restore` and \
          `insight_promote` change what is served: call them only with the developer's explicit go-ahead in the conversation for that insight. \
+         A prep flow's Enrich step looks rows up in a reference table: add one from a project CSV with `reference_add`, \
+         never by writing `insights/reference/`; `reference_install` downloads a dataset, so it too waits for the \
+         developer's explicit go-ahead. \
          The programs under `backend/generated/insights/` are generated: never edit them; change the data source or \
          the model, and they are regenerated.",
     ),

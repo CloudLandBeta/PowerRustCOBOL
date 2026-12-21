@@ -996,6 +996,9 @@ struct ProjectFiles {
     /// The prep flows (`.cflow`, spec 118 R1).
     #[serde(default)]
     flows: Vec<String>,
+    /// The reference tables (`.cref` and its CSV, spec 118 T11).
+    #[serde(default)]
+    references: Vec<String>,
 }
 
 /// The two focus-ring constants every generated `main.rs` carries, as
@@ -1321,6 +1324,9 @@ pub struct ManifestView {
     pub models: Vec<String>,
     /// `[files] flows` (spec 118 R1): the prep flows, curated datasets built as graphs.
     pub flows: Vec<String>,
+    /// `[files] references` (spec 118 T11): the reference tables an Enrich step looks rows up in, each a `.cref` and
+    /// the CSV it names.
+    pub references: Vec<String>,
     /// `[insights]`, its defaults when the manifest has none (spec 117 §3.2).
     pub insights_settings: project_kind::InsightsSettings,
     /// `[[crates]]` lib names (`ExternalCrate::lib_name`), in manifest order.
@@ -1425,6 +1431,7 @@ pub fn project_manifest_view(manifest_path: &Path) -> Result<ManifestView, Strin
         datasources: m.files.datasources,
         models: m.files.models,
         flows: m.files.flows,
+        references: m.files.references,
         insights_settings: m.insights,
         crates: m.crates.iter().map(ExternalCrate::lib_name).collect(),
         kind: m.project.kind,

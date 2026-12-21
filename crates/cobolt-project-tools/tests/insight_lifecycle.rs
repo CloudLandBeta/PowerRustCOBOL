@@ -415,3 +415,134 @@ fn insight_a_version_freezes_the_projects_flows() {
     assert_eq!(one.version, Some(1));
     clean(&dir);
 }
+
+/// Spec 118 T11: a reference table is added from a CSV, a flow enriches from it, and a version freezes both of its
+/// files; a table whose CSV changed since it was added is refused, and so is Publish.
+#[test]
+fn insight_a_version_freezes_the_projects_reference_tables() {
+    use cobolt_project_tools::insight_reference::{self as reference, NewTable};
+    use cobolt_project_tools::{FileList, ProjectHost};
+    let (dir, root, mut host) = project("references");
+    std::fs::create_dir_all(dir.join("data")).unwrap();
+    let csv = "channel,group,weight\nRetail,Direct,1.5\nPartner,Indirect,0.5\n";
+    std::fs::write(dir.join("data/channels.csv"), csv).unwrap();
+    let mut t = NewTable {
+        name: "channels".into(),
+        label: Some("Channel to sales group".into()),
+        csv: csv.as_bytes().to_vec(),
+        key: vec!["channel".into()],
+        matching: Some(cobolt_insight::enrich::table::Match::Folded),
+        source: Some("Sales operations".into()),
+        columns: vec![("weight".into(), Some("decimal".into()), None)],
+        ..NewTable::default()
+    };
+    let added = reference::add(&mut host, &root, &t).unwrap();
+    assert_eq!((added["provider"].as_str(), added["rows"].as_u64()), (Some("ref.channels"), Some(2)));
+    assert_eq!(added["catalogue"]["outputs"][1], serde_json::json!({"name": "weight", "type": "decimal", "sensitivity": "none"}));
+    let manifest = std::fs::read_to_string(root.manifest()).unwrap();
+    assert!(manifest.contains("insights/reference/channels.cref") && manifest.contains("insights/reference/channels.csv"), "{manifest}");
+    let cref = std::fs::read_to_string(dir.join("insights/reference/channels.cref")).unwrap();
+    assert!(cref.contains(&format!("sha256 = \"{}\"", cobolt_insight::version::sha256_hex(csv.as_bytes()))), "{cref}");
+    assert!(reference::add(&mut host, &root, &t).is_err(), "added already");
+    t.name = "twice".into();
+    t.csv = b"channel,group\nRetail,A\nretail,B\n".to_vec();
+    let described = std::mem::take(&mut t.columns);
+    let e = reference::add(&mut host, &root, &t).unwrap_err().to_string();
+    assert!(e.contains("the same key"), "folded, two rows for Retail: {e}");
+    t.columns = described;
+    let e = reference::add(&mut host, &root, &t).unwrap_err().to_string();
+    assert!(e.contains("weight"), "a described column the CSV does not have: {e}");
+    assert!(!dir.join("insights/reference/twice.csv").exists(), "nothing written for a refused table");
+
+    let flow = include_str!("../../cobolt-insight/tests/fixtures/sales.cflow").replace("\"LEDGER-PG\"", "\"LEDGER\"").replace(
+        r#"{ "id": "out", "kind": "output", "inputs": ["with_tickets"],"#,
+        r#"{ "id": "groups", "kind": "enrich", "inputs": ["with_tickets"], "provider": "ref.channels", "map": { "channel": "channel" }, "add": { "channel_group": "group" } },
+    { "id": "out", "kind": "output", "inputs": ["groups"],"#,
+    );
+    let rel = "insights/flows/sales_prepared.cflow";
+    std::fs::create_dir_all(dir.join("insights/flows")).unwrap();
+    std::fs::write(dir.join(rel), &flow).unwrap();
+    host.record(rel, FileList::Flows).unwrap();
+    let checked = insight::validate(&host, &root, ID).unwrap();
+    assert!(checked.errors.is_empty(), "{:?}", checked.errors);
+    insight::publish(&mut host, &root, ID, &ana("2026-12-21T10:00:00Z"), &PublishOptions::default()).unwrap();
+    let v1 = dir.join("insights").join(ID).join("versions/v0001");
+    version::verify(&v1).unwrap();
+    assert_eq!(std::fs::read_to_string(v1.join("reference/channels.csv")).unwrap(), csv, "frozen byte for byte");
+    assert_eq!(std::fs::read_to_string(v1.join("reference/channels.cref")).unwrap(), cref);
+
+    // The CSV changed by hand: its descriptor's SHA-256 no longer matches, so the table is not read, and the flow that
+    // enriches from it does not check.
+    std::fs::write(dir.join("insights/reference/channels.csv"), "channel,group,weight\nRetail,Other,1\n").unwrap();
+    let checked = insight::validate(&host, &root, ID).unwrap();
+    assert!(checked.errors.iter().any(|e| e.contains("is not the file that was installed")), "{:?}", checked.errors);
+    clean(&dir);
+}
+
+/// Spec 118 T10 (Q4): the IP-to-country table is installed from a release served on loopback, as sapics publishes
+/// it (a CSV per family, each with its SHA-256 beside it), checked, and looked up; an update whose digest does not
+/// match writes nothing and the table stays as it was.
+#[test]
+fn insight_the_ip_to_country_table_is_installed_checked_and_looked_up() {
+    use cobolt_insight::flow::Provider;
+    use cobolt_insight::formula::Value as V;
+    use cobolt_project_tools::insight_reference as reference;
+    use std::io::{BufRead, BufReader, Write};
+    use std::sync::{Arc, Mutex};
+
+    let v4 = "1.0.0.0,1.0.0.255,AU\n1.0.1.0,1.0.3.255,CN\n";
+    let v6 = "ip_range_start,ip_range_end,country_code\n2001:200::,2001:200:ffff:ffff:ffff:ffff:ffff:ffff,JP\n";
+    let sum = |text: &str, file: &str| format!("{}  {file}\n", cobolt_insight::version::sha256_hex(text.as_bytes()));
+    let files: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(vec![
+        ("/latest/user-country-ipv4.csv".into(), v4.into()),
+        ("/latest/user-country-ipv6.csv".into(), v6.into()),
+        ("/checksum/user-country-ipv4.csv.sha256".into(), sum(v4, "user-country-ipv4.csv")),
+        ("/checksum/user-country-ipv6.csv.sha256".into(), cobolt_insight::version::sha256_hex(v6.as_bytes())),
+    ]));
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let served = files.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut first = String::new();
+            reader.read_line(&mut first).unwrap();
+            let mut line = String::new();
+            while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                line.clear();
+            }
+            let path = first.split_whitespace().nth(1).unwrap_or_default().to_string();
+            let found = served.lock().unwrap().iter().find(|(p, _)| *p == path).map(|(_, b)| b.clone());
+            let mut out = stream;
+            let _ = match found {
+                Some(body) => write!(out, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nLast-Modified: Sun, 20 Dec 2026 23:54:09 GMT\r\nConnection: close\r\n\r\n{body}", body.len()),
+                None => write!(out, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
+            };
+        }
+    });
+
+    let (dir, root, mut host) = project("ip-country");
+    let installed = reference::install_ip_country(&mut host, &root, &base, "2026-12-21").unwrap();
+    assert_eq!((installed["provider"].as_str(), installed["rows"].as_u64()), (Some("ref.ip_country"), Some(3)), "{installed}");
+    let cref = std::fs::read_to_string(dir.join("insights/reference/ip_country.cref")).unwrap();
+    assert!(cref.contains("match = \"ip_range\"") && cref.contains("licence = \"PDDL-1.0\"") && cref.contains("release = \"2026-12-20\""), "{cref}");
+    let (tables, problems) = reference::load(&root).unwrap();
+    assert!(problems.is_empty(), "{problems:?}");
+    let t = &tables[0].table;
+    let country = |ip: &str| t.lookup(&[V::Text(ip.into())]).unwrap()[0].clone();
+    assert_eq!(country("1.0.2.5"), V::Text("CN".into()));
+    assert_eq!(country("::ffff:1.0.0.7"), V::Text("AU".into()), "an IPv4-mapped address is the IPv4 one");
+    assert_eq!(country("2001:200:1::1"), V::Text("JP".into()));
+    assert_eq!(country("8.8.8.8"), V::Null, "outside every range");
+
+    // An update whose file is not the one its checksum describes: refused, nothing written.
+    files.lock().unwrap()[1].1 = "2001:200::,2001:200:ffff:ffff:ffff:ffff:ffff:ffff,BR\n".into();
+    let before = std::fs::read(dir.join("insights/reference/ip_country.csv")).unwrap();
+    let e = reference::install_ip_country(&mut host, &root, &base, "2026-12-21").unwrap_err().to_string();
+    assert!(e.contains("user-country-ipv6.csv is not the file its release describes") && e.contains("Nothing was written"), "{e}");
+    assert_eq!(std::fs::read(dir.join("insights/reference/ip_country.csv")).unwrap(), before);
+    // A release with no checksum file is refused too.
+    files.lock().unwrap().retain(|(p, _)| p != "/checksum/user-country-ipv4.csv.sha256");
+    assert!(reference::install_ip_country(&mut host, &root, &base, "2026-12-21").unwrap_err().to_string().contains("404"));
+    clean(&dir);
+}

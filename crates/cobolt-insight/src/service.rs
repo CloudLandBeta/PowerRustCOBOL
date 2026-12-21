@@ -584,12 +584,68 @@ pub fn flows_in(dir: &std::path::Path) -> Result<Vec<crate::flow::Flow>, Refused
         .collect()
 }
 
-/// What a version (or the draft) serves: its definition, its model, its sources and its flows.
+/// The reference tables of a folder (spec 118 T11): every `*.cref` in name order, each with the CSV it names beside
+/// it. Each one loaded, or why it cannot be. A table is kept in memory between answers while its two files are the
+/// same (their length and time), since an IP table is large.
+pub fn tables_in(dir: &std::path::Path) -> Vec<(String, Result<std::sync::Arc<crate::enrich::table::Table>, String>)> {
+    use crate::enrich::table::{RefTable, Table};
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, OnceLock};
+    type Stamp = Vec<(u64, Option<std::time::SystemTime>)>;
+    type Cache = Mutex<HashMap<std::path::PathBuf, (Stamp, Arc<Table>)>>;
+    static CACHE: OnceLock<Cache> = OnceLock::new();
+    let stamp = |p: &std::path::Path| std::fs::metadata(p).map(|m| (m.len(), m.modified().ok())).unwrap_or((0, None));
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "cref")).collect();
+    paths.sort();
+    paths
+        .into_iter()
+        .map(|p| {
+            let shown = p.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+            let loaded = (|| {
+                let def = RefTable::from_toml(&read(&p).map_err(|e| e.message)?).map_err(|e| format!("{shown}: {e}"))?;
+                let csv = dir.join(&def.file);
+                let now: Stamp = vec![stamp(&p), stamp(&csv)];
+                let cache = CACHE.get_or_init(Default::default);
+                if let Some((was, t)) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&p) {
+                    if *was == now {
+                        return Ok(t.clone());
+                    }
+                }
+                let bytes = std::fs::read(&csv).map_err(|e| format!("{} cannot be read: {e}", csv.display()))?;
+                let t = Arc::new(Table::new(def, &bytes)?);
+                cache.lock().unwrap_or_else(|e| e.into_inner()).insert(p.clone(), (now, t.clone()));
+                Ok(t)
+            })();
+            (shown, loaded)
+        })
+        .collect()
+}
+
+/// What a version (or the draft) serves: its definition, its model, its sources, its flows and the enrichment
+/// providers they read.
 struct Served {
     insight: crate::model::Insight,
     model: SemanticModel,
     sources: Vec<crate::model::DataSource>,
     flows: Vec<crate::flow::Flow>,
+    providers: crate::enrich::Providers,
+    /// The draft's reference tables that cannot be read, said in a refusal of a flow that does not check.
+    table_problems: Vec<String>,
+}
+
+/// The providers of a folder's reference tables. A version's table that cannot be read is damage; a draft's is left
+/// out, and its problem kept.
+fn providers_in(dir: &std::path::Path, version: bool) -> Result<(crate::enrich::Providers, Vec<String>), Refused> {
+    let (mut tables, mut problems) = (Vec::new(), Vec::new());
+    for (name, t) in tables_in(dir) {
+        match t {
+            Ok(t) => tables.push(t),
+            Err(e) if version => return refused(format!("The version's reference table {name} cannot be read: {e}")),
+            Err(e) => problems.push(e),
+        }
+    }
+    Ok((crate::enrich::Providers::with_tables(tables), problems))
 }
 
 /// Loads `insights/<id>/` under the project folder `root`: the draft, with the project's model
@@ -610,14 +666,16 @@ fn load(root: &std::path::Path, id: &str, version: &str) -> Result<Served, Refus
         let model = parse_model(&root.join(rel))?;
         let sources = sources_in(&insights.join("datasources"))?;
         let flows = flows_in(&insights.join("flows"))?;
-        return Ok(Served { insight, model, sources, flows });
+        let (providers, table_problems) = providers_in(&insights.join("reference"), false)?;
+        return Ok(Served { insight, model, sources, flows, providers, table_problems });
     }
     let dir = verified_version(root, id, version_number(version)?)?;
     let insight = parse_insight(&dir.join("insight.cins"))?;
     let model = parse_model(&dir.join("model.csem"))?;
     let sources = sources_in(&dir.join("datasources"))?;
     let flows = flows_in(&dir.join("flows"))?;
-    Ok(Served { insight, model, sources, flows })
+    let (providers, table_problems) = providers_in(&dir.join("reference"), true)?;
+    Ok(Served { insight, model, sources, flows, providers, table_problems })
 }
 
 /// The folder of version `number` of `id` under `root`'s `insights/`, once it is known to be served: the deployment
@@ -818,11 +876,14 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
     // The flows: a version's were checked when it was published, so one that does not check now is damage. A draft's
     // flow with a problem is left out (the Studio shows the problem), and a query that reads it is refused by name.
     let is_draft = q.version.eq_ignore_ascii_case("draft");
-    let (curated, broken) = crate::flow::Curated::all(served.flows, &served.sources);
+    let (curated, broken) = crate::flow::Curated::all(served.flows, &served.sources, &served.providers);
     for (name, problems) in &broken {
         let reads_it = std::iter::once(&frozen.from).chain(frozen.joins.iter().map(|j| &j.table)).any(|t| t.table.eq_ignore_ascii_case(name));
         if !is_draft || reads_it {
-            let why = problems.first().map(|p| p.to_string()).unwrap_or_default();
+            let mut why = problems.first().map(|p| p.to_string()).unwrap_or_default();
+            for t in &served.table_problems {
+                why.push_str(&format!(" ({t})"));
+            }
             let code = if is_draft { refusal::STATEMENT } else { refusal::DAMAGED };
             return Err((code, Refused { message: format!("The flow {name} does not check: {why}") }));
         }

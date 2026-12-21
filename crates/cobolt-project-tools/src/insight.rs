@@ -313,7 +313,19 @@ fn read_draft(root: &ProjectRoot, id: &str) -> Result<Draft, Vec<String>> {
         }
         read_paths.push(p);
     }
-    let (curated, broken) = cobolt_insight::flow::Curated::all(flows, &sources);
+    // The reference tables (spec 118 T11): both files of each frozen under reference/, as the Backend reads them.
+    let (tables, table_problems) = crate::insight_reference::load(root).map_err(|e| vec![e.to_string()])?;
+    problems.extend(table_problems);
+    for t in &tables {
+        for (name, bytes) in &t.files {
+            files.push((format!("reference/{name}"), bytes.clone()));
+        }
+        if let Ok(p) = root.resolve(&t.rel) {
+            read_paths.push(p);
+        }
+    }
+    let providers = cobolt_insight::enrich::Providers::with_tables(tables.into_iter().map(|t| t.table).collect());
+    let (curated, broken) = cobolt_insight::flow::Curated::all(flows, &sources, &providers);
     if problems.is_empty() {
         Ok(Draft { insight, model, sources, curated, broken, files, read: read_paths })
     } else {

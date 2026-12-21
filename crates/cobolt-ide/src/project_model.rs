@@ -887,6 +887,9 @@ pub struct ProjectFiles {
     /// The prep flows (`insights/flows/*.cflow`, spec 118 R1): curated datasets built as graphs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub flows: Vec<String>,
+    /// The reference tables (`insights/reference/`, spec 118 T11): each a `.cref` and the CSV it names.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub references: Vec<String>,
 }
 
 /// The Visual Insights lists of `[files]` (spec 117 §3.2, spec 118 R1).
@@ -896,6 +899,7 @@ pub enum InsightList {
     Datasources,
     Models,
     Flows,
+    References,
 }
 
 impl InsightList {
@@ -919,6 +923,9 @@ impl InsightList {
             Some("cdsrc") => Some(InsightList::Datasources),
             Some("csem") => Some(InsightList::Models),
             Some("cflow") => Some(InsightList::Flows),
+            Some("cref") => Some(InsightList::References),
+            // A reference table's data travels with its descriptor.
+            Some("csv") if rel.strip_prefix("insights/reference/").is_some_and(|n| !n.is_empty() && !n.contains('/')) => Some(InsightList::References),
             _ => None,
         }
     }
@@ -1170,6 +1177,7 @@ impl CoboltProject {
             InsightList::Datasources => &mut self.files.datasources,
             InsightList::Models => &mut self.files.models,
             InsightList::Flows => &mut self.files.flows,
+            InsightList::References => &mut self.files.references,
         };
         if !files.contains(&rel) {
             files.push(rel);
@@ -1220,10 +1228,11 @@ impl CoboltProject {
         self.files.datasources.retain(|f| f != &rel);
         self.files.models.retain(|f| f != &rel);
         self.files.flows.retain(|f| f != &rel);
+        self.files.references.retain(|f| f != &rel);
     }
 
     /// Every tracked file list, mutably (spec 033 folder ops iterate all of them).
-    fn all_lists_mut(&mut self) -> [&mut Vec<String>; 11] {
+    fn all_lists_mut(&mut self) -> [&mut Vec<String>; 12] {
         let ProjectFiles {
             sources,
             forms,
@@ -1236,8 +1245,9 @@ impl CoboltProject {
             datasources,
             models,
             flows,
+            references,
         } = &mut self.files;
-        [sources, forms, assets, documentation, generated, indexed, backend, insights, datasources, models, flows]
+        [sources, forms, assets, documentation, generated, indexed, backend, insights, datasources, models, flows, references]
     }
 
     /// Rewrite every tracked path under the folder `old_dir` to sit under
@@ -1381,6 +1391,7 @@ impl CoboltProject {
             .chain(self.files.datasources.iter())
             .chain(self.files.models.iter())
             .chain(self.files.flows.iter())
+            .chain(self.files.references.iter())
             .map(|s| s.as_str())
     }
 
@@ -3287,6 +3298,9 @@ mod project_kind_tests {
         assert_eq!(InsightList::of_path("insights\\models\\m.csem"), Some(InsightList::Models));
         assert_eq!(InsightList::of_path("insights/flows/sales_prepared.cflow"), Some(InsightList::Flows), "spec 118 R1");
         assert_eq!(InsightList::of_path("insights/a/versions/v0001/flows/f.cflow"), None, "a frozen flow is in no list");
+        assert_eq!(InsightList::of_path("insights/reference/postal.cref"), Some(InsightList::References), "spec 118 T11");
+        assert_eq!(InsightList::of_path("insights/reference/postal.csv"), Some(InsightList::References), "its data with it");
+        assert_eq!(InsightList::of_path("data/postal.csv"), None, "any other CSV is not a reference table's");
         assert_eq!(InsightList::of_path("insights/a/versions/v0001/insight.cins"), None);
         assert_eq!(InsightList::of_path("insights/a/state.toml"), None);
         let mut p = CoboltProject::new("Demo", "src/main.cbl");

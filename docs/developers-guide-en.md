@@ -21939,7 +21939,7 @@ rows. A token, when a call carries one, still wins.
 
 ### 27.6 Working with a coding agent
 
-The plugin's MCP server has 13 tools for insights. They call exactly what the IDE's commands
+The plugin's MCP server has 16 tools for insights. They call exactly what the IDE's commands
 call:
 
 | Tools | For |
@@ -21948,9 +21948,11 @@ call:
 | `insight_render` | a picture of a page, at a form factor, read as an identity you choose (the row policies apply) |
 | `insight_publish`, `insight_versions`, `insight_restore`, `insight_promote` | publishing, listing versions, restoring one and promoting one to Test or Production |
 | `datasource_add`, `datasource_test`, `datasource_sample` | adding, testing and sampling a data source (20 rows at most) |
+| `reference_add`, `reference_install` | adding a reference table from a project CSV (`insights/reference/`, the provider `ref.<name>` of a prep flow's Enrich step), and installing a dataset the product knows how to fetch: `ip_country` downloads IP-to-country data (PDDL-1.0) and checks its SHA-256 |
 | `model_describe`, `model_apply_patch` | reading a model and changing it. A change that names a table or column no source has is refused. |
 
-`insight_publish`, `insight_restore` and `insight_promote` need your explicit go-ahead in the conversation, and the
+`insight_publish`, `insight_restore`, `insight_promote` and `reference_install` (it goes to the network) need your
+explicit go-ahead in the conversation, and the
 version's history records that an agent acted with it. The plugin's rule asks the agent to work
 through the tools, never to edit the generated programs, and to call a change done only when
 `insight_validate` is clean and it has looked at `insight_render`'s picture.

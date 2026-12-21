@@ -35,7 +35,7 @@ use crate::insight_source::{self as src, Choice, Found, Origin, Pick, Preview};
 use crate::root::ProjectRoot;
 
 /// The tools, in the order the spec lists them.
-pub const NAMES: [&str; 14] = [
+pub const NAMES: [&str; 16] = [
     "insight_create",
     "insight_describe",
     "insight_apply_patch",
@@ -48,13 +48,15 @@ pub const NAMES: [&str; 14] = [
     "datasource_add",
     "datasource_test",
     "datasource_sample",
+    "reference_add",
+    "reference_install",
     "model_describe",
     "model_apply_patch",
 ];
 
 /// The tools that write: they take the server's write lock.
 pub fn writes(name: &str) -> bool {
-    matches!(name, "insight_create" | "insight_apply_patch" | "insight_publish" | "insight_restore" | "insight_promote" | "datasource_add" | "model_apply_patch")
+    matches!(name, "insight_create" | "insight_apply_patch" | "insight_publish" | "insight_restore" | "insight_promote" | "datasource_add" | "reference_add" | "reference_install" | "model_apply_patch")
 }
 
 pub fn is_insight_tool(name: &str) -> bool {
@@ -236,6 +238,45 @@ pub fn tools() -> Vec<Tool> {
             &["name"],
         ),
         tool(
+            "reference_add",
+            "Add a reference table an Enrich step of a prep flow looks rows up in (postal codes to regions, tax \
+             jurisdictions, supplier ratings, IP ranges to countries): the CSV is copied to insights/reference/<name>.csv \
+             and described in <name>.cref, with the CSV's SHA-256, and both are listed. It becomes the provider \
+             ref.<name>, which runs in the Backend: no value leaves it. A CSV in which two rows share a key, or two IP \
+             ranges overlap, is refused. Changes the project.",
+            json!({
+                "name": s("The table's name: lower case letters, digits and _, starting with a letter (postal_regions)."),
+                "path": s("The CSV, as a project path. Its first line names the columns."),
+                "key": { "type": "array", "items": { "type": "string" }, "description": "The columns a lookup reads. For match ip_range, the first and the last address of each range." },
+                "match": { "type": "string", "enum": ["exact", "folded", "ip_range"], "description": "Optional: exact (the default) compares the text as it is; folded ignores case, accents, spaces and punctuation; ip_range finds the range an address is in." },
+                "label": s("Optional: one line saying what it adds from what, shown in the Studio."),
+                "source": s("Optional: where the data comes from."),
+                "licence": s("Optional: the data's licence, as an SPDX identifier."),
+                "release": s("Optional: the data's release or date."),
+                "url": s("Optional: where it was obtained."),
+                "attribution": s("Optional: what a licence asks to show beside an enriched value."),
+                "columns": { "type": "array", "items": { "type": "object", "properties": {
+                    "name": s("A column of the CSV."),
+                    "type": { "type": "string", "enum": ["text", "integer", "decimal", "date", "boolean"] },
+                    "sensitivity": { "type": "string", "enum": ["none", "internal", "personal", "special"] },
+                }, "required": ["name"] }, "description": "Optional: a column's type (text when absent) and sensitivity (none when absent)." },
+            }),
+            &["name", "path", "key"],
+        ),
+        tool(
+            "reference_install",
+            "Install, or update, a reference dataset the product knows how to fetch. ip_country: downloads \
+             user-country-ipv4.csv and user-country-ipv6.csv from sapics/ip-location-db's GitHub releases (PDDL-1.0, \
+             updated daily, a few MB each), checks each against the SHA-256 published beside it, and writes them as \
+             the table ref.ip_country (an IP address to its ISO country code) in insights/reference/, with its source \
+             and release date. A digest that does not match writes nothing. This goes to the network: call it only \
+             with the developer's explicit go-ahead. Changes the project.",
+            json!({
+                "dataset": { "type": "string", "enum": ["ip_country"], "description": "Which dataset." },
+            }),
+            &["dataset"],
+        ),
+        tool(
             "model_describe",
             "A semantic model: its dimensions, measures, joins, row and column policies, the insights that read it, and \
              whether it resolves against the data sources. Read-only.",
@@ -401,6 +442,14 @@ pub fn run<H: ProjectHost>(host: &mut H, root: &ProjectRoot, name: &str, args: &
             insight::promote(root, &id, &actor, target.trim(), number, Some(&reason)).map(|o| o.to_json()).map_err(err)
         }
         "datasource_add" => datasource_add(host, root, args),
+        "reference_add" => reference_add(host, root, args),
+        "reference_install" => match need_str(args, "dataset", name)?.trim() {
+            "ip_country" => {
+                let today = when.get(..10).unwrap_or(&when).to_string();
+                crate::insight_reference::install_ip_country(host, root, crate::insight_reference::IP_COUNTRY_BASE, &today).map_err(err)
+            }
+            other => Err(format!("the datasets are: ip_country, not “{other}”")),
+        },
         "datasource_test" => {
             let (rel, ds) = source(root, &need_str(args, "name", name)?)?;
             Ok(match preview(host, root, &ds) {
@@ -564,6 +613,42 @@ pub(crate) fn rows<H: ProjectHost + ?Sized>(host: &H, root: &ProjectRoot, ds: &D
 
 fn list(args: &Value, key: &str) -> Option<Vec<String>> {
     args.get(key).and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(|s| s.trim().to_string()).collect())
+}
+
+fn reference_add<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value) -> Result<Value, String> {
+    use cobolt_insight::enrich::table::Match;
+    const T: &str = "reference_add";
+    let path = need_str(args, "path", T)?;
+    let csv = std::fs::read(root.resolve(&path)?).map_err(|e| format!("{path} cannot be read: {e}"))?;
+    let matching = match opt_str(args, "match").as_deref() {
+        None | Some("exact") => Match::Exact,
+        Some("folded") => Match::Folded,
+        Some("ip_range") => Match::IpRange,
+        Some(other) => return Err(format!("match is exact, folded or ip_range, not “{other}”")),
+    };
+    let columns = args
+        .get("columns")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|c| Some((c.get("name")?.as_str()?.to_string(), opt_str(c, "type"), opt_str(c, "sensitivity"))))
+                .collect()
+        })
+        .unwrap_or_default();
+    let table = crate::insight_reference::NewTable {
+        name: need_str(args, "name", T)?.trim().to_string(),
+        label: opt_str(args, "label"),
+        csv,
+        key: list(args, "key").unwrap_or_default(),
+        matching: Some(matching),
+        source: opt_str(args, "source"),
+        licence: opt_str(args, "licence"),
+        release: opt_str(args, "release"),
+        url: opt_str(args, "url"),
+        attribution: opt_str(args, "attribution"),
+        columns,
+    };
+    crate::insight_reference::add(host, root, &table).map_err(err)
 }
 
 fn datasource_add<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value) -> Result<Value, String> {

@@ -750,7 +750,8 @@ impl Plan {
                             _ => Err(format!("{source} was not asked for {}.", columns.join(", "))),
                         }
                     };
-                    let cx = FlowContext { sources: &[], providers: crate::enrich::builtin() };
+                    let providers = curated.providers.refs();
+                    let cx = FlowContext { sources: &[], providers: &providers };
                     let t = flow::run(&curated.flow, &curated.analysis, &cx, None, &mut read, &self.today).map_err(|e| format!("The flow {}: {e}", curated.table.name))?;
                     let at: Vec<usize> = ask
                         .fields

@@ -1217,6 +1217,9 @@ fn cmd_package(args: &[String]) {
         /// The prep flows (spec 118 R1).
         #[serde(default)]
         flows: Vec<String>,
+        /// The reference tables, each a `.cref` and its CSV (spec 118 T11).
+        #[serde(default)]
+        references: Vec<String>,
     }
     #[derive(Deserialize)]
     struct CoboltProject {
@@ -1322,6 +1325,7 @@ fn cmd_package(args: &[String]) {
         .chain(proj.files.datasources.iter())
         .chain(proj.files.models.iter())
         .chain(proj.files.flows.iter())
+        .chain(proj.files.references.iter())
         .map(|s| s.as_str())
         .collect();
 

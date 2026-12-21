@@ -97,7 +97,7 @@ fn the_tool_list_has_the_phase_1_insight_tools_with_their_schemas() {
         assert!(d.len() > 80, "{name} says what it does: {d}");
         assert!(t.input_schema["properties"]["project"].is_object(), "{name} takes the project, as every project tool");
     }
-    for name in ["insight_publish", "insight_restore", "insight_promote"] {
+    for name in ["insight_publish", "insight_restore", "insight_promote", "reference_install"] {
         let d = listed.iter().find(|t| t.name == name).unwrap().description.clone().unwrap();
         assert!(d.contains("explicit go-ahead"), "{name} states the go-ahead rule: {d}");
     }
@@ -395,5 +395,61 @@ fn a_render_reads_the_development_backend_as_the_identity_asked_for() {
     assert!(calls.iter().any(|c| c.get("regions").map(String::as_str) == Some("*")), "the developer reads every row");
     assert!(calls.iter().any(|c| c.get("regions").map(String::as_str) == Some("North")), "and as the identity asked for");
     drop(child);
+    clean(&dir);
+}
+
+/// Spec 118 T11: a reference table is added from a project CSV as `reference_add` does, and a flow enriches from it.
+#[test]
+fn a_reference_table_is_added_and_a_flow_enriches_from_it() {
+    use cobolt_project_tools::insight_draft::History;
+    use cobolt_project_tools::insight_flow as flow;
+    let dir = project("references");
+    let mut t = tools(&dir);
+    std::fs::write(dir.join("data/managers.csv"), "region,manager,headcount\nEast,Aiko Tanaka,12\nwest,Bruno Lima,9\nNorth,Carla Dias,7\n").unwrap();
+    let args = json!({"name": "managers", "path": "data/managers.csv", "key": ["region"], "match": "folded", "label": "Region to sales manager",
+        "source": "Sales operations", "columns": [{"name": "headcount", "type": "integer"}, {"name": "manager", "sensitivity": "personal"}]});
+    let a = ok(&mut t, "reference_add", args.clone());
+    assert_eq!((a["provider"].as_str(), a["rows"].as_u64(), a["rel"].as_str()), (Some("ref.managers"), Some(3), Some("insights/reference/managers.cref")), "{a}");
+    assert_eq!(a["catalogue"]["outputs"], json!([{"name": "manager", "type": "text", "sensitivity": "personal"}, {"name": "headcount", "type": "integer", "sensitivity": "none"}]));
+    refused(&mut t, "reference_add", args, "already");
+    refused(&mut t, "reference_add", json!({"name": "bad", "path": "data/managers.csv", "key": ["zone"]}), "zone");
+    refused(&mut t, "reference_add", json!({"name": "Bad Name", "path": "data/managers.csv", "key": ["region"]}), "");
+    refused(&mut t, "reference_add", json!({"name": "far", "path": "../outside.csv", "key": ["region"]}), "");
+
+    let root = cobolt_project_tools::ProjectRoot::open(&dir).unwrap();
+    let mut host = HeadlessHost::new(&dir, "test");
+    let mut history = History::default();
+    let made = flow::create(&mut host, &root, "targets_by_manager", "").unwrap();
+    assert!(made["providers"].as_array().unwrap().iter().any(|p| p["name"] == "ref.managers"), "the palette offers the table");
+    let add = |node: Value| json!([{"op": "add", "path": "/nodes/-", "value": node}]);
+    for node in [
+        json!({"id": "t", "kind": "source", "source": "TARGETS"}),
+        json!({"id": "m", "kind": "enrich", "inputs": ["t"], "provider": "ref.managers", "map": {"region": "region"}, "add": {"manager": "manager", "team": "headcount"}}),
+        json!({"id": "out", "kind": "output", "inputs": ["m"], "fields": [{"column": "manager", "label": "Manager", "role": "dimension"}, {"column": "target", "label": "Target", "role": "measure", "agg": "sum"}]}),
+    ] {
+        flow::apply_patch(&mut host, &root, "targets_by_manager", &add(node), &mut history).unwrap();
+    }
+    let opened = flow::open(&root, "targets_by_manager").unwrap();
+    let problems: Vec<&str> = opened["analysis"]["problems"].as_array().unwrap().iter().filter_map(|p| p["text"].as_str()).collect();
+    assert!(problems.is_empty(), "{problems:?}");
+    let p = flow::preview(&host, &root, "targets_by_manager", "m").unwrap();
+    let cols: Vec<&str> = p["columns"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
+    assert_eq!(cols, ["region", "month", "target", "manager", "team"]);
+    assert_eq!((p["columns"][3]["type"].as_str(), p["columns"][4]["type"].as_str()), (Some("text"), Some("integer")), "typed as described: {}", p["columns"]);
+    for r in p["rows"].as_array().unwrap() {
+        let want = match r[0].as_str().unwrap() {
+            "East" => json!(["Aiko Tanaka", "12"]),
+            "West" => json!(["Bruno Lima", "9"]),
+            "North" => json!(["Carla Dias", "7"]),
+            _ => json!([null, null]),
+        };
+        assert_eq!(json!([r[3], r[4]]), want, "{r:?}");
+    }
+
+    // The CSV changed by hand: the table is not read, and the flow's step says which provider it lacks and why.
+    std::fs::write(dir.join("insights/reference/managers.csv"), "region,manager,headcount\nEast,Someone Else,1\n").unwrap();
+    let opened = flow::open(&root, "targets_by_manager").unwrap();
+    let why = opened["sourceProblems"].as_array().unwrap().iter().filter_map(Value::as_str).collect::<Vec<_>>().join("\n");
+    assert!(why.contains("insights/reference/managers.cref") && why.contains("is not the file that was installed"), "{why}");
     clean(&dir);
 }

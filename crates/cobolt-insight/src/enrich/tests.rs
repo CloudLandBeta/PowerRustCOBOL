@@ -105,3 +105,132 @@ fn csv_reads_quotes_commas_and_line_breaks_and_refuses_ragged_rows() {
     assert_eq!(fold("Åland Islands"), "alandislands");
     assert_eq!(fold("日本"), "日本");
 }
+
+mod tables {
+    use super::super::table::{RefTable, Table};
+    use crate::flow::{Provider, Sensitivity};
+    use crate::formula::Value;
+    use crate::model::ColumnType;
+
+    fn table(cref: &str, csv: &str) -> Result<Table, String> {
+        Table::new(RefTable::from_toml(cref)?, csv.as_bytes())
+    }
+
+    const POSTAL: &str = r#"
+format = 1
+name = "postal_regions"
+label = "Postal code to sales region"
+file = "postal_regions.csv"
+key = ["postal_code"]
+source = "Finance, the 2026 territory plan"
+licence = "LicenseRef-Internal"
+release = "2026-12-01"
+
+[[columns]]
+name = "quota"
+type = "decimal"
+
+[[columns]]
+name = "manager"
+sensitivity = "personal"
+"#;
+
+    const POSTAL_CSV: &str = "postal_code,region,quota,manager\n01000,South-East,1250.50,Ana Souza\n20000, Rio ,900,Bruno Lima\n,Nowhere,1,X\n";
+
+    fn get(t: &Table, inputs: &[&str]) -> Vec<Value> {
+        t.lookup(&inputs.iter().map(|i| Value::Text(i.to_string())).collect::<Vec<_>>()).unwrap()
+    }
+
+    #[test]
+    fn a_table_is_found_by_its_key_and_answers_typed_columns_with_their_sensitivity() {
+        let t = table(POSTAL, POSTAL_CSV).unwrap();
+        assert_eq!(t.name(), "ref.postal_regions");
+        assert_eq!(t.inputs(), [("postal_code".to_string(), ColumnType::Text)]);
+        let outs = t.outputs();
+        assert_eq!(outs.iter().map(|o| o.name.as_str()).collect::<Vec<_>>(), ["region", "quota", "manager"]);
+        assert_eq!((outs[1].ty, outs[2].sensitivity, outs[0].sensitivity), (ColumnType::Decimal, Sensitivity::Personal, Sensitivity::Unrestricted));
+        let row = get(&t, &[" 01000 "]);
+        assert_eq!(row[0], Value::Text("South-East".into()));
+        assert_eq!(row[1].to_text().as_deref(), Some("1250.5"));
+        assert_eq!(get(&t, &["99999"]), vec![Value::Null; 3]);
+        assert_eq!(get(&t, &[""]), vec![Value::Null; 3], "the blank key row is never found");
+        assert_eq!(t.len(), 2);
+        let s = &t.sources()[0];
+        assert_eq!((s.name.as_str(), s.release.as_str(), s.licence.as_str()), ("Finance, the 2026 territory plan", "2026-12-01", "LicenseRef-Internal"));
+        assert_eq!(t.about(), "Postal code to sales region");
+    }
+
+    #[test]
+    fn folded_and_multi_column_keys() {
+        let t = table(
+            "format = 1\nname = \"rates\"\nfile = \"rates.csv\"\nkey = [\"country\", \"state\"]\nmatch = \"folded\"\n",
+            "country,state,rate\nBrasil,São Paulo,18\nBrasil,Rio de Janeiro,20\n",
+        )
+        .unwrap();
+        assert_eq!(t.inputs().len(), 2);
+        assert_eq!(get(&t, &["BRASIL", "sao paulo"])[0], Value::Text("18".into()));
+        assert_eq!(get(&t, &["Brasil", "Minas"])[0], Value::Null);
+    }
+
+    #[test]
+    fn an_ip_range_table_finds_the_range_an_address_is_in() {
+        let t = table(
+            "format = 1\nname = \"ip_country\"\nfile = \"ip_country.csv\"\nkey = [\"ip_range_start\", \"ip_range_end\"]\nmatch = \"ip_range\"\nlicence = \"PDDL-1.0\"\n",
+            "ip_range_start,ip_range_end,country_code\n1.0.0.0,1.0.0.255,AU\n1.0.1.0,1.0.3.255,CN\n2001:200::,2001:200:ffff:ffff:ffff:ffff:ffff:ffff,JP\n",
+        )
+        .unwrap();
+        assert_eq!(t.inputs(), [("ip".to_string(), ColumnType::Text)]);
+        for (ip, want) in [("1.0.0.7", Some("AU")), ("1.0.2.200", Some("CN")), ("1.0.4.1", None), ("0.0.0.1", None), ("2001:200::1", Some("JP")), ("::ffff:1.0.0.9", Some("AU")), ("not an ip", None)] {
+            assert_eq!(get(&t, &[ip])[0].to_text().as_deref(), want, "{ip}");
+        }
+    }
+
+    #[test]
+    fn a_table_that_could_answer_twice_or_was_changed_is_refused() {
+        let dup = table(POSTAL, "postal_code,region,quota,manager\n01000,A,1,x\n01000,B,2,y\n").unwrap_err();
+        assert_eq!(dup, "postal_regions.csv: rows 2 and 3 have the same key, 01000; a lookup must find one row.");
+        let ip = "format = 1\nname = \"ip\"\nfile = \"ip.csv\"\nkey = [\"a\", \"b\"]\nmatch = \"ip_range\"\n";
+        assert!(table(ip, "a,b,c\n1.0.0.0,1.0.0.255,AU\n1.0.0.128,1.0.1.0,CN\n").unwrap_err().contains("rows 2 and 3 overlap"));
+        assert!(table(ip, "a,b,c\n1.0.0.9,1.0.0.1,AU\n").unwrap_err().contains("is not a range"));
+        let signed = format!("{POSTAL}\nsha256 = \"{}\"\n", "0".repeat(64)).replace("\n[[columns]]", "\nsha256 = \"\"\n[[columns]]");
+        assert!(RefTable::from_toml(&signed).is_err(), "sha256 twice");
+        let signed = POSTAL.replacen("release = \"2026-12-01\"", &format!("release = \"2026-12-01\"\nsha256 = \"{}\"", "0".repeat(64)), 1);
+        assert!(table(&signed, POSTAL_CSV).unwrap_err().contains("is not the file that was installed"));
+        assert!(table(&POSTAL.replace("name = \"manager\"", "name = \"boss\""), POSTAL_CSV).unwrap_err().contains("has no column boss"));
+        assert!(table(&POSTAL.replace("[\"postal_code\"]", "[\"zip\"]"), POSTAL_CSV).unwrap_err().contains("has no column zip"));
+        assert!(RefTable::from_toml(&POSTAL.replace("postal_regions\"\nlabel", "Postal\"\nlabel")).unwrap_err().contains("lower case"));
+        assert!(RefTable::from_toml(&POSTAL.replace("postal_regions.csv", "../x.csv")).is_err());
+        assert!(RefTable::from_toml(&POSTAL.replace("format = 1", "format = 2")).is_err());
+        assert!(RefTable::from_toml(&format!("{POSTAL}\nsurprise = 1\n").replace("\n[[columns]]\nname = \"quota\"", "\nsurprise2 = 1\n[[columns]]\nname = \"quota\"")).is_err());
+    }
+
+    #[test]
+    fn a_flow_enriches_from_a_project_table_and_carries_it_to_the_run() {
+        use crate::flow::{Curated, Flow};
+        use std::sync::Arc;
+        let providers = crate::enrich::Providers::with_tables(vec![Arc::new(table(POSTAL, POSTAL_CSV).unwrap())]);
+        let ds = vec![crate::model::DataSource::from_toml(include_str!("../../tests/fixtures/TARGETS.cdsrc")).unwrap()];
+        let f = Flow::from_json(
+            r#"{ "format": 1, "name": "zones", "nodes": [
+                { "id": "t", "kind": "source", "source": "TARGETS" },
+                { "id": "k", "kind": "calculate", "inputs": ["t"], "columns": [{ "name": "zip", "formula": "IF([region] = \"East\", \"01000\", \"20000\")" }] },
+                { "id": "e", "kind": "enrich", "inputs": ["k"], "provider": "ref.postal_regions", "map": { "postal_code": "zip" }, "add": { "zone": "region", "who": "manager" } },
+                { "id": "out", "kind": "output", "inputs": ["e"], "fields": [{ "column": "zone", "label": "Zone", "role": "dimension" }, { "column": "who", "label": "Manager", "role": "dimension" }] } ] }"#,
+        )
+        .unwrap();
+        let c = Curated::new(f.clone(), &ds, &providers).unwrap_or_else(|p| panic!("{p:?}"));
+        assert_eq!(c.field("who").unwrap().sensitivity, Sensitivity::Personal, "the table's declaration reaches the curated field");
+        assert!(Curated::new(f, &ds, &crate::enrich::Providers::product()).unwrap_err()[0].message.contains("no enrichment provider ref.postal_regions"));
+        let mut read = |_: &str, cols: &[String]| -> Result<crate::exec::Rows, String> {
+            Ok(vec![
+                cols.iter().map(|c| Some(if c == "region" { "East".to_string() } else if c == "month" { "2026-01".into() } else { "1".into() })).collect(),
+                cols.iter().map(|c| Some(if c == "region" { "West".to_string() } else if c == "month" { "2026-01".into() } else { "2".into() })).collect(),
+            ])
+        };
+        let refs = c.providers.refs();
+        let cx = crate::flow::FlowContext { sources: &ds, providers: &refs };
+        let t = crate::flow::run(&c.flow, &c.analysis, &cx, None, &mut read, &crate::formula::EvalContext::now()).unwrap();
+        let rows: Vec<Vec<Option<String>>> = t.rows;
+        assert_eq!(rows, [vec![Some("South-East".to_string()), Some("Ana Souza".into())], vec![Some("Rio".to_string()), Some("Bruno Lima".into())]]);
+    }
+}

@@ -316,7 +316,7 @@ fn tools_over_serve_list_check_refuse_paths_and_answer_no_project() {
             "kb_lookup", "render_form", "run_form", "add_powerchat", "create_project", "open_project", "kb_search", "app_kb_search", "edit_indexed",
             "read_file", "list_folder", "search_files", "write_file", "edit_file", "rename_file", "remove_file", "import_file", "write_gap_report",
             "git", "insight_create", "insight_describe", "insight_apply_patch", "insight_validate", "insight_render", "insight_versions",
-            "insight_publish", "insight_restore", "insight_promote", "datasource_add", "datasource_test", "datasource_sample", "model_describe", "model_apply_patch",
+            "insight_publish", "insight_restore", "insight_promote", "datasource_add", "datasource_test", "datasource_sample", "reference_add", "reference_install", "model_describe", "model_apply_patch",
             "apply_change_set", "project_settings", "set_project_settings", "sql_connections", "set_sql_connection", "remove_sql_connection",
             "test_sql_connection", "save_project", "package_project", "upgrade_project", "run_project", "run_status", "stop_run", "start_backend",
             "backend_status", "stop_backend", "start_web_preview", "open_insight_studio", "run_mobile", "create_android_studio_project", "debug_start", "debug_breakpoints",
@@ -366,7 +366,7 @@ fn tools_over_serve_list_check_refuse_paths_and_answer_no_project() {
             refused += 1;
         }
     }
-    assert_eq!((refused, knowledge, ide_only), (68, 2, 8));
+    assert_eq!((refused, knowledge, ide_only), (70, 2, 8));
     println!(
         "serve: no project → {refused} project tools answered \"no project open\", {knowledge} knowledge tools answered, {ide_only} IDE-only tools said they need the IDE"
     );

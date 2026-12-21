@@ -1,0 +1,261 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+//
+// Licensed under the Apache License, Version 2.0.
+// See the LICENSE file in the project root for full license information.
+
+//! **The project's reference tables** (spec 118 T11): CSV files an Enrich step looks rows up in — postal codes to
+//! regions, tax jurisdictions, supplier ratings, IP ranges to countries. Each is two files in `insights/reference/`,
+//! a descriptor `<name>.cref` ([`cobolt_insight::enrich::table::RefTable`]) and the CSV it names, both listed under
+//! `[files] references`. A table is the provider `ref.<name>`, tier 1: its lookups run in the Backend.
+//!
+//! - [`load`] the manifest's tables, each loaded or with the reason it cannot be; [`providers`] with the product's.
+//! - [`add`] a table from a CSV: the file is copied in, its descriptor written with the CSV's SHA-256 (so a file
+//!   changed since is refused rather than read), and both are listed.
+//!
+//! Publish freezes both files of every table in the version (spec 118 R15), and the Backend reads a version's tables
+//! from there, so a published version keeps answering from the data it was published with.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use cobolt_insight::enrich::table::{Match, RefTable, Table, REF_FORMAT};
+use cobolt_insight::enrich::Providers;
+use serde_json::{json, Value};
+
+use crate::host::{FileList, ProjectHost, REFERENCE_DIR};
+use crate::insight::{failed, rel, write_atomically, InsightError};
+use crate::root::ProjectRoot;
+
+/// A table of the manifest, loaded.
+pub struct Loaded {
+    /// The descriptor's project-relative path.
+    pub rel: String,
+    pub table: Arc<Table>,
+    /// The two files as they were read, for a version to freeze: `(file name, bytes)`.
+    pub files: [(String, Vec<u8>); 2],
+}
+
+/// The manifest's reference tables: each loaded, and the problems of those that cannot be, each under its file.
+pub fn load(root: &ProjectRoot) -> Result<(Vec<Loaded>, Vec<String>), InsightError> {
+    let view = cobolt_compiler::project_manifest_view(root.manifest()).map_err(failed)?;
+    let (mut out, mut problems) = (Vec::new(), Vec::new());
+    for r in view.references.iter().filter(|r| r.to_ascii_lowercase().ends_with(".cref")) {
+        let loaded = (|| -> Result<Loaded, String> {
+            let p = root.resolve(r)?;
+            let cref = std::fs::read(&p).map_err(|e| format!("cannot be read: {e}"))?;
+            let def = RefTable::from_toml(&String::from_utf8_lossy(&cref))?;
+            let csv_path = p.parent().unwrap_or(Path::new(".")).join(&def.file);
+            let csv = std::fs::read(&csv_path).map_err(|e| format!("{} cannot be read: {e}", def.file))?;
+            let files = [(p.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string(), cref), (def.file.clone(), csv)];
+            let table = Arc::new(Table::new(def, &files[1].1)?);
+            Ok(Loaded { rel: r.clone(), table, files })
+        })();
+        match loaded {
+            Ok(l) => out.push(l),
+            Err(e) => problems.push(format!("{r}: {e}")),
+        }
+    }
+    Ok((out, problems))
+}
+
+/// The providers the project's flows may use: the product's, then the project's tables that load. The problems of
+/// the others are answered beside.
+pub fn providers(root: &ProjectRoot) -> Result<(Providers, Vec<String>), InsightError> {
+    let (tables, problems) = load(root)?;
+    Ok((Providers::with_tables(tables.into_iter().map(|l| l.table).collect()), problems))
+}
+
+fn toml_string(s: &str) -> String {
+    toml::Value::String(s.to_string()).to_string()
+}
+
+/// What [`add`] is given: the table's name and CSV, and what the descriptor says of it.
+#[derive(Debug, Clone, Default)]
+pub struct NewTable {
+    pub name: String,
+    pub label: Option<String>,
+    /// The CSV's bytes.
+    pub csv: Vec<u8>,
+    pub key: Vec<String>,
+    pub matching: Option<Match>,
+    pub source: Option<String>,
+    pub licence: Option<String>,
+    pub release: Option<String>,
+    pub url: Option<String>,
+    pub attribution: Option<String>,
+    /// `(column, type, sensitivity)`, each optional but the name.
+    pub columns: Vec<(String, Option<String>, Option<String>)>,
+}
+
+/// Writes the descriptor of `t`, its CSV's SHA-256 in it.
+fn descriptor(t: &NewTable) -> String {
+    let mut s = format!("# SPDX-License-Identifier: Apache-2.0\n# A reference table (spec 118 T11). Its CSV is checked against sha256 when it is read.\nformat = {REF_FORMAT}\nname = {}\n", toml_string(&t.name));
+    let opt = |s: &mut String, k: &str, v: &Option<String>| {
+        if let Some(v) = v.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+            s.push_str(&format!("{k} = {}\n", toml_string(v)));
+        }
+    };
+    opt(&mut s, "label", &t.label);
+    s.push_str(&format!("file = {}\n", toml_string(&format!("{}.csv", t.name))));
+    s.push_str(&format!("key = [{}]\n", t.key.iter().map(|k| toml_string(k)).collect::<Vec<_>>().join(", ")));
+    match t.matching.unwrap_or_default() {
+        Match::Exact => {}
+        Match::Folded => s.push_str("match = \"folded\"\n"),
+        Match::IpRange => s.push_str("match = \"ip_range\"\n"),
+    }
+    opt(&mut s, "source", &t.source);
+    opt(&mut s, "licence", &t.licence);
+    opt(&mut s, "release", &t.release);
+    opt(&mut s, "url", &t.url);
+    opt(&mut s, "attribution", &t.attribution);
+    s.push_str(&format!("sha256 = \"{}\"\n", cobolt_insight::version::sha256_hex(&t.csv)));
+    for (name, ty, sensitivity) in &t.columns {
+        s.push_str(&format!("\n[[columns]]\nname = {}\n", toml_string(name)));
+        opt(&mut s, "type", ty);
+        opt(&mut s, "sensitivity", sensitivity);
+    }
+    s
+}
+
+/// Adds a reference table: `insights/reference/<name>.csv` and `<name>.cref`, both listed. The table is loaded
+/// first, so a CSV with two rows for a key (or a key column it does not have) is refused before anything is written.
+/// A name the project has already is refused: to change a table, change its files.
+pub fn add<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, t: &NewTable) -> Result<Value, InsightError> {
+    write_table(host, root, t, false)
+}
+
+/// Writes `t`'s two files, the CSV first and its descriptor last, so a reader between the two sees a CSV whose
+/// SHA-256 is not the descriptor's and refuses it rather than reading half of a change. `replace` lets a table that
+/// is there already be replaced (an installer's update); otherwise it is refused.
+fn write_table<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, t: &NewTable, replace: bool) -> Result<Value, InsightError> {
+    let text = descriptor(t);
+    let def = RefTable::from_toml(&text).map_err(|e| InsightError::Invalid(vec![e]))?;
+    let table = Table::new(def, &t.csv).map_err(|e| InsightError::Invalid(vec![e]))?;
+    let dir = root.dir().join(REFERENCE_DIR);
+    let (cref, csv) = (dir.join(format!("{}.cref", t.name)), dir.join(format!("{}.csv", t.name)));
+    if !replace && (cref.exists() || csv.exists()) {
+        return Err(failed(format!("{REFERENCE_DIR}/{} exists: the project has a reference table {} already.", t.name, t.name)));
+    }
+    for p in [&cref, &csv] {
+        if host.unsaved(p) {
+            return Err(failed(format!("{} has unsaved changes in the IDE; save or close it, then try again.", rel(root, p))));
+        }
+    }
+    std::fs::create_dir_all(&dir).map_err(|e| failed(format!("{REFERENCE_DIR}: {e}")))?;
+    write_atomically(&csv, &t.csv).map_err(|e| failed(format!("{}: {e}", rel(root, &csv))))?;
+    write_atomically(&cref, text.as_bytes()).map_err(|e| failed(format!("{}: {e}", rel(root, &cref))))?;
+    for p in [&cref, &csv] {
+        host.record(&rel(root, p), FileList::References).map_err(failed)?;
+    }
+    host.written(&[cref.clone(), csv.clone()]);
+    Ok(describe(&rel(root, &cref), &table))
+}
+
+/// Where [`install_ip_country`] downloads from: sapics/ip-location-db's GitHub releases (spec 118 Q4).
+pub const IP_COUNTRY_BASE: &str = "https://github.com/sapics/ip-location-db/releases/download";
+/// The name of the table [`install_ip_country`] writes, so its provider is `ref.ip_country`.
+pub const IP_COUNTRY_TABLE: &str = "ip_country";
+/// The most a downloaded file may be: today's files are a few MB each.
+const MAX_DOWNLOAD_BYTES: u64 = 256 * 1024 * 1024;
+
+/// A downloaded file: its bytes and the date its server says it changed (`Last-Modified`), if it said.
+struct Fetched {
+    bytes: Vec<u8>,
+    modified: Option<String>,
+}
+
+fn fetch(agent: &ureq::Agent, url: &str) -> Result<Fetched, String> {
+    use std::io::Read;
+    let response = agent.get(url).call().map_err(|e| format!("{url}: {e}"))?;
+    let modified = response.header("Last-Modified").map(str::to_string);
+    let mut bytes = Vec::new();
+    response.into_reader().take(MAX_DOWNLOAD_BYTES + 1).read_to_end(&mut bytes).map_err(|e| format!("{url}: {e}"))?;
+    if bytes.len() as u64 > MAX_DOWNLOAD_BYTES {
+        return Err(format!("{url} is larger than {} MB", MAX_DOWNLOAD_BYTES / 1024 / 1024));
+    }
+    Ok(Fetched { bytes, modified })
+}
+
+/// The SHA-256 a checksum file gives: its first word, 64 hex digits (the file may be the digest alone, or
+/// `<digest>  <file name>` as `sha256sum` writes it).
+fn checksum_of(text: &str) -> Option<String> {
+    let word = text.split_whitespace().next()?.to_ascii_lowercase();
+    (word.len() == 64 && word.bytes().all(|b| b.is_ascii_hexdigit())).then_some(word)
+}
+
+/// `Last-Modified` (`Sun, 20 Dec 2026 23:54:09 GMT`) as `2026-12-20`.
+fn http_date(text: &str) -> Option<String> {
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let (day, month, year) = (words.get(1)?.parse::<u32>().ok()?, words.get(2)?, words.get(3)?.parse::<u32>().ok()?);
+    let m = MONTHS.iter().position(|x| x == month)? + 1;
+    Some(format!("{year:04}-{m:02}-{day:02}"))
+}
+
+/// Installs, or updates, the project's IP-to-country table (spec 118 T10, Q4): downloads `user-country-ipv4.csv` and
+/// `user-country-ipv6.csv` from `base` (normally [`IP_COUNTRY_BASE`]), checks each against the SHA-256 the release
+/// publishes beside it, and writes them as one table `ref.ip_country` (columns `ip_start`, `ip_end`,
+/// `country_code`; `match = "ip_range"`) with its source, licence (PDDL-1.0), release date and address. A file whose
+/// digest does not match, a checksum that cannot be read, or rows the table refuses (overlapping ranges) write
+/// nothing. It runs only when the developer asks: it goes to the network. `today` (`YYYY-MM-DD`) is the release when
+/// the server gives no date.
+pub fn install_ip_country<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, base: &str, today: &str) -> Result<Value, InsightError> {
+    let mut builder = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(120)).user_agent("PowerRustCOBOL (Insight reference data)");
+    if let Ok(connector) = native_tls::TlsConnector::new() {
+        builder = builder.tls_connector(Arc::new(connector));
+    }
+    let agent = builder.build();
+    let base = base.trim_end_matches('/');
+    let mut csv = String::from("ip_start,ip_end,country_code\n");
+    let mut release: Option<String> = None;
+    let mut digests = Vec::new();
+    for file in ["user-country-ipv4.csv", "user-country-ipv6.csv"] {
+        let data = fetch(&agent, &format!("{base}/latest/{file}")).map_err(failed)?;
+        let sums = fetch(&agent, &format!("{base}/checksum/{file}.sha256")).map_err(failed)?;
+        let want = checksum_of(&String::from_utf8_lossy(&sums.bytes)).ok_or_else(|| failed(format!("{file}.sha256 does not give a SHA-256")))?;
+        let got = cobolt_insight::version::sha256_hex(&data.bytes);
+        if got != want {
+            return Err(failed(format!("{file} is not the file its release describes: its SHA-256 is {got}, the release says {want}. Nothing was written.")));
+        }
+        let text = String::from_utf8(data.bytes).map_err(|_| failed(format!("{file} is not UTF-8 text")))?;
+        for (i, line) in text.lines().enumerate() {
+            let line = line.trim();
+            // A first line that names the columns is not a range.
+            if line.is_empty() || (i == 0 && line.split(',').next().is_some_and(|a| a.trim().parse::<std::net::IpAddr>().is_err())) {
+                continue;
+            }
+            csv.push_str(line);
+            csv.push('\n');
+        }
+        if let Some(d) = data.modified.as_deref().and_then(http_date) {
+            release = Some(release.map_or(d.clone(), |r| r.max(d)));
+        }
+        digests.push(format!("{file} {want}"));
+    }
+    let t = NewTable {
+        name: IP_COUNTRY_TABLE.into(),
+        label: Some("IP address to country (ISO 3166-1 alpha-2)".into()),
+        csv: csv.into_bytes(),
+        key: vec!["ip_start".into(), "ip_end".into()],
+        matching: Some(Match::IpRange),
+        source: Some(format!("sapics/ip-location-db user-country ({})", digests.join(", "))),
+        licence: Some("PDDL-1.0".into()),
+        release: Some(release.unwrap_or_else(|| today.to_string())),
+        url: Some("https://github.com/sapics/ip-location-db".into()),
+        attribution: None,
+        columns: vec![("country_code".into(), Some("text".into()), Some("none".into()))],
+    };
+    write_table(host, root, &t, true)
+}
+
+/// A table as the IDE shows it.
+pub fn describe(rel: &str, t: &Table) -> Value {
+    use cobolt_insight::flow::Provider;
+    json!({
+        "rel": rel,
+        "provider": t.name(),
+        "rows": t.len(),
+        "catalogue": cobolt_insight::enrich::catalogue(&[t as &dyn Provider])[0],
+    })
+}

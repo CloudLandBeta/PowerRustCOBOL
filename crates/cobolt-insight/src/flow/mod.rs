@@ -415,28 +415,30 @@ pub struct Curated {
     pub analysis: Analysis,
     /// The curated fields as columns: name, type, none hidden.
     pub table: LogicalTable,
+    /// The enrichment providers it was checked against, and runs with.
+    pub providers: crate::enrich::Providers,
 }
 
 impl Curated {
-    /// The flow, if it has no problem; else its problems (R10: an insight does not read a flow with one).
-    pub fn new(flow: Flow, cx: &FlowContext<'_>) -> Result<Curated, Vec<Problem>> {
-        let analysis = flow.analyze(cx);
+    /// The flow checked against `sources` and `providers`, if it has no problem; else its problems (R10: an insight
+    /// does not read a flow with one).
+    pub fn new(flow: Flow, sources: &[crate::model::DataSource], providers: &crate::enrich::Providers) -> Result<Curated, Vec<Problem>> {
+        let analysis = flow.analyze(&FlowContext { sources, providers: &providers.refs() });
         if !analysis.is_ok() {
             return Err(analysis.problems);
         }
         let columns = analysis.fields.iter().map(|f| Column { name: f.name.clone(), from: None, kind: f.ty, length: None, index: None, hidden: false }).collect();
         let table = LogicalTable { name: flow.name.clone(), from: None, keys: Vec::new(), columns };
-        Ok(Curated { flow, analysis, table })
+        Ok(Curated { flow, analysis, table, providers: providers.clone() })
     }
 
-    /// Every flow of a project or a version checked against its sources: the ones that check, in the order given, and
-    /// the others with their problems, against the product's tier 1 providers ([`crate::enrich::builtin`]).
-    pub fn all(flows: Vec<Flow>, sources: &[crate::model::DataSource]) -> (Vec<Curated>, Vec<(String, Vec<Problem>)>) {
-        let cx = FlowContext { sources, providers: crate::enrich::builtin() };
+    /// Every flow of a project or a version checked against its sources and providers: the ones that check, in the
+    /// order given, and the others with their problems.
+    pub fn all(flows: Vec<Flow>, sources: &[crate::model::DataSource], providers: &crate::enrich::Providers) -> (Vec<Curated>, Vec<(String, Vec<Problem>)>) {
         let (mut good, mut bad) = (Vec::new(), Vec::new());
         for f in flows {
             let name = f.name.clone();
-            match Curated::new(f, &cx) {
+            match Curated::new(f, sources, providers) {
                 Ok(c) => good.push(c),
                 Err(p) => bad.push((name, p)),
             }

@@ -415,7 +415,7 @@ fn the_products_country_pack_enriches_a_flow_and_a_curated_dataset_checks_with_i
     ));
     let rows = run_lines(&f, crate::enrich::builtin(), None).unwrap();
     assert_eq!(rows, ["North|PT|Southern Europe|EUR", "South|BR|South America|BRL", "North|PT|Southern Europe|EUR", "East|∅|∅|∅"]);
-    let (good, bad) = Curated::all(vec![f], &sources());
+    let (good, bad) = Curated::all(vec![f], &sources(), &crate::enrich::Providers::product());
     assert!(bad.is_empty(), "{bad:?}");
     assert_eq!(good[0].table.columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["region", "iso", "area", "money"]);
 }
@@ -446,7 +446,7 @@ fn a_run_stops_at_the_row_that_fails_and_refuses_a_flow_with_problems() {
 
 fn curated_sales() -> Curated {
     let ds = sources();
-    Curated::new(Flow::from_json(SALES).unwrap(), &FlowContext { sources: &ds, providers: &[] }).unwrap()
+    Curated::new(Flow::from_json(SALES).unwrap(), &ds, &crate::enrich::Providers::product()).unwrap()
 }
 
 /// A statement over the catalog with the sales flow, planned, its data programs answered from [`table`], combined.
@@ -586,7 +586,7 @@ fn a_filter_passes_back_through_unions_renames_calculations_and_group_keys_and_s
                 { "column": "revenue", "label": "Revenue", "role": "measure", "agg": "sum" }]"#
         )
     ));
-    let c = Curated::new(f, &FlowContext { sources: &ds, providers: &[] }).unwrap_or_else(|p| panic!("{p:?}"));
+    let c = Curated::new(f, &ds, &crate::enrich::Providers::product()).unwrap_or_else(|p| panic!("{p:?}"));
     let both = |col: &str| vec![("l".to_string(), col.to_string()), ("l2".to_string(), col.to_string())];
     assert_eq!(c.origins("month"), both("month"), "a group key, through the calculation, into each branch of the union");
     assert_eq!(c.origins("channel"), both("channel"), "the Output's name, then the name before the rename");

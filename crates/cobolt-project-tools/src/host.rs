@@ -60,11 +60,22 @@ pub enum FileList {
     Models,
     /// Prep flows (`.cflow`, spec 118 R1): curated datasets built as graphs.
     Flows,
+    /// Reference tables (spec 118 T11): each a `.cref` and the CSV it names, in `insights/reference/`.
+    References,
+}
+
+/// The folder of the reference tables (spec 118 T11).
+pub const REFERENCE_DIR: &str = "insights/reference";
+
+/// Is `rel` a file directly in [`REFERENCE_DIR`]?
+pub fn is_reference_data(rel: &str) -> bool {
+    let rel = rel.replace('\\', "/");
+    rel.strip_prefix(REFERENCE_DIR).and_then(|r| r.strip_prefix('/')).is_some_and(|name| !name.is_empty() && !name.contains('/'))
 }
 
 impl FileList {
     /// Every list, in the order `list_files` reports them.
-    pub const ALL: [FileList; 11] = [
+    pub const ALL: [FileList; 12] = [
         FileList::Forms,
         FileList::Indexed,
         FileList::Sources,
@@ -76,6 +87,7 @@ impl FileList {
         FileList::Datasources,
         FileList::Models,
         FileList::Flows,
+        FileList::References,
     ];
 
     /// The manifest key.
@@ -92,6 +104,7 @@ impl FileList {
             FileList::Datasources => "datasources",
             FileList::Models => "models",
             FileList::Flows => "flows",
+            FileList::References => "references",
         }
     }
 
@@ -133,6 +146,9 @@ impl FileList {
             "cdsrc" => FileList::Datasources,
             "csem" => FileList::Models,
             "cflow" => FileList::Flows,
+            "cref" => FileList::References,
+            // A reference table's data travels with its descriptor.
+            "csv" if is_reference_data(rel) => FileList::References,
             "md" | "markdown" | "txt" | "rst" | "adoc" | "pdf" | "html" | "htm" => {
                 FileList::Documentation
             }

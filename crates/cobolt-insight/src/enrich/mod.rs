@@ -14,14 +14,18 @@
 //!   languages, to its codes, names, UN region, currency and time zones.
 //! - `geo.subdivision`: a state or province from its ISO 3166-2 code or its name, to its code, name and country.
 //!
+//! - `ref.<name>` ([`table`]): a reference table of the project's own, `insights/reference/<name>.cref` and its CSV.
+//!
 //! The Studio never runs a provider: the IDE checks a flow and answers [`catalogue`] for the palette, so the
 //! reference data is linked only where a lookup can run.
 
 pub mod geo;
+pub mod table;
 
 use crate::flow::{Provider, Sensitivity};
 use crate::model::ColumnType;
 use serde_json::{json, Value};
+use std::sync::Arc;
 
 /// Where a provider's lookups run (R19).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,6 +69,57 @@ static BUILTIN: [&dyn Provider; 2] = [&GEO_COUNTRY, &GEO_SUBDIVISION];
 pub fn builtin() -> &'static [&'static dyn Provider] {
     &BUILTIN
 }
+
+/// A provider shared between the checks and the runs that use it.
+pub type Shared = Arc<dyn Provider + Send>;
+
+/// The providers a project, or one of its versions, offers: the product's, then its reference tables
+/// ([`table::Table`]). Cheap to clone; a curated dataset keeps the set it was checked against, so the Backend runs it
+/// with the same.
+#[derive(Clone)]
+pub struct Providers {
+    list: Arc<Vec<Shared>>,
+}
+
+impl Providers {
+    /// The product's providers alone.
+    pub fn product() -> Providers {
+        Providers::with_tables(Vec::new())
+    }
+
+    /// The product's providers and the project's tables.
+    pub fn with_tables(tables: Vec<Arc<table::Table>>) -> Providers {
+        let mut list: Vec<Shared> = vec![Arc::new(geo::Country), Arc::new(geo::Subdivision)];
+        list.extend(tables.into_iter().map(|t| t as Shared));
+        Providers { list: Arc::new(list) }
+    }
+
+    /// As a flow check reads them.
+    pub fn refs(&self) -> Vec<&dyn Provider> {
+        self.list.iter().map(|p| p.as_ref() as &dyn Provider).collect()
+    }
+}
+
+impl Default for Providers {
+    fn default() -> Providers {
+        Providers::product()
+    }
+}
+
+impl std::fmt::Debug for Providers {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries(self.list.iter().map(|p| p.name())).finish()
+    }
+}
+
+/// Two sets are the same when they offer the same providers by name.
+impl PartialEq for Providers {
+    fn eq(&self, other: &Providers) -> bool {
+        self.list.len() == other.list.len() && self.list.iter().zip(other.list.iter()).all(|(a, b)| a.name() == b.name())
+    }
+}
+
+impl Eq for Providers {}
 
 fn type_word(t: ColumnType) -> &'static str {
     match t {

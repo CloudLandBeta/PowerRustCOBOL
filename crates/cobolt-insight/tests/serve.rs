@@ -404,6 +404,12 @@ fn serve_the_backend_vouches_for_a_versions_manifest() {
 /// Spec 118 T8: a project whose insight reads a curated dataset. The donut's query reads the sales flow, which the
 /// draft finds under `insights/flows/` and version 1 in its own frozen `flows/`.
 fn project_with_flow(name: &str) -> Project {
+    project_with_flow_and(name, FLOW, &[])
+}
+
+/// [`project_with_flow`] with `flow` as the sales flow, and `extra` files under `insights/` (path, text), frozen in the
+/// version at the same path (`reference/channels.cref` is `insights/reference/channels.cref`).
+fn project_with_flow_and(name: &str, flow: &str, extra: &[(&str, &str)]) -> Project {
     let root = std::env::temp_dir().join(format!("cobolt-insight-serve-flow-{name}-{}", std::process::id()));
     if root.exists() {
         make_writable(&root);
@@ -424,13 +430,19 @@ fn project_with_flow(name: &str) -> Project {
     }
     std::fs::write(ins.join(ID).join("insight.cins"), &insight).unwrap();
     std::fs::write(ins.join("models/sales.csem"), MODEL).unwrap();
-    std::fs::write(ins.join("flows/sales_prepared.cflow"), FLOW).unwrap();
+    std::fs::write(ins.join("flows/sales_prepared.cflow"), flow).unwrap();
     let mut files = vec![
         ("insight.cins".to_string(), insight.into_bytes()),
         ("model.csem".to_string(), MODEL.as_bytes().to_vec()),
-        ("flows/sales_prepared.cflow".to_string(), FLOW.as_bytes().to_vec()),
+        ("flows/sales_prepared.cflow".to_string(), flow.as_bytes().to_vec()),
         ("bundle/manifest.json".to_string(), BUNDLE_MANIFEST.as_bytes().to_vec()),
     ];
+    for (rel, text) in extra {
+        let p = ins.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+        files.push((rel.to_string(), text.as_bytes().to_vec()));
+    }
     for (n, t) in SOURCES {
         std::fs::write(ins.join("datasources").join(n), t).unwrap();
         files.push((format!("datasources/{n}"), t.as_bytes().to_vec()));
@@ -476,4 +488,30 @@ fn serve_a_curated_dataset_from_the_draft_and_from_the_versions_frozen_flow() {
     std::fs::remove_file(p.0.join("insights/flows/sales_prepared.cflow")).unwrap();
     let v = answer(&p.0, &record(["003", ID, "1", &page, &donut, SPRING]), &north_east, &[], "", 0, Drafts::Served);
     assert_eq!((v.status, v.statement.as_str()), (STATUS_RUN, want), "the version answers from its frozen flow: {}", v.message);
+}
+
+/// Spec 118 T11: a flow that enriches from a project's reference table checks in the draft, which reads the table from
+/// `insights/reference/`, and in version 1, which reads its own frozen copy, even once the project's table is gone.
+#[test]
+fn serve_a_flow_enriched_from_a_reference_table_from_the_draft_and_the_version() {
+    let enriched = FLOW
+        .replace(r#"{ "id": "out", "kind": "output", "inputs": ["with_tickets"],"#, r#"{ "id": "groups", "kind": "enrich", "inputs": ["with_tickets"], "provider": "ref.channels", "map": { "channel": "channel" }, "add": { "channel_group": "group" } },
+    { "id": "out", "kind": "output", "inputs": ["groups"],"#);
+    assert_ne!(enriched, FLOW);
+    let cref = "format = 1\nname = \"channels\"\nfile = \"channels.csv\"\nkey = [\"channel\"]\nmatch = \"folded\"\n";
+    let csv = "channel,group\nRetail,Direct\nPartner,Indirect\n";
+    let p = project_with_flow_and("enriched", &enriched, &[("reference/channels.cref", cref), ("reference/channels.csv", csv)]);
+    let (page, donut, ..) = ids();
+    let north_east = claims(&[("regions", "North, East")]);
+    for version in ["draft", "1"] {
+        let a = answer(&p.0, &record(["003", ID, version, &page, &donut, SPRING]), &north_east, &[], "", 0, Drafts::Served);
+        assert_eq!(a.status, STATUS_RUN, "{version}: {}", a.message);
+    }
+    // The project's table goes: the draft's flow no longer checks, and says why; the version answers from its copy.
+    std::fs::write(p.0.join("insights/reference/channels.csv"), "channel,group\nRetail,Direct\nRetail,Again\n").unwrap();
+    let d = answer(&p.0, &record(["003", ID, "draft", &page, &donut, SPRING]), &north_east, &[], "", 0, Drafts::Served);
+    assert_eq!(d.status, STATUS_REFUSED, "{}", d.message);
+    assert!(d.message.contains("no enrichment provider ref.channels") && d.message.contains("rows 2 and 3 have the same key"), "{}", d.message);
+    let v = answer(&p.0, &record(["003", ID, "1", &page, &donut, SPRING]), &north_east, &[], "", 0, Drafts::Served);
+    assert_eq!(v.status, STATUS_RUN, "{}", v.message);
 }
