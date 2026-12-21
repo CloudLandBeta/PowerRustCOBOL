@@ -291,6 +291,14 @@ pub struct OutputField {
     /// Raised above what the flow infers; never lowered below it (R25).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sensitivity: Option<Sensitivity>,
+    /// The groups that may see a *personal* or *special* field (R26). Until one is named the field is hidden from
+    /// every reader, as a column policy hides it; a field of a lower sensitivity is not gated, and ignores this list.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub readers: Vec<String>,
+    /// Why a *special* field is shown to its readers (R26, as R22 asks of a step that sends data out). A special
+    /// field with readers and no purpose is a problem of the flow.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
 }
 
 impl OutputField {
@@ -393,6 +401,22 @@ pub struct Curated {
 }
 
 impl Curated {
+    /// The curated fields the personal-data gate hides from a reader in `groups` (R26): each *personal* or *special*
+    /// field whose readers name none of them; every one of them when the field names no reader. A special field
+    /// also needs its purpose, which the flow's check already asks for.
+    pub fn gated<'s>(&'s self, groups: &[String]) -> Vec<&'s str> {
+        self.analysis
+            .fields
+            .iter()
+            .filter(|f| f.sensitivity >= Sensitivity::Personal)
+            .filter(|f| {
+                let purposeful = f.sensitivity < Sensitivity::Special || f.purpose.as_deref().is_some_and(|p| !p.trim().is_empty());
+                !(purposeful && f.readers.iter().any(|r| groups.contains(r)))
+            })
+            .map(|f| f.name.as_str())
+            .collect()
+    }
+
     /// The flow checked against `sources` and `providers`, if it has no problem; else its problems (R10: an insight
     /// does not read a flow with one).
     pub fn new(flow: Flow, sources: &[crate::model::DataSource], providers: &crate::enrich::Providers) -> Result<Curated, Vec<Problem>> {

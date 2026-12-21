@@ -265,6 +265,13 @@ pub fn secure(sent: &Sent, checked: &Checked, catalog: &Catalog, identity: &Iden
             }
         }
     }
+    // The personal-data gate (spec 118 R26): a curated personal or special field is hidden from every reader its
+    // Output does not name. Hiding wins over a policy's mask.
+    for c in catalog.curated().filter(|c| alias_of(sent, &c.table.name).is_some()) {
+        for f in c.gated(&identity.groups) {
+            denied.insert(f, ColumnAction::Hide);
+        }
+    }
     if let Some((_, field)) = checked.extra.iter().find(|(_, f)| denied.contains_key(f.as_str())) {
         return refused(format!("{field} is restricted for this identity, so the statement cannot filter on it."));
     }

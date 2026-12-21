@@ -21546,6 +21546,15 @@ below the proposal. A prep flow carries a column's sensitivity to every column c
 up from it. For a column with no `sensitivity` (a source added before 2.1.227), the flow reads
 its name.
 
+**Who may see personal data.** A field of a flow's Output that is *personal* or *special* is
+hidden from every reader until you name the groups that may see it. Select the Output step in
+the Data mode. Under each such field, type the groups in **Readers**, separated by commas, such
+as `hr, audit`. A reader in none of those groups sees the field as *Restricted*, and a filter on
+it is refused. This includes you in the Preview, unless your test identity is in one of the
+groups. A *special* field also needs a **Purpose**, which says why those readers may see it.
+Until you write one, the flow reports a problem. In the `.cflow`, these are the field's
+`readers` and `purpose`.
+
 Reading a source never writes to it: an indexed file is opened INPUT, and a SQLite file that does
 not exist is not created. You never type a password in the wizard.
 

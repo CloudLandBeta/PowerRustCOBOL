@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.230 — 2026-12-21
+
+**New: personal data in a prep flow is hidden until you say who may see it (spec 118, T23).** This applies to a field of a flow's Output whose sensitivity is *personal* or *special*, whether it was declared or carried through the flow from its source.
+- **Hidden by default.** Such a field is hidden from every reader of an insight until the Output names the groups that may see it. The reader sees *Restricted*, and a filter on the field is refused, as with a column policy.
+- **Readers.** In Visual Insight Studio's Data mode, select the Output. Under each such field, type the groups in **Readers**, such as `hr, audit`. Only readers in those groups see it.
+- **Purpose.** A *special* field also needs a **Purpose**, which says why its readers may see it. Until it is written, the flow reports a problem.
+- **The `.cflow`.** These are the field's `readers` and `purpose`.
+- **Upgrading.** A flow written before this release that shows a personal field to every reader now hides it until you name its readers.
+
 ## 2.1.229 — 2026-12-21
 
 **Improved: the Data mode's preview grid pages and sorts a step's rows (spec 118, T17).** Select a step in Visual Insight Studio's Data mode to see its rows.

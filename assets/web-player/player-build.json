@@ -179,7 +179,7 @@
     "strip": true,
     "wasm_opt": "-Os"
   },
-  "source_hash": "bf0d3c2b5b72bc2503c6189b5a0143161146fac17162ef56473f3ae3ac6f51ff",
+  "source_hash": "2e1aa9541b74b1962e3696ed4c0cdfbbd7cd30d9a1d962e14c92b536201c5b81",
   "tools": {
     "nightly": "nightly-2026-10-22",
     "rustc_nightly": "rustc 1.101.0-nightly (1a2c4797e 2026-10-21)",

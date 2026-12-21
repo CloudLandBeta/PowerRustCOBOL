@@ -108,6 +108,16 @@ fn input_columns<'a>(opened: &'a Value, node: &Value, k: usize) -> &'a [Value] {
     inputs_of(node).get(k).map(|i| columns_of(&opened["analysis"], i)).unwrap_or(&[])
 }
 
+/// A sensitivity's place, lowest first: none, internal, personal, special (R25).
+fn sensitivity_rank(word: Option<&str>) -> u8 {
+    match word {
+        Some("internal") => 1,
+        Some("personal") => 2,
+        Some("special") => 3,
+        _ => 0,
+    }
+}
+
 fn names(columns: &[Value]) -> Vec<String> {
     columns.iter().filter_map(|c| c["name"].as_str().map(String::from)).collect()
 }
@@ -353,7 +363,18 @@ pub fn settings(lang: &str, opened: &Value, id: &str) -> String {
                 if role == "measure" {
                     s.push_str(&select("out-agg", Some(k), None, t.summarize, &aggs, f["agg"].as_str().unwrap_or("sum")));
                 }
-                s.push_str("</div></div>");
+                s.push_str("</div>");
+                // The personal-data gate (spec 118 R26, T23): who may see a personal or special field, and why.
+                let level = sensitivity_rank(cols.iter().find(|c| c["name"].as_str() == Some(column)).and_then(|c| c["sensitivity"].as_str())).max(sensitivity_rank(f["sensitivity"].as_str()));
+                if level >= 2 {
+                    let readers: Vec<&str> = f["readers"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+                    s.push_str(&format!("<p class=\"fnote fgate\">{}</p>", esc(if level >= 3 { t.gate_special } else { t.gate_personal })));
+                    s.push_str(&format!("<label class=\"frow\"><span>{}</span>{}</label>", esc(t.readers), text_input("out-readers", Some(k), None, t.readers, &readers.join(", "), t.readers_hint)));
+                    if level >= 3 {
+                        s.push_str(&format!("<label class=\"frow\"><span>{}</span>{}</label>", esc(t.purpose), text_input("out-purpose", Some(k), None, t.purpose, f["purpose"].as_str().unwrap_or_default(), t.purpose_hint)));
+                    }
+                }
+                s.push_str("</div>");
             }
             let used: Vec<&str> = fields.iter().filter_map(|f| f["column"].as_str()).collect();
             let mut free: Vec<(String, String)> = vec![(String::new(), t.add_field.to_string())];
@@ -734,6 +755,37 @@ pub fn set(arg: &Value) -> Result<Value, String> {
             push(&mut n, "fields", field_for(c).ok_or("a column without a name")?);
         }
         "out-remove" => remove_at(&mut n, "fields", at)?,
+        "out-readers" => {
+            // Groups, separated by commas; each once, in the order written. None takes the list away.
+            let mut readers: Vec<String> = Vec::new();
+            for r in value.split(',').map(str::trim).filter(|r| !r.is_empty()) {
+                if !readers.iter().any(|x| x == r) {
+                    readers.push(r.to_string());
+                }
+            }
+            let f = item(&mut n, "fields", at)?;
+            match f.as_object_mut() {
+                Some(m) if readers.is_empty() => {
+                    m.remove("readers");
+                }
+                Some(m) => {
+                    m.insert("readers".into(), json!(readers));
+                }
+                None => return Err("a field that is not an object".into()),
+            }
+        }
+        "out-purpose" => {
+            let f = item(&mut n, "fields", at)?;
+            match f.as_object_mut() {
+                Some(m) if value.trim().is_empty() => {
+                    m.remove("purpose");
+                }
+                Some(m) => {
+                    m.insert("purpose".into(), json!(value.trim()));
+                }
+                None => return Err("a field that is not an object".into()),
+            }
+        }
         other => return Err(format!("{other} is not a setting")),
     }
     if &n == before {

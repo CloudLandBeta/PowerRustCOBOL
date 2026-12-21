@@ -60,6 +60,10 @@ pub struct CuratedField {
     pub synonyms: Vec<String>,
     pub sensitivity: Sensitivity,
     pub ty: ColumnType,
+    /// The groups that may see it, when it is personal or special (R26).
+    pub readers: Vec<String>,
+    /// Why a special field is shown (R26).
+    pub purpose: Option<String>,
 }
 
 /// What a flow is checked against: the project's data sources and the enrichment providers it may use.
@@ -548,6 +552,18 @@ impl Checker<'_> {
                     self.at(format!("{path}.synonyms[{k}]"), "A synonym is a word or a phrase; this one is empty.");
                 }
             }
+            // R26: a personal or special field is shown only to the groups it names; a special one also says why.
+            for (k, r) in f.readers.iter().enumerate() {
+                if r.trim().is_empty() {
+                    self.at(format!("{path}.readers[{k}]"), "A reader is the name of a group; this one is empty.");
+                }
+            }
+            if sensitivity == Sensitivity::Special && !f.readers.is_empty() && f.purpose.as_deref().is_none_or(|p| p.trim().is_empty()) {
+                self.at(
+                    format!("{path}.purpose"),
+                    format!("{name} is special personal data: write why its readers may see it, or name no reader and it stays hidden."),
+                );
+            }
             let format = match (f.role, f.format, f.agg) {
                 (Role::Dimension, ..) => None,
                 (_, Some(v), _) => Some(v),
@@ -566,6 +582,8 @@ impl Checker<'_> {
                 synonyms: f.synonyms.clone(),
                 sensitivity,
                 ty: c.ty,
+                readers: f.readers.clone(),
+                purpose: f.purpose.clone(),
             });
         }
         for (i, p) in row_policies.iter().enumerate() {

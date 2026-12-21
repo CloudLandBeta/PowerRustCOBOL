@@ -399,3 +399,36 @@ fn an_enrich_step_is_added_from_the_palette_and_set_in_the_inspector() {
     let refused = flows::set_step(&json!({"lang": "en", "flow": opened(&doc), "id": "calculate", "what": "provider", "value": "geo.country"}));
     assert!(refused.unwrap_err().contains("a setting of a enrich step"));
 }
+
+/// Spec 118 T23 (R26): a personal field of the Output asks for its readers, a special one also for its purpose; the
+/// inspector writes them as the engine reads them, and the engine's check agrees.
+#[test]
+fn the_output_names_who_may_see_a_personal_field_and_why_a_special_one() {
+    let mut doc: Value = serde_json::from_str(include_str!("../../../cobolt-insight/tests/fixtures/sales.cflow")).unwrap();
+    let at = node(&doc, "out")["fields"].as_array().unwrap().iter().position(|f| f["column"] == "segment").unwrap();
+    let draw = |doc: &Value| flows::stage(&json!({"lang": "en", "flows": {"flows": []}, "flow": opened(doc), "selected": "out", "edge": ""}));
+    assert!(!draw(&doc).contains("data-fset=\"out-readers\""), "no gate on a field that is not personal");
+
+    let i = doc["nodes"].as_array().unwrap().iter().position(|n| n["id"] == "out").unwrap();
+    doc["nodes"][i]["fields"][at]["sensitivity"] = json!("personal");
+    let html = draw(&doc);
+    assert!(html.contains("Personal data: hidden from every reader until you name the groups that may see it."), "{html}");
+    assert!(html.contains(&format!("data-fset=\"out-readers\" data-at=\"{at}\" value=\"\"")) && !html.contains("data-fset=\"out-purpose\""), "{html}");
+    doc = setting(&doc, "out", "out-readers", " hr, audit ,, hr ", json!({"at": at}));
+    assert_eq!(node(&doc, "out")["fields"][at]["readers"], json!(["hr", "audit"]));
+    assert!(draw(&doc).contains("value=\"hr, audit\""));
+    assert!(problems_of(&doc, "out").is_empty(), "{:?}", problems_of(&doc, "out"));
+
+    // Special: the purpose is asked for, and the engine wants it once readers are named.
+    doc["nodes"][i]["fields"][at]["sensitivity"] = json!("special");
+    let html = draw(&doc);
+    assert!(html.contains("Special personal data") && html.contains("data-fset=\"out-purpose\""), "{html}");
+    assert!(problems_of(&doc, "out").iter().any(|p| p.contains("segment is special personal data")), "{:?}", problems_of(&doc, "out"));
+    doc = setting(&doc, "out", "out-purpose", "  Payroll audit ", json!({"at": at}));
+    assert_eq!(node(&doc, "out")["fields"][at]["purpose"], "Payroll audit");
+    assert!(problems_of(&doc, "out").is_empty(), "{:?}", problems_of(&doc, "out"));
+    // Emptied, each goes away.
+    doc = setting(&doc, "out", "out-readers", " , ", json!({"at": at}));
+    doc = setting(&doc, "out", "out-purpose", "", json!({"at": at}));
+    assert!(node(&doc, "out")["fields"][at].get("readers").is_none() && node(&doc, "out")["fields"][at].get("purpose").is_none());
+}

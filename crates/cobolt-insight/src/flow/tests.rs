@@ -529,6 +529,56 @@ fn the_outputs_policies_secure_a_curated_dataset_as_a_models_do() {
     assert!(matches!(secure_run(&sent, &frozen, &catalog, &[], &Identity::default(), 0).unwrap(), Outcome::NoRows { .. }));
 }
 
+/// Spec 118 T23 (R26, AC7): a personal field is hidden from every reader until its Output names who may see it, then
+/// shown to those groups only; a special field also says why, or the flow does not check.
+#[test]
+fn the_personal_data_gate_hides_a_personal_field_until_its_readers_are_named() {
+    use crate::service::{run as secure_run, Identity, Outcome};
+    let ds = sources();
+    let gated = |segment: &str| -> Result<Curated, Vec<Problem>> {
+        let text = SALES.replace(r#"{ "column": "segment", "label": "Segment", "role": "dimension" }"#, &format!(r#"{{ "column": "segment", "label": "Segment", "role": "dimension"{segment} }}"#));
+        assert!(SALES.contains(r#"{ "column": "segment", "label": "Segment", "role": "dimension" }"#));
+        Curated::new(Flow::from_json(&text).unwrap(), &ds, &crate::enrich::Providers::product())
+    };
+    let frozen = crate::sql::parse("SELECT s.segment, s.revenue FROM sales_prepared AS s", Dialect::Sql).unwrap();
+    let sent = parse_sent("SELECT s.segment, SUM(s.revenue) AS revenue FROM sales_prepared AS s GROUP BY s.segment", Dialect::Sql).unwrap();
+    let who = |groups: &[&str]| Identity { claims: [("regions".to_string(), vec!["*".to_string()])].into(), groups: groups.iter().map(|g| g.to_string()).collect() };
+    let shows = |c: &Curated, groups: &[&str]| -> bool {
+        let curated = [c.clone()];
+        let catalog = Catalog::new(&ds, None).unwrap().with_curated(&curated, TODAY).unwrap();
+        let Outcome::Run { statement, restricted, .. } = secure_run(&sent, &frozen, &catalog, &[], &who(groups), 0).unwrap() else { panic!("rows") };
+        let text = statement.to_string().replace('\n', " ");
+        assert_eq!(restricted.is_empty(), !text.contains("NULL AS segment"), "{text}");
+        restricted.is_empty()
+    };
+
+    // Not personal: no gate.
+    let plain = gated("").unwrap();
+    assert!(plain.gated(&[]).is_empty() && shows(&plain, &[]));
+    // Personal, no reader named: hidden from everyone, the developer's own identity included.
+    let personal = gated(r#", "sensitivity": "personal""#).unwrap();
+    assert_eq!(personal.gated(&["hr".into()]), ["segment"]);
+    assert!(!shows(&personal, &[]) && !shows(&personal, &["hr"]));
+    // Readers named: shown to them, hidden from the rest; a group of a column policy is no reader.
+    let read_by_hr = gated(r#", "sensitivity": "personal", "readers": ["hr", "audit"]"#).unwrap();
+    assert!(shows(&read_by_hr, &["audit"]) && shows(&read_by_hr, &["sales", "hr"]));
+    assert!(!shows(&read_by_hr, &["analysts-ne"]) && !shows(&read_by_hr, &[]));
+    // A filter on a gated field is refused, as one on a restricted field is.
+    let on_segment = parse_sent("SELECT SUM(s.revenue) AS revenue FROM sales_prepared AS s WHERE s.segment = 'Retail'", Dialect::Sql).unwrap();
+    let curated = [read_by_hr.clone()];
+    let catalog = Catalog::new(&ds, None).unwrap().with_curated(&curated, TODAY).unwrap();
+    let refused = secure_run(&on_segment, &frozen, &catalog, &[], &who(&["sales"]), 0).unwrap_err();
+    assert!(refused.message.contains("segment is restricted"), "{}", refused.message);
+    assert!(matches!(secure_run(&on_segment, &frozen, &catalog, &[], &who(&["hr"]), 0), Ok(Outcome::Run { .. })));
+    // Special: readers need a purpose; with one, they see it.
+    let problems = gated(r#", "sensitivity": "special", "readers": ["hr"]"#).unwrap_err();
+    assert!(problems.iter().any(|p| p.message.contains("segment is special personal data: write why its readers may see it")), "{problems:?}");
+    assert!(gated(r#", "sensitivity": "special""#).is_ok(), "no reader, no purpose needed: it stays hidden");
+    let special = gated(r#", "sensitivity": "special", "readers": ["hr"], "purpose": "Payroll audit""#).unwrap();
+    assert!(shows(&special, &["hr"]) && !shows(&special, &["sales"]));
+    assert!(gated(r#", "sensitivity": "personal", "readers": [" "]"#).unwrap_err().iter().any(|p| p.message.contains("A reader is the name of a group")));
+}
+
 // ---- Pushdown (T7) ----
 
 /// A data program that keeps only the rows its request's filters let through, as the generated DS-* programs do.
