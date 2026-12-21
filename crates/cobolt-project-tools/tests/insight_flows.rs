@@ -132,3 +132,30 @@ fn a_flow_is_made_step_by_step_undone_and_previewed() {
     version::make_writable(&dir);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_flow_is_enriched_from_the_products_reference_data_and_previewed() {
+    let (_dir, root, mut host) = project("enriched");
+    let mut history = History::default();
+    let made = flow::create(&mut host, &root, "target_markets", "").unwrap();
+    let catalogue = made["providers"].as_array().unwrap();
+    assert!(catalogue.iter().any(|p| p["name"] == "geo.country" && p["tier"] == 1), "the palette lists the providers");
+    let add = |node: serde_json::Value| json!([{"op": "add", "path": "/nodes/-", "value": node}]);
+    for node in [
+        json!({"id": "t", "kind": "source", "source": "TARGETS"}),
+        json!({"id": "k", "kind": "calculate", "inputs": ["t"], "columns": [{"name": "country", "formula": "IF([region] = \"East\", \"Japan\", \"BRA\")"}]}),
+        json!({"id": "geo", "kind": "enrich", "inputs": ["k"], "provider": "geo.country", "map": {"country": "country"}, "add": {"iso": "country_code", "money": "currency"}}),
+        json!({"id": "out", "kind": "output", "inputs": ["geo"], "fields": [{"column": "region", "label": "Region", "role": "dimension"}, {"column": "money", "label": "Currency", "role": "dimension"}]}),
+    ] {
+        flow::apply_patch(&mut host, &root, "target_markets", &add(node), &mut history).unwrap();
+    }
+    let opened = flow::open(&root, "target_markets").unwrap();
+    assert!(problems(&opened).is_empty(), "{:?}", problems(&opened));
+    let p = flow::preview(&host, &root, "target_markets", "geo").unwrap();
+    let cols: Vec<&str> = p["columns"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
+    assert_eq!(cols, ["region", "month", "target", "country", "iso", "money"]);
+    for r in p["rows"].as_array().unwrap() {
+        let want = if r[0] == "East" { ["JP", "JPY"] } else { ["BR", "BRL"] };
+        assert_eq!((r[4].as_str().unwrap(), r[5].as_str().unwrap()), (want[0], want[1]), "{r:?}");
+    }
+}

@@ -32,6 +32,8 @@ pub struct FlowTexts {
     pub hint_aggregate: &'static str,
     pub hint_fields: &'static str,
     pub hint_output: &'static str,
+    pub enrich: &'static str,
+    pub hint_enrich: &'static str,
     /// Under the canvas.
     pub canvas_hint: &'static str,
     pub empty_flow: &'static str,
@@ -79,7 +81,7 @@ impl FlowTexts {
             "aggregate" => self.aggregate,
             "fields" => self.fields,
             "output" => self.output,
-            _ => "Enrich",
+            _ => self.enrich,
         }
     }
 
@@ -92,6 +94,7 @@ impl FlowTexts {
             "calculate" => self.hint_calculate,
             "aggregate" => self.hint_aggregate,
             "fields" => self.hint_fields,
+            "enrich" => self.hint_enrich,
             _ => self.hint_output,
         }
     }
@@ -101,7 +104,7 @@ impl FlowTexts {
         vec![
             self.mode, self.flows, self.new_flow, self.new_flow_name, self.name_placeholder, self.no_flows, self.add_step, self.source, self.pick_source, self.join,
             self.union, self.filter, self.calculate, self.aggregate, self.fields, self.output, self.hint_join, self.hint_union,
-            self.hint_filter, self.hint_calculate, self.hint_aggregate, self.hint_fields, self.hint_output, self.canvas_hint,
+            self.hint_filter, self.hint_calculate, self.hint_aggregate, self.hint_fields, self.hint_output, self.enrich, self.hint_enrich, self.canvas_hint,
             self.empty_flow, self.no_step, self.columns, self.columns_n, self.curated, self.problems, self.no_problems,
             self.remove_step, self.step_removed, self.rows, self.preview_note, self.loading, self.no_rows, self.cannot_feed_source,
             self.would_loop, self.same_step, self.after_selected,
@@ -133,6 +136,8 @@ static EN: FlowTexts = FlowTexts {
     hint_aggregate: "Group rows and add them up",
     hint_fields: "Rename, retype or remove columns",
     hint_output: "The curated table insights read",
+    enrich: "Enrich",
+    hint_enrich: "Adds columns from reference data, such as a country's region and currency.",
     canvas_hint: "Select a step, then add the next one from the palette. Drag a step to move it; drag from its right dot to another step to connect them. Delete removes what is selected.",
     empty_flow: "This flow has no steps yet. Start with a data source from the palette.",
     no_step: "Select a step to see its columns and its rows.",
@@ -177,6 +182,8 @@ static ES: FlowTexts = FlowTexts {
     hint_aggregate: "Agrupar filas y totalizarlas",
     hint_fields: "Renombrar, cambiar el tipo o quitar columnas",
     hint_output: "La tabla depurada que leen los insights",
+    enrich: "Enriquecer",
+    hint_enrich: "Añade columnas de datos de referencia, como la región y la moneda de un país.",
     canvas_hint: "Seleccione un paso y añada el siguiente desde la paleta. Arrastre un paso para moverlo; arrastre desde su punto derecho hasta otro paso para conectarlos. Suprimir elimina lo seleccionado.",
     empty_flow: "Este flujo aún no tiene pasos. Empiece con un origen de datos de la paleta.",
     no_step: "Seleccione un paso para ver sus columnas y sus filas.",
@@ -221,6 +228,8 @@ static PT: FlowTexts = FlowTexts {
     hint_aggregate: "Agrupar linhas e totalizá-las",
     hint_fields: "Renomear, mudar o tipo ou remover colunas",
     hint_output: "A tabela tratada que os insights leem",
+    enrich: "Enriquecer",
+    hint_enrich: "Adiciona colunas de dados de referência, como a região e a moeda de um país.",
     canvas_hint: "Selecione uma etapa e adicione a próxima pela paleta. Arraste uma etapa para movê-la; arraste do ponto à direita até outra etapa para ligá-las. Delete remove o que estiver selecionado.",
     empty_flow: "Este fluxo ainda não tem etapas. Comece com uma fonte de dados da paleta.",
     no_step: "Selecione uma etapa para ver suas colunas e suas linhas.",
@@ -265,6 +274,8 @@ static JA: FlowTexts = FlowTexts {
     hint_aggregate: "行をグループ化して合計する",
     hint_fields: "列の名前変更・型変更・削除",
     hint_output: "インサイトが読む整備済みテーブル",
+    enrich: "エンリッチ",
+    hint_enrich: "国の地域や通貨など、参照データから列を追加します。",
     canvas_hint: "ステップを選択し、パレットから次のステップを追加します。ステップはドラッグで移動できます。右の点から別のステップへドラッグすると接続します。Delete で選択中のものを削除します。",
     empty_flow: "このフローにはまだステップがありません。パレットのデータソースから始めてください。",
     no_step: "ステップを選択すると、その列と行が表示されます。",
@@ -309,6 +320,8 @@ static ZH: FlowTexts = FlowTexts {
     hint_aggregate: "对行分组并汇总",
     hint_fields: "重命名、更改类型或删除列",
     hint_output: "洞察读取的整理后表",
+    enrich: "扩充",
+    hint_enrich: "从参考数据添加列，例如国家的地区和货币。",
     canvas_hint: "选择一个步骤，然后从面板添加下一个步骤。拖动步骤可移动它；从右侧的圆点拖到另一个步骤即可连接。按 Delete 删除所选内容。",
     empty_flow: "此数据流还没有步骤。请从面板中的数据源开始。",
     no_step: "选择一个步骤以查看其列和行。",
@@ -353,6 +366,8 @@ static FR: FlowTexts = FlowTexts {
     hint_aggregate: "Regrouper les lignes et les totaliser",
     hint_fields: "Renommer, changer le type ou retirer des colonnes",
     hint_output: "La table préparée que lisent les insights",
+    enrich: "Enrichir",
+    hint_enrich: "Ajoute des colonnes issues de données de référence, comme la région et la devise d'un pays.",
     canvas_hint: "Sélectionnez une étape, puis ajoutez la suivante depuis la palette. Faites glisser une étape pour la déplacer ; faites glisser depuis son point de droite vers une autre étape pour les relier. Suppr retire ce qui est sélectionné.",
     empty_flow: "Ce flux n'a pas encore d'étape. Commencez par une source de données de la palette.",
     no_step: "Sélectionnez une étape pour voir ses colonnes et ses lignes.",
@@ -432,6 +447,13 @@ pub struct StepTexts {
     pub output_hint: &'static str,
     pub union_hint: &'static str,
     pub reads: &'static str,
+    pub provider: &'static str,
+    pub enrich_reads: &'static str,
+    pub enrich_adds: &'static str,
+    pub stays_in_backend: &'static str,
+    pub data_from: &'static str,
+    pub no_providers: &'static str,
+    pub pick_column: &'static str,
     pub remove_item: &'static str,
 }
 
@@ -449,7 +471,7 @@ impl StepTexts {
 
     /// Every text, for the test that none is left empty.
     pub fn all(&self) -> Vec<&'static str> {
-        vec![self.settings, self.step_name, self.step_name_hint, self.bad_step_name, self.taken_step_name, self.data_source, self.join_how, self.how_inner, self.how_left, self.how_right, self.how_full, self.keys, self.left, self.right, self.add_key, self.join_needs_two, self.formula, self.filter_hint, self.calc_hint, self.insert, self.formula_ok, self.ty_number, self.ty_text, self.ty_date, self.ty_boolean, self.ty_null, self.filter_not_boolean, self.formula_empty, self.name, self.type_label, self.type_auto, self.add_column, self.group_by, self.values, self.op_sum, self.op_count, self.op_count_distinct, self.op_avg, self.op_min, self.op_max, self.op_first, self.op_last, self.all_rows, self.add_value, self.fields_hint, self.new_name, self.keep_type, self.drop_column, self.label, self.role, self.dimension, self.measure, self.summarize, self.add_field, self.output_hint, self.union_hint, self.reads, self.remove_item]
+        vec![self.settings, self.step_name, self.step_name_hint, self.bad_step_name, self.taken_step_name, self.data_source, self.join_how, self.how_inner, self.how_left, self.how_right, self.how_full, self.keys, self.left, self.right, self.add_key, self.join_needs_two, self.formula, self.filter_hint, self.calc_hint, self.insert, self.formula_ok, self.ty_number, self.ty_text, self.ty_date, self.ty_boolean, self.ty_null, self.filter_not_boolean, self.formula_empty, self.name, self.type_label, self.type_auto, self.add_column, self.group_by, self.values, self.op_sum, self.op_count, self.op_count_distinct, self.op_avg, self.op_min, self.op_max, self.op_first, self.op_last, self.all_rows, self.add_value, self.fields_hint, self.new_name, self.keep_type, self.drop_column, self.label, self.role, self.dimension, self.measure, self.summarize, self.add_field, self.output_hint, self.union_hint, self.reads, self.provider, self.enrich_reads, self.enrich_adds, self.stays_in_backend, self.data_from, self.no_providers, self.pick_column, self.remove_item]
     }
 }
 
@@ -511,6 +533,13 @@ static STEP_EN: StepTexts = StepTexts {
     output_hint: "These are the fields your visuals offer: dimensions to group by, measures to add up.",
     union_hint: "The rows of every input, one after the other, their columns matched by name. Connect more steps to add them.",
     reads: "Reads",
+    provider: "Provider",
+    enrich_reads: "Looks up",
+    enrich_adds: "Adds",
+    stays_in_backend: "Runs in the Backend from reference data: no value leaves it.",
+    data_from: "Data: {}",
+    no_providers: "This project has no enrichment provider.",
+    pick_column: "Choose a column",
     remove_item: "Remove",
 };
 
@@ -572,6 +601,13 @@ static STEP_ES: StepTexts = StepTexts {
     output_hint: "Estos son los campos que ofrecen sus visuales: dimensiones para agrupar, medidas para totalizar.",
     union_hint: "Las filas de cada entrada, una tras otra, con las columnas emparejadas por nombre. Conecte más pasos para añadirlos.",
     reads: "Lee",
+    provider: "Proveedor",
+    enrich_reads: "Busca",
+    enrich_adds: "Añade",
+    stays_in_backend: "Se ejecuta en el Backend con datos de referencia: ningún valor sale de él.",
+    data_from: "Datos: {}",
+    no_providers: "Este proyecto no tiene ningún proveedor de enriquecimiento.",
+    pick_column: "Elija una columna",
     remove_item: "Quitar",
 };
 
@@ -633,6 +669,13 @@ static STEP_PT: StepTexts = StepTexts {
     output_hint: "Estes são os campos que os seus visuais oferecem: dimensões para agrupar, medidas para somar.",
     union_hint: "As linhas de cada entrada, uma depois da outra, com as colunas casadas pelo nome. Ligue mais etapas para incluí-las.",
     reads: "Lê",
+    provider: "Provedor",
+    enrich_reads: "Procura",
+    enrich_adds: "Adiciona",
+    stays_in_backend: "Roda no Backend com dados de referência: nenhum valor sai dele.",
+    data_from: "Dados: {}",
+    no_providers: "Este projeto não tem nenhum provedor de enriquecimento.",
+    pick_column: "Escolha uma coluna",
     remove_item: "Remover",
 };
 
@@ -694,6 +737,13 @@ static STEP_JA: StepTexts = StepTexts {
     output_hint: "ビジュアルが提供するフィールドです。ディメンションでグループ化し、メジャーを合計します。",
     union_hint: "各入力の行を順に積み重ね、列は名前で対応させます。追加するにはステップをさらに接続してください。",
     reads: "読み込み元",
+    provider: "プロバイダー",
+    enrich_reads: "検索に使う列",
+    enrich_adds: "追加する列",
+    stays_in_backend: "参照データを使って Backend 内で実行されます。値が外に出ることはありません。",
+    data_from: "データ: {}",
+    no_providers: "このプロジェクトにはエンリッチのプロバイダーがありません。",
+    pick_column: "列を選択",
     remove_item: "削除",
 };
 
@@ -755,6 +805,13 @@ static STEP_ZH: StepTexts = StepTexts {
     output_hint: "这些是视觉对象提供的字段：维度用于分组，度量用于汇总。",
     union_hint: "依次堆叠每个输入的行，列按名称匹配。连接更多步骤即可加入。",
     reads: "读取",
+    provider: "提供方",
+    enrich_reads: "查找依据",
+    enrich_adds: "添加的列",
+    stays_in_backend: "在 Backend 中使用参考数据运行：任何值都不会离开 Backend。",
+    data_from: "数据：{}",
+    no_providers: "此项目没有扩充提供方。",
+    pick_column: "选择列",
     remove_item: "删除",
 };
 
@@ -816,6 +873,13 @@ static STEP_FR: StepTexts = StepTexts {
     output_hint: "Ce sont les champs que vos visuels proposent : des dimensions pour regrouper, des mesures pour additionner.",
     union_hint: "Les lignes de chaque entrée, l'une après l'autre, les colonnes appariées par nom. Reliez d'autres étapes pour les ajouter.",
     reads: "Lit",
+    provider: "Fournisseur",
+    enrich_reads: "Recherche",
+    enrich_adds: "Ajoute",
+    stays_in_backend: "S'exécute dans le Backend à partir de données de référence : aucune valeur n'en sort.",
+    data_from: "Données : {}",
+    no_providers: "Ce projet n'a aucun fournisseur d'enrichissement.",
+    pick_column: "Choisissez une colonne",
     remove_item: "Retirer",
 };
 

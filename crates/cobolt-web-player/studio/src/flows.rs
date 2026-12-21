@@ -28,8 +28,8 @@ const GAP_X: i64 = 84;
 const GAP_Y: i64 = 32;
 const MARGIN: i64 = 32;
 
-/// The kinds the palette adds after a step, in its order. Enrich comes with the providers (M3).
-pub const PALETTE: &[&str] = &["join", "union", "filter", "calculate", "aggregate", "fields", "output"];
+/// The kinds the palette adds after a step, in its order.
+pub const PALETTE: &[&str] = &["join", "union", "filter", "calculate", "aggregate", "fields", "enrich", "output"];
 
 pub(crate) fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
@@ -109,6 +109,10 @@ fn detail(n: &Value) -> String {
         }
         "calculate" => n["columns"].as_array().map(|a| a.iter().filter_map(|c| c["name"].as_str()).collect::<Vec<_>>().join(", ")).unwrap_or_default(),
         "aggregate" => n["group"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")).unwrap_or_default(),
+        "enrich" => {
+            let adds: Vec<&str> = n["add"].as_object().map(|m| m.keys().map(String::as_str).collect()).unwrap_or_default();
+            format!("{}: {}", n["provider"].as_str().unwrap_or_default(), adds.join(", "))
+        }
         _ => String::new(),
     };
     let mut c: Vec<char> = s.chars().collect();
@@ -406,6 +410,13 @@ pub fn add(arg: &Value) -> Result<Value, String> {
             let table = opened["sources"].as_array().and_then(|a| a.iter().find(|s| s["name"].as_str() == Some(source))).and_then(|s| s["table"].as_str()).unwrap_or(source);
             let id = fresh_id(flow, table);
             (id.clone(), json!({"id": id, "kind": "source", "source": source}))
+        }
+        "enrich" => {
+            let after = after.ok_or("a step is added after the selected step")?;
+            let provider = opened["providers"].as_array().and_then(|a| a.first()).ok_or("this project has no enrichment provider")?;
+            let id = fresh_id(flow, "enrich");
+            let (map, add) = crate::flow_settings::propose_enrich(provider, columns_of(&opened["analysis"], after));
+            (id.clone(), json!({"id": id, "kind": "enrich", "inputs": [after], "provider": provider["name"], "map": map, "add": add}))
         }
         "join" | "union" | "filter" | "calculate" | "aggregate" | "fields" | "output" => {
             let after = after.ok_or("a step is added after the selected step")?;

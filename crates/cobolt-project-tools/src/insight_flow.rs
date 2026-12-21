@@ -106,7 +106,7 @@ pub fn list(root: &ProjectRoot) -> Result<Value, InsightError> {
     for (name, r) in listed(root)? {
         match root.resolve(&r).map_err(failed).and_then(|p| read(root, &p)) {
             Ok((_, f)) => {
-                let a = f.analyze(&FlowContext { sources: &ds, providers: &[] });
+                let a = f.analyze(&FlowContext { sources: &ds, providers: cobolt_insight::enrich::builtin() });
                 flows.push(json!({"name": name, "label": f.label, "rel": r, "problems": a.problems.len()}));
             }
             Err(e) => problems.push(e.to_string()),
@@ -115,12 +115,12 @@ pub fn list(root: &ProjectRoot) -> Result<Value, InsightError> {
     Ok(json!({"flows": flows, "problems": problems}))
 }
 
-/// A flow, with what the engine infers and the sources the palette offers.
+/// A flow, with what the engine infers, and the sources and enrichment providers the palette offers.
 pub fn open(root: &ProjectRoot, name: &str) -> Result<Value, InsightError> {
     let path = path_of(root, name)?;
     let (_, flow) = read(root, &path)?;
     let (ds, problems) = sources(root)?;
-    let a = flow.analyze(&FlowContext { sources: &ds, providers: &[] });
+    let a = flow.analyze(&FlowContext { sources: &ds, providers: cobolt_insight::enrich::builtin() });
     let palette: Vec<Value> = ds
         .iter()
         .map(|d| {
@@ -131,7 +131,7 @@ pub fn open(root: &ProjectRoot, name: &str) -> Result<Value, InsightError> {
         })
         .collect();
     let doc: Value = serde_json::from_str(&flow.to_json()).map_err(failed)?;
-    Ok(json!({"name": name, "rel": rel(root, &path), "flow": doc, "analysis": analysis_json(&flow, &a), "sources": palette, "sourceProblems": problems}))
+    Ok(json!({"name": name, "rel": rel(root, &path), "flow": doc, "analysis": analysis_json(&flow, &a), "sources": palette, "sourceProblems": problems, "providers": cobolt_insight::enrich::catalogue(cobolt_insight::enrich::builtin())}))
 }
 
 /// A blank flow named `name`, written under [`FLOWS_DIR`] and listed in the manifest. Its name is a table's name to
@@ -229,7 +229,7 @@ pub fn preview<H: ProjectHost + ?Sized>(host: &H, root: &ProjectRoot, name: &str
         return Err(failed(format!("The flow {name} has no step {node}.")));
     }
     let (ds, _) = sources(root)?;
-    let cx = FlowContext { sources: &ds, providers: &[] };
+    let cx = FlowContext { sources: &ds, providers: cobolt_insight::enrich::builtin() };
     let a = flow.analyze(&cx);
     let mut read = |source: &str, columns: &[String]| -> Result<cobolt_insight::exec::Rows, String> {
         let d = ds.iter().find(|d| d.name == source).ok_or_else(|| format!("There is no data source {source}."))?;

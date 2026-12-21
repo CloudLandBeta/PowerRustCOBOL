@@ -7,7 +7,7 @@
 //! Prep flows (spec 118 T3, T4): the file, each check by a flow that fails it, the columns inferred step by step, and
 //! the rows a run gives — the same rows the engine gives for the model the flow replaces.
 
-use std::cell::Cell;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
 use crate::exec::{plan, Rows};
@@ -32,7 +32,7 @@ const SALES: &str = include_str!("../../tests/fixtures/sales.cflow");
 
 /// A provider of tier 1's kind: a country's region and time zone, and (to test sensitivity) a contact's email.
 struct Countries {
-    calls: Cell<usize>,
+    calls: AtomicUsize,
 }
 
 impl Provider for Countries {
@@ -50,7 +50,7 @@ impl Provider for Countries {
         ]
     }
     fn lookup(&self, inputs: &[Value]) -> Result<Vec<Value>, String> {
-        self.calls.set(self.calls.get() + 1);
+        self.calls.fetch_add(1, Ordering::Relaxed);
         let t = |s: &str| Value::Text(s.into());
         Ok(match &inputs[0] {
             Value::Text(c) if c == "BR" => vec![t("South America"), t("America/Sao_Paulo"), t("ops@example.br")],
@@ -72,7 +72,7 @@ fn flow(nodes: &str) -> Flow {
 
 /// The problems of a flow with these steps, as `step / member: message`.
 fn problems(nodes: &str) -> Vec<String> {
-    let countries = Countries { calls: Cell::new(0) };
+    let countries = Countries { calls: AtomicUsize::new(0) };
     analyze_with(&flow(nodes), &[&countries]).problems.iter().map(|p| format!("{} / {}: {}", p.node, p.path, p.message)).collect()
 }
 
@@ -239,7 +239,7 @@ fn a_problem_stays_at_its_step_and_the_steps_after_it_still_check() {
 
 #[test]
 fn sensitivity_is_raised_through_the_flow_and_never_lowered() {
-    let countries = Countries { calls: Cell::new(0) };
+    let countries = Countries { calls: AtomicUsize::new(0) };
     let nodes = |sensitivity: &str| {
         format!(
             r#"[{LEDGER}, {{ "id": "e", "kind": "enrich", "inputs": ["l"], "provider": "geo.country", "map": {{ "country": "channel" }}, "add": {{ "contact": "contact_email", "tz": "time_zone" }} }},
@@ -390,7 +390,7 @@ fn union_filter_calculate_fields_and_aggregate_run_as_checked() {
 
 #[test]
 fn enrichment_looks_each_key_up_once_and_retypes_convert() {
-    let countries = Countries { calls: Cell::new(0) };
+    let countries = Countries { calls: AtomicUsize::new(0) };
     let f = flow(&format!(
         r#"[{CUSTOMERS},
            {{ "id": "k", "kind": "calculate", "inputs": ["c"], "columns": [{{ "name": "country", "formula": "IF([region] = \"South\", \"BR\", IF([region] = \"East\", \"XX\", \"PT\"))" }}, {{ "name": "code", "formula": "\"0\" & LEN([segment])" }}] }},
@@ -401,7 +401,23 @@ fn enrichment_looks_each_key_up_once_and_retypes_convert() {
     ));
     let rows = run_lines(&f, &[&countries], None).unwrap();
     assert_eq!(rows, ["North|Europe/Lisbon|Europe|3", "South|America/Sao_Paulo|South America|3", "North|Europe/Lisbon|Europe|3", "East|∅|∅|3"]);
-    assert_eq!(countries.calls.get(), 3, "PT, BR and XX, each once");
+    assert_eq!(countries.calls.load(Ordering::Relaxed), 3, "PT, BR and XX, each once");
+}
+
+#[test]
+fn the_products_country_pack_enriches_a_flow_and_a_curated_dataset_checks_with_it() {
+    let f = flow(&format!(
+        r#"[{CUSTOMERS},
+           {{ "id": "k", "kind": "calculate", "inputs": ["c"], "columns": [{{ "name": "country", "formula": "IF([region] = \"South\", \"Brasil\", IF([region] = \"East\", \"Atlantis\", \"PRT\"))" }}] }},
+           {{ "id": "e", "kind": "enrich", "inputs": ["k"], "provider": "geo.country", "map": {{ "country": "country" }}, "add": {{ "iso": "country_code", "area": "subregion_name", "money": "currency" }} }},
+           {}]"#,
+        output("e", r#"[{ "column": "region", "label": "R", "role": "dimension" }, { "column": "iso", "label": "ISO", "role": "dimension" }, { "column": "area", "label": "Area", "role": "dimension" }, { "column": "money", "label": "Currency", "role": "dimension" }]"#)
+    ));
+    let rows = run_lines(&f, crate::enrich::builtin(), None).unwrap();
+    assert_eq!(rows, ["North|PT|Southern Europe|EUR", "South|BR|South America|BRL", "North|PT|Southern Europe|EUR", "East|∅|∅|∅"]);
+    let (good, bad) = Curated::all(vec![f], &sources());
+    assert!(bad.is_empty(), "{bad:?}");
+    assert_eq!(good[0].table.columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["region", "iso", "area", "money"]);
 }
 
 #[test]

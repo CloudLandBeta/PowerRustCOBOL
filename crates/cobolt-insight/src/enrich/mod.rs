@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+//
+// Licensed under the Apache License, Version 2.0.
+// See the LICENSE file in the project root for full license information.
+
+//! Enrichment providers (spec 118 §4.5): what an Enrich step can add to a row, and from what.
+//!
+//! A provider declares the values it reads, the columns it adds with their types and sensitivity, its tier, and the
+//! data it answers from ([`crate::flow::Provider`]). This module holds the ones the product ships, all tier 1: they
+//! answer from reference data compiled into the Backend, so nothing leaves it.
+//!
+//! - `geo.country` ([`geo`]): a country from its code (2- or 3-letter, numeric) or its name in the IDE's six
+//!   languages, to its codes, names, UN region, currency and time zones.
+//! - `geo.subdivision`: a state or province from its ISO 3166-2 code or its name, to its code, name and country.
+//!
+//! The Studio never runs a provider: the IDE checks a flow and answers [`catalogue`] for the palette, so the
+//! reference data is linked only where a lookup can run.
+
+pub mod geo;
+
+use crate::flow::{Provider, Sensitivity};
+use crate::model::ColumnType;
+use serde_json::{json, Value};
+
+/// Where a provider's lookups run (R19).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tier {
+    /// In the Backend, from reference data: nothing leaves it.
+    Reference,
+    /// The project's AI providers: the values the step names are sent to the model.
+    Model,
+    /// An external vendor, through the governed REST connector.
+    Vendor,
+}
+
+impl Tier {
+    pub fn number(self) -> u8 {
+        match self {
+            Tier::Reference => 1,
+            Tier::Model => 2,
+            Tier::Vendor => 3,
+        }
+    }
+}
+
+/// One source of a provider's data.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Provenance {
+    pub name: String,
+    /// The release read (`49.0.0`, `2026f`).
+    pub release: String,
+    /// An SPDX identifier.
+    pub licence: String,
+    pub url: String,
+    /// What must be shown beside an enriched value, for a licence that asks for it (spec Q2).
+    pub attribution: Option<String>,
+}
+
+static GEO_COUNTRY: geo::Country = geo::Country;
+static GEO_SUBDIVISION: geo::Subdivision = geo::Subdivision;
+static BUILTIN: [&dyn Provider; 2] = [&GEO_COUNTRY, &GEO_SUBDIVISION];
+
+/// The providers the product ships.
+pub fn builtin() -> &'static [&'static dyn Provider] {
+    &BUILTIN
+}
+
+fn type_word(t: ColumnType) -> &'static str {
+    match t {
+        ColumnType::Text => "text",
+        ColumnType::Integer => "integer",
+        ColumnType::Decimal => "decimal",
+        ColumnType::Date => "date",
+        ColumnType::Boolean => "boolean",
+    }
+}
+
+/// The providers as the Studio's palette and inspector show them.
+pub fn catalogue(providers: &[&dyn Provider]) -> Value {
+    Value::Array(
+        providers
+            .iter()
+            .map(|p| {
+                json!({
+                    "name": p.name(),
+                    "tier": p.tier().number(),
+                    "about": p.about(),
+                    "inputs": p.inputs().iter().map(|(n, t)| json!({"name": n, "type": type_word(*t)})).collect::<Vec<_>>(),
+                    "outputs": p.outputs().iter().map(|o| json!({"name": o.name, "type": type_word(o.ty), "sensitivity": o.sensitivity.word()})).collect::<Vec<_>>(),
+                    "sources": p.sources().iter().map(|s| json!({"name": s.name, "release": s.release, "licence": s.licence, "url": s.url, "attribution": s.attribution})).collect::<Vec<_>>(),
+                })
+            })
+            .collect(),
+    )
+}
+
+/// Reads CSV as RFC 4180 writes it: a header, then rows; a quoted field may hold commas, quotes (doubled) and line
+/// breaks. Every row has the header's number of fields, or the text is refused.
+pub fn read_csv(text: &str) -> Result<(Vec<String>, Vec<Vec<String>>), String> {
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    let mut row = Vec::new();
+    let mut field = String::new();
+    let mut chars = text.trim_start_matches('\u{feff}').chars().peekable();
+    let mut quoted = false;
+    let mut any = false;
+    while let Some(c) = chars.next() {
+        any = true;
+        if quoted {
+            match c {
+                '"' if chars.peek() == Some(&'"') => {
+                    chars.next();
+                    field.push('"');
+                }
+                '"' => quoted = false,
+                c => field.push(c),
+            }
+            continue;
+        }
+        match c {
+            '"' if field.is_empty() => quoted = true,
+            ',' => row.push(std::mem::take(&mut field)),
+            '\r' if chars.peek() == Some(&'\n') => {}
+            '\n' | '\r' => {
+                row.push(std::mem::take(&mut field));
+                rows.push(std::mem::take(&mut row));
+                any = false;
+            }
+            c => field.push(c),
+        }
+    }
+    if quoted {
+        return Err("A quoted field is not closed.".into());
+    }
+    if any {
+        row.push(field);
+        rows.push(row);
+    }
+    let mut it = rows.into_iter();
+    let header = it.next().ok_or("The file is empty.")?;
+    let body: Vec<Vec<String>> = it.collect();
+    if let Some((i, r)) = body.iter().enumerate().find(|(_, r)| r.len() != header.len()) {
+        return Err(format!("Row {} has {} fields; the header has {}.", i + 2, r.len(), header.len()));
+    }
+    Ok((header, body))
+}
+
+/// A name as lookups compare it: lower case, without accents, spaces or punctuation (`Côte d’Ivoire` →
+/// `cotedivoire`). Letters of other scripts are kept as they are.
+pub fn fold(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        let mapped: &str = match c {
+            'À'..='Å' | 'à'..='å' | 'Ā'..='ą' => "a",
+            'Ç' | 'ç' | 'Ć'..='č' => "c",
+            'Ď'..='đ' | 'Ð' | 'ð' => "d",
+            'È'..='Ë' | 'è'..='ë' | 'Ē'..='ě' => "e",
+            'Ĝ'..='ģ' => "g",
+            'Ĥ'..='ħ' => "h",
+            'Ì'..='Ï' | 'ì'..='ï' | 'Ĩ'..='ı' => "i",
+            'Ĵ' | 'ĵ' => "j",
+            'Ķ' | 'ķ' => "k",
+            'Ĺ'..='ł' => "l",
+            'Ñ' | 'ñ' | 'Ń'..='ŉ' => "n",
+            'Ò'..='Ö' | 'Ø' | 'ò'..='ö' | 'ø' | 'Ō'..='ő' => "o",
+            'Œ' | 'œ' => "oe",
+            'Æ' | 'æ' => "ae",
+            'Ŕ'..='ř' => "r",
+            'Ś'..='š' | 'Ș' | 'ș' => "s",
+            'ß' => "ss",
+            'Ţ'..='ŧ' | 'Ț' | 'ț' => "t",
+            'Þ' | 'þ' => "th",
+            'Ù'..='Ü' | 'ù'..='ü' | 'Ũ'..='ų' => "u",
+            'Ŵ' | 'ŵ' => "w",
+            'Ý' | 'ý' | 'ÿ' | 'Ŷ'..='Ÿ' => "y",
+            'Ź'..='ž' => "z",
+            c if c.is_alphanumeric() => {
+                out.extend(c.to_lowercase());
+                continue;
+            }
+            _ => continue,
+        };
+        out.push_str(mapped);
+    }
+    out
+}
+
+/// A provider's column, as the declarations write it.
+pub(crate) fn column(name: &str, ty: ColumnType) -> crate::flow::ProviderColumn {
+    crate::flow::ProviderColumn { name: name.into(), ty, sensitivity: Sensitivity::Unrestricted }
+}
+
+#[cfg(test)]
+mod tests;

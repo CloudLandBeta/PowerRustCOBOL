@@ -1,6 +1,28 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.224 — 2026-12-21
+
+**New: prep flows can enrich rows from reference data that ships with the product (spec 118, T9 and T10).** Add an **Enrich** step from the Data mode's palette. Pick a provider, the column it looks up and the columns to add.
+- **`geo.country`.** It finds a country by its 2- or 3-letter code, its numeric code, or its name in English, Spanish, Portuguese, Japanese, Chinese or French. Accents, case and punctuation don't matter.
+  - It can add the country's codes and its name in those six languages.
+  - It can add the UN region and subregion, the current currency, and its time zones.
+  - `time_zone` is filled only for a country with a single zone. A country with several gets them all in `time_zones`.
+- **`geo.subdivision`.** It finds a state or province by its ISO 3166-2 code (`BR-SP`, `brsp`) or by its name. It adds the code, the name and the country.
+- **No guessing.** A name two countries (or two subdivisions) share finds neither, and a value that matches nothing gives NULL.
+- **Nothing leaves the Backend.** The lookups run there, from data compiled into it. The inspector says so and names the data and its licence.
+- **Where the data comes from:** Unicode CLDR 49 (Unicode License v3) and the IANA time zone database 2026f (public domain).
+  - Files: `assets/insight-reference/geo/`, with `SOURCES.md` listing each source file and its SHA-256, and the licence text.
+  - Rebuild: `cargo run -p cobolt-insight --example build_reference`.
+  - `THIRD_PARTY_NOTICES.md` has the entry.
+- **Developers:** an enrichment provider now declares its tier, a sentence about it, and the sources it answers from.
+  - The IDE's flow API sends the provider catalogue with an opened flow.
+  - A flow with an Enrich step now checks, previews, runs in the Backend's catalog and publishes.
+- **Not yet:**
+  - IP address to country (the download command comes next).
+  - Coordinates to country.
+  - Matching names in languages beyond the six above.
+
 ## 2.1.223 — 2026-12-19
 
 **New: you can now set up each step of a prep flow in the Studio's Data mode (spec 118, T16).** Select a step on the canvas and edit it in the inspector on the right.

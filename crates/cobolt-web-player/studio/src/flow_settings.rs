@@ -9,7 +9,8 @@
 //!
 //! [`settings`] draws the editors of the selected step: a source's data source; a join's kind and its pairs of
 //! matching columns; a filter's condition and a calculation's columns as formulas; an aggregate's groups and values;
-//! the renames, retypes and removals of a Fields step; an Output's fields. Every editor carries `data-fset` (what it
+//! the renames, retypes and removals of a Fields step; an Enrich step's provider, the columns it looks up and the
+//! columns it adds; an Output's fields. Every editor carries `data-fset` (what it
 //! changes), and `data-at` or `data-column` (which item), and [`set`] turns the page's change into one JSON Patch that
 //! replaces the step. A formula is checked as it is typed by [`formula_check`], with the engine's own parser and type
 //! checker, against the columns the step reads: the same code the Backend runs.
@@ -194,6 +195,40 @@ fn formula_editor(t: &StepTexts, opened: &Value, node: &Value, what: &str, at: O
     s
 }
 
+/// The provider an Enrich step names, from api/flow's catalogue.
+fn provider_of<'a>(opened: &'a Value, name: &str) -> Option<&'a Value> {
+    opened["providers"].as_array()?.iter().find(|p| p["name"].as_str() == Some(name))
+}
+
+fn list<'a>(v: &'a Value, key: &str) -> &'a [Value] {
+    v[key].as_array().map(Vec::as_slice).unwrap_or(&[])
+}
+
+/// What a new Enrich step on provider `p` reads and adds, over the columns `cols` it reads: each value from the
+/// column of its name, else one whose name holds it, else the first text column; and the first column the provider
+/// adds that the step does not have yet.
+pub(crate) fn propose_enrich(p: &Value, cols: &[Value]) -> (Value, Value) {
+    let names = names(cols);
+    let mut map = serde_json::Map::new();
+    for input in list(p, "inputs") {
+        let want = input["name"].as_str().unwrap_or_default();
+        let pick = names
+            .iter()
+            .find(|c| c.eq_ignore_ascii_case(want))
+            .or_else(|| names.iter().find(|c| c.to_ascii_lowercase().contains(&want.to_ascii_lowercase())))
+            .or_else(|| names.iter().find(|c| type_of(cols, c).as_deref() == Some("text")))
+            .cloned();
+        if let Some(c) = pick {
+            map.insert(want.to_string(), json!(c));
+        }
+    }
+    let mut add = serde_json::Map::new();
+    if let Some(o) = list(p, "outputs").iter().filter_map(|o| o["name"].as_str()).find(|o| !names.iter().any(|c| c.eq_ignore_ascii_case(o))) {
+        add.insert(o.to_string(), json!(o));
+    }
+    (Value::Object(map), Value::Object(add))
+}
+
 /// The settings of step `id`, for the inspector.
 pub fn settings(lang: &str, opened: &Value, id: &str) -> String {
     let t = StepTexts::of(lang);
@@ -327,6 +362,60 @@ pub fn settings(lang: &str, opened: &Value, id: &str) -> String {
                 s.push_str(&select("out-add", None, None, t.add_field, &free, ""));
             }
         }
+        "enrich" => {
+            let providers: Vec<(String, String)> = opened["providers"].as_array().map(|a| a.iter().filter_map(|p| Some((p["name"].as_str()?.to_string(), p["name"].as_str()?.to_string()))).collect()).unwrap_or_default();
+            if providers.is_empty() {
+                s.push_str(&format!("<p class=\"fnote\">{}</p>", esc(t.no_providers)));
+            }
+            let chosen = n["provider"].as_str().unwrap_or_default();
+            s.push_str(&format!("<label class=\"frow\"><span>{}</span>{}</label>", esc(t.provider), select("provider", None, None, t.provider, &providers, chosen)));
+            if let Some(p) = provider_of(opened, chosen) {
+                s.push_str(&format!("<p class=\"fnote\">{}</p>", esc(p["about"].as_str().unwrap_or_default())));
+                let mut columns: Vec<(String, String)> = vec![(String::new(), t.pick_column.to_string())];
+                columns.extend(options_of(input_columns(opened, n, 0)));
+                s.push_str(&format!("<h5>{}</h5>", esc(t.enrich_reads)));
+                for input in list(p, "inputs") {
+                    let name = input["name"].as_str().unwrap_or_default();
+                    let from = n["map"][name].as_str().unwrap_or_default();
+                    s.push_str(&format!("<label class=\"frow\"><span>{}</span>{}</label>", esc(name), select("map", None, Some(name), name, &columns, from)));
+                }
+                s.push_str(&format!("<h5>{}</h5><table class=\"fcolumns fedit fadds\"><tbody>", esc(t.enrich_adds)));
+                let add = n["add"].as_object();
+                for o in list(p, "outputs") {
+                    let name = o["name"].as_str().unwrap_or_default();
+                    let as_ = add.and_then(|m| m.iter().find(|(_, v)| v.as_str() == Some(name)).map(|(k, _)| k.clone()));
+                    s.push_str(&format!(
+                        "<tr{}><td><label class=\"fcheckbox\"><input type=\"checkbox\"{}{} aria-label=\"{}\"> {}</label></td><td>",
+                        if as_.is_some() { "" } else { " class=\"off\"" },
+                        attrs("add-pick", None, Some(name)),
+                        if as_.is_some() { " checked" } else { "" },
+                        esc(name),
+                        esc(name)
+                    ));
+                    if let Some(a) = &as_ {
+                        s.push_str(&text_input("add-name", None, Some(name), t.new_name, a, name));
+                    }
+                    s.push_str("</td></tr>");
+                }
+                s.push_str("</tbody></table>");
+                if p["tier"].as_u64() == Some(1) {
+                    s.push_str(&format!("<p class=\"fnote\">{}</p>", esc(t.stays_in_backend)));
+                }
+                let from: Vec<String> = list(p, "sources")
+                    .iter()
+                    .map(|x| {
+                        let mut d = format!("{} {} ({})", x["name"].as_str().unwrap_or_default(), x["release"].as_str().unwrap_or_default(), x["licence"].as_str().unwrap_or_default());
+                        if let Some(a) = x["attribution"].as_str() {
+                            d.push_str(&format!(" — {a}"));
+                        }
+                        d
+                    })
+                    .collect();
+                if !from.is_empty() {
+                    s.push_str(&format!("<p class=\"fnote fsources\">{}</p>", esc(&t.data_from.replacen("{}", &from.join("; "), 1))));
+                }
+            }
+        }
         "union" => {
             s.push_str(&format!("<p class=\"fnote\">{}</p><h5>{}</h5><ul class=\"freads\">", esc(t.union_hint), esc(t.reads)));
             for i in inputs_of(n) {
@@ -455,6 +544,7 @@ pub fn set(arg: &Value) -> Result<Value, String> {
         w if w == "group" || w.starts_with("value-") => "aggregate",
         w if w.starts_with("field-") => "fields",
         w if w.starts_with("out-") => "output",
+        "provider" | "map" | "add-pick" | "add-name" => "enrich",
         other => return Err(format!("{other} is not a setting")),
     };
     if owner != kind {
@@ -482,6 +572,49 @@ pub fn set(arg: &Value) -> Result<Value, String> {
         }
         "on-remove" => remove_at(&mut n, "on", at)?,
         "formula" => n["formula"] = json!(value),
+        "provider" => {
+            let p = provider_of(opened, value).ok_or_else(|| format!("there is no enrichment provider {value}"))?;
+            let (map, add) = propose_enrich(p, &cols0);
+            n["provider"] = json!(value);
+            n["map"] = map;
+            n["add"] = add;
+        }
+        "map" => {
+            if !n["map"].is_object() {
+                n["map"] = json!({});
+            }
+            let m = n["map"].as_object_mut().expect("an object");
+            if value.is_empty() {
+                m.remove(column);
+            } else {
+                m.insert(column.to_string(), json!(value));
+            }
+        }
+        "add-pick" => {
+            if !n["add"].is_object() {
+                n["add"] = json!({});
+            }
+            let on = arg["checked"].as_bool().unwrap_or(false);
+            let mut taken = names(&cols0);
+            let m = n["add"].as_object_mut().expect("an object");
+            m.retain(|_, v| v.as_str() != Some(column));
+            if on {
+                taken.extend(m.keys().cloned());
+                m.insert(fresh(column, &taken), json!(column));
+            }
+        }
+        "add-name" => {
+            let to = value.trim();
+            if to.is_empty() {
+                return Err(t.new_name.into());
+            }
+            let m = n.get_mut("add").and_then(Value::as_object_mut).ok_or("the step adds nothing")?;
+            let from = m.iter().find(|(_, v)| v.as_str() == Some(column)).map(|(k, _)| k.clone()).ok_or_else(|| format!("the step does not add {column}"))?;
+            if from != to {
+                m.remove(&from);
+                m.insert(to.to_string(), json!(column));
+            }
+        }
         "calc-name" => item(&mut n, "columns", at)?["name"] = json!(value.trim()),
         "calc-formula" => item(&mut n, "columns", at)?["formula"] = json!(value),
         "calc-type" => {

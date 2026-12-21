@@ -346,9 +346,21 @@ impl Sensitivity {
 }
 
 /// An enrichment provider (§4.5): what it reads, what it adds, and the lookup. Tier 1 providers are reference data in
-/// the project; tiers 2 and 3 (M5) reach a service.
-pub trait Provider {
+/// the product or the project ([`crate::enrich`]); tiers 2 and 3 (M5) reach a service.
+pub trait Provider: Sync {
     fn name(&self) -> &str;
+    /// Where its lookups run, and so what leaves the Backend (R19, R22).
+    fn tier(&self) -> crate::enrich::Tier {
+        crate::enrich::Tier::Reference
+    }
+    /// One sentence for the Studio: what it adds from what.
+    fn about(&self) -> String {
+        String::new()
+    }
+    /// The data it answers from: each source's release, licence and the attribution to show, if any.
+    fn sources(&self) -> Vec<crate::enrich::Provenance> {
+        Vec::new()
+    }
     /// The values it reads, by name and type.
     fn inputs(&self) -> Vec<(String, ColumnType)>;
     /// The columns it can add.
@@ -418,10 +430,9 @@ impl Curated {
     }
 
     /// Every flow of a project or a version checked against its sources: the ones that check, in the order given, and
-    /// the others with their problems. Enrichment providers come with M3; until then a flow with an Enrich step does
-    /// not check.
+    /// the others with their problems, against the product's tier 1 providers ([`crate::enrich::builtin`]).
     pub fn all(flows: Vec<Flow>, sources: &[crate::model::DataSource]) -> (Vec<Curated>, Vec<(String, Vec<Problem>)>) {
-        let cx = FlowContext { sources, providers: &[] };
+        let cx = FlowContext { sources, providers: crate::enrich::builtin() };
         let (mut good, mut bad) = (Vec::new(), Vec::new());
         for f in flows {
             let name = f.name.clone();

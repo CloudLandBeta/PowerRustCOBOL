@@ -420,7 +420,8 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
 .pstep i { width: 8px; height: 8px; border-radius: 2px; background: var(--kc, var(--accent)); flex: none; }
 .fnote { color: var(--muted); font-size: 12px; line-height: 1.45; margin: 8px 0; }
 .k-source { --kc: #4cc9f0; } .k-join { --kc: #9d8cff; } .k-union { --kc: #b48cff; } .k-filter { --kc: #f6c453; }
-.k-calculate { --kc: #5fd3a5; } .k-aggregate { --kc: #ff9f6b; } .k-fields { --kc: #8fb3ff; } .k-output { --kc: #ff6bd5; }
+.k-calculate { --kc: #5fd3a5; } .k-aggregate { --kc: #ff9f6b; } .k-fields { --kc: #8fb3ff; }
+.k-enrich { --kc: #c3e88d; } .k-output { --kc: #ff6bd5; }
 .fstage { position: relative; overflow: auto; min-height: 0; border-radius: 14px; border: 1px solid var(--line);
   background-color: var(--screen); background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 20px 20px; }
 .fcanvas { display: block; user-select: none; touch-action: none; }

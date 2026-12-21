@@ -241,6 +241,25 @@ Used by: clipboard-win and error-code through arboard (the IDE's clipboard, Wind
 Notes: Every one is permissive. Redistribution keeps the notices above and the texts in licenses/. Re-check with `cargo deny list` before a release.
 ```
 
+## Reference data
+
+```text
+Component: Unicode CLDR 49.0.0 (Common Locale Data Repository), JSON distribution
+Homepage: https://cldr.unicode.org — https://github.com/unicode-org/cldr-json
+License: Unicode-3.0 — Copyright © 1991-2026 Unicode, Inc. (full text: assets/insight-reference/geo/LICENSE-Unicode.txt)
+Files: assets/insight-reference/geo/countries.csv and subdivisions.csv, built from CLDR's code mappings, territory
+       containment, currency data, territory names (en, es, pt, ja, zh, fr) and English subdivision names by
+       crates/cobolt-insight/examples/build_reference.rs; assets/insight-reference/geo/SOURCES.md lists each file read
+       and its SHA-256. Compiled into the Backend through cobolt-insight (enrich::geo).
+Used by: cobolt-insight's tier 1 enrichment providers geo.country and geo.subdivision (spec 118 T10)
+
+Component: IANA time zone database 2026f (iso3166.tab, zone.tab)
+Homepage: https://www.iana.org/time-zones
+License: public domain
+Files: the same two CSV files (the country list's second English names, and each country's time zones)
+Used by: geo.country
+```
+
 ## Template entry
 
 ```text

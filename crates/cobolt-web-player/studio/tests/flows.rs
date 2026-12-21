@@ -32,7 +32,7 @@ fn sources() -> Vec<DataSource> {
 fn opened(doc: &Value) -> Value {
     let ds = sources();
     let flow = Flow::from_json(&doc.to_string()).unwrap_or_else(|e| panic!("{e}: {doc}"));
-    let a = flow.analyze(&FlowContext { sources: &ds, providers: &[] });
+    let a = flow.analyze(&FlowContext { sources: &ds, providers: cobolt_insight::enrich::builtin() });
     let schemas: serde_json::Map<String, Value> = flow
         .nodes
         .iter()
@@ -50,6 +50,7 @@ fn opened(doc: &Value) -> Value {
             "problems": a.problems.iter().map(|p| json!({"node": p.node, "path": p.path, "message": p.message, "text": p.to_string()})).collect::<Vec<_>>(),
         },
         "sources": ds.iter().map(|d| json!({"name": d.name, "table": d.table.name})).collect::<Vec<_>>(),
+        "providers": cobolt_insight::enrich::catalogue(cobolt_insight::enrich::builtin()),
     })
 }
 
@@ -180,9 +181,11 @@ fn a_flow_is_built_on_the_canvas_one_gesture_at_a_time() {
     assert!(gone["layout"].get("join").is_none());
     Flow::from_json(&gone.to_string()).expect("still a flow file, with a problem to fix");
 
-    // A palette step needs a step to follow; Enrich waits for the providers.
+    // A palette step needs a step to follow; Enrich needs a provider.
     assert!(flows::add(&json!({"flow": o, "kind": "filter", "after": ""})).is_err());
-    assert!(flows::add(&json!({"flow": o, "kind": "enrich", "after": "join"})).is_err());
+    let mut none = o.clone();
+    none["providers"] = json!([]);
+    assert_eq!(flows::add(&json!({"flow": none, "kind": "enrich", "after": "join"})).unwrap_err(), "this project has no enrichment provider");
 }
 
 #[test]
@@ -334,4 +337,56 @@ fn each_kind_of_step_is_set_in_the_inspector_and_the_engine_agrees() {
     assert!(fields.contains("data-fset=\"field-rename\" data-column=\"sum_revenue\" value=\"revenue\""), "{fields}");
     let out = draw("out", "en");
     assert!(out.contains("data-fset=\"out-agg\" data-at=\"5\"") && out.contains("Curated fields") && !out.contains("<option value=\"orders\">"), "orders is used: {out}");
+}
+
+fn adds(doc: &Value, id: &str) -> Vec<(String, String)> {
+    node(doc, id)["add"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string())).collect()
+}
+
+#[test]
+fn an_enrich_step_is_added_from_the_palette_and_set_in_the_inspector() {
+    let mut doc: Value = serde_json::from_str(include_str!("../../../cobolt-insight/tests/fixtures/sales.cflow")).unwrap();
+    doc = add_after(&doc, "calculate", "customers");
+    doc = setting(&doc, "calculate", "calc-add", "", json!({}));
+    doc = setting(&doc, "calculate", "calc-name", "country", json!({"at": 0}));
+    doc = setting(&doc, "calculate", "calc-formula", "IF([region] = \"South\", \"Brasil\", \"PRT\")", json!({"at": 0}));
+
+    // Added after a step, it reads the column named like the provider's value and adds a first column.
+    assert!(flows::stage(&json!({"lang": "en", "flow": opened(&doc), "selected": "calculate"})).contains("data-step=\"enrich\""));
+    doc = add_after(&doc, "enrich", "calculate");
+    let e = node(&doc, "enrich");
+    assert_eq!((e["provider"].as_str(), &e["map"]), (Some("geo.country"), &json!({"country": "country"})));
+    assert_eq!(adds(&doc, "enrich"), [("country_code".to_string(), "country_code".to_string())]);
+    assert!(problems_of(&doc, "enrich").is_empty(), "{:?}", problems_of(&doc, "enrich"));
+
+    // Columns picked, renamed and dropped.
+    doc = setting(&doc, "enrich", "add-pick", "", json!({"column": "currency", "checked": true}));
+    doc = setting(&doc, "enrich", "add-pick", "", json!({"column": "subregion_name", "checked": true}));
+    doc = setting(&doc, "enrich", "add-name", " money ", json!({"column": "currency"}));
+    doc = setting(&doc, "enrich", "add-pick", "", json!({"column": "country_code", "checked": false}));
+    let mut got = adds(&doc, "enrich");
+    got.sort();
+    assert_eq!(got, [("money".to_string(), "currency".to_string()), ("subregion_name".to_string(), "subregion_name".to_string())]);
+    assert!(problems_of(&doc, "enrich").is_empty(), "{:?}", problems_of(&doc, "enrich"));
+    let cols: Vec<String> = opened(&doc)["analysis"]["schemas"]["enrich"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap().to_string()).collect();
+    assert!(cols.ends_with(&["money".to_string(), "subregion_name".to_string()]), "{cols:?}");
+
+    // The inspector shows the provider, what it looks up, what it adds, and the data it answers from.
+    let html = flows::stage(&json!({"lang": "en", "flow": opened(&doc), "selected": "enrich"}));
+    for part in ["data-fset=\"provider\"", "data-fset=\"map\" data-column=\"country\"", "data-fset=\"add-pick\" data-column=\"currency\" checked", "value=\"money\"", "Unicode CLDR 49.0.0 (Unicode-3.0)", "no value leaves it"] {
+        assert!(html.contains(part), "{part}");
+    }
+
+    // Looking up another column: one the provider cannot read is a problem at the step.
+    doc = setting(&doc, "enrich", "map", "", json!({"column": "country"}));
+    assert!(problems_of(&doc, "enrich").iter().any(|p| p.contains("geo.country reads country")), "{:?}", problems_of(&doc, "enrich"));
+    doc = setting(&doc, "enrich", "map", "country", json!({"column": "country"}));
+
+    // Another provider: its own proposal; a setting of another kind of step is refused.
+    doc = setting(&doc, "enrich", "provider", "geo.subdivision", json!({}));
+    assert_eq!(node(&doc, "enrich")["provider"], "geo.subdivision");
+    assert_eq!(adds(&doc, "enrich"), [("subdivision_code".to_string(), "subdivision_code".to_string())]);
+    assert!(problems_of(&doc, "enrich").is_empty(), "{:?}", problems_of(&doc, "enrich"));
+    let refused = flows::set_step(&json!({"lang": "en", "flow": opened(&doc), "id": "calculate", "what": "provider", "value": "geo.country"}));
+    assert!(refused.unwrap_err().contains("a setting of a enrich step"));
 }

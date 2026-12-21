@@ -67,19 +67,19 @@
       "sha256": "7caedd94aea2a4175a33554a90c338066b6be223a89b333f66628eaf0f176735"
     },
     {
-      "bytes": 4537717,
+      "bytes": 4536230,
       "path": "plain/player_bg.wasm",
-      "sha256": "4c51d6ecf35db19edbe1fd1bf0cf0bfe41b740cc7afb09bf9d636ad8dc3ef9a1"
+      "sha256": "4eb77a9def988ad2945e4e53d3458a9687c9f880ea847f67b14d18228023691c"
     },
     {
       "bytes": 110686,
       "path": "threaded/player.js",
-      "sha256": "9b2bd16dab41fe48b0ca4092d80eb0b564933ffe6e24b23a02c5facb31e431c7"
+      "sha256": "e3530ca55a5bf344c9aaad0c6abef921e3caa1d08b2c941a2ac9689a67caefb6"
     },
     {
-      "bytes": 4323977,
+      "bytes": 4322242,
       "path": "threaded/player_bg.wasm",
-      "sha256": "e4bcdc9a8d9bddb162c35091717782e1c528989a6f283a2fb44eeaa0287f70da"
+      "sha256": "be81661a313648e6c4741793503bad6c6f686d3d8b679c2ba2e32de5e95cb4e3"
     },
     {
       "bytes": 4556,
@@ -97,20 +97,20 @@
   ],
   "measurements": [
     {
-      "after_bindgen_bytes": 4960031,
-      "after_wasm_opt_bytes": 4537717,
-      "cargo_output_bytes": 6500675,
+      "after_bindgen_bytes": 4958317,
+      "after_wasm_opt_bytes": 4536230,
+      "cargo_output_bytes": 6498784,
       "glue_js_bytes": 104399,
-      "gzip_bytes": 1581894,
+      "gzip_bytes": 1581419,
       "opt_level": "s",
       "variant": "plain"
     },
     {
-      "after_bindgen_bytes": 4692370,
-      "after_wasm_opt_bytes": 4323977,
-      "cargo_output_bytes": 6244383,
+      "after_bindgen_bytes": 4690738,
+      "after_wasm_opt_bytes": 4322242,
+      "cargo_output_bytes": 6242580,
       "glue_js_bytes": 110686,
-      "gzip_bytes": 1556377,
+      "gzip_bytes": 1555696,
       "opt_level": "s",
       "variant": "threaded"
     }
@@ -179,7 +179,7 @@
     "strip": true,
     "wasm_opt": "-Os"
   },
-  "source_hash": "3fef0968bc4eedd553458d0f7b0b6e6a0f7722adf053c9d7fb4d6f40f233765d",
+  "source_hash": "c2bc74717e08251ac6755c4bf44d941b417b6ae7f45c77d35358ddc4f7baeb90",
   "tools": {
     "nightly": "nightly-2026-10-22",
     "rustc_nightly": "rustc 1.101.0-nightly (1a2c4797e 2026-10-21)",

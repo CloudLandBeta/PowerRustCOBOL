@@ -30,6 +30,7 @@ pub mod contrast;
 pub mod cross;
 pub mod dataset;
 pub mod decimal;
+pub mod enrich;
 pub mod exec;
 pub mod fields;
 pub mod flow;
