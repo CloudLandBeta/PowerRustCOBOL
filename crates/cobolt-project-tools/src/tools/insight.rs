@@ -23,7 +23,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use cobolt_insight::model::FormFactor;
-use cobolt_insight::model::{Column, DataSource, Insight, SemanticModel, SourceKind};
+use cobolt_insight::model::{Column, DataSource, Insight, SemanticModel, Sensitivity, SourceKind};
 use cobolt_insight::state::Actor;
 use cobolt_mcp::Tool;
 use serde_json::{json, Value};
@@ -202,6 +202,7 @@ pub fn tools() -> Vec<Tool> {
             "datasource_add",
             "Add a data source, as the IDE's Add Data Source wizard does: a SQL connection's table or view, a .cidx \
              indexed file, or a CSV file. Its columns are read from the source, named for queries (lower case), and \
+             given a sensitivity from what their names and first rows say, and \
              written to insights/datasources/<NAME>.cdsrc with no credential (a SQL source names one of the project's SQL \
              connections); the insight programs are regenerated. Changes the project.",
             json!({
@@ -217,6 +218,11 @@ pub fn tools() -> Vec<Tool> {
                 "columns": { "type": "array", "items": { "type": "string" }, "description": "Optional: the columns to include, by the names this tool gives them; every column when absent." },
                 "keys": { "type": "array", "items": { "type": "string" }, "description": "Optional: the key columns other tables join on; a .cidx's primary key when absent." },
                 "hidden": { "type": "array", "items": { "type": "string" }, "description": "Optional: columns kept for joins but not offered as fields." },
+                "sensitivity": {
+                    "type": "object",
+                    "additionalProperties": { "type": "string", "enum": ["none", "internal", "personal", "special"] },
+                    "description": "Optional: a column's sensitivity, by the name this tool gives it, over the classifier's. Without it, each column gets what its name and first rows say (email, phone, IDs, names, health…), with the reason in the answer's 'why'. Set one lower only when the developer says so."
+                },
             }),
             &["kind"],
         ),
@@ -654,19 +660,21 @@ fn reference_add<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value)
 fn datasource_add<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value) -> Result<Value, String> {
     const T: &str = "datasource_add";
     let kind = need_str(args, "kind", T)?;
-    let (origin, found, hint) = match kind.as_str() {
+    let (origin, found, hint, preview) = match kind.as_str() {
         "sql" => {
             let connection = need_str(args, "connection", T)?;
             let table = need_str(args, "from_table", T)?;
             let target = src::sql_target(root, &connection, &sql_env(host))?;
             let found = src::sql_columns(&target, &table)?;
-            (Origin::Sql { connection, table: table.clone() }, found, table)
+            let preview = src::sql_preview(&target, &table, &found).unwrap_or_default();
+            (Origin::Sql { connection, table: table.clone() }, found, table, preview)
         }
         "indexed" => {
             let cidx = need_str(args, "cidx", T)?;
             root.resolve(&cidx)?;
             let found = src::indexed_columns(root.dir(), &cidx)?;
-            (Origin::Indexed { cidx: cidx.clone() }, found, cidx)
+            let preview = src::indexed_preview(root.dir(), &cidx, &found).unwrap_or_default();
+            (Origin::Indexed { cidx: cidx.clone() }, found, cidx, preview)
         }
         "csv" => {
             let path = need_str(args, "path", T)?;
@@ -678,8 +686,8 @@ fn datasource_add<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value
                 Some(d) => return Err(format!("the delimiter is one character, not “{d}”")),
             };
             let header = args.get("header").and_then(Value::as_bool).unwrap_or(true);
-            let (found, _) = src::csv_columns(root.dir(), &path, delimiter, header)?;
-            (Origin::Csv { path: path.clone(), delimiter, header }, found, path)
+            let (found, preview) = src::csv_columns(root.dir(), &path, delimiter, header)?;
+            (Origin::Csv { path: path.clone(), delimiter, header }, found, path, preview)
         }
         other => return Err(format!("the kind is sql, indexed or csv, not “{other}”")),
     };
@@ -687,12 +695,17 @@ fn datasource_add<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value
     let include = list(args, "columns");
     let keys = list(args, "keys");
     let hidden = list(args, "hidden").unwrap_or_default();
-    for name in include.iter().flatten().chain(keys.iter().flatten()).chain(hidden.iter()) {
+    let mut chosen: Vec<(String, Sensitivity)> = Vec::new();
+    for (name, level) in args.get("sensitivity").and_then(Value::as_object).into_iter().flatten() {
+        let level: Sensitivity = serde_json::from_value(level.clone()).map_err(|_| format!("{name}'s sensitivity is none, internal, personal or special, not {level}"))?;
+        chosen.push((name.clone(), level));
+    }
+    for name in include.iter().flatten().chain(keys.iter().flatten()).chain(hidden.iter()).chain(chosen.iter().map(|(n, _)| n)) {
         if !offered.contains(name) {
             return Err(format!("the source has no column “{name}”; its columns are: {}", offered.join(", ")));
         }
     }
-    let picks = found
+    let mut picks: Vec<Pick> = found
         .into_iter()
         .map(|f| {
             let mut p = Pick::new(f);
@@ -706,6 +719,14 @@ fn datasource_add<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value
             p
         })
         .collect();
+    // The classifier's proposal from the names and the first rows, then the caller's word over it.
+    src::classify_values(&mut picks, &preview);
+    for p in picks.iter_mut() {
+        if let Some((_, level)) = chosen.iter().find(|(n, _)| *n == p.found.name) {
+            p.choose(*level);
+        }
+    }
+    let why: Vec<(String, Option<String>)> = picks.iter().map(|p| (p.found.name.clone(), p.why.clone())).collect();
     let stem = Path::new(hint.rsplit(['/', '\\']).next().unwrap_or(&hint)).file_stem().and_then(|s| s.to_str()).unwrap_or(&hint).to_string();
     let stem = stem.rsplit('.').next().unwrap_or(&stem).to_string();
     let choice = Choice {
@@ -720,7 +741,10 @@ fn datasource_add<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value
         .table
         .columns
         .iter()
-        .map(|c| json!({ "name": c.name, "type": c.kind, "from": c.from, "hidden": c.hidden }))
+        .map(|c| {
+            let why = why.iter().find(|(n, _)| *n == c.name).and_then(|(_, w)| w.clone());
+            json!({ "name": c.name, "type": c.kind, "from": c.from, "hidden": c.hidden, "sensitivity": c.sensitivity.unwrap_or_default(), "why": why })
+        })
         .collect();
     Ok(json!({ "source": ds.name, "file": added.rel, "table": ds.table.name, "keys": ds.table.keys, "columns": columns, "written": added.written }))
 }

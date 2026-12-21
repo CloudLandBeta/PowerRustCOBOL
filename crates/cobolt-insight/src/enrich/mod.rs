@@ -13,6 +13,8 @@
 //! - `geo.country` ([`geo`]): a country from its code (2- or 3-letter, numeric) or its name in the IDE's six
 //!   languages, to its codes, names, UN region, currency and time zones.
 //! - `geo.subdivision`: a state or province from its ISO 3166-2 code or its name, to its code, name and country.
+//! - `name.organization` ([`names`]): a company's name tidied, without its legal form, a key to join on, and the
+//!   legal form.
 //!
 //! - `ref.<name>` ([`table`]): a reference table of the project's own, `insights/reference/<name>.cref` and its CSV.
 //!
@@ -20,6 +22,7 @@
 //! reference data is linked only where a lookup can run.
 
 pub mod geo;
+pub mod names;
 pub mod table;
 
 use crate::flow::{Provider, Sensitivity};
@@ -63,7 +66,8 @@ pub struct Provenance {
 
 static GEO_COUNTRY: geo::Country = geo::Country;
 static GEO_SUBDIVISION: geo::Subdivision = geo::Subdivision;
-static BUILTIN: [&dyn Provider; 2] = [&GEO_COUNTRY, &GEO_SUBDIVISION];
+static NAME_ORGANIZATION: names::OrganizationName = names::OrganizationName;
+static BUILTIN: [&dyn Provider; 3] = [&GEO_COUNTRY, &GEO_SUBDIVISION, &NAME_ORGANIZATION];
 
 /// The providers the product ships.
 pub fn builtin() -> &'static [&'static dyn Provider] {
@@ -89,7 +93,7 @@ impl Providers {
 
     /// The product's providers and the project's tables.
     pub fn with_tables(tables: Vec<Arc<table::Table>>) -> Providers {
-        let mut list: Vec<Shared> = vec![Arc::new(geo::Country), Arc::new(geo::Subdivision)];
+        let mut list: Vec<Shared> = vec![Arc::new(geo::Country), Arc::new(geo::Subdivision), Arc::new(names::OrganizationName)];
         list.extend(tables.into_iter().map(|t| t as Shared));
         Providers { list: Arc::new(list) }
     }

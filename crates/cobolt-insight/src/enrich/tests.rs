@@ -265,3 +265,56 @@ sensitivity = "personal"
         assert_eq!(rows, [vec![Some("South-East".to_string()), Some("Ana Souza".into())], vec![Some("Rio".to_string()), Some("Bruno Lima".into())]]);
     }
 }
+
+#[test]
+fn a_source_column_is_as_sensitive_as_declared_or_named_and_a_lookup_from_it_is_too() {
+    use crate::flow::{Curated, Flow};
+    let ds = vec![crate::model::DataSource::from_toml(
+        r#"format = 1
+name = "SUPPLIERS"
+kind = "csv"
+path = "suppliers.csv"
+[table]
+name = "suppliers"
+[[table.columns]]
+name = "supplier"
+type = "text"
+[[table.columns]]
+name = "owner_full_name"
+type = "text"
+[[table.columns]]
+name = "contact_email"
+type = "text"
+sensitivity = "none"
+[[table.columns]]
+name = "spend"
+type = "decimal"
+sensitivity = "internal"
+"#,
+    )
+    .unwrap()];
+    let f = Flow::from_json(
+        r#"{ "format": 1, "name": "spend", "nodes": [
+            { "id": "s", "kind": "source", "source": "SUPPLIERS" },
+            { "id": "a", "kind": "enrich", "inputs": ["s"], "provider": "name.organization", "map": { "name": "supplier" }, "add": { "company": "organization_name", "form": "legal_form" } },
+            { "id": "b", "kind": "enrich", "inputs": ["a"], "provider": "name.organization", "map": { "name": "owner_full_name" }, "add": { "owner": "organization_key" } },
+            { "id": "out", "kind": "output", "inputs": ["b"], "fields": [
+                { "column": "company", "label": "Company", "role": "dimension" }, { "column": "form", "label": "Form", "role": "dimension" },
+                { "column": "owner", "label": "Owner", "role": "dimension" }, { "column": "contact_email", "label": "Contact", "role": "dimension" },
+                { "column": "spend", "label": "Spend", "role": "measure", "agg": "sum" } ] } ] }"#,
+    )
+    .unwrap();
+    let c = Curated::new(f, &ds, &crate::enrich::Providers::product()).unwrap_or_else(|p| panic!("{p:?}"));
+    let s = |n: &str| c.field(n).unwrap().sensitivity;
+    assert_eq!(s("company"), Sensitivity::Unrestricted);
+    assert_eq!(s("owner"), Sensitivity::Personal, "derived from a column whose name says it holds people's names");
+    assert_eq!(s("contact_email"), Sensitivity::Unrestricted, "the developer declared it");
+    assert_eq!(s("spend"), Sensitivity::Internal);
+    let refs = c.providers.refs();
+    let cx = crate::flow::FlowContext { sources: &ds, providers: &refs };
+    let mut read = |_: &str, cols: &[String]| -> Result<crate::exec::Rows, String> {
+        Ok(vec![cols.iter().map(|c| Some(match c.as_str() { "supplier" => "ACME WIDGETS, LTD.".to_string(), "owner_full_name" => "Ana Lima".into(), "contact_email" => "ana@example.com".into(), _ => "10".into() })).collect()])
+    };
+    let t = crate::flow::run(&c.flow, &c.analysis, &cx, None, &mut read, &crate::formula::EvalContext::now()).unwrap();
+    assert_eq!(t.rows[0][..3], [Some("Acme Widgets".to_string()), Some("Ltd".into()), Some("analima".into())]);
+}

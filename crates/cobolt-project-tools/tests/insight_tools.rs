@@ -400,6 +400,52 @@ fn a_render_reads_the_development_backend_as_the_identity_asked_for() {
 
 /// Spec 118 T11: a reference table is added from a project CSV as `reference_add` does, and a flow enriches from it.
 #[test]
+fn a_data_source_is_classified_from_its_names_and_first_rows_and_a_flow_carries_it() {
+    use cobolt_project_tools::insight_flow as flow;
+    let dir = project("classified");
+    let mut t = tools(&dir);
+    std::fs::write(
+        dir.join("data/contacts.csv"),
+        "id,full_name,contact,cpf,region,score\n1,Ana Lima,ana@example.com,529.982.247-25,East,7\n2,Bo Dias,bo@example.org,111.444.777-35,West,9\n3,Cy Reis,cy@example.net,52998224725,North,4\n",
+    )
+    .unwrap();
+    let a = ok(&mut t, "datasource_add", json!({"kind": "csv", "path": "data/contacts.csv", "name": "CONTACTS", "sensitivity": {"region": "internal"}}));
+    let got: Vec<(&str, &str)> = a["columns"].as_array().unwrap().iter().map(|c| (c["name"].as_str().unwrap(), c["sensitivity"].as_str().unwrap())).collect();
+    assert_eq!(got, [("id", "none"), ("full_name", "personal"), ("contact", "personal"), ("cpf", "personal"), ("region", "internal"), ("score", "none")], "{a}");
+    let why = |name: &str| a["columns"].as_array().unwrap().iter().find(|c| c["name"] == name).unwrap()["why"].clone();
+    assert_eq!(why("contact"), "3 of its 3 sample values look like email addresses, so it is personal.");
+    assert_eq!(why("full_name"), "Its name says it holds people's names, so it is personal.");
+    assert_eq!(why("region"), Value::Null, "the caller chose");
+    let text = std::fs::read_to_string(dir.join("insights/datasources/CONTACTS.cdsrc")).unwrap();
+    assert_eq!(text.matches("sensitivity = \"personal\"").count(), 3, "{text}");
+    refused(&mut t, "datasource_add", json!({"kind": "csv", "path": "data/contacts.csv", "name": "CONTACTS-B", "sensitivity": {"region": "secret"}}), "none, internal, personal or special");
+    refused(&mut t, "datasource_add", json!({"kind": "csv", "path": "data/contacts.csv", "name": "CONTACTS-B", "sensitivity": {"colour": "none"}}), "has no column “colour”");
+
+    // The developer's word stands, even below the classifier's.
+    ok(&mut t, "datasource_add", json!({"kind": "csv", "path": "data/contacts.csv", "name": "CONTACTS-B", "table": "contacts_b", "sensitivity": {"full_name": "none"}}));
+    let text = std::fs::read_to_string(dir.join("insights/datasources/CONTACTS-B.cdsrc")).unwrap();
+    assert_eq!(text.matches("sensitivity = \"personal\"").count(), 2, "{text}");
+
+    // A flow reads each column's sensitivity from the source and carries it to the curated fields.
+    let root = cobolt_project_tools::ProjectRoot::open(&dir).unwrap();
+    let mut host = HeadlessHost::new(&dir, "test");
+    let mut history = cobolt_project_tools::insight_draft::History::default();
+    flow::create(&mut host, &root, "contact_scores", "").unwrap();
+    let add = |node: Value| json!([{"op": "add", "path": "/nodes/-", "value": node}]);
+    for node in [
+        json!({"id": "c", "kind": "source", "source": "CONTACTS"}),
+        json!({"id": "out", "kind": "output", "inputs": ["c"], "fields": [{"column": "region", "label": "Region", "role": "dimension"}, {"column": "contact", "label": "Contact", "role": "dimension"}, {"column": "score", "label": "Score", "role": "measure", "agg": "sum"}]}),
+    ] {
+        flow::apply_patch(&mut host, &root, "contact_scores", &add(node), &mut history).unwrap();
+    }
+    let opened = flow::open(&root, "contact_scores").unwrap();
+    let fields = opened["analysis"]["fields"].as_array().unwrap_or_else(|| panic!("{}", opened["analysis"]));
+    let got: Vec<(&str, &str)> = fields.iter().map(|f| (f["name"].as_str().unwrap(), f["sensitivity"].as_str().unwrap())).collect();
+    assert_eq!(got, [("region", "internal"), ("contact", "personal"), ("score", "none")]);
+    clean(&dir);
+}
+
+#[test]
 fn a_reference_table_is_added_and_a_flow_enriches_from_it() {
     use cobolt_project_tools::insight_draft::History;
     use cobolt_project_tools::insight_flow as flow;

@@ -1,6 +1,23 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.227 — 2026-12-21
+
+**New: every data source column gets a sensitivity, proposed from its name and its first rows (spec 118, T12).** The proposal is *none*, *internal*, *personal* or *special*.
+- **Proposed when a source is added.** The Add Data Source window's **Edit fields…** has a new Sensitivity column; hovering over a proposal shows why it was made. The `datasource_add` tool answers the same, with the reason in `why`.
+  - **From the name.** `email`, `customer_phone`, `date_of_birth`, `cpf`, `first_name` and `ip_address` are personal; `diagnosis`, `religion` and `ethnicity` are special.
+  - **From the values.** A column is personal when most of its first rows look like email addresses, phone numbers, payment card numbers, IBANs, Brazilian CPFs, US social security numbers or IP addresses. Card numbers, IBANs and CPFs must pass their check digits, so a column of order numbers isn't taken for card numbers.
+  - A word that only contains a telling one says nothing: `mobile_app_version` is not a phone, and `email_campaign_opens` is not an address.
+- **Your choice stands.** The sensitivity is written into the `.cdsrc` and can be changed there, even below the proposal; the tool's `sensitivity` argument sets one. A source added before this release has none written, and a prep flow reads its columns' names instead.
+- **Carried through a flow.** A column a prep flow looks up from another (an Enrich step) is now at least as sensitive as the columns it reads, as calculations already were. A company key made from a personal column is personal.
+
+**New: `name.organization`, an Enrich provider for company names (spec 118, T12).** It reads a name and adds three columns:
+- `organization_name`: the name tidied. A name in all capitals or all lower case is put in title case, with `of`, `and`, `de`… in lower case and short words such as `IBM` kept in capitals; a name in mixed case keeps its case. Spaces, quotes and trailing marks are cleaned up.
+- `legal_form`: the legal form, taken off the name and given in one spelling. It covers about 50 forms, from `Inc`, `Ltd`, `GmbH`, `SA`, `Ltda` and `Sp. z o.o.` to the Japanese, Chinese and Korean ones before or after the name (`株式会社`, `有限公司`, `주식회사`).
+- `organization_key`: a key to join or count on. `ACME WIDGETS, LTD.` and `Acme Widgets Limited` get the same key, and so do `Johnson & Johnson` and `Johnson and Johnson`.
+
+Short forms that are also words (`ME`, `AS`, `SA`, `SpA`…) are taken off only when written with their dots or slash (`S.A.`, `S/A`), or in capitals after a name that isn't all capitals. So `Call Me` and `Day Spa` keep their last word.
+
 ## 2.1.226 — 2026-12-21
 
 **Improved: `geo.country` finds a country by its name in 32 languages, and gives a main time zone where CLDR names one (spec 118, T10).**

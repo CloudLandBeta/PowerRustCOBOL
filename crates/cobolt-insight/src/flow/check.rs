@@ -244,7 +244,8 @@ impl Checker<'_> {
             self.at("source", format!("There is no data source {source}. The project's are: {}.", if names.is_empty() { "none yet".to_string() } else { names.join(", ") }));
             return None;
         };
-        let column = |c: &crate::model::Column| SchemaColumn { name: c.name.clone(), ty: c.kind, sensitivity: Sensitivity::Unrestricted, hidden: c.hidden };
+        // A column's sensitivity is the source's declaration, else what its name says (R25).
+        let column = |c: &crate::model::Column| SchemaColumn { name: c.name.clone(), ty: c.kind, sensitivity: crate::classify::declared_or_named(c), hidden: c.hidden };
         let Some(wanted) = columns else {
             return Some(ds.table.columns.iter().map(column).collect());
         };
@@ -480,6 +481,8 @@ impl Checker<'_> {
             self.at("add", format!("Add at least one of {provider}'s columns."));
         }
         let outputs = p.outputs();
+        // What a lookup adds is derived from the values it reads, so it is at least as sensitive as they are (R25).
+        let read = map.values().filter_map(|col| find(input, col)).map(|k| input[k].sensitivity).max().unwrap_or_default();
         for (new, from) in add {
             if !self.new_name(&format!("add.{new}"), new) {
                 continue;
@@ -492,7 +495,7 @@ impl Checker<'_> {
                 self.at(format!("add.{new}"), format!("{new} is already a column: name the new one differently, or remove the old one first."));
                 continue;
             }
-            schema.push(SchemaColumn { name: new.clone(), ty: o.ty, sensitivity: o.sensitivity, hidden: false });
+            schema.push(SchemaColumn { name: new.clone(), ty: o.ty, sensitivity: o.sensitivity.max(read), hidden: false });
         }
         schema
     }

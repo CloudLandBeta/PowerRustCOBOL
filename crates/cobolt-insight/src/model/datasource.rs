@@ -133,6 +133,38 @@ pub struct Column {
     /// Hidden from the field list: a key that is only for joining, such as `cust_id`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// How much care its values need (spec 118 R25), as the developer declared it, or as the classifier proposed
+    /// when the source was added ([`crate::classify`]). Unset, a flow takes the classifier's reading of its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sensitivity: Option<Sensitivity>,
+}
+
+/// How much care a value needs (R25), lowest first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Sensitivity {
+    /// No care beyond the insight's own security.
+    #[default]
+    #[serde(rename = "none")]
+    Unrestricted,
+    /// The organisation's, not the public's.
+    Internal,
+    /// About a person who can be identified: hidden until the developer names who may see it (R26).
+    Personal,
+    /// The special categories of personal data (health, beliefs, biometrics…): also needs a purpose.
+    Special,
+}
+
+impl Sensitivity {
+    /// As the file writes it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Sensitivity::Unrestricted => "none",
+            Sensitivity::Internal => "internal",
+            Sensitivity::Personal => "personal",
+            Sensitivity::Special => "special",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

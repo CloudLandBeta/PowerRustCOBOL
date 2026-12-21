@@ -23,7 +23,7 @@
 
 use std::path::{Path, PathBuf};
 
-use cobolt_insight::model::{Column, ColumnType, DataSource, IndexKey, LogicalTable, SourceKind, DATASOURCE_FORMAT};
+use cobolt_insight::model::{Column, ColumnType, DataSource, IndexKey, LogicalTable, Sensitivity, SourceKind, DATASOURCE_FORMAT};
 use cobolt_runtime::esql::backend::BackendKind;
 use cobolt_runtime::esql::SqlValue;
 use cobolt_runtime::esql::catalog::Target;
@@ -461,12 +461,38 @@ pub struct Pick {
     pub hidden: bool,
     /// One of the keys other tables join on.
     pub key: bool,
+    /// How much care its values need (spec 118 R25): the classifier's proposal, which the person may change.
+    /// Written into the data source; unset, a flow reads the column's name instead.
+    pub sensitivity: Option<Sensitivity>,
+    /// Why the classifier proposed it, for the person to judge; none once the person chose.
+    pub why: Option<String>,
 }
 
 impl Pick {
+    /// A column as offered, with what its name says about its sensitivity.
     pub fn new(found: Found) -> Self {
         let key = found.index == Some(IndexKey::Primary);
-        Pick { found, include: true, hidden: false, key }
+        let finding = cobolt_insight::classify::by_name(&found.name);
+        Pick { found, include: true, hidden: false, key, sensitivity: finding.as_ref().map(|f| f.sensitivity), why: finding.map(|f| f.reason()) }
+    }
+
+    /// The person's choice, which stands over the classifier's.
+    pub fn choose(&mut self, sensitivity: Sensitivity) {
+        self.sensitivity = Some(sensitivity);
+        self.why = None;
+    }
+}
+
+/// Raises each column whose sample values say it needs more care than its name did (spec 118 R20): most of them
+/// email addresses, phone, card, IBAN, CPF or social security numbers, or IP addresses. Never lowers one.
+pub fn classify_values(picks: &mut [Pick], preview: &Preview) {
+    for p in picks.iter_mut() {
+        let Some(i) = preview.columns.iter().position(|c| *c == p.found.name) else { continue };
+        let values = preview.rows.iter().filter_map(|r| r.get(i)).map(String::as_str);
+        if let Some(f) = cobolt_insight::classify::by_values(values).filter(|f| Some(f.sensitivity) > p.sensitivity) {
+            p.sensitivity = Some(f.sensitivity);
+            p.why = Some(f.reason());
+        }
     }
 }
 
@@ -523,6 +549,7 @@ impl Choice {
                 length: p.found.length,
                 index: p.found.index,
                 hidden: p.hidden,
+                sensitivity: p.sensitivity,
             })
             .collect();
         let keys = chosen.iter().filter(|p| p.key).map(|p| p.found.name.clone()).collect();

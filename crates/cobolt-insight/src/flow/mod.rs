@@ -34,6 +34,7 @@ pub use run::{run, NodeTable, ReadSource, RunError};
 
 use crate::formula::Value;
 use crate::model::{json, Aggregation, Better, Column, ColumnPolicy, ColumnType, LogicalTable, ModelError, ValueFormat};
+pub use crate::model::Sensitivity;
 
 /// The `format` this version reads and writes.
 pub const FLOW_FORMAT: u32 = 1;
@@ -317,34 +318,6 @@ pub struct FlowRowPolicy {
     pub all_rows: Option<String>,
 }
 
-/// How much care a value needs (R25), lowest first.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Sensitivity {
-    /// No care beyond the insight's own security.
-    #[default]
-    #[serde(rename = "none")]
-    Unrestricted,
-    /// The organisation's, not the public's.
-    Internal,
-    /// About a person who can be identified: hidden until the developer names who may see it (R26).
-    Personal,
-    /// The special categories of personal data (health, beliefs, biometrics…): also needs a purpose.
-    Special,
-}
-
-impl Sensitivity {
-    /// As the file writes it.
-    pub fn word(self) -> &'static str {
-        match self {
-            Sensitivity::Unrestricted => "none",
-            Sensitivity::Internal => "internal",
-            Sensitivity::Personal => "personal",
-            Sensitivity::Special => "special",
-        }
-    }
-}
-
 /// An enrichment provider (§4.5): what it reads, what it adds, and the lookup. Tier 1 providers are reference data in
 /// the product or the project ([`crate::enrich`]); tiers 2 and 3 (M5) reach a service.
 pub trait Provider: Sync {
@@ -427,7 +400,7 @@ impl Curated {
         if !analysis.is_ok() {
             return Err(analysis.problems);
         }
-        let columns = analysis.fields.iter().map(|f| Column { name: f.name.clone(), from: None, kind: f.ty, length: None, index: None, hidden: false }).collect();
+        let columns = analysis.fields.iter().map(|f| Column { name: f.name.clone(), from: None, kind: f.ty, length: None, index: None, hidden: false, sensitivity: Some(f.sensitivity) }).collect();
         let table = LogicalTable { name: flow.name.clone(), from: None, keys: Vec::new(), columns };
         Ok(Curated { flow, analysis, table, providers: providers.clone() })
     }

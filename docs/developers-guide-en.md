@@ -21507,8 +21507,24 @@ editor. A published version's files open read-only.
 Nothing about a field is asked: fields are renamed, hidden and typed in the dataset, where an
 insight chooses what it reads. To change them before adding, use **Edit fields…** on the
 highlighted table. For each column you can set whether it is used, its name, what it reads, its
-type, whether it is a key, and whether it is hidden. You can also set the table's name in
-queries. A table that cannot be added says why, and the tables that could be added are written.
+type, whether it is a key, whether it is hidden, and its sensitivity. You can also set the table's
+name in queries. A table that cannot be added says why, and the tables that could be added are
+written.
+
+**Sensitivity.** Each column is proposed a sensitivity: *none*, *internal*, *personal* or
+*special*. The proposal comes from what the column's name and its first 20 rows say. Hover over the
+proposal to see why it was made.
+
+- **From the name.** A column named `email`, `customer_phone`, `date_of_birth`, `cpf` or
+  `first_name` is *personal*. One named `diagnosis`, `religion` or `ethnicity` is *special*.
+- **From the values.** A column is also *personal* when most of its values look like email
+  addresses, phone numbers, payment card numbers, IBANs, Brazilian CPFs, US social security
+  numbers or IP addresses. Card numbers, IBANs and CPFs are checked against their check digits.
+
+The choice is written into the `.cdsrc` as the column's `sensitivity`, and your choice stands, even
+below the proposal. A prep flow carries a column's sensitivity to every column computed or looked
+up from it. For a column with no `sensitivity` (a source added before 2.1.227), the flow reads
+its name.
 
 Reading a source never writes to it: an indexed file is opened INPUT, and a SQLite file that does
 not exist is not created. You never type a password in the wizard.
@@ -21947,7 +21963,7 @@ call:
 | `insight_create`, `insight_describe`, `insight_apply_patch`, `insight_validate` | creating an insight, reading it, changing its draft (a JSON Patch, applied whole or not at all) and checking it. `insight_describe` with `statements` (or `visual`) adds what each visual runs: the SQL statement the Backend builds, the same after the check and the policies as you the developer see it, and what each data program is asked for. Only the IDE answers these; the Studio and the page never see them |
 | `insight_render` | a picture of a page, at a form factor, read as an identity you choose (the row policies apply) |
 | `insight_publish`, `insight_versions`, `insight_restore`, `insight_promote` | publishing, listing versions, restoring one and promoting one to Test or Production |
-| `datasource_add`, `datasource_test`, `datasource_sample` | adding, testing and sampling a data source (20 rows at most) |
+| `datasource_add`, `datasource_test`, `datasource_sample` | adding, testing and sampling a data source (20 rows at most). `datasource_add` gives each column a sensitivity, as the wizard proposes, with the reason in `why`; its `sensitivity` argument sets a column's yourself |
 | `reference_add`, `reference_install` | adding a reference table from a project CSV (`insights/reference/`, the provider `ref.<name>` of a prep flow's Enrich step), and installing a dataset the product knows how to fetch: `ip_country` downloads IP-to-country data (PDDL-1.0) and checks its SHA-256 |
 | `model_describe`, `model_apply_patch` | reading a model and changing it. A change that names a table or column no source has is refused. |
 

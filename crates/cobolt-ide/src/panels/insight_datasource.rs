@@ -23,7 +23,7 @@
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver};
 
-use cobolt_insight::model::{ColumnType, DataSource, SourceKind};
+use cobolt_insight::model::{ColumnType, DataSource, Sensitivity, SourceKind};
 use cobolt_project_tools::insight_source::{self as src, Choice, Origin, Pick, Preview};
 use cobolt_project_tools::ProjectRoot;
 
@@ -553,7 +553,7 @@ impl DataSourceWizard {
 /// The columns of `table` at `place`, each included, typed as the source declares (or its values show) and keyed as
 /// it declares, with its first rows.
 fn read_table(root: &ProjectRoot, place: &Place, table: &str, csv: (char, bool), env: &dyn Fn(&str) -> Option<String>) -> Result<Detail, String> {
-    let (picks, preview) = match place {
+    let (mut picks, preview): (Vec<Pick>, Preview) = match place {
         Place::Sql(connection) => {
             let target = src::sql_target(root, connection, env)?;
             let found = src::sql_columns(&target, table)?;
@@ -580,6 +580,7 @@ fn read_table(root: &ProjectRoot, place: &Place, table: &str, csv: (char, bool),
             (found.into_iter().map(Pick::new).collect(), preview)
         }
     };
+    src::classify_values(&mut picks, &preview);
     Ok(Detail { table: table.to_string(), picks, preview })
 }
 
@@ -611,11 +612,12 @@ fn free(taken: &[String], base: &str, next: impl Fn(&str, u32) -> String) -> Str
     (2..1000).map(|n| next(base, n)).find(|n| !used(n)).unwrap_or_else(|| base.to_string())
 }
 
-/// *Edit fields…*: each column's use, name, type, key and whether it is kept out of the field list.
+/// *Edit fields…*: each column's use, name, type, key, whether it is kept out of the field list, and its sensitivity
+/// (the classifier's proposal, its reason on hover, until the person picks one).
 fn fields_grid(ui: &mut egui::Ui, tr: &Tr, picks: &mut [Pick]) {
     let dim = crate::theme::active().text_dim;
-    egui::Grid::new("dsw_fields_grid").num_columns(6).striped(true).spacing([10.0, 4.0]).show(ui, |ui| {
-        for h in [tr.dsw_col_use, tr.dsw_col_name, tr.dsw_col_from, tr.dsw_col_type, tr.dsw_col_key, tr.dsw_col_hidden] {
+    egui::Grid::new("dsw_fields_grid").num_columns(7).striped(true).spacing([10.0, 4.0]).show(ui, |ui| {
+        for h in [tr.dsw_col_use, tr.dsw_col_name, tr.dsw_col_from, tr.dsw_col_type, tr.dsw_col_key, tr.dsw_col_hidden, tr.dsw_col_sensitivity] {
             ui.label(egui::RichText::new(h).small().color(dim));
         }
         ui.end_row();
@@ -630,6 +632,20 @@ fn fields_grid(ui: &mut egui::Ui, tr: &Tr, picks: &mut [Pick]) {
             });
             ui.add_enabled(p.include, egui::Checkbox::without_text(&mut p.key));
             ui.add_enabled(p.include, egui::Checkbox::without_text(&mut p.hidden));
+            let mut level = p.sensitivity.unwrap_or_default();
+            let combo = ui.add_enabled_ui(p.include, |ui| {
+                egui::ComboBox::from_id_salt(("dsw_sens", i)).width(100.0).selected_text(sensitivity_text(tr, level)).show_ui(ui, |ui| {
+                    for s in [Sensitivity::Unrestricted, Sensitivity::Internal, Sensitivity::Personal, Sensitivity::Special] {
+                        ui.selectable_value(&mut level, s, sensitivity_text(tr, s));
+                    }
+                })
+            });
+            if let Some(why) = &p.why {
+                combo.response.on_hover_text(why);
+            }
+            if Some(level) != p.sensitivity && (p.sensitivity.is_some() || level != Sensitivity::Unrestricted) {
+                p.choose(level);
+            }
             ui.end_row();
         }
     });
@@ -647,6 +663,15 @@ fn delimiter_text(d: char) -> String {
     match d {
         '\t' => "Tab".to_string(),
         c => c.to_string(),
+    }
+}
+
+fn sensitivity_text(tr: &Tr, s: Sensitivity) -> &'static str {
+    match s {
+        Sensitivity::Unrestricted => tr.dsw_sens_none,
+        Sensitivity::Internal => tr.dsw_sens_internal,
+        Sensitivity::Personal => tr.dsw_sens_personal,
+        Sensitivity::Special => tr.dsw_sens_special,
     }
 }
 

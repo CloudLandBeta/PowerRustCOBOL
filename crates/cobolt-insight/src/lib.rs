@@ -26,6 +26,7 @@
 //! | [`sign_in`] | whether an insight's own page must ask who is reading it | T62 |
 
 pub mod bundle;
+pub mod classify;
 pub mod contrast;
 pub mod cross;
 pub mod dataset;
