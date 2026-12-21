@@ -7,8 +7,9 @@
 //! Builds the geographic reference pack (spec 118 T10) that the tier 1 enrichment providers read, from:
 //!
 //! - Unicode CLDR's JSON (Unicode License v3): `codeMappings.json`, `territoryContainment.json`,
-//!   `currencyData.json`, `territories-<lang>.json` for the IDE's six languages and `subdivisions-en.json`;
-//! - the IANA time zone database's `iso3166.tab` and `zone.tab` (public domain).
+//!   `currencyData.json`, `metaZones.json`, `primaryZones.json`, `territories-<lang>.json` for the IDE's six
+//!   languages and for the 26 more of [`MATCH_LANGS`], and `subdivisions-en.json`;
+//! - the IANA time zone database's `iso3166.tab`, `zone.tab` and compiled zone files (public domain).
 //!
 //! ```text
 //! cargo run -p cobolt-insight --example build_reference -- <cldr folder> <zoneinfo folder> <tzdata version> <out folder>
@@ -17,11 +18,17 @@
 //! It writes `countries.csv` and `subdivisions.csv`. `SOURCES.md` beside them (written by hand) names the release
 //! of each source and the SHA-256 of each file read; rebuild with the same files and the CSVs come out the same.
 
+use cobolt_insight::enrich::fold;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 const LANGS: [&str; 5] = ["es", "pt", "ja", "zh", "fr"];
+
+/// More languages whose names a country is found by, for matching only: they are not columns of the pack.
+const MATCH_LANGS: [&str; 26] = [
+    "ar", "bn", "ca", "cs", "da", "de", "el", "fa", "fi", "he", "hi", "hu", "id", "it", "ko", "ms", "nb", "nl", "pl", "ro", "ru", "sv", "th", "tr", "uk", "vi",
+];
 
 fn read_json(dir: &Path, name: &str) -> Value {
     let p = dir.join(name);
@@ -55,6 +62,59 @@ fn names(dir: &Path, lang: &str) -> BTreeMap<String, String> {
     t.as_object().expect("territories").iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or_default().to_string())).collect()
 }
 
+/// CLDR names a zone by its older ID where tzdata has renamed it (`Europe/Kiev`, `Europe/Kyiv`). The two are one
+/// zone when tzdata links them, so their compiled files are the same bytes; `zones` are `zone.tab`'s IDs.
+fn tz_id(zoneinfo: &Path, cldr_id: &str, zones: &[String]) -> Option<String> {
+    if zones.iter().any(|z| z == cldr_id) {
+        return Some(cldr_id.to_string());
+    }
+    let bytes = std::fs::read(zoneinfo.join(cldr_id)).ok()?;
+    let same: Vec<&String> = zones.iter().filter(|z| std::fs::read(zoneinfo.join(z.as_str())).ok().as_ref() == Some(&bytes)).collect();
+    match same[..] {
+        [z] => Some(z.clone()),
+        _ => None,
+    }
+}
+
+/// The zones of CLDR's `metazoneInfo` and the metazones each uses today (no `_to`), by CLDR zone ID.
+fn current_metazones(tree: &Value, prefix: &str, out: &mut BTreeMap<String, BTreeSet<String>>) {
+    for (k, v) in tree.as_object().into_iter().flatten() {
+        let id = format!("{prefix}{k}");
+        match v {
+            Value::Array(uses) => {
+                let now = uses.iter().map(|u| &u["usesMetazone"]).filter(|u| u.get("_to").is_none()).filter_map(|u| u["_mzone"].as_str());
+                out.insert(id, now.map(str::to_string).collect());
+            }
+            _ => current_metazones(v, &format!("{id}/"), out),
+        }
+    }
+}
+
+/// The main time zone of a country with several: the one CLDR's `primaryZones` names, else, when all its zones
+/// keep one metazone's time today, the zone CLDR maps that metazone to for the country (or for the world, if that
+/// zone is the country's). None when neither says: a guess would be worse than no answer.
+fn main_zone(
+    zoneinfo: &Path, country: &str, zones: &[String], primary: &Value, metazone_of: &BTreeMap<String, BTreeSet<String>>,
+    map_zone: &BTreeMap<(String, String), String>,
+) -> Option<String> {
+    if let Some(p) = primary[country].as_str() {
+        return tz_id(zoneinfo, p, zones);
+    }
+    // Each zone.tab zone's metazones today, through the CLDR ID that is the same zone.
+    let mut kept: BTreeSet<&BTreeSet<String>> = BTreeSet::new();
+    for z in zones {
+        let now = match metazone_of.get(z) {
+            Some(now) => now,
+            None => metazone_of.iter().find(|(k, _)| tz_id(zoneinfo, k, std::slice::from_ref(z)).is_some())?.1,
+        };
+        kept.insert(now);
+    }
+    let [one] = kept.into_iter().collect::<Vec<_>>()[..] else { return None };
+    let [mz] = one.iter().collect::<Vec<_>>()[..] else { return None };
+    let zone = map_zone.get(&(mz.clone(), country.to_string())).or_else(|| map_zone.get(&(mz.clone(), "001".to_string())))?;
+    tz_id(zoneinfo, zone, zones)
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [cldr, zoneinfo, tzversion, out] = &args[..] else {
@@ -85,9 +145,35 @@ fn main() {
     let currencies = &read_json(&cldr, "currencyData.json")["supplemental"]["currencyData"]["region"];
     let en = names(&cldr, "en");
     let others: Vec<BTreeMap<String, String>> = LANGS.iter().map(|l| names(&cldr, l)).collect();
+    let more: Vec<BTreeMap<String, String>> = MATCH_LANGS.iter().map(|l| names(&cldr, l)).collect();
+    let primary = read_json(&cldr, "primaryZones.json")["supplemental"]["primaryZones"].clone();
+    let mz = read_json(&cldr, "metaZones.json");
+    let mut metazone_of = BTreeMap::new();
+    current_metazones(&mz["supplemental"]["metaZones"]["metazoneInfo"]["timezone"], "", &mut metazone_of);
+    let map_zone: BTreeMap<(String, String), String> = mz["supplemental"]["metaZones"]["metazones"]
+        .as_array()
+        .expect("metazones")
+        .iter()
+        .map(|e| &e["mapZone"])
+        .map(|m| ((m["_other"].as_str().unwrap_or_default().to_string(), m["_territory"].as_str().unwrap_or_default().to_string()), m["_type"].as_str().unwrap_or_default().to_string()))
+        .collect();
 
     // A country is a territory of ISO 3166-1 (or Kosovo, which CLDR and most data use as XK) that M49 places.
     let countries: BTreeSet<String> = parent.keys().filter(|c| c.len() == 2 && c.chars().all(|ch| ch.is_ascii_uppercase())).filter(|c| iso.contains_key(*c) || *c == "XK").cloned().collect();
+    // The names a country is shown by (its six languages, CLDR's other English names, ISO's): a name of another
+    // language that is one of these for another country is left out, so it can never hide that country.
+    let own_names = |c: &str| -> BTreeSet<String> {
+        let alt = en.iter().filter(|(k, _)| k.starts_with(&format!("{c}-alt-"))).map(|(_, v)| v);
+        let shown = en.get(c).into_iter().chain(others.iter().filter_map(|m| m.get(c))).chain(alt).chain(iso.get(c));
+        shown.map(|n| fold(n)).filter(|f| !f.is_empty()).collect()
+    };
+    let mut shown_by: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for c in &countries {
+        for f in own_names(c) {
+            shown_by.entry(f).or_default().insert(c.clone());
+        }
+    }
+    let (mut main_zones, mut more_names) = (0, 0);
     let mut csv = line(&[
         "code", "code3", "numeric", "name", "name_es", "name_pt", "name_ja", "name_zh", "name_fr", "region_code", "region", "subregion_code", "subregion",
         "currency", "time_zone", "time_zones", "aliases",
@@ -108,7 +194,10 @@ fn main() {
             .map(|(code, _)| code.clone())
             .unwrap_or_default();
         let z = zones.get(c).cloned().unwrap_or_default();
-        let single = if z.len() == 1 { z[0].clone() } else { String::new() };
+        let single = match &z[..] {
+            [one] => one.clone(),
+            _ => main_zone(&zoneinfo, c, &z, &primary, &metazone_of, &map_zone).inspect(|_| main_zones += 1).unwrap_or_default(),
+        };
         let name = en.get(c).cloned().unwrap_or_else(|| iso[c].clone());
         let mut aliases: BTreeSet<String> = BTreeSet::new();
         for (k, v) in &en {
@@ -118,6 +207,20 @@ fn main() {
         }
         if let Some(n) = iso.get(c).filter(|n| **n != name) {
             aliases.insert(n.clone());
+        }
+        let mut known = own_names(c);
+        for m in &more {
+            let alt = m.iter().filter(|(k, _)| k.starts_with(&format!("{c}-alt-"))).map(|(_, v)| v);
+            // A short form of two or three Latin letters (Romanian's `RU` for the United Kingdom) reads as a code.
+            let names = m.get(c).into_iter().chain(alt).filter(|n| n.chars().count() > 3 || !n.chars().all(|ch| ch.is_ascii_alphabetic()));
+            for n in names {
+                let f = fold(n);
+                let elsewhere = shown_by.get(&f).is_some_and(|cs| cs.iter().any(|o| o != c));
+                if !f.is_empty() && !elsewhere && known.insert(f) {
+                    aliases.insert(n.clone());
+                    more_names += 1;
+                }
+            }
         }
         let localized: Vec<String> = others.iter().map(|m| m.get(c).cloned().unwrap_or_default()).collect();
         let s = |k: &str| codes[c][k].as_str().unwrap_or_default().to_string();
@@ -146,5 +249,5 @@ fn main() {
     std::fs::create_dir_all(&out).expect("out folder");
     std::fs::write(out.join("countries.csv"), csv).expect("countries.csv");
     std::fs::write(out.join("subdivisions.csv"), subs).expect("subdivisions.csv");
-    println!("{} countries, {n} subdivisions, tzdata {tzversion}", countries.len());
+    println!("{} countries ({main_zones} with a main zone among several, {more_names} names of other languages), {n} subdivisions, tzdata {tzversion}", countries.len());
 }

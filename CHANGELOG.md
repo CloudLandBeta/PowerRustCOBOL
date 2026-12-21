@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.226 — 2026-12-21
+
+**Improved: `geo.country` finds a country by its name in 32 languages, and gives a main time zone where CLDR names one (spec 118, T10).**
+- **More names.** A country is now found by its name in 26 more languages, for matching only: Arabic, Bengali, Catalan, Czech, Danish, German, Greek, Persian, Finnish, Hebrew, Hindi, Hungarian, Indonesian, Italian, Korean, Malay, Norwegian, Dutch, Polish, Romanian, Russian, Swedish, Thai, Turkish, Ukrainian and Vietnamese. "Deutschland", "Германия" and "독일" all find Germany. The answer is still in the six languages it was in.
+  - A name that is another country's English, Spanish, Portuguese, Japanese, Chinese or French name is left out, so no country stops being found by the names it had (a test checks every one).
+  - Two- and three-letter short forms that read as codes (Romanian's `RU` for the United Kingdom) are left out, and a name two countries share ("Kongo") finds neither.
+- **A main time zone.** `time_zone` is filled for 14 countries with several zones, each where Unicode CLDR names one: its primary zone (Germany, Portugal, Spain, China…), or the zone of the one metazone all its zones keep today (Argentina, Cyprus, Kazakhstan). CLDR's older zone IDs are answered as tzdata names them (`Europe/Kyiv`). The United States, Brazil, Russia and the others still get none rather than a guess; all their zones are in `time_zones`.
+- **Sources.** The pack is rebuilt from CLDR 49's `metaZones.json`, `primaryZones.json` and 26 more `territories.json`. `assets/insight-reference/geo/SOURCES.md` lists each with its SHA-256, and `THIRD_PARTY_NOTICES.md` names them.
+
 ## 2.1.225 — 2026-12-21
 
 **New: a prep flow can enrich rows from the project's own reference tables (spec 118, T11).** A reference table is a CSV in `insights/reference/` with a small descriptor (`<name>.cref`) beside it. Postal codes to regions, tax jurisdictions and supplier ratings are typical. An Enrich step uses it as the provider `ref.<name>`, next to the product's `geo.country` and `geo.subdivision`.

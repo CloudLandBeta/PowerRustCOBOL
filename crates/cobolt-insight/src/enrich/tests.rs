@@ -30,14 +30,45 @@ fn a_country_is_found_by_any_code_or_name_and_answers_its_reference_columns() {
     assert_eq!(look(c, "BR", "region_name").as_deref(), Some("Americas"));
     assert_eq!(look(c, "BR", "subregion_name").as_deref(), Some("South America"));
     assert_eq!(look(c, "BR", "currency").as_deref(), Some("BRL"));
-    assert_eq!(look(c, "PT", "time_zone").as_deref(), None, "Portugal has three zones, so none is the one");
-    assert!(look(c, "PT", "time_zones").unwrap().contains("Europe/Lisbon"));
+    assert_eq!(look(c, "PT", "time_zone").as_deref(), Some("Europe/Lisbon"), "three zones; CLDR's primary one");
+    assert!(look(c, "PT", "time_zones").unwrap().contains("Atlantic/Azores"));
+    assert_eq!(look(c, "UA", "time_zone").as_deref(), Some("Europe/Kyiv"), "CLDR's Europe/Kiev, as tzdata names it");
+    assert_eq!(look(c, "AR", "time_zone").as_deref(), Some("America/Argentina/Buenos_Aires"), "one metazone");
+    assert_eq!(look(c, "US", "time_zone"), None, "several zones and no main one: no guess");
+    assert_eq!(look(c, "BR", "time_zone"), None);
     assert_eq!(look(c, "Japan", "time_zone").as_deref(), Some("Asia/Tokyo"));
     assert_eq!(look(c, "México", "country_name_pt").as_deref(), Some("México"));
     assert_eq!(look(c, "Mexico", "country_code3").as_deref(), Some("MEX"), "accents fold");
     assert_eq!(look(c, "Côte d’Ivoire", "country_code").as_deref(), Some("CI"));
     assert_eq!(look(c, "UK", "country_code").as_deref(), Some("GB"), "CLDR's short name");
     assert_eq!(look(c, "Germany", "region_name").as_deref(), Some("Europe"));
+    for input in ["Deutschland", "Germania", "Niemcy", "Германия", "ألمانيا", "독일", "जर्मनी"] {
+        assert_eq!(look(c, input, "country_code").as_deref(), Some("DE"), "{input}: a name of another language");
+    }
+    assert_eq!(look(c, "Deutschland", "country_name").as_deref(), Some("Germany"), "it answers in the six languages");
+    assert_eq!(look(c, "Regno Unito", "country_code").as_deref(), Some("GB"));
+    assert_eq!(look(c, "RU", "country_code").as_deref(), Some("RU"), "Romanian's short name for the UK is not kept");
+    assert_eq!(look(c, "Kongo", "country_code"), None, "both Congos' name in other languages");
+}
+
+#[test]
+fn a_name_of_another_language_never_hides_a_country_by_its_shown_names() {
+    let (header, rows) = read_csv(include_str!("../../../../assets/insight-reference/geo/countries.csv")).unwrap();
+    let shown: Vec<usize> = ["name", "name_es", "name_pt", "name_ja", "name_zh", "name_fr"].iter().map(|h| header.iter().position(|x| x == h).unwrap()).collect();
+    let mut by_name: std::collections::HashMap<String, std::collections::BTreeSet<&str>> = Default::default();
+    for r in &rows {
+        for &i in &shown {
+            by_name.entry(super::fold(&r[i])).or_default().insert(&r[0]);
+        }
+    }
+    for r in &rows {
+        for &i in &shown {
+            let f = super::fold(&r[i]);
+            if !f.is_empty() && by_name[&f].len() == 1 {
+                assert_eq!(Country::find(&r[i]).map(|x| x[0].as_str()), Some(r[0].as_str()), "{}: {}", header[i], r[i]);
+            }
+        }
+    }
 }
 
 #[test]

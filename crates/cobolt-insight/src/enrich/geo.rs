@@ -7,7 +7,8 @@
 //! The geographic reference pack (spec 118 T10): countries and their subdivisions, from Unicode CLDR 49 and the
 //! IANA time zone database 2026f (`assets/insight-reference/geo/SOURCES.md` names each file and its SHA-256).
 //!
-//! A value is matched by its code first, then by any of its names folded ([`super::fold`]). A name that two
+//! A value is matched by its code first, then by any of its names folded ([`super::fold`]): a country's names in
+//! the six languages it answers in, and in 26 more for matching only (`aliases`). A name that two
 //! countries (or two subdivisions) share matches neither, so a lookup never answers a guess; a value that matches
 //! nothing answers NULL in every column.
 
@@ -178,7 +179,7 @@ impl Provider for Country {
         "geo.country"
     }
     fn about(&self) -> String {
-        "A country's codes, names in six languages, UN region, currency and time zones, from its code or its name.".into()
+        "A country's codes, names in six languages, UN region, currency and time zones, from its code or its name in any of 32 languages.".into()
     }
     fn inputs(&self) -> Vec<(String, ColumnType)> {
         vec![("country".into(), ColumnType::Text)]
