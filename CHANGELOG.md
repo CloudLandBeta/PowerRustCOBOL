@@ -1,6 +1,10 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.232 — 2026-12-21
+
+**Fixed: the Studio's address follows the flow the Data mode shows.** Before, picking or creating another flow in Visual Insight Studio's Data mode left the address on the flow it was opened on. A reload or a bookmark then opened that first flow. Now the address names the flow you are on, and drops it when you go back to Design. The address is replaced, not added to the browser's history.
+
 ## 2.1.231 — 2026-12-21
 
 **New: Convert to Flow writes a semantic model as a prep flow (spec 118, T24).** Right-click a model in the Project tree and choose **Convert to Flow…**, then name the flow (`<model>_flow` is proposed). It opens in Visual Insight Studio's Data mode.

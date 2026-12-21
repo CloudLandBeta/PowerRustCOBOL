@@ -683,7 +683,7 @@ document.addEventListener('click', (ev) => {
     if (state.preview || state.data) select('');
     paintTabs();
     if (state.data) openData();
-    else { paint(); drawCanvas(); } // the canvas is wider without the rails
+    else { markFlow(''); paint(); drawCanvas(); } // the canvas is wider without the rails
   } else if (t.dataset.toggle) {
     const p = state.panes[t.dataset.toggle];
     p.shown = !p.shown;
@@ -1010,6 +1010,16 @@ async function previewStep(node) {
   }
 }
 
+// The flow the Data mode shows, kept in the address so a reload or a bookmark opens it again; none outside the Data
+// mode. Replaced, not pushed: no history entry, and no hashchange to draw the page again.
+function markFlow(name) {
+  const hash = new URLSearchParams(location.hash.slice(1));
+  if ((hash.get('flow') || '') === name) return;
+  if (name) hash.set('flow', name); else hash.delete('flow');
+  const text = hash.toString();
+  history.replaceState(null, '', location.pathname + location.search + (text ? '#' + text : ''));
+}
+
 // The Data mode on the flow open, else on `wanted` (the one the Studio was opened on), else on the first.
 async function openData(wanted) {
   try {
@@ -1020,6 +1030,7 @@ async function openData(wanted) {
       state.flow = first ? await call('api/flow?name=' + encodeURIComponent(first)) : null;
       state.fsel = ''; state.fedge = '';
     }
+    markFlow(state.flow ? state.flow.name : '');
     paintData();
   } catch (e) {
     status(e.message, true);
@@ -1030,6 +1041,7 @@ async function openFlow(name) {
   try {
     state.flow = await call('api/flow?name=' + encodeURIComponent(name));
     state.fsel = ''; state.fedge = '';
+    markFlow(state.flow.name);
     paintData();
   } catch (e) {
     status(e.message, true);
@@ -1076,6 +1088,7 @@ async function newFlow(name) {
   try {
     state.flow = await call('api/flow/create', { name, label: '' });
     state.fsel = ''; state.fedge = '';
+    markFlow(state.flow.name);
     state.flows = await call('api/flows');
     paintData();
   } catch (e) {
