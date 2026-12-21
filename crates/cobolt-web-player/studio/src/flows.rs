@@ -298,10 +298,45 @@ pub fn preview_grid(arg: &Value) -> String {
     if rows.is_empty() {
         return format!("<p class=\"fnone\">{}</p>", esc(t.no_rows));
     }
-    let note = t.preview_note.replacen("{0}", &p["total"].as_u64().unwrap_or(rows.len() as u64).to_string(), 1).replacen("{1}", &p["sampleRows"].as_u64().unwrap_or(0).to_string(), 1);
-    let mut out = format!("<p class=\"fnote\">{}</p><div class=\"fgridwrap\"><table class=\"fgrid\"><thead><tr>", esc(&note));
-    for c in columns {
-        out.push_str(&format!("<th>{}<small>{}</small></th>", esc(c["name"].as_str().unwrap_or_default()), esc(c["type"].as_str().unwrap_or_default())));
+    let total = p["total"].as_u64().unwrap_or(rows.len() as u64);
+    let mut note = t.preview_note.replacen("{0}", &total.to_string(), 1).replacen("{1}", &p["sampleRows"].as_u64().unwrap_or(0).to_string(), 1);
+    if let Some(ms) = p["ms"].as_u64() {
+        note.push_str(" · ");
+        note.push_str(&t.read_ms.replacen("{}", &ms.to_string(), 1));
+    }
+    let mut out = format!("<p class=\"fnote\">{}</p>", esc(&note));
+    // T17: a page of the rows kept, and the pager when there are more than a page.
+    let offset = p["offset"].as_u64().unwrap_or(0);
+    let limit = p["limit"].as_u64().unwrap_or(rows.len() as u64).max(1);
+    if total > limit {
+        let last = offset + rows.len() as u64;
+        out.push_str(&format!(
+            "<div class=\"fpager\"><button type=\"button\" class=\"btn sm\" data-fpage=\"{}\"{}>‹ {}</button><span>{}</span><button type=\"button\" class=\"btn sm\" data-fpage=\"{}\"{}>{} ›</button></div>",
+            offset.saturating_sub(limit),
+            if offset == 0 { " disabled" } else { "" },
+            esc(t.previous),
+            esc(&t.rows_range.replacen("{0}", &(offset + 1).to_string(), 1).replacen("{1}", &last.to_string(), 1).replacen("{2}", &total.to_string(), 1)),
+            last,
+            if last >= total { " disabled" } else { "" },
+            esc(t.next),
+        ));
+    }
+    // T17: a header sorts every row kept by its column; again, the other way.
+    let sorted = p["sort"]["column"].as_u64();
+    let desc = p["sort"]["desc"].as_bool().unwrap_or(false);
+    out.push_str("<div class=\"fgridwrap\"><table class=\"fgrid\"><thead><tr>");
+    for (i, c) in columns.iter().enumerate() {
+        let (aria, arrow, next_desc) = match sorted {
+            Some(s) if s == i as u64 && desc => ("descending", "▼", 0),
+            Some(s) if s == i as u64 => ("ascending", "▲", 1),
+            _ => ("none", "", 0),
+        };
+        out.push_str(&format!(
+            "<th aria-sort=\"{aria}\"><button type=\"button\" class=\"fsort\" data-fsort=\"{i}\" data-fdesc=\"{next_desc}\" title=\"{}\">{}<span class=\"farrow\">{arrow}</span><small>{}</small></button></th>",
+            esc(t.sort_hint),
+            esc(c["name"].as_str().unwrap_or_default()),
+            esc(c["type"].as_str().unwrap_or_default())
+        ));
     }
     out.push_str("</tr></thead><tbody>");
     for r in rows {

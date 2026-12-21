@@ -202,6 +202,15 @@ fn a_flow_without_a_layout_is_laid_out_by_depth() {
     // A grid row for a step's rows, NULL marked.
     let g = flows::preview_grid(&json!({"lang": "en", "preview": {"columns": [{"name": "a", "type": "text"}, {"name": "b", "type": "decimal"}], "rows": [["x<y", null]], "total": 1, "sampleRows": 1000}}));
     assert!(g.contains("<td>x&lt;y</td><td class=\"null\">NULL</td>") && g.contains("1 rows, from the first 1000 rows of each source"), "{g}");
+    // T17: a page past the first offers the pager, each header sorts, and the sorted one says which way.
+    let paged = flows::preview_grid(&json!({"lang": "en", "preview": {"columns": [{"name": "a", "type": "text"}, {"name": "b", "type": "decimal"}],
+        "rows": [["x", "1"], ["y", "2"]], "total": 450, "offset": 200, "limit": 200, "sort": {"column": 1, "desc": true}, "sampleRows": 1000, "ms": 37}}));
+    assert!(paged.contains("450 rows, from the first 1000 rows of each source · read in 37 ms"), "{paged}");
+    assert!(paged.contains("data-fpage=\"0\">‹ Previous</button><span>Rows 201–202 of 450</span><button type=\"button\" class=\"btn sm\" data-fpage=\"202\">Next ›"), "{paged}");
+    assert!(paged.contains("<th aria-sort=\"none\"><button type=\"button\" class=\"fsort\" data-fsort=\"0\" data-fdesc=\"0\""), "{paged}");
+    assert!(paged.contains("<th aria-sort=\"descending\"><button type=\"button\" class=\"fsort\" data-fsort=\"1\" data-fdesc=\"0\""), "again: the other way, {paged}");
+    let one_page = flows::preview_grid(&json!({"lang": "en", "preview": {"columns": [{"name": "a", "type": "text"}], "rows": [["x"]], "total": 1, "offset": 0, "limit": 200}}));
+    assert!(!one_page.contains("fpager"), "no pager for one page");
 }
 
 /// Applies one setting of step `id` and answers the flow after it.

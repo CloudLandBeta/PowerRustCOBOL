@@ -279,32 +279,116 @@ fn step<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, name: &str, h
     changed(root, name, true, vec![rel(root, &path)], history)
 }
 
-/// The rows of step `node` of the flow `name` (R8): the flow run up to it over each source's first [`SAMPLE_ROWS`]
-/// rows, at most [`PREVIEW_LIMIT`] of them. An empty value a source answers is read as NULL.
+/// A step's first [`PREVIEW_LIMIT`] rows (R8): [`preview_page`] at its start, unsorted.
 pub fn preview<H: ProjectHost + ?Sized>(host: &H, root: &ProjectRoot, name: &str, node: &str) -> Result<Value, InsightError> {
+    preview_page(host, root, name, node, Page::default())
+}
+
+/// Which rows of a step's preview are answered (spec 118 T17): from `offset`, sorted by the column at `sort` when
+/// one is given, `desc` for the other way. Every row the run kept is sorted, not only a page's.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Page {
+    pub offset: usize,
+    pub sort: Option<usize>,
+    pub desc: bool,
+}
+
+/// How long a step's rows are kept for its other pages and sorts: they then come from the same read.
+const KEPT_FOR: std::time::Duration = std::time::Duration::from_secs(120);
+
+type KeptRows = (String, std::time::Instant, std::sync::Arc<cobolt_insight::flow::NodeTable>);
+
+/// The steps read last: `(key, when, rows)`; the key is the project, the flow, its text and the step.
+static KEPT: std::sync::Mutex<Vec<KeptRows>> = std::sync::Mutex::new(Vec::new());
+
+/// A page of a step's rows, run over each source's first [`SAMPLE_ROWS`] rows and read by the IDE with the
+/// credentials it keeps (an empty value a source answers is read as NULL). The first page unsorted always reads afresh, as selecting a step does; another page or a sort
+/// of the same step, flow unchanged, uses the rows that read kept for [`KEPT_FOR`], so the pages agree with each
+/// other. The answer says how long the run took (`ms`; AC2).
+pub fn preview_page<H: ProjectHost + ?Sized>(host: &H, root: &ProjectRoot, name: &str, node: &str, page: Page) -> Result<Value, InsightError> {
+    let started = std::time::Instant::now();
     let path = path_of(root, name)?;
-    let (_, flow) = read(root, &path)?;
+    let (text, flow) = read(root, &path)?;
     if flow.node(node).is_none() {
         return Err(failed(format!("The flow {name} has no step {node}.")));
     }
-    let (ds, providers, _) = sources(root)?;
-    let refs = providers.refs();
-    let cx = FlowContext { sources: &ds, providers: &refs };
-    let a = flow.analyze(&cx);
-    let mut read = |source: &str, columns: &[String]| -> Result<cobolt_insight::exec::Rows, String> {
-        let d = ds.iter().find(|d| d.name == source).ok_or_else(|| format!("There is no data source {source}."))?;
-        let p = crate::tools::insight::rows(host, root, d, SAMPLE_ROWS)?;
-        let at: Vec<usize> = columns.iter().map(|c| p.columns.iter().position(|n| n == c).ok_or_else(|| format!("{source} has no column {c}"))).collect::<Result<_, _>>()?;
-        Ok(p.rows.iter().map(|r| at.iter().map(|&i| r.get(i).filter(|v| !v.is_empty()).cloned()).collect()).collect())
+    let key = format!("{}\u{0}{name}\u{0}{node}\u{0}{}", root.dir().display(), cobolt_insight::version::sha256_hex(text.as_bytes()));
+    let fresh = page.offset == 0 && page.sort.is_none();
+    let kept = if fresh {
+        None
+    } else {
+        let mut k = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+        k.retain(|(_, at, _)| at.elapsed() < KEPT_FOR);
+        k.iter().find(|(x, _, _)| *x == key).map(|(_, _, t)| t.clone())
     };
-    let today = cobolt_insight::formula::EvalContext::now();
-    let t = cobolt_insight::flow::run(&flow, &a, &cx, Some(node), &mut read, &today).map_err(|e| failed(e.to_string()))?;
-    let rows: Vec<&Vec<Option<String>>> = t.rows.iter().take(PREVIEW_LIMIT).collect();
+    let (t, cached) = match kept {
+        Some(t) => (t, true),
+        None => {
+            let (ds, providers, _) = sources(root)?;
+            let refs = providers.refs();
+            let cx = FlowContext { sources: &ds, providers: &refs };
+            let a = flow.analyze(&cx);
+            let mut read = |source: &str, columns: &[String]| -> Result<cobolt_insight::exec::Rows, String> {
+                let d = ds.iter().find(|d| d.name == source).ok_or_else(|| format!("There is no data source {source}."))?;
+                let p = crate::tools::insight::rows(host, root, d, SAMPLE_ROWS)?;
+                let at: Vec<usize> = columns.iter().map(|c| p.columns.iter().position(|n| n == c).ok_or_else(|| format!("{source} has no column {c}"))).collect::<Result<_, _>>()?;
+                Ok(p.rows.iter().map(|r| at.iter().map(|&i| r.get(i).filter(|v| !v.is_empty()).cloned()).collect()).collect())
+            };
+            let today = cobolt_insight::formula::EvalContext::now();
+            let t = std::sync::Arc::new(cobolt_insight::flow::run(&flow, &a, &cx, Some(node), &mut read, &today).map_err(|e| failed(e.to_string()))?);
+            let mut k = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+            k.retain(|(x, at, _)| *x != key && at.elapsed() < KEPT_FOR);
+            k.push((key, std::time::Instant::now(), t.clone()));
+            let excess = k.len().saturating_sub(8);
+            k.drain(..excess);
+            (t, false)
+        }
+    };
+    let sort = page.sort.filter(|&i| i < t.columns.len());
+    let mut order: Vec<usize> = (0..t.rows.len()).collect();
+    if let Some(i) = sort {
+        let ty = t.columns[i].ty;
+        order.sort_by(|&a, &b| compare_cells(ty, t.rows[a].get(i).and_then(Option::as_deref), t.rows[b].get(i).and_then(Option::as_deref), page.desc));
+    }
+    let offset = page.offset.min(t.rows.len());
+    let rows: Vec<&Vec<Option<String>>> = order.iter().skip(offset).take(PREVIEW_LIMIT).map(|&r| &t.rows[r]).collect();
     Ok(json!({
         "node": node,
         "columns": t.columns.iter().map(|c| json!({"name": c.name, "type": c.ty})).collect::<Vec<_>>(),
         "rows": rows,
         "total": t.rows.len(),
+        "offset": offset,
+        "limit": PREVIEW_LIMIT,
+        "sort": sort.map(|i| json!({"column": i, "desc": page.desc})),
         "sampleRows": SAMPLE_ROWS,
+        "ms": started.elapsed().as_millis() as u64,
+        "kept": cached,
     }))
+}
+
+/// Two values of a column of type `ty` in the order a sort shows them: numbers by value, dates and the rest as text
+/// (case aside first), NULL last whichever way.
+fn compare_cells(ty: cobolt_insight::model::ColumnType, a: Option<&str>, b: Option<&str>, desc: bool) -> std::cmp::Ordering {
+    use cobolt_insight::model::ColumnType;
+    use std::cmp::Ordering;
+    let (a, b) = match (a, b) {
+        (None, None) => return Ordering::Equal,
+        (None, Some(_)) => return Ordering::Greater,
+        (Some(_), None) => return Ordering::Less,
+        (Some(a), Some(b)) => (a, b),
+    };
+    let o = match ty {
+        ColumnType::Integer | ColumnType::Decimal => match (a.trim().parse::<f64>(), b.trim().parse::<f64>()) {
+            (Ok(x), Ok(y)) => x.partial_cmp(&y).unwrap_or(Ordering::Equal),
+            (Ok(_), Err(_)) => Ordering::Less,
+            (Err(_), Ok(_)) => Ordering::Greater,
+            (Err(_), Err(_)) => a.cmp(b),
+        },
+        _ => a.to_lowercase().cmp(&b.to_lowercase()).then_with(|| a.cmp(b)),
+    };
+    if desc {
+        o.reverse()
+    } else {
+        o
+    }
 }

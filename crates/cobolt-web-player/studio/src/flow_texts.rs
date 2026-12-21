@@ -58,6 +58,14 @@ pub struct FlowTexts {
     pub after_selected: &'static str,
     /// The disabled Design and Preview of the Studio opened on a flow alone (spec 118 R11).
     pub needs_insight: &'static str,
+    /// The preview's pager (T17): `{0}` the first row shown, `{1}` the last, `{2}` the rows kept.
+    pub rows_range: &'static str,
+    pub previous: &'static str,
+    pub next: &'static str,
+    /// A column header's tooltip.
+    pub sort_hint: &'static str,
+    /// `{}` the milliseconds the preview's run took.
+    pub read_ms: &'static str,
 }
 
 impl FlowTexts {
@@ -110,6 +118,7 @@ impl FlowTexts {
             self.empty_flow, self.no_step, self.columns, self.columns_n, self.curated, self.problems, self.no_problems,
             self.remove_step, self.step_removed, self.rows, self.preview_note, self.loading, self.no_rows, self.cannot_feed_source,
             self.would_loop, self.same_step, self.after_selected, self.needs_insight,
+            self.rows_range, self.previous, self.next, self.sort_hint, self.read_ms,
         ]
     }
 }
@@ -159,6 +168,11 @@ static EN: FlowTexts = FlowTexts {
     same_step: "A step cannot read itself.",
     after_selected: "New steps are added after the selected step.",
     needs_insight: "The Design and Preview modes work on an insight: open one from Visual Insights in the IDE.",
+    rows_range: "Rows {0}–{1} of {2}",
+    previous: "Previous",
+    next: "Next",
+    sort_hint: "Sort by this column; click again for the other way",
+    read_ms: "read in {} ms",
 };
 
 static ES: FlowTexts = FlowTexts {
@@ -206,6 +220,11 @@ static ES: FlowTexts = FlowTexts {
     same_step: "Un paso no puede leerse a sí mismo.",
     after_selected: "Los pasos nuevos se añaden después del paso seleccionado.",
     needs_insight: "Los modos Diseño y Vista previa trabajan sobre un insight: abra uno desde Visual Insights en el IDE.",
+    rows_range: "Filas {0}–{1} de {2}",
+    previous: "Anterior",
+    next: "Siguiente",
+    sort_hint: "Ordenar por esta columna; otro clic invierte el orden",
+    read_ms: "leído en {} ms",
 };
 
 static PT: FlowTexts = FlowTexts {
@@ -253,6 +272,11 @@ static PT: FlowTexts = FlowTexts {
     same_step: "Uma etapa não pode ler a si mesma.",
     after_selected: "As novas etapas entram depois da etapa selecionada.",
     needs_insight: "Os modos Design e Visualizar trabalham sobre um insight: abra um em Visual Insights no IDE.",
+    rows_range: "Linhas {0}–{1} de {2}",
+    previous: "Anterior",
+    next: "Próxima",
+    sort_hint: "Ordenar por esta coluna; outro clique inverte a ordem",
+    read_ms: "lido em {} ms",
 };
 
 static JA: FlowTexts = FlowTexts {
@@ -300,6 +324,11 @@ static JA: FlowTexts = FlowTexts {
     same_step: "ステップは自分自身を読めません。",
     after_selected: "新しいステップは選択中のステップの後に追加されます。",
     needs_insight: "デザインとプレビューはインサイトに対して動作します。IDE の Visual Insights から開いてください。",
+    rows_range: "{2} 行中 {0}–{1} 行",
+    previous: "前へ",
+    next: "次へ",
+    sort_hint: "この列で並べ替えます。もう一度クリックすると逆順になります",
+    read_ms: "{} ミリ秒で読み込み",
 };
 
 static ZH: FlowTexts = FlowTexts {
@@ -347,6 +376,11 @@ static ZH: FlowTexts = FlowTexts {
     same_step: "步骤不能读取自身。",
     after_selected: "新步骤添加在所选步骤之后。",
     needs_insight: "设计和预览针对洞察：请在 IDE 的 Visual Insights 中打开一个。",
+    rows_range: "第 {0}–{1} 行，共 {2} 行",
+    previous: "上一页",
+    next: "下一页",
+    sort_hint: "按此列排序；再次单击则反向排序",
+    read_ms: "读取用时 {} 毫秒",
 };
 
 static FR: FlowTexts = FlowTexts {
@@ -394,6 +428,11 @@ static FR: FlowTexts = FlowTexts {
     same_step: "Une étape ne peut pas se lire elle-même.",
     after_selected: "Les nouvelles étapes s'ajoutent après l'étape sélectionnée.",
     needs_insight: "Les modes Conception et Aperçu portent sur un insight : ouvrez-en un depuis Visual Insights dans l'IDE.",
+    rows_range: "Lignes {0} à {1} sur {2}",
+    previous: "Précédent",
+    next: "Suivant",
+    sort_hint: "Trier sur cette colonne ; un autre clic inverse l'ordre",
+    read_ms: "lu en {} ms",
 };
 
 /// The inspector's settings of a step (spec 118 T16), apart from the canvas's texts above.

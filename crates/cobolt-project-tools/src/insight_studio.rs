@@ -32,8 +32,8 @@
 //! - `GET /api/catalog?id=<id>`: the model it reads and the project's data sources, for the Data pane and the
 //!   query diagnostics, which the Studio runs itself (T34);
 //! - the Data mode's flows (spec 118 T14, [`crate::insight_flow`]): `GET /api/flows`, `GET /api/flow?name=<flow>`,
-//!   `GET /api/flow/preview?name=<flow>&node=<step>`, and `POST /api/flow/create`, `/api/flow/patch`,
-//!   `/api/flow/undo`, `/api/flow/redo`;
+//!   `GET /api/flow/preview?name=<flow>&node=<step>[&offset=<n>][&sort=<column's place>][&desc=1]` (a page of a
+//!   step's rows, T17), and `POST /api/flow/create`, `/api/flow/patch`, `/api/flow/undo`, `/api/flow/redo`;
 //! - `POST /api/patch` `{"id", "patch"}`, `POST /api/undo` and `POST /api/redo` `{"id"}`: the draft
 //!   changed ([`crate::insight_draft`]), written through the IDE's host so it refuses a file with unsaved
 //!   changes and reloads what was written. A write must come from the Studio's own page: the cookie, an
@@ -501,7 +501,12 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
             })
         } else {
             match query_value(&req.query, "node").filter(|n| clean_id(n).is_some()) {
-                Some(node) => with_root(shared, |host, root| crate::insight_flow::preview(&*host, root, name, node).map_err(ApiError::from)),
+                Some(node) => {
+                    // Spec 118 T17: a page of the step's rows, sorted by a column's place.
+                    let n = |k: &str| query_value(&req.query, k).and_then(|v| v.parse::<usize>().ok());
+                    let page = crate::insight_flow::Page { offset: n("offset").unwrap_or(0), sort: n("sort"), desc: query_value(&req.query, "desc") == Some("1") };
+                    with_root(shared, |host, root| crate::insight_flow::preview_page(&*host, root, name, node, page).map_err(ApiError::from))
+                }
                 None => Err(ApiError::Bad("node: a step's id".into())),
             }
         };

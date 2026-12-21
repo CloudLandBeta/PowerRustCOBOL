@@ -114,6 +114,22 @@ fn a_flow_is_made_step_by_step_undone_and_previewed() {
     let stretch: f64 = first[3].as_str().unwrap().parse().unwrap();
     assert!((stretch - (target * 1.1 * 100.0).round() / 100.0).abs() < 1e-9, "{first:?}");
     assert_eq!(flow::preview(&host, &root, "east_targets", "t").unwrap()["total"], 24, "the whole sample at the source");
+    // T17: every row kept is sorted by a column (numbers by value), then paged; a sort or another page reuses the
+    // rows the last read kept, and an offset past the end answers none.
+    let page = |offset, sort, desc| flow::preview_page(&host, &root, "east_targets", "t", flow::Page { offset, sort, desc }).unwrap();
+    let targets = |p: &serde_json::Value| -> Vec<f64> { p["rows"].as_array().unwrap().iter().map(|r| r[2].as_str().unwrap().parse().unwrap()).collect() };
+    let down = page(0, Some(2), true);
+    assert_eq!((down["sort"].clone(), down["kept"].clone(), down["offset"].clone()), (json!({"column": 2, "desc": true}), json!(true), json!(0)));
+    let all = targets(&down);
+    assert_eq!(all.len(), 24);
+    assert!(all.windows(2).all(|w| w[0] >= w[1]), "{all:?}");
+    let up = targets(&page(0, Some(2), false));
+    assert_eq!(up.iter().rev().cloned().collect::<Vec<_>>(), all, "the other way");
+    let tail = page(20, Some(2), true);
+    assert_eq!((targets(&tail), tail["offset"].clone(), tail["total"].clone()), (all[20..].to_vec(), json!(20), json!(24)));
+    let past = page(500, None, false);
+    assert_eq!((past["rows"].as_array().unwrap().len(), past["offset"].clone()), (0, json!(24)));
+    assert!(down["ms"].is_u64(), "the run's time is answered (AC2)");
     assert!(flow::preview(&host, &root, "east_targets", "nope").is_err());
 
     // Undo takes the Output away, redo puts it back; a change made elsewhere ends the history and is kept.

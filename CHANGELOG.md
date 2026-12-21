@@ -1,6 +1,14 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.229 — 2026-12-21
+
+**Improved: the Data mode's preview grid pages and sorts a step's rows (spec 118, T17).** Select a step in Visual Insight Studio's Data mode to see its rows.
+- **Pages.** A step with more than 200 rows shows **‹ Previous** and **Next ›** and which rows are shown, such as *Rows 201–400 of 950*.
+- **Sorting.** Click a column's header to sort by it; click again for the other way. Every row the run kept is sorted, not only the page shown. Numbers sort by value, and empty values come last either way.
+- **Timing.** The note above the grid says how long the run took (*read in 37 ms*).
+- **Consistent pages.** Selecting a step reads its sources afresh. Its other pages and sorts reuse those rows for two minutes, so the pages agree with each other. A change to the flow reads them again.
+
 ## 2.1.228 — 2026-12-21
 
 **New: the project tree lists prep flows and reference tables, and opens the Studio on a flow (spec 118, T18).** The **Visual Insights** category now has five groups: Data Sources, Reference Tables, Flows, Models and Insights.

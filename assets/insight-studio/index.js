@@ -28,6 +28,8 @@ const state = {
   panes: loadPanes(),
   // The Data mode (spec 118 T15): the project's flows, the flow open, its selected step or connection, a gesture.
   data: false, flows: null, flow: null, fsel: '', fedge: '', fgesture: null, fpreview: 0, freveal: '',
+  // The preview's page and sort (T17), for the step it was set on.
+  fview: { node: '', offset: 0, sort: null, desc: false },
 };
 const app = () => document.getElementById('app');
 let part = null; // the insight part's module, once loaded
@@ -996,8 +998,12 @@ function reveal(id) {
 async function previewStep(node) {
   const n = ++state.fpreview;
   const box = () => fhost()?.querySelector(`.fpreview[data-preview-of="${CSS.escape(node)}"]`);
+  // Another step: its first page, unsorted. The same step keeps its page and sort across repaints.
+  if (state.fview.node !== node) state.fview = { node, offset: 0, sort: null, desc: false };
+  const v = state.fview;
+  const page = (v.offset ? `&offset=${v.offset}` : '') + (v.sort !== null ? `&sort=${v.sort}` + (v.desc ? '&desc=1' : '') : '');
   try {
-    const p = await call(`api/flow/preview?name=${encodeURIComponent(state.flow.name)}&node=${encodeURIComponent(node)}`);
+    const p = await call(`api/flow/preview?name=${encodeURIComponent(state.flow.name)}&node=${encodeURIComponent(node)}${page}`);
     if (n === state.fpreview && box()) box().innerHTML = flow_preview(JSON.stringify({ lang: state.lang, preview: p }));
   } catch (e) {
     if (n === state.fpreview && box()) { const b = box(); b.textContent = ''; const m = document.createElement('p'); m.className = 'fnone bad'; m.textContent = e.message; b.append(m); }
@@ -1105,6 +1111,12 @@ document.addEventListener('click', (ev) => {
   if (ev.target.closest('button[data-fset], button[data-insert]')) return; // a step's settings: handled below
   ev.stopImmediatePropagation();
   const t = ev.target.closest('button');
+  // The preview's pager and its sortable headers (T17): the IDE pages and sorts every row the run kept.
+  if (t?.dataset.fpage !== undefined && state.fsel) { state.fview.offset = Number(t.dataset.fpage) || 0; return previewStep(state.fsel); }
+  if (t?.dataset.fsort !== undefined && state.fsel) {
+    Object.assign(state.fview, { sort: Number(t.dataset.fsort), desc: t.dataset.fdesc === '1', offset: 0 });
+    return previewStep(state.fsel);
+  }
   if (t?.dataset.flow) return openFlow(t.dataset.flow);
   if (t?.dataset.flowact === 'remove') return removeSelected();
   if (t?.dataset.step) return addStep(t.dataset.step);
