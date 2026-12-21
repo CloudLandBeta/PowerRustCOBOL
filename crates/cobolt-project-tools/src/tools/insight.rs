@@ -35,7 +35,7 @@ use crate::insight_source::{self as src, Choice, Found, Origin, Pick, Preview};
 use crate::root::ProjectRoot;
 
 /// The tools, in the order the spec lists them.
-pub const NAMES: [&str; 16] = [
+pub const NAMES: [&str; 17] = [
     "insight_create",
     "insight_describe",
     "insight_apply_patch",
@@ -51,12 +51,13 @@ pub const NAMES: [&str; 16] = [
     "reference_add",
     "reference_install",
     "model_describe",
+    "model_to_flow",
     "model_apply_patch",
 ];
 
 /// The tools that write: they take the server's write lock.
 pub fn writes(name: &str) -> bool {
-    matches!(name, "insight_create" | "insight_apply_patch" | "insight_publish" | "insight_restore" | "insight_promote" | "datasource_add" | "reference_add" | "reference_install" | "model_apply_patch")
+    matches!(name, "insight_create" | "insight_apply_patch" | "insight_publish" | "insight_restore" | "insight_promote" | "datasource_add" | "reference_add" | "reference_install" | "model_to_flow" | "model_apply_patch")
 }
 
 pub fn is_insight_tool(name: &str) -> bool {
@@ -292,6 +293,20 @@ pub fn tools() -> Vec<Tool> {
             &["name"],
         ),
         tool(
+            "model_to_flow",
+            "Convert to flow (spec 118): write a semantic model as a prep flow, one Source per table its fields read, \
+             joined as the model joins them, and an Output with its dimensions, measures, row and column policies under \
+             the same names. The model stays as it is. `notes` names each join that may repeat rows (a table not joined on \
+             all of its keys): a sum over the rows before it may count them again, so check those numbers. Changes the \
+             project.",
+            json!({
+                "name": s("The model, by name (sales) or path (insights/models/sales.csem)."),
+                "flow": s("The new flow's name: lower case, a letter first, not a data source's table (sales_flow)."),
+                "label": s("Optional: what the IDE and the Studio call it."),
+            }),
+            &["name", "flow"],
+        ),
+        tool(
             "model_apply_patch",
             "Change a semantic model with a JSON Patch (RFC 6902) over its JSON form, as model_describe answers it under \
              `model`. The result must read as a model and resolve against the data sources, or nothing is written. Every \
@@ -473,6 +488,19 @@ pub fn run<H: ProjectHost>(host: &mut H, root: &ProjectRoot, name: &str, args: &
         }
         "model_describe" => model_describe(root, args),
         "model_apply_patch" => model_apply_patch(host, root, args),
+        "model_to_flow" => {
+            let rel = model_rel(root, &need_str(args, "name", name)?)?;
+            let flow = need_str(args, "flow", name)?;
+            let v = crate::insight_flow::from_model(host, root, &rel, flow.trim(), &opt_str(args, "label").unwrap_or_default()).map_err(err)?;
+            Ok(json!({
+                "flow": v["name"],
+                "file": format!("{}/{}.cflow", crate::insight_flow::FLOWS_DIR, flow.trim()),
+                "model": rel,
+                "fields": v["analysis"]["fields"],
+                "problems": v["analysis"]["problems"],
+                "notes": v["notes"],
+            }))
+        }
         _ => Err(format!("{name} is not an insight tool")),
     }
 }

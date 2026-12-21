@@ -114,8 +114,8 @@ fn http_transport_answers_every_row_of_the_table() {
     let list = json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}).to_string();
     let (code, body) = post(p, "/mcp", "", &list);
     let v: Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(v["result"]["tools"].as_array().unwrap().len(), 82, "80 tools, reference_add and reference_install (2.1.225)");
-    rows.push(("tools/list (82)", code));
+    assert_eq!(v["result"]["tools"].as_array().unwrap().len(), 83, "80 tools, reference_add and reference_install (2.1.225), model_to_flow (2.1.231)");
+    rows.push(("tools/list (83)", code));
 
     let note = json!({"jsonrpc":"2.0","method":"notifications/initialized"}).to_string();
     let (code, body) = post(p, "/mcp", "", &note);

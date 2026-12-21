@@ -21563,6 +21563,23 @@ a **measure** (`SUM`) when it is a number and not a key, otherwise a **dimension
 left-joined to another when it has a column named after that table's single key. No policy is
 written: add your row and column policies in the model editor.
 
+**Convert to Flow…**, on a model's right-click menu, writes the model as a prep flow and opens it
+in the Studio's Data mode. You name the flow, and `<model>_flow` is proposed. The flow has:
+
+- one Source for each table the model's fields and row policies read;
+- the model's joins, starting from the table of its first measure;
+- an Output with the model's dimensions, measures, row policies and column policies, under the
+  same names.
+
+The model file stays as it is, and its insights keep reading it until you change them.
+
+A model joins only the tables a query reads, but a flow joins all of its tables for every query.
+A table that is not joined on all of its keys can match a row more than once. The rows before it
+are then repeated, and a sum over them counts them again. The Output panel names each such join
+and the measures it may count twice. Check those numbers, or convert that table's fields into a
+flow of their own. A row policy on a column that no dimension shows cannot convert: add a
+dimension for it first.
+
 #### The model editor
 
 A click on a model in the tree opens it in the Main Pane as what it holds, not as TOML. Each part
@@ -21995,6 +22012,7 @@ call:
 | `datasource_add`, `datasource_test`, `datasource_sample` | adding, testing and sampling a data source (20 rows at most). `datasource_add` gives each column a sensitivity, as the wizard proposes, with the reason in `why`; its `sensitivity` argument sets a column's yourself |
 | `reference_add`, `reference_install` | adding a reference table from a project CSV (`insights/reference/`, the provider `ref.<name>` of a prep flow's Enrich step; a column given no sensitivity is classified from its name and first rows, and the answer's `proposed` says why), and installing a dataset the product knows how to fetch: `ip_country` downloads IP-to-country data (PDDL-1.0) and checks its SHA-256 |
 | `model_describe`, `model_apply_patch` | reading a model and changing it. A change that names a table or column no source has is refused. |
+| `model_to_flow` | *Convert to Flow*: a model written as a prep flow, with `notes` on the joins that may repeat rows. The model stays. |
 
 `insight_publish`, `insight_restore`, `insight_promote` and `reference_install` (it goes to the network) need your
 explicit go-ahead in the conversation, and the

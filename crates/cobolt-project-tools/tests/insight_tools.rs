@@ -512,3 +512,51 @@ North,c@z.net,late
     assert!(why.contains("insights/reference/managers.cref") && why.contains("is not the file that was installed"), "{why}");
     clean(&dir);
 }
+
+/// Spec 118 T24 (R29, AC8): the example's sales model converts to a flow with its fields; the flow's revenue is the
+/// ledger's, row for row (no join repeats a ledger row), and the model stays. The oficina model's order lines and
+/// payments are named as joins that may repeat rows.
+#[test]
+fn the_examples_models_convert_to_flows_and_say_which_joins_may_repeat_rows() {
+    let dir = project("convert");
+    let mut t = tools(&dir);
+    let model_before = std::fs::read_to_string(dir.join("insights/models/sales.csem")).unwrap();
+    let c = ok(&mut t, "model_to_flow", json!({"name": "sales", "flow": "sales_flow", "label": "Sales (flow)"}));
+    assert_eq!((c["flow"].as_str(), c["file"].as_str(), c["model"].as_str()), (Some("sales_flow"), Some("insights/flows/sales_flow.cflow"), Some("insights/models/sales.csem")), "{c}");
+    assert_eq!(c["problems"], json!([]), "{c}");
+    assert_eq!(c["notes"], json!([]), "customers and tickets are joined on their keys: {c}");
+    let model = ok(&mut t, "model_describe", json!({"name": "sales"}));
+    let mut wanted: Vec<String> = ["dimensions", "measures"].iter().flat_map(|k| model["model"][k].as_array().unwrap().iter().map(|f| f["name"].as_str().unwrap().to_string())).collect();
+    let mut got: Vec<String> = c["fields"].as_array().unwrap().iter().map(|f| f["name"].as_str().unwrap().to_string()).collect();
+    wanted.sort();
+    got.sort();
+    assert_eq!(got, wanted);
+    assert_eq!(std::fs::read_to_string(dir.join("insights/models/sales.csem")).unwrap(), model_before, "the model stays");
+    assert!(std::fs::read_to_string(dir.join("PowerInsights.project.toml")).unwrap().contains("insights/flows/sales_flow.cflow"));
+
+    // The numbers: the flow's revenue adds up to the ledger's.
+    let root = cobolt_project_tools::root::ProjectRoot::open(&dir).unwrap();
+    let host = HeadlessHost::new(&dir, "test");
+    let sum = |node: &str| -> (usize, f64) {
+        let p = cobolt_project_tools::insight_flow::preview_page(&host, &root, "sales_flow", node, cobolt_project_tools::insight_flow::Page { offset: 0, sort: None, desc: false }).unwrap();
+        let at = p["columns"].as_array().unwrap().iter().position(|c| c["name"] == "revenue").unwrap();
+        let total = p["total"].as_u64().unwrap() as usize;
+        assert!(total <= p["limit"].as_u64().unwrap() as usize, "one page holds them all");
+        (total, p["rows"].as_array().unwrap().iter().map(|r| r[at].as_str().unwrap_or("0").parse::<f64>().unwrap()).sum())
+    };
+    let (ledger_rows, ledger) = sum("ledger");
+    let (flow_rows, flowed) = sum("with_tickets");
+    assert!(ledger_rows > 0, "the example's ledger has rows");
+    assert_eq!(flow_rows, ledger_rows, "every ledger row has its customer, and a customer's month has one ticket row at most");
+    assert!((ledger - flowed).abs() < 0.005, "revenue {ledger} became {flowed}");
+
+    refused(&mut t, "model_to_flow", json!({"name": "sales", "flow": "sales_flow"}), "has a flow sales_flow already");
+    refused(&mut t, "model_to_flow", json!({"name": "sales", "flow": "ledger"}), "a flow needs a name of its own");
+    refused(&mut t, "model_to_flow", json!({"name": "sales", "flow": "Sales Flow"}), "");
+
+    // Oficina: a service order has many lines and many payments.
+    let o = ok(&mut t, "model_to_flow", json!({"name": "oficina", "flow": "oficina_flow"}));
+    let notes = o["notes"].to_string();
+    assert!(notes.contains("order_items") && notes.contains("may repeat rows") && notes.contains("A sum of"), "{o}");
+    clean(&dir);
+}

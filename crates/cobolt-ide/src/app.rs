@@ -18423,6 +18423,7 @@ impl eframe::App for CoboltApp {
                         | ProjectPanelEvent::AddDataSource
                         | ProjectPanelEvent::AddReference
                         | ProjectPanelEvent::NewFlow
+                        | ProjectPanelEvent::ConvertModel(_)
                         | ProjectPanelEvent::OpenFlow(_)
                 ) {
                     self.sql_editor = None;
@@ -18438,6 +18439,7 @@ impl eframe::App for CoboltApp {
                         | ProjectPanelEvent::NewInsight
                         | ProjectPanelEvent::AddReference
                         | ProjectPanelEvent::NewFlow
+                        | ProjectPanelEvent::ConvertModel(_)
                         | ProjectPanelEvent::OpenFlow(_)
                 ) {
                     match self.model_editor.as_ref() {
@@ -18456,6 +18458,7 @@ impl eframe::App for CoboltApp {
                     ProjectPanelEvent::NewInsight => self.new_insight_dialog(),
                     ProjectPanelEvent::NewModel => self.new_model_dialog(),
                     ProjectPanelEvent::NewFlow => self.new_flow_dialog(),
+                    ProjectPanelEvent::ConvertModel(rel) => self.convert_model_dialog(&rel),
                     ProjectPanelEvent::OpenFlow(name) => self.open_flow_in_studio(&name),
                     ProjectPanelEvent::AddReference => self.open_reference_dialog(),
                     ProjectPanelEvent::OpenGraceChat => {

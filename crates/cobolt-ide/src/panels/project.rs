@@ -98,6 +98,8 @@ pub enum ProjectPanelEvent {
     OpenFlow(String),
     /// Spec 118 T18 — *Add Reference Table…* on the Reference Tables group.
     AddReference,
+    /// Spec 118 T24 (R29) — *Convert to Flow…* on a model: its project path.
+    ConvertModel(String),
     /// Spec 117 T28 — a command of an insight's context menu.
     Insight { id: String, name: String, action: crate::panels::insight_versions::InsightAction },
     /// User chose "Import existing…" — add an existing file of this kind.
@@ -1304,6 +1306,12 @@ impl ProjectPanel {
                 let resp = row(ui, "layers", &m.name, &detail, m.problem.as_deref());
                 #[cfg(test)]
                 ui.data_mut(|d| d.insert_temp(egui::Id::new(("insight_row_text", m.rel.as_str())), format!("{} {detail}", m.name)));
+                resp.context_menu(|ui| {
+                    if ui.add_enabled(m.problem.is_none(), egui::Button::new(crate::ui_text::ide("Convert to Flow…"))).clicked() {
+                        events.push(ProjectPanelEvent::ConvertModel(m.rel.clone()));
+                        ui.close();
+                    }
+                });
                 if resp.clicked() {
                     open(events, &m.rel);
                 }

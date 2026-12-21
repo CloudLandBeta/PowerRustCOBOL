@@ -16,9 +16,11 @@
 //! - [`Flow::from_json`] reads a file and refuses what is not a flow; [`Flow::to_json`] writes it back canonically.
 //! - [`Flow::analyze`] checks it against the project's data sources and enrichment providers and infers each step's
 //!   columns, their types and their sensitivity (R4, R10, R25); every problem is listed at its step.
+//! - [`from_model`] writes a semantic model as a flow (*Convert to flow*, R29).
 //! - [`run`] computes a step's rows (the Output's, or any step's for the preview grid) from the sources' rows.
 
 mod check;
+mod convert;
 mod push;
 mod run;
 
@@ -30,6 +32,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 pub use check::{Analysis, CuratedField, FlowContext, Problem, Schema, SchemaColumn};
+pub use convert::{from_model, Converted};
 pub use run::{run, NodeTable, ReadSource, RunError};
 
 use crate::formula::Value;

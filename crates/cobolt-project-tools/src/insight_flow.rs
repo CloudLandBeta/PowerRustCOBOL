@@ -196,6 +196,36 @@ pub fn open(root: &ProjectRoot, name: &str) -> Result<Value, InsightError> {
 /// A blank flow named `name`, written under [`FLOWS_DIR`] and listed in the manifest. Its name is a table's name to
 /// the insights that read it, so it may not be one a data source has.
 pub fn create<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, name: &str, label: &str) -> Result<Value, InsightError> {
+    free_name(root, name)?;
+    let label = if label.trim().is_empty() { name.replace('_', " ") } else { label.trim().to_string() };
+    let doc = json!({"format": FLOW_FORMAT, "name": name, "label": label, "nodes": []});
+    let flow = Flow::from_json(&doc.to_string()).map_err(failed)?;
+    write_new(host, root, &flow)?;
+    open(root, name)
+}
+
+/// *Convert to flow* (spec 118 R29, T24): the model `model` (its project path) written as the flow `name`, one Source
+/// per table it reads, its joins and an Output with its fields and policies ([`cobolt_insight::flow::from_model`]).
+/// The model stays as it is. The answer is the flow as [`open`] gives it, with `notes`: each join that may repeat
+/// rows, which the developer should check.
+pub fn from_model<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, model: &str, name: &str, label: &str) -> Result<Value, InsightError> {
+    free_name(root, name)?;
+    let text = std::fs::read_to_string(root.resolve(model).map_err(failed)?).map_err(|e| failed(format!("{model}: {e}")))?;
+    let m = cobolt_insight::model::SemanticModel::from_toml(&text).map_err(|e| failed(format!("{model}: {e}")))?;
+    let (ds, _, problems) = sources(root)?;
+    let converted = cobolt_insight::flow::from_model(&m, &ds, name, label).map_err(|e| {
+        // A data source that does not read is the likelier cause of a table it cannot find.
+        if problems.is_empty() { failed(e) } else { failed(format!("{e} ({})", problems.join("; "))) }
+    })?;
+    write_new(host, root, &converted.flow)?;
+    let mut v = open(root, name)?;
+    v["notes"] = json!(converted.notes);
+    v["model"] = json!(model);
+    Ok(v)
+}
+
+/// Refuses `name` for a new flow: not a logical name, a flow's already, or a data source's table.
+fn free_name(root: &ProjectRoot, name: &str) -> Result<(), InsightError> {
     if !is_logical_name(name) {
         return Err(bad_name(name));
     }
@@ -205,19 +235,21 @@ pub fn create<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, name: &
     if let Some(ds) = sources(root)?.0.iter().find(|d| d.table.name.eq_ignore_ascii_case(name)) {
         return Err(failed(format!("{name} is {}'s table; a flow needs a name of its own.", ds.name)));
     }
-    let r = format!("{FLOWS_DIR}/{name}.cflow");
+    Ok(())
+}
+
+/// Writes a new flow's file under [`FLOWS_DIR`] and lists it in the manifest.
+fn write_new<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, flow: &Flow) -> Result<(), InsightError> {
+    let r = format!("{FLOWS_DIR}/{}.cflow", flow.name);
     let path = root.dir().join(&r);
     if path.exists() {
         return Err(failed(format!("{r} exists; add it to the project, or choose another name.")));
     }
-    let label = if label.trim().is_empty() { name.replace('_', " ") } else { label.trim().to_string() };
-    let doc = json!({"format": FLOW_FORMAT, "name": name, "label": label, "nodes": []});
-    let flow = Flow::from_json(&doc.to_string()).map_err(failed)?;
     std::fs::create_dir_all(root.dir().join(FLOWS_DIR)).map_err(|e| failed(format!("{FLOWS_DIR}: {e}")))?;
     write_atomically(&path, flow.to_json().as_bytes()).map_err(|e| failed(format!("{r}: {e}")))?;
     host.record(&r, FileList::Flows).map_err(failed)?;
     host.written(&[path]);
-    open(root, name)
+    Ok(())
 }
 
 /// The answer to a change: the flow as it is now, whether it changed, the undo and redo counts, the files written.

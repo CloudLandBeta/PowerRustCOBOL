@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.231 — 2026-12-21
+
+**New: Convert to Flow writes a semantic model as a prep flow (spec 118, T24).** Right-click a model in the Project tree and choose **Convert to Flow…**, then name the flow (`<model>_flow` is proposed). It opens in Visual Insight Studio's Data mode.
+- **What it writes.** One Source for each table the model's fields and row policies read, and the model's joins, starting from the table of its first measure. Then an Output with the model's dimensions, measures, row policies and column policies, under the same names.
+- **The model stays.** The model file is not changed, and its insights keep reading it.
+- **Joins that may repeat rows.** A model joins only the tables a query reads, but a flow joins them all. The Output panel names each join on a table that is not joined on all of its keys, and the measures a sum may count twice. On the example, `sales` converts with none, and its revenue adds up to the ledger's. `oficina` names its order lines and payments.
+- **What cannot convert.** A row policy on a column no dimension shows cannot convert; the message says to add a dimension first.
+- **For agents.** The new `model_to_flow` tool does the same and answers the flow's fields, problems and `notes`.
+
 ## 2.1.230 — 2026-12-21
 
 **New: personal data in a prep flow is hidden until you say who may see it (spec 118, T23).** This applies to a field of a flow's Output whose sensitivity is *personal* or *special*, whether it was declared or carried through the flow from its source.

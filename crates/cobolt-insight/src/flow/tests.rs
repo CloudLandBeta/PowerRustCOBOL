@@ -579,6 +579,58 @@ fn the_personal_data_gate_hides_a_personal_field_until_its_readers_are_named() {
     assert!(gated(r#", "sensitivity": "personal", "readers": [" "]"#).unwrap_err().iter().any(|p| p.message.contains("A reader is the name of a group")));
 }
 
+/// Spec 118 T24 (R29, AC8): the sales model converts to a flow with its fields, joins and policies, whose rows are the
+/// ones the hand-written sales flow gives; a join that can repeat rows is named, and what cannot convert says why.
+#[test]
+fn a_model_converts_to_a_flow_with_its_fields_joins_and_policies() {
+    let ds = sources();
+    let model = SemanticModel::from_toml(include_str!("../../tests/fixtures/sales.csem")).unwrap();
+    let c = from_model(&model, &ds, "sales_flow", "").unwrap();
+    assert!(c.notes.is_empty(), "customers and tickets are joined on their keys: {:?}", c.notes);
+    assert_eq!(c.flow.label, "sales (flow)");
+    let ids: Vec<&str> = c.flow.nodes.iter().map(|n| n.id()).collect();
+    assert_eq!(ids, ["ledger", "customers", "with_customers", "tickets", "with_tickets", "out"]);
+    let a = analyze_with(&c.flow, &[]);
+    assert!(a.is_ok(), "{:#?}", a.problems);
+    let hand = analyze_with(&Flow::from_json(SALES).unwrap(), &[]);
+    let fields = |a: &Analysis| a.fields.iter().map(|f| (f.name.clone(), f.label.clone(), f.role, f.agg, f.format, f.better, f.synonyms.clone(), f.ty)).collect::<Vec<_>>();
+    assert_eq!(fields(&a), fields(&hand), "the model's fields, as the hand-written flow has them");
+    let curated = Curated::new(c.flow.clone(), &ds, &crate::enrich::Providers::product()).unwrap();
+    assert_eq!(curated.policies().0, curated_sales().policies().0, "the row policy on region");
+    assert_eq!(curated.policies().1, model.column_policies.as_slice());
+    let mut converted = run_lines(&c.flow, &[], None).unwrap();
+    let mut written = run_lines(&Flow::from_json(SALES).unwrap(), &[], None).unwrap();
+    converted.sort();
+    written.sort();
+    assert_eq!(converted, written);
+    // The file it writes reads back as it is.
+    assert_eq!(Flow::from_json(&c.flow.to_json()).unwrap(), c.flow);
+
+    // Only the tables its fields read: a model of the ledger alone is one Source and the Output.
+    let mut ledger_only = model.clone();
+    ledger_only.dimensions.retain(|d| d.table == "ledger");
+    ledger_only.measures.retain(|m| m.table == "ledger");
+    ledger_only.row_policies.clear();
+    let one = from_model(&ledger_only, &ds, "ledger_flow", "Ledger").unwrap();
+    assert_eq!(one.flow.nodes.iter().map(|n| n.id()).collect::<Vec<_>>(), ["ledger", "out"]);
+
+    // Tickets joined on the customer alone: a customer's tickets repeat their ledger rows.
+    let mut fanned = model.clone();
+    fanned.joins[1].on.retain(|(l, _)| l == "cust_id");
+    let f = from_model(&fanned, &ds, "fanned", "").unwrap();
+    assert_eq!(f.notes.len(), 1, "{:?}", f.notes);
+    assert!(f.notes[0].starts_with("The join of ledger, customers and tickets on cust_id may repeat rows: tickets's key is cust_id, month. A sum of revenue, cost, margin, orders may count those rows again."), "{}", f.notes[0]);
+
+    // What cannot convert says why.
+    let mut alone = model.clone();
+    alone.joins.remove(1);
+    assert!(from_model(&alone, &ds, "x", "").unwrap_err().contains("joins tickets to none of the tables on the way to ledger"));
+    let mut hidden_policy = model.clone();
+    hidden_policy.dimensions.retain(|d| d.name != "region");
+    assert!(from_model(&hidden_policy, &ds, "x", "").unwrap_err().contains("The row policy on customers.region reads a column no dimension shows"));
+    assert!(from_model(&model, &ds[..1], "x", "").unwrap_err().contains("which no data source of the project has"));
+}
+
 // ---- Pushdown (T7) ----
 
 /// A data program that keeps only the rows its request's filters let through, as the generated DS-* programs do.

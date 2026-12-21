@@ -171,19 +171,46 @@ impl CoboltApp {
 
     /// *New Flow…* (spec 118 R11): the dialog that names it.
     pub(super) fn new_flow_dialog(&mut self) {
-        self.insight_dialog = Some(InsightDialog::new("", "", Kind::NewFlow { name: String::new(), label: String::new() }));
+        self.insight_dialog = Some(InsightDialog::new("", "", Kind::NewFlow { name: String::new(), label: String::new(), from_model: None }));
+    }
+
+    /// *Convert to Flow…* on the model `rel` (spec 118 R29, T24): the dialog that names the flow, `<model>_flow`
+    /// proposed.
+    pub(super) fn convert_model_dialog(&mut self, rel: &str) {
+        // The file is what converts: a model with unsaved changes in its editor is saved first.
+        if let Some(ed) = self.model_editor.as_ref().filter(|ed| ed.dirty() && ed.rel == rel) {
+            let line = crate::ui_text::idef("{} has unsaved changes; save or revert them first", &[&ed.rel]);
+            self.output.push_status(line);
+            return;
+        }
+        let stem = std::path::Path::new(rel).file_stem().and_then(|s| s.to_str()).unwrap_or("model").to_ascii_lowercase();
+        let proposed: String = stem.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+        let proposed = if proposed.starts_with(|c: char| c.is_ascii_lowercase()) { format!("{proposed}_flow") } else { format!("flow_{proposed}") };
+        self.insight_dialog = Some(InsightDialog::new("", &stem, Kind::NewFlow { name: proposed, label: String::new(), from_model: Some(rel.to_string()) }));
     }
 
     /// Creates the blank flow `name` and opens the Studio's Data mode on it (spec 118 R11). A refusal keeps the
     /// dialog open, saying why.
-    fn create_flow(&mut self, name: &str, label: &str) {
+    /// With `from_model`, the model's flow (*Convert to Flow*, R29): each join it says may repeat rows goes to the
+    /// Output panel, to be checked.
+    fn create_flow(&mut self, name: &str, label: &str, from_model: Option<&str>) {
         let tr = self.lang.tr();
         let Some(root) = self.insight_root() else { return };
         let Some(mut host) = self.ui_probe_host(&root) else { return };
-        match cobolt_project_tools::insight_flow::create(&mut host, &root, name, label) {
-            Ok(_) => {
+        let made = match from_model {
+            Some(model) => cobolt_project_tools::insight_flow::from_model(&mut host, &root, model, name, label),
+            None => cobolt_project_tools::insight_flow::create(&mut host, &root, name, label),
+        };
+        match made {
+            Ok(v) => {
                 self.insight_dialog = None;
                 self.project.refresh_insights();
+                if let Some(model) = from_model {
+                    self.output.push_status(crate::ui_text::idef("{} converted to the flow {}.", &[&model, &name]));
+                    for note in v["notes"].as_array().into_iter().flatten().filter_map(|n| n.as_str()) {
+                        self.output.push_line(format!("⚠ {note}"));
+                    }
+                }
                 self.open_flow_in_studio(name);
             }
             Err(e) => dialog_error(&mut self.insight_dialog, error_text(&tr, &e)),
@@ -524,8 +551,8 @@ impl CoboltApp {
                 self.create_model(&new_name);
                 return;
             }
-            Request::CreateFlow { name: new_name, label: new_label } => {
-                self.create_flow(&new_name, &new_label);
+            Request::CreateFlow { name: new_name, label: new_label, from_model } => {
+                self.create_flow(&new_name, &new_label, from_model.as_deref());
                 return;
             }
         };
