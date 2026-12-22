@@ -435,7 +435,7 @@ jwks_uri = "https://idp.example.test/pool/.well-known/jwks.json"
     let iface = backend.interface.clone();
     let sink = MemorySink::new();
     let engine_name = engine.name();
-    let server = crate::start(resolved, backend, Options { sink: Some(Arc::new(sink.clone())), fetcher: Some(jwks.clone()), identity_http, engine: Some(engine) }).expect("start");
+    let server = crate::start(resolved, backend, Options { sink: Some(Arc::new(sink.clone())), fetcher: Some(jwks.clone()), identity_http, engine: Some(engine), insights_root: None }).expect("start");
     Rig { server, cert, issuer, jwks, sink, dir, iface, engine_name, _serial: serial }
 }
 

@@ -75,7 +75,7 @@ fn fixture(name: &str) -> DataSource {
 /// the customer master's balance as a column, so a visual over customers alone has a measure.
 fn sources(dir: &Path) -> (DataSource, DataSource, DataSource) {
     let mut custmast = fixture("CUSTMAST");
-    custmast.table.columns.push(Column { name: "balance".into(), from: Some("CM-BALANCE".into()), kind: ColumnType::Decimal, length: None, index: None, hidden: false });
+    custmast.table.columns.push(Column { name: "balance".into(), from: Some("CM-BALANCE".into()), kind: ColumnType::Decimal, length: None, index: None, hidden: false, sensitivity: None });
     let mut tickets = fixture("TICKETS");
     tickets.path = Some(dir.join("tickets.csv").to_string_lossy().into_owned());
     let mut targets = fixture("TARGETS");

@@ -62,6 +62,9 @@ pub struct BackendHooks {
     /// Whether `COBOL::"INSIGHT-SQL-PARSE"` serves an insight's draft: a development run's Backend only. A release
     /// Backend serves published versions only (spec 117 §8.3, T58).
     pub drafts: bool,
+    /// Whether this call may ask a materialized flow's refresh: the server's own scheduler's, and the operator's
+    /// `insight refresh` (spec 118 T19). A development run allows any caller's.
+    pub refreshes: bool,
 }
 
 /// What `COBOL::"AUTH-OP"` reaches: one identity operation, its `AUTH-REQUEST`
@@ -721,7 +724,8 @@ impl Interpreter {
         let claim = move |name: &str| claims.get(name).cloned().unwrap_or_default();
         // Without hooks there is no server to say it is a development run: published versions only.
         let drafts = if self.remote.hooks.as_ref().is_some_and(|h| h.drafts) { cobolt_insight::service::Drafts::Served } else { cobolt_insight::service::Drafts::Refused };
-        let (a, run) = cobolt_insight::service::answer_run(std::path::Path::new(&root), &record, &claim, &self.remote.roles, &groups, max_rows, drafts);
+        let refreshes = if self.remote.hooks.as_ref().is_some_and(|h| h.refreshes) { cobolt_insight::service::Refreshes::Allowed } else { cobolt_insight::service::Refreshes::Refused };
+        let (a, run) = cobolt_insight::service::answer_run_with(std::path::Path::new(&root), &record, &claim, &self.remote.roles, &groups, max_rows, drafts, refreshes);
         self.remote.insight = run;
         // A refusal is audited by the runtime, so no service, generated or written by hand, can leave it out.
         if let (Some(note), Some(report)) = (a.refused, self.remote.hooks.as_ref().and_then(|h| h.refused.as_ref())) {

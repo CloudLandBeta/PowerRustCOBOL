@@ -432,3 +432,33 @@ fn the_output_names_who_may_see_a_personal_field_and_why_a_special_one() {
     doc = setting(&doc, "out", "out-purpose", "", json!({"at": at}));
     assert!(node(&doc, "out")["fields"][at].get("readers").is_none() && node(&doc, "out")["fields"][at].get("purpose").is_none());
 }
+
+/// Spec 118 T19 (R14): the Output says when the flow's rows are computed. Live is the default and writes nothing;
+/// Materialized asks for the minutes between refreshes (60 to begin with, empty for on command only), and the engine
+/// checks them; Live again takes the setting away.
+#[test]
+fn the_output_sets_when_the_flow_is_refreshed() {
+    let mut doc: Value = serde_json::from_str(include_str!("../../../cobolt-insight/tests/fixtures/sales.cflow")).unwrap();
+    let draw = |doc: &Value| flows::stage(&json!({"lang": "en", "flows": {"flows": []}, "flow": opened(doc), "selected": "out", "edge": ""}));
+    let all_problems = |doc: &Value| -> Vec<String> { opened(doc)["analysis"]["problems"].as_array().unwrap().iter().map(|p| p["text"].as_str().unwrap().to_string()).collect() };
+    let html = draw(&doc);
+    assert!(html.contains("data-fset=\"out-refresh\"") && html.contains("Computed from the sources on every query.") && !html.contains("data-fset=\"out-every\""), "{html}");
+    assert_eq!(setting(&doc, "out", "out-refresh", "live", json!({})), doc, "live is the default: nothing written");
+
+    doc = setting(&doc, "out", "out-refresh", "materialized", json!({}));
+    assert_eq!(doc["refresh"], json!({"mode": "materialized", "every_minutes": 60}));
+    let html = draw(&doc);
+    assert!(html.contains("data-fset=\"out-every\"") && html.contains("value=\"60\"") && html.contains("insight refresh"), "{html}");
+    assert!(all_problems(&doc).is_empty(), "{:?}", all_problems(&doc));
+
+    doc = setting(&doc, "out", "out-every", "2", json!({}));
+    assert!(all_problems(&doc).iter().any(|p| p.contains("every 5 minutes at the most often")), "{:?}", all_problems(&doc));
+    doc = setting(&doc, "out", "out-every", "", json!({}));
+    assert_eq!(doc["refresh"], json!({"mode": "materialized"}), "on command only");
+    assert!(all_problems(&doc).is_empty());
+    let arg = json!({"lang": "en", "flow": opened(&doc), "id": "out", "what": "out-every", "value": "often"});
+    assert!(flows::set_step(&arg).unwrap_err().contains("not a number of minutes"));
+
+    doc = setting(&doc, "out", "out-refresh", "live", json!({}));
+    assert!(doc.get("refresh").is_none(), "{doc}");
+}

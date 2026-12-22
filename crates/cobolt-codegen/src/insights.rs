@@ -366,6 +366,15 @@ pub fn project_files(project: &ProjectInsights) -> Result<Vec<(String, String)>,
         programs.push((data_program_file(&ds.name), program));
         sources.push(ds.name);
     }
+    // Spec 118 T19: each materialized flow's extract, read by a CSV data program of its own, `DS-X-<FLOW>`.
+    for ds in cobolt_insight::service::materialized_sources(&project.project_dir) {
+        if sources.contains(&ds.name) {
+            return Err(format!("the data source {} has the name of the materialized flow {}'s extract: rename the data source", ds.name, ds.table.name));
+        }
+        let program = extract_data_program(&ds).map_err(|e| format!("the materialized flow {}: {e}", ds.table.name))?;
+        programs.push((data_program_file(&ds.name), program));
+        sources.push(ds.name);
+    }
     let mut out = files(&ServiceSettings { root: ".".into(), sources, max_rows: project.max_rows })?;
     out.extend(programs);
     Ok(out)
@@ -1193,6 +1202,31 @@ const CSV_MAX_CELLS: u32 = 256;
 ///
 /// Refused: a source that is not CSV, a path that cannot be written into the program, a delimiter that is not one
 /// printable ASCII character other than a quote, and `from` on a source without a header.
+/// `DS-X-<FLOW>`, the data program of a materialized flow's extract (spec 118 T19): [`csv_data_program`], and one
+/// difference. The extract writes NULL as an empty value and an empty text as `""` (`cobolt_insight::extract`), so
+/// here an empty value is NULL in every column unless it was quoted. A CSV source's program reads an empty value in a
+/// text column as an empty text, as a spreadsheet writes it.
+pub fn extract_data_program(ds: &cobolt_insight::model::DataSource) -> Result<String, String> {
+    let mut text = csv_data_program(ds)?;
+    // Each value remembers whether it was quoted: set when NEW-CELL starts it, marked when a quote opens.
+    let edits = [
+        ("               10 WS-CELL-LEN PIC 9(9).\n", "               10 WS-CELL-LEN PIC 9(9).\n               10 WS-CELL-QUOTED PIC X(1).\n"),
+        ("               MOVE 0 TO WS-CELL-LEN (WS-CELL-COUNT)\n", "               MOVE 0 TO WS-CELL-LEN (WS-CELL-COUNT)\n               MOVE \"N\" TO WS-CELL-QUOTED (WS-CELL-COUNT)\n"),
+        ("                   WHEN WS-CH = X\"22\"\n                       MOVE \"Y\" TO WS-IN-QUOTES\n", "                   WHEN WS-CH = X\"22\"\n                       MOVE \"Y\" TO WS-IN-QUOTES\n                       MOVE \"Y\" TO WS-CELL-QUOTED (WS-CELL-COUNT)\n"),
+        (
+            "               IF WS-C > WS-CELL-COUNT OR (WS-VALUE-LEN = 0 AND WS-FIELD-TEXT (WS-F) = \"N\")\n",
+            "      *> The extract's NULL: an empty value not quoted, in a text column too.\n               IF WS-C > WS-CELL-COUNT OR (WS-VALUE-LEN = 0 AND (WS-FIELD-TEXT (WS-F) = \"N\" OR WS-CELL-QUOTED (WS-C) = \"N\"))\n",
+        ),
+    ];
+    for (from, to) in edits {
+        if text.matches(from).count() != 1 {
+            return Err(format!("the extract's data program could not be written from the CSV one (at “{}”)", from.trim()));
+        }
+        text = text.replacen(from, to, 1);
+    }
+    Ok(text.replacen(&format!("the data program of the CSV data source {}", ds.name), &format!("the data program of the extract of the materialized flow {}", ds.table.name), 1))
+}
+
 pub fn csv_data_program(ds: &cobolt_insight::model::DataSource) -> Result<String, String> {
     use cobolt_insight::model::SourceKind;
     if ds.kind != SourceKind::Csv {

@@ -151,8 +151,11 @@ fn the_flow_and_its_graph_are_checked() {
     assert!(looped.iter().all(|p| p.contains("in a loop")));
     let named = analyze_with(&Flow { name: "ledger".into(), ..flow(&format!("[{LEDGER}, {}]", output("l", MONTH))) }, &[]);
     assert!(named.problems[0].message.contains("already the table of a data source"), "{:?}", named.problems);
-    let materialized = analyze_with(&Flow { refresh: Refresh { mode: RefreshMode::Materialized, every_minutes: Some(60) }, ..flow(&format!("[{LEDGER}, {}]", output("l", MONTH))) }, &[]);
-    assert!(materialized.problems[0].message.contains("not available yet"));
+    let materialized = |every: Option<u32>| analyze_with(&Flow { refresh: Refresh { mode: RefreshMode::Materialized, every_minutes: every }, ..flow(&format!("[{LEDGER}, {}]", output("l", MONTH))) }, &[]);
+    assert!(materialized(Some(60)).is_ok() && materialized(None).is_ok(), "T19: hourly, or on command only");
+    assert!(materialized(Some(1)).problems[0].message.contains("every 5 minutes at the most often"));
+    let long = analyze_with(&Flow { name: "a_very_long_materialized_flow".into(), refresh: Refresh { mode: RefreshMode::Materialized, every_minutes: None }, ..flow(&format!("[{LEDGER}, {}]", output("l", MONTH))) }, &[]);
+    assert!(long.problems[0].message.contains("27 characters at most"), "{:?}", long.problems);
 }
 
 #[test]

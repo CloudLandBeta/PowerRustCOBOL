@@ -1275,7 +1275,8 @@ pub fn linker_for(engine: &Engine, abi: u32, imports: &[(String, String)]) -> Re
                                 let claim = |name: &str| verbs.claim(name);
                                 let roles = verbs.roles();
                                 let drafts = if verbs.drafts() { cobolt_insight::service::Drafts::Served } else { cobolt_insight::service::Drafts::Refused };
-                                cobolt_insight::service::answer_run(std::path::Path::new(root.trim()), &record, &claim, &roles, groups.trim(), max_rows.max(0) as u64, drafts)
+                                let refreshes = if verbs.refreshes() { cobolt_insight::service::Refreshes::Allowed } else { cobolt_insight::service::Refreshes::Refused };
+                                cobolt_insight::service::answer_run_with(std::path::Path::new(root.trim()), &record, &claim, &roles, groups.trim(), max_rows.max(0) as u64, drafts, refreshes)
                             };
                             // A63: the run the rest of the call drives, as the interpreter starts it.
                             caller.data_mut().verbs.insight = run;

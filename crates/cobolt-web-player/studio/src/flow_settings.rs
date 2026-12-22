@@ -382,6 +382,17 @@ pub fn settings(lang: &str, opened: &Value, id: &str) -> String {
             if free.len() > 1 {
                 s.push_str(&select("out-add", None, None, t.add_field, &free, ""));
             }
+            // Spec 118 T19 (R14): when the flow's rows are computed, said for the whole flow at its Output.
+            let refresh = &opened["flow"]["refresh"];
+            let materialized = refresh["mode"].as_str() == Some("materialized");
+            let modes = vec![("live".to_string(), t.refresh_live.to_string()), ("materialized".to_string(), t.refresh_materialized.to_string())];
+            s.push_str(&format!("<h5>{}</h5>", esc(t.refresh)));
+            s.push_str(&format!("<label class=\"frow\"><span>{}</span>{}</label>", esc(t.refresh), select("out-refresh", None, None, t.refresh, &modes, if materialized { "materialized" } else { "live" })));
+            if materialized {
+                let every = refresh["every_minutes"].as_u64().map(|m| m.to_string()).unwrap_or_default();
+                s.push_str(&format!("<label class=\"frow\"><span>{}</span>{}</label>", esc(t.refresh_every), text_input("out-every", None, None, t.refresh_every, &every, t.refresh_every_hint)));
+            }
+            s.push_str(&format!("<p class=\"fnote\">{}</p>", esc(if materialized { t.refresh_hint_materialized } else { t.refresh_hint_live })));
         }
         "enrich" => {
             let providers: Vec<(String, String)> = opened["providers"].as_array().map(|a| a.iter().filter_map(|p| Some((p["name"].as_str()?.to_string(), p["name"].as_str()?.to_string()))).collect()).unwrap_or_default();
@@ -570,6 +581,32 @@ pub fn set(arg: &Value) -> Result<Value, String> {
     };
     if owner != kind {
         return Err(format!("{what} is a setting of a {owner} step, and {id} is a {kind} step"));
+    }
+    // Spec 118 T19: the flow's refresh, set at its Output, is the flow's own: a patch of `/refresh`, not of the step.
+    if what == "out-refresh" || what == "out-every" {
+        let had = flow.get("refresh").filter(|r| !r.is_null());
+        let wanted = match what {
+            "out-refresh" => {
+                one_of(value, &["live", "materialized"], "refresh")?;
+                (value == "materialized").then(|| json!({"mode": "materialized", "every_minutes": had.and_then(|r| r["every_minutes"].as_u64()).unwrap_or(60)}))
+            }
+            _ => {
+                let v = value.trim();
+                if v.is_empty() {
+                    Some(json!({"mode": "materialized"}))
+                } else {
+                    let m: u32 = v.parse().map_err(|_| format!("“{v}” is not a number of minutes"))?;
+                    Some(json!({"mode": "materialized", "every_minutes": m}))
+                }
+            }
+        };
+        let patch = match (had, wanted) {
+            (None, None) => vec![],
+            (Some(_), None) => vec![json!({"op": "remove", "path": "/refresh"})],
+            (Some(h), Some(w)) if *h == w => vec![],
+            (_, Some(w)) => vec![json!({"op": "add", "path": "/refresh", "value": w})],
+        };
+        return Ok(json!({"patch": patch, "id": id}));
     }
     let mut n = before.clone();
     let cols0: Vec<Value> = input_columns(opened, before, 0).to_vec();

@@ -92,16 +92,19 @@ pub struct Options {
     /// What runs the exported programs (spec 114). `None` is the interpreter, in a build that has it;
     /// a build without the `interpreter` feature must pass one.
     pub engine: Option<Arc<dyn Engine>>,
+    /// The folder that holds `insights/` and `data/`, as INSIGHT-SERVICE's `.` resolves: where the materialized flows
+    /// are refreshed on their schedule (spec 118 T19, [`crate::refresh`]). `None`: nothing is refreshed on schedule.
+    pub insights_root: Option<std::path::PathBuf>,
 }
 
 /// The engine a server uses when its [`Options`] name none.
 #[cfg(feature = "interpreter")]
-fn default_engine() -> Result<Arc<dyn Engine>, String> {
+pub(crate) fn default_engine() -> Result<Arc<dyn Engine>, String> {
     Ok(Arc::new(crate::exec::InterpreterEngine))
 }
 
 #[cfg(not(feature = "interpreter"))]
-fn default_engine() -> Result<Arc<dyn Engine>, String> {
+pub(crate) fn default_engine() -> Result<Arc<dyn Engine>, String> {
     Err("this build of the server has no engine to run the exported programs: name one in Options::engine".to_string())
 }
 
@@ -125,6 +128,8 @@ pub(crate) struct Shared {
     pub auth: Option<Arc<crate::identity::routes::AuthRoutes>>,
     /// The key pair of the sealed channel, made when this process started and never stored (WASM-003 R24, D8).
     pub channel_key: cobolt_wire::seal::KeyPair,
+    /// [`Options::insights_root`].
+    pub insights_root: Option<std::path::PathBuf>,
 }
 
 /// A running server.
@@ -263,6 +268,7 @@ pub fn start(cfg: Resolved, backend: Backend, options: Options) -> Result<Server
         files: Arc::new(FileStore::new(&files_cfg)),
         auth,
         channel_key: new_channel_key(),
+        insights_root: options.insights_root.clone(),
     });
 
     let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(SocketAddr, Option<SocketAddr>), String>>();
@@ -346,6 +352,11 @@ async fn run(shared: Arc<Shared>, ready: std::sync::mpsc::Sender<Result<(SocketA
     if let Some(hl) = health {
         let sh = shared.clone();
         tokio::spawn(async move { health_loop(sh, hl).await });
+    }
+    // Spec 118 T19: the materialized flows' schedule, for a Backend that has insights.
+    if let Some(root) = shared.insights_root.clone().filter(|_| shared.backend.program(cobolt_insight::player::SERVICE).is_some()) {
+        let sh = shared.clone();
+        tokio::spawn(async move { crate::refresh::run_loop(sh, root).await });
     }
 
     let mut shutdown = shared.shutdown.clone();
@@ -1493,6 +1504,8 @@ async fn on_call(shared: &Arc<Shared>, conn: &mut Conn, tx: &mpsc::Sender<Messag
             identity: None,
             refused: Some(refusal_log(&shared, Some(call_no), conn_id, &name, subject.clone())),
             drafts: shared.cfg.mode == crate::config::RunMode::Development,
+            // A page's call never asks a refresh in a release run (spec 118 T19).
+            refreshes: false,
         };
         let args2 = arg_texts.clone();
         let mode = if session.is_some() { StateMode::PerConnection } else { StateMode::PerCall };
@@ -1771,6 +1784,8 @@ async fn on_subscribe(shared: &Arc<Shared>, conn: &mut Conn, tx: &mpsc::Sender<M
             identity: None,
             refused: Some(refusal_log(&shared, None, conn_id, &name, subject.clone())),
             drafts: shared.cfg.mode == crate::config::RunMode::Development,
+            // A page's call never asks a refresh in a release run (spec 118 T19).
+            refreshes: false,
         };
         let prog2 = prog.clone();
         let outcome = tokio::task::spawn_blocking(move || engine.execute(&prog2, &arg_texts, opts)).await;

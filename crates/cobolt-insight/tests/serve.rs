@@ -515,3 +515,123 @@ fn serve_a_flow_enriched_from_a_reference_table_from_the_draft_and_the_version()
     let v = answer(&p.0, &record(["003", ID, "1", &page, &donut, SPRING]), &north_east, &[], "", 0, Drafts::Served);
     assert_eq!(v.status, STATUS_RUN, "{}", v.message);
 }
+
+/// What a data program would hand back for `fields`: two ledger rows (C1 in March, C2 in April), the customers C1
+/// (North) and C2 (East), and one ticket of C1 in March. Any other field is a number.
+fn source_rows(source: &str, fields: &[String]) -> Vec<String> {
+    let keys: &[(&str, &str)] = match source {
+        "CUSTMAST" => &[("C1", "North"), ("C2", "East")],
+        "TICKETS" => &[("C1", "Mar")],
+        _ => &[("C1", "Mar"), ("C2", "Apr")],
+    };
+    keys.iter()
+        .map(|(id, other)| {
+            fields
+                .iter()
+                .map(|f| match f.as_str() {
+                    "cust_id" => id.to_string(),
+                    "region" => other.to_string(),
+                    "month" => if source == "CUSTMAST" { "Mar".into() } else { other.to_string() },
+                    "segment" | "channel" => "Retail".into(),
+                    "quarter" => "Q1".into(),
+                    _ => if *id == "C1" { "100".into() } else { "50".into() },
+                })
+                .collect::<Vec<_>>()
+                .join("\t")
+        })
+        .collect()
+}
+
+/// Spec 118 T19 (R14, AC10): a materialized flow is refused until it is refreshed; a page may not ask the refresh,
+/// the Backend may; the refresh runs the flow over its whole sources and writes the extract and its sidecar; a query
+/// then asks the extract's one data program, `DS-X-SALES-PREPARED`, with the caller's row policy pushed to it; and an
+/// extract another definition wrote is refused until the flow is refreshed again.
+#[test]
+fn serve_a_materialized_flow_is_refreshed_into_its_extract_and_answered_from_it() {
+    use cobolt_insight::extract;
+    use cobolt_insight::service::{answer_run, answer_run_with, refresh_jobs, refresh_record, Refreshes};
+    let flow = FLOW.replace("\"label\": \"Sales (prepared)\",", "\"label\": \"Sales (prepared)\",\n  \"refresh\": { \"mode\": \"materialized\", \"every_minutes\": 60 },");
+    assert_ne!(flow, FLOW);
+    let p = project_with_flow_and("materialized", &flow, &[]);
+    let (page, donut, ..) = ids();
+    let north_east = claims(&[("regions", "North, East")]);
+    let ask = |version: &str| answer_run(&p.0, &record(["003", ID, version, &page, &donut, ""]), &north_east, &[], "", 0, Drafts::Refused);
+
+    let (a, _) = ask("1");
+    assert_eq!((a.status, a.refused), (STATUS_REFUSED, Some(refusal::EXTRACT)), "{}", a.message);
+    assert!(a.message.contains("has not been refreshed yet"), "{}", a.message);
+
+    // A page's call may not refresh; the Backend's may.
+    let asked = refresh_record(ID, "1", "sales_prepared");
+    let (a, run) = answer_run(&p.0, &asked, &claims(&[]), &[], "", 0, Drafts::Refused);
+    assert_eq!((a.status, a.refused, run.is_none()), (STATUS_REFUSED, Some(refusal::REFRESH), true), "{}", a.message);
+    let (a, run) = answer_run_with(&p.0, &asked, &claims(&[]), &[], "", 0, Drafts::Refused, Refreshes::Allowed);
+    assert_eq!(a.status, STATUS_RUN, "{}", a.message);
+    let mut run = run.unwrap();
+    let mut asked_sources = Vec::new();
+    while let Some((handle, request)) = run.next_request("scheduler") {
+        let text = String::from_utf8_lossy(&request).to_string();
+        let source = text[3..33].trim().to_string();
+        asked_sources.push(source.clone());
+        let fields = refresh_fields(&p, &source);
+        for row in source_rows(&source, &fields) {
+            run.add_row(handle, &row).unwrap();
+        }
+    }
+    assert_eq!(asked_sources, ["LEDGER-PG", "CUSTMAST", "TICKETS"], "each Source step, whole");
+    let (json, _) = run.answer(64_000).unwrap();
+    let answered: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(answered["columns"], serde_json::json!(["flow", "rows", "refreshed"]));
+    assert_eq!(answered["rows"][0][0], "sales_prepared");
+    assert_eq!(answered["rows"][0][1], 2, "the ledger's two rows, joined");
+    let csv = std::fs::read_to_string(p.0.join(extract::csv_path("sales_prepared"))).unwrap();
+    assert!(csv.starts_with("month,quarter,channel,region,segment,revenue,cost,margin,orders,csat\n"), "{csv}");
+    assert_eq!(csv.lines().count(), 3, "{csv}");
+    assert!(csv.contains("Mar,Q1,Retail,North,Retail,100"), "{csv}");
+    let meta: extract::Meta = serde_json::from_str(&std::fs::read_to_string(p.0.join(extract::meta_path("sales_prepared"))).unwrap()).unwrap();
+    assert_eq!((meta.flow.as_str(), meta.rows), ("sales_prepared", 2));
+
+    // Now the query is one request to the extract's data program, the row policy pushed down to it.
+    let (a, run) = ask("1");
+    assert_eq!(a.status, STATUS_RUN, "{}", a.message);
+    let plan = run.as_ref().unwrap().plan().unwrap().clone();
+    assert_eq!(plan.requests.len(), 1);
+    let r = &plan.requests[0];
+    assert_eq!(r.source, "X-SALES-PREPARED");
+    assert!(r.filters.iter().any(|f| f.field == "region" && f.values == ["North", "East"]), "{:?}", r.filters);
+    let mut run = run.unwrap();
+    let (handle, _) = run.next_request("ana").unwrap();
+    // As DS-X-SALES-PREPARED reads the extract: the fields asked, by the header's names.
+    let header: Vec<&str> = csv.lines().next().unwrap().split(',').collect();
+    for line in csv.lines().skip(1) {
+        let cells: Vec<&str> = line.split(',').collect();
+        let row: Vec<&str> = r.fields.iter().map(|f| cells[header.iter().position(|h| h == f).unwrap()]).collect();
+        run.add_row(handle, &row.join("\t")).unwrap();
+    }
+    assert_eq!(run.next_request("ana"), None);
+    let (json, _) = run.answer(64_000).unwrap();
+    let answered: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(answered["rows"], serde_json::json!([["Retail", 150]]), "{json}");
+
+    // The draft's flow changes: the extract was not written by it, so the draft is refused until it is refreshed.
+    std::fs::write(p.0.join("insights/flows/sales_prepared.cflow"), flow.replace("Sales (prepared)", "Sales, prepared")).unwrap();
+    let (a, _) = answer_run(&p.0, &record(["003", ID, "draft", &page, &donut, ""]), &north_east, &[], "", 0, Drafts::Served);
+    assert_eq!((a.status, a.refused), (STATUS_REFUSED, Some(refusal::EXTRACT)), "{}", a.message);
+    assert!(a.message.contains("written by another definition"), "{}", a.message);
+    // A development run refreshes its drafts first, and the version's definition of the same flow is not asked again.
+    let now = cobolt_insight::state::unix_seconds(&meta.refreshed).unwrap();
+    let jobs = refresh_jobs(&p.0, Drafts::Served, now, true);
+    assert_eq!(jobs.iter().map(|j| (j.insight.as_str(), j.version.as_str(), j.flow.as_str())).collect::<Vec<_>>(), [(ID, "draft", "sales_prepared")]);
+    // A release run serves no draft, and version 1 is not live here (no target file): nothing to refresh.
+    assert!(refresh_jobs(&p.0, Drafts::Refused, now, true).is_empty());
+}
+
+/// The fields a refresh asks `source` for, as the flow's Source step lists them.
+fn refresh_fields(p: &Project, source: &str) -> Vec<String> {
+    use cobolt_insight::flow::{Curated, Flow};
+    use cobolt_insight::model::DataSource;
+    let flow = Flow::from_json(&std::fs::read_to_string(p.0.join("insights/flows/sales_prepared.cflow")).unwrap()).unwrap();
+    let sources: Vec<DataSource> = SOURCES.iter().map(|(_, t)| DataSource::from_toml(t).unwrap()).collect();
+    let c = Curated::new(flow, &sources, &Default::default()).unwrap();
+    c.reads().into_iter().find(|(_, s, _)| *s == source).map(|(_, _, f)| f).unwrap()
+}

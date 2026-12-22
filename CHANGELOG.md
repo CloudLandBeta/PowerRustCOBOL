@@ -1,6 +1,18 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.233 — 2026-12-21
+
+**New: materialized flows (spec 118, T19).** A prep flow can now be computed on a schedule instead of on every query. Select its Output step in Visual Insight Studio's Data mode and choose **Materialized** under **Refresh**, then give the minutes between refreshes (5 to 10080; 60 is proposed). Leave the minutes empty to refresh it on command only.
+- **The extract.** A refresh runs the flow over all of its source rows and writes the result as a CSV in the Backend's data folder, `data/insights/extracts/<flow>.csv`, with a `.json` beside it: which version of the flow wrote it, when, and how many rows. Queries of the flow read the extract through a data program of its own, `DS-X-<FLOW>`, which the Build generates like a CSV source's. A missing value stays missing (NULL) and an empty text stays empty, in every column. The Output's row and column policies and its readers still apply to every reader.
+- **On schedule.** The running Backend, in development and installed, looks every minute for an extract that is missing, older than its minutes, or written by another version of the flow. It refreshes each one and writes a `refresh` line in its log, with the rows written or why none were.
+- **On command.** `rcrun insight refresh <flow>` (or `--all`) refreshes a project's flows now, with its own Backend. An installed Backend does the same with `bin/<exe> insight refresh`. Each refresh prints the rows written and adds a line to `insights-audit.log`.
+- **Until it refreshes,** a query of the flow is refused and says so. After the flow changes, the old extract no longer matches it, so the query is refused until the next refresh.
+- **Who may refresh.** A page's call never refreshes on a release Backend; only the Backend's own schedule and the command can. In a development run, any call may.
+- A materialized flow's name has at most 27 characters, since its data program is named after it.
+
+**Fixed:** a Backend runner test that 2.1.227 left without the column's new `sensitivity` compiles again.
+
 ## 2.1.232 — 2026-12-21
 
 **Fixed: the Studio's address follows the flow the Data mode shows.** Before, picking or creating another flow in Visual Insight Studio's Data mode left the address on the flow it was opened on. A reload or a bookmark then opened that first flow. Now the address names the flow you are on, and drops it when you go back to Design. The address is replaced, not added to the browser's history.

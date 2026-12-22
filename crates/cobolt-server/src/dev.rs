@@ -151,7 +151,10 @@ impl DevServer {
         let cert_pem = cfg.tls.cert_chain.as_ref().and_then(|p| std::fs::read(if p.is_absolute() { p.clone() } else { opts.backend_dir.join(p) }).ok());
         let sink = MemorySink::new();
         let to: Arc<dyn LogSink> = if opts.echo { Arc::new(EchoSink(sink.clone())) } else { Arc::new(sink.clone()) };
-        let handle = crate::serve::start(resolved, backend, Options { sink: Some(to), fetcher: None, identity_http: None, engine }).map_err(|e| vec![e])?;
+        // The project folder, which `rcrun backend run` anchors INSIGHT-SERVICE's `.` to: its materialized flows are
+        // refreshed there on schedule (spec 118 T19).
+        let insights_root = opts.backend_dir.parent().map(std::path::Path::to_path_buf);
+        let handle = crate::serve::start(resolved, backend, Options { sink: Some(to), fetcher: None, identity_http: None, engine, insights_root }).map_err(|e| vec![e])?;
         let url = format!("{}://{}/ws", if tls { "wss" } else { "ws" }, handle.addr);
         Ok(DevServer { handle, sink, secret, url, contract, calls_per_connection, cert_pem })
     }

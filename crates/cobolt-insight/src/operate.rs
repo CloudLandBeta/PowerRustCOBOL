@@ -281,6 +281,30 @@ pub fn apply(root: &Path, id: &str, change: Change, actor: &str, reason: &str) -
     Ok(Done { message, changed: true })
 }
 
+/// The audit line of a materialized flow refreshed on the operator's command (spec 118 T19): who, why, the flow and the
+/// definition that ran, and the rows written or why none were.
+pub fn audit_refresh(root: &Path, actor: &str, reason: &str, insight: &str, version: &str, flow: &str, outcome: &Result<u64, String>) -> Result<(), String> {
+    let record = serde_json::json!({
+        "kind": "audit",
+        "time": crate::state::now_utc(),
+        "action": "refresh",
+        "actor": actor,
+        "reason": reason.trim(),
+        "insight": insight,
+        "version": version,
+        "flow": flow,
+        "rows": outcome.as_ref().ok(),
+        "error": outcome.as_ref().err(),
+    });
+    let path = root.join(AUDIT_FILE);
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .and_then(|mut f| f.write_all(format!("{record}\n").as_bytes()))
+        .map_err(|e| format!("The audit line could not be written to {}: {e}.", path.display()))
+}
+
 /// Who runs the command, as the audit line names them: the user who called `sudo`, else the session's user.
 pub fn actor_from_env() -> String {
     ["SUDO_USER", "USER", "USERNAME"].iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.trim().is_empty())).unwrap_or_else(|| "unknown".into())
@@ -292,7 +316,7 @@ pub fn usage(program: &str, folder_required: bool) -> String {
     // Why, in the audit line.
     let r = " [--reason TEXT]";
     format!(
-        "usage: {program} insight list{f}\n       {program} insight versions <id>{f}\n       {program} insight activate <id> --version N{r}{f}\n       {program} insight archive <id>{r}{f}\n       {program} insight reactivate <id> --version N{r}{f}\n       {program} insight prune <id> --keep N{r}{f}\n"
+        "usage: {program} insight list{f}\n       {program} insight versions <id>{f}\n       {program} insight activate <id> --version N{r}{f}\n       {program} insight archive <id>{r}{f}\n       {program} insight reactivate <id> --version N{r}{f}\n       {program} insight prune <id> --keep N{r}{f}\n       {program} insight refresh <flow>|--all{r}{f}\n"
     )
 }
 

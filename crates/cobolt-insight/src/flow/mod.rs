@@ -404,6 +404,11 @@ pub struct Curated {
 }
 
 impl Curated {
+    /// Whether its queries read its extract rather than run it (R14, [`crate::extract`]).
+    pub fn materialized(&self) -> bool {
+        self.flow.refresh.mode == RefreshMode::Materialized
+    }
+
     /// The curated fields the personal-data gate hides from a reader in `groups` (R26): each *personal* or *special*
     /// field whose readers name none of them; every one of them when the field names no reader. A special field
     /// also needs its purpose, which the flow's check already asks for.

@@ -635,7 +635,15 @@ impl Flow {
             ck.at("name", format!("{} is already the table of a data source: give the flow another name.", self.name));
         }
         if self.refresh.mode == RefreshMode::Materialized {
-            ck.at("refresh.mode", "A materialized flow is not available yet in this version: use live.");
+            // R14 (T19): refreshed on a schedule and on command into an extract that `DS-X-<FLOW>` reads.
+            if self.name.len() > crate::extract::MAX_NAME {
+                ck.at("name", format!("A materialized flow's name is {} characters at most: its extract's data program is named after it.", crate::extract::MAX_NAME));
+            }
+            if let Some(m) = self.refresh.every_minutes {
+                if !(5..=10_080).contains(&m) {
+                    ck.at("refresh.every_minutes", "Refresh every 5 minutes at the most often, and once a week (10080) at the least; leave it out to refresh only on command.");
+                }
+            }
         } else if self.refresh.every_minutes.is_some() {
             ck.at("refresh.every_minutes", "A live flow is computed on every query and has no schedule: remove every_minutes.");
         }

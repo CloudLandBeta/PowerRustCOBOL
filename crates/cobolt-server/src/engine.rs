@@ -78,6 +78,10 @@ pub struct ExecOptions {
     /// Whether `COBOL::"INSIGHT-SQL-PARSE"` serves an insight's draft: only in a development run (`RunMode::Development`).
     /// A release run serves published versions only (spec 117 §8.3, T58). `false` unless the server says otherwise.
     pub drafts: bool,
+    /// Whether this call may ask `COBOL::"INSIGHT-SQL-PARSE"` for a materialized flow's refresh (spec 118 T19): set by
+    /// the server's own scheduler and by the operator's `insight refresh`, never for a WebSocket call. A development
+    /// run allows any caller's.
+    pub refreshes: bool,
 }
 
 /// Where an engine reports a refusal: `(code, note, about)`. The note is a `&'static str`, so nothing the caller
@@ -103,6 +107,7 @@ impl ExecOptions {
             identity: None,
             refused: None,
             drafts: false,
+            refreshes: false,
         }
     }
 }

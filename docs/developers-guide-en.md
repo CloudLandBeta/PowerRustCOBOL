@@ -21555,6 +21555,32 @@ groups. A *special* field also needs a **Purpose**, which says why those readers
 Until you write one, the flow reports a problem. In the `.cflow`, these are the field's
 `readers` and `purpose`.
 
+**Live or materialized.** A flow is *live* by default: every query computes it from its sources.
+To compute a flow on a schedule instead, select its Output step and choose **Materialized** under
+**Refresh**. Then give the minutes between refreshes, from 5 to 10080 (a week); 60 is proposed.
+Leave the minutes empty to refresh the flow on command only. In the `.cflow`, this is
+`"refresh": { "mode": "materialized", "every_minutes": 60 }`.
+
+- **The extract.** A refresh runs the flow over all of its source rows and writes the result as a
+  CSV *extract* in the Backend's data folder: `data/insights/extracts/<flow>.csv`, beside a
+  `.json` file with when it was refreshed and how many rows it holds. A query of the flow reads
+  the extract through a data program of its own, `DS-X-<FLOW>`, which the Build generates like a
+  CSV source's. The Output's row policies, column policies and readers still apply to each reader.
+- **When it refreshes.** The running Backend looks every minute for an extract that is due, and
+  refreshes it. An extract is due when it is missing, older than its minutes, or was written by
+  another version of the flow. Each refresh is a `refresh` line in the Backend's log, with the
+  rows written, or why none were.
+- **On command.** `rcrun insight refresh <flow>` refreshes a project's flow now, with its own
+  Backend. Use `--all` for every materialized flow. An installed Backend does the same; see
+  *Operating the insights of an installed application*.
+- **Until it refreshes,** a query of the flow is refused: *The flow … has not been refreshed
+  yet*. After you change the flow, the old extract no longer matches it, so the query is
+  refused until the next refresh.
+- A page never asks for a refresh. Only the Backend's own schedule and the command can, or any
+  call in a development run.
+- A materialized flow's name has at most 27 characters, because its data program is named after
+  it.
+
 Reading a source never writes to it: an indexed file is opened INPUT, and a SQLite file that does
 not exist is not created. You never type a password in the wizard.
 
@@ -22119,6 +22145,7 @@ sudo /opt/myapp/bin/myapp-backend insight activate sales --version 2
 sudo /opt/myapp/bin/myapp-backend insight archive sales
 sudo /opt/myapp/bin/myapp-backend insight reactivate sales --version 3
 sudo /opt/myapp/bin/myapp-backend insight prune sales --keep 3
+sudo /opt/myapp/bin/myapp-backend insight refresh sales_monthly
 ```
 
 - **activate** points the insight at another version the package carried. This is also how you
@@ -22128,6 +22155,10 @@ sudo /opt/myapp/bin/myapp-backend insight prune sales --keep 3
 - **reactivate** brings an archived insight back with the version you name.
 - **prune** removes the versions that are not among the newest ones you keep, the live one, and
   the one before it.
+- **refresh** refreshes a materialized flow now, whatever its schedule, using the Backend's own
+  data programs and connections. Use `--all` for every materialized flow the live versions read.
+  It prints the rows written. If it finds no such flow, it says which flows cannot be read and
+  why.
 
 Each change takes effect at the next request, with no restart and no nginx reload. Each one is
 recorded as a line in `insights-audit.log` in the installation folder, naming the user who ran

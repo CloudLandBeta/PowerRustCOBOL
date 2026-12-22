@@ -37,6 +37,11 @@ pub trait CallHost: Send {
     /// Whether `COBOL::"INSIGHT-SQL-PARSE"` serves an insight's draft: a development run's Backend only (the
     /// interpreter's `BackendHooks::drafts`; spec 117 §8.3, T58). A release Backend serves published versions only.
     fn drafts(&self) -> bool;
+    /// Whether this call may ask a materialized flow's refresh (the interpreter's `BackendHooks::refreshes`; spec 118
+    /// T19): the server's own scheduler's and the operator's `insight refresh`, never a page's.
+    fn refreshes(&self) -> bool {
+        false
+    }
     /// The caller has asked to cancel.
     fn cancel_requested(&self) -> bool;
     /// `WS-FILE-PATH`: where the file named `id` is on disk.
@@ -175,6 +180,11 @@ impl Verbs {
     /// Whether the draft is served: only when the host says this is a development run.
     pub(crate) fn drafts(&self) -> bool {
         self.host.as_ref().is_some_and(|h| h.drafts())
+    }
+
+    /// Whether a refresh may be asked: only when the host says this is its own call.
+    pub(crate) fn refreshes(&self) -> bool {
+        self.host.as_ref().is_some_and(|h| h.refreshes())
     }
 
     /// `WS-FILE-PATH`: the path and the status word.

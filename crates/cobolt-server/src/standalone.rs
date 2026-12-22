@@ -10,7 +10,7 @@
 //! <backend> [--config backend.toml] [--env-file FILE] [--log-file FILE]
 //!           [--service [--service-name NAME]]   (Windows only)
 //!           [--check] [--describe] [--version]
-//! <backend> insight list|versions|activate|archive|reactivate|prune …   (spec 117 §11.4)
+//! <backend> insight list|versions|activate|archive|reactivate|prune|refresh …   (spec 117 §11.4, spec 118 T19)
 //! ```
 //!
 //! `--check` validates the configuration and prints what it would do;
@@ -36,7 +36,7 @@ use crate::log::{LogSink, StdoutSink};
 use crate::logfile::{LogWriter, RotatingLog};
 use crate::serve::Options;
 
-const USAGE: &str = "usage: backend [--config backend.toml] [--env-file FILE] [--log-file FILE] [--service [--service-name NAME]] [--check] [--describe] [--version]\n       backend insight list|versions|activate|archive|reactivate|prune … (backend insight --help)";
+const USAGE: &str = "usage: backend [--config backend.toml] [--env-file FILE] [--log-file FILE] [--service [--service-name NAME]] [--check] [--describe] [--version]\n       backend insight list|versions|activate|archive|reactivate|prune|refresh … (backend insight --help)";
 
 /// The arguments of a run.
 #[derive(Debug, Default, Clone)]
@@ -108,12 +108,26 @@ fn parse(args: &[String]) -> Parsed {
 
 /// `<backend> insight …`: [`cobolt_insight::operate::cli`] on the installation folder, the one that holds `bin/` with
 /// this executable in it (as an install script lays it out), unless `--folder` names another.
-fn insight_command(args: &[String]) -> i32 {
+fn insight_command(args: &[String], load: &Loader<'_>) -> i32 {
     let exe = std::env::current_exe().ok();
     let program = exe.as_deref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "backend".into());
     let installed = exe.as_deref().and_then(|p| p.parent()).filter(|bin| bin.file_name().is_some_and(|n| n == "bin")).and_then(|bin| bin.parent()).map(PathBuf::from);
     let root = installed.or_else(|| std::env::current_dir().ok());
     let actor = cobolt_insight::operate::actor_from_env();
+    if args.first().map(String::as_str) == Some("refresh") {
+        // Spec 118 T19: the materialized flows refreshed now, by this Backend's own programs, in its folder: there
+        // INSIGHT-SERVICE's `.` and its data programs' files resolve, as they do for the running service.
+        let open = |folder: &std::path::Path| -> Result<crate::refresh::Opened, String> {
+            std::env::set_current_dir(folder).map_err(|e| format!("{} cannot be entered: {e}", folder.display()))?;
+            let Loaded { backend, engine, .. } = load().map_err(|e| e.join("\n"))?;
+            let engine = match engine {
+                Some(e) => e,
+                None => crate::serve::default_engine()?,
+            };
+            Ok(crate::refresh::Opened { backend, engine, drafts: false })
+        };
+        return crate::refresh::command(&program, root.as_deref(), &args[1..], &actor, &open, &mut std::io::stdout().lock(), &mut std::io::stderr().lock());
+    }
     cobolt_insight::operate::cli(&program, root.as_deref(), args, &actor, &mut std::io::stdout().lock(), &mut std::io::stderr().lock())
 }
 
@@ -170,7 +184,7 @@ pub fn main_with(load: &Loader<'_>, args: Vec<String>) -> i32 {
     // Spec 117 T64 (plan §10.2 C5, P12): the operator's commands on the installation this Backend runs from. The
     // server has no `rcrun`, so the Backend answers them; nothing is loaded and nothing listens.
     if args.first().map(String::as_str) == Some("insight") {
-        return insight_command(&args[1..]);
+        return insight_command(&args[1..], load);
     }
     let a = match parse(&args) {
         Parsed::Run(a) => a,
@@ -278,7 +292,10 @@ pub(crate) fn run(a: &Args, load: &Loader<'_>, out: &Out, sink: Arc<dyn LogSink>
         println!("configuration ok: contract {} on {} ({} exported program(s))", backend.interface.contract, resolved.listen, backend.interface.programs.len());
         return 0;
     }
-    let handle = match crate::serve::start(resolved, backend, Options { sink: Some(sink), fetcher: None, identity_http: None, engine }) {
+    // INSIGHT-SERVICE's `.` is the working directory an installation starts the Backend in (its folder), where its
+    // materialized flows are refreshed on schedule (spec 118 T19).
+    let insights_root = std::env::current_dir().ok();
+    let handle = match crate::serve::start(resolved, backend, Options { sink: Some(sink), fetcher: None, identity_http: None, engine, insights_root }) {
         Ok(h) => h,
         Err(e) => {
             out.line(&format!("error: {e}"));

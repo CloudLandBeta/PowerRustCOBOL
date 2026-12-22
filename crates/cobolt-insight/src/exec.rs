@@ -277,8 +277,10 @@ pub const MAX_BATCH_ROWS: usize = 1_000_000;
 /// The interpreter and the WebAssembly runner both keep one, so both answer the same.
 #[derive(Clone, Debug)]
 pub struct Run {
-    /// `None` for a run whose answer is already known ([`Run::answered`]).
+    /// `None` for a run whose answer is already known ([`Run::answered`]), or a refresh.
     plan: Option<Plan>,
+    /// A materialized flow's refresh ([`Run::refresh`]).
+    refresh: Option<Box<Refreshing>>,
     /// The answer of a run that asks no data program.
     answered: Option<String>,
     next: usize,
@@ -287,27 +289,61 @@ pub struct Run {
     failed: Option<String>,
 }
 
+/// A materialized flow's refresh (spec 118 R14, T19): every Source step its Output reads, asked for its columns with
+/// no filter, then the flow run and its rows written as the extract under `root`.
+#[derive(Clone, Debug)]
+pub struct Refreshing {
+    curated: Curated,
+    requests: Vec<SourceRequest>,
+    root: std::path::PathBuf,
+    now: String,
+    today: EvalContext,
+}
+
 impl Run {
     pub fn new(plan: Plan) -> Run {
         let n = plan.requests.len();
-        Run { plan: Some(plan), answered: None, next: 0, batches: vec![Vec::new(); n], failed: None }
+        Run { plan: Some(plan), refresh: None, answered: None, next: 0, batches: vec![Vec::new(); n], failed: None }
     }
 
     /// A run that asks no data program and answers `json` (a manifest request, P13).
     pub fn answered(json: String) -> Run {
-        Run { plan: None, answered: Some(json), next: 0, batches: Vec::new(), failed: None }
+        Run { plan: None, refresh: None, answered: Some(json), next: 0, batches: Vec::new(), failed: None }
+    }
+
+    /// The refresh of `curated` (materialized), over `sources` (the data sources it was checked against): its
+    /// answer writes the extract under `root` (the Backend's folder), stamped `now` (`YYYY-MM-DDTHH:MM:SSZ`).
+    pub fn refresh(curated: &Curated, sources: &[crate::model::DataSource], root: &std::path::Path, now: &str, today: EvalContext) -> Result<Run, Refused> {
+        let mut requests = Vec::new();
+        for (step, source, fields) in curated.reads() {
+            let ds = sources.iter().find(|d| d.name == source).ok_or_else(|| Refused { message: format!("The flow {} reads {source}, which is not a data source of this project.", curated.table.name) })?;
+            requests.push(SourceRequest { source: source.to_string(), table: ds.table.name.clone(), alias: format!("{}.{step}", curated.table.name), fields, filters: Vec::new(), limit: None });
+        }
+        check_requests(&requests)?;
+        let n = requests.len();
+        let job = Refreshing { curated: curated.clone(), requests, root: root.to_path_buf(), now: now.to_string(), today };
+        Ok(Run { plan: None, refresh: Some(Box::new(job)), answered: None, next: 0, batches: vec![Vec::new(); n], failed: None })
     }
 
     pub fn plan(&self) -> Option<&Plan> {
         self.plan.as_ref()
     }
 
+    /// The data programs this run asks, in order.
+    fn requests(&self) -> &[SourceRequest] {
+        match (&self.plan, &self.refresh) {
+            (Some(p), _) => &p.requests,
+            (None, Some(r)) => &r.requests,
+            (None, None) => &[],
+        }
+    }
+
     /// `COBOL::"INSIGHT-NEXT-REQUEST"`: the next data program's `INSIGHT-REQUEST` and the handle
     /// its rows go to (1 for the first source), or `None` when every source has been asked.
     pub fn next_request(&mut self, user: &str) -> Option<(usize, Vec<u8>)> {
-        let r = self.plan.as_ref()?.requests.get(self.next)?;
+        let r = self.requests().get(self.next)?.to_record(user);
         self.next += 1;
-        Some((self.next, r.to_record(user)))
+        Some((self.next, r))
     }
 
     /// `COBOL::"INSIGHT-ROW"`: one row for the batch `handle`, its values separated by a tab
@@ -326,7 +362,7 @@ impl Run {
             return Err(format!("{handle} is not a batch of this call; use the handle INSIGHT-NEXT-REQUEST gave."));
         };
         if batch.len() >= MAX_BATCH_ROWS {
-            let source = self.plan.as_ref().map_or("", |p| p.requests[handle - 1].source.as_str());
+            let source = self.requests()[handle - 1].source.as_str();
             return Err(format!("DS-{source} handed back more than {MAX_BATCH_ROWS} rows. Filter the query so it reads fewer."));
         }
         batch.push(row.trim_end_matches(' ').split(SEPARATOR).map(decode_value).collect());
@@ -339,6 +375,9 @@ impl Run {
         if let Some(e) = &self.failed {
             return Err(e.clone());
         }
+        if let Some(job) = &self.refresh {
+            return self.refreshed(job, cap);
+        }
         let Some(plan) = &self.plan else {
             let json = self.answered.clone().unwrap_or_default();
             return if json.len() <= cap { Ok((json, false)) } else { Err(format!("The answer is longer than its {cap} bytes.")) };
@@ -348,6 +387,30 @@ impl Run {
             return Err(format!("DS-{source} was not asked yet; call INSIGHT-NEXT-REQUEST until its handle is 0."));
         }
         let table = plan.combine(&self.batches)?;
+        table.to_json_within(cap).ok_or_else(|| format!("The answer's columns alone are longer than its {cap} bytes."))
+    }
+
+    /// A refresh's answer: the flow run over every batch, its rows written as the extract, and one row saying so.
+    fn refreshed(&self, job: &Refreshing, cap: usize) -> Result<(String, bool), String> {
+        if let Some(r) = job.requests.get(self.next) {
+            return Err(format!("DS-{} was not asked yet; call INSIGHT-NEXT-REQUEST until its handle is 0.", r.source));
+        }
+        let mut k = 0;
+        let mut read = |source: &str, columns: &[String]| -> Result<Rows, String> {
+            let at = k;
+            k += 1;
+            match job.requests.get(at) {
+                Some(r) if r.source == source && r.fields == columns => Ok(self.batches[at].clone()),
+                _ => Err(format!("{source} was not asked for {}.", columns.join(", "))),
+            }
+        };
+        let c = &job.curated;
+        let providers = c.providers.refs();
+        let cx = FlowContext { sources: &[], providers: &providers };
+        let rows = flow::run(&c.flow, &c.analysis, &cx, None, &mut read, &job.today).map_err(|e| format!("The flow {}: {e}", c.table.name))?;
+        let meta = crate::extract::write(&job.root, c, &rows, &job.now)?;
+        let column = |name: &str, numeric| OutColumn { name: name.into(), numeric };
+        let table = Table { columns: vec![column("flow", false), column("rows", true), column("refreshed", false)], rows: vec![vec![Some(meta.flow), Some(meta.rows.to_string()), Some(meta.refreshed)]] };
         table.to_json_within(cap).ok_or_else(|| format!("The answer's columns alone are longer than its {cap} bytes."))
     }
 }
@@ -499,6 +562,12 @@ pub fn plan(sent: &Sent, catalog: &Catalog) -> Result<Plan, Refused> {
                 feeds.push(Feed::Source(requests.len()));
                 requests.push(ask.clone());
             }
+            // A materialized flow (spec 118 R14, T19): its extract's data program, asked as a CSV source is, the
+            // statement's filters pushed to it whole.
+            Some(c) if c.materialized() => {
+                feeds.push(Feed::Source(requests.len()));
+                requests.push(SourceRequest { source: crate::extract::source_name(&c.table.name), ..ask.clone() });
+            }
             Some(c) => {
                 let mut reads = Vec::new();
                 for (step, source, fields) in c.reads() {
@@ -518,7 +587,13 @@ pub fn plan(sent: &Sent, catalog: &Catalog) -> Result<Plan, Refused> {
             }
         }
     }
-    for r in &requests {
+    check_requests(&requests)?;
+    Ok(Plan { statement: sent.clone(), requests, columns, asks, numeric_fields, feeds, today: catalog.today() })
+}
+
+/// Refuses a request that would not fit `INSIGHT-REQUEST`.
+fn check_requests(requests: &[SourceRequest]) -> Result<(), Refused> {
+    for r in requests {
         if r.fields.len() > MAX_FIELDS {
             let hint = if r.alias.contains('.') { " List the columns the flow needs in its Source step." } else { "" };
             return refused(format!("The statement needs {} columns of {}; a data program is asked for at most {MAX_FIELDS}.{hint}", r.fields.len(), r.table));
@@ -536,7 +611,7 @@ pub fn plan(sent: &Sent, catalog: &Catalog) -> Result<Plan, Refused> {
             }
         }
     }
-    Ok(Plan { statement: sent.clone(), requests, columns, asks, numeric_fields, feeds, today: catalog.today() })
+    Ok(())
 }
 
 /// A value as compared and joined: a number in its canonical form, text without its trailing

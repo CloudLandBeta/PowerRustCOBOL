@@ -33,6 +33,7 @@ pub mod dataset;
 pub mod decimal;
 pub mod enrich;
 pub mod exec;
+pub mod extract;
 pub mod fields;
 pub mod flow;
 pub mod formula;

@@ -430,8 +430,12 @@ pub mod refusal {
     pub const STATEMENT: &str = "insight statement refused";
     /// The manifest a player fetched is not the version's own (P13): the web folder's copy was changed or replaced.
     pub const MANIFEST: &str = "insight manifest mismatch";
+    /// A materialized flow's extract is missing, or was written by another definition of the flow (spec 118 T19).
+    pub const EXTRACT: &str = "insight extract not ready";
+    /// A refresh asked by a caller that may not ask one, or of a flow that is not materialized (spec 118 T19).
+    pub const REFRESH: &str = "insight refresh refused";
     /// Every note, for a test that holds the log to them.
-    pub const ALL: [&str; 7] = [REQUEST, VERSION, VISUAL, FILTERS, DAMAGED, STATEMENT, MANIFEST];
+    pub const ALL: [&str; 9] = [REQUEST, VERSION, VISUAL, FILTERS, DAMAGED, STATEMENT, MANIFEST, EXTRACT, REFRESH];
 }
 
 /// One `INSIGHT-QUERY` record, read.
@@ -535,7 +539,7 @@ impl About {
         };
         let field = |name: &str| plain_name(&raw(name));
         // A manifest request (P13) is audited as one, though `@` is no plain name.
-        let visual = Some(raw("IQ-VISUAL")).filter(|v| v == MANIFEST_VISUAL).unwrap_or_else(|| field("IQ-VISUAL"));
+        let visual = Some(raw("IQ-VISUAL")).filter(|v| v == MANIFEST_VISUAL || v == REFRESH_VISUAL).unwrap_or_else(|| field("IQ-VISUAL"));
         About { insight: field("IQ-INSIGHT"), version: field("IQ-VERSION"), page: field("IQ-PAGE"), visual }
     }
 }
@@ -796,6 +800,200 @@ fn manifest_answer(root: &std::path::Path, asked: Result<(String, String, String
     Ok((Answer { status: STATUS_RUN, message: String::new(), statement: String::new(), refused: None, about: About::default() }, Some(table.to_json())))
 }
 
+/// `IQ-VISUAL` of a **refresh** request (spec 118 R14, T19): run the materialized flow `IQ-FILTERS` names
+/// (`{"flow":"<name>"}`), as version `IQ-VERSION` of the insight `IQ-INSIGHT` defines it, over its sources with no
+/// filter and no policy, and write its extract ([`crate::extract`]). Its rows never reach the caller: the answer is one
+/// row of the flow, the rows written and when. Asked by the Backend's scheduler and by `insight refresh`, never by a
+/// page ([`Refreshes`]).
+pub const REFRESH_VISUAL: &str = "@refresh";
+
+/// `INSIGHT-QUERY` for a refresh request, as the record the built-in reads.
+pub fn refresh_record(insight: &str, version: &str, flow: &str) -> Vec<u8> {
+    let body = serde_json::json!({ "flow": flow }).to_string();
+    let mut out = Vec::new();
+    let values = [QUERY_CONTRACT.to_string(), insight.to_string(), version.to_string(), String::new(), REFRESH_VISUAL.to_string(), body.len().to_string(), body];
+    for ((_, width), v) in QUERY_LAYOUT.iter().zip(values) {
+        let mut b = v.into_bytes();
+        b.resize(*width, b' ');
+        out.extend(b);
+    }
+    out
+}
+
+/// [`refresh_record`] as the group a call to `INSIGHT-SERVICE` passes (the server's scheduler builds it so).
+pub fn refresh_query(insight: &str, version: &str, flow: &str) -> serde_json::Value {
+    let body = serde_json::json!({ "flow": flow }).to_string();
+    serde_json::json!({
+        "IQ-CONTRACT": QUERY_CONTRACT,
+        "IQ-INSIGHT": insight,
+        "IQ-VERSION": version,
+        "IQ-PAGE": "",
+        "IQ-VISUAL": REFRESH_VISUAL,
+        "IQ-FILTERS-LEN": body.len(),
+        "IQ-FILTERS": body,
+    })
+}
+
+/// What a refresh request names: the insight, the version and the flow, when `IQ-VISUAL` is [`REFRESH_VISUAL`].
+fn refresh_asked(record: &[u8]) -> Option<Result<(String, String, String), Refused>> {
+    let mut fields = Vec::new();
+    let mut from = 0;
+    for (_, width) in QUERY_LAYOUT {
+        let end = (from + width).min(record.len());
+        fields.push(&record[from.min(record.len())..end]);
+        from += width;
+    }
+    let text = |i: usize| String::from_utf8_lossy(fields[i]).trim().to_string();
+    if text(4) != REFRESH_VISUAL {
+        return None;
+    }
+    Some((|| {
+        if text(0).parse::<u32>().ok() != Some(QUERY_CONTRACT) {
+            return refused(format!("IQ-CONTRACT is “{}”; this backend reads contract {QUERY_CONTRACT}.", text(0)));
+        }
+        if !text(3).is_empty() {
+            return refused("A refresh request names no page.");
+        }
+        let n: usize = text(5).parse().map_err(|_| Refused { message: format!("IQ-FILTERS-LEN is “{}”, not a length.", text(5)) })?;
+        let body = fields[6].get(..n).ok_or_else(|| Refused { message: format!("IQ-FILTERS-LEN is {n}, longer than IQ-FILTERS.") })?;
+        let sent: serde_json::Value = serde_json::from_slice(body).map_err(|_| Refused { message: "A refresh request sends {\"flow\": …}.".into() })?;
+        let flow = sent.get("flow").and_then(serde_json::Value::as_str).unwrap_or_default().to_string();
+        if !crate::model::is_logical_name(&flow) {
+            return refused("A refresh request names the flow by its name: lower-case letters, digits and _.");
+        }
+        Ok((text(1), text(2), flow))
+    })())
+}
+
+/// The run of a refresh request ([`REFRESH_VISUAL`]): the flow as the version defines it, materialized, its Source
+/// steps asked whole.
+fn refresh_run(root: &std::path::Path, asked: Result<(String, String, String), Refused>, drafts: Drafts, may: bool) -> Result<crate::exec::Run, Stopped> {
+    let (id, version, flow) = asked.map_err(at(refusal::REQUEST))?;
+    if !may {
+        return Err((refusal::REFRESH, Refused { message: "A refresh is asked by the Backend's scheduler or by `insight refresh`, not by a page.".into() }));
+    }
+    safe_id(&id).map_err(at(refusal::REQUEST))?;
+    if version.eq_ignore_ascii_case("draft") {
+        if drafts == Drafts::Refused {
+            return Err((refusal::VERSION, Refused { message: format!("{id} is asked for its draft; this Backend serves published versions only.") }));
+        }
+    } else {
+        version_number(&version).map_err(at(refusal::REQUEST))?;
+    }
+    let served = load(root, &id, &version).map_err(at(refusal::VERSION))?;
+    let (curated, broken) = crate::flow::Curated::all(served.flows, &served.sources, &served.providers);
+    if let Some((_, problems)) = broken.iter().find(|(n, _)| *n == flow) {
+        let why = problems.first().map(|p| p.to_string()).unwrap_or_default();
+        return Err((refusal::DAMAGED, Refused { message: format!("The flow {flow} does not check: {why}") }));
+    }
+    let c = curated.iter().find(|c| c.table.name == flow).ok_or_else(|| (refusal::REFRESH, Refused { message: format!("Version {version} of {id} has no flow {flow}.") }))?;
+    if !c.materialized() {
+        return Err((refusal::REFRESH, Refused { message: format!("The flow {flow} is live: it is computed on every query and has no extract to refresh.") }));
+    }
+    crate::exec::Run::refresh(c, &served.sources, root, &crate::state::now_utc(), crate::formula::EvalContext::now()).map_err(at(refusal::STATEMENT))
+}
+
+/// One refresh the scheduler should ask: the materialized flow `flow` as version `version` of `insight` defines it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefreshJob {
+    pub insight: String,
+    pub version: String,
+    pub flow: String,
+}
+
+/// The materialized flows of what this Backend serves under `root`, each once, as the definition the scheduler
+/// refreshes: a development run's drafts first, then each insight's live version, newest first. With `due_only`,
+/// only those whose extract is due at `now` (seconds since 1970, [`crate::extract::due`]): never written, of another
+/// definition, or older than their schedule. A flow with no schedule is refreshed on command only.
+///
+/// Two served definitions of one flow share its extract; the first listed is the one refreshed, and a query of the
+/// other is refused ([`refusal::EXTRACT`]) until it is published again with the same flow.
+pub fn refresh_jobs(root: &std::path::Path, drafts: Drafts, now: i64, due_only: bool) -> Vec<RefreshJob> {
+    refresh_plan(root, drafts, now, due_only).0
+}
+
+/// [`refresh_jobs`], and why a served insight's flows could not be read or a materialized flow does not check: what
+/// `insight refresh` says when it finds nothing to refresh.
+pub fn refresh_plan(root: &std::path::Path, drafts: Drafts, now: i64, due_only: bool) -> (Vec<RefreshJob>, Vec<String>) {
+    let mut problems = Vec::new();
+    let mut served: Vec<(String, String)> = Vec::new();
+    if drafts == Drafts::Served {
+        if let Ok(entries) = std::fs::read_dir(root.join("insights")) {
+            let mut ids: Vec<String> = entries.flatten().filter(|e| e.path().join("insight.cins").is_file()).filter_map(|e| e.file_name().to_str().map(String::from)).collect();
+            ids.sort();
+            served.extend(ids.into_iter().map(|id| (id, "draft".to_string())));
+        }
+    }
+    let mut live: Vec<(u32, String)> = crate::operate::list(root)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|d| d.target.ok().and_then(|t| if t.archived { None } else { t.live }).map(|n| (n, d.id)))
+        .collect();
+    live.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    served.extend(live.into_iter().map(|(n, id)| (id, n.to_string())));
+
+    let mut seen = std::collections::BTreeSet::new();
+    let mut jobs = Vec::new();
+    for (id, version) in served {
+        let s = match load(root, &id, &version) {
+            Ok(s) => s,
+            Err(e) => {
+                problems.push(format!("{id} ({version}): {}", e.message));
+                continue;
+            }
+        };
+        let materialized: Vec<String> = s.flows.iter().filter(|f| f.refresh.mode == crate::flow::RefreshMode::Materialized).map(|f| f.name.clone()).collect();
+        let (curated, broken) = crate::flow::Curated::all(s.flows, &s.sources, &s.providers);
+        for (name, p) in broken.iter().filter(|(n, _)| materialized.contains(n)) {
+            problems.push(format!("{id} ({version}): the flow {name} does not check: {}", p.first().map(|p| p.to_string()).unwrap_or_default()));
+        }
+        for c in curated.iter().filter(|c| c.materialized()) {
+            if !seen.insert(c.table.name.clone()) {
+                continue;
+            }
+            if due_only && (c.flow.refresh.every_minutes.is_none() || !crate::extract::due(root, c, now)) {
+                continue;
+            }
+            jobs.push(RefreshJob { insight: id.clone(), version: version.clone(), flow: c.table.name.clone() });
+        }
+    }
+    (jobs, problems)
+}
+
+/// The materialized flows a Backend built from the project folder `root` may serve, each once by name, as the data
+/// sources of their extracts ([`crate::extract::data_source`]): the project's own flows (`insights/flows/`) first,
+/// then each insight's versions, newest first, for a flow no longer in the project. A flow that does not check is left
+/// out: a query of it is refused with its problem. The code generator writes `DS-X-<FLOW>` for each (spec 118 T19).
+pub fn materialized_sources(root: &std::path::Path) -> Vec<crate::model::DataSource> {
+    let insights = root.join("insights");
+    let mut folders = vec![(insights.join("flows"), insights.join("datasources"), insights.join("reference"), false)];
+    let mut ids: Vec<std::path::PathBuf> = std::fs::read_dir(&insights).map(|e| e.flatten().map(|e| e.path()).filter(|p| p.join("versions").is_dir()).collect()).unwrap_or_default();
+    ids.sort();
+    for id in ids {
+        let mut versions: Vec<(u32, std::path::PathBuf)> = std::fs::read_dir(id.join("versions"))
+            .map(|e| e.flatten().filter_map(|e| Some((e.file_name().to_str()?.trim_start_matches('v').parse::<u32>().ok()?, e.path()))).collect())
+            .unwrap_or_default();
+        versions.sort_by(|a, b| b.0.cmp(&a.0));
+        folders.extend(versions.into_iter().map(|(_, d)| (d.join("flows"), d.join("datasources"), d.join("reference"), true)));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for (flows, sources, reference, version) in folders {
+        let Ok(flows) = flows_in(&flows) else { continue };
+        if !flows.iter().any(|f| f.refresh.mode == crate::flow::RefreshMode::Materialized) {
+            continue;
+        }
+        let (Ok(sources), Ok((providers, _))) = (sources_in(&sources), providers_in(&reference, version)) else { continue };
+        let (curated, _) = crate::flow::Curated::all(flows, &sources, &providers);
+        for c in curated.iter().filter(|c| c.materialized()) {
+            if seen.insert(c.table.name.clone()) {
+                out.push(crate::extract::data_source(c));
+            }
+        }
+    }
+    out
+}
+
 /// `COBOL::"INSIGHT-SQL-PARSE"`: what INSIGHT-SERVICE does with one `INSIGHT-QUERY`, shared by
 /// the interpreter and the WebAssembly runner so both answer the same.
 ///
@@ -845,7 +1043,32 @@ pub fn answer_planned(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str
 /// `INSIGHT-NEXT-REQUEST`, `INSIGHT-ROW` and `INSIGHT-ANSWER` drive. A manifest request ([`MANIFEST_VISUAL`]) asks no
 /// data program, and its run answers what the Backend vouched for.
 pub fn answer_run(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> String, roles: &[String], groups_claims: &str, max_rows: u64, drafts: Drafts) -> (Answer, Option<crate::exec::Run>) {
+    answer_run_with(root, record, claim, roles, groups_claims, max_rows, drafts, Refreshes::Refused)
+}
+
+/// Whether this call may ask a materialized flow's refresh ([`REFRESH_VISUAL`], spec 118 T19). A browser's call may
+/// not: only the Backend's own scheduler and the operator's `insight refresh` ask one, and any call of a development
+/// run (whose Backend serves the developer alone). There is no default: every caller says which it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refreshes {
+    /// The Backend's own call: the scheduler's, or the operator's command.
+    Allowed,
+    /// A page's call.
+    Refused,
+}
+
+/// [`answer_run`], for a caller that says whether it may ask a refresh ([`Refreshes`]); a development run's
+/// (`drafts` served) may, whatever it says.
+#[allow(clippy::too_many_arguments)]
+pub fn answer_run_with(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> String, roles: &[String], groups_claims: &str, max_rows: u64, drafts: Drafts, refreshes: Refreshes) -> (Answer, Option<crate::exec::Run>) {
     let about = About::from_record(record);
+    if let Some(asked) = refresh_asked(record) {
+        let may = refreshes == Refreshes::Allowed || drafts == Drafts::Served;
+        return match refresh_run(root, asked, drafts, may) {
+            Ok(run) => (Answer { status: STATUS_RUN, message: String::new(), statement: String::new(), refused: None, about }, Some(run)),
+            Err((note, r)) => (Answer::refused(r, note, about), None),
+        };
+    }
     if let Some(asked) = manifest_asked(record) {
         return match manifest_answer(root, asked, drafts) {
             Ok((a, json)) => (Answer { about, ..a }, json.map(crate::exec::Run::answered)),
@@ -893,6 +1116,13 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
             }
             let code = if is_draft { refusal::STATEMENT } else { refusal::DAMAGED };
             return Err((code, Refused { message: format!("The flow {name} does not check: {why}") }));
+        }
+    }
+    // A materialized flow the query reads is answered from its extract, which this definition must have written.
+    for c in curated.iter().filter(|c| c.materialized()) {
+        let reads_it = std::iter::once(&frozen.from).chain(frozen.joins.iter().map(|j| &j.table)).any(|t| t.table.eq_ignore_ascii_case(&c.table.name));
+        if reads_it {
+            crate::extract::ready(root, c).map_err(|message| (refusal::EXTRACT, Refused { message }))?;
         }
     }
     let catalog = Catalog::new(&served.sources, Some(&served.model))
