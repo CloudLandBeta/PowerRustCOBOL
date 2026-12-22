@@ -246,9 +246,17 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .canvas.dropping { outline: 2px dashed var(--accent); outline-offset: -6px; }
 .canvas .pr-insight { min-height: 0; padding: 0; background: transparent; }
 .canvas .pr-insight-card { cursor: pointer; border-radius: 12px; }
-.canvas .pr-insight-card.selected { outline: 2px solid var(--accent); outline-offset: 1px; box-shadow: 0 8px 24px rgba(76, 201, 240, .18); }
+.canvas .pr-insight-card.selected { outline: 2px solid var(--accent); outline-offset: 2px; }
 .is-preview .canvas .pr-insight-card { cursor: default; }
-.is-preview .canvas .pr-insight-card.selected { outline: 0; box-shadow: none; }
+.is-preview .canvas .pr-insight-card.selected { outline: 0; }
+/* Dragged by any part, resized by the corner (spec 125). */
+.canvas .pr-insight-page { min-height: 300px; }
+.canvas .pr-insight-card { user-select: none; -webkit-user-select: none; }
+.is-preview .canvas .pr-insight-card { user-select: auto; -webkit-user-select: auto; }
+.canvas .pr-insight-card.moving { z-index: 120; opacity: .85; cursor: grabbing; transition: none; }
+.canvas .pr-insight-card.moving.pr-over { transform: none; }
+.canvas .rsz { position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; z-index: 3; cursor: nwse-resize; touch-action: none; }
+.canvas .rsz::after { content: ""; position: absolute; right: 4px; bottom: 4px; width: 8px; height: 8px; border: solid var(--accent); border-width: 0 2.5px 2.5px 0; border-radius: 0 0 3px 0; }
 .empty-page { padding: 24px; color: var(--muted); }
 
 /* ── the inspector ─────────────────────────────────────────────────────────── */
@@ -269,6 +277,33 @@ select option { background: var(--panel-solid); color: var(--fg); }
 .fmt :disabled { opacity: .5; }
 .chip { font-size: 11.5px; padding: 2px 8px; border: 1px solid var(--line2); border-radius: 999px; color: var(--violet); }
 .chip.measure { border-color: rgba(76, 201, 240, .5); color: var(--accent); }
+
+/* The Style tab (spec 125): the theme gallery, and a fold per part of the look. */
+.themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; }
+.themes .theme { font: inherit; font-size: 11px; font-weight: 600; color: var(--muted); padding: 4px 4px 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--hi); cursor: pointer; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.themes .theme svg { display: block; width: 100%; border-radius: 7px; }
+.themes .theme span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; align-self: center; }
+.themes .theme:hover:not(:disabled) { border-color: var(--line2); color: var(--fg); }
+.themes .theme.on { border-color: var(--accent); color: var(--fg); box-shadow: 0 0 0 1px var(--accent); }
+.look .acts { flex-wrap: wrap; }
+.look .file { position: relative; overflow: hidden; flex: none !important; }
+.look .file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.look .file:focus-within { outline: 2px solid var(--accent); }
+.look .sect { border-top: 1px solid var(--line); margin-top: 8px; }
+.look .sect > summary { padding: 9px 2px; font-size: 12.5px; font-weight: 700; color: var(--ink2); cursor: pointer; }
+.look .rng > label { display: grid; grid-template-columns: 1fr auto; }
+.look .rng output { font-family: var(--font-mono); font-size: 11px; color: var(--ink2); }
+.look .rng input { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); margin: 0; }
+.look .grad { border: 1px solid var(--line); border-radius: 10px; margin: 8px 0; padding: 4px 10px 8px; min-width: 0; }
+.look .grad legend { font-size: 11.5px; font-weight: 600; color: var(--muted); padding: 0 4px; }
+.look .stop { border-left: 2px solid var(--line2); padding-left: 8px; margin: 8px 0; }
+.look .swatches { display: flex; flex-wrap: wrap; gap: 5px; }
+.look .swatches input { width: 30px; }
+.look .place { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0; }
+.look .place label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.look input[type="number"], .look textarea { width: 100%; box-sizing: border-box; font-size: 12.5px; color: var(--fg); background: var(--hi); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+.look textarea { font-family: var(--font-mono); font-size: 11.5px; line-height: 1.5; resize: vertical; }
+.look ul.needs { padding-left: 18px; }
 
 /* T53 — the field wells and the query's fields */
 .fmt h4 { font-size: 11.5px; color: var(--muted); margin: 12px 0 6px; font-weight: 600; }

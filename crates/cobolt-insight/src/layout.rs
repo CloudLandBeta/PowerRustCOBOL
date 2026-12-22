@@ -16,10 +16,13 @@
 //! - Phone (4 columns) makes a KPI card or a gauge half the grid, two to a row, and every other
 //!   visual the whole row.
 //!
+//! A visual placed **freely** on a form factor (spec 125 R2) takes no cells there: the others flow as if it were not
+//! on the page, and it lies over them. It comes last, back to front.
+//!
 //! A visual hidden on a form factor has no card there. The Studio, the player and the Viewer all
 //! lay a page out with [`cards`], so a page looks the same in each.
 
-use crate::model::{Cell, FormFactor, Page, Visual, VisualKind};
+use crate::model::{Cell, FormFactor, Free, Page, Visual, VisualKind};
 
 /// The height, in grid rows, of a visual placed nowhere.
 pub const DEFAULT_ROWS: u32 = 4;
@@ -31,6 +34,46 @@ pub struct Card<'a> {
     pub cell: Cell,
     /// The visual has no cell of its own on this form factor: it was flowed from Desktop.
     pub flowed: bool,
+    /// Where it lies when it is off the grid; its `cell` is then the one that covers it.
+    pub free: Option<Free>,
+}
+
+/// A grid row's height and the space between two, in CSS pixels, as `insight.css` lays them out.
+pub const ROW: f64 = 64.0;
+pub const GAP: f64 = 12.0;
+
+/// Why a visual cannot be placed at `f`.
+pub fn free_problem(f: &Free) -> Option<String> {
+    if !(0.0..=100.0).contains(&f.x) || f.w <= 0.0 || f.x + f.w > 100.01 {
+        return Some("\"x\" and \"w\" are percents of the page's width, and it ends within it (x + w up to 100).".into());
+    }
+    if !(0.0..=20_000.0).contains(&f.y) || !(24.0..=4_000.0).contains(&f.h) {
+        return Some("\"y\" is 0 to 20000 pixels from the top, and \"h\" 24 to 4000 pixels.".into());
+    }
+    (f.z > 99).then(|| "\"z\" is 0 to 99.".into())
+}
+
+/// `f` kept on the page.
+pub fn free_clamp(f: Free) -> Free {
+    let w = f.w.clamp(4.0, 100.0);
+    Free { x: f.x.clamp(0.0, 100.0 - w), y: f.y.clamp(0.0, 20_000.0), w, h: f.h.clamp(24.0, 4_000.0), z: f.z.min(99) }
+}
+
+/// The cells of `cols` columns a freely placed visual covers.
+fn covered(f: &Free, cols: u32) -> Cell {
+    let col = 100.0 / f64::from(cols);
+    let x = (f.x / col + 0.01).floor() as u32;
+    let y = (f.y / (ROW + GAP)).floor() as u32;
+    let x1 = ((f.x + f.w) / col - 0.01).ceil() as u32;
+    let y1 = ((f.y + f.h + GAP) / (ROW + GAP) - 0.01).ceil() as u32;
+    clamp(Cell { x, y, w: x1.saturating_sub(x), h: y1.saturating_sub(y) }, cols)
+}
+
+/// Where the card in `cell` of `ff`'s grid lies, as a free place: what a visual starts from when it leaves the grid.
+pub fn free_of(cell: Cell, ff: FormFactor, z: u32) -> Free {
+    let col = 100.0 / f64::from(ff.columns());
+    let r = |v: f64| (v * 100.0).round() / 100.0;
+    free_clamp(Free { x: r(f64::from(cell.x) * col), y: f64::from(cell.y) * (ROW + GAP), w: r(f64::from(cell.w) * col), h: f64::from(cell.h) * (ROW + GAP) - GAP, z })
 }
 
 impl FormFactor {
@@ -67,11 +110,11 @@ impl FormFactor {
 /// The cards of `page` on `ff`, in reading order (top to bottom, then left to right).
 pub fn cards(page: &Page, ff: FormFactor) -> Vec<Card<'_>> {
     let cols = ff.columns();
-    let shown: Vec<&Visual> = page.visuals.iter().filter(|v| !v.hide.get(&ff).copied().unwrap_or(false)).collect();
+    let (off, shown): (Vec<&Visual>, Vec<&Visual>) = page.visuals.iter().filter(|v| !v.hide.get(&ff).copied().unwrap_or(false)).partition(|v| v.free.contains_key(&ff));
 
     let mut out: Vec<Card> = shown
         .iter()
-        .filter_map(|v| v.layout.get(&ff).map(|c| Card { visual: v, cell: clamp(*c, cols), flowed: false }))
+        .filter_map(|v| v.layout.get(&ff).map(|c| Card { visual: v, cell: clamp(*c, cols), flowed: false, free: None }))
         .collect();
 
     // The rest, in Desktop reading order; one with no Desktop cell keeps its place in the page after them.
@@ -92,11 +135,14 @@ pub fn cards(page: &Page, ff: FormFactor) -> Vec<Card<'_>> {
             y = row_end;
             x = 0;
         }
-        out.push(Card { visual: v, cell: Cell { x, y, w, h }, flowed: true });
+        out.push(Card { visual: v, cell: Cell { x, y, w, h }, flowed: true, free: None });
         x += w;
         row_end = row_end.max(y + h);
     }
     out.sort_by_key(|c| (c.cell.y, c.cell.x));
+    let mut free: Vec<Card> = off.iter().filter_map(|v| v.free.get(&ff).map(|f| free_clamp(*f)).map(|f| Card { visual: v, cell: covered(&f, cols), flowed: false, free: Some(f) })).collect();
+    free.sort_by_key(|c| c.free.map_or(0, |f| f.z));
+    out.extend(free);
     out
 }
 

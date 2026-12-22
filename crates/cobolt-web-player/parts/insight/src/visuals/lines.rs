@@ -53,6 +53,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered, area: bool) -> Result<String, String> 
     let zero_y = y_of(0.0);
 
     let mut out = cx.svg_open(if area { "area" } else { "line" });
+    out.push_str(&cx.defs(real.series.len()));
     out.push_str(&fr.markup);
     // A brushed period: a band behind the marks, from the first selected category to the last.
     if cx.motion.band {
@@ -71,9 +72,13 @@ pub(super) fn draw(cx: &Cx, a: &Answered, area: bool) -> Result<String, String> 
             );
         }
     }
-    out.push_str("<g class=\"pr-iv-marks\">");
+    out.push_str(&cx.marks_open());
+    let mut labels = String::new();
     for (si, name) in real.series.iter().enumerate() {
-        let color = rgb(p.series(si));
+        let color = rgb(p.known_by(si));
+        // An area takes its gradient whole; its plain color is thinned.
+        let fill = p.fill(si);
+        let thin = if fill.starts_with("url(") { p.marks.fill_opacity() } else { format!(" fill-opacity=\"{}\"", num(0.18 * p.marks.opacity)) };
         let points: Vec<Option<(f64, f64)>> = (0..n).map(|ci| shown.values[si][ci].map(|v| (x_of(ci), y_of(v)))).collect();
         for run in runs(&points) {
             let curve = catmull_rom(&run, 14);
@@ -81,7 +86,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered, area: bool) -> Result<String, String> 
                 let (first, last) = (curve[0], curve[curve.len() - 1]);
                 let _ = write!(
                     out,
-                    "<path class=\"pr-iv-fill\" d=\"{} L{} {} L{} {} Z\" fill=\"{color}\" fill-opacity=\"0.18\" stroke=\"none\"/>",
+                    "<path class=\"pr-iv-fill\" d=\"{} L{} {} L{} {} Z\" fill=\"{fill}\"{thin} stroke=\"none\"/>",
                     path(&curve),
                     num(last.0),
                     num(zero_y),
@@ -89,7 +94,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered, area: bool) -> Result<String, String> 
                     num(zero_y)
                 );
             }
-            let _ = write!(out, "<path class=\"pr-iv-line\" d=\"{}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><title>{}</title></path>", path(&curve), esc(name));
+            let _ = write!(out, "<path class=\"pr-iv-line\" d=\"{}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"{}><title>{}</title></path>", path(&curve), p.marks.stroke_opacity(), esc(name));
         }
         // A marker at each point, and its value above it when there is one series and few points.
         if n <= 60 {
@@ -109,7 +114,8 @@ pub(super) fn draw(cx: &Cx, a: &Answered, area: bool) -> Result<String, String> 
                 );
                 if cx.visual.labels && real.series.len() == 1 && n <= 12 && y - 8.0 > y0 {
                     let (ink, class) = cx.text("pr-iv-label", cat);
-                    out.push_str(&label(x, y - 8.0, "middle", 10.0, ink, &scale.value_label(shown.values[si][ci].unwrap_or(v), 10.0, (x1 - x0) / n as f64 - 6.0), &class));
+                    let to = if p.marks.effects() { &mut labels } else { &mut out };
+                    to.push_str(&label(x, y - 8.0, "middle", 10.0, ink, &scale.value_label(shown.said[si][ci].unwrap_or(v), 10.0, (x1 - x0) / n as f64 - 6.0), &class));
                 }
             }
         }
@@ -127,6 +133,8 @@ pub(super) fn draw(cx: &Cx, a: &Answered, area: bool) -> Result<String, String> 
             );
         }
     }
-    out.push_str("</g></svg>");
+    out.push_str("</g>");
+    out.push_str(&labels);
+    out.push_str("</svg>");
     Ok(out)
 }

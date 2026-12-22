@@ -43,16 +43,19 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
     };
 
     let mut out = cx.svg_open("gauge");
+    out.push_str(&cx.defs(1));
     out.push_str(&format!("<polyline points=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"/>", arc(180.0), rgb(p.rule), num(stroke)));
     if let Some(x) = value {
         let shown = cx.tween(before, x);
         let frac = (shown / max).clamp(0.0, 1.0);
         if frac > 0.0 {
             out.push_str(&format!(
-                "<polyline class=\"pr-iv-mark\" points=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"><title>{}: {}</title></polyline>",
+                "<polyline class=\"pr-iv-mark\" points=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"{}{}><title>{}: {}</title></polyline>",
                 arc(180.0 * frac),
-                rgb(p.series(0)),
+                p.fill(0),
                 num(stroke),
+                p.marks.stroke_opacity(),
+                p.marks.filter(),
                 super::esc(&cx.named(measure)),
                 full(x)
             ));
@@ -73,7 +76,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
         ));
     }
     let size = (r * 0.42).clamp(12.0, 36.0);
-    let shown = value.map_or("—".into(), |x| full(cx.tween(before, x)));
+    let shown = value.map_or("—".into(), |x| full(cx.count(before, x)));
     out.push_str(&label(cxp, cyp - 4.0, "middle", size, p.ink, &shown, " font-weight=\"600\" class=\"pr-iv-value\""));
     let small = (size * 0.42).clamp(10.0, 13.0);
     let under = cyp + small + 6.0;

@@ -29,7 +29,7 @@ fn themes() -> Vec<(&'static str, Theme, Option<Style>)> {
         ("dark", theme(Some("#0d1117")), None),
         ("blue", theme(Some("#2563eb")), None),
         ("mid grey", theme(Some("#777777")), None),
-        ("violet visual", theme(Some("#fdf6e3")), Some(Style { bg: Color::parse("#7c3aed"), ink: None })),
+        ("violet visual", theme(Some("#fdf6e3")), Some(Style { bg: Color::parse("#7c3aed"), ..Style::default() })),
     ]
 }
 
@@ -128,7 +128,7 @@ fn the_rules_read_as_the_spec_says() {
     assert_eq!(describe(ratio(NEAR_BLACK, WHITE)), "Contrast 15.7:1 · passes WCAG AAA");
     assert_eq!(describe(5.2), "Contrast 5.2:1 · passes WCAG AA");
     // A visual's colors win over the theme's.
-    let style = Style { bg: Color::parse("#0d1117"), ink: None };
+    let style = Style { bg: Color::parse("#0d1117"), ..Style::default() };
     assert_eq!(card_colors(&Theme::default(), Some(&style)).ink, NEAR_WHITE);
     // A dark card gets the light green and red.
     let (good, bad) = status_colors([13, 17, 23]);
@@ -142,7 +142,7 @@ fn publish_warns_of_a_custom_pair_below_aa() {
     // One card with a custom ink too dark for the default dark card (T45): one warning, naming it.
     let v = &mut insight.pages[0].visuals[0];
     let id = v.id.clone();
-    v.style = Some(Style { bg: None, ink: Color::parse("#2a2f3a") });
+    v.style = Some(Style { ink: Color::parse("#2a2f3a"), ..Style::default() });
     let w = contrast_warnings(&insight);
     assert_eq!(w.len(), 1, "{w:?}");
     assert!(w[0].path.contains(&id) && w[0].message.contains("below WCAG AA"), "{}", w[0]);

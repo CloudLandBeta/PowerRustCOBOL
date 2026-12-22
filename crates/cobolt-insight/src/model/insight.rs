@@ -25,6 +25,7 @@ use std::fmt;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use super::json::{self, ModelError};
+pub use super::look::*;
 
 /// The one format this version reads and writes.
 pub const FORMAT: u32 = 1;
@@ -202,7 +203,10 @@ pub struct Visual {
     pub hide: BTreeMap<FormFactor, bool>,
     /// The card's place on each form factor's grid. A form factor without one flows from Desktop.
     pub layout: BTreeMap<FormFactor, Cell>,
-    /// The visual's own colors, over the theme's (§4.4).
+    /// The form factors the visual is placed freely on, off the grid (spec 125 R2). Its cell is kept, for going back.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub free: BTreeMap<FormFactor, Free>,
+    /// The visual's own look, over the theme's (§4.4, spec 125).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<Style>,
 }
@@ -278,16 +282,6 @@ pub struct Cell {
     pub y: u32,
     pub w: u32,
     pub h: u32,
-}
-
-/// A visual's colors. Unset follows the theme.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Style {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bg: Option<Color>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ink: Option<Color>,
 }
 
 /// A named query (§7.4). `text` is checked against the grammar by validation (T11), not here.
@@ -374,6 +368,12 @@ pub struct Theme {
     pub card: Option<Color>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ink: Option<Color>,
+    /// The theme every visual wears that chose none: a built-in one or one of `themes` (spec 125 R8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<String>,
+    /// The insight's own themes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub themes: Vec<CssTheme>,
 }
 
 /// The background behind the cards on Desktop, Tablet and Phone.
@@ -388,6 +388,16 @@ pub struct Canvas {
     /// restores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anim: Option<Anim>,
+    /// Gradients over the base color, the first on top (spec 125 R3).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<Gradient>,
+    /// The animation's colors, one turn in seconds, and opacity (spec 125 R7); unset is [`Backdrop::new`]'s.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub colors: Vec<Color>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seconds: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strength: Option<f64>,
     /// The vector image when `kind` is `image`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<CanvasImage>,
@@ -409,6 +419,23 @@ pub enum Anim {
     Waves,
     Constellation,
     Drift,
+}
+
+impl Anim {
+    pub const ALL: [Anim; 4] = [Anim::Aurora, Anim::Waves, Anim::Constellation, Anim::Drift];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Anim::Aurora => "aurora",
+            Anim::Waves => "waves",
+            Anim::Constellation => "constellation",
+            Anim::Drift => "drift",
+        }
+    }
+
+    pub fn from_name(s: &str) -> Option<Anim> {
+        Anim::ALL.into_iter().find(|a| a.name() == s)
+    }
 }
 
 /// A cleaned SVG stored in the file, so no deployment fetches anything (§4.4).

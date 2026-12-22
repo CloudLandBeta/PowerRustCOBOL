@@ -511,6 +511,12 @@ pub const APPLICATION_RULES: [(&str, &str); 16] = [
          the explicit go-ahead; a key goes in an environment variable of the Backend, never in a file. \
          `datasource_add` and `reference_add` give each column a sensitivity from its name and first rows: keep it, and set one lower \
          only when the developer says so, never to make a field visible. \
+         To make a page look good, start from a theme: `theme.look` of the insight, or `style.theme` of one visual, is \
+         `glass`, `midnight`, `aurora`, `neon`, `ocean`, `sunset`, `executive` or `paper`, or one of the insight's own CSS \
+         themes (`theme.themes`, each `{name, css}`). Then change only what differs, in `style`: `layers` and `fills` \
+         (gradients), `opacity`, `blur`, `radius`, `border`, `shadow`, `glow`, `markGlow`, `hover`, `enter`, `idle`, \
+         `backdrop`. `free` places a visual off the grid, by form factor: `x` and `w` in percent, `y` and `h` in pixels. \
+         Movement and glow draw the eye: use them on what matters, not on every visual. \
          The programs under `backend/generated/insights/` are generated: never edit them; change the data source or \
          the model, and they are regenerated.",
     ),

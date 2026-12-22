@@ -32,6 +32,8 @@ pub mod flows;
 pub mod fingerprint;
 pub mod format;
 pub mod icons;
+pub mod look;
+pub mod look_texts;
 pub mod queries;
 pub mod steps;
 pub mod texts;
@@ -148,7 +150,85 @@ pub fn queries_pane(arg: &str) -> Result<String, String> {
 #[wasm_bindgen]
 pub fn format_pane(arg: &str) -> Result<String, String> {
     let (v, t, d) = argument(arg)?;
+    let many = ids_at(&v).len();
+    if many > 1 {
+        let w = |k| look_texts::word(t.code, k);
+        return Ok(format!("<h3>{}</h3><p class=\"muted hint\">{}</p>", esc(&w("selected").replacen("{}", &many.to_string(), 1)), esc(w("selected_hint"))));
+    }
     Ok(format::pane(&d, text_at(&v, "visual"), t))
+}
+
+/// The visuals a request names: its `"visuals"`, else its `"visual"`.
+fn ids_at(v: &Value) -> Vec<&str> {
+    match v.get("visuals").and_then(Value::as_array) {
+        Some(a) => a.iter().filter_map(Value::as_str).collect(),
+        None => text_at(v, "visual").into_iter().collect(),
+    }
+}
+
+fn form_factor_at(v: &Value) -> cobolt_insight::model::FormFactor {
+    v.get("ff").cloned().and_then(|f| serde_json::from_value(f).ok()).unwrap_or(cobolt_insight::model::FormFactor::Desktop)
+}
+
+fn editing_at(v: &Value) -> Option<look::Editing> {
+    let e = v.get("edit").filter(|e| e.is_object())?;
+    let s = |k: &str| e.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+    Some(look::Editing { name: s("name"), css: s("css"), was: s("was") })
+}
+
+fn answer(c: format::Changed) -> String {
+    json!({"patch": c.patch, "message": c.message}).to_string()
+}
+
+/// The Style tab for `{"lang", "opened", "catalog", "visuals", "ff", "edit"?}` ([`look::pane`]).
+#[wasm_bindgen]
+pub fn look_pane(arg: &str) -> Result<String, String> {
+    let (v, t, d) = argument(arg)?;
+    Ok(look::pane(&d, &ids_at(&v), form_factor_at(&v), editing_at(&v).as_ref(), t))
+}
+
+/// A change in the Style tab: `{…, "visuals", "what", "value"}` answers `{"patch", "message"}` ([`look::change`]).
+#[wasm_bindgen]
+pub fn look_change(arg: &str) -> Result<String, String> {
+    let (v, t, d) = argument(arg)?;
+    let what = text_at(&v, "what").ok_or("\"what\": what changes")?;
+    look::change(&d, &ids_at(&v), what, v.get("value").and_then(Value::as_str).unwrap_or_default(), t).map(answer)
+}
+
+/// Moving or resizing `{"visual", "ff", "what", "value"}` answers `{"patch", "message"}` ([`look::place`]).
+#[wasm_bindgen]
+pub fn look_place(arg: &str) -> Result<String, String> {
+    let (v, t, d) = argument(arg)?;
+    let id = text_at(&v, "visual").ok_or("\"visual\": the visual to move")?;
+    look::place(&d, id, form_factor_at(&v), text_at(&v, "what").unwrap_or("rect"), v.get("value").and_then(Value::as_str).unwrap_or_default(), t).map(answer)
+}
+
+/// The theme the CSS editor opens with, for `{"name"?, "visual"?, "save"}`: `{"name", "css", "was"}` ([`look::css_of`]).
+#[wasm_bindgen]
+pub fn theme_open(arg: &str) -> Result<String, String> {
+    let (v, _, d) = argument(arg)?;
+    let e = look::css_of(&d, text_at(&v, "name"), text_at(&v, "visual"), v.get("save").and_then(Value::as_bool).unwrap_or(false));
+    Ok(json!({"name": e.name, "css": e.css, "was": e.was}).to_string())
+}
+
+/// What `css` has wrong, as the editor shows it ([`look::verdict`]).
+#[wasm_bindgen]
+pub fn theme_check(lang: &str, css: &str) -> String {
+    look::verdict(Texts::of(lang).code, css)
+}
+
+/// Saves the theme `"edit"`, a new one worn by `"visuals"` ([`look::save_css`]): `{"patch", "message"}`.
+#[wasm_bindgen]
+pub fn theme_save(arg: &str) -> Result<String, String> {
+    let (v, t, d) = argument(arg)?;
+    look::save_css(&d, &editing_at(&v).ok_or("\"edit\": the theme to save")?, &ids_at(&v), t).map(answer)
+}
+
+/// Deletes the insight's own theme `"name"` ([`look::delete_css`]): `{"patch", "message"}`.
+#[wasm_bindgen]
+pub fn theme_delete(arg: &str) -> Result<String, String> {
+    let (v, t, d) = argument(arg)?;
+    look::delete_css(&d, text_at(&v, "name").ok_or("\"name\": the theme to delete")?, t).map(answer)
 }
 
 /// A change in the Format pane: `{"lang", "opened", "catalog", "visual"?, "what", "value", "slot"?, "from"?}` answers
@@ -190,7 +270,7 @@ pub fn drop_visual(arg: &str) -> Result<String, String> {
 #[wasm_bindgen]
 pub fn copy_visual(arg: &str) -> Result<String, String> {
     let (v, t, d) = argument(arg)?;
-    let (title, clip) = visuals::clip(&d, text_at(&v, "visual").ok_or("\"visual\": the visual to copy")?)?;
+    let (title, clip) = visuals::clip(&d, &ids_at(&v))?;
     Ok(json!({ "clip": clip.to_string(), "copied": t.copied.replacen("{}", &title, 1) }).to_string())
 }
 
@@ -199,7 +279,7 @@ pub fn copy_visual(arg: &str) -> Result<String, String> {
 #[wasm_bindgen]
 pub fn remove_visual(arg: &str) -> Result<String, String> {
     let (v, t, d) = argument(arg)?;
-    let removed = visuals::remove(&d, text_at(&v, "visual").ok_or("\"visual\": the visual to remove")?)?;
+    let removed = visuals::remove(&d, &ids_at(&v))?;
     Ok(json!({
         "patch": removed.patch,
         "clip": removed.clip.to_string(),
@@ -215,7 +295,7 @@ pub fn paste_visual(arg: &str) -> Result<String, String> {
     let (v, t, d) = argument(arg)?;
     let clip: Value = serde_json::from_str(v.get("clip").and_then(Value::as_str).unwrap_or("")).map_err(|_| t.paste_nothing.to_string())?;
     let pasted = visuals::paste(&d, text_at(&v, "page"), &clip, t)?;
-    Ok(json!({ "patch": pasted.patch, "visual": pasted.visual, "pasted": t.pasted.replacen("{}", &pasted.title, 1) }).to_string())
+    Ok(json!({ "patch": pasted.patch, "visual": pasted.visual, "visuals": pasted.visuals, "pasted": t.pasted.replacen("{}", &pasted.title, 1) }).to_string())
 }
 
 /// The canvas's player document for `{"lang", "opened", "catalog"}` ([`canvas::document`]), with the
@@ -388,12 +468,14 @@ pub fn markup(s: &Session) -> String {
     // The inspector, beside the left rail (operator, 2026-12-14): what is picked on the left is worked on next to it.
     out.push_str(&format!("<aside class=\"inspector glass\" aria-label=\"{}\"><div class=\"rhead\"><nav class=\"tabs\" role=\"tablist\">", esc(t.format)));
     out.push_str(&rail_tab("itab", "format", "format", t.format, true));
+    out.push_str(&rail_tab("itab", "style", "templates", look_texts::word(t.code, "style"), false));
     out.push_str(&later_tab("notes", t.notes, t));
     out.push_str(&later_tab("code", t.code_tab, t));
     out.push_str("</nav>");
     out.push_str(&fold("inspector", t.pane_inspector));
     out.push_str("</div>");
     out.push_str(&format!("<div class=\"pane format\" data-pane=\"format\" role=\"tabpanel\" aria-label=\"{}\"></div>", esc(t.format)));
+    out.push_str(&format!("<div class=\"pane style\" data-pane=\"style\" role=\"tabpanel\" aria-label=\"{}\" hidden></div>", esc(look_texts::word(t.code, "style"))));
     out.push_str("</aside>");
     out.push_str(&splitter("inspector", t));
 

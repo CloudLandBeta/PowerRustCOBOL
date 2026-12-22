@@ -1016,7 +1016,15 @@ pub fn render<H: ProjectHost>(host: &H, root: &ProjectRoot, args: &Value) -> Res
             other => other.to_string(),
         })?,
     };
-    let rows = cobolt_insight::layout::cards(page, ff).iter().map(|c| c.cell.y + c.cell.h).max().unwrap_or(0);
+    // As many rows as the page has, a visual placed off the grid counted by the rows its bottom reaches.
+    let rows = cobolt_insight::layout::cards(page, ff)
+        .iter()
+        .map(|c| match &c.free {
+            Some(f) => ((f.y + f.h + 12.0) / 76.0).ceil() as u32,
+            None => c.cell.y + c.cell.h,
+        })
+        .max()
+        .unwrap_or(0);
     let (w, h) = window_for(ff, rows, definition.pages.len() > 1);
 
     let helper = preview::helper_path().ok_or_else(|| {

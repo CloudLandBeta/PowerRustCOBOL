@@ -549,6 +549,10 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
             let css = cobolt_web_bundle::insight::page::insight_css();
             return respond(&mut stream, 200, "OK", "text/css; charset=utf-8", &[], css.as_bytes(), head_only);
         }
+        if rest == "look.js" {
+            let js = cobolt_web_bundle::insight::page::look_js();
+            return respond(&mut stream, 200, "OK", "text/javascript; charset=utf-8", &[], js.as_bytes(), head_only);
+        }
         let Some(part) = &shared.part else {
             return respond(&mut stream, 404, "Not Found", "text/plain; charset=utf-8", &[], b"the player's insight part is not installed", head_only);
         };

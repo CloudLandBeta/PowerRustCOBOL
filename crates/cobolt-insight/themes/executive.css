@@ -1,0 +1,14 @@
+/* Executive: light, restrained, no movement but the entrance. */
+.canvas { background: linear-gradient(180deg, #f3f5f9, #e6eaf2); }
+.visual {
+  background: linear-gradient(180deg, #ffffff, #fafbfe);
+  color: #1b2333;
+  border: 1px solid rgba(30, 41, 59, 0.1);
+  border-radius: 10px;
+  box-shadow: 0 6px 18px rgba(30, 41, 59, 0.1);
+  animation: grow 600ms ease-out;
+  --series: #1f4e8c, #2a9d8f, #d98324, #b23a48, #6d597a, #4f772d, #3a86c8, #8d6e63;
+}
+.visual:hover { transform: translateY(-3px); }
+.mark { fill: linear-gradient(180deg, currentColor 40%, rgba(120, 144, 180, 0.75)); rx: 3px; }
+.mark:hover { filter: brightness(1.15); }

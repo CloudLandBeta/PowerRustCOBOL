@@ -1,0 +1,17 @@
+/* Sunset: warm light on dark plum. */
+.canvas {
+  background: linear-gradient(200deg, #2a1033, #4a1942 45%, #7a2a3a);
+  --animation: drift 40s 0.35 #fb923c #f472b6 #7c3aed;
+}
+.visual {
+  background: linear-gradient(135deg, rgba(251, 146, 60, 0.14), rgba(244, 114, 182, 0.08)), rgba(38, 14, 44, 0.88);
+  color: #fff7ed;
+  border: 1px solid rgba(253, 186, 116, 0.22);
+  border-radius: 18px;
+  box-shadow: 0 16px 38px rgba(20, 4, 24, 0.5);
+  animation: zoom 700ms ease-out;
+  --series: #fb923c, #f472b6, #facc15, #c084fc, #f87171, #fdba74, #a78bfa, #fde047;
+}
+.visual:hover { transform: scale(1.02); }
+.mark { fill: linear-gradient(180deg, currentColor, rgba(190, 24, 93, 0.6)); rx: 8px; }
+.mark:hover { filter: brightness(1.15); }

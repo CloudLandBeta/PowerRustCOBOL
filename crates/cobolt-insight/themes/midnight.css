@@ -1,0 +1,15 @@
+/* Midnight: deep, quiet and solid, for long hours in front of it. */
+.canvas { background: radial-gradient(circle at 80% 0%, #1a2550, transparent 60%), #080c18; }
+.visual {
+  background: linear-gradient(180deg, #162038, #101728);
+  color: #f1f5f9;
+  border: 1px solid rgba(148, 170, 210, 0.14);
+  border-radius: 14px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  animation: grow 750ms ease-out;
+  --stagger: on;
+  --series: #60a5fa, #34d399, #fbbf24, #f87171, #a78bfa, #22d3ee, #f472b6, #a3e635;
+}
+.visual:hover { transform: translateY(-4px); }
+.mark { fill: linear-gradient(180deg, currentColor 30%, rgba(30, 64, 175, 0.6)); rx: 4px; }
+.mark:hover { filter: brightness(1.2); }

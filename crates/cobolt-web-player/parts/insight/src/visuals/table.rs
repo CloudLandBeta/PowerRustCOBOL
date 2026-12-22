@@ -13,7 +13,7 @@ use std::fmt::Write as _;
 
 use cobolt_insight::player::Answered;
 
-use super::{column, esc, full, number, rgb, text, Cx};
+use super::{column, esc, full, number, text, Cx};
 
 pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
     let v = cx.visual;

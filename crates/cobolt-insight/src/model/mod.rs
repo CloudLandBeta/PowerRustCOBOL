@@ -20,10 +20,12 @@
 pub mod datasource;
 pub mod insight;
 pub mod json;
+pub mod look;
 pub mod semantic;
 pub mod toml_file;
 
 pub use datasource::*;
 pub use insight::*;
 pub use json::ModelError;
+
 pub use semantic::*;

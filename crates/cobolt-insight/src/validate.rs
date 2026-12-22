@@ -70,6 +70,7 @@ pub fn validate(insight: &Insight, catalog: &Catalog) -> Vec<Issue> {
     }
 
     filters(insight, &fields, &mut out);
+    looks(insight, &mut out);
 
     for (p, page) in insight.pages.iter().enumerate() {
         for (v, visual) in page.visuals.iter().enumerate() {
@@ -127,6 +128,29 @@ pub fn validate(insight: &Insight, catalog: &Catalog) -> Vec<Issue> {
         }
     }
     out
+}
+
+/// The problems of how the insight looks (spec 125): a theme it has not, CSS that is not a theme's, a setting out of
+/// range, a visual placed off its page.
+fn looks(insight: &Insight, out: &mut Vec<Issue>) {
+    use crate::look;
+    out.extend(look::problems(&insight.theme).into_iter().map(|(at, m)| issue(format!("theme.{at}"), m)));
+    for (p, page) in insight.pages.iter().enumerate() {
+        for (v, visual) in page.visuals.iter().enumerate() {
+            let at = format!("pages[{p}].visuals[{v}]");
+            if let Some(s) = &visual.style {
+                if let Some(m) = look::unknown(&insight.theme, s.theme.as_deref()) {
+                    out.push(issue(format!("{at}.style.theme"), m));
+                }
+                out.extend(look::style_problems(s).into_iter().map(|(k, m)| issue(format!("{at}.style.{k}"), m)));
+            }
+            for (ff, f) in &visual.free {
+                if let Some(m) = crate::layout::free_problem(f) {
+                    out.push(issue(format!("{at}.free.{}", ff.name()), m));
+                }
+            }
+        }
+    }
 }
 
 /// The problems of the insight's filters (spec 124 R10): each has its own id and its own field, the field is one of
@@ -207,7 +231,7 @@ pub fn contrast_warnings(insight: &Insight) -> Vec<Issue> {
     }
     for (pi, page) in insight.pages.iter().enumerate() {
         for (vi, v) in page.visuals.iter().enumerate() {
-            let Some(style) = v.style.as_ref().filter(|s| s.bg.is_some() || s.ink.is_some()) else { continue };
+            let Some(style) = v.style.as_ref() else { continue };
             let c = contrast::card_colors(&insight.theme, Some(style));
             if c.flagged() && c != theme {
                 out.push(issue(format!("pages[{pi}].visuals[{vi}] ({})", v.id), format!("The text color on this card is hard to read: {}.", contrast::describe(c.ratio))));

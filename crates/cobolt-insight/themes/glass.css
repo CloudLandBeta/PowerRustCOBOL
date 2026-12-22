@@ -1,0 +1,18 @@
+/* Glass: see-through cards that blur a slow aurora behind them. */
+.canvas {
+  background: linear-gradient(160deg, #0b1226, #131a36 55%, #1b1440);
+  --animation: aurora 36s 0.4 #4cc9f0 #7c3aed #2563eb;
+}
+.visual {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.02) 60%), rgba(16, 24, 48, 0.62);
+  color: #f6f8fa;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 18px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(16px);
+  animation: rise 700ms ease-out;
+  --series: #4cc9f0, #a78bfa, #34d399, #fbbf24, #f472b6, #60a5fa, #fb923c, #2dd4bf;
+}
+.visual:hover { transform: translateY(-6px); }
+.mark { fill: linear-gradient(180deg, currentColor 20%, rgba(148, 170, 255, 0.35)); rx: 6px; }
+.mark:hover { filter: brightness(1.25); }

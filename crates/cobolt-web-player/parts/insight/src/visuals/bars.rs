@@ -52,8 +52,11 @@ pub(super) fn draw(cx: &Cx, a: &Answered, horizontal: bool) -> Result<String, St
     let p = cx.paint;
 
     let mut out = cx.svg_open(if horizontal { "bar" } else { "column" });
+    out.push_str(&cx.defs(k));
     out.push_str(&fr.markup);
-    out.push_str("<g class=\"pr-iv-marks\">");
+    out.push_str(&cx.marks_open());
+    // Labels follow their bars, or go over the whole group when it glows or throws a shadow.
+    let mut labels = String::new();
     let zero = scale.frac(0.0);
     for ci in 0..n {
         let cat = &real.cats[ci];
@@ -75,30 +78,40 @@ pub(super) fn draw(cx: &Cx, a: &Answered, horizontal: bool) -> Result<String, St
             let tip = if stacked { format!("{cat} · {}: {}", real.series[si], full(real_v)) } else { format!("{cat}: {}", full(real_v)) };
             let _ = write!(
                 out,
-                "<rect data-key=\"{}\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"2\" fill=\"{}\"{}><title>{}</title></rect>",
+                "<rect data-key=\"{}\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"{}\" fill=\"{}\"{}{}><title>{}</title></rect>",
                 esc(cat),
                 num(x),
                 num(y),
                 num(bw.max(0.0)),
                 num(bh.max(0.0)),
-                rgb(p.series(si)),
+                p.marks.corner(bw, bh),
+                p.fill(si),
+                p.marks.fill_opacity(),
                 cx.class("pr-iv-mark", cat),
                 esc(&tip)
             );
             // The value at the bar's end, when there is one series and room for it.
+            let said = shown.said[si][ci].unwrap_or(real_v);
             if !stacked && cx.visual.labels && n <= 24 {
+                let to = if p.marks.effects() { &mut labels } else { &mut out };
                 if horizontal {
                     let (end, anchor) = if v >= 0.0 { (x + bw + 4.0, "start") } else { (x - 4.0, "end") };
-                    let s = scale.value_label(v, 10.0, if v >= 0.0 { cx.w - 4.0 - end } else { end - x0 });
-                    if bh >= 10.0 && (v < 0.0 || end + text_width(&s, 10.0) <= cx.w - 4.0) {
+                    let s = scale.value_label(said, 10.0, if v >= 0.0 { cx.w - 4.0 - end } else { end - x0 });
+                    // A bar that leaves its number no room beside it, and has it inside, carries it at its end.
+                    let whole = full(said);
+                    let wide = text_width(&whole, 10.0);
+                    if bh >= 12.0 && v >= 0.0 && end + wide > cx.w - 4.0 && bw >= wide + 12.0 {
+                        let (ink, class) = cx.text_on("pr-iv-label", cat, si);
+                        to.push_str(&label(x + bw - 6.0, y + bh / 2.0 + 3.5, "end", 10.0, ink, &whole, &class));
+                    } else if bh >= 10.0 && (v < 0.0 || end + text_width(&s, 10.0) <= cx.w - 4.0) {
                         let (ink, class) = cx.text("pr-iv-label", cat);
-                        out.push_str(&label(end, y + bh / 2.0 + 3.5, anchor, 10.0, ink, &s, &class));
+                        to.push_str(&label(end, y + bh / 2.0 + 3.5, anchor, 10.0, ink, &s, &class));
                     }
-                } else if let Some(s) = Some(scale.value_label(v, 10.0, bw + 6.0)).filter(|s| text_width(s, 10.0) <= bw + 6.0) {
+                } else if let Some(s) = Some(scale.value_label(said, 10.0, bw + 6.0)).filter(|s| text_width(s, 10.0) <= bw + 6.0) {
                     let ty = if v >= 0.0 { y - 4.0 } else { y + bh + 11.0 };
                     if ty > y0 - 2.0 && ty < y1 + 12.0 {
                         let (ink, class) = cx.text("pr-iv-label", cat);
-                        out.push_str(&label(x + bw / 2.0, ty, "middle", 10.0, ink, &s, &class));
+                        to.push_str(&label(x + bw / 2.0, ty, "middle", 10.0, ink, &s, &class));
                     }
                 }
             }
@@ -130,6 +143,8 @@ pub(super) fn draw(cx: &Cx, a: &Answered, horizontal: bool) -> Result<String, St
             );
         }
     }
-    out.push_str("</g></svg>");
+    out.push_str("</g>");
+    out.push_str(&labels);
+    out.push_str("</svg>");
     Ok(out)
 }

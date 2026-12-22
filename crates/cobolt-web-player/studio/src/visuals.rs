@@ -122,7 +122,7 @@ pub fn auto_title(v: &Visual, fields: &[QueryField], t: &Texts) -> String {
 /// The first free place for a card `w` wide and `h` high on `page`'s Desktop grid: top to bottom, then
 /// left to right, around every card as the page lays them out.
 pub fn free_cell(page: &Page, w: u32, h: u32) -> Cell {
-    let taken: Vec<Cell> = cards(page, FormFactor::Desktop).into_iter().map(|c| c.cell).collect();
+    let taken: Vec<Cell> = cards(page, FormFactor::Desktop).into_iter().filter(|c| c.free.is_none()).map(|c| c.cell).collect();
     let overlaps = |x: u32, y: u32| taken.iter().any(|c| x < c.x + c.w && c.x < x + w && y < c.y + c.h && c.y < y + h);
     let bottom = taken.iter().map(|c| c.y + c.h).max().unwrap_or(0);
     for y in 0..=bottom {
@@ -141,6 +141,8 @@ pub struct Dropped {
     /// The JSON Patch for the draft.
     pub patch: Value,
     pub visual: String,
+    /// All of them, when several were pasted.
+    pub visuals: Vec<String>,
     pub title: String,
     /// What the new visual still needs, when a required slot could not be filled.
     pub needs: Option<String>,
@@ -164,33 +166,53 @@ fn find(doc: &Doc, id: &str) -> Option<(usize, usize)> {
     doc.insight.pages.iter().enumerate().find_map(|(pi, p)| p.visuals.iter().position(|v| v.id == id).map(|vi| (pi, vi)))
 }
 
-/// The visual `id` as the clipboard carries it: the marker, the insight it came from, and the visual itself.
-pub fn clip(doc: &Doc, id: &str) -> Result<(String, Value), String> {
-    let (pi, vi) = find(doc, id).ok_or_else(|| format!("the insight has no visual {id}"))?;
-    let v = &doc.insight.pages[pi].visuals[vi];
-    Ok((v.title.clone(), json!({"kind": CLIP_KIND, "insight": doc.insight.id, "visual": v})))
+/// The titles of several visuals in one line.
+fn titles(list: &[&Visual]) -> String {
+    list.iter().map(|v| v.title.as_str()).collect::<Vec<_>>().join(", ")
 }
 
-/// Removes the visual `id` from its page (Delete, or ⌘X / Ctrl+X, which copies it first). Its dataset stays: other
-/// visuals may read it, and the Queries step is where a query stops being used. The draft's undo brings the visual back.
-pub fn remove(doc: &Doc, id: &str) -> Result<Removed, String> {
+/// The visuals `ids` as the clipboard carries them: the marker, the insight they came from, and the visual itself, or a
+/// list of them.
+pub fn clip(doc: &Doc, ids: &[&str]) -> Result<(String, Value), String> {
+    let mut list = Vec::new();
+    for id in ids {
+        let (pi, vi) = find(doc, id).ok_or_else(|| format!("the insight has no visual {id}"))?;
+        list.push(&doc.insight.pages[pi].visuals[vi]);
+    }
+    let mut out = json!({"kind": CLIP_KIND, "insight": doc.insight.id});
+    match list.as_slice() {
+        [] => return Err("\"visuals\": the visuals to copy".into()),
+        [one] => out["visual"] = json!(one),
+        many => out["visuals"] = json!(many),
+    }
+    Ok((titles(&list), out))
+}
+
+/// Removes the visuals `ids` from their page (Delete, or ⌘X / Ctrl+X, which copies them first). Their datasets stay:
+/// other visuals may read them, and the Queries step is where a query stops being used. One undo brings them all back.
+pub fn remove(doc: &Doc, ids: &[&str]) -> Result<Removed, String> {
     if let Some(why) = &doc.read_only {
         return Err(why.clone());
     }
-    let (pi, vi) = find(doc, id).ok_or_else(|| format!("the insight has no visual {id}"))?;
-    let (title, clip) = clip(doc, id)?;
-    let patch = json!([
-        {"op": "test", "path": format!("/pages/{pi}/id"), "value": doc.insight.pages[pi].id},
-        {"op": "test", "path": format!("/pages/{pi}/visuals/{vi}/id"), "value": id},
-        {"op": "remove", "path": format!("/pages/{pi}/visuals/{vi}")},
-    ]);
-    Ok(Removed { patch, title, clip })
+    let (title, clip) = clip(doc, ids)?;
+    let mut at: Vec<(usize, usize, &str)> = ids.iter().filter_map(|id| find(doc, id).map(|(p, v)| (p, v, *id))).collect();
+    // The last first, so none changes the place of the next.
+    at.sort_unstable_by(|a, b| b.cmp(a));
+    at.dedup();
+    let mut patch = Vec::new();
+    for (pi, vi, id) in at {
+        patch.push(json!({"op": "test", "path": format!("/pages/{pi}/id"), "value": doc.insight.pages[pi].id}));
+        patch.push(json!({"op": "test", "path": format!("/pages/{pi}/visuals/{vi}/id"), "value": id}));
+        patch.push(json!({"op": "remove", "path": format!("/pages/{pi}/visuals/{vi}")}));
+    }
+    Ok(Removed { patch: Value::Array(patch), title, clip })
 }
 
-/// Adds the visual the clipboard carries ([`clip`]) to page `page_id` (the first page when it is not found). It keeps
+/// Adds the visuals the clipboard carries ([`clip`]) to page `page_id` (the first page when it is not found). Each keeps
 /// its id when no visual has it (a cut pasted back), or takes `<id>-copy`, `<id>-copy-2`…; it keeps its place on the
 /// Desktop grid when that place is free, or takes the first free one, its other form factors then flowing from Desktop.
-/// Its dataset must be one of this insight's: a visual is not pasted without the query it reads.
+/// Off the grid it keeps its place. A theme of its own insight's that this one has not is left behind: it follows this
+/// insight's. Its dataset must be one of this insight's: a visual is not pasted without the query it reads.
 pub fn paste(doc: &Doc, page_id: Option<&str>, clip: &Value, t: &Texts) -> Result<Dropped, String> {
     if let Some(why) = &doc.read_only {
         return Err(why.clone());
@@ -198,38 +220,48 @@ pub fn paste(doc: &Doc, page_id: Option<&str>, clip: &Value, t: &Texts) -> Resul
     if clip.get("kind").and_then(Value::as_str) != Some(CLIP_KIND) {
         return Err(t.paste_nothing.to_string());
     }
-    let mut visual: Visual = clip.get("visual").cloned().and_then(|v| serde_json::from_value(v).ok()).ok_or(t.paste_nothing)?;
-    if !doc.insight.queries.iter().any(|q| q.id == visual.query) {
-        return Err(t.paste_no_query.replacen("{}", &visual.title, 1));
-    }
-    let insight = &doc.insight;
+    let carried = clip.get("visuals").cloned().or_else(|| clip.get("visual").map(|v| json!([v])));
+    let list: Vec<Visual> = carried.and_then(|v| serde_json::from_value(v).ok()).filter(|l: &Vec<Visual>| !l.is_empty()).ok_or(t.paste_nothing)?;
+    let mut insight = doc.insight.clone();
     let pi = page_id.and_then(|id| insight.pages.iter().position(|p| p.id == id)).unwrap_or(0);
-    let page = insight.pages.get(pi).ok_or("the insight has no page")?;
-    let taken = |id: &str| insight.pages.iter().flat_map(|p| p.visuals.iter()).any(|v| v.id == id);
-    if taken(&visual.id) {
-        let base = format!("{}-copy", visual.id);
-        let mut id = base.clone();
-        let mut n = 2;
-        while taken(&id) {
-            id = format!("{base}-{n}");
-            n += 1;
+    let page_id = insight.pages.get(pi).ok_or("the insight has no page")?.id.clone();
+    let mut patch = vec![json!({"op": "test", "path": format!("/pages/{pi}/id"), "value": page_id})];
+    let mut added = Vec::new();
+    for mut visual in list {
+        if !insight.queries.iter().any(|q| q.id == visual.query) {
+            return Err(t.paste_no_query.replacen("{}", &visual.title, 1));
         }
-        visual.id = id;
-    }
-    let want = visual.layout.get(&FormFactor::Desktop).copied().unwrap_or(Cell { x: 0, y: 0, w: 6, h: DEFAULT_ROWS });
-    let busy = cards(page, FormFactor::Desktop).into_iter().any(|c| want.x < c.cell.x + c.cell.w && c.cell.x < want.x + want.w && want.y < c.cell.y + c.cell.h && c.cell.y < want.y + want.h);
-    if busy || !visual.layout.contains_key(&FormFactor::Desktop) {
-        visual.layout.clear();
-        visual.layout.insert(FormFactor::Desktop, free_cell(page, want.w.min(COLUMNS), want.h));
-    }
-    let patch = json!([
-        {"op": "test", "path": format!("/pages/{pi}/id"), "value": page.id},
-        match page.visuals.is_empty() {
+        let taken = |id: &str| insight.pages.iter().flat_map(|p| p.visuals.iter()).any(|v| v.id == id);
+        if taken(&visual.id) {
+            let base = format!("{}-copy", visual.id);
+            let mut id = base.clone();
+            let mut n = 2;
+            while taken(&id) {
+                id = format!("{base}-{n}");
+                n += 1;
+            }
+            visual.id = id;
+        }
+        if let Some(s) = visual.style.as_mut() {
+            s.theme = s.theme.take().filter(|n| cobolt_insight::look::theme_css(&insight.theme, n).is_some());
+        }
+        visual.style = visual.style.take().filter(|s| *s != Default::default());
+        let page = &mut insight.pages[pi];
+        let want = visual.layout.get(&FormFactor::Desktop).copied().unwrap_or(Cell { x: 0, y: 0, w: 6, h: DEFAULT_ROWS });
+        let busy = cards(page, FormFactor::Desktop).into_iter().filter(|c| c.free.is_none()).any(|c| want.x < c.cell.x + c.cell.w && c.cell.x < want.x + want.w && want.y < c.cell.y + c.cell.h && c.cell.y < want.y + want.h);
+        if busy || !visual.layout.contains_key(&FormFactor::Desktop) {
+            visual.layout.clear();
+            visual.layout.insert(FormFactor::Desktop, free_cell(page, want.w.min(COLUMNS), want.h));
+        }
+        patch.push(match page.visuals.is_empty() {
             true => json!({"op": "add", "path": format!("/pages/{pi}/visuals"), "value": [visual]}),
             false => json!({"op": "add", "path": format!("/pages/{pi}/visuals/-"), "value": visual}),
-        },
-    ]);
-    Ok(Dropped { patch, visual: visual.id, title: visual.title, needs: None })
+        });
+        page.visuals.push(visual.clone());
+        added.push(visual);
+    }
+    let visuals: Vec<String> = added.iter().map(|v| v.id.clone()).collect();
+    Ok(Dropped { patch: Value::Array(patch), visual: visuals.last().cloned().unwrap_or_default(), visuals, title: titles(&added.iter().collect::<Vec<_>>()), needs: None })
 }
 
 /// Adds a visual of `kind` to page `page_id` (the first page when it is not found), reading `query`, the query chosen
@@ -293,5 +325,5 @@ pub fn drop(doc: &Doc, page_id: Option<&str>, kind: VisualKind, query: Option<&s
         true => json!({"op": "add", "path": format!("/pages/{pi}/visuals"), "value": [visual]}),
         false => json!({"op": "add", "path": format!("/pages/{pi}/visuals/-"), "value": visual}),
     });
-    Ok(Dropped { patch: Value::Array(patch), visual: visual.id, title: visual.title, needs: rebound.needs })
+    Ok(Dropped { patch: Value::Array(patch), visuals: vec![visual.id.clone()], visual: visual.id, title: visual.title, needs: rebound.needs })
 }

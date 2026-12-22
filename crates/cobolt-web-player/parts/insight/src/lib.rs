@@ -24,6 +24,7 @@
 //! The part never opens a connection or holds a token: the host sends the frames, as it sends the
 //! module's calls.
 
+pub mod backdrop;
 pub mod bar;
 pub mod cross;
 pub mod visuals;
@@ -31,7 +32,8 @@ pub mod visuals;
 use std::cell::RefCell;
 
 use cobolt_insight::layout::cards;
-use cobolt_insight::model::FormFactor;
+use cobolt_insight::look;
+use cobolt_insight::model::{Color, Ease, Enter, FormFactor, Hover, Idle, MarkHover, Style, Visual};
 use cobolt_insight::player::{Answered, PlayerDoc};
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
@@ -69,10 +71,12 @@ impl Player {
         // No style attribute (the host's CSP is `style-src 'self'`): the host places each card and colors the
         // page and the cards from `cards`, `canvas` and `columns` through the CSSOM.
         let theme = &self.doc.insight.theme;
+        let canvas = look::canvas(theme);
         let mut html = format!("<div class=\"pr-insight-page\" data-page=\"{}\" data-form-factor=\"{}\">", escape(&page.id), ff.name());
         let mut list = Vec::new();
         for c in &placed {
             let v = c.visual;
+            let worn = look::resolve(theme, v.style.as_ref());
             let colors = visuals::Paint::of(theme, v).colors();
             let kind = serde_json::to_value(v.kind).ok().and_then(|k| k.as_str().map(str::to_string)).unwrap_or_default();
             html.push_str(&format!(
@@ -83,12 +87,16 @@ impl Player {
             list.push(json!({
                 "visual": v.id, "kind": kind, "title": v.title,
                 "x": c.cell.x, "y": c.cell.y, "w": c.cell.w, "h": c.cell.h, "flowed": c.flowed,
+                "free": c.free,
                 "colors": colors,
+                "look": card_look(&worn, v),
             }));
         }
         html.push_str("</div>");
-        let canvas = theme.canvas.color.as_ref().map(|c| c.to_string());
-        Ok(json!({ "page": page.id, "formFactor": ff.name(), "columns": ff.columns(), "canvas": canvas, "cards": list, "html": html }))
+        // As tall as the lowest card that is off the grid: the grid grows with its own.
+        let bottom = placed.iter().filter_map(|c| c.free).map(|f| f.y + f.h).fold(0.0, f64::max);
+        let backdrop = backdrop::draw(look::canvas_backdrop(&canvas).as_ref(), &[], "page");
+        Ok(json!({ "page": page.id, "formFactor": ff.name(), "columns": ff.columns(), "canvas": look::canvas_css(&canvas), "backdrop": backdrop, "bottom": bottom, "cards": list, "html": html }))
     }
 
     /// What each visual of page `page` sends against `version` (`draft` or a version number): the
@@ -126,6 +134,28 @@ impl Player {
         cross::gesture(&self.doc, &mut self.session, page, version, g)
     }
 }
+
+/// What the host gives card `v` beside its colors (spec 125): CSS properties to set, and how it moves. A card whose
+/// look says nothing has no `css`, and moves as every card did: its values grow from zero.
+fn card_look(worn: &Style, v: &Visual) -> Value {
+    let palette = visuals::palette(worn, v.scheme);
+    let series = palette.first().and_then(|c| Color::parse(&cobolt_insight::contrast::hex([c[0], c[1], c[2]]))).expect("a palette has a color");
+    let css: serde_json::Map<String, Value> = look::card_css(worn, &series).into_iter().map(|(k, x)| (k.to_string(), json!(x))).collect();
+    let still = !v.anim;
+    json!({
+        "css": css,
+        "backdrop": backdrop::draw(worn.backdrop.as_ref(), &worn.colors, &v.id),
+        "hover": worn.hover.unwrap_or(Hover::None).name(),
+        "markHover": worn.mark_hover.unwrap_or(MarkHover::None).name(),
+        "enter": if still { Enter::None } else { worn.enter.unwrap_or(Enter::Grow) }.name(),
+        "ms": worn.enter_ms.unwrap_or(ENTER_MS),
+        "ease": worn.ease.unwrap_or(Ease::Out).name(),
+        "idle": if still { Idle::None } else { worn.idle.unwrap_or(Idle::None) }.name(),
+    })
+}
+
+/// How long an entrance and an update take when the look does not say, in milliseconds.
+const ENTER_MS: f64 = 600.0;
 
 /// What [`Player::draw`] is asked to draw: one visual, its answer, its card's size and the frame.
 #[derive(Debug, Default)]

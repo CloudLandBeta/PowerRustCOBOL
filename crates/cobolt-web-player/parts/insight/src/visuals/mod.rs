@@ -28,6 +28,7 @@
 mod axes;
 mod bars;
 mod donut;
+mod fx;
 mod gauge;
 mod kpi;
 mod lines;
@@ -38,7 +39,8 @@ use std::fmt::Write as _;
 use cobolt_insight::fields::{slot_caption, PageField, Slot};
 use cobolt_insight::model::semantic::Better;
 pub(crate) use cobolt_insight::contrast;
-use cobolt_insight::model::{Scheme, Theme, Visual, VisualKind};
+use cobolt_insight::look;
+use cobolt_insight::model::{Ease, Enter, Scheme, Style, Theme, Visual, VisualKind};
 use cobolt_insight::player::Answered;
 use serde_json::Value;
 
@@ -61,6 +63,22 @@ pub struct Paint {
     /// Above target, below target: a green and a red that read on the card.
     pub good: Rgba,
     pub bad: Rgba,
+    /// The marks' gradients, opacity, corners, shadow and glow (spec 125).
+    pub marks: fx::Marks,
+    /// How the values move to where they are.
+    ease: Ease,
+    stagger: bool,
+    /// The values grow from zero on enter; else the host moves the finished picture in.
+    grow: bool,
+}
+
+/// The series' colors under `look`: its own, or the scheme's.
+pub fn palette(look: &Style, scheme: Scheme) -> Vec<Rgba> {
+    if look.colors.is_empty() {
+        contrast::palette(scheme).into_iter().map(rgba).collect()
+    } else {
+        look.colors.iter().map(|c| c.rgb()).map(|(r, g, b)| [r, g, b, 255]).collect()
+    }
 }
 
 fn rgba(c: contrast::Rgb) -> Rgba {
@@ -74,24 +92,32 @@ pub(crate) fn rgb3(c: Rgba) -> contrast::Rgb {
 impl Paint {
     /// The colors of `visual` under `theme`.
     pub fn of(theme: &Theme, visual: &Visual) -> Paint {
-        Paint::build(contrast::card_colors(theme, visual.style.as_ref()), visual.scheme)
+        let look = look::resolve(theme, visual.style.as_ref());
+        let ground = look::card_ground(theme, &look);
+        Paint::build(contrast::look_colors(theme, &look), visual.scheme, &look, &visual.id, ground)
     }
 
     /// The default colors (a white card, Auto ink) with `scheme`'s palette.
     pub fn for_scheme(scheme: Scheme) -> Paint {
-        Paint::build(contrast::card_colors(&Theme::default(), None), scheme)
+        let c = contrast::card_colors(&Theme::default(), None);
+        Paint::build(c, scheme, &Style::default(), "", look::Ground::flat(c.card))
     }
 
-    fn build(c: contrast::CardColors, scheme: Scheme) -> Paint {
-        let (good, bad) = contrast::status_colors(c.card);
+    fn build(c: contrast::CardColors, scheme: Scheme, look: &Style, id: &str, ground: look::Ground) -> Paint {
+        // Read on the card's worst place for its ink, which is the worst for a green and a red of that tone.
+        let (good, bad) = contrast::status_colors(ground.worst(c.ink));
         Paint {
             card: rgba(c.card),
             ink: rgba(c.ink),
             muted: rgba(c.muted),
             rule: rgba(contrast::rule(&c)),
-            palette: contrast::palette(scheme).into_iter().map(rgba).collect(),
+            palette: palette(look, scheme),
             good: rgba(good),
             bad: rgba(bad),
+            marks: fx::Marks::of(id, look),
+            ease: look.ease.unwrap_or(Ease::Out),
+            stagger: look.stagger.unwrap_or(false),
+            grow: matches!(look.enter, None | Some(Enter::Grow)),
         }
     }
 
@@ -107,6 +133,16 @@ impl Paint {
 
     fn series(&self, i: usize) -> Rgba {
         self.palette[i % self.palette.len().max(1)]
+    }
+
+    /// The paint of series `i`'s marks: its gradient, or its color.
+    fn fill(&self, i: usize) -> String {
+        self.marks.paint(i, self.series(i))
+    }
+
+    /// The color series `i` is known by: in the legend, on a line.
+    fn known_by(&self, i: usize) -> Rgba {
+        self.marks.known_by(i, self.series(i))
     }
 }
 
@@ -167,8 +203,8 @@ const CREDIT: f64 = 14.0;
 
 /// Draw `visual` from `answer`, for a card body `w` × `h` CSS pixels.
 pub fn draw(visual: &Visual, fields: &[PageField], answer: &Answered, w: f64, h: f64, paint: &Paint, motion: &Motion) -> Result<Drawn, String> {
-    let still = motion.reduce || !visual.anim;
-    let m = Motion { t: if still { 1.0 } else { ease(motion.t.clamp(0.0, 1.0)) }, previous: if still { None } else { motion.previous }, highlight: motion.highlight, band: motion.band, reduce: motion.reduce };
+    let still = motion.reduce || !visual.anim || (motion.previous.is_none() && !paint.grow);
+    let m = Motion { t: if still { 1.0 } else { motion.t.clamp(0.0, 1.0) }, previous: if still { None } else { motion.previous }, highlight: motion.highlight, band: motion.band, reduce: motion.reduce };
     // What a licence asks to show has a line of its own under the visual, whatever its kind.
     let credit = if answer.credits.is_empty() { 0.0 } else { CREDIT };
     let cx = Cx { visual, fields, w: w.max(40.0), h: (h - credit).max(30.0), paint, motion: m };
@@ -205,9 +241,20 @@ pub fn kind_name(kind: VisualKind) -> String {
     serde_json::to_value(kind).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()
 }
 
-/// Ease-out cubic: fast, then settling.
-fn ease(t: f64) -> f64 {
-    1.0 - (1.0 - t).powi(3)
+/// How far along a movement is at `t`, as `how` goes.
+fn ease(how: Ease, t: f64) -> f64 {
+    match how {
+        // Cubic: fast, then settling.
+        Ease::Out => 1.0 - (1.0 - t).powi(3),
+        Ease::InOut if t < 0.5 => 4.0 * t.powi(3),
+        Ease::InOut => 1.0 - (2.0 - 2.0 * t).powi(3) / 2.0,
+        Ease::Linear => t,
+        // A little past the end, and back.
+        Ease::Spring => {
+            let b = 1.4;
+            1.0 + (b + 1.0) * (t - 1.0).powi(3) + b * (t - 1.0).powi(2)
+        }
+    }
 }
 
 /// What every visual draws with.
@@ -246,8 +293,39 @@ impl Cx<'_> {
 
     /// The value `now` has reached in this frame, from `before` (`None`: from zero).
     pub fn tween(&self, before: Option<f64>, now: f64) -> f64 {
+        self.tween_at(before, now, 0, 1)
+    }
+
+    /// The same for category `i` of `n`, which starts after the ones before it when the look has them follow each other.
+    pub fn tween_at(&self, before: Option<f64>, now: f64, i: usize, n: usize) -> f64 {
         let from = before.unwrap_or(0.0);
-        from + (now - from) * self.motion.t
+        from + (now - from) * self.eased(i, n)
+    }
+
+    /// The number written while `now` is on its way: never past it, and with no more decimals than it has.
+    pub fn count(&self, before: Option<f64>, now: f64) -> f64 {
+        self.count_at(before, now, 0, 1)
+    }
+
+    /// The same for category `i` of `n`.
+    pub fn count_at(&self, before: Option<f64>, now: f64, i: usize, n: usize) -> f64 {
+        let along = self.eased(i, n).clamp(0.0, 1.0);
+        if along == 1.0 {
+            return now;
+        }
+        let from = before.unwrap_or(0.0);
+        let unit = [1.0, 10.0, 100.0].into_iter().find(|u| ((now * u).round() - now * u).abs() < 1e-6).unwrap_or(100.0);
+        ((from + (now - from) * along) * unit).round() / unit
+    }
+
+    /// How far category `i` of `n` has moved in this frame.
+    pub fn eased(&self, i: usize, n: usize) -> f64 {
+        let mut t = self.motion.t;
+        if self.paint.stagger && n > 1 {
+            // The last one starts half way through.
+            t = ((t - 0.5 * i as f64 / (n - 1) as f64) / 0.5).clamp(0.0, 1.0);
+        }
+        ease(self.paint.ease, t)
     }
 
     /// Categories are selected and `key` is not one of them.
@@ -277,11 +355,23 @@ impl Cx<'_> {
 
     /// The color and `class` of text about category `key` drawn on its mark of color `fill`: white or black,
     /// whichever reads on the mark as it shows (dimmed or not) over the card.
-    pub fn text_on(&self, base: &str, key: &str, fill: Rgba) -> (Rgba, String) {
+    pub fn text_on(&self, base: &str, key: &str, series: usize) -> (Rgba, String) {
         let dim = self.dimmed(key);
         let alpha = if dim { contrast::DIM_ALPHA } else { 1.0 };
-        let ink = rgba(contrast::ink_on_mark(rgb3(fill), alpha, rgb3(self.paint.card)));
+        let under = fx::over(&self.paint.marks.shown(series, self.paint.series(series)), self.paint.card, alpha);
+        let low = |ink: contrast::Rgb| under.iter().map(|u| contrast::ratio(ink, *u)).fold(f64::MAX, f64::min);
+        let ink = rgba(if low(contrast::WHITE) >= low(contrast::BLACK) { contrast::WHITE } else { contrast::BLACK });
         (ink, if dim { format!(" class=\"{base} pr-iv-dim\"") } else { format!(" class=\"{base}\"") })
+    }
+
+    /// The `<defs>` the marks of `series` series need, for right after [`Cx::svg_open`].
+    pub fn defs(&self, series: usize) -> String {
+        self.paint.marks.defs(series, |i| self.paint.series(i), self.w, self.h)
+    }
+
+    /// The opening `<g>` of the marks.
+    pub fn marks_open(&self) -> String {
+        format!("<g class=\"pr-iv-marks\"{}>", self.paint.marks.filter())
     }
 
     /// The opening `<svg>` of the visual.
@@ -328,6 +418,8 @@ pub(crate) struct Grid {
     pub series: Vec<String>,
     /// `[series][category]`.
     pub values: Vec<Vec<Option<f64>>>,
+    /// The numbers written beside them in this frame ([`Cx::count_at`]).
+    pub said: Vec<Vec<Option<f64>>>,
     /// The Reference measure, by category.
     pub reference: Option<Vec<Option<f64>>>,
     pub measure: String,
@@ -382,6 +474,7 @@ impl Grid {
         Ok(Grid {
             cats,
             series,
+            said: values.clone(),
             values,
             reference: r.map(|_| reference),
             measure: cx.named(measure),
@@ -399,11 +492,13 @@ impl Grid {
     /// This grid as the frame shows it: every value tweened from the previous answer's (or from zero).
     pub fn framed(mut self, cx: &Cx) -> Grid {
         let before = cx.motion.previous.and_then(|p| Grid::of(cx, p).ok());
+        let n = self.cats.len();
         for (si, s) in self.series.clone().iter().enumerate() {
             for (ci, c) in self.cats.clone().iter().enumerate() {
                 if let Some(now) = self.values[si][ci] {
                     let was = before.as_ref().and_then(|b| b.get(s, c));
-                    self.values[si][ci] = Some(cx.tween(was, now));
+                    self.values[si][ci] = Some(cx.tween_at(was, now, ci, n));
+                    self.said[si][ci] = Some(cx.count_at(was, now, ci, n));
                 }
             }
         }
@@ -415,7 +510,7 @@ impl Grid {
         if let Some(r) = self.reference.as_mut() {
             for (ci, v) in r.iter_mut().enumerate() {
                 if let Some(now) = *v {
-                    *v = Some(cx.tween(was(&self.cats[ci]), now));
+                    *v = Some(cx.tween_at(was(&self.cats[ci]), now, ci, n));
                 }
             }
         }

@@ -149,12 +149,33 @@ impl CardColors {
     }
 }
 
-/// The colors of a card: the visual's `style` over the theme.
+/// The colors of a card: the visual's `style` over the theme. Where gradients, transparency or an animation give the
+/// card more than one color (spec 125 R11), the ink and the muted tone are the ones that read on its darkest and on
+/// its lightest place, and the ratio is the lowest of the two.
 pub fn card_colors(theme: &Theme, style: Option<&Style>) -> CardColors {
-    let card = style.and_then(|s| s.bg.as_ref()).or(theme.card.as_ref()).map_or(DEFAULT_CARD, rgb_of);
-    let custom = style.and_then(|s| s.ink.as_ref()).or(theme.ink.as_ref()).map(rgb_of);
-    let ink = custom.unwrap_or_else(|| auto_ink(card));
-    CardColors { card, ink, muted: tone(ink, card, AA), auto: custom.is_none(), ratio: ratio(ink, card) }
+    look_colors(theme, &crate::look::resolve(theme, style))
+}
+
+/// [`card_colors`] of a look already resolved.
+pub fn look_colors(theme: &Theme, look: &Style) -> CardColors {
+    let ground = crate::look::card_ground(theme, look);
+    let custom = look.ink.as_ref().map(rgb_of);
+    let ink = custom.unwrap_or_else(|| ink_on(&ground));
+    CardColors { card: ground.color, ink, muted: tone(ink, ground.worst(ink), AA), auto: custom.is_none(), ratio: ground.ratio(ink) }
+}
+
+/// The Auto ink on a ground of more than one color: [`auto_ink`]'s rule on its worst place.
+fn ink_on(g: &crate::look::Ground) -> Rgb {
+    if g.dark == g.light {
+        return auto_ink(g.dark);
+    }
+    let best = |a: Rgb, b: Rgb| if g.ratio(a) >= g.ratio(b) { a } else { b };
+    let soft = best(NEAR_WHITE, NEAR_BLACK);
+    if g.ratio(soft) >= AA {
+        soft
+    } else {
+        best(WHITE, BLACK)
+    }
 }
 
 /// What the inspector says of a ratio: "Contrast 17.6:1 · passes WCAG AAA".

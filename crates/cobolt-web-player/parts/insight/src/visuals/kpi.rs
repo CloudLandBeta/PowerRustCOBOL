@@ -31,7 +31,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
     let small = (big * 0.34).clamp(10.0, 14.0);
     let cy = if reference.is_some() { h * 0.46 } else { h * 0.55 };
     let shown = match value {
-        Some(x) => full(cx.tween(before, x)),
+        Some(x) => full(cx.count(before, x)),
         None => "—".into(),
     };
     out.push_str(&label(w / 2.0, cy + big * 0.35, "middle", big, p.ink, &shown, " font-weight=\"600\" class=\"pr-iv-value\""));

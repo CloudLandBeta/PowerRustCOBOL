@@ -25,11 +25,11 @@ pub(crate) struct Framed {
 fn entries(cx: &Cx, g: &Grid) -> Vec<(String, super::Rgba, bool)> {
     let mut out: Vec<(String, super::Rgba, bool)> = Vec::new();
     if g.series.len() > 1 {
-        out.extend(g.series.iter().enumerate().map(|(i, s)| (s.clone(), cx.paint.series(i), false)));
+        out.extend(g.series.iter().enumerate().map(|(i, s)| (s.clone(), cx.paint.known_by(i), false)));
     }
     if g.reference.is_some() {
         if out.is_empty() {
-            out.push((g.measure.clone(), cx.paint.series(0), false));
+            out.push((g.measure.clone(), cx.paint.known_by(0), false));
         }
         out.push((g.reference_label.clone(), cx.paint.ink, true));
     }

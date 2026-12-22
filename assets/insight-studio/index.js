@@ -9,7 +9,10 @@
 // Studio's server (api/call) to the IDE's development backend.
 import init, { shell, lang, queries_pane, visuals_pane, drop_visual, copy_visual, remove_visual, paste_visual, canvas_doc, format_pane, format_change,
   flow_stage, flow_preview, flow_add, flow_connect, flow_move, flow_remove, flow_unlink, flow_set, flow_formula,
-  sources_stage, opening_step, step_hint, filter_add, filter_set, filter_remove } from './studio.js';
+  sources_stage, opening_step, step_hint, filter_add, filter_set, filter_remove,
+  look_pane, look_change, look_place, theme_open, theme_check, theme_save, theme_delete } from './studio.js';
+// How a page and its cards look and move (spec 125): the published page's own code, so the canvas shows what is published.
+import { setColors, prDressPage, prDressCard, prPlace, prEnter, prGrow, prPointer } from './part/look.js';
 
 const ready = init();
 // The rails (T47): declared before `state`, whose panes are read from the page's storage.
@@ -22,11 +25,17 @@ const MIN_STAGE = 360;
 
 const state = {
   lang: 'en', id: '', opened: null, catalog: null, query: '', samples: {}, undo: 0, redo: 0, clip: '',
-  page: '', ff: 'desktop', canvas: null, drawing: 0, selected: '', left: 'visuals', inspector: 'format', preview: false, unanswered: false,
+  page: '', ff: 'desktop', canvas: null, drawing: 0, left: 'visuals', inspector: 'format', preview: false, unanswered: false,
   // Preview's reader (T55): each visual's last answer (to redraw its highlight, to brush it), the filter bar's chips, the
   // document and page the part's session belongs to, and a brush being dragged.
   answers: new Map(), chips: [], openedDoc: '', openedPage: '', holder: null, brushing: null, suppressClick: false,
   panes: loadPanes(),
+  // The visuals selected, the last one picked at the end: that one the Format tab edits, all of them the Style tab (spec 125).
+  picked: [],
+  get selected() { return this.picked[this.picked.length - 1] || ''; },
+  set selected(v) { this.picked = v ? [v] : []; },
+  // A theme being written ({ name, css, was }), the skeleton the canvas shows, and a card being dragged or resized.
+  theme: null, sk: null, moving: null,
   // The Data mode (spec 118 T15): the project's flows, the flow open, its selected step or connection, a gesture.
   data: false, flows: null, flow: null, fsel: '', fedge: '', fgesture: null, fpreview: 0, freveal: '',
   // The Data step (spec 124 T5): on or not, and the data source whose columns show (by its table).
@@ -73,14 +82,6 @@ function cardOf(root, visual) {
   return root.querySelector(`.pr-insight-card[data-visual="${CSS.escape(visual)}"]`);
 }
 
-function setColors(el, c) {
-  if (!c) return;
-  el.style.setProperty('--pr-iv-card', c.card);
-  el.style.setProperty('--pr-iv-ink', c.ink);
-  el.style.setProperty('--pr-iv-muted', c.muted);
-  el.style.setProperty('--pr-iv-rule', c.rule);
-}
-
 function message(root, visual, text) {
   const body = cardOf(root, visual)?.querySelector('.pr-insight-body');
   if (!body) return;
@@ -91,15 +92,14 @@ function message(root, visual, text) {
   body.replaceChildren(p);
 }
 
-function drawCard(root, visual, answer) {
+function drawCard(root, visual, answer, t = 1) {
   const card = cardOf(root, visual);
   if (!card) return;
   const body = card.querySelector('.pr-insight-body');
-  const r = body.getBoundingClientRect();
   try {
     const out = partCall('draw', {
-      page: state.page, visual, answer, t: 1,
-      width: Math.max(40, Math.floor(r.width - 16)), height: Math.max(40, Math.floor(r.height - 14)),
+      page: state.page, visual, answer, t, reduceMotion: false,
+      width: Math.max(40, body.clientWidth - 16), height: Math.max(40, body.clientHeight - 14),
     });
     body.innerHTML = out.markup; // the part's markup: every text in it is escaped
     body.classList.remove('pr-insight-busy');
@@ -122,10 +122,55 @@ async function ask(root, generation, r) {
       return message(root, r.visual, answer.message || (answer.status === '90' ? 'The data could not be read.' : '—'));
     }
     state.answers.set(r.visual, answer);
-    drawCard(root, r.visual, answer);
+    // In Preview a visual comes in as it does published; while designing it is simply there.
+    if (state.preview && state.entering) grow(root, r.visual, answer);
+    else drawCard(root, r.visual, answer);
   } catch (e) {
     // No answer (the Backend is not up, or failed to start): the canvas asks again when the window is back in front.
     if (generation === state.drawing) { state.unanswered = true; message(root, r.visual, String((e && e.message) || e)); }
+  }
+}
+
+// The page and its cards wear what the skeleton says.
+function dress(holder, sk) {
+  state.sk = sk;
+  prDressPage(holder.firstElementChild, sk);
+  for (const c of sk.cards) {
+    const card = cardOf(holder, c.visual);
+    if (!card) continue;
+    prDressCard(card, c);
+    card.tabIndex = 0;
+  }
+  paintPicked();
+}
+
+// A visual's values grow to where they are, or its picture is drawn whole when its card comes in another way.
+function grow(root, visual, answer) {
+  const card = cardOf(root, visual);
+  if (!card) return;
+  if (card.dataset.enter !== 'grow') drawCard(root, visual, answer);
+  else prGrow(card, (t) => drawCard(root, visual, answer, t), () => card.isConnected);
+}
+
+// The canvas in a new look, with the answers it already has: a style or a place changed, no data did. False when the
+// cards are not the same ones; the canvas is then drawn from the start. `text` is the document to show, else the draft's.
+function relook(text) {
+  if (!part || !state.holder || !state.sk || !state.canvas) return false;
+  try {
+    if (!text) {
+      state.canvas = JSON.parse(canvas_doc(request()));
+      text = state.canvas.doc;
+    }
+    part.open(text);
+    partCall('visit', { page: state.page });
+    const sk = partCall('skeleton', { page: state.page, formFactor: state.ff });
+    const ids = (s) => s.cards.map((c) => c.visual).sort().join(' ');
+    if (ids(sk) !== ids(state.sk) || !state.holder.firstElementChild) return false;
+    dress(state.holder, sk);
+    for (const [visual, answer] of state.answers) drawCard(state.holder, visual, answer);
+    return true;
+  } catch (e) {
+    return false;
   }
 }
 
@@ -192,19 +237,12 @@ async function drawCanvas() {
   // Laid out for the form factor chosen (§4.2: each has its own layout; one without flows from Desktop, T21).
   const sk = partCall('skeleton', { page: state.page, formFactor: state.ff });
   holder.innerHTML = sk.html; // the part's markup: every text in it is escaped
-  const pageEl = holder.firstElementChild;
-  pageEl.style.setProperty('--pr-insight-columns', String(sk.columns));
   paintFormFactor(sk.columns);
-  if (sk.canvas) pageEl.style.background = sk.canvas;
-  for (const c of sk.cards) {
-    const card = cardOf(holder, c.visual);
-    if (!card) continue;
-    card.style.gridColumn = `${c.x + 1} / span ${c.w}`;
-    card.style.gridRow = `${c.y + 1} / span ${c.h}`;
-    card.tabIndex = 0;
-    card.classList.toggle('selected', c.visual === state.selected);
-    setColors(card, c.colors);
-  }
+  dress(holder, sk);
+  prPointer(root, () => !state.moving);
+  state.entering = state.preview && state.entered !== state.page;
+  state.entered = state.preview ? state.page : '';
+  if (state.entering) sk.cards.forEach((c, i) => { const card = cardOf(holder, c.visual); if (card) prEnter(card, i); });
   await Promise.all(partCall('requests', { page: state.page, version: 'draft' }).map((r) => ask(holder, generation, r)));
 }
 
@@ -403,7 +441,7 @@ function toClipboard(text) {
 async function removeVisual(cut) {
   let r;
   try {
-    r = JSON.parse(remove_visual(request({ visual: state.selected })));
+    r = JSON.parse(remove_visual(request({ visuals: state.picked })));
   } catch (e) {
     status(String(e), true);
     return;
@@ -429,7 +467,7 @@ async function pasteVisual(text) {
   }
   try {
     const answer = await call('api/patch', { id: state.id, patch: r.patch });
-    state.selected = r.visual;
+    state.picked = r.visuals;
     changed(answer);
     status(r.pasted, false);
   } catch (e) {
@@ -451,7 +489,7 @@ document.addEventListener('keydown', (ev) => {
   } else if (mod && !ev.shiftKey && key === 'c' && state.selected && !String(getSelection()).trim()) {
     ev.preventDefault();
     try {
-      const c = JSON.parse(copy_visual(request({ visual: state.selected })));
+      const c = JSON.parse(copy_visual(request({ visuals: state.picked })));
       toClipboard(c.clip);
       status(c.copied, false);
     } catch (e) {
@@ -461,6 +499,13 @@ document.addEventListener('keydown', (ev) => {
     // The browser's paste event carries the system clipboard; without one, the Studio's own copy is pasted.
     clearTimeout(pastePending);
     pastePending = setTimeout(() => { if (state.clip) pasteVisual(state.clip); }, 60);
+  } else if (mod && !ev.shiftKey && key === 'a' && !state.data && !state.sources) {
+    // Every visual of the page (spec 125): a theme then dresses them all.
+    ev.preventDefault();
+    pick((state.sk ? state.sk.cards : []).map((c) => c.visual));
+  } else if (!mod && ev.key.startsWith('Arrow') && state.selected && (ev.target === document.body || ev.target.closest('.canvas'))) {
+    ev.preventDefault();
+    nudge(ev.key, ev.shiftKey);
   } else if (mod && key === 'z') {
     ev.preventDefault();
     if (!(ev.shiftKey ? state.redo : state.undo)) return;
@@ -492,14 +537,63 @@ function paintFormat() {
     body.className = 'fmt-body';
     pane.append(body);
   }
-  body.innerHTML = format_pane(request({ visual: state.selected }));
+  body.innerHTML = format_pane(request({ visual: state.selected, visuals: state.picked }));
+  paintStyle();
 }
 
-function select(visual) {
-  state.selected = visual;
-  for (const c of app().querySelectorAll('.canvas .pr-insight-card')) c.classList.toggle('selected', c.dataset.visual === visual);
+// The Style tab (spec 125). What was open, scrolled to and focused stays so: a change draws the pane again.
+function paintStyle() {
+  const pane = app().querySelector('.pane.style');
+  if (!pane || !state.opened) return;
+  const open = new Set([...pane.querySelectorAll('details[open]')].map((d) => d.dataset.sect));
+  const at = pane.contains(document.activeElement) ? document.activeElement : null;
+  const [look, value, place] = at ? [at.dataset.look, at.dataset.value, at.dataset.place] : [];
+  const top = pane.scrollTop;
+  pane.innerHTML = look_pane(request({ visuals: state.picked, ff: state.ff, edit: state.theme || undefined }));
+  for (const d of pane.querySelectorAll('details')) d.open = open.has(d.dataset.sect);
+  pane.scrollTop = top;
+  const again = look
+    ? [...pane.querySelectorAll('[data-look]')].find((e) => e.dataset.look === look && e.dataset.value === value)
+    : place && pane.querySelector(`[data-place="${place}"]`);
+  if (again) again.focus({ preventScroll: true });
+}
+
+function paintPicked() {
+  for (const c of app().querySelectorAll('.canvas .pr-insight-card')) {
+    const on = !state.preview && state.picked.includes(c.dataset.visual);
+    c.classList.toggle('selected', on);
+    // One visual selected has a corner to resize it by.
+    const corner = c.querySelector(':scope > .rsz');
+    const wants = on && state.picked.length === 1 && !state.opened.readOnly;
+    if (wants && !corner) {
+      const i = document.createElement('i');
+      i.className = 'rsz';
+      i.setAttribute('aria-hidden', 'true');
+      c.append(i);
+    } else if (!wants && corner) {
+      corner.remove();
+    }
+    // Round corners cut the card's own: the handle sits where the curve passes, so it can be held.
+    const handle = c.querySelector(':scope > .rsz');
+    if (handle) {
+      const cut = `${Math.round((parseFloat(getComputedStyle(c).borderBottomRightRadius) || 0) * 0.29)}px`;
+      handle.style.right = cut;
+      handle.style.bottom = cut;
+    }
+  }
+}
+
+function pick(visuals) {
+  state.picked = visuals;
+  state.theme = null;
+  paintPicked();
   paintFormat();
-  paintQueries(); // the selected visual's query is the one open
+  paintQueries();
+}
+
+// The visual selected alone; its query is the one open.
+function select(visual) {
+  pick(visual ? [visual] : []);
 }
 
 function formatChange(el) {
@@ -525,6 +619,229 @@ async function formatSend(asked) {
     status(e.message, true);
     paintFormat();
   }
+}
+
+// ── the Style tab (spec 125) ──────────────────────────────────────────────────
+// Every change is made by the Studio's Rust (look.rs) and is one patch of the draft, so one undo, however many visuals
+// are selected. A slider or a color shows on the canvas while it moves, and is written when it is let go.
+
+const lookValue = (el) => {
+  if (el.dataset.value !== undefined) return el.dataset.value;
+  if (el.type === 'checkbox') return el.checked ? el.dataset.on : el.dataset.off;
+  return el.value;
+};
+
+async function lookSend(make, arg, play) {
+  let made;
+  try {
+    made = JSON.parse(make(request(Object.assign({ visuals: state.picked, ff: state.ff }, arg))));
+  } catch (e) {
+    status(String(e), true);
+    paintStyle();
+    relook();
+    return false;
+  }
+  if (!made.patch.length) {
+    if (arg.edit) state.theme = null; // saved as it was
+    paintStyle();
+    return true;
+  }
+  try {
+    const answer = await call('api/patch', { id: state.id, patch: made.patch });
+    state.opened = answer;
+    state.undo = answer.undo || 0;
+    state.redo = answer.redo || 0;
+    if (arg.edit) state.theme = null;
+    paint();
+    if (!relook()) await drawCanvas();
+    const errors = answer.errors || [];
+    status(errors.length ? errors.join(' · ') : made.message, errors.length > 0);
+    if (play) playEntrance(state.picked);
+    return true;
+  } catch (e) {
+    status(e.message, true);
+    paintStyle();
+    relook();
+    return false;
+  }
+}
+
+// The entrance of `visuals`, or of the whole page, as a reader sees it.
+function playEntrance(visuals) {
+  if (!state.holder || !state.sk) return;
+  state.sk.cards.filter((c) => !visuals.length || visuals.includes(c.visual)).forEach((c, i) => {
+    const card = cardOf(state.holder, c.visual);
+    if (!card) return;
+    prEnter(card, i);
+    const answer = state.answers.get(c.visual);
+    if (answer) grow(state.holder, c.visual, answer);
+  });
+}
+
+// A slider or a color picker being moved: the canvas shows it, nothing is written. One picture a frame at most.
+let trying = 0;
+document.addEventListener('input', (ev) => {
+  const el = ev.target;
+  if (!el.closest || !el.closest('.pane.style')) return;
+  if (el.dataset.css) {
+    const says = el.closest('.look').querySelector('.css-says');
+    state.theme[el.dataset.css === 'name' ? 'name' : 'css'] = el.value;
+    if (el.dataset.css === 'text' && says) says.outerHTML = theme_check(state.lang, el.value);
+    return;
+  }
+  if (!el.dataset.look || !['range', 'color'].includes(el.type)) return;
+  const shown = el.closest('label')?.querySelector('output');
+  if (shown) shown.textContent = el.dataset.unit === '%' ? `${Math.round(el.value * 100)}%` : `${el.value}${el.dataset.unit}`;
+  if (trying) return;
+  trying = requestAnimationFrame(() => {
+    trying = 0;
+    if (!el.isConnected) return;
+    try {
+      const { patch } = JSON.parse(look_change(request({ visuals: state.picked, what: el.dataset.look, value: lookValue(el) })));
+      const opened = structuredClone(state.opened);
+      for (const op of patch) applyOp(opened.insight, op);
+      relook(JSON.parse(canvas_doc(JSON.stringify({ lang: state.lang, opened, catalog: state.catalog }))).doc);
+    } catch (e) { /* what cannot be shown yet is said when it is let go */ }
+  });
+});
+
+// One operation of the Studio's own patches (`add` or `remove` of an object's member, `test`), on a copy to show.
+function applyOp(doc, op) {
+  if (op.op === 'test') return;
+  const keys = op.path.split('/').slice(1);
+  const last = keys.pop();
+  const at = keys.reduce((o, k) => o[k], doc);
+  if (op.op === 'remove') delete at[last];
+  else at[last] = op.value;
+}
+
+document.addEventListener('change', async (ev) => {
+  const el = ev.target;
+  if (!el.closest || !el.closest('.pane.style')) return;
+  if (el.dataset.look) {
+    const what = el.dataset.look;
+    lookSend(look_change, { what, value: lookValue(el) }, ['enter', 'enterMs', 'ease', 'stagger'].includes(what));
+  } else if (el.dataset.place) {
+    lookSend(look_place, { visual: state.selected, what: el.dataset.place, value: el.type === 'checkbox' ? String(el.checked) : el.value });
+  } else if (el.dataset.act === 'import-css' && el.files[0]) {
+    const file = el.files[0];
+    if (file.size > 64 * 1024) { status(`${file.name}: > 64 KB`, true); return; }
+    const css = await file.text();
+    state.theme = Object.assign(JSON.parse(theme_open(request({}))), { name: file.name.replace(/\.css$/i, '').slice(0, 40), css });
+    paintStyle();
+  }
+});
+
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest && ev.target.closest('.pane.style button');
+  if (!b) return;
+  if (b.dataset.look !== undefined) {
+    const theme = b.dataset.look === 'theme';
+    lookSend(look_change, { what: b.dataset.look, value: b.dataset.value || '' }, theme);
+  } else if (b.dataset.place) {
+    lookSend(look_place, { visual: state.selected, what: b.dataset.place, value: '' });
+  }
+  const act = b.dataset.act;
+  if (act === 'play') playEntrance(state.picked);
+  if (act === 'save-as' || act === 'new-css' || act === 'edit-css') {
+    state.theme = JSON.parse(theme_open(request({ name: b.dataset.name || '', visual: state.selected, save: act === 'save-as' })));
+    paintStyle();
+    app().querySelector('.pane.style').scrollTop = 0;
+    app().querySelector('.pane.style [data-css="name"]').focus();
+  }
+  if (act === 'cancel-css') { state.theme = null; paintStyle(); }
+  if (act === 'save-css') lookSend(theme_save, { edit: state.theme }, true);
+  if (act === 'delete-css') lookSend(theme_delete, { name: b.dataset.name });
+});
+
+// ── moving and resizing on the canvas (spec 125 R2) ───────────────────────────
+// A card is dragged by any part of it, and resized by its corner. On the grid it goes from cell to cell, and what it
+// lands on moves down; off the grid it goes where it is let go. The arrow keys do the same, with Shift to resize.
+
+const GAP = 8;
+const ROW = 64;
+
+function placeOf(visual) {
+  return state.sk && state.sk.cards.find((c) => c.visual === visual);
+}
+
+// The card's place after `dx`, `dy` pixels: moved, or resized.
+function movedTo(c, dx, dy, resize) {
+  const page = state.holder.firstElementChild;
+  const wide = page.clientWidth;
+  const f = c.free;
+  if (f) {
+    const px = (dx / (wide + 4)) * 100;
+    return resize
+      ? { x: f.x, y: f.y, w: Math.min(100 - f.x, Math.max(4, f.w + px)), h: Math.max(24, f.h + dy) }
+      : { x: Math.min(100 - f.w, Math.max(0, f.x + px)), y: Math.max(0, f.y + dy), w: f.w, h: f.h };
+  }
+  const cols = state.sk.columns;
+  const [mx, my] = [Math.round(dx / ((wide - 8 + state.gap) / cols)), Math.round(dy / (ROW + state.gap))];
+  return resize
+    ? { x: c.x, y: c.y, w: Math.min(cols - c.x, Math.max(1, c.w + mx)), h: Math.max(1, c.h + my) }
+    : { x: Math.min(cols - c.w, Math.max(0, c.x + mx)), y: Math.max(0, c.y + my), w: c.w, h: c.h };
+}
+
+document.addEventListener('pointerdown', (ev) => {
+  state.suppressClick = false;
+  if (state.preview || ev.button !== 0 || !state.opened || state.opened.readOnly || ev.shiftKey || ev.metaKey || ev.ctrlKey) return;
+  const card = ev.target.closest && ev.target.closest('.canvas .pr-insight-card');
+  const c = card && placeOf(card.dataset.visual);
+  if (!c) return;
+  state.gap = parseFloat(getComputedStyle(state.holder.firstElementChild).rowGap) || GAP;
+  state.grab = { card, c, x: ev.clientX, y: ev.clientY, resize: ev.target.classList.contains('rsz'), id: ev.pointerId };
+});
+document.addEventListener('pointermove', (ev) => {
+  const g = state.grab;
+  if (!g) return;
+  const [dx, dy] = [ev.clientX - g.x, ev.clientY - g.y];
+  if (!state.moving) {
+    if (Math.hypot(dx, dy) < 5) return;
+    state.moving = g;
+    if (state.selected !== g.c.visual || state.picked.length > 1) select(g.c.visual);
+    g.card.classList.add('moving');
+    g.card.setPointerCapture(g.id);
+  }
+  g.to = movedTo(g.c, dx, dy, g.resize);
+  prPlace(g.card, g.c.free ? { free: Object.assign({}, g.c.free, g.to) } : g.to);
+});
+function endMove(ev) {
+  const g = state.grab;
+  const moving = state.moving;
+  state.grab = null;
+  state.moving = null;
+  if (!moving) return;
+  g.card.classList.remove('moving');
+  state.suppressClick = true;
+  setTimeout(() => { state.suppressClick = false; }, 0); // no click follows a drag let go elsewhere
+  if (ev.type === 'pointercancel') { relook(); return; }
+  lookSend(look_place, { visual: g.c.visual, what: 'rect', value: JSON.stringify(g.to) });
+}
+document.addEventListener('pointerup', endMove);
+document.addEventListener('pointercancel', endMove);
+
+async function nudge(key, resize) {
+  const c = placeOf(state.selected);
+  // A key held down waits for its last step to be kept.
+  if (!c || state.opened.readOnly || state.nudging) return;
+  const [dx, dy] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[key];
+  const f = c.free;
+  const at = f || c;
+  const step = f ? [100 / (state.holder.firstElementChild.clientWidth / 4), 4] : [1, 1];
+  const to = { x: at.x, y: at.y, w: at.w, h: at.h };
+  const wide = f ? 100 : state.sk.columns;
+  const least = f ? [4, 24] : [1, 1];
+  if (resize) {
+    to.w = Math.min(wide - to.x, Math.max(least[0], to.w + dx * step[0]));
+    to.h = Math.max(least[1], to.h + dy * step[1]);
+  } else {
+    to.x = Math.min(wide - to.w, Math.max(0, to.x + dx * step[0]));
+    to.y = Math.max(0, to.y + dy * step[1]);
+  }
+  state.nudging = true;
+  await lookSend(look_place, { visual: c.visual, what: 'rect', value: JSON.stringify(to) });
+  state.nudging = false;
 }
 
 // The Queries pane: the selected visual's query is open, or the one picked (T47).
@@ -764,8 +1081,11 @@ document.addEventListener('click', (ev) => {
   const card = ev.target.closest('.canvas .pr-insight-card');
   if (card && state.preview) return previewClick(ev, card); // Preview: the page as its readers use it (T55)
   if (card) {
-    // Selecting a visual: the Format pane edits it (T36).
-    select(card.dataset.visual);
+    if (state.suppressClick) { state.suppressClick = false; return; } // the click that ends a drag
+    // Selecting a visual: the Format pane edits it (T36). With Shift, ⌘ or Ctrl it is added to the others, or taken out.
+    const v = card.dataset.visual;
+    if (ev.shiftKey || ev.metaKey || ev.ctrlKey) pick(state.picked.includes(v) ? state.picked.filter((p) => p !== v) : [...state.picked, v]);
+    else select(v);
     return;
   }
   const t = ev.target.closest('button');

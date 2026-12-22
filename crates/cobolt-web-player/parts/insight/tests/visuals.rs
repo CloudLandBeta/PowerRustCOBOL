@@ -263,7 +263,7 @@ fn every_drawn_text_keeps_4_5_to_1() {
         ("dark", theme("#0d1117"), None),
         ("blue", theme("#2563eb"), None),
         ("mid grey", theme("#777777"), None),
-        ("violet card", theme("#fdf6e3"), Some(Style { bg: Color::parse("#7c3aed"), ink: None })),
+        ("violet card", theme("#fdf6e3"), Some(Style { bg: Color::parse("#7c3aed"), ..Style::default() })),
     ];
     let (mut checked, mut lowest) = (0usize, (f64::MAX, String::new()));
     for (name, t, style) in &themes {

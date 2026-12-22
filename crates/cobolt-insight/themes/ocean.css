@@ -1,0 +1,17 @@
+/* Ocean: blue-greens over slow waves. */
+.canvas {
+  background: linear-gradient(180deg, #06263d, #04395a 60%, #03506f);
+  --animation: waves 26s 0.35 #38bdf8 #2dd4bf #0ea5e9;
+}
+.visual {
+  background: linear-gradient(170deg, rgba(14, 116, 144, 0.35), rgba(3, 32, 54, 0.2)), rgba(4, 34, 56, 0.86);
+  color: #f0fbff;
+  border: 1px solid rgba(125, 211, 252, 0.22);
+  border-radius: 22px;
+  box-shadow: 0 14px 34px rgba(1, 16, 30, 0.45);
+  animation: rise 800ms ease-out;
+  --series: #38bdf8, #2dd4bf, #facc15, #fb7185, #a5b4fc, #34d399, #fdba74, #67e8f9;
+}
+.visual:hover { transform: translateY(-6px); }
+.mark { fill: linear-gradient(180deg, currentColor, rgba(14, 116, 144, 0.55)); rx: 10px; }
+.mark:hover { transform: translateY(-4px); }

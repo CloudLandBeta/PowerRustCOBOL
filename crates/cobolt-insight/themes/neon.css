@@ -1,0 +1,18 @@
+/* Neon: bright marks that glow on black. */
+.canvas {
+  background: radial-gradient(circle at 15% 10%, rgba(247, 37, 133, 0.18), transparent 45%), radial-gradient(circle at 85% 90%, rgba(76, 201, 240, 0.18), transparent 45%), #05060d;
+  --animation: constellation 40s 0.45 #4cc9f0 #f72585;
+}
+.visual {
+  background: linear-gradient(145deg, #0d1022, #080a16);
+  color: #f5f7ff;
+  border: 1px solid rgba(76, 201, 240, 0.45);
+  border-radius: 12px;
+  box-shadow: 0 0 22px rgba(76, 201, 240, 0.28);
+  animation: grow 900ms spring;
+  --stagger: on;
+  --series: #4cc9f0, #f72585, #b5ff3d, #ffd60a, #9d6bff, #ff8a3d, #2ef2c8, #ff5fd2;
+}
+.visual:hover { transform: perspective(900px) rotate3d(1, 1, 0, 6deg); }
+.mark { fill: linear-gradient(180deg, currentColor, rgba(80, 40, 200, 0.65)); rx: 3px; filter: drop-shadow(0 0 7px currentColor); }
+.mark:hover { filter: brightness(1.25); }

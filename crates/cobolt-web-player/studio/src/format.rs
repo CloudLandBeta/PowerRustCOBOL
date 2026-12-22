@@ -171,9 +171,10 @@ fn theme_pane(doc: &Doc, t: &Texts) -> String {
     let colors = card_colors(theme, None);
     let mut out = format!("<p class=\"muted hint\">{}</p><h3>{}</h3>", esc(t.f_pick_hint), esc(t.theme));
     out.push_str("<div class=\"fmt\" data-theme=\"1\">");
-    let canvas = theme.canvas.color.as_ref().map(|c| c.as_str().to_string());
+    // Its own, or its theme's (spec 125).
+    let canvas = cobolt_insight::look::canvas(theme).color.map(|c| c.to_string());
     // A canvas nobody colored shows what is behind it: the Studio's screen and the Spatial forms' dark glass (T45).
-    color_row(&mut out, "canvas", t.f_background, canvas.as_deref().unwrap_or(AUTO_CANVAS), canvas.is_some(), t.f_auto, off);
+    color_row(&mut out, "canvas", t.f_background, canvas.as_deref().unwrap_or(AUTO_CANVAS), theme.canvas.color.is_some(), t.f_auto, off);
     color_row(&mut out, "card", t.f_card, &contrast::hex(colors.card), theme.card.is_some(), t.f_auto, off);
     color_row(&mut out, "ink", t.f_text, &contrast::hex(colors.ink), theme.ink.is_some(), t.f_auto, off);
     contrast_line(&mut out, colors.ratio, t);

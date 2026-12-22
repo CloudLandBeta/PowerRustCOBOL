@@ -46,9 +46,9 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
             match &before {
                 Some((cats, t, s)) => {
                     let was = cats.iter().position(|x| x == c).map_or(0.0, |i| if *s > 0.0 { t[i] / s } else { 0.0 });
-                    cx.tween(Some(was), share)
+                    cx.tween_at(Some(was), share, ci, g.cats.len()).max(0.0)
                 }
-                None => share * cx.motion.t,
+                None => share * cx.eased(ci, g.cats.len()).min(1.0),
             }
         })
         .collect();
@@ -58,7 +58,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
         .cats
         .iter()
         .enumerate()
-        .map(|(ci, c)| (format!("{c} · {}%", full(if sum > 0.0 { (now[ci] / sum * 1000.0).round() / 10.0 } else { 0.0 })), p.series(ci), false))
+        .map(|(ci, c)| (format!("{c} · {}%", full(if sum > 0.0 { (now[ci] / sum * 1000.0).round() / 10.0 } else { 0.0 })), p.known_by(ci), false))
         .collect();
     // A wide card puts the legend in a column on the right; a narrow one, below the ring.
     let beside = w >= h * 1.3;
@@ -74,7 +74,9 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
     let r_in = r_out * 0.62;
 
     let mut out = cx.svg_open("donut");
-    out.push_str("<g class=\"pr-iv-marks\">");
+    out.push_str(&cx.defs(g.cats.len()));
+    out.push_str(&cx.marks_open());
+    let mut labels = String::new();
     if sum <= 0.0 {
         let _ = write!(out, "<polygon points=\"{}\" fill=\"{}\"/>", sector(centre.0, centre.1, r_out, r_in, -90.0, 360.0), rgb(p.rule));
     }
@@ -84,14 +86,14 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
         if sweep <= 0.01 {
             continue;
         }
-        let fill = p.series(ci);
         let _ = write!(
             out,
-            "<polygon data-key=\"{}\" points=\"{}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"1.5\"{}><title>{}</title></polygon>",
+            "<polygon data-key=\"{}\" points=\"{}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"1.5\"{}{}><title>{}</title></polygon>",
             esc(c),
             sector(centre.0, centre.1, r_out, r_in, a0, sweep),
-            rgb(fill),
+            p.fill(ci),
             rgb(p.card),
+            p.marks.fill_opacity(),
             cx.class("pr-iv-mark", c),
             esc(&format!("{c}: {} ({}%)", full(now[ci]), full((now[ci] / sum * 1000.0).round() / 10.0)))
         );
@@ -100,14 +102,16 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
             let mid = (a0 + sweep / 2.0).to_radians();
             let rm = (r_out + r_in) / 2.0;
             let pct = format!("{}%", (shares[ci] * 100.0).round());
-            let (ink, class) = cx.text_on("pr-iv-label", c, fill);
-            out.push_str(&label(centre.0 + rm * mid.cos(), centre.1 + rm * mid.sin() + 3.5, "middle", 10.0, ink, &pct, &class));
+            let (ink, class) = cx.text_on("pr-iv-label", c, ci);
+            let to = if p.marks.effects() { &mut labels } else { &mut out };
+            to.push_str(&label(centre.0 + rm * mid.cos(), centre.1 + rm * mid.sin() + 3.5, "middle", 10.0, ink, &pct, &class));
         }
         a0 += sweep;
     }
     out.push_str("</g>");
+    out.push_str(&labels);
     let size = (r_in * 0.42).clamp(11.0, 28.0);
-    out.push_str(&label(centre.0, centre.1 + size * 0.2, "middle", size, p.ink, &compact(sum * if before.is_some() { 1.0 } else { cx.motion.t }), " font-weight=\"600\" class=\"pr-iv-value\""));
+    out.push_str(&label(centre.0, centre.1 + size * 0.2, "middle", size, p.ink, &compact(sum * if before.is_some() { 1.0 } else { cx.eased(0, 1).min(1.0) }), " font-weight=\"600\" class=\"pr-iv-value\""));
     out.push_str(&label(centre.0, centre.1 + size * 0.2 + 13.0, "middle", 10.0, p.muted, &super::fit(&g.measure, 10.0, r_in * 1.6), ""));
     out.push_str(&legend(&entries, legend_box.0, legend_box.1, legend_box.2, p.ink).0);
     out.push_str("</svg>");

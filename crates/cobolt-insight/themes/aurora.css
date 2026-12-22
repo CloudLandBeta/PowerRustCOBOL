@@ -1,0 +1,18 @@
+/* Aurora: northern lights moving behind the page. */
+.canvas {
+  background: linear-gradient(180deg, #04121f, #0a1f2e 60%, #0d2b33);
+  --animation: aurora 28s 0.5 #34d399 #22d3ee #818cf8;
+}
+.visual {
+  background: linear-gradient(160deg, rgba(52, 211, 153, 0.12), rgba(129, 140, 248, 0.1)), rgba(6, 20, 32, 0.74);
+  color: #ecfdf5;
+  border: 1px solid rgba(110, 231, 183, 0.22);
+  border-radius: 20px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35), 0 0 22px rgba(52, 211, 153, 0.12);
+  backdrop-filter: blur(12px);
+  animation: fade 900ms ease-in-out;
+  --series: #34d399, #22d3ee, #818cf8, #facc15, #f472b6, #4ade80, #38bdf8, #c084fc;
+}
+.visual:hover { transform: scale(1.02); }
+.mark { fill: linear-gradient(180deg, currentColor, rgba(34, 211, 238, 0.45)); rx: 8px; }
+.mark:hover { transform: scale(1.05); }

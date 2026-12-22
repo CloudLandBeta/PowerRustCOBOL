@@ -1,6 +1,25 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.243 — 2026-12-22
+
+**New: a Style tab for insights (spec 125).** It sets how a page and its visuals look and move: gradients one over another, transparency, blur, borders, round corners, drop shadow, glow, movement under the pointer, entrances and animated backgrounds. All of it is optional, and an insight that sets none of it looks as before.
+- **Themes in one click,** on the whole insight or on the visuals you select: Glass, Midnight, Aurora, Neon, Ocean, Sunset, Executive and Paper.
+- **Your own themes, in CSS.** Write one in the Studio, save a visual's style as one, or import a `.css` file. What a theme cannot set is refused with its line.
+- **Select several visuals** with Shift-click, or all with ⌘A / Ctrl+A. A change is one step of Undo for all of them. Delete, cut, copy and paste take them together.
+- **Drag a visual to move it, and its corner to resize it.** The arrow keys do the same. A visual can also leave the grid, on one form factor or on each, and lie over others.
+- **The value under the pointer** shows beside it, on the canvas and on the published page.
+- **Text stays readable.** Its color is chosen against the gradients and the page behind it. On a system that asks to reduce motion, nothing moves.
+- **For agents:** `style`, `free` and `theme.look` in an insight's definition.
+
+**Changed**
+- A bar that leaves its number no room beside it now carries it inside, in full.
+- A number that counts up keeps the decimals of the real value and never passes it.
+
+**Not in this version:** scatter, heatmap, treemap and 3D columns are still not drawn, and a page background cannot be a picture.
+
+**Developer's Guide:** *Themes and style*, in 27.3.
+
 ## 2.1.242 — 2026-12-22
 
 **New: screen names against a sanctions list (spec 118, T13).** An Enrich step of a query can flag the suppliers, customers or people that are on an official list, with the list's date on every name screened. The names are compared in the Backend; none is sent anywhere.

@@ -35,6 +35,7 @@ use serde_json::{json, Map, Value};
 
 use crate::{hash, secrets, BundleFile};
 
+mod look;
 pub mod page;
 
 /// The format of `manifest.json`.

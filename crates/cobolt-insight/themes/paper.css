@@ -1,0 +1,14 @@
+/* Paper: flat ink on warm white. Nothing moves. */
+.canvas { background: #f4efe6; }
+.visual {
+  background: #fffdf8;
+  color: #2b2620;
+  border: 1px solid rgba(60, 48, 32, 0.18);
+  border-radius: 4px;
+  box-shadow: none;
+  animation: none;
+  --series: #35524a, #a24936, #d36135, #3e5c76, #7c6a0a, #6b4e71, #47682c, #8a5a44;
+}
+.visual:hover { transform: none; }
+.mark { rx: 0; }
+.mark:hover { transform: none; }

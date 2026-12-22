@@ -22011,6 +22011,7 @@ the calendar, whatever the filters keep. Other values come in the order of the d
 | **Toolbar** (title bar) | Icons, each named when you point at it, so the page keeps the window's height. **ⓘ** says the insight's state in words (not published yet, a draft with changes while production serves *v2*, or published; a 🔒 when it is read-only); click it to read the sentence under it, and click anywhere else or press Esc to close it. **✦** is *Ask* (below). Every icon looks pressed while you click it, and stays lit while what it opens is open. |
 | **Page tabs** | The insight's pages; a click shows one. |
 | **Format tab** (inspector) | With a visual selected: its title (*Title from the fields* keeps it in step with the slots), its query, its **field wells** and the query's **fields** (below), and its card and text colors. With nothing selected: the theme's background, card and text colors, each with *Auto*. Every text color is checked against its background: one below WCAG AA is flagged with its contrast ratio. |
+| **Style tab** (inspector) | How the page and its visuals look and move: themes, gradients, transparency, shadow, glow, movement and place (*Themes and style*, below). With visuals selected, it styles those; with none, the whole insight. |
 
 An insight that is Archived or Removed opens read-only.
 
@@ -22018,6 +22019,9 @@ An insight that is Archived or Removed opens read-only.
 
 | Key | What it does |
 |---|---|
+| **Shift-click**, **⌘-click** / **Ctrl-click** | Adds a visual to the ones selected, or takes it out. The Style tab, Delete, cut and copy then work on all of them. |
+| **⌘A** / **Ctrl+A** | Selects every visual of the page. |
+| **Arrow keys**, with **Shift** to resize | Move the visual one cell of the grid, or a few pixels when it is off the grid. |
 | **Delete** or **Backspace** | Removes the visual from the insight. |
 | **⌘X** / **Ctrl+X** | Cuts it: removes it and keeps it on the clipboard. |
 | **⌘C** / **Ctrl+C** | Copies it. |
@@ -22102,6 +22106,84 @@ aggregation is refused, as before.
 > statement it runs. The insight's file stores each query it uses as one short `SELECT`, which only
 > the IDE and the Backend read. The Studio never sees that text, and the IDE refuses a change from
 > the browser that carries it. A published page carries each query's field names, never its text.
+
+#### Themes and style
+
+The **Style** tab dresses the visuals you select, or the whole insight when none is. The page changes
+while you move a slider. Each change is one step of **Undo**, however many visuals it touches.
+
+**A theme in one click.** Eight come with the Studio: **Glass**, **Midnight**, **Aurora**, **Neon**,
+**Ocean**, **Sunset**, **Executive** and **Paper**. **Plain** takes the insight's theme off. A theme
+clicked with nothing selected dresses the insight; the visuals with a style of their own keep it, and
+the message says how many. A theme clicked with visuals selected dresses those alone, and replaces what
+they had. Their first tile, **Insight's**, gives them back to the insight's theme.
+
+**Then change what you want.** What you leave alone follows the theme.
+
+| Section | What it sets |
+|---|---|
+| **Card** | Color and opacity, text color, round corners, blur of what is behind, border, and up to six gradients one over another. A gradient is linear, radial or conic, with its angle or center, and stops with a color, an opacity and a place each. |
+| **Bars, lines and slices** | The series' colors, a gradient for each series, opacity and round corners. |
+| **Shadow and glow** | A drop shadow and a glow, for the card and for the bars, lines and slices. |
+| **Movement** | What a card, and a bar or slice, does under the pointer; how a visual comes in, at what pace and for how long; one value after another; and a slow float or pulse while it is on screen. **Play** shows the entrance. |
+| **Background animation** | Aurora, waves, constellation or drift behind the visual, with its colors, speed and strength. With nothing selected, **Page background** sets the one behind the whole page. |
+| **Position** | Off the grid, for the form factor shown: the distance from the left and the width in percent of the page, the distance from the top and the height in pixels, and what is in front of what. |
+
+**Dragging.** Drag a visual to move it and its corner to resize it. On the grid it goes from cell to
+cell, and what it lands on moves down. With **Place it freely, off the grid**, it goes where you drop
+it and may lie over others. Each form factor keeps its own place, so free a visual on Desktop and it
+is still on the grid on Phone.
+
+**Text stays readable.** Unless you pick a text color, it is chosen against what is behind it, the
+gradients and the page included. The tab shows the contrast, and says when it is below WCAG AA.
+
+**Movement respects the reader.** On a system that asks to reduce motion nothing moves, and the page
+shows the same values. While a value grows, its number never passes the real one.
+
+**A theme of your own, in CSS.** **New theme (CSS)** opens an editor, **Save this style as a theme**
+starts it from the selected visual, and **Import a .css file** reads one. The theme is kept in the
+insight, under its name, and any visual can wear it:
+
+```css
+:root { --accent: #4cc9f0; }
+.canvas {
+  background: linear-gradient(180deg, #0b1020, #05060d);
+  --animation: aurora 30s 0.5 #4cc9f0 #f72585;
+}
+.visual {
+  background: linear-gradient(145deg, rgba(76, 201, 240, 0.2), transparent), #101a30;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 18px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(12px);
+  animation: rise 700ms ease-out;
+  --series: #4cc9f0, #f72585, #b5ff3d;
+}
+.visual:hover { transform: translateY(-6px); }
+.mark { fill: linear-gradient(180deg, currentColor, rgba(80, 40, 200, 0.6)); filter: drop-shadow(0 0 7px currentColor); }
+.mark:hover { filter: brightness(1.25); }
+```
+
+| Selector | Styles | Properties |
+|---|---|---|
+| `.canvas` | the page | `background`, `background-color`, `--animation` |
+| `.visual` | the card | `background`, `background-color`, `color`, `border`, `border-radius`, `box-shadow`, `backdrop-filter`, `animation`, `--series`, `--animation`, `--background-opacity`, `--stagger` |
+| `.visual:hover` | the card under the pointer | `transform`: `translateY` lifts it, `scale` grows it, `perspective` tilts it |
+| `.mark` | bars, lines and slices | `fill`, `fill-opacity`, `opacity`, `rx`, `border-radius`, `filter` |
+| `.mark:hover` | one of them under the pointer | `transform`, `filter: brightness(…)` |
+
+`currentColor` in `.mark` is the series' own color. Anything else, such as `position` or a `url(…)`, is
+refused with its line: a theme sets how a visual looks, and brings nothing in from another site. It
+holds up to 32 KB.
+
+**In the file**, a visual's `style` holds what differs from the theme, `free` its place off the grid by
+form factor, and `theme.look` names the insight's theme:
+
+```json
+"theme": { "look": "glass" },
+"style": { "theme": "neon", "radius": 20, "hover": "tilt" },
+"free": { "desktop": { "x": 40, "y": 120, "w": 35, "h": 300, "z": 1 } }
+```
 
 ### 27.4 Publishing and versions
 

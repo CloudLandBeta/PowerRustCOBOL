@@ -144,6 +144,16 @@ fn insight_page_chrome_the_standalone_page_shows_the_live_version_on_a_form_of_i
     };
     copy(&format!("{ID}/insight.cins"));
     copy("models/sales.csem");
+    // A theme on the insight, another on its first visual, and that one off the grid (spec 125).
+    let draft = folder.join("insights").join(ID).join("insight.cins");
+    let mut dressed: Value = serde_json::from_str(&std::fs::read_to_string(&draft).unwrap()).unwrap();
+    dressed["theme"] = json!({"look": "glass"});
+    let first = &mut dressed["pages"][0]["visuals"][0];
+    first["style"] = json!({"theme": "neon", "radius": 21});
+    let free = json!({"x": 40, "y": 30, "w": 50, "h": 300});
+    first["free"] = json!({"desktop": free, "tablet": free, "phone": free});
+    let first = first["id"].as_str().unwrap().to_string();
+    std::fs::write(&draft, serde_json::to_string_pretty(&dressed).unwrap()).unwrap();
     // First without the model's security.
     let model_path = folder.join("insights/models/sales.csem");
     let restricted_model = std::fs::read_to_string(&model_path).unwrap();
@@ -292,6 +302,16 @@ fn insight_page_chrome_the_standalone_page_shows_the_live_version_on_a_form_of_i
     frame
         .wait_for("(() => { const m = [...document.querySelectorAll('.pr-insight-message')].map(p => p.textContent); return m.length > 0 && m.every(t => t.includes('has no data')); })()", 30)
         .unwrap_or_else(|e| panic!("the visuals did not show the Backend's answer: {e}; frame console {:?}", frame.console));
+    // Published, it wears what the Studio showed: the page's own policy takes the styles.
+    let worn = frame
+        .eval(&format!(
+            "(() => {{ const c = [...document.querySelectorAll('.pr-insight-card')]; const f = c.find((x) => x.dataset.visual === {first:?}); const o = c.find((x) => x !== f); const s = getComputedStyle(f); const p = document.querySelector('.pr-insight-page');
+            return JSON.stringify({{ radius: s.borderRadius, at: s.position, wide: Math.round(100 * f.offsetWidth / p.offsetWidth), glow: s.boxShadow.includes('76, 201, 240'), others: getComputedStyle(o).backdropFilter, moving: document.querySelectorAll('.pr-insight-page > .pr-bd-aurora svg').length }}); }})()"
+        ))
+        .unwrap();
+    let worn: Value = serde_json::from_str(worn.as_str().unwrap()).unwrap();
+    assert!((49..=50).contains(&worn["wide"].as_i64().unwrap()), "{worn}");
+    assert_eq!((&worn["radius"], &worn["at"], &worn["glow"], &worn["others"], &worn["moving"]), (&json!("21px"), &json!("absolute"), &json!(true), &json!("blur(16px)"), &json!(4)), "{worn}");
     let asked: Vec<Value> = calls.lock().unwrap().iter().map(|c| serde_json::from_str(c).unwrap()).collect();
     assert_eq!(asked.iter().filter_map(query_of).filter(|q| q.get("IQ-VISUAL").and_then(Value::as_str) == Some("@manifest")).count(), 1, "{asked:#?}");
     let said = program_calls();
