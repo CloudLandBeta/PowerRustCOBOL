@@ -304,7 +304,8 @@ pub fn tools() -> Vec<Tool> {
                 "name": s("The table's name: lower case letters, digits and _, starting with a letter (postal_regions)."),
                 "path": s("The CSV, as a project path. Its first line names the columns."),
                 "key": { "type": "array", "items": { "type": "string" }, "description": "The columns a lookup reads. For match ip_range, the first and the last address of each range." },
-                "match": { "type": "string", "enum": ["exact", "folded", "ip_range"], "description": "Optional: exact (the default) compares the text as it is; folded ignores case, accents, spaces and punctuation; ip_range finds the range an address is in." },
+                "match": { "type": "string", "enum": ["exact", "folded", "ip_range", "screening"], "description": "Optional: exact (the default) compares the text as it is; folded ignores case, accents, spaces and punctuation; ip_range finds the range an address is in; screening finds the closest name of a list (a list of blocked parties) and adds listed, match_score, listed_name and list_date, which is `release`, a date." },
+                "threshold": { "type": "integer", "description": "Optional, for screening: the score, 60 to 100, from which a name is listed; 88 when absent." },
                 "label": s("Optional: one line saying what it adds from what, shown in the Studio."),
                 "source": s("Optional: where the data comes from."),
                 "licence": s("Optional: the data's licence, as an SPDX identifier."),
@@ -325,10 +326,16 @@ pub fn tools() -> Vec<Tool> {
              user-country-ipv4.csv and user-country-ipv6.csv from sapics/ip-location-db's GitHub releases (PDDL-1.0, \
              updated daily, a few MB each), checks each against the SHA-256 published beside it, and writes them as \
              the table ref.ip_country (an IP address to its ISO country code) in insights/reference/, with its source \
-             and release date. A digest that does not match writes nothing. This goes to the network: call it only \
+             and release date. A digest that does not match writes nothing. sanctions_ofac (OFAC's SDN list, about \
+             3 MB) and sanctions_eu (the EU's consolidated list of financial sanctions, about 35 MB): downloads the \
+             official file, or reads the one at `path`, and writes the table ref.<dataset>, which screens a name: it \
+             adds listed (true or false), match_score, listed_name, name_type, party_type, programs, entry and \
+             list_date. A list changes every few days: install it again to update it. A match is a reason to look, \
+             never a finding: say so to the developer. Without `path` this goes to the network: call it only \
              with the developer's explicit go-ahead. Changes the project.",
             json!({
-                "dataset": { "type": "string", "enum": ["ip_country"], "description": "Which dataset." },
+                "dataset": { "type": "string", "enum": ["ip_country", "sanctions_ofac", "sanctions_eu"], "description": "Which dataset." },
+                "path": s("Optional, for a sanctions list: the project path of the official file already downloaded (SDN.XML or SDN_XML.ZIP; the EU's CSV, format 1.1). Nothing is downloaded then."),
             }),
             &["dataset"],
         ),
@@ -584,7 +591,14 @@ pub fn run<H: ProjectHost>(host: &mut H, root: &ProjectRoot, name: &str, args: &
                 let today = when.get(..10).unwrap_or(&when).to_string();
                 crate::insight_reference::install_ip_country(host, root, crate::insight_reference::IP_COUNTRY_BASE, &today).map_err(err)
             }
-            other => Err(format!("the datasets are: ip_country, not “{other}”")),
+            other => {
+                let list = crate::sanctions::List::from_name(other).ok_or_else(|| format!("the datasets are: ip_country, sanctions_ofac, sanctions_eu, not “{other}”"))?;
+                let file = match opt_str(args, "path") {
+                    Some(p) => std::fs::read(root.resolve(&p)?).map_err(|e| format!("{p} cannot be read: {e}"))?,
+                    None => crate::sanctions::download(list)?,
+                };
+                crate::insight_reference::install_list(host, root, &crate::sanctions::table(list, &file)?).map_err(err)
+            }
         },
         "datasource_test" => {
             let (rel, ds) = source(root, &need_str(args, "name", name)?)?;
@@ -784,7 +798,8 @@ fn reference_add<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value)
         None | Some("exact") => Match::Exact,
         Some("folded") => Match::Folded,
         Some("ip_range") => Match::IpRange,
-        Some(other) => return Err(format!("match is exact, folded or ip_range, not “{other}”")),
+        Some("screening") => Match::Screening,
+        Some(other) => return Err(format!("match is exact, folded, ip_range or screening, not “{other}”")),
     };
     let columns = args
         .get("columns")
@@ -801,6 +816,7 @@ fn reference_add<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value)
         csv,
         key: list(args, "key").unwrap_or_default(),
         matching: Some(matching),
+        threshold: args.get("threshold").and_then(Value::as_u64).map(|n| n.min(255) as u8),
         source: opt_str(args, "source"),
         licence: opt_str(args, "licence"),
         release: opt_str(args, "release"),

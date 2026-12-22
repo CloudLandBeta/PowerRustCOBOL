@@ -66,6 +66,8 @@ toml       = { workspace = true }
 # unpacker and cargo's own version semantics.
 ureq       = { version = "2", default-features = false, features = ["json", "gzip", "native-tls"] }
 native-tls = "0.2"
+# OFAC's sanctions list is XML (spec 118 T13); the workspace's version, already in the lock file.
+quick-xml  = { workspace = true }
 tar        = "0.4"
 flate2     = { workspace = true }
 semver     = "1"

@@ -57,9 +57,9 @@
       "sha256": "0acbcc4dbaa3dea42c3bc8e9f4228aa9110f792e8d77349f3f578b03aa42e7cf"
     },
     {
-      "bytes": 216310,
+      "bytes": 216327,
       "path": "parts/pdf/pdf_bg.wasm",
-      "sha256": "703e95729afa3d2acab2ba09ec6ac62354d0d9386a722e40cec6e21a22029356"
+      "sha256": "2e3a9381a06e018e7d2fa2271d61f072a9bab7a6a91820cd5ae80e07ca00ed5a"
     },
     {
       "bytes": 104399,
@@ -67,19 +67,19 @@
       "sha256": "44ddb1b24b50243e1c31b0db22b4f35b7e3fc8d4d16afaaaf705ab98bc2e7d68"
     },
     {
-      "bytes": 4548529,
+      "bytes": 4548304,
       "path": "plain/player_bg.wasm",
-      "sha256": "2ea52c58f03cc44450df32a92132f0e7fed30023a31f84e59bd91b1abb7019e2"
+      "sha256": "a01403f5fea161e5a9b2ce22036ab037d703de5a17a08519e95e715889593c22"
     },
     {
       "bytes": 110686,
       "path": "threaded/player.js",
-      "sha256": "552095eaed7fa6bf96c3818a302498b80065cc4e74645ff341972158e29f3dcd"
+      "sha256": "c136c92d0d81b799593c2cc2e261be766d765810ceb1898123c3b2186cd1476c"
     },
     {
-      "bytes": 4331989,
+      "bytes": 4331867,
       "path": "threaded/player_bg.wasm",
-      "sha256": "9781e385feab6b20b40d9da4cac9ed8a49cbc3581a23e25a61e6ecce26775a46"
+      "sha256": "06598e3fc480d3866d087adf40f589a65ebcbf6c3c02d2a732d102231d2f4f6b"
     },
     {
       "bytes": 4556,
@@ -97,20 +97,20 @@
   ],
   "measurements": [
     {
-      "after_bindgen_bytes": 4976368,
-      "after_wasm_opt_bytes": 4548529,
-      "cargo_output_bytes": 6518578,
+      "after_bindgen_bytes": 4976051,
+      "after_wasm_opt_bytes": 4548304,
+      "cargo_output_bytes": 6518269,
       "glue_js_bytes": 104399,
-      "gzip_bytes": 1585109,
+      "gzip_bytes": 1584991,
       "opt_level": "s",
       "variant": "plain"
     },
     {
-      "after_bindgen_bytes": 4708247,
-      "after_wasm_opt_bytes": 4331989,
-      "cargo_output_bytes": 6261898,
+      "after_bindgen_bytes": 4707999,
+      "after_wasm_opt_bytes": 4331867,
+      "cargo_output_bytes": 6261666,
       "glue_js_bytes": 110686,
-      "gzip_bytes": 1560009,
+      "gzip_bytes": 1559906,
       "opt_level": "s",
       "variant": "threaded"
     }
@@ -153,11 +153,11 @@
       "opt_level": "s"
     },
     {
-      "after_bindgen_bytes": 236966,
-      "after_wasm_opt_bytes": 216310,
-      "cargo_output_bytes": 265271,
+      "after_bindgen_bytes": 237679,
+      "after_wasm_opt_bytes": 216327,
+      "cargo_output_bytes": 266068,
       "glue_js_bytes": 6785,
-      "gzip_bytes": 100573,
+      "gzip_bytes": 100582,
       "name": "pdf",
       "opt_level": "s"
     },
@@ -179,7 +179,7 @@
     "strip": true,
     "wasm_opt": "-Os"
   },
-  "source_hash": "0e510f43b1b73d36764e7c41cbcf9b2a4c4b048a4d7188de51d6b6b1bc240a5f",
+  "source_hash": "cad89854b3866c2cea6d3715df5c96ecea40e92984924dab90ec77d1e792bd7b",
   "tools": {
     "nightly": "nightly-2026-10-22",
     "rustc_nightly": "rustc 1.101.0-nightly (1a2c4797e 2026-10-21)",

@@ -1248,10 +1248,8 @@ impl ProjectPanel {
                     idef("{} rows · key {}", &[&t.rows, &t.key.join(", ")])
                 };
                 let resp = row(ui, "table", &t.name, &detail, t.problem.as_deref());
-                let resp = match (&t.label, &t.source, &t.licence) {
-                    (None, None, None) => resp,
-                    _ => resp.on_hover_text([t.label.clone(), t.source.clone(), t.licence.clone()].into_iter().flatten().collect::<Vec<_>>().join("\n")),
-                };
+                let about: Vec<String> = [&t.label, &t.source, &t.release, &t.licence].into_iter().flatten().cloned().collect();
+                let resp = if about.is_empty() { resp } else { resp.on_hover_text(about.join("\n")) };
                 #[cfg(test)]
                 ui.data_mut(|d| d.insert_temp(egui::Id::new(("insight_row_text", t.rel.as_str())), format!("{} {detail}", t.name)));
                 if resp.clicked() {

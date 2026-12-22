@@ -1,6 +1,19 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.242 — 2026-12-22
+
+**New: screen names against a sanctions list (spec 118, T13).** An Enrich step of a query can flag the suppliers, customers or people that are on an official list, with the list's date on every name screened. The names are compared in the Backend; none is sent anywhere.
+- **Two official lists.** OFAC's SDN list (United States) and the European Union's consolidated list of financial sanctions. **Add Reference Table…** has a new choice, **Data**, that installs one from the file you downloaded, or downloads it when you click. No list ships with the product. A file that is another list, was cut short, or is older than the one installed changes nothing.
+- **What it forgives:** the order of the words, the legal form, accents, one wrong letter in a word, and a missing middle name. A score says how close the match is, and `threshold` in the table's `.cref` sets where a match starts.
+- **What it does not say.** A match is a reason to look, not a finding, and a name that is not flagged is not cleared.
+- **Your own lists.** A reference table can now match by **Screening**, for a list of blocked parties of your own.
+- **For agents:** `reference_install` takes `sanctions_ofac` and `sanctions_eu`; `reference_add` takes `match = "screening"`.
+
+**Changed:** hovering over a reference table in the project tree also shows its date.
+
+**Developer's Guide:** *Screening names against a sanctions list*, in 27.3.
+
 ## 2.1.241 — 2026-12-22
 
 **Changed: insights are made of queries only (spec 118, T27).** What a semantic model did is now in the query's Output step, so the older ways to make one are gone: the Studio's *Dataset* tab, the IDE's model editor and *New Model*.

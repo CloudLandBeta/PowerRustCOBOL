@@ -21514,7 +21514,7 @@ Common Code and before Generated Code, with these groups:
 - **Data Sources:** each source with its kind. The group's **+** (or its right-click menu)
   opens **Add Data Source…**.
 - **Reference Tables:** each table an Enrich step of a query can look rows up in, with its
-  number of rows and its key; hover over it for its label, source and licence. **+** is
+  number of rows and its key; hover over it for its label, source, date and licence. **+** is
   **Add Reference Table…** (below).
 - **Outside Services:** each service a query may ask, with who receives the values and the
   environment variable of its key. **+** is **Add Outside Service…** (*Asking an outside
@@ -21537,13 +21537,18 @@ opens its file in the text editor. A published version's files open read-only.
 **Add Reference Table…** lists the project's CSV files (those outside `insights/reference/`).
 The file you choose shows its columns: tick the column, or columns, a lookup reads (the key;
 the first column is ticked for you), and choose how a value is matched: **Exact**, **Folded**
-(ignoring case, accents, spaces and punctuation) or **IP range** (the key is the first and the
-last address of each range). Each other column shows the sensitivity its name and first rows
+(ignoring case, accents, spaces and punctuation), **IP range** (the key is the first and the
+last address of each range) or **Screening** (the key is a list's names; the closest one answers, as
+in *Screening names against a sanctions list*, in 27.3). Each other column shows the sensitivity its name and first rows
 propose, with the reason on hover, as **Add Data Source…** does; keep it, or choose another.
 **Add** copies the CSV to `insights/reference/<name>.csv`, writes its descriptor
 `<name>.cref` with the CSV's SHA-256 and the sensitivities, and lists both. The table becomes
 the provider `ref.<name>`, whose lookups run in the Backend. A CSV in which two rows share a
 key, or two IP ranges overlap, is refused before anything is written.
+
+Under **Data**, the same window installs an official sanctions list instead of a CSV: the United
+States' (OFAC's SDN list) or the European Union's. Choose the file you downloaded from the
+publisher, or **Download it now**.
 
 <!-- 📷 insights-tree.png — Open `examples/PowerInsights`, publish *Sales performance 2026* once, expand **Visual Insights** and its groups; capture the tree with the insight's row showing *Published · live v1*. -->
 <p align="center"><img src="../assets/images/screenshots/insights-tree.png" alt="The Project tree of examples/PowerInsights with Visual Insights open: its Data Sources, Models and Insights groups, and the Sales performance 2026 row showing Published · live v1" width="440"></p>
@@ -21787,6 +21792,43 @@ Arithmetic with an empty value (`NULL`) is empty. Dividing by zero stops the que
 > **Note — on disk, a query is a *flow*.** Its file is `insights/flows/<name>.cflow`, and the agent
 > tool that converts a model is `model_to_flow`. They kept the name so that projects and scripts
 > already made go on working.
+
+#### Screening names against a sanctions list
+
+An Enrich step can flag the suppliers, customers or people of a column that are on an official
+sanctions list. The names are compared in your Backend; none is sent anywhere.
+
+1. In the project tree, **Reference Tables** → **+**. Under **Data**, choose the list, then the file
+   you downloaded, or **Download it now**. PowerRustCOBOL ships no list: each project installs its
+   own, and a list changes every few days, so install it again to update it. An older file never
+   replaces a newer one.
+2. In the query, add an **Enrich** step on `ref.sanctions_ofac` or `ref.sanctions_eu`, and give it
+   the column with the names.
+3. Add the columns you need:
+
+| Column | What it holds |
+|---|---|
+| `listed` | true when the name is on the list, false when it is not, empty when there was no name to screen |
+| `match_score` | 100 for the same words in any order, less for a near match |
+| `listed_name` | the name on the list |
+| `name_type` | `name`, `alias`, `former name`, or `weak alias`: one so short or common that its publisher warns about it |
+| `party_type` | `person`, `organization`, `vessel` or `aircraft` (the EU's list says only the first two) |
+| `programs`, `entry` | the sanctions programs, and the entry's number, to find it on the publisher's site |
+| `list_date` | the date of the list each name was screened against, listed or not |
+
+> **A match is a reason to look, not a finding.** Different people and companies share names. Check
+> the entry on the publisher's site before you act on it. A name that is not flagged is not cleared
+> either: the comparison forgives the order of the words, the legal form, accents, one wrong letter in
+> a word and a missing middle name, but not another alphabet or a very different spelling, unless the
+> list gives it as an alias.
+
+A name is listed from a score of 88. To change that, write `threshold = 95`, from 60 to 100, in the
+table's `.cref`, above its `[[columns]]`: 91 or more leaves out names that match only in part, and an
+update of the list keeps your number. When several entries have the same name, the first answers.
+
+The United Nations' list is not offered, because the UN's site allows only personal, non-commercial
+use. If you may use it, or keep a list of your own, add its CSV as a reference table with the match
+**Screening**.
 
 #### Asking an outside service
 
@@ -22300,7 +22342,7 @@ call:
 | `insight_render` | a picture of a page, at a form factor, read as an identity you choose (the row policies apply) |
 | `insight_publish`, `insight_versions`, `insight_restore`, `insight_promote` | publishing, listing versions, restoring one and promoting one to Test or Production |
 | `datasource_add`, `datasource_test`, `datasource_sample` | adding, testing and sampling a data source (20 rows at most). `datasource_add` gives each column a sensitivity, as the wizard proposes, with the reason in `why`; its `sensitivity` argument sets a column's yourself |
-| `reference_add`, `reference_install` | adding a reference table from a project CSV (`insights/reference/`, the provider `ref.<name>` of a query's Enrich step; a column given no sensitivity is classified from its name and first rows, and the answer's `proposed` says why), and installing a dataset the product knows how to fetch: `ip_country` downloads IP-to-country data (PDDL-1.0) and checks its SHA-256 |
+| `reference_add`, `reference_install` | adding a reference table from a project CSV (`insights/reference/`, the provider `ref.<name>` of a query's Enrich step; a column given no sensitivity is classified from its name and first rows, and the answer's `proposed` says why), and installing a dataset the product knows how to fetch: `ip_country` downloads IP-to-country data (PDDL-1.0) and checks its SHA-256; `sanctions_ofac` and `sanctions_eu` download an official sanctions list, or read the file at `path` |
 | `connector_add` | adding an outside service a query's Enrich step asks (`insights/reference/<name>.cconn`, the provider `web.<name>`, or `ai.<name>` for a language model): `gleif`, `nominatim`, `claude_model`, `local_model`, a blank one, or a file the agent writes. It sends nothing by itself, but a refresh of a query that uses it does |
 | `model_describe`, `model_apply_patch` | reading a model and changing it. A change that names a table or column no source has is refused. |
 | `model_to_flow` | *Convert to Query*: a model written as a query, with `notes` on the joins that may repeat rows. The model stays. |

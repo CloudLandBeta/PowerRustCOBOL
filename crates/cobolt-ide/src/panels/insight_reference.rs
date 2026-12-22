@@ -12,10 +12,15 @@
 //! key a lookup reads and the sensitivity its name and first rows propose (spec 118 T12), which the developer may
 //! change, the reason on hover. *Add* answers a [`ReferenceRequest::Add`], which the app writes with
 //! `cobolt_project_tools::insight_reference::add`, the agents' `reference_add`: the dialog decides nothing about files.
+//!
+//! Instead of a CSV, the dialog offers the official sanctions lists (spec 118 T13): the file the person downloaded, or
+//! the download itself, which only their click starts. Reading one takes a moment, so a worker does it, and the table
+//! comes back as a [`ReferenceRequest::Install`], the agents' `reference_install`.
 
 use cobolt_insight::enrich::table::Match;
 use cobolt_insight::model::Sensitivity;
 use cobolt_project_tools::insight_reference::NewTable;
+use cobolt_project_tools::sanctions::List;
 
 use crate::i18n::Tr;
 use crate::ui_text::{ide, idef};
@@ -30,7 +35,15 @@ pub enum ReferenceRequest {
     Close,
     /// Write this table.
     Add(Box<NewTable>),
+    /// Write this list's table, over the one of an earlier date if the project has it.
+    Install(Box<NewTable>),
 }
+
+/// What a worker reads a list to.
+type Reading = std::sync::mpsc::Receiver<Result<NewTable, String>>;
+
+/// The key of the dialog that chooses a downloaded list.
+const LIST_FILE_KEY: &str = "insight_sanctions_file";
 
 /// One column of the chosen CSV.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,8 +59,12 @@ pub struct RefColumnPick {
 }
 
 /// The dialog's state.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct ReferenceDialog {
+    /// The official list to install, instead of a CSV of the project.
+    pub list: Option<List>,
+    /// The list being read or downloaded.
+    reading: Option<Reading>,
     /// The project's CSV files outside `insights/reference/`, as project paths.
     pub files: Vec<String>,
     pub file: Option<String>,
@@ -69,6 +86,8 @@ impl ReferenceDialog {
         let (_, csv) = cobolt_project_tools::insight_source::local_files(project_dir);
         let files = csv.into_iter().filter(|f| !cobolt_project_tools::host::is_reference_data(f)).collect();
         ReferenceDialog {
+            list: None,
+            reading: None,
             files,
             file: None,
             csv: Vec::new(),
@@ -138,6 +157,9 @@ impl ReferenceDialog {
         if self.matching == Match::IpRange && key.len() != 2 {
             return Err(ide("An IP range's key is two columns: the first address and the last.").to_string());
         }
+        if self.matching == Match::Screening && key.len() != 1 {
+            return Err(ide("Tick one column as the key: the names of the list.").to_string());
+        }
         let opt = |s: &str| Some(s.trim().to_string()).filter(|s| !s.is_empty());
         Ok(NewTable {
             name: name.to_string(),
@@ -169,6 +191,75 @@ impl ReferenceDialog {
         asked
     }
 
+    /// Reads a list on a worker, `get` giving its file; the table comes back to [`Self::list_body`].
+    fn read_list(&mut self, ctx: &egui::Context, list: List, get: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(get().and_then(|file| cobolt_project_tools::sanctions::table(list, &file)));
+            ctx.request_repaint();
+            ctx.request_repaint_of(egui::ViewportId::ROOT);
+        });
+        self.error = None;
+        self.reading = Some(rx);
+    }
+
+    /// The dialog when an official list is chosen: what it is, the downloaded file or the download, and Cancel.
+    fn list_body(&mut self, ui: &mut egui::Ui, list: List, tr: &Tr) -> ReferenceRequest {
+        use std::sync::mpsc::TryRecvError;
+        let mut asked = ReferenceRequest::None;
+        let (dim, warn) = (crate::theme::active().text_dim, crate::theme::active().warn);
+        if let Some(Some(path)) = crate::file_dialog::take(LIST_FILE_KEY) {
+            self.read_list(ui.ctx(), list, move || std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display())));
+        }
+        match self.reading.as_ref().map(|r| r.try_recv()) {
+            Some(Ok(Ok(table))) => {
+                self.reading = None;
+                asked = ReferenceRequest::Install(Box::new(table));
+            }
+            Some(Ok(Err(e))) => {
+                self.reading = None;
+                self.error = Some(e);
+            }
+            Some(Err(TryRecvError::Disconnected)) => {
+                self.reading = None;
+                self.error = Some(ide("The list could not be read.").to_string());
+            }
+            Some(Err(TryRecvError::Empty)) | None => {}
+        }
+        ui.label(ide("Flags the names of a column that are on the list, with the list's date. Screening runs in your Backend: no name is sent anywhere."));
+        ui.label(ide("A match is a reason to look, not a finding: different people and companies share names."));
+        ui.label(egui::RichText::new(ide("The list changes every few days. Install it again to update it.")).color(dim).small());
+        ui.add_space(6.0);
+        ui.hyperlink_to(ide("The publisher's page"), list.page());
+        if let Some(e) = &self.error {
+            ui.add_space(6.0);
+            ui.label(egui::RichText::new(e.as_str()).color(warn));
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let idle = self.reading.is_none();
+            if ui.add_enabled(idle, egui::Button::new(ide("Choose the downloaded file…"))).clicked() {
+                let exts: &[&str] = match list {
+                    List::Ofac => &["zip", "xml", "ZIP", "XML"],
+                    List::Eu => &["csv", "CSV"],
+                };
+                crate::file_dialog::open_file(ui.ctx(), LIST_FILE_KEY, list.title(), exts);
+            }
+            if ui.add_enabled(idle, egui::Button::new(ide("Download it now"))).on_hover_text(list.url()).clicked() {
+                self.read_list(ui.ctx(), list, move || cobolt_project_tools::sanctions::download(list));
+            }
+            if ui.button(tr.ins_btn_cancel).clicked() {
+                asked = ReferenceRequest::Close;
+            }
+            if !idle {
+                ui.spinner();
+                ui.label(egui::RichText::new(ide("Reading the list. A download can take some minutes.")).color(dim).small());
+            }
+        });
+        asked
+    }
+
     /// The dialog's body, which the tests draw in a plain panel.
     pub fn body(&mut self, ui: &mut egui::Ui, project_dir: &std::path::Path, tr: &Tr) -> ReferenceRequest {
         let mut asked = ReferenceRequest::None;
@@ -176,6 +267,22 @@ impl ReferenceDialog {
         let warn = crate::theme::active().warn;
         ui.label(egui::RichText::new(ide("A reference table is a CSV an Enrich step of a query looks rows up in. Its lookups run in the Backend.")).color(dim).small());
         ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.label(ide("Data"));
+            ui.add_enabled_ui(self.reading.is_none(), |ui| {
+                egui::ComboBox::from_id_salt("ref_add_data").width(420.0).selected_text(list_text(self.list)).show_ui(ui, |ui| {
+                    for l in std::iter::once(None).chain(List::ALL.map(Some)) {
+                        if ui.selectable_value(&mut self.list, l, list_text(l)).clicked() {
+                            self.error = None;
+                        }
+                    }
+                });
+            });
+        });
+        ui.add_space(6.0);
+        if let Some(list) = self.list {
+            return self.list_body(ui, list, tr);
+        }
         let mut picked = None;
         egui::Grid::new("ref_add_head").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
             ui.label(ide("CSV file"));
@@ -199,7 +306,7 @@ impl ReferenceDialog {
             ui.end_row();
             ui.label(ide("Match"));
             egui::ComboBox::from_id_salt("ref_add_match").width(420.0).selected_text(match_text(self.matching)).show_ui(ui, |ui| {
-                for m in [Match::Exact, Match::Folded, Match::IpRange] {
+                for m in [Match::Exact, Match::Folded, Match::IpRange, Match::Screening] {
                     ui.selectable_value(&mut self.matching, m, match_text(m));
                 }
             });
@@ -297,7 +404,24 @@ fn match_text(m: Match) -> &'static str {
         Match::Exact => ide("Exact"),
         Match::Folded => ide("Folded: ignores case, accents, spaces and punctuation"),
         Match::IpRange => ide("IP range: finds the range an address is in"),
+        Match::Screening => ide("Screening: finds the closest name on a list"),
     }
+}
+
+fn list_text(list: Option<List>) -> &'static str {
+    match list {
+        None => ide("A CSV file of the project"),
+        Some(List::Ofac) => ide("Sanctions list: OFAC SDN (United States)"),
+        Some(List::Eu) => ide("Sanctions list: European Union, financial sanctions"),
+    }
+}
+
+/// The status line after a list is installed: its provider, its names and its date.
+pub fn installed_text(answer: &serde_json::Value) -> String {
+    idef(
+        "Sanctions list {} installed: {} names, dated {}.",
+        &[&answer["provider"].as_str().unwrap_or_default(), &answer["rows"].as_u64().unwrap_or_default(), &answer["listDate"].as_str().unwrap_or_default()],
+    )
 }
 
 /// The status line after a table is added: its provider and rows, and each sensitivity `add` proposed.
@@ -346,6 +470,62 @@ mod tests {
         assert_eq!(t.columns, vec![("contact_email".into(), None, Some("personal".into())), ("notes".into(), None, Some("internal".into()))]);
         d.matching = Match::IpRange;
         assert!(d.table().unwrap_err().contains("two columns"));
+        d.matching = Match::Screening;
+        assert!(d.table().is_ok(), "one key column: the names");
+        d.columns[1].key = true;
+        assert!(d.table().unwrap_err().contains("one column"));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Spec 118 T13: an official list is read on a worker and comes back as the table to install; a file that is not
+    /// the list says so in the dialog, which stays open. Drawing it starts no download.
+    #[test]
+    fn an_official_list_is_read_on_a_worker_and_asked_to_be_installed() {
+        crate::ui_text::begin(crate::i18n::Language::English);
+        let dir = tempfile::tempdir().unwrap();
+        let tr = crate::i18n::Language::English.tr();
+        let ctx = egui::Context::default();
+        let mut d = ReferenceDialog::new(dir.path());
+        d.list = Some(List::Eu);
+        let mut frame = |d: &mut ReferenceDialog| {
+            let mut asked = ReferenceRequest::None;
+            ctx.run_ui(egui::RawInput::default(), |ui| asked = d.body(ui, dir.path(), &tr)).textures_delta.clear();
+            asked
+        };
+        assert_eq!(frame(&mut d), ReferenceRequest::None);
+        assert!(d.reading.is_none(), "only a click downloads");
+        // Its longest texts wrap inside the window, in every language.
+        for lang in crate::i18n::Language::ALL {
+            crate::ui_text::begin(*lang);
+            let mut width = 0.0;
+            ctx.run_ui(egui::RawInput::default(), |ui| {
+                ui.set_max_width(640.0);
+                let left = ui.min_rect().left();
+                d.body(ui, dir.path(), &lang.tr());
+                width = ui.min_rect().right() - left;
+            })
+            .textures_delta
+            .clear();
+            assert!(width <= 641.0, "{lang:?}: {width}");
+        }
+        crate::ui_text::begin(crate::i18n::Language::English);
+        let mut wait = |d: &mut ReferenceDialog| {
+            for _ in 0..500 {
+                let asked = frame(d);
+                if d.reading.is_none() {
+                    return asked;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            panic!("the list was never read");
+        };
+        d.read_list(&egui::Context::default(), List::Eu, || Ok(b"a;b\n1;2\n".to_vec()));
+        assert_eq!(wait(&mut d), ReferenceRequest::None);
+        assert!(d.error.as_deref().is_some_and(|e| e.contains("not the EU's")), "{:?}", d.error);
+        let csv = "fileGenerationDate;Entity_EU_ReferenceNumber;Entity_SubjectType;Entity_Regulation_Programme;NameAlias_WholeName;NameAlias_Remark\n16/12/2026;EU.1.1;E;ALPHA;Zorvane Maritime;\n";
+        d.read_list(&egui::Context::default(), List::Eu, move || Ok(csv.as_bytes().to_vec()));
+        let ReferenceRequest::Install(t) = wait(&mut d) else { panic!("{:?}", d.error) };
+        assert_eq!((t.name.as_str(), t.release.as_deref()), ("sanctions_eu", Some("2026-12-16")));
+        assert!(d.error.is_none());
     }
 }

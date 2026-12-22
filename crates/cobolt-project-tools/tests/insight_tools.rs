@@ -523,6 +523,78 @@ North,c@z.net,late
     clean(&dir);
 }
 
+/// An invented list in the form OFAC publishes, of `date` (month/day/year); no real person or company is meant.
+fn sanctions_xml(date: &str, second: &str) -> String {
+    format!(
+        "<?xml version=\"1.0\"?><sdnList xmlns=\"https://example.test/XML\"><publshInformation><Publish_Date>{date}</Publish_Date><Record_Count>2</Record_Count></publshInformation>\
+         <sdnEntry><uid>101</uid><lastName>ZORVANE MARITIME CO., LTD.</lastName><sdnType>Entity</sdnType><programList><program>ALPHA</program></programList>\
+         <akaList><aka><uid>1</uid><type>a.k.a.</type><category>strong</category><lastName>QUELDRIN SHIPPING</lastName></aka></akaList></sdnEntry>\
+         <sdnEntry><uid>102</uid><lastName>{second}</lastName><sdnType>Entity</sdnType><programList><program>BETA</program></programList></sdnEntry></sdnList>"
+    )
+}
+
+/// Spec 118 T13, AC5: a sanctions list is installed from its official file, and a query's step over a supplier list
+/// flags the listed names, with the list's date on every supplier screened. A newer file replaces it and keeps the
+/// threshold set by hand; an older one, or a file that is not the list, changes nothing.
+#[test]
+fn a_supplier_list_is_screened_against_a_sanctions_list_with_its_date() {
+    use cobolt_project_tools::insight_draft::History;
+    use cobolt_project_tools::insight_flow as flow;
+    let dir = project("sanctions");
+    let mut t = tools(&dir);
+    std::fs::write(dir.join("data/suppliers.csv"), "code,supplier\n1,Zorvane Maritime\n2,Northwind Traders\n3,Queldrin Shiping Ltda\n4,\n").unwrap();
+    std::fs::write(dir.join("data/SDN.XML"), sanctions_xml("12/18/2026", "KELDARI METALS")).unwrap();
+    ok(&mut t, "datasource_add", json!({"kind": "csv", "path": "data/suppliers.csv", "name": "SUPPLIERS"}));
+    let a = ok(&mut t, "reference_install", json!({"dataset": "sanctions_ofac", "path": "data/SDN.XML"}));
+    assert_eq!((a["provider"].as_str(), a["rows"].as_u64(), a["listDate"].as_str()), (Some("ref.sanctions_ofac"), Some(3), Some("2026-12-18")), "{a}");
+
+    let root = cobolt_project_tools::ProjectRoot::open(&dir).unwrap();
+    let mut host = HeadlessHost::new(&dir, "test");
+    let mut history = History::default();
+    flow::create(&mut host, &root, "screened_suppliers", "").unwrap();
+    for node in [
+        json!({"id": "s", "kind": "source", "source": "SUPPLIERS"}),
+        json!({"id": "x", "kind": "enrich", "inputs": ["s"], "provider": "ref.sanctions_ofac", "map": {"name": "supplier"},
+               "add": {"on_list": "listed", "score": "match_score", "listed_as": "listed_name", "programs": "programs", "list_date": "list_date"}}),
+        json!({"id": "out", "kind": "output", "inputs": ["x"], "fields": [{"column": "supplier", "label": "Supplier", "role": "dimension"},
+               {"column": "on_list", "label": "On the list", "role": "dimension"}, {"column": "list_date", "label": "List of", "role": "dimension"}]}),
+    ] {
+        flow::apply_patch(&mut host, &root, "screened_suppliers", &json!([{"op": "add", "path": "/nodes/-", "value": node}]), &mut history).unwrap();
+    }
+    let opened = flow::open(&root, "screened_suppliers").unwrap();
+    assert_eq!(opened["analysis"]["problems"].as_array().map(Vec::len), Some(0), "{}", opened["analysis"]["problems"]);
+    // Each supplier as [on the list, score, listed as, programs, list's date], whatever order the columns come in.
+    let rows = |host: &HeadlessHost| {
+        let p = flow::preview(host, &root, "screened_suppliers", "x").unwrap();
+        let at = ["on_list", "score", "listed_as", "programs", "list_date"].map(|n| p["columns"].as_array().unwrap().iter().position(|c| c["name"] == n).unwrap());
+        Value::Array(p["rows"].as_array().unwrap().iter().map(|r| Value::Array(at.iter().map(|&i| r[i].clone()).collect())).collect())
+    };
+    let got = rows(&host);
+    assert_eq!(got[0], json!(["true", "100", "ZORVANE MARITIME CO., LTD.", "ALPHA", "2026-12-18"]));
+    assert_eq!(got[1], json!(["false", null, null, null, "2026-12-18"]));
+    assert_eq!((&got[2][0], &got[2][2], &got[2][4]), (&json!("true"), &json!("QUELDRIN SHIPPING"), &json!("2026-12-18")), "an alias, one letter missing: {got}");
+    assert_eq!((&got[3][0], &got[3][4]), (&json!(null), &json!(null)), "a blank name was not screened: {got}");
+
+    // Read again with nothing changed, it is the same table in memory: a list takes a moment to make ready.
+    let table = || cobolt_project_tools::insight_reference::load(&root).unwrap().0.remove(0).table;
+    assert!(std::sync::Arc::ptr_eq(&table(), &table()));
+
+    // Updated: the new list answers, and the threshold the developer wrote stays.
+    let cref = dir.join("insights/reference/sanctions_ofac.cref");
+    let text = std::fs::read_to_string(&cref).unwrap().replace("match = \"screening\"\n", "match = \"screening\"\nthreshold = 97\n");
+    std::fs::write(&cref, text).unwrap();
+    std::fs::write(dir.join("data/SDN-new.XML"), sanctions_xml("12/22/2026", "NORTHWIND TRADERS")).unwrap();
+    ok(&mut t, "reference_install", json!({"dataset": "sanctions_ofac", "path": "data/SDN-new.XML"}));
+    let got = rows(&host);
+    assert_eq!((&got[1][0], &got[1][4], &got[2][0]), (&json!("true"), &json!("2026-12-22"), &json!("false")), "{got}");
+    refused(&mut t, "reference_install", json!({"dataset": "sanctions_ofac", "path": "data/SDN.XML"}), "which is older");
+    refused(&mut t, "reference_install", json!({"dataset": "sanctions_eu", "path": "data/SDN.XML"}), "not the EU's");
+    refused(&mut t, "reference_install", json!({"dataset": "sanctions_mars"}), "the datasets are");
+    refused(&mut t, "reference_install", json!({"dataset": "sanctions_ofac", "path": "../SDN.XML"}), "");
+    assert_eq!(rows(&host), got, "a refusal changes nothing");
+    clean(&dir);
+}
+
 /// Spec 118 T22: a connector is written once, holds no key, is offered to a flow with who receives the values, is never
 /// asked by a preview, and a published version freezes it.
 #[test]

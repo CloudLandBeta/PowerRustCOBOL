@@ -229,6 +229,38 @@ sensitivity = "personal"
         }
     }
 
+    const WATCHED: &str = "format = 1\nname = \"watched\"\nfile = \"watched.csv\"\nkey = [\"party\"]\nmatch = \"screening\"\nrelease = \"2026-12-18\"\n";
+    const WATCHED_CSV: &str = "party,entry,programs\n\"ZORVANE MARITIME CO., LTD.\",101,ALPHA\nZorvane Shipping,101,ALPHA\n\"VOSTRIKEN, Pavlo\",102,BETA\n\"VOSTRIKEN, Pavlo\",103,GAMMA\n";
+
+    /// Spec 118 AC5: a listed name is flagged, with the list's date; one that is not listed carries the date too, so
+    /// it is seen to have been screened; a blank one was not.
+    #[test]
+    fn a_screening_table_flags_a_listed_name_with_the_lists_date() {
+        let t = table(WATCHED, WATCHED_CSV).unwrap();
+        assert_eq!(t.inputs(), [("name".to_string(), ColumnType::Text)]);
+        let outs = t.outputs();
+        assert_eq!(outs.iter().map(|o| o.name.as_str()).collect::<Vec<_>>(), ["listed", "match_score", "listed_name", "entry", "programs", "list_date"]);
+        assert!(outs.iter().filter(|o| ["listed", "match_score", "listed_name", "list_date"].contains(&o.name.as_str())).all(|o| o.sensitivity == Sensitivity::Internal));
+        let text = |inputs: &[&str]| get(&t, inputs).iter().map(|v| v.to_text().unwrap_or_default()).collect::<Vec<_>>();
+        assert_eq!(text(&["Zorvane Maritime"]), ["true", "100", "ZORVANE MARITIME CO., LTD.", "101", "ALPHA", "2026-12-18"]);
+        assert_eq!(text(&["Pavlo Vostriken"]), ["true", "100", "VOSTRIKEN, Pavlo", "102", "BETA", "2026-12-18"], "two entries of one name: the first");
+        assert_eq!(text(&["Northwind Traders"]), ["false", "", "", "", "", "2026-12-18"]);
+        assert_eq!(get(&t, &["  "]), vec![Value::Null; 6]);
+        assert_eq!(t.lookup(&[Value::Null]).unwrap(), vec![Value::Null; 6]);
+        assert!(t.proposed().iter().all(|(n, _)| n != "listed_name"));
+    }
+
+    #[test]
+    fn a_screening_tables_descriptor_is_checked() {
+        let with = |line: &str| RefTable::from_toml(&format!("{WATCHED}{line}\n"));
+        assert_eq!(with("threshold = 95").unwrap().threshold, Some(95));
+        assert!(with("threshold = 20").unwrap_err().contains("from 60 to 100"));
+        assert!(RefTable::from_toml(&format!("{}threshold = 90\n", WATCHED.replace("screening", "folded"))).unwrap_err().contains("only a screening table"));
+        assert!(RefTable::from_toml(&WATCHED.replace("2026-12-18", "December")).unwrap_err().contains("the list's date"));
+        assert!(RefTable::from_toml(&WATCHED.replace("[\"party\"]", "[\"party\", \"entry\"]")).unwrap_err().contains("one column"));
+        assert!(table(WATCHED, "party,Listed\nA,1\n").unwrap_err().contains("rename it"));
+    }
+
     #[test]
     fn a_table_that_could_answer_twice_or_was_changed_is_refused() {
         let dup = table(POSTAL, "postal_code,region,quota,manager\n01000,A,1,x\n01000,B,2,y\n").unwrap_err();

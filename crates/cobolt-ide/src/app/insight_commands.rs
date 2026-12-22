@@ -278,7 +278,7 @@ impl CoboltApp {
 
     /// Draw Add Reference Table…, and write the table it asks to add with the agents' `reference_add`.
     pub(super) fn show_reference_dialog(&mut self, ctx: &egui::Context) {
-        use crate::panels::insight_reference::{added_text, ReferenceRequest};
+        use crate::panels::insight_reference::{added_text, installed_text, ReferenceRequest};
         let tr = self.lang.tr();
         let Some(root) = self.insight_root() else {
             self.reference_dialog = None;
@@ -288,14 +288,19 @@ impl CoboltApp {
         match dialog.show(ctx, root.dir(), &tr) {
             ReferenceRequest::None => {}
             ReferenceRequest::Close => self.reference_dialog = None,
-            ReferenceRequest::Add(table) => {
+            request @ (ReferenceRequest::Add(_) | ReferenceRequest::Install(_)) => {
+                use cobolt_project_tools::insight_reference::{add, install_list};
                 let Some(mut host) = self.ui_probe_host(&root) else { return };
-                let result = cobolt_project_tools::insight_reference::add(&mut host, &root, &table);
+                let result = match &request {
+                    ReferenceRequest::Install(list) => install_list(&mut host, &root, list).map(|a| installed_text(&a)),
+                    ReferenceRequest::Add(table) => add(&mut host, &root, table).map(|a| added_text(&a)),
+                    _ => return,
+                };
                 let written = std::mem::take(&mut host.written);
                 drop(host);
                 match result {
-                    Ok(answer) => {
-                        self.output.push_status(added_text(&answer));
+                    Ok(said) => {
+                        self.output.push_status(said);
                         for w in written {
                             self.editor.reload_file(&w);
                         }

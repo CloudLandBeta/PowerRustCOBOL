@@ -83,8 +83,27 @@ fn load_one(root: &ProjectRoot, r: &str) -> Result<Loaded, String> {
     let csv_path = p.parent().unwrap_or(Path::new(".")).join(&def.file);
     let csv = std::fs::read(&csv_path).map_err(|e| format!("{} cannot be read: {e}", def.file))?;
     let files = [(p.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string(), cref), (def.file.clone(), csv)];
-    let table = Arc::new(Table::new(def, &files[1].1)?);
+    let table = kept(&p, &files, || Table::new(def, &files[1].1))?;
     Ok(Loaded { rel: r.to_string(), table, files })
+}
+
+/// A table is kept between readings while its two files say the same, byte for byte: the tree and the Studio read the
+/// tables again at every change of a query, and a sanctions list takes a quarter of a second to make ready.
+fn kept(path: &Path, files: &[(String, Vec<u8>); 2], make: impl FnOnce() -> Result<Table, String>) -> Result<Arc<Table>, String> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    type Kept = HashMap<std::path::PathBuf, ([String; 2], Arc<Table>)>;
+    static KEPT: OnceLock<Mutex<Kept>> = OnceLock::new();
+    let said = [cobolt_insight::version::sha256_hex(&files[0].1), cobolt_insight::version::sha256_hex(&files[1].1)];
+    let all = KEPT.get_or_init(Default::default);
+    if let Some((was, t)) = all.lock().unwrap_or_else(|e| e.into_inner()).get(path) {
+        if *was == said {
+            return Ok(t.clone());
+        }
+    }
+    let t = Arc::new(make()?);
+    all.lock().unwrap_or_else(|e| e.into_inner()).insert(path.to_path_buf(), (said, t.clone()));
+    Ok(t)
 }
 
 /// A connector of the manifest, read.
@@ -211,6 +230,8 @@ pub struct ReferenceRow {
     /// Where its data comes from, and on what terms.
     pub source: Option<String>,
     pub licence: Option<String>,
+    /// The data's release or date: a sanctions list's is the day its publisher gives it.
+    pub release: Option<String>,
     /// Why it cannot be loaded: an Enrich step cannot use it then.
     pub problem: Option<String>,
 }
@@ -228,11 +249,11 @@ pub fn rows_listed(root: &ProjectRoot, listed: &[String]) -> Vec<ReferenceRow> {
         .map(|(r, loaded)| match loaded {
             Ok(l) => {
                 let d = &l.table.def;
-                ReferenceRow { rel: r, name: d.name.clone(), label: d.label.clone(), rows: l.table.len(), key: d.key.clone(), source: d.source.clone(), licence: d.licence.clone(), problem: None }
+                ReferenceRow { rel: r, name: d.name.clone(), label: d.label.clone(), rows: l.table.len(), key: d.key.clone(), source: d.source.clone(), licence: d.licence.clone(), release: d.release.clone(), problem: None }
             }
             Err(e) => {
                 let name = Path::new(&r).file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
-                ReferenceRow { rel: r.clone(), name, label: None, rows: 0, key: Vec::new(), source: None, licence: None, problem: Some(format!("{r}: {e}")) }
+                ReferenceRow { rel: r.clone(), name, label: None, rows: 0, key: Vec::new(), source: None, licence: None, release: None, problem: Some(format!("{r}: {e}")) }
             }
         })
         .collect()
@@ -266,6 +287,8 @@ pub struct NewTable {
     pub csv: Vec<u8>,
     pub key: Vec<String>,
     pub matching: Option<Match>,
+    /// For [`Match::Screening`]: the score from which a name is listed.
+    pub threshold: Option<u8>,
     pub source: Option<String>,
     pub licence: Option<String>,
     pub release: Option<String>,
@@ -290,6 +313,10 @@ fn descriptor(t: &NewTable) -> String {
         Match::Exact => {}
         Match::Folded => s.push_str("match = \"folded\"\n"),
         Match::IpRange => s.push_str("match = \"ip_range\"\n"),
+        Match::Screening => s.push_str("match = \"screening\"\n"),
+    }
+    if let Some(n) = t.threshold {
+        s.push_str(&format!("threshold = {n}\n"));
     }
     opt(&mut s, "source", &t.source);
     opt(&mut s, "licence", &t.licence);
@@ -325,6 +352,23 @@ pub fn add<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, t: &NewTab
     }
     let mut answer = write_table(host, root, &t, false)?;
     answer["proposed"] = proposed.iter().map(|(name, f)| (name.clone(), json!({"sensitivity": f.sensitivity, "why": f.reason()}))).collect::<serde_json::Map<_, _>>().into();
+    Ok(answer)
+}
+
+/// Installs, or updates, a sanctions list as the table [`crate::sanctions::table`] made of its file (spec 118 T13).
+/// The one there already is replaced, unless it is newer: a list read again from an old download would undo an update.
+pub fn install_list<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, t: &NewTable) -> Result<Value, InsightError> {
+    let cref = root.dir().join(REFERENCE_DIR).join(format!("{}.cref", t.name));
+    // The descriptor a developer changed the threshold of keeps it.
+    let was = std::fs::read_to_string(&cref).ok().and_then(|text| RefTable::from_toml(&text).ok());
+    if let (Some(there), Some(new)) = (was.as_ref().and_then(|w| w.release.as_deref()), t.release.as_deref()) {
+        if there > new {
+            return Err(failed(format!("The project's {} is of {there}, and this file is of {new}, which is older. Nothing was written.", t.name)));
+        }
+    }
+    let t = NewTable { threshold: t.threshold.or_else(|| was.and_then(|w| w.threshold)), ..t.clone() };
+    let mut answer = write_table(host, root, &t, true)?;
+    answer["listDate"] = json!(t.release);
     Ok(answer)
 }
 
@@ -442,6 +486,7 @@ pub fn install_ip_country<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectR
         csv: csv.into_bytes(),
         key: vec!["ip_start".into(), "ip_end".into()],
         matching: Some(Match::IpRange),
+        threshold: None,
         source: Some(format!("sapics/ip-location-db user-country ({})", digests.join(", "))),
         licence: Some("PDDL-1.0".into()),
         release: Some(release.unwrap_or_else(|| today.to_string())),

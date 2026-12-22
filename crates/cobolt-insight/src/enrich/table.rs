@@ -13,7 +13,7 @@
 //! label = "Postal code to sales region"
 //! file = "postal_regions.csv"
 //! key = ["postal_code"]
-//! match = "folded"                  # exact (the default), folded, or ip_range
+//! match = "folded"                  # exact (the default), folded, ip_range or screening
 //! source = "Finance, from the 2026 territory plan"
 //! licence = "LicenseRef-Internal"
 //! release = "2026-12-01"
@@ -27,11 +27,17 @@
 //!   spaces and punctuation ([`super::fold`]). The step reads one value per key column, named as the column.
 //! - **ip_range** has two key columns, the first and last address of each range (IPv4 or IPv6), and the step reads one
 //!   value, `ip`. It is how an IP-to-country file is installed (spec Q4).
+//! - **screening** ([`super::screening`]) has one key column, a list's names, and the step reads one value, `name`. It
+//!   finds the closest name of the list, and adds `listed` (true or false), `match_score` (up to 100), `listed_name`,
+//!   the row's other columns, and `list_date`, the descriptor's `release`. A name that is not on the list gets `listed`
+//!   false and the list's date; one that is blank gets nothing, since nothing was screened. `threshold` is the score
+//!   from which a name is listed. A list may hold a name more than once.
 //! - Every other column is one the step can add, its value without the spaces around it, read as its type. The table is refused when two rows share a key or two ranges
 //!   overlap, so a lookup never has two answers.
 //! - `sha256`, when the descriptor gives it, is checked against the CSV, so a file changed since it was installed is
 //!   refused rather than read.
 
+use super::screening::{self, Screen};
 use super::{fold, read_csv, Provenance};
 use crate::flow::{Provider, ProviderColumn, Sensitivity};
 use crate::formula::{Type, Value};
@@ -51,6 +57,7 @@ pub enum Match {
     Exact,
     Folded,
     IpRange,
+    Screening,
 }
 
 /// A column's declaration.
@@ -77,6 +84,9 @@ pub struct RefTable {
     pub key: Vec<String>,
     #[serde(default, rename = "match")]
     pub matching: Match,
+    /// For screening: the score from which a name is listed, [`screening::DEFAULT_THRESHOLD`] when not given.
+    #[serde(default)]
+    pub threshold: Option<u8>,
     #[serde(default)]
     pub source: Option<String>,
     #[serde(default)]
@@ -110,7 +120,18 @@ impl RefTable {
         match (t.matching, t.key.len()) {
             (_, 0) => return Err("key: name at least one column".into()),
             (Match::IpRange, n) if n != 2 => return Err("key: an ip_range table's key is two columns, the first and the last address of each range".into()),
+            (Match::Screening, n) if n != 1 => return Err("key: a screening table's key is one column, the names of the list".into()),
             _ => {}
+        }
+        match t.threshold {
+            Some(_) if t.matching != Match::Screening => return Err("threshold: only a screening table has one".into()),
+            Some(n) if !screening::THRESHOLDS.contains(&n) => return Err(format!("threshold: {n} must be from {} to {}", screening::THRESHOLDS.start(), screening::THRESHOLDS.end())),
+            _ => {}
+        }
+        if let (Match::Screening, Some(r)) = (t.matching, &t.release) {
+            if crate::formula::date::parse(r).is_none() {
+                return Err(format!("release: {r} must be the list's date, as 2026-12-31: a screened row carries it"));
+            }
         }
         Ok(t)
     }
@@ -147,7 +168,13 @@ pub struct Table {
     keys: HashMap<Key, usize>,
     v4: Vec<Range>,
     v6: Vec<Range>,
+    /// The names of a screening table, and where they are in a row.
+    screen: Option<(Screen, usize)>,
 }
+
+/// The columns a screening adds before the row's own, and the one after them.
+const SCREENED: [(&str, ColumnType); 3] = [("listed", ColumnType::Boolean), ("match_score", ColumnType::Integer), ("listed_name", ColumnType::Text)];
+const LIST_DATE: &str = "list_date";
 
 fn ip(text: &str) -> Option<(bool, u128)> {
     match text.trim().parse::<IpAddr>().ok()? {
@@ -188,10 +215,19 @@ impl Table {
             outputs.push(ProviderColumn { name: h.clone(), ty: d.and_then(|d| d.ty).unwrap_or(ColumnType::Text), sensitivity });
             at.push(i);
         }
+        if def.matching == Match::Screening {
+            if let Some(o) = outputs.iter().find(|o| o.name.eq_ignore_ascii_case(LIST_DATE) || SCREENED.iter().any(|(n, _)| o.name.eq_ignore_ascii_case(n))) {
+                return Err(format!("{} has a column {}, which the screening itself adds; rename it.", def.file, o.name));
+            }
+            // Whether somebody is on a list is the organisation's to know, even when the name is not.
+            let own = |name: &str, ty| ProviderColumn { name: name.into(), ty, sensitivity: Sensitivity::Internal };
+            outputs.splice(0..0, SCREENED.iter().map(|(n, ty)| own(n, *ty)));
+            outputs.push(own(LIST_DATE, ColumnType::Date));
+        }
         if outputs.is_empty() {
             return Err(format!("{} has only its key columns: there is nothing to add.", def.file));
         }
-        let mut t = Table { provider: def.provider_name(), def, outputs, at, rows: Vec::new(), keys: HashMap::new(), v4: Vec::new(), v6: Vec::new() };
+        let mut t = Table { provider: def.provider_name(), def, outputs, at, rows: Vec::new(), keys: HashMap::new(), v4: Vec::new(), v6: Vec::new(), screen: None };
         for (n, r) in rows.into_iter().enumerate() {
             let line = n + 2;
             if t.def.matching == Match::IpRange {
@@ -204,7 +240,7 @@ impl Table {
                 }
                 let range = Range { first, last, row: t.rows.len() };
                 if v4a { t.v4.push(range) } else { t.v6.push(range) }
-            } else {
+            } else if t.def.matching != Match::Screening {
                 let key = Key(key_at.iter().map(|&k| t.normal(&r[k])).collect());
                 if key.0.iter().all(String::is_empty) {
                     continue;
@@ -216,6 +252,9 @@ impl Table {
                 t.keys.insert(key, t.rows.len());
             }
             t.rows.push(r);
+        }
+        if t.def.matching == Match::Screening {
+            t.screen = Some((Screen::new(t.rows.iter().map(|r| r[key_at[0]].as_str())), key_at[0]));
         }
         for list in [&mut t.v4, &mut t.v6] {
             list.sort_by_key(|r| r.first);
@@ -237,8 +276,10 @@ impl Table {
     /// more than *none* (spec 118 T12): what adding a table proposes, so the descriptor declares it.
     pub fn proposed(&self) -> Vec<(String, crate::classify::Finding)> {
         const SAMPLE: usize = 1000;
+        let own = if self.screen.is_some() { SCREENED.len() } else { 0 };
         self.outputs
             .iter()
+            .skip(own)
             .zip(&self.at)
             .filter(|(o, _)| !self.def.columns.iter().any(|c| c.name.eq_ignore_ascii_case(&o.name) && c.sensitivity.is_some()))
             .filter_map(|(o, &i)| {
@@ -255,6 +296,34 @@ impl Table {
 
     pub fn is_empty(&self) -> bool {
         self.rows.is_empty()
+    }
+
+    /// A row's own columns, read as their types.
+    fn cells<'a>(&'a self, row: &'a [String], outputs: &'a [ProviderColumn]) -> impl Iterator<Item = Value> + 'a {
+        self.at.iter().zip(outputs).map(|(&i, o)| Value::from_text(Some(row[i].trim()).filter(|t| !t.is_empty()), Type::of_column(o.ty)))
+    }
+
+    /// A name screened: the flag, the score, the name found and its row, and the list's date.
+    fn screened(&self, screen: &Screen, names_at: usize, asked: Option<&Value>) -> Vec<Value> {
+        let text = asked.and_then(Value::to_text).unwrap_or_default();
+        if screening::words(&text).is_empty() {
+            return vec![Value::Null; self.outputs.len()];
+        }
+        let date = Value::from_text(self.def.release.as_deref(), Type::Date);
+        let mut out = Vec::with_capacity(self.outputs.len());
+        match screen.best(&text, self.def.threshold.unwrap_or(screening::DEFAULT_THRESHOLD)) {
+            Some(hit) => {
+                let row = &self.rows[hit.row];
+                out.extend([Value::Boolean(true), Value::from_text(Some(&hit.score.to_string()), Type::Number), Value::Text(row[names_at].trim().to_string())]);
+                out.extend(self.cells(row, &self.outputs[SCREENED.len()..]));
+            }
+            None => {
+                out.push(Value::Boolean(false));
+                out.resize(self.outputs.len() - 1, Value::Null);
+            }
+        }
+        out.push(date);
+        out
     }
 
     fn row_for(&self, inputs: &[Value]) -> Option<&[String]> {
@@ -280,6 +349,7 @@ impl Provider for Table {
     fn inputs(&self) -> Vec<(String, ColumnType)> {
         match self.def.matching {
             Match::IpRange => vec![("ip".into(), ColumnType::Text)],
+            Match::Screening => vec![("name".into(), ColumnType::Text)],
             _ => self.def.key.iter().map(|k| (k.clone(), ColumnType::Text)).collect(),
         }
     }
@@ -296,8 +366,11 @@ impl Provider for Table {
         }]
     }
     fn lookup(&self, inputs: &[Value]) -> Result<Vec<Value>, String> {
+        if let Some((screen, names_at)) = &self.screen {
+            return Ok(self.screened(screen, *names_at, inputs.first()));
+        }
         Ok(match self.row_for(inputs) {
-            Some(r) => self.at.iter().zip(&self.outputs).map(|(&i, o)| Value::from_text(Some(r[i].trim()).filter(|t| !t.is_empty()), Type::of_column(o.ty))).collect(),
+            Some(r) => self.cells(r, &self.outputs).collect(),
             None => vec![Value::Null; self.outputs.len()],
         })
     }

@@ -17,6 +17,7 @@
 //!   legal form.
 //!
 //! - `ref.<name>` ([`table`]): a reference table of the project's own, `insights/reference/<name>.cref` and its CSV.
+//!   One that screens names against a list is compared as [`screening`] says.
 //! - `web.<name>` ([`connector`]): an outside service, tier 3, `insights/reference/<name>.cconn`. It is asked only while a
 //!   materialized query is refreshed.
 //! - `ai.<name>` ([`model`]): a language model, tier 2, a `.cconn` with `[model]`. The same rules hold.
@@ -28,6 +29,7 @@ pub mod connector;
 pub mod geo;
 pub mod model;
 pub mod names;
+pub mod screening;
 pub mod table;
 
 use crate::flow::{Provider, Sensitivity};
@@ -182,7 +184,29 @@ pub fn catalogue(providers: &[&dyn Provider]) -> Value {
 /// Reads CSV as RFC 4180 writes it: a header, then rows; a quoted field may hold commas, quotes (doubled) and line
 /// breaks. Every row has the header's number of fields, or the text is refused.
 pub fn read_csv(text: &str) -> Result<(Vec<String>, Vec<Vec<String>>), String> {
-    let mut rows: Vec<Vec<String>> = Vec::new();
+    let mut header: Option<Vec<String>> = None;
+    let mut body = Vec::new();
+    each_row(text, ',', |r| match &header {
+        None => header = Some(r),
+        Some(_) => body.push(r),
+    })?;
+    Ok((header.ok_or("The file is empty.")?, body))
+}
+
+/// Reads delimited text as [`read_csv`] does, its fields separated by `delimiter`, giving each row in turn, the header
+/// first: for a file too large to hold as rows. Every row given has the header's number of fields.
+pub fn each_row(text: &str, delimiter: char, mut row_read: impl FnMut(Vec<String>)) -> Result<(), String> {
+    let mut width = None;
+    let mut line = 0usize;
+    let mut give = |row: Vec<String>| {
+        line += 1;
+        let want = *width.get_or_insert(row.len());
+        if row.len() != want {
+            return Err(format!("Row {line} has {} fields; the header has {want}.", row.len()));
+        }
+        row_read(row);
+        Ok(())
+    };
     let mut row = Vec::new();
     let mut field = String::new();
     let mut chars = text.trim_start_matches('\u{feff}').chars().peekable();
@@ -203,11 +227,11 @@ pub fn read_csv(text: &str) -> Result<(Vec<String>, Vec<Vec<String>>), String> {
         }
         match c {
             '"' if field.is_empty() => quoted = true,
-            ',' => row.push(std::mem::take(&mut field)),
+            c if c == delimiter => row.push(std::mem::take(&mut field)),
             '\r' if chars.peek() == Some(&'\n') => {}
             '\n' | '\r' => {
                 row.push(std::mem::take(&mut field));
-                rows.push(std::mem::take(&mut row));
+                give(std::mem::take(&mut row))?;
                 any = false;
             }
             c => field.push(c),
@@ -218,15 +242,9 @@ pub fn read_csv(text: &str) -> Result<(Vec<String>, Vec<Vec<String>>), String> {
     }
     if any {
         row.push(field);
-        rows.push(row);
+        give(row)?;
     }
-    let mut it = rows.into_iter();
-    let header = it.next().ok_or("The file is empty.")?;
-    let body: Vec<Vec<String>> = it.collect();
-    if let Some((i, r)) = body.iter().enumerate().find(|(_, r)| r.len() != header.len()) {
-        return Err(format!("Row {} has {} fields; the header has {}.", i + 2, r.len(), header.len()));
-    }
-    Ok((header, body))
+    Ok(())
 }
 
 /// A name as lookups compare it: lower case, without accents, spaces or punctuation (`Côte d’Ivoire` →

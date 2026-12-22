@@ -37,6 +37,11 @@ const fn f(canonical: &'static str, folded: &'static [&'static str], word_too: b
     Form { canonical, folded, word_too }
 }
 
+/// Whether a folded word is a legal form and nothing else.
+pub(super) fn is_form(word: &str) -> bool {
+    FORMS.iter().any(|f| !f.word_too && f.folded.contains(&word))
+}
+
 /// Trailing legal forms. Longer spellings are tried first, whatever their order here.
 const FORMS: &[Form] = &[
     // English-speaking countries.
