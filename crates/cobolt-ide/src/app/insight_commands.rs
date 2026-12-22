@@ -39,6 +39,42 @@ pub(super) struct UiHost<'a> {
     pub version: String,
 }
 
+/// The insights of `project`, in `dir`, whose draft is on a semantic model and may be changed (spec 118 T27).
+pub(crate) fn insights_on_models(project: &CoboltProject, dir: &Path) -> Vec<String> {
+    if project.files.models.is_empty() {
+        return Vec::new();
+    }
+    let Ok(root) = ProjectRoot::open(dir) else { return Vec::new() };
+    let mut read = project.clone();
+    let host = UiHost { manifest: root.manifest().to_path_buf(), root: root.clone(), project: &mut read, unsaved: Vec::new(), written: Vec::new(), removed: Vec::new(), version: crate::version::VERSION.to_string() };
+    let (who, when) = (insight::local_user(), cobolt_insight::state::now_utc());
+    cobolt_project_tools::insight_convert::on_models(&host, &root, &project.files.insights, &Actor { who: &who, when: &when })
+}
+
+/// Moves each of [`insights_on_models`] to queries: what to look at, an insight that could not move among it. An error
+/// when none moved, so nothing of the project changed.
+pub(crate) fn insights_to_queries(project: &mut CoboltProject, dir: &Path) -> Result<Vec<String>, String> {
+    let ids = insights_on_models(project, dir);
+    let root = ProjectRoot::open(dir)?;
+    let mut host = UiHost { manifest: root.manifest().to_path_buf(), root: root.clone(), project, unsaved: Vec::new(), written: Vec::new(), removed: Vec::new(), version: crate::version::VERSION.to_string() };
+    let (who, when) = (insight::local_user(), cobolt_insight::state::now_utc());
+    let (mut moved, mut notes, mut failed) = (0, Vec::new(), Vec::new());
+    for (id, done) in cobolt_project_tools::insight_convert::all_to_queries(&mut host, &root, &ids, &Actor { who: &who, when: &when }) {
+        match done {
+            Ok(o) => {
+                moved += 1;
+                notes.extend(o.made.iter().flat_map(|m| m.notes.iter().map(move |n| format!("{}: {n}", m.flow))));
+            }
+            Err(e) => failed.push(format!("{id}: {e}")),
+        }
+    }
+    if moved == 0 && !failed.is_empty() {
+        return Err(failed.join(" · "));
+    }
+    notes.extend(failed);
+    Ok(notes)
+}
+
 impl UiHost<'_> {
     /// `p` spelled as the IDE spells its paths: under the manifest's folder as the IDE opened it.
     /// `ProjectRoot` canonicalizes (`/private/var/…` on macOS); the IDE's tabs do not.
@@ -132,10 +168,6 @@ impl CoboltApp {
                 unsaved.push(st.path.clone());
             }
         }
-        // Spec 117 T50 — a model with unsaved changes in the model editor.
-        if let Some(ed) = self.model_editor.as_ref().filter(|e| e.dirty()) {
-            unsaved.push(ed.path.clone());
-        }
         unsaved
     }
 
@@ -148,27 +180,6 @@ impl CoboltApp {
         self.insight_dialog = Some(InsightDialog::new("", "", Kind::NewInsight { name: String::new() }));
     }
 
-    /// *New Model* (spec 117 §3.1, T34, divergence 23): the dialog that names it.
-    pub(super) fn new_model_dialog(&mut self) {
-        self.insight_dialog = Some(InsightDialog::new("", "", Kind::NewModel { name: String::new() }));
-    }
-
-    /// Writes the starter model `name` from the project's data sources and opens it in the editor, where the
-    /// developer names the fields and adds the policies. A refusal keeps the dialog open.
-    fn create_model(&mut self, name: &str) {
-        let tr = self.lang.tr();
-        let Some(root) = self.insight_root() else { return };
-        let Some(mut host) = self.ui_probe_host(&root) else { return };
-        match cobolt_project_tools::insight_model::create(&mut host, &root, name) {
-            Ok(rel) => {
-                self.insight_dialog = None;
-                self.project.refresh_insights();
-                self.open_in_editor(root.dir().join(rel));
-            }
-            Err(e) => dialog_error(&mut self.insight_dialog, error_text(&tr, &e)),
-        }
-    }
-
     /// *New Flow…* (spec 118 R11): the dialog that names it.
     pub(super) fn new_flow_dialog(&mut self) {
         self.insight_dialog = Some(InsightDialog::new("", "", Kind::NewFlow { name: String::new(), label: String::new(), from_model: None }));
@@ -177,10 +188,9 @@ impl CoboltApp {
     /// *Convert to Flow…* on the model `rel` (spec 118 R29, T24): the dialog that names the flow, `<model>_flow`
     /// proposed.
     pub(super) fn convert_model_dialog(&mut self, rel: &str) {
-        // The file is what converts: a model with unsaved changes in its editor is saved first.
-        if let Some(ed) = self.model_editor.as_ref().filter(|ed| ed.dirty() && ed.rel == rel) {
-            let line = crate::ui_text::idef("{} has unsaved changes; save or revert them first", &[&ed.rel]);
-            self.output.push_status(line);
+        // The file is what converts: a model with unsaved changes in a tab is saved first.
+        if self.insight_root().is_some_and(|root| self.unsaved_paths().iter().any(|p| p.ends_with(rel) && root.dir().join(rel).exists())) {
+            self.output.push_status(crate::ui_text::idef("{} has unsaved changes; save or revert them first", &[&rel]));
             return;
         }
         let stem = std::path::Path::new(rel).file_stem().and_then(|s| s.to_str()).unwrap_or("model").to_ascii_lowercase();
@@ -617,10 +627,6 @@ impl CoboltApp {
             Request::Duplicate { id: new_id, name: new_name } => (tr.ins_cmd_duplicate, self.with_ui_host(|h, root| insight::duplicate(h, root, &id, &new_id, &new_name))),
             Request::Create(new_name) => {
                 self.create_insight(&new_name);
-                return;
-            }
-            Request::CreateModel(new_name) => {
-                self.create_model(&new_name);
                 return;
             }
             Request::CreateFlow { name: new_name, label: new_label, from_model } => {

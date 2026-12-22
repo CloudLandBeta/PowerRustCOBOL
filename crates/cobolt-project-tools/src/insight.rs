@@ -242,6 +242,11 @@ pub(crate) struct Draft {
     read: Vec<PathBuf>,
 }
 
+/// The draft's file.
+pub(crate) fn draft_path(root: &ProjectRoot, id: &str) -> Result<PathBuf, InsightError> {
+    Ok(folder(root, id)?.join(DRAFT))
+}
+
 pub(crate) fn read_draft(root: &ProjectRoot, id: &str) -> Result<Draft, Vec<String>> {
     let view = cobolt_compiler::project_manifest_view(root.manifest()).map_err(|e| vec![e])?;
     let mut problems = Vec::new();

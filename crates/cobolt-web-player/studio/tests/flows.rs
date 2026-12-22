@@ -361,6 +361,22 @@ fn each_kind_of_step_is_set_in_the_inspector_and_the_engine_agrees() {
     assert!(fields.contains("data-fset=\"field-rename\" data-column=\"sum_revenue\" value=\"revenue\""), "{fields}");
     let out = draw("out", "en");
     assert!(out.contains("data-fset=\"out-agg\" data-at=\"5\"") && out.contains("Curated fields") && !out.contains("<option value=\"orders\">"), "orders is used: {out}");
+    // How a measure is written and which way is good news (spec 118 T27): left out of the file when they are the usual.
+    assert!(out.contains("data-fset=\"out-format\" data-at=\"5\"") && out.contains("data-fset=\"out-better\" data-at=\"5\"") && !out.contains("data-fset=\"out-better\" data-at=\"0\""), "{out}");
+    let field = |doc: &Value| node(doc, "out")["fields"][5].clone();
+    let before = field(&doc);
+    let mut set = setting(&doc, "out", "out-format", "money", json!({"at": 5}));
+    set = setting(&set, "out", "out-better", "down", json!({"at": 5}));
+    assert_eq!((&field(&set)["format"], &field(&set)["better"]), (&json!("money"), &json!("down")));
+    assert!(problems_of(&set, "out").is_empty(), "{:?}", problems_of(&set, "out"));
+    let shown = flows::stage(&json!({"lang": "en", "flow": opened(&set), "selected": "out"}));
+    assert!(shown.contains("<option value=\"money\" selected>Money</option>") && shown.contains("<option value=\"down\" selected>↓ Lower</option>"), "{shown}");
+    let mut usual = setting(&set, "out", "out-better", "up", json!({"at": 5}));
+    usual = setting(&usual, "out", "out-format", "", json!({"at": 5}));
+    assert!(field(&usual).get("better").is_none() && field(&usual).get("format").is_none(), "{before} {}", field(&usual));
+    let grouped = setting(&set, "out", "out-role", "dimension", json!({"at": 5}));
+    assert!(["agg", "format", "better"].iter().all(|k| field(&grouped).get(k).is_none()), "{}", field(&grouped));
+    assert!(flows::set_step(&json!({"flow": opened(&doc), "id": "out", "what": "out-better", "value": "sideways", "at": 5})).is_err());
 }
 
 fn adds(doc: &Value, id: &str) -> Vec<(String, String)> {

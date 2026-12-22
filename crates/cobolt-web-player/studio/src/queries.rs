@@ -4,14 +4,12 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! **The Datasets pane** (spec 117 §4.2, R12, R17; T34, T47, T52): the insight's queries as datasets, each a card with
-//! the logical tables it reads and how many visuals read it. A click opens the dataset in the inspector's Dataset
-//! tab. The one shown there is open in the pane too, with its fields typed as a visual binds them: a dimension, a
-//! measure with its aggregation, or a key the tables join on. A dataset that no longer checks says why. *New
-//! dataset* starts one from a table of the project's data sources, with every field of it.
+//! **The Queries pane** (spec 117 §4.2, R17; T34, T47; spec 118 T27; spec 124): the queries this insight uses, each a
+//! card with what it reads and how many visuals read it. The one open lists its fields as a visual binds them: a
+//! dimension, a measure with its aggregation, or a key. One that no longer checks says why. A query is made and changed
+//! in the Queries step, which the open card leads to.
 //!
-//! The data sources themselves are kept in the IDE (its Data Sources): the pane lists only what the insight uses
-//! (operator, 2026-12-13, T47).
+//! An insight made on a semantic model keeps its queries and says how to move to the project's.
 
 use cobolt_insight::fields::{FieldKind, QueryField};
 use cobolt_insight::model::insight::Query;
@@ -20,8 +18,7 @@ use crate::doc::Doc;
 use crate::texts::Texts;
 use crate::{esc, icons};
 
-/// The pane's markup. `shown` is the query the inspector shows; with none, the first is open, as the Dataset tab
-/// shows the first.
+/// The pane's markup. `shown` is the query to open: the selected visual's, or the one picked; with none, the first.
 pub fn pane(doc: &Doc, shown: Option<&str>, t: &Texts) -> String {
     let mut out = String::new();
     for p in &doc.problems {
@@ -43,14 +40,8 @@ pub fn pane(doc: &Doc, shown: Option<&str>, t: &Texts) -> String {
         if doc.read_only.is_none() {
             out.push_str(&format!("<button type=\"button\" class=\"btn ds-step\" data-mode=\"data\">+ {}</button>", esc(st.new_query)));
         }
-    } else if doc.sources.is_empty() {
-        out.push_str(&format!("<p class=\"empty\">{}</p>", esc(t.no_sources)));
     } else if doc.read_only.is_none() {
-        out.push_str(&format!("<select class=\"ds-new\" data-role=\"new-dataset\" aria-label=\"{0}\"><option value=\"\">+ {0}</option>", esc(t.new_dataset)));
-        for s in &doc.sources {
-            out.push_str(&format!("<option value=\"{}\">{} · {}</option>", esc(&s.table.name), esc(&s.table.name), esc(&s.name)));
-        }
-        out.push_str("</select>");
+        out.push_str(&format!("<p class=\"empty\">{}</p>", esc(t.on_model)));
     }
     let shown = shown.and_then(|id| doc.insight.queries.iter().find(|q| q.id == id)).or_else(|| doc.insight.queries.first()).map(|q| q.id.as_str());
     out.push_str("<ul class=\"qcards\">");
@@ -76,6 +67,10 @@ pub fn pane(doc: &Doc, shown: Option<&str>, t: &Texts) -> String {
             if let Some(Ok(f)) = &checked {
                 out.push_str(&fields(doc, f, t));
             }
+            // On no model a query reads the project's queries: the first is the one to open.
+            if let Some(name) = tables(q).first().filter(|_| doc.insight.model.is_none()) {
+                out.push_str(&format!("<button type=\"button\" class=\"btn sm q-open\" data-open-query=\"{}\">{}</button>", esc(name), esc(t.open_query)));
+            }
         }
         out.push_str("</li>");
     }
@@ -86,7 +81,7 @@ pub fn pane(doc: &Doc, shown: Option<&str>, t: &Texts) -> String {
     out
 }
 
-/// The logical tables `q`'s dataset reads, the first first, once each; none without a dataset.
+/// The logical tables `q` reads, the first first, once each; none when it does not parse.
 fn tables(q: &Query) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for t in q.dataset.iter().flat_map(|d| d.tables.iter()) {

@@ -15,7 +15,7 @@ use cobolt_insight::enrich::Providers;
 use cobolt_insight::flow::{Flow, FlowContext};
 use cobolt_insight::model::datasource::DataSource;
 use cobolt_insight::player::PlayerDoc;
-use cobolt_insight_studio::canvas_doc;
+use cobolt_insight_studio::{canvas_doc, queries_pane};
 use serde_json::{json, Value};
 
 fn example() -> PathBuf {
@@ -237,4 +237,18 @@ fn the_data_step_adds_a_data_source() {
     assert!(busy.contains("data-sourceact=\"add\" disabled") && busy.contains(t.reading));
     v["adding"]["kind"] = json!("csv");
     assert!(sources_stage(&v.to_string()).unwrap().contains("data-csv=\"delimiter\""));
+}
+
+/// Spec 118 T27: the Queries pane opens a query's card with the fields its Output gives, and leads to it in the Queries
+/// step, where it is changed.
+#[test]
+fn an_open_query_lists_its_fields_and_leads_to_the_queries_step() {
+    // As the IDE answers an insight: what a query reads, in place of its text.
+    let mut asked: Value = serde_json::from_str(&request(vec![query_entry(&sources())])).unwrap();
+    let q = asked["opened"]["insight"]["queries"][0].as_object_mut().unwrap();
+    q.remove("text");
+    q.insert("dataset".into(), json!({"tables": [{"table": "ledger_q"}], "all": true}));
+    let pane = queries_pane(&asked.to_string()).unwrap();
+    assert!(pane.contains("title=\"Measure · revenue\"") && pane.contains("title=\"Dimension · month\""), "{pane}");
+    assert!(pane.contains("data-open-query=\"ledger_q\">Open this query in step 2</button>"), "{pane}");
 }

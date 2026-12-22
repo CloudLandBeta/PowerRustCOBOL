@@ -21526,14 +21526,13 @@ Common Code and before Generated Code, with these groups:
   Visual Insight Studio** in its right-click menu, does the same for a query that exists. The
   Studio opened on a query alone shows only its *Queries* step; *Visuals* and *Preview* work on an
   insight.
-- **Models:** each model with the sources it reads and its number of fields. **+** is
-  **New Model**. A new insight does not need one.
+- **Models:** only in a project made before queries: each model with the sources it reads and its
+  number of fields (*Models*, below).
 - **Insights:** each insight with its state and its live version, and *draft changed* when the
   draft differs from the live version. **+** is **New Insight…**.
 
-A row that cannot be read, or a record edited by hand, shows ⚠ with the reason. A click on a model
-opens it in the **model editor** (below); a click on another row opens its file in the text
-editor. A published version's files open read-only.
+A row that cannot be read, or a record edited by hand, shows ⚠ with the reason. A click on a row
+opens its file in the text editor. A published version's files open read-only.
 
 **Add Reference Table…** lists the project's CSV files (those outside `insights/reference/`).
 The file you choose shows its columns: tick the column, or columns, a lookup reads (the key;
@@ -21626,13 +21625,14 @@ Reading a source never writes to it: an indexed file is opened INPUT, and a SQLi
 not exist is not created. You never type a password in the wizard.
 
 **Models.** A model is how insights named and secured their fields before queries. A project that
-has one keeps working; new work goes into queries. **Convert to Queries…** moves an insight from its
-model to queries, and **Convert to Query…** writes a whole model as one query.
+has one keeps working, and its models open as text. No new ones are made: new work goes into
+queries.
 
-**New Model** writes a starter model over every data source. Each visible column becomes a field:
-a **measure** (`SUM`) when it is a number and not a key, otherwise a **dimension**. A table is
-left-joined to another when it has a column named after that table's single key. No policy is
-written: add your row and column policies in the model editor.
+**When you open a project whose insights read models,** the IDE offers to update it: *Move the
+insights from their models to queries*. **Update project** converts every insight whose draft may be
+changed, as **Convert to Queries…** does below. **Not now** changes nothing, and the offer returns
+the next time you open the project. An insight that cannot convert stays on its model: the Output
+panel says why, and the offer returns for it.
 
 **Convert to Queries…**, on the right-click menu of an insight made on a model, moves its draft to
 queries. Each query the insight stores that reads the data sources becomes a query of the project,
@@ -21643,7 +21643,8 @@ named after it, with:
 - the model's row and column policies.
 
 The visuals, the filters and their numbers stay as they are, and the insight no longer names the
-model. The model's file and the published versions do not change: readers see the difference when you
+model. The draft as it was is kept beside the new one, as `insight.cins.before-queries`: delete it
+when you no longer need it, or copy it over `insight.cins` to go back. The model's file and the published versions do not change: readers see the difference when you
 publish. If one query cannot convert, nothing is written and the message says why. The Output panel
 lists what to look at:
 
@@ -21671,55 +21672,6 @@ and the measures it may count twice. Check those numbers, or convert that table'
 query of their own. A row policy on a column that no dimension shows cannot convert: add a
 dimension for it first.
 
-#### The model editor
-
-A click on a model in the tree opens it in the Main Pane as what it holds, not as TOML. Each part
-of the file is a section with one row per entry:
-
-| Section | Each row |
-|---|---|
-| **Dimensions** | Name, label, table, column, synonyms. |
-| **Measures** | The same, plus the aggregation (sum, average, minimum, maximum, count), the format (money, whole number, decimal, percentage) and which way is better (↑ higher or ↓ lower). |
-| **Joins** | The left and right tables, the kind (inner, or left to keep the rows with no match) and the pairs of columns that must be equal. **+ Pair** adds one. |
-| **Row policies** | The table and column, the claim that lists what a person may see, and the claim value that means every row (`*`, say). |
-| **Column policies** | The fields, the groups that may not see them, and whether they are hidden or masked (kept, with blank values). |
-
-Each column's header says what the column means when the pointer rests on it. *Better when*, for
-example, says which way is good news for the measure: higher for revenue, lower for cost. A KPI
-card with a Reference follows it: its arrow says which way the value is from the reference (▲
-above, ▼ below), and its color says whether that is good. Revenue under target is a red ▼; cost
-under budget is a green ▼.
-
-- Tables and columns are picked from the project's data sources, so a field names a column that
-  exists. A column left at *(same as name)* is the field's own name. A table or column the sources
-  do not have shows ⚠.
-- **+ Dimension** and **+ Measure** list each data source's columns; a column already used by a
-  field is marked ✓. The new field is named after the column, or after the table and the column
-  when that name is taken (`customers_region`). A measure over a number column adds it up; over any
-  other column, it counts.
-- Synonyms and groups are typed as words separated by commas.
-- ↑ ↓ reorder a row and 🗑 removes it.
-
-What is wrong with the model is listed under the buttons as you type: a name used twice, a table or
-column no data source has, a join without columns, a policy on a field the model does not have.
-**Save** waits until the list is empty, so a model the editor writes always reads back and resolves
-against the sources. This is the same check an agent's `model_apply_patch` passes, and the two
-write the same way: the file's leading comment stays, the rest is written in the model's own
-layout, and nothing is written when the model has not changed. **Cmd+S** (Ctrl+S) saves it with the
-rest of the project.
-
-The line under the title names the insights that read the model. Insights name fields by their
-names, so renaming or removing a field breaks the queries that use it; check them in the Studio.
-
-- **Revert** reads the file again and drops your changes.
-- **Edit as text** opens the `.csem` in a text tab, for comments or anything the editor does not
-  show. It is offered while there are no unsaved changes.
-- The editor watches the file. When it changes on disk (a text tab, an agent, git), an editor
-  with no unsaved changes reloads it; one with changes says so and offers **Reload from disk**.
-- While the editor holds unsaved changes, an agent's `model_apply_patch` on that model is
-  refused, as for any unsaved file.
-- A model file that does not read opens as text, with the reason in Output, so you can mend it.
-
 **New Insight…** asks for a name and writes `insights/<id>/insight.cins` with one empty page. The
 id comes from the name (`Sales performance 2026` becomes `sales-performance-2026`). A new insight
 needs no model: it reads **queries** (*Building a query*, §27.3), whose Output gives each
@@ -21728,7 +21680,7 @@ field its role, its aggregation, its label and its policies.
 - An insight on no model reads queries only. A visual that reads a data source's
   table directly is refused by **Validate** and by the Backend, with the reason: read the table
   through a query, where its policies are.
-- An insight made on a model keeps reading it, as before. Its versions freeze the model as
+- An insight made on a model keeps reading it until you convert it. Its versions freeze the model as
   `model.csem`; a version of an insight on no model has none.
 
 ### 27.3 Visual Insight Studio
@@ -21749,7 +21701,7 @@ the IDE serves on `127.0.0.1` and opens in the project's Preview browser:
 <p align="center"><img src="../assets/images/screenshots/insight-studio.png" alt="The Studio at step 3, Visuals, with the line chart selected: the title bar with the steps Data, Queries, Visuals and Preview, the tiles, the Format tab with the chart's slots and fields, and the page with its Region and Channel filters above the charts" width="900"></p>
 
 The Studio is laid out in four parts, from left to right under a **title bar**: a **left rail**
-with four tabs, the **inspector** with four tabs beside it, and the **stage** with the page, which
+with four tabs, the **inspector** with three tabs beside it, and the **stage** with the page, which
 takes the rest of the width. What you pick on the left is worked on right next to it, and the page
 gets the widest part of the window.
 
@@ -21771,9 +21723,9 @@ else *Visuals*.
    source with every visible column in its Output, a number that is not a key as a measure added up
    and every other column as a dimension, and the insight uses it at once. *Start blank* makes an
    empty query. The insight's **filters** are here too, under its queries (below).
-3. **Visuals**: the page, as below. A new visual reads the query open in the Datasets tab, or the
-   one the selected visual reads. On an insight with no model, the Datasets tab lists the queries
-   it uses, and **+ New query** goes back to step 2.
+3. **Visuals**: the page, as below. A new visual reads the query open in the Queries tab, or the
+   one the selected visual reads. The Queries tab lists the queries the insight uses, and
+   **+ New query** goes back to step 2.
 
 #### Building a query
 
@@ -21795,7 +21747,12 @@ removes what is selected.
 | **Aggregate** | Makes one row for each group, with sums, counts, distinct counts, averages, minimums, maximums, or the first or last value. |
 | **Fields** | Renames, retypes or removes columns. The others pass unchanged. |
 | **Enrich** | Adds columns looked up from reference data in the Backend: `geo.country` (codes, names, UN region, currency and time zone, from a country's code or name), `geo.subdivision` (a state or province), one of the project's reference tables, an outside service or a language model (below). A value that matches nothing gets empty columns. |
-| **Output** | The table the insight's visuals read. Each field has a label, a role (**dimension** to group by, **measure** to add up) and, for a measure, how it is summarized. A query has one Output. |
+| **Output** | The table the insight's visuals read. Each field has a label, a role (**dimension** to group by, **measure** to add up) and, for a measure, how it is summarized, how it is **shown** (money, whole number, decimal, percentage, or by its type) and which way is good news (**Better when**, below). A query has one Output. |
+
+**Better when** says which way is good news for a measure: *↑ Higher* for revenue, *↓ Lower* for cost.
+A KPI card with a Reference follows it. Its arrow says which way the value is from the reference (▲
+above, ▼ below), and its color says whether that is good: revenue under target is a red ▼, and cost
+under budget is a green ▼.
 
 The panel beside the graph edits the selected step and lists its columns and what is wrong with it.
 The rows below are the step's own, computed by the IDE from the first 1,000 rows of each source, so
@@ -22007,12 +21964,11 @@ the calendar, whatever the filters keep. Other values come in the order of the d
 | Part | What you do there |
 |---|---|
 | **Title bar** | The insight's name and its state (*Created*, *Edited*, *Published*…, with *live v3* when a version is live). **1 Data**, **2 Queries** and **3 Visuals** are the steps of making the insight (above); **3 Visuals** edits the page. **Preview** hides the rails and the selection and shows the page as its users see and use it: a click on a value selects it (Shift adds), a drag across a line or area chart brushes a period, and the chips above the page show what is selected, each with its × to clear it, as on a published page and in a form's Viewer. **Desktop**, **Tablet** and **Phone** show each form factor's own layout, in a device frame. **Undo** and **Redo** keep the last 100 changes of each insight while the project is open. |
-| **Visuals tab** (left) | Add one of the eight visuals: **KPI card**, **gauge**, **column**, **bar**, **line**, **area**, **donut** and **table**. Click a tile or drag it onto the page. A new visual reads the query open in the Datasets tab, or the one the selected visual reads; its slots are filled from that query's fields, and it is titled from its fields in the IDE's language (*Revenue by Month*). It goes to the first free place of its size. |
-| **Datasets tab** (left) | The insight's datasets, each a card with the logical tables it reads (*ledger, customers*) and how many visuals read it. A click opens the dataset in the Dataset tab, showing the inspector if it was hidden. The dataset the Dataset tab shows is open in the list too, with its fields, each marked as a dimension, a measure (with how it adds up, such as *sum*) or a key. A dataset that no longer checks says why, in red. **+ New dataset from a table…** starts one with every field of the table you choose, and opens it. The data sources themselves are in the IDE, under **Data Sources**. |
+| **Visuals tab** (left) | Add one of the eight visuals: **KPI card**, **gauge**, **column**, **bar**, **line**, **area**, **donut** and **table**. Click a tile or drag it onto the page. A new visual reads the query open in the Queries tab, or the one the selected visual reads; its slots are filled from that query's fields, and it is titled from its fields in the IDE's language (*Revenue by Month*). It goes to the first free place of its size. |
+| **Queries tab** (left) | The queries the insight uses, each a card with what it reads and how many visuals read it. A click opens the card: its fields, each marked as a dimension, a measure (with how it adds up, such as *sum*) or a key. **Open this query in step 2** goes to the query itself, where you change it. A query that no longer checks says why, in red. **+ New query** goes to step 2. On an insight made on a model, the tab says how to move it to queries. |
 | **Toolbar** (title bar) | Icons, each named when you point at it, so the page keeps the window's height. **ⓘ** says the insight's state in words (not published yet, a draft with changes while production serves *v2*, or published; a 🔒 when it is read-only); click it to read the sentence under it, and click anywhere else or press Esc to close it. **✦** is *Ask* (below). Every icon looks pressed while you click it, and stays lit while what it opens is open. |
 | **Page tabs** | The insight's pages; a click shows one. |
-| **Format tab** (inspector) | With a visual selected: its title (*Title from the fields* keeps it in step with the slots), its data source or dataset, its **field wells** and the dataset's **fields** (below), and its card and text colors. With nothing selected: the theme's background, card and text colors, each with *Auto*. Every text color is checked against its background: one below WCAG AA is flagged with its contrast ratio. |
-| **Dataset tab** (inspector) | The selected visual's dataset, or the one chosen in the Datasets tab, built as in a data and analytics tool. **Tables**: the first, then each table joined to the ones before it, **Inner join** or **Left join**, on one or more pairs of columns that must be equal. **Add a table…** joins the new table on the columns it shares with the ones before it, keys first; change the pairs if that is not the join you want. **Fields**: every column of every table, ticked when the dataset keeps it, with the name it is shown under (leave it empty for the model's label); **Every field** keeps them all. **Filters**: a column and the values it keeps, separated by commas. Under them, whether the dataset checks (*Checks: 9 fields.*, or what is missing, such as *customers is joined on no column*), and its fields. Click a table to see its first rows, which the IDE reads from the source. **Apply** writes the dataset when it checks; **Discard** forgets what you changed. |
+| **Format tab** (inspector) | With a visual selected: its title (*Title from the fields* keeps it in step with the slots), its query, its **field wells** and the query's **fields** (below), and its card and text colors. With nothing selected: the theme's background, card and text colors, each with *Auto*. Every text color is checked against its background: one below WCAG AA is flagged with its contrast ratio. |
 
 An insight that is Archived or Removed opens read-only.
 
@@ -22026,17 +21982,16 @@ An insight that is Archived or Removed opens read-only.
 | **⌘V** / **Ctrl+V** | Pastes the visual on the clipboard onto the page shown, selected. A cut pasted back keeps its name (`v-line`); a copy pasted beside the original gets a new one (`v-line-copy`). It keeps its place when that place is free, or takes the first free one. |
 | **⌘Z** / **Ctrl+Z**, **⇧⌘Z** / **Ctrl+Y** | Undoes or redoes, as the toolbar's arrows do. |
 
-A visual's dataset stays in the insight when the visual goes, because other visuals may read it,
+A visual's query stays in the insight when the visual goes, because other visuals may read it,
 and a visual you add later can use it. A visual is pasted only into an insight that has its
-dataset. The
-keys do nothing while a field, a list or the Code tab has the keyboard (there, they edit the
+query. The keys do nothing while a field, a list or the Code tab has the keyboard (there, they edit the
 text), in Preview, or on an insight that opened read-only.
 
 **The rails fold and resize, as the IDE's toolbox and properties pane do.** Drag the strip on a
 rail's right edge to make the rail wider or narrower; the page takes what is left. Its tabs and the
 Visuals tiles keep their size and move to the next line when they no longer fit. Make the left rail
 narrower than its widest tab and it folds to an icon rail: its tabs and the open tab's buttons
-become icons (each named when you point at it), and each dataset shows two letters, *SA* for *Sales
+become icons (each named when you point at it), and each query shows two letters, *SA* for *Sales
 (all sources)*. Make the inspector narrower than 240 px and it folds to a thin strip with only its
 chevron. Both fold to the left, and the page widens. A rail's chevron (at the top of the rail) and
 the two buttons at the right end of the title bar fold it or open it again. A folded rail opens at
@@ -22074,7 +22029,7 @@ developer, an Owner: every row policy's `all_rows` value is your claim, so you s
 A visual's slots are **field wells**, as in a data and analytics tool. The Format tab shows one
 well for each slot the visual draws: a KPI's **Value** and **Reference**; a chart's **Axis**,
 **Stack by**, **Value** and **Reference**; a donut's **Axis** and **Value**; every slot for a
-table. A required well is marked \*. Under the wells are the dataset's **fields**, as
+table. A required well is marked \*. Under the wells are the query's **fields**, as
 **Dimensions** and **Measures** chips. A field the visual already shows is marked ✓.
 
 - **Click** a field to put it in the first free well of its kind: a measure in a value well, a
@@ -22085,12 +22040,12 @@ table. A required well is marked \*. Under the wells are the dataset's **fields*
   **Count**, the one way a dimension can be added up (*Count of Channel by Month*: the rows that
   have a channel, month by month).
 - A measure's chip picks how it is added up: **Sum**, **Average**, **Minimum**, **Maximum** or
-  **Count**. It starts with the model's own aggregation. Another choice is stored on the visual
+  **Count**. It starts with the query's own aggregation. Another choice is stored on the visual
   (`"agg": {"measure": "avg"}` in `insight.cins`), and a title kept from the fields says it:
   *Average of Revenue by Channel*. So do the legend, a table's header and a KPI's or gauge's
   reference: the Studio stores the words in its language beside the choice
   (`"captions": {"measure": "Average of {}"}`, where `{}` is the field's label, so a label changed
-  in the model still shows). A visual given an aggregation without a caption, by an agent's patch
+  in the query still shows). A visual given an aggregation without a caption, by an agent's patch
   say, is named in English: *Average of Revenue*. A chip moved to another value well keeps its
   aggregation.
 - **✕** takes a field out of an optional well. A required well changes when you drop another
@@ -22100,26 +22055,11 @@ The page never sends an aggregation. The Backend builds each visual's statement 
 in the version, so it adds a field up another way only when that visual says so; any other
 aggregation is refused, as before.
 
-> **Note — a dataset names the rows; the Backend does the arithmetic.** A dataset reads the
-> sources' logical tables, never the database's own tables: plain columns, joined on keys, with an
-> optional fixed filter of values. Each visual's grouping, totals, sorting and limit come from its
-> slots, and the Backend adds them when it builds the statement it runs.
->
-> The IDE stores each dataset in `insight.cins` as one SQL or PartiQL `SELECT` (PartiQL for an
-> indexed or CSV source), which only the IDE and the Backend read:
->
-> ```sql
-> SELECT l.month, l.channel, l.revenue, c.region
-> FROM   ledger AS l
-> JOIN   customers AS c ON c.cust_id = l.cust_id
-> WHERE  l.channel IN ('Web', 'Retail')
-> ```
->
-> The Studio never sees that text: the IDE gives it each query as its dataset and writes the
-> dataset you apply as the text, and it refuses a change from the browser that carries a query's
-> text. A query written in the file that the Studio cannot show as a dataset says why in its card;
-> change it in the IDE, in the insight's file. The text is frozen with each version: a published
-> page carries each query's field names, never its text.
+> **Note — a query names the rows; the Backend does the arithmetic.** Each visual's grouping,
+> totals, sorting and limit come from its slots, and the Backend adds them when it builds the
+> statement it runs. The insight's file stores each query it uses as one short `SELECT`, which only
+> the IDE and the Backend read. The Studio never sees that text, and the IDE refuses a change from
+> the browser that carries it. A published page carries each query's field names, never its text.
 
 ### 27.4 Publishing and versions
 

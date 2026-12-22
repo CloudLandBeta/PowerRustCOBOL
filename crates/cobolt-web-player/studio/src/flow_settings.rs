@@ -353,6 +353,8 @@ pub fn settings(lang: &str, opened: &Value, id: &str) -> String {
             let cols = input_columns(opened, n, 0);
             let roles = vec![("dimension".to_string(), t.dimension.to_string()), ("measure".to_string(), t.measure.to_string())];
             let aggs: Vec<(String, String)> = AGGS.iter().map(|a| (a.to_string(), op_word(t, a).to_string())).collect();
+            let formats: Vec<(String, String)> = [("", t.by_type), ("money", t.money), ("int", t.whole), ("dec", t.decimal_number), ("percent", t.percentage)].map(|(v, w)| (v.to_string(), w.to_string())).into();
+            let ways = vec![("up".to_string(), t.higher.to_string()), ("down".to_string(), t.lower.to_string())];
             let fields = n["fields"].as_array().map(Vec::as_slice).unwrap_or(&[]);
             for (k, f) in fields.iter().enumerate() {
                 let column = f["column"].as_str().unwrap_or_default();
@@ -366,6 +368,10 @@ pub fn settings(lang: &str, opened: &Value, id: &str) -> String {
                     s.push_str(&select("out-agg", Some(k), None, t.summarize, &aggs, f["agg"].as_str().unwrap_or("sum")));
                 }
                 s.push_str("</div>");
+                if role == "measure" {
+                    s.push_str(&format!("<label class=\"frow\"><span>{}</span>{}</label>", esc(t.shown_as), select("out-format", Some(k), None, t.shown_as, &formats, f["format"].as_str().unwrap_or_default())));
+                    s.push_str(&format!("<label class=\"frow\"><span>{}</span>{}</label>", esc(t.better_when), select("out-better", Some(k), None, t.better_when, &ways, f["better"].as_str().unwrap_or("up"))));
+                }
                 // The personal-data gate (spec 118 R26, T23): who may see a personal or special field, and why.
                 let level = sensitivity_rank(cols.iter().find(|c| c["name"].as_str() == Some(column)).and_then(|c| c["sensitivity"].as_str())).max(sensitivity_rank(f["sensitivity"].as_str()));
                 if level >= 2 {
@@ -814,7 +820,20 @@ pub fn set(arg: &Value) -> Result<Value, String> {
                     f["agg"] = json!(if number { "sum" } else { "count" });
                 }
             } else if let Some(m) = f.as_object_mut() {
-                m.remove("agg");
+                for of_measures in ["agg", "format", "better"] {
+                    m.remove(of_measures);
+                }
+            }
+        }
+        // Left out when it is what a measure has anyway: the format of its type, higher is better.
+        "out-format" | "out-better" => {
+            let (key, usual) = if what == "out-format" { ("format", "") } else { ("better", "up") };
+            one_of(value, if key == "format" { &["", "money", "int", "dec", "percent"] } else { &["up", "down"] }, key)?;
+            let f = item(&mut n, "fields", at)?.as_object_mut().ok_or("not a field")?;
+            if value == usual {
+                f.remove(key);
+            } else {
+                f.insert(key.into(), json!(value));
             }
         }
         "out-agg" => {

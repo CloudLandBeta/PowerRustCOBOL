@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Visual Insight Studio (spec 117 T32–T36, T45): load the Studio, ask the IDE for the session, the insight and its
 // catalog, and draw the shell (the title bar, the left rail, the inspector and the insight on the right), the Queries, Visuals,
-// Format and Dataset panes and the canvas. The rails can be hidden and resized (T47); the page remembers how. Every URL is relative
+// Format panes and the canvas. The rails can be hidden and resized (T47); the page remembers how. Every URL is relative
 // to the page, which the IDE serves on loopback; writes go to the draft API (T33) as JSON from this page only.
 //
 // The canvas is the player's own insight part (T21–T24), served under part/: it lays the page out, builds
 // each visual's call and draws the answer, exactly as a published insight does. Its calls go through the
 // Studio's server (api/call) to the IDE's development backend.
-import init, { shell, lang, queries_pane, dataset_tab, dataset_change, dataset_patch, new_dataset, visuals_pane, drop_visual, copy_visual, remove_visual, paste_visual, canvas_doc, format_pane, format_change,
+import init, { shell, lang, queries_pane, visuals_pane, drop_visual, copy_visual, remove_visual, paste_visual, canvas_doc, format_pane, format_change,
   flow_stage, flow_preview, flow_add, flow_connect, flow_move, flow_remove, flow_unlink, flow_set, flow_formula,
   sources_stage, opening_step, step_hint, filter_add, filter_set, filter_remove } from './studio.js';
 
@@ -21,7 +21,7 @@ const MIN_OPEN = { left: 140, inspector: 240 };
 const MIN_STAGE = 360;
 
 const state = {
-  lang: 'en', id: '', opened: null, catalog: null, query: '', draft: null, table: '', samples: {}, undo: 0, redo: 0, clip: '',
+  lang: 'en', id: '', opened: null, catalog: null, query: '', samples: {}, undo: 0, redo: 0, clip: '',
   page: '', ff: 'desktop', canvas: null, drawing: 0, selected: '', left: 'visuals', inspector: 'format', preview: false, unanswered: false,
   // Preview's reader (T55): each visual's last answer (to redraw its highlight, to brush it), the filter bar's chips, the
   // document and page the part's session belongs to, and a brush being dragged.
@@ -500,7 +500,6 @@ function select(visual) {
   for (const c of app().querySelectorAll('.canvas .pr-insight-card')) c.classList.toggle('selected', c.dataset.visual === visual);
   paintFormat();
   paintQueries(); // the selected visual's query is the one open
-  if (state.inspector === 'query') { fresh(); paint(); }
 }
 
 function formatChange(el) {
@@ -528,7 +527,7 @@ async function formatSend(asked) {
   }
 }
 
-// The Queries pane: the one the inspector shows is open (T47).
+// The Queries pane: the selected visual's query is open, or the one picked (T47).
 function paintQueries() {
   const pane = app().querySelector('.pane.queries');
   if (pane && state.opened) pane.innerHTML = queries_pane(request({ query: shownQuery() }));
@@ -538,7 +537,6 @@ function paint() {
   paintQueries();
   const vis = app().querySelector('.pane.visuals');
   if (vis && state.opened) vis.innerHTML = visuals_pane(request());
-  paintDrawer();
   paintFormat();
   paintTabs();
   const u = app().querySelector('[data-action="undo"]');
@@ -547,21 +545,7 @@ function paint() {
   if (r) r.disabled = (state.data ? (state.flow?.redo || 0) : state.redo) === 0;
 }
 
-// The Dataset tab (T52): the shown query's dataset, or the draft of it being changed, and the first rows of one of its
-// tables, read by the IDE once per table and kept for the session.
-function paintDrawer() {
-  const drawer = app().querySelector('.drawer');
-  if (!drawer || state.inspector !== 'query' || !state.opened) return;
-  try {
-    drawer.innerHTML = dataset_tab(request({ query: shownQuery(), draft: state.draft, table: state.table, samples: state.samples }));
-  } catch (e) {
-    drawer.textContent = String(e);
-    return;
-  }
-  const want = drawer.querySelector('[data-sample]')?.dataset.sample;
-  if (want && !(want in state.samples)) loadSample(want);
-}
-
+// A table's first rows, read by the IDE once per table and kept for the session.
 async function loadSample(table) {
   state.samples[table] = null; // being read
   try {
@@ -569,76 +553,26 @@ async function loadSample(table) {
   } catch (e) {
     state.samples[table] = { error: e.message };
   }
-  paintDrawer();
   paintSources();
 }
 
-// Another dataset shown: no draft, its first table previewed.
-function fresh() {
-  state.draft = null;
-  state.table = '';
-}
-
-// A change made in the Dataset tab: the draft as it is now, drawn again.
-function datasetChange(el) {
-  const what = el.dataset.ds;
-  if (el.tagName === 'SELECT' && (what === 'add_table' || what === 'add_filter') && !el.value) return;
-  const arg = { query: shownQuery(), draft: state.draft, what, value: el.tagName === 'BUTTON' ? '' : el.value, checked: !!el.checked };
-  for (const k of ['at', 'pair', 'side']) if (el.dataset[k] !== undefined) arg[k] = Number(el.dataset[k]);
-  if (what === 'tick') arg.value = el.dataset.col;
-  if (what === 'label') arg.column = el.dataset.col;
-  try {
-    state.draft = JSON.parse(dataset_change(request(arg))).dataset;
-  } catch (e) {
-    status(String(e), true);
-  }
-  paintDrawer();
-}
-
-// Apply: the draft as the query's dataset, which the IDE writes as the query's text.
-async function applyDataset() {
-  let patch;
-  try {
-    patch = JSON.parse(dataset_patch(request({ query: shownQuery(), draft: state.draft })));
-  } catch (e) {
-    status(String(e), true);
-    return;
-  }
-  try {
-    const answer = await call('api/patch', { id: state.id, patch });
-    fresh();
-    changed(answer);
-  } catch (e) {
-    status(e.message, true);
-  }
-}
-
-// Opens a dataset in the inspector, opening the inspector if it was folded.
-function openDataset(id) {
-  state.inspector = 'query'; state.query = id; fresh();
+// Opens a query's card in the left rail, unfolding the rail: its fields.
+function showQuery(id) {
+  state.query = id;
   if (state.selected) select('');
-  const shown = state.panes.inspector.shown;
-  state.panes.inspector.shown = true;
+  const shown = state.panes.left.shown;
+  state.panes.left.shown = true;
   if (!shown) { savePanes(); paintPanes(); }
   paint();
   if (!shown) drawCanvas();
 }
 
-// New dataset: every field of a table, opened in the Dataset tab.
-async function newDataset(table) {
-  let made;
-  try {
-    made = JSON.parse(new_dataset(request({ table })));
-    if (made.patch.length) changed(await call('api/patch', { id: state.id, patch: made.patch }));
-  } catch (e) {
-    status((e && e.message) || String(e), true);
-    paintQueries();
-    return;
-  }
-  openDataset(made.query);
+// The query an open card reads, in the Queries step.
+function openInStep(name) {
+  enterStep('data', name);
 }
 
-// The query the Dataset pane shows: the selected visual's, else the one chosen in Queries, else the first.
+// The query open in the Queries pane: the selected visual's, else the one chosen in Queries, else the first.
 function shownQuery() {
   if (state.selected && state.opened) {
     for (const p of state.opened.insight.pages || []) {
@@ -650,13 +584,13 @@ function shownQuery() {
 }
 
 // The steps (spec 124 T5): `sources` (1 Data), `data` (2 Queries, the prep flows), `design` (3 Visuals), `preview`.
-function enterStep(mode) {
+function enterStep(mode, query) {
   state.sources = mode === 'sources';
   state.data = mode === 'data';
   state.preview = mode === 'preview';
   if (state.preview || state.data || state.sources) select('');
   paintTabs();
-  if (state.data) openData();
+  if (state.data) openData(query);
   else if (state.sources) { markFlow(''); paintSources(); }
   else { markFlow(''); paint(); drawCanvas(); } // the canvas is wider without the rails
 }
@@ -774,7 +708,6 @@ function changed(answer) {
   state.opened = answer;
   state.undo = answer.undo || 0;
   state.redo = answer.redo || 0;
-  state.draft = null;
   paint();
   drawCanvas();
   status((answer.errors || []).join(' · '), (answer.errors || []).length > 0);
@@ -849,7 +782,7 @@ document.addEventListener('click', (ev) => {
     state.left = t.dataset.ltab;
     paintTabs();
   } else if (t.dataset.itab) {
-    state.inspector = t.dataset.itab; fresh();
+    state.inspector = t.dataset.itab;
     paint();
   } else if (t.dataset.mode) {
     enterStep(t.dataset.mode);
@@ -860,8 +793,9 @@ document.addEventListener('click', (ev) => {
     paintPanes();
     drawCanvas(); // the canvas is wider, or narrower
   } else if (t.classList.contains('query') && t.dataset.query) {
-    // A dataset opens in the inspector, opened if it was folded.
-    openDataset(t.dataset.query);
+    showQuery(t.dataset.query);
+  } else if (t.dataset.openQuery) {
+    openInStep(t.dataset.openQuery);
   } else if (t.classList.contains('kind')) {
     addVisual(t.dataset.kind);
   } else if (t.classList.contains('pg') && t.dataset.page) {
@@ -870,16 +804,6 @@ document.addEventListener('click', (ev) => {
   } else if (t.classList.contains('ff') && t.dataset.ff) {
     state.ff = t.dataset.ff;
     drawCanvas();
-  } else if (t.dataset.preview !== undefined) {
-    state.table = t.dataset.preview;
-    paintDrawer();
-  } else if (t.dataset.ds) {
-    datasetChange(t);
-  } else if (t.dataset.action === 'apply') {
-    applyDataset();
-  } else if (t.dataset.action === 'discard') {
-    state.draft = null;
-    paintDrawer();
   } else if ((t.dataset.action === 'undo' || t.dataset.action === 'redo') && state.data) {
     flowStep(t.dataset.action);
   } else if (t.dataset.action === 'undo' || t.dataset.action === 'redo') {
@@ -975,13 +899,6 @@ document.addEventListener('dragend', () => {
 document.addEventListener('change', (ev) => {
   if (ev.target.closest('.pane.format') && ev.target.dataset.change) {
     formatChange(ev.target);
-  } else if (ev.target.matches('select[data-role="query"]')) {
-    state.query = ev.target.value; fresh();
-    paint();
-  } else if (ev.target.matches('select[data-role="new-dataset"]') && ev.target.value) {
-    newDataset(ev.target.value);
-  } else if (ev.target.closest('.drawer') && ev.target.dataset.ds) {
-    datasetChange(ev.target);
   }
 });
 
@@ -1201,7 +1118,8 @@ async function openData(wanted) {
   try {
     state.flows = await call('api/flows');
     const names = state.flows.flows.map((f) => f.name);
-    if (!state.flow || !names.includes(state.flow.name)) {
+    const other = names.includes(wanted) && state.flow?.name !== wanted;
+    if (other || !state.flow || !names.includes(state.flow.name)) {
       const first = names.includes(wanted) ? wanted : names[0];
       state.flow = first ? await call('api/flow?name=' + encodeURIComponent(first)) : null;
       state.fsel = ''; state.fedge = '';
@@ -1297,8 +1215,7 @@ async function insightChanged(path, body) {
     state.opened = answer;
     state.undo = answer.undo || 0;
     state.redo = answer.redo || 0;
-    state.draft = null;
-    state.edited = 'insight';
+      state.edited = 'insight';
     state.catalog = await call('api/catalog?id=' + encodeURIComponent(state.id));
     status('', false);
   } catch (e) {

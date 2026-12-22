@@ -90,8 +90,6 @@ pub enum ProjectPanelEvent {
     AddDataSource,
     /// Spec 117 T33 — *New Insight…* on the Insights group.
     NewInsight,
-    /// Spec 117 T34 — *New Model* on the Models group (divergence 23).
-    NewModel,
     /// Spec 118 R11 — *New Flow…* on the Flows group.
     NewFlow,
     /// Spec 118 R11 — *Open in Visual Insight Studio* on a flow: its Data mode on it.
@@ -1332,30 +1330,26 @@ impl ProjectPanel {
             events.push(ProjectPanelEvent::NewFlow);
         }
 
-        // Spec 117 T34 — New Model (divergence 23).
-        let new_model = group(ui, "models", tr.ins_models, Some(tr.ins_cmd_new_model), &mut |ui| {
-            if rows.models.is_empty() {
-                return empty(ui);
-            }
-            for m in &rows.models {
-                let counts = tr.ins_model_counts.replacen("{}", &m.sources.to_string(), 1).replacen("{}", &m.fields.to_string(), 1);
-                let detail = if m.problem.is_some() { tr.ins_unreadable.to_string() } else { counts };
-                let resp = row(ui, "layers", &m.name, &detail, m.problem.as_deref());
-                #[cfg(test)]
-                ui.data_mut(|d| d.insert_temp(egui::Id::new(("insight_row_text", m.rel.as_str())), format!("{} {detail}", m.name)));
-                resp.context_menu(|ui| {
-                    if ui.add_enabled(m.problem.is_none(), egui::Button::new(crate::ui_text::ide("Convert to Query…"))).clicked() {
-                        events.push(ProjectPanelEvent::ConvertModel(m.rel.clone()));
-                        ui.close();
+        // The models of a project made before queries (spec 118 T27): none is made any more.
+        if !rows.models.is_empty() {
+            group(ui, "models", tr.ins_models, None, &mut |ui| {
+                for m in &rows.models {
+                    let counts = tr.ins_model_counts.replacen("{}", &m.sources.to_string(), 1).replacen("{}", &m.fields.to_string(), 1);
+                    let detail = if m.problem.is_some() { tr.ins_unreadable.to_string() } else { counts };
+                    let resp = row(ui, "layers", &m.name, &detail, m.problem.as_deref());
+                    #[cfg(test)]
+                    ui.data_mut(|d| d.insert_temp(egui::Id::new(("insight_row_text", m.rel.as_str())), format!("{} {detail}", m.name)));
+                    resp.context_menu(|ui| {
+                        if ui.add_enabled(m.problem.is_none(), egui::Button::new(crate::ui_text::ide("Convert to Query…"))).clicked() {
+                            events.push(ProjectPanelEvent::ConvertModel(m.rel.clone()));
+                            ui.close();
+                        }
+                    });
+                    if resp.clicked() {
+                        open(events, &m.rel);
                     }
-                });
-                if resp.clicked() {
-                    open(events, &m.rel);
                 }
-            }
-        });
-        if new_model {
-            events.push(ProjectPanelEvent::NewModel);
+            });
         }
         let show_removed = &mut self.show_removed_insights;
         let new_insight = group(ui, "insights", tr.ins_insights, Some(tr.ins_cmd_new_insight), &mut |ui| {

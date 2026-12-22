@@ -48,8 +48,11 @@ pub const STRUCTURE_LEGACY: u32 = 0;
 /// main form starts an application; this is the record that says which.
 pub const STRUCTURE_MAIN_FORM_SEAL: u32 = 1;
 
+/// Every insight reads queries, none a semantic model (spec 118 T27).
+pub const STRUCTURE_INSIGHT_QUERIES: u32 = 2;
+
 /// The shape this IDE writes. New projects are born here.
-pub const CURRENT_STRUCTURE: u32 = STRUCTURE_MAIN_FORM_SEAL;
+pub const CURRENT_STRUCTURE: u32 = STRUCTURE_INSIGHT_QUERIES;
 
 /// One step from an older project shape to a newer one.
 pub trait ProjectUpgrade: Sync {
@@ -69,12 +72,12 @@ pub trait ProjectUpgrade: Sync {
     /// number alone cannot tell.
     fn applies(&self, project: &CoboltProject, dir: &Path) -> bool;
 
-    /// Make the change. The caller saves; do not write the project file here.
-    fn apply(&self, project: &mut CoboltProject, dir: &Path) -> Result<(), String>;
+    /// Make the change. The caller saves; do not write the project file here. Answers what the developer should look at.
+    fn apply(&self, project: &mut CoboltProject, dir: &Path) -> Result<Vec<String>, String>;
 }
 
 /// Every upgrade, in ascending structure order.
-pub static UPGRADES: &[&dyn ProjectUpgrade] = &[&MainFormSeal];
+pub static UPGRADES: &[&dyn ProjectUpgrade] = &[&MainFormSeal, &InsightQueries];
 
 /// The upgrades this project has not had yet, in order. Empty means current.
 pub fn pending(project: &CoboltProject, dir: &Path) -> Vec<&'static dyn ProjectUpgrade> {
@@ -85,22 +88,25 @@ pub fn pending(project: &CoboltProject, dir: &Path) -> Vec<&'static dyn ProjectU
         .collect()
 }
 
-/// Apply `upgrades` in order, in memory. Returns the ids that ran; stops at
-/// the first failure and reports it, with the successful ones already applied
+/// Apply `upgrades` in order, in memory. Returns the ids that ran and what
+/// they ask the developer to look at; stops at the first failure and reports it, with the successful ones already applied
 /// to `project` so the caller can still save them.
 pub fn apply_all(
     project: &mut CoboltProject,
     dir: &Path,
     upgrades: &[&'static dyn ProjectUpgrade],
-) -> (Vec<&'static str>, Option<String>) {
-    let mut done = Vec::new();
+) -> (Vec<&'static str>, Vec<String>, Option<String>) {
+    let (mut done, mut notes) = (Vec::new(), Vec::new());
     for u in upgrades {
         match u.apply(project, dir) {
-            Ok(()) => done.push(u.id()),
-            Err(e) => return (done, Some(format!("{}: {e}", u.id()))),
+            Ok(said) => {
+                done.push(u.id());
+                notes.extend(said);
+            }
+            Err(e) => return (done, notes, Some(format!("{}: {e}", u.id()))),
         }
     }
-    (done, None)
+    (done, notes, None)
 }
 
 // ── 1 — the main-form designation, recorded and sealed ───────────────────────
@@ -143,7 +149,7 @@ impl ProjectUpgrade for MainFormSeal {
         )
     }
 
-    fn apply(&self, project: &mut CoboltProject, dir: &Path) -> Result<(), String> {
+    fn apply(&self, project: &mut CoboltProject, dir: &Path) -> Result<Vec<String>, String> {
         // Confirm the designation is still readable at the moment of the
         // change — `applies` ran when the project opened, and files move.
         cobolt_compiler::main_form_guard::read_designation(dir, &project.files.forms)?
@@ -152,7 +158,44 @@ impl ProjectUpgrade for MainFormSeal {
         // every project at this structure or above. Raising the number is the
         // whole change: one writer of the record, and it is not this one.
         project.project.structure = STRUCTURE_MAIN_FORM_SEAL;
-        Ok(())
+        Ok(Vec::new())
+    }
+}
+
+// ── 2 — insights read queries, not a semantic model ──────────────────────────
+
+struct InsightQueries;
+
+impl ProjectUpgrade for InsightQueries {
+    fn id(&self) -> &'static str {
+        "insight-queries"
+    }
+
+    fn to_structure(&self) -> u32 {
+        STRUCTURE_INSIGHT_QUERIES
+    }
+
+    fn title(&self, _tr: &Tr) -> &'static str {
+        crate::ui_text::ide("Move the insights from their models to queries")
+    }
+
+    fn detail(&self, _tr: &Tr) -> &'static str {
+        crate::ui_text::ide("Each query an insight stores becomes a query of the project, with the same rows, fields and policies, so its visuals show the same numbers. A copy of each draft is kept in the insight's folder. The models and the published versions do not change.")
+    }
+
+    fn applies(&self, project: &CoboltProject, dir: &Path) -> bool {
+        // The files decide, whatever the number: a project not sealed yet may be converted all the same.
+        project.project.structure < STRUCTURE_INSIGHT_QUERIES && !crate::app::insights_on_models(project, dir).is_empty()
+    }
+
+    fn apply(&self, project: &mut CoboltProject, dir: &Path) -> Result<Vec<String>, String> {
+        let notes = crate::app::insights_to_queries(project, dir)?;
+        // The number also says the main form is sealed: a project that is not sealed keeps its own. While an insight
+        // could not move, the offer stays.
+        if project.project.structure >= STRUCTURE_MAIN_FORM_SEAL && crate::app::insights_on_models(project, dir).is_empty() {
+            project.project.structure = STRUCTURE_INSIGHT_QUERIES;
+        }
+        Ok(notes)
     }
 }
 
@@ -215,13 +258,13 @@ mod tests {
         assert_eq!(todo.len(), 1, "one upgrade is due");
         assert_eq!(todo[0].id(), "main-form-seal");
 
-        let (done, err) = apply_all(&mut proj, &dir, &todo);
+        let (done, _, err) = apply_all(&mut proj, &dir, &todo);
         assert!(err.is_none(), "{err:?}");
         assert_eq!(done, vec!["main-form-seal"]);
         save_project(&proj, &path).unwrap();
 
         let saved = load_project(&path).unwrap();
-        assert_eq!(saved.project.structure, CURRENT_STRUCTURE);
+        assert_eq!(saved.project.structure, STRUCTURE_MAIN_FORM_SEAL, "it has no insight to move");
         assert_eq!(saved.forms.main_form, "SIGNON");
         assert!(!saved.forms.main_form_seal.is_empty());
         assert_eq!(
@@ -290,5 +333,62 @@ mod tests {
             last = u.to_structure();
         }
         assert_eq!(last, CURRENT_STRUCTURE, "the last upgrade reaches current");
+    }
+
+    /// Spec 118 T27: an insight on a model is offered its queries, and accepting moves it, with its draft kept.
+    #[test]
+    fn insights_on_models_are_offered_queries_and_keep_a_copy_of_their_draft() {
+        let dir = tmp("insight-queries");
+        let _ = std::fs::remove_dir_all(&dir);
+        for sub in ["insights/sales", "insights/models", "insights/datasources"] {
+            std::fs::create_dir_all(dir.join(sub)).unwrap();
+        }
+        let source = "format = 1\nname = \"LEDGER\"\nkind = \"csv\"\npath = \"data/ledger.csv\"\ndelimiter = \",\"\nheader = true\n\n[table]\nname = \"ledger\"\nkeys = []\n\n[[table.columns]]\nname = \"month\"\ntype = \"text\"\n\n[[table.columns]]\nname = \"revenue\"\ntype = \"decimal\"\n\n";
+        let model = "format = 1\nname = \"sales\"\n\n[[dimensions]]\nname = \"month\"\nlabel = \"Month\"\ntable = \"ledger\"\ncolumn = \"month\"\n\n[[measures]]\nname = \"revenue\"\nlabel = \"Revenue\"\ntable = \"ledger\"\ncolumn = \"revenue\"\nagg = \"sum\"\nformat = \"money\"\n";
+        let draft = r#"{ "format": 1, "id": "sales", "name": "Sales", "model": "insights/models/sales.csem",
+            "queries": [{ "id": "q-ledger", "name": "Ledger", "source": "LEDGER", "lang": "sql", "text": "SELECT *\nFROM ledger" }],
+            "pages": [{ "id": "page-1", "name": "Page 1", "visuals": [] }] }"#;
+        std::fs::write(dir.join("insights/datasources/LEDGER.cdsrc"), source).unwrap();
+        std::fs::write(dir.join("insights/models/sales.csem"), model).unwrap();
+        std::fs::write(dir.join("insights/sales/insight.cins"), draft).unwrap();
+        let mut proj = CoboltProject::new("Insights", "src/main.cbl");
+        proj.project.structure = STRUCTURE_MAIN_FORM_SEAL;
+        proj.files.insights = vec!["insights/sales/insight.cins".into()];
+        proj.files.models = vec!["insights/models/sales.csem".into()];
+        proj.files.datasources = vec!["insights/datasources/LEDGER.cdsrc".into()];
+        let path = dir.join("cobolt.toml");
+        save_project(&proj, &path).unwrap();
+
+        let todo = pending(&proj, &dir);
+        assert_eq!(todo.iter().map(|u| u.id()).collect::<Vec<_>>(), ["insight-queries"]);
+        assert_eq!(std::fs::read_to_string(dir.join("insights/sales/insight.cins")).unwrap(), draft, "offering changes nothing");
+        let (done, _, err) = apply_all(&mut proj, &dir, &todo);
+        assert!(err.is_none(), "{err:?}");
+        assert_eq!(done, ["insight-queries"]);
+        assert_eq!(proj.project.structure, CURRENT_STRUCTURE);
+        assert_eq!(proj.files.flows, ["insights/flows/ledger_2.cflow"], "the project in memory lists what was written");
+        assert!(dir.join("insights/flows/ledger_2.cflow").exists());
+        let now = std::fs::read_to_string(dir.join("insights/sales/insight.cins")).unwrap();
+        assert!(!now.contains("\"model\"") && now.contains("ledger_2"), "{now}");
+        assert_eq!(std::fs::read_to_string(dir.join("insights/sales/insight.cins.before-queries")).unwrap(), draft);
+        save_project(&proj, &path).unwrap();
+        assert!(pending(&load_project(&path).unwrap(), &dir).is_empty(), "never offered again");
+
+        // One insight moves and another cannot: the project is still one to save, the reason is told, and the offer stays.
+        std::fs::create_dir_all(dir.join("insights/lost")).unwrap();
+        std::fs::write(dir.join("insights/lost/insight.cins"), draft.replace("\"id\": \"sales\"", "\"id\": \"lost\"").replace("sales.csem", "gone.csem")).unwrap();
+        std::fs::write(dir.join("insights/sales/insight.cins"), draft).unwrap();
+        proj.files.insights.push("insights/lost/insight.cins".into());
+        proj.project.structure = STRUCTURE_MAIN_FORM_SEAL;
+        let todo = pending(&proj, &dir);
+        let (done, notes, err) = apply_all(&mut proj, &dir, &todo);
+        assert_eq!((done.as_slice(), err), (&["insight-queries"][..], None), "what moved is saved");
+        assert!(notes.iter().any(|n| n.starts_with("lost: ") && n.contains("gone.csem")), "{notes:?}");
+        assert!(!std::fs::read_to_string(dir.join("insights/sales/insight.cins")).unwrap().contains("\"model\""));
+        assert_eq!(pending(&proj, &dir).len(), 1, "the one left is offered again");
+        // None can move: a failure, and nothing to save.
+        let (done, _, err) = apply_all(&mut proj, &dir, &todo);
+        assert!(done.is_empty() && err.is_some_and(|e| e.contains("gone.csem")));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -172,7 +172,7 @@ pub fn clip(doc: &Doc, id: &str) -> Result<(String, Value), String> {
 }
 
 /// Removes the visual `id` from its page (Delete, or ⌘X / Ctrl+X, which copies it first). Its dataset stays: other
-/// visuals may read it, and the Dataset pane is where a dataset is removed. The draft's undo brings the visual back.
+/// visuals may read it, and the Queries step is where a query stops being used. The draft's undo brings the visual back.
 pub fn remove(doc: &Doc, id: &str) -> Result<Removed, String> {
     if let Some(why) = &doc.read_only {
         return Err(why.clone());
@@ -200,7 +200,7 @@ pub fn paste(doc: &Doc, page_id: Option<&str>, clip: &Value, t: &Texts) -> Resul
     }
     let mut visual: Visual = clip.get("visual").cloned().and_then(|v| serde_json::from_value(v).ok()).ok_or(t.paste_nothing)?;
     if !doc.insight.queries.iter().any(|q| q.id == visual.query) {
-        return Err(t.paste_no_dataset.replacen("{}", &visual.title, 1));
+        return Err(t.paste_no_query.replacen("{}", &visual.title, 1));
     }
     let insight = &doc.insight;
     let pi = page_id.and_then(|id| insight.pages.iter().position(|p| p.id == id)).unwrap_or(0);

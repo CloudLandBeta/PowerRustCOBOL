@@ -452,7 +452,7 @@ pub fn model_rel(root: &ProjectRoot, given: &str) -> Result<String, String> {
         .cloned()
         .ok_or_else(|| {
             if v.models.is_empty() {
-                format!("there is no model “{given}”: the project has none yet (the IDE's New Model makes a starter one from the data sources)")
+                format!("there is no model “{given}”: the project has none, and new insights read queries instead")
             } else {
                 format!("there is no model “{given}”; the project's models are: {}", v.models.join(", "))
             }

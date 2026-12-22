@@ -1,6 +1,18 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.241 — 2026-12-22
+
+**Changed: insights are made of queries only (spec 118, T27).** What a semantic model did is now in the query's Output step, so the older ways to make one are gone: the Studio's *Dataset* tab, the IDE's model editor and *New Model*.
+- **An offer when you open the project.** A project whose insights read models is offered *Move the insights from their models to queries*. **Not now** changes nothing. An insight that cannot convert stays on its model, and the Output panel says why.
+- **A copy is kept.** Converting an insight, there or with **Convert to Queries…**, keeps its draft as it was in `insight.cins.before-queries`, beside the new one.
+- **What still works:** an insight on a model that you do not convert, its published versions, and the models themselves, which open as text. The Models group shows only in a project that has some.
+- **The Studio's left tab is now *Queries*.** It lists the queries the insight uses and the fields of the one you open, with **Open this query in step 2** to change it.
+
+**New in the Output step:** how a measure is **shown** (money, whole number, decimal, percentage) and **Better when**, which decides the color of a KPI's arrow. Both were in the model editor only.
+
+**Developer's Guide:** 27.2 and 27.3.
+
 ## 2.1.240 — 2026-12-22
 
 **New: move an insight from its model to queries (spec 118, T27).** **Convert to Queries…**, on the right-click menu of an insight made on a semantic model, turns each query it stores into a query of the project, and the insight reads those instead.

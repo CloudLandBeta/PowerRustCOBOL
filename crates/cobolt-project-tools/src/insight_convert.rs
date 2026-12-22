@@ -8,7 +8,8 @@
 //! query of its draft that reads the data sources' tables becomes a query of its own, with the same rows, fields and
 //! policies ([`cobolt_insight::flow::from_query`]); the draft then reads those, under the same ids, and names no model.
 //! Every visual and filter stays as it is. All of it or nothing: a query that cannot convert refuses the insight, and
-//! nothing is written. The model and the published versions stay as they are.
+//! nothing is written. The model and the published versions stay as they are, and the draft as it was is kept beside the
+//! new one ([`BACKUP`]).
 
 use cobolt_insight::fields::Catalog;
 use cobolt_insight::flow::{self, Curated};
@@ -20,6 +21,9 @@ use crate::host::ProjectHost;
 use crate::insight::{failed, InsightError};
 use crate::insight_draft::{self as draft, Changed, History, Target};
 use crate::ProjectRoot;
+
+/// The draft as it was before its conversion, in the insight's folder. Not a `.cins`, so it is no insight of the project.
+pub const BACKUP: &str = "insight.cins.before-queries";
 
 /// A query the conversion wrote, and which of the insight's queries now read it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,14 +50,19 @@ impl Outcome {
     }
 }
 
+/// Why an insight does not convert, each reason on its line.
+fn refused(why: Vec<String>) -> InsightError {
+    failed(format!("The insight stays on its model:\n- {}", why.join("\n- ")))
+}
+
 /// Moves the draft of `id` from its model to queries.
 pub fn to_queries<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, id: &str, actor: &Actor, history: &mut History) -> Result<Outcome, InsightError> {
     draft::changeable(host, root, id, actor)?;
-    let d = crate::insight::read_draft(root, id).map_err(InsightError::Invalid)?;
+    let d = crate::insight::read_draft(root, id).map_err(refused)?;
     if d.model.is_none() {
         return Err(failed("This insight has no model: it reads queries already."));
     }
-    let catalog = d.catalog().map_err(|e| InsightError::Invalid(vec![e.message]))?;
+    let catalog = d.catalog().map_err(|e| refused(vec![e.message]))?;
     let mut taken: Vec<String> = d.sources.iter().map(|s| s.table.name.to_ascii_lowercase()).collect();
     taken.extend(crate::insight_flow::names(root)?.into_iter().map(|(n, _)| n.to_ascii_lowercase()));
     let free = |n: &str| !taken.iter().any(|t| t == n) && !root.dir().join(crate::insight_flow::FLOWS_DIR).join(format!("{n}.cflow")).exists();
@@ -111,8 +120,11 @@ pub fn to_queries<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, id:
         }
     }
     if !problems.is_empty() {
-        return Err(InsightError::Invalid(problems));
+        return Err(refused(problems));
     }
+    let path = crate::insight::draft_path(root, id)?;
+    let backup = path.with_file_name(BACKUP);
+    std::fs::copy(&path, &backup).map_err(|e| failed(format!("{}: {e}", backup.display())))?;
     let mut written = Vec::new();
     for (_, c, m) in &made {
         crate::insight_flow::write_new(host, root, &c.flow)?;
@@ -122,6 +134,24 @@ pub fn to_queries<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, id:
     let mut changed = draft::apply_patch(host, root, id, actor, Target::Draft, &json!(patch), history)?;
     changed.written.extend(written);
     Ok(Outcome { changed, made: made.into_iter().map(|(_, _, m)| m).collect() })
+}
+
+/// The project's insights whose draft is on a model and may be changed: what [`all_to_queries`] converts.
+pub fn on_models<H: ProjectHost + ?Sized>(host: &H, root: &ProjectRoot, drafts: &[String], actor: &Actor) -> Vec<String> {
+    drafts
+        .iter()
+        .filter_map(|rel| {
+            let text = std::fs::read_to_string(root.dir().join(rel)).ok()?;
+            cobolt_insight::model::Insight::from_json(&text).ok()?.model?;
+            let id = std::path::Path::new(rel).parent()?.file_name()?.to_str()?.to_string();
+            draft::changeable(host, root, &id, actor).is_ok().then_some(id)
+        })
+        .collect()
+}
+
+/// [`to_queries`] on each insight of `ids`. One that cannot convert stays on its model; the others convert.
+pub fn all_to_queries<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, ids: &[String], actor: &Actor) -> Vec<(String, Result<Outcome, InsightError>)> {
+    ids.iter().map(|id| (id.clone(), to_queries(host, root, id, actor, &mut History::default()))).collect()
 }
 
 /// A free query name made from what people call it (`Sales (all sources)` → `sales_all_sources`), or from `id`.

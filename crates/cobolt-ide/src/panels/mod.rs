@@ -49,7 +49,6 @@ pub mod backend_button;
 pub mod backend_window;
 pub mod leaderboard_modal;
 pub mod md_render;
-pub mod model_editor;
 pub mod model_search;
 pub mod models_modal;
 /// The New Project dialog (WASM-001).

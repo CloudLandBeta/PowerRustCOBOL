@@ -182,7 +182,7 @@ pub fn text_over(before: &str, model: &SemanticModel) -> String {
 }
 
 /// Why `model` may not be written over `sources`; empty when it may: the model's own check (what every
-/// reader makes) and the check across files ([`unresolved`]). The model editor shows them as they arise;
+/// reader makes) and the check across files ([`unresolved`]). `model_apply_patch` refuses a change over them;
 /// [`save`] refuses while there are any.
 pub fn refusals(model: &SemanticModel, sources: &[DataSource]) -> Vec<String> {
     if let Err(e) = SemanticModel::from_toml(&model.to_toml()) {

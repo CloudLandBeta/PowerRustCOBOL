@@ -162,7 +162,7 @@ pub enum ValueFormat {
     Percent,
 }
 
-/// Which way a measure is good (the model editor's *Better when*).
+/// Which way a measure is good (*Better when* in a query's Output step).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Better {

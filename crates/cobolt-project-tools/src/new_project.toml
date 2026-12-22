@@ -3,7 +3,7 @@ crates = []
 
 [project]
 name = "@@PROJECT-NAME@@"
-structure = 1
+structure = 2
 version = "1.0.0"
 main = "@@PROJECT-MAIN@@"
 copyright = ""

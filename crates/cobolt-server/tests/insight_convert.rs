@@ -69,12 +69,13 @@ fn the_examples_insight_answers_the_same_on_queries_as_on_its_model() {
     std::fs::write(&file, &bad).unwrap();
     let mut history = History::default();
     let e = insight_convert::to_queries(&mut host, &root, ID, &ana, &mut history).err().expect("refused").to_string();
-    assert!(e.contains("Odd: Its filter compares revenue to much"), "{e}");
+    assert!(e.contains("The insight stays on its model") && e.contains("Odd: Its filter compares revenue to much"), "{e}");
     assert!(std::fs::read_to_string(&file).unwrap() == bad && !flows.exists(), "nothing was written");
     std::fs::write(&file, &text).unwrap();
 
     let done = insight_convert::to_queries(&mut host, &root, ID, &ana, &mut history).unwrap();
     assert!(!done.made.is_empty());
+    assert_eq!(std::fs::read_to_string(dir.join(format!("insights/{ID}/{}", insight_convert::BACKUP))).unwrap(), text, "the draft as it was is kept");
     let now: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
     assert!(now.get("model").is_none());
     let before: Value = serde_json::from_str(&text).unwrap();

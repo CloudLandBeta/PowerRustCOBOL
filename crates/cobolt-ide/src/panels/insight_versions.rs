@@ -231,8 +231,6 @@ pub enum Request {
     Duplicate { id: String, name: String },
     /// New Insight: a blank insight of this name.
     Create(String),
-    /// New Model: a starter model of this name.
-    CreateModel(String),
     /// New Flow (spec 118 R11): a blank flow of this name and label; or, with `from_model` (a model's project path),
     /// *Convert to Flow* (R29, T24).
     CreateFlow { name: String, label: String, from_model: Option<String> },
@@ -259,8 +257,6 @@ pub enum Kind {
     Rename { name: String },
     /// *New Insight…* (blank), spec 117 §3.1, T33.
     NewInsight { name: String },
-    /// *New Model*, spec 117 §3.1, T34 (divergence 23).
-    NewModel { name: String },
     /// *New Flow…*, spec 118 R11: its name (a table's, which insights read) and its label. With `from_model`, *Convert
     /// to Flow…* on that model (R29, T24).
     NewFlow { name: String, label: String, from_model: Option<String> },
@@ -296,7 +292,6 @@ impl InsightDialog {
             Kind::Rename { .. } => tr.ins_cmd_rename,
             Kind::Duplicate { .. } => tr.ins_cmd_duplicate,
             Kind::NewInsight { .. } => return tr.ins_cmd_new_insight.trim_end_matches('…').to_string(),
-            Kind::NewModel { .. } => return tr.ins_cmd_new_model.trim_end_matches('…').to_string(),
             Kind::NewFlow { from_model: None, .. } => return crate::ui_text::ide("New Query…").trim_end_matches('…').to_string(),
             Kind::NewFlow { from_model: Some(_), .. } => crate::ui_text::ide("Convert to Query…"),
         };
@@ -321,7 +316,6 @@ impl InsightDialog {
         let mut asked = None;
         let dim = crate::theme::active().text_dim;
         let warn = crate::theme::active().warn;
-        let model = matches!(self.kind, Kind::NewModel { .. });
         match &mut self.kind {
             Kind::Publish { validation, label, notes, reason, outcome } => match outcome {
                 Some(Ok(done)) => {
@@ -530,7 +524,7 @@ impl InsightDialog {
                     }
                 });
             }
-            Kind::NewInsight { name } | Kind::NewModel { name } => {
+            Kind::NewInsight { name } => {
                 ui.horizontal(|ui| {
                     ui.label(tr.ins_name);
                     ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY));
@@ -538,8 +532,7 @@ impl InsightDialog {
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if btn(ui, !name.trim().is_empty(), tr.ins_btn_create).clicked() {
-                        let name = name.trim().to_string();
-                        asked = Some(if model { Request::CreateModel(name) } else { Request::Create(name) });
+                        asked = Some(Request::Create(name.trim().to_string()));
                     }
                     if btn(ui, true, tr.ins_btn_cancel).clicked() {
                         asked = Some(Request::Close);
