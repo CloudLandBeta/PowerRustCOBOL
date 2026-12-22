@@ -125,11 +125,28 @@ fn connect_one(root: &ProjectRoot, r: &str) -> Result<Connected, String> {
     Ok(Connected { rel: r.to_string(), connector, file: (p.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string(), bytes) })
 }
 
+/// The environment variables of the listed models' keys that `key` has for the model's address: what the IDE hands a
+/// development Backend from the model providers it holds. A variable that is already set is the developer's and is
+/// left alone.
+pub fn model_keys(root: &ProjectRoot, listed: &[String], key: impl Fn(&str) -> Option<String>) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for c in connectors_listed(root, listed).0 {
+        let (Some(m), Some(a)) = (&c.connector.model, c.connector.auth()) else { continue };
+        if std::env::var_os(&a.env).is_some_and(|v| !v.is_empty()) || out.iter().any(|(e, _)| *e == a.env) {
+            continue;
+        }
+        if let Some(k) = key(&m.url).filter(|k| !k.trim().is_empty()) {
+            out.push((a.env.clone(), k));
+        }
+    }
+    out
+}
+
 /// A connector as the IDE's tree lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConnectorRow {
     pub rel: String,
-    /// Its name (its provider is `web.<name>`), or the file's when it cannot be read.
+    /// Its name (its provider is `web.<name>`, or `ai.<name>` for a model), or the file's when it cannot be read.
     pub name: String,
     pub label: Option<String>,
     /// Who receives the values.
@@ -147,7 +164,7 @@ pub fn connector_rows_listed(root: &ProjectRoot, listed: &[String]) -> Vec<Conne
         .map(|r| match connect_one(root, r) {
             Ok(c) => {
                 let c = &c.connector;
-                ConnectorRow { rel: r.clone(), name: c.name.clone(), label: c.label.clone(), sends_to: c.sends_to.clone(), key_env: c.request.auth.as_ref().map(|a| a.env.clone()), problem: None }
+                ConnectorRow { rel: r.clone(), name: c.name.clone(), label: c.label.clone(), sends_to: c.sends_to.clone(), key_env: c.auth().map(|a| a.env.clone()), problem: None }
             }
             Err(e) => {
                 let name = Path::new(r).file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
@@ -176,7 +193,7 @@ pub fn add_connector<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, 
         "rel": rel(root, &path),
         "provider": c.name(),
         "sendsTo": c.sends_to,
-        "keyEnvironmentVariable": c.request.auth.as_ref().map(|a| a.env.clone()),
+        "keyEnvironmentVariable": c.auth().map(|a| a.env.clone()),
         "catalogue": cobolt_insight::enrich::catalogue(&[&c as &dyn Provider])[0],
     }))
 }

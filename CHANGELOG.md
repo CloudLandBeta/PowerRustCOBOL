@@ -1,6 +1,19 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.239 — 2026-12-22
+
+**New: a language model can fill in columns of a query (spec 118, T21).** An Enrich step can ask a model for what no table holds, such as what a customer's message is about. It follows the rules of an outside service: only a refresh sends anything, the step needs a purpose, answers are kept, and the key stays in the Backend's environment.
+- **Adding one.** **Add Outside Service…** and the agents' `connector_add` have two new files: Claude, and a model on your own Ollama server. The file says the model, the instruction and the columns. The provider is `ai.<name>`.
+- **Two APIs.** Anthropic's Messages API, and the Chat Completions API that OpenAI, Ollama and most others offer.
+- **Answers are checked.** A column can have a list of the only values it takes. A value outside it, or of another type, is not used. A row without a usable answer is asked again alone, then has empty columns. A request without any stops the refresh.
+- **A row is data.** Rows go apart from the instruction, and the model is told to follow nothing they say.
+- **The IDE's keys.** A Backend the IDE starts gets the key of the model provider you set up at the same address, unless its variable is already set.
+
+**Changed:** when a service answers an error, the message gives the error's kind (`invalid_request_error`) beside its HTTP status.
+
+**Developer's Guide:** *Asking a language model*, in 27.3.
+
 ## 2.1.238 — 2026-12-22
 
 **New: a query can ask an outside service (spec 118, T20 and T22).** An Enrich step can now add columns from a service outside your Backend, such as a company's details from its LEI. Values leave the project, so it works by stricter rules than a reference table.

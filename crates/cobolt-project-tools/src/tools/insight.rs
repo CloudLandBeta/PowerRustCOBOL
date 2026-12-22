@@ -329,13 +329,14 @@ pub fn tools() -> Vec<Tool> {
              is asked only while the Backend refreshes it, never by a page or a preview. Answers are kept, so a value \
              is sent once per `expiry_days` of the step (30 when absent). This tool sends nothing. Give `preset` \
              (gleif: company details from an LEI, CC0; nominatim: coordinates from an address, on the developer's own \
-             server; my_service: a commented blank) or `definition`, the file's text. A key never goes in the file: \
+             server; claude_model and local_model: a language model that works columns out from a text, tier 2, the \
+             provider ai.<name>, at Anthropic or on the developer's own Ollama server; my_service: a commented blank) or `definition`, the file's text. A key never goes in the file: \
              auth names the environment variable of the Backend that holds it, and a definition with a credential is \
              refused. Before you add a service, tell the developer who will receive which columns and get their explicit \
              go-ahead, and check that its terms allow the use. Changes the project.",
             json!({
-                "preset": { "type": "string", "enum": ["gleif", "nominatim", "my_service"], "description": "A connector the product knows." },
-                "definition": s("Instead of preset: the .cconn's TOML. format, name, sends_to; [request] url with {input} places, method, headers, body, auth = { env, header, prefix }, batch, per_minute, timeout_seconds; [[inputs]] name, type; [response] record, or items and about for a batch, as JSON pointers; [[outputs]] name, type, from, sensitivity."),
+                "preset": { "type": "string", "enum": ["gleif", "nominatim", "claude_model", "local_model", "my_service"], "description": "A connector the product knows." },
+                "definition": s("Instead of preset: the .cconn's TOML. format, name, sends_to; [request] url with {input} places, method, headers, body, auth = { env, header, prefix }, batch, per_minute, timeout_seconds; [[inputs]] name, type; [response] record, or items and about for a batch, as JSON pointers; [[outputs]] name, type, from, sensitivity. For a language model, [model] in place of [request] and [response]: api (anthropic or openai, the Chat Completions API), url up to its version, id, instruction, effort, auth, rows; its [[outputs]] have about and values (the only ones a text column takes) in place of from."),
             }),
             &[],
         ),
@@ -555,7 +556,7 @@ pub fn run<H: ProjectHost>(host: &mut H, root: &ProjectRoot, name: &str, args: &
         "reference_add" => reference_add(host, root, args),
         "connector_add" => {
             let text = match (opt_str(args, "preset"), opt_str(args, "definition")) {
-                (Some(p), None) => crate::insight_connector::preset(p.trim()).ok_or_else(|| format!("the presets are: gleif, nominatim, my_service, not “{p}”"))?.text.to_string(),
+                (Some(p), None) => crate::insight_connector::preset(p.trim()).ok_or_else(|| format!("the presets are: gleif, nominatim, claude_model, local_model, my_service, not “{p}”"))?.text.to_string(),
                 (None, Some(d)) => d,
                 _ => return Err("connector_add needs either 'preset' or 'definition'".into()),
             };

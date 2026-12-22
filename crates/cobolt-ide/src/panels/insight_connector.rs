@@ -35,6 +35,8 @@ pub fn title(p: &Preset) -> &'static str {
     match p.id {
         "gleif" => ide("GLEIF: a company's details from its LEI"),
         "nominatim" => ide("Nominatim: coordinates from an address, on your own server"),
+        "claude_model" => ide("AI model: columns Claude works out from a text"),
+        "local_model" => ide("AI model: the same, with Ollama on your own computer or server"),
         _ => ide("Blank: describe another service"),
     }
 }

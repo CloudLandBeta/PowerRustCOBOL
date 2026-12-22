@@ -96,16 +96,18 @@ struct ProjectSql {
     manifest: std::path::PathBuf,
     app: String,
     credentials: Vec<(String, String)>,
+    /// The model providers with a key on file: address and key.
+    models: Vec<(String, String)>,
 }
 
-/// Record the open project's file, name and SQL credentials. Called when a
+/// Record the open project's file, name, SQL credentials and model providers' keys. Called when a
 /// project loads, whenever it is saved, and when an SQL connection's
 /// credentials change.
-pub fn set_project_sql(manifest: Option<&std::path::Path>, app: &str, credentials: Vec<(String, String)>) {
+pub fn set_project_sql(manifest: Option<&std::path::Path>, app: &str, credentials: Vec<(String, String)>, models: Vec<(String, String)>) {
     cobolt_runtime::publish_format_locale(&manifest.map(cobolt_compiler::project_locale).unwrap_or_default());
     cobolt_runtime::publish_format_currency(&manifest.map(cobolt_compiler::project_currency).unwrap_or_default());
     if let Ok(mut g) = PROJECT_SQL.lock() {
-        *g = manifest.map(|m| ProjectSql { manifest: m.to_path_buf(), app: app.to_string(), credentials });
+        *g = manifest.map(|m| ProjectSql { manifest: m.to_path_buf(), app: app.to_string(), credentials, models });
     }
 }
 
@@ -127,9 +129,34 @@ fn sql_credentials_for(recorded: Option<ProjectSql>, project_dir: &std::path::Pa
         _ => a == b,
     };
     match p.manifest.parent() {
-        Some(dir) if same(dir, project_dir) => p.credentials,
+        Some(dir) if same(dir, project_dir) => {
+            let mut out = p.credentials;
+            out.extend(insight_model_keys(&p.manifest, &p.models));
+            out
+        }
         _ => Vec::new(),
     }
+}
+
+/// The keys of the models the project's queries ask (spec 118 T21, R24): each goes in the variable its `.cconn` names,
+/// and only a provider's own key to that provider's own address.
+fn insight_model_keys(manifest: &std::path::Path, models: &[(String, String)]) -> Vec<(String, String)> {
+    let Ok(view) = cobolt_compiler::project_manifest_view(manifest) else { return Vec::new() };
+    if models.is_empty() || view.references.is_empty() {
+        return Vec::new();
+    }
+    let Ok(root) = cobolt_project_tools::ProjectRoot::open(manifest) else { return Vec::new() };
+    cobolt_project_tools::insight_reference::model_keys(&root, &view.references, |url| {
+        let at = server_of(url)?;
+        models.iter().find(|(endpoint, _)| server_of(endpoint).as_deref() == Some(at.as_str())).map(|(_, key)| key.clone())
+    })
+}
+
+/// An address's scheme, host and port, in lower case.
+fn server_of(url: &str) -> Option<String> {
+    let (scheme, rest) = url.trim().split_once("://")?;
+    let host = rest.split(['/', '?', '#']).next().filter(|h| !h.is_empty())?;
+    Some(format!("{scheme}://{host}").to_ascii_lowercase())
 }
 
 /// Hand the project's SQL connections to an interpreter about to run. `Err`
@@ -869,6 +896,21 @@ mod stop_tests {
         println!("Stop: a PERFORM UNTIL 1 = 0 loop ended {} ms after Stop, reported Stopped", pressed.elapsed().as_millis());
     }
 
+    /// Spec 118 T21: a model's key goes in the variable its file names, from the provider at that address and no other.
+    #[test]
+    fn the_backend_gets_the_key_of_each_model_a_query_asks() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = cobolt_project_tools::insight_connector::preset("claude_model").unwrap().text.replace("ANTHROPIC_API_KEY", "PRC_T21_TEST_KEY");
+        std::fs::create_dir_all(dir.path().join("insights/reference")).unwrap();
+        std::fs::write(dir.path().join("insights/reference/claude_model.cconn"), &text).unwrap();
+        std::fs::write(dir.path().join("insights/reference/other.cconn"), text.replace("claude_model", "other").replace("api.anthropic.com", "api.anthropic.com.example").replace("PRC_T21_TEST_KEY", "PRC_T21_OTHER_KEY")).unwrap();
+        let manifest = dir.path().join("cobolt.toml");
+        std::fs::write(&manifest, "[project]\nname = \"T21\"\nversion = \"0.1.0\"\nmain = \"main.cbl\"\n\n[files]\nreferences = [\"insights/reference/claude_model.cconn\", \"insights/reference/other.cconn\"]\n").unwrap();
+        let models = [("https://api.openai.com/v1".to_owned(), "wrong".to_owned()), ("https://api.anthropic.com/v1/messages".to_owned(), "right".to_owned())];
+        assert_eq!(insight_model_keys(&manifest, &models), [("PRC_T21_TEST_KEY".to_owned(), "right".to_owned())]);
+        assert!(insight_model_keys(&manifest, &[]).is_empty());
+    }
+
     /// The Backend the IDE starts gets the open project's SQL credentials from the vault (the Cnd_PRC report: it got
     /// none and could not connect until the developer set `CND_PRC_PROJECT_SQL_CONDOMINIO_USER` and `_PASSWORD` by hand);
     /// a process started in any other folder gets none.
@@ -883,7 +925,7 @@ mod stop_tests {
             ("CND_PRC_PROJECT_SQL_CONDOMINIO_USER".to_owned(), "app".to_owned()),
             ("CND_PRC_PROJECT_SQL_CONDOMINIO_PASSWORD".to_owned(), "s3cret".to_owned()),
         ];
-        let recorded = || Some(ProjectSql { manifest: project.join("Cnd_PRC.project.toml"), app: "Cnd_PRC.project".into(), credentials: creds.clone() });
+        let recorded = || Some(ProjectSql { manifest: project.join("Cnd_PRC.project.toml"), app: "Cnd_PRC.project".into(), credentials: creds.clone(), models: Vec::new() });
         assert_eq!(sql_credentials_for(recorded(), &project), creds, "the open project's folder");
         assert_eq!(sql_credentials_for(recorded(), &project.join(".").join("..").join("Cnd_PRC")), creds, "spelt another way");
         assert!(sql_credentials_for(recorded(), &other).is_empty(), "another folder");

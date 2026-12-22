@@ -21773,7 +21773,7 @@ removes what is selected.
 | **Calculate** | Adds columns, each from a formula. A formula can read the columns above it in the same step. |
 | **Aggregate** | Makes one row for each group, with sums, counts, distinct counts, averages, minimums, maximums, or the first or last value. |
 | **Fields** | Renames, retypes or removes columns. The others pass unchanged. |
-| **Enrich** | Adds columns looked up from reference data in the Backend: `geo.country` (codes, names, UN region, currency and time zone, from a country's code or name), `geo.subdivision` (a state or province), one of the project's reference tables, or an outside service (below). A value that matches nothing gets empty columns. |
+| **Enrich** | Adds columns looked up from reference data in the Backend: `geo.country` (codes, names, UN region, currency and time zone, from a country's code or name), `geo.subdivision` (a state or province), one of the project's reference tables, an outside service or a language model (below). A value that matches nothing gets empty columns. |
 | **Output** | The table the insight's visuals read. Each field has a label, a role (**dimension** to group by, **measure** to add up) and, for a measure, how it is summarized. A query has one Output. |
 
 The panel beside the graph edits the selected step and lists its columns and what is wrong with it.
@@ -21834,6 +21834,8 @@ the editor:
 |---|---|---|
 | **GLEIF** | A company's legal name, country, jurisdiction, status and legal form, from its Legal Entity Identifier (LEI) | CC0. Do not suggest that GLEIF supports or endorses your application |
 | **Nominatim** | Latitude, longitude and postal code from an address, on a Nominatim server of **your own** (`http://localhost:8080` until you change it). OpenStreetMap's public server does not take regular geocoding | ODbL. The credit *© OpenStreetMap contributors* must be shown |
+| **AI model: Claude** | Columns a language model works out from a text: see *Asking a language model* below | Your agreement with Anthropic |
+| **AI model: Ollama** | The same, on an Ollama server of **your own** (`http://localhost:11434` until you change it) | The model's own licence |
 | **Blank** | A commented file to complete for another service | Read them before you send it anything |
 
 A service is a text file, `insights/reference/<name>.cconn`, and the provider `web.<name>`. This one
@@ -21896,6 +21898,63 @@ rcrun insight refresh suppliers_rated
 ```
 
 A published version keeps the service's file it was published with, as it keeps its queries.
+
+##### Asking a language model
+
+Some columns are in no table: what a message is about, the industry a company's description points to.
+A language model can work them out from each row. It is an outside service like the others, with
+the same rules (a refresh only, a purpose, answers kept, the key in the environment), and its file
+has `[model]` in place of `[request]` and `[response]`:
+
+```toml
+format = 1
+name = "message_topic"
+label = "What a customer's message is about"
+sends_to = "Anthropic"
+
+[model]
+api = "anthropic"
+url = "https://api.anthropic.com/v1"
+id = "claude-opus-5-6"
+effort = "low"
+auth = { env = "ANTHROPIC_API_KEY", header = "x-api-key" }
+instruction = "Each row is a message a customer sent to our shop. Say what it is about."
+
+[[inputs]]
+name = "message"
+
+[[outputs]]
+name = "topic"
+about = "What the customer writes about"
+values = ["order", "delivery", "payment", "fault", "other"]
+```
+
+Its provider is `ai.<name>`, here `ai.message_topic`.
+
+| In the file | Means |
+|---|---|
+| `api` | What the provider speaks: `anthropic`, or `openai` for the Chat Completions API, which OpenAI, Ollama and most others offer. The model must be able to answer by a JSON schema. Ollama's cloud models cannot; its local ones can |
+| `url` | The API's address up to its version. The same rules as a service's `url` |
+| `id` | The model, as its provider calls it |
+| `instruction` | What to work out from a row |
+| `effort` | How much the model thinks, for one that has the setting |
+| `rows` | How many rows go in one request: 20 when absent |
+| `per_minute`, `timeout_seconds` | 30 and 120 when absent |
+| `outputs` | Up to 16 columns. `about` says what one holds. `values` lists the only values a text column takes. Without it the model writes its own words, which group badly in a chart |
+
+- **What it answers is checked.** A value outside `values`, or of another type, is not used. A row
+  without a usable answer is asked once more, alone, and then gets empty columns. If a whole request
+  has no usable answer, the refresh stops and says so.
+- **It can be wrong.** The checks hold an answer to its form, not to the truth. Compare a sample with
+  what a person would say before you decide anything by it, above all about people.
+- **A row's text can try to mislead it.** The model is told that a row is data, never an instruction. A
+  hostile text can still get a wrong value for its own row, one of those you allow.
+- **It costs.** Your provider bills each request. Distinct rows are sent once until their answers
+  expire. Changing the model, the instruction, the inputs or the outputs asks for every row again, so
+  try the instruction on a small query first.
+- **The key while you develop.** When the IDE starts the Backend, it gives it the key of the model
+  provider you set up at the same address, unless the variable is already set. A server, or `rcrun` in
+  a terminal, needs the variable.
 
 #### Filters
 
@@ -22279,7 +22338,7 @@ call:
 | `insight_publish`, `insight_versions`, `insight_restore`, `insight_promote` | publishing, listing versions, restoring one and promoting one to Test or Production |
 | `datasource_add`, `datasource_test`, `datasource_sample` | adding, testing and sampling a data source (20 rows at most). `datasource_add` gives each column a sensitivity, as the wizard proposes, with the reason in `why`; its `sensitivity` argument sets a column's yourself |
 | `reference_add`, `reference_install` | adding a reference table from a project CSV (`insights/reference/`, the provider `ref.<name>` of a query's Enrich step; a column given no sensitivity is classified from its name and first rows, and the answer's `proposed` says why), and installing a dataset the product knows how to fetch: `ip_country` downloads IP-to-country data (PDDL-1.0) and checks its SHA-256 |
-| `connector_add` | adding an outside service a query's Enrich step asks (`insights/reference/<name>.cconn`, the provider `web.<name>`): `gleif`, `nominatim`, a blank one, or a file the agent writes. It sends nothing by itself, but a refresh of a query that uses it does |
+| `connector_add` | adding an outside service a query's Enrich step asks (`insights/reference/<name>.cconn`, the provider `web.<name>`, or `ai.<name>` for a language model): `gleif`, `nominatim`, `claude_model`, `local_model`, a blank one, or a file the agent writes. It sends nothing by itself, but a refresh of a query that uses it does |
 | `model_describe`, `model_apply_patch` | reading a model and changing it. A change that names a table or column no source has is refused. |
 | `model_to_flow` | *Convert to Query*: a model written as a query, with `notes` on the joins that may repeat rows. The model stays. |
 

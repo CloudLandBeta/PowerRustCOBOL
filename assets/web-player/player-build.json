@@ -37,9 +37,9 @@
       "sha256": "5ef4592269a89351d3b4af0215f566f1e84147d0b16293cb69484f209474c128"
     },
     {
-      "bytes": 445811,
+      "bytes": 445827,
       "path": "parts/insight/insight_bg.wasm",
-      "sha256": "331d1db409e9b4cd5450b9419f33b1603dfb84c8c58ac1110b1b03f4366553c2"
+      "sha256": "2fccd3c34f95aad5a6f3a285da25cf69ac4e4746e6161990b62429b34f821576"
     },
     {
       "bytes": 7985,
@@ -77,9 +77,9 @@
       "sha256": "552095eaed7fa6bf96c3818a302498b80065cc4e74645ff341972158e29f3dcd"
     },
     {
-      "bytes": 4332022,
+      "bytes": 4331989,
       "path": "threaded/player_bg.wasm",
-      "sha256": "1ad943eeac3d83220946ce4c71ee7a48a6628ed609203d45290e1b02aed1a038"
+      "sha256": "9781e385feab6b20b40d9da4cac9ed8a49cbc3581a23e25a61e6ecce26775a46"
     },
     {
       "bytes": 4556,
@@ -106,11 +106,11 @@
       "variant": "plain"
     },
     {
-      "after_bindgen_bytes": 4708242,
-      "after_wasm_opt_bytes": 4332022,
-      "cargo_output_bytes": 6261890,
+      "after_bindgen_bytes": 4708247,
+      "after_wasm_opt_bytes": 4331989,
+      "cargo_output_bytes": 6261898,
       "glue_js_bytes": 110686,
-      "gzip_bytes": 1560040,
+      "gzip_bytes": 1560009,
       "opt_level": "s",
       "variant": "threaded"
     }
@@ -162,11 +162,11 @@
       "opt_level": "s"
     },
     {
-      "after_bindgen_bytes": 494327,
-      "after_wasm_opt_bytes": 445811,
-      "cargo_output_bytes": 549931,
+      "after_bindgen_bytes": 494361,
+      "after_wasm_opt_bytes": 445827,
+      "cargo_output_bytes": 549969,
       "glue_js_bytes": 21622,
-      "gzip_bytes": 182914,
+      "gzip_bytes": 182927,
       "name": "insight",
       "opt_level": "s"
     }
@@ -179,7 +179,7 @@
     "strip": true,
     "wasm_opt": "-Os"
   },
-  "source_hash": "85de24b14c71110963281328865297318402c20d89c6c586b8d3da38bb23683d",
+  "source_hash": "87c871b2ce42d8358884c1d55b0d62b5272d8d0af66195343f69aa18d56866eb",
   "tools": {
     "nightly": "nightly-2026-10-22",
     "rustc_nightly": "rustc 1.101.0-nightly (1a2c4797e 2026-10-21)",

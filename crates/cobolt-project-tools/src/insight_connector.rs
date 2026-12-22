@@ -25,6 +25,8 @@ pub struct Preset {
 pub const PRESETS: &[Preset] = &[
     Preset { id: "gleif", title: "GLEIF: a company's details from its LEI", text: GLEIF },
     Preset { id: "nominatim", title: "Nominatim: coordinates from an address, on your own server", text: NOMINATIM },
+    Preset { id: "claude_model", title: "AI model: columns Claude works out from a text", text: CLAUDE },
+    Preset { id: "local_model", title: "AI model: the same, with Ollama on your own computer or server", text: LOCAL },
     Preset { id: "my_service", title: "Blank: describe another service", text: BLANK },
 ];
 
@@ -134,6 +136,78 @@ from = "/address/country_code"
 sensitivity = "none"
 "#;
 
+const CLAUDE: &str = r#"# A language model an Enrich step asks. It is asked only while the Backend refreshes a materialized query, and each
+# distinct value once until its answer expires. Every request is billed to your Anthropic account.
+# Anthropic receives the mapped values: check that its terms and data retention suit them before you send personal data.
+format = 1
+name = "claude_model"
+label = "What a customer's message is about"
+sends_to = "Anthropic"
+url = "https://www.anthropic.com/legal/commercial-terms"
+
+[model]
+api = "anthropic"
+url = "https://api.anthropic.com/v1"
+id = "claude-opus-5-6"
+# How much it thinks before it answers. Remove it for a model that does not have the setting.
+effort = "low"
+# The key is read from this environment variable of the Backend, never from this file.
+auth = { env = "ANTHROPIC_API_KEY", header = "x-api-key" }
+rows = 20
+instruction = """
+Each row is a message a customer sent to our shop. Say what it is about.
+"""
+
+[[inputs]]
+name = "message"
+
+[[outputs]]
+name = "topic"
+about = "What the customer writes about"
+# The only values the column takes. Left out, the model writes its own words.
+values = ["order", "delivery", "payment", "fault", "question", "praise", "other"]
+
+[[outputs]]
+name = "unhappy"
+type = "boolean"
+about = "Whether the customer is unhappy with us"
+"#;
+
+const LOCAL: &str = r#"# A language model an Enrich step asks, on an Ollama server of your own (https://ollama.com): with this address the values
+# do not leave the computer the Backend runs on. It is asked only while the Backend refreshes a materialized query.
+# Ollama's cloud models do not hold their answers to a list of values: use a model that runs locally.
+# For a server on another machine without HTTPS, add plain_http = true under [model].
+format = 1
+name = "local_model"
+label = "What a customer's message is about"
+sends_to = "your Ollama server"
+
+[model]
+api = "openai"
+url = "http://localhost:11434/v1"
+id = "gemma4:e2b"
+rows = 5
+per_minute = 600
+timeout_seconds = 300
+instruction = """
+Each row is a message a customer sent to our shop. Say what it is about.
+"""
+
+[[inputs]]
+name = "message"
+
+[[outputs]]
+name = "topic"
+about = "What the customer writes about"
+# The only values the column takes. Left out, the model writes its own words.
+values = ["order", "delivery", "payment", "fault", "question", "praise", "other"]
+
+[[outputs]]
+name = "unhappy"
+type = "boolean"
+about = "Whether the customer is unhappy with us"
+"#;
+
 const BLANK: &str = r#"# An outside service an Enrich step asks. It is asked only while the Backend refreshes a materialized query.
 # Its key never goes in this file: name the environment variable of the Backend that holds it.
 format = 1
@@ -190,7 +264,7 @@ mod tests {
             .replace("# about =", "about =")
             .replace("# sensitivity =", "sensitivity =");
         let c = Connector::from_toml(&all).unwrap_or_else(|e| panic!("{e}"));
-        assert!(c.request.auth.is_some() && c.request.batch == 50);
+        assert!(c.auth().is_some() && c.request.unwrap().batch == 50);
         assert!(Connector::from_toml(&BLANK.replace("# record =", "record =")).is_ok());
     }
 
@@ -200,6 +274,10 @@ mod tests {
         let guide = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/developers-guide-en.md")).unwrap();
         let shown = guide.split("```toml\n").skip(1).filter_map(|t| t.split("```").next()).find(|t| t.contains("sends_to")).expect("the Guide shows a connector");
         let c = Connector::from_toml(shown).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!((c.name.as_str(), c.request.batch, c.request.auth.unwrap().env.as_str()), ("ratings", 50, "RATINGS_KEY"));
+        assert_eq!((c.name.as_str(), c.request.as_ref().unwrap().batch, c.auth().unwrap().env.as_str()), ("ratings", 50, "RATINGS_KEY"));
+        // And a model.
+        let shown = guide.split("```toml\n").skip(1).filter_map(|t| t.split("```").next()).find(|t| t.contains("[model]")).expect("the Guide shows a model");
+        let c = Connector::from_toml(shown).unwrap_or_else(|e| panic!("{e}"));
+        assert!(c.model.is_some() && c.auth().is_some());
     }
 }

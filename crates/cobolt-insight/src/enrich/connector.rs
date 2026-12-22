@@ -43,6 +43,8 @@
 //! not know is kept too. Changing the connector's request, inputs, response or outputs empties its cache.
 //!
 //! The requests themselves go through [`Outside`], which the Backend gives to a refresh and to nothing else.
+//!
+//! With `[model]` in place of `[request]`, the values go to a language model: see [`super::model`].
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -51,6 +53,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use super::model::{Model, Texts};
 use super::{Provenance, Tier};
 use crate::flow::{Provider, ProviderColumn, Sensitivity, Step};
 use crate::formula::{Type, Value};
@@ -182,10 +185,17 @@ pub struct Output {
     pub name: String,
     #[serde(default = "text", rename = "type")]
     pub ty: ColumnType,
-    /// A JSON pointer inside the record.
-    pub from: String,
+    /// A JSON pointer inside the service's record. A model has none.
+    #[serde(default)]
+    pub from: Option<String>,
     #[serde(default)]
     pub sensitivity: Option<Sensitivity>,
+    /// For a model: what the column says.
+    #[serde(default)]
+    pub about: Option<String>,
+    /// For a model: the only values a text column takes.
+    #[serde(default)]
+    pub values: Vec<String>,
 }
 
 /// A `.cconn`, read and checked: the provider.
@@ -205,12 +215,17 @@ pub struct Connector {
     /// What must be shown beside a value of it.
     #[serde(default)]
     pub attribution: Option<String>,
-    pub request: Request,
+    /// How a service is asked; this or `model`.
+    #[serde(default)]
+    pub request: Option<Request>,
+    /// The model that is asked.
+    #[serde(default)]
+    pub model: Option<Model>,
     pub inputs: Vec<Input>,
     #[serde(default)]
     pub response: Response,
     pub outputs: Vec<Output>,
-    /// `web.<name>`.
+    /// `web.<name>`, or `ai.<name>` for a model.
     #[serde(skip)]
     provider: String,
 }
@@ -260,6 +275,34 @@ fn address(url: &str) -> Option<(&str, &str)> {
     (!host.is_empty()).then_some((scheme, host))
 }
 
+/// `at`'s address: `https://`, or `http://` where it stays on this machine or the file says so; no value, user or
+/// password in its host.
+fn reachable(at: &str, url: &str, plain_http: bool) -> Result<(), String> {
+    let Some((scheme, host)) = address(url) else { return Err(format!("{at}: must be an address such as https://api.example.com/v1")) };
+    if host.contains(['{', '@']) {
+        return Err(format!("{at}: the host is fixed: it takes no value and holds no user or password"));
+    }
+    match scheme {
+        "https" => Ok(()),
+        "http" if plain_http || is_this_machine(host) => Ok(()),
+        "http" => Err(format!("{at}: http:// sends the values in clear text. Use https://, or say plain_http = true for a service inside your own network")),
+        _ => Err(format!("{at}: {scheme}:// is not https://")),
+    }
+}
+
+impl Auth {
+    fn check(&self, at: &str) -> Result<(), String> {
+        let good = self.env.starts_with(|c: char| c.is_ascii_uppercase()) && self.env.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+        if !good {
+            return Err(format!("{at}.env: {} is not the name of an environment variable (capital letters, digits and _)", self.env));
+        }
+        if self.header.is_empty() || self.header.contains(['\r', '\n', ' ', ':']) || self.prefix.contains(['\r', '\n']) {
+            return Err(format!("{at}.header: not a header"));
+        }
+        Ok(())
+    }
+}
+
 fn is_this_machine(host: &str) -> bool {
     let name = if let Some(v6) = host.strip_prefix('[') { v6.split(']').next().unwrap_or("") } else { host.split(':').next().unwrap_or("") };
     name == "localhost" || name.parse::<std::net::IpAddr>().is_ok_and(|a| a.is_loopback())
@@ -269,7 +312,7 @@ impl Connector {
     /// Reads a `.cconn`: its format, no credential in it, no member it does not know, and what it asks makes sense.
     pub fn from_toml(text: &str) -> Result<Connector, String> {
         let mut c: Connector = crate::model::toml_file::read(text, CONNECTOR_FORMAT).map_err(|e| e.to_string())?;
-        c.provider = format!("web.{}", c.name);
+        c.provider = format!("{}.{}", if c.model.is_some() { "ai" } else { "web" }, c.name);
         c.check()?;
         Ok(c)
     }
@@ -281,16 +324,26 @@ impl Connector {
         if self.sends_to.trim().is_empty() {
             return Err("sends_to: say who receives the values".into());
         }
-        let r = &self.request;
-        let Some((scheme, host)) = address(&r.url) else { return Err("request.url: must be an address such as https://api.example.com/v1/items?id={id}".into()) };
-        if host.contains(['{', '@']) {
-            return Err("request.url: the host is fixed: it takes no value and holds no user or password".into());
+        let (at, pace, timeout) = match (&self.request, &self.model) {
+            (Some(r), None) => {
+                reachable("request.url", &r.url, r.plain_http)?;
+                ("request", r.per_minute, r.timeout_seconds)
+            }
+            (None, Some(m)) => {
+                reachable("model.url", &m.url, m.plain_http)?;
+                ("model", m.per_minute, m.timeout_seconds)
+            }
+            (Some(_), Some(_)) => return Err("a connector asks a service ([request]) or a model ([model]), not both".into()),
+            (None, None) => return Err("request: say how the service is asked, or with [model] which model is".into()),
+        };
+        if let Some(a) = self.auth() {
+            a.check(&format!("{at}.auth"))?;
         }
-        match scheme {
-            "https" => {}
-            "http" if r.plain_http || is_this_machine(host) => {}
-            "http" => return Err("request.url: http:// sends the values in clear text. Use https://, or say plain_http = true for a service inside your own network".into()),
-            _ => return Err(format!("request.url: {scheme}:// is not https://")),
+        if !(1..=6000).contains(&pace) {
+            return Err(format!("{at}.per_minute: 1 to 6000 requests a minute"));
+        }
+        if !(1..=300).contains(&timeout) {
+            return Err(format!("{at}.timeout_seconds: 1 to 300"));
         }
         if self.inputs.is_empty() {
             return Err("inputs: name at least one value to send".into());
@@ -304,6 +357,34 @@ impl Connector {
         for i in &self.inputs {
             if !seen.insert(&i.name) {
                 return Err(format!("inputs: {} is named twice", i.name));
+            }
+        }
+        if self.outputs.is_empty() {
+            return Err("outputs: name at least one column".into());
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for o in &self.outputs {
+            if !seen.insert(&o.name) {
+                return Err(format!("outputs: {} is named twice", o.name));
+            }
+        }
+        match (&self.request, &self.model) {
+            (Some(r), _) => self.check_request(r),
+            (_, Some(m)) if self.response != Response::default() || self.outputs.iter().any(|o| o.from.is_some()) => {
+                Err(format!("model: {} answers by its outputs' names: leave out [response] and from", m.id))
+            }
+            (_, Some(m)) => m.check(self),
+            _ => Ok(()),
+        }
+    }
+
+    fn check_request(&self, r: &Request) -> Result<(), String> {
+        for o in &self.outputs {
+            if o.from.is_none() {
+                return Err(format!("outputs.{}.from: say where the column is in the service's record", o.name));
+            }
+            if o.about.is_some() || !o.values.is_empty() {
+                return Err(format!("outputs.{}: about and values are for a model", o.name));
             }
         }
         let body = r.body.as_deref().unwrap_or("");
@@ -327,23 +408,8 @@ impl Connector {
                 return Err(format!("request.headers: {k} is not a header"));
             }
         }
-        if let Some(a) = &r.auth {
-            let good = a.env.starts_with(|c: char| c.is_ascii_uppercase()) && a.env.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
-            if !good {
-                return Err(format!("request.auth.env: {} is not the name of an environment variable (capital letters, digits and _)", a.env));
-            }
-            if a.header.is_empty() || a.header.contains(['\r', '\n', ' ', ':']) || a.prefix.contains(['\r', '\n']) {
-                return Err("request.auth.header: not a header".into());
-            }
-        }
         if !(1..=500).contains(&r.batch) {
             return Err("request.batch: 1 to 500 values in one request".into());
-        }
-        if !(1..=6000).contains(&r.per_minute) {
-            return Err("request.per_minute: 1 to 6000 requests a minute".into());
-        }
-        if !(1..=300).contains(&r.timeout_seconds) {
-            return Err("request.timeout_seconds: 1 to 300".into());
         }
         let s = &self.response;
         if r.batch > 1 {
@@ -357,18 +423,9 @@ impl Connector {
             return Err("response: items and about are for a batch; with one value per request, use record".into());
         }
         let pointers = [("response.record", &s.record), ("response.items", &s.items), ("response.about", &s.about)];
-        for (at, p) in pointers.into_iter().filter_map(|(at, p)| p.as_ref().map(|p| (at.to_string(), p))).chain(self.outputs.iter().map(|o| (format!("outputs.{}.from", o.name), &o.from))) {
+        for (at, p) in pointers.into_iter().filter_map(|(at, p)| p.as_ref().map(|p| (at.to_string(), p))).chain(self.outputs.iter().filter_map(|o| Some((format!("outputs.{}.from", o.name), o.from.as_ref()?)))) {
             if !p.is_empty() && !p.starts_with('/') {
                 return Err(format!("{at}: {p} is not a JSON pointer; it starts with /"));
-            }
-        }
-        if self.outputs.is_empty() {
-            return Err("outputs: name at least one column".into());
-        }
-        let mut seen = std::collections::BTreeSet::new();
-        for o in &self.outputs {
-            if !seen.insert(&o.name) {
-                return Err(format!("outputs: {} is named twice", o.name));
             }
         }
         Ok(())
@@ -377,9 +434,32 @@ impl Connector {
     /// The SHA-256 of what decides an answer: the request without its pace, the inputs, the response and the outputs. A
     /// cache of another definition is not this connector's.
     pub fn definition(&self) -> String {
-        let r = &self.request;
-        let v = serde_json::json!([r.method, r.url, r.headers, r.body, self.inputs, self.response, self.outputs]);
+        let asks = match (&self.request, &self.model) {
+            (Some(r), _) => serde_json::json!([r.method, r.url, r.headers, r.body]),
+            (_, Some(m)) => serde_json::json!([m.api, m.url, m.id, m.instruction, m.effort]),
+            _ => serde_json::Value::Null,
+        };
+        let v = serde_json::json!([asks, self.inputs, self.response, self.outputs]);
         crate::version::sha256_hex(v.to_string().as_bytes())
+    }
+
+    /// Where the key is, if one is needed.
+    pub fn auth(&self) -> Option<&Auth> {
+        self.request.as_ref().and_then(|r| r.auth.as_ref()).or_else(|| self.model.as_ref().and_then(|m| m.auth.as_ref()))
+    }
+
+    fn pace(&self) -> (u32, Duration) {
+        let (per_minute, seconds) = match (&self.request, &self.model) {
+            (Some(r), _) => (r.per_minute, r.timeout_seconds),
+            (_, Some(m)) => (m.per_minute, m.timeout_seconds),
+            _ => (sixty(), thirty()),
+        };
+        (per_minute, Duration::from_secs(u64::from(seconds)))
+    }
+
+    /// The header with the key, when the connector has one.
+    fn key_header(&self, key: Option<&str>) -> Option<(String, String)> {
+        self.auth().zip(key).map(|(a, key)| (a.header.clone(), format!("{}{key}", a.prefix)))
     }
 
     /// The message without the values: who was asked and what was wrong.
@@ -388,8 +468,7 @@ impl Connector {
     }
 
     /// The request for `batch`, each row its inputs as text.
-    fn request_for(&self, batch: &[&Vec<String>], key: Option<&str>) -> Call {
-        let r = &self.request;
+    fn request_for(&self, r: &Request, batch: &[&Vec<String>], key: Option<&str>) -> Call {
         let at = |name: &str| self.inputs.iter().position(|i| i.name == name);
         let url = fill(&r.url, |name| at(name).map(|k| batch.iter().map(|row| percent(&row[k])).collect::<Vec<_>>().join(",")));
         let body = r.body.as_deref().map(|b| {
@@ -402,15 +481,20 @@ impl Connector {
         if body.is_some() && !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("content-type")) {
             headers.push(("Content-Type".into(), "application/json".into()));
         }
-        if let (Some(a), Some(key)) = (&r.auth, key) {
-            headers.push((a.header.clone(), format!("{}{key}", a.prefix)));
-        }
-        Call { method: r.method, url, headers, body, timeout: Duration::from_secs(u64::from(r.timeout_seconds)) }
+        headers.extend(self.key_header(key));
+        Call { method: r.method, url, headers, body, timeout: self.pace().1 }
+    }
+
+    /// The request that asks `m` about `batch`.
+    fn ask_model(&self, m: &Model, batch: &[Vec<String>], key: Option<&str>) -> Call {
+        let mut headers = m.headers();
+        headers.extend(self.key_header(key));
+        Call { method: Method::Post, url: m.address(), headers, body: Some(m.body(self, batch)), timeout: self.pace().1 }
     }
 
     /// The record's outputs as text, `None` for what it does not give.
-    fn read(&self, record: &serde_json::Value) -> Vec<Option<String>> {
-        self.outputs.iter().map(|o| record.pointer(&o.from).and_then(plain)).collect()
+    fn read(&self, record: &serde_json::Value) -> Texts {
+        self.outputs.iter().map(|o| record.pointer(o.from.as_deref()?).and_then(plain)).collect()
     }
 
     fn typed(&self, texts: &[Option<String>]) -> Vec<Value> {
@@ -419,7 +503,7 @@ impl Connector {
 }
 
 /// A JSON value as a column's text: a list's plain values separated by commas; an object, or nothing, is `None`.
-fn plain(v: &serde_json::Value) -> Option<String> {
+pub(super) fn plain(v: &serde_json::Value) -> Option<String> {
     use serde_json::Value as J;
     match v {
         J::String(s) => Some(s.clone()),
@@ -472,6 +556,13 @@ pub struct Reply {
     pub body: String,
 }
 
+/// The word an error's body gives its kind (`invalid_request_error`), never its text, which could repeat a value sent.
+fn reason(body: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    let word = ["/error/type", "/error/code"].iter().find_map(|p| v.pointer(p)?.as_str())?;
+    (word.len() <= 60 && word.chars().all(|c| c.is_ascii_lowercase() || c == '_')).then(|| word.to_string())
+}
+
 /// The world outside the Backend, given to a refresh (`cobolt_server::outside`) and to nothing else.
 pub trait Outside: Send + Sync {
     /// Sends `call`, following no redirect, so the values and the key go to the connector's address only. `Err` when
@@ -490,7 +581,7 @@ impl Provider for Connector {
         &self.provider
     }
     fn tier(&self) -> Tier {
-        Tier::Vendor
+        if self.model.is_some() { Tier::Model } else { Tier::Vendor }
     }
     fn about(&self) -> String {
         self.label.clone().unwrap_or_else(|| format!("Asks {}.", self.sends_to))
@@ -589,16 +680,20 @@ impl Cache {
     }
 }
 
-/// Removes the answers kept for `provider` (`web.<name>` or `<name>`), or every connector's when `None`. Answers the
+/// Whether `name` is a connector's provider, so its answers are kept.
+fn is_provider(name: &str) -> bool {
+    name.starts_with("web.") || name.starts_with("ai.")
+}
+
+/// Removes the answers kept for `provider` (`web.<name>`, `ai.<name>` or `<name>`), or every connector's when `None`. Answers the
 /// providers whose answers were removed.
 pub fn clear(root: &Path, provider: Option<&str>) -> Result<Vec<String>, String> {
-    let wanted = provider.map(|p| if p.starts_with("web.") { p.to_string() } else { format!("web.{p}") });
     let Ok(entries) = std::fs::read_dir(root.join(CACHE_DIR)) else { return Ok(Vec::new()) };
     let mut out = Vec::new();
     for e in entries.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        let Some(p) = name.strip_suffix(".json").filter(|p| p.starts_with("web.")) else { continue };
-        if wanted.as_deref().is_none_or(|w| w == p) {
+        let Some(p) = name.strip_suffix(".json").filter(|p| is_provider(p)) else { continue };
+        if provider.is_none_or(|w| w == p || p.split_once('.').is_some_and(|(_, name)| name == w)) {
             std::fs::remove_file(e.path()).map_err(|x| format!("{}: {x}", e.path().display()))?;
             out.push(p.to_string());
         }
@@ -618,7 +713,7 @@ pub struct Live {
 impl Live {
     fn ask(&self, call: &Call, first: &mut bool) -> Result<Option<serde_json::Value>, String> {
         let c = &self.connector;
-        let gap = Duration::from_secs_f64(60.0 / f64::from(c.request.per_minute));
+        let gap = Duration::from_secs_f64(60.0 / f64::from(c.pace().0));
         let mut tries = 0;
         loop {
             if !std::mem::take(first) {
@@ -628,16 +723,19 @@ impl Live {
                 Ok(r) if (200..300).contains(&r.status) => {
                     return serde_json::from_str(&r.body).map(Some).map_err(|_| c.says("answered what is not JSON."));
                 }
-                // It knows nothing of the value.
-                Ok(r) if r.status == 404 => return Ok(None),
+                Ok(r) if r.status == 404 => match &c.model {
+                    // It knows nothing of the value.
+                    None => return Ok(None),
+                    Some(m) => return Err(c.says(format!("has no model {}, or no such address (HTTP 404).", m.id))),
+                },
                 Ok(r) if matches!(r.status, 401 | 403) => {
-                    return Err(c.says(match &c.request.auth {
+                    return Err(c.says(match c.auth() {
                         Some(a) => format!("refused the key (HTTP {}). Check the environment variable {} of the Backend.", r.status, a.env),
-                        None => format!("refused the request (HTTP {}). It may need a key: see [request] auth in the connector.", r.status),
+                        None => format!("refused the request (HTTP {}). It may need a key: see auth in the connector.", r.status),
                     }))
                 }
-                Ok(r) if matches!(r.status, 429 | 500 | 502 | 503 | 504) => (format!("is not answering now (HTTP {}).", r.status), r.retry_after),
-                Ok(r) => return Err(c.says(format!("answered HTTP {}.", r.status))),
+                Ok(r) if matches!(r.status, 429 | 500 | 502 | 503 | 504 | 529) => (format!("is not answering now (HTTP {}).", r.status), r.retry_after),
+                Ok(r) => return Err(c.says(format!("answered HTTP {}{}.", r.status, reason(&r.body).map(|w| format!(" ({w})")).unwrap_or_default()))),
                 Err(e) => (format!("could not be reached: {e}"), None),
             };
             tries += 1;
@@ -648,10 +746,11 @@ impl Live {
         }
     }
 
-    /// The answers for `asked`, each its inputs as text; they are put in `cache` as they come.
+    /// The answers for `asked`, each its inputs as text; they are put in `cache` as they come, and kept even when the
+    /// refresh fails.
     fn fetch(&self, asked: &[Vec<String>], days: u32, cache: &mut Cache) -> Result<(), String> {
         let c = &self.connector;
-        let key = match &c.request.auth {
+        let key = match c.auth() {
             None => None,
             Some(a) => Some(
                 self.outside
@@ -661,35 +760,65 @@ impl Live {
                     .ok_or_else(|| format!("{} needs a key: set the environment variable {} of the Backend.", c.sends_to, a.env))?,
             ),
         };
+        let done = match (&c.request, &c.model) {
+            (Some(r), _) => self.ask_service(r, asked, key.as_deref(), days, cache),
+            (_, Some(m)) => self.infer(m, asked, key.as_deref(), days, cache),
+            _ => Ok(()),
+        };
+        cache.save(&self.root, c, self.outside.now()).and(done)
+    }
+
+    fn keep(&self, cache: &mut Cache, row: &[String], values: Texts, days: u32) {
+        let now = self.outside.now();
+        cache.entries.insert(Cache::key(row), Kept { at: now, until: now + i64::from(days) * 86_400, values });
+    }
+
+    fn ask_service(&self, r: &Request, asked: &[Vec<String>], key: Option<&str>, days: u32, cache: &mut Cache) -> Result<(), String> {
+        let c = &self.connector;
         // A value that holds the separator of a batch goes alone.
-        let (alone, together): (Vec<&Vec<String>>, Vec<&Vec<String>>) = asked.iter().partition(|r| c.request.batch == 1 || r[0].contains(','));
-        let batches = alone.chunks(1).chain(together.chunks(c.request.batch));
-        let (mut first, mut unsaved) = (true, 0);
-        for batch in batches {
-            let answer = match self.ask(&c.request_for(batch, key.as_deref()), &mut first) {
-                Ok(a) => a,
-                Err(e) => {
-                    let kept = cache.save(&self.root, c, self.outside.now());
-                    return Err(kept.err().unwrap_or(e));
-                }
-            };
-            let now = self.outside.now();
-            let nothing = vec![None; c.outputs.len()];
+        let (alone, together): (Vec<&Vec<String>>, Vec<&Vec<String>>) = asked.iter().partition(|row| r.batch == 1 || row[0].contains(','));
+        let mut first = true;
+        for (n, batch) in alone.chunks(1).chain(together.chunks(r.batch)).enumerate() {
+            let answer = self.ask(&c.request_for(r, batch, key), &mut first)?;
             for row in batch {
                 let record = answer.as_ref().and_then(|a| match (&c.response.items, &c.response.about) {
                     (Some(items), Some(about)) => a.pointer(items)?.as_array()?.iter().find(|i| i.pointer(about).and_then(plain).is_some_and(|v| v.trim().eq_ignore_ascii_case(row[0].trim()))),
                     _ => a.pointer(c.response.record.as_deref().unwrap_or("")),
                 });
-                let values = record.map_or_else(|| nothing.clone(), |r| c.read(r));
-                cache.entries.insert(Cache::key(row), Kept { at: now, until: now + i64::from(days) * 86_400, values });
+                self.keep(cache, row, record.map_or_else(|| vec![None; c.outputs.len()], |r| c.read(r)), days);
             }
-            unsaved += 1;
-            if unsaved >= SAVE_EVERY {
-                cache.save(&self.root, c, now)?;
-                unsaved = 0;
+            if (n + 1) % SAVE_EVERY == 0 {
+                cache.save(&self.root, c, self.outside.now())?;
             }
         }
-        cache.save(&self.root, c, self.outside.now())
+        Ok(())
+    }
+
+    /// Asks the model. A row of a batch it gave no usable answer for is asked again alone; without one then, its columns
+    /// are empty, and kept so. A batch without a single usable answer is the model's or the instruction's fault, and
+    /// stops the refresh.
+    fn infer(&self, m: &Model, asked: &[Vec<String>], key: Option<&str>, days: u32, cache: &mut Cache) -> Result<(), String> {
+        let c = &self.connector;
+        let mut first = true;
+        for (n, batch) in m.batches(asked).into_iter().enumerate() {
+            let mut ask = |rows: &[Vec<String>]| self.ask(&c.ask_model(m, rows, key), &mut first).map(|a| m.read(c, &a.unwrap_or_default(), rows.len()));
+            let mut answers = ask(batch)?;
+            if batch.len() > 1 {
+                for (row, a) in batch.iter().zip(&mut answers).filter(|(_, a)| a.is_none()) {
+                    *a = ask(std::slice::from_ref(row))?.remove(0);
+                }
+                if answers.iter().all(Option::is_none) {
+                    return Err(c.says(format!("gave no answer that can be used for any of {} rows. Check that the model {} can answer by a JSON schema, and the instruction.", batch.len(), m.id)));
+                }
+            }
+            for (row, a) in batch.iter().zip(answers) {
+                self.keep(cache, row, a.unwrap_or_else(|| vec![None; c.outputs.len()]), days);
+            }
+            if (n + 1) % SAVE_EVERY == 0 {
+                cache.save(&self.root, c, self.outside.now())?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -698,7 +827,7 @@ impl Provider for Live {
         &self.connector.provider
     }
     fn tier(&self) -> Tier {
-        Tier::Vendor
+        self.connector.tier()
     }
     fn sends_to(&self) -> Option<&str> {
         Some(&self.connector.sends_to)
@@ -715,9 +844,12 @@ impl Provider for Live {
     fn lookup_all(&self, rows: &[Vec<Value>], step: &Step) -> Result<Vec<Vec<Value>>, String> {
         let c = &self.connector;
         let days = step.expiry_days.unwrap_or(DEFAULT_EXPIRY_DAYS);
-        // A row with an empty input asks nothing.
-        let texts: Vec<Option<Vec<String>>> =
-            rows.iter().map(|r| r.iter().map(|v| v.to_text().map(|t| t.trim().to_string()).filter(|t| !t.is_empty())).collect::<Option<Vec<String>>>()).collect();
+        // A row with an empty input asks nothing of a service. A model reads what the others say.
+        let texts: Vec<Option<Vec<String>>> = rows
+            .iter()
+            .map(|r| r.iter().map(|v| v.to_text().map(|t| t.trim().to_string()).unwrap_or_default()).collect::<Vec<String>>())
+            .map(|t| if c.model.is_some() { t.iter().any(|v| !v.is_empty()) } else { t.iter().all(|v| !v.is_empty()) }.then_some(t))
+            .collect();
         let mut cache = Cache::load(&self.root, c);
         let now = self.outside.now();
         let mut asked: Vec<Vec<String>> = Vec::new();

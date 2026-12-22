@@ -19,12 +19,14 @@
 //! - `ref.<name>` ([`table`]): a reference table of the project's own, `insights/reference/<name>.cref` and its CSV.
 //! - `web.<name>` ([`connector`]): an outside service, tier 3, `insights/reference/<name>.cconn`. It is asked only while a
 //!   materialized query is refreshed.
+//! - `ai.<name>` ([`model`]): a language model, tier 2, a `.cconn` with `[model]`. The same rules hold.
 //!
 //! The Studio never runs a provider: the IDE checks a flow and answers [`catalogue`] for the palette, so the
 //! reference data is linked only where a lookup can run.
 
 pub mod connector;
 pub mod geo;
+pub mod model;
 pub mod names;
 pub mod table;
 
@@ -276,3 +278,5 @@ pub(crate) fn column(name: &str, ty: ColumnType) -> crate::flow::ProviderColumn 
 mod tests;
 #[cfg(test)]
 mod connector_tests;
+#[cfg(test)]
+mod model_tests;

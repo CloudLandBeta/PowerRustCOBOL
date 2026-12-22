@@ -3104,6 +3104,7 @@ impl CoboltApp {
         self.apply_main_form_invariant();
         // A project with a Backend: the Preview starts it (or uses the one the
         // IDE already runs for it) and builds the page for where it listens.
+        self.publish_project_sql();
         match self.web_preview.start_with_backend(launch, intent, &mut self.backend_run, &crate::backend_run::rcrun()) {
             None => self.output.push_status(self.lang.tr().status_build_already_running.to_owned()),
             Some(_) => {}
@@ -3376,6 +3377,8 @@ impl CoboltApp {
             self.output.push_status(tr.pk_prev_backend_port_busy.replacen("{}", &port.to_string(), 1));
             return;
         }
+        // With the credentials as they are now: a key may have been given since the project was saved.
+        self.publish_project_sql();
         match crate::backend_run::BackendRun::spawn(&crate::backend_run::rcrun(), &dir) {
             Ok(run) => self.backend_run = Some(run),
             Err(e) => self.output.push_status(tr.backend_start_failed.replacen("{}", &e.to_string(), 1)),
@@ -5892,7 +5895,8 @@ impl CoboltApp {
             .as_ref()
             .map(|p| crate::form_runtime::sql_credential_env(&app, &p.sql_connections, &self.llm))
             .unwrap_or_default();
-        crate::runner::set_project_sql(self.project_path.as_deref(), &app, credentials);
+        let models = self.llm.configured_providers().iter().map(|id| (self.llm.provider_endpoint(id), self.llm.provider_api_key(id))).filter(|(_, key)| !key.trim().is_empty()).collect();
+        crate::runner::set_project_sql(self.project_path.as_deref(), &app, credentials, models);
     }
 
         fn do_save_project(&mut self) {
