@@ -4,10 +4,10 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! The Data mode's texts (spec 118 T15) in the IDE's six languages, apart from the Design mode's ([`crate::texts`]).
+//! The Queries step's texts (spec 118 T15) in the IDE's six languages, apart from the Visuals step's ([`crate::texts`]).
+//! A *query* is a prep flow (spec 124 Q1): the file stays a `.cflow`, and the code calls it a flow.
 
 pub struct FlowTexts {
-    pub mode: &'static str,
     pub flows: &'static str,
     pub new_flow: &'static str,
     /// The prompt for a new flow's name.
@@ -112,7 +112,7 @@ impl FlowTexts {
     /// Every text, for the test that none is left empty.
     pub fn all(&self) -> Vec<&'static str> {
         vec![
-            self.mode, self.flows, self.new_flow, self.new_flow_name, self.name_placeholder, self.no_flows, self.add_step, self.source, self.pick_source, self.join,
+            self.flows, self.new_flow, self.new_flow_name, self.name_placeholder, self.no_flows, self.add_step, self.source, self.pick_source, self.join,
             self.union, self.filter, self.calculate, self.aggregate, self.fields, self.output, self.hint_join, self.hint_union,
             self.hint_filter, self.hint_calculate, self.hint_aggregate, self.hint_fields, self.hint_output, self.enrich, self.hint_enrich, self.canvas_hint,
             self.empty_flow, self.no_step, self.columns, self.columns_n, self.curated, self.problems, self.no_problems,
@@ -124,12 +124,11 @@ impl FlowTexts {
 }
 
 static EN: FlowTexts = FlowTexts {
-    mode: "Data",
-    flows: "Flows",
-    new_flow: "New flow",
-    new_flow_name: "Name of the new flow (letters, digits and _, starting with a letter)",
+    flows: "Queries",
+    new_flow: "New query",
+    new_flow_name: "Name of the new query (letters, digits and _, starting with a letter)",
     name_placeholder: "name",
-    no_flows: "No flows yet. A flow prepares data for your insights: add data sources, join them, filter and calculate, and its result is a table every insight can read.",
+    no_flows: "No queries yet. A query prepares data for your insights: add data sources, join them, filter and calculate, and its result is a table every insight can read.",
     add_step: "Add a step",
     source: "Source",
     pick_source: "Add a data source…",
@@ -150,7 +149,7 @@ static EN: FlowTexts = FlowTexts {
     enrich: "Enrich",
     hint_enrich: "Adds columns from reference data, such as a country's region and currency.",
     canvas_hint: "Select a step, then add the next one from the palette. Drag a step to move it; drag from its right dot to another step to connect them. Delete removes what is selected.",
-    empty_flow: "This flow has no steps yet. Start with a data source from the palette.",
+    empty_flow: "This query has no steps yet. Start with a data source from the palette.",
     no_step: "Select a step to see its columns and its rows.",
     columns: "Columns",
     columns_n: "{} columns",
@@ -167,7 +166,7 @@ static EN: FlowTexts = FlowTexts {
     would_loop: "That connection would make a loop.",
     same_step: "A step cannot read itself.",
     after_selected: "New steps are added after the selected step.",
-    needs_insight: "The Design and Preview modes work on an insight: open one from Visual Insights in the IDE.",
+    needs_insight: "The Visuals and Preview steps work on an insight: open one from Visual Insights in the IDE.",
     rows_range: "Rows {0}–{1} of {2}",
     previous: "Previous",
     next: "Next",
@@ -176,12 +175,11 @@ static EN: FlowTexts = FlowTexts {
 };
 
 static ES: FlowTexts = FlowTexts {
-    mode: "Datos",
-    flows: "Flujos",
-    new_flow: "Nuevo flujo",
-    new_flow_name: "Nombre del nuevo flujo (letras, dígitos y _, empezando por una letra)",
+    flows: "Consultas",
+    new_flow: "Nueva consulta",
+    new_flow_name: "Nombre de la nueva consulta (letras, dígitos y _, empezando por una letra)",
     name_placeholder: "nombre",
-    no_flows: "Aún no hay flujos. Un flujo prepara los datos de sus insights: añada orígenes de datos, únalos, filtre y calcule; su resultado es una tabla que cualquier insight puede leer.",
+    no_flows: "Aún no hay consultas. Una consulta prepara los datos de sus insights: añada orígenes de datos, únalos, filtre y calcule; su resultado es una tabla que cualquier insight puede leer.",
     add_step: "Añadir un paso",
     source: "Origen",
     pick_source: "Añadir un origen de datos…",
@@ -202,7 +200,7 @@ static ES: FlowTexts = FlowTexts {
     enrich: "Enriquecer",
     hint_enrich: "Añade columnas de datos de referencia, como la región y la moneda de un país.",
     canvas_hint: "Seleccione un paso y añada el siguiente desde la paleta. Arrastre un paso para moverlo; arrastre desde su punto derecho hasta otro paso para conectarlos. Suprimir elimina lo seleccionado.",
-    empty_flow: "Este flujo aún no tiene pasos. Empiece con un origen de datos de la paleta.",
+    empty_flow: "Esta consulta aún no tiene pasos. Empiece con un origen de datos de la paleta.",
     no_step: "Seleccione un paso para ver sus columnas y sus filas.",
     columns: "Columnas",
     columns_n: "{} columnas",
@@ -219,7 +217,7 @@ static ES: FlowTexts = FlowTexts {
     would_loop: "Esa conexión formaría un ciclo.",
     same_step: "Un paso no puede leerse a sí mismo.",
     after_selected: "Los pasos nuevos se añaden después del paso seleccionado.",
-    needs_insight: "Los modos Diseño y Vista previa trabajan sobre un insight: abra uno desde Visual Insights en el IDE.",
+    needs_insight: "Los pasos Visuales y Vista previa trabajan sobre un insight: abra uno desde Visual Insights en el IDE.",
     rows_range: "Filas {0}–{1} de {2}",
     previous: "Anterior",
     next: "Siguiente",
@@ -228,12 +226,11 @@ static ES: FlowTexts = FlowTexts {
 };
 
 static PT: FlowTexts = FlowTexts {
-    mode: "Dados",
-    flows: "Fluxos",
-    new_flow: "Novo fluxo",
-    new_flow_name: "Nome do novo fluxo (letras, dígitos e _, começando com uma letra)",
+    flows: "Consultas",
+    new_flow: "Nova consulta",
+    new_flow_name: "Nome da nova consulta (letras, dígitos e _, começando com uma letra)",
     name_placeholder: "nome",
-    no_flows: "Ainda não há fluxos. Um fluxo prepara os dados dos seus insights: adicione fontes de dados, junte-as, filtre e calcule; o resultado é uma tabela que qualquer insight pode ler.",
+    no_flows: "Ainda não há consultas. Uma consulta prepara os dados dos seus insights: adicione fontes de dados, junte-as, filtre e calcule; o resultado é uma tabela que qualquer insight pode ler.",
     add_step: "Adicionar uma etapa",
     source: "Fonte",
     pick_source: "Adicionar uma fonte de dados…",
@@ -254,7 +251,7 @@ static PT: FlowTexts = FlowTexts {
     enrich: "Enriquecer",
     hint_enrich: "Adiciona colunas de dados de referência, como a região e a moeda de um país.",
     canvas_hint: "Selecione uma etapa e adicione a próxima pela paleta. Arraste uma etapa para movê-la; arraste do ponto à direita até outra etapa para ligá-las. Delete remove o que estiver selecionado.",
-    empty_flow: "Este fluxo ainda não tem etapas. Comece com uma fonte de dados da paleta.",
+    empty_flow: "Esta consulta ainda não tem etapas. Comece com uma fonte de dados da paleta.",
     no_step: "Selecione uma etapa para ver suas colunas e suas linhas.",
     columns: "Colunas",
     columns_n: "{} colunas",
@@ -271,7 +268,7 @@ static PT: FlowTexts = FlowTexts {
     would_loop: "Essa ligação formaria um ciclo.",
     same_step: "Uma etapa não pode ler a si mesma.",
     after_selected: "As novas etapas entram depois da etapa selecionada.",
-    needs_insight: "Os modos Design e Visualizar trabalham sobre um insight: abra um em Visual Insights no IDE.",
+    needs_insight: "As etapas Visuais e Visualizar trabalham sobre um insight: abra um em Visual Insights no IDE.",
     rows_range: "Linhas {0}–{1} de {2}",
     previous: "Anterior",
     next: "Próxima",
@@ -280,12 +277,11 @@ static PT: FlowTexts = FlowTexts {
 };
 
 static JA: FlowTexts = FlowTexts {
-    mode: "データ",
-    flows: "フロー",
-    new_flow: "新しいフロー",
-    new_flow_name: "新しいフローの名前（英字・数字・_、先頭は英字）",
+    flows: "クエリ",
+    new_flow: "新しいクエリ",
+    new_flow_name: "新しいクエリの名前（英字・数字・_、先頭は英字）",
     name_placeholder: "名前",
-    no_flows: "フローはまだありません。フローはインサイトのデータを準備します。データソースを追加し、結合し、絞り込み、計算すると、その結果はどのインサイトからも読めるテーブルになります。",
+    no_flows: "クエリはまだありません。クエリはインサイトのデータを準備します。データソースを追加し、結合し、絞り込み、計算すると、その結果はどのインサイトからも読めるテーブルになります。",
     add_step: "ステップを追加",
     source: "ソース",
     pick_source: "データソースを追加…",
@@ -306,7 +302,7 @@ static JA: FlowTexts = FlowTexts {
     enrich: "エンリッチ",
     hint_enrich: "国の地域や通貨など、参照データから列を追加します。",
     canvas_hint: "ステップを選択し、パレットから次のステップを追加します。ステップはドラッグで移動できます。右の点から別のステップへドラッグすると接続します。Delete で選択中のものを削除します。",
-    empty_flow: "このフローにはまだステップがありません。パレットのデータソースから始めてください。",
+    empty_flow: "このクエリにはまだステップがありません。パレットのデータソースから始めてください。",
     no_step: "ステップを選択すると、その列と行が表示されます。",
     columns: "列",
     columns_n: "{} 列",
@@ -323,7 +319,7 @@ static JA: FlowTexts = FlowTexts {
     would_loop: "その接続はループになります。",
     same_step: "ステップは自分自身を読めません。",
     after_selected: "新しいステップは選択中のステップの後に追加されます。",
-    needs_insight: "デザインとプレビューはインサイトに対して動作します。IDE の Visual Insights から開いてください。",
+    needs_insight: "ビジュアルとプレビューはインサイトに対して動作します。IDE の Visual Insights から開いてください。",
     rows_range: "{2} 行中 {0}–{1} 行",
     previous: "前へ",
     next: "次へ",
@@ -332,12 +328,11 @@ static JA: FlowTexts = FlowTexts {
 };
 
 static ZH: FlowTexts = FlowTexts {
-    mode: "数据",
-    flows: "数据流",
-    new_flow: "新建数据流",
-    new_flow_name: "新数据流的名称（字母、数字和 _，以字母开头）",
+    flows: "查询",
+    new_flow: "新建查询",
+    new_flow_name: "新查询的名称（字母、数字和 _，以字母开头）",
     name_placeholder: "名称",
-    no_flows: "还没有数据流。数据流为洞察准备数据：添加数据源、连接它们、筛选并计算，其结果是任何洞察都能读取的表。",
+    no_flows: "还没有查询。查询为洞察准备数据：添加数据源、连接它们、筛选并计算，其结果是任何洞察都能读取的表。",
     add_step: "添加步骤",
     source: "数据源",
     pick_source: "添加数据源…",
@@ -358,7 +353,7 @@ static ZH: FlowTexts = FlowTexts {
     enrich: "扩充",
     hint_enrich: "从参考数据添加列，例如国家的地区和货币。",
     canvas_hint: "选择一个步骤，然后从面板添加下一个步骤。拖动步骤可移动它；从右侧的圆点拖到另一个步骤即可连接。按 Delete 删除所选内容。",
-    empty_flow: "此数据流还没有步骤。请从面板中的数据源开始。",
+    empty_flow: "此查询还没有步骤。请从面板中的数据源开始。",
     no_step: "选择一个步骤以查看其列和行。",
     columns: "列",
     columns_n: "{} 列",
@@ -375,7 +370,7 @@ static ZH: FlowTexts = FlowTexts {
     would_loop: "该连接会形成循环。",
     same_step: "步骤不能读取自身。",
     after_selected: "新步骤添加在所选步骤之后。",
-    needs_insight: "设计和预览针对洞察：请在 IDE 的 Visual Insights 中打开一个。",
+    needs_insight: "可视化和预览针对洞察：请在 IDE 的 Visual Insights 中打开一个。",
     rows_range: "第 {0}–{1} 行，共 {2} 行",
     previous: "上一页",
     next: "下一页",
@@ -384,12 +379,11 @@ static ZH: FlowTexts = FlowTexts {
 };
 
 static FR: FlowTexts = FlowTexts {
-    mode: "Données",
-    flows: "Flux",
-    new_flow: "Nouveau flux",
-    new_flow_name: "Nom du nouveau flux (lettres, chiffres et _, en commençant par une lettre)",
+    flows: "Requêtes",
+    new_flow: "Nouvelle requête",
+    new_flow_name: "Nom de la nouvelle requête (lettres, chiffres et _, en commençant par une lettre)",
     name_placeholder: "nom",
-    no_flows: "Aucun flux pour l'instant. Un flux prépare les données de vos insights : ajoutez des sources de données, joignez-les, filtrez et calculez ; son résultat est une table que tout insight peut lire.",
+    no_flows: "Aucune requête pour l'instant. Une requête prépare les données de vos insights : ajoutez des sources de données, joignez-les, filtrez et calculez ; son résultat est une table que tout insight peut lire.",
     add_step: "Ajouter une étape",
     source: "Source",
     pick_source: "Ajouter une source de données…",
@@ -410,7 +404,7 @@ static FR: FlowTexts = FlowTexts {
     enrich: "Enrichir",
     hint_enrich: "Ajoute des colonnes issues de données de référence, comme la région et la devise d'un pays.",
     canvas_hint: "Sélectionnez une étape, puis ajoutez la suivante depuis la palette. Faites glisser une étape pour la déplacer ; faites glisser depuis son point de droite vers une autre étape pour les relier. Suppr retire ce qui est sélectionné.",
-    empty_flow: "Ce flux n'a pas encore d'étape. Commencez par une source de données de la palette.",
+    empty_flow: "Cette requête n'a pas encore d'étape. Commencez par une source de données de la palette.",
     no_step: "Sélectionnez une étape pour voir ses colonnes et ses lignes.",
     columns: "Colonnes",
     columns_n: "{} colonnes",
@@ -427,7 +421,7 @@ static FR: FlowTexts = FlowTexts {
     would_loop: "Cette liaison formerait une boucle.",
     same_step: "Une étape ne peut pas se lire elle-même.",
     after_selected: "Les nouvelles étapes s'ajoutent après l'étape sélectionnée.",
-    needs_insight: "Les modes Conception et Aperçu portent sur un insight : ouvrez-en un depuis Visual Insights dans l'IDE.",
+    needs_insight: "Les étapes Visuels et Aperçu portent sur un insight : ouvrez-en un depuis Visual Insights dans l'IDE.",
     rows_range: "Lignes {0} à {1} sur {2}",
     previous: "Précédent",
     next: "Suivant",
@@ -604,8 +598,8 @@ static STEP_EN: StepTexts = StepTexts {
     refresh_materialized: "Materialized",
     refresh_every: "Every (minutes)",
     refresh_every_hint: "Empty: on command only",
-    refresh_hint_live: "Computed from the sources on every query.",
-    refresh_hint_materialized: "The Backend refreshes it into an extract in its data folder, on this schedule and on the command insight refresh; queries read the extract, under the same policies.",
+    refresh_hint_live: "Computed from the sources each time a visual reads it.",
+    refresh_hint_materialized: "The Backend refreshes it into an extract in its data folder, on this schedule and on the command insight refresh; visuals read the extract, under the same policies.",
     union_hint: "The rows of every input, one after the other, their columns matched by name. Connect more steps to add them.",
     reads: "Reads",
     provider: "Provider",
@@ -685,8 +679,8 @@ static STEP_ES: StepTexts = StepTexts {
     refresh_materialized: "Materializado",
     refresh_every: "Cada (minutos)",
     refresh_every_hint: "Vacío: solo por comando",
-    refresh_hint_live: "Se calcula a partir de los orígenes en cada consulta.",
-    refresh_hint_materialized: "El Backend lo actualiza en un extracto de su carpeta de datos, con esta frecuencia y con el comando insight refresh; las consultas leen el extracto, con las mismas políticas.",
+    refresh_hint_live: "Se calcula a partir de los orígenes cada vez que un visual la lee.",
+    refresh_hint_materialized: "El Backend la actualiza en un extracto de su carpeta de datos, con esta frecuencia y con el comando insight refresh; los visuales leen el extracto, con las mismas políticas.",
     union_hint: "Las filas de cada entrada, una tras otra, con las columnas emparejadas por nombre. Conecte más pasos para añadirlos.",
     reads: "Lee",
     provider: "Proveedor",
@@ -766,8 +760,8 @@ static STEP_PT: StepTexts = StepTexts {
     refresh_materialized: "Materializado",
     refresh_every: "A cada (minutos)",
     refresh_every_hint: "Vazio: só por comando",
-    refresh_hint_live: "Calculado a partir das origens a cada consulta.",
-    refresh_hint_materialized: "O Backend o atualiza num extrato da sua pasta de dados, nessa frequência e com o comando insight refresh; as consultas leem o extrato, com as mesmas políticas.",
+    refresh_hint_live: "Calculada a partir das fontes cada vez que um visual a lê.",
+    refresh_hint_materialized: "O Backend a atualiza num extrato da sua pasta de dados, nessa frequência e com o comando insight refresh; os visuais leem o extrato, com as mesmas políticas.",
     union_hint: "As linhas de cada entrada, uma depois da outra, com as colunas casadas pelo nome. Ligue mais etapas para incluí-las.",
     reads: "Lê",
     provider: "Provedor",
@@ -847,8 +841,8 @@ static STEP_JA: StepTexts = StepTexts {
     refresh_materialized: "マテリアライズ",
     refresh_every: "間隔（分）",
     refresh_every_hint: "空欄：コマンドでのみ",
-    refresh_hint_live: "クエリのたびにソースから計算します。",
-    refresh_hint_materialized: "Backend がこの間隔とコマンド insight refresh で、データフォルダーの抽出に更新します。クエリは同じポリシーのもとで抽出を読みます。",
+    refresh_hint_live: "ビジュアルが読むたびにソースから計算します。",
+    refresh_hint_materialized: "Backend がこの間隔とコマンド insight refresh で、データフォルダーの抽出に更新します。ビジュアルは同じポリシーのもとで抽出を読みます。",
     union_hint: "各入力の行を順に積み重ね、列は名前で対応させます。追加するにはステップをさらに接続してください。",
     reads: "読み込み元",
     provider: "プロバイダー",
@@ -928,8 +922,8 @@ static STEP_ZH: StepTexts = StepTexts {
     refresh_materialized: "物化",
     refresh_every: "间隔（分钟）",
     refresh_every_hint: "留空：仅按命令",
-    refresh_hint_live: "每次查询时从数据源计算。",
-    refresh_hint_materialized: "Backend 按此间隔和 insight refresh 命令将其刷新为数据文件夹中的提取文件；查询在相同策略下读取该提取文件。",
+    refresh_hint_live: "每次视觉对象读取时从数据源计算。",
+    refresh_hint_materialized: "Backend 按此间隔和 insight refresh 命令将其刷新为数据文件夹中的提取文件；视觉对象在相同策略下读取该提取文件。",
     union_hint: "依次堆叠每个输入的行，列按名称匹配。连接更多步骤即可加入。",
     reads: "读取",
     provider: "提供方",
@@ -1009,8 +1003,8 @@ static STEP_FR: StepTexts = StepTexts {
     refresh_materialized: "Matérialisé",
     refresh_every: "Toutes les (minutes)",
     refresh_every_hint: "Vide : sur commande seulement",
-    refresh_hint_live: "Calculé à partir des sources à chaque requête.",
-    refresh_hint_materialized: "Le Backend l’actualise dans un extrait de son dossier de données, à cette fréquence et sur la commande insight refresh ; les requêtes lisent l’extrait, sous les mêmes politiques.",
+    refresh_hint_live: "Calculée à partir des sources chaque fois qu'un visuel la lit.",
+    refresh_hint_materialized: "Le Backend l’actualise dans un extrait de son dossier de données, à cette fréquence et sur la commande insight refresh ; les visuels lisent l’extrait, sous les mêmes politiques.",
     union_hint: "Les lignes de chaque entrée, l'une après l'autre, les colonnes appariées par nom. Reliez d'autres étapes pour les ajouter.",
     reads: "Lit",
     provider: "Fournisseur",
@@ -1035,7 +1029,7 @@ mod tests {
             assert!(t.columns_n.contains("{}") && t.step_removed.contains("{}"), "{code}");
             assert!(t.preview_note.contains("{0}") && t.preview_note.contains("{1}"), "{code}");
         }
-        assert_eq!(FlowTexts::of("xx").mode, "Data");
+        assert_eq!(FlowTexts::of("xx").flows, "Queries");
         for code in crate::texts::CODES {
             let t = StepTexts::of(code);
             assert!(t.all().iter().all(|s| !s.trim().is_empty()), "{code}");

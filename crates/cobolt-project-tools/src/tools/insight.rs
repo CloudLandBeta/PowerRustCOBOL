@@ -134,13 +134,13 @@ pub fn tools() -> Vec<Tool> {
         ),
         tool(
             "insight_use_query",
-            "Use one of the project's queries (a prep flow, insights/flows/<name>.cflow) in an insight, or stop using it \
-             (spec 124). Used: the insight gains a query that reads the flow, which its visuals can then read (its id is \
-             q-<flow>). Not used: the insight's queries of that flow are taken out, refused while a visual reads one. \
+            "Use one of the project's queries (insights/flows/<name>.cflow) in an insight, or stop using it \
+             (spec 124). Used: its visuals can then read the query (its id in the insight is \
+             q-<name>). Not used: it is taken out of the insight, refused while a visual reads one. \
              Changes the project.",
             json!({
                 "name": s(INSIGHT),
-                "query": s("The project's query (prep flow) by its name, as model_to_flow or the Studio named it (sales_monthly)."),
+                "query": s("The project's query by its name, as model_to_flow or the Studio named it (sales_monthly)."),
                 "used": { "type": "boolean", "description": "true to use it (the default), false to stop using it." },
             }),
             &["name", "query"],
@@ -281,7 +281,7 @@ pub fn tools() -> Vec<Tool> {
         ),
         tool(
             "reference_add",
-            "Add a reference table an Enrich step of a prep flow looks rows up in (postal codes to regions, tax \
+            "Add a reference table an Enrich step of a query looks rows up in (postal codes to regions, tax \
              jurisdictions, supplier ratings, IP ranges to countries): the CSV is copied to insights/reference/<name>.csv \
              and described in <name>.cref, with the CSV's SHA-256, and both are listed. It becomes the provider \
              ref.<name>, which runs in the Backend: no value leaves it. A CSV in which two rows share a key, or two IP \
@@ -329,14 +329,14 @@ pub fn tools() -> Vec<Tool> {
         ),
         tool(
             "model_to_flow",
-            "Convert to flow (spec 118): write a semantic model as a prep flow, one Source per table its fields read, \
+            "Convert to query (spec 118): write a semantic model as a query (a .cflow), one Source per table its fields read, \
              joined as the model joins them, and an Output with its dimensions, measures, row and column policies under \
              the same names. The model stays as it is. `notes` names each join that may repeat rows (a table not joined on \
              all of its keys): a sum over the rows before it may count them again, so check those numbers. Changes the \
              project.",
             json!({
                 "name": s("The model, by name (sales) or path (insights/models/sales.csem)."),
-                "flow": s("The new flow's name: lower case, a letter first, not a data source's table (sales_flow)."),
+                "flow": s("The new query's name: lower case, a letter first, not a data source's table (sales_flow)."),
                 "label": s("Optional: what the IDE and the Studio call it."),
             }),
             &["name", "flow"],
@@ -588,8 +588,7 @@ fn create<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value) -> Res
         None => None,
     };
     let page = opt_str(args, "page").unwrap_or_else(|| "Overview".to_string());
-    let id = draft::create_on(host, root, &name, &page, model.as_deref()).map_err(err)?;
-    let backend = crate::host::gain_backend_for_insight(host, root, FileList::Insights)?;
+    let draft::Created { id, backend } = draft::create_on(host, root, &name, &page, model.as_deref()).map_err(err)?;
     let mut v = draft::open(root, &id, Target::Draft).map_err(err)?.to_json();
     v["file"] = json!(format!("insights/{id}/{}", insight::DRAFT));
     if !backend.is_empty() {

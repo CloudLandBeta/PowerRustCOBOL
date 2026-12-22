@@ -316,7 +316,7 @@ pub fn usage(program: &str, folder_required: bool) -> String {
     // Why, in the audit line.
     let r = " [--reason TEXT]";
     format!(
-        "usage: {program} insight list{f}\n       {program} insight versions <id>{f}\n       {program} insight activate <id> --version N{r}{f}\n       {program} insight archive <id>{r}{f}\n       {program} insight reactivate <id> --version N{r}{f}\n       {program} insight prune <id> --keep N{r}{f}\n       {program} insight refresh <flow>|--all{r}{f}\n"
+        "usage: {program} insight list{f}\n       {program} insight versions <id>{f}\n       {program} insight activate <id> --version N{r}{f}\n       {program} insight archive <id>{r}{f}\n       {program} insight reactivate <id> --version N{r}{f}\n       {program} insight prune <id> --keep N{r}{f}\n       {program} insight refresh <query>|--all{r}{f}\n"
     )
 }
 

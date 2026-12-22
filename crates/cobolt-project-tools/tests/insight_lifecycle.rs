@@ -401,7 +401,7 @@ fn insight_a_version_freezes_the_projects_flows() {
 
     let checked = insight::validate(&host, &root, ID).unwrap();
     assert!(checked.errors.iter().any(|e| e.starts_with("insights/flows/sales_prepared.cflow: ")), "{:?}", checked.errors);
-    assert!(insight::publish(&mut host, &root, ID, &ana("2026-12-19T10:00:00Z"), &PublishOptions::default()).is_err(), "a flow with a problem is not published");
+    assert!(insight::publish(&mut host, &root, ID, &ana("2026-12-19T10:00:00Z"), &PublishOptions::default()).is_err(), "a query with a problem is not published");
 
     std::fs::write(dir.join(rel), &flow).unwrap();
     let checked = insight::validate(&host, &root, ID).unwrap();

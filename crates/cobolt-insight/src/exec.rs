@@ -328,7 +328,7 @@ impl Run {
     pub fn refresh(curated: &Curated, sources: &[crate::model::DataSource], root: &std::path::Path, now: &str, today: EvalContext) -> Result<Run, Refused> {
         let mut requests = Vec::new();
         for (step, source, fields) in curated.reads() {
-            let ds = sources.iter().find(|d| d.name == source).ok_or_else(|| Refused { message: format!("The flow {} reads {source}, which is not a data source of this project.", curated.table.name) })?;
+            let ds = sources.iter().find(|d| d.name == source).ok_or_else(|| Refused { message: format!("The query {} reads {source}, which is not a data source of this project.", curated.table.name) })?;
             requests.push(SourceRequest { source: source.to_string(), table: ds.table.name.clone(), alias: format!("{}.{step}", curated.table.name), fields, filters: Vec::new(), limit: None });
         }
         check_requests(&requests)?;
@@ -419,7 +419,7 @@ impl Run {
         let c = &job.curated;
         let providers = c.providers.refs();
         let cx = FlowContext { sources: &[], providers: &providers };
-        let rows = flow::run(&c.flow, &c.analysis, &cx, None, &mut read, &job.today).map_err(|e| format!("The flow {}: {e}", c.table.name))?;
+        let rows = flow::run(&c.flow, &c.analysis, &cx, None, &mut read, &job.today).map_err(|e| format!("The query {}: {e}", c.table.name))?;
         let meta = crate::extract::write(&job.root, c, &rows, &job.now)?;
         let column = |name: &str, numeric| OutColumn { name: name.into(), numeric };
         let table = Table { columns: vec![column("flow", false), column("rows", true), column("refreshed", false)], rows: vec![vec![Some(meta.flow), Some(meta.rows.to_string()), Some(meta.refreshed)]] };
@@ -477,7 +477,7 @@ pub fn plan(sent: &Sent, catalog: &Catalog) -> Result<Plan, Refused> {
         let source = match (catalog.source_of(table), catalog.curated_of(table)) {
             (Some(ds), _) => ds.name.clone(),
             (None, Some(c)) => c.table.name.clone(),
-            (None, None) => return refused(format!("No data source or flow has the table {table}.")),
+            (None, None) => return refused(format!("No data source or query has the table {table}.")),
         };
         let name = catalog.table(table).expect("found above").name.clone();
         requests.push(SourceRequest { source, table: name, alias: alias.clone(), fields: Vec::new(), filters: Vec::new(), limit: None });
@@ -586,7 +586,7 @@ pub fn plan(sent: &Sent, catalog: &Catalog) -> Result<Plan, Refused> {
             Some(c) => {
                 let mut reads = Vec::new();
                 for (step, source, fields) in c.reads() {
-                    let ds = catalog.sources().find(|d| d.name == source).ok_or_else(|| Refused { message: format!("The flow {} reads {source}, which is not a data source of this project.", c.table.name) })?;
+                    let ds = catalog.sources().find(|d| d.name == source).ok_or_else(|| Refused { message: format!("The query {} reads {source}, which is not a data source of this project.", c.table.name) })?;
                     let mut filters: Vec<Filter> = Vec::new();
                     for f in &ask.filters {
                         for (_, column) in c.origins(&f.field).into_iter().filter(|(s, _)| s == step) {
@@ -610,7 +610,7 @@ pub fn plan(sent: &Sent, catalog: &Catalog) -> Result<Plan, Refused> {
 fn check_requests(requests: &[SourceRequest]) -> Result<(), Refused> {
     for r in requests {
         if r.fields.len() > MAX_FIELDS {
-            let hint = if r.alias.contains('.') { " List the columns the flow needs in its Source step." } else { "" };
+            let hint = if r.alias.contains('.') { " List the columns the query needs in its Source step." } else { "" };
             return refused(format!("The statement needs {} columns of {}; a data program is asked for at most {MAX_FIELDS}.{hint}", r.fields.len(), r.table));
         }
         if r.filters.len() > MAX_FILTERS {
@@ -875,11 +875,11 @@ impl Plan {
                     };
                     let providers = curated.providers.refs();
                     let cx = FlowContext { sources: &[], providers: &providers };
-                    let t = flow::run(&curated.flow, &curated.analysis, &cx, None, &mut read, &self.today).map_err(|e| format!("The flow {}: {e}", curated.table.name))?;
+                    let t = flow::run(&curated.flow, &curated.analysis, &cx, None, &mut read, &self.today).map_err(|e| format!("The query {}: {e}", curated.table.name))?;
                     let at: Vec<usize> = ask
                         .fields
                         .iter()
-                        .map(|f| t.columns.iter().position(|c| c.name.eq_ignore_ascii_case(f)).ok_or_else(|| format!("The flow {} has no field {f}.", curated.table.name)))
+                        .map(|f| t.columns.iter().position(|c| c.name.eq_ignore_ascii_case(f)).ok_or_else(|| format!("The query {} has no field {f}.", curated.table.name)))
                         .collect::<Result<_, _>>()?;
                     Cow::Owned(t.rows.iter().map(|row| at.iter().map(|&i| row[i].clone()).collect()).collect())
                 }

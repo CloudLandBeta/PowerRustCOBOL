@@ -484,14 +484,15 @@ pub fn markup(s: &Session) -> String {
 /// title bar's start.
 fn data_only(s: &Session, t: &'static Texts, mut out: String) -> String {
     let ft = flow_texts::FlowTexts::of(t.code);
+    let st = steps::StepTexts::of(t.code);
     let name = s.flow.as_deref().unwrap_or_default();
     let label = s.flows.iter().find(|f| f.name == name).map(|f| f.label.as_str()).filter(|l| !l.trim().is_empty()).unwrap_or(name);
     out.push_str(&format!("<span class=\"name\">{}</span>", esc(label)));
     out.push_str(&format!(
-        "<div class=\"seg modes\" role=\"group\" aria-label=\"{0}\"><button type=\"button\" data-mode=\"design\" aria-pressed=\"false\" disabled title=\"{3}\">{0}</button><button type=\"button\" data-mode=\"preview\" aria-pressed=\"false\" disabled title=\"{3}\">{1}</button><button type=\"button\" class=\"on\" data-mode=\"data\" aria-pressed=\"true\">{2}</button></div>",
-        esc(t.design),
+        "<div class=\"seg modes\" role=\"group\" aria-label=\"{0}\"><button type=\"button\" class=\"on\" data-mode=\"data\" aria-pressed=\"true\">{0}</button><button type=\"button\" data-mode=\"design\" aria-pressed=\"false\" disabled title=\"{3}\">{1}</button><button type=\"button\" data-mode=\"preview\" aria-pressed=\"false\" disabled title=\"{3}\">{2}</button></div>",
+        esc(st.queries),
+        esc(st.visuals),
         esc(t.preview),
-        esc(ft.mode),
         esc(ft.needs_insight)
     ));
     out.push_str("<span class=\"sp\"></span><span class=\"status\" role=\"status\"></span>");
@@ -664,14 +665,14 @@ mod tests {
         )
     }
 
-    /// Spec 118 R11: opened on a flow with no insight, the Studio is its Data mode, Design and Preview disabled with
-    /// the reason; the list without either names the project's flows beside its insights, each opening its Data mode.
+    /// Spec 118 R11: opened on a query with no insight, the Studio is its Queries step, Visuals and Preview disabled with
+    /// the reason; the list without either names the project's queries beside its insights, each opening that step.
     #[test]
     fn a_flow_opens_the_data_mode_alone_and_the_list_names_the_flows() {
         let alone = shell(r#"{"project":"P","lang":"en","insight":null,"flow":"clean_sales","flows":[{"name":"clean_sales","label":"Clean <sales>"}],"insights":[]}"#).unwrap();
         assert!(alone.contains("<span class=\"name\">Clean &lt;sales&gt;</span>"), "{alone}");
-        assert!(alone.contains("data-mode=\"design\" aria-pressed=\"false\" disabled title=\"The Design and Preview modes work on an insight"), "{alone}");
-        assert!(alone.contains("class=\"on\" data-mode=\"data\" aria-pressed=\"true\""), "{alone}");
+        assert!(alone.contains("data-mode=\"design\" aria-pressed=\"false\" disabled title=\"The Visuals and Preview steps work on an insight"), "{alone}");
+        assert!(alone.contains("class=\"on\" data-mode=\"data\" aria-pressed=\"true\">Queries<"), "{alone}");
         assert!(alone.contains("<div class=\"fhost data-only\"></div>") && alone.contains("class=\"status\""), "{alone}");
         assert!(!alone.contains("class=\"main\"") && !alone.contains("picker"), "no insight's rails, and not the list");
         for l in ["es", "pt", "ja", "zh", "fr"] {
@@ -679,7 +680,7 @@ mod tests {
             assert!(t.contains(&esc(flow_texts::FlowTexts::of(l).needs_insight)) && t.contains("<span class=\"name\">f</span>"), "{l}: the name stands for an empty label");
         }
         let list = shell(r#"{"project":"P","lang":"en","insight":null,"flows":[{"name":"clean_sales","label":"Clean sales"}],"insights":[{"id":"a","name":"A","state":"created"}]}"#).unwrap();
-        assert!(list.contains("<h2>Flows</h2><ul><li><a href=\"#flow=clean_sales\">Clean sales</a> <code>clean_sales</code></li></ul>"), "{list}");
+        assert!(list.contains("<h2>Queries</h2><ul><li><a href=\"#flow=clean_sales\">Clean sales</a> <code>clean_sales</code></li></ul>"), "{list}");
         let none = shell(r#"{"project":"P","lang":"en","insights":[]}"#).unwrap();
         assert!(!none.contains("<h2>"), "no flows, no heading");
     }

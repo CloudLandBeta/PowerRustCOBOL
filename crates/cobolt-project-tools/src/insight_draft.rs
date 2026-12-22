@@ -397,25 +397,24 @@ fn model_of(root: &ProjectRoot, insight: &Insight) -> Result<Option<cobolt_insig
     }
 }
 
-/// The developer's claims for the draft of `id` (spec 117 §4.3: in the IDE, an Owner): each row policy's claim set to its
-/// value for every row, where the model gives one, as the Studio's canvas runs the insight. A
-/// policy with none still applies; a model that cannot be read gives none, and the service then says why.
+/// The developer's claims for the draft of `id` (spec 117 §4.3: in the IDE, an Owner): each row policy's claim, the
+/// model's and those of the queries the insight uses, set to its value for every row, where the policy gives one, as the
+/// Studio's canvas runs the insight. A policy with none still applies; a model or a query that cannot be read gives
+/// none, and the service then says why.
 pub fn developer_claims(root: &ProjectRoot, id: &str) -> Result<std::collections::BTreeMap<String, String>, InsightError> {
     let path = draft_path(root, id)?;
     let insight = Insight::from_json(&read_text(root, &path)?).map_err(|e| InsightError::Invalid(vec![format!("{}: {e}", rel(root, &path))]))?;
-    let mut claims: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
-    for p in model_of(root, &insight).ok().flatten().map(|m| m.row_policies).unwrap_or_default() {
-        if let Some(all) = p.all_rows {
-            let values = claims.entry(p.claim).or_default();
-            if !values.split(',').any(|v| v == all) {
-                if !values.is_empty() {
-                    values.push(',');
-                }
-                values.push_str(&all);
-            }
-        }
-    }
-    Ok(claims)
+    let view = cobolt_compiler::project_manifest_view(root.manifest()).map_err(failed)?;
+    let used: Vec<cobolt_insight::flow::Flow> = view
+        .flows
+        .iter()
+        .filter_map(|r| std::fs::read_to_string(root.resolve(r).ok()?).ok())
+        .filter_map(|t| cobolt_insight::flow::Flow::from_json(&t).ok())
+        .filter(|f| insight.queries.iter().any(|q| q.source.eq_ignore_ascii_case(&f.name)))
+        .collect();
+    let model = model_of(root, &insight).ok().flatten();
+    let identity = crate::insight_statements::developer(model.as_ref(), used.iter());
+    Ok(identity.claims.into_iter().map(|(claim, values)| (claim, values.join(","))).collect())
 }
 
 pub fn catalog(root: &ProjectRoot, id: &str) -> Result<Value, InsightError> {
@@ -481,12 +480,19 @@ pub fn free_id(root: &ProjectRoot, base: &str) -> String {
 /// one empty page. Created with no record yet, as a duplicate is; it joins the project's insights through
 /// the host. Answers its id.
 pub fn create<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, name: &str, page_name: &str) -> Result<String, InsightError> {
-    create_on(host, root, name, page_name, None)
+    Ok(create_on(host, root, name, page_name, None)?.id)
+}
+
+/// A new insight, and the Backend files a Desktop project gained with its first one (spec 117 D3), as project paths.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Created {
+    pub id: String,
+    pub backend: Vec<String>,
 }
 
 /// [`create`] on the model `model` (a project path the project lists), or on none when `None` (the agents'
 /// `insight_create`, T37). An insight on no model reads queries only (spec 124 R17): a new insight needs no model.
-pub fn create_on<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, name: &str, page_name: &str, model: Option<&str>) -> Result<String, InsightError> {
+pub fn create_on<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, name: &str, page_name: &str, model: Option<&str>) -> Result<Created, InsightError> {
     let name = name.trim();
     if name.is_empty() {
         return Err(failed("An insight needs a name."));
@@ -516,7 +522,9 @@ pub fn create_on<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, name
         let _ = std::fs::remove_dir_all(&dir);
         return Err(failed(e));
     }
-    Ok(id)
+    let backend = crate::host::gain_backend_for_insight(host, root, FileList::Insights)
+        .map_err(|e| failed(format!("The insight {id} was made, but the project's Backend, which it reads its data through, was not: {e}")))?;
+    Ok(Created { id, backend })
 }
 
 #[cfg(test)]

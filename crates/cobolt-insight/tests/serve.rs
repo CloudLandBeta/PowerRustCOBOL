@@ -474,7 +474,7 @@ fn serve_a_curated_dataset_from_the_draft_and_from_the_versions_frozen_flow() {
     for version in ["draft", "1"] {
         let a = answer(&p.0, &record(["003", ID, version, &page, &donut, SPRING]), &north_east, &[], "", 0, Drafts::Served);
         assert_eq!((a.status, a.statement.as_str()), (STATUS_RUN, want), "{version}: {}", a.message);
-        assert_eq!(a.message, "added: row-level security (s.region from claim regions)", "the flow's policy, not the model's join to customers");
+        assert_eq!(a.message, "added: row-level security (s.region from claim regions)", "the query's policy, not the model's join to customers");
     }
     let none = answer(&p.0, &record(["003", ID, "1", &page, &donut, SPRING]), &claims(&[]), &[], "", 0, Drafts::Served);
     assert_eq!(none.status, STATUS_NO_ROWS, "{}", none.message);
@@ -484,7 +484,7 @@ fn serve_a_curated_dataset_from_the_draft_and_from_the_versions_frozen_flow() {
     std::fs::write(p.0.join("insights/flows/sales_prepared.cflow"), broken).unwrap();
     let d = answer(&p.0, &record(["003", ID, "draft", &page, &donut, SPRING]), &north_east, &[], "", 0, Drafts::Served);
     assert_eq!((d.status, d.refused), (STATUS_REFUSED, Some(refusal::STATEMENT)), "{}", d.message);
-    assert!(d.message.starts_with("The flow sales_prepared does not check: "), "{}", d.message);
+    assert!(d.message.starts_with("The query sales_prepared does not check: "), "{}", d.message);
     std::fs::remove_file(p.0.join("insights/flows/sales_prepared.cflow")).unwrap();
     let v = answer(&p.0, &record(["003", ID, "1", &page, &donut, SPRING]), &north_east, &[], "", 0, Drafts::Served);
     assert_eq!((v.status, v.statement.as_str()), (STATUS_RUN, want), "the version answers from its frozen flow: {}", v.message);

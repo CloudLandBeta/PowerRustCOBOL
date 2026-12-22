@@ -45,7 +45,7 @@ fn key(name: &str) -> String {
 }
 
 fn bad_name(name: &str) -> InsightError {
-    InsightError::Invalid(vec![format!("“{name}” is not a flow's name: letters, digits and _, starting with a letter, as a table's name")])
+    InsightError::Invalid(vec![format!("“{name}” is not a query's name: letters, digits and _, starting with a letter, as a table's name")])
 }
 
 /// The project's data sources and enrichment providers (the product's and its reference tables), and the problems of
@@ -81,7 +81,7 @@ fn path_of(root: &ProjectRoot, name: &str) -> Result<PathBuf, InsightError> {
     if !is_logical_name(name) {
         return Err(bad_name(name));
     }
-    let (_, r) = listed(root)?.into_iter().find(|(n, _)| n == name).ok_or_else(|| failed(format!("The project has no flow {name}.")))?;
+    let (_, r) = listed(root)?.into_iter().find(|(n, _)| n == name).ok_or_else(|| failed(format!("The project has no query {name}.")))?;
     root.resolve(&r).map_err(failed)
 }
 
@@ -291,10 +291,10 @@ fn free_name(root: &ProjectRoot, name: &str) -> Result<(), InsightError> {
         return Err(bad_name(name));
     }
     if listed(root)?.iter().any(|(n, _)| n.eq_ignore_ascii_case(name)) {
-        return Err(failed(format!("The project has a flow {name} already.")));
+        return Err(failed(format!("The project has a query {name} already.")));
     }
     if let Some(ds) = sources(root)?.0.iter().find(|d| d.table.name.eq_ignore_ascii_case(name)) {
-        return Err(failed(format!("{name} is {}'s table; a flow needs a name of its own.", ds.name)));
+        return Err(failed(format!("{name} is {}'s table; a query needs a name of its own.", ds.name)));
     }
     Ok(())
 }
@@ -333,7 +333,7 @@ pub fn apply_patch<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, na
     let patched = crate::json_patch::apply(&doc, patch).map_err(|e| InsightError::Invalid(vec![e]))?;
     let flow = Flow::from_json(&patched.to_string()).map_err(|e| InsightError::Invalid(vec![e.to_string()]))?;
     if flow.name != name {
-        return Err(InsightError::Invalid(vec![format!("name: a flow's name is its file's, “{name}”; it cannot be changed here")]));
+        return Err(InsightError::Invalid(vec![format!("name: a query's name is its file's, “{name}”; it cannot be changed here")]));
     }
     let after = flow.to_json();
     if after == before {
@@ -403,7 +403,7 @@ pub fn preview_page<H: ProjectHost + ?Sized>(host: &H, root: &ProjectRoot, name:
     let path = path_of(root, name)?;
     let (text, flow) = read(root, &path)?;
     if flow.node(node).is_none() {
-        return Err(failed(format!("The flow {name} has no step {node}.")));
+        return Err(failed(format!("The query {name} has no step {node}.")));
     }
     let key = format!("{}\u{0}{name}\u{0}{node}\u{0}{}", root.dir().display(), cobolt_insight::version::sha256_hex(text.as_bytes()));
     let fresh = page.offset == 0 && page.sort.is_none();

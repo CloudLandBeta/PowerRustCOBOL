@@ -929,7 +929,7 @@ fn refresh_asked(record: &[u8]) -> Option<Result<(String, String, String), Refus
         let sent: serde_json::Value = serde_json::from_slice(body).map_err(|_| Refused { message: "A refresh request sends {\"flow\": …}.".into() })?;
         let flow = sent.get("flow").and_then(serde_json::Value::as_str).unwrap_or_default().to_string();
         if !crate::model::is_logical_name(&flow) {
-            return refused("A refresh request names the flow by its name: lower-case letters, digits and _.");
+            return refused("A refresh request names the query by its name: lower-case letters, digits and _.");
         }
         Ok((text(1), text(2), flow))
     })())
@@ -954,11 +954,11 @@ fn refresh_run(root: &std::path::Path, asked: Result<(String, String, String), R
     let (curated, broken) = crate::flow::Curated::all(served.flows, &served.sources, &served.providers);
     if let Some((_, problems)) = broken.iter().find(|(n, _)| *n == flow) {
         let why = problems.first().map(|p| p.to_string()).unwrap_or_default();
-        return Err((refusal::DAMAGED, Refused { message: format!("The flow {flow} does not check: {why}") }));
+        return Err((refusal::DAMAGED, Refused { message: format!("The query {flow} does not check: {why}") }));
     }
-    let c = curated.iter().find(|c| c.table.name == flow).ok_or_else(|| (refusal::REFRESH, Refused { message: format!("Version {version} of {id} has no flow {flow}.") }))?;
+    let c = curated.iter().find(|c| c.table.name == flow).ok_or_else(|| (refusal::REFRESH, Refused { message: format!("Version {version} of {id} has no query {flow}.") }))?;
     if !c.materialized() {
-        return Err((refusal::REFRESH, Refused { message: format!("The flow {flow} is live: it is computed on every query and has no extract to refresh.") }));
+        return Err((refusal::REFRESH, Refused { message: format!("The query {flow} is live: it is computed each time it is read and has no extract to refresh.") }));
     }
     crate::exec::Run::refresh(c, &served.sources, root, &crate::state::now_utc(), crate::formula::EvalContext::now()).map_err(at(refusal::STATEMENT))
 }
@@ -1015,7 +1015,7 @@ pub fn refresh_plan(root: &std::path::Path, drafts: Drafts, now: i64, due_only: 
         let materialized: Vec<String> = s.flows.iter().filter(|f| f.refresh.mode == crate::flow::RefreshMode::Materialized).map(|f| f.name.clone()).collect();
         let (curated, broken) = crate::flow::Curated::all(s.flows, &s.sources, &s.providers);
         for (name, p) in broken.iter().filter(|(n, _)| materialized.contains(n)) {
-            problems.push(format!("{id} ({version}): the flow {name} does not check: {}", p.first().map(|p| p.to_string()).unwrap_or_default()));
+            problems.push(format!("{id} ({version}): the query {name} does not check: {}", p.first().map(|p| p.to_string()).unwrap_or_default()));
         }
         for c in curated.iter().filter(|c| c.materialized()) {
             if !seen.insert(c.table.name.clone()) {
@@ -1192,7 +1192,7 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
                 why.push_str(&format!(" ({t})"));
             }
             let code = if is_draft { refusal::STATEMENT } else { refusal::DAMAGED };
-            return Err((code, Refused { message: format!("The flow {name} does not check: {why}") }));
+            return Err((code, Refused { message: format!("The query {name} does not check: {why}") }));
         }
     }
     // A materialized flow the query reads is answered from its extract, which this definition must have written.
@@ -1216,7 +1216,7 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
         if let Some(t) = std::iter::once(&sent.from).chain(sent.joins.iter().map(|j| &j.table)).find(|t| catalog.curated_of(&t.table).is_none()) {
             return Err((
                 refusal::STATEMENT,
-                Refused { message: format!("The query {} reads the table {} directly. Read it through a query (a prep flow), where its policies are.", query.name, t.table) },
+                Refused { message: format!("The query {} reads the table {} directly. Read it through a query, where its policies are.", query.name, t.table) },
             ));
         }
     }

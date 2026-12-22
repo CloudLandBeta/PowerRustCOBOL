@@ -206,7 +206,7 @@ impl CoboltApp {
                 self.insight_dialog = None;
                 self.project.refresh_insights();
                 if let Some(model) = from_model {
-                    self.output.push_status(crate::ui_text::idef("{} converted to the flow {}.", &[&model, &name]));
+                    self.output.push_status(crate::ui_text::idef("{} converted to the query {}.", &[&model, &name]));
                     for note in v["notes"].as_array().into_iter().flatten().filter_map(|n| n.as_str()) {
                         self.output.push_line(format!("⚠ {note}"));
                     }
@@ -815,6 +815,21 @@ mod tests {
         assert_eq!(new_id, "board-pack");
         assert!(project.files.insights.contains(&new_rel), "{:?}", project.files.insights);
         assert!(std::fs::read_to_string(&manifest).unwrap().contains(&new_rel));
+
+        // Its first insight gives a Desktop project its Backend, listed in the IDE's model too.
+        let plain = std::env::temp_dir().join(format!("prc-124-t8-ide-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&plain);
+        cobolt_project_tools::create::create_project(&plain, "Plain").unwrap();
+        let plain_root = ProjectRoot::open(&plain).unwrap();
+        let plain_manifest = plain_root.manifest().to_path_buf();
+        let mut desktop = crate::project_model::load_project(&plain_manifest).unwrap();
+        assert!(!desktop.needs_backend());
+        let mut h = host(&plain_root, &plain_manifest, &mut desktop, vec![]);
+        cobolt_project_tools::insight_draft::create(&mut h, &plain_root, "First", "Page 1").unwrap();
+        drop(h);
+        assert!(plain.join("backend/exports.toml").exists() && desktop.needs_backend());
+        assert!(!desktop.files.backend.is_empty(), "the Backend's COBOL is listed");
+        let _ = std::fs::remove_dir_all(&plain);
 
         // T34: New Model lists its model through the IDE's model too, over every source (the UI's one included).
         let mut h = host(&root, &manifest, &mut project, vec![]);

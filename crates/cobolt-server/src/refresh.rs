@@ -147,7 +147,7 @@ pub struct Opened {
 /// refresh is said on `out` and written to the folder's `insights-audit.log` with `actor`. Exit codes: 0 done, 1
 /// refused or failed, 2 a usage error.
 pub fn command(program: &str, default_root: Option<&std::path::Path>, args: &[String], actor: &str, open: &dyn Fn(&std::path::Path) -> Result<Opened, String>, out: &mut dyn std::io::Write, err: &mut dyn std::io::Write) -> i32 {
-    let usage = format!("usage: {program} insight refresh <flow>|--all [--reason TEXT] [--folder DIR]");
+    let usage = format!("usage: {program} insight refresh <query>|--all [--reason TEXT] [--folder DIR]");
     let (mut flow, mut all, mut folder, mut reason) = (None::<String>, false, None::<PathBuf>, String::new());
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -176,7 +176,7 @@ pub fn command(program: &str, default_root: Option<&std::path::Path>, args: &[St
         }
     }
     if all == flow.is_some() {
-        let _ = writeln!(err, "Name the flow to refresh, or --all.\n{usage}");
+        let _ = writeln!(err, "Name the query to refresh, or --all.\n{usage}");
         return 2;
     }
     let Some(root) = folder.or_else(|| default_root.map(std::path::Path::to_path_buf)) else {
@@ -197,8 +197,8 @@ pub fn command(program: &str, default_root: Option<&std::path::Path>, args: &[St
     };
     if chosen.is_empty() {
         let _ = match &flow {
-            Some(f) => writeln!(err, "{} serves no materialized flow {f}.", root.display()),
-            None => writeln!(err, "{} serves no materialized flow.", root.display()),
+            Some(f) => writeln!(err, "{} serves no materialized query {f}.", root.display()),
+            None => writeln!(err, "{} serves no materialized query.", root.display()),
         };
         for p in problems {
             let _ = writeln!(err, "  {p}");

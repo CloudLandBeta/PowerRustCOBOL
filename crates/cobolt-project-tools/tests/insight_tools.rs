@@ -560,8 +560,8 @@ fn the_examples_models_convert_to_flows_and_say_which_joins_may_repeat_rows() {
     assert_eq!(flow_rows, ledger_rows, "every ledger row has its customer, and a customer's month has one ticket row at most");
     assert!((ledger - flowed).abs() < 0.005, "revenue {ledger} became {flowed}");
 
-    refused(&mut t, "model_to_flow", json!({"name": "sales", "flow": "sales_flow"}), "has a flow sales_flow already");
-    refused(&mut t, "model_to_flow", json!({"name": "sales", "flow": "ledger"}), "a flow needs a name of its own");
+    refused(&mut t, "model_to_flow", json!({"name": "sales", "flow": "sales_flow"}), "has a query sales_flow already");
+    refused(&mut t, "model_to_flow", json!({"name": "sales", "flow": "ledger"}), "a query needs a name of its own");
     refused(&mut t, "model_to_flow", json!({"name": "sales", "flow": "Sales Flow"}), "");
 
     // Tickets joined on the customer alone: a customer has a ticket row for each month.

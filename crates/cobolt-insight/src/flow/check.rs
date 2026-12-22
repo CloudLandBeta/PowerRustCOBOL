@@ -633,12 +633,12 @@ impl Flow {
         if !is_logical_name(&self.name) {
             ck.at("name", format!("`{}` is not a dataset name: use lower-case letters, digits and _, starting with a letter (it is the file's name too).", self.name));
         } else if cx.sources.iter().any(|d| d.table.name == self.name) {
-            ck.at("name", format!("{} is already the table of a data source: give the flow another name.", self.name));
+            ck.at("name", format!("{} is already the table of a data source: give the query another name.", self.name));
         }
         if self.refresh.mode == RefreshMode::Materialized {
             // R14 (T19): refreshed on a schedule and on command into an extract that `DS-X-<FLOW>` reads.
             if self.name.len() > crate::extract::MAX_NAME {
-                ck.at("name", format!("A materialized flow's name is {} characters at most: its extract's data program is named after it.", crate::extract::MAX_NAME));
+                ck.at("name", format!("A materialized query's name is {} characters at most: its extract's data program is named after it.", crate::extract::MAX_NAME));
             }
             if let Some(m) = self.refresh.every_minutes {
                 if !(5..=10_080).contains(&m) {
@@ -646,10 +646,10 @@ impl Flow {
                 }
             }
         } else if self.refresh.every_minutes.is_some() {
-            ck.at("refresh.every_minutes", "A live flow is computed on every query and has no schedule: remove every_minutes.");
+            ck.at("refresh.every_minutes", "A live query is computed each time it is read and has no schedule: remove every_minutes.");
         }
         if self.nodes.is_empty() {
-            ck.at("nodes", "A flow starts with a source and ends with an Output.");
+            ck.at("nodes", "A query starts with a source and ends with an Output.");
         }
 
         // Ids, then each step's inputs.
@@ -671,9 +671,9 @@ impl Flow {
         let outputs: Vec<usize> = (0..self.nodes.len()).filter(|&i| usable[i] && matches!(self.nodes[i], Node::Output { .. })).collect();
         ck.node.clear();
         match outputs.len() {
-            0 if !self.nodes.is_empty() => ck.at("nodes", "A flow ends with one Output, which says the curated dataset's fields."),
+            0 if !self.nodes.is_empty() => ck.at("nodes", "A query ends with one Output, which says the curated dataset's fields."),
             0 | 1 => {}
-            _ => ck.at("nodes", "A flow has one Output; this one has more. Remove the others, or join their inputs first."),
+            _ => ck.at("nodes", "A query has one Output; this one has more. Remove the others, or join their inputs first."),
         }
         a.output = outputs.first().map(|&i| self.nodes[i].id().to_string());
         let mut edges: Vec<Vec<usize>> = vec![Vec::new(); self.nodes.len()];
@@ -700,7 +700,7 @@ impl Flow {
                 match index.get(inp.as_str()) {
                     None => ck.at(format!("inputs[{k}]"), format!("There is no step {inp}.")),
                     Some(&j) if j == i => ck.at(format!("inputs[{k}]"), "A step does not read itself."),
-                    Some(&j) if matches!(self.nodes[j], Node::Output { .. }) => ck.at(format!("inputs[{k}]"), "The Output is the end of the flow: no step reads it."),
+                    Some(&j) if matches!(self.nodes[j], Node::Output { .. }) => ck.at(format!("inputs[{k}]"), "The Output is the end of the query: no step reads it."),
                     Some(&j) => edges[i].push(j),
                 }
             }
@@ -723,7 +723,7 @@ impl Flow {
         }
         for i in (0..self.nodes.len()).filter(|&i| !done[i]) {
             ck.node = self.nodes[i].id().to_string();
-            ck.at("inputs", "This step is in a loop, or reads one: a flow runs from its sources to its Output, never back.");
+            ck.at("inputs", "This step is in a loop, or reads one: a query runs from its sources to its Output, never back.");
         }
 
         // Each step's columns, in that order.

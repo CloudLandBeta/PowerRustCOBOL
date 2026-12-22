@@ -369,9 +369,9 @@ pub fn project_files(project: &ProjectInsights) -> Result<Vec<(String, String)>,
     // Spec 118 T19: each materialized flow's extract, read by a CSV data program of its own, `DS-X-<FLOW>`.
     for ds in cobolt_insight::service::materialized_sources(&project.project_dir) {
         if sources.contains(&ds.name) {
-            return Err(format!("the data source {} has the name of the materialized flow {}'s extract: rename the data source", ds.name, ds.table.name));
+            return Err(format!("the data source {} has the name of the materialized query {}'s extract: rename the data source", ds.name, ds.table.name));
         }
-        let program = extract_data_program(&ds).map_err(|e| format!("the materialized flow {}: {e}", ds.table.name))?;
+        let program = extract_data_program(&ds).map_err(|e| format!("the materialized query {}: {e}", ds.table.name))?;
         programs.push((data_program_file(&ds.name), program));
         sources.push(ds.name);
     }
@@ -1224,7 +1224,7 @@ pub fn extract_data_program(ds: &cobolt_insight::model::DataSource) -> Result<St
         }
         text = text.replacen(from, to, 1);
     }
-    Ok(text.replacen(&format!("the data program of the CSV data source {}", ds.name), &format!("the data program of the extract of the materialized flow {}", ds.table.name), 1))
+    Ok(text.replacen(&format!("the data program of the CSV data source {}", ds.name), &format!("the data program of the extract of the materialized query {}", ds.table.name), 1))
 }
 
 pub fn csv_data_program(ds: &cobolt_insight::model::DataSource) -> Result<String, String> {

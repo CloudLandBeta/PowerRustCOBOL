@@ -71,7 +71,7 @@ pub fn run(
     let flow_error = |m: String| RunError { node: String::new(), message: m };
     let target = match target.or(analysis.output.as_deref()) {
         Some(t) => t,
-        None => return Err(flow_error("The flow has no Output.".into())),
+        None => return Err(flow_error("The query has no Output.".into())),
     };
     if flow.node(target).is_none() {
         return Err(flow_error(format!("There is no step {target}.")));
@@ -88,7 +88,7 @@ pub fn run(
     }
     let whole = Some(target) == analysis.output.as_deref();
     if let Some(p) = analysis.problems.iter().find(|p| (whole && p.node.is_empty()) || needed.contains(p.node.as_str())) {
-        return Err(RunError { node: p.node.clone(), message: format!("The flow has a problem to fix first. {p}") });
+        return Err(RunError { node: p.node.clone(), message: format!("The query has a problem to fix first. {p}") });
     }
     let mut frames: HashMap<&str, Frame> = HashMap::new();
     for &i in &analysis.order {

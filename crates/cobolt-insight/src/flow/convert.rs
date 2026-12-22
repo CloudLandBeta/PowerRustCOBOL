@@ -124,7 +124,7 @@ pub fn from_model(model: &SemanticModel, sources: &[DataSource], name: &str, lab
             let counted: Vec<&str> = model.measures.iter().filter(|m| before.contains(&lower(&m.table).as_str())).map(|m| m.name.as_str()).collect();
             let why = if keys.is_empty() { format!("{t} declares no key") } else { format!("{t}'s key is {}", keys.join(", ")) };
             let what = if counted.is_empty() { String::new() } else { format!(" A sum of {} may count those rows again.", counted.join(", ")) };
-            notes.push(format!("The join of {} and {t} on {} may repeat rows: {why}.{what} Check the numbers, or convert {t}'s fields to a flow of their own.", before.join(", "), on.iter().map(|(_, r)| r.as_str()).collect::<Vec<_>>().join(", ")));
+            notes.push(format!("The join of {} and {t} on {} may repeat rows: {why}.{what} Check the numbers, or convert {t}'s fields to a query of their own.", before.join(", "), on.iter().map(|(_, r)| r.as_str()).collect::<Vec<_>>().join(", ")));
         }
         let left_schema: Vec<SchemaColumn> = joined.iter().map(|c| c.column.clone()).collect();
         let mut next: Vec<Joined> = Vec::new();
@@ -182,7 +182,7 @@ pub fn from_model(model: &SemanticModel, sources: &[DataSource], name: &str, lab
         let shown = model.dimensions.iter().find(|d| d.table.eq_ignore_ascii_case(&p.table) && d.column.as_deref().unwrap_or(&d.name).eq_ignore_ascii_case(&p.column));
         let Some(d) = shown else {
             return Err(format!(
-                "The row policy on {}.{} reads a column no dimension shows, and a flow's Output applies a row policy to one of its dimensions. Add a dimension for {} to the model, then convert it.",
+                "The row policy on {}.{} reads a column no dimension shows, and a query's Output applies a row policy to one of its dimensions. Add a dimension for {} to the model, then convert it.",
                 p.table, p.column, p.column
             ));
         };

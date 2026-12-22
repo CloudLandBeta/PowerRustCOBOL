@@ -531,14 +531,14 @@ fn a_launch_on_a_flow_opens_its_data_mode() {
     let both = server.launch_url_at(Some("sales-2026"), Some("clean_sales")).unwrap();
     assert!(both.ends_with("?insight=sales-2026&flow=clean_sales"), "{both}");
     let bad = server.launch_url_at(None, Some("../x")).unwrap();
-    assert!(!bad.contains('?'), "not a flow's name: left out, {bad}");
+    assert!(!bad.contains('?'), "not a query's name: left out, {bad}");
 
     let s: serde_json::Value = serde_json::from_str(&get(p, "/api/session?flow=clean_sales", Some(&cookie)).body).unwrap();
     assert_eq!(s["flow"], "clean_sales");
     assert!(s["insight"].is_null());
     assert_eq!(s["flows"], serde_json::json!([{"name": "clean_sales", "label": "Clean sales"}]));
     let other: serde_json::Value = serde_json::from_str(&get(p, "/api/session?flow=nowhere", Some(&cookie)).body).unwrap();
-    assert!(other["flow"].is_null(), "a flow the project does not have is not opened: {other}");
+    assert!(other["flow"].is_null(), "a query the project does not have is not opened: {other}");
     server.stop();
     std::fs::remove_dir_all(&tmp).ok();
 }

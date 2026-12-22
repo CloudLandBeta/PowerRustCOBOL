@@ -175,11 +175,11 @@ pub fn tools() -> Vec<Tool> {
              `launch_url`, a one-time address good for 120 seconds, for a browser you drive yourself (to look at the \
              Studio, screenshot it or check a change); it is the developer's session, so open it nowhere else. The \
              Studio edits the draft; its cards read the development Backend, which the first card starts. With `flow`, \
-             the Studio opens in its Data mode on that prep flow, in the insight's Studio when `name` is given too, \
-             otherwise in the Data mode alone.",
+             the Studio opens in its Queries step on that query, in the insight's Studio when `name` is given too, \
+             otherwise in the Queries step alone.",
             json!({
                 "name": s("Optional: the insight's id or its name, as insight_describe takes it."),
-                "flow": s("Optional: a prep flow's name (insights/flows/<name>.cflow): the Data mode opens on it."),
+                "flow": s("Optional: a query's name (insights/flows/<name>.cflow): the Queries step opens on it."),
                 "browser": { "type": "boolean", "description": "Optional, true by default: open the Studio in the project's Preview browser. False: answer `launch_url` instead." },
             }),
             &[],

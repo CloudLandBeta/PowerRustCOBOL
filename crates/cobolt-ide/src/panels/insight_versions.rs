@@ -288,8 +288,8 @@ impl InsightDialog {
             Kind::Duplicate { .. } => tr.ins_cmd_duplicate,
             Kind::NewInsight { .. } => return tr.ins_cmd_new_insight.trim_end_matches('…').to_string(),
             Kind::NewModel { .. } => return tr.ins_cmd_new_model.trim_end_matches('…').to_string(),
-            Kind::NewFlow { from_model: None, .. } => return crate::ui_text::ide("New Flow…").trim_end_matches('…').to_string(),
-            Kind::NewFlow { from_model: Some(_), .. } => crate::ui_text::ide("Convert to Flow…"),
+            Kind::NewFlow { from_model: None, .. } => return crate::ui_text::ide("New Query…").trim_end_matches('…').to_string(),
+            Kind::NewFlow { from_model: Some(_), .. } => crate::ui_text::ide("Convert to Query…"),
         };
         format!("{} — {}", what.trim_end_matches('…'), self.name)
     }
@@ -528,9 +528,9 @@ impl InsightDialog {
             Kind::NewFlow { name, label, from_model } => {
                 use crate::ui_text::ide;
                 let hint = if from_model.is_some() {
-                    ide("The flow reads the model's tables, joined as the model joins them, and gives its fields and policies under the same names. The model stays as it is.")
+                    ide("The query reads the model's tables, joined as the model joins them, and gives its fields and policies under the same names. The model stays as it is.")
                 } else {
-                    ide("A flow prepares data for the project's insights: its result is a table every insight can read, by the flow's name.")
+                    ide("A query prepares data for the project's insights: its result is a table every insight can read, by the query's name.")
                 };
                 ui.label(egui::RichText::new(hint).color(dim).small());
                 ui.add_space(6.0);
@@ -830,11 +830,11 @@ mod tests {
         assert!(d.title(&tr).ends_with("— X"));
         // New Flow and Convert to Flow (spec 118 T24): the same dialog; Convert carries the model.
         let mut d = InsightDialog::new("", "", Kind::NewFlow { name: "clean_sales".into(), label: String::new(), from_model: None });
-        assert_eq!(d.title(&tr), "New Flow");
+        assert_eq!(d.title(&tr), "New Query");
         assert_eq!(run(&mut d, tr.ins_btn_create), Some(Request::CreateFlow { name: "clean_sales".into(), label: String::new(), from_model: None }));
         let model = Some("insights/models/sales.csem".to_string());
         let mut d = InsightDialog::new("", "sales", Kind::NewFlow { name: "sales_flow".into(), label: "Sales".into(), from_model: model.clone() });
-        assert_eq!(d.title(&tr), "Convert to Flow — sales");
+        assert_eq!(d.title(&tr), "Convert to Query — sales");
         assert_eq!(run(&mut d, tr.ins_btn_create), Some(Request::CreateFlow { name: "sales_flow".into(), label: "Sales".into(), from_model: model }));
         let mut d = InsightDialog::new("", "sales", Kind::NewFlow { name: "Sales Flow".into(), label: String::new(), from_model: Some("m".into()) });
         assert_eq!(run(&mut d, tr.ins_btn_create), None, "not a flow's name");

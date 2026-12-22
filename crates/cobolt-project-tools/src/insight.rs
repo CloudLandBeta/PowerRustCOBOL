@@ -406,7 +406,7 @@ fn raw_reads(insight: &Insight, catalog: &Catalog) -> Vec<String> {
         let Ok(parsed) = q.parsed() else { continue };
         for t in std::iter::once(&parsed.from).chain(parsed.joins.iter().map(|j| &j.table)) {
             if catalog.curated_of(&t.table).is_none() {
-                out.push(format!("The query {} reads the table {} directly. An insight without a model reads queries (prep flows) only, where the policies are: read it through one.", q.name, t.table));
+                out.push(format!("The query {} reads the table {} directly. An insight without a model reads queries only, where the policies are: read it through one.", q.name, t.table));
             }
         }
     }

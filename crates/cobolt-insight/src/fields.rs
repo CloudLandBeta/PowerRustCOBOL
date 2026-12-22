@@ -66,10 +66,10 @@ impl<'a> Catalog<'a> {
     pub fn with_curated(mut self, curated: &'a [Curated], today: EvalContext) -> Result<Catalog<'a>, FieldError> {
         for c in curated {
             if let Some(ds) = self.source_of(&c.table.name) {
-                return Err(FieldError::new(format!("The flow {} has the name of {}'s table. Rename the flow.", c.table.name, ds.name)));
+                return Err(FieldError::new(format!("The query {} has the name of {}'s table. Rename the query.", c.table.name, ds.name)));
             }
             if self.curated_of(&c.table.name).is_some() {
-                return Err(FieldError::new(format!("Two flows are named {}.", c.table.name)));
+                return Err(FieldError::new(format!("Two queries are named {}.", c.table.name)));
             }
             self.curated.push(c);
         }

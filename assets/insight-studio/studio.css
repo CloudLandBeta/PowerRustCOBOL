@@ -412,7 +412,7 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
 .fname { width: 100%; background: var(--code); border: 1px solid var(--line2); border-radius: 8px; padding: 6px 8px; font-family: var(--font-mono); }
 .fname:focus { outline: none; border-color: var(--accent); }
 .fnew { width: 100%; }
-.fsource { width: 100%; margin-bottom: 8px; background: var(--code); border: 1px solid var(--line2); border-radius: 8px; padding: 6px; }
+.fsource, .fsourcenew { width: 100%; margin-bottom: 8px; background: var(--code); border: 1px solid var(--line2); border-radius: 8px; padding: 6px; }
 .palette { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .pstep { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; display: flex; align-items: center; gap: 6px; padding: 7px 8px; border-radius: 8px; border: 1px solid var(--line2); background: var(--hi); cursor: pointer; text-align: left; }
 .pstep:hover:not(:disabled) { background: var(--hi2); }
@@ -522,7 +522,7 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
 .fmain > .fhint { grid-column: 1 / -1; margin: 0; }
 .fmain:has(> .fhint) { grid-template-rows: auto minmax(0, 1fr); }
 .fused { color: var(--ok, #5fd39a); font-weight: 700; }
-.fsourcenew { width: 100%; margin: 6px 0; }
+.fsourcenew { margin: 0; }
 .fuse { width: 100%; margin-top: 8px; }
 .fuse.on { background: var(--hi2); }
 .ffilters { border-top: 1px solid var(--line); margin-top: 14px; }

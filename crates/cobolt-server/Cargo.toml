@@ -146,6 +146,8 @@ cobolt-backend-runner = { path = "../cobolt-backend-runner" }
 cobolt-indexed = { path = "../cobolt-indexed" }
 # Spec 117 T20: `insight_service` builds each visual's statement as the page does, to send it to the example's Backend.
 cobolt-insight = { path = "../cobolt-insight" }
+# Spec 124 AC1: `insight_three_steps` makes a project's insight with the calls the IDE and the Studio make.
+cobolt-project-tools = { path = "../cobolt-project-tools" }
 cobolt-runtime = { path = "../cobolt-runtime", default-features = false, features = ["sql", "http"] }
 # The test kit (`testkit` feature: rcgen, p256, rand_core, rsa, signature, jsonwebtoken/use_pem) is switched on
 # for this crate's own tests by the dev-dependency on itself.

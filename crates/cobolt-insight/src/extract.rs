@@ -103,7 +103,7 @@ pub fn csv_text(c: &Curated, rows: &NodeTable) -> Result<String, String> {
     let fields: Vec<&str> = c.analysis.fields.iter().map(|f| f.name.as_str()).collect();
     let at: Vec<usize> = fields
         .iter()
-        .map(|f| rows.columns.iter().position(|col| col.name.eq_ignore_ascii_case(f)).ok_or_else(|| format!("The flow {} has no field {f}.", c.table.name)))
+        .map(|f| rows.columns.iter().position(|col| col.name.eq_ignore_ascii_case(f)).ok_or_else(|| format!("The query {} has no field {f}.", c.table.name)))
         .collect::<Result<_, _>>()?;
     let mut out = fields.join(",");
     out.push('\n');
@@ -136,11 +136,11 @@ pub fn write(root: &Path, c: &Curated, rows: &NodeTable, now: &str) -> Result<Me
 /// of it cannot be answered yet.
 pub fn ready(root: &Path, c: &Curated) -> Result<Meta, String> {
     let name = &c.table.name;
-    let not_yet = format!("The flow {name} is materialized and has not been refreshed yet: refresh it (`insight refresh {name}`), or wait for its schedule.");
+    let not_yet = format!("The query {name} is materialized and has not been refreshed yet: refresh it (`insight refresh {name}`), or wait for its schedule.");
     let text = std::fs::read_to_string(root.join(meta_path(name))).map_err(|_| not_yet.clone())?;
-    let meta: Meta = serde_json::from_str(&text).map_err(|e| format!("{} cannot be read ({e}): refresh the flow {name}.", meta_path(name)))?;
+    let meta: Meta = serde_json::from_str(&text).map_err(|e| format!("{} cannot be read ({e}): refresh the query {name}.", meta_path(name)))?;
     if meta.definition != definition_hash(&c.flow) {
-        return Err(format!("The extract of {name} was written by another definition of the flow (refreshed {}): refresh it for the one served.", meta.refreshed));
+        return Err(format!("The extract of {name} was written by another definition of the query (refreshed {}): refresh it for the one served.", meta.refreshed));
     }
     if !root.join(csv_path(name)).is_file() {
         return Err(not_yet);

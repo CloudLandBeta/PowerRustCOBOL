@@ -431,7 +431,7 @@ pub(super) fn studio_target(dir: &std::path::Path, args: &Value) -> Result<Studi
             let found = flows.iter().find(|(n, _)| n.eq_ignore_ascii_case(f.trim())).map(|(n, _)| n.clone());
             Some(found.ok_or_else(|| {
                 let names: Vec<&str> = flows.iter().map(|(n, _)| n.as_str()).collect();
-                format!("the project has no flow {f}; its flows: {}", if names.is_empty() { "none".to_owned() } else { names.join(", ") })
+                format!("the project has no query {f}; its queries: {}", if names.is_empty() { "none".to_owned() } else { names.join(", ") })
             })?)
         }
     };
@@ -471,7 +471,7 @@ mod studio_target_tests {
         let bad = studio_target(dir, &json!({ "browser": "no" })).unwrap_err();
         assert!(bad.contains("true or false"), "{bad}");
         let none = studio_target(dir, &json!({ "flow": "clean_sales" })).unwrap_err();
-        assert!(none.contains("its flows: none"), "{none}");
+        assert!(none.contains("its queries: none"), "{none}");
     }
 
     /// Spec 118 R11: `open_insight_studio` takes a flow by its name, in any case, and names it in the Output panel;
@@ -488,7 +488,7 @@ mod studio_target_tests {
         let alone = studio_target(&dir, &json!({ "flow": "CLEAN_SALES", "browser": false })).unwrap();
         assert_eq!(alone, StudioTarget { id: None, flow: Some("clean_sales".into()), name: "clean_sales".into(), browse: false });
         let no_flow = studio_target(&dir, &json!({ "flow": "nowhere" })).unwrap_err();
-        assert!(no_flow.contains("its flows: clean_sales"), "{no_flow}");
+        assert!(no_flow.contains("its queries: clean_sales"), "{no_flow}");
         std::fs::remove_dir_all(&dir).ok();
     }
 }

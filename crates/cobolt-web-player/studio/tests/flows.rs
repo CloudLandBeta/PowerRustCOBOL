@@ -117,7 +117,7 @@ fn the_canvas_draws_every_step_and_connection_with_its_problems() {
     assert!(m.contains("There is no data source NOPE"), "{m}");
     // No flow yet: what a flow is for.
     let none = flows::stage(&json!({"lang": "en", "flows": {"flows": []}, "flow": null, "selected": "", "edge": ""}));
-    assert!(none.contains("No flows yet") && none.contains("data-flowact=\"new\""));
+    assert!(none.contains("No queries yet") && none.contains("data-flowact=\"new\""));
 }
 
 #[test]
@@ -442,7 +442,7 @@ fn the_output_sets_when_the_flow_is_refreshed() {
     let draw = |doc: &Value| flows::stage(&json!({"lang": "en", "flows": {"flows": []}, "flow": opened(doc), "selected": "out", "edge": ""}));
     let all_problems = |doc: &Value| -> Vec<String> { opened(doc)["analysis"]["problems"].as_array().unwrap().iter().map(|p| p["text"].as_str().unwrap().to_string()).collect() };
     let html = draw(&doc);
-    assert!(html.contains("data-fset=\"out-refresh\"") && html.contains("Computed from the sources on every query.") && !html.contains("data-fset=\"out-every\""), "{html}");
+    assert!(html.contains("data-fset=\"out-refresh\"") && html.contains("Computed from the sources each time a visual reads it.") && !html.contains("data-fset=\"out-every\""), "{html}");
     assert_eq!(setting(&doc, "out", "out-refresh", "live", json!({})), doc, "live is the default: nothing written");
 
     doc = setting(&doc, "out", "out-refresh", "materialized", json!({}));

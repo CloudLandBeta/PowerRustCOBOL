@@ -500,7 +500,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
     }
     if req.path == "/api/flow" || req.path == "/api/flow/preview" {
         let Some(name) = query_value(&req.query, "name").filter(|n| cobolt_insight::model::is_logical_name(n)) else {
-            return api(&mut stream, Err(ApiError::Bad("name: a flow's name".into())), head_only);
+            return api(&mut stream, Err(ApiError::Bad("name: a query's name".into())), head_only);
         };
         let answer = if req.path == "/api/flow" {
             with_root(shared, |_, root| {
@@ -752,7 +752,7 @@ fn source_route(shared: &Shared, path: &str, body: &[u8]) -> Result<Value, ApiEr
 /// `/api/flow/redo` `{"name"}`: a flow made or changed (spec 118 T14), written through the IDE's host.
 fn flow_route(shared: &Shared, path: &str, body: &[u8]) -> Result<Value, ApiError> {
     let v: Value = serde_json::from_slice(body).map_err(|e| ApiError::Bad(format!("the body is not JSON: {e}")))?;
-    let name = v["name"].as_str().filter(|n| cobolt_insight::model::is_logical_name(n)).ok_or_else(|| ApiError::Bad("\"name\": a flow's name".into()))?.to_string();
+    let name = v["name"].as_str().filter(|n| cobolt_insight::model::is_logical_name(n)).ok_or_else(|| ApiError::Bad("\"name\": a query's name".into()))?.to_string();
     with_root(shared, |host, root| {
         let mut history = shared.history.lock().unwrap();
         let answer = match path {

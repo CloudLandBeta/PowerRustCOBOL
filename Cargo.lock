@@ -2695,6 +2695,7 @@ dependencies = [
  "cobolt-insight",
  "cobolt-lexer",
  "cobolt-parser",
+ "cobolt-project-tools",
  "cobolt-runtime",
  "cobolt-semantic",
  "cobolt-server",

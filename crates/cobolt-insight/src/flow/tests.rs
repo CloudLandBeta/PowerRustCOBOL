@@ -125,7 +125,7 @@ fn a_file_that_is_not_a_flow_is_refused_with_its_member() {
     assert!(e.to_string().contains("format 2 is not one this version reads"), "{e}");
     assert!(Flow::from_json(r#"{ "name": "t", "nodes": [] }"#).unwrap_err().to_string().contains("starts with \"format\": 1"));
     let e = Flow::from_json(r#"{ "format": 1, "name": "t", "nodes": [{ "id": "a", "kind": "source", "source": "X", "sql": "SELECT 1" }] }"#).unwrap_err();
-    assert!(e.message.contains("unknown field `sql`"), "no SQL in a flow (R5): {e}");
+    assert!(e.message.contains("unknown field `sql`"), "no SQL in a query (R5): {e}");
     let e = Flow::from_json(r#"{ "format": 1, "name": "t", "nodes": [{ "id": "a", "kind": "pivot", "inputs": [] }] }"#).unwrap_err();
     assert!(e.message.contains("unknown variant `pivot`"), "{e}");
     let e = Flow::from_json(r#"{ "format": 1, "name": "t", "nodes": [], "colour": 1 }"#).unwrap_err();
@@ -134,7 +134,7 @@ fn a_file_that_is_not_a_flow_is_refused_with_its_member() {
 
 #[test]
 fn the_flow_and_its_graph_are_checked() {
-    assert_eq!(problems("[]"), [" / nodes: A flow starts with a source and ends with an Output."]);
+    assert_eq!(problems("[]"), [" / nodes: A query starts with a source and ends with an Output."]);
     problem(&format!("[{LEDGER}]"), "ends with one Output");
     problem(&format!("[{LEDGER}, {}, {}]", output("l", MONTH), output("l", MONTH).replace("\"out\"", "\"out2\"")), "has one Output");
     problem(&format!("[{LEDGER}, {LEDGER}, {}]", output("l", MONTH)), "Two steps are l");
@@ -440,7 +440,7 @@ fn a_run_stops_at_the_row_that_fails_and_refuses_a_flow_with_problems() {
     // A problem at the Output refuses the Output's run, but not the preview of a step before it.
     let broken = flow(&format!("[{LEDGER}, {}]", output("l", r#"[{ "column": "colour", "label": "C", "role": "dimension" }]"#)));
     let e = run_lines(&broken, &[], None).unwrap_err();
-    assert!(e.to_string().starts_with("Step out: The flow has a problem to fix first. Step out, fields[0].column: The input has no column colour."), "{e}");
+    assert!(e.to_string().starts_with("Step out: The query has a problem to fix first. Step out, fields[0].column: The input has no column colour."), "{e}");
     assert_eq!(run_lines(&broken, &[], Some("l")).unwrap().len(), 6);
     assert_eq!(run_lines(&broken, &[], Some("zz")).unwrap_err().message, "There is no step zz.");
 }
@@ -480,7 +480,7 @@ fn a_curated_dataset_is_a_table_of_the_catalog_with_its_own_fields() {
     let clashes = [clash];
     assert!(Catalog::new(&ds, None).unwrap().with_curated(&clashes, TODAY).unwrap_err().message.contains("has the name of LEDGER-PG's table"));
     let twice = [curated_sales(), curated_sales()];
-    assert!(Catalog::new(&ds, None).unwrap().with_curated(&twice, TODAY).unwrap_err().message.contains("Two flows are named sales_prepared"));
+    assert!(Catalog::new(&ds, None).unwrap().with_curated(&twice, TODAY).unwrap_err().message.contains("Two queries are named sales_prepared"));
 }
 
 #[test]
@@ -515,7 +515,7 @@ fn the_outputs_policies_secure_a_curated_dataset_as_a_models_do() {
     let model = SemanticModel::from_toml(include_str!("../../tests/fixtures/sales.csem")).unwrap();
     let curated = [curated_sales()];
     let catalog = Catalog::new(&ds, Some(&model)).unwrap().with_curated(&curated, TODAY).unwrap();
-    assert_eq!(crate::service::row_claims(&catalog), ["regions"], "the model's and the flow's claim, once");
+    assert_eq!(crate::service::row_claims(&catalog), ["regions"], "the model's and the query's claim, once");
     let frozen = crate::sql::parse("SELECT s.month, s.region, s.revenue, s.cost FROM sales_prepared AS s", Dialect::Sql).unwrap();
     let sent = parse_sent("SELECT s.region, SUM(s.revenue) AS revenue, SUM(s.cost) AS cost FROM sales_prepared AS s GROUP BY s.region", Dialect::Sql).unwrap();
     let who = |regions: &str, groups: &[&str]| Identity { claims: [("regions".to_string(), vec![regions.to_string()])].into(), groups: groups.iter().map(|g| g.to_string()).collect() };
@@ -665,7 +665,7 @@ fn a_filter_on_a_curated_field_is_asked_of_the_data_program_that_reads_it() {
         p.requests.iter().map(|r| format!("{}: {}", r.alias, r.filters.iter().map(|f| format!("{} in {}", f.field, f.values.join("/"))).collect::<Vec<_>>().join(", "))).collect();
     assert_eq!(asked, ["sales_prepared.ledger: channel in Web", "sales_prepared.customers: region in North/East", "sales_prepared.tickets: "], "AC4");
     let batches: Vec<Rows> = p.requests.iter().map(serve).collect();
-    assert_eq!(p.combine(&batches).unwrap().to_json(), r#"{"columns":["region","revenue"],"rows":[["North",1200.5]]}"#, "the csat filter, not pushed, applies after the flow");
+    assert_eq!(p.combine(&batches).unwrap().to_json(), r#"{"columns":["region","revenue"],"rows":[["North",1200.5]]}"#, "the csat filter, not pushed, applies after the query");
     let unpushed: Vec<Rows> = p.requests.iter().map(|r| read(&r.source, &r.fields).unwrap()).collect();
     assert_eq!(p.combine(&batches).unwrap().to_json(), p.combine(&unpushed).unwrap().to_json(), "pushing changes what is read, not the answer");
 }
@@ -696,6 +696,6 @@ fn a_filter_passes_back_through_unions_renames_calculations_and_group_keys_and_s
     assert_eq!(c.origins("month"), both("month"), "a group key, through the calculation, into each branch of the union");
     assert_eq!(c.origins("channel"), both("channel"), "the Output's name, then the name before the rename");
     assert!(c.origins("quarter").is_empty(), "retyped: its values are not the source's");
-    assert!(c.origins("double").is_empty(), "computed by the flow");
+    assert!(c.origins("double").is_empty(), "computed by the query");
     assert!(c.origins("revenue").is_empty(), "an aggregate's value");
 }

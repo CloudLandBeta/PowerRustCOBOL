@@ -15212,7 +15212,7 @@ So the tools cover what the IDE offers you:
 | Project Settings and SQL Connections | `project_settings`, `set_project_settings`, `sql_connections`, `set_sql_connection`, `remove_sql_connection`, `test_sql_connection` — a password or a key goes to the IDE's secret store and is never answered back |
 | Save, package, upgrade | `save_project`, `package_project` (a Web project: the install package of every system this computer can make, in `to` or `dist/backend`, section 23.11; `runner_dir` names a folder of runners; the answer comes at once and the steps arrive in the Output), `upgrade_project` |
 | Run, the Backend, the Web Preview, a device | `run_project`, `run_status`, `stop_run`, `start_backend`, `backend_status`, `stop_backend`, `start_web_preview`, `run_mobile`, `create_android_studio_project` |
-| Visual Insight Studio | `open_insight_studio` — opens the Studio on an insight, in the project's Preview browser as the insight's menu does, or with `flow` in its Data mode on a prep flow; with `browser` false, it answers a one-time launch address (good for 120 seconds) for a browser the agent drives itself, to look at the Studio or check a change |
+| Visual Insight Studio | `open_insight_studio` — opens the Studio on an insight, in the project's Preview browser as the insight's menu does, or with `flow` in its *Queries* step on a query; with `browser` false, it answers a one-time launch address (good for 120 seconds) for a browser the agent drives itself, to look at the Studio or check a change |
 | The debugger | `debug_start`, `debug_breakpoints`, `debug_control` (continue, pause, step over, into or out, stop), `debug_state` |
 | Output, problems, Beautify | `read_output`, `read_diagnostics`, `beautify` |
 | The Knowledge Bases | `project_kb_search`, `project_kb_reindex`, `app_kb_search` (your application's `assets/KB`), `kb_lookup`, `kb_search` |
@@ -21368,6 +21368,13 @@ page. You build one in the **Visual Insight Studio**, publish it as a numbered v
 in a **Viewer** on a desktop form, where your COBOL can turn its pages, set its filters and
 hear what the user selected.
 
+Making one takes three steps, which the Studio shows in its title bar (§27.3):
+
+1. **Data**: add the data sources, the tables and files your data is in.
+2. **Queries**: build queries from them (join, filter, calculate), and choose the filters your
+   readers get.
+3. **Visuals**: put visuals on the page. Each one reads a query.
+
 Three rules shape everything in this chapter:
 
 - **The data stays in the Backend.** An insight reads indexed files, CSV files and SQL tables
@@ -21375,7 +21382,7 @@ Three rules shape everything in this chapter:
   no query text, no SQL and no PartiQL. It names the visual it wants and sends the filters as
   field names and values. The Backend builds the statement and applies the row and column
   policies.
-- **A published version never changes.** Publish freezes the insight, its model, its data sources,
+- **A published version never changes.** Publish freezes the insight, its queries, its data sources,
   its Backend programs and its page into `versions/v000n`, with a `SHA256SUMS` of every file.
   A Viewer checks those hashes before it shows anything.
 - **No credential is ever written into a project file.** A data source names one of the project's
@@ -21383,21 +21390,22 @@ Three rules shape everything in this chapter:
   environment variables in a built application (§15).
 
 `examples/PowerInsights` holds a complete one: four data sources (a SQLite ledger, an indexed
-customer master, a CSV of targets and one of support tickets), a model named `sales`, the insight
+customer master, a CSV of targets and one of support tickets), the insight
 *Sales performance 2026* with two pages, and the form `SalesDashboard.cfrm` that shows it. Open
-it from **File ▸ Open Project**.
+it from **File ▸ Open Project**. It was made before queries, so its insight reads a **model**
+named `sales` instead (*Models*, below); a new insight needs none.
 
 ```mermaid
 flowchart LR
-    DS["Data sources<br/>.cdsrc"] --> M["Model<br/>.csem"]
-    M --> I["Insight draft<br/>insight.cins"]
+    DS["Data sources<br/>.cdsrc"] --> Q["Queries<br/>.cflow"]
+    Q --> I["Insight draft<br/>insight.cins"]
     I -->|Publish| V["Version v000n<br/>frozen + SHA256SUMS"]
     V --> VW["Viewer on a .cfrm<br/>Source = insight:…"]
     VW -->|"visual + filters as values"| B["Backend<br/>INSIGHT-SERVICE → DS-*"]
     B -->|rows| VW
 ```
 
-### 27.1 The three files
+### 27.1 The files
 
 Everything an insight needs lives under the project's `insights/` folder and is listed in the
 manifest. You never edit the manifest by hand: the IDE and the agent tools do it.
@@ -21405,8 +21413,9 @@ manifest. You never edit the manifest by hand: the IDE and the agent tools do it
 | File | Manifest list | What it is |
 |---|---|---|
 | `insights/datasources/<NAME>.cdsrc` | `datasources` | One **data source**: a SQL table through a named connection, an indexed file through its `.cidx`, or a CSV file. It gives the source's logical table and the columns it exposes, with their names, types and keys. |
-| `insights/models/<name>.csem` | `models` | A **model**: the business names over the sources' columns. *Dimensions* are what you group by, *measures* are what you add up (with their aggregation and format), and the joins between tables. It also holds the **security**: row policies and column policies. |
-| `insights/<id>/insight.cins` | `insights` | The **insight**: its pages, its visuals, the queries they read and its theme colors. This is the *draft*, the file the Studio edits. |
+| `insights/flows/<name>.cflow` | `flows` | A **query**: the steps that turn data sources into one table for visuals to read, ending in an *Output* that gives each field its label, its role and its aggregation. It also holds the **security**: row policies, column policies and who may read personal data. It holds names and formulas, never SQL. |
+| `insights/models/<name>.csem` | `models` | A **model**, for insights made before queries: the business names over the sources' columns. *Dimensions* are what you group by, *measures* are what you add up (with their aggregation and format), and the joins between tables. It also holds the **security**: row policies and column policies. |
+| `insights/<id>/insight.cins` | `insights` | The **insight**: its pages, its visuals, the queries it uses, its filters and its theme colors. This is the *draft*, the file the Studio edits. |
 
 A data source, from the example (`LEDGER.cdsrc`). The table's column `period_month` is the
 source's `month`, and `margin` is computed from two columns:
@@ -21434,8 +21443,38 @@ from = "revenue - cost"
 type = "decimal"
 ```
 
-The security of the example's model (`sales.csem`): a caller sees only the regions their
-`regions` claim names (`*` for all of them), and the group `analysts-ne` never sees cost or margin:
+A query, `sales_by_region.cflow`. It joins the ledger to the customers, and its Output offers one
+dimension and one measure. A caller sees only the regions their `regions` claim names (`*` for all
+of them):
+
+```json
+{
+  "format": 1,
+  "name": "sales_by_region",
+  "label": "Sales by region",
+  "nodes": [
+    { "id": "ledger", "kind": "source", "source": "LEDGER" },
+    { "id": "customers", "kind": "source", "source": "CUSTMAST" },
+    { "id": "both", "kind": "join", "inputs": ["ledger", "customers"],
+      "how": "inner", "on": [["cust_id", "cust_id"]] },
+    { "id": "out", "kind": "output", "inputs": ["both"],
+      "fields": [
+        { "column": "region", "label": "Region", "role": "dimension" },
+        { "column": "revenue", "label": "Revenue", "role": "measure", "agg": "sum", "format": "money" }
+      ],
+      "row_policies": [
+        { "field": "region", "claim": "regions", "all_rows": "*" }
+      ] }
+  ]
+}
+```
+
+You build it in the Studio; the policies are written in the file. A `column_policies` entry on the
+Output names `fields` and the groups that never see them (`deny_groups`).
+
+A model holds the same security in its own form. In the example's `sales.csem`, a caller sees only
+the regions their `regions` claim names (`*` for all of them), and the group `analysts-ne` never
+sees cost or margin:
 
 ```toml
 [[row_policies]]
@@ -21470,21 +21509,22 @@ whatever filters it sent.
 ### 27.2 The *Visual Insights* category of the project tree
 
 Every project kind (Desktop, Web and Mobile) shows a **Visual Insights** category, after
-Common Code and before Generated Code, with five groups:
+Common Code and before Generated Code, with these groups:
 
 - **Data Sources:** each source with its kind. The group's **+** (or its right-click menu)
   opens **Add Data Source…**.
-- **Reference Tables:** each table an Enrich step of a prep flow can look rows up in, with its
+- **Reference Tables:** each table an Enrich step of a query can look rows up in, with its
   number of rows and its key; hover over it for its label, source and licence. **+** is
   **Add Reference Table…** (below).
-- **Flows:** each prep flow with its number of steps, and its problems when it has some (hover
-  over ⚠ to read them). **+** is **New Flow…**: it asks for the flow's name (letters, digits
-  and `_`, the name insights read its result by) and a label, creates the flow, and opens
-  Visual Insight Studio in its **Data** mode on it. A double-click on a flow, or **Open in
-  Visual Insight Studio** in its right-click menu, does the same for a flow that exists. The
-  Studio opened on a flow alone shows only its Data mode; Design and Preview work on an insight.
+- **Queries:** each query with its number of steps, and its problems when it has some (hover
+  over ⚠ to read them). **+** is **New Query…**: it asks for the query's name (letters, digits
+  and `_`, the name insights read its result by) and a label, creates the query, and opens
+  Visual Insight Studio on it. A double-click on a query, or **Open in
+  Visual Insight Studio** in its right-click menu, does the same for a query that exists. The
+  Studio opened on a query alone shows only its *Queries* step; *Visuals* and *Preview* work on an
+  insight.
 - **Models:** each model with the sources it reads and its number of fields. **+** is
-  **New Model**.
+  **New Model**. A new insight does not need one.
 - **Insights:** each insight with its state and its live version, and *draft changed* when the
   draft differs from the live version. **+** is **New Insight…**.
 
@@ -21503,7 +21543,7 @@ propose, with the reason on hover, as **Add Data Source…** does; keep it, or c
 the provider `ref.<name>`, whose lookups run in the Backend. A CSV in which two rows share a
 key, or two IP ranges overlap, is refused before anything is written.
 
-<!-- 📷 insights-tree.png — Open `examples/PowerInsights`, publish *Sales performance 2026* once, expand **Visual Insights** and its five groups; capture the tree with the insight's row showing *Published · live v1*. -->
+<!-- 📷 insights-tree.png — Open `examples/PowerInsights`, publish *Sales performance 2026* once, expand **Visual Insights** and its groups; capture the tree with the insight's row showing *Published · live v1*. -->
 <p align="center"><img src="../assets/images/screenshots/insights-tree.png" alt="The Project tree of examples/PowerInsights with Visual Insights open: its Data Sources, Models and Insights groups, and the Sales performance 2026 row showing Published · live v1" width="440"></p>
 
 **Add Data Source…** asks what a data tool asks: a source, then its tables.
@@ -21524,12 +21564,11 @@ key, or two IP ranges overlap, is refused before anything is written.
    An indexed file's fields become columns without the record's common prefix (`CM-CUST-ID`
    becomes `cust_id`).
 
-Nothing about a field is asked: fields are renamed, hidden and typed in the dataset, where an
-insight chooses what it reads. To change them before adding, use **Edit fields…** on the
-highlighted table. For each column you can set whether it is used, its name, what it reads, its
-type, whether it is a key, whether it is hidden, and its sensitivity. You can also set the table's
-name in queries. A table that cannot be added says why, and the tables that could be added are
-written.
+Nothing about a field is asked: fields are renamed, retyped and removed in the query. To change them
+before adding, use **Edit fields…** on the highlighted table. For each column you can set whether it
+is used, its name, what it reads, its type, whether it is a key, whether it is hidden, and its
+sensitivity. You can also set the table's name in queries. A table that cannot be added says why,
+and the tables that could be added are written.
 
 **Sensitivity.** Each column is proposed a sensitivity: *none*, *internal*, *personal* or
 *special*. The proposal comes from what the column's name and its first 20 rows say. Hover over the
@@ -21542,55 +21581,57 @@ proposal to see why it was made.
   numbers or IP addresses. Card numbers, IBANs and CPFs are checked against their check digits.
 
 The choice is written into the `.cdsrc` as the column's `sensitivity`, and your choice stands, even
-below the proposal. A prep flow carries a column's sensitivity to every column computed or looked
-up from it. For a column with no `sensitivity` (a source added before 2.1.227), the flow reads
+below the proposal. A query carries a column's sensitivity to every column computed or looked
+up from it. For a column with no `sensitivity` (a source added before 2.1.227), the query reads
 its name.
 
-**Who may see personal data.** A field of a flow's Output that is *personal* or *special* is
-hidden from every reader until you name the groups that may see it. Select the Output step in
-the Data mode. Under each such field, type the groups in **Readers**, separated by commas, such
-as `hr, audit`. A reader in none of those groups sees the field as *Restricted*, and a filter on
-it is refused. This includes you in the Preview, unless your test identity is in one of the
-groups. A *special* field also needs a **Purpose**, which says why those readers may see it.
-Until you write one, the flow reports a problem. In the `.cflow`, these are the field's
-`readers` and `purpose`.
+**Who may see personal data.** A field of a query's Output that is *personal* or *special* is hidden
+from every reader until you name the groups that may see it. Select the Output step in the Studio's
+*Queries* step. Under each such field, type the groups in **Readers**, separated by commas, such as
+`hr, audit`. A reader in none of those groups sees the field as *Restricted*, and a filter on it is
+refused. This includes you in the Preview, unless your test identity is in one of the groups. A
+*special* field also needs a **Purpose**, which says why those readers may see it. Until you write
+one, the query reports a problem. In the `.cflow`, these are the field's `readers` and `purpose`.
 
-**Live or materialized.** A flow is *live* by default: every query computes it from its sources.
-To compute a flow on a schedule instead, select its Output step and choose **Materialized** under
-**Refresh**. Then give the minutes between refreshes, from 5 to 10080 (a week); 60 is proposed.
-Leave the minutes empty to refresh the flow on command only. In the `.cflow`, this is
-`"refresh": { "mode": "materialized", "every_minutes": 60 }`.
+**Live or materialized.** A query is *live* by default: it is computed from its sources each time a
+visual reads it. To compute it on a schedule instead, select its Output step and choose
+**Materialized** under **Refresh**. Then give the minutes between refreshes, from 5 to 10080 (a
+week); 60 is proposed. Leave the minutes empty to refresh the query on command only. In the
+`.cflow`, this is `"refresh": { "mode": "materialized", "every_minutes": 60 }`.
 
-- **The extract.** A refresh runs the flow over all of its source rows and writes the result as a
-  CSV *extract* in the Backend's data folder: `data/insights/extracts/<flow>.csv`, beside a
-  `.json` file with when it was refreshed and how many rows it holds. A query of the flow reads
-  the extract through a data program of its own, `DS-X-<FLOW>`, which the Build generates like a
+- **The extract.** A refresh runs the query over all of its source rows and writes the result as a
+  CSV *extract* in the Backend's data folder: `data/insights/extracts/<query>.csv`, beside a
+  `.json` file with when it was refreshed and how many rows it holds. A visual of the query reads
+  the extract through a data program of its own, `DS-X-<QUERY>`, which the Build generates like a
   CSV source's. The Output's row policies, column policies and readers still apply to each reader.
 - **When it refreshes.** The running Backend looks every minute for an extract that is due, and
   refreshes it. An extract is due when it is missing, older than its minutes, or was written by
-  another version of the flow. Each refresh is a `refresh` line in the Backend's log, with the
+  another version of the query. Each refresh is a `refresh` line in the Backend's log, with the
   rows written, or why none were.
-- **On command.** `rcrun insight refresh <flow>` refreshes a project's flow now, with its own
-  Backend. Use `--all` for every materialized flow. An installed Backend does the same; see
+- **On command.** `rcrun insight refresh <query>` refreshes a project's query now, with its own
+  Backend. Use `--all` for every materialized query. An installed Backend does the same; see
   *Operating the insights of an installed application*.
-- **Until it refreshes,** a query of the flow is refused: *The flow … has not been refreshed
-  yet*. After you change the flow, the old extract no longer matches it, so the query is
-  refused until the next refresh.
+- **Until it refreshes,** its visuals are refused: *The query … is materialized and has not been
+  refreshed yet*. After you change the query, the old extract no longer matches it, so its visuals
+  are refused until the next refresh.
 - A page never asks for a refresh. Only the Backend's own schedule and the command can, or any
   call in a development run.
-- A materialized flow's name has at most 27 characters, because its data program is named after
+- A materialized query's name has at most 27 characters, because its data program is named after
   it.
 
 Reading a source never writes to it: an indexed file is opened INPUT, and a SQLite file that does
 not exist is not created. You never type a password in the wizard.
+
+**Models.** A model is how insights named and secured their fields before queries. A project that
+has one keeps working; new work goes into queries, and **Convert to Query…** brings a model over.
 
 **New Model** writes a starter model over every data source. Each visible column becomes a field:
 a **measure** (`SUM`) when it is a number and not a key, otherwise a **dimension**. A table is
 left-joined to another when it has a column named after that table's single key. No policy is
 written: add your row and column policies in the model editor.
 
-**Convert to Flow…**, on a model's right-click menu, writes the model as a prep flow and opens it
-in the Studio's Data mode. You name the flow, and `<model>_flow` is proposed. The flow has:
+**Convert to Query…**, on a model's right-click menu, writes the model as a query and opens it
+in the Studio. You name the query, and `<model>_flow` is proposed. The query has:
 
 - one Source for each table the model's fields and row policies read;
 - the model's joins, starting from the table of its first measure;
@@ -21599,11 +21640,11 @@ in the Studio's Data mode. You name the flow, and `<model>_flow` is proposed. Th
 
 The model file stays as it is, and its insights keep reading it until you change them.
 
-A model joins only the tables a query reads, but a flow joins all of its tables for every query.
+A model joins only the tables a visual reads, but a query joins all of its tables every time.
 A table that is not joined on all of its keys can match a row more than once. The rows before it
 are then repeated, and a sum over them counts them again. The Output panel names each such join
 and the measures it may count twice. Check those numbers, or convert that table's fields into a
-flow of their own. A row policy on a column that no dimension shows cannot convert: add a
+query of their own. A row policy on a column that no dimension shows cannot convert: add a
 dimension for it first.
 
 #### The model editor
@@ -21657,10 +21698,10 @@ names, so renaming or removing a field breaks the queries that use it; check the
 
 **New Insight…** asks for a name and writes `insights/<id>/insight.cins` with one empty page. The
 id comes from the name (`Sales performance 2026` becomes `sales-performance-2026`). A new insight
-needs no model: it reads **queries**, the prep flows of *Data Prep* below, whose Output gives each
+needs no model: it reads **queries** (*Building a query*, §27.3), whose Output gives each
 field its role, its aggregation, its label and its policies.
 
-- An insight on no model reads queries only. A query of the insight that reads a data source's
+- An insight on no model reads queries only. A visual that reads a data source's
   table directly is refused by **Validate** and by the Backend, with the reason: read the table
   through a query, where its policies are.
 - An insight made on a model keeps reading it, as before. Its versions freeze the model as
@@ -21680,8 +21721,8 @@ the IDE serves on `127.0.0.1` and opens in the project's Preview browser:
 - The Studio reads and writes the **draft** only, through the IDE. A change the IDE holds
   unsaved for the same file is protected: the Studio's write is refused until you save it.
 
-<!-- 📷 insight-studio.png — In the Studio on `examples/PowerInsights` at 1440 px, select the line chart on the Overview page; capture the whole window: the title bar, the Visuals tab with its tiles, the page with its cards and the Format tab showing the line chart's slots. -->
-<p align="center"><img src="../assets/images/screenshots/insight-studio.png" alt="The Studio on examples/PowerInsights with the line chart selected on the Overview page: the title bar, the Visuals tab with its tiles, the page with its cards, and the Format tab with the line chart's slots" width="900"></p>
+<!-- 📷 insight-studio.png — In the Studio, on an insight whose visuals read a query over the example's ledger and customers, at 1600 × 1000: step 3, *Visuals*, the line chart selected; capture the whole window. -->
+<p align="center"><img src="../assets/images/screenshots/insight-studio.png" alt="The Studio at step 3, Visuals, with the line chart selected: the title bar with the steps Data, Queries, Visuals and Preview, the tiles, the Format tab with the chart's slots and fields, and the page with its Region and Channel filters above the charts" width="900"></p>
 
 The Studio is laid out in four parts, from left to right under a **title bar**: a **left rail**
 with four tabs, the **inspector** with four tabs beside it, and the **stage** with the page, which
@@ -21699,16 +21740,74 @@ else *Visuals*.
    file or a CSV file, tick the tables, click one to look at it, and press **Add**. The IDE reads
    the database and writes the `.cdsrc` files; no user or password reaches the browser. A new SQL
    connection is made in the IDE, under **SQL Connections**, where its password is kept.
-2. **Queries**: the prep flows (*Data Prep* below). A ✓ marks the queries this insight uses;
-   **Use in this insight** and **Stop using** set the open one. A query still read by a visual
-   cannot stop being used: the Studio names the visuals. To make a query, type its name, choose a
-   data source beside it and press **New query**: the IDE writes a query that reads the source
-   with every visible column in its Output, a number that is not a key as a measure added up and
-   every other column as a dimension, and the insight uses it at once. *Start blank* makes an
-   empty flow. The insight's **filters** are here too, under its queries (below).
+2. **Queries**: the project's queries (*Building a query*, below). A ✓ marks the queries this
+   insight uses; **Use in this insight** and **Stop using** set the open one. A query still read by
+   a visual cannot stop being used: the Studio names the visuals. To make a query, type its name,
+   choose a data source beside it and press **New query**: the IDE writes a query that reads the
+   source with every visible column in its Output, a number that is not a key as a measure added up
+   and every other column as a dimension, and the insight uses it at once. *Start blank* makes an
+   empty query. The insight's **filters** are here too, under its queries (below).
 3. **Visuals**: the page, as below. A new visual reads the query open in the Datasets tab, or the
    one the selected visual reads. On an insight with no model, the Datasets tab lists the queries
    it uses, and **+ New query** goes back to step 2.
+
+#### Building a query
+
+A query is a graph of **steps**, drawn from its sources on the left to its **Output** on the right.
+Select a step, then add the next one from the palette; it is connected to the step you selected.
+Drag a step to move it, and drag from its right dot to another step to connect them. **Delete**
+removes what is selected.
+
+<!-- 📷 insight-query.png — The same insight at step 2, *Queries*: the query's Calculate step selected; capture the whole window. -->
+<p align="center"><img src="../assets/images/screenshots/insight-query.png" alt="The Studio at step 2, Queries: a query that joins ledger and customers, calculates margin_share and ends in its Output; at the left the queries, the filters and the steps to add, and at the right the Calculate step's formula, columns and rows" width="900"></p>
+
+| Step | What it does |
+|---|---|
+| **Source** | Reads one of the project's data sources. |
+| **Join** | Combines two steps' rows on pairs of matching columns. It keeps the rows that match on both sides, every left row, every right row, or every row of both. |
+| **Union** | Puts the rows of two or more steps one after the other, their columns matched by name. A column of the same name must have the same type in each. |
+| **Filter** | Keeps the rows for which a formula is TRUE. It is fixed: a reader cannot change it. |
+| **Calculate** | Adds columns, each from a formula. A formula can read the columns above it in the same step. |
+| **Aggregate** | Makes one row for each group, with sums, counts, distinct counts, averages, minimums, maximums, or the first or last value. |
+| **Fields** | Renames, retypes or removes columns. The others pass unchanged. |
+| **Enrich** | Adds columns looked up from reference data in the Backend: `geo.country` (codes, names, UN region, currency and time zone, from a country's code or name), `geo.subdivision` (a state or province), or one of the project's reference tables. A value that matches nothing gets empty columns. |
+| **Output** | The table the insight's visuals read. Each field has a label, a role (**dimension** to group by, **measure** to add up) and, for a measure, how it is summarized. A query has one Output. |
+
+The panel beside the graph edits the selected step and lists its columns and what is wrong with it.
+The rows below are the step's own, computed by the IDE from the first 1,000 rows of each source, so
+a total there is not the final one. Click a column's header to sort them. A query with a problem
+cannot be published.
+
+A join on columns that do not identify one row repeats rows, and a sum then counts them again. Join
+on the table's whole key, or bring it to one row per key with an Aggregate step first.
+
+**Formulas** are written as in a spreadsheet and checked as you type, for the same rules the
+Backend uses. A column goes in square brackets and text in double quotes:
+
+```text
+IF([revenue] = 0, NULL, ([revenue] - [cost]) / [revenue])
+[first_name] & " " & UPPER([last_name])
+FISCALQUARTER([order_date], 4) = 1 AND [channel] <> "Internal"
+```
+
+The operators are `OR`, `AND`, `NOT`, `= <> < <= > >=`, `&` (joins text), `+ - * /`. A date plus a
+number is that many days later. The functions:
+
+| For | Functions |
+|---|---|
+| Choosing | `IF`, `IFS`, `SWITCH`, `COALESCE`, `ISNULL`, `NULLIF`, `IN` |
+| Text | `LEN`, `UPPER`, `LOWER`, `PROPER`, `TRIM`, `LEFT`, `RIGHT`, `MID`, `REPLACE`, `CONTAINS`, `STARTSWITH`, `ENDSWITH`, `CONCAT`, `SPLIT`, `TEXT` |
+| Numbers | `ROUND`, `FLOOR`, `CEILING`, `ABS`, `MIN`, `MAX`, `MOD`, `DIVIDE`, `NUMBER` |
+| Dates | `DATE`, `TODAY`, `YEAR`, `QUARTER`, `MONTH`, `MONTHNAME`, `DAY`, `WEEKDAY` (Monday is 1), `FISCALQUARTER`, `DATEADD`, `DATEDIFF`, `DATEVALUE` |
+
+Arithmetic with an empty value (`NULL`) is empty. Dividing by zero stops the query with an error;
+`DIVIDE(a, b)` gives an empty value instead.
+
+> **Note — on disk, a query is a *flow*.** Its file is `insights/flows/<name>.cflow`, and the agent
+> tool that converts a model is `model_to_flow`. They kept the name so that projects and scripts
+> already made go on working.
+
+#### Filters
 
 **Filters** are what the insight's readers narrow its pages by. In *2 Queries*, under the queries,
 **Add filter…** lists the fields of the queries the insight uses. Click a filter to change it:
@@ -21721,19 +21820,24 @@ else *Visuals*.
 
 A field has one filter. The filter reaches every visual whose query has a field of that name, on
 every page, and leaves the other visuals as they are. A query cannot stop being used while a filter
-is on a field that only it has. **Undo** and **Redo** in this step act on what you changed last there, the
-open query or the insight.
+is on a field that only it has. **Undo** and **Redo** in this step act on what you changed last
+there, the open query or the insight.
 
 Readers see the filters in a bar above the page, in Preview, on a published page and in a form's
-Viewer. A filter stays as the reader set it when they go to another page; one that no visual of the page
-has is dimmed. Opening a list asks the Backend for the field's values, as the reader may see them:
-the row policies of the query apply, and a field hidden from the reader lists nothing and says so. While you
-design, the bar shows what the page opens with and does nothing.
+Viewer. A filter stays as the reader set it when they go to another page; one that no visual of the
+page has is dimmed. Opening a list asks the Backend for the field's values, as the reader may see
+them: the row policies of the query apply, and a field hidden from the reader lists nothing and says
+so. While you design, the bar shows what the page opens with and does nothing.
+
+A visual left in *natural* order shows numbers by value, and days, months, quarters and years by
+the calendar, whatever the filters keep. Other values come in the order of the data.
+
+#### The window
 
 | Part | What you do there |
 |---|---|
-| **Title bar** | The insight's name and its state (*Created*, *Edited*, *Published*…, with *live v3* when a version is live). **1 Data**, **2 Queries** and **3 Visuals** are the steps of making the insight (below); **3 Visuals** edits the page. **Preview** hides the rails and the selection and shows the page as its users see and use it: a click on a value selects it (Shift adds), a drag across a line or area chart brushes a period, and the chips above the page show what is selected, each with its × to clear it, as on a published page and in a form's Viewer. **Desktop**, **Tablet** and **Phone** show each form factor's own layout, in a device frame. **Undo** and **Redo** keep the last 100 changes of each insight while the project is open. |
-| **Visuals tab** (left) | Add one of the eight visuals: **KPI card**, **gauge**, **column**, **bar**, **line**, **area**, **donut** and **table**. Click a tile or drag it onto the page. A new visual reads the first source's default dataset (every field of its table), its slots are filled from that dataset's fields, and it is titled from its fields in the IDE's language (*Revenue by Month*). It goes to the first free place of its size. |
+| **Title bar** | The insight's name and its state (*Created*, *Edited*, *Published*…, with *live v3* when a version is live). **1 Data**, **2 Queries** and **3 Visuals** are the steps of making the insight (above); **3 Visuals** edits the page. **Preview** hides the rails and the selection and shows the page as its users see and use it: a click on a value selects it (Shift adds), a drag across a line or area chart brushes a period, and the chips above the page show what is selected, each with its × to clear it, as on a published page and in a form's Viewer. **Desktop**, **Tablet** and **Phone** show each form factor's own layout, in a device frame. **Undo** and **Redo** keep the last 100 changes of each insight while the project is open. |
+| **Visuals tab** (left) | Add one of the eight visuals: **KPI card**, **gauge**, **column**, **bar**, **line**, **area**, **donut** and **table**. Click a tile or drag it onto the page. A new visual reads the query open in the Datasets tab, or the one the selected visual reads; its slots are filled from that query's fields, and it is titled from its fields in the IDE's language (*Revenue by Month*). It goes to the first free place of its size. |
 | **Datasets tab** (left) | The insight's datasets, each a card with the logical tables it reads (*ledger, customers*) and how many visuals read it. A click opens the dataset in the Dataset tab, showing the inspector if it was hidden. The dataset the Dataset tab shows is open in the list too, with its fields, each marked as a dimension, a measure (with how it adds up, such as *sum*) or a key. A dataset that no longer checks says why, in red. **+ New dataset from a table…** starts one with every field of the table you choose, and opens it. The data sources themselves are in the IDE, under **Data Sources**. |
 | **Toolbar** (title bar) | Icons, each named when you point at it, so the page keeps the window's height. **ⓘ** says the insight's state in words (not published yet, a draft with changes while production serves *v2*, or published; a 🔒 when it is read-only); click it to read the sentence under it, and click anywhere else or press Esc to close it. **✦** is *Ask* (below). Every icon looks pressed while you click it, and stays lit while what it opens is open. |
 | **Page tabs** | The insight's pages; a click shows one. |
@@ -21759,18 +21863,17 @@ keys do nothing while a field, a list or the Code tab has the keyboard (there, t
 text), in Preview, or on an insight that opened read-only.
 
 **The rails fold and resize, as the IDE's toolbox and properties pane do.** Drag the strip on a
-rail's right edge to make the rail wider or narrower; the page takes what is left. Its tabs and the Visuals tiles keep their
-size and move to the next line when they no longer fit. Make the left rail narrower than its widest
-tab and it folds to an icon rail: its tabs and the open tab's buttons become icons (each named when
-you point at it), and each dataset shows two letters, *SA* for *Sales (all sources)*. Make the
-inspector narrower than 240 px and it folds to a thin strip with only its chevron. Both fold to
-the left, and the page widens. A rail's chevron
-(at the top of the rail) and the two buttons at the right end of the title bar fold it or open it
-again. A folded rail opens at the width it had; drag its strip out to open it at another. Double-click
-the strip for the default width. With the strip focused, the arrow keys move it, and **Home** opens
-the rail at the default width. The Studio remembers what you chose, for every insight, in that
-browser. In a window narrower than 860 px they stack, open: the left rail, the inspector, then the
-page.
+rail's right edge to make the rail wider or narrower; the page takes what is left. Its tabs and the
+Visuals tiles keep their size and move to the next line when they no longer fit. Make the left rail
+narrower than its widest tab and it folds to an icon rail: its tabs and the open tab's buttons
+become icons (each named when you point at it), and each dataset shows two letters, *SA* for *Sales
+(all sources)*. Make the inspector narrower than 240 px and it folds to a thin strip with only its
+chevron. Both fold to the left, and the page widens. A rail's chevron (at the top of the rail) and
+the two buttons at the right end of the title bar fold it or open it again. A folded rail opens at
+the width it had; drag its strip out to open it at another. Double-click the strip for the default
+width. With the strip focused, the arrow keys move it, and **Home** opens the rail at the default
+width. The Studio remembers what you chose, for every insight, in that browser. In a window narrower
+than 860 px they stack, open: the left rail, the inspector, then the page.
 
 **What comes in a later version is shown, disabled.** The Studio already shows where these will be,
 and each says *Not in this version yet* when you point at it: **Paper**, **Viewing as**,
@@ -22075,18 +22178,19 @@ rows. A token, when a call carries one, still wins.
 
 ### 27.6 Working with a coding agent
 
-The plugin's MCP server has 16 tools for insights. They call exactly what the IDE's commands
+The plugin's MCP server has 19 tools for insights. They call exactly what the IDE's commands
 call:
 
 | Tools | For |
 |---|---|
 | `insight_create`, `insight_describe`, `insight_apply_patch`, `insight_validate` | creating an insight, reading it, changing its draft (a JSON Patch, applied whole or not at all) and checking it. `insight_describe` with `statements` (or `visual`) adds what each visual runs: the SQL statement the Backend builds, the same after the check and the policies as you the developer see it, and what each data program is asked for. Only the IDE answers these; the Studio and the page never see them |
+| `insight_use_query`, `insight_add_filter` | using one of the project's queries in an insight (or no longer using it), and adding a filter its readers set: a list of values, a range or a period |
 | `insight_render` | a picture of a page, at a form factor, read as an identity you choose (the row policies apply) |
 | `insight_publish`, `insight_versions`, `insight_restore`, `insight_promote` | publishing, listing versions, restoring one and promoting one to Test or Production |
 | `datasource_add`, `datasource_test`, `datasource_sample` | adding, testing and sampling a data source (20 rows at most). `datasource_add` gives each column a sensitivity, as the wizard proposes, with the reason in `why`; its `sensitivity` argument sets a column's yourself |
-| `reference_add`, `reference_install` | adding a reference table from a project CSV (`insights/reference/`, the provider `ref.<name>` of a prep flow's Enrich step; a column given no sensitivity is classified from its name and first rows, and the answer's `proposed` says why), and installing a dataset the product knows how to fetch: `ip_country` downloads IP-to-country data (PDDL-1.0) and checks its SHA-256 |
+| `reference_add`, `reference_install` | adding a reference table from a project CSV (`insights/reference/`, the provider `ref.<name>` of a query's Enrich step; a column given no sensitivity is classified from its name and first rows, and the answer's `proposed` says why), and installing a dataset the product knows how to fetch: `ip_country` downloads IP-to-country data (PDDL-1.0) and checks its SHA-256 |
 | `model_describe`, `model_apply_patch` | reading a model and changing it. A change that names a table or column no source has is refused. |
-| `model_to_flow` | *Convert to Flow*: a model written as a prep flow, with `notes` on the joins that may repeat rows. The model stays. |
+| `model_to_flow` | *Convert to Query*: a model written as a query, with `notes` on the joins that may repeat rows. The model stays. |
 
 `insight_publish`, `insight_restore`, `insight_promote` and `reference_install` (it goes to the network) need your
 explicit go-ahead in the conversation, and the

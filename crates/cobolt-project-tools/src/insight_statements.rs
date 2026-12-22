@@ -20,16 +20,27 @@
 
 use cobolt_insight::cross::FilterValues;
 use cobolt_insight::fields::Catalog;
+use cobolt_insight::flow::{Flow, Node};
 use cobolt_insight::model::{DataSource, Insight, Page, SemanticModel, Visual};
 use cobolt_insight::service::{chosen, run, statement_for, Identity, Outcome};
 use serde_json::{json, Value};
 
-/// The developer in the IDE: each row policy's claim set to its value for every row, where the model gives one.
-pub fn developer(model: Option<&SemanticModel>) -> Identity {
+/// The developer in the IDE: the claim of each row policy, the model's and each of `queries`' own, set to its value
+/// for every row, where the policy gives one.
+pub fn developer<'a>(model: Option<&'a SemanticModel>, queries: impl Iterator<Item = &'a Flow>) -> Identity {
     let mut id = Identity::default();
-    for p in model.iter().flat_map(|m| m.row_policies.iter()) {
-        if let Some(all) = &p.all_rows {
-            id.claims.entry(p.claim.clone()).or_default().push(all.clone());
+    let of_model = model.into_iter().flat_map(|m| m.row_policies.iter()).map(|p| (&p.claim, &p.all_rows));
+    let of_queries = queries
+        .flat_map(|f| f.nodes.iter())
+        .filter_map(|n| if let Node::Output { row_policies, .. } = n { Some(row_policies) } else { None })
+        .flatten()
+        .map(|p| (&p.claim, &p.all_rows));
+    for (claim, all) in of_model.chain(of_queries) {
+        if let Some(all) = all {
+            let values = id.claims.entry(claim.clone()).or_default();
+            if !values.contains(all) {
+                values.push(all.clone());
+            }
         }
     }
     id
@@ -39,7 +50,7 @@ pub fn developer(model: Option<&SemanticModel>) -> Identity {
 /// `max_rows` as the Backend caps them.
 pub fn statements(insight: &Insight, sources: &[DataSource], model: Option<&SemanticModel>, queries: &[cobolt_insight::flow::Curated], max_rows: u64, only: Option<&str>) -> Result<Vec<Value>, String> {
     let catalog = Catalog::new(sources, model).and_then(|c| c.with_curated(queries, cobolt_insight::formula::EvalContext::now())).map_err(|e| e.message)?;
-    let identity = developer(model);
+    let identity = developer(model, queries.iter().map(|c| &c.flow));
     let mut out = Vec::new();
     for page in &insight.pages {
         for visual in page.visuals.iter().filter(|v| only.is_none_or(|id| v.id == id)) {

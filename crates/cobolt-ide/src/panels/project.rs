@@ -1259,7 +1259,7 @@ impl ProjectPanel {
         }
 
         // Spec 118 R11 — New Flow… and Open in Studio open the Data mode on the flow.
-        let new_flow = group(ui, "flows", ide("Flows"), Some(ide("New Flow…")), &mut |ui| {
+        let new_flow = group(ui, "flows", ide("Queries"), Some(ide("New Query…")), &mut |ui| {
             if prep_error.is_some() {
                 return;
             }
@@ -1307,7 +1307,7 @@ impl ProjectPanel {
                 #[cfg(test)]
                 ui.data_mut(|d| d.insert_temp(egui::Id::new(("insight_row_text", m.rel.as_str())), format!("{} {detail}", m.name)));
                 resp.context_menu(|ui| {
-                    if ui.add_enabled(m.problem.is_none(), egui::Button::new(crate::ui_text::ide("Convert to Flow…"))).clicked() {
+                    if ui.add_enabled(m.problem.is_none(), egui::Button::new(crate::ui_text::ide("Convert to Query…"))).clicked() {
                         events.push(ProjectPanelEvent::ConvertModel(m.rel.clone()));
                         ui.close();
                     }

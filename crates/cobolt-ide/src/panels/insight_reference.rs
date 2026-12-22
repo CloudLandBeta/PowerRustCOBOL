@@ -174,7 +174,7 @@ impl ReferenceDialog {
         let mut asked = ReferenceRequest::None;
         let dim = crate::theme::active().text_dim;
         let warn = crate::theme::active().warn;
-        ui.label(egui::RichText::new(ide("A reference table is a CSV an Enrich step of a flow looks rows up in. Its lookups run in the Backend.")).color(dim).small());
+        ui.label(egui::RichText::new(ide("A reference table is a CSV an Enrich step of a query looks rows up in. Its lookups run in the Backend.")).color(dim).small());
         ui.add_space(6.0);
         let mut picked = None;
         egui::Grid::new("ref_add_head").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {

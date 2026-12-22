@@ -215,7 +215,7 @@ fn new_insight_makes_a_blank_listed_draft() {
         assert!(!fields.is_empty(), "{}", ds.name);
     }
     // The agents' insight_create may still name a model, for an insight made the older way.
-    let id = draft::create_on(&mut host, &root, "Modelled", "Page 1", Some("insights/models/sales-2.csem")).unwrap();
+    let id = draft::create_on(&mut host, &root, "Modelled", "Page 1", Some("insights/models/sales-2.csem")).unwrap().id;
     assert_eq!(draft::open(&root, &id, Target::Draft).unwrap().insight["model"], "insights/models/sales-2.csem");
 
     // With no data source there is nothing to name, and it says so.
@@ -226,6 +226,35 @@ fn new_insight_makes_a_blank_listed_draft() {
     let e = cobolt_project_tools::insight_model::create(&mut host, &root, "Other").unwrap_err();
     assert!(e.to_string().contains("Add a data source first"), "{e}");
     assert!(!dir.join("insights/models/other.csem").exists());
+    clean(&dir);
+}
+
+/// Spec 124 T8: *Developer · every row* is true of an insight with no model too: the claims of the row policies its
+/// queries carry are set to their value for every row, and those of a query it does not use are not.
+#[test]
+fn the_developer_reads_every_row_of_the_queries_an_insight_uses() {
+    let (dir, root, mut host) = project("claims");
+    std::fs::create_dir_all(dir.join("insights/flows")).unwrap();
+    let query = |name: &str, claim: &str| {
+        format!(
+            r#"{{ "format": 1, "name": "{name}", "label": "{name}", "nodes": [
+  {{ "id": "customers", "kind": "source", "source": "CUSTMAST" }},
+  {{ "id": "out", "kind": "output", "inputs": ["customers"], "fields": [
+    {{ "column": "region", "label": "Region", "role": "dimension" }},
+    {{ "column": "cust_id", "label": "Customers", "role": "measure", "agg": "count" }} ],
+    "row_policies": [{{ "field": "region", "claim": "{claim}", "all_rows": "*" }}] }} ] }}
+"#
+        )
+    };
+    std::fs::write(dir.join("insights/flows/mine.cflow"), query("mine", "regions")).unwrap();
+    std::fs::write(dir.join("insights/flows/other.cflow"), query("other", "areas")).unwrap();
+    let manifest = std::fs::read_to_string(root.manifest()).unwrap();
+    std::fs::write(root.manifest(), manifest.replace("models = [", "flows = [\"insights/flows/mine.cflow\", \"insights/flows/other.cflow\"]\nmodels = [")).unwrap();
+    let id = draft::create(&mut host, &root, "By region", "Page 1").unwrap();
+    assert!(draft::developer_claims(&root, &id).unwrap().is_empty(), "it uses no query yet");
+    let who = Actor { who: "ana", when: "2026-12-22T08:00:00Z" };
+    draft::use_query(&mut host, &root, &id, &who, "mine", true, &mut History::default()).unwrap();
+    assert_eq!(draft::developer_claims(&root, &id).unwrap().into_iter().collect::<Vec<_>>(), [("regions".to_string(), "*".to_string())]);
     clean(&dir);
 }
 

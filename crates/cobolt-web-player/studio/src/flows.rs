@@ -142,7 +142,7 @@ pub fn stage(arg: &Value) -> String {
     }
 
     // The left: the flows, and the palette.
-    out.push_str(&format!("<aside class=\"fleft glass\" aria-label=\"{0}\"><h3>{0}</h3><ul class=\"flows\">", esc(if used.is_some() { st.queries } else { t.flows })));
+    out.push_str(&format!("<aside class=\"fleft glass\" aria-label=\"{0}\"><h3>{0}</h3><ul class=\"flows\">", esc(t.flows)));
     let list = arg["flows"]["flows"].as_array().map(Vec::as_slice).unwrap_or(&[]);
     for f in list {
         let n = f["name"].as_str().unwrap_or_default();

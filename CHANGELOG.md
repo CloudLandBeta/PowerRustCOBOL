@@ -1,6 +1,20 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.237 — 2026-12-22
+
+**One word for one thing: a *query* (spec 124, T8).** What the IDE called a *flow* or a *prep flow* is now a *query* wherever you read it.
+- **The project tree** lists **Queries**, with **New Query…**; a model's menu says **Convert to Query…**.
+- **The Studio**, its messages, the Backend's, `rcrun insight refresh <query>` and the agent tools' descriptions say it too, in the six languages where they are translated.
+- **On disk nothing changes.** The file is still `insights/flows/<name>.cflow`, and the tool is still `model_to_flow`.
+- **The Studio opened on a query alone** shows the same steps as on an insight: *Queries*, *Visuals*, *Preview*.
+
+**Developer's Guide, chapter 27,** is written around the three steps: data, queries, visuals. New sections cover building a query (its nine steps, the formulas and every function) and filters. A test checks the Guide's sample query and functions against the engine.
+
+**Fixed:** in a Desktop project, **New Insight…** did not create the project's Backend, so the insight's visuals had nothing to read their data through. Only an agent's `insight_create` did.
+
+**Fixed:** the Studio said *Developer · every row* and then showed no rows, when the row policy was a query's own rather than a model's. The developer now reads every row of the queries the insight uses, in the Studio and in the agents' `insight_render` and `insight_describe`.
+
 ## 2.1.236 — 2026-12-22
 
 **New: an insight's filters (spec 124, T7).** An insight can now have filters its readers set, in a bar above the page.

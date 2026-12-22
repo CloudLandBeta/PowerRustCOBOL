@@ -374,7 +374,7 @@ impl Flow {
                         format!("format {f} is not one this version reads (it reads format {FLOW_FORMAT}); open it with a newer PowerRustCOBOL"),
                     ))
                 }
-                None => return Err(ModelError::at("format", format!("missing; a flow file starts with \"format\": {FLOW_FORMAT}"))),
+                None => return Err(ModelError::at("format", format!("missing; a query file starts with \"format\": {FLOW_FORMAT}"))),
             }
         }
         json::read(text)
