@@ -32,7 +32,7 @@ fn interp(src: &str) -> (Interpreter, mpsc::Receiver<String>) {
 }
 
 fn hooks(cancel: Arc<AtomicBool>) -> BackendHooks {
-    BackendHooks { progress: None, emit: None, files: None, cancel_requested: cancel, identity: None, refused: None, drafts: false, refreshes: false }
+    BackendHooks { progress: None, emit: None, files: None, cancel_requested: cancel, identity: None, refused: None, drafts: false, refreshes: false, outside: None }
 }
 
 fn shown(rx: &mpsc::Receiver<String>) -> Vec<String> {

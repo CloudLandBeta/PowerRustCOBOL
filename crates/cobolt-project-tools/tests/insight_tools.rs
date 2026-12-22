@@ -97,7 +97,7 @@ fn the_tool_list_has_the_phase_1_insight_tools_with_their_schemas() {
         assert!(d.len() > 80, "{name} says what it does: {d}");
         assert!(t.input_schema["properties"]["project"].is_object(), "{name} takes the project, as every project tool");
     }
-    for name in ["insight_publish", "insight_restore", "insight_promote", "reference_install"] {
+    for name in ["insight_publish", "insight_restore", "insight_promote", "reference_install", "connector_add"] {
         let d = listed.iter().find(|t| t.name == name).unwrap().description.clone().unwrap();
         assert!(d.contains("explicit go-ahead"), "{name} states the go-ahead rule: {d}");
     }
@@ -520,6 +520,58 @@ North,c@z.net,late
     let opened = flow::open(&root, "targets_by_manager").unwrap();
     let why = opened["sourceProblems"].as_array().unwrap().iter().filter_map(Value::as_str).collect::<Vec<_>>().join("\n");
     assert!(why.contains("insights/reference/managers.cref") && why.contains("is not the file that was installed"), "{why}");
+    clean(&dir);
+}
+
+/// Spec 118 T22: a connector is written once, holds no key, is offered to a flow with who receives the values, is never
+/// asked by a preview, and a published version freezes it.
+#[test]
+fn an_outside_service_is_added_and_a_query_says_what_it_sends() {
+    use cobolt_project_tools::insight_draft::History;
+    use cobolt_project_tools::insight_flow as flow;
+    let dir = project("connectors");
+    let mut t = tools(&dir);
+    let a = ok(&mut t, "connector_add", json!({"preset": "gleif"}));
+    assert_eq!((a["provider"].as_str(), a["sendsTo"].as_str(), a["rel"].as_str()), (Some("web.gleif"), Some("GLEIF"), Some("insights/reference/gleif.cconn")), "{a}");
+    assert_eq!((a["catalogue"]["tier"].as_u64(), a["catalogue"]["sendsTo"].as_str()), (Some(3), Some("GLEIF")), "{a}");
+    refused(&mut t, "connector_add", json!({"preset": "gleif"}), "already");
+    refused(&mut t, "connector_add", json!({"preset": "wikidata"}), "the presets are");
+    refused(&mut t, "connector_add", json!({}), "either");
+    let blank = cobolt_project_tools::insight_connector::preset("my_service").unwrap().text;
+    refused(&mut t, "connector_add", json!({"definition": format!("api_key = \"x\"\n{blank}")}), "a credential never goes in a project file");
+    let b = ok(&mut t, "connector_add", json!({"definition": blank.replace("# auth =", "auth =").replace("my_service", "ratings")}));
+    assert_eq!(b["keyEnvironmentVariable"], "MY_SERVICE_KEY", "{b}");
+    let manifest = std::fs::read_to_string(std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).find(|p| p.to_string_lossy().ends_with(".project.toml")).unwrap()).unwrap();
+    assert!(manifest.contains("insights/reference/gleif.cconn") && manifest.contains("insights/reference/ratings.cconn"), "{manifest}");
+
+    let root = cobolt_project_tools::ProjectRoot::open(&dir).unwrap();
+    let mut host = HeadlessHost::new(&dir, "test");
+    let mut history = History::default();
+    flow::create(&mut host, &root, "targets_rated", "").unwrap();
+    let add = |node: Value| json!([{"op": "add", "path": "/nodes/-", "value": node}]);
+    for node in [
+        json!({"id": "t", "kind": "source", "source": "TARGETS"}),
+        json!({"id": "g", "kind": "enrich", "inputs": ["t"], "provider": "web.gleif", "map": {"lei": "region"}, "add": {"legal_name": "legal_name"}}),
+        json!({"id": "out", "kind": "output", "inputs": ["g"], "fields": [{"column": "legal_name", "label": "Company", "role": "dimension"}]}),
+    ] {
+        flow::apply_patch(&mut host, &root, "targets_rated", &add(node), &mut history).unwrap();
+    }
+    let opened = flow::open(&root, "targets_rated").unwrap();
+    let texts = |o: &Value| o["analysis"]["problems"].as_array().unwrap().iter().filter_map(|p| p["text"].as_str().map(str::to_string)).collect::<Vec<_>>();
+    let why = texts(&opened).join("\n");
+    assert!(why.contains("sends values to GLEIF: write its purpose first") && why.contains("must be materialized"), "{why}");
+    let patch = json!([{"op": "add", "path": "/nodes/1/purpose", "value": "Know our buyers"}, {"op": "add", "path": "/refresh", "value": {"mode": "materialized"}}]);
+    flow::apply_patch(&mut host, &root, "targets_rated", &patch, &mut history).unwrap();
+    assert_eq!(texts(&flow::open(&root, "targets_rated").unwrap()), Vec::<String>::new());
+    flow::preview(&host, &root, "targets_rated", "t").unwrap();
+    let e = flow::preview(&host, &root, "targets_rated", "g").unwrap_err().to_string();
+    assert!(e.contains("runs only when the query is refreshed"), "{e}");
+
+    // Damaged by hand: said, and offered to no step.
+    std::fs::write(dir.join("insights/reference/gleif.cconn"), "format = 1\n").unwrap();
+    let opened = flow::open(&root, "targets_rated").unwrap();
+    let why = opened["sourceProblems"].as_array().unwrap().iter().filter_map(Value::as_str).collect::<Vec<_>>().join("\n");
+    assert!(why.contains("insights/reference/gleif.cconn"), "{why}");
     clean(&dir);
 }
 

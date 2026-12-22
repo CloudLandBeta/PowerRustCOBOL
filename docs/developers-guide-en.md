@@ -21516,6 +21516,9 @@ Common Code and before Generated Code, with these groups:
 - **Reference Tables:** each table an Enrich step of a query can look rows up in, with its
   number of rows and its key; hover over it for its label, source and licence. **+** is
   **Add Reference Table…** (below).
+- **Outside Services:** each service a query may ask, with who receives the values and the
+  environment variable of its key. **+** is **Add Outside Service…** (*Asking an outside
+  service*, in 27.3).
 - **Queries:** each query with its number of steps, and its problems when it has some (hover
   over ⚠ to read them). **+** is **New Query…**: it asks for the query's name (letters, digits
   and `_`, the name insights read its result by) and a label, creates the query, and opens
@@ -21770,7 +21773,7 @@ removes what is selected.
 | **Calculate** | Adds columns, each from a formula. A formula can read the columns above it in the same step. |
 | **Aggregate** | Makes one row for each group, with sums, counts, distinct counts, averages, minimums, maximums, or the first or last value. |
 | **Fields** | Renames, retypes or removes columns. The others pass unchanged. |
-| **Enrich** | Adds columns looked up from reference data in the Backend: `geo.country` (codes, names, UN region, currency and time zone, from a country's code or name), `geo.subdivision` (a state or province), or one of the project's reference tables. A value that matches nothing gets empty columns. |
+| **Enrich** | Adds columns looked up from reference data in the Backend: `geo.country` (codes, names, UN region, currency and time zone, from a country's code or name), `geo.subdivision` (a state or province), one of the project's reference tables, or an outside service (below). A value that matches nothing gets empty columns. |
 | **Output** | The table the insight's visuals read. Each field has a label, a role (**dimension** to group by, **measure** to add up) and, for a measure, how it is summarized. A query has one Output. |
 
 The panel beside the graph edits the selected step and lists its columns and what is wrong with it.
@@ -21806,6 +21809,93 @@ Arithmetic with an empty value (`NULL`) is empty. Dividing by zero stops the que
 > **Note — on disk, a query is a *flow*.** Its file is `insights/flows/<name>.cflow`, and the agent
 > tool that converts a model is `model_to_flow`. They kept the name so that projects and scripts
 > already made go on working.
+
+#### Asking an outside service
+
+A reference table answers in your Backend. An outside service does not: the values you look up are
+sent to somebody else. So an Enrich step that asks one works by stricter rules.
+
+- **Only a refresh asks it.** The query must be **Materialized**. The Backend sends the values while
+  it refreshes the query; a reader's page and the IDE's preview never send anything. To see rows in
+  the Studio, preview the step before it.
+- **The step says why.** Its panel names the columns that leave and who receives them, and asks for
+  a **Purpose**. Without one the query has a problem and cannot run or be published. No column is
+  chosen for you unless it has the input's own name.
+- **A value is sent once.** The Backend keeps each answer, the ones the service did not know too,
+  for the days in **Keep answers (days)**: 30 when you leave it empty. They are in
+  `data/insights/enrichment/` in the Backend's folder. That folder lists the answers, but not the
+  values that were sent. Protect it as you protect the extracts.
+- **A row with an empty value** is not sent, and gets empty columns.
+
+**Add Outside Service…**, on the tree's *Outside Services* group, writes one of these and opens it in
+the editor:
+
+| Service | What it adds | Terms, as read on 2026-12-22 |
+|---|---|---|
+| **GLEIF** | A company's legal name, country, jurisdiction, status and legal form, from its Legal Entity Identifier (LEI) | CC0. Do not suggest that GLEIF supports or endorses your application |
+| **Nominatim** | Latitude, longitude and postal code from an address, on a Nominatim server of **your own** (`http://localhost:8080` until you change it). OpenStreetMap's public server does not take regular geocoding | ODbL. The credit *© OpenStreetMap contributors* must be shown |
+| **Blank** | A commented file to complete for another service | Read them before you send it anything |
+
+A service is a text file, `insights/reference/<name>.cconn`, and the provider `web.<name>`. This one
+sends up to 50 identifiers in each request:
+
+```toml
+format = 1
+name = "ratings"
+label = "A supplier's rating"
+sends_to = "Example Ratings"
+licence = "Contract 2026-114"
+
+[request]
+url = "https://api.example.com/v1/ratings?ids={id}"
+batch = 50
+per_minute = 60
+auth = { env = "RATINGS_KEY", header = "Authorization", prefix = "Bearer " }
+
+[[inputs]]
+name = "id"
+
+[response]
+items = "/data"
+about = "/id"
+
+[[outputs]]
+name = "rating"
+from = "/attributes/rating"
+sensitivity = "internal"
+```
+
+| In the file | Means |
+|---|---|
+| `sends_to` | Who receives the values. The Studio shows it before anything is sent |
+| `url` | The address, `https://`. `{id}` is replaced by the value of that input. `http://` is accepted for this computer only, or with `plain_http = true` for a service inside your own network. A redirect is not followed |
+| `method`, `headers`, `body` | `method = "POST"` with a JSON `body`, `{id}` inside a text of it |
+| `batch` | How many values go in one request, separated by commas. 1 when absent |
+| `per_minute`, `timeout_seconds` | The pace, and how long to wait for an answer: 60 and 30 when absent |
+| `record` | For one value per request: where the record is in the answer, as a JSON pointer |
+| `items`, `about` | For a batch: the list of records, and inside each the value it is about |
+| `outputs` | The columns. `from` is a JSON pointer inside the record; `type` is `text` when absent; `sensitivity` is judged from the name when absent |
+| `attribution` | A credit the licence asks for. It is shown under every visual of a query that uses the service |
+
+**The key** never goes in the file: a file that holds one is refused. `auth` names an environment
+variable, and the Backend reads the key from its own environment when it refreshes. The Studio and
+the page never receive it. On your computer, set the variable before you start the IDE or `rcrun`.
+On the server, it goes in the Backend's
+environment file (`/etc/<name>/backend.env` on Linux and macOS).
+
+**When the service fails.** One that is busy or cannot be reached is tried three more times, waiting as
+long as it asks. If it still fails, the refresh stops, the log says why, and the visuals keep
+answering from the last extract. What was answered is kept, so the next refresh goes on from there.
+The running Backend waits longer after each failed refresh, up to 15 minutes.
+
+**To ask again** before the answers expire, clear them, then refresh the query:
+
+```bash
+rcrun insight clear-cache ratings --folder .
+rcrun insight refresh suppliers_rated
+```
+
+A published version keeps the service's file it was published with, as it keeps its queries.
 
 #### Filters
 
@@ -22189,12 +22279,13 @@ call:
 | `insight_publish`, `insight_versions`, `insight_restore`, `insight_promote` | publishing, listing versions, restoring one and promoting one to Test or Production |
 | `datasource_add`, `datasource_test`, `datasource_sample` | adding, testing and sampling a data source (20 rows at most). `datasource_add` gives each column a sensitivity, as the wizard proposes, with the reason in `why`; its `sensitivity` argument sets a column's yourself |
 | `reference_add`, `reference_install` | adding a reference table from a project CSV (`insights/reference/`, the provider `ref.<name>` of a query's Enrich step; a column given no sensitivity is classified from its name and first rows, and the answer's `proposed` says why), and installing a dataset the product knows how to fetch: `ip_country` downloads IP-to-country data (PDDL-1.0) and checks its SHA-256 |
+| `connector_add` | adding an outside service a query's Enrich step asks (`insights/reference/<name>.cconn`, the provider `web.<name>`): `gleif`, `nominatim`, a blank one, or a file the agent writes. It sends nothing by itself, but a refresh of a query that uses it does |
 | `model_describe`, `model_apply_patch` | reading a model and changing it. A change that names a table or column no source has is refused. |
 | `model_to_flow` | *Convert to Query*: a model written as a query, with `notes` on the joins that may repeat rows. The model stays. |
 
-`insight_publish`, `insight_restore`, `insight_promote` and `reference_install` (it goes to the network) need your
-explicit go-ahead in the conversation, and the
-version's history records that an agent acted with it. The plugin's rule asks the agent to work
+`insight_publish`, `insight_restore`, `insight_promote`, `reference_install` (it goes to the network) and
+`connector_add` (values will leave the project) need your explicit go-ahead in the conversation. For
+the first three, the version's history records that an agent acted with it. The plugin's rule asks the agent to work
 through the tools, never to edit the generated programs, and to call a change done only when
 `insight_validate` is clean and it has looked at `insight_render`'s picture.
 
@@ -22297,7 +22388,8 @@ sudo /opt/myapp/bin/myapp-backend insight activate sales --version 2
 sudo /opt/myapp/bin/myapp-backend insight archive sales
 sudo /opt/myapp/bin/myapp-backend insight reactivate sales --version 3
 sudo /opt/myapp/bin/myapp-backend insight prune sales --keep 3
-sudo /opt/myapp/bin/myapp-backend insight refresh sales_monthly
+sudo /opt/myapp/bin/myapp-backend insight refresh sales_monthly --env-file /etc/myapp/backend.env
+sudo /opt/myapp/bin/myapp-backend insight clear-cache ratings
 ```
 
 - **activate** points the insight at another version the package carried. This is also how you
@@ -22307,10 +22399,13 @@ sudo /opt/myapp/bin/myapp-backend insight refresh sales_monthly
 - **reactivate** brings an archived insight back with the version you name.
 - **prune** removes the versions that are not among the newest ones you keep, the live one, and
   the one before it.
-- **refresh** refreshes a materialized flow now, whatever its schedule, using the Backend's own
-  data programs and connections. Use `--all` for every materialized flow the live versions read.
-  It prints the rows written. If it finds no such flow, it says which flows cannot be read and
-  why.
+- **refresh** refreshes a materialized query now, whatever its schedule, using the Backend's own
+  data programs and connections. Use `--all` for every materialized query the live versions read.
+  It prints the rows written. If it finds no such query, it says which queries cannot be read and
+  why. `--env-file` gives the command the secrets the service runs with: the passwords of its SQL
+  connections and the keys of the outside services its queries ask.
+- **clear-cache** forgets what an outside service answered, so the next refresh asks it again. Use
+  `--all` for every service. The visuals keep the last extract until that refresh.
 
 Each change takes effect at the next request, with no restart and no nginx reload. Each one is
 recorded as a line in `insights-audit.log` in the installation folder, naming the user who ran

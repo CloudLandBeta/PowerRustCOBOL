@@ -233,6 +233,7 @@ struct Host {
     refused: Option<cobolt_server::engine::Refusals>,
     drafts: bool,
     refreshes: bool,
+    outside: Option<Arc<dyn cobolt_server::engine::Outside>>,
 }
 
 impl CallHost for Host {
@@ -260,6 +261,10 @@ impl CallHost for Host {
 
     fn refreshes(&self) -> bool {
         self.refreshes
+    }
+
+    fn outside(&self) -> Option<Arc<dyn cobolt_server::engine::Outside>> {
+        self.outside.clone()
     }
 
     fn cancel_requested(&self) -> bool {
@@ -323,7 +328,7 @@ fn run_with(
     let requested = opts.cancel_requested.clone();
     // The server's file policy (`file_lock_wait_ms`): writers hold a file alone until they close it, and an OPEN waits.
     let control = CallControl::on(cancel.clone()).with_file_lock_wait(opts.file_lock_wait);
-    let host = Host { claims: opts.claims, roles: opts.roles, progress: opts.progress, emit: opts.emit, files: opts.files, requested: requested.clone(), refused: opts.refused, drafts: opts.drafts, refreshes: opts.refreshes };
+    let host = Host { claims: opts.claims, roles: opts.roles, progress: opts.progress, emit: opts.emit, files: opts.files, requested: requested.clone(), refused: opts.refused, drafts: opts.drafts, refreshes: opts.refreshes, outside: opts.outside };
     let texts: Vec<&str> = args.iter().map(String::as_str).collect();
     let called = match call(&texts, &control, Box::new(host)) {
         Ok(c) => c,

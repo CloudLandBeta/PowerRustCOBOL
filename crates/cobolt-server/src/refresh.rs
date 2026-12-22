@@ -14,6 +14,8 @@
 //! - **On schedule:** a running server looks every minute for the flows whose extract is due (never written, written by
 //!   another definition of the flow, or older than its `every_minutes`) and refreshes them one at a time, each a
 //!   `refresh` record in the log.
+//!   A refresh that fails is tried again later each time ([`pause`]), so a source or an outside service that is down is
+//!   not asked every minute.
 //! - **On command:** the operator's `insight refresh <flow>` ([`refresh`], from `rcrun` and from the installed Backend).
 
 use std::io::Write;
@@ -41,14 +43,22 @@ pub struct Refreshed {
 /// How often a running server looks for a due refresh.
 pub const EVERY: Duration = Duration::from_secs(60);
 
+/// How long a running server leaves a refresh that has failed `times` times in a row: two minutes, then twice as long
+/// each time, up to a quarter of an hour, so what is mended is soon noticed.
+pub fn pause(times: u32) -> Duration {
+    (EVERY * 2u32.saturating_pow(times.clamp(1, 5))).min(Duration::from_secs(15 * 60))
+}
+
 /// Refresh `job` now on `engine`: INSIGHT-SERVICE called with the `@refresh` request as the Backend's own call
 /// ([`ExecOptions::refreshes`]); `drafts` for a development run's Backend, which serves the drafts. Set `cancel` to stop
 /// it. Answers what was written, or why nothing was, in the service's or a data program's words.
 pub fn refresh(engine: &dyn Engine, backend: &Backend, job: &RefreshJob, drafts: bool, cancel: Arc<AtomicBool>) -> Result<Refreshed, String> {
     let prog = backend.program(cobolt_insight::player::SERVICE).ok_or("This Backend has no INSIGHT-SERVICE: the project has no insight, or it was built before it had one.")?;
+    let outside = crate::outside::Http::new(cancel.clone())?;
     let mut opts = ExecOptions::plain(cancel, Duration::from_secs(30));
     opts.drafts = drafts;
     opts.refreshes = true;
+    opts.outside = Some(Arc::new(outside));
     let record = refresh_query(&job.insight, &job.version, &job.flow);
     let r = engine.execute(prog, &[record.to_string()], opts).map_err(|e| e.message)?;
     let a: serde_json::Value = serde_json::from_str(r.returning.as_deref().unwrap_or("{}")).map_err(|e| format!("INSIGHT-SERVICE answered what is not an INSIGHT-ANSWER: {e}"))?;
@@ -79,6 +89,8 @@ pub(crate) async fn run_loop(shared: Arc<Shared>, root: PathBuf) {
     let timeout = Duration::from_millis(shared.cfg.limits.long_call_timeout_ms.max(shared.cfg.limits.call_timeout_ms));
     let mut tick = tokio::time::interval(EVERY);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    // The refreshes that failed: how many times in a row, and when to try again.
+    let mut failing: std::collections::HashMap<(String, String, String), (u32, Instant)> = std::collections::HashMap::new();
     loop {
         tokio::select! {
             _ = tick.tick() => {}
@@ -92,6 +104,10 @@ pub(crate) async fn run_loop(shared: Arc<Shared>, root: PathBuf) {
         for job in due {
             if *stop.borrow() {
                 return;
+            }
+            let which = (job.insight.clone(), job.version.clone(), job.flow.clone());
+            if failing.get(&which).is_some_and(|(_, again)| Instant::now() < *again) {
+                continue;
             }
             // One at a time, and within the server's limit of calls: a refresh reads every row of its sources.
             let Ok(_permit) = shared.calls.clone().acquire_owned().await else { return };
@@ -108,6 +124,12 @@ pub(crate) async fn run_loop(shared: Arc<Shared>, root: PathBuf) {
                 }
             };
             shared.sink.emit(&record(&job, &outcome, started.elapsed()));
+            if outcome.is_ok() {
+                failing.remove(&which);
+            } else {
+                let times = failing.get(&which).map_or(1, |(n, _)| n.saturating_add(1));
+                failing.insert(which, (times, Instant::now() + pause(times)));
+            }
         }
     }
 }
@@ -142,24 +164,30 @@ pub struct Opened {
     pub drafts: bool,
 }
 
-/// `insight refresh <flow>|--all [--reason TEXT] [--folder DIR]` (what follows `insight`): refresh one materialized
+/// `insight refresh <flow>|--all [--reason TEXT] [--folder DIR] [--env-file FILE]` (what follows `insight`): refresh one materialized
 /// flow, or every one the folder serves, now, whatever their schedule. `open` loads the Backend of the folder. Each
 /// refresh is said on `out` and written to the folder's `insights-audit.log` with `actor`. Exit codes: 0 done, 1
 /// refused or failed, 2 a usage error.
 pub fn command(program: &str, default_root: Option<&std::path::Path>, args: &[String], actor: &str, open: &dyn Fn(&std::path::Path) -> Result<Opened, String>, out: &mut dyn std::io::Write, err: &mut dyn std::io::Write) -> i32 {
-    let usage = format!("usage: {program} insight refresh <query>|--all [--reason TEXT] [--folder DIR]");
+    let usage = format!("usage: {program} insight refresh <query>|--all [--reason TEXT] [--folder DIR] [--env-file FILE]");
     let (mut flow, mut all, mut folder, mut reason) = (None::<String>, false, None::<PathBuf>, String::new());
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--all" => all = true,
-            "--folder" | "--reason" => {
+            "--folder" | "--reason" | "--env-file" => {
                 let Some(v) = it.next() else {
                     let _ = writeln!(err, "{a} needs a value.\n{usage}");
                     return 2;
                 };
                 if a == "--folder" {
                     folder = Some(PathBuf::from(v));
+                } else if a == "--env-file" {
+                    // The service's environment file: its connections' passwords and its services' keys.
+                    if let Err(e) = crate::service::apply_env_file(std::path::Path::new(v)) {
+                        let _ = writeln!(err, "{e}");
+                        return 1;
+                    }
                 } else {
                     reason = v.clone();
                 }

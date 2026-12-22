@@ -13,12 +13,17 @@
 //! - [`add`] a table from a CSV: the file is copied in, its descriptor written with the CSV's SHA-256 (so a file
 //!   changed since is refused rather than read), and both are listed.
 //!
-//! Publish freezes both files of every table in the version (spec 118 R15), and the Backend reads a version's tables
+//! - [`connectors`] the manifest's connectors (spec 118 T22): outside services, each a `<name>.cconn`
+//!   ([`cobolt_insight::enrich::connector::Connector`]) in the same folder and list, the provider `web.<name>`, tier 3.
+//!   [`add_connector`] writes one.
+//!
+//! Publish freezes both files of every table, and every connector, in the version (spec 118 R15), and the Backend reads a version's tables
 //! from there, so a published version keeps answering from the data it was published with.
 
 use std::path::Path;
 use std::sync::Arc;
 
+use cobolt_insight::enrich::connector::Connector;
 use cobolt_insight::enrich::table::{Match, RefTable, Table, REF_FORMAT};
 use cobolt_insight::enrich::Providers;
 use serde_json::{json, Value};
@@ -82,6 +87,100 @@ fn load_one(root: &ProjectRoot, r: &str) -> Result<Loaded, String> {
     Ok(Loaded { rel: r.to_string(), table, files })
 }
 
+/// A connector of the manifest, read.
+pub struct Connected {
+    /// The file's project-relative path.
+    pub rel: String,
+    pub connector: Arc<Connector>,
+    /// The file as it was read, for a version to freeze: `(file name, bytes)`.
+    pub file: (String, Vec<u8>),
+}
+
+/// The connectors of the manifest, and the problems of those that cannot be read, each under its file.
+pub fn connectors(root: &ProjectRoot) -> Result<(Vec<Connected>, Vec<String>), InsightError> {
+    let view = cobolt_compiler::project_manifest_view(root.manifest()).map_err(failed)?;
+    Ok(connectors_listed(root, &view.references))
+}
+
+/// [`connectors`] of `listed`, a `references` list as the IDE holds it.
+pub fn connectors_listed(root: &ProjectRoot, listed: &[String]) -> (Vec<Connected>, Vec<String>) {
+    let (mut out, mut problems) = (Vec::new(), Vec::new());
+    for r in listed.iter().filter(|r| is_connector(r)) {
+        match connect_one(root, r) {
+            Ok(c) => out.push(c),
+            Err(e) => problems.push(format!("{r}: {e}")),
+        }
+    }
+    (out, problems)
+}
+
+fn is_connector(rel: &str) -> bool {
+    rel.to_ascii_lowercase().ends_with(".cconn")
+}
+
+fn connect_one(root: &ProjectRoot, r: &str) -> Result<Connected, String> {
+    let p = root.resolve(r)?;
+    let bytes = std::fs::read(&p).map_err(|e| format!("cannot be read: {e}"))?;
+    let connector = Arc::new(Connector::from_toml(&String::from_utf8_lossy(&bytes))?);
+    Ok(Connected { rel: r.to_string(), connector, file: (p.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string(), bytes) })
+}
+
+/// A connector as the IDE's tree lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConnectorRow {
+    pub rel: String,
+    /// Its name (its provider is `web.<name>`), or the file's when it cannot be read.
+    pub name: String,
+    pub label: Option<String>,
+    /// Who receives the values.
+    pub sends_to: String,
+    /// The Backend's environment variable its key is read from.
+    pub key_env: Option<String>,
+    pub problem: Option<String>,
+}
+
+/// The connectors of `listed`, a `references` list as the IDE holds it. Never fails for one connector.
+pub fn connector_rows_listed(root: &ProjectRoot, listed: &[String]) -> Vec<ConnectorRow> {
+    listed
+        .iter()
+        .filter(|r| is_connector(r))
+        .map(|r| match connect_one(root, r) {
+            Ok(c) => {
+                let c = &c.connector;
+                ConnectorRow { rel: r.clone(), name: c.name.clone(), label: c.label.clone(), sends_to: c.sends_to.clone(), key_env: c.request.auth.as_ref().map(|a| a.env.clone()), problem: None }
+            }
+            Err(e) => {
+                let name = Path::new(r).file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
+                ConnectorRow { rel: r.clone(), name, label: None, sends_to: String::new(), key_env: None, problem: Some(format!("{r}: {e}")) }
+            }
+        })
+        .collect()
+}
+
+/// Adds the connector `text` describes: `insights/reference/<name>.cconn`, listed. It is read first, so one that
+/// holds a credential, or asks what makes no sense, is refused and nothing is written. Nothing is sent: a connector
+/// is asked only when the Backend refreshes a query that uses it.
+pub fn add_connector<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, text: &str) -> Result<Value, InsightError> {
+    use cobolt_insight::flow::Provider;
+    let c = Connector::from_toml(text).map_err(|e| InsightError::Invalid(vec![e]))?;
+    let dir = root.dir().join(REFERENCE_DIR);
+    let path = dir.join(format!("{}.cconn", c.name));
+    if path.exists() {
+        return Err(failed(format!("{} exists: the project has a connector {} already. To change it, change its file.", rel(root, &path), c.name)));
+    }
+    std::fs::create_dir_all(&dir).map_err(|e| failed(format!("{REFERENCE_DIR}: {e}")))?;
+    write_atomically(&path, text.as_bytes()).map_err(|e| failed(format!("{}: {e}", rel(root, &path))))?;
+    host.record(&rel(root, &path), FileList::References).map_err(failed)?;
+    host.written(&[path.clone()]);
+    Ok(json!({
+        "rel": rel(root, &path),
+        "provider": c.name(),
+        "sendsTo": c.sends_to,
+        "keyEnvironmentVariable": c.request.auth.as_ref().map(|a| a.env.clone()),
+        "catalogue": cobolt_insight::enrich::catalogue(&[&c as &dyn Provider])[0],
+    }))
+}
+
 /// A reference table as the IDE's tree lists it (spec 118 R11, T18).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReferenceRow {
@@ -122,11 +221,19 @@ pub fn rows_listed(root: &ProjectRoot, listed: &[String]) -> Vec<ReferenceRow> {
         .collect()
 }
 
-/// The providers the project's flows may use: the product's, then the project's tables that load. The problems of
-/// the others are answered beside.
+/// The providers the project's flows may use: the product's, then the project's tables that load and the connectors
+/// that can be read. The problems of the others are answered beside.
 pub fn providers(root: &ProjectRoot) -> Result<(Providers, Vec<String>), InsightError> {
-    let (tables, problems) = load(root)?;
-    Ok((Providers::with_tables(tables.into_iter().map(|l| l.table).collect()), problems))
+    let view = cobolt_compiler::project_manifest_view(root.manifest()).map_err(failed)?;
+    Ok(providers_listed(root, &view.references))
+}
+
+/// [`providers`] of `listed`, a `references` list as the IDE holds it.
+pub fn providers_listed(root: &ProjectRoot, listed: &[String]) -> (Providers, Vec<String>) {
+    let (tables, mut problems) = load_listed(root, listed);
+    let (connectors, more) = connectors_listed(root, listed);
+    problems.extend(more);
+    (Providers::with(tables.into_iter().map(|l| l.table).collect(), connectors.into_iter().map(|c| c.connector).collect()), problems)
 }
 
 fn toml_string(s: &str) -> String {

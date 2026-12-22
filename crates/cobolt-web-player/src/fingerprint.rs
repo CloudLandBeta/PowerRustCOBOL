@@ -36,6 +36,7 @@ pub const INPUTS: &[&str] = &[
     "crates/cobolt-web-player/parts",
     "crates/cobolt-web-player/vendor",
     "crates/cobolt-web-player/examples/build_player.rs",
+    "crates/cobolt-web-player/examples/support",
     "crates/cobolt-web-player/Cargo.toml",
     "crates/cobolt-web-player/Cargo.lock",
     "crates/cobolt-forms/src",

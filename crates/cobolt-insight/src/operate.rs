@@ -281,6 +281,25 @@ pub fn apply(root: &Path, id: &str, change: Change, actor: &str, reason: &str) -
     Ok(Done { message, changed: true })
 }
 
+/// Forgets the answers kept for the connector `provider`, or for every one when `None` (spec 118 T20, R21), so the next
+/// refresh asks its service again; recorded in [`AUDIT_FILE`]. What a query already shows stays until that refresh.
+pub fn clear_cache(root: &Path, provider: Option<&str>, actor: &str, reason: &str) -> Result<Done, String> {
+    let removed = crate::enrich::connector::clear(root, provider)?;
+    if removed.is_empty() {
+        return Ok(Done { message: format!("No answer of {} is kept in {}; nothing changed.", provider.unwrap_or("a connector"), root.display()), changed: false });
+    }
+    let record = serde_json::json!({ "kind": "audit", "time": crate::state::now_utc(), "action": "clear-cache", "actor": actor, "reason": reason.trim(), "removed": removed });
+    let path = root.join(AUDIT_FILE);
+    let message = format!("The answers kept for {} are removed: the next refresh asks for them again.", removed.join(", "));
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .and_then(|mut f| f.write_all(format!("{record}\n").as_bytes()))
+        .map_err(|e| format!("{message} But the audit line could not be written to {}: {e}.", path.display()))?;
+    Ok(Done { message, changed: true })
+}
+
 /// The audit line of a materialized flow refreshed on the operator's command (spec 118 T19): who, why, the flow and the
 /// definition that ran, and the rows written or why none were.
 pub fn audit_refresh(root: &Path, actor: &str, reason: &str, insight: &str, version: &str, flow: &str, outcome: &Result<u64, String>) -> Result<(), String> {
@@ -316,7 +335,7 @@ pub fn usage(program: &str, folder_required: bool) -> String {
     // Why, in the audit line.
     let r = " [--reason TEXT]";
     format!(
-        "usage: {program} insight list{f}\n       {program} insight versions <id>{f}\n       {program} insight activate <id> --version N{r}{f}\n       {program} insight archive <id>{r}{f}\n       {program} insight reactivate <id> --version N{r}{f}\n       {program} insight prune <id> --keep N{r}{f}\n       {program} insight refresh <query>|--all{r}{f}\n"
+        "usage: {program} insight list{f}\n       {program} insight versions <id>{f}\n       {program} insight activate <id> --version N{r}{f}\n       {program} insight archive <id>{r}{f}\n       {program} insight reactivate <id> --version N{r}{f}\n       {program} insight prune <id> --keep N{r}{f}\n       {program} insight refresh <query>|--all{r}{f} [--env-file FILE]\n       {program} insight clear-cache <connector>|--all{r}{f}\n"
     )
 }
 
@@ -328,6 +347,7 @@ pub fn cli(program: &str, default_root: Option<&Path>, args: &[String], actor: &
         2
     };
     let mut words: Vec<&str> = Vec::new();
+    let mut all = false;
     let (mut folder, mut number, mut keep, mut reason): (Option<PathBuf>, Option<u32>, Option<usize>, String) = (None, None, None, String::new());
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -349,6 +369,7 @@ pub fn cli(program: &str, default_root: Option<&Path>, args: &[String], actor: &
                 Ok(n) => keep = Some(n),
                 Err(e) => return usage_error(err, e),
             },
+            "--all" => all = true,
             "-h" | "--help" => {
                 let _ = write!(out, "{}", usage(program, default_root.is_none()));
                 return 0;
@@ -364,7 +385,12 @@ pub fn cli(program: &str, default_root: Option<&Path>, args: &[String], actor: &
         let _ = writeln!(err, "{e}");
         1
     };
+    if all && words != ["clear-cache"] {
+        return usage_error(err, "Unknown option --all.".into());
+    }
     match (words.as_slice(), number, keep) {
+        (["clear-cache"], None, None) if all => report(clear_cache(&root, None, actor, &reason), out, err),
+        (["clear-cache", connector], None, None) => report(clear_cache(&root, Some(connector), actor, &reason), out, err),
         (["list"], None, None) => match list(&root) {
             Ok(rows) if rows.is_empty() => {
                 let _ = writeln!(out, "No insight is deployed in {}.", root.display());

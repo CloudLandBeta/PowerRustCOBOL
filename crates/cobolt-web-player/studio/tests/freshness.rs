@@ -66,3 +66,26 @@ fn the_page_loads_only_what_is_shipped_by_relative_urls() {
     let js = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("web/index.js")).unwrap();
     assert!(js.contains("from './studio.js'") && js.contains("fetch('api/session'"));
 }
+
+/// No file shipped to a reader says where it was built: the builder's home folder names a person.
+#[test]
+fn no_shipped_file_holds_a_folder_of_the_machine_that_built_it() {
+    fn walk(dir: &Path, bad: &mut Vec<String>) {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk(&p, bad);
+                continue;
+            }
+            let bytes = std::fs::read(&p).unwrap();
+            for place in ["/Users/", "/private/tmp/", "/.cargo/", "/.rustup/", "\\Users\\"] {
+                if bytes.windows(place.len()).any(|w| w == place.as_bytes()) {
+                    bad.push(format!("{} holds {place}", p.display()));
+                }
+            }
+        }
+    }
+    let mut bad = Vec::new();
+    walk(&root().join("assets/insight-studio"), &mut bad);
+    assert!(bad.is_empty(), "{bad:#?}");
+}

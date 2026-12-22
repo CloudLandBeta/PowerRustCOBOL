@@ -154,6 +154,8 @@ pub struct Plan {
     feeds: Vec<Feed>,
     /// What a flow's `TODAY()` reads.
     today: EvalContext,
+    /// What must be shown beside the answer: [`Curated::credits`] of the queries it reads.
+    credits: Vec<String>,
 }
 
 /// Where a table's rows come from.
@@ -299,6 +301,18 @@ pub struct Run {
     batches: Vec<Rows>,
     /// The first row refused, and why: [`Run::answer`] answers it.
     failed: Option<String>,
+    /// How a refresh's connectors reach their services ([`Run::reach`]).
+    outside: Option<Reach>,
+}
+
+/// The [`crate::enrich::connector::Outside`] of a run.
+#[derive(Clone)]
+struct Reach(std::sync::Arc<dyn crate::enrich::connector::Outside>);
+
+impl std::fmt::Debug for Reach {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Reach")
+    }
 }
 
 /// A materialized flow's refresh (spec 118 R14, T19): every Source step its Output reads, asked for its columns with
@@ -315,12 +329,12 @@ pub struct Refreshing {
 impl Run {
     pub fn new(plan: Plan) -> Run {
         let n = plan.requests.len();
-        Run { plan: Some(plan), refresh: None, answered: None, next: 0, batches: vec![Vec::new(); n], failed: None }
+        Run { plan: Some(plan), refresh: None, answered: None, next: 0, outside: None, batches: vec![Vec::new(); n], failed: None }
     }
 
     /// A run that asks no data program and answers `json` (a manifest request, P13).
     pub fn answered(json: String) -> Run {
-        Run { plan: None, refresh: None, answered: Some(json), next: 0, batches: Vec::new(), failed: None }
+        Run { plan: None, refresh: None, answered: Some(json), next: 0, outside: None, batches: Vec::new(), failed: None }
     }
 
     /// The refresh of `curated` (materialized), over `sources` (the data sources it was checked against): its
@@ -334,7 +348,13 @@ impl Run {
         check_requests(&requests)?;
         let n = requests.len();
         let job = Refreshing { curated: curated.clone(), requests, root: root.to_path_buf(), now: now.to_string(), today };
-        Ok(Run { plan: None, refresh: Some(Box::new(job)), answered: None, next: 0, batches: vec![Vec::new(); n], failed: None })
+        Ok(Run { plan: None, refresh: Some(Box::new(job)), answered: None, next: 0, outside: None, batches: vec![Vec::new(); n], failed: None })
+    }
+
+    /// Lets this run's connectors ask their services through `outside` (spec 118 T22). The Backend gives it to its own
+    /// refreshes only; without it a step that sends values out is refused.
+    pub fn reach(&mut self, outside: Option<std::sync::Arc<dyn crate::enrich::connector::Outside>>) {
+        self.outside = outside.map(Reach);
     }
 
     pub fn plan(&self) -> Option<&Plan> {
@@ -399,7 +419,11 @@ impl Run {
             return Err(format!("DS-{source} was not asked yet; call INSIGHT-NEXT-REQUEST until its handle is 0."));
         }
         let table = plan.combine(&self.batches)?;
-        table.to_json_within(cap).ok_or_else(|| format!("The answer's columns alone are longer than its {cap} bytes."))
+        // `{"columns": …, "rows": …}`, and its credits when a licence asks for them.
+        let credits = if plan.credits.is_empty() { String::new() } else { format!(",\"credits\":{}", serde_json::json!(plan.credits)) };
+        let (mut json, cut) = table.to_json_within(cap.saturating_sub(credits.len())).ok_or_else(|| format!("The answer's columns alone are longer than its {cap} bytes."))?;
+        json.insert_str(json.len() - 1, &credits);
+        Ok((json, cut))
     }
 
     /// A refresh's answer: the flow run over every batch, its rows written as the extract, and one row saying so.
@@ -417,7 +441,8 @@ impl Run {
             }
         };
         let c = &job.curated;
-        let providers = c.providers.refs();
+        let live = self.outside.as_ref().map(|o| c.providers.live(&o.0, &job.root));
+        let providers = live.as_ref().unwrap_or(&c.providers).refs();
         let cx = FlowContext { sources: &[], providers: &providers };
         let rows = flow::run(&c.flow, &c.analysis, &cx, None, &mut read, &job.today).map_err(|e| format!("The query {}: {e}", c.table.name))?;
         let meta = crate::extract::write(&job.root, c, &rows, &job.now)?;
@@ -603,7 +628,13 @@ pub fn plan(sent: &Sent, catalog: &Catalog) -> Result<Plan, Refused> {
         }
     }
     check_requests(&requests)?;
-    Ok(Plan { statement: sent.clone(), requests, columns, asks, numeric_fields, feeds, today: catalog.today() })
+    let mut credits: Vec<String> = Vec::new();
+    for c in asks.iter().filter_map(|a| catalog.curated_of(&a.table)).flat_map(|c| c.credits()) {
+        if !credits.contains(&c) {
+            credits.push(c);
+        }
+    }
+    Ok(Plan { statement: sent.clone(), requests, columns, asks, numeric_fields, feeds, today: catalog.today(), credits })
 }
 
 /// Refuses a request that would not fit `INSIGHT-REQUEST`.

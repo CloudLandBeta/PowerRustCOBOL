@@ -188,34 +188,40 @@ pub fn run(
                 let layout = fields_layout(columns, s);
                 rows.iter().map(|row| layout.iter().map(|(k, c)| convert(&row[*k], s[*k].ty, c.ty)).collect()).collect()
             }
-            Node::Enrich { provider, map, add, .. } => {
+            Node::Enrich { provider, map, add, expiry_days, .. } => {
                 let (rows, s) = input(0);
                 let p = cx.provider(provider).ok_or_else(|| err(format!("There is no enrichment provider {provider}.")))?;
                 let wants = p.inputs();
                 let from: Vec<(usize, ColumnType)> = wants.iter().map(|(w, ty)| (s.iter().position(|c| Some(&c.name) == map.get(w)).expect("a checked map"), *ty)).collect();
                 let outputs = p.outputs();
                 let picks: Vec<usize> = add.values().map(|o| outputs.iter().position(|x| x.name == *o).expect("a checked output")).collect();
-                let mut cache: HashMap<Vec<Option<String>>, Vec<Value>> = HashMap::new();
-                let mut out = Vec::with_capacity(rows.len());
+                // Each combination of values is looked up once, all of them together.
+                let mut places: HashMap<Vec<Option<String>>, usize> = HashMap::new();
+                let mut asked: Vec<Vec<Value>> = Vec::new();
+                let mut at = Vec::with_capacity(rows.len());
                 for row in rows {
                     let args: Vec<Value> = from.iter().map(|(k, ty)| convert(&row[*k], s[*k].ty, *ty)).collect();
-                    let key: Vec<Option<String>> = args.iter().map(key).collect();
-                    let found = match cache.get(&key) {
-                        Some(v) => v.clone(),
-                        None => {
-                            let v = p.lookup(&args).map_err(|m| err(format!("{provider}: {m}")))?;
-                            if v.len() != outputs.len() {
-                                return Err(err(format!("{provider} answered {} values for {} columns.", v.len(), outputs.len())));
-                            }
-                            cache.insert(key, v.clone());
-                            v
-                        }
-                    };
-                    let mut row = row.clone();
-                    row.extend(picks.iter().map(|&i| found[i].clone()));
-                    out.push(row);
+                    let place = *places.entry(args.iter().map(key).collect()).or_insert(asked.len());
+                    if place == asked.len() {
+                        asked.push(args);
+                    }
+                    at.push(place);
                 }
-                out
+                let found = p.lookup_all(&asked, &super::Step { expiry_days: *expiry_days }).map_err(|m| err(format!("{provider}: {m}")))?;
+                if found.len() != asked.len() {
+                    return Err(err(format!("{provider} answered {} rows for {}.", found.len(), asked.len())));
+                }
+                if let Some(v) = found.iter().find(|v| v.len() != outputs.len()) {
+                    return Err(err(format!("{provider} answered {} values for {} columns.", v.len(), outputs.len())));
+                }
+                rows.iter()
+                    .zip(at)
+                    .map(|(row, place)| {
+                        let mut row = row.clone();
+                        row.extend(picks.iter().map(|&i| found[place][i].clone()));
+                        row
+                    })
+                    .collect()
             }
             Node::Output { fields, .. } => {
                 let (rows, s) = input(0);

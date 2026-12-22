@@ -802,6 +802,8 @@ pub struct CoboltApp {
     datasource_wizard: Option<crate::panels::insight_datasource::DataSourceWizard>,
     /// Spec 118 T18 — Add Reference Table….
     reference_dialog: Option<crate::panels::insight_reference::ReferenceDialog>,
+    /// *Add Outside Service…* (spec 118 T22), while it is open.
+    connector_dialog: Option<crate::panels::insight_connector::ConnectorDialog>,
     /// Spec 117 T32: the Studio's loopback server, while the project it was opened for is open.
     insight_studio: Option<cobolt_project_tools::insight_studio::StudioServer>,
     /// Spec 117 T35: how the Studio's canvas reaches the project's development Backend, once the Studio is open.
@@ -2442,6 +2444,7 @@ impl CoboltApp {
             insight_dialog: None,
             datasource_wizard: None,
             reference_dialog: None,
+            connector_dialog: None,
             insight_studio: None,
             studio_link: None,
             studio_backend_starting: false,
@@ -18033,6 +18036,7 @@ impl eframe::App for CoboltApp {
         self.show_insight_dialog(ctx);
         self.show_datasource_wizard(ctx);
         self.show_reference_dialog(ctx);
+        self.show_connector_dialog(ctx);
         self.show_install_modal(ctx);
         self.poll_backend(ctx);
         self.sync_studio_link(ctx);
@@ -18422,6 +18426,7 @@ impl eframe::App for CoboltApp {
                         | ProjectPanelEvent::Insight { .. }
                         | ProjectPanelEvent::AddDataSource
                         | ProjectPanelEvent::AddReference
+                        | ProjectPanelEvent::AddConnector
                         | ProjectPanelEvent::NewFlow
                         | ProjectPanelEvent::ConvertModel(_)
                         | ProjectPanelEvent::OpenFlow(_)
@@ -18438,6 +18443,7 @@ impl eframe::App for CoboltApp {
                         | ProjectPanelEvent::NewModel
                         | ProjectPanelEvent::NewInsight
                         | ProjectPanelEvent::AddReference
+                        | ProjectPanelEvent::AddConnector
                         | ProjectPanelEvent::NewFlow
                         | ProjectPanelEvent::ConvertModel(_)
                         | ProjectPanelEvent::OpenFlow(_)
@@ -18461,6 +18467,7 @@ impl eframe::App for CoboltApp {
                     ProjectPanelEvent::ConvertModel(rel) => self.convert_model_dialog(&rel),
                     ProjectPanelEvent::OpenFlow(name) => self.open_flow_in_studio(&name),
                     ProjectPanelEvent::AddReference => self.open_reference_dialog(),
+                    ProjectPanelEvent::AddConnector => self.connector_dialog = Some(Default::default()),
                     ProjectPanelEvent::OpenGraceChat => {
                         self.show_grace_chat = true;
                         self.show_project_settings = false;

@@ -82,12 +82,17 @@ pub struct ExecOptions {
     /// the server's own scheduler and by the operator's `insight refresh`, never for a WebSocket call. A development
     /// run allows any caller's.
     pub refreshes: bool,
+    /// How that refresh's connectors reach their services (spec 118 T22): given by the server to its own refreshes only.
+    pub outside: Option<Arc<dyn Outside>>,
 }
 
 /// Where an engine reports a refusal: `(code, note, about)`. The note is a `&'static str`, so nothing the caller
 /// sent reaches the log through it. `about` holds the names the request gave, each a plain name or `?`
 /// ([`InsightAbout`]).
 pub type Refusals = Box<dyn Fn(u32, &'static str, &InsightAbout) + Send>;
+
+/// How a refresh's connectors reach their services (spec 118 T22).
+pub use cobolt_insight::enrich::connector::Outside;
 
 /// What a refused insight request named (spec 117 T65): the `audit` record's insight, version, page and visual.
 pub use cobolt_runtime::interpreter::remote::InsightAbout;
@@ -108,6 +113,7 @@ impl ExecOptions {
             refused: None,
             drafts: false,
             refreshes: false,
+            outside: None,
         }
     }
 }

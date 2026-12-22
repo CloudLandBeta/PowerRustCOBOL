@@ -98,6 +98,8 @@ pub enum ProjectPanelEvent {
     OpenFlow(String),
     /// Spec 118 T18 — *Add Reference Table…* on the Reference Tables group.
     AddReference,
+    /// Spec 118 T22 — *Add Outside Service…* on the Outside Services group.
+    AddConnector,
     /// Spec 118 T24 (R29) — *Convert to Flow…* on a model: its project path.
     ConvertModel(String),
     /// Spec 117 T28 — a command of an insight's context menu.
@@ -223,6 +225,7 @@ struct PrepCache {
     stamp: Vec<(PathBuf, Option<(u64, SystemTime)>)>,
     flows: Vec<cobolt_project_tools::insight_flow::FlowRow>,
     references: Vec<cobolt_project_tools::insight_reference::ReferenceRow>,
+    connectors: Vec<cobolt_project_tools::insight_reference::ConnectorRow>,
     /// Why neither could be read (the manifest).
     error: Option<String>,
 }
@@ -1216,18 +1219,22 @@ impl ProjectPanel {
                 let files = &proj.files;
                 let read = cobolt_project_tools::ProjectRoot::open(&root).map(|r| {
                     let flows = cobolt_project_tools::insight_flow::rows_listed(&r, &files.datasources, &files.flows, &files.references).0;
-                    (flows, cobolt_project_tools::insight_reference::rows_listed(&r, &files.references))
+                    (
+                        flows,
+                        cobolt_project_tools::insight_reference::rows_listed(&r, &files.references),
+                        cobolt_project_tools::insight_reference::connector_rows_listed(&r, &files.references),
+                    )
                 });
-                let (flows, references, error) = match read {
-                    Ok((f, r)) => (f, r, None),
-                    Err(e) => (Vec::new(), Vec::new(), Some(e)),
+                let (flows, references, connectors, error) = match read {
+                    Ok((f, r, c)) => (f, r, c, None),
+                    Err(e) => (Vec::new(), Vec::new(), Vec::new(), Some(e)),
                 };
-                self.prep = Some(PrepCache { looked_at: std::time::Instant::now(), stamp, flows, references, error });
+                self.prep = Some(PrepCache { looked_at: std::time::Instant::now(), stamp, flows, references, connectors, error });
             } else if let Some(c) = self.prep.as_mut() {
                 c.looked_at = std::time::Instant::now();
             }
         }
-        let (flows, references, prep_error) = self.prep.as_ref().map(|c| (c.flows.clone(), c.references.clone(), c.error.clone())).unwrap_or_default();
+        let (flows, references, connectors, prep_error) = self.prep.as_ref().map(|c| (c.flows.clone(), c.references.clone(), c.connectors.clone(), c.error.clone())).unwrap_or_default();
         let add_reference = group(ui, "references", ide("Reference Tables"), Some(ide("Add Reference Table…")), &mut |ui| {
             if let Some(e) = &prep_error {
                 ui.label(RichText::new(format!("  ⚠ {e}")).color(crate::theme::active().warn).small());
@@ -1256,6 +1263,36 @@ impl ProjectPanel {
         });
         if add_reference {
             events.push(ProjectPanelEvent::AddReference);
+        }
+
+        // Spec 118 T22 — the outside services: who each sends to, and the environment variable of its key.
+        let add_connector = group(ui, "connectors", ide("Outside Services"), Some(ide("Add Outside Service…")), &mut |ui| {
+            if prep_error.is_some() {
+                return;
+            }
+            if connectors.is_empty() {
+                return empty(ui);
+            }
+            for c in &connectors {
+                let detail = match (&c.problem, &c.key_env) {
+                    (Some(_), _) => tr.ins_unreadable.to_string(),
+                    (None, None) => idef("sends to {}", &[&c.sends_to]),
+                    (None, Some(k)) => idef("sends to {} · key in {}", &[&c.sends_to, k]),
+                };
+                let resp = row(ui, "globe", &c.name, &detail, c.problem.as_deref());
+                let resp = match &c.label {
+                    Some(l) => resp.on_hover_text(l),
+                    None => resp,
+                };
+                #[cfg(test)]
+                ui.data_mut(|d| d.insert_temp(egui::Id::new(("insight_row_text", c.rel.as_str())), format!("{} {detail}", c.name)));
+                if resp.clicked() {
+                    open(events, &c.rel);
+                }
+            }
+        });
+        if add_connector {
+            events.push(ProjectPanelEvent::AddConnector);
         }
 
         // Spec 118 R11 — New Flow… and Open in Studio open the Data mode on the flow.
@@ -3796,12 +3833,14 @@ mod insights_category_rows {
         };
         cobolt_project_tools::insight_reference::add(&mut host, &pr, &table).unwrap();
         cobolt_project_tools::insight_flow::create(&mut host, &pr, "clean_sales", "Clean sales").unwrap();
+        let gleif = cobolt_project_tools::insight_connector::preset("gleif").unwrap();
+        cobolt_project_tools::insight_reference::add_connector(&mut host, &pr, gleif.text).unwrap();
         std::fs::write(root.join("insights/flows/broken.cflow"), "{ not a flow").unwrap();
         let mut proj = CoboltProject::new("Demo", "src/main.cbl");
-        for rel in ["insights/reference/suppliers.cref", "insights/reference/suppliers.csv", "insights/flows/clean_sales.cflow", "insights/flows/broken.cflow"] {
+        for rel in ["insights/reference/suppliers.cref", "insights/reference/suppliers.csv", "insights/reference/gleif.cconn", "insights/flows/clean_sales.cflow", "insights/flows/broken.cflow"] {
             proj.add_file(rel);
         }
-        assert_eq!((proj.files.flows.len(), proj.files.references.len()), (2, 2));
+        assert_eq!((proj.files.flows.len(), proj.files.references.len()), (2, 3));
 
         let ctx = egui::Context::default();
         let mut panel = ProjectPanel { root: Some(root.to_path_buf()), ..Default::default() };
@@ -3809,6 +3848,7 @@ mod insights_category_rows {
         frame(&ctx, 0.0, vec![], &mut panel, &proj, &mut out);
         frame(&ctx, 0.4, vec![], &mut panel, &proj, &mut out);
         assert_eq!(text(&ctx, "insights/reference/suppliers.cref").as_deref(), Some("suppliers 3 rows · key code"));
+        assert_eq!(text(&ctx, "insights/reference/gleif.cconn").as_deref(), Some("gleif sends to GLEIF"), "spec 118 T22");
         assert_eq!(text(&ctx, "insights/reference/suppliers.csv"), None, "a table's CSV is not a row of its own");
         assert_eq!(text(&ctx, "insights/flows/clean_sales.cflow").as_deref(), Some("Clean sales 0 steps · 1 problems"), "a blank flow has no Output yet");
         let tr = crate::i18n::Language::English.tr();

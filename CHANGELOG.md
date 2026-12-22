@@ -1,6 +1,26 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.238 — 2026-12-22
+
+**New: a query can ask an outside service (spec 118, T20 and T22).** An Enrich step can now add columns from a service outside your Backend, such as a company's details from its LEI. Values leave the project, so it works by stricter rules than a reference table.
+- **Only a refresh sends anything.** The query must be materialized, and the Backend asks the service while it refreshes it. A reader's page and the IDE's preview never do.
+- **The Studio says what leaves.** The step's panel names the columns sent and who receives them, and asks for the **Purpose**. Without a purpose the query cannot run or be published.
+- **A value is sent once.** The Backend keeps each answer for the days the step says (30 when it does not), including what the service did not know. Its files do not list the values sent. `insight clear-cache <service>|--all` forgets the answers, and is recorded in `insights-audit.log`.
+- **The key stays in the Backend's environment.** The service's file names the environment variable; a file with a credential in it is refused. The Studio, the page and the messages never have the key.
+- **Kept on its address.** `https://` only, except on this computer or where you allow it; no redirect is followed. A busy service is waited for, and a refresh that fails keeps the last extract and what was already answered.
+- **Adding one.** The project tree has a new group, **Outside Services**, with **Add Outside Service…**: GLEIF (CC0), Nominatim on your own server (ODbL), or a commented blank. Each is a text file, `insights/reference/<name>.cconn`, and a published version freezes it.
+- **Credits.** When a licence asks for one, the credit is shown under every visual of the query, on the published page, in a form's Viewer and in the Studio.
+- **Agents.** The new tool `connector_add` adds a service (86 tools).
+
+**Changed:** `insight refresh` takes `--env-file FILE`, the environment file the Backend's service runs with, so a refresh on command has the same SQL passwords and service keys.
+
+**Changed:** a scheduled refresh that fails is tried again after 2 minutes, then after longer each time, up to 15. Until now it was tried every minute.
+
+**Developer's Guide:** a new section, *Asking an outside service*, in 27.3.
+
+**Fixed:** the web player, its parts and the Studio held the paths of the folder they were built in, home folder included, so every published page carried them. The builds now leave them out, and a test keeps it so.
+
 ## 2.1.237 — 2026-12-22
 
 **One word for one thing: a *query* (spec 124, T8).** What the IDE called a *flow* or a *prep flow* is now a *query* wherever you read it.

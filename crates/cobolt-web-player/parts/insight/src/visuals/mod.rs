@@ -162,12 +162,17 @@ impl Paint {
 /// The kinds Phase 1 draws (plan D8).
 pub const DRAWN: [VisualKind; 8] = [VisualKind::Kpi, VisualKind::Gauge, VisualKind::Column, VisualKind::Bar, VisualKind::Line, VisualKind::Area, VisualKind::Donut, VisualKind::Table];
 
+/// The height of the line of credits.
+const CREDIT: f64 = 14.0;
+
 /// Draw `visual` from `answer`, for a card body `w` × `h` CSS pixels.
 pub fn draw(visual: &Visual, fields: &[PageField], answer: &Answered, w: f64, h: f64, paint: &Paint, motion: &Motion) -> Result<Drawn, String> {
     let still = motion.reduce || !visual.anim;
     let m = Motion { t: if still { 1.0 } else { ease(motion.t.clamp(0.0, 1.0)) }, previous: if still { None } else { motion.previous }, highlight: motion.highlight, band: motion.band, reduce: motion.reduce };
-    let cx = Cx { visual, fields, w: w.max(40.0), h: h.max(30.0), paint, motion: m };
-    let markup = match visual.kind {
+    // What a licence asks to show has a line of its own under the visual, whatever its kind.
+    let credit = if answer.credits.is_empty() { 0.0 } else { CREDIT };
+    let cx = Cx { visual, fields, w: w.max(40.0), h: (h - credit).max(30.0), paint, motion: m };
+    let mut markup = match visual.kind {
         VisualKind::Kpi => kpi::draw(&cx, answer)?,
         VisualKind::Gauge => gauge::draw(&cx, answer)?,
         VisualKind::Column => bars::draw(&cx, answer, false)?,
@@ -178,6 +183,19 @@ pub fn draw(visual: &Visual, fields: &[PageField], answer: &Answered, w: f64, h:
         VisualKind::Table => table::draw(&cx, answer)?,
         other => return Err(format!("{} visuals are drawn from a later phase (plan D8).", kind_name(other))),
     };
+    if credit > 0.0 {
+        let line = answer.credits.join(" · ");
+        // Smaller when the visual is narrow; whole on hover whatever its size.
+        let size = (cx.w / (line.chars().count() as f64 * 0.52)).clamp(6.0, 9.0);
+        markup.push_str(&format!(
+            "<svg class=\"pr-iv pr-iv-credit\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {0} {CREDIT}\" width=\"{0}\" height=\"{CREDIT}\"><title>{1}</title><text x=\"{2}\" y=\"{3}\" text-anchor=\"end\" font-size=\"{size:.1}\" fill=\"{4}\">{1}</text></svg>",
+            cx.w,
+            esc(&line),
+            cx.w - 2.0,
+            CREDIT - 4.0,
+            rgb(paint.muted)
+        ));
+    }
     let nodes = markup.matches('<').count() - markup.matches("</").count();
     Ok(Drawn { markup, nodes, colors: paint.colors() })
 }

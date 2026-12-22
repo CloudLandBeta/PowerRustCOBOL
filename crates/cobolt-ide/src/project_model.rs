@@ -923,7 +923,7 @@ impl InsightList {
             Some("cdsrc") => Some(InsightList::Datasources),
             Some("csem") => Some(InsightList::Models),
             Some("cflow") => Some(InsightList::Flows),
-            Some("cref") => Some(InsightList::References),
+            Some("cref" | "cconn") => Some(InsightList::References),
             // A reference table's data travels with its descriptor.
             Some("csv") if rel.strip_prefix("insights/reference/").is_some_and(|n| !n.is_empty() && !n.contains('/')) => Some(InsightList::References),
             _ => None,
@@ -3299,6 +3299,7 @@ mod project_kind_tests {
         assert_eq!(InsightList::of_path("insights/flows/sales_prepared.cflow"), Some(InsightList::Flows), "spec 118 R1");
         assert_eq!(InsightList::of_path("insights/a/versions/v0001/flows/f.cflow"), None, "a frozen flow is in no list");
         assert_eq!(InsightList::of_path("insights/reference/postal.cref"), Some(InsightList::References), "spec 118 T11");
+        assert_eq!(InsightList::of_path("insights/reference/gleif.cconn"), Some(InsightList::References), "spec 118 T22");
         assert_eq!(InsightList::of_path("insights/reference/postal.csv"), Some(InsightList::References), "its data with it");
         assert_eq!(InsightList::of_path("data/postal.csv"), None, "any other CSV is not a reference table's");
         assert_eq!(InsightList::of_path("insights/a/versions/v0001/insight.cins"), None);

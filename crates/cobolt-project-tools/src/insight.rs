@@ -332,7 +332,16 @@ fn read_draft(root: &ProjectRoot, id: &str) -> Result<Draft, Vec<String>> {
             read_paths.push(p);
         }
     }
-    let providers = cobolt_insight::enrich::Providers::with_tables(tables.into_iter().map(|t| t.table).collect());
+    // The connectors (spec 118 T22): a published version asks what it was published to ask.
+    let (connectors, connector_problems) = crate::insight_reference::connectors(root).map_err(|e| vec![e.to_string()])?;
+    problems.extend(connector_problems);
+    for c in &connectors {
+        files.push((format!("reference/{}", c.file.0), c.file.1.clone()));
+        if let Ok(p) = root.resolve(&c.rel) {
+            read_paths.push(p);
+        }
+    }
+    let providers = cobolt_insight::enrich::Providers::with(tables.into_iter().map(|t| t.table).collect(), connectors.into_iter().map(|c| c.connector).collect());
     let (curated, broken) = cobolt_insight::flow::Curated::all(flows, &sources, &providers);
     if problems.is_empty() {
         Ok(Draft { insight, model, sources, curated, broken, files, read: read_paths })

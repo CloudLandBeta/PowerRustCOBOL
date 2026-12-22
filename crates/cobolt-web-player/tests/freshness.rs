@@ -170,3 +170,26 @@ fn the_build_record_lists_each_variants_sizes_before_and_after_wasm_opt() {
     }
     println!("Build record sizes (opt-level s): {seen:?}");
 }
+
+/// No file shipped to a reader says where it was built: the builder's home folder names a person.
+#[test]
+fn no_shipped_file_holds_a_folder_of_the_machine_that_built_it() {
+    fn walk(dir: &Path, bad: &mut Vec<String>) {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk(&p, bad);
+                continue;
+            }
+            let bytes = std::fs::read(&p).unwrap();
+            for place in ["/Users/", "/private/tmp/", "/.cargo/", "/.rustup/", "\\Users\\"] {
+                if bytes.windows(place.len()).any(|w| w == place.as_bytes()) {
+                    bad.push(format!("{} holds {place}", p.display()));
+                }
+            }
+        }
+    }
+    let mut bad = Vec::new();
+    walk(&root().join("assets/web-player"), &mut bad);
+    assert!(bad.is_empty(), "{bad:#?}");
+}

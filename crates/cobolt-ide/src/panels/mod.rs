@@ -71,6 +71,7 @@ pub mod sql_connections;
 pub mod insight_versions;
 /// Spec 117 T29 — Add Data Source…, the data-source wizard.
 pub mod insight_datasource;
+pub mod insight_connector;
 pub mod insight_reference;
 pub mod tab_order;
 pub mod target_picker;

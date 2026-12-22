@@ -65,6 +65,8 @@ pub struct BackendHooks {
     /// Whether this call may ask a materialized flow's refresh: the server's own scheduler's, and the operator's
     /// `insight refresh` (spec 118 T19). A development run allows any caller's.
     pub refreshes: bool,
+    /// How that refresh's connectors reach their services (spec 118 T22): given by the server to its own refreshes only.
+    pub outside: Option<Arc<dyn cobolt_insight::enrich::connector::Outside>>,
 }
 
 /// What `COBOL::"AUTH-OP"` reaches: one identity operation, its `AUTH-REQUEST`
@@ -727,6 +729,10 @@ impl Interpreter {
         let refreshes = if self.remote.hooks.as_ref().is_some_and(|h| h.refreshes) { cobolt_insight::service::Refreshes::Allowed } else { cobolt_insight::service::Refreshes::Refused };
         let (a, run) = cobolt_insight::service::answer_run_with(std::path::Path::new(&root), &record, &claim, &self.remote.roles, &groups, max_rows, drafts, refreshes);
         self.remote.insight = run;
+        let outside = self.remote.hooks.as_ref().filter(|h| h.refreshes).and_then(|h| h.outside.clone());
+        if let Some(run) = self.remote.insight.as_mut() {
+            run.reach(outside);
+        }
         // A refusal is audited by the runtime, so no service, generated or written by hand, can leave it out.
         if let (Some(note), Some(report)) = (a.refused, self.remote.hooks.as_ref().and_then(|h| h.refused.as_ref())) {
             report(a.status.parse().unwrap_or(90), note, &a.about);

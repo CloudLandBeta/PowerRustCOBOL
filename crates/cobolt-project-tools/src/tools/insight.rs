@@ -36,7 +36,7 @@ use crate::insight_source::{self as src, Choice, Found, Origin, Pick, Preview};
 use crate::root::ProjectRoot;
 
 /// The tools, in the order the spec lists them.
-pub const NAMES: [&str; 19] = [
+pub const NAMES: [&str; 20] = [
     "insight_create",
     "insight_describe",
     "insight_apply_patch",
@@ -53,6 +53,7 @@ pub const NAMES: [&str; 19] = [
     "datasource_sample",
     "reference_add",
     "reference_install",
+    "connector_add",
     "model_describe",
     "model_to_flow",
     "model_apply_patch",
@@ -60,7 +61,7 @@ pub const NAMES: [&str; 19] = [
 
 /// The tools that write: they take the server's write lock.
 pub fn writes(name: &str) -> bool {
-    matches!(name, "insight_create" | "insight_apply_patch" | "insight_use_query" | "insight_add_filter" | "insight_publish" | "insight_restore" | "insight_promote" | "datasource_add" | "reference_add" | "reference_install" | "model_to_flow" | "model_apply_patch")
+    matches!(name, "insight_create" | "insight_apply_patch" | "insight_use_query" | "insight_add_filter" | "insight_publish" | "insight_restore" | "insight_promote" | "datasource_add" | "reference_add" | "reference_install" | "connector_add" | "model_to_flow" | "model_apply_patch")
 }
 
 pub fn is_insight_tool(name: &str) -> bool {
@@ -321,6 +322,24 @@ pub fn tools() -> Vec<Tool> {
             &["dataset"],
         ),
         tool(
+            "connector_add",
+            "Add an outside service an Enrich step of a query asks (a company's details from its identifier, \
+             coordinates from an address): insights/reference/<name>.cconn, listed, the provider web.<name>, tier 3. \
+             Values leave the Backend: the step needs a `purpose` and the query must be materialized, and the service \
+             is asked only while the Backend refreshes it, never by a page or a preview. Answers are kept, so a value \
+             is sent once per `expiry_days` of the step (30 when absent). This tool sends nothing. Give `preset` \
+             (gleif: company details from an LEI, CC0; nominatim: coordinates from an address, on the developer's own \
+             server; my_service: a commented blank) or `definition`, the file's text. A key never goes in the file: \
+             auth names the environment variable of the Backend that holds it, and a definition with a credential is \
+             refused. Before you add a service, tell the developer who will receive which columns and get their explicit \
+             go-ahead, and check that its terms allow the use. Changes the project.",
+            json!({
+                "preset": { "type": "string", "enum": ["gleif", "nominatim", "my_service"], "description": "A connector the product knows." },
+                "definition": s("Instead of preset: the .cconn's TOML. format, name, sends_to; [request] url with {input} places, method, headers, body, auth = { env, header, prefix }, batch, per_minute, timeout_seconds; [[inputs]] name, type; [response] record, or items and about for a batch, as JSON pointers; [[outputs]] name, type, from, sensitivity."),
+            }),
+            &[],
+        ),
+        tool(
             "model_describe",
             "A semantic model: its dimensions, measures, joins, row and column policies, the insights that read it, and \
              whether it resolves against the data sources. Read-only.",
@@ -534,6 +553,14 @@ pub fn run<H: ProjectHost>(host: &mut H, root: &ProjectRoot, name: &str, args: &
         }
         "datasource_add" => datasource_add(host, root, args),
         "reference_add" => reference_add(host, root, args),
+        "connector_add" => {
+            let text = match (opt_str(args, "preset"), opt_str(args, "definition")) {
+                (Some(p), None) => crate::insight_connector::preset(p.trim()).ok_or_else(|| format!("the presets are: gleif, nominatim, my_service, not “{p}”"))?.text.to_string(),
+                (None, Some(d)) => d,
+                _ => return Err("connector_add needs either 'preset' or 'definition'".into()),
+            };
+            crate::insight_reference::add_connector(host, root, &text).map_err(err)
+        }
         "reference_install" => match need_str(args, "dataset", name)?.trim() {
             "ip_country" => {
                 let today = when.get(..10).unwrap_or(&when).to_string();

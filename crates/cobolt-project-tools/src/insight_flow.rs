@@ -65,9 +65,9 @@ fn sources_of(root: &ProjectRoot, datasources: &[String], references: &[String])
             Err(e) => problems.push(format!("{r}: {e}")),
         }
     }
-    let (tables, table_problems) = crate::insight_reference::load_listed(root, references);
-    problems.extend(table_problems);
-    (out, Providers::with_tables(tables.into_iter().map(|l| l.table).collect()), problems)
+    let (providers, provider_problems) = crate::insight_reference::providers_listed(root, references);
+    problems.extend(provider_problems);
+    (out, providers, problems)
 }
 
 /// The manifest's flows: `(name, project-relative path)`, the name being the file's.

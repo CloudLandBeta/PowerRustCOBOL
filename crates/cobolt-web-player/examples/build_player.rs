@@ -35,6 +35,9 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+#[path = "support/paths.rs"]
+mod paths;
+
 /// The pinned nightly (WASM-017 R16/R17, Q9). Recorded in every build.
 const NIGHTLY: &str = "nightly-2026-10-22";
 /// `wasm-bindgen`'s CLI must equal the crate's version exactly.
@@ -114,6 +117,10 @@ fn patch_rayon_worker_helpers(dir: &Path) {
     assert!(hits > 0, "the rayon worker helper was not found: the threaded player cannot start its workers");
 }
 
+fn repository(crate_dir: &Path) -> PathBuf {
+    crate_dir.join("../..").canonicalize().unwrap()
+}
+
 struct Built {
     variant: String,
     dir: PathBuf,
@@ -148,8 +155,9 @@ fn build_variant(crate_dir: &Path, target_dir: &Path, out: &Path, variant: &str,
         cargo.args(["--features", features]);
     }
     if threaded {
-        cargo.args(["-Z", "build-std=std,panic_abort"]).env("RUSTFLAGS", THREADED_RUSTFLAGS);
+        cargo.args(["-Z", "build-std=std,panic_abort"]);
     }
+    paths::without_paths(&mut cargo, &repository(crate_dir), if threaded { THREADED_RUSTFLAGS } else { "" });
     run(&mut cargo, &format!("cargo build ({variant}, opt-level {opt_level})"));
     let raw_wasm = tdir.join("wasm32-unknown-unknown/release/cobolt_web_player.wasm");
     let vdir = out.join(variant);
@@ -189,8 +197,10 @@ const PARTS: &[(&str, &str)] = &[("mermaid", "cobolt-web-part-mermaid"), ("canva
 
 fn build_part(crate_dir: &Path, target_dir: &Path, out: &Path, name: &str, package: &str, opt_level: &str) -> Built {
     let tdir = target_dir.join("parts");
+    let mut cargo = Command::new("cargo");
+    paths::without_paths(&mut cargo, &repository(crate_dir), "");
     run(
-        Command::new("cargo")
+        cargo
             .arg("build")
             .arg("--release")
             .arg("--manifest-path")

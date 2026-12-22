@@ -1506,6 +1506,7 @@ async fn on_call(shared: &Arc<Shared>, conn: &mut Conn, tx: &mpsc::Sender<Messag
             drafts: shared.cfg.mode == crate::config::RunMode::Development,
             // A page's call never asks a refresh in a release run (spec 118 T19).
             refreshes: false,
+            outside: None,
         };
         let args2 = arg_texts.clone();
         let mode = if session.is_some() { StateMode::PerConnection } else { StateMode::PerCall };
@@ -1786,6 +1787,7 @@ async fn on_subscribe(shared: &Arc<Shared>, conn: &mut Conn, tx: &mpsc::Sender<M
             drafts: shared.cfg.mode == crate::config::RunMode::Development,
             // A page's call never asks a refresh in a release run (spec 118 T19).
             refreshes: false,
+            outside: None,
         };
         let prog2 = prog.clone();
         let outcome = tokio::task::spawn_blocking(move || engine.execute(&prog2, &arg_texts, opts)).await;

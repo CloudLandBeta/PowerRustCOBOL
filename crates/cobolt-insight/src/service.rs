@@ -639,8 +639,23 @@ struct Served {
     table_problems: Vec<String>,
 }
 
-/// The providers of a folder's reference tables. A version's table that cannot be read is damage; a draft's is left
-/// out, and its problem kept.
+/// The connectors of a folder (spec 118 T22): every `*.cconn` in name order, each read, or why it cannot be.
+pub fn connectors_in(dir: &std::path::Path) -> Vec<(String, Result<crate::enrich::connector::Connector, String>)> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == crate::enrich::connector::EXTENSION)).collect();
+    paths.sort();
+    paths
+        .into_iter()
+        .map(|p| {
+            let shown = p.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+            let c = read(&p).map_err(|e| e.message).and_then(|t| crate::enrich::connector::Connector::from_toml(&t).map_err(|e| format!("{shown}: {e}")));
+            (shown, c)
+        })
+        .collect()
+}
+
+/// The providers of a folder's reference tables and connectors. A version's file that cannot be read is damage; a
+/// draft's is left out, and its problem kept.
 fn providers_in(dir: &std::path::Path, version: bool) -> Result<(crate::enrich::Providers, Vec<String>), Refused> {
     let (mut tables, mut problems) = (Vec::new(), Vec::new());
     for (name, t) in tables_in(dir) {
@@ -650,7 +665,15 @@ fn providers_in(dir: &std::path::Path, version: bool) -> Result<(crate::enrich::
             Err(e) => problems.push(e),
         }
     }
-    Ok((crate::enrich::Providers::with_tables(tables), problems))
+    let mut connectors = Vec::new();
+    for (name, c) in connectors_in(dir) {
+        match c {
+            Ok(c) => connectors.push(std::sync::Arc::new(c)),
+            Err(e) if version => return refused(format!("The version's connector {name} cannot be read: {e}")),
+            Err(e) => problems.push(e),
+        }
+    }
+    Ok((crate::enrich::Providers::with(tables, connectors), problems))
 }
 
 /// Loads `insights/<id>/` under the project folder `root`: the draft, with the project's model

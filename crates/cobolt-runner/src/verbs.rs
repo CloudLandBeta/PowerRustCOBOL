@@ -42,6 +42,10 @@ pub trait CallHost: Send {
     fn refreshes(&self) -> bool {
         false
     }
+    /// How that refresh's connectors reach their services (spec 118 T22): given by the server to its own refreshes only.
+    fn outside(&self) -> Option<std::sync::Arc<dyn cobolt_insight::enrich::connector::Outside>> {
+        None
+    }
     /// The caller has asked to cancel.
     fn cancel_requested(&self) -> bool;
     /// `WS-FILE-PATH`: where the file named `id` is on disk.
@@ -185,6 +189,11 @@ impl Verbs {
     /// Whether a refresh may be asked: only when the host says this is its own call.
     pub(crate) fn refreshes(&self) -> bool {
         self.host.as_ref().is_some_and(|h| h.refreshes())
+    }
+
+    /// The refresh's way to its connectors' services.
+    pub(crate) fn outside(&self) -> Option<std::sync::Arc<dyn cobolt_insight::enrich::connector::Outside>> {
+        self.host.as_ref().filter(|h| h.refreshes()).and_then(|h| h.outside())
     }
 
     /// `WS-FILE-PATH`: the path and the status word.

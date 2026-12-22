@@ -19,6 +19,9 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+#[path = "../../examples/support/paths.rs"]
+mod paths;
+
 use cobolt_insight_studio::fingerprint::{file_digest, source_fingerprint};
 
 /// `wasm-bindgen`'s CLI must equal the crate's version exactly.
@@ -56,8 +59,10 @@ fn main() {
     let wasm_opt_v = capture(Command::new("wasm-opt").arg("--version"));
     let rustc_v = capture(Command::new("rustc").arg("--version"));
 
+    let mut cargo = Command::new("cargo");
+    paths::without_paths(&mut cargo, &root, "");
     run(
-        Command::new("cargo")
+        cargo
             .args(["build", "--release", "--lib", "--target", "wasm32-unknown-unknown", "--manifest-path"])
             .arg(crate_dir.join("Cargo.toml"))
             .arg("--target-dir")

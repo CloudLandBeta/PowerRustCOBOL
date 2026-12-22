@@ -21,6 +21,7 @@ pub const INPUTS: &[&str] = &[
     "crates/cobolt-web-player/studio/src",
     "crates/cobolt-web-player/studio/web",
     "crates/cobolt-web-player/studio/examples/build_studio.rs",
+    "crates/cobolt-web-player/examples/support",
     "crates/cobolt-web-player/studio/Cargo.toml",
     "crates/cobolt-web-player/studio/Cargo.lock",
     "crates/cobolt-insight/src",

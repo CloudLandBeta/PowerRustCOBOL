@@ -17,10 +17,13 @@
 //!   legal form.
 //!
 //! - `ref.<name>` ([`table`]): a reference table of the project's own, `insights/reference/<name>.cref` and its CSV.
+//! - `web.<name>` ([`connector`]): an outside service, tier 3, `insights/reference/<name>.cconn`. It is asked only while a
+//!   materialized query is refreshed.
 //!
 //! The Studio never runs a provider: the IDE checks a flow and answers [`catalogue`] for the palette, so the
 //! reference data is linked only where a lookup can run.
 
+pub mod connector;
 pub mod geo;
 pub mod names;
 pub mod table;
@@ -93,8 +96,27 @@ impl Providers {
 
     /// The product's providers and the project's tables.
     pub fn with_tables(tables: Vec<Arc<table::Table>>) -> Providers {
+        Providers::with(tables, Vec::new())
+    }
+
+    /// The product's providers, the project's tables and its connectors.
+    pub fn with(tables: Vec<Arc<table::Table>>, connectors: Vec<Arc<connector::Connector>>) -> Providers {
         let mut list: Vec<Shared> = vec![Arc::new(geo::Country), Arc::new(geo::Subdivision), Arc::new(names::OrganizationName)];
         list.extend(tables.into_iter().map(|t| t as Shared));
+        list.extend(connectors.into_iter().map(|c| c as Shared));
+        Providers { list: Arc::new(list) }
+    }
+
+    /// The same providers with every connector live: what a refresh runs with. `root` is the Backend's folder.
+    pub fn live(&self, outside: &Arc<dyn connector::Outside>, root: &std::path::Path) -> Providers {
+        let list = self
+            .list
+            .iter()
+            .map(|p| match p.connector() {
+                Some(c) => Arc::new(connector::Live { connector: c.clone(), outside: outside.clone(), root: root.to_path_buf() }) as Shared,
+                None => p.clone(),
+            })
+            .collect();
         Providers { list: Arc::new(list) }
     }
 
@@ -144,6 +166,7 @@ pub fn catalogue(providers: &[&dyn Provider]) -> Value {
                 json!({
                     "name": p.name(),
                     "tier": p.tier().number(),
+                    "sendsTo": p.sends_to(),
                     "about": p.about(),
                     "inputs": p.inputs().iter().map(|(n, t)| json!({"name": n, "type": type_word(*t)})).collect::<Vec<_>>(),
                     "outputs": p.outputs().iter().map(|o| json!({"name": o.name, "type": type_word(o.ty), "sensitivity": o.sensitivity.word()})).collect::<Vec<_>>(),
@@ -251,3 +274,5 @@ pub(crate) fn column(name: &str, ty: ColumnType) -> crate::flow::ProviderColumn 
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod connector_tests;

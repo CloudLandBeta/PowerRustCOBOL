@@ -28,11 +28,26 @@ fn sources() -> Vec<DataSource> {
     .collect()
 }
 
+/// The product's providers, and an outside service (spec 118 T22).
+fn providers() -> &'static [&'static dyn cobolt_insight::flow::Provider] {
+    static LIST: std::sync::OnceLock<Vec<&'static dyn cobolt_insight::flow::Provider>> = std::sync::OnceLock::new();
+    LIST.get_or_init(|| {
+        let ratings = cobolt_insight::enrich::connector::Connector::from_toml(
+            "format = 1\nname = \"ratings\"\nsends_to = \"Acme <Data>\"\nlicence = \"CC0-1.0\"\n[request]\nurl = \"https://api.acme.example/{company}\"\nauth = { env = \"ACME_DATA_KEY\" }\n\
+             [[inputs]]\nname = \"company\"\n[[outputs]]\nname = \"rating\"\nfrom = \"/rating\"\n",
+        )
+        .unwrap();
+        let mut list = cobolt_insight::enrich::builtin().to_vec();
+        list.push(Box::leak(Box::new(ratings)));
+        list
+    })
+}
+
 /// What `api/flow` answers for `doc`, as `cobolt-project-tools` `insight_flow::open` builds it.
 fn opened(doc: &Value) -> Value {
     let ds = sources();
     let flow = Flow::from_json(&doc.to_string()).unwrap_or_else(|e| panic!("{e}: {doc}"));
-    let a = flow.analyze(&FlowContext { sources: &ds, providers: cobolt_insight::enrich::builtin() });
+    let a = flow.analyze(&FlowContext { sources: &ds, providers: providers() });
     let schemas: serde_json::Map<String, Value> = flow
         .nodes
         .iter()
@@ -50,7 +65,7 @@ fn opened(doc: &Value) -> Value {
             "problems": a.problems.iter().map(|p| json!({"node": p.node, "path": p.path, "message": p.message, "text": p.to_string()})).collect::<Vec<_>>(),
         },
         "sources": ds.iter().map(|d| json!({"name": d.name, "table": d.table.name})).collect::<Vec<_>>(),
-        "providers": cobolt_insight::enrich::catalogue(cobolt_insight::enrich::builtin()),
+        "providers": cobolt_insight::enrich::catalogue(providers()),
     })
 }
 
@@ -398,6 +413,31 @@ fn an_enrich_step_is_added_from_the_palette_and_set_in_the_inspector() {
     assert!(problems_of(&doc, "enrich").is_empty(), "{:?}", problems_of(&doc, "enrich"));
     let refused = flows::set_step(&json!({"lang": "en", "flow": opened(&doc), "id": "calculate", "what": "provider", "value": "geo.country"}));
     assert!(refused.unwrap_err().contains("a setting of a enrich step"));
+
+    // An outside service (spec 118 R22): no column is chosen for the developer, the inspector says what leaves and to
+    // whom, and the step asks for its purpose; another provider takes neither with it.
+    doc = setting(&doc, "enrich", "provider", "web.ratings", json!({}));
+    assert_eq!(node(&doc, "enrich")["map"], json!({}));
+    let html = |doc: &Value| flows::stage(&json!({"lang": "en", "flow": opened(doc), "selected": "enrich"}));
+    assert!(html(&doc).contains("sends the values of nothing yet to Acme &lt;Data&gt;"), "{}", html(&doc));
+    assert!(!html(&doc).contains("ACME_DATA_KEY"), "not even the key's name reaches the page");
+    doc = setting(&doc, "enrich", "map", "country", json!({"column": "company"}));
+    assert!(problems_of(&doc, "enrich").iter().any(|p| p.contains("write its purpose first")), "{:?}", problems_of(&doc, "enrich"));
+    doc = setting(&doc, "enrich", "purpose", " Rate our customers ", json!({}));
+    doc = setting(&doc, "enrich", "expiry", "90", json!({}));
+    assert_eq!((&node(&doc, "enrich")["purpose"], &node(&doc, "enrich")["expiry_days"]), (&json!("Rate our customers"), &json!(90)));
+    let h = html(&doc);
+    for part in ["sends the values of country to Acme", "data-fset=\"purpose\"", "Rate our customers", "data-fset=\"expiry\"", "value=\"90\"", "Data: Acme &lt;Data&gt; (CC0-1.0)"] {
+        assert!(h.contains(part), "{part}: {h}");
+    }
+    assert!(!h.contains("no value leaves it"));
+    assert!(problems_of(&doc, "enrich").iter().all(|p| p.contains("must be materialized")), "{:?}", problems_of(&doc, "enrich"));
+    let bad = flows::set_step(&json!({"lang": "en", "flow": opened(&doc), "id": "enrich", "what": "expiry", "value": "soon"}));
+    assert!(bad.unwrap_err().contains("not a number of days"));
+    doc = setting(&doc, "enrich", "expiry", "", json!({}));
+    assert!(node(&doc, "enrich").get("expiry_days").is_none());
+    doc = setting(&doc, "enrich", "provider", "geo.country", json!({}));
+    assert!(node(&doc, "enrich").get("purpose").is_none());
 }
 
 /// Spec 118 T23 (R26): a personal field of the Output asks for its readers, a special one also for its purpose; the

@@ -463,6 +463,9 @@ fn insight_a_version_freezes_the_projects_reference_tables() {
     std::fs::create_dir_all(dir.join("insights/flows")).unwrap();
     std::fs::write(dir.join(rel), &flow).unwrap();
     host.record(rel, FileList::Flows).unwrap();
+    // Spec 118 T22: and its connectors.
+    let gleif = cobolt_project_tools::insight_connector::preset("gleif").unwrap().text;
+    reference::add_connector(&mut host, &root, gleif).unwrap();
     let checked = insight::validate(&host, &root, ID).unwrap();
     assert!(checked.errors.is_empty(), "{:?}", checked.errors);
     insight::publish(&mut host, &root, ID, &ana("2026-12-21T10:00:00Z"), &PublishOptions::default()).unwrap();
@@ -470,6 +473,7 @@ fn insight_a_version_freezes_the_projects_reference_tables() {
     version::verify(&v1).unwrap();
     assert_eq!(std::fs::read_to_string(v1.join("reference/channels.csv")).unwrap(), csv, "frozen byte for byte");
     assert_eq!(std::fs::read_to_string(v1.join("reference/channels.cref")).unwrap(), cref);
+    assert_eq!(std::fs::read_to_string(v1.join("reference/gleif.cconn")).unwrap(), gleif);
 
     // The CSV changed by hand: its descriptor's SHA-256 no longer matches, so the table is not read, and the flow that
     // enriches from it does not check.

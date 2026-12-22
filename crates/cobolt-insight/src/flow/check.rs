@@ -460,6 +460,26 @@ impl Checker<'_> {
         out.into_iter().map(|(_, c)| c).collect()
     }
 
+    /// The rules of a step whose values leave the Backend (R21, R22): its purpose is written, and the query is
+    /// materialized, so they are sent when it is refreshed and never because somebody opened a page.
+    fn leaves(&mut self, provider: &str, purpose: Option<&str>, expiry_days: Option<u32>, mode: RefreshMode) {
+        let Some(to) = self.cx.provider(provider).and_then(|p| p.sends_to()).map(str::to_string) else {
+            if expiry_days.is_some() && self.cx.provider(provider).is_some() {
+                self.at("expiry_days", format!("{provider} answers in the Backend: nothing of it is kept, so nothing expires."));
+            }
+            return;
+        };
+        if purpose.is_none_or(|p| p.trim().is_empty()) {
+            self.at("purpose", format!("This step sends values to {to}: write its purpose first."));
+        }
+        if mode != RefreshMode::Materialized {
+            self.at("provider", format!("This step sends values to {to}, so the query must be materialized: on the Output step, set when it is refreshed."));
+        }
+        if expiry_days.is_some_and(|d| !(1..=crate::enrich::connector::MAX_EXPIRY_DAYS).contains(&d)) {
+            self.at("expiry_days", format!("An answer is kept from 1 to {} days.", crate::enrich::connector::MAX_EXPIRY_DAYS));
+        }
+    }
+
     fn enrich(&mut self, provider: &str, map: &BTreeMap<String, String>, add: &BTreeMap<String, String>, input: &Schema) -> Schema {
         let mut schema = input.clone();
         let Some(p) = self.cx.provider(provider) else {
@@ -751,7 +771,10 @@ impl Flow {
                 Node::Calculate { columns, .. } => Some(ck.calculate(columns, inputs[0])),
                 Node::Aggregate { group, values, .. } => Some(ck.aggregate(group, values, inputs[0])),
                 Node::Fields { columns, .. } => Some(ck.fields(columns, inputs[0])),
-                Node::Enrich { provider, map, add, .. } => Some(ck.enrich(provider, map, add, inputs[0])),
+                Node::Enrich { provider, map, add, purpose, expiry_days, .. } => {
+                    ck.leaves(provider, purpose.as_deref(), *expiry_days, self.refresh.mode);
+                    Some(ck.enrich(provider, map, add, inputs[0]))
+                }
                 Node::Output { .. } => {
                     let fields = ck.output(n, inputs[0]);
                     let schema = fields.iter().map(|f| SchemaColumn { name: f.name.clone(), ty: f.ty, sensitivity: f.sensitivity, hidden: false }).collect();

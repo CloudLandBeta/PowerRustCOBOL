@@ -146,7 +146,7 @@ impl FileList {
             "cdsrc" => FileList::Datasources,
             "csem" => FileList::Models,
             "cflow" => FileList::Flows,
-            "cref" => FileList::References,
+            "cref" | "cconn" => FileList::References,
             // A reference table's data travels with its descriptor.
             "csv" if is_reference_data(rel) => FileList::References,
             "md" | "markdown" | "txt" | "rst" | "adoc" | "pdf" | "html" | "htm" => {

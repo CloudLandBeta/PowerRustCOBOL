@@ -216,17 +216,19 @@ fn list<'a>(v: &'a Value, key: &str) -> &'a [Value] {
 
 /// What a new Enrich step on provider `p` reads and adds, over the columns `cols` it reads: each value from the
 /// column of its name, else one whose name holds it, else the first text column; and the first column the provider
-/// adds that the step does not have yet.
+/// adds that the step does not have yet. For a provider that sends the values out, only a column of the same name is
+/// proposed: which others may leave is the developer's to say.
 pub(crate) fn propose_enrich(p: &Value, cols: &[Value]) -> (Value, Value) {
     let names = names(cols);
+    let leaves = p["sendsTo"].is_string();
     let mut map = serde_json::Map::new();
     for input in list(p, "inputs") {
         let want = input["name"].as_str().unwrap_or_default();
         let pick = names
             .iter()
             .find(|c| c.eq_ignore_ascii_case(want))
-            .or_else(|| names.iter().find(|c| c.to_ascii_lowercase().contains(&want.to_ascii_lowercase())))
-            .or_else(|| names.iter().find(|c| type_of(cols, c).as_deref() == Some("text")))
+            .or_else(|| names.iter().find(|c| !leaves && c.to_ascii_lowercase().contains(&want.to_ascii_lowercase())))
+            .or_else(|| names.iter().find(|c| !leaves && type_of(cols, c).as_deref() == Some("text")))
             .cloned();
         if let Some(c) = pick {
             map.insert(want.to_string(), json!(c));
@@ -430,13 +432,30 @@ pub fn settings(lang: &str, opened: &Value, id: &str) -> String {
                     s.push_str("</td></tr>");
                 }
                 s.push_str("</tbody></table>");
+                if let Some(to) = p["sendsTo"].as_str() {
+                    // Spec 118 R22: what leaves, to whom, and why.
+                    let sent: Vec<&str> = list(p, "inputs").iter().filter_map(|i| n["map"][i["name"].as_str()?].as_str()).collect();
+                    let sent = if sent.is_empty() { t.leaves_nothing.to_string() } else { sent.join(", ") };
+                    s.push_str(&format!("<p class=\"fnote fleaves\">{}</p>", esc(&t.leaves.replacen("{columns}", &sent, 1).replacen("{to}", to, 1))));
+                    s.push_str(&format!(
+                        "<label class=\"frow\"><span>{}</span>{}</label>",
+                        esc(t.purpose),
+                        text_input("purpose", None, None, t.purpose, n["purpose"].as_str().unwrap_or_default(), t.sent_purpose_hint)
+                    ));
+                    let days = n["expiry_days"].as_u64().map(|d| d.to_string()).unwrap_or_default();
+                    s.push_str(&format!("<label class=\"frow\"><span>{}</span>{}</label>", esc(t.expiry), text_input("expiry", None, None, t.expiry, &days, t.expiry_hint)));
+                }
                 if p["tier"].as_u64() == Some(1) {
                     s.push_str(&format!("<p class=\"fnote\">{}</p>", esc(t.stays_in_backend)));
                 }
                 let from: Vec<String> = list(p, "sources")
                     .iter()
                     .map(|x| {
-                        let mut d = format!("{} {} ({})", x["name"].as_str().unwrap_or_default(), x["release"].as_str().unwrap_or_default(), x["licence"].as_str().unwrap_or_default());
+                        // A service has no release, and a table may not say its licence.
+                        let mut d = [x["name"].as_str(), x["release"].as_str()].into_iter().flatten().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ");
+                        if let Some(l) = x["licence"].as_str().filter(|l| !l.is_empty()) {
+                            d.push_str(&format!(" ({l})"));
+                        }
                         if let Some(a) = x["attribution"].as_str() {
                             d.push_str(&format!(" — {a}"));
                         }
@@ -576,7 +595,7 @@ pub fn set(arg: &Value) -> Result<Value, String> {
         w if w == "group" || w.starts_with("value-") => "aggregate",
         w if w.starts_with("field-") => "fields",
         w if w.starts_with("out-") => "output",
-        "provider" | "map" | "add-pick" | "add-name" => "enrich",
+        "provider" | "map" | "add-pick" | "add-name" | "purpose" | "expiry" => "enrich",
         other => return Err(format!("{other} is not a setting")),
     };
     if owner != kind {
@@ -636,6 +655,24 @@ pub fn set(arg: &Value) -> Result<Value, String> {
             n["provider"] = json!(value);
             n["map"] = map;
             n["add"] = add;
+            // Both were said of the provider before.
+            if let Some(m) = n.as_object_mut() {
+                m.remove("purpose");
+                m.remove("expiry_days");
+            }
+        }
+        "purpose" | "expiry" => {
+            let v = value.trim();
+            let key = if what == "purpose" { "purpose" } else { "expiry_days" };
+            let m = n.as_object_mut().ok_or("a step that is not an object")?;
+            if v.is_empty() {
+                m.remove(key);
+            } else if what == "purpose" {
+                m.insert(key.into(), json!(v));
+            } else {
+                let days: u32 = v.parse().map_err(|_| format!("“{v}” is not a number of days"))?;
+                m.insert(key.into(), json!(days));
+            }
         }
         "map" => {
             if !n["map"].is_object() {

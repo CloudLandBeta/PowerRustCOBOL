@@ -106,6 +106,23 @@ fn request(page: &str, visual: &str, a: &Answered, w: f64, h: f64) -> DrawReques
     DrawRequest { page: page.into(), visual: visual.into(), answer: a.clone(), width: w, height: h, t: 1.0, ..DrawRequest::default() }
 }
 
+/// Spec 118 T22: what a licence asks to show is under every kind of visual, inside the size asked for, as text.
+#[test]
+fn every_visual_shows_the_credits_of_its_answer() {
+    let p = player();
+    for (name, page, visual, a, w, h) in cases() {
+        assert!(!p.draw(&request(&page, &visual, &a, w, h)).unwrap().markup.contains("pr-iv-credit"), "{name}: none asked");
+        let a = Answered { credits: vec!["© OpenStreetMap contributors, ODbL 1.0".into(), "A <b> & c".into()], ..a };
+        let drawn = p.draw(&request(&page, &visual, &a, w, h)).unwrap().markup;
+        let (main, credit) = drawn.split_at(drawn.find("<svg class=\"pr-iv pr-iv-credit\"").unwrap_or_else(|| panic!("{name}: {drawn}")));
+        assert_eq!(credit.matches("© OpenStreetMap contributors, ODbL 1.0 · A &lt;b&gt; &amp; c").count(), 2, "{name}: {credit}");
+        well_formed(&name, credit).unwrap();
+        if name != "table" {
+            assert!(main.contains(&format!("height=\"{}\"", h - 14.0)), "{name}: the picture leaves the line its room: {}", &main[..300.min(main.len())]);
+        }
+    }
+}
+
 #[test]
 fn each_visual_is_its_golden_picture() {
     let p = player();

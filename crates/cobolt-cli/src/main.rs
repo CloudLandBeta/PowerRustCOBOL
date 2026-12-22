@@ -870,6 +870,8 @@ fn cmd_help() {
         "                                         Backend answers the same: bin/<exe> insight …\n",
         "  rcrun insight refresh <query>|--all [--folder DIR]\n",
         "                                         Refresh a project's materialized queries now (spec 118 T19)\n",
+        "  rcrun insight clear-cache <connector>|--all --folder DIR\n",
+        "                                         Forget what an outside service answered (spec 118 T20)\n",
         "  rcrun version                         Print version\n",
         "  rcrun help                            Print this message\n",
         "\n",

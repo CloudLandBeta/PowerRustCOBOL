@@ -271,6 +271,42 @@ impl CoboltApp {
         }
     }
 
+    /// Draw Add Outside Service…, and write the connector it asks to add with the agents' `connector_add`; its file
+    /// opens in the editor.
+    pub(super) fn show_connector_dialog(&mut self, ctx: &egui::Context) {
+        use crate::panels::insight_connector::ConnectorRequest;
+        let tr = self.lang.tr();
+        let Some(dialog) = self.connector_dialog.as_mut() else { return };
+        let preset = match dialog.show(ctx, &tr) {
+            ConnectorRequest::None => return,
+            ConnectorRequest::Close => {
+                self.connector_dialog = None;
+                return;
+            }
+            ConnectorRequest::Add(p) => p,
+        };
+        let Some(root) = self.insight_root() else {
+            self.connector_dialog = None;
+            return;
+        };
+        let Some(mut host) = self.ui_probe_host(&root) else { return };
+        match cobolt_project_tools::insight_reference::add_connector(&mut host, &root, preset.text) {
+            Ok(answer) => {
+                self.connector_dialog = None;
+                self.output.push_status(crate::ui_text::idef("Outside service {} added. Nothing is sent until a query that uses it is refreshed.", &[&answer["provider"].as_str().unwrap_or_default()]));
+                self.project.refresh_insights();
+                if let Some(rel) = answer["rel"].as_str() {
+                    self.open_in_editor(root.dir().join(rel));
+                }
+            }
+            Err(e) => {
+                if let Some(d) = self.connector_dialog.as_mut() {
+                    d.error = Some(error_text(&tr, &e));
+                }
+            }
+        }
+    }
+
     /// Creates the blank insight `name` and opens it in the Studio (§4.1). A refusal keeps the dialog open.
     fn create_insight(&mut self, name: &str) {
         let tr = self.lang.tr();

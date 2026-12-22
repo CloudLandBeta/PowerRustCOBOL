@@ -505,7 +505,9 @@ pub const APPLICATION_RULES: [(&str, &str); 16] = [
          `insight_promote` change what is served: call them only with the developer's explicit go-ahead in the conversation for that insight. \
          A prep flow's Enrich step looks rows up in a reference table: add one from a project CSV with `reference_add`, \
          never by writing `insights/reference/`; `reference_install` downloads a dataset, so it too waits for the \
-         developer's explicit go-ahead. \
+         developer's explicit go-ahead. An outside service (`connector_add`) receives values of the \
+         project once its query is refreshed: before you add one, tell the developer who receives which columns and get \
+         the explicit go-ahead; a key goes in an environment variable of the Backend, never in a file. \
          `datasource_add` and `reference_add` give each column a sensitivity from its name and first rows: keep it, and set one lower \
          only when the developer says so, never to make a field visible. \
          The programs under `backend/generated/insights/` are generated: never edit them; change the data source or \

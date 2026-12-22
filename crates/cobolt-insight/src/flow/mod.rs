@@ -129,6 +129,9 @@ pub enum Node {
         /// Why the data is sent, for providers that send it out of the project (R22).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         purpose: Option<String>,
+        /// How many days such a provider's answers are kept before they are asked again (R21; 30 when not given).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expiry_days: Option<u32>,
     },
     /// The curated dataset: its fields and its security.
     Output {
@@ -349,8 +352,26 @@ pub trait Provider: Sync {
     fn inputs(&self) -> Vec<(String, ColumnType)>;
     /// The columns it can add.
     fn outputs(&self) -> Vec<ProviderColumn>;
+    /// Who receives the values, for a provider that sends them out of the Backend (R22).
+    fn sends_to(&self) -> Option<&str> {
+        None
+    }
+    /// The connector it is, for a refresh to make it live ([`crate::enrich::connector::Live`]).
+    fn connector(&self) -> Option<&crate::enrich::connector::Connector> {
+        None
+    }
     /// One row's outputs, in the order of [`Provider::outputs`], NULL for what it does not know.
     fn lookup(&self, inputs: &[Value]) -> Result<Vec<Value>, String>;
+    /// The outputs of `rows`, no two alike, in their order. A provider that asks a service asks for them together.
+    fn lookup_all(&self, rows: &[Vec<Value>], _step: &Step) -> Result<Vec<Vec<Value>>, String> {
+        rows.iter().map(|r| self.lookup(r)).collect()
+    }
+}
+
+/// What an Enrich step says to its provider beside the values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Step {
+    pub expiry_days: Option<u32>,
 }
 
 /// A column a provider can add.
@@ -407,6 +428,22 @@ impl Curated {
     /// Whether its queries read its extract rather than run it (R14, [`crate::extract`]).
     pub fn materialized(&self) -> bool {
         self.flow.refresh.mode == RefreshMode::Materialized
+    }
+
+    /// What must be shown beside its values: the attribution of each source of the providers its Enrich steps use, once
+    /// each (spec 118 T22).
+    pub fn credits(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for n in &self.flow.nodes {
+            let Node::Enrich { provider, .. } = n else { continue };
+            let sources = self.providers.refs().iter().find(|p| p.name() == provider).map(|p| p.sources()).unwrap_or_default();
+            for a in sources.into_iter().filter_map(|s| s.attribution).map(|a| a.trim().to_string()).filter(|a| !a.is_empty()) {
+                if !out.contains(&a) {
+                    out.push(a);
+                }
+            }
+        }
+        out
     }
 
     /// The curated fields the personal-data gate hides from a reader in `groups` (R26): each *personal* or *special*
