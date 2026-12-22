@@ -36,11 +36,12 @@ use crate::insight_source::{self as src, Choice, Found, Origin, Pick, Preview};
 use crate::root::ProjectRoot;
 
 /// The tools, in the order the spec lists them.
-pub const NAMES: [&str; 20] = [
+pub const NAMES: [&str; 21] = [
     "insight_create",
     "insight_describe",
     "insight_apply_patch",
     "insight_use_query",
+    "insight_to_queries",
     "insight_add_filter",
     "insight_validate",
     "insight_render",
@@ -61,7 +62,7 @@ pub const NAMES: [&str; 20] = [
 
 /// The tools that write: they take the server's write lock.
 pub fn writes(name: &str) -> bool {
-    matches!(name, "insight_create" | "insight_apply_patch" | "insight_use_query" | "insight_add_filter" | "insight_publish" | "insight_restore" | "insight_promote" | "datasource_add" | "reference_add" | "reference_install" | "connector_add" | "model_to_flow" | "model_apply_patch")
+    matches!(name, "insight_create" | "insight_apply_patch" | "insight_use_query" | "insight_to_queries" | "insight_add_filter" | "insight_publish" | "insight_restore" | "insight_promote" | "datasource_add" | "reference_add" | "reference_install" | "connector_add" | "model_to_flow" | "model_apply_patch")
 }
 
 pub fn is_insight_tool(name: &str) -> bool {
@@ -145,6 +146,16 @@ pub fn tools() -> Vec<Tool> {
                 "used": { "type": "boolean", "description": "true to use it (the default), false to stop using it." },
             }),
             &["name", "query"],
+        ),
+        tool(
+            "insight_to_queries",
+            "Move an insight made on a semantic model to queries (spec 118): each query it stores that reads the data \
+             sources becomes one of the project's queries (insights/flows/<name>.cflow) with the same rows, fields and \
+             policies, the insight reads those, and it names no model any more. Its visuals and filters stay as they are. \
+             All of it or nothing: refused, with every reason, when a query cannot convert. The answer lists the queries \
+             written and notes to check. The model and the published versions stay. Changes the project.",
+            json!({ "name": s(INSIGHT) }),
+            &["name"],
         ),
         tool(
             "insight_add_filter",
@@ -497,6 +508,12 @@ pub fn run<H: ProjectHost>(host: &mut H, root: &ProjectRoot, name: &str, args: &
             v["changed"] = json!(changed.changed);
             v["written"] = json!(changed.written);
             Ok(v)
+        }
+        "insight_to_queries" => {
+            let id = insight_id(root, &need_str(args, "name", name)?)?;
+            let mut history = History::default();
+            let done = crate::insight_convert::to_queries(host, root, &id, &actor, &mut history).map_err(unchanged)?;
+            Ok(done.to_json())
         }
         "insight_add_filter" => {
             let id = insight_id(root, &need_str(args, "name", name)?)?;

@@ -311,7 +311,7 @@ pub fn row_claims(catalog: &Catalog) -> Vec<String> {
 }
 
 /// The alias the statement reads `table` by.
-fn alias_of(s: &Sent, table: &str) -> Option<String> {
+pub(crate) fn alias_of(s: &Sent, table: &str) -> Option<String> {
     std::iter::once(&s.from)
         .chain(s.joins.iter().map(|j| &j.table))
         .find(|t| t.table.eq_ignore_ascii_case(table))
@@ -320,7 +320,7 @@ fn alias_of(s: &Sent, table: &str) -> Option<String> {
 
 /// Adds the shortest chain of the model's joins from a table the statement reads to `target`,
 /// as inner joins, and answers the alias `target` is read by.
-fn join_to(s: &mut Sent, model: &SemanticModel, target: &str) -> Option<String> {
+pub(crate) fn join_to(s: &mut Sent, model: &SemanticModel, target: &str) -> Option<String> {
     let start: Vec<String> = std::iter::once(&s.from).chain(s.joins.iter().map(|j| &j.table)).map(|t| t.table.to_ascii_lowercase()).collect();
     // Breadth-first over the model's joins: each table reached, and the hop that reached it.
     let mut came_from: BTreeMap<String, (String, usize)> = BTreeMap::new();

@@ -1,6 +1,17 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.240 — 2026-12-22
+
+**New: move an insight from its model to queries (spec 118, T27).** **Convert to Queries…**, on the right-click menu of an insight made on a semantic model, turns each query it stores into a query of the project, and the insight reads those instead.
+- **The numbers stay.** Each query keeps its tables, joins, fixed filter, fields and policies. The example's insight gives the same answers before and after, for every visual, for readers with different regions and groups, on the interpreter and as a module.
+- **All or nothing.** When one query cannot convert, nothing is written and the message says why.
+- **What to check** goes to the Output panel: a field a row policy needed, a policy's table that may repeat rows, a personal field now hidden until you name its readers.
+- **What does not change:** the model's file and the published versions.
+- **For agents:** the tool `insight_to_queries`.
+
+**Developer's Guide:** *Convert to Queries…*, in 27.2.
+
 ## 2.1.239 — 2026-12-22
 
 **New: a language model can fill in columns of a query (spec 118, T21).** An Enrich step can ask a model for what no table holds, such as what a customer's message is about. It follows the rules of an outside service: only a refresh sends anything, the step needs a purpose, answers are kept, and the key stays in the Backend's environment.

@@ -202,6 +202,11 @@ fn may_change<H: ProjectHost + ?Sized>(host: &H, root: &ProjectRoot, id: &str, t
     Ok((record, next, path))
 }
 
+/// Whether the draft may be changed now; if not, why.
+pub(crate) fn changeable<H: ProjectHost + ?Sized>(host: &H, root: &ProjectRoot, id: &str, actor: &Actor) -> Result<(), InsightError> {
+    may_change(host, root, id, Target::Draft, actor).map(|_| ())
+}
+
 /// Writes `text` as the draft and the record, if it changed, and answers the draft as it is now.
 fn write<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, id: &str, path: &Path, text: &str, record: &StateFile, next: &StateFile) -> Result<Vec<String>, InsightError> {
     write_atomically(path, text.as_bytes()).map_err(|e| failed(format!("{}: {e}", rel(root, path))))?;

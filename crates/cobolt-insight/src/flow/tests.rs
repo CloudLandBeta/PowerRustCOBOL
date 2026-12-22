@@ -634,6 +634,55 @@ fn a_model_converts_to_a_flow_with_its_fields_joins_and_policies() {
     assert!(from_model(&model, &ds[..1], "x", "").unwrap_err().contains("which no data source of the project has"));
 }
 
+/// Spec 118 T27 (R29, AC8): an insight's stored query converts to a flow of its own joins, filter, fields and policies, and
+/// what could not answer the same says why.
+#[test]
+fn a_stored_query_converts_to_a_flow_that_needs_no_model() {
+    let ds = sources();
+    let model = SemanticModel::from_toml(include_str!("../../tests/fixtures/sales.csem")).unwrap();
+    let catalog = crate::fields::Catalog::new(&ds, Some(&model)).unwrap();
+    let convert = |text: &str| from_query(&crate::sql::parse(text, crate::sql::Dialect::Sql).unwrap(), &catalog, "q", "A query");
+    let formula = |f: &Flow| f.nodes.iter().find_map(|n| match n { Node::Filter { formula, .. } => Some(formula.clone()), _ => None });
+    let ids = |f: &Flow| f.nodes.iter().map(|n| n.id().to_string()).collect::<Vec<_>>();
+
+    // The ledger alone: the policy's table is joined, and its field added; nobody's rows are lost.
+    let c = convert("SELECT l.month, l.revenue AS Sales FROM ledger AS l").unwrap();
+    assert_eq!(ids(&c.flow), ["l", "customers", "with_customers", "out"]);
+    assert!(matches!(&c.flow.nodes[2], Node::Join { how: JoinHow::Left, .. }), "a reader of every row keeps the rows with no customer");
+    let a = analyze_with(&c.flow, &[]);
+    assert!(a.is_ok(), "{:#?}", a.problems);
+    let got: Vec<_> = a.fields.iter().map(|f| (f.name.as_str(), f.label.as_str(), f.agg)).collect();
+    assert_eq!(got, [("month", "Month", None), ("revenue", "Sales", Some(Aggregation::Sum)), ("region", "Region", None)]);
+    assert_eq!(c.notes, ["Region was added to its fields, because its row policy keeps rows by it."]);
+    let curated = Curated::new(c.flow.clone(), &ds, &crate::enrich::Providers::product()).unwrap();
+    assert_eq!(curated.policies().0, curated_sales().policies().0);
+    assert!(curated.policies().1.is_empty(), "it has no cost or margin to deny");
+    assert_eq!(Flow::from_json(&c.flow.to_json()).unwrap(), c.flow);
+
+    // Its own joins and fixed filter; a policy keeps the fields the query has.
+    let c = convert("SELECT l.month, c.region, l.margin, k.csat FROM ledger AS l JOIN customers AS c ON c.cust_id = l.cust_id LEFT JOIN tickets AS k ON k.cust_id = l.cust_id AND k.month = l.month WHERE l.channel IN ('Web', 'O''Neil') AND c.region = 'East'").unwrap();
+    assert_eq!(ids(&c.flow), ["l", "c", "with_c", "k", "with_k", "keep", "out"]);
+    assert_eq!(formula(&c.flow).as_deref(), Some("IN([channel], \"Web\", \"O'Neil\") AND [region] = \"East\""));
+    assert!(c.notes.is_empty(), "{:?}", c.notes);
+    let a = analyze_with(&c.flow, &[]);
+    assert!(a.is_ok(), "{:#?}", a.problems);
+    let curated = Curated::new(c.flow, &ds, &crate::enrich::Providers::product()).unwrap();
+    assert_eq!(curated.policies().1.iter().flat_map(|p| p.fields.clone()).collect::<Vec<_>>(), ["margin"]);
+
+    // What would not answer the same.
+    let e = convert("SELECT k.month, l.revenue FROM ledger AS l LEFT JOIN tickets AS k ON k.cust_id = l.cust_id AND k.month = l.month").unwrap_err();
+    assert!(e.contains("k.month, a key of the optional side of a LEFT JOIN"), "{e}");
+    let e = convert("SELECT l.month FROM ledger AS l WHERE l.revenue = 'much'").unwrap_err();
+    assert!(e.contains("compares revenue to much"), "{e}");
+
+    // A personal column is said to be hidden from now on.
+    let mut private = ds.clone();
+    private.iter_mut().find(|d| d.table.name == "customers").unwrap().table.columns.iter_mut().find(|c| c.name == "segment").unwrap().sensitivity = Some(Sensitivity::Personal);
+    let catalog = crate::fields::Catalog::new(&private, Some(&model)).unwrap();
+    let c = from_query(&crate::sql::parse("SELECT * FROM customers", crate::sql::Dialect::Sql).unwrap(), &catalog, "q", "").unwrap();
+    assert!(c.notes.iter().any(|n| n.starts_with("Segment holds personal data")), "{:?}", c.notes);
+}
+
 // ---- Pushdown (T7) ----
 
 /// A data program that keeps only the rows its request's filters let through, as the generated DS-* programs do.

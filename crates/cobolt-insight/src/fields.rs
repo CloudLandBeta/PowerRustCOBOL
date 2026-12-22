@@ -313,6 +313,23 @@ pub fn resolve(query: &sql::Query, catalog: &Catalog) -> Result<Vec<QueryField>,
     Ok(fields)
 }
 
+/// Where each column a query names is read: the alias of its table, the column's name there, and its type.
+pub(crate) struct Places<'a>(Vec<Scoped<'a>>);
+
+impl<'a> Places<'a> {
+    pub(crate) fn of(query: &sql::Query, catalog: &Catalog<'a>) -> Result<Places<'a>, FieldError> {
+        let mut scope = Vec::new();
+        for t in std::iter::once(&query.from).chain(query.joins.iter().map(|j| &j.table)) {
+            enter(&mut scope, t, catalog)?;
+        }
+        Ok(Places(scope))
+    }
+
+    pub(crate) fn column(&self, c: &ColumnRef) -> Result<(&str, &'a str, ColumnType), FieldError> {
+        lookup(&self.0, c).map(|(i, col)| (self.0[i].alias.as_str(), col.name.as_str(), col.kind))
+    }
+}
+
 fn enter<'a>(scope: &mut Vec<Scoped<'a>>, t: &TableRef, catalog: &Catalog<'a>) -> Result<(), FieldError> {
     let table = catalog.table(&t.table).ok_or_else(|| {
         let known = catalog.table_names();

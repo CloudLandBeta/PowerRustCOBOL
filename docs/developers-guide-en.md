@@ -21626,12 +21626,33 @@ Reading a source never writes to it: an indexed file is opened INPUT, and a SQLi
 not exist is not created. You never type a password in the wizard.
 
 **Models.** A model is how insights named and secured their fields before queries. A project that
-has one keeps working; new work goes into queries, and **Convert to Query…** brings a model over.
+has one keeps working; new work goes into queries. **Convert to Queries…** moves an insight from its
+model to queries, and **Convert to Query…** writes a whole model as one query.
 
 **New Model** writes a starter model over every data source. Each visible column becomes a field:
 a **measure** (`SUM`) when it is a number and not a key, otherwise a **dimension**. A table is
 left-joined to another when it has a column named after that table's single key. No policy is
 written: add your row and column policies in the model editor.
+
+**Convert to Queries…**, on the right-click menu of an insight made on a model, moves its draft to
+queries. Each query the insight stores that reads the data sources becomes a query of the project,
+named after it, with:
+
+- the same tables, joined the same way, and its fixed filter as a Filter step;
+- the same fields, with the names, labels and formats the model gives them;
+- the model's row and column policies.
+
+The visuals, the filters and their numbers stay as they are, and the insight no longer names the
+model. The model's file and the published versions do not change: readers see the difference when you
+publish. If one query cannot convert, nothing is written and the message says why. The Output panel
+lists what to look at:
+
+- **A field was added.** A row policy keeps rows by a column. If the query did not show it, the
+  column joins its fields.
+- **A policy's table may repeat rows.** It is now joined for every reader. The note says so when its
+  key is not wholly joined on.
+- **A personal field is hidden.** A query hides personal data until you name the groups that may see
+  it (*Who may see personal data*, above).
 
 **Convert to Query…**, on a model's right-click menu, writes the model as a query and opens it
 in the Studio. You name the query, and `<model>_flow` is proposed. The query has:
@@ -21641,7 +21662,7 @@ in the Studio. You name the query, and `<model>_flow` is proposed. The query has
 - an Output with the model's dimensions, measures, row policies and column policies, under the
   same names.
 
-The model file stays as it is, and its insights keep reading it until you change them.
+The model file stays as it is, and its insights keep reading it until you convert them.
 
 A model joins only the tables a visual reads, but a query joins all of its tables every time.
 A table that is not joined on all of its keys can match a row more than once. The rows before it
@@ -22133,8 +22154,9 @@ stateDiagram-v2
 The right-click menu of an insight row has thirteen commands: **Publish…**, **Discard Draft
 Changes**, **Version History…**, **Restore to Production…**, **Promote…**, **Archive**, **Reactivate…**,
 **Reopen for Editing**, **Remove**, **Restore**, **Delete Permanently…**, **Duplicate…** and
-**Rename…**. A command the state does not allow is disabled, and its tooltip gives the rule
-that refuses it. Two rules worth knowing:
+**Rename…**. An insight made on a model also has **Convert to Queries…** (27.2). A command the
+state does not allow is disabled, and its tooltip gives the rule that refuses it. Two rules worth
+knowing:
 
 - An insight with a live version cannot be removed. Archive it first, so nobody is shown a
   version that is about to disappear.
@@ -22327,13 +22349,14 @@ rows. A token, when a call carries one, still wins.
 
 ### 27.6 Working with a coding agent
 
-The plugin's MCP server has 19 tools for insights. They call exactly what the IDE's commands
+The plugin's MCP server has 21 tools for insights. They call exactly what the IDE's commands
 call:
 
 | Tools | For |
 |---|---|
 | `insight_create`, `insight_describe`, `insight_apply_patch`, `insight_validate` | creating an insight, reading it, changing its draft (a JSON Patch, applied whole or not at all) and checking it. `insight_describe` with `statements` (or `visual`) adds what each visual runs: the SQL statement the Backend builds, the same after the check and the policies as you the developer see it, and what each data program is asked for. Only the IDE answers these; the Studio and the page never see them |
 | `insight_use_query`, `insight_add_filter` | using one of the project's queries in an insight (or no longer using it), and adding a filter its readers set: a list of values, a range or a period |
+| `insight_to_queries` | *Convert to Queries*: an insight moved from its model to queries, all of it or nothing, with the queries written and `notes` to check |
 | `insight_render` | a picture of a page, at a form factor, read as an identity you choose (the row policies apply) |
 | `insight_publish`, `insight_versions`, `insight_restore`, `insight_promote` | publishing, listing versions, restoring one and promoting one to Test or Production |
 | `datasource_add`, `datasource_test`, `datasource_sample` | adding, testing and sampling a data source (20 rows at most). `datasource_add` gives each column a sensitivity, as the wizard proposes, with the reason in `why`; its `sensitivity` argument sets a column's yourself |

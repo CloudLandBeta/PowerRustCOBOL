@@ -28,6 +28,8 @@ use crate::i18n::Tr;
 pub enum InsightAction {
     /// §3.1: launch Visual Insight Studio on the draft (T32).
     OpenInStudio,
+    /// An insight made on a semantic model moves to queries (spec 118 T27). Listed only for one.
+    ConvertToQueries,
     Publish,
     Discard,
     VersionHistory,
@@ -45,8 +47,9 @@ pub enum InsightAction {
 }
 
 impl InsightAction {
-    pub const MENU: [InsightAction; 14] = [
+    pub const MENU: [InsightAction; 15] = [
         InsightAction::OpenInStudio,
+        InsightAction::ConvertToQueries,
         InsightAction::Publish,
         InsightAction::Discard,
         InsightAction::VersionHistory,
@@ -65,6 +68,7 @@ impl InsightAction {
     pub fn label(self, tr: &Tr) -> &'static str {
         match self {
             InsightAction::OpenInStudio => tr.ins_cmd_open_studio,
+            InsightAction::ConvertToQueries => crate::ui_text::ide("Convert to Queries…"),
             InsightAction::Publish => tr.ins_cmd_publish,
             InsightAction::Discard => tr.ins_cmd_discard,
             InsightAction::VersionHistory => tr.ins_cmd_history,
@@ -166,6 +170,7 @@ pub fn menu(row: &InsightRow, me: &str, now: &str, retention_days: u32) -> Vec<M
     let versions = |why: Option<Why>| if last == 0 { Some(Why::NoVersions) } else { why };
     InsightAction::MENU
         .iter()
+        .filter(|a| row.on_model || **a != InsightAction::ConvertToQueries)
         .map(|&action| {
             let why = if let Some(p) = &row.problem {
                 Some(Why::Problem(p.clone()))
@@ -196,8 +201,8 @@ pub fn menu(row: &InsightRow, me: &str, now: &str, retention_days: u32) -> Vec<M
                     InsightAction::Restore => rule(record.restore(&actor, retention_days)),
                     InsightAction::DeletePermanently => rule(record.delete_permanently(&actor)),
                     InsightAction::Duplicate => (record.state == State::Removed).then_some(Why::Rule(rules::REMOVED_HIDDEN)),
-                    // A new name is a saved change to the draft.
-                    InsightAction::Rename => rule(record.edit(&actor)),
+                    // Each is a saved change to the draft.
+                    InsightAction::Rename | InsightAction::ConvertToQueries => rule(record.edit(&actor)),
                 }
             };
             MenuItem { action, why }
@@ -220,6 +225,7 @@ pub enum Request {
     /// Open version N's definition read-only.
     OpenVersion(u32),
     Discard,
+    ConvertToQueries,
     DeletePermanently,
     Rename(String),
     Duplicate { id: String, name: String },
@@ -246,6 +252,8 @@ pub enum Kind {
     Choose { reactivate: bool, versions: Vec<VersionLine>, choice: u32 },
     /// Discard Draft Changes: the draft goes back to the live version.
     ConfirmDiscard { live: u32 },
+    /// *Convert to Queries…* (spec 118 T27).
+    ConfirmConvert,
     /// Delete Permanently: the versions lost.
     ConfirmDelete { versions: Vec<u32> },
     Rename { name: String },
@@ -283,6 +291,7 @@ impl InsightDialog {
             Kind::Choose { reactivate: false, .. } => tr.ins_cmd_restore_live,
             Kind::Choose { reactivate: true, .. } => tr.ins_cmd_reactivate,
             Kind::ConfirmDiscard { .. } => tr.ins_cmd_discard,
+            Kind::ConfirmConvert => crate::ui_text::ide("Convert to Queries…"),
             Kind::ConfirmDelete { .. } => tr.ins_cmd_delete,
             Kind::Rename { .. } => tr.ins_cmd_rename,
             Kind::Duplicate { .. } => tr.ins_cmd_duplicate,
@@ -484,6 +493,18 @@ impl InsightDialog {
                     }
                 });
             }
+            Kind::ConfirmConvert => {
+                ui.label(crate::ui_text::ide("Each query of this insight becomes a query of the project, with the same rows, fields and policies. The visuals and filters stay as they are, and so do the model and the published versions."));
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if btn(ui, true, crate::ui_text::ide("Convert")).clicked() {
+                        asked = Some(Request::ConvertToQueries);
+                    }
+                    if btn(ui, true, tr.ins_btn_cancel).clicked() {
+                        asked = Some(Request::Close);
+                    }
+                });
+            }
             Kind::ConfirmDiscard { live } => {
                 ui.label(tr.ins_confirm_discard.replacen("{}", &live.to_string(), 1));
                 ui.add_space(8.0);
@@ -673,7 +694,7 @@ mod tests {
     fn row(record: Option<StateFile>, draft_changed: bool) -> InsightRow {
         let state = record.as_ref().map_or(State::Created, |r| r.state);
         let live = record.as_ref().and_then(|r| r.live.get(DEVELOPMENT).copied());
-        InsightRow { rel: "insights/x/insight.cins".into(), id: "x".into(), name: "X".into(), state, live, last_live: None, draft_changed, problem: None, record }
+        InsightRow { rel: "insights/x/insight.cins".into(), id: "x".into(), name: "X".into(), state, live, last_live: None, draft_changed, problem: None, on_model: false, record }
     }
 
     fn enabled(r: &InsightRow, me: &str) -> Vec<InsightAction> {
@@ -708,6 +729,11 @@ mod tests {
         for (name, r, want) in cases {
             assert_eq!(enabled(&r, ME), want, "{name}");
         }
+        // Spec 118 T27: an insight on a model may be converted while its draft may be changed.
+        let on_model = |record: &StateFile| InsightRow { on_model: true, ..row(Some(record.clone()), false) };
+        assert_eq!(enabled(&on_model(&created), ME), vec![OpenInStudio, ConvertToQueries, Publish, Remove, Duplicate, Rename]);
+        assert!(!enabled(&on_model(&removed), ME).contains(&ConvertToQueries));
+        assert!(menu(&row(Some(created.clone()), false), ME, NOW, 90).iter().all(|i| i.action != ConvertToQueries), "not listed for one that reads queries");
         // M8: Promote stays enabled while a step remains, and says why once every target serves its version.
         let tested = published.promote(&a, TEST, 1, None).unwrap();
         assert!(enabled(&row(Some(tested.clone()), false), ME).contains(&Promote), "v1 can still go to Production");
@@ -807,6 +833,9 @@ mod tests {
         assert_eq!(run(&mut d, tr.ins_btn_publish), Some(Request::Publish { label: "v2".into(), notes: "n".into(), reason: String::new() }));
         let mut d = InsightDialog::new("x", "X", Kind::ConfirmDiscard { live: 2 });
         assert_eq!(run(&mut d, tr.ins_btn_discard), Some(Request::Discard));
+        let mut d = InsightDialog::new("x", "X", Kind::ConfirmConvert);
+        assert_eq!(d.title(&tr), "Convert to Queries — X");
+        assert_eq!(run(&mut d, "Convert"), Some(Request::ConvertToQueries));
         let mut d = InsightDialog::new("x", "X", Kind::ConfirmDelete { versions: vec![2, 1] });
         assert_eq!(run(&mut d, tr.ins_btn_delete), Some(Request::DeletePermanently));
         let mut d = InsightDialog::new("x", "X", Kind::Duplicate { id: "../bad".into(), name: "Copy".into() });

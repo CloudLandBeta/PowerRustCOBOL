@@ -65,11 +65,16 @@ pub fn ask(engine: &dyn Engine, backend: &Backend, record: &Value, drafts: bool)
 
 /// [`ask`], by a reader whose `regions` claim is `regions`.
 pub fn ask_as(engine: &dyn Engine, backend: &Backend, record: &Value, drafts: bool, regions: &str) -> Answer {
+    ask_as_group(engine, backend, record, drafts, regions, "staff")
+}
+
+/// [`ask_as`], by a reader in `group`.
+pub fn ask_as_group(engine: &dyn Engine, backend: &Backend, record: &Value, drafts: bool, regions: &str, group: &str) -> Answer {
     let prog = backend.program("INSIGHT-SERVICE").expect("INSIGHT-SERVICE is exported");
     let mut opts = ExecOptions::plain(Arc::new(AtomicBool::new(false)), Duration::from_secs(5));
     opts.drafts = drafts;
     opts.claims = [("regions", regions), ("sub", "lee")].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
-    opts.roles = vec!["staff".into()];
+    opts.roles = vec![group.into()];
     let refused = Arc::new(Mutex::new(Vec::new()));
     let seen = refused.clone();
     opts.refused = Some(Box::new(move |_code, note, _about| seen.lock().unwrap().push(note)));

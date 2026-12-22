@@ -228,13 +228,13 @@ pub(crate) fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()>
 }
 
 /// The draft, its model and the project's data sources, read and parsed.
-struct Draft {
-    insight: Insight,
+pub(crate) struct Draft {
+    pub(crate) insight: Insight,
     /// The model the insight names, for one made before queries (spec 124 R17).
-    model: Option<SemanticModel>,
-    sources: Vec<DataSource>,
+    pub(crate) model: Option<SemanticModel>,
+    pub(crate) sources: Vec<DataSource>,
     /// The project's prep flows that check (spec 118), and those that do not, with their problems.
-    curated: Vec<cobolt_insight::flow::Curated>,
+    pub(crate) curated: Vec<cobolt_insight::flow::Curated>,
     broken: Vec<(String, Vec<cobolt_insight::flow::Problem>)>,
     /// `(path in the version folder, bytes)`: `insight.cins`, `model.csem`, `datasources/*.cdsrc`, `flows/*.cflow`.
     files: Vec<(String, Vec<u8>)>,
@@ -242,7 +242,7 @@ struct Draft {
     read: Vec<PathBuf>,
 }
 
-fn read_draft(root: &ProjectRoot, id: &str) -> Result<Draft, Vec<String>> {
+pub(crate) fn read_draft(root: &ProjectRoot, id: &str) -> Result<Draft, Vec<String>> {
     let view = cobolt_compiler::project_manifest_view(root.manifest()).map_err(|e| vec![e])?;
     let mut problems = Vec::new();
     let dir = folder(root, id).map_err(|e| vec![e.to_string()])?;
@@ -396,7 +396,7 @@ pub(crate) fn draft_issues(root: &ProjectRoot, id: &str) -> Validation {
 
 impl Draft {
     /// The catalog the draft is read against: the sources, the model and the flows that check.
-    fn catalog(&self) -> Result<Catalog<'_>, cobolt_insight::fields::FieldError> {
+    pub(crate) fn catalog(&self) -> Result<Catalog<'_>, cobolt_insight::fields::FieldError> {
         Catalog::new(&self.sources, self.model.as_ref())?.with_curated(&self.curated, cobolt_insight::formula::EvalContext::now())
     }
 }
@@ -803,6 +803,8 @@ pub struct InsightRow {
     pub draft_changed: bool,
     /// The draft or the record cannot be read or trusted.
     pub problem: Option<String>,
+    /// The draft is on a semantic model: *Convert to Queries…* applies to it (spec 118 T27).
+    pub on_model: bool,
     /// The record, when it was read and can be trusted: what the menu asks the state machine.
     pub record: Option<StateFile>,
 }
@@ -847,7 +849,7 @@ fn insight_row(project_dir: &Path, rel: &str) -> InsightRow {
     let draft = project_dir.join(rel);
     let dir = draft.parent().unwrap_or(project_dir).to_path_buf();
     let id = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
-    let mut row = InsightRow { rel: rel.to_string(), id: id.clone(), name: id.clone(), state: State::Created, live: None, last_live: None, draft_changed: false, problem: None, record: None };
+    let mut row = InsightRow { rel: rel.to_string(), id: id.clone(), name: id.clone(), state: State::Created, live: None, last_live: None, draft_changed: false, problem: None, on_model: false, record: None };
     let bytes = match std::fs::read(&draft) {
         Ok(b) => b,
         Err(e) => {
@@ -856,7 +858,10 @@ fn insight_row(project_dir: &Path, rel: &str) -> InsightRow {
         }
     };
     match Insight::from_json(&String::from_utf8_lossy(&bytes)) {
-        Ok(i) => row.name = i.name,
+        Ok(i) => {
+            row.name = i.name;
+            row.on_model = i.model.is_some();
+        }
         Err(e) => row.problem = Some(format!("{rel}: {e}")),
     }
     let state_rel = format!("{}/{STATE}", Path::new(rel).parent().map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default());

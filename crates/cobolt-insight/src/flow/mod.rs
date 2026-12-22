@@ -32,7 +32,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 pub use check::{Analysis, CuratedField, FlowContext, Problem, Schema, SchemaColumn};
-pub use convert::{from_model, Converted};
+pub use convert::{from_model, from_query, Converted};
 pub use run::{run, NodeTable, ReadSource, RunError};
 
 use crate::formula::Value;

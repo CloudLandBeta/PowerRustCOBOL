@@ -300,7 +300,7 @@ fn free_name(root: &ProjectRoot, name: &str) -> Result<(), InsightError> {
 }
 
 /// Writes a new flow's file under [`FLOWS_DIR`] and lists it in the manifest.
-fn write_new<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, flow: &Flow) -> Result<(), InsightError> {
+pub(crate) fn write_new<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, flow: &Flow) -> Result<(), InsightError> {
     let r = format!("{FLOWS_DIR}/{}.cflow", flow.name);
     let path = root.dir().join(&r);
     if path.exists() {

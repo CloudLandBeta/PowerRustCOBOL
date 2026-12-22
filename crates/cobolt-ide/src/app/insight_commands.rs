@@ -217,6 +217,37 @@ impl CoboltApp {
         }
     }
 
+    /// *Convert to Queries…* on an insight made on a semantic model (spec 118 T27). The output lists the queries written and
+    /// what to check. An open Studio reads the draft again when it is opened from here.
+    fn convert_insight(&mut self, id: &str, name: &str) {
+        let tr = self.lang.tr();
+        let Some(root) = self.insight_root() else { return };
+        let Some(mut host) = self.ui_probe_host(&root) else { return };
+        let who = insight::local_user();
+        let when = cobolt_insight::state::now_utc();
+        let mut history = cobolt_project_tools::insight_draft::History::default();
+        let done = cobolt_project_tools::insight_convert::to_queries(&mut host, &root, id, &Actor { who: &who, when: &when }, &mut history);
+        match done {
+            Ok(done) => {
+                self.insight_dialog = None;
+                self.output.push_status(crate::ui_text::idef("{} now reads queries: {}.", &[&name, &done.made.iter().map(|m| m.flow.as_str()).collect::<Vec<_>>().join(", ")]));
+                for m in &done.made {
+                    for note in &m.notes {
+                        self.output.push_line(format!("⚠ {}: {note}", m.flow));
+                    }
+                }
+                for w in &done.changed.written {
+                    self.editor.reload_file(&root.dir().join(w));
+                }
+                if let (Some(server), Some(project)) = (&self.insight_studio, self.studio_project()) {
+                    server.set_project(project);
+                }
+                self.project.refresh_insights();
+            }
+            Err(e) => dialog_error(&mut self.insight_dialog, error_text(&tr, &e)),
+        }
+    }
+
     /// *Open in Visual Insight Studio* on a flow (spec 118 R11): the Studio's Data mode on it, with no insight.
     pub(super) fn open_flow_in_studio(&mut self, flow: &str) {
         let tr = self.lang.tr();
@@ -483,6 +514,7 @@ impl CoboltApp {
                 }
             }
             InsightAction::Discard => Ok(Kind::ConfirmDiscard { live: live.unwrap_or(last) }),
+            InsightAction::ConvertToQueries => Ok(Kind::ConfirmConvert),
             InsightAction::VersionHistory => versions().map(|versions| Kind::History { versions, live: pointers.clone(), state, confirm_copy: None }),
             InsightAction::Promote => versions().map(|versions| Kind::Promote { live: pointers.clone(), versions, reason: String::new() }),
             InsightAction::RestoreLive => versions().map(|versions| Kind::Choose { reactivate: false, choice: live.unwrap_or(last), versions }),
@@ -576,6 +608,10 @@ impl CoboltApp {
             Request::Reactivate(n) => (tr.ins_cmd_reactivate, self.with_ui_host(|h, root| insight::reactivate(h, root, &id, &actor, n, None))),
             Request::CopyToDraft(n) => (tr.ins_btn_copy, self.with_ui_host(|h, root| insight::copy_to_draft(h, root, &id, &actor, n))),
             Request::Discard => (tr.ins_cmd_discard, self.with_ui_host(|h, root| insight::discard(h, root, &id, &actor))),
+            Request::ConvertToQueries => {
+                self.convert_insight(&id, &name);
+                return;
+            }
             Request::DeletePermanently => (tr.ins_cmd_delete, self.with_ui_host(|h, root| insight::delete_permanently(h, root, &id, &actor))),
             Request::Rename(new) => (tr.ins_cmd_rename, self.with_ui_host(|h, root| insight::rename(h, root, &id, &actor, &new))),
             Request::Duplicate { id: new_id, name: new_name } => (tr.ins_cmd_duplicate, self.with_ui_host(|h, root| insight::duplicate(h, root, &id, &new_id, &new_name))),
