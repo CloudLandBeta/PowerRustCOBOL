@@ -63,6 +63,8 @@ impl Display for Predicate {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Predicate::Eq(c, v) => write!(f, "{c} = {v}"),
+            Predicate::AtLeast(c, v) => write!(f, "{c} >= {v}"),
+            Predicate::AtMost(c, v) => write!(f, "{c} <= {v}"),
             Predicate::In(c, vs) => {
                 write!(f, "{c} IN (")?;
                 list(f, vs)?;

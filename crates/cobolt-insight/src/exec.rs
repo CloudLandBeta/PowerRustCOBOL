@@ -47,21 +47,33 @@ pub const REQUEST_LEN: usize = 3 + NAME_WIDTH + 3 + MAX_FIELDS * NAME_WIDTH + 3 
 /// a row a data program hands back (as `PARTIQL-FETCH` separates a row's values).
 pub const SEPARATOR: char = '\t';
 
-/// One `=` or `IN` predicate on a column of the request's table: `EQ` with one value, `IN` with
-/// several.
+/// One predicate on a column of the request's table: `EQ` with one value, `IN` with several, `GE` and `LE` for a
+/// filter's ends (spec 124 R10). A data program pushes what it can to its source and hands back every row the rest
+/// may keep: the runner applies all of them again.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Filter {
     pub field: String,
     pub values: Vec<String>,
+    pub test: Test,
+}
+
+/// How a [`Filter`] compares.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Test {
+    /// Equal to one of the values.
+    Is,
+    AtLeast,
+    AtMost,
 }
 
 impl Filter {
-    /// `IR-F-OP`: `EQ` or `IN`.
+    /// `IR-F-OP`: `EQ`, `IN`, `GE` or `LE`.
     pub fn op(&self) -> &'static str {
-        if self.values.len() == 1 {
-            "EQ"
-        } else {
-            "IN"
+        match self.test {
+            Test::Is if self.values.len() == 1 => "EQ",
+            Test::Is => "IN",
+            Test::AtLeast => "GE",
+            Test::AtMost => "LE",
         }
     }
 }
@@ -517,13 +529,16 @@ pub fn plan(sent: &Sent, catalog: &Catalog) -> Result<Plan, Refused> {
         }
     }
     for p in &sent.filter {
-        let (c, values) = match p {
-            Predicate::Eq(c, l) => (c, vec![literal(l)]),
-            Predicate::In(c, ls) => (c, ls.iter().map(literal).collect()),
+        let c = p.column();
+        let (test, values) = match p {
+            Predicate::Eq(_, l) => (Test::Is, vec![literal(l)]),
+            Predicate::In(_, ls) => (Test::Is, ls.iter().map(literal).collect()),
+            Predicate::AtLeast(_, l) => (Test::AtLeast, vec![literal(l)]),
+            Predicate::AtMost(_, l) => (Test::AtMost, vec![literal(l)]),
         };
         need(&mut requests, &mut numeric_fields, c)?;
         let (i, field) = resolve(&ts, catalog, c)?;
-        requests[i].filters.push(Filter { field, values });
+        requests[i].filters.push(Filter { field, values, test });
     }
     for g in &sent.group_by {
         need(&mut requests, &mut numeric_fields, g)?;
@@ -576,7 +591,7 @@ pub fn plan(sent: &Sent, catalog: &Catalog) -> Result<Plan, Refused> {
                     for f in &ask.filters {
                         for (_, column) in c.origins(&f.field).into_iter().filter(|(s, _)| s == step) {
                             if filters.len() < MAX_FILTERS {
-                                filters.push(Filter { field: column, values: f.values.clone() });
+                                filters.push(Filter { field: column, values: f.values.clone(), test: f.test });
                             }
                         }
                     }
@@ -715,14 +730,14 @@ impl Plan {
         // WHERE, all of it, after the joins.
         joined.retain(|row| {
             s.filter.iter().all(|p| {
-                let (c, values): (&ColumnRef, Vec<&Literal>) = match p {
-                    Predicate::Eq(c, l) => (c, vec![l]),
-                    Predicate::In(c, ls) => (c, ls.iter().collect()),
-                };
+                let c = p.column();
                 let numeric = self.numeric(c, &ts);
-                self.value(row, c, &ts).is_some_and(|v| {
-                    let v = key_of(v, numeric);
-                    values.iter().any(|l| key_of(&literal(l), numeric) == v)
+                let same = |v: &str, l: &Literal| key_of(&literal(l), numeric) == key_of(v, numeric);
+                self.value(row, c, &ts).is_some_and(|v| match p {
+                    Predicate::Eq(_, l) => same(v, l),
+                    Predicate::In(_, ls) => ls.iter().any(|l| same(v, l)),
+                    Predicate::AtLeast(_, l) => against(v, &literal(l), numeric).is_some_and(Ordering::is_ge),
+                    Predicate::AtMost(_, l) => against(v, &literal(l), numeric).is_some_and(Ordering::is_le),
                 })
             })
         });
@@ -790,6 +805,9 @@ impl Plan {
                 None => return Err(format!("ORDER BY {} names no column of the answer.", o.key.name)),
             }
         }
+        if keys.is_empty() && !s.group_by.is_empty() {
+            self.own_order(s, &mut rows);
+        }
         if !keys.is_empty() {
             rows.sort_by(|a, b| {
                 for (i, desc, numeric) in &keys {
@@ -806,6 +824,35 @@ impl Plan {
             rows.truncate(usize::try_from(n).unwrap_or(usize::MAX));
         }
         Ok(Table { columns: self.columns.clone(), rows })
+    }
+
+    /// Groups no `ORDER BY` sorts, in their dimensions' own order ([`crate::model::insight::Sort::Natural`]): the order
+    /// their rows came in changes with every filter. A missing value goes last; a dimension with no order of its own keeps
+    /// the one it has.
+    fn own_order(&self, s: &Sent, rows: &mut Vec<Vec<Option<String>>>) {
+        let mut keys: Vec<Vec<Option<Dec>>> = vec![Vec::new(); rows.len()];
+        for (i, _) in s.items.iter().enumerate().filter(|(_, item)| matches!(item, SentItem::Column { .. })) {
+            let values: Vec<&str> = rows.iter().filter_map(|r| r[i].as_deref()).collect();
+            let places: Option<Vec<Dec>> = if self.columns[i].numeric {
+                values.iter().map(|v| Dec::parse(v)).collect()
+            } else {
+                crate::calendar::places(&values).and_then(|p| p.iter().map(|n| Dec::parse(&n.to_string())).collect())
+            };
+            let Some(places) = places else { continue };
+            let mut places = places.into_iter();
+            for (row, key) in rows.iter().zip(&mut keys) {
+                key.push(row[i].as_ref().and_then(|_| places.next()));
+            }
+        }
+        let mut both: Vec<_> = keys.into_iter().zip(std::mem::take(rows)).collect();
+        both.sort_by(|(a, _), (b, _)| {
+            let of = |(x, y): (&Option<Dec>, &Option<Dec>)| match (x, y) {
+                (Some(x), Some(y)) => x.cmp(y),
+                (x, y) => y.is_some().cmp(&x.is_some()),
+            };
+            a.iter().zip(b).map(of).find(|o| *o != Ordering::Equal).unwrap_or(Ordering::Equal)
+        });
+        *rows = both.into_iter().map(|(_, row)| row).collect();
     }
 
     /// Each table's rows, in its ask's field order: a data program's as it answered, a curated table's by running its
@@ -879,6 +926,25 @@ impl Plan {
             }
             Aggregate::Count => unreachable!(),
         }
+    }
+}
+
+/// How `value` stands to one end of a range: by number for a numeric column, by day for two dates (however each is
+/// written, and whatever time follows, so a period's last day is whole), else by text. `None` for a value that is empty
+/// or no number: such a row is in no range.
+fn against(value: &str, end: &str, numeric: bool) -> Option<Ordering> {
+    let (value, end) = (value.trim(), end.trim());
+    if value.is_empty() {
+        return None;
+    }
+    if numeric {
+        return Some(Dec::parse(value)?.cmp(&Dec::parse(end)?));
+    }
+    use crate::formula::date::parse;
+    match (parse(value), parse(end)) {
+        (Some(a), Some(b)) => Some(a.cmp(&b)),
+        (None, Some(_)) => None,
+        _ => Some(value.cmp(end)),
     }
 }
 
@@ -962,6 +1028,23 @@ mod tests {
         let sent = parse_sent("SELECT l.channel, SUM(l.revenue) AS revenue FROM ledger AS l WHERE l.channel IN ('Web', 'Retail') GROUP BY l.channel", Dialect::Sql).unwrap();
         let p = plan(&sent, &catalog).unwrap();
         assert_eq!(p.combine(&[ledger]).unwrap().to_json(), r#"{"columns":["channel","revenue"],"rows":[["Web",10.5]]}"#);
+    }
+
+    /// Groups in their dimensions' own order, whatever row comes first: a filter does not shuffle a chart's months. A
+    /// missing value goes last, and names with no order of their own keep the rows'.
+    #[test]
+    fn groups_nobody_sorted_have_their_own_order() {
+        let ds = sources();
+        let catalog = Catalog::new(&ds, None).unwrap();
+        let ledger = rows(&[&["Jun", "3"], &[r"\N", "9"], &["Jan", "1"], &["Mar", "2"], &["Jan", "1"]]);
+        let by = |column: &str, tail: &str| {
+            let sent = parse_sent(&format!("SELECT l.{column}, SUM(l.revenue) AS revenue FROM ledger AS l GROUP BY l.{column}{tail}"), Dialect::Sql).unwrap();
+            plan(&sent, &catalog).unwrap()
+        };
+        assert_eq!(by("month", "").combine(std::slice::from_ref(&ledger)).unwrap().to_json(), r#"{"columns":["month","revenue"],"rows":[["Jan",2],["Mar",2],["Jun",3],[null,9]]}"#);
+        assert_eq!(by("month", " ORDER BY revenue DESC").combine(&[ledger]).unwrap().to_json(), r#"{"columns":["month","revenue"],"rows":[[null,9],["Jun",3],["Jan",2],["Mar",2]]}"#, "a sort asked for is kept");
+        let channels = rows(&[&["Web", "3"], &["Retail", "1"]]);
+        assert_eq!(by("channel", "").combine(&[channels]).unwrap().to_json(), r#"{"columns":["channel","revenue"],"rows":[["Web",3],["Retail",1]]}"#);
     }
 
     /// A call's run: the requests in order, rows by handle, the answer only after every source,

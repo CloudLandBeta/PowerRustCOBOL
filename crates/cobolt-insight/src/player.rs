@@ -27,7 +27,8 @@ use serde_json::{json, Value};
 
 use crate::cross::{reach, CrossFilter, FilterValues, Slicer};
 use crate::fields::{query_fields, Catalog, PageField, QueryField};
-use crate::model::{Insight, Page, Theme, Visual};
+use crate::model::{FilterKind, Insight, InsightFilter, Page, Theme, Visual};
+use crate::service::{ValuesOf, VALUES_VISUAL};
 
 /// The version of [`PlayerDoc`]'s layout. 2 since T39b: no query text, fields without their
 /// columns.
@@ -49,6 +50,9 @@ pub struct PlayerInsight {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refresh: Option<String>,
     pub pages: Vec<Page>,
+    /// The filter bar's filters (spec 124 R16): each names a field, as the visuals do.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub filters: Vec<InsightFilter>,
     #[serde(default)]
     pub theme: Theme,
 }
@@ -104,6 +108,7 @@ impl PlayerDoc {
                 name: insight.name.clone(),
                 refresh: insight.refresh.clone(),
                 pages: insight.pages.clone(),
+                filters: insight.filters.clone(),
                 theme: insight.theme.clone(),
             },
             fields: fields.iter().map(|(q, f)| (q.clone(), f.iter().map(QueryField::page_field).collect())).collect(),
@@ -143,6 +148,52 @@ impl PlayerDoc {
     /// The fields of the query `visual` reads.
     pub fn fields_of(&self, visual: &Visual) -> &[PageField] {
         self.fields.get(&visual.query).map(Vec::as_slice).unwrap_or_default()
+    }
+
+    /// The filter of the filter bar on `field`, if the insight has one.
+    pub fn filter_on(&self, field: &str) -> Option<&InsightFilter> {
+        self.insight.filters.iter().find(|f| f.field == field)
+    }
+
+    /// The field `name` as the first query that has it knows it.
+    pub fn field_named(&self, name: &str) -> Option<&PageField> {
+        self.fields.values().flatten().find(|f| f.name == name)
+    }
+
+    /// The slicer `filter` makes with these values or ends, labelled as the filter is; `None` for none, which keeps
+    /// every row.
+    pub fn slicer(&self, filter: &InsightFilter, values: &[String], from: Option<&str>, to: Option<&str>) -> Option<Slicer> {
+        Some(Slicer { label: filter.label.clone(), ..Slicer::on(self.field_named(&filter.field)?, values, from, to)? })
+    }
+
+    /// The slicers the insight's filters start with (R16).
+    pub fn starting_slicers(&self) -> Vec<Slicer> {
+        self.insight.filters.iter().filter_map(|f| f.default.as_ref().and_then(|d| self.slicer(f, &d.values, d.from.as_deref(), d.to.as_deref()))).collect()
+    }
+
+    /// The `INSIGHT-QUERY` that asks the values `filter` offers (R12), one for each query with its field, so the list
+    /// holds what every visual it reaches can show; none for a range or a period.
+    pub fn values_records(&self, filter: &InsightFilter, version: &str) -> Vec<Value> {
+        if filter.kind != FilterKind::Values {
+            return Vec::new();
+        }
+        let has = |q: &&String| self.fields[*q].iter().any(|f| f.name == filter.field);
+        self.fields
+            .keys()
+            .filter(has)
+            .map(|q| {
+                let text = serde_json::to_string(&ValuesOf { filter: filter.id.clone(), query: q.clone() }).expect("two ids are always JSON");
+                json!({
+                    "IQ-CONTRACT": QUERY_CONTRACT,
+                    "IQ-INSIGHT": self.insight.id,
+                    "IQ-VERSION": version,
+                    "IQ-PAGE": "",
+                    "IQ-VISUAL": VALUES_VISUAL,
+                    "IQ-FILTERS-LEN": text.len(),
+                    "IQ-FILTERS": text,
+                })
+            })
+            .collect()
     }
 
     /// What `visual` sends of the session's slicers and selections: the ones that reach it, as

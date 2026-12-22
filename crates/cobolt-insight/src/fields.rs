@@ -267,10 +267,7 @@ pub fn resolve(query: &sql::Query, catalog: &Catalog) -> Result<Vec<QueryField>,
         }
     }
     for p in &query.filter {
-        let column = match p {
-            sql::Predicate::Eq(c, _) | sql::Predicate::In(c, _) => c,
-        };
-        lookup(&scope, column)?;
+        lookup(&scope, p.column())?;
     }
 
     let mut fields: Vec<QueryField> = Vec::new();

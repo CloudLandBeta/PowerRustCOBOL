@@ -16,7 +16,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use cobolt_insight::exec::{self, Filter, Plan, Rows, SourceRequest, REQUEST_LEN};
+use cobolt_insight::exec::{self, Filter, Plan, Rows, SourceRequest, Test, REQUEST_LEN};
 use cobolt_insight::fields::Catalog;
 use cobolt_insight::model::{DataSource, Insight, SemanticModel};
 use cobolt_insight::service::{answer_planned, run, Drafts, Identity, Outcome, QUERY_LAYOUT, STATUS_RUN};
@@ -99,7 +99,7 @@ fn claims(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> St
 fn data_program(request: &SourceRequest, table: &[(&str, &str)], rows: &[&[&str]]) -> Rows {
     let at = |f: &str| table.iter().position(|(n, _)| *n == f).unwrap_or_else(|| panic!("{} has no {f}", request.table));
     rows.iter()
-        .filter(|r| request.filters.iter().all(|Filter { field, values }| values.iter().any(|v| r[at(field)].trim_end() == v)))
+        .filter(|r| request.filters.iter().all(|Filter { field, values, .. }| values.iter().any(|v| r[at(field)].trim_end() == v)))
         .map(|r| request.fields.iter().map(|f| Some(r[at(f)].to_string())).collect())
         .collect()
 }
@@ -145,10 +145,10 @@ fn exec_a_joined_statement_is_one_request_per_table_and_combines_into_the_answer
     let [ledger, customers] = plan.requests.as_slice() else { panic!("{:?}", plan.requests) };
     assert_eq!((ledger.source.as_str(), ledger.table.as_str(), ledger.alias.as_str()), ("LEDGER-PG", "ledger", "l"));
     assert_eq!(ledger.fields, ["channel", "revenue", "cust_id", "month"]);
-    assert_eq!(ledger.filters, [Filter { field: "month".into(), values: vec!["Mar".into(), "Apr".into(), "May".into(), "Jun".into()] }]);
+    assert_eq!(ledger.filters, [Filter { field: "month".into(), values: vec!["Mar".into(), "Apr".into(), "May".into(), "Jun".into()], test: Test::Is }]);
     assert_eq!((customers.source.as_str(), customers.alias.as_str()), ("CUSTMAST", "customers"));
     assert_eq!(customers.fields, ["cust_id", "region"]);
-    assert_eq!(customers.filters, [Filter { field: "region".into(), values: vec!["North".into(), "East".into()] }]);
+    assert_eq!(customers.filters, [Filter { field: "region".into(), values: vec!["North".into(), "East".into()], test: Test::Is }]);
     assert_eq!((ledger.limit, customers.limit), (None, None), "a joined or grouped statement is limited by the runner");
 
     // The record a data program reads: the copybook's width, the values as values.
@@ -237,7 +237,7 @@ fn exec_every_table_of_a_four_source_statement_has_its_request() {
     let sent = "SELECT c.region, SUM(l.revenue) AS revenue, AVG(k.csat) AS csat\nFROM ledger AS l\nJOIN customers AS c ON c.cust_id = l.cust_id\nJOIN targets AS t ON t.region = c.region AND t.month = l.month\nJOIN tickets AS k ON k.cust_id = l.cust_id AND k.month = l.month\nWHERE c.segment = 'SMB'\nGROUP BY c.region";
     let (_, plan) = secured(&kpi.id, sent, &all).unwrap();
     assert_eq!(plan.requests.iter().map(|r| r.source.as_str()).collect::<Vec<_>>(), ["LEDGER-PG", "CUSTMAST", "TARGETS", "TICKETS"]);
-    assert_eq!(plan.requests[1].filters, [Filter { field: "segment".into(), values: vec!["SMB".into()] }]);
+    assert_eq!(plan.requests[1].filters, [Filter { field: "segment".into(), values: vec!["SMB".into()], test: Test::Is }]);
     assert!(plan.requests.iter().skip(2).all(|r| r.filters.is_empty()));
     assert_eq!(plan.requests[2].fields, ["region", "month"], "targets: only its join keys");
     assert_eq!(plan.requests[3].fields, ["csat", "cust_id", "month"]);

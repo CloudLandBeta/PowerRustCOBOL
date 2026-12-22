@@ -150,15 +150,15 @@ fn each_visual_names_itself_and_sends_values_only() {
     // A slicer and a selection that reach it travel as names and values; one that does not is a note.
     let fields = d.fields_of(donut);
     let channel = fields.iter().find(|f| f.name == "channel").expect("the donut's query has channel");
-    let slicer = Slicer { field: "channel".into(), label: channel.label.clone(), values: vec![Literal::Text("Web".into()), Literal::Text("x' OR '1'='1".into())] };
-    let elsewhere = Slicer { field: "nowhere".into(), label: "Nowhere".into(), values: vec![Literal::Text("1".into())] };
+    let slicer = Slicer { field: "channel".into(), label: channel.label.clone(), values: vec![Literal::Text("Web".into()), Literal::Text("x' OR '1'='1".into())], ..Default::default() };
+    let elsewhere = Slicer { field: "nowhere".into(), label: "Nowhere".into(), values: vec![Literal::Text("1".into())], ..Default::default() };
     let line = page.visuals.iter().find(|v| v.query == donut.query && v.id != donut.id).expect("another visual on the donut's query");
     let cross = CrossFilter { visual: line.id.clone(), title: line.title.clone(), query: line.query.clone(), selection: Selection::point(channel, Literal::Text("Retail".into())) };
     let (sent, notes) = d.filters(donut, &[slicer, elsewhere], std::slice::from_ref(&cross));
     assert_eq!(
         sent,
         FilterValues {
-            slicers: vec![SlicerValues { field: "channel".into(), values: vec!["Web".into(), "x' OR '1'='1".into()] }],
+            slicers: vec![SlicerValues { field: "channel".into(), values: vec!["Web".into(), "x' OR '1'='1".into()], ..Default::default() }],
             selections: vec![SelectionValues { visual: line.id.clone(), field: "channel".into(), values: vec!["Retail".into()], brushed: false }],
         }
     );

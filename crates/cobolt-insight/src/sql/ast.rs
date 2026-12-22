@@ -140,6 +140,20 @@ pub struct Join {
 pub enum Predicate {
     Eq(ColumnRef, Literal),
     In(ColumnRef, Vec<Literal>),
+    /// `column >= value`: a filter's lower end (spec 124 R10). Only in a statement the Backend builds: the grammar of
+    /// a query has `=` and `IN` only (spec 117 Q8).
+    AtLeast(ColumnRef, Literal),
+    /// `column <= value`: a filter's upper end, included.
+    AtMost(ColumnRef, Literal),
+}
+
+impl Predicate {
+    /// The column it is on.
+    pub fn column(&self) -> &ColumnRef {
+        match self {
+            Predicate::Eq(c, _) | Predicate::In(c, _) | Predicate::AtLeast(c, _) | Predicate::AtMost(c, _) => c,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

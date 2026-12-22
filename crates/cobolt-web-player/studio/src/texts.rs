@@ -116,7 +116,6 @@ pub struct Texts {
     /// A chip's clear button: `{}` is the chip's text.
     pub clear_chip: &'static str,
     pub add_page: &'static str,
-    pub slicers: &'static str,
     pub drag_onto: &'static str,
     pub cap_grid: &'static str,
     pub cap_player: &'static str,
@@ -202,7 +201,7 @@ impl Texts {
         }
     }
 
-    pub fn all(&self) -> [&'static str; 140] {
+    pub fn all(&self) -> [&'static str; 139] {
         [
             self.title,
             self.data,
@@ -293,7 +292,6 @@ impl Texts {
             self.filters,
             self.clear_chip,
             self.add_page,
-            self.slicers,
             self.drag_onto,
             self.cap_grid,
             self.cap_player,
@@ -447,7 +445,6 @@ static EN: Texts = Texts {
     filters: "Filters",
     clear_chip: "Clear {}",
     add_page: "Add a page",
-    slicers: "Slicers",
     drag_onto: "Drag onto the canvas",
     cap_grid: "{} · {}-column grid",
     cap_player: "Player · design time",
@@ -597,7 +594,6 @@ static ES: Texts = Texts {
     filters: "Filtros",
     clear_chip: "Quitar {}",
     add_page: "Añadir una página",
-    slicers: "Segmentaciones",
     drag_onto: "Arrastre al lienzo",
     cap_grid: "{} · cuadrícula de {} columnas",
     cap_player: "Reproductor · tiempo de diseño",
@@ -747,7 +743,6 @@ static PT: Texts = Texts {
     filters: "Filtros",
     clear_chip: "Remover {}",
     add_page: "Adicionar uma página",
-    slicers: "Segmentações",
     drag_onto: "Arraste para a tela",
     cap_grid: "{} · grade de {} colunas",
     cap_player: "Player · tempo de design",
@@ -897,7 +892,6 @@ static JA: Texts = Texts {
     filters: "フィルター",
     clear_chip: "{} を解除",
     add_page: "ページを追加",
-    slicers: "スライサー",
     drag_onto: "キャンバスにドラッグ",
     cap_grid: "{} · {} 列グリッド",
     cap_player: "プレーヤー · デザイン時",
@@ -1047,7 +1041,6 @@ static ZH: Texts = Texts {
     filters: "筛选器",
     clear_chip: "清除 {}",
     add_page: "添加页面",
-    slicers: "切片器",
     drag_onto: "拖到画布上",
     cap_grid: "{} · {} 列网格",
     cap_player: "播放器 · 设计时",
@@ -1197,7 +1190,6 @@ static FR: Texts = Texts {
     filters: "Filtres",
     clear_chip: "Retirer {}",
     add_page: "Ajouter une page",
-    slicers: "Segments",
     drag_onto: "Faites glisser sur le canevas",
     cap_grid: "{} · grille de {} colonnes",
     cap_player: "Lecteur · conception",

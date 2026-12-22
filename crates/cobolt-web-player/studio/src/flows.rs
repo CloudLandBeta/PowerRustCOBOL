@@ -124,7 +124,8 @@ fn detail(n: &Value) -> String {
 }
 
 /// The Data mode's markup. `arg`: `{"lang", "flows": api/flows' list, "flow": api/flow's answer or null, "selected":
-/// a step id or "", "edge": "from>to" or ""}`.
+/// a step id or "", "edge": "from>to" or ""}`; with an insight open, `"used"`, `"sources"`, `"hint"`, and `"opened"`,
+/// `"catalog"` and `"filter"` (the filter whose settings show) for its filters.
 pub fn stage(arg: &Value) -> String {
     let t = FlowTexts::of(arg["lang"].as_str().unwrap_or("en"));
     let opened = &arg["flow"];
@@ -184,6 +185,12 @@ pub fn stage(arg: &Value) -> String {
         ));
         if on {
             out.push_str(&format!("<p class=\"fnote\">✓ {}</p>", esc(st.used)));
+        }
+    }
+    // The insight's filters (T7), on the fields of the queries it uses.
+    if used.is_some() {
+        if let Ok(d) = crate::doc::Doc::from_value(arg) {
+            out.push_str(&crate::filters::pane(&d, arg["filter"].as_str(), crate::filters::FilterTexts::of(arg["lang"].as_str().unwrap_or("en"))));
         }
     }
     if !opened.is_null() {

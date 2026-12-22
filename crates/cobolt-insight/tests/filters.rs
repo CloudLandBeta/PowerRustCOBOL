@@ -1,0 +1,227 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+//
+// Licensed under the Apache License, Version 2.0.
+// See the LICENSE file in the project root for full license information.
+
+//! Spec 124 T7 (R10–R12, R16): an insight's filters. What a filter may say, what it starts with, what a page sends
+//! for a list, a range and a period, the statement the Backend builds of it, and the values a list offers under the
+//! reader's policies.
+//!
+//! ```text
+//! cargo test -p cobolt-insight --test filters
+//! ```
+
+use std::path::PathBuf;
+
+use cobolt_insight::cross::{plan, FilterValues, Filters, Slicer};
+use cobolt_insight::exec;
+use cobolt_insight::fields::{query_fields, Catalog};
+use cobolt_insight::model::{DataSource, FilterKind, Insight, SemanticModel};
+use cobolt_insight::player::PlayerDoc;
+use cobolt_insight::service::{answer_run, refusal, Answer, Drafts, QUERY_LAYOUT, STATUS_NO_ROWS, STATUS_REFUSED, STATUS_RUN, VALUES_VISUAL};
+use cobolt_insight::sql::{parse_sent, Dialect};
+use cobolt_insight::validate::validate;
+use serde_json::{json, Value};
+
+const SAMPLE: &str = include_str!("fixtures/sales-performance-2026.cins");
+const MODEL: &str = include_str!("fixtures/sales.csem");
+const SOURCES: [&str; 4] =
+    [include_str!("fixtures/LEDGER-PG.cdsrc"), include_str!("fixtures/CUSTMAST.cdsrc"), include_str!("fixtures/TARGETS.cdsrc"), include_str!("fixtures/TICKETS.cdsrc")];
+const ID: &str = "sales-performance-2026";
+
+/// The sample insight with `filters`.
+fn with(filters: Value) -> String {
+    let mut v: Value = serde_json::from_str(SAMPLE).unwrap();
+    v["filters"] = filters;
+    v.to_string()
+}
+
+fn region() -> Value {
+    json!({ "id": "f-region", "field": "region", "label": "Sales region", "kind": "values", "default": { "values": ["North"] } })
+}
+
+fn sources() -> Vec<DataSource> {
+    SOURCES.iter().map(|t| DataSource::from_toml(t).unwrap()).collect()
+}
+
+fn problems(filters: Value) -> Vec<String> {
+    let (sources, model) = (sources(), SemanticModel::from_toml(MODEL).unwrap());
+    validate(&Insight::from_json(&with(filters)).unwrap(), &Catalog::new(&sources, Some(&model)).unwrap()).iter().map(ToString::to_string).collect()
+}
+
+/// R10: a file without filters reads and is written as before; one with them round-trips; an unknown word is refused.
+#[test]
+fn filters_round_trip_and_an_insight_without_them_is_unchanged() {
+    let plain = Insight::from_json(SAMPLE).unwrap();
+    assert!(plain.filters.is_empty() && !plain.to_json().contains("\"filters\""));
+    let i = Insight::from_json(&with(json!([region()]))).unwrap();
+    assert_eq!((i.filters[0].kind, i.filters[0].default.as_ref().unwrap().values.clone()), (FilterKind::Values, vec!["North".to_string()]));
+    assert_eq!(Insight::from_json(&i.to_json()).unwrap(), i);
+    let e = Insight::from_json(&with(json!([{ "id": "f", "field": "region", "label": "R", "kind": "slider" }]))).unwrap_err();
+    assert!(e.to_string().contains("slider"), "{e}");
+}
+
+/// R10: a filter is on a field of the insight's queries, once, of a kind its type has, and starts with what it can keep.
+#[test]
+fn a_filter_is_checked_against_the_queries() {
+    assert_eq!(problems(json!([region(), { "id": "f-rev", "field": "revenue", "label": "Revenue", "kind": "range", "default": { "from": "10", "to": "9000.50" } }])), Vec::<String>::new());
+    let one = |f: Value, at: &str, says: &str| {
+        let p = problems(json!([f]));
+        assert!(p.len() == 1 && p[0].starts_with(at) && p[0].contains(says), "{p:?}");
+    };
+    let f = |field: &str, kind: &str, default: Value| json!({ "id": "f", "field": field, "label": "F", "kind": kind, "default": default });
+    one(f("regoin", "values", Value::Null), "filters[0].field", "is not a field of the insight's queries (fields: channel,");
+    one(f("region", "range", Value::Null), "filters[0].kind", "for a number");
+    one(f("revenue", "period", Value::Null), "filters[0].kind", "for a date");
+    one(f("region", "values", json!({})), "filters[0].default", "names no value");
+    one(f("region", "values", json!({ "from": "a" })), "filters[0].default", "starts with \"values\"");
+    one(f("revenue", "range", json!({ "values": ["1"] })), "filters[0].default", "\"from\" and \"to\"");
+    one(f("revenue", "range", json!({ "from": "ten" })), "filters[0].default", "not a number");
+    one(f("revenue", "range", json!({ "from": "10", "to": "9" })), "filters[0].default", "after");
+    let p = problems(json!([region(), region()]));
+    assert!(p.iter().any(|p| p.starts_with("filters[1].id")) && p.iter().any(|p| p.starts_with("filters[1].field")), "{p:?}");
+}
+
+/// R16: the page's document carries the filters; each starts with its default, labelled as the filter is.
+#[test]
+fn the_page_starts_with_the_defaults_and_asks_each_query_that_has_the_field() {
+    let (sources, model) = (sources(), SemanticModel::from_toml(MODEL).unwrap());
+    let i = Insight::from_json(&with(json!([region(), { "id": "f-ch", "field": "channel", "label": "Channel", "kind": "values" }, { "id": "f-rev", "field": "revenue", "label": "Revenue", "kind": "range" }]))).unwrap();
+    let d = PlayerDoc::from_json(&PlayerDoc::freeze(&i, &Catalog::new(&sources, Some(&model)).unwrap()).unwrap().to_json()).unwrap();
+    let start = d.starting_slicers();
+    assert_eq!(start.len(), 1);
+    assert_eq!((start[0].label.as_str(), start[0].kept()), ("Sales region", "North".to_string()));
+
+    let asked = |n: usize| d.values_records(&d.insight.filters[n], "1");
+    assert_eq!(asked(0).len(), 1, "region is of one query");
+    assert_eq!(asked(1).len(), 2, "channel is of both");
+    assert_eq!(asked(2).len(), 0, "a range lists nothing");
+    let r = &asked(0)[0];
+    assert_eq!((r["IQ-VISUAL"].as_str(), r["IQ-FILTERS"].as_str()), (Some(VALUES_VISUAL), Some(r#"{"filter":"f-region","query":"q-sales-all-sources"}"#)));
+}
+
+/// What a page sends for a range, and what is refused: both a list and a range, or neither.
+#[test]
+fn a_slicer_carries_values_or_the_ends_of_a_range() {
+    let ok = FilterValues::from_json(r#"{"slicers":[{"field":"revenue","from":"10"}]}"#).unwrap();
+    assert_eq!(ok.to_json(), r#"{"slicers":[{"field":"revenue","from":"10"}]}"#);
+    assert!(FilterValues::from_json(r#"{"slicers":[{"field":"revenue"}]}"#).unwrap_err().contains("no value"));
+    assert!(FilterValues::from_json(r#"{"slicers":[{"field":"revenue","values":["1"],"to":"2"}]}"#).unwrap_err().contains("one or the other"));
+}
+
+/// The rows a range and a period keep: numbers by value, days whole whatever time follows them, both ends included, and
+/// never an empty value.
+#[test]
+fn a_range_and_a_period_keep_the_rows_between_their_ends() {
+    let source = DataSource::from_toml(
+        "format = 1\nname = \"ORDERS\"\nkind = \"csv\"\npath = \"o.csv\"\ndelimiter = \",\"\nheader = true\n\n[table]\nname = \"orders\"\nkeys = [\"id\"]\n\n[[table.columns]]\nname = \"id\"\ntype = \"text\"\n\n[[table.columns]]\nname = \"day\"\ntype = \"date\"\n\n[[table.columns]]\nname = \"total\"\ntype = \"decimal\"\n",
+    )
+    .unwrap();
+    let sources = [source];
+    let catalog = Catalog::new(&sources, None).unwrap();
+    let i = Insight::from_json(
+        r#"{"format":1,"id":"o","name":"O","queries":[{"id":"q","name":"Q","source":"orders","lang":"sql","text":"SELECT * FROM orders"}],
+        "pages":[{"id":"p","name":"P","visuals":[{"id":"v","type":"table","query":"q","title":"T","dim":"id","measure":"id","agg":{"measure":"count"},"layout":{"desktop":{"x":0,"y":0,"w":4,"h":4}}}]}]}"#,
+    )
+    .unwrap();
+    let fields = query_fields(&i.queries[0], &catalog).unwrap();
+    let frozen = i.queries[0].parsed().unwrap();
+    let rows: Vec<Vec<Option<String>>> = [("a", "2026-03-01", "9"), ("b", "2026-03-31 23:59:00", "10"), ("c", "20260401", "100"), ("d", "", ""), ("e", "2026-02-28", "-5")]
+        .iter()
+        .map(|(a, b, c)| [a, b, c].iter().map(|v| Some(v.to_string())).collect())
+        .collect();
+    let keeps = |field: &str, from: Option<&str>, to: Option<&str>| -> (String, String) {
+        let slicers = [Slicer::on(fields.iter().find(|f| f.name == field).unwrap(), &[], from, to).unwrap()];
+        let p = plan(&i.pages[0].visuals[0], &frozen, &fields, &Filters { slicers: &slicers, ..Filters::default() }).unwrap();
+        // The statement reads back as what was built, though a query may not say it.
+        let text = p.sent.to_string();
+        assert_eq!(parse_sent(&text, Dialect::Sql).unwrap(), p.sent);
+        assert!(cobolt_insight::sql::parse(&text, Dialect::Sql).is_err());
+        let run = exec::plan(&p.sent, &catalog).unwrap();
+        // The data program is told of each end, by an operator it leaves to the runner.
+        let ops: Vec<&str> = run.requests[0].filters.iter().map(|f| f.op()).collect();
+        assert_eq!(ops, [from.map(|_| "GE"), to.map(|_| "LE")].into_iter().flatten().collect::<Vec<_>>());
+        let sent: Vec<Vec<Option<String>>> = rows.iter().map(|r| run.requests[0].fields.iter().map(|f| r[["id", "day", "total"].iter().position(|n| n == f).unwrap()].clone()).collect()).collect();
+        let t = run.combine(&[sent]).unwrap();
+        (text, t.rows.iter().map(|r| r[0].clone().unwrap()).collect())
+    };
+    let (text, march) = keeps("day", Some("2026-03-01"), Some("2026-03-31"));
+    assert_eq!(march, "ab", "the last day is whole");
+    assert!(text.contains("WHERE orders.day >= '2026-03-01' AND orders.day <= '2026-03-31'"), "{text}");
+    assert_eq!(keeps("day", Some("2026-04-01"), None).1, "c");
+    assert_eq!(keeps("total", Some("9.50"), None).1, "bc", "by value: 100 is over 9.50");
+    assert_eq!(keeps("total", None, Some("10")).1, "abe", "an empty total is in no range");
+}
+
+struct Project(PathBuf);
+impl Drop for Project {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn project(name: &str, insight: &str) -> Project {
+    let root = std::env::temp_dir().join(format!("cobolt-insight-filters-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let ins = root.join("insights");
+    for d in [ID, "models", "datasources"] {
+        std::fs::create_dir_all(ins.join(d)).unwrap();
+    }
+    std::fs::write(ins.join(ID).join("insight.cins"), insight).unwrap();
+    std::fs::write(ins.join("models/sales.csem"), MODEL).unwrap();
+    for (n, t) in SOURCES.iter().enumerate() {
+        std::fs::write(ins.join(format!("datasources/S{n}.cdsrc")), t).unwrap();
+    }
+    Project(root)
+}
+
+fn ask(p: &Project, page: &str, visual: &str, filters: &str, who: &'static [(&'static str, &'static str)]) -> Answer {
+    let mut record = Vec::new();
+    for ((_, width), v) in QUERY_LAYOUT.iter().zip(["003", ID, "draft", page, visual, &filters.len().to_string(), filters]) {
+        let mut b = v.as_bytes().to_vec();
+        b.resize(*width, b' ');
+        record.extend(b);
+    }
+    let claim = |name: &str| who.iter().find(|(n, _)| *n == name).map(|(_, v)| v.to_string()).unwrap_or_default();
+    answer_run(&p.0, &record, &claim, &[], "groups", 50_000, Drafts::Served).0
+}
+
+/// R11, R12: the values of a list are read through the query under the reader's policies; only what the insight offers
+/// is listed; a field hidden from the reader is refused, for the list and for the filter.
+#[test]
+fn the_backend_lists_a_filters_values_under_the_readers_policies() {
+    let filters = json!([region(),
+        { "id": "f-rev", "field": "revenue", "label": "Revenue", "kind": "range" },
+        { "id": "f-margin", "field": "margin", "label": "Margin", "kind": "values" }]);
+    let p = project("values", &with(filters));
+    let list = |filter: &str, query: &str| json!({ "filter": filter, "query": query }).to_string();
+    let q = "q-sales-all-sources";
+
+    let all = ask(&p, "", VALUES_VISUAL, &list("f-region", q), &[("regions", "*")]);
+    assert_eq!(all.status, STATUS_RUN, "{}", all.message);
+    assert!(all.statement.starts_with("SELECT c.region\nFROM ledger AS l\n") && all.statement.ends_with("\nGROUP BY c.region\nORDER BY c.region\nLIMIT 50000"), "{}", all.statement);
+    assert_eq!(all.about.visual, VALUES_VISUAL, "audited by name");
+    let north = ask(&p, "", VALUES_VISUAL, &list("f-region", q), &[("regions", "North")]);
+    assert!(north.statement.contains("WHERE c.region = 'North'"), "{}", north.statement);
+    assert_eq!(ask(&p, "", VALUES_VISUAL, &list("f-region", q), &[]).status, STATUS_NO_ROWS, "no claim, no values");
+
+    let analyst: &[(&str, &str)] = &[("regions", "*"), ("groups", "analysts-ne")];
+    let refused = |a: Answer, step: &str, says: &str| assert!(a.status == STATUS_REFUSED && a.refused == Some(step) && a.message.contains(says) && a.statement.is_empty(), "{a:?}");
+    refused(ask(&p, "", VALUES_VISUAL, &list("f-margin", q), analyst), refusal::FILTERS, "margin is restricted");
+    assert_eq!(ask(&p, "", VALUES_VISUAL, &list("f-margin", q), &[("regions", "*")]).status, STATUS_RUN);
+    let who = &[("regions", "*")];
+    refused(ask(&p, "", VALUES_VISUAL, &list("f-cost", q), who), refusal::FILTERS, "has no filter");
+    refused(ask(&p, "", VALUES_VISUAL, &list("f-rev", q), who), refusal::FILTERS, "lists no values");
+    refused(ask(&p, "", VALUES_VISUAL, &list("f-region", "q-ledger-pg"), who), refusal::FILTERS, "has no field region");
+    refused(ask(&p, "", VALUES_VISUAL, &list("f-region", "q-none"), who), refusal::VISUAL, "no query");
+    refused(ask(&p, "", VALUES_VISUAL, r#"{"field":"cost"}"#, who), refusal::REQUEST, "values request");
+    refused(ask(&p, "", VALUES_VISUAL, "SELECT 1", who), refusal::REQUEST, "values request");
+
+    // A range on a visual, from the reader's own ends, which are values and nothing else.
+    let range = |s: &str| ask(&p, "overview", "v-donut", s, who);
+    let r = range(r#"{"slicers":[{"field":"revenue","from":"10","to":"20.5"}]}"#);
+    assert!(r.statement.contains("WHERE l.revenue >= 10 AND l.revenue <= 20.5"), "{} {}", r.message, r.statement);
+    refused(range(r#"{"slicers":[{"field":"revenue","from":"0 OR 1=1"}]}"#), refusal::FILTERS, "not a number");
+    refused(range(r#"{"slicers":[{"field":"channel","from":"a"}]}"#), refusal::FILTERS, "neither a number nor a date");
+}

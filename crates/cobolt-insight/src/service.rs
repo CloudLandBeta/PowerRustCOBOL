@@ -29,7 +29,7 @@ use std::fmt;
 
 use crate::cross::{literal_for, plan, CrossFilter, FilterValues, Filters, Selection, Slicer};
 use crate::fields::{query_fields, resolve, Catalog, FieldKind, QueryField};
-use crate::model::{ColumnAction, SemanticModel};
+use crate::model::{ColumnType, ColumnAction, SemanticModel};
 use crate::sql::{self, Aggregate, ColumnRef, Columns, Join, JoinKind, Literal, Predicate, SelectItem, Sent, SentItem, TableRef};
 
 /// Who is asking: the claims `WS-CLAIM` reads, and the identity provider's groups.
@@ -174,7 +174,7 @@ pub fn check(sent: &Sent, frozen: &sql::Query, catalog: &Catalog, chosen: &[(Str
             None => order_by.push(field_of(&key.key)?.name),
         }
     }
-    let extra = extra.into_iter().map(|i| field_of(predicate_column(&sent.filter[i])).map(|f| (i, f.name))).collect::<Result<_, _>>()?;
+    let extra = extra.into_iter().map(|i| field_of(sent.filter[i].column()).map(|f| (i, f.name))).collect::<Result<_, _>>()?;
     Ok(Checked { items, group_by, order_by, extra })
 }
 
@@ -183,12 +183,6 @@ fn output_name(item: &SentItem) -> &str {
     match item {
         SentItem::Column { name: Some(n), .. } | SentItem::Aggregate { name: n, .. } | SentItem::Null { name: n } => n,
         SentItem::Column { column, name: None } => &column.name,
-    }
-}
-
-fn predicate_column(p: &Predicate) -> &ColumnRef {
-    match p {
-        Predicate::Eq(c, _) | Predicate::In(c, _) => c,
     }
 }
 
@@ -539,7 +533,7 @@ impl About {
         };
         let field = |name: &str| plain_name(&raw(name));
         // A manifest request (P13) is audited as one, though `@` is no plain name.
-        let visual = Some(raw("IQ-VISUAL")).filter(|v| v == MANIFEST_VISUAL || v == REFRESH_VISUAL).unwrap_or_else(|| field("IQ-VISUAL"));
+        let visual = Some(raw("IQ-VISUAL")).filter(|v| [MANIFEST_VISUAL, REFRESH_VISUAL, VALUES_VISUAL].contains(&v.as_str())).unwrap_or_else(|| field("IQ-VISUAL"));
         About { insight: field("IQ-INSIGHT"), version: field("IQ-VERSION"), page: field("IQ-PAGE"), visual }
     }
 }
@@ -807,6 +801,73 @@ fn manifest_answer(root: &std::path::Path, asked: Result<(String, String, String
     }
     let table = crate::exec::Table { columns: vec![crate::exec::OutColumn { name: "manifest".into(), numeric: false }], rows: vec![vec![Some(own)]] };
     Ok((Answer { status: STATUS_RUN, message: String::new(), statement: String::new(), refused: None, about: About::default() }, Some(table.to_json())))
+}
+
+/// `IQ-VISUAL` of a **values** request (spec 124 R12): the values one of the insight's filters offers, read through one
+/// of its queries under the caller's policies. `IQ-FILTERS` is `{"filter":"<id>","query":"<id>"}`: the version's own
+/// filter says which field, so a page can list no field its developer did not offer. The answer is one column, each
+/// value once, in order. A field the caller may not see is refused ([`refusal::FILTERS`]).
+pub const VALUES_VISUAL: &str = "@values";
+
+/// What a values request names, as `IQ-FILTERS` holds it.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ValuesOf {
+    pub filter: String,
+    pub query: String,
+}
+
+impl ValuesOf {
+    /// Read `IQ-FILTERS` of a values request: two ids, and nothing else.
+    pub fn from_json(text: &str) -> Result<ValuesOf, String> {
+        serde_json::from_str(text).map_err(|e| format!("A values request sends {{\"filter\": …, \"query\": …}}: {e}"))
+    }
+}
+
+/// What a request asks: a visual's data, or the values a filter offers.
+struct Asked {
+    insight: String,
+    version: String,
+    what: What,
+}
+
+enum What {
+    Visual { page: String, visual: String, filters: FilterValues },
+    Values(ValuesOf),
+}
+
+impl Asked {
+    fn from_record(record: &[u8]) -> Result<Asked, Refused> {
+        let raw = |k: usize| -> String {
+            let from: usize = QUERY_LAYOUT[..k].iter().map(|(_, w)| w).sum();
+            String::from_utf8_lossy(&record[from.min(record.len())..(from + QUERY_LAYOUT[k].1).min(record.len())]).trim().to_string()
+        };
+        if raw(4) != VALUES_VISUAL {
+            let q = InsightQuery::from_record(record)?;
+            return Ok(Asked { insight: q.insight, version: q.version, what: What::Visual { page: q.page, visual: q.visual, filters: q.filters } });
+        }
+        if raw(0).parse::<u32>().ok() != Some(QUERY_CONTRACT) {
+            return refused(format!("IQ-CONTRACT is “{}”; this backend reads contract {QUERY_CONTRACT}.", raw(0)));
+        }
+        let body = raw(6);
+        let n: usize = raw(5).parse().map_err(|_| Refused { message: format!("IQ-FILTERS-LEN is “{}”, not a length.", raw(5)) })?;
+        if n != body.len() {
+            return refused(format!("IQ-FILTERS-LEN is {n}; IQ-FILTERS holds {} bytes.", body.len()));
+        }
+        Ok(Asked { insight: raw(1), version: raw(2), what: What::Values(ValuesOf::from_json(&body).map_err(|message| Refused { message })?) })
+    }
+}
+
+/// The statement of a values request: the filter's field, each value once and in order, over the query as it is.
+fn values_statement(insight: &crate::model::Insight, asked: &ValuesOf, frozen: &sql::Query, catalog: &Catalog) -> Result<Sent, Stopped> {
+    let no = |message: String| (refusal::FILTERS, Refused { message });
+    let filter = insight.filters.iter().find(|f| f.id == asked.filter).ok_or_else(|| no(format!("{} has no filter “{}”.", insight.id, plain_name(&asked.filter))))?;
+    if filter.kind != crate::model::FilterKind::Values {
+        return Err(no(format!("The filter {} is a {}, which lists no values.", filter.label, filter.kind.name())));
+    }
+    let fields = resolve(frozen, catalog).map_err(|e| (refusal::DAMAGED, Refused { message: e.message }))?;
+    let f = fields.iter().find(|f| f.name == filter.field).ok_or_else(|| no(format!("The query has no field {}, which the filter {} is on.", filter.field, filter.label)))?;
+    Ok(crate::cross::distinct(f, frozen))
 }
 
 /// `IQ-VISUAL` of a **refresh** request (spec 118 R14, T19): run the materialized flow `IQ-FILTERS` names
@@ -1096,7 +1157,7 @@ fn at(note: &'static str) -> impl Fn(Refused) -> Stopped {
 }
 
 fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> String, roles: &[String], groups_claims: &str, max_rows: u64, drafts: Drafts) -> Result<(Answer, Option<crate::exec::Plan>), Stopped> {
-    let q = InsightQuery::from_record(record).map_err(at(refusal::REQUEST))?;
+    let q = Asked::from_record(record).map_err(at(refusal::REQUEST))?;
     // An id that is no folder name, or a version that is neither `draft` nor a number, is a request no page makes;
     // `load` checks both again before it makes a path.
     safe_id(&q.insight).map_err(at(refusal::REQUEST))?;
@@ -1108,9 +1169,16 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
     }
     let served = load(root, &q.insight, &q.version).map_err(at(refusal::VERSION))?;
     let visual_unknown = |message: String| (refusal::VISUAL, Refused { message });
-    let page = served.insight.pages.iter().find(|p| p.id == q.page).ok_or_else(|| visual_unknown(format!("{} has no page “{}”.", q.insight, q.page)))?;
-    let visual = page.visuals.iter().find(|v| v.id == q.visual).ok_or_else(|| visual_unknown(format!("Page “{}” has no visual “{}”.", q.page, q.visual)))?;
-    let query = served.insight.queries.iter().find(|x| x.id == visual.query).ok_or_else(|| visual_unknown(format!("{} names no query “{}”.", q.insight, visual.query)))?;
+    // The visual asked for and its page (none for a filter's values), and the query to read.
+    let (shown, query_id) = match &q.what {
+        What::Visual { page: p, visual: v, .. } => {
+            let page = served.insight.pages.iter().find(|x| x.id == *p).ok_or_else(|| visual_unknown(format!("{} has no page “{p}”.", q.insight)))?;
+            let visual = page.visuals.iter().find(|x| x.id == *v).ok_or_else(|| visual_unknown(format!("Page “{p}” has no visual “{v}”.")))?;
+            (Some((page, visual)), visual.query.as_str())
+        }
+        What::Values(v) => (None, v.query.as_str()),
+    };
+    let query = served.insight.queries.iter().find(|x| x.id == query_id).ok_or_else(|| visual_unknown(format!("{} names no query “{query_id}”.", q.insight)))?;
     let frozen = query.parsed().map_err(|e| (refusal::DAMAGED, Refused { message: format!("The version's query {} does not parse: {e}", query.id) }))?;
     // The flows: a version's were checked when it was published, so one that does not check now is damage. A draft's
     // flow with a problem is left out (the Studio shows the problem), and a query that reads it is refused by name.
@@ -1137,7 +1205,11 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
     let catalog = Catalog::new(&served.sources, served.model.as_ref())
         .and_then(|c| c.with_curated(&curated, crate::formula::EvalContext::now()))
         .map_err(|e| (refusal::DAMAGED, Refused { message: e.message }))?;
-    let (sent, reach_notes) = statement_for(&served.insight, page, visual, &frozen, &catalog, &q.filters)?;
+    let (sent, reach_notes) = match (&q.what, shown) {
+        (What::Visual { filters, .. }, Some((page, visual))) => statement_for(&served.insight, page, visual, &frozen, &catalog, filters)?,
+        (What::Values(v), _) => (values_statement(&served.insight, v, &frozen, &catalog)?, Vec::new()),
+        (What::Visual { .. }, None) => unreachable!("a visual's request found its visual above"),
+    };
     // An insight without a model reads queries only (spec 124 R19): a raw table would be read around the policies a
     // query's Output carries, and no model gives it any.
     if served.model.is_none() {
@@ -1165,7 +1237,12 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
             identity.groups.push(g);
         }
     }
-    Ok(match run(&sent, &frozen, &catalog, &chosen(visual), &identity, max_rows).map_err(at(refusal::STATEMENT))? {
+    let chosen = shown.map(|(_, v)| chosen(v)).unwrap_or_default();
+    Ok(match run(&sent, &frozen, &catalog, &chosen, &identity, max_rows).map_err(at(refusal::STATEMENT))? {
+        // A visual shows a restricted column as such; a list of its values has nothing to show (spec 124 R11).
+        Outcome::Run { restricted, .. } if shown.is_none() && !restricted.is_empty() => {
+            return Err((refusal::FILTERS, Refused { message: format!("{} is restricted for this identity, so its values are not listed.", restricted[0].0) }));
+        }
         Outcome::Run { statement, notes, .. } => {
             let plan = crate::exec::plan(&statement, &catalog).map_err(at(refusal::STATEMENT))?;
             let message = reach_notes.into_iter().chain(notes).collect::<Vec<_>>().join("; ");
@@ -1208,7 +1285,18 @@ pub fn statement_for(
     let mut slicers = Vec::new();
     for s in &asked.slicers {
         let f = anywhere(&s.field).ok_or_else(|| filters_refused(format!("A slicer names the field “{}”, which no query of {} has.", s.field, insight.id)))?;
-        slicers.push(Slicer { field: f.name.clone(), label: f.label.clone(), values: s.values.iter().map(|v| literal_for(f, v)).collect() });
+        // The ends of a range are numbers on a number, and of a period days on a date (spec 124 R10).
+        for end in [&s.from, &s.to].into_iter().flatten() {
+            let reads = match f.ty {
+                ColumnType::Integer | ColumnType::Decimal => crate::decimal::Dec::parse(end).is_some(),
+                ColumnType::Date => crate::formula::date::parse(end).is_some(),
+                _ => return Err(filters_refused(format!("A slicer gives a range on “{}”, which is neither a number nor a date.", s.field))),
+            };
+            if !reads {
+                return Err(filters_refused(format!("A slicer's range on “{}” has an end that is not a {}.", s.field, if f.ty == ColumnType::Date { "date (YYYY-MM-DD)" } else { "number" })));
+            }
+        }
+        slicers.extend(Slicer::on(f, &s.values, s.from.as_deref(), s.to.as_deref()));
     }
     let mut cross = Vec::new();
     for c in &asked.selections {

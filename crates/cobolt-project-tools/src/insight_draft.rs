@@ -349,9 +349,35 @@ pub fn use_query<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, id: 
         if !readers.is_empty() {
             return Err(failed(format!("{label} is read by {}. Remove those visuals, or move them to another query, first.", readers.join(", "))));
         }
+        // A filter needs a query with its field (spec 124 R10): taking out the last one that has it would leave it on none.
+        let orphans = orphaned_filters(root, id, &doc, &ids);
+        if !orphans.is_empty() {
+            return Err(failed(format!("The filter {} is on a field that only {label} has. Remove the filter first.", orphans.join(", "))));
+        }
         json!(reading.iter().rev().map(|(i, _)| json!({"op": "remove", "path": format!("/queries/{i}")})).collect::<Vec<_>>())
     };
     apply_patch(host, root, id, actor, Target::Draft, &patch, history)
+}
+
+/// Adds a filter to the insight (spec 124 R10, R22): `new`, checked against the fields of its queries as they are now.
+pub fn add_filter<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, id: &str, actor: &Actor, new: cobolt_insight::filters::New, history: &mut History) -> Result<Changed, InsightError> {
+    let path = draft_path(root, id)?;
+    let insight = Insight::from_json(&read_text(root, &path)?).map_err(|e| InsightError::Invalid(vec![format!("{}: {e}", rel(root, &path))]))?;
+    let fields: Vec<_> = crate::insight::draft_fields(root, id)?.into_iter().flat_map(|(_, f)| f).collect();
+    let filter = cobolt_insight::filters::make(&insight, &fields, new).map_err(failed)?;
+    apply_patch(host, root, id, actor, Target::Draft, &cobolt_insight::filters::add_patch(&insight, &filter), history)
+}
+
+/// The filters of the draft `doc` whose field no query but those in `ids` has, by label. None when the queries cannot
+/// be resolved: the draft's own problems say why.
+fn orphaned_filters(root: &ProjectRoot, id: &str, doc: &Value, ids: &[&str]) -> Vec<String> {
+    let Ok(insight) = Insight::from_json(&doc.to_string()) else { return Vec::new() };
+    if insight.filters.is_empty() {
+        return Vec::new();
+    }
+    let Ok(fields) = crate::insight::draft_fields(root, id) else { return Vec::new() };
+    let has = |field: &str, taken: bool| fields.iter().any(|(q, names)| ids.contains(&q.as_str()) == taken && names.iter().any(|n| n.name == field));
+    insight.filters.iter().filter(|f| has(&f.field, true) && !has(&f.field, false)).map(|f| f.label.clone()).collect()
 }
 
 /// What the Studio resolves an insight's queries against (T34): the model the insight names and every

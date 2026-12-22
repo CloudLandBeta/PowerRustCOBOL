@@ -26,6 +26,7 @@ use wasm_bindgen::prelude::*;
 pub mod canvas;
 pub mod dataset;
 pub mod doc;
+pub mod filters;
 pub mod flow_settings;
 pub mod flow_texts;
 pub mod flows;
@@ -300,11 +301,13 @@ pub fn canvas_doc(arg: &str) -> Result<String, String> {
     // Preview's filter bar (T55): what a reader selected, as the published page shows it.
     out["filtersLabel"] = json!(t.filters);
     out["clearChip"] = json!(t.clear_chip);
+    // The insight's own filters (spec 124 T7), whose bar the part writes in the Studio's language.
+    out["barWords"] = filters::FilterTexts::of(t.code).bar();
     Ok(out.to_string())
 }
 
 /// The Studio's markup (spec 117 §4.2, T45, T47): the title bar, the left rail (Queries, Visuals, Templates, Layers),
-/// the inspector (Format, Query, Notes, Code) and the stage (the pages and slicers, the canvas in its device frame),
+/// the inspector (Format, Query, Notes, Code) and the stage (the pages, the canvas in its device frame),
 /// with the Ask bar and the state strip as icons in the title bar's toolbar (operator, 2026-12-14). What this version does not
 /// have yet is shown disabled, its reason in its title (operator, 2026-12-12). Each rail can be hidden from the
 /// title bar and resized by the splitter beside it (T47; the page keeps both). Every value from the session is
@@ -458,12 +461,9 @@ pub fn markup(s: &Session) -> String {
     // The insight, on the right: the rest of the width.
     out.push_str("<section class=\"stage\">");
     out.push_str(&format!(
-        "<div class=\"ctx glass\"><nav class=\"pgs\" aria-label=\"{}\"></nav>{}<span class=\"vsep\"></span><label class=\"slc\" title=\"{}\">{}<span>{}</span><select disabled><option>—</option></select></label><span class=\"sp\"></span><span class=\"status\" role=\"status\"></span><span class=\"rls\">{}</span></div>",
+        "<div class=\"ctx glass\"><nav class=\"pgs\" aria-label=\"{}\"></nav>{}<span class=\"sp\"></span><span class=\"status\" role=\"status\"></span><span class=\"rls\">{}</span></div>",
         esc(t.pages),
         later_button("pg add", &icons::icon("plus"), t.add_page, t),
-        esc(&format!("{} — {}", t.slicers, t.later)),
-        icons::icon("filter"),
-        esc(t.slicers),
         esc(t.your_access)
     ));
     out.push_str(&format!(
@@ -512,10 +512,32 @@ fn flow_arg(arg: &str) -> Result<Value, String> {
     serde_json::from_str(arg).map_err(|e| format!("the argument is not JSON: {e}"))
 }
 
-/// The Data mode's stage for `{"lang", "flows", "flow", "selected", "edge"}` ([`flows::stage`]).
+/// The Data mode's stage for `{"lang", "flows", "flow", "selected", "edge"}` ([`flows::stage`]); with an insight
+/// open, `"opened"`, `"catalog"` and `"filter"` too, for its filters.
 #[wasm_bindgen]
 pub fn flow_stage(arg: &str) -> Result<String, String> {
     Ok(flows::stage(&flow_arg(arg)?))
+}
+
+/// Adds a filter to the insight: `{"lang", "opened", "catalog", "field"}` answers `{"patch", "filter"}` ([`filters::add`]).
+#[wasm_bindgen]
+pub fn filter_add(arg: &str) -> Result<String, String> {
+    let (v, _, d) = argument(arg)?;
+    filters::add(&d, text_at(&v, "field").unwrap_or_default()).map(|a| a.to_string())
+}
+
+/// Changes a filter: `{…, "filter", "what", "value"}` answers `{"patch", "filter"}` ([`filters::set`]).
+#[wasm_bindgen]
+pub fn filter_set(arg: &str) -> Result<String, String> {
+    let (v, _, d) = argument(arg)?;
+    filters::set(&d, text_at(&v, "filter").unwrap_or_default(), text_at(&v, "what").unwrap_or_default(), v["value"].as_str().unwrap_or_default()).map(|a| a.to_string())
+}
+
+/// Removes a filter: `{…, "filter"}` answers `{"patch", "filter": ""}`.
+#[wasm_bindgen]
+pub fn filter_remove(arg: &str) -> Result<String, String> {
+    let (v, _, d) = argument(arg)?;
+    filters::remove(&d, text_at(&v, "filter").unwrap_or_default()).map(|a| a.to_string())
 }
 
 /// A step's rows for `{"lang", "preview"}` ([`flows::preview_grid`]).

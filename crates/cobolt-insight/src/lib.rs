@@ -26,6 +26,7 @@
 //! | [`sign_in`] | whether an insight's own page must ask who is reading it | T62 |
 
 pub mod bundle;
+pub mod calendar;
 pub mod classify;
 pub mod contrast;
 pub mod cross;
@@ -35,6 +36,7 @@ pub mod enrich;
 pub mod exec;
 pub mod extract;
 pub mod fields;
+pub mod filters;
 pub mod flow;
 pub mod formula;
 pub mod layout;

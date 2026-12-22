@@ -231,8 +231,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .pg.on { background: var(--hi2); border-color: var(--line2); color: var(--fg); }
 .pg:not(.on):not(:disabled):hover { color: var(--fg); }
 .vsep { width: 1px; height: 22px; background: var(--line); }
-.slc { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); opacity: .5; cursor: not-allowed; }
-.slc select { background: var(--hi); border: 1px solid var(--line); border-radius: 7px; padding: 3px 6px; font-size: 12px; }
 .status { color: var(--muted); font-size: 12px; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .status.bad { color: var(--bad); }
 .rls { font-size: 11.5px; color: var(--muted); }
@@ -527,6 +525,16 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
 .fsourcenew { width: 100%; margin: 6px 0; }
 .fuse { width: 100%; margin-top: 8px; }
 .fuse.on { background: var(--hi2); }
+.ffilters { border-top: 1px solid var(--line); margin-top: 14px; }
+.ffilter { border: 1px solid var(--line2); border-radius: 8px; margin: 0 0 6px; padding: 0 8px; background: var(--hi); }
+.ffilter summary { cursor: pointer; padding: 7px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ffilter summary small { color: var(--muted); }
+.ffilter label { display: block; color: var(--muted); font-size: 12px; margin: 0 0 6px; }
+.ffilter label > input, .ffilter label > select { margin-top: 3px; }
+.ffilter fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.ffilter legend { color: var(--muted); font-size: 12px; padding: 0 0 3px; }
+.ffilter textarea { resize: vertical; color: inherit; }
+.ffilter .btn { width: 100%; margin: 2px 0 8px; }
 .shost { flex: 1; min-height: 0; }
 .shost[hidden] { display: none; }
 .smain { height: 100%; display: flex; flex-direction: column; min-height: 0; }

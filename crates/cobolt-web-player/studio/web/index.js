@@ -9,7 +9,7 @@
 // Studio's server (api/call) to the IDE's development backend.
 import init, { shell, lang, queries_pane, dataset_tab, dataset_change, dataset_patch, new_dataset, visuals_pane, drop_visual, copy_visual, remove_visual, paste_visual, canvas_doc, format_pane, format_change,
   flow_stage, flow_preview, flow_add, flow_connect, flow_move, flow_remove, flow_unlink, flow_set, flow_formula,
-  sources_stage, opening_step, step_hint } from './studio.js';
+  sources_stage, opening_step, step_hint, filter_add, filter_set, filter_remove } from './studio.js';
 
 const ready = init();
 // The rails (T47): declared before `state`, whose panes are read from the page's storage.
@@ -33,6 +33,9 @@ const state = {
   sources: false, stable: '',
   // Add data source (T6), while it is open: what `steps.rs` `add_panel` draws. Names only, never a credential.
   adding: null, addwork: 0,
+  // The Queries step's filters (T7): the one whose settings show, and what was changed last there, the open query
+  // ('flow') or the insight ('insight'), which Undo and Redo act on first.
+  filter: '', edited: 'flow',
   // The preview's page and sort (T17), for the step it was set on.
   fview: { node: '', offset: 0, sort: null, desc: false },
 };
@@ -141,11 +144,11 @@ async function drawCanvas() {
     const pages = state.canvas.pages;
     if (!pages.some((p) => p.id === state.page)) state.page = pages.length ? pages[0].id : '';
     // The part's session holds what a reader selected (T55). Preview keeps it while the document and the page stay, so a
-    // form factor or a rail changed does not lose it; Design, another page or another document starts with none.
-    if (!state.preview || state.canvas.doc !== state.openedDoc || state.page !== state.openedPage) {
-      part.open(state.canvas.doc);
-      state.chips = [];
-    }
+    // form factor or a rail changed does not lose it; Design or another document starts with none.
+    // The insight's own filters come along to another page, as in the published page (`visit`).
+    if (!state.preview || state.canvas.doc !== state.openedDoc) part.open(state.canvas.doc);
+    if (!state.preview || state.canvas.doc !== state.openedDoc || state.page !== state.openedPage) state.chips = [];
+    partCall('visit', { page: state.page });
     state.openedDoc = state.preview ? state.canvas.doc : '';
     state.openedPage = state.page;
   } catch (e) {
@@ -159,17 +162,25 @@ async function drawCanvas() {
   const root = document.createElement('div');
   root.className = 'pr-insight';
   root.dataset.ff = state.ff;
+  // The insight's own filters (spec 124 T7), as controls: set in Preview, and only shown while designing.
+  const bar = document.createElement('div');
+  bar.className = 'pr-insight-bar';
+  bar.setAttribute('role', 'group');
+  bar.setAttribute('aria-label', state.canvas.filtersLabel || 'Filters');
+  bar.inert = !state.preview;
+  root.append(bar);
   if (state.preview) {
-    // The filter bar of the published page: a chip per selection or slicer, each with its ×.
-    const bar = document.createElement('div');
-    bar.className = 'pr-insight-filters';
-    bar.setAttribute('aria-label', state.canvas.filtersLabel || 'Filters');
-    root.append(bar);
+    // The chips of the published page: a chip per selection or slicer, each with its ×.
+    const chips = document.createElement('div');
+    chips.className = 'pr-insight-filters';
+    chips.setAttribute('aria-label', state.canvas.filtersLabel || 'Filters');
+    root.append(chips);
   }
   const holder = document.createElement('div');
   root.append(holder);
   host.replaceChildren(root);
   state.holder = holder;
+  paintBar();
   paintChips();
   if (state.canvas.empty.includes(state.page)) {
     const p = document.createElement('p');
@@ -220,6 +231,62 @@ function paintChips() {
   }));
 }
 
+const theBar = () => app().querySelector('.canvas .pr-insight-bar');
+
+// The bar as the part writes it. A list left open stays open, and the control that had the keyboard has it again.
+function paintBar() {
+  const bar = theBar();
+  if (!bar || !part) return;
+  const open = new Set([...bar.querySelectorAll('details[open]')].map((d) => d.parentElement.dataset.filter));
+  const at = bar.contains(document.activeElement) ? document.activeElement.dataset.at : '';
+  bar.innerHTML = partCall('filters', { page: state.page, words: state.canvas.barWords }).html; // every text in it is escaped
+  for (const d of bar.querySelectorAll('details')) d.open = open.has(d.parentElement.dataset.filter);
+  if (at) bar.querySelector(`[data-at="${CSS.escape(at)}"]`)?.focus();
+}
+
+// What a filter's list offers: asked of the Backend when it is opened, by the filter's name.
+async function askValues(filter) {
+  const generation = state.drawing;
+  const answers = await Promise.all(partCall('offer', { filter, version: 'draft' }).map(async (frame) => {
+    try {
+      return JSON.parse(part.answer((await call('api/call', { id: state.id, frame })).returning));
+    } catch (e) {
+      return { status: '90', truncated: false, message: String((e && e.message) || e), columns: [], rows: [] };
+    }
+  }));
+  if (generation !== state.drawing) return;
+  partCall('offered', { filter, answers });
+  paintBar();
+}
+
+document.addEventListener('click', (ev) => {
+  const box = state.preview && ev.target.closest && ev.target.closest('.canvas .pr-insight-bar [data-filter]');
+  if (!box) return;
+  const clear = ev.target.closest('button[data-clear]');
+  if (clear) return gesture('clear', { what: clear.dataset.clear });
+  const list = ev.target.closest('summary')?.parentElement;
+  if (list && !list.open) {
+    for (const other of theBar().querySelectorAll('details[open]')) other.open = false;
+    askValues(box.dataset.filter);
+  }
+});
+document.addEventListener('change', (ev) => {
+  const box = state.preview && ev.target.closest && ev.target.closest('.canvas .pr-insight-bar [data-filter]');
+  if (!box) return;
+  const field = box.dataset.field;
+  if (box.dataset.kind === 'values') gesture('slice', { field, values: [...box.querySelectorAll('input:checked')].map((i) => i.value) });
+  else gesture('slice', { field, from: box.querySelector('[data-end="from"]').value, to: box.querySelector('[data-end="to"]').value });
+});
+document.addEventListener('pointerdown', (ev) => {
+  for (const d of theBar()?.querySelectorAll('details[open]') || []) if (!d.contains(ev.target)) d.open = false;
+});
+document.addEventListener('keydown', (ev) => {
+  const d = ev.key === 'Escape' && ev.target.closest && ev.target.closest('.canvas .pr-insight-bar details[open]');
+  if (!d) return;
+  d.open = false;
+  d.querySelector('summary').focus();
+});
+
 function gesture(kind, arg) {
   if (!part || !state.holder) return;
   let out;
@@ -231,6 +298,7 @@ function gesture(kind, arg) {
   }
   state.chips = out.chips || [];
   paintChips();
+  paintBar();
   status(out.toast || '');
   const asked = new Set(out.requests.map((r) => r.visual));
   // The others keep their data; their highlight may have changed.
@@ -1064,22 +1132,26 @@ function paintData() {
   const keep = host.querySelector('.fstage')?.scrollLeft || 0;
   const keepTop = host.querySelector('.fstage')?.scrollTop || 0;
   const scrolled = host.querySelector('.finspect')?.scrollTop || 0;
+  const leftAt = host.querySelector('.fleft')?.scrollTop || 0;
   const focused = editorKey(document.activeElement);
   // With an insight open (spec 124 T5): the queries it uses, the data sources a new query may read, the step's line.
   const used = state.opened ? (state.opened.insight.queries || []).map((q) => q.source) : null;
   const sources = state.catalog ? (state.catalog.sources || []).map((e) => ({ name: e.source.name, table: e.source.table.name })) : null;
-  host.innerHTML = flow_stage(JSON.stringify({ lang: state.lang, flows: state.flows || { flows: [] }, flow: state.flow, selected: state.fsel, edge: state.fedge, used, sources, hint: stepHint('data') }));
+  host.innerHTML = flow_stage(JSON.stringify({ lang: state.lang, flows: state.flows || { flows: [] }, flow: state.flow, selected: state.fsel, edge: state.fedge, used, sources, hint: stepHint('data'),
+    opened: state.opened || undefined, catalog: state.catalog || undefined, filter: state.filter }));
   const stage = host.querySelector('.fstage');
   if (stage) { stage.scrollLeft = keep; stage.scrollTop = keepTop; }
   const inspect = host.querySelector('.finspect');
   if (inspect) inspect.scrollTop = scrolled;
+  const left = host.querySelector('.fleft');
+  if (left) left.scrollTop = leftAt;
   // The editor that had the focus has it again, so Tab goes on from field to field across the repaint.
   if (focused) host.querySelector(focused)?.focus();
   paintTabs();
   const u = app().querySelector('[data-action="undo"]');
   const r = app().querySelector('[data-action="redo"]');
-  if (u) u.disabled = !state.flow || !state.flow.undo;
-  if (r) r.disabled = !state.flow || !state.flow.redo;
+  if (u) u.disabled = !undoes('undo');
+  if (r) r.disabled = !undoes('redo');
   if (state.freveal) reveal(state.freveal);
   state.freveal = '';
   if (state.fsel) previewStep(state.fsel);
@@ -1155,6 +1227,7 @@ async function openFlow(name) {
 // After a change: the flow as the IDE wrote it, and the list's problem counts.
 async function flowChanged(answer) {
   state.flow = answer;
+  state.edited = 'flow';
   const ids = (answer.flow.nodes || []).map((n) => n.id);
   if (state.fsel && !ids.includes(state.fsel)) state.fsel = '';
   state.fedge = '';
@@ -1182,8 +1255,18 @@ async function flowPatch(made, before) {
   }
 }
 
+// What Undo or Redo acts on in the Queries step: what was changed last, the open query or the insight (its queries and
+// filters), else the other one; '' for neither.
+function undoes(which) {
+  const has = { flow: !!(state.flow && state.flow[which]), insight: !!(state.opened && state[which]) };
+  const other = state.edited === 'flow' ? 'insight' : 'flow';
+  return has[state.edited] ? state.edited : has[other] ? other : '';
+}
+
 async function flowStep(which) {
-  if (!state.flow) return;
+  const what = undoes(which);
+  if (what === 'insight') return insightChanged('api/' + which, { id: state.id });
+  if (!what) return;
   try { await flowChanged(await call('api/flow/' + which, { name: state.flow.name })); } catch (e) { status(e.message, true); }
 }
 
@@ -1204,17 +1287,33 @@ async function newFlow(name, source) {
 
 // Use the query `name` in this insight, or stop using it (spec 124 R9): the IDE writes the insight's query.
 async function useQuery(name, used) {
+  await insightChanged('api/use', { id: state.id, query: name, used });
+}
+
+// A change of the insight made from the Queries step: its queries and its filters.
+async function insightChanged(path, body) {
   try {
-    const answer = await call('api/use', { id: state.id, query: name, used });
+    const answer = await call(path, body);
     state.opened = answer;
     state.undo = answer.undo || 0;
     state.redo = answer.redo || 0;
+    state.draft = null;
+    state.edited = 'insight';
     state.catalog = await call('api/catalog?id=' + encodeURIComponent(state.id));
     status('', false);
   } catch (e) {
     status(e.message, true);
   }
   paintData();
+}
+
+// A filter added, changed or removed (T7): filters.rs makes the patch, the IDE writes it in the draft.
+async function filterPatch(make, arg) {
+  let made;
+  try { made = JSON.parse(make(request(arg))); } catch (e) { paintData(); status(String((e && e.message) || e), true); return; }
+  state.filter = made.filter;
+  if (made.patch.length === 0) { paintData(); return; }
+  await insightChanged('api/patch', { id: state.id, patch: made.patch });
 }
 
 async function addStep(kind, source) {
@@ -1291,6 +1390,9 @@ document.addEventListener('click', (ev) => {
     Object.assign(state.fview, { sort: Number(t.dataset.fsort), desc: t.dataset.fdesc === '1', offset: 0 });
     return previewStep(state.fsel);
   }
+  if (t?.dataset.filterremove) return filterPatch(filter_remove, { filter: t.dataset.filterremove });
+  const box = ev.target.closest('.ffilter summary')?.parentElement;
+  if (box) state.filter = box.open ? '' : box.dataset.filterbox; // open after this click, or closed by it
   if (t?.dataset.flow) return openFlow(t.dataset.flow);
   if (t?.dataset.flowact === 'remove') return removeSelected();
   if (t?.dataset.flowact === 'use' && state.flow) return useQuery(state.flow.name, t.dataset.used !== 'true');
@@ -1303,6 +1405,14 @@ document.addEventListener('submit', (ev) => {
   ev.preventDefault();
   newFlow(f.elements.name.value.trim(), f.elements.source ? f.elements.source.value : '');
 });
+
+document.addEventListener('change', (ev) => {
+  const el = ev.target;
+  if (!state.data || !el.matches('[data-filteradd], [data-filterset]')) return;
+  ev.stopImmediatePropagation();
+  if (el.matches('[data-filteradd]')) { if (el.value) filterPatch(filter_add, { field: el.value }); }
+  else filterPatch(filter_set, { filter: el.dataset.filter, what: el.dataset.filterset, value: el.value });
+}, true);
 
 document.addEventListener('change', (ev) => {
   if (!state.data || !ev.target.matches('select[data-flowsource]') || !ev.target.value) return;
@@ -1389,6 +1499,7 @@ document.addEventListener('keydown', (ev) => {
 
 // ── a step's settings (spec 118 T16): each editor says what it changes, flows.rs makes the patch ────────────
 function editorKey(el) {
+  if (el?.dataset?.filterset && fhost()?.contains(el)) return `[data-filterset="${CSS.escape(el.dataset.filterset)}"][data-filter="${CSS.escape(el.dataset.filter)}"]`;
   if (!el || !el.dataset || !el.dataset.fset || !fhost()?.contains(el)) return '';
   let k = `[data-fset="${CSS.escape(el.dataset.fset)}"]`;
   if (el.dataset.at !== undefined) k += `[data-at="${CSS.escape(el.dataset.at)}"]`;

@@ -392,6 +392,13 @@ impl Draft {
     }
 }
 
+/// Each query of the draft with its fields, in its order; a query that does not check has none.
+pub(crate) fn draft_fields(root: &ProjectRoot, id: &str) -> Result<Vec<(String, Vec<cobolt_insight::fields::QueryField>)>, InsightError> {
+    let d = read_draft(root, id).map_err(InsightError::Invalid)?;
+    let catalog = d.catalog().map_err(|e| InsightError::Invalid(vec![e.message]))?;
+    Ok(d.insight.queries.iter().map(|q| (q.id.clone(), cobolt_insight::fields::query_fields(q, &catalog).unwrap_or_default())).collect())
+}
+
 /// The queries of an insight without a model that read a data source's table rather than a query (spec 124 R19).
 fn raw_reads(insight: &Insight, catalog: &Catalog) -> Vec<String> {
     let mut out = Vec::new();

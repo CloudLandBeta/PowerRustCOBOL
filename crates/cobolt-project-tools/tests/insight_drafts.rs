@@ -273,6 +273,21 @@ fn an_insight_uses_a_query_and_stops_using_it() {
     let back = draft::undo(&mut host, &root, &id, &who, &mut history).unwrap();
     assert_eq!(back.opened.insight["queries"][0]["source"], "ledger_q");
 
+    // A filter (T7) on a field only this query has: the query stays while the filter does, and undo takes a filter back.
+    use cobolt_insight::filters::New;
+    let on = |field: &'static str| New { field, ..New::default() };
+    let e = draft::add_filter(&mut host, &root, &id, &who, on("region"), &mut history).unwrap_err().to_string();
+    assert!(e.contains("region is not a field of the insight's queries (fields without a filter: month, revenue)"), "{e}");
+    let with = draft::add_filter(&mut host, &root, &id, &who, on("revenue"), &mut history).unwrap();
+    assert_eq!(with.opened.insight["filters"], json!([{ "id": "f-revenue", "field": "revenue", "label": "Revenue", "kind": "range" }]));
+    assert!(with.opened.errors.is_empty(), "{:?}", with.opened.errors);
+    let e = draft::add_filter(&mut host, &root, &id, &who, on("revenue"), &mut history).unwrap_err().to_string();
+    assert!(e.contains("has a filter already"), "{e}");
+    let e = draft::use_query(&mut host, &root, &id, &who, "ledger_q", false, &mut history).unwrap_err().to_string();
+    assert!(e.contains("The filter Revenue is on a field that only Ledger by month has"), "{e}");
+    let gone = draft::undo(&mut host, &root, &id, &who, &mut history).unwrap();
+    assert!(gone.opened.insight.get("filters").is_none(), "a draft without a filter has no filters");
+
     // T5's New query of a data source (R8): every visible column; a number that is not a key a measure by sum.
     let made = cobolt_project_tools::insight_flow::create_from_source(&mut host, &root, "ledger_all", "", "LEDGER").unwrap();
     assert!(made["analysis"]["problems"].as_array().is_none_or(|p| p.is_empty()), "{}", made["analysis"]);

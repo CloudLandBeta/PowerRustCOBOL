@@ -105,12 +105,51 @@ pub struct CrossFilter {
     pub selection: Selection,
 }
 
-/// A slicer of the filter bar: applies to every visual whose query has the field.
-#[derive(Clone, Debug, PartialEq)]
+/// A slicer of the filter bar: applies to every visual whose query has the field. It keeps the rows with one of
+/// `values`, or, for a range or a period (spec 124 R10), the rows between `from` and `to`, both included.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Slicer {
     pub field: String,
     pub label: String,
     pub values: Vec<Literal>,
+    pub from: Option<Literal>,
+    pub to: Option<Literal>,
+}
+
+impl Slicer {
+    /// The slicer `values`, `from` and `to` make on `field`, each typed by the field; `None` when they say nothing.
+    pub fn on(field: &impl Named, values: &[String], from: Option<&str>, to: Option<&str>) -> Option<Slicer> {
+        let end = |t: Option<&str>| t.map(str::trim).filter(|t| !t.is_empty()).map(|t| literal_for(field, t));
+        let s = Slicer {
+            field: field.name().to_string(),
+            label: field.label().to_string(),
+            values: unique(values.iter().map(|v| literal_for(field, v)).collect()),
+            from: end(from),
+            to: end(to),
+        };
+        (!s.values.is_empty() || s.from.is_some() || s.to.is_some()).then_some(s)
+    }
+
+    /// What it keeps, as people read it: *Web, Store*, *10–50*, *≥ 10*, *≤ 50*.
+    pub fn kept(&self) -> String {
+        match (&self.from, &self.to) {
+            (Some(a), Some(b)) => format!("{}–{}", shown(a), shown(b)),
+            (Some(a), None) => format!("≥ {}", shown(a)),
+            (None, Some(b)) => format!("≤ {}", shown(b)),
+            (None, None) => self.values.iter().map(shown).collect::<Vec<_>>().join(", "),
+        }
+    }
+
+    /// The predicates it adds on `f`.
+    fn predicates(&self, f: &QueryField) -> Vec<Predicate> {
+        let mut out = Vec::new();
+        if !self.values.is_empty() {
+            out.push(predicate(f, self.values.clone()));
+        }
+        out.extend(self.from.clone().map(|l| Predicate::AtLeast(column(f), l)));
+        out.extend(self.to.clone().map(|l| Predicate::AtMost(column(f), l)));
+        out
+    }
 }
 
 /// The filters around a visual: its page's `where`, the slicers and the selections. Session
@@ -200,12 +239,17 @@ pub struct FilterValues {
     pub selections: Vec<SelectionValues>,
 }
 
-/// A slicer as the page sends it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// A slicer as the page sends it: a field's values, or the ends of a range or a period (spec 124 R10).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SlicerValues {
     pub field: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub values: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
 }
 
 /// A selection as the page sends it, with the visual it was made in.
@@ -224,7 +268,11 @@ impl FilterValues {
     pub fn of(reach: &Reach) -> FilterValues {
         let values = |v: &[Literal]| v.iter().map(shown).collect();
         FilterValues {
-            slicers: reach.slicers.iter().map(|s| SlicerValues { field: s.field.clone(), values: values(&s.values) }).collect(),
+            slicers: reach
+                .slicers
+                .iter()
+                .map(|s| SlicerValues { field: s.field.clone(), values: values(&s.values), from: s.from.as_ref().map(shown), to: s.to.as_ref().map(shown) })
+                .collect(),
             selections: reach
                 .cross
                 .iter()
@@ -248,8 +296,11 @@ impl FilterValues {
             return Ok(FilterValues::default());
         }
         let f: FilterValues = serde_json::from_str(text).map_err(|e| format!("IQ-FILTERS is not the filters of contract 3: {e}"))?;
-        if let Some(s) = f.slicers.iter().find(|s| s.values.is_empty()) {
+        if let Some(s) = f.slicers.iter().find(|s| s.values.is_empty() && s.from.is_none() && s.to.is_none()) {
             return Err(format!("IQ-FILTERS has a slicer on {} with no value.", s.field));
+        }
+        if let Some(s) = f.slicers.iter().find(|s| !s.values.is_empty() && (s.from.is_some() || s.to.is_some())) {
+            return Err(format!("IQ-FILTERS has a slicer on {} with values and a range: send one or the other.", s.field));
         }
         if let Some(s) = f.selections.iter().find(|s| s.values.is_empty()) {
             return Err(format!("IQ-FILTERS has a selection on {} with no value.", s.field));
@@ -316,7 +367,7 @@ pub fn plan(visual: &Visual, query: &sql::Query, fields: &[QueryField], filters:
     }
     let reached = reach(visual, &|name| field(name).is_some(), filters.slicers, filters.cross);
     for s in &reached.slicers {
-        filter.push(predicate(field(&s.field).expect("reach keeps the query's fields"), s.values.clone()));
+        filter.extend(s.predicates(field(&s.field).expect("reach keeps the query's fields")));
     }
     for c in &reached.cross {
         filter.push(predicate(field(&c.selection.field).expect("reach keeps the query's fields"), c.selection.values.clone()));
@@ -337,6 +388,20 @@ pub fn plan(visual: &Visual, query: &sql::Query, fields: &[QueryField], filters:
     let limit = (visual.limit > 0).then_some(u64::from(visual.limit));
     let sent = Sent { items, from: query.from.clone(), joins: query.joins.clone(), filter, group_by, order_by, limit };
     Ok(Planned { sent, notes })
+}
+
+/// The values of `f`, each once and in order, over `query` as it is: what a filter offers (spec 124 R12). The Backend
+/// checks it and adds the reader's policies as it does a visual's.
+pub fn distinct(f: &QueryField, query: &sql::Query) -> Sent {
+    Sent {
+        items: vec![SentItem::Column { column: column(f), name: renamed(f) }],
+        from: query.from.clone(),
+        joins: query.joins.clone(),
+        filter: query.filter.clone(),
+        group_by: vec![column(f)],
+        order_by: vec![OrderKey { key: column(f), descending: false }],
+        limit: None,
+    }
 }
 
 /// The column a field reads, named by its alias.

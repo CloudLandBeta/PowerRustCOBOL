@@ -22,6 +22,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use cobolt_insight::model::insight::{FilterDefault, FilterKind};
 use cobolt_insight::model::FormFactor;
 use cobolt_insight::model::{Column, DataSource, Insight, SemanticModel, Sensitivity, SourceKind};
 use cobolt_insight::state::Actor;
@@ -35,11 +36,12 @@ use crate::insight_source::{self as src, Choice, Found, Origin, Pick, Preview};
 use crate::root::ProjectRoot;
 
 /// The tools, in the order the spec lists them.
-pub const NAMES: [&str; 18] = [
+pub const NAMES: [&str; 19] = [
     "insight_create",
     "insight_describe",
     "insight_apply_patch",
     "insight_use_query",
+    "insight_add_filter",
     "insight_validate",
     "insight_render",
     "insight_versions",
@@ -58,7 +60,7 @@ pub const NAMES: [&str; 18] = [
 
 /// The tools that write: they take the server's write lock.
 pub fn writes(name: &str) -> bool {
-    matches!(name, "insight_create" | "insight_apply_patch" | "insight_use_query" | "insight_publish" | "insight_restore" | "insight_promote" | "datasource_add" | "reference_add" | "reference_install" | "model_to_flow" | "model_apply_patch")
+    matches!(name, "insight_create" | "insight_apply_patch" | "insight_use_query" | "insight_add_filter" | "insight_publish" | "insight_restore" | "insight_promote" | "datasource_add" | "reference_add" | "reference_install" | "model_to_flow" | "model_apply_patch")
 }
 
 pub fn is_insight_tool(name: &str) -> bool {
@@ -104,7 +106,7 @@ pub fn tools() -> Vec<Tool> {
         tool(
             "insight_describe",
             "An insight as the Studio opens it: its definition (pages, visuals with their queries, slots, layouts per form \
-             factor, theme), its state and whether it can be changed, what validation finds, its versions, and the model's \
+             factor, its readers' filters, theme), its state and whether it can be changed, what validation finds, its versions, and the model's \
              fields and security policies. With `version`, that published version, read-only. With `statements` (or \
              `visual`), what each visual (or that one) runs, for you only: `sent`, the SQL statement the Backend builds \
              from its dataset, slots and page filter; `run`, the same after the check and the row and column policies, \
@@ -142,6 +144,24 @@ pub fn tools() -> Vec<Tool> {
                 "used": { "type": "boolean", "description": "true to use it (the default), false to stop using it." },
             }),
             &["name", "query"],
+        ),
+        tool(
+            "insight_add_filter",
+            "Give an insight a filter its readers set in the page's filter bar (spec 124): a field of its queries, chosen \
+             from a list of values, a range of numbers or a period of days. It narrows every visual whose query has a field \
+             of that name, on every page, and leaves the others alone. Refused for a field no query of the insight has, or \
+             that has a filter already. insight_describe lists the filters; insight_apply_patch on /filters changes or \
+             removes one. Changes the project.",
+            json!({
+                "name": s(INSIGHT),
+                "field": s("The field, by the name the insight's queries give it (region)."),
+                "label": s("Optional: the name readers see; the field's own label when absent."),
+                "kind": { "type": "string", "enum": ["values", "range", "period"], "description": "Optional: values (some of the field's values, listed by the Backend for each reader), range (numbers) or period (dates). By the field's type when absent." },
+                "values": { "type": "array", "items": { "type": "string" }, "description": "Optional, for values: what the page starts with; every row when absent." },
+                "from": s("Optional, for a range or a period: where it starts (a number, or YYYY-MM-DD)."),
+                "to": s("Optional, for a range or a period: where it ends, included."),
+            }),
+            &["name", "field"],
         ),
         tool(
             "insight_validate",
@@ -453,6 +473,28 @@ pub fn run<H: ProjectHost>(host: &mut H, root: &ProjectRoot, name: &str, args: &
             let used = args.get("used").and_then(Value::as_bool).unwrap_or(true);
             let mut history = History::default();
             let changed = draft::use_query(host, root, &id, &actor, &flow, used, &mut history).map_err(unchanged)?;
+            let mut v = changed.opened.to_json();
+            v["changed"] = json!(changed.changed);
+            v["written"] = json!(changed.written);
+            Ok(v)
+        }
+        "insight_add_filter" => {
+            let id = insight_id(root, &need_str(args, "name", name)?)?;
+            let field = need_str(args, "field", name)?;
+            let label = opt_str(args, "label");
+            let kind = match opt_str(args, "kind") {
+                None => None,
+                Some(k) => Some(FilterKind::from_name(&k).ok_or_else(|| format!("'kind' is values, range or period, not {k}"))?),
+            };
+            let values: Vec<String> = match args.get("values") {
+                None | Some(Value::Null) => Vec::new(),
+                Some(v) => serde_json::from_value(v.clone()).map_err(|_| "'values' is a list of texts".to_string())?,
+            };
+            let default = FilterDefault { values, from: opt_str(args, "from"), to: opt_str(args, "to") };
+            let default = (default != FilterDefault::default()).then_some(default);
+            let mut history = History::default();
+            let new = cobolt_insight::filters::New { field: &field, label: label.as_deref(), kind, default };
+            let changed = draft::add_filter(host, root, &id, &actor, new, &mut history).map_err(unchanged)?;
             let mut v = changed.opened.to_json();
             v["changed"] = json!(changed.changed);
             v["written"] = json!(changed.written);

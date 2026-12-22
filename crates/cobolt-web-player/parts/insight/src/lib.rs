@@ -17,11 +17,14 @@
 //! - [`answer`] the `RETURNING` group a call answered: its status, message, columns and rows;
 //! - [`draw`] one visual from its answer, for its card's size, at one frame of its motion ([`visuals`]);
 //! - [`select`], [`brush`], [`slice`] and [`clear`]: the viewer's selections and slicers ([`cross`]),
-//!   each answering the frames of the visuals they change, the filter bar's chips and a toast.
+//!   each answering the frames of the visuals they change, the filter bar's chips and a toast;
+//! - [`filters`], [`offer`] and [`offered`]: the filter bar's controls, one for each of the insight's filters, and the
+//!   values their lists offer ([`bar`]).
 //!
 //! The part never opens a connection or holds a token: the host sends the frames, as it sends the
 //! module's calls.
 
+pub mod bar;
 pub mod cross;
 pub mod visuals;
 
@@ -38,12 +41,14 @@ pub struct Player {
     doc: PlayerDoc,
     /// The selection and slicers of the page being viewed.
     session: cross::Session,
+    /// What the insight's filters offer, by filter, once asked.
+    offers: std::collections::BTreeMap<String, bar::Offered>,
 }
 
 impl Player {
     /// Open the document `text`.
     pub fn open(text: &str) -> Result<Player, String> {
-        PlayerDoc::from_json(text).map(|doc| Player { doc, session: cross::Session::default() }).map_err(|e| e.message)
+        PlayerDoc::from_json(text).map(|doc| Player { session: cross::Session::start(&doc), doc, offers: Default::default() }).map_err(|e| e.message)
     }
 
     /// The insight's name and pages, for the host's page tabs.
@@ -92,6 +97,28 @@ impl Player {
     pub fn requests(&self, page: &str, version: &str) -> Result<Value, String> {
         let page = self.doc.page(page).map_err(|e| e.message)?;
         Ok(Value::Array(cross::requests(&self.doc, page, &self.session, version, None)))
+    }
+
+    /// The reader goes to page `page` (see [`cross::Session::visit`]).
+    pub fn visit(&mut self, page: &str) -> Result<(), String> {
+        self.session.visit(&self.doc, self.doc.page(page).map_err(|e| e.message)?);
+        Ok(())
+    }
+
+    /// The filter bar of page `page` (see [`bar`]).
+    pub fn filters(&self, page: &str, words: &bar::Words) -> Result<String, String> {
+        Ok(bar::markup(&self.doc, &self.session, self.doc.page(page).map_err(|e| e.message)?, &self.offers, words))
+    }
+
+    /// The frames that ask what `filter` offers.
+    pub fn offer(&self, filter: &str, version: &str) -> Result<Vec<String>, String> {
+        bar::offer(&self.doc, filter, version)
+    }
+
+    /// Keep what `filter` offers, from the answers to [`Player::offer`]'s frames.
+    pub fn offered(&mut self, filter: &str, answers: &[Answered]) -> Result<(), String> {
+        self.offers.insert(filter.to_string(), bar::offered(&self.doc, filter, answers)?);
+        Ok(())
     }
 
     /// Apply a viewer's gesture on `page` (see [`cross`]).
@@ -240,7 +267,7 @@ fn gesture_export(kind: &str, arg: &str) -> Result<String, JsError> {
         let g = match kind {
             "select" => cross::Gesture::Select { visual: &visual, value: at("value"), add: at("add").as_bool().unwrap_or(false) },
             "brush" => cross::Gesture::Brush { visual: &visual, from: at("from"), to: at("to"), answer: &answer },
-            "slice" => cross::Gesture::Slice { field: &field, values: &values },
+            "slice" => cross::Gesture::Slice { field: &field, values: &values, from: at("from").as_str(), to: at("to").as_str() },
             _ => cross::Gesture::Clear { what: &what },
         };
         with_open_mut(|p| p.gesture(&page, &version, g)).map(|v| v.to_string())
@@ -261,7 +288,7 @@ pub fn brush(arg: &str) -> Result<String, JsError> {
     gesture_export("brush", arg)
 }
 
-/// Set a slicer of the filter bar: `{"page", "field", "values", "version"?}`; no values removes it.
+/// Set a slicer of the filter bar: `{"page", "field", "values" | "from"?, "to"?, "version"?}`; nothing removes it.
 #[wasm_bindgen]
 pub fn slice(arg: &str) -> Result<String, JsError> {
     gesture_export("slice", arg)
@@ -271,6 +298,55 @@ pub fn slice(arg: &str) -> Result<String, JsError> {
 #[wasm_bindgen]
 pub fn clear(arg: &str) -> Result<String, JsError> {
     gesture_export("clear", arg)
+}
+
+fn version_of(arg: &Value) -> String {
+    Some(text_of(arg, "version")).filter(|v| !v.trim().is_empty()).unwrap_or_else(|| "draft".to_string())
+}
+
+/// The reader goes to a page: `{"page"}`. Its selections stay behind; the insight's own filters come along.
+#[wasm_bindgen]
+pub fn visit(arg: &str) -> Result<String, JsError> {
+    let run = || -> Result<String, String> {
+        let arg = argument(arg)?;
+        with_open_mut(|p| p.visit(&text_of(&arg, "page"))).map(|()| "{}".to_string())
+    };
+    run().map_err(|e| JsError::new(&e))
+}
+
+/// The filter bar of a page: `{"page", "words"?}` answers `{"html"}`, empty when the insight has no filter.
+#[wasm_bindgen]
+pub fn filters(arg: &str) -> Result<String, JsError> {
+    let run = || -> Result<String, String> {
+        let arg = argument(arg)?;
+        let words = match arg.get("words") {
+            Some(w) => serde_json::from_value(w.clone()).map_err(|e| format!("The filter bar's words cannot be read: {e}"))?,
+            None => bar::Words::default(),
+        };
+        with_open(|p| p.filters(&text_of(&arg, "page"), &words)).map(|html| json!({ "html": html }).to_string())
+    };
+    run().map_err(|e| JsError::new(&e))
+}
+
+/// The frames that ask the values a filter offers: `{"filter", "version"?}`.
+#[wasm_bindgen]
+pub fn offer(arg: &str) -> Result<String, JsError> {
+    let run = || -> Result<String, String> {
+        let arg = argument(arg)?;
+        with_open(|p| p.offer(&text_of(&arg, "filter"), &version_of(&arg))).map(|f| json!(f).to_string())
+    };
+    run().map_err(|e| JsError::new(&e))
+}
+
+/// Keep what a filter offers: `{"filter", "answers"}`, each answer as [`answer`] reads it.
+#[wasm_bindgen]
+pub fn offered(arg: &str) -> Result<String, JsError> {
+    let run = || -> Result<String, String> {
+        let arg = argument(arg)?;
+        let answers: Vec<Answered> = serde_json::from_value(arg.get("answers").cloned().unwrap_or_default()).map_err(|e| format!("The answers are not ones the part read: {e}"))?;
+        with_open_mut(|p| p.offered(&text_of(&arg, "filter"), &answers)).map(|()| "{}".to_string())
+    };
+    run().map_err(|e| JsError::new(&e))
 }
 
 /// Open an insight's document; answers its summary.

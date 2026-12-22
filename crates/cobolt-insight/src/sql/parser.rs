@@ -642,6 +642,13 @@ impl Parser {
             self.bump();
             return Ok(Predicate::In(column, values));
         }
+        // A statement the Backend built may bound a column (a filter's range or period, spec 124 R10); a query may not.
+        if self.sent && (op.is(">=") || op.is("<=")) {
+            self.bump();
+            let value = self.literal()?;
+            self.no_operator()?;
+            return Ok(if op.is(">=") { Predicate::AtLeast(column, value) } else { Predicate::AtMost(column, value) });
+        }
         let shown = Self::shown(&op);
         if op.keyword().is_some_and(|k| matches!(k.as_str(), "NOT" | "LIKE" | "ILIKE" | "BETWEEN" | "IS"))
             || matches!(op.tok, Tok::Sym("<" | ">" | "<=" | ">=" | "<>" | "!=" | "+" | "-" | "*" | "/" | "||"))

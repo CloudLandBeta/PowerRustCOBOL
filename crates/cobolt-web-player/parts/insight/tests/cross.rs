@@ -181,11 +181,11 @@ fn slicers_reach_every_query_with_the_field_and_a_page_change_resets() {
     let field = "channel";
     let reached: Vec<String> = page.visuals.iter().filter(|v| has(v, field)).map(|v| v.id.clone()).collect();
 
-    let out = p.gesture("overview", "draft", Gesture::Slice { field, values: &[json!("Web")] }).unwrap();
+    let out = p.gesture("overview", "draft", Gesture::Slice { field, values: &[json!("Web")], from: None, to: None }).unwrap();
     let ids: Vec<String> = sent(&out).into_iter().map(|(v, _)| v).collect();
     assert_eq!(ids, reached, "every visual whose query has {field}, and only those");
     let f = d.fields.values().flatten().find(|q| q.name == field).unwrap();
-    let slicers = [Slicer { field: field.into(), label: f.label.clone(), values: vec![text("Web")] }];
+    let slicers = [Slicer { field: field.into(), label: f.label.clone(), values: vec![text("Web")], ..Default::default() }];
     for (v, f) in sent(&out) {
         let visual = page.visuals.iter().find(|x| x.id == v).unwrap();
         assert_eq!(f, d.filters(visual, &slicers, &[]).0);
@@ -194,7 +194,7 @@ fn slicers_reach_every_query_with_the_field_and_a_page_change_resets() {
     assert_eq!(out["chips"][0]["kind"], "slicer");
     assert_eq!(out["chips"][0]["text"], format!("{} = Web", f.label));
 
-    let none = p.gesture("overview", "draft", Gesture::Slice { field: "nothing", values: &[json!("x")] }).unwrap_err();
+    let none = p.gesture("overview", "draft", Gesture::Slice { field: "nothing", values: &[json!("x")], from: None, to: None }).unwrap_err();
     assert!(none.contains("No query on this page has the field nothing"), "{none}");
 
     let cleared = p.gesture("overview", "draft", Gesture::Clear { what: field }).unwrap();
@@ -202,11 +202,77 @@ fn slicers_reach_every_query_with_the_field_and_a_page_change_resets() {
     assert_eq!(cleared["chips"], json!([]));
 
     // Selections are session state of one page: another page starts with none.
-    p.gesture("overview", "draft", Gesture::Slice { field, values: &[json!("Web")] }).unwrap();
+    p.gesture("overview", "draft", Gesture::Slice { field, values: &[json!("Web")], from: None, to: None }).unwrap();
     let regions = p.requests("regions", "draft").unwrap();
     assert!(sent(&json!({ "requests": regions })).iter().all(|(_, f)| f.is_empty()), "the slicer stayed on its page");
     let moved = p.gesture("regions", "draft", Gesture::Clear { what: "all" }).unwrap();
     assert_eq!(sent(&moved).len(), 0, "a new page had nothing to clear");
     let overview = p.requests("overview", "draft").unwrap();
     assert!(sent(&json!({ "requests": overview })).iter().all(|(_, f)| f.is_empty()), "and going back finds the page reset");
+}
+
+/// Spec 124 R16: the insight's filters start at their defaults, stay when the page changes, show in the bar and not as
+/// chips, and reach only the visuals whose query has the field.
+#[test]
+fn the_insights_filters_start_at_their_defaults_and_stay_across_pages() {
+    let mut d = doc();
+    d.insight.filters = serde_json::from_value(json!([
+        { "id": "f-region", "field": "region", "label": "Sales region", "kind": "values", "default": { "values": ["North"] } },
+        { "id": "f-rev", "field": "revenue", "label": "Revenue", "kind": "range" },
+    ]))
+    .unwrap();
+    let mut p = Player::open(&d.to_json()).unwrap();
+    let words = cobolt_web_part_insight::bar::Words::default();
+    let on = |answer: &Value, field: &str| -> Vec<(String, Vec<String>)> {
+        sent(answer).into_iter().filter_map(|(v, f)| f.slicers.into_iter().find(|s| s.field == field).map(|s| (v, s.values))).collect()
+    };
+    let has = |page: &str| -> Vec<String> { d.page(page).unwrap().visuals.iter().filter(|v| d.fields_of(v).iter().any(|f| f.name == "region")).map(|v| v.id.clone()).collect() };
+    let first = json!({ "requests": p.requests("overview", "3").unwrap() });
+    assert_eq!(on(&first, "region").into_iter().map(|(v, _)| v).collect::<Vec<_>>(), has("overview"), "the default, on every visual that has the field and no other");
+    assert!(on(&first, "region").iter().all(|(_, v)| v == &["North"]));
+    let bar = p.filters("overview", &words).unwrap();
+    assert!(bar.contains("<b>Sales region</b> <span title=\"North\">North</span>") && bar.contains("value=\"North\" data-at=\"f-region=North\" checked"), "{bar}");
+
+    // The values: one frame for each query with the field, then what the answers hold, each once.
+    let frames = p.offer("f-region", "3").unwrap();
+    assert_eq!(frames.len(), 1);
+    assert!(frames[0].contains("@values") && !frames[0].contains("SELECT"), "{}", frames[0]);
+    let list = |rows: &[&str]| Answered { status: "00".into(), columns: vec!["region".into()], rows: rows.iter().map(|r| vec![json!(r)]).collect(), ..Answered::default() };
+    p.offered("f-region", &[list(&["South", "East  "]), list(&["South", "<b>"])]).unwrap();
+    let bar = p.filters("overview", &words).unwrap();
+    let ticks: Vec<&str> = bar.split("value=\"").skip(1).map(|s| s.split('"').next().unwrap()).filter(|s| !s.is_empty()).collect();
+    assert_eq!(ticks, ["North", "&lt;b&gt;", "East", "South"], "what is ticked first, then the list; escaped");
+    p.offered("f-region", &[Answered { status: "90".into(), message: "region is restricted".into(), ..Answered::default() }]).unwrap();
+    assert!(p.filters("overview", &words).unwrap().contains("<p>region is restricted</p>"));
+
+    // Two values, then the other page: still set, and no chip repeats what the bar says.
+    let out = p.gesture("overview", "3", Gesture::Slice { field: "region", values: &[json!("South"), json!("East")], from: None, to: None }).unwrap();
+    assert_eq!(out["chips"], json!([]));
+    let regions = json!({ "requests": p.requests("regions", "3").unwrap() });
+    assert_eq!(on(&regions, "region").len(), has("regions").len());
+    assert!(!has("regions").is_empty() && on(&regions, "region").iter().all(|(_, v)| v == &["South", "East"]));
+
+    // A range: either end, sent as its ends; cleared with its button.
+    let out = p.gesture("regions", "3", Gesture::Slice { field: "revenue", values: &[], from: Some("10"), to: Some("") }).unwrap();
+    let ends = sent(&out).into_iter().find_map(|(_, f)| f.slicers.into_iter().find(|s| s.field == "revenue")).unwrap();
+    assert_eq!((ends.from.as_deref(), ends.to, ends.values.len()), (Some("10"), None, 0));
+    assert!(p.filters("regions", &words).unwrap().contains("data-clear=\"revenue\""));
+    p.gesture("regions", "3", Gesture::Clear { what: "revenue" }).unwrap();
+    assert!(!p.filters("regions", &words).unwrap().contains("data-clear=\"revenue\""));
+    p.gesture("regions", "3", Gesture::Clear { what: "region" }).unwrap();
+    assert!(on(&json!({ "requests": p.requests("overview", "3").unwrap() }), "region").is_empty(), "cleared on every page");
+}
+
+/// A selection stays behind when the reader goes to another page, and does not come back with the page.
+#[test]
+fn a_selection_is_left_behind_on_another_page() {
+    let d = doc();
+    let mut p = Player::open(&d.to_json()).unwrap();
+    p.gesture("overview", "3", Gesture::Slice { field: "channel", values: &[json!("Web")], from: None, to: None }).unwrap();
+    let filtered = |p: &Player| sent(&json!({ "requests": p.requests("overview", "3").unwrap() })).iter().any(|(_, f)| !f.slicers.is_empty() || !f.selections.is_empty());
+    assert!(filtered(&p));
+    p.visit("regions").unwrap();
+    p.visit("overview").unwrap();
+    assert!(!filtered(&p));
+    assert!(p.visit("no_such").is_err());
 }

@@ -564,9 +564,36 @@ fn the_examples_models_convert_to_flows_and_say_which_joins_may_repeat_rows() {
     refused(&mut t, "model_to_flow", json!({"name": "sales", "flow": "ledger"}), "a flow needs a name of its own");
     refused(&mut t, "model_to_flow", json!({"name": "sales", "flow": "Sales Flow"}), "");
 
-    // Oficina: a service order has many lines and many payments.
-    let o = ok(&mut t, "model_to_flow", json!({"name": "oficina", "flow": "oficina_flow"}));
+    // Tickets joined on the customer alone: a customer has a ticket row for each month.
+    let loose = model_before.replace("name   = \"sales\"", "name   = \"loose\"").replace(r#"on    = [["cust_id", "cust_id"], ["month", "month"]]"#, r#"on    = [["cust_id", "cust_id"]]"#);
+    assert!(loose.contains("\"loose\"") && !loose.contains("[\"month\", \"month\"]"), "{loose}");
+    std::fs::write(dir.join("insights/models/loose.csem"), loose).unwrap();
+    let manifest = std::fs::read_to_string(dir.join("PowerInsights.project.toml")).unwrap();
+    std::fs::write(dir.join("PowerInsights.project.toml"), manifest.replacen("models = [", "models = [\"insights/models/loose.csem\", ", 1)).unwrap();
+    let o = ok(&mut t, "model_to_flow", json!({"name": "loose", "flow": "loose_flow"}));
     let notes = o["notes"].to_string();
-    assert!(notes.contains("order_items") && notes.contains("may repeat rows") && notes.contains("A sum of"), "{o}");
+    assert!(notes.contains("tickets") && notes.contains("may repeat rows") && notes.contains("A sum of"), "{o}");
+    clean(&dir);
+}
+
+/// Spec 124 R22: an agent gives an insight a filter, and reads it back.
+#[test]
+fn an_agent_adds_a_filter_and_describe_lists_it() {
+    let dir = project("filter");
+    let mut t = tools(&dir);
+    let id = "sales-performance-2026";
+    let field = {
+        let d = ok(&mut t, "insight_describe", json!({ "name": id }));
+        assert!(d["insight"].get("filters").is_none());
+        d["insight"]["pages"][0]["visuals"].as_array().unwrap().iter().find(|v| v["type"] == "column" || v["type"] == "bar").unwrap()["dim"].as_str().unwrap().to_string()
+    };
+    let v = ok(&mut t, "insight_add_filter", json!({ "name": id, "field": field, "label": "Pick one", "kind": "values", "values": ["North"] }));
+    assert_eq!(v["changed"], true);
+    let d = ok(&mut t, "insight_describe", json!({ "name": id }));
+    let f = &d["insight"]["filters"][0];
+    assert_eq!((f["field"].as_str(), f["label"].as_str(), f["kind"].as_str(), &f["default"]), (Some(field.as_str()), Some("Pick one"), Some("values"), &json!({ "values": ["North"] })));
+    refused(&mut t, "insight_add_filter", json!({ "name": id, "field": field }), "has a filter already");
+    refused(&mut t, "insight_add_filter", json!({ "name": id, "field": "no_such" }), "is not a field of the insight's queries");
+    refused(&mut t, "insight_add_filter", json!({ "name": id, "field": "x", "kind": "slider" }), "'kind' is values, range or period");
     clean(&dir);
 }

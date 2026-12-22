@@ -112,6 +112,17 @@ fn a_materialized_flow_is_refreshed_by_the_backend_and_answered_from_its_extract
     copy(Path::new(EXAMPLE), &dir);
     std::fs::create_dir_all(dir.join("insights/flows")).unwrap();
     std::fs::write(dir.join("insights/flows/ledger_monthly.cflow"), LEDGER_MONTHLY).unwrap();
+    // The overview's column chart on q-ledger, of its own: the example's page may change.
+    let cins = dir.join(format!("insights/{ID}/insight.cins"));
+    let mut doc: Value = serde_json::from_str(&std::fs::read_to_string(&cins).unwrap()).unwrap();
+    let queries = doc["queries"].as_array_mut().unwrap();
+    queries.retain(|q| q["id"] != "q-ledger");
+    queries.push(json!({ "id": "q-ledger", "name": "Ledger", "source": "LEDGER", "lang": "sql", "text": "SELECT *\nFROM ledger" }));
+    let visuals = doc["pages"][0]["visuals"].as_array_mut().unwrap();
+    visuals.retain(|v| v["query"] != "q-ledger");
+    visuals.push(json!({ "id": "v-column", "type": "column", "query": "q-ledger", "title": "Revenue by Month", "dim": "month", "measure": "revenue",
+        "layout": { "desktop": { "x": 0, "y": 40, "w": 6, "h": 4 } } }));
+    std::fs::write(&cins, serde_json::to_string_pretty(&doc).unwrap()).unwrap();
     let manifest = dir.join("PowerInsights.project.toml");
 
     // The Build's generated folder: the extract's data program, and the service that dispatches to it.
@@ -133,8 +144,6 @@ fn a_materialized_flow_is_refreshed_by_the_backend_and_answered_from_its_extract
     // The live answer, from the ledger, before the visual's query reads the flow.
     let live = ask(&cobolt_server::exec::InterpreterEngine, &backend, &column_visual(), true);
     assert_eq!(live.status, "00", "{}", live.message);
-    let cins = dir.join(format!("insights/{ID}/insight.cins"));
-    let mut doc: Value = serde_json::from_str(&std::fs::read_to_string(&cins).unwrap()).unwrap();
     for q in doc["queries"].as_array_mut().unwrap() {
         if q["id"] == "q-ledger" {
             q["text"] = json!("SELECT *\nFROM ledger_monthly");

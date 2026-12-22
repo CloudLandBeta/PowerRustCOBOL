@@ -21705,10 +21705,30 @@ else *Visuals*.
    data source beside it and press **New query**: the IDE writes a query that reads the source
    with every visible column in its Output, a number that is not a key as a measure added up and
    every other column as a dimension, and the insight uses it at once. *Start blank* makes an
-   empty flow.
+   empty flow. The insight's **filters** are here too, under its queries (below).
 3. **Visuals**: the page, as below. A new visual reads the query open in the Datasets tab, or the
    one the selected visual reads. On an insight with no model, the Datasets tab lists the queries
    it uses, and **+ New query** goes back to step 2.
+
+**Filters** are what the insight's readers narrow its pages by. In *2 Queries*, under the queries,
+**Add filter…** lists the fields of the queries the insight uses. Click a filter to change it:
+
+| Setting | What it is |
+|---|---|
+| **Name** | The name readers see. Empty, it is the field's label. |
+| **Readers choose** | **From a list**: some of the field's values. **A range**: from one number to another. **A period**: from one day to another. Both ends are included, and either may be left open. A new filter on a number starts as a range, on a date as a period, and on anything else as a list. A range on a measure keeps the *rows* whose own value is between the ends, before they are added up. |
+| **Starts with** | What the page opens with: values, one per line, or the two ends. Empty, it opens with every row. |
+
+A field has one filter. The filter reaches every visual whose query has a field of that name, on
+every page, and leaves the other visuals as they are. A query cannot stop being used while a filter
+is on a field that only it has. **Undo** and **Redo** in this step act on what you changed last there, the
+open query or the insight.
+
+Readers see the filters in a bar above the page, in Preview, on a published page and in a form's
+Viewer. A filter stays as the reader set it when they go to another page; one that no visual of the page
+has is dimmed. Opening a list asks the Backend for the field's values, as the reader may see them:
+the row policies of the query apply, and a field hidden from the reader lists nothing and says so. While you
+design, the bar shows what the page opens with and does nothing.
 
 | Part | What you do there |
 |---|---|
@@ -21756,7 +21776,7 @@ page.
 and each says *Not in this version yet* when you point at it: **Paper**, **Viewing as**,
 **Versions**, **Export**, **Share** and **Publish** in the title bar (publish from the insight's
 menu in the IDE), the **Templates** and **Layers** tabs, **Ask** (✦ in the toolbar), a
-new page (**+**), **Slicers**, the **Notes** and **Code** tabs, and four visuals: **treemap**,
+new page (**+**), the **Notes** and **Code** tabs, and four visuals: **treemap**,
 **scatter**, **heatmap** and **3D columns**.
 
 **A card nobody colored is dark.** With the theme's card left as *Auto*, a card is the dark glass
@@ -21994,7 +22014,7 @@ second view's when the Viewer is split.
 |---|---|
 | `InsightFormFactor` | `Auto` (default; chosen by the control's own width), `Desktop`, `Tablet`, `Phone` or `Paper`. `Paper` shows the print layout, whatever the `Layout`. *In this version that is the page's summary: its name, its page and its visuals, without data.* |
 | `InsightMode` | `Interactive` (default: a click selects and filters), `ReadOnly` (a click or a drag selects nothing; the program's filters still apply) or `Kiosk` (no toolbar; the next page every 30 seconds while nobody touches the page). |
-| `InsightFilters` | The filters, as JSON: `{"slicers":[{"field":"channel","values":["Retail"]}]}`. Set in the designer, they are the initial filters. |
+| `InsightFilters` | The filters, as JSON: `{"slicers":[{"field":"channel","values":["Retail"]}]}`. Set in the designer, they are the initial filters. A slicer holds `values`, or a range as `"from"` and `"to"` (one or both). A slicer on the field of one of the insight's own filters sets that filter. |
 | `InsightIdentity` | The AwsCognito control of the same form whose signed-in user the insight's data calls are made as, so the model's row and column policies apply to that user. Each call carries that user's access token, read when the call is made; the page never sees it. With no one signed in, the calls fail and the visuals say so. A name that is not an AwsCognito control of the form sets `LastError` and raises `onError`, and the insight does not run. Leave it empty to read the data as the application (its `COBOLT_BACKEND_TOKEN`, or no token), or as the computer's user on a local Backend: see *The computer's user* below. The Backend must accept the user pool's tokens: see the note below. |
 | `InsightBackendConfig` | Where the data comes from. *In this version the page uses the Backend the form was given (`COBOLT_BACKEND_URL`).* |
 | `InsightAllowExport`, `InsightAllowShare`, `InsightAskBar`, `InsightAllowNotes` | Permissions for features that come with later versions. All are off by default. |

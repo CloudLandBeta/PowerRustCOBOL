@@ -134,7 +134,7 @@ fn cross_slicers_where_and_points_become_predicates_on_the_tree() {
     let kpi = &ins.pages[0].visuals[0];
 
     // A value that is SQL stays one escaped literal.
-    let slicers = [Slicer { field: "channel".into(), label: "Channel".into(), values: vec![text("x' OR '1'='1")] }];
+    let slicers = [Slicer { field: "channel".into(), label: "Channel".into(), values: vec![text("x' OR '1'='1")], ..Default::default() }];
     let planned = plan(kpi, &parsed, &fields, &Filters { slicers: &slicers, ..Filters::default() }).unwrap();
     let sql = planned.sent.to_string();
     assert!(sql.contains("WHERE l.channel = 'x'' OR ''1''=''1'"), "{sql}");
@@ -153,7 +153,7 @@ fn cross_slicers_where_and_points_become_predicates_on_the_tree() {
     let ledger_q = &ins.queries[1];
     let ledger_fields = query_fields(ledger_q, &cat).unwrap();
     let cross = [CrossFilter { visual: "v-other".into(), title: "Other".into(), query: line.query.clone(), selection: pts }];
-    let slicers = [Slicer { field: "region".into(), label: "Region".into(), values: vec![text("North")] }];
+    let slicers = [Slicer { field: "region".into(), label: "Region".into(), values: vec![text("North")], ..Default::default() }];
     let page: std::collections::BTreeMap<String, String> = [("quarter".to_string(), "Q2".to_string())].into();
     let planned = plan(line, &parse(&ledger_q.text, ledger_q.lang.into()).unwrap(), &ledger_fields, &Filters { page: Some(&page), slicers: &slicers, cross: &cross }).unwrap();
     assert_eq!(planned.notes, ["Not filtered by Region: no table in this query has it"]);

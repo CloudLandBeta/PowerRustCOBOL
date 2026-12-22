@@ -52,9 +52,85 @@ pub struct Insight {
     /// The named queries the visuals read (§7.4).
     #[serde(default)]
     pub queries: Vec<Query>,
+    /// The filters the page offers its readers, in the filter bar's order (spec 124 R10).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub filters: Vec<InsightFilter>,
     /// Colors and background (§4.4).
     #[serde(default)]
     pub theme: Theme,
+}
+
+/// A filter of the page's filter bar (spec 124 R10, R11): a field the reader narrows the page by. It applies to
+/// every visual whose query has a field of that name, as a slicer does ([`crate::cross::reach`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InsightFilter {
+    pub id: String,
+    /// The field, by the name the queries give it. One filter to a field.
+    pub field: String,
+    /// The name readers see.
+    pub label: String,
+    pub kind: FilterKind,
+    /// What the page starts with; unset starts with every row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<FilterDefault>,
+}
+
+/// What a filter lets the reader choose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FilterKind {
+    /// Some of the field's values, which the Backend lists for the reader.
+    Values,
+    /// From one number to another, both included; either end may be left open.
+    Range,
+    /// From one day to another, both included; either end may be left open.
+    Period,
+}
+
+impl FilterKind {
+    pub const ALL: [FilterKind; 3] = [FilterKind::Values, FilterKind::Range, FilterKind::Period];
+
+    /// The word the file has.
+    pub fn name(self) -> &'static str {
+        match self {
+            FilterKind::Values => "values",
+            FilterKind::Range => "range",
+            FilterKind::Period => "period",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<FilterKind> {
+        FilterKind::ALL.into_iter().find(|k| k.name() == name)
+    }
+
+    /// Whether a field of type `ty` can have a filter of this kind: numbers have a range, dates a period, and any
+    /// field a list of values.
+    pub fn fits(self, ty: super::ColumnType) -> bool {
+        use super::ColumnType::{Date, Decimal, Integer};
+        match self {
+            FilterKind::Values => true,
+            FilterKind::Range => matches!(ty, Integer | Decimal),
+            FilterKind::Period => ty == Date,
+        }
+    }
+
+    /// The kind a new filter on a field of type `ty` starts with.
+    pub fn for_type(ty: super::ColumnType) -> FilterKind {
+        [FilterKind::Range, FilterKind::Period].into_iter().find(|k| k.fits(ty)).unwrap_or(FilterKind::Values)
+    }
+}
+
+/// A filter's starting value: `values` for a list, `from` and `to` for a range or a period.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilterDefault {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
 }
 
 /// A dashboard page.
@@ -157,7 +233,8 @@ pub enum VisualKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Sort {
-    /// The query's order, or the dimension's own order (months in calendar order).
+    /// The dimension's own order: numbers by value; days, months, quarters and years by the calendar
+    /// ([`crate::calendar`]). Any other value in the order the query's rows bring it.
     #[default]
     Natural,
     Asc,

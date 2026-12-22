@@ -4894,8 +4894,8 @@ pub const SDK_CRATES: [&str; 24] = [
 ///   `graphics` feature, `interpreter/graphics.rs`), and its licence travels
 ///   with it. Left out until 2.0.467, which made every program that draws on a
 ///   Canvas fail at the very end of a long build on an installed SDK.
-pub const SDK_EXTRA_PATHS: [&str; 3] =
-    ["assets/images/powerrustcobol-icon.png", "assets/themes", "assets/web-fonts"];
+pub const SDK_EXTRA_PATHS: [&str; 4] =
+    ["assets/images/powerrustcobol-icon.png", "assets/insight-reference", "assets/themes", "assets/web-fonts"];
 
 /// Each file a platform crate reads at compile time from OUTSIDE its own folder
 /// (`include_bytes!` / `include_str!`), with the crate that reads it. Staging
@@ -4903,8 +4903,10 @@ pub const SDK_EXTRA_PATHS: [&str; 3] =
 /// cache's freshness hash counts each as one of that crate's files
 /// (`build_cache::crate_state`). `sdk_covers_every_compile_time_asset` keeps the
 /// list complete.
-pub const SDK_COMPILE_TIME_INCLUDES: [(&str, &str); 2] = [
+pub const SDK_COMPILE_TIME_INCLUDES: [(&str, &str); 4] = [
     ("cobolt-form-host", "assets/images/powerrustcobol-icon.png"),
+    ("cobolt-insight", "assets/insight-reference/geo/countries.csv"),
+    ("cobolt-insight", "assets/insight-reference/geo/subdivisions.csv"),
     ("cobolt-runtime", "assets/web-fonts/Ubuntu-Light.ttf"),
 ];
 

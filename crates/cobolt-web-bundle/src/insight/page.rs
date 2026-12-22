@@ -34,7 +34,8 @@ pub fn index_html() -> String {
 <body>
 <main id="pr-insight" class="pr-insight">
   <nav class="pr-insight-tabs" aria-label="Pages" hidden></nav>
-  <div class="pr-insight-filters" aria-label="Filters"></div>
+  <div class="pr-insight-bar" role="group" aria-label="Filters"></div>
+  <div class="pr-insight-filters" aria-label="Selections"></div>
   <p class="pr-insight-notice" hidden></p>
   <div class="pr-insight-pages"></div>
   <div class="pr-insight-toast" role="status" aria-live="polite"></div>
@@ -71,6 +72,33 @@ body { margin: 0; }
   background: transparent; color: inherit; cursor: pointer;
 }
 .pr-insight-tabs button[aria-current="page"] { border-color: currentColor; font-weight: 600; }
+
+/* The insight's own filters (spec 124 R16): a list opens over the page; a range and a period have two ends. */
+.pr-insight-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+.pr-insight-bar:empty { display: none; }
+.pr-insight-filter {
+  display: inline-flex; align-items: center; gap: 6px; position: relative; min-height: 30px; padding: 0 10px;
+  border: 1px solid rgba(110, 118, 129, 0.45); border-radius: 8px; font-size: 12px; box-sizing: border-box;
+  flex-wrap: wrap; max-width: 100%;
+}
+.pr-insight-filter.pr-insight-set { border-color: currentColor; }
+.pr-insight-filter.pr-insight-nowhere { opacity: 0.55; }
+.pr-insight-filter summary { cursor: pointer; padding: 5px 0; white-space: nowrap; }
+.pr-insight-filter summary span { display: inline-block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.pr-insight-filter > label { display: inline-flex; align-items: center; gap: 4px; }
+.pr-insight-filter input[data-end] {
+  font: inherit; width: 124px; padding: 2px 4px; border-radius: 5px; border: 1px solid rgba(110, 118, 129, 0.45);
+  background: transparent; color: inherit; color-scheme: light dark;
+}
+.pr-insight-filter button {
+  font: inherit; border: 0; border-radius: 999px; width: 20px; height: 20px; cursor: pointer; background: transparent; color: inherit;
+}
+.pr-insight-offer {
+  position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; min-width: 180px; max-width: 320px; max-height: 300px;
+  overflow: auto; padding: 8px 10px; border-radius: 8px; background: #1f2328; color: #f6f8fa; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.pr-insight-offer label { display: flex; align-items: center; gap: 8px; padding: 3px 0; cursor: pointer; }
+.pr-insight-offer p { margin: 4px 0; color: #b1bac4; }
 
 .pr-insight-filters { display: flex; gap: 6px; flex-wrap: wrap; min-height: 0; margin-bottom: 8px; }
 .pr-insight-filters:empty { display: none; }
@@ -197,6 +225,7 @@ import init, * as part from './insight.js';
 const root = document.getElementById('pr-insight');
 const pages = root.querySelector('.pr-insight-pages');
 const tabs = root.querySelector('.pr-insight-tabs');
+const bar = root.querySelector('.pr-insight-bar');
 const filters = root.querySelector('.pr-insight-filters');
 const notice = root.querySelector('.pr-insight-notice');
 const toastEl = root.querySelector('.pr-insight-toast');
@@ -345,6 +374,7 @@ const note = (o) => {
 
 async function show(page) {
   state.page = page;
+  call('visit', { page });
   const number = [...tabs.querySelectorAll('button')].findIndex((b) => b.dataset.page === page) + 1;
   note({ note: 'page', page, number: Math.max(1, number) });
   if (state.selection !== 'null') {
@@ -355,16 +385,18 @@ async function show(page) {
   state.messages.clear();
   state.running.clear();
   renderChips([]);
+  renderBar();
   for (const b of tabs.querySelectorAll('button')) b.setAttribute('aria-current', b.dataset.page === page ? 'page' : 'false');
   layout();
   // The application's slicers hold on every page: set before the page asks, so its first requests carry them.
   for (const s of state.appSlicers) {
     try {
-      renderChips(call('slice', { page, version: state.version, field: s.field, values: s.values }).chips);
+      renderChips(call('slice', { page, version: state.version, ...s }).chips);
     } catch {
       // A field no query of this page has: the slicer waits for a page that has it.
     }
   }
+  if (state.appSlicers.length > 0) renderBar();
   if (!host || typeof host.call !== 'function') {
     notice.textContent = 'This insight reaches its data through the application that shows it: open it there.';
     notice.hidden = false;
@@ -395,6 +427,66 @@ function renderChips(chips) {
   }
 }
 
+// ── the filter bar (spec 124 R16) ─────────────────────────────────────────────
+// The part writes the insight's own filters as controls; the page turns their events into `slice` and `clear`. A list's
+// values are asked of the Backend when it is opened, as a visual's data is: the part names the filter, never a query's text.
+
+function renderBar() {
+  const open = new Set([...bar.querySelectorAll('details[open]')].map((d) => d.parentElement.dataset.filter));
+  const at = bar.contains(document.activeElement) ? document.activeElement.dataset.at : '';
+  bar.innerHTML = call('filters', { page: state.page }).html; // the part's markup: every text in it is escaped
+  bar.inert = state.view.mode === 'readonly';
+  for (const d of bar.querySelectorAll('details')) d.open = open.has(d.parentElement.dataset.filter);
+  if (at) bar.querySelector(`[data-at="${CSS.escape(at)}"]`)?.focus();
+}
+
+async function askValues(filter) {
+  if (!host || typeof host.call !== 'function') return;
+  const answers = await Promise.all(call('offer', { filter, version: state.version }).map(async (frame) => {
+    try {
+      return JSON.parse(part.answer(await host.call(frame)));
+    } catch (e) {
+      return { status: '90', truncated: false, message: String((e && e.message) || e), columns: [], rows: [] };
+    }
+  }));
+  call('offered', { filter, answers });
+  renderBar();
+}
+
+bar.addEventListener('click', (e) => {
+  const box = e.target.closest('[data-filter]');
+  if (!box) return;
+  const clear = e.target.closest('button[data-clear]');
+  if (clear) {
+    if (readerMay()) gesture('clear', { what: clear.dataset.clear });
+    return;
+  }
+  const list = e.target.closest('summary')?.parentElement;
+  if (list && !list.open) {
+    for (const other of bar.querySelectorAll('details[open]')) other.open = false;
+    askValues(box.dataset.filter);
+  }
+});
+
+bar.addEventListener('change', (e) => {
+  const box = e.target.closest('[data-filter]');
+  if (!box || !readerMay()) return;
+  const field = box.dataset.field;
+  if (box.dataset.kind === 'values') gesture('slice', { field, values: [...box.querySelectorAll('input:checked')].map((i) => i.value) });
+  else gesture('slice', { field, from: box.querySelector('[data-end="from"]').value, to: box.querySelector('[data-end="to"]').value });
+});
+
+// A list closes on Escape, and on a press anywhere else.
+addEventListener('pointerdown', (e) => {
+  for (const d of bar.querySelectorAll('details[open]')) if (!d.contains(e.target)) d.open = false;
+});
+bar.addEventListener('keydown', (e) => {
+  const d = e.key === 'Escape' && e.target.closest('details[open]');
+  if (!d) return;
+  d.open = false;
+  d.querySelector('summary').focus();
+});
+
 let toastTimer = 0;
 function toast(text) {
   if (!text) return;
@@ -413,6 +505,7 @@ function gesture(kind, arg) {
     return;
   }
   renderChips(out.chips);
+  renderBar();
   toast(out.toast);
   // A click on a value is told first (a desktop form's onInsightVisualClick), then the selection it made.
   if (out.clicked) note({ note: 'click', visual: out.clicked.visual, field: out.clicked.field, value: out.clicked.value });
@@ -480,7 +573,8 @@ globalThis.prInsightSetSlicers = (json) => {
   } catch {
     return;
   }
-  wanted = wanted.map((s) => ({ field: String(s.field), values: (s.values || []).map(String) }));
+  const end = (v) => (v == null ? undefined : String(v));
+  wanted = wanted.map((s) => ({ field: String(s.field), values: (s.values || []).map(String), from: end(s.from), to: end(s.to) }));
   const fields = new Set(wanted.map((s) => s.field));
   for (const s of state.appSlicers) if (!fields.has(s.field)) gesture('clear', { what: s.field });
   state.appSlicers = wanted;
@@ -507,7 +601,8 @@ function setView(v) {
   const was = state.view.mode;
   state.view = { formFactor: ff, mode, kioskSeconds: seconds };
   root.dataset.mode = mode;
-  if (mode !== was) renderChips(currentChips); // a chip's × is off in ReadOnly
+  if (mode !== was) renderChips(currentChips); // a chip's × is off in ReadOnly, and so is the bar
+  bar.inert = mode === 'readonly';
   if (relayout && state.page) layout();
   kioskWait();
 }

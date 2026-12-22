@@ -1,6 +1,24 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.236 — 2026-12-22
+
+**New: an insight's filters (spec 124, T7).** An insight can now have filters its readers set, in a bar above the page.
+- **Adding one.** In Visual Insight Studio's step *2 Queries*, **Add filter…** lists the fields of the queries the insight uses. Give the filter its name, what readers choose (values from a list, a range of numbers, or a period of days) and what the page starts with.
+- **What it reaches.** Every visual whose query has a field of that name, on every page. The other visuals stay as they are, and the filter stays set when the reader changes page.
+- **Where readers see it.** In Preview, on the published page and in a form's Viewer. While you design, the canvas shows the bar with its starting values.
+- **The values of a list** are asked of the Backend when the reader opens it, through the insight's own queries and under that reader's row and column policies. The page sends the names of the filter and the query, never SQL.
+- **Undo and Redo in step 2** now take back a change to the insight (a filter, or *Use in this insight*) as well as one to the open query, the last first.
+- **Kept safe.** A query cannot stop being used while a filter is on a field that only it has. Publish checks each filter against the queries, and a version keeps the filters it was published with.
+- **Forms.** `InsightFilters` also takes a range: `{"slicers":[{"field":"revenue","from":"1000"}]}`.
+- **Agents.** The new tool `insight_add_filter` adds a filter, and `insight_describe` lists them (85 tools).
+
+**Fixed:** a chart in *natural* order showed its groups in the order the rows came in, so filtering or selecting could shuffle its months. Numbers now go by value, and days, months, quarters and years by the calendar, month names in any of the IDE's languages. Other values keep the rows' order.
+
+**Fixed:** since 2.1.224, an installed IDE could not build an application: the SDK it ships left out the geographic data the insight engine compiles in (`assets/insight-reference`).
+
+**Fixed:** on a published page, going to another page and back applied the first page's selection again without showing its chip. The selection is now left behind, as the page said.
+
 ## 2.1.235 — 2026-12-22
 
 **New: add a data source from Visual Insight Studio (spec 124, T6).** Step *1 Data* now has **+ Add data source**, which does what the IDE's *Add Data Source* window does, over the same code.

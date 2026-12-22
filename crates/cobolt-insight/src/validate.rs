@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use crate::fields::{query_fields, Catalog, QueryField, Slot};
-use crate::model::Insight;
+use crate::model::{FilterDefault, FilterKind, Insight};
 
 /// One problem: where it is, and what is wrong.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,6 +68,8 @@ pub fn validate(insight: &Insight, catalog: &Catalog) -> Vec<Issue> {
             Err(e) => out.push(issue(format!("queries[{i}].{at}"), e.message)),
         }
     }
+
+    filters(insight, &fields, &mut out);
 
     for (p, page) in insight.pages.iter().enumerate() {
         for (v, visual) in page.visuals.iter().enumerate() {
@@ -125,6 +127,73 @@ pub fn validate(insight: &Insight, catalog: &Catalog) -> Vec<Issue> {
         }
     }
     out
+}
+
+/// The problems of the insight's filters (spec 124 R10): each has its own id and its own field, the field is one of
+/// the insight's queries', its kind fits the field's type in every query that has it, and its default fits its kind.
+fn filters(insight: &Insight, fields: &BTreeMap<&str, Vec<QueryField>>, out: &mut Vec<Issue>) {
+    // A query with a problem of its own may be the one that has the field: it is said once, on the query.
+    let whole = fields.len() == insight.queries.len();
+    for (i, f) in insight.filters.iter().enumerate() {
+        let at = format!("filters[{i}]");
+        let before = &insight.filters[..i];
+        if f.id.trim().is_empty() || before.iter().any(|g| g.id == f.id) {
+            out.push(issue(format!("{at}.id"), format!("\"{}\" is not an id of its own. Give each filter its own id.", f.id)));
+        }
+        if let Some(first) = before.iter().position(|g| g.field == f.field) {
+            out.push(issue(format!("{at}.field"), format!("\"{}\" has a filter already (filters[{first}]). A field has one filter.", f.field)));
+            continue;
+        }
+        let found: Vec<&QueryField> = fields.values().flatten().filter(|q| q.name == f.field).collect();
+        if found.is_empty() {
+            if whole {
+                let mut names: Vec<&str> = fields.values().flatten().map(|q| q.name.as_str()).collect();
+                names.sort_unstable();
+                names.dedup();
+                out.push(issue(format!("{at}.field"), format!("\"{}\" is not a field of the insight's queries (fields: {}).", f.field, names.join(", "))));
+            }
+            continue;
+        }
+        if let Some(q) = found.iter().find(|q| !f.kind.fits(q.ty)) {
+            let wants = if f.kind == FilterKind::Range { "a number" } else { "a date" };
+            out.push(issue(format!("{at}.kind"), format!("A {} is for {wants}; {} of {} is not one. Use \"values\".", f.kind.name(), f.field, q.table)));
+            continue;
+        }
+        if let Some(problem) = f.default.as_ref().and_then(|d| default_problem(f.kind, d)) {
+            out.push(issue(format!("{at}.default"), problem));
+        }
+    }
+}
+
+/// Why `d` is not a starting value of a filter of `kind`; `None` when it is.
+pub fn default_problem(kind: FilterKind, d: &FilterDefault) -> Option<String> {
+    use crate::{decimal::Dec, formula::date};
+    let ends = [&d.from, &d.to];
+    if kind == FilterKind::Values {
+        return match (d.values.is_empty(), ends.iter().any(|e| e.is_some())) {
+            (_, true) => Some("A list of values starts with \"values\", not with \"from\" and \"to\".".into()),
+            (true, _) => Some("It names no value. Leave \"default\" out to start with every row.".into()),
+            _ => None,
+        };
+    }
+    if !d.values.is_empty() {
+        return Some(format!("A {} starts with \"from\" and \"to\", not with \"values\".", kind.name()));
+    }
+    if ends.iter().all(|e| e.is_none()) {
+        return Some("It has neither \"from\" nor \"to\". Leave \"default\" out to start with every row.".into());
+    }
+    let order = if kind == FilterKind::Range {
+        if let Some(bad) = ends.into_iter().flatten().find(|e| Dec::parse(e).is_none()) {
+            return Some(format!("\"{bad}\" is not a number."));
+        }
+        ends.map(|e| e.as_deref().and_then(Dec::parse)).into_iter().collect::<Option<Vec<_>>>().map(|v| v[0] <= v[1])
+    } else {
+        if let Some(bad) = ends.into_iter().flatten().find(|e| date::parse(e).is_none()) {
+            return Some(format!("\"{bad}\" is not a date (YYYY-MM-DD)."));
+        }
+        ends.map(|e| e.as_deref().and_then(date::parse)).into_iter().collect::<Option<Vec<_>>>().map(|v| v[0] <= v[1])
+    };
+    (order == Some(false)).then(|| "\"from\" is after \"to\", which keeps no row.".to_string())
 }
 
 /// The warnings Publish lists but does not stop on (spec §4.4): each card whose custom ink reads below

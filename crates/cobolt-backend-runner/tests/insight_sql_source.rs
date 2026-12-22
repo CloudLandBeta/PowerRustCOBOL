@@ -233,7 +233,7 @@ const CASES: &[Case] = &[
         name: "a numeric filter and the limit",
         visual: "v-month-orders",
         filters: r#"{"slicers":[{"field":"orders","values":["5","9"]}]}"#,
-        json: r#"{"columns":["month","orders"],"rows":[["Mar",5],["Jan",9]]}"#,
+        json: r#"{"columns":["month","orders"],"rows":[["Jan",9],["Mar",5]]}"#,
     },
     // A text filter pushed; the limit cuts the grouped answer at three.
     Case {

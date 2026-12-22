@@ -7,7 +7,8 @@
 //! Cross-filtering, brushing and slicers in the player (spec 117 §7.5, T24).
 //!
 //! The part keeps the page's **session**: the open selection and the slicers. They are never saved,
-//! and they are reset when the page changes. Each gesture changes the session and answers what the
+//! and they are reset when the page changes, except the slicers of the insight's own filters ([`crate::bar`]),
+//! which are on every page and stay as the reader set them (spec 124 R16). Each gesture changes the session and answers what the
 //! host does next:
 //! - `requests`: the frame of every visual whose request changed, and only those (a visual on
 //!   another query sends nothing). A request names the visual and carries the filters that reach it
@@ -24,7 +25,7 @@
 //! | Click a point, bar, slice or row; again to clear | `select {page, visual, value}` |
 //! | Shift-click to add or remove | `select {…, "add": true}` |
 //! | Drag across a line or area chart | `brush {page, visual, from, to, answer}` |
-//! | A slicer of the filter bar | `slice {page, field, values}` (no values: removed) |
+//! | A slicer of the filter bar | `slice {page, field, values}`, or `{…, from, to}` for a range (nothing: removed) |
 //! | A chip's clear button | `clear {page, what}`: `selection`, a slicer's field, or `all` |
 //!
 //! Keyboard selection (arrows, Enter, Shift+arrows) is the host's: it makes the same calls.
@@ -48,13 +49,30 @@ pub struct Session {
 }
 
 impl Session {
-    /// The filters of `page`: this session's when it is that page's.
-    pub fn filters(&self, page: &Page) -> (Vec<CrossFilter>, Vec<Slicer>) {
+    /// What a reader starts with: the insight's filters at their defaults.
+    pub fn start(doc: &PlayerDoc) -> Session {
+        Session { slicers: doc.starting_slicers(), ..Session::default() }
+    }
+
+    /// The filters of `page`: this session's when it is that page's, else those of the insight's own filters.
+    pub fn filters(&self, doc: &PlayerDoc, page: &Page) -> (Vec<CrossFilter>, Vec<Slicer>) {
         if self.page == page.id {
             (self.cross.iter().cloned().collect(), self.slicers.clone())
         } else {
-            (Vec::new(), Vec::new())
+            (Vec::new(), self.kept(doc))
         }
+    }
+
+    /// The reader goes to `page`: a selection and an ad-hoc slicer stay behind, the insight's own filters come along.
+    pub fn visit(&mut self, doc: &PlayerDoc, page: &Page) {
+        if self.page != page.id {
+            *self = Session { page: page.id.clone(), slicers: self.kept(doc), cross: None };
+        }
+    }
+
+    /// The slicers that outlive a change of page.
+    fn kept(&self, doc: &PlayerDoc) -> Vec<Slicer> {
+        self.slicers.iter().filter(|s| doc.filter_on(&s.field).is_some()).cloned().collect()
     }
 
     /// The highlight of `visual` on `page`: the values it selected, and whether they were brushed.
@@ -86,14 +104,14 @@ fn cell(v: &Value) -> Option<String> {
 pub enum Gesture<'a> {
     Select { visual: &'a str, value: &'a Value, add: bool },
     Brush { visual: &'a str, from: &'a Value, to: &'a Value, answer: &'a Answered },
-    Slice { field: &'a str, values: &'a [Value] },
+    Slice { field: &'a str, values: &'a [Value], from: Option<&'a str>, to: Option<&'a str> },
     Clear { what: &'a str },
 }
 
 /// What each visual of `page` sends under `session` (the filters that reach it, as JSON), or why it
 /// cannot ask yet.
 fn asks(doc: &PlayerDoc, page: &Page, session: &Session) -> BTreeMap<String, Result<String, String>> {
-    let (cross, slicers) = session.filters(page);
+    let (cross, slicers) = session.filters(doc, page);
     page.visuals
         .iter()
         .map(|v| {
@@ -106,7 +124,7 @@ fn asks(doc: &PlayerDoc, page: &Page, session: &Session) -> BTreeMap<String, Res
 /// The request of every visual of `page` under `session`: its frame and the notes of the filters
 /// that do not reach it, or why it cannot ask yet.
 pub fn requests(doc: &PlayerDoc, page: &Page, session: &Session, version: &str, only: Option<&[String]>) -> Vec<Value> {
-    let (cross, slicers) = session.filters(page);
+    let (cross, slicers) = session.filters(doc, page);
     page.visuals
         .iter()
         .filter(|v| only.is_none_or(|o| o.contains(&v.id)))
@@ -128,9 +146,7 @@ fn field<'a>(doc: &'a PlayerDoc, query: &str, name: &str) -> Option<&'a PageFiel
 /// Apply `gesture` on `page` and answer what the host does next (see the module).
 pub fn gesture(doc: &PlayerDoc, session: &mut Session, page: &str, version: &str, gesture: Gesture) -> Result<Value, String> {
     let page = doc.page(page).map_err(|e| e.message)?;
-    if session.page != page.id {
-        *session = Session { page: page.id.clone(), ..Session::default() };
-    }
+    session.visit(doc, page);
     let before = asks(doc, page, session);
     let mut next = session.clone();
     let visual_of = |id: &str| page.visuals.iter().find(|v| v.id == id).ok_or_else(|| format!("Page {} has no visual {id}.", page.id));
@@ -184,19 +200,18 @@ pub fn gesture(doc: &PlayerDoc, session: &mut Session, page: &str, version: &str
             let sel = Selection::brush(f, &axis, &a, &b).ok_or_else(|| format!("{} or {} is not on the axis of “{}”.", shown(&a), shown(&b), v.title))?;
             next.cross = Some(CrossFilter { visual: v.id.clone(), title: v.title.clone(), query: v.query.clone(), selection: sel });
         }
-        Gesture::Slice { field: name, values } => {
-            let f = page.visuals.iter().find_map(|v| field(doc, &v.query, name)).ok_or_else(|| format!("No query on this page has the field {name}."))?;
-            let mut lits: Vec<Literal> = Vec::new();
-            for t in values.iter().filter_map(cell) {
-                let lit = literal_for(f, &t);
-                if !lits.contains(&lit) {
-                    lits.push(lit);
+        Gesture::Slice { field: name, values, from, to } => {
+            let texts: Vec<String> = values.iter().filter_map(cell).collect();
+            // One of the insight's filters is on every page, whether or not a visual of this one has its field.
+            let slicer = match doc.filter_on(name) {
+                Some(filter) => doc.slicer(filter, &texts, from, to),
+                None => {
+                    let f = page.visuals.iter().find_map(|v| field(doc, &v.query, name)).ok_or_else(|| format!("No query on this page has the field {name}."))?;
+                    Slicer::on(f, &texts, from, to)
                 }
-            }
-            next.slicers.retain(|s| s.field != f.name);
-            if !lits.is_empty() {
-                next.slicers.push(Slicer { field: f.name.clone(), label: f.label.clone(), values: lits });
-            }
+            };
+            next.slicers.retain(|s| s.field != name);
+            next.slicers.extend(slicer);
         }
         Gesture::Clear { what } => match what.trim() {
             "" | "selection" => next.cross = None,
@@ -216,13 +231,13 @@ pub fn gesture(doc: &PlayerDoc, session: &mut Session, page: &str, version: &str
     let after = asks(doc, page, session);
     let changed: Vec<String> = page.visuals.iter().filter(|v| before.get(&v.id) != after.get(&v.id)).map(|v| v.id.clone()).collect();
     let sent = requests(doc, page, session, version, Some(&changed));
-    let mut answer = answer_of(session, sent);
+    let mut answer = answer_of(doc, session, sent);
     answer["clicked"] = clicked;
     Ok(answer)
 }
 
 /// The answer of a gesture: the chips, the selection, the requests and the toast.
-fn answer_of(session: &Session, requests: Vec<Value>) -> Value {
+fn answer_of(doc: &PlayerDoc, session: &Session, requests: Vec<Value>) -> Value {
     let mut chips: Vec<Value> = Vec::new();
     if let Some(c) = &session.cross {
         chips.push(json!({
@@ -230,9 +245,9 @@ fn answer_of(session: &Session, requests: Vec<Value>) -> Value {
             "tip": format!("Selected in “{}”; filters the visuals on query {}", c.title, c.query),
         }));
     }
-    for s in &session.slicers {
-        let values: Vec<String> = s.values.iter().map(shown).collect();
-        chips.push(json!({ "kind": "slicer", "field": s.field, "text": format!("{} = {}", s.label, values.join(", ")), "tip": "A slicer: filters every visual whose query has this field" }));
+    // The insight's own filters show what they keep in their control of the bar.
+    for s in session.slicers.iter().filter(|s| doc.filter_on(&s.field).is_none()) {
+        chips.push(json!({ "kind": "slicer", "field": s.field, "text": format!("{} = {}", s.label, s.kept()), "tip": "A slicer: filters every visual whose query has this field" }));
     }
     let selection = session.cross.as_ref().map_or(Value::Null, |c| {
         json!({ "visual": c.visual, "values": c.selection.values.iter().map(shown).collect::<Vec<_>>(), "brushed": c.selection.brushed })

@@ -163,6 +163,7 @@ impl Dataset {
             .map(|p| match p {
                 Predicate::Eq(c, v) => DatasetFilter { column: column_of(c), values: vec![value_of(v)], list: false },
                 Predicate::In(c, vs) => DatasetFilter { column: column_of(c), values: vs.iter().map(value_of).collect(), list: true },
+                Predicate::AtLeast(..) | Predicate::AtMost(..) => unreachable!("a query's grammar has = and IN only"),
             })
             .collect();
         Dataset { tables, all, fields, filters }

@@ -592,7 +592,7 @@ pub fn set_filter(filters: &str, field: &str, value: &str) -> Result<String, Str
     slicers.retain(|s| !s.field.eq_ignore_ascii_case(field));
     let value = value.trim();
     if !value.is_empty() {
-        slicers.push(cobolt_insight::cross::SlicerValues { field: field.to_string(), values: vec![value.to_string()] });
+        slicers.push(cobolt_insight::cross::SlicerValues { field: field.to_string(), values: vec![value.to_string()], ..Default::default() });
     }
     Ok(filters_text(slicers))
 }
@@ -823,7 +823,12 @@ pub fn checked_frame(frame: &str, shown: &ShownVersion) -> Result<CheckedCall, S
     if text("IQ-VERSION") != shown.version.to_string() {
         return Err(format!("the page asked for version {}, while version {} is shown", text("IQ-VERSION"), shown.version));
     }
-    // A page asks for its visuals. What only a host asks (the manifest, P13) is no visual's id.
+    // A page asks for its visuals and for the values its filters offer (spec 124 R12), which names two ids and no
+    // more. What only a host asks (the manifest, P13) is no visual's id.
+    if text("IQ-VISUAL") == cobolt_insight::service::VALUES_VISUAL {
+        cobolt_insight::service::ValuesOf::from_json(text("IQ-FILTERS")).map_err(|e| format!("the page's request for a filter's values was refused: {e}"))?;
+        return Ok(CheckedCall { program: SERVICE.to_string(), record: Value::Object(record.clone()).to_string() });
+    }
     if text("IQ-VISUAL").starts_with('@') {
         return Err(format!("the page asked for {}, which is not a visual", text("IQ-VISUAL")));
     }
@@ -1276,6 +1281,20 @@ mod tests {
         // The same call, sent by a page: refused before it leaves the window.
         let shown = ShownVersion { insight: "sales".into(), version: 3 };
         assert_eq!(checked_frame(&manifest_call("sales", 3, &sha), &shown), Err("the page asked for @manifest, which is not a visual".into()));
+
+        // The values a filter offers (spec 124 R12): two ids, and nothing else.
+        let values = |filters: &str| {
+            let mut c = call.clone();
+            let r = &mut c["args"][0]["json"];
+            r["IQ-VISUAL"] = "@values".into();
+            r["IQ-FILTERS"] = filters.into();
+            r["IQ-FILTERS-LEN"] = filters.len().into();
+            checked_frame(&c.to_string(), &shown)
+        };
+        assert!(values(r#"{"filter":"f-region","query":"q"}"#).is_ok());
+        for bad in ["", "SELECT 1", r#"{"filter":"f-region"}"#, r#"{"filter":"f","query":"q","text":"SELECT 1"}"#] {
+            assert!(values(bad).unwrap_err().contains("a filter's values was refused"), "{bad}");
+        }
     }
 
     #[test]

@@ -574,12 +574,13 @@ fn an_insight_without_a_model_publishes_and_its_version_freezes_none() {
     let checked = insight::validate(&host, &root, ID).unwrap();
     assert!(checked.errors.iter().any(|e| e.contains("reads the table ledger directly") && e.contains("through one")), "{:?}", checked.errors);
 
-    // One page whose two visuals read q-ledger, now a query of ledger_q.
+    // One page of two visuals on q-ledger, a query of ledger_q; its own, whatever the example's page has.
     doc["queries"] = serde_json::json!([{ "id": "q-ledger", "name": "Ledger", "source": "ledger_q", "lang": "sql", "text": "SELECT *\nFROM ledger_q" }]);
     let overview = doc["pages"].as_array().unwrap().iter().find(|p| p["id"] == "overview").unwrap().clone();
     let mut page = overview.clone();
-    page["visuals"] = serde_json::json!(overview["visuals"].as_array().unwrap().iter().filter(|v| v["query"] == "q-ledger").cloned().collect::<Vec<_>>());
-    assert_eq!(page["visuals"].as_array().unwrap().len(), 2);
+    page["visuals"] = serde_json::json!([
+        { "id": "v-kpi", "type": "kpi", "query": "q-ledger", "title": "Revenue", "measure": "revenue", "layout": { "desktop": { "x": 0, "y": 0, "w": 3, "h": 2 } } },
+        { "id": "v-column", "type": "column", "query": "q-ledger", "title": "Revenue by Month", "dim": "month", "measure": "revenue", "layout": { "desktop": { "x": 3, "y": 0, "w": 6, "h": 4 } } }]);
     doc["pages"] = serde_json::json!([page]);
     std::fs::write(draft_path(&dir), serde_json::to_string_pretty(&doc).unwrap()).unwrap();
     let checked = insight::validate(&host, &root, ID).unwrap();

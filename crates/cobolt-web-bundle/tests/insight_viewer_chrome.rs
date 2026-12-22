@@ -44,7 +44,11 @@ fn read(rel: &str) -> String {
 fn version_files(version: u32) -> Vec<(String, Vec<u8>)> {
     let sources: Vec<DataSource> = ["LEDGER", "CUSTMAST", "TICKETS", "TARGETS"].iter().map(|n| DataSource::from_toml(&read(&format!("examples/PowerInsights/insights/datasources/{n}.cdsrc"))).unwrap()).collect();
     let model = SemanticModel::from_toml(&read("examples/PowerInsights/insights/models/sales.csem")).unwrap();
-    let insight = Insight::from_json(&read(&format!("examples/PowerInsights/insights/{ID}/insight.cins"))).unwrap();
+    let mut insight = Insight::from_json(&read(&format!("examples/PowerInsights/insights/{ID}/insight.cins"))).unwrap();
+    // The insight's own filters, for the page's bar (spec 124 T7).
+    insight.filters = serde_json::from_value(json!([
+        { "id": "f-region", "field": "region", "label": "Sales region", "kind": "values" },
+        { "id": "f-revenue", "field": "revenue", "label": "Revenue", "kind": "range", "default": { "from": "5" } }])).unwrap();
     let doc = PlayerDoc::freeze(&insight, &Catalog::new(&sources, Some(&model)).unwrap()).unwrap();
     let dir = format!("{ROOT}/assets/web-player");
     let (js, wasm) = (std::fs::read(format!("{dir}/parts/insight/insight.js")).unwrap(), std::fs::read(format!("{dir}/parts/insight/insight_bg.wasm")).unwrap());
@@ -97,6 +101,8 @@ fn insight_service(root: &Path, call: &Value) -> Value {
         let (a, run) = answer_run(root, &record, &|_| String::new(), &[], "", 0, Drafts::Refused);
         let json = run.and_then(|r| r.answer(16000).ok()).map(|(j, _)| j).unwrap_or_default();
         (a.status.to_string(), a.message, json)
+    } else if q.get("IQ-VISUAL").and_then(Value::as_str) == Some(cobolt_insight::service::VALUES_VISUAL) {
+        ("00".to_string(), String::new(), json!({ "columns": ["region"], "rows": [["South"], ["North"]] }).to_string())
     } else {
         ("90".to_string(), "This test's Backend has no data.".to_string(), String::new())
     };
@@ -314,6 +320,31 @@ fn insight_viewer_chrome_a_web_forms_viewer_shows_a_verified_version_in_a_sandbo
         goldens += 1;
     }
 
+    // Spec 124 T7 (R12, R16): the insight's filters are a bar of the page. Opening the list asks the Backend for its
+    // values, through the same gate as every call; ticking one asks the visuals with its field again, carrying it; the
+    // choice stays on the next page and goes with its ×.
+    let bar = |frame: &mut Page, expr: &str| frame.eval(&format!("(() => {{ const bar = document.querySelector('.pr-insight-bar'); return {expr}; }})()")).unwrap();
+    assert_eq!(bar(&mut frame, "[...bar.querySelectorAll('[data-filter]')].map(f => f.dataset.filter).join()"), "f-region,f-revenue");
+    assert_eq!(bar(&mut frame, "bar.querySelector('[data-end=from]').value"), "5", "the range starts at its default");
+    bar(&mut frame, "bar.querySelector('summary').click()");
+    frame_wait(&mut frame, "document.querySelectorAll('.pr-insight-bar details[open] input[type=checkbox]').length === 2", 10, "the list shows the values the Backend answered");
+    assert_eq!(bar(&mut frame, "[...bar.querySelectorAll('input[type=checkbox]')].map(i => i.value).join()"), "North,South");
+    let carried = |calls: &std::sync::Mutex<Vec<String>>, what: &str| {
+        let calls: Vec<Value> = calls.lock().unwrap().iter().map(|c| serde_json::from_str(c).unwrap()).collect();
+        calls.iter().filter_map(query_of).filter(|q| q["IQ-FILTERS"].as_str().is_some_and(|f| f.contains(what))).count()
+    };
+    assert!(carried(&calls, r#"{"field":"revenue","from":"5"}"#) > 0, "the first calls carry the default");
+    assert_eq!(carried(&calls, "South"), 0);
+    bar(&mut frame, "bar.querySelector('input[value=South]').click()");
+    frame_wait(&mut frame, "document.querySelector('.pr-insight-bar summary').textContent.includes('South')", 10, "the filter shows what it keeps");
+    page.wait_for("new Promise(r => setTimeout(() => r(true), 300))", 5).unwrap();
+    assert!(carried(&calls, r#"{"field":"region","values":["South"]}"#) > 0, "the visuals with a region are asked again");
+    frame.eval(&format!("document.querySelector('.pr-insight-tabs button[data-page={}]').click(), true", json!(tabs[1]))).unwrap();
+    frame_wait(&mut frame, &format!("document.querySelector('.pr-insight-tabs button[aria-current=\"page\"]')?.dataset.page === {} && document.querySelector('.pr-insight-bar summary').textContent.includes('South')", json!(tabs[1])), 10, "the filter stays on the next page");
+    bar(&mut frame, "bar.querySelector('button[data-clear=region]').click()");
+    frame_wait(&mut frame, "!document.querySelector('.pr-insight-bar button[data-clear=region]')", 10, "its × clears it");
+    frame.eval(&format!("document.querySelector('.pr-insight-tabs button[data-page={}]').click(), true", json!(tabs[0]))).unwrap();
+
     // The form's Page reaches the page; the reader's tab reaches the form's Page.
     page.eval("__pr.set('Page', '2')").unwrap();
     frame_wait(&mut frame, &format!("document.querySelector('.pr-insight-tabs button[aria-current=\"page\"]')?.dataset.page === {}", json!(tabs[1])), 10, "the form's Page 2 shows the second page");
@@ -322,6 +353,7 @@ fn insight_viewer_chrome_a_web_forms_viewer_shows_a_verified_version_in_a_sandbo
     // The mode reaches the page.
     page.eval("__pr.set('InsightMode', 'ReadOnly')").unwrap();
     frame_wait(&mut frame, "document.querySelector('[data-mode]')?.dataset.mode === 'readonly'", 10, "InsightMode ReadOnly reaches the page");
+    assert_eq!(bar(&mut frame, "bar.inert"), true, "the filters are not the reader's to set in ReadOnly");
 
     // T63: the methods, as the program calls them. InsightGoToPage moves the form's Page and the page with it.
     page.eval(&format!("__pr.invoke('InsightGoToPage', [{}])", json!(tabs[1]))).unwrap();

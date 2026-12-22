@@ -201,7 +201,7 @@ fn the_power_insights_example_is_answered_end_to_end_on_both_engines() {
         assert_eq!(nobody.status, "20", "{which}: no regions claim, no rows: {}", nobody.message);
 
         // Refused: each answers 90 and the runtime reports it.
-        let slicer = |field: &str| FilterValues { slicers: vec![SlicerValues { field: field.into(), values: vec!["x".into()] }], ..FilterValues::default() };
+        let slicer = |field: &str| FilterValues { slicers: vec![SlicerValues { field: field.into(), values: vec!["x".into()], ..Default::default() }], ..FilterValues::default() };
         let raw = |contract: u32, filters: &str| -> Value {
             let mut r = record("v-donut", "draft", &none);
             r["IQ-CONTRACT"] = json!(contract);

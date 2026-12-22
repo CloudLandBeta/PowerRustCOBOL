@@ -168,7 +168,7 @@ fn insights_request_copybook_is_the_record_the_runner_writes() {
         table: "ledger".into(),
         alias: "l".into(),
         fields: vec!["channel".into(), "revenue".into()],
-        filters: vec![Filter { field: "month".into(), values: vec!["Mar".into(), "Apr".into()] }],
+        filters: vec![Filter { field: "month".into(), values: vec!["Mar".into(), "Apr".into()], test: cobolt_insight::exec::Test::Is }],
         limit: Some(25),
     };
     let rec = String::from_utf8(r.to_record("ana")).unwrap();
