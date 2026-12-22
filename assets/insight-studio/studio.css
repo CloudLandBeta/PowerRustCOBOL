@@ -514,3 +514,33 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
 .fedit tr.gone td:first-child { text-decoration: line-through; color: var(--muted); }
 .freads { margin: 0; padding-left: 18px; font-family: var(--font-mono); font-size: 12px; }
 .finspect { overflow-x: hidden; }
+
+/* ── The three steps (spec 124 T5): 1 Data · 2 Queries · 3 Visuals, then Preview ───────────────────────────── */
+.steps .step i { display: inline-grid; place-items: center; width: 16px; height: 16px; margin-right: 6px; border-radius: 50%;
+  background: var(--hi2); color: var(--muted); font-size: 10px; font-style: normal; font-weight: 700; }
+.steps .step.on i { background: var(--accent, #6aa9ff); color: #08111f; }
+.shint { color: var(--muted); font-size: 12.5px; margin: 0 0 8px; }
+.sneeds { color: var(--warn, #f5c451); font-size: 12.5px; margin: -4px 0 8px; }
+.fmain > .fhint { grid-column: 1 / -1; margin: 0; }
+.fmain:has(> .fhint) { grid-template-rows: auto minmax(0, 1fr); }
+.fused { color: var(--ok, #5fd39a); font-weight: 700; }
+.fsourcenew { width: 100%; margin: 6px 0; }
+.fuse { width: 100%; margin-top: 8px; }
+.fuse.on { background: var(--hi2); }
+.shost { flex: 1; min-height: 0; }
+.shost[hidden] { display: none; }
+.smain { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+.sbody { flex: 1; min-height: 0; display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 10px; }
+.sleft, .sstage { padding: 12px; overflow: auto; min-height: 0; }
+.sleft h3, .sstage h4 { margin: 14px 0 6px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.sleft h3:first-child, .sstage h3:first-child { margin-top: 0; }
+.slist { list-style: none; margin: 0; padding: 0; }
+.spick { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; background: none;
+  border: 1px solid transparent; border-radius: 8px; padding: 6px 8px; cursor: pointer; color: inherit; }
+.spick small { color: var(--muted); }
+.spick:hover { background: var(--hi); }
+.spick.on { background: var(--hi2); border-color: var(--line2); }
+.sstage h3 small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+.scols, .ssample table { border-collapse: collapse; font-size: 12px; }
+.scols th, .scols td, .ssample th, .ssample td { padding: 4px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+.ssample { overflow: auto; max-width: 100%; }

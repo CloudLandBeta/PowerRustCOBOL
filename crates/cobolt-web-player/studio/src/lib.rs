@@ -34,6 +34,7 @@ pub mod fingerprint;
 pub mod format;
 pub mod icons;
 pub mod queries;
+pub mod steps;
 pub mod texts;
 pub mod visuals;
 
@@ -109,6 +110,31 @@ fn argument(arg: &str) -> Result<(Value, &'static Texts, doc::Doc), String> {
 
 fn text_at<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key).and_then(Value::as_str).filter(|s| !s.is_empty())
+}
+
+/// The Data step's stage (spec 124 T5) for `{"lang", "opened", "catalog", "table"?, "sample"?}`: the data sources,
+/// the columns of the one whose table is `table`, and `sample`, its first rows as `api/sample` answered them
+/// ([`steps::sources_stage`]).
+#[wasm_bindgen]
+pub fn sources_stage(arg: &str) -> Result<String, String> {
+    let (v, t, d) = argument(arg)?;
+    Ok(steps::sources_stage(&d, text_at(&v, "table"), v.get("sample").filter(|s| !s.is_null()), steps::StepTexts::of(t.code)))
+}
+
+/// The step an insight opens on (R2), for `{"lang", "opened", "catalog"}`: `sources`, `data` or `design`.
+#[wasm_bindgen]
+pub fn opening_step(arg: &str) -> Result<String, String> {
+    let (_, _, d) = argument(arg)?;
+    Ok(steps::opening(&d).to_string())
+}
+
+/// The line of the step `step` and what the next one still needs, for `{"lang", "opened", "catalog", "step"}`:
+/// `{"hint", "needs"}` ([`steps::hint`]).
+#[wasm_bindgen]
+pub fn step_hint(arg: &str) -> Result<String, String> {
+    let (v, t, d) = argument(arg)?;
+    let (hint, needs) = steps::hint(&d, text_at(&v, "step").unwrap_or("design"), steps::StepTexts::of(t.code));
+    Ok(json!({"hint": hint, "needs": needs}).to_string())
 }
 
 /// The Queries pane for `{"lang", "opened", "catalog", "query"?}`, `query` the one the inspector shows
@@ -206,7 +232,7 @@ pub fn visuals_pane(arg: &str) -> Result<String, String> {
 pub fn drop_visual(arg: &str) -> Result<String, String> {
     let (v, t, d) = argument(arg)?;
     let kind = text_at(&v, "kind").and_then(visuals::kind_named).ok_or("\"kind\": one of the eight visuals")?;
-    let dropped = visuals::drop(&d, text_at(&v, "page"), kind, t)?;
+    let dropped = visuals::drop(&d, text_at(&v, "page"), kind, text_at(&v, "query"), t)?;
     Ok(json!({
         "patch": dropped.patch,
         "visual": dropped.visual,
@@ -334,13 +360,8 @@ pub fn markup(s: &Session) -> String {
     if i.read_only() {
         out.push_str(&format!("<span class=\"st st-readonly\">{}{}</span>", icons::icon("lock"), esc(t.read_only)));
     }
-    out.push_str(&format!(
-        "<div class=\"seg modes\" role=\"group\" aria-label=\"{}\"><button type=\"button\" class=\"on\" data-mode=\"design\" aria-pressed=\"true\">{}</button><button type=\"button\" data-mode=\"preview\" aria-pressed=\"false\">{}</button><button type=\"button\" data-mode=\"data\" aria-pressed=\"false\">{}</button></div>",
-        esc(t.design),
-        esc(t.design),
-        esc(t.preview),
-        esc(flow_texts::FlowTexts::of(t.code).mode)
-    ));
+    // The operator's three steps, then Preview (spec 124 R1); the page moves to the step the insight opens on.
+    out.push_str(&steps::bar(steps::StepTexts::of(t.code), t.preview, "design"));
     out.push_str(&format!("<div class=\"seg ffs\" role=\"group\" aria-label=\"{}\">", esc(t.form_factor)));
     for (id, name) in [("desktop", t.ff_desktop), ("tablet", t.ff_tablet), ("phone", t.ff_phone)] {
         out.push_str(&format!(
@@ -452,8 +473,9 @@ pub fn markup(s: &Session) -> String {
     ));
     out.push_str("</section>");
     out.push_str("</div>");
-    // The Data mode's stage (spec 118 T15), drawn by the page with [`flow_stage`] while the mode is on.
-    out.push_str("<div class=\"fhost\" hidden></div>");
+    // The Data mode's stage (spec 118 T15), drawn by the page with [`flow_stage`] while the mode is on, and the Data
+    // step's (spec 124 T5), drawn with [`sources_stage`].
+    out.push_str("<div class=\"fhost\" hidden></div><div class=\"shost\" hidden></div>");
     out
 }
 

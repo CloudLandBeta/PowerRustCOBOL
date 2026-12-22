@@ -290,17 +290,84 @@ fn step<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, id: &str, act
     finish(root, id, true, written, history)
 }
 
+/// The insight's query of the project's query (prep flow) `flow`, as the IDE writes it (spec 124 D3): `SELECT *` of
+/// the flow, which the Backend, a version and the player read like any query. The browser sends the flow's name only.
+pub fn query_of_flow(id: &str, name: &str, flow: &str) -> Value {
+    json!({"id": id, "name": name, "source": flow, "lang": "sql", "text": format!("SELECT *\nFROM {flow}")})
+}
+
+/// Whether the insight's query `q` reads the project's query `flow` and nothing else (spec 124 T3).
+fn reads_flow(q: &Value, flow: &str) -> bool {
+    q["source"].as_str().is_some_and(|s| s.eq_ignore_ascii_case(flow))
+        && serde_json::from_value::<cobolt_insight::model::insight::Query>(q.clone())
+            .ok()
+            .and_then(|q| q.parsed().ok())
+            .is_some_and(|p| p.joins.is_empty() && p.from.table.eq_ignore_ascii_case(flow))
+}
+
+/// *Use in this insight* (spec 124 T3, R9): with `used`, the insight gains a query of the project's query `flow` (none
+/// when it has one already); without, its queries of `flow` are taken out, refused while a visual reads one. Through
+/// [`apply_patch`], so the Studio's undo takes it back.
+pub fn use_query<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, id: &str, actor: &Actor, flow: &str, used: bool, history: &mut History) -> Result<Changed, InsightError> {
+    let label = crate::insight_flow::names(root)?
+        .into_iter()
+        .find(|(n, _)| n == flow)
+        .map(|(n, label)| if label.trim().is_empty() { n } else { label })
+        .ok_or_else(|| failed(format!("The project has no query {flow}.")))?;
+    let path = draft_path(root, id)?;
+    let doc: Value = serde_json::from_str(&read_text(root, &path)?).map_err(|e| InsightError::Invalid(vec![format!("{}: {e}", rel(root, &path))]))?;
+    let queries = doc["queries"].as_array().cloned().unwrap_or_default();
+    let reading: Vec<(usize, &Value)> = queries.iter().enumerate().filter(|(_, q)| reads_flow(q, flow)).collect();
+    let patch = if used {
+        if !reading.is_empty() {
+            json!([])
+        } else {
+            let taken = |c: &str| queries.iter().any(|q| q["id"].as_str() == Some(c));
+            let mut qid = format!("q-{}", flow.replace('_', "-"));
+            let mut n = 2;
+            while taken(&qid) {
+                qid = format!("q-{}-{n}", flow.replace('_', "-"));
+                n += 1;
+            }
+            let entry = query_of_flow(&qid, &label, flow);
+            if doc.get("queries").is_some() {
+                json!([{"op": "add", "path": "/queries/-", "value": entry}])
+            } else {
+                json!([{"op": "add", "path": "/queries", "value": [entry]}])
+            }
+        }
+    } else {
+        let ids: Vec<&str> = reading.iter().filter_map(|(_, q)| q["id"].as_str()).collect();
+        let readers: Vec<String> = doc["pages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|p| p["visuals"].as_array().into_iter().flatten())
+            .filter(|v| v["query"].as_str().is_some_and(|q| ids.contains(&q)))
+            .map(|v| v["title"].as_str().filter(|t| !t.is_empty()).or(v["id"].as_str()).unwrap_or_default().to_string())
+            .collect();
+        if !readers.is_empty() {
+            return Err(failed(format!("{label} is read by {}. Remove those visuals, or move them to another query, first.", readers.join(", "))));
+        }
+        json!(reading.iter().rev().map(|(i, _)| json!({"op": "remove", "path": format!("/queries/{i}")})).collect::<Vec<_>>())
+    };
+    apply_patch(host, root, id, actor, Target::Draft, &patch, history)
+}
+
 /// What the Studio resolves an insight's queries against (T34): the model the insight names and every
 /// data source the project lists, in the project's order (the first is the *Default*, §7.4). A file that
 /// cannot be read is a problem in the answer, not a failure, so the Data pane still shows the others.
-/// The semantic model an insight names, or why it cannot be read.
-fn model_of(root: &ProjectRoot, insight: &Insight) -> Result<cobolt_insight::model::semantic::SemanticModel, String> {
-    match root.resolve(&insight.model) {
-        Ok(p) if Path::new(&insight.model).starts_with("insights/models") => std::fs::read_to_string(&p)
+/// The semantic model an insight names (none for an insight that reads queries only, spec 124), or why it cannot be
+/// read.
+fn model_of(root: &ProjectRoot, insight: &Insight) -> Result<Option<cobolt_insight::model::semantic::SemanticModel>, String> {
+    let Some(named) = insight.model.as_deref() else { return Ok(None) };
+    match root.resolve(named) {
+        Ok(p) if Path::new(named).starts_with("insights/models") => std::fs::read_to_string(&p)
             .map_err(|e| e.to_string())
             .and_then(|t| cobolt_insight::model::semantic::SemanticModel::from_toml(&t).map_err(|e| e.to_string()))
-            .map_err(|e| format!("{}: {e}", insight.model)),
-        _ => Err(format!("The insight names the model “{}”, which is not under insights/models/.", insight.model)),
+            .map(Some)
+            .map_err(|e| format!("{named}: {e}")),
+        _ => Err(format!("The insight names the model “{named}”, which is not under insights/models/.")),
     }
 }
 
@@ -311,7 +378,7 @@ pub fn developer_claims(root: &ProjectRoot, id: &str) -> Result<std::collections
     let path = draft_path(root, id)?;
     let insight = Insight::from_json(&read_text(root, &path)?).map_err(|e| InsightError::Invalid(vec![format!("{}: {e}", rel(root, &path))]))?;
     let mut claims: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
-    for p in model_of(root, &insight).map(|m| m.row_policies).unwrap_or_default() {
+    for p in model_of(root, &insight).ok().flatten().map(|m| m.row_policies).unwrap_or_default() {
         if let Some(all) = p.all_rows {
             let values = claims.entry(p.claim).or_default();
             if !values.split(',').any(|v| v == all) {
@@ -345,7 +412,15 @@ pub fn catalog(root: &ProjectRoot, id: &str) -> Result<Value, InsightError> {
             Err(e) => problems.push(format!("{r}: {e}")),
         }
     }
-    Ok(json!({"model": model, "sources": sources, "problems": problems, "maxRows": view.insights_settings.max_rows_per_query}))
+    // The project's queries (spec 124 T2): the flows that check, with their fields, so the Studio resolves a visual that
+    // reads one; a flow with a problem is said here and in the Queries step.
+    let (queries, query_problems) = crate::insight_flow::catalog_entries(root, &view.datasources, &view.flows, &view.references);
+    for p in query_problems {
+        if !problems.contains(&p) {
+            problems.push(p);
+        }
+    }
+    Ok(json!({"model": model, "sources": sources, "queries": queries, "problems": problems, "maxRows": view.insights_settings.max_rows_per_query}))
 }
 
 /// An id from a name: lower-case letters and digits, other runs as `-`, at most 48 characters.
@@ -383,8 +458,8 @@ pub fn create<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, name: &
     create_on(host, root, name, page_name, None)
 }
 
-/// [`create`] on the model `model` (a project path the project lists), or on the first when `None` (the agents'
-/// `insight_create`, T37).
+/// [`create`] on the model `model` (a project path the project lists), or on none when `None` (the agents'
+/// `insight_create`, T37). An insight on no model reads queries only (spec 124 R17): a new insight needs no model.
 pub fn create_on<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, name: &str, page_name: &str, model: Option<&str>) -> Result<String, InsightError> {
     let name = name.trim();
     if name.is_empty() {
@@ -392,20 +467,20 @@ pub fn create_on<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, name
     }
     let view = cobolt_compiler::project_manifest_view(root.manifest()).map_err(failed)?;
     let model = match model {
-        Some(m) => view.models.iter().find(|r| r.as_str() == m).cloned().ok_or_else(|| failed(format!("The project lists no model {m}.")))?,
-        None => view.models.first().cloned().ok_or_else(|| {
-            failed("An insight reads a semantic model, and this project has none yet. Add a data source, then a model, first.")
-        })?,
+        Some(m) => Some(view.models.iter().find(|r| r.as_str() == m).cloned().ok_or_else(|| failed(format!("The project lists no model {m}.")))?),
+        None => None,
     };
     let id = free_id(root, &id_for(name));
     let dir = folder(root, &id)?;
-    let doc = json!({
+    let mut doc = json!({
         "format": FORMAT,
         "id": id,
         "name": name,
-        "model": model,
         "pages": [{"id": "page-1", "name": page_name, "visuals": []}],
     });
+    if let Some(model) = model {
+        doc["model"] = json!(model);
+    }
     let path = dir.join(DRAFT);
     let text = canonical(root, &path, &id, &doc)?;
     std::fs::create_dir_all(&dir).map_err(|e| failed(format!("{}: {e}", rel(root, &dir))))?;

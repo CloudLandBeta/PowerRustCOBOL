@@ -5,8 +5,8 @@
 // See the LICENSE file in the project root for full license information.
 
 //! What the Studio works on (spec 117 T34): the insight as `api/insight` answers it, and the catalog of
-//! `api/catalog` (the model and the project's data sources), read into `cobolt-insight`'s own types so the
-//! Studio checks a query exactly as Publish and INSIGHT-SERVICE do.
+//! `api/catalog` (the model, the project's data sources and its queries, spec 124 T2), read into `cobolt-insight`'s
+//! own types so the Studio checks a query exactly as Publish and INSIGHT-SERVICE do.
 
 use cobolt_insight::fields::Catalog;
 use cobolt_insight::model::datasource::DataSource;
@@ -25,6 +25,8 @@ pub struct Doc {
     pub read_only: Option<String>,
     pub sources: Vec<DataSource>,
     pub model: Option<SemanticModel>,
+    /// The project's queries (prep flows) that check, as the IDE checked them: their curated fields (spec 124 T2).
+    pub queries: Vec<cobolt_insight::flow::Curated>,
     /// Files of the catalog that could not be read.
     pub problems: Vec<String>,
     pub max_rows: u64,
@@ -35,6 +37,12 @@ pub struct Doc {
 #[derive(Deserialize)]
 struct SourceEntry {
     source: DataSource,
+}
+
+#[derive(Deserialize)]
+struct QueryEntry {
+    flow: cobolt_insight::flow::Flow,
+    fields: Vec<cobolt_insight::flow::CuratedField>,
 }
 
 impl Doc {
@@ -49,6 +57,8 @@ impl Doc {
             None | Some(Value::Null) => None,
             Some(m) => Some(serde_json::from_value(m.clone()).map_err(|e| format!("the model: {e}"))?),
         };
+        let queries: Vec<QueryEntry> = serde_json::from_value(catalog.get("queries").cloned().unwrap_or(Value::Array(Vec::new()))).map_err(|e| format!("the queries: {e}"))?;
+        let queries = queries.into_iter().map(|q| cobolt_insight::flow::Curated::described(q.flow, q.fields)).collect();
         let problems = catalog.get("problems").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
         let max_rows = catalog.get("maxRows").and_then(Value::as_u64).unwrap_or(DEFAULT_MAX_ROWS);
         let query_problems = opened
@@ -56,7 +66,7 @@ impl Doc {
             .and_then(Value::as_object)
             .map(|o| o.iter().filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_string()))).collect())
             .unwrap_or_default();
-        Ok(Doc { insight, read_only, sources: sources.into_iter().map(|e| e.source).collect(), model, problems, max_rows, query_problems })
+        Ok(Doc { insight, read_only, sources: sources.into_iter().map(|e| e.source).collect(), model, queries, problems, max_rows, query_problems })
     }
 
     /// Query `q`'s fields, or why it has none: what the IDE said of a query it could not answer as a dataset, else
@@ -69,7 +79,9 @@ impl Doc {
     }
 
     pub fn catalog(&self) -> Result<Catalog<'_>, String> {
-        Catalog::new(&self.sources, self.model.as_ref()).map_err(|e| e.message)
+        Catalog::new(&self.sources, self.model.as_ref())
+            .and_then(|c| c.with_curated(&self.queries, cobolt_insight::formula::EvalContext { today: 0 }))
+            .map_err(|e| e.message)
     }
 
     /// The visuals that read query `id`, in page order.

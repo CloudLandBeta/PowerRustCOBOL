@@ -564,7 +564,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
 /// The routes that change the draft.
 /// The routes that change the draft, and the canvas's data call (T35): each is a POST of the
 /// Studio's own page, as JSON.
-const WRITES: &[&str] = &["/api/patch", "/api/undo", "/api/redo", "/api/call", "/api/flow/create", "/api/flow/patch", "/api/flow/undo", "/api/flow/redo"];
+const WRITES: &[&str] = &["/api/patch", "/api/undo", "/api/redo", "/api/use", "/api/call", "/api/flow/create", "/api/flow/patch", "/api/flow/undo", "/api/flow/redo"];
 
 /// Why an API request did not do what it asked.
 enum ApiError {
@@ -626,6 +626,11 @@ fn write_route(shared: &Shared, path: &str, body: &[u8]) -> Result<Value, ApiErr
         let changed = match path {
             "/api/patch" => draft::apply_patch(host, root, &id, &actor, Target::Draft, &studio_patch(&v["patch"])?, &mut history),
             "/api/undo" => draft::undo(host, root, &id, &actor, &mut history),
+            // `{"id", "query": <flow>, "used": true|false}` (spec 124 T3): the flow's name only; the IDE writes the query.
+            "/api/use" => {
+                let flow = v["query"].as_str().filter(|n| cobolt_insight::model::is_logical_name(n)).ok_or_else(|| ApiError::Bad("\"query\": a query's name".into()))?;
+                draft::use_query(host, root, &id, &actor, flow, v["used"].as_bool().unwrap_or(true), &mut history)
+            }
             _ => draft::redo(host, root, &id, &actor, &mut history),
         };
         Ok(for_studio(changed?.to_json()))
@@ -640,7 +645,11 @@ fn flow_route(shared: &Shared, path: &str, body: &[u8]) -> Result<Value, ApiErro
     with_root(shared, |host, root| {
         let mut history = shared.history.lock().unwrap();
         let answer = match path {
-            "/api/flow/create" => crate::insight_flow::create(host, root, &name, v["label"].as_str().unwrap_or_default()),
+            // With `"source"`, a query of that data source and its Output (spec 124 R8); else a blank flow.
+            "/api/flow/create" => match v["source"].as_str().filter(|s| !s.is_empty()) {
+                Some(source) => crate::insight_flow::create_from_source(host, root, &name, v["label"].as_str().unwrap_or_default(), source),
+                None => crate::insight_flow::create(host, root, &name, v["label"].as_str().unwrap_or_default()),
+            },
             "/api/flow/patch" => crate::insight_flow::apply_patch(host, root, &name, &v["patch"], &mut history),
             "/api/flow/undo" => crate::insight_flow::undo(host, root, &name, &mut history),
             _ => crate::insight_flow::redo(host, root, &name, &mut history),

@@ -21655,10 +21655,16 @@ names, so renaming or removing a field breaks the queries that use it; check the
   refused, as for any unsaved file.
 - A model file that does not read opens as text, with the reason in Output, so you can mend it.
 
-**New Insight…** asks for a name and writes `insights/<id>/insight.cins` with one empty page on
-the project's first model. The id comes from the name (`Sales performance 2026` becomes
-`sales-performance-2026`). A project with no model is asked to add a data source and a model
-first.
+**New Insight…** asks for a name and writes `insights/<id>/insight.cins` with one empty page. The
+id comes from the name (`Sales performance 2026` becomes `sales-performance-2026`). A new insight
+needs no model: it reads **queries**, the prep flows of *Data Prep* below, whose Output gives each
+field its role, its aggregation, its label and its policies.
+
+- An insight on no model reads queries only. A query of the insight that reads a data source's
+  table directly is refused by **Validate** and by the Backend, with the reason: read the table
+  through a query, where its policies are.
+- An insight made on a model keeps reading it, as before. Its versions freeze the model as
+  `model.csem`; a version of an insight on no model has none.
 
 ### 27.3 Visual Insight Studio
 
@@ -21682,9 +21688,28 @@ with four tabs, the **inspector** with four tabs beside it, and the **stage** wi
 takes the rest of the width. What you pick on the left is worked on right next to it, and the page
 gets the widest part of the window.
 
+**An insight in three steps.** The title bar shows the steps in order. Each step says in a line
+what is done there, and what the next one still needs. The Studio opens on the first step that has
+nothing yet: *Data* in a project with no data source, *Queries* for an insight that uses no query,
+else *Visuals*.
+
+1. **Data**: the project's data sources. Select one to see its columns, with their type, whether
+   they are a key and their sensitivity, and its first rows, which the IDE reads. Data sources and
+   SQL connections are added in the IDE, under **Data Sources**, where the passwords are kept.
+2. **Queries**: the prep flows (*Data Prep* below). A ✓ marks the queries this insight uses;
+   **Use in this insight** and **Stop using** set the open one. A query still read by a visual
+   cannot stop being used: the Studio names the visuals. To make a query, type its name, choose a
+   data source beside it and press **New query**: the IDE writes a query that reads the source
+   with every visible column in its Output, a number that is not a key as a measure added up and
+   every other column as a dimension, and the insight uses it at once. *Start blank* makes an
+   empty flow.
+3. **Visuals**: the page, as below. A new visual reads the query open in the Datasets tab, or the
+   one the selected visual reads. On an insight with no model, the Datasets tab lists the queries
+   it uses, and **+ New query** goes back to step 2.
+
 | Part | What you do there |
 |---|---|
-| **Title bar** | The insight's name and its state (*Created*, *Edited*, *Published*…, with *live v3* when a version is live). **Design** edits the page; **Preview** hides the rails and the selection and shows the page as its users see and use it: a click on a value selects it (Shift adds), a drag across a line or area chart brushes a period, and the chips above the page show what is selected, each with its × to clear it, as on a published page and in a form's Viewer. **Desktop**, **Tablet** and **Phone** show each form factor's own layout, in a device frame. **Undo** and **Redo** keep the last 100 changes of each insight while the project is open. |
+| **Title bar** | The insight's name and its state (*Created*, *Edited*, *Published*…, with *live v3* when a version is live). **1 Data**, **2 Queries** and **3 Visuals** are the steps of making the insight (below); **3 Visuals** edits the page. **Preview** hides the rails and the selection and shows the page as its users see and use it: a click on a value selects it (Shift adds), a drag across a line or area chart brushes a period, and the chips above the page show what is selected, each with its × to clear it, as on a published page and in a form's Viewer. **Desktop**, **Tablet** and **Phone** show each form factor's own layout, in a device frame. **Undo** and **Redo** keep the last 100 changes of each insight while the project is open. |
 | **Visuals tab** (left) | Add one of the eight visuals: **KPI card**, **gauge**, **column**, **bar**, **line**, **area**, **donut** and **table**. Click a tile or drag it onto the page. A new visual reads the first source's default dataset (every field of its table), its slots are filled from that dataset's fields, and it is titled from its fields in the IDE's language (*Revenue by Month*). It goes to the first free place of its size. |
 | **Datasets tab** (left) | The insight's datasets, each a card with the logical tables it reads (*ledger, customers*) and how many visuals read it. A click opens the dataset in the Dataset tab, showing the inspector if it was hidden. The dataset the Dataset tab shows is open in the list too, with its fields, each marked as a dimension, a measure (with how it adds up, such as *sum*) or a key. A dataset that no longer checks says why, in red. **+ New dataset from a table…** starts one with every field of the table you choose, and opens it. The data sources themselves are in the IDE, under **Data Sources**. |
 | **Toolbar** (title bar) | Icons, each named when you point at it, so the page keeps the window's height. **ⓘ** says the insight's state in words (not published yet, a draft with changes while production serves *v2*, or published; a 🔒 when it is read-only); click it to read the sentence under it, and click anywhere else or press Esc to close it. **✦** is *Ask* (below). Every icon looks pressed while you click it, and stays lit while what it opens is open. |

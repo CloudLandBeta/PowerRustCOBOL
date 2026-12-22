@@ -546,3 +546,61 @@ fn insight_the_ip_to_country_table_is_installed_checked_and_looked_up() {
     assert!(reference::install_ip_country(&mut host, &root, &base, "2026-12-21").unwrap_err().to_string().contains("404"));
     clean(&dir);
 }
+
+/// Spec 124 T1 (R18, R19, AC4): an insight on no model. Its queries that read a raw table are refused by validation,
+/// saying to read it through a query; once it reads queries only, it publishes, and its version freezes no model.
+#[test]
+fn an_insight_without_a_model_publishes_and_its_version_freezes_none() {
+    let (dir, root, mut host) = project("nomodel");
+    std::fs::create_dir_all(dir.join("insights/flows")).unwrap();
+    std::fs::write(
+        dir.join("insights/flows/ledger_q.cflow"),
+        r#"{ "format": 1, "name": "ledger_q", "label": "Ledger", "nodes": [
+  { "id": "ledger", "kind": "source", "source": "LEDGER", "columns": ["month", "channel", "revenue"] },
+  { "id": "out", "kind": "output", "inputs": ["ledger"], "fields": [
+    { "column": "month", "label": "Month", "role": "dimension" },
+    { "column": "channel", "label": "Channel", "role": "dimension" },
+    { "column": "revenue", "label": "Revenue", "role": "measure", "agg": "sum" } ] } ] }
+"#,
+    )
+    .unwrap();
+    let manifest = std::fs::read_to_string(root.manifest()).unwrap();
+    std::fs::write(root.manifest(), manifest.replace("models = [", "flows = [\"insights/flows/ledger_q.cflow\"]\nmodels = [")).unwrap();
+
+    // No model: every query still reads a raw table, and validation says so.
+    let mut doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(draft_path(&dir)).unwrap()).unwrap();
+    doc.as_object_mut().unwrap().remove("model");
+    std::fs::write(draft_path(&dir), serde_json::to_string_pretty(&doc).unwrap()).unwrap();
+    let checked = insight::validate(&host, &root, ID).unwrap();
+    assert!(checked.errors.iter().any(|e| e.contains("reads the table ledger directly") && e.contains("through one")), "{:?}", checked.errors);
+
+    // One page whose two visuals read q-ledger, now a query of ledger_q.
+    doc["queries"] = serde_json::json!([{ "id": "q-ledger", "name": "Ledger", "source": "ledger_q", "lang": "sql", "text": "SELECT *\nFROM ledger_q" }]);
+    let overview = doc["pages"].as_array().unwrap().iter().find(|p| p["id"] == "overview").unwrap().clone();
+    let mut page = overview.clone();
+    page["visuals"] = serde_json::json!(overview["visuals"].as_array().unwrap().iter().filter(|v| v["query"] == "q-ledger").cloned().collect::<Vec<_>>());
+    assert_eq!(page["visuals"].as_array().unwrap().len(), 2);
+    doc["pages"] = serde_json::json!([page]);
+    std::fs::write(draft_path(&dir), serde_json::to_string_pretty(&doc).unwrap()).unwrap();
+    let checked = insight::validate(&host, &root, ID).unwrap();
+    assert!(checked.errors.is_empty(), "{:?}", checked.errors);
+
+    // T2: the Studio's catalog carries the query, with the fields its Output gives.
+    let catalog = cobolt_project_tools::insight_draft::catalog(&root, ID).unwrap();
+    assert!(catalog["model"].is_null(), "{}", catalog["model"]);
+    let queries = catalog["queries"].as_array().unwrap();
+    assert_eq!(queries.len(), 1, "{queries:?}");
+    assert_eq!(queries[0]["flow"]["name"], "ledger_q");
+    let names: Vec<&str> = queries[0]["fields"].as_array().unwrap().iter().map(|f| f["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["month", "channel", "revenue"]);
+
+    let one = insight::publish(&mut host, &root, ID, &ana("2026-12-21T22:00:00Z"), &PublishOptions::default()).unwrap();
+    assert_eq!(one.version, Some(1));
+    let v1 = dir.join("insights").join(ID).join("versions/v0001");
+    version::verify(&v1).unwrap();
+    let mut files = Vec::new();
+    files_under(&v1, &v1, &mut files);
+    assert!(!files.iter().any(|f| f == "model.csem"), "no model is frozen: {files:?}");
+    assert!(files.iter().any(|f| f == "flows/ledger_q.cflow"), "{files:?}");
+    clean(&dir);
+}

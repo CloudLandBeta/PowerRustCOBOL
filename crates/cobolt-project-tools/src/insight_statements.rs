@@ -37,8 +37,8 @@ pub fn developer(model: Option<&SemanticModel>) -> Identity {
 
 /// The statements of every visual of `insight` (or of visual `only`), over `sources` and `model`, capped at
 /// `max_rows` as the Backend caps them.
-pub fn statements(insight: &Insight, sources: &[DataSource], model: Option<&SemanticModel>, max_rows: u64, only: Option<&str>) -> Result<Vec<Value>, String> {
-    let catalog = Catalog::new(sources, model).map_err(|e| e.message)?;
+pub fn statements(insight: &Insight, sources: &[DataSource], model: Option<&SemanticModel>, queries: &[cobolt_insight::flow::Curated], max_rows: u64, only: Option<&str>) -> Result<Vec<Value>, String> {
+    let catalog = Catalog::new(sources, model).and_then(|c| c.with_curated(queries, cobolt_insight::formula::EvalContext::now())).map_err(|e| e.message)?;
     let identity = developer(model);
     let mut out = Vec::new();
     for page in &insight.pages {

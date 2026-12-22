@@ -35,10 +35,11 @@ use crate::insight_source::{self as src, Choice, Found, Origin, Pick, Preview};
 use crate::root::ProjectRoot;
 
 /// The tools, in the order the spec lists them.
-pub const NAMES: [&str; 17] = [
+pub const NAMES: [&str; 18] = [
     "insight_create",
     "insight_describe",
     "insight_apply_patch",
+    "insight_use_query",
     "insight_validate",
     "insight_render",
     "insight_versions",
@@ -57,7 +58,7 @@ pub const NAMES: [&str; 17] = [
 
 /// The tools that write: they take the server's write lock.
 pub fn writes(name: &str) -> bool {
-    matches!(name, "insight_create" | "insight_apply_patch" | "insight_publish" | "insight_restore" | "insight_promote" | "datasource_add" | "reference_add" | "reference_install" | "model_to_flow" | "model_apply_patch")
+    matches!(name, "insight_create" | "insight_apply_patch" | "insight_use_query" | "insight_publish" | "insight_restore" | "insight_promote" | "datasource_add" | "reference_add" | "reference_install" | "model_to_flow" | "model_apply_patch")
 }
 
 pub fn is_insight_tool(name: &str) -> bool {
@@ -89,12 +90,13 @@ pub fn tools() -> Vec<Tool> {
     vec![
         tool(
             "insight_create",
-            "Create a Visual Insights insight: insights/<id>/insight.cins, state Created, one empty page, on a semantic \
-             model. Its id is made from the name. A Desktop project gains its Backend with its first insight. Then shape \
+            "Create a Visual Insights insight: insights/<id>/insight.cins, state Created, one empty page. It reads \
+             queries (prep flows, insights/flows/*.cflow): each query of the insight reads one flow, and every visual reads \
+             one of its queries. Its id is made from the name. A Desktop project gains its Backend with its first insight. Then shape \
              it with insight_apply_patch. Changes the project.",
             json!({
                 "name": s("What the insight is called, as people see it."),
-                "model": s("Optional: the semantic model it reads, by name (sales) or path (insights/models/sales.csem); the project's first model when absent."),
+                "model": s("Optional, for an insight on a semantic model (made before queries): the model it reads, by name (sales) or path (insights/models/sales.csem). Leave it out: a new insight reads queries, and needs no model."),
                 "page": s("Optional: the first page's name; \"Overview\" when absent."),
             }),
             &["name"],
@@ -127,6 +129,19 @@ pub fn tools() -> Vec<Tool> {
                 "patch": { "type": "array", "description": "JSON Patch operations: add, remove, replace, move, copy, test.", "items": { "type": "object" } },
             }),
             &["name", "patch"],
+        ),
+        tool(
+            "insight_use_query",
+            "Use one of the project's queries (a prep flow, insights/flows/<name>.cflow) in an insight, or stop using it \
+             (spec 124). Used: the insight gains a query that reads the flow, which its visuals can then read (its id is \
+             q-<flow>). Not used: the insight's queries of that flow are taken out, refused while a visual reads one. \
+             Changes the project.",
+            json!({
+                "name": s(INSIGHT),
+                "query": s("The project's query (prep flow) by its name, as model_to_flow or the Studio named it (sales_monthly)."),
+                "used": { "type": "boolean", "description": "true to use it (the default), false to stop using it." },
+            }),
+            &["name", "query"],
         ),
         tool(
             "insight_validate",
@@ -432,6 +447,17 @@ pub fn run<H: ProjectHost>(host: &mut H, root: &ProjectRoot, name: &str, args: &
             v["written"] = json!(changed.written);
             Ok(v)
         }
+        "insight_use_query" => {
+            let id = insight_id(root, &need_str(args, "name", name)?)?;
+            let flow = need_str(args, "query", name)?;
+            let used = args.get("used").and_then(Value::as_bool).unwrap_or(true);
+            let mut history = History::default();
+            let changed = draft::use_query(host, root, &id, &actor, &flow, used, &mut history).map_err(unchanged)?;
+            let mut v = changed.opened.to_json();
+            v["changed"] = json!(changed.changed);
+            v["written"] = json!(changed.written);
+            Ok(v)
+        }
         "insight_validate" => {
             let id = insight_id(root, &need_str(args, "name", name)?)?;
             let mut v = insight::validate(host, root, &id).map_err(err)?.to_json();
@@ -540,13 +566,14 @@ fn describe(root: &ProjectRoot, args: &Value) -> Result<Value, String> {
     v["versions"] = versions(root, &id)?["versions"].take();
     let catalog = draft::catalog(root, &id).map_err(err)?;
     let model = &catalog["model"];
-    v["model"] = json!({
+    // An insight on no model reads queries only (spec 124): `model` is null, and its queries name the flows.
+    v["model"] = if v["insight"]["model"].is_null() { Value::Null } else { json!({
         "file": v["insight"]["model"],
         "dimensions": model["dimensions"].as_array().map(|a| a.iter().map(|d| json!({ "name": d["name"], "label": d["label"], "table": d["table"] })).collect::<Vec<_>>()),
         "measures": model["measures"].as_array().map(|a| a.iter().map(|m| json!({ "name": m["name"], "label": m["label"], "table": m["table"], "agg": m["agg"], "format": m["format"] })).collect::<Vec<_>>()),
         "row_policies": model["row_policies"],
         "column_policies": model["column_policies"],
-    });
+    }) };
     v["sources"] = json!(catalog["sources"].as_array().map(|a| a.iter().map(|s| json!({ "name": s["source"]["name"], "table": s["source"]["table"]["name"], "kind": s["source"]["kind"] })).collect::<Vec<_>>()));
     if catalog["problems"].as_array().is_some_and(|p| !p.is_empty()) {
         v["problems"] = catalog["problems"].clone();
@@ -562,7 +589,18 @@ fn describe(root: &ProjectRoot, args: &Value) -> Result<Value, String> {
             .map_err(|e| e.to_string())?
             .unwrap_or_default();
         let max_rows = catalog["maxRows"].as_u64().unwrap_or(0);
-        v["statements"] = json!(crate::insight_statements::statements(&insight, &sources, model.as_ref(), max_rows, only)?);
+        // The project's queries, as the catalog checked them (spec 124 T2).
+        let queries: Vec<cobolt_insight::flow::Curated> = catalog["queries"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .map(|q| Ok(cobolt_insight::flow::Curated::described(serde_json::from_value(q["flow"].clone())?, serde_json::from_value(q["fields"].clone())?)))
+                    .collect::<Result<_, serde_json::Error>>()
+            })
+            .transpose()
+            .map_err(|e| e.to_string())?
+            .unwrap_or_default();
+        v["statements"] = json!(crate::insight_statements::statements(&insight, &sources, model.as_ref(), &queries, max_rows, only)?);
     }
     Ok(v)
 }

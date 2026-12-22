@@ -131,30 +131,61 @@ pub fn stage(arg: &Value) -> String {
     let name = opened["name"].as_str().unwrap_or_default();
     let selected = arg["selected"].as_str().unwrap_or_default();
     let edge = arg["edge"].as_str().unwrap_or_default();
+    // With an insight open (spec 124 T5): the queries it uses, the data sources a new query may read, and the step's
+    // line.
+    let used: Option<Vec<&str>> = arg["used"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect());
+    let st = crate::steps::StepTexts::of(arg["lang"].as_str().unwrap_or("en"));
     let mut out = String::from(if opened.is_null() { "<div class=\"fmain none\">" } else { "<div class=\"fmain\">" });
+    if let Some(hint) = arg["hint"].as_str().filter(|h| !h.is_empty()) {
+        out.push_str(&format!("<p class=\"shint fhint\">{}</p>", esc(hint)));
+    }
 
     // The left: the flows, and the palette.
-    out.push_str(&format!("<aside class=\"fleft glass\" aria-label=\"{0}\"><h3>{0}</h3><ul class=\"flows\">", esc(t.flows)));
+    out.push_str(&format!("<aside class=\"fleft glass\" aria-label=\"{0}\"><h3>{0}</h3><ul class=\"flows\">", esc(if used.is_some() { st.queries } else { t.flows })));
     let list = arg["flows"]["flows"].as_array().map(Vec::as_slice).unwrap_or(&[]);
     for f in list {
         let n = f["name"].as_str().unwrap_or_default();
         let problems = f["problems"].as_u64().unwrap_or(0);
         out.push_str(&format!(
-            "<li><button type=\"button\" class=\"flowpick{}\" data-flow=\"{}\" title=\"{}\"><span>{}</span>{}</button></li>",
+            "<li><button type=\"button\" class=\"flowpick{}\" data-flow=\"{}\" title=\"{}\"><span>{}</span>{}{}</button></li>",
             if n == name { " on" } else { "" },
             esc(n),
             esc(n),
             esc(f["label"].as_str().filter(|l| !l.is_empty()).unwrap_or(n)),
+            if used.as_ref().is_some_and(|u| u.contains(&n)) { format!("<span class=\"fused\" title=\"{0}\" aria-label=\"{0}\">✓</span>", esc(st.used)) } else { String::new() },
             if problems > 0 { format!("<span class=\"fbad\">{problems}</span>") } else { String::new() }
         ));
     }
     out.push_str("</ul>");
+    // A new query: blank, or of a data source (R8), which the IDE writes with every column in its Output.
+    let mut from = String::new();
+    if let Some(sources) = arg["sources"].as_array().filter(|a| !a.is_empty()) {
+        from.push_str(&format!("<select class=\"fsourcenew\" name=\"source\" aria-label=\"{0}\"><option value=\"\">{1}</option>", esc(st.from_source), esc(st.blank)));
+        for s in sources {
+            let n = s["name"].as_str().unwrap_or_default();
+            from.push_str(&format!("<option value=\"{}\">{} ({})</option>", esc(n), esc(n), esc(s["table"].as_str().unwrap_or_default())));
+        }
+        from.push_str("</select>");
+    }
     out.push_str(&format!(
-        "<form class=\"fnewform\" data-flowact=\"new\"><input class=\"fname\" name=\"name\" required maxlength=\"64\" pattern=\"[A-Za-z][A-Za-z0-9_]*\" autocomplete=\"off\" spellcheck=\"false\" placeholder=\"{0}\" title=\"{1}\" aria-label=\"{1}\"><button type=\"submit\" class=\"btn fnew\">+ {2}</button></form>",
+        "<form class=\"fnewform\" data-flowact=\"new\"><input class=\"fname\" name=\"name\" required maxlength=\"64\" pattern=\"[A-Za-z][A-Za-z0-9_]*\" autocomplete=\"off\" spellcheck=\"false\" placeholder=\"{0}\" title=\"{1}\" aria-label=\"{1}\">{3}<button type=\"submit\" class=\"btn fnew\">+ {2}</button></form>",
         esc(t.name_placeholder),
         esc(t.new_flow_name),
-        esc(t.new_flow)
+        esc(if used.is_some() { st.new_query } else { t.new_flow }),
+        from
     ));
+    // The open query, used by the insight or not (R9).
+    if let (Some(u), false) = (&used, opened.is_null()) {
+        let on = u.contains(&name);
+        out.push_str(&format!(
+            "<button type=\"button\" class=\"btn fuse{}\" data-flowact=\"use\" data-used=\"{on}\" aria-pressed=\"{on}\">{}</button>",
+            if on { " on" } else { "" },
+            esc(if on { st.stop_using } else { st.use_it })
+        ));
+        if on {
+            out.push_str(&format!("<p class=\"fnote\">✓ {}</p>", esc(st.used)));
+        }
+    }
     if !opened.is_null() {
         out.push_str(&format!("<h3>{}</h3><select class=\"fsource\" data-flowsource aria-label=\"{1}\"><option value=\"\">{1}</option>", esc(t.add_step), esc(t.pick_source)));
         for s in opened["sources"].as_array().map(Vec::as_slice).unwrap_or(&[]) {
@@ -177,7 +208,7 @@ pub fn stage(arg: &Value) -> String {
     // The middle: the graph.
     out.push_str("<section class=\"fstage\">");
     if opened.is_null() {
-        out.push_str(&format!("<p class=\"fempty\">{}</p></section>", esc(t.no_flows)));
+        out.push_str(&format!("<p class=\"fempty\">{}</p></section>", esc(if used.is_some() { st.no_queries } else { t.no_flows })));
         out.push_str("</div>");
         return out;
     }

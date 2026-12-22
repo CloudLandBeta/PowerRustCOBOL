@@ -148,6 +148,29 @@ pub fn rows_listed(root: &ProjectRoot, datasources: &[String], flows: &[String],
     (rows, problems)
 }
 
+/// The project's queries (its flows) as the Studio's catalog reads them (spec 124 T2): each flow that checks with its
+/// curated fields, `{"flow", "fields"}`, and why each other cannot be read yet. The Studio resolves a visual's fields
+/// from these, as Publish does, without running a flow in the browser.
+pub fn catalog_entries(root: &ProjectRoot, datasources: &[String], flows: &[String], references: &[String]) -> (Vec<Value>, Vec<String>) {
+    let (ds, providers, mut problems) = sources_of(root, datasources, references);
+    let refs = providers.refs();
+    let mut out = Vec::new();
+    for r in flows {
+        match root.resolve(r).map_err(failed).and_then(|p| read(root, &p)) {
+            Ok((_, f)) => {
+                let a = f.analyze(&FlowContext { sources: &ds, providers: &refs });
+                if a.is_ok() {
+                    out.push(json!({"flow": f, "fields": a.fields}));
+                } else {
+                    problems.extend(a.problems.iter().map(|p| format!("{r}: {p}")));
+                }
+            }
+            Err(e) => problems.push(e.to_string()),
+        }
+    }
+    (out, problems)
+}
+
 /// The project's flows.
 pub fn list(root: &ProjectRoot) -> Result<Value, InsightError> {
     let (rows, mut problems) = rows(root)?;
@@ -199,6 +222,44 @@ pub fn create<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, name: &
     free_name(root, name)?;
     let label = if label.trim().is_empty() { name.replace('_', " ") } else { label.trim().to_string() };
     let doc = json!({"format": FLOW_FORMAT, "name": name, "label": label, "nodes": []});
+    let flow = Flow::from_json(&doc.to_string()).map_err(failed)?;
+    write_new(host, root, &flow)?;
+    open(root, name)
+}
+
+/// *New query* from a data source (spec 124 R8): the flow `name` reads `source` whole and outputs every visible
+/// column. A number that is not one of the table's keys is a *measure* added up by sum; every other column is a
+/// *dimension*, labelled from its name (`order_date` → *Order date*).
+pub fn create_from_source<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, name: &str, label: &str, source: &str) -> Result<Value, InsightError> {
+    free_name(root, name)?;
+    let (ds, _, _) = sources(root)?;
+    let d = ds.iter().find(|d| d.name.eq_ignore_ascii_case(source)).ok_or_else(|| failed(format!("The project has no data source {source}.")))?;
+    // Unlabelled, the query is called by the name the operator gave it (`revenue_by_month` → *revenue by month*).
+    let label = if label.trim().is_empty() { name.replace('_', " ") } else { label.trim().to_string() };
+    let fields: Vec<Value> = d
+        .table
+        .columns
+        .iter()
+        .filter(|c| !c.hidden)
+        .map(|c| {
+            let words: Vec<&str> = c.name.split('_').filter(|w| !w.is_empty()).collect();
+            let shown = words.join(" ");
+            let mut chars = shown.chars();
+            let shown: String = chars.next().map(|f| f.to_uppercase().chain(chars).collect()).unwrap_or_default();
+            let key = d.table.keys.iter().any(|k| k.eq_ignore_ascii_case(&c.name));
+            let number = matches!(c.kind, cobolt_insight::model::ColumnType::Integer | cobolt_insight::model::ColumnType::Decimal);
+            if number && !key {
+                json!({"column": c.name, "label": shown, "role": "measure", "agg": "sum"})
+            } else {
+                json!({"column": c.name, "label": shown, "role": "dimension"})
+            }
+        })
+        .collect();
+    let id = d.table.name.to_ascii_lowercase();
+    let doc = json!({"format": FLOW_FORMAT, "name": name, "label": label, "nodes": [
+        {"id": id, "kind": "source", "source": d.name},
+        {"id": "out", "kind": "output", "inputs": [id], "fields": fields},
+    ]});
     let flow = Flow::from_json(&doc.to_string()).map_err(failed)?;
     write_new(host, root, &flow)?;
     open(root, name)

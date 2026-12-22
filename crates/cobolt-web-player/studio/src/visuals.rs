@@ -232,8 +232,10 @@ pub fn paste(doc: &Doc, page_id: Option<&str>, clip: &Value, t: &Texts) -> Resul
     Ok(Dropped { patch, visual: visual.id, title: visual.title, needs: None })
 }
 
-/// Adds a visual of `kind` to page `page_id` (the first page when it is not found).
-pub fn drop(doc: &Doc, page_id: Option<&str>, kind: VisualKind, t: &Texts) -> Result<Dropped, String> {
+/// Adds a visual of `kind` to page `page_id` (the first page when it is not found), reading `query`, the query chosen
+/// in the Studio (spec 124 R14). With none chosen, an insight on no model reads its first query, and one on a model
+/// the default query of its first data source, as before.
+pub fn drop(doc: &Doc, page_id: Option<&str>, kind: VisualKind, query: Option<&str>, t: &Texts) -> Result<Dropped, String> {
     if let Some(why) = &doc.read_only {
         return Err(why.clone());
     }
@@ -241,10 +243,19 @@ pub fn drop(doc: &Doc, page_id: Option<&str>, kind: VisualKind, t: &Texts) -> Re
     let pi = page_id.and_then(|id| insight.pages.iter().position(|p| p.id == id)).unwrap_or(0);
     let page = insight.pages.get(pi).cloned().ok_or("the insight has no page")?;
     let catalog = doc.catalog()?;
-    // Phase 1 lists every source as connected: a source's own test is the wizard's (T29).
-    let source = first_available(&catalog, |_| true).ok_or(t.no_sources)?;
     let before = insight.queries.len();
-    let qid = default_query(&mut insight, source);
+    let on_model = insight.model.is_some();
+    let chosen = query.and_then(|id| insight.queries.iter().find(|q| q.id == id)).or_else(|| insight.queries.first().filter(|_| !on_model)).map(|q| q.id.clone());
+    let qid = match chosen {
+        Some(id) => id,
+        // An insight on no model reads queries only (spec 124 R19): it starts none of a data source.
+        None if !on_model => return Err(t.choose_query.to_string()),
+        None => {
+            // Phase 1 lists every source as connected: a source's own test is the wizard's (T29).
+            let source = first_available(&catalog, |_| true).ok_or(t.no_sources)?;
+            default_query(&mut insight, source)
+        }
+    };
     let query = insight.queries.iter().find(|q| q.id == qid).cloned().ok_or("the default query was not added")?;
     let fields = query_fields(&query, &catalog).map_err(|e| e.message)?;
 

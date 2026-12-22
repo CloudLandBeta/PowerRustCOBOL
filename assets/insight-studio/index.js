@@ -8,7 +8,8 @@
 // each visual's call and draws the answer, exactly as a published insight does. Its calls go through the
 // Studio's server (api/call) to the IDE's development backend.
 import init, { shell, lang, queries_pane, dataset_tab, dataset_change, dataset_patch, new_dataset, visuals_pane, drop_visual, copy_visual, remove_visual, paste_visual, canvas_doc, format_pane, format_change,
-  flow_stage, flow_preview, flow_add, flow_connect, flow_move, flow_remove, flow_unlink, flow_set, flow_formula } from './studio.js';
+  flow_stage, flow_preview, flow_add, flow_connect, flow_move, flow_remove, flow_unlink, flow_set, flow_formula,
+  sources_stage, opening_step, step_hint } from './studio.js';
 
 const ready = init();
 // The rails (T47): declared before `state`, whose panes are read from the page's storage.
@@ -28,6 +29,8 @@ const state = {
   panes: loadPanes(),
   // The Data mode (spec 118 T15): the project's flows, the flow open, its selected step or connection, a gesture.
   data: false, flows: null, flow: null, fsel: '', fedge: '', fgesture: null, fpreview: 0, freveal: '',
+  // The Data step (spec 124 T5): on or not, and the data source whose columns show (by its table).
+  sources: false, stable: '',
   // The preview's page and sort (T17), for the step it was set on.
   fview: { node: '', offset: 0, sort: null, desc: false },
 };
@@ -297,7 +300,8 @@ function paintFormFactor(columns) {
 async function addVisual(kind) {
   let dropped;
   try {
-    dropped = JSON.parse(drop_visual(request({ page: state.page, kind })));
+    // The query chosen (spec 124 R14): the selected visual's, else the one open in Queries.
+    dropped = JSON.parse(drop_visual(request({ page: state.page, kind, query: shownQuery() || '' })));
   } catch (e) {
     status(String(e), true);
     return;
@@ -496,6 +500,7 @@ async function loadSample(table) {
     state.samples[table] = { error: e.message };
   }
   paintDrawer();
+  paintSources();
 }
 
 // Another dataset shown: no draft, its first table previewed.
@@ -574,6 +579,32 @@ function shownQuery() {
   return state.query;
 }
 
+// The steps (spec 124 T5): `sources` (1 Data), `data` (2 Queries, the prep flows), `design` (3 Visuals), `preview`.
+function enterStep(mode) {
+  state.sources = mode === 'sources';
+  state.data = mode === 'data';
+  state.preview = mode === 'preview';
+  if (state.preview || state.data || state.sources) select('');
+  paintTabs();
+  if (state.data) openData();
+  else if (state.sources) { markFlow(''); paintSources(); }
+  else { markFlow(''); paint(); drawCanvas(); } // the canvas is wider without the rails
+}
+
+// The Data step: the data sources, the columns of the one selected, and its first rows as the IDE reads them.
+function paintSources() {
+  const host = app().querySelector('.shost');
+  if (!host || !state.sources || !state.opened) return;
+  const sample = state.stable ? state.samples[state.stable] : null;
+  host.innerHTML = sources_stage(request({ table: state.stable, sample: sample || null }));
+}
+
+// The step's line and what the next step needs, for the Queries step's stage.
+function stepHint(step) {
+  if (!state.opened) return '';
+  try { const h = JSON.parse(step_hint(request({ step }))); return h.needs ? `${h.hint} ${h.needs}` : h.hint; } catch (e) { return ''; }
+}
+
 // The two rails' tabs: which is on, which pane shows.
 function paintTabs() {
   for (const [kind, on] of [['ltab', state.left], ['itab', state.inspector]]) {
@@ -586,11 +617,13 @@ function paintTabs() {
   for (const p of app().querySelectorAll('.left .pane')) p.hidden = p.dataset.pane !== state.left;
   for (const p of app().querySelectorAll('.inspector .pane')) p.hidden = p.dataset.pane !== state.inspector;
   app().classList.toggle('is-preview', state.preview);
-  app().classList.toggle('is-data', state.data);
+  app().classList.toggle('is-data', state.data || state.sources);
   const fhost = app().querySelector('.fhost');
   if (fhost) fhost.hidden = !state.data;
+  const shost = app().querySelector('.shost');
+  if (shost) shost.hidden = !state.sources;
   paintPanes();
-  const mode = state.data ? 'data' : state.preview ? 'preview' : 'design';
+  const mode = state.sources ? 'sources' : state.data ? 'data' : state.preview ? 'preview' : 'design';
   for (const b of app().querySelectorAll('[data-mode]')) {
     const me = b.dataset.mode === mode;
     b.classList.toggle('on', me);
@@ -641,7 +674,9 @@ async function draw() {
     state.redo = state.opened.redo || 0;
     paint();
     drawCanvas();
+    // The first step that has nothing yet (spec 124 R2), unless the address names a flow.
     if (s.flow) openData(s.flow);
+    else enterStep(opening_step(request()));
   } catch (e) {
     status(e.message, true);
   }
@@ -678,12 +713,7 @@ document.addEventListener('click', (ev) => {
     state.inspector = t.dataset.itab; fresh();
     paint();
   } else if (t.dataset.mode) {
-    state.preview = t.dataset.mode === 'preview';
-    state.data = t.dataset.mode === 'data';
-    if (state.preview || state.data) select('');
-    paintTabs();
-    if (state.data) openData();
-    else { markFlow(''); paint(); drawCanvas(); } // the canvas is wider without the rails
+    enterStep(t.dataset.mode);
   } else if (t.dataset.toggle) {
     const p = state.panes[t.dataset.toggle];
     p.shown = !p.shown;
@@ -964,7 +994,10 @@ function paintData() {
   const keepTop = host.querySelector('.fstage')?.scrollTop || 0;
   const scrolled = host.querySelector('.finspect')?.scrollTop || 0;
   const focused = editorKey(document.activeElement);
-  host.innerHTML = flow_stage(JSON.stringify({ lang: state.lang, flows: state.flows || { flows: [] }, flow: state.flow, selected: state.fsel, edge: state.fedge }));
+  // With an insight open (spec 124 T5): the queries it uses, the data sources a new query may read, the step's line.
+  const used = state.opened ? (state.opened.insight.queries || []).map((q) => q.source) : null;
+  const sources = state.catalog ? (state.catalog.sources || []).map((e) => ({ name: e.source.name, table: e.source.table.name })) : null;
+  host.innerHTML = flow_stage(JSON.stringify({ lang: state.lang, flows: state.flows || { flows: [] }, flow: state.flow, selected: state.fsel, edge: state.fedge, used, sources, hint: stepHint('data') }));
   const stage = host.querySelector('.fstage');
   if (stage) { stage.scrollLeft = keep; stage.scrollTop = keepTop; }
   const inspect = host.querySelector('.finspect');
@@ -1083,10 +1116,12 @@ async function flowStep(which) {
   try { await flowChanged(await call('api/flow/' + which, { name: state.flow.name })); } catch (e) { status(e.message, true); }
 }
 
-async function newFlow(name) {
+async function newFlow(name, source) {
   if (!name) return;
   try {
-    state.flow = await call('api/flow/create', { name, label: '' });
+    state.flow = await call('api/flow/create', { name, label: '', source: source || '' });
+    // A query made from a data source in an insight is used by it at once (spec 124 R8).
+    if (source && state.opened) await useQuery(state.flow.name, true);
     state.fsel = ''; state.fedge = '';
     markFlow(state.flow.name);
     state.flows = await call('api/flows');
@@ -1094,6 +1129,21 @@ async function newFlow(name) {
   } catch (e) {
     status(e.message, true);
   }
+}
+
+// Use the query `name` in this insight, or stop using it (spec 124 R9): the IDE writes the insight's query.
+async function useQuery(name, used) {
+  try {
+    const answer = await call('api/use', { id: state.id, query: name, used });
+    state.opened = answer;
+    state.undo = answer.undo || 0;
+    state.redo = answer.redo || 0;
+    state.catalog = await call('api/catalog?id=' + encodeURIComponent(state.id));
+    status('', false);
+  } catch (e) {
+    status(e.message, true);
+  }
+  paintData();
 }
 
 async function addStep(kind, source) {
@@ -1119,6 +1169,16 @@ function svgPoint(svg, ev) {
   return { x: p.x, y: p.y };
 }
 
+// The Data step: a data source chosen shows its columns, and its first rows once the IDE has read them.
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest && ev.target.closest('.shost button[data-source-table]');
+  if (!b || !state.sources) return;
+  ev.stopImmediatePropagation();
+  state.stable = b.dataset.sourceTable;
+  paintSources();
+  if (!(state.stable in state.samples)) loadSample(state.stable);
+}, true);
+
 document.addEventListener('click', (ev) => {
   if (!state.data || !fhost()?.contains(ev.target)) return;
   if (ev.target.closest('button[data-fset], button[data-insert]')) return; // a step's settings: handled below
@@ -1132,6 +1192,7 @@ document.addEventListener('click', (ev) => {
   }
   if (t?.dataset.flow) return openFlow(t.dataset.flow);
   if (t?.dataset.flowact === 'remove') return removeSelected();
+  if (t?.dataset.flowact === 'use' && state.flow) return useQuery(state.flow.name, t.dataset.used !== 'true');
   if (t?.dataset.step) return addStep(t.dataset.step);
 }, true);
 
@@ -1139,7 +1200,7 @@ document.addEventListener('submit', (ev) => {
   const f = ev.target.closest && ev.target.closest('form[data-flowact="new"]');
   if (!f) return;
   ev.preventDefault();
-  newFlow(f.elements.name.value.trim());
+  newFlow(f.elements.name.value.trim(), f.elements.source ? f.elements.source.value : '');
 });
 
 document.addEventListener('change', (ev) => {

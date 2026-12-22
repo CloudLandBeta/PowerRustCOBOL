@@ -167,7 +167,7 @@ pub fn readers(root: &ProjectRoot, rel: &str) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     for r in &view.insights {
         let insight = root.resolve(r).ok().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| cobolt_insight::model::Insight::from_json(&t).ok());
-        if let Some(i) = insight.filter(|i| i.model == rel) {
+        if let Some(i) = insight.filter(|i| i.model.as_deref() == Some(rel)) {
             out.push(i.id);
         }
     }

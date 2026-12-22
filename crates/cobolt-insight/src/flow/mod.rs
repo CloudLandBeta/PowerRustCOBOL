@@ -437,6 +437,17 @@ impl Curated {
         Ok(Curated { flow, analysis, table, providers: providers.clone() })
     }
 
+    /// A flow checked elsewhere, from its curated fields alone (spec 124 T2): what the Studio's catalog reads, sent by the
+    /// IDE, which checked it against the sources and the reference tables. It resolves fields and carries the Output's
+    /// policies; it is never run.
+    pub fn described(flow: Flow, fields: Vec<CuratedField>) -> Curated {
+        let output = flow.nodes.iter().find(|n| matches!(n, Node::Output { .. })).map(|n| n.id().to_string());
+        let columns = fields.iter().map(|f| Column { name: f.name.clone(), from: None, kind: f.ty, length: None, index: None, hidden: false, sensitivity: Some(f.sensitivity) }).collect();
+        let table = LogicalTable { name: flow.name.clone(), from: None, keys: Vec::new(), columns };
+        let analysis = Analysis { output, fields, ..Analysis::default() };
+        Curated { flow, analysis, table, providers: crate::enrich::Providers::product() }
+    }
+
     /// Every flow of a project or a version checked against its sources and providers: the ones that check, in the
     /// order given, and the others with their problems.
     pub fn all(flows: Vec<Flow>, sources: &[crate::model::DataSource], providers: &crate::enrich::Providers) -> (Vec<Curated>, Vec<(String, Vec<Problem>)>) {

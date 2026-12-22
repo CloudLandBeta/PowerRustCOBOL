@@ -200,6 +200,9 @@ fn visual_pane(doc: &Doc, v: &Visual, t: &Texts) -> String {
     // Data: the source, the query, the slots.
     out.push_str(&format!("<h3>{}</h3>", esc(t.data)));
     let query = doc.insight.queries.iter().find(|q| q.id == v.query);
+    // An insight on no model reads its queries only (spec 124 R15): no data source to choose.
+    let on_model = doc.insight.model.is_some();
+    if on_model {
     out.push_str(&format!("<div class=\"row\"><label>{0} <select data-change=\"source\" aria-label=\"{0}\"{off}>", esc(t.f_source)));
     for s in &doc.sources {
         let current = query.is_some_and(|q| q.source.eq_ignore_ascii_case(&s.table.name));
@@ -212,6 +215,7 @@ fn visual_pane(doc: &Doc, v: &Visual, t: &Texts) -> String {
         ));
     }
     out.push_str("</select></label></div>");
+    }
     out.push_str(&format!("<div class=\"row\"><label>{0} <select data-change=\"query\" aria-label=\"{0}\"{off}>", esc(t.query)));
     for q in &doc.insight.queries {
         out.push_str(&format!(

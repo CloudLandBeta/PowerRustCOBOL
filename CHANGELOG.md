@@ -1,6 +1,21 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.234 — 2026-12-21
+
+**New: an insight in three steps (spec 124, T1–T5).** Visual Insight Studio's title bar now shows the steps of making an insight in order: **1 Data**, **2 Queries**, **3 Visuals**, then **Preview**. An insight no longer needs a semantic model. A *query* is a prep flow, the graph of what was the Studio's Data mode.
+- **The steps.** *1 Data* lists the project's data sources. Select one to see its columns (type, key, sensitivity) and its first rows, read by the IDE. *2 Queries* is the flow editor: a ✓ marks the queries the insight uses, and **Use in this insight** or **Stop using** sets the open one. *3 Visuals* is the page. Each step says in a line what is done there, and what the next step still needs. The Studio opens on the first step with nothing yet: *Data* in a project with no data source, *Queries* for an insight that uses no query, else *Visuals*.
+- **New query from a data source.** In *2 Queries*, choose a data source beside the new query's name, and press **New query**. The IDE writes a query that reads the source with every visible column in its Output: a number that is not a key is a measure added up, every other column is a dimension. The insight uses it at once. *Start blank* still makes an empty flow. On an insight with no model, *3 Visuals* sends you to step 2 to make queries, instead of offering datasets over a raw table.
+- **New Insight…** works in a project with no model, and writes no model. The new insight reads *queries*: the prep flows of the Studio's Data mode, whose Output already gives each field its role, aggregation, label and policies.
+- **Raw tables go through a query.** For an insight on no model, a query that reads a data source's table directly is refused by Validate and by the Backend, with the reason. Every visual of such an insight therefore reads through a query's policies.
+- **Versions.** A version of an insight on no model freezes no `model.csem`, and loads without one. Insights made on a model, and their versions, keep working unchanged.
+- **The Studio reads queries.** The IDE now sends the Studio each of the project's queries with the fields its Output gives, so a visual that reads a query draws on the canvas, with its labels and roles. Before, only Publish and the Backend could resolve one.
+- **Use a query in an insight.** The IDE adds to the insight a query that reads the flow, or takes it out, refusing while a visual still reads it, with undo. The Studio sends the query's name only; the IDE writes the statement.
+- **A new visual reads the chosen query:** the one the selected visual reads, or the one open in the Datasets rail. Before, it always read the first data source. For an insight on no model, the Format pane no longer offers data sources, only the insight's queries, and a visual added before the insight uses any query says how to make one.
+- **Agents.** `insight_create` writes no model unless one is named. `insight_describe` answers `model: null` for an insight on none, and its statements resolve queries. The new tool `insight_use_query` uses a query in an insight, or stops using it (84 tools).
+
+**Fixed:** a grouped answer put a missing value (NULL) and an empty text in the same group, shown as missing. They are now two groups, as in SQL. This also corrects 2.1.233's materialized extracts, which keep the two apart.
+
 ## 2.1.233 — 2026-12-21
 
 **New: materialized flows (spec 118, T19).** A prep flow can now be computed on a schedule instead of on every query. Select its Output step in Visual Insight Studio's Data mode and choose **Materialized** under **Refresh**, then give the minutes between refreshes (5 to 10080; 60 is proposed). Leave the minutes empty to refresh it on command only.

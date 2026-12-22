@@ -29,6 +29,8 @@ pub struct Texts {
     pub archived: &'static str,
     pub removed: &'static str,
     pub no_sources: &'static str,
+    /// An insight on no model, with no query to read (spec 124 T4).
+    pub choose_query: &'static str,
     pub dimension: &'static str,
     pub measure: &'static str,
     pub queries: &'static str,
@@ -200,7 +202,7 @@ impl Texts {
         }
     }
 
-    pub fn all(&self) -> [&'static str; 139] {
+    pub fn all(&self) -> [&'static str; 140] {
         [
             self.title,
             self.data,
@@ -219,6 +221,7 @@ impl Texts {
             self.archived,
             self.removed,
             self.no_sources,
+            self.choose_query,
             self.dimension,
             self.measure,
             self.queries,
@@ -366,6 +369,7 @@ static EN: Texts = Texts {
     archived: "Archived",
     removed: "Removed",
     no_sources: "No data source yet. Add one in the IDE: the + of Data Sources.",
+    choose_query: "This insight reads queries, and uses none yet. Make one in the Data mode, use it in this insight, then add visuals.",
     dimension: "Dimension",
     measure: "Measure",
     queries: "Datasets",
@@ -515,6 +519,7 @@ static ES: Texts = Texts {
     archived: "Archivado",
     removed: "Quitado",
     no_sources: "Aún no hay fuentes de datos. Agregue una en el IDE: el + de Fuentes de datos.",
+    choose_query: "Este insight lee consultas y aún no usa ninguna. Cree una en el modo Datos, úsela en este insight y luego agregue visuales.",
     dimension: "Dimensión",
     measure: "Medida",
     queries: "Conjuntos de datos",
@@ -664,6 +669,7 @@ static PT: Texts = Texts {
     archived: "Arquivado",
     removed: "Removido",
     no_sources: "Ainda não há fonte de dados. Adicione uma no IDE: o + de Fontes de dados.",
+    choose_query: "Este insight lê consultas e ainda não usa nenhuma. Crie uma no modo Dados, use-a neste insight e depois adicione visuais.",
     dimension: "Dimensão",
     measure: "Medida",
     queries: "Conjuntos de dados",
@@ -813,6 +819,7 @@ static JA: Texts = Texts {
     archived: "アーカイブ済み",
     removed: "削除済み",
     no_sources: "データソースはまだありません。IDE の「データソース」の + から追加してください。",
+    choose_query: "このインサイトはクエリを読みますが、まだ使っているクエリがありません。データモードで作成し、このインサイトで使ってから、ビジュアルを追加してください。",
     dimension: "ディメンション",
     measure: "メジャー",
     queries: "データセット",
@@ -962,6 +969,7 @@ static ZH: Texts = Texts {
     archived: "已归档",
     removed: "已移除",
     no_sources: "还没有数据源。请在 IDE 中通过“数据源”的 + 添加。",
+    choose_query: "此洞察读取查询，但尚未使用任何查询。请在数据模式中创建一个，在此洞察中使用它，然后添加可视化。",
     dimension: "维度",
     measure: "度量",
     queries: "数据集",
@@ -1111,6 +1119,7 @@ static FR: Texts = Texts {
     archived: "Archivé",
     removed: "Retiré",
     no_sources: "Aucune source de données pour l'instant. Ajoutez-en une dans l'IDE : le + de Sources de données.",
+    choose_query: "Cet insight lit des requêtes et n'en utilise encore aucune. Créez-en une dans le mode Données, utilisez-la dans cet insight, puis ajoutez des visuels.",
     dimension: "Dimension",
     measure: "Mesure",
     queries: "Jeux de données",

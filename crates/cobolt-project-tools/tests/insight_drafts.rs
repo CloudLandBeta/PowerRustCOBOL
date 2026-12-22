@@ -171,7 +171,7 @@ fn a_patch_changes_the_draft_only_and_can_be_undone() {
     clean(&dir);
 }
 
-/// New Insight (blank): a Created insight on the first model with one empty page, listed in the project.
+/// New Insight (blank): a Created insight on no model (spec 124 R17) with one empty page, listed in the project.
 #[test]
 fn new_insight_makes_a_blank_listed_draft() {
     let (dir, root, mut host) = project("new");
@@ -180,7 +180,7 @@ fn new_insight_makes_a_blank_listed_draft() {
     let opened = draft::open(&root, &id, Target::Draft).unwrap();
     assert_eq!(opened.state, State::Created);
     assert_eq!(opened.insight["name"], "Sales performance 2026");
-    assert_eq!(opened.insight["model"], "insights/models/sales.csem");
+    assert!(opened.insight.get("model").is_none(), "a new insight reads queries, on no model: {}", opened.insight);
     assert_eq!(opened.insight["pages"], json!([{"id": "page-1", "name": "Page 1", "visuals": []}]));
     assert!(opened.errors.is_empty(), "a blank insight is valid: {:?}", opened.errors);
     assert!(insight::read_state(&root, &id).unwrap().is_none(), "no record until someone acts on it");
@@ -188,12 +188,11 @@ fn new_insight_makes_a_blank_listed_draft() {
     assert!(manifest.contains("insights/sales-performance-2026-2/insight.cins"), "{manifest}");
     assert!(draft::create(&mut host, &root, "   ", "Page 1").is_err());
 
-    // A project with no model cannot have an insight yet, and says what to do.
+    // A project with no model makes an insight all the same: it needs none.
     let text = manifest.replace("models = [\"insights/models/sales.csem\"]", "models = []");
     std::fs::write(root.manifest(), text).unwrap();
-    let e = draft::create(&mut host, &root, "Another", "Page 1").unwrap_err();
-    assert!(e.to_string().contains("semantic model"), "{e}");
-    assert!(!dir.join("insights/another").exists());
+    let another = draft::create(&mut host, &root, "Another", "Page 1").unwrap();
+    assert!(draft::open(&root, &another, Target::Draft).unwrap().errors.is_empty());
 
     // New Model (divergence 23) makes one from the project's data sources; then the insight can be made.
     let rel = cobolt_project_tools::insight_model::create(&mut host, &root, "Sales").unwrap();
@@ -215,7 +214,8 @@ fn new_insight_makes_a_blank_listed_draft() {
         let fields = cobolt_insight::fields::resolve(&q, &catalog).unwrap_or_else(|e| panic!("{}: {}", ds.name, e.message));
         assert!(!fields.is_empty(), "{}", ds.name);
     }
-    let id = draft::create(&mut host, &root, "Another", "Page 1").unwrap();
+    // The agents' insight_create may still name a model, for an insight made the older way.
+    let id = draft::create_on(&mut host, &root, "Modelled", "Page 1", Some("insights/models/sales-2.csem")).unwrap();
     assert_eq!(draft::open(&root, &id, Target::Draft).unwrap().insight["model"], "insights/models/sales-2.csem");
 
     // With no data source there is nothing to name, and it says so.
@@ -226,5 +226,63 @@ fn new_insight_makes_a_blank_listed_draft() {
     let e = cobolt_project_tools::insight_model::create(&mut host, &root, "Other").unwrap_err();
     assert!(e.to_string().contains("Add a data source first"), "{e}");
     assert!(!dir.join("insights/models/other.csem").exists());
+    clean(&dir);
+}
+
+/// Spec 124 T3 (R9, D3): an insight uses one of the project's queries, and stops using it. The IDE writes the query
+/// (`SELECT *` of the flow); a query a visual reads cannot be taken out; undo takes a change back.
+#[test]
+fn an_insight_uses_a_query_and_stops_using_it() {
+    let (dir, root, mut host) = project("use");
+    std::fs::create_dir_all(dir.join("insights/flows")).unwrap();
+    std::fs::write(
+        dir.join("insights/flows/ledger_q.cflow"),
+        r#"{ "format": 1, "name": "ledger_q", "label": "Ledger by month", "nodes": [
+  { "id": "ledger", "kind": "source", "source": "LEDGER", "columns": ["month", "revenue"] },
+  { "id": "out", "kind": "output", "inputs": ["ledger"], "fields": [
+    { "column": "month", "label": "Month", "role": "dimension" },
+    { "column": "revenue", "label": "Revenue", "role": "measure", "agg": "sum" } ] } ] }
+"#,
+    )
+    .unwrap();
+    let manifest = std::fs::read_to_string(root.manifest()).unwrap();
+    std::fs::write(root.manifest(), manifest.replace("models = [", "flows = [\"insights/flows/ledger_q.cflow\"]\nmodels = [")).unwrap();
+    let id = draft::create(&mut host, &root, "On queries", "Page 1").unwrap();
+    let who = Actor { who: "ana", when: "2026-12-21T23:00:00Z" };
+    let mut history = History::default();
+
+    let used = draft::use_query(&mut host, &root, &id, &who, "ledger_q", true, &mut history).unwrap();
+    assert!(used.changed);
+    assert_eq!(used.opened.insight["queries"], json!([{ "id": "q-ledger-q", "lang": "sql", "name": "Ledger by month", "source": "ledger_q", "text": "SELECT *\nFROM ledger_q" }]));
+    assert!(used.opened.errors.is_empty(), "{:?}", used.opened.errors);
+    let again = draft::use_query(&mut host, &root, &id, &who, "ledger_q", true, &mut history).unwrap();
+    assert!(!again.changed, "used once");
+    assert!(draft::use_query(&mut host, &root, &id, &who, "no_such", true, &mut history).unwrap_err().to_string().contains("no query no_such"));
+
+    // A visual reads it: it stays.
+    let visual = json!({ "id": "v-col", "type": "column", "query": "q-ledger-q", "title": "Revenue by Month", "dim": "month", "measure": "revenue",
+        "layout": { "desktop": { "x": 0, "y": 0, "w": 6, "h": 4 } } });
+    draft::apply_patch(&mut host, &root, &id, &who, Target::Draft, &json!([{ "op": "add", "path": "/pages/0/visuals/-", "value": visual }]), &mut history).unwrap();
+    let e = draft::use_query(&mut host, &root, &id, &who, "ledger_q", false, &mut history).unwrap_err().to_string();
+    assert!(e.contains("Ledger by month is read by Revenue by Month"), "{e}");
+
+    // Without the visual it goes, and undo brings it back.
+    draft::apply_patch(&mut host, &root, &id, &who, Target::Draft, &json!([{ "op": "remove", "path": "/pages/0/visuals/0" }]), &mut history).unwrap();
+    let gone = draft::use_query(&mut host, &root, &id, &who, "ledger_q", false, &mut history).unwrap();
+    assert_eq!(gone.opened.insight["queries"], json!([]));
+    let back = draft::undo(&mut host, &root, &id, &who, &mut history).unwrap();
+    assert_eq!(back.opened.insight["queries"][0]["source"], "ledger_q");
+
+    // T5's New query of a data source (R8): every visible column; a number that is not a key a measure by sum.
+    let made = cobolt_project_tools::insight_flow::create_from_source(&mut host, &root, "ledger_all", "", "LEDGER").unwrap();
+    assert!(made["analysis"]["problems"].as_array().is_none_or(|p| p.is_empty()), "{}", made["analysis"]);
+    let fields = made["flow"]["nodes"][1]["fields"].as_array().unwrap().clone();
+    let role = |c: &str| fields.iter().find(|f| f["column"] == c).map(|f| (f["role"].as_str().unwrap().to_string(), f["agg"].as_str().map(str::to_string)));
+    assert_eq!(role("revenue"), Some(("measure".into(), Some("sum".into()))));
+    assert_eq!(role("orders"), Some(("measure".into(), Some("sum".into()))));
+    assert_eq!(role("month"), Some(("dimension".into(), None)), "a key stays a dimension");
+    assert!(std::fs::read_to_string(root.manifest()).unwrap().contains("insights/flows/ledger_all.cflow"));
+    let e = cobolt_project_tools::insight_flow::create_from_source(&mut host, &root, "x_q", "", "NOPE").unwrap_err().to_string();
+    assert!(e.contains("no data source NOPE"), "{e}");
     clean(&dir);
 }

@@ -34,7 +34,16 @@ pub fn pane(doc: &Doc, shown: Option<&str>, t: &Texts) -> String {
             None
         }
     };
-    if doc.sources.is_empty() {
+    if doc.insight.model.is_none() {
+        // An insight on no model reads queries (spec 124 R5): they are made and used in step 2, not here.
+        let st = crate::steps::StepTexts::of(t.code);
+        if doc.insight.queries.is_empty() {
+            out.push_str(&format!("<p class=\"empty\">{}</p>", esc(st.needs_query)));
+        }
+        if doc.read_only.is_none() {
+            out.push_str(&format!("<button type=\"button\" class=\"btn ds-step\" data-mode=\"data\">+ {}</button>", esc(st.new_query)));
+        }
+    } else if doc.sources.is_empty() {
         out.push_str(&format!("<p class=\"empty\">{}</p>", esc(t.no_sources)));
     } else if doc.read_only.is_none() {
         out.push_str(&format!("<select class=\"ds-new\" data-role=\"new-dataset\" aria-label=\"{0}\"><option value=\"\">+ {0}</option>", esc(t.new_dataset)));

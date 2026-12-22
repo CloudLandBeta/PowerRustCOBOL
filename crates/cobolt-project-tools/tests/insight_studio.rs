@@ -154,7 +154,13 @@ fn serve_the_built_studio_for_a_look() {
         dir: proj.clone(),
         name: "PowerInsights".into(),
         lang: std::env::var("PRC_STUDIO_LOOK_LANG").unwrap_or_else(|_| "en".into()),
-        insights: vec!["insights/sales-performance-2026/insight.cins".into()],
+        // The project's own list, so a copy with more insights shows them all.
+        insights: std::fs::read_dir(&proj)
+            .ok()
+            .and_then(|mut d| d.find_map(|e| e.ok().filter(|e| e.file_name().to_string_lossy().ends_with(".project.toml"))))
+            .and_then(|e| cobolt_compiler::project_manifest_view(&e.path()).ok())
+            .map(|v| v.insights)
+            .unwrap_or_else(|| vec!["insights/sales-performance-2026/insight.cins".into()]),
     };
     let server = start(&dir, project, StudioTexts { not_launched: "Start Visual Insight Studio from the PowerRustCOBOL IDE.".into(), no_data: "The project's Backend is not running.".into() }, headless(&proj)).unwrap();
     // `PRC_STUDIO_LOOK_RCRUN`: the canvas's data from the project's development Backend, relayed by `rcrun backend run

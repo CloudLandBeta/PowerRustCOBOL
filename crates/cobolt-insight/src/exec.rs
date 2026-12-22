@@ -730,10 +730,11 @@ impl Plan {
         // The items, grouped when the statement aggregates.
         let aggregated = !s.group_by.is_empty() || s.items.iter().any(|i| matches!(i, SentItem::Aggregate { .. }));
         let mut rows: Vec<Vec<Option<String>>> = if aggregated {
-            let mut groups: BTreeMap<Vec<String>, Vec<&Joined>> = BTreeMap::new();
-            let mut order: Vec<Vec<String>> = Vec::new();
+            // A group's key keeps NULL apart from an empty text, as SQL's GROUP BY does.
+            let mut groups: BTreeMap<Vec<Option<String>>, Vec<&Joined>> = BTreeMap::new();
+            let mut order: Vec<Vec<Option<String>>> = Vec::new();
             for row in &joined {
-                let key: Vec<String> = s.group_by.iter().map(|g| self.value(row, g, &ts).map(|v| key_of(v, self.numeric(g, &ts))).unwrap_or_default()).collect();
+                let key: Vec<Option<String>> = s.group_by.iter().map(|g| self.value(row, g, &ts).map(|v| key_of(v, self.numeric(g, &ts)))).collect();
                 let entry = groups.entry(key.clone()).or_default();
                 if entry.is_empty() {
                     order.push(key);
@@ -951,12 +952,12 @@ mod tests {
         let ledger = rows(&[&["C1"], &[r"\N"]]);
         let customers = rows(&[&["SMB", "C1"], &["Gov", r"\N"]]);
         assert_eq!(p.combine(&[ledger, customers]).unwrap().to_json(), r#"{"columns":["cust_id","segment"],"rows":[[null,null],["C1","SMB"]]}"#);
-        // A NULL is left out of SUM and COUNT of a column, groups as its own key (first, as NULLs sort), and a tab in a
-        // value stays in its value.
-        let ledger = rows(&[&["Web", "10.5"], &["Web", r"\N"], &[r"\N", "99"], &[r"Re\ttail", "1"]]);
+        // A NULL is left out of SUM and COUNT of a column, groups as its own key (first, as NULLs sort) apart from an
+        // empty text, and a tab in a value stays in its value.
+        let ledger = rows(&[&["Web", "10.5"], &["Web", r"\N"], &[r"\N", "99"], &["", "5"], &[r"Re\ttail", "1"]]);
         let sent = parse_sent("SELECT l.channel, SUM(l.revenue) AS revenue, COUNT(l.revenue) AS n FROM ledger AS l GROUP BY l.channel ORDER BY l.channel", Dialect::Sql).unwrap();
         let p = plan(&sent, &catalog).unwrap();
-        assert_eq!(p.combine(std::slice::from_ref(&ledger)).unwrap().to_json(), "{\"columns\":[\"channel\",\"revenue\",\"n\"],\"rows\":[[null,99,1],[\"Re\\ttail\",1,1],[\"Web\",10.5,1]]}");
+        assert_eq!(p.combine(std::slice::from_ref(&ledger)).unwrap().to_json(), "{\"columns\":[\"channel\",\"revenue\",\"n\"],\"rows\":[[null,99,1],[\"\",5,1],[\"Re\\ttail\",1,1],[\"Web\",10.5,1]]}");
         // A NULL matches no filter.
         let sent = parse_sent("SELECT l.channel, SUM(l.revenue) AS revenue FROM ledger AS l WHERE l.channel IN ('Web', 'Retail') GROUP BY l.channel", Dialect::Sql).unwrap();
         let p = plan(&sent, &catalog).unwrap();

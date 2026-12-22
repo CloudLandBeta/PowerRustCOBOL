@@ -46,8 +46,9 @@ impl std::fmt::Display for Problem {
     }
 }
 
-/// A field of the curated dataset, as the catalog will list it (T5).
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A field of the curated dataset, as the catalog will list it (T5). The IDE sends it to the Studio as JSON (spec 124
+/// T2), so the browser resolves a query's fields without running the flow.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CuratedField {
     pub name: String,
     /// The Output input's column it reads.

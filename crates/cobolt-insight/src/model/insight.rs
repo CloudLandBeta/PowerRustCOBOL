@@ -39,8 +39,11 @@ pub struct Insight {
     pub id: String,
     /// The name people see.
     pub name: String,
-    /// The semantic model it reads, as a project path (`insights/models/sales.csem`).
-    pub model: String,
+    /// The semantic model it reads, as a project path (`insights/models/sales.csem`), for an insight made before
+    /// queries (spec 124 R17). An insight without one reads queries only: its visuals read prep flows, whose Output
+    /// carries the roles and the policies a model gave.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     /// How often an open view re-reads its queries, as `15m` or `1h`; unset for never.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refresh: Option<String>,

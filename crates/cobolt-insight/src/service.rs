@@ -633,11 +633,11 @@ pub fn tables_in(dir: &std::path::Path) -> Vec<(String, Result<std::sync::Arc<cr
         .collect()
 }
 
-/// What a version (or the draft) serves: its definition, its model, its sources, its flows and the enrichment
-/// providers they read.
+/// What a version (or the draft) serves: its definition, its model (an insight made before queries), its sources, its
+/// flows and the enrichment providers they read.
 struct Served {
     insight: crate::model::Insight,
-    model: SemanticModel,
+    model: Option<SemanticModel>,
     sources: Vec<crate::model::DataSource>,
     flows: Vec<crate::flow::Flow>,
     providers: crate::enrich::Providers,
@@ -668,13 +668,18 @@ fn load(root: &std::path::Path, id: &str, version: &str) -> Result<Served, Refus
     let parse_model = |p: &std::path::Path| SemanticModel::from_toml(&read(p)?).map_err(|e| Refused { message: format!("{}: {e}", p.display()) });
     if version.eq_ignore_ascii_case("draft") {
         let insight = parse_insight(&folder.join("insight.cins"))?;
-        // The model is a project path under `insights/models/`, and nothing else.
-        let rel = std::path::Path::new(&insight.model);
-        let inside = rel.starts_with("insights/models") && rel.components().all(|c| matches!(c, std::path::Component::Normal(_)));
-        if !inside {
-            return refused(format!("The draft names the model “{}”, which is not under insights/models/.", insight.model));
-        }
-        let model = parse_model(&root.join(rel))?;
+        // The model, when the insight has one, is a project path under `insights/models/`, and nothing else.
+        let model = match insight.model.as_deref() {
+            None => None,
+            Some(named) => {
+                let rel = std::path::Path::new(named);
+                let inside = rel.starts_with("insights/models") && rel.components().all(|c| matches!(c, std::path::Component::Normal(_)));
+                if !inside {
+                    return refused(format!("The draft names the model “{named}”, which is not under insights/models/."));
+                }
+                Some(parse_model(&root.join(rel))?)
+            }
+        };
         let sources = sources_in(&insights.join("datasources"))?;
         let flows = flows_in(&insights.join("flows"))?;
         let (providers, table_problems) = providers_in(&insights.join("reference"), false)?;
@@ -682,7 +687,11 @@ fn load(root: &std::path::Path, id: &str, version: &str) -> Result<Served, Refus
     }
     let dir = verified_version(root, id, version_number(version)?)?;
     let insight = parse_insight(&dir.join("insight.cins"))?;
-    let model = parse_model(&dir.join("model.csem"))?;
+    // A version freezes the model its insight names, and only then (spec 124 R18).
+    let model = match insight.model {
+        Some(_) => Some(parse_model(&dir.join("model.csem"))?),
+        None => None,
+    };
     let sources = sources_in(&dir.join("datasources"))?;
     let flows = flows_in(&dir.join("flows"))?;
     let (providers, table_problems) = providers_in(&dir.join("reference"), true)?;
@@ -1125,10 +1134,20 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
             crate::extract::ready(root, c).map_err(|message| (refusal::EXTRACT, Refused { message }))?;
         }
     }
-    let catalog = Catalog::new(&served.sources, Some(&served.model))
+    let catalog = Catalog::new(&served.sources, served.model.as_ref())
         .and_then(|c| c.with_curated(&curated, crate::formula::EvalContext::now()))
         .map_err(|e| (refusal::DAMAGED, Refused { message: e.message }))?;
     let (sent, reach_notes) = statement_for(&served.insight, page, visual, &frozen, &catalog, &q.filters)?;
+    // An insight without a model reads queries only (spec 124 R19): a raw table would be read around the policies a
+    // query's Output carries, and no model gives it any.
+    if served.model.is_none() {
+        if let Some(t) = std::iter::once(&sent.from).chain(sent.joins.iter().map(|j| &j.table)).find(|t| catalog.curated_of(&t.table).is_none()) {
+            return Err((
+                refusal::STATEMENT,
+                Refused { message: format!("The query {} reads the table {} directly. Read it through a query (a prep flow), where its policies are.", query.name, t.table) },
+            ));
+        }
+    }
 
     let values = |text: String| -> Vec<String> { text.split(',').map(str::trim).filter(|v| !v.is_empty()).map(String::from).collect() };
     let mut identity = Identity::default();

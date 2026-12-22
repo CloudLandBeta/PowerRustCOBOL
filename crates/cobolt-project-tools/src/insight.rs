@@ -230,7 +230,8 @@ pub(crate) fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()>
 /// The draft, its model and the project's data sources, read and parsed.
 struct Draft {
     insight: Insight,
-    model: SemanticModel,
+    /// The model the insight names, for one made before queries (spec 124 R17).
+    model: Option<SemanticModel>,
     sources: Vec<DataSource>,
     /// The project's prep flows that check (spec 118), and those that do not, with their problems.
     curated: Vec<cobolt_insight::flow::Curated>,
@@ -259,15 +260,22 @@ fn read_draft(root: &ProjectRoot, id: &str) -> Result<Draft, Vec<String>> {
     }
     let mut files = vec![(DRAFT.to_string(), draft_bytes)];
     let mut read_paths = vec![draft_path];
-    // The model: a project path under `insights/models/`, where the Backend reads a draft's.
-    let model_path = match root.resolve(&insight.model) {
-        Ok(p) if Path::new(&insight.model).starts_with("insights/models") => p,
-        _ => return Err(vec![format!("The insight names the model “{}”, which is not under insights/models/.", insight.model)]),
+    // The model, when the insight names one: a project path under `insights/models/`, where the Backend reads a
+    // draft's. An insight without one freezes none (spec 124 R18).
+    let model = match insight.model.as_deref() {
+        None => None,
+        Some(named) => {
+            let model_path = match root.resolve(named) {
+                Ok(p) if Path::new(named).starts_with("insights/models") => p,
+                _ => return Err(vec![format!("The insight names the model “{named}”, which is not under insights/models/.")]),
+            };
+            let model_bytes = read(&model_path).map_err(|e| vec![e])?;
+            let model = SemanticModel::from_toml(&String::from_utf8_lossy(&model_bytes)).map_err(|e| vec![format!("{}: {e}", rel(root, &model_path))])?;
+            files.push(("model.csem".to_string(), model_bytes));
+            read_paths.push(model_path);
+            Some(model)
+        }
     };
-    let model_bytes = read(&model_path).map_err(|e| vec![e])?;
-    let model = SemanticModel::from_toml(&String::from_utf8_lossy(&model_bytes)).map_err(|e| vec![format!("{}: {e}", rel(root, &model_path))])?;
-    files.push(("model.csem".to_string(), model_bytes));
-    read_paths.push(model_path);
     let mut sources = Vec::new();
     for r in &view.datasources {
         let p = match root.resolve(r) {
@@ -380,8 +388,22 @@ pub(crate) fn draft_issues(root: &ProjectRoot, id: &str) -> Validation {
 impl Draft {
     /// The catalog the draft is read against: the sources, the model and the flows that check.
     fn catalog(&self) -> Result<Catalog<'_>, cobolt_insight::fields::FieldError> {
-        Catalog::new(&self.sources, Some(&self.model))?.with_curated(&self.curated, cobolt_insight::formula::EvalContext::now())
+        Catalog::new(&self.sources, self.model.as_ref())?.with_curated(&self.curated, cobolt_insight::formula::EvalContext::now())
     }
+}
+
+/// The queries of an insight without a model that read a data source's table rather than a query (spec 124 R19).
+fn raw_reads(insight: &Insight, catalog: &Catalog) -> Vec<String> {
+    let mut out = Vec::new();
+    for q in &insight.queries {
+        let Ok(parsed) = q.parsed() else { continue };
+        for t in std::iter::once(&parsed.from).chain(parsed.joins.iter().map(|j| &j.table)) {
+            if catalog.curated_of(&t.table).is_none() {
+                out.push(format!("The query {} reads the table {} directly. An insight without a model reads queries (prep flows) only, where the policies are: read it through one.", q.name, t.table));
+            }
+        }
+    }
+    out
 }
 
 fn check_draft(d: &Draft, out: &mut Validation) {
@@ -398,7 +420,12 @@ fn check_draft(d: &Draft, out: &mut Validation) {
     };
     out.errors.extend(cobolt_insight::validate::validate(&d.insight, &catalog).iter().map(|i| format!("{DRAFT}: {i}")));
     // The model across files (T37): a field or a policy on a table or column no source has would publish and fail at run time.
-    out.errors.extend(crate::insight_model::unresolved(&d.model, &d.sources).iter().map(|p| format!("{}: {p}", d.insight.model)));
+    if let (Some(model), Some(named)) = (&d.model, &d.insight.model) {
+        out.errors.extend(crate::insight_model::unresolved(model, &d.sources).iter().map(|p| format!("{named}: {p}")));
+    } else {
+        // Without a model, every query reads queries only (spec 124 R19), as the Backend will insist.
+        out.errors.extend(raw_reads(&d.insight, &catalog).iter().map(|i| format!("{DRAFT}: {i}")));
+    }
     out.warnings.extend(cobolt_insight::validate::contrast_warnings(&d.insight).iter().map(|i| format!("{DRAFT}: {i}")));
 }
 
