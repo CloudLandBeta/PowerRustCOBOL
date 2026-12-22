@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.235 — 2026-12-22
+
+**New: add a data source from Visual Insight Studio (spec 124, T6).** Step *1 Data* now has **+ Add data source**, which does what the IDE's *Add Data Source* window does, over the same code.
+- **How it goes.** Choose one of the project's SQL connections, indexed files or CSV files; tick the tables; click one to look at its columns (type, key, sensitivity) and first rows; press **Add**. A table another source already reads says so. Each ticked table becomes a data source, listed at once and ready for **New query** in step 2.
+- **No credential in the browser.** The Studio sends names only, and only those the project lists. The IDE reads the database with the credentials it keeps, writes the `.cdsrc`, and removes any user or password from a database's error message. New SQL connections are still made in the IDE.
+- **Languages.** The Data step's column types and sensitivities are now in the IDE's language; they were in English everywhere.
+
+**Fixed:** an agent's `datasource_add` left out the primary key a database declares, so its data source had no key where the IDE's window gave one. It now takes the declared key when the call names none.
+
 ## 2.1.234 — 2026-12-21
 
 **New: an insight in three steps (spec 124, T1–T5).** Visual Insight Studio's title bar now shows the steps of making an insight in order: **1 Data**, **2 Queries**, **3 Visuals**, then **Preview**. An insight no longer needs a semantic model. A *query* is a prep flow, the graph of what was the Studio's Data mode.

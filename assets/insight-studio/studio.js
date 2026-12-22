@@ -767,7 +767,7 @@ export function shell(session) {
 }
 
 /**
- * The Data step's stage (spec 124 T5) for `{"lang", "opened", "catalog", "table"?, "sample"?}`: the data sources,
+ * The Data step's stage (spec 124 T5) for `{"lang", "opened", "catalog", "table"?, "sample"?, "adding"?}`: the data sources,
  * the columns of the one whose table is `table`, and `sample`, its first rows as `api/sample` answered them
  * ([`steps::sources_stage`]).
  * @param {string} arg

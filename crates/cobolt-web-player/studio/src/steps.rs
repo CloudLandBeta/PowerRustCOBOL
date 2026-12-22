@@ -10,7 +10,8 @@
 //! the next step still needs.
 //!
 //! This module holds the steps' words in the six languages, the step bar's markup, which step an insight opens on,
-//! and the Data step's stage: each data source with its columns, and the first rows of the one selected.
+//! and the Data step's stage: each data source with its columns, and the first rows of the one selected, with **Add
+//! data source** (T6), which walks a connection or file, its tables, a look and *Add*.
 
 use serde_json::Value;
 
@@ -46,6 +47,35 @@ pub struct StepTexts {
     pub blank: &'static str,
     pub new_query: &'static str,
     pub no_queries: &'static str,
+    pub add_source: &'static str,
+    pub sql_connections: &'static str,
+    pub indexed_files: &'static str,
+    pub indexed_file: &'static str,
+    pub csv_files: &'static str,
+    pub no_connections: &'static str,
+    pub no_indexed: &'static str,
+    pub no_csv: &'static str,
+    pub choose_place: &'static str,
+    pub tables_in: &'static str,
+    pub select_all: &'static str,
+    pub tick_note: &'static str,
+    pub read_by: &'static str,
+    pub add_none: &'static str,
+    pub add_one: &'static str,
+    pub add_many: &'static str,
+    pub cancel: &'static str,
+    pub reading: &'static str,
+    pub separator: &'static str,
+    pub header: &'static str,
+    pub type_text: &'static str,
+    pub type_integer: &'static str,
+    pub type_decimal: &'static str,
+    pub type_date: &'static str,
+    pub type_boolean: &'static str,
+    pub sens_none: &'static str,
+    pub sens_internal: &'static str,
+    pub sens_personal: &'static str,
+    pub sens_special: &'static str,
 }
 
 impl StepTexts {
@@ -61,7 +91,7 @@ impl StepTexts {
     }
 
     /// Every string, for the test that holds each language to having all of them.
-    pub fn all(&self) -> [&'static str; 26] {
+    pub fn all(&self) -> [&'static str; 55] {
         [
             self.steps,
             self.data,
@@ -89,6 +119,35 @@ impl StepTexts {
             self.blank,
             self.new_query,
             self.no_queries,
+            self.add_source,
+            self.sql_connections,
+            self.indexed_files,
+            self.indexed_file,
+            self.csv_files,
+            self.no_connections,
+            self.no_indexed,
+            self.no_csv,
+            self.choose_place,
+            self.tables_in,
+            self.select_all,
+            self.tick_note,
+            self.read_by,
+            self.add_none,
+            self.add_one,
+            self.add_many,
+            self.cancel,
+            self.reading,
+            self.separator,
+            self.header,
+            self.type_text,
+            self.type_integer,
+            self.type_decimal,
+            self.type_date,
+            self.type_boolean,
+            self.sens_none,
+            self.sens_internal,
+            self.sens_personal,
+            self.sens_special,
         ]
     }
 }
@@ -108,7 +167,7 @@ static EN: StepTexts = StepTexts {
     needs_query: "Use a query in this insight first: its visuals read queries.",
     sources: "Data sources",
     no_sources: "No data source yet.",
-    add_in_ide: "Add data sources in the IDE: the + of Data Sources under Visual Insights. New SQL connections are made there too, where their passwords are kept.",
+    add_in_ide: "A new SQL connection is made in the IDE, under SQL Connections, where its password is kept.",
     columns: "Columns",
     column: "Column",
     kind: "Type",
@@ -123,6 +182,35 @@ static EN: StepTexts = StepTexts {
     blank: "Start blank",
     new_query: "New query",
     no_queries: "No query yet. A query reads your data sources: pick one on the left, name the query, and press New query. Its result is a table this insight’s visuals read.",
+    add_source: "Add data source",
+    sql_connections: "SQL Connections",
+    indexed_files: "Indexed files",
+    indexed_file: "Indexed file",
+    csv_files: "CSV files",
+    no_connections: "The project has no SQL connection yet.",
+    no_indexed: "The project has no indexed file (.cidx).",
+    no_csv: "The project has no CSV file. Put one in its data folder.",
+    choose_place: "Choose where the tables come from: one of the project's SQL connections, indexed files or CSV files.",
+    tables_in: "Tables in {}",
+    select_all: "Select all",
+    tick_note: "Tick the tables to add. Each becomes a data source with every column, typed and keyed as the source declares.",
+    read_by: "already read by {}",
+    add_none: "Add tables",
+    add_one: "Add 1 table",
+    add_many: "Add {} tables",
+    cancel: "Cancel",
+    reading: "Reading…",
+    separator: "Separator",
+    header: "First line names the columns",
+    type_text: "Text",
+    type_integer: "Integer",
+    type_decimal: "Decimal",
+    type_date: "Date",
+    type_boolean: "Yes/No",
+    sens_none: "None",
+    sens_internal: "Internal",
+    sens_personal: "Personal",
+    sens_special: "Special",
 };
 
 static ES: StepTexts = StepTexts {
@@ -138,7 +226,7 @@ static ES: StepTexts = StepTexts {
     needs_query: "Use primero una consulta en este insight: sus visuales leen consultas.",
     sources: "Fuentes de datos",
     no_sources: "Aún no hay fuentes de datos.",
-    add_in_ide: "Agregue fuentes de datos en el IDE: el + de Fuentes de datos en Visual Insights. Las nuevas conexiones SQL también se crean allí, donde se guardan sus contraseñas.",
+    add_in_ide: "Una conexión SQL nueva se crea en el IDE, en Conexiones SQL, donde se guarda su contraseña.",
     columns: "Columnas",
     column: "Columna",
     kind: "Tipo",
@@ -153,6 +241,35 @@ static ES: StepTexts = StepTexts {
     blank: "Empezar en blanco",
     new_query: "Nueva consulta",
     no_queries: "Aún no hay consultas. Una consulta lee sus fuentes de datos: elija una a la izquierda, nombre la consulta y pulse Nueva consulta. Su resultado es una tabla que leen los visuales de este insight.",
+    add_source: "Agregar fuente de datos",
+    sql_connections: "Conexiones SQL",
+    indexed_files: "Archivos indexados",
+    indexed_file: "Archivo indexado",
+    csv_files: "Archivos CSV",
+    no_connections: "El proyecto aún no tiene conexiones SQL.",
+    no_indexed: "El proyecto no tiene archivos indexados (.cidx).",
+    no_csv: "El proyecto no tiene archivos CSV. Coloque uno en su carpeta data.",
+    choose_place: "Elija de dónde vienen las tablas: una de las conexiones SQL, archivos indexados o archivos CSV del proyecto.",
+    tables_in: "Tablas de {}",
+    select_all: "Seleccionar todo",
+    tick_note: "Marque las tablas que quiere agregar. Cada una se convierte en una fuente de datos con todas sus columnas, con los tipos y claves que declara el origen.",
+    read_by: "ya la lee {}",
+    add_none: "Agregar tablas",
+    add_one: "Agregar 1 tabla",
+    add_many: "Agregar {} tablas",
+    cancel: "Cancelar",
+    reading: "Leyendo…",
+    separator: "Separador",
+    header: "La primera línea nombra las columnas",
+    type_text: "Texto",
+    type_integer: "Entero",
+    type_decimal: "Decimal",
+    type_date: "Fecha",
+    type_boolean: "Sí/No",
+    sens_none: "Ninguna",
+    sens_internal: "Interna",
+    sens_personal: "Personal",
+    sens_special: "Especial",
 };
 
 static PT: StepTexts = StepTexts {
@@ -168,7 +285,7 @@ static PT: StepTexts = StepTexts {
     needs_query: "Use primeiro uma consulta neste insight: seus visuais leem consultas.",
     sources: "Fontes de dados",
     no_sources: "Ainda não há fonte de dados.",
-    add_in_ide: "Adicione fontes de dados no IDE: o + de Fontes de dados em Visual Insights. Novas conexões SQL também são criadas lá, onde ficam suas senhas.",
+    add_in_ide: "Uma nova conexão SQL é criada no IDE, em Conexões SQL, onde fica a senha.",
     columns: "Colunas",
     column: "Coluna",
     kind: "Tipo",
@@ -183,6 +300,35 @@ static PT: StepTexts = StepTexts {
     blank: "Começar em branco",
     new_query: "Nova consulta",
     no_queries: "Ainda não há consultas. Uma consulta lê suas fontes de dados: escolha uma à esquerda, dê um nome à consulta e clique em Nova consulta. O resultado é uma tabela que os visuais deste insight leem.",
+    add_source: "Adicionar fonte de dados",
+    sql_connections: "Conexões SQL",
+    indexed_files: "Arquivos indexados",
+    indexed_file: "Arquivo indexado",
+    csv_files: "Arquivos CSV",
+    no_connections: "O projeto ainda não tem conexão SQL.",
+    no_indexed: "O projeto não tem arquivo indexado (.cidx).",
+    no_csv: "O projeto não tem arquivo CSV. Coloque um na pasta data.",
+    choose_place: "Escolha de onde vêm as tabelas: uma das conexões SQL, arquivos indexados ou arquivos CSV do projeto.",
+    tables_in: "Tabelas de {}",
+    select_all: "Selecionar tudo",
+    tick_note: "Marque as tabelas que quer adicionar. Cada uma vira uma fonte de dados com todas as colunas, com os tipos e as chaves que a origem declara.",
+    read_by: "já lida por {}",
+    add_none: "Adicionar tabelas",
+    add_one: "Adicionar 1 tabela",
+    add_many: "Adicionar {} tabelas",
+    cancel: "Cancelar",
+    reading: "Lendo…",
+    separator: "Separador",
+    header: "A primeira linha nomeia as colunas",
+    type_text: "Texto",
+    type_integer: "Inteiro",
+    type_decimal: "Decimal",
+    type_date: "Data",
+    type_boolean: "Sim/Não",
+    sens_none: "Nenhuma",
+    sens_internal: "Interna",
+    sens_personal: "Pessoal",
+    sens_special: "Especial",
 };
 
 static JA: StepTexts = StepTexts {
@@ -198,7 +344,7 @@ static JA: StepTexts = StepTexts {
     needs_query: "まずこのインサイトでクエリを使ってください。ビジュアルはクエリを読みます。",
     sources: "データソース",
     no_sources: "データソースはまだありません。",
-    add_in_ide: "データソースは IDE で追加します（Visual Insights の「データソース」の +）。新しい SQL 接続もそこで作成し、パスワードもそこに保管されます。",
+    add_in_ide: "新しい SQL 接続は IDE の「SQL 接続」で作成します。パスワードもそこに保管されます。",
     columns: "列",
     column: "列",
     kind: "型",
@@ -213,6 +359,35 @@ static JA: StepTexts = StepTexts {
     blank: "空から始める",
     new_query: "新しいクエリ",
     no_queries: "クエリはまだありません。クエリはデータソースを読みます。左で選び、名前を付けて「新しいクエリ」を押してください。その結果はこのインサイトのビジュアルが読む表です。",
+    add_source: "データソースを追加",
+    sql_connections: "SQL 接続",
+    indexed_files: "索引ファイル",
+    indexed_file: "索引ファイル",
+    csv_files: "CSV ファイル",
+    no_connections: "プロジェクトにはまだ SQL 接続がありません。",
+    no_indexed: "プロジェクトに索引ファイル（.cidx）がありません。",
+    no_csv: "プロジェクトに CSV ファイルがありません。data フォルダーに置いてください。",
+    choose_place: "表の取得元を選んでください。プロジェクトの SQL 接続、索引ファイル、CSV ファイルのいずれかです。",
+    tables_in: "{} の表",
+    select_all: "すべて選択",
+    tick_note: "追加する表にチェックを付けてください。各表はすべての列を持つデータソースになり、型とキーはソースの宣言どおりです。",
+    read_by: "{} が読み取り済み",
+    add_none: "表を追加",
+    add_one: "1 個の表を追加",
+    add_many: "{} 個の表を追加",
+    cancel: "キャンセル",
+    reading: "読み込み中…",
+    separator: "区切り文字",
+    header: "1 行目が列名",
+    type_text: "テキスト",
+    type_integer: "整数",
+    type_decimal: "小数",
+    type_date: "日付",
+    type_boolean: "はい/いいえ",
+    sens_none: "なし",
+    sens_internal: "社内",
+    sens_personal: "個人",
+    sens_special: "特別",
 };
 
 static ZH: StepTexts = StepTexts {
@@ -228,7 +403,7 @@ static ZH: StepTexts = StepTexts {
     needs_query: "请先在此洞察中使用一个查询：其可视化读取查询。",
     sources: "数据源",
     no_sources: "还没有数据源。",
-    add_in_ide: "请在 IDE 中添加数据源：Visual Insights 下“数据源”的 +。新的 SQL 连接也在那里创建，其密码保存在那里。",
+    add_in_ide: "新的 SQL 连接在 IDE 的“SQL 连接”中创建，其密码保存在那里。",
     columns: "列",
     column: "列",
     kind: "类型",
@@ -243,6 +418,35 @@ static ZH: StepTexts = StepTexts {
     blank: "从空白开始",
     new_query: "新建查询",
     no_queries: "还没有查询。查询读取您的数据源：在左侧选择一个，为查询命名，然后点击“新建查询”。其结果是此洞察的可视化读取的表。",
+    add_source: "添加数据源",
+    sql_connections: "SQL 连接",
+    indexed_files: "索引文件",
+    indexed_file: "索引文件",
+    csv_files: "CSV 文件",
+    no_connections: "项目还没有 SQL 连接。",
+    no_indexed: "项目没有索引文件（.cidx）。",
+    no_csv: "项目没有 CSV 文件。请放一个到 data 文件夹。",
+    choose_place: "选择表的来源：项目的某个 SQL 连接、索引文件或 CSV 文件。",
+    tables_in: "{} 中的表",
+    select_all: "全选",
+    tick_note: "勾选要添加的表。每个表都会成为一个包含全部列的数据源，类型和键沿用来源的声明。",
+    read_by: "已由 {} 读取",
+    add_none: "添加表",
+    add_one: "添加 1 个表",
+    add_many: "添加 {} 个表",
+    cancel: "取消",
+    reading: "正在读取…",
+    separator: "分隔符",
+    header: "第一行是列名",
+    type_text: "文本",
+    type_integer: "整数",
+    type_decimal: "小数",
+    type_date: "日期",
+    type_boolean: "是/否",
+    sens_none: "无",
+    sens_internal: "内部",
+    sens_personal: "个人",
+    sens_special: "特殊",
 };
 
 static FR: StepTexts = StepTexts {
@@ -258,7 +462,7 @@ static FR: StepTexts = StepTexts {
     needs_query: "Utilisez d'abord une requête dans cet insight : ses visuels lisent des requêtes.",
     sources: "Sources de données",
     no_sources: "Aucune source de données pour l'instant.",
-    add_in_ide: "Ajoutez des sources de données dans l'IDE : le + de Sources de données sous Visual Insights. Les nouvelles connexions SQL s'y créent aussi, là où leurs mots de passe sont gardés.",
+    add_in_ide: "Une nouvelle connexion SQL se crée dans l'IDE, sous Connexions SQL, où son mot de passe est gardé.",
     columns: "Colonnes",
     column: "Colonne",
     kind: "Type",
@@ -273,7 +477,110 @@ static FR: StepTexts = StepTexts {
     blank: "Partir de zéro",
     new_query: "Nouvelle requête",
     no_queries: "Aucune requête pour l’instant. Une requête lit vos sources de données : choisissez-en une à gauche, nommez la requête et cliquez sur Nouvelle requête. Son résultat est une table que lisent les visuels de cet insight.",
+    add_source: "Ajouter une source de données",
+    sql_connections: "Connexions SQL",
+    indexed_files: "Fichiers indexés",
+    indexed_file: "Fichier indexé",
+    csv_files: "Fichiers CSV",
+    no_connections: "Le projet n'a pas encore de connexion SQL.",
+    no_indexed: "Le projet n'a aucun fichier indexé (.cidx).",
+    no_csv: "Le projet n'a aucun fichier CSV. Placez-en un dans son dossier data.",
+    choose_place: "Choisissez d'où viennent les tables : l'une des connexions SQL, fichiers indexés ou fichiers CSV du projet.",
+    tables_in: "Tables de {}",
+    select_all: "Tout sélectionner",
+    tick_note: "Cochez les tables à ajouter. Chacune devient une source de données avec toutes ses colonnes, typées et avec les clés que la source déclare.",
+    read_by: "déjà lue par {}",
+    add_none: "Ajouter des tables",
+    add_one: "Ajouter 1 table",
+    add_many: "Ajouter {} tables",
+    cancel: "Annuler",
+    reading: "Lecture…",
+    separator: "Séparateur",
+    header: "La première ligne nomme les colonnes",
+    type_text: "Texte",
+    type_integer: "Entier",
+    type_decimal: "Décimal",
+    type_date: "Date",
+    type_boolean: "Oui/Non",
+    sens_none: "Aucune",
+    sens_internal: "Interne",
+    sens_personal: "Personnelle",
+    sens_special: "Particulière",
 };
+
+/// A column's type in words, from its name in a `.cdsrc` (`text`, `integer`…).
+fn type_word<'a>(kind: &'a str, t: &StepTexts) -> &'a str {
+    match kind {
+        "text" => t.type_text,
+        "integer" => t.type_integer,
+        "decimal" => t.type_decimal,
+        "date" => t.type_date,
+        "boolean" => t.type_boolean,
+        other => other,
+    }
+}
+
+/// A column's sensitivity in words, from its name in a `.cdsrc`; none is said as an empty cell.
+fn sensitivity_word<'a>(level: &'a str, t: &StepTexts) -> &'a str {
+    match level {
+        "none" => t.sens_none,
+        "internal" => t.sens_internal,
+        "personal" => t.sens_personal,
+        "special" => t.sens_special,
+        other => other,
+    }
+}
+
+/// `v` as the word a `.cdsrc` writes for it.
+fn word<T: serde::Serialize>(v: &T) -> String {
+    serde_json::to_value(v).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()
+}
+
+/// The columns of a source: `(name, type, key, sensitivity, why)`, the last the classifier's reason, shown on hover.
+fn columns_table(columns: &[(String, String, bool, String, String)], t: &StepTexts) -> String {
+    let mut out = format!(
+        "<table class=\"scols\"><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
+        esc(t.column),
+        esc(t.kind),
+        esc(t.key),
+        esc(t.sensitivity)
+    );
+    for (name, kind, key, level, why) in columns {
+        out.push_str(&format!(
+            "<tr><td>{}</td><td>{}</td><td>{}</td><td title=\"{}\">{}</td></tr>",
+            esc(name),
+            esc(type_word(kind, t)),
+            if *key { "✓" } else { "" },
+            esc(why),
+            esc(sensitivity_word(level, t))
+        ));
+    }
+    out.push_str("</tbody></table>");
+    out
+}
+
+/// First rows as a table, under the names in `columns`.
+fn rows_table(columns: &[&str], rows: &Value, t: &StepTexts) -> String {
+    let mut out = format!("<h4>{}</h4><div class=\"ssample\"><table><thead><tr>", esc(t.first_rows));
+    for c in columns {
+        out.push_str(&format!("<th>{}</th>", esc(c)));
+    }
+    out.push_str("</tr></thead><tbody>");
+    for r in rows.as_array().into_iter().flatten().take(20) {
+        out.push_str("<tr>");
+        for v in r.as_array().into_iter().flatten() {
+            let text = match v {
+                Value::Null => String::new(),
+                Value::String(s) => s.clone(),
+                other => other.to_string(),
+            };
+            out.push_str(&format!("<td>{}</td>", esc(&text)));
+        }
+        out.push_str("</tr>");
+    }
+    out.push_str("</tbody></table></div>");
+    out
+}
 
 /// The step an insight opens on (R2): Data while the project has no data source, Queries while an insight on no
 /// model uses no query, else Visuals (`sources`, `data` or `design`, the modes' ids).
@@ -319,16 +626,23 @@ pub fn hint(doc: &Doc, on: &str, t: &StepTexts) -> (&'static str, Option<&'stati
     }
 }
 
-/// The Data step's stage for `doc`: the line of the step, the data sources on the left, and on the right the
-/// selected one's columns and, when `sample` (an `api/sample` answer) is given, its first rows.
-pub fn sources_stage(doc: &Doc, selected: Option<&str>, sample: Option<&Value>, t: &StepTexts) -> String {
+/// The Data step's stage for `doc`: the line of the step, the data sources on the left with **Add data source**, and
+/// on the right the selected one's columns and, when `sample` (an `api/sample` answer) is given, its first rows; or,
+/// while a source is being added, [`add_panel`] of `adding`.
+pub fn sources_stage(doc: &Doc, selected: Option<&str>, sample: Option<&Value>, adding: Option<&Value>, t: &StepTexts) -> String {
     let (line, needs) = hint(doc, "sources", t);
     let mut out = format!("<div class=\"smain\"><p class=\"shint\">{}</p>", esc(line));
     if let Some(n) = needs {
         out.push_str(&format!("<p class=\"sneeds\">{}</p>", esc(n)));
     }
-    out.push_str(&format!("<div class=\"sbody\"><aside class=\"sleft glass\" aria-label=\"{0}\"><h3>{0}</h3><ul class=\"slist\">", esc(t.sources)));
-    let shown = selected.and_then(|s| doc.sources.iter().find(|d| d.table.name.eq_ignore_ascii_case(s)));
+    out.push_str(&format!("<div class=\"sbody\"><aside class=\"sleft glass\" aria-label=\"{0}\"><h3>{0}</h3>", esc(t.sources)));
+    out.push_str(&format!(
+        "<button type=\"button\" class=\"btn sadd{}\" data-sourceact=\"new\" aria-pressed=\"{}\">+ {}</button><ul class=\"slist\">",
+        if adding.is_some() { " on" } else { "" },
+        adding.is_some(),
+        esc(t.add_source)
+    ));
+    let shown = selected.filter(|_| adding.is_none()).and_then(|s| doc.sources.iter().find(|d| d.table.name.eq_ignore_ascii_case(s)));
     for d in &doc.sources {
         let on = shown.is_some_and(|s| s.name == d.name);
         out.push_str(&format!(
@@ -336,7 +650,11 @@ pub fn sources_stage(doc: &Doc, selected: Option<&str>, sample: Option<&Value>, 
             if on { " on" } else { "" },
             esc(&d.table.name),
             esc(&d.name),
-            esc(&format!("{:?}", d.kind).to_ascii_lowercase()),
+            esc(match word(&d.kind).as_str() {
+                "indexed" => t.indexed_file,
+                "csv" => "CSV",
+                _ => "SQL",
+            }),
             esc(&d.table.name)
         ));
     }
@@ -345,45 +663,132 @@ pub fn sources_stage(doc: &Doc, selected: Option<&str>, sample: Option<&Value>, 
         out.push_str(&format!("<p class=\"empty\">{}</p>", esc(t.no_sources)));
     }
     out.push_str(&format!("<p class=\"fnote\">{}</p></aside><section class=\"sstage glass\">", esc(t.add_in_ide)));
-    match shown {
-        None => out.push_str(&format!("<p class=\"empty\">{}</p>", esc(t.pick_source))),
-        Some(d) => {
-            out.push_str(&format!("<h3>{} <small>{}</small></h3><h4>{}</h4><table class=\"scols\"><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>", esc(&d.name), esc(&d.table.name), esc(t.columns), esc(t.column), esc(t.kind), esc(t.key), esc(t.sensitivity)));
-            for c in d.table.columns.iter().filter(|c| !c.hidden) {
-                let key = d.table.keys.iter().any(|k| k.eq_ignore_ascii_case(&c.name));
-                out.push_str(&format!(
-                    "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
-                    esc(&c.name),
-                    esc(&format!("{:?}", c.kind).to_ascii_lowercase()),
-                    if key { "✓" } else { "" },
-                    esc(&c.sensitivity.map(|s| format!("{s:?}").to_ascii_lowercase()).unwrap_or_default())
-                ));
-            }
-            out.push_str("</tbody></table>");
+    match (adding, shown) {
+        (Some(a), _) => out.push_str(&add_panel(a, t)),
+        (None, None) => out.push_str(&format!("<p class=\"empty\">{}</p>", esc(t.pick_source))),
+        (None, Some(d)) => {
+            out.push_str(&format!("<h3>{} <small>{}</small></h3><h4>{}</h4>", esc(&d.name), esc(&d.table.name), esc(t.columns)));
+            let columns: Vec<_> = d
+                .table
+                .columns
+                .iter()
+                .filter(|c| !c.hidden)
+                .map(|c| {
+                    let key = d.table.keys.iter().any(|k| k.eq_ignore_ascii_case(&c.name));
+                    (c.name.clone(), word(&c.kind), key, c.sensitivity.map(|s| word(&s)).unwrap_or_default(), String::new())
+                })
+                .collect();
+            out.push_str(&columns_table(&columns, t));
             if let Some(e) = sample.and_then(|s| s["error"].as_str()) {
                 out.push_str(&format!("<p class=\"problem\">{}</p>", esc(e)));
             } else if let Some(s) = sample {
-                out.push_str(&format!("<h4>{}</h4><div class=\"ssample\"><table><thead><tr>", esc(t.first_rows)));
-                for c in s["columns"].as_array().map(Vec::as_slice).unwrap_or(&[]) {
-                    out.push_str(&format!("<th>{}</th>", esc(c.as_str().or_else(|| c["name"].as_str()).unwrap_or_default())));
-                }
-                out.push_str("</tr></thead><tbody>");
-                for r in s["rows"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().take(20) {
-                    out.push_str("<tr>");
-                    for v in r.as_array().map(Vec::as_slice).unwrap_or(&[]) {
-                        let text = match v {
-                            Value::Null => String::new(),
-                            Value::String(s) => s.clone(),
-                            other => other.to_string(),
-                        };
-                        out.push_str(&format!("<td>{}</td>", esc(&text)));
-                    }
-                    out.push_str("</tr>");
-                }
-                out.push_str("</tbody></table></div>");
+                let names: Vec<&str> = s["columns"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+                out.push_str(&rows_table(&names, &s["rows"], t));
             }
         }
     }
     out.push_str("</section></div></div>");
+    out
+}
+
+/// **Add data source** (R5), the IDE's own window in the browser: where the tables come from, the tables to tick, and
+/// the columns and first rows of the one looked at. `a` is what the page holds: `{"places": api/places, "kind",
+/// "name", "tables": [{"name", "readBy"}], "ticked": [names], "table": the one looked at, "look": api/source/look,
+/// "delimiter", "header", "busy", "error", "problems": [text]}`. No credential is asked or shown: a connection is
+/// its name (R6).
+pub fn add_panel(a: &Value, t: &StepTexts) -> String {
+    let text = |k: &str| a[k].as_str().unwrap_or_default();
+    let (kind, name) = (text("kind"), text("name"));
+    let mut out = format!("<div class=\"sadding\"><div class=\"splaces\"><h3>{}</h3>", esc(t.add_source));
+    for (k, list, title, none) in [
+        ("sql", "connections", t.sql_connections, t.no_connections),
+        ("indexed", "indexed", t.indexed_files, t.no_indexed),
+        ("csv", "csv", t.csv_files, t.no_csv),
+    ] {
+        out.push_str(&format!("<h4>{}</h4>", esc(title)));
+        let names: Vec<&str> = a["places"][list].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        if names.is_empty() {
+            out.push_str(&format!("<p class=\"fnote\">{}</p>", esc(none)));
+        }
+        for n in names {
+            let on = k == kind && n == name;
+            out.push_str(&format!(
+                "<button type=\"button\" class=\"spick{}\" data-place-kind=\"{k}\" data-place=\"{1}\" aria-pressed=\"{on}\" title=\"{1}\"><b>{1}</b></button>",
+                if on { " on" } else { "" },
+                esc(n)
+            ));
+        }
+    }
+    out.push_str("</div><div class=\"stables\">");
+    if let Some(e) = a["error"].as_str().filter(|e| !e.is_empty()) {
+        out.push_str(&format!("<p class=\"problem\" role=\"alert\">{}</p>", esc(e)));
+    }
+    for p in a["problems"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        out.push_str(&format!("<p class=\"problem\" role=\"alert\">{}</p>", esc(p)));
+    }
+    let busy = a["busy"].as_bool().unwrap_or(false);
+    let ticked: Vec<&str> = a["ticked"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    if name.is_empty() {
+        out.push_str(&format!("<p class=\"empty\">{}</p>", esc(t.choose_place)));
+    } else {
+        let tables = a["tables"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+        out.push_str(&format!("<div class=\"shead\"><h3>{}</h3>", esc(&t.tables_in.replacen("{}", name, 1))));
+        if tables.len() > 1 {
+            out.push_str(&format!("<button type=\"button\" class=\"btn\" data-sourceact=\"all\">{}</button>", esc(t.select_all)));
+        }
+        out.push_str(&format!("</div><p class=\"fnote\">{}</p><ul class=\"slist sticks\">", esc(t.tick_note)));
+        for row in tables {
+            let n = row["name"].as_str().unwrap_or_default();
+            let by = row["readBy"].as_str().map(|b| format!("<small>{}</small>", esc(&t.read_by.replacen("{}", b, 1)))).unwrap_or_default();
+            out.push_str(&format!(
+                "<li><input type=\"checkbox\" data-tick=\"{0}\" aria-label=\"{0}\"{1}><button type=\"button\" class=\"spick{2}\" data-look=\"{0}\"><b>{0}</b>{by}</button></li>",
+                esc(n),
+                if ticked.contains(&n) { " checked" } else { "" },
+                if n == text("table") { " on" } else { "" }
+            ));
+        }
+        out.push_str("</ul>");
+        if kind == "csv" {
+            let d = text("delimiter");
+            out.push_str(&format!("<div class=\"scsv\"><label>{} <select data-csv=\"delimiter\">", esc(t.separator)));
+            for (v, shown) in [(",", ","), (";", ";"), ("\t", "Tab"), ("|", "|")] {
+                out.push_str(&format!("<option value=\"{}\"{}>{shown}</option>", esc(v), if v == d || (d.is_empty() && v == ",") { " selected" } else { "" }));
+            }
+            out.push_str(&format!(
+                "</select></label><label><input type=\"checkbox\" data-csv=\"header\"{}> {}</label></div>",
+                if a["header"].as_bool().unwrap_or(true) { " checked" } else { "" },
+                esc(t.header)
+            ));
+        }
+        let look = &a["look"];
+        if look["table"].as_str() == Some(text("table")) && look["columns"].is_array() {
+            let columns: Vec<_> = look["columns"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|c| {
+                    let s = |k: &str| c[k].as_str().unwrap_or_default().to_string();
+                    (s("name"), s("type"), c["key"].as_bool().unwrap_or(false), s("sensitivity"), s("why"))
+                })
+                .collect();
+            out.push_str(&format!("<h4>{}</h4>{}", esc(t.columns), columns_table(&columns, t)));
+            let names: Vec<&str> = columns.iter().map(|c| c.0.as_str()).collect();
+            out.push_str(&rows_table(&names, &look["rows"], t));
+        }
+    }
+    if busy {
+        out.push_str(&format!("<p class=\"fnote\" role=\"status\">{}</p>", esc(t.reading)));
+    }
+    let label = match ticked.len() {
+        0 => t.add_none.to_string(),
+        1 => t.add_one.to_string(),
+        n => t.add_many.replacen("{}", &n.to_string(), 1),
+    };
+    out.push_str(&format!(
+        "<div class=\"sfoot\"><button type=\"button\" class=\"btn\" data-sourceact=\"cancel\">{}</button><button type=\"button\" class=\"btn pri\" data-sourceact=\"add\"{}>{}</button></div></div></div>",
+        esc(t.cancel),
+        if busy || ticked.is_empty() { " disabled" } else { "" },
+        esc(&label)
+    ));
     out
 }

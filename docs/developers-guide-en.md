@@ -21694,8 +21694,11 @@ nothing yet: *Data* in a project with no data source, *Queries* for an insight t
 else *Visuals*.
 
 1. **Data**: the project's data sources. Select one to see its columns, with their type, whether
-   they are a key and their sensitivity, and its first rows, which the IDE reads. Data sources and
-   SQL connections are added in the IDE, under **Data Sources**, where the passwords are kept.
+   they are a key and their sensitivity, and its first rows, which the IDE reads. **+ Add data
+   source** does what the IDE's *Add Data Source* window does: choose a SQL connection, an indexed
+   file or a CSV file, tick the tables, click one to look at it, and press **Add**. The IDE reads
+   the database and writes the `.cdsrc` files; no user or password reaches the browser. A new SQL
+   connection is made in the IDE, under **SQL Connections**, where its password is kept.
 2. **Queries**: the prep flows (*Data Prep* below). A ✓ marks the queries this insight uses;
    **Use in this insight** and **Stop using** set the open one. A query still read by a visual
    cannot stop being used: the Studio names the visuals. To make a query, type its name, choose a

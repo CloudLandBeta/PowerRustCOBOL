@@ -544,3 +544,18 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
 .scols, .ssample table { border-collapse: collapse; font-size: 12px; }
 .scols th, .scols td, .ssample th, .ssample td { padding: 4px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
 .ssample { overflow: auto; max-width: 100%; }
+
+/* Add data source (T6): places, then tables, a look and Add. */
+.sadd { width: 100%; margin: 0 0 8px; }
+.sadd.on { background: var(--hi2); }
+.sadding { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; min-height: 100%; }
+.splaces h3, .stables h3 { margin: 0 0 6px; font-size: 14px; }
+.splaces .spick b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.stables { min-width: 0; display: flex; flex-direction: column; }
+.shead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.sticks { max-height: 220px; overflow: auto; flex: none; }
+.sticks li { display: flex; align-items: center; gap: 8px; }
+.sticks .spick { flex-direction: row; align-items: center; gap: 8px; }
+.scsv { display: flex; gap: 16px; align-items: center; margin: 8px 0; font-size: 12px; }
+.sfoot { position: sticky; bottom: -12px; display: flex; justify-content: flex-end; gap: 8px; margin-top: auto; padding: 12px 0; background: var(--panel-solid); }
+@media (max-width: 900px) { .sadding { grid-template-columns: minmax(0, 1fr); } }

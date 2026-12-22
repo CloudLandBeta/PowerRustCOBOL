@@ -586,6 +586,165 @@ impl Choice {
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Adding tables: what the IDE's window, the Studio's Data step and the agents' `datasource_add` share
+
+/// Where tables come from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Place {
+    /// One of the project's SQL Connections, by name.
+    Sql(String),
+    /// A `.cidx`, as a project path: one table.
+    Indexed(String),
+    /// A CSV file, as a project path: one table.
+    Csv(String),
+}
+
+impl Place {
+    pub fn name(&self) -> &str {
+        match self {
+            Place::Sql(n) | Place::Indexed(n) | Place::Csv(n) => n,
+        }
+    }
+
+    /// Where `table`'s rows come from, a CSV file read with `csv`: its separator, and whether its first line names
+    /// the columns.
+    pub fn origin(&self, table: &str, csv: (char, bool)) -> Origin {
+        match self {
+            Place::Sql(connection) => Origin::Sql { connection: connection.clone(), table: table.to_string() },
+            Place::Indexed(cidx) => Origin::Indexed { cidx: cidx.clone() },
+            Place::Csv(path) => Origin::Csv { path: path.clone(), delimiter: csv.0, header: csv.1 },
+        }
+    }
+
+    /// Whether `ds` reads `table` here.
+    pub fn read_by(&self, ds: &DataSource, table: &str) -> bool {
+        match self {
+            Place::Sql(connection) => {
+                ds.kind == SourceKind::Sql
+                    && ds.connection.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(connection))
+                    && ds.table.from.as_deref().unwrap_or(&ds.table.name) == table
+            }
+            Place::Indexed(cidx) => ds.kind == SourceKind::Indexed && ds.cidx.as_deref() == Some(cidx.as_str()),
+            Place::Csv(path) => ds.kind == SourceKind::Csv && ds.path.as_deref() == Some(path.as_str()),
+        }
+    }
+
+    /// The tables here: a connection's, or the file itself.
+    pub fn tables(&self, root: &ProjectRoot, env: &dyn Fn(&str) -> Option<String>) -> Result<Vec<String>, String> {
+        match self {
+            Place::Sql(connection) => sql_tables(&sql_target(root, connection, env)?),
+            Place::Indexed(file) | Place::Csv(file) => Ok(vec![file.clone()]),
+        }
+    }
+}
+
+/// What a table offers: its columns, as they would be added, and its first rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Detail {
+    pub table: String,
+    pub picks: Vec<Pick>,
+    pub preview: Preview,
+}
+
+/// The columns of `table` at `place`, each included, typed as the source declares (or its values show) and keyed as
+/// it declares, with its first rows.
+pub fn read_table(root: &ProjectRoot, place: &Place, table: &str, csv: (char, bool), env: &dyn Fn(&str) -> Option<String>) -> Result<Detail, String> {
+    let (mut picks, preview): (Vec<Pick>, Preview) = match place {
+        Place::Sql(connection) => {
+            let target = sql_target(root, connection, env)?;
+            let found = sql_columns(&target, table)?;
+            let keys = sql_keys(&target, table)?;
+            let preview = sql_preview(&target, table, &found)?;
+            let picks = found
+                .into_iter()
+                .map(|f| {
+                    let key = keys.contains(&f.from);
+                    let mut p = Pick::new(f);
+                    p.key |= key;
+                    p
+                })
+                .collect();
+            (picks, preview)
+        }
+        Place::Indexed(cidx) => {
+            let found = indexed_columns(root.dir(), cidx)?;
+            let preview = indexed_preview(root.dir(), cidx, &found)?;
+            (found.into_iter().map(Pick::new).collect(), preview)
+        }
+        Place::Csv(path) => {
+            let (found, preview) = csv_columns(root.dir(), path, csv.0, csv.1)?;
+            (found.into_iter().map(Pick::new).collect(), preview)
+        }
+    };
+    classify_values(&mut picks, &preview);
+    Ok(Detail { table: table.to_string(), picks, preview })
+}
+
+/// One table to add: the columns as the person edited them (else as [`read_table`] reads them) and the logical
+/// table's name they gave (else one made from the table's).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Ticked {
+    pub table: String,
+    pub picks: Option<Vec<Pick>>,
+    pub logical: Option<String>,
+}
+
+/// The data source of each table of `tables`, named free of `existing`'s and of each other; or every problem, by
+/// table.
+pub fn sources_of(
+    root: &ProjectRoot,
+    place: &Place,
+    tables: Vec<Ticked>,
+    csv: (char, bool),
+    env: &dyn Fn(&str) -> Option<String>,
+    existing: &[DataSource],
+) -> Result<Vec<DataSource>, Vec<String>> {
+    let mut names: Vec<String> = existing.iter().map(|d| d.name.clone()).collect();
+    let mut logicals: Vec<String> = existing.iter().map(|d| d.table.name.clone()).collect();
+    let mut out = Vec::new();
+    let mut problems = Vec::new();
+    for Ticked { table, picks, logical } in tables {
+        let picks = match picks {
+            Some(p) => p,
+            None => match read_table(root, place, &table, csv, env) {
+                Ok(d) => d.picks,
+                Err(e) => {
+                    problems.push(format!("{table}: {e}"));
+                    continue;
+                }
+            },
+        };
+        let hint = source_name(&table);
+        let name = free(&names, &hint, |base, n| format!("{}-{n}", base.chars().take(26).collect::<String>().trim_end_matches('-')));
+        let wanted = logical.unwrap_or_else(|| logical_name(&hint.to_ascii_lowercase(), ""));
+        let table_name = free(&logicals, &wanted, |base, n| format!("{base}_{n}"));
+        let choice = Choice { name: name.clone(), table: table_name.clone(), origin: place.origin(&table, csv), picks };
+        match choice.source() {
+            Ok(ds) => {
+                names.push(name);
+                logicals.push(table_name);
+                out.push(ds);
+            }
+            Err(p) => problems.extend(p.into_iter().map(|p| format!("{table}: {p}"))),
+        }
+    }
+    if problems.is_empty() {
+        Ok(out)
+    } else {
+        Err(problems)
+    }
+}
+
+/// `base`, or the first of `next(base, 2)`, `next(base, 3)`… that `taken` has not (case ignored).
+fn free(taken: &[String], base: &str, next: impl Fn(&str, u32) -> String) -> String {
+    let used = |n: &str| taken.iter().any(|t| t.eq_ignore_ascii_case(n));
+    if !used(base) {
+        return base.to_string();
+    }
+    (2..1000).map(|n| next(base, n)).find(|n| !used(n)).unwrap_or_else(|| base.to_string())
+}
+
 /// What [`add_source`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Added {
@@ -599,7 +758,7 @@ pub struct Added {
 /// list and regenerate the insight programs. Refused when a source of that name exists, or when
 /// the file would not read back (a credential among its values, A2). Nothing is left behind when
 /// it fails before the file is recorded.
-pub fn add_source<H: ProjectHost>(host: &mut H, root: &ProjectRoot, ds: &DataSource) -> Result<Added, String> {
+pub fn add_source<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, ds: &DataSource) -> Result<Added, String> {
     let rel = format!("{FOLDER}/{}.cdsrc", ds.name);
     let path = root.dir().join(&rel);
     let taken = std::fs::read_dir(root.dir().join(FOLDER))

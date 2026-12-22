@@ -197,3 +197,44 @@ fn an_insight_on_no_model_makes_its_queries_in_step_2() {
     assert!(!pane.contains("data-role=\"new-dataset\""), "{pane}");
     assert!(pane.contains("data-mode=\"data\""), "{pane}");
 }
+
+/// T6 (R5, R6): *Add data source* in the Data step: the places, the tables ticked, a look, and Add, in every language.
+#[test]
+fn the_data_step_adds_a_data_source() {
+    use cobolt_insight_studio::sources_stage;
+    use cobolt_insight_studio::steps::{StepTexts, LANGS};
+    let mut v: Value = serde_json::from_str(&request(vec![])).unwrap();
+    let places = json!({"connections": ["LEDGER"], "indexed": [], "csv": ["data/targets.csv"]});
+    v["adding"] = json!({"places": places, "kind": "", "name": "", "tables": [], "ticked": []});
+    for t in LANGS {
+        v["lang"] = json!(t.code);
+        let s = sources_stage(&v.to_string()).unwrap().replace("&#39;", "'");
+        assert!(s.contains("data-place-kind=\"sql\" data-place=\"LEDGER\"") && s.contains("data-place=\"data/targets.csv\""), "{}: {s}", t.code);
+        assert!(s.contains(t.choose_place) && s.contains(t.no_indexed) && s.contains(&format!("+ {}", t.add_source)), "{}", t.code);
+        assert!(s.contains("data-sourceact=\"add\" disabled"), "nothing ticked, nothing to add");
+        for (name, text) in [("tables_in", t.tables_in), ("read_by", t.read_by), ("add_many", t.add_many)] {
+            assert_eq!(text.matches("{}").count(), 1, "{}: {name}", t.code);
+        }
+    }
+    v["lang"] = json!("en");
+    let t = StepTexts::of("en");
+    v["adding"] = json!({
+        "places": places, "kind": "sql", "name": "LEDGER",
+        "tables": [{"name": "ledger", "readBy": "LEDGER"}, {"name": "orders", "readBy": null}, {"name": "a<b", "readBy": null}],
+        "ticked": ["orders", "a<b"], "table": "orders",
+        "look": {"table": "orders", "columns": [{"name": "order_id", "type": "integer", "key": true, "sensitivity": null, "why": null}, {"name": "email", "type": "text", "key": false, "sensitivity": "personal", "why": "its name says email"}], "rows": [["10", "ana@example.com"]]},
+        "problems": ["ORDERS: taken"],
+    });
+    let s = sources_stage(&v.to_string()).unwrap();
+    assert!(s.contains("already read by LEDGER") && s.contains("data-tick=\"orders\" aria-label=\"orders\" checked"), "{s}");
+    assert!(s.contains("a&lt;b") && !s.contains("a<b"), "a table's name is text");
+    assert!(s.contains("Add 2 tables") && !s.contains("data-sourceact=\"add\" disabled"), "{s}");
+    assert!(s.contains("<td>Integer</td><td>✓</td>") && s.contains("title=\"its name says email\">Personal"), "{s}");
+    assert!(s.contains("ana@example.com") && s.contains("ORDERS: taken") && !s.contains("data-csv"), "{s}");
+    // While it reads, Add waits; a CSV file asks its separator and header.
+    v["adding"]["busy"] = json!(true);
+    let busy = sources_stage(&v.to_string()).unwrap();
+    assert!(busy.contains("data-sourceact=\"add\" disabled") && busy.contains(t.reading));
+    v["adding"]["kind"] = json!("csv");
+    assert!(sources_stage(&v.to_string()).unwrap().contains("data-csv=\"delimiter\""));
+}

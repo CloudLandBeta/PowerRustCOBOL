@@ -542,3 +542,113 @@ fn a_launch_on_a_flow_opens_its_data_mode() {
     server.stop();
     std::fs::remove_dir_all(&tmp).ok();
 }
+
+/// Spec 124 T6, AC6: **Add data source** in the Studio's Data step writes the `.cdsrc` the IDE's window would, over the
+/// same code; it reads only what the project lists, and only from the Studio's own page.
+#[test]
+fn the_data_step_adds_a_data_source_through_its_api() {
+    use cobolt_project_tools::insight_source::{self as src, Place, Ticked};
+    let tmp = std::env::temp_dir().join(format!("studio-sources-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    studio_files(&tmp.join("studio"));
+    fn copy(src: &Path, dst: &Path) {
+        std::fs::create_dir_all(dst).unwrap();
+        for e in std::fs::read_dir(src).unwrap().flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            if ["dist", "bin", "debug", "temp", "Knowledge Base", "versions", "state.toml"].contains(&n.as_str()) || n.ends_with(".lck") {
+                continue;
+            }
+            if e.path().is_dir() {
+                copy(&e.path(), &dst.join(&n));
+            } else {
+                std::fs::copy(e.path(), dst.join(&n)).unwrap();
+            }
+        }
+    }
+    let proj = tmp.join("PowerInsights");
+    copy(&example(), &proj);
+    {
+        let target = cobolt_runtime::esql::catalog::Target::Sqlite { path: proj.join("data/ledger.db"), create: false };
+        let mut db = cobolt_runtime::esql::backend::open_target(&target).unwrap();
+        for sql in [
+            "CREATE TABLE orders (line INTEGER, order_id INTEGER, email TEXT, amount NUMERIC, PRIMARY KEY (order_id, line))",
+            "INSERT INTO orders VALUES (1, 10, 'ana@example.com', 99.5)",
+        ] {
+            db.execute(sql, &[]).unwrap();
+        }
+    }
+    let project = StudioProject { dir: proj.clone(), name: "PowerInsights".into(), lang: "en".into(), insights: vec!["insights/sales-performance-2026/insight.cins".into()] };
+    let server = start(&tmp.join("studio"), project, StudioTexts { not_launched: "Start it from the IDE.".into(), no_data: "No backend.".into() }, headless(&proj)).unwrap();
+    let p = server.port();
+    let url = server.launch_url(None).unwrap();
+    let launch = get(p, url.strip_prefix(&format!("http://127.0.0.1:{p}")).unwrap(), None);
+    let cookie = header(&launch, "Set-Cookie").unwrap().split(';').next().unwrap().to_owned();
+    let ours = format!("http://127.0.0.1:{p}");
+    let ask = |path: &str, body: serde_json::Value| {
+        let a = post(p, path, &cookie, Some(&ours), "application/json", &body.to_string());
+        (a.status, serde_json::from_str::<serde_json::Value>(&a.body).unwrap_or_else(|_| panic!("{path}: {}", a.body)))
+    };
+    use serde_json::json;
+
+    // The places: names only.
+    assert_eq!(get(p, "/api/places", None).status, 403, "behind the cookie");
+    let places: serde_json::Value = serde_json::from_str(&get(p, "/api/places", Some(&cookie)).body).unwrap();
+    assert!(places["connections"].as_array().unwrap().contains(&json!("LEDGER")), "{places}");
+    assert!(places["connections"].as_array().unwrap().iter().all(|c| c.is_string()), "a connection is its name alone: {places}");
+    assert_eq!(places["indexed"], json!(["indexed/custmast.cidx"]));
+    assert!(places["csv"].as_array().unwrap().contains(&json!("data/targets-2026.csv")), "{places}");
+
+    // Its tables, and which a source reads already.
+    let ledger = json!({"kind": "sql", "name": "LEDGER"});
+    let (status, tables) = ask("/api/source/tables", ledger.clone());
+    assert_eq!(status, 200, "{tables}");
+    let row = |n: &str| tables["tables"].as_array().unwrap().iter().find(|t| t["name"] == n).cloned().unwrap_or_else(|| panic!("no {n}: {tables}"));
+    assert_eq!(row("ledger")["readBy"], "LEDGER");
+    assert!(row("orders")["readBy"].is_null());
+
+    // A look: the columns with the declared key, the classifier's word on them, and the rows.
+    let (status, look) = ask("/api/source/look", json!({"kind": "sql", "name": "LEDGER", "table": "orders"}));
+    assert_eq!(status, 200, "{look}");
+    let keys: Vec<&str> = look["columns"].as_array().unwrap().iter().filter(|c| c["key"] == true).map(|c| c["name"].as_str().unwrap()).collect();
+    assert_eq!(keys, ["line", "order_id"]);
+    let email = look["columns"].as_array().unwrap().iter().find(|c| c["name"] == "email").unwrap().clone();
+    assert!(email["sensitivity"] == "personal" && email["why"].is_string(), "{email}");
+    assert_eq!(look["rows"].as_array().unwrap().len(), 1);
+
+    // Refused: a place the project does not list, a table the database has not, another page's request.
+    for bad in [json!({"kind": "sql", "name": "postgres://u:p@h/db"}), json!({"kind": "csv", "name": "../../../etc/passwd"}), json!({"kind": "file", "name": "LEDGER"})] {
+        assert_eq!(ask("/api/source/tables", bad.clone()).0, 400, "{bad}");
+    }
+    assert_eq!(ask("/api/source/add", json!({"kind": "sql", "name": "LEDGER", "tables": ["nope"]})).0, 422);
+    assert_eq!(ask("/api/source/add", json!({"kind": "sql", "name": "LEDGER", "tables": []})).0, 400);
+    assert_eq!(ask("/api/source/add", json!({"kind": "csv", "name": "data/targets-2026.csv", "tables": ["data/other.csv"]})).0, 400);
+    let add = json!({"kind": "sql", "name": "LEDGER", "tables": ["orders", "orders"]});
+    assert_eq!(post(p, "/api/source/add", &cookie, Some("http://evil.example"), "application/json", &add.to_string()).status, 403);
+    assert!(!proj.join("insights/datasources/ORDERS.cdsrc").exists());
+
+    // What the IDE's window would make of it, before it is written.
+    let root = cobolt_project_tools::ProjectRoot::open(&proj).unwrap();
+    let (existing, _) = cobolt_project_tools::insight_model::project_sources(&root).unwrap();
+    let window = src::sources_of(&root, &Place::Sql("LEDGER".into()), vec![Ticked { table: "orders".into(), ..Default::default() }], (',', true), &|_| None, &existing).unwrap();
+
+    // Add: one source, as the window makes it, recorded in the project and in the catalog.
+    let (status, added) = ask("/api/source/add", add);
+    assert_eq!(status, 200, "{added}");
+    assert_eq!(added, json!({"added": [{"name": "ORDERS", "table": "orders", "file": "insights/datasources/ORDERS.cdsrc", "from": "orders"}], "problems": []}));
+    let text = std::fs::read_to_string(proj.join("insights/datasources/ORDERS.cdsrc")).unwrap();
+    assert_eq!(cobolt_insight::model::DataSource::from_toml(&text).unwrap(), window[0]);
+    assert!(!text.to_ascii_lowercase().contains("password ="), "{text}");
+    assert!(std::fs::read_to_string(root.manifest()).unwrap().contains("insights/datasources/ORDERS.cdsrc"));
+    let catalog: serde_json::Value = serde_json::from_str(&get(p, "/api/catalog?id=sales-performance-2026", Some(&cookie)).body).unwrap();
+    assert!(catalog["sources"].as_array().unwrap().iter().any(|s| s["source"]["name"] == "ORDERS"), "{catalog}");
+    let (_, after) = ask("/api/source/tables", ledger);
+    assert!(after["tables"].as_array().unwrap().iter().any(|t| t["name"] == "orders" && t["readBy"] == "ORDERS"), "{after}");
+
+    // A second source over the same CSV gets a free name.
+    let (status, again) = ask("/api/source/add", json!({"kind": "csv", "name": "data/targets-2026.csv", "tables": ["data/targets-2026.csv"], "delimiter": ",", "header": true}));
+    assert_eq!(status, 200, "{again}");
+    assert_eq!(again["added"][0]["name"], "TARGETS-2026");
+
+    drop(server);
+    let _ = std::fs::remove_dir_all(&tmp);
+}

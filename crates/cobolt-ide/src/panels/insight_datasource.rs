@@ -23,8 +23,9 @@
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver};
 
-use cobolt_insight::model::{ColumnType, DataSource, Sensitivity, SourceKind};
-use cobolt_project_tools::insight_source::{self as src, Choice, Origin, Pick, Preview};
+use cobolt_insight::model::{ColumnType, DataSource, Sensitivity};
+use cobolt_project_tools::insight_source::{self as src, Detail, Pick, Ticked};
+pub use cobolt_project_tools::insight_source::Place;
 use cobolt_project_tools::ProjectRoot;
 
 use crate::i18n::Tr;
@@ -44,25 +45,6 @@ pub enum WizardRequest {
     Add(Vec<DataSource>),
 }
 
-/// Where tables come from.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Place {
-    /// One of the project's SQL Connections, by name.
-    Sql(String),
-    /// A `.cidx`, as a project path: one table.
-    Indexed(String),
-    /// A CSV file, as a project path: one table.
-    Csv(String),
-}
-
-impl Place {
-    pub fn name(&self) -> &str {
-        match self {
-            Place::Sql(n) | Place::Indexed(n) | Place::Csv(n) => n,
-        }
-    }
-}
-
 /// One table of the chosen source.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TableRow {
@@ -70,14 +52,6 @@ pub struct TableRow {
     pub ticked: bool,
     /// The project's data source that already reads it.
     pub read_by: Option<String>,
-}
-
-/// What the highlighted table offers: its columns, as they would be added, and its first rows.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Detail {
-    pub table: String,
-    pub picks: Vec<Pick>,
-    pub preview: Preview,
 }
 
 /// A worker's answer.
@@ -165,7 +139,7 @@ impl DataSourceWizard {
     /// A source was written: its table now says so, and its name is taken.
     pub fn added(&mut self, ds: DataSource) {
         for row in self.tables.iter_mut().filter(|r| r.ticked) {
-            if self.place.as_ref().is_some_and(|p| reads(&ds, p, &row.name)) {
+            if self.place.as_ref().is_some_and(|p| p.read_by(&ds, &row.name)) {
                 row.ticked = false;
                 row.read_by = Some(ds.name.clone());
             }
@@ -189,7 +163,7 @@ impl DataSourceWizard {
 
     /// The project's source that reads `table` at `place`.
     fn read_by(&self, place: &Place, table: &str) -> Option<String> {
-        self.existing.iter().find(|ds| reads(ds, place, table)).map(|ds| ds.name.clone())
+        self.existing.iter().find(|ds| place.read_by(ds, table)).map(|ds| ds.name.clone())
     }
 
     /// Choose where the tables come from. A SQL connection's tables are read; a file is its one table,
@@ -224,7 +198,7 @@ impl DataSourceWizard {
         self.editing = false;
         let Some(place) = self.place.clone() else { return };
         let (root, env, csv) = (self.root.clone(), self.env(), (self.delimiter, self.header));
-        self.run(move || Job::Detail(table.clone(), read_table(&root, &place, &table, csv, &env)));
+        self.run(move || Job::Detail(table.clone(), src::read_table(&root, &place, &table, csv, &env)));
     }
 
     /// The ticked tables, in the order they are listed.
@@ -242,39 +216,12 @@ impl DataSourceWizard {
         }
         self.problems.clear();
         let (root, env, csv) = (self.root.clone(), self.env(), (self.delimiter, self.header));
-        let (edited, logical) = (self.edited.clone(), self.logical.clone());
-        let mut names: Vec<String> = self.existing.iter().map(|d| d.name.clone()).collect();
-        let mut logicals: Vec<String> = self.existing.iter().map(|d| d.table.name.clone()).collect();
-        self.run(move || {
-            let mut out = Vec::new();
-            let mut problems = Vec::new();
-            for table in tables {
-                let picks = match edited.get(&table) {
-                    Some(p) => p.clone(),
-                    None => match read_table(&root, &place, &table, csv, &env) {
-                        Ok(d) => d.picks,
-                        Err(e) => {
-                            problems.push(format!("{table}: {e}"));
-                            continue;
-                        }
-                    },
-                };
-                let hint = src::source_name(&table);
-                let name = free(&names, &hint, |base, n| format!("{}-{n}", base.chars().take(26).collect::<String>().trim_end_matches('-')));
-                let wanted = logical.get(&table).cloned().unwrap_or_else(|| src::logical_name(&hint.to_ascii_lowercase(), ""));
-                let table_name = free(&logicals, &wanted, |base, n| format!("{base}_{n}"));
-                let choice = Choice { name: name.clone(), table: table_name.clone(), origin: origin(&place, &table, csv), picks };
-                match choice.source() {
-                    Ok(ds) => {
-                        names.push(name);
-                        logicals.push(table_name);
-                        out.push(ds);
-                    }
-                    Err(p) => problems.extend(p.into_iter().map(|p| format!("{table}: {p}"))),
-                }
-            }
-            Job::Sources(if problems.is_empty() { Ok(out) } else { Err(problems) })
-        });
+        let tables = tables
+            .into_iter()
+            .map(|table| Ticked { picks: self.edited.get(&table).cloned(), logical: self.logical.get(&table).cloned(), table })
+            .collect();
+        let existing = self.existing.clone();
+        self.run(move || Job::Sources(src::sources_of(&root, &place, tables, csv, &env, &existing)));
     }
 
     /// Take a worker's answer, if one came. Answers whether one did.
@@ -548,68 +495,6 @@ impl DataSourceWizard {
         });
         asked
     }
-}
-
-/// The columns of `table` at `place`, each included, typed as the source declares (or its values show) and keyed as
-/// it declares, with its first rows.
-fn read_table(root: &ProjectRoot, place: &Place, table: &str, csv: (char, bool), env: &dyn Fn(&str) -> Option<String>) -> Result<Detail, String> {
-    let (mut picks, preview): (Vec<Pick>, Preview) = match place {
-        Place::Sql(connection) => {
-            let target = src::sql_target(root, connection, env)?;
-            let found = src::sql_columns(&target, table)?;
-            let keys = src::sql_keys(&target, table)?;
-            let preview = src::sql_preview(&target, table, &found)?;
-            let picks = found
-                .into_iter()
-                .map(|f| {
-                    let key = keys.contains(&f.from);
-                    let mut p = Pick::new(f);
-                    p.key |= key;
-                    p
-                })
-                .collect();
-            (picks, preview)
-        }
-        Place::Indexed(cidx) => {
-            let found = src::indexed_columns(root.dir(), cidx)?;
-            let preview = src::indexed_preview(root.dir(), cidx, &found)?;
-            (found.into_iter().map(Pick::new).collect(), preview)
-        }
-        Place::Csv(path) => {
-            let (found, preview) = src::csv_columns(root.dir(), path, csv.0, csv.1)?;
-            (found.into_iter().map(Pick::new).collect(), preview)
-        }
-    };
-    src::classify_values(&mut picks, &preview);
-    Ok(Detail { table: table.to_string(), picks, preview })
-}
-
-fn origin(place: &Place, table: &str, csv: (char, bool)) -> Origin {
-    match place {
-        Place::Sql(connection) => Origin::Sql { connection: connection.clone(), table: table.to_string() },
-        Place::Indexed(cidx) => Origin::Indexed { cidx: cidx.clone() },
-        Place::Csv(path) => Origin::Csv { path: path.clone(), delimiter: csv.0, header: csv.1 },
-    }
-}
-
-/// Whether `ds` reads `table` at `place`.
-fn reads(ds: &DataSource, place: &Place, table: &str) -> bool {
-    match place {
-        Place::Sql(connection) => {
-            ds.kind == SourceKind::Sql && ds.connection.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(connection)) && ds.table.from.as_deref().unwrap_or(&ds.table.name) == table
-        }
-        Place::Indexed(cidx) => ds.kind == SourceKind::Indexed && ds.cidx.as_deref() == Some(cidx.as_str()),
-        Place::Csv(path) => ds.kind == SourceKind::Csv && ds.path.as_deref() == Some(path.as_str()),
-    }
-}
-
-/// `base`, or the first of `next(base, 2)`, `next(base, 3)`… that `taken` has not (case ignored).
-fn free(taken: &[String], base: &str, next: impl Fn(&str, u32) -> String) -> String {
-    let used = |n: &str| taken.iter().any(|t| t.eq_ignore_ascii_case(n));
-    if !used(base) {
-        return base.to_string();
-    }
-    (2..1000).map(|n| next(base, n)).find(|n| !used(n)).unwrap_or_else(|| base.to_string())
 }
 
 /// *Edit fields…*: each column's use, name, type, key, whether it is kept out of the field list, and its sensitivity

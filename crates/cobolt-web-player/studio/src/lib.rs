@@ -112,13 +112,13 @@ fn text_at<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key).and_then(Value::as_str).filter(|s| !s.is_empty())
 }
 
-/// The Data step's stage (spec 124 T5) for `{"lang", "opened", "catalog", "table"?, "sample"?}`: the data sources,
+/// The Data step's stage (spec 124 T5) for `{"lang", "opened", "catalog", "table"?, "sample"?, "adding"?}`: the data sources,
 /// the columns of the one whose table is `table`, and `sample`, its first rows as `api/sample` answered them
 /// ([`steps::sources_stage`]).
 #[wasm_bindgen]
 pub fn sources_stage(arg: &str) -> Result<String, String> {
     let (v, t, d) = argument(arg)?;
-    Ok(steps::sources_stage(&d, text_at(&v, "table"), v.get("sample").filter(|s| !s.is_null()), steps::StepTexts::of(t.code)))
+    Ok(steps::sources_stage(&d, text_at(&v, "table"), v.get("sample").filter(|s| !s.is_null()), v.get("adding").filter(|a| !a.is_null()), steps::StepTexts::of(t.code)))
 }
 
 /// The step an insight opens on (R2), for `{"lang", "opened", "catalog"}`: `sources`, `data` or `design`.

@@ -31,6 +31,8 @@ const state = {
   data: false, flows: null, flow: null, fsel: '', fedge: '', fgesture: null, fpreview: 0, freveal: '',
   // The Data step (spec 124 T5): on or not, and the data source whose columns show (by its table).
   sources: false, stable: '',
+  // Add data source (T6), while it is open: what `steps.rs` `add_panel` draws. Names only, never a credential.
+  adding: null, addwork: 0,
   // The preview's page and sort (T17), for the step it was set on.
   fview: { node: '', offset: 0, sort: null, desc: false },
 };
@@ -596,7 +598,76 @@ function paintSources() {
   const host = app().querySelector('.shost');
   if (!host || !state.sources || !state.opened) return;
   const sample = state.stable ? state.samples[state.stable] : null;
-  host.innerHTML = sources_stage(request({ table: state.stable, sample: sample || null }));
+  // The lists keep their place, and the control that had the focus has it again, across the repaint.
+  const scrolls = ['.sleft', '.splaces', '.stables'].map((q) => [q, host.querySelector(q)?.scrollTop || 0]);
+  const focused = host.contains(document.activeElement) ? sourceKey(document.activeElement) : '';
+  host.innerHTML = sources_stage(request({ table: state.stable, sample: sample || null, adding: state.adding }));
+  for (const [q, top] of scrolls) { const e = host.querySelector(q); if (e) e.scrollTop = top; }
+  if (focused) host.querySelector(focused)?.focus();
+}
+
+// A selector for a control of the Data step, by what it stands for.
+function sourceKey(e) {
+  if (e.dataset.place !== undefined) return `[data-place-kind="${e.dataset.placeKind}"][data-place="${CSS.escape(e.dataset.place)}"]`;
+  for (const [k, a] of [['sourceTable', 'source-table'], ['tick', 'tick'], ['look', 'look'], ['sourceact', 'sourceact'], ['csv', 'csv']]) {
+    if (e.dataset[k] !== undefined) return `[data-${a}="${CSS.escape(e.dataset[k])}"]`;
+  }
+  return '';
+}
+
+// Add data source (T6): the IDE lists the connections and files, reads the tables and writes the sources. Each
+// answer is taken only while it is still the last one asked for.
+async function addingCall(work, take) {
+  const a = state.adding;
+  if (!a) return;
+  const n = ++state.addwork;
+  Object.assign(a, { busy: true, error: '', problems: [] });
+  paintSources();
+  let answer = null;
+  try { answer = await work(); } catch (e) { if (n === state.addwork) a.error = e.message; }
+  if (n !== state.addwork || state.adding !== a) return;
+  a.busy = false;
+  if (answer) take(answer, a);
+  paintSources();
+}
+
+function openAdding() {
+  state.adding = { places: {}, kind: '', name: '', tables: [], ticked: [], table: '', look: null, delimiter: ',', header: true, busy: false, error: '', problems: [] };
+  addingCall(() => call('api/places'), (places, a) => { a.places = places; });
+}
+
+const addingPlace = (a, extra) => Object.assign({ kind: a.kind, name: a.name, delimiter: a.delimiter, header: a.header }, extra || {});
+
+function choosePlace(kind, name) {
+  Object.assign(state.adding, { kind, name, tables: [], ticked: [], table: '', look: null });
+  addingCall(() => call('api/source/tables', { kind, name }), (answer, a) => {
+    a.tables = answer.tables;
+    // A file is its one table, ticked unless a source reads it already.
+    if (kind !== 'sql') a.ticked = a.tables.filter((t) => !t.readBy).map((t) => t.name);
+    const first = a.tables.find((t) => !t.readBy) || a.tables[0];
+    if (first) lookAt(first.name);
+  });
+}
+
+function lookAt(table) {
+  Object.assign(state.adding, { table, look: null });
+  addingCall(() => call('api/source/look', addingPlace(state.adding, { table })), (look, a) => { a.look = look; });
+}
+
+async function addSources() {
+  await addingCall(async () => {
+    const answer = await call('api/source/add', addingPlace(state.adding, { tables: state.adding.ticked }));
+    if (answer.added.length) state.catalog = await call('api/catalog?id=' + encodeURIComponent(state.id));
+    return answer;
+  }, (answer, a) => {
+    if (answer.added.length) state.stable = answer.added[0].table;
+    if (!answer.problems.length) { state.adding = null; loadSample(state.stable); return; }
+    // What was written stays written; the rest stays ticked, with why.
+    const by = Object.fromEntries(answer.added.map((d) => [d.from, d.name]));
+    for (const t of a.tables) if (by[t.name]) t.readBy = by[t.name];
+    a.ticked = a.ticked.filter((n) => !by[n]);
+    a.problems = answer.problems;
+  });
 }
 
 // The step's line and what the next step needs, for the Queries step's stage.
@@ -1174,9 +1245,39 @@ document.addEventListener('click', (ev) => {
   const b = ev.target.closest && ev.target.closest('.shost button[data-source-table]');
   if (!b || !state.sources) return;
   ev.stopImmediatePropagation();
+  state.adding = null;
   state.stable = b.dataset.sourceTable;
   paintSources();
   if (!(state.stable in state.samples)) loadSample(state.stable);
+}, true);
+
+// Add data source (T6): open or cancel it, choose a place, look at a table, tick, add.
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest && ev.target.closest('.shost button');
+  if (!b || !state.sources) return;
+  const a = state.adding;
+  if (b.dataset.sourceact === 'new') { if (a) { state.adding = null; paintSources(); } else openAdding(); }
+  else if (!a) return;
+  else if (b.dataset.sourceact === 'cancel') { state.adding = null; paintSources(); }
+  else if (b.dataset.sourceact === 'all') { a.ticked = a.tables.filter((t) => !t.readBy).map((t) => t.name); paintSources(); }
+  else if (b.dataset.sourceact === 'add') addSources();
+  else if (b.dataset.place !== undefined) choosePlace(b.dataset.placeKind, b.dataset.place);
+  else if (b.dataset.look !== undefined) lookAt(b.dataset.look);
+  else return;
+  ev.stopImmediatePropagation();
+}, true);
+
+document.addEventListener('change', (ev) => {
+  const e = ev.target;
+  const a = state.adding;
+  if (!state.sources || !a || !app().querySelector('.shost')?.contains(e)) return;
+  if (e.dataset.tick !== undefined) {
+    a.ticked = a.tables.map((t) => t.name).filter((n) => (n === e.dataset.tick ? e.checked : a.ticked.includes(n)));
+    paintSources();
+  } else if (e.dataset.csv === 'delimiter') { a.delimiter = e.value; lookAt(a.table); }
+  else if (e.dataset.csv === 'header') { a.header = e.checked; lookAt(a.table); }
+  else return;
+  ev.stopImmediatePropagation();
 }, true);
 
 document.addEventListener('click', (ev) => {

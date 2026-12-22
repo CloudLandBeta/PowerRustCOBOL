@@ -246,6 +246,16 @@ fn data_sources_are_read_and_added_as_the_wizard_does() {
     assert_eq!(sql["table"], "ledger");
     let text = std::fs::read_to_string(dir.join("insights/datasources/LEDGER-B.cdsrc")).unwrap();
     assert!(text.contains("connection = \"LEDGER\"") && !text.to_ascii_lowercase().contains("password"), "no credential: {text}");
+    // The key the database declares, as the IDE's window and the Studio take it (spec 124 T6); a caller's word stands over it.
+    {
+        let target = cobolt_runtime::esql::catalog::Target::Sqlite { path: dir.join("data/ledger.db"), create: false };
+        let mut db = cobolt_runtime::esql::backend::open_target(&target).unwrap();
+        db.execute("CREATE TABLE orders (line INTEGER, order_id INTEGER, amount NUMERIC, PRIMARY KEY (order_id, line))", &[]).unwrap();
+    }
+    let keyed = ok(&mut t, "datasource_add", json!({"kind": "sql", "connection": "LEDGER", "from_table": "orders"}));
+    assert_eq!(keyed["keys"], json!(["line", "order_id"]));
+    let told = ok(&mut t, "datasource_add", json!({"kind": "sql", "connection": "LEDGER", "from_table": "orders", "name": "ORDERS-B", "table": "orders_b", "keys": ["order_id"]}));
+    assert_eq!(told["keys"], json!(["order_id"]));
     clean(&dir);
 }
 

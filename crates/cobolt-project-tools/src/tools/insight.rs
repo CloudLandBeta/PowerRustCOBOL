@@ -232,7 +232,7 @@ pub fn tools() -> Vec<Tool> {
                 "delimiter": s("csv: optional, one character; , when absent."),
                 "header": { "type": "boolean", "description": "csv: optional, whether the first line names the columns; true when absent." },
                 "columns": { "type": "array", "items": { "type": "string" }, "description": "Optional: the columns to include, by the names this tool gives them; every column when absent." },
-                "keys": { "type": "array", "items": { "type": "string" }, "description": "Optional: the key columns other tables join on; a .cidx's primary key when absent." },
+                "keys": { "type": "array", "items": { "type": "string" }, "description": "Optional: the key columns other tables join on; the primary key the database or the .cidx declares when absent." },
                 "hidden": { "type": "array", "items": { "type": "string" }, "description": "Optional: columns kept for joins but not offered as fields." },
                 "sensitivity": {
                     "type": "object",
@@ -531,7 +531,7 @@ pub fn run<H: ProjectHost>(host: &mut H, root: &ProjectRoot, name: &str, args: &
     }
 }
 
-fn kind_word(kind: SourceKind) -> &'static str {
+pub(crate) fn kind_word(kind: SourceKind) -> &'static str {
     match kind {
         SourceKind::Sql => "sql",
         SourceKind::Indexed => "indexed",
@@ -637,7 +637,7 @@ fn versions(root: &ProjectRoot, id: &str) -> Result<Value, String> {
 // ---------------------------------------------------------------------------------------------
 // Data sources
 
-fn sql_env<H: ProjectHost + ?Sized>(host: &H) -> impl Fn(&str) -> Option<String> {
+pub(crate) fn sql_env<H: ProjectHost + ?Sized>(host: &H) -> impl Fn(&str) -> Option<String> {
     let creds = host.sql_credentials();
     move |k: &str| creds.get(k).cloned().or_else(|| cobolt_runtime::esql::catalog::process_env(k))
 }
@@ -728,12 +728,15 @@ fn reference_add<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value)
 fn datasource_add<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value) -> Result<Value, String> {
     const T: &str = "datasource_add";
     let kind = need_str(args, "kind", T)?;
+    // The key the database declares, as the IDE's window takes it; a `.cidx`'s is on its columns already.
+    let mut declared: Vec<String> = Vec::new();
     let (origin, found, hint, preview) = match kind.as_str() {
         "sql" => {
             let connection = need_str(args, "connection", T)?;
             let table = need_str(args, "from_table", T)?;
             let target = src::sql_target(root, &connection, &sql_env(host))?;
             let found = src::sql_columns(&target, &table)?;
+            declared = src::sql_keys(&target, &table)?;
             let preview = src::sql_preview(&target, &table, &found).unwrap_or_default();
             (Origin::Sql { connection, table: table.clone() }, found, table, preview)
         }
@@ -777,6 +780,7 @@ fn datasource_add<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value
         .into_iter()
         .map(|f| {
             let mut p = Pick::new(f);
+            p.key |= declared.contains(&p.found.from);
             if let Some(cols) = &include {
                 p.include = cols.contains(&p.found.name);
             }

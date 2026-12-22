@@ -34,6 +34,8 @@
 //! - the Data mode's flows (spec 118 T14, [`crate::insight_flow`]): `GET /api/flows`, `GET /api/flow?name=<flow>`,
 //!   `GET /api/flow/preview?name=<flow>&node=<step>[&offset=<n>][&sort=<column's place>][&desc=1]` (a page of a
 //!   step's rows, T17), and `POST /api/flow/create`, `/api/flow/patch`, `/api/flow/undo`, `/api/flow/redo`;
+//! - **Add data source** (spec 124 T6, [`crate::insight_source`]): `GET /api/places`, `POST /api/source/tables`,
+//!   `/api/source/look` and `/api/source/add`;
 //! - `POST /api/patch` `{"id", "patch"}`, `POST /api/undo` and `POST /api/redo` `{"id"}`: the draft
 //!   changed ([`crate::insight_draft`]), written through the IDE's host so it refuses a file with unsaved
 //!   changes and reloads what was written. A write must come from the Studio's own page: the cookie, an
@@ -55,6 +57,7 @@ use serde_json::{json, Value};
 use crate::host::ProjectHost;
 use crate::insight::InsightError;
 use crate::insight_draft::{self as draft, History, Target};
+use crate::insight_source as src;
 use crate::web::devserver::{host_is_ours, mime_for, origin_is_ours, resolve, ResolveError};
 
 /// How long a launch URL stays good if no browser opens it.
@@ -474,6 +477,14 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
         let answer = with_root(shared, |host, root| sample(&*host, root, &table));
         return api(&mut stream, answer, head_only);
     }
+    // Where a data source may be added from (spec 124 T6): names only.
+    if req.path == "/api/places" {
+        let answer = with_root(shared, |_, root| {
+            let (indexed, csv) = src::local_files(root.dir());
+            Ok(json!({"connections": connections(root)?, "indexed": indexed, "csv": csv}))
+        });
+        return api(&mut stream, answer, head_only);
+    }
     if req.path == "/api/catalog" {
         let id = match id_or_bad() {
             Ok(id) => id,
@@ -519,6 +530,8 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
         }
         let answer = if req.path == "/api/call" {
             call_route(shared, &req.body)
+        } else if req.path.starts_with("/api/source/") {
+            source_route(shared, &req.path, &req.body)
         } else if req.path.starts_with("/api/flow/") {
             flow_route(shared, &req.path, &req.body)
         } else {
@@ -564,7 +577,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
 /// The routes that change the draft.
 /// The routes that change the draft, and the canvas's data call (T35): each is a POST of the
 /// Studio's own page, as JSON.
-const WRITES: &[&str] = &["/api/patch", "/api/undo", "/api/redo", "/api/use", "/api/call", "/api/flow/create", "/api/flow/patch", "/api/flow/undo", "/api/flow/redo"];
+const WRITES: &[&str] = &["/api/source/tables", "/api/source/look", "/api/source/add", "/api/patch", "/api/undo", "/api/redo", "/api/use", "/api/call", "/api/flow/create", "/api/flow/patch", "/api/flow/undo", "/api/flow/redo"];
 
 /// Why an API request did not do what it asked.
 enum ApiError {
@@ -634,6 +647,104 @@ fn write_route(shared: &Shared, path: &str, body: &[u8]) -> Result<Value, ApiErr
             _ => draft::redo(host, root, &id, &actor, &mut history),
         };
         Ok(for_studio(changed?.to_json()))
+    })
+}
+
+/// The names of the project's SQL connections, in its order.
+fn connections(root: &crate::root::ProjectRoot) -> Result<Vec<String>, ApiError> {
+    let view = cobolt_compiler::project_manifest_view(root.manifest()).map_err(|e| ApiError::Project(e.to_string()))?;
+    Ok(view.sql_connections.into_iter().map(|c| c.name).collect())
+}
+
+/// `text`, a driver's message, with none of `secrets` in it: the longest first, so one inside another leaves nothing.
+fn without_secrets(text: String, secrets: &[String]) -> String {
+    let mut longest: Vec<&String> = secrets.iter().filter(|s| !s.is_empty()).collect();
+    longest.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    longest.into_iter().fold(text, |t, s| t.replace(s.as_str(), "•••"))
+}
+
+/// **Add data source** in the Data step (spec 124 T6, R5, R6), as the IDE's window does it, over the same code. Each
+/// is a POST of the Studio's page, with `{"kind": "sql"|"indexed"|"csv", "name"}`, where `name` is one
+/// `/api/places` lists: never another path or connection string. A CSV file adds `"delimiter"` and `"header"`.
+///
+/// - `/api/source/tables`: `{"tables": [{"name", "readBy"}]}`, `readBy` the source that reads it already.
+/// - `/api/source/look` `{"table"}`: its columns as they would be added, and its first rows.
+/// - `/api/source/add` `{"tables": [names]}`: a source of each, written by the IDE; `{"added", "problems"}`.
+///
+/// The IDE reads the database with the credentials it keeps. None is in an answer, a driver's error included.
+fn source_route(shared: &Shared, path: &str, body: &[u8]) -> Result<Value, ApiError> {
+    let v: Value = serde_json::from_slice(body).map_err(|e| ApiError::Bad(format!("the body is not JSON: {e}")))?;
+    let text = |k: &str| v[k].as_str().filter(|t| !t.is_empty()).map(str::to_string).ok_or_else(|| ApiError::Bad(format!("\"{k}\": a name")));
+    let (kind, name) = (text("kind")?, text("name")?);
+    let delimiter = match v["delimiter"].as_str() {
+        None | Some("") => ',',
+        Some(d) => d.chars().next().filter(|_| d.chars().count() == 1).ok_or_else(|| ApiError::Bad("\"delimiter\": one character".into()))?,
+    };
+    let csv = (delimiter, v["header"].as_bool().unwrap_or(true));
+    with_root(shared, |host, root| {
+        let (indexed, csvs) = src::local_files(root.dir());
+        let (place, listed) = match kind.as_str() {
+            "sql" => (src::Place::Sql(name.clone()), connections(root)?),
+            "indexed" => (src::Place::Indexed(name.clone()), indexed),
+            "csv" => (src::Place::Csv(name.clone()), csvs),
+            _ => return Err(ApiError::Bad("\"kind\": sql, indexed or csv".into())),
+        };
+        if !listed.contains(&name) {
+            return Err(ApiError::Bad(format!("the project has no {name} to read tables from")));
+        }
+        let secrets: Vec<String> = host.sql_credentials().into_values().collect();
+        let said = |e: String| without_secrets(e, &secrets);
+        let failed = |e: String| ApiError::Unavailable(said(e));
+        let (existing, _) = crate::insight_model::project_sources(root).map_err(ApiError::Project)?;
+        match path {
+            "/api/source/tables" => {
+                let env = crate::tools::insight::sql_env(&*host);
+                let tables = place.tables(root, &env).map_err(failed)?;
+                let rows: Vec<Value> = tables
+                    .into_iter()
+                    .map(|t| json!({"readBy": existing.iter().find(|d| place.read_by(d, &t)).map(|d| d.name.clone()), "name": t}))
+                    .collect();
+                Ok(json!({"tables": rows}))
+            }
+            "/api/source/look" => {
+                let env = crate::tools::insight::sql_env(&*host);
+                let d = src::read_table(root, &place, &text("table")?, csv, &env).map_err(failed)?;
+                let columns: Vec<Value> = d
+                    .picks
+                    .iter()
+                    .map(|p| json!({"name": p.found.name, "from": p.found.from, "type": p.found.kind, "key": p.key, "sensitivity": p.sensitivity, "why": p.why}))
+                    .collect();
+                Ok(json!({"table": d.table, "columns": columns, "rows": d.preview.rows}))
+            }
+            _ => {
+                let mut tables: Vec<src::Ticked> = Vec::new();
+                for t in v["tables"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                    if !tables.iter().any(|x| x.table == t) {
+                        tables.push(src::Ticked { table: t.to_string(), ..Default::default() });
+                    }
+                }
+                if tables.is_empty() {
+                    return Err(ApiError::Bad("\"tables\": the tables to add".into()));
+                }
+                // A file is its own one table.
+                if !matches!(place, src::Place::Sql(_)) && tables.iter().any(|t| t.table != name) {
+                    return Err(ApiError::Bad(format!("{name} is its own one table")));
+                }
+                let sources = {
+                    let env = crate::tools::insight::sql_env(&*host);
+                    src::sources_of(root, &place, tables, csv, &env, &existing)
+                };
+                let sources = sources.map_err(|p| ApiError::Insight(InsightError::Invalid(p.into_iter().map(&said).collect())))?;
+                let (mut added, mut problems) = (Vec::new(), Vec::new());
+                for ds in &sources {
+                    match src::add_source(host, root, ds) {
+                        Ok(a) => added.push(json!({"name": ds.name, "table": ds.table.name, "file": a.rel, "from": ds.table.from.clone().unwrap_or_else(|| name.clone())})),
+                        Err(e) => problems.push(format!("{}: {}", ds.name, said(e))),
+                    }
+                }
+                Ok(json!({"added": added, "problems": problems}))
+            }
+        }
     })
 }
 
@@ -750,6 +861,14 @@ fn api(stream: &mut TcpStream, answer: Result<Value, ApiError>, head_only: bool)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Spec 124 R6: a driver's message reaches the browser without the user or the password the IDE keeps.
+    #[test]
+    fn a_drivers_message_carries_no_credential() {
+        let secrets = ["app".to_string(), "app-S3cret".to_string(), String::new()];
+        let said = without_secrets("password app-S3cret refused for user app".into(), &secrets);
+        assert_eq!(said, "password ••• refused for user •••");
+    }
 
     #[test]
     fn the_cookie_and_query_readers_take_only_their_own_names() {
