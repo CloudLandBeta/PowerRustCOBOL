@@ -242,16 +242,16 @@ fn write_file_section(out: &mut String, def: &IndexedDefinition) {
 fn write_field(out: &mut String, field: &IndexedField, indent: usize) {
     let pad = " ".repeat(indent);
     if field.children.is_empty() {
-        if field.pic.is_empty() {
+        // Strip any custom PIC marker so the emitted COBOL source code is clean.
+        let pic = field.pic.trim_start_matches('\u{200B}');
+        if pic.is_empty() && !field.usage.without_picture() {
             return;
         }
         let usage = usage_suffix(field.usage);
-        // Strip any custom PIC marker so the emitted COBOL source code is clean.
-        let pic = field.pic.trim_start_matches('\u{200B}');
-        out.push_str(&format!(
-            "{pad}{:02} {} PIC {}",
-            field.level, field.name, pic
-        ));
+        out.push_str(&format!("{pad}{:02} {}", field.level, field.name));
+        if !field.usage.without_picture() {
+            out.push_str(&format!(" PIC {pic}"));
+        }
         if !usage.is_empty() {
             out.push_str(&format!(" {usage}"));
         }
@@ -304,6 +304,9 @@ fn usage_suffix(usage: FieldUsage) -> &'static str {
         FieldUsage::PackedDecimal => "USAGE IS PACKED-DECIMAL",
         FieldUsage::Index => "USAGE IS INDEX",
         FieldUsage::Pointer => "USAGE IS POINTER",
+        FieldUsage::Comp1 => "USAGE IS COMP-1",
+        FieldUsage::Comp2 => "USAGE IS COMP-2",
+        FieldUsage::Comp5 => "USAGE IS COMP-5",
     }
 }
 

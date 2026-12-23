@@ -38,6 +38,7 @@ pub mod expr;
 pub mod program;
 pub mod rust_types;
 pub mod sql;
+pub mod storage;
 pub mod stmt;
 pub mod value_methods;
 

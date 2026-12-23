@@ -1504,6 +1504,7 @@ fn build_tree(items: Vec<DataDecl>) -> Vec<DataDecl> {
         children_of: &[Vec<usize>],
         items: &mut Vec<Option<DataDecl>>,
         inherited_sign: Option<cobolt_ast::data::SignClause>,
+        inherited_usage: Usage,
     ) -> DataDecl {
         let mut node = items[idx].take().unwrap();
         // A SIGN clause written on a group applies to every subordinate signed
@@ -1511,8 +1512,25 @@ fn build_tree(items: Vec<DataDecl>) -> Vec<DataDecl> {
         // group overrides it for its own subtree (NC116A TEST-17/TEST-18).
         node.sign = node.sign.or(inherited_sign);
         let pass_down = node.sign;
+        // A USAGE written on a group applies to every elementary number below
+        // it that names none of its own: `01 TOTALS COMP-3. 05 NET PIC 9(7).`
+        // makes NET a packed item.
+        let is_group = children_of[idx].iter().any(|&c| items[c].as_ref().is_some_and(|c| c.level != 88));
+        let takes_it = match &node.picture {
+            Some(p) => p.kind == PicKind::Numeric,
+            // The usages that need no PICTURE.
+            None => matches!(inherited_usage, Usage::Comp1 | Usage::Comp2 | Usage::Index | Usage::Pointer),
+        };
+        if node.usage == Usage::Display && !is_group && takes_it {
+            node.usage = inherited_usage;
+        }
+        let usage_down = match node.usage {
+            Usage::Display => inherited_usage,
+            Usage::National | Usage::Utf8 | Usage::ObjectReference => Usage::Display,
+            own => own,
+        };
         for &ci in &children_of[idx] {
-            let child = build_node(ci, children_of, items, pass_down);
+            let child = build_node(ci, children_of, items, pass_down, usage_down);
             node.children.push(child);
         }
         node
@@ -1520,7 +1538,7 @@ fn build_tree(items: Vec<DataDecl>) -> Vec<DataDecl> {
 
     roots
         .into_iter()
-        .map(|i| build_node(i, &children_of, &mut items_opt, None))
+        .map(|i| build_node(i, &children_of, &mut items_opt, None, Usage::Display))
         .collect()
 }
 

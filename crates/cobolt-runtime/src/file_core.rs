@@ -17,7 +17,7 @@
 //! the RELATIVE KEY's values, writing the status into the FILE STATUS item, the statement's
 //! phrases and the USE procedures, a report printed into a Viewer, and `LINAGE`.
 
-use crate::files::RecordLayout;
+use crate::files::{EarlierLayout, RecordLayout};
 use crate::indexed::{status, IndexedEngine, IndexedStore, KeySpec, OpenMode, ReadDir, StartOp};
 use crate::relative::RelativeFile;
 use crate::seqfile::{RecordPlace, SeqRead, SequentialFile};
@@ -106,6 +106,61 @@ pub fn open_keyed(optional: bool, existed: bool, mode: OpenMode, open: impl FnOn
     } else {
         code
     }
+}
+
+/// What a developer is told when an `OPEN` answers 39 because the file is of the
+/// form releases before 2.1.244 wrote ([`EarlierLayout`]).
+pub const EARLIER_FORM: &str = "the file was written by a release before 2.1.244, which stored COMP, COMP-3, BINARY and the other \
+computational items as digits; convert it with a program that reads it through the same record declared USAGE DISPLAY";
+
+/// Whether the INDEXED file at `path` holds its computational items as digits: its header gives the
+/// length of its records, and the first record tells when the two forms have one length. Asked
+/// before the engine opens the file, which may write to one it opens I-O.
+pub fn indexed_is_earlier(earlier: &EarlierLayout, decl: &IndexedDecl, path: &str, default: IndexedEngine) -> bool {
+    if !earlier.same_width() {
+        // The redb engine compares the record length itself.
+        let info = if decl.memory {
+            crate::indexed::IndexedFile::inspect_path(path).ok().flatten()
+        } else if detect_container_engine(path) == Some(IndexedEngine::Rust) {
+            crate::indexed_disk::DiskIndexedFile::inspect_path(path).ok().flatten()
+        } else {
+            None
+        };
+        return info.is_some_and(|i| earlier.is_width_of(i.record_format.max_len() as usize));
+    }
+    let mut engine = indexed_engine(decl, path, default, Default::default(), Default::default());
+    if !engine.open(OpenMode::Input).starts_with('0') {
+        return false;
+    }
+    let (first, _) = engine.read_seq(ReadDir::Next);
+    engine.close();
+    first.is_some_and(|rec| earlier.wrote(rec.as_ref()))
+}
+
+/// Whether the RELATIVE file just opened holds its computational items as digits.
+pub fn relative_is_earlier(earlier: &EarlierLayout, file: &mut RelativeFile, path: &str) -> bool {
+    if !earlier.same_width() {
+        return earlier.is_width_of(file.record_len());
+    }
+    let mut probe = relative_engine(path, file.record_len(), false, false);
+    if !probe.open(OpenMode::Input).starts_with('0') {
+        return false;
+    }
+    let (first, _, _) = probe.read_seq(ReadDir::Next);
+    probe.close();
+    first.is_some_and(|rec| earlier.wrote(rec.as_ref()))
+}
+
+/// Whether the record-SEQUENTIAL file at `path` holds its computational items as digits. Its
+/// records carry no length, so the file's own size or its first record has to tell.
+pub fn sequential_is_earlier(earlier: &EarlierLayout, record_len: usize, path: &str) -> bool {
+    use std::io::Read;
+    let Ok(mut file) = std::fs::File::open(path) else { return false };
+    if !earlier.same_width() {
+        return file.metadata().is_ok_and(|m| m.is_file() && earlier.is_size_of(m.len()));
+    }
+    let mut first = vec![0u8; record_len];
+    file.read_exact(&mut first).is_ok() && earlier.wrote(&first)
 }
 
 /// What an INDEXED file's engine is built from: the record's length, its keys, and the `SELECT`'s

@@ -68,7 +68,7 @@ FD CUST.
     05 CUST-ID     PIC 9(6).
     05 CUST-NAME   PIC X(20).
     05 BALANCE     PIC S9(7)V99 COMP-3.
-    05 BAL-TEXT    REDEFINES BALANCE PIC X(9).
+    05 BAL-TEXT    REDEFINES BALANCE PIC X(5).
     05 FLAG        PIC X.
         88 IS-VIP  VALUE "V".
     05 TAIL        PIC X(4).
@@ -96,14 +96,14 @@ MAIN-PARA.
 fn assert_customer_definition(text: &str) {
     for needle in [
         "FD CUST.\n",
-        "01 CUST-REC. *> @0+40\n",
+        "01 CUST-REC. *> @0+36\n",
         "05 CUST-ID PIC 9(6). *> @0+6\n",
         "05 CUST-NAME PIC X(20). *> @6+20\n",
-        "05 BALANCE PIC S9(7)V99 COMP-3. *> @26+9\n",
-        "05 BAL-TEXT REDEFINES BALANCE PIC X(9). *> @26+9\n",
-        "05 FLAG PIC X. *> @35+1\n",
+        "05 BALANCE PIC S9(7)V99 COMP-3. *> @26+5\n",
+        "05 BAL-TEXT REDEFINES BALANCE PIC X(5). *> @26+5\n",
+        "05 FLAG PIC X. *> @31+1\n",
         "88 IS-VIP VALUE \"V\".\n",
-        "05 TAIL PIC X(4). *> @36+4\n",
+        "05 TAIL PIC X(4). *> @32+4\n",
     ] {
         assert!(text.contains(needle), "missing `{needle}` in:\n{text}");
     }
@@ -158,17 +158,37 @@ fn the_import_names_every_field_from_the_file_alone() {
     let id = by_name("CUST-ID");
     assert_eq!((id.pic.as_str(), id.offset, id.length), ("9(6)", Some(0), Some(6)));
     let bal = by_name("BALANCE");
-    assert_eq!((bal.pic.as_str(), bal.usage, bal.offset, bal.length), ("S9(7)V99", cobolt_indexed::FieldUsage::Comp3, Some(26), Some(9)));
+    assert_eq!((bal.pic.as_str(), bal.usage, bal.offset, bal.length), ("S9(7)V99", cobolt_indexed::FieldUsage::Comp3, Some(26), Some(5)));
     let text = by_name("BAL-TEXT");
     assert_eq!(text.redefines.as_deref(), Some("BALANCE"));
-    assert_eq!((text.offset, text.length), (Some(26), Some(9)));
+    assert_eq!((text.offset, text.length), (Some(26), Some(5)));
     assert!(root.children.iter().all(|f| f.name != "IS-VIP"), "a condition name is no field");
     assert_eq!(root.children.len(), 6, "{:?}", root.children.iter().map(|f| &f.name).collect::<Vec<_>>());
 
     assert_eq!(def.keys.primary.parts[0].field_name, "CUST-ID", "the key is named after its field");
     assert_eq!(def.keys.alternates[0].parts[0].field_name, "CUST-NAME");
-    assert_eq!(def.record_length(), 40);
+    assert_eq!(def.record_length(), 36);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A file written before 2.1.244 holds a computational item as its digits, and its definition says so: the
+/// item is imported as the DISPLAY field its bytes are.
+#[test]
+fn a_computational_field_held_as_digits_is_imported_as_display() {
+    use cobolt_indexed::FieldUsage;
+    let text = "FD OLD\n    RECORD CONTAINS 20 CHARACTERS.\n01 OLD-REC. *> @0+20\n    05 OLD-ID PIC 9(6). *> @0+6\n    \
+                05 BALANCE PIC S9(7)V99 COMP-3. *> @6+9\n    05 STOCK PIC S9(9) COMP-5. *> @15+4\n    05 KIND PIC X. *> @19+1\n";
+    let fields = cobolt_runtime::indexed_import::fields_from_definition(text).expect("a record");
+    let seen: Vec<_> = fields[0].children.iter().map(|f| (f.usage, f.offset, f.length)).collect();
+    assert_eq!(
+        seen,
+        [
+            (FieldUsage::Display, Some(0), Some(6)),
+            (FieldUsage::Display, Some(6), Some(9)),
+            (FieldUsage::Comp5, Some(15), Some(4)),
+            (FieldUsage::Display, Some(19), Some(1)),
+        ]
+    );
 }
 
 /// A file with no definition — the key schema is all it has — still imports, as
@@ -198,13 +218,13 @@ fn a_program_converts_an_older_file_when_it_opens_it_for_writing() {
     use cobolt_runtime::indexed_disk::DiskIndexedFile;
     let dir = temp_dir("convert");
     let path = dir.join("cust.idx");
-    // A file with the customer's keys and 40-byte records, but no definition.
+    // A file with the customer's keys and 36-byte records, but no definition.
     let key = KeySpec { parts: Vec::new(), offset: 0, len: 6, duplicates: false };
     let alt = KeySpec { parts: Vec::new(), offset: 6, len: 20, duplicates: true };
-    let mut f = DiskIndexedFile::new(&path, 40, key, vec![alt]);
+    let mut f = DiskIndexedFile::new(&path, 36, key, vec![alt]);
     assert_eq!(f.open(OpenMode::Output), "00");
     let mut rec = b"000001ANA                 ".to_vec();
-    rec.resize(40, b' ');
+    rec.resize(36, b' ');
     assert_eq!(f.write(&rec), "00");
     f.close();
     assert!(inspect_any_path(&path).unwrap().unwrap().definition.is_none());
@@ -224,7 +244,7 @@ FD CUST.
     05 CUST-ID     PIC 9(6).
     05 CUST-NAME   PIC X(20).
     05 BALANCE     PIC S9(7)V99 COMP-3.
-    05 BAL-TEXT    REDEFINES BALANCE PIC X(9).
+    05 BAL-TEXT    REDEFINES BALANCE PIC X(5).
     05 FLAG        PIC X.
         88 IS-VIP  VALUE "V".
     05 TAIL        PIC X(4).
@@ -248,7 +268,7 @@ MAIN-PARA.
     // …with its record intact.
     let mut g = DiskIndexedFile::new(
         &path,
-        40,
+        36,
         KeySpec { parts: Vec::new(), offset: 0, len: 6, duplicates: false },
         vec![KeySpec { parts: Vec::new(), offset: 6, len: 20, duplicates: true }],
     );

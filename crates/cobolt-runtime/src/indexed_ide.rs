@@ -114,7 +114,7 @@ pub fn definition_text_of(def: &IndexedDefinition) -> String {
         DataDecl {
             level: f.level,
             name: Some(f.name.clone()),
-            picture: leaf.then(|| PicClause {
+            picture: (leaf && !f.pic.is_empty()).then(|| PicClause {
                 template: f.pic.trim_start_matches('\u{200B}').to_owned(),
                 kind,
                 digits: 0,
@@ -130,6 +130,9 @@ pub fn definition_text_of(def: &IndexedDefinition) -> String {
                 FieldUsage::PackedDecimal => Usage::PackedDecimal,
                 FieldUsage::Index => Usage::Index,
                 FieldUsage::Pointer => Usage::Pointer,
+                FieldUsage::Comp1 => Usage::Comp1,
+                FieldUsage::Comp2 => Usage::Comp2,
+                FieldUsage::Comp5 => Usage::Comp5,
             },
             object_class: None,
             occurs: f.occurs.map(|n| OccursClause {

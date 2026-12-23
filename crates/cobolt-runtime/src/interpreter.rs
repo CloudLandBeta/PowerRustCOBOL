@@ -225,6 +225,9 @@ struct FileSpec {
     /// The FD's `RECORD` clause, when it has one. Its only run-time
     /// consequence is whether records vary in length.
     sizing: Option<cobolt_ast::data::RecordSizing>,
+    /// How the records looked when every USAGE was stored as digits, for a file
+    /// with computational items: an `OPEN` refuses one of that form.
+    earlier: Option<crate::files::EarlierLayout>,
     /// `SELECT OPTIONAL` — the file need not be present when the program runs.
     optional: bool,
     /// `LINAGE` page layout, when the FD declares one. Its presence is what
@@ -962,6 +965,7 @@ fn collect_file_specs(
     let mut fd_linage: HashMap<String, cobolt_ast::data::Linage> = HashMap::new();
     let mut fd_sizing: HashMap<String, cobolt_ast::data::RecordSizing> = HashMap::new();
     let mut fd_text: HashMap<String, String> = HashMap::new();
+    let mut fd_earlier: HashMap<String, crate::files::EarlierLayout> = HashMap::new();
     if let Some(data) = &program.data {
         for section in &data.sections {
             if let DataSection::FileSection(fds) = section {
@@ -976,6 +980,9 @@ fn collect_file_specs(
                     // The FD as text, each item with the bytes it takes: what an
                     // indexed file this program creates carries inside itself.
                     fd_text.insert(fkey.clone(), crate::files::fd_definition(fd));
+                    if let Some(earlier) = crate::files::EarlierLayout::of(&fd.records) {
+                        fd_earlier.insert(fkey.clone(), earlier);
+                    }
                     if let Some(first) = fd.records.first() {
                         fd_layout.insert(fkey.clone(), crate::files::compute_layout(first));
                     }
@@ -1040,6 +1047,7 @@ fn collect_file_specs(
                         layout: fd_layout.get(&key).cloned().unwrap_or_default(),
                         record_layouts: fd_layouts.get(&key).cloned().unwrap_or_default(),
                         sizing: fd_sizing.get(&key).cloned(),
+                        earlier: fd_earlier.get(&key).cloned(),
                         optional: fc.optional,
                         linage: fd_linage.get(&key).cloned(),
                         definition: fd_text.get(&key).cloned(),
@@ -1147,6 +1155,13 @@ fn make_indexed_engine(
     log_level: crate::indexed_log::LogLevel,
     log_format: crate::indexed_log::LogFormat,
 ) -> Box<dyn crate::indexed::IndexedStore> {
+    // The engine itself, and which container it writes, are chosen where the
+    // native runner chooses them too (DESKTOP-WASM-001 T38).
+    crate::file_core::indexed_engine(&indexed_decl(spec), path, engine, log_level, log_format)
+}
+
+/// An INDEXED file's record length, keys and container, from its `SELECT` and FD.
+fn indexed_decl(spec: &FileSpec) -> crate::file_core::IndexedDecl {
     use crate::indexed::KeySpec;
     use cobolt_ast::program::StorageMode;
     let layout = &spec.layout;
@@ -1174,9 +1189,7 @@ fn make_indexed_engine(
             names.push(Some(ak.field.clone()));
         }
     }
-    // The engine itself, and which container it writes, are chosen where the
-    // native runner chooses them too (DESKTOP-WASM-001 T38).
-    let decl = crate::file_core::IndexedDecl {
+    crate::file_core::IndexedDecl {
         reclen,
         primary,
         alts,
@@ -1186,8 +1199,7 @@ fn make_indexed_engine(
         compressing: spec.data_compressing,
         persist: spec.persist,
         definition: spec.definition.clone(),
-    };
-    crate::file_core::indexed_engine(&decl, path, engine, log_level, log_format)
+    }
 }
 
 /// Which argument of a list is the greatest (or the least), by position.
@@ -6234,7 +6246,10 @@ impl Interpreter {
             }
             // A 66-level RENAMES receiver distributes across its covered items.
             if self.env.is_renames(&name) {
-                self.env.set_renames(&name, &val.as_display_string());
+                match src_bytes.as_deref().filter(|_| src_is_group) {
+                    Some(b) => self.env.set_renames_bytes(&name, b),
+                    None => self.env.set_renames(&name, &val.as_display_string()),
+                }
                 continue;
             }
             // A group receiver is an alphanumeric move into the record it names:
@@ -6427,8 +6442,9 @@ impl Interpreter {
                 // the receiver was left as it was. NC208A's `MOVE-CORR-G5` is a
                 // group of `XXX` + `99` on the sending side and a plain `X(5)`
                 // on the receiving side (`MOV-TEST-F1-5`).
-                let val = match self.env.group_value(&fk) {
-                    Some(g) => CobolValue::from_str(&g, g.len()),
+                let from_group = self.env.group_bytes(&fk);
+                let val = match from_group.clone() {
+                    Some(bytes) => CobolValue::String { capacity: bytes.len(), bytes },
                     None => self
                         .env
                         .get(&fk)
@@ -6449,6 +6465,8 @@ impl Interpreter {
                 if self.env.is_group(&tk) {
                     let text = src_digits.unwrap_or_else(|| val.as_display_string());
                     self.store_text(&tk, &text);
+                } else if let Some(bytes) = from_group.filter(|_| self.env.storage_of(&tk).is_some()) {
+                    self.env.set_move_bytes(&tk, &bytes);
                 } else {
                     match src_digits {
                         Some(digits) if self.env.is_alphanumeric_field(&tk) => {
@@ -8493,7 +8511,11 @@ impl Interpreter {
     /// Write an INSPECT's result back, restoring the operational sign that was
     /// taken off the item's character positions on the way in.
     fn store_inspect_text(&mut self, name: &str, s: &str, overpunched: bool) {
-        if overpunched {
+        if self.env.group_is_binary(name) {
+            // One character per byte, as `exec_inspect` read them.
+            let bytes: Vec<u8> = s.chars().map(|c| u8::try_from(c as u32).unwrap_or(0xFF)).collect();
+            self.env.set_group_bytes(name, &bytes);
+        } else if overpunched {
             self.store_text(name, &format!("-{s}"));
         } else {
             self.store_text(name, s);
@@ -8520,7 +8542,14 @@ impl Interpreter {
         // subordinate items — so reading one through `get` yielded the empty
         // string and INSPECT tallied *nothing at all* on any group operand,
         // variable-length or not (NC247A INS-TEST-F1-1).
+        //
+        // A group with a computational item in it holds bytes, not text: each
+        // byte is one character position, written back as the byte it is.
+        let binary = self.env.group_is_binary(&name);
         let mut s = match self.env.group_value(&name) {
+            Some(_) if binary => {
+                self.env.group_bytes(&name).unwrap_or_default().into_iter().map(char::from).collect()
+            }
             Some(g) => g,
             None => self
                 .env
@@ -8541,7 +8570,7 @@ impl Interpreter {
         // A national or UTF-8 item is inspected by CHARACTER: positions,
         // CHARACTERS and BEFORE/AFTER count characters, not bytes (spec 077,
         // D9). Everything else keeps its byte positions.
-        let chars = self.env.char_class(&name).is_some();
+        let chars = binary || self.env.char_class(&name).is_some();
         // Only the selected positions are inspected; the characters before and
         // after them are kept aside and put back unchanged.
         let mut outside: Option<(String, String)> = None;
@@ -9280,6 +9309,18 @@ impl Interpreter {
                     self.indexed_log_format,
                 );
                 engine.set_registered_user(reg_user.clone());
+                // A file whose computational items are digits is refused, as one
+                // whose record length differs already is.
+                let earlier = spec.earlier.as_ref().filter(|_| existed && !matches!(mode, OpenMode::Output));
+                if earlier.is_some_and(|e| {
+                    crate::file_core::indexed_is_earlier(e, &indexed_decl(&spec), &path, self.indexed_engine)
+                }) {
+                    tracing::warn!("OPEN '{}' ({}): {}", raw, path, crate::file_core::EARLIER_FORM);
+                    self.forget_failed_open(&file);
+                    self.set_file_status(&file, crate::indexed::status::ATTR_MISMATCH);
+                    self.fire_declarative(&file, crate::indexed::status::ATTR_MISMATCH, false)?;
+                    continue;
+                }
                 // `SELECT OPTIONAL` applies to a keyed file exactly as it does
                 // to a sequential one, and the rules were only ever written for
                 // the sequential branch. A file that is not there opens anyway
@@ -9301,6 +9342,14 @@ impl Interpreter {
                     // Spec 108 R9 — where this file is, so a control borrows it.
                     self.partiql_note_open(&file, &path);
                 } else {
+                    if code == crate::indexed::status::ATTR_MISMATCH && earlier.is_some() {
+                        tracing::warn!(
+                            "OPEN '{}' ({}): the file's records are not the ones the FD describes. If {}",
+                            raw,
+                            path,
+                            crate::file_core::EARLIER_FORM
+                        );
+                    }
                     self.forget_failed_open(&file);
                 }
                 self.set_file_status(&file, code);
@@ -9329,7 +9378,16 @@ impl Interpreter {
                 // otherwise be refused with 35, so the container is
                 // materialised by opening it I-O and the first READ then finds
                 // it empty.
-                let code = crate::file_core::open_keyed(spec.optional, existed, map_open_mode(mode), |m| engine.open(m));
+                let mut code = crate::file_core::open_keyed(spec.optional, existed, map_open_mode(mode), |m| engine.open(m));
+                if code.starts_with('0')
+                    && existed
+                    && !matches!(mode, OpenMode::Output)
+                    && spec.earlier.as_ref().is_some_and(|e| crate::file_core::relative_is_earlier(e, &mut engine, &path))
+                {
+                    tracing::warn!("OPEN '{}' ({}): {}", raw, path, crate::file_core::EARLIER_FORM);
+                    engine.close();
+                    code = crate::indexed::status::ATTR_MISMATCH;
+                }
                 if code.starts_with('0') {
                     self.open_files
                         .insert(file.clone(), OpenFile::Relative(Box::new(engine)));
@@ -9352,6 +9410,18 @@ impl Interpreter {
             if crate::seqfile::SequentialFile::refuses_absent(existed, spec.optional, seq_mode) {
                 self.set_file_status(&file, "35");
                 self.fire_declarative(&file, "35", false)?;
+                continue;
+            }
+            if org == FileOrganization::Sequential
+                && existed
+                && !matches!(mode, OpenMode::Output)
+                && !spec.is_varying()
+                && spec.earlier.as_ref().is_some_and(|e| crate::file_core::sequential_is_earlier(e, spec.layout.len, &path))
+            {
+                tracing::warn!("OPEN '{}' ({}): {}", raw, path, crate::file_core::EARLIER_FORM);
+                self.forget_failed_open(&file);
+                self.set_file_status(&file, crate::indexed::status::ATTR_MISMATCH);
+                self.fire_declarative(&file, crate::indexed::status::ATTR_MISMATCH, false)?;
                 continue;
             }
             let result = crate::seqfile::SequentialFile::open(
@@ -10190,7 +10260,7 @@ impl Interpreter {
     /// The layout is the fallback for a record the environment does not hold as
     /// one item.
     fn overlay_record_area(&self, spec: &FileSpec, record: &str, buf: &mut [u8]) {
-        match self.env.display_bytes(record) {
+        match self.env.record_bytes(record) {
             Some(bytes) => {
                 let n = bytes.len().min(buf.len());
                 buf[..n].copy_from_slice(&bytes[..n]);
@@ -11877,7 +11947,7 @@ impl Interpreter {
                             .find(|(n, _)| n == pk)
                             .map(|(_, l)| l)
                         {
-                            if let Some(bytes) = self.env.display_bytes(ak) {
+                            if let Some(bytes) = self.env.record_bytes(ak) {
                                 if bytes.len() == *total {
                                     // A view's fields are the callee's private
                                     // window over the argument's bytes — they
@@ -12021,10 +12091,10 @@ impl Interpreter {
                 // current bytes first, then each named leaf rendered over its
                 // own slice, so FILLER positions keep what the caller had.
                 for (ak, total, fields) in &record_views {
-                    if let Some(mut bytes) = self.env.display_bytes(ak) {
+                    if let Some(mut bytes) = self.env.record_bytes(ak) {
                         if bytes.len() == *total {
                             for (n, off, len) in fields {
-                                if let Some(fb) = self.env.display_bytes(n) {
+                                if let Some(fb) = self.env.record_bytes(n) {
                                     if fb.len() == *len {
                                         bytes[*off..*off + *len].copy_from_slice(&fb);
                                     }
@@ -12036,6 +12106,8 @@ impl Interpreter {
                             // group key stored to an orphan slot nothing reads.
                             if self.env.group_width(ak).is_some() {
                                 self.env.set_group_bytes(ak, &bytes);
+                            } else if self.env.storage_of(ak).is_some() {
+                                self.env.set_verbatim_bytes(ak, &bytes);
                             } else {
                                 self.env.set_bytes(ak, &bytes);
                             }
@@ -15905,9 +15977,9 @@ impl Interpreter {
                 // A 66-level RENAMES item synthesizes its value from the items
                 // it regroups.
                 if self.env.is_renames(&key) {
-                    let s = self.env.renames_value(&key).unwrap_or_default();
-                    let n = s.len();
-                    return Ok(CobolValue::from_str(&s, n));
+                    let bytes = self.env.renames_bytes(&key).unwrap_or_default();
+                    let n = bytes.len();
+                    return Ok(CobolValue::String { bytes, capacity: n });
                 }
                 // A group item is the concatenation of its subordinate items and
                 // is alphanumeric whatever they are, so it is read from them and
@@ -15956,9 +16028,9 @@ impl Interpreter {
                 // qualified read fell through to the storage lookup, found no
                 // slot (a RENAMES owns none) and read 0 (NC252A RENAM-TEST-10).
                 if self.env.is_renames(&key) {
-                    let s = self.env.renames_value(&key).unwrap_or_default();
-                    let n = s.len();
-                    return Ok(CobolValue::from_str(&s, n));
+                    let bytes = self.env.renames_bytes(&key).unwrap_or_default();
+                    let n = bytes.len();
+                    return Ok(CobolValue::String { bytes, capacity: n });
                 }
                 // `A OF B` may name a group just as a bare reference may, and is
                 // read byte-for-byte for the same reason.
@@ -16052,15 +16124,15 @@ impl Interpreter {
                         // every reference-modified table element came back
                         // empty (NC224A).
                         let key = self.resolve_lvalue(base);
-                        self.env.display_string(&key)
+                        self.refmod_bytes(&key)
                     }
                     _ => None,
                 };
                 let text = match text {
                     Some(t) => t,
-                    None => self.eval_expr(base, *s)?.as_display_string(),
+                    None => value_bytes(&self.eval_expr(base, *s)?),
                 };
-                let bytes = text.as_bytes();
+                let bytes = &text[..];
                 let start_i = self.eval_expr(start, *s)?.as_i64().unwrap_or(1).max(1) as usize; // 1-based
                 let begin = (start_i - 1).min(bytes.len());
                 let len = match length {
@@ -16068,9 +16140,8 @@ impl Interpreter {
                     None => bytes.len().saturating_sub(begin),
                 };
                 let end = (begin + len).min(bytes.len());
-                let s = String::from_utf8_lossy(&bytes[begin..end]).into_owned();
-                let n = s.len();
-                Ok(CobolValue::from_str(&s, n))
+                let n = end - begin;
+                Ok(CobolValue::String { bytes: bytes[begin..end].to_vec(), capacity: n })
             }
 
             Expr::FunctionCall {
@@ -16581,6 +16652,10 @@ impl Interpreter {
                     if let Some(class) = self.env.char_class(&key) {
                         return Ok(CobolValue::from_i64(class.width() as i64));
                     }
+                    // So is a computational one, by the bytes of its USAGE.
+                    if let Some(storage) = self.env.storage_of(&key) {
+                        return Ok(CobolValue::from_i64(storage.len as i64));
+                    }
                     if self.env.has_char_classes() && self.env.is_group(&key) {
                         return Ok(CobolValue::from_i64(self.env.stored_width(&key) as i64));
                     }
@@ -16826,6 +16901,16 @@ impl Interpreter {
         }
     }
 
+    /// `IS NUMERIC` of a computational item, by its bytes: packed digits have
+    /// to be digits. `None` for any other operand.
+    fn computational_is_numeric(&mut self, e: &Expr) -> Option<bool> {
+        if !matches!(e, Expr::Identifier(..) | Expr::Qualified { .. } | Expr::Subscript { .. }) {
+            return None;
+        }
+        let key = self.resolve_lvalue(e);
+        self.env.computational_is_numeric(&key)
+    }
+
     /// Read a **numeric-declared** operand back through its own PICTURE.
     ///
     /// A group `MOVE` is an alphanumeric move: it transfers characters and
@@ -16945,7 +17030,9 @@ impl Interpreter {
                     // holding characters (a group MOVE can leave one that way)
                     // keeps the value-based reading below.
                     DataClass::Numeric => {
-                        if v.is_numeric() {
+                        if let Some(numeric) = self.computational_is_numeric(expr) {
+                            numeric
+                        } else if v.is_numeric() {
                             true
                         } else if self.is_nonnumeric_operand(expr) {
                             !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
@@ -17539,8 +17626,14 @@ impl Interpreter {
         // A national or UTF-8 item's LENGTH is its character positions, not
         // its bytes (spec 077: `PIC N(30)` is 30, `PIC U(5)` is 5).
         if matches!(expr, Expr::Identifier(..) | Expr::Qualified { .. } | Expr::Subscript { .. }) {
-            if let Some(class) = self.env.char_class(&self.expr_to_name(expr)) {
+            let key = self.expr_to_name(expr);
+            if let Some(class) = self.env.char_class(&key) {
                 return Some(class.positions());
+            }
+            // A computational item's is the bytes of its USAGE: 5 for
+            // `PIC 9(7)V99 COMP-3`.
+            if let Some(storage) = self.env.storage_of(&key) {
+                return Some(storage.len);
             }
         }
         match expr {
@@ -17647,11 +17740,7 @@ impl Interpreter {
         // and `expr_to_name` drops the subscript — `MOVE "X" TO T(2)(1:1)` then
         // wrote to an item named plain `T` and `T(2)` never changed.
         let name = self.resolve_lvalue(base);
-        let mut cur = self
-            .env
-            .display_string(&name)
-            .unwrap_or_default()
-            .into_bytes();
+        let mut cur = self.refmod_bytes(&name).unwrap_or_default();
         let start_i = self.eval_expr(start, span)?.as_i64().unwrap_or(1).max(1) as usize; // 1-based
         let begin = (start_i - 1).min(cur.len());
         let region = match length {
@@ -17659,11 +17748,26 @@ impl Interpreter {
             None => cur.len().saturating_sub(begin),
         };
         let end = (begin + region).min(cur.len());
-        let mut repl = val.as_display_string().into_bytes();
+        let mut repl = value_bytes(val);
         repl.resize(end - begin, b' '); // pad/truncate to the region width
         cur.splice(begin..end, repl);
-        self.env.set_str(&name, &String::from_utf8_lossy(&cur));
+        match String::from_utf8(cur) {
+            Ok(text) => self.env.set_str(&name, &text),
+            // Bytes that are no text — a computational item in a group, a
+            // HIGH-VALUE — go back as they stand.
+            Err(e) => self.env.set_bytes(&name, e.as_bytes()),
+        }
         Ok(())
+    }
+
+    /// The character positions reference modification of the item `key` counts,
+    /// as bytes. A national or UTF-8 item, or a group of them, is counted by
+    /// its text.
+    fn refmod_bytes(&self, key: &str) -> Option<Vec<u8>> {
+        if self.env.char_class(key).is_some() || (self.env.has_char_classes() && self.env.is_group(key)) {
+            return self.env.display_string(key).map(String::into_bytes);
+        }
+        self.env.display_bytes(key)
     }
 }
 

@@ -93,6 +93,11 @@ impl RelativeFile {
         self.persist = persist;
     }
 
+    /// The record length of the open file: the one it was created with.
+    pub fn record_len(&self) -> usize {
+        self.max_len
+    }
+
     pub fn is_open(&self) -> bool {
         self.container.is_some()
     }

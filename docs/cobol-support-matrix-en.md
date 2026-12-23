@@ -86,10 +86,10 @@ not yet implemented · `🚫` out of scope by design, will never be implemented.
 | `PICTURE` X / A / 9 / S / V with `(n)` repetition | ● | ○ | — | ✅ | |
 | Numeric-edited PICTURE (`Z` `*` `$` `+` `-` `,` `.` `B` `0` `/` `CR` `DB`) | ● | ○ | — | ✅ | Zero-suppression, check-protection, fixed and floating `$` and signs |
 | `USAGE DISPLAY` | ● | ○ | — | ✅ | |
-| `USAGE COMP` / `BINARY` | ● | ○ | — | 🚧 | Computes by its PICTURE but is stored as DISPLAY digits — `PIC S9(4) COMP` takes 4 bytes, not 2 — so records holding it are byte-incompatible with other COBOL |
-| `USAGE COMP-1` / `COMP-2` | — | ○ | ● | 🚧 | Floating point; a vendor extension standardised later as `FLOAT-SHORT`/`FLOAT-LONG`. Keep them out of file records: a record gives them no bytes of their own, so a `WRITE` spills the value into the next field |
-| `USAGE COMP-3` / `PACKED-DECIMAL` | ● | ○ | — | 🚧 | Computes by its PICTURE but is stored as DISPLAY digits — `PIC 9(7)V99 COMP-3` takes 9 bytes, not 5 — so records holding it are byte-incompatible with other COBOL |
-| `USAGE COMP-5` | — | ○ | ● | 🚧 | Native binary; vendor extension. Stored as DISPLAY digits, like `COMP` |
+| `USAGE COMP` / `BINARY` | ● | ○ | — | ✅ | Two's complement, high-order byte first: 2, 4, 8 or 16 bytes by the number of digits |
+| `USAGE COMP-1` / `COMP-2` | — | ○ | ● | ✅ | Floating point, 4 and 8 bytes; a vendor extension standardised later as `FLOAT-SHORT`/`FLOAT-LONG` |
+| `USAGE COMP-3` / `PACKED-DECIMAL` | ● | ○ | — | ✅ | Two digits per byte and half a byte for the sign: `PIC 9(7)V99 COMP-3` takes 5 bytes |
+| `USAGE COMP-5` | — | ○ | ● | ✅ | Native binary, low-order byte first; vendor extension |
 | `USAGE INDEX` | ● | ○ | — | ✅ | |
 | `USAGE POINTER` | — | ● | — | ✅ | COBOL 2002; alias read **and** write |
 | `OCCURS` fixed | ● | ○ | — | ✅ | |

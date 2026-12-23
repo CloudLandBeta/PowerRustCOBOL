@@ -13047,14 +13047,14 @@ the bytes each one takes.
            05  CUST-ID     PIC 9(6).
            05  CUST-NAME   PIC X(20).
            05  BALANCE     PIC S9(7)V99 COMP-3.
-           05  BAL-TEXT    REDEFINES BALANCE PIC X(9).
+           05  BAL-TEXT    REDEFINES BALANCE PIC X(5).
            05  FLAG        PIC X.
                88  IS-VIP  VALUE "V".
 ```
 
 That is all the description a program supplies; the file stores it in canonical
 form, each item with a comment saying where its bytes are —
-`05 BALANCE PIC S9(7)V99 COMP-3. *> @26+9`, nine bytes from byte 26.
+`05 BALANCE PIC S9(7)V99 COMP-3. *> @26+5`, five bytes from byte 26.
 
 - **A file you made before this existed** gets its description the first time a
   program opens it for writing (`OPEN I-O`, `EXTEND` or `OUTPUT`), every record
@@ -13069,11 +13069,53 @@ form, each item with a comment saying where its bytes are —
   it — fields, PICTUREs, usage and `REDEFINES` — instead of the key columns
   and `FILLER` that a bare data file allows.
 
-> ⚠️ **Caveat.** The comment `@offset+length` is the authority on where a field
-> is. In this release a numeric item of any `USAGE` is held as its digits, so
-> the `COMP-3` field above takes nine bytes, not five; a program reading the file
-> from outside should take the position and the length from the comment, not
-> compute them from the clauses.
+The comment `@offset+length` is the authority on where a field is. A program
+reading the file from outside should take both from it.
+
+### Files from before 2.1.244
+
+Since 2.1.244 a `COMP-3`, `COMP`, `BINARY`, `COMP-5`, `COMP-1` or `COMP-2` field
+is stored in a record in the form its `USAGE` names, as other COBOL compilers
+store it. Before, a file held the first four as their digits, one byte each
+(`PIC S9(7)V99 COMP-3` took nine bytes; it takes five), and gave a `COMP-1` or a
+`COMP-2` field no bytes at all.
+
+**A file with no such field is not affected.** For one that has any:
+
+- **It is not converted and not misread.** `OPEN` refuses it with FILE STATUS
+  **39**, and a warning says why. The file is left as it was.
+- **A `SEQUENTIAL` file is recognised by its size** and its first record. When
+  the size fits both forms and the record does not tell, it opens, so convert
+  such a file rather than rely on the check. A `LINE SEQUENTIAL` file is not
+  checked.
+- **Convert it once,** with a program that reads the old file through an `FD`
+  whose fields have the same PICTUREs without the `USAGE`, and writes a new one:
+
+```cobol
+       FILE-CONTROL.
+           SELECT OLD-FILE ASSIGN TO "data/customers.dat"
+               ORGANIZATION IS INDEXED ACCESS MODE IS SEQUENTIAL
+               RECORD KEY IS OLD-ID.
+           SELECT NEW-FILE ASSIGN TO "data/customers-new.dat"
+               ORGANIZATION IS INDEXED ACCESS MODE IS SEQUENTIAL
+               RECORD KEY IS NEW-ID.
+
+       FD  OLD-FILE.
+       01  OLD-RECORD.
+           05  OLD-ID       PIC 9(6).
+           05  OLD-BALANCE  PIC S9(7)V99.
+       FD  NEW-FILE.
+       01  NEW-RECORD.
+           05  NEW-ID       PIC 9(6).
+           05  NEW-BALANCE  PIC S9(7)V99 COMP-3.
+```
+
+  Read each `OLD-RECORD`, `MOVE` its fields one by one (a `MOVE` of the whole
+  record would copy the digits), `WRITE NEW-RECORD`, and put the new file in the
+  place of the old. Keep the old one until you have checked the result.
+- **A `.cidx`** saved before 2.1.244 gets the new lengths, offsets and keys when
+  it is loaded; saving it writes them. *Import existing…* of an old file
+  describes such fields as `DISPLAY`, which is what they are there.
 
 ### When data reaches disk (persistence timing)
 

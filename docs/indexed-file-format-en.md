@@ -57,15 +57,15 @@ the same bytes:
 
 ```cobol
 FD CUST
-    RECORD CONTAINS 40 CHARACTERS.
-01 CUST-REC. *> @0+40
+    RECORD CONTAINS 36 CHARACTERS.
+01 CUST-REC. *> @0+36
     05 CUST-ID PIC 9(6). *> @0+6
     05 CUST-NAME PIC X(20). *> @6+20
-    05 BALANCE PIC S9(7)V99 COMP-3. *> @26+9
-    05 BAL-TEXT REDEFINES BALANCE PIC X(9). *> @26+9
-    05 FLAG PIC X. *> @35+1
+    05 BALANCE PIC S9(7)V99 COMP-3. *> @26+5
+    05 BAL-TEXT REDEFINES BALANCE PIC X(5). *> @26+5
+    05 FLAG PIC X. *> @31+1
         88 IS-VIP VALUE "V".
-    05 TAIL PIC X(4). *> @36+4
+    05 TAIL PIC X(4). *> @32+4
 ```
 
 **Where the bytes are.** Each item that holds bytes ends with a comment
@@ -73,9 +73,10 @@ FD CUST
 For an item with `OCCURS` the length covers every occurrence; a `REDEFINES` item
 shows the bytes it shares. This comment — not a reading of the clauses — is the
 authority on position, because a file's layout is a property of the engine that
-wrote it. In this release a numeric item of any `USAGE` is stored as its digits
-(`S9(7)V99 COMP-3` above takes nine bytes, not five), and that is exactly why
-the position is written down instead of left to be derived. The clauses are the
+wrote it. Since 2.1.244 an item is stored in the form its `USAGE` names; a file
+written before holds a computational item as its digits (`S9(7)V99 COMP-3` took
+nine bytes, not five), and its comments say so. A program whose `FD` has such an
+item does not open that file: FILE STATUS 39. The clauses are the
 authority on *meaning*; `GLOBAL` and `EXTERNAL`, which say where a program may
 see an item rather than what the record is, are not written.
 

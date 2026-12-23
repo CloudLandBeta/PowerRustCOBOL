@@ -173,13 +173,20 @@ fn field_from_decl(
         (false, None) => return None,
         (true, _) => (None, None),
     };
+    // A file written before 2.1.244 holds a computational item as its digits: it is described as the
+    // DISPLAY item its bytes are, and can be read.
+    let digits_form = cobolt_ast::storage::item_storage(d).is_some_and(|s| length.is_some_and(|l| l as usize != s.len));
     Some(IndexedField {
         level: d.level,
         name,
         pic: if members { String::new() } else { d.picture.as_ref().map(|p| p.template.clone()).unwrap_or_default() },
         usage: match d.usage {
+            _ if digits_form => FieldUsage::Display,
             Usage::Binary => FieldUsage::Binary,
-            Usage::Comp | Usage::Comp5 => FieldUsage::Comp,
+            Usage::Comp => FieldUsage::Comp,
+            Usage::Comp5 => FieldUsage::Comp5,
+            Usage::Comp1 => FieldUsage::Comp1,
+            Usage::Comp2 => FieldUsage::Comp2,
             Usage::Comp3 => FieldUsage::Comp3,
             Usage::PackedDecimal => FieldUsage::PackedDecimal,
             Usage::Index => FieldUsage::Index,

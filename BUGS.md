@@ -24,103 +24,7 @@ See the LICENSE file in the project root for full license information.
 
 | ID | Detected | Crate | Error | Summary |
 |----|----------|-------|-------|---------|
-| BUG-001 | 2026-09-14 | cobolt-runtime | runtime | `USAGE` is parsed and then ignored: `COMP-3`, `PACKED-DECIMAL`, `BINARY`, `COMP` and `COMP-5` items get DISPLAY storage, so every record holding one is byte-incompatible with other COBOL implementations. |
-| BUG-004 | 2026-10-10 | cobolt-runtime | runtime | `COMP-1` / `COMP-2` items inside an `FD` record occupy zero bytes: the value overwrites the start of the next field on `WRITE`, and a `READ` gives the neighbour a corrupted value. SEQUENTIAL and INDEXED alike. |
 | BUG-005 | 2026-10-10 | cobolt-runtime | runtime | `FUNCTION BYTE-LENGTH` of a numeric item measures the VALUE, not the declaration (10 for `PIC 9(7)V99 VALUE 1234567.89`, 4 with no `VALUE`; standard: 9). The `LENGTH` half of BUG-002 was fixed in 1.70.20; `BYTE-LENGTH` was left behind. |
-
-### BUG-001 — `USAGE` is accepted and discarded
-
-**Not a compiler error**, so `check_bugs.sh` did not find it and never will — it
-was found by `/doc-audit` on `docs/cobol85-supported-syntax-en.md`, whose
-line 980 claims ✅ for the whole `USAGE` list.
-
-**Measured, differentially, at 1.70.12.** One record, two compilers:
-
-```cobol
-01  OUT-REC.
-    05 R-COMP3  PIC 9(7)V99 COMP-3.
-    05 R-BIN    PIC S9(4)   COMP.
-```
-
-| | Bytes written |
-|---|---|
-| GnuCOBOL 3.2 | **7** — 5 packed + 2 binary (correct) |
-| rcrun | **13** — 9 + 4 DISPLAY characters |
-
-**Root cause.** `Usage` has 11 variants; the runtime reads the field in five
-places, covering only `Display`, `Comp1`/`Comp2` and `ObjectReference`.
-`Comp3`, `PackedDecimal`, `Binary`, `Comp` and `Comp5` are lexed, parsed into the
-AST (`cobolt-parser/src/data.rs:1104`) and acknowledged by the semantic analyser
-(`cobolt-semantic/src/type_checker.rs:106`) — then never consulted.
-`compute_layout`'s `walk()` (`cobolt-runtime/src/files.rs:227`) sizes every field
-as `pic.digits + pic.decimals + sep` and never reads `usage`.
-
-**Why nothing caught it.** COBOL-85 leaves `PACKED-DECIMAL`'s representation
-implementor-defined, so CCVS85 asserts arithmetic behaviour rather than bytes —
-and treating COMP-3 as DISPLAY gives correct arithmetic. NC therefore stands at
-95/95 legitimately. This is an **interop** defect, not a conformance one: a data
-file from another COBOL shop is unreadable, and one written here is unreadable by
-them. No runtime test covers it.
-
-**Related — BUG-002**, from the same audit, and they share a fix surface: once
-`FUNCTION LENGTH` consults the declaration instead of the value, it must also
-honour `USAGE` to return 5 for a `COMP-3` item. Fixing either alone leaves the
-other half wrong.
-
-**Doc consequence, parked.** `docs/cobol85-supported-syntax-en.md:980` is wrong
-and nothing in that document warns the reader. Parked in `NIST/progress.json`
-rather than fixed on a `z` bump, because GOLDEN RULE #8 charges five translations
-per edit to that canonical.
-
-
-### BUG-004 — `COMP-1` / `COMP-2` get no bytes in a file record
-
-**Not a compiler error**, and found by `/doc-audit` (round 1 of the 1.91.0
-documentation regeneration) while checking the `USAGE` row of
-`docs/cobol85-supported-syntax-en.md` — which BUG-001 had already shown to be
-over-claimed. This is a second, separate defect on the same surface.
-
-**Measured at 1.90.55.** A record with a `COMP-1` between two `PIC X(4)` fields,
-written to a SEQUENTIAL file and read back (`/tmp/docaudit/usage/RT2.cbl`, if it
-still exists; the program is eleven lines of `MOVE` / `WRITE` / `READ`):
-
-```cobol
-01 OUT-REC.
-   05 R-HEAD PIC X(4).
-   05 R-C1   COMP-1.
-   05 R-TAIL PIC X(4).
-```
-
-`MOVE "AAAA" TO R-HEAD`, `MOVE 7 TO R-C1`, `MOVE "BBBB" TO R-TAIL`, `WRITE`:
-
-| | Result |
-|---|---|
-| File length | **8** bytes — `AAAA7BBB`, i.e. 4 + 0 + 4 (a 4-byte `COMP-1` would make the record 12) |
-| After `READ` | `R-HEAD=AAAA`, `R-C1=7`, **`R-TAIL=7BBB`** |
-
-The same program with the file `ORGANIZATION IS INDEXED` and a `COMP-2` of `3.5`
-(`RT4.cbl`) reads `R-TAIL` back as **`3.5B`**: the value of the float landed on
-top of the first bytes of `R-TAIL`.
-
-**Why (from the bytes observed, and the layout code).** `compute_layout`'s
-`walk()` (`cobolt-runtime/src/files.rs`) sizes a field from its PICTURE and never
-reads `usage` (BUG-001). A `COMP-1` / `COMP-2` item declares no PICTURE, and the
-8-byte file shows it was given no bytes of its own — so its value is written over
-the start of the field that follows, and a `READ` hands the same bytes to both. A
-record that holds a floating-point item is therefore **corrupt in the file, not
-only incompatible** — unlike BUG-001's integer usages, which are merely stored as
-DISPLAY digits and round-trip correctly. (The exact write path in `materialize()`
-/ `distribute()` was not traced.)
-
-**Related.** BUG-001 (the integer `USAGE`s) — both belong to the file-record
-layout and share one fix surface: `walk()` must size and encode every `USAGE`
-(`COMP-1` → 4 bytes, `COMP-2` → 8, IEEE little-endian) before any of them can be
-trusted in a record. The Developer's Guide does not document `COMP-1` / `COMP-2`
-in file records and the supported-syntax reference now says they get no bytes
-there.
-
-**Doc consequence.** None outstanding: `docs/cobol85-supported-syntax-en.md`
-already states the limitation (round 1, 1.91.0).
 
 ### BUG-005 — `FUNCTION BYTE-LENGTH` still measures the value
 
@@ -146,8 +50,8 @@ already states the limitation (round 1, 1.91.0).
 `declared_length()` before evaluating the argument; the `BYTE-LENGTH` arm still
 takes the evaluated value's rendered length, so it answers by what the item
 holds — correct for alphanumerics by coincidence, wrong for every numeric. It
-must read the declaration, and, like `LENGTH`, honour `USAGE` once BUG-001 is
-fixed (a `COMP-3` item is 5 bytes).
+must read the declaration. A computational item answers right since 2.1.244
+(5 for that `COMP-3` item): what is left is `USAGE DISPLAY`.
 
 **Doc consequence.** `docs/cobol85-supported-syntax-en.md` records that
 `BYTE-LENGTH` "still measures the value" (round 1, 1.91.0); remove that sentence
@@ -161,6 +65,8 @@ when this is fixed.
 |----|----------|-------|-------|-------|---------|-----|
 | BUG-002 | 2026-09-14 | 2026-09-14 (1.70.20) | cobolt-runtime | runtime | `FUNCTION LENGTH` measured the value instead of the declaration on numeric items. | `interpreter.rs` — the `LENGTH` arm now asks `declared_length()` first, which reads the item's declared width from the environment; literals and expressions still fall through to the value. Regression test: `tests/test_function_length.rs`. |
 | BUG-003 | 2026-09-25 | 2026-09-26 (1.70.251) | cobolt-bench | `E0599` | The benchmark did not compile: `ReadOnlyTable::get` is a method of redb 4's `ReadableTable` trait, which was not imported. | `crates/cobolt-bench/src/main.rs` — `use redb::ReadableTable;` in the random-read benchmark. `cargo check --workspace --all-targets` reports no errors. |
+| BUG-001 | 2026-09-14 | 2026-12-23 (2.1.244) | cobolt-runtime | runtime | `USAGE` was parsed and then ignored: `COMP-3`, `PACKED-DECIMAL`, `BINARY`, `COMP` and `COMP-5` items were stored as DISPLAY digits, so a record holding one was byte-incompatible with other COBOL. | `cobolt-ast/src/storage.rs` (new) gives each computational item its size and its bytes; the record layout, groups, `REDEFINES`, `RENAMES`, reference modification, keys, `LENGTH`, the `.cidx` lengths and the FD text use it. A file of the old form is refused with status 39. The bytes equal GnuCOBOL 3.2's (`-fbinary-size=2-4-8`) and the WebAssembly module's. Regression test: `tests/test_usage_storage.rs`. |
+| BUG-004 | 2026-10-10 | 2026-12-23 (2.1.244) | cobolt-runtime | runtime | `COMP-1` / `COMP-2` items in an `FD` record took no bytes: a `WRITE` put the value over the next field and a `READ` corrupted it. | The same layout: 4 and 8 bytes, IEEE 754, low-order byte first. Regression test: `tests/test_usage_storage.rs`, `a_floating_point_item_leaves_its_neighbour_alone`. |
 
 ### BUG-002 — `FUNCTION LENGTH` measures the value, not the declaration ✅ FIXED 1.70.20
 

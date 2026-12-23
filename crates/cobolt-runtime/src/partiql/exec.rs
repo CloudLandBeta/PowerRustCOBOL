@@ -326,21 +326,15 @@ fn field_columns(schema: &Schema, refs: Option<&[FieldRef]>) -> (Arc<Vec<ColInfo
             let unique = schema.fields.iter().filter(|g| g.name == f.name).count() == 1;
             let base = if unique { f.name.clone() } else { f.path() };
             if f.is_table() {
-                ColInfo { name: format!("{base}[{}]", r.occ + 1), prop: None, pad: super_pad(f) }
+                ColInfo { name: format!("{base}[{}]", r.occ + 1), prop: None, pad: f.zero_pad() }
             } else {
-                ColInfo { name: base, prop: unique.then(|| f.name.clone()), pad: super_pad(f) }
+                ColInfo { name: base, prop: unique.then(|| f.name.clone()), pad: f.zero_pad() }
             }
         })
         .collect();
     (Arc::new(cols), list.to_vec())
 }
 
-fn super_pad(f: &super::schema::Field) -> usize {
-    match f.class {
-        super::schema::Class::Number { decimals: 0, signed: false } => f.occ[0].len,
-        _ => 0,
-    }
-}
 
 fn row_of(cx: Ctx, refs: &[FieldRef], rec: &[u8]) -> Vec<Value> {
     refs.iter().map(|r| decode_field(&cx.schema.fields[r.field].occ[r.occ], rec)).collect()

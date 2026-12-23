@@ -826,10 +826,7 @@ impl<'a> Analyzer<'a> {
 }
 
 fn pad_of(f: &super::schema::Field) -> usize {
-    match f.class {
-        Class::Number { decimals: 0, signed: false } => f.occ[0].len,
-        _ => 0,
-    }
+    f.zero_pad()
 }
 
 fn flatten_and<'c>(c: &'c Cond, out: &mut Vec<&'c Cond>) {

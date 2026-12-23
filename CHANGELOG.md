@@ -1,6 +1,24 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.244 — 2026-12-23
+
+**Fixed: a computational item is stored in the form its `USAGE` names (BUG-001, BUG-004).** `COMP-3` is packed, `BINARY`, `COMP` and `COMP-5` are binary, and `COMP-1` and `COMP-2` are floating point, in file records, groups and `REDEFINES`. Before, the first four were stored as their digits, and a `COMP-1` or a `COMP-2` had no bytes in a record, so writing one damaged the field after it. The bytes are those GnuCOBOL writes with `-fbinary-size=2-4-8`, and those of a web Build.
+
+**⚠️ A file with such items, written before 2.1.244, must be converted.** `OPEN` refuses it with FILE STATUS 39 and a warning; the file is not changed. The Developer's Guide has a short program that converts one. A file with none of these items is not affected. A `SEQUENTIAL` file whose size fits both forms may not be recognised, and a `LINE SEQUENTIAL` one is not checked: convert those too.
+
+**Also changed by this**
+- `FUNCTION LENGTH` and `BYTE-LENGTH` of a computational item give the bytes it takes: 5 for `PIC S9(7)V99 COMP-3`.
+- A `REDEFINES`, a group `MOVE`, reference modification and `INSPECT` work on those bytes. `MOVE SPACES` to a group puts spaces in its computational items too, which is no number: use `INITIALIZE`.
+- A `LINE SEQUENTIAL` record with computational items holds their bytes, not their digits.
+- A `USAGE` written on a group applies to the items in it.
+- **Indexed File Editor:** a field's length follows its `USAGE`, and `COMP-1`, `COMP-2` and `COMP-5` can be chosen. A `.cidx` saved before gets the new lengths, offsets and keys when it is loaded. *Import existing…* describes an old file's computational fields as `DISPLAY`, which is what they are there.
+- **Grids on an indexed file** show and save a computational field's value. The desktop showed its bytes in hex and could not save it.
+
+**Example:** the customer file of `PowerInsights` is converted, with the same six customers and balances.
+
+**Developer's Guide:** *Files from before 2.1.244*, in the indexed files chapter.
+
 ## 2.1.243 — 2026-12-22
 
 **New: a Style tab for insights (spec 125).** It sets how a page and its visuals look and move: gradients one over another, transparency, blur, borders, round corners, drop shadow, glow, movement under the pointer, entrances and animated backgrounds. All of it is optional, and an insight that sets none of it looks as before.

@@ -131,8 +131,9 @@ Rules:
   indices, unless the developer specifies otherwise. Reach for `COMP-1`/`COMP-2`
   only when the developer explicitly needs floating point.
 
-Typical `COMP`/`BINARY` storage widths (guidance): `9(1–4)` → 2 bytes, `9(5–9)` →
-4 bytes, `9(10–18)` → 8 bytes.
+Bytes each takes in a record: `COMP`/`BINARY`/`COMP-5` `9(1–4)` → 2, `9(5–9)` → 4,
+`9(10–18)` → 8, more → 16; `COMP-3` half the digits plus one (`S9(7)V99` → 5);
+`COMP-1` 4, `COMP-2` 8, `INDEX`/`POINTER` 4.
 
 ---
 
@@ -236,12 +237,12 @@ assumption for the developer.
 The indexed-file record editor validates with **no tolerance** (see the record
 validator). When defining or editing an indexed record layout:
 - **Every elementary field MUST carry a `PIC`/`PICTURE`.** A missing PICTURE is a
-  hard error (the one exception, `USAGE INDEX`/`POINTER`, does not belong in a
-  stored record).
+  hard error (the exceptions are `USAGE COMP-1`/`COMP-2`, and `INDEX`/`POINTER`, which do not
+  belong in a stored record).
 - **Levels allowed: `01`–`49`, `66`, `77`, `88` only.** `78` is **rejected** here.
 - Only conformant **COBOL-85** syntax is accepted — no vendor picture symbols, no
-  malformed clauses. `USAGE` may be `DISPLAY`, `COMP`, `COMP-3`, `COMP-4`,
-  `BINARY`, `PACKED-DECIMAL`, `INDEX`, or `POINTER`.
+  malformed clauses. `USAGE` may be `DISPLAY`, `COMP`, `COMP-1`, `COMP-2`, `COMP-3`,
+  `COMP-4`, `COMP-5`, `BINARY`, `PACKED-DECIMAL`, `INDEX`, or `POINTER`.
 - Keep field names valid COBOL data-names (letters/digits/hyphens, not starting or
   ending with a hyphen, English).
 

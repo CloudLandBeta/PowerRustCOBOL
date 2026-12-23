@@ -2424,6 +2424,7 @@ dependencies = [
 name = "cobolt-indexed"
 version = "0.2.0"
 dependencies = [
+ "cobolt-ast",
  "cobolt-forms",
  "pretty_assertions",
  "quick-xml 0.36.2",

@@ -294,8 +294,11 @@ Its children, in this order:
 ## The `Field` element
 
 Attributes: `level` (`1`, `5`, …), `name` (a COBOL word), `pic` (the PICTURE, without `PIC`),
-`usage` (`display`, `comp`, `comp-3`, `comp-4`, `binary`, `packed-decimal`, `index`,
-`pointer`), `offset` and `length` (bytes, on elementary fields), and optionally `occurs`,
+`usage` (`display`, `comp`, `comp-1`, `comp-2`, `comp-3`, `comp-4`, `comp-5`, `binary`,
+`packed-decimal`, `index`, `pointer`; `comp-1`, `comp-2`, `index` and `pointer` have no `pic`),
+`offset` and `length` (bytes, on elementary fields: `display` takes one per position, `comp-3`
+half a byte per digit and half for the sign, `comp`, `binary` and `comp-5` 2, 4, 8 or 16 for up to
+4, 9, 18 or 38 digits, `comp-1` 4, `comp-2` 8), and optionally `occurs`,
 `redefines` (a field above it), `synchronized` and `grid-control` (the control the IDE's grid
 uses for the field). A group field holds its sub-fields as nested `Field` elements; a field may
 hold a `comment` (CDATA), which trails it in the generated `FD`.

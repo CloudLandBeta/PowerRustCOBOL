@@ -8,7 +8,7 @@
 
 use cobolt_forms::ControlType;
 
-use crate::model::IndexedField;
+use crate::model::{FieldUsage, IndexedField};
 
 /// Pick a default grid-browser control from field PIC/usage.
 pub fn default_control_for_field(field: &IndexedField) -> ControlType {
@@ -17,7 +17,8 @@ pub fn default_control_for_field(field: &IndexedField) -> ControlType {
         .pic
         .trim_start_matches('\u{200B}')
         .to_ascii_uppercase();
-    if pic == "9" || pic == "9(1)" {
+    // A one-digit computational field holds a number, not the character `0` or `1`.
+    if (pic == "9" || pic == "9(1)") && field.usage == FieldUsage::Display {
         return ControlType::CheckBox;
     }
     if pic.contains('Z') || pic.contains('$') || pic.contains('.') {

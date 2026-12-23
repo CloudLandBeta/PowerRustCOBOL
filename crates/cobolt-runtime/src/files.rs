@@ -18,6 +18,7 @@
 //!   `[offset, len)` key specs the indexed engine needs.
 
 use cobolt_ast::data::{DataDecl, PicKind, SignClause};
+use cobolt_ast::storage::{item_storage, ItemStorage, StoredNumber};
 
 use crate::environment::CobolEnvironment;
 use crate::indexed::KeySpec;
@@ -61,6 +62,9 @@ pub struct FieldPos {
     pub sign_separate: bool,
     /// With a separate sign, whether it comes first (`LEADING`) or last.
     pub sign_leading: bool,
+    /// How the field's `USAGE` stores it, when that is not as characters:
+    /// `COMP-3`, `BINARY`, `COMP`, `COMP-5`, `COMP-1`, `COMP-2`…
+    pub storage: Option<ItemStorage>,
 }
 
 /// Byte layout of an FD record: total length plus every elementary field.
@@ -141,9 +145,30 @@ fn walk(
                         class: None,
                         sign_separate: false,
                         sign_leading: false,
+                        storage: None,
                     });
                 }
             }
+        } else if let Some(storage) = item_storage(d) {
+            // A computational item takes the bytes of its USAGE, with or
+            // without a PICTURE.
+            if let Some(name) = &d.name {
+                fields.push(FieldPos {
+                    name: name.to_ascii_uppercase(),
+                    quals: path.iter().rev().cloned().collect(),
+                    offset: *offset,
+                    len: storage.len,
+                    numeric: true,
+                    decimals: d.picture.as_ref().map_or(0, |p| p.decimals.min(u8::MAX as u16) as u8),
+                    signed: false,
+                    is_group: false,
+                    class: None,
+                    sign_separate: false,
+                    sign_leading: false,
+                    storage: Some(storage),
+                });
+            }
+            *offset += storage.len;
         } else if let Some(pic) = &d.picture {
             // `SIGN IS SEPARATE CHARACTER` gives the sign its own character
             // position, so the item is one byte wider than its digits. The
@@ -184,6 +209,7 @@ fn walk(
                     class,
                     sign_separate: sep == 1,
                     sign_leading: sep == 1 && sign.is_some_and(|s| s.leading),
+                    storage: None,
                 });
             }
             *offset += len;
@@ -258,9 +284,105 @@ pub fn layout_from_definition(text: &str) -> Option<RecordLayout> {
     crate::indexed_import::definition_record(text).map(|r| compute_layout(&r))
 }
 
+/// How a file's records looked before 2.1.244, which stored every `USAGE` as
+/// digits: `PIC 9(7)V99 COMP-3` took nine bytes and takes five.
+///
+/// Read with today's layout such a file gives other numbers, so an `OPEN` asks
+/// here whether the file is one of them and refuses it (status 39) rather than
+/// misread it.
+#[derive(Debug, Clone)]
+pub struct EarlierLayout {
+    /// The longest record then, and now.
+    width: usize,
+    width_now: usize,
+    /// Every record description has one length, then and now.
+    one_width: bool,
+    /// The computational fields where they were, and where they are. Empty when
+    /// the file has several record descriptions: a record does not say which
+    /// one wrote it.
+    fields: Vec<FieldPos>,
+    fields_now: Vec<FieldPos>,
+}
+
+impl EarlierLayout {
+    /// `None` when no record has a computational item: nothing changed for it.
+    pub fn of(records: &[DataDecl]) -> Option<EarlierLayout> {
+        fn as_digits(d: &DataDecl) -> DataDecl {
+            let mut d = d.clone();
+            if item_storage(&d).is_some() {
+                d.usage = cobolt_ast::data::Usage::Display;
+            }
+            d.children = d.children.iter().map(as_digits).collect();
+            d
+        }
+        let now: Vec<RecordLayout> = records.iter().map(compute_layout).collect();
+        if !now.iter().any(|l| l.fields.iter().any(|f| f.storage.is_some())) {
+            return None;
+        }
+        let then: Vec<RecordLayout> = records.iter().map(|r| compute_layout(&as_digits(r))).collect();
+        let same = |all: &[RecordLayout]| all.windows(2).all(|w| w[0].len == w[1].len);
+        let (mut fields, mut fields_now) = (Vec::new(), Vec::new());
+        if let ([then], [now]) = (&then[..], &now[..]) {
+            fields_now = now.fields.iter().filter(|f| f.storage.is_some()).cloned().collect();
+            fields = then
+                .fields
+                .iter()
+                .filter(|f| fields_now.iter().any(|n| n.name == f.name && n.quals == f.quals))
+                .cloned()
+                .collect();
+        }
+        Some(EarlierLayout {
+            width: then.iter().map(|l| l.len).max().unwrap_or(0),
+            width_now: now.iter().map(|l| l.len).max().unwrap_or(0),
+            one_width: same(&then) && same(&now),
+            fields,
+            fields_now,
+        })
+    }
+
+    /// The record takes as many bytes as it did, so only a record's own bytes
+    /// tell the two forms apart.
+    pub fn same_width(&self) -> bool {
+        self.width == self.width_now
+    }
+
+    /// A file whose records are `len` bytes long is of the earlier form.
+    pub fn is_width_of(&self, len: usize) -> bool {
+        !self.same_width() && len == self.width
+    }
+
+    /// A file of `size` bytes holds whole records of the earlier length only.
+    pub fn is_size_of(&self, size: u64) -> bool {
+        self.one_width
+            && size > 0
+            && self.width > 0
+            && size % self.width_now.max(1) as u64 != 0
+            && size % self.width as u64 == 0
+    }
+
+    /// `rec` holds digits where the computational fields were, and something no
+    /// value of them writes where they are.
+    pub fn wrote(&self, rec: &[u8]) -> bool {
+        let digits = |f: &FieldPos| {
+            let Some(b) = rec.get(f.offset..f.offset + f.len) else { return false };
+            let Some((last, head)) = b.split_last() else { return false };
+            head.iter().all(u8::is_ascii_digit) && (last.is_ascii_digit() || (f.signed && de_overpunch(*last).is_some()))
+        };
+        let foreign = |f: &FieldPos| {
+            let (Some(s), Some(b)) = (f.storage, rec.get(f.offset..f.offset + f.len)) else { return false };
+            match s.decode(b) {
+                StoredNumber::Units(m) => !s.is_numeric(b) || m.unsigned_abs() >= 10u128.pow(s.digits.min(38)),
+                StoredNumber::Float(_) => false,
+            }
+        };
+        !self.fields.is_empty() && self.fields.iter().all(digits) && self.fields_now.iter().any(foreign)
+    }
+}
+
 /// Compute the byte layout of an FD `01` record by walking its subordinate
-/// items in declaration order (groups recurse; elementary items take
-/// `digits + decimals` bytes). OCCURS multiplies the subtree width.
+/// items in declaration order (groups recurse; an elementary item takes the
+/// bytes of its `USAGE`, or one per digit or character). OCCURS multiplies the
+/// subtree width.
 pub fn compute_layout(record: &DataDecl) -> RecordLayout {
     let mut fields = Vec::new();
     let mut groups = Vec::new();
@@ -488,8 +610,9 @@ impl RecordLayout {
             let end = (f.offset + f.len).min(buf.len());
             let slice = &buf[f.offset..end];
             let key = env_key(env, f);
-            if f.class.is_some() {
-                // The field's image: the environment reads it back by class.
+            if f.class.is_some() || f.storage.is_some() {
+                // The field's image: the environment reads it back by class,
+                // or by USAGE.
                 env.set_verbatim_bytes(&key, slice);
                 continue;
             }
@@ -572,7 +695,7 @@ fn field_bytes(env: &CobolEnvironment, f: &FieldPos) -> Vec<u8> {
         b.resize(f.len, b' ');
         return b;
     }
-    if f.class.is_some() {
+    if f.class.is_some() || f.storage.is_some() {
         let mut b = env.storage_image(&env_key(env, f));
         b.resize(f.len, b' ');
         return b;
@@ -631,6 +754,12 @@ pub fn decode_field(f: &FieldPos, rec: &[u8]) -> crate::partiql::value::Value {
     let slice: &[u8] = if f.offset >= end { &[] } else { &rec[f.offset..end] };
     if let Some(c) = f.class {
         return Value::Str(crate::national::class_text(c, slice).trim_end_matches(' ').to_string());
+    }
+    if let Some(s) = f.storage {
+        return Value::Num(match s.decode(slice) {
+            StoredNumber::Units(m) => CobolNumeric::new(m, f.decimals),
+            StoredNumber::Float(x) => crate::value::parse_decimal(&x.to_string()).unwrap_or(CobolNumeric::new(0, 0)),
+        });
     }
     if !f.numeric {
         return Value::Str(String::from_utf8_lossy(slice).trim_end_matches(' ').to_string());
@@ -695,6 +824,22 @@ pub fn encode_field(
             for b in &mut dst[cut..] {
                 *b = b' ';
             }
+            Ok(())
+        }
+        (Value::Num(n), true) if f.storage.is_some() => {
+            let s = f.storage.expect("a computational field");
+            let stored = if s.is_float() {
+                StoredNumber::Float(n.to_f64())
+            } else {
+                let t = n.truncate_to(f.decimals);
+                if t.mantissa.unsigned_abs().to_string().len() > s.digits as usize {
+                    return Err(EncodeError::Overflow);
+                }
+                StoredNumber::Units(t.mantissa)
+            };
+            let out = s.encode(stored);
+            let n = out.len().min(dst.len());
+            dst[..n].copy_from_slice(&out[..n]);
             Ok(())
         }
         (Value::Num(n), true) => {

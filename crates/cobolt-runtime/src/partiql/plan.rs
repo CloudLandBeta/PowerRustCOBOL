@@ -9,12 +9,15 @@
 //! **Sound by construction** (D5). Keys compare bytewise in every engine, so a
 //! condition is used to read by the key only when the byte order of the part
 //! *is* the value order and the literal fits the part exactly: an unsigned
-//! numeric part (zero-padded digits) or an alphanumeric one. A signed or
-//! national part, a negative literal for an unsigned part, a literal with more
+//! numeric part (zero-padded digits, or a computational item stored high-order
+//! byte first) or an alphanumeric one. A signed or national part, one stored
+//! low-order byte first (read by its key only for an equality), a negative literal for an unsigned part, a literal with more
 //! decimals than the part keeps, a string longer than the part — each stops
 //! the planning there, and the rest is a scan with a filter. The whole
 //! `WHERE` is evaluated again on every record read, so a read window that is
 //! only a superset of the answer is always right.
+
+use cobolt_ast::storage::{ItemStorage, StorageKind, StoredNumber};
 
 use super::analyze::{RCond, RExpr, RSelect};
 use super::parser::CmpOp;
@@ -188,6 +191,8 @@ struct Usable {
     field: usize,
     len: usize,
     number: Option<u8>,
+    /// How a computational part is stored.
+    storage: Option<ItemStorage>,
 }
 
 fn usable(schema: &Schema, part: &KeyPart) -> Option<Usable> {
@@ -197,8 +202,10 @@ fn usable(schema: &Schema, part: &KeyPart) -> Option<Usable> {
         return None;
     }
     match fld.class {
-        Class::Text => Some(Usable { field: f, len: part.len, number: None }),
-        Class::Number { decimals, signed: false } => Some(Usable { field: f, len: part.len, number: Some(decimals) }),
+        Class::Text => Some(Usable { field: f, len: part.len, number: None, storage: None }),
+        Class::Number { decimals, signed: false } => {
+            Some(Usable { field: f, len: part.len, number: Some(decimals), storage: fld.occ[0].storage })
+        }
         _ => None,
     }
 }
@@ -309,24 +316,27 @@ fn predicates(conj: &[&RCond], field: usize, param: &dyn Fn(usize) -> Option<Val
 
 // ── Encoding a value into key bytes ──
 
-/// The digits of an unsigned Number laid out for a part of `len` digits with
-/// `decimals` implied; `None` when it does not fit exactly.
-fn number_bytes(len: usize, decimals: u8, v: &Value) -> Option<Vec<u8>> {
+/// An unsigned Number laid out for the part `u` with `decimals` implied, as
+/// digits or as its `USAGE` stores it; `None` when it does not fit exactly.
+fn number_bytes(u: &Usable, decimals: u8, v: &Value) -> Option<Vec<u8>> {
     let Value::Num(n) = v else { return None };
     if n.mantissa < 0 || n.decimals > decimals {
         // More decimals than the part keeps can only match by truncation,
         // which `=` does not do; a trailing-zero literal is the one exception.
         if n.mantissa >= 0 && n.truncate_to(decimals).cmp(n) == std::cmp::Ordering::Equal {
-            return number_bytes(len, decimals, &Value::Num(n.truncate_to(decimals)));
+            return number_bytes(u, decimals, &Value::Num(n.truncate_to(decimals)));
         }
         return None;
     }
     let scaled = n.truncate_to(decimals).mantissa;
     let digits = scaled.to_string();
-    if digits.len() > len {
+    if digits.len() > u.storage.map_or(u.len, |s| s.digits as usize) {
         return None;
     }
-    let mut out = vec![b'0'; len - digits.len()];
+    if let Some(s) = u.storage {
+        return Some(s.encode(StoredNumber::Units(scaled)));
+    }
+    let mut out = vec![b'0'; u.len - digits.len()];
     out.extend(digits.bytes());
     Some(out)
 }
@@ -343,7 +353,7 @@ fn text_bytes(len: usize, v: &Value) -> Option<Vec<u8>> {
 /// Exact key bytes for `=`.
 fn enc_eq(u: &Usable, v: &Value) -> Option<Vec<u8>> {
     match u.number {
-        Some(d) => number_bytes(u.len, d, v),
+        Some(d) => number_bytes(u, d, v),
         None => text_bytes(u.len, v).map(|mut b| {
             b.resize(u.len, b' ');
             b
@@ -354,7 +364,10 @@ fn enc_eq(u: &Usable, v: &Value) -> Option<Vec<u8>> {
 /// The lower and upper bound a comparison gives, as a superset window.
 fn enc_bound(u: &Usable, op: CmpOp, v: &Value) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
     let bytes = match u.number {
-        Some(d) => number_bytes(u.len, d, v),
+        // With the low-order byte first, keys are not in the order of their
+        // numbers: every record is looked at.
+        Some(_) if u.storage.is_some_and(|s| s.kind == StorageKind::LittleBinary) => None,
+        Some(d) => number_bytes(u, d, v),
         None => text_bytes(u.len, v),
     };
     let Some(b) = bytes else { return (None, None) };

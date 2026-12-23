@@ -15,12 +15,15 @@
 //! allocates a `CobolValue` for each named item, and applies any `VALUE`
 //! clause initial values.
 
+use std::collections::HashMap;
+
 use indexmap::IndexMap;
 
 use cobolt_ast::{
     data::{ConditionValue, DataDecl, PicKind, Usage},
     expr::Literal,
     program::{DataDivision, DataSection},
+    storage::{item_storage, ItemStorage, StoredNumber},
 };
 
 use crate::national::{class_image, class_text, fit_class, CharClass};
@@ -118,6 +121,10 @@ pub struct ItemSym {
     /// (spec 077); `None` for every other item. Kept on the symbol so it
     /// travels with a nested program's items into the shared environment.
     pub char_class: Option<CharClass>,
+    /// How the item's `USAGE` stores it, when that is not as characters
+    /// (`COMP-3`, `BINARY`, `COMP-1`…); `None` for every other item. On the
+    /// symbol for the same reason `char_class` is.
+    pub storage: Option<ItemStorage>,
 }
 
 /// The project's `[project] locale`, published once by the host so every
@@ -299,6 +306,14 @@ pub struct CobolEnvironment {
     /// FILLERs, which have no [`ItemSym`] to carry the class. See
     /// [`Self::char_class`].
     char_classes: IndexMap<String, CharClass>,
+    /// The computational items — every numeric `USAGE` but `DISPLAY` — and how
+    /// each is stored. A slot keeps the item's *value*; the bytes it stands for
+    /// in a record, a group or a `REDEFINES` are made from this.
+    storages: IndexMap<String, ItemStorage>,
+    /// Bytes laid over a computational item that no value of it would write —
+    /// spaces over a `COMP-3` field, say — with the value they were read as.
+    /// They stay the item's bytes until it is given another value.
+    laid_bytes: HashMap<String, (CobolValue, Vec<u8>)>,
 }
 
 /// Distribute `src`'s characters across an alphanumeric-edited PICTURE.
@@ -929,6 +944,101 @@ impl CobolEnvironment {
         self.item_image(&name.to_ascii_uppercase())
     }
 
+    /// How a computational item is stored, by storage key or by an occurrence's
+    /// base item; `None` for a `USAGE DISPLAY` item and every other.
+    pub fn storage_of(&self, name: &str) -> Option<ItemStorage> {
+        if self.storages.is_empty() {
+            return None;
+        }
+        let key = name.to_ascii_uppercase();
+        self.storages.get(&key).or_else(|| self.storages.get(base_name(&key))).copied()
+    }
+
+    /// The bytes an item holds in a record: a computational item's in its
+    /// `USAGE`, any other item's [`Self::display_bytes`].
+    pub fn record_bytes(&self, name: &str) -> Option<Vec<u8>> {
+        match self.storage_of(name) {
+            Some(_) => Some(self.storage_image(name)),
+            None => self.display_bytes(name),
+        }
+    }
+
+    /// The bytes of the computational item `key`, stored as `storage` says.
+    fn computational_image(&self, key: &str, storage: ItemStorage) -> Vec<u8> {
+        let value = self.get(key);
+        if let (Some((was, bytes)), Some(now)) = (self.laid_bytes.get(key), value) {
+            if was == now {
+                return bytes.clone();
+            }
+        }
+        storage.encode(self.stored_number(key, storage, value))
+    }
+
+    /// `value` in the units the item `key` stores: the implied decimal point
+    /// and any `P` positions taken out.
+    fn stored_number(&self, key: &str, storage: ItemStorage, value: Option<&CobolValue>) -> StoredNumber {
+        let Some(value) = value else { return StoredNumber::Units(0) };
+        if storage.is_float() {
+            return StoredNumber::Float(value.as_f64());
+        }
+        let (decimals, dropped) = self.stored_scale(key);
+        let exact = match value {
+            CobolValue::Float(f) => {
+                let mut n = CobolNumeric::new(0, decimals);
+                n.set_f64(*f);
+                n
+            }
+            other => other.as_exact().unwrap_or_else(|| CobolNumeric::new(0, 0)),
+        };
+        StoredNumber::Units(exact.truncate_to(decimals).mantissa / 10i128.pow(dropped))
+    }
+
+    /// The decimals a numeric item's value carries, and how many low-order
+    /// positions of it are `P`s, which are not stored.
+    fn stored_scale(&self, key: &str) -> (u8, u32) {
+        let base = base_name(key);
+        let decimals = self
+            .field_caps
+            .get(key)
+            .or_else(|| self.field_caps.get(base))
+            .map(|&(_, d)| d)
+            .or_else(|| {
+                // A nested program's items bring their symbol, not their capacity.
+                self.symbols.get(base).map(|s| s.pic_decimals.min(u8::MAX as u16) as u8)
+            })
+            .unwrap_or(0);
+        let dropped = self.scaling_p.get(key).or_else(|| self.scaling_p.get(base)).map_or(0, |&(trailing, _)| trailing);
+        (decimals, dropped.min(38))
+    }
+
+    /// Lay `bytes` over the computational item `key`: the value they hold is
+    /// the item's from now on, and they are its bytes.
+    fn lay_over_computational(&mut self, key: &str, storage: ItemStorage, bytes: &[u8]) {
+        let mut image = bytes[..bytes.len().min(storage.len)].to_vec();
+        image.resize(storage.len, b' ');
+        let value = match storage.decode(&image) {
+            StoredNumber::Float(f) => CobolValue::Float(f),
+            StoredNumber::Units(m) => {
+                let (decimals, dropped) = self.stored_scale(key);
+                CobolValue::Numeric(CobolNumeric::new(m.saturating_mul(10i128.pow(dropped)), decimals))
+            }
+        };
+        self.laid_bytes.remove(key);
+        let written = storage.encode(self.stored_number(key, storage, Some(&value)));
+        if written != image {
+            self.laid_bytes.insert(key.to_string(), (value.clone(), image));
+        }
+        self.store.insert(key.to_string(), value);
+        self.refresh_redefine_peers(key);
+    }
+
+    /// `IS NUMERIC` of a computational item: whether its bytes are a value of
+    /// it. `None` for any other item.
+    pub fn computational_is_numeric(&self, name: &str) -> Option<bool> {
+        let storage = self.storage_of(name)?;
+        Some(storage.is_numeric(&self.storage_image(name)))
+    }
+
     /// Whether an item is declared `JUSTIFIED RIGHT`.
     pub fn is_justified(&self, name: &str) -> bool {
         self.justified.contains(base_name(&name.to_ascii_uppercase()))
@@ -962,7 +1072,10 @@ impl CobolEnvironment {
             .zip(kb.iter())
             .all(|(x, y)| match (self.symbols.get(x), self.symbols.get(y)) {
                 (Some(sx), Some(sy)) => {
-                    sx.dims == sy.dims && sx.pic == sy.pic && sx.is_group == sy.is_group
+                    sx.dims == sy.dims
+                        && sx.pic == sy.pic
+                        && sx.is_group == sy.is_group
+                        && sx.storage == sy.storage
                 }
                 _ => false,
             })
@@ -1022,8 +1135,9 @@ impl CobolEnvironment {
             let peer = self.addr_aliases.get(&peer).cloned().unwrap_or(peer);
             // A national or UTF-8 item on either side shares its byte IMAGE,
             // not its text (spec 077, R12): `PIC N(2)` holding "AB" is
-            // X'00410042' to a `PIC X(4)` that redefines it.
-            if self.overlay_has_class(&own) || self.overlay_has_class(&peer) {
+            // X'00410042' to a `PIC X(4)` that redefines it. So does a
+            // computational item: `PIC 9(4) COMP` holding 1 is X'0001'.
+            if self.overlay_has_image(&own) || self.overlay_has_image(&peer) {
                 let mut bytes = self.item_image(&own);
                 let existing = self.item_image(&peer);
                 if existing.len() > bytes.len() {
@@ -1054,10 +1168,15 @@ impl CobolEnvironment {
         }
     }
 
-    /// Whether a REDEFINES description holds a national or UTF-8 item.
-    fn overlay_has_class(&self, key: &str) -> bool {
-        !self.char_classes.is_empty()
-            && self.subtree_keys(base_name(key)).iter().any(|k| self.char_classes.contains_key(k))
+    /// Whether a REDEFINES description holds an item whose bytes are not its
+    /// characters: a national, UTF-8 or computational one.
+    fn overlay_has_image(&self, key: &str) -> bool {
+        if self.char_classes.is_empty() && self.storages.is_empty() {
+            return false;
+        }
+        self.subtree_keys(base_name(key))
+            .iter()
+            .any(|k| self.char_classes.contains_key(k) || self.storages.contains_key(k))
     }
 
     /// An item's bytes as storage holds them: a group's image, a national or
@@ -1073,13 +1192,17 @@ impl CobolEnvironment {
     fn set_from_image(&mut self, key: &str, bytes: &[u8]) {
         if self.is_group(key) || self.table_extent_keys(key).is_some() {
             self.set_group_bytes(key, bytes);
-        } else if self.field_caps.contains_key(base_name(key)) || self.edited_templates.contains_key(base_name(key)) {
+        } else if self.storage_of(key).is_none()
+            && (self.field_caps.contains_key(base_name(key)) || self.edited_templates.contains_key(base_name(key)))
+            && bytes[..self.item_width(key).max(1).min(bytes.len())].is_ascii()
+        {
             // A numeric or edited reading of the bytes: the existing rule.
             let width = self.item_width(key).max(1);
             let cut = &bytes[..width.min(bytes.len())];
             self.set_from_bytes(key, &String::from_utf8_lossy(cut));
         } else {
-            // National, UTF-8 or alphanumeric: the bytes as they stand. An
+            // National, UTF-8, computational or alphanumeric: the bytes as they
+            // stand, as for a numeric item whose bytes are not text. An
             // alphanumeric reading of UTF-16 is not text, and must not be
             // decoded as if it were.
             self.set_verbatim_bytes(key, bytes);
@@ -1448,6 +1571,7 @@ impl CobolEnvironment {
                             origin: origin.to_owned(),
                             depending_on: None,
                             char_class: None,
+                            storage: None,
                         },
                     );
                     let tkey = self.canon_key(&target.to_ascii_uppercase(), quals);
@@ -1591,6 +1715,7 @@ impl CobolEnvironment {
                         .and_then(|o| o.depending_on.as_ref())
                         .map(|n| n.to_ascii_uppercase()),
                     char_class: None,
+                    storage: None,
                 },
             );
             self.by_leaf
@@ -1676,6 +1801,7 @@ impl CobolEnvironment {
                                 origin: origin.to_owned(),
                                 depending_on: None,
                                 char_class: None,
+                            storage: None,
                             },
                         );
                         let tkey = self.canon_key(&target.to_ascii_uppercase(), quals);
@@ -1777,6 +1903,12 @@ impl CobolEnvironment {
             .as_ref()
             .filter(|pic| pic.kind == PicKind::Numeric)
             .and_then(|pic| pic_scaling(&pic.template));
+        if let Some(storage) = item_storage(decl) {
+            self.storages.insert(upper.to_string(), storage);
+            if let Some(sym) = self.symbols.get_mut(upper) {
+                sym.storage = Some(storage);
+            }
+        }
         let mut default = default_value(decl);
         if let (Some((_, decimals, _, _)), CobolValue::Numeric(n)) = (scaled, &mut default) {
             n.decimals = decimals.min(u8::MAX as u16) as u8;
@@ -2065,6 +2197,9 @@ impl CobolEnvironment {
         }
         if let Some(class) = self.char_class(&key) {
             return Some(class.width());
+        }
+        if let Some(storage) = self.storage_of(&key) {
+            return Some(storage.len);
         }
         if let Some(&(int_digits, decimals)) = self.field_caps.get(base) {
             return Some(int_digits as usize + decimals as usize);
@@ -2422,6 +2557,9 @@ impl CobolEnvironment {
         }
         if let Some(v) = self.alnum_edited.get(&f).cloned() {
             self.alnum_edited.entry(t.clone()).or_insert(v);
+        }
+        if let Some(v) = self.storages.get(&f).copied() {
+            self.storages.entry(t.clone()).or_insert(v);
         }
         if self.blank_when_zero.contains(&f) {
             self.blank_when_zero.insert(t);
@@ -2856,7 +2994,7 @@ impl CobolEnvironment {
         if let Some(keys) = self.table_extent_keys(&key) {
             let mut out = String::new();
             for ck in keys {
-                out.push_str(&self.display_string(&ck).unwrap_or_default());
+                out.push_str(&self.child_text(&ck));
             }
             return Some(out);
         }
@@ -2868,9 +3006,26 @@ impl CobolEnvironment {
         }
         let mut out = String::new();
         for ck in self.occurrence_keys(sym, &key_indices(&key)) {
-            out.push_str(&self.display_string(&ck).unwrap_or_default());
+            out.push_str(&self.child_text(&ck));
         }
         Some(out)
+    }
+
+    /// A subordinate item as its group's text shows it: a computational item
+    /// by the bytes it holds, any other by its characters.
+    fn child_text(&self, ck: &str) -> String {
+        match self.storage_of(ck) {
+            Some(_) => String::from_utf8_lossy(&self.image_bytes(ck)).into_owned(),
+            None => self.display_string(ck).unwrap_or_default(),
+        }
+    }
+
+    /// Whether `name` is a group with a computational item in it: its bytes are
+    /// then not text.
+    pub fn group_is_binary(&self, name: &str) -> bool {
+        !self.storages.is_empty()
+            && self.is_group(name)
+            && self.subtree_keys(base_name(&name.to_ascii_uppercase())).iter().any(|k| self.storages.contains_key(k))
     }
 
     /// A group's record as **bytes** — [`Self::group_value`] without the UTF-8
@@ -2888,7 +3043,7 @@ impl CobolEnvironment {
             for ck in keys {
                 match self.char_class(&ck) {
                     Some(_) => out.extend_from_slice(&self.image_bytes(&ck)),
-                    None => out.extend_from_slice(&self.display_bytes(&ck).unwrap_or_default()),
+                    None => out.extend_from_slice(&self.record_bytes(&ck).unwrap_or_default()),
                 }
             }
             return Some(out);
@@ -2920,6 +3075,9 @@ impl CobolEnvironment {
         if let Some(class) = self.char_class(ck) {
             return class_image(class, &self.display_string(ck).unwrap_or_default());
         }
+        if let Some(storage) = self.storage_of(ck) {
+            return self.computational_image(&self.storage_key(ck.to_ascii_uppercase()), storage);
+        }
         let bytes = self.display_bytes(ck).unwrap_or_default();
         if bytes.first() == Some(&b'-')
             && bytes[1..].iter().all(|b| b.is_ascii_digit())
@@ -2944,7 +3102,7 @@ impl CobolEnvironment {
     pub fn display_bytes(&self, name: &str) -> Option<Vec<u8>> {
         let key = name.to_ascii_uppercase();
         if self.renames.contains_key(&key) {
-            return self.renames_value(&key).map(String::into_bytes);
+            return self.renames_bytes(&key);
         }
         if let Some(g) = self.group_bytes(&key) {
             return Some(g);
@@ -2967,6 +3125,9 @@ impl CobolEnvironment {
         }
         if let Some(class) = self.char_class(key) {
             return class.width();
+        }
+        if let Some(storage) = self.storage_of(key) {
+            return storage.len;
         }
         if let Some(sym) = self.symbols.get(base_name(&key.to_ascii_uppercase())) {
             if sym.is_group && !sym.layout_keys.is_empty() {
@@ -3124,7 +3285,10 @@ impl CobolEnvironment {
     /// its `PIC 9(5)V99` read `0012345` as 12345 and its `PIC S9(5)V99` lost the sign of
     /// `001234N`, where a group MOVE of the same bytes read 123.45 and −123.45.
     pub fn decode_record_slice(&mut self, key: &str, bytes: &[u8]) -> bool {
-        if let Some(v) = self.decode_overpunched_slice(key, bytes) {
+        if self.storage_of(key).is_some() {
+            self.set_verbatim_bytes(key, bytes);
+            true
+        } else if let Some(v) = self.decode_overpunched_slice(key, bytes) {
             self.set(key, v);
             true
         } else if let Some(v) = self.decode_scaled_digits(key, bytes) {
@@ -3146,6 +3310,21 @@ impl CobolEnvironment {
         Some(s)
     }
 
+    /// [`Self::renames_value`] as bytes: what the covered items hold in the
+    /// record, a computational one in its `USAGE`.
+    pub fn renames_bytes(&self, name: &str) -> Option<Vec<u8>> {
+        let covered = self.renames.get(&name.to_ascii_uppercase())?;
+        Some(covered.iter().flat_map(|k| self.record_bytes(k).unwrap_or_default()).collect())
+    }
+
+    /// The bytes a covered item of a RENAMES takes.
+    fn renamed_width(&self, key: &str) -> usize {
+        match self.storage_of(key) {
+            Some(storage) => storage.len,
+            None => self.display_bytes(key).map_or(0, |b| b.len()),
+        }
+    }
+
     /// The total stored width of a 66-level RENAMES item, in characters.
     ///
     /// `None` when `name` is not a RENAMES item. `MOVE ALL "X" TO <renames>`
@@ -3156,7 +3335,7 @@ impl CobolEnvironment {
         Some(
             covered
                 .iter()
-                .map(|k| self.display_string(k).map(|d| d.len()).unwrap_or(0))
+                .map(|k| self.renamed_width(k))
                 .sum(),
         )
     }
@@ -3164,14 +3343,24 @@ impl CobolEnvironment {
     /// Distribute `s` across the covered items of a RENAMES item by each item's
     /// stored width (left-to-right).
     pub fn set_renames(&mut self, name: &str, s: &str) {
+        self.set_renames_bytes(name, s.as_bytes());
+    }
+
+    /// [`Self::set_renames`] with the sender's bytes.
+    pub fn set_renames_bytes(&mut self, name: &str, bytes: &[u8]) {
         let Some(covered) = self.renames.get(&name.to_ascii_uppercase()).cloned() else {
             return;
         };
-        let bytes = s.as_bytes();
         let mut pos = 0usize;
         for k in covered {
-            let width = self.display_string(&k).map(|d| d.len()).unwrap_or(0).max(1);
+            let width = self.renamed_width(&k).max(1);
             let end = (pos + width).min(bytes.len());
+            if self.storage_of(&k).is_some() {
+                let slice = bytes.get(pos..end).unwrap_or_default().to_vec();
+                self.set_verbatim_bytes(&k, &slice);
+                pos += width;
+                continue;
+            }
             let chunk = if pos < bytes.len() {
                 String::from_utf8_lossy(&bytes[pos..end]).into_owned()
             } else {
@@ -3539,7 +3728,7 @@ impl CobolEnvironment {
         let key = name.to_ascii_uppercase();
         let numeric =
             self.field_caps.contains_key(&key) || self.field_caps.contains_key(base_name(&key));
-        numeric && self.separate_sign_of(&key).is_none()
+        numeric && self.separate_sign_of(&key).is_none() && self.storage_of(&key).is_none()
     }
 
     /// `Some(leading?)` when `key` is a `SIGN IS … SEPARATE CHARACTER` item.
@@ -3655,6 +3844,10 @@ impl CobolEnvironment {
     /// If the item does not exist it is inserted directly.
     pub fn set(&mut self, name: &str, value: CobolValue) {
         let key = self.storage_key(name.to_ascii_uppercase());
+        // The item is given a value: bytes laid over it are no longer its own.
+        if !self.laid_bytes.is_empty() {
+            self.laid_bytes.remove(&key);
+        }
         // A national or UTF-8 receiver takes the sender's characters and fits
         // them by character (spec 077, D6). Alphanumeric data in this runtime
         // is UTF-8 text.
@@ -3976,6 +4169,11 @@ impl CobolEnvironment {
             self.refresh_redefine_peers(&key);
             return;
         }
+        // A computational child reads it as the bytes of its USAGE.
+        if let Some(storage) = self.storage_of(&key) {
+            self.lay_over_computational(&key, storage, bytes);
+            return;
+        }
         let width = self.item_width(&key).max(1);
         let mut out = bytes.to_vec();
         out.truncate(width);
@@ -4207,6 +4405,9 @@ impl CobolEnvironment {
                 if let Some(class) = sym.char_class {
                     self.char_classes.insert(upper.clone(), class);
                 }
+                if let Some(storage) = sym.storage {
+                    self.storages.insert(upper.clone(), storage);
+                }
                 if !self.store.contains_key(&upper) {
                     // Track symbol-only names too, so the pop is exact. The
                     // store guard in `pop_local_scope` tolerates keys with no
@@ -4225,6 +4426,8 @@ impl CobolEnvironment {
             self.store.shift_remove(key);
             self.symbols.shift_remove(key);
             self.char_classes.shift_remove(key);
+            self.storages.shift_remove(key);
+            self.laid_bytes.remove(key);
         }
     }
 
@@ -4683,6 +4886,16 @@ fn pic_storage_len(pic: &cobolt_ast::data::PicClause, decimal_comma: bool) -> us
     (pic.digits as usize + pic.decimals as usize).max(1)
 }
 
+/// The storage key of one occurrence of the item `name` declared under `quals`.
+fn occurrence_key(env: &CobolEnvironment, name: &str, quals: &[String], indices: &[usize]) -> String {
+    let key = env.canon_key(name, quals);
+    if indices.is_empty() {
+        return key;
+    }
+    let idx: Vec<i64> = indices.iter().map(|&x| x as i64).collect();
+    subscript_key(&key, &idx)
+}
+
 fn serialize_decl(
     env: &CobolEnvironment,
     decl: &DataDecl,
@@ -4746,6 +4959,17 @@ fn serialize_decl(
                 },
             };
             bytes.extend_from_slice(&class_image(class, &text));
+        } else if let Some(storage) = item_storage(decl) {
+            // A computational item contributes the bytes of its USAGE.
+            let key = occurrence_key(env, &name_upper, quals, &local_indices);
+            bytes.extend_from_slice(&match (env.get(&key), &decl.value) {
+                (Some(_), _) => env.computational_image(&key, storage),
+                (None, Some(lit)) => {
+                    let value = apply_literal(lit, &default_value(decl));
+                    storage.encode(env.stored_number(&key, storage, Some(&value)))
+                }
+                (None, None) => storage.encode(StoredNumber::Units(0)),
+            });
         } else if let Some(pic) = &decl.picture {
             // A separate sign is a declared storage position, so it widens the
             // item by one and a REDEFINES overlay sees it (NC116A GF-1/GF-2).
@@ -4880,6 +5104,14 @@ fn deserialize_decl(
                 };
                 env.set_verbatim_bytes(&key, &bytes[start..end]);
             }
+        } else if let Some(storage) = item_storage(decl) {
+            let start = (*offset).min(bytes.len());
+            let end = (*offset + storage.len).min(bytes.len());
+            *offset += storage.len;
+            if name_upper != "FILLER" {
+                let key = occurrence_key(env, &name_upper, quals, &local_indices);
+                env.set_verbatim_bytes(&key, &bytes[start..end]);
+            }
         } else if let Some(pic) = &decl.picture {
             let sep_sign = separate_sign_of_decl(decl);
             let len =
@@ -4925,9 +5157,9 @@ fn deserialize_decl(
                         &key,
                         CobolValue::Numeric(CobolNumeric::new(mantissa, decimals)),
                     );
-                } else if env.has_char_classes() {
-                    // Beside national data the bytes may be UTF-16, which is
-                    // not text: an alphanumeric reading keeps them as they
+                } else if env.has_char_classes() || !env.storages.is_empty() {
+                    // Beside national data the bytes may be UTF-16, and beside
+                    // computational data anything, which is not text: an alphanumeric reading keeps them as they
                     // stand (spec 077). Without national data, the old rule.
                     env.set_bytes(&key, slice);
                 } else {

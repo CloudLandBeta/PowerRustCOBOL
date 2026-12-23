@@ -53,6 +53,17 @@ pub struct Field {
 }
 
 impl Field {
+    /// The digits an unsigned whole number of this field is shown with, zeros
+    /// in front included; 0 for any other field.
+    pub fn zero_pad(&self) -> usize {
+        match self.class {
+            Class::Number { decimals: 0, signed: false } => {
+                self.occ[0].storage.map_or(self.occ[0].len, |s| s.digits as usize)
+            }
+            _ => 0,
+        }
+    }
+
     /// The path from the outermost group: `BILLING.CITY`.
     pub fn path(&self) -> String {
         let mut s = String::new();
@@ -185,7 +196,10 @@ impl Schema {
                     quals: f.quals.clone(),
                     class: match (f.class, f.numeric) {
                         (Some(c), _) => Class::Char(c),
-                        (None, true) => Class::Number { decimals: f.decimals, signed: f.signed || f.sign_separate },
+                        (None, true) => Class::Number {
+                            decimals: f.decimals,
+                            signed: f.signed || f.sign_separate || f.storage.is_some_and(|s| s.signed),
+                        },
                         (None, false) => Class::Text,
                     },
                     occ: vec![f.clone()],

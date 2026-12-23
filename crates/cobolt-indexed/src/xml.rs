@@ -315,6 +315,7 @@ fn load_indexed_from_reader<R: std::io::BufRead>(
             _ => {}
         }
     }
+    def.correct_usage_lengths();
     Ok(def)
 }
 
@@ -539,5 +540,28 @@ mod tests {
                 max_length: 200
             }
         ));
+    }
+
+    #[test]
+    fn a_definition_with_a_byte_per_digit_is_corrected() {
+        let xml = r#"<IndexedFile name="ACC" finalized="true" version="1.0">
+          <assign-path>data/acc.dat</assign-path>
+          <record-format fixed-length="24"/>
+          <keys><primary duplicates="false"><part field="ACC-ID" offset="0" length="5"/></primary>
+            <alternate name="BR" duplicates="true"><part field="BRANCH" offset="14" length="10"/></alternate></keys>
+          <fields><Field level="1" name="ACC-REC" usage="display">
+            <Field level="5" name="ACC-ID" pic="9(5)" usage="display" offset="0" length="5"/>
+            <Field level="5" name="BALANCE" pic="S9(7)V99" usage="comp-3" offset="5" length="9"/>
+            <Field level="5" name="BRANCH" pic="X(10)" usage="display" offset="14" length="10"/>
+          </Field></fields></IndexedFile>"#;
+        let def = load_indexed_from_str(xml).unwrap();
+        let at: Vec<_> = def.fields[0].children.iter().map(|f| (f.offset.unwrap(), f.length.unwrap())).collect();
+        assert_eq!(at, [(0, 5), (5, 5), (10, 10)]);
+        assert_eq!((def.keys.primary.parts[0].offset, def.keys.primary.parts[0].length), (0, 5));
+        assert_eq!((def.keys.alternates[0].parts[0].offset, def.keys.alternates[0].parts[0].length), (10, 10));
+        assert_eq!(def.record_length(), 20);
+        // Saved again, it stays as it is.
+        let again = load_indexed_from_str(&save_indexed_to_string(&def).unwrap()).unwrap();
+        assert_eq!(again, def);
     }
 }

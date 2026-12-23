@@ -356,7 +356,11 @@ fn show_leaf_values(
     let num_w = field_width(ui, 5);
 
     let mut tpl = PicTemplate::from_pic(&field.pic);
-    let mut len = field.length.unwrap_or(1);
+    // The positions of the PICTURE: a computational field's bytes are fewer, and follow from them.
+    let mut len = match field.usage {
+        FieldUsage::Display => field.length.unwrap_or(1),
+        _ => (cobolt_indexed::parse_pic(&field.pic).width as u32).max(1),
+    };
 
     value_row(ui, PROP_ROW_H, |ui| {
         if locked {
@@ -413,7 +417,7 @@ fn show_leaf_values(
     let mut force_custom_entry = false;
 
     value_row(ui, PROP_ROW_H, |ui| {
-        ui.add_enabled_ui(!locked, |ui| {
+        ui.add_enabled_ui(!locked && !field.usage.without_picture(), |ui| {
             let is_custom = tpl == PicTemplate::Custom || force_custom_entry;
             if !is_custom {
                 egui::ComboBox::from_id_salt(("idx_pic_tpl", field_id))
@@ -488,7 +492,7 @@ fn show_leaf_values(
                 {
                     if let Ok(v) = len_s.trim().parse::<u32>() {
                         let v = v.clamp(1, 99_999);
-                        if field.length != Some(v) {
+                        if len != v {
                             field.length = Some(v);
                             len = v;
                             changed = true;
@@ -501,7 +505,7 @@ fn show_leaf_values(
         });
     });
 
-    if tpl != PicTemplate::Custom {
+    if tpl != PicTemplate::Custom && !field.usage.without_picture() {
         let clean_for_signed = field.pic.trim_start_matches('\u{200B}');
         let new_pic = tpl.build(len, clean_for_signed.to_ascii_uppercase().starts_with('S'));
         if field.pic != new_pic {
@@ -527,7 +531,7 @@ fn show_leaf_values(
                     }
                 });
             if usage != field.usage {
-                field.usage = usage;
+                set_usage(field, usage);
                 changed = true;
             }
         });
@@ -733,17 +737,35 @@ fn sibling_field_names(def: &IndexedDefinition, field_id: &str) -> Vec<String> {
     names
 }
 
-fn usage_all() -> [FieldUsage; 8] {
+fn usage_all() -> [FieldUsage; 11] {
     [
         FieldUsage::Display,
         FieldUsage::Comp,
+        FieldUsage::Comp1,
+        FieldUsage::Comp2,
         FieldUsage::Comp3,
         FieldUsage::Comp4,
+        FieldUsage::Comp5,
         FieldUsage::Binary,
         FieldUsage::PackedDecimal,
         FieldUsage::Index,
         FieldUsage::Pointer,
     ]
+}
+
+/// Give `field` the USAGE `usage`: a usage written without a PICTURE drops it, one that needs a PICTURE
+/// gets one, and a `DISPLAY` field takes one byte per position again. A computational field's length
+/// comes with the offsets (`recompute_offsets`).
+fn set_usage(field: &mut IndexedField, usage: FieldUsage) {
+    field.usage = usage;
+    if usage.without_picture() {
+        field.pic.clear();
+    } else if field.pic.trim_start_matches('\u{200B}').trim().is_empty() {
+        field.pic = "9(5)".into();
+    }
+    if usage == FieldUsage::Display {
+        field.length = Some((cobolt_indexed::parse_pic(&field.pic).width as u32).max(1));
+    }
 }
 
 fn truncate_comment(field: &mut IndexedField) {
@@ -834,6 +856,9 @@ fn usage_label(u: FieldUsage) -> &'static str {
         FieldUsage::PackedDecimal => "PACKED-DECIMAL",
         FieldUsage::Index => "INDEX",
         FieldUsage::Pointer => "POINTER",
+        FieldUsage::Comp1 => "COMP-1",
+        FieldUsage::Comp2 => "COMP-2",
+        FieldUsage::Comp5 => "COMP-5",
     }
 }
 

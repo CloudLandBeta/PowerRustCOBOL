@@ -83,6 +83,9 @@ fn usage_token(u: FieldUsage) -> &'static str {
         FieldUsage::PackedDecimal => "PACKED-DECIMAL",
         FieldUsage::Index => "INDEX",
         FieldUsage::Pointer => "POINTER",
+        FieldUsage::Comp1 => "COMP-1",
+        FieldUsage::Comp2 => "COMP-2",
+        FieldUsage::Comp5 => "COMP-5",
     }
 }
 
@@ -265,13 +268,13 @@ pub fn parse_record_text(text: &str) -> Result<Vec<FlatEntry>, String> {
         return Err("record structure is empty".into());
     }
     // COBOL-85: every elementary item (one with no subordinate items) must carry a
-    // PICTURE clause. Exceptions: USAGE INDEX/POINTER take none, and level 66/88
+    // PICTURE clause. Exceptions: USAGE INDEX/POINTER/COMP-1/COMP-2 take none, and level 66/88
     // entries are not elementary data. In source order a group's children follow it
     // at a deeper level, so "no deeper item follows" ⇒ this item is elementary.
     for i in 0..flat.len() {
         let f = &flat[i].field;
         let has_children = flat.get(i + 1).is_some_and(|n| n.field.level > f.level);
-        let exempt = matches!(f.usage, FieldUsage::Index | FieldUsage::Pointer)
+        let exempt = f.usage.without_picture()
             || matches!(f.level, 66 | 88);
         if !has_children && f.pic.is_empty() && !exempt {
             return Err(format!(
@@ -392,6 +395,12 @@ fn parse_clauses(field: &mut IndexedField, mut clauses: &str, lineno: usize) -> 
         field.usage = FieldUsage::Comp3;
     } else if upper.contains("USAGE COMP-4") {
         field.usage = FieldUsage::Comp4;
+    } else if upper.contains("USAGE COMP-1") {
+        field.usage = FieldUsage::Comp1;
+    } else if upper.contains("USAGE COMP-2") {
+        field.usage = FieldUsage::Comp2;
+    } else if upper.contains("USAGE COMP-5") {
+        field.usage = FieldUsage::Comp5;
     } else if upper.contains("USAGE COMP") {
         field.usage = FieldUsage::Comp;
     } else if upper.contains("USAGE BINARY") {

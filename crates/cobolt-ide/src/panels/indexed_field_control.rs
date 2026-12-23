@@ -65,6 +65,11 @@ impl EditCell {
     }
 }
 
+/// A one-character `PIC 9`, shown as yes or no.
+fn is_indicator(field: &IndexedField) -> bool {
+    field.usage == cobolt_indexed::FieldUsage::Display && parse_pic(&field.pic).category == PicCategory::Indicator
+}
+
 /// Format a grid cell for read-only display (AC7).
 pub fn format_cell(field: &IndexedField, row: &[u8], tr: &Tr) -> String {
     let len = field.length.unwrap_or(1) as usize;
@@ -79,7 +84,7 @@ pub fn format_cell(field: &IndexedField, row: &[u8], tr: &Tr) -> String {
         .clone()
         .unwrap_or_else(|| cobolt_indexed::default_control_for_field(field));
     if matches!(control, ControlType::CheckBox)
-        || parse_pic(&field.pic).category == PicCategory::Indicator
+        || is_indicator(field)
     {
         if indicator_bool(slice) {
             return tr.lbl_grid_yes.to_string();
@@ -172,7 +177,7 @@ pub fn build_record(
                     .clone()
                     .unwrap_or_else(|| cobolt_indexed::default_control_for_field(field));
                 if matches!(control, ControlType::CheckBox)
-                    || parse_pic(&field.pic).category == PicCategory::Indicator
+                    || is_indicator(field)
                 {
                     Ok(encode_indicator_bool(*b, len))
                 } else {

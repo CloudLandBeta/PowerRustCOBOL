@@ -55,6 +55,7 @@ fn record_layout(d: &FileDecl) -> RecordLayout {
             }),
             sign_separate: false,
             sign_leading: false,
+            storage: None,
         })
         .collect();
     RecordLayout { len: d.record_len as usize, fields, ..RecordLayout::default() }
@@ -165,6 +166,13 @@ fn indexed_decl(d: &FileDecl) -> IndexedDecl {
     }
 }
 
+/// How an INDEXED file's records looked when every `USAGE` was stored as digits, from the record
+/// description the module carries.
+fn earlier_layout(d: &FileDecl) -> Option<cobolt_runtime::files::EarlierLayout> {
+    let record = cobolt_runtime::partiql::schema::parse_fd_text(d.definition.as_deref()?).ok()?;
+    cobolt_runtime::files::EarlierLayout::of(&[record])
+}
+
 /// A record number the module sent: negative is none.
 fn rel(n: i64) -> Option<u64> {
     u64::try_from(n).ok()
@@ -263,7 +271,17 @@ impl Files {
                         ShareLock::Refused => return 93,
                     }
                 }
-                let mut engine = file_core::indexed_engine(&indexed_decl(&d), &path, self.engine, LogLevel::Off, LogFormat::Text);
+                // A file whose computational items are digits, as releases before 2.1.244 wrote
+                // them, is refused as the interpreter refuses it.
+                let decl = indexed_decl(&d);
+                if existed
+                    && mode != OpenMode::Output
+                    && earlier_layout(&d).is_some_and(|e| file_core::indexed_is_earlier(&e, &decl, &path, self.engine))
+                {
+                    self.share_locks.remove(&slot);
+                    return 39;
+                }
+                let mut engine = file_core::indexed_engine(&decl, &path, self.engine, LogLevel::Off, LogFormat::Text);
                 let status = file_core::open_keyed(d.optional, existed, mode, |m| engine.open(m));
                 if status.starts_with('0') {
                     let canon = Some(cobolt_runtime::partiql::door::canonical(Path::new(&path)));

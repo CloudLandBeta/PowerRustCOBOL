@@ -6,6 +6,8 @@
 
 //! PIC-aware display formatting and validation for grid browser cells (AC7/AC8).
 
+use cobolt_ast::storage::{binary_len, packed_len, ItemStorage, StorageKind, StoredNumber};
+
 use crate::model::{FieldUsage, IndexedField};
 
 /// Parsed subset of COBOL PIC clauses used in `.cidx` definitions.
@@ -167,10 +169,60 @@ fn parse_count(chars: &[char], mut i: usize) -> (usize, usize) {
     (1, i)
 }
 
-/// Format raw DISPLAY bytes for a grid cell (AC7).
+/// The bytes a computational field takes, by its USAGE and the digits of its PICTURE. `None` for a
+/// `USAGE DISPLAY` field, a group, and a field whose PICTURE is no number: those take one character per
+/// position.
+pub fn storage_length(field: &IndexedField) -> Option<u32> {
+    field_storage(field).map(|s| s.len as u32)
+}
+
+/// How a computational field is stored (see [`storage_length`]).
+fn field_storage(field: &IndexedField) -> Option<ItemStorage> {
+    if !field.is_leaf() {
+        return None;
+    }
+    let (kind, digits, len) = match field.usage {
+        FieldUsage::Display => return None,
+        FieldUsage::Comp1 => (StorageKind::Float32, 0, 4),
+        FieldUsage::Comp2 => (StorageKind::Float64, 0, 8),
+        FieldUsage::Index | FieldUsage::Pointer => (StorageKind::LittleBinary, 9, 4),
+        usage => {
+            let digits = stored_digits(&field.pic)?;
+            match usage {
+                FieldUsage::Comp3 | FieldUsage::PackedDecimal => (StorageKind::Packed, digits, packed_len(digits)),
+                FieldUsage::Comp5 => (StorageKind::LittleBinary, digits, binary_len(digits)),
+                _ => (StorageKind::Binary, digits, binary_len(digits)),
+            }
+        }
+    };
+    let float = matches!(kind, StorageKind::Float32 | StorageKind::Float64);
+    Some(ItemStorage { kind, digits, signed: float || parse_pic(&field.pic).signed, len })
+}
+
+/// The digit positions of a numeric PICTURE (a `P` holds none), or `None` for any other PICTURE.
+fn stored_digits(pic: &str) -> Option<u32> {
+    let upper = pic.trim_start_matches('\u{200B}').trim().to_ascii_uppercase();
+    let chars: Vec<char> = upper.chars().collect();
+    let (mut digits, mut i) = (0, 0);
+    while i < chars.len() {
+        match chars[i] {
+            '9' => {
+                let (count, next) = parse_count(&chars, i + 1);
+                digits += count as u32;
+                i = next;
+            }
+            'P' => i = parse_count(&chars, i + 1).1,
+            'S' | 'V' => i += 1,
+            _ => return None,
+        }
+    }
+    (digits > 0).then_some(digits)
+}
+
+/// Format a field's bytes for a grid cell (AC7): a computational field shows its value.
 pub fn format_field_display(field: &IndexedField, bytes: &[u8]) -> String {
-    if field.usage != FieldUsage::Display {
-        return format_comp_display(bytes);
+    if let Some(storage) = field_storage(field) {
+        return format_stored_number(storage, bytes);
     }
     let pic = parse_pic(&field.pic);
     let slice = fit_slice(
@@ -192,14 +244,14 @@ pub fn format_field_display(field: &IndexedField, bytes: &[u8]) -> String {
     }
 }
 
-/// Encode user input into DISPLAY bytes; returns exactly `len` bytes (AC8 validation).
+/// Encode user input into the field's bytes; returns exactly `len` bytes (AC8 validation).
 pub fn encode_field_display(
     field: &IndexedField,
     input: &str,
     len: usize,
 ) -> Result<Vec<u8>, FieldEncodeError> {
-    if field.usage != FieldUsage::Display {
-        return Err(FieldEncodeError::InvalidCharacters);
+    if let Some(storage) = field_storage(field) {
+        return encode_stored_number(storage, input, len);
     }
     let pic = parse_pic(&field.pic);
     let mut out = vec![b' '; len];
@@ -303,12 +355,41 @@ fn format_indicator_display(slice: &[u8]) -> String {
     }
 }
 
-fn format_comp_display(bytes: &[u8]) -> String {
-    bytes
-        .iter()
-        .map(|b| format!("{b:02X}"))
-        .collect::<Vec<_>>()
-        .join("")
+/// A computational field's value: its digits with the point dropped, as a `DISPLAY` number is shown, or
+/// a floating-point number as it is. Bytes that are no value of the field show nothing.
+fn format_stored_number(storage: ItemStorage, bytes: &[u8]) -> String {
+    if bytes.len() < storage.len || !storage.is_numeric(bytes) {
+        return String::new();
+    }
+    match storage.decode(bytes) {
+        StoredNumber::Units(n) => n.to_string(),
+        StoredNumber::Float(f) => f.to_string(),
+    }
+}
+
+/// The bytes of the number typed for a computational field.
+fn encode_stored_number(storage: ItemStorage, input: &str, len: usize) -> Result<Vec<u8>, FieldEncodeError> {
+    if len != storage.len {
+        return Err(FieldEncodeError::WrongLength);
+    }
+    let text = input.trim();
+    if text.is_empty() {
+        return Err(FieldEncodeError::Empty);
+    }
+    if storage.is_float() {
+        let f: f64 = text.parse().map_err(|_| FieldEncodeError::InvalidCharacters)?;
+        return Ok(storage.encode(StoredNumber::Float(f)));
+    }
+    // As `encode_numeric` reads a DISPLAY number: its digits, and a sign the field can carry.
+    let digits: String = text.chars().filter(char::is_ascii_digit).collect();
+    if digits.is_empty() {
+        return Err(FieldEncodeError::InvalidCharacters);
+    }
+    if digits.trim_start_matches('0').len() > storage.digits as usize {
+        return Err(FieldEncodeError::NumericOverflow);
+    }
+    let n: i128 = digits.parse().map_err(|_| FieldEncodeError::NumericOverflow)?;
+    Ok(storage.encode(StoredNumber::Units(if storage.signed && text.starts_with('-') { -n } else { n })))
 }
 
 fn encode_alphanumeric(input: &str, len: usize, out: &mut [u8]) -> Result<(), FieldEncodeError> {
@@ -441,5 +522,51 @@ mod tests {
         assert_eq!(&bytes[..6], "日本".as_bytes());
         assert_eq!(&bytes[6..], b"  ");
         assert_eq!(format_field_display(&fu, &bytes), "日本");
+    }
+
+    #[test]
+    fn a_computational_field_takes_the_bytes_of_its_usage() {
+        let len = |pic: &str, usage| storage_length(&IndexedField { usage, ..field(pic, 99) });
+        for (pic, usage, want) in [
+            ("S9(7)V99", FieldUsage::Comp3, Some(5)),
+            ("9(4)", FieldUsage::PackedDecimal, Some(3)),
+            ("9(4)", FieldUsage::Comp, Some(2)),
+            ("S9(5)", FieldUsage::Binary, Some(4)),
+            ("9(10)", FieldUsage::Comp5, Some(8)),
+            ("9(19)", FieldUsage::Comp4, Some(16)),
+            ("\u{200B}9(3)PP", FieldUsage::Comp, Some(2)),
+            ("", FieldUsage::Comp1, Some(4)),
+            ("", FieldUsage::Comp2, Some(8)),
+            ("", FieldUsage::Index, Some(4)),
+            ("9(9)", FieldUsage::Display, None),
+            ("X(9)", FieldUsage::Comp, None),
+        ] {
+            assert_eq!(len(pic, usage), want, "{pic} {usage:?}");
+        }
+    }
+
+    #[test]
+    fn a_computational_field_shows_its_value_and_takes_one() {
+        for (pic, usage, typed, shown) in [
+            ("S9(5)V99", FieldUsage::Comp3, "-12.50", "-1250"),
+            ("9(4)", FieldUsage::Comp, "0021", "21"),
+            ("S9(9)", FieldUsage::Comp5, "-7", "-7"),
+            ("9(18)", FieldUsage::Binary, "123456789012345678", "123456789012345678"),
+            ("9(3)", FieldUsage::PackedDecimal, "-5", "5"),
+            ("9", FieldUsage::Comp, "8", "8"),
+            ("", FieldUsage::Comp1, "0.1", "0.1"),
+            ("", FieldUsage::Comp2, "-2.75", "-2.75"),
+        ] {
+            let f = IndexedField { usage, ..field(pic, 0) };
+            let len = storage_length(&f).unwrap() as usize;
+            let bytes = encode_field_display(&f, typed, len).unwrap();
+            assert_eq!(bytes.len(), len);
+            assert_eq!(format_field_display(&f, &bytes), shown, "{pic} {usage:?}");
+        }
+        let packed = IndexedField { usage: FieldUsage::Comp3, ..field("9(3)", 2) };
+        assert_eq!(encode_field_display(&packed, "1234", 2), Err(FieldEncodeError::NumericOverflow));
+        assert_eq!(encode_field_display(&packed, "abc", 2), Err(FieldEncodeError::InvalidCharacters));
+        assert_eq!(encode_field_display(&packed, " ", 2), Err(FieldEncodeError::Empty));
+        assert_eq!(format_field_display(&packed, b"  "), "", "spaces are no packed number");
     }
 }

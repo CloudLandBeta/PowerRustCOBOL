@@ -23,6 +23,7 @@ pub use model::{
 };
 pub use paths::{resolve_path, store_path};
 pub use pic::{
+    storage_length,
     encode_field_display, encode_indicator_bool, format_field_display, indicator_bool, parse_pic,
     FieldEncodeError, ParsedPic, PicCategory,
 };

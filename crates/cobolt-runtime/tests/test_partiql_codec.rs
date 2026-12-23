@@ -25,9 +25,20 @@ fn layout(fd: &str) -> RecordLayout {
     compute_layout(&parse_fd_text(fd).expect("fd parses"))
 }
 
+/// The environment of a program that declares the file `fd` describes.
+fn environment(fd: &str) -> impl Fn() -> CobolEnvironment {
+    let source = format!(
+        "IDENTIFICATION DIVISION.\nPROGRAM-ID. T.\nENVIRONMENT DIVISION.\nINPUT-OUTPUT SECTION.\nFILE-CONTROL.\n\
+         SELECT T ASSIGN TO \"t\".\nDATA DIVISION.\nFILE SECTION.\n{fd}PROCEDURE DIVISION.\nSTOP RUN.\n"
+    );
+    let parsed = cobolt_parser::parse(cobolt_lexer::tokenize(&source, cobolt_lexer::SourceFormat::Free));
+    let data = parsed.program.expect("the program parses").data.expect("a DATA DIVISION");
+    move || CobolEnvironment::from_data_division(&data)
+}
+
 /// A Number that fits `digits` integer digits and `decimals` decimals.
 fn number(rng: &mut Lcg, f: &FieldPos, signed: bool) -> CobolNumeric {
-    let cap = f.len - usize::from(f.sign_separate);
+    let cap = f.storage.map_or(f.len - usize::from(f.sign_separate), |s| s.digits as usize);
     let digits = 1 + (rng.next() as usize % cap);
     let mut m: i128 = 0;
     for _ in 0..digits {
@@ -62,17 +73,18 @@ fn partiql_codec() {
 
     // Fields whose image the old paths build and read back: DISPLAY, COMP,
     // COMP-3, BINARY, SIGN LEADING/TRAILING [SEPARATE] — the layout gives a
-    // numeric item `digits + decimals (+ 1 for a separate sign)` bytes whatever
-    // its usage, which `decode_field` follows.
+    // DISPLAY number `digits + decimals (+ 1 for a separate sign)` bytes and a
+    // computational one those of its USAGE, which `decode_field` follows.
     let fd = "FD T.\n01 REC.\n\
       05 U1 PIC 9(5).\n05 U2 PIC 9(3)V99.\n05 S1 PIC S9(4).\n05 S2 PIC S9(6)V99.\n\
       05 C1 PIC S9(7)V99 COMP.\n05 C3 PIC S9(7)V99 COMP-3.\n05 B1 PIC S9(4) BINARY.\n\
       05 TX PIC X(12).\n05 AL PIC A(6).\n05 TRL PIC S9(5) SIGN IS TRAILING.\n05 LDG PIC S9(5) SIGN IS LEADING.\n";
     forms.push("DISPLAY, COMP, COMP-3, BINARY, signed overpunch, X, A".into());
     let lay = layout(fd);
+    let declared = environment(fd);
     for f in lay.fields.iter().filter(|f| !f.is_group) {
         for _ in 0..400 {
-            let mut env = CobolEnvironment::new();
+            let mut env = declared();
             let key = f.name.clone();
             // Build the image the way a WRITE does (field_bytes through materialize).
             let (v, image) = if f.numeric {
@@ -85,7 +97,7 @@ fn partiql_codec() {
                 (Value::text(&s), lay.materialize(&env))
             };
             // decode == what distribute leaves in the environment.
-            let mut env2 = CobolEnvironment::new();
+            let mut env2 = declared();
             lay.distribute(&mut env2, &image);
             let got = decode_field(f, &image);
             let via_env = match env2.get(&key) {

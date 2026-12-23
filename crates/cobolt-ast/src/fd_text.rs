@@ -28,8 +28,9 @@
 //!
 //! **Where the bytes are.** A description alone says what an item *is*; where
 //! it sits in the record is a second question, and one a reader should not have
-//! to answer by re-deriving a vendor's storage rules (a `COMP-3` item, for one,
-//! does not take the bytes a packed field would elsewhere). So a file that knows
+//! to answer by re-deriving a vendor's storage rules (a `BINARY` item of two
+//! digits, for one, takes one byte with some compilers and two with others). So
+//! a file that knows
 //! the layout it uses writes each item's extent beside it, in a comment —
 //! `*> @6+30`, from byte 6 for 30 bytes, counting from 0. For an item with
 //! `OCCURS` the extent covers every occurrence; a `REDEFINES` item shows the
@@ -344,12 +345,17 @@ fn has_members(d: &DataDecl) -> bool {
     d.children.iter().any(|c| c.level != 88)
 }
 
-/// The bytes an elementary item's picture takes: a national item two per
+/// The bytes one occurrence of an elementary item takes: a computational item
+/// the bytes of its `USAGE` ([`crate::storage`]), a national item two per
 /// character, a UTF-8 one four (or its `BYTE-LENGTH`), any other its digits and
-/// a separate sign.
-fn elementary_width(d: &DataDecl, pic: &crate::data::PicClause, sign: Option<SignClause>) -> usize {
+/// a separate sign. `None` for an item that holds none.
+fn elementary_width(d: &DataDecl, sign: Option<SignClause>) -> Option<usize> {
+    if let Some(s) = crate::storage::item_storage(d) {
+        return Some(s.len);
+    }
+    let pic = d.picture.as_ref()?;
     let n = (pic.digits as usize).max(1);
-    match pic.kind {
+    Some(match pic.kind {
         PicKind::National => 2 * n,
         PicKind::Utf8 => match d.byte_length {
             Some(b) => (b as usize).max(1),
@@ -359,7 +365,7 @@ fn elementary_width(d: &DataDecl, pic: &crate::data::PicClause, sign: Option<Sig
             let sep = usize::from(matches!(pic.kind, PicKind::Numeric) && sign.is_some_and(|s| s.separate));
             (pic.digits as usize + pic.decimals as usize + sep).max(1)
         }
-    }
+    })
 }
 
 /// Place `d` at `*offset`, advance `*offset` past it, and — when `out` is given —
@@ -378,9 +384,9 @@ fn place(d: &DataDecl, sign: Option<SignClause>, offset: &mut usize, mut out: Op
         if has_members(d) {
             holds_bytes = true;
             place_siblings(&d.children, sign, offset, sink);
-        } else if let Some(pic) = &d.picture {
+        } else if let Some(width) = elementary_width(d, sign) {
             holds_bytes = true;
-            *offset += elementary_width(d, pic, sign);
+            *offset += width;
             // An 88 under an elementary item takes its place in the listing.
             if i == 0 {
                 if let Some(o) = out.as_deref_mut() {

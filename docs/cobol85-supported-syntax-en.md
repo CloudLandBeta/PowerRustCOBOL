@@ -887,11 +887,10 @@ A declarative may also `PERFORM` a paragraph of the non-declarative portion.
   COBOL‑85 standard intrinsic set** is implemented.
   ⚠️ `FUNCTION LENGTH` of a data item is read from its declaration (since
   1.70.20; before that a numeric item answered the length of its current
-  value), but it counts the positions RustCOBOL stores, and that follows
-  `USAGE` only as far as `USAGE` itself is honoured (see `USAGE` under DATA
-  DIVISION clauses): `PIC 9(7)V99 COMP-3` gives 9 where a compiler that packs
-  it gives 5, and a `COMP-1` or `COMP-2` item gives 1. `FUNCTION BYTE-LENGTH`
-  still measures the current value of a numeric item — 10 for
+  value), and for a computational item it counts the bytes the item takes (since
+  2.1.244): 5 for `PIC 9(7)V99 COMP-3`, 4 for a `COMP-1` item, 8 for a `COMP-2`
+  one. `FUNCTION BYTE-LENGTH` gives the same for those items, but still measures
+  the current value of a `USAGE DISPLAY` numeric item — 10 for
   `PIC 9(7)V99 VALUE 1234567.89` and 4 for the same item with no `VALUE`,
   where 9 is right.
 - ✅ **The date and time registers read the LOCAL clock.** `ACCEPT … FROM DATE /
@@ -1061,18 +1060,24 @@ A declarative may also `PERFORM` a paragraph of the non-declarative portion.
   digits is a signed literal opening the next subscript — and
   `ELEM1 (IN1 - 1, 3)`, where the operator is spaced on both sides, is relative
   indexing.
-- ⚠️ `USAGE [IS] {DISPLAY | BINARY | COMP | COMP-1 | COMP-2 | COMP-3 |
-  PACKED-DECIMAL | COMP-5}` (and `COMP-4`→COMP, `COMP-X`→COMP-5) — all are
-  accepted and compute by their PICTURE, but **only `DISPLAY` is stored as
-  declared**. `COMP-3`/`PACKED-DECIMAL` and `BINARY`/`COMP`/`COMP-4`/
-  `COMP-5`/`COMP-X` items are stored as DISPLAY digits: `PIC 9(7)V99 COMP-3`
-  occupies 9 bytes instead of 5, and `PIC S9(4) COMP` 4 instead of 2.
-  ⚠️ **Records holding them are byte‑incompatible with other COBOL**: a file
-  written by another compiler does not read correctly here, and one written
-  here does not read correctly there. `COMP-1` and `COMP-2` compute as floating
-  point, but a file record gives them no bytes of their own — a `WRITE` spills
-  the value into the next field and a `READ` does not bring it back — so keep
-  them out of FD records.
+- ✅ `USAGE [IS] {DISPLAY | BINARY | COMP | COMP-1 | COMP-2 | COMP-3 |
+  PACKED-DECIMAL | COMP-5}` (and `COMP-4`→COMP, `COMP-X`→COMP-5) — each item
+  computes by its PICTURE and is **stored in the form its `USAGE` names** (since
+  2.1.244), in a record, a group and a `REDEFINES` alike:
+
+  | `USAGE` | Bytes | Form |
+  |---|---|---|
+  | `COMP-3`, `PACKED-DECIMAL` | half the digits, plus one | two digits per byte, the sign in the last half byte: `C` plus, `D` minus, `F` for an item with no `S` |
+  | `BINARY`, `COMP`, `COMP-4` | 2, 4, 8 or 16 for up to 4, 9, 18 or 38 digits | two's complement, high-order byte first |
+  | `COMP-5`, `COMP-X` | the same | two's complement, low-order byte first |
+  | `COMP-1`, `COMP-2` | 4, 8 | IEEE 754, low-order byte first |
+  | `INDEX`, `POINTER` | 4 | a whole number, low-order byte first |
+
+  These are the bytes GnuCOBOL writes with `-fbinary-size=2-4-8`. A `USAGE` on a
+  group applies to the elementary items in it. In a `LINE SEQUENTIAL` file these
+  bytes may be read as the end of a line: use another organization for them.
+  ⚠️ A file written before 2.1.244 holds these items as digits: see *Files from
+  before 2.1.244* in the Developer's Guide.
 - ✅ `VALUE` (numeric/signed/alphanumeric/figurative/`ALL`). **`VALUE ALL
   "literal"` repeats its unit across the whole item** — `PIC X(6) VALUE ALL
   "ABC"` is `"ABCABC"` and `PIC X(9) VALUE ALL "XY"` is `"XYXYXYXYX"`.

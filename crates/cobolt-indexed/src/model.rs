@@ -90,9 +90,17 @@ pub enum FieldUsage {
     PackedDecimal,
     Index,
     Pointer,
+    Comp1,
+    Comp2,
+    Comp5,
 }
 
 impl FieldUsage {
+    /// Whether a field of this usage is written without a PICTURE.
+    pub fn without_picture(self) -> bool {
+        matches!(self, FieldUsage::Index | FieldUsage::Pointer | FieldUsage::Comp1 | FieldUsage::Comp2)
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             FieldUsage::Display => "display",
@@ -103,6 +111,9 @@ impl FieldUsage {
             FieldUsage::PackedDecimal => "packed-decimal",
             FieldUsage::Index => "index",
             FieldUsage::Pointer => "pointer",
+            FieldUsage::Comp1 => "comp-1",
+            FieldUsage::Comp2 => "comp-2",
+            FieldUsage::Comp5 => "comp-5",
         }
     }
 
@@ -115,6 +126,9 @@ impl FieldUsage {
             "packed-decimal" => FieldUsage::PackedDecimal,
             "index" => FieldUsage::Index,
             "pointer" => FieldUsage::Pointer,
+            "comp-1" | "comp1" => FieldUsage::Comp1,
+            "comp-2" | "comp2" => FieldUsage::Comp2,
+            "comp-5" | "comp5" => FieldUsage::Comp5,
             _ => FieldUsage::Display,
         }
     }
@@ -328,7 +342,58 @@ impl IndexedDefinition {
         }
     }
 
-    /// Recursively recompute leaf field offsets sequentially, updating the record format length.
+    /// Give a computational field the bytes its USAGE takes. A definition saved before 2.1.244 has one
+    /// byte per digit there; its later fields, its keys and its record length move with the correction.
+    ///
+    /// A record with a table or a redefinition is left as it is: its offsets are not one field after
+    /// another, so they cannot be moved along.
+    pub(crate) fn correct_usage_lengths(&mut self) {
+        fn changes(f: &IndexedField, out: &mut Vec<(u32, u32, u32)>) -> bool {
+            if f.occurs.is_some() || f.redefines.is_some() {
+                return false;
+            }
+            if let (Some(offset), Some(length), Some(stored)) = (f.offset, f.length, crate::storage_length(f)) {
+                if length != stored {
+                    out.push((offset, length, stored));
+                }
+            }
+            f.children.iter().all(|c| changes(c, out))
+        }
+        let mut changed = Vec::new();
+        let [root] = &self.fields[..] else { return };
+        if !changes(root, &mut changed) || changed.is_empty() {
+            return;
+        }
+        // Where the byte boundary `at` of the old record is in the new one.
+        let moved = |at: u32| {
+            changed.iter().filter(|(offset, length, _)| offset + length <= at).fold(at, |to, (_, length, stored)| to + stored - length)
+        };
+        fn walk(f: &mut IndexedField, moved: &dyn Fn(u32) -> u32) {
+            if let (Some(offset), Some(length)) = (f.offset, f.length) {
+                f.offset = Some(moved(offset));
+                f.length = Some(moved(offset + length) - moved(offset));
+            }
+            for c in &mut f.children {
+                walk(c, moved);
+            }
+        }
+        walk(&mut self.fields[0], &moved);
+        for part in std::iter::once(&mut self.keys.primary).chain(&mut self.keys.alternates).flat_map(|k| &mut k.parts) {
+            let end = moved(part.offset + part.length);
+            part.offset = moved(part.offset);
+            part.length = end - part.offset;
+        }
+        match &mut self.record_format {
+            RecordFormatDef::Fixed { length } => *length = moved(*length),
+            RecordFormatDef::Variable { min_length, max_length } => {
+                *min_length = moved(*min_length);
+                *max_length = moved(*max_length);
+            }
+        }
+    }
+
+    /// Recursively recompute leaf field offsets sequentially, updating the record format length. A
+    /// computational field takes the bytes its USAGE stores.
     pub fn recompute_offsets(&mut self) -> u32 {
         let Some(root) = self.fields.first_mut() else {
             return 0;
@@ -336,6 +401,9 @@ impl IndexedDefinition {
         let mut off = 0u32;
         fn walk(node: &mut IndexedField, off: &mut u32) {
             if node.offset.is_some() {
+                if let Some(stored) = crate::storage_length(node) {
+                    node.length = Some(stored);
+                }
                 node.offset = Some(*off);
                 *off += node.length.unwrap_or(0);
             }

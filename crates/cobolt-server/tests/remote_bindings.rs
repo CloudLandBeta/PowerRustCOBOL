@@ -484,37 +484,17 @@ fn a_web_forms_grids_fill_edit_save_and_auto_commit_through_the_backend() {
     worker.join().expect("the form's thread finished");
 
     // ── AC7: the same rows the desktop shows for the same data ────────────────
-    // The desktop path over the same file. The recorded difference (AC7 as
-    // amended): the packed balance shows its value here and its bytes in hex
-    // there. What the bytes are is a FINDING of this test, not a parity rule:
-    // the runtime lays a `COMP-3` file field out as `digits + decimals` DISPLAY
-    // bytes (`cobolt-runtime/src/files.rs`, `compute_layout`), seven for
-    // `S9(5)V99`, while the `.cidx` gives it the packed width, four — so the
-    // desktop grid, reading by the `.cidx`, shows the hex of the first four
-    // digit bytes and takes the fifth digit for the next column. The backend
-    // reads with the FD the file was written with and is right. When the
-    // layout is fixed, compare the balance and the active columns for equality.
+    // The desktop path over the same file: every column, the packed balance too, which both show as its
+    // value's digits.
     let desktop = desktop_rows(&cidx_text);
     assert_eq!(desktop.len(), customers.len());
-    let mut misread = 0;
     for (remote, local) in customers.iter().zip(desktop.iter()) {
-        assert_eq!((&remote[0], &remote[1]), (&local[0], &local[1]), "{remote:?} vs {local:?}");
-        let cents: i64 = remote[2].parse().unwrap();
-        let digits = format!("{:07}", cents.abs());
-        let hex_of_first_four: String = digits.bytes().take(4).map(|b| format!("{b:02X}")).collect();
-        assert_eq!(local[2], hex_of_first_four, "FINDING: the desktop shows the hex of the balance's first four digit bytes ({remote:?} vs {local:?})");
-        // The desktop reads the balance's fifth digit byte as the active flag, a
-        // one-digit indicator: `1` when that byte is `1`, else `0`.
-        let fifth_as_indicator = if &digits[4..5] == "1" { "1" } else { "0" };
-        assert_eq!(local[3], fifth_as_indicator, "FINDING: the desktop's active flag is the balance's fifth digit byte ({remote:?} vs {local:?})");
-        if local[3] != remote[3] {
-            misread += 1;
-        }
+        assert_eq!(remote, local);
     }
     let total_calls = seen.lock().unwrap().len();
     println!(
         "AC7 through the backend: {CUSTOMERS} customers in 3 windows, 3 items; explicit save, auto-commit, refusal 92 (marked 1,3), key change 21 (no call), delete+insert (SavedRows 2); \
-         {} rows equal to the desktop in id and name; the packed balance differs as recorded (hex there, value here) and, FINDING, the desktop misreads the active flag of {misread} rows after it; {total_calls} remote calls in all",
+         {} rows equal to the desktop in every column; {total_calls} remote calls in all",
         desktop.len()
     );
     let _ = std::fs::remove_dir_all(&dir);
