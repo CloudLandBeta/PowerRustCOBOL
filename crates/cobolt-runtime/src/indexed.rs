@@ -23,6 +23,7 @@
 //! that also enforces "REWRITE/DELETE need a prior READ" in sequential access.
 
 use std::collections::{BTreeMap, HashMap};
+use std::ops::Bound::{Excluded, Unbounded};
 use std::path::{Path, PathBuf};
 
 pub type Bytes = Vec<u8>;
@@ -422,6 +423,22 @@ enum Journal {
     Delete(Bytes, Bytes, Vec<u64>),
 }
 
+/// A record's place in the order of one key of reference.
+///
+/// It says where the entry is, not only which record it belongs to, so the
+/// next one is found by one lookup in the ordered map, and is still found when
+/// the entry itself has gone (a `DELETE`, or a `REWRITE` of the alternate).
+#[derive(Clone)]
+struct Place {
+    /// The key of reference the place is in: 0 = primary, 1..=N = alternates[idx-1].
+    kor: usize,
+    /// The alternate value and the join sequence in its duplicate set; empty
+    /// and 0 for the primary key.
+    value: Bytes,
+    seq: u64,
+    pkey: Bytes,
+}
+
 /// One indexed file.
 pub struct IndexedFile {
     path: PathBuf,
@@ -444,8 +461,8 @@ pub struct IndexedFile {
     open: Option<OpenMode>,
     /// Key of reference: 0 = primary, 1..=N = alternates[idx-1].
     kor: usize,
-    /// Current sequential position (primary key), if positioned.
-    cursor: Option<Bytes>,
+    /// Current sequential position, if positioned.
+    cursor: Option<Place>,
     /// Last successfully read record's primary key (for REWRITE/DELETE).
     current: Option<Bytes>,
     locks: HashMap<Bytes, LockMode>,
@@ -756,14 +773,15 @@ impl IndexedFile {
         if !matches!(self.open, Some(OpenMode::Input | OpenMode::Io)) {
             return (None, status::NOT_OPEN_INPUT);
         }
-        let pkey = match self.resolve_primary(key) {
+        let place = match self.locate(key) {
             Some(p) => p,
             None => return (None, status::NOT_FOUND),
         };
+        let pkey = place.pkey.clone();
         let rec = self.records.get(&pkey).cloned();
         match rec {
             Some(r) => {
-                self.cursor = Some(pkey.clone());
+                self.cursor = Some(place);
                 self.current = Some(pkey.clone());
                 if self.open == Some(OpenMode::Io) {
                     self.locks.insert(pkey, LockMode::Exclusive);
@@ -780,35 +798,20 @@ impl IndexedFile {
         if !matches!(self.open, Some(OpenMode::Input | OpenMode::Io)) {
             return (None, status::NOT_OPEN_INPUT);
         }
-        let order = self.ordered_primary_keys();
-        if order.is_empty() {
-            return (None, status::EOF);
-        }
-        let next_pkey = match &self.cursor {
-            None => match dir {
-                ReadDir::Next => Some(order[0].clone()),
-                ReadDir::Previous => Some(order[order.len() - 1].clone()),
+        // The position may be in the order of another key of reference: a keyed
+        // READ that finds nothing changes the key and not the position.
+        let from = match &self.cursor {
+            Some(c) if c.kor != self.kor => match self.place_of(&c.pkey) {
+                Some(p) => Some(p),
+                None => return (None, status::NO_NEXT),
             },
-            Some(cur) => {
-                let pos = order.iter().position(|k| k == cur);
-                match (pos, dir) {
-                    (Some(p), ReadDir::Next) => order.get(p + 1).cloned(),
-                    (Some(p), ReadDir::Previous) => {
-                        if p == 0 {
-                            None
-                        } else {
-                            order.get(p - 1).cloned()
-                        }
-                    }
-                    (None, ReadDir::Next) => order.iter().find(|k| **k > *cur).cloned(),
-                    (None, ReadDir::Previous) => order.iter().rev().find(|k| **k < *cur).cloned(),
-                }
-            }
+            c => c.clone(),
         };
-        match next_pkey {
-            Some(p) => {
+        match self.step(from.as_ref(), dir) {
+            Some(place) => {
+                let p = place.pkey.clone();
                 let rec = self.records.get(&p).cloned();
-                self.cursor = Some(p.clone());
+                self.cursor = Some(place);
                 self.current = Some(p.clone());
                 if self.open == Some(OpenMode::Io) {
                     self.locks.insert(p, LockMode::Exclusive);
@@ -826,24 +829,11 @@ impl IndexedFile {
             return status::NOT_OPEN_INPUT;
         }
         let key = key.to_vec();
-        // Iterate the key-of-reference ordering and find the first qualifying
-        // record; position the cursor *before* it so the next READ NEXT returns
-        // it (we store the qualifying primary key directly as the cursor and
-        // back it up via a sentinel by recording it as "current position minus
-        // one"). Simpler: store the matched primary key and let READ NEXT detect
-        // that the cursor hasn't been consumed.
-        let matched = self.find_start(op, &key);
-        match matched {
-            Some(pkey) => {
-                // Position so the *next* READ NEXT yields this record: set cursor
-                // to the predecessor in primary order.
-                let order = self.ordered_primary_keys();
-                let idx = order.iter().position(|k| *k == pkey).unwrap_or(0);
-                self.cursor = if idx == 0 {
-                    None
-                } else {
-                    Some(order[idx - 1].clone())
-                };
+        match self.find_start(op, &key) {
+            Some(place) => {
+                // Position so the *next* READ NEXT yields this record: on its
+                // predecessor, or before the first record when it has none.
+                self.cursor = self.step(Some(&place), ReadDir::Previous);
                 self.current = None;
                 status::OK
             }
@@ -915,10 +905,8 @@ impl IndexedFile {
             return status::NOT_OPEN_IO;
         }
         let pkey = match random_key {
-            Some(k) => match self.resolve_primary(k) {
-                Some(p) => p,
-                None => return status::NOT_FOUND,
-            },
+            // The RECORD KEY's value, whatever the key of reference is.
+            Some(k) => pad(k, self.primary.len),
             None => match &self.current {
                 Some(c) => c.clone(),
                 None => return status::NO_NEXT,
@@ -987,25 +975,76 @@ impl IndexedFile {
         r
     }
 
-    /// Resolve a key-of-reference value to a primary key.
-    fn resolve_primary(&self, key: &[u8]) -> Option<Bytes> {
+    /// The first record holding a key-of-reference value.
+    fn locate(&self, key: &[u8]) -> Option<Place> {
         if self.kor == 0 {
-            let k = pad(key, self.primary.len);
-            if self.records.contains_key(&k) {
-                Some(k)
-            } else {
-                None
-            }
+            let pkey = pad(key, self.primary.len);
+            self.records.contains_key(&pkey).then(|| Place { kor: 0, value: Bytes::new(), seq: 0, pkey })
         } else {
-            let idx = self.kor - 1;
-            let k = pad(key, self.alternates[idx].len);
-            self.alt_index[idx]
-                .get(&k)
-                .and_then(|set| set.values().next().cloned())
+            let value = pad(key, self.alternates[self.kor - 1].len);
+            self.first_of_value(value)
         }
     }
 
-    /// Ordered list of primary keys in the current key-of-reference ordering.
+    /// The first record of an alternate value's duplicate set.
+    fn first_of_value(&self, value: Bytes) -> Option<Place> {
+        let (seq, pkey) = self.alt_index[self.kor - 1].get(&value)?.first_key_value()?;
+        Some(Place { kor: self.kor, seq: *seq, pkey: pkey.clone(), value })
+    }
+
+    /// Where a record is in the current key-of-reference ordering.
+    fn place_of(&self, pkey: &Bytes) -> Option<Place> {
+        if self.kor == 0 {
+            return Some(Place { kor: 0, value: Bytes::new(), seq: 0, pkey: pkey.clone() });
+        }
+        let value = self.alternates[self.kor - 1].extract(self.records.get(pkey)?);
+        let (seq, _) = self.alt_index[self.kor - 1].get(&value)?.iter().find(|(_, p)| *p == pkey)?;
+        Some(Place { kor: self.kor, seq: *seq, pkey: pkey.clone(), value })
+    }
+
+    /// The record after (or before) a place in the current key-of-reference
+    /// ordering; with no place, the first (or the last) one.
+    fn step(&self, from: Option<&Place>, dir: ReadDir) -> Option<Place> {
+        if self.kor == 0 {
+            let entry = match (from, dir) {
+                (None, ReadDir::Next) => self.records.first_key_value(),
+                (None, ReadDir::Previous) => self.records.last_key_value(),
+                (Some(p), ReadDir::Next) => self.records.range::<Bytes, _>((Excluded(&p.pkey), Unbounded)).next(),
+                (Some(p), ReadDir::Previous) => self.records.range::<Bytes, _>((Unbounded, Excluded(&p.pkey))).next_back(),
+            };
+            return entry.map(|(k, _)| Place { kor: 0, value: Bytes::new(), seq: 0, pkey: k.clone() });
+        }
+        let map = &self.alt_index[self.kor - 1];
+        let place = |value: &Bytes, (seq, pkey): (&u64, &Bytes)| Place {
+            kor: self.kor,
+            value: value.clone(),
+            seq: *seq,
+            pkey: pkey.clone(),
+        };
+        // The next one that shares the alternate value…
+        if let Some(p) = from {
+            let same = map.get(&p.value).and_then(|set| match dir {
+                ReadDir::Next => set.range((Excluded(p.seq), Unbounded)).next(),
+                ReadDir::Previous => set.range(..p.seq).next_back(),
+            });
+            if let Some(entry) = same {
+                return Some(place(&p.value, entry));
+            }
+        }
+        // …or the near end of the adjacent value's set.
+        let (value, set) = match (from, dir) {
+            (None, ReadDir::Next) => map.first_key_value(),
+            (None, ReadDir::Previous) => map.last_key_value(),
+            (Some(p), ReadDir::Next) => map.range::<Bytes, _>((Excluded(&p.value), Unbounded)).next(),
+            (Some(p), ReadDir::Previous) => map.range::<Bytes, _>((Unbounded, Excluded(&p.value))).next_back(),
+        }?;
+        let entry = match dir {
+            ReadDir::Next => set.first_key_value(),
+            ReadDir::Previous => set.last_key_value(),
+        }?;
+        Some(place(value, entry))
+    }
+
     #[doc(hidden)]
     pub fn debug_keys(&self) -> Vec<String> {
         self.records
@@ -1014,19 +1053,7 @@ impl IndexedFile {
             .collect()
     }
 
-    fn ordered_primary_keys(&self) -> Vec<Bytes> {
-        if self.kor == 0 {
-            self.records.keys().cloned().collect()
-        } else {
-            let idx = self.kor - 1;
-            self.alt_index[idx]
-                .values()
-                .flat_map(|set| set.values().cloned())
-                .collect()
-        }
-    }
-
-    fn find_start(&self, op: StartOp, key: &[u8]) -> Option<Bytes> {
+    fn find_start(&self, op: StartOp, key: &[u8]) -> Option<Place> {
         let ks_len = if self.kor == 0 {
             self.primary.len
         } else {
@@ -1034,12 +1061,11 @@ impl IndexedFile {
         };
         let (lo, hi, n) = generic_key_bounds(key, ks_len);
         if self.kor == 0 {
-            select_by_prefix(&self.records, op, &lo, &hi, n).cloned()
+            let pkey = select_by_prefix(&self.records, op, &lo, &hi, n)?;
+            Some(Place { kor: 0, value: Bytes::new(), seq: 0, pkey: pkey.clone() })
         } else {
-            let map = &self.alt_index[self.kor - 1];
-            select_by_prefix(map, op, &lo, &hi, n)
-                .and_then(|ak| map.get(ak))
-                .and_then(|set| set.values().next().cloned())
+            let value = select_by_prefix(&self.alt_index[self.kor - 1], op, &lo, &hi, n)?;
+            self.first_of_value(value.clone())
         }
     }
 
@@ -1953,6 +1979,68 @@ mod tests {
         assert_eq!(got, ["9", "3", "1", "5", "2"]);
         d.close();
         let _ = std::fs::remove_file(&p);
+    }
+
+    /// A sequential read costs the same wherever it is in the file. Each one
+    /// used to copy the whole key list and search it, so reading a file of a
+    /// million records never finished. The records share four alternate values,
+    /// so the walk through a large duplicate set is measured too.
+    #[test]
+    fn a_long_sequential_read_does_not_slow_down_with_the_file() {
+        const RECORDS: usize = 60_000;
+        let mut f = newfile(tmp("longscan"), true);
+        for n in 0..RECORDS {
+            let r = rec(&n.to_string(), ["ANA", "BEA", "CID", "DORA"][n % 4]);
+            f.records.insert(r[..5].to_vec(), r);
+        }
+        f.rebuild_alt_index();
+        f.open = Some(OpenMode::Input);
+        for (kor, dir) in [(0, ReadDir::Next), (0, ReadDir::Previous), (1, ReadDir::Next), (1, ReadDir::Previous)] {
+            f.set_key_of_reference(kor);
+            f.reset_cursor();
+            let started = std::time::Instant::now();
+            let mut read = 0;
+            while let (Some(_), status::OK) = f.read_seq(dir) {
+                read += 1;
+                assert!(started.elapsed().as_secs() < 20, "key {kor}, {dir:?}: only {read} of {RECORDS} records read in 20 s");
+            }
+            assert_eq!(read, RECORDS, "key {kor}, {dir:?}");
+        }
+    }
+
+    /// A scan by an alternate key goes on from the place it had reached when
+    /// the record it is on is deleted, or rewritten with another value — as it
+    /// does on the DISK engine. The place used to be remembered as a
+    /// primary key alone, so the scan jumped to wherever that key led.
+    #[test]
+    fn an_alternate_scan_keeps_its_place_when_its_record_goes() {
+        let scan = || {
+            let p = tmp("altplace");
+            let _ = std::fs::remove_file(&p);
+            let mut f = newfile(p.clone(), true);
+            f.open(OpenMode::Output);
+            for (id, name) in [("9", "ANA"), ("2", "ANA"), ("7", "BEA"), ("1", "CID"), ("8", "DORA")] {
+                assert_eq!(f.write(&rec(id, name)), status::OK);
+            }
+            f.close();
+            f.open(OpenMode::Io);
+            let _ = std::fs::remove_file(&p);
+            f.set_key_of_reference(1);
+            for id in [b"00009", b"00002", b"00007"] {
+                assert_eq!(&f.read_seq(ReadDir::Next).0.unwrap()[..5], id);
+            }
+            f
+        };
+        let mut f = scan();
+        assert_eq!(f.delete(None), status::OK);
+        assert_eq!(ids(&mut f, ReadDir::Next), ["1", "8"]);
+        let mut f = scan();
+        assert_eq!(f.delete(None), status::OK);
+        assert_eq!(ids(&mut f, ReadDir::Previous), ["2", "9"]);
+        // The record moves to the end of the order: the scan meets it there again.
+        let mut f = scan();
+        assert_eq!(f.rewrite(&rec("7", "EVA"), None), status::OK);
+        assert_eq!(ids(&mut f, ReadDir::Next), ["1", "8", "7"]);
     }
 
     #[test]

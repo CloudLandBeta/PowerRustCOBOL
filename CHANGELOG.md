@@ -1,6 +1,14 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.245 — 2026-12-23
+
+**Fixed: reading a large `STORAGE IS MEMORY` indexed file in order was extremely slow (BUG-007).** Every `READ NEXT`, `READ PREVIOUS` and `START` copied the file's whole key list, so a file of a million records never finished. Each read now goes straight to the next record, whatever the size of the file.
+
+**Also fixed, for `STORAGE IS MEMORY WITH PERSISTENCE`**
+- After reading by an alternate key, a `DELETE` in dynamic or random access answered status 23 and deleted nothing. It now deletes the record its `RECORD KEY` names.
+- When a program reads by an alternate key and deletes the record it is on, or rewrites it with another value of that key, the next read goes on from there. It used to jump to another part of the file.
+
 ## 2.1.244 — 2026-12-23
 
 **Fixed: a computational item is stored in the form its `USAGE` names (BUG-001, BUG-004).** `COMP-3` is packed, `BINARY`, `COMP` and `COMP-5` are binary, and `COMP-1` and `COMP-2` are floating point, in file records, groups and `REDEFINES`. Before, the first four were stored as their digits, and a `COMP-1` or a `COMP-2` had no bytes in a record, so writing one damaged the field after it. The bytes are those GnuCOBOL writes with `-fbinary-size=2-4-8`, and those of a web Build.
