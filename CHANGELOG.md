@@ -1,6 +1,13 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.247 — 2026-12-23
+
+**Fixed: with the redb engine, reading by an alternate key `WITH DUPLICATES` could skip records (BUG-008).** After a `DELETE` of the current record, or a `REWRITE` that changed one of its alternate keys, the next `READ NEXT` or `READ PREVIOUS` skipped the rest of the records with the same value. The read now goes on with the next one of the group.
+
+- A `REWRITE` moves the record only in the alternate keys whose value it changes. Before, it went to the end of its group in every alternate key. The default engine already worked this way.
+- Existing redb files need no conversion. Once this version has rewritten records in a redb file with two or more alternate keys, do not update that file with an application built by an earlier version: it could leave entries of deleted records in the index.
+
 ## 2.1.246 — 2026-12-23
 
 **Fixed: a sequential read of an indexed file on disk could skip records, read one twice or end too early (BUG-010).** It happened when a program that reads in order, on the default engine, also wrote, deleted or rewrote *other* records of the same file between two reads. Example: read 010 and 020, delete 010 by key, and `READ NEXT` gave 040 instead of 030. The read now goes on from the key of the last record read, whatever has changed around it.

@@ -26,13 +26,13 @@
 //! | redb table | kind             | key → value                              |
 //! |------------|------------------|------------------------------------------|
 //! | `primary`  | table            | primary-key bytes → (maybe-compressed) record |
-//! | `alt`      | multimap         | `[u16 idx][alt-key bytes]` → primary-key bytes |
+//! | `alt`      | multimap         | `[u16 idx][alt-key bytes]` → `[u64 seq][primary-key bytes]` |
+//! | `seq`      | table            | primary-key bytes → the `seq` of the record's `alt` entries |
 //! | `meta`     | table            | `schema` / `compress` descriptors        |
 //!
 //! A single `alt` multimap holds *all* alternate keys, namespaced by a 2-byte
 //! big-endian key index prefix, so the byte order is `(key index, alt value,
-//! primary key)` — matching the in-memory engine's
-//! `BTreeMap<alt, BTreeSet<primary>>` ordering exactly.
+//! seq, primary key)`: duplicates in the order they joined their set.
 //!
 //! ## Transaction model
 //!
@@ -68,11 +68,13 @@ const META_NEXTSEQ: &[u8] = b"nextseq";
 /// program that opens the container understand the layout of a record.
 const META_FD: &[u8] = b"fd";
 
-/// Each record carries a stable monotonic insertion sequence (the redb analogue
-/// of the PRCIDXD1 RecordId). Alternate-index entries are valued
-/// `[seq:u64 BE][primary key]`, so duplicates under one alternate value iterate
-/// in **insertion order** — matching the disk engine's RecordId ordering and the
-/// COBOL rule that duplicate alternates are read in creation order.
+/// Alternate-index entries are valued `[seq:u64 BE][primary key]`, where `seq`
+/// grows with every WRITE and every REWRITE that moves an entry, so duplicates
+/// under one alternate value iterate in the order they **joined the set** —
+/// matching the disk engine and the COBOL rule for duplicate alternates.
+///
+/// The `seq` table keeps them for each record: one number while all its entries
+/// have the same one, as a WRITE leaves them, or one per alternate key.
 const SEQ_LEN: usize = 8;
 
 /// Open a readable handle to the `primary` table from the held write txn (so
@@ -266,6 +268,32 @@ fn open_error_status(err: &DatabaseError, path: &Path) -> &'static str {
     }
 }
 
+/// Where a scan is: an entry of the index it runs on, by its whole key, so that
+/// the scan goes on from there when that entry or any other has gone.
+struct Place {
+    kor: usize,
+    /// The primary key, or the value of the alternate key.
+    value: Bytes,
+    /// `[seq][primary key]` for an alternate key; empty for the primary key.
+    entry: Bytes,
+    /// `false` when a START found the entry and no READ has delivered it.
+    read: bool,
+}
+
+impl Place {
+    fn primary(value: Bytes) -> Self {
+        Place { kor: 0, value, entry: Vec::new(), read: true }
+    }
+
+    fn primary_key(&self) -> &[u8] {
+        if self.kor == 0 {
+            &self.value
+        } else {
+            self.entry.get(SEQ_LEN..).unwrap_or(&[])
+        }
+    }
+}
+
 /// The redb-backed indexed file.
 pub struct RedbIndexedFile {
     path: PathBuf,
@@ -283,10 +311,8 @@ pub struct RedbIndexedFile {
     wtx: Option<WriteTransaction>,
     open: Option<OpenMode>,
     kor: usize,
-    /// Current sequential position as `(key-of-reference value, primary key)`.
-    cursor: Option<(Bytes, Bytes)>,
-    /// Pending START position, consumed by the next sequential READ.
-    start_at: Option<(Bytes, Bytes)>,
+    /// Current sequential position.
+    cursor: Option<Place>,
     /// Last successfully read primary key (for REWRITE/DELETE current).
     current: Option<Bytes>,
 
@@ -329,7 +355,6 @@ impl RedbIndexedFile {
             open: None,
             kor: 0,
             cursor: None,
-            start_at: None,
             current: None,
             log_level: LogLevel::Off,
             log_format: LogFormat::Text,
@@ -526,15 +551,6 @@ impl RedbIndexedFile {
         v
     }
 
-    /// The key-of-reference value for a record (primary key when KOR = 0).
-    fn ref_value(&self, pkey: &[u8], rec: &[u8]) -> Bytes {
-        if self.kor == 0 {
-            pkey.to_vec()
-        } else {
-            extract(&self.alternates[self.kor - 1], rec)
-        }
-    }
-
     fn schema_blob(&self) -> Bytes {
         let mut b = Vec::new();
         b.extend_from_slice(&(self.record_len as u32).to_le_bytes());
@@ -575,43 +591,49 @@ impl RedbIndexedFile {
         }, None)
     }
 
-    /// Primary keys stored under one alternate composite key, in **insertion
-    /// order** (the multimap values are `[seq][pkey]`, so ascending byte order is
-    /// ascending seq). The `[seq]` prefix is stripped from each returned key.
-    fn alt_values(&self, comp: &[u8]) -> Vec<Bytes> {
+    /// The first entry of one duplicate set that `accept` takes, going through
+    /// the set in `dir`.
+    fn alt_find(&self, comp: &[u8], dir: ReadDir, accept: impl Fn(&[u8]) -> bool) -> Option<Bytes> {
         with_alt!(self, mt => {
-            let mut out = Vec::new();
-            if let Ok(vals) = mt.get(comp) {
-                for v in vals.flatten() {
-                    let raw = v.value();
-                    out.push(raw.get(SEQ_LEN..).unwrap_or(&[]).to_vec());
+            let mut vals = mt.get(comp).ok()?;
+            loop {
+                let v = match dir {
+                    ReadDir::Next => vals.next(),
+                    ReadDir::Previous => vals.next_back(),
+                }?
+                .ok()?;
+                if accept(v.value()) {
+                    return Some(v.value().to_vec());
                 }
             }
-            out
-        }, Vec::new())
+        }, None)
     }
 
-    /// The stored insertion sequence for a primary key, if present.
-    fn seq_of(&self, pkey: &[u8]) -> Option<u64> {
-        fn parse(b: &[u8]) -> Option<u64> {
-            b.get(..SEQ_LEN).map(|s| {
-                let mut a = [0u8; SEQ_LEN];
-                a.copy_from_slice(s);
-                u64::from_be_bytes(a)
-            })
-        }
-        if let Some(w) = &self.wtx {
+    /// The sequences of a record's alternate entries, one per alternate key.
+    /// For REWRITE and DELETE, so read from their transaction.
+    fn seqs_of(&self, pkey: &[u8]) -> Vec<u64> {
+        let stored = self.wtx.as_ref().and_then(|w| {
             let t = w.open_table(SEQ).ok()?;
             let g = t.get(pkey).ok().flatten()?;
-            parse(g.value())
-        } else if let Some(db) = &self.db {
-            let r = db.begin_read().ok()?;
-            let t = r.open_table(SEQ).ok()?;
-            let g = t.get(pkey).ok().flatten()?;
-            parse(g.value())
-        } else {
-            None
-        }
+            Some(g.value().to_vec())
+        });
+        let seqs: Vec<u64> = stored
+            .unwrap_or_default()
+            .chunks_exact(SEQ_LEN)
+            .map(|c| c.iter().fold(0, |n, b| (n << 8) | u64::from(*b)))
+            .collect();
+        // One number stands for every alternate key.
+        let shared = seqs.first().copied().unwrap_or(0);
+        (0..self.alternates.len())
+            .map(|i| seqs.get(i).copied().unwrap_or(shared))
+            .collect()
+    }
+
+    /// What the `seq` table stores for a record: see [`SEQ_LEN`].
+    fn seq_value(seqs: &[u64]) -> Bytes {
+        let same = seqs.windows(2).all(|w| w[0] == w[1]);
+        let kept = if same { &seqs[..seqs.len().min(1)] } else { seqs };
+        kept.iter().flat_map(|s| s.to_be_bytes()).collect()
     }
 
     /// The alternate-index multimap value for `(seq, pkey)`: `[seq BE][pkey]`.
@@ -661,15 +683,17 @@ impl RedbIndexedFile {
         }, None)
     }
 
-    fn primary_step(&self, pk: &[u8], dir: ReadDir) -> Option<(Bytes, Bytes)> {
+    /// The record after (or before) `pk`, or the one at `pk` when `here`.
+    fn primary_step(&self, pk: &[u8], here: bool, dir: ReadDir) -> Option<(Bytes, Bytes)> {
+        let edge = if here { Included(pk) } else { Excluded(pk) };
         with_primary!(self, t => {
             match dir {
                 ReadDir::Next => {
-                    let mut r = t.range((Excluded(pk), Unbounded)).ok()?;
+                    let mut r = t.range((edge, Unbounded)).ok()?;
                     r.next().and_then(|x| x.ok()).map(|(k, v)| (k.value().to_vec(), v.value().to_vec()))
                 }
                 ReadDir::Previous => {
-                    let mut r = t.range((Unbounded, Excluded(pk))).ok()?;
+                    let mut r = t.range((Unbounded, edge)).ok()?;
                     r.next_back().and_then(|x| x.ok()).map(|(k, v)| (k.value().to_vec(), v.value().to_vec()))
                 }
             }
@@ -719,88 +743,74 @@ impl RedbIndexedFile {
 
     // ── key-of-reference resolution / stepping ───────────────────────────────
 
-    fn resolve_primary(&self, key: &[u8]) -> Option<Bytes> {
+    /// The place of the first record whose key of reference is `key`. For the
+    /// primary key, whether there is one is left to the caller's lookup.
+    fn place_of(&self, key: &[u8]) -> Option<Place> {
         if self.kor == 0 {
-            let k = pad(key, self.primary.len);
-            self.lookup_primary(&k).map(|_| k)
-        } else {
-            let idx = self.kor - 1;
-            let k = pad(key, self.alternates[idx].len);
-            self.alt_values(&composite(idx, &k)).into_iter().next()
+            return Some(Place::primary(pad(key, self.primary.len)));
         }
+        let value = pad(key, self.alternates[self.kor - 1].len);
+        self.enter_set(self.kor, &composite(self.kor - 1, &value), ReadDir::Next)
     }
 
-    /// First record in key-of-reference order → `(ref value, primary key, record?)`.
-    /// The record is returned directly for the primary key of reference (the
-    /// range cursor already yields the value), so the caller skips a lookup.
-    fn first_in_kor(&self, dir: ReadDir) -> Option<(Bytes, Bytes, Option<Bytes>)> {
-        if self.kor == 0 {
-            self.primary_edge(dir)
-                .map(|(k, v)| (k.clone(), k, Some(self.decode_value(&v))))
-        } else {
-            let idx = self.kor - 1;
-            let comp = self.alt_edge_composite(idx, dir)?;
-            let rv = comp[2..].to_vec();
-            let vals = self.alt_values(&comp);
-            let pk = match dir {
-                ReadDir::Next => vals.first().cloned(),
-                ReadDir::Previous => vals.last().cloned(),
-            }?;
-            Some((rv, pk, None))
-        }
+    /// The first place of the duplicate set `comp`, coming into it in `dir`.
+    fn enter_set(&self, kor: usize, comp: &[u8], dir: ReadDir) -> Option<Place> {
+        let entry = self.alt_find(comp, dir, |_| true)?;
+        Some(Place { kor, value: comp[2..].to_vec(), entry, read: true })
     }
 
-    /// Successor / predecessor of `(rv, pk)` in key-of-reference order, with the
-    /// record bytes when stepping by the primary key of reference.
-    fn step_kor(
-        &self,
-        rv: &[u8],
-        pk: &[u8],
-        dir: ReadDir,
-    ) -> Option<(Bytes, Bytes, Option<Bytes>)> {
+    /// First record in key-of-reference order, with its bytes when the key is
+    /// the primary one (the range cursor already yields the value, so the
+    /// caller skips a lookup).
+    fn first_in_kor(&self, dir: ReadDir) -> Option<(Place, Option<Bytes>)> {
         if self.kor == 0 {
-            return self
-                .primary_step(pk, dir)
-                .map(|(k, v)| (k.clone(), k, Some(self.decode_value(&v))));
+            let (k, v) = self.primary_edge(dir)?;
+            return Some((Place::primary(k), Some(self.decode_value(&v))));
         }
-        let idx = self.kor - 1;
-        let comp = composite(idx, rv);
-        let vals = self.alt_values(&comp); // insertion order
-                                           // Same alternate value: the adjacent duplicate in insertion order.
-        if let Some(pos) = vals.iter().position(|v| v.as_slice() == pk) {
-            let same = match dir {
-                ReadDir::Next => vals.get(pos + 1).cloned(),
-                ReadDir::Previous => pos.checked_sub(1).and_then(|i| vals.get(i)).cloned(),
-            };
-            if let Some(p) = same {
-                return Some((rv.to_vec(), p, None));
-            }
+        let comp = self.alt_edge_composite(self.kor - 1, dir)?;
+        Some((self.enter_set(self.kor, &comp, dir)?, None))
+    }
+
+    /// Successor / predecessor of `at` in the order of its key, with the record
+    /// bytes when that is the primary key. A place that no READ has delivered
+    /// is itself the answer while its entry is there.
+    fn step(&self, at: &Place, dir: ReadDir) -> Option<(Place, Option<Bytes>)> {
+        if at.kor == 0 {
+            let (k, v) = self.primary_step(&at.value, !at.read, dir)?;
+            return Some((Place::primary(k), Some(self.decode_value(&v))));
+        }
+        // By the order of the entries, and not by looking for this one: a
+        // DELETE or a REWRITE may have taken it out of the set.
+        let here = at.entry.as_slice();
+        let comp = composite(at.kor - 1, &at.value);
+        let beside = self.alt_find(&comp, dir, |v| match dir {
+            _ if v == here => !at.read,
+            ReadDir::Next => v > here,
+            ReadDir::Previous => v < here,
+        });
+        if let Some(entry) = beside {
+            let value = at.value.clone();
+            return Some((Place { kor: at.kor, value, entry, read: true }, None));
         }
         // Move to the adjacent alternate value.
-        let comp2 = self.alt_step_composite(idx, &comp, dir)?;
-        let rv2 = comp2[2..].to_vec();
-        let vals2 = self.alt_values(&comp2);
-        let p = match dir {
-            ReadDir::Next => vals2.first().cloned(),
-            ReadDir::Previous => vals2.last().cloned(),
-        }?;
-        Some((rv2, p, None))
+        let comp = self.alt_step_composite(at.kor - 1, &comp, dir)?;
+        Some((self.enter_set(at.kor, &comp, dir)?, None))
     }
 
-    fn find_start(&self, op: StartOp, key: &[u8]) -> Option<(Bytes, Bytes)> {
+    fn find_start(&self, op: StartOp, key: &[u8]) -> Option<Place> {
         // A `START` key may be generic — naming only the leftmost part of the
         // key — so it is matched on that prefix.
-        if self.kor == 0 {
+        let mut place = if self.kor == 0 {
             let (lo, hi, _) = crate::indexed::generic_key_bounds(key, self.primary.len);
-            self.primary_bound(op, &lo, &hi).map(|pk| (pk.clone(), pk))
+            Place::primary(self.primary_bound(op, &lo, &hi)?)
         } else {
             let idx = self.kor - 1;
             let (lo, hi, _) = crate::indexed::generic_key_bounds(key, self.alternates[idx].len);
             let comp = self.alt_bound_composite(idx, op, &lo, &hi)?;
-            let rv = comp[2..].to_vec();
-            let pk = self.alt_values(&comp).into_iter().next()?;
-            Some((rv, pk))
-        }
+            self.enter_set(self.kor, &comp, ReadDir::Next)?
+        };
+        place.read = false;
+        Some(place)
     }
 
     // ── OPEN helpers ─────────────────────────────────────────────────────────
@@ -1048,7 +1058,6 @@ impl IndexedStore for RedbIndexedFile {
         self.open = Some(mode);
         self.kor = 0;
         self.cursor = None;
-        self.start_at = None;
         self.current = None;
         if self.log_level.is_on() {
             self.log = Some(LogWriter::new(
@@ -1080,7 +1089,6 @@ impl IndexedStore for RedbIndexedFile {
         self.db = None;
         self.open = None;
         self.cursor = None;
-        self.start_at = None;
         self.current = None;
         st
     }
@@ -1185,16 +1193,14 @@ impl IndexedStore for RedbIndexedFile {
         if !matches!(self.open, Some(OpenMode::Input | OpenMode::Io)) {
             return (None, status::NOT_OPEN_INPUT);
         }
-        let pkey = match self.resolve_primary(key) {
+        let place = match self.place_of(key) {
             Some(p) => p,
             None => return (None, status::NOT_FOUND),
         };
-        match self.lookup_primary(&pkey) {
+        match self.lookup_primary(place.primary_key()) {
             Some(rec) => {
-                let rv = self.ref_value(&pkey, &rec);
-                self.cursor = Some((rv, pkey.clone()));
-                self.current = Some(pkey);
-                self.start_at = None;
+                self.current = Some(place.primary_key().to_vec());
+                self.cursor = Some(place);
                 (Some(rec), status::OK)
             }
             None => (None, status::NOT_FOUND),
@@ -1205,29 +1211,17 @@ impl IndexedStore for RedbIndexedFile {
         if !matches!(self.open, Some(OpenMode::Input | OpenMode::Io)) {
             return (None, status::NOT_OPEN_INPUT);
         }
-        if let Some((rv, pk)) = self.start_at.take() {
-            let rec = self.lookup_primary(&pk);
-            self.cursor = Some((rv, pk.clone()));
-            self.current = Some(pk);
-            return match rec {
-                Some(r) => (Some(r), status::OK),
-                None => (None, status::NOT_FOUND),
-            };
-        }
         let next = match &self.cursor {
             None => self.first_in_kor(dir),
-            Some((rv, pk)) => {
-                let (rv, pk) = (rv.clone(), pk.clone());
-                self.step_kor(&rv, &pk, dir)
-            }
+            Some(at) => self.step(at, dir),
         };
         match next {
-            Some((rv, pk, rec_opt)) => {
+            Some((place, rec_opt)) => {
                 // For the primary key of reference the record came straight from
                 // the range cursor; otherwise fetch it (alternate key of reference).
-                let rec = rec_opt.or_else(|| self.lookup_primary(&pk));
-                self.cursor = Some((rv, pk.clone()));
-                self.current = Some(pk);
+                let rec = rec_opt.or_else(|| self.lookup_primary(place.primary_key()));
+                self.current = Some(place.primary_key().to_vec());
+                self.cursor = Some(place);
                 (rec, status::OK)
             }
             None => (None, status::EOF),
@@ -1239,10 +1233,9 @@ impl IndexedStore for RedbIndexedFile {
             return status::NOT_OPEN_INPUT;
         }
         match self.find_start(op, key) {
-            Some((rv, pk)) => {
-                self.cursor = None;
+            Some(place) => {
+                self.cursor = Some(place);
                 self.current = None;
-                self.start_at = Some((rv, pk));
                 status::OK
             }
             None => status::NOT_FOUND,
@@ -1277,11 +1270,8 @@ impl IndexedStore for RedbIndexedFile {
                 continue;
             }
             let comp = composite(i, &extract(ks, &rec));
-            if self
-                .alt_values(&comp)
-                .iter()
-                .any(|p| p.as_slice() != pkey.as_slice())
-            {
+            let other = |v: &[u8]| v.get(SEQ_LEN..) != Some(pkey.as_slice());
+            if self.alt_find(&comp, ReadDir::Next, other).is_some() {
                 return status::DUP_KEY;
             }
         }
@@ -1297,32 +1287,22 @@ impl IndexedStore for RedbIndexedFile {
         // record 4, whose *file* insertion was earlier but whose membership of
         // this set was not.
         //
-        // One sequence is stored per record, not per alternate, and removal
-        // reconstructs the multimap value from it — so when any alternate
-        // changes, the record takes a fresh sequence and **every** entry is
-        // re-pointed to it. That keeps the stored sequence authoritative. The
-        // cost is that an unchanged alternate also moves to the end of its set;
-        // a per-alternate sequence would avoid that, at the price of scanning
-        // the multimap to recover each entry's own value on removal.
-        let has_alts = !self.alternates.is_empty();
-        let alt_changed = self
-            .alternates
-            .iter()
-            .enumerate()
-            .any(|(i, ks)| composite(i, &extract(ks, &old)) != composite(i, &extract(ks, &rec)));
-        let old_seq = if has_alts {
-            self.seq_of(&pkey).unwrap_or(0)
-        } else {
-            0
-        };
-        let seq = if has_alts && alt_changed {
-            match self.alloc_seq() {
-                Ok(s) => s,
-                Err(()) => return status::IO_ERROR,
+        // Only the entries whose value changes move. If the others did too, a
+        // program that reads by one alternate and rewrites another would meet
+        // each record again at the end of its set.
+        let moved: Vec<bool> =
+            self.alternates.iter().map(|ks| extract(ks, &old) != extract(ks, &rec)).collect();
+        let any_moved = moved.contains(&true);
+        let old_seqs = if any_moved { self.seqs_of(&pkey) } else { Vec::new() };
+        let mut seqs = old_seqs.clone();
+        if any_moved {
+            let Ok(fresh) = self.alloc_seq() else {
+                return status::IO_ERROR;
+            };
+            for (seq, _) in seqs.iter_mut().zip(&moved).filter(|(_, m)| **m) {
+                *seq = fresh;
             }
-        } else {
-            old_seq
-        };
+        }
         let stored = self.encode_value(&rec);
         let w = self.wtx.as_ref().unwrap();
         // Replace the primary record.
@@ -1332,21 +1312,15 @@ impl IndexedStore for RedbIndexedFile {
         } {
             return status::IO_ERROR;
         }
-        // Re-point the alternate indexes. When the sequence changed, every
-        // entry moves to it — including the ones whose value did not change,
-        // because removal reconstructs the multimap value from the record's one
-        // stored sequence and would not find them otherwise.
-        if has_alts {
-            let old_val = Self::alt_value(old_seq, &pkey);
-            let new_val = Self::alt_value(seq, &pkey);
+        // Re-point the alternate indexes.
+        if any_moved {
             match w.open_multimap_table(ALT) {
                 Ok(mut mt) => {
-                    for (i, ks) in self.alternates.iter().enumerate() {
+                    for (i, ks) in self.alternates.iter().enumerate().filter(|(i, _)| moved[*i]) {
                         let oc = composite(i, &extract(ks, &old));
                         let nc = composite(i, &extract(ks, &rec));
-                        if oc == nc && old_val == new_val {
-                            continue; // nothing moved
-                        }
+                        let old_val = Self::alt_value(old_seqs[i], &pkey);
+                        let new_val = Self::alt_value(seqs[i], &pkey);
                         let _ = mt.remove(oc.as_slice(), old_val.as_slice());
                         if mt.insert(nc.as_slice(), new_val.as_slice()).is_err() {
                             return status::IO_ERROR;
@@ -1355,16 +1329,14 @@ impl IndexedStore for RedbIndexedFile {
                 }
                 Err(_) => return status::IO_ERROR,
             }
-            // Keep the stored sequence authoritative for the next removal.
-            if seq != old_seq {
-                match w.open_table(SEQ) {
-                    Ok(mut t) => {
-                        if t.insert(pkey.as_slice(), seq.to_be_bytes().as_slice()).is_err() {
-                            return status::IO_ERROR;
-                        }
+            // Keep the stored sequences authoritative for the next removal.
+            match w.open_table(SEQ) {
+                Ok(mut t) => {
+                    if t.insert(pkey.as_slice(), Self::seq_value(&seqs).as_slice()).is_err() {
+                        return status::IO_ERROR;
                     }
-                    Err(_) => return status::IO_ERROR,
                 }
+                Err(_) => return status::IO_ERROR,
             }
         }
         if self.log_level.is_on() {
@@ -1392,11 +1364,7 @@ impl IndexedStore for RedbIndexedFile {
             None => return status::NOT_FOUND,
         };
         let has_alts = !self.alternates.is_empty();
-        let seq = if has_alts {
-            self.seq_of(&pkey).unwrap_or(0)
-        } else {
-            0
-        };
+        let seqs = if has_alts { self.seqs_of(&pkey) } else { Vec::new() };
         let w = self.wtx.as_ref().unwrap();
         if match w.open_table(PRIMARY) {
             Ok(mut t) => t.remove(pkey.as_slice()).is_err(),
@@ -1410,8 +1378,8 @@ impl IndexedStore for RedbIndexedFile {
             }
             match w.open_multimap_table(ALT) {
                 Ok(mut mt) => {
-                    let val = Self::alt_value(seq, &pkey);
                     for (i, ks) in self.alternates.iter().enumerate() {
+                        let val = Self::alt_value(seqs[i], &pkey);
                         let comp = composite(i, &extract(ks, &old));
                         let _ = mt.remove(comp.as_slice(), val.as_slice());
                     }
@@ -1469,7 +1437,6 @@ impl IndexedStore for RedbIndexedFile {
             self.wtx = db.begin_write();
         }
         self.cursor = None;
-        self.start_at = None;
         self.current = None;
     }
 }
