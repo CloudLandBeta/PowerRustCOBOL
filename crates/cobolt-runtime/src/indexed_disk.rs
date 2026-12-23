@@ -212,6 +212,28 @@ struct HeaderState {
     next_alt_seq: u64,
 }
 
+/// The entry a sequential scan is on.
+///
+/// The **key** is the position. The slot says where the entry was when it was
+/// read, and is only believed while it still holds that key: an insertion or a
+/// removal in the page moves the entries after it, and a split moves them to
+/// another page. A scan that trusted the slot alone skipped records, read some
+/// twice, or ended early (BUG-010).
+struct Place {
+    /// The key of reference whose tree the entry is in.
+    kor: usize,
+    leaf: u64,
+    idx: usize,
+    /// The **whole** stored key: an alternate WITH DUPLICATES carries its join
+    /// sequence, and comparing without it would step past every record sharing
+    /// the value instead of past this one entry.
+    key: Bytes,
+}
+
+/// Where a scan goes next: the leaf, the slot, and the entry in it when the
+/// page was already loaded.
+type Step = (u64, usize, Option<(Bytes, u64)>);
+
 /// The persistent disk-backed indexed file.
 pub struct DiskIndexedFile {
     path: PathBuf,
@@ -235,20 +257,8 @@ pub struct DiskIndexedFile {
 
     open: Option<OpenMode>,
     kor: usize,
-    cursor: Option<(u64, usize)>, // (leaf page id, entry index) in the active tree
-    current: Option<u64>,         // last-read RecordId, for REWRITE/DELETE current
-    /// The key of the last-read entry, kept so a sequential scan can resume
-    /// after a `DELETE` has moved the entries under it.
-    ///
-    /// `cursor` is a **slot**, and `step_forward` goes to the next index in the
-    /// leaf. Removing an entry shifts its successors left, so the record that
-    /// was at `idx + 1` lands on `idx` and stepping forward skips it: a scan
-    /// that deletes every fourth record read 16 of 20 (IX103A, whose scan
-    /// reached 35 of 501). Resuming from the key instead is stable under any
-    /// rearrangement — "the first entry after this key" means the same thing
-    /// before and after the delete, whether or not the deleted entry was the
-    /// cursor's own.
-    resume_key: Option<Bytes>,
+    cursor: Option<Place>,
+    current: Option<u64>, // last-read RecordId, for REWRITE/DELETE current
 
     // Header state (persisted in page 0).
     next_page_id: u64,
@@ -444,7 +454,6 @@ pub(crate) fn read_disk_container_join_order(
         }
         f.set_key_of_reference(i + 1);
         f.cursor = None;
-        f.resume_key = None;
         while let (Some(rec), _) = f.read_seq(ReadDir::Next) {
             out[i].push(primary.key_of(&rec));
         }
@@ -560,7 +569,6 @@ impl DiskIndexedFile {
             open: None,
             kor: 0,
             cursor: None,
-            resume_key: None,
             current: None,
             next_page_id: 1,
             free_list_head: 0,
@@ -1681,6 +1689,49 @@ impl DiskIndexedFile {
         }
     }
 
+    /// The entry after (or before) the one a scan is on, whatever has been
+    /// written, moved or deleted since it was read. When it is in the page this
+    /// had to load, the entry itself comes with it, which saves the caller
+    /// loading that page again.
+    fn step_from(&mut self, place: &Place, dir: ReadDir) -> R<Option<Step>> {
+        let (leaf, idx) = (place.leaf, place.idx);
+        let mut there = false;
+        if let Node::Leaf { mut entries, .. } = self.load_node(leaf)? {
+            there = entries.get(idx).is_some_and(|(k, _)| *k == place.key);
+            let near = match dir {
+                ReadDir::Next => Some(idx + 1),
+                ReadDir::Previous => idx.checked_sub(1),
+            };
+            if let Some(n) = near.filter(|n| there && *n < entries.len()) {
+                return Ok(Some((leaf, n, Some(entries.swap_remove(n)))));
+            }
+        }
+        let pos = if there {
+            match dir {
+                ReadDir::Next => self.step_forward(leaf, idx)?,
+                ReadDir::Previous => self.step_back(leaf, idx)?,
+            }
+        } else {
+            // The slot holds another entry now: find the key, or its successor
+            // when the entry itself has gone.
+            let root = self.root_of(place.kor);
+            match (self.find_ge(root, &place.key)?, dir) {
+                (Some((leaf, idx)), ReadDir::Next) => {
+                    let there = self.entry_at(leaf, idx)?.is_some_and(|(k, _)| k == place.key);
+                    if there { self.step_forward(leaf, idx)? } else { Some((leaf, idx)) }
+                }
+                (Some((leaf, idx)), ReadDir::Previous) => self.step_back(leaf, idx)?,
+                (None, ReadDir::Next) => None,
+                // Every entry left is before the key.
+                (None, ReadDir::Previous) => {
+                    let last = self.rightmost_leaf(root)?;
+                    self.last_nonempty_from(last)
+                }
+            }
+        };
+        Ok(pos.map(|(leaf, idx)| (leaf, idx, None)))
+    }
+
     /// Entry at a cursor position, or `None` if the leaf is exhausted there.
     fn entry_at(&mut self, leaf: u64, idx: usize) -> R<Option<(Bytes, u64)>> {
         let Node::Leaf { entries, .. } = self.load_node(leaf)? else {
@@ -2211,7 +2262,6 @@ impl DiskIndexedFile {
         self.open = Some(mode);
         self.kor = 0;
         self.cursor = None;
-        self.resume_key = None;
         self.current = None;
         self.undo.clear(); // a fresh transaction starts at OPEN
         // …and so does a fresh write set. A `CLOSE` whose commit failed leaves
@@ -2282,7 +2332,6 @@ impl DiskIndexedFile {
         self.file = None;
         self.drop_input_copy();
         self.cursor = None;
-        self.resume_key = None;
         self.current = None;
         // Whether or not the commit above succeeded, nothing may outlive the
         // close: a retained write set is both a megabyte held for no reason and
@@ -2430,7 +2479,7 @@ impl DiskIndexedFile {
             // duplicates alt: first entry whose prefix == key
             match self.find_ge(root, &key) {
                 Ok(Some((leaf, idx))) => match self.entry_at(leaf, idx) {
-                    Ok(Some((k, recid))) if k.starts_with(&key) => Some((leaf, idx, recid)),
+                    Ok(Some((k, recid))) if k.starts_with(&key) => Some((leaf, idx, k, recid)),
                     _ => None,
                 },
                 _ => None,
@@ -2440,17 +2489,14 @@ impl DiskIndexedFile {
                 Ok(Some(recid)) => {
                     // position the cursor at this key for a following READ NEXT
                     let pos = self.find_ge(root, &key).ok().flatten();
-                    pos.map(|(l, i)| (l, i, recid))
+                    pos.map(|(l, i)| (l, i, key, recid))
                 }
                 _ => None,
             }
         };
         match found {
-            Some((leaf, idx, recid)) => {
-                self.cursor = Some((leaf, idx));
-                // A keyed READ says where the file now is, which supersedes any
-                // resume a DELETE had left pending.
-                self.resume_key = None;
+            Some((leaf, idx, key, recid)) => {
+                self.cursor = Some(Place { kor: self.kor, leaf, idx, key });
                 self.current = Some(recid);
                 match self.dir_get(recid) {
                     Ok(loc) if loc.is_live() => match self.load_record_bytes(loc) {
@@ -2469,51 +2515,35 @@ impl DiskIndexedFile {
         if !matches!(self.open, Some(OpenMode::Input | OpenMode::Io)) {
             return (None, status::NOT_OPEN_INPUT);
         }
-        let root = self.active_root();
-        // A DELETE since the last read left the slot index meaningless; resume
-        // from the key the scan had reached instead.
-        if let Some(k) = self.resume_key.take() {
-            // The **whole** stored key, not its leading key-length bytes. An
-            // alternate WITH DUPLICATES carries a trailing RecordId, and
-            // comparing on the prefix would step past every record sharing the
-            // alternate value instead of past this one entry — which cost
-            // IX215A six assertions when this first went in.
-            //
-            // The entry itself is gone, so the first entry at or after its key
-            // is its successor.
-            let pos = match dir {
-                ReadDir::Next => self.find_ge(root, &k).ok().flatten(),
-                ReadDir::Previous => self
-                    .find_ge(root, &k)
-                    .ok()
-                    .flatten()
-                    .and_then(|(leaf, idx)| self.step_back(leaf, idx).unwrap_or(None)),
-            };
-            return match pos {
-                Some((leaf, idx)) => self.deliver_at(leaf, idx, dir),
-                None => (None, status::EOF),
-            };
-        }
-        let next_pos = match self.cursor {
-            None => match dir {
-                ReadDir::Next => match self.leftmost_leaf(root) {
-                    Ok(leaf) => self.first_nonempty_from(leaf),
+        let next_pos = match self.cursor.take() {
+            None => {
+                let root = self.active_root();
+                match dir {
+                    ReadDir::Next => match self.leftmost_leaf(root) {
+                        Ok(leaf) => self.first_nonempty_from(leaf),
+                        Err(_) => return (None, status::IO_ERROR),
+                    },
+                    ReadDir::Previous => match self.rightmost_leaf(root) {
+                        Ok(leaf) => self.last_nonempty_from(leaf),
+                        Err(_) => return (None, status::IO_ERROR),
+                    },
+                }
+                .map(|(leaf, idx)| (leaf, idx, None))
+            }
+            // The scan stays on this entry until another record is delivered.
+            Some(place) => {
+                let pos = self.step_from(&place, dir);
+                self.cursor = Some(place);
+                match pos {
+                    Ok(p) => p,
                     Err(_) => return (None, status::IO_ERROR),
-                },
-                ReadDir::Previous => match self.rightmost_leaf(root) {
-                    Ok(leaf) => self.last_nonempty_from(leaf),
-                    Err(_) => return (None, status::IO_ERROR),
-                },
-            },
-            Some((leaf, idx)) => match dir {
-                ReadDir::Next => self.step_forward(leaf, idx).unwrap_or(None),
-                ReadDir::Previous => self.step_back(leaf, idx).unwrap_or(None),
-            },
+                }
+            }
         };
-        let Some((leaf, idx)) = next_pos else {
+        let Some((leaf, idx, entry)) = next_pos else {
             return (None, status::EOF);
         };
-        self.deliver_at(leaf, idx, dir)
+        self.deliver_at(leaf, idx, entry, dir)
     }
 
     /// Make the entry at `(leaf, idx)` the current record and return its bytes,
@@ -2534,11 +2564,16 @@ impl DiskIndexedFile {
         &mut self,
         leaf: u64,
         idx: usize,
+        entry: Option<(Bytes, u64)>,
         dir: ReadDir,
     ) -> (Option<Bytes>, &'static str) {
-        let (mut leaf, mut idx) = (leaf, idx);
+        let (mut leaf, mut idx, mut entry) = (leaf, idx, entry);
         loop {
-            let Ok(Some((_, recid))) = self.entry_at(leaf, idx) else {
+            let found = match entry.take() {
+                Some(e) => Ok(Some(e)),
+                None => self.entry_at(leaf, idx),
+            };
+            let Ok(Some((key, recid))) = found else {
                 return (None, status::EOF);
             };
             let slot = match self.dir_get(recid) {
@@ -2550,7 +2585,10 @@ impl DiskIndexedFile {
                     // Only a delivered record becomes the current one. Leaving
                     // the cursor on a dead entry would make the next sequential
                     // read step from a position no record occupies.
-                    self.cursor = Some((leaf, idx));
+                    // The scan keeps the tree it is in: a keyed READ that
+                    // finds nothing changes the key and not the position.
+                    let kor = self.cursor.as_ref().map_or(self.kor, |c| c.kor);
+                    self.cursor = Some(Place { kor, leaf, idx, key });
                     self.current = Some(recid);
                     return match self.load_record_bytes(loc) {
                         Ok(b) => (Some(b), status::OK),
@@ -2649,15 +2687,16 @@ impl DiskIndexedFile {
             Some((leaf, idx)) => {
                 // Position so the next READ NEXT yields this entry: store the
                 // predecessor as the cursor (or None at the start).
-                self.cursor = match self.step_back(leaf, idx).unwrap_or(None) {
-                    Some(p) => Some(p),
-                    None => None,
-                };
-                // START says where the file now is. A resume left pending by an
-                // earlier DELETE would otherwise override it and the next READ
-                // would carry on from the deleted record instead — IX213A
-                // STARTs at AAA020 and got `FILE IS AT END`.
-                self.resume_key = None;
+                self.cursor = None;
+                if let Some((leaf, idx)) = self.step_back(leaf, idx).unwrap_or(None) {
+                    match self.entry_at(leaf, idx) {
+                        Ok(entry) => {
+                            let kor = self.kor;
+                            self.cursor = entry.map(|(key, _)| Place { kor, leaf, idx, key });
+                        }
+                        Err(_) => return status::IO_ERROR,
+                    }
+                }
                 self.current = None;
                 status::OK
             }
@@ -2747,32 +2786,6 @@ impl DiskIndexedFile {
         // in-memory engine. Status 21, the INVALID KEY condition.
         if Self::extract(&self.primary, &old) != pkey {
             return status::SEQUENCE_ERROR;
-        }
-        // Pin the sequential cursor to a KEY — but only when the entry it is
-        // sitting on is about to MOVE.
-        //
-        // `resume_key` means "my entry is gone, so the first key at or after it
-        // is my successor". That is true of a `DELETE`, and true of a `REWRITE`
-        // that changes the value of the key of reference, because the entry
-        // leaves its slot and is reinserted elsewhere. It is NOT true of a
-        // rewrite that leaves the key of reference alone: the entry is still
-        // there, `find_ge` finds the entry itself rather than its successor,
-        // and the next `READ NEXT` re-delivers the record just rewritten.
-        //
-        // Setting it unconditionally is exactly that mistake, and it cost IX
-        // ten assertions (40/41 -> 38/41) before this condition was added. The
-        // primary key cannot change — a rewrite that tries is SEQUENCE_ERROR
-        // above — so only an alternate key of reference can move.
-        let kor_entry_moves = self.kor != 0 && {
-            let ks = self.alternates[self.kor - 1].clone();
-            Self::extract(&ks, &old) != Self::extract(&ks, &rec)
-        };
-        if kor_entry_moves && self.current == Some(recid) && self.resume_key.is_none() {
-            if let Some((leaf, idx)) = self.cursor {
-                if let Ok(Some((k, _))) = self.entry_at(leaf, idx) {
-                    self.resume_key = Some(k);
-                }
-            }
         }
         // Update alternate indexes whose value changed.
         let alts = self.alternates.clone();
@@ -2871,31 +2884,6 @@ impl DiskIndexedFile {
             Ok(b) => b,
             Err(_) => return status::IO_ERROR,
         };
-        // Pin the scan to the key it had reached — **before** the indexes move.
-        // Whatever the delete rearranges, "the first entry after this key" is
-        // the same record afterwards as it was before, which a slot index is
-        // not. Read after `index_remove` this would already be the successor
-        // that shifted into the slot, and the scan would skip it exactly as it
-        // did with the raw slot. Applies whether or not the deleted record is
-        // the cursor's own.
-        //
-        // The test is **which record is going**, not how it was addressed.
-        // Under `ACCESS MODE IS DYNAMIC` a scan reads with `READ NEXT` and then
-        // deletes, and the interpreter addresses that delete by key — but the
-        // record leaving is still the one the cursor is sitting on, so the slot
-        // shifts underneath it exactly as in the sequential form. Guarding on
-        // `random_key.is_none()` missed that: IX203A's scan lost 96 of 500
-        // records and 24 of its 125 deletions.
-        //
-        // A keyed DELETE of some *other* record leaves the cursor's own entry
-        // in place, and stepping from its slot is still right.
-        if self.current == Some(recid) && self.resume_key.is_none() {
-            if let Some((leaf, idx)) = self.cursor {
-                if let Ok(Some((k, _))) = self.entry_at(leaf, idx) {
-                    self.resume_key = Some(k);
-                }
-            }
-        }
         if self.index_remove(&rec, recid).is_err() {
             return status::IO_ERROR;
         }
@@ -2955,7 +2943,6 @@ impl DiskIndexedFile {
         self.open = saved_open;
         self.current = None;
         self.cursor = None;
-        self.resume_key = None;
         self.persist_and_sync();
     }
 
@@ -2980,10 +2967,14 @@ impl DiskIndexedFile {
     }
 
     fn active_root(&self) -> u64 {
-        if self.kor == 0 {
+        self.root_of(self.kor)
+    }
+
+    fn root_of(&self, kor: usize) -> u64 {
+        if kor == 0 {
             self.primary_root
         } else {
-            self.alt_roots[self.kor - 1]
+            self.alt_roots[kor - 1]
         }
     }
 
@@ -5073,7 +5064,6 @@ mod tests {
         f.dir_set(victim, RecLoc::FREE).unwrap();
         f.cursor = None;
         f.current = None;
-        f.resume_key = None;
 
         let mut seen = Vec::new();
         loop {
@@ -5118,7 +5108,6 @@ mod tests {
         // two entries back — correct, but not the walk this test wants.)
         f.cursor = None;
         f.current = None;
-        f.resume_key = None;
 
         let mut seen = Vec::new();
         loop {
@@ -5158,7 +5147,6 @@ mod tests {
         }
         f.cursor = None;
         f.current = None;
-        f.resume_key = None;
 
         let (b, st) = f.read_seq(ReadDir::Next);
         assert_eq!(st, status::OK);

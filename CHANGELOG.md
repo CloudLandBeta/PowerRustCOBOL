@@ -1,6 +1,14 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.246 — 2026-12-23
+
+**Fixed: a sequential read of an indexed file on disk could skip records, read one twice or end too early (BUG-010).** It happened when a program that reads in order, on the default engine, also wrote, deleted or rewrote *other* records of the same file between two reads. Example: read 010 and 020, delete 010 by key, and `READ NEXT` gave 040 instead of 030. The read now goes on from the key of the last record read, whatever has changed around it.
+
+- A page that cannot be read during the scan now gives status 90. It was taken for the end of the file.
+- `READ NEXT` on disk is also faster: about 40% less time in our measurement, over 100,000 records.
+- Files are not changed by this fix, and need no conversion. The redb engine did not have this error.
+
 ## 2.1.245 — 2026-12-23
 
 **Fixed: reading a large `STORAGE IS MEMORY` indexed file in order was extremely slow (BUG-007).** Every `READ NEXT`, `READ PREVIOUS` and `START` copied the file's whole key list, so a file of a million records never finished. Each read now goes straight to the next record, whatever the size of the file.

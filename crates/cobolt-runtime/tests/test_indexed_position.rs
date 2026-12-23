@@ -4,17 +4,25 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! Where a sequential read of a `STORAGE IS MEMORY` file goes on from.
+//! Where a sequential read of an indexed file goes on from, on the MEMORY and
+//! the DISK engine.
 //!
-//! The engine is held to a model that sorts all its records for every read:
+//! Each engine is held to a model that sorts all its records for every read:
 //! slow, and plain enough to be right. Random READ, START, WRITE, REWRITE and
 //! DELETE run between the sequential reads, by the primary key and by an
 //! alternate WITH DUPLICATES. The generator has fixed seeds, so a failure
 //! repeats.
+//!
+//! The redb engine is not here yet: it skips the rest of a duplicate set after
+//! a DELETE or a REWRITE in it (BUG-008).
 
-use cobolt_runtime::indexed::{status, IndexedFile, KeySpec, OpenMode, ReadDir, StartOp};
+use std::path::Path;
 
-/// Record: 3-byte ID (primary) + 2-byte GROUP (alternate WITH DUPLICATES).
+use cobolt_runtime::indexed::{status, IndexedFile, IndexedStore, KeySpec, OpenMode, ReadDir, StartOp};
+use cobolt_runtime::indexed_disk::DiskIndexedFile;
+
+/// Record: ID (primary) + GROUP (alternate WITH DUPLICATES), both of the width
+/// the run asks for.
 type Id = String;
 type Group = String;
 
@@ -126,7 +134,8 @@ impl Model {
     }
 }
 
-struct Rng(u64);
+/// The generator, and the width of the keys it makes.
+struct Rng(u64, usize);
 
 impl Rng {
     fn below(&mut self, n: u64) -> u64 {
@@ -136,22 +145,33 @@ impl Rng {
         self.0 % n
     }
     fn id(&mut self) -> String {
-        format!("{:03}", self.below(60))
+        format!("{:0w$}", self.below(60), w = self.1)
     }
     fn group(&mut self) -> String {
-        format!("G{}", self.below(6))
+        format!("{:0w$}", self.below(6), w = self.1)
     }
 }
 
-fn run(seed: u64, steps: usize) {
-    let path = std::env::temp_dir().join(format!("prc-mempos-{}-{seed}.idx", std::process::id()));
+fn memory(path: &Path, len: usize, primary: KeySpec, alternate: KeySpec) -> Box<dyn IndexedStore> {
+    let mut f = IndexedFile::new(path, len, primary, vec![alternate]);
+    f.set_persist(true);
+    Box::new(f)
+}
+
+fn disk(path: &Path, len: usize, primary: KeySpec, alternate: KeySpec) -> Box<dyn IndexedStore> {
+    Box::new(DiskIndexedFile::new(path, len, primary, vec![alternate]))
+}
+
+type Engine = fn(&Path, usize, KeySpec, KeySpec) -> Box<dyn IndexedStore>;
+
+fn run(name: &str, engine: Engine, width: usize, seed: u64, steps: usize) {
+    let path = std::env::temp_dir().join(format!("prc-position-{}-{name}-{width}-{seed}.idx", std::process::id()));
     let _ = std::fs::remove_file(&path);
-    let key = |offset, len, duplicates| KeySpec { offset, len, duplicates, parts: Vec::new() };
-    let mut file = IndexedFile::new(&path, 5, key(0, 3, false), vec![key(3, 2, true)]);
-    file.set_persist(true);
+    let key = |offset, duplicates| KeySpec { offset, len: width, duplicates, parts: Vec::new() };
+    let mut file = engine(&path, 2 * width, key(0, false), key(width, true));
     assert_eq!(file.open(OpenMode::Io), status::OK);
     let mut model = Model::default();
-    let mut rng = Rng(seed);
+    let mut rng = Rng(seed, width);
 
     // `current` is the ID the last READ delivered. A START is followed by a
     // READ NEXT, and a read that found nothing by a START or a keyed READ.
@@ -169,7 +189,7 @@ fn run(seed: u64, steps: usize) {
                 got = (text(r), st);
                 want = model.read_seq(dir);
                 (started, lost) = (false, st != status::OK);
-                current = want.0.as_ref().map(|r| r[..3].to_string());
+                current = want.0.as_ref().map(|r| r[..width].to_string());
             }
             9..=12 if !started => {
                 let (id, group) = (rng.id(), rng.group());
@@ -194,9 +214,8 @@ fn run(seed: u64, steps: usize) {
                 done.push(format!("DELETE by key {id}"));
                 got = (None, file.delete(Some(id.as_bytes())));
                 want = (None, model.delete(&id));
-                if current.as_ref() == Some(&id) {
-                    current = None;
-                }
+                // A DELETE ends the record a REWRITE could follow, whichever it deleted.
+                current = None;
             }
             17 => {
                 model.alternate = rng.below(2) == 1;
@@ -207,7 +226,7 @@ fn run(seed: u64, steps: usize) {
                 got = (text(r), st);
                 want = model.read_key(&k);
                 (started, lost) = (false, st != status::OK);
-                current = want.0.as_ref().map(|r| r[..3].to_string());
+                current = want.0.as_ref().map(|r| r[..width].to_string());
             }
             _ => {
                 model.alternate = rng.below(2) == 1;
@@ -224,15 +243,27 @@ fn run(seed: u64, steps: usize) {
                 current = None;
             }
         }
-        assert_eq!(got, want, "seed {seed}, step {step}, after {:?}", &done[done.len().saturating_sub(8)..]);
+        assert_eq!(got, want, "{name}, seed {seed}, step {step}, after {:?}", &done[done.len().saturating_sub(8)..]);
     }
     file.close();
     let _ = std::fs::remove_file(&path);
 }
 
+/// Short keys keep the whole index in one page; long ones fill many, so that
+/// pages split and empty under the read.
+fn check(name: &str, engine: Engine) {
+    for seed in 1..=100 {
+        run(name, engine, 3, seed * 7919, 400);
+        run(name, engine, 240, seed * 104_729, 400);
+    }
+}
+
 #[test]
 fn a_memory_file_reads_on_from_the_right_record() {
-    for seed in 1..=200 {
-        run(seed * 7919, 400);
-    }
+    check("memory", memory);
+}
+
+#[test]
+fn a_disk_file_reads_on_from_the_right_record() {
+    check("disk", disk);
 }
