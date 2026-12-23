@@ -117,3 +117,79 @@ fn a_numeric_items_length_does_not_follow_its_value() {
         .collect();
     assert_eq!(got, vec![9, 9, 9], "length moved with the value: {out:?}");
 }
+
+/// `FUNCTION BYTE-LENGTH` measures the declaration too (BUG-005), and both
+/// functions do so for an element of a table. Every pair is what
+/// `cobc (GnuCOBOL) 3.2` answers for the same declaration.
+#[test]
+fn byte_length_and_table_elements_report_the_declaration() {
+    let measured = [
+        ("WS-N", 9),
+        ("WS-M", 9),
+        ("WS-S", 4),
+        ("WS-SEP", 5),
+        ("WS-ED", 10),
+        ("WS-X", 10),
+        ("WS-P", 5),
+        ("WS-GRP", 7),
+        ("G-B OF WS-GRP", 4),
+        ("WS-TBL", 30),
+        ("T-N(1)", 6),
+        ("T-N(I)", 6),
+        ("T-U(4)", 5),
+        ("T-G(2)", 8),
+        ("T-GN(I)", 6),
+        ("T-GN(I + 1)", 6),
+        ("T-GX(3)", 2),
+        ("T-GS(2)", 3),
+        ("T-CELL(2, I)", 4),
+        ("\"ABC\"", 3),
+    ];
+    let mut src = String::from(
+        r#"
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. BLEN.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 WS-N     PIC 9(7)V99 VALUE 1234567.89.
+       01 WS-M     PIC 9(7)V99.
+       01 WS-S     PIC S9(4) VALUE -123.
+       01 WS-SEP   PIC S9(4) SIGN IS LEADING SEPARATE VALUE -12.
+       01 WS-ED    PIC ZZZ,ZZ9.99.
+       01 WS-X     PIC X(10) VALUE "AB".
+       01 WS-P     PIC 9(7)V99 COMP-3.
+       01 WS-GRP.
+          03 G-A   PIC X(3).
+          03 G-B   PIC 9(4).
+       01 WS-TBL.
+          03 T-N   PIC 9(6) OCCURS 5 TIMES VALUE 7.
+       01 WS-TBU.
+          03 T-U   PIC 9(5) OCCURS 5 TIMES.
+       01 WS-TBG.
+          03 T-G   OCCURS 3 TIMES.
+             05 T-GN PIC 9(5)V9.
+             05 T-GX PIC X(2).
+       01 WS-TBS.
+          03 T-GS  PIC S9(3) OCCURS 3 TIMES VALUE -7.
+       01 WS-GRID.
+          03 T-ROW OCCURS 2 TIMES.
+             05 T-CELL PIC 9(2)V9(2) OCCURS 3 TIMES.
+       01 I        PIC 9 VALUE 2.
+       PROCEDURE DIVISION.
+       MAIN.
+"#,
+    );
+    for (item, _) in &measured {
+        src.push_str(&format!(
+            "           DISPLAY FUNCTION LENGTH({item}) \" \" FUNCTION BYTE-LENGTH({item})\n"
+        ));
+    }
+    src.push_str("           STOP RUN.\n");
+    let out = run_capture(&src);
+    let want: Vec<String> = measured.iter().map(|(_, n)| format!("{n} {n}")).collect();
+    let named = |answers: &[String]| -> Vec<String> {
+        measured.iter().zip(answers).map(|((item, _), a)| format!("{item}: {a}")).collect()
+    };
+    assert_eq!(out.len(), measured.len(), "{out:?}");
+    assert_eq!(named(&out), named(&want));
+}

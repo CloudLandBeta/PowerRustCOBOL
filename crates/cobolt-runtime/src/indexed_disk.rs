@@ -114,6 +114,10 @@ const DIR_CACHE_MAX: usize = 8;
 /// much memory a long transaction uses and never how much of it a crash keeps.
 const CHECKPOINT_PAGES: usize = 256;
 
+/// How full [`DiskIndexedFile::bulk_load`] leaves an index page: room for the
+/// next few insertions, so that they do not split every page they touch.
+const BULK_FILL: usize = PAGE_SIZE - PAGE_SIZE / 10;
+
 /// Magic of the sidecar undo journal as it was written until 1.91.176, `<container>.jrn`: a count and
 /// that many page images, written whole before a commit point and removed after it. Still read, so a
 /// crash that left one is recovered by the release that replaces it; never written.
@@ -312,11 +316,6 @@ pub struct DiskIndexedFile {
     /// The suffix is now this counter, allocated when the entry **joins**, so a
     /// set iterates in join order (container version 2).
     next_alt_seq: u64,
-    /// Join sequences the next `WRITE` gives its duplicates-alternate entries
-    /// instead of fresh ones, one per alternate. Set only by
-    /// [`write_disk_container_in_join_order`], so a `STORAGE IS MEMORY` file
-    /// saved here keeps the order its duplicates joined their sets.
-    forced_seqs: Option<Vec<u64>>,
 
 
     // Transaction undo log (since the last COMMIT/OPEN) for ROLLBACK, plus a
@@ -526,14 +525,11 @@ pub(crate) fn write_disk_container_in_join_order(
     if st != status::OK {
         return Err(fail("OPEN OUTPUT", st));
     }
-    for (n, rec) in records.iter().enumerate() {
-        f.forced_seqs = alt_seqs.map(|s| s[n].clone());
-        let st = f.write(rec);
-        if st != status::OK {
-            f.close();
-            let _ = std::fs::remove_file(&tmp);
-            return Err(fail("WRITE", st));
-        }
+    let st = f.bulk_load(records, alt_seqs);
+    if st != status::OK {
+        f.close();
+        let _ = std::fs::remove_file(&tmp);
+        return Err(fail("WRITE", st));
     }
     let st = f.close();
     if st != status::OK {
@@ -577,7 +573,6 @@ impl DiskIndexedFile {
             free_list_head: 0,
             record_count: 0,
             next_alt_seq: 0,
-            forced_seqs: None,
             data_tail: 0,
             primary_root: 0,
             alt_roots: vec![0; n],
@@ -1227,12 +1222,17 @@ impl DiskIndexedFile {
     /// Allocate an empty directory page covering `[first, first + span(level))`.
     fn dir_new_page(&mut self, level: u8, first: u64) -> R<u64> {
         let id = self.alloc_page()?;
+        self.write_page(id, &Self::dir_page_image(level, first))?;
+        Ok(id)
+    }
+
+    /// An empty directory page covering `[first, first + span(level))`.
+    fn dir_page_image(level: u8, first: u64) -> Vec<u8> {
         let mut b = vec![0u8; PAGE_SIZE];
         b[0] = if level == 0 { PT_DIR } else { PT_DIRIDX };
         b[1] = level;
         b[4..12].copy_from_slice(&first.to_le_bytes());
-        self.write_page(id, &b)?;
-        Ok(id)
+        b
     }
 
     fn dir_decode(p: &[u8], off: usize) -> RecLoc {
@@ -2370,6 +2370,229 @@ impl DiskIndexedFile {
         self.op_finish(st)
     }
 
+    /// Fill a container just opened for `OUTPUT` with all its records at once.
+    ///
+    /// For [`write_disk_container_in_join_order`], which writes a file nobody
+    /// can see until it is complete. One [`Self::write`] per record gave it a
+    /// journal, an `fsync` for each megabyte and a random insertion in every
+    /// index, none of which it needs: closing a `STORAGE IS MEMORY` file of
+    /// 400,000 records with two alternates took 33 s. Here each index is sorted
+    /// and written leaf after leaf, and `CLOSE` syncs once.
+    ///
+    /// The container holds what the writes would have given: the RecordIds in
+    /// the order of `records`, and the same join sequences. Only the pages are
+    /// fuller.
+    fn bulk_load(&mut self, records: &[Bytes], alt_seqs: Option<&[Vec<u64>]>) -> &'static str {
+        debug_assert!(self.record_count == 0 && !self.in_tx && self.free_list_head == 0);
+        if records.is_empty() {
+            return status::OK;
+        }
+        match self.bulk_load_inner(records, alt_seqs) {
+            Ok(true) => status::OK,
+            Ok(false) => status::DUP_KEY,
+            Err(_) => status::IO_ERROR,
+        }
+    }
+
+    /// `Ok(false)` when two records share a value of a key without duplicates.
+    fn bulk_load_inner(&mut self, records: &[Bytes], alt_seqs: Option<&[Vec<u64>]>) -> R<bool> {
+        let alts = self.alternates.clone();
+        // The sequence each entry of a duplicates alternate joins with.
+        let mut seqs: Vec<Vec<u64>> = vec![Vec::new(); alts.len()];
+        for n in 0..records.len() {
+            self.dir_count = n as u64 + 1;
+            for (i, _) in alts.iter().enumerate().filter(|(_, ks)| ks.duplicates) {
+                let seq = match alt_seqs {
+                    Some(s) => {
+                        self.next_alt_seq = self.next_alt_seq.max(s[n][i] + 1);
+                        s[n][i]
+                    }
+                    None => self.next_seq(),
+                };
+                seqs[i].push(seq);
+            }
+        }
+
+        let locs = self.bulk_data(records)?;
+        self.bulk_directory(&locs)?;
+        drop(locs);
+
+        let primary = self.primary.clone();
+        let keys = records.iter().map(|r| Self::extract(&primary, &self.fit(r))).collect();
+        let Some(root) = self.bulk_tree(self.primary_root, keys)? else {
+            return Ok(false);
+        };
+        self.primary_root = root;
+        for (i, ks) in alts.iter().enumerate() {
+            let keys = records
+                .iter()
+                .enumerate()
+                .map(|(n, r)| Self::alt_tree_key(ks, &self.fit(r), seqs[i].get(n).copied().unwrap_or(0)))
+                .collect();
+            let Some(root) = self.bulk_tree(self.alt_roots[i], keys)? else {
+                return Ok(false);
+            };
+            self.alt_roots[i] = root;
+        }
+        self.record_count = records.len() as u64;
+        Ok(true)
+    }
+
+    /// Take the next page at the end of the file, without writing it.
+    fn bulk_page(&mut self) -> u64 {
+        let id = self.next_page_id;
+        self.next_page_id += 1;
+        id
+    }
+
+    /// Pack every record into data pages, in order; where each one went.
+    fn bulk_data(&mut self, records: &[Bytes]) -> R<Vec<RecLoc>> {
+        let mut locs = Vec::with_capacity(records.len());
+        // The page being filled: its slots so far and the bytes used at its end.
+        let mut page = vec![0u8; PAGE_SIZE];
+        let (mut slots, mut used) = (0usize, 0usize);
+        for rec in records {
+            let raw = self.fit(rec);
+            let payload = if self.compressing { compress::compress(&raw) } else { raw };
+            if payload.len() > PAGE_SIZE - 5 - 4 {
+                locs.push(self.store_overflow(&payload)?);
+                continue;
+            }
+            if self.data_tail != 0 && 5 + (slots + 1) * 4 + used + payload.len() > PAGE_SIZE {
+                self.write_page(self.data_tail, &page)?;
+                self.data_tail = 0;
+            }
+            if self.data_tail == 0 {
+                self.data_tail = self.bulk_page();
+                page.fill(0);
+                page[0] = PT_DATA;
+                (slots, used) = (0, 0);
+            }
+            used += payload.len();
+            let (at, slot) = (PAGE_SIZE - used, 5 + slots * 4);
+            page[at..at + payload.len()].copy_from_slice(&payload);
+            page[slot..slot + 2].copy_from_slice(&(at as u16).to_le_bytes());
+            page[slot + 2..slot + 4].copy_from_slice(&(payload.len() as u16).to_le_bytes());
+            locs.push(RecLoc {
+                kind: 1,
+                page: self.data_tail,
+                slot: slots as u16,
+                len: payload.len() as u32,
+            });
+            slots += 1;
+            page[1..3].copy_from_slice(&(slots as u16).to_le_bytes());
+            page[3..5].copy_from_slice(&(used as u16).to_le_bytes());
+        }
+        if self.data_tail != 0 {
+            self.write_page(self.data_tail, &page)?;
+        }
+        Ok(locs)
+    }
+
+    /// The RecordId directory over `locs`: its leaves, then each level above.
+    fn bulk_directory(&mut self, locs: &[RecLoc]) -> R<()> {
+        let mut ids = Vec::new();
+        for (n, chunk) in locs.chunks(DIR_LEAF_FAN as usize).enumerate() {
+            let mut p = Self::dir_page_image(0, n as u64 * Self::dir_span(0));
+            for (i, loc) in chunk.iter().enumerate() {
+                Self::dir_encode(&mut p, DIR_HDR + i * DIR_ENTRY, *loc);
+            }
+            let id = self.bulk_page();
+            self.write_page(id, &p)?;
+            ids.push(id);
+        }
+        let mut level = 0u8;
+        while ids.len() > 1 {
+            level += 1;
+            let mut above = Vec::new();
+            for (n, chunk) in ids.chunks(DIR_IDX_FAN as usize).enumerate() {
+                let mut p = Self::dir_page_image(level, n as u64 * Self::dir_span(level));
+                for (i, child) in chunk.iter().enumerate() {
+                    p[DIR_HDR + i * 8..DIR_HDR + i * 8 + 8].copy_from_slice(&child.to_le_bytes());
+                }
+                let id = self.bulk_page();
+                self.write_page(id, &p)?;
+                above.push(id);
+            }
+            ids = above;
+        }
+        self.dir_root = ids[0];
+        self.dir_height = level + 1;
+        Ok(())
+    }
+
+    /// Build a B+tree over `keys`, the key of RecordId `n` at `n`, and give its
+    /// root; `None` when a key repeats. `first_leaf` is the empty leaf the
+    /// tree's root was, and becomes the first of the leaves.
+    fn bulk_tree(&mut self, first_leaf: u64, keys: Vec<Bytes>) -> R<Option<u64>> {
+        let mut entries: Vec<(Bytes, u64)> = keys.into_iter().zip(0u64..).collect();
+        // Already in order for the primary key of a MEMORY file.
+        if !entries.is_sorted_by(|a, b| a.0 <= b.0) {
+            entries.sort_unstable();
+        }
+        if entries.windows(2).any(|w| w[0].0 == w[1].0) {
+            return Ok(None);
+        }
+        let size = |k: &Bytes| 2 + k.len() + 8;
+        if entries.iter().any(|(k, _)| 19 + size(k) > PAGE_SIZE) {
+            return Err(std::io::Error::other("a key does not fit an index page"));
+        }
+
+        // Where each leaf ends, then the leaves, which name their neighbours.
+        let mut ends = Vec::new();
+        let mut used = 19;
+        for (n, (k, _)) in entries.iter().enumerate() {
+            if n > ends.last().copied().unwrap_or(0) && used + size(k) > BULK_FILL {
+                ends.push(n);
+                used = 19;
+            }
+            used += size(k);
+        }
+        ends.push(entries.len());
+        let ids: Vec<u64> = (0..ends.len()).map(|n| if n == 0 { first_leaf } else { self.bulk_page() }).collect();
+        // The lowest key under each node of the level just written, and its page.
+        let mut level: Vec<(Bytes, u64)> = Vec::with_capacity(ids.len());
+        let mut entries = entries.into_iter();
+        let mut start = 0;
+        for (n, end) in ends.iter().enumerate() {
+            let entries: Vec<(Bytes, u64)> = entries.by_ref().take(end - start).collect();
+            start = *end;
+            level.push((entries[0].0.clone(), ids[n]));
+            let next = ids.get(n + 1).copied().unwrap_or(0);
+            let prev = if n == 0 { 0 } else { ids[n - 1] };
+            self.store_node(ids[n], &Node::Leaf { next, prev, entries })?;
+        }
+
+        while level.len() > 1 {
+            let mut above = Vec::new();
+            let mut at = 0;
+            while at < level.len() {
+                // At least two children, which always fit, and as many as fill
+                // the page; one is left behind for the last child, if it would
+                // be alone in its node.
+                let mut end = at + 1;
+                let mut used = 11;
+                while end < level.len() && (end == at + 1 || used + size(&level[end].0) <= BULK_FILL) {
+                    used += size(&level[end].0);
+                    end += 1;
+                }
+                if end + 1 == level.len() && end - at > 2 {
+                    end -= 1;
+                }
+                let node = Node::Internal {
+                    child0: level[at].1,
+                    entries: level[at + 1..end].to_vec(),
+                };
+                let id = self.bulk_page();
+                self.store_node(id, &node)?;
+                above.push((level[at].0.clone(), id));
+                at = end;
+            }
+            level = above;
+        }
+        Ok(Some(level[0].1))
+    }
+
     fn write_inner(&mut self, rec: &[u8]) -> &'static str {
         if !matches!(
             self.open,
@@ -2429,19 +2652,9 @@ impl DiskIndexedFile {
         let pkey = Self::extract(&self.primary, rec);
         self.primary_root = self.bt_insert(self.primary_root, &pkey, recid)?;
         let alts = self.alternates.clone();
-        let forced = self.forced_seqs.take();
         for (i, ks) in alts.iter().enumerate() {
-            // A fresh sequence: this entry is joining its duplicate set now —
-            // unless the caller carries the sequence it joined with elsewhere.
-            let seq = match (&forced, ks.duplicates) {
-                (_, false) => 0,
-                (Some(f), true) => {
-                    let s = f[i];
-                    self.next_alt_seq = self.next_alt_seq.max(s + 1);
-                    s
-                }
-                (None, true) => self.next_seq(),
-            };
+            // A fresh sequence: this entry is joining its duplicate set now.
+            let seq = if ks.duplicates { self.next_seq() } else { 0 };
             let k = Self::alt_tree_key(ks, rec, seq);
             self.alt_roots[i] = self.bt_insert(self.alt_roots[i], &k, recid)?;
         }
@@ -3825,6 +4038,184 @@ mod tests {
         }
         f.close();
         names_by_key(&out)
+    }
+
+    /// A small generator, so that a failure repeats.
+    struct Dice(u64);
+    impl Dice {
+        fn below(&mut self, n: u64) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0 % n
+        }
+    }
+
+    /// What a bulk test's records look like: a primary key, an alternate with
+    /// duplicates, one without, and a filler that sets the record's length.
+    #[derive(Clone, Copy)]
+    struct Shape {
+        key: usize,
+        filler: usize,
+        compress: bool,
+    }
+
+    impl Shape {
+        fn rec(&self, id: u64, group: u64, unique: u64) -> Bytes {
+            let k = self.key;
+            let mut r = format!("{id:0>k$}{group:0>k$}{unique:0>k$}").into_bytes();
+            r.extend((0..self.filler).map(|n| b'A' + ((n as u64 * 7 + id) % 26) as u8));
+            r
+        }
+        fn file(&self, p: &Path) -> DiskIndexedFile {
+            let spec = |n: usize, duplicates| KeySpec { parts: Vec::new(), offset: n * self.key, len: self.key, duplicates };
+            let mut f = DiskIndexedFile::new(p, self.key * 3 + self.filler, spec(0, false), vec![spec(1, true), spec(2, false)]);
+            f.set_compressing(self.compress);
+            f
+        }
+    }
+
+    /// Every record by every key, forwards and backwards.
+    fn all_scans(f: &mut DiskIndexedFile) -> Vec<Vec<Bytes>> {
+        let mut out = Vec::new();
+        for kor in 0..3 {
+            for (op, edge, dir) in [(StartOp::Ge, 0u8, ReadDir::Next), (StartOp::Le, 0xFF, ReadDir::Previous)] {
+                f.set_key_of_reference(kor);
+                let key = vec![edge; f.primary.len];
+                let mut scan = Vec::new();
+                if f.start(op, &key) == status::OK {
+                    while let (Some(r), _) = f.read_seq(dir) {
+                        scan.push(r);
+                    }
+                }
+                out.push(scan);
+            }
+        }
+        out
+    }
+
+    /// The container [`DiskIndexedFile::bulk_load`] writes is the one a `WRITE`
+    /// per record gives, and stays the same file under the same operations.
+    #[test]
+    fn a_bulk_loaded_container_is_the_one_the_writes_give() {
+        let small = Shape { key: 8, filler: 20, compress: false };
+        let packed = Shape { key: 8, filler: 300, compress: true };
+        // Three keys to a leaf, and records that take an overflow chain.
+        let large = Shape { key: 1100, filler: 5000, compress: false };
+        let cases = [
+            (small, 0u64),
+            (small, 1),
+            (small, 2),
+            (small, 255),
+            (small, 256),
+            (small, 6000),
+            (packed, 900),
+            (large, 1),
+            (large, 4),
+            (large, 7),
+            (large, 60),
+        ];
+        for (case, (shape, count)) in cases.into_iter().enumerate() {
+            let mut dice = Dice(0x9E37_79B9 + case as u64);
+            let records: Vec<Bytes> = (0..count)
+                .map(|n| shape.rec(n * 10 + 5, dice.below(count / 20 + 3), (n * 7919) % 1_000_003))
+                .collect();
+            let (a, b) = (tmp(&format!("bulk-{case}-a")), tmp(&format!("bulk-{case}-b")));
+            write_disk_container(&a, shape.key * 3 + shape.filler, &shape.file(&a).primary, &shape.file(&a).alternates, &[], shape.compress, None, &records)
+                .unwrap();
+            let mut written = shape.file(&b);
+            assert_eq!(written.open(OpenMode::Output), status::OK);
+            for r in &records {
+                assert_eq!(written.write(r), status::OK);
+            }
+            assert_eq!(written.close(), status::OK);
+
+            let mut bulk = shape.file(&a);
+            assert_eq!((bulk.open(OpenMode::Io), written.open(OpenMode::Io)), (status::OK, status::OK));
+            let facts = |f: &DiskIndexedFile| (f.record_count, f.dir_count, f.dir_height, f.next_alt_seq, f.free_list_head);
+            assert_eq!(facts(&bulk), facts(&written), "case {case}");
+            assert!(bulk.next_page_id <= written.next_page_id, "case {case}: more pages than the writes took");
+            let scans = all_scans(&mut bulk);
+            assert_eq!(scans[0], records, "case {case}");
+            assert!(scans == all_scans(&mut written), "case {case}: the two files read differently");
+
+            let steps = if shape.key > 100 { 150 } else { 1500 };
+            for step in 0..steps {
+                let id = dice.below(count * 10 + 20);
+                let r = shape.rec(id, dice.below(count / 20 + 3), dice.below(1_000_003));
+                let key = r[..shape.key].to_vec();
+                let (x, y) = match dice.below(4) {
+                    0 | 1 => (bulk.write(&r), written.write(&r)),
+                    2 => (bulk.rewrite(&r, Some(&key)), written.rewrite(&r, Some(&key))),
+                    _ => (bulk.delete(Some(&key)), written.delete(Some(&key))),
+                };
+                assert_eq!(x, y, "case {case}, step {step}");
+            }
+            assert!(all_scans(&mut bulk) == all_scans(&mut written), "case {case}: they differ after the same operations");
+            assert_eq!((bulk.close(), written.close()), (status::OK, status::OK));
+            let _ = (std::fs::remove_file(&a), std::fs::remove_file(&b));
+        }
+    }
+
+    /// The order a MEMORY file's entries joined their duplicate sets is kept,
+    /// and an entry that joins later goes after them.
+    #[test]
+    fn a_bulk_load_keeps_the_join_order_it_is_given() {
+        let shape = Shape { key: 8, filler: 0, compress: false };
+        let p = tmp("bulk-join");
+        let records: Vec<Bytes> = (0..500).map(|n| shape.rec(n, n % 3, n)).collect();
+        let seqs: Vec<Vec<u64>> = (0..500).map(|n| vec![(n * 173) % 500, 0]).collect();
+        let f = shape.file(&p);
+        write_disk_container_in_join_order(&p, 24, &f.primary, &f.alternates, &[], false, None, &records, Some(&seqs)).unwrap();
+        let mut want: Vec<(u64, u64, usize)> = (0..500).map(|n| (n % 3, seqs[n as usize][0], n as usize)).collect();
+        want.sort_unstable();
+        let mut want: Vec<Bytes> = want.into_iter().map(|(_, _, n)| records[n].clone()).collect();
+        let mut f = shape.file(&p);
+        assert_eq!(f.open(OpenMode::Io), status::OK);
+        assert!(all_scans(&mut f)[2] == want);
+        let late = shape.rec(900, 2, 900);
+        assert_eq!(f.write(&late), status::OK);
+        want.push(late);
+        assert!(all_scans(&mut f)[2] == want, "the newcomer is last of its set");
+        f.close();
+        let _ = std::fs::remove_file(&p);
+    }
+
+    /// Two records with one value in a key without duplicates leave the file
+    /// that was there alone, as the writes did.
+    #[test]
+    fn a_bulk_load_refuses_a_repeated_key() {
+        let shape = Shape { key: 8, filler: 0, compress: false };
+        let p = tmp("bulk-dup");
+        std::fs::write(&p, b"before").unwrap();
+        let f = shape.file(&p);
+        for records in [vec![shape.rec(1, 1, 1), shape.rec(1, 2, 2)], vec![shape.rec(1, 1, 7), shape.rec(2, 1, 7)]] {
+            let e = write_disk_container(&p, 24, &f.primary, &f.alternates, &[], false, None, &records).unwrap_err();
+            assert!(e.to_string().contains("status 22"), "{e}");
+            assert_eq!(std::fs::read(&p).unwrap(), b"before");
+            assert!(!PathBuf::from(format!("{}.convert", p.display())).exists());
+        }
+        let _ = std::fs::remove_file(&p);
+    }
+
+    /// Enough records for a third level of the RecordId directory.
+    #[test]
+    fn a_bulk_load_builds_a_directory_of_three_levels() {
+        let p = tmp("bulk-dir");
+        let count = DIR_LEAF_FAN * DIR_IDX_FAN + 300;
+        let records: Vec<Bytes> = (0..count).map(|n| format!("{n:0>7}").into_bytes()).collect();
+        let key = KeySpec { parts: Vec::new(), offset: 0, len: 7, duplicates: false };
+        write_disk_container(&p, 7, &key, &[], &[], false, None, &records).unwrap();
+        let mut f = DiskIndexedFile::new(&p, 7, key, Vec::new());
+        assert_eq!(f.open(OpenMode::Io), status::OK);
+        assert_eq!((f.dir_height, f.dir_count), (3, count));
+        for n in [0, 254, 255, DIR_LEAF_FAN * DIR_IDX_FAN - 1, DIR_LEAF_FAN * DIR_IDX_FAN, count - 1] {
+            assert_eq!(f.read_key(&records[n as usize]).0.as_ref(), Some(&records[n as usize]));
+        }
+        assert_eq!(f.write(b"9999999"), status::OK);
+        assert_eq!(f.read_key(b"9999999").0.unwrap(), b"9999999");
+        f.close();
+        let _ = std::fs::remove_file(&p);
     }
 
     /// A `STORAGE IS DISK` file opened as `STORAGE IS MEMORY` shows its records,

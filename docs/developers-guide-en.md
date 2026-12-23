@@ -1712,7 +1712,9 @@ language wants them, because word order is not the same in all six.
 >   rows with `AddItem`, so they follow the language.
 > - A window's title is set when the window opens. PowerChat's windows are all
 >   titled *PowerChat*, and each form's heading label carries its name.
-> - `LENGTH OF item` is not COBOL-85 — use `FUNCTION LENGTH(item)`.
+> - `LENGTH OF item` is not COBOL-85 — use `FUNCTION LENGTH(item)`. It gives the
+>   size the item was declared with, not the size of what it holds: 9 for a
+>   `PIC 9(7)V99`, whatever its value, and the same for one element of a table.
 > - Only the interface is translated. The instructions PowerChat sends to the
 >   models stay in English, and the models answer in the language they are
 >   asked in.

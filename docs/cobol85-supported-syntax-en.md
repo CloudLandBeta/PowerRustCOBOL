@@ -889,10 +889,10 @@ A declarative may also `PERFORM` a paragraph of the non-declarative portion.
   1.70.20; before that a numeric item answered the length of its current
   value), and for a computational item it counts the bytes the item takes (since
   2.1.244): 5 for `PIC 9(7)V99 COMP-3`, 4 for a `COMP-1` item, 8 for a `COMP-2`
-  one. `FUNCTION BYTE-LENGTH` gives the same for those items, but still measures
-  the current value of a `USAGE DISPLAY` numeric item — 10 for
-  `PIC 9(7)V99 VALUE 1234567.89` and 4 for the same item with no `VALUE`,
-  where 9 is right.
+  one. `FUNCTION BYTE-LENGTH` is read from the declaration too, and both
+  functions do the same for an element of a table (since 2.1.250; before that
+  they measured the current value of a numeric element, and `BYTE-LENGTH` that
+  of any `USAGE DISPLAY` numeric item).
 - ✅ **The date and time registers read the LOCAL clock.** `ACCEPT … FROM DATE /
   TIME / DAY / DAY-OF-WEEK` and `FUNCTION CURRENT-DATE` all report the machine's
   own time of day, not UTC — including the date, which differs either side of

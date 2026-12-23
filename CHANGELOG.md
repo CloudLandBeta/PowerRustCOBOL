@@ -1,6 +1,19 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.250 — 2026-12-23
+
+**Fixed: `FUNCTION BYTE-LENGTH` of a numeric item gave the length of its value, not of the item (BUG-005).** For a `PIC 9(7)V99` it gave 10 when the item held 1234567.89 and 4 when it held nothing; it now gives 9. `FUNCTION LENGTH` and `BYTE-LENGTH` had the same error for a numeric element of a table, such as `WS-PRICE(1)`, and that is fixed too. A browser module already gave the right answers.
+
+**Fixed: `CLOSE` of a large `STORAGE IS MEMORY WITH PERSISTENCE` file was very slow.** The file was written one record at a time, with an update of every index for each one. It is now written in one pass. In our measurement, with two alternate keys:
+
+| Records | `CLOSE` before | `CLOSE` now |
+|---|---|---|
+| 100,000 | 7.0 s | 0.14 s |
+| 400,000 | 33.4 s | 0.60 s |
+
+The file format is the same, and earlier versions read these files. They are about 10 to 20% smaller, because the index pages are fuller. The first `OPEN I-O` of a file in an old MEMORY format, which converts it, uses the same code.
+
 ## 2.1.249 — 2026-12-23
 
 **The web player is rebuilt from the current source.** The 2.1.244 fix changed a crate the player is built from, and the shipped player was still the one from 2.1.243. Nothing an application shows or does changes.

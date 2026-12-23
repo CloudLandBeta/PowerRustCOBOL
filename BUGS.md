@@ -24,38 +24,6 @@ See the LICENSE file in the project root for full license information.
 
 | ID | Detected | Crate | Error | Summary |
 |----|----------|-------|-------|---------|
-| BUG-005 | 2026-10-10 | cobolt-runtime | runtime | `FUNCTION BYTE-LENGTH` of a numeric item measures the VALUE, not the declaration (10 for `PIC 9(7)V99 VALUE 1234567.89`, 4 with no `VALUE`; standard: 9). The `LENGTH` half of BUG-002 was fixed in 1.70.20; `BYTE-LENGTH` was left behind. |
-
-### BUG-005 — `FUNCTION BYTE-LENGTH` still measures the value
-
-**Not a compiler error**, found by `/doc-audit`, as the other half of BUG-002.
-
-**Measured at 1.90.55** (`/tmp/docaudit/len/L3.cbl`):
-
-```cobol
-01 N1 PIC 9(7)V99 VALUE 1234567.89.
-01 N2 PIC 9(7)V99.
-01 X1 PIC X(10) VALUE "AB".
-    DISPLAY FUNCTION BYTE-LENGTH(N1) " " FUNCTION BYTE-LENGTH(N2)
-            " " FUNCTION BYTE-LENGTH(X1)
-```
-
-| Item | rcrun | Standard / GnuCOBOL |
-|---|---|---|
-| `PIC 9(7)V99 VALUE 1234567.89` | **10** | 9 |
-| `PIC 9(7)V99`, no `VALUE` | **4** | 9 |
-| `PIC X(10) VALUE "AB"` | 10 | 10 |
-
-**Why.** BUG-002 fixed `FUNCTION LENGTH` in 1.70.20 by asking
-`declared_length()` before evaluating the argument; the `BYTE-LENGTH` arm still
-takes the evaluated value's rendered length, so it answers by what the item
-holds — correct for alphanumerics by coincidence, wrong for every numeric. It
-must read the declaration. A computational item answers right since 2.1.244
-(5 for that `COMP-3` item): what is left is `USAGE DISPLAY`.
-
-**Doc consequence.** `docs/cobol85-supported-syntax-en.md` records that
-`BYTE-LENGTH` "still measures the value" (round 1, 1.91.0); remove that sentence
-when this is fixed.
 
 ---
 
@@ -72,6 +40,7 @@ when this is fixed.
 | BUG-008 | 2026-12-23 | 2026-12-23 (2.1.247) | cobolt-runtime | runtime | **Records skipped**, redb engine: reading by an alternate key `WITH DUPLICATES`, a `DELETE` of the current record or a `REWRITE` that changed any of its alternate keys made the next `READ NEXT` or `READ PREVIOUS` skip the rest of the records with the same value. A `REWRITE` also moved the record to the end of its set in the alternate keys it did not change. | `indexed_redb.rs` — the position is the whole index entry (`Place`), and the step goes by the order of the entries; the `seq` table keeps one sequence per alternate key once they differ. `test_indexed_position.rs` now holds the redb engine to the sorted model too, with two alternate keys. |
 | BUG-009 | 2026-12-23 | 2026-12-23 (2.1.248) | cobolt-runtime, cobolt-wasm-rt | runtime | `START … KEY IS LESS THAN` (or `<=`) on an alternate key `WITH DUPLICATES` found the first record of the value on the memory and redb engines and in a browser module, and the last one on the disk engine. | The last one is right: `StartOp::dir` (`indexed.rs`) says from which end a START enters a duplicate set, and both engines use it. `test_indexed_position.rs` checks every relation on the alternates. |
 | BUG-011 | 2026-12-23 | 2026-12-23 (2.1.248) | cobolt-runtime, cobolt-wasm-rt | runtime | `READ PREVIOUS` right after a `START`, disk and memory engines and browser modules: gave the record two places before the one the `START` found, AT END when there was none, or the last record of the file. A record written between the `START` and a `READ NEXT` could be delivered in its place. | A `START` kept the record before the one it found; it now keeps that one, marked as not read yet (`Place::read`). `test_indexed_position.rs` reads both ways after a `START`; `remote_indexed_file.rs` had the wrong answer as its expected one. The browser engine (`idx.rs`) keeps its place the same way, and `memory_files.rs` holds it to the interpreter over random programs. |
+| BUG-005 | 2026-10-10 | 2026-12-23 (2.1.250) | cobolt-runtime | runtime | `FUNCTION BYTE-LENGTH` of a `USAGE DISPLAY` numeric item measured the VALUE, not the declaration: 10 for `PIC 9(7)V99 VALUE 1234567.89`, 4 with no `VALUE`, where 9 is right. `FUNCTION LENGTH` and `BYTE-LENGTH` of a numeric table element did the same. | `interpreter.rs` — `BYTE-LENGTH` asks `declared_length()` before the value, as `LENGTH` does, and `declared_length()` measures a subscripted item too. Regression test: `tests/test_function_length.rs`, 20 items, each checked against GnuCOBOL 3.2. |
 
 ### BUG-002 — `FUNCTION LENGTH` measures the value, not the declaration ✅ FIXED 1.70.20
 

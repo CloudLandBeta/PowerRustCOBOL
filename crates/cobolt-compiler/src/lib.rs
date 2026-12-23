@@ -12665,8 +12665,6 @@ mod io_failure_tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    /// …and `copy_overwrite` repeats, because it clears the flag on both ends.
-    #[test]
     /// A declared `.cidx` reaches the delivery, nested path and all.
     ///
     /// Without this the file stayed in the project, the delivered binary

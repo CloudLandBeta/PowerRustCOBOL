@@ -16660,6 +16660,11 @@ impl Interpreter {
                         return Ok(CobolValue::from_i64(self.env.stored_width(&key) as i64));
                     }
                 }
+                // Any other item takes one byte for each character position of
+                // its declaration, whatever it holds (BUG-005).
+                if let Some(w) = self.declared_length(&args[0]) {
+                    return Ok(CobolValue::from_i64(w as i64));
+                }
                 let v = self.eval_expr(&args[0], span)?;
                 let len = match &v {
                     CobolValue::String { bytes, .. } => bytes.len(),
@@ -17622,7 +17627,7 @@ impl Interpreter {
         })
     }
 
-    fn declared_length(&self, expr: &Expr) -> Option<usize> {
+    fn declared_length(&mut self, expr: &Expr) -> Option<usize> {
         // A national or UTF-8 item's LENGTH is its character positions, not
         // its bytes (spec 077: `PIC N(30)` is 30, `PIC U(5)` is 5).
         if matches!(expr, Expr::Identifier(..) | Expr::Qualified { .. } | Expr::Subscript { .. }) {
@@ -17636,9 +17641,15 @@ impl Interpreter {
                 return Some(storage.len);
             }
         }
-        match expr {
+        // An element of a table is measured by its own declaration too, not by
+        // what that occurrence holds.
+        let named = match expr {
+            Expr::Subscript { base, .. } => base.as_ref(),
+            other => other,
+        };
+        match named {
             Expr::Identifier(..) | Expr::Qualified { .. } => {
-                let key = self.expr_to_name(expr);
+                let key = self.resolve_lvalue(expr);
                 let w = self.env.stored_width(&key);
                 // 0 means the environment does not know the name — an index
                 // item, a bridge handle, something declared elsewhere. Fall
