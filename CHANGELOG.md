@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.249 — 2026-12-23
+
+**The web player is rebuilt from the current source.** The 2.1.244 fix changed a crate the player is built from, and the shipped player was still the one from 2.1.243. Nothing an application shows or does changes.
+
+Two reference files of the web tests are up to date again:
+
+- The pin of the `PowerAnalyticsWeb` module (`power-analytics-web.sha256`). Two changes moved the module on purpose: the built-ins for Visual Insights in 2.1.122, which did not update the pin, and the in-memory indexed files of 2.1.248. The manifest is the same.
+- The sample `project.toml` of a new web project. It says `structure = 2` since 2.1.241.
+
 ## 2.1.248 — 2026-12-23
 
 **Fixed: `START` and the `READ` after it now give the same answers on every indexed engine, and in the browser.**

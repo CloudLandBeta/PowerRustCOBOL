@@ -3,7 +3,7 @@ crates = []
 
 [project]
 name = "Hello.project"
-structure = 1
+structure = 2
 version = "1.0.0"
 main = "webforms/main-form.wcfrm"
 copyright = ""
