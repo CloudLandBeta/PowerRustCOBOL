@@ -37,7 +37,7 @@ struct Model {
     /// 0 is ID, 1 is GROUP, 2 is KIND.
     key_of_reference: usize,
     /// The last place read, or — with `true` — the place a START found, which
-    /// the next read delivers.
+    /// the next read delivers in either direction.
     position: Option<(Order, bool)>,
 }
 
@@ -78,7 +78,8 @@ impl Model {
         let found = match (self.position.clone(), dir) {
             (None, ReadDir::Next) => all.next(),
             (None, ReadDir::Previous) => all.last(),
-            (Some((at, true)), _) => all.find(|(o, _)| *o >= at),
+            (Some((at, true)), ReadDir::Next) => all.find(|(o, _)| *o >= at),
+            (Some((at, true)), ReadDir::Previous) => all.filter(|(o, _)| *o <= at).last(),
             (Some((at, false)), ReadDir::Next) => all.find(|(o, _)| *o > at),
             (Some((at, false)), ReadDir::Previous) => all.filter(|(o, _)| *o < at).last(),
         };
@@ -188,25 +189,25 @@ fn run(name: &str, engine: Engine, width: usize, seed: u64, steps: usize) {
     let mut model = Model::default();
     let mut rng = Rng(seed, width);
 
-    // `current` is the ID the last READ delivered. A START is followed by a
-    // READ NEXT, and a read that found nothing by a START or a keyed READ.
+    // `current` is the ID the last READ delivered. A read that found nothing is
+    // followed by a START or a keyed READ.
     let mut current: Option<Id> = None;
-    let (mut started, mut lost) = (false, false);
+    let mut lost = false;
     let mut done: Vec<String> = Vec::new();
     for step in 0..steps {
         let text = |r: Option<Vec<u8>>| r.map(|b| String::from_utf8(b).unwrap());
         let (got, want);
         match rng.below(20) {
             0..=8 if !lost => {
-                let dir = if started || rng.below(4) > 0 { ReadDir::Next } else { ReadDir::Previous };
+                let dir = if rng.below(4) > 0 { ReadDir::Next } else { ReadDir::Previous };
                 done.push(format!("READ {dir:?}"));
                 let (r, st) = file.read_seq(dir);
                 got = (text(r), st);
                 want = model.read_seq(dir);
-                (started, lost) = (false, st != status::OK);
+                lost = st != status::OK;
                 current = want.0.as_ref().map(|r| r[..width].to_string());
             }
-            9..=12 if !started => {
+            9..=12 => {
                 let (id, alts) = (rng.id(), [rng.alternate(), rng.alternate()]);
                 let rec = format!("{id}{}", alts.concat());
                 done.push(format!("WRITE {rec}"));
@@ -233,7 +234,7 @@ fn run(name: &str, engine: Engine, width: usize, seed: u64, steps: usize) {
                 got = (None, file.delete(None));
                 want = (None, model.delete(&id));
             }
-            16 if !started => {
+            16 => {
                 let id = rng.id();
                 done.push(format!("DELETE by key {id}"));
                 got = (None, file.delete(Some(id.as_bytes())));
@@ -249,21 +250,19 @@ fn run(name: &str, engine: Engine, width: usize, seed: u64, steps: usize) {
                 let (r, st) = file.read_key(k.as_bytes());
                 got = (text(r), st);
                 want = model.read_key(&k);
-                (started, lost) = (false, st != status::OK);
+                lost = st != status::OK;
                 current = want.0.as_ref().map(|r| r[..width].to_string());
             }
             _ => {
                 let (kor, k) = rng.key();
                 model.key_of_reference = kor;
-                // LESS on duplicates is not here: the engines do not agree yet
-                // on which record of the set it finds (BUG-009).
                 let ops = [StartOp::Eq, StartOp::Gt, StartOp::Ge, StartOp::Lt, StartOp::Le];
-                let op = ops[rng.below(if kor == 0 { 5 } else { 3 }) as usize];
+                let op = ops[rng.below(5) as usize];
                 done.push(format!("START {op:?} {kor} {k}"));
                 file.set_key_of_reference(kor);
                 got = (None, file.start(op, k.as_bytes()));
                 want = (None, model.start(op, &k));
-                (started, lost) = (got.1 == status::OK, got.1 != status::OK);
+                lost = got.1 != status::OK;
                 current = None;
             }
         }

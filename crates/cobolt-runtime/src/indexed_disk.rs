@@ -228,6 +228,9 @@ struct Place {
     /// sequence, and comparing without it would step past every record sharing
     /// the value instead of past this one entry.
     key: Bytes,
+    /// `false` when a START found the entry: the next sequential READ, in
+    /// either direction, delivers it and does not step past it.
+    read: bool,
 }
 
 /// Where a scan goes next: the leaf, the slot, and the entry in it when the
@@ -1689,8 +1692,9 @@ impl DiskIndexedFile {
         }
     }
 
-    /// The entry after (or before) the one a scan is on, whatever has been
-    /// written, moved or deleted since it was read. When it is in the page this
+    /// The entry after (or before) the one a scan is on, or that one itself when
+    /// no READ has delivered it, whatever has been written, moved or deleted
+    /// since it was found. When it is in the page this
     /// had to load, the entry itself comes with it, which saves the caller
     /// loading that page again.
     fn step_from(&mut self, place: &Place, dir: ReadDir) -> R<Option<Step>> {
@@ -1699,6 +1703,7 @@ impl DiskIndexedFile {
         if let Node::Leaf { mut entries, .. } = self.load_node(leaf)? {
             there = entries.get(idx).is_some_and(|(k, _)| *k == place.key);
             let near = match dir {
+                _ if !place.read => Some(idx),
                 ReadDir::Next => Some(idx + 1),
                 ReadDir::Previous => idx.checked_sub(1),
             };
@@ -1716,11 +1721,15 @@ impl DiskIndexedFile {
             // when the entry itself has gone.
             let root = self.root_of(place.kor);
             match (self.find_ge(root, &place.key)?, dir) {
-                (Some((leaf, idx)), ReadDir::Next) => {
+                (Some((leaf, idx)), _) => {
                     let there = self.entry_at(leaf, idx)?.is_some_and(|(k, _)| k == place.key);
-                    if there { self.step_forward(leaf, idx)? } else { Some((leaf, idx)) }
+                    match dir {
+                        _ if there && !place.read => Some((leaf, idx)),
+                        ReadDir::Next if there => self.step_forward(leaf, idx)?,
+                        ReadDir::Next => Some((leaf, idx)),
+                        ReadDir::Previous => self.step_back(leaf, idx)?,
+                    }
                 }
-                (Some((leaf, idx)), ReadDir::Previous) => self.step_back(leaf, idx)?,
                 (None, ReadDir::Next) => None,
                 // Every entry left is before the key.
                 (None, ReadDir::Previous) => {
@@ -2496,7 +2505,7 @@ impl DiskIndexedFile {
         };
         match found {
             Some((leaf, idx, key, recid)) => {
-                self.cursor = Some(Place { kor: self.kor, leaf, idx, key });
+                self.cursor = Some(Place { kor: self.kor, leaf, idx, key, read: true });
                 self.current = Some(recid);
                 match self.dir_get(recid) {
                     Ok(loc) if loc.is_live() => match self.load_record_bytes(loc) {
@@ -2588,7 +2597,7 @@ impl DiskIndexedFile {
                     // The scan keeps the tree it is in: a keyed READ that
                     // finds nothing changes the key and not the position.
                     let kor = self.cursor.as_ref().map_or(self.kor, |c| c.kor);
-                    self.cursor = Some(Place { kor, leaf, idx, key });
+                    self.cursor = Some(Place { kor, leaf, idx, key, read: true });
                     self.current = Some(recid);
                     return match self.load_record_bytes(loc) {
                         Ok(b) => (Some(b), status::OK),
@@ -2685,18 +2694,12 @@ impl DiskIndexedFile {
         };
         match matched {
             Some((leaf, idx)) => {
-                // Position so the next READ NEXT yields this entry: store the
-                // predecessor as the cursor (or None at the start).
-                self.cursor = None;
-                if let Some((leaf, idx)) = self.step_back(leaf, idx).unwrap_or(None) {
-                    match self.entry_at(leaf, idx) {
-                        Ok(entry) => {
-                            let kor = self.kor;
-                            self.cursor = entry.map(|(key, _)| Place { kor, leaf, idx, key });
-                        }
-                        Err(_) => return status::IO_ERROR,
-                    }
-                }
+                let key = match self.entry_at(leaf, idx) {
+                    Ok(Some((key, _))) => key,
+                    Ok(None) => return status::NOT_FOUND,
+                    Err(_) => return status::IO_ERROR,
+                };
+                self.cursor = Some(Place { kor: self.kor, leaf, idx, key, read: false });
                 self.current = None;
                 status::OK
             }

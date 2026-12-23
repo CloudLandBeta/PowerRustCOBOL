@@ -1,6 +1,17 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.248 — 2026-12-23
+
+**Fixed: `START` and the `READ` after it now give the same answers on every indexed engine, and in the browser.**
+
+- **`READ PREVIOUS` right after a `START` (BUG-011).** It now gives the record the `START` found, as `READ NEXT` does. The default engine and `STORAGE IS MEMORY` gave the record two places before it, or `AT END`, or the last record of the file.
+- **`START … KEY IS LESS THAN` or `<=` on an alternate key `WITH DUPLICATES` (BUG-009).** It now finds the last record of the group. `STORAGE IS MEMORY` and the redb engine found the first one, so a `READ PREVIOUS` left out the rest of the group.
+- A record written between the `START` and the `READ NEXT` no longer takes the place of the one the `START` found.
+- **In-memory indexed files of a browser module** had both errors, and two more that 2.1.245 fixed on the desktop. After reading by an alternate key, a `DELETE` in dynamic or random access answered status 23 and deleted nothing. After a `DELETE` of the current record, or a `REWRITE` with another value of the key being read, the next read jumped to another part of the file. All four are fixed; build the application again to get them.
+
+A program that worked around the first error, for example with an extra `READ NEXT` before the `READ PREVIOUS`, should drop the workaround.
+
 ## 2.1.247 — 2026-12-23
 
 **Fixed: with the redb engine, reading by an alternate key `WITH DUPLICATES` could skip records (BUG-008).** After a `DELETE` of the current record, or a `REWRITE` that changed one of its alternate keys, the next `READ NEXT` or `READ PREVIOUS` skipped the rest of the records with the same value. The read now goes on with the next one of the group.

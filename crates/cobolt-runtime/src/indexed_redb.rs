@@ -807,7 +807,7 @@ impl RedbIndexedFile {
             let idx = self.kor - 1;
             let (lo, hi, _) = crate::indexed::generic_key_bounds(key, self.alternates[idx].len);
             let comp = self.alt_bound_composite(idx, op, &lo, &hi)?;
-            self.enter_set(self.kor, &comp, ReadDir::Next)?
+            self.enter_set(self.kor, &comp, op.dir())?
         };
         place.read = false;
         Some(place)

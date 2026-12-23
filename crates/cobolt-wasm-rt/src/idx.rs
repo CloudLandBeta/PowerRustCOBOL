@@ -47,15 +47,18 @@
 //! ```text
 //!  +0 flags   bit 0 exists, 1 closed WITH LOCK, 2 at end (46 next),
 //!             3 record established, 4 cursor set, 5 current set,
-//!             6 last written key set
+//!             6 last written key set, 7 the cursor's record not read yet
 //!  +4 use     the OPEN mode + 1 the program asked for (USE procedures)
 //!  +8 eng     the mode + 1 the file is open in
 //! +12 kor     key of reference (0 primary)
 //! +16 count   records
 //! +20 cap     slots of every index vector
 //! +24 seq     next join sequence
-//! +28 vecs    one address per key: the primary order, then each alternate's
+//! +28 ckor    the key of reference the cursor is in
+//! +32 cseq    the cursor's join sequence, for an alternate key
+//! +36 vecs    one address per key: the primary order, then each alternate's
 //!  …  cursor key, current key, last written key (primary-key bytes each)
+//!  …  the cursor's value of the key `ckor` (as long as the longest key)
 //! ```
 //!
 //! A record block holds one join sequence per alternate key, then the record.
@@ -66,7 +69,7 @@ use crate::state::{err, st};
 use core::cmp::Ordering;
 
 /// Bytes of the control block before the index vector addresses.
-pub const FCB_HDR: u32 = 28;
+pub const FCB_HDR: u32 = 36;
 /// The status a verb ends with when the heap is full (Q-new-1).
 pub const MEMORY_FULL: u32 = 89;
 
@@ -77,6 +80,9 @@ const F_READ: u32 = 8;
 const F_CURSOR: u32 = 16;
 const F_CURRENT: u32 = 32;
 const F_LAST_WRITE: u32 = 64;
+/// A `START` found the cursor's record: the next sequential read, in either
+/// direction, delivers it and does not step past it.
+const F_UNREAD: u32 = 128;
 
 pub const MODE_INPUT: u32 = 0;
 pub const MODE_OUTPUT: u32 = 1;
@@ -91,9 +97,10 @@ pub const START_LT: u32 = 3;
 pub const START_LE: u32 = 4;
 
 /// Bytes of the control block of a file with `n_keys` keys and a primary key
-/// of `pk_len` bytes (the generator reserves it in the region).
-pub const fn fcb_size(n_keys: u32, pk_len: u32) -> u32 {
-    FCB_HDR + 4 * n_keys + 3 * pk_len
+/// of `pk_len` bytes, the longest key being `max_len` (the generator reserves
+/// it in the region).
+pub const fn fcb_size(n_keys: u32, pk_len: u32, max_len: u32) -> u32 {
+    FCB_HDR + 4 * n_keys + 3 * pk_len + max_len
 }
 
 // ── the heap ────────────────────────────────────────────────────────────────
@@ -304,7 +311,8 @@ impl File {
     fn at(&self, k: u32, i: u32) -> u32 {
         mem::rd_u32(self.vec(k) + 4 * i)
     }
-    /// Where key slot `n` (0 cursor, 1 current, 2 last written) is kept.
+    /// Where key slot `n` (0 cursor, 1 current, 2 last written, 3 the cursor's
+    /// value of its key of reference) is kept.
     fn slot(&self, n: u32) -> u32 {
         self.fcb + FCB_HDR + 4 * self.d.n_keys + n * self.pk.len
     }
@@ -454,11 +462,21 @@ fn resolve(f: &File, s: u32, n: u32) -> Option<u32> {
 }
 
 /// Remember record block `p` as the cursor (`n` = 0) or the current record (1).
+/// The cursor is the record's whole entry in the key of reference, so that a
+/// scan goes on from there when a `DELETE` or a `REWRITE` takes the entry away
+/// (`Place` of `indexed.rs`).
 fn remember(f: &File, n: u32, p: Option<u32>) {
     let flag = if n == 0 { F_CURSOR } else { F_CURRENT };
     match p {
         Some(p) => {
             copy_key(f.rec(p), &f.pk, f.slot(n));
+            if n == 0 {
+                let kor = f.kor();
+                f.set_word(28, kor);
+                f.set_word(32, if kor == 0 { 0 } else { f.seq(p, kor - 1) });
+                copy_key(f.rec(p), &key(&f.d, kor), f.slot(3));
+                f.set(F_UNREAD, false);
+            }
             f.set(flag, true);
         }
         None => f.set(flag, false),
@@ -665,42 +683,43 @@ fn write_(f: &File, wlen: u32) -> u32 {
     0
 }
 
-/// The record of the next or previous entry in key-of-reference order
-/// (`IndexedFile::read_seq`).
-fn read_seq(f: &File, prev: bool) -> Option<u32> {
+/// The record of the next or previous entry in key-of-reference order, or the
+/// status (`IndexedFile::read_seq`).
+fn read_seq(f: &File, prev: bool) -> Result<u32, u32> {
     let (kor, count) = (f.kor(), f.count());
-    if count == 0 {
-        return None;
-    }
     if !f.has(F_CURSOR) {
-        return Some(f.at(kor, if prev { count - 1 } else { 0 }));
+        return if count == 0 { Err(10) } else { Ok(f.at(kor, if prev { count - 1 } else { 0 })) };
     }
-    let cur = f.slot(0);
-    let pk = f.pk;
-    match find_primary(f, cur) {
-        Some(p) => {
-            let i = position_of(f, kor, p);
-            if prev {
-                (i > 0).then(|| f.at(kor, i - 1))
-            } else {
-                (i + 1 < count).then(|| f.at(kor, i + 1))
-            }
-        }
-        // The cursor's record is gone: the first (last) entry whose primary
-        // key is past it, in the order of the key of reference.
-        None => {
-            if prev {
-                (0..count)
-                    .rev()
-                    .map(|i| f.at(kor, i))
-                    .find(|&q| key_vs_bytes(f.rec(q), &pk, cur, pk.len) == Ordering::Less)
-            } else {
-                (0..count)
-                    .map(|i| f.at(kor, i))
-                    .find(|&q| key_vs_bytes(f.rec(q), &pk, cur, pk.len) == Ordering::Greater)
-            }
+    // A keyed READ that found nothing changed the key and not the position.
+    // In the primary order the key alone says where that is; in an alternate's
+    // the record does, and 46 says it has gone (`IndexedFile::place_of`).
+    if f.word(28) != kor {
+        if kor == 0 {
+            f.set_word(28, 0);
+            f.set_word(32, 0);
+            mem::copy(f.slot(0), f.slot(3), f.pk.len);
+        } else {
+            let unread = f.has(F_UNREAD);
+            let p = find_primary(f, f.slot(0)).ok_or(46u32)?;
+            remember(f, 0, Some(p));
+            f.set(F_UNREAD, unread);
         }
     }
+    let (k, value, seq) = (key(&f.d, kor), f.slot(3), f.word(32));
+    let cmp = |q: u32| {
+        let o = key_vs_bytes(f.rec(q), &k, value, k.len);
+        if kor == 0 { o } else { o.then(f.seq(q, kor - 1).cmp(&seq)) }
+    };
+    // The first entry not before the cursor: its own while that is there.
+    let i = lower(f, kor, &cmp);
+    let there = i < count && cmp(f.at(kor, i)) == Ordering::Equal;
+    let next = match (there, prev) {
+        (true, _) if f.has(F_UNREAD) => Some(i),
+        (true, false) => Some(i + 1),
+        (false, false) => Some(i),
+        (_, true) => i.checked_sub(1),
+    };
+    next.filter(|i| *i < count).map(|i| f.at(kor, i)).ok_or(10)
 }
 
 /// `READ file`. `how`: bit 0 random (by key), bit 1 `PREVIOUS`. A random read
@@ -721,7 +740,7 @@ pub fn read(base: u32, d: u32, how: u32, kor: u32, ks: u32) -> u32 {
             None => Err(23),
         }
     } else {
-        read_seq(&f, how & 2 != 0).ok_or(10)
+        read_seq(&f, how & 2 != 0)
     };
     let code = match found {
         Ok(p) => {
@@ -854,10 +873,10 @@ fn delete_(f: &File, random: bool) -> u32 {
         return 49;
     }
     let p = if random {
-        // The RECORD KEY's value, looked up under the key of reference.
+        // The RECORD KEY's value, whatever the key of reference.
         let s = scratch();
         copy_key(f.area(), &f.pk, s);
-        resolve(f, s, f.pk.len)
+        find_primary(f, s)
     } else if f.has(F_CURRENT) {
         find_primary(f, f.slot(1))
     } else {
@@ -877,7 +896,8 @@ fn delete_(f: &File, random: bool) -> u32 {
     0
 }
 
-/// `START file KEY rel item`: position before the first record satisfying it.
+/// `START file KEY rel item`: position on the first record satisfying it, or on
+/// the last one for `LESS THAN` and `NOT GREATER THAN`.
 pub fn start(base: u32, d: u32, rel: u32, kor: u32, ks: u32) -> u32 {
     let f = File::new(base, d);
     let code = if f.eng() == 0 {
@@ -937,13 +957,9 @@ fn start_(f: &File, rel: u32, n: u32) -> u32 {
             (i > 0).then(|| i - 1)
         }
     };
-    let Some(mut i) = pick else { return 23 };
-    // A value shared by several records names the first to join it.
-    while i > 0 && key_vs_key(f.rec(f.at(kor, i - 1)), f.rec(f.at(kor, i)), &k) == Ordering::Equal {
-        i -= 1;
-    }
-    // Position so that the next READ NEXT delivers entry `i`.
-    remember(f, 0, (i > 0).then(|| f.at(kor, i - 1)));
+    let Some(i) = pick else { return 23 };
+    remember(f, 0, Some(f.at(kor, i)));
+    f.set(F_UNREAD, true);
     remember(f, 1, None);
     0
 }

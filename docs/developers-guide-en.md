@@ -13304,6 +13304,12 @@ records without knowing the rest of the key:
   branch with `KEY IS GREATER THAN ORDER-BRANCH`.
 - `NOT LESS THAN` behaves as `GREATER THAN OR EQUAL`, positioning on the first
   record whose prefix reaches the value.
+- `LESS THAN` and `LESS THAN OR EQUAL` position on the **last** record that
+  meets the condition. On an alternate key `WITH DUPLICATES` that is the last
+  record of its group.
+- The next `READ` delivers the record the `START` found, whether it is
+  `READ … NEXT` or `READ … PREVIOUS`. To read backwards from a value, use
+  `START … KEY IS LESS THAN OR EQUAL TO` and then `READ … PREVIOUS`.
 - The item must start at the same character position as the key. Naming an item
   in the middle of the key is not a generic key.
 - The same applies to an `ALTERNATE RECORD KEY`.

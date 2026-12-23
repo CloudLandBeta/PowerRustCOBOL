@@ -209,7 +209,7 @@ fn an_indexed_file_controls_verbs_reach_the_remote_file_with_a_token_and_are_ref
             "KEYED 00007 part                 0007",
             "AFTER renamed                  0700",
             "GONE 8 23",
-            "PREVIOUS 00001",
+            "PREVIOUS 00003",
             "DONE",
         ]
         .into_iter()

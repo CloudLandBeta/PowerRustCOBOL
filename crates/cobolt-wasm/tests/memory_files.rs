@@ -237,6 +237,48 @@ fn in_memory_indexed_files_match_the_interpreter() {
     eprintln!("in-memory INDEXED: {} cases, {} cases equal on both engines and both memory variants ({lines} lines compared)", cases.len(), cases.len());
 }
 
+/// A program of 120 verbs on a file of few ids and names, so that they meet the
+/// same records: reads in both directions, `START` with every relation on both
+/// keys, and `WRITE`, `REWRITE` and `DELETE` between them.
+fn random_program(seed: u32) -> String {
+    let mut state = seed.wrapping_mul(2_654_435_761) | 1;
+    let mut below = |n: u32| {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        state % n
+    };
+    let names = ["ANA", "BRUNO", "CARLA", "DAVI"];
+    let relations = ["EQUAL TO", "GREATER THAN", "NOT LESS THAN", "LESS THAN", "NOT GREATER THAN"];
+    let mut s = String::from("    OPEN OUTPUT CUST\n    CLOSE CUST\n    OPEN I-O CUST\n");
+    for step in 0..120 {
+        let (id, name) = (below(20) + 1, names[below(4) as usize]);
+        let verb = match if step < 12 { 0 } else { below(16) } {
+            0 | 1 => format!("MOVE {id} TO C-ID MOVE \"{name}\" TO C-NAME WRITE C-REC INVALID KEY CONTINUE END-WRITE"),
+            2 | 3 => format!("MOVE \"{name}\" TO C-NAME REWRITE C-REC INVALID KEY CONTINUE END-REWRITE"),
+            4 => "DELETE CUST INVALID KEY CONTINUE END-DELETE".into(),
+            5 => format!("MOVE {id} TO C-ID DELETE CUST INVALID KEY CONTINUE END-DELETE"),
+            6 => format!("MOVE {id} TO C-ID READ CUST INVALID KEY CONTINUE END-READ"),
+            7 => format!("MOVE \"{name}\" TO C-NAME READ CUST KEY IS C-NAME INVALID KEY CONTINUE END-READ"),
+            8 => format!("MOVE {id} TO C-ID START CUST KEY IS {} C-ID INVALID KEY CONTINUE END-START", relations[below(5) as usize]),
+            9 | 10 => format!("MOVE \"{name}\" TO C-NAME START CUST KEY IS {} C-NAME INVALID KEY CONTINUE END-START", relations[below(5) as usize]),
+            11..=13 => "READ CUST NEXT RECORD AT END CONTINUE END-READ".into(),
+            _ => "READ CUST PREVIOUS RECORD AT END CONTINUE END-READ".into(),
+        };
+        s.push_str(&format!("    {}\n    DISPLAY \"{step} \" C-ID \" \" C-NAME \" \" FS\n", verb.replace(" TO C-NAME ", " TO C-NAME\n    ")));
+    }
+    s.push_str("    CLOSE CUST\n");
+    customers("DYNAMIC", false, &s)
+}
+
+#[test]
+fn any_order_of_verbs_matches_the_interpreter() {
+    for seed in 1..=40 {
+        let out = same(&format!("random-{seed}"), &random_program(seed));
+        assert_eq!(out.len(), 120, "seed {seed}");
+    }
+}
+
 /// SORT with INPUT and OUTPUT PROCEDUREs: ascending and descending keys,
 /// numeric and alphanumeric, and equal keys kept in the order released.
 #[test]

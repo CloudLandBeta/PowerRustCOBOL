@@ -238,9 +238,10 @@ impl Lower<'_, '_> {
             None => 0,
         };
         let pk_len = keys[0].len();
+        let max_len = keys.iter().map(|k| k.len()).max().unwrap_or(pk_len);
         let fcb_off = self
             .layout
-            .alloc_hidden(idx::fcb_size(keys.len() as u32, pk_len));
+            .alloc_hidden(idx::fcb_size(keys.len() as u32, pk_len, max_len));
         let mut table: Vec<u32> = Vec::new();
         for k in &keys {
             let parts: Vec<u32> = k.parts.iter().flat_map(|&(o, l)| [o, l]).collect();

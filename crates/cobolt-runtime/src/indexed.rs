@@ -23,7 +23,7 @@
 //! that also enforces "REWRITE/DELETE need a prior READ" in sequential access.
 
 use std::collections::{BTreeMap, HashMap};
-use std::ops::Bound::{Excluded, Unbounded};
+use std::ops::Bound::{self, Excluded, Included, Unbounded};
 use std::path::{Path, PathBuf};
 
 pub type Bytes = Vec<u8>;
@@ -216,6 +216,17 @@ pub enum StartOp {
     Ge,
     Lt,
     Le,
+}
+
+impl StartOp {
+    /// Which record of a duplicate set a START finds: looking for a greater key
+    /// it comes to the first one, looking for a lesser key to the last one.
+    pub(crate) fn dir(self) -> ReadDir {
+        match self {
+            StartOp::Lt | StartOp::Le => ReadDir::Previous,
+            StartOp::Eq | StartOp::Gt | StartOp::Ge => ReadDir::Next,
+        }
+    }
 }
 
 // ── Self-describing schema metadata ─────────────────────────────────────────
@@ -437,6 +448,16 @@ struct Place {
     value: Bytes,
     seq: u64,
     pkey: Bytes,
+    /// `false` when a START found the record: the next sequential READ, in
+    /// either direction, delivers it and does not step past it.
+    read: bool,
+}
+
+impl Place {
+    /// Where the range a sequential READ looks in begins.
+    fn edge<T>(&self, at: T) -> Bound<T> {
+        if self.read { Excluded(at) } else { Included(at) }
+    }
 }
 
 /// One indexed file.
@@ -802,7 +823,7 @@ impl IndexedFile {
         // READ that finds nothing changes the key and not the position.
         let from = match &self.cursor {
             Some(c) if c.kor != self.kor => match self.place_of(&c.pkey) {
-                Some(p) => Some(p),
+                Some(p) => Some(Place { read: c.read, ..p }),
                 None => return (None, status::NO_NEXT),
             },
             c => c.clone(),
@@ -831,9 +852,7 @@ impl IndexedFile {
         let key = key.to_vec();
         match self.find_start(op, &key) {
             Some(place) => {
-                // Position so the *next* READ NEXT yields this record: on its
-                // predecessor, or before the first record when it has none.
-                self.cursor = self.step(Some(&place), ReadDir::Previous);
+                self.cursor = Some(Place { read: false, ..place });
                 self.current = None;
                 status::OK
             }
@@ -979,27 +998,32 @@ impl IndexedFile {
     fn locate(&self, key: &[u8]) -> Option<Place> {
         if self.kor == 0 {
             let pkey = pad(key, self.primary.len);
-            self.records.contains_key(&pkey).then(|| Place { kor: 0, value: Bytes::new(), seq: 0, pkey })
+            self.records.contains_key(&pkey).then(|| Place { kor: 0, value: Bytes::new(), seq: 0, pkey, read: true })
         } else {
             let value = pad(key, self.alternates[self.kor - 1].len);
-            self.first_of_value(value)
+            self.enter_value(value, ReadDir::Next)
         }
     }
 
-    /// The first record of an alternate value's duplicate set.
-    fn first_of_value(&self, value: Bytes) -> Option<Place> {
-        let (seq, pkey) = self.alt_index[self.kor - 1].get(&value)?.first_key_value()?;
-        Some(Place { kor: self.kor, seq: *seq, pkey: pkey.clone(), value })
+    /// The first record of an alternate value's duplicate set, coming into it in
+    /// `dir`.
+    fn enter_value(&self, value: Bytes, dir: ReadDir) -> Option<Place> {
+        let set = self.alt_index[self.kor - 1].get(&value)?;
+        let (seq, pkey) = match dir {
+            ReadDir::Next => set.first_key_value(),
+            ReadDir::Previous => set.last_key_value(),
+        }?;
+        Some(Place { kor: self.kor, seq: *seq, pkey: pkey.clone(), value, read: true })
     }
 
     /// Where a record is in the current key-of-reference ordering.
     fn place_of(&self, pkey: &Bytes) -> Option<Place> {
         if self.kor == 0 {
-            return Some(Place { kor: 0, value: Bytes::new(), seq: 0, pkey: pkey.clone() });
+            return Some(Place { kor: 0, value: Bytes::new(), seq: 0, pkey: pkey.clone(), read: true });
         }
         let value = self.alternates[self.kor - 1].extract(self.records.get(pkey)?);
         let (seq, _) = self.alt_index[self.kor - 1].get(&value)?.iter().find(|(_, p)| *p == pkey)?;
-        Some(Place { kor: self.kor, seq: *seq, pkey: pkey.clone(), value })
+        Some(Place { kor: self.kor, seq: *seq, pkey: pkey.clone(), value, read: true })
     }
 
     /// The record after (or before) a place in the current key-of-reference
@@ -1009,10 +1033,10 @@ impl IndexedFile {
             let entry = match (from, dir) {
                 (None, ReadDir::Next) => self.records.first_key_value(),
                 (None, ReadDir::Previous) => self.records.last_key_value(),
-                (Some(p), ReadDir::Next) => self.records.range::<Bytes, _>((Excluded(&p.pkey), Unbounded)).next(),
-                (Some(p), ReadDir::Previous) => self.records.range::<Bytes, _>((Unbounded, Excluded(&p.pkey))).next_back(),
+                (Some(p), ReadDir::Next) => self.records.range::<Bytes, _>((p.edge(&p.pkey), Unbounded)).next(),
+                (Some(p), ReadDir::Previous) => self.records.range::<Bytes, _>((Unbounded, p.edge(&p.pkey))).next_back(),
             };
-            return entry.map(|(k, _)| Place { kor: 0, value: Bytes::new(), seq: 0, pkey: k.clone() });
+            return entry.map(|(k, _)| Place { kor: 0, value: Bytes::new(), seq: 0, pkey: k.clone(), read: true });
         }
         let map = &self.alt_index[self.kor - 1];
         let place = |value: &Bytes, (seq, pkey): (&u64, &Bytes)| Place {
@@ -1020,12 +1044,13 @@ impl IndexedFile {
             value: value.clone(),
             seq: *seq,
             pkey: pkey.clone(),
+            read: true,
         };
         // The next one that shares the alternate value…
         if let Some(p) = from {
             let same = map.get(&p.value).and_then(|set| match dir {
-                ReadDir::Next => set.range((Excluded(p.seq), Unbounded)).next(),
-                ReadDir::Previous => set.range(..p.seq).next_back(),
+                ReadDir::Next => set.range((p.edge(p.seq), Unbounded)).next(),
+                ReadDir::Previous => set.range((Unbounded, p.edge(p.seq))).next_back(),
             });
             if let Some(entry) = same {
                 return Some(place(&p.value, entry));
@@ -1062,10 +1087,10 @@ impl IndexedFile {
         let (lo, hi, n) = generic_key_bounds(key, ks_len);
         if self.kor == 0 {
             let pkey = select_by_prefix(&self.records, op, &lo, &hi, n)?;
-            Some(Place { kor: 0, value: Bytes::new(), seq: 0, pkey: pkey.clone() })
+            Some(Place { kor: 0, value: Bytes::new(), seq: 0, pkey: pkey.clone(), read: true })
         } else {
             let value = select_by_prefix(&self.alt_index[self.kor - 1], op, &lo, &hi, n)?;
-            self.first_of_value(value.clone())
+            self.enter_value(value.clone(), op.dir())
         }
     }
 
