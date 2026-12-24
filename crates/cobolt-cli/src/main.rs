@@ -92,6 +92,9 @@ fn main() {
     // share it, and so do the child forms a running form opens.
     cobolt_server::client::install_default_from_env();
 
+    // Spec 117 T71: a data source's file on S3 is signed for with the connection's AWS profile here, where the SDK is.
+    cobolt_project_tools::insight_source::sign_in_to_aws();
+
     // WASM-010 T19: the web build of a Web or Mobile project (the `build` tool
     // of `rcrun mcp`) is the WebAssembly generator and the bundler.
     cobolt_project_tools::web::link(std::sync::Arc::new(cobolt_project_tools::web::generator::GeneratorBackend));

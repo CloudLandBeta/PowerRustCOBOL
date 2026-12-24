@@ -50,14 +50,14 @@ pub struct DataSource {
     pub name: String,
     pub kind: SourceKind,
     /// `sql`: the name of one of the project's SQL Connections (`[[sql-connections]]`). `rest`: the name of one of its REST
-    /// connections, whose key stays in the environment.
+    /// connections, whose key stays in the environment. A file on S3: the name of one of its AWS connections.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connection: Option<String>,
     /// `indexed`: the `.cidx` file, as a project path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cidx: Option<String>,
-    /// `csv`, `json`, `excel`: the file, as a path the backend reads (relative to the backend's data folder). `rest`: what
-    /// follows the connection's address, such as `/orders?status=open`.
+    /// `csv`, `json`, `excel`: the file, as a path the backend reads (relative to the backend's data folder), or
+    /// `s3://bucket/folder/file`. `rest`: what follows the connection's address, such as `/orders?status=open`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     /// `csv`: the field separator, one character; `,` when unset.
@@ -74,14 +74,14 @@ pub struct DataSource {
     /// The language its queries are written in; unset is the kind's own ([`SourceKind::lang`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lang: Option<super::Lang>,
-    /// How long the backend keeps a result, in seconds; unset or 0 keeps none. `rest`: how long the service's answer is used
-    /// before it is asked again, 300 when unset.
+    /// How long the backend keeps a result, in seconds; unset or 0 keeps none. `rest` and a file on S3: how long what came is
+    /// used before it is asked for again, 300 when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache_seconds: Option<u32>,
     pub table: LogicalTable,
 }
 
-/// The kinds a data source may be (§6.2). Parquet and S3 come with the rest of M9.
+/// The kinds a data source may be (§6.2). Parquet comes with the rest of M9.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SourceKind {
@@ -248,6 +248,11 @@ impl DataSource {
         toml::to_string(self).expect("a data source serialises to TOML")
     }
 
+    /// Whether its rows are in a file of an S3 bucket, which the backend brings before it reads it.
+    pub fn on_s3(&self) -> bool {
+        matches!(self.kind, SourceKind::Csv | SourceKind::Json | SourceKind::Excel) && self.path.as_deref().is_some_and(|p| p.trim_start().starts_with("s3://"))
+    }
+
     /// The language its queries use.
     pub fn lang(&self) -> super::Lang {
         self.lang.unwrap_or(self.kind.lang())
@@ -298,7 +303,11 @@ impl DataSource {
                 }
             }
         }
-        only("connection", self.connection.is_some() && !matches!(self.kind, SourceKind::Sql | SourceKind::Rest), "SQL and REST")?;
+        if self.on_s3() {
+            need("connection", &self.connection, "the name of one of the project's AWS connections, for a file on S3")?;
+            crate::files::s3_address(self.path.as_deref().unwrap_or_default()).map_err(|e| ModelError::at("path", e))?;
+        }
+        only("connection", self.connection.is_some() && !self.on_s3() && !matches!(self.kind, SourceKind::Sql | SourceKind::Rest), "SQL, REST and s3://")?;
         only("cidx", self.cidx.is_some() && self.kind != SourceKind::Indexed, "indexed")?;
         only("path", self.path.is_some() && !matches!(self.kind, SourceKind::Csv | SourceKind::Json | SourceKind::Excel | SourceKind::Rest), "CSV, JSON, Excel and REST")?;
         only("delimiter", self.delimiter.is_some() && self.kind != SourceKind::Csv, "CSV")?;

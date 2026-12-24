@@ -262,19 +262,19 @@ pub fn tools() -> Vec<Tool> {
         tool(
             "datasource_add",
             "Add a data source, as the IDE's Add Data Source wizard does: a SQL connection's table or view, a .cidx \
-             indexed file, a CSV file, a JSON file, an Excel workbook, a web service that answers with JSON, or a COBOL program of the Backend that hands over rows. Its columns are read from the source, named for queries (lower case), and \
+             indexed file, a CSV file, a JSON file, an Excel workbook, a file of these on Amazon S3, a web service that answers with JSON, or a COBOL program of the Backend that hands over rows. Its columns are read from the source, named for queries (lower case), and \
              given a sensitivity from what their names and first rows say, and \
              written to insights/datasources/<NAME>.cdsrc with no credential (a SQL source names one of the project's SQL \
-             connections, a REST source one of its REST connections); the insight programs are regenerated. Changes the project.",
+             connections, a REST source one of its REST connections, a file on S3 one of its AWS connections); the insight programs are regenerated. Changes the project.",
             json!({
                 "kind": { "type": "string", "enum": ["sql", "indexed", "csv", "json", "excel", "rest", "program"], "description": "Where the rows come from." },
                 "name": s("Optional: the source's name, 2 to 29 capitals, digits or hyphens (LEDGER); made from the table or file when absent."),
                 "table": s("Optional: the logical table's name queries use (ledger); made from the table or file when absent."),
-                "connection": s("sql: the project's SQL connection, by name. rest: its REST connection, by name (Settings ▸ Integrations), whose key the IDE or the environment keeps."),
+                "connection": s("sql: the project's SQL connection, by name. rest: its REST connection, by name (Settings ▸ Integrations), whose key the IDE or the environment keeps. csv, json, excel on S3: its AWS connection, by name, whose profile signs."),
                 "from_table": s("sql: the database table or view (schema.table where the database has schemas). json, rest: the path of the list of rows, such as $ or $.data.items. excel: the sheet, or cells of one, such as Sales!A4:F. A JSON file, an answer or a workbook with one table needs none."),
                 "cidx": s("indexed: the .cidx, as a project path."),
-                "path": s("csv, json (.json, .jsonl, .ndjson), excel (.xlsx, .xlsm, .xlsb, .xls, .ods): the file, as a project path. rest: optional, what follows the connection's address, such as /orders?status=open; it is asked with GET, once, to read its columns."),
-                "cache_seconds": { "type": "integer", "minimum": 0, "description": "rest: optional, how long the Backend uses an answer before it asks the service again; 300 when absent, 0 to ask every time." },
+                "path": s("csv, json (.json, .jsonl, .ndjson), excel (.xlsx, .xlsm, .xlsb, .xls, .ods): the file, as a project path, or s3://bucket/folder/file with 'connection'. rest: optional, what follows the connection's address, such as /orders?status=open; it is asked with GET, once, to read its columns."),
+                "cache_seconds": { "type": "integer", "minimum": 0, "description": "rest and a file on S3: optional, how long the Backend uses what came before it asks again; 300 when absent, 0 to ask every time." },
                 "delimiter": s("csv: optional, one character; , when absent."),
                 "header": { "type": "boolean", "description": "csv, excel: optional, whether the first row names the columns; true when absent." },
                 "program": s("program: the PROGRAM-ID of a program in backend/src with PROCEDURE DIVISION USING INSIGHT-REQUEST INSIGHT-RESULT (the Guide's chapter 27, 'A COBOL program as a data source'). It is run to read its first rows."),
@@ -780,6 +780,9 @@ pub(crate) fn preview<H: ProjectHost + ?Sized>(host: &H, root: &ProjectRoot, ds:
 
 /// The source's first `limit` rows, by its logical column names: what a flow's preview reads (spec 118 T14).
 pub(crate) fn rows<H: ProjectHost + ?Sized>(host: &H, root: &ProjectRoot, ds: &DataSource, limit: usize) -> Result<Preview, String> {
+    if ds.on_s3() {
+        return src::of_s3(root, ds, &sql_env(host), |here| rows(host, root, here, limit));
+    }
     let columns: Vec<Found> = ds.table.columns.iter().map(found_of).collect();
     match ds.kind {
         SourceKind::Sql => {
@@ -856,6 +859,15 @@ fn reference_add<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value)
     crate::insight_reference::add(host, root, &table).map_err(err)
 }
 
+/// Where a file source reads: a file of the project, as `here` has it, or `s3://bucket/folder/file` of an AWS connection.
+fn file_place(root: &ProjectRoot, args: &Value, path: &str, here: fn(String) -> src::Place) -> Result<src::Place, String> {
+    if path.starts_with("s3://") {
+        return Ok(src::Place::S3 { connection: need_str(args, "connection", "datasource_add")?, path: path.to_string() });
+    }
+    root.resolve(path)?;
+    Ok(here(path.to_string()))
+}
+
 fn datasource_add<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value) -> Result<Value, String> {
     const T: &str = "datasource_add";
     let kind = need_str(args, "kind", T)?;
@@ -880,7 +892,10 @@ fn datasource_add<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value
         }
         "csv" => {
             let path = need_str(args, "path", T)?;
-            root.resolve(&path)?;
+            let place = file_place(root, args, &path, src::Place::Csv)?;
+            if !place.is_csv() {
+                return Err(format!("{path} is not a CSV file by its name's ending"));
+            }
             let delimiter = match opt_str(args, "delimiter") {
                 None => ',',
                 Some(d) if d.chars().count() == 1 => d.chars().next().unwrap_or(','),
@@ -888,19 +903,20 @@ fn datasource_add<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value
                 Some(d) => return Err(format!("the delimiter is one character, not “{d}”")),
             };
             let header = args.get("header").and_then(Value::as_bool).unwrap_or(true);
-            let (found, preview) = src::csv_columns(root.dir(), &path, delimiter, header)?;
-            (Origin::Csv { path: path.clone(), delimiter, header }, found, path, preview)
+            let detail = src::read_table(root, &place, &path, (delimiter, header), &sql_env(host))?;
+            let found = detail.picks.into_iter().map(|p| p.found).collect();
+            (place.origin(&path, (delimiter, header)), found, path, detail.preview)
         }
         "json" | "excel" => {
             let path = need_str(args, "path", T)?;
-            root.resolve(&path)?;
+            let place = file_place(root, args, &path, src::Place::File)?;
             if cobolt_insight::files::FileKind::of_path(&path).is_none_or(|k| !k.word().eq_ignore_ascii_case(&kind)) {
                 return Err(format!("{path} is not {} by its name's ending", if kind == "json" { "a JSON file" } else { "an Excel workbook" }));
             }
             let table = match opt_str(args, "from_table") {
                 Some(t) => t,
                 None => {
-                    let mut tables = src::file_tables(root.dir(), &path)?;
+                    let mut tables = place.tables(root, &sql_env(host))?;
                     match tables.len() {
                         1 => tables.remove(0),
                         _ => return Err(format!("say which 'from_table' of {path} to read: {}", tables.join(", "))),
@@ -908,9 +924,9 @@ fn datasource_add<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value
                 }
             };
             let header = args.get("header").and_then(Value::as_bool).unwrap_or(true);
-            let (found, preview) = src::file_columns(root.dir(), &path, &table, header)?;
-            let place = src::Place::File(path);
-            (place.origin(&table, (',', header)), found, place.hint(&table).to_string(), preview)
+            let detail = src::read_table(root, &place, &table, (',', header), &sql_env(host))?;
+            let found = detail.picks.into_iter().map(|p| p.found).collect();
+            (place.origin(&table, (',', header)), found, place.hint(&table).to_string(), detail.preview)
         }
         "program" => {
             let program = need_str(args, "program", T)?;
@@ -983,7 +999,7 @@ fn datasource_add<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value
     let stem = Path::new(hint.rsplit(['/', '\\']).next().unwrap_or(&hint)).file_stem().and_then(|s| s.to_str()).unwrap_or(&hint).to_string();
     let stem = match &origin {
         // A list's path and a sheet are no file names.
-        Origin::File { .. } | Origin::Rest { .. } => src::source_name(&hint).to_ascii_lowercase(),
+        Origin::File { .. } | Origin::Rest { .. } | Origin::S3 { .. } => src::source_name(&hint).to_ascii_lowercase(),
         _ => stem.rsplit('.').next().unwrap_or(&stem).to_string(),
     };
     let choice = Choice {
@@ -994,8 +1010,8 @@ fn datasource_add<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value
     };
     let mut ds = choice.source().map_err(|problems| format!("the data source cannot be written:\n- {}", problems.join("\n- ")))?;
     if let Some(seconds) = args.get("cache_seconds").filter(|s| !s.is_null()) {
-        if ds.kind != SourceKind::Rest {
-            return Err("'cache_seconds' is for a REST service".into());
+        if ds.kind != SourceKind::Rest && !ds.on_s3() {
+            return Err("'cache_seconds' is for a REST service or a file on S3".into());
         }
         ds.cache_seconds = Some(seconds.as_u64().and_then(|s| u32::try_from(s).ok()).ok_or("'cache_seconds' is a number of seconds, 0 to ask the service every time")?);
     }

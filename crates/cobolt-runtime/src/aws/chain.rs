@@ -227,6 +227,24 @@ fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// How long a profile's keys may take: a sign-in service answers over the network.
+const PROFILE_KEYS_WAIT: Duration = Duration::from_secs(30);
+
+/// The key id, the secret and the token `profile` (none is the default chain) stands for now, for a request signed outside
+/// this module: a file of S3 that a data source of Visual Insights reads (spec 117 T71). Kept until a minute before their
+/// end, as a connection's are.
+pub fn profile_keys(profile: Option<&str>, region: &str) -> Result<(String, String, Option<String>), String> {
+    type Chains = std::collections::HashMap<(String, String), std::sync::Arc<Chain>>;
+    static CHAINS: OnceLock<Mutex<Chains>> = OnceLock::new();
+    let named = (profile.unwrap_or_default().trim().to_string(), region.trim().to_string());
+    let chain = lock(CHAINS.get_or_init(Default::default)).entry(named).or_insert_with(|| Chain::new(profile, Some(region)).into()).clone();
+    match chain.credentials(PROFILE_KEYS_WAIT) {
+        Ok(k) => Ok((k.access_key_id().to_string(), k.secret_access_key().to_string(), k.session_token().map(str::to_string))),
+        Err(ChainError::Timeout) => Err("the AWS sign-in did not answer in time".into()),
+        Err(ChainError::Failed(why)) => Err(why),
+    }
+}
+
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }

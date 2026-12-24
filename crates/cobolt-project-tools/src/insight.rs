@@ -509,6 +509,7 @@ pub fn publish<H: ProjectHost>(host: &mut H, root: &ProjectRoot, id: &str, actor
         datasources: view.datasources.clone(),
         max_rows: view.insights_settings.max_rows_per_query,
         rest: cobolt_compiler::project_connections(root.manifest()).rest,
+        aws: cobolt_compiler::project_connections(root.manifest()).aws,
     })
     .map_err(|e| InsightError::Invalid(vec![e]))?;
     steps.push(Step { name: "regenerate", ms: t.elapsed().as_millis() });

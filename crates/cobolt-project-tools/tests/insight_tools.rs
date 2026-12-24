@@ -409,10 +409,14 @@ fn a_rest_service_is_added_as_a_data_source() {
     let text = std::fs::read_to_string(&manifest).unwrap().replace("rest_connections = []\n", "");
     std::fs::write(&manifest, format!("{text}\n[[integrations.rest_connections]]\nid = \"rates\"\nname = \"Rates\"\nbase_url = \"{at}/v1\"\n")).unwrap();
     let mut t = tools(&dir);
+    // A file on S3 is a file source with an AWS connection.
+    refused(&mut t, "datasource_add", json!({"kind": "csv", "path": "s3://sales-2026/a.csv"}), "connection");
+    refused(&mut t, "datasource_add", json!({"kind": "csv", "connection": "Store", "path": "s3://sales-2026/a.csv"}), "no AWS connection “Store”");
+    refused(&mut t, "datasource_add", json!({"kind": "csv", "connection": "Store", "path": "s3://sales-2026/a.json"}), "not a CSV file");
     refused(&mut t, "datasource_add", json!({"kind": "rest", "connection": "Nope", "path": "/rates"}), "no REST connection “Nope”");
     refused(&mut t, "datasource_add", json!({"kind": "rest", "connection": "Rates", "path": "/gone"}), "HTTP 404");
     refused(&mut t, "datasource_add", json!({"kind": "rest", "connection": "Rates", "path": "/page"}), "the answer of Rates");
-    refused(&mut t, "datasource_add", json!({"kind": "csv", "path": "data/targets-2026.csv", "name": "T-B", "table": "t_b", "cache_seconds": 5}), "'cache_seconds' is for a REST service");
+    refused(&mut t, "datasource_add", json!({"kind": "csv", "path": "data/targets-2026.csv", "name": "T-B", "table": "t_b", "cache_seconds": 5}), "'cache_seconds' is for a REST service or a file on S3");
     let added = ok(&mut t, "datasource_add", json!({"kind": "rest", "connection": "Rates", "path": "/rates", "cache_seconds": 3600}));
     assert_eq!((added["source"].as_str(), added["table"].as_str()), (Some("RATES"), Some("rates")), "named for its path: {added}");
     let written = std::fs::read_to_string(dir.join("insights/datasources/RATES.cdsrc")).unwrap();

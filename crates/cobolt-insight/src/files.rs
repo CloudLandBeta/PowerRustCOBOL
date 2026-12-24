@@ -88,7 +88,7 @@ pub const TIMEOUT_SECONDS: u32 = 30;
 /// The longest a service may be given.
 pub const LONGEST_TIMEOUT: u32 = 600;
 
-/// How the key is sent: the schemes of a project's REST connections.
+/// How the key is sent: the schemes of a project's REST connections, and AWS's signature for a file of an S3 bucket.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SignIn {
     /// `Authorization: Bearer <key>`
@@ -97,6 +97,8 @@ pub enum SignIn {
     Basic,
     /// `X-API-Key: <key>`
     ApiKey,
+    /// The request is signed with the key, which is not sent: `s3://bucket/file` only.
+    Aws,
 }
 
 impl SignIn {
@@ -105,11 +107,12 @@ impl SignIn {
             SignIn::Bearer => "Bearer",
             SignIn::Basic => "Basic",
             SignIn::ApiKey => "APIKey",
+            SignIn::Aws => "AWS",
         }
     }
 
     pub fn of_word(word: &str) -> Option<SignIn> {
-        [SignIn::Bearer, SignIn::Basic, SignIn::ApiKey].into_iter().find(|k| k.word().eq_ignore_ascii_case(word.trim()))
+        [SignIn::Bearer, SignIn::Basic, SignIn::ApiKey, SignIn::Aws].into_iter().find(|k| k.word().eq_ignore_ascii_case(word.trim()))
     }
 }
 
@@ -119,6 +122,10 @@ pub struct Fetch {
     pub address: String,
     pub headers: Vec<(String, String)>,
     pub sign_in: Option<(SignIn, String)>,
+    /// `AWS`: the bucket's region.
+    pub region: Option<String>,
+    /// `AWS`: the AWS CLI profile whose keys sign when the variable has none, on a machine that has one.
+    pub profile: Option<String>,
     /// How long the answer is used before the service is asked again; 0 asks every time.
     pub keep_seconds: u32,
     pub timeout_seconds: u32,
@@ -129,7 +136,7 @@ pub struct Fetch {
 
 impl Fetch {
     pub fn new(address: impl Into<String>) -> Fetch {
-        Fetch { address: address.into(), headers: Vec::new(), sign_in: None, keep_seconds: KEEP_SECONDS, timeout_seconds: TIMEOUT_SECONDS, redirects: true, verify_tls: true }
+        Fetch { address: address.into(), headers: Vec::new(), sign_in: None, region: None, profile: None, keep_seconds: KEEP_SECONDS, timeout_seconds: TIMEOUT_SECONDS, redirects: true, verify_tls: true }
     }
 
     /// The request operand of `COBOL::"INSIGHT-FETCH"`: a line for each thing it says, `name: value`.
@@ -140,6 +147,11 @@ impl Fetch {
         }
         if let Some((how, variable)) = &self.sign_in {
             out += &format!("sign-in: {} {variable}\n", how.word());
+        }
+        for (name, value) in [("region", &self.region), ("profile", &self.profile)] {
+            if let Some(value) = value {
+                out += &format!("{name}: {value}\n");
+            }
         }
         out += &format!("keep: {}\ntimeout: {}\n", self.keep_seconds, self.timeout_seconds);
         if !self.redirects {
@@ -170,26 +182,38 @@ impl Fetch {
                 }
                 "sign-in" => {
                     let (how, variable) = value.split_once(' ').unwrap_or((value, ""));
-                    let how = SignIn::of_word(how).ok_or("the request's sign-in is Bearer, Basic or APIKey, and the environment variable that holds the key")?;
+                    let how = SignIn::of_word(how).ok_or("the request's sign-in is Bearer, Basic, APIKey or AWS, and the environment variable that holds the key")?;
                     let variable = variable.trim();
                     if variable.is_empty() || !variable.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_') {
                         return Err("the request's sign-in names the environment variable that holds the key: capital letters, digits and _".into());
                     }
                     f.sign_in = Some((how, variable.to_string()));
                 }
+                "region" => f.region = Some(value.to_string()),
+                "profile" => f.profile = Some(value.to_string()),
                 "keep" => f.keep_seconds = number()?,
                 "timeout" => f.timeout_seconds = number()?.clamp(1, LONGEST_TIMEOUT),
                 "redirects" => f.redirects = yes()?,
                 "verify-tls" => f.verify_tls = yes()?,
-                _ => return Err(format!("the request has a line “{name}”, which is not one of address, header, sign-in, keep, timeout, redirects and verify-tls")),
+                _ => return Err(format!("the request has a line “{name}”, which is not one of address, header, sign-in, region, profile, keep, timeout, redirects and verify-tls")),
             }
         }
         f.check()?;
         Ok(f)
     }
 
-    /// Whether the address may be asked: `https://`, or `http://` when no key is sent or it stays on this machine.
+    /// Whether the address may be asked: `https://`, `http://` when no key is sent or it stays on this machine, or a file of
+    /// an S3 bucket.
     pub fn check(&self) -> Result<(), String> {
+        let aws = matches!(self.sign_in, Some((SignIn::Aws, _)));
+        if aws || self.address.starts_with("s3://") {
+            s3_address(&self.address)?;
+            let region = self.region.as_deref().unwrap_or_default();
+            if region.is_empty() || !region.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
+                return Err("a file on S3 needs its bucket's region, such as us-east-1".into());
+            }
+            return if aws { Ok(()) } else { Err("a file on S3 is asked for with the sign-in AWS".into()) };
+        }
         let (scheme, host) = host_of(&self.address).ok_or("the address must start with https:// or http:// and name a server")?;
         if host.contains('@') {
             return Err("the address holds a user or a password: keep them in the REST connection's key".into());
@@ -219,6 +243,22 @@ fn is_header(name: &str) -> bool {
     !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
 }
 
+/// The bucket and the file of `s3://bucket/folder/file`, or what is wrong with it.
+pub fn s3_address(address: &str) -> Result<(&str, &str), String> {
+    let (bucket, file) = address.strip_prefix("s3://").and_then(|r| r.split_once('/')).ok_or("a file on S3 is written s3://bucket/folder/file")?;
+    let named = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '.';
+    if !(3..=63).contains(&bucket.len()) || !bucket.chars().all(named) || bucket.contains("..") || !bucket.starts_with(|c: char| c.is_ascii_alphanumeric()) {
+        return Err(format!("“{bucket}” is not a bucket's name: a file on S3 is written s3://bucket/folder/file"));
+    }
+    if file.is_empty() || file.ends_with('/') {
+        return Err("name one file of the bucket: s3://bucket/folder/file".into());
+    }
+    if file.chars().any(char::is_control) || file.split('/').any(|step| step == "." || step == "..") {
+        return Err("the file's name on S3 cannot be asked for: it has a step . or .., or a control character".into());
+    }
+    Ok((bucket, file))
+}
+
 /// An address's scheme and host, with its port.
 pub fn host_of(address: &str) -> Option<(&str, &str)> {
     let (scheme, rest) = address.split_once("://")?;
@@ -226,7 +266,8 @@ pub fn host_of(address: &str) -> Option<(&str, &str)> {
     (!host.is_empty()).then_some((scheme, host))
 }
 
-fn is_this_machine(host: &str) -> bool {
+/// Whether an address's host is this machine.
+pub fn is_this_machine(host: &str) -> bool {
     let name = if let Some(v6) = host.strip_prefix('[') { v6.split(']').next().unwrap_or("") } else { host.split(':').next().unwrap_or("") };
     name == "localhost" || name.parse::<std::net::IpAddr>().is_ok_and(|a| a.is_loopback())
 }
@@ -234,6 +275,32 @@ fn is_this_machine(host: &str) -> bool {
 #[cfg(test)]
 mod fetch_tests {
     use super::*;
+
+    #[test]
+    fn a_file_on_s3_is_asked_with_its_region_and_the_aws_sign_in() {
+        let mut ask = Fetch::new("s3://sales-2026/eu/orders.csv");
+        ask.sign_in = Some((SignIn::Aws, "COBOLT_CONNECTION_KEY_STORE".into()));
+        assert!(ask.check().unwrap_err().contains("region"));
+        ask.region = Some("sa-east-1".into());
+        ask.profile = Some("My team".into());
+        assert_eq!(Fetch::of_text(&ask.to_text()).unwrap(), ask);
+        for (address, says) in [
+            ("https://api.example.com/a", "s3://bucket/folder/file"),
+            ("s3://sales-2026", "s3://bucket/folder/file"),
+            ("s3://sales-2026/", "name one file"),
+            ("s3://sales-2026/eu/", "name one file"),
+            ("s3://Sales/a.csv", "not a bucket's name"),
+            ("s3://a@b.c/a.csv", "not a bucket's name"),
+            ("s3://sales-2026/../a.csv", "a step . or .."),
+        ] {
+            let e = Fetch { address: address.into(), ..ask.clone() }.check().unwrap_err();
+            assert!(e.contains(says), "{address}: {e}");
+        }
+        for region in ["", "us-east-1.evil.example", "US"] {
+            assert!(Fetch { region: Some(region.into()), ..ask.clone() }.check().is_err(), "{region}");
+        }
+        assert!(Fetch { sign_in: None, ..ask }.check().unwrap_err().contains("sign-in AWS"));
+    }
 
     #[test]
     fn an_answer_is_kept_in_the_backends_folder_only() {
@@ -266,7 +333,7 @@ mod fetch_tests {
             ("address: https://me:pw@a.example/x", "a user or a password"),
             ("address: http://a.example/x\nsign-in: Bearer SHOP_KEY", "in clear text"),
             ("address: https://a.example\nsign-in: Bearer s3cret-value", "names the environment variable"),
-            ("address: https://a.example\nsign-in: Digest KEY", "Bearer, Basic or APIKey"),
+            ("address: https://a.example\nsign-in: Digest KEY", "Bearer, Basic, APIKey or AWS"),
             ("address: https://a.example\nkeep: long", "a number of seconds"),
             ("address: https://a.example\ncolour: red", "is not one of"),
         ] {

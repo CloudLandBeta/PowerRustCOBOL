@@ -78,8 +78,10 @@ pub struct DataSourceWizard {
     pub csv_files: Vec<String>,
     /// The JSON files and Excel workbooks (M9).
     pub documents: Vec<String>,
-    /// The project's REST connections (M9), and what follows the chosen one's address, as typed.
+    /// The project's REST connections and AWS connections (M9), and what is typed for the chosen one: what follows the
+    /// service's address, or the file on S3.
     pub services: Vec<String>,
+    pub stores: Vec<String>,
     pub path: String,
     /// The Backend's data programs (M9), and what kept one from being read.
     pub programs: Vec<String>,
@@ -112,7 +114,7 @@ impl DataSourceWizard {
         let (cidx_files, csv_files) = src::local_files(root.dir());
         let documents = src::document_files(root.dir());
         let (programs, unread) = src::program_names(root.dir());
-        let services = src::rest_connections(&root);
+        let (services, stores) = (src::rest_connections(&root), src::aws_connections(&root));
         DataSourceWizard {
             root,
             credentials,
@@ -122,6 +124,7 @@ impl DataSourceWizard {
             csv_files,
             documents,
             services,
+            stores,
             path: String::new(),
             programs,
             unread,
@@ -186,8 +189,8 @@ impl DataSourceWizard {
 
     /// Choose where the tables come from. A SQL connection's tables, a program's records, or the lists or sheets of a JSON
     /// or Excel file, are read; an indexed or CSV file is its one table,
-    /// highlighted, and ticked unless a source reads it already. A service is asked by [`DataSourceWizard::read_service`],
-    /// once its path is typed.
+    /// highlighted, and ticked unless a source reads it already. A service or a file on S3 is asked for by
+    /// [`DataSourceWizard::read_path`], once its path is typed.
     pub fn choose(&mut self, place: Place) {
         self.tables.clear();
         self.find_table.clear();
@@ -201,7 +204,7 @@ impl DataSourceWizard {
         self.path.clear();
         self.place = Some(place.clone());
         match place {
-            Place::Rest { .. } => {}
+            Place::Rest { .. } | Place::S3 { .. } => {}
             Place::Sql(connection) => {
                 let (root, env) = (self.root.clone(), self.env());
                 self.run(move || Job::Tables(src::sql_target(&root, &connection, &env).and_then(|t| src::sql_tables(&t))));
@@ -218,10 +221,9 @@ impl DataSourceWizard {
         }
     }
 
-    /// *Read*: ask the chosen service, at the path typed, for its tables.
-    pub fn read_service(&mut self) {
-        let Some(Place::Rest { connection, .. }) = &self.place else { return };
-        let place = Place::Rest { connection: connection.clone(), path: self.path.trim().to_string() };
+    /// *Read*: ask for the tables of the chosen service, or of the file on S3, at the path typed.
+    pub fn read_path(&mut self) {
+        let Some(place) = self.place.as_ref().filter(|p| p.asks_path()).map(|p| p.at(&self.path)) else { return };
         self.tables.clear();
         self.highlighted = None;
         self.detail = None;
@@ -234,12 +236,9 @@ impl DataSourceWizard {
         self.run(move || Job::Tables(place.tables(&root, &env)));
     }
 
-    /// Whether `place`, one of the list, is the one chosen: a service by its connection, whatever its path.
+    /// Whether `place`, one of the list, is the one chosen, whatever the path typed.
     fn is_chosen(&self, place: &Place) -> bool {
-        match (&self.place, place) {
-            (Some(Place::Rest { connection: a, .. }), Place::Rest { connection: b, .. }) => a == b,
-            (chosen, _) => chosen.as_ref() == Some(place),
-        }
+        self.place.as_ref().is_some_and(|chosen| chosen.at("") == *place)
     }
 
     /// Show `table`'s columns and first rows.
@@ -284,7 +283,7 @@ impl DataSourceWizard {
             Job::Tables(Ok(tables)) => {
                 let place = self.place.clone();
                 // A program's one record is ticked, as a file is.
-                let only = tables.len() == 1 && matches!(place, Some(Place::Program(_) | Place::File(_) | Place::Rest { .. }));
+                let only = tables.len() == 1 && matches!(place, Some(Place::Program(_) | Place::File(_) | Place::Rest { .. } | Place::S3 { .. }));
                 self.tables = tables
                     .into_iter()
                     .map(|name| {
@@ -387,12 +386,13 @@ impl DataSourceWizard {
             let find = self.find_place.trim().to_lowercase();
             let mut chosen = None;
             egui::ScrollArea::vertical().id_salt("dsw_sources_list").auto_shrink([false, false]).show(ui, |ui| {
-                let groups: [(&str, &str, Vec<Place>, &str); 6] = [
+                let groups: [(&str, &str, Vec<Place>, &str); 7] = [
                     ("🗄", ide("SQL Connections"), self.connections.iter().cloned().map(Place::Sql).collect(), tr.dsw_no_connections),
                     ("🗂", ide("Indexed files"), self.cidx_files.iter().cloned().map(Place::Indexed).collect(), tr.dsw_no_cidx),
                     ("📄", ide("CSV files"), self.csv_files.iter().cloned().map(Place::Csv).collect(), tr.dsw_no_csv),
                     ("📋", ide("JSON and Excel files"), self.documents.iter().cloned().map(Place::File).collect(), tr.dsw_no_document),
                     ("🌐", ide("REST services"), self.services.iter().cloned().map(|connection| Place::Rest { connection, path: String::new() }).collect(), tr.dsw_no_service),
+                    ("☁", ide("Files on Amazon S3"), self.stores.iter().cloned().map(|connection| Place::S3 { connection, path: String::new() }).collect(), tr.dsw_no_store),
                     ("⚙", ide("COBOL programs"), self.programs.iter().cloned().map(Place::Program).collect(), tr.dsw_no_program),
                 ];
                 for (i, (icon, title, places, none)) in groups.into_iter().enumerate() {
@@ -427,7 +427,7 @@ impl DataSourceWizard {
         egui::CentralPanel::default().frame(egui::Frame::NONE.inner_margin(egui::Margin { left: 10, ..Default::default() })).show(ui, |ui| {
             let Some(place) = self.place.clone() else {
                 ui.add_space(24.0);
-                ui.label(egui::RichText::new(ide("Choose a source on the left: one of the project's SQL Connections, indexed files, CSV files, JSON and Excel files, REST services or data programs.")).color(dim));
+                ui.label(egui::RichText::new(ide("Choose a source on the left: one of the project's SQL Connections, indexed files, CSV files, JSON and Excel files, REST services, files on Amazon S3 or data programs.")).color(dim));
                 if let Some(e) = &self.error {
                     ui.label(egui::RichText::new(e.as_str()).color(warn));
                 }
@@ -448,16 +448,20 @@ impl DataSourceWizard {
                         }
                     }
                 });
-                if matches!(place, Place::Rest { .. }) {
+                if place.asks_path() {
+                    let (hint, note) = match place {
+                        Place::S3 { .. } => ("s3://bucket/folder/file.csv", ide("One file of a bucket, CSV, JSON or Excel, such as s3://sales/2026/orders.csv. It is asked for with the connection's AWS profile and region.")),
+                        _ => ("/", ide("What follows the connection's address, such as /orders?status=open. The service is asked with GET and answers with JSON.")),
+                    };
                     ui.horizontal(|ui| {
                         ui.label(ide("Path"));
-                        let field = ui.add(egui::TextEdit::singleline(&mut self.path).hint_text("/").desired_width(ui.available_width() - 90.0));
+                        let field = ui.add(egui::TextEdit::singleline(&mut self.path).hint_text(hint).desired_width(ui.available_width() - 90.0));
                         let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                         if (btn(ui, !busy, ide("Read")).clicked() || entered) && !busy {
-                            self.read_service();
+                            self.read_path();
                         }
                     });
-                    ui.label(egui::RichText::new(ide("What follows the connection's address, such as /orders?status=open. The service is asked with GET and answers with JSON.")).small().color(dim));
+                    ui.label(egui::RichText::new(note).small().color(dim));
                 }
                 ui.label(egui::RichText::new(ide("Tick the tables to add. Each becomes a data source with every column, typed and keyed as the source declares; its fields are renamed, hidden and typed later, in the dataset.")).small().color(dim));
                 if let Some(e) = &self.error {
@@ -499,8 +503,8 @@ impl DataSourceWizard {
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new(&table).strong());
                     ui.label(egui::RichText::new(idef("{} columns", &[&detail.picks.len()])).small().color(dim));
-                    let csv = matches!(place, Place::Csv(_));
-                    if csv || matches!(&place, Place::File(f) if FileKind::of_path(f) == Some(FileKind::Excel)) {
+                    let csv = place.is_csv();
+                    if place.has_header() {
                         let before = (self.delimiter, self.header);
                         if csv {
                             ui.label(tr.dsw_delimiter);
@@ -921,6 +925,55 @@ mod tests {
         wait(&mut w);
         let WizardRequest::Add(sources) = draw(&mut w) else { panic!("{:?} {:?}", w.problems, w.error) };
         assert_eq!((sources[0].name.as_str(), sources[0].connection.as_deref(), sources[0].path.as_deref()), ("RATES", Some("Rates"), Some("/rates")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// T71: an AWS connection is listed; the file is asked for once its `s3://` path is typed and *Read* pressed, and a CSV
+    /// file's separator is asked for as one in the project's is.
+    #[test]
+    fn a_file_on_s3_is_a_source_once_its_path_is_read() {
+        use std::io::{BufRead, BufReader, Write};
+        let store = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = store.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in store.incoming() {
+                let mut stream = stream.unwrap();
+                let mut text = String::new();
+                let mut lines = BufReader::new(stream.try_clone().unwrap());
+                while lines.read_line(&mut text).unwrap_or(0) > 2 {}
+                let good = text.starts_with("GET /sales-2026/rates.csv ") && text.contains("Credential=KEYID/") && text.contains("/sa-east-1/s3/");
+                let (code, body) = if good { (200, "code;rate\nUSD;5.4\n") } else { (404, "<Error><Code>NoSuchKey</Code></Error>") };
+                let _ = write!(stream, "HTTP/1.1 {code} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        let (dir, w) = project("store");
+        assert!(w.stores.is_empty());
+        let manifest = ProjectRoot::open(&dir).unwrap().manifest().to_path_buf();
+        let text = std::fs::read_to_string(&manifest).unwrap().replace("aws_connections = []\n", "");
+        std::fs::write(&manifest, format!("{text}\n[[integrations.aws_connections]]\nid = \"bucket\"\nname = \"Bucket\"\nregion = \"sa-east-1\"\n")).unwrap();
+        let keys = Credentials::from([("COBOLT_CONNECTION_KEY_BUCKET".to_string(), "KEYID:s3cret".to_string()), ("AWS_ENDPOINT_URL_S3".to_string(), format!("http://{at}"))]);
+        let mut w = DataSourceWizard::new(ProjectRoot::open(&dir).unwrap(), vec![], keys, existing(&dir));
+        assert_eq!(click(&mut w, "Bucket"), WizardRequest::None);
+        assert!(!w.busy() && w.tables.is_empty(), "nothing is asked yet");
+        w.path = "s3://sales-2026/none.csv".into();
+        click(&mut w, "Read");
+        wait(&mut w);
+        assert!(w.error.as_deref().is_some_and(|e| e.contains("no such file") && !e.contains("s3cret")), "{:?}", w.error);
+        w.path = " s3://sales-2026/rates.csv ".into();
+        click(&mut w, "Read");
+        wait(&mut w);
+        assert_eq!(w.tables.iter().map(|r| (r.name.as_str(), r.ticked)).collect::<Vec<_>>(), [("s3://sales-2026/rates.csv", true)], "{:?}", w.error);
+        wait(&mut w);
+        assert_eq!(w.detail.as_ref().unwrap().picks.len(), 1, "one column until the separator is right");
+        w.delimiter = ';';
+        w.highlight("s3://sales-2026/rates.csv".into());
+        wait(&mut w);
+        assert_eq!(w.detail.as_ref().unwrap().preview.rows, [["USD", "5.4"]], "{:?}", w.error);
+        click(&mut w, "Add 1 table");
+        wait(&mut w);
+        let WizardRequest::Add(sources) = draw(&mut w) else { panic!("{:?} {:?}", w.problems, w.error) };
+        let ds = &sources[0];
+        assert_eq!((ds.name.as_str(), ds.connection.as_deref(), ds.path.as_deref(), ds.delimiter.as_deref()), ("RATES", Some("Bucket"), Some("s3://sales-2026/rates.csv"), Some(";")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

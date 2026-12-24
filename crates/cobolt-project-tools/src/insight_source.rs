@@ -472,16 +472,53 @@ pub fn rest_connections(root: &ProjectRoot) -> Vec<String> {
 /// JSON file of the project; answers that file as a project path. `env` answers the connection's key, which no message
 /// holds.
 pub fn rest_answer(root: &ProjectRoot, connection: &str, path: &str, env: &dyn Fn(&str) -> Option<String>) -> Result<String, String> {
-    use std::hash::{Hash, Hasher};
     let rest = cobolt_compiler::project_connections(root.manifest()).rest;
     let named = rest.iter().find(|c| c.name.trim() == connection.trim()).ok_or_else(|| format!("the project has no REST connection “{connection}”"))?;
     let ask = cobolt_codegen::insights::rest_request(named, path, Some(ANSWER_SECONDS))?;
+    brought(root, &ask, "json", connection, env)
+}
+
+/// The project's AWS connections, by name, in its order (M9).
+pub fn aws_connections(root: &ProjectRoot) -> Vec<String> {
+    cobolt_compiler::project_connections(root.manifest()).aws.into_iter().map(|c| c.name).collect()
+}
+
+/// The endings of a file on S3 that is read as CSV.
+const CSV_ENDINGS: [&str; 3] = ["csv", "tsv", "txt"];
+
+/// The file `path` (`s3://bucket/folder/file`) brought with the AWS connection `connection`, as the Backend's program brings
+/// it; answers it as a project path. `env` may answer the connection's keys, else the ones of its profile sign
+/// ([`sign_in_to_aws`]).
+pub fn s3_file(root: &ProjectRoot, connection: &str, path: &str, env: &dyn Fn(&str) -> Option<String>) -> Result<String, String> {
+    let aws = cobolt_compiler::project_connections(root.manifest()).aws;
+    let named = aws.iter().find(|c| c.name.trim() == connection.trim()).ok_or_else(|| format!("the project has no AWS connection “{connection}”"))?;
+    let ending = path.trim().rsplit(['.', '/']).next().unwrap_or_default().to_ascii_lowercase();
+    if FileKind::of_path(path.trim()).is_none() && !CSV_ENDINGS.contains(&ending.as_str()) {
+        let known: Vec<&str> = CSV_ENDINGS.iter().copied().chain([FileKind::Json, FileKind::Excel].iter().flat_map(|k| k.endings()).copied()).collect();
+        return Err(format!("a file on S3 is read when its name ends in .{}", known.join(", .")));
+    }
+    let ask = cobolt_codegen::insights::s3_request(named, path, Some(ANSWER_SECONDS))?;
+    brought(root, &ask, &ending, connection, env)
+}
+
+/// Lets this program sign for S3 with the AWS CLI's profiles (static keys, `aws login`, IAM Identity Center, roles), as the
+/// AWS controls do: the IDE and `rcrun` call it once. The Backend runner has no AWS SDK, and reads a server's own keys.
+pub fn sign_in_to_aws() {
+    cobolt_insight_files::sign_in_with(|profile, region| {
+        let (id, secret, token) = cobolt_runtime::aws::chain::profile_keys(profile, region)?;
+        Ok(cobolt_insight_files::AwsKeys { id, secret, token })
+    });
+}
+
+/// What `ask` brings, kept in a file of the project for a minute; answers its project path.
+fn brought(root: &ProjectRoot, ask: &cobolt_insight::files::Fetch, ending: &str, connection: &str, env: &dyn Fn(&str) -> Option<String>) -> Result<String, String> {
+    use std::hash::{Hash, Hasher};
     let mut of = std::collections::hash_map::DefaultHasher::new();
     ask.to_text().hash(&mut of);
     let folder = root.dir().join(cobolt_codegen::insights::ANSWERS_DIR);
     forget_answers(&folder);
-    let rel = format!("{}/{ANSWER_PREFIX}{:016x}.json", cobolt_codegen::insights::ANSWERS_DIR, of.finish());
-    cobolt_insight_files::fetch_with(&ask, &root.dir().join(&rel), env).map_err(|e| format!("{connection}: {e}"))?;
+    let rel = format!("{}/{ANSWER_PREFIX}{:016x}.{ending}", cobolt_codegen::insights::ANSWERS_DIR, of.finish());
+    cobolt_insight_files::fetch_with(ask, &root.dir().join(&rel), env).map_err(|e| format!("{connection}: {e}"))?;
     Ok(rel)
 }
 
@@ -537,7 +574,19 @@ pub fn rest_rows(root: &ProjectRoot, ds: &DataSource, limit: usize, env: &dyn Fn
 
 /// A reader's message, which names the file, said of the service the file came from.
 fn of_service(e: String, rel: &str, connection: &str) -> String {
-    e.replace(rel.rsplit('/').next().unwrap_or(rel), &format!("the answer of {connection}"))
+    said_of(e, rel, &format!("the answer of {connection}"))
+}
+
+/// A reader's message about the file kept at `rel`, said of `what` it holds.
+fn said_of(e: String, rel: &str, what: &str) -> String {
+    e.replace(rel, what).replace(rel.rsplit('/').next().unwrap_or(rel), what)
+}
+
+/// `ds`, whose file is on S3, as a source of the file brought here, read by `rows`.
+pub fn of_s3<T>(root: &ProjectRoot, ds: &DataSource, env: &dyn Fn(&str) -> Option<String>, rows: impl FnOnce(&DataSource) -> Result<T, String>) -> Result<T, String> {
+    let path = ds.path.as_deref().unwrap_or_default();
+    let rel = s3_file(root, ds.connection.as_deref().ok_or("the source names no AWS connection")?, path, env)?;
+    rows(&DataSource { connection: None, path: Some(rel.clone()), ..ds.clone() }).map_err(|e| said_of(e, &rel, path))
 }
 
 fn table_rows(path: PathBuf, kind: FileKind, ds: &DataSource, limit: usize) -> Result<Preview, String> {
@@ -770,6 +819,9 @@ pub enum Origin {
     File { path: String, kind: FileKind, table: String, header: bool },
     /// What a web service answers: a REST connection, what follows its address, and the list of the answer.
     Rest { connection: String, path: String, table: String },
+    /// A file of an S3 bucket: an AWS connection, `s3://bucket/folder/file`, and its table as the same file in the project
+    /// has it.
+    S3 { connection: String, path: String, table: String, delimiter: char, header: bool },
 }
 
 /// One offered column, and what the person chose for it.
@@ -856,6 +908,7 @@ impl Choice {
         }
         let header = match &self.origin {
             Origin::Csv { header, .. } => *header,
+            Origin::S3 { path, header, .. } if FileKind::of_path(path).is_none() => *header,
             _ => true,
         };
         let columns = chosen
@@ -887,7 +940,28 @@ impl Choice {
             cache_seconds: None,
             table: LogicalTable { name: self.table.clone(), from: None, keys, columns },
         };
+        // A file in the project or on S3 makes the same source of its kind; none is CSV.
+        let mut of_file = |kind: Option<FileKind>, path: &str, table: &str, delimiter: char, header: bool| {
+            ds.path = Some(path.to_string());
+            ds.header = Some(header).filter(|_| kind != Some(FileKind::Json));
+            ds.kind = match kind {
+                None => {
+                    ds.delimiter = Some(delimiter.to_string());
+                    SourceKind::Csv
+                }
+                Some(kind) => {
+                    ds.table.from = Some(table.to_string());
+                    if kind == FileKind::Json { SourceKind::Json } else { SourceKind::Excel }
+                }
+            };
+        };
         match &self.origin {
+            Origin::Csv { path, delimiter, header } => of_file(None, path, "", *delimiter, *header),
+            Origin::File { path, kind, table, header } => of_file(Some(*kind), path, table, ',', *header),
+            Origin::S3 { connection, path, table, delimiter, header } => {
+                of_file(FileKind::of_path(path), path.trim(), table, *delimiter, *header);
+                ds.connection = Some(connection.clone());
+            }
             Origin::Sql { connection, table } => {
                 ds.connection = Some(connection.clone());
                 ds.table.from = Some(table.clone());
@@ -895,12 +969,6 @@ impl Choice {
             Origin::Indexed { cidx } => {
                 ds.kind = SourceKind::Indexed;
                 ds.cidx = Some(cidx.clone());
-            }
-            Origin::Csv { path, delimiter, header } => {
-                ds.kind = SourceKind::Csv;
-                ds.path = Some(path.clone());
-                ds.delimiter = Some(delimiter.to_string());
-                ds.header = Some(*header);
             }
             Origin::Program { program, record } => {
                 ds.kind = SourceKind::Program;
@@ -912,17 +980,6 @@ impl Choice {
                 ds.connection = Some(connection.clone());
                 ds.path = Some(path.trim().to_string()).filter(|p| !p.is_empty());
                 ds.table.from = Some(table.clone());
-            }
-            Origin::File { path, kind, table, header } => {
-                ds.path = Some(path.clone());
-                ds.table.from = Some(table.clone());
-                match kind {
-                    FileKind::Json => ds.kind = SourceKind::Json,
-                    FileKind::Excel => {
-                        ds.kind = SourceKind::Excel;
-                        ds.header = Some(*header);
-                    }
-                }
             }
         }
         Ok(ds)
@@ -948,6 +1005,8 @@ pub enum Place {
     /// A web service, by one of the project's REST connections and what follows its address: a table for each list of its
     /// answer.
     Rest { connection: String, path: String },
+    /// A file on S3, by one of the project's AWS connections and `s3://bucket/folder/file`: the tables of a file of its kind.
+    S3 { connection: String, path: String },
 }
 
 /// A sheet nobody named: the word a spreadsheet program gives a new one, and its number.
@@ -960,7 +1019,40 @@ impl Place {
     pub fn name(&self) -> &str {
         match self {
             Place::Sql(n) | Place::Indexed(n) | Place::Csv(n) | Place::Program(n) | Place::File(n) => n,
-            Place::Rest { connection, .. } => connection,
+            Place::Rest { connection, .. } | Place::S3 { connection, .. } => connection,
+        }
+    }
+
+    /// The file read here, in the project or on S3.
+    fn file(&self) -> Option<&str> {
+        match self {
+            Place::Csv(path) | Place::File(path) | Place::S3 { path, .. } => Some(path.trim()),
+            _ => None,
+        }
+    }
+
+    /// Whether its separator is asked for: it is a CSV file.
+    pub fn is_csv(&self) -> bool {
+        self.file().is_some_and(|f| !f.is_empty() && FileKind::of_path(f).is_none())
+    }
+
+    /// Whether its first row may name the columns: a CSV file's or a sheet's.
+    pub fn has_header(&self) -> bool {
+        self.is_csv() || self.file().is_some_and(|f| FileKind::of_path(f) == Some(FileKind::Excel))
+    }
+
+    /// Whether what it reads is typed after it is chosen: what follows a service's address, or a file on S3.
+    pub fn asks_path(&self) -> bool {
+        matches!(self, Place::Rest { .. } | Place::S3 { .. })
+    }
+
+    /// The place with `path` typed, when it asks for one.
+    pub fn at(&self, path: &str) -> Place {
+        let path = path.trim().to_string();
+        match self {
+            Place::Rest { connection, .. } => Place::Rest { connection: connection.clone(), path },
+            Place::S3 { connection, .. } => Place::S3 { connection: connection.clone(), path },
+            other => other.clone(),
         }
     }
 
@@ -978,7 +1070,7 @@ impl Place {
             Place::Rest { connection, path } if table == "$" => {
                 path.split('?').next().and_then(|p| p.rsplit('/').find(|s| !s.trim().is_empty())).unwrap_or(connection)
             }
-            Place::File(path) => match FileKind::of_path(path) {
+            Place::File(path) | Place::S3 { path, .. } => match FileKind::of_path(path) {
                 Some(FileKind::Json) if table == "$" => path,
                 Some(FileKind::Excel) if unnamed_sheet(table) => path,
                 Some(FileKind::Excel) => table.split('!').next().unwrap_or(table),
@@ -997,6 +1089,7 @@ impl Place {
             Place::Csv(path) => Origin::Csv { path: path.clone(), delimiter: csv.0, header: csv.1 },
             Place::Program(program) => Origin::Program { program: program.clone(), record: table.to_string() },
             Place::Rest { connection, path } => Origin::Rest { connection: connection.clone(), path: path.clone(), table: table.to_string() },
+            Place::S3 { connection, path } => Origin::S3 { connection: connection.clone(), path: path.clone(), table: table.to_string(), delimiter: csv.0, header: csv.1 },
             Place::File(path) => Origin::File { path: path.clone(), kind: FileKind::of_path(path).unwrap_or(FileKind::Json), table: table.to_string(), header: csv.1 },
         }
     }
@@ -1022,6 +1115,12 @@ impl Place {
                     && ds.path.as_deref().unwrap_or_default() == path.trim()
                     && ds.table.from.as_deref().unwrap_or("$") == table
             }
+            Place::S3 { connection, path } => {
+                ds.on_s3()
+                    && ds.connection.as_deref() == Some(connection.as_str())
+                    && ds.path.as_deref() == Some(path.trim())
+                    && (ds.kind == SourceKind::Csv || ds.table.from.as_deref().unwrap_or("$") == table)
+            }
             Place::File(path) => ds.kind.file().is_some() && ds.path.as_deref() == Some(path.as_str()) && ds.table.from.as_deref().unwrap_or("$") == table,
         }
     }
@@ -1036,6 +1135,13 @@ impl Place {
             Place::Rest { connection, path } => {
                 let rel = rest_answer(root, connection, path, env)?;
                 file_tables(root.dir(), &rel).map_err(|e| of_service(e, &rel, connection))
+            }
+            Place::S3 { connection, path } => {
+                let rel = s3_file(root, connection, path, env)?;
+                if self.is_csv() {
+                    return Ok(vec![path.trim().to_string()]);
+                }
+                file_tables(root.dir(), &rel).map_err(|e| said_of(e, &rel, path.trim()))
             }
         }
     }
@@ -1087,6 +1193,12 @@ pub fn read_table(root: &ProjectRoot, place: &Place, table: &str, csv: (char, bo
         Place::Rest { connection, path } => {
             let rel = rest_answer(root, connection, path, env)?;
             let (found, preview) = file_columns(root.dir(), &rel, table, true).map_err(|e| of_service(e, &rel, connection))?;
+            (found.into_iter().map(Pick::new).collect(), preview)
+        }
+        Place::S3 { connection, path } => {
+            let rel = s3_file(root, connection, path, env)?;
+            let read = if place.is_csv() { csv_columns(root.dir(), &rel, csv.0, csv.1) } else { file_columns(root.dir(), &rel, table, csv.1) };
+            let (found, preview) = read.map_err(|e| said_of(e, &rel, path.trim()))?;
             (found.into_iter().map(Pick::new).collect(), preview)
         }
         Place::File(path) => {

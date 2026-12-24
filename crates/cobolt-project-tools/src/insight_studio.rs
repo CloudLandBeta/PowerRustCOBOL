@@ -500,7 +500,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
         let answer = with_root(shared, |_, root| {
             let (indexed, csv) = src::local_files(root.dir());
             let (programs, unread) = src::program_names(root.dir());
-            Ok(json!({"connections": connections(root)?, "indexed": indexed, "csv": csv, "files": src::document_files(root.dir()), "rest": src::rest_connections(root), "programs": programs, "unread": unread}))
+            Ok(json!({"connections": connections(root)?, "indexed": indexed, "csv": csv, "files": src::document_files(root.dir()), "rest": src::rest_connections(root), "s3": src::aws_connections(root), "programs": programs, "unread": unread}))
         });
         return api(&mut stream, answer, head_only);
     }
@@ -687,9 +687,9 @@ fn without_secrets(text: String, secrets: &[String]) -> String {
 }
 
 /// **Add data source** in the Data step (spec 124 T6, R5, R6), as the IDE's window does it, over the same code. Each
-/// is a POST of the Studio's page, with `{"kind": "sql"|"indexed"|"csv"|"file"|"rest"|"program", "name"}`, where `name` is one
+/// is a POST of the Studio's page, with `{"kind": "sql"|"indexed"|"csv"|"file"|"rest"|"s3"|"program", "name"}`, where `name` is one
 /// `/api/places` lists: never another path or connection string. A CSV file adds `"delimiter"` and `"header"`, a workbook `"header"`,
-/// a REST connection `"path"`, what follows its address.
+/// a REST connection `"path"`, what follows its address, and an AWS connection `"path"`, `s3://bucket/folder/file`.
 ///
 /// - `/api/source/tables`: `{"tables": [{"name", "readBy"}]}`, `readBy` the source that reads it already.
 /// - `/api/source/look` `{"table"}`: its columns as they would be added, and its first rows.
@@ -717,7 +717,11 @@ fn source_route(shared: &Shared, path: &str, body: &[u8]) -> Result<Value, ApiEr
                 let path = v["path"].as_str().unwrap_or_default().trim().to_string();
                 (src::Place::Rest { connection: name.clone(), path }, src::rest_connections(root))
             }
-            _ => return Err(ApiError::Bad("\"kind\": sql, indexed, csv, file, rest or program".into())),
+            "s3" => {
+                let path = v["path"].as_str().unwrap_or_default().trim().to_string();
+                (src::Place::S3 { connection: name.clone(), path }, src::aws_connections(root))
+            }
+            _ => return Err(ApiError::Bad("\"kind\": sql, indexed, csv, file, rest, s3 or program".into())),
         };
         if !listed.contains(&name) {
             return Err(ApiError::Bad(format!("the project has no {name} to read tables from")));

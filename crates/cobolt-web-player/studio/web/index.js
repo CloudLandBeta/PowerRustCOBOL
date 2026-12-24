@@ -965,8 +965,8 @@ const addingPlace = (a, extra) => Object.assign({ kind: a.kind, name: a.name, de
 
 function choosePlace(kind, name) {
   Object.assign(state.adding, { kind, name, tables: [], ticked: [], table: '', look: null, path: '', error: '', problems: [] });
-  // A service is asked once the person has said what: its path is theirs to give.
-  if (kind === 'rest') { paintSources(); app().querySelector('.shost [data-csv="path"]')?.focus(); return; }
+  // A service or a store is asked once the person has said what: the path is theirs to give.
+  if (kind === 'rest' || kind === 's3') { paintSources(); app().querySelector('.shost [data-csv="path"]')?.focus(); return; }
   readTables();
 }
 

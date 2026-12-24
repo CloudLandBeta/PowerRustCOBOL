@@ -63,6 +63,9 @@ pub struct StepTexts {
     pub service_path: &'static str,
     pub service_note: &'static str,
     pub read_service: &'static str,
+    pub stores: &'static str,
+    pub no_stores: &'static str,
+    pub store_note: &'static str,
     pub programs: &'static str,
     pub program: &'static str,
     pub no_programs: &'static str,
@@ -102,7 +105,7 @@ impl StepTexts {
     }
 
     /// Every string, for the test that holds each language to having all of them.
-    pub fn all(&self) -> [&'static str; 65] {
+    pub fn all(&self) -> [&'static str; 68] {
         [
             self.steps,
             self.data,
@@ -145,6 +148,9 @@ impl StepTexts {
             self.service_path,
             self.service_note,
             self.read_service,
+            self.stores,
+            self.no_stores,
+            self.store_note,
             self.programs,
             self.program,
             self.no_programs,
@@ -218,10 +224,13 @@ static EN: StepTexts = StepTexts {
     service_path: "Path",
     service_note: "What follows the connection's address, such as /orders?status=open. The service is asked with GET and answers with JSON.",
     read_service: "Read",
+    stores: "Files on Amazon S3",
+    no_stores: "The project has no AWS connection: add one in the IDE, in Settings ▸ Integrations.",
+    store_note: "One file of a bucket, CSV, JSON or Excel, such as s3://sales/2026/orders.csv. It is asked for with the connection's AWS profile and region.",
     programs: "COBOL programs",
     program: "COBOL program",
     no_programs: "The Backend has no data program: one in backend/src that takes INSIGHT-REQUEST and INSIGHT-RESULT.",
-    choose_place: "Choose where the tables come from: one of the project's SQL connections, indexed files, CSV files, JSON and Excel files or data programs.",
+    choose_place: "Choose where the tables come from: one of the project's SQL connections, indexed files, CSV files, JSON and Excel files, REST services, files on Amazon S3 or data programs.",
     tables_in: "Tables in {}",
     select_all: "Select all",
     tick_note: "Tick the tables to add. Each becomes a data source with every column, typed and keyed as the source declares.",
@@ -287,10 +296,13 @@ static ES: StepTexts = StepTexts {
     service_path: "Ruta",
     service_note: "Lo que sigue a la dirección de la conexión, como /orders?status=open. El servicio se consulta con GET y responde con JSON.",
     read_service: "Leer",
+    stores: "Archivos en Amazon S3",
+    no_stores: "El proyecto no tiene conexiones de AWS: añada una en el IDE, en Configuración ▸ Integraciones.",
+    store_note: "Un archivo de un bucket, CSV, JSON o Excel, como s3://sales/2026/orders.csv. Se solicita con el perfil y la región de AWS de la conexión.",
     programs: "Programas COBOL",
     program: "Programa COBOL",
     no_programs: "El Backend no tiene programas de datos: uno en backend/src que reciba INSIGHT-REQUEST e INSIGHT-RESULT.",
-    choose_place: "Elija de dónde vienen las tablas: una de las conexiones SQL, archivos indexados, archivos CSV, JSON y Excel o programas de datos del proyecto.",
+    choose_place: "Elija de dónde vienen las tablas: una de las conexiones SQL, archivos indexados, archivos CSV, JSON y Excel, servicios REST, archivos en Amazon S3 o programas de datos del proyecto.",
     tables_in: "Tablas de {}",
     select_all: "Seleccionar todo",
     tick_note: "Marque las tablas que quiere agregar. Cada una se convierte en una fuente de datos con todas sus columnas, con los tipos y claves que declara el origen.",
@@ -356,10 +368,13 @@ static PT: StepTexts = StepTexts {
     service_path: "Caminho",
     service_note: "O que vem depois do endereço da conexão, como /orders?status=open. O serviço é consultado com GET e responde com JSON.",
     read_service: "Ler",
+    stores: "Arquivos no Amazon S3",
+    no_stores: "O projeto não tem conexão AWS: adicione uma no IDE, em Configurações ▸ Integrações.",
+    store_note: "Um arquivo de um bucket, CSV, JSON ou Excel, como s3://sales/2026/orders.csv. Ele é pedido com o perfil e a região da AWS da conexão.",
     programs: "Programas COBOL",
     program: "Programa COBOL",
     no_programs: "O Backend não tem programa de dados: um em backend/src que receba INSIGHT-REQUEST e INSIGHT-RESULT.",
-    choose_place: "Escolha de onde vêm as tabelas: uma das conexões SQL, arquivos indexados, arquivos CSV, JSON e Excel ou programas de dados do projeto.",
+    choose_place: "Escolha de onde vêm as tabelas: uma das conexões SQL, arquivos indexados, arquivos CSV, JSON e Excel, serviços REST, arquivos no Amazon S3 ou programas de dados do projeto.",
     tables_in: "Tabelas de {}",
     select_all: "Selecionar tudo",
     tick_note: "Marque as tabelas que quer adicionar. Cada uma vira uma fonte de dados com todas as colunas, com os tipos e as chaves que a origem declara.",
@@ -425,10 +440,13 @@ static JA: StepTexts = StepTexts {
     service_path: "パス",
     service_note: "接続のアドレスに続く部分です（例: /orders?status=open）。サービスは GET で呼び出され、JSON で応答します。",
     read_service: "読み込む",
+    stores: "Amazon S3 のファイル",
+    no_stores: "プロジェクトに AWS 接続がありません。IDE の「設定」▸「統合」で追加してください。",
+    store_note: "バケット内の 1 つのファイル（CSV、JSON、Excel）です（例: s3://sales/2026/orders.csv）。接続の AWS プロファイルとリージョンで取得します。",
     programs: "COBOL プログラム",
     program: "COBOL プログラム",
     no_programs: "バックエンドにデータプログラムがありません。INSIGHT-REQUEST と INSIGHT-RESULT を受け取るプログラムを backend/src に置いてください。",
-    choose_place: "表の取得元を選んでください。プロジェクトの SQL 接続、索引ファイル、CSV ファイル、JSON・Excel ファイル、データプログラムのいずれかです。",
+    choose_place: "表の取得元を選んでください。プロジェクトの SQL 接続、索引ファイル、CSV ファイル、JSON・Excel ファイル、REST サービス、Amazon S3 のファイル、データプログラムのいずれかです。",
     tables_in: "{} の表",
     select_all: "すべて選択",
     tick_note: "追加する表にチェックを付けてください。各表はすべての列を持つデータソースになり、型とキーはソースの宣言どおりです。",
@@ -494,10 +512,13 @@ static ZH: StepTexts = StepTexts {
     service_path: "路径",
     service_note: "连接地址之后的部分，例如 /orders?status=open。以 GET 方式请求服务，服务以 JSON 回答。",
     read_service: "读取",
+    stores: "Amazon S3 上的文件",
+    no_stores: "项目没有 AWS 连接：请在 IDE 的“设置”▸“集成”中添加。",
+    store_note: "存储桶中的一个文件，CSV、JSON 或 Excel，例如 s3://sales/2026/orders.csv。使用连接的 AWS 配置文件和区域来请求它。",
     programs: "COBOL 程序",
     program: "COBOL 程序",
     no_programs: "后端没有数据程序：即 backend/src 中接收 INSIGHT-REQUEST 和 INSIGHT-RESULT 的程序。",
-    choose_place: "选择表的来源：项目的某个 SQL 连接、索引文件、CSV 文件、JSON 和 Excel 文件或数据程序。",
+    choose_place: "选择表的来源：项目的某个 SQL 连接、索引文件、CSV 文件、JSON 和 Excel 文件、REST 服务、Amazon S3 上的文件或数据程序。",
     tables_in: "{} 中的表",
     select_all: "全选",
     tick_note: "勾选要添加的表。每个表都会成为一个包含全部列的数据源，类型和键沿用来源的声明。",
@@ -563,10 +584,13 @@ static FR: StepTexts = StepTexts {
     service_path: "Chemin",
     service_note: "Ce qui suit l'adresse de la connexion, comme /orders?status=open. Le service est interrogé avec GET et répond en JSON.",
     read_service: "Lire",
+    stores: "Fichiers sur Amazon S3",
+    no_stores: "Le projet n'a pas de connexion AWS : ajoutez-en une dans l'IDE, dans Paramètres ▸ Intégrations.",
+    store_note: "Un fichier d'un bucket, CSV, JSON ou Excel, comme s3://sales/2026/orders.csv. Il est demandé avec le profil et la région AWS de la connexion.",
     programs: "Programmes COBOL",
     program: "Programme COBOL",
     no_programs: "Le Backend n'a aucun programme de données : un programme de backend/src qui reçoit INSIGHT-REQUEST et INSIGHT-RESULT.",
-    choose_place: "Choisissez d'où viennent les tables : l'une des connexions SQL, fichiers indexés, fichiers CSV, JSON et Excel ou programmes de données du projet.",
+    choose_place: "Choisissez d'où viennent les tables : l'une des connexions SQL, fichiers indexés, fichiers CSV, JSON et Excel, services REST, fichiers sur Amazon S3 ou programmes de données du projet.",
     tables_in: "Tables de {}",
     select_all: "Tout sélectionner",
     tick_note: "Cochez les tables à ajouter. Chacune devient une source de données avec toutes ses colonnes, typées et avec les clés que la source déclare.",
@@ -727,7 +751,7 @@ pub fn sources_stage(doc: &Doc, selected: Option<&str>, sample: Option<&Value>, 
     for d in &doc.sources {
         let on = shown.is_some_and(|s| s.name == d.name);
         out.push_str(&format!(
-            "<li><button type=\"button\" class=\"spick{}\" data-source-table=\"{}\" aria-pressed=\"{on}\"><b>{}</b><small>{} · {}</small></button></li>",
+            "<li><button type=\"button\" class=\"spick{}\" data-source-table=\"{}\" aria-pressed=\"{on}\"><b>{}</b><small>{}{} · {}</small></button></li>",
             if on { " on" } else { "" },
             esc(&d.table.name),
             esc(&d.name),
@@ -740,6 +764,7 @@ pub fn sources_stage(doc: &Doc, selected: Option<&str>, sample: Option<&Value>, 
                 "program" => t.program,
                 _ => "SQL",
             }),
+            if d.on_s3() { " · S3" } else { "" },
             esc(&d.table.name)
         ));
     }
@@ -779,7 +804,7 @@ pub fn sources_stage(doc: &Doc, selected: Option<&str>, sample: Option<&Value>, 
 /// **Add data source** (R5), the IDE's own window in the browser: where the tables come from, the tables to tick, and
 /// the columns and first rows of the one looked at. `a` is what the page holds: `{"places": api/places, "kind",
 /// "name", "tables": [{"name", "readBy"}], "ticked": [names], "table": the one looked at, "look": api/source/look,
-/// "delimiter", "header", "path" (what follows a REST connection's address), "busy", "error", "problems": [text]}`. No credential is asked or shown: a connection is
+/// "delimiter", "header", "path" (what follows a REST connection's address, or a file on S3), "busy", "error", "problems": [text]}`. No credential is asked or shown: a connection is
 /// its name (R6).
 pub fn add_panel(a: &Value, t: &StepTexts) -> String {
     let text = |k: &str| a[k].as_str().unwrap_or_default();
@@ -791,6 +816,7 @@ pub fn add_panel(a: &Value, t: &StepTexts) -> String {
         ("csv", "csv", t.csv_files, t.no_csv),
         ("file", "files", t.documents, t.no_documents),
         ("rest", "rest", t.services, t.no_services),
+        ("s3", "s3", t.stores, t.no_stores),
         ("program", "programs", t.programs, t.no_programs),
     ] {
         out.push_str(&format!("<h4>{}</h4>", esc(title)));
@@ -829,14 +855,19 @@ pub fn add_panel(a: &Value, t: &StepTexts) -> String {
             out.push_str(&format!("<button type=\"button\" class=\"btn\" data-sourceact=\"all\">{}</button>", esc(t.select_all)));
         }
         out.push_str("</div>");
-        if kind == "rest" {
+        let service = match kind {
+            "rest" => Some(("/", t.service_note)),
+            "s3" => Some(("s3://bucket/folder/file.csv", t.store_note)),
+            _ => None,
+        };
+        if let Some((hint, note)) = service {
             out.push_str(&format!(
-                "<form class=\"scsv\" data-service><label>{} <input type=\"text\" data-csv=\"path\" value=\"{}\" placeholder=\"/\" spellcheck=\"false\" autocomplete=\"off\"></label><button type=\"submit\" class=\"btn\"{}>{}</button></form><p class=\"fnote\">{}</p>",
+                "<form class=\"scsv\" data-service><label>{} <input type=\"text\" data-csv=\"path\" value=\"{}\" placeholder=\"{hint}\" spellcheck=\"false\" autocomplete=\"off\"></label><button type=\"submit\" class=\"btn\"{}>{}</button></form><p class=\"fnote\">{}</p>",
                 esc(t.service_path),
                 esc(text("path")),
                 if busy { " disabled" } else { "" },
                 esc(t.read_service),
-                esc(t.service_note)
+                esc(note)
             ));
         }
         out.push_str(&format!("<p class=\"fnote\">{}</p><ul class=\"slist sticks\">", esc(t.tick_note)));
@@ -851,9 +882,10 @@ pub fn add_panel(a: &Value, t: &StepTexts) -> String {
             ));
         }
         out.push_str("</ul>");
-        let csv = kind == "csv";
-        // Both may lack a first row that names the columns.
-        let headed = csv || (kind == "file" && FileKind::of_path(name) == Some(FileKind::Excel));
+        // A file on S3 is one once its tables came. Both may lack a first row that names the columns.
+        let file = if kind == "s3" { text("path") } else { name };
+        let csv = kind == "csv" || (kind == "s3" && !tables.is_empty() && FileKind::of_path(file).is_none());
+        let headed = csv || (matches!(kind, "file" | "s3") && !tables.is_empty() && FileKind::of_path(file) == Some(FileKind::Excel));
         if headed {
             out.push_str("<div class=\"scsv\">");
         }

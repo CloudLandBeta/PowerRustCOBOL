@@ -215,6 +215,7 @@ pub fn regenerate_insights(project_dir: &Path) -> Result<Vec<std::path::PathBuf>
         datasources: view.datasources.clone(),
         max_rows: view.insights_settings.max_rows_per_query,
         rest: crate::project_connections(&manifest).rest,
+        aws: crate::project_connections(&manifest).aws,
     });
     let written = cobolt_codegen::insights::sync(&project_dir.join("backend"), project.as_ref(), uses_contract(project_dir))
         .map_err(|message| CompilerError::Semantic { file: manifest.display().to_string(), message })?;

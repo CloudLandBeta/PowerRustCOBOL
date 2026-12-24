@@ -200,3 +200,23 @@ fn datasource_a_model_that_contradicts_itself_is_refused() {
     let e = sem_err(&SALES.replacen("deny_groups = [\"analysts-ne\"]", "deny_groups = []", 1));
     assert_eq!(e.path, "column_policies[0].deny_groups");
 }
+
+/// T71: a file on S3 is a CSV, JSON or Excel source whose path names it, with an AWS connection.
+#[test]
+fn datasource_a_file_on_s3_names_an_aws_connection() {
+    let text = |kind: &str, more: &str| format!("format = 1\nname = \"ORDERS\"\nkind = \"{kind}\"\n{more}\n[table]\nname = \"orders\"\n\n[[table.columns]]\nname = \"region\"\ntype = \"text\"\n");
+    let read = |kind: &str, more: &str| DataSource::from_toml(&text(kind, more));
+    let ds = read("csv", "connection = \"Store\"\npath = \"s3://sales-2026/eu/orders.csv\"\ncache_seconds = 60\n").unwrap();
+    assert!(ds.on_s3() && DataSource::from_toml(&ds.to_toml()).unwrap() == ds);
+    assert!(read("json", "connection = \"Store\"\npath = \"s3://sales-2026/a.json\"\n").unwrap().on_s3());
+    assert!(!read("csv", "path = \"data/orders.csv\"\n").unwrap().on_s3());
+    for (kind, more, says) in [
+        ("csv", "path = \"s3://sales-2026/a.csv\"\n", "AWS connections"),
+        ("csv", "connection = \"Store\"\npath = \"data/a.csv\"\n", "SQL, REST and s3://"),
+        ("json", "connection = \"Store\"\npath = \"s3://sales-2026/\"\n", "name one file"),
+        ("json", "connection = \"Store\"\npath = \"s3://Sales/a.json\"\n", "not a bucket's name"),
+    ] {
+        let e = read(kind, more).unwrap_err().to_string();
+        assert!(e.contains(says), "{more}: {e}");
+    }
+}

@@ -5,7 +5,7 @@
 # See the LICENSE file in the project root for full license information.
 [package]
 name         = "cobolt-insight-files"
-description  = "The rows of a JSON file or an Excel workbook, and what a service answers, for a data source of Visual Insights (spec 117 M9)"
+description  = "The rows of a JSON file or an Excel workbook, and what a service or an S3 bucket answers, for a data source of Visual Insights (spec 117 M9)"
 version.workspace      = true
 edition.workspace      = true
 rust-version.workspace = true
@@ -25,6 +25,9 @@ ureq       = { path = "../ureq", default-features = false, features = ["json", "
 native-tls = "0.2"
 url        = "2"
 base64     = "0.22"
+# One GET of S3 is signed here: the Backend runner links no AWS SDK.
+hmac       = { workspace = true }
+sha2       = { workspace = true }
 
 [dev-dependencies]
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }

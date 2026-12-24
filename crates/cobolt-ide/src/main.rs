@@ -108,6 +108,8 @@ fn main() -> eframe::Result<()> {
     // WASM-010 T19: Build of a Web or Mobile project is the WebAssembly
     // generator and the bundler; Preview and the tools see it through the trait.
     cobolt_project_tools::web::link(std::sync::Arc::new(cobolt_project_tools::web::generator::GeneratorBackend));
+    // Spec 117 T71: a data source's file on S3 is previewed with the connection's AWS profile.
+    cobolt_project_tools::insight_source::sign_in_to_aws();
     // `--seed-examples`: copy the shipped example project into the developer's
     // own folder and exit, without opening a window.
     //

@@ -659,7 +659,8 @@ fn the_data_step_adds_a_data_source_through_its_api() {
     assert_eq!(ask("/api/source/tables", json!({"kind": "file", "name": "../branches.xlsx"})).0, 400);
 
     // A web service (117 M9): the project's REST connections by name, asked only through them.
-    assert_eq!(places["rest"], json!([]));
+    assert_eq!((&places["rest"], &places["s3"]), (&json!([]), &json!([])));
+    assert_eq!(ask("/api/source/tables", json!({"kind": "s3", "name": "Store", "path": "s3://sales-2026/a.csv"})).0, 400);
     let service = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let manifest = cobolt_project_tools::ProjectRoot::open(&proj).unwrap().manifest().to_path_buf();
     let kept = std::fs::read_to_string(&manifest).unwrap().replace("rest_connections = []\n", "");

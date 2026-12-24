@@ -543,3 +543,50 @@ fn insights_rest_data_program_asks_its_connection_and_holds_no_key() {
     refused(&RestConnection { base_url: String::new(), ..shop.clone() }, "the REST connection Shop API");
     assert!(file_data_program(&ds).unwrap_err().contains("not a JSON or Excel source"));
 }
+
+/// T71: the data program of a file on S3 parses and checks clean for each kind, brings the file into the Backend's folder
+/// before it opens it, and names the connection's variable, region and profile.
+#[test]
+fn insights_s3_data_program_brings_its_file_before_it_reads_it() {
+    use cobolt_codegen::insights::{csv_data_program, s3_data_program};
+    use cobolt_forms::connections::AwsConnection;
+    use cobolt_insight::model::DataSource;
+    let source = |kind: &str, path: &str, from: &str| {
+        DataSource::from_toml(&format!(
+            "format = 1\nname = \"ORDERS\"\nkind = \"{kind}\"\nconnection = \"Store\"\npath = \"{path}\"\n\n[table]\nname = \"orders\"\n{from}\n[[table.columns]]\nname = \"region\"\ntype = \"text\"\n"
+        ))
+        .unwrap()
+    };
+    let store = AwsConnection { id: "st-1".into(), name: "Store".into(), profile: "My team".into(), region: "sa-east-1".into(), ..Default::default() };
+    for (kind, path, from, kept, opened) in [
+        ("csv", "s3://sales-2026/eu/orders.csv", "", "ORDERS.csv", "OPEN INPUT DS-ORDERS-FILE"),
+        ("json", "s3://sales-2026/orders.jsonl", "from = \"$\"\n", "ORDERS.jsonl", "COBOL::\"INSIGHT-FILE-ROWS\""),
+        ("excel", "s3://sales-2026/orders.ODS", "from = \"Sales\"\n", "ORDERS.ods", "COBOL::\"INSIGHT-FILE-ROWS\""),
+    ] {
+        let ds = source(kind, path, from);
+        let text = s3_data_program(&ds, std::slice::from_ref(&store)).unwrap();
+        check_clean(&text).unwrap_or_else(|e| panic!("{e:?}\n{text}"));
+        for held in [
+            format!("\"address: {path}\" X\"0A\""),
+            "\"sign-in: AWS COBOLT_CONNECTION_KEY_ST_1\" X\"0A\"".into(),
+            "\"region: sa-east-1\" X\"0A\"".into(),
+            "\"profile: My team\" X\"0A\"".into(),
+            "\"keep: 300\" X\"0A\"".into(),
+            format!("COBOL::\"INSIGHT-FETCH\" ( WS-REQUEST \"data/insights/answers/{kept}\" IS-STATUS IS-MESSAGE )"),
+        ] {
+            assert!(text.contains(&held), "{held}\n{text}");
+        }
+        assert!(text.matches(&format!("data/insights/answers/{kept}")).count() == 2, "it reads what it brought: {text}");
+        assert!(text.find("INSIGHT-FETCH\"").unwrap() < text.find(opened).unwrap(), "{text}");
+    }
+    let ds = source("csv", "s3://sales-2026/a.csv", "");
+    let refused = |c: &AwsConnection, says: &str| {
+        let e = s3_data_program(&ds, std::slice::from_ref(c)).unwrap_err();
+        assert!(e.contains(says), "{says}: {e}");
+    };
+    refused(&AwsConnection { name: "Other".into(), ..store.clone() }, "the AWS connection “Store”, which the project does not have");
+    refused(&AwsConnection { region: String::new(), ..store.clone() }, "the AWS connection Store: a file on S3 needs its bucket's region");
+    // A file of the project is read as before, with no request.
+    let here = DataSource { connection: None, path: Some("data/a.csv".into()), ..ds };
+    assert!(!csv_data_program(&here).unwrap().contains("INSIGHT-FETCH"));
+}

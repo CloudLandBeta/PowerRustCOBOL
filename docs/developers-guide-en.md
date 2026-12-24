@@ -21429,7 +21429,7 @@ Making one takes three steps, which the Studio shows in its title bar (§27.3):
 Three rules shape everything in this chapter:
 
 - **The data stays in the Backend.** An insight reads indexed files, CSV, JSON and Excel files, SQL tables,
-  web services and the rows of your own COBOL programs, through programs generated into the project's Backend. The page that draws the visuals holds
+  web services, files on Amazon S3 and the rows of your own COBOL programs, through programs generated into the project's Backend. The page that draws the visuals holds
   no query text, no SQL and no PartiQL. It names the visual it wants and sends the filters as
   field names and values. The Backend builds the statement and applies the row and column
   policies.
@@ -21607,12 +21607,13 @@ publisher, or **Download it now**.
 **Add Data Source…** asks what a data tool asks: a source, then its tables.
 
 1. **Choose a source on the left.** The window lists the project's SQL Connections, its `.cidx`
-   files, its CSV files, its JSON and Excel files, its REST connections and the Backend's data programs, with a search box. **New SQL connection…** opens the IDE's
+   files, its CSV files, its JSON and Excel files, its REST connections, its AWS connections and the Backend's data programs, with a search box. **New SQL connection…** opens the IDE's
    connection dialog. The new connection is listed as soon as it is saved.
 2. **Tick the tables.** A SQL connection lists its tables and views (SQLite, PostgreSQL and
    MySQL), with a search box and **Select all**. An indexed or CSV file is one table. A
    JSON or Excel file lists its own (*A JSON file or an Excel workbook*, below), and so does a web service once you say
-   what to ask it (*A web service as a data source*, below). A data program lists its records (*A COBOL program as a data source*, below). A table
+   what to ask it (*A web service as a data source*, below), or a file on Amazon S3 once you name it (*A file on Amazon S3
+   as a data source*, below). A data program lists its records (*A COBOL program as a data source*, below). A table
    that one of the project's sources already reads says *already read by …* and is not ticked.
 3. **Look before adding.** The highlighted table shows its columns, with the type and key each
    will have, and its first 20 rows. For a CSV file, choose its separator (`,`, `;`, tab or `|`)
@@ -21717,6 +21718,50 @@ type = "decimal"
   use `https`, except on your own computer.
 - **One request.** A service that gives its list in pages gives the first page. Ask for a larger page in *Path* if the
   service allows it, or write a COBOL program that asks for each page. An answer may have up to 256 MB.
+
+**A file on Amazon S3 as a data source.** The project's AWS connections (**Settings ▸ Integrations ▸ AWS**) are
+listed in **Add Data Source…** under *Files on Amazon S3*. Choose one, type the file in *Path*, such as
+`s3://sales/2026/orders.csv`, and press **Read**. The file is then a source like the same file in the project's
+`data` folder: CSV (`.csv`, `.tsv`, `.txt`), JSON or Excel, with the same tables, separator and header.
+
+```toml
+format        = 1
+name          = "ORDERS"
+kind          = "csv"
+connection    = "Store"
+path          = "s3://sales/2026/orders.csv"
+delimiter     = ";"
+header        = true
+cache_seconds = 3600
+
+[table]
+name = "orders"
+
+[[table.columns]]
+name = "region"
+type = "text"
+
+[[table.columns]]
+name = "total"
+type = "decimal"
+```
+
+- **The connection's region** must be the bucket's. The Build writes it, and the profile's name, into the program,
+  so build again after changing them.
+- **How often it is brought.** The Backend keeps the file in `data/insights/answers/` and uses it for
+  `cache_seconds`, 300 when the line is absent; `0` brings it for every visual. After that time, a file that cannot
+  be brought is reported on the visual, and the old one is not shown as new. A file may have up to 256 MB.
+- **Whose keys.** In the IDE and with `rcrun`, the connection's AWS CLI profile signs the request, as it does for the
+  AWS controls: static keys, `aws login`, IAM Identity Center or a role. A packaged Backend takes the first of
+  these that it finds:
+  1. the connection's variable, `COBOLT_CONNECTION_KEY_<CONNECTION-ID>`, written `<key id>:<secret>`, or
+     `<key id>:<secret>:<token>`;
+  2. `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`;
+  3. the role of its ECS or EKS container (Pod Identity), or of its EC2 machine. This is the best choice on AWS: there is no key to
+     keep, and the role is renewed by itself.
+- **The permission** they need is `s3:GetObject` on the file. With `s3:ListBucket` too, a file that is not there is
+  reported as missing; without it, S3 only says that the request was refused.
+- **Another service that speaks S3**: name its address in `AWS_ENDPOINT_URL_S3`, the AWS tools' own variable.
 
 **A COBOL program as a data source.** When the rows need a calculation, a rule or a file no other
 kind reads, write a program that hands them over. It goes in `backend/src/`, and it takes the data
@@ -21990,7 +22035,7 @@ else *Visuals*.
 1. **Data**: the project's data sources. Select one to see its columns, with their type, whether
    they are a key and their sensitivity, and its first rows, which the IDE reads. **+ Add data
    source** does what the IDE's *Add Data Source* window does: choose a SQL connection, an indexed
-   file, a CSV, JSON or Excel file, a REST connection or a COBOL program, tick the tables, click one to look at it, and press
+   file, a CSV, JSON or Excel file, a REST connection, a file on Amazon S3 or a COBOL program, tick the tables, click one to look at it, and press
    **Add**. The IDE reads the source and writes the `.cdsrc` files; no user, password or key reaches the browser. A new SQL
    connection is made in the IDE, under **SQL Connections**, where its password is kept.
 2. **Queries**: the project's queries (*Building a query*, below). A ✓ marks the queries this
@@ -22952,7 +22997,7 @@ installed, replaces what they changed. On a development computer,
   keeps the player it was published with, which draws eight: publish the insight again to see its
   treemaps, scatters, heatmaps and 3D columns.
 - **Not yet:** asking in words, notes, export, sharing, data sources other than SQL, indexed,
-  CSV, JSON and Excel files, REST services and COBOL programs, and moving or resizing cards with the mouse in the Studio. `Paper` shows the page's
+  CSV, JSON and Excel files, REST services, files on Amazon S3 and COBOL programs, and moving or resizing cards with the mouse in the Studio. `Paper` shows the page's
   summary, not its drawn print layout with data.
 - **Identity and Backend.** The page reads its data through the Backend the form was given
   (`COBOLT_BACKEND_URL`), as the application, as the user of its `InsightIdentity`, or, on a

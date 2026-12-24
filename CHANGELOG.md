@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.265 — 2026-12-24
+
+**A file on Amazon S3 can be a data source of Visual Insights (spec 117 M9).** The project's AWS connections are listed under *Files on Amazon S3* in **Add Data Source…** and in the Studio's *Data* step. Type the file, such as `s3://sales/2026/orders.csv`, press **Read**, and it is a source like the same CSV, JSON or Excel file in the project. Agents add one with `datasource_add`, giving the `s3://` path and the connection. The Backend brings the file, on the interpreter and in the compiled Backend, and keeps it for five minutes or for the `cache_seconds` of the source.
+
+- In the IDE and with `rcrun`, the connection's AWS CLI profile signs the request, `aws login` and IAM Identity Center included. A packaged Backend signs with the connection's `COBOLT_CONNECTION_KEY_…` variable, the standard `AWS_…` variables, or the role of its container or machine.
+- A packaged Backend still carries no AWS SDK: it signs the one request itself.
+- A refusal says what to correct (the region, the keys, the permission, a file that is not there) and names neither the bucket nor the file on the page.
+
+The Studio is rebuilt.
+
 ## 2.1.264 — 2026-12-24
 
 **The Studio shows an insight's versions and what they changed (spec 117 M15).** **Versions**, in the title bar, lists every published version with its author, date, notes and the targets that serve it. Under the list it compares two versions, or a version and the draft, as Version History ▸ Compare does in the IDE. It opens on the newest version and the draft, so it shows what publishing now would change.

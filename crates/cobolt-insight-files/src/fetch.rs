@@ -4,7 +4,7 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! What a service answers, kept in a file (spec 117 M9, T70): the [`cobolt_insight::files::FetchFile`] of both engines
+//! What a service or an S3 bucket ([`crate::aws`]) answers, kept in a file (spec 117 M9, T70, T71): the [`cobolt_insight::files::FetchFile`] of both engines
 //! and of the IDE's preview.
 //!
 //! - **Kept.** The file is used until it is `keep` seconds old, and then asked for again. Beside it, `<file>.asked` holds
@@ -46,7 +46,12 @@ pub fn fetch_with(ask: &Fetch, file: &Path, env: &dyn Fn(&str) -> Option<String>
     if fresh(file, ask.keep_seconds) && std::fs::read_to_string(&asked).is_ok_and(|was| was == request) {
         return Ok(());
     }
-    let server = cobolt_insight::files::host_of(&ask.address).map_or("the service", |(_, h)| h);
+    // A bucket's name is the project's own business: a visual may show this message.
+    let server = match cobolt_insight::files::host_of(&ask.address) {
+        Some(("s3", _)) => "S3",
+        Some((_, host)) => host,
+        None => "the service",
+    };
     let answer = send(ask, env).map_err(|e| format!("{server}: {e}"))?;
     keep(answer, file, &asked, &request).map_err(|e| format!("{server}: {e}"))
 }
@@ -71,17 +76,6 @@ fn fresh(file: &Path, keep: u32) -> bool {
 }
 
 fn send(ask: &Fetch, env: &dyn Fn(&str) -> Option<String>) -> Result<ureq::Response, String> {
-    let key = match &ask.sign_in {
-        None => None,
-        Some((how, variable)) => {
-            let key = env(variable).map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
-            let key = key.ok_or_else(|| format!("its key is not set: give it in the environment variable {variable}"))?;
-            if key.contains(['\r', '\n']) {
-                return Err(format!("the key in {variable} has more than one line"));
-            }
-            Some(sign(*how, &key))
-        }
-    };
     let tls = native_tls::TlsConnector::builder()
         .danger_accept_invalid_certs(!ask.verify_tls)
         .danger_accept_invalid_hostnames(!ask.verify_tls)
@@ -89,20 +83,29 @@ fn send(ask: &Fetch, env: &dyn Fn(&str) -> Option<String>) -> Result<ureq::Respo
         .map_err(|_| "a secure connection could not be prepared".to_string())?;
     // Redirects are followed here, not by the client, which would send the key wherever it is told to.
     let agent = ureq::AgentBuilder::new().tls_connector(Arc::new(tls)).redirects(0).user_agent("PowerRustCOBOL").timeout(Duration::from_secs(ask.timeout_seconds.into())).build();
+    let key = match &ask.sign_in {
+        None => None,
+        Some((SignIn::Aws, variable)) => {
+            let (at, headers) = crate::aws::signed(ask, variable, env)?;
+            let answer = call(&agent, &at, &headers)?;
+            return match answer.status() {
+                200..=299 => Ok(answer),
+                code => Err(crate::aws::refusal(code, &beginning(answer))),
+            };
+        }
+        Some((how, variable)) => {
+            let key = env(variable).map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
+            let key = key.ok_or_else(|| format!("its key is not set: give it in the environment variable {variable}"))?;
+            if key.contains(['\r', '\n']) {
+                return Err(format!("the key in {variable} has more than one line"));
+            }
+            sign(*how, &key).map(|(name, value)| (name.to_string(), value))
+        }
+    };
+    let headers: Vec<(String, String)> = ask.headers.iter().cloned().chain(key).collect();
     let mut at = url::Url::parse(&ask.address).map_err(|_| "the address is not one".to_string())?;
     for _ in 0..=REDIRECTS {
-        let mut r = agent.request_url("GET", &at);
-        for (k, v) in &ask.headers {
-            r = r.set(k, v);
-        }
-        if let Some((k, v)) = &key {
-            r = r.set(k, v);
-        }
-        let answer = match r.call() {
-            Ok(a) | Err(ureq::Error::Status(_, a)) => a,
-            // Its `Display` holds the whole address; its kind does not.
-            Err(ureq::Error::Transport(t)) => return Err(unreachable_words(&t)),
-        };
+        let answer = call(&agent, &at, &headers)?;
         match answer.status() {
             200..=299 => return Ok(answer),
             301 | 302 | 303 | 307 | 308 if ask.redirects => {
@@ -121,6 +124,26 @@ fn send(ask: &Fetch, env: &dyn Fn(&str) -> Option<String>) -> Result<ureq::Respo
     Err("it redirects without end".into())
 }
 
+/// One `GET`, whatever its status.
+fn call(agent: &ureq::Agent, at: &url::Url, headers: &[(String, String)]) -> Result<ureq::Response, String> {
+    let mut r = agent.request_url("GET", at);
+    for (k, v) in headers {
+        r = r.set(k, v);
+    }
+    match r.call() {
+        Ok(a) | Err(ureq::Error::Status(_, a)) => Ok(a),
+        // Its `Display` holds the whole address; its kind does not.
+        Err(ureq::Error::Transport(t)) => Err(unreachable_words(&t)),
+    }
+}
+
+/// The first 4 KB of an answer's text.
+fn beginning(answer: ureq::Response) -> String {
+    let mut text = Vec::new();
+    let _ = answer.into_reader().take(4096).read_to_end(&mut text);
+    String::from_utf8_lossy(&text).into_owned()
+}
+
 fn unreachable_words(t: &ureq::Transport) -> String {
     match t.kind() {
         ureq::ErrorKind::Dns => "there is no such server".into(),
@@ -130,14 +153,15 @@ fn unreachable_words(t: &ureq::Transport) -> String {
     }
 }
 
-/// The header a key is sent in, as a project's REST connection sends it from a form.
-fn sign(how: SignIn, key: &str) -> (&'static str, String) {
-    match how {
+/// The header a key is sent in, as a project's REST connection sends it from a form; none for a sign-in that sends no key.
+fn sign(how: SignIn, key: &str) -> Option<(&'static str, String)> {
+    Some(match how {
+        SignIn::Aws => return None,
         SignIn::Bearer => ("Authorization", format!("Bearer {key}")),
         SignIn::Basic if key.contains(':') => ("Authorization", format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(key))),
         SignIn::Basic => ("Authorization", format!("Basic {key}")),
         SignIn::ApiKey => ("X-API-Key", key.to_string()),
-    }
+    })
 }
 
 fn keep(answer: ureq::Response, file: &Path, asked: &Path, request: &str) -> Result<(), String> {

@@ -13,10 +13,12 @@
 //! A value is text, as every data program hands values back: a number with the digits the file holds, a date as
 //! `YYYY-MM-DD`, a boolean as `true` or `false`, and `None` for a missing or null one.
 
+mod aws;
 mod excel;
 mod fetch;
 mod json;
 
+pub use aws::{sign_in_with, AwsKeys, AwsSignIn};
 pub use fetch::{fetch, fetch_with};
 
 use std::path::Path;

@@ -31,7 +31,7 @@
 //! Like the identity programs, it holds its groups itself rather than `COPY` them, from the same
 //! item tables as the copybooks, so the two cannot drift.
 
-use cobolt_forms::connections::RestConnection;
+use cobolt_forms::connections::{AwsConnection, RestConnection};
 
 /// The folder, under `backend/generated/`, these files are in.
 pub const INSIGHTS_DIR: &str = "insights";
@@ -326,6 +326,8 @@ pub struct ProjectInsights {
     pub max_rows: u32,
     /// `[[integrations.rest_connections]]`: what a REST source names.
     pub rest: Vec<RestConnection>,
+    /// `[[integrations.aws_connections]]`: what a file on S3 names.
+    pub aws: Vec<AwsConnection>,
 }
 
 /// Every file of `backend/generated/insights/` for `project`, by name: [`files`], then each data source's program
@@ -359,6 +361,7 @@ pub fn project_files(project: &ProjectInsights) -> Result<Vec<(String, String)>,
         }
         let program = match ds.kind {
             SourceKind::Sql => sql_data_program(&ds),
+            SourceKind::Csv | SourceKind::Json | SourceKind::Excel if ds.on_s3() => s3_data_program(&ds, &project.aws),
             SourceKind::Csv => csv_data_program(&ds),
             SourceKind::Program => program_data_program(&ds),
             SourceKind::Json | SourceKind::Excel => file_data_program(&ds),
@@ -1310,7 +1313,44 @@ pub fn rest_data_program(ds: &cobolt_insight::model::DataSource, rest: &[RestCon
     table_data_program(ds, cobolt_insight::files::FileKind::Json, &format!("{ANSWERS_DIR}/{}.json", ds.name), Some(&ask))
 }
 
-/// Where the Backend keeps what the services of its REST sources answered.
+/// `ds-<name>.cbl` for a file on S3 (spec 117 §7.3, T71): `COBOL::"INSIGHT-FETCH"` brings the file, signed, unless the one
+/// brought before is still new enough, and the rest is the program of the same file in the Backend's folder. It names the
+/// variable that may hold the connection's keys and the connection's profile, as the project does. `aws` is the project's
+/// AWS connections.
+pub fn s3_data_program(ds: &cobolt_insight::model::DataSource, aws: &[AwsConnection]) -> Result<String, String> {
+    let path = ds.path.as_deref().unwrap_or_default().trim();
+    if !ds.on_s3() {
+        return Err(format!("the data source {} is not a file on S3", ds.name));
+    }
+    let named = ds.connection.as_deref().unwrap_or_default().trim();
+    let connection = aws.iter().find(|c| c.name.trim() == named).ok_or_else(|| format!("the data source {} reads the AWS connection “{named}”, which the project does not have", ds.name))?;
+    let ask = s3_request(connection, path, ds.cache_seconds)?;
+    let brought = format!("{ANSWERS_DIR}/{}.{}", ds.name, path.rsplit('.').next().unwrap_or_default().to_ascii_lowercase());
+    match ds.kind.file() {
+        Some(kind) => {
+            // The reader goes by the kind, and a workbook's own ending says which of its formats it is.
+            let brought = if kind.endings().iter().any(|e| brought.ends_with(&format!(".{e}"))) { brought } else { format!("{ANSWERS_DIR}/{}.{}", ds.name, kind.endings()[0]) };
+            table_data_program(ds, kind, &brought, Some(&ask))
+        }
+        None => csv_program(ds, &format!("{ANSWERS_DIR}/{}.csv", ds.name), Some(&ask)),
+    }
+}
+
+/// How long one file of S3 may take: it may have 256 MB.
+const S3_SECONDS: u32 = 300;
+
+/// What a file on S3 is asked with: `path` (`s3://bucket/folder/file`), signed for `connection`'s region.
+pub fn s3_request(connection: &AwsConnection, path: &str, keep_seconds: Option<u32>) -> Result<cobolt_insight::files::Fetch, String> {
+    use cobolt_insight::files::{Fetch, SignIn, KEEP_SECONDS};
+    let given = |s: &str| Some(s.trim().to_string()).filter(|s| !s.is_empty());
+    let mut ask = Fetch::new(path.trim());
+    ask.sign_in = Some((SignIn::Aws, cobolt_forms::connections::connection_key_env(&connection.id)));
+    (ask.region, ask.profile) = (given(&connection.region), given(&connection.profile));
+    (ask.keep_seconds, ask.timeout_seconds) = (keep_seconds.unwrap_or(KEEP_SECONDS), S3_SECONDS);
+    Fetch::of_text(&ask.to_text()).map_err(|e| format!("the AWS connection {}: {e}", connection.name))
+}
+
+/// Where the Backend keeps what the services of its REST sources answered, and the files it brought from S3.
 pub const ANSWERS_DIR: &str = "data/insights/answers";
 
 /// What a REST source asks: `connection`'s address with `path` after it, its headers, and its key by the name of the
@@ -1357,21 +1397,9 @@ fn table_data_program(ds: &cobolt_insight::model::DataSource, kind: cobolt_insig
     let columns = column_map(ds, |c| c.from.clone().unwrap_or_else(|| c.name.clone()));
     let (request_item, fetch) = match ask {
         None => (String::new(), String::new()),
-        Some(ask) => {
-            let text = ask.to_text();
-            let lines: Vec<&str> = text.lines().collect();
-            if let Some(long) = lines.iter().find(|l| !physical_ok(l)) {
-                let what = long.split(':').next().unwrap_or_default();
-                return Err(format!("the data source {name}: the {what} of its request cannot be written into its program: one line of at most {COLUMN_WIDTH} characters"));
-            }
-            let lines: String = lines.iter().map(|l| format!("                   {} X\"0A\"\n", literal(l))).collect();
-            (
-                format!("       01 WS-REQUEST PIC X({}).\n", text.len()),
-                format!("           IF IS-STATUS = \"00\"\n               STRING\n{lines}                   DELIMITED BY SIZE INTO WS-REQUEST\n               END-STRING\n               COBOL::\"INSIGHT-FETCH\" ( WS-REQUEST {} IS-STATUS IS-MESSAGE )\n           END-IF\n", literal(path)),
-            )
-        }
+        Some(ask) => fetch_step(name, ask, path)?,
     };
-    let word_of_source = if ask.is_some() { "REST" } else { kind.word() };
+    let word_of_source = if ds.kind == cobolt_insight::model::SourceKind::Rest { "REST" } else { kind.word() };
     Ok(format!(
         r#"{banner}      *> DS-{name}: the data program of the {word_of_source} data source {name} (spec 117 §7.3). The runner reads the table
       *> of the file into the batch, and applies the request's filters.
@@ -1421,6 +1449,21 @@ fn table_data_program(ds: &cobolt_insight::model::DataSource, kind: cobolt_insig
         table = literal(table),
         header = if ds.header.unwrap_or(true) { "Y" } else { "N" },
         find_column = find_column_paragraph(name, &columns),
+    ))
+}
+
+/// The item that holds `ask`'s text, and the statements that bring what it asks for into `path`.
+fn fetch_step(name: &str, ask: &cobolt_insight::files::Fetch, path: &str) -> Result<(String, String), String> {
+    let text = ask.to_text();
+    let lines: Vec<&str> = text.lines().collect();
+    if let Some(long) = lines.iter().find(|l| !physical_ok(l)) {
+        let what = long.split(':').next().unwrap_or_default();
+        return Err(format!("the data source {name}: the {what} of its request cannot be written into its program: one line of at most {COLUMN_WIDTH} characters"));
+    }
+    let lines: String = lines.iter().map(|l| format!("                   {} X\"0A\"\n", literal(l))).collect();
+    Ok((
+        format!("       01 WS-REQUEST PIC X({}).\n", text.len()),
+        format!("           IF IS-STATUS = \"00\"\n               STRING\n{lines}                   DELIMITED BY SIZE INTO WS-REQUEST\n               END-STRING\n               COBOL::\"INSIGHT-FETCH\" ( WS-REQUEST {} IS-STATUS IS-MESSAGE )\n           END-IF\n", literal(path)),
     ))
 }
 
@@ -1509,6 +1552,11 @@ pub fn extract_data_program(ds: &cobolt_insight::model::DataSource) -> Result<St
 }
 
 pub fn csv_data_program(ds: &cobolt_insight::model::DataSource) -> Result<String, String> {
+    csv_program(ds, ds.path.as_deref().unwrap_or_default(), None)
+}
+
+/// [`csv_data_program`] over the file `path`, after `ask` when there is one.
+fn csv_program(ds: &cobolt_insight::model::DataSource, path: &str, ask: Option<&cobolt_insight::files::Fetch>) -> Result<String, String> {
     use cobolt_insight::model::SourceKind;
     if ds.kind != SourceKind::Csv {
         return Err(format!("the data source {} is not a CSV source", ds.name));
@@ -1517,7 +1565,13 @@ pub fn csv_data_program(ds: &cobolt_insight::model::DataSource) -> Result<String
         return Err(format!("“{}” is not a data source's name: use 2 to 29 capital letters, digits or hyphens, a letter first and not a hyphen last", ds.name));
     }
     let name = ds.name.as_str();
-    let path = ds.path.as_deref().unwrap_or_default();
+    let (request_item, fetch) = match ask {
+        None => (String::new(), String::new()),
+        Some(ask) => {
+            let (item, step) = fetch_step(name, ask, path)?;
+            (item, format!("{step}           IF IS-STATUS NOT = \"00\"\n               GOBACK\n           END-IF\n"))
+        }
+    };
     if !physical_ok(path) {
         return Err(format!("the data source {name} reads the file “{path}”, which cannot be written into its program: one line of at most {COLUMN_WIDTH} characters"));
     }
@@ -1629,7 +1683,7 @@ pub fn csv_data_program(ds: &cobolt_insight::model::DataSource) -> Result<String
        01 WS-MATCH PIC X(1).
        01 WS-HIT PIC X(1).
        01 WS-LIMITED PIC X(1).
-{shared}       LINKAGE SECTION.
+{shared}{request_item}       LINKAGE SECTION.
 {request}{result}
        PROCEDURE DIVISION USING INSIGHT-REQUEST INSIGHT-RESULT.
        MAIN-PARA.
@@ -1638,7 +1692,7 @@ pub fn csv_data_program(ds: &cobolt_insight::model::DataSource) -> Result<String
            MOVE "N" TO IS-PUSHED-DOWN WS-LONG WS-OPENED WS-EOF WS-EMPTY WS-LIMITED
            MOVE "Y" TO WS-FIRST
            MOVE 0 TO WS-HANDED WS-HEADER-COUNT WS-FILTER-COUNT
-           OPEN INPUT DS-{name}-FILE
+{fetch}           OPEN INPUT DS-{name}-FILE
            IF WS-FS NOT = "00"
                PERFORM FILE-FAILED
            ELSE
