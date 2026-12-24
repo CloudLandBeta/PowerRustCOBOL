@@ -98,16 +98,18 @@ struct ProjectSql {
     credentials: Vec<(String, String)>,
     /// The model providers with a key on file: address and key.
     models: Vec<(String, String)>,
+    /// The REST connections with a key on file: name, variable and key.
+    services: Vec<(String, String, String)>,
 }
 
-/// Record the open project's file, name, SQL credentials and model providers' keys. Called when a
+/// Record the open project's file, name, SQL credentials, model providers' keys and REST connections' keys. Called when a
 /// project loads, whenever it is saved, and when an SQL connection's
 /// credentials change.
-pub fn set_project_sql(manifest: Option<&std::path::Path>, app: &str, credentials: Vec<(String, String)>, models: Vec<(String, String)>) {
+pub fn set_project_sql(manifest: Option<&std::path::Path>, app: &str, credentials: Vec<(String, String)>, models: Vec<(String, String)>, services: Vec<(String, String, String)>) {
     cobolt_runtime::publish_format_locale(&manifest.map(cobolt_compiler::project_locale).unwrap_or_default());
     cobolt_runtime::publish_format_currency(&manifest.map(cobolt_compiler::project_currency).unwrap_or_default());
     if let Ok(mut g) = PROJECT_SQL.lock() {
-        *g = manifest.map(|m| ProjectSql { manifest: m.to_path_buf(), app: app.to_string(), credentials, models });
+        *g = manifest.map(|m| ProjectSql { manifest: m.to_path_buf(), app: app.to_string(), credentials, models, services });
     }
 }
 
@@ -132,6 +134,7 @@ fn sql_credentials_for(recorded: Option<ProjectSql>, project_dir: &std::path::Pa
         Some(dir) if same(dir, project_dir) => {
             let mut out = p.credentials;
             out.extend(insight_model_keys(&p.manifest, &p.models));
+            out.extend(insight_service_keys(&p.manifest, &p.services));
             out
         }
         _ => Vec::new(),
@@ -150,6 +153,20 @@ fn insight_model_keys(manifest: &std::path::Path, models: &[(String, String)]) -
         let at = server_of(url)?;
         models.iter().find(|(endpoint, _)| server_of(endpoint).as_deref() == Some(at.as_str())).map(|(_, key)| key.clone())
     })
+}
+
+/// The keys of the services the project's REST data sources ask (spec 117 T70): only the connections a source names, so a
+/// Backend is given no key it has no use for.
+fn insight_service_keys(manifest: &std::path::Path, services: &[(String, String, String)]) -> Vec<(String, String)> {
+    use cobolt_insight::model::{DataSource, SourceKind};
+    if services.is_empty() {
+        return Vec::new();
+    }
+    let Ok(view) = cobolt_compiler::project_manifest_view(manifest) else { return Vec::new() };
+    let dir = manifest.parent().unwrap_or(std::path::Path::new("."));
+    let sources = view.datasources.iter().filter_map(|rel| DataSource::from_toml(&std::fs::read_to_string(dir.join(rel)).ok()?).ok());
+    let named: Vec<String> = sources.filter(|d| d.kind == SourceKind::Rest).filter_map(|d| d.connection).collect();
+    services.iter().filter(|(name, ..)| named.iter().any(|n| n.trim() == name.trim())).map(|(_, var, key)| (var.clone(), key.clone())).collect()
 }
 
 /// An address's scheme, host and port, in lower case.
@@ -911,6 +928,23 @@ mod stop_tests {
         assert!(insight_model_keys(&manifest, &[]).is_empty());
     }
 
+    /// Spec 117 T70: the Backend gets the key of a REST connection a data source names, and of no other.
+    #[test]
+    fn a_rest_sources_key_reaches_the_backend_and_no_other_connections_does() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("insights/datasources")).unwrap();
+        std::fs::write(
+            dir.path().join("insights/datasources/ORDERS.cdsrc"),
+            "format = 1\nname = \"ORDERS\"\nkind = \"rest\"\nconnection = \"Shop API\"\npath = \"/orders\"\n\n[table]\nname = \"orders\"\nfrom = \"$\"\n\n[[table.columns]]\nname = \"id\"\ntype = \"integer\"\n",
+        )
+        .unwrap();
+        let manifest = dir.path().join("cobolt.toml");
+        std::fs::write(&manifest, "[project]\nname = \"T70\"\nversion = \"0.1.0\"\nmain = \"main.cbl\"\n\n[files]\ndatasources = [\"insights/datasources/ORDERS.cdsrc\"]\n").unwrap();
+        let services = [("Shop API", "KEY_SHOP", "one"), ("Billing", "KEY_BILLING", "two")].map(|(a, b, c)| (a.to_owned(), b.to_owned(), c.to_owned()));
+        assert_eq!(insight_service_keys(&manifest, &services), [("KEY_SHOP".to_owned(), "one".to_owned())]);
+        assert!(insight_service_keys(&manifest, &[]).is_empty());
+    }
+
     /// The Backend the IDE starts gets the open project's SQL credentials from the vault (the Cnd_PRC report: it got
     /// none and could not connect until the developer set `CND_PRC_PROJECT_SQL_CONDOMINIO_USER` and `_PASSWORD` by hand);
     /// a process started in any other folder gets none.
@@ -925,7 +959,7 @@ mod stop_tests {
             ("CND_PRC_PROJECT_SQL_CONDOMINIO_USER".to_owned(), "app".to_owned()),
             ("CND_PRC_PROJECT_SQL_CONDOMINIO_PASSWORD".to_owned(), "s3cret".to_owned()),
         ];
-        let recorded = || Some(ProjectSql { manifest: project.join("Cnd_PRC.project.toml"), app: "Cnd_PRC.project".into(), credentials: creds.clone(), models: Vec::new() });
+        let recorded = || Some(ProjectSql { manifest: project.join("Cnd_PRC.project.toml"), app: "Cnd_PRC.project".into(), credentials: creds.clone(), models: Vec::new(), services: Vec::new() });
         assert_eq!(sql_credentials_for(recorded(), &project), creds, "the open project's folder");
         assert_eq!(sql_credentials_for(recorded(), &project.join(".").join("..").join("Cnd_PRC")), creds, "spelt another way");
         assert!(sql_credentials_for(recorded(), &other).is_empty(), "another folder");

@@ -271,6 +271,10 @@ impl CallHost for Host {
         Some(cobolt_server::engine::READ_FILES)
     }
 
+    fn fetcher(&self) -> Option<cobolt_server::engine::FetchFile> {
+        Some(cobolt_server::engine::FETCH_FILE)
+    }
+
     fn cancel_requested(&self) -> bool {
         self.requested.load(Ordering::SeqCst)
     }

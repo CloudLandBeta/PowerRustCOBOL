@@ -44,10 +44,17 @@ pub const IMPORT_ROW: &str = "ins_row";
 /// the bytes of the reason, written at `buf` (at most `cap`): the built-in's status 90. The five texts are read before
 /// anything is written, so they may lie in the answer area.
 pub const IMPORT_FILE: &str = "ins_file";
+
+/// `INSIGHT-FETCH`'s import (A65).
+///
+/// `ins_fetch(request, request_len, file, file_len, buf, cap) -> i32`: what a service answers, kept in a file of the
+/// Backend's folder. 0 when it is there, else the bytes of the reason, written at `buf` (at most `cap`): the built-in's
+/// status 90. Both texts are read before anything is written, so they may lie in the answer area.
+pub const IMPORT_FETCH: &str = "ins_fetch";
 /// `INSIGHT-ANSWER`'s import.
 pub const IMPORT_ANSWER: &str = "ins_answer";
 /// Every import of the capability `insights`, in ABI order.
-pub const IMPORTS: [&str; 5] = [IMPORT, IMPORT_NEXT, IMPORT_ROW, IMPORT_ANSWER, IMPORT_FILE];
+pub const IMPORTS: [&str; 6] = [IMPORT, IMPORT_NEXT, IMPORT_ROW, IMPORT_ANSWER, IMPORT_FILE, IMPORT_FETCH];
 
 /// `ins_next`'s answer: the handle in bits 32 to 62, the record's bytes in bits 0 to 31.
 pub fn pack_next(handle: u32, len: u32) -> i64 {

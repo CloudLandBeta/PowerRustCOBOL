@@ -21428,8 +21428,8 @@ Making one takes three steps, which the Studio shows in its title bar (§27.3):
 
 Three rules shape everything in this chapter:
 
-- **The data stays in the Backend.** An insight reads indexed files, CSV, JSON and Excel files, SQL tables
-  and the rows of your own COBOL programs, through programs generated into the project's Backend. The page that draws the visuals holds
+- **The data stays in the Backend.** An insight reads indexed files, CSV, JSON and Excel files, SQL tables,
+  web services and the rows of your own COBOL programs, through programs generated into the project's Backend. The page that draws the visuals holds
   no query text, no SQL and no PartiQL. It names the visual it wants and sends the filters as
   field names and values. The Backend builds the statement and applies the row and column
   policies.
@@ -21607,11 +21607,12 @@ publisher, or **Download it now**.
 **Add Data Source…** asks what a data tool asks: a source, then its tables.
 
 1. **Choose a source on the left.** The window lists the project's SQL Connections, its `.cidx`
-   files, its CSV files, its JSON and Excel files and the Backend's data programs, with a search box. **New SQL connection…** opens the IDE's
+   files, its CSV files, its JSON and Excel files, its REST connections and the Backend's data programs, with a search box. **New SQL connection…** opens the IDE's
    connection dialog. The new connection is listed as soon as it is saved.
 2. **Tick the tables.** A SQL connection lists its tables and views (SQLite, PostgreSQL and
    MySQL), with a search box and **Select all**. An indexed or CSV file is one table. A
-   JSON or Excel file lists its own (*A JSON file or an Excel workbook*, below), and a data program lists its records (*A COBOL program as a data source*, below). A table
+   JSON or Excel file lists its own (*A JSON file or an Excel workbook*, below), and so does a web service once you say
+   what to ask it (*A web service as a data source*, below). A data program lists its records (*A COBOL program as a data source*, below). A table
    that one of the project's sources already reads says *already read by …* and is not ticked.
 3. **Look before adding.** The highlighted table shows its columns, with the type and key each
    will have, and its first 20 rows. For a CSV file, choose its separator (`,`, `;`, tab or `|`)
@@ -21673,6 +21674,49 @@ type = "decimal"
 `A3:D` starts at the header's row and goes down to the last row that has a value. Column types come from the
 first 200 rows, as for a CSV file. Numbers written with leading zeros, such as `00123`, are read as text, so they
 keep their zeros.
+
+**A web service as a data source.** The project's REST connections (**Settings ▸ Integrations ▸ REST
+connections**) are listed in **Add Data Source…** under *REST services*. Choose one, type in *Path* what follows its
+address, such as `/orders?status=open`, and press **Read**. The IDE asks the service once, with `GET`, and shows
+the answer's tables. The service must answer with JSON, and its lists become tables exactly as those of a JSON
+file do.
+
+```toml
+format        = 1
+name          = "ORDERS"
+kind          = "rest"
+connection    = "Shop API"
+path          = "/orders?status=open"
+cache_seconds = 600
+
+[table]
+name = "orders"
+from = "$.items"
+
+[[table.columns]]
+name = "region"
+from = "shop.region"
+type = "text"
+
+[[table.columns]]
+name = "total"
+type = "decimal"
+```
+
+- **How often it is asked.** The Backend keeps an answer in `data/insights/answers/` and uses it for
+  `cache_seconds`, 300 when the line is absent, so a page with ten visuals does not send ten requests. `0` asks the
+  service for every visual. After that time, a service that fails or refuses is reported on the visual: an old
+  answer is never shown as a new one.
+- **The key** stays where the connection keeps it. The IDE uses the one in its key store, for the preview and
+  for the Backend it starts. On a server, set the connection's variable,
+  `COBOLT_CONNECTION_KEY_<CONNECTION-ID>`, for the Backend. The `.cdsrc` and the generated program hold only the
+  variable's name.
+- **What is sent.** The connection's address, headers, sign-in, timeout, redirects and certificate check are the
+  ones a form's RestClient uses, and they are written into the program by the Build, so build again after changing
+  them. A redirect is followed only on the same server, so the key never reaches another one. A service with a key must
+  use `https`, except on your own computer.
+- **One request.** A service that gives its list in pages gives the first page. Ask for a larger page in *Path* if the
+  service allows it, or write a COBOL program that asks for each page. An answer may have up to 256 MB.
 
 **A COBOL program as a data source.** When the rows need a calculation, a rule or a file no other
 kind reads, write a program that hands them over. It goes in `backend/src/`, and it takes the data
@@ -21792,6 +21836,9 @@ What the program does, in the contract's terms:
   file or an Excel workbook. Give it the batch handle, the path, `"JSON"` or `"EXCEL"`, the table, `"Y"` or `"N"`
   for the header, the columns in the order of `IR-FIELD` with a tab between them, `IS-STATUS` and
   `IS-MESSAGE`. Use it when the program chooses which file to read.
+- **A web service can be asked in one step.** `COBOL::"INSIGHT-FETCH"` leaves what a service answers in a file of
+  the Backend's folder, which `INSIGHT-FILE-ROWS` then reads. The program that the Build generates for a REST source is
+  an example: `backend/generated/insights/ds-orders.cbl`.
 - **To refuse**, move `90` to `IS-STATUS` and the reason to `IS-MESSAGE`. The visual shows it.
   Otherwise leave them as they are: `IS-STATUS` starts as `00`.
 
@@ -21943,8 +21990,8 @@ else *Visuals*.
 1. **Data**: the project's data sources. Select one to see its columns, with their type, whether
    they are a key and their sensitivity, and its first rows, which the IDE reads. **+ Add data
    source** does what the IDE's *Add Data Source* window does: choose a SQL connection, an indexed
-   file, a CSV, JSON or Excel file or a COBOL program, tick the tables, click one to look at it, and press **Add**. The IDE reads
-   the database and writes the `.cdsrc` files; no user or password reaches the browser. A new SQL
+   file, a CSV, JSON or Excel file, a REST connection or a COBOL program, tick the tables, click one to look at it, and press
+   **Add**. The IDE reads the source and writes the `.cdsrc` files; no user, password or key reaches the browser. A new SQL
    connection is made in the IDE, under **SQL Connections**, where its password is kept.
 2. **Queries**: the project's queries (*Building a query*, below). A ✓ marks the queries this
    insight uses; **Use in this insight** and **Stop using** set the open one. A query still read by
@@ -22843,7 +22890,7 @@ installed, replaces what they changed. On a development computer,
   keeps the player it was published with, which draws eight: publish the insight again to see its
   treemaps, scatters, heatmaps and 3D columns.
 - **Not yet:** asking in words, notes, export, sharing, data sources other than SQL, indexed,
-  CSV, JSON and Excel files and COBOL programs, and moving or resizing cards with the mouse in the Studio. `Paper` shows the page's
+  CSV, JSON and Excel files, REST services and COBOL programs, and moving or resizing cards with the mouse in the Studio. `Paper` shows the page's
   summary, not its drawn print layout with data.
 - **Identity and Backend.** The page reads its data through the Backend the form was given
   (`COBOLT_BACKEND_URL`), as the application, as the user of its `InsightIdentity`, or, on a

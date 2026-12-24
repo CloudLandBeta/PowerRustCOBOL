@@ -52,7 +52,7 @@ fn interp() -> (Interpreter, mpsc::Receiver<String>) {
 }
 
 fn hooks(identity: Option<Arc<dyn IdentityHook>>) -> BackendHooks {
-    BackendHooks { progress: None, emit: None, files: None, cancel_requested: Arc::new(AtomicBool::new(false)), identity, refused: None, drafts: false, refreshes: false, outside: None, files_reader: None }
+    BackendHooks { progress: None, emit: None, files: None, cancel_requested: Arc::new(AtomicBool::new(false)), identity, refused: None, drafts: false, refreshes: false, outside: None, files_reader: None, fetcher: None }
 }
 
 struct Fake(Mutex<Vec<(String, String)>>);

@@ -58,6 +58,11 @@ pub struct StepTexts {
     pub no_csv: &'static str,
     pub documents: &'static str,
     pub no_documents: &'static str,
+    pub services: &'static str,
+    pub no_services: &'static str,
+    pub service_path: &'static str,
+    pub service_note: &'static str,
+    pub read_service: &'static str,
     pub programs: &'static str,
     pub program: &'static str,
     pub no_programs: &'static str,
@@ -97,7 +102,7 @@ impl StepTexts {
     }
 
     /// Every string, for the test that holds each language to having all of them.
-    pub fn all(&self) -> [&'static str; 60] {
+    pub fn all(&self) -> [&'static str; 65] {
         [
             self.steps,
             self.data,
@@ -135,6 +140,11 @@ impl StepTexts {
             self.no_csv,
             self.documents,
             self.no_documents,
+            self.services,
+            self.no_services,
+            self.service_path,
+            self.service_note,
+            self.read_service,
             self.programs,
             self.program,
             self.no_programs,
@@ -203,6 +213,11 @@ static EN: StepTexts = StepTexts {
     no_csv: "The project has no CSV file. Put one in its data folder.",
     documents: "JSON and Excel files",
     no_documents: "The project has no Excel workbook and no JSON file in a data folder.",
+    services: "REST services",
+    no_services: "The project has no REST connection: add one in the IDE, in Settings ▸ Integrations.",
+    service_path: "Path",
+    service_note: "What follows the connection's address, such as /orders?status=open. The service is asked with GET and answers with JSON.",
+    read_service: "Read",
     programs: "COBOL programs",
     program: "COBOL program",
     no_programs: "The Backend has no data program: one in backend/src that takes INSIGHT-REQUEST and INSIGHT-RESULT.",
@@ -267,6 +282,11 @@ static ES: StepTexts = StepTexts {
     no_csv: "El proyecto no tiene archivos CSV. Coloque uno en su carpeta data.",
     documents: "Archivos JSON y Excel",
     no_documents: "El proyecto no tiene libros de Excel ni archivos JSON en una carpeta data.",
+    services: "Servicios REST",
+    no_services: "El proyecto no tiene conexiones REST: añada una en el IDE, en Configuración ▸ Integraciones.",
+    service_path: "Ruta",
+    service_note: "Lo que sigue a la dirección de la conexión, como /orders?status=open. El servicio se consulta con GET y responde con JSON.",
+    read_service: "Leer",
     programs: "Programas COBOL",
     program: "Programa COBOL",
     no_programs: "El Backend no tiene programas de datos: uno en backend/src que reciba INSIGHT-REQUEST e INSIGHT-RESULT.",
@@ -331,6 +351,11 @@ static PT: StepTexts = StepTexts {
     no_csv: "O projeto não tem arquivo CSV. Coloque um na pasta data.",
     documents: "Arquivos JSON e Excel",
     no_documents: "O projeto não tem planilha do Excel nem arquivo JSON em uma pasta data.",
+    services: "Serviços REST",
+    no_services: "O projeto não tem conexão REST: adicione uma no IDE, em Configurações ▸ Integrações.",
+    service_path: "Caminho",
+    service_note: "O que vem depois do endereço da conexão, como /orders?status=open. O serviço é consultado com GET e responde com JSON.",
+    read_service: "Ler",
     programs: "Programas COBOL",
     program: "Programa COBOL",
     no_programs: "O Backend não tem programa de dados: um em backend/src que receba INSIGHT-REQUEST e INSIGHT-RESULT.",
@@ -395,6 +420,11 @@ static JA: StepTexts = StepTexts {
     no_csv: "プロジェクトに CSV ファイルがありません。data フォルダーに置いてください。",
     documents: "JSON と Excel ファイル",
     no_documents: "プロジェクトに Excel ブックも、data フォルダーの JSON ファイルもありません。",
+    services: "REST サービス",
+    no_services: "プロジェクトに REST 接続がありません。IDE の「設定」▸「統合」で追加してください。",
+    service_path: "パス",
+    service_note: "接続のアドレスに続く部分です（例: /orders?status=open）。サービスは GET で呼び出され、JSON で応答します。",
+    read_service: "読み込む",
     programs: "COBOL プログラム",
     program: "COBOL プログラム",
     no_programs: "バックエンドにデータプログラムがありません。INSIGHT-REQUEST と INSIGHT-RESULT を受け取るプログラムを backend/src に置いてください。",
@@ -459,6 +489,11 @@ static ZH: StepTexts = StepTexts {
     no_csv: "项目没有 CSV 文件。请放一个到 data 文件夹。",
     documents: "JSON 和 Excel 文件",
     no_documents: "项目没有 Excel 工作簿，data 文件夹中也没有 JSON 文件。",
+    services: "REST 服务",
+    no_services: "项目没有 REST 连接：请在 IDE 的“设置”▸“集成”中添加。",
+    service_path: "路径",
+    service_note: "连接地址之后的部分，例如 /orders?status=open。以 GET 方式请求服务，服务以 JSON 回答。",
+    read_service: "读取",
     programs: "COBOL 程序",
     program: "COBOL 程序",
     no_programs: "后端没有数据程序：即 backend/src 中接收 INSIGHT-REQUEST 和 INSIGHT-RESULT 的程序。",
@@ -523,6 +558,11 @@ static FR: StepTexts = StepTexts {
     no_csv: "Le projet n'a aucun fichier CSV. Placez-en un dans son dossier data.",
     documents: "Fichiers JSON et Excel",
     no_documents: "Le projet n'a ni classeur Excel, ni fichier JSON dans un dossier data.",
+    services: "Services REST",
+    no_services: "Le projet n'a pas de connexion REST : ajoutez-en une dans l'IDE, dans Paramètres ▸ Intégrations.",
+    service_path: "Chemin",
+    service_note: "Ce qui suit l'adresse de la connexion, comme /orders?status=open. Le service est interrogé avec GET et répond en JSON.",
+    read_service: "Lire",
     programs: "Programmes COBOL",
     program: "Programme COBOL",
     no_programs: "Le Backend n'a aucun programme de données : un programme de backend/src qui reçoit INSIGHT-REQUEST et INSIGHT-RESULT.",
@@ -696,6 +736,7 @@ pub fn sources_stage(doc: &Doc, selected: Option<&str>, sample: Option<&Value>, 
                 "csv" => "CSV",
                 "json" => "JSON",
                 "excel" => "Excel",
+                "rest" => "REST",
                 "program" => t.program,
                 _ => "SQL",
             }),
@@ -738,7 +779,7 @@ pub fn sources_stage(doc: &Doc, selected: Option<&str>, sample: Option<&Value>, 
 /// **Add data source** (R5), the IDE's own window in the browser: where the tables come from, the tables to tick, and
 /// the columns and first rows of the one looked at. `a` is what the page holds: `{"places": api/places, "kind",
 /// "name", "tables": [{"name", "readBy"}], "ticked": [names], "table": the one looked at, "look": api/source/look,
-/// "delimiter", "header", "busy", "error", "problems": [text]}`. No credential is asked or shown: a connection is
+/// "delimiter", "header", "path" (what follows a REST connection's address), "busy", "error", "problems": [text]}`. No credential is asked or shown: a connection is
 /// its name (R6).
 pub fn add_panel(a: &Value, t: &StepTexts) -> String {
     let text = |k: &str| a[k].as_str().unwrap_or_default();
@@ -749,6 +790,7 @@ pub fn add_panel(a: &Value, t: &StepTexts) -> String {
         ("indexed", "indexed", t.indexed_files, t.no_indexed),
         ("csv", "csv", t.csv_files, t.no_csv),
         ("file", "files", t.documents, t.no_documents),
+        ("rest", "rest", t.services, t.no_services),
         ("program", "programs", t.programs, t.no_programs),
     ] {
         out.push_str(&format!("<h4>{}</h4>", esc(title)));
@@ -786,7 +828,18 @@ pub fn add_panel(a: &Value, t: &StepTexts) -> String {
         if tables.len() > 1 {
             out.push_str(&format!("<button type=\"button\" class=\"btn\" data-sourceact=\"all\">{}</button>", esc(t.select_all)));
         }
-        out.push_str(&format!("</div><p class=\"fnote\">{}</p><ul class=\"slist sticks\">", esc(t.tick_note)));
+        out.push_str("</div>");
+        if kind == "rest" {
+            out.push_str(&format!(
+                "<form class=\"scsv\" data-service><label>{} <input type=\"text\" data-csv=\"path\" value=\"{}\" placeholder=\"/\" spellcheck=\"false\" autocomplete=\"off\"></label><button type=\"submit\" class=\"btn\"{}>{}</button></form><p class=\"fnote\">{}</p>",
+                esc(t.service_path),
+                esc(text("path")),
+                if busy { " disabled" } else { "" },
+                esc(t.read_service),
+                esc(t.service_note)
+            ));
+        }
+        out.push_str(&format!("<p class=\"fnote\">{}</p><ul class=\"slist sticks\">", esc(t.tick_note)));
         for row in tables {
             let n = row["name"].as_str().unwrap_or_default();
             let by = row["readBy"].as_str().map(|b| format!("<small>{}</small>", esc(&t.read_by.replacen("{}", b, 1)))).unwrap_or_default();

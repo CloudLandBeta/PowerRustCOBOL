@@ -497,3 +497,49 @@ fn insights_csv_data_program_refuses_what_it_cannot_read() {
     assert!(csv_data_program(&no_header).unwrap_err().starts_with("the column csat of the data source TICKETS names “csat_score”, but the file has no header"));
 }
 
+/// T70: the data program of a REST source parses and checks clean, keeps the answer in the Backend's folder, names the
+/// variable of the connection's key and holds no key; refused, naming why, when its connection cannot be asked.
+#[test]
+fn insights_rest_data_program_asks_its_connection_and_holds_no_key() {
+    use cobolt_codegen::insights::{file_data_program, rest_data_program};
+    use cobolt_forms::connections::RestConnection;
+    use cobolt_insight::model::DataSource;
+    let source = |path: &str| {
+        DataSource::from_toml(&format!(
+            "format = 1\nname = \"ORDERS\"\nkind = \"rest\"\nconnection = \"Shop API\"\npath = \"{path}\"\ncache_seconds = 60\n\n[table]\nname = \"orders\"\nfrom = \"$.items\"\n\n[[table.columns]]\nname = \"region\"\ntype = \"text\"\nfrom = \"shop.region\"\n"
+        ))
+        .unwrap()
+    };
+    let mut shop = RestConnection::new("shop-1", "Shop API");
+    shop.base_url = "https://api.example.com/v2/".into();
+    shop.auth_type = "Bearer".into();
+    shop.default_headers = "Accept: application/json\nX-Tenant: \"7\"".into();
+    let ds = source("/orders?status=open");
+    let text = rest_data_program(&ds, std::slice::from_ref(&shop)).unwrap();
+    check_clean(&text).unwrap_or_else(|e| panic!("{e:?}\n{text}"));
+    for held in [
+        "PROGRAM-ID. DS-ORDERS.",
+        "\"address: https://api.example.com/v2/orders?status=open\" X\"0A\"",
+        "\"header: X-Tenant: \"\"7\"\"\" X\"0A\"",
+        "\"sign-in: Bearer COBOLT_CONNECTION_KEY_SHOP_1\" X\"0A\"",
+        "\"keep: 60\" X\"0A\"",
+        "COBOL::\"INSIGHT-FETCH\" ( WS-REQUEST \"data/insights/answers/ORDERS.json\" IS-STATUS IS-MESSAGE )",
+        "COBOL::\"INSIGHT-FILE-ROWS\" ( IS-BATCH-HANDLE \"data/insights/answers/ORDERS.json\" \"JSON\" \"$.items\"",
+    ] {
+        assert!(text.contains(held), "{held}\n{text}");
+    }
+    assert!(text.find("INSIGHT-FETCH\"").unwrap() < text.find("INSIGHT-FILE-ROWS\"").unwrap());
+    // What follows the address: nothing, a query, or a path with or without its slash.
+    for (path, address) in [("", "https://api.example.com/v2/"), ("?a=1", "https://api.example.com/v2/?a=1"), ("orders", "https://api.example.com/v2/orders")] {
+        assert!(rest_data_program(&source(path), std::slice::from_ref(&shop)).unwrap().contains(&format!("\"address: {address}\"")), "{path}");
+    }
+    let refused = |c: &RestConnection, says: &str| {
+        let e = rest_data_program(&ds, std::slice::from_ref(c)).unwrap_err();
+        assert!(e.contains(says), "{says}: {e}");
+    };
+    refused(&RestConnection::new("x", "Other"), "the REST connection “Shop API”, which the project does not have");
+    refused(&RestConnection { auth_type: "OAuth".into(), ..shop.clone() }, "signs in with “OAuth”");
+    refused(&RestConnection { base_url: "http://api.example.com".into(), ..shop.clone() }, "https");
+    refused(&RestConnection { base_url: String::new(), ..shop.clone() }, "the REST connection Shop API");
+    assert!(file_data_program(&ds).unwrap_err().contains("not a JSON or Excel source"));
+}

@@ -14,7 +14,10 @@
 //! `YYYY-MM-DD`, a boolean as `true` or `false`, and `None` for a missing or null one.
 
 mod excel;
+mod fetch;
 mod json;
+
+pub use fetch::{fetch, fetch_with};
 
 use std::path::Path;
 

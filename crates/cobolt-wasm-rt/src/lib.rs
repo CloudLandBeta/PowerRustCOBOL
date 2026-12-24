@@ -1058,6 +1058,12 @@ pub extern "C" fn rt_ins_file(base: u32, handle: u32, path: u32, format: u32, ta
     ins::file_rows(base, handle, path, format, table, header, columns, status, message);
 }
 
+/// `COBOL::"INSIGHT-FETCH" ( request file status message )` (ABI A65).
+#[no_mangle]
+pub extern "C" fn rt_ins_fetch(base: u32, request: u32, file: u32, status: u32, message: u32) {
+    ins::fetch(base, request, file, status, message);
+}
+
 /// `COBOL::"INSIGHT-ANSWER" ( status message json length )` (ABI A63).
 #[no_mangle]
 pub extern "C" fn rt_ins_answer(base: u32, status: u32, message: u32, json: u32, length: u32) {

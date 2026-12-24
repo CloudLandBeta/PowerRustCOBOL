@@ -631,6 +631,29 @@ fn the_data_step_adds_a_data_source_through_its_api() {
     assert_eq!((status, &added["added"][0]["from"]), (200, &json!("Sheet2")), "{added}");
     assert_eq!(ask("/api/source/tables", json!({"kind": "file", "name": "../branches.xlsx"})).0, 400);
 
+    // A web service (117 M9): the project's REST connections by name, asked only through them.
+    assert_eq!(places["rest"], json!([]));
+    let service = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let manifest = cobolt_project_tools::ProjectRoot::open(&proj).unwrap().manifest().to_path_buf();
+    let kept = std::fs::read_to_string(&manifest).unwrap().replace("rest_connections = []\n", "");
+    std::fs::write(&manifest, format!("{kept}\n[[integrations.rest_connections]]\nid = \"rates\"\nname = \"Rates\"\nbase_url = \"http://{}\"\n", service.local_addr().unwrap())).unwrap();
+    std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        for stream in service.incoming() {
+            let mut stream = stream.unwrap();
+            let _ = stream.read(&mut [0; 4096]);
+            let body = r#"[{"code": "USD", "rate": 5.4}]"#;
+            let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    let places: serde_json::Value = serde_json::from_str(&get(p, "/api/places", Some(&cookie)).body).unwrap();
+    assert_eq!(places["rest"], json!(["Rates"]));
+    let (status, look) = ask("/api/source/look", json!({"kind": "rest", "name": "Rates", "path": "/rates", "table": "$"}));
+    assert_eq!((status, &look["rows"]), (200, &json!([["USD", "5.4"]])), "{look}");
+    assert_eq!(ask("/api/source/tables", json!({"kind": "rest", "name": "http://127.0.0.1/", "path": "/rates"})).0, 400);
+    let (status, added) = ask("/api/source/add", json!({"kind": "rest", "name": "Rates", "path": "/rates", "tables": ["$"]}));
+    assert_eq!((status, &added["added"][0]["name"]), (200, &json!("RATES")), "{added}");
+
     // Its tables, and which a source reads already.
     let ledger = json!({"kind": "sql", "name": "LEDGER"});
     let (status, tables) = ask("/api/source/tables", ledger.clone());

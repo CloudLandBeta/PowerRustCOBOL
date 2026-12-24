@@ -49,13 +49,15 @@ pub struct DataSource {
     /// last. The file is `<name>.cdsrc` and the data program `DS-<name>`, which must be a COBOL word.
     pub name: String,
     pub kind: SourceKind,
-    /// `sql`: the name of one of the project's SQL Connections (`[[sql-connections]]`).
+    /// `sql`: the name of one of the project's SQL Connections (`[[sql-connections]]`). `rest`: the name of one of its REST
+    /// connections, whose key stays in the environment.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connection: Option<String>,
     /// `indexed`: the `.cidx` file, as a project path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cidx: Option<String>,
-    /// `csv`: the file, as a path the backend reads (relative to the backend's data folder).
+    /// `csv`, `json`, `excel`: the file, as a path the backend reads (relative to the backend's data folder). `rest`: what
+    /// follows the connection's address, such as `/orders?status=open`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     /// `csv`: the field separator, one character; `,` when unset.
@@ -72,13 +74,14 @@ pub struct DataSource {
     /// The language its queries are written in; unset is the kind's own ([`SourceKind::lang`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lang: Option<super::Lang>,
-    /// How long the backend keeps a result, in seconds; unset or 0 keeps none.
+    /// How long the backend keeps a result, in seconds; unset or 0 keeps none. `rest`: how long the service's answer is used
+    /// before it is asked again, 300 when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache_seconds: Option<u32>,
     pub table: LogicalTable,
 }
 
-/// The kinds a data source may be (§6.2). REST, Parquet and S3 come with the rest of M9.
+/// The kinds a data source may be (§6.2). Parquet and S3 come with the rest of M9.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SourceKind {
@@ -92,6 +95,8 @@ pub enum SourceKind {
     Json,
     /// An Excel workbook the backend reads, or an OpenDocument spreadsheet.
     Excel,
+    /// A web service that answers a GET with JSON, asked through a named REST connection.
+    Rest,
     /// A hand-written Backend program that implements the data contract (§7.2).
     Program,
 }
@@ -100,7 +105,7 @@ impl SourceKind {
     /// The language a query on this kind is written in by default (§7.4).
     pub fn lang(self) -> super::Lang {
         match self {
-            SourceKind::Sql | SourceKind::Indexed | SourceKind::Program | SourceKind::Json | SourceKind::Excel => super::Lang::Sql,
+            SourceKind::Sql | SourceKind::Indexed | SourceKind::Program | SourceKind::Json | SourceKind::Excel | SourceKind::Rest => super::Lang::Sql,
             SourceKind::Csv => super::Lang::Partiql,
         }
     }
@@ -121,7 +126,7 @@ impl SourceKind {
 pub struct LogicalTable {
     /// The name queries use, lower case: `ledger`, `customers`.
     pub name: String,
-    /// `sql`: the physical table or view (`public.ledger`). `program`: the record that describes a row. `json`: the
+    /// `sql`: the physical table or view (`public.ledger`). `program`: the record that describes a row. `json`, `rest`: the
     /// path of the list of rows, `$` when unset. `excel`: the sheet, or cells of one (`Sales!A4:F`). Not used by the other
     /// kinds, whose file is the table.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -278,6 +283,13 @@ impl DataSource {
                 need("path", &self.path, "the path of its file")?;
                 need("table.from", &self.table.from, "the sheet its rows are in")?;
             }
+            SourceKind::Rest => {
+                need("connection", &self.connection, "the name of one of the project's REST connections")?;
+                let path = self.path.as_deref().unwrap_or_default();
+                if path.contains("://") || path.chars().any(char::is_control) {
+                    return Err(ModelError::at("path", "is what follows the REST connection's address, such as /orders?status=open"));
+                }
+            }
             SourceKind::Program => {
                 need("program", &self.program, "the PROGRAM-ID of a program of the Backend")?;
                 let p = self.program.as_deref().unwrap_or_default();
@@ -286,13 +298,13 @@ impl DataSource {
                 }
             }
         }
-        only("connection", self.connection.is_some() && self.kind != SourceKind::Sql, "SQL")?;
+        only("connection", self.connection.is_some() && !matches!(self.kind, SourceKind::Sql | SourceKind::Rest), "SQL and REST")?;
         only("cidx", self.cidx.is_some() && self.kind != SourceKind::Indexed, "indexed")?;
-        only("path", self.path.is_some() && !matches!(self.kind, SourceKind::Csv | SourceKind::Json | SourceKind::Excel), "CSV, JSON and Excel")?;
+        only("path", self.path.is_some() && !matches!(self.kind, SourceKind::Csv | SourceKind::Json | SourceKind::Excel | SourceKind::Rest), "CSV, JSON, Excel and REST")?;
         only("delimiter", self.delimiter.is_some() && self.kind != SourceKind::Csv, "CSV")?;
         only("header", self.header.is_some() && !matches!(self.kind, SourceKind::Csv | SourceKind::Excel), "CSV and Excel")?;
         only("program", self.program.is_some() && self.kind != SourceKind::Program, "COBOL program")?;
-        only("table.from", self.table.from.is_some() && matches!(self.kind, SourceKind::Indexed | SourceKind::Csv), "SQL, COBOL program, JSON and Excel")?;
+        only("table.from", self.table.from.is_some() && matches!(self.kind, SourceKind::Indexed | SourceKind::Csv), "SQL, COBOL program, JSON, Excel and REST")?;
         if let Some(d) = &self.delimiter {
             if d.chars().count() != 1 {
                 return Err(ModelError::at("delimiter", "is one character"));
@@ -337,6 +349,7 @@ fn kind_word(k: SourceKind) -> &'static str {
         SourceKind::Csv => "CSV",
         SourceKind::Json => "JSON",
         SourceKind::Excel => "Excel",
+        SourceKind::Rest => "REST",
         SourceKind::Program => "COBOL program",
     }
 }

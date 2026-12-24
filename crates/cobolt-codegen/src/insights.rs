@@ -31,6 +31,8 @@
 //! Like the identity programs, it holds its groups itself rather than `COPY` them, from the same
 //! item tables as the copybooks, so the two cannot drift.
 
+use cobolt_forms::connections::RestConnection;
+
 /// The folder, under `backend/generated/`, these files are in.
 pub const INSIGHTS_DIR: &str = "insights";
 /// The data contract the copybooks describe.
@@ -322,6 +324,8 @@ pub struct ProjectInsights {
     pub datasources: Vec<String>,
     /// `[insights] max_rows_per_query`.
     pub max_rows: u32,
+    /// `[[integrations.rest_connections]]`: what a REST source names.
+    pub rest: Vec<RestConnection>,
 }
 
 /// Every file of `backend/generated/insights/` for `project`, by name: [`files`], then each data source's program
@@ -358,6 +362,7 @@ pub fn project_files(project: &ProjectInsights) -> Result<Vec<(String, String)>,
             SourceKind::Csv => csv_data_program(&ds),
             SourceKind::Program => program_data_program(&ds),
             SourceKind::Json | SourceKind::Excel => file_data_program(&ds),
+            SourceKind::Rest => rest_data_program(&ds, &project.rest),
             SourceKind::Indexed => {
                 let cidx = ds.cidx.as_deref().ok_or_else(|| format!("{rel}: an indexed data source names its .cidx"))?;
                 let def = cobolt_indexed::load_indexed(project.project_dir.join(cidx)).map_err(|e| format!("{rel}: its .cidx {cidx} cannot be read: {e}"))?;
@@ -1287,11 +1292,56 @@ pub fn file_data_program(ds: &cobolt_insight::model::DataSource) -> Result<Strin
     let Some(kind) = ds.kind.file() else {
         return Err(format!("the data source {} is not a JSON or Excel source", ds.name));
     };
+    table_data_program(ds, kind, ds.path.as_deref().unwrap_or_default(), None)
+}
+
+/// `ds-<name>.cbl` for a REST data source (spec 117 §7.3, T70): `COBOL::"INSIGHT-FETCH"` leaves what the service answers in
+/// a file of the Backend, unless the one there is still new enough, and the rest is [`file_data_program`]'s.
+///
+/// The program holds the connection's address and headers and the **name** of the environment variable with its key, as
+/// the project does. `rest` is the project's REST connections.
+pub fn rest_data_program(ds: &cobolt_insight::model::DataSource, rest: &[RestConnection]) -> Result<String, String> {
+    if ds.kind != cobolt_insight::model::SourceKind::Rest {
+        return Err(format!("the data source {} is not a REST source", ds.name));
+    }
+    let named = ds.connection.as_deref().unwrap_or_default().trim();
+    let connection = rest.iter().find(|c| c.name.trim() == named).ok_or_else(|| format!("the data source {} reads the REST connection “{named}”, which the project does not have", ds.name))?;
+    let ask = rest_request(connection, ds.path.as_deref().unwrap_or_default(), ds.cache_seconds)?;
+    table_data_program(ds, cobolt_insight::files::FileKind::Json, &format!("{ANSWERS_DIR}/{}.json", ds.name), Some(&ask))
+}
+
+/// Where the Backend keeps what the services of its REST sources answered.
+pub const ANSWERS_DIR: &str = "data/insights/answers";
+
+/// What a REST source asks: `connection`'s address with `path` after it, its headers, and its key by the name of the
+/// variable a form's RestClient also reads.
+pub fn rest_request(connection: &RestConnection, path: &str, keep_seconds: Option<u32>) -> Result<cobolt_insight::files::Fetch, String> {
+    use cobolt_insight::files::{Fetch, SignIn, KEEP_SECONDS};
+    let name = &connection.name;
+    let (base, path) = (connection.base_url.trim(), path.trim());
+    let address = match path.chars().next() {
+        None => base.to_string(),
+        Some('?') => format!("{base}{path}"),
+        Some(_) => format!("{}/{}", base.trim_end_matches('/'), path.trim_start_matches('/')),
+    };
+    let mut ask = Fetch::new(address);
+    ask.headers = connection.default_headers.lines().filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_string(), v.trim().to_string())).filter(|(k, _)| !k.is_empty()).collect();
+    ask.sign_in = match connection.auth_type.trim() {
+        "" | "None" => None,
+        how => Some((SignIn::of_word(how).ok_or_else(|| format!("the REST connection {name} signs in with “{how}”, which a data source does not know"))?, cobolt_forms::connections::connection_key_env(&connection.id))),
+    };
+    ask.keep_seconds = keep_seconds.unwrap_or(KEEP_SECONDS);
+    (ask.timeout_seconds, ask.redirects, ask.verify_tls) = (connection.timeout_seconds, connection.follow_redirects, connection.verify_tls);
+    // Read back, so what the program would be refused is refused here, when it is written.
+    Fetch::of_text(&ask.to_text()).map_err(|e| format!("the REST connection {name}: {e}"))
+}
+
+/// The program both read their rows with: `INSIGHT-FILE-ROWS` over the table of `path`, after `ask` when there is one.
+fn table_data_program(ds: &cobolt_insight::model::DataSource, kind: cobolt_insight::files::FileKind, path: &str, ask: Option<&cobolt_insight::files::Fetch>) -> Result<String, String> {
     if !source_name_ok(&ds.name) {
         return Err(format!("“{}” is not a data source's name: use 2 to 29 capital letters, digits or hyphens, a letter first and not a hyphen last", ds.name));
     }
     let name = ds.name.as_str();
-    let path = ds.path.as_deref().unwrap_or_default();
     let table = ds.table.from.as_deref().unwrap_or("$");
     for (what, text) in [("file", path), ("table", table)] {
         if !physical_ok(text) || text.len() > FILE_NAME_WIDTH {
@@ -1305,8 +1355,25 @@ pub fn file_data_program(ds: &cobolt_insight::model::DataSource) -> Result<Strin
         }
     }
     let columns = column_map(ds, |c| c.from.clone().unwrap_or_else(|| c.name.clone()));
+    let (request_item, fetch) = match ask {
+        None => (String::new(), String::new()),
+        Some(ask) => {
+            let text = ask.to_text();
+            let lines: Vec<&str> = text.lines().collect();
+            if let Some(long) = lines.iter().find(|l| !physical_ok(l)) {
+                let what = long.split(':').next().unwrap_or_default();
+                return Err(format!("the data source {name}: the {what} of its request cannot be written into its program: one line of at most {COLUMN_WIDTH} characters"));
+            }
+            let lines: String = lines.iter().map(|l| format!("                   {} X\"0A\"\n", literal(l))).collect();
+            (
+                format!("       01 WS-REQUEST PIC X({}).\n", text.len()),
+                format!("           IF IS-STATUS = \"00\"\n               STRING\n{lines}                   DELIMITED BY SIZE INTO WS-REQUEST\n               END-STRING\n               COBOL::\"INSIGHT-FETCH\" ( WS-REQUEST {} IS-STATUS IS-MESSAGE )\n           END-IF\n", literal(path)),
+            )
+        }
+    };
+    let word_of_source = if ask.is_some() { "REST" } else { kind.word() };
     Ok(format!(
-        r#"{banner}      *> DS-{name}: the data program of the {word} data source {name} (spec 117 §7.3). The runner reads the table
+        r#"{banner}      *> DS-{name}: the data program of the {word_of_source} data source {name} (spec 117 §7.3). The runner reads the table
       *> of the file into the batch, and applies the request's filters.
        IDENTIFICATION DIVISION.
        PROGRAM-ID. DS-{name}.
@@ -1319,7 +1386,7 @@ pub fn file_data_program(ds: &cobolt_insight::model::DataSource) -> Result<Strin
        01 WS-F PIC 9(3).
        01 WS-COLUMNS PIC X({all_columns}).
        01 WS-COLUMNS-PTR PIC 9(9).
-       LINKAGE SECTION.
+{request_item}       LINKAGE SECTION.
 {request}{result}
        PROCEDURE DIVISION USING INSIGHT-REQUEST INSIGHT-RESULT.
        MAIN-PARA.
@@ -1340,7 +1407,7 @@ pub fn file_data_program(ds: &cobolt_insight::model::DataSource) -> Result<Strin
                    INTO WS-COLUMNS WITH POINTER WS-COLUMNS-PTR
                END-STRING
            END-PERFORM
-           IF IS-STATUS = "00"
+{fetch}           IF IS-STATUS = "00"
                COBOL::"INSIGHT-FILE-ROWS" ( IS-BATCH-HANDLE {path} "{word}" {table} "{header}" WS-COLUMNS IS-STATUS IS-MESSAGE )
            END-IF
            GOBACK.

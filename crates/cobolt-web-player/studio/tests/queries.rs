@@ -204,7 +204,7 @@ fn the_data_step_adds_a_data_source() {
     use cobolt_insight_studio::sources_stage;
     use cobolt_insight_studio::steps::{StepTexts, LANGS};
     let mut v: Value = serde_json::from_str(&request(vec![])).unwrap();
-    let places = json!({"connections": ["LEDGER"], "indexed": [], "csv": ["data/targets.csv"], "files": ["data/orders.xlsx", "data/rates.json"], "programs": ["RECEIVABLES"], "unread": ["broken.cbl:3: a <b>"]});
+    let places = json!({"connections": ["LEDGER"], "indexed": [], "csv": ["data/targets.csv"], "files": ["data/orders.xlsx", "data/rates.json"], "rest": ["Shop API"], "programs": ["RECEIVABLES"], "unread": ["broken.cbl:3: a <b>"]});
     v["adding"] = json!({"places": places, "kind": "", "name": "", "tables": [], "ticked": []});
     for t in LANGS {
         v["lang"] = json!(t.code);
@@ -212,6 +212,7 @@ fn the_data_step_adds_a_data_source() {
         assert!(s.contains("data-place-kind=\"sql\" data-place=\"LEDGER\"") && s.contains("data-place=\"data/targets.csv\""), "{}: {s}", t.code);
         assert!(s.contains("data-place-kind=\"program\" data-place=\"RECEIVABLES\"") && s.contains(t.programs), "{}: {s}", t.code);
         assert!(s.contains("data-place-kind=\"file\" data-place=\"data/orders.xlsx\"") && s.contains(t.documents), "{}: {s}", t.code);
+        assert!(s.contains("data-place-kind=\"rest\" data-place=\"Shop API\"") && s.contains(t.services), "{}: {s}", t.code);
         assert!(s.contains("broken.cbl:3: a &lt;b&gt;"), "a program that does not parse says why: {s}");
         assert!(s.contains(t.choose_place) && s.contains(t.no_indexed) && s.contains(&format!("+ {}", t.add_source)), "{}", t.code);
         assert!(s.contains("data-sourceact=\"add\" disabled"), "nothing ticked, nothing to add");
@@ -247,6 +248,10 @@ fn the_data_step_adds_a_data_source() {
         let s = sources_stage(&v.to_string()).unwrap();
         assert!(s.contains("data-csv=\"header\"") == header && !s.contains("data-csv=\"delimiter\""), "{name}: {s}");
     }
+    // A service: its path is asked before anything is read.
+    v["adding"] = json!({"places": places, "kind": "rest", "name": "Shop API", "path": "/orders?a=\"1\"", "tables": [], "ticked": []});
+    let s = sources_stage(&v.to_string()).unwrap();
+    assert!(s.contains("<form class=\"scsv\" data-service>") && s.contains("value=\"/orders?a=&quot;1&quot;\"") && s.contains(t.read_service), "{s}");
 }
 
 /// Spec 118 T27: the Queries pane opens a query's card with the fields its Output gives, and leads to it in the Queries

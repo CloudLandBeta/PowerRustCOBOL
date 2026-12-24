@@ -365,6 +365,53 @@ fn json_and_excel_files_are_added_as_data_sources() {
     clean(&dir);
 }
 
+/// A web service of the test's own: answers each request with what `reply` makes of its text, and counts them.
+fn service(reply: impl Fn(&str) -> (u16, String) + Send + 'static) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = format!("http://{}", listener.local_addr().unwrap());
+    let count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = count.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut text = String::new();
+            let mut lines = BufReader::new(stream.try_clone().unwrap());
+            while lines.read_line(&mut text).unwrap_or(0) > 2 {}
+            seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let (code, body) = reply(&text);
+            let _ = write!(stream, "HTTP/1.1 {code} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        }
+    });
+    (at, count)
+}
+
+/// Spec 117 M9 (T70): a web service added, tested and sampled by its connection's name; an error shows no address.
+#[test]
+fn a_rest_service_is_added_as_a_data_source() {
+    let dir = project("service");
+    let (at, _) = service(|text| match text.split(' ').nth(1) {
+        Some("/v1/rates") => (200, r#"[{"code": "USD", "rate": 5.4}, {"code": "EUR", "rate": 6.25}]"#.into()),
+        Some("/v1/page") => (200, "<html>".into()),
+        _ => (404, String::new()),
+    });
+    let manifest = ProjectRoot::open(&dir).unwrap().manifest().to_path_buf();
+    let text = std::fs::read_to_string(&manifest).unwrap().replace("rest_connections = []\n", "");
+    std::fs::write(&manifest, format!("{text}\n[[integrations.rest_connections]]\nid = \"rates\"\nname = \"Rates\"\nbase_url = \"{at}/v1\"\n")).unwrap();
+    let mut t = tools(&dir);
+    refused(&mut t, "datasource_add", json!({"kind": "rest", "connection": "Nope", "path": "/rates"}), "no REST connection “Nope”");
+    refused(&mut t, "datasource_add", json!({"kind": "rest", "connection": "Rates", "path": "/gone"}), "HTTP 404");
+    refused(&mut t, "datasource_add", json!({"kind": "rest", "connection": "Rates", "path": "/page"}), "the answer of Rates");
+    refused(&mut t, "datasource_add", json!({"kind": "csv", "path": "data/targets-2026.csv", "name": "T-B", "table": "t_b", "cache_seconds": 5}), "'cache_seconds' is for a REST service");
+    let added = ok(&mut t, "datasource_add", json!({"kind": "rest", "connection": "Rates", "path": "/rates", "cache_seconds": 3600}));
+    assert_eq!((added["source"].as_str(), added["table"].as_str()), (Some("RATES"), Some("rates")), "named for its path: {added}");
+    let written = std::fs::read_to_string(dir.join("insights/datasources/RATES.cdsrc")).unwrap();
+    assert!(written.contains("cache_seconds = 3600") && !written.contains(&at), "{written}");
+    let tested = ok(&mut t, "datasource_test", json!({"name": "RATES"}));
+    assert_eq!((tested["ok"].as_bool(), tested["kind"].as_str(), tested["rows"].as_u64()), (Some(true), Some("rest"), Some(2)), "{tested}");
+    clean(&dir);
+}
+
 #[test]
 fn a_model_is_described_and_changed_whole_or_not_at_all() {
     let dir = project("model");

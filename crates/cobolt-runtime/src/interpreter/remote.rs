@@ -71,6 +71,8 @@ pub struct BackendHooks {
     /// The reader of a data program's JSON and Excel files (`COBOL::"INSIGHT-FILE-ROWS"`, spec 117 T69). The host brings
     /// it, so an application that has no Backend links no spreadsheet reader.
     pub files_reader: Option<cobolt_insight::files::ReadRows>,
+    /// What `COBOL::"INSIGHT-FETCH"` asks a service with (spec 117 T70), brought by the host for the same reason.
+    pub fetcher: Option<cobolt_insight::files::FetchFile>,
 }
 
 /// What `COBOL::"AUTH-OP"` reaches: one identity operation, its `AUTH-REQUEST`
@@ -798,6 +800,23 @@ impl Interpreter {
         // A refused row does not end the call: the data program sees 90 and stops, and
         // INSIGHT-ANSWER answers 90 with the reason.
         self.env.set_str(&status, if outcome.is_ok() { "00" } else { "90" });
+        Ok(())
+    }
+
+    /// `COBOL::"INSIGHT-FETCH"( request file status message )` (spec 117 T70): what a service answers, kept in `file` as
+    /// long as the request says. Status `00`, or `90` with the reason, which never holds a key.
+    pub(super) fn builtin_insight_fetch(&mut self, using: &[CallArg], span: Span) -> Result<(), RuntimeError> {
+        if using.len() < 4 {
+            return Err(RuntimeError::General { message: "COBOL::\"INSIGHT-FETCH\" needs a request, a file, a status and a message".into() });
+        }
+        let request = self.eval_call_arg(&using[0], span)?.as_display_string();
+        let file = self.eval_call_arg(&using[1], span)?.as_display_string();
+        let fetch = self.remote.hooks.as_ref().and_then(|h| h.fetcher);
+        let outcome = cobolt_insight::files::fetch_operands(&request, &file, fetch, super::anchor_relative_path);
+        let status = self.expr_to_name(call_arg_expr(&using[2]));
+        self.env.set_str(&status, if outcome.is_ok() { "00" } else { "90" });
+        let message = self.expr_to_name(call_arg_expr(&using[3]));
+        self.env.set_str(&message, &outcome.err().unwrap_or_default());
         Ok(())
     }
 

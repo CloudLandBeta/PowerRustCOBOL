@@ -951,15 +951,24 @@ async function addingCall(work, take) {
 }
 
 function openAdding() {
-  state.adding = { places: {}, kind: '', name: '', tables: [], ticked: [], table: '', look: null, delimiter: ',', header: true, busy: false, error: '', problems: [] };
+  state.adding = { places: {}, kind: '', name: '', tables: [], ticked: [], table: '', look: null, delimiter: ',', header: true, path: '', busy: false, error: '', problems: [] };
   addingCall(() => call('api/places'), (places, a) => { a.places = places; });
 }
 
-const addingPlace = (a, extra) => Object.assign({ kind: a.kind, name: a.name, delimiter: a.delimiter, header: a.header }, extra || {});
+const addingPlace = (a, extra) => Object.assign({ kind: a.kind, name: a.name, delimiter: a.delimiter, header: a.header, path: a.path }, extra || {});
 
 function choosePlace(kind, name) {
-  Object.assign(state.adding, { kind, name, tables: [], ticked: [], table: '', look: null });
-  addingCall(() => call('api/source/tables', { kind, name }), (answer, a) => {
+  Object.assign(state.adding, { kind, name, tables: [], ticked: [], table: '', look: null, path: '', error: '', problems: [] });
+  // A service is asked once the person has said what: its path is theirs to give.
+  if (kind === 'rest') { paintSources(); app().querySelector('.shost [data-csv="path"]')?.focus(); return; }
+  readTables();
+}
+
+// The tables of the place chosen, the first one looked at.
+function readTables() {
+  const { kind } = state.adding;
+  Object.assign(state.adding, { tables: [], ticked: [], table: '', look: null });
+  addingCall(() => call('api/source/tables', addingPlace(state.adding)), (answer, a) => {
     a.tables = answer.tables;
     // The one table of a file or a program, ticked unless a source reads it already.
     if (kind !== 'sql' && a.tables.length === 1) a.ticked = a.tables.filter((t) => !t.readBy).map((t) => t.name);
@@ -1612,8 +1621,18 @@ document.addEventListener('change', (ev) => {
     paintSources();
   } else if (e.dataset.csv === 'delimiter') { a.delimiter = e.value; lookAt(a.table); }
   else if (e.dataset.csv === 'header') { a.header = e.checked; lookAt(a.table); }
+  else if (e.dataset.csv === 'path') a.path = e.value.trim();
   else return;
   ev.stopImmediatePropagation();
+}, true);
+
+document.addEventListener('submit', (ev) => {
+  const f = ev.target.closest && ev.target.closest('.shost form[data-service]');
+  if (!f || !state.adding) return;
+  ev.preventDefault();
+  ev.stopImmediatePropagation();
+  state.adding.path = f.querySelector('[data-csv="path"]').value.trim();
+  readTables();
 }, true);
 
 document.addEventListener('click', (ev) => {

@@ -5892,7 +5892,7 @@ impl CoboltApp {
             .map(|p| crate::form_runtime::sql_credential_env(&app, &p.sql_connections, &self.llm))
             .unwrap_or_default();
         let models = self.llm.configured_providers().iter().map(|id| (self.llm.provider_endpoint(id), self.llm.provider_api_key(id))).filter(|(_, key)| !key.trim().is_empty()).collect();
-        crate::runner::set_project_sql(self.project_path.as_deref(), &app, credentials, models);
+        crate::runner::set_project_sql(self.project_path.as_deref(), &app, credentials, models, self.service_keys());
     }
 
         fn do_save_project(&mut self) {

@@ -2449,10 +2449,14 @@ dependencies = [
 name = "cobolt-insight-files"
 version = "0.2.0"
 dependencies = [
+ "base64 0.22.1",
  "calamine",
  "cobolt-insight",
+ "native-tls",
  "serde",
  "serde_json",
+ "ureq",
+ "url",
  "zip",
 ]
 

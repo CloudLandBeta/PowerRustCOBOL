@@ -699,9 +699,9 @@ impl CoboltApp {
 }
 
 impl CoboltApp {
-    /// The SQL credentials the IDE keeps for the open project's connections, by the environment variable a
+    /// The credentials the IDE keeps for the open project's SQL and REST connections, by the environment variable a
     /// built application reads each from: for the data-source wizard (T29) and the agents' data-source tools
-    /// (T37). They reach only the database driver.
+    /// (T37). They reach only the database driver and the connection's own service.
     pub(crate) fn sql_credentials(&self) -> crate::panels::insight_datasource::Credentials {
         let mut credentials = crate::panels::insight_datasource::Credentials::new();
         let Some(project) = self.cobolt_project.as_ref() else { return credentials };
@@ -714,7 +714,22 @@ impl CoboltApp {
                 }
             }
         }
+        for (_, var, key) in self.service_keys() {
+            credentials.insert(var, key);
+        }
         credentials
+    }
+
+    /// The keys the IDE keeps for the open project's REST connections: each connection's name, the variable a program
+    /// reads its key from, and the key.
+    pub(crate) fn service_keys(&self) -> Vec<(String, String, String)> {
+        use cobolt_forms::connections::{connection_key_env, connection_key_slot};
+        let rest = self.cobolt_project.iter().flat_map(|p| &p.integrations.rest_connections);
+        rest.filter_map(|c| {
+            let key = self.llm.api_keys.get(&connection_key_slot(&c.id)).filter(|k| !k.trim().is_empty())?;
+            Some((c.name.clone(), connection_key_env(&c.id), key.clone()))
+        })
+        .collect()
     }
 
     /// Spec 117 T29, T51 — open Add Data Source… on the open project. The window reads a SQL source with

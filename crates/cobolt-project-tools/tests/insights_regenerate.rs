@@ -96,6 +96,7 @@ fn regenerate_writes_the_insights_folder_from_the_project_and_removes_it_with_th
         project_dir: dir.clone(),
         datasources: ["LEDGER-PG", "CUSTMAST", "TICKETS"].iter().map(|n| format!("insights/datasources/{n}.cdsrc")).collect(),
         max_rows: cobolt_compiler::project_kind::DEFAULT_MAX_ROWS_PER_QUERY,
+        rest: Vec::new(),
     })
     .unwrap();
     let mut sorted = expected.clone();

@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.257 — 2026-12-24
+
+**A web service can be a data source of Visual Insights (spec 117 M9).** The project's REST connections are listed under *REST services* in **Add Data Source…**, in the Studio's *Data* step and for the agents' `datasource_add`. Type what follows the connection's address, press **Read**, and each list of records in the JSON answer is a table, with its columns and first rows. The Backend asks the service, on the interpreter and in the compiled Backend, and the Developer's Guide, chapter 27, describes it.
+
+- The Backend uses an answer for five minutes, or for the `cache_seconds` of the source, so a page with many visuals sends one request. When the time is over and the service fails, the visual says why; an old answer is never shown as a new one.
+- The connection's key stays in the IDE's key store and, on a server, in the connection's `COBOLT_CONNECTION_KEY_…` variable. No project file, generated program or message holds it, and a redirect to another server is refused. The Backend the IDE starts is given the keys of the connections its data sources name, and no others.
+- A new built-in, `COBOL::"INSIGHT-FETCH"`, gives a data program of yours the same request.
+
+The Studio and the web player are rebuilt, and so are the knowledge base and the module routines.
+
 ## 2.1.256 — 2026-12-24
 
 **Fix: the tabs and filters of a published insight can be read on a dark form (BUG-013).** An insight's page had no color of its own: the form showed behind it, and the names of its pages, its filters and its chips were black on it. The page now has the color the Studio shows, the insight's own or the default dark one, and those texts take the ink that reads best on it.

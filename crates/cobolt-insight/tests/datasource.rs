@@ -128,7 +128,7 @@ fn datasource_an_unknown_key_or_a_wrong_value_names_its_path() {
     assert_eq!(e.path, "table.columns[4].type", "{e}");
     assert!(e.message.contains("unknown variant `money`"), "{e}");
 
-    let e = ds_err(&LEDGER.replacen("kind       = \"sql\"", "kind       = \"rest\"", 1));
+    let e = ds_err(&LEDGER.replacen("kind       = \"sql\"", "kind       = \"parquet\"", 1));
     assert_eq!(e.path, "kind", "{e}");
 
     let e = sem_err(&SALES.replacen("agg      = \"avg\"", "agg      = \"median\"", 1));
@@ -140,7 +140,7 @@ fn datasource_a_definition_that_does_not_fit_its_kind_is_refused() {
     let e = ds_err(&LEDGER.replacen("connection = \"LEDGER-PG\"\n", "", 1));
     assert_eq!((e.path.as_str(), e.message.as_str()), ("connection", "a SQL source needs the name of one of the project's SQL Connections"));
     let e = ds_err(&CUSTMAST.replacen("name = \"customers\"\n", "name = \"customers\"\nfrom = \"custmast\"\n", 1));
-    assert_eq!((e.path.as_str(), e.message.as_str()), ("table.from", "is for SQL, COBOL program, JSON and Excel sources only, and this one is indexed"));
+    assert_eq!((e.path.as_str(), e.message.as_str()), ("table.from", "is for SQL, COBOL program, JSON, Excel and REST sources only, and this one is indexed"));
     let e = ds_err(&TICKETS.replacen("path          = \"tickets-2026.csv\"\n", "", 1));
     assert_eq!(e.path, "path");
     // A COBOL program (M9): it names one, never a generated one, and no other kind does.
@@ -161,6 +161,13 @@ fn datasource_a_definition_that_does_not_fit_its_kind_is_refused() {
     assert_eq!(DataSource::from_toml(&excel.replacen("path = ", "header = false\npath = ", 1)).unwrap().header, Some(false));
     let e = ds_err(&excel.replacen(&format!("{from}\n"), "", 1));
     assert_eq!((e.path.as_str(), e.message.as_str()), ("table.from", "an Excel source needs the sheet its rows are in"));
+    // A REST service (M9): a connection by its name, and what follows its address, never an address of its own.
+    let rest = LEDGER.replacen("kind       = \"sql\"", "kind       = \"rest\"", 1).replacen("connection = \"LEDGER-PG\"\n", "connection = \"Shop API\"\npath = \"/ledger?year=2026\"\ncache_seconds = 60\n", 1);
+    let ds = DataSource::from_toml(&rest).unwrap();
+    assert_eq!((ds.kind, DataSource::from_toml(&ds.to_toml()).unwrap()), (SourceKind::Rest, ds.clone()));
+    assert!(ds.physical_names().contains(&"/ledger?year=2026".to_string()), "a page never shows it");
+    assert_eq!(ds_err(&rest.replacen("connection = \"Shop API\"\n", "", 1)).message, "a REST source needs the name of one of the project's REST connections");
+    assert_eq!(ds_err(&rest.replacen("/ledger?", "https://elsewhere.example/ledger?", 1)).path, "path");
     let e = ds_err(&LEDGER.replacen("keys = [\"cust_id\", \"month\"]", "keys = [\"cust_id\", \"period\"]", 1));
     assert_eq!((e.path.as_str(), e.message.as_str()), ("table.keys[1]", "`period` is not a column of the table"));
     let e = ds_err(&LEDGER.replacen("name   = \"quarter\"", "name   = \"month\"", 1));

@@ -71,6 +71,7 @@ pub const BUILTINS: &[Builtin] = &[
     b("IMAGE-INFO", "path in, width out, height out, format out, status out", "A picture's upright size and format, read from its header"),
     b("INIT-FORM", "[form-name in]", "Initialise the form (generated code calls it)"),
     b("INSIGHT-ANSWER", "status out, message out, json out, json-length out", "On the backend: combine the rows every data program handed back (join, filter, group, sort, limit) into the answer as JSON that fits json; status 00, 10 when rows were left out to fit, 90 with the reason"),
+    b("INSIGHT-FETCH", "request in, file in, status out, message out", "On the backend: what a service answers, kept in a file for a data program to read; status 00, or 90 and the reason"),
     b("INSIGHT-FILE-ROWS", "handle in, path in, format in, table in, header in, columns in, status out, message out", "On the backend: the rows of one table of a JSON file or an Excel workbook, read into a data program's batch; status 00, or 90 with the reason"),
     b("INSIGHT-NEXT-REQUEST", "request out, handle out", "On the backend: the next data program's INSIGHT-REQUEST and the handle its rows go to; handle 0 when every source has been asked"),
     b("INSIGHT-ROW", "handle in, row in, status out", "On the backend: one row a data program hands back, its values in its request's field order separated by X\"09\", \\N for NULL and a backslash before a tab, line break or backslash in a value; status 00, or 90 (an unknown handle, too many rows), whose reason INSIGHT-ANSWER then answers"),

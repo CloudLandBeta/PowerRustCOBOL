@@ -8,7 +8,8 @@
 //! category opens.
 //!
 //! It asks what a data tool asks (operator, 2026-12-13: "get inspired by Amazon QuickSight"): a source on the
-//! left (one of the project's SQL Connections, `.cidx` files, CSV files, JSON and Excel files or the Backend's data programs), then the source's tables, ticked. The
+//! left (one of the project's SQL Connections, `.cidx` files, CSV files, JSON and Excel files, the web services of its
+//! REST connections or the Backend's data programs), then the source's tables, ticked. The
 //! highlighted table shows its columns, with the type and key the source declares, and its first rows. **Add**
 //! makes one data source of each ticked table, with every column, its declared types and keys, and a free name:
 //! nothing more is asked. *Edit fields…* still lets a developer rename, type, key, hide or leave out a column
@@ -17,8 +18,8 @@
 //! Reading happens on a worker thread, so a slow database never stops the IDE. The window decides nothing
 //! about files: finding, previewing and writing are `cobolt_project_tools::insight_source`, which the agent tools
 //! share. *Add* answers a [`WizardRequest::Add`] that the app writes through its UI-thread host. No credential is
-//! typed here or written anywhere: a SQL source names a connection, whose user and password stay in the IDE's key
-//! store.
+//! typed here or written anywhere: a SQL or REST source names a connection, whose user, password or key stays in the
+//! IDE's key store.
 
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver};
@@ -62,9 +63,9 @@ enum Job {
     Sources(Result<Vec<DataSource>, Vec<String>>),
 }
 
-/// The SQL credentials the IDE holds, by environment variable name (`<APP>_<CONN>_USER`…): what a
-/// built application would read from its environment. They stay in memory and reach only the
-/// database driver.
+/// The credentials the IDE holds for the project's SQL and REST connections, by environment variable name
+/// (`<APP>_<CONN>_USER`…): what a built application would read from its environment. They stay in memory and reach only
+/// the database driver and the connection's own service.
 pub type Credentials = HashMap<String, String>;
 
 pub struct DataSourceWizard {
@@ -77,6 +78,9 @@ pub struct DataSourceWizard {
     pub csv_files: Vec<String>,
     /// The JSON files and Excel workbooks (M9).
     pub documents: Vec<String>,
+    /// The project's REST connections (M9), and what follows the chosen one's address, as typed.
+    pub services: Vec<String>,
+    pub path: String,
     /// The Backend's data programs (M9), and what kept one from being read.
     pub programs: Vec<String>,
     pub unread: Vec<String>,
@@ -108,6 +112,7 @@ impl DataSourceWizard {
         let (cidx_files, csv_files) = src::local_files(root.dir());
         let documents = src::document_files(root.dir());
         let (programs, unread) = src::program_names(root.dir());
+        let services = src::rest_connections(&root);
         DataSourceWizard {
             root,
             credentials,
@@ -116,6 +121,8 @@ impl DataSourceWizard {
             cidx_files,
             csv_files,
             documents,
+            services,
+            path: String::new(),
             programs,
             unread,
             place: None,
@@ -179,7 +186,8 @@ impl DataSourceWizard {
 
     /// Choose where the tables come from. A SQL connection's tables, a program's records, or the lists or sheets of a JSON
     /// or Excel file, are read; an indexed or CSV file is its one table,
-    /// highlighted, and ticked unless a source reads it already.
+    /// highlighted, and ticked unless a source reads it already. A service is asked by [`DataSourceWizard::read_service`],
+    /// once its path is typed.
     pub fn choose(&mut self, place: Place) {
         self.tables.clear();
         self.find_table.clear();
@@ -189,8 +197,11 @@ impl DataSourceWizard {
         self.logical.clear();
         self.editing = false;
         self.problems.clear();
+        self.error = None;
+        self.path.clear();
         self.place = Some(place.clone());
         match place {
+            Place::Rest { .. } => {}
             Place::Sql(connection) => {
                 let (root, env) = (self.root.clone(), self.env());
                 self.run(move || Job::Tables(src::sql_target(&root, &connection, &env).and_then(|t| src::sql_tables(&t))));
@@ -204,6 +215,30 @@ impl DataSourceWizard {
                 self.tables = vec![TableRow { name: file.clone(), ticked: read_by.is_none(), read_by }];
                 self.highlight(file.clone());
             }
+        }
+    }
+
+    /// *Read*: ask the chosen service, at the path typed, for its tables.
+    pub fn read_service(&mut self) {
+        let Some(Place::Rest { connection, .. }) = &self.place else { return };
+        let place = Place::Rest { connection: connection.clone(), path: self.path.trim().to_string() };
+        self.tables.clear();
+        self.highlighted = None;
+        self.detail = None;
+        self.edited.clear();
+        self.logical.clear();
+        self.editing = false;
+        self.problems.clear();
+        self.place = Some(place.clone());
+        let (root, env) = (self.root.clone(), self.env());
+        self.run(move || Job::Tables(place.tables(&root, &env)));
+    }
+
+    /// Whether `place`, one of the list, is the one chosen: a service by its connection, whatever its path.
+    fn is_chosen(&self, place: &Place) -> bool {
+        match (&self.place, place) {
+            (Some(Place::Rest { connection: a, .. }), Place::Rest { connection: b, .. }) => a == b,
+            (chosen, _) => chosen.as_ref() == Some(place),
         }
     }
 
@@ -249,7 +284,7 @@ impl DataSourceWizard {
             Job::Tables(Ok(tables)) => {
                 let place = self.place.clone();
                 // A program's one record is ticked, as a file is.
-                let only = tables.len() == 1 && matches!(place, Some(Place::Program(_) | Place::File(_)));
+                let only = tables.len() == 1 && matches!(place, Some(Place::Program(_) | Place::File(_) | Place::Rest { .. }));
                 self.tables = tables
                     .into_iter()
                     .map(|name| {
@@ -352,11 +387,12 @@ impl DataSourceWizard {
             let find = self.find_place.trim().to_lowercase();
             let mut chosen = None;
             egui::ScrollArea::vertical().id_salt("dsw_sources_list").auto_shrink([false, false]).show(ui, |ui| {
-                let groups: [(&str, &str, Vec<Place>, &str); 5] = [
+                let groups: [(&str, &str, Vec<Place>, &str); 6] = [
                     ("🗄", ide("SQL Connections"), self.connections.iter().cloned().map(Place::Sql).collect(), tr.dsw_no_connections),
                     ("🗂", ide("Indexed files"), self.cidx_files.iter().cloned().map(Place::Indexed).collect(), tr.dsw_no_cidx),
                     ("📄", ide("CSV files"), self.csv_files.iter().cloned().map(Place::Csv).collect(), tr.dsw_no_csv),
                     ("📋", ide("JSON and Excel files"), self.documents.iter().cloned().map(Place::File).collect(), tr.dsw_no_document),
+                    ("🌐", ide("REST services"), self.services.iter().cloned().map(|connection| Place::Rest { connection, path: String::new() }).collect(), tr.dsw_no_service),
                     ("⚙", ide("COBOL programs"), self.programs.iter().cloned().map(Place::Program).collect(), tr.dsw_no_program),
                 ];
                 for (i, (icon, title, places, none)) in groups.into_iter().enumerate() {
@@ -367,7 +403,7 @@ impl DataSourceWizard {
                         ui.label(egui::RichText::new(none).small().color(dim));
                     }
                     for place in shown {
-                        let on = self.place.as_ref() == Some(place);
+                        let on = self.is_chosen(place);
                         let r = ui.add_enabled(!busy || on, egui::Button::selectable(on, format!("{icon}  {}", place.name())).truncate());
                         #[cfg(test)]
                         ui.data_mut(|d| d.insert_temp(egui::Id::new(("dsw_btn", place.name().to_string())), r.rect));
@@ -391,7 +427,7 @@ impl DataSourceWizard {
         egui::CentralPanel::default().frame(egui::Frame::NONE.inner_margin(egui::Margin { left: 10, ..Default::default() })).show(ui, |ui| {
             let Some(place) = self.place.clone() else {
                 ui.add_space(24.0);
-                ui.label(egui::RichText::new(ide("Choose a source on the left: one of the project's SQL Connections, indexed files, CSV files, JSON and Excel files or data programs.")).color(dim));
+                ui.label(egui::RichText::new(ide("Choose a source on the left: one of the project's SQL Connections, indexed files, CSV files, JSON and Excel files, REST services or data programs.")).color(dim));
                 if let Some(e) = &self.error {
                     ui.label(egui::RichText::new(e.as_str()).color(warn));
                 }
@@ -412,6 +448,17 @@ impl DataSourceWizard {
                         }
                     }
                 });
+                if matches!(place, Place::Rest { .. }) {
+                    ui.horizontal(|ui| {
+                        ui.label(ide("Path"));
+                        let field = ui.add(egui::TextEdit::singleline(&mut self.path).hint_text("/").desired_width(ui.available_width() - 90.0));
+                        let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                        if (btn(ui, !busy, ide("Read")).clicked() || entered) && !busy {
+                            self.read_service();
+                        }
+                    });
+                    ui.label(egui::RichText::new(ide("What follows the connection's address, such as /orders?status=open. The service is asked with GET and answers with JSON.")).small().color(dim));
+                }
                 ui.label(egui::RichText::new(ide("Tick the tables to add. Each becomes a data source with every column, typed and keyed as the source declares; its fields are renamed, hidden and typed later, in the dataset.")).small().color(dim));
                 if let Some(e) = &self.error {
                     ui.label(egui::RichText::new(e.as_str()).color(warn));
@@ -830,6 +877,50 @@ mod tests {
         wait(&mut w);
         let WizardRequest::Add(sources) = draw(&mut w) else { panic!("{:?} {:?}", w.problems, w.error) };
         assert_eq!((sources[0].name.as_str(), sources[0].path.as_deref(), sources[0].table.from.as_deref()), ("RATES", Some("data/rates.json"), Some("$")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Spec 117 T70: a service is asked once its path is typed and *Read* pressed, with the key the IDE keeps; its answer's
+    /// one list is ticked and added.
+    #[test]
+    fn a_rest_connection_is_a_source_once_its_path_is_read() {
+        use std::io::{BufRead, BufReader, Write};
+        let service = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = service.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in service.incoming() {
+                let mut stream = stream.unwrap();
+                let mut text = String::new();
+                let mut lines = BufReader::new(stream.try_clone().unwrap());
+                while lines.read_line(&mut text).unwrap_or(0) > 2 {}
+                let good = text.starts_with("GET /rates ") && text.contains("X-API-Key: k-1");
+                let (code, body) = if good { (200, r#"[{"code": "USD", "rate": 5.4}]"#) } else { (403, "") };
+                let _ = write!(stream, "HTTP/1.1 {code} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        let (dir, w) = project("service");
+        assert!(w.services.is_empty());
+        let manifest = ProjectRoot::open(&dir).unwrap().manifest().to_path_buf();
+        let text = std::fs::read_to_string(&manifest).unwrap().replace("rest_connections = []\n", "");
+        std::fs::write(&manifest, format!("{text}\n[[integrations.rest_connections]]\nid = \"rates\"\nname = \"Rates\"\nbase_url = \"http://{at}\"\nauth_type = \"APIKey\"\n")).unwrap();
+        let keys = Credentials::from([("COBOLT_CONNECTION_KEY_RATES".to_string(), "k-1".to_string())]);
+        let mut w = DataSourceWizard::new(ProjectRoot::open(&dir).unwrap(), vec![], keys, existing(&dir));
+        assert_eq!(click(&mut w, "Rates"), WizardRequest::None);
+        assert!(!w.busy() && w.tables.is_empty(), "nothing is asked yet");
+        w.path = "/nope".into();
+        click(&mut w, "Read");
+        wait(&mut w);
+        assert!(w.error.as_deref().is_some_and(|e| e.contains("HTTP 403") && !e.contains("k-1")), "{:?}", w.error);
+        w.path = "/rates".into();
+        click(&mut w, "Read");
+        wait(&mut w);
+        assert_eq!(w.tables.iter().map(|r| (r.name.as_str(), r.ticked)).collect::<Vec<_>>(), [("$", true)], "{:?}", w.error);
+        wait(&mut w);
+        assert_eq!(w.detail.as_ref().unwrap().preview.rows, [["USD", "5.4"]]);
+        click(&mut w, "Add 1 table");
+        wait(&mut w);
+        let WizardRequest::Add(sources) = draw(&mut w) else { panic!("{:?} {:?}", w.problems, w.error) };
+        assert_eq!((sources[0].name.as_str(), sources[0].connection.as_deref(), sources[0].path.as_deref()), ("RATES", Some("Rates"), Some("/rates")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

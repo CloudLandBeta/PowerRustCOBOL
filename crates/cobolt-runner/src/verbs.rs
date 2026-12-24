@@ -51,6 +51,11 @@ pub trait CallHost: Send {
     fn files_reader(&self) -> Option<cobolt_insight::files::ReadRows> {
         None
     }
+    /// What a data program's service is asked with (`COBOL::"INSIGHT-FETCH"`, spec 117 T70; the interpreter's
+    /// `BackendHooks::fetcher`).
+    fn fetcher(&self) -> Option<cobolt_insight::files::FetchFile> {
+        None
+    }
     /// The caller has asked to cancel.
     fn cancel_requested(&self) -> bool;
     /// `WS-FILE-PATH`: where the file named `id` is on disk.
@@ -114,6 +119,10 @@ impl Verbs {
 
     pub(crate) fn files_reader(&self) -> Option<cobolt_insight::files::ReadRows> {
         self.host.as_ref().and_then(|h| h.files_reader())
+    }
+
+    pub(crate) fn fetcher(&self) -> Option<cobolt_insight::files::FetchFile> {
+        self.host.as_ref().and_then(|h| h.fetcher())
     }
 
     /// `WS-FAIL`: record the failure. The module ends its run.

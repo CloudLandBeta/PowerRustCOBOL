@@ -198,6 +198,8 @@ pub const PROVIDED_IMPORTS: &[(u32, &str, &str)] = &[
     (1, NATIVE_IMPORT_MODULE, "ins_answer"),
     // A64: a data program's file, read natively (spec 117 T69).
     (1, NATIVE_IMPORT_MODULE, "ins_file"),
+    // A65: what a service answers, kept in a file (spec 117 T70).
+    (1, NATIVE_IMPORT_MODULE, "ins_fetch"),
 ];
 
 /// The interpreter's run-time error for an A63 built-in used before a parse that answered `00` (`insight_run`).
@@ -1236,6 +1238,20 @@ pub fn linker_for(engine: &Engine, abi: u32, imports: &[(String, String)]) -> Re
                             Some(run) => Ok(i32::from(run.add_row(handle.max(0) as usize, &row).is_err())),
                             None => Err(verb_error(&mut caller, insight_first("INSIGHT-ROW"))),
                         }
+                    })
+                    .map_err(fail)?;
+            }
+            // A65: what a service answers, kept in a file, by what the call's host asks it with (the interpreter's own).
+            (NATIVE_IMPORT_MODULE, "ins_fetch") => {
+                linker
+                    .func_wrap(NATIVE_IMPORT_MODULE, "ins_fetch", |mut caller: Caller<'_, State>, request: i32, request_len: i32, file: i32, file_len: i32, buf: i32, cap: i32| -> i32 {
+                        let [request, file] = [(request, request_len), (file, file_len)].map(|(at, len)| text_at(&mut caller, at, len));
+                        let fetch = caller.data().verbs.fetcher();
+                        let Err(reason) = cobolt_insight::files::fetch_operands(&request, &file, fetch, cobolt_runtime::interpreter::anchor_relative_path) else { return 0 };
+                        let reason = cobolt_wasm_abi::insight::fit(&reason, cap.max(0) as usize).to_vec();
+                        // A reason is never empty: 0 says the answer is in the file.
+                        let reason = if reason.is_empty() { b"The service could not be asked.".to_vec() } else { reason };
+                        write_mem(&mut caller, buf, &reason).map_or(0, |()| reason.len() as i32)
                     })
                     .map_err(fail)?;
             }

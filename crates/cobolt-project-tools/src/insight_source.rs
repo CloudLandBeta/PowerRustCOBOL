@@ -460,6 +460,44 @@ pub fn file_tables(project_dir: &Path, path: &str) -> Result<Vec<String>, String
     cobolt_insight_files::tables(&project_dir.join(path), file_kind(path)?)
 }
 
+/// How long an answer read for a preview is used: the window asks for the tables, the columns and the first rows in turn.
+const ANSWER_SECONDS: u32 = 60;
+
+/// The project's REST connections, by name, in its order (M9).
+pub fn rest_connections(root: &ProjectRoot) -> Vec<String> {
+    cobolt_compiler::project_connections(root.manifest()).rest.into_iter().map(|c| c.name).collect()
+}
+
+/// What the service of the REST connection `connection` answers at `path`, asked as the Backend's program asks it, in a
+/// JSON file of the project; answers that file as a project path. `env` answers the connection's key, which no message
+/// holds.
+pub fn rest_answer(root: &ProjectRoot, connection: &str, path: &str, env: &dyn Fn(&str) -> Option<String>) -> Result<String, String> {
+    use std::hash::{Hash, Hasher};
+    let rest = cobolt_compiler::project_connections(root.manifest()).rest;
+    let named = rest.iter().find(|c| c.name.trim() == connection.trim()).ok_or_else(|| format!("the project has no REST connection “{connection}”"))?;
+    let ask = cobolt_codegen::insights::rest_request(named, path, Some(ANSWER_SECONDS))?;
+    let mut of = std::collections::hash_map::DefaultHasher::new();
+    ask.to_text().hash(&mut of);
+    let folder = root.dir().join(cobolt_codegen::insights::ANSWERS_DIR);
+    forget_answers(&folder);
+    let rel = format!("{}/{ANSWER_PREFIX}{:016x}.json", cobolt_codegen::insights::ANSWERS_DIR, of.finish());
+    cobolt_insight_files::fetch_with(&ask, &root.dir().join(&rel), env).map_err(|e| format!("{connection}: {e}"))?;
+    Ok(rel)
+}
+
+/// What an answer read for a preview is named; the Backend's own are named for their source.
+const ANSWER_PREFIX: &str = "preview-";
+
+/// Removes the previews' answers that are an hour old: the service's data does not stay in the project.
+fn forget_answers(folder: &Path) {
+    for e in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a > Duration::from_secs(3600));
+        if old && e.file_name().to_string_lossy().starts_with(ANSWER_PREFIX) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
 /// The columns of `table` and its first rows, read as the Backend reads them. The types are inferred from the first 200
 /// rows.
 pub fn file_columns(project_dir: &Path, path: &str, table: &str, header: bool) -> Result<(Vec<Found>, Preview), String> {
@@ -487,8 +525,24 @@ pub fn file_columns(project_dir: &Path, path: &str, table: &str, header: bool) -
 /// The first `limit` rows of a JSON or Excel source, by its logical column names.
 pub fn file_rows(project_dir: &Path, ds: &DataSource, limit: usize) -> Result<Preview, String> {
     let kind = ds.kind.file().ok_or("the source reads no file")?;
+    table_rows(project_dir.join(ds.path.as_deref().ok_or("the source names no file")?), kind, ds, limit)
+}
+
+/// The first `limit` rows of a REST source, by its logical column names.
+pub fn rest_rows(root: &ProjectRoot, ds: &DataSource, limit: usize, env: &dyn Fn(&str) -> Option<String>) -> Result<Preview, String> {
+    let connection = ds.connection.as_deref().ok_or("the source names no REST connection")?;
+    let rel = rest_answer(root, connection, ds.path.as_deref().unwrap_or_default(), env)?;
+    table_rows(root.dir().join(&rel), FileKind::Json, ds, limit).map_err(|e| of_service(e, &rel, connection))
+}
+
+/// A reader's message, which names the file, said of the service the file came from.
+fn of_service(e: String, rel: &str, connection: &str) -> String {
+    e.replace(rel.rsplit('/').next().unwrap_or(rel), &format!("the answer of {connection}"))
+}
+
+fn table_rows(path: PathBuf, kind: FileKind, ds: &DataSource, limit: usize) -> Result<Preview, String> {
     let ask = FileAsk {
-        path: project_dir.join(ds.path.as_deref().ok_or("the source names no file")?),
+        path,
         kind,
         table: ds.table.from.clone().unwrap_or_else(|| "$".into()),
         header: ds.header.unwrap_or(true),
@@ -714,6 +768,8 @@ pub enum Origin {
     Program { program: String, record: String },
     /// A JSON file or an Excel workbook, as a project path, and its table: a list's path or a sheet.
     File { path: String, kind: FileKind, table: String, header: bool },
+    /// What a web service answers: a REST connection, what follows its address, and the list of the answer.
+    Rest { connection: String, path: String, table: String },
 }
 
 /// One offered column, and what the person chose for it.
@@ -851,6 +907,12 @@ impl Choice {
                 ds.program = Some(program.clone());
                 ds.table.from = Some(record.clone()).filter(|r| !r.is_empty());
             }
+            Origin::Rest { connection, path, table } => {
+                ds.kind = SourceKind::Rest;
+                ds.connection = Some(connection.clone());
+                ds.path = Some(path.trim().to_string()).filter(|p| !p.is_empty());
+                ds.table.from = Some(table.clone());
+            }
             Origin::File { path, kind, table, header } => {
                 ds.path = Some(path.clone());
                 ds.table.from = Some(table.clone());
@@ -883,6 +945,9 @@ pub enum Place {
     Program(String),
     /// A JSON file or an Excel workbook, as a project path: a table for each of its lists or sheets.
     File(String),
+    /// A web service, by one of the project's REST connections and what follows its address: a table for each list of its
+    /// answer.
+    Rest { connection: String, path: String },
 }
 
 /// A sheet nobody named: the word a spreadsheet program gives a new one, and its number.
@@ -895,6 +960,7 @@ impl Place {
     pub fn name(&self) -> &str {
         match self {
             Place::Sql(n) | Place::Indexed(n) | Place::Csv(n) | Place::Program(n) | Place::File(n) => n,
+            Place::Rest { connection, .. } => connection,
         }
     }
 
@@ -908,6 +974,10 @@ impl Place {
     pub fn hint<'a>(&'a self, table: &'a str) -> &'a str {
         match self {
             Place::Program(program) => program,
+            // The last step of the address, as `orders` in `/v2/orders?status=open`.
+            Place::Rest { connection, path } if table == "$" => {
+                path.split('?').next().and_then(|p| p.rsplit('/').find(|s| !s.trim().is_empty())).unwrap_or(connection)
+            }
             Place::File(path) => match FileKind::of_path(path) {
                 Some(FileKind::Json) if table == "$" => path,
                 Some(FileKind::Excel) if unnamed_sheet(table) => path,
@@ -926,6 +996,7 @@ impl Place {
             Place::Indexed(cidx) => Origin::Indexed { cidx: cidx.clone() },
             Place::Csv(path) => Origin::Csv { path: path.clone(), delimiter: csv.0, header: csv.1 },
             Place::Program(program) => Origin::Program { program: program.clone(), record: table.to_string() },
+            Place::Rest { connection, path } => Origin::Rest { connection: connection.clone(), path: path.clone(), table: table.to_string() },
             Place::File(path) => Origin::File { path: path.clone(), kind: FileKind::of_path(path).unwrap_or(FileKind::Json), table: table.to_string(), header: csv.1 },
         }
     }
@@ -945,6 +1016,12 @@ impl Place {
                     && ds.program.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(program))
                     && ds.table.from.as_deref().is_some_and(|r| r.eq_ignore_ascii_case(table))
             }
+            Place::Rest { connection, path } => {
+                ds.kind == SourceKind::Rest
+                    && ds.connection.as_deref() == Some(connection.as_str())
+                    && ds.path.as_deref().unwrap_or_default() == path.trim()
+                    && ds.table.from.as_deref().unwrap_or("$") == table
+            }
             Place::File(path) => ds.kind.file().is_some() && ds.path.as_deref() == Some(path.as_str()) && ds.table.from.as_deref().unwrap_or("$") == table,
         }
     }
@@ -956,6 +1033,10 @@ impl Place {
             Place::Indexed(file) | Place::Csv(file) => Ok(vec![file.clone()]),
             Place::Program(program) => program_records(root.dir(), program),
             Place::File(path) => file_tables(root.dir(), path),
+            Place::Rest { connection, path } => {
+                let rel = rest_answer(root, connection, path, env)?;
+                file_tables(root.dir(), &rel).map_err(|e| of_service(e, &rel, connection))
+            }
         }
     }
 }
@@ -1001,6 +1082,11 @@ pub fn read_table(root: &ProjectRoot, place: &Place, table: &str, csv: (char, bo
             let mut found = program_columns(root.dir(), program, table)?;
             let preview = program_rows(root, program, &found, PREVIEW_ROWS, env)?;
             type_edited(root.dir(), program, table, &mut found, &preview);
+            (found.into_iter().map(Pick::new).collect(), preview)
+        }
+        Place::Rest { connection, path } => {
+            let rel = rest_answer(root, connection, path, env)?;
+            let (found, preview) = file_columns(root.dir(), &rel, table, true).map_err(|e| of_service(e, &rel, connection))?;
             (found.into_iter().map(Pick::new).collect(), preview)
         }
         Place::File(path) => {
@@ -1132,12 +1218,13 @@ pub fn local_files(project_dir: &Path) -> (Vec<String>, Vec<String>) {
 }
 
 /// The project's Excel workbooks and its JSON files, as project paths. A JSON file is offered from a `data` folder only:
-/// elsewhere it is some tool's settings. `datasource_add` takes any.
+/// elsewhere it is some tool's settings, and `data/insights` is where the Backend keeps answers of its own. `datasource_add`
+/// takes any.
 pub fn document_files(project_dir: &Path) -> Vec<String> {
     project_files(project_dir, &|path| match FileKind::of_path(path) {
         // `~$sales.xlsx` is the lock Excel keeps beside an open workbook.
         Some(FileKind::Excel) => !path.rsplit('/').next().unwrap_or(path).starts_with("~$"),
-        Some(FileKind::Json) => path.split('/').rev().skip(1).any(|folder| folder.eq_ignore_ascii_case("data")),
+        Some(FileKind::Json) => !path.starts_with("data/insights/") && path.split('/').rev().skip(1).any(|folder| folder.eq_ignore_ascii_case("data")),
         None => false,
     })
 }

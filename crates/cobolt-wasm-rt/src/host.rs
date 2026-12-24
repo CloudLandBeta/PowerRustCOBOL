@@ -158,6 +158,10 @@ mod imp {
         /// `buf` (at most `cap`). The texts are read before anything is written.
         #[allow(clippy::too_many_arguments)]
         pub fn ins_file(handle: i64, path: u32, path_len: u32, format: u32, format_len: u32, table: u32, table_len: u32, header: u32, header_len: u32, columns: u32, columns_len: u32, buf: u32, cap: u32) -> i32;
+        // A Backend module only (ABI A65).
+        /// `INSIGHT-FETCH`: what a service answers, kept in a file; 0, or the bytes of the reason written at `buf` (at most
+        /// `cap`). The texts are read before anything is written.
+        pub fn ins_fetch(request: u32, request_len: u32, file: u32, file_len: u32, buf: u32, cap: u32) -> i32;
         /// `INSIGHT-ANSWER`: the JSON at `json` (at most `json_cap` bytes) and the message at `msg` (at most `msg_cap`);
         /// the status (0, 10 or 90) in bits 56 to 62, the message's bytes in bits 32 to 55, the JSON's in bits 0 to 31.
         pub fn ins_answer(json: u32, json_cap: u32, msg: u32, msg_cap: u32) -> i64;
@@ -494,6 +498,12 @@ mod imp {
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn ins_file(handle: i64, path: u32, path_len: u32, format: u32, format_len: u32, table: u32, table_len: u32, header: u32, header_len: u32, columns: u32, columns_len: u32, buf: u32, cap: u32) -> i32 {
         builtin_call("ins_file", &[(path, path_len), (format, format_len), (table, table_len), (header, header_len), (columns, columns_len)], &[handle, cap as i64], buf, cap) as i32
+    }
+
+    /// `COBOL::"INSIGHT-FETCH"` (A65): recorded as `("ins_fetch", [request, file], [cap])`; the reason is `BUILTIN_ANSWER`,
+    /// empty when the answer was kept.
+    pub unsafe fn ins_fetch(request: u32, request_len: u32, file: u32, file_len: u32, buf: u32, cap: u32) -> i32 {
+        builtin_call("ins_fetch", &[(request, request_len), (file, file_len)], &[cap as i64], buf, cap) as i32
     }
     /// `COBOL::"INSIGHT-ANSWER"` (A63): recorded as `("ins_answer", [], [json_cap, msg_cap])`; answers `INS_RESULT`.
     pub unsafe fn ins_answer(json: u32, json_cap: u32, msg: u32, msg_cap: u32) -> i64 {

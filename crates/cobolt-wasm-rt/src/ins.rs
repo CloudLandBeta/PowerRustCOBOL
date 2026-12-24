@@ -87,6 +87,19 @@ pub fn file_rows(base: u32, handle: u32, path: u32, format: u32, table: u32, hea
     put_text(base, message, mem::bytes(buf, n));
 }
 
+/// `COBOL::"INSIGHT-FETCH" ( request file status message )` (A65): what a service answers, kept in `file`; `status` gets
+/// `00` and `message` spaces, or `90` and the reason.
+pub fn fetch(base: u32, request: u32, file: u32, status: u32, message: u32) {
+    let (ra, rl) = arg_text(base, request, 0);
+    let (fa, fl) = arg_text(base, file, 1);
+    let (buf, cap) = answer_area();
+    // SAFETY: the runner reads both texts, then writes at most `cap` bytes at `buf`.
+    let n = unsafe { host::ins_fetch(ra, rl, fa, fl, buf, cap) };
+    let n = (n.max(0) as u32).min(cap);
+    put_text(base, status, if n == 0 { b"00" } else { b"90" });
+    put_text(base, message, mem::bytes(buf, n));
+}
+
 /// `COBOL::"INSIGHT-ANSWER" ( status message json length )`: the answer as JSON in at most the width of `json`, as the
 /// interpreter fits it (`stored_width`), and its length; the status and the message as `set_str` puts them. A JSON
 /// receiver wider than the answer area takes the bytes where it is, then spaces to its end, as a `MOVE` of characters

@@ -261,10 +261,10 @@ pub trait ProjectHost: Send {
         None
     }
 
-    /// Spec 117 T37 — the SQL credentials this host keeps, by the environment variable a built application
-    /// reads them from (`<APP>_<CONN>_USER`, `…_PASSWORD`), for `datasource_add`, `datasource_test` and
-    /// `datasource_sample`. They reach only the database driver; the process environment is read after
-    /// them. The IDE answers from its key store; a headless host keeps none.
+    /// Spec 117 T37 — the credentials this host keeps for the project's data sources, by the environment variable a built
+    /// application reads them from (`<APP>_<CONN>_USER`, `…_PASSWORD`, and a REST connection's `COBOLT_CONNECTION_KEY_…`),
+    /// for `datasource_add`, `datasource_test` and `datasource_sample`. They reach only the database driver and the
+    /// connection's own service; the process environment is read after them. The IDE answers from its key store; a headless host keeps none.
     fn sql_credentials(&self) -> std::collections::HashMap<String, String> {
         std::collections::HashMap::new()
     }
