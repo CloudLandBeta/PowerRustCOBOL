@@ -9,7 +9,7 @@
 use std::path::{Path, PathBuf};
 
 use cobolt_insight::state::{Actor, StateFile, DEVELOPMENT};
-use cobolt_insight::version::{folder_name, publish_snapshot, sha256_hex, sha256sums, verify, make_writable, VersionError, VersionInfo};
+use cobolt_insight::version::{folder_name, install_snapshot, publish_snapshot, sha256_hex, sha256sums, verify, make_writable, VersionError, VersionInfo};
 
 const INSIGHT: &str = include_str!("fixtures/sales-performance-2026.cins");
 const MODEL: &str = include_str!("fixtures/sales.csem");
@@ -204,4 +204,44 @@ fn version_sha256sums_is_sorted_in_the_release_format() {
         "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  a/z.txt\n\
          ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  b.txt\n"
     );
+}
+
+/// A version installed from memory (M15) is the published one byte for byte, keeps its number and is read-only; one that
+/// was changed, or that names a file outside its folder, is refused before anything is written.
+#[test]
+fn version_a_version_installs_elsewhere_as_it_was_published() {
+    let p = Project::new("install");
+    let from = p.publish(3);
+    let mut files = std::collections::BTreeMap::new();
+    for line in std::fs::read_to_string(from.join("SHA256SUMS")).unwrap().lines() {
+        let path = line.split_once("  ").unwrap().1;
+        files.insert(path.to_string(), std::fs::read(from.join(path)).unwrap());
+    }
+    files.insert("SHA256SUMS".to_string(), std::fs::read(from.join("SHA256SUMS")).unwrap());
+
+    let there = p.path("elsewhere/versions");
+    let to = install_snapshot(&there, &files).unwrap();
+    assert_eq!(to, there.join(folder_name(3)));
+    assert_eq!(verify(&to).unwrap(), verify(&from).unwrap());
+    for (path, bytes) in &files {
+        assert_eq!(&std::fs::read(to.join(path)).unwrap(), bytes, "{path}");
+        assert!(std::fs::metadata(to.join(path)).unwrap().permissions().readonly(), "{path}");
+    }
+    assert!(matches!(install_snapshot(&there, &files), Err(VersionError::Exists(_))), "a number is never reused");
+
+    let elsewhere = p.path("refused/versions");
+    let mut changed = files.clone();
+    changed.insert("model.csem".into(), b"format = 1\n".to_vec());
+    assert!(matches!(install_snapshot(&elsewhere, &changed), Err(VersionError::Changed(f)) if f == "model.csem"));
+    let mut more = files.clone();
+    more.insert("extra.txt".into(), Vec::new());
+    assert!(matches!(install_snapshot(&elsewhere, &more), Err(VersionError::NotListed(f)) if f == "extra.txt"));
+    for bad in ["../out.txt", "/out.txt", "C:out.txt", "a\\..\\out.txt"] {
+        let mut out = files.clone();
+        out.insert(bad.into(), b"x".to_vec());
+        let sums = format!("{}{}  {bad}\n", String::from_utf8_lossy(&files["SHA256SUMS"]), sha256_hex(b"x"));
+        out.insert("SHA256SUMS".into(), sums.into_bytes());
+        assert!(matches!(install_snapshot(&elsewhere, &out), Err(VersionError::BadSums(_))), "{bad}");
+    }
+    assert!(!elsewhere.exists(), "nothing was written");
 }

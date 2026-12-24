@@ -47,6 +47,7 @@ pub mod insight_source;
 pub mod insight_deploy;
 pub mod insight_connector;
 pub mod insight_compare;
+pub mod insight_package;
 pub mod insight_convert;
 pub mod insight_draft;
 pub mod insight_flow;

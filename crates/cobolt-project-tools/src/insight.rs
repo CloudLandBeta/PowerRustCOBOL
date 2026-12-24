@@ -601,7 +601,7 @@ fn last_draft_hash(dir: &Path, state: &StateFile) -> Option<String> {
     VersionInfo::from_toml(&text).ok().map(|i| i.draft_hash)
 }
 
-fn outcome(id: &str, state: StateFile, version: Option<u32>, steps: Vec<Step>) -> Outcome {
+pub(crate) fn outcome(id: &str, state: StateFile, version: Option<u32>, steps: Vec<Step>) -> Outcome {
     Outcome { id: id.to_string(), state, version, folder: None, steps, warnings: Vec::new(), written: Vec::new() }
 }
 

@@ -21,6 +21,7 @@ use std::collections::BTreeMap;
 use cobolt_insight::state::{rules, Actor, Refusal, State, StateFile, DEVELOPMENT, PRODUCTION, TARGETS, TEST};
 use cobolt_project_tools::insight::{InsightRow, Outcome, Validation, VersionLine};
 use cobolt_project_tools::insight_compare::{Area, Change, Comparison, Difference};
+use cobolt_project_tools::insight_package::Package;
 
 use crate::i18n::Tr;
 use crate::ui_text::{ide, idef};
@@ -230,6 +231,10 @@ pub enum Request {
     Compare { from: Option<u32>, to: Option<u32> },
     /// Back to Version History.
     History,
+    /// Export Version…: version N as a signed file (M15).
+    Export(u32),
+    /// Import the package the dialog shows (M15).
+    Import,
     Discard,
     ConvertToQueries,
     DeletePermanently,
@@ -252,6 +257,8 @@ pub enum Kind {
     History { versions: Vec<VersionLine>, live: BTreeMap<String, u32>, state: State, confirm_copy: Option<u32> },
     /// Compare, opened from Version History (M15): the two sides and what differs.
     Compare { versions: Vec<VersionLine>, from: Option<u32>, to: Option<u32>, result: Comparison },
+    /// Import Insight… (M15): what the package holds and who signed it; once imported, what to look at.
+    Import { package: Box<Package>, notes: Option<Vec<String>> },
     /// Promote (M8, T57): what each target serves, and the two steps.
     Promote { live: BTreeMap<String, u32>, versions: Vec<VersionLine>, reason: String },
     /// Restore to Production or Reactivate: one version to choose.
@@ -292,6 +299,7 @@ impl InsightDialog {
             Kind::Publish { .. } => tr.ins_cmd_publish,
             Kind::History { .. } => tr.ins_cmd_history,
             Kind::Compare { .. } => ide("Compare versions"),
+            Kind::Import { .. } => ide("Import Insight…"),
             Kind::Promote { .. } => tr.ins_cmd_promote,
             Kind::Choose { reactivate: false, .. } => tr.ins_cmd_restore_live,
             Kind::Choose { reactivate: true, .. } => tr.ins_cmd_reactivate,
@@ -426,6 +434,10 @@ impl InsightDialog {
                                             None => Request::Compare { from: Some(v.number), to: None },
                                         });
                                     }
+                                    let export = ui.add_enabled(sound, egui::Button::new(ide("Export…")).small());
+                                    if export.on_hover_text(ide("Saves this version as a signed file that another project can import.")).clicked() {
+                                        asked = Some(Request::Export(v.number));
+                                    }
                                 });
                                 ui.end_row();
                             }
@@ -468,6 +480,41 @@ impl InsightDialog {
                         asked = Some(Request::History);
                     }
                     if btn(ui, true, tr.ins_btn_close).clicked() {
+                        asked = Some(Request::Close);
+                    }
+                });
+            }
+            Kind::Import { package, notes: Some(notes) } => {
+                ui.label(egui::RichText::new(idef("Version {} is in the project, read-only, and is live on Development.", &[&package.info.number])).strong());
+                egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                    for n in notes.iter() {
+                        ui.add_space(4.0);
+                        ui.label(format!("• {n}"));
+                    }
+                });
+                ui.add_space(8.0);
+                if btn(ui, true, tr.ins_btn_close).clicked() {
+                    asked = Some(Request::Close);
+                }
+            }
+            Kind::Import { package, notes: None } => {
+                let info = &package.info;
+                let line = VersionLine { number: info.number, info: Some(info.clone()), verified: Ok(()) };
+                ui.label(egui::RichText::new(version_line(tr, &line)).strong());
+                if !info.notes.is_empty() {
+                    ui.label(&info.notes);
+                }
+                ui.add_space(8.0);
+                ui.label(idef("Signed with the key {}", &[&package.signer]));
+                ui.label(egui::RichText::new(ide("Ask the sender for their key: the Output panel shows it when they export. If it is another one, the file is not theirs.")).color(dim).small());
+                ui.add_space(8.0);
+                ui.label(egui::RichText::new(ide("An insight brings queries and programs that run with this project. Import it only from someone you trust.")).color(warn));
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if btn(ui, true, ide("Import")).clicked() {
+                        asked = Some(Request::Import);
+                    }
+                    if btn(ui, true, tr.ins_btn_cancel).clicked() {
                         asked = Some(Request::Close);
                     }
                 });
@@ -946,6 +993,15 @@ mod tests {
         let mut d = InsightDialog::new("x", "X", Kind::Compare { versions: vec![line(2), line(1)], from: Some(1), to: None, result });
         assert_eq!(d.title(&tr), "Compare versions — X");
         assert_eq!(run(&mut d, "Back"), Some(Request::History));
+        // Import (M15): what the package holds and who signed it, then what to look at.
+        let mut d = InsightDialog::new("x", "X", Kind::Import { package: Box::new(cobolt_project_tools::insight_package::testing::package("x", 3)), notes: None });
+        assert_eq!(d.title(&tr), "Import Insight — X");
+        assert_eq!(run(&mut d, "Import"), Some(Request::Import));
+        assert_eq!(run(&mut d, tr.ins_btn_cancel), Some(Request::Close));
+        if let Kind::Import { notes, .. } = &mut d.kind {
+            *notes = Some(vec!["Add the connection.".into()]);
+        }
+        assert_eq!(run(&mut d, tr.ins_btn_close), Some(Request::Close));
         let mut d = InsightDialog::new("x", "X", Kind::ConfirmDiscard { live: 2 });
         assert_eq!(run(&mut d, tr.ins_btn_cancel), Some(Request::Close));
         assert!(d.title(&tr).ends_with("— X"));

@@ -1411,6 +1411,10 @@ enum FileRequest {
     OpenProject,
     SaveProject,
     PackageProject,
+    /// *Export Version…* of an insight (spec 117 M15).
+    ExportInsight { id: String, name: String, number: u32 },
+    /// *Import Insight…*: the package to read.
+    ImportInsight,
     AddFile(FileKind),
     NewForm(Box<cobolt_forms::Form>),
     /// Save the build-details log (payload: the plain-text log).
@@ -16788,6 +16792,8 @@ impl CoboltApp {
                 self.do_save_project();
             }
             FileRequest::PackageProject => self.package_project_to(path),
+            FileRequest::ExportInsight { id, name, number } => self.export_insight_to(&id, &name, number, &path),
+            FileRequest::ImportInsight => self.read_insight_package(&path),
             FileRequest::AddFile(kind) => self.add_file_to_project_path(kind, path),
             FileRequest::NewForm(form) => self.save_new_form_to(*form, path),
             FileRequest::PickBackgroundImage => self.set_background_image(path),
@@ -18430,6 +18436,7 @@ impl eframe::App for CoboltApp {
                     ProjectPanelEvent::Insight { id, name, action } => self.insight_command(id, name, action),
                     ProjectPanelEvent::AddDataSource => self.open_datasource_wizard(),
                     ProjectPanelEvent::NewInsight => self.new_insight_dialog(),
+                    ProjectPanelEvent::ImportInsight => self.choose_insight_package(),
                     ProjectPanelEvent::NewFlow => self.new_flow_dialog(),
                     ProjectPanelEvent::ConvertModel(rel) => self.convert_model_dialog(&rel),
                     ProjectPanelEvent::OpenFlow(name) => self.open_flow_in_studio(&name),

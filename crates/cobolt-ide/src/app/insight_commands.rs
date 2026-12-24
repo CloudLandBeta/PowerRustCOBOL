@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use cobolt_insight::state::{Actor, State, DEVELOPMENT};
 use cobolt_project_tools::host::{FileList, NoProject, ProjectHost};
 use cobolt_project_tools::insight::{self, InsightError, Outcome, PublishOptions};
-use cobolt_project_tools::ProjectRoot;
+use cobolt_project_tools::{insight_package, ProjectRoot};
 
 use super::CoboltApp;
 use crate::i18n::Tr;
@@ -557,6 +557,37 @@ impl CoboltApp {
         }
     }
 
+    /// *Export Version…* (M15): writes the signed package, and says which key signed it.
+    pub(super) fn export_insight_to(&mut self, id: &str, name: &str, number: u32, path: &Path) {
+        let tr = self.lang.tr();
+        let Some(root) = self.insight_root() else { return };
+        let done = insight_package::signing_key(&crate::llm::base_dir()).and_then(|key| {
+            let bytes = insight_package::export(&root, id, number, &key)?;
+            std::fs::write(path, bytes).map_err(|e| InsightError::Failed(format!("{}: {e}", path.display())))?;
+            Ok(insight_package::fingerprint_of(&key))
+        });
+        match done {
+            Ok(key) => self.output.push_status(crate::ui_text::idef("{} v{} was exported to {}. Your signing key: {}", &[&name, &number, &path.display(), &key])),
+            Err(e) => self.output.push_status(tr.ins_failed.replacen("{}", crate::ui_text::ide("Export…").trim_end_matches('…'), 1).replacen("{}", &error_text(&tr, &e), 1)),
+        }
+    }
+
+    /// *Import Insight…* (M15): chooses the package.
+    pub(super) fn choose_insight_package(&mut self) {
+        let spec = crate::file_dialog::DialogSpec::open().filter(crate::ui_text::ide("Insight package"), &[insight_package::EXTENSION]);
+        self.begin_file_dialog(super::FileRequest::ImportInsight, spec);
+    }
+
+    /// The chosen package, read and checked: the dialog says what it holds before anything is written.
+    pub(super) fn read_insight_package(&mut self, path: &Path) {
+        let tr = self.lang.tr();
+        let read = std::fs::read(path).map_err(|e| InsightError::Failed(format!("{}: {e}", path.display()))).and_then(|b| insight_package::read(&b));
+        match read {
+            Ok(p) => self.insight_dialog = Some(InsightDialog::new(&p.insight.clone(), &p.name.clone(), Kind::Import { package: Box::new(p), notes: None })),
+            Err(e) => self.output.push_status(tr.ins_failed.replacen("{}", crate::ui_text::ide("Import Insight…").trim_end_matches('…'), 1).replacen("{}", &error_text(&tr, &e), 1)),
+        }
+    }
+
     /// A host to read with (validation); `None` without an open project.
     fn ui_probe_host(&mut self, root: &ProjectRoot) -> Option<UiHost<'_>> {
         let unsaved = self.unsaved_paths();
@@ -613,6 +644,33 @@ impl CoboltApp {
             }
             Request::History => {
                 self.insight_command(id, name, InsightAction::VersionHistory);
+                return;
+            }
+            Request::Export(number) => {
+                let spec = crate::file_dialog::DialogSpec::save()
+                    .filter(crate::ui_text::ide("Insight package"), &[insight_package::EXTENSION])
+                    .file_name(insight_package::file_name(&id, number));
+                self.begin_file_dialog(super::FileRequest::ExportInsight { id, name, number }, spec);
+                return;
+            }
+            Request::Import => {
+                let Kind::Import { package, .. } = &dialog.kind else { return };
+                let package = package.clone();
+                let mut said = Vec::new();
+                let result = self.with_ui_host(|h, root| {
+                    let done = insight_package::import(h, root, &package, &actor)?;
+                    said = done.notes;
+                    Ok(done.outcome)
+                });
+                match result {
+                    None => {}
+                    Some(Err(e)) => dialog_error(&mut self.insight_dialog, error_text(&tr, &e)),
+                    Some(Ok(done)) => {
+                        // The dialog stays open on what to look at.
+                        self.insight_dialog = Some(InsightDialog::new(&id, &name, Kind::Import { package, notes: Some(said) }));
+                        self.insight_done(&name, crate::ui_text::ide("Import Insight…"), Ok(done));
+                    }
+                }
                 return;
             }
             Request::Publish { label, notes, reason } => {
@@ -864,6 +922,42 @@ mod tests {
                 std::fs::copy(e.path(), to).unwrap();
             }
         }
+    }
+
+    /// M15: a version exported from one project is imported through the UI host into another: the IDE's own project model
+    /// lists what came, and saves it, and the project gains its Backend.
+    #[test]
+    fn an_imported_insight_joins_the_open_project() {
+        let base = std::env::temp_dir().join(format!("prc-117-m15-ui-{}", std::process::id()));
+        if base.exists() {
+            cobolt_insight::version::make_writable(&base);
+            std::fs::remove_dir_all(&base).unwrap();
+        }
+        let actor = Actor { who: "ana", when: "2026-12-24T10:00:00Z" };
+        copy(Path::new(EXAMPLE), &base.join("from"));
+        let from = ProjectRoot::open(&base.join("from")).unwrap();
+        insight::publish(&mut cobolt_project_tools::HeadlessHost::new(from.dir(), "test"), &from, ID, &actor, &PublishOptions::default()).unwrap();
+        let package = insight_package::read(&insight_package::export(&from, ID, 1, &[7; 32]).unwrap()).unwrap();
+
+        let dir = base.join("to");
+        let mut tools = cobolt_project_tools::ProjectTools::new(cobolt_project_tools::HeadlessHost::new(base.join("nothing-here"), "test"));
+        tools.call("create_project", &serde_json::json!({"folder": dir.to_string_lossy(), "name": "Receiver"})).unwrap();
+        let root = ProjectRoot::open(&dir).unwrap();
+        let manifest = dir.join(root.manifest().file_name().unwrap());
+        let mut project = crate::project_model::load_project(&manifest).unwrap();
+        let mut host = UiHost { root: root.clone(), manifest: manifest.clone(), project: &mut project, unsaved: vec![], written: vec![], removed: vec![], version: "t".into() };
+        let done = insight_package::import(&mut host, &root, &package, &actor).unwrap();
+        drop(host);
+        assert_eq!(done.outcome.version, Some(1));
+        let saved = crate::project_model::load_project(&manifest).unwrap();
+        for p in [&project, &saved] {
+            assert_eq!(p.files.insights, [format!("insights/{ID}/insight.cins")]);
+            assert_eq!((p.files.datasources.len(), p.files.models.len()), (4, 1));
+            assert!(!p.files.backend.is_empty(), "the project gained a Backend");
+        }
+        assert!(insight_read_only(&dir, &dir.join(format!("insights/{ID}/versions/v0001/insight.cins"))));
+        cobolt_insight::version::make_writable(&base);
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     /// T30: the UI thread's host. Publish, then Archive makes the draft read-only, a version is

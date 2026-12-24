@@ -90,6 +90,8 @@ pub enum ProjectPanelEvent {
     AddDataSource,
     /// Spec 117 T33 — *New Insight…* on the Insights group.
     NewInsight,
+    /// *Import Insight…*: choose a package another project exported (spec 117 M15).
+    ImportInsight,
     /// Spec 118 R11 — *New Flow…* on the Flows group.
     NewFlow,
     /// Spec 118 R11 — *Open in Visual Insight Studio* on a flow: its Data mode on it.
@@ -1161,23 +1163,41 @@ impl ProjectPanel {
             })
             .inner
         };
-        // A group's header; `add` is the command its `+` and its right-click run. Answers whether
-        // it was asked for.
-        let group = |ui: &mut Ui, id: &str, label: &str, add: Option<&str>, body: &mut dyn FnMut(&mut Ui)| -> bool {
-            let mut asked = false;
+        // A group's header; `adds` are the commands of its `+` and its right-click: `+` runs the only one, or lists
+        // them. Answers the one that was asked for.
+        let group = |ui: &mut Ui, id: &str, label: &str, adds: &[&str], body: &mut dyn FnMut(&mut Ui)| -> Option<usize> {
+            let mut asked = None;
             egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), ui.make_persistent_id(("insights_group", id)), true)
                 .show_header(ui, |ui| {
                     let r = ui.label(RichText::new(label).strong());
-                    if let Some(cmd) = add {
-                        if ui.small_button("+").on_hover_text(cmd).clicked() {
-                            asked = true;
-                        }
-                        r.context_menu(|ui| {
-                            if ui.button(cmd).clicked() {
-                                asked = true;
+                    let mut list = |ui: &mut Ui| {
+                        for (i, cmd) in adds.iter().enumerate() {
+                            let b = ui.button(*cmd);
+                            #[cfg(test)]
+                            ui.data_mut(|d| d.insert_temp(egui::Id::new(("insight_add_probe", cmd.to_string())), b.rect));
+                            if b.clicked() {
+                                asked = Some(i);
                                 ui.close();
                             }
-                        });
+                        }
+                    };
+                    if !adds.is_empty() {
+                        r.context_menu(&mut list);
+                    }
+                    if adds.len() > 1 {
+                        let plus = ui
+                            .scope(|ui| {
+                                ui.spacing_mut().button_padding.y = 0.0;
+                                ui.menu_button("+", &mut list).response.on_hover_text(adds.join("\n"))
+                            })
+                            .inner;
+                        #[cfg(test)]
+                        ui.data_mut(|d| d.insert_temp(egui::Id::new(("insight_plus_probe", id.to_string())), plus.rect));
+                        let _ = plus;
+                    } else if let [cmd] = adds {
+                        if ui.small_button("+").on_hover_text(*cmd).clicked() {
+                            asked = Some(0);
+                        }
                     }
                 })
                 .body(|ui| body(ui));
@@ -1185,7 +1205,7 @@ impl ProjectPanel {
         };
 
         // Spec 117 T29 — Add Data Source….
-        let add_source = group(ui, "sources", tr.ins_data_sources, Some(tr.ins_cmd_add_source), &mut |ui| {
+        let add_source = group(ui, "sources", tr.ins_data_sources, &[tr.ins_cmd_add_source], &mut |ui| {
             if rows.sources.is_empty() {
                 return empty(ui);
             }
@@ -1208,7 +1228,7 @@ impl ProjectPanel {
                 }
             }
         });
-        if add_source {
+        if add_source.is_some() {
             events.push(ProjectPanelEvent::AddDataSource);
         }
 
@@ -1237,7 +1257,7 @@ impl ProjectPanel {
             }
         }
         let (flows, references, connectors, prep_error) = self.prep.as_ref().map(|c| (c.flows.clone(), c.references.clone(), c.connectors.clone(), c.error.clone())).unwrap_or_default();
-        let add_reference = group(ui, "references", ide("Reference Tables"), Some(ide("Add Reference Table…")), &mut |ui| {
+        let add_reference = group(ui, "references", ide("Reference Tables"), &[ide("Add Reference Table…")], &mut |ui| {
             if let Some(e) = &prep_error {
                 ui.label(RichText::new(format!("  ⚠ {e}")).color(crate::theme::active().warn).small());
                 return;
@@ -1261,12 +1281,12 @@ impl ProjectPanel {
                 }
             }
         });
-        if add_reference {
+        if add_reference.is_some() {
             events.push(ProjectPanelEvent::AddReference);
         }
 
         // Spec 118 T22 — the outside services: who each sends to, and the environment variable of its key.
-        let add_connector = group(ui, "connectors", ide("Outside Services"), Some(ide("Add Outside Service…")), &mut |ui| {
+        let add_connector = group(ui, "connectors", ide("Outside Services"), &[ide("Add Outside Service…")], &mut |ui| {
             if prep_error.is_some() {
                 return;
             }
@@ -1291,12 +1311,12 @@ impl ProjectPanel {
                 }
             }
         });
-        if add_connector {
+        if add_connector.is_some() {
             events.push(ProjectPanelEvent::AddConnector);
         }
 
         // Spec 118 R11 — New Flow… and Open in Studio open the Data mode on the flow.
-        let new_flow = group(ui, "flows", ide("Queries"), Some(ide("New Query…")), &mut |ui| {
+        let new_flow = group(ui, "flows", ide("Queries"), &[ide("New Query…")], &mut |ui| {
             if prep_error.is_some() {
                 return;
             }
@@ -1328,13 +1348,13 @@ impl ProjectPanel {
                 }
             }
         });
-        if new_flow {
+        if new_flow.is_some() {
             events.push(ProjectPanelEvent::NewFlow);
         }
 
         // The models of a project made before queries (spec 118 T27): none is made any more.
         if !rows.models.is_empty() {
-            group(ui, "models", tr.ins_models, None, &mut |ui| {
+            group(ui, "models", tr.ins_models, &[], &mut |ui| {
                 for m in &rows.models {
                     let counts = tr.ins_model_counts.replacen("{}", &m.sources.to_string(), 1).replacen("{}", &m.fields.to_string(), 1);
                     let detail = if m.problem.is_some() { tr.ins_unreadable.to_string() } else { counts };
@@ -1354,7 +1374,7 @@ impl ProjectPanel {
             });
         }
         let show_removed = &mut self.show_removed_insights;
-        let new_insight = group(ui, "insights", tr.ins_insights, Some(tr.ins_cmd_new_insight), &mut |ui| {
+        let new_insight = group(ui, "insights", tr.ins_insights, &[tr.ins_cmd_new_insight, ide("Import Insight…")], &mut |ui| {
             let shown: Vec<_> = rows.insights.iter().filter(|i| *show_removed || i.state != State::Removed).collect();
             if shown.is_empty() {
                 empty(ui);
@@ -1412,8 +1432,10 @@ impl ProjectPanel {
                 });
             }
         });
-        if new_insight {
-            events.push(ProjectPanelEvent::NewInsight);
+        match new_insight {
+            Some(0) => events.push(ProjectPanelEvent::NewInsight),
+            Some(_) => events.push(ProjectPanelEvent::ImportInsight),
+            None => {}
         }
     }
 
@@ -3908,6 +3930,39 @@ mod insights_category_rows {
         frame(&ctx, 0.8, vec![], &mut panel, &proj, &mut out);
         frame(&ctx, 1.2, vec![], &mut panel, &proj, &mut out);
         assert_eq!(text(&ctx, old).as_deref(), Some("Q3 board pack ✕ Removed · last live v1"));
+    }
+
+    /// Spec 117 M15 — the Insights group's [+] lists its two commands, and each asks for its own.
+    #[test]
+    fn the_plus_of_the_insights_group_offers_new_and_import() {
+        let tmp = tempfile::tempdir().unwrap();
+        let proj = CoboltProject::new("Demo", "src/main.cbl");
+        let tr = crate::i18n::Language::English.tr();
+        for (command, import) in [(tr.ins_cmd_new_insight, false), ("Import Insight…", true)] {
+            let ctx = egui::Context::default();
+            let mut panel = ProjectPanel { root: Some(tmp.path().to_path_buf()), ..Default::default() };
+            let mut out = Vec::new();
+            let mut at = 0.0;
+            let mut step = |events: Vec<egui::Event>, out: &mut Vec<ProjectPanelEvent>| {
+                at += 0.4;
+                frame(&ctx, at, events, &mut panel, &proj, out);
+            };
+            let mut click = |probe: egui::Id, out: &mut Vec<ProjectPanelEvent>| {
+                step(vec![], out);
+                step(vec![], out);
+                let pos = ctx.data(|d| d.get_temp::<egui::Rect>(probe)).unwrap_or_else(|| panic!("not shown: {command}")).center();
+                let button = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+                step(vec![egui::Event::PointerMoved(pos)], out);
+                step(vec![button(true)], out);
+                step(vec![button(false)], out);
+            };
+            click(egui::Id::new(("insight_plus_probe", "insights".to_string())), &mut out);
+            assert!(out.is_empty(), "the [+] opens the list");
+            click(egui::Id::new(("insight_add_probe", command.to_string())), &mut out);
+            assert_eq!(out.len(), 1, "{command}");
+            assert_eq!(matches!(out[0], ProjectPanelEvent::ImportInsight), import);
+            assert_eq!(matches!(out[0], ProjectPanelEvent::NewInsight), !import);
+        }
     }
 
     /// A project with no insights shows the category, its three groups empty.

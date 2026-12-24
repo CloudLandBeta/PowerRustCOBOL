@@ -118,6 +118,8 @@ impl fmt::Display for State {
 pub enum Action {
     /// New Insight.
     Create,
+    /// Import Insight: a version published elsewhere, installed as a new insight (§9.4).
+    Import,
     /// A saved change to the draft (the first one, or one after a publish).
     Edit,
     Publish,
@@ -139,7 +141,7 @@ pub enum Action {
 }
 
 impl Action {
-    /// Every action that starts from an existing insight (all but [`Action::Create`]).
+    /// Every action that starts from an existing insight (all but [`Action::Create`] and [`Action::Import`]).
     pub const ON_AN_INSIGHT: [Action; 11] = [
         Action::Edit,
         Action::Publish,
@@ -158,6 +160,7 @@ impl Action {
     pub fn label(self) -> &'static str {
         match self {
             Action::Create => "New Insight",
+            Action::Import => "Import Insight",
             Action::Edit => "Save a change",
             Action::Publish => "Publish",
             Action::Discard => "Discard Draft Changes",
@@ -181,7 +184,7 @@ pub struct Entry {
     /// UTC, `YYYY-MM-DDTHH:MM:SSZ`.
     pub when: String,
     pub action: Action,
-    /// Unset for [`Action::Create`].
+    /// Unset for [`Action::Create`] and [`Action::Import`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<State>,
     /// Unset when the insight is purged ([`Action::DeletePermanently`]).
@@ -301,6 +304,15 @@ impl StateFile {
             hash: None,
         };
         f.record(actor, Action::Create, None, Some(State::Created), None, None);
+        f
+    }
+
+    /// Import Insight: a new insight whose version `version` was published elsewhere. Published, owned by `actor.who`,
+    /// that version live on Development; the next one published here is `version + 1`.
+    pub fn import(id: &str, version: u32, actor: &Actor, reason: &str) -> StateFile {
+        let mut f = StateFile { state: State::Published, last_version: version, history: Vec::new(), ..StateFile::create(id, actor) };
+        f.live.insert(DEVELOPMENT.to_string(), version);
+        f.record(actor, Action::Import, None, Some(State::Published), Some(version), Some(reason));
         f
     }
 

@@ -21580,7 +21580,7 @@ Common Code and before Generated Code, with these groups:
 - **Models:** only in a project made before queries: each model with the sources it reads and its
   number of fields (*Models*, below).
 - **Insights:** each insight with its state and its live version, and *draft changed* when the
-  draft differs from the live version. **+** is **New Insight…**.
+  draft differs from the live version. **+** has **New Insight…** and **Import Insight…** (27.4).
 
 A row that cannot be read, or a record edited by hand, shows ⚠ with the reason. A click on a row
 opens its file in the text editor. A published version's files open read-only.
@@ -22555,7 +22555,7 @@ The record is written last, so a failure at any step leaves no version and no re
 **Version History…** lists every version, newest first, with its label, notes, author and time.
 The live one is marked, and ⚠ marks one whose files no longer match their hashes. Each version
 offers **Open** (read-only), **Restore to Production** (it becomes the live version again),
-**Copy to Draft** (its definition replaces the draft, after you confirm) and **Compare**. **Rename…** changes the
+**Copy to Draft** (its definition replaces the draft, after you confirm), **Compare** and **Export…**. **Rename…** changes the
 display name only; the id, the folder and the versions keep theirs. **Duplicate…** copies the
 draft to a new insight with no versions.
 
@@ -22564,6 +22564,29 @@ the first one, with the draft. Choose any two versions, or a version and the dra
 at the top. Each page, visual, query, filter, model, data source and reference table that was added,
 taken out or changed has a line, and under it is each setting with its value on both sides, such as
 `title: Sales → Revenue`. A visual moved to another page is one visual that changed.
+
+**Export…**, beside each version in Version History, saves that version as one file for another
+project, such as `sales-performance-2026-v3.cinsx`. The file is the version's folder, signed with a
+key of your own. The IDE makes the key the first time you export and keeps it with its settings,
+where only your user can read it: never in a project. The Output panel shows a short form of the
+key, such as `3F2A-91C0-7B5E-D418-06AC`. Give that to the people you send files to.
+
+**Import Insight…**, in the `+` menu of the *Insights* group, reads such a file. A file that was
+changed after it was signed is refused. The dialog shows the insight, the version, who published it
+and the key that signed it; compare that key with the one the sender gave you. An insight brings
+queries and programs that run with your project, so import it only from someone you trust. Then:
+
+- the version keeps its number and its files, read-only, and is live on Development;
+- the draft is that version's definition, so you can go on from it: the next one you publish has the
+  next number;
+- the queries, model, data sources and reference tables the insight reads join the project. Where
+  the project already has a file of that name that differs, yours is kept, and the dialog says so;
+- a project without a Backend gains one.
+
+The file carries no data, no connection and no key. The dialog lists what the project still needs:
+an SQL or AWS connection, an indexed file, a CSV file or a program of yours. An insight whose id the
+project already has is refused; it is not merged. Agents have no tool for either command: signing a
+version and accepting someone else's programs are your decisions.
 
 **Promote…** moves a version toward production. An insight has three targets, Development, Test
 and Production, and each serves at most one version. Publish puts a new version on Development

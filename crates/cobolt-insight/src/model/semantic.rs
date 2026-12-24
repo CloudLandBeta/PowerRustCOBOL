@@ -45,7 +45,7 @@
 //! claim  = "regions"
 //! ```
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -278,6 +278,13 @@ impl SemanticModel {
     /// Whether the model restricts rows or columns by the person asking: then only a signed-in person sees it (§10).
     pub fn has_policies(&self) -> bool {
         !self.row_policies.is_empty() || !self.column_policies.is_empty()
+    }
+
+    /// Every logical table the model names.
+    pub fn tables(&self) -> BTreeSet<&str> {
+        let fields = self.dimensions.iter().map(|d| &d.table).chain(self.measures.iter().map(|m| &m.table));
+        let joined = self.joins.iter().flat_map(|j| [&j.left, &j.right]);
+        fields.chain(joined).chain(self.row_policies.iter().map(|p| &p.table)).map(String::as_str).collect()
     }
 
     /// Every field by name.

@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.263 — 2026-12-24
+
+**A version of an insight can go to another project (spec 117 M15).** **Version History… ▸ Export…** saves a version as one `.cinsx` file, signed with a key of yours that the IDE makes and keeps outside every project. **Import Insight…**, in the *Insights* group of the project tree, checks the signature and every file, shows what the package holds and which key signed it, and installs it when you say so: the version with its number, read-only, and a draft to go on from.
+
+- Only the queries, model, data sources and reference tables the insight reads are brought. A file of yours that differs is kept.
+- The dialog then lists what the project still needs, such as a connection or a data file. A package carries no data and no connection.
+
+The Studio and the web player are rebuilt.
+
 ## 2.1.262 — 2026-12-24
 
 **Insights can be shown in Mobile applications (spec 117 M12, A10).** A Viewer on a `.mcfrm` form takes an `insight:` source, and Check no longer refuses it. The application's package carries the pages it can show: the live version of each insight its forms name, and the versions they pin. The page runs in a sandboxed frame, once the Backend has vouched for it, and reads its data from the project's Backend as the signed-in user, as on the web. A newly promoted version reaches the phone with the next build of the application. The Developer's Guide, §27.8, describes it.

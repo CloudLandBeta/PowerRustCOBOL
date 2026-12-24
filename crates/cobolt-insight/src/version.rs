@@ -31,6 +31,8 @@
 //! Restore to Production moves the live pointer in `state.toml` only
 //! ([`crate::state::StateFile::restore_live`]); it never touches a version folder.
 
+use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -138,11 +140,12 @@ fn io(p: &Path) -> impl FnOnce(std::io::Error) -> VersionError + '_ {
     move |e| VersionError::Io(p.to_path_buf(), e)
 }
 
-/// A relative path with `/`, no `..`, no leading `/`, and not `SHA256SUMS` or `version.toml`.
+/// A relative path with `/`, no `..`, no leading `/`, no `:` (a drive on Windows), and not `SHA256SUMS` or
+/// `version.toml`.
 fn check_rel(p: &str) -> Result<(), VersionError> {
     let ok = !p.is_empty()
         && !p.starts_with('/')
-        && !p.contains('\\')
+        && !p.contains(['\\', ':', '\0'])
         && p.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
         && p != SUMS
         && p != "version.toml";
@@ -160,32 +163,41 @@ pub fn publish_snapshot(versions: &Path, info: &VersionInfo, files: &[(String, V
     for (p, _) in files {
         check_rel(p)?;
     }
-    let dir = versions.join(folder_name(info.number));
+    let mut all: Vec<(String, Vec<u8>)> = files.to_vec();
+    all.push(("version.toml".to_string(), info.to_toml().into_bytes()));
+    all.push((SUMS.to_string(), sha256sums(&all).into_bytes()));
+    write_snapshot(versions, info.number, all.iter().map(|(p, b)| (p.as_str(), b.as_slice())))
+}
+
+/// Writes a version that was published elsewhere, byte for byte, `SHA256SUMS` and `version.toml` among `files` (by
+/// path). It is checked first ([`verify_files`]), keeps its number and becomes read-only. Refuses a folder that exists.
+/// Returns the folder.
+pub fn install_snapshot(versions: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<PathBuf, VersionError> {
+    let info = verify_files(files)?;
+    write_snapshot(versions, info.number, files.iter().map(|(p, b)| (p.as_str(), b.as_slice())))
+}
+
+/// Writes `files`, whose paths were checked, as version `number` under `versions`, read-only.
+fn write_snapshot<'a>(versions: &Path, number: u32, files: impl Iterator<Item = (&'a str, &'a [u8])>) -> Result<PathBuf, VersionError> {
+    let dir = versions.join(folder_name(number));
     if dir.exists() {
         return Err(VersionError::Exists(dir));
     }
     std::fs::create_dir_all(versions).map_err(io(versions))?;
     // Write into a sibling folder and rename, so a failed publish never leaves a half version.
-    let partial = versions.join(format!(".{}.partial", folder_name(info.number)));
+    let partial = versions.join(format!(".{}.partial", folder_name(number)));
     if partial.exists() {
         make_writable(&partial);
         std::fs::remove_dir_all(&partial).map_err(io(&partial))?;
     }
-    let mut all: Vec<(String, Vec<u8>)> = files.to_vec();
-    all.push(("version.toml".to_string(), info.to_toml().into_bytes()));
-    for (p, bytes) in &all {
+    for (p, bytes) in files {
         let path = partial.join(p);
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(io(parent))?;
         }
         std::fs::write(&path, bytes).map_err(io(&path))?;
+        set_read_only(&path)?;
     }
-    let sums = partial.join(SUMS);
-    std::fs::write(&sums, sha256sums(&all)).map_err(io(&sums))?;
-    for (p, _) in &all {
-        set_read_only(&partial.join(p))?;
-    }
-    set_read_only(&sums)?;
     std::fs::rename(&partial, &dir).map_err(io(&dir))?;
     Ok(dir)
 }
@@ -218,7 +230,26 @@ pub fn make_writable(dir: &Path) {
 pub fn verify(dir: &Path) -> Result<VersionInfo, VersionError> {
     let sums_path = dir.join(SUMS);
     let text = std::fs::read_to_string(&sums_path).map_err(|_| VersionError::BadSums("missing or not text".into()))?;
-    let mut listed = std::collections::BTreeMap::new();
+    let mut present = Vec::new();
+    walk(dir, dir, &mut present);
+    check_sums(&text, &present, |p| std::fs::read(dir.join(p)).ok().map(Cow::Owned))?;
+    let info = std::fs::read_to_string(dir.join("version.toml")).map_err(io(dir))?;
+    VersionInfo::from_toml(&info).map_err(|e| VersionError::BadSums(format!("version.toml: {e}")))
+}
+
+/// [`verify`] of a version held in memory, by path, `SHA256SUMS` among its files: a package before it is installed.
+pub fn verify_files(files: &BTreeMap<String, Vec<u8>>) -> Result<VersionInfo, VersionError> {
+    let text = |p: &str| files.get(p).and_then(|b| std::str::from_utf8(b).ok());
+    let sums = text(SUMS).ok_or_else(|| VersionError::BadSums("missing or not text".into()))?;
+    let present: Vec<String> = files.keys().cloned().collect();
+    check_sums(sums, &present, |p| files.get(p).map(|b| Cow::Borrowed(b.as_slice())))?;
+    let info = text("version.toml").ok_or_else(|| VersionError::Missing("version.toml".into()))?;
+    VersionInfo::from_toml(info).map_err(|e| VersionError::BadSums(format!("version.toml: {e}")))
+}
+
+/// Checks the files `present` against the text of `SHA256SUMS`; `bytes` reads one of them.
+fn check_sums<'a>(text: &str, present: &[String], bytes: impl Fn(&str) -> Option<Cow<'a, [u8]>>) -> Result<(), VersionError> {
+    let mut listed = BTreeMap::new();
     for (n, line) in text.lines().enumerate() {
         let (hash, path) = line.split_once("  ").ok_or_else(|| VersionError::BadSums(format!("line {} is not `<hash>  <path>`", n + 1)))?;
         if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -229,29 +260,21 @@ pub fn verify(dir: &Path) -> Result<VersionInfo, VersionError> {
         }
         listed.insert(path.to_string(), hash.to_string());
     }
-    let mut present = Vec::new();
-    walk(dir, dir, &mut present);
-    present.sort();
     let mut problems: Vec<(String, VersionError)> = Vec::new();
     for (path, hash) in &listed {
-        let full = dir.join(path);
-        match std::fs::read(&full) {
-            Ok(bytes) if sha256_hex(&bytes) == *hash => {}
-            Ok(_) => problems.push((path.clone(), VersionError::Changed(path.clone()))),
-            Err(_) => problems.push((path.clone(), VersionError::Missing(path.clone()))),
+        match bytes(path) {
+            Some(bytes) if sha256_hex(&bytes) == *hash => {}
+            Some(_) => problems.push((path.clone(), VersionError::Changed(path.clone()))),
+            None => problems.push((path.clone(), VersionError::Missing(path.clone()))),
         }
     }
     for p in present {
-        if p != SUMS && !listed.contains_key(&p) {
-            problems.push((p.clone(), VersionError::NotListed(p)));
+        if p != SUMS && !listed.contains_key(p) {
+            problems.push((p.clone(), VersionError::NotListed(p.clone())));
         }
     }
     problems.sort_by(|a, b| a.0.cmp(&b.0));
-    if let Some((_, e)) = problems.into_iter().next() {
-        return Err(e);
-    }
-    let info = std::fs::read_to_string(dir.join("version.toml")).map_err(io(dir))?;
-    VersionInfo::from_toml(&info).map_err(|e| VersionError::BadSums(format!("version.toml: {e}")))
+    problems.into_iter().next().map_or(Ok(()), |(_, e)| Err(e))
 }
 
 fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) {

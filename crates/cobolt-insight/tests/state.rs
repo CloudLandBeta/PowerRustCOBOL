@@ -35,7 +35,7 @@ fn starts() -> Vec<(&'static str, StateFile)> {
 fn run(f: &StateFile, action: Action) -> Result<StateFile, Refusal> {
     let a = Actor { who: "ana", when: "2026-12-05T12:00:00Z" };
     match action {
-        Action::Create => unreachable!("New Insight starts from no insight"),
+        Action::Create | Action::Import => unreachable!("New Insight and Import Insight start from no insight"),
         Action::Edit => f.edit(&a),
         Action::Publish => f.publish(&a, None),
         Action::Discard => f.discard(&a),
@@ -94,7 +94,7 @@ fn expected(start: &str, action: Action) -> Result<Option<State>, &'static str> 
         (_, Remove) => Ok(Some(Removed)),
         (_, Restore) => Err(rules::RESTORE_FROM),
         (_, DeletePermanently) => Err(rules::DELETE_FROM),
-        (_, Create) => unreachable!(),
+        (_, Create | Import) => unreachable!(),
     }
 }
 
@@ -268,4 +268,16 @@ fn state_a_version_is_promoted_one_target_at_a_time() {
     let old = v1.to_toml();
     assert!(!old.contains("target"), "{old}");
     assert!(!StateFile::from_toml(&old).unwrap().edited, "a record written before M8 keeps its hash");
+}
+
+/// Import Insight (M15): a version published elsewhere starts a new insight, Published, and the numbers go on from it.
+#[test]
+fn state_an_imported_version_is_live_and_the_next_one_follows_it() {
+    let ana = Actor { who: "ana", when: "2026-12-24T12:00:00Z" };
+    let f = StateFile::import("sales", 3, &ana, "Imported");
+    assert_eq!((f.state, f.last_version, f.live.get(DEVELOPMENT), f.owner.as_str()), (State::Published, 3, Some(&3), "ana"));
+    assert_eq!(f.history.len(), 1);
+    assert_eq!((f.history[0].action, f.history[0].from, f.history[0].version), (Action::Import, None, Some(3)));
+    assert!(!StateFile::from_toml(&f.to_toml()).unwrap().edited);
+    assert_eq!(f.edit(&ana).unwrap().publish(&ana, None).unwrap().last_version, 4);
 }
