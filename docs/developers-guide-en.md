@@ -22554,10 +22554,16 @@ The record is written last, so a failure at any step leaves no version and no re
 
 **Version History…** lists every version, newest first, with its label, notes, author and time.
 The live one is marked, and ⚠ marks one whose files no longer match their hashes. Each version
-offers **Open** (read-only), **Restore to Production** (it becomes the live version again) and
-**Copy to Draft** (its definition replaces the draft, after you confirm). **Rename…** changes the
+offers **Open** (read-only), **Restore to Production** (it becomes the live version again),
+**Copy to Draft** (its definition replaces the draft, after you confirm) and **Compare**. **Rename…** changes the
 display name only; the id, the folder and the versions keep theirs. **Duplicate…** copies the
 draft to a new insight with no versions.
+
+**Compare** shows what publishing that version changed: it opens with the version before it, or, for
+the first one, with the draft. Choose any two versions, or a version and the draft, in the two lists
+at the top. Each page, visual, query, filter, model, data source and reference table that was added,
+taken out or changed has a line, and under it is each setting with its value on both sides, such as
+`title: Sales → Revenue`. A visual moved to another page is one visual that changed.
 
 **Promote…** moves a version toward production. An insight has three targets, Development, Test
 and Production, and each serves at most one version. Publish puts a new version on Development
@@ -22725,7 +22731,7 @@ rows. A token, when a call carries one, still wins.
 
 ### 27.6 Working with a coding agent
 
-The plugin's MCP server has 21 tools for insights. They call exactly what the IDE's commands
+The plugin's MCP server has 22 tools for insights. They call exactly what the IDE's commands
 call:
 
 | Tools | For |
@@ -22734,7 +22740,7 @@ call:
 | `insight_use_query`, `insight_add_filter` | using one of the project's queries in an insight (or no longer using it), and adding a filter its readers set: a list of values, a range or a period |
 | `insight_to_queries` | *Convert to Queries*: an insight moved from its model to queries, all of it or nothing, with the queries written and `notes` to check |
 | `insight_render` | a picture of a page, at a form factor, read as an identity you choose (the row policies apply) |
-| `insight_publish`, `insight_versions`, `insight_restore`, `insight_promote` | publishing, listing versions, restoring one and promoting one to Test or Production |
+| `insight_publish`, `insight_versions`, `insight_compare`, `insight_restore`, `insight_promote` | publishing, listing versions, listing what differs between two of them (or one and the draft), restoring one and promoting one to Test or Production |
 | `datasource_add`, `datasource_test`, `datasource_sample` | adding, testing and sampling a data source (20 rows at most). For `kind` `json` or `excel`, give the `path` and, when the file has several tables, the `from_table`. For `kind` `program`, give the `program` and, when it has several, the `record`; the program is run to read its rows. `datasource_add` gives each column a sensitivity, as the wizard proposes, with the reason in `why`; its `sensitivity` argument sets a column's yourself |
 | `reference_add`, `reference_install` | adding a reference table from a project CSV (`insights/reference/`, the provider `ref.<name>` of a query's Enrich step; a column given no sensitivity is classified from its name and first rows, and the answer's `proposed` says why), and installing a dataset the product knows how to fetch: `ip_country` downloads IP-to-country data (PDDL-1.0) and checks its SHA-256; `sanctions_ofac` and `sanctions_eu` download an official sanctions list, or read the file at `path` |
 | `connector_add` | adding an outside service a query's Enrich step asks (`insights/reference/<name>.cconn`, the provider `web.<name>`, or `ai.<name>` for a language model): `gleif`, `nominatim`, `claude_model`, `local_model`, a blank one, or a file the agent writes. It sends nothing by itself, but a refresh of a query that uses it does |

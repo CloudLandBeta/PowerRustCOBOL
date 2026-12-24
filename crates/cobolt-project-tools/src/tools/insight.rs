@@ -36,7 +36,7 @@ use crate::insight_source::{self as src, Choice, Found, Origin, Pick, Preview};
 use crate::root::ProjectRoot;
 
 /// The tools, in the order the spec lists them.
-pub const NAMES: [&str; 21] = [
+pub const NAMES: [&str; 22] = [
     "insight_create",
     "insight_describe",
     "insight_apply_patch",
@@ -46,6 +46,7 @@ pub const NAMES: [&str; 21] = [
     "insight_validate",
     "insight_render",
     "insight_versions",
+    "insight_compare",
     "insight_publish",
     "insight_restore",
     "insight_promote",
@@ -206,6 +207,18 @@ pub fn tools() -> Vec<Tool> {
              whether its files still match their hashes, and which environment serves which version. Read-only.",
             json!({ "name": s(INSIGHT) }),
             &["name"],
+        ),
+        tool(
+            "insight_compare",
+            "What differs from one version of an insight to another, or to the draft: pages, visuals, queries, filters, \
+             theme, model, data sources and reference tables added, removed or changed, and each setting's value on both \
+             sides. Use it before insight_restore or insight_publish to tell the developer what will change. Read-only.",
+            json!({
+                "name": s(INSIGHT),
+                "from": { "type": "integer", "minimum": 1, "description": "The version to start from." },
+                "to": { "type": "integer", "minimum": 1, "description": "The version to compare it with; the draft when absent." }
+            }),
+            &["name", "from"],
         ),
         tool(
             "insight_publish",
@@ -556,6 +569,12 @@ pub fn run<H: ProjectHost>(host: &mut H, root: &ProjectRoot, name: &str, args: &
         "insight_versions" => {
             let id = insight_id(root, &need_str(args, "name", name)?)?;
             versions(root, &id)
+        }
+        "insight_compare" => {
+            let id = insight_id(root, &need_str(args, "name", name)?)?;
+            let number = |key: &str| args.get(key).filter(|v| !v.is_null()).map(|v| v.as_u64().and_then(|n| u32::try_from(n).ok()).ok_or(format!("{name}: `{key}` is a version number."))).transpose();
+            let from = number("from")?.ok_or(format!("{name}: `from` is missing: a version number."))?;
+            crate::insight_compare::compare(root, &id, Some(from), number("to")?).map(|c| c.to_json()).map_err(err)
         }
         "insight_publish" => {
             let id = insight_id(root, &need_str(args, "name", name)?)?;

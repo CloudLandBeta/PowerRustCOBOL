@@ -20,8 +20,10 @@ use std::collections::BTreeMap;
 
 use cobolt_insight::state::{rules, Actor, Refusal, State, StateFile, DEVELOPMENT, PRODUCTION, TARGETS, TEST};
 use cobolt_project_tools::insight::{InsightRow, Outcome, Validation, VersionLine};
+use cobolt_project_tools::insight_compare::{Area, Change, Comparison, Difference};
 
 use crate::i18n::Tr;
+use crate::ui_text::{ide, idef};
 
 /// The commands of an insight's context menu, in the menu's order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -224,6 +226,10 @@ pub enum Request {
     CopyToDraft(u32),
     /// Open version N's definition read-only.
     OpenVersion(u32),
+    /// What differs from one version to another; `None` is the draft (M15).
+    Compare { from: Option<u32>, to: Option<u32> },
+    /// Back to Version History.
+    History,
     Discard,
     ConvertToQueries,
     DeletePermanently,
@@ -244,6 +250,8 @@ pub enum Kind {
     /// Every version, newest first: Open, Restore to Production and Copy to Draft. `live` is each
     /// target's live pointer.
     History { versions: Vec<VersionLine>, live: BTreeMap<String, u32>, state: State, confirm_copy: Option<u32> },
+    /// Compare, opened from Version History (M15): the two sides and what differs.
+    Compare { versions: Vec<VersionLine>, from: Option<u32>, to: Option<u32>, result: Comparison },
     /// Promote (M8, T57): what each target serves, and the two steps.
     Promote { live: BTreeMap<String, u32>, versions: Vec<VersionLine>, reason: String },
     /// Restore to Production or Reactivate: one version to choose.
@@ -283,6 +291,7 @@ impl InsightDialog {
         let what = match &self.kind {
             Kind::Publish { .. } => tr.ins_cmd_publish,
             Kind::History { .. } => tr.ins_cmd_history,
+            Kind::Compare { .. } => ide("Compare versions"),
             Kind::Promote { .. } => tr.ins_cmd_promote,
             Kind::Choose { reactivate: false, .. } => tr.ins_cmd_restore_live,
             Kind::Choose { reactivate: true, .. } => tr.ins_cmd_reactivate,
@@ -408,6 +417,15 @@ impl InsightDialog {
                                     if ui.add_enabled(sound && can_copy, egui::Button::new(tr.ins_btn_copy).small()).clicked() {
                                         *confirm_copy = Some(v.number);
                                     }
+                                    // With the version before it: what publishing it changed. The first, with the draft.
+                                    let before = versions.iter().filter(|o| o.number < v.number && o.verified.is_ok()).map(|o| o.number).max();
+                                    let compare = ui.add_enabled(sound, egui::Button::new(ide("Compare")).small());
+                                    if compare.on_hover_text(ide("Shows what differs between this version and another, or the draft.")).clicked() {
+                                        asked = Some(match before {
+                                            Some(b) => Request::Compare { from: Some(b), to: Some(v.number) },
+                                            None => Request::Compare { from: Some(v.number), to: None },
+                                        });
+                                    }
                                 });
                                 ui.end_row();
                             }
@@ -418,6 +436,41 @@ impl InsightDialog {
                         asked = Some(Request::Close);
                     }
                 }
+            }
+            Kind::Compare { versions, from, to, result } => {
+                let (mut a, mut b) = (*from, *to);
+                ui.horizontal(|ui| {
+                    side_choice(ui, "ins_compare_from", versions, &mut a);
+                    ui.label("→");
+                    side_choice(ui, "ins_compare_to", versions, &mut b);
+                });
+                if (a, b) != (*from, *to) {
+                    // The same side chosen twice: the two change places.
+                    asked = Some(if a == b { Request::Compare { from: *to, to: *from } } else { Request::Compare { from: a, to: b } });
+                }
+                ui.add_space(6.0);
+                egui::ScrollArea::vertical().max_height(380.0).auto_shrink([false, true]).show(ui, |ui| {
+                    if result.differences.is_empty() {
+                        ui.label(ide("Nothing differs."));
+                    }
+                    for d in &result.differences {
+                        ui.label(egui::RichText::new(format!("{} · {}", change_text(d.change), difference_text(d))).strong());
+                        for f in &d.fields {
+                            let side = |t: &Option<String>| t.clone().unwrap_or_else(|| "—".into());
+                            ui.label(egui::RichText::new(format!("    {}: {} → {}", f.path, side(&f.from), side(&f.to))).color(dim).small());
+                        }
+                        ui.add_space(4.0);
+                    }
+                });
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if btn(ui, true, ide("Back")).clicked() {
+                        asked = Some(Request::History);
+                    }
+                    if btn(ui, true, tr.ins_btn_close).clicked() {
+                        asked = Some(Request::Close);
+                    }
+                });
             }
             Kind::Promote { live, versions, reason } => {
                 ui.label(egui::RichText::new(tr.ins_promote_intro).color(dim).small());
@@ -645,6 +698,44 @@ fn version_line(tr: &Tr, v: &VersionLine) -> String {
     }
 }
 
+/// One side of a comparison: a version whose files are sound, or the draft.
+fn side_choice(ui: &mut egui::Ui, id: &str, versions: &[VersionLine], side: &mut Option<u32>) {
+    let text = |s: Option<u32>| match s {
+        Some(n) => versions.iter().find(|v| v.number == n).and_then(|v| v.info.as_ref()).filter(|i| i.label != format!("v{n}")).map_or(format!("v{n}"), |i| format!("v{n} · {}", i.label)),
+        None => ide("The draft").to_string(),
+    };
+    egui::ComboBox::from_id_salt(id).width(200.0).selected_text(text(*side)).show_ui(ui, |ui| {
+        ui.selectable_value(side, None, text(None));
+        for v in versions.iter().filter(|v| v.verified.is_ok()) {
+            ui.selectable_value(side, Some(v.number), text(Some(v.number)));
+        }
+    });
+}
+
+fn change_text(change: Change) -> &'static str {
+    match change {
+        Change::Added => ide("Added"),
+        Change::Removed => ide("Taken out"),
+        Change::Changed => ide("Changed"),
+    }
+}
+
+/// What a difference is about, as a person names it.
+fn difference_text(d: &Difference) -> String {
+    let name = if d.name.is_empty() { &d.id } else { &d.name };
+    match (d.area, &d.page) {
+        (Area::Insight, _) => ide("The insight's own settings").to_string(),
+        (Area::Theme, _) => ide("The theme and the page background").to_string(),
+        (Area::Visual, Some(page)) => idef("The visual “{}”, on the page “{}”", &[name, page]),
+        (Area::Visual, None) | (Area::Page, _) => idef("The page “{}”", &[name]),
+        (Area::InsightQuery | Area::Query, _) => idef("The query “{}”", &[name]),
+        (Area::Filter, _) => idef("The filter “{}”", &[name]),
+        (Area::Model, _) => ide("The model").to_string(),
+        (Area::Source, _) => idef("The data source “{}”", &[name]),
+        (Area::Reference, _) => idef("The reference table “{}”", &[name]),
+    }
+}
+
 fn version_cells(ui: &mut egui::Ui, tr: &Tr, v: &VersionLine, live: &BTreeMap<String, u32>) {
     let warn = crate::theme::active().warn;
     let mut head = format!("v{}", v.number);
@@ -847,6 +938,14 @@ mod tests {
         assert_eq!(run(&mut promote(&done), "Promote v2 to Production"), Some(Request::Promote { target: PRODUCTION.into(), version: 2, reason: String::new() }));
         done.insert(PRODUCTION.to_string(), 2);
         assert_eq!(run(&mut promote(&done), "Promote v2 to Test"), None, "Test already serves v2");
+        // Compare (M15): what differs is listed, and Back returns to Version History.
+        let field = cobolt_project_tools::insight_compare::Field { path: "title".into(), from: Some("A".into()), to: None };
+        let visual = Difference { area: Area::Visual, change: Change::Changed, name: "Sales".into(), id: "v1".into(), page: Some("Overview".into()), fields: vec![field] };
+        assert_eq!(difference_text(&visual), "The visual “Sales”, on the page “Overview”");
+        let result = Comparison { a: Some(1), b: None, differences: vec![visual] };
+        let mut d = InsightDialog::new("x", "X", Kind::Compare { versions: vec![line(2), line(1)], from: Some(1), to: None, result });
+        assert_eq!(d.title(&tr), "Compare versions — X");
+        assert_eq!(run(&mut d, "Back"), Some(Request::History));
         let mut d = InsightDialog::new("x", "X", Kind::ConfirmDiscard { live: 2 });
         assert_eq!(run(&mut d, tr.ins_btn_cancel), Some(Request::Close));
         assert!(d.title(&tr).ends_with("— X"));

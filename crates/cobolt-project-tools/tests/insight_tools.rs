@@ -244,6 +244,16 @@ fn create_publish_list_and_restore_under_the_lifecycle_rules() {
         v["versions"].as_array().unwrap().iter().map(|x| (x["version"].as_u64().unwrap(), x["verified"].as_bool().unwrap(), x["label"].as_str().unwrap())).collect();
     assert_eq!(listed, [(2, true, "v2"), (1, true, "First")], "newest first, each checked against its hashes");
 
+    // What differs between two versions, and between one and the draft.
+    let c = ok(&mut t, "insight_compare", json!({"name": ID, "from": 1, "to": 2}));
+    assert_eq!((c["from"].as_u64(), c["to"].as_u64(), c["same"].as_bool()), (Some(1), Some(2), Some(false)));
+    assert_eq!(c["differences"], json!([{"what": "insight", "change": "changed", "fields": [{"field": "name", "from": "Sales performance 2026", "to": "Sales 2026"}]}]));
+    let c = ok(&mut t, "insight_compare", json!({"name": ID, "from": 2}));
+    assert_eq!((c["to"].as_str(), c["same"].as_bool()), (Some("draft"), Some(true)), "{c}");
+    refused(&mut t, "insight_compare", json!({"name": ID, "from": 2, "to": 2}), "two versions that differ");
+    refused(&mut t, "insight_compare", json!({"name": ID, "from": 7}), "has no version 7");
+    refused(&mut t, "insight_compare", json!({"name": ID, "from": "1"}), "a version number");
+
     // A version is read-only, and is served again only as it was published.
     let d = ok(&mut t, "insight_describe", json!({"name": ID, "version": 1}));
     assert_eq!(d["version"], 1);

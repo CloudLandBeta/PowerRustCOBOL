@@ -609,3 +609,66 @@ fn an_insight_without_a_model_publishes_and_its_version_freezes_none() {
     assert!(files.iter().any(|f| f == "flows/ledger_q.cflow"), "{files:?}");
     clean(&dir);
 }
+
+/// Spec 117 M15: what differs between two versions and the draft, thing by thing, each paired by its id.
+#[test]
+fn insight_versions_are_compared_with_each_other_and_with_the_draft() {
+    use cobolt_project_tools::insight_compare::{compare, Area, Change};
+    let (dir, root, mut host) = project("compare");
+    insight::publish(&mut host, &root, ID, &ana("2026-12-24T10:00:00Z"), &PublishOptions::default()).unwrap();
+    assert!(compare(&root, ID, Some(1), None).unwrap().differences.is_empty(), "just published");
+
+    // A visual changed and moved to the other page, one removed, one added; the pages in another order; a theme; a source.
+    let mut d: serde_json::Value = serde_json::from_slice(&std::fs::read(draft_path(&dir)).unwrap()).unwrap();
+    let at = |d: &serde_json::Value, p: usize, id: &str| d["pages"][p]["visuals"].as_array().unwrap().iter().position(|v| v["id"] == id).unwrap();
+    let (line, donut) = (at(&d, 0, "v-line"), at(&d, 0, "v-donut"));
+    let visuals = |d: &mut serde_json::Value, p: usize| d["pages"][p]["visuals"].as_array_mut().unwrap().clone();
+    let (mut first, mut second) = (visuals(&mut d, 0), visuals(&mut d, 1));
+    let mut moved = first[line].clone();
+    moved["title"] = "Revenue, month by month".into();
+    let mut added = first[donut].clone();
+    added["id"] = "v-new".into();
+    added["title"] = "New one".into();
+    first.retain(|v| v["id"] != "v-line" && v["id"] != "v-donut");
+    first.push(added);
+    second.push(moved);
+    d["pages"][0]["visuals"] = first.into();
+    d["pages"][1]["visuals"] = second.into();
+    d["pages"].as_array_mut().unwrap().reverse();
+    d["theme"]["look"] = "neon".into();
+    std::fs::write(draft_path(&dir), serde_json::to_string_pretty(&d).unwrap()).unwrap();
+    let source = dir.join("insights/datasources/TICKETS.cdsrc");
+    let text = std::fs::read_to_string(&source).unwrap();
+    std::fs::write(&source, format!("# a comment is no difference\n{text}")).unwrap();
+
+    let c = compare(&root, ID, Some(1), None).unwrap();
+    let list: Vec<(Area, Change, &str, Option<&str>)> = c.differences.iter().map(|d| (d.area, d.change, d.id.as_str(), d.page.as_deref())).collect();
+    assert_eq!(
+        list,
+        [
+            (Area::Insight, Change::Changed, "", None),
+            (Area::Theme, Change::Changed, "", None),
+            (Area::Visual, Change::Removed, "v-donut", Some("Overview")),
+            (Area::Visual, Change::Changed, "v-line", Some("Regions & channels")),
+            (Area::Visual, Change::Added, "v-new", Some("Overview")),
+        ],
+        "{:#?}",
+        c.differences
+    );
+    assert_eq!(c.differences[0].fields[0].path, "pages.order");
+    let line = &c.differences[3].fields;
+    assert_eq!(line.iter().map(|f| (f.path.as_str(), f.to.as_deref())).collect::<Vec<_>>(), [("page", Some("Regions & channels")), ("title", Some("Revenue, month by month"))]);
+
+    // The other way around, what was added was removed.
+    let back = compare(&root, ID, None, Some(1)).unwrap();
+    assert!(back.differences.iter().any(|d| d.change == Change::Removed && d.id == "v-new"));
+
+    // A source's own setting is listed; a version whose files changed is not compared.
+    std::fs::write(&source, text.replacen("name = \"TICKETS\"", "name = \"TICKETS\"\nlabel = \"Support\"", 1)).unwrap();
+    let v1 = dir.join("insights").join(ID).join("versions/v0001");
+    version::make_writable(&v1);
+    std::fs::write(v1.join("insight.cins"), "{}").unwrap();
+    let e = compare(&root, ID, Some(1), None).unwrap_err().to_string();
+    assert!(e.contains("cannot be served") && e.contains("insight.cins"), "{e}");
+    clean(&dir);
+}

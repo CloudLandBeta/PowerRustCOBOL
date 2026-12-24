@@ -237,7 +237,7 @@ pub(crate) struct Draft {
     pub(crate) curated: Vec<cobolt_insight::flow::Curated>,
     broken: Vec<(String, Vec<cobolt_insight::flow::Problem>)>,
     /// `(path in the version folder, bytes)`: `insight.cins`, `model.csem`, `datasources/*.cdsrc`, `flows/*.cflow`.
-    files: Vec<(String, Vec<u8>)>,
+    pub(crate) files: Vec<(String, Vec<u8>)>,
     /// The project files read, for the IDE's unsaved-changes check.
     read: Vec<PathBuf>,
 }
@@ -616,7 +616,7 @@ fn transition(root: &ProjectRoot, id: &str, actor: &Actor, name: &'static str, f
 }
 
 /// Checks version `number` against its hashes (A8) before it is served again.
-fn verified(root: &ProjectRoot, id: &str, number: u32) -> Result<PathBuf, InsightError> {
+pub(crate) fn verified(root: &ProjectRoot, id: &str, number: u32) -> Result<PathBuf, InsightError> {
     let dir = folder(root, id)?.join(VERSIONS).join(version::folder_name(number));
     if !dir.is_dir() {
         return Err(failed(format!("{id} has no version {number}.")));

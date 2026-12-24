@@ -601,6 +601,20 @@ impl CoboltApp {
                 }
                 return;
             }
+            Request::Compare { from, to } => {
+                if let Some(root) = self.insight_root() {
+                    let compared = cobolt_project_tools::insight_compare::compare(&root, &id, from, to).and_then(|result| Ok((result, insight::versions(&root, &id)?)));
+                    match compared {
+                        Ok((result, versions)) => self.insight_dialog = Some(InsightDialog::new(&id, &name, Kind::Compare { versions, from, to, result })),
+                        Err(e) => dialog_error(&mut self.insight_dialog, error_text(&tr, &e)),
+                    }
+                }
+                return;
+            }
+            Request::History => {
+                self.insight_command(id, name, InsightAction::VersionHistory);
+                return;
+            }
             Request::Publish { label, notes, reason } => {
                 let options = PublishOptions { label: opt(&label), notes: notes.trim().to_string(), reason: opt(&reason) };
                 let result = self.with_ui_host(|h, root| insight::publish(h, root, &id, &actor, &options));

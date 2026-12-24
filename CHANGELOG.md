@@ -1,6 +1,10 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.261 — 2026-12-24
+
+**Two versions of an insight can be compared (spec 117 M15).** **Version History… ▸ Compare** lists what a version changed: pages, visuals, queries, filters, the theme, the model, data sources and reference tables that were added, taken out or changed, with each setting's value on both sides. Any two versions can be chosen, or a version and the draft. Agents have it as the new tool `insight_compare`.
+
 ## 2.1.260 — 2026-12-24
 
 **Fix: on a Mac, the answer of a server that closes the connection at once is read (BUG-015).** A web service may answer a `POST` or a `PUT` and close without reading the whole request, as many do to refuse one. On macOS the program then got *Invalid argument* in place of the answer, and sometimes ended. The answer and its status now arrive. Every request with a body is covered: the HTTP built-ins, RestClient, the Backend and the IDE.
