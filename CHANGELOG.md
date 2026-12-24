@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.264 — 2026-12-24
+
+**The Studio shows an insight's versions and what they changed (spec 117 M15).** **Versions**, in the title bar, lists every published version with its author, date, notes and the targets that serve it. Under the list it compares two versions, or a version and the draft, as Version History ▸ Compare does in the IDE. It opens on the newest version and the draft, so it shows what publishing now would change.
+
+- A query kept in the insight is compared as its tables, fields and filters: no SQL or PartiQL reaches the browser.
+- The panel is in the six languages. It reads the versions again each time it opens.
+
+The Studio is rebuilt.
+
 ## 2.1.263 — 2026-12-24
 
 **A version of an insight can go to another project (spec 117 M15).** **Version History… ▸ Export…** saves a version as one `.cinsx` file, signed with a key of yours that the IDE makes and keeps outside every project. **Import Insight…**, in the *Insights* group of the project tree, checks the signature and every file, shows what the package holds and which key signed it, and installs it when you say so: the version with its number, read-only, and a draft to go on from.

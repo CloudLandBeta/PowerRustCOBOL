@@ -9,7 +9,7 @@
 // Studio's server (api/call) to the IDE's development backend.
 import init, { shell, lang, queries_pane, visuals_pane, drop_visual, copy_visual, remove_visual, paste_visual, canvas_doc, format_pane, format_change,
   flow_stage, flow_preview, flow_add, flow_connect, flow_move, flow_remove, flow_unlink, flow_set, flow_formula,
-  sources_stage, opening_step, step_hint, filter_add, filter_set, filter_remove,
+  sources_stage, opening_step, step_hint, filter_add, filter_set, filter_remove, versions_panel, versions_first,
   look_pane, look_change, look_place, theme_open, theme_check, theme_save, theme_delete } from './studio.js';
 // How a page and its cards look and move (spec 125): the published page's own code, so the canvas shows what is published.
 import { setColors, prDressPage, prDressCard, prPlace, prEnter, prGrow, prPointer } from './part/look.js';
@@ -47,6 +47,8 @@ const state = {
   filter: '', edited: 'flow',
   // The preview's page and sort (T17), for the step it was set on.
   fview: { node: '', offset: 0, sort: null, desc: false },
+  // The Versions panel (M15) while it is open: `versions.rs` `Panel`.
+  versions: null,
 };
 const app = () => document.getElementById('app');
 let part = null; // the insight part's module, once loaded
@@ -1143,6 +1145,8 @@ document.addEventListener('click', (ev) => {
     act('api/' + t.dataset.action, { id: state.id });
   } else if (t.dataset.tool === 'state') {
     statePop(t.getAttribute('aria-expanded') !== 'true');
+  } else if (t.dataset.tool === 'versions') {
+    if (state.versions) closeVersions(); else openVersions();
   }
 });
 
@@ -1159,8 +1163,76 @@ document.addEventListener('click', (ev) => {
   if (!(ev.target.closest && ev.target.closest('.tool-at'))) statePop(false);
 }, true);
 document.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Escape') statePop(false);
+  if (ev.key === 'Escape') { statePop(false); closeVersions(); }
 });
+
+// The Versions panel (spec 117 M15): the published versions, and what differs between two of them, or one and the
+// draft. It is read from the IDE each time it opens, so it shows a version published meanwhile.
+function paintVersions() {
+  const b = app().querySelector('[data-tool="versions"]');
+  const pop = app().querySelector('#versions-pop');
+  if (!b || !pop) return;
+  b.setAttribute('aria-expanded', String(!!state.versions));
+  pop.hidden = !state.versions;
+  if (!state.versions) return;
+  pop.innerHTML = versions_panel(JSON.stringify(Object.assign({ lang: state.lang }, state.versions)));
+  placeVersions();
+}
+// Under its button, and moved as far as it must be to stay on the screen: the title bar wraps, so the button may be
+// near either edge.
+function placeVersions() {
+  const pop = app().querySelector('#versions-pop');
+  if (!pop || pop.hidden) return;
+  const at = pop.parentElement.getBoundingClientRect();
+  const left = Math.max(8, Math.min(at.left, document.documentElement.clientWidth - pop.offsetWidth - 8));
+  pop.style.left = (left - at.left) + 'px';
+}
+window.addEventListener('resize', placeVersions);
+function closeVersions() {
+  if (!state.versions) return;
+  state.versions = null;
+  paintVersions();
+}
+async function openVersions() {
+  const v = state.versions = { versions: [], from: '', to: '', differences: null, error: '' };
+  try {
+    v.versions = (await call('api/versions?id=' + encodeURIComponent(state.id))).versions;
+    Object.assign(v, JSON.parse(versions_first(JSON.stringify(v))) || {});
+  } catch (e) { v.error = e.message; }
+  if (state.versions !== v) return; // closed, or opened again, meanwhile
+  paintVersions();
+  if (v.from) compareVersions(v.from, v.to);
+}
+async function compareVersions(from, to) {
+  const v = state.versions;
+  if (!v) return;
+  Object.assign(v, { from, to, differences: null, error: '' });
+  if (from !== to) {
+    try {
+      const answer = await call('api/compare?id=' + encodeURIComponent(state.id) + '&from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to));
+      if (state.versions !== v || v.from !== from || v.to !== to) return; // another comparison was asked for
+      v.differences = answer.differences;
+    } catch (e) {
+      if (state.versions !== v || v.from !== from || v.to !== to) return;
+      v.error = e.message;
+    }
+  } else {
+    v.differences = [];
+  }
+  paintVersions();
+}
+document.addEventListener('change', (ev) => {
+  const s = ev.target.closest && ev.target.closest('#versions-pop select[data-vside]');
+  if (!s || !state.versions) return;
+  const side = { from: state.versions.from, to: state.versions.to, [s.dataset.vside]: s.value };
+  compareVersions(side.from, side.to).then(() => {
+    const again = app().querySelector('#versions-pop select[data-vside="' + s.dataset.vside + '"]');
+    if (again) again.focus(); // the panel was drawn again under the reader's keyboard
+  });
+});
+document.addEventListener('click', (ev) => {
+  if (!(ev.target.closest && ev.target.closest('#versions-pop, [data-tool="versions"]'))) closeVersions();
+}, true);
 
 // Dragging a visual from the pane onto the canvas adds it, as a click does.
 document.addEventListener('dragstart', (ev) => {

@@ -135,12 +135,44 @@ struct Side {
 
 /// What differs from `a` to `b` in insight `id`; `None` is the draft.
 pub fn compare(root: &ProjectRoot, id: &str, a: Option<u32>, b: Option<u32>) -> Result<Comparison, InsightError> {
+    compared(root, id, a, b, |v| v)
+}
+
+/// The same for the Studio, a page of the browser: a query kept in the insight is compared as its dataset, so no
+/// statement is in the answer (the rule of 2026-12-11). One whose text is no query of the grammar has no dataset; when
+/// only such a text differs, the query is listed as changed, with no field.
+pub fn compare_for_studio(root: &ProjectRoot, id: &str, a: Option<u32>, b: Option<u32>) -> Result<Comparison, InsightError> {
+    let mut shown = compared(root, id, a, b, without_statements)?;
+    let full = compare(root, id, a, b)?;
+    for d in full.differences.into_iter().filter(|d| d.area == Area::InsightQuery) {
+        if !shown.differences.iter().any(|s| s.area == d.area && s.id == d.id) {
+            shown.differences.push(Difference { fields: Vec::new(), ..d });
+        }
+    }
+    shown.differences.sort_by_key(|d| d.area);
+    Ok(shown)
+}
+
+/// The definition with each query's dataset in place of its text.
+fn without_statements(mut v: Value) -> Value {
+    for q in v["queries"].as_array_mut().into_iter().flatten() {
+        if let Ok(query) = serde_json::from_value::<cobolt_insight::model::insight::Query>(q.clone()) {
+            *q = serde_json::to_value(query.for_studio().0).unwrap_or(Value::Null);
+        }
+        if let Some(o) = q.as_object_mut() {
+            o.remove("text");
+        }
+    }
+    v
+}
+
+fn compared(root: &ProjectRoot, id: &str, a: Option<u32>, b: Option<u32>, as_shown: impl Fn(Value) -> Value) -> Result<Comparison, InsightError> {
     if a == b {
         return Err(InsightError::Failed("Choose two versions that differ, or a version and the draft.".into()));
     }
     let (from, to) = (side(root, id, a)?, side(root, id, b)?);
     let mut out = Vec::new();
-    definition(&insight_of(&from)?, &insight_of(&to)?, &mut out);
+    definition(&as_shown(insight_of(&from)?), &as_shown(insight_of(&to)?), &mut out);
     if let (Some(x), Some(y)) = (&from.info, &to.info) {
         if x.player != y.player {
             let player = Field { path: "player".into(), from: Some(x.player.clone()), to: Some(y.player.clone()) };

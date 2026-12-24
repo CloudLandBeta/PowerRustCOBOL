@@ -375,6 +375,33 @@ fn the_studio_changes_the_draft_through_its_api() {
     let root = cobolt_project_tools::ProjectRoot::open(&proj).unwrap();
     let mut host = HeadlessHost::new(&proj, "test");
     cobolt_project_tools::insight::publish(&mut host, &root, id, &ana, &Default::default()).unwrap();
+
+    // M15: the versions, and what differs between one and the draft; a query differs as its dataset, never as a statement.
+    let listed: serde_json::Value = serde_json::from_str(&get(p, &format!("/api/versions?id={id}"), Some(&cookie)).body).unwrap();
+    assert_eq!((listed["versions"].as_array().unwrap().len(), &listed["versions"][0]["number"], &listed["versions"][0]["author"]), (1, &serde_json::json!(1), &serde_json::json!("ana")), "{listed}");
+    assert_eq!((&listed["versions"][0]["live"], listed["versions"][0]["problem"].is_null()), (&serde_json::json!(["development"]), true), "{listed}");
+    let compare = |from: &str, to: &str| get(p, &format!("/api/compare?id={id}&from={from}&to={to}"), Some(&cookie));
+    let same: serde_json::Value = serde_json::from_str(&compare("1", "draft").body).unwrap();
+    assert_eq!((same["same"].as_bool(), same["differences"].as_array().map(Vec::len)), (Some(true), Some(0)), "{same}");
+    let r = post(p, "/api/patch", &cookie, Some(&ours), json, &serde_json::json!({"id": id, "patch": [
+        {"op": "replace", "path": "/name", "value": "Compared"},
+        {"op": "replace", "path": format!("/queries/{ledger}/dataset"), "value": dataset},
+    ]}).to_string());
+    assert_eq!(r.status, 200, "{}", r.body);
+    let answer = compare("1", "draft");
+    assert!(answer.status == 200 && !answer.body.contains("SELECT"), "{}", answer.body);
+    let differs: serde_json::Value = serde_json::from_str(&answer.body).unwrap();
+    let what: Vec<&str> = differs["differences"].as_array().unwrap().iter().map(|d| d["what"].as_str().unwrap()).collect();
+    assert_eq!(what, ["insight", "insight query"], "{differs}");
+    assert!(differs["differences"][0]["fields"].as_array().unwrap().iter().any(|f| f["field"] == "name" && f["to"] == "Compared"), "{differs}");
+    assert!(differs["differences"][1]["fields"].as_array().unwrap().iter().all(|f| f["field"].as_str().unwrap().starts_with("dataset")), "{differs}");
+    for (from, to) in [("x", "draft"), ("1", ""), ("draft", "-1")] {
+        assert_eq!(compare(from, to).status, 400, "{from} {to}");
+    }
+    assert_ne!(compare("1", "7").status, 200, "a version that is not there");
+    assert_eq!(get(p, &format!("/api/versions?id={id}"), None).status, 403, "behind the cookie");
+    assert_eq!(get(p, &format!("/api/compare?id={id}&from=1&to=draft"), None).status, 403, "behind the cookie");
+
     cobolt_project_tools::insight::archive(&root, id, &ana, None).unwrap();
     let r = post(p, "/api/patch", &cookie, Some(&ours), json, &patch);
     assert_eq!(r.status, 409, "{}", r.body);

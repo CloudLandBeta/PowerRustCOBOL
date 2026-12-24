@@ -59,6 +59,7 @@ use crate::insight::InsightError;
 use crate::insight_draft::{self as draft, History, Target};
 use crate::insight_source as src;
 use crate::web::devserver::{host_is_ours, mime_for, origin_is_ours, resolve, ResolveError};
+use crate::ProjectRoot;
 
 /// How long a launch URL stays good if no browser opens it.
 pub const LAUNCH_TTL: Duration = Duration::from_secs(120);
@@ -467,6 +468,23 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
         });
         return api(&mut stream, answer, head_only);
     }
+    // The published versions, and what differs between two of them or one and the draft (M15).
+    if req.path == "/api/versions" {
+        let answer = id_or_bad().and_then(|id| with_root(shared, |_, root| versions_json(root, id)));
+        return api(&mut stream, answer, head_only);
+    }
+    if req.path == "/api/compare" {
+        let side = |key: &str| match query_value(&req.query, key) {
+            Some("draft") => Ok(None),
+            Some(n) => n.parse::<u32>().map(Some).map_err(|_| ApiError::Bad(format!("{key}: a version's number, or draft"))),
+            None => Err(ApiError::Bad(format!("{key}: a version's number, or draft"))),
+        };
+        let answer = id_or_bad().and_then(|id| {
+            let (from, to) = (side("from")?, side("to")?);
+            with_root(shared, |_, root| crate::insight_compare::compare_for_studio(root, id, from, to).map(|c| c.to_json()).map_err(ApiError::from))
+        });
+        return api(&mut stream, answer, head_only);
+    }
     // A table's first rows, for the Dataset tab's preview (T52): values only, read by the IDE through the source's
     // own reader with the credentials it keeps.
     if req.path == "/api/sample" {
@@ -779,6 +797,27 @@ fn flow_route(shared: &Shared, path: &str, body: &[u8]) -> Result<Value, ApiErro
         };
         Ok(answer?)
     })
+}
+
+/// Every published version, newest first, as the Versions panel lists it (M15): its record, the targets that serve it, and
+/// why its files cannot be trusted when they differ from its hashes.
+fn versions_json(root: &ProjectRoot, id: &str) -> Result<Value, ApiError> {
+    let live = crate::insight::read_state(root, id)?.map(|s| s.live).unwrap_or_default();
+    let versions: Vec<Value> = crate::insight::versions(root, id)?
+        .into_iter()
+        .map(|v| {
+            let targets: Vec<&String> = live.iter().filter(|(_, n)| **n == v.number).map(|(t, _)| t).collect();
+            let mut out = json!({ "number": v.number, "live": targets, "problem": v.verified.err() });
+            if let Some(i) = v.info {
+                out["label"] = json!(i.label);
+                out["notes"] = json!(i.notes);
+                out["author"] = json!(i.author);
+                out["time"] = json!(i.time);
+            }
+            out
+        })
+        .collect();
+    Ok(json!({ "versions": versions }))
 }
 
 /// An answer about an insight as the Studio is given it (T52; the rule of 2026-12-11): each query's dataset in place of

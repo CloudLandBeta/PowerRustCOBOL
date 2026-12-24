@@ -37,6 +37,7 @@ pub mod look_texts;
 pub mod queries;
 pub mod steps;
 pub mod texts;
+pub mod versions;
 pub mod visuals;
 
 use texts::Texts;
@@ -405,7 +406,13 @@ pub fn markup(s: &Session) -> String {
         esc(t.viewing_as),
         esc(t.as_dev_rows)
     ));
-    for (icon, label) in [("versions", t.versions), ("export", t.export), ("share", t.share)] {
+    // The published versions and what differs between them (M15), in a panel under its button.
+    out.push_str(&format!(
+        "<span class=\"tool-at\"><button type=\"button\" class=\"btn\" data-tool=\"versions\" aria-expanded=\"false\" aria-controls=\"versions-pop\">{}<span>{}</span></button><div class=\"tool-pop vpop glass\" id=\"versions-pop\" role=\"region\" aria-label=\"{1}\" hidden></div></span>",
+        icons::icon("versions"),
+        esc(t.versions)
+    ));
+    for (icon, label) in [("export", t.export), ("share", t.share)] {
         out.push_str(&later_button("btn", &format!("{}<span>{}</span>", icons::icon(icon), esc(label)), label, t));
     }
     out.push_str(&later_button("btn pri", &format!("{}<span>{}</span>", icons::icon("publish"), esc(t.publish)), t.publish, t));
@@ -539,6 +546,18 @@ fn flow_arg(arg: &str) -> Result<Value, String> {
 #[wasm_bindgen]
 pub fn flow_stage(arg: &str) -> Result<String, String> {
     Ok(flows::stage(&flow_arg(arg)?))
+}
+
+/// The *Versions* panel ([`versions::panel`]).
+#[wasm_bindgen]
+pub fn versions_panel(arg: &str) -> Result<String, String> {
+    versions::panel(arg)
+}
+
+/// The comparison the *Versions* panel opens on ([`versions::first_comparison`]).
+#[wasm_bindgen]
+pub fn versions_first(arg: &str) -> Result<String, String> {
+    versions::first_comparison(arg)
 }
 
 /// Adds a filter to the insight: `{"lang", "opened", "catalog", "field"}` answers `{"patch", "filter"}` ([`filters::add`]).
@@ -753,7 +772,7 @@ mod tests {
         assert!(l < fl && fl < sl && sl < i && i < fi && fi < si && si < st, "left rail, inspector, insight; each chevron at its rail's end, each splitter on its right edge");
         assert!(en.contains("role=\"tab\" aria-selected=\"true\" title=\"Visuals\">"), "a tab is named on the folded rail");
         // What this version does not have yet is there, disabled, its reason in its title.
-        for later in ["Paper", "Versions", "Export", "Share", "Publish", "Templates", "Layers", "Notes", "Code", "Add a page"] {
+        for later in ["Paper", "Export", "Share", "Publish", "Templates", "Layers", "Notes", "Code", "Add a page"] {
             let title = format!("title=\"{later} — Not in this version yet.\"");
             let at = en.find(&title).unwrap_or_else(|| panic!("{later}: {en}"));
             let tag = &en[en[..at].rfind('<').unwrap()..at];

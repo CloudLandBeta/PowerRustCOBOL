@@ -22565,6 +22565,10 @@ at the top. Each page, visual, query, filter, model, data source and reference t
 taken out or changed has a line, and under it is each setting with its value on both sides, such as
 `title: Sales → Revenue`. A visual moved to another page is one visual that changed.
 
+**Versions**, in the Studio's title bar, shows the same list and the same comparison beside the page you
+are editing. It opens on the newest version and the draft: what publishing now would change. Escape, or
+a click elsewhere, closes it.
+
 **Export…**, beside each version in Version History, saves that version as one file for another
 project, such as `sales-performance-2026-v3.cinsx`. The file is the version's folder, signed with a
 key of your own. The IDE makes the key the first time you export and keeps it with its settings,
