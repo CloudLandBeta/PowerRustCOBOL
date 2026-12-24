@@ -95,7 +95,7 @@ pub type Refusals = Box<dyn Fn(u32, &'static str, &InsightAbout) + Send>;
 pub use cobolt_insight::enrich::connector::Outside;
 
 /// What a refused insight request named (spec 117 T65): the `audit` record's insight, version, page and visual.
-pub use cobolt_runtime::interpreter::remote::InsightAbout;
+pub use cobolt_insight::service::About as InsightAbout;
 
 impl ExecOptions {
     pub fn plain(cancel: Arc<AtomicBool>, file_lock_wait: std::time::Duration) -> Self {

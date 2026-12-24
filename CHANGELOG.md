@@ -1,6 +1,10 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.252 — 2026-12-23
+
+**Fix: the program that runs a packaged Backend compiles again when it is built alone.** Since 2.1.194 the server's own code named a type of the interpreter, which that program does not carry, so `cargo build -p cobolt-backend-runner`, the command the package workflow runs, stopped with an error. A build of the whole workspace hid it. A test now checks that only the two modules that need the interpreter name it.
+
 ## 2.1.251 — 2026-12-23
 
 **Visual Insights draw four more visuals: treemap, scatter, heatmap and 3D columns (spec 117 M15).** Their tiles in the Studio were disabled; now they are added as the others are, by a click or a drag, in the Studio, on a published page and in a form's Viewer.
