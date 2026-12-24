@@ -249,12 +249,12 @@ pub fn tools() -> Vec<Tool> {
         tool(
             "datasource_add",
             "Add a data source, as the IDE's Add Data Source wizard does: a SQL connection's table or view, a .cidx \
-             indexed file, or a CSV file. Its columns are read from the source, named for queries (lower case), and \
+             indexed file, a CSV file, or a COBOL program of the Backend that hands over rows. Its columns are read from the source, named for queries (lower case), and \
              given a sensitivity from what their names and first rows say, and \
              written to insights/datasources/<NAME>.cdsrc with no credential (a SQL source names one of the project's SQL \
              connections); the insight programs are regenerated. Changes the project.",
             json!({
-                "kind": { "type": "string", "enum": ["sql", "indexed", "csv"], "description": "Where the rows come from." },
+                "kind": { "type": "string", "enum": ["sql", "indexed", "csv", "program"], "description": "Where the rows come from." },
                 "name": s("Optional: the source's name, 2 to 29 capitals, digits or hyphens (LEDGER); made from the table or file when absent."),
                 "table": s("Optional: the logical table's name queries use (ledger); made from the table or file when absent."),
                 "connection": s("sql: the project's SQL connection, by name."),
@@ -263,6 +263,8 @@ pub fn tools() -> Vec<Tool> {
                 "path": s("csv: the file, as a project path."),
                 "delimiter": s("csv: optional, one character; , when absent."),
                 "header": { "type": "boolean", "description": "csv: optional, whether the first line names the columns; true when absent." },
+                "program": s("program: the PROGRAM-ID of a program in backend/src with PROCEDURE DIVISION USING INSIGHT-REQUEST INSIGHT-RESULT (the Guide's chapter 27, 'A COBOL program as a data source'). It is run to read its first rows."),
+                "record": s("program: the 01 record of its FILE SECTION or WORKING-STORAGE whose fields are the columns; may be left out when it has one."),
                 "columns": { "type": "array", "items": { "type": "string" }, "description": "Optional: the columns to include, by the names this tool gives them; every column when absent." },
                 "keys": { "type": "array", "items": { "type": "string" }, "description": "Optional: the key columns other tables join on; the primary key the database or the .cidx declares when absent." },
                 "hidden": { "type": "array", "items": { "type": "string" }, "description": "Optional: columns kept for joins but not offered as fields." },
@@ -637,6 +639,7 @@ pub(crate) fn kind_word(kind: SourceKind) -> &'static str {
         SourceKind::Sql => "sql",
         SourceKind::Indexed => "indexed",
         SourceKind::Csv => "csv",
+        SourceKind::Program => "program",
     }
 }
 
@@ -762,6 +765,7 @@ pub(crate) fn rows<H: ProjectHost + ?Sized>(host: &H, root: &ProjectRoot, ds: &D
             src::sql_rows(&target, ds.table.from.as_deref().unwrap_or(&ds.table.name), &columns, limit)
         }
         SourceKind::Indexed => src::indexed_rows(root.dir(), ds.cidx.as_deref().ok_or("the source names no .cidx")?, &columns, limit),
+        SourceKind::Program => src::program_rows(root, ds.program.as_deref().ok_or("the source names no program")?, &columns, limit, &sql_env(host)),
         SourceKind::Csv => {
             let path = ds.path.as_deref().ok_or("the source names no file")?;
             let delimiter = ds.delimiter.as_deref().and_then(|d| d.chars().next()).unwrap_or(',');
@@ -862,7 +866,20 @@ fn datasource_add<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value
             let (found, preview) = src::csv_columns(root.dir(), &path, delimiter, header)?;
             (Origin::Csv { path: path.clone(), delimiter, header }, found, path, preview)
         }
-        other => return Err(format!("the kind is sql, indexed or csv, not “{other}”")),
+        "program" => {
+            let program = need_str(args, "program", T)?;
+            let records = src::program_records(root.dir(), &program)?;
+            let record = match opt_str(args, "record") {
+                Some(r) => r.to_ascii_uppercase(),
+                None if records.len() == 1 => records[0].clone(),
+                None => return Err(format!("say which 'record' of {program} describes a row: {}", records.join(", "))),
+            };
+            let place = src::Place::Program(program.to_ascii_uppercase());
+            let detail = src::read_table(root, &place, &record, (',', true), &sql_env(host))?;
+            let found = detail.picks.into_iter().map(|p| p.found).collect();
+            (place.origin(&record, (',', true)), found, program, detail.preview)
+        }
+        other => return Err(format!("the kind is sql, indexed, csv or program, not “{other}”")),
     };
     let offered: Vec<String> = found.iter().map(|f| f.name.clone()).collect();
     let include = list(args, "columns");

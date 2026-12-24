@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.253 — 2026-12-23
+
+**A COBOL program can be a data source of Visual Insights (spec 117 M9).** Write a program in `backend/src/` with `PROCEDURE DIVISION USING INSIGHT-REQUEST INSIGHT-RESULT`, and it is listed under *COBOL programs* in **Add Data Source…**, in the Studio's *Data* step and for the agents' `datasource_add`. The record that describes a row gives the columns, and its first rows are shown before it is added. Queries, filters and row policies work on it as on any other source, and it runs on the interpreter and in the compiled Backend. The Developer's Guide, chapter 27, has a complete example.
+
+- The two copybooks of the contract, `INSIGHT-REQUEST.cpy` and `INSIGHT-RESULT.cpy`, are generated as soon as a program of `backend/src/` copies them. Before, they appeared only with the project's first insight.
+- The Build stops when a data source names a program that `backend/src/` no longer has.
+- A row with more or fewer values than were asked for is now refused, whatever the data source, instead of putting a value in the wrong column.
+
+The Studio is rebuilt.
+
 ## 2.1.252 — 2026-12-23
 
 **Fix: the program that runs a packaged Backend compiles again when it is built alone.** Since 2.1.194 the server's own code named a type of the interpreter, which that program does not carry, so `cargo build -p cobolt-backend-runner`, the command the package workflow runs, stopped with an error. A build of the whole workspace hid it. A test now checks that only the two modules that need the interpreter name it.

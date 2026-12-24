@@ -55,6 +55,9 @@ pub struct StepTexts {
     pub no_connections: &'static str,
     pub no_indexed: &'static str,
     pub no_csv: &'static str,
+    pub programs: &'static str,
+    pub program: &'static str,
+    pub no_programs: &'static str,
     pub choose_place: &'static str,
     pub tables_in: &'static str,
     pub select_all: &'static str,
@@ -91,7 +94,7 @@ impl StepTexts {
     }
 
     /// Every string, for the test that holds each language to having all of them.
-    pub fn all(&self) -> [&'static str; 55] {
+    pub fn all(&self) -> [&'static str; 58] {
         [
             self.steps,
             self.data,
@@ -127,6 +130,9 @@ impl StepTexts {
             self.no_connections,
             self.no_indexed,
             self.no_csv,
+            self.programs,
+            self.program,
+            self.no_programs,
             self.choose_place,
             self.tables_in,
             self.select_all,
@@ -190,7 +196,10 @@ static EN: StepTexts = StepTexts {
     no_connections: "The project has no SQL connection yet.",
     no_indexed: "The project has no indexed file (.cidx).",
     no_csv: "The project has no CSV file. Put one in its data folder.",
-    choose_place: "Choose where the tables come from: one of the project's SQL connections, indexed files or CSV files.",
+    programs: "COBOL programs",
+    program: "COBOL program",
+    no_programs: "The Backend has no data program: one in backend/src that takes INSIGHT-REQUEST and INSIGHT-RESULT.",
+    choose_place: "Choose where the tables come from: one of the project's SQL connections, indexed files, CSV files or data programs.",
     tables_in: "Tables in {}",
     select_all: "Select all",
     tick_note: "Tick the tables to add. Each becomes a data source with every column, typed and keyed as the source declares.",
@@ -249,7 +258,10 @@ static ES: StepTexts = StepTexts {
     no_connections: "El proyecto aún no tiene conexiones SQL.",
     no_indexed: "El proyecto no tiene archivos indexados (.cidx).",
     no_csv: "El proyecto no tiene archivos CSV. Coloque uno en su carpeta data.",
-    choose_place: "Elija de dónde vienen las tablas: una de las conexiones SQL, archivos indexados o archivos CSV del proyecto.",
+    programs: "Programas COBOL",
+    program: "Programa COBOL",
+    no_programs: "El Backend no tiene programas de datos: uno en backend/src que reciba INSIGHT-REQUEST e INSIGHT-RESULT.",
+    choose_place: "Elija de dónde vienen las tablas: una de las conexiones SQL, archivos indexados, archivos CSV o programas de datos del proyecto.",
     tables_in: "Tablas de {}",
     select_all: "Seleccionar todo",
     tick_note: "Marque las tablas que quiere agregar. Cada una se convierte en una fuente de datos con todas sus columnas, con los tipos y claves que declara el origen.",
@@ -308,7 +320,10 @@ static PT: StepTexts = StepTexts {
     no_connections: "O projeto ainda não tem conexão SQL.",
     no_indexed: "O projeto não tem arquivo indexado (.cidx).",
     no_csv: "O projeto não tem arquivo CSV. Coloque um na pasta data.",
-    choose_place: "Escolha de onde vêm as tabelas: uma das conexões SQL, arquivos indexados ou arquivos CSV do projeto.",
+    programs: "Programas COBOL",
+    program: "Programa COBOL",
+    no_programs: "O Backend não tem programa de dados: um em backend/src que receba INSIGHT-REQUEST e INSIGHT-RESULT.",
+    choose_place: "Escolha de onde vêm as tabelas: uma das conexões SQL, arquivos indexados, arquivos CSV ou programas de dados do projeto.",
     tables_in: "Tabelas de {}",
     select_all: "Selecionar tudo",
     tick_note: "Marque as tabelas que quer adicionar. Cada uma vira uma fonte de dados com todas as colunas, com os tipos e as chaves que a origem declara.",
@@ -367,7 +382,10 @@ static JA: StepTexts = StepTexts {
     no_connections: "プロジェクトにはまだ SQL 接続がありません。",
     no_indexed: "プロジェクトに索引ファイル（.cidx）がありません。",
     no_csv: "プロジェクトに CSV ファイルがありません。data フォルダーに置いてください。",
-    choose_place: "表の取得元を選んでください。プロジェクトの SQL 接続、索引ファイル、CSV ファイルのいずれかです。",
+    programs: "COBOL プログラム",
+    program: "COBOL プログラム",
+    no_programs: "バックエンドにデータプログラムがありません。INSIGHT-REQUEST と INSIGHT-RESULT を受け取るプログラムを backend/src に置いてください。",
+    choose_place: "表の取得元を選んでください。プロジェクトの SQL 接続、索引ファイル、CSV ファイル、データプログラムのいずれかです。",
     tables_in: "{} の表",
     select_all: "すべて選択",
     tick_note: "追加する表にチェックを付けてください。各表はすべての列を持つデータソースになり、型とキーはソースの宣言どおりです。",
@@ -426,7 +444,10 @@ static ZH: StepTexts = StepTexts {
     no_connections: "项目还没有 SQL 连接。",
     no_indexed: "项目没有索引文件（.cidx）。",
     no_csv: "项目没有 CSV 文件。请放一个到 data 文件夹。",
-    choose_place: "选择表的来源：项目的某个 SQL 连接、索引文件或 CSV 文件。",
+    programs: "COBOL 程序",
+    program: "COBOL 程序",
+    no_programs: "后端没有数据程序：即 backend/src 中接收 INSIGHT-REQUEST 和 INSIGHT-RESULT 的程序。",
+    choose_place: "选择表的来源：项目的某个 SQL 连接、索引文件、CSV 文件或数据程序。",
     tables_in: "{} 中的表",
     select_all: "全选",
     tick_note: "勾选要添加的表。每个表都会成为一个包含全部列的数据源，类型和键沿用来源的声明。",
@@ -485,7 +506,10 @@ static FR: StepTexts = StepTexts {
     no_connections: "Le projet n'a pas encore de connexion SQL.",
     no_indexed: "Le projet n'a aucun fichier indexé (.cidx).",
     no_csv: "Le projet n'a aucun fichier CSV. Placez-en un dans son dossier data.",
-    choose_place: "Choisissez d'où viennent les tables : l'une des connexions SQL, fichiers indexés ou fichiers CSV du projet.",
+    programs: "Programmes COBOL",
+    program: "Programme COBOL",
+    no_programs: "Le Backend n'a aucun programme de données : un programme de backend/src qui reçoit INSIGHT-REQUEST et INSIGHT-RESULT.",
+    choose_place: "Choisissez d'où viennent les tables : l'une des connexions SQL, fichiers indexés, fichiers CSV ou programmes de données du projet.",
     tables_in: "Tables de {}",
     select_all: "Tout sélectionner",
     tick_note: "Cochez les tables à ajouter. Chacune devient une source de données avec toutes ses colonnes, typées et avec les clés que la source déclare.",
@@ -653,6 +677,7 @@ pub fn sources_stage(doc: &Doc, selected: Option<&str>, sample: Option<&Value>, 
             esc(match word(&d.kind).as_str() {
                 "indexed" => t.indexed_file,
                 "csv" => "CSV",
+                "program" => t.program,
                 _ => "SQL",
             }),
             esc(&d.table.name)
@@ -704,6 +729,7 @@ pub fn add_panel(a: &Value, t: &StepTexts) -> String {
         ("sql", "connections", t.sql_connections, t.no_connections),
         ("indexed", "indexed", t.indexed_files, t.no_indexed),
         ("csv", "csv", t.csv_files, t.no_csv),
+        ("program", "programs", t.programs, t.no_programs),
     ] {
         out.push_str(&format!("<h4>{}</h4>", esc(title)));
         let names: Vec<&str> = a["places"][list].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
@@ -718,6 +744,10 @@ pub fn add_panel(a: &Value, t: &StepTexts) -> String {
                 esc(n)
             ));
         }
+    }
+    // A program of the Backend that could be one and does not parse says why.
+    for e in a["places"]["unread"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        out.push_str(&format!("<p class=\"problem\">{}</p>", esc(e)));
     }
     out.push_str("</div><div class=\"stables\">");
     if let Some(e) = a["error"].as_str().filter(|e| !e.is_empty()) {

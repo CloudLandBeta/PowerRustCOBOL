@@ -598,6 +598,26 @@ fn the_data_step_adds_a_data_source_through_its_api() {
     assert_eq!(places["indexed"], json!(["indexed/custmast.cidx"]));
     assert!(places["csv"].as_array().unwrap().contains(&json!("data/targets-2026.csv")), "{places}");
 
+    // A data program of the Backend (117 M9): one record, looked at and offered by the program's name; one that does not
+    // parse says why.
+    assert_eq!((&places["programs"], &places["unread"]), (&json!([]), &json!([])));
+    let guide = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/developers-guide-en.md")).unwrap();
+    let from = &guide[guide.find("**A COBOL program as a data source.**").unwrap()..];
+    let program = from.split("```cobol\n").nth(1).unwrap().split("```").next().unwrap();
+    std::fs::write(proj.join("backend/src/receivables.cbl"), program).unwrap();
+    std::fs::write(proj.join("backend/src/broken.cbl"), program.replace("PROGRAM-ID. RECEIVABLES.", "PROGRAM-ID. OTHER.")).unwrap();
+    std::fs::write(proj.join("data/invoices.txt"), "ACME      000012550 000\n").unwrap();
+    let places: serde_json::Value = serde_json::from_str(&get(p, "/api/places", Some(&cookie)).body).unwrap();
+    assert_eq!(places["programs"], json!(["RECEIVABLES"]));
+    assert!(places["unread"][0].as_str().unwrap().contains("broken.cbl"), "{places}");
+    let (status, records) = ask("/api/source/tables", json!({"kind": "program", "name": "RECEIVABLES"}));
+    assert_eq!((status, &records["tables"]), (200, &json!([{"name": "INVOICE-LINE", "readBy": null}, {"name": "RECEIVABLE", "readBy": null}])));
+    let (status, look) = ask("/api/source/look", json!({"kind": "program", "name": "RECEIVABLES", "table": "RECEIVABLE"}));
+    assert_eq!((status, &look["rows"]), (200, &json!([["ACME", "Not due", "125.50"]])), "{look}");
+    let (status, added) = ask("/api/source/add", json!({"kind": "program", "name": "RECEIVABLES", "tables": ["RECEIVABLE"]}));
+    assert_eq!((status, added["added"][0]["name"].as_str()), (200, Some("RECEIVABLES")), "{added}");
+    assert_eq!(ask("/api/source/tables", json!({"kind": "program", "name": "HEALTH"})).0, 400, "not a data program");
+
     // Its tables, and which a source reads already.
     let ledger = json!({"kind": "sql", "name": "LEDGER"});
     let (status, tables) = ask("/api/source/tables", ledger.clone());

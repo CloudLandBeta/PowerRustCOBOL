@@ -8,10 +8,11 @@
 //! tools share.
 //!
 //! - **Find** what a source offers: a SQL connection's tables and their columns, a `.cidx`'s
-//!   fields and keys, a CSV file's columns. Each becomes a [`Found`] column with a logical name
+//!   fields and keys, a CSV file's columns, a Backend data program's records and their fields. Each becomes a [`Found`] column with a logical name
 //!   (lower case, one word), its physical name, a type and, for text, a length.
 //! - **Preview** its first [`PREVIEW_ROWS`] rows. Nothing is written: a SQL table is read with a
-//!   `SELECT … LIMIT`, an indexed file with `OPEN INPUT`, a CSV file as text.
+//!   `SELECT … LIMIT`, an indexed file with `OPEN INPUT`, a CSV file as text; a data program is run, as the
+//!   Backend runs it.
 //! - **Write** the chosen columns as `insights/datasources/<NAME>.cdsrc` ([`add_source`]), record
 //!   it in the project's `datasources` list and regenerate the insight programs, so `DS-<NAME>`
 //!   exists at once.
@@ -22,11 +23,18 @@
 //! like a secret.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
 
+use cobolt_compiler::backend_build::DataProgram;
+use cobolt_insight::exec;
 use cobolt_insight::model::{Column, ColumnType, DataSource, IndexKey, LogicalTable, Sensitivity, SourceKind, DATASOURCE_FORMAT};
 use cobolt_runtime::esql::backend::BackendKind;
 use cobolt_runtime::esql::SqlValue;
-use cobolt_runtime::esql::catalog::Target;
+use cobolt_runtime::esql::catalog::{Secret, SqlCatalog, Target};
+use cobolt_runtime::interpreter::remote::BackendHooks;
+use cobolt_wire::layout::{Item, Kind};
 
 use crate::host::{FileList, ProjectHost};
 use crate::ProjectRoot;
@@ -439,6 +447,194 @@ pub fn csv_rows(project_dir: &Path, path: &str, delimiter: char, header: bool, l
 }
 
 // ---------------------------------------------------------------------------------------------
+// COBOL programs (M9)
+
+/// How long a preview waits for a data program.
+const PROGRAM_WAIT: Duration = Duration::from_secs(30);
+
+/// The project's data programs, by name, and what kept one from being read: the programs of `backend/src` whose
+/// `PROCEDURE DIVISION USING` takes the data contract. The contract's copybooks are written first when a program copies
+/// them and they are not there yet.
+pub fn data_programs(project_dir: &Path) -> (Vec<DataProgram>, Vec<String>) {
+    let (programs, errs) = cobolt_compiler::backend_build::data_programs(project_dir);
+    if errs.is_empty() || project_dir.join("backend/generated/insights/INSIGHT-REQUEST.cpy").exists() {
+        return (programs, errs);
+    }
+    // What this cannot write, the second reading reports.
+    let _ = cobolt_compiler::backend_build::regenerate_insights(project_dir);
+    cobolt_compiler::backend_build::data_programs(project_dir)
+}
+
+/// The names of [`data_programs`].
+pub fn program_names(project_dir: &Path) -> (Vec<String>, Vec<String>) {
+    let (programs, errs) = data_programs(project_dir);
+    (programs.into_iter().map(|p| p.name).collect(), errs)
+}
+
+/// The data program `name`, or why there is none.
+fn data_program(project_dir: &Path, name: &str) -> Result<DataProgram, String> {
+    let (programs, errs) = data_programs(project_dir);
+    let known: Vec<String> = programs.iter().map(|p| p.name.clone()).collect();
+    programs.into_iter().find(|p| p.name.eq_ignore_ascii_case(name)).ok_or_else(|| {
+        let mut why = format!("backend/src has no program {name} with PROCEDURE DIVISION USING INSIGHT-REQUEST INSIGHT-RESULT");
+        if !known.is_empty() {
+            why.push_str(&format!("; it has {}", known.join(", ")));
+        }
+        for e in errs {
+            why.push_str(&format!("\n{e}"));
+        }
+        why
+    })
+}
+
+/// The records of the data program `name`: each may be a table.
+pub fn program_records(project_dir: &Path, name: &str) -> Result<Vec<String>, String> {
+    let records: Vec<String> = data_program(project_dir, name)?.records.into_iter().map(|r| r.name).collect();
+    if records.is_empty() {
+        return Err(format!("the program {name} has no record in its FILE SECTION or WORKING-STORAGE to take the columns from"));
+    }
+    Ok(records)
+}
+
+/// The elementary fields of `record`, a record of the data program `name`. A field that occurs more than once, or
+/// redefines another, is left out: it is not one column. An edited field is text here; [`read_table`] types it from its
+/// values.
+pub fn program_columns(project_dir: &Path, name: &str, record: &str) -> Result<Vec<Found>, String> {
+    let program = data_program(project_dir, name)?;
+    let root = program.records.iter().find(|r| r.name.eq_ignore_ascii_case(record)).ok_or_else(|| format!("the program {name} has no record {record}"))?;
+    fn leaves<'a>(item: &'a Item, out: &mut Vec<&'a Item>) {
+        for c in item.members().filter(|c| c.occurs.is_none()) {
+            if c.is_group() {
+                leaves(c, out);
+            } else if !out.iter().any(|o| o.name.eq_ignore_ascii_case(&c.name)) {
+                out.push(c);
+            }
+        }
+    }
+    let mut fields = Vec::new();
+    leaves(root, &mut fields);
+    if let Some(long) = fields.iter().find(|f| f.name.len() > 30) {
+        return Err(format!("{}'s field {} is longer than the 30 characters the data contract carries", root.name, long.name));
+    }
+    let names: Vec<&str> = fields.iter().map(|f| f.name.as_str()).collect();
+    let prefix = common_prefix(&names);
+    let mut found: Vec<Found> = fields
+        .iter()
+        .map(|f| {
+            let (kind, length) = match &f.kind {
+                Kind::Numeric { scale: 0, .. } => (ColumnType::Integer, None),
+                Kind::Numeric { .. } => (ColumnType::Decimal, None),
+                Kind::Alphanumeric { len, .. } | Kind::National { len } | Kind::Utf8 { len, .. } | Kind::Edited { len } => (ColumnType::Text, Some(*len as u32)),
+                Kind::Group { .. } => (ColumnType::Text, None),
+            };
+            Found { name: logical_name(&f.name, &prefix), from: f.name.to_ascii_uppercase(), kind, length, index: None }
+        })
+        .collect();
+    unique(&mut found);
+    Ok(found)
+}
+
+/// Types each edited field of `record` by its values, as a CSV column is: `-(7)9.99` is a number once it is read.
+fn type_edited(project_dir: &Path, name: &str, record: &str, found: &mut [Found], preview: &Preview) {
+    fn edited(item: &Item, field: &str) -> bool {
+        item.members().any(|c| if c.is_group() { edited(c, field) } else { matches!(c.kind, Kind::Edited { .. }) && c.name.eq_ignore_ascii_case(field) })
+    }
+    let Ok(program) = data_program(project_dir, name) else { return };
+    let Some(root) = program.records.iter().find(|r| r.name.eq_ignore_ascii_case(record)) else { return };
+    for (i, f) in found.iter_mut().enumerate().filter(|(_, f)| edited(root, &f.from)) {
+        f.kind = infer_type(preview.rows.iter().map(|r| r.get(i).map_or("", String::as_str)));
+        if f.kind != ColumnType::Text {
+            f.length = None;
+        }
+    }
+}
+
+/// The first `limit` rows of the data program `name`, asked for `columns`: its `DS-<NAME>` is run in this process as the
+/// Backend runs it, against the project's own files and SQL connections, and stopped once it has handed back enough.
+/// What it displays is dropped. An error is the program's own message.
+pub fn program_rows(root: &ProjectRoot, name: &str, columns: &[Found], limit: usize, env: &dyn Fn(&str) -> Option<String>) -> Result<Preview, String> {
+    data_program(root.dir(), name)?;
+    // As many as one request carries: the first ones.
+    let asked: Vec<&Found> = columns.iter().take(exec::MAX_FIELDS).collect();
+    let picks = asked.iter().map(|c| Pick::new((*c).clone())).collect();
+    let choice = Choice { name: "PREVIEW".into(), table: "preview".into(), origin: Origin::Program { program: name.to_string(), record: String::new() }, picks };
+    let ds = choice.source().map_err(|p| p.join("\n"))?;
+    let unit = cobolt_compiler::backend_build::sample_unit(root.dir(), &ds.name, &cobolt_codegen::insights::program_data_program(&ds)?)?;
+    let request = exec::SourceRequest {
+        source: ds.name.clone(),
+        table: ds.table.name.clone(),
+        alias: ds.table.name.clone(),
+        fields: asked.iter().map(|c| c.name.clone()).collect(),
+        filters: Vec::new(),
+        limit: Some(limit as u64).filter(|n| *n > 0),
+    };
+    let run = exec::Run::sample(request, limit).map_err(|e| e.message)?;
+    let catalog = program_catalog(root, env)?;
+    let dir = root.dir().to_path_buf();
+    let stop = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let cancel = stop.clone();
+    // The Backend's own stack: a program that runs there runs here.
+    std::thread::Builder::new()
+        .name("prc-data-program".into())
+        .stack_size(16 * 1024 * 1024)
+        .spawn(move || {
+            let _ = tx.send(run_program(unit, run, catalog, dir, cancel));
+        })
+        .map_err(|e| e.to_string())?;
+    let answer = match rx.recv_timeout(PROGRAM_WAIT) {
+        Ok(a) => a,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            stop.store(true, Ordering::SeqCst);
+            return Err(format!("the program {name} did not answer within {} seconds", PROGRAM_WAIT.as_secs()));
+        }
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err(format!("the program {name} failed unexpectedly")),
+    };
+    let rows = answer.map_err(|e| format!("the program {name}: {e}"))?;
+    let cell = |r: &Vec<Option<String>>, i: usize| r.get(i).cloned().flatten().map(|v| v.trim_end().to_string()).unwrap_or_default();
+    Ok(Preview { columns: columns.iter().map(|c| c.name.clone()).collect(), rows: rows.iter().map(|r| (0..columns.len()).map(|i| cell(r, i)).collect()).collect() })
+}
+
+/// The project's SQL connections as a program run here reaches them, with the users and passwords `env` answers.
+fn program_catalog(root: &ProjectRoot, env: &dyn Fn(&str) -> Option<String>) -> Result<SqlCatalog, String> {
+    let view = cobolt_compiler::project_manifest_view(root.manifest()).map_err(|e| e.to_string())?;
+    let mut catalog = SqlCatalog::from_project(root.manifest(), &view.name)?;
+    let vars: Vec<String> = catalog.connections.iter().flat_map(|c| ["USER", "PASSWORD", "URL"].map(|part| cobolt_forms::connections::sql_env_var(&view.name, &c.name, part))).collect();
+    catalog.injected_env = vars.into_iter().filter_map(|v| env(&v).map(|value| (v, Secret::new(value)))).collect();
+    Ok(catalog)
+}
+
+fn run_program(unit: cobolt_ast::program::Program, run: exec::Run, catalog: SqlCatalog, dir: PathBuf, cancel: Arc<AtomicBool>) -> Result<exec::Rows, String> {
+    use cobolt_runtime::error::RuntimeError;
+    let _base = cobolt_forms::assets::thread_base(dir);
+    let (_events, event_rx) = std::sync::mpsc::channel();
+    let (state_tx, _state) = std::sync::mpsc::channel();
+    let (display_tx, _display) = std::sync::mpsc::channel();
+    let mut interp = cobolt_runtime::Interpreter::new_with_channels_and_store(unit, event_rx, state_tx, display_tx, cobolt_runtime::new_external_store());
+    interp.set_cancel_flag(cancel);
+    interp.set_sql_catalog(catalog);
+    interp.set_backend_hooks(BackendHooks::default());
+    interp.set_insight_run(run);
+    let ended = interp.run();
+    // A program told that nobody wants more rows may end as it likes: what it had handed back counts.
+    let run = interp.take_insight_run().ok_or("it handed back no rows")?;
+    let (rows, full) = run.sampled()?;
+    if full {
+        return Ok(rows.clone());
+    }
+    match ended {
+        Ok(()) | Err(RuntimeError::GoBack | RuntimeError::StopRun) => {}
+        Err(e) => return Err(e.to_string()),
+    }
+    let answer: serde_json::Value = interp.group_to_json("INSIGHT-RESULT").ok().and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default();
+    let said = |k: &str| answer[k].as_str().unwrap_or_default().trim().to_string();
+    match said("IS-STATUS").as_str() {
+        "00" | "10" => Ok(rows.clone()),
+        status => Err(format!("it answered {status}: {}", said("IS-MESSAGE"))),
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // The choice, and writing it
 
 /// Where the rows come from.
@@ -450,6 +646,8 @@ pub enum Origin {
     Indexed { cidx: String },
     /// A CSV file, as a project path.
     Csv { path: String, delimiter: char, header: bool },
+    /// A Backend data program, and the record of it that describes a row.
+    Program { program: String, record: String },
 }
 
 /// One offered column, and what the person chose for it.
@@ -562,6 +760,7 @@ impl Choice {
             path: None,
             delimiter: None,
             header: None,
+            program: None,
             lang: None,
             cache_seconds: None,
             table: LogicalTable { name: self.table.clone(), from: None, keys, columns },
@@ -581,6 +780,11 @@ impl Choice {
                 ds.delimiter = Some(delimiter.to_string());
                 ds.header = Some(*header);
             }
+            Origin::Program { program, record } => {
+                ds.kind = SourceKind::Program;
+                ds.program = Some(program.clone());
+                ds.table.from = Some(record.clone()).filter(|r| !r.is_empty());
+            }
         }
         Ok(ds)
     }
@@ -598,12 +802,27 @@ pub enum Place {
     Indexed(String),
     /// A CSV file, as a project path: one table.
     Csv(String),
+    /// A Backend data program, by PROGRAM-ID: a table for each of its records.
+    Program(String),
 }
 
 impl Place {
     pub fn name(&self) -> &str {
         match self {
-            Place::Sql(n) | Place::Indexed(n) | Place::Csv(n) => n,
+            Place::Sql(n) | Place::Indexed(n) | Place::Csv(n) | Place::Program(n) => n,
+        }
+    }
+
+    /// Whether the place is one table, the file itself.
+    pub fn is_file(&self) -> bool {
+        matches!(self, Place::Indexed(_) | Place::Csv(_))
+    }
+
+    /// What a source of `table` is named for: the table, or the program whose record it is.
+    pub fn hint<'a>(&'a self, table: &'a str) -> &'a str {
+        match self {
+            Place::Program(program) => program,
+            _ => table,
         }
     }
 
@@ -614,6 +833,7 @@ impl Place {
             Place::Sql(connection) => Origin::Sql { connection: connection.clone(), table: table.to_string() },
             Place::Indexed(cidx) => Origin::Indexed { cidx: cidx.clone() },
             Place::Csv(path) => Origin::Csv { path: path.clone(), delimiter: csv.0, header: csv.1 },
+            Place::Program(program) => Origin::Program { program: program.clone(), record: table.to_string() },
         }
     }
 
@@ -627,14 +847,20 @@ impl Place {
             }
             Place::Indexed(cidx) => ds.kind == SourceKind::Indexed && ds.cidx.as_deref() == Some(cidx.as_str()),
             Place::Csv(path) => ds.kind == SourceKind::Csv && ds.path.as_deref() == Some(path.as_str()),
+            Place::Program(program) => {
+                ds.kind == SourceKind::Program
+                    && ds.program.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(program))
+                    && ds.table.from.as_deref().is_some_and(|r| r.eq_ignore_ascii_case(table))
+            }
         }
     }
 
-    /// The tables here: a connection's, or the file itself.
+    /// The tables here: a connection's, a program's records, or the file itself.
     pub fn tables(&self, root: &ProjectRoot, env: &dyn Fn(&str) -> Option<String>) -> Result<Vec<String>, String> {
         match self {
             Place::Sql(connection) => sql_tables(&sql_target(root, connection, env)?),
             Place::Indexed(file) | Place::Csv(file) => Ok(vec![file.clone()]),
+            Place::Program(program) => program_records(root.dir(), program),
         }
     }
 }
@@ -676,6 +902,12 @@ pub fn read_table(root: &ProjectRoot, place: &Place, table: &str, csv: (char, bo
             let (found, preview) = csv_columns(root.dir(), path, csv.0, csv.1)?;
             (found.into_iter().map(Pick::new).collect(), preview)
         }
+        Place::Program(program) => {
+            let mut found = program_columns(root.dir(), program, table)?;
+            let preview = program_rows(root, program, &found, PREVIEW_ROWS, env)?;
+            type_edited(root.dir(), program, table, &mut found, &preview);
+            (found.into_iter().map(Pick::new).collect(), preview)
+        }
     };
     classify_values(&mut picks, &preview);
     Ok(Detail { table: table.to_string(), picks, preview })
@@ -715,7 +947,7 @@ pub fn sources_of(
                 }
             },
         };
-        let hint = source_name(&table);
+        let hint = source_name(place.hint(&table));
         let name = free(&names, &hint, |base, n| format!("{}-{n}", base.chars().take(26).collect::<String>().trim_end_matches('-')));
         let wanted = logical.unwrap_or_else(|| logical_name(&hint.to_ascii_lowercase(), ""));
         let table_name = free(&logicals, &wanted, |base, n| format!("{base}_{n}"));

@@ -44,6 +44,58 @@ fn project(name: &str) -> PathBuf {
     dir
 }
 
+/// A Backend data program over the project's own database: a row of what the ledger holds.
+const LEDGER_TOTAL: &str = r#"       IDENTIFICATION DIVISION.
+       PROGRAM-ID. LEDGER-TOTAL.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+           EXEC SQL INCLUDE SQLCA END-EXEC.
+       01 TOTAL-RECORD.
+          05 TOTAL-MONTHS PIC 9(5).
+          05 TOTAL-LINES PIC 9(9).
+       01 ROW-TEXT PIC X(100).
+       01 ROW-POINTER PIC 9(3).
+       01 ROW-STATUS PIC X(2).
+       01 FIELD-NUMBER PIC 9(3).
+       LINKAGE SECTION.
+       COPY "backend/generated/insights/INSIGHT-REQUEST.cpy".
+       COPY "backend/generated/insights/INSIGHT-RESULT.cpy".
+       PROCEDURE DIVISION USING INSIGHT-REQUEST INSIGHT-RESULT.
+       MAIN-PARA.
+           DISPLAY "never seen"
+           EXEC SQL CONNECT TO 'LEDGER' END-EXEC
+           EXEC SQL
+               SELECT COUNT(DISTINCT period_month), COUNT(*) INTO :TOTAL-MONTHS, :TOTAL-LINES FROM ledger
+           END-EXEC
+
+           IF SQLSTATE NOT = "00000"
+               MOVE    "90"                      TO    IS-STATUS
+               MOVE    "The ledger cannot be read." TO IS-MESSAGE
+
+               GOBACK
+           END-IF
+
+           MOVE    SPACES                    TO    ROW-TEXT
+           MOVE    1                         TO    ROW-POINTER
+
+           PERFORM VARYING FIELD-NUMBER FROM 1 BY 1 UNTIL FIELD-NUMBER > IR-FIELD-COUNT
+               IF FIELD-NUMBER > 1
+                   STRING X"09" INTO ROW-TEXT WITH POINTER ROW-POINTER
+               END-IF
+
+               IF IR-FIELD (FIELD-NUMBER) = "TOTAL-MONTHS"
+                   STRING TOTAL-MONTHS INTO ROW-TEXT WITH POINTER ROW-POINTER
+               ELSE
+                   STRING TOTAL-LINES INTO ROW-TEXT WITH POINTER ROW-POINTER
+               END-IF
+           END-PERFORM
+
+           COBOL::"INSIGHT-ROW" ( IS-BATCH-HANDLE ROW-TEXT ROW-STATUS )
+           EXEC SQL DISCONNECT CURRENT END-EXEC
+
+           GOBACK.
+"#;
+
 fn clean(dir: &Path) {
     cobolt_insight::version::make_writable(dir);
     let _ = std::fs::remove_dir_all(dir);
@@ -256,6 +308,38 @@ fn data_sources_are_read_and_added_as_the_wizard_does() {
     assert_eq!(keyed["keys"], json!(["line", "order_id"]));
     let told = ok(&mut t, "datasource_add", json!({"kind": "sql", "connection": "LEDGER", "from_table": "orders", "name": "ORDERS-B", "table": "orders_b", "keys": ["order_id"]}));
     assert_eq!(told["keys"], json!(["order_id"]));
+    clean(&dir);
+}
+
+/// Spec 117 M9 (T68): a COBOL program of the Backend added, tested and sampled; it reaches the project's SQL connection as
+/// it does in the Backend. A program that does not parse, or is not a data program, is refused in words that say so.
+#[test]
+fn a_cobol_program_is_added_as_a_data_source() {
+    let dir = project("program");
+    let mut t = tools(&dir);
+    let src = dir.join("backend/src/ledger-total.cbl");
+    std::fs::write(&src, LEDGER_TOTAL).unwrap();
+    refused(&mut t, "datasource_add", json!({"kind": "program", "program": "HEALTH"}), "it has LEDGER-TOTAL");
+    refused(&mut t, "datasource_add", json!({"kind": "program", "program": "LEDGER-TOTAL", "record": "NOPE"}), "has no record NOPE");
+    let a = ok(&mut t, "datasource_add", json!({"kind": "program", "program": "ledger-total", "name": "TOTALS"}));
+    assert_eq!((a["source"].as_str(), a["table"].as_str()), (Some("TOTALS"), Some("ledger_total")), "its one record needs no naming: {a}");
+    let columns: Vec<_> = a["columns"].as_array().unwrap().iter().map(|c| (c["name"].as_str().unwrap(), c["type"].as_str().unwrap())).collect();
+    assert_eq!(columns, [("months", "integer"), ("lines", "integer")]);
+    assert!(a["written"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().ends_with("ds-totals.cbl")), "{a}");
+    let text = std::fs::read_to_string(dir.join("insights/datasources/TOTALS.cdsrc")).unwrap();
+    assert!(text.contains("kind = \"program\"") && text.contains("program = \"LEDGER-TOTAL\""), "{text}");
+
+    let target = cobolt_runtime::esql::catalog::Target::Sqlite { path: dir.join("data/ledger.db"), create: false };
+    let mut db = cobolt_runtime::esql::backend::open_target(&target).unwrap();
+    let want: Vec<i64> = db.query("SELECT COUNT(DISTINCT period_month), COUNT(*) FROM ledger", &[]).unwrap().rows[0].iter().map(|v| v.display().parse().unwrap()).collect();
+    let tested = ok(&mut t, "datasource_test", json!({"name": "TOTALS"}));
+    assert_eq!((tested["ok"].as_bool(), tested["kind"].as_str(), tested["rows"].as_u64()), (Some(true), Some("program"), Some(1)), "{tested}");
+    let sample = ok(&mut t, "datasource_sample", json!({"name": "TOTALS"}));
+    let got: Vec<i64> = sample["rows"][0].as_array().unwrap().iter().map(|v| v.as_str().unwrap().parse().unwrap()).collect();
+    assert_eq!(got, want, "{sample}");
+
+    std::fs::write(&src, LEDGER_TOTAL.replace("PROGRAM-ID. LEDGER-TOTAL.", "PROGRAM-ID. OTHER.")).unwrap();
+    refused(&mut t, "datasource_add", json!({"kind": "program", "program": "LEDGER-TOTAL", "name": "TOTALS-B"}), "ledger-total.cbl:");
     clean(&dir);
 }
 

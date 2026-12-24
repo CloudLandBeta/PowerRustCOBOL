@@ -21427,8 +21427,8 @@ Making one takes three steps, which the Studio shows in its title bar (§27.3):
 
 Three rules shape everything in this chapter:
 
-- **The data stays in the Backend.** An insight reads indexed files, CSV files and SQL tables
-  through programs generated into the project's Backend. The page that draws the visuals holds
+- **The data stays in the Backend.** An insight reads indexed files, CSV files, SQL tables and the
+  rows of your own COBOL programs, through programs generated into the project's Backend. The page that draws the visuals holds
   no query text, no SQL and no PartiQL. It names the visual it wants and sends the filters as
   field names and values. The Backend builds the statement and applies the row and column
   policies.
@@ -21462,7 +21462,7 @@ manifest. You never edit the manifest by hand: the IDE and the agent tools do it
 
 | File | Manifest list | What it is |
 |---|---|---|
-| `insights/datasources/<NAME>.cdsrc` | `datasources` | One **data source**: a SQL table through a named connection, an indexed file through its `.cidx`, or a CSV file. It gives the source's logical table and the columns it exposes, with their names, types and keys. |
+| `insights/datasources/<NAME>.cdsrc` | `datasources` | One **data source**: a SQL table through a named connection, an indexed file through its `.cidx`, a CSV file, or a COBOL program of the Backend that hands over rows. It gives the source's logical table and the columns it exposes, with their names, types and keys. |
 | `insights/flows/<name>.cflow` | `flows` | A **query**: the steps that turn data sources into one table for visuals to read, ending in an *Output* that gives each field its label, its role and its aggregation. It also holds the **security**: row policies, column policies and who may read personal data. It holds names and formulas, never SQL. |
 | `insights/models/<name>.csem` | `models` | A **model**, for insights made before queries: the business names over the sources' columns. *Dimensions* are what you group by, *measures* are what you add up (with their aggregation and format), and the joins between tables. It also holds the **security**: row policies and column policies. |
 | `insights/<id>/insight.cins` | `insights` | The **insight**: its pages, its visuals, the queries it uses, its filters and its theme colors. This is the *draft*, the file the Studio edits. |
@@ -21606,10 +21606,11 @@ publisher, or **Download it now**.
 **Add Data Source…** asks what a data tool asks: a source, then its tables.
 
 1. **Choose a source on the left.** The window lists the project's SQL Connections, its `.cidx`
-   files and its CSV files, with a search box. **New SQL connection…** opens the IDE's
+   files, its CSV files and the Backend's data programs, with a search box. **New SQL connection…** opens the IDE's
    connection dialog. The new connection is listed as soon as it is saved.
 2. **Tick the tables.** A SQL connection lists its tables and views (SQLite, PostgreSQL and
-   MySQL), with a search box and **Select all**. An indexed or CSV file is one table. A table
+   MySQL), with a search box and **Select all**. An indexed or CSV file is one table. A
+   data program lists its records (*A COBOL program as a data source*, below). A table
    that one of the project's sources already reads says *already read by …* and is not ticked.
 3. **Look before adding.** The highlighted table shows its columns, with the type and key each
    will have, and its first 20 rows. For a CSV file, choose its separator (`,`, `;`, tab or `|`)
@@ -21626,6 +21627,130 @@ before adding, use **Edit fields…** on the highlighted table. For each column 
 is used, its name, what it reads, its type, whether it is a key, whether it is hidden, and its
 sensitivity. You can also set the table's name in queries. A table that cannot be added says why,
 and the tables that could be added are written.
+
+**A COBOL program as a data source.** When the rows need a calculation, a rule or a file no other
+kind reads, write a program that hands them over. It goes in `backend/src/`, and it takes the data
+contract: `PROCEDURE DIVISION USING INSIGHT-REQUEST INSIGHT-RESULT`. Every program there that takes
+it is listed in **Add Data Source…** under *COBOL programs*. This one reads a file of invoices and
+says how late each one is:
+
+```cobol
+      *> RECEIVABLES: every open invoice, with how late it is.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. RECEIVABLES.
+       ENVIRONMENT DIVISION.
+       INPUT-OUTPUT SECTION.
+       FILE-CONTROL.
+           SELECT INVOICE-FILE ASSIGN TO "data/invoices.txt"
+               ORGANIZATION IS LINE SEQUENTIAL
+               FILE STATUS IS INVOICE-STATUS.
+       DATA DIVISION.
+       FILE SECTION.
+       FD  INVOICE-FILE.
+       01  INVOICE-LINE.
+           05 INVOICE-CUSTOMER PIC X(10).
+           05 INVOICE-AMOUNT PIC 9(7)V99.
+           05 FILLER PIC X(1).
+           05 INVOICE-DAYS-LATE PIC 9(3).
+       WORKING-STORAGE SECTION.
+      *> The record that describes a row: its fields are the data source's columns.
+       01  RECEIVABLE.
+           05 RECEIVABLE-CUSTOMER PIC X(10).
+           05 RECEIVABLE-AGE PIC X(12).
+           05 RECEIVABLE-AMOUNT PIC -(7)9.99.
+       01  INVOICE-STATUS PIC X(2).
+       01  ROW-TEXT PIC X(2000).
+       01  ROW-POINTER PIC 9(5).
+       01  ROW-STATUS PIC X(2).
+       01  FIELD-NUMBER PIC 9(3).
+       LINKAGE SECTION.
+       COPY "backend/generated/insights/INSIGHT-REQUEST.cpy".
+       COPY "backend/generated/insights/INSIGHT-RESULT.cpy".
+       PROCEDURE DIVISION USING INSIGHT-REQUEST INSIGHT-RESULT.
+       MAIN-PARA.
+           OPEN INPUT INVOICE-FILE
+
+           IF INVOICE-STATUS NOT = "00"
+               MOVE    "90"                      TO    IS-STATUS
+               MOVE    "The invoices cannot be read." TO IS-MESSAGE
+
+               GOBACK
+           END-IF
+
+           MOVE    "00"                      TO    ROW-STATUS
+
+           READ INVOICE-FILE
+           PERFORM UNTIL INVOICE-STATUS NOT = "00" OR ROW-STATUS NOT = "00"
+               PERFORM HAND-BACK-ROW
+
+               READ INVOICE-FILE
+           END-PERFORM
+
+           CLOSE INVOICE-FILE
+
+           GOBACK.
+       HAND-BACK-ROW.
+           MOVE    INVOICE-CUSTOMER          TO    RECEIVABLE-CUSTOMER
+           MOVE    INVOICE-AMOUNT            TO    RECEIVABLE-AMOUNT
+
+           EVALUATE TRUE
+               WHEN INVOICE-DAYS-LATE = 0
+                   MOVE    "Not due"                 TO    RECEIVABLE-AGE
+               WHEN INVOICE-DAYS-LATE <= 30
+                   MOVE    "1 to 30 days"            TO    RECEIVABLE-AGE
+               WHEN OTHER
+                   MOVE    "Over 30 days"            TO    RECEIVABLE-AGE
+           END-EVALUATE
+
+      *> The values in the order they were asked for, a tab between them.
+           MOVE    SPACES                    TO    ROW-TEXT
+           MOVE    1                         TO    ROW-POINTER
+
+           PERFORM VARYING FIELD-NUMBER FROM 1 BY 1 UNTIL FIELD-NUMBER > IR-FIELD-COUNT
+               IF FIELD-NUMBER > 1
+                   STRING X"09" INTO ROW-TEXT WITH POINTER ROW-POINTER
+               END-IF
+
+               EVALUATE IR-FIELD (FIELD-NUMBER)
+                   WHEN "RECEIVABLE-CUSTOMER"
+                       STRING RECEIVABLE-CUSTOMER::Trim() INTO ROW-TEXT WITH POINTER ROW-POINTER
+                   WHEN "RECEIVABLE-AGE"
+                       STRING RECEIVABLE-AGE::Trim() INTO ROW-TEXT WITH POINTER ROW-POINTER
+                   WHEN "RECEIVABLE-AMOUNT"
+                       STRING RECEIVABLE-AMOUNT::Trim() INTO ROW-TEXT WITH POINTER ROW-POINTER
+               END-EVALUATE
+           END-PERFORM
+
+           COBOL::"INSIGHT-ROW" ( IS-BATCH-HANDLE ROW-TEXT ROW-STATUS ).
+```
+
+What the program does, in the contract's terms:
+
+- **Its records are its tables.** Each `01` record with fields, in the `FILE SECTION` or the
+  `WORKING-STORAGE SECTION`, is offered as a table. Tick the one that describes a row, here
+  `RECEIVABLE`. Its fields become the columns, without their common prefix: `customer`, `age` and
+  `amount`. A number is typed from its `PICTURE`, and an edited number, such as `-(7)9.99`, from the
+  first rows. A field that is a table (`OCCURS`) or redefines another is left out.
+- **`IR-FIELD` names the fields to hand back**, by their names in the record, and
+  `IR-FIELD-COUNT` says how many. A visual asks only for what it draws, so build each row in that
+  order. Renaming a column in the IDE changes nothing in the program.
+- **`COBOL::"INSIGHT-ROW"` hands back one row.** Put a tab (`X"09"`) between the values. Write `\N`
+  alone for a missing value. A backslash, a tab, a line feed or a carriage return inside a value is
+  written `\\`, `\t`, `\n` or `\r`. When its status is not `00`, stop: no more rows are wanted. A row
+  with more or fewer values than were asked for is refused, and the visual says so.
+- **Filters are optional.** `IR-FILTER` holds the filters whose values the program could apply while
+  it reads, which saves time over a large file. The Backend applies every filter again, and the row
+  and column policies, so a program that ignores them still answers correctly. `IR-LIMIT`, when it
+  is not zero, is how many rows are enough.
+- **To refuse**, move `90` to `IS-STATUS` and the reason to `IS-MESSAGE`. The visual shows it.
+  Otherwise leave them as they are: `IS-STATUS` starts as `00`.
+
+The two copybooks are generated. They are in `backend/generated/insights/` as soon as a program
+copies them and you check or build the project, or open **Add Data Source…**. The Build reports a
+data source whose program is gone.
+
+The IDE runs the program to show its first 20 rows, with the project's files and SQL connections and
+nothing it displays. It waits at most 30 seconds. Write a data program that only reads.
 
 **Sensitivity.** Each column is proposed a sensitivity: *none*, *internal*, *personal* or
 *special*. The proposal comes from what the column's name and its first 20 rows say. Hover over the
@@ -21768,7 +21893,7 @@ else *Visuals*.
 1. **Data**: the project's data sources. Select one to see its columns, with their type, whether
    they are a key and their sensitivity, and its first rows, which the IDE reads. **+ Add data
    source** does what the IDE's *Add Data Source* window does: choose a SQL connection, an indexed
-   file or a CSV file, tick the tables, click one to look at it, and press **Add**. The IDE reads
+   file, a CSV file or a COBOL program, tick the tables, click one to look at it, and press **Add**. The IDE reads
    the database and writes the `.cdsrc` files; no user or password reaches the browser. A new SQL
    connection is made in the IDE, under **SQL Connections**, where its password is kept.
 2. **Queries**: the project's queries (*Building a query*, below). A ✓ marks the queries this
@@ -22501,7 +22626,7 @@ call:
 | `insight_to_queries` | *Convert to Queries*: an insight moved from its model to queries, all of it or nothing, with the queries written and `notes` to check |
 | `insight_render` | a picture of a page, at a form factor, read as an identity you choose (the row policies apply) |
 | `insight_publish`, `insight_versions`, `insight_restore`, `insight_promote` | publishing, listing versions, restoring one and promoting one to Test or Production |
-| `datasource_add`, `datasource_test`, `datasource_sample` | adding, testing and sampling a data source (20 rows at most). `datasource_add` gives each column a sensitivity, as the wizard proposes, with the reason in `why`; its `sensitivity` argument sets a column's yourself |
+| `datasource_add`, `datasource_test`, `datasource_sample` | adding, testing and sampling a data source (20 rows at most). For `kind` `program`, give the `program` and, when it has several, the `record`; the program is run to read its rows. `datasource_add` gives each column a sensitivity, as the wizard proposes, with the reason in `why`; its `sensitivity` argument sets a column's yourself |
 | `reference_add`, `reference_install` | adding a reference table from a project CSV (`insights/reference/`, the provider `ref.<name>` of a query's Enrich step; a column given no sensitivity is classified from its name and first rows, and the answer's `proposed` says why), and installing a dataset the product knows how to fetch: `ip_country` downloads IP-to-country data (PDDL-1.0) and checks its SHA-256; `sanctions_ofac` and `sanctions_eu` download an official sanctions list, or read the file at `path` |
 | `connector_add` | adding an outside service a query's Enrich step asks (`insights/reference/<name>.cconn`, the provider `web.<name>`, or `ai.<name>` for a language model): `gleif`, `nominatim`, `claude_model`, `local_model`, a blank one, or a file the agent writes. It sends nothing by itself, but a refresh of a query that uses it does |
 | `model_describe`, `model_apply_patch` | reading a model and changing it. A change that names a table or column no source has is refused. |

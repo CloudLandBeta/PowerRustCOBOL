@@ -26,6 +26,8 @@ cobolt-forms    = { path = "../cobolt-forms" }
 cobolt-graphics = { path = "../cobolt-graphics" }
 # A build regenerates the forms' generated COBOL first, as the IDE does.
 cobolt-codegen  = { path = "../cobolt-codegen" }
+# Spec 117 M9: a Build checks that a data source's Backend program exists (the model only).
+cobolt-insight  = { path = "../cobolt-insight" }
 # The System KB's "What runs in a browser module" is written from the WebAssembly
 # generator's own tables (WASM-010 D7). Without its engine: the compiler runs nothing.
 cobolt-wasm     = { path = "../cobolt-wasm", default-features = false }

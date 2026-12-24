@@ -961,8 +961,8 @@ function choosePlace(kind, name) {
   Object.assign(state.adding, { kind, name, tables: [], ticked: [], table: '', look: null });
   addingCall(() => call('api/source/tables', { kind, name }), (answer, a) => {
     a.tables = answer.tables;
-    // A file is its one table, ticked unless a source reads it already.
-    if (kind !== 'sql') a.ticked = a.tables.filter((t) => !t.readBy).map((t) => t.name);
+    // The one table of a file or a program, ticked unless a source reads it already.
+    if (kind !== 'sql' && a.tables.length === 1) a.ticked = a.tables.filter((t) => !t.readBy).map((t) => t.name);
     const first = a.tables.find((t) => !t.readBy) || a.tables[0];
     if (first) lookAt(first.name);
   });

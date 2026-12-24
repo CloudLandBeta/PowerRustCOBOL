@@ -286,6 +286,9 @@ impl Table {
 /// is answered with status 90 and asked to filter.
 pub const MAX_BATCH_ROWS: usize = 1_000_000;
 
+/// Why a sample refused a row: it has the rows it asked for.
+const SAMPLE_FULL: &str = "the sample has its rows";
+
 /// One call of INSIGHT-SERVICE, as the runner keeps it between the built-ins (T16b): the plan
 /// `INSIGHT-SQL-PARSE` made, which request goes next, and the rows each data program handed back.
 /// The interpreter and the WebAssembly runner both keep one, so both answer the same.
@@ -303,6 +306,15 @@ pub struct Run {
     failed: Option<String>,
     /// How a refresh's connectors reach their services ([`Run::reach`]).
     outside: Option<Reach>,
+    /// A developer's look at one data program ([`Run::sample`]).
+    sample: Option<Box<Sample>>,
+}
+
+/// One data program asked for its first rows, outside any query.
+#[derive(Clone, Debug)]
+struct Sample {
+    request: SourceRequest,
+    limit: usize,
 }
 
 /// The [`crate::enrich::connector::Outside`] of a run.
@@ -329,12 +341,12 @@ pub struct Refreshing {
 impl Run {
     pub fn new(plan: Plan) -> Run {
         let n = plan.requests.len();
-        Run { plan: Some(plan), refresh: None, answered: None, next: 0, outside: None, batches: vec![Vec::new(); n], failed: None }
+        Run { plan: Some(plan), refresh: None, answered: None, next: 0, outside: None, batches: vec![Vec::new(); n], failed: None, sample: None }
     }
 
     /// A run that asks no data program and answers `json` (a manifest request, P13).
     pub fn answered(json: String) -> Run {
-        Run { plan: None, refresh: None, answered: Some(json), next: 0, outside: None, batches: Vec::new(), failed: None }
+        Run { plan: None, refresh: None, answered: Some(json), next: 0, outside: None, batches: Vec::new(), failed: None, sample: None }
     }
 
     /// The refresh of `curated` (materialized), over `sources` (the data sources it was checked against): its
@@ -348,7 +360,23 @@ impl Run {
         check_requests(&requests)?;
         let n = requests.len();
         let job = Refreshing { curated: curated.clone(), requests, root: root.to_path_buf(), now: now.to_string(), today };
-        Ok(Run { plan: None, refresh: Some(Box::new(job)), answered: None, next: 0, outside: None, batches: vec![Vec::new(); n], failed: None })
+        Ok(Run { plan: None, refresh: Some(Box::new(job)), answered: None, next: 0, outside: None, batches: vec![Vec::new(); n], failed: None, sample: None })
+    }
+
+    /// One data program's first `limit` rows, as the wizard previews them: no query, no policy. A row past the limit is
+    /// refused, so the program stops; [`Run::sampled`] then answers what it had handed back.
+    pub fn sample(request: SourceRequest, limit: usize) -> Result<Run, Refused> {
+        check_requests(std::slice::from_ref(&request))?;
+        let sample = Some(Box::new(Sample { request, limit }));
+        Ok(Run { plan: None, refresh: None, answered: None, next: 0, outside: None, batches: vec![Vec::new()], failed: None, sample })
+    }
+
+    /// The rows of a [`Run::sample`], and whether the program had more; or why one of its rows was refused.
+    pub fn sampled(&self) -> Result<(&Rows, bool), String> {
+        match &self.failed {
+            Some(e) if e != SAMPLE_FULL => Err(e.clone()),
+            full => Ok((&self.batches[0], full.is_some())),
+        }
     }
 
     /// Lets this run's connectors ask their services through `outside` (spec 118 T22). The Backend gives it to its own
@@ -363,10 +391,11 @@ impl Run {
 
     /// The data programs this run asks, in order.
     fn requests(&self) -> &[SourceRequest] {
-        match (&self.plan, &self.refresh) {
-            (Some(p), _) => &p.requests,
-            (None, Some(r)) => &r.requests,
-            (None, None) => &[],
+        match (&self.plan, &self.refresh, &self.sample) {
+            (Some(p), _, _) => &p.requests,
+            (None, Some(r), _) => &r.requests,
+            (None, None, Some(s)) => std::slice::from_ref(&s.request),
+            (None, None, None) => &[],
         }
     }
 
@@ -393,11 +422,24 @@ impl Run {
         let Some(batch) = handle.checked_sub(1).and_then(|i| self.batches.get_mut(i)) else {
             return Err(format!("{handle} is not a batch of this call; use the handle INSIGHT-NEXT-REQUEST gave."));
         };
+        let values: Vec<Option<String>> = row.trim_end_matches(' ').split(SEPARATOR).map(decode_value).collect();
+        let asked = match (&self.plan, &self.refresh, &self.sample) {
+            (Some(p), _, _) => p.requests.get(handle - 1),
+            (None, Some(r), _) => r.requests.get(handle - 1),
+            (None, None, s) => s.as_ref().map(|s| &s.request),
+        };
+        // A hand-written program's row may leave a value out: a wrong answer in the next column, so it is refused.
+        if let Some(r) = asked.filter(|r| r.fields.len().max(1) != values.len()) {
+            return Err(format!("DS-{} handed back a row of {} values for the {} fields it was asked for.", r.source, values.len(), r.fields.len()));
+        }
+        if self.sample.as_ref().is_some_and(|s| batch.len() >= s.limit) {
+            return Err(SAMPLE_FULL.into());
+        }
         if batch.len() >= MAX_BATCH_ROWS {
             let source = self.requests()[handle - 1].source.as_str();
             return Err(format!("DS-{source} handed back more than {MAX_BATCH_ROWS} rows. Filter the query so it reads fewer."));
         }
-        batch.push(row.trim_end_matches(' ').split(SEPARATOR).map(decode_value).collect());
+        batch.push(values);
         Ok(())
     }
 

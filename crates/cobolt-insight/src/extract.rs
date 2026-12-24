@@ -82,6 +82,7 @@ pub fn data_source(c: &Curated) -> DataSource {
         delimiter: None,
         header: Some(true),
         lang: None,
+        program: None,
         cache_seconds: None,
         table: c.table.clone(),
     }

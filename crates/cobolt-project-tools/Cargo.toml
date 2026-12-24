@@ -38,6 +38,8 @@ cobolt-wasm-abi = { path = "../cobolt-wasm-abi" }
 # A package for another system: Prove runs the payload of that system's Backend on this machine's runner (spec 115 R6).
 cobolt-program-package = { path = "../cobolt-program-package" }
 cobolt-ast        = { path = "../cobolt-ast" }
+# A data program's records, as the columns of a data source (spec 117 M9).
+cobolt-wire       = { path = "../cobolt-wire" }
 # For `builtins::BUILTINS` only — the kb_lookup tool's built-in entries.
 cobolt-runtime  = { path = "../cobolt-runtime" }
 # kb_search reads the System KB store through its shared reader (spec 084 T5).

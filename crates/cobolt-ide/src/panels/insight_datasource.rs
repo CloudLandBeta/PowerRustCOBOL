@@ -8,7 +8,7 @@
 //! category opens.
 //!
 //! It asks what a data tool asks (operator, 2026-12-13: "get inspired by Amazon QuickSight"): a source on the
-//! left (one of the project's SQL Connections, `.cidx` files or CSV files), then the source's tables, ticked. The
+//! left (one of the project's SQL Connections, `.cidx` files, CSV files or the Backend's data programs), then the source's tables, ticked. The
 //! highlighted table shows its columns, with the type and key the source declares, and its first rows. **Add**
 //! makes one data source of each ticked table, with every column, its declared types and keys, and a free name:
 //! nothing more is asked. *Edit fields…* still lets a developer rename, type, key, hide or leave out a column
@@ -74,6 +74,9 @@ pub struct DataSourceWizard {
     pub connections: Vec<String>,
     pub cidx_files: Vec<String>,
     pub csv_files: Vec<String>,
+    /// The Backend's data programs (M9), and what kept one from being read.
+    pub programs: Vec<String>,
+    pub unread: Vec<String>,
     pub place: Option<Place>,
     pub find_place: String,
     pub tables: Vec<TableRow>,
@@ -100,6 +103,7 @@ impl DataSourceWizard {
     /// data sources.
     pub fn new(root: ProjectRoot, connections: Vec<String>, credentials: Credentials, existing: Vec<DataSource>) -> Self {
         let (cidx_files, csv_files) = src::local_files(root.dir());
+        let (programs, unread) = src::program_names(root.dir());
         DataSourceWizard {
             root,
             credentials,
@@ -107,6 +111,8 @@ impl DataSourceWizard {
             connections,
             cidx_files,
             csv_files,
+            programs,
+            unread,
             place: None,
             find_place: String::new(),
             tables: Vec::new(),
@@ -166,7 +172,7 @@ impl DataSourceWizard {
         self.existing.iter().find(|ds| place.read_by(ds, table)).map(|ds| ds.name.clone())
     }
 
-    /// Choose where the tables come from. A SQL connection's tables are read; a file is its one table,
+    /// Choose where the tables come from. A SQL connection's tables, or a program's records, are read; a file is its one table,
     /// highlighted, and ticked unless a source reads it already.
     pub fn choose(&mut self, place: Place) {
         self.tables.clear();
@@ -182,6 +188,10 @@ impl DataSourceWizard {
             Place::Sql(connection) => {
                 let (root, env) = (self.root.clone(), self.env());
                 self.run(move || Job::Tables(src::sql_target(&root, &connection, &env).and_then(|t| src::sql_tables(&t))));
+            }
+            Place::Program(_) => {
+                let (root, env) = (self.root.clone(), self.env());
+                self.run(move || Job::Tables(place.tables(&root, &env)));
             }
             Place::Indexed(ref file) | Place::Csv(ref file) => {
                 let read_by = self.read_by(&place, file);
@@ -232,11 +242,13 @@ impl DataSourceWizard {
         match job {
             Job::Tables(Ok(tables)) => {
                 let place = self.place.clone();
+                // A program's one record is ticked, as a file is.
+                let only = tables.len() == 1 && matches!(place, Some(Place::Program(_)));
                 self.tables = tables
                     .into_iter()
                     .map(|name| {
                         let read_by = place.as_ref().and_then(|p| self.read_by(p, &name));
-                        TableRow { name, ticked: false, read_by }
+                        TableRow { name, ticked: only && read_by.is_none(), read_by }
                     })
                     .collect();
                 // The first table no source reads yet is shown, as a data tool shows one.
@@ -334,10 +346,11 @@ impl DataSourceWizard {
             let find = self.find_place.trim().to_lowercase();
             let mut chosen = None;
             egui::ScrollArea::vertical().id_salt("dsw_sources_list").auto_shrink([false, false]).show(ui, |ui| {
-                let groups: [(&str, &str, Vec<Place>, &str); 3] = [
+                let groups: [(&str, &str, Vec<Place>, &str); 4] = [
                     ("🗄", ide("SQL Connections"), self.connections.iter().cloned().map(Place::Sql).collect(), tr.dsw_no_connections),
                     ("🗂", ide("Indexed files"), self.cidx_files.iter().cloned().map(Place::Indexed).collect(), tr.dsw_no_cidx),
                     ("📄", ide("CSV files"), self.csv_files.iter().cloned().map(Place::Csv).collect(), tr.dsw_no_csv),
+                    ("⚙", ide("COBOL programs"), self.programs.iter().cloned().map(Place::Program).collect(), tr.dsw_no_program),
                 ];
                 for (i, (icon, title, places, none)) in groups.into_iter().enumerate() {
                     ui.add_space(4.0);
@@ -359,6 +372,9 @@ impl DataSourceWizard {
                         asked = WizardRequest::NewConnection;
                     }
                 }
+                for e in &self.unread {
+                    ui.label(egui::RichText::new(e.as_str()).small().color(warn));
+                }
             });
             if let Some(place) = chosen {
                 self.choose(place);
@@ -368,7 +384,7 @@ impl DataSourceWizard {
         egui::CentralPanel::default().frame(egui::Frame::NONE.inner_margin(egui::Margin { left: 10, ..Default::default() })).show(ui, |ui| {
             let Some(place) = self.place.clone() else {
                 ui.add_space(24.0);
-                ui.label(egui::RichText::new(ide("Choose a source on the left: one of the project's SQL Connections, indexed files or CSV files.")).color(dim));
+                ui.label(egui::RichText::new(ide("Choose a source on the left: one of the project's SQL Connections, indexed files, CSV files or data programs.")).color(dim));
                 if let Some(e) = &self.error {
                     ui.label(egui::RichText::new(e.as_str()).color(warn));
                 }
@@ -379,7 +395,7 @@ impl DataSourceWizard {
             egui::Panel::top(ui.id().with("dsw_tables")).resizable(false).exact_size(list_h).show_separator_line(true).frame(egui::Frame::NONE).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new(idef("Tables in {}", &[&place.name()])).strong());
-                    if matches!(place, Place::Sql(_)) {
+                    if !place.is_file() {
                         ui.add(egui::TextEdit::singleline(&mut self.find_table).hint_text(ide("Search")).desired_width(180.0));
                         let find = self.find_table.trim().to_lowercase();
                         if btn(ui, !self.tables.is_empty(), ide("Select all")).clicked() {
@@ -449,7 +465,7 @@ impl DataSourceWizard {
                     }
                 });
                 if self.editing {
-                    let hint = src::source_name(&table);
+                    let hint = src::source_name(place.hint(&table));
                     let logical = self.logical.entry(table.clone()).or_insert_with(|| src::logical_name(&hint.to_ascii_lowercase(), ""));
                     ui.horizontal(|ui| {
                         ui.label(tr.dsw_logical);
@@ -712,6 +728,36 @@ mod tests {
         }
         assert!(w.ticked().is_empty());
         assert_eq!(w.tables[1].read_by.as_deref(), Some("ORDERS"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 117 M9: a data program of the Backend is a source on the left, and its records are its tables; one that does not
+    /// parse says why.
+    #[test]
+    fn a_data_program_is_a_source_and_its_records_are_its_tables() {
+        let (dir, w) = project("programs");
+        assert!(w.programs.is_empty() && w.unread.is_empty());
+        let guide = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/developers-guide-en.md")).unwrap();
+        let from = &guide[guide.find("**A COBOL program as a data source.**").unwrap()..];
+        let program = from.split("```cobol\n").nth(1).unwrap().split("```").next().unwrap();
+        std::fs::write(dir.join("backend/src/receivables.cbl"), program).unwrap();
+        std::fs::write(dir.join("backend/src/broken.cbl"), program.replace("PROGRAM-ID. RECEIVABLES.", "PROGRAM-ID. OTHER.")).unwrap();
+        std::fs::write(dir.join("data/invoices.txt"), "ACME      000012550 000\n").unwrap();
+        let mut w = DataSourceWizard::new(ProjectRoot::open(&dir).unwrap(), vec!["LEDGER".into()], Credentials::new(), existing(&dir));
+        assert_eq!(w.programs, ["RECEIVABLES"]);
+        assert!(w.unread[0].contains("broken.cbl"), "{:?}", w.unread);
+        assert_eq!(click(&mut w, "RECEIVABLES"), WizardRequest::None);
+        wait(&mut w);
+        assert_eq!(w.tables.iter().map(|r| (r.name.as_str(), r.ticked)).collect::<Vec<_>>(), [("INVOICE-LINE", false), ("RECEIVABLE", false)]);
+        wait(&mut w);
+        w.highlight("RECEIVABLE".into());
+        wait(&mut w);
+        assert_eq!(w.detail.as_ref().unwrap().preview.rows, [["ACME", "Not due", "125.50"]], "{:?}", w.error);
+        w.tables[1].ticked = true;
+        assert_eq!(click(&mut w, "Add 1 table"), WizardRequest::None);
+        wait(&mut w);
+        let WizardRequest::Add(sources) = draw(&mut w) else { panic!("{:?} {:?}", w.problems, w.error) };
+        assert_eq!((sources[0].name.as_str(), sources[0].program.as_deref(), sources[0].table.from.as_deref()), ("RECEIVABLES", Some("RECEIVABLES"), Some("RECEIVABLE")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

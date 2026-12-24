@@ -356,6 +356,7 @@ pub fn project_files(project: &ProjectInsights) -> Result<Vec<(String, String)>,
         let program = match ds.kind {
             SourceKind::Sql => sql_data_program(&ds),
             SourceKind::Csv => csv_data_program(&ds),
+            SourceKind::Program => program_data_program(&ds),
             SourceKind::Indexed => {
                 let cidx = ds.cidx.as_deref().ok_or_else(|| format!("{rel}: an indexed data source names its .cidx"))?;
                 let def = cobolt_indexed::load_indexed(project.project_dir.join(cidx)).map_err(|e| format!("{rel}: its .cidx {cidx} cannot be read: {e}"))?;
@@ -381,10 +382,14 @@ pub fn project_files(project: &ProjectInsights) -> Result<Vec<(String, String)>,
 }
 
 /// Bring `backend/generated/insights/` in line with `project` (T19): written whole while the project has insights,
-/// removed once it has none (`None`). Only that folder is touched, and a file in it without the generated mark is
+/// removed once it has none (`None`), but for the data contract's two copybooks while a program of the developer's
+/// copies them (`contract`): a data program is written before the insight that reads it (M9). Only that folder is touched, and a file in it without the generated mark is
 /// never overwritten or removed ([`crate::generated_dir::sync`]). Answers the files written or removed.
-pub fn sync(backend_dir: &std::path::Path, project: Option<&ProjectInsights>) -> Result<Vec<std::path::PathBuf>, String> {
-    let wanted = project.map(project_files).transpose()?;
+pub fn sync(backend_dir: &std::path::Path, project: Option<&ProjectInsights>, contract: bool) -> Result<Vec<std::path::PathBuf>, String> {
+    let wanted = match project {
+        Some(p) => Some(project_files(p)?),
+        None => contract.then(|| vec![("INSIGHT-REQUEST.cpy".to_string(), request_copybook()), ("INSIGHT-RESULT.cpy".to_string(), result_copybook())]),
+    };
     crate::generated_dir::sync(&backend_dir.join(crate::remote_controls::GENERATED_DIR).join(INSIGHTS_DIR), wanted.as_deref())
 }
 
@@ -1175,6 +1180,128 @@ pub fn indexed_data_program(ds: &cobolt_insight::model::DataSource, cidx: &cobol
         send_row = send_row_paragraph(name),
         failed = literal(&format!("The data source {name} could not be read (file status ")),
     ))
+}
+
+/// `ds-<name>.cbl` for a COBOL program data source (spec 117 §6.2, §7.2, M9): it calls the Backend program the source
+/// names with the data contract, `USING INSIGHT-REQUEST INSIGHT-RESULT`.
+///
+/// - **Fields.** The program sees its own names, not the queries': every logical field of the request, a filter's too, is
+///   replaced by the column's `from`, a field of the record the source was made from (unset: the column's name
+///   upper-cased, `_` as `-`). Renaming a field in the IDE therefore never touches the program. A field the source does
+///   not have answers 90 before the program runs.
+/// - **Defaults.** `IS-STATUS` starts as `00` and `IS-PUSHED-DOWN` as `N`, so a program sets them only to say otherwise.
+///   The runner applies every filter again, whatever the program answers.
+/// - **Failures.** A program the Backend does not have answers 90 naming it, not a stopped call.
+///
+/// Refused: a source of another kind, a program name that is not one, and a column whose field is not a COBOL word of at
+/// most 30 characters.
+pub fn program_data_program(ds: &cobolt_insight::model::DataSource) -> Result<String, String> {
+    use cobolt_insight::model::{is_program_name, SourceKind};
+    if ds.kind != SourceKind::Program {
+        return Err(format!("the data source {} is not a COBOL program source", ds.name));
+    }
+    if !source_name_ok(&ds.name) {
+        return Err(format!("“{}” is not a data source's name: use 2 to 29 capital letters, digits or hyphens, a letter first and not a hyphen last", ds.name));
+    }
+    let name = ds.name.as_str();
+    let program = ds.program.as_deref().unwrap_or_default().to_ascii_uppercase();
+    if !is_program_name(&program) {
+        return Err(format!("the data source {name} reads the program “{program}”, which is not a program's name"));
+    }
+    let mut columns = String::new();
+    for c in &ds.table.columns {
+        let field = program_field(c);
+        if field.is_empty() || field.len() > 30 || !field.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+            return Err(format!("the column {} of the data source {name} reads “{field}”, which is not a COBOL field's name of at most 30 characters", c.name));
+        }
+        columns.push_str(&format!("               WHEN {}\n                   MOVE {} TO WS-COLUMN\n", literal(&c.name), literal(&field)));
+    }
+    Ok(format!(
+        r#"{banner}      *> DS-{name}: the data program of the data source {name}, whose rows the Backend program {program} hands over
+      *> (spec 117 §7.2). It gives the request's fields the names {program} knows them by.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. DS-{name}.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 WS-NAME PIC X(30).
+       01 WS-COLUMN PIC X(30).
+       01 WS-F PIC 9(3).
+       LINKAGE SECTION.
+{request}{result}
+       PROCEDURE DIVISION USING INSIGHT-REQUEST INSIGHT-RESULT.
+       MAIN-PARA.
+           MOVE "00" TO IS-STATUS
+           MOVE SPACES TO IS-MESSAGE
+           MOVE "N" TO IS-PUSHED-DOWN
+           PERFORM VARYING WS-F FROM 1 BY 1 UNTIL WS-F > IR-FIELD-COUNT OR IS-STATUS NOT = "00"
+               MOVE IR-FIELD (WS-F) TO WS-NAME
+               PERFORM FIND-COLUMN
+               MOVE WS-COLUMN TO IR-FIELD (WS-F)
+           END-PERFORM
+           PERFORM VARYING WS-F FROM 1 BY 1 UNTIL WS-F > IR-FILTER-COUNT OR IS-STATUS NOT = "00"
+               MOVE IR-F-FIELD (WS-F) TO WS-NAME
+               PERFORM FIND-COLUMN
+               MOVE WS-COLUMN TO IR-F-FIELD (WS-F)
+           END-PERFORM
+           IF IS-STATUS = "00"
+               CALL {called} USING INSIGHT-REQUEST INSIGHT-RESULT
+                   ON EXCEPTION
+                       MOVE "90" TO IS-STATUS
+                       MOVE {no_program} TO IS-MESSAGE
+               END-CALL
+           END-IF
+           GOBACK.
+       FIND-COLUMN.
+           MOVE SPACES TO WS-COLUMN
+           EVALUATE WS-NAME
+{columns}               WHEN OTHER
+                   MOVE "90" TO IS-STATUS
+                   MOVE SPACES TO IS-MESSAGE
+                   STRING {no_column} DELIMITED BY SIZE
+                       FUNCTION TRIM (WS-NAME) DELIMITED BY SIZE
+                       "." DELIMITED BY SIZE
+                       INTO IS-MESSAGE
+                   END-STRING
+           END-EVALUATE.
+"#,
+        banner = banner(),
+        request = group("INSIGHT-REQUEST", REQUEST),
+        result = group("INSIGHT-RESULT", RESULT),
+        called = literal(&program),
+        no_program = literal(&format!("The Backend has no program for the data source {name}; put it in backend/src and build again.")),
+        no_column = literal(&format!("The data source {name} has no field ")),
+    ))
+}
+
+/// The COBOL field a program source's column reads.
+fn program_field(c: &cobolt_insight::model::Column) -> String {
+    c.from.clone().unwrap_or_else(|| c.name.replace('_', "-")).to_ascii_uppercase()
+}
+
+/// The PROGRAM-ID of [`sample_program`].
+pub const SAMPLE: &str = "INSIGHT-SAMPLE";
+
+/// The program that asks one data program for its first rows (`Run::sample`): what the IDE runs to preview a source as
+/// the Backend would read it. It is never written into a project.
+pub fn sample_program(source: &str) -> String {
+    format!(
+        r#"       IDENTIFICATION DIVISION.
+       PROGRAM-ID. {SAMPLE}.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+{request}{result}       01 WS-HANDLE PIC 9(9).
+       PROCEDURE DIVISION.
+       MAIN-PARA.
+           COBOL::"INSIGHT-NEXT-REQUEST" ( INSIGHT-REQUEST WS-HANDLE )
+           INITIALIZE INSIGHT-RESULT
+           MOVE WS-HANDLE TO IS-BATCH-HANDLE
+           CALL {called} USING INSIGHT-REQUEST INSIGHT-RESULT
+           GOBACK.
+"#,
+        request = group("INSIGHT-REQUEST", REQUEST),
+        result = group("INSIGHT-RESULT", RESULT),
+        called = literal(&data_program(source)),
+    )
 }
 
 /// The bytes of one CSV record as the file holds it (a line), and of a line once a quoted value's line breaks join its

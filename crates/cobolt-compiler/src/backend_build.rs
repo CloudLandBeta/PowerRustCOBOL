@@ -200,7 +200,8 @@ pub fn regenerate_identity(backend_dir: &Path) -> Result<(), CompilerError> {
 }
 
 /// Bring `backend/generated/insights/` in line with the project in `project_dir` (spec 117 T19): INSIGHT-SERVICE, the
-/// copybooks and a data program per data source while the manifest lists an insight, nothing once it lists none. Every
+/// copybooks and a data program per data source while the manifest lists an insight; once it lists none, the data
+/// contract's copybooks while a program of `backend/src` copies them, else nothing. Every
 /// path that runs or builds a Backend calls this with [`regenerate_identity`], and Regenerate does too, so the programs
 /// never lag behind the data sources. A folder with no manifest of its own is left as it is. Only that folder is written;
 /// answers the files written or removed.
@@ -214,8 +215,126 @@ pub fn regenerate_insights(project_dir: &Path) -> Result<Vec<std::path::PathBuf>
         datasources: view.datasources.clone(),
         max_rows: view.insights_settings.max_rows_per_query,
     });
-    cobolt_codegen::insights::sync(&project_dir.join("backend"), project.as_ref())
-        .map_err(|message| CompilerError::Semantic { file: manifest.display().to_string(), message })
+    let written = cobolt_codegen::insights::sync(&project_dir.join("backend"), project.as_ref(), uses_contract(project_dir))
+        .map_err(|message| CompilerError::Semantic { file: manifest.display().to_string(), message })?;
+    if let Some(p) = &project {
+        source_programs_exist(p).map_err(|message| CompilerError::Semantic { file: manifest.display().to_string(), message })?;
+    }
+    Ok(written)
+}
+
+/// Each COBOL program data source names a program of `backend/src` that takes the data contract (spec 117 M9). Asked after
+/// the contract's copybooks are written, which such a program copies. A program that does not parse is the Check's to
+/// report, so nothing is said here while one does not.
+fn source_programs_exist(project: &cobolt_codegen::insights::ProjectInsights) -> Result<(), String> {
+    use cobolt_insight::model::DataSource;
+    let named: Vec<(String, String)> = project
+        .datasources
+        .iter()
+        .filter_map(|rel| DataSource::from_toml(&std::fs::read_to_string(project.project_dir.join(rel)).ok()?).ok())
+        .filter_map(|ds| Some((ds.name, ds.program?)))
+        .collect();
+    if named.is_empty() {
+        return Ok(());
+    }
+    let (programs, errs) = data_programs(&project.project_dir);
+    if !errs.is_empty() {
+        return Ok(());
+    }
+    match named.iter().find(|(_, p)| !programs.iter().any(|d| d.name.eq_ignore_ascii_case(p))) {
+        None => Ok(()),
+        Some((ds, p)) => Err(format!("the data source {ds} reads the program {p}, and backend/src has no program {p} with PROCEDURE DIVISION USING INSIGHT-REQUEST INSIGHT-RESULT")),
+    }
+}
+
+/// A program of `backend/src` that can be a data source: it takes the data contract (spec 117 §7.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DataProgram {
+    /// Its PROGRAM-ID.
+    pub name: String,
+    /// The records of its files and its WORKING-STORAGE, each of which may describe a row.
+    pub records: Vec<cobolt_wire::layout::Item>,
+}
+
+/// The sources of `backend/src` that may hold a data program: those that say INSIGHT, as one must to hand back a row.
+/// The others are never parsed for it.
+fn contract_sources(project_dir: &Path) -> Vec<(std::path::PathBuf, String)> {
+    let mut out: Vec<(std::path::PathBuf, String)> = std::fs::read_dir(project_dir.join("backend").join("src"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().and_then(|x| x.to_str()).is_some_and(|x| x.eq_ignore_ascii_case("cbl") || x.eq_ignore_ascii_case("cob")))
+        .filter_map(|p| std::fs::read_to_string(&p).ok().map(|t| (p, t)))
+        .filter(|(_, t)| t.to_ascii_uppercase().contains("INSIGHT"))
+        .collect();
+    out.sort();
+    out
+}
+
+/// Whether a program of `backend/src` copies the data contract's copybooks.
+fn uses_contract(project_dir: &Path) -> bool {
+    contract_sources(project_dir).iter().any(|(_, t)| {
+        let t = t.to_ascii_uppercase();
+        t.contains("INSIGHT-REQUEST.CPY") || t.contains("INSIGHT-RESULT.CPY")
+    })
+}
+
+/// The data programs of the project in `project_dir`, by name, and what kept a program of `backend/src` from being read.
+/// A program is one when its two parameters are the contract's groups, known by their fields and not by their names.
+/// Its records are those of its FILE SECTION and its WORKING-STORAGE.
+pub fn data_programs(project_dir: &Path) -> (Vec<DataProgram>, Vec<String>) {
+    use cobolt_ast::program::DataSection;
+    let mut errs = Vec::new();
+    let has = |d: &cobolt_ast::data::DataDecl, field: &str| d.children.iter().any(|c| c.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(field)));
+    let mut out: Vec<DataProgram> = contract_sources(project_dir)
+        .into_iter()
+        .filter_map(|(path, text)| cobolt_server::backend::parse_program(&text, &path).map_err(|e| errs.extend(e)).ok())
+        .filter_map(|p| {
+            let [request, result] = p.procedure.using.as_slice() else { return None };
+            let sections = &p.data.as_ref()?.sections;
+            let linkage = |name: &str| {
+                sections.iter().filter_map(|s| if let DataSection::Linkage(i) = s { Some(i) } else { None }).flatten().find(|d| d.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(name)))
+            };
+            if !has(linkage(request)?, "IR-FIELD") || !has(linkage(result)?, "IS-BATCH-HANDLE") {
+                return None;
+            }
+            let records = sections
+                .iter()
+                .flat_map(|s| match s {
+                    DataSection::FileSection(files) => files.iter().flat_map(|f| f.records.iter()).collect::<Vec<_>>(),
+                    DataSection::WorkingStorage(items) => items.iter().collect(),
+                    _ => Vec::new(),
+                })
+                .filter(|d| d.level == 1 && !d.children.is_empty())
+                // `EXEC SQL INCLUDE`'s own areas describe no row.
+                .filter(|d| !d.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case("SQLCA") || n.eq_ignore_ascii_case("SQLDA")))
+                .filter_map(|d| cobolt_wire::layout::from_decl(d).ok())
+                .filter(|i| i.is_member() && i.occurs.is_none())
+                .collect();
+            Some(DataProgram { name: p.identification.program_id.to_ascii_uppercase(), records })
+        })
+        .collect();
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    // Named as the project names its files.
+    let root = format!("{}{}", project_dir.display(), std::path::MAIN_SEPARATOR);
+    (out, errs.into_iter().map(|e| e.replace(&root, "")).collect())
+}
+
+/// The run unit that previews a data source: [`cobolt_codegen::insights::sample_program`] with `data_program` (the source's
+/// `DS-<NAME>`, as the Build would write it) and every program of `backend/src`, each a program it may call.
+pub fn sample_unit(project_dir: &Path, source: &str, data_program: &str) -> Result<cobolt_ast::program::Program, String> {
+    let dir = project_dir.join("backend");
+    let free = cobolt_lexer::SourceFormat::Free;
+    let parse = |text: &str, file: &str| cobolt_server::backend::parse_program_as(text, &dir.join("generated").join("insights").join(file), free).map_err(|e| e.join("\n"));
+    let mut top = parse(&cobolt_codegen::insights::sample_program(source), "insight-sample.cbl")?;
+    top.nested_programs.push(parse(data_program, &cobolt_codegen::insights::data_program_file(source))?);
+    let src = dir.join("src");
+    if src.is_dir() {
+        // One that does not parse is left out: it stops this only when it is the one called, which then says so.
+        top.nested_programs.extend(cobolt_server::backend::load_programs(&src, &mut Vec::new()));
+    }
+    Ok(top)
 }
 
 /// What the Web Build takes from `backend/backend.toml`'s `[identity]` (WASM-009 D9, D14): the

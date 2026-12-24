@@ -204,12 +204,14 @@ fn the_data_step_adds_a_data_source() {
     use cobolt_insight_studio::sources_stage;
     use cobolt_insight_studio::steps::{StepTexts, LANGS};
     let mut v: Value = serde_json::from_str(&request(vec![])).unwrap();
-    let places = json!({"connections": ["LEDGER"], "indexed": [], "csv": ["data/targets.csv"]});
+    let places = json!({"connections": ["LEDGER"], "indexed": [], "csv": ["data/targets.csv"], "programs": ["RECEIVABLES"], "unread": ["broken.cbl:3: a <b>"]});
     v["adding"] = json!({"places": places, "kind": "", "name": "", "tables": [], "ticked": []});
     for t in LANGS {
         v["lang"] = json!(t.code);
         let s = sources_stage(&v.to_string()).unwrap().replace("&#39;", "'");
         assert!(s.contains("data-place-kind=\"sql\" data-place=\"LEDGER\"") && s.contains("data-place=\"data/targets.csv\""), "{}: {s}", t.code);
+        assert!(s.contains("data-place-kind=\"program\" data-place=\"RECEIVABLES\"") && s.contains(t.programs), "{}: {s}", t.code);
+        assert!(s.contains("broken.cbl:3: a &lt;b&gt;"), "a program that does not parse says why: {s}");
         assert!(s.contains(t.choose_place) && s.contains(t.no_indexed) && s.contains(&format!("+ {}", t.add_source)), "{}", t.code);
         assert!(s.contains("data-sourceact=\"add\" disabled"), "nothing ticked, nothing to add");
         for (name, text) in [("tables_in", t.tables_in), ("read_by", t.read_by), ("add_many", t.add_many)] {

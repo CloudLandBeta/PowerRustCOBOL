@@ -481,7 +481,8 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
     if req.path == "/api/places" {
         let answer = with_root(shared, |_, root| {
             let (indexed, csv) = src::local_files(root.dir());
-            Ok(json!({"connections": connections(root)?, "indexed": indexed, "csv": csv}))
+            let (programs, unread) = src::program_names(root.dir());
+            Ok(json!({"connections": connections(root)?, "indexed": indexed, "csv": csv, "programs": programs, "unread": unread}))
         });
         return api(&mut stream, answer, head_only);
     }
@@ -691,7 +692,8 @@ fn source_route(shared: &Shared, path: &str, body: &[u8]) -> Result<Value, ApiEr
             "sql" => (src::Place::Sql(name.clone()), connections(root)?),
             "indexed" => (src::Place::Indexed(name.clone()), indexed),
             "csv" => (src::Place::Csv(name.clone()), csvs),
-            _ => return Err(ApiError::Bad("\"kind\": sql, indexed or csv".into())),
+            "program" => (src::Place::Program(name.clone()), src::program_names(root.dir()).0),
+            _ => return Err(ApiError::Bad("\"kind\": sql, indexed, csv or program".into())),
         };
         if !listed.contains(&name) {
             return Err(ApiError::Bad(format!("the project has no {name} to read tables from")));
@@ -731,7 +733,7 @@ fn source_route(shared: &Shared, path: &str, body: &[u8]) -> Result<Value, ApiEr
                     return Err(ApiError::Bad("\"tables\": the tables to add".into()));
                 }
                 // A file is its own one table.
-                if !matches!(place, src::Place::Sql(_)) && tables.iter().any(|t| t.table != name) {
+                if place.is_file() && tables.iter().any(|t| t.table != name) {
                     return Err(ApiError::Bad(format!("{name} is its own one table")));
                 }
                 let sources = {

@@ -45,6 +45,7 @@ use crate::value::{CobolNumeric, CobolValue};
 /// What the host of an exported program gives the interpreter (the backend does
 /// this per call): where progress and stream items go, the files the caller may
 /// reach, and the flag a cancel request sets (WASM-014).
+#[derive(Default)]
 pub struct BackendHooks {
     pub progress: Option<Box<dyn Fn(u8, &str) + Send>>,
     /// Send one stream item (the JSON of a group). `false` means nobody wants more.
@@ -349,6 +350,17 @@ impl Interpreter {
     /// this for each call).
     pub fn set_backend_hooks(&mut self, hooks: BackendHooks) {
         self.remote.hooks = Some(hooks);
+    }
+
+    /// Give this run a Visual Insights run already made: a developer's look at one data program
+    /// (`cobolt_insight::exec::Run::sample`), which no `INSIGHT-SQL-PARSE` begins.
+    pub fn set_insight_run(&mut self, run: cobolt_insight::exec::Run) {
+        self.remote.insight = Some(run);
+    }
+
+    /// The Visual Insights run this program drove, with the rows its data programs handed back.
+    pub fn take_insight_run(&mut self) -> Option<cobolt_insight::exec::Run> {
+        self.remote.insight.take()
     }
 
     /// The failure the program reported with `WS-FAIL`, if it did.

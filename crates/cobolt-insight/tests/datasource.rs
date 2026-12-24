@@ -140,9 +140,18 @@ fn datasource_a_definition_that_does_not_fit_its_kind_is_refused() {
     let e = ds_err(&LEDGER.replacen("connection = \"LEDGER-PG\"\n", "", 1));
     assert_eq!((e.path.as_str(), e.message.as_str()), ("connection", "a SQL source needs the name of one of the project's SQL Connections"));
     let e = ds_err(&CUSTMAST.replacen("name = \"customers\"\n", "name = \"customers\"\nfrom = \"custmast\"\n", 1));
-    assert_eq!((e.path.as_str(), e.message.as_str()), ("table.from", "is for SQL sources only, and this one is indexed"));
+    assert_eq!((e.path.as_str(), e.message.as_str()), ("table.from", "is for SQL and COBOL program sources only, and this one is indexed"));
     let e = ds_err(&TICKETS.replacen("path          = \"tickets-2026.csv\"\n", "", 1));
     assert_eq!(e.path, "path");
+    // A COBOL program (M9): it names one, never a generated one, and no other kind does.
+    let program = LEDGER.replacen("kind       = \"sql\"", "kind       = \"program\"", 1).replacen("connection = \"LEDGER-PG\"\n", "program = \"BALANCES\"\n", 1);
+    let ds = DataSource::from_toml(&program).unwrap();
+    assert!(ds.physical_names().contains(&"BALANCES".to_string()), "a page never shows it");
+    assert_eq!(DataSource::from_toml(&ds.to_toml()).unwrap(), ds);
+    let e = ds_err(&program.replacen("program = \"BALANCES\"\n", "", 1));
+    assert_eq!((e.path.as_str(), e.message.as_str()), ("program", "a COBOL program source needs the PROGRAM-ID of a program of the Backend"));
+    assert_eq!(ds_err(&program.replacen("BALANCES", "DS-LEDGER", 1)).path, "program");
+    assert_eq!(ds_err(&TICKETS.replacen("path          =", "program = \"BALANCES\"\npath          =", 1)).path, "program");
     let e = ds_err(&LEDGER.replacen("keys = [\"cust_id\", \"month\"]", "keys = [\"cust_id\", \"period\"]", 1));
     assert_eq!((e.path.as_str(), e.message.as_str()), ("table.keys[1]", "`period` is not a column of the table"));
     let e = ds_err(&LEDGER.replacen("name   = \"quarter\"", "name   = \"month\"", 1));

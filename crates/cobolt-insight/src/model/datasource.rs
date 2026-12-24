@@ -64,6 +64,10 @@ pub struct DataSource {
     /// `csv`: whether the first line names the columns; true when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub header: Option<bool>,
+    /// `program`: the PROGRAM-ID of the Backend program that hands over the rows. `table.from` is the record of its
+    /// WORKING-STORAGE the columns come from, and a column's `from` is a field of that record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<String>,
     /// The language its queries are written in; unset is the kind's own ([`SourceKind::lang`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lang: Option<super::Lang>,
@@ -73,8 +77,7 @@ pub struct DataSource {
     pub table: LogicalTable,
 }
 
-/// The kinds Phase 1 reads (§6.2). REST, Parquet, JSON and Excel files, S3 and COBOL programs
-/// come in Phase 2 (M9).
+/// The kinds a data source may be (§6.2). REST, Parquet, JSON and Excel files and S3 come with the rest of M9.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SourceKind {
@@ -84,13 +87,15 @@ pub enum SourceKind {
     Indexed,
     /// A CSV file the backend reads, queried in PartiQL.
     Csv,
+    /// A hand-written Backend program that implements the data contract (§7.2).
+    Program,
 }
 
 impl SourceKind {
     /// The language a query on this kind is written in by default (§7.4).
     pub fn lang(self) -> super::Lang {
         match self {
-            SourceKind::Sql | SourceKind::Indexed => super::Lang::Sql,
+            SourceKind::Sql | SourceKind::Indexed | SourceKind::Program => super::Lang::Sql,
             SourceKind::Csv => super::Lang::Partiql,
         }
     }
@@ -102,8 +107,8 @@ impl SourceKind {
 pub struct LogicalTable {
     /// The name queries use, lower case: `ledger`, `customers`.
     pub name: String,
-    /// `sql`: the physical table or view (`public.ledger`). Not used by the other kinds, whose
-    /// file is the table.
+    /// `sql`: the physical table or view (`public.ledger`). `program`: the record that describes a row. Not used by
+    /// the other kinds, whose file is the table.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
     /// The columns other tables join on (§7.4), each one of [`LogicalTable::columns`].
@@ -185,7 +190,7 @@ pub enum IndexKey {
 }
 
 impl DataSource {
-    /// What a page must never show (A9): the connection's name, the `.cidx` and CSV paths, and every
+    /// What a page must never show (A9): the connection's name, the `.cidx` and CSV paths, the program, and every
     /// physical table and column name that differs from its logical one. A name equal to its logical
     /// name is the logical name, which pages use.
     pub fn physical_names(&self) -> Vec<String> {
@@ -196,7 +201,7 @@ impl DataSource {
                 out.push(s.to_string());
             }
         };
-        for s in [&self.connection, &self.cidx, &self.path].into_iter().flatten() {
+        for s in [&self.connection, &self.cidx, &self.path, &self.program].into_iter().flatten() {
             add(s);
         }
         if let Some(from) = self.table.from.as_deref().filter(|f| *f != self.table.name) {
@@ -250,13 +255,21 @@ impl DataSource {
             }
             SourceKind::Indexed => need("cidx", &self.cidx, "its .cidx file")?,
             SourceKind::Csv => need("path", &self.path, "the path of its file")?,
+            SourceKind::Program => {
+                need("program", &self.program, "the PROGRAM-ID of a program of the Backend")?;
+                let p = self.program.as_deref().unwrap_or_default();
+                if !is_program_name(p) {
+                    return Err(ModelError::at("program", format!("`{p}`: use a program's name of up to 30 letters, digits or hyphens; a generated program (INSIGHT-SERVICE, DS-…) is not one")));
+                }
+            }
         }
         only("connection", self.connection.is_some() && self.kind != SourceKind::Sql, "SQL")?;
         only("cidx", self.cidx.is_some() && self.kind != SourceKind::Indexed, "indexed")?;
         only("path", self.path.is_some() && self.kind != SourceKind::Csv, "CSV")?;
         only("delimiter", self.delimiter.is_some() && self.kind != SourceKind::Csv, "CSV")?;
         only("header", self.header.is_some() && self.kind != SourceKind::Csv, "CSV")?;
-        only("table.from", self.table.from.is_some() && self.kind != SourceKind::Sql, "SQL")?;
+        only("program", self.program.is_some() && self.kind != SourceKind::Program, "COBOL program")?;
+        only("table.from", self.table.from.is_some() && !matches!(self.kind, SourceKind::Sql | SourceKind::Program), "SQL and COBOL program")?;
         if let Some(d) = &self.delimiter {
             if d.chars().count() != 1 {
                 return Err(ModelError::at("delimiter", "is one character"));
@@ -299,6 +312,7 @@ fn kind_word(k: SourceKind) -> &'static str {
         SourceKind::Sql => "SQL",
         SourceKind::Indexed => "indexed",
         SourceKind::Csv => "CSV",
+        SourceKind::Program => "COBOL program",
     }
 }
 
@@ -312,9 +326,32 @@ pub fn is_source_name(s: &str) -> bool {
         && b.iter().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == b'-')
 }
 
+/// A Backend program a source may name: a COBOL word of up to 30 characters that is not one the Build generates for
+/// Visual Insights, which would call itself.
+pub fn is_program_name(s: &str) -> bool {
+    let b = s.as_bytes();
+    let generated = s.eq_ignore_ascii_case("INSIGHT-SERVICE") || s.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("DS-"));
+    (1..=30).contains(&b.len())
+        && b.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'-' || *c == b'_')
+        && b.iter().any(u8::is_ascii_alphabetic)
+        && b[0] != b'-'
+        && b[b.len() - 1] != b'-'
+        && !generated
+}
+
 #[cfg(test)]
 mod name_tests {
-    use super::is_source_name;
+    use super::{is_program_name, is_source_name};
+
+    #[test]
+    fn a_program_source_never_names_a_generated_program() {
+        for ok in ["BALANCES", "customer-balances", "B2"] {
+            assert!(is_program_name(ok), "{ok}");
+        }
+        for bad in ["", "INSIGHT-SERVICE", "ds-ledger", "-X", "X-", "A\"B", "12", "A234567890123456789012345678901"] {
+            assert!(!is_program_name(bad), "{bad}");
+        }
+    }
 
     #[test]
     fn a_source_name_makes_a_data_program_name() {

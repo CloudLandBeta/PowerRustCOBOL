@@ -2197,6 +2197,7 @@ dependencies = [
  "cobolt-codegen",
  "cobolt-forms",
  "cobolt-graphics",
+ "cobolt-insight",
  "cobolt-lexer",
  "cobolt-parser",
  "cobolt-program-package",

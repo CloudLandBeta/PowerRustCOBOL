@@ -40,9 +40,30 @@ pub fn set_base(dir: impl Into<PathBuf>) {
     }
 }
 
-/// The anchor, when one has been set.
+thread_local! {
+    static THREAD_BASE: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Anchor this thread's paths at `dir` until the guard is dropped, whatever [`set_base`] says: a program run beside the
+/// application (a data source's preview) reads its own project's files and moves nobody else's anchor.
+#[must_use = "the anchor lasts as long as the guard"]
+pub fn thread_base(dir: impl Into<PathBuf>) -> ThreadBase {
+    ThreadBase(THREAD_BASE.with(|b| b.replace(Some(dir.into()))))
+}
+
+/// See [`thread_base`].
+pub struct ThreadBase(Option<PathBuf>);
+
+impl Drop for ThreadBase {
+    fn drop(&mut self) {
+        let before = self.0.take();
+        THREAD_BASE.with(|b| *b.borrow_mut() = before);
+    }
+}
+
+/// The anchor, when one has been set: this thread's own, else the process's.
 pub fn current_base() -> Option<PathBuf> {
-    base().read().ok().and_then(|b| b.clone())
+    THREAD_BASE.with(|b| b.borrow().clone()).or_else(|| base().read().ok().and_then(|b| b.clone()))
 }
 
 /// Where `stored` actually is.
