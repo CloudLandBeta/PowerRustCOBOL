@@ -9179,7 +9179,8 @@ so undo is the way to take it back. The Forms tree marks the main form
 with a **crown**. If a project is ever opened, run or built with zero or
 several forms marked (a `.cfrm` edited by hand, say), the first form in the
 project list wins and the status line says so; re-check **Main form** on the
-form you meant if that is not the one.
+form you meant if that is not the one. `rcrun` does not correct the files: it
+refuses to build a project with several forms marked, and names them.
 
 #### Only the main form starts an application
 

@@ -1,6 +1,10 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.255 — 2026-12-24
+
+**Fix: a Web or Mobile application starts at its main form (BUG-012).** The Build took the first form of the project's list, whatever form was marked **Main form**. An application whose sign-in form was listed first opened on it, and stayed there after the user signed in. The Build now reads the mark as a Desktop build and `rcrun` do. A project where no form is marked still starts at the first one, and one where two are marked is refused, with both named.
+
 ## 2.1.254 — 2026-12-23
 
 **A JSON file or an Excel workbook can be a data source of Visual Insights (spec 117 M9).** The JSON files of the project's `data` folder (`.json`, `.jsonl`, `.ndjson`) and its `.xlsx`, `.xlsm`, `.xlsb`, `.xls` and `.ods` workbooks are listed under *JSON and Excel files* in **Add Data Source…**, in the Studio's *Data* step and for the agents' `datasource_add`. A workbook's sheets are its tables, and so is each list of records in a JSON file; the columns and the first rows are shown before it is added. The Backend reads the file at each request, so a changed file shows at once, on the interpreter and in the compiled Backend. The Developer's Guide, chapter 27, describes both.

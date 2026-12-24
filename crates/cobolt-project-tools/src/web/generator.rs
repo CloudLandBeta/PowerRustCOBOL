@@ -307,6 +307,7 @@ impl GeneratorBackend {
                 "the project has no form to build".into(),
             ));
         }
+        main_form_first(req, &mut forms)?;
         Ok(forms)
     }
 
@@ -492,8 +493,29 @@ pub fn write_backend_programs(
 }
 
 /// The form specs the generator takes, made by the builder the Desktop Build uses too
-/// (`cobolt_compiler::form_spec`, DESKTOP-WASM-001 T28). The first form of the manifest is the
-/// main form.
+/// (`cobolt_compiler::form_spec`, DESKTOP-WASM-001 T28). The first is the main form
+/// ([`main_form_first`]).
+fn form_specs(forms: &[LoadedForm]) -> Vec<FormSpec<'_>> {
+    forms
+        .iter()
+        .enumerate()
+        .map(|(i, f)| cobolt_compiler::form_spec(&f.form, &f.program, i == 0, f.lines.clone()))
+        .collect()
+}
+
+/// The form marked as the main form goes first, because the application starts at the first. The mark is read as the
+/// Desktop Build and `rcrun` read it (`main_form_guard`), so a project where two forms carry it is refused, and one
+/// where none does starts at the first form of its list.
+fn main_form_first(req: &WebBuildRequest, forms: &mut [LoadedForm]) -> Result<(), WebBuildError> {
+    let designation = cobolt_compiler::main_form_guard::read_designation(&req.project_dir, &req.forms).map_err(WebBuildError::Failed)?;
+    let Some(main) = designation.map(|d| d.main_form_id) else { return Ok(()) };
+    let at = forms.iter().position(|f| req.forms.contains(&f.rel) && cobolt_compiler::main_form_guard::form_id(Path::new(&f.rel)) == main);
+    if let Some(at) = at {
+        forms[..=at].rotate_right(1);
+    }
+    Ok(())
+}
+
 /// One insight's standalone page (spec 117 T62; plan §10 C2): `/insights/<id>/`, started on the form `form` the Build
 /// makes for it, titled `title`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -543,14 +565,6 @@ pub fn standalone_pages(req: &WebBuildRequest) -> Vec<StandalonePage> {
             let title = published_title(&req.project_dir, &id, rel);
             StandalonePage { form: cobolt_forms::viewer_insight::standalone_form_name(i + 1), id, title }
         })
-        .collect()
-}
-
-fn form_specs(forms: &[LoadedForm]) -> Vec<FormSpec<'_>> {
-    forms
-        .iter()
-        .enumerate()
-        .map(|(i, f)| cobolt_compiler::form_spec(&f.form, &f.program, i == 0, f.lines.clone()))
         .collect()
 }
 
@@ -1677,6 +1691,37 @@ mod tests {
         // Not a WebSocket address: passed on whole, and the bundle refuses it by name.
         assert_eq!(backend_origin("https://api.example.com"), Some("https://api.example.com".into()));
         assert_eq!(connect_src("default-src 'none'; connect-src 'self' wss://a.b; object-src 'none'"), "connect-src 'self' wss://a.b");
+    }
+
+    /// The application starts at the form marked as the main form, wherever the project lists it (BUG-012).
+    #[test]
+    fn the_marked_form_is_the_one_the_application_starts_at() {
+        let started_at = |tag: &str, marked: &[&str]| {
+            let dir = std::env::temp_dir().join(format!("prc-main-form-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(dir.join("webforms")).unwrap();
+            for name in ["sign-in", "orders", "home"] {
+                let mut form = cobolt_forms::Form::new(name.to_uppercase(), name, 800, 600);
+                form.main_form = marked.contains(&name);
+                cobolt_forms::save_form(&form, &dir.join(format!("webforms/{name}.wcfrm"))).unwrap();
+            }
+            std::fs::write(
+                dir.join("W.project.toml"),
+                "[project]\nname = \"W.project\"\nversion = \"1.0.0\"\nmain = \"\"\nkind = \"web\"\n\n[files]\nforms = [\"webforms/sign-in.wcfrm\", \"webforms/orders.wcfrm\", \"webforms/home.wcfrm\"]\n",
+            )
+            .unwrap();
+            let req = WebBuildRequest::from_manifest(&dir.join("W.project.toml")).unwrap();
+            let forms = GeneratorBackend.load_forms(&req, &mut Vec::new());
+            let r = forms.map(|forms| form_specs(&forms).iter().map(|s| (s.name.clone(), s.main)).collect::<Vec<_>>()).map_err(|e| e.to_string());
+            let _ = std::fs::remove_dir_all(&dir);
+            r
+        };
+        let list = |names: [&str; 3]| Ok(names.iter().enumerate().map(|(i, n)| (n.to_string(), i == 0)).collect::<Vec<_>>());
+        assert_eq!(started_at("third", &["home"]), list(["HOME", "SIGN-IN", "ORDERS"]));
+        assert_eq!(started_at("first", &["sign-in"]), list(["SIGN-IN", "ORDERS", "HOME"]));
+        assert_eq!(started_at("none", &[]), list(["SIGN-IN", "ORDERS", "HOME"]));
+        let two = started_at("two", &["orders", "home"]).unwrap_err();
+        assert!(two.contains("ORDERS, HOME") && two.contains("exactly one may be"), "{two}");
     }
 
     /// The date `days` after today, `YYYY-MM-DD` (UTC).
