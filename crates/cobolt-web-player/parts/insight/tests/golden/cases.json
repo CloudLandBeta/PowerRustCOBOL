@@ -315,6 +315,316 @@
    "t": 1.0
   },
   {
+   "file": "treemap.svg",
+   "page": "regions",
+   "visual": "v-tree",
+   "answer": {
+    "status": "00",
+    "truncated": false,
+    "message": "",
+    "columns": [
+     "channel",
+     "revenue"
+    ],
+    "rows": [
+     [
+      "Web",
+      24223
+     ],
+     [
+      "Retail",
+      24023
+     ],
+     [
+      "Partner",
+      23979
+     ]
+    ]
+   },
+   "width": 480.0,
+   "height": 300.0,
+   "t": 1.0
+  },
+  {
+   "file": "scatter.svg",
+   "page": "regions",
+   "visual": "v-scatter",
+   "answer": {
+    "status": "00",
+    "truncated": false,
+    "message": "",
+    "columns": [
+     "channel",
+     "revenue",
+     "margin",
+     "orders"
+    ],
+    "rows": [
+     [
+      "Web",
+      24223,
+      9484.23,
+      111
+     ],
+     [
+      "Retail",
+      24023,
+      9696.03,
+      122
+     ],
+     [
+      "Partner",
+      23979,
+      10185.03,
+      122
+     ]
+    ]
+   },
+   "width": 480.0,
+   "height": 300.0,
+   "t": 1.0
+  },
+  {
+   "file": "heatmap.svg",
+   "page": "overview",
+   "visual": "v-heat",
+   "answer": {
+    "status": "00",
+    "truncated": false,
+    "message": "",
+    "columns": [
+     "month",
+     "region",
+     "csat"
+    ],
+    "rows": [
+     [
+      "Jan",
+      "East",
+      3.6
+     ],
+     [
+      "Jan",
+      "North",
+      4.4
+     ],
+     [
+      "Jan",
+      "West",
+      4.1
+     ],
+     [
+      "Feb",
+      "East",
+      3.9
+     ],
+     [
+      "Feb",
+      "South",
+      3.6
+     ],
+     [
+      "Feb",
+      "West",
+      4.4
+     ],
+     [
+      "Mar",
+      "East",
+      4.2
+     ],
+     [
+      "Mar",
+      "North",
+      3.4
+     ],
+     [
+      "Mar",
+      "South",
+      3.9
+     ],
+     [
+      "Mar",
+      "West",
+      4.9
+     ],
+     [
+      "Apr",
+      "East",
+      4.7
+     ],
+     [
+      "Apr",
+      "North",
+      3.7
+     ],
+     [
+      "Apr",
+      "South",
+      4.2
+     ],
+     [
+      "Apr",
+      "West",
+      4.2
+     ],
+     [
+      "May",
+      "East",
+      4.0
+     ],
+     [
+      "May",
+      "North",
+      4.0
+     ],
+     [
+      "May",
+      "South",
+      4.5
+     ],
+     [
+      "May",
+      "West",
+      3.7
+     ],
+     [
+      "Jun",
+      "East",
+      4.3
+     ],
+     [
+      "Jun",
+      "North",
+      4.3
+     ],
+     [
+      "Jun",
+      "South",
+      4.8
+     ],
+     [
+      "Jun",
+      "West",
+      3.8
+     ]
+    ]
+   },
+   "width": 560.0,
+   "height": 300.0,
+   "t": 1.0
+  },
+  {
+   "file": "bar3d.svg",
+   "page": "overview",
+   "visual": "v-3d",
+   "answer": {
+    "status": "00",
+    "truncated": false,
+    "message": "",
+    "columns": [
+     "channel",
+     "month",
+     "revenue"
+    ],
+    "rows": [
+     [
+      "Partner",
+      "Jan",
+      3750
+     ],
+     [
+      "Partner",
+      "Feb",
+      3675
+     ],
+     [
+      "Partner",
+      "Mar",
+      3252
+     ],
+     [
+      "Partner",
+      "Apr",
+      4647
+     ],
+     [
+      "Partner",
+      "May",
+      4550
+     ],
+     [
+      "Partner",
+      "Jun",
+      4105
+     ],
+     [
+      "Retail",
+      "Jan",
+      3250
+     ],
+     [
+      "Retail",
+      "Feb",
+      3101
+     ],
+     [
+      "Retail",
+      "Mar",
+      4548
+     ],
+     [
+      "Retail",
+      "Apr",
+      4125
+     ],
+     [
+      "Retail",
+      "May",
+      3754
+     ],
+     [
+      "Retail",
+      "Jun",
+      5245
+     ],
+     [
+      "Web",
+      "Jan",
+      2750
+     ],
+     [
+      "Web",
+      "Feb",
+      4249
+     ],
+     [
+      "Web",
+      "Mar",
+      3900
+     ],
+     [
+      "Web",
+      "Apr",
+      3603
+     ],
+     [
+      "Web",
+      "May",
+      4946
+     ],
+     [
+      "Web",
+      "Jun",
+      4775
+     ]
+    ]
+   },
+   "width": 560.0,
+   "height": 320.0,
+   "t": 1.0
+  },
+  {
    "file": "column-tween.svg",
    "page": "regions",
    "visual": "v-col",

@@ -32,20 +32,29 @@ use crate::texts::Texts;
 use crate::visuals::{auto_title, kind_label};
 
 /// The slots a visual of `kind` draws (§15's roles: Axis `dim`, Stack by `dim2`, Value `measure`, Reference `measure2`,
-/// Size `measure3`), as Phase 1's player reads them: a KPI or gauge its value against a reference, a chart its axis,
-/// series, value and reference rule, a donut its slices and values, a table every slot as a column.
+/// Size `measure3`), as the player reads them: a KPI or gauge its value against a reference, a chart its axis, series,
+/// value and reference rule, a donut its slices and a treemap its tiles with their values, a heatmap and 3D columns
+/// their axis, rows and value, a scatter its dots with their colors, their two values and their size, a table every
+/// slot as a column.
 pub fn slots_of(kind: VisualKind) -> &'static [Slot] {
     match kind {
         VisualKind::Kpi | VisualKind::Gauge => &[Slot::Measure, Slot::Measure2],
         VisualKind::Column | VisualKind::Bar | VisualKind::Line | VisualKind::Area => &[Slot::Dim, Slot::Dim2, Slot::Measure, Slot::Measure2],
-        VisualKind::Donut => &[Slot::Dim, Slot::Measure],
-        VisualKind::Table => &Slot::ALL,
-        // The kinds a later phase draws: what they cannot be drawn without.
-        other => Slot::required(other),
+        VisualKind::Donut | VisualKind::Treemap => &[Slot::Dim, Slot::Measure],
+        VisualKind::Heatmap | VisualKind::Bar3d => &[Slot::Dim, Slot::Dim2, Slot::Measure],
+        VisualKind::Table | VisualKind::Scatter => &Slot::ALL,
     }
 }
 
-pub fn slot_label(slot: Slot, t: &Texts) -> &'static str {
+/// What people see for `slot` of a visual of `kind`: its role, said as what it does there.
+pub fn slot_label(kind: VisualKind, slot: Slot, t: &Texts) -> &'static str {
+    match (kind, slot) {
+        (VisualKind::Heatmap | VisualKind::Bar3d, Slot::Dim2) => return t.slot_rows,
+        (VisualKind::Scatter, Slot::Dim2) => return t.slot_color,
+        (VisualKind::Scatter, Slot::Measure) => return t.slot_across,
+        (VisualKind::Scatter, Slot::Measure2) => return t.slot_up,
+        _ => {}
+    }
     match slot {
         Slot::Dim => t.slot_axis,
         Slot::Dim2 => t.slot_stack,
@@ -257,7 +266,7 @@ fn wells(out: &mut String, v: &Visual, fields: &[QueryField], t: &Texts, off: &s
     for &slot in slots_of(v.kind) {
         let required = Slot::required(v.kind).contains(&slot);
         let held = slot.get(v);
-        let label = slot_label(slot, t);
+        let label = slot_label(v.kind, slot, t);
         out.push_str(&format!(
             "<div class=\"well{}\" data-well=\"{}\"><span class=\"well-label\">{}{}</span>",
             if required && held.is_none() { " needs" } else { "" },
@@ -375,10 +384,10 @@ pub fn change(doc: &Doc, visual: Option<&str>, what: &str, value: &str, slot: Op
         let label = |name: &str| fields.iter().find(|f| f.name == name).map_or(name.to_string(), |f| f.label.clone());
         let rb = rebind(v, &qid, &fields);
         for (s, _, now) in &rb.filled {
-            notes.push(t.rb_filled.replace("{slot}", slot_label(*s, t)).replace("{field}", &label(now)));
+            notes.push(t.rb_filled.replace("{slot}", slot_label(v.kind, *s, t)).replace("{field}", &label(now)));
         }
         for (s, gone) in &rb.cleared {
-            notes.push(t.rb_cleared.replace("{slot}", slot_label(*s, t)).replace("{field}", gone));
+            notes.push(t.rb_cleared.replace("{slot}", slot_label(v.kind, *s, t)).replace("{field}", gone));
         }
         Ok(fields)
     };
@@ -405,7 +414,7 @@ pub fn change(doc: &Doc, visual: Option<&str>, what: &str, value: &str, slot: Op
                     _ => None,
                 };
                 place(&mut v, slot, f, carried);
-                notes.push(t.rb_filled.replace("{slot}", slot_label(slot, t)).replace("{field}", &f.label));
+                notes.push(t.rb_filled.replace("{slot}", slot_label(v.kind, slot, t)).replace("{field}", &f.label));
             }
             fields
         }
@@ -420,21 +429,21 @@ pub fn change(doc: &Doc, visual: Option<&str>, what: &str, value: &str, slot: Op
                 return Err(format!("{} draws no field", kind_label(v.kind, t)));
             };
             place(&mut v, slot, f, None);
-            notes.push(t.rb_filled.replace("{slot}", slot_label(slot, t)).replace("{field}", &f.label));
+            notes.push(t.rb_filled.replace("{slot}", slot_label(v.kind, slot, t)).replace("{field}", &f.label));
             fields
         }
         "agg" => {
             let slot = slot.and_then(slot_named).filter(|s| s.wants_measure()).ok_or("\"slot\": one of measure, measure2, measure3")?;
             let agg = agg_named(value).ok_or_else(|| format!("{value} is not an aggregation (sum, avg, min, max, count)"))?;
             let fields = fields_of(doc, &v.query)?;
-            let name = slot.get(&v).ok_or_else(|| t.rb_needs.replace("{slot}", slot_label(slot, t)))?.to_string();
+            let name = slot.get(&v).ok_or_else(|| t.rb_needs.replace("{slot}", slot_label(v.kind, slot, t)))?.to_string();
             let held = field_named(&fields, &name)?;
             let label = held.label.clone();
             if added_up(held.kind, Some(agg)) != Some(agg) {
                 return Err(t.only_count.replace("{field}", &label));
             }
             set_aggregation(&mut v, slot, agg, &fields);
-            notes.push(t.agg_changed.replace("{slot}", slot_label(slot, t)).replace("{agg}", agg_label(agg, t)).replace("{field}", &label));
+            notes.push(t.agg_changed.replace("{slot}", slot_label(v.kind, slot, t)).replace("{agg}", agg_label(agg, t)).replace("{field}", &label));
             fields
         }
         "title" => {
@@ -469,7 +478,7 @@ pub fn change(doc: &Doc, visual: Option<&str>, what: &str, value: &str, slot: Op
     }
     for &s in Slot::required(v.kind) {
         if s.get(&v).is_none() {
-            notes.push(t.rb_needs.replace("{slot}", slot_label(s, t)));
+            notes.push(t.rb_needs.replace("{slot}", slot_label(v.kind, s, t)));
         }
     }
 

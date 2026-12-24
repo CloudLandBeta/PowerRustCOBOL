@@ -4,8 +4,8 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! The eight Phase 1 visuals (spec 117 T22, plan D8): KPI card, gauge, column, bar, line, area, donut
-//! and table.
+//! The visuals: the eight of Phase 1 (spec 117 T22, plan D8), KPI card, gauge, column, bar, line, area, donut and
+//! table, and the four of M15, treemap, scatter, heatmap and 3D columns.
 //!
 //! A visual is drawn from its answer's rows, for the size its card has, as SVG (the table as an HTML
 //! table: its text stays text, for selection and screen readers). The slots name the answer's columns
@@ -26,13 +26,17 @@
 //! Every mark carries `data-key` (its category) for the cross-filter (T24) and a `<title>` for its tip.
 
 mod axes;
+mod bar3d;
 mod bars;
 mod donut;
 mod fx;
 mod gauge;
+mod heatmap;
 mod kpi;
 mod lines;
+mod scatter;
 mod table;
+mod treemap;
 
 use std::fmt::Write as _;
 
@@ -195,8 +199,21 @@ impl Paint {
     }
 }
 
-/// The kinds Phase 1 draws (plan D8).
-pub const DRAWN: [VisualKind; 8] = [VisualKind::Kpi, VisualKind::Gauge, VisualKind::Column, VisualKind::Bar, VisualKind::Line, VisualKind::Area, VisualKind::Donut, VisualKind::Table];
+/// The kinds the player draws: every kind an insight can name.
+pub const DRAWN: [VisualKind; 12] = [
+    VisualKind::Kpi,
+    VisualKind::Gauge,
+    VisualKind::Column,
+    VisualKind::Bar,
+    VisualKind::Line,
+    VisualKind::Area,
+    VisualKind::Donut,
+    VisualKind::Table,
+    VisualKind::Treemap,
+    VisualKind::Scatter,
+    VisualKind::Heatmap,
+    VisualKind::Bar3d,
+];
 
 /// The height of the line of credits.
 const CREDIT: f64 = 14.0;
@@ -217,7 +234,10 @@ pub fn draw(visual: &Visual, fields: &[PageField], answer: &Answered, w: f64, h:
         VisualKind::Area => lines::draw(&cx, answer, true)?,
         VisualKind::Donut => donut::draw(&cx, answer)?,
         VisualKind::Table => table::draw(&cx, answer)?,
-        other => return Err(format!("{} visuals are drawn from a later phase (plan D8).", kind_name(other))),
+        VisualKind::Treemap => treemap::draw(&cx, answer)?,
+        VisualKind::Scatter => scatter::draw(&cx, answer)?,
+        VisualKind::Heatmap => heatmap::draw(&cx, answer)?,
+        VisualKind::Bar3d => bar3d::draw(&cx, answer)?,
     };
     if credit > 0.0 {
         let line = answer.credits.join(" · ");
@@ -356,9 +376,14 @@ impl Cx<'_> {
     /// The color and `class` of text about category `key` drawn on its mark of color `fill`: white or black,
     /// whichever reads on the mark as it shows (dimmed or not) over the card.
     pub fn text_on(&self, base: &str, key: &str, series: usize) -> (Rgba, String) {
+        self.text_over(base, key, &self.paint.marks.shown(series, self.paint.series(series)))
+    }
+
+    /// The same on a mark that shows `colors`, each with its opacity.
+    pub fn text_over(&self, base: &str, key: &str, colors: &[(Rgba, f64)]) -> (Rgba, String) {
         let dim = self.dimmed(key);
         let alpha = if dim { contrast::DIM_ALPHA } else { 1.0 };
-        let under = fx::over(&self.paint.marks.shown(series, self.paint.series(series)), self.paint.card, alpha);
+        let under = fx::over(colors, self.paint.card, alpha);
         let low = |ink: contrast::Rgb| under.iter().map(|u| contrast::ratio(ink, *u)).fold(f64::MAX, f64::min);
         let ink = rgba(if low(contrast::WHITE) >= low(contrast::BLACK) { contrast::WHITE } else { contrast::BLACK });
         (ink, if dim { format!(" class=\"{base} pr-iv-dim\"") } else { format!(" class=\"{base}\"") })
@@ -482,6 +507,37 @@ impl Grid {
         })
     }
 
+    /// The series in the order the rows give them within each category. The order they are first met in is another one
+    /// when the first category has not them all: *East, West* then *East, South, West* is *East, South, West*. Rows that
+    /// contradict each other keep the order they are met in.
+    pub fn in_order(mut self, cx: &Cx, a: &Answered) -> Result<Grid, String> {
+        let Some(name) = cx.visual.dim2.as_deref() else { return Ok(self) };
+        let (d, d2) = (column(a, cx.visual.dim.as_deref().ok_or("Choose the visual's Axis.")?)?, column(a, name)?);
+        let k = self.series.len();
+        let mut after = vec![vec![false; k]; k]; // [s][t]: t is met right after s in some category
+        let mut last: Option<(String, usize)> = None;
+        for row in &a.rows {
+            let (cat, s) = (text(&row[d]), text(&row[d2]));
+            let Some(si) = self.series.iter().position(|x| *x == s) else { continue };
+            if let Some((_, was)) = last.as_ref().filter(|(c, was)| *c == cat && *was != si) {
+                after[*was][si] = true;
+            }
+            last = Some((cat, si));
+        }
+        let mut order: Vec<usize> = Vec::with_capacity(k);
+        while order.len() < k {
+            let left = |s: &usize| !order.contains(s);
+            match (0..k).filter(left).find(|t| !(0..k).filter(left).any(|s| after[s][*t])) {
+                Some(next) => order.push(next),
+                None => return Ok(self),
+            }
+        }
+        self.series = order.iter().map(|i| self.series[*i].clone()).collect();
+        self.values = order.iter().map(|i| self.values[*i].clone()).collect();
+        self.said = order.iter().map(|i| self.said[*i].clone()).collect();
+        Ok(self)
+    }
+
     /// The value of series `s`, category `c`, if the grid has it.
     pub fn get(&self, s: &str, c: &str) -> Option<f64> {
         let si = self.series.iter().position(|x| x == s)?;
@@ -541,6 +597,29 @@ impl Scale {
         if (max - min).abs() < f64::EPSILON {
             max = min + 1.0;
         }
+        Scale::between(min, max, count)
+    }
+
+    /// The axis that holds the values with `pad` of their span free at each end, and zero only when it is among them:
+    /// for marks that are placed, not measured from a baseline.
+    pub fn around(values: impl IntoIterator<Item = f64>, pad: f64, count: usize) -> Scale {
+        let (mut min, mut max) = (f64::MAX, f64::MIN);
+        for v in values.into_iter().filter(|v| v.is_finite()) {
+            min = min.min(v);
+            max = max.max(v);
+        }
+        if min > max {
+            return Scale::of([], count);
+        }
+        let span = if max > min { max - min } else if max == 0.0 { 1.0 } else { max.abs() * 0.2 };
+        let room = span * pad.clamp(0.05, 0.4);
+        // Values that are never negative do not get an axis that is.
+        let lo = if min >= 0.0 { (min - room).max(0.0) } else { min - room };
+        let hi = if max <= 0.0 { (max + room).min(0.0) } else { max + room };
+        Scale::between(lo, if hi > lo { hi } else { lo + 1.0 }, count)
+    }
+
+    fn between(min: f64, max: f64, count: usize) -> Scale {
         let step = nice_step((max - min) / count.max(1) as f64);
         let lo = (min / step).floor() * step;
         let hi = (max / step).ceil() * step;
@@ -733,6 +812,19 @@ mod tests {
         assert_eq!([full(72225.0), full(4.25), full(-1234.5), full(0.0), full(1e6)], ["72,225", "4.25", "-1,234.5", "0", "1,000,000"]);
         assert_eq!([compact(950.0), compact(72225.0), compact(1_500_000.0), compact(2e9), compact(-12_000.0)], ["950", "72.2K", "1.5M", "2B", "-12K"]);
         assert_eq!([num(1.0), num(1.006), num(-0.001), num(12.5)], ["1", "1.01", "0", "12.5"]);
+    }
+
+    #[test]
+    fn a_scatter_axis_holds_the_values_and_not_zero() {
+        let s = Scale::around([24023.0, 25100.0], 0.1, 5);
+        assert!(s.lo >= 23000.0 && s.lo <= 24023.0 && s.hi >= 25100.0, "{} {}", s.lo, s.hi);
+        assert_eq!(Scale::around([1.0, 50.0], 0.3, 5).lo, 0.0, "values that are never negative");
+        assert!(Scale::around([-3.0, 5.0], 0.1, 5).lo < -3.0);
+        for alone in [0.0, 7.0, -7.0] {
+            let s = Scale::around([alone], 0.1, 4);
+            assert!(s.lo <= alone && s.hi >= alone && s.hi > s.lo && s.ticks.len() > 1, "{alone}: {} {}", s.lo, s.hi);
+        }
+        assert_eq!((Scale::around([], 0.1, 5).lo, Scale::around([], 0.1, 5).hi), (0.0, 1.0));
     }
 
     #[test]

@@ -254,7 +254,7 @@ pub fn visuals_pane(arg: &str) -> Result<String, String> {
 #[wasm_bindgen]
 pub fn drop_visual(arg: &str) -> Result<String, String> {
     let (v, t, d) = argument(arg)?;
-    let kind = text_at(&v, "kind").and_then(visuals::kind_named).ok_or("\"kind\": one of the eight visuals")?;
+    let kind = text_at(&v, "kind").and_then(visuals::kind_named).ok_or("\"kind\": one of the visuals of the Visuals pane")?;
     let dropped = visuals::drop(&d, text_at(&v, "page"), kind, text_at(&v, "query"), t)?;
     Ok(json!({
         "patch": dropped.patch,

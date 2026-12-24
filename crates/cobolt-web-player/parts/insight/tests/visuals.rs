@@ -4,7 +4,7 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! Spec 117 T22: each of the eight visuals, drawn from fixed rows (the example's own totals), is the
+//! Spec 117 T22 and M15: each of the twelve visuals, drawn from fixed rows (the example's own totals), is the
 //! stored golden file, byte for byte; so are a frame of an update tween and a highlighted line.
 //!
 //! ```text
@@ -45,7 +45,7 @@ fn answer(columns: &[&str], rows: Value) -> Answered {
 }
 
 /// The golden cases, shared with the browser host's test (`tests/golden/cases.json`): each a draw request and the
-/// golden file it must equal. The first eight are one of each kind Phase 1 draws; then a frame of the column chart's
+/// golden file it must equal. The first twelve are one of each kind the player draws; then a frame of the column chart's
 /// update tween and the line with March highlighted.
 fn golden_cases() -> Vec<Value> {
     let text = std::fs::read_to_string(golden_dir().join("cases.json")).expect("tests/golden/cases.json");
@@ -53,11 +53,11 @@ fn golden_cases() -> Vec<Value> {
     doc["cases"].as_array().expect("cases.json has cases").clone()
 }
 
-/// `(name, page, visual, answer, width, height)`: one of each kind Phase 1 draws, from the shared cases.
+/// `(name, page, visual, answer, width, height)`: one of each kind the player draws, from the shared cases.
 fn cases() -> Vec<(String, String, String, Answered, f64, f64)> {
     golden_cases()
         .iter()
-        .take(8)
+        .take(DRAWN.len())
         .map(|c| {
             let r = DrawRequest::from_json(c).unwrap_or_else(|e| panic!("{c}: {e}"));
             let name = c["file"].as_str().unwrap().split('.').next().unwrap().to_string();
@@ -126,7 +126,7 @@ fn every_visual_shows_the_credits_of_its_answer() {
 #[test]
 fn each_visual_is_its_golden_picture() {
     let p = player();
-    let mut block = vec!["T22: the eight visuals, drawn from fixed rows".to_string()];
+    let mut block = vec!["T22, M15: the twelve visuals, drawn from fixed rows".to_string()];
     let mut failures = Vec::new();
     let mut kinds = Vec::new();
     let mut index = String::from("<!doctype html><meta charset=\"utf-8\"><title>Spec 117 T22 golden visuals</title><body style=\"font-family:system-ui,sans-serif;background:#0a0f1d;color:#f6f8fa;margin:24px\">\n");
@@ -139,24 +139,24 @@ fn each_visual_is_its_golden_picture() {
         }
         kinds.push(name.clone());
         total_nodes += drawn.nodes;
-        block.push(format!("  {name:<7} {visual:<10} {w:>4}×{h:<4} {:>4} nodes", drawn.nodes));
+        block.push(format!("  {name:<8} {visual:<10} {w:>4}×{h:<4} {:>4} nodes", drawn.nodes));
         index.push_str(&format!("<section style=\"display:inline-block;vertical-align:top;margin:8px;padding:12px;background:#131b2e;border-radius:10px;width:{w}px\"><h3 style=\"margin:0 0 6px;font-size:13px\">{name}</h3>{}</section>\n", drawn.markup));
     }
     // A frame of the column chart's update, halfway from the previous answer (half of each value); the line with March
     // highlighted.
     let shared = golden_cases();
-    let (tween, highlight) = (DrawRequest::from_json(&shared[8]).unwrap(), DrawRequest::from_json(&shared[9]).unwrap());
+    let (tween, highlight) = (DrawRequest::from_json(&shared[12]).unwrap(), DrawRequest::from_json(&shared[13]).unwrap());
     let (_, _, _, col, _, _) = &cases()[2];
     let mut before = col.clone();
     for row in &mut before.rows {
         row[2] = json!(row[2].as_f64().unwrap() * 0.5);
     }
-    assert_eq!((shared[8]["file"].as_str(), tween.t, tween.previous.as_ref(), &tween.answer), (Some("column-tween.svg"), 0.5, Some(&before), col), "the tween case is half of each column");
+    assert_eq!((shared[12]["file"].as_str(), tween.t, tween.previous.as_ref(), &tween.answer), (Some("column-tween.svg"), 0.5, Some(&before), col), "the tween case is half of each column");
     let mid = p.draw(&tween).unwrap();
     if let Err(e) = golden("column-tween.svg", &mid.markup) {
         failures.push(e);
     }
-    assert_eq!((shared[9]["file"].as_str(), highlight.highlight.as_slice(), &highlight.answer), (Some("line-highlight.svg"), &["Mar".to_string()][..], &cases()[4].3), "the highlight case is the line with March");
+    assert_eq!((shared[13]["file"].as_str(), highlight.highlight.as_slice(), &highlight.answer), (Some("line-highlight.svg"), &["Mar".to_string()][..], &cases()[4].3), "the highlight case is the line with March");
     let lit = p.draw(&highlight).unwrap();
     if let Err(e) = well_formed("line-highlight.svg", &lit.markup).and_then(|_| golden("line-highlight.svg", &lit.markup)) {
         failures.push(e);
@@ -168,7 +168,7 @@ fn each_visual_is_its_golden_picture() {
         std::fs::write(golden_dir().join("index.html"), index).unwrap();
     }
 
-    assert_eq!(kinds.len(), DRAWN.len(), "one golden per kind Phase 1 draws: {}", DRAWN.iter().map(|k| kind_name(*k)).collect::<Vec<_>>().join(", "));
+    assert_eq!(kinds.len(), DRAWN.len(), "one golden per kind the player draws: {}", DRAWN.iter().map(|k| kind_name(*k)).collect::<Vec<_>>().join(", "));
     block.push(format!("  {} visuals, {total_nodes} nodes; the tween frame and the highlight also match", kinds.len()));
     println!("{}", block.join("\n"));
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
@@ -203,12 +203,17 @@ fn what_cannot_be_drawn_says_why() {
     let p = player();
     let a = answer(&["channel", "revenue"], json!([["Web", 1]]));
     let err = |visual: &str, page: &str, a: &Answered| p.draw(&request(page, visual, a, 300.0, 200.0)).unwrap_err();
-    assert_eq!(err("v-tree", "regions", &a), "treemap visuals are drawn from a later phase (plan D8).");
+    assert_eq!(err("v-scatter", "regions", &a), "The answer has no column margin (it has channel, revenue).");
+    // A file may leave out the second dimension the rows of these two come from.
+    let bare = player_with(|i| i.pages.iter_mut().flat_map(|p| p.visuals.iter_mut()).for_each(|v| v.dim2 = None));
+    for visual in ["v-heat", "v-3d"] {
+        assert_eq!(bare.draw(&request("overview", visual, &a, 300.0, 200.0)).unwrap_err(), "Choose the visual's Rows.");
+    }
     assert_eq!(err("v-line", "overview", &a), "The answer has no column month (it has channel, revenue).");
     assert_eq!(err("v-nope", "overview", &a), "Page overview has no visual v-nope.");
     // Text from the data is text: a category cannot become markup.
     let evil = answer(&["channel", "revenue"], json!([["<script>alert(1)</script>", 5], ["A&B \"q\"", 3]]));
-    for (visual, page) in [("v-bar", "overview"), ("v-donut", "overview"), ("v-table", "overview")] {
+    for (visual, page) in [("v-bar", "overview"), ("v-donut", "overview"), ("v-table", "overview"), ("v-tree", "regions")] {
         let m = p.draw(&request(page, visual, &evil, 400.0, 260.0)).map(|d| d.markup).unwrap_or_else(|e| e);
         assert!(!m.contains("<script"), "{visual}: {m}");
     }
@@ -228,23 +233,32 @@ fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
 }
 
 /// Every text color in `markup`, with what it is read against: `(color, background, text)`. SVG text and
-/// tspans by their `fill` (a label on a donut slice against the slice as drawn: its color at its opacity
-/// over the card).
+/// tspans by their `fill` (a label on a mark, a slice, a tile, a cell, a bubble or a box, against the mark as
+/// drawn: its color at its opacity over the card).
 fn text_colors(markup: &str, card: Rgb) -> Vec<(Rgb, Rgb, String)> {
     let mut out = Vec::new();
     let donut = markup.contains("pr-iv-donut");
     for (i, _) in markup.match_indices('<').filter(|(i, _)| markup[*i..].starts_with("<text ") || markup[*i..].starts_with("<tspan ")) {
         let tag = &markup[i..];
         let Some(fill) = attr(tag, "fill").filter(|f| f.starts_with('#')) else { continue };
-        let on_mark = donut && attr(tag, "class").is_some_and(|c| c.contains("pr-iv-label"));
+        let text = &tag[tag.find('>').unwrap() + 1..];
+        let class = attr(tag, "class").unwrap_or_default();
+        let on_mark = donut && class.contains("pr-iv-label") || class.contains("pr-iv-on");
         let under = if on_mark {
-            let poly = &markup[markup[..i].rfind("<polygon ").expect("a label on a slice follows it")..];
-            let alpha = attr(poly, "opacity").map_or(1.0, |o| o.parse().unwrap());
-            contrast::blend(hex(attr(poly, "fill").unwrap()), card, alpha)
+            // A bubble's name is drawn after all of them, so it is found by its key; the others' label follows its mark.
+            let at = if markup.contains("pr-iv-scatter") {
+                markup.find(&format!("<circle data-key=\"{}\"", &text[..text.find('<').unwrap()]))
+            } else {
+                markup[..i].rfind(" data-key=\"").and_then(|k| markup[..k].rfind('<'))
+            };
+            let mark = &markup[at.expect("a label on a mark has its mark")..];
+            let alpha = attr(mark, "opacity").map_or(1.0, |o| o.parse().unwrap());
+            // A 3D column's color is its outline's, inside the group that holds its opacity.
+            let filled = if mark.starts_with("<g ") { &mark[mark.find("<polygon ").unwrap()..] } else { mark };
+            contrast::blend(hex(attr(filled, "fill").unwrap()), card, alpha)
         } else {
             card
         };
-        let text = &tag[tag.find('>').unwrap() + 1..];
         out.push((hex(fill), under, text[..text.find('<').unwrap_or(0)].to_string()));
     }
     assert!(!markup.contains("style="), "no style attribute: the host's CSP is style-src 'self'");
@@ -301,6 +315,138 @@ fn every_drawn_text_keeps_4_5_to_1() {
     }
     println!("A18 in the part: {checked} drawn texts, all at least 4.5:1; the lowest is {:.2}:1 ({})", lowest.0, lowest.1);
     assert!(checked > 1000, "the walk found the texts ({checked})");
+}
+
+/// The boxes of the marks of `markup`: `(key, x0, y0, x1, y1)`, rects and circles.
+fn boxes(markup: &str) -> Vec<(String, [f64; 4])> {
+    let n = |t: &str, a: &str| attr(t, a).and_then(|v| v.parse::<f64>().ok());
+    markup
+        .match_indices(" data-key=\"")
+        .map(|(k, _)| &markup[markup[..k].rfind('<').unwrap()..])
+        .map(|t| {
+            let b = match (n(t, "cx"), n(t, "cy"), n(t, "r")) {
+                (Some(x), Some(y), Some(r)) => [x - r, y - r, x + r, y + r],
+                _ => [n(t, "x").unwrap(), n(t, "y").unwrap(), n(t, "x").unwrap() + n(t, "width").unwrap(), n(t, "y").unwrap() + n(t, "height").unwrap()],
+            };
+            (attr(t, "data-key").unwrap().to_string(), b)
+        })
+        .collect()
+}
+
+/// M15: a treemap's tiles have their values' areas, the largest first, and one that is not above zero has none; they
+/// move from their old places on an update.
+#[test]
+fn a_treemap_gives_each_category_its_share_of_the_area() {
+    let p = player();
+    let a = answer(&["channel", "revenue"], json!([["Small", 10], ["Big", 60], ["Mid", 30], ["None", 0], ["Minus", -5], ["Blank", null]]));
+    let drawn = |r: &DrawRequest| boxes(&p.draw(r).unwrap().markup);
+    let r = request("regions", "v-tree", &a, 508.0, 308.0);
+    let tiles = drawn(&r);
+    assert_eq!(tiles.iter().map(|t| t.0.as_str()).collect::<Vec<_>>(), ["Big", "Mid", "Small"]);
+    for ((name, b), share) in tiles.iter().zip([0.6, 0.3, 0.1]) {
+        // Each tile gives one pixel a side to the gap.
+        let area = (b[2] - b[0] + 2.0) * (b[3] - b[1] + 2.0);
+        assert!((area / (500.0 * 300.0) - share).abs() < 0.001, "{name}: {area}");
+    }
+    let before = answer(&["channel", "revenue"], json!([["Small", 60], ["Big", 10], ["Mid", 30]]));
+    let old = drawn(&DrawRequest { answer: before.clone(), ..request("regions", "v-tree", &a, 508.0, 308.0) });
+    let start = drawn(&DrawRequest { t: 0.0, previous: Some(before), ..request("regions", "v-tree", &a, 508.0, 308.0) });
+    let find = |l: &[(String, [f64; 4])], n: &str| l.iter().find(|t| t.0 == n).unwrap().1;
+    assert_eq!(find(&start, "Big"), find(&old, "Big"), "an update starts where the tile was");
+    assert!(drawn(&DrawRequest { t: 0.0, ..request("regions", "v-tree", &a, 508.0, 308.0) }).iter().all(|t| t.1[0] == t.1[2]), "a tile opens from nothing");
+}
+
+/// M15: a heatmap's colors go up with the values, one hue; on both sides of zero, two that meet at the card's color.
+/// A place with no value has no cell.
+#[test]
+fn a_heatmap_says_the_value_by_the_strength_of_one_hue() {
+    let p = player();
+    let card = hex(&p.draw(&request("overview", "v-heat", &answer(&["month", "region", "csat"], json!([])), 560.0, 300.0)).unwrap().colors.card);
+    let fills = |a: &Answered| -> Vec<Rgb> {
+        let m = p.draw(&request("overview", "v-heat", a, 560.0, 300.0)).unwrap().markup;
+        m.match_indices("<rect data-key=").map(|(i, _)| hex(attr(&m[i..], "fill").unwrap())).collect()
+    };
+    let up = fills(&answer(&["month", "region", "csat"], json!([["Jan", "East", 1], ["Jan", "West", 2], ["Feb", "East", 3], ["Feb", "West", null], ["Mar", "East", 4], ["Mar", "West", 5]])));
+    assert_eq!(up.len(), 5, "the blank has no cell");
+    let strength: Vec<f64> = up.iter().map(|c| contrast::ratio(*c, card)).collect();
+    assert!(strength.windows(2).all(|w| w[0] < w[1]) && strength[0] > 1.05, "stronger with the value, and the lowest still seen: {strength:?}");
+    let both = fills(&answer(&["month", "region", "csat"], json!([["Jan", "East", -10], ["Jan", "West", -1], ["Feb", "East", 1], ["Feb", "West", 10]])));
+    let hue = |c: Rgb| (c[0] as i32 - c[2] as i32).signum();
+    assert_eq!(both.iter().map(|c| hue(*c)).collect::<Vec<_>>(), [1, 1, -1, -1], "warm below zero, blue above: {both:?}");
+    // Rows the first month has not are where the other months put them; months that disagree keep the order met.
+    let rows = |a: &Answered| -> Vec<String> {
+        let m = p.draw(&request("overview", "v-heat", a, 560.0, 300.0)).unwrap().markup;
+        m.match_indices("text-anchor=\"end\"").map(|(i, _)| m[i..].split('>').nth(1).unwrap().split('<').next().unwrap().to_string()).collect()
+    };
+    let gaps = json!([["Jan", "East", 1], ["Jan", "West", 2], ["Feb", "East", 3], ["Feb", "South", 1], ["Feb", "West", 1]]);
+    assert_eq!(rows(&answer(&["month", "region", "csat"], gaps)), ["East", "South", "West"]);
+    let odd = json!([["Jan", "West", 1], ["Jan", "East", 2], ["Feb", "East", 3], ["Feb", "West", 1]]);
+    assert_eq!(rows(&answer(&["month", "region", "csat"], odd)), ["West", "East"]);
+    // One value alone, and none at all, still draw.
+    assert_eq!(fills(&answer(&["month", "region", "csat"], json!([["Jan", "East", 4]]))).len(), 1);
+    assert!(fills(&answer(&["month", "region", "csat"], json!([]))).is_empty());
+}
+
+/// M15: a scatter's dot is where its two measures put it, its area its Size, and no name is written over a dot or
+/// another name, however close the dots are.
+#[test]
+fn a_scatter_places_its_dots_and_its_names_never_cover_anything() {
+    let p = player();
+    let cols = ["channel", "revenue", "margin", "orders"];
+    let a = answer(&cols, json!([["A", 10, 100, 100], ["B", 20, 50, 25], ["C", 30, null, 5], ["D", 30, 200, 1]]));
+    let dots = boxes(&p.draw(&request("regions", "v-scatter", &a, 500.0, 400.0)).unwrap().markup);
+    let at = |n: &str| dots.iter().find(|d| d.0 == n).map(|d| ((d.1[0] + d.1[2]) / 2.0, (d.1[1] + d.1[3]) / 2.0, (d.1[2] - d.1[0]) / 2.0));
+    let (a1, b1, d1) = (at("A").unwrap(), at("B").unwrap(), at("D").unwrap());
+    assert!(at("C").is_none(), "a row without its Reference has no place");
+    assert!(((b1.0 - a1.0) - (d1.0 - b1.0)).abs() < 0.05 && a1.0 < b1.0, "across by revenue");
+    assert!(d1.1 < a1.1 && a1.1 < b1.1, "up by margin");
+    assert!((a1.2 / b1.2 - 2.0).abs() < 0.01, "four times the orders, twice the radius: {} {}", a1.2, b1.2);
+    let crowd: Vec<Value> = (0..36).map(|i| json!([format!("Channel {i}"), 1000 + (i * 37) % 90, 500 + (i * 53) % 70, 1 + (i * 7) % 40])).collect();
+    let m = p.draw(&request("regions", "v-scatter", &answer(&cols, json!(crowd)), 640.0, 420.0)).unwrap().markup;
+    let dots = boxes(&m);
+    let names: Vec<[f64; 4]> = m
+        .match_indices("<text ")
+        .map(|(i, _)| &m[i..])
+        .filter(|t| attr(t, "class").is_some_and(|c| c == "pr-iv-label"))
+        .map(|t| {
+            let (x, y) = (attr(t, "x").unwrap().parse::<f64>().unwrap(), attr(t, "y").unwrap().parse::<f64>().unwrap());
+            let w = 7.0 * 5.0;
+            let left = match attr(t, "text-anchor").unwrap() { "start" => x, "end" => x - w, _ => x - w / 2.0 };
+            [left, y - 7.0, left + w, y]
+        })
+        .collect();
+    let meet = |a: &[f64; 4], b: &[f64; 4]| a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+    assert!(names.len() > 5, "some have the room: {}", names.len());
+    for (i, n) in names.iter().enumerate() {
+        assert!(!names[i + 1..].iter().any(|o| meet(n, o)), "two names meet");
+        assert!(!dots.iter().any(|d| meet(n, &d.1)), "a name is on a dot");
+    }
+    // One dot, equal values and no rows still have axes.
+    for rows in [json!([["A", 5, 5, 1]]), json!([["A", 5, 5, 1], ["B", 5, 5, 0]]), json!([])] {
+        let m = p.draw(&request("regions", "v-scatter", &answer(&cols, rows), 300.0, 200.0)).unwrap().markup;
+        assert!(m.contains("pr-iv-axis") && !m.contains("NaN"));
+    }
+}
+
+/// M15: a 3D chart has a box for each value, the back row drawn first, standing on zero whichever side of it they are.
+#[test]
+fn the_3d_columns_stand_on_zero_and_the_back_row_is_drawn_first() {
+    let p = player();
+    let a = answer(&["channel", "month", "revenue"], json!([["Web", "Jan", 10], ["Web", "Feb", 20], ["Shop", "Jan", -10], ["Shop", "Feb", 5], ["Shop", "Mar", null]]));
+    let m = p.draw(&request("overview", "v-3d", &a, 560.0, 320.0)).unwrap().markup;
+    let tips: Vec<&str> = m.split("<g data-key=").skip(1).map(|g| g.split("<title>").nth(1).unwrap().split('<').next().unwrap()).collect();
+    assert_eq!(tips, ["Web · Feb: 20", "Shop · Feb: 5", "Web · Jan: 10", "Shop · Jan: -10"]);
+    // The first outline point is a box's foot on the front, the second its head.
+    let foot = |tip: &str| -> (f64, f64) {
+        let before = &m[..m.find(&format!("<title>{tip}<")).unwrap()];
+        let pts: Vec<f64> = attr(&before[before.rfind("<polygon ").unwrap()..], "points").unwrap().split([' ', ',']).map(|v| v.parse().unwrap()).collect();
+        (pts[1], pts[3])
+    };
+    let (web, shop) = (foot("Web · Jan: 10"), foot("Shop · Jan: -10"));
+    assert!((web.0 - shop.1).abs() < 0.02, "both meet the floor at zero: {web:?} {shop:?}");
+    assert!(((web.0 - web.1) - (shop.0 - shop.1)).abs() < 0.03, "as far from it on either side");
+    let start = p.draw(&DrawRequest { t: 0.0, ..request("overview", "v-3d", &a, 560.0, 320.0) }).unwrap().markup;
+    assert_eq!(start.matches("<g data-key=").count(), 4, "the boxes rise from the floor");
 }
 
 /// The skeleton paints the canvas and each card in the theme's colors.

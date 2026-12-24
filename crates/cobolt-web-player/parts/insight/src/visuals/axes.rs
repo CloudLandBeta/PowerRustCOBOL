@@ -22,7 +22,7 @@ pub(crate) struct Framed {
 }
 
 /// The legend entries of `g`: each series when there are several, and the Reference, dashed.
-fn entries(cx: &Cx, g: &Grid) -> Vec<(String, super::Rgba, bool)> {
+pub(crate) fn entries(cx: &Cx, g: &Grid) -> Vec<(String, super::Rgba, bool)> {
     let mut out: Vec<(String, super::Rgba, bool)> = Vec::new();
     if g.series.len() > 1 {
         out.extend(g.series.iter().enumerate().map(|(i, s)| (s.clone(), cx.paint.known_by(i), false)));
@@ -71,22 +71,29 @@ pub(crate) fn frame(cx: &Cx, g: &Grid, scale: &Scale, horizontal: bool) -> Frame
     out.push_str("</g>");
 
     // The categories: under each slot, or beside it; a slot too narrow for its label shows every n-th.
-    let n = g.cats.len().max(1);
     out.push_str("<g class=\"pr-iv-categories\">");
     if horizontal {
-        let slot = (y1 - y0) / n as f64;
-        let every = (CAT * 1.2 / slot).ceil().max(1.0) as usize;
-        for (i, c) in g.cats.iter().enumerate().filter(|(i, _)| i % every == 0) {
-            out.push_str(&label(x0 - 6.0, y0 + (i as f64 + 0.5) * slot + CAT * 0.35, "end", CAT, p.muted, &fit(c, CAT, x0 - 14.0), ""));
-        }
+        out.push_str(&row_labels(cx, &g.cats, x0, y0, y1));
     } else {
-        let slot = (x1 - x0) / n as f64;
-        let widest = g.cats.iter().map(|c| text_width(c, CAT)).fold(0.0, f64::max);
-        let every = ((widest.min(80.0) + 6.0) / slot).ceil().max(1.0) as usize;
-        for (i, c) in g.cats.iter().enumerate().filter(|(i, _)| i % every == 0) {
-            out.push_str(&label(x0 + (i as f64 + 0.5) * slot, y1 + CAT + 4.0, "middle", CAT, p.muted, &fit(c, CAT, slot * every as f64 - 4.0), ""));
-        }
+        out.push_str(&category_labels(cx, &g.cats, x0, x1, y1));
     }
     out.push_str("</g>");
     Framed { plot, markup: out }
+}
+
+/// The names `cats` beside their slots, down from `y0` to `y1`, ending at `x0`.
+pub(crate) fn row_labels(cx: &Cx, cats: &[String], x0: f64, y0: f64, y1: f64) -> String {
+    let slot = (y1 - y0) / cats.len().max(1) as f64;
+    let every = (CAT * 1.2 / slot).ceil().max(1.0) as usize;
+    let named = cats.iter().enumerate().filter(|(i, _)| i % every == 0);
+    named.map(|(i, c)| label(x0 - 6.0, y0 + (i as f64 + 0.5) * slot + CAT * 0.35, "end", CAT, cx.paint.muted, &fit(c, CAT, x0 - 14.0), "")).collect()
+}
+
+/// The names `cats` under their slots, from `x0` to `x1`, below `y1`.
+pub(crate) fn category_labels(cx: &Cx, cats: &[String], x0: f64, x1: f64, y1: f64) -> String {
+    let slot = (x1 - x0) / cats.len().max(1) as f64;
+    let widest = cats.iter().map(|c| text_width(c, CAT)).fold(0.0, f64::max);
+    let every = ((widest.min(80.0) + 6.0) / slot).ceil().max(1.0) as usize;
+    let named = cats.iter().enumerate().filter(|(i, _)| i % every == 0);
+    named.map(|(i, c)| label(x0 + (i as f64 + 0.5) * slot, y1 + CAT + 4.0, "middle", CAT, cx.paint.muted, &fit(c, CAT, slot * every as f64 - 4.0), "")).collect()
 }

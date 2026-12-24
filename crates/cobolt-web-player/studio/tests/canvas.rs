@@ -160,21 +160,41 @@ fn nothing_is_added_to_a_read_only_insight_or_without_a_source() {
     let ro = request("en", &insight, Some("A published version is read-only."));
     assert!(drop_visual(&with(ro.clone(), json!({"kind": "column"}))).unwrap_err().contains("read-only"));
     let pane = visuals_pane(&ro.to_string()).unwrap();
-    assert_eq!(pane.matches(" disabled>").count(), 8, "{pane}");
+    assert_eq!(pane.matches(" disabled>").count(), 12, "{pane}");
     let mut none = request("en", &insight, None);
     none["catalog"]["sources"] = json!([]);
     assert!(drop_visual(&with(none.clone(), json!({"kind": "column"}))).is_err());
     assert!(visuals_pane(&none.to_string()).unwrap().contains("No data source yet"));
-    assert!(drop_visual(&with(request("en", &insight, None), json!({"kind": "scatter"}))).unwrap_err().contains("eight visuals"), "Phase 1 has eight");
+    assert!(drop_visual(&with(request("en", &insight, None), json!({"kind": "pyramid"}))).unwrap_err().contains("one of the visuals"));
     let pane = visuals_pane(&request("fr", &insight, None).to_string()).unwrap();
     assert!(pane.contains("data-kind=\"donut\" draggable=\"true\" title=\"Graphique en anneau\">"), "named on the folded rail (T48): {pane}");
-    // T45: the four visuals the player does not draw yet are shown as tiles, disabled, with their reason; none can be dropped.
-    assert_eq!(pane.matches("class=\"tile kind\"").count(), 8, "{pane}");
-    assert_eq!(pane.matches("class=\"tile later\" disabled aria-disabled=\"true\" title=\"").count(), 4, "{pane}");
-    for name in ["Treemap", "Nuage de points", "Carte thermique", "Colonnes 3D"] {
-        assert!(pane.contains(&format!("title=\"{name} — Pas encore dans cette version.\"")), "{name}: {pane}");
+    // M15: every visual the player draws can be added.
+    assert_eq!(pane.matches("class=\"tile kind\"").count(), 12, "{pane}");
+    assert!(!pane.contains("tile later"), "{pane}");
+    for (kind, name) in [("treemap", "Treemap"), ("scatter", "Nuage de points"), ("heatmap", "Carte thermique"), ("bar3d", "Colonnes 3D")] {
+        assert!(pane.contains(&format!("data-kind=\"{kind}\" draggable=\"true\" title=\"{name}\">")), "{name}: {pane}");
     }
-    assert!(!pane.contains("data-kind=\"treemap\""), "a later tile has no kind to drop");
+}
+
+/// M15: the four visuals of the second set are added whole: the fields they cannot be drawn without, from the source's
+/// default query, and a title that names what they show.
+#[test]
+fn the_treemap_scatter_heatmap_and_3d_columns_are_added_whole() {
+    let insight: Value = serde_json::from_str(&read("insights/sales-performance-2026/insight.cins")).unwrap();
+    for (kind, slots) in [("treemap", &["dim", "measure"][..]), ("scatter", &["dim", "measure", "measure2"]), ("heatmap", &["dim", "dim2", "measure"]), ("bar3d", &["dim", "dim2", "measure"])] {
+        let d: Value = serde_json::from_str(&drop_visual(&with(request("en", &insight, None), json!({"kind": kind}))).unwrap()).unwrap();
+        assert!(d["needs"].is_null(), "{kind}: {d}");
+        let v = d["patch"].as_array().unwrap().iter().map(|p| &p["value"]).find(|v| v["type"] == *kind).unwrap_or_else(|| panic!("{kind}: {d}"));
+        for slot in ["dim", "dim2", "measure", "measure2", "measure3"] {
+            assert_eq!(v[slot].is_string(), slots.contains(&slot), "{kind} {slot}: {v}");
+        }
+        let title = v["title"].as_str().unwrap();
+        match kind {
+            "scatter" => assert!(title.contains(" vs ") && title.contains(" by "), "{title}"),
+            "treemap" => assert!(title.contains(" by ") && !title.contains(" and "), "{title}"),
+            _ => assert!(title.contains(" by ") && title.contains(" and "), "{title}"),
+        }
+    }
 }
 
 #[test]

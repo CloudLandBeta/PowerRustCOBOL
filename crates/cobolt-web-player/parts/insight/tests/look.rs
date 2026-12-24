@@ -28,7 +28,7 @@ fn player(change: impl FnOnce(&mut Insight)) -> Player {
 fn cases() -> Vec<(String, DrawRequest)> {
     let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/cases.json")).unwrap();
     let doc: Value = serde_json::from_str(&text).unwrap();
-    doc["cases"].as_array().unwrap().iter().take(8).map(|c| (c["file"].as_str().unwrap().to_string(), DrawRequest::from_json(c).unwrap())).collect()
+    doc["cases"].as_array().unwrap().iter().take(12).map(|c| (c["file"].as_str().unwrap().to_string(), DrawRequest::from_json(c).unwrap())).collect()
 }
 
 fn style(json: Value) -> Style {

@@ -21753,7 +21753,7 @@ the IDE serves on `127.0.0.1` and opens in the project's Preview browser:
   unsaved for the same file is protected: the Studio's write is refused until you save it.
 
 <!-- 📷 insight-studio.png — In the Studio, on an insight whose visuals read a query over the example's ledger and customers, at 1600 × 1000: step 3, *Visuals*, the line chart selected; capture the whole window. -->
-<p align="center"><img src="../assets/images/screenshots/insight-studio.png" alt="The Studio at step 3, Visuals, with the line chart selected: the title bar with the steps Data, Queries, Visuals and Preview, the tiles, the Format tab with the chart's slots and fields, and the page with its Region and Channel filters above the charts" width="900"></p>
+<p align="center"><img src="../assets/images/screenshots/insight-studio.png" alt="The Studio at step 3, Visuals, with the line chart selected: the title bar with the steps Data, Queries, Visuals and Preview, the twelve tiles, the Format tab with the chart's slots and fields, and the page with its Region and Channel filters above the charts" width="900"></p>
 
 The Studio is laid out in four parts, from left to right under a **title bar**: a **left rail**
 with four tabs, the **inspector** with three tabs beside it, and the **stage** with the page, which
@@ -22056,7 +22056,7 @@ the calendar, whatever the filters keep. Other values come in the order of the d
 | Part | What you do there |
 |---|---|
 | **Title bar** | The insight's name and its state (*Created*, *Edited*, *Published*…, with *live v3* when a version is live). **1 Data**, **2 Queries** and **3 Visuals** are the steps of making the insight (above); **3 Visuals** edits the page. **Preview** hides the rails and the selection and shows the page as its users see and use it: a click on a value selects it (Shift adds), a drag across a line or area chart brushes a period, and the chips above the page show what is selected, each with its × to clear it, as on a published page and in a form's Viewer. **Desktop**, **Tablet** and **Phone** show each form factor's own layout, in a device frame. **Undo** and **Redo** keep the last 100 changes of each insight while the project is open. |
-| **Visuals tab** (left) | Add one of the eight visuals: **KPI card**, **gauge**, **column**, **bar**, **line**, **area**, **donut** and **table**. Click a tile or drag it onto the page. A new visual reads the query open in the Queries tab, or the one the selected visual reads; its slots are filled from that query's fields, and it is titled from its fields in the IDE's language (*Revenue by Month*). It goes to the first free place of its size. |
+| **Visuals tab** (left) | Add one of the twelve visuals: **KPI card**, **gauge**, **column**, **bar**, **line**, **area**, **donut**, **table**, **treemap**, **scatter**, **heatmap** and **3D columns** (*What each visual shows*, below). Click a tile or drag it onto the page. A new visual reads the query open in the Queries tab, or the one the selected visual reads; its slots are filled from that query's fields, and it is titled from its fields in the IDE's language (*Revenue by Month*). It goes to the first free place of its size. |
 | **Queries tab** (left) | The queries the insight uses, each a card with what it reads and how many visuals read it. A click opens the card: its fields, each marked as a dimension, a measure (with how it adds up, such as *sum*) or a key. **Open this query in step 2** goes to the query itself, where you change it. A query that no longer checks says why, in red. **+ New query** goes to step 2. On an insight made on a model, the tab says how to move it to queries. |
 | **Toolbar** (title bar) | Icons, each named when you point at it, so the page keeps the window's height. **ⓘ** says the insight's state in words (not published yet, a draft with changes while production serves *v2*, or published; a 🔒 when it is read-only); click it to read the sentence under it, and click anywhere else or press Esc to close it. **✦** is *Ask* (below). Every icon looks pressed while you click it, and stays lit while what it opens is open. |
 | **Page tabs** | The insight's pages; a click shows one. |
@@ -22100,8 +22100,7 @@ than 860 px they stack, open: the left rail, the inspector, then the page.
 and each says *Not in this version yet* when you point at it: **Paper**, **Viewing as**,
 **Versions**, **Export**, **Share** and **Publish** in the title bar (publish from the insight's
 menu in the IDE), the **Templates** and **Layers** tabs, **Ask** (✦ in the toolbar), a
-new page (**+**), the **Notes** and **Code** tabs, and four visuals: **treemap**,
-**scatter**, **heatmap** and **3D columns**.
+new page (**+**), and the **Notes** and **Code** tabs.
 
 **A card nobody colored is dark.** With the theme's card left as *Auto*, a card is the dark glass
 panel of the Spatial theme, and its text is near-white. Pick a card color in the Format tab to
@@ -22120,12 +22119,41 @@ the port is free for the next start.
 The Studio reads the data as you, the
 developer, an Owner: every row policy's `all_rows` value is your claim, so you see every row.
 
+#### What each visual shows
+
+| Visual | It shows | It needs |
+|---|---|---|
+| **KPI card** | One number, and its change against a Reference | Value |
+| **Gauge** | One number on a dial, against a Reference | Value |
+| **Column**, **Bar** | A bar for each Axis value, stacked by a second dimension, with a dashed Reference | Axis, Value |
+| **Line**, **Area** | A curve through the Axis values in order, one for each value of a second dimension | Axis, Value |
+| **Donut** | The share of each Axis value, with the total in the middle | Axis, Value |
+| **Table** | Every slot as a column | Axis, Value |
+| **Treemap** | A tile for each Axis value, its area the value's share, the largest first. It suits more categories than a donut. A value of zero or less has no tile | Axis, Value |
+| **Scatter** | A dot for each Axis value, placed by two measures; with a **Size**, a bubble whose area is the Size. **Color by** splits the dots by a second dimension. The axes hold the values and need not start at zero | Axis, Value across, Value up |
+| **Heatmap** | A cell for each Axis value (across) and Rows value (down). The stronger the color, the higher the value; when some values are below zero, those take a second color. A pair with no value stays empty | Axis, Rows, Value |
+| **3D columns** | A box for each Axis value, in rows from the front to the back. Boxes in front can hide those behind: to compare exact values, use a column chart or a heatmap | Axis, Rows, Value |
+
+<!-- 📷 insight-visuals.png — The insight of insight-studio.png with a third page of four visuals over the same query: a treemap (Segment, Revenue), a scatter (Region, Channel, Revenue, Margin, Orders), a heatmap (Month, Region, Revenue) and 3D columns (Region, Channel, Orders); the scatter selected; capture the whole window. -->
+<p align="center"><img src="../assets/images/screenshots/insight-visuals.png" alt="A page of the Studio with a treemap, a scatter, a heatmap and 3D columns; the scatter is selected and the Format tab shows its wells: Axis, Color by, Value across, Value up and Size" width="900"></p>
+
+A click selects the **Axis** value of what you clicked: a heatmap's cell selects its column, a
+box its category. Point at a mark to read its exact values. The names on tiles, cells, bubbles
+and boxes are written only where they fit and nothing covers them, in black or white, whichever
+reads better there. In the Style tab, everything applies to these visuals too, except that a
+heatmap does not take a theme's gradients: its colors are its values.
+
+In `insight.cins` their types are `treemap`, `scatter`, `heatmap` and `bar3d`. **Rows** and
+**Color by** are the slot `dim2`, **Value across** `measure`, **Value up** `measure2` and **Size**
+`measure3`.
+
 #### Field wells
 
 A visual's slots are **field wells**, as in a data and analytics tool. The Format tab shows one
 well for each slot the visual draws: a KPI's **Value** and **Reference**; a chart's **Axis**,
-**Stack by**, **Value** and **Reference**; a donut's **Axis** and **Value**; every slot for a
-table. A required well is marked \*. Under the wells are the query's **fields**, as
+**Stack by**, **Value** and **Reference**; a donut's and a treemap's **Axis** and **Value**; a
+heatmap's and 3D columns' **Axis**, **Rows** and **Value**; a scatter's **Axis**, **Color by**,
+**Value across**, **Value up** and **Size**; every slot for a table. A required well is marked \*. Under the wells are the query's **fields**, as
 **Dimensions** and **Measures** chips. A field the visual already shows is marked ✓.
 
 - **Click** a field to put it in the first free well of its kind: a measure in a value well, a
@@ -22632,9 +22660,9 @@ installed, replaces what they changed. On a development computer,
 - **Menus over the page.** While a menu, popup or tooltip of the form overlaps the Viewer, the
   web view is hidden so the menu shows whole, and it comes back when the menu closes. The
   Viewer's background shows in its place meanwhile.
-- **Visuals.** Phase 1 draws eight visuals (KPI, gauge, column, bar, line, area, donut and
-  table). A file may name a scatter, heatmap, treemap or 3D bar; each says that it comes in a
-  later version.
+- **Visuals.** A page draws the twelve visuals of the Studio. A version published before 2.1.251
+  keeps the player it was published with, which draws eight: publish the insight again to see its
+  treemaps, scatters, heatmaps and 3D columns.
 - **Not yet:** asking in words, notes, export, sharing, data sources other than SQL, indexed and
   CSV, and moving or resizing cards with the mouse in the Studio. `Paper` shows the page's
   summary, not its drawn print layout with data.

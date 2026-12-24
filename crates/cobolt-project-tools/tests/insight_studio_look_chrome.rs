@@ -29,6 +29,8 @@ use cobolt_project_tools::HeadlessHost;
 use serde_json::{json, Value};
 
 const ID: &str = "sales-performance-2026";
+/// The example's visuals of the second set (spec 117 M15).
+const SECOND_SET: &[&str] = &["v-tree", "v-scatter", "v-heat", "v-3d"];
 
 fn copy(src: &Path, dst: &Path) {
     std::fs::create_dir_all(dst).unwrap();
@@ -50,12 +52,21 @@ fn canned() -> String {
     let m = json!([["Web", 24223, 9484.23, 111], ["Retail", 24023, 9696.03, 122], ["Partner", 23979, 9100.5, 122]]);
     let months = json!([["Jan", 9750], ["Feb", 11025], ["Mar", 11700], ["Apr", 12375], ["May", 13250], ["Jun", 14125]]);
     let by = json!([["Web", 24223], ["Retail", 24023], ["Partner", 19979]]);
-    let answers = json!({
+    let mut answers = json!({
         "v-kpi-rev": [["revenue", "target"], [[72225, 73800]]], "v-kpi-mar": [["margin"], [[29365.29]]], "v-kpi-ord": [["orders"], [[355]]], "v-kpi-csat": [["csat"], [[4.4]]],
         "v-line": [["month", "revenue"], months], "v-area": [["month", "revenue"], months], "v-donut": [["channel", "revenue"], by], "v-bar": [["channel", "revenue"], by],
         "v-table": [["channel", "revenue", "margin", "orders"], m], "v-gauge": [["revenue", "cost"], [[72225, 42859.71]]],
         "v-col": [["region", "channel", "revenue"], [["East", "Partner", 7550], ["East", "Retail", 8120], ["East", "Web", 8300], ["North", "Partner", 4100], ["North", "Retail", 4475], ["North", "Web", 3980], ["South", "Partner", 6200], ["South", "Retail", 5600], ["South", "Web", 6150], ["West", "Partner", 6129], ["West", "Retail", 5828], ["West", "Web", 5793]]],
     });
+    // The treemap, scatter, heatmap and 3D columns answer what the player's own reference drawings are made from.
+    let cases = Path::new(env!("CARGO_MANIFEST_DIR")).join("../cobolt-web-player/parts/insight/tests/golden/cases.json");
+    let cases: Value = serde_json::from_str(&std::fs::read_to_string(cases).unwrap()).unwrap();
+    for id in SECOND_SET {
+        let a = &cases["cases"].as_array().unwrap().iter().find(|c| c["visual"] == *id).unwrap()["answer"];
+        answers[*id] = json!([a["columns"], a["rows"]]);
+    }
+    // A new treemap starts on the default query: revenue by month.
+    answers["v-treemap"] = answers["v-line"].clone();
     format!(
         "(() => {{ const A = {answers}; const real = window.fetch; window.refused = []; document.addEventListener('securitypolicyviolation', (e) => window.refused.push(e.violatedDirective + ' ' + e.blockedURI + ' ' + e.sourceFile + ':' + e.lineNumber));
         window.fetch = (path, o) => {{ if (path !== 'api/call') return real(path, o);
@@ -171,6 +182,26 @@ fn themes_controls_places_and_movement_work_as_a_developer_uses_them() {
     let mut s = Studio { page, draft: proj.join("insights").join(ID).join("insight.cins"), shots };
     s.wait("!!document.querySelector('.canvas [data-visual=\"v-donut\"] svg')", "the canvas did not draw");
     s.shot("00-before");
+
+    // The second set draws too, every mark in the page, and a new one is added from its tile (M15).
+    s.wait("document.querySelectorAll('.canvas [data-visual=\"v-heat\"] svg rect.pr-iv-mark').length === 22", "the heatmap did not draw");
+    s.wait("document.querySelectorAll('.canvas [data-visual=\"v-3d\"] svg g.pr-iv-mark').length === 18", "the 3D columns did not draw");
+    s.eval(&format!("document.querySelector({:?}).scrollIntoView({{ block: 'center' }}); true", card("v-3d")));
+    s.shot("00-heatmap-3d");
+    s.click(".pgs [data-page=\"regions\"]");
+    s.wait("document.querySelectorAll('.canvas [data-visual=\"v-tree\"] svg rect.pr-iv-mark').length === 3", "the treemap did not draw");
+    s.wait("document.querySelectorAll('.canvas [data-visual=\"v-scatter\"] svg circle.pr-iv-mark').length === 3", "the scatter did not draw");
+    s.eval(&format!("document.querySelector({:?}).scrollIntoView({{ block: 'center' }}); true", card("v-tree")));
+    s.shot("00-treemap-scatter");
+    s.click(".pgs [data-page=\"overview\"]");
+    s.wait("!!document.querySelector('.canvas [data-visual=\"v-donut\"] svg')", "the first page did not come back");
+    s.click("[data-ltab=\"visuals\"]");
+    s.click(".tile[data-kind=\"treemap\"]");
+    s.kept("v-treemap", "the treemap was not added", |v| v["type"] == "treemap" && v["dim"].is_string() && v["measure"].is_string());
+    s.wait("document.querySelectorAll('.canvas .selected[data-visual=\"v-treemap\"] svg rect.pr-iv-mark').length === 6", "the new treemap did not draw");
+    s.shot("00-treemap-added");
+    s.page.call("Input.dispatchKeyEvent", json!({"type": "rawKeyDown", "key": "Delete", "code": "Delete", "windowsVirtualKeyCode": 46})).unwrap();
+    s.wait("!document.querySelector('.canvas [data-visual=\"v-treemap\"]')", "Delete did not remove it");
 
     // Two visuals, one click: both wear the theme, in the draft and on the page.
     s.click(&card("v-bar"));

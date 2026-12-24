@@ -4,7 +4,7 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! **The Visuals pane** (spec 117 §4.2, R16, A15; T35): the eight visuals of Phase 1 (plan D8), each added
+//! **The Visuals pane** (spec 117 §4.2, R16, A15; T35, M15): the twelve visuals the player draws, each added
 //! to the page by a click or by dragging it onto the canvas.
 //!
 //! A new visual reads **the first data source's default query** (R16, T11): the source the Data pane marks
@@ -28,8 +28,8 @@ use crate::texts::Texts;
 /// The grid's columns on Desktop.
 const COLUMNS: u32 = 12;
 
-/// Phase 1's visuals (plan D8), in the pane's order, with their file names.
-pub const KINDS: [(VisualKind, &str); 8] = [
+/// The visuals, in the pane's order, with their file names.
+pub const KINDS: [(VisualKind, &str); 12] = [
     (VisualKind::Kpi, "kpi"),
     (VisualKind::Gauge, "gauge"),
     (VisualKind::Column, "column"),
@@ -38,6 +38,10 @@ pub const KINDS: [(VisualKind, &str); 8] = [
     (VisualKind::Area, "area"),
     (VisualKind::Donut, "donut"),
     (VisualKind::Table, "table"),
+    (VisualKind::Treemap, "treemap"),
+    (VisualKind::Scatter, "scatter"),
+    (VisualKind::Heatmap, "heatmap"),
+    (VisualKind::Bar3d, "bar3d"),
 ];
 
 pub fn kind_named(name: &str) -> Option<VisualKind> {
@@ -57,25 +61,16 @@ pub fn kind_label(kind: VisualKind, t: &Texts) -> &'static str {
         VisualKind::Area => t.kind_area,
         VisualKind::Donut => t.kind_donut,
         VisualKind::Table => t.kind_table,
-        _ => t.kind_column,
-    }
-}
-
-/// The visuals the player does not draw yet (plan D8, M15), shown in the pane disabled (T45).
-const LATER: [(&str, &str); 4] = [("treemap", "treemap"), ("scatter", "scatter"), ("heatmap", "heatmap"), ("bar3d", "bar3d")];
-
-fn later_label(name: &str, t: &Texts) -> &'static str {
-    match name {
-        "treemap" => t.kind_treemap,
-        "scatter" => t.kind_scatter,
-        "heatmap" => t.kind_heatmap,
-        _ => t.kind_3d,
+        VisualKind::Treemap => t.kind_treemap,
+        VisualKind::Scatter => t.kind_scatter,
+        VisualKind::Heatmap => t.kind_heatmap,
+        VisualKind::Bar3d => t.kind_3d,
+        VisualKind::Column => t.kind_column,
     }
 }
 
 /// The pane's markup: a tile per visual, as the prototype's Visuals tab has them. Nothing can be added to a
-/// read-only insight, nor without a data source; the four visuals the player does not draw yet are shown
-/// disabled, with their reason.
+/// read-only insight, nor without a data source.
 pub fn pane(doc: &Doc, t: &Texts) -> String {
     let off = doc.read_only.is_some() || doc.sources.is_empty();
     let mut out = format!("<h4 class=\"cap\">{}</h4><div class=\"tiles\">", esc(t.drag_onto));
@@ -88,30 +83,27 @@ pub fn pane(doc: &Doc, t: &Texts) -> String {
             esc(kind_label(kind, t))
         ));
     }
-    for (name, icon) in LATER {
-        let label = later_label(name, t);
-        out.push_str(&format!(
-            "<button type=\"button\" class=\"tile later\" disabled aria-disabled=\"true\" title=\"{}\">{}<span>{}</span></button>",
-            esc(&format!("{label} — {}", t.later)),
-            icons::icon(icon),
-            esc(label)
-        ));
-    }
     out.push_str("</div>");
     let hint = if doc.sources.is_empty() { t.no_sources } else if doc.read_only.is_some() { t.read_only } else { t.drop_hint };
     out.push_str(&format!("<p class=\"muted hint\">{}</p>", esc(hint)));
     out
 }
 
-/// The title a visual's slots give it: *Revenue by month*, *Revenue*, *Month*.
+/// The title a visual's slots give it: *Revenue by month*, *Revenue*, *Month*; a heatmap's and 3D columns' name both
+/// their dimensions, a scatter's both its values.
 pub fn auto_title(v: &Visual, fields: &[QueryField], t: &Texts) -> String {
     let label = |slot: Slot| slot.get(v).and_then(|name| fields.iter().find(|f| f.name == name)).map(|f| f.label.clone());
     // A value the visual adds up its own way says how (T53): *Average of Revenue by Month*.
-    let value = label(Slot::Measure).map(|m| match v.agg.get(Slot::Measure.key()) {
+    let value = |slot: Slot| label(slot).map(|m| match v.agg.get(slot.key()) {
         Some(&agg) => t.title_agg.replace("{agg}", crate::format::agg_label(agg, t)).replace("{m}", &m),
         None => m,
     });
-    match (value, label(Slot::Dim)) {
+    match (v.kind, value(Slot::Measure), label(Slot::Dim), value(Slot::Measure2), label(Slot::Dim2)) {
+        (VisualKind::Scatter, Some(m), Some(d), Some(m2), _) => return t.title_vs.replace("{m2}", &m2).replace("{m}", &m).replace("{d}", &d),
+        (VisualKind::Heatmap | VisualKind::Bar3d, Some(m), Some(d), _, Some(d2)) => return t.title_two.replace("{m}", &m).replace("{d}", &d).replace("{d2}", &d2),
+        _ => {}
+    }
+    match (value(Slot::Measure), label(Slot::Dim)) {
         (Some(m), Some(d)) => t.title_by.replace("{m}", &m).replace("{d}", &d),
         (Some(m), None) => m,
         (None, Some(d)) => d,

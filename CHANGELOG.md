@@ -1,6 +1,23 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.251 — 2026-12-23
+
+**Visual Insights draw four more visuals: treemap, scatter, heatmap and 3D columns (spec 117 M15).** Their tiles in the Studio were disabled; now they are added as the others are, by a click or a drag, in the Studio, on a published page and in a form's Viewer.
+
+- **Treemap**: a tile for each category, its area the category's share, the largest first.
+- **Scatter**: a dot for each category, placed by two measures. A third measure makes it a bubble, and a second dimension colors the dots.
+- **Heatmap**: a cell for each pair of two dimensions, colored by its value. Values below zero take a second color.
+- **3D columns**: a box for each pair of two dimensions, in rows from the front to the back.
+
+They select, filter, animate and wear the themes as the other visuals do. Names on tiles, cells, bubbles and boxes are written in black or white, whichever reads better, and only where nothing covers them.
+
+In the Format tab, the wells of these visuals are named for what they do there: **Rows**, **Color by**, **Value across** and **Value up**. The title kept from the fields names both dimensions, or both measures: *Revenue by Channel and Month*, *Margin vs Revenue by Channel*.
+
+A version published before this one keeps its own player. Publish the insight again to see these visuals in it. The Studio, the player and the page's stylesheet are rebuilt.
+
+The insight part of the player grew from 620,251 to 666,352 bytes (+7.4 %), over the 5 % limit of the bundle's size ledger. The growth is the four visuals, and the ledger holds the new size.
+
 ## 2.1.250 — 2026-12-23
 
 **Fixed: `FUNCTION BYTE-LENGTH` of a numeric item gave the length of its value, not of the item (BUG-005).** For a `PIC 9(7)V99` it gave 10 when the item held 1234567.89 and 4 when it held nothing; it now gives 9. `FUNCTION LENGTH` and `BYTE-LENGTH` had the same error for a numeric element of a table, such as `WS-PRICE(1)`, and that is fixed too. A browser module already gave the right answers.

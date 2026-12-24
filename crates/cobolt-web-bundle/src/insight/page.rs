@@ -174,11 +174,12 @@ body { margin: 0; }
 .pr-insight-card[data-hover="lift"].pr-over { transform: translateY(-6px); }
 .pr-insight-card[data-hover="grow"].pr-over { transform: scale(1.03); }
 .pr-insight-card[data-hover="tilt"].pr-over { transform: perspective(900px) rotateX(var(--pr-rx, 0deg)) rotateY(var(--pr-ry, 0deg)); transition-duration: 0.1s; }
-[data-kind="column"] .pr-iv-mark { transform-origin: 50% 100%; }
+[data-kind="column"] .pr-iv-mark, [data-kind="bar3d"] .pr-iv-mark { transform-origin: 50% 100%; }
 [data-kind="bar"] .pr-iv-mark { transform-origin: 0 50%; }
 [data-mark-hover="lift"] svg .pr-iv-mark.pr-over { transform: translateY(-4px); }
 [data-mark-hover="grow"] svg .pr-iv-mark.pr-over { transform: scale(1.06); }
 [data-mark-hover="grow"] svg circle.pr-iv-mark.pr-over { transform: scale(1.6); }
+[data-mark-hover="grow"] svg.pr-iv-scatter circle.pr-iv-mark.pr-over { transform: scale(1.15); }
 [data-mark-hover="bright"] svg .pr-iv-mark.pr-over { filter: brightness(1.25); }
 .pr-insight-tip {
   position: fixed; z-index: 200; pointer-events: none; max-width: 320px; padding: 6px 10px; border-radius: 8px;
