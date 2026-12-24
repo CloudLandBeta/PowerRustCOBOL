@@ -22371,6 +22371,10 @@ clicked with nothing selected dresses the insight; the visuals with a style of t
 the message says how many. A theme clicked with visuals selected dresses those alone, and replaces what
 they had. Their first tile, **Insight's**, gives them back to the insight's theme.
 
+The page has a color of its own wherever it is shown: the one you or the theme give it, or a dark one. What
+the form shows behind the Viewer does not come through, and the tabs, filters and chips are written in the
+ink that reads best on it.
+
 **Then change what you want.** What you leave alone follows the theme.
 
 | Section | What it sets |

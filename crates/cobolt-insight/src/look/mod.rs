@@ -208,6 +208,13 @@ impl Ground {
     }
 }
 
+/// The page's own color, which the host paints under its backgrounds and around them, and the ink of what it writes on
+/// it: the pages' tabs, the filters and the chips.
+pub fn page_colors(c: &Canvas) -> (Rgb, Rgb) {
+    let ground = c.color.as_ref().map_or(DEFAULT_CANVAS, rgb);
+    (ground, crate::contrast::auto_ink(ground))
+}
+
 /// What the page shows behind the visuals.
 pub fn canvas_ground(theme: &Theme) -> Ground {
     let c = canvas(theme);

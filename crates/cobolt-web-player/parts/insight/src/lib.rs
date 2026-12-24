@@ -96,7 +96,10 @@ impl Player {
         // As tall as the lowest card that is off the grid: the grid grows with its own.
         let bottom = placed.iter().filter_map(|c| c.free).map(|f| f.y + f.h).fold(0.0, f64::max);
         let backdrop = backdrop::draw(look::canvas_backdrop(&canvas).as_ref(), &[], "page");
-        Ok(json!({ "page": page.id, "formFactor": ff.name(), "columns": ff.columns(), "canvas": look::canvas_css(&canvas), "backdrop": backdrop, "bottom": bottom, "cards": list, "html": html }))
+        let (ground, ink) = look::page_colors(&canvas);
+        let dark = cobolt_insight::contrast::luminance(ink) > cobolt_insight::contrast::luminance(ground);
+        let (ground, ink) = (cobolt_insight::contrast::hex(ground), cobolt_insight::contrast::hex(ink));
+        Ok(json!({ "ground": ground, "ink": ink, "dark": dark, "page": page.id, "formFactor": ff.name(), "columns": ff.columns(), "canvas": look::canvas_css(&canvas), "backdrop": backdrop, "bottom": bottom, "cards": list, "html": html }))
     }
 
     /// What each visual of page `page` sends against `version` (`draft` or a version number): the

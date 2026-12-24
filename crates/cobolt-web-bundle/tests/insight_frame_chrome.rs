@@ -165,12 +165,13 @@ fn insight_frame_chrome_the_page_takes_its_host_from_the_player_and_nothing_else
     let target = frames.iter().find(|f| f["url"].as_str().is_some_and(|u| u.ends_with("/v0003/index.html"))).unwrap_or_else(|| panic!("the frame is a target: {frames:#?}"));
     let mut frame = chrome.attach(target["webSocketDebuggerUrl"].as_str().unwrap()).unwrap();
     let inside = frame
-        .eval("JSON.stringify({ origin: self.origin, bodies: [...document.querySelectorAll('.pr-insight-body')].slice(0, 3).map(b => b.className + ': ' + b.textContent.slice(0, 80)), sheets: document.styleSheets.length, rules: [...document.styleSheets].reduce((n, s) => n + s.cssRules.length, 0), messages: [...document.querySelectorAll('.pr-insight-message')].map(p => p.textContent), cards: document.querySelectorAll('.pr-insight-card').length, notice: document.querySelector('.pr-insight-notice').hidden, token: (() => { try { return parent.localStorage.getItem('session-token'); } catch (e) { return 'unreachable'; } })() })")
+        .eval("JSON.stringify({ origin: self.origin, bodies: [...document.querySelectorAll('.pr-insight-body')].slice(0, 3).map(b => b.className + ': ' + b.textContent.slice(0, 80)), sheets: document.styleSheets.length, rules: [...document.styleSheets].reduce((n, s) => n + s.cssRules.length, 0), messages: [...document.querySelectorAll('.pr-insight-message')].map(p => p.textContent), cards: document.querySelectorAll('.pr-insight-card').length, ground: getComputedStyle(document.querySelector('.pr-insight')).backgroundColor, tab: getComputedStyle(document.querySelector('.pr-insight-tabs button')).color, notice: document.querySelector('.pr-insight-notice').hidden, token: (() => { try { return parent.localStorage.getItem('session-token'); } catch (e) { return 'unreachable'; } })() })")
         .unwrap();
     let inside: Value = serde_json::from_str(inside.as_str().unwrap()).unwrap();
     assert_eq!((inside["origin"].as_str(), inside["token"].as_str()), (Some("null"), Some("unreachable")), "the page's origin is opaque and the player's storage out of reach: {inside}");
     assert!(inside["sheets"].as_u64() == Some(1) && inside["rules"].as_u64().unwrap_or(0) > 10, "insight.css loaded and readable: {inside}");
     assert!(inside["cards"].as_u64().unwrap_or(0) > 0 && inside["notice"] == true, "laid out, with no notice: {inside}");
+    assert_eq!((inside["ground"].as_str(), inside["tab"].as_str()), (Some("rgb(10, 15, 29)"), Some("rgb(246, 248, 250)")), "the page is its own color, and its tabs are read on it: {inside}");
     let messages = inside["messages"].as_array().unwrap();
     assert!(!messages.is_empty() && messages.iter().all(|m| m.as_str().unwrap_or("").contains("No data in this test.")), "the parent's refusal is shown on the visuals: {inside}");
     assert!(page.exceptions.is_empty(), "{:#?}", page.exceptions);

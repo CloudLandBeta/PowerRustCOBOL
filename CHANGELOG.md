@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.256 — 2026-12-24
+
+**Fix: the tabs and filters of a published insight can be read on a dark form (BUG-013).** An insight's page had no color of its own: the form showed behind it, and the names of its pages, its filters and its chips were black on it. The page now has the color the Studio shows, the insight's own or the default dark one, and those texts take the ink that reads best on it.
+
+- An insight that sets no page background, shown on a light form, is now dark there too, as it is in the Studio.
+- A version already published keeps its look: publish again to give it this one.
+
+The Studio and the web player are rebuilt.
+
 ## 2.1.255 — 2026-12-24
 
 **Fix: a Web or Mobile application starts at its main form (BUG-012).** The Build took the first form of the project's list, whatever form was marked **Main form**. An application whose sign-in form was listed first opened on it, and stayed there after the user signed in. The Build now reads the mark as a Desktop build and `rcrun` do. A project where no form is marked still starts at the first one, and one where two are marked is refused, with both named.

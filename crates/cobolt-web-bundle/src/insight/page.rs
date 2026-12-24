@@ -92,7 +92,7 @@ body { margin: 0; }
 .pr-insight-filter > label { display: inline-flex; align-items: center; gap: 4px; }
 .pr-insight-filter input[data-end] {
   font: inherit; width: 124px; padding: 2px 4px; border-radius: 5px; border: 1px solid rgba(110, 118, 129, 0.45);
-  background: transparent; color: inherit; color-scheme: light dark;
+  background: transparent; color: inherit;
 }
 .pr-insight-filter button {
   font: inherit; border: 0; border-radius: 999px; width: 20px; height: 20px; cursor: pointer; background: transparent; color: inherit;
@@ -373,6 +373,10 @@ function layout(entering) {
     : { page: state.page, width: Math.round(innerWidth) });
   pages.innerHTML = sk.html; // the part's markup: every text in it is escaped
   prDressPage(pages.firstElementChild, sk);
+  // Whatever the form shows behind the page: the tabs, the filters and the chips are read on the page's own color.
+  root.style.backgroundColor = sk.ground;
+  root.style.color = sk.ink;
+  root.style.colorScheme = sk.dark ? 'dark' : 'light'; // a date box's own button
   sk.cards.forEach((c, i) => {
     const card = cardOf(c.visual);
     if (!card) return;

@@ -112,3 +112,15 @@ fn the_guides_theme_is_one() {
         assert!(section.contains(&shown), "{shown}");
     }
 }
+
+/// BUG-013: the page's own color, and an ink that is read on it.
+#[test]
+fn a_page_has_a_color_of_its_own_and_an_ink_read_on_it() {
+    use cobolt_insight::contrast::{ratio, AA};
+    let colors = |canvas: &str| look::page_colors(&look::canvas(&serde_json::from_str(&format!(r#"{{"canvas":{canvas}}}"#)).unwrap()));
+    assert_eq!(colors(r#"{"kind":"color"}"#).0, look::DEFAULT_CANVAS, "nobody colored it");
+    for (canvas, ground) in [(r##"{"kind":"color","color":"#ffffff"}"##, [255, 255, 255]), (r##"{"kind":"color","color":"#101a30"}"##, [0x10, 0x1a, 0x30]), (r##"{"kind":"color","color":"#808080"}"##, [128, 128, 128])] {
+        let (is, ink) = colors(canvas);
+        assert!(is == ground && ratio(ink, is) >= AA, "{canvas}: {is:?} {ink:?}");
+    }
+}

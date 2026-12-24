@@ -46,6 +46,7 @@ fn the_example_is_laid_out_on_each_form_factor_and_each_visual_has_its_frame() {
             let cards = positions(&sk);
             let html = sk["html"].as_str().unwrap();
             assert_eq!(sk["columns"], json!(ff.columns()));
+            assert_eq!((&sk["ground"], &sk["ink"], &sk["dark"]), (&json!("#0a0f1d"), &json!("#f6f8fa"), &json!(true)), "a page nobody colored is dark, and its tabs are read on it");
             assert_eq!(html.matches("<section class=\"pr-insight-card\"").count(), cards.len(), "one card each");
             // No two cards overlap, and none runs off the grid.
             for (i, a) in cards.iter().enumerate() {
