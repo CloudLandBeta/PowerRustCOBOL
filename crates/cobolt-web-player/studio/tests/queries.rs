@@ -204,13 +204,14 @@ fn the_data_step_adds_a_data_source() {
     use cobolt_insight_studio::sources_stage;
     use cobolt_insight_studio::steps::{StepTexts, LANGS};
     let mut v: Value = serde_json::from_str(&request(vec![])).unwrap();
-    let places = json!({"connections": ["LEDGER"], "indexed": [], "csv": ["data/targets.csv"], "programs": ["RECEIVABLES"], "unread": ["broken.cbl:3: a <b>"]});
+    let places = json!({"connections": ["LEDGER"], "indexed": [], "csv": ["data/targets.csv"], "files": ["data/orders.xlsx", "data/rates.json"], "programs": ["RECEIVABLES"], "unread": ["broken.cbl:3: a <b>"]});
     v["adding"] = json!({"places": places, "kind": "", "name": "", "tables": [], "ticked": []});
     for t in LANGS {
         v["lang"] = json!(t.code);
         let s = sources_stage(&v.to_string()).unwrap().replace("&#39;", "'");
         assert!(s.contains("data-place-kind=\"sql\" data-place=\"LEDGER\"") && s.contains("data-place=\"data/targets.csv\""), "{}: {s}", t.code);
         assert!(s.contains("data-place-kind=\"program\" data-place=\"RECEIVABLES\"") && s.contains(t.programs), "{}: {s}", t.code);
+        assert!(s.contains("data-place-kind=\"file\" data-place=\"data/orders.xlsx\"") && s.contains(t.documents), "{}: {s}", t.code);
         assert!(s.contains("broken.cbl:3: a &lt;b&gt;"), "a program that does not parse says why: {s}");
         assert!(s.contains(t.choose_place) && s.contains(t.no_indexed) && s.contains(&format!("+ {}", t.add_source)), "{}", t.code);
         assert!(s.contains("data-sourceact=\"add\" disabled"), "nothing ticked, nothing to add");
@@ -239,6 +240,13 @@ fn the_data_step_adds_a_data_source() {
     assert!(busy.contains("data-sourceact=\"add\" disabled") && busy.contains(t.reading));
     v["adding"]["kind"] = json!("csv");
     assert!(sources_stage(&v.to_string()).unwrap().contains("data-csv=\"delimiter\""));
+    // A sheet's first row may not name its columns; a JSON file's members always do.
+    v["adding"]["kind"] = json!("file");
+    for (name, header) in [("data/orders.xlsx", true), ("data/rates.json", false)] {
+        v["adding"]["name"] = json!(name);
+        let s = sources_stage(&v.to_string()).unwrap();
+        assert!(s.contains("data-csv=\"header\"") == header && !s.contains("data-csv=\"delimiter\""), "{name}: {s}");
+    }
 }
 
 /// Spec 118 T27: the Queries pane opens a query's card with the fields its Output gives, and leads to it in the Queries

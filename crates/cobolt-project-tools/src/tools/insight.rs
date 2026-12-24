@@ -249,20 +249,20 @@ pub fn tools() -> Vec<Tool> {
         tool(
             "datasource_add",
             "Add a data source, as the IDE's Add Data Source wizard does: a SQL connection's table or view, a .cidx \
-             indexed file, a CSV file, or a COBOL program of the Backend that hands over rows. Its columns are read from the source, named for queries (lower case), and \
+             indexed file, a CSV file, a JSON file, an Excel workbook, or a COBOL program of the Backend that hands over rows. Its columns are read from the source, named for queries (lower case), and \
              given a sensitivity from what their names and first rows say, and \
              written to insights/datasources/<NAME>.cdsrc with no credential (a SQL source names one of the project's SQL \
              connections); the insight programs are regenerated. Changes the project.",
             json!({
-                "kind": { "type": "string", "enum": ["sql", "indexed", "csv", "program"], "description": "Where the rows come from." },
+                "kind": { "type": "string", "enum": ["sql", "indexed", "csv", "json", "excel", "program"], "description": "Where the rows come from." },
                 "name": s("Optional: the source's name, 2 to 29 capitals, digits or hyphens (LEDGER); made from the table or file when absent."),
                 "table": s("Optional: the logical table's name queries use (ledger); made from the table or file when absent."),
                 "connection": s("sql: the project's SQL connection, by name."),
-                "from_table": s("sql: the database table or view (schema.table where the database has schemas)."),
+                "from_table": s("sql: the database table or view (schema.table where the database has schemas). json: the path of the list of rows, such as $ or $.data.items. excel: the sheet, or cells of one, such as Sales!A4:F. A JSON file or a workbook with one table needs none."),
                 "cidx": s("indexed: the .cidx, as a project path."),
-                "path": s("csv: the file, as a project path."),
+                "path": s("csv, json (.json, .jsonl, .ndjson), excel (.xlsx, .xlsm, .xlsb, .xls, .ods): the file, as a project path."),
                 "delimiter": s("csv: optional, one character; , when absent."),
-                "header": { "type": "boolean", "description": "csv: optional, whether the first line names the columns; true when absent." },
+                "header": { "type": "boolean", "description": "csv, excel: optional, whether the first row names the columns; true when absent." },
                 "program": s("program: the PROGRAM-ID of a program in backend/src with PROCEDURE DIVISION USING INSIGHT-REQUEST INSIGHT-RESULT (the Guide's chapter 27, 'A COBOL program as a data source'). It is run to read its first rows."),
                 "record": s("program: the 01 record of its FILE SECTION or WORKING-STORAGE whose fields are the columns; may be left out when it has one."),
                 "columns": { "type": "array", "items": { "type": "string" }, "description": "Optional: the columns to include, by the names this tool gives them; every column when absent." },
@@ -640,6 +640,8 @@ pub(crate) fn kind_word(kind: SourceKind) -> &'static str {
         SourceKind::Indexed => "indexed",
         SourceKind::Csv => "csv",
         SourceKind::Program => "program",
+        SourceKind::Json => "json",
+        SourceKind::Excel => "excel",
     }
 }
 
@@ -766,6 +768,7 @@ pub(crate) fn rows<H: ProjectHost + ?Sized>(host: &H, root: &ProjectRoot, ds: &D
         }
         SourceKind::Indexed => src::indexed_rows(root.dir(), ds.cidx.as_deref().ok_or("the source names no .cidx")?, &columns, limit),
         SourceKind::Program => src::program_rows(root, ds.program.as_deref().ok_or("the source names no program")?, &columns, limit, &sql_env(host)),
+        SourceKind::Json | SourceKind::Excel => src::file_rows(root.dir(), ds, limit),
         SourceKind::Csv => {
             let path = ds.path.as_deref().ok_or("the source names no file")?;
             let delimiter = ds.delimiter.as_deref().and_then(|d| d.chars().next()).unwrap_or(',');
@@ -866,6 +869,27 @@ fn datasource_add<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value
             let (found, preview) = src::csv_columns(root.dir(), &path, delimiter, header)?;
             (Origin::Csv { path: path.clone(), delimiter, header }, found, path, preview)
         }
+        "json" | "excel" => {
+            let path = need_str(args, "path", T)?;
+            root.resolve(&path)?;
+            if cobolt_insight::files::FileKind::of_path(&path).is_none_or(|k| !k.word().eq_ignore_ascii_case(&kind)) {
+                return Err(format!("{path} is not {} by its name's ending", if kind == "json" { "a JSON file" } else { "an Excel workbook" }));
+            }
+            let table = match opt_str(args, "from_table") {
+                Some(t) => t,
+                None => {
+                    let mut tables = src::file_tables(root.dir(), &path)?;
+                    match tables.len() {
+                        1 => tables.remove(0),
+                        _ => return Err(format!("say which 'from_table' of {path} to read: {}", tables.join(", "))),
+                    }
+                }
+            };
+            let header = args.get("header").and_then(Value::as_bool).unwrap_or(true);
+            let (found, preview) = src::file_columns(root.dir(), &path, &table, header)?;
+            let place = src::Place::File(path);
+            (place.origin(&table, (',', header)), found, place.hint(&table).to_string(), preview)
+        }
         "program" => {
             let program = need_str(args, "program", T)?;
             let records = src::program_records(root.dir(), &program)?;
@@ -879,7 +903,7 @@ fn datasource_add<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value
             let found = detail.picks.into_iter().map(|p| p.found).collect();
             (place.origin(&record, (',', true)), found, program, detail.preview)
         }
-        other => return Err(format!("the kind is sql, indexed, csv or program, not “{other}”")),
+        other => return Err(format!("the kind is sql, indexed, csv, json, excel or program, not “{other}”")),
     };
     let offered: Vec<String> = found.iter().map(|f| f.name.clone()).collect();
     let include = list(args, "columns");
@@ -919,7 +943,11 @@ fn datasource_add<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value
     }
     let why: Vec<(String, Option<String>)> = picks.iter().map(|p| (p.found.name.clone(), p.why.clone())).collect();
     let stem = Path::new(hint.rsplit(['/', '\\']).next().unwrap_or(&hint)).file_stem().and_then(|s| s.to_str()).unwrap_or(&hint).to_string();
-    let stem = stem.rsplit('.').next().unwrap_or(&stem).to_string();
+    let stem = match &origin {
+        // A list's path and a sheet are no file names.
+        Origin::File { .. } => src::source_name(&hint).to_ascii_lowercase(),
+        _ => stem.rsplit('.').next().unwrap_or(&stem).to_string(),
+    };
     let choice = Choice {
         name: opt_str(args, "name").unwrap_or_else(|| src::source_name(&hint)),
         table: opt_str(args, "table").unwrap_or_else(|| src::logical_name(&stem, "")),

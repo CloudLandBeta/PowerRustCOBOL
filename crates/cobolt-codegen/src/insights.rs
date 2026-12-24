@@ -357,6 +357,7 @@ pub fn project_files(project: &ProjectInsights) -> Result<Vec<(String, String)>,
             SourceKind::Sql => sql_data_program(&ds),
             SourceKind::Csv => csv_data_program(&ds),
             SourceKind::Program => program_data_program(&ds),
+            SourceKind::Json | SourceKind::Excel => file_data_program(&ds),
             SourceKind::Indexed => {
                 let cidx = ds.cidx.as_deref().ok_or_else(|| format!("{rel}: an indexed data source names its .cidx"))?;
                 let def = cobolt_indexed::load_indexed(project.project_dir.join(cidx)).map_err(|e| format!("{rel}: its .cidx {cidx} cannot be read: {e}"))?;
@@ -1272,6 +1273,92 @@ pub fn program_data_program(ds: &cobolt_insight::model::DataSource) -> Result<St
         no_column = literal(&format!("The data source {name} has no field ")),
     ))
 }
+
+/// `ds-<name>.cbl` for a JSON or Excel data source (spec 117 §7.3, T69): it names the file, the table and the request's
+/// columns, and `COBOL::"INSIGHT-FILE-ROWS"` reads the rows into the batch in one step.
+///
+/// - **The file** is the project's, by the path of the `.cdsrc`, read again on every request.
+/// - **Fields.** Each logical field becomes the column's `from`, a member's path or a header. A field the source does not
+///   have answers 90.
+/// - **Filters** are left to the runner, which applies every one: a file has no index to read less of it with.
+///
+/// Refused: a source of another kind, and a path, a table or a column that cannot be written into the program.
+pub fn file_data_program(ds: &cobolt_insight::model::DataSource) -> Result<String, String> {
+    let Some(kind) = ds.kind.file() else {
+        return Err(format!("the data source {} is not a JSON or Excel source", ds.name));
+    };
+    if !source_name_ok(&ds.name) {
+        return Err(format!("“{}” is not a data source's name: use 2 to 29 capital letters, digits or hyphens, a letter first and not a hyphen last", ds.name));
+    }
+    let name = ds.name.as_str();
+    let path = ds.path.as_deref().unwrap_or_default();
+    let table = ds.table.from.as_deref().unwrap_or("$");
+    for (what, text) in [("file", path), ("table", table)] {
+        if !physical_ok(text) || text.len() > FILE_NAME_WIDTH {
+            return Err(format!("the data source {name} reads the {what} “{text}”, which cannot be written into its program: one line of at most {FILE_NAME_WIDTH} characters"));
+        }
+    }
+    for c in &ds.table.columns {
+        let physical = c.from.as_deref().unwrap_or(&c.name);
+        if !physical_ok(physical) || physical.len() > FILE_NAME_WIDTH {
+            return Err(format!("the column {} of the data source {name} reads “{physical}”, which cannot be written into its program: one line of at most {FILE_NAME_WIDTH} characters", c.name));
+        }
+    }
+    let columns = column_map(ds, |c| c.from.clone().unwrap_or_else(|| c.name.clone()));
+    Ok(format!(
+        r#"{banner}      *> DS-{name}: the data program of the {word} data source {name} (spec 117 §7.3). The runner reads the table
+      *> of the file into the batch, and applies the request's filters.
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. DS-{name}.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 WS-NAME PIC X(30).
+       01 WS-COLUMN PIC X({FILE_NAME_WIDTH}).
+       01 WS-TEXT PIC X(1).
+       01 WS-ORDINAL PIC 9(3).
+       01 WS-F PIC 9(3).
+       01 WS-COLUMNS PIC X({all_columns}).
+       01 WS-COLUMNS-PTR PIC 9(9).
+       LINKAGE SECTION.
+{request}{result}
+       PROCEDURE DIVISION USING INSIGHT-REQUEST INSIGHT-RESULT.
+       MAIN-PARA.
+           MOVE "00" TO IS-STATUS
+           MOVE SPACES TO IS-MESSAGE
+           MOVE "N" TO IS-PUSHED-DOWN
+           MOVE SPACES TO WS-COLUMNS
+           MOVE 1 TO WS-COLUMNS-PTR
+           PERFORM VARYING WS-F FROM 1 BY 1 UNTIL WS-F > IR-FIELD-COUNT OR IS-STATUS NOT = "00"
+               MOVE IR-FIELD (WS-F) TO WS-NAME
+               PERFORM FIND-COLUMN
+               IF WS-F > 1
+                   STRING X"09" DELIMITED BY SIZE
+                       INTO WS-COLUMNS WITH POINTER WS-COLUMNS-PTR
+                   END-STRING
+               END-IF
+               STRING FUNCTION TRIM (WS-COLUMN) DELIMITED BY SIZE
+                   INTO WS-COLUMNS WITH POINTER WS-COLUMNS-PTR
+               END-STRING
+           END-PERFORM
+           IF IS-STATUS = "00"
+               COBOL::"INSIGHT-FILE-ROWS" ( IS-BATCH-HANDLE {path} "{word}" {table} "{header}" WS-COLUMNS IS-STATUS IS-MESSAGE )
+           END-IF
+           GOBACK.
+{find_column}"#,
+        banner = banner(),
+        word = kind.word(),
+        all_columns = (FILE_NAME_WIDTH + 1) * cobolt_insight::exec::MAX_FIELDS,
+        request = group("INSIGHT-REQUEST", REQUEST),
+        result = group("INSIGHT-RESULT", RESULT),
+        path = literal(path),
+        table = literal(table),
+        header = if ds.header.unwrap_or(true) { "Y" } else { "N" },
+        find_column = find_column_paragraph(name, &columns),
+    ))
+}
+
+/// The longest path, table or column name of a file a data program holds.
+const FILE_NAME_WIDTH: usize = 1000;
 
 /// The COBOL field a program source's column reads.
 fn program_field(c: &cobolt_insight::model::Column) -> String {

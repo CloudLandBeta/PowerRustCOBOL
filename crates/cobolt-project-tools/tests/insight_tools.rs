@@ -343,6 +343,28 @@ fn a_cobol_program_is_added_as_a_data_source() {
     clean(&dir);
 }
 
+/// Spec 117 M9 (T69): a JSON file and a workbook added, tested and sampled, each by its table.
+#[test]
+fn json_and_excel_files_are_added_as_data_sources() {
+    let dir = project("documents");
+    let mut t = tools(&dir);
+    std::fs::write(dir.join("data/orders.xlsx"), include_bytes!("../../cobolt-insight-files/tests/fixtures/orders.xlsx")).unwrap();
+    std::fs::write(dir.join("data/rates.json"), r#"{"rates": [{"code": "USD", "rate": 5.4}, {"code": "EUR", "rate": 6.25}]}"#).unwrap();
+    refused(&mut t, "datasource_add", json!({"kind": "excel", "path": "data/orders.xlsx"}), "say which 'from_table' of data/orders.xlsx to read: Orders, Sheet2");
+    refused(&mut t, "datasource_add", json!({"kind": "json", "path": "data/orders.xlsx"}), "is not a JSON file by its name's ending");
+    refused(&mut t, "datasource_add", json!({"kind": "excel", "path": "data/orders.xlsx", "from_table": "Nope"}), "orders.xlsx: it has no sheet Nope");
+    refused(&mut t, "datasource_add", json!({"kind": "json", "path": "../rates.json"}), "rates.json");
+    let part = ok(&mut t, "datasource_add", json!({"kind": "excel", "path": "data/orders.xlsx", "from_table": "Orders!A3:C5", "name": "FIRST-ORDERS"}));
+    assert_eq!(part["columns"].as_array().unwrap().len(), 3, "{part}");
+    let sample = ok(&mut t, "datasource_sample", json!({"name": "FIRST-ORDERS"}));
+    assert_eq!(sample["rows"], json!([["00017", "2026-01-05", "South"], ["00018", "2026-01-06", "North"]]), "{sample}");
+    let rates = ok(&mut t, "datasource_add", json!({"kind": "json", "path": "data/rates.json"}));
+    assert_eq!((rates["source"].as_str(), rates["table"].as_str()), (Some("RATES"), Some("rates")), "its one list needs no naming: {rates}");
+    let tested = ok(&mut t, "datasource_test", json!({"name": "RATES"}));
+    assert_eq!((tested["ok"].as_bool(), tested["kind"].as_str(), tested["rows"].as_u64()), (Some(true), Some("json"), Some(2)), "{tested}");
+    clean(&dir);
+}
+
 #[test]
 fn a_model_is_described_and_changed_whole_or_not_at_all() {
     let dir = project("model");

@@ -21427,8 +21427,8 @@ Making one takes three steps, which the Studio shows in its title bar (§27.3):
 
 Three rules shape everything in this chapter:
 
-- **The data stays in the Backend.** An insight reads indexed files, CSV files, SQL tables and the
-  rows of your own COBOL programs, through programs generated into the project's Backend. The page that draws the visuals holds
+- **The data stays in the Backend.** An insight reads indexed files, CSV, JSON and Excel files, SQL tables
+  and the rows of your own COBOL programs, through programs generated into the project's Backend. The page that draws the visuals holds
   no query text, no SQL and no PartiQL. It names the visual it wants and sends the filters as
   field names and values. The Backend builds the statement and applies the row and column
   policies.
@@ -21462,7 +21462,7 @@ manifest. You never edit the manifest by hand: the IDE and the agent tools do it
 
 | File | Manifest list | What it is |
 |---|---|---|
-| `insights/datasources/<NAME>.cdsrc` | `datasources` | One **data source**: a SQL table through a named connection, an indexed file through its `.cidx`, a CSV file, or a COBOL program of the Backend that hands over rows. It gives the source's logical table and the columns it exposes, with their names, types and keys. |
+| `insights/datasources/<NAME>.cdsrc` | `datasources` | One **data source**: a SQL table through a named connection, an indexed file through its `.cidx`, a CSV file, a JSON file, an Excel workbook, or a COBOL program of the Backend that hands over rows. It gives the source's logical table and the columns it exposes, with their names, types and keys. |
 | `insights/flows/<name>.cflow` | `flows` | A **query**: the steps that turn data sources into one table for visuals to read, ending in an *Output* that gives each field its label, its role and its aggregation. It also holds the **security**: row policies, column policies and who may read personal data. It holds names and formulas, never SQL. |
 | `insights/models/<name>.csem` | `models` | A **model**, for insights made before queries: the business names over the sources' columns. *Dimensions* are what you group by, *measures* are what you add up (with their aggregation and format), and the joins between tables. It also holds the **security**: row policies and column policies. |
 | `insights/<id>/insight.cins` | `insights` | The **insight**: its pages, its visuals, the queries it uses, its filters and its theme colors. This is the *draft*, the file the Studio edits. |
@@ -21606,15 +21606,15 @@ publisher, or **Download it now**.
 **Add Data Source…** asks what a data tool asks: a source, then its tables.
 
 1. **Choose a source on the left.** The window lists the project's SQL Connections, its `.cidx`
-   files, its CSV files and the Backend's data programs, with a search box. **New SQL connection…** opens the IDE's
+   files, its CSV files, its JSON and Excel files and the Backend's data programs, with a search box. **New SQL connection…** opens the IDE's
    connection dialog. The new connection is listed as soon as it is saved.
 2. **Tick the tables.** A SQL connection lists its tables and views (SQLite, PostgreSQL and
    MySQL), with a search box and **Select all**. An indexed or CSV file is one table. A
-   data program lists its records (*A COBOL program as a data source*, below). A table
+   JSON or Excel file lists its own (*A JSON file or an Excel workbook*, below), and a data program lists its records (*A COBOL program as a data source*, below). A table
    that one of the project's sources already reads says *already read by …* and is not ticked.
 3. **Look before adding.** The highlighted table shows its columns, with the type and key each
    will have, and its first 20 rows. For a CSV file, choose its separator (`,`, `;`, tab or `|`)
-   here, and whether its first line names the columns.
+   here, and whether its first line names the columns. An Excel sheet asks the same of its first row.
 4. **Add.** **Add *n* tables** writes one `.cdsrc` for each ticked table. Each source gets every
    column, typed as the database declares it (for a file, as its first 200 rows show), with the
    key the database declares or the `.cidx` primary key. A source's name is free in the project
@@ -21627,6 +21627,51 @@ before adding, use **Edit fields…** on the highlighted table. For each column 
 is used, its name, what it reads, its type, whether it is a key, whether it is hidden, and its
 sensitivity. You can also set the table's name in queries. A table that cannot be added says why,
 and the tables that could be added are written.
+
+**A JSON file or an Excel workbook as a data source.** Put the file in the project's `data` folder and
+it is listed in **Add Data Source…** under *JSON and Excel files*. (A workbook is listed from any folder of
+the project.) The Backend reads the file again for each answer, so a new copy of the file shows its new
+rows at the next refresh, with no Build. A file may have up to 512 MB.
+
+- **JSON** (`.json`, and `.jsonl` or `.ndjson` with a value on each line). Each list of objects in the file is a
+  table, named by its path: `$` when the file is itself the list, `$.data.items` for the list `items` inside
+  `data`. A file with one object and no list is a table of one row. A member is a column, and so is a member
+  of a member: `{"customer": {"name": "ACME"}}` gives the column `customer.name`, whose name in queries is
+  `customer_name`. A list inside a row is not a column.
+- **Excel** (`.xlsx`, `.xlsm`, `.xlsb`, `.xls`, and OpenDocument's `.ods`). Each sheet is a table. The header is
+  the first row with a value in more than half of the columns, so a title above the table does no harm.
+  Untick *First line names the columns* for a sheet without a header: its columns are then `A`, `B`, `C`. A
+  cell with a formula gives the value the workbook was saved with. An error such as `#N/A` counts as
+  missing.
+
+To read part of a sheet, change the `from` of its `.cdsrc` to the cells you want:
+
+```toml
+format = 1
+name   = "ORDERS"
+kind   = "excel"
+path   = "data/orders.xlsx"
+header = true
+
+[table]
+name = "orders"
+from = "Orders!A3:D"
+keys = ["order_no"]
+
+[[table.columns]]
+name = "order_no"
+from = "Order No"
+type = "text"
+
+[[table.columns]]
+name = "net_amount"
+from = "Net Amount"
+type = "decimal"
+```
+
+`A3:D` starts at the header's row and goes down to the last row that has a value. Column types come from the
+first 200 rows, as for a CSV file. Numbers written with leading zeros, such as `00123`, are read as text, so they
+keep their zeros.
 
 **A COBOL program as a data source.** When the rows need a calculation, a rule or a file no other
 kind reads, write a program that hands them over. It goes in `backend/src/`, and it takes the data
@@ -21742,6 +21787,10 @@ What the program does, in the contract's terms:
   it reads, which saves time over a large file. The Backend applies every filter again, and the row
   and column policies, so a program that ignores them still answers correctly. `IR-LIMIT`, when it
   is not zero, is how many rows are enough.
+- **A file can be read in one step.** `COBOL::"INSIGHT-FILE-ROWS"` hands back every row of a table of a JSON
+  file or an Excel workbook. Give it the batch handle, the path, `"JSON"` or `"EXCEL"`, the table, `"Y"` or `"N"`
+  for the header, the columns in the order of `IR-FIELD` with a tab between them, `IS-STATUS` and
+  `IS-MESSAGE`. Use it when the program chooses which file to read.
 - **To refuse**, move `90` to `IS-STATUS` and the reason to `IS-MESSAGE`. The visual shows it.
   Otherwise leave them as they are: `IS-STATUS` starts as `00`.
 
@@ -21893,7 +21942,7 @@ else *Visuals*.
 1. **Data**: the project's data sources. Select one to see its columns, with their type, whether
    they are a key and their sensitivity, and its first rows, which the IDE reads. **+ Add data
    source** does what the IDE's *Add Data Source* window does: choose a SQL connection, an indexed
-   file, a CSV file or a COBOL program, tick the tables, click one to look at it, and press **Add**. The IDE reads
+   file, a CSV, JSON or Excel file or a COBOL program, tick the tables, click one to look at it, and press **Add**. The IDE reads
    the database and writes the `.cdsrc` files; no user or password reaches the browser. A new SQL
    connection is made in the IDE, under **SQL Connections**, where its password is kept.
 2. **Queries**: the project's queries (*Building a query*, below). A ✓ marks the queries this
@@ -22626,7 +22675,7 @@ call:
 | `insight_to_queries` | *Convert to Queries*: an insight moved from its model to queries, all of it or nothing, with the queries written and `notes` to check |
 | `insight_render` | a picture of a page, at a form factor, read as an identity you choose (the row policies apply) |
 | `insight_publish`, `insight_versions`, `insight_restore`, `insight_promote` | publishing, listing versions, restoring one and promoting one to Test or Production |
-| `datasource_add`, `datasource_test`, `datasource_sample` | adding, testing and sampling a data source (20 rows at most). For `kind` `program`, give the `program` and, when it has several, the `record`; the program is run to read its rows. `datasource_add` gives each column a sensitivity, as the wizard proposes, with the reason in `why`; its `sensitivity` argument sets a column's yourself |
+| `datasource_add`, `datasource_test`, `datasource_sample` | adding, testing and sampling a data source (20 rows at most). For `kind` `json` or `excel`, give the `path` and, when the file has several tables, the `from_table`. For `kind` `program`, give the `program` and, when it has several, the `record`; the program is run to read its rows. `datasource_add` gives each column a sensitivity, as the wizard proposes, with the reason in `why`; its `sensitivity` argument sets a column's yourself |
 | `reference_add`, `reference_install` | adding a reference table from a project CSV (`insights/reference/`, the provider `ref.<name>` of a query's Enrich step; a column given no sensitivity is classified from its name and first rows, and the answer's `proposed` says why), and installing a dataset the product knows how to fetch: `ip_country` downloads IP-to-country data (PDDL-1.0) and checks its SHA-256; `sanctions_ofac` and `sanctions_eu` download an official sanctions list, or read the file at `path` |
 | `connector_add` | adding an outside service a query's Enrich step asks (`insights/reference/<name>.cconn`, the provider `web.<name>`, or `ai.<name>` for a language model): `gleif`, `nominatim`, `claude_model`, `local_model`, a blank one, or a file the agent writes. It sends nothing by itself, but a refresh of a query that uses it does |
 | `model_describe`, `model_apply_patch` | reading a model and changing it. A change that names a table or column no source has is refused. |
@@ -22788,8 +22837,8 @@ installed, replaces what they changed. On a development computer,
 - **Visuals.** A page draws the twelve visuals of the Studio. A version published before 2.1.251
   keeps the player it was published with, which draws eight: publish the insight again to see its
   treemaps, scatters, heatmaps and 3D columns.
-- **Not yet:** asking in words, notes, export, sharing, data sources other than SQL, indexed and
-  CSV, and moving or resizing cards with the mouse in the Studio. `Paper` shows the page's
+- **Not yet:** asking in words, notes, export, sharing, data sources other than SQL, indexed,
+  CSV, JSON and Excel files and COBOL programs, and moving or resizing cards with the mouse in the Studio. `Paper` shows the page's
   summary, not its drawn print layout with data.
 - **Identity and Backend.** The page reads its data through the Backend the form was given
   (`COBOLT_BACKEND_URL`), as the application, as the user of its `InsightIdentity`, or, on a

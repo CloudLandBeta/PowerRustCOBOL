@@ -8,7 +8,7 @@
 //! category opens.
 //!
 //! It asks what a data tool asks (operator, 2026-12-13: "get inspired by Amazon QuickSight"): a source on the
-//! left (one of the project's SQL Connections, `.cidx` files, CSV files or the Backend's data programs), then the source's tables, ticked. The
+//! left (one of the project's SQL Connections, `.cidx` files, CSV files, JSON and Excel files or the Backend's data programs), then the source's tables, ticked. The
 //! highlighted table shows its columns, with the type and key the source declares, and its first rows. **Add**
 //! makes one data source of each ticked table, with every column, its declared types and keys, and a free name:
 //! nothing more is asked. *Edit fields…* still lets a developer rename, type, key, hide or leave out a column
@@ -23,6 +23,7 @@
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver};
 
+use cobolt_insight::files::FileKind;
 use cobolt_insight::model::{ColumnType, DataSource, Sensitivity};
 use cobolt_project_tools::insight_source::{self as src, Detail, Pick, Ticked};
 pub use cobolt_project_tools::insight_source::Place;
@@ -74,6 +75,8 @@ pub struct DataSourceWizard {
     pub connections: Vec<String>,
     pub cidx_files: Vec<String>,
     pub csv_files: Vec<String>,
+    /// The JSON files and Excel workbooks (M9).
+    pub documents: Vec<String>,
     /// The Backend's data programs (M9), and what kept one from being read.
     pub programs: Vec<String>,
     pub unread: Vec<String>,
@@ -88,7 +91,7 @@ pub struct DataSourceWizard {
     /// The logical table's name given with *Edit fields…*, by table.
     pub logical: HashMap<String, String>,
     pub editing: bool,
-    /// A CSV file's separator and whether its first line names the columns.
+    /// A CSV file's separator, and whether its first line, or a sheet's first row, names the columns.
     pub delimiter: char,
     pub header: bool,
     pub error: Option<String>,
@@ -103,6 +106,7 @@ impl DataSourceWizard {
     /// data sources.
     pub fn new(root: ProjectRoot, connections: Vec<String>, credentials: Credentials, existing: Vec<DataSource>) -> Self {
         let (cidx_files, csv_files) = src::local_files(root.dir());
+        let documents = src::document_files(root.dir());
         let (programs, unread) = src::program_names(root.dir());
         DataSourceWizard {
             root,
@@ -111,6 +115,7 @@ impl DataSourceWizard {
             connections,
             cidx_files,
             csv_files,
+            documents,
             programs,
             unread,
             place: None,
@@ -172,7 +177,8 @@ impl DataSourceWizard {
         self.existing.iter().find(|ds| place.read_by(ds, table)).map(|ds| ds.name.clone())
     }
 
-    /// Choose where the tables come from. A SQL connection's tables, or a program's records, are read; a file is its one table,
+    /// Choose where the tables come from. A SQL connection's tables, a program's records, or the lists or sheets of a JSON
+    /// or Excel file, are read; an indexed or CSV file is its one table,
     /// highlighted, and ticked unless a source reads it already.
     pub fn choose(&mut self, place: Place) {
         self.tables.clear();
@@ -189,7 +195,7 @@ impl DataSourceWizard {
                 let (root, env) = (self.root.clone(), self.env());
                 self.run(move || Job::Tables(src::sql_target(&root, &connection, &env).and_then(|t| src::sql_tables(&t))));
             }
-            Place::Program(_) => {
+            Place::Program(_) | Place::File(_) => {
                 let (root, env) = (self.root.clone(), self.env());
                 self.run(move || Job::Tables(place.tables(&root, &env)));
             }
@@ -243,7 +249,7 @@ impl DataSourceWizard {
             Job::Tables(Ok(tables)) => {
                 let place = self.place.clone();
                 // A program's one record is ticked, as a file is.
-                let only = tables.len() == 1 && matches!(place, Some(Place::Program(_)));
+                let only = tables.len() == 1 && matches!(place, Some(Place::Program(_) | Place::File(_)));
                 self.tables = tables
                     .into_iter()
                     .map(|name| {
@@ -346,10 +352,11 @@ impl DataSourceWizard {
             let find = self.find_place.trim().to_lowercase();
             let mut chosen = None;
             egui::ScrollArea::vertical().id_salt("dsw_sources_list").auto_shrink([false, false]).show(ui, |ui| {
-                let groups: [(&str, &str, Vec<Place>, &str); 4] = [
+                let groups: [(&str, &str, Vec<Place>, &str); 5] = [
                     ("🗄", ide("SQL Connections"), self.connections.iter().cloned().map(Place::Sql).collect(), tr.dsw_no_connections),
                     ("🗂", ide("Indexed files"), self.cidx_files.iter().cloned().map(Place::Indexed).collect(), tr.dsw_no_cidx),
                     ("📄", ide("CSV files"), self.csv_files.iter().cloned().map(Place::Csv).collect(), tr.dsw_no_csv),
+                    ("📋", ide("JSON and Excel files"), self.documents.iter().cloned().map(Place::File).collect(), tr.dsw_no_document),
                     ("⚙", ide("COBOL programs"), self.programs.iter().cloned().map(Place::Program).collect(), tr.dsw_no_program),
                 ];
                 for (i, (icon, title, places, none)) in groups.into_iter().enumerate() {
@@ -384,7 +391,7 @@ impl DataSourceWizard {
         egui::CentralPanel::default().frame(egui::Frame::NONE.inner_margin(egui::Margin { left: 10, ..Default::default() })).show(ui, |ui| {
             let Some(place) = self.place.clone() else {
                 ui.add_space(24.0);
-                ui.label(egui::RichText::new(ide("Choose a source on the left: one of the project's SQL Connections, indexed files, CSV files or data programs.")).color(dim));
+                ui.label(egui::RichText::new(ide("Choose a source on the left: one of the project's SQL Connections, indexed files, CSV files, JSON and Excel files or data programs.")).color(dim));
                 if let Some(e) = &self.error {
                     ui.label(egui::RichText::new(e.as_str()).color(warn));
                 }
@@ -445,14 +452,17 @@ impl DataSourceWizard {
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new(&table).strong());
                     ui.label(egui::RichText::new(idef("{} columns", &[&detail.picks.len()])).small().color(dim));
-                    if let Place::Csv(_) = place {
+                    let csv = matches!(place, Place::Csv(_));
+                    if csv || matches!(&place, Place::File(f) if FileKind::of_path(f) == Some(FileKind::Excel)) {
                         let before = (self.delimiter, self.header);
-                        ui.label(tr.dsw_delimiter);
-                        egui::ComboBox::from_id_salt("dsw_delimiter").width(60.0).selected_text(delimiter_text(self.delimiter)).show_ui(ui, |ui| {
-                            for d in [',', ';', '\t', '|'] {
-                                ui.selectable_value(&mut self.delimiter, d, delimiter_text(d));
-                            }
-                        });
+                        if csv {
+                            ui.label(tr.dsw_delimiter);
+                            egui::ComboBox::from_id_salt("dsw_delimiter").width(60.0).selected_text(delimiter_text(self.delimiter)).show_ui(ui, |ui| {
+                                for d in [',', ';', '\t', '|'] {
+                                    ui.selectable_value(&mut self.delimiter, d, delimiter_text(d));
+                                }
+                            });
+                        }
                         ui.checkbox(&mut self.header, tr.dsw_header);
                         if before != (self.delimiter, self.header) && !busy {
                             self.edited.remove(&table);
@@ -790,6 +800,36 @@ mod tests {
         let s = &sources[0];
         assert_eq!((s.name.as_str(), s.table.name.as_str(), s.path.as_deref()), ("TARGETS-2026", "targets_2", Some("data/targets-2026.csv")));
         assert_eq!(s.table.columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["region", "period"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 117 M9: a workbook is a source on the left, its sheets are its tables, and a sheet may lack a header.
+    #[test]
+    fn a_workbook_is_a_source_and_its_sheets_are_its_tables() {
+        let (dir, w) = project("workbook");
+        assert!(w.documents.is_empty());
+        std::fs::write(dir.join("data/orders.xlsx"), include_bytes!("../../../cobolt-insight-files/tests/fixtures/orders.xlsx")).unwrap();
+        std::fs::write(dir.join("data/rates.json"), r#"[{"code": "USD", "rate": 5.4}]"#).unwrap();
+        let mut w = DataSourceWizard::new(ProjectRoot::open(&dir).unwrap(), vec![], Credentials::new(), existing(&dir));
+        assert_eq!(w.documents, ["data/orders.xlsx", "data/rates.json"]);
+        assert_eq!(click(&mut w, "data/orders.xlsx"), WizardRequest::None);
+        wait(&mut w);
+        assert_eq!(w.tables.iter().map(|r| (r.name.as_str(), r.ticked)).collect::<Vec<_>>(), [("Orders", false), ("Sheet2", false)]);
+        wait(&mut w);
+        w.header = false;
+        w.highlight("Sheet2".into());
+        wait(&mut w);
+        draw(&mut w);
+        assert_eq!(w.detail.as_ref().unwrap().preview.rows, [["Code", "Name"], ["S", "South"]], "{:?}", w.error);
+        // A file with one table: it is ticked, as a file that is its own table.
+        w.choose(Place::File("data/rates.json".into()));
+        wait(&mut w);
+        assert_eq!(w.tables.iter().map(|r| (r.name.as_str(), r.ticked)).collect::<Vec<_>>(), [("$", true)]);
+        wait(&mut w);
+        assert_eq!(click(&mut w, "Add 1 table"), WizardRequest::None);
+        wait(&mut w);
+        let WizardRequest::Add(sources) = draw(&mut w) else { panic!("{:?} {:?}", w.problems, w.error) };
+        assert_eq!((sources[0].name.as_str(), sources[0].path.as_deref(), sources[0].table.from.as_deref()), ("RATES", Some("data/rates.json"), Some("$")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

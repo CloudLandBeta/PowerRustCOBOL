@@ -1051,6 +1051,13 @@ pub extern "C" fn rt_ins_row(base: u32, handle: u32, row: u32, status: u32) {
     ins::row(base, handle, row, status);
 }
 
+/// `COBOL::"INSIGHT-FILE-ROWS" ( handle path format table header columns status message )` (ABI A64).
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn rt_ins_file(base: u32, handle: u32, path: u32, format: u32, table: u32, header: u32, columns: u32, status: u32, message: u32) {
+    ins::file_rows(base, handle, path, format, table, header, columns, status, message);
+}
+
 /// `COBOL::"INSIGHT-ANSWER" ( status message json length )` (ABI A63).
 #[no_mangle]
 pub extern "C" fn rt_ins_answer(base: u32, status: u32, message: u32, json: u32, length: u32) {

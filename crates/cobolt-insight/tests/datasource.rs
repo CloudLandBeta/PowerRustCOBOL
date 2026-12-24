@@ -140,7 +140,7 @@ fn datasource_a_definition_that_does_not_fit_its_kind_is_refused() {
     let e = ds_err(&LEDGER.replacen("connection = \"LEDGER-PG\"\n", "", 1));
     assert_eq!((e.path.as_str(), e.message.as_str()), ("connection", "a SQL source needs the name of one of the project's SQL Connections"));
     let e = ds_err(&CUSTMAST.replacen("name = \"customers\"\n", "name = \"customers\"\nfrom = \"custmast\"\n", 1));
-    assert_eq!((e.path.as_str(), e.message.as_str()), ("table.from", "is for SQL and COBOL program sources only, and this one is indexed"));
+    assert_eq!((e.path.as_str(), e.message.as_str()), ("table.from", "is for SQL, COBOL program, JSON and Excel sources only, and this one is indexed"));
     let e = ds_err(&TICKETS.replacen("path          = \"tickets-2026.csv\"\n", "", 1));
     assert_eq!(e.path, "path");
     // A COBOL program (M9): it names one, never a generated one, and no other kind does.
@@ -152,6 +152,15 @@ fn datasource_a_definition_that_does_not_fit_its_kind_is_refused() {
     assert_eq!((e.path.as_str(), e.message.as_str()), ("program", "a COBOL program source needs the PROGRAM-ID of a program of the Backend"));
     assert_eq!(ds_err(&program.replacen("BALANCES", "DS-LEDGER", 1)).path, "program");
     assert_eq!(ds_err(&TICKETS.replacen("path          =", "program = \"BALANCES\"\npath          =", 1)).path, "program");
+    // JSON and Excel files (M9): each names its table, a workbook always.
+    let json = LEDGER.replacen("kind       = \"sql\"", "kind       = \"json\"", 1).replacen("connection = \"LEDGER-PG\"\n", "path = \"data/ledger.json\"\n", 1);
+    assert_eq!(DataSource::from_toml(&json).unwrap().kind, SourceKind::Json);
+    assert_eq!(ds_err(&json.replacen("path = ", "header = true\npath = ", 1)).path, "header");
+    let excel = json.replacen("\"json\"", "\"excel\"", 1).replacen("ledger.json", "ledger.xlsx", 1);
+    let from = excel.lines().find(|l| l.starts_with("from") && l.contains("ledger")).expect("the fixture names its table").to_string();
+    assert_eq!(DataSource::from_toml(&excel.replacen("path = ", "header = false\npath = ", 1)).unwrap().header, Some(false));
+    let e = ds_err(&excel.replacen(&format!("{from}\n"), "", 1));
+    assert_eq!((e.path.as_str(), e.message.as_str()), ("table.from", "an Excel source needs the sheet its rows are in"));
     let e = ds_err(&LEDGER.replacen("keys = [\"cust_id\", \"month\"]", "keys = [\"cust_id\", \"period\"]", 1));
     assert_eq!((e.path.as_str(), e.message.as_str()), ("table.keys[1]", "`period` is not a column of the table"));
     let e = ds_err(&LEDGER.replacen("name   = \"quarter\"", "name   = \"month\"", 1));

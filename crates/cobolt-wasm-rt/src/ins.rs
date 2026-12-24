@@ -67,6 +67,26 @@ pub fn row(base: u32, handle: u32, row: u32, status: u32) {
     put_text(base, status, if refused { b"90" } else { b"00" });
 }
 
+/// `COBOL::"INSIGHT-FILE-ROWS" ( handle path format table header columns status message )` (A64): a table of a file read
+/// into the batch `handle`; `status` gets `00` and `message` spaces, or `90` and the reason.
+#[allow(clippy::too_many_arguments)]
+pub fn file_rows(base: u32, handle: u32, path: u32, format: u32, table: u32, header: u32, columns: u32, status: u32, message: u32) {
+    let h = whole_number(base, handle).max(0);
+    // A number among the texts is written in its own place. Places 2 and up are the answer area's, which the runner
+    // writes only once it has read the texts.
+    let (pa, pl) = arg_text(base, path, 0);
+    let (fa, fl) = arg_text(base, format, 1);
+    let (ta, tl) = arg_text(base, table, 2);
+    let (ha, hl) = arg_text(base, header, 3);
+    let (ca, cl) = arg_text(base, columns, 4);
+    let (buf, cap) = answer_area();
+    // SAFETY: the runner reads the five texts, then writes at most `cap` bytes at `buf`.
+    let n = unsafe { host::ins_file(h, pa, pl, fa, fl, ta, tl, ha, hl, ca, cl, buf, cap) };
+    let n = (n.max(0) as u32).min(cap);
+    put_text(base, status, if n == 0 { b"00" } else { b"90" });
+    put_text(base, message, mem::bytes(buf, n));
+}
+
 /// `COBOL::"INSIGHT-ANSWER" ( status message json length )`: the answer as JSON in at most the width of `json`, as the
 /// interpreter fits it (`stored_width`), and its length; the status and the message as `set_str` puts them. A JSON
 /// receiver wider than the answer area takes the bytes where it is, then spaces to its end, as a `MOVE` of characters

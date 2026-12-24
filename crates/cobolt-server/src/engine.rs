@@ -38,6 +38,11 @@ use cobolt_wire::error::{codes, CallError, ErrorClass};
 use crate::backend::ExportedProgram;
 use crate::config::Configurations;
 
+pub use cobolt_insight::files::ReadRows;
+
+/// The reader each engine gives a data program's JSON and Excel files (`COBOL::"INSIGHT-FILE-ROWS"`, spec 117 T69).
+pub const READ_FILES: ReadRows = cobolt_insight_files::read;
+
 /// What `COBOL::"AUTH-OP"` reaches: one identity operation, its `AUTH-REQUEST`
 /// group as JSON in, its `AUTH-RESULT` group as JSON out (WASM-009 D4). The
 /// backend's identity service implements it; an engine hands it to the program.

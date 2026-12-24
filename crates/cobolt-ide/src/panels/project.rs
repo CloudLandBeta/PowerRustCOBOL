@@ -1195,6 +1195,8 @@ impl ProjectPanel {
                     Some(SourceKind::Indexed) => tr.ins_kind_indexed,
                     Some(SourceKind::Csv) => tr.ins_kind_csv,
                     Some(SourceKind::Program) => tr.ins_kind_program,
+                    Some(SourceKind::Json) => tr.ins_kind_json,
+                    Some(SourceKind::Excel) => tr.ins_kind_excel,
                     None => tr.ins_unreadable,
                 };
                 let resp = row(ui, "database", &s.name, kind, s.problem.as_deref());

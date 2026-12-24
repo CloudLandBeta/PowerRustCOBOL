@@ -618,6 +618,19 @@ fn the_data_step_adds_a_data_source_through_its_api() {
     assert_eq!((status, added["added"][0]["name"].as_str()), (200, Some("RECEIVABLES")), "{added}");
     assert_eq!(ask("/api/source/tables", json!({"kind": "program", "name": "HEALTH"})).0, 400, "not a data program");
 
+    // A workbook (117 M9): its sheets, one looked at and added; a file the project does not list is not read.
+    assert_eq!(places["files"], json!([]));
+    std::fs::write(proj.join("data/branches.xlsx"), include_bytes!("../../cobolt-insight-files/tests/fixtures/orders.xlsx")).unwrap();
+    let places: serde_json::Value = serde_json::from_str(&get(p, "/api/places", Some(&cookie)).body).unwrap();
+    assert_eq!(places["files"], json!(["data/branches.xlsx"]));
+    let (status, sheets) = ask("/api/source/tables", json!({"kind": "file", "name": "data/branches.xlsx"}));
+    assert_eq!((status, &sheets["tables"][1]["name"]), (200, &json!("Sheet2")), "{sheets}");
+    let (status, look) = ask("/api/source/look", json!({"kind": "file", "name": "data/branches.xlsx", "table": "Sheet2", "header": false}));
+    assert_eq!((status, &look["rows"]), (200, &json!([["Code", "Name"], ["S", "South"]])), "{look}");
+    let (status, added) = ask("/api/source/add", json!({"kind": "file", "name": "data/branches.xlsx", "tables": ["Sheet2"]}));
+    assert_eq!((status, &added["added"][0]["from"]), (200, &json!("Sheet2")), "{added}");
+    assert_eq!(ask("/api/source/tables", json!({"kind": "file", "name": "../branches.xlsx"})).0, 400);
+
     // Its tables, and which a source reads already.
     let ledger = json!({"kind": "sql", "name": "LEDGER"});
     let (status, tables) = ask("/api/source/tables", ledger.clone());

@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+#
+# Licensed under the Apache License, Version 2.0.
+# See the LICENSE file in the project root for full license information.
+[package]
+name         = "cobolt-insight-files"
+description  = "The rows of a JSON file or an Excel workbook, for a data source of Visual Insights (spec 117 M9)"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+
+# Pure Rust only, and nothing beyond what the two formats need: the Backend runner links this.
+[dependencies]
+cobolt-insight = { path = "../cobolt-insight" }
+# A number keeps the digits the file holds, which an f64 would not.
+serde_json = { workspace = true, features = ["raw_value"] }
+serde      = { workspace = true }
+# As cobolt-docs has it: the first releases without RUSTSEC-2026-0628.
+calamine   = { version = "0.40", default-features = false }
+
+[dev-dependencies]
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }

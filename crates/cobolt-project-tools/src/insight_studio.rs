@@ -482,7 +482,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
         let answer = with_root(shared, |_, root| {
             let (indexed, csv) = src::local_files(root.dir());
             let (programs, unread) = src::program_names(root.dir());
-            Ok(json!({"connections": connections(root)?, "indexed": indexed, "csv": csv, "programs": programs, "unread": unread}))
+            Ok(json!({"connections": connections(root)?, "indexed": indexed, "csv": csv, "files": src::document_files(root.dir()), "programs": programs, "unread": unread}))
         });
         return api(&mut stream, answer, head_only);
     }
@@ -669,8 +669,8 @@ fn without_secrets(text: String, secrets: &[String]) -> String {
 }
 
 /// **Add data source** in the Data step (spec 124 T6, R5, R6), as the IDE's window does it, over the same code. Each
-/// is a POST of the Studio's page, with `{"kind": "sql"|"indexed"|"csv", "name"}`, where `name` is one
-/// `/api/places` lists: never another path or connection string. A CSV file adds `"delimiter"` and `"header"`.
+/// is a POST of the Studio's page, with `{"kind": "sql"|"indexed"|"csv"|"file"|"program", "name"}`, where `name` is one
+/// `/api/places` lists: never another path or connection string. A CSV file adds `"delimiter"` and `"header"`, a workbook `"header"`.
 ///
 /// - `/api/source/tables`: `{"tables": [{"name", "readBy"}]}`, `readBy` the source that reads it already.
 /// - `/api/source/look` `{"table"}`: its columns as they would be added, and its first rows.
@@ -693,7 +693,8 @@ fn source_route(shared: &Shared, path: &str, body: &[u8]) -> Result<Value, ApiEr
             "indexed" => (src::Place::Indexed(name.clone()), indexed),
             "csv" => (src::Place::Csv(name.clone()), csvs),
             "program" => (src::Place::Program(name.clone()), src::program_names(root.dir()).0),
-            _ => return Err(ApiError::Bad("\"kind\": sql, indexed, csv or program".into())),
+            "file" => (src::Place::File(name.clone()), src::document_files(root.dir())),
+            _ => return Err(ApiError::Bad("\"kind\": sql, indexed, csv, file or program".into())),
         };
         if !listed.contains(&name) {
             return Err(ApiError::Bad(format!("the project has no {name} to read tables from")));

@@ -267,6 +267,10 @@ impl CallHost for Host {
         self.outside.clone()
     }
 
+    fn files_reader(&self) -> Option<cobolt_server::engine::ReadRows> {
+        Some(cobolt_server::engine::READ_FILES)
+    }
+
     fn cancel_requested(&self) -> bool {
         self.requested.load(Ordering::SeqCst)
     }

@@ -46,6 +46,11 @@ pub trait CallHost: Send {
     fn outside(&self) -> Option<std::sync::Arc<dyn cobolt_insight::enrich::connector::Outside>> {
         None
     }
+    /// The reader of a data program's JSON and Excel files (`COBOL::"INSIGHT-FILE-ROWS"`, spec 117 T69; the
+    /// interpreter's `BackendHooks::files_reader`).
+    fn files_reader(&self) -> Option<cobolt_insight::files::ReadRows> {
+        None
+    }
     /// The caller has asked to cancel.
     fn cancel_requested(&self) -> bool;
     /// `WS-FILE-PATH`: where the file named `id` is on disk.
@@ -105,6 +110,10 @@ impl Verbs {
         if let Some(h) = self.host.as_mut() {
             h.refused(code, note, about);
         }
+    }
+
+    pub(crate) fn files_reader(&self) -> Option<cobolt_insight::files::ReadRows> {
+        self.host.as_ref().and_then(|h| h.files_reader())
     }
 
     /// `WS-FAIL`: record the failure. The module ends its run.

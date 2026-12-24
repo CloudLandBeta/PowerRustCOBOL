@@ -68,6 +68,9 @@ pub struct BackendHooks {
     pub refreshes: bool,
     /// How that refresh's connectors reach their services (spec 118 T22): given by the server to its own refreshes only.
     pub outside: Option<Arc<dyn cobolt_insight::enrich::connector::Outside>>,
+    /// The reader of a data program's JSON and Excel files (`COBOL::"INSIGHT-FILE-ROWS"`, spec 117 T69). The host brings
+    /// it, so an application that has no Backend links no spreadsheet reader.
+    pub files_reader: Option<cobolt_insight::files::ReadRows>,
 }
 
 /// What `COBOL::"AUTH-OP"` reaches: one identity operation, its `AUTH-REQUEST`
@@ -795,6 +798,31 @@ impl Interpreter {
         // A refused row does not end the call: the data program sees 90 and stops, and
         // INSIGHT-ANSWER answers 90 with the reason.
         self.env.set_str(&status, if outcome.is_ok() { "00" } else { "90" });
+        Ok(())
+    }
+
+    /// `COBOL::"INSIGHT-FILE-ROWS"( handle path format table header columns status message )` (spec 117 T69): the rows of
+    /// a table of a JSON file or an Excel workbook, read natively into the data program's batch. Status `00`, or `90`
+    /// with the reason. A relative path is the Backend's folder's, as every file it opens.
+    pub(super) fn builtin_insight_file_rows(&mut self, using: &[CallArg], span: Span) -> Result<(), RuntimeError> {
+        if using.len() < 8 {
+            return Err(RuntimeError::General {
+                message: "COBOL::\"INSIGHT-FILE-ROWS\" needs a handle, a path, a format, a table, whether it has a header, the columns, a status and a message".into(),
+            });
+        }
+        let handle = self.eval_call_arg(&using[0], span)?.as_f64().max(0.0) as usize;
+        let mut text = Vec::with_capacity(5);
+        for a in &using[1..6] {
+            text.push(self.eval_call_arg(a, span)?.as_display_string());
+        }
+        let path = super::anchor_relative_path(text[0].trim());
+        let read = self.remote.hooks.as_ref().and_then(|h| h.files_reader);
+        let run = self.insight_run("INSIGHT-FILE-ROWS")?;
+        let outcome = cobolt_insight::files::FileAsk::of_operands(path.into(), &text[1], &text[2], &text[3], &text[4]).and_then(|ask| run.add_file(handle, &ask, read));
+        let status = self.expr_to_name(call_arg_expr(&using[6]));
+        self.env.set_str(&status, if outcome.is_ok() { "00" } else { "90" });
+        let message = self.expr_to_name(call_arg_expr(&using[7]));
+        self.env.set_str(&message, &outcome.err().unwrap_or_default());
         Ok(())
     }
 

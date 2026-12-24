@@ -11223,6 +11223,7 @@ impl Interpreter {
             //   (WASM-003 R12).
             "COBOL-WS-CLAIM" => self.builtin_ws_claim(using, span)?,
             "COBOL-INSIGHT-ANSWER" => self.builtin_insight_answer(using, span)?,
+            "COBOL-INSIGHT-FILE-ROWS" => self.builtin_insight_file_rows(using, span)?,
             "COBOL-INSIGHT-NEXT-REQUEST" => self.builtin_insight_next_request(using, span)?,
             "COBOL-INSIGHT-ROW" => self.builtin_insight_row(using, span)?,
             "COBOL-INSIGHT-SQL-PARSE" => self.builtin_insight_sql_parse(using, span)?,

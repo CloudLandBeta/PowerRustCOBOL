@@ -13,6 +13,7 @@
 //! and the Data step's stage: each data source with its columns, and the first rows of the one selected, with **Add
 //! data source** (T6), which walks a connection or file, its tables, a look and *Add*.
 
+use cobolt_insight::files::FileKind;
 use serde_json::Value;
 
 use crate::doc::Doc;
@@ -55,6 +56,8 @@ pub struct StepTexts {
     pub no_connections: &'static str,
     pub no_indexed: &'static str,
     pub no_csv: &'static str,
+    pub documents: &'static str,
+    pub no_documents: &'static str,
     pub programs: &'static str,
     pub program: &'static str,
     pub no_programs: &'static str,
@@ -94,7 +97,7 @@ impl StepTexts {
     }
 
     /// Every string, for the test that holds each language to having all of them.
-    pub fn all(&self) -> [&'static str; 58] {
+    pub fn all(&self) -> [&'static str; 60] {
         [
             self.steps,
             self.data,
@@ -130,6 +133,8 @@ impl StepTexts {
             self.no_connections,
             self.no_indexed,
             self.no_csv,
+            self.documents,
+            self.no_documents,
             self.programs,
             self.program,
             self.no_programs,
@@ -196,10 +201,12 @@ static EN: StepTexts = StepTexts {
     no_connections: "The project has no SQL connection yet.",
     no_indexed: "The project has no indexed file (.cidx).",
     no_csv: "The project has no CSV file. Put one in its data folder.",
+    documents: "JSON and Excel files",
+    no_documents: "The project has no Excel workbook and no JSON file in a data folder.",
     programs: "COBOL programs",
     program: "COBOL program",
     no_programs: "The Backend has no data program: one in backend/src that takes INSIGHT-REQUEST and INSIGHT-RESULT.",
-    choose_place: "Choose where the tables come from: one of the project's SQL connections, indexed files, CSV files or data programs.",
+    choose_place: "Choose where the tables come from: one of the project's SQL connections, indexed files, CSV files, JSON and Excel files or data programs.",
     tables_in: "Tables in {}",
     select_all: "Select all",
     tick_note: "Tick the tables to add. Each becomes a data source with every column, typed and keyed as the source declares.",
@@ -258,10 +265,12 @@ static ES: StepTexts = StepTexts {
     no_connections: "El proyecto aún no tiene conexiones SQL.",
     no_indexed: "El proyecto no tiene archivos indexados (.cidx).",
     no_csv: "El proyecto no tiene archivos CSV. Coloque uno en su carpeta data.",
+    documents: "Archivos JSON y Excel",
+    no_documents: "El proyecto no tiene libros de Excel ni archivos JSON en una carpeta data.",
     programs: "Programas COBOL",
     program: "Programa COBOL",
     no_programs: "El Backend no tiene programas de datos: uno en backend/src que reciba INSIGHT-REQUEST e INSIGHT-RESULT.",
-    choose_place: "Elija de dónde vienen las tablas: una de las conexiones SQL, archivos indexados, archivos CSV o programas de datos del proyecto.",
+    choose_place: "Elija de dónde vienen las tablas: una de las conexiones SQL, archivos indexados, archivos CSV, JSON y Excel o programas de datos del proyecto.",
     tables_in: "Tablas de {}",
     select_all: "Seleccionar todo",
     tick_note: "Marque las tablas que quiere agregar. Cada una se convierte en una fuente de datos con todas sus columnas, con los tipos y claves que declara el origen.",
@@ -320,10 +329,12 @@ static PT: StepTexts = StepTexts {
     no_connections: "O projeto ainda não tem conexão SQL.",
     no_indexed: "O projeto não tem arquivo indexado (.cidx).",
     no_csv: "O projeto não tem arquivo CSV. Coloque um na pasta data.",
+    documents: "Arquivos JSON e Excel",
+    no_documents: "O projeto não tem planilha do Excel nem arquivo JSON em uma pasta data.",
     programs: "Programas COBOL",
     program: "Programa COBOL",
     no_programs: "O Backend não tem programa de dados: um em backend/src que receba INSIGHT-REQUEST e INSIGHT-RESULT.",
-    choose_place: "Escolha de onde vêm as tabelas: uma das conexões SQL, arquivos indexados, arquivos CSV ou programas de dados do projeto.",
+    choose_place: "Escolha de onde vêm as tabelas: uma das conexões SQL, arquivos indexados, arquivos CSV, JSON e Excel ou programas de dados do projeto.",
     tables_in: "Tabelas de {}",
     select_all: "Selecionar tudo",
     tick_note: "Marque as tabelas que quer adicionar. Cada uma vira uma fonte de dados com todas as colunas, com os tipos e as chaves que a origem declara.",
@@ -382,10 +393,12 @@ static JA: StepTexts = StepTexts {
     no_connections: "プロジェクトにはまだ SQL 接続がありません。",
     no_indexed: "プロジェクトに索引ファイル（.cidx）がありません。",
     no_csv: "プロジェクトに CSV ファイルがありません。data フォルダーに置いてください。",
+    documents: "JSON と Excel ファイル",
+    no_documents: "プロジェクトに Excel ブックも、data フォルダーの JSON ファイルもありません。",
     programs: "COBOL プログラム",
     program: "COBOL プログラム",
     no_programs: "バックエンドにデータプログラムがありません。INSIGHT-REQUEST と INSIGHT-RESULT を受け取るプログラムを backend/src に置いてください。",
-    choose_place: "表の取得元を選んでください。プロジェクトの SQL 接続、索引ファイル、CSV ファイル、データプログラムのいずれかです。",
+    choose_place: "表の取得元を選んでください。プロジェクトの SQL 接続、索引ファイル、CSV ファイル、JSON・Excel ファイル、データプログラムのいずれかです。",
     tables_in: "{} の表",
     select_all: "すべて選択",
     tick_note: "追加する表にチェックを付けてください。各表はすべての列を持つデータソースになり、型とキーはソースの宣言どおりです。",
@@ -444,10 +457,12 @@ static ZH: StepTexts = StepTexts {
     no_connections: "项目还没有 SQL 连接。",
     no_indexed: "项目没有索引文件（.cidx）。",
     no_csv: "项目没有 CSV 文件。请放一个到 data 文件夹。",
+    documents: "JSON 和 Excel 文件",
+    no_documents: "项目没有 Excel 工作簿，data 文件夹中也没有 JSON 文件。",
     programs: "COBOL 程序",
     program: "COBOL 程序",
     no_programs: "后端没有数据程序：即 backend/src 中接收 INSIGHT-REQUEST 和 INSIGHT-RESULT 的程序。",
-    choose_place: "选择表的来源：项目的某个 SQL 连接、索引文件、CSV 文件或数据程序。",
+    choose_place: "选择表的来源：项目的某个 SQL 连接、索引文件、CSV 文件、JSON 和 Excel 文件或数据程序。",
     tables_in: "{} 中的表",
     select_all: "全选",
     tick_note: "勾选要添加的表。每个表都会成为一个包含全部列的数据源，类型和键沿用来源的声明。",
@@ -506,10 +521,12 @@ static FR: StepTexts = StepTexts {
     no_connections: "Le projet n'a pas encore de connexion SQL.",
     no_indexed: "Le projet n'a aucun fichier indexé (.cidx).",
     no_csv: "Le projet n'a aucun fichier CSV. Placez-en un dans son dossier data.",
+    documents: "Fichiers JSON et Excel",
+    no_documents: "Le projet n'a ni classeur Excel, ni fichier JSON dans un dossier data.",
     programs: "Programmes COBOL",
     program: "Programme COBOL",
     no_programs: "Le Backend n'a aucun programme de données : un programme de backend/src qui reçoit INSIGHT-REQUEST et INSIGHT-RESULT.",
-    choose_place: "Choisissez d'où viennent les tables : l'une des connexions SQL, fichiers indexés, fichiers CSV ou programmes de données du projet.",
+    choose_place: "Choisissez d'où viennent les tables : l'une des connexions SQL, fichiers indexés, fichiers CSV, JSON et Excel ou programmes de données du projet.",
     tables_in: "Tables de {}",
     select_all: "Tout sélectionner",
     tick_note: "Cochez les tables à ajouter. Chacune devient une source de données avec toutes ses colonnes, typées et avec les clés que la source déclare.",
@@ -677,6 +694,8 @@ pub fn sources_stage(doc: &Doc, selected: Option<&str>, sample: Option<&Value>, 
             esc(match word(&d.kind).as_str() {
                 "indexed" => t.indexed_file,
                 "csv" => "CSV",
+                "json" => "JSON",
+                "excel" => "Excel",
                 "program" => t.program,
                 _ => "SQL",
             }),
@@ -729,6 +748,7 @@ pub fn add_panel(a: &Value, t: &StepTexts) -> String {
         ("sql", "connections", t.sql_connections, t.no_connections),
         ("indexed", "indexed", t.indexed_files, t.no_indexed),
         ("csv", "csv", t.csv_files, t.no_csv),
+        ("file", "files", t.documents, t.no_documents),
         ("program", "programs", t.programs, t.no_programs),
     ] {
         out.push_str(&format!("<h4>{}</h4>", esc(title)));
@@ -778,14 +798,23 @@ pub fn add_panel(a: &Value, t: &StepTexts) -> String {
             ));
         }
         out.push_str("</ul>");
-        if kind == "csv" {
+        let csv = kind == "csv";
+        // Both may lack a first row that names the columns.
+        let headed = csv || (kind == "file" && FileKind::of_path(name) == Some(FileKind::Excel));
+        if headed {
+            out.push_str("<div class=\"scsv\">");
+        }
+        if csv {
             let d = text("delimiter");
-            out.push_str(&format!("<div class=\"scsv\"><label>{} <select data-csv=\"delimiter\">", esc(t.separator)));
+            out.push_str(&format!("<label>{} <select data-csv=\"delimiter\">", esc(t.separator)));
             for (v, shown) in [(",", ","), (";", ";"), ("\t", "Tab"), ("|", "|")] {
                 out.push_str(&format!("<option value=\"{}\"{}>{shown}</option>", esc(v), if v == d || (d.is_empty() && v == ",") { " selected" } else { "" }));
             }
+            out.push_str("</select></label>");
+        }
+        if headed {
             out.push_str(&format!(
-                "</select></label><label><input type=\"checkbox\" data-csv=\"header\"{}> {}</label></div>",
+                "<label><input type=\"checkbox\" data-csv=\"header\"{}> {}</label></div>",
                 if a["header"].as_bool().unwrap_or(true) { " checked" } else { "" },
                 esc(t.header)
             ));

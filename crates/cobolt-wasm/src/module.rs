@@ -893,7 +893,7 @@ fn compile_forms(forms: &[FormSpec<'_>], opts: &Options, project: bool) -> GenRe
     // environment ones of a desktop module's. Each is backed by a host import
     // of the same name, in the `pr` namespace or, for a desktop capability, in
     // `prn` (ABI A27, A29).
-    const GLUE_ORDER: [&str; 43] = [
+    const GLUE_ORDER: [&str; 44] = [
         "flush",
         "abort",
         "query",
@@ -937,6 +937,7 @@ fn compile_forms(forms: &[FormSpec<'_>], opts: &Options, project: bool) -> GenRe
         "ins_next",
         "ins_row",
         "ins_answer",
+        "ins_file",
     ];
     let mut glue_needed: BTreeSet<&'static str> = BTreeSet::new();
     glue_needed.insert("flush");
@@ -1046,6 +1047,8 @@ fn compile_forms(forms: &[FormSpec<'_>], opts: &Options, project: bool) -> GenRe
             "ins_next" => same(&mut types, &[I32, I32], &[I64]),
             "ins_row" => same(&mut types, &[I64, I32, I32], &[I32]),
             "ins_answer" => same(&mut types, &[I32, I32, I32, I32], &[I64]),
+            // A64: the handle, the five texts as (address, length), the answer area.
+            "ins_file" => same(&mut types, &[I64, I32, I32, I32, I32, I32, I32, I32, I32, I32, I32, I32, I32], &[I32]),
             _ => (ty_i32_i32_ret, ty_i32_i32_i32_ret), // file_read
         };
         glue_sigs.insert(g, pair);
@@ -1394,6 +1397,7 @@ fn compile_forms(forms: &[FormSpec<'_>], opts: &Options, project: bool) -> GenRe
         ("ins_next", 2),
         ("ins_row", 3),
         ("ins_answer", 4),
+        ("ins_file", 13),
     ] {
         if let Some(&at) = glue_final.get(g) {
             let mut f = Function::new([]);

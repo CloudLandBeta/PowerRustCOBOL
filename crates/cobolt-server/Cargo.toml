@@ -37,7 +37,7 @@ server = [
     "dep:redb", "dep:windows-sys",
     "cobolt-wire/channel",
     "dep:leptos", "dep:leptos_axum", "dep:leptos_router", "dep:axum", "dep:hyper", "dep:hyper-util",
-    "dep:cobolt-insight",
+    "dep:cobolt-insight", "dep:cobolt-insight-files",
 ]
 
 # The interpreter as the engine that runs the exported programs (`exec::InterpreterEngine`): the
@@ -91,6 +91,8 @@ cobolt-runtime  = { path = "../cobolt-runtime", default-features = false, option
 # Spec 117 T64 (plan §10.2 C5): the installed Backend answers the operator's `insight` commands
 # on its own installation (`cobolt_insight::operate`). Standard library, serde, toml and sha2.
 cobolt-insight  = { path = "../cobolt-insight", optional = true }
+# Spec 117 M9: the JSON files and Excel workbooks a data source reads.
+cobolt-insight-files = { path = "../cobolt-insight-files", optional = true }
 # JSON Web Tokens verified with the RustCrypto backend (rsa, p256, p384, hmac,
 # sha2, ed25519-dalek): pure Rust, no ring, no aws-lc-rs.
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"], optional = true }

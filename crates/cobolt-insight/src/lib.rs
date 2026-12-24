@@ -36,6 +36,7 @@ pub mod enrich;
 pub mod exec;
 pub mod extract;
 pub mod fields;
+pub mod files;
 pub mod filters;
 pub mod flow;
 pub mod formula;

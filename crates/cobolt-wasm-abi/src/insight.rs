@@ -37,10 +37,17 @@ pub const IMPORT: &str = "ins_parse";
 pub const IMPORT_NEXT: &str = "ins_next";
 /// `INSIGHT-ROW`'s import.
 pub const IMPORT_ROW: &str = "ins_row";
+/// `INSIGHT-FILE-ROWS`'s import (A64).
+///
+/// `ins_file(handle: i64, path, path_len, format, format_len, table, table_len, header, header_len, columns, columns_len,
+/// buf, cap) -> i32`: a table of a JSON file or an Excel workbook read into the batch `handle`. 0 when it was read, else
+/// the bytes of the reason, written at `buf` (at most `cap`): the built-in's status 90. The five texts are read before
+/// anything is written, so they may lie in the answer area.
+pub const IMPORT_FILE: &str = "ins_file";
 /// `INSIGHT-ANSWER`'s import.
 pub const IMPORT_ANSWER: &str = "ins_answer";
 /// Every import of the capability `insights`, in ABI order.
-pub const IMPORTS: [&str; 4] = [IMPORT, IMPORT_NEXT, IMPORT_ROW, IMPORT_ANSWER];
+pub const IMPORTS: [&str; 5] = [IMPORT, IMPORT_NEXT, IMPORT_ROW, IMPORT_ANSWER, IMPORT_FILE];
 
 /// `ins_next`'s answer: the handle in bits 32 to 62, the record's bytes in bits 0 to 31.
 pub fn pack_next(handle: u32, len: u32) -> i64 {

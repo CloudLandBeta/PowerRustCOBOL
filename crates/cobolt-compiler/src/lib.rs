@@ -4826,7 +4826,7 @@ fn walk_controls(controls: &[cobolt_forms::Control]) -> Vec<&cobolt_forms::Contr
 /// [`sdk_manifest`] names exactly this list as the workspace members — keeping
 /// both beside [`resolve_workspace_root`] is what stops the shipped layout and
 /// the layout we look for from drifting apart.
-pub const SDK_CRATES: [&str; 24] = [
+pub const SDK_CRATES: [&str; 25] = [
     "cobolt-ast",
     "cobolt-codegen",
     // Decimal arithmetic, shared by the interpreter and the WebAssembly
@@ -4848,6 +4848,8 @@ pub const SDK_CRATES: [&str; 24] = [
     // spec 117 — Visual Insights: the query parser and the service core. `cobolt-runtime` depends on it for
     // `COBOL::"INSIGHT-SQL-PARSE"` (T13a), so the closure guard requires it here, and `cobolt-secret-scan` with it.
     "cobolt-insight",
+    // spec 117 M9 — the JSON files and Excel workbooks a data source reads. `cobolt-server` depends on it.
+    "cobolt-insight-files",
     // spec 068 — the application Knowledge Base. `cobolt-runtime` depends on
     // it (feature `kb`), so the closure guard below requires it here.
     "cobolt-kb",
@@ -6464,8 +6466,9 @@ The runtime's built-in calls — HTTP, SQL, files, pictures, native dialogs, API
 | `COBOL::"IMAGE-INFO"` | path in, width out, height out, format out, status out | A picture's upright size and its format (`PNG`, `JPEG`, `GIF`, `WEBP`, `BMP`, `TIFF`), read from its header |
 | `COBOL::"INIT-FORM"` | [form-name in] | Initialise the form (generated code calls it) |
 | `COBOL::"INSIGHT-ANSWER"` | status out, message out, json out, json-length out | On the backend only (the Visual Insights service), after every source was asked: the rows each data program handed back are joined, filtered again, grouped, sorted and limited as the statement says, and the answer is written to `json` as `{"columns":[…],"rows":[[…],…]}` (numbers as numbers, NULL as `null`) with its length. Status `00`; `10` when whole rows were left out so it fits `json` (the message says so); `90` with the reason, such as a data program's row that does not match its request |
+| `COBOL::"INSIGHT-FILE-ROWS"` | handle in, path in, format in, table in, header in, columns in, status out, message out | On the backend only: every row of one table of a file, read into a data program's batch in one step. `format` is `JSON` (one document, or a value on each line) or `EXCEL` (`.xlsx`, `.xlsm`, `.xlsb`, `.xls` and `.ods`). `table` is, for JSON, the path of a list of objects, such as `$` or `$.data.items`; for Excel, a sheet, or cells of one, such as `Sales!A4:F`. `header` is `N` when an Excel table has no header, and its columns are then its letters. `columns` names the values of each row, in its request's field order, separated by `X"09"`: for JSON a member's path, such as `customer.name`; for Excel a header. Status `00`; `90` with the reason in `message` when the file, the table or a column is not there or the file cannot be read |
 | `COBOL::"INSIGHT-NEXT-REQUEST"` | request out, handle out | On the backend only, after `INSIGHT-SQL-PARSE` answered `00`: the next data program's `INSIGHT-REQUEST` (its source, the fields it is asked for, its `=` and `IN` filters with their values, a limit when it may stop early, and the caller's `sub`) and the handle its rows go to. Handle `0` when every source has been asked |
-| `COBOL::"INSIGHT-ROW"` | handle in, row in, status out | On the backend only: one row a data program hands back for its handle, the values in its request's field order separated by `X"09"`, as PostgreSQL's `COPY` text: `\N` alone is NULL, and a backslash before `t`, `n`, `r` or a backslash is a tab, a line break, a carriage return or a backslash inside a value. Status `00`; `90` for an unknown handle or more than a million rows, and `INSIGHT-ANSWER` then answers the reason |
+| `COBOL::"INSIGHT-ROW"` | handle in, row in, status out | On the backend only: one row a data program hands back for its handle, the values in its request's field order separated by `X"09"`, as PostgreSQL's `COPY` text: `\N` alone is NULL, and a backslash before `t`, `n`, `r` or a backslash is a tab, a line break, a carriage return or a backslash inside a value. Status `00`; `90` for an unknown handle, a number of values other than the fields asked for, or more than a million rows, and `INSIGHT-ANSWER` then answers the reason |
 | `COBOL::"INSIGHT-SQL-PARSE"` | query in, root in, max-rows in, groups-claims in, status out, message out, statement out | On the backend only (the Visual Insights service): reads the `INSIGHT-QUERY` group (the visual a page asks for and the filters that reach it, as values), loads the insight's draft or its verified version under `root`'s `insights/`, builds the visual's statement from its query and those filters, checks it, and adds the caller's row and column policies from its claims and its groups: the roles the Backend resolved from its identity settings when `groups-claims` is blank, as the generated service leaves it, or else the claims `groups-claims` names and a `LIMIT` of `max-rows`. Status `00` and the statement to run, which stays in the Backend's storage, `20` when a row policy leaves no rows, `90` refused; the message says why, or which filters do not reach the visual and what was added |
 | `COBOL::"KEY-IS-SET"` | entry in, flag out | Whether an API key is stored for a model entry: Y or N |
 | `COBOL::"KEY-REMOVE"` | entry in, [status out] | Delete the stored API key of a model entry |

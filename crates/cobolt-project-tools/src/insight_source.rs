@@ -29,6 +29,7 @@ use std::time::Duration;
 
 use cobolt_compiler::backend_build::DataProgram;
 use cobolt_insight::exec;
+use cobolt_insight::files::{FileAsk, FileKind};
 use cobolt_insight::model::{Column, ColumnType, DataSource, IndexKey, LogicalTable, Sensitivity, SourceKind, DATASOURCE_FORMAT};
 use cobolt_runtime::esql::backend::BackendKind;
 use cobolt_runtime::esql::SqlValue;
@@ -97,6 +98,7 @@ pub fn source_name(hint: &str) -> String {
     let last = hint.rsplit(['/', '\\']).next().unwrap_or(hint);
     let lower = last.to_ascii_lowercase();
     let stem = [".csv", ".tsv", ".txt", ".cidx", ".db", ".sqlite"].iter().find_map(|x| lower.ends_with(x).then(|| &last[..last.len() - x.len()])).unwrap_or(last);
+    let stem = if FileKind::of_path(stem).is_some() { stem.rsplit_once('.').map_or(stem, |(s, _)| s) } else { stem };
     // `public.ledger`: the table, not its schema.
     let base = stem.rsplit('.').next().unwrap_or(stem);
     let mut out = String::new();
@@ -447,6 +449,68 @@ pub fn csv_rows(project_dir: &Path, path: &str, delimiter: char, header: bool, l
 }
 
 // ---------------------------------------------------------------------------------------------
+// JSON files and Excel workbooks (M9)
+
+fn file_kind(path: &str) -> Result<FileKind, String> {
+    FileKind::of_path(path).ok_or_else(|| format!("{path} is not a JSON file or an Excel workbook: its name ends in none of .{}", [FileKind::Json, FileKind::Excel].iter().flat_map(|k| k.endings()).copied().collect::<Vec<_>>().join(", .")))
+}
+
+/// The tables of a file: a JSON file's lists by their paths, or a workbook's sheets.
+pub fn file_tables(project_dir: &Path, path: &str) -> Result<Vec<String>, String> {
+    cobolt_insight_files::tables(&project_dir.join(path), file_kind(path)?)
+}
+
+/// The columns of `table` and its first rows, read as the Backend reads them. The types are inferred from the first 200
+/// rows.
+pub fn file_columns(project_dir: &Path, path: &str, table: &str, header: bool) -> Result<(Vec<Found>, Preview), String> {
+    let (columns, rows) = cobolt_insight_files::look(&project_dir.join(path), file_kind(path)?, table, header, 200)?;
+    let value = |r: &cobolt_insight::files::Row, i: usize| r.get(i).cloned().flatten().unwrap_or_default();
+    let mut found: Vec<Found> = columns
+        .iter()
+        .enumerate()
+        .map(|(i, from)| {
+            let values: Vec<String> = rows.iter().map(|r| value(r, i)).collect();
+            // `00123` is a code: as a number it would lose its zeros.
+            let code = values.iter().any(|v| v.len() > 1 && v.starts_with('0') && v.bytes().all(|b| b.is_ascii_digit()));
+            let kind = if code { ColumnType::Text } else { infer_type(values.iter().map(String::as_str)) };
+            Found { name: logical_name(from, ""), from: from.clone(), kind, length: None, index: None }
+        })
+        .collect();
+    unique(&mut found);
+    let preview = Preview {
+        columns: found.iter().map(|c| c.name.clone()).collect(),
+        rows: rows.iter().take(PREVIEW_ROWS).map(|r| (0..columns.len()).map(|i| value(r, i)).collect()).collect(),
+    };
+    Ok((found, preview))
+}
+
+/// The first `limit` rows of a JSON or Excel source, by its logical column names.
+pub fn file_rows(project_dir: &Path, ds: &DataSource, limit: usize) -> Result<Preview, String> {
+    let kind = ds.kind.file().ok_or("the source reads no file")?;
+    let ask = FileAsk {
+        path: project_dir.join(ds.path.as_deref().ok_or("the source names no file")?),
+        kind,
+        table: ds.table.from.clone().unwrap_or_else(|| "$".into()),
+        header: ds.header.unwrap_or(true),
+        columns: ds.table.columns.iter().map(|c| c.from.clone().unwrap_or_else(|| c.name.clone())).collect(),
+    };
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    let mut full = false;
+    let read = cobolt_insight_files::read(&ask, &mut |row| {
+        full = rows.len() >= limit;
+        if full {
+            return Err(String::new());
+        }
+        rows.push(row.into_iter().map(Option::unwrap_or_default).collect());
+        Ok(())
+    });
+    if !full {
+        read?;
+    }
+    Ok(Preview { columns: ds.table.columns.iter().map(|c| c.name.clone()).collect(), rows })
+}
+
+// ---------------------------------------------------------------------------------------------
 // COBOL programs (M9)
 
 /// How long a preview waits for a data program.
@@ -613,7 +677,7 @@ fn run_program(unit: cobolt_ast::program::Program, run: exec::Run, catalog: SqlC
     let mut interp = cobolt_runtime::Interpreter::new_with_channels_and_store(unit, event_rx, state_tx, display_tx, cobolt_runtime::new_external_store());
     interp.set_cancel_flag(cancel);
     interp.set_sql_catalog(catalog);
-    interp.set_backend_hooks(BackendHooks::default());
+    interp.set_backend_hooks(BackendHooks { files_reader: Some(cobolt_insight_files::read), ..Default::default() });
     interp.set_insight_run(run);
     let ended = interp.run();
     // A program told that nobody wants more rows may end as it likes: what it had handed back counts.
@@ -648,6 +712,8 @@ pub enum Origin {
     Csv { path: String, delimiter: char, header: bool },
     /// A Backend data program, and the record of it that describes a row.
     Program { program: String, record: String },
+    /// A JSON file or an Excel workbook, as a project path, and its table: a list's path or a sheet.
+    File { path: String, kind: FileKind, table: String, header: bool },
 }
 
 /// One offered column, and what the person chose for it.
@@ -785,6 +851,17 @@ impl Choice {
                 ds.program = Some(program.clone());
                 ds.table.from = Some(record.clone()).filter(|r| !r.is_empty());
             }
+            Origin::File { path, kind, table, header } => {
+                ds.path = Some(path.clone());
+                ds.table.from = Some(table.clone());
+                match kind {
+                    FileKind::Json => ds.kind = SourceKind::Json,
+                    FileKind::Excel => {
+                        ds.kind = SourceKind::Excel;
+                        ds.header = Some(*header);
+                    }
+                }
+            }
         }
         Ok(ds)
     }
@@ -804,12 +881,20 @@ pub enum Place {
     Csv(String),
     /// A Backend data program, by PROGRAM-ID: a table for each of its records.
     Program(String),
+    /// A JSON file or an Excel workbook, as a project path: a table for each of its lists or sheets.
+    File(String),
+}
+
+/// A sheet nobody named: the word a spreadsheet program gives a new one, and its number.
+fn unnamed_sheet(sheet: &str) -> bool {
+    let word = sheet.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end();
+    word.len() < sheet.len() && ["Sheet", "Planilha", "Plan", "Hoja", "Hoja de cálculo", "Página", "Feuil", "Feuille", "Tabelle", "Foglio", "工作表", "シート"].iter().any(|w| w.eq_ignore_ascii_case(word))
 }
 
 impl Place {
     pub fn name(&self) -> &str {
         match self {
-            Place::Sql(n) | Place::Indexed(n) | Place::Csv(n) | Place::Program(n) => n,
+            Place::Sql(n) | Place::Indexed(n) | Place::Csv(n) | Place::Program(n) | Place::File(n) => n,
         }
     }
 
@@ -818,22 +903,30 @@ impl Place {
         matches!(self, Place::Indexed(_) | Place::Csv(_))
     }
 
-    /// What a source of `table` is named for: the table, or the program whose record it is.
+    /// What a source of `table` is named for: the table, or the program whose record it is, or the file when the table
+    /// has no name of its own.
     pub fn hint<'a>(&'a self, table: &'a str) -> &'a str {
         match self {
             Place::Program(program) => program,
+            Place::File(path) => match FileKind::of_path(path) {
+                Some(FileKind::Json) if table == "$" => path,
+                Some(FileKind::Excel) if unnamed_sheet(table) => path,
+                Some(FileKind::Excel) => table.split('!').next().unwrap_or(table),
+                _ => table,
+            },
             _ => table,
         }
     }
 
     /// Where `table`'s rows come from, a CSV file read with `csv`: its separator, and whether its first line names
-    /// the columns.
+    /// the columns, as a workbook's first row may.
     pub fn origin(&self, table: &str, csv: (char, bool)) -> Origin {
         match self {
             Place::Sql(connection) => Origin::Sql { connection: connection.clone(), table: table.to_string() },
             Place::Indexed(cidx) => Origin::Indexed { cidx: cidx.clone() },
             Place::Csv(path) => Origin::Csv { path: path.clone(), delimiter: csv.0, header: csv.1 },
             Place::Program(program) => Origin::Program { program: program.clone(), record: table.to_string() },
+            Place::File(path) => Origin::File { path: path.clone(), kind: FileKind::of_path(path).unwrap_or(FileKind::Json), table: table.to_string(), header: csv.1 },
         }
     }
 
@@ -852,15 +945,17 @@ impl Place {
                     && ds.program.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(program))
                     && ds.table.from.as_deref().is_some_and(|r| r.eq_ignore_ascii_case(table))
             }
+            Place::File(path) => ds.kind.file().is_some() && ds.path.as_deref() == Some(path.as_str()) && ds.table.from.as_deref().unwrap_or("$") == table,
         }
     }
 
-    /// The tables here: a connection's, a program's records, or the file itself.
+    /// The tables here: a connection's, a program's records, a file's lists or sheets, or the file itself.
     pub fn tables(&self, root: &ProjectRoot, env: &dyn Fn(&str) -> Option<String>) -> Result<Vec<String>, String> {
         match self {
             Place::Sql(connection) => sql_tables(&sql_target(root, connection, env)?),
             Place::Indexed(file) | Place::Csv(file) => Ok(vec![file.clone()]),
             Place::Program(program) => program_records(root.dir(), program),
+            Place::File(path) => file_tables(root.dir(), path),
         }
     }
 }
@@ -906,6 +1001,10 @@ pub fn read_table(root: &ProjectRoot, place: &Place, table: &str, csv: (char, bo
             let mut found = program_columns(root.dir(), program, table)?;
             let preview = program_rows(root, program, &found, PREVIEW_ROWS, env)?;
             type_edited(root.dir(), program, table, &mut found, &preview);
+            (found.into_iter().map(Pick::new).collect(), preview)
+        }
+        Place::File(path) => {
+            let (found, preview) = file_columns(root.dir(), path, table, csv.1)?;
             (found.into_iter().map(Pick::new).collect(), preview)
         }
     };
@@ -1028,28 +1127,44 @@ fn rel_of(root: &ProjectRoot, p: &Path) -> String {
 /// The project's `.cidx` files and its CSV files under `data/`, as project paths: what the wizard
 /// offers for an indexed or a CSV source.
 pub fn local_files(project_dir: &Path) -> (Vec<String>, Vec<String>) {
-    fn walk(dir: &Path, root: &Path, ext: &str, out: &mut Vec<String>, depth: usize) {
+    let of = |ext: &str| project_files(project_dir, &|path| path.rsplit_once('.').is_some_and(|(_, e)| e.eq_ignore_ascii_case(ext)));
+    (of("cidx"), of("csv"))
+}
+
+/// The project's Excel workbooks and its JSON files, as project paths. A JSON file is offered from a `data` folder only:
+/// elsewhere it is some tool's settings. `datasource_add` takes any.
+pub fn document_files(project_dir: &Path) -> Vec<String> {
+    project_files(project_dir, &|path| match FileKind::of_path(path) {
+        // `~$sales.xlsx` is the lock Excel keeps beside an open workbook.
+        Some(FileKind::Excel) => !path.rsplit('/').next().unwrap_or(path).starts_with("~$"),
+        Some(FileKind::Json) => path.split('/').rev().skip(1).any(|folder| folder.eq_ignore_ascii_case("data")),
+        None => false,
+    })
+}
+
+/// The project's files whose path `wanted` takes, sorted.
+fn project_files(project_dir: &Path, wanted: &dyn Fn(&str) -> bool) -> Vec<String> {
+    fn walk(dir: &Path, root: &Path, wanted: &dyn Fn(&str) -> bool, out: &mut Vec<String>, depth: usize) {
         let Ok(rd) = std::fs::read_dir(dir) else { return };
         for e in rd.flatten() {
             let p: PathBuf = e.path();
             let name = e.file_name().to_string_lossy().into_owned();
             if p.is_dir() {
                 if depth < 4 && !name.starts_with('.') && !["dist", "target", "versions", "generated", "bin", "debug", "temp"].contains(&name.as_str()) {
-                    walk(&p, root, ext, out, depth + 1);
+                    walk(&p, root, wanted, out, depth + 1);
                 }
-            } else if p.extension().and_then(|x| x.to_str()).is_some_and(|x| x.eq_ignore_ascii_case(ext)) {
-                if let Ok(r) = p.strip_prefix(root) {
-                    out.push(r.to_string_lossy().replace('\\', "/"));
+            } else if let Ok(r) = p.strip_prefix(root) {
+                let path = r.to_string_lossy().replace('\\', "/");
+                if wanted(&path) {
+                    out.push(path);
                 }
             }
         }
     }
-    let (mut cidx, mut csv) = (Vec::new(), Vec::new());
-    walk(project_dir, project_dir, "cidx", &mut cidx, 0);
-    walk(project_dir, project_dir, "csv", &mut csv, 0);
-    cidx.sort();
-    csv.sort();
-    (cidx, csv)
+    let mut out = Vec::new();
+    walk(project_dir, project_dir, wanted, &mut out, 0);
+    out.sort();
+    out
 }
 
 #[cfg(test)]

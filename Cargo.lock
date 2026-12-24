@@ -2446,6 +2446,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "cobolt-insight-files"
+version = "0.2.0"
+dependencies = [
+ "calamine",
+ "cobolt-insight",
+ "serde",
+ "serde_json",
+ "zip",
+]
+
+[[package]]
 name = "cobolt-kb"
 version = "0.2.0"
 dependencies = [
@@ -2534,6 +2545,7 @@ dependencies = [
  "cobolt-graphics",
  "cobolt-indexed",
  "cobolt-insight",
+ "cobolt-insight-files",
  "cobolt-kb",
  "cobolt-lexer",
  "cobolt-mcp",
@@ -2696,6 +2708,7 @@ dependencies = [
  "cobolt-forms",
  "cobolt-indexed",
  "cobolt-insight",
+ "cobolt-insight-files",
  "cobolt-lexer",
  "cobolt-parser",
  "cobolt-project-tools",

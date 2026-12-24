@@ -286,6 +286,10 @@ impl Table {
 /// is answered with status 90 and asked to filter.
 pub const MAX_BATCH_ROWS: usize = 1_000_000;
 
+fn no_batch(handle: usize) -> String {
+    format!("{handle} is not a batch of this call; use the handle INSIGHT-NEXT-REQUEST gave.")
+}
+
 /// Why a sample refused a row: it has the rows it asked for.
 const SAMPLE_FULL: &str = "the sample has its rows";
 
@@ -419,10 +423,38 @@ impl Run {
     }
 
     fn push_row(&mut self, handle: usize, row: &str) -> Result<(), String> {
-        let Some(batch) = handle.checked_sub(1).and_then(|i| self.batches.get_mut(i)) else {
-            return Err(format!("{handle} is not a batch of this call; use the handle INSIGHT-NEXT-REQUEST gave."));
-        };
-        let values: Vec<Option<String>> = row.trim_end_matches(' ').split(SEPARATOR).map(decode_value).collect();
+        let values = row.trim_end_matches(' ').split(SEPARATOR).map(decode_value).collect();
+        self.push_values(handle, values)
+    }
+
+    /// `COBOL::"INSIGHT-FILE-ROWS"`: the rows of a table of a file for the batch `handle`, read by `read`, the engine's
+    /// reader (`None`: this run reads no files). The columns are the request's fields, in its order. An error is the
+    /// reader's, for the data program to answer; a refused row is remembered as [`Run::add_row`] remembers it.
+    pub fn add_file(&mut self, handle: usize, ask: &crate::files::FileAsk, read: Option<crate::files::ReadRows>) -> Result<(), String> {
+        if handle == 0 || handle > self.batches.len() {
+            return Err(no_batch(handle));
+        }
+        let read = read.ok_or("COBOL::\"INSIGHT-FILE-ROWS\" is for programs that run on the backend")?;
+        // The request's limit is given only when any rows of the table will do.
+        let limit = self.requests().get(handle - 1).and_then(|r| r.limit).map_or(usize::MAX, |n| n as usize);
+        let had = self.batches[handle - 1].len();
+        let mut enough = false;
+        let done = read(ask, &mut |values| {
+            if self.batches[handle - 1].len() - had >= limit && self.sample.is_none() {
+                enough = true;
+                return Err(String::new());
+            }
+            let added = self.push_values(handle, values);
+            if let Err(e) = &added {
+                self.failed.get_or_insert_with(|| e.clone());
+            }
+            added
+        });
+        if enough { Ok(()) } else { done }
+    }
+
+    fn push_values(&mut self, handle: usize, values: Vec<Option<String>>) -> Result<(), String> {
+        let Some(batch) = handle.checked_sub(1).and_then(|i| self.batches.get_mut(i)) else { return Err(no_batch(handle)) };
         let asked = match (&self.plan, &self.refresh, &self.sample) {
             (Some(p), _, _) => p.requests.get(handle - 1),
             (None, Some(r), _) => r.requests.get(handle - 1),

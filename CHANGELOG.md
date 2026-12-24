@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.254 — 2026-12-23
+
+**A JSON file or an Excel workbook can be a data source of Visual Insights (spec 117 M9).** The JSON files of the project's `data` folder (`.json`, `.jsonl`, `.ndjson`) and its `.xlsx`, `.xlsm`, `.xlsb`, `.xls` and `.ods` workbooks are listed under *JSON and Excel files* in **Add Data Source…**, in the Studio's *Data* step and for the agents' `datasource_add`. A workbook's sheets are its tables, and so is each list of records in a JSON file; the columns and the first rows are shown before it is added. The Backend reads the file at each request, so a changed file shows at once, on the interpreter and in the compiled Backend. The Developer's Guide, chapter 27, describes both.
+
+- A sheet may start its table below the first row, have no header row, or be read as a range of cells, such as `Orders!A3:C5`.
+- A code with leading zeros, such as `00017`, stays text.
+- A new built-in, `COBOL::"INSIGHT-FILE-ROWS"`, gives a data program of yours the same reader.
+
+The Studio and the web player are rebuilt, and so are the knowledge base and the module routines.
+
 ## 2.1.253 — 2026-12-23
 
 **A COBOL program can be a data source of Visual Insights (spec 117 M9).** Write a program in `backend/src/` with `PROCEDURE DIVISION USING INSIGHT-REQUEST INSIGHT-RESULT`, and it is listed under *COBOL programs* in **Add Data Source…**, in the Studio's *Data* step and for the agents' `datasource_add`. The record that describes a row gives the columns, and its first rows are shown before it is added. Queries, filters and row policies work on it as on any other source, and it runs on the interpreter and in the compiled Backend. The Developer's Guide, chapter 27, has a complete example.

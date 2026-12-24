@@ -196,6 +196,8 @@ pub const PROVIDED_IMPORTS: &[(u32, &str, &str)] = &[
     (1, NATIVE_IMPORT_MODULE, "ins_next"),
     (1, NATIVE_IMPORT_MODULE, "ins_row"),
     (1, NATIVE_IMPORT_MODULE, "ins_answer"),
+    // A64: a data program's file, read natively (spec 117 T69).
+    (1, NATIVE_IMPORT_MODULE, "ins_file"),
 ];
 
 /// The interpreter's run-time error for an A63 built-in used before a parse that answered `00` (`insight_run`).
@@ -1235,6 +1237,43 @@ pub fn linker_for(engine: &Engine, abi: u32, imports: &[(String, String)]) -> Re
                             None => Err(verb_error(&mut caller, insight_first("INSIGHT-ROW"))),
                         }
                     })
+                    .map_err(fail)?;
+            }
+            // A64: a table of a file into the batch, by the reader the call's host gives (the interpreter's own).
+            (NATIVE_IMPORT_MODULE, "ins_file") => {
+                linker
+                    .func_wrap(
+                        NATIVE_IMPORT_MODULE,
+                        "ins_file",
+                        |mut caller: Caller<'_, State>,
+                         handle: i64,
+                         path: i32,
+                         path_len: i32,
+                         format: i32,
+                         format_len: i32,
+                         table: i32,
+                         table_len: i32,
+                         header: i32,
+                         header_len: i32,
+                         columns: i32,
+                         columns_len: i32,
+                         buf: i32,
+                         cap: i32|
+                         -> wasmtime::Result<i32> {
+                            let [path, format, table, header, columns] =
+                                [(path, path_len), (format, format_len), (table, table_len), (header, header_len), (columns, columns_len)].map(|(at, len)| text_at(&mut caller, at, len));
+                            let read = caller.data().verbs.files_reader();
+                            let outcome = match caller.data_mut().verbs.insight.as_mut() {
+                                Some(run) => cobolt_insight::files::FileAsk::of_operands(cobolt_runtime::interpreter::anchor_relative_path(path.trim()).into(), &format, &table, &header, &columns).and_then(|ask| run.add_file(handle.max(0) as usize, &ask, read)),
+                                None => return Err(verb_error(&mut caller, insight_first("INSIGHT-FILE-ROWS"))),
+                            };
+                            let Err(reason) = outcome else { return Ok(0) };
+                            let reason = cobolt_wasm_abi::insight::fit(&reason, cap.max(0) as usize).to_vec();
+                            // A reason is never empty: 0 says the file was read.
+                            let reason = if reason.is_empty() { b"The file could not be read.".to_vec() } else { reason };
+                            Ok(write_mem(&mut caller, buf, &reason).map_or(0, |()| reason.len() as i32))
+                        },
+                    )
                     .map_err(fail)?;
             }
             (NATIVE_IMPORT_MODULE, "ins_answer") => {

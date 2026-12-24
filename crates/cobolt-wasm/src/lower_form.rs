@@ -1933,12 +1933,14 @@ impl Lower<'_, '_> {
                 self.call_rt("rt_ins_parse");
             }
             // The rest of an INSIGHT-SERVICE call (ABI A63): `INSIGHT-NEXT-REQUEST ( request handle )`, `INSIGHT-ROW ( handle
-            // row status )` and `INSIGHT-ANSWER ( status message json length )`. Too few arguments is a run-time error under
+            // row status )` and `INSIGHT-ANSWER ( status message json length )`; `INSIGHT-FILE-ROWS ( handle path format table
+            // header columns status message )` (A64). Too few arguments is a run-time error under
             // the interpreter: the Build takes the Cargo path, where it reports it.
-            "INSIGHT-NEXT-REQUEST" | "INSIGHT-ROW" | "INSIGHT-ANSWER" => {
+            "INSIGHT-NEXT-REQUEST" | "INSIGHT-ROW" | "INSIGHT-FILE-ROWS" | "INSIGHT-ANSWER" => {
                 let (need, routine) = match name {
                     "INSIGHT-NEXT-REQUEST" => (2, "rt_ins_next"),
                     "INSIGHT-ROW" => (3, "rt_ins_row"),
+                    "INSIGHT-FILE-ROWS" => (8, "rt_ins_file"),
                     _ => (4, "rt_ins_answer"),
                 };
                 if using.len() < need {
@@ -1946,8 +1948,9 @@ impl Lower<'_, '_> {
                 }
                 let mut ops = Vec::with_capacity(need);
                 for (i, a) in using.iter().take(need).enumerate() {
-                    // INSIGHT-ROW reads its handle and row; every other argument is a receiver.
-                    let read = name == "INSIGHT-ROW" && i < 2;
+                    // INSIGHT-ROW reads its handle and row, INSIGHT-FILE-ROWS all but its status and message; every other
+                    // argument is a receiver.
+                    let read = (name == "INSIGHT-ROW" && i < 2) || (name == "INSIGHT-FILE-ROWS" && i < 6);
                     ops.push(if read { self.operand_or_temp(&ex(a))? } else { self.receiver(&ex(a))? });
                 }
                 self.base();

@@ -61,7 +61,8 @@ pub struct DataSource {
     /// `csv`: the field separator, one character; `,` when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delimiter: Option<String>,
-    /// `csv`: whether the first line names the columns; true when unset.
+    /// `csv`, `excel`: whether the first row names the columns; true when unset. An Excel column with no header is read by
+    /// its letter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub header: Option<bool>,
     /// `program`: the PROGRAM-ID of the Backend program that hands over the rows. `table.from` is the record of its
@@ -77,7 +78,7 @@ pub struct DataSource {
     pub table: LogicalTable,
 }
 
-/// The kinds a data source may be (§6.2). REST, Parquet, JSON and Excel files and S3 come with the rest of M9.
+/// The kinds a data source may be (§6.2). REST, Parquet and S3 come with the rest of M9.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SourceKind {
@@ -87,6 +88,10 @@ pub enum SourceKind {
     Indexed,
     /// A CSV file the backend reads, queried in PartiQL.
     Csv,
+    /// A JSON file the backend reads: one document, or JSON Lines.
+    Json,
+    /// An Excel workbook the backend reads, or an OpenDocument spreadsheet.
+    Excel,
     /// A hand-written Backend program that implements the data contract (§7.2).
     Program,
 }
@@ -95,8 +100,17 @@ impl SourceKind {
     /// The language a query on this kind is written in by default (§7.4).
     pub fn lang(self) -> super::Lang {
         match self {
-            SourceKind::Sql | SourceKind::Indexed | SourceKind::Program => super::Lang::Sql,
+            SourceKind::Sql | SourceKind::Indexed | SourceKind::Program | SourceKind::Json | SourceKind::Excel => super::Lang::Sql,
             SourceKind::Csv => super::Lang::Partiql,
+        }
+    }
+
+    /// The file kind `INSIGHT-FILE-ROWS` reads for it, when it is one.
+    pub fn file(self) -> Option<crate::files::FileKind> {
+        match self {
+            SourceKind::Json => Some(crate::files::FileKind::Json),
+            SourceKind::Excel => Some(crate::files::FileKind::Excel),
+            _ => None,
         }
     }
 }
@@ -107,8 +121,9 @@ impl SourceKind {
 pub struct LogicalTable {
     /// The name queries use, lower case: `ledger`, `customers`.
     pub name: String,
-    /// `sql`: the physical table or view (`public.ledger`). `program`: the record that describes a row. Not used by
-    /// the other kinds, whose file is the table.
+    /// `sql`: the physical table or view (`public.ledger`). `program`: the record that describes a row. `json`: the
+    /// path of the list of rows, `$` when unset. `excel`: the sheet, or cells of one (`Sales!A4:F`). Not used by the other
+    /// kinds, whose file is the table.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
     /// The columns other tables join on (§7.4), each one of [`LogicalTable::columns`].
@@ -239,7 +254,11 @@ impl DataSource {
         }
         let need = |field: &str, v: &Option<String>, what: &str| match v.as_deref() {
             Some(s) if !s.trim().is_empty() => Ok(()),
-            _ => Err(ModelError::at(field, format!("a {} source needs {what}", kind_word(self.kind)))),
+            _ => Err(ModelError::at(field, {
+                let kind = kind_word(self.kind);
+                let a = if kind.starts_with(['i', 'E']) { "an" } else { "a" };
+                format!("{a} {kind} source needs {what}")
+            })),
         };
         let only = |field: &str, set: bool, kinds: &str| {
             if set {
@@ -254,7 +273,11 @@ impl DataSource {
                 need("table.from", &self.table.from, "the table or view it reads")?;
             }
             SourceKind::Indexed => need("cidx", &self.cidx, "its .cidx file")?,
-            SourceKind::Csv => need("path", &self.path, "the path of its file")?,
+            SourceKind::Csv | SourceKind::Json => need("path", &self.path, "the path of its file")?,
+            SourceKind::Excel => {
+                need("path", &self.path, "the path of its file")?;
+                need("table.from", &self.table.from, "the sheet its rows are in")?;
+            }
             SourceKind::Program => {
                 need("program", &self.program, "the PROGRAM-ID of a program of the Backend")?;
                 let p = self.program.as_deref().unwrap_or_default();
@@ -265,11 +288,11 @@ impl DataSource {
         }
         only("connection", self.connection.is_some() && self.kind != SourceKind::Sql, "SQL")?;
         only("cidx", self.cidx.is_some() && self.kind != SourceKind::Indexed, "indexed")?;
-        only("path", self.path.is_some() && self.kind != SourceKind::Csv, "CSV")?;
+        only("path", self.path.is_some() && !matches!(self.kind, SourceKind::Csv | SourceKind::Json | SourceKind::Excel), "CSV, JSON and Excel")?;
         only("delimiter", self.delimiter.is_some() && self.kind != SourceKind::Csv, "CSV")?;
-        only("header", self.header.is_some() && self.kind != SourceKind::Csv, "CSV")?;
+        only("header", self.header.is_some() && !matches!(self.kind, SourceKind::Csv | SourceKind::Excel), "CSV and Excel")?;
         only("program", self.program.is_some() && self.kind != SourceKind::Program, "COBOL program")?;
-        only("table.from", self.table.from.is_some() && !matches!(self.kind, SourceKind::Sql | SourceKind::Program), "SQL and COBOL program")?;
+        only("table.from", self.table.from.is_some() && matches!(self.kind, SourceKind::Indexed | SourceKind::Csv), "SQL, COBOL program, JSON and Excel")?;
         if let Some(d) = &self.delimiter {
             if d.chars().count() != 1 {
                 return Err(ModelError::at("delimiter", "is one character"));
@@ -312,6 +335,8 @@ fn kind_word(k: SourceKind) -> &'static str {
         SourceKind::Sql => "SQL",
         SourceKind::Indexed => "indexed",
         SourceKind::Csv => "CSV",
+        SourceKind::Json => "JSON",
+        SourceKind::Excel => "Excel",
         SourceKind::Program => "COBOL program",
     }
 }

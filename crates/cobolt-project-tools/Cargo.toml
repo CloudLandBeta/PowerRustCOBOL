@@ -33,6 +33,8 @@ cobolt-wasm       = { path = "../cobolt-wasm" }
 cobolt-web-bundle = { path = "../cobolt-web-bundle" }
 # Spec 117 T26: an insight's lifecycle (state, versions, validation).
 cobolt-insight = { path = "../cobolt-insight" }
+# The JSON files and Excel workbooks a data source reads (spec 117 M9): the Backend's own reader.
+cobolt-insight-files = { path = "../cobolt-insight-files" }
 # The host-API version a pinned player must speak (WASM-016 R11).
 cobolt-wasm-abi = { path = "../cobolt-wasm-abi" }
 # A package for another system: Prove runs the payload of that system's Backend on this machine's runner (spec 115 R6).
