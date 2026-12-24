@@ -172,6 +172,23 @@ fn a_patch_changes_the_draft_only_and_can_be_undone() {
 }
 
 /// New Insight (blank): a Created insight on no model (spec 124 R17) with one empty page, listed in the project.
+/// Spec 117 A19: whoever sends the picture behind the page, the draft holds it cleaned.
+#[test]
+fn a_picture_a_patch_brings_is_stored_without_its_scripts() {
+    let (dir, root, mut host) = project("picture");
+    let ana = Actor { who: "ana", when: "2026-12-24T10:00:00Z" };
+    let mut history = History::default();
+    let canvas = |svg: &str| json!([{"op": "add", "path": "/theme/canvas", "value": {"kind": "image", "image": {"name": "a.svg", "svg": svg, "fit": "cover", "opacity": 1}}}]);
+    let c = draft::apply_patch(&mut host, &root, ID, &ana, Target::Draft, &canvas("<svg viewBox=\"0 0 9 9\"><script>x()</script><image href=\"https://x.test/a.png\"/><path d=\"M0 0\" onclick=\"y()\"/></svg>"), &mut history).unwrap();
+    assert_eq!(c.opened.insight["theme"]["canvas"]["image"]["svg"], "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"9\" height=\"9\" viewBox=\"0 0 9 9\"><path d=\"M0 0\"/></svg>");
+    assert!(c.opened.errors.is_empty() && !draft_text(&dir).contains("x.test"), "{:?}", c.opened.errors);
+    match draft::apply_patch(&mut host, &root, ID, &ana, Target::Draft, &canvas("GIF89a"), &mut history) {
+        Err(InsightError::Invalid(why)) => assert!(why[0].starts_with("theme.canvas.image.svg: this is not an SVG picture"), "{why:?}"),
+        other => panic!("{other:?}"),
+    }
+    clean(&dir);
+}
+
 #[test]
 fn new_insight_makes_a_blank_listed_draft() {
     let (dir, root, mut host) = project("new");

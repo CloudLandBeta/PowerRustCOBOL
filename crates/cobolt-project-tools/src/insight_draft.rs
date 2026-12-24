@@ -230,6 +230,13 @@ fn canonical(root: &ProjectRoot, path: &Path, id: &str, doc: &Value) -> Result<S
             problems.push(format!("queries[{i}] ({}): {}", q.name, ds.query().err().unwrap_or_default()));
         }
     }
+    // The picture behind the page is stored cleaned, whoever sent it (§4.4).
+    if let Some(image) = insight.theme.canvas.image.as_mut() {
+        match cobolt_insight::look::svg::clean(&image.svg) {
+            Ok(c) => image.svg = c.svg,
+            Err(e) => problems.push(format!("theme.canvas.image.svg: {e}")),
+        }
+    }
     if !problems.is_empty() {
         return Err(InsightError::Invalid(problems));
     }

@@ -15,8 +15,8 @@
 
 use cobolt_insight::contrast::{self, card_colors};
 use cobolt_insight::layout::{cards, free_clamp, free_of, Card};
-use cobolt_insight::look::{self, css, Look, BUILT_IN};
-use cobolt_insight::model::insight::{Anim, Canvas, CanvasKind, CssTheme, Theme};
+use cobolt_insight::look::{self, css, svg, Look, BUILT_IN};
+use cobolt_insight::model::insight::{Anim, Canvas, CanvasImage, CanvasKind, CssTheme, Fit, Theme};
 use cobolt_insight::model::{Backdrop, Cell, Color, Ease, Enter, FormFactor, Free, Gradient, Hover, Idle, MarkHover, StopColor, Style};
 use serde_json::{json, Map, Value};
 
@@ -379,12 +379,34 @@ fn page_sections(p: &mut Pane, theme: &Theme) {
     p.color("canvas.color", "color", c.color.as_ref().map_or("#0a0f1d", Color::as_str), false);
     p.gradients("canvas.layers", &c.layers, false);
     p.backdrop("canvas", look::canvas_backdrop(&c).as_ref(), false);
+    page_image(p, &c);
     if set {
         p.out.push_str("<div class=\"row\">");
         p.button("canvas", "", "reset", "reset");
         p.out.push_str("</div>");
     }
     p.close();
+}
+
+/// The vector image behind the page (§4.4): none, one of the Studio's patterns, or the person's own SVG file.
+fn page_image(p: &mut Pane, c: &Canvas) {
+    let shown = look::canvas_image(c);
+    let own = c.image.as_ref().filter(|i| svg::pattern_of(i).is_none());
+    let now = shown.map_or("none", |i| svg::pattern_of(i).unwrap_or("own"));
+    p.out.push_str(&format!("<div class=\"row\"><label>{0} <select data-look=\"canvas.picture\" aria-label=\"{0}\"{1}>", esc(p.w("picture")), p.off));
+    let names = std::iter::once(("none", p.w("none"))).chain(svg::PATTERNS.map(|n| (n, p.w(n)))).chain(own.map(|i| ("own", i.name.as_str())));
+    let options: String = names.map(|(value, name)| format!("<option value=\"{value}\"{}>{}</option>", if value == now { " selected" } else { "" }, esc(name))).collect();
+    p.out.push_str(&options);
+    p.out.push_str("</select></label></div>");
+    if let Some(i) = shown {
+        let fit = match i.fit { Fit::Cover => "cover", Fit::Contain => "contain", Fit::Tile => "tile" };
+        p.choice("canvas.fit", "fit", &[("cover", "cover"), ("contain", "contain"), ("tile", "tile")], fit);
+        p.range("canvas.pictureOpacity", "opacity", i.opacity, 0.05, 1.0, 0.01, "%");
+    }
+    if p.off.is_empty() {
+        p.out.push_str(&format!("<div class=\"row acts\"><label class=\"reset file\">{}<input type=\"file\" accept=\".svg,image/svg+xml\" data-act=\"import-svg\"></label></div>", esc(p.w("import_svg"))));
+    }
+    p.out.push_str(&format!("<p class=\"fnote\">{}</p>", esc(p.w("picture_note"))));
 }
 
 fn css_editor(p: &mut Pane, e: &Editing) {
@@ -599,7 +621,7 @@ fn backdrop_colors(v: &mut Value, shown: Option<&Backdrop>, clear: bool) {
 
 /// The page after `canvas.…` = `value`; the theme's, when it is the one that shows, is the start.
 fn repaint(theme: &Theme, what: &str, value: &str) -> Result<Canvas, String> {
-    let image = theme.canvas.image.clone();
+    let mut image = theme.canvas.image.clone();
     let how = what.chars().next().filter(|c| "+-".contains(*c)).unwrap_or('=');
     let full: Vec<&str> = what.trim_start_matches(['+', '-']).split('.').collect();
     let Some(path) = full.get(1..).filter(|p| !p.is_empty()) else { return Ok(Canvas { image, ..Canvas::default() }) };
@@ -607,6 +629,22 @@ fn repaint(theme: &Theme, what: &str, value: &str) -> Result<Canvas, String> {
     if path == ["anim"] {
         c.anim = Anim::from_name(value);
         c.kind = if c.anim.is_some() { CanvasKind::Anim } else { CanvasKind::Color };
+    } else if path == ["picture"] {
+        c.kind = if value == "none" { CanvasKind::Color } else { CanvasKind::Image };
+        if let Some(p) = svg::pattern(value) {
+            image = Some(p);
+        }
+    } else if path == ["file"] {
+        let v: Value = serde_json::from_str(value).map_err(|e| e.to_string())?;
+        let name = v["name"].as_str().unwrap_or_default().chars().take(120).collect();
+        let svg = svg::clean(v["svg"].as_str().unwrap_or_default())?.svg;
+        let shown = image.filter(|_| c.kind == CanvasKind::Image);
+        image = Some(CanvasImage { name, svg, fit: shown.as_ref().map_or(Fit::Cover, |i| i.fit), opacity: shown.map_or(1.0, |i| i.opacity) });
+        c.kind = CanvasKind::Image;
+    } else if let (["fit"], Some(i)) = (path, &mut image) {
+        i.fit = serde_json::from_value(json!(value)).map_err(|e| e.to_string())?;
+    } else if let (["pictureOpacity"], Some(i)) = (path, &mut image) {
+        i.opacity = value.parse().map_err(|_| format!("\"{value}\" is not a number"))?;
     } else {
         let shown = look::canvas_backdrop(&c);
         let mut v = serde_json::to_value(&c).map_err(|e| e.to_string())?;
@@ -668,6 +706,16 @@ pub fn change(doc: &Doc, ids: &[&str], what: &str, value: &str, t: &Texts) -> Re
             new.canvas = Canvas { image: theme.canvas.image.clone(), ..Canvas::default() };
         } else {
             new.canvas = repaint(theme, what, value)?;
+        }
+        if what == "canvas.file" {
+            // What the cleaning took out of the file, said once.
+            let v: Value = serde_json::from_str(value).unwrap_or_default();
+            let removed = svg::clean(v["svg"].as_str().unwrap_or_default()).map_or(0, |c| c.removed);
+            let name = v["name"].as_str().unwrap_or_default();
+            message = match removed {
+                0 => word(t.code, "picture_added").replacen("{}", name, 1),
+                n => word(t.code, "picture_cleaned").replacen("{}", name, 1).replacen("{}", &n.to_string(), 1),
+            };
         }
         if let Some((k, m)) = look::problems(&new).into_iter().find(|(k, _)| k.starts_with("canvas")) {
             return Err(format!("{k}: {m}"));

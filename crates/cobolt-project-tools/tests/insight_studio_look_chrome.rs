@@ -236,6 +236,27 @@ fn themes_controls_places_and_movement_work_as_a_developer_uses_them() {
     assert_eq!(s.css("v-table", "backdrop-filter"), "blur(16px)");
     assert_eq!(s.css("v-bar", "border-radius"), "12px", "the one with a theme of its own keeps it");
 
+    // A vector image behind the page (spec 117 M11): a pattern, then a file, cleaned, that the browser does draw.
+    let drawn = "(async () => { const url = getComputedStyle(document.querySelector('.canvas .pr-insight-page')).backgroundImage.match(/url\\(\"(data:image\\/svg.*?)\"\\)/); if (!url) return 'no image'; const i = new Image(); i.src = url[1]; await i.decode().catch(() => {}); return `${i.naturalWidth}x${i.naturalHeight}`; })()";
+    let pick = |what: &str, v: &str| format!("(() => {{ const e = document.querySelector('.pane.style select[data-look=\"{what}\"]'); e.value = '{v}'; e.dispatchEvent(new Event('change', {{ bubbles: true }})); return true; }})()");
+    for (name, size) in [("contours", "1200x800"), ("blueprint", "120x120"), ("isometric", "104x60")] {
+        s.eval(&pick("canvas.picture", name));
+        s.kept("theme", "the pattern was not kept", |t| t["canvas"]["kind"] == "image" && t["canvas"]["image"]["name"] == format!("{name}.svg"));
+        s.wait("!!document.querySelector('.pane.style select[data-look=\"canvas.fit\"]')", "no fit to choose");
+        assert_eq!(s.eval(drawn), size, "{name}");
+        s.shot(&format!("02-picture-{name}"));
+    }
+    s.eval("(() => { const t = new DataTransfer(); t.items.add(new File(['<svg viewBox=\"0 0 40 30\" onload=\"window.bad = 1\"><script>window.bad = 1</script><image href=\"https://x.test/a.png\"/><text x=\"1\" y=\"20\" fill=\"#4cc9f0\">é &amp; 100%</text></svg>'], 'mine.svg', { type: 'image/svg+xml' })); const e = document.querySelector('.pane.style [data-act=\"import-svg\"]'); e.files = t.files; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    let kept = s.kept("theme", "the file was not kept", |t| t["canvas"]["image"]["name"] == "mine.svg")["canvas"]["image"].clone();
+    assert_eq!(kept["svg"], "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"30\" viewBox=\"0 0 40 30\"><text x=\"1\" y=\"20\" fill=\"#4cc9f0\">é &amp; 100%</text></svg>");
+    s.wait("(document.querySelector('#app .status') || {}).textContent.includes('without 3 parts')", "it does not say what it took out");
+    assert_eq!((s.eval(drawn), s.eval("typeof window.bad")), (json!("40x30"), json!("undefined")));
+    s.eval(&pick("canvas.fit", "tile"));
+    s.wait("getComputedStyle(document.querySelector('.canvas .pr-insight-page')).backgroundRepeat.startsWith('repeat')", "it is not repeated");
+    s.shot("02-picture-mine");
+    s.click(".pane.style [data-value=\"glass\"]");
+    s.wait("!!document.querySelector('.canvas .pr-insight-page > .pr-bd-aurora')", "the theme's own page did not come back");
+
     // A slider shows while it moves, and is written when it is let go.
     s.click(&card("v-table"));
     s.eval("document.querySelectorAll('.pane.style details').forEach((d) => { d.open = true; }); true");

@@ -22431,7 +22431,15 @@ ink that reads best on it.
 | **Shadow and glow** | A drop shadow and a glow, for the card and for the bars, lines and slices. |
 | **Movement** | What a card, and a bar or slice, does under the pointer; how a visual comes in, at what pace and for how long; one value after another; and a slow float or pulse while it is on screen. **Play** shows the entrance. |
 | **Background animation** | Aurora, waves, constellation or drift behind the visual, with its colors, speed and strength. With nothing selected, **Page background** sets the one behind the whole page. |
+| **Vector image** | With nothing selected, under **Page background**: a picture behind the whole page, over its color and gradients. Choose Contours, Blueprint grid or Isometric, or an `.svg` file of yours; then how it fits (fill the page, show it whole, repeat) and its opacity. It takes the place of the page's animation. |
 | **Position** | Off the grid, for the form factor shown: the distance from the left and the width in percent of the page, the distance from the top and the height in pixels, and what is in front of what. |
+
+**Your own picture behind the page.** Only SVG is taken, up to 512 KB; convert a PDF, EPS or AI drawing to
+SVG first. The picture is stored in the insight, so a version carries it and nothing is fetched to show it.
+Before that it is cleaned: scripts, event handlers, links, `foreignObject`, bitmaps, animations and
+everything read from elsewhere are taken out, and the Studio says how many parts it removed. A file that
+is not a picture, or says neither its `viewBox` nor its width and height, is refused with the reason.
+**Repeat** tiles it at its own size.
 
 **Dragging.** Drag a visual to move it and its corner to resize it. On the grid it goes from cell to
 cell, and what it lands on moves down. With **Place it freely, off the grid**, it goes where you drop

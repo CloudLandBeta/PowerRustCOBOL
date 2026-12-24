@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.259 — 2026-12-24
+
+**A vector image can be the background of an insight's page (spec 117 M11, A19).** In the Studio's *Style* tab, with nothing selected, **Page background ▸ Vector image** offers three patterns (Contours, Blueprint grid and Isometric) and takes an `.svg` file of yours, up to 512 KB. It has a fit (fill the page, show it whole, repeat) and an opacity.
+
+- The picture is stored in the insight file, cleaned: scripts, event handlers, links, `foreignObject`, bitmaps, animations and everything read from elsewhere are taken out, and the Studio says how many parts it removed. The same cleaning is applied to a picture that an agent's patch brings, and again when the page is drawn.
+- An insight whose picture holds such parts, because the file was edited by hand, does not validate.
+- The contrast shown for text over a translucent card counts the picture's colors.
+
+The Studio and the web player are rebuilt. The part of the player that draws insights is 41 KB larger, for the cleaning.
+
 ## 2.1.258 — 2026-12-24
 
 **Fix: a Backend that stops tells its clients so (BUG-014).** It went before most of its open connections had sent the frame that says it is going away, so a browser or a desktop application saw a connection that broke. The Backend now waits for each connection to say it, for at most two and a half seconds. A client reconnects as before.

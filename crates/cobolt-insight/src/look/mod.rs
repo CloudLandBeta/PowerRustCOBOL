@@ -18,9 +18,10 @@
 
 pub mod color;
 pub mod css;
+pub mod svg;
 
 use crate::contrast::{blend, luminance, Rgb, DEFAULT_CARD};
-use crate::model::insight::{Canvas, CanvasKind, Theme};
+use crate::model::insight::{Canvas, CanvasImage, CanvasKind, Theme};
 use crate::model::{Backdrop, Border, Color, Glow, Gradient, GradientKind, Shadow, StopColor, Style};
 
 /// A theme, read: how visuals look, and the page behind them.
@@ -117,6 +118,11 @@ pub fn canvas_backdrop(c: &Canvas) -> Option<Backdrop> {
     Some(Backdrop { anim, colors: c.colors.clone(), seconds: c.seconds.unwrap_or(d.seconds), strength: c.strength.unwrap_or(d.strength) }).filter(|b| b.strength > 0.0)
 }
 
+/// The vector image of the page `c`, when that is what it shows.
+pub fn canvas_image(c: &Canvas) -> Option<&CanvasImage> {
+    c.image.as_ref().filter(|i| c.kind == CanvasKind::Image && i.opacity > 0.0)
+}
+
 /// The colors an animation is drawn with: its own, the visual's series', or the default ones.
 pub fn backdrop_colors(b: &Backdrop, series: &[Color]) -> Vec<Color> {
     let list = if b.colors.is_empty() { series } else { &b.colors };
@@ -189,6 +195,14 @@ impl Ground {
         self.under(&paints)
     }
 
+    /// A picture is over the ground in some places.
+    fn pictured(self, image: Option<&CanvasImage>) -> Ground {
+        let Some(image) = image else { return self };
+        let mut paints: Vec<(Rgb, f64)> = svg::colors(image).into_iter().map(|c| (c, image.opacity)).collect();
+        paints.push((self.color, 0.0));
+        self.under(&paints)
+    }
+
     /// The lowest contrast `ink` has anywhere on it.
     pub fn ratio(&self, ink: Rgb) -> f64 {
         let (l, lo, hi) = (luminance(ink), luminance(self.dark), luminance(self.light));
@@ -219,7 +233,7 @@ pub fn page_colors(c: &Canvas) -> (Rgb, Rgb) {
 pub fn canvas_ground(theme: &Theme) -> Ground {
     let c = canvas(theme);
     let base = Ground::flat(c.color.as_ref().map_or(DEFAULT_CANVAS, rgb));
-    base.layers(&c.layers, 1.0, DEFAULT_CANVAS).animated(canvas_backdrop(&c).as_ref(), &[])
+    base.layers(&c.layers, 1.0, DEFAULT_CANVAS).pictured(canvas_image(&c)).animated(canvas_backdrop(&c).as_ref(), &[])
 }
 
 /// What a card of look `s` shows under its text, on the page of `theme`.
@@ -268,7 +282,9 @@ pub fn card_css(s: &Style, series: &Color) -> Vec<(&'static str, String)> {
 
 /// The `background` of the page, when the insight or its theme gives it one.
 pub fn canvas_css(c: &Canvas) -> Option<String> {
-    let parts: Vec<String> = c.layers.iter().map(|g| css::gradient_css(g, 1.0, None)).chain(c.color.as_ref().map(|c| c.to_string())).collect();
+    // The picture is on top: a theme's gradients are often opaque.
+    let image = canvas_image(c).and_then(svg::paint);
+    let parts: Vec<String> = image.into_iter().chain(c.layers.iter().map(|g| css::gradient_css(g, 1.0, None))).chain(c.color.as_ref().map(|c| c.to_string())).collect();
     (!parts.is_empty()).then(|| parts.join(", "))
 }
 
@@ -365,6 +381,9 @@ fn canvas_problems(out: &mut Vec<(String, String)>, c: &Canvas) {
 pub fn problems(theme: &Theme) -> Vec<(String, String)> {
     let mut out = Vec::new();
     canvas_problems(&mut out, &theme.canvas);
+    if let Some(image) = &theme.canvas.image {
+        out.extend(svg::problems(image).into_iter().map(|(at, m)| (format!("canvas.image.{at}"), m)));
+    }
     if let Some(p) = unknown(theme, theme.look.as_deref()) {
         out.push(("look".into(), p));
     }

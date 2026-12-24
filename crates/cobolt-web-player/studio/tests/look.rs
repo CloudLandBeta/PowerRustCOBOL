@@ -232,3 +232,41 @@ fn several_visuals_are_cut_and_pasted_together() {
     let d = apply(&doc, &paste_visual(&request(&doc, json!({"page": "overview", "clip": c.to_string()}))).unwrap());
     assert!(typed(&d).pages[0].visuals.last().unwrap().style.is_none());
 }
+
+/// Spec 117 M11: the vector image behind the page: a pattern or a file, how it fits, and what its cleaning took out.
+#[test]
+fn the_page_takes_a_pattern_or_an_svg_file_cleaned() {
+    use cobolt_insight::look::svg;
+    use cobolt_insight::model::insight::{Anim, CanvasKind, Fit};
+    let doc = example();
+    let canvas = |d: &Value| typed(d).theme.canvas;
+    let pane = |d: &Value| look_pane(&request(d, json!({"visuals": []}))).unwrap();
+    assert!(pane(&doc).contains("data-look=\"canvas.picture\"") && !pane(&doc).contains("data-look=\"canvas.fit\""));
+    let mut d = set(&set(&doc, &[], "canvas.anim", "waves"), &[], "canvas.picture", "blueprint");
+    let c = canvas(&d);
+    assert_eq!((c.kind, c.anim, c.image.as_ref().and_then(svg::pattern_of)), (CanvasKind::Image, Some(Anim::Waves), Some("blueprint")));
+    assert!(c.color.is_some(), "the picture has a color under it");
+    d = set(&set(&d, &[], "canvas.fit", "contain"), &[], "canvas.pictureOpacity", "0.8");
+    let i = canvas(&d).image.unwrap();
+    assert_eq!((i.fit, i.opacity), (Fit::Contain, 0.8));
+    // A file: cleaned, said, and it keeps the fit and the opacity shown.
+    let file = json!({"name": "hills <1>.svg", "svg": "<svg viewBox=\"0 0 9 9\" onload=\"x()\"><script>1</script><path d=\"M0 0\"/></svg>"}).to_string();
+    let answer = look_change(&request(&d, json!({"visuals": [], "what": "canvas.file", "value": file}))).unwrap();
+    assert!(answer.contains("without 2 parts"), "{answer}");
+    d = apply(&d, &answer);
+    let i = canvas(&d).image.unwrap();
+    assert_eq!((i.name.as_str(), i.fit, i.opacity), ("hills <1>.svg", Fit::Contain, 0.8));
+    assert_eq!(i.svg, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"9\" height=\"9\" viewBox=\"0 0 9 9\"><path d=\"M0 0\"/></svg>");
+    assert!(pane(&d).contains("<option value=\"own\" selected>hills &lt;1&gt;.svg</option>") && pane(&d).contains("data-look=\"canvas.fit\""));
+    // Taken off, it is kept and can be put back; an animation takes its place.
+    d = set(&d, &[], "canvas.picture", "none");
+    assert_eq!((canvas(&d).kind, canvas(&d).image.as_ref()), (CanvasKind::Color, Some(&i)));
+    d = set(&d, &[], "canvas.picture", "own");
+    assert_eq!((canvas(&d).kind, canvas(&d).image.as_ref()), (CanvasKind::Image, Some(&i)));
+    assert_eq!(canvas(&set(&d, &[], "canvas.anim", "drift")).kind, CanvasKind::Anim);
+    for (svg, says) in [("\u{89}PNG", "not an SVG picture"), ("<svg/>", "neither its viewBox")] {
+        let value = json!({"name": "a.svg", "svg": svg}).to_string();
+        let e = look_change(&request(&d, json!({"visuals": [], "what": "canvas.file", "value": value}))).unwrap_err();
+        assert!(e.contains(says), "{e}");
+    }
+}

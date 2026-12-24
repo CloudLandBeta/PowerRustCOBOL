@@ -729,6 +729,10 @@ document.addEventListener('change', async (ev) => {
     const css = await file.text();
     state.theme = Object.assign(JSON.parse(theme_open(request({}))), { name: file.name.replace(/\.css$/i, '').slice(0, 40), css });
     paintStyle();
+  } else if (el.dataset.act === 'import-svg' && el.files[0]) {
+    const file = el.files[0];
+    if (file.size > 512 * 1024) { status(`${file.name}: > 512 KB`, true); return; }
+    lookSend(look_change, { what: 'canvas.file', value: JSON.stringify({ name: file.name, svg: await file.text() }) });
   }
 });
 
