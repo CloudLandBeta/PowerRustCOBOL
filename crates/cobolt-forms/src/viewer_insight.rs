@@ -100,6 +100,39 @@ pub fn form_code_names_an_insight(form: &crate::model::Form) -> bool {
         || controls(&form.controls)
 }
 
+/// The scheme a Mobile application's web view frames an insight's page from (spec 117 M12): the page's own files, which
+/// the mobile shell answers for the page's opaque origin (`cobolt_mobile_shell::INSIGHT_SCHEME`).
+pub const MOBILE_FRAME_SCHEME: &str = "prc-insight";
+
+/// The origins of [`MOBILE_FRAME_SCHEME`], iOS's and Android's, for the application's `frame-src`.
+pub const MOBILE_FRAME_ORIGINS: [&str; 2] = ["prc-insight://localhost", "http://prc-insight.localhost"];
+
+/// The address a page of the application frames an insight's page `path` (`insights/<id>/vNNNN/index.html`) from, the
+/// application's own page being at `protocol` (`tauri:`) and `host`: in a Mobile application, [`MOBILE_FRAME_SCHEME`]'s;
+/// anywhere else (a site, the Preview), `path` as it is.
+pub fn frame_address(protocol: &str, host: &str, path: &str) -> String {
+    let file = path.strip_prefix("insights/").unwrap_or(path);
+    match (protocol, host) {
+        ("tauri:", "localhost") => format!("{MOBILE_FRAME_SCHEME}://localhost/{file}"),
+        ("http:" | "https:", "tauri.localhost") => format!("{protocol}//{MOBILE_FRAME_SCHEME}.localhost/{file}"),
+        _ => path.to_string(),
+    }
+}
+
+/// The insights a text of the project (a form file, a COBOL source) names in `insight:` references, each with the version
+/// it pins; `None` for a reference the program completes at run time (`"insight:"` followed by a data item).
+pub fn insights_named(text: &str) -> Vec<Option<(String, InsightPin)>> {
+    let lower = text.to_ascii_lowercase();
+    lower
+        .match_indices(SCHEME)
+        .filter(|(at, _)| !lower[..*at].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+        .map(|(at, _)| {
+            let end = text[at..].find(|c: char| c == '"' || c == '\'' || c == '<' || c == '&' || c.is_whitespace()).map_or(text.len(), |n| at + n);
+            insight_reference(&text[at..end]).and_then(Result::ok).map(|r| (r.name, r.pin))
+        })
+        .collect()
+}
+
 /// `None` when `source` is not an insight reference; otherwise the reference or why it is wrong.
 pub fn insight_reference(source: &str) -> Option<Result<InsightRef, InsightRefError>> {
     if !is_insight_source(source) {
@@ -1295,6 +1328,28 @@ mod tests {
         for bad in ["", "SELECT 1", r#"{"filter":"f-region"}"#, r#"{"filter":"f","query":"q","text":"SELECT 1"}"#] {
             assert!(values(bad).unwrap_err().contains("a filter's values was refused"), "{bad}");
         }
+    }
+
+    /// Spec 117 M12: a site and the Preview frame the page beside the application's; a phone, at the shell's own address.
+    #[test]
+    fn a_page_is_framed_from_the_shell_on_a_phone_and_from_the_site_elsewhere() {
+        let page = "insights/sales/v0003/index.html";
+        assert_eq!(frame_address("https:", "app.example.com", page), page);
+        assert_eq!(frame_address("http:", "127.0.0.1", page), page);
+        let (ios, android) = (frame_address("tauri:", "localhost", page), frame_address("http:", "tauri.localhost", page));
+        assert_eq!((ios.as_str(), android.as_str()), ("prc-insight://localhost/sales/v0003/index.html", "http://prc-insight.localhost/sales/v0003/index.html"));
+        assert!(ios.starts_with(MOBILE_FRAME_ORIGINS[0]) && android.starts_with(MOBILE_FRAME_ORIGINS[1]), "the policy allows them");
+    }
+
+    #[test]
+    fn the_insights_a_text_names_are_found_with_their_versions() {
+        let form = "<Property name=\"Source\">insight:sales</Property>\n MOVE \"insight:churn@3#overview\" TO VWR-1::Source\n MOVE 'INSIGHT:old@Live' TO X\n STRING \"insight:\" WS-NAME INTO WS-SOURCE\n *> my-insight:none";
+        let named = insights_named(form);
+        assert_eq!(
+            named,
+            [Some(("sales".to_string(), InsightPin::Live)), Some(("churn".to_string(), InsightPin::Version(3))), Some(("old".to_string(), InsightPin::Live)), None]
+        );
+        assert!(insights_named("insights/sales/insight.cins").is_empty());
     }
 
     #[test]

@@ -35,10 +35,11 @@ use crate::hyperlink::{check, Policy};
 /// A verified insight version a Viewer shows (spec 117 T61; plan §10.6): its page is drawn in an
 /// `<iframe sandbox="allow-scripts">`, so it runs with an opaque origin and reaches nothing of this
 /// document. The frame is the only node the Viewer makes from an address, and the address is the
-/// application's own `insights/<id>/vNNNN/index.html`, which the player verified before drawing it.
+/// application's own `insights/<id>/vNNNN/index.html`, which the player verified before drawing it (in a Mobile
+/// application, the same file as its shell answers it: `viewer_insight::frame_address`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct InsightShow {
-    /// The page's address, relative to the application.
+    /// The page's address: relative to the application, or the mobile shell's.
     pub url: String,
     pub version: u32,
     /// The insight's name, the frame's title for a screen reader.

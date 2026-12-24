@@ -548,7 +548,7 @@ pub fn published_title(project_dir: &Path, id: &str, insight_rel: &str) -> Strin
 
 /// The standalone pages of a Web project: one for each insight its manifest lists, in that order, titled with the
 /// name of a published version ([`published_title`]), never the draft's. None for another kind: a Mobile form shows
-/// insights with M12.
+/// insights in its own forms.
 pub fn standalone_pages(req: &WebBuildRequest) -> Vec<StandalonePage> {
     if req.kind != cobolt_compiler::project_kind::ProjectKind::Web {
         return Vec::new();
@@ -787,8 +787,8 @@ fn load_player(dir: &Path) -> PlayerInput {
 fn trim_graphics_parts<'a>(player: &mut PlayerInput, forms: impl Iterator<Item = &'a [Control]>) {
     let needed: std::collections::HashSet<&str> = forms.filter_map(cobolt_forms::web_class::graphics_part_of).collect();
     player.parts.retain(|p| !cobolt_forms::web_class::GRAPHICS_PARTS.contains(&p.name.as_str()) || needed.contains(p.name.as_str()));
-    // The Visual Insights part (spec 117 T21) goes into an insight's own bundle (T25), never a form's: no web form can
-    // show an insight before a Viewer shows one there (spec 117 M12), which will decide when a form needs it.
+    // The Visual Insights part (spec 117 T21) goes into an insight's own bundle (T25), never a form's: a form's Viewer
+    // frames that bundle's page (T61, M12).
     player.parts.retain(|p| p.name != INSIGHT_PART);
 }
 
@@ -1024,7 +1024,7 @@ fn identity_findings(req: &WebBuildRequest, forms: &[LoadedForm], warnings: &mut
     // Operator, 2026-12-18: a form of the developer's that shows an insight asks who is reading it, as the insight's own
     // page does. Without it, its visuals would fail for every reader who had not signed in elsewhere first.
     let mut shown_anywhere = !pages.is_empty();
-    if req.kind == cobolt_compiler::project_kind::ProjectKind::Web {
+    if !req.kind.is_desktop() {
         for l in forms.iter().filter(|l| !pages.iter().any(|p| p.form.eq_ignore_ascii_case(&l.form.name))) {
             let shown = super::classes::insights_shown(&l.cfrm, &l.form);
             shown_anywhere |= !shown.is_empty();
@@ -1259,6 +1259,7 @@ impl WebBuildBackend for GeneratorBackend {
         }
         use cobolt_compiler::project_kind::Isolation;
         let (backend_contract, backend_idempotent) = backend_contract(&req.project_dir);
+        let shows_insights = cobolt_compiler::project_manifest_view(&req.manifest).is_ok_and(|v| !v.insights.is_empty());
         let options = BundleOptions {
             // One mapping, shared with the test fixtures (WASM-011 R1).
             style: AppStyle::from_name(req.web.style.as_str()).unwrap_or_default(),
@@ -1302,7 +1303,7 @@ impl WebBuildBackend for GeneratorBackend {
             theme: sheets.theme.take(),
             browsers: browsers_of(&req.web.browsers),
             // Spec 117 T60: the deployment kit's nginx sites serve the insights the project lists.
-            insights: cobolt_compiler::project_manifest_view(&req.manifest).is_ok_and(|v| !v.insights.is_empty()),
+            insights: shows_insights,
             // Spec 117 T62: each insight's page, at `/insights/<id>/`, on the form made for it.
             insight_pages: standalone_pages(req)
                 .into_iter()
@@ -1316,7 +1317,16 @@ impl WebBuildBackend for GeneratorBackend {
             unsafe_plain_ws: req.web.unsafe_.plain_ws,
             skip_secret_scan: req.web.unsafe_.skip_secret_scan,
             security: security_txt_of(req),
-            csp: cobolt_web_bundle::csp::CspOptions { report_only: req.web.unsafe_.csp_report_only, ..BundleOptions::default().csp },
+            csp: cobolt_web_bundle::csp::CspOptions {
+                report_only: req.web.unsafe_.csp_report_only,
+                // Spec 117 M12: on a phone, the shell answers an insight's page at an address of its own.
+                extra_frame: if shows_insights && req.kind == cobolt_compiler::project_kind::ProjectKind::Mobile {
+                    cobolt_forms::viewer_insight::MOBILE_FRAME_ORIGINS.map(str::to_string).to_vec()
+                } else {
+                    Vec::new()
+                },
+                ..BundleOptions::default().csp
+            },
             ..BundleOptions::default()
         };
         let program_multi = modules.multi.as_ref().map(|c| c.wasm.clone());
@@ -1349,8 +1359,11 @@ impl WebBuildBackend for GeneratorBackend {
         for w in &bundle.report.warnings {
             warnings.push(WebDiagnostic::from(w.clone()));
         }
+        // Spec 117 M12: an application on a phone has no site to load an insight's page from, so its bundle carries them.
+        let mut files = bundle.files;
+        files.extend(app_insights(req, &forms, &mut warnings)?);
         enter(progress, BuildStage::Writing)?;
-        replace_dir(&req.out_dir, &bundle.files).map_err(|e| {
+        replace_dir(&req.out_dir, &files).map_err(|e| {
             WebBuildError::Failed(format!("cannot write {}: {e}", req.out_dir.display()))
         })?;
         let startup_ms = modules
@@ -1371,6 +1384,31 @@ impl WebBuildBackend for GeneratorBackend {
             secret_scan: bundle.report.secret_scan.as_ref().map(|s| super::SecretScan { scanned_files: s.scanned_files, findings: s.findings.clone() }),
         })
     }
+}
+
+/// The pages of the insights a Mobile project's forms show ([`crate::insight_deploy::app_pages`]), as files of its bundle;
+/// none for another kind of project, whose site serves them.
+fn app_insights(req: &WebBuildRequest, forms: &[LoadedForm], warnings: &mut Vec<WebDiagnostic>) -> Result<Vec<cobolt_web_bundle::BundleFile>, WebBuildError> {
+    use crate::insight_deploy::Content;
+    if req.kind != cobolt_compiler::project_kind::ProjectKind::Mobile {
+        return Ok(Vec::new());
+    }
+    let listed = cobolt_compiler::project_manifest_view(&req.manifest).map(|v| v.insights).map_err(WebBuildError::Failed)?;
+    let sources: Vec<String> = req.sources.iter().filter_map(|rel| std::fs::read_to_string(req.project_dir.join(rel)).ok()).collect();
+    let texts: Vec<&str> = forms.iter().map(|f| f.cfrm.as_str()).chain(sources.iter().map(String::as_str)).collect();
+    let pages = crate::insight_deploy::app_pages(&req.project_dir, &listed, &texts, req.profile != super::BuildProfile::Release).map_err(WebBuildError::Failed)?;
+    warnings.extend(pages.notes.iter().map(|n| diag(String::new(), WebDiagnosticKind::Other, "insight".into(), n.clone())));
+    pages
+        .files
+        .into_iter()
+        .map(|(path, content)| {
+            let bytes = match content {
+                Content::Made(b) => b,
+                Content::File(p) => std::fs::read(&p).map_err(|e| WebBuildError::Failed(format!("{} cannot be read: {e}", p.display())))?,
+            };
+            Ok(cobolt_web_bundle::BundleFile { path, bytes })
+        })
+        .collect()
 }
 
 /// The families the project's forms and programs name, decided against the project's `Assets/` and this machine's

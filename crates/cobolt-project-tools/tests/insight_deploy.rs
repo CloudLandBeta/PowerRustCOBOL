@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use cobolt_insight::state::{Actor, StateFile, PRODUCTION, TEST};
 use cobolt_insight::target::TargetFile;
 use cobolt_insight::version::{make_writable, publish_snapshot, VersionInfo};
-use cobolt_project_tools::insight_deploy::{deployment, Content, Deployment};
+use cobolt_project_tools::insight_deploy::{app_pages, deployment, Content, Deployment};
 
 const ANA: Actor = Actor { who: "ana", when: "2026-12-14T12:00:00Z" };
 
@@ -82,6 +82,56 @@ fn made(d: &Deployment, name: &str) -> String {
         Some(Content::Made(b)) => String::from_utf8(b.clone()).unwrap(),
         other => panic!("{name}: {other:?}"),
     }
+}
+
+/// Spec 117 M12: a Mobile application carries the pages its forms can show, and nothing else of the insights.
+#[test]
+fn a_mobile_application_carries_the_versions_its_forms_show() {
+    let d = dir("app");
+    let root = &d.0;
+    // v1 on Production, v3 live on Development.
+    let v1 = StateFile::create("sales", &ANA).publish(&ANA, None).unwrap().promote(&ANA, TEST, 1, None).unwrap().promote(&ANA, PRODUCTION, 1, None).unwrap();
+    let v3 = v1.edit(&ANA).unwrap().publish(&ANA, None).unwrap().edit(&ANA).unwrap().publish(&ANA, None).unwrap();
+    let archived = StateFile::create("old", &ANA).publish(&ANA, None).unwrap().archive(&ANA, None).unwrap();
+    let only_dev = StateFile::create("pilot", &ANA).publish(&ANA, None).unwrap();
+    let listed = vec![insight(root, "sales", &[1, 2, 3], Some(&v3)), insight(root, "old", &[1], Some(&archived)), insight(root, "pilot", &[1], Some(&only_dev))];
+    let pages = |texts: &[&str], development: bool| app_pages(root, &listed, texts, development).unwrap();
+
+    // A form with a document: nothing, and nothing to say.
+    let none = pages(&["<Property name=\"Source\">data/report.pdf</Property>"], true);
+    assert_eq!((none.files.len(), none.notes.len()), (0, 0), "{none:?}");
+
+    // The live version and the pinned one; not v2, not the other insights, not the draft or the record.
+    let form = "<Property name=\"Source\">insight:sales</Property> MOVE \"insight:sales@1\" TO VWR-1::Source";
+    let run = pages(&[form], true);
+    assert_eq!(
+        names(&run),
+        ["insights/sales/live.json", "insights/sales/v0001/index.html", "insights/sales/v0001/insight.json", "insights/sales/v0003/index.html", "insights/sales/v0003/insight.json"],
+        "{:?}",
+        run.notes
+    );
+    assert_eq!(made(&run, "insights/sales/live.json").trim(), r#"{"archived":false,"version":3}"#, "a developer's run shows Development");
+
+    // A release shows what Production serves.
+    let release = pages(&["insight:sales"], false);
+    assert_eq!((release.target, made(&release, "insights/sales/live.json").trim()), (PRODUCTION, r#"{"archived":false,"version":1}"#));
+    assert_eq!(names(&release), ["insights/sales/live.json", "insights/sales/v0001/index.html", "insights/sales/v0001/insight.json"]);
+
+    // A reference completed at run time may name any insight; an archived one says so and has no page.
+    let any = pages(&["STRING \"insight:\" WS-NAME INTO WS-SOURCE"], true);
+    assert_eq!(any.insights, ["sales", "old", "pilot"]);
+    assert_eq!(made(&any, "insights/old/live.json").trim(), r#"{"archived":true,"version":null}"#);
+    assert!(!names(&any).iter().any(|n| n.starts_with("insights/old/v")), "{:?}", names(&any));
+
+    // What cannot be shown is said.
+    let said = pages(&["insight:sales@9", "insight:nowhere", "insight:pilot"], false).notes.join("\n");
+    assert!(said.contains("version 9 of the insight sales") && said.contains("the insight nowhere, which the project does not list") && said.contains("pilot has no version on Production"), "{said}");
+
+    // A version changed by hand stops the Build.
+    let file = root.join("insights/sales/versions/v0003/bundle/index.html");
+    make_writable(root);
+    std::fs::write(&file, "<p>changed</p>").unwrap();
+    assert!(app_pages(root, &listed, &["insight:sales"], true).unwrap_err().contains("Version 3 of the insight sales cannot be packaged"));
 }
 
 #[test]

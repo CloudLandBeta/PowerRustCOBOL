@@ -69,6 +69,10 @@ fn the_example_bundles_with_a_manifest_of_its_hashes() {
     let b = assemble_insight_bundle(&input(&doc, &sources, &p)).unwrap();
     let paths: Vec<&str> = b.files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(paths, ["index.html", "insight.css", "index.js", "insight.js", "insight.wasm", "insight.json", "manifest.json"]);
+    // The mobile shell (its own workspace) answers these files and no others (M12): one it leaves out is a page that
+    // does not start.
+    let shell = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../cobolt-mobile-shell/src/lib.rs")).unwrap();
+    assert!(shell.contains(&format!("const INSIGHT_PAGE: [&str; {}] = {paths:?};", paths.len())), "INSIGHT_PAGE is not {paths:?}");
     let m = &b.manifest;
     assert_eq!((m["insight"].as_str(), m["version"].as_u64(), m["service"].as_str(), m["contract"].as_u64()), (Some("sales-performance-2026"), Some(3), Some("INSIGHT-SERVICE"), Some(3)));
     assert!(!p.player.is_empty() && m["player"] == p.player.as_str(), "the player it needs: {}", m["player"]);

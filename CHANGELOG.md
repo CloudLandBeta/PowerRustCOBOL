@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.262 — 2026-12-24
+
+**Insights can be shown in Mobile applications (spec 117 M12, A10).** A Viewer on a `.mcfrm` form takes an `insight:` source, and Check no longer refuses it. The application's package carries the pages it can show: the live version of each insight its forms name, and the versions they pin. The page runs in a sandboxed frame, once the Backend has vouched for it, and reads its data from the project's Backend as the signed-in user, as on the web. A newly promoted version reaches the phone with the next build of the application. The Developer's Guide, §27.8, describes it.
+
+- As on a web form, a mobile form that shows an insight must have `RequiresSignIn` set: the Build stops and names the form if it does not.
+- The mobile shell answers the page's files at an address of their own, `prc-insight`, for the files of a published version's page and no others.
+
+The Studio and the web player are rebuilt.
+
 ## 2.1.261 — 2026-12-24
 
 **Two versions of an insight can be compared (spec 117 M15).** **Version History… ▸ Compare** lists what a version changed: pages, visuals, queries, filters, the theme, the model, data sources and reference tables that were added, taken out or changed, with each setting's value on both sides. Any two versions can be chosen, or a version and the draft. Agents have it as the new tool `insight_compare`.

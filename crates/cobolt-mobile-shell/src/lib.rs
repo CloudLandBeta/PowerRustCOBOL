@@ -70,6 +70,7 @@ pub fn run(context: tauri::Context<tauri::Wry>, config: ShellConfig) {
     let builder = builder.invoke_handler(tauri::generate_handler![secure::secure_store, secure::secure_load, secure::secure_delete]);
     let built = builder
         .manage(config)
+        .register_uri_scheme_protocol(INSIGHT_SCHEME, |ctx, request| insight_file(ctx.app_handle(), request.uri().path()))
         .setup(move |app| {
             let start = start_address(app, &config);
             open_main_window(app, &config, start)?;
@@ -87,6 +88,45 @@ pub fn run(context: tauri::Context<tauri::Wry>, config: ShellConfig) {
         Ok(app) => app.run(on_run_event),
         Err(e) => eprintln!("PowerRustCOBOL mobile shell: the application could not start: {e}"),
     }
+}
+
+/// The address an insight's page is framed from (spec 117 M12): `prc-insight://localhost/<id>/vNNNN/<file>` on iOS,
+/// `http://prc-insight.localhost/…` on Android. The page is in the package, under `insights/`, but it runs in a sandboxed
+/// frame whose origin is opaque, so its script and its data are cross-origin requests, which the package's own address
+/// answers for nobody. This one allows them, for the files of a published version's page and no others.
+pub const INSIGHT_SCHEME: &str = "prc-insight";
+
+/// The files of a version's page; the player checks each against the version's manifest before it frames the page.
+const INSIGHT_PAGE: [&str; 7] = ["index.html", "insight.css", "index.js", "insight.js", "insight.wasm", "insight.json", "manifest.json"];
+
+/// The file of the package a path of [`INSIGHT_SCHEME`] names, `None` for anything but a file of a version's page.
+pub fn insight_asset(path: &str) -> Option<String> {
+    let parts: Vec<&str> = path.strip_prefix('/')?.split('/').collect();
+    let [id, version, file] = parts.as_slice() else { return None };
+    let id_ok = (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    let version_ok = version.strip_prefix('v').is_some_and(|n| n.len() >= 4 && n.bytes().all(|b| b.is_ascii_digit()));
+    (id_ok && version_ok && INSIGHT_PAGE.contains(file)).then(|| format!("insights/{id}/{version}/{file}"))
+}
+
+/// An insight's page, its policy naming the address of [`INSIGHT_SCHEME`] where it says `'self'`: at an address that is
+/// not a web one, WebKit takes no file for a sandboxed page's own, and would load neither its script nor its style.
+pub fn insight_page(html: &str) -> String {
+    const POLICY: &str = "http-equiv=\"Content-Security-Policy\" content=\"";
+    let Some(from) = html.find(POLICY).map(|at| at + POLICY.len()) else { return html.to_string() };
+    let to = html[from..].find('"').map_or(html.len(), |n| from + n);
+    let own = format!("{INSIGHT_SCHEME}://localhost http://{INSIGHT_SCHEME}.localhost");
+    format!("{}{}{}", &html[..from], html[from..to].replace("'self'", &own), &html[to..])
+}
+
+fn insight_file(app: &tauri::AppHandle, path: &str) -> tauri::http::Response<Vec<u8>> {
+    let answer = tauri::http::Response::builder().header("Access-Control-Allow-Origin", "*").header("X-Content-Type-Options", "nosniff");
+    let found = insight_asset(path).and_then(|p| app.asset_resolver().get(p));
+    let answer = match found {
+        Some(asset) if path.ends_with("/index.html") => answer.header("Content-Type", asset.mime_type()).body(insight_page(&String::from_utf8_lossy(asset.bytes())).into_bytes()),
+        Some(asset) => answer.header("Content-Type", asset.mime_type()).body(asset.bytes().to_vec()),
+        None => answer.status(404).header("Content-Type", "text/plain").body(Vec::new()),
+    };
+    answer.unwrap_or_default()
 }
 
 /// The application's end, on Android. The process is the system's: when the application's only
@@ -167,11 +207,12 @@ fn open_main_window(app: &tauri::App, config: &ShellConfig, start: String) -> ta
 /// Is `url` the application's own page? The bundled page is served from
 /// `tauri://localhost` (iOS) or `http(s)://tauri.localhost` (Android); in a
 /// development run it is the development server on this computer's loopback
-/// address (reached from an emulator through `adb reverse`).
+/// address (reached from an emulator through `adb reverse`). An insight's page,
+/// framed by it, has the address of [`INSIGHT_SCHEME`].
 pub fn is_own_address(url: &Url) -> bool {
     match url.scheme() {
-        "tauri" => url.host_str() == Some("localhost"),
-        "http" | "https" => matches!(url.host_str(), Some("tauri.localhost") | Some("localhost") | Some("127.0.0.1") | Some("[::1]")),
+        "tauri" | INSIGHT_SCHEME => url.host_str() == Some("localhost"),
+        "http" | "https" => matches!(url.host_str(), Some("tauri.localhost") | Some("prc-insight.localhost") | Some("localhost") | Some("127.0.0.1") | Some("[::1]")),
         "about" => url.as_str() == "about:blank",
         _ => false,
     }
@@ -366,10 +407,10 @@ mod tests {
 
     #[test]
     fn only_the_applications_own_page_stays_in_the_web_view() {
-        for own in ["tauri://localhost/index.html", "http://tauri.localhost/index.html#/orders", "https://tauri.localhost/", "http://127.0.0.1:8750/", "about:blank"] {
+        for own in ["tauri://localhost/index.html", "http://tauri.localhost/index.html#/orders", "https://tauri.localhost/", "http://127.0.0.1:8750/", "about:blank", "prc-insight://localhost/sales/v0003/index.html", "http://prc-insight.localhost/sales/v0003/index.html"] {
             assert!(is_own_address(&url(own)), "{own}");
         }
-        for other in ["https://example.com/", "http://tauri.localhost.evil.com/", "tauri://evil/", "mailto:a@b.c", "tel:+5511999999999", "file:///etc/passwd", "javascript:alert(1)", "data:text/html,x"] {
+        for other in ["https://example.com/", "http://tauri.localhost.evil.com/", "tauri://evil/", "prc-insight://evil/", "mailto:a@b.c", "tel:+5511999999999", "file:///etc/passwd", "javascript:alert(1)", "data:text/html,x"] {
             assert!(!is_own_address(&url(other)), "{other}");
         }
         for system in ["https://example.com/", "mailto:a@b.c", "tel:+5511999999999", "sms:+5511999999999"] {
@@ -378,7 +419,29 @@ mod tests {
         for never in ["file:///etc/passwd", "javascript:alert(1)", "intent://x#Intent;end", "data:text/html,x"] {
             assert!(!is_system_address(&url(never)), "{never}");
         }
-        println!("navigation guard: 5 own addresses stay, 8 others leave the web view; 4 go to the system, 4 are never opened");
+        println!("navigation guard: 7 own addresses stay, 9 others leave the web view; 4 go to the system, 4 are never opened");
+    }
+
+    /// Spec 117 M12: the page's policy names the shell's addresses, and nothing else of the page changes.
+    #[test]
+    fn an_insights_page_may_load_its_own_files() {
+        let page = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data:\">\n<title>The 'self'</title>";
+        let own = "prc-insight://localhost http://prc-insight.localhost";
+        assert_eq!(
+            insight_page(page),
+            format!("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src {own} 'wasm-unsafe-eval'; img-src {own} data:\">\n<title>The 'self'</title>")
+        );
+        assert_eq!(insight_page("<title>'self'</title>"), "<title>'self'</title>");
+    }
+
+    /// Spec 117 M12: only the files of a published version's page are served to a frame.
+    #[test]
+    fn an_insights_address_names_the_files_of_a_versions_page_only() {
+        assert_eq!(insight_asset("/sales-2026/v0003/insight.wasm").as_deref(), Some("insights/sales-2026/v0003/insight.wasm"));
+        assert_eq!(insight_asset("/sales-2026/v0003/manifest.json").as_deref(), Some("insights/sales-2026/v0003/manifest.json"), "the page reads its version there");
+        for never in ["/sales/live.json", "/sales/v0003/SHA256SUMS", "/sales/v3/index.html", "/sales/vabcd/index.html", "/../index.html", "/sales/v0003/../index.html", "/a b/v0001/index.html", "//v0001/index.html", "index.html", "/"] {
+            assert_eq!(insight_asset(never), None, "{never}");
+        }
     }
 
     #[test]

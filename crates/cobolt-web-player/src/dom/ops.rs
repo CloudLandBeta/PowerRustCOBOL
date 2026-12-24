@@ -1177,7 +1177,10 @@ async fn read_insight(src: &str) -> Result<OpenedInsight, String> {
         None => return Err(refused("it has no page".into())),
         Some(p) => pages.iter().position(|(id, _)| id == p).ok_or_else(|| refused(format!("it has no page \"{p}\"")))?,
     };
-    Ok(OpenedInsight { url: format!("{dir}index.html"), insight: id, manifest_sha256, version, name: doc.insight.name.clone(), pages, page })
+    let page_at = web_sys::window().map(|w| w.location());
+    let at = |f: fn(&web_sys::Location) -> Result<String, wasm_bindgen::JsValue>| page_at.as_ref().and_then(|l| f(l).ok()).unwrap_or_default();
+    let url = cobolt_forms::viewer_insight::frame_address(&at(web_sys::Location::protocol), &at(web_sys::Location::hostname), &format!("{dir}index.html"));
+    Ok(OpenedInsight { url, insight: id, manifest_sha256, version, name: doc.insight.name.clone(), pages, page })
 }
 
 /// What the site's `insights/<id>/live.json` says (T59, T60): the version its target serves, if any, and whether the

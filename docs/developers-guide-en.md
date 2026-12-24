@@ -22759,8 +22759,8 @@ through the tools, never to edit the generated programs, and to call a change do
 |---|---|
 | The Studio | In the browser, served by the IDE on `127.0.0.1`. |
 | The data programs | In the project's Backend, generated into `backend/generated/insights/`: `insight-service.cbl` (`INSIGHT-SERVICE`, the one entry point), one `ds-<source>.cbl` per data source, and the `INSIGHT-*` copybooks. Regenerate rewrites them; do not edit them. They are not listed in the project's Backend files: every run and build reads the whole folder. |
-| The page of a published version | In a web view inside the Viewer, from the version's verified bundle. |
-| The data a page shows | From the Backend: the development Backend in the IDE; in a built application, the Backend found through `COBOLT_BACKEND_URL` and `COBOLT_BACKEND_TOKEN`. |
+| The page of a published version | On the desktop, in a web view inside the Viewer; in a browser or on a phone, in a sandboxed frame of the form's page. Always from the version's verified bundle: in the installation folder, on the site, or in the Mobile application's package. |
+| The data a page shows | From the Backend: the development Backend in the IDE; in a built Desktop application, the Backend found through `COBOLT_BACKEND_URL` and `COBOLT_BACKEND_TOKEN`; in a Web or Mobile application, the project's `backend_url`, as the signed-in user. |
 
 A built Desktop application links the web view only when one of its forms has a Viewer on an
 `insight:` source (or quotes one in its code). It does not start a Backend of its own: it uses
@@ -22816,6 +22816,28 @@ The site that the install script writes (and the nginx files in `hosting/deploy/
 version's files under `/insights/<id>/vNNNN/`. These files are cached for a year and carry the
 page's own policy, so they can be framed only by the application's own pages. `live.json` is never
 cached. The application's own pages keep their policy.
+
+**Insights in a Mobile application.** Put a Viewer on a `.mcfrm` form and set its **Insight**, as
+on any form, and set the form's `RequiresSignIn`. The Build puts the pages the application can show
+into its package:
+
+- the version each insight serves: the one live on Development in a debug build, which is also
+  what the Preview shows; in a release, the one on Production, or on Test when no insight is on
+  Production;
+- every version a form or a COBOL source of the project pins, such as `insight:sales@3`;
+- the live version of every insight in the project, when a program completes the reference itself
+  (`STRING "insight:" WS-NAME INTO …`).
+
+The other versions stay out, because an application is downloaded whole and each version's page is
+several megabytes. A version changed since it was published stops the Build. The Build's messages
+name an insight with no version to show, and a pinned version that was never published.
+
+The page is in the package, so **a newly promoted version reaches the phone with the next build of
+the application**. The data does not wait: the page asks the project's Backend (`backend_url`) for
+it each time. That Backend also vouches for the version, so it needs the project's `insights`
+folder beside it, with the same published versions. An archived insight says so in the Viewer once
+the application is built again; to stop it at once for everyone, take its folder out of the
+Backend's `insights` folder.
 
 **Each insight's own page.** In a Web project, each insight the project lists has a page of its
 own at `/insights/<id>/`, a link you can share. It is the application's page, started on a form
@@ -22881,7 +22903,7 @@ installed, replaces what they changed. On a development computer,
 
 ### 27.9 Caveats
 
-- **Desktop and web forms, not mobile ones yet.** A Viewer on a Web (`.wcfrm`) form shows the
+- **Web and mobile forms.** A Viewer on a Web (`.wcfrm`) form shows the
   version the site serves, in a sandboxed frame, once the Backend has vouched for it; its
   properties, methods and events are the desktop's. The Preview serves the project's published
   versions, with the one live on Development as `@Live`; an installed package serves the target it
@@ -22889,10 +22911,9 @@ installed, replaces what they changed. On a development computer,
   Because that Backend reads an insight's data only for a signed-in user, a form that shows an
   insight must have `RequiresSignIn` set: the Build stops and names the form if it does not.
   For the same reason, the Build stops when `backend.toml` says `[auth] own_sessions = true`
-  (an application that checks its own sessions accepts no token). On a
-  Mobile (`.mcfrm`) form, Check refuses a Viewer whose `Source` is an `insight:` reference, and the
-  same reference quoted in the form's code: link to the insight's own page (`/insights/<id>/` on
-  the Web application's site, see *Each insight's own page* in §27.8) with a Hyperlink instead.
+  (an application that checks its own sessions accepts no token). A Mobile (`.mcfrm`) form
+  follows the same rules; what differs is where the page comes from (*Insights in a Mobile
+  application*, §27.8).
 - **Where the page is drawn.** On macOS and Windows, the page runs in the Viewer on the main
   window and in the ContentPane's active form. A form opened as a window of its own, and every
   form on Linux, show the page's summary instead: the insight's name, the page and its visuals.

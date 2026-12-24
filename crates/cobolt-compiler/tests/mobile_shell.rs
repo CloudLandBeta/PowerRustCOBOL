@@ -76,6 +76,8 @@ fn staging_writes_the_shell_and_an_application_made_from_the_mobile_settings() {
     // The bundle, the shell's own sources, the lock it was checked with.
     assert!(staged.root.join("frontend/index.html").is_file() && staged.root.join("frontend/player/player.js").is_file());
     assert_eq!(read(&staged.root.join("shell/src/lib.rs")), read(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../cobolt-mobile-shell/src/lib.rs"))));
+    // Spec 117 M12: the address the page frames an insight from is the one the shell answers.
+    assert!(read(&staged.root.join("shell/src/lib.rs")).contains(&format!("pub const INSIGHT_SCHEME: &str = \"{}\";", cobolt_forms::viewer_insight::MOBILE_FRAME_SCHEME)));
     assert!(read(&staged.app_dir.join("Cargo.lock")).contains("name = \"tauri\"\nversion = \"2.12.5\""), "the shell's lock pins Tauri 2.12.5");
 
     // The application crate.
