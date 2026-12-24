@@ -97,7 +97,7 @@ cobolt-insight-files = { path = "../cobolt-insight-files", optional = true }
 # sha2, ed25519-dalek): pure Rust, no ring, no aws-lc-rs.
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"], optional = true }
 # The issuer's keys (JWKS) are fetched with the operating system's TLS.
-ureq      = { version = "2", default-features = false, features = ["json", "gzip", "native-tls"], optional = true }
+ureq      = { path = "../ureq", default-features = false, features = ["json", "gzip", "native-tls"], optional = true }
 tracing-subscriber = { workspace = true, optional = true }
 # The HTTP front (WASM-003 R2, D1): Leptos's server integration over axum and
 # hyper, server side only. The developer's generated backend names none of them.

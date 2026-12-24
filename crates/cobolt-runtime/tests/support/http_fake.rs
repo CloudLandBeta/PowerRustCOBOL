@@ -95,6 +95,8 @@ impl HttpFake {
             while !s.stop.load(Ordering::SeqCst) {
                 match listener.accept() {
                     Ok((stream, _)) => {
+                        // macOS hands the listener's non-blocking mode to the connection, which fails a read that is early.
+                        let _ = stream.set_nonblocking(false);
                         let s = s.clone();
                         std::thread::spawn(move || {
                             let _ = serve(stream, &s);

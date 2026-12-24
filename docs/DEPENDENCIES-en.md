@@ -104,7 +104,7 @@ note above — the product version is its own sequence).
 | `rusqlite` | 0.32.1 | runtime | SQLite for the COBOL database runtime (bundled; compiles C) |
 | `postgres` | 0.19.13 | runtime | PostgreSQL driver (pure Rust, synchronous) |
 | `mysql` | 28.0.0 | runtime | MySQL driver (pure Rust, `minimal-rust` feature set — **no TLS**; see [database-runtime-en.md](database-runtime-en.md)) |
-| `ureq` | 2.12.1 | runtime | Blocking HTTP client for the COBOL REST runtime |
+| `ureq` | 2.12.1 | runtime | Blocking HTTP client for the COBOL REST runtime. A copy in `crates/ureq`, with a fix for macOS: the answer of a server that closed the connection at once is read |
 | `native-tls` | 0.2.18 | runtime | TLS via the OS stack — no bundled crypto to compile |
 | `reqwest` | 0.12.28 / 0.13.4 | ide / agents | HTTP client for model and web calls |
 | `quick-xml` | 0.36.2 | forms, indexed | `.cfrm` / `.cidx` serialisation |

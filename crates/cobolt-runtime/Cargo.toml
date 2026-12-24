@@ -200,7 +200,7 @@ redb            = { version = "=4.3.0", features = ["experimental-api-5"] }
 # of redb in the graph is the price of not orphaning existing data files.
 redb2           = { package = "redb", version = "2.6" }
 # Phase 10 — REST client runtime (blocking HTTP, no async required)
-ureq            = { version = "2", default-features = false, features = ["json", "gzip", "native-tls"], optional = true }  # native-tls, not rustls (ring compiles C)
+ureq            = { path = "../ureq", default-features = false, features = ["json", "gzip", "native-tls"], optional = true }  # native-tls, not rustls (ring compiles C)
 native-tls      = { version = "0.2", optional = true }   # the connector ureq needs handed to it; see http_runtime::tls_connector
 # Spec 092 — the picture built-ins (feature `images`). The version and the codec
 # list are `cobolt-forms`' own, so a form application resolves ONE `image`.

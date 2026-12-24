@@ -68,7 +68,7 @@ toml       = { workspace = true }
 # `add_crate` can register a crate without it: the blocking HTTP stack the IDE
 # uses (ureq + an explicit native-tls, never rustls/ring), the `.crate`
 # unpacker and cargo's own version semantics.
-ureq       = { version = "2", default-features = false, features = ["json", "gzip", "native-tls"] }
+ureq       = { path = "../ureq", default-features = false, features = ["json", "gzip", "native-tls"] }
 native-tls = "0.2"
 # OFAC's sanctions list is XML (spec 118 T13); the workspace's version, already in the lock file.
 quick-xml  = { workspace = true }

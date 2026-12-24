@@ -402,6 +402,8 @@ fn peek_head(stream: &TcpStream) -> std::io::Result<Head> {
 }
 
 fn serve(stream: TcpStream, upstream: &str, insp: &Arc<Inspector>, stop: &Arc<AtomicBool>) -> std::io::Result<()> {
+    // macOS hands the listener's non-blocking mode to the connection, which would refuse a large answer (BUG-016).
+    stream.set_nonblocking(false)?;
     stream.set_nodelay(true).ok();
     let head = peek_head(&stream)?;
     let websocket = head.header("upgrade").is_some_and(|u| u.eq_ignore_ascii_case("websocket"));
@@ -741,6 +743,20 @@ mod tests {
         let Message::Text(reply) = page.read().unwrap() else { panic!("a text reply") };
         assert_eq!(reply.as_str(), "{\"echo\":2}");
         println!("recorded {} entries on {} connection(s); hold, edit and drop both ways", insp.entries().len(), insp.connections().len());
+    }
+
+    /// BUG-016: macOS hands the listener's non-blocking mode to the page's connection, and a frame larger than the send
+    /// buffer then ended it.
+    #[test]
+    fn a_large_answer_reaches_a_page_that_reads_slowly() {
+        let (backend, _stop) = fake_backend();
+        let proxy = Proxy::start(Inspector::new(), &format!("ws://127.0.0.1:{backend}/ws")).unwrap();
+        let mut page = client(proxy.port());
+        let sent = format!("\"{}\"", "x".repeat(8 << 20));
+        page.send(Message::text(sent.clone())).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        let Message::Text(reply) = page.read().unwrap() else { panic!("a text reply") };
+        assert_eq!(reply.len(), sent.len() + "{\"echo\":}".len());
     }
 
     #[test]

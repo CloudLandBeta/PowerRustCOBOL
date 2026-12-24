@@ -40,6 +40,14 @@ Files: crates/markdownify/src — docx.rs, opendoc.rs and error.rs unmodified bu
        crate requires calamine ^0.38, which RUSTSEC-2026-0628 affects.
 Used by: cobolt-docs (document import: Word, OpenDocument text and presentations, CSV)
 
+Component: ureq 2.12.1 (vendored)
+Homepage: https://github.com/algesten/ureq — https://crates.io/crates/ureq
+License: MIT OR Apache-2.0 — Copyright (c) 2019 Martin Algesten (full text: crates/ureq/LICENSE-MIT, LICENSE-APACHE)
+Files: crates/ureq/src — unmodified but for the places marked BUG-015 in stream.rs and response.rs (on macOS, the
+       answer of a server that closed the connection at once was lost). The features the platform does not use are
+       not declared in its Cargo.toml.
+Used by: every HTTP and HTTPS request the platform makes (cobolt-runtime, cobolt-server, cobolt-forms and the tools)
+
 Component: calamine 0.40
 Homepage: https://github.com/tafia/calamine
 License: MIT
@@ -90,11 +98,6 @@ Component: flate2
 Homepage: https://github.com/rust-lang/flate2-rs
 License: MIT OR Apache-2.0
 Used by: cobolt-compiler (AST compression)
-
-Component: ureq
-Homepage: https://github.com/algesten/ureq
-License: MIT OR Apache-2.0
-Used by: cobolt-ide (AI assistant), cobolt-runtime (HTTP built-ins)
 
 Component: mermaid-rs-renderer / resvg / genpdf
 Homepage: https://github.com/mermaid-js/mermaid-rs-renderer (and related)

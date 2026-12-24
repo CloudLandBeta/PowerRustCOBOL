@@ -1,6 +1,14 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.260 — 2026-12-24
+
+**Fix: on a Mac, the answer of a server that closes the connection at once is read (BUG-015).** A web service may answer a `POST` or a `PUT` and close without reading the whole request, as many do to refuse one. On macOS the program then got *Invalid argument* in place of the answer, and sometimes ended. The answer and its status now arrive. Every request with a body is covered: the HTTP built-ins, RestClient, the Backend and the IDE.
+
+- The HTTP library, ureq 2.12.1, is now a copy in `crates/ureq` with this fix, and it ships with the platform.
+
+**Fix: the Preview's traffic inspector passes large answers on a Mac (BUG-016).** An answer of the Backend larger than the connection's buffer ended the page's connection while the inspector was on. It now reaches the page whole.
+
 ## 2.1.259 — 2026-12-24
 
 **A vector image can be the background of an insight's page (spec 117 M11, A19).** In the Studio's *Style* tab, with nothing selected, **Page background ▸ Vector image** offers three patterns (Contours, Blueprint grid and Isometric) and takes an `.svg` file of yours, up to 512 KB. It has a fit (fill the page, show it whole, repeat) and an opacity.

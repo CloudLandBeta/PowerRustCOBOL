@@ -4826,7 +4826,7 @@ fn walk_controls(controls: &[cobolt_forms::Control]) -> Vec<&cobolt_forms::Contr
 /// [`sdk_manifest`] names exactly this list as the workspace members — keeping
 /// both beside [`resolve_workspace_root`] is what stops the shipped layout and
 /// the layout we look for from drifting apart.
-pub const SDK_CRATES: [&str; 25] = [
+pub const SDK_CRATES: [&str; 26] = [
     "cobolt-ast",
     "cobolt-codegen",
     // Decimal arithmetic, shared by the interpreter and the WebAssembly
@@ -4879,6 +4879,9 @@ pub const SDK_CRATES: [&str; 25] = [
     // published crate pins calamine ^0.38). `cobolt-docs` depends on it, so the
     // closure guard requires it here.
     "markdownify",
+    // ureq 2.12.1, vendored with a fix (BUG-015). `cobolt-runtime`, `cobolt-forms` and `cobolt-server` depend on it, so
+    // the closure guard requires it here.
+    "ureq",
 ];
 
 /// Paths outside `crates/` that a build reads from the workspace root.

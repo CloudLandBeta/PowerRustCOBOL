@@ -91,7 +91,7 @@ egui-elegance = { version = "0.15.0", optional = true }
 # Matches cobolt-runtime's ureq major version (2, native-tls not rustls —
 # ring compiles C) for one HTTP-client shape across the workspace, though
 # this crate's usage (OSM tile fetch, spec 039) is independent of it.
-ureq = { version = "2", default-features = false, features = ["json", "gzip", "native-tls"], optional = true }
+ureq = { path = "../ureq", default-features = false, features = ["json", "gzip", "native-tls"], optional = true }
 # ureq's `native-tls` feature is an ADAPTER only: it does not give the crate a
 # TLS backend of its own, so the connector has to be built here and handed to an
 # agent. Without it every `https://` tile fetch fails with "no TLS backend" and

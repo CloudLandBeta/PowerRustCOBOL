@@ -392,6 +392,23 @@ fn the_headers_set_go_out_in_name_order_from_every_verb() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// BUG-015: a server that answers a POST at once and closes, with the request's body unread. On macOS most of those answers
+/// were lost ("Invalid argument"), and some ended the program.
+#[test]
+fn the_answer_of_a_server_that_closes_at_once_is_read() {
+    let server = serve(|path| ok(if path == "/empty" { b"" } else if path == "/big" { &[b'x'; 60_000] } else { b"done" }));
+    let client = HttpClient::new();
+    for (path, length) in [("/small", 4), ("/empty", 0), ("/big", 60_000)] {
+        for i in 0..100 {
+            let plain = client.post(&server.url(path), "a body");
+            let timed = client.send_with_body_timeout("POST", &server.url(path), "a body", 5_000);
+            for (body, status) in [plain, timed] {
+                assert_eq!((status, body.len()), (200, length), "{path}, call {i}: {}", &body[..body.len().min(80)]);
+            }
+        }
+    }
+}
+
 /// R12: the 256 MB cap. A server that DECLARES more is refused before a byte
 /// of the body is read; one that streams more (no Content-Length) is cut off
 /// at the cap. Either way nothing is written and no `.part` remains.

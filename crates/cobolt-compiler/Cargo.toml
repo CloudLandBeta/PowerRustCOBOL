@@ -66,6 +66,6 @@ cobolt-runtime = { path = "../cobolt-runtime" }
 # own test host (`host`), and its manifest read (`scan`).
 cobolt-wasm     = { path = "../cobolt-wasm" }
 cobolt-wasm-abi = { path = "../cobolt-wasm-abi", features = ["scan"] }
-ureq      = { version = "2", default-features = false, features = ["native-tls"] }
+ureq      = { path = "../ureq", default-features = false, features = ["native-tls"] }
 native-tls = "0.2"
 tar        = "0.4"

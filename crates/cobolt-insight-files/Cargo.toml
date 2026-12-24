@@ -21,7 +21,7 @@ serde      = { workspace = true }
 # As cobolt-docs has it: the first releases without RUSTSEC-2026-0628.
 calamine   = { version = "0.40", default-features = false }
 # As the server and the runtime have them: the operating system's TLS, never rustls (ring compiles C).
-ureq       = { version = "2", default-features = false, features = ["json", "gzip", "native-tls"] }
+ureq       = { path = "../ureq", default-features = false, features = ["json", "gzip", "native-tls"] }
 native-tls = "0.2"
 url        = "2"
 base64     = "0.22"
