@@ -384,10 +384,20 @@ async fn run(shared: Arc<Shared>, ready: std::sync::mpsc::Sender<Result<(SocketA
             }
         }
     }
+    drop(listener);
     let mut r = LogRecord::new("stop");
     r.note = Some("shutting down".into());
     shared.sink.emit(&r);
+    // The runtime ends with this function, and what still runs on it with the runtime: each connection sends its close
+    // frame first. One whose client reads nothing gives up by itself, so the stop never waits longer than this.
+    let limit = Instant::now() + STOP_WAIT;
+    while shared.stats.connections_open.load(Ordering::SeqCst) > 0 && Instant::now() < limit {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
 }
+
+/// How long a stop waits for the open connections to be told, at most: a little over what one waits for its client.
+const STOP_WAIT: Duration = Duration::from_millis(2500);
 
 /// The plain-HTTP health listener (`server.health_listen`): `/health` and nothing else.
 async fn health_loop(shared: Arc<Shared>, listener: TcpListener) {

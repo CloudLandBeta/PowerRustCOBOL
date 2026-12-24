@@ -664,6 +664,26 @@ async fn every_way_to_break_the_transport_ends_with_the_close_code_that_names_it
     );
 }
 
+/// BUG-014: the backend waits for its connections to be told before it goes, however many there are.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_backend_that_stops_tells_every_connection_it_is_going_away() {
+    let rig = new_rig("fuzz-stop", "connection_rate_per_sec = 100000\nconnection_burst = 100000\n");
+    let good = token(&rig);
+    let mut open = Vec::new();
+    for _ in 0..60 {
+        open.push(ready(&rig, &good).await);
+    }
+    let started = Instant::now();
+    rig.server.stop();
+    let took = started.elapsed();
+    let mut ends = std::collections::BTreeMap::new();
+    for c in &mut open {
+        *ends.entry(format!("{:?}", closed_with(c, Duration::from_secs(5)).await)).or_insert(0) += 1;
+    }
+    assert_eq!(ends, [(format!("{:?}", Some(Some(AWAY))), 60)].into(), "every one is told");
+    assert!(took < Duration::from_secs(3), "clients that answer do not hold the stop: {took:?}");
+}
+
 // ── 3. floods ───────────────────────────────────────────────────────────────
 
 /// Read whatever the server has sent, without waiting for more; the frames, and whether the connection is still there.

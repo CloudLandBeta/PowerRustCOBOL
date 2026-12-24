@@ -1,6 +1,10 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.258 — 2026-12-24
+
+**Fix: a Backend that stops tells its clients so (BUG-014).** It went before most of its open connections had sent the frame that says it is going away, so a browser or a desktop application saw a connection that broke. The Backend now waits for each connection to say it, for at most two and a half seconds. A client reconnects as before.
+
 ## 2.1.257 — 2026-12-24
 
 **A web service can be a data source of Visual Insights (spec 117 M9).** The project's REST connections are listed under *REST services* in **Add Data Source…**, in the Studio's *Data* step and for the agents' `datasource_add`. Type what follows the connection's address, press **Read**, and each list of records in the JSON answer is a table, with its columns and first rows. The Backend asks the service, on the interpreter and in the compiled Backend, and the Developer's Guide, chapter 27, describes it.
