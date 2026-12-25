@@ -56,6 +56,9 @@ pub struct Insight {
     /// The filters the page offers its readers, in the filter bar's order (spec 124 R10).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub filters: Vec<InsightFilter>,
+    /// The pictures its paper pages print, by name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pictures: super::picture::Pictures,
     /// Colors and background (§4.4).
     #[serde(default)]
     pub theme: Theme,
@@ -145,6 +148,9 @@ pub struct Page {
     pub filter: Option<BTreeMap<String, String>>,
     #[serde(default)]
     pub visuals: Vec<Visual>,
+    /// What makes the page a paper report page (R11): its sheet, its rows and its bands. Such a page has no visuals.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paper: Option<super::paper::Paper>,
 }
 
 /// One card on a page.

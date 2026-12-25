@@ -27,8 +27,9 @@ use serde_json::{json, Value};
 
 use crate::cross::{reach, CrossFilter, FilterValues, Slicer};
 use crate::fields::{query_fields, Catalog, PageField, QueryField};
-use crate::model::{FilterKind, Insight, InsightFilter, Page, Theme, Visual};
-use crate::service::{ValuesOf, VALUES_VISUAL};
+use crate::model::{FilterKind, Insight, InsightFilter, Page, RowSource, Theme, Visual};
+use crate::paper::Data;
+use crate::service::{RowsOf, ValuesOf, ROWS_VISUAL, VALUES_VISUAL};
 
 /// The version of [`PlayerDoc`]'s layout. 2 since T39b: no query text, fields without their
 /// columns.
@@ -53,6 +54,8 @@ pub struct PlayerInsight {
     /// The filter bar's filters (spec 124 R16): each names a field, as the visuals do.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub filters: Vec<InsightFilter>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pictures: crate::model::Pictures,
     #[serde(default)]
     pub theme: Theme,
 }
@@ -109,6 +112,7 @@ impl PlayerDoc {
                 refresh: insight.refresh.clone(),
                 pages: insight.pages.clone(),
                 filters: insight.filters.clone(),
+                pictures: insight.pictures.clone(),
                 theme: insight.theme.clone(),
             },
             fields: fields.iter().map(|(q, f)| (q.clone(), f.iter().map(QueryField::page_field).collect())).collect(),
@@ -130,6 +134,11 @@ impl PlayerDoc {
         for v in doc.insight.pages.iter().flat_map(|p| &p.visuals) {
             if !doc.fields.contains_key(&v.query) {
                 return Err(PlayerError::new(format!("Visual {} reads the query {}, which the document does not carry. Publish the insight again.", v.id, v.query)));
+            }
+        }
+        for p in &doc.insight.pages {
+            if let Some(RowSource::Query(q)) = p.paper.as_ref().map(|x| &x.rows).filter(|r| !matches!(r, RowSource::Query(q) if doc.fields.contains_key(q))) {
+                return Err(PlayerError::new(format!("The page {} prints the query {q}, which the document does not carry. Publish the insight again.", p.id)));
             }
         }
         Ok(doc)
@@ -221,6 +230,119 @@ impl PlayerDoc {
     }
 }
 
+impl PlayerDoc {
+    /// The `INSIGHT-QUERY` that asks a paper page's rows from the row `from` on, with the slicers on a field of its
+    /// query; `None` for a page whose rows are in the insight ([`PlayerDoc::inline_rows`]) and one that is not paper.
+    pub fn rows_record(&self, page: &Page, version: &str, slicers: &[Slicer], from: usize) -> Option<Value> {
+        let RowSource::Query(query) = &page.paper.as_ref()?.rows else { return None };
+        let has = |s: &&Slicer| self.fields.get(query).is_some_and(|f| f.iter().any(|f| f.name == s.field));
+        let reached = crate::cross::Reach { slicers: slicers.iter().filter(has).collect(), cross: Vec::new(), notes: Vec::new() };
+        let text = serde_json::to_string(&RowsOf { slicers: FilterValues::of(&reached).slicers, from }).expect("a rows request is always JSON");
+        Some(json!({
+            "IQ-CONTRACT": QUERY_CONTRACT,
+            "IQ-INSIGHT": self.insight.id,
+            "IQ-VERSION": version,
+            "IQ-PAGE": page.id,
+            "IQ-VISUAL": ROWS_VISUAL,
+            "IQ-FILTERS-LEN": text.len(),
+            "IQ-FILTERS": text,
+        }))
+    }
+
+    /// The slicers a form or a page names, typed by the fields of the page's queries; one on a field the insight does not
+    /// have is left out.
+    pub fn slicers_of(&self, asked: &[crate::cross::SlicerValues]) -> Vec<Slicer> {
+        let field = |name: &str| self.fields.values().flatten().find(|f| f.name == name);
+        asked.iter().filter_map(|s| Slicer::on(field(&s.field)?, &s.values, s.from.as_deref(), s.to.as_deref())).collect()
+    }
+
+    /// The rows a paper page keeps in the insight.
+    pub fn inline_rows(&self, page: &Page) -> Option<Data> {
+        match &page.paper.as_ref()?.rows {
+            RowSource::Inline(rows) => Some(Data::inline(rows)),
+            RowSource::Query(_) => None,
+        }
+    }
+}
+
+/// A paper page's rows as their parts arrive ([`ROWS_VISUAL`]).
+#[derive(Clone, Debug, Default)]
+pub struct PageParts {
+    pub data: Data,
+    pub user: String,
+    pub access: String,
+    pub credits: Vec<String>,
+    digest: String,
+    restarts: usize,
+}
+
+/// What to do after a part.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Next {
+    /// Ask the rows from this one on.
+    Ask(usize),
+    Done,
+}
+
+impl PageParts {
+    /// Rows that changed while they were read are asked again from the first one, this many times.
+    const RESTARTS: usize = 3;
+
+    /// Adds one part, whose fields have the types of `fields`. Parts of two different answers are never joined.
+    pub fn add(&mut self, part: Answered, fields: &[PageField]) -> Result<Next, PlayerError> {
+        match part.status.as_str() {
+            "00" | "10" => {}
+            "20" => {
+                *self = PageParts { access: part.message, ..PageParts::default() };
+                return Ok(Next::Done);
+            }
+            _ => return Err(PlayerError::new(part.message)),
+        }
+        let Some(all) = part.page else {
+            return Err(PlayerError::new("This Backend does not answer the rows of a paper report page. Update it to this version."));
+        };
+        if self.data.rows.is_empty() {
+            let ty = |c: &String| fields.iter().find(|f| f.name == *c).map_or(crate::model::ColumnType::Text, |f| f.ty);
+            self.data.fields = part.columns.iter().map(|c| (c.clone(), ty(c))).collect();
+            self.digest.clone_from(&all.digest);
+        } else if self.digest != all.digest {
+            if self.restarts == Self::RESTARTS {
+                return Err(PlayerError::new("The rows of this page change faster than they can be read. Try again."));
+            }
+            *self = PageParts { restarts: self.restarts + 1, ..PageParts::default() };
+            return Ok(Next::Ask(0));
+        }
+        let before = self.data.rows.len();
+        self.data.rows.extend(part.rows.iter().map(|r| {
+            r.iter()
+                .map(|v| match v {
+                    Value::Null => None,
+                    Value::String(s) => Some(s.clone()),
+                    other => Some(other.to_string()),
+                })
+                .collect::<Vec<_>>()
+        }));
+        (self.user, self.access, self.credits) = (all.user, all.access, part.credits);
+        let have = self.data.rows.len();
+        if have >= all.total {
+            Ok(Next::Done)
+        } else if have == before {
+            Err(PlayerError::new(format!("The Backend answered {have} of the page's {} rows and no more.", all.total)))
+        } else {
+            Ok(Next::Ask(have))
+        }
+    }
+}
+
+/// What a part of a paper page's rows says of them all ([`crate::exec::PageRows`]).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct AllRows {
+    pub total: usize,
+    pub digest: String,
+    pub user: String,
+    pub access: String,
+}
+
 /// The frame of a call to `INSIGHT-SERVICE` with `record` (an `INSIGHT-QUERY`): the shape of every
 /// remote call the player and the generated module send (`cobolt-wire`).
 pub fn call_frame(record: &Value) -> String {
@@ -239,6 +361,9 @@ pub struct Answered {
     /// What a licence asks to show beside the values (spec 118 T22).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub credits: Vec<String>,
+    /// Set in a part of a paper page's rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<AllRows>,
 }
 
 impl Answered {
@@ -250,15 +375,16 @@ impl Answered {
             return Err(PlayerError::new("The answer is not an INSIGHT-ANSWER: it has no IA-STATUS."));
         }
         let body = text("IA-JSON");
-        let (columns, rows, credits) = if body.is_empty() {
-            (Vec::new(), Vec::new(), Vec::new())
+        let (columns, rows, credits, page) = if body.is_empty() {
+            (Vec::new(), Vec::new(), Vec::new(), None)
         } else {
             let v: Value = serde_json::from_str(&body).map_err(|e| PlayerError::new(format!("IA-JSON is not JSON: {e}")))?;
             let columns = v["columns"].as_array().map(|c| c.iter().map(|n| n.as_str().unwrap_or_default().to_string()).collect()).unwrap_or_default();
             let rows = v["rows"].as_array().map(|r| r.iter().map(|row| row.as_array().cloned().unwrap_or_default()).collect()).unwrap_or_default();
             let credits = v["credits"].as_array().map(|c| c.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
-            (columns, rows, credits)
+            let page = v.get("total").and_then(|_| serde_json::from_value(v.clone()).ok());
+            (columns, rows, credits, page)
         };
-        Ok(Answered { status, truncated: text("IA-TRUNCATED") == "Y", message: text("IA-MESSAGE"), columns, rows, credits })
+        Ok(Answered { status, truncated: text("IA-TRUNCATED") == "Y", message: text("IA-MESSAGE"), columns, rows, credits, page })
     }
 }

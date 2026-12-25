@@ -34,6 +34,10 @@ pub mod format;
 pub mod icons;
 pub mod look;
 pub mod look_texts;
+pub mod paper;
+pub mod paper_edit;
+pub mod paper_templates;
+pub mod paper_texts;
 pub mod queries;
 pub mod steps;
 pub mod texts;
@@ -156,7 +160,14 @@ pub fn format_pane(arg: &str) -> Result<String, String> {
         let w = |k| look_texts::word(t.code, k);
         return Ok(format!("<h3>{}</h3><p class=\"muted hint\">{}</p>", esc(&w("selected").replacen("{}", &many.to_string(), 1)), esc(w("selected_hint"))));
     }
-    Ok(format::pane(&d, text_at(&v, "visual"), t))
+    let mut out = format::pane(&d, text_at(&v, "visual"), t);
+    // With nothing selected: the theme, then the page's own settings.
+    if let (None, Some(page)) = (text_at(&v, "visual"), text_at(&v, "page").and_then(|id| d.insight.pages.iter().find(|p| p.id == id))) {
+        out.push_str("<div class=\"fmt look\">");
+        paper::page_settings(&mut out, page, t, if d.read_only.is_some() { " disabled" } else { "" });
+        out.push_str("</div>");
+    }
+    Ok(out)
 }
 
 /// The visuals a request names: its `"visuals"`, else its `"visual"`.
@@ -299,6 +310,62 @@ pub fn paste_visual(arg: &str) -> Result<String, String> {
     Ok(json!({ "patch": pasted.patch, "visual": pasted.visual, "visuals": pasted.visuals, "pasted": t.pasted.replacen("{}", &pasted.title, 1) }).to_string())
 }
 
+fn paper_selection(v: &Value) -> paper_edit::Selection {
+    let picked = v.get("picked").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
+    paper_edit::Selection { picked, band: v.get("band").and_then(Value::as_u64).map(|b| b as usize) }
+}
+
+/// A paper report page in the band designer, for `{"page", "picked", "band"}`: `{"surface", "rail", "inspector"}` as
+/// markup ([`paper`]).
+#[wasm_bindgen]
+pub fn paper_view(arg: &str) -> Result<String, String> {
+    let (v, t, d) = argument(arg)?;
+    let page = text_at(&v, "page").ok_or("\"page\": the page to show")?;
+    let sel = paper_selection(&v);
+    let picked: Vec<&str> = sel.picked.iter().map(String::as_str).collect();
+    Ok(json!({
+        "surface": paper::surface(&d, page, &picked, sel.band, t)?,
+        "rail": paper::rail(&d, page, sel.band, t)?,
+        "inspector": paper::inspector(&d, page, &picked, sel.band, t)?,
+        "style": paper_texts::word(t.code, "style_hint"),
+    })
+    .to_string())
+}
+
+/// A change of a page ([`paper_edit::change`]): `{"page", "picked", "band", "what", "value", "i"}` answers `{"patch",
+/// "message", "picked", "band"}`.
+#[wasm_bindgen]
+pub fn paper_change(arg: &str) -> Result<String, String> {
+    let (v, t, d) = argument(arg)?;
+    let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default();
+    Ok(paper_edit::change(&d, s("page"), &paper_selection(&v), s("what"), s("value"), s("i"), t)?.json().to_string())
+}
+
+/// The elements selected as the clipboard carries them: `{"clip", "copied"}`.
+#[wasm_bindgen]
+pub fn paper_copy(arg: &str) -> Result<String, String> {
+    let (v, t, d) = argument(arg)?;
+    let (n, clip) = paper_edit::clip(&d, text_at(&v, "page").unwrap_or_default(), &paper_selection(&v).picked)?;
+    Ok(json!({ "clip": clip.to_string(), "copied": paper_texts::word(t.code, "copied").replacen("{}", &n.to_string(), 1) }).to_string())
+}
+
+/// Adds a page: `{"kind", "query"?}`, the kind `dashboard` or a paper template, answers `{"patch", "message", "page"}`.
+#[wasm_bindgen]
+pub fn page_add(arg: &str) -> Result<String, String> {
+    let (v, t, d) = argument(arg)?;
+    let (made, page) = paper_edit::add_page(&d, text_at(&v, "kind").unwrap_or("dashboard"), text_at(&v, "query"), t)?;
+    let mut out = made.json();
+    out["page"] = json!(page);
+    Ok(out.to_string())
+}
+
+/// The Templates tab ([`paper::templates`]).
+#[wasm_bindgen]
+pub fn templates_pane(arg: &str) -> Result<String, String> {
+    let (_, t, d) = argument(arg)?;
+    Ok(paper::templates(&d, t))
+}
+
 /// The canvas's player document for `{"lang", "opened", "catalog"}` ([`canvas::document`]), with the
 /// texts the page shows around the part.
 #[wasm_bindgen]
@@ -325,6 +392,7 @@ pub fn canvas_doc(arg: &str) -> Result<String, String> {
     out["clearChip"] = json!(t.clear_chip);
     // The insight's own filters (spec 124 T7), whose bar the part writes in the Studio's language.
     out["barWords"] = filters::FilterTexts::of(t.code).bar();
+    out["paperWords"] = json!({ "sheet": t.sheet_one, "sheets": t.sheet_many, "print": t.print_pdf, "problems": t.sheet_problems, "row": t.sheet_row });
     Ok(out.to_string())
 }
 
@@ -398,7 +466,13 @@ pub fn markup(s: &Session) -> String {
             esc(name)
         ));
     }
-    out.push_str(&later_button("ff", &format!("{}<span>{}</span>", icons::icon("paper"), esc(t.paper)), t.paper, t));
+    // Paper: a paper report page at true size. A dashboard page has no print layout of its own yet.
+    out.push_str(&format!(
+        "<button type=\"button\" class=\"ff\" data-ff=\"paper\" data-name=\"{0}\" data-later=\"{1}\" disabled title=\"{1}\">{2}<span>{0}</span></button>",
+        esc(t.paper),
+        esc(&format!("{} — {}", t.paper, t.later)),
+        icons::icon("paper")
+    ));
     out.push_str("</div><span class=\"sp\"></span>");
     out.push_str(&format!(
         "<label class=\"who\" title=\"{}\"><span class=\"av\" aria-hidden=\"true\">DV</span><span class=\"vh\">{}</span><select disabled><option>{}</option></select></label>",
@@ -462,13 +536,14 @@ pub fn markup(s: &Session) -> String {
     out.push_str(&format!("<aside class=\"left glass\" aria-label=\"{}\"><div class=\"rhead\"><nav class=\"tabs\" role=\"tablist\">", esc(t.queries)));
     out.push_str(&rail_tab("ltab", "queries", "query", t.queries, false));
     out.push_str(&rail_tab("ltab", "visuals", "visuals", t.visuals, true));
-    out.push_str(&later_tab("templates", t.templates, t));
+    out.push_str(&rail_tab("ltab", "templates", "templates", t.templates, false));
     out.push_str(&later_tab("layers", t.layers, t));
     out.push_str("</nav>");
     out.push_str(&fold("left", t.pane_left));
     out.push_str("</div>");
     out.push_str(&format!("<div class=\"pane queries\" data-pane=\"queries\" role=\"tabpanel\" aria-label=\"{}\" hidden></div>", esc(t.queries)));
     out.push_str(&format!("<div class=\"pane visuals\" data-pane=\"visuals\" role=\"tabpanel\" aria-label=\"{}\"></div>", esc(t.visuals)));
+    out.push_str(&format!("<div class=\"pane templates\" data-pane=\"templates\" role=\"tabpanel\" aria-label=\"{}\" hidden></div>", esc(t.templates)));
     out.push_str("</aside>");
     out.push_str(&splitter("left", t));
 
@@ -491,7 +566,7 @@ pub fn markup(s: &Session) -> String {
     out.push_str(&format!(
         "<div class=\"ctx glass\"><nav class=\"pgs\" aria-label=\"{}\"></nav>{}<span class=\"sp\"></span><span class=\"status\" role=\"status\"></span><span class=\"rls\">{}</span></div>",
         esc(t.pages),
-        later_button("pg add", &icons::icon("plus"), t.add_page, t),
+        add_page(i.read_only(), t),
         esc(t.your_access)
     ));
     out.push_str(&format!(
@@ -661,6 +736,21 @@ fn rail_tab(kind: &str, id: &str, icon: &str, label: &str, on: bool) -> String {
     )
 }
 
+/// The + after the page tabs, and its menu: the two kinds of page.
+fn add_page(read_only: bool, t: &Texts) -> String {
+    let item = |kind: &str, icon: &str, key: &'static str| {
+        format!("<button type=\"button\" role=\"menuitem\" data-addpage=\"{kind}\">{}<span>{}</span></button>", icons::icon(icon), esc(paper_texts::word(t.code, key)))
+    };
+    format!(
+        "<span class=\"tool-at\"><button type=\"button\" class=\"pg add\" data-tool=\"addpage\" aria-haspopup=\"menu\" aria-expanded=\"false\" aria-controls=\"addpage-pop\" title=\"{0}\" aria-label=\"{0}\"{1}>{2}</button><div class=\"tool-pop menu glass\" id=\"addpage-pop\" role=\"menu\" aria-label=\"{0}\" hidden>{3}{4}</div></span>",
+        esc(t.add_page),
+        if read_only { " disabled" } else { "" },
+        icons::icon("plus"),
+        item("dashboard", "visuals", "dashboard_page"),
+        item("tpl_blank", "paper", "paper_page"),
+    )
+}
+
 /// A tab of a feature this version does not have yet: shown, disabled, its reason in its title.
 fn later_tab(icon: &str, label: &str, t: &Texts) -> String {
     format!(
@@ -746,7 +836,7 @@ mod tests {
         for part in ["<header class=\"top glass\">", "<aside class=\"left glass\"", "<aside class=\"inspector glass\"", "<section class=\"stage\">"] {
             assert!(en.contains(part), "{part}");
         }
-        for (rail, tab, label) in [("ltab", "queries", "Queries"), ("ltab", "visuals", "Visuals"), ("itab", "format", "Format")] {
+        for (rail, tab, label) in [("ltab", "queries", "Queries"), ("ltab", "visuals", "Visuals"), ("ltab", "templates", "Templates"), ("itab", "format", "Format")] {
             assert!(en.contains(&format!("data-{rail}=\"{tab}\" role=\"tab\"")) && en.contains(&format!("<span>{label}</span>")), "{tab}");
         }
         assert!(en.contains("data-mode=\"preview\"") && en.contains("data-ff=\"tablet\""), "Preview and the form factors work");
@@ -772,12 +862,13 @@ mod tests {
         assert!(l < fl && fl < sl && sl < i && i < fi && fi < si && si < st, "left rail, inspector, insight; each chevron at its rail's end, each splitter on its right edge");
         assert!(en.contains("role=\"tab\" aria-selected=\"true\" title=\"Visuals\">"), "a tab is named on the folded rail");
         // What this version does not have yet is there, disabled, its reason in its title.
-        for later in ["Paper", "Export", "Share", "Publish", "Templates", "Layers", "Notes", "Code", "Add a page"] {
+        for later in ["Paper", "Export", "Share", "Publish", "Layers", "Notes", "Code"] {
             let title = format!("title=\"{later} — Not in this version yet.\"");
             let at = en.find(&title).unwrap_or_else(|| panic!("{later}: {en}"));
             let tag = &en[en[..at].rfind('<').unwrap()..at];
             assert!(tag.contains(" disabled"), "{later}: {tag}");
         }
+        assert!(en.contains("data-tool=\"addpage\"") && en.contains("data-addpage=\"tpl_blank\"") && en.contains("class=\"ff\" data-ff=\"paper\" data-name=\"Paper\""), "{en}");
         let pt = shell(&session("pt", "archived")).unwrap();
         assert!(pt.contains("<span>Consultas</span>") && pt.contains(">Arquivado<") && pt.contains(">no ar v2<") && pt.contains("st-readonly"), "{pt}");
         assert!(pt.contains("class=\"ib tool-state ro\""), "a read-only insight's state icon is the lock's");

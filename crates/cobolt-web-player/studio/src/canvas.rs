@@ -15,7 +15,9 @@
 
 use std::collections::BTreeMap;
 
+use cobolt_insight::model::RowSource;
 use cobolt_insight::player::PlayerDoc;
+use cobolt_insight::service::ROWS_VISUAL;
 use serde_json::{json, Value};
 
 use crate::doc::Doc;
@@ -47,9 +49,19 @@ pub fn document(doc: &Doc, t: &Texts) -> Result<Value, String> {
             broken.insert(v.id.clone(), t.query_broken.replacen("{}", &v.query, 1).replacen("{}", "—", 1));
         }
     }
+    // A paper report page's rows, by the page: every one has the same card.
+    for p in &doc.insight.pages {
+        let Some(RowSource::Query(q)) = p.paper.as_ref().map(|x| &x.rows) else { continue };
+        if let Some(m) = bad.get(q.as_str()) {
+            broken.insert(format!("{ROWS_VISUAL}/{}", p.id), m.clone());
+        } else if !fields.contains_key(q) {
+            fields.insert(q.clone(), Vec::new());
+            broken.insert(format!("{ROWS_VISUAL}/{}", p.id), t.query_broken.replacen("{}", q, 1).replacen("{}", "—", 1));
+        }
+    }
     // The page's document: fields by name, label and type, never a query's text (T39b).
     let player = PlayerDoc::new(&doc.insight, &fields);
     let pages: Vec<Value> = doc.insight.pages.iter().map(|p| json!({"id": p.id, "name": p.name})).collect();
-    let empty: Vec<&str> = doc.insight.pages.iter().filter(|p| p.visuals.is_empty()).map(|p| p.id.as_str()).collect();
+    let empty: Vec<&str> = doc.insight.pages.iter().filter(|p| p.visuals.is_empty() && p.paper.is_none()).map(|p| p.id.as_str()).collect();
     Ok(json!({ "doc": player.to_json(), "broken": broken, "pages": pages, "empty": empty }))
 }

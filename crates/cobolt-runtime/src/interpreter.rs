@@ -1411,6 +1411,10 @@ impl crate::viewer_door::ViewerSide for ViewerOn<'_> {
     fn event(&mut self, name: &str) {
         self.interp.queue_control_event(self.obj, name);
     }
+    fn sign_in_connection(&self, control: &str) -> Option<String> {
+        let object = self.interp.objects.get(control).filter(|o| o.class.eq_ignore_ascii_case("AwsCognito"))?;
+        Some(object.get_str("Connection").unwrap_or_default().trim().to_owned())
+    }
 }
 
 pub struct Interpreter {

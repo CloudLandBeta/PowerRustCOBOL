@@ -33,6 +33,8 @@ sha2       = { workspace = true }
 # The bundle's secret scan, so a data source holding a credential is refused by the same
 # rules the Build applies (spec 117 T5). Standard library only.
 cobolt-secret-scan = { path = "../cobolt-secret-scan" }
+# The QR code of a paper page (T73). No feature: the modules are drawn by the host, so neither its images nor its SVG.
+qrcode     = { version = "0.14", default-features = false }
 
 # Spike B (T2) only: the runtime's PartiQL parser, to measure what it accepts
 # against this grammar. Native tests only; the crate itself never links the runtime.

@@ -156,6 +156,20 @@ pub struct Plan {
     today: EvalContext,
     /// What must be shown beside the answer: [`Curated::credits`] of the queries it reads.
     credits: Vec<String>,
+    /// Set for a paper page's rows, whose answer is a part of them ([`PageRows`]).
+    pub page: Option<PageRows>,
+}
+
+/// A paper page's rows (spec 117 T76). The answer carries, beside its columns and rows, `total` (the rows in all),
+/// `digest` (of them all), and what the page prints of the caller: `user` and `access`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PageRows {
+    /// The rows the page has already: the answer starts after them.
+    pub from: usize,
+    /// More rows than this are refused, never cut: the report's totals would be wrong. 0 allows any number.
+    pub at_most: u64,
+    pub user: String,
+    pub access: String,
 }
 
 /// Where a table's rows come from.
@@ -492,11 +506,24 @@ impl Run {
             let source = &plan.requests[self.next].source;
             return Err(format!("DS-{source} was not asked yet; call INSIGHT-NEXT-REQUEST until its handle is 0."));
         }
-        let table = plan.combine(&self.batches)?;
+        let mut table = plan.combine(&self.batches)?;
         // `{"columns": …, "rows": …}`, and its credits when a licence asks for them.
-        let credits = if plan.credits.is_empty() { String::new() } else { format!(",\"credits\":{}", serde_json::json!(plan.credits)) };
-        let (mut json, cut) = table.to_json_within(cap.saturating_sub(credits.len())).ok_or_else(|| format!("The answer's columns alone are longer than its {cap} bytes."))?;
-        json.insert_str(json.len() - 1, &credits);
+        let mut more = if plan.credits.is_empty() { String::new() } else { format!(",\"credits\":{}", serde_json::json!(plan.credits)) };
+        if let Some(p) = &plan.page {
+            let total = table.rows.len();
+            if p.at_most > 0 && total as u64 > p.at_most {
+                return Err(format!("This page has more than {} rows, the most one request may read (max_rows_per_query), and a report that lacks rows would print wrong totals. Filter the page, or raise the limit in the project's settings.", p.at_most));
+            }
+            let digest = crate::version::sha256_hex(table.to_json().as_bytes());
+            more.push_str(&format!(",\"total\":{total},\"digest\":\"{digest}\",\"user\":{},\"access\":{}", serde_json::json!(p.user), serde_json::json!(p.access)));
+            table.rows.drain(..p.from.min(total));
+        }
+        let left = table.rows.len();
+        let (mut json, cut) = table.to_json_within(cap.saturating_sub(more.len())).ok_or_else(|| format!("The answer's columns alone are longer than its {cap} bytes."))?;
+        if plan.page.is_some() && left > 0 && json.ends_with("\"rows\":[]}") {
+            return Err(format!("One row of this page is longer than an answer, which holds {cap} bytes."));
+        }
+        json.insert_str(json.len() - 1, &more);
         Ok((json, cut))
     }
 
@@ -708,7 +735,7 @@ pub fn plan(sent: &Sent, catalog: &Catalog) -> Result<Plan, Refused> {
             credits.push(c);
         }
     }
-    Ok(Plan { statement: sent.clone(), requests, columns, asks, numeric_fields, feeds, today: catalog.today(), credits })
+    Ok(Plan { statement: sent.clone(), requests, columns, asks, numeric_fields, feeds, today: catalog.today(), credits, page: None })
 }
 
 /// Refuses a request that would not fit `INSIGHT-REQUEST`.

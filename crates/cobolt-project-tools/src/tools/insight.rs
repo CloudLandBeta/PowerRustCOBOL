@@ -503,8 +503,20 @@ fn actor_strings() -> (String, String) {
     (insight::local_user(), cobolt_insight::state::now_utc())
 }
 
-/// Run one of the tools but `insight_render` (see [`render`]).
+/// Run one of the tools but `insight_render` (see [`render`]). An insight in the answer has each picture said by its kind
+/// and size: the picture itself is up to 1 MB of text.
 pub fn run<H: ProjectHost>(host: &mut H, root: &ProjectRoot, name: &str, args: &Value) -> Result<Value, String> {
+    let mut v = answer(host, root, name, args)?;
+    for address in v.pointer_mut("/insight/pictures").and_then(Value::as_object_mut).into_iter().flat_map(|p| p.values_mut()) {
+        *address = match cobolt_insight::model::picture_file(address.as_str().unwrap_or_default()) {
+            Ok(file) => json!(format!("{} picture, {} bytes", if file.starts_with(b"\x89PNG") { "PNG" } else { "JPEG" }, file.len())),
+            Err(why) => json!(why),
+        };
+    }
+    Ok(v)
+}
+
+fn answer<H: ProjectHost>(host: &mut H, root: &ProjectRoot, name: &str, args: &Value) -> Result<Value, String> {
     let (who, when) = actor_strings();
     let actor = Actor { who: &who, when: &when };
     match name {

@@ -101,4 +101,7 @@ impl ViewerSide for Side<'_> {
     fn event(&mut self, name: &str) {
         self.v.event(name);
     }
+    fn sign_in_connection(&self, control: &str) -> Option<String> {
+        self.v.sign_in_connection(control)
+    }
 }

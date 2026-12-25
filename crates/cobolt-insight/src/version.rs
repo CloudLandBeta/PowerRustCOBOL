@@ -306,6 +306,11 @@ pub mod testing {
     /// Writes `insights/<id>/` under `root`: one published version per definition in `versions`
     /// (1, 2, …), the last one live on Development and also the draft, and `state.toml`.
     pub fn publish(root: &Path, id: &str, versions: &[&str]) -> Result<(), String> {
+        publish_with(root, id, versions, &[])
+    }
+
+    /// [`publish`], each version with the files `more` too.
+    pub fn publish_with(root: &Path, id: &str, versions: &[&str], more: &[(String, Vec<u8>)]) -> Result<(), String> {
         let dir = root.join("insights").join(id);
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let mut state = StateFile::create(id, &actor());
@@ -326,8 +331,9 @@ pub mod testing {
                 player: "1.0.0".into(),
                 contract: 1,
             };
-            super::publish_snapshot(&dir.join("versions"), &info, &[("insight.cins".to_string(), text.as_bytes().to_vec())])
-                .map_err(|e| e.to_string())?;
+            let mut files = vec![("insight.cins".to_string(), text.as_bytes().to_vec())];
+            files.extend_from_slice(more);
+            super::publish_snapshot(&dir.join("versions"), &info, &files).map_err(|e| e.to_string())?;
             std::fs::write(dir.join("insight.cins"), text).map_err(|e| e.to_string())?;
         }
         std::fs::write(dir.join("state.toml"), state.to_toml()).map_err(|e| e.to_string())

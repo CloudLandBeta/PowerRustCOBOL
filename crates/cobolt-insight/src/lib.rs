@@ -21,10 +21,13 @@
 //! | [`cross`] | the statement a visual sends, with its cross-filters, slicers and `where` filters | T12 |
 //! | [`service`] | what INSIGHT-SERVICE runs: the check against the frozen query, then the row and column policies | T12 |
 //! | [`validate`] | the checks of Open, Check and Publish, with the path of each problem | T11 |
+//! | [`paper`] | paper report pages: bands and rows laid out as sheets | T74, T75 |
+//! | [`barcode`] | the nine barcode types of a paper page, as modules, and their place in a frame | T73 |
 //! | [`contrast`] | theme colors and automatic contrast | T23 |
 //! | [`bundle`] | a published version's bundle, verified and read into memory for a host that runs it | T40 |
 //! | [`sign_in`] | whether an insight's own page must ask who is reading it | T62 |
 
+pub mod barcode;
 pub mod bundle;
 pub mod calendar;
 pub mod classify;
@@ -44,6 +47,7 @@ pub mod layout;
 pub mod look;
 pub mod model;
 pub mod operate;
+pub mod paper;
 pub mod player;
 pub mod service;
 pub mod sql;

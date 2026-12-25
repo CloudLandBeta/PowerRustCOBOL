@@ -33,8 +33,8 @@ use crate::value::{fmt_number, parse_f64, truthy};
 use crate::hyperlink::{check, Policy};
 
 /// A verified insight version a Viewer shows (spec 117 T61; plan §10.6): its page is drawn in an
-/// `<iframe sandbox="allow-scripts">`, so it runs with an opaque origin and reaches nothing of this
-/// document. The frame is the only node the Viewer makes from an address, and the address is the
+/// `<iframe sandbox="allow-scripts allow-modals">`, so it runs with an opaque origin and reaches nothing of this
+/// document; `allow-modals` is what lets its Print button open the browser's print dialog. The frame is the only node the Viewer makes from an address, and the address is the
 /// application's own `insights/<id>/vNNNN/index.html`, which the player verified before drawing it (in a Mobile
 /// application, the same file as its shell answers it: `viewer_insight::frame_address`).
 #[derive(Debug, Clone, PartialEq)]
@@ -52,7 +52,7 @@ fn insight_frame(cx: &ViewCtx, i: usize, show: &InsightShow) -> VNode {
     VNode::new("iframe")
         .key(format!("insight-v{}", show.version))
         .class("pr-insight-page")
-        .attr("sandbox", "allow-scripts")
+        .attr("sandbox", "allow-scripts allow-modals")
         .attr("referrerpolicy", "no-referrer")
         .attr("title", show.name.clone())
         .attr("data-pr-insight", format!("{}:{i}", cx.tree.inst))

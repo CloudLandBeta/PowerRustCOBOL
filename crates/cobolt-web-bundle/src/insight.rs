@@ -37,6 +37,7 @@ use crate::{hash, secrets, BundleFile};
 
 mod look;
 pub mod page;
+mod sheets;
 
 /// The format of `manifest.json`.
 pub const MANIFEST_FORMAT: u32 = 1;

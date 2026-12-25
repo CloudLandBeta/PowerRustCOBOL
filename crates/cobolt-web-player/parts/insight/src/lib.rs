@@ -19,7 +19,8 @@
 //! - [`select`], [`brush`], [`slice`] and [`clear`]: the viewer's selections and slicers ([`cross`]),
 //!   each answering the frames of the visuals they change, the filter bar's chips and a toast;
 //! - [`filters`], [`offer`] and [`offered`]: the filter bar's controls, one for each of the insight's filters, and the
-//!   values their lists offer ([`bar`]).
+//!   values their lists offer ([`bar`]);
+//! - [`paper`] and [`sheet`]: the sheets of a paper report page ([`paper`](mod@paper)).
 //!
 //! The part never opens a connection or holds a token: the host sends the frames, as it sends the
 //! module's calls.
@@ -27,6 +28,7 @@
 pub mod backdrop;
 pub mod bar;
 pub mod cross;
+pub mod paper;
 pub mod visuals;
 
 use std::cell::RefCell;
@@ -45,12 +47,14 @@ pub struct Player {
     session: cross::Session,
     /// What the insight's filters offer, by filter, once asked.
     offers: std::collections::BTreeMap<String, bar::Offered>,
+    /// The sheets of a paper report page.
+    sheets: paper::Sheets,
 }
 
 impl Player {
     /// Open the document `text`.
     pub fn open(text: &str) -> Result<Player, String> {
-        PlayerDoc::from_json(text).map(|doc| Player { session: cross::Session::start(&doc), doc, offers: Default::default() }).map_err(|e| e.message)
+        PlayerDoc::from_json(text).map(|doc| Player { session: cross::Session::start(&doc), doc, offers: Default::default(), sheets: Default::default() }).map_err(|e| e.message)
     }
 
     /// The insight's name and pages, for the host's page tabs.
@@ -59,7 +63,7 @@ impl Player {
         json!({
             "id": i.id,
             "name": i.name,
-            "pages": i.pages.iter().map(|p| json!({ "id": p.id, "name": p.name, "visuals": p.visuals.len() })).collect::<Vec<_>>(),
+            "pages": i.pages.iter().map(|p| json!({ "id": p.id, "name": p.name, "visuals": p.visuals.len(), "paper": p.paper.is_some() })).collect::<Vec<_>>(),
         })
     }
 
@@ -72,7 +76,7 @@ impl Player {
         // page and the cards from `cards`, `canvas` and `columns` through the CSSOM.
         let theme = &self.doc.insight.theme;
         let canvas = look::canvas(theme);
-        let mut html = format!("<div class=\"pr-insight-page\" data-page=\"{}\" data-form-factor=\"{}\">", escape(&page.id), ff.name());
+        let mut html = format!("<div class=\"pr-insight-page{}\" data-page=\"{}\" data-form-factor=\"{}\">", if page.paper.is_some() { " pr-insight-paper" } else { "" }, escape(&page.id), ff.name());
         let mut list = Vec::new();
         for c in &placed {
             let v = c.visual;
@@ -92,6 +96,9 @@ impl Player {
                 "look": card_look(&worn, v),
             }));
         }
+        if page.paper.is_some() {
+            html.push_str(&paper::card(page));
+        }
         html.push_str("</div>");
         // As tall as the lowest card that is off the grid: the grid grows with its own.
         let bottom = placed.iter().filter_map(|c| c.free).map(|f| f.y + f.h).fold(0.0, f64::max);
@@ -99,7 +106,7 @@ impl Player {
         let (ground, ink) = look::page_colors(&canvas);
         let dark = cobolt_insight::contrast::luminance(ink) > cobolt_insight::contrast::luminance(ground);
         let (ground, ink) = (cobolt_insight::contrast::hex(ground), cobolt_insight::contrast::hex(ink));
-        Ok(json!({ "ground": ground, "ink": ink, "dark": dark, "page": page.id, "formFactor": ff.name(), "columns": ff.columns(), "canvas": look::canvas_css(&canvas), "backdrop": backdrop, "bottom": bottom, "cards": list, "html": html }))
+        Ok(json!({ "ground": ground, "ink": ink, "dark": dark, "page": page.id, "paper": page.paper.is_some(), "formFactor": ff.name(), "columns": ff.columns(), "canvas": look::canvas_css(&canvas), "backdrop": backdrop, "bottom": bottom, "cards": list, "html": html }))
     }
 
     /// What each visual of page `page` sends against `version` (`draft` or a version number): the
@@ -423,6 +430,27 @@ pub fn draw(arg: &str) -> Result<String, JsError> {
         Ok(json!({ "markup": drawn.markup, "nodes": drawn.nodes, "colors": drawn.colors }).to_string())
     };
     run().map_err(|e| JsError::new(&e))
+}
+
+/// One step of a paper report page: `{"page", "version", "returning"?, "printed", "language"}`, `returning` being what
+/// the last frame answered ([`Player::paper`]).
+#[wasm_bindgen]
+pub fn paper(arg: &str) -> Result<String, JsError> {
+    let run = || -> Result<String, String> {
+        let arg = argument(arg)?;
+        let answer = match arg.get("returning").and_then(Value::as_str) {
+            Some(text) => Some(Answered::read(&serde_json::from_str(text).map_err(|e| format!("The answer is not JSON: {e}"))?).map_err(|e| e.message)?),
+            None => None,
+        };
+        with_open_mut(|p| p.paper(&text_of(&arg, "page"), &version_of(&arg), answer, &text_of(&arg, "printed"), &text_of(&arg, "language"))).map(|v| v.to_string())
+    };
+    run().map_err(|e| JsError::new(&e))
+}
+
+/// A sheet of the paper report page laid out last, from 0, as SVG.
+#[wasm_bindgen]
+pub fn sheet(at: usize) -> Result<String, JsError> {
+    with_open(|p| p.sheet(at)).map_err(|e| JsError::new(&e))
 }
 
 /// An `INSIGHT-ANSWER` read: `{"status", "truncated", "message", "columns", "rows"}`.

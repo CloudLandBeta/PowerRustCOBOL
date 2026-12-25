@@ -345,7 +345,7 @@ fn fields(a: &Value, b: &Value) -> Vec<Field> {
     paths.into_iter().filter(|p| x.get(*p) != y.get(*p)).map(|p| Field { path: p.clone(), from: x.get(p).map(|t| shown(t)), to: y.get(p).map(|t| shown(t)) }).collect()
 }
 
-/// A list whose elements all have an id or a name is walked by it, so one inserted at the top does not make every other
+/// A list whose elements all have an id, a name or a kind of their own (a paper page's bands) is walked by it, so one inserted at the top does not make every other
 /// one differ; any other list is one value.
 fn flatten(at: &str, v: &Value, out: &mut BTreeMap<String, String>) {
     let below = |key: &str| if at.is_empty() { key.to_string() } else { format!("{at}.{key}") };
@@ -353,7 +353,11 @@ fn flatten(at: &str, v: &Value, out: &mut BTreeMap<String, String>) {
         Value::Null => {}
         Value::Object(o) => o.iter().for_each(|(k, v)| flatten(&below(k), v, out)),
         Value::Array(list) => {
-            let key = |v: &Value| ["id", "name", "column"].iter().find_map(|k| v[*k].as_str().map(str::to_string));
+            let key = |v: &Value| {
+                let named = ["id", "name", "column", "kind"].iter().find_map(|k| v[*k].as_str().map(str::to_string));
+                // A group's band: `groupHeader.0`.
+                named.or_else(|| v["kind"].as_object().and_then(|o| o.iter().next()).map(|(k, level)| format!("{k}.{level}")))
+            };
             let keys: Vec<String> = list.iter().filter_map(key).collect();
             let unique = keys.iter().collect::<std::collections::BTreeSet<_>>().len() == list.len();
             if !list.is_empty() && keys.len() == list.len() && unique {
@@ -391,5 +395,20 @@ mod tests {
         assert_eq!((f[3].from.as_deref(), f[3].to.as_deref()), (Some("[1,2]"), Some("[1,3]")));
         assert_eq!(f[2].to.as_ref().unwrap().chars().count(), LONGEST + 1);
         assert!(f[0].from.is_none());
+    }
+
+    #[test]
+    fn a_paper_page_is_walked_by_its_bands_and_elements() {
+        let page = |x: f64, more: Value| {
+            json!({ "paper": { "bands": [
+                { "kind": { "groupHeader": 0 }, "height": 20.0, "elements": [{ "id": "g", "x": 0.0 }] },
+                { "kind": "detail", "height": 20.0, "elements": [{ "id": "m", "x": x }, more] },
+            ] } })
+        };
+        let f = fields(&page(0.0, json!({ "id": "r", "x": 9.0 })), &page(8.0, json!({ "id": "n", "x": 9.0 })));
+        let paths: Vec<&str> = f.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, ["paper.bands.detail.elements.m.x", "paper.bands.detail.elements.n.id", "paper.bands.detail.elements.n.x", "paper.bands.detail.elements.r.id", "paper.bands.detail.elements.r.x"]);
+        let g = |h: f64| json!({ "bands": [{ "kind": { "groupFooter": 1 }, "height": h }, { "kind": { "groupFooter": 0 } }] });
+        assert_eq!(fields(&g(1.0), &g(2.0))[0].path, "bands.groupFooter.1.height");
     }
 }

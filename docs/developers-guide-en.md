@@ -22322,11 +22322,12 @@ the calendar, whatever the filters keep. Other values come in the order of the d
 
 | Part | What you do there |
 |---|---|
-| **Title bar** | The insight's name and its state (*Created*, *Edited*, *Published*…, with *live v3* when a version is live). **1 Data**, **2 Queries** and **3 Visuals** are the steps of making the insight (above); **3 Visuals** edits the page. **Preview** hides the rails and the selection and shows the page as its users see and use it: a click on a value selects it (Shift adds), a drag across a line or area chart brushes a period, and the chips above the page show what is selected, each with its × to clear it, as on a published page and in a form's Viewer. **Desktop**, **Tablet** and **Phone** show each form factor's own layout, in a device frame. **Undo** and **Redo** keep the last 100 changes of each insight while the project is open. |
+| **Title bar** | The insight's name and its state (*Created*, *Edited*, *Published*…, with *live v3* when a version is live). **1 Data**, **2 Queries** and **3 Visuals** are the steps of making the insight (above); **3 Visuals** edits the page. **Preview** hides the rails and the selection and shows the page as its users see and use it: a click on a value selects it (Shift adds), a drag across a line or area chart brushes a period, and the chips above the page show what is selected, each with its × to clear it, as on a published page and in a form's Viewer. **Desktop**, **Tablet** and **Phone** show each form factor's own layout, in a device frame; **Paper** is lit on a paper report page, which has one layout. **Undo** and **Redo** keep the last 100 changes of each insight while the project is open. |
 | **Visuals tab** (left) | Add one of the twelve visuals: **KPI card**, **gauge**, **column**, **bar**, **line**, **area**, **donut**, **table**, **treemap**, **scatter**, **heatmap** and **3D columns** (*What each visual shows*, below). Click a tile or drag it onto the page. A new visual reads the query open in the Queries tab, or the one the selected visual reads; its slots are filled from that query's fields, and it is titled from its fields in the IDE's language (*Revenue by Month*). It goes to the first free place of its size. |
 | **Queries tab** (left) | The queries the insight uses, each a card with what it reads and how many visuals read it. A click opens the card: its fields, each marked as a dimension, a measure (with how it adds up, such as *sum*) or a key. **Open this query in step 2** goes to the query itself, where you change it. A query that no longer checks says why, in red. **+ New query** goes to step 2. On an insight made on a model, the tab says how to move it to queries. |
 | **Toolbar** (title bar) | Icons, each named when you point at it, so the page keeps the window's height. **ⓘ** says the insight's state in words (not published yet, a draft with changes while production serves *v2*, or published; a 🔒 when it is read-only); click it to read the sentence under it, and click anywhere else or press Esc to close it. **✦** is *Ask* (below). Every icon looks pressed while you click it, and stays lit while what it opens is open. |
-| **Page tabs** | The insight's pages; a click shows one. |
+| **Page tabs** | The insight's pages; a click shows one. **+** adds a dashboard page or a paper report page (*Paper report pages*, below). |
+| **Templates tab** (left) | The four paper templates: **Blank**, **Invoice**, **Sales listing** and **Terms & conditions**. A click adds the page. |
 | **Format tab** (inspector) | With a visual selected: its title (*Title from the fields* keeps it in step with the slots), its query, its **field wells** and the query's **fields** (below), and its card and text colors. With nothing selected: the theme's background, card and text colors, each with *Auto*. Every text color is checked against its background: one below WCAG AA is flagged with its contrast ratio. |
 | **Style tab** (inspector) | How the page and its visuals look and move: themes, gradients, transparency, shadow, glow, movement and place (*Themes and style*, below). With visuals selected, it styles those; with none, the whole insight. |
 
@@ -22364,10 +22365,10 @@ width. The Studio remembers what you chose, for every insight, in that browser. 
 than 860 px they stack, open: the left rail, the inspector, then the page.
 
 **What comes in a later version is shown, disabled.** The Studio already shows where these will be,
-and each says *Not in this version yet* when you point at it: **Paper**, **Viewing as**,
-**Versions**, **Export**, **Share** and **Publish** in the title bar (publish from the insight's
-menu in the IDE), the **Templates** and **Layers** tabs, **Ask** (✦ in the toolbar), a
-new page (**+**), and the **Notes** and **Code** tabs.
+and each says *Not in this version yet* when you point at it: **Viewing as**, **Export**,
+**Share** and **Publish** in the title bar (publish and export from the insight's menu in the IDE),
+**Paper** on a dashboard page, the **Layers** tab, **Ask** (✦ in the toolbar), and the **Notes** and
+**Code** tabs.
 
 **A card nobody colored is dark.** With the theme's card left as *Auto*, a card is the dark glass
 panel of the Spatial theme, and its text is near-white. Pick a card color in the Format tab to
@@ -22540,6 +22541,118 @@ form factor, and `theme.look` names the insight's theme:
 "theme": { "look": "glass" },
 "style": { "theme": "neon", "radius": 20, "hover": "tilt" },
 "free": { "desktop": { "x": 40, "y": 120, "w": 35, "h": 300, "z": 1 } }
+```
+
+#### Paper report pages
+
+A page of an insight can be a **paper report**: an invoice, a statement, a listing, terms and
+conditions. It prints on as many sheets as its rows take, at true size, and reads its rows from a
+query of the insight, as a visual does. An insight can hold dashboard pages and paper pages.
+
+**To make one**, open the query it will read and click a template, or **+** ▸ *Paper report page*:
+
+| Template | What it starts with |
+|---|---|
+| **Invoice** | Letter. Grouped by the invoice's number, each on a new sheet, with its barcode, its lines, a subtotal, a tax of 10 % and the total. |
+| **Sales listing** | A4. Grouped by the query's first field, with subtotals, a total and a chart of the groups at the end. |
+| **Terms & conditions** | A4. Numbered clauses whose text is kept in the page; no query is read. |
+| **Blank** | A4, with a header, one row and a page number. |
+
+**A page is a list of bands**, printed in this order:
+
+| Band | Printed |
+|---|---|
+| **Report header** | Once, at the top of the first sheet |
+| **Page header** | At the top of every sheet |
+| **Group header** | When the value of the group's field changes. The group can start **on a new sheet**, and its header can **repeat** on the sheets it goes on to |
+| **Detail** | Once per row, with every other row shaded if you want |
+| **Group footer** | After the group's last row: its totals |
+| **Report footer** | Once, after the last row |
+| **Page footer** | At the bottom of every sheet |
+
+**The elements** are on the left, with the fields of the rows under them. Drag one onto a band, or
+click it to put it in the selected band. A value dropped outside the detail becomes its total.
+
+| Element | What it prints |
+|---|---|
+| **Text** | A line of text, with tokens (below) |
+| **Field** | A field of the row, written as money, money with cents, a whole number, a decimal number, a percentage, a date or text |
+| **Total** | The sum, average, count, smallest or largest of a field, over the group or the whole report, multiplied if you say so (`0.10` for a tax of 10 %) |
+| **Paragraph** | Text that wraps. In a band set to **Grow with its paragraphs** it takes the lines it needs and goes on to the next sheet between two of them |
+| **Line**, **Box** | A rule, or a frame with an outline, a fill or both |
+| **Picture** | A PNG or JPEG of up to 1 MB, kept in the insight |
+| **Barcode** | Code 128, Code 39, EAN-13, EAN-8, UPC-A, ITF, QR code, Data Matrix or PDF417 |
+| **Chart** | A column, bar, line, area or donut chart: one value added up for each value of another field, over the group or the whole report |
+
+Click an element, a band or the sheet around them to change it in the Format tab. Drag an element to
+move it, its corner to resize it, and a band's lower edge to change its height. The arrow keys move an
+element by 2 px (Shift: 8 px), Delete removes it, and cut, copy, paste, undo and redo work as on a
+dashboard. With nothing selected, the Format tab has the sheet (A4, Letter or Legal; portrait or
+landscape; its margins), the query the rows come from, their order, the groups, and how money is
+written, such as `R$ {}`.
+
+**Tokens** go in a text, a paragraph or a barcode:
+
+| Token | What it prints |
+|---|---|
+| `{invoice}` | A field of the row, by its name |
+| `{page}`, `{pages}` | The sheet's number, and how many there are |
+| `{gpage}`, `{gpages}` | The same within the group: *Page 2 of 3* of one invoice |
+| `{printed}` | The date and time |
+| `{user}`, `{access}` | Who printed it, and the row policy applied to them |
+| `{insight}`, `{rows}` | The insight's name, and how many rows were printed |
+
+**How it breaks.** A band is never split, except a paragraph that grows. A group's total never stands
+alone on a sheet: it takes at least one row of its group with it. The same rows and settings always
+make the same sheets, in the Studio, on the page, on paper and in a PDF.
+
+**What cannot be printed right says so.** A number wider than its frame prints as `###`, never cut. A
+barcode whose value its type cannot carry, or whose frame is too small to be scanned, prints the
+reason in its place. So does a chart with more values than fit. **Preview** lists these
+over the sheets, with the row.
+
+**The reader's own rows.** The Backend applies the row and column policies before anything is laid out,
+so the totals and the number of sheets are those of the rows the reader may see. A masked value prints
+blank. A report the Backend cannot answer whole, because it has more rows than `max_rows_per_query`,
+is refused with the reason: it never prints short.
+
+**Printing.** In **Preview**, and on a published page in a browser, **Print or save as PDF** opens the
+browser's print dialog with one sheet to a page. In a form's Viewer on the desktop, `Print()` and
+`SaveAsPdf( path )` do it from COBOL (27.5).
+
+A paper page is always light and has no theme. A PDF made by a form needs a font of the computer for
+letters outside the Western alphabets, such as Japanese; without one, `LastError` says which it could
+not write.
+
+**In the file**, a paper report page has no visuals and holds its report in `paper`. Places and sizes are
+in px, 96 to the inch, inside the margins. An agent writes one with `insight_apply_patch`:
+
+```json
+{
+  "id": "invoice", "name": "Invoice", "visuals": [],
+  "paper": {
+    "sheet": { "size": "letter", "orientation": "portrait", "margins": [48, 48, 48, 48] },
+    "rows": { "query": "billing" },
+    "groups": [{ "field": "invoice", "newPage": true, "repeat": true }],
+    "bands": [
+      { "kind": { "groupHeader": 0 }, "height": 72, "elements": [
+        { "id": "title", "x": 0, "y": 0, "w": 300, "h": 28, "what": { "text": { "text": "Invoice {invoice}", "font": { "size": 20, "bold": true } } } },
+        { "id": "code", "x": 420, "y": 0, "w": 240, "h": 56, "what": { "barcode": { "type": "code128", "value": "{invoice}" } } }
+      ] },
+      { "kind": "detail", "height": 22, "zebra": true, "elements": [
+        { "id": "item", "x": 0, "y": 0, "w": 400, "h": 20, "what": { "field": { "field": "item" } } },
+        { "id": "amount", "x": 520, "y": 0, "w": 140, "h": 20, "what": { "field": { "field": "amount", "format": "cents", "font": { "align": "right" } } } }
+      ] },
+      { "kind": { "groupFooter": 0 }, "height": 200, "elements": [
+        { "id": "total", "x": 520, "y": 4, "w": 140, "h": 20, "what": { "summary": { "field": "amount", "agg": "sum", "over": "group", "times": "1.10", "format": "cents" } } },
+        { "id": "chart", "x": 0, "y": 32, "w": 400, "h": 160, "what": { "chart": { "type": "bar", "by": "item", "field": "amount", "agg": "sum", "over": "group", "sort": "desc" } } }
+      ] },
+      { "kind": "pageFooter", "height": 24, "elements": [
+        { "id": "sheet", "x": 0, "y": 4, "w": 660, "h": 18, "what": { "text": { "text": "Page {gpage} of {gpages}" } } }
+      ] }
+    ]
+  }
+}
 ```
 
 ### 27.4 Publishing and versions
@@ -22735,12 +22848,32 @@ pages, a ComboBox that filters by channel and a line that reports what the user 
 | `InsightAsk( text )` | Asking in words comes with a later version. Today it raises `onError` saying so. |
 | `InsightExport( format path )` | Exporting data comes with a later version. Today it raises `onError` saying so. `SaveAsPdf` writes the current page. |
 
+**A paper report page on a form** (*Paper report pages*, 27.3) shows its sheets in the Viewer. On the
+desktop, `Print()` prints it and `SaveAsPdf( path )` writes it, reading its rows from the Backend as
+the same user, with the filters the reader set:
+
+```cobol
+      *> BTN-INVOICE, onClick
+           VWR-BILLS::InsightGoToPage( "invoice" )
+           VWR-BILLS::SaveAsPdf( "/tmp/invoice.pdf" )
+
+      *> VWR-BILLS, onSaveComplete
+           MOVE    SPACES                        TO    LBL-STATUS::Caption
+           STRING    VWR-BILLS::PrintedSheets::Trim() " sheets saved."
+               INTO LBL-STATUS::Caption
+```
+
+`onSaveComplete` is raised with the number of sheets in `PrintedSheets`. When something on them did not
+print as asked, `LastError` says what and in which row. When the Backend refuses the rows, `onError` is
+raised and no file is written. In a browser, a program cannot print or save: the page's own **Print or
+save as PDF** button does it.
+
 **Properties.** These are per view: the unprefixed name is view 1's, and `View2Insight…` is the
 second view's when the Viewer is split.
 
 | Property | Meaning |
 |---|---|
-| `InsightFormFactor` | `Auto` (default; chosen by the control's own width), `Desktop`, `Tablet`, `Phone` or `Paper`. `Paper` shows the print layout, whatever the `Layout`. *In this version that is the page's summary: its name, its page and its visuals, without data.* |
+| `InsightFormFactor` | `Auto` (default; chosen by the control's own width), `Desktop`, `Tablet`, `Phone` or `Paper`. `Paper` shows the print layout, whatever the `Layout`. *In this version that is the page's summary: its name, its page and its visuals or bands, without data.* To show a paper report page with its data, use `Auto`. |
 | `InsightMode` | `Interactive` (default: a click selects and filters), `ReadOnly` (a click or a drag selects nothing; the program's filters still apply) or `Kiosk` (no toolbar; the next page every 30 seconds while nobody touches the page). |
 | `InsightFilters` | The filters, as JSON: `{"slicers":[{"field":"channel","values":["Retail"]}]}`. Set in the designer, they are the initial filters. A slicer holds `values`, or a range as `"from"` and `"to"` (one or both). A slicer on the field of one of the insight's own filters sets that filter. |
 | `InsightIdentity` | The AwsCognito control of the same form whose signed-in user the insight's data calls are made as, so the model's row and column policies apply to that user. Each call carries that user's access token, read when the call is made; the page never sees it. With no one signed in, the calls fail and the visuals say so. A name that is not an AwsCognito control of the form sets `LastError` and raises `onError`, and the insight does not run. Leave it empty to read the data as the application (its `COBOLT_BACKEND_TOKEN`, or no token), or as the computer's user on a local Backend: see *The computer's user* below. The Backend must accept the user pool's tokens: see the note below. |
@@ -22997,8 +23130,9 @@ installed, replaces what they changed. On a development computer,
   keeps the player it was published with, which draws eight: publish the insight again to see its
   treemaps, scatters, heatmaps and 3D columns.
 - **Not yet:** asking in words, notes, export, sharing, data sources other than SQL, indexed,
-  CSV, JSON and Excel files, REST services, files on Amazon S3 and COBOL programs, and moving or resizing cards with the mouse in the Studio. `Paper` shows the page's
-  summary, not its drawn print layout with data.
+  CSV, JSON and Excel files, REST services, files on Amazon S3 and COBOL programs, and a print
+  layout of a dashboard page: `Paper`, `Print` and `SaveAsPdf` give its summary, not its charts. A
+  paper report page prints whole.
 - **Identity and Backend.** The page reads its data through the Backend the form was given
   (`COBOLT_BACKEND_URL`), as the application, as the user of its `InsightIdentity`, or, on a
   local Backend with `local_os_user`, as the computer's user.

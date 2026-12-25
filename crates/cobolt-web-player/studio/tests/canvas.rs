@@ -297,3 +297,19 @@ fn a_visual_is_removed_cut_copied_and_pasted_back() {
     assert!(remove_visual(&ro).unwrap_err().contains("read-only"));
     assert!(remove_visual(&with(request("en", &insight, None), json!({"visual": "v-nowhere"}))).is_err());
 }
+
+/// Spec 117 T78: a paper report page is not an empty one; its document carries its query's fields, and a query that
+/// does not check is said on its card.
+#[test]
+fn a_paper_page_is_shown_with_its_query() {
+    let mut insight: Value = serde_json::from_str(&read("insights/sales-performance-2026/insight.cins")).unwrap();
+    let query = insight["queries"][0]["id"].clone();
+    let page = |id: &str, query: &Value| json!({ "id": id, "name": id, "visuals": [], "paper": { "rows": { "query": query }, "bands": [] } });
+    insight["pages"].as_array_mut().unwrap().extend([page("print", &query), page("lost", &json!("nowhere"))]);
+    let doc: Value = serde_json::from_str(&canvas_doc(&request("pt", &insight, None).to_string()).unwrap()).unwrap();
+    assert_eq!(doc["empty"], json!([]));
+    assert!(doc["broken"]["@rows/lost"].as_str().unwrap().contains("nowhere"), "{}", doc["broken"]);
+    assert!(doc["broken"].get("@rows/print").is_none(), "{}", doc["broken"]);
+    assert_eq!(doc["paperWords"]["print"], "Imprimir ou salvar como PDF");
+    assert!(PlayerDoc::from_json(doc["doc"].as_str().unwrap()).is_ok());
+}

@@ -186,6 +186,20 @@ fn describe_validate_and_change_an_insight_as_the_studio_does() {
     let visuals: usize = all["insight"]["pages"].as_array().unwrap().iter().map(|p| p["visuals"].as_array().unwrap().len()).sum();
     assert_eq!(all["statements"].as_array().unwrap().len(), visuals);
     refused(&mut t, "insight_describe", json!({"name": ID, "visual": "v-nothing"}), "has no visual v-nothing");
+    // T76: a paper report page runs one statement, for its rows; a picture is said by its size, never sent whole.
+    let query = all["insight"]["queries"][0]["id"].clone();
+    let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    let paper = json!({"id": "listing", "name": "Listing", "visuals": [], "paper": {"rows": {"query": query}, "bands": [{"kind": "detail", "height": 20.0,
+        "elements": [{"id": "r", "x": 0.0, "y": 0.0, "w": 90.0, "h": 20.0, "what": {"field": {"field": "revenue"}}}]}]}});
+    let patch = json!([{"op": "add", "path": "/pages/-", "value": paper}, {"op": "add", "path": "/pictures", "value": {"logo": png}}]);
+    let p = ok(&mut t, "insight_apply_patch", json!({"name": ID, "patch": patch}));
+    assert_eq!(p["insight"]["pictures"]["logo"], "PNG picture, 70 bytes", "{p}");
+    let rows = ok(&mut t, "insight_describe", json!({"name": ID, "visual": "@rows"}));
+    let s = &rows["statements"];
+    assert_eq!((s.as_array().unwrap().len(), s[0]["page"].as_str(), rows["insight"]["pictures"]["logo"].as_str()), (1, Some("listing"), Some("PNG picture, 70 bytes")));
+    assert!(s[0]["sent"].as_str().unwrap().starts_with("SELECT l.revenue"), "{s}");
+    assert!(!s[0]["sent"].as_str().unwrap().contains("SUM("), "a row for each of the query's: {s}");
+    ok(&mut t, "insight_apply_patch", json!({"name": ID, "patch": [{"op": "remove", "path": format!("/pages/{}", all["insight"]["pages"].as_array().unwrap().len())}, {"op": "remove", "path": "/pictures"}]}));
     // T53: an aggregation the visual chose is what it sends, and what the Backend runs.
     let page = all["insight"]["pages"].as_array().unwrap().iter().position(|p| p["visuals"].as_array().unwrap().iter().any(|v| v["id"] == "v-donut")).unwrap();
     let at = all["insight"]["pages"][page]["visuals"].as_array().unwrap().iter().position(|v| v["id"] == "v-donut").unwrap();

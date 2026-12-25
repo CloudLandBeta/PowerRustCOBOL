@@ -39,7 +39,7 @@ window.t61 = { hellos: [], calls: [], notes: [], refusedHellos: 0 };
 localStorage.setItem('session-token', 'the player keeps this');
 addEventListener('DOMContentLoaded', () => {
   const f = document.createElement('iframe');
-  f.setAttribute('sandbox', 'allow-scripts');
+  f.setAttribute('sandbox', 'allow-scripts allow-modals');
   f.src = '/insights/sales-performance-2026/' + (new URLSearchParams(location.search).get('v') || 'v0003') + '/index.html';
   f.width = 1200;
   f.height = 800;

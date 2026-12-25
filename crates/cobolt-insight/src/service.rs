@@ -533,7 +533,7 @@ impl About {
         };
         let field = |name: &str| plain_name(&raw(name));
         // A manifest request (P13) is audited as one, though `@` is no plain name.
-        let visual = Some(raw("IQ-VISUAL")).filter(|v| [MANIFEST_VISUAL, REFRESH_VISUAL, VALUES_VISUAL].contains(&v.as_str())).unwrap_or_else(|| field("IQ-VISUAL"));
+        let visual = Some(raw("IQ-VISUAL")).filter(|v| [MANIFEST_VISUAL, REFRESH_VISUAL, VALUES_VISUAL, ROWS_VISUAL].contains(&v.as_str())).unwrap_or_else(|| field("IQ-VISUAL"));
         About { insight: field("IQ-INSIGHT"), version: field("IQ-VERSION"), page: field("IQ-PAGE"), visual }
     }
 }
@@ -847,7 +847,34 @@ impl ValuesOf {
     }
 }
 
-/// What a request asks: a visual's data, or the values a filter offers.
+/// `IQ-VISUAL` of a **rows** request (spec 117 T76): the rows the paper page `IQ-PAGE` prints, under the caller's
+/// policies. `IQ-FILTERS` is a [`RowsOf`]. A report whose rows do not fit one answer is sent in parts, each from the
+/// row after the last one received; every part says how many rows there are and carries the digest of them all, so a
+/// page never joins parts of two different answers, nor prints a report that lacks rows ([`crate::exec::PageRows`]).
+pub const ROWS_VISUAL: &str = "@rows";
+
+/// What a rows request names, as `IQ-FILTERS` holds it: the page's slicers, and the rows the page has already.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RowsOf {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slicers: Vec<crate::cross::SlicerValues>,
+    #[serde(default)]
+    pub from: usize,
+}
+
+impl RowsOf {
+    pub fn from_json(text: &str) -> Result<RowsOf, String> {
+        if text.trim().is_empty() {
+            return Ok(RowsOf::default());
+        }
+        let r: RowsOf = serde_json::from_str(text).map_err(|e| format!("A rows request sends {{\"slicers\": …, \"from\": …}}: {e}"))?;
+        let slicers = FilterValues { slicers: r.slicers, selections: Vec::new() }.whole()?.slicers;
+        Ok(RowsOf { slicers, from: r.from })
+    }
+}
+
+/// What a request asks: a visual's data, a paper page's rows, or the values a filter offers.
 struct Asked {
     insight: String,
     version: String,
@@ -856,6 +883,7 @@ struct Asked {
 
 enum What {
     Visual { page: String, visual: String, filters: FilterValues },
+    Rows { page: String, of: RowsOf },
     Values(ValuesOf),
 }
 
@@ -865,7 +893,8 @@ impl Asked {
             let from: usize = QUERY_LAYOUT[..k].iter().map(|(_, w)| w).sum();
             String::from_utf8_lossy(&record[from.min(record.len())..(from + QUERY_LAYOUT[k].1).min(record.len())]).trim().to_string()
         };
-        if raw(4) != VALUES_VISUAL {
+        let visual = raw(4);
+        if visual != VALUES_VISUAL && visual != ROWS_VISUAL {
             let q = InsightQuery::from_record(record)?;
             return Ok(Asked { insight: q.insight, version: q.version, what: What::Visual { page: q.page, visual: q.visual, filters: q.filters } });
         }
@@ -877,7 +906,13 @@ impl Asked {
         if n != body.len() {
             return refused(format!("IQ-FILTERS-LEN is {n}; IQ-FILTERS holds {} bytes.", body.len()));
         }
-        Ok(Asked { insight: raw(1), version: raw(2), what: What::Values(ValuesOf::from_json(&body).map_err(|message| Refused { message })?) })
+        let malformed = |message| Refused { message };
+        let what = if visual == ROWS_VISUAL {
+            What::Rows { page: raw(3), of: RowsOf::from_json(&body).map_err(malformed)? }
+        } else {
+            What::Values(ValuesOf::from_json(&body).map_err(malformed)?)
+        };
+        Ok(Asked { insight: raw(1), version: raw(2), what })
     }
 }
 
@@ -1193,9 +1228,15 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
     let served = load(root, &q.insight, &q.version).map_err(at(refusal::VERSION))?;
     let visual_unknown = |message: String| (refusal::VISUAL, Refused { message });
     // The visual asked for and its page (none for a filter's values), and the query to read.
+    let page_named = |p: &str| served.insight.pages.iter().find(|x| x.id == p).ok_or_else(|| visual_unknown(format!("{} has no page “{p}”.", q.insight)));
     let (shown, query_id) = match &q.what {
+        What::Rows { page: p, .. } => match page_named(p)?.paper.as_ref().map(|p| &p.rows) {
+            Some(crate::model::RowSource::Query(id)) => (None, id.as_str()),
+            Some(crate::model::RowSource::Inline(_)) => return Err(visual_unknown(format!("The rows of the page “{p}” are in the insight itself."))),
+            None => return Err(visual_unknown(format!("The page “{p}” is not a paper report page."))),
+        },
         What::Visual { page: p, visual: v, .. } => {
-            let page = served.insight.pages.iter().find(|x| x.id == *p).ok_or_else(|| visual_unknown(format!("{} has no page “{p}”.", q.insight)))?;
+            let page = page_named(p)?;
             let visual = page.visuals.iter().find(|x| x.id == *v).ok_or_else(|| visual_unknown(format!("Page “{p}” has no visual “{v}”.")))?;
             (Some((page, visual)), visual.query.as_str())
         }
@@ -1230,6 +1271,11 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
         .map_err(|e| (refusal::DAMAGED, Refused { message: e.message }))?;
     let (sent, reach_notes) = match (&q.what, shown) {
         (What::Visual { filters, .. }, Some((page, visual))) => statement_for(&served.insight, page, visual, &frozen, &catalog, filters)?,
+        (What::Rows { page, of }, _) => {
+            let page = page_named(page)?;
+            let paper = page.paper.as_ref().expect("a rows request found its paper page above");
+            rows_statement(&served.insight, page, paper, query_id, &frozen, &catalog, &of.slicers)?
+        }
         (What::Values(v), _) => (values_statement(&served.insight, v, &frozen, &catalog)?, Vec::new()),
         (What::Visual { .. }, None) => unreachable!("a visual's request found its visual above"),
     };
@@ -1261,18 +1307,80 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
         }
     }
     let chosen = shown.map(|(_, v)| chosen(v)).unwrap_or_default();
-    Ok(match run(&sent, &frozen, &catalog, &chosen, &identity, max_rows).map_err(at(refusal::STATEMENT))? {
+    // One row past the limit tells a report that has more rows than it allows, which is refused, from one that ends there.
+    let asks = if matches!(q.what, What::Rows { .. }) && max_rows > 0 { max_rows + 1 } else { max_rows };
+    Ok(match run(&sent, &frozen, &catalog, &chosen, &identity, asks).map_err(at(refusal::STATEMENT))? {
         // A visual shows a restricted column as such; a list of its values has nothing to show (spec 124 R11).
-        Outcome::Run { restricted, .. } if shown.is_none() && !restricted.is_empty() => {
+        Outcome::Run { restricted, .. } if matches!(q.what, What::Values(_)) && !restricted.is_empty() => {
             return Err((refusal::FILTERS, Refused { message: format!("{} is restricted for this identity, so its values are not listed.", restricted[0].0) }));
         }
         Outcome::Run { statement, notes, .. } => {
-            let plan = crate::exec::plan(&statement, &catalog).map_err(at(refusal::STATEMENT))?;
+            let mut plan = crate::exec::plan(&statement, &catalog).map_err(at(refusal::STATEMENT))?;
+            if let What::Rows { of, .. } = &q.what {
+                // The policies' predicates are the first ones, in the caller's own values.
+                let added = statement.filter.len() - sent.filter.len();
+                let access = statement.filter[..added].iter().map(policy_text).collect::<Vec<_>>().join(" · ");
+                let user = ["name", "email", "sub"].iter().map(|c| claim(c).trim().to_string()).find(|v| !v.is_empty()).unwrap_or_default();
+                plan.page = Some(crate::exec::PageRows { from: of.from, at_most: max_rows, user, access });
+            }
             let message = reach_notes.into_iter().chain(notes).collect::<Vec<_>>().join("; ");
             (Answer { status: STATUS_RUN, message, statement: statement.to_string(), refused: None, about: About::default() }, Some(plan))
         }
         Outcome::NoRows { reason } => (Answer { status: STATUS_NO_ROWS, message: reason, statement: String::new(), refused: None, about: About::default() }, None),
     })
+}
+
+/// A row policy's predicate as a printed page says it: `region = North, East`.
+fn policy_text(p: &Predicate) -> String {
+    let said = |values: &[Literal]| {
+        let of = |l: &Literal| match l {
+            Literal::Text(t) | Literal::Number(t) => t.clone(),
+        };
+        format!("{} = {}", p.column().name, values.iter().map(of).collect::<Vec<_>>().join(", "))
+    };
+    match p {
+        Predicate::Eq(_, v) => said(std::slice::from_ref(v)),
+        Predicate::In(_, vs) => said(vs),
+        other => other.to_string(),
+    }
+}
+
+/// The statement of a paper page's rows, and the notes of the slicers that do not reach it. `query` is the one `paper`
+/// reads, and `frozen` its text parsed.
+pub fn rows_statement(insight: &crate::model::Insight, page: &crate::model::Page, paper: &crate::model::Paper, query: &str, frozen: &sql::Query, catalog: &Catalog, asked: &[crate::cross::SlicerValues]) -> Result<(Sent, Vec<String>), Stopped> {
+    let fields = fields_by_query(insight, query, frozen, catalog);
+    let own = fields.get(query).ok_or_else(|| (refusal::DAMAGED, Refused { message: format!("The version's query {query} does not resolve.") }))?;
+    let slicers = slicers_of(insight, &fields, asked)?;
+    let planned = crate::cross::detail(frozen, own, paper, page.filter.as_ref(), &slicers).map_err(|e| (refusal::VISUAL, Refused { message: format!("{}: {}", page.name, e.message) }))?;
+    Ok((planned.sent, planned.notes))
+}
+
+/// Every query's fields, `own` as its frozen form has them: a slicer may be on a field of another query of the page.
+fn fields_by_query<'a>(insight: &'a crate::model::Insight, own: &str, frozen: &sql::Query, catalog: &Catalog) -> BTreeMap<&'a str, Vec<QueryField>> {
+    let of = |q: &crate::model::Query| if q.id == own { resolve(frozen, catalog).ok() } else { query_fields(q, catalog).ok() };
+    insight.queries.iter().filter_map(|q| Some((q.id.as_str(), of(q)?))).collect()
+}
+
+/// The slicers a page sent, typed by the fields of its queries; or why one is refused.
+fn slicers_of(insight: &crate::model::Insight, fields: &BTreeMap<&str, Vec<QueryField>>, asked: &[crate::cross::SlicerValues]) -> Result<Vec<Slicer>, Stopped> {
+    let filters_refused = |message: String| (refusal::FILTERS, Refused { message });
+    let mut slicers = Vec::new();
+    for s in asked {
+        let f = fields.values().flatten().find(|f| f.name == s.field).ok_or_else(|| filters_refused(format!("A slicer names the field “{}”, which no query of {} has.", s.field, insight.id)))?;
+        // The ends of a range are numbers on a number, and of a period days on a date (spec 124 R10).
+        for end in [&s.from, &s.to].into_iter().flatten() {
+            let reads = match f.ty {
+                ColumnType::Integer | ColumnType::Decimal => crate::decimal::Dec::parse(end).is_some(),
+                ColumnType::Date => crate::formula::date::parse(end).is_some(),
+                _ => return Err(filters_refused(format!("A slicer gives a range on “{}”, which is neither a number nor a date.", s.field))),
+            };
+            if !reads {
+                return Err(filters_refused(format!("A slicer's range on “{}” has an end that is not a {}.", s.field, if f.ty == ColumnType::Date { "date (YYYY-MM-DD)" } else { "number" })));
+            }
+        }
+        slicers.extend(Slicer::on(f, &s.values, s.from.as_deref(), s.to.as_deref()));
+    }
+    Ok(slicers)
 }
 
 /// The statement `visual` on `page` runs under the filters a page sent, built from the version's
@@ -1291,36 +1399,12 @@ pub fn statement_for(
     asked: &FilterValues,
 ) -> Result<(Sent, Vec<String>), Stopped> {
     let filters_refused = |message: String| (refusal::FILTERS, Refused { message });
-    // Every query's fields: a slicer may be on a field of another query of the page.
-    let mut fields_by_query: BTreeMap<&str, Vec<QueryField>> = BTreeMap::new();
-    for q in &insight.queries {
-        let f = if q.id == visual.query { resolve(frozen, catalog) } else { query_fields(q, catalog) };
-        if let Ok(f) = f {
-            fields_by_query.insert(q.id.as_str(), f);
-        }
-    }
+    let fields_by_query = fields_by_query(insight, &visual.query, frozen, catalog);
     let own: &[QueryField] = fields_by_query
         .get(visual.query.as_str())
         .map(Vec::as_slice)
         .ok_or_else(|| (refusal::DAMAGED, Refused { message: format!("The version's query {} does not resolve.", visual.query) }))?;
-    let anywhere = |name: &str| fields_by_query.values().flatten().find(|f| f.name == name);
-
-    let mut slicers = Vec::new();
-    for s in &asked.slicers {
-        let f = anywhere(&s.field).ok_or_else(|| filters_refused(format!("A slicer names the field “{}”, which no query of {} has.", s.field, insight.id)))?;
-        // The ends of a range are numbers on a number, and of a period days on a date (spec 124 R10).
-        for end in [&s.from, &s.to].into_iter().flatten() {
-            let reads = match f.ty {
-                ColumnType::Integer | ColumnType::Decimal => crate::decimal::Dec::parse(end).is_some(),
-                ColumnType::Date => crate::formula::date::parse(end).is_some(),
-                _ => return Err(filters_refused(format!("A slicer gives a range on “{}”, which is neither a number nor a date.", s.field))),
-            };
-            if !reads {
-                return Err(filters_refused(format!("A slicer's range on “{}” has an end that is not a {}.", s.field, if f.ty == ColumnType::Date { "date (YYYY-MM-DD)" } else { "number" })));
-            }
-        }
-        slicers.extend(Slicer::on(f, &s.values, s.from.as_deref(), s.to.as_deref()));
-    }
+    let slicers = slicers_of(insight, &fields_by_query, &asked.slicers)?;
     let mut cross = Vec::new();
     for c in &asked.selections {
         let by = page.visuals.iter().find(|v| v.id == c.visual).ok_or_else(|| filters_refused(format!("A selection was made in “{}”, which page “{}” does not have.", c.visual, page.id)))?;

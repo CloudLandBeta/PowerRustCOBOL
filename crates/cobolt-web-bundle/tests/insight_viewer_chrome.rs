@@ -10,7 +10,7 @@
 //!
 //! - `insight:sales-performance-2026` resolves `@Live` to version 3, whose files are checked against its manifest; the
 //!   control reports it as the desktop does (`Format`, `InsightVersion`, `Page`, the page count), and the page runs in
-//!   an `<iframe sandbox="allow-scripts">`. The page takes its host from the player, asks for each visual's data
+//!   an `<iframe sandbox="allow-scripts allow-modals">`. The page takes its host from the player, asks for each visual's data
 //!   through it, and shows the answer, here the transport's refusal (the bundle has no Backend). The form's `Page`,
 //!   `InsightMode` and `InsightFormFactor` reach the page; a tab the reader clicks in the page becomes the form's `Page`.
 //! - a version whose `insight.json` changed after it was published is refused, with `LastError`, and no frame is drawn;
@@ -245,7 +245,7 @@ fn insight_viewer_chrome_a_web_forms_viewer_shows_a_verified_version_in_a_sandbo
     // The live version, reported as the desktop reports it, in a sandboxed frame of its own page.
     assert_eq!((s["live"]["format"].as_str(), s["live"]["page"].as_str(), s["live"]["error"].as_str()), (Some("Insight"), Some("1"), Some("")), "{s}");
     assert!(s["live"]["pages"].as_str().unwrap().parse::<u32>().unwrap() >= 2, "the example has pages to move between: {s}");
-    assert_eq!(s["frames"], json!([{ "src": format!("insights/{ID}/v0003/index.html"), "sandbox": "allow-scripts" }]), "one frame, the verified version's, sandboxed: {s}");
+    assert_eq!(s["frames"], json!([{ "src": format!("insights/{ID}/v0003/index.html"), "sandbox": "allow-scripts allow-modals" }]), "one frame, the verified version's, sandboxed: {s}");
     // The frame fills the Viewer's content box (960 x 640, no toolbar, less the Viewer's own padding and border).
     let fit: Value = page
         .eval("(() => { const r = __pr.root(); const e = r.querySelector('[data-pr-form=\"main-form\"] [data-name=\"VWR-LIVE\"]'), v = e.getBoundingClientRect(), s = getComputedStyle(e); const f = r.querySelector('iframe[data-pr-insight]').getBoundingClientRect(); const edge = (side) => parseFloat(s['padding' + side]) + parseFloat(s['border' + side + 'Width']); return { cw: v.width - edge('Left') - edge('Right'), ch: v.height - edge('Top') - edge('Bottom'), fw: f.width, fh: f.height }; })()")

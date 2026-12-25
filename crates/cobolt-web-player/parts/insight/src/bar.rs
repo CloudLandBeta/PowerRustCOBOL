@@ -130,7 +130,7 @@ fn control(doc: &PlayerDoc, session: &Session, page: &Page, offers: Option<&Offe
     let set = session.slicers.iter().find(|s| s.field == f.field);
     let kind = f.kind.name();
     let (id, label) = (escape(&f.id), escape(&f.label));
-    let nowhere = !page.visuals.iter().any(|v| doc.fields_of(v).iter().any(|x| x.name == f.field));
+    let nowhere = !crate::cross::queries(page).any(|q| doc.fields.get(q).is_some_and(|x| x.iter().any(|x| x.name == f.field)));
     let mut out = format!(
         "<div class=\"pr-insight-filter{}{}\" data-filter=\"{id}\" data-field=\"{}\" data-kind=\"{kind}\"{}>",
         if set.is_some() { " pr-insight-set" } else { "" },

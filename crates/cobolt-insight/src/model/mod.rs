@@ -21,11 +21,15 @@ pub mod datasource;
 pub mod insight;
 pub mod json;
 pub mod look;
+pub mod paper;
+pub mod picture;
 pub mod semantic;
 pub mod toml_file;
 
 pub use datasource::*;
 pub use insight::*;
 pub use json::ModelError;
+pub use paper::*;
+pub use picture::{picture_file, Pictures, MAX_PICTURE};
 
 pub use semantic::*;

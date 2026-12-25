@@ -1,6 +1,18 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.266 — 2026-12-24
+
+**An insight can have paper report pages: invoices, listings, terms and conditions (spec 117 M13).** **+** in the Studio's page tabs, or a click on one of the four templates (Blank, Invoice, Sales listing, Terms & conditions), adds one. It is made of bands: report and page headers and footers, group headers and footers, and the detail, once per row. The Studio's designer puts on them text, fields, totals, paragraphs, lines, boxes, pictures, charts and barcodes in nine types, QR code among them, with the mouse or the keyboard.
+
+- The rows come from a query of the insight, under the reader's row and column policies, so totals and sheet counts are those of the rows the reader may see. A report that would lack rows is refused.
+- A group can start on a new sheet and count its own, its header can repeat, a long paragraph goes on to the next sheet between its lines, and a total never stands without a row of its group.
+- What cannot be printed right says so: a number that does not fit prints as `###`, and a barcode or a chart that does not fit prints its reason.
+- The Studio's Preview, a published page, a form's Viewer and a PDF show the same sheets. **Print or save as PDF** prints from a browser. On a desktop form, the Viewer's `Print()` and `SaveAsPdf` do it from COBOL, and `PrintedSheets` says how many sheets there were.
+- A dashboard page has no print layout of its own yet: its **Paper** button stays disabled.
+
+The Studio and the web player are rebuilt.
+
 ## 2.1.265 — 2026-12-24
 
 **A file on Amazon S3 can be a data source of Visual Insights (spec 117 M9).** The project's AWS connections are listed under *Files on Amazon S3* in **Add Data Source…** and in the Studio's *Data* step. Type the file, such as `s3://sales/2026/orders.csv`, press **Read**, and it is a source like the same CSV, JSON or Excel file in the project. Agents add one with `datasource_add`, giving the `s3://` path and the connection. The Backend brings the file, on the interpreter and in the compiled Backend, and keeps it for five minutes or for the `cache_seconds` of the source.

@@ -58,6 +58,9 @@ impl ViewerSide for Side {
     fn event(&mut self, name: &str) {
         self.events.push(name.to_string());
     }
+    fn sign_in_connection(&self, _control: &str) -> Option<String> {
+        None
+    }
 }
 
 /// The program writes `Source`, as the interpreter's write hook hands it to the rules.

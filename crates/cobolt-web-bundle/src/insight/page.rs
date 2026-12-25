@@ -11,6 +11,7 @@
 //! filled by [`super::assemble_insight_bundle`].
 
 use super::look::LOOK_JS;
+use super::sheets::SHEETS_JS;
 use crate::hostpage::{BANNER_CSS, BANNER_HTML, BANNER_JS};
 
 /// `index.html`: the doctype, the banner, then the page.
@@ -235,6 +236,27 @@ body { margin: 0; }
 .pr-iv-table .pr-iv-num { text-align: right; font-variant-numeric: tabular-nums; }
 .pr-iv-table tr.pr-iv-dim { color: var(--pr-iv-muted); }
 
+/* A paper report page: its sheets, always white, one under the other. */
+.pr-insight-page.pr-insight-paper { display: block; }
+.pr-insight-card.pr-insight-sheets { background: none; border: 0; box-shadow: none; color: inherit; overflow: visible; }
+.pr-insight-sheets > .pr-insight-body { overflow: visible; min-height: 96px; }
+.pr-insight-paperbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 0 0 12px; font-size: 12px; }
+.pr-insight-paperbar button {
+  font: inherit; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 6px; padding: 4px 12px; cursor: pointer;
+}
+.pr-insight-sheets details { font-size: 12px; margin: 0 0 12px; }
+.pr-insight-sheet { width: 100%; margin: 0 auto 16px; background: #ffffff; box-shadow: 0 2px 12px rgba(0, 0, 0, 0.28); }
+.pr-insight-sheet svg { display: block; width: 100%; height: 100%; }
+.pr-insight-print { display: none; }
+@media print {
+  .pr-insight-printing, .pr-insight-printing body { margin: 0 !important; padding: 0 !important; height: auto !important; overflow: visible !important; background: #ffffff !important; }
+  .pr-insight-printing body > * { display: none !important; }
+  .pr-insight-printing body > .pr-insight-print { display: block !important; }
+  .pr-insight-print > div { overflow: hidden; break-inside: avoid; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .pr-insight-print > div:not(:last-child) { break-after: page; }
+  .pr-insight-print svg { display: block; }
+}
+
 .pr-insight-toast {
   position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
   background: #1f2328; color: #f6f8fa; border-radius: 6px; padding: 6px 14px; font-size: 12px;
@@ -257,7 +279,7 @@ pub fn look_js() -> String {
     format!(
         "{BANNER_JS}// SPDX-License-Identifier: Apache-2.0\n\
          function setColors(el, c) {{\n  if (!c) return;\n  for (const k of ['card', 'ink', 'muted', 'rule']) el.style.setProperty(`--pr-iv-${{k}}`, c[k]);\n}}\n\n\
-         {LOOK_JS}\nexport {{ setColors, prDressPage, prDressCard, prPlace, prEnter, prGrow, prPointer }};\n"
+         {LOOK_JS}\n{SHEETS_JS}\nexport {{ setColors, prDressPage, prDressCard, prPlace, prEnter, prGrow, prPointer, prSheets }};\n"
     )
 }
 
@@ -360,6 +382,7 @@ function setColors(el, c) {
 "###,
     );
     s.push_str(LOOK_JS);
+    s.push_str(SHEETS_JS);
     s.push_str(
         r###"
 prPointer(root, () => true);
@@ -385,6 +408,11 @@ function layout(entering) {
   });
   for (const [visual, answer] of state.answers) draw(visual, answer, 1, null);
   for (const [visual, text] of state.messages) message(visual, text);
+}
+
+// The window has another width: a paper report page's sheets follow it by themselves.
+function relayout() {
+  if (!pages.querySelector('.pr-insight-sheets')) layout(false);
 }
 
 // ── drawing ───────────────────────────────────────────────────────────────────
@@ -418,7 +446,28 @@ function animate(visual, answer, previous) {
 
 // ── asking ────────────────────────────────────────────────────────────────────
 
+// A paper report page: its rows are read part by part, then its sheets are shown.
+let reading = 0;
+async function askSheets({ visual }) {
+  const body = cardOf(visual)?.querySelector('.pr-insight-body');
+  if (!body) return;
+  body.classList.add('pr-insight-busy');
+  const turn = ++reading;
+  const live = () => turn === reading && body.isConnected;
+  try {
+    await prSheets(body, {
+      part, page: state.page, version: state.version, live, ask: (frame) => host.call(frame),
+      // On the desktop the Viewer's own Print has the page's sheets.
+      prints: !globalThis.prInsightHost,
+      words: { sheet: '{} sheet', sheets: '{} sheets', print: 'Print or save as PDF' },
+    });
+  } catch (e) {
+    if (live()) message(visual, String((e && e.message) || e));
+  }
+}
+
 async function ask(request) {
+  if (request.paper) return askSheets(request);
   const { visual } = request;
   if (request.error) {
     message(visual, request.error);
@@ -678,13 +727,13 @@ function setView(v) {
   const ff = ['desktop', 'tablet', 'phone'].includes(String(v?.formFactor || '').toLowerCase()) ? String(v.formFactor).toLowerCase() : '';
   const mode = ['readonly', 'kiosk'].includes(String(v?.mode || '').toLowerCase()) ? String(v.mode).toLowerCase() : 'interactive';
   const seconds = Number(v?.kioskSeconds) > 0 ? Number(v.kioskSeconds) : 30;
-  const relayout = ff !== state.view.formFactor;
+  const changed = ff !== state.view.formFactor;
   const was = state.view.mode;
   state.view = { formFactor: ff, mode, kioskSeconds: seconds };
   root.dataset.mode = mode;
   if (mode !== was) renderChips(currentChips); // a chip's × is off in ReadOnly, and so is the bar
   bar.inert = mode === 'readonly';
-  if (relayout && state.page) layout(false);
+  if (changed && state.page) relayout();
   kioskWait();
 }
 
@@ -713,7 +762,7 @@ function kioskWait() {
 let resizeTimer = 0;
 addEventListener('resize', () => {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => layout(false), 150);
+  resizeTimer = setTimeout(relayout, 150);
 });
 
 // The host a player gives the page shown in its frame, or null when no parent answers in time.

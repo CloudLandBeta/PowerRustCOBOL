@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use crate::fields::{query_fields, Catalog, QueryField, Slot};
-use crate::model::{FilterDefault, FilterKind, Insight};
+use crate::model::{ColumnType, FilterDefault, FilterKind, Insight, RowSource};
 
 /// One problem: where it is, and what is wrong.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -71,8 +71,16 @@ pub fn validate(insight: &Insight, catalog: &Catalog) -> Vec<Issue> {
 
     filters(insight, &fields, &mut out);
     looks(insight, &mut out);
+    for (name, address) in &insight.pictures {
+        if let Err(why) = crate::model::picture_file(address) {
+            out.push(issue(format!("pictures.{name}"), why));
+        }
+    }
 
     for (p, page) in insight.pages.iter().enumerate() {
+        if let Some(paper) = &page.paper {
+            paper_page(insight, p, paper, &fields, &ids, &mut out);
+        }
         for (v, visual) in page.visuals.iter().enumerate() {
             let at = format!("pages[{p}].visuals[{v}]");
             if !ids.contains_key(visual.query.as_str()) {
@@ -128,6 +136,37 @@ pub fn validate(insight: &Insight, catalog: &Catalog) -> Vec<Issue> {
         }
     }
     out
+}
+
+/// The problems of a paper report page (spec 117 §12.9).
+fn paper_page(insight: &Insight, p: usize, paper: &crate::model::Paper, fields: &BTreeMap<&str, Vec<QueryField>>, ids: &BTreeMap<&str, usize>, out: &mut Vec<Issue>) {
+    let at = format!("pages[{p}]");
+    if !insight.pages[p].visuals.is_empty() {
+        out.push(issue(format!("{at}.visuals"), "A paper report page has no visuals: it prints its bands."));
+    }
+    for (b, band) in paper.bands.iter().enumerate() {
+        for (e, element) in band.elements.iter().enumerate() {
+            if let crate::model::What::Image(i) = &element.what {
+                if !i.asset.trim().is_empty() && !insight.pictures.contains_key(&i.asset) {
+                    out.push(issue(format!("{at}.paper.bands[{b}].elements[{e}].what.image.asset"), format!("\"{}\" is not a picture of this insight.", i.asset)));
+                }
+            }
+        }
+    }
+    let known: Vec<(String, ColumnType)> = match &paper.rows {
+        RowSource::Inline(rows) => rows.fields.iter().map(|f| (f.clone(), ColumnType::Text)).collect(),
+        RowSource::Query(id) if !ids.contains_key(id.as_str()) => {
+            let names: Vec<&str> = ids.keys().copied().collect();
+            out.push(issue(format!("{at}.paper.rows.query"), format!("\"{id}\" is not a query of this insight (queries: {}).", names.join(", "))));
+            return;
+        }
+        // A query that does not resolve is one problem already.
+        RowSource::Query(id) => match fields.get(id.as_str()) {
+            Some(f) => f.iter().map(|f| (f.name.clone(), f.ty)).collect(),
+            None => return,
+        },
+    };
+    out.extend(crate::paper::problems(paper, &known).into_iter().map(|(path, message)| issue(format!("{at}.paper.{path}"), message)));
 }
 
 /// The problems of how the insight looks (spec 125): a theme it has not, CSS that is not a theme's, a setting out of

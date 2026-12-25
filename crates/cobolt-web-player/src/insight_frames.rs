@@ -6,7 +6,7 @@
 
 //! **The pages of the insights a form's Viewers show** (spec 117 T61; plan §10.6).
 //!
-//! A Viewer whose verified source is an insight draws an `<iframe sandbox="allow-scripts">` on the
+//! A Viewer whose verified source is an insight draws an `<iframe sandbox="allow-scripts allow-modals">` on the
 //! version's page (`view/viewer.rs`). The page runs with an opaque origin: it cannot reach this
 //! document, its storage or its token. It asks its parent for a host (`{t: 'pr-insight-hello'}`), and
 //! the player answers only a frame it drew, of a Viewer that shows a verified version, whose

@@ -33,6 +33,8 @@ pub trait ViewerAccess {
     fn put_quiet(&mut self, prop: &str, value: &str);
     /// Raise one of the control's events, for its handler when one is bound.
     fn event(&mut self, name: &str);
+    /// The `Connection` of the AwsCognito control `control` of the same form; `None` when it names no such control.
+    fn sign_in_connection(&self, control: &str) -> Option<String>;
 }
 
 /// The desktop's Viewer (DESKTOP-WASM-001 T50), which the runner gives the host in [`Host::viewer`]. With
@@ -83,6 +85,11 @@ impl ViewerAccess for On<'_> {
     }
     fn event(&mut self, name: &str) {
         self.host.dom_event(self.inst, self.idx, name, Vec::new());
+    }
+    fn sign_in_connection(&self, control: &str) -> Option<String> {
+        let tree = self.host.trees.get(&self.inst)?;
+        let at = tree.by_name(control).filter(|at| methods::is_class(&tree.ctls[*at], ControlType::AwsCognito))?;
+        Some(tree.get(at, "Connection").trim().to_owned())
     }
 }
 

@@ -201,50 +201,15 @@ pub struct ViewerFound {
     pub identity_connection: Option<String>,
 }
 
-/// The user a view's data calls are made as (spec 117 T66): the one signed in to `control`, whose
-/// tokens the runtime keeps under `owner`. The token is read at each call and never reaches the page.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Identity {
-    pub control: String,
-    pub owner: String,
-}
+/// The user a view's data calls are made as (spec 117 T66).
+pub use cobolt_runtime::insight_call::Identity;
 
 /// Whom `f`'s data calls are made as: `None` for the application's own identity (an empty
 /// `InsightIdentity`), or the user signed in to the AwsCognito control it names. An error, for
 /// `LastError`, when it names anything else: the insight's row and column policies would otherwise
 /// be applied to the wrong user, so nothing runs (divergence 55).
 pub fn identity_of(f: &ViewerFound) -> Result<Option<Identity>, String> {
-    let control = f.identity.trim();
-    if control.is_empty() {
-        return Ok(None);
-    }
-    let Some(connection) = f.identity_connection.as_deref() else {
-        return Err(format!(
-            "InsightIdentity names {control}, which is not an AwsCognito control of this form, so the insight does not run. Name the AwsCognito control the user signs in with, or leave InsightIdentity empty to show it with the application's identity."
-        ));
-    };
-    identity_owner(control, connection).map(|owner| Some(Identity { control: control.to_ascii_uppercase(), owner }))
-}
-
-#[cfg(feature = "aws")]
-fn identity_owner(control: &str, connection: &str) -> Result<String, String> {
-    cobolt_runtime::aws::secrets::owner_of(connection, control).map_err(|e| format!("InsightIdentity: {e}, so the insight does not run."))
-}
-
-#[cfg(not(feature = "aws"))]
-fn identity_owner(control: &str, _connection: &str) -> Result<String, String> {
-    Err(format!("InsightIdentity names {control}, but this application was built without the AWS controls, so the insight does not run."))
-}
-
-/// The token of the user signed in through `identity`, read now.
-#[cfg(feature = "aws")]
-fn identity_token(identity: &Identity) -> Option<String> {
-    cobolt_runtime::aws::secrets::access_token(&identity.owner)
-}
-
-#[cfg(not(feature = "aws"))]
-fn identity_token(_identity: &Identity) -> Option<String> {
-    None
+    cobolt_runtime::insight_call::identity(&f.identity, f.identity_connection.as_deref())
 }
 
 /// The script that shows the page `id`, when the page offers `prInsightShowPage`.
@@ -376,27 +341,7 @@ pub fn open_checked<V>(
 /// One data call the page asked for, made off the window's thread: as the application, or as the
 /// user signed in through `identity` (spec 117 T66), whose token goes with the call and nowhere else.
 pub fn call_backend(call: &CheckedCall, identity: Option<&Identity>) -> Result<String, String> {
-    use cobolt_wire::call::{ArgMode, ArgPayload, CallRequest};
-    const NO_BACKEND: &str = "this application has no Backend configured: an insight reads its data through the application's Backend";
-    let mut transport = match identity {
-        None => cobolt_runtime::interpreter::remote::default_transport().ok_or(NO_BACKEND)?,
-        Some(id) => {
-            if identity_token(id).is_none() {
-                return Err(format!("no one is signed in to {}: the insight reads its data as that user", id.control));
-            }
-            let reader = id.clone();
-            let token: cobolt_runtime::interpreter::remote::IdentityToken = std::sync::Arc::new(move || identity_token(&reader));
-            cobolt_runtime::interpreter::remote::identity_transport(&id.owner, token).ok_or(NO_BACKEND)?
-        }
-    };
-    let request = CallRequest {
-        program: call.program.clone(),
-        args: vec![ArgPayload { mode: ArgMode::Value, json: call.record.clone() }],
-        wants_returning: true,
-        idempotency_key: None,
-    };
-    let reply = transport.call(&request).map_err(|e| e.to_string())?;
-    reply.returning.ok_or_else(|| "the Backend's INSIGHT-SERVICE gave no answer".to_string())
+    cobolt_runtime::insight_call::call(&call.record, identity)
 }
 
 #[cfg(insight_web_view)]
@@ -541,7 +486,10 @@ pub mod native {
             for item in items {
                 match item {
                     Inbound::Call { id, frame } => match checked_frame(&frame, &self.shown) {
-                        Ok(call) => self.waiting.push_back((id, call)),
+                        Ok(call) => {
+                            notes.extend(cobolt_forms::viewer_insight::rows_note(&call));
+                            self.waiting.push_back((id, call));
+                        }
                         Err(why) => {
                             let _ = self.webview.evaluate_script(&answer_script(id, &Err(why)));
                         }

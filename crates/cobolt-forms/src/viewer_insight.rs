@@ -570,7 +570,9 @@ pub fn page_markdown(insight: &cobolt_insight::model::insight::Insight, index: u
             Shown::Version(v) => md.push_str(&format!("**{}** · page {} of {total} · version {v}\n\n", cell(&page.name), index + 1)),
         }
     }
-    if page.visuals.is_empty() {
+    if let Some(paper) = &page.paper {
+        md.push_str(&paper_markdown(paper));
+    } else if page.visuals.is_empty() {
         md.push_str("This page has no visual yet.\n");
     } else {
         md.push_str("| Visual | Type | Shows |\n|---|---|---|\n");
@@ -580,6 +582,31 @@ pub fn page_markdown(insight: &cobolt_insight::model::insight::Insight, index: u
                 [&v.measure, &v.measure2, &v.measure3, &v.dim, &v.dim2].into_iter().filter_map(|f| f.as_deref()).collect();
             md.push_str(&format!("| {} | {} | {} |\n", cell(&v.title), kind, cell(&shows.join(", "))));
         }
+    }
+    md
+}
+
+/// A paper report page: its sheet, what its rows come from and its bands.
+fn paper_markdown(paper: &cobolt_insight::model::Paper) -> String {
+    use cobolt_insight::model::{BandKind, Orientation, RowSource};
+    let field = |level: usize| paper.groups.get(level).map_or("", |g| g.field.as_str());
+    let rows = match &paper.rows {
+        RowSource::Query(q) => format!("one row for each of the query {q}"),
+        RowSource::Inline(r) => format!("{} rows kept in the page", r.rows.len()),
+    };
+    let way = if paper.sheet.orientation == Orientation::Portrait { "portrait" } else { "landscape" };
+    let mut md = format!("A paper report page: {:?}, {way}, {rows}.\n\n| Band | Elements |\n|---|---|\n", paper.sheet.size);
+    for b in &paper.bands {
+        let kind = match b.kind {
+            BandKind::ReportHeader => "Report header".to_owned(),
+            BandKind::PageHeader => "Page header".to_owned(),
+            BandKind::GroupHeader(l) => format!("Group header: {}", field(l)),
+            BandKind::Detail => "Detail".to_owned(),
+            BandKind::GroupFooter(l) => format!("Group footer: {}", field(l)),
+            BandKind::ReportFooter => "Report footer".to_owned(),
+            BandKind::PageFooter => "Page footer".to_owned(),
+        };
+        md.push_str(&format!("| {} | {} |\n", kind.replace('|', "\\|"), b.elements.len()));
     }
     md
 }
@@ -862,6 +889,11 @@ pub fn checked_frame(frame: &str, shown: &ShownVersion) -> Result<CheckedCall, S
         cobolt_insight::service::ValuesOf::from_json(text("IQ-FILTERS")).map_err(|e| format!("the page's request for a filter's values was refused: {e}"))?;
         return Ok(CheckedCall { program: SERVICE.to_string(), record: Value::Object(record.clone()).to_string() });
     }
+    // The rows of a paper report page (T76): slicers and a number, never a statement.
+    if text("IQ-VISUAL") == cobolt_insight::service::ROWS_VISUAL {
+        cobolt_insight::service::RowsOf::from_json(text("IQ-FILTERS")).map_err(|e| format!("the page's request for its rows was refused: {e}"))?;
+        return Ok(CheckedCall { program: SERVICE.to_string(), record: Value::Object(record.clone()).to_string() });
+    }
     if text("IQ-VISUAL").starts_with('@') {
         return Err(format!("the page asked for {}, which is not a visual", text("IQ-VISUAL")));
     }
@@ -954,6 +986,44 @@ pub enum PageNote {
     Ready,
     /// A value of a visual was clicked: the visual's id, the field of its axis and the value.
     Click { visual: String, field: String, value: String },
+    /// A paper report page reads its rows, under these slicers ([`rows_note`]): the page and the slicers as JSON.
+    Rows(String),
+}
+
+/// What `Print` and `SaveAsPdf` print of a paper report page: the slicers its reader set, kept from the page's own
+/// request. `None` for a request of another kind, and for the later parts of the same rows.
+pub fn rows_note(call: &CheckedCall) -> Option<PageNote> {
+    let record: Value = serde_json::from_str(&call.record).ok()?;
+    let text = |k: &str| record.get(k).and_then(Value::as_str).unwrap_or_default().trim();
+    if text("IQ-VISUAL") != cobolt_insight::service::ROWS_VISUAL {
+        return None;
+    }
+    let rows = cobolt_insight::service::RowsOf::from_json(text("IQ-FILTERS")).ok().filter(|r| r.from == 0)?;
+    Some(PageNote::Rows(serde_json::json!({ "page": text("IQ-PAGE"), "slicers": rows.slicers }).to_string()))
+}
+
+/// The Viewer's own note of [`PageNote::Rows`].
+pub const PRINTED_ROWS: &str = "_InsightRows";
+
+/// The slicers the paper page `page` is shown with: the ones its reader set (`noted`, [`PRINTED_ROWS`]), or before the
+/// page asked for its rows, the insight's own defaults and the form's (`filters`, `InsightFilters`).
+pub fn printed_slicers(doc: &cobolt_insight::player::PlayerDoc, page: &str, noted: &str, filters: &str) -> Result<Vec<cobolt_insight::cross::Slicer>, String> {
+    if let Some(v) = serde_json::from_str::<Value>(noted).ok().filter(|v| v["page"] == page) {
+        let asked: Vec<cobolt_insight::cross::SlicerValues> = serde_json::from_value(v["slicers"].clone()).unwrap_or_default();
+        return Ok(doc.slicers_of(&asked));
+    }
+    let form = doc.slicers_of(&read_filters(filters)?);
+    let mut all = doc.starting_slicers();
+    all.retain(|s| !form.iter().any(|f| f.field == s.field));
+    all.extend(form);
+    Ok(all)
+}
+
+/// The document the page of a version runs on: the fields its queries have, by name.
+pub fn page_document(opened: &OpenedInsight) -> Result<cobolt_insight::player::PlayerDoc, String> {
+    let dir = crate::assets::resolve(&opened.reference.version_folder(opened.version));
+    let text = std::fs::read_to_string(dir.join("bundle").join("insight.json")).map_err(|e| format!("version {} of the insight \"{}\" has no page document: {e}", opened.version, opened.insight.id))?;
+    cobolt_insight::player::PlayerDoc::from_json(&text).map_err(|e| e.message)
 }
 
 /// Read a note the page posted (`{"note": "page"|"selection"|"click"|"ready", …}`), or `None` for one this
@@ -1011,6 +1081,7 @@ pub fn effects_of(note: &PageNote, ctrl_id: &str, pages: &[String]) -> Vec<Effec
             let n = pages.iter().position(|p| p == page).map(|i| i as u32 + 1).unwrap_or(*number).max(1);
             vec![write("View1Page", n.to_string()), write("Page", n.to_string())]
         }
+        PageNote::Rows(rows) => vec![write(PRINTED_ROWS, rows.clone())],
         PageNote::Click { visual, field, value } => vec![
             write("ClickedVisual", visual.clone()),
             write("ClickedField", field.clone()),
@@ -1328,6 +1399,40 @@ mod tests {
         for bad in ["", "SELECT 1", r#"{"filter":"f-region"}"#, r#"{"filter":"f","query":"q","text":"SELECT 1"}"#] {
             assert!(values(bad).unwrap_err().contains("a filter's values was refused"), "{bad}");
         }
+    }
+
+    /// Spec 117 T78: a paper page asks for its rows by slicers and a number; what it asked is what is printed.
+    #[test]
+    fn a_paper_page_asks_for_its_rows_and_its_slicers_are_kept_for_print() {
+        let shown = ShownVersion { insight: "sales".into(), version: 3 };
+        let mut c: Value = serde_json::from_str(&manifest_call("sales", 3, "")).unwrap();
+        let mut rows = |filters: &str| {
+            let r = &mut c["args"][0]["json"];
+            r["IQ-PAGE"] = "bill".into();
+            r["IQ-VISUAL"] = "@rows".into();
+            r["IQ-FILTERS"] = filters.into();
+            r["IQ-FILTERS-LEN"] = filters.len().into();
+            checked_frame(&c.to_string(), &shown)
+        };
+        let first = rows(r#"{"slicers":[{"field":"region","values":["South"]}],"from":0}"#).unwrap();
+        let Some(PageNote::Rows(note)) = rows_note(&first) else { panic!("no note of the rows") };
+        let note: Value = serde_json::from_str(&note).unwrap();
+        assert_eq!((note["page"].as_str(), note["slicers"][0]["values"][0].as_str()), (Some("bill"), Some("South")));
+        assert_eq!(rows_note(&rows(r#"{"from":40}"#).unwrap()), None, "a later part of the same rows");
+        for bad in ["SELECT 1", r#"{"from":-1}"#, r#"{"from":0,"text":"SELECT 1"}"#] {
+            assert!(rows(bad).unwrap_err().contains("its rows was refused"), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_paper_page_s_summary_names_its_bands() {
+        let v = serde_json::json!({ "format": 1, "id": "sales", "name": "Sales", "queries": [], "pages": [{ "id": "bill", "name": "Bill", "visuals": [], "paper": {
+            "rows": { "query": "lines" }, "groups": [{ "field": "invoice" }],
+            "bands": [{ "kind": { "groupHeader": 0 }, "height": 20.0 }, { "kind": "detail", "height": 20.0, "elements": [
+                { "id": "e", "x": 0.0, "y": 0.0, "w": 90.0, "h": 20.0, "what": { "field": { "field": "total" } } }] }] } }] });
+        let md = page_markdown(&serde_json::from_value(v).unwrap(), 0, false, Shown::Version(2));
+        assert!(md.contains("A paper report page: A4, portrait, one row for each of the query lines."), "{md}");
+        assert!(md.contains("| Group header: invoice | 0 |\n| Detail | 1 |") && !md.contains("no visual yet"), "{md}");
     }
 
     /// Spec 117 M12: a site and the Preview frame the page beside the application's; a phone, at the shell's own address.

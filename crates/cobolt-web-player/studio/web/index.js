@@ -10,9 +10,10 @@
 import init, { shell, lang, queries_pane, visuals_pane, drop_visual, copy_visual, remove_visual, paste_visual, canvas_doc, format_pane, format_change,
   flow_stage, flow_preview, flow_add, flow_connect, flow_move, flow_remove, flow_unlink, flow_set, flow_formula,
   sources_stage, opening_step, step_hint, filter_add, filter_set, filter_remove, versions_panel, versions_first,
-  look_pane, look_change, look_place, theme_open, theme_check, theme_save, theme_delete } from './studio.js';
+  look_pane, look_change, look_place, theme_open, theme_check, theme_save, theme_delete,
+  paper_view, paper_change, paper_copy, page_add, templates_pane } from './studio.js';
 // How a page and its cards look and move (spec 125): the published page's own code, so the canvas shows what is published.
-import { setColors, prDressPage, prDressCard, prPlace, prEnter, prGrow, prPointer } from './part/look.js';
+import { setColors, prDressPage, prDressCard, prPlace, prEnter, prGrow, prPointer, prSheets } from './part/look.js';
 
 const ready = init();
 // The rails (T47): declared before `state`, whose panes are read from the page's storage.
@@ -49,6 +50,8 @@ const state = {
   fview: { node: '', offset: 0, sort: null, desc: false },
   // The Versions panel (M15) while it is open: `versions.rs` `Panel`.
   versions: null,
+  // The band designer (T79): the elements and the band selected on a paper report page, and a drag on it.
+  paper: { picked: [], band: null }, pdrag: null,
 };
 const app = () => document.getElementById('app');
 let part = null; // the insight part's module, once loaded
@@ -111,7 +114,29 @@ function drawCard(root, visual, answer, t = 1) {
   }
 }
 
+// A paper report page (spec 117 §12): its rows are read part by part, then its sheets are shown, as the published page
+// shows them. What did not print as asked is listed above them.
+let reading = 0;
+async function askSheets(root, generation, r) {
+  const turn = ++reading;
+  const live = () => turn === reading && generation === state.drawing;
+  const broken = state.canvas.broken[`${r.visual}/${state.page}`];
+  if (broken) return message(root, r.visual, broken);
+  const body = cardOf(root, r.visual)?.querySelector('.pr-insight-body');
+  if (!body) return;
+  body.classList.add('pr-insight-busy');
+  try {
+    await prSheets(body, {
+      part, page: state.page, version: 'draft', live, words: state.canvas.paperWords,
+      ask: async (frame) => (await call('api/call', { id: state.id, frame })).returning,
+    });
+  } catch (e) {
+    if (live()) { state.unanswered = true; message(root, r.visual, String((e && e.message) || e)); }
+  }
+}
+
 async function ask(root, generation, r) {
+  if (r.paper) return askSheets(root, generation, r);
   if (state.canvas.broken[r.visual]) return message(root, r.visual, state.canvas.broken[r.visual]);
   if (r.error) return message(root, r.visual, r.error);
   cardOf(root, r.visual)?.querySelector('.pr-insight-body')?.classList.add('pr-insight-busy');
@@ -167,7 +192,7 @@ function relook(text) {
     partCall('visit', { page: state.page });
     const sk = partCall('skeleton', { page: state.page, formFactor: state.ff });
     const ids = (s) => s.cards.map((c) => c.visual).sort().join(' ');
-    if (ids(sk) !== ids(state.sk) || !state.holder.firstElementChild) return false;
+    if (sk.paper || ids(sk) !== ids(state.sk) || !state.holder.firstElementChild) return false;
     dress(state.holder, sk);
     for (const [visual, answer] of state.answers) drawCard(state.holder, visual, answer);
     return true;
@@ -229,6 +254,7 @@ async function drawCanvas() {
   state.holder = holder;
   paintBar();
   paintChips();
+  if (designingPaper()) return paintPaper(); // the bands; Preview shows the sheets
   if (state.canvas.empty.includes(state.page)) {
     const p = document.createElement('p');
     p.className = 'muted empty-page';
@@ -239,7 +265,7 @@ async function drawCanvas() {
   // Laid out for the form factor chosen (§4.2: each has its own layout; one without flows from Desktop, T21).
   const sk = partCall('skeleton', { page: state.page, formFactor: state.ff });
   holder.innerHTML = sk.html; // the part's markup: every text in it is escaped
-  paintFormFactor(sk.columns);
+  paintFormFactor(sk.paper ? null : sk.columns);
   dress(holder, sk);
   prPointer(root, () => !state.moving);
   state.entering = state.preview && state.entered !== state.page;
@@ -378,7 +404,7 @@ document.addEventListener('pointerup', (ev) => {
   gesture('brush', { visual: b.visual, from: nearest(b.x), to: nearest(ev.clientX), answer });
 });
 
-// The page tabs of the stage's context bar (T45); the + after them is not in this version yet.
+// The page tabs of the stage's context bar (T45).
 function paintPages(pages) {
   const nav = app().querySelector('.ctx .pgs');
   if (!nav) return;
@@ -395,12 +421,17 @@ function paintPages(pages) {
 
 // The form factor chosen: the title bar's buttons, the device frame and its caption (`Desktop · 12-column grid`).
 function paintFormFactor(columns) {
+  // A paper report page has its sheet's size on every device; a dashboard page has a layout for each.
+  const paper = !!paperPage();
+  const shown = paper ? 'paper' : state.ff;
   for (const b of app().querySelectorAll('.ffs .ff[data-ff]')) {
-    b.classList.toggle('on', b.dataset.ff === state.ff);
-    b.setAttribute('aria-pressed', String(b.dataset.ff === state.ff));
+    b.classList.toggle('on', b.dataset.ff === shown);
+    b.setAttribute('aria-pressed', String(b.dataset.ff === shown));
+    b.disabled = (b.dataset.ff === 'paper') !== paper;
+    if (b.dataset.later) b.title = paper ? b.dataset.name : b.dataset.later;
   }
   const device = app().querySelector('.device');
-  if (device) device.dataset.ff = state.ff;
+  if (device) device.dataset.ff = shown;
   const cap = app().querySelector('.dev-cap .cap-grid');
   if (cap && state.canvas && state.canvas.gridCaption) {
     cap.textContent = columns ? state.canvas.gridCaption[state.ff].replace('{}', String(columns)) : '';
@@ -441,6 +472,7 @@ function toClipboard(text) {
 }
 
 async function removeVisual(cut) {
+  if (designingPaper()) return removeElements(cut);
   let r;
   try {
     r = JSON.parse(remove_visual(request({ visuals: state.picked })));
@@ -460,6 +492,7 @@ async function removeVisual(cut) {
 }
 
 async function pasteVisual(text) {
+  if (designingPaper()) return paperSend('paste', text);
   let r;
   try {
     r = JSON.parse(paste_visual(request({ page: state.page, clip: text })));
@@ -482,6 +515,7 @@ document.addEventListener('keydown', (ev) => {
   if (!editing(ev) || ev.altKey) return;
   const mod = ev.metaKey || ev.ctrlKey;
   const key = ev.key.toLowerCase();
+  if (paperKey(ev, mod, key)) return;
   if (!mod && (ev.key === 'Delete' || ev.key === 'Backspace') && state.selected) {
     ev.preventDefault();
     removeVisual(false);
@@ -539,7 +573,11 @@ function paintFormat() {
     body.className = 'fmt-body';
     pane.append(body);
   }
-  body.innerHTML = format_pane(request({ visual: state.selected, visuals: state.picked }));
+  if (designingPaper()) return paintPaper();
+  // A page's own settings keep the keyboard when the pane is drawn again.
+  const again = heldSetting(body);
+  body.innerHTML = format_pane(request({ page: state.page, visual: state.selected, visuals: state.picked }));
+  again();
   paintStyle();
 }
 
@@ -850,6 +888,255 @@ async function nudge(key, resize) {
   state.nudging = false;
 }
 
+// ── the band designer (spec 117 §12.3, T79) ──────────────────────────────────
+// A paper report page is designed as its bands, one under the other at true size, each element drawn as the sheet prints
+// it (paper.rs). Every change is made by the Studio's Rust (paper_edit.rs) and is one patch of the draft, so one undo.
+
+const pageOpen = () => (state.opened?.insight.pages || []).find((p) => p.id === state.page);
+const paperPage = () => { const p = pageOpen(); return p && p.paper ? p : null; };
+const designingPaper = () => !state.preview && !!paperPage();
+const paperArg = (extra) => request(Object.assign({ page: state.page, picked: state.paper.picked, band: state.paper.band }, extra || {}));
+
+// The setting of a pane that has the keyboard gets it again after the pane is drawn anew.
+function heldSetting(pane) {
+  const at = pane.contains(document.activeElement) ? document.activeElement : null;
+  const [what, i] = at ? [at.dataset.pp, at.dataset.i || ''] : [];
+  const top = pane.parentElement.scrollTop;
+  return () => {
+    pane.parentElement.scrollTop = top;
+    if (what) [...pane.querySelectorAll('[data-pp]')].find((e) => e.dataset.pp === what && (e.dataset.i || '') === i)?.focus({ preventScroll: true });
+  };
+}
+
+function paintPaper() {
+  let v;
+  try { v = JSON.parse(paper_view(paperArg())); } catch (e) { status(String(e), true); return; }
+  // What is selected may be gone after an undo.
+  const bands = paperPage().paper.bands || [];
+  state.paper.picked = state.paper.picked.filter((id) => bands.some((b) => (b.elements || []).some((e) => e.id === id)));
+  if (state.paper.band !== null && state.paper.band >= bands.length) state.paper.band = null;
+  if (state.holder) state.holder.innerHTML = v.surface; // the Studio's markup: every text in it is escaped
+  const rail = app().querySelector('.pane.visuals');
+  if (rail) {
+    const top = rail.scrollTop;
+    rail.innerHTML = v.rail;
+    rail.scrollTop = top;
+  }
+  const body = app().querySelector('.pane.format .fmt-body');
+  if (body) {
+    const again = heldSetting(body);
+    body.innerHTML = v.inspector;
+    again();
+  }
+  const style = app().querySelector('.pane.style');
+  if (style) {
+    const p = document.createElement('p');
+    p.className = 'muted hint';
+    p.textContent = v.style;
+    style.replaceChildren(p);
+  }
+}
+
+function pickPaper(picked, band) {
+  state.paper = { picked, band: band === undefined ? null : band };
+  paintPaper();
+}
+
+async function paperSend(what, value, i) {
+  let made;
+  try {
+    made = JSON.parse(paper_change(paperArg({ what, value: value || '', i: i || '' })));
+  } catch (e) {
+    status(String(e), true);
+    paintFormat(); // the setting shows what the draft still holds
+    return false;
+  }
+  try {
+    const answer = await call('api/patch', { id: state.id, patch: made.patch });
+    state.paper = { picked: made.picked, band: made.band };
+    changed(answer);
+    if (!(answer.errors || []).length) status(made.message);
+    return true;
+  } catch (e) {
+    status(e.message, true);
+    paintFormat();
+    return false;
+  }
+}
+
+function copyElements() {
+  const c = JSON.parse(paper_copy(paperArg()));
+  toClipboard(c.clip);
+  return c.copied;
+}
+
+async function removeElements(cut) {
+  if (cut) copyElements();
+  await paperSend('remove');
+}
+
+// The canvas's keys, on the elements selected. True when the key was one of them.
+function paperKey(ev, mod, key) {
+  if (!designingPaper() || state.data || state.sources) return false;
+  const some = state.paper.picked.length > 0;
+  const el = ev.target.closest && ev.target.closest('.bands [data-el]');
+  const step = { ArrowLeft: [-2, 0], ArrowRight: [2, 0], ArrowUp: [0, -2], ArrowDown: [0, 2] }[ev.key];
+  if (!mod && el && (ev.key === 'Enter' || ev.key === ' ')) pickPaper([el.dataset.el]);
+  else if (!mod && some && (ev.key === 'Delete' || ev.key === 'Backspace')) removeElements(false);
+  else if (mod && !ev.shiftKey && key === 'x' && some) removeElements(true);
+  else if (mod && !ev.shiftKey && key === 'c' && some && !String(getSelection()).trim()) status(copyElements());
+  else if (mod && !ev.shiftKey && key === 'a') pickPaper((paperPage().paper.bands || []).flatMap((b) => (b.elements || []).map((e) => e.id)));
+  else if (!mod && step && some && (ev.target === document.body || ev.target.closest('.canvas'))) {
+    const by = ev.shiftKey ? 4 : 1;
+    // A key held down waits for its last step to be kept.
+    if (!state.nudging) {
+      state.nudging = true;
+      paperSend('nudge', JSON.stringify({ dx: step[0] * by, dy: step[1] * by })).finally(() => { state.nudging = false; });
+    }
+  } else return false;
+  ev.preventDefault();
+  return true;
+}
+
+// Dragging an element, its corner, or a band's lower edge. The drawing follows the pointer; the draft changes when it is
+// let go. A press without a drag selects.
+document.addEventListener('pointerdown', (ev) => {
+  const svg = ev.button === 0 && designingPaper() && ev.target.closest && ev.target.closest('.canvas svg.bands');
+  if (!svg) return;
+  const el = ev.target.closest('[data-el]');
+  const edge = ev.target.closest('[data-edge]');
+  const band = ev.target.closest('[data-band]');
+  if (el) {
+    const id = el.dataset.el;
+    const { picked } = state.paper;
+    const many = ev.shiftKey || ev.metaKey || ev.ctrlKey;
+    if (many) return pickPaper(picked.includes(id) ? picked.filter((p) => p !== id) : [...picked, id]);
+    // One of several selected keeps the others, to move them together; it leads.
+    pickPaper(picked.includes(id) ? [...picked.filter((p) => p !== id), id] : [id]);
+  } else if (band) {
+    pickPaper([], Number(band.dataset.band));
+  }
+  if (state.opened.readOnly || (!el && !edge)) return;
+  // The surface was drawn again: the new one takes the pointer.
+  const now = app().querySelector('.canvas svg.bands');
+  const from = svgPoint(now, ev);
+  state.pdrag = { svg: now, from, kind: el ? (ev.target.closest('[data-corner]') ? 'resize' : 'move') : 'edge', band: edge ? edge.dataset.edge : '', by: null };
+  now.setPointerCapture(ev.pointerId);
+  ev.preventDefault();
+});
+document.addEventListener('pointermove', (ev) => {
+  const d = state.pdrag;
+  if (!d) return;
+  const p = svgPoint(d.svg, ev);
+  const [dx, dy] = [p.x - d.from.x, p.y - d.from.y];
+  if (!d.by && Math.hypot(dx, dy) < 4) return;
+  d.by = { dx, dy };
+  d.svg.querySelector('[data-corner]')?.remove(); // back when the change is kept
+  if (d.kind === 'move') {
+    for (const g of d.svg.querySelectorAll('.el.on')) {
+      if (!g.dataset.at) g.dataset.at = g.getAttribute('transform');
+      g.setAttribute('transform', `${g.dataset.at} translate(${dx} ${dy})`);
+      // Drawn over the bands under it, so it stays in sight there.
+      if (g.parentNode !== d.svg) d.svg.append(g);
+    }
+  } else if (d.kind === 'resize') {
+    const frame = d.svg.querySelector('.el.on .frame');
+    if (!d.w) [d.w, d.h] = [Number(frame.getAttribute('width')), Number(frame.getAttribute('height'))];
+    frame.setAttribute('width', Math.max(1, d.w + dx));
+    frame.setAttribute('height', Math.max(1, d.h + dy));
+  } else {
+    const line = d.svg.querySelector(`[data-edge="${d.band}"]`);
+    if (d.y === undefined) d.y = Number(line.getAttribute('y'));
+    line.classList.add('held');
+    line.setAttribute('y', d.y + dy);
+  }
+});
+function endPaperDrag(ev) {
+  const d = state.pdrag;
+  state.pdrag = null;
+  if (!d || !d.by) return;
+  if (ev.type === 'pointercancel') return paintPaper();
+  if (d.kind !== 'edge') return paperSend(d.kind, JSON.stringify(d.by));
+  const height = paperPage().paper.bands[Number(d.band)].height;
+  paperSend('band_height', String(Math.max(0, height + d.by.dy)), d.band);
+}
+document.addEventListener('pointerup', endPaperDrag);
+document.addEventListener('pointercancel', endPaperDrag);
+
+// The rail's elements and fields: a click puts one in the selected band, a drag where it is dropped.
+const PAPER = 'application/x-prc-paper';
+const paperKind = (b) => (b.dataset.pfield ? { kind: 'field', field: b.dataset.pfield } : { kind: b.dataset.pel });
+document.addEventListener('dragstart', (ev) => {
+  const b = ev.target.closest && ev.target.closest('.prail [data-pel][draggable="true"]');
+  if (!b) return;
+  ev.dataTransfer.setData(PAPER, JSON.stringify(paperKind(b)));
+  ev.dataTransfer.effectAllowed = 'copy';
+});
+document.addEventListener('dragover', (ev) => {
+  if (ev.target.closest && ev.target.closest('.canvas svg.bands') && ev.dataTransfer.types.includes(PAPER)) ev.preventDefault();
+});
+document.addEventListener('drop', (ev) => {
+  const svg = ev.target.closest && ev.target.closest('.canvas svg.bands');
+  const text = ev.dataTransfer.getData(PAPER);
+  if (!svg || !text) return;
+  ev.preventDefault();
+  paperSend('add', JSON.stringify(Object.assign(JSON.parse(text), svgPoint(svg, ev))));
+});
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest && ev.target.closest('button');
+  if (!b || !app().contains(b)) return;
+  if (b.dataset.pel) paperSend('add', JSON.stringify(paperKind(b)));
+  else if (b.dataset.pband) pickPaper([], Number(b.dataset.pband));
+  else if (b.dataset.pp) paperSend(b.dataset.pp, b.dataset.value || '', b.dataset.i);
+});
+document.addEventListener('change', async (ev) => {
+  const el = ev.target;
+  if (el.dataset?.pp) return paperSend(el.dataset.pp, el.type === 'checkbox' ? String(el.checked) : el.value, el.dataset.i);
+  const file = el.dataset?.ppicture && el.files[0];
+  if (!file) return;
+  const data = await new Promise((done) => {
+    const r = new FileReader();
+    r.onload = () => done(String(r.result));
+    r.onerror = () => done('');
+    r.readAsDataURL(file);
+  });
+  paperSend('picture', JSON.stringify({ name: file.name.replace(/\.[^.]*$/, ''), data }));
+});
+
+// ── pages: another one shown, one added ──────────────────────────────────────
+
+function goToPage(id) {
+  state.page = id;
+  state.picked = [];
+  state.paper = { picked: [], band: null };
+  paint();
+  drawCanvas();
+}
+
+function addPagePop(open) {
+  const b = app().querySelector('[data-tool="addpage"]');
+  const pop = app().querySelector('#addpage-pop');
+  if (!b || !pop) return;
+  b.setAttribute('aria-expanded', String(open));
+  pop.hidden = !open;
+}
+
+async function addPage(kind) {
+  addPagePop(false);
+  try {
+    const made = JSON.parse(page_add(request({ kind, query: shownQuery() || '' })));
+    const answer = await call('api/patch', { id: state.id, patch: made.patch });
+    state.page = made.page;
+    state.picked = [];
+    state.paper = { picked: [], band: null };
+    if (made.page && kind !== 'dashboard') state.left = 'visuals'; // its elements, beside its bands
+    changed(answer);
+    if (!(answer.errors || []).length) status(made.message);
+  } catch (e) {
+    status(String((e && e.message) || e), true);
+  }
+}
+
 // The Queries pane: the selected visual's query is open, or the one picked (T47).
 function paintQueries() {
   const pane = app().querySelector('.pane.queries');
@@ -859,7 +1146,9 @@ function paintQueries() {
 function paint() {
   paintQueries();
   const vis = app().querySelector('.pane.visuals');
-  if (vis && state.opened) vis.innerHTML = visuals_pane(request());
+  if (vis && state.opened && !designingPaper()) vis.innerHTML = visuals_pane(request());
+  const tpl = app().querySelector('.pane.templates');
+  if (tpl && state.opened) tpl.innerHTML = templates_pane(request());
   paintFormat();
   paintTabs();
   const u = app().querySelector('[data-action="undo"]');
@@ -903,6 +1192,8 @@ function shownQuery() {
       if (v) return v.query;
     }
   }
+  const rows = paperPage()?.paper.rows;
+  if (rows && rows.query) return rows.query;
   return state.query;
 }
 
@@ -1093,7 +1384,7 @@ async function act(path, body) {
 document.addEventListener('click', (ev) => {
   const chipX = ev.target.closest('.canvas .pr-insight-chip button[data-clear]');
   if (chipX && state.preview) return gesture('clear', { what: chipX.dataset.clear });
-  const card = ev.target.closest('.canvas .pr-insight-card');
+  const card = ev.target.closest('.canvas .pr-insight-card:not(.pr-insight-sheets)');
   if (card && state.preview) return previewClick(ev, card); // Preview: the page as its readers use it (T55)
   if (card) {
     if (state.suppressClick) { state.suppressClick = false; return; } // the click that ends a drag
@@ -1134,9 +1425,12 @@ document.addEventListener('click', (ev) => {
   } else if (t.classList.contains('kind')) {
     addVisual(t.dataset.kind);
   } else if (t.classList.contains('pg') && t.dataset.page) {
-    state.page = t.dataset.page;
-    drawCanvas();
-  } else if (t.classList.contains('ff') && t.dataset.ff) {
+    goToPage(t.dataset.page);
+  } else if (t.dataset.tool === 'addpage') {
+    addPagePop(t.getAttribute('aria-expanded') !== 'true');
+  } else if (t.dataset.addpage || t.dataset.ptemplate) {
+    addPage(t.dataset.addpage || t.dataset.ptemplate);
+  } else if (t.classList.contains('ff') && t.dataset.ff && t.dataset.ff !== 'paper') {
     state.ff = t.dataset.ff;
     drawCanvas();
   } else if ((t.dataset.action === 'undo' || t.dataset.action === 'redo') && state.data) {
@@ -1160,10 +1454,10 @@ function statePop(open) {
   pop.hidden = !open;
 }
 document.addEventListener('click', (ev) => {
-  if (!(ev.target.closest && ev.target.closest('.tool-at'))) statePop(false);
+  if (!(ev.target.closest && ev.target.closest('.tool-at'))) { statePop(false); addPagePop(false); }
 }, true);
 document.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Escape') { statePop(false); closeVersions(); }
+  if (ev.key === 'Escape') { statePop(false); addPagePop(false); closeVersions(); }
 });
 
 // The Versions panel (spec 117 M15): the published versions, and what differs between two of them, or one and the

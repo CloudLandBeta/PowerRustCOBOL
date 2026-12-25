@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 /// Shared font database (system fonts scanned once).
-fn db() -> &'static fontdb::Database {
+pub(crate) fn db() -> &'static fontdb::Database {
     static DB: OnceLock<fontdb::Database> = OnceLock::new();
     DB.get_or_init(|| {
         let mut d = fontdb::Database::new();

@@ -296,6 +296,12 @@ impl FilterValues {
             return Ok(FilterValues::default());
         }
         let f: FilterValues = serde_json::from_str(text).map_err(|e| format!("IQ-FILTERS is not the filters of contract 3: {e}"))?;
+        f.whole()
+    }
+
+    /// These filters, when each has what it needs; or what one lacks.
+    pub(crate) fn whole(self) -> Result<FilterValues, String> {
+        let f = self;
         if let Some(s) = f.slicers.iter().find(|s| s.values.is_empty() && s.from.is_none() && s.to.is_none()) {
             return Err(format!("IQ-FILTERS has a slicer on {} with no value.", s.field));
         }
@@ -355,16 +361,7 @@ pub fn plan(visual: &Visual, query: &sql::Query, fields: &[QueryField], filters:
         items.push(SentItem::Aggregate { agg: agg.into(), arg: Some(column(f)), name: f.name.clone() });
     }
 
-    let mut filter = query.filter.clone();
-    let mut notes = Vec::new();
-    for filters_map in [filters.page, visual.filter.as_ref()].into_iter().flatten() {
-        for (name, value) in filters_map {
-            match field(name) {
-                Some(f) => filter.push(predicate(f, vec![literal_for(f, value)])),
-                None => notes.push(not_filtered(name)),
-            }
-        }
-    }
+    let (mut filter, mut notes) = fixed(query, fields, [filters.page, visual.filter.as_ref()]);
     let reached = reach(visual, &|name| field(name).is_some(), filters.slicers, filters.cross);
     for s in &reached.slicers {
         filter.extend(s.predicates(field(&s.field).expect("reach keeps the query's fields")));
@@ -387,6 +384,45 @@ pub fn plan(visual: &Visual, query: &sql::Query, fields: &[QueryField], filters:
     };
     let limit = (visual.limit > 0).then_some(u64::from(visual.limit));
     let sent = Sent { items, from: query.from.clone(), joins: query.joins.clone(), filter, group_by, order_by, limit };
+    Ok(Planned { sent, notes })
+}
+
+/// The query's own filters and the ones a page or a visual keeps, field to value; and the notes of those on a field
+/// the query does not have.
+fn fixed<const N: usize>(query: &sql::Query, fields: &[QueryField], kept: [Option<&BTreeMap<String, String>>; N]) -> (Vec<Predicate>, Vec<String>) {
+    let (mut filter, mut notes) = (query.filter.clone(), Vec::new());
+    for (name, value) in kept.into_iter().flatten().flatten() {
+        match fields.iter().find(|f| f.name == *name) {
+            Some(f) => filter.push(predicate(f, vec![literal_for(f, value)])),
+            None => notes.push(not_filtered(name)),
+        }
+    }
+    (filter, notes)
+}
+
+/// The statement of a paper page's rows (spec 117 §12.5): the fields it prints, one row for each row of its query,
+/// with the page's fixed filters and the slicers on a field the query has, in the page's order.
+pub fn detail(query: &sql::Query, fields: &[QueryField], paper: &crate::model::Paper, page: Option<&BTreeMap<String, String>>, slicers: &[Slicer]) -> Result<Planned, PlanError> {
+    let mut items = Vec::new();
+    for name in &crate::paper::used(paper) {
+        match fields.iter().find(|f| f.name == *name) {
+            Some(f) => items.push(SentItem::Column { column: column(f), name: renamed(f) }),
+            None => return plan_error(format!("The page prints {name}, which its query does not have.")),
+        }
+    }
+    // A page that prints no field still has a row for each of its query's.
+    if items.is_empty() {
+        items.extend(fields.first().map(|f| SentItem::Column { column: column(f), name: renamed(f) }));
+    }
+    let order_by = paper.order().filter_map(|(name, descending)| Some(OrderKey { key: column(fields.iter().find(|f| f.name == name)?), descending })).collect();
+    let (mut filter, mut notes) = fixed(query, fields, [page]);
+    for s in slicers {
+        match fields.iter().find(|f| f.name == s.field) {
+            Some(f) => filter.extend(s.predicates(f)),
+            None => notes.push(not_filtered(&s.label)),
+        }
+    }
+    let sent = Sent { items, from: query.from.clone(), joins: query.joins.clone(), filter, group_by: Vec::new(), order_by, limit: None };
     Ok(Planned { sent, notes })
 }
 

@@ -118,6 +118,9 @@ pub mod mermaid_route;
 /// The Viewer written out as a PDF — `SaveAsPdf`.
 #[cfg(feature = "pdf")]
 pub mod viewer_pdf;
+/// An insight's paper report page written out as a PDF (spec 117 T78).
+#[cfg(feature = "pdf")]
+pub mod insight_paper;
 
 pub use model::{
     parse_map_markers, serialize_map_markers, ApprovedBindingTargetKind, BindingChartKind,

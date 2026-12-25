@@ -54,6 +54,12 @@ fn paths(name: &str) -> &'static str {
         "pane-inspector" => "<rect x='3' y='4' width='18' height='16' rx='2'/><path d='M7.5 4v16'/><path d='M13.5 4v16'/><path d='M9.75 8h1.5'/><path d='M9.75 11h1.5'/>",
         "chev" => "<path d='M14.5 6l-6 6 6 6'/>",
         "bar3d" => "<path d='M4 20h16'/><path d='M6 20v-8l3-2v8'/><path d='M6 12h3'/><path d='M12 20V7l3-2v13'/><path d='M12 7h3'/>",
+        "p-text" => "<path d='M5 7V5h14v2'/><path d='M12 5v14'/><path d='M9 19h6'/>",
+        "p-paragraph" => "<path d='M4 6h16'/><path d='M4 10h16'/><path d='M4 14h16'/><path d='M4 18h9'/>",
+        "p-line" => "<path d='M4 18L20 6'/>",
+        "p-box" => "<rect x='4' y='6' width='16' height='12'/>",
+        "p-image" => "<rect x='3' y='5' width='18' height='14' rx='2'/><circle cx='8.5' cy='10' r='1.5'/><path d='M4 18l5-5 3 3 4-5 5 6'/>",
+        "p-barcode" => "<path d='M4 6v12'/><path d='M7 6v12'/><path d='M11 6v12'/><path d='M13 6v12'/><path d='M17 6v12'/><path d='M20 6v12'/>",
         _ => "<circle cx='12' cy='12' r='8'/>",
     }
 }
@@ -77,6 +83,7 @@ mod tests {
             "logo", "back", "desktop", "tablet", "phone", "paper", "undo", "redo", "data", "visuals", "templates", "layers", "format", "query",
             "notes", "code", "spark", "info", "lock", "versions", "export", "share", "publish", "plus", "filter", "dim", "measure", "key", "kpi",
             "gauge", "column", "bar", "line", "area", "donut", "table", "treemap", "scatter", "heatmap", "bar3d", "pane-left", "pane-inspector", "chev",
+            "p-text", "p-paragraph", "p-line", "p-box", "p-image", "p-barcode",
         ] {
             assert_ne!(paths(name), paths("no such icon"), "{name}");
             let svg = icon(name);

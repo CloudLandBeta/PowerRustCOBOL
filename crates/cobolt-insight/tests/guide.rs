@@ -9,7 +9,9 @@
 
 use cobolt_insight::flow::{Flow, FlowContext};
 use cobolt_insight::formula::{self, Type};
-use cobolt_insight::model::DataSource;
+use cobolt_insight::model::insight::Page;
+use cobolt_insight::model::{ColumnType, DataSource};
+use cobolt_insight::paper::{lay_out, problems, Data, Locale, Run};
 
 fn guide() -> String {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/developers-guide-en.md");
@@ -33,6 +35,19 @@ fn the_guides_query_checks_against_the_examples_sources() {
     let a = flow.analyze(&FlowContext { sources: &sources, providers: &[] });
     assert!(a.is_ok(), "{:?}", a.problems);
     assert_eq!(a.fields.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["region", "revenue"]);
+}
+
+#[test]
+fn the_guides_paper_page_checks_and_prints() {
+    let guide = guide();
+    let page: Page = serde_json::from_str(block(&guide, "a paper report page has no visuals", "json")).unwrap();
+    let paper = page.paper.unwrap();
+    let fields = [("invoice", ColumnType::Text), ("item", ColumnType::Text), ("amount", ColumnType::Decimal)].map(|(n, t)| (n.to_owned(), t));
+    assert_eq!(problems(&paper, &fields), []);
+    let rows = [["A-1", "Oil", "10.00"], ["A-1", "Filter", "5.50"], ["A-2", "Tyre", "80.00"]].map(|r| r.map(|v| Some(v.to_owned())).to_vec()).to_vec();
+    let run = Run { locale: Locale::of("en"), printed: String::new(), user: String::new(), access: String::new(), insight: String::new() };
+    let d = lay_out(&paper, &Data { fields: fields.to_vec(), rows }, &run);
+    assert_eq!((d.sheets.len(), d.problems.len()), (2, 0), "{:?}", d.problems);
 }
 
 #[test]

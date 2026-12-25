@@ -127,6 +127,14 @@ pub struct ItemSym {
     pub storage: Option<ItemStorage>,
 }
 
+/// The locale the host published for the process (the project's `[project] locale`), else `en-US`.
+pub fn process_locale() -> String {
+    match PROCESS_FORMAT_LOCALE.lock() {
+        Ok(g) if !g.is_empty() => g.clone(),
+        _ => "en-US".to_string(),
+    }
+}
+
 /// The project's `[project] locale`, published once by the host so every
 /// interpreter of the process (child forms included) formats with it.
 static PROCESS_FORMAT_LOCALE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
@@ -1332,10 +1340,7 @@ impl CobolEnvironment {
         if !self.format_locale.is_empty() {
             return self.format_locale.clone();
         }
-        match PROCESS_FORMAT_LOCALE.lock() {
-            Ok(g) if !g.is_empty() => g.clone(),
-            _ => "en-US".to_string(),
-        }
+        process_locale()
     }
 
     /// The default currency code: this environment's, else the one the host published for the

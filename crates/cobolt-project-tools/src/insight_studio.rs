@@ -95,8 +95,8 @@ pub fn part_dir(studio: &Path) -> Option<PathBuf> {
     dir.join("insight.js").is_file().then_some(dir).and_then(|d| d.canonicalize().ok())
 }
 const MAX_HEAD: usize = 16 * 1024;
-/// The largest request body (a patch).
-const MAX_BODY: usize = 1024 * 1024;
+/// The largest request body: a patch that adds a picture of the largest size the model takes, as base64.
+const MAX_BODY: usize = 2 * 1024 * 1024;
 
 /// A host for one request, on the request's thread: the IDE's (which refuses files with unsaved changes,
 /// records through its project model and reloads what was written), or a headless one in tests.

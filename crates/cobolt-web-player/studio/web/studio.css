@@ -239,7 +239,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .vdiff dl { display: grid; grid-template-columns: max-content 1fr; gap: 1px 10px; margin: 3px 0 0 10px; font-size: 11.5px; }
 .vdiff dt { color: var(--muted); }
 .vdiff dd { margin: 0; overflow-wrap: anywhere; }
-.ctx { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 8px; flex-wrap: wrap; }
+/* The menu of the + after the page tabs. */
+.menu { right: auto; left: 0; padding: 5px; display: flex; flex-direction: column; }
+.menu[hidden] { display: none; }
+.menu button { display: flex; gap: 8px; align-items: center; font: inherit; color: var(--fg); background: transparent; border: 0; border-radius: 7px; padding: 7px 10px; cursor: pointer; text-align: left; }
+.menu button:hover, .menu button:focus-visible { background: var(--hi2); }
+.ctx { position: relative; z-index: 5; flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 8px; flex-wrap: wrap; }
 .pgs { display: flex; gap: 4px; flex-wrap: wrap; }
 .pg {
   border: 1px solid transparent; background: transparent; border-radius: 8px; padding: 5px 11px; cursor: pointer;
@@ -259,6 +264,26 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .screen { position: relative; background: var(--screen); border: 1px solid var(--line); border-radius: 16px; padding: 14px; min-height: 320px; }
 .device[data-ff="tablet"] .screen { border: 7px solid var(--bezel); border-radius: 24px; }
 .device[data-ff="phone"] .screen { border: 7px solid var(--bezel); border-radius: 34px; padding: 18px 10px 22px; }
+/* The band designer (T79): the page's bands at true size, wider than the stage or not. The sheet is white in either look of
+   the Studio, as it prints. */
+.device[data-ff="paper"] { width: max-content; min-width: 100%; }
+.device[data-ff="paper"] .screen { width: max-content; margin: 0 auto; }
+.bands { display: block; margin: 0 auto; user-select: none; touch-action: none; }
+.bands .strip { fill: #e3e7ee; }
+.bands .strip-t { font-size: 10.5px; font-weight: 600; fill: #4a5468; }
+.bands .area { fill: #fff; }
+.bands .guide { stroke: #b9c3d6; stroke-dasharray: 3 3; fill: none; }
+.bands .band.on > .strip { fill: #2563eb; }
+.bands .band.on > .strip-t { fill: #fff; }
+.bands .unprinted > .area { fill: #eceef2; }
+.bands .el { cursor: move; outline: none; }
+.bands .frame { fill: transparent; stroke: #c4ccda; stroke-dasharray: 2 2; }
+.bands .el:hover > .frame, .bands .el:focus-visible > .frame { stroke: #2563eb; }
+.bands .el.on > .frame { stroke: #2563eb; stroke-width: 1.5; stroke-dasharray: none; }
+.bands .no-picture { fill: #eef1f6; }
+.bands .corner { fill: #fff; stroke: #2563eb; cursor: nwse-resize; }
+.bands .edge { fill: transparent; cursor: ns-resize; }
+.bands .edge:hover, .bands .edge.held { fill: #2563eb; }
 .canvas.dropping { outline: 2px dashed var(--accent); outline-offset: -6px; }
 .canvas .pr-insight { min-height: 0; padding: 0; background: transparent; }
 .canvas .pr-insight-card { cursor: pointer; border-radius: 12px; }
@@ -319,6 +344,12 @@ select option { background: var(--panel-solid); color: var(--fg); }
 .look .place label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .look input[type="number"], .look textarea { width: 100%; box-sizing: border-box; font-size: 12.5px; color: var(--fg); background: var(--hi); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
 .look textarea { font-family: var(--font-mono); font-size: 11.5px; line-height: 1.5; resize: vertical; }
+.look textarea[data-pp] { font-family: inherit; font-size: 12.5px; } /* prose, not code */
+.blist { list-style: none; margin: 0; padding: 0; }
+.blist li { display: flex; align-items: center; gap: 4px; }
+.bpick { flex: 1; min-width: 0; font: inherit; font-size: 12px; text-align: left; color: var(--fg); background: transparent; border: 1px solid transparent; border-radius: 7px; padding: 5px 8px; cursor: pointer; overflow-wrap: anywhere; }
+.bpick:hover { background: var(--hi); }
+.bpick.on { background: var(--hi2); border-color: var(--line2); }
 .look ul.needs { padding-left: 18px; }
 
 /* T53 — the field wells and the query's fields */

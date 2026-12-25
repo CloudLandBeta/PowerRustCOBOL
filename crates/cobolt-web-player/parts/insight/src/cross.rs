@@ -39,6 +39,8 @@ use cobolt_insight::player::{call_frame, Answered, PlayerDoc};
 use cobolt_insight::sql::Literal;
 use serde_json::{json, Value};
 
+use crate::paper;
+
 /// The page's filters while the viewer works: session state only.
 #[derive(Clone, Debug, Default)]
 pub struct Session {
@@ -112,12 +114,14 @@ pub enum Gesture<'a> {
 /// cannot ask yet.
 fn asks(doc: &PlayerDoc, page: &Page, session: &Session) -> BTreeMap<String, Result<String, String>> {
     let (cross, slicers) = session.filters(doc, page);
+    let paper = page.paper.as_ref().map(|_| (paper::ROWS.to_owned(), Ok(paper::frame(doc, page, &slicers, "draft", 0).unwrap_or_default())));
     page.visuals
         .iter()
         .map(|v| {
             let sent = ready(v, doc.fields_of(v)).map(|()| doc.filters(v, &slicers, &cross).0.to_json()).map_err(|e| format!("{}: {}", v.title, e.message));
             (v.id.clone(), sent)
         })
+        .chain(paper)
         .collect()
 }
 
@@ -135,7 +139,14 @@ pub fn requests(doc: &PlayerDoc, page: &Page, session: &Session, version: &str, 
             }
             Err(e) => json!({ "visual": v.id, "error": format!("{}: {}", v.title, e.message) }),
         })
+        // A paper page asks step by step, from the first ([`crate::Player::paper`]).
+        .chain(page.paper.iter().filter(|_| only.is_none_or(|o| o.iter().any(|id| id == paper::ROWS))).map(|_| json!({ "visual": paper::ROWS, "paper": true })))
         .collect()
+}
+
+/// The queries `page` reads.
+pub fn queries(page: &Page) -> impl Iterator<Item = &str> {
+    page.visuals.iter().map(|v| v.query.as_str()).chain(paper::query(page))
 }
 
 /// A field of `query`, by name.
@@ -206,7 +217,7 @@ pub fn gesture(doc: &PlayerDoc, session: &mut Session, page: &str, version: &str
             let slicer = match doc.filter_on(name) {
                 Some(filter) => doc.slicer(filter, &texts, from, to),
                 None => {
-                    let f = page.visuals.iter().find_map(|v| field(doc, &v.query, name)).ok_or_else(|| format!("No query on this page has the field {name}."))?;
+                    let f = queries(page).find_map(|q| field(doc, q, name)).ok_or_else(|| format!("No query on this page has the field {name}."))?;
                     Slicer::on(f, &texts, from, to)
                 }
             };
@@ -229,7 +240,7 @@ pub fn gesture(doc: &PlayerDoc, session: &mut Session, page: &str, version: &str
     }
     *session = next;
     let after = asks(doc, page, session);
-    let changed: Vec<String> = page.visuals.iter().filter(|v| before.get(&v.id) != after.get(&v.id)).map(|v| v.id.clone()).collect();
+    let changed: Vec<String> = after.iter().filter(|(id, sent)| before.get(*id) != Some(*sent)).map(|(id, _)| id.clone()).collect();
     let sent = requests(doc, page, session, version, Some(&changed));
     let mut answer = answer_of(doc, session, sent);
     answer["clicked"] = clicked;

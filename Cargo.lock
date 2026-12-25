@@ -2297,6 +2297,7 @@ dependencies = [
  "indexmap",
  "lopdf",
  "mermaid-rs-renderer",
+ "miniz_oxide 0.8.9",
  "native-tls",
  "pretty_assertions",
  "pulldown-cmark 0.12.2",
@@ -2439,6 +2440,7 @@ version = "0.2.0"
 dependencies = [
  "cobolt-runtime",
  "cobolt-secret-scan",
+ "qrcode",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -9817,6 +9819,12 @@ checksum = "7f6d64c71eb498fe9eae14ce4ec935c555749aef511cca85b5568910d6e48001"
 dependencies = [
  "bytemuck",
 ]
+
+[[package]]
+name = "qrcode"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d68782463e408eb1e668cf6152704bd856c78c5b6417adaee3203d8f4c1fc9ec"
 
 [[package]]
 name = "quick-error"

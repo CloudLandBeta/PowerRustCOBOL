@@ -130,6 +130,8 @@ pub mod viewer_report;
 /// The Viewer's own rules (spec 058), for the interpreter and the desktop runner alike
 /// (DESKTOP-WASM-001 T50).
 pub mod viewer_door;
+/// The calls an insight's host makes to the Backend (spec 117 T40, T66, T78).
+pub mod insight_call;
 pub mod ors_bridge;
 /// The numeric-edited PICTURE engine, which now lives in `cobolt-forms` so a
 /// TextBox with a `Picture` edits its display exactly as the interpreter does.
