@@ -20477,6 +20477,15 @@ variables, once, and every form of the application shares one connection:
 | `COBOLT_BACKEND_INTERFACE` | the Backend's `interface.json` |
 | `COBOLT_BACKEND_CERT` | one more trusted certificate, PEM |
 
+**Another Backend, by name.** An insight on a desktop form can read its data from a Backend that is
+not the application's own: a head office's, say, which serves insights published there. The Viewer's
+`InsightBackendConfig` (27.5) holds a name, and the same variables with that name in them say where it
+is: for `HEAD-OFFICE`, `COBOLT_BACKEND_HEAD_OFFICE_URL`, `COBOLT_BACKEND_HEAD_OFFICE_TOKEN`,
+`COBOLT_BACKEND_HEAD_OFFICE_INTERFACE` and `COBOLT_BACKEND_HEAD_OFFICE_CERT` (upper case, with `_`
+for `-`). Nothing is taken from the application's own variables, so its token never reaches the other
+Backend. That Backend must serve the insight and the version the Viewer shows. A program's `CALL`
+always goes to the application's own.
+
 ### 24.6 Repeating a call, long calls, streams and files
 
 - **Repeating a call.** The runtime gives every call an *idempotency key*. After a lost
@@ -23004,7 +23013,7 @@ second view's when the Viewer is split.
 | `InsightMode` | `Interactive` (default: a click selects and filters), `ReadOnly` (a click or a drag selects nothing; the program's filters still apply) or `Kiosk` (no toolbar; the next page every 30 seconds while nobody touches the page). |
 | `InsightFilters` | The filters, as JSON: `{"slicers":[{"field":"channel","values":["Retail"]}]}`. Set in the designer, they are the initial filters. A slicer holds `values`, or a range as `"from"` and `"to"` (one or both). A slicer on the field of one of the insight's own filters sets that filter. |
 | `InsightIdentity` | The AwsCognito control of the same form whose signed-in user the insight's data calls are made as, so the model's row and column policies apply to that user. Each call carries that user's access token, read when the call is made; the page never sees it. With no one signed in, the calls fail and the visuals say so. A name that is not an AwsCognito control of the form sets `LastError` and raises `onError`, and the insight does not run. Leave it empty to read the data as the application (its `COBOLT_BACKEND_TOKEN`, or no token), or as the computer's user on a local Backend: see *The computer's user* below. The Backend must accept the user pool's tokens: see the note below. |
-| `InsightBackendConfig` | Where the data comes from. *In this version the page uses the Backend the form was given (`COBOLT_BACKEND_URL`).* |
+| `InsightBackendConfig` | On a desktop form, the name of the Backend the data comes from, such as `HEAD-OFFICE`; empty for the application's own. The environment holds the address and the token under that name (24.5). It is a name, never an address. A name the environment does not hold writes `LastError` and raises `onError`, and the insight does not run. On the web and on mobile the page uses the application's Backend. |
 | `InsightAllowExport`, `InsightAllowShare`, `InsightAskBar`, `InsightAllowNotes` | Permissions for features that come with later versions. All are off by default. |
 | `InsightVersion` | Read-only: the version shown, with `@Live` resolved. |
 | `InsightSelection` | Read-only: what the user selected, as JSON: `{"brushed":true,"values":["Mar","Apr"],"visual":"v-line"}`. Empty when nothing is selected. |
@@ -23110,7 +23119,7 @@ through the tools, never to edit the generated programs, and to call a change do
 | The Studio | In the browser, served by the IDE on `127.0.0.1`. |
 | The data programs | In the project's Backend, generated into `backend/generated/insights/`: `insight-service.cbl` (`INSIGHT-SERVICE`, the one entry point), one `ds-<source>.cbl` per data source, and the `INSIGHT-*` copybooks. Regenerate rewrites them; do not edit them. They are not listed in the project's Backend files: every run and build reads the whole folder. |
 | The page of a published version | On the desktop, in a web view inside the Viewer; in a browser or on a phone, in a sandboxed frame of the form's page. Always from the version's verified bundle: in the installation folder, on the site, or in the Mobile application's package. |
-| The data a page shows | From the Backend: the development Backend in the IDE; in a built Desktop application, the Backend found through `COBOLT_BACKEND_URL` and `COBOLT_BACKEND_TOKEN`; in a Web or Mobile application, the project's `backend_url`, as the signed-in user. |
+| The data a page shows | From the Backend: the development Backend in the IDE; in a built Desktop application, the Backend found through `COBOLT_BACKEND_URL` and `COBOLT_BACKEND_TOKEN`, or the one the Viewer's `InsightBackendConfig` names; in a Web or Mobile application, the project's `backend_url`, as the signed-in user. |
 
 A built Desktop application links the web view and the connection to its Backend when one of its
 forms has a Viewer on an `insight:` source (or quotes one in its code), whether the Build takes the
@@ -23281,9 +23290,9 @@ installed, replaces what they changed. On a development computer,
 - **Not yet:** asking in words, notes, export, sharing, data sources other than SQL, indexed,
   CSV, JSON and Excel files, REST services, files on Amazon S3 and COBOL programs.
 - **Identity and Backend.** The page reads its data through the Backend the form was given
-  (`COBOLT_BACKEND_URL`), as the application, as the user of its `InsightIdentity`, or, on a
-  local Backend with `local_os_user`, as the computer's user.
-  `InsightBackendConfig` is kept but not applied yet. On a desktop form only an AwsCognito
+  (`COBOLT_BACKEND_URL`), or, on a desktop form, the one its `InsightBackendConfig` names: as the
+  application, as the user of its `InsightIdentity`, or, on a local Backend with `local_os_user`,
+  as the computer's user. On a desktop form only an AwsCognito
   control can be named: the Authentication control is for web and mobile forms.
 - **A split Viewer.** Only the first view runs the page; the second shows the page's summary.
 - **A page that does not start.** The page has 20 seconds to start. Past that, the Viewer takes it

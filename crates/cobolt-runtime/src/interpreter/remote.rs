@@ -148,6 +148,28 @@ pub fn identity_transport(key: &str, token: IdentityToken) -> Option<Box<dyn Tra
     IDENTITY_TRANSPORT.get().and_then(|f| f(key, token))
 }
 
+/// The Backends a host may call besides the application's own, each by the name its deployment gave it (spec 117 M15, a
+/// Viewer's `InsightBackendConfig`). A key is the name as [`crate::insight_call::backend_key`] spells it.
+pub trait NamedBackends: Send + Sync {
+    /// Whether the deployment says where `key` is.
+    fn configured(&self, key: &str) -> bool;
+    /// A transport to `key`: as the application, with the token that Backend was configured with, or as the signed-in user
+    /// `identity` (its key and token, as for [`identity_transport`]). `None` when it is not configured.
+    fn transport(&self, key: &str, identity: Option<(&str, IdentityToken)>) -> Option<Box<dyn Transport>>;
+}
+
+static NAMED_BACKENDS: OnceLock<Box<dyn NamedBackends>> = OnceLock::new();
+
+/// Register, once per process, the named Backends. Returns false if some were registered already.
+pub fn set_named_backends(b: impl NamedBackends + 'static) -> bool {
+    NAMED_BACKENDS.set(Box::new(b)).is_ok()
+}
+
+/// The named Backends of this process, when its host registered them.
+pub fn named_backends() -> Option<&'static dyn NamedBackends> {
+    NAMED_BACKENDS.get().map(|b| b.as_ref())
+}
+
 /// Where the application's MAIN form hears of the backend's version and warnings (WASM-014 T9), for every
 /// interpreter of the process: the root form's, the child forms', the compiled binary's. Registered once by the
 /// host that runs the main form; the events are `onBackendVersion` and `onBackendWarning`.

@@ -513,15 +513,16 @@ fn insight_page_pdf(side: &mut dyn ViewerSide, dest: &std::path::Path) -> Result
     Ok(())
 }
 
-/// What a page prints of its data: each `INSIGHT-QUERY` answered by the Backend as the page itself is, under the policies
-/// of the same user.
+/// What a page prints of its data: each `INSIGHT-QUERY` answered by the Backend as the page itself is, from the same
+/// Backend and under the policies of the same user.
 #[cfg(feature = "pdf")]
 fn asking(side: &mut dyn ViewerSide) -> impl FnMut(&serde_json::Value) -> Result<serde_json::Value, String> {
+    let backend = view_prop(side, "InsightBackendConfig");
     let control = view_prop(side, "InsightIdentity");
     let connection = side.sign_in_connection(control.trim());
     move |record| {
-        let identity = crate::insight_call::identity(&control, connection.as_deref())?;
-        let answer = crate::insight_call::call(&record.to_string(), identity.as_ref())?;
+        let caller = crate::insight_call::caller(&backend, &control, connection.as_deref())?;
+        let answer = crate::insight_call::call(&record.to_string(), &caller)?;
         serde_json::from_str(&answer).map_err(|e| format!("the Backend's answer is not JSON: {e}"))
     }
 }

@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.276 — 2026-12-24
+
+**An insight on a desktop form can read its data from another Backend (spec 117 M15).** The Viewer's `InsightBackendConfig` was kept and not applied. It now names the Backend: `HEAD-OFFICE`, for one, whose address and token the environment holds in `COBOLT_BACKEND_HEAD_OFFICE_URL` and `COBOLT_BACKEND_HEAD_OFFICE_TOKEN`. Empty, the insight reads from the application's own Backend, as before.
+
+- It is a name, never an address, so a form says nothing about where the company's servers are.
+- A name the environment does not hold writes `LastError` and raises `onError`; the insight does not run, and the application's own Backend is not asked in its place. The application's token never goes to another Backend.
+- The page, `SaveAsPdf` and `Print` read from the same one. With `InsightIdentity`, the signed-in user's token goes there.
+- On the web and on mobile the page still uses the application's Backend. A program's `CALL` always does.
+- **A form that already has a value there** did nothing with it: clear it, or give the environment that name. **Build the application again** to have this.
+
 ## 2.1.275 — 2026-12-24
 
 **Fixed: a built desktop application did not show its insights with their data (BUG-020).** A form with a Viewer on an `insight:` source worked in Run and Debug, but not in the application a **Build** makes: built the usual way, with the PowerRustCOBOL runner, the Viewer showed only the insight's summary; built with Cargo, the page ran and its visuals said that no Backend was configured, unless a program of the application called the Backend too.

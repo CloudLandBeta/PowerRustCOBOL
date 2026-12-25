@@ -569,6 +569,13 @@ pub fn config_from_env() -> Option<ClientConfig> {
     config_from_vars(|name| std::env::var(name).ok())
 }
 
+/// The configuration of the Backend a deployment named `key` (spec 117 M15, a Viewer's `InsightBackendConfig`): the same
+/// variables with the name in them, `COBOLT_BACKEND_<key>_URL`, `COBOLT_BACKEND_<key>_TOKEN` and the rest. Nothing is taken
+/// from the application's own Backend, so its token never reaches another.
+pub fn named_config_from_vars(key: &str, var: impl Fn(&str) -> Option<String>) -> Option<ClientConfig> {
+    config_from_vars(|name| var(&name.replacen("COBOLT_BACKEND_", &format!("COBOLT_BACKEND_{key}_"), 1)))
+}
+
 /// [`config_from_env`] over any source of variables.
 pub fn config_from_vars(var: impl Fn(&str) -> Option<String>) -> Option<ClientConfig> {
     let url = var("COBOLT_BACKEND_URL").filter(|u| !u.trim().is_empty())?;
@@ -606,8 +613,10 @@ pub fn config_from_vars(var: impl Fn(&str) -> Option<String>) -> Option<ClientCo
 /// remote call fails with `transport 1003 no backend configured`, never silently.
 ///
 /// It registers too how a host calls that backend as a user signed in to a control (spec 117 T66): one
-/// more connection per identity, every call of which carries that user's token, read at the call.
+/// more connection per identity, every call of which carries that user's token, read at the call. And, configured or not,
+/// the other Backends the environment names (M15).
 pub fn install_default_from_env() -> bool {
+    cobolt_runtime::interpreter::remote::set_named_backends(NamedFromEnv::default());
     let Some(cfg) = config_from_env() else { return false };
     let identities: Mutex<HashMap<String, WsClient>> = Mutex::default();
     let base = cfg.clone();
@@ -618,6 +627,33 @@ pub fn install_default_from_env() -> bool {
     });
     let client = WsClient::new(cfg);
     cobolt_runtime::interpreter::remote::set_default_transport_factory(move || Some(Box::new(client.clone()) as Box<dyn Transport>))
+}
+
+/// The Backends the environment names, each called over one connection per user it is called as.
+#[derive(Default)]
+struct NamedFromEnv {
+    held: Mutex<HashMap<(String, Option<String>), WsClient>>,
+}
+
+impl cobolt_runtime::interpreter::remote::NamedBackends for NamedFromEnv {
+    fn configured(&self, key: &str) -> bool {
+        std::env::var(cobolt_runtime::insight_call::backend_variable(key)).is_ok_and(|u| !u.trim().is_empty())
+    }
+
+    fn transport(&self, key: &str, identity: Option<(&str, cobolt_runtime::interpreter::remote::IdentityToken)>) -> Option<Box<dyn Transport>> {
+        let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        let slot = (key.to_string(), identity.as_ref().map(|(who, _)| who.to_string()));
+        if let Some(client) = held.get(&slot) {
+            return Some(Box::new(client.clone()));
+        }
+        let base = named_config_from_vars(key, |name| std::env::var(name).ok())?;
+        let client = WsClient::new(match identity {
+            Some((_, token)) => identity_config(&base, token),
+            None => base,
+        });
+        held.insert(slot, client.clone());
+        Some(Box::new(client))
+    }
 }
 
 /// `base` with the token of a signed-in user in place of the application's, sent with every call.

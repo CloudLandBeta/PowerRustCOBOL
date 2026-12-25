@@ -1135,6 +1135,7 @@ impl FormBody {
                     view,
                     identity_connection: self.cognito_connection(&setting("InsightIdentity")),
                     identity: setting("InsightIdentity"),
+                    backend: setting("InsightBackendConfig"),
                     owner: owner.map(str::to_string),
                     rect: cobolt_forms::paint::viewer_content_rect(ctx, &c.id),
                     filters: prop("InsightFilters"),

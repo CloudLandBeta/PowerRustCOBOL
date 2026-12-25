@@ -55,21 +55,67 @@ fn token(_identity: &Identity) -> Option<String> {
     None
 }
 
+/// Which Backend a Viewer's data calls go to, and whom they are made as.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Caller {
+    /// The Backend `InsightBackendConfig` names, as [`backend_key`] spells it; `None` for the application's own.
+    pub backend: Option<String>,
+    pub identity: Option<Identity>,
+}
+
+/// The variable that holds the address of the Backend `key`.
+pub fn backend_variable(key: &str) -> String {
+    format!("COBOLT_BACKEND_{key}_URL")
+}
+
+/// The spelling of a Backend's name in the variables that configure it: upper case, `_` for `-`. An error when it is not a
+/// name: an address or a token does not belong on a form.
+pub fn backend_key(name: &str) -> Result<String, String> {
+    let named = name.starts_with(|c: char| c.is_ascii_alphabetic()) && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if !named {
+        return Err("InsightBackendConfig is the name of a Backend, made of letters, digits, hyphens and underscores, not its address, so the insight does not run. The application's environment holds the address under that name.".to_string());
+    }
+    Ok(name.to_ascii_uppercase().replace('-', "_"))
+}
+
+/// Which Backend, and whom, for a Viewer with these `InsightBackendConfig`, `InsightIdentity` and the `Connection` of the
+/// control it names. An error, for `LastError`, when the Backend named is not configured: the application's own is never
+/// asked in its place, since it would answer with other data.
+pub fn caller(backend: &str, control: &str, connection: Option<&str>) -> Result<Caller, String> {
+    let name = backend.trim();
+    let backend = match name {
+        "" => None,
+        name => {
+            let key = backend_key(name)?;
+            if !remote::named_backends().is_some_and(|b| b.configured(&key)) {
+                return Err(format!("InsightBackendConfig names the Backend {name}, but {} is not set, so the insight does not run.", backend_variable(&key)));
+            }
+            Some(key)
+        }
+    };
+    Ok(Caller { backend, identity: identity(control, connection)? })
+}
+
 /// Makes one call: `record` is an `INSIGHT-QUERY`'s JSON. Answers the `RETURNING` group's JSON text.
-pub fn call(record: &str, identity: Option<&Identity>) -> Result<String, String> {
+pub fn call(record: &str, caller: &Caller) -> Result<String, String> {
     use cobolt_wire::call::{ArgMode, ArgPayload, CallRequest};
-    const NO_BACKEND: &str = "this application has no Backend configured: an insight reads its data through the application's Backend";
-    let mut transport = match identity {
-        None => remote::default_transport().ok_or(NO_BACKEND)?,
+    let user = match &caller.identity {
+        None => None,
         Some(id) => {
             if token(id).is_none() {
                 return Err(format!("no one is signed in to {}: the insight reads its data as that user", id.control));
             }
             let reader = id.clone();
             let read: remote::IdentityToken = std::sync::Arc::new(move || token(&reader));
-            remote::identity_transport(&id.owner, read).ok_or(NO_BACKEND)?
+            Some((id.owner.as_str(), read))
         }
     };
+    let transport = match (&caller.backend, user) {
+        (Some(key), user) => remote::named_backends().and_then(|b| b.transport(key, user)),
+        (None, None) => remote::default_transport(),
+        (None, Some((owner, read))) => remote::identity_transport(owner, read),
+    };
+    let mut transport = transport.ok_or("this application has no Backend configured: an insight reads its data through the application's Backend")?;
     let request = CallRequest {
         program: cobolt_insight::player::SERVICE.to_string(),
         args: vec![ArgPayload { mode: ArgMode::Value, json: record.to_string() }],
@@ -78,4 +124,22 @@ pub fn call(record: &str, identity: Option<&Identity>) -> Result<String, String>
     };
     let reply = transport.call(&request).map_err(|e| e.to_string())?;
     reply.returning.ok_or_else(|| "the Backend's INSIGHT-SERVICE gave no answer".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A Backend is named, never addressed, on a form; one that is not configured stops the insight, naming the variable.
+    #[test]
+    fn insight_backend_config_names_a_configured_backend_or_the_insight_does_not_run() {
+        assert_eq!(caller("  ", "", None), Ok(Caller::default()), "empty: the application's own, as before");
+        assert_eq!(backend_key("head-Office_2").as_deref(), Ok("HEAD_OFFICE_2"));
+        for not_a_name in ["wss://data.example.com/ws", "2nd", "a b", "-x", "token=abc"] {
+            let e = caller(not_a_name, "", None).unwrap_err();
+            assert!(e.contains("is the name of a Backend") && !e.contains(not_a_name), "{e}");
+        }
+        let e = caller("nowhere", "", None).unwrap_err();
+        assert!(e.contains("names the Backend nowhere") && e.contains("COBOLT_BACKEND_NOWHERE_URL is not set"), "{e}");
+    }
 }
