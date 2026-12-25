@@ -26,6 +26,11 @@
 //! `PRC_T40_PROJECT=<folder>` copies that project instead of the example in this tree (a clean copy of the
 //! committed example, say, while the tree's has edits), and `PRC_T40_FORM=<name>` runs that project's own form
 //! (`forms/<name>.cfrm`, `SalesDashboard` for the Developer's Guide picture) instead of the test's.
+//!
+//! The second test does the same with the application a Build makes of the example (BUG-020), its main form
+//! holding the Viewer and no program of it calling the Backend: the built page asks for its data all the same.
+//! `PRC_RUNNER=<prc-runner>` builds it on the WebAssembly path with that runner. Without it the test compiles a debug
+//! application with Cargo, which takes minutes the first time; `POWERRUSTCOBOL_BUILD_DIR` keeps it elsewhere.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -105,18 +110,9 @@ fn screencapture(path: &Path) {
     println!("  picture {} {}", path.display(), if ok { "taken" } else { "NOT taken (screen recording not allowed?)" });
 }
 
-#[test]
-#[ignore = "opens a window on this Mac and takes pictures of the screen: cargo build -p cobolt-cli --bin rcrun first"]
-fn a_running_forms_viewer_shows_a_published_insight_in_a_web_view() {
-    // `PRC_T40_RCRUN`: another rcrun, for example a copy inside an app bundle, so a tool that drives apps by
-    // their bundle can be let into the form's window.
-    let rcrun = std::env::var_os("PRC_T40_RCRUN").map(PathBuf::from).unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/debug/rcrun"));
-    assert!(rcrun.is_file(), "build rcrun first");
-    let out = std::env::var_os("PRC_T40_OUT").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("prc-t40-out"));
-    std::fs::create_dir_all(&out).unwrap();
-
-    // The project: the example, its insight published (version 1, with its bundle), and the form.
-    let dir = std::env::temp_dir().join(format!("prc-117-t40-desk-{}", std::process::id()));
+/// The project: the example, its insight published (version 1, with its bundle).
+fn published_project(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("prc-117-t40-{name}-{}", std::process::id()));
     if dir.exists() {
         cobolt_insight::version::make_writable(&dir);
         std::fs::remove_dir_all(&dir).unwrap();
@@ -128,6 +124,52 @@ fn a_running_forms_viewer_shows_a_published_insight_in_a_web_view() {
     let actor = cobolt_insight::state::Actor { who: "developer", when: "2026-12-12T00:00:00Z" };
     let published = cobolt_project_tools::insight::publish(&mut host, &root, ID, &actor, &Default::default()).unwrap();
     println!("published: {}", published.to_json());
+    dir
+}
+
+/// The Backend, as the IDE's Run starts it, and a token signed in with every region.
+fn backend(dir: &Path) -> (cobolt_server::dev::DevServer, String) {
+    cobolt_forms::assets::set_base(dir.canonicalize().unwrap());
+    let manifest = cobolt_compiler::find_project_manifest(dir).unwrap();
+    let app = cobolt_compiler::project_manifest_view(&manifest).map(|v| v.name).unwrap_or_default();
+    cobolt_runtime::esql::catalog::install(cobolt_runtime::esql::catalog::SqlCatalog::from_project(&manifest, &app).unwrap());
+    cobolt_compiler::backend_build::regenerate_insights(dir).unwrap();
+    // A free port: the example's own may be taken by a Backend the developer is running.
+    std::fs::write(dir.join("backend/backend.toml"), "[server]\nlisten = \"127.0.0.1:0\"\n").unwrap();
+    let opts = cobolt_server::dev::DevOptions { backend_dir: dir.join("backend"), listen: None, state: Default::default(), echo: false, page_origin: None };
+    let server = cobolt_server::dev::DevServer::start(&opts).unwrap();
+    let claims = BTreeMap::from([("regions".to_string(), "*".to_string())]);
+    let token = server.dev_token_with("developer", &["user", "admin"], &claims).unwrap();
+    (server, token)
+}
+
+/// What the application asked its Backend for: its visuals, every call answered.
+fn ended(dir: &Path, server: cobolt_server::dev::DevServer) {
+    let log = server.log_lines();
+    let calls: Vec<&String> = log.iter().filter(|l| l.contains("INSIGHT-SERVICE")).collect();
+    println!("the Backend's log: {} lines, {} INSIGHT-SERVICE", log.len(), calls.len());
+    for l in log.iter().take(12) {
+        println!("  {l}");
+    }
+    server.stop();
+    cobolt_insight::version::make_writable(dir);
+    let _ = std::fs::remove_dir_all(dir);
+    assert!(!calls.is_empty(), "the page asked the Backend for its visuals");
+    let refused: Vec<&&String> = calls.iter().filter(|l| !l.contains("\"outcome\":\"ok\"")).collect();
+    assert!(refused.is_empty(), "every call answered, none over the connection's limit: {refused:?}");
+}
+
+#[test]
+#[ignore = "opens a window on this Mac and takes pictures of the screen: cargo build -p cobolt-cli --bin rcrun first"]
+fn a_running_forms_viewer_shows_a_published_insight_in_a_web_view() {
+    // `PRC_T40_RCRUN`: another rcrun, for example a copy inside an app bundle, so a tool that drives apps by
+    // their bundle can be let into the form's window.
+    let rcrun = std::env::var_os("PRC_T40_RCRUN").map(PathBuf::from).unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/debug/rcrun"));
+    assert!(rcrun.is_file(), "build rcrun first");
+    let out = std::env::var_os("PRC_T40_OUT").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("prc-t40-out"));
+    std::fs::create_dir_all(&out).unwrap();
+
+    let dir = published_project("desk");
     let own = std::env::var("PRC_T40_FORM").ok().filter(|f| !f.is_empty());
     let name = own.clone().unwrap_or_else(|| FORM.to_string());
     let cfrm = dir.join(format!("forms/{name}.cfrm"));
@@ -140,18 +182,7 @@ fn a_running_forms_viewer_shows_a_published_insight_in_a_web_view() {
     std::fs::create_dir_all(cbl.parent().unwrap()).unwrap();
     std::fs::write(&cbl, cobolt_codegen::generate(&form)).unwrap();
 
-    // The Backend, as the IDE's Run starts it, signed in with every region.
-    cobolt_forms::assets::set_base(dir.canonicalize().unwrap());
-    let manifest = cobolt_compiler::find_project_manifest(&dir).unwrap();
-    let app = cobolt_compiler::project_manifest_view(&manifest).map(|v| v.name).unwrap_or_default();
-    cobolt_runtime::esql::catalog::install(cobolt_runtime::esql::catalog::SqlCatalog::from_project(&manifest, &app).unwrap());
-    cobolt_compiler::backend_build::regenerate_insights(&dir).unwrap();
-    // A free port: the example's own may be taken by a Backend the developer is running.
-    std::fs::write(dir.join("backend/backend.toml"), "[server]\nlisten = \"127.0.0.1:0\"\n").unwrap();
-    let opts = cobolt_server::dev::DevOptions { backend_dir: dir.join("backend"), listen: None, state: Default::default(), echo: false, page_origin: None };
-    let server = cobolt_server::dev::DevServer::start(&opts).unwrap();
-    let claims = BTreeMap::from([("regions".to_string(), "*".to_string())]);
-    let token = server.dev_token_with("developer", &["user", "admin"], &claims).unwrap();
+    let (server, token) = backend(&dir);
 
     // The form, in a window of its own.
     let mut child = Command::new(&rcrun)
@@ -176,16 +207,32 @@ fn a_running_forms_viewer_shows_a_published_insight_in_a_web_view() {
     let _ = child.kill();
     let _ = child.wait();
 
-    let log = server.log_lines();
-    let calls: Vec<&String> = log.iter().filter(|l| l.contains("INSIGHT-SERVICE")).collect();
-    println!("the Backend's log: {} lines, {} INSIGHT-SERVICE", log.len(), calls.len());
-    for l in log.iter().take(12) {
-        println!("  {l}");
+    ended(&dir, server);
+}
+
+#[test]
+#[ignore = "builds the example, then opens its window on this Mac"]
+fn a_built_applications_viewer_reads_the_insights_data() {
+    let dir = published_project("built");
+    let manifest = cobolt_compiler::find_project_manifest(&dir).unwrap();
+    let runner = std::env::var_os("PRC_RUNNER").map(PathBuf::from);
+    let opts = cobolt_compiler::BuildOptions { workspace_root: Some(Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).unwrap().to_path_buf()), debug: runner.is_none(), wasm_only: runner.is_some(), runner, ..Default::default() };
+    let t = std::time::Instant::now();
+    let built = cobolt_compiler::build_project(&manifest, &opts).unwrap_or_else(|e| panic!("build failed: {e}"));
+    println!("built {} on the {} path in {:.0} s", built.binary_path.display(), built.path.name(), t.elapsed().as_secs_f32());
+    let (server, token) = backend(&dir);
+    let mut child = Command::new(&built.binary_path).current_dir(&dir).env("COBOLT_BACKEND_URL", &server.url).env("COBOLT_BACKEND_TOKEN", &token).spawn().unwrap();
+    let until = std::time::Instant::now() + Duration::from_secs(40);
+    let asked = |server: &cobolt_server::dev::DevServer| server.log_lines().iter().filter(|l| l.contains("INSIGHT-SERVICE")).count();
+    while std::time::Instant::now() < until && asked(&server) == 0 && child.try_wait().ok().flatten().is_none() {
+        std::thread::sleep(Duration::from_millis(250));
     }
-    server.stop();
-    cobolt_insight::version::make_writable(&dir);
-    let _ = std::fs::remove_dir_all(&dir);
-    assert!(!calls.is_empty(), "the page asked the Backend for its visuals");
-    let refused: Vec<&&String> = calls.iter().filter(|l| !l.contains("\"outcome\":\"ok\"")).collect();
-    assert!(refused.is_empty(), "every call answered, none over the connection's limit: {refused:?}");
+    std::thread::sleep(Duration::from_secs(4));
+    if let Some(out) = std::env::var_os("PRC_T40_OUT").map(PathBuf::from) {
+        std::fs::create_dir_all(&out).unwrap();
+        screencapture(&out.join("t40-built.png"));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    ended(&dir, server);
 }

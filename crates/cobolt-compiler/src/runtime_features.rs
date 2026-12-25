@@ -140,7 +140,8 @@ pub struct RuntimeFeatures {
     /// only a program that calls an `AUDIO-…` verb links it. No control does.
     pub audio: bool,
     /// WASM-005/014 - `CALL … WITH WEBSOCKET LINKAGE` and the file built-ins
-    /// `WS-UPLOAD` / `WS-DOWNLOAD`: the application links the backend client
+    /// `WS-UPLOAD` / `WS-DOWNLOAD`, or a Viewer that shows an insight, whose data comes from the
+    /// backend: the application links the backend client
     /// (`cobolt-server`'s `client` feature) and starts it. Not a feature of the
     /// runtime, so it is not in [`Self::as_toml_features`]; a program without a
     /// remote call links no socket code for it.
@@ -287,6 +288,21 @@ impl RuntimeFeatures {
     }
 }
 
+/// The Viewer of `form` that shows an insight (spec 117 T40), if one does: the first designed with an
+/// `insight:` source, else the form's first Viewer when its code sets one (`SET VWR-1::Source TO
+/// "insight:sales"`).
+pub fn insight_viewer(form: &cobolt_forms::Form) -> Option<&cobolt_forms::Control> {
+    let viewers: Vec<&cobolt_forms::Control> = flatten(&form.controls).into_iter().filter(|c| c.control_type == cobolt_forms::ControlType::Viewer).collect();
+    let designed = |c: &&&cobolt_forms::Control| {
+        ["Source", "View1Source", "View2Source"].iter().any(|p| c.get_prop(p).is_some_and(|v| cobolt_forms::viewer_insight::is_insight_source(v.as_str().trim())))
+    };
+    viewers
+        .iter()
+        .find(designed)
+        .or_else(|| viewers.first().filter(|_| cobolt_forms::viewer_insight::form_code_names_an_insight(form)))
+        .copied()
+}
+
 /// What the project's **forms** need, which no COBOL statement reveals.
 ///
 /// The REST, Maps and WebSearch controls are reached by *method invocation* on
@@ -304,11 +320,11 @@ impl RuntimeFeatures {
 pub fn scan_forms<'a>(forms: impl IntoIterator<Item = &'a cobolt_forms::Form>) -> RuntimeFeatures {
     let mut found = RuntimeFeatures::default();
     for form in forms {
-        // Spec 117 T40: a Viewer whose code sets an `insight:` source (`SET VWR-1::Source TO
-        // "insight:sales"`) shows an insight as one designed with it does.
-        let has_viewer = flatten(&form.controls).iter().any(|c| c.control_type == cobolt_forms::ControlType::Viewer);
-        if has_viewer && cobolt_forms::viewer_insight::form_code_names_an_insight(form) {
+        // Spec 117 T40: its page needs the web view, and the page reads its data through the backend
+        // client whether or not a program of the application calls the backend itself (BUG-020).
+        if insight_viewer(form).is_some() {
             found.insight_view = true;
+            found.remote = true;
         }
         // Any form → HTTP. See above.
         found.http = true;
@@ -328,12 +344,6 @@ pub fn scan_forms<'a>(forms: impl IntoIterator<Item = &'a cobolt_forms::Form>) -
             if ctrl.control_type == cobolt_forms::ControlType::Viewer {
                 found.pdf = true;
                 found.office = true;
-                let designed = ["Source", "View1Source", "View2Source"]
-                    .iter()
-                    .any(|p| ctrl.get_prop(p).is_some_and(|v| cobolt_forms::viewer_insight::is_insight_source(v.as_str().trim())));
-                if designed {
-                    found.insight_view = true;
-                }
             }
             if ctrl.control_type.as_str().starts_with("Aws") {
                 found.aws = true;
@@ -813,10 +823,14 @@ mod tests {
         assert!(!scan_forms([&plain]).insight_view, "a document Viewer links no web engine");
         let mut designed = form_with(cobolt_forms::ControlType::Viewer);
         designed.controls[0].set_prop("Source", "insight:sales#regions");
-        assert!(scan_forms([&designed]).insight_view);
+        let shown = scan_forms([&designed]);
+        assert!(shown.insight_view);
+        // BUG-020: the page reads its data through the backend client, called by no program.
+        assert!(shown.remote, "the client is linked for the insight alone");
+        assert!(!scan_forms([&plain]).remote);
         let mut coded = form_with(cobolt_forms::ControlType::Viewer);
         coded.controls[0].events.push(cobolt_forms::model::EventBinding { event: "onClick".into(), paragraph: "C-1--ONCLICK".into(), code: "SET C-1::Source TO \"insight:sales\"".into() });
-        assert!(scan_forms([&coded]).insight_view, "set by its code");
+        assert!(scan_forms([&coded]).insight_view && scan_forms([&coded]).remote, "set by its code");
         let mut no_viewer = form_with(cobolt_forms::ControlType::Button);
         no_viewer.controls[0].events.push(cobolt_forms::model::EventBinding { event: "onClick".into(), paragraph: "C-1--ONCLICK".into(), code: "DISPLAY \"insight:sales\"".into() });
         assert!(!scan_forms([&no_viewer]).insight_view, "no Viewer, nothing to show it in");
@@ -828,6 +842,7 @@ mod tests {
         let runtime = block.lines().find(|l| l.starts_with("cobolt-runtime")).unwrap();
         assert!(host.contains("\"insight-view\""), "{host}");
         assert!(!runtime.contains("insight-view"), "not a feature of the runtime: {runtime}");
+        assert!(block.lines().any(|l| l.starts_with("cobolt-server") && l.contains("\"client\"")), "{block}");
         let none = crate::base_dependency_block(dir, true, scan_forms([&plain]));
         assert!(!none.contains("insight-view"));
     }

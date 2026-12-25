@@ -17379,7 +17379,7 @@ These still take the Cargo path, and the Build names the one it met:
 
 | You wrote | Why the runner does not run it yet |
 |---|---|
-| `CALL … WITH WEBSOCKET LINKAGE`, and the verbs `COBOL::"WS-SUBSCRIBE"`, `"WS-UPLOAD"`, `"WS-DOWNLOAD"` and the other `WS-…` verbs, and `COBOL::"AUTH-OP"` | The runner has no connection to a Backend yet. |
+| `CALL … WITH WEBSOCKET LINKAGE`, and the verbs `COBOL::"WS-SUBSCRIBE"`, `"WS-UPLOAD"`, `"WS-DOWNLOAD"` and the other `WS-…` verbs, and `COBOL::"AUTH-OP"` | The runner does not carry a program's calls to a Backend yet. (An insight in a **Viewer** does reach it.) |
 | A control bound to data (an indexed file, a SQL query, a REST endpoint, a COBOL table, an agent's output or a PartiQL query), and `COBOL::"BINDING-LOAD"` and the other `BINDING-…` verbs | The runner does not carry the Data Binding engine yet. |
 | The sign-in (**Authentication**) control | It is a service control the runner does not serve yet. |
 | `COBOL::"SECURELOAD"`, `"SECURESTORE"`, `"SECUREDELETE"` | They are the phone's secure store; a desktop program stops at them with a run-time error unless the call names `ON EXCEPTION`. |
@@ -23112,8 +23112,9 @@ through the tools, never to edit the generated programs, and to call a change do
 | The page of a published version | On the desktop, in a web view inside the Viewer; in a browser or on a phone, in a sandboxed frame of the form's page. Always from the version's verified bundle: in the installation folder, on the site, or in the Mobile application's package. |
 | The data a page shows | From the Backend: the development Backend in the IDE; in a built Desktop application, the Backend found through `COBOLT_BACKEND_URL` and `COBOLT_BACKEND_TOKEN`; in a Web or Mobile application, the project's `backend_url`, as the signed-in user. |
 
-A built Desktop application links the web view only when one of its forms has a Viewer on an
-`insight:` source (or quotes one in its code). It does not start a Backend of its own: it uses
+A built Desktop application links the web view and the connection to its Backend when one of its
+forms has a Viewer on an `insight:` source (or quotes one in its code), whether the Build takes the
+WebAssembly path or the Cargo path. The application does not start a Backend of its own: it uses
 the one its environment names, as any Desktop application that calls a Backend does.
 
 > **Note — the draft stays in development.** A Backend serves an insight's draft only while it

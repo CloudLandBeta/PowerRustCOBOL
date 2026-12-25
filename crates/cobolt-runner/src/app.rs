@@ -140,6 +140,11 @@ pub(crate) fn run(
     cobolt_runtime::publish_format_locale(&s.locale);
     cobolt_runtime::publish_format_currency(&s.currency);
     cobolt_form_host::seeding::publish_link_schemes(s.link_schemes.clone());
+    // The backend client, from the environment, before anything runs, as a Cargo-built program starts it: what an
+    // insight in a Viewer reads its data through (BUG-020).
+    if s.remote {
+        cobolt_server::client::install_default_from_env();
+    }
     cobolt_forms::render::set_focus_ring(cobolt_forms::render::FocusRing::from_settings(s.focus_ring.enabled, &s.focus_ring.color, s.focus_ring.pulse));
     cobolt_forms::paint::register_menus(
         sections.menus.iter().filter_map(|m| cobolt_forms::menu::parse_menu(&m.yaml).ok().map(|def| (m.key.clone(), def))),

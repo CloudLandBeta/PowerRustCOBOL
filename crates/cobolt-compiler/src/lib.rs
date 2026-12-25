@@ -3408,9 +3408,11 @@ fn build_core(
             match compiled {
                 Ok(mut module) => {
                     // T28: the settings, forms, menus and theme art beside the code (C1). The
-                    // backend is read from the program as the Cargo path reads it.
-                    let remote = runtime_features::scan_program(&program).remote;
-                    let settings = runner_settings(&proj, &main_form_id, remote);
+                    // backend is read from the program and the forms as the Cargo path reads it.
+                    let remote = runtime_features::scan_program(&program).remote || runtime_features::scan_forms(designs.iter().map(|(_, _, f)| f)).remote;
+                    // The runner knows a form by its design's name, which its file's may differ from (BUG-021).
+                    let main_name = designs.first().map_or(main_form_id.as_str(), |(_, _, f)| f.name.as_str());
+                    let settings = runner_settings(&proj, main_name, remote);
                     let sections = desktop_sections(&project_dir, opts, &forms, &menus, settings, &project_theme_default_of(&proj), &log)?;
                     cobolt_wasm::module::append_custom_sections(&mut module.wasm, &sections.encode());
                     Ok((runner, module))
@@ -14815,6 +14817,12 @@ function_prefix = "sales-"
         let mapped = form("ROUTE", vec![map_panel]);
         let second = form("ORDERS", vec![ctl("LBL-X", T::Label), ctl("VWR-DOC", T::Viewer)]);
         // Served since T50: the canvases, drawn by the runner with the interpreter's graphics library.
+        // Served since 2.1.275 (BUG-020): a Viewer that shows an insight, designed or set by its code.
+        let mut insight = ctl("VWR-SALES", T::Viewer);
+        insight.set_prop("Source", cobolt_forms::PropValue::String("insight:sales#regions".into()));
+        let shown = form("SALES", vec![ctl("VWR-DOC", T::Viewer), insight]);
+        let mut coded = form("LATER", vec![ctl("VWR-ANY", T::Viewer), ctl("BTN-SHOW", T::Button)]);
+        coded.controls[1].events.push(cobolt_forms::model::EventBinding { event: "onClick".into(), paragraph: "BTN-SHOW--ONCLICK".into(), code: "SET VWR-ANY::Source TO \"insight:sales\"".into() });
         let drawn = form("PLOT", vec![ctl("CNV-PLOT", T::Canvas2D), ctl("CNV-SCENE", T::Canvas3D)]);
         // Served since T48: the AWS controls, whose operations the runner carries out; another service control is not.
         let cloud = form("CLOUD", vec![ctl("S3-1", T::AwsS3), ctl("LAM-1", T::AwsLambda)]);
@@ -14853,6 +14861,8 @@ function_prefix = "sales-"
         let nested_viewer = desktop_control_reason(&[("MAIN", "forms/main.cfrm", &with_viewer)]);
         let map = desktop_control_reason(&[("ROUTE", "forms/route.cfrm", &mapped)]);
         let viewer = desktop_control_reason(&[("MAIN", "forms/main.cfrm", &served), ("ORDERS", "forms/orders.cfrm", &second)]);
+        let insight_shown = desktop_control_reason(&[("SALES", "forms/sales.cfrm", &shown)]);
+        let insight_coded = desktop_control_reason(&[("LATER", "forms/later.cfrm", &coded)]);
         let canvas = desktop_control_reason(&[("PLOT", "forms/plot.cfrm", &drawn)]);
         let aws = desktop_control_reason(&[("CLOUD", "forms/cloud.cfrm", &cloud)]);
         let web = desktop_control_reason(&[("FIND", "forms/find.cfrm", &search)]);
@@ -14875,6 +14885,7 @@ function_prefix = "sales-"
             ("a Viewer inside a Panel: none (T50)", nested_viewer.is_none()),
             ("a Maps inside a Panel: none (T48)", map.is_none()),
             ("a Viewer on the second form: none (T50)", viewer.is_none()),
+            ("a Viewer designed with an insight, and one whose form's code shows one: none (BUG-020)", insight_shown.is_none() && insight_coded.is_none()),
             ("a Canvas2D and a Canvas3D: none (T50)", canvas.is_none()),
             ("an AwsS3 and an AwsLambda: none (T48)", aws.is_none()),
             ("a WebSearch: none (T47a)", web.is_none()),
@@ -14888,7 +14899,7 @@ function_prefix = "sales-"
             ("a Label bound to an indexed file: LBL-TOTAL, Label, M6", is(&binding, "MAIN", "forms/main.cfrm", "LBL-TOTAL", "Label", "(DESKTOP-WASM-001 M6)")),
         ];
         println!("== desktop_controls_the_runner_lacks_are_named (DESKTOP-WASM-001 T33, T47a, T47b, T47c, T48, T50, R13) ==");
-        println!("forms: 12 designs, 29 controls (6 nested), 1 binding; 15 checks of the forms in {:.3} ms", took.as_secs_f64() * 1000.0);
+        println!("forms: 14 designs, 33 controls (6 nested), 1 binding; 16 checks of the forms in {:.3} ms", took.as_secs_f64() * 1000.0);
         println!("  the sign-in control: {text}");
         let passed = checks.iter().filter(|(_, ok)| *ok).count();
         for (what, ok) in &checks {

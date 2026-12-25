@@ -30,6 +30,7 @@
 //! - (T33) a form of controls the runner draws builds on the WebAssembly path; one holding a
 //!   control the runner does not serve yet (the sign-in control, inside a Panel) takes the Cargo path,
 //!   naming the form, its file and the control (a Viewer until T50, which put it on the WebAssembly path);
+//! - (BUG-021) a program whose main form's name is not its file's starts at that form;
 //! - (T34) a Build asked for the WebAssembly path alone (`wasm_only`) stops where the Cargo path
 //!   would start, with the reason and nothing compiled, and builds a served form as before.
 
@@ -525,6 +526,26 @@ fn the_build_classifies_and_takes_the_webassembly_path() {
     check("the message names the file, the form, the control and Rust", text.contains("forms/main.cfrm") && text.contains("AUTH-SIGNIN") && text.contains("Rust toolchain is required"));
     check("nothing compiled: no bin/", !m.parent().unwrap().join("bin").exists());
 
+    // ── 7b. BUG-021: the main form's name is not its file's; the program names the form to start at
+    //        as its designs do, or the runner refuses it ──
+    let named = form_project("prcname", vec![ctl("BTN-GO", cobolt_forms::ControlType::Button)]);
+    let design = named.parent().unwrap().join("forms/main.cfrm");
+    let text = fs::read_to_string(&design).unwrap();
+    assert!(text.contains("name=\"MAIN\""), "{text}");
+    fs::write(&design, text.replacen("name=\"MAIN\"", "name=\"SALES-DASHBOARD\"", 1)).unwrap();
+    let r = build_project(&named, &opts(Some(&runner)));
+    let starts_at = r.as_ref().map_err(|e| e.to_string()).map(|b| {
+        let exe = fs::read(&b.binary_path).unwrap();
+        let payload = cobolt_program_package::decode(cobolt_program_package::locate(&exe).unwrap()).unwrap();
+        let scan = cobolt_wasm_abi::scan::scan_module(payload.module().unwrap()).unwrap();
+        let read = cobolt_program_package::DesktopSections::decode(|n| scan.custom(n)).unwrap();
+        (read.settings.main_form, read.forms.first().map(|f| cobolt_forms::description::to_form(f).unwrap().name).unwrap_or_default())
+    });
+    check(
+        "a main form SALES-DASHBOARD in main.cfrm → the program starts at SALES-DASHBOARD, its first form",
+        starts_at.as_ref().is_ok_and(|(start, first)| start == "SALES-DASHBOARD" && first == "SALES-DASHBOARD"),
+    );
+
     // ── 8. wasm_only (T34): a Build asked for the WebAssembly path alone stops where the Cargo path
     //       would start, with the reason; a project on the WebAssembly path builds as before ──
     let wasm_only = |m: &Path| build_project(m, &BuildOptions { wasm_only: true, ..opts(Some(&runner)) });
@@ -573,6 +594,7 @@ fn the_build_classifies_and_takes_the_webassembly_path() {
     println!("4. build_path = \"cargo\": stopped in {chosen_ms:.1} ms, bin/ unchanged");
     println!("7. a form of a Button and a Label: {served_path:?} in {served_ms:.1} ms");
     println!("   a form with a sign-in control in a Panel: {viewer_reason:?} in {viewer_ms:.1} ms");
+    println!("7b. a main form named otherwise than its file: {starts_at:?}");
     println!("8. wasm_only: the sign-in form stopped in {only_viewer_ms:.1} ms; the Button and Label form built in {only_served_ms:.1} ms");
     let passed = checks.iter().filter(|(_, ok)| *ok).count();
     for (what, ok) in &checks {

@@ -41,8 +41,8 @@ pub struct RunnerSettings {
     pub currency: String,
     /// `[links] schemes`: the URL schemes the program may open.
     pub link_schemes: Vec<String>,
-    /// The program calls its backend (`CALL … WITH WEBSOCKET LINKAGE`, `WS-UPLOAD`, `WS-DOWNLOAD`),
-    /// so the runner starts the backend client once, before anything runs.
+    /// The program calls its backend (`CALL … WITH WEBSOCKET LINKAGE`, `WS-UPLOAD`, `WS-DOWNLOAD`), or
+    /// a Viewer of one of its forms shows an insight, whose data comes from the backend, so the runner starts the backend client once, before anything runs.
     pub remote: bool,
 }
 

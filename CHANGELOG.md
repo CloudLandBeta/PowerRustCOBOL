@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.275 — 2026-12-24
+
+**Fixed: a built desktop application did not show its insights with their data (BUG-020).** A form with a Viewer on an `insight:` source worked in Run and Debug, but not in the application a **Build** makes: built the usual way, with the PowerRustCOBOL runner, the Viewer showed only the insight's summary; built with Cargo, the page ran and its visuals said that no Backend was configured, unless a program of the application called the Backend too.
+
+- The runner now carries the web view an insight's page runs in, and the connection to the Backend it reads its data from, so an application that shows insights still builds with no Rust toolchain. On Linux the Viewer keeps the page's summary, as in Run.
+- A Cargo Build has the connection too, whether or not a program calls the Backend.
+- **Also fixed (BUG-021):** an application whose main form's name is not its file's, such as `SALES-DASHBOARD` in `SalesDashboard.cfrm`, did not start when built with the runner: it said its file was damaged.
+- **Build the application again** to have it.
+
 ## 2.1.274 — 2026-12-24
 
 **The 3D columns of an insight turn freely (spec 117 §15).** They were drawn from one fixed angle. Drag the chart sideways to turn it, all the way round, and up or down to tilt it; a double click puts it back. It is drawn in perspective, keeps its size while it turns, and its walls, its numbers and its names move to the sides where they can be read.

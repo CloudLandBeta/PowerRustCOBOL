@@ -2629,6 +2629,7 @@ dependencies = [
  "cobolt-program-package",
  "cobolt-runner-engine",
  "cobolt-runtime",
+ "cobolt-server",
  "cobolt-wasm",
  "cobolt-wasm-abi",
  "cobolt-wire",

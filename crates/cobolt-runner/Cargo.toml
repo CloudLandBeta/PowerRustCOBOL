@@ -43,7 +43,7 @@ required-features = ["forms"]
 default = ["forms"]
 forms = [
     "sql",
-    "dep:cobolt-form-host", "dep:cobolt-forms", "dep:cobolt-graphics",
+    "dep:cobolt-form-host", "dep:cobolt-forms", "dep:cobolt-graphics", "dep:cobolt-server",
     "cobolt-runtime/audio", "cobolt-runtime/graphics", "cobolt-runtime/aws", "cobolt-runtime/kb",
     "cobolt-runtime/maps", "cobolt-runtime/pdf", "cobolt-runtime/office",
 ]
@@ -81,8 +81,11 @@ cobolt-runtime   = { path = "../cobolt-runtime", default-features = false, featu
 # (the AWS controls and keys, ABI A38), `kb` since T47b (the KnowledgeBase control, ABI A49: the interpreter's own
 # workers; without the built-in semantic model, so a project that links it takes the Cargo path), `maps` since T48
 # (the Maps control's places and directions: Google's client), `pdf` and `office` since T50 (the Viewer: Save As PDF,
-# and the Office documents it reads, as a Cargo build links them for a form with a Viewer).
-cobolt-form-host = { path = "../cobolt-form-host", default-features = false, features = ["graphics", "aws"], optional = true }
+# and the Office documents it reads, as a Cargo build links them for a form with a Viewer), and `insight-view` since
+# 2.1.275 (a Viewer that shows an insight: its page's web view, on macOS and Windows; on Linux it links nothing).
+cobolt-form-host = { path = "../cobolt-form-host", default-features = false, features = ["graphics", "aws", "insight-view"], optional = true }
+# The backend client, which an insight's page reads its data through (spec 117 T40, BUG-020).
+cobolt-server    = { path = "../cobolt-server", default-features = false, features = ["client"], optional = true }
 cobolt-forms     = { path = "../cobolt-forms", features = ["render"], optional = true }
 # The graphics library the interpreter draws with (T50); the form host already links it.
 cobolt-graphics  = { path = "../cobolt-graphics", optional = true }
