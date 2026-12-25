@@ -4,7 +4,7 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! **Packaging a Web project to install** (spec 113): one function, [`package_web`], that the IDE, `rcrun package` and the
+//! **Packaging a project to install on a server** (spec 113): one function, [`package_web`], that the IDE, `rcrun package` and the
 //! MCP tool all call. It checks the project, builds the page and the Backend through the paths the Build already has, makes
 //! the production `backend.toml`, runs the new Backend with `--check` against it, and writes **exactly two files** into the
 //! folder it is given: `<name>.zip` (what the running application reads) and the install script of the system it is for
@@ -27,6 +27,10 @@
 //!   LICENSE  NOTICE  NOTICE-RUNTIME.txt
 //! ```
 //!
+//! A **Desktop or Mobile** project's package is its Backend alone (spec 117 M15): the application is installed on people's
+//! own computers and devices, and calls the server. The zip is the same without the page: `web/` holds one small page
+//! with the project's name, and the insights' pages, which the application carries, are left out.
+//!
 //! Nothing is written into the chosen folder until everything else has succeeded: a refusal or a failure leaves it as it was.
 //! The text of a refusal is English, like every report of the tools; the IDE says the rest in the developer's language.
 
@@ -42,6 +46,8 @@ use cobolt_compiler::backend_runners::{CurlFetch, Fetch, Os, RunnerError, Runner
 use cobolt_compiler::project_kind::ProjectKind;
 use cobolt_compiler::CompilerError;
 use cobolt_web_bundle::install::{readme, BackendFacts, Install, Lang, Readme, ReadmeFolder};
+/// Who calls the packaged Backend: the site beside it, or an application installed elsewhere.
+pub use cobolt_web_bundle::install::Serves;
 /// What a caller reads of a package of every system: a system left out and why, and the operating system of a folder.
 pub use cobolt_web_bundle::install::{Missing, TargetOs};
 /// The installer of a package, for a window that runs it (spec 120: the IDE's Install on This Computer).
@@ -187,6 +193,8 @@ pub struct Packaged {
     pub files_in_zip: usize,
     /// The package carries a Backend (a project with none gets the site only).
     pub has_backend: bool,
+    /// Who calls the Backend: the site, or an application (a Desktop or Mobile project's package has no site).
+    pub serves: Serves,
     /// The system the package is for; `None` only on a machine the release has no system for.
     pub system: Option<System>,
     /// The Backend's executable in the zip was started on this machine. `false` for a package for another system that
@@ -365,6 +373,16 @@ fn secrets_of(doc: &DocumentMut) -> Vec<String> {
 /// A refusal names the setting and where to set it. What the Backend itself refuses in a release start (an `unsafe_…` setting,
 /// a secret written by value) is not repeated here: [`prove`] runs the Backend's own check.
 pub fn production_config(source: &str, label: &str, backend_url: &str) -> Result<Production, String> {
+    production_config_for(source, label, backend_url, Serves::Site)
+}
+
+/// The origins the web view of a mobile application gives (`cobolt-mobile-shell`): iOS, then Android's two.
+const MOBILE_ORIGINS: [&str; 3] = ["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"];
+
+/// [`production_config`] for a Backend called by the site it is installed with, or by an application: a Desktop
+/// application sends no `Origin`, so `allow_missing_origin` is turned on unless the project says it; a Mobile one gives
+/// its web view's.
+pub fn production_config_for(source: &str, label: &str, backend_url: &str, serves: Serves) -> Result<Production, String> {
     let url = parse_backend_url(backend_url)?;
     let mut doc: DocumentMut = source.parse().map_err(|e| format!("{label} is not valid TOML: {e}"))?;
 
@@ -398,12 +416,24 @@ pub fn production_config(source: &str, label: &str, backend_url: &str) -> Result
         return Err(format!("{label}: [server] is not a table"));
     }
     let server = doc.get_mut("server").and_then(Item::as_table_like_mut).expect("checked above");
-    let entry = server.entry("allowed_origins").or_insert(Item::Value(Value::Array(Array::new())));
-    let Some(list) = entry.as_array_mut() else {
-        return Err(format!("{label}: [server] allowed_origins is not a list of origins"));
+    let callers: &[&str] = match serves {
+        Serves::Site => &[origin.as_str()],
+        Serves::Desktop => &[],
+        Serves::Mobile => &MOBILE_ORIGINS,
     };
-    if !list.iter().any(|v| v.as_str() == Some(origin.as_str())) {
-        list.push(origin.as_str());
+    if serves == Serves::Desktop {
+        server.entry("allow_missing_origin").or_insert(Item::Value(Value::from(true)));
+    }
+    if server.contains_key("allowed_origins") || !callers.is_empty() {
+        let entry = server.entry("allowed_origins").or_insert(Item::Value(Value::Array(Array::new())));
+        let Some(list) = entry.as_array_mut() else {
+            return Err(format!("{label}: [server] allowed_origins is not a list of origins"));
+        };
+        for caller in callers {
+            if !list.iter().any(|v| v.as_str() == Some(caller)) {
+                list.push(*caller);
+            }
+        }
     }
 
     let required_secrets = secrets_of(&doc);
@@ -617,7 +647,7 @@ fn zip_entries(project_dir: &Path, bundle: &Path, backend: Option<(&Path, &Produ
 
 // ───────────────────────────── the function ─────────────────────────────
 
-/// Package the Web project at `manifest` into `out_dir`: the zip and the install script, and nothing else, for the system
+/// Package the project at `manifest` (a Web project, or the Backend of a Desktop or Mobile one) into `out_dir`: the zip and the install script, and nothing else, for the system
 /// and in the language `options` name. `progress` is called as each [`Step`] begins.
 ///
 /// The caller has saved what is open (the Build reads the files); this regenerates nothing of the project's.
@@ -690,7 +720,12 @@ impl<'a> Marker<'a> {
 
 /// The project, checked before anything is built or written: its Build request and, with a Backend, its production settings.
 struct Checked {
-    request: WebBuildRequest,
+    name: String,
+    serves: Serves,
+    /// The page to build; `None` for a Desktop or Mobile project, whose package is its Backend alone.
+    request: Option<WebBuildRequest>,
+    /// The server the installer suggests; empty when the project names none.
+    server_name: String,
     project_dir: PathBuf,
     production: Option<Production>,
     /// The insights the package carries (spec 117 T59); empty without a Backend to serve them.
@@ -726,20 +761,38 @@ pub fn own_sessions_check(exports: &str) -> Result<(), String> {
 
 /// Step Check: the settings, before anything is built or written.
 fn check_project(manifest: &Path) -> Result<Checked, PackageError> {
-    let mut request = WebBuildRequest::from_manifest(manifest).map_err(PackageError::Refused)?;
-    if request.kind != ProjectKind::Web {
-        return Err(PackageError::Refused("only a Web project is packaged for a server; a Mobile project is built for its platform".into()));
-    }
-    request.profile = BuildProfile::Release;
-    let project_dir = request.project_dir.clone();
+    let view = cobolt_compiler::project_manifest_view(manifest).map_err(PackageError::Refused)?;
+    let serves = match view.kind {
+        ProjectKind::Web => Serves::Site,
+        ProjectKind::Desktop => Serves::Desktop,
+        ProjectKind::Mobile => Serves::Mobile,
+    };
+    let mut request = match serves {
+        Serves::Site => {
+            let mut r = WebBuildRequest::from_manifest(manifest).map_err(PackageError::Refused)?;
+            r.profile = BuildProfile::Release;
+            Some(r)
+        }
+        _ => None,
+    };
+    let project_dir = manifest.parent().filter(|p| !p.as_os_str().is_empty()).map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."));
     let backend_dir = project_dir.join("backend");
-    let production = if backend_dir.join("exports.toml").is_file() {
+    let has_exports = backend_dir.join("exports.toml").is_file();
+    if serves.is_app() && !has_exports {
+        return Err(PackageError::Refused(
+            "this project has no Backend (backend/exports.toml), so there is nothing of it to install on a server: Build makes the application its users install".into(),
+        ));
+    }
+    let production = if has_exports {
         let source_path = backend_dir.join("backend.toml");
         let source = std::fs::read_to_string(&source_path).map_err(|_| PackageError::Refused(format!("{} was not found: the Backend needs its settings to be installed", source_path.display())))?;
         // Spec 119: the package names no server. The page and the Backend's settings carry a stand-in host that the
         // installer replaces with the server's name or IP address; the project's own `backend_url` is for development.
-        request.web.backend_url = format!("wss://{}/ws", cobolt_web_bundle::install::SERVER_PLACEHOLDER);
-        let production = production_config(&source, "backend/backend.toml", &request.web.backend_url).map_err(PackageError::Refused)?;
+        let address = format!("wss://{}/ws", cobolt_web_bundle::install::SERVER_PLACEHOLDER);
+        let production = production_config_for(&source, "backend/backend.toml", &address, serves).map_err(PackageError::Refused)?;
+        if let Some(r) = &mut request {
+            r.web.backend_url = address;
+        }
         if production.own_sessions {
             // Spec 121: said before anything is built; the Backend's own `--check` (Prove) says it again.
             let exports = std::fs::read_to_string(backend_dir.join("exports.toml")).map_err(|e| PackageError::Refused(format!("backend/exports.toml cannot be read: {e}")))?;
@@ -750,8 +803,8 @@ fn check_project(manifest: &Path) -> Result<Checked, PackageError> {
         None
     };
     // Spec 117 T59: the insights' versions, checked before anything is built, so a damaged one stops the package here.
-    let listed = cobolt_compiler::project_manifest_view(manifest).map(|v| v.insights).map_err(PackageError::Refused)?;
-    let insights = match (&production, listed.is_empty()) {
+    let listed = view.insights;
+    let mut insights = match (&production, listed.is_empty()) {
         (_, true) => crate::insight_deploy::Deployment::default(),
         (Some(_), false) => crate::insight_deploy::deployment(&project_dir, &listed).map_err(PackageError::Refused)?,
         (None, false) => crate::insight_deploy::Deployment {
@@ -759,16 +812,46 @@ fn check_project(manifest: &Path) -> Result<Checked, PackageError> {
             ..Default::default()
         },
     };
-    Ok(Checked { request, project_dir, production, insights })
+    if serves.is_app() {
+        // The application carries the insights' pages: the server keeps what its Backend reads.
+        insights.files.retain(|(name, _)| !name.starts_with("web/"));
+    }
+    // A Mobile application is built with its Backend's address: that is the server to suggest.
+    let server_name = view.mobile.as_ref().filter(|_| serves == Serves::Mobile).and_then(|m| parse_backend_url(&m.backend_url).ok()).map(|u| u.host).unwrap_or_default();
+    Ok(Checked { name: view.name, serves, request, server_name, project_dir, production, insights })
 }
 
 /// The page, built once whatever the number of systems: the bundle and the security headers its hosting kit carries.
 struct Page {
     bundle: PathBuf,
     headers: Vec<(String, String)>,
+    /// The folder of a page made here ([`name_page`]); it goes away with this value.
+    _made: Option<Scratch>,
 }
 
-/// Step Page: the complete Web Build, as the Build button runs it.
+/// Step Page: the complete Web Build, as the Build button runs it. A package with no site has [`name_page`] instead.
+fn make_page(checked: &Checked, begin: impl FnOnce()) -> Result<Page, PackageError> {
+    match &checked.request {
+        Some(request) => {
+            begin();
+            build_page(request)
+        }
+        None => name_page(&checked.name).map_err(PackageError::Failed),
+    }
+}
+
+/// The one page of a server that holds an application's Backend: the project's name, so whoever installed it can see in
+/// a browser that nginx and the certificate answer. Its policy allows nothing else.
+fn name_page(project: &str) -> Result<Page, String> {
+    let dir = Scratch::new("page")?;
+    let name = project.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let html = format!("<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width\">\n<title>{name}</title>\n</head>\n<body>\n<h1>{name}</h1>\n</body>\n</html>\n");
+    std::fs::write(dir.0.join("index.html"), html).map_err(|e| format!("cannot write the server's page: {e}"))?;
+    let policy = cobolt_web_bundle::csp::build(&cobolt_web_bundle::csp::CspOptions::strict(), &[], &cobolt_web_bundle::Embed::Window);
+    let headers = cobolt_web_bundle::csp::security_headers(&policy, cobolt_web_bundle::Isolation::RequireCorp);
+    Ok(Page { bundle: dir.0.clone(), headers, _made: Some(dir) })
+}
+
 fn build_page(request: &WebBuildRequest) -> Result<Page, PackageError> {
     let report = match super::backend().build(request) {
         Ok(r) => r,
@@ -781,7 +864,7 @@ fn build_page(request: &WebBuildRequest) -> Result<Page, PackageError> {
     if headers.is_empty() {
         return Err(PackageError::Failed("the Build's hosting/nginx.conf holds no security headers".into()));
     }
-    Ok(Page { bundle, headers })
+    Ok(Page { bundle, headers, _made: None })
 }
 
 /// The Backend of one system, built and proven; nothing for a project with no Backend.
@@ -850,7 +933,7 @@ fn write_package(checked: &Checked, page: &Page, made: &Made, os: TargetOs, syst
     m.mark(Step::Zip);
     let production = checked.production.as_ref();
     let stage = Scratch::new("stage").map_err(PackageError::Failed)?;
-    let stem = file_stem(&checked.request.name);
+    let stem = file_stem(&checked.name);
     let entries = zip_entries(&checked.project_dir, &page.bundle, made.exe.as_deref().zip(production), &checked.insights).map_err(PackageError::Failed)?;
     let zip_path = stage.0.join(format!("{stem}.zip"));
     let (zip_bytes, sha256, files_in_zip) = write_zip(&zip_path, entries).map_err(PackageError::Failed)?;
@@ -868,19 +951,20 @@ fn write_package(checked: &Checked, page: &Page, made: &Made, os: TargetOs, syst
         _ => None,
     };
     let install = Install {
-        project: &checked.request.name,
+        project: &checked.name,
         stem: stem.clone(),
-        slug: cobolt_web_bundle::deploy::slug(&checked.request.name),
+        slug: cobolt_web_bundle::deploy::slug(&checked.name),
         os,
         lang: Lang::from_code(lang),
         zip_sha256: sha256.clone(),
         headers: &page.headers,
         backend: facts,
         // Spec 119: the installer asks the server's name or IP address; a site with no Backend answers to any name.
-        server_name: if production.is_some() { String::new() } else { "_".into() },
+        server_name: if production.is_some() { checked.server_name.clone() } else { "_".into() },
         wss: production.is_some_and(|p| p.uses_wss),
         // Spec 117 T60: the site serves the insights the zip carries.
-        insights: !checked.insights.insights.is_empty(),
+        insights: !checked.insights.insights.is_empty() && !checked.serves.is_app(),
+        serves: checked.serves,
     };
     // Each file of the package: its name, its bytes' place in the stage, and whether it is run.
     let mut files: Vec<(String, PathBuf, bool)> = vec![(format!("{stem}.zip"), zip_path, false)];
@@ -932,6 +1016,7 @@ fn write_package(checked: &Checked, page: &Page, made: &Made, os: TargetOs, syst
         sha256,
         files_in_zip,
         has_backend: production.is_some(),
+        serves: checked.serves,
         system,
         executable_run: !(system.is_some_and(|s| Some(s) != System::host()) && production.is_some()),
         wss: install.wss,
@@ -969,8 +1054,7 @@ pub fn package_web_with(
         runner = Some(find_runner(system, runners, options, options.fetch_runner.then_some(fetch)).map_err(runner_error)?);
     }
 
-    m.mark(Step::Page);
-    let page = build_page(&checked.request)?;
+    let page = make_page(&checked, || m.mark(Step::Page))?;
     let made = build_and_prove(&checked, foreign, runner.as_ref(), &mut m)?;
     let mut packaged = write_package(&checked, &page, &made, target_os(foreign), foreign.or_else(System::host), &options.lang, out_dir, false, &mut m)?;
     packaged.notes.splice(0..0, made.notes);
@@ -1011,6 +1095,7 @@ pub struct PackagedAll {
     /// The systems that are not in the package, and why (also in the README).
     pub missing: Vec<Missing>,
     pub has_backend: bool,
+    pub serves: Serves,
     pub wss: bool,
     pub required_secrets: Vec<String>,
     pub seconds: f64,
@@ -1078,7 +1163,7 @@ fn os_of(system: System) -> TargetOs {
     target_os(Some(system))
 }
 
-/// Package the Web project at `manifest` for **every system this machine can make** (spec 118), into
+/// Package the project at `manifest` (a Web project, or the Backend of a Desktop or Mobile one) for **every system this machine can make** (spec 118), into
 /// `<project>/dist/backend/`: `README.txt` and one folder per system, each the package of spec 113 plus its launcher. The page
 /// is built once. This machine's own system comes first and must succeed; each other system the installer's list of runners
 /// names is added when its runner can be had (downloaded and verified if it is not here: R3), and otherwise named with its
@@ -1104,8 +1189,7 @@ pub fn package_web_all_with(
     check_destination(&out, &checked.project_dir).map_err(PackageError::Refused)?;
     let out_name = out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "package".into());
     let dist = out.parent().map(Path::to_path_buf).unwrap_or_else(|| checked.project_dir.join("dist"));
-    progress(None, Step::Page);
-    let page = build_page(&checked.request)?;
+    let page = make_page(&checked, || progress(None, Step::Page))?;
 
     let stage = dist.join(format!(".{out_name}.part"));
     let _ = std::fs::remove_dir_all(&stage);
@@ -1200,7 +1284,7 @@ pub fn package_web_all_with(
     let production = checked.production.as_ref();
     let secrets = production.map(|p| p.required_secrets.clone()).unwrap_or_default();
     let readme_text = readme(&Readme {
-        project: &checked.request.name,
+        project: &checked.name,
         version: &options.version,
         lang: Lang::from_code(&options.lang),
         folders: systems
@@ -1217,6 +1301,7 @@ pub fn package_web_all_with(
         wss: production.is_some_and(|p| p.uses_wss),
         secrets: &secrets,
         own_sessions: production.is_some_and(|p| p.own_sessions),
+        serves: checked.serves,
     });
     let readme_stage = stage.join("README.txt");
     if let Err(e) = std::fs::write(&readme_stage, readme_text) {
@@ -1224,7 +1309,7 @@ pub fn package_web_all_with(
         return Err(PackageError::Failed(format!("cannot write README.txt: {e}")));
     }
     // Spec 122: the mark that lets the next package replace this folder.
-    let marker = format!("{} — an install package made by PowerRustCOBOL AI {}. Package Project may replace this folder.\n", checked.request.name, options.version);
+    let marker = format!("{} — an install package made by PowerRustCOBOL AI {}. Package Project may replace this folder.\n", checked.name, options.version);
     if let Err(e) = std::fs::write(stage.join(PACKAGE_MARKER), marker) {
         let _ = std::fs::remove_dir_all(&stage);
         return Err(PackageError::Failed(format!("cannot write {PACKAGE_MARKER}: {e}")));
@@ -1264,6 +1349,7 @@ pub fn package_web_all_with(
         systems,
         missing,
         has_backend: production.is_some(),
+        serves: checked.serves,
         wss: production.is_some_and(|p| p.uses_wss),
         required_secrets: secrets,
         seconds: started.elapsed().as_secs_f64(),
@@ -1329,6 +1415,59 @@ mod tests {
             assert!(e.contains(expect), "{what}: {e}");
         }
         println!("production settings: {} refusals, each names its setting", cases.len());
+    }
+
+    /// A Desktop application sends no `Origin` and a Mobile one its web view's: each is let in, and no page's origin is
+    /// added; what the project says itself stays.
+    #[test]
+    fn an_applications_backend_lets_the_application_in_and_names_no_page() {
+        let url = "wss://prc-server.invalid/ws";
+        let of = |source: &str, serves| production_config_for(source, "backend/backend.toml", url, serves).unwrap_or_else(|e| panic!("{serves:?}: {e}"));
+        let desktop = of(GOOD, Serves::Desktop);
+        assert!(desktop.text.contains("allow_missing_origin = true") && !desktop.text.contains("allowed_origins"), "{}", desktop.text);
+        assert!(desktop.uses_wss && desktop.text.contains("# the project's own comment"));
+        let said = GOOD.replace("listen = \"127.0.0.1:8443\"", "listen = \"127.0.0.1:8443\"\nallow_missing_origin = false\nallowed_origins = [\"https://tool.example.com\"]");
+        let kept = of(&said, Serves::Desktop);
+        assert!(kept.text.contains("allow_missing_origin = false") && kept.text.contains("[\"https://tool.example.com\"]"), "{}", kept.text);
+        let mobile = of(&said, Serves::Mobile);
+        assert!(mobile.text.contains("allowed_origins = [\"https://tool.example.com\", \"tauri://localhost\", \"http://tauri.localhost\", \"https://tauri.localhost\"]"), "{}", mobile.text);
+        assert!(!of(GOOD, Serves::Mobile).text.contains("allow_missing_origin"));
+        for p in [&desktop, &kept, &mobile] {
+            assert!(!p.text.contains("prc-server.invalid"), "no page's origin: {}", p.text);
+        }
+    }
+
+    /// The Check of a Desktop and of a Mobile project: its Backend is what is packaged, so one without is refused; a
+    /// Mobile one suggests the server its application calls; and the server's page says the project's name and no more.
+    #[test]
+    fn a_desktop_or_mobile_project_is_packaged_for_its_backend_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let project = |name: &str, more: &str| {
+            let dir = tmp.path().join(name);
+            std::fs::create_dir_all(dir.join("backend")).unwrap();
+            let manifest = dir.join(format!("{name}.project.toml"));
+            std::fs::write(&manifest, format!("[project]\nname = \"{name} & Co\"\nversion = \"1.0.0\"\n{more}")).unwrap();
+            std::fs::write(dir.join("backend").join("backend.toml"), GOOD).unwrap();
+            (dir, manifest)
+        };
+        let mobile = "kind = \"mobile\"\n\n[mobile]\nplatform = \"android\"\ndevice = \"phone\"\nbackend_url = \"wss://shop.example.com:9443/ws\"\n";
+        for (name, more, serves, server) in [("Desk", "", Serves::Desktop, ""), ("Phone", mobile, Serves::Mobile, "shop.example.com")] {
+            let (dir, manifest) = project(name, more);
+            let e = check_project(&manifest).err().expect("no Backend");
+            assert!(matches!(&e, PackageError::Refused(why) if why.contains("no Backend (backend/exports.toml)")), "{e}");
+            std::fs::write(dir.join("backend").join("exports.toml"), "[contract]\nversion = \"1.0.0\"\n").unwrap();
+            let c = check_project(&manifest).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!((c.name.as_str(), c.serves, c.server_name.as_str(), c.request.is_none()), (format!("{name} & Co").as_str(), serves, server, true));
+            let mut began = false;
+            let page = make_page(&c, || began = true).unwrap();
+            assert!(!began, "there is no page to build");
+            let html = std::fs::read_to_string(page.bundle.join("index.html")).unwrap();
+            assert!(html.contains(&format!("<h1>{name} &amp; Co</h1>")), "{html}");
+            assert!(page.headers.iter().any(|(k, v)| k == "Content-Security-Policy" && v.contains("default-src 'none'")));
+            let left = page.bundle.clone();
+            drop(page);
+            assert!(!left.exists(), "the page's folder goes away");
+        }
     }
 
     /// Spec 122: the folders a package may go into, and the ones it may not.

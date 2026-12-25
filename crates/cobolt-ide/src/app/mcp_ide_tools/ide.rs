@@ -653,10 +653,10 @@ impl CoboltApp {
         let what = match key.as_str() {
             "newproject" => return dialog("create_project"),
             "openproject" => return dialog("open_project"),
-            "packageproject" => return dialog("package_project"),
+            "packageproject" | "packagethebackend" | "packagebackend" => return dialog("package_project"),
             "installonthiscomputer" | "installhere" | "install" => {
-                if !self.is_server_web_project() {
-                    return Err("Install on This Computer is for a Web project".into());
+                if self.install_package().is_none() {
+                    return Err("Install on This Computer is for a Web project, or a Desktop or Mobile one with a Backend".into());
                 }
                 self.do_install_here();
                 "opened Install on This Computer: the developer answers it, and the system asks for an administrator's password"

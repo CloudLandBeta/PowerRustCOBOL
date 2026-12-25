@@ -107,6 +107,7 @@ fn insight_nginx_serves_versions_pointers_and_archived_pages_as_planned() {
         server_name: "_".into(),
         wss: false,
         insights: true,
+        serves: Default::default(),
     };
     let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let site = install

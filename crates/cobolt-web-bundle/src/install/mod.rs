@@ -11,7 +11,7 @@ pub mod run;
 mod unix;
 mod windows;
 
-pub use messages::{msg, Lang, TABLE};
+pub use messages::{msg, msg_for, Lang, TABLE};
 pub use readme::{readme, Missing, Readme, ReadmeFolder};
 
 /// The host the page and the Backend's settings carry in a package (spec 119): the installer writes the server's name or
@@ -44,6 +44,41 @@ impl TargetOs {
         match self {
             TargetOs::Windows => "ps1",
             _ => "sh",
+        }
+    }
+}
+
+/// Who calls the Backend of a package: the site the package carries (a Web project), or an application installed on
+/// people's own computers or devices (a Desktop or Mobile project, whose package is its Backend alone).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Serves {
+    #[default]
+    Site,
+    Desktop,
+    Mobile,
+}
+
+impl Serves {
+    /// The package carries no site: what calls the Backend is an application installed elsewhere.
+    pub fn is_app(self) -> bool {
+        self != Serves::Site
+    }
+
+    /// The word the script's header holds.
+    pub fn word(self) -> &'static str {
+        match self {
+            Serves::Site => "site",
+            Serves::Desktop => "desktop",
+            Serves::Mobile => "mobile",
+        }
+    }
+
+    /// [`Serves::word`] read back; a script older than the word installs a site.
+    pub fn from_word(word: &str) -> Serves {
+        match word {
+            "desktop" => Serves::Desktop,
+            "mobile" => Serves::Mobile,
+            _ => Serves::Site,
         }
     }
 }
@@ -85,6 +120,8 @@ pub struct Install<'a> {
     pub wss: bool,
     /// The package carries Visual Insights: the site gains their three locations ([`crate::csp::nginx_insights`]).
     pub insights: bool,
+    /// Who calls the Backend; a package for an application carries no site, and always a Backend and `wss`.
+    pub serves: Serves,
 }
 
 impl Install<'_> {
@@ -173,7 +210,8 @@ impl Install<'_> {
         if let Some(b) = &self.backend {
             let a = &b.addr;
             s.push_str(&format!(
-                "\n    # The Backend: the page opens its address ([web] backend_url) and nginx hands it to the service on loopback.\n    location /ws {{\n        proxy_pass http://{a};\n        proxy_http_version 1.1;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection \"upgrade\";\n        proxy_set_header Host $host;\n        proxy_read_timeout 3600s;\n        proxy_send_timeout 3600s;\n    }}\n    location /auth/ {{\n        proxy_pass http://{a};\n        proxy_set_header Host $host;\n        proxy_set_header X-Forwarded-Proto $scheme;\n    }}\n"
+                "\n    # The Backend: {} and nginx hands it to the service on loopback.\n    location /ws {{\n        proxy_pass http://{a};\n        proxy_http_version 1.1;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection \"upgrade\";\n        proxy_set_header Host $host;\n        proxy_read_timeout 3600s;\n        proxy_send_timeout 3600s;\n    }}\n    location /auth/ {{\n        proxy_pass http://{a};\n        proxy_set_header Host $host;\n        proxy_set_header X-Forwarded-Proto $scheme;\n    }}\n",
+                if self.serves.is_app() { "the application opens its address" } else { "the page opens its address ([web] backend_url)" }
             ));
         }
         s.push_str("}\n");
@@ -257,6 +295,7 @@ mod tests {
             server_name: "oficina.example.com".into(),
             wss,
             insights: false,
+            serves: Serves::Site,
         }
     }
 

@@ -2998,6 +2998,20 @@ impl CoboltApp {
         self.cobolt_project.as_ref().is_some_and(|p| p.kind() == cobolt_compiler::project_kind::ProjectKind::Web)
     }
 
+    /// The install package the open project has (spec 118; spec 117 M15): a Web project's own, or the Backend of a Desktop
+    /// or Mobile project that has one. `None`: nothing of it goes on a server.
+    fn install_package(&self) -> Option<cobolt_project_tools::web::package::Serves> {
+        use cobolt_compiler::project_kind::ProjectKind;
+        use cobolt_project_tools::web::package::Serves;
+        let kind = self.cobolt_project.as_ref()?.kind();
+        let has_backend = || self.project_path.as_deref().and_then(Path::parent).is_some_and(|d| d.join("backend").join("exports.toml").is_file());
+        match kind {
+            ProjectKind::Web => Some(Serves::Site),
+            ProjectKind::Desktop => has_backend().then_some(Serves::Desktop),
+            ProjectKind::Mobile => has_backend().then_some(Serves::Mobile),
+        }
+    }
+
     /// What the web Preview needs to know about the open project.
     fn web_launch(&self) -> Option<WebLaunch> {
         let p = self.cobolt_project.as_ref()?;
@@ -6358,7 +6372,18 @@ impl CoboltApp {
         );
     }
 
-    /// Package the open Web project for every system this computer can make, into `<project>/dist/backend` (spec 118): the
+    /// File ▸ Package the Backend… (spec 117 M15): the install package of a Desktop or Mobile project's Backend, for the
+    /// server the application calls, through the same window. Package Project keeps its zip of the sources.
+    fn do_package_backend(&mut self) {
+        if !self.allow_data_binding_project_action(BindingActionGate::PackageProject) {
+            return;
+        }
+        if self.install_package().is_some() {
+            self.open_package_modal();
+        }
+    }
+
+    /// Package the open Web project, or the Backend of a Desktop or Mobile one, for every system this computer can make, into `<project>/dist/backend` (spec 118): the
     /// page is built once, then each system's Backend. The work runs on a thread; each step is said in the Output panel as
     /// it begins, and the result when it ends ([`Self::poll_web_package`]). `runner_dir` is a folder of runners of other
     /// systems (the `package_project` tool's). Answers the folder the package goes into, or `None` when it did not start.
@@ -6369,9 +6394,7 @@ impl CoboltApp {
     /// [`Self::package_web_all`] into `to` (`None`: `<project>/dist/backend`), with the installers and the README in `lang`
     /// (`None`: the IDE's language) (spec 122).
     fn package_web_all_to(&mut self, runner_dir: Option<PathBuf>, to: Option<PathBuf>, lang: Option<&'static str>) -> Option<PathBuf> {
-        if !self.is_server_web_project() {
-            return None;
-        }
+        let serves = self.install_package()?;
         if self.web_package.is_some() || self.pending_build_rx.is_some() || self.web_preview.building() {
             self.output.push_status(self.lang.tr().status_build_already_running.to_owned());
             return None;
@@ -6388,21 +6411,23 @@ impl CoboltApp {
         let run = crate::web_package::Run::start(manifest, lang.unwrap_or(self.lang.code()), runner_dir, to, self.egui_ctx.clone());
         let dir = run.dir.clone();
         let tr = self.lang.tr();
-        self.output.push_status(crate::web_package::started_line(&tr, &name, &dir));
+        self.output.push_status(crate::web_package::started_line(&tr, &name, &dir, serves));
         self.web_package = Some(run);
         Some(dir)
     }
 
-    /// File ▸ Package Project… on a Web project (spec 122): the window, or — while its packaging runs — the window again.
+    /// File ▸ Package Project… on a Web project (spec 122), Package the Backend… on another: the window, or — while its
+    /// packaging runs — the window again.
     fn open_package_modal(&mut self) {
         if self.package_modal.is_some() {
             self.package_modal_open = true;
             return;
         }
+        let Some(serves) = self.install_package() else { return };
         let (Some(manifest), Some(project)) = (self.project_path.as_ref(), self.cobolt_project.as_ref()) else { return };
         let last = self.package_choices.get(manifest).cloned();
         let dir = manifest.parent().unwrap_or(Path::new(".")).to_path_buf();
-        self.package_modal = Some(crate::panels::package_modal::PackageModal::new(&project.project.name, &dir, last, self.lang));
+        self.package_modal = Some(crate::panels::package_modal::PackageModal::new(&project.project.name, serves, &dir, last, self.lang));
         self.package_modal_open = true;
     }
 
@@ -6460,7 +6485,7 @@ impl CoboltApp {
     /// File ▸ Install on This Computer… (spec 120): open the window over the package of this computer's system in
     /// `<project>/dist/backend`. The window runs that package's own installer; with no package it offers to make one.
     fn do_install_here(&mut self) {
-        if !self.is_server_web_project() {
+        if self.install_package().is_none() {
             return;
         }
         if self.install_modal.as_ref().is_some_and(|m| m.running()) {
@@ -13994,8 +14019,15 @@ impl CoboltApp {
                     self.do_package_project(); ui.close();
                 }
             }
+            Item::PackageBackend => {
+                // A Web project's Backend goes with its page: Package Project makes both.
+                let enabled = has_project && !self.is_server_web_project() && self.install_package().is_some();
+                if ui.add_enabled(enabled, egui::Button::new(tr.menu_package_backend)).clicked() {
+                    self.do_package_backend(); ui.close();
+                }
+            }
             Item::InstallHere => {
-                let enabled = has_project && self.is_server_web_project();
+                let enabled = has_project && self.install_package().is_some();
                 if ui.add_enabled(enabled, egui::Button::new(tr.menu_install_here)).clicked() {
                     self.do_install_here(); ui.close();
                 }

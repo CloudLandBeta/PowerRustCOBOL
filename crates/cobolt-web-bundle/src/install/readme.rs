@@ -3,7 +3,7 @@
 //! and why, and what to do when something fails. Plain text, in the package's language, with CRLF line ends so that every
 //! Notepad shows it as lines.
 
-use super::{with_slots, Lang, TargetOs};
+use super::{with_slots, Lang, Serves, TargetOs};
 
 /// One folder of the package: a complete package of one system.
 #[derive(Debug, Clone)]
@@ -44,6 +44,8 @@ pub struct Readme<'a> {
     /// The Backend's `[auth] own_sessions = true`: the application signs its users in itself and the Backend accepts
     /// no outside sign-in (spec 121). The README says so, so whoever installs it knows where the protection is.
     pub own_sessions: bool,
+    /// Who calls the Backend. A package for an application has no site: it says how the application reaches the server.
+    pub serves: Serves,
 }
 
 type Row = (&'static str, [&'static str; 6]);
@@ -61,6 +63,17 @@ const TEXT: &[Row] = &[
             "PowerRustCOBOL AI {} で作成。インストールの前にお読みください。",
             "由 PowerRustCOBOL AI {} 生成。安装前请先阅读。",
             "Créé par PowerRustCOBOL AI {}. À lire avant d'installer.",
+        ],
+    ),
+    (
+        "what_app",
+        [
+            "This package installs the Backend of {} on a server: the programs and the data the application calls. The application itself is installed on people's own computers or devices, not by this package.",
+            "Este paquete instala en un servidor el Backend de {}: los programas y los datos a los que llama la aplicación. La aplicación en sí se instala en los equipos o dispositivos de las personas, no con este paquete.",
+            "Este pacote instala num servidor o Backend de {}: os programas e os dados que a aplicação chama. A aplicação em si é instalada nos computadores ou aparelhos das pessoas, não por este pacote.",
+            "このパッケージは {} の Backend（アプリケーションが呼び出すプログラムとデータ）をサーバーにインストールします。アプリケーション本体は各利用者のコンピューターまたはデバイスにインストールするもので、このパッケージには含まれません。",
+            "此安装包在服务器上安装 {} 的后端：应用所调用的程序和数据。应用本身安装在用户自己的计算机或设备上，不由此安装包安装。",
+            "Ce paquet installe sur un serveur le Backend de {} : les programmes et les données que l'application appelle. L'application elle-même s'installe sur les ordinateurs ou appareils des utilisateurs, pas avec ce paquet.",
         ],
     ),
     ("h_need", ["WHAT YOU NEED", "LO QUE NECESITA", "O QUE VOCÊ PRECISA", "必要なもの", "准备事项", "CE QU'IL VOUS FAUT"]),
@@ -106,6 +119,28 @@ const TEXT: &[Row] = &[
             "その名前または IP アドレスの証明書と秘密鍵（2 つの PEM ファイル）。ページは暗号化された接続（https）でのみ Backend に接続します。",
             "该名称或 IP 地址的证书及其私钥（两个 PEM 文件）：页面只通过加密连接（https）访问后端。",
             "Un certificat pour ce nom ou cette adresse IP et sa clé privée, en deux fichiers PEM : la page ne joint son Backend que par une connexion chiffrée (https).",
+        ],
+    ),
+    (
+        "need_name_app",
+        [
+            "The server's name or IP address, as the application will call it. The installer asks for it.",
+            "El nombre o la dirección IP del servidor, tal como lo llamará la aplicación. El instalador lo pregunta.",
+            "O nome ou o endereço IP do servidor, como a aplicação vai chamá-lo. O instalador pergunta.",
+            "アプリケーションが接続するサーバー名または IP アドレス。インストーラーが尋ねます。",
+            "应用连接服务器时使用的名称或 IP 地址。安装程序会询问。",
+            "Le nom ou l'adresse IP du serveur, tel que l'application l'appellera. L'installateur le demande.",
+        ],
+    ),
+    (
+        "need_cert_app",
+        [
+            "A certificate for that name or IP address and its private key, as two PEM files: the application reaches the Backend only over an encrypted connection (wss).",
+            "Un certificado para ese nombre o dirección IP y su clave privada, en dos archivos PEM: la aplicación solo llega al Backend por una conexión cifrada (wss).",
+            "Um certificado para esse nome ou endereço IP e a chave privada dele, em dois arquivos PEM: a aplicação só chega ao Backend por uma conexão criptografada (wss).",
+            "その名前または IP アドレスの証明書と秘密鍵（2 つの PEM ファイル）。アプリケーションは暗号化された接続（wss）でのみ Backend に接続します。",
+            "该名称或 IP 地址的证书及其私钥（两个 PEM 文件）：应用只通过加密连接（wss）访问后端。",
+            "Un certificat pour ce nom ou cette adresse IP et sa clé privée, en deux fichiers PEM : l'application ne joint le Backend que par une connexion chiffrée (wss).",
         ],
     ),
     (
@@ -191,6 +226,51 @@ const TEXT: &[Row] = &[
             "各質問では角かっこ内に値が提案されます。そのままでよければ Enter を押してください。最後にサイトのアドレスが表示されます。",
             "每个问题都会在方括号中给出建议值：按 Enter 即可保留。最后，安装程序会显示站点地址。",
             "Chaque question propose une valeur entre crochets : appuyez sur Entrée pour la garder. À la fin, l'installateur affiche l'adresse du site.",
+        ],
+    ),
+    (
+        "inst_answers_app",
+        [
+            "Each question proposes a value in brackets: press Enter to keep it. At the end, the installer prints the address the application calls.",
+            "Cada pregunta propone un valor entre corchetes: pulse Intro para mantenerlo. Al final, el instalador muestra la dirección a la que llama la aplicación.",
+            "Cada pergunta propõe um valor entre colchetes: tecle Enter para mantê-lo. No final, o instalador mostra o endereço que a aplicação chama.",
+            "各質問では角かっこ内に値が提案されます。そのままでよければ Enter を押してください。最後にアプリケーションが接続するアドレスが表示されます。",
+            "每个问题都会在方括号中给出建议值：按 Enter 即可保留。最后，安装程序会显示应用所连接的地址。",
+            "Chaque question propose une valeur entre crochets : appuyez sur Entrée pour la garder. À la fin, l'installateur affiche l'adresse que l'application appelle.",
+        ],
+    ),
+    ("h_connect", ["CONNECT THE APPLICATION", "CONECTAR LA APLICACIÓN", "CONECTAR A APLICAÇÃO", "アプリケーションの接続", "连接应用", "CONNECTER L'APPLICATION"]),
+    (
+        "connect_desktop",
+        [
+            "On each computer that runs the application, set this environment variable to the address the installer printed, then start the application:",
+            "En cada equipo que ejecuta la aplicación, asigne a esta variable de entorno la dirección que mostró el instalador y luego inicie la aplicación:",
+            "Em cada computador que roda a aplicação, defina esta variável de ambiente com o endereço que o instalador mostrou e depois abra a aplicação:",
+            "アプリケーションを実行する各コンピューターで、次の環境変数にインストーラーが表示したアドレスを設定してから、アプリケーションを起動してください:",
+            "在运行该应用的每台计算机上，将以下环境变量设为安装程序显示的地址，然后启动应用：",
+            "Sur chaque ordinateur qui exécute l'application, donnez à cette variable d'environnement l'adresse affichée par l'installateur, puis lancez l'application :",
+        ],
+    ),
+    (
+        "connect_token",
+        [
+            "If the application does not sign its users in itself, set the user's access token too, or where to read it (env:NAME or file:PATH):",
+            "Si la aplicación no identifica ella misma a sus usuarios, defina también el token de acceso del usuario, o de dónde leerlo (env:NAME o file:PATH):",
+            "Se a aplicação não faz ela mesma o login dos usuários, defina também o token de acesso do usuário, ou de onde lê-lo (env:NAME ou file:PATH):",
+            "アプリケーションが自分でユーザーをサインインさせない場合は、ユーザーのアクセストークン、またはその読み取り元（env:NAME または file:PATH）も設定してください:",
+            "如果应用不自行完成用户登录，还需设置用户的访问令牌，或读取它的位置（env:NAME 或 file:PATH）：",
+            "Si l'application ne connecte pas elle-même ses utilisateurs, définissez aussi le jeton d'accès de l'utilisateur, ou l'endroit où le lire (env:NAME ou file:PATH) :",
+        ],
+    ),
+    (
+        "connect_mobile",
+        [
+            "The application carries the address of its Backend. When the address the installer printed is another one, the developer sets it as the Backend address in Mobile Settings and builds the application again.",
+            "La aplicación lleva dentro la dirección de su Backend. Si la dirección que mostró el instalador es otra, el desarrollador la define como dirección del Backend en la configuración móvil y vuelve a compilar la aplicación.",
+            "A aplicação leva dentro dela o endereço do Backend. Se o endereço que o instalador mostrou for outro, o desenvolvedor o define como endereço do Backend nas configurações móveis e compila a aplicação de novo.",
+            "アプリケーションには Backend のアドレスが組み込まれています。インストーラーが表示したアドレスと異なる場合は、開発者がモバイル設定で Backend のアドレスを変更し、アプリケーションをビルドし直します。",
+            "应用中包含其后端的地址。如果安装程序显示的地址不同，开发者需在移动设置中将其设为后端地址，并重新构建应用。",
+            "L'application contient l'adresse de son Backend. Si l'adresse affichée par l'installateur est différente, le développeur l'indique comme adresse du Backend dans les paramètres mobiles et recompile l'application.",
         ],
     ),
     ("h_update", ["UPDATE OR REINSTALL", "ACTUALIZAR O REINSTALAR", "ATUALIZAR OU REINSTALAR", "更新・再インストール", "更新或重新安装", "METTRE À JOUR OU RÉINSTALLER"]),
@@ -311,6 +391,10 @@ const TEXT: &[Row] = &[
     ),
 ];
 
+/// The environment variables a Desktop application reads its Backend from (`cobolt_server::client`, documented).
+const URL_VARIABLE: &str = "COBOLT_BACKEND_URL";
+const TOKEN_VARIABLE: &str = "COBOLT_BACKEND_TOKEN";
+
 fn t(key: &str, lang: Lang) -> &'static str {
     let row = TEXT.iter().find(|(k, _)| *k == key).map(|(_, r)| r).unwrap_or_else(|| panic!("no README text {key}"));
     row[Lang::ALL.iter().position(|l| *l == lang).unwrap_or(0)]
@@ -337,6 +421,11 @@ pub fn readme(r: &Readme) -> String {
     out.push(title.clone());
     out.push("=".repeat(title.chars().count().max(8)));
     out.push(fill(t("made", l), &[r.version]));
+    let app = r.serves.is_app();
+    if app {
+        out.push(String::new());
+        out.push(fill(t("what_app", l), &[r.project]));
+    }
     let heading = |out: &mut Vec<String>, key: &str| {
         out.push(String::new());
         out.push(t(key, l).to_owned());
@@ -346,9 +435,9 @@ pub fn readme(r: &Readme) -> String {
     heading(&mut out, "h_need");
     out.push(format!("- {}", t("need_admin", l)));
     out.push(format!("- {}", t("need_nginx", l)));
-    out.push(format!("- {}", t("need_name", l)));
+    out.push(format!("- {}", t(if app { "need_name_app" } else { "need_name" }, l)));
     if r.wss {
-        out.push(format!("- {}", t("need_cert", l)));
+        out.push(format!("- {}", t(if app { "need_cert_app" } else { "need_cert" }, l)));
     }
     if !r.secrets.is_empty() {
         out.push(format!("- {}", fill(t("need_secrets", l), &[&r.secrets.join(", ")])));
@@ -382,7 +471,27 @@ pub fn readme(r: &Readme) -> String {
         }
         out.push(String::new());
     }
-    out.push(t("inst_answers", l).to_owned());
+    out.push(t(if app { "inst_answers_app" } else { "inst_answers" }, l).to_owned());
+
+    match r.serves {
+        Serves::Site => {}
+        Serves::Desktop => {
+            heading(&mut out, "h_connect");
+            out.push(t("connect_desktop", l).to_owned());
+            out.push(String::new());
+            out.push(format!("    {URL_VARIABLE}=wss://NAME/ws"));
+            if !r.own_sessions {
+                out.push(String::new());
+                out.push(t("connect_token", l).to_owned());
+                out.push(String::new());
+                out.push(format!("    {TOKEN_VARIABLE}=TOKEN"));
+            }
+        }
+        Serves::Mobile => {
+            heading(&mut out, "h_connect");
+            out.push(t("connect_mobile", l).to_owned());
+        }
+    }
 
     heading(&mut out, "h_update");
     out.push(t("update", l).to_owned());
@@ -485,6 +594,7 @@ mod tests {
                 wss: true,
                 secrets: &secrets,
                 own_sessions: lang == Lang::Pt,
+                serves: Serves::Site,
             };
             let text = readme(&r);
             for must in [
@@ -528,6 +638,7 @@ mod tests {
             wss: false,
             secrets: &[],
             own_sessions: false,
+            serves: Serves::Site,
         };
         let text = readme(&site);
         for must in ["windows/", "PowerOficina-install.cmd", "powershell -ExecutionPolicy Bypass -File .\\PowerOficina-install.ps1 -NginxDir <nginx-folder> -InstallDir DIR -ServerName NAME\r\n", "any processor"] {
@@ -537,6 +648,29 @@ mod tests {
         for never in ["PEM", "NAME=value", "--cert", "NOT IN THIS PACKAGE"] {
             assert!(!text.contains(never), "{never} is not in a site-only README:\n{text}");
             checks += 1;
+        }
+        // A package of an application's Backend: what it is, how the application reaches it, and nothing of a site.
+        for lang in Lang::ALL {
+            for (serves, own) in [(Serves::Desktop, false), (Serves::Desktop, true), (Serves::Mobile, false)] {
+                let text = readme(&Readme { lang, wss: true, serves, own_sessions: own, ..site.clone() });
+                let desktop = serves == Serves::Desktop;
+                for (what, want) in [
+                    (fill(t("what_app", lang), &["Site"]), true),
+                    (t("need_name_app", lang).to_owned(), true),
+                    (t("need_cert_app", lang).to_owned(), true),
+                    (t("inst_answers_app", lang).to_owned(), true),
+                    (t("h_connect", lang).to_owned(), true),
+                    ("    COBOLT_BACKEND_URL=wss://NAME/ws".to_owned(), desktop),
+                    ("    COBOLT_BACKEND_TOKEN=TOKEN".to_owned(), desktop && !own),
+                    (t("connect_mobile", lang).to_owned(), !desktop),
+                    (t("need_name", lang).to_owned(), false),
+                    (t("need_cert", lang).to_owned(), false),
+                    (t("inst_answers", lang).to_owned(), false),
+                ] {
+                    assert_eq!(text.contains(&what), want, "{lang:?} {serves:?}: {what} in\n{text}");
+                    checks += 1;
+                }
+            }
         }
         println!("README: {checks} checks across 6 languages and a site-only package, 0 failed, {} ms", started.elapsed().as_millis());
     }

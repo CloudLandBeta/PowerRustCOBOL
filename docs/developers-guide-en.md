@@ -20216,8 +20216,33 @@ service answers on its port and puts the previous state back when it does not.
 > **Note.** `rcrun package --target` and `--fetch-runner`, and the `target` and `fetch_runner`
 > arguments of `package_project`, belong to the earlier release: they are refused, naming this
 > change. The window that chose the system and the *Package for* setting are gone, and a
-> project's `[web] package_system` is no longer read. A Desktop or Mobile project is packaged as
-> before, a zip of its sources.
+> project's `[web] package_system` is no longer read. **Package Project** on a Desktop or Mobile
+> project still makes a zip of its sources.
+
+**The Backend of a Desktop or Mobile application.** Such an application is installed on people's
+computers and devices, but its Backend — where its data and its insights' queries are — belongs on a
+server. **File ▸ Package the Backend…** (`rcrun package --backend`; the `package_project` tool with
+`backend: true`) makes the same package for it, through the same window, with the same installer. It
+is offered when the project has a Backend (`backend/exports.toml`); a Web project's Backend always
+goes with its page.
+
+| | A Web project | A Desktop or Mobile project |
+|---|---|---|
+| What the server answers | the site and the Backend at `/ws` | the Backend at `/ws`; the site is one small page with the project's name |
+| Who is let in | the site's own origin | Desktop: a program, which sends no origin (`allow_missing_origin` is set for you). Mobile: the application's own web view |
+| Insights | their pages and their data | their data; the pages are in the application |
+| At the end the installer prints | the address to open in a browser | the address the application calls, `wss://NAME/ws` |
+
+What the application needs to find it:
+
+- **Desktop** — on each computer, the variable `COBOLT_BACKEND_URL` with the address the installer
+  printed and, when the application does not sign its users in itself, `COBOLT_BACKEND_TOKEN`
+  (section 24.5). `README.txt` says it too.
+- **Mobile** — the address is built into the application: write it in **Project Settings ▸ Backend
+  address** before you build it. The installer proposes that server's name.
+
+`[server] allow_missing_origin = false`, when you wrote it yourself, is kept: a Desktop application is
+then refused. Sign-in is still required, as on any server.
 
 > **Note.** The Backend knows how to be a service: `--env-file FILE` reads its secrets from a
 > file only its account can read, `--log-file FILE` writes its log there, and on Windows
@@ -20486,6 +20511,9 @@ variables, once, and every form of the application shares one connection:
 | `COBOLT_BACKEND_TOKEN` | the token, or `env:NAME` / `file:PATH` |
 | `COBOLT_BACKEND_INTERFACE` | the Backend's `interface.json` |
 | `COBOLT_BACKEND_CERT` | one more trusted certificate, PEM |
+
+**File ▸ Package the Backend…** makes what installs that Backend on a server, and its installer
+prints the address to write here (section 23.11).
 
 **Another Backend, by name.** An insight on a desktop form can read its data from a Backend that is
 not the application's own: a head office's, say, which serves insights published there. The Viewer's
@@ -20944,7 +20972,8 @@ they left was equal. What is left is small, and each one is on the record in
 > 0.06): the server's time limit bounds it. Keep the objects a page sends small.
 
 To put a Web application on a server, use **Package Project** (section 23.11) and not these
-commands by hand.
+commands by hand; for the Backend of a Desktop or Mobile application, use **Package the Backend**
+(the same section).
 ---
 
 ## 25. Mobile applications: Android and iOS

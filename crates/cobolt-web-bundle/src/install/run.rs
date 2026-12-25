@@ -17,7 +17,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::{msg, with_slots, Lang, TargetOs};
+use super::{msg, msg_for, with_slots, Lang, Serves, TargetOs};
 
 /// What a package's installer says about itself, read from its header.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,8 +35,11 @@ pub struct ScriptFacts {
     pub required: Vec<String>,
     /// Where the script installs unless told another folder.
     pub install_default: String,
-    /// The server name the script falls back to: empty for a Backend project (spec 119), `_` without one.
+    /// The server name the script falls back to: empty for a Backend project (spec 119) unless the project names its
+    /// server, `_` without a Backend.
     pub server_default: String,
+    /// Who calls the Backend: the package's own site, or an application installed elsewhere.
+    pub serves: Serves,
 }
 
 /// `'text'` of a shell script back to `text` (`'\''` is a quote).
@@ -77,6 +80,7 @@ pub fn parse_script(text: &str, windows: bool) -> Option<ScriptFacts> {
             required,
             install_default: format!(r"{}\{folder}", program_files.trim_end_matches('\\')),
             server_default: s("ServerNameDefault")?,
+            serves: Serves::from_word(&s("Serves").unwrap_or_default()),
         })
     } else {
         let get = |name: &str| text.lines().find_map(|l| l.strip_prefix(&format!("{name}="))).map(str::trim);
@@ -95,6 +99,7 @@ pub fn parse_script(text: &str, windows: bool) -> Option<ScriptFacts> {
             required: s("REQUIRED")?.split_whitespace().map(str::to_owned).collect(),
             install_default: s("INSTALL_DEFAULT")?,
             server_default: s("SERVER_NAME_DEFAULT")?,
+            serves: Serves::from_word(&s("SERVES").unwrap_or_default()),
         })
     }
 }
@@ -190,7 +195,7 @@ pub fn suggest(facts: &ScriptFacts) -> Suggested {
         s.install_dir = facts.install_default.clone();
     }
     if s.server_name.is_empty() {
-        s.server_name = if facts.has_backend { this_computer_name() } else { facts.server_default.clone() };
+        s.server_name = if facts.server_default.is_empty() { this_computer_name() } else { facts.server_default.clone() };
     }
     s
 }
@@ -280,7 +285,7 @@ pub fn check(facts: &ScriptFacts, a: &Answers, secrets_kept: bool, lang: Lang) -
     } else if !name.chars().all(|c| c.is_ascii_alphanumeric() || "._* -".contains(c)) {
         out.push((Field::ServerName, fill("e_name", lang, &[name])));
     } else if facts.has_backend && (a.page_host() == "_" || a.page_host().contains('*')) {
-        out.push((Field::ServerName, fill("e_host", lang, &[a.page_host()])));
+        out.push((Field::ServerName, with_slots(msg_for("e_host", facts.serves, lang), |_| a.page_host().to_owned())));
     }
     if facts.wss {
         for (field, v) in [(Field::Cert, &a.cert), (Field::Key, &a.key)] {
@@ -459,6 +464,10 @@ mod tests {
     use crate::install::{BackendFacts, Install};
 
     fn install(os: TargetOs, backend: bool, wss: bool) -> String {
+        install_for(os, backend, wss, Serves::Site)
+    }
+
+    fn install_for(os: TargetOs, backend: bool, wss: bool, serves: Serves) -> String {
         let headers: Vec<(String, String)> = Vec::new();
         let i = Install {
             project: "Power O'ficina",
@@ -472,6 +481,7 @@ mod tests {
             server_name: if backend { String::new() } else { "_".into() },
             wss,
             insights: false,
+            serves,
         };
         i.script()
     }
@@ -500,7 +510,27 @@ mod tests {
             }
         }
         assert!(parse_script("#!/bin/sh\necho hello\n", false).is_none());
-        println!("installer headers read: {checked} of 6");
+        // Who calls the Backend: the word is read back, its messages are the application's, and a script made before the
+        // word existed installs a site.
+        for os in [TargetOs::Linux, TargetOs::Windows] {
+            let win = os == TargetOs::Windows;
+            for serves in [Serves::Site, Serves::Desktop, Serves::Mobile] {
+                let text = install_for(os, true, true, serves);
+                let f = parse_script(&text, win).unwrap();
+                assert_eq!(f.serves, serves, "{os:?}");
+                for key in ["q_server", "d_address", "e_host"] {
+                    let words = msg_for(key, serves, Lang::En).split("{}").next().unwrap();
+                    assert!(text.contains(words), "{os:?} {serves:?}: {key}");
+                }
+                let a = Answers { server_name: "*".into(), ..Default::default() };
+                let said = check(&f, &a, true, Lang::En).into_iter().find(|(f, _)| *f == Field::ServerName).unwrap().1;
+                assert_eq!(said.contains("the application reaches"), serves.is_app(), "{said}");
+                checked += 1;
+            }
+            let older = install_for(os, true, true, Serves::Site).lines().filter(|l| !l.to_ascii_uppercase().trim_start_matches('$').starts_with("SERVES")).collect::<Vec<_>>().join("\n");
+            assert_eq!(parse_script(&older, win).unwrap().serves, Serves::Site);
+        }
+        println!("installer headers read: {checked} of 12");
     }
 
     fn facts(os: TargetOs) -> ScriptFacts {

@@ -22,7 +22,7 @@ pub fn menu_tool(item: Item) -> &'static str {
         Item::NewProject => "create_project",
         Item::OpenProject => "open_project",
         Item::SaveProject | Item::Save => "save_project",
-        Item::PackageProject => "package_project",
+        Item::PackageProject | Item::PackageBackend => "package_project",
         Item::BuildBinary => "build",
         Item::DebugSettings | Item::PlatformSdkLocation | Item::BuildFolder => "set_ide_settings",
         Item::ReindexKnowledgeBases => "project_kb_reindex",

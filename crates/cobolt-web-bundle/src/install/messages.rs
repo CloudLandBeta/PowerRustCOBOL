@@ -50,6 +50,17 @@ pub fn msg(key: &str, lang: Lang) -> &'static str {
     }
 }
 
+/// [`msg`] as a package says it to whoever installs it: a package that carries a Backend and no site (`serves` is an
+/// application) has its own words for what the others call the page or the site, under the key with `_app` at its end.
+pub fn msg_for(key: &str, serves: super::Serves, lang: Lang) -> &'static str {
+    let own = if serves.is_app() { msg(&format!("{key}_app"), lang) } else { "" };
+    if own.is_empty() {
+        msg(key, lang)
+    } else {
+        own
+    }
+}
+
 type Row = (&'static str, [&'static str; 6]);
 
 pub const TABLE: &[Row] = &[
@@ -261,6 +272,17 @@ pub const TABLE: &[Row] = &[
         ],
     ),
     (
+        "e_host_app",
+        [
+            "{}: the application reaches the server by its first name, so it must be a name or an IPv4 address, not * or _",
+            "{}: la aplicación llega al servidor por el primer nombre, que debe ser un nombre o una dirección IPv4, no * ni _",
+            "{}: a aplicação chega ao servidor pelo primeiro nome, que deve ser um nome ou um endereço IPv4, não * nem _",
+            "{}: アプリケーションは最初の名前でサーバーに接続するため、名前か IPv4 アドレスにしてください（* や _ は不可）",
+            "{}：应用通过第一个名称访问服务器，因此它必须是名称或 IPv4 地址，不能是 * 或 _",
+            "{} : l'application joint le serveur par le premier nom, qui doit être un nom ou une adresse IPv4, pas * ni _",
+        ],
+    ),
+    (
         "e_cert",
         [
             "this application uses wss://: give {} and {} (PEM files)",
@@ -465,6 +487,17 @@ pub const TABLE: &[Row] = &[
         ],
     ),
     ("d_address", ["Address: {}", "Dirección: {}", "Endereço: {}", "アドレス: {}", "地址：{}", "Adresse : {}"]),
+    (
+        "d_address_app",
+        [
+            "Address the application calls: {}",
+            "Dirección a la que llama la aplicación: {}",
+            "Endereço que a aplicação chama: {}",
+            "アプリケーションが接続するアドレス: {}",
+            "应用所连接的地址：{}",
+            "Adresse que l'application appelle : {}",
+        ],
+    ),
     ("d_service", ["Service: {}", "Servicio: {}", "Serviço: {}", "サービス: {}", "服务：{}", "Service : {}"]),
     ("d_status", ["Check the state: {}", "Ver el estado: {}", "Ver o estado: {}", "状態の確認: {}", "查看状态：{}", "Voir l'état : {}"]),
     ("d_log", ["Show the log: {}", "Ver el registro: {}", "Ver o log: {}", "ログの表示: {}", "查看日志：{}", "Voir le journal : {}"]),
@@ -512,6 +545,17 @@ pub const TABLE: &[Row] = &[
             "サーバー名または IP アドレス（サイトを開くときに入力するもの。http:// や https:// は不要）",
             "服务器名称或 IP 地址（打开站点时输入的内容，不含 http:// 或 https://）",
             "Nom ou adresse IP du serveur : ce que l'on tape pour ouvrir le site, sans http:// ni https://",
+        ],
+    ),
+    (
+        "q_server_app",
+        [
+            "Server name or IP address: the one the application calls, without wss:// or https://",
+            "Nombre o dirección IP del servidor: a los que llama la aplicación, sin wss:// ni https://",
+            "Nome ou endereço IP do servidor: o que a aplicação chama, sem wss:// nem https://",
+            "サーバー名または IP アドレス（アプリケーションが接続する先。wss:// や https:// は不要）",
+            "服务器名称或 IP 地址（应用所连接的服务器，不含 wss:// 或 https://）",
+            "Nom ou adresse IP du serveur : celui que l'application appelle, sans wss:// ni https://",
         ],
     ),
     (

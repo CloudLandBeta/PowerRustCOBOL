@@ -36,8 +36,9 @@ fn s(description: &str) -> Value {
 fn package_project_tool() -> Tool {
     tool(
         "package_project",
-        "Package the project as File ▸ Package Project does. A Desktop or Mobile project: a zip of its sources and assets. \
-         A Web project: the install package of every system this computer can make, in `to` or `<project>/dist/backend`: \
+        "Package the project as File ▸ Package Project does. A Desktop or Mobile project: a zip of its sources and assets, or with `backend` the install package of its Backend, for the server the \
+         application calls (spec 117). \
+         A Web project: the install package — for every system this computer can make, in `to` or `<project>/dist/backend`, \
          `README.txt` and one folder per system (`macos-aarch64`, `linux-x86_64`, …), each with `<name>.zip` (the page, \
          the Backend and its production settings), the install script and, on macOS and Windows, a launcher to \
          double-click. Started with no parameter, the script asks the nginx folder and the rest, then asks for \
@@ -49,7 +50,8 @@ fn package_project_tool() -> Tool {
          `fetch_runner` were removed (spec 118) and are refused.",
         json!({
             "to": s("Optional. A Desktop or Mobile project: an absolute, existing folder for the zip; the project folder when absent. A Web project: the absolute folder the package goes into, replacing it — a new folder, an empty one, or an earlier package's; a folder holding other files is refused; `<project>/dist/backend` when absent."),
-            "runner_dir": s("Optional, a Web project only: an absolute, existing folder that holds Backend runners of other systems, as `<folder>/<system>/prc-backend-runner` and its bill of materials."),
+            "backend": { "type": "boolean", "description": "Optional, a Desktop or Mobile project with a Backend: make the install package of that Backend instead of the zip of the sources. `to` is then as for a Web project." },
+            "runner_dir": s("Optional, an install package only (a Web project, or `backend`): an absolute, existing folder that holds Backend runners of other systems, as `<folder>/<system>/prc-backend-runner` and its bill of materials."),
         }),
         &[],
     )
@@ -353,7 +355,7 @@ mod tests {
     /// Spec 118 R12 (AC9): the tool says where a Web package goes and takes `to` and `runner_dir`, none required; `target`
     /// and `fetch_runner` are gone from its schema.
     #[test]
-    fn package_project_says_dist_backend_and_takes_two_arguments() {
+    fn package_project_says_dist_backend_and_takes_three_arguments() {
         let tool = package_project_tool();
         let description = tool.description.clone().unwrap();
         for want in ["dist/backend", "README.txt", "launcher", "runner_dir", "spec 118"] {
@@ -362,7 +364,7 @@ mod tests {
         let properties = &tool.input_schema["properties"];
         let mut keys: Vec<&str> = properties.as_object().unwrap().keys().map(String::as_str).collect();
         keys.sort_unstable();
-        assert_eq!(keys, ["runner_dir", "to"]);
+        assert_eq!(keys, ["backend", "runner_dir", "to"]);
         assert_eq!(tool.input_schema["required"], json!([]));
         assert_eq!(tools().iter().filter(|t| t.name == "package_project").count(), 1);
     }

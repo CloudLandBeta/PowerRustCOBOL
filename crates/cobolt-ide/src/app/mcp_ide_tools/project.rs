@@ -470,10 +470,16 @@ impl CoboltApp {
             .as_ref()
             .map(|p| p.project.name.to_ascii_lowercase().replace(' ', "_"))
             .ok_or("no project is open in the IDE")?;
-        let web = self.is_server_web_project();
-        // Spec 118: `runner_dir` is the one argument of a Web package; `target` and `fetch_runner` are refused naming it.
-        let runner_dir = crate::web_package::runner_dir_from_tool_args(args, web)?;
-        if web {
+        // Spec 117 M15: `backend` makes the install package of a Desktop or Mobile project's Backend; a Web project's
+        // package always has it.
+        let backend = args.get("backend").and_then(Value::as_bool).unwrap_or(false);
+        let installs = self.is_server_web_project() || backend;
+        // Spec 118: `runner_dir` is the one argument of an install package; `target` and `fetch_runner` are refused.
+        let runner_dir = crate::web_package::runner_dir_from_tool_args(args, installs)?;
+        if backend && self.install_package().is_none() {
+            return Err("this project has no Backend (backend/exports.toml), so there is nothing of it to install on a server".to_owned());
+        }
+        if installs {
             // Spec 122: `to` is the package folder; the packaging's own rules (check_destination) judge it at its first step.
             let to = match arg_str(args, "to") {
                 Some(t) => {
@@ -497,7 +503,7 @@ impl CoboltApp {
                 "status": "started",
                 "folder": dir.display().to_string(),
                 "layout": "README.txt and one folder per system this computer can make (its zip, its install script and, on macOS and Windows, a launcher to double-click); a system it cannot make is named in README.txt and read_output",
-                "note": "the page is built once, then each system's Backend (minutes the first time); read_output says each step and ends with how to install",
+                "note": "the page, when the project is a Web one, is built once, then each system's Backend (minutes the first time); read_output says each step and ends with how to install",
             }));
         }
         let dir = match arg_str(args, "to") {

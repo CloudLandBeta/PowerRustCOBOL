@@ -2,7 +2,7 @@
 //! what it did when a step fails, and can be run again to update. The Backend becomes a Windows
 //! service that runs as its own virtual account (`NT SERVICE\<name>`), with no password to keep.
 
-use super::{msg, ps_quote, usage_lines, with_slots, Install, KEYS};
+use super::{msg, msg_for, ps_quote, usage_lines, with_slots, Install, KEYS};
 
 pub(super) fn script(i: &Install) -> String {
     let b = i.backend.as_ref();
@@ -28,6 +28,7 @@ pub(super) fn script(i: &Install) -> String {
     s.push_str(&format!("$Port = {}\n", b.map(|b| b.port).unwrap_or(0)));
     s.push_str(&flag("Wss", i.wss));
     s.push_str(&flag("HasBackend", b.is_some()));
+    s.push_str(&var("Serves", i.serves.word()));
     s.push_str(&flag("HasKb", b.is_some_and(|b| b.has_kb)));
     s.push_str(&var("ServerNameDefault", &i.server_name));
     s.push_str(&var("Placeholder", super::SERVER_PLACEHOLDER));
@@ -37,7 +38,7 @@ pub(super) fn script(i: &Install) -> String {
 
     s.push_str("$M = @{\n");
     for key in KEYS {
-        s.push_str(&format!("    {} = {}\n", ps_quote(key), ps_quote(&with_slots(msg(key, i.lang), |n| format!("{{{n}}}")))));
+        s.push_str(&format!("    {} = {}\n", ps_quote(key), ps_quote(&with_slots(msg_for(key, i.serves, i.lang), |n| format!("{{{n}}}")))));
     }
     s.push_str("}\n\n");
 
@@ -551,7 +552,10 @@ try {
 
     if ($Update) { Say (Msg 'done_update') } else { Say (Msg 'done') }
     $scheme = if ($Wss) { 'https' } else { 'http' }
-    Write-Host (Msg 'd_address' @(($scheme + '://' + ($ServerName -split ' ')[0] + '/')))
+    $address = $scheme + '://' + ($ServerName -split ' ')[0] + '/'
+    # A package with no site: what the application calls.
+    if ($Serves -ne 'site') { $address = 'wss://' + ($ServerName -split ' ')[0] + '/ws' }
+    Write-Host (Msg 'd_address' @($address))
     Write-Host (Msg 'd_installed' @($InstallDir))
     if ($HasBackend) {
         Write-Host (Msg 'd_service' @($Service))

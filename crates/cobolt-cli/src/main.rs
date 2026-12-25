@@ -14,7 +14,8 @@
 //! rcrun build   <file.cbl>            # compile a single console program → bin/<name>
 //! rcrun build   [cobolt.toml]         # compile a project → single native binary in bin/
 //! rcrun package [cobolt.toml]         # package project into a zip archive (a Web project: the install
-//!                                     # package of every system, in <project>/dist/backend)
+//!                                     # package of every system, in <project>/dist/backend; so does a
+//!                                     # Desktop or Mobile project's Backend, with --backend)
 //! rcrun mcp     [--project <path>]    # serve the coding-agent tools over stdio (spec 080)
 //! rcrun version                       # print version and exit
 //! ```
@@ -38,6 +39,9 @@
 //! --output <path>       Where to write the archive (default: <project-name>.zip); for a Web
 //!                       project, the folder the package goes into (default: <project>/dist/backend):
 //!                       a new folder, an empty one, or an earlier package's, which it replaces (spec 122)
+//! --backend             A Desktop or Mobile project: the install package of its Backend, for the
+//!                       server the application calls, instead of the zip of the sources; the
+//!                       other flags are then as for a Web project
 //! --lang <code>         A Web project: the language the installers and README.txt speak
 //!                       (en es pt ja zh fr; default en)
 //! --runner-dir <folder> A Web project: a folder that holds the Backend runner of other systems
@@ -852,8 +856,10 @@ fn cmd_help() {
         "         [--output <path>]               Override the output archive path\n",
         "                                         (a Web project: the package folder, default\n",
         "                                         <project>/dist/backend, every system this computer can make)\n",
-        "         [--lang <code>]                 A Web project: language of the installers and README\n",
-        "         [--runner-dir <folder>]         A Web project: a folder holding Backend runners of other systems\n",
+        "         [--backend]                     A Desktop or Mobile project: the install package of its\n",
+        "                                         Backend, for the server the application calls\n",
+        "         [--lang <code>]                 An install package: language of the installers and README\n",
+        "         [--runner-dir <folder>]         An install package: a folder holding Backend runners of other systems\n",
         "  rcrun mcp     [--project <path>]      Serve the coding-agent tools (MCP) over stdio\n",
         "                                         for the project file or folder (default: the\n",
         "                                         working directory); opens no network port\n",
@@ -1044,8 +1050,8 @@ fn rust_install_hint() -> String {
 
 // ── Package command ───────────────────────────────────────────────────────────
 
-/// Package a Web project to install on a server (spec 113): the page and the Backend are built and `dir` gets exactly
-/// two files, `<name>.zip` and the install script of the system this runs on. Exits 1 when the package is not made.
+/// Package a project to install on a server: a Web project's page and Backend (spec 113, 118), or the Backend of a
+/// Desktop or Mobile one (spec 117 M15), for every system this computer can make. Exits 1 when it is not made.
 fn package_web_command(manifest: &Path, options: cobolt_project_tools::web::package::PackageOptions) {
     use cobolt_project_tools::web::package::{package_destination, package_web_all, PackageError};
     use cobolt_project_tools::web::package::Missing;
@@ -1083,7 +1089,8 @@ fn package_web_command(manifest: &Path, options: cobolt_project_tools::web::pack
             println!("Copy the folder of the server's system to the server and double-click the launcher, or run the script there:");
             println!("it asks what it needs. README.txt says the rest.");
             if all.wss {
-                println!("The installer asks for the server's name or IP address and, since the page reaches its Backend only over wss://, the certificate and the private key (PEM) for that name.");
+                let caller = if all.serves.is_app() { "application" } else { "page" };
+                println!("The installer asks for the server's name or IP address and, since the {caller} reaches its Backend only over wss://, the certificate and the private key (PEM) for that name.");
             }
             if !all.required_secrets.is_empty() {
                 println!("The Backend reads these secrets: {}. The installer asks for each.", all.required_secrets.join(", "));
@@ -1131,6 +1138,7 @@ fn cmd_package(args: &[String]) {
     let mut target: Option<String> = None;
     let mut runner_dir: Option<PathBuf> = None;
     let mut fetch_runner = false;
+    let mut backend = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -1156,6 +1164,7 @@ fn cmd_package(args: &[String]) {
                 }
             }
             "--fetch-runner" => fetch_runner = true,
+            "--backend" => backend = true,
             "--lang" => {
                 i += 1;
                 match args.get(i) {
@@ -1205,7 +1214,8 @@ fn cmd_package(args: &[String]) {
     }
 
     if let Ok(view) = cobolt_compiler::project_manifest_view(&manifest_path) {
-        if view.kind == cobolt_compiler::project_kind::ProjectKind::Web {
+        // A Web project's package always has its Backend: `--backend` changes nothing there.
+        if backend || view.kind == cobolt_compiler::project_kind::ProjectKind::Web {
             // Spec 122: --output names the folder the package goes into; a relative one is the current folder's.
             let to = output_path.as_ref().map(|p| if p.is_absolute() { p.clone() } else { std::env::current_dir().unwrap_or_default().join(p) });
             let options = cobolt_project_tools::web::package::PackageOptions {
@@ -1221,8 +1231,14 @@ fn cmd_package(args: &[String]) {
             return;
         }
     }
+    if backend {
+        // The manifest could not be read as a project's: say why instead of writing a zip nobody asked for.
+        let why = cobolt_compiler::project_manifest_view(&manifest_path).err().unwrap_or_default();
+        eprintln!("rcrun package: --backend: {why}");
+        process::exit(1);
+    }
     if runner_dir.is_some() {
-        eprintln!("rcrun package: --runner-dir is for a Web project, whose Backend is joined to the runner of each system");
+        eprintln!("rcrun package: --runner-dir is for a Web project or, with --backend, a Desktop or Mobile one: its Backend is joined to the runner of each system");
         process::exit(2);
     }
 

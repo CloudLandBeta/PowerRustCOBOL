@@ -18,6 +18,9 @@
 //! <install>/insights-audit.log             one JSON line per change made here
 //! ```
 //!
+//! A package of a Desktop or Mobile application's Backend has no `web/insights/`: the pages are in the application, and
+//! only what the Backend serves changes here.
+//!
 //! Each change is checked first (the version carried and intact, the insight's state), then written file by file, each
 //! by a temporary file and a rename, in the order that never serves what is not there: the Backend's `target.toml`
 //! before the page's pointer when a version goes live, the page's mark before the Backend's file when an insight is
@@ -96,6 +99,11 @@ fn web_dir(root: &Path, id: &str) -> PathBuf {
     root.join("web").join("insights").join(id)
 }
 
+/// Whether the installation serves the insights' pages: not one of an application's Backend alone.
+fn has_pages(root: &Path) -> bool {
+    root.join("web").join("insights").is_dir()
+}
+
 fn version_dir(root: &Path, id: &str, n: u32) -> PathBuf {
     root.join("insights").join(id).join("versions").join(version::folder_name(n))
 }
@@ -164,7 +172,7 @@ fn check_version(root: &Path, id: &str, t: &TargetFile, n: u32) -> Result<(), St
         return Err(format!("Version {n} of {id} is not installed here (installed: {}).", if carried.is_empty() { "none".into() } else { carried.join(", ") }));
     }
     version::verify(&version_dir(root, id, n)).map(|_| ()).map_err(|e| format!("Version {n} of {id} cannot be trusted: {e}. Install the package again."))?;
-    if !web_dir(root, id).join(version::folder_name(n)).join("index.html").is_file() {
+    if has_pages(root) && !web_dir(root, id).join(version::folder_name(n)).join("index.html").is_file() {
         return Err(format!("Version {n} of {id} has no page under web/insights/{id}/{}/. Install the package again.", version::folder_name(n)));
     }
     Ok(())
@@ -178,7 +186,10 @@ pub fn apply(root: &Path, id: &str, change: Change, actor: &str, reason: &str) -
     }
     let before = read_target(root, id)?;
     let mut after = before.clone();
+    let pages = has_pages(root);
     let mark = web_dir(root, id).join(ARCHIVED_MARK);
+    // The pointer the insight's page reads, when its page is here.
+    let point = |t: &TargetFile| if pages { replace(&web_dir(root, id).join("live.json"), live_json(t).as_bytes()) } else { Ok(()) };
     let nothing = |message: String| Ok(Done { message, changed: false });
     let mut removed: Vec<u32> = Vec::new();
     let message = match change {
@@ -192,7 +203,7 @@ pub fn apply(root: &Path, id: &str, change: Change, actor: &str, reason: &str) -
             check_version(root, id, &before, n)?;
             after.live = Some(n);
             replace(&target_path(root, id), after.to_toml().as_bytes())?;
-            replace(&web_dir(root, id).join("live.json"), live_json(&after).as_bytes())?;
+            point(&after)?;
             format!("Version {n} of {id} is live on {} (was {}).", after.target, before.live.map_or("none".into(), |v| v.to_string()))
         }
         Change::Reactivate(n) => {
@@ -203,7 +214,7 @@ pub fn apply(root: &Path, id: &str, change: Change, actor: &str, reason: &str) -
             after.archived = false;
             after.live = Some(n);
             replace(&target_path(root, id), after.to_toml().as_bytes())?;
-            replace(&web_dir(root, id).join("live.json"), live_json(&after).as_bytes())?;
+            point(&after)?;
             match std::fs::remove_file(&mark) {
                 Ok(()) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -217,10 +228,13 @@ pub fn apply(root: &Path, id: &str, change: Change, actor: &str, reason: &str) -
             }
             after.archived = true;
             after.live = None;
-            replace(&mark, b"")?;
-            replace(&web_dir(root, id).join("live.json"), live_json(&after).as_bytes())?;
+            if pages {
+                replace(&mark, b"")?;
+            }
+            point(&after)?;
             replace(&target_path(root, id), after.to_toml().as_bytes())?;
-            format!("{id} is archived on {}: its page answers 410 Gone and the Backend serves none of its versions.", after.target)
+            let page = if pages { "its page answers 410 Gone and " } else { "" };
+            format!("{id} is archived on {}: {page}the Backend serves none of its versions.", after.target)
         }
         Change::Prune { keep } => {
             if keep == 0 {

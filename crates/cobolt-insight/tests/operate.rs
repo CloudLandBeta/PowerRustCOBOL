@@ -213,3 +213,22 @@ fn operate_what_the_service_reads_follows_each_change() {
     let t = target(root);
     assert!(!t.serves(1) && !t.serves(2), "an archived insight serves no version");
 }
+
+/// The Backend of a Desktop or Mobile application, installed alone: the insights' pages are in the application, so the
+/// commands change what the Backend serves and neither ask for a page nor write one.
+#[test]
+fn operate_an_applications_backend_has_no_pages_to_change() {
+    let d = install("no-pages", &[1, 2, 3], Some(3));
+    std::fs::remove_dir_all(d.0.join("web").join("insights")).unwrap();
+    let done = |c: Change| apply(&d.0, "sales", c, "ana", "").unwrap_or_else(|e| panic!("{c:?}: {e}")).message;
+    done(Change::Activate(2));
+    assert_eq!(target(&d.0).live, Some(2));
+    let said = done(Change::Archive);
+    assert!(target(&d.0).archived && !said.contains("410"), "{said}");
+    done(Change::Reactivate(1));
+    assert_eq!((target(&d.0).live, target(&d.0).archived), (Some(1), false));
+    done(Change::Prune { keep: 1 });
+    assert_eq!(target(&d.0).versions, [1, 3]);
+    assert!(!d.0.join("web").join("insights").exists(), "no page folder was made");
+    assert_eq!(audit(&d.0).len(), 4);
+}

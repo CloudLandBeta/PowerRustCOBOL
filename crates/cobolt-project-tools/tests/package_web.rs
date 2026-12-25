@@ -732,3 +732,47 @@ fn a_project_with_no_backend_gets_one_folder_per_operating_system() {
     println!("package_web_all (no Backend): {folders:?} in {:.1} s", started.elapsed().as_secs_f64());
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Spec 117 M15: the package of a Desktop project (a copy of `examples/PowerInsights`) is its Backend alone. The zip has the
+/// Backend, its data and one small page; no insight's page. The production settings let the application in without an
+/// `Origin`, and the installer and the README speak of the application and of the address it calls.
+#[test]
+#[ignore = "builds the Backend (cargo and the SDK); takes minutes"]
+fn a_desktop_projects_package_is_its_backend_alone() {
+    use cobolt_project_tools::web::package::{package_web_all_with, Serves};
+    link();
+    let root = std::env::temp_dir().join(format!("prc-spec117-app-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let dir = root.join("PowerInsights");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/PowerInsights");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(source.join("PowerInsights.project.toml"), dir.join("PowerInsights.project.toml")).unwrap();
+    for folder in ["backend", "data", "indexed", "insights", "COPYBOOKS"] {
+        copy_tree(&source.join(folder), &dir.join(folder));
+    }
+    let toml = dir.join("backend").join("backend.toml");
+    std::fs::write(&toml, std::fs::read_to_string(&toml).unwrap() + AUTH).unwrap();
+    let options = PackageOptions { lang: "en".into(), version: "0".into(), cache_root: Some(root.join("cache")), ..Default::default() };
+    let started = Instant::now();
+    let mut steps = Vec::new();
+    let list = stand_in(&root.join("elsewhere"), other_system());
+    let all = package_web_all_with(&dir.join("PowerInsights.project.toml"), &options, &list, &Offline, &mut |_, s| steps.push(s)).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!((all.serves, all.has_backend, all.wss), (Serves::Desktop, true, true));
+    assert!(!steps.contains(&Step::Page), "there is no page to build: {steps:?}");
+    assert!(!dir.join("dist").join("web").exists());
+
+    let packaged = &all.systems[0].packaged;
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&packaged.zip).unwrap()).unwrap();
+    let names: Vec<String> = (0..zip.len()).map(|i| zip.by_index(i).unwrap().name().unwrap().into_owned()).collect();
+    assert_eq!(names.iter().filter(|n| n.starts_with("web/")).collect::<Vec<_>>(), ["web/index.html"]);
+    assert!(names.iter().any(|n| n.starts_with("bin/powerinsights-backend")) && names.iter().any(|n| n == "data/ledger.db"), "{names:?}");
+    let mut config = String::new();
+    std::io::Read::read_to_string(&mut zip.by_name("backend.toml").unwrap(), &mut config).unwrap();
+    assert!(config.contains("allow_missing_origin = true") && !config.contains("prc-server.invalid"), "{config}");
+    let script = std::fs::read_to_string(&packaged.script).unwrap();
+    assert!(script.contains("desktop") && script.contains("wss://"), "the installer knows who calls the Backend");
+    let readme = std::fs::read_to_string(&all.readme).unwrap();
+    assert!(readme.contains("COBOLT_BACKEND_URL=wss://NAME/ws") && !readme.contains("in a browser"), "{readme}");
+    println!("package of a Desktop project's Backend: {} files in {:.1} s", packaged.files_in_zip, started.elapsed().as_secs_f64());
+    let _ = std::fs::remove_dir_all(&root);
+}

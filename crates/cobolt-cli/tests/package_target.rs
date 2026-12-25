@@ -140,6 +140,23 @@ fn the_flags_of_package_are_refused_or_listed_before_anything_is_built() {
     assert!(text(&out.stderr).contains("--runner-dir is for a Web project"), "{}", text(&out.stderr));
     case("--runner-dir on a Desktop project is a usage error", t);
 
+    // `--backend` on a project with no Backend says so and writes neither package nor zip (spec 117 M15).
+    let t = Instant::now();
+    let bare = root.join("bare");
+    std::fs::create_dir_all(&bare).unwrap();
+    std::fs::copy(&desktop, bare.join("Bare.project.toml")).unwrap();
+    let out = rcrun(&["--backend", bare.join("Bare.project.toml").to_str().unwrap()], &[]);
+    let err = text(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(err.contains("this project has no Backend (backend/exports.toml)"), "{err}");
+    assert_eq!(std::fs::read_dir(&bare).unwrap().count(), 1, "nothing was written");
+    std::fs::write(bare.join("Bare.project.toml"), "not a project").unwrap();
+    let out = rcrun(&["--backend", bare.join("Bare.project.toml").to_str().unwrap()], &[]);
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    assert!(text(&out.stderr).contains("rcrun package: --backend: "), "{}", text(&out.stderr));
+    assert_eq!(std::fs::read_dir(&bare).unwrap().count(), 1, "nothing was written");
+    case("--backend without a Backend, or on a file that is no project, is refused; nothing is written", t);
+
     // A setting the package cannot install stops at the first step and says the last package is as it was.
     let t = Instant::now();
     // A Backend that anyone may call (no [auth]) is refused; the project's address is no longer read (spec 119).
@@ -159,7 +176,7 @@ fn the_flags_of_package_are_refused_or_listed_before_anything_is_built() {
     // The help lists --runner-dir and no longer --target.
     let t = Instant::now();
     let help = text(&Command::new(env!("CARGO_BIN_EXE_rcrun")).arg("help").output().unwrap().stdout);
-    assert!(help.contains("--runner-dir <folder>") && help.contains("dist/backend"), "{help}");
+    assert!(help.contains("--runner-dir <folder>") && help.contains("--backend") && help.contains("dist/backend"), "{help}");
     assert!(!help.contains("--target") && !help.contains("--fetch-runner"), "{help}");
     case("the help lists --runner-dir and dist/backend, not --target or --fetch-runner", t);
 

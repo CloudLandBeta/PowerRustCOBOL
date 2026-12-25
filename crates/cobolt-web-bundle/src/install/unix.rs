@@ -1,7 +1,7 @@
 //! The install script for Linux (systemd) and macOS (launchd): one `bash` file that checks everything
 //! before it changes anything, undoes what it did when a step fails, and can be run again to update.
 
-use super::{msg, sh_quote, usage_lines, with_slots, Install, TargetOs, KEYS};
+use super::{msg, msg_for, sh_quote, usage_lines, with_slots, Install, TargetOs, KEYS};
 
 pub(super) fn script(i: &Install) -> String {
     let mac = i.os == TargetOs::MacOs;
@@ -30,6 +30,7 @@ pub(super) fn script(i: &Install) -> String {
     s.push_str(&var("PORT", &b.map(|b| b.port.to_string()).unwrap_or_default()));
     s.push_str(&var("WSS", if i.wss { "1" } else { "0" }));
     s.push_str(&var("HAS_BACKEND", if b.is_some() { "1" } else { "0" }));
+    s.push_str(&var("SERVES", i.serves.word()));
     s.push_str(&var("HAS_KB", if b.is_some_and(|b| b.has_kb) { "1" } else { "0" }));
     s.push_str(&var("SERVER_NAME_DEFAULT", &i.server_name));
     s.push_str(&var("PLACEHOLDER", super::SERVER_PLACEHOLDER));
@@ -39,7 +40,7 @@ pub(super) fn script(i: &Install) -> String {
     s.push_str(&format!("OS={}\n\n", if mac { "macos" } else { "linux" }));
 
     for key in KEYS {
-        s.push_str(&format!("M_{key}={}\n", sh_quote(&with_slots(msg(key, i.lang), |_| "%s".into()))));
+        s.push_str(&format!("M_{key}={}\n", sh_quote(&with_slots(msg_for(key, i.serves, i.lang), |_| "%s".into()))));
     }
     s.push('\n');
 
@@ -650,7 +651,10 @@ fi
 
 if [ "$UPDATE" = 1 ]; then say "$M_done_update"; else say "$M_done"; fi
 SCHEME=http; [ "$WSS" = 1 ] && SCHEME=https
-fmt "$M_d_address\n" "$SCHEME://${SERVER_NAME%% *}/"
+ADDRESS=$SCHEME://${SERVER_NAME%% *}/
+# A package with no site: what the application calls.
+[ "$SERVES" = site ] || ADDRESS=wss://${SERVER_NAME%% *}/ws
+fmt "$M_d_address\n" "$ADDRESS"
 fmt "$M_d_installed\n" "$INSTALL_DIR"
 if [ "$HAS_BACKEND" = 1 ]; then
   fmt "$M_d_service\n" "$SERVICE"
@@ -663,7 +667,7 @@ exit 0
 #[cfg(test)]
 mod tests {
     use super::super::tests::sample;
-    use super::super::{Lang, TargetOs};
+    use super::super::{Lang, Serves, TargetOs};
     // The tests that run `bash` are for the systems the script is written for. On a Windows machine `bash` is the
     // launcher of the Windows Subsystem for Linux (or nothing), the scripts' text is the same on every machine, and
     // the Linux and macOS jobs of the build workflow run these; a skip line would fail that workflow, so on Windows
@@ -692,8 +696,9 @@ mod tests {
         let mut n = 0;
         for os in [TargetOs::Linux, TargetOs::MacOs] {
             for lang in Lang::ALL {
-                for (wss, backend) in [(true, true), (false, true), (false, false)] {
-                    let i = sample(os, lang, wss, backend);
+                for (wss, backend, serves) in [(true, true, Serves::Site), (false, true, Serves::Site), (false, false, Serves::Site), (true, true, Serves::Desktop)] {
+                    let mut i = sample(os, lang, wss, backend);
+                    i.serves = serves;
                     let text = i.script();
                     bash_n(&text).unwrap_or_else(|e| panic!("{os:?} {lang:?} wss={wss} backend={backend}: {e}"));
                     assert!(text.starts_with("#!/usr/bin/env bash\n"));
@@ -703,7 +708,28 @@ mod tests {
                 }
             }
         }
-        println!("install.sh: {n} scripts (2 systems x 6 languages x 3 shapes) parse with bash -n in {} ms", started.elapsed().as_millis());
+        println!("install.sh: {n} scripts (2 systems x 6 languages x 4 shapes) parse with bash -n in {} ms", started.elapsed().as_millis());
+    }
+
+    /// The address printed at the end, run for real: the site's, or the one an application installed elsewhere calls.
+    #[cfg(unix)]
+    #[test]
+    fn the_last_lines_print_the_address_of_the_site_or_the_one_the_application_calls() {
+        for (serves, wss, want) in [
+            (Serves::Site, true, "Address: https://srv.example.com/"),
+            (Serves::Site, false, "Address: http://srv.example.com/"),
+            (Serves::Desktop, true, "Address the application calls: wss://srv.example.com/ws"),
+            (Serves::Mobile, true, "Address the application calls: wss://srv.example.com/ws"),
+        ] {
+            let mut i = sample(TargetOs::Linux, Lang::En, wss, true);
+            i.serves = serves;
+            let text = i.script();
+            let from = text.find("SCHEME=http; ").expect("the address lines");
+            let end = from + text[from..].find("fmt \"$M_d_installed").unwrap();
+            let header: String = text.lines().filter(|l| ["SERVES=", "WSS=", "M_d_address="].iter().any(|k| l.starts_with(k))).map(|l| format!("{l}\n")).collect();
+            let o = Command::new("bash").arg("-c").arg(format!("set -u\nfmt() {{ printf \"$@\"; }}\nSERVER_NAME='srv.example.com other'\n{header}{}", &text[from..end])).output().unwrap();
+            assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), want, "{serves:?}: {}", String::from_utf8_lossy(&o.stderr));
+        }
     }
 
     #[cfg(unix)]

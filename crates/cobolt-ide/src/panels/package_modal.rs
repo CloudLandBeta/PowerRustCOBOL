@@ -4,7 +4,8 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! **File ▸ Package Project…** on a Web project (spec 122): a window that asks what the package needs, then shows its
+//! **File ▸ Package Project…** on a Web project (spec 122), and **Package the Backend…** on a Desktop or Mobile one
+//! (spec 117 M15): a window that asks what the package needs, then shows its
 //! progress and ends with a link to the folder it wrote.
 //!
 //! It asks the folder the package goes into (`<project>/dist/backend` the first time, the last answer after), a folder of
@@ -17,7 +18,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use cobolt_project_tools::web::package::{check_destination, package_destination, Step};
+use cobolt_project_tools::web::package::{check_destination, package_destination, Serves, Step};
 
 use crate::i18n::{Language, Tr};
 use crate::web_package::Msg;
@@ -67,6 +68,8 @@ enum Stage {
 /// The window of Package Project for a Web project.
 pub struct PackageModal {
     project: String,
+    /// A Web project, or an application whose Backend alone is packaged.
+    serves: Serves,
     project_dir: PathBuf,
     pub choice: Choice,
     problem_to: Option<String>,
@@ -80,9 +83,9 @@ pub struct PackageModal {
 impl PackageModal {
     /// The window for the project named `project` in `project_dir`; `last` is the developer's last answer for this project,
     /// `ide_lang` the IDE's language (the installer's, the first time).
-    pub fn new(project: &str, project_dir: &Path, last: Option<Choice>, ide_lang: Language) -> Self {
+    pub fn new(project: &str, serves: Serves, project_dir: &Path, last: Option<Choice>, ide_lang: Language) -> Self {
         let choice = last.unwrap_or_else(|| Choice { to: package_destination(project_dir, None).display().to_string(), runner_dir: String::new(), lang: ide_lang });
-        PackageModal { project: project.to_owned(), project_dir: project_dir.to_owned(), choice, problem_to: None, problem_runners: None, stage: Stage::Edit, progress: Vec::new(), cert: None }
+        PackageModal { project: project.to_owned(), serves, project_dir: project_dir.to_owned(), choice, problem_to: None, problem_runners: None, stage: Stage::Edit, progress: Vec::new(), cert: None }
     }
 
     /// The packaging this window started runs.
@@ -168,9 +171,9 @@ impl PackageModal {
         }
         let mut open = true;
         let mut answer = None;
-        crate::panels::fixed_dialog::show(ctx, tr.pkg_title.to_owned(), W, &mut open, |ui| {
+        crate::panels::fixed_dialog::show(ctx, if self.serves.is_app() { tr.pkg_title_app } else { tr.pkg_title }.to_owned(), W, &mut open, |ui| {
             let width = ui.available_width();
-            ui.add(egui::Label::new(tr.pkg_intro.replace("{name}", &self.project)).wrap());
+            ui.add(egui::Label::new(if self.serves.is_app() { tr.pkg_intro_app } else { tr.pkg_intro }.replace("{name}", &self.project)).wrap());
             ui.add_space(8.0);
             let kind = match &self.stage {
                 Stage::Edit => 0,
@@ -367,11 +370,11 @@ mod tests {
     #[test]
     fn the_window_suggests_dist_backend_then_the_last_answer() {
         let (root, dir) = project("suggest");
-        let m = PackageModal::new("Shop", &dir, None, Language::Portuguese);
+        let m = PackageModal::new("Shop", Serves::Site, &dir, None, Language::Portuguese);
         assert_eq!(m.choice.to, dir.join("dist").join("backend").display().to_string());
         assert_eq!((m.choice.lang, m.choice.runner_dir.as_str()), (Language::Portuguese, ""));
         let last = Choice { to: root.join("out").display().to_string(), runner_dir: "/r".into(), lang: Language::French };
-        let again = PackageModal::new("Shop", &dir, Some(last.clone()), Language::English);
+        let again = PackageModal::new("Shop", Serves::Site, &dir, Some(last.clone()), Language::English);
         assert_eq!(again.choice, last);
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -381,7 +384,7 @@ mod tests {
     fn wrong_answers_start_nothing_and_good_ones_start_the_package() {
         let (root, dir) = project("answers");
         let tr = Language::English.tr();
-        let mut m = PackageModal::new("Shop", &dir, None, Language::Spanish);
+        let mut m = PackageModal::new("Shop", Serves::Site, &dir, None, Language::Spanish);
         let mut refused_cases = 0;
         for (to, runners, field) in [
             ("".to_owned(), "".to_owned(), "to"),
@@ -412,7 +415,7 @@ mod tests {
         let (root, dir) = project("progress");
         for lang in Language::ALL {
             let tr = lang.tr();
-            let mut m = PackageModal::new("Shop", &dir, None, *lang);
+            let mut m = PackageModal::new("Shop", Serves::Site, &dir, None, *lang);
             m.on_msg(&tr, &Msg::Step(None, Step::Check));
             assert!(m.progress.is_empty(), "nothing is shown before the window started it");
             m.started();
@@ -430,10 +433,10 @@ mod tests {
                 Stage::Done { dir: None, result } => assert!(result.join("\n").contains("[server] listen is wrong"), "{}", lang.code()),
                 _ => panic!("{}: ended", lang.code()),
             }
-            for s in [tr.pkg_title, tr.pkg_intro, tr.pkg_to, tr.pkg_to_hint, tr.pkg_to_needed, tr.pkg_runners, tr.pkg_runners_hint, tr.pkg_runners_bad, tr.pkg_lang, tr.pkg_start, tr.pkg_running, tr.pkg_background, tr.pkg_folder_is, tr.pkg_open_folder] {
+            for s in [tr.pkg_title, tr.pkg_intro, tr.pkg_title_app, tr.pkg_intro_app, tr.menu_package_backend, tr.pkg_to, tr.pkg_to_hint, tr.pkg_to_needed, tr.pkg_runners, tr.pkg_runners_hint, tr.pkg_runners_bad, tr.pkg_lang, tr.pkg_start, tr.pkg_running, tr.pkg_background, tr.pkg_folder_is, tr.pkg_open_folder] {
                 assert!(!s.trim().is_empty(), "{}: an empty string", lang.code());
             }
-            assert!(tr.pkg_intro.contains("{name}") && tr.pkg_running.contains("{secs}") && tr.pkg_runners_bad.contains("{dir}"), "{}: the slots", lang.code());
+            assert!(tr.pkg_intro.contains("{name}") && tr.pkg_intro_app.contains("{name}") && tr.pkg_running.contains("{secs}") && tr.pkg_runners_bad.contains("{dir}"), "{}: the slots", lang.code());
         }
         println!("package window: progress and end in {} languages", Language::ALL.len());
         let _ = std::fs::remove_dir_all(&root);

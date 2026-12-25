@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.280 — 2026-12-24
+
+**The Backend of a Desktop or Mobile application can be packaged for a server (spec 117 M15).** An application installed on people's computers or devices often keeps its data, and the queries of its insights, in a Backend on a server. Until now only a Web project had a package that installs one. **File ▸ Package the Backend…** makes it for the other two, through the window Package Project uses.
+
+- **The same package**: for each system this computer can make, a zip, an installer and, on macOS and Windows, a launcher to double-click, with a `README.txt` in the language you choose. The installer asks for the server's name, the certificate and the secrets, puts the Backend behind nginx as a service, and prints **the address the application calls**. **Install on This Computer…** works for it too.
+- **What differs from a Web project's**: there is no site, only one small page with the project's name; the insights' pages stay in the application; and the settings let the application in — a Desktop one sends no origin, a Mobile one its web view's.
+- **`README.txt` says how to connect the application**: the `COBOLT_BACKEND_URL` variable for a Desktop one, the **Backend address** in Project Settings, before it is built, for a Mobile one.
+- `rcrun package --backend`, and `backend: true` for the `package_project` tool, do the same. **Package Project** on these projects still makes the zip of the sources.
+- `rcrun insight activate`, `archive`, `reactivate` and `prune` work on such a server, which has no pages to change.
+
 ## 2.1.279 — 2026-12-24
 
 **Fixed: a Backend with `[auth] local_os_user = true` behind a proxy took everyone on the network for the computer's user (BUG-024).** The setting answers a call that carries no token as the computer's own user, for a desktop application and its Backend on one person's computer. A proxy such as nginx is also a program on that computer, so a call it handed over from the network, with no token and no `Origin`, got that user too when `[server] allow_missing_origin` was on.

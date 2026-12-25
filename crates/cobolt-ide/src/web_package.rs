@@ -4,7 +4,7 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! Package Project for a Web project (spec 118): `cobolt_project_tools::web::package::package_web_all` on a background
+//! Package Project for a Web project (spec 118), and Package the Backend for a Desktop or Mobile one (spec 117 M15): `cobolt_project_tools::web::package::package_web_all` on a background
 //! thread, into `<project>/dist/backend`, its steps and its result handed to the frame as messages, and the words the
 //! Output panel says about them in the developer's language. The work is the tools' (the same function `rcrun package`
 //! and the MCP tool call); this file knows only threads and text.
@@ -12,7 +12,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
-use cobolt_project_tools::web::package::{package_destination, package_web_all, Missing, PackageError, PackageOptions, PackagedAll, Step, TargetOs};
+use cobolt_project_tools::web::package::{package_destination, package_web_all, Missing, PackageError, PackageOptions, PackagedAll, Serves, Step, TargetOs};
 
 use crate::i18n::Tr;
 
@@ -27,7 +27,9 @@ pub enum Msg {
 /// What a `package_project` call may say about a Web package (spec 118 R12): `runner_dir`, an existing absolute folder that
 /// holds Backend runners of other systems. `target` and `fetch_runner` of spec 115 are refused naming spec 118: the systems
 /// are every one this computer can make, and a runner that is not here is downloaded and verified without being asked.
-pub fn runner_dir_from_tool_args(args: &serde_json::Value, web: bool) -> Result<Option<PathBuf>, String> {
+///
+/// `installs`: the call makes an install package — a Web project's, or with `backend` a Desktop or Mobile project's.
+pub fn runner_dir_from_tool_args(args: &serde_json::Value, installs: bool) -> Result<Option<PathBuf>, String> {
     for gone in ["target", "fetch_runner"] {
         if args.get(gone).is_some_and(|v| !v.is_null()) {
             return Err(format!(
@@ -38,8 +40,8 @@ pub fn runner_dir_from_tool_args(args: &serde_json::Value, web: bool) -> Result<
     let Some(d) = args.get("runner_dir").and_then(serde_json::Value::as_str).map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok(None);
     };
-    if !web {
-        return Err("`runner_dir` is for a Web project, whose Backend is joined to the runner of each system".to_owned());
+    if !installs {
+        return Err("`runner_dir` is for a Web project or, with `backend`, a Desktop or Mobile one: its Backend is joined to the runner of each system".to_owned());
     }
     let p = PathBuf::from(d);
     if !p.is_absolute() || !p.is_dir() {
@@ -127,8 +129,8 @@ fn fill(template: &str, pairs: &[(&str, String)]) -> String {
 }
 
 /// The line that says the packaging begins, and where it goes.
-pub fn started_line(tr: &Tr, name: &str, dir: &Path) -> String {
-    fill(tr.webpack_started, &[("name", name.to_owned()), ("dir", dir.display().to_string())])
+pub fn started_line(tr: &Tr, name: &str, dir: &Path, serves: Serves) -> String {
+    fill(if serves.is_app() { tr.webpack_started_app } else { tr.webpack_started }, &[("name", name.to_owned()), ("dir", dir.display().to_string())])
 }
 
 fn file_name(p: &Path) -> String {
@@ -213,7 +215,7 @@ pub fn lines(tr: &Tr, msg: &Msg) -> Vec<String> {
             }
             out.push(tr.webpack_how.to_owned());
             if all.wss {
-                out.push(tr.webpack_cert.to_owned());
+                out.push(if all.serves.is_app() { tr.webpack_cert_app } else { tr.webpack_cert }.to_owned());
             }
             if !all.required_secrets.is_empty() {
                 out.push(fill(tr.webpack_secrets, &[("names", all.required_secrets.join(", "))]));
@@ -241,6 +243,7 @@ mod tests {
             sha256: "0".repeat(64),
             files_in_zip: 321,
             has_backend: true,
+            serves: Serves::Site,
             system: Some(system),
             executable_run: true,
             wss: false,
@@ -272,6 +275,7 @@ mod tests {
                 Missing::Failed { system: "linux-aarch64".into(), why: "the runner could not be downloaded".into() },
             ],
             has_backend: true,
+            serves: Serves::Site,
             wss,
             required_secrets: secrets.iter().map(|s| (*s).to_owned()).collect(),
             seconds: 183.4,
@@ -285,7 +289,7 @@ mod tests {
         let mut said = 0;
         for lang in Language::ALL {
             let tr = lang.tr();
-            let start = started_line(&tr, "Power Oficina", Path::new("/p/dist/backend"));
+            let start = started_line(&tr, "Power Oficina", Path::new("/p/dist/backend"), Serves::Site);
             assert!(start.contains("Power Oficina") && start.contains("/p/dist/backend") && !start.contains('{'), "{}: {start}", lang.code());
             let mut all_lines = vec![start];
             for step in [Step::Check, Step::Page] {
@@ -317,6 +321,16 @@ mod tests {
             assert!(!text.contains(&cobolt_project_tools::web::package::twin_note(LINUX)), "{}", lang.code());
             assert_eq!(text.matches(&fill(tr.webpack_launcher, &[("file", "PowerOficina-install.command".into())])).count(), 1, "{}: one launcher line", lang.code());
             said += all_lines.len();
+        }
+        // A Desktop or Mobile project's: the Backend is named, and nothing speaks of a page.
+        for lang in Language::ALL {
+            let tr = lang.tr();
+            let start = started_line(&tr, "Power Oficina", Path::new("/p/dist/backend"), Serves::Desktop);
+            assert!(start.contains("Power Oficina") && start.contains("/p/dist/backend") && !start.contains('{'), "{}: {start}", lang.code());
+            let mut app = all(true, &[]);
+            app.serves = Serves::Mobile;
+            let text = lines(&tr, &Msg::Finished(Ok(app))).join("\n");
+            assert!(text.contains(tr.webpack_cert_app) && !text.contains(tr.webpack_cert), "{}: {text}", lang.code());
         }
         println!("web package (every system): {said} lines across {} languages, none with an unfilled slot", Language::ALL.len());
     }
@@ -383,7 +397,7 @@ mod tests {
             assert!(runner_dir_from_tool_args(&json!({ "runner_dir": d }), true).unwrap_err().contains("not an existing absolute folder"));
             cases += 1;
         }
-        assert!(runner_dir_from_tool_args(&json!({ "runner_dir": folder.to_str().unwrap() }), false).unwrap_err().contains("is for a Web project"));
+        assert!(runner_dir_from_tool_args(&json!({ "runner_dir": folder.to_str().unwrap() }), false).unwrap_err().contains("is for a Web project or, with `backend`"));
         cases += 1;
         println!("package_project arguments: {cases} cases, {cases} passed, 0 failed");
     }

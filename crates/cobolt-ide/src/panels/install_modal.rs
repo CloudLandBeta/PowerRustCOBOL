@@ -146,13 +146,21 @@ impl InstallModal {
         self.problems.iter().find(|(f, _)| *f == field).map(|(_, m)| m.as_str())
     }
 
-    /// The address of the installed site.
+    /// The package is an application's Backend: the server has no site to open.
+    fn is_app(&self) -> bool {
+        self.script.as_ref().is_some_and(|(_, f)| f.serves.is_app())
+    }
+
+    /// The address of the installed site, or the one the application calls.
     pub fn site_url(&self) -> String {
         let wss = self.script.as_ref().is_some_and(|(_, f)| f.wss);
         let host = match self.answers.page_host() {
             "_" | "" => "localhost",
             h => h,
         };
+        if self.is_app() {
+            return format!("{}://{host}/ws", if wss { "wss" } else { "ws" });
+        }
         format!("{}://{host}/", if wss { "https" } else { "http" })
     }
 
@@ -220,7 +228,7 @@ impl InstallModal {
     /// The sentence that says how it ended, in the developer's language.
     pub fn outcome_line(&self, tr: &Tr) -> Option<String> {
         Some(match self.outcome()? {
-            Outcome::Installed => tr.inst_done.replace("{name}", &self.project).replace("{url}", &self.site_url()),
+            Outcome::Installed => if self.is_app() { tr.inst_done_app } else { tr.inst_done }.replace("{name}", &self.project).replace("{url}", &self.site_url()),
             Outcome::Failed(code) => tr.inst_failed.replace("{code}", &code.to_string()),
             Outcome::NotRun(why) => tr.inst_not_run.replace("{why}", why),
         })
@@ -288,7 +296,7 @@ impl InstallModal {
                         ui.add_space(6.0);
                         ui.separator();
                         ui.horizontal(|ui| {
-                            if self.outcome() == Some(&Outcome::Installed) && ui.button(tr.inst_open_site).clicked() {
+                            if self.outcome() == Some(&Outcome::Installed) && !self.is_app() && ui.button(tr.inst_open_site).clicked() {
                                 answer = Some(Answer::OpenSite(self.site_url()));
                             }
                             if self.outcome() != Some(&Outcome::Installed) && ui.button(tr.inst_back).clicked() {
@@ -459,7 +467,7 @@ mod tests {
     use crate::i18n::Language;
 
     /// A package folder with a real installer of this computer's system, written by the bundle's own code.
-    fn package(dist: &Path, backend: bool) -> PathBuf {
+    fn package(dist: &Path, backend: bool, serves: cobolt_project_tools::web::package::Serves) -> PathBuf {
         use cobolt_project_tools::web::package::installer::{BackendFacts, Install, TargetOs};
         let headers = Vec::new();
         let i = Install {
@@ -474,6 +482,7 @@ mod tests {
             server_name: if backend { String::new() } else { "_".into() },
             wss: backend,
             insights: false,
+            serves,
         };
         let dir = dist.join("sys-test");
         std::fs::create_dir_all(&dir).unwrap();
@@ -490,7 +499,7 @@ mod tests {
         let empty = InstallModal::new("Power Oficina", tmp.path(), Some("sys-test"), "en");
         assert!(!empty.has_package(), "no package: the window says so and offers Package Project");
 
-        package(tmp.path(), true);
+        package(tmp.path(), true, Default::default());
         let mut m = InstallModal::new("Power Oficina", tmp.path(), Some("sys-test"), "pt");
         assert!(m.has_package());
         assert!(m.answers.install_dir.ends_with("prc-test-120-oficina"), "{}", m.answers.install_dir);
@@ -508,6 +517,26 @@ mod tests {
         assert!(m.problems().iter().any(|(_, t)| t.contains("primeiro nome")), "the installer's words, in Portuguese: {:?}", m.problems());
         m.answers.server_name = "MacBook-Pro.local".into();
         assert_eq!(m.site_url(), "https://MacBook-Pro.local/");
+    }
+
+    /// A Desktop or Mobile project's package (spec 117 M15): the end gives the address the application calls, in every
+    /// language, and there is no site to open.
+    #[test]
+    fn an_applications_backend_ends_with_the_address_the_application_calls() {
+        use cobolt_project_tools::web::package::Serves;
+        for serves in [Serves::Desktop, Serves::Mobile] {
+            let tmp = tempfile::tempdir().unwrap();
+            package(tmp.path(), true, serves);
+            let mut m = InstallModal::new("Power Oficina", tmp.path(), Some("sys-test"), "en");
+            m.answers.server_name = "data.example.com".into();
+            assert!(m.is_app());
+            assert_eq!(m.site_url(), "wss://data.example.com/ws");
+            m.stage = Stage::Done(Outcome::Installed);
+            for lang in Language::ALL {
+                let line = m.outcome_line(&lang.tr()).unwrap();
+                assert!(line.contains("Power Oficina") && line.contains("wss://data.example.com/ws") && !line.contains('{'), "{}: {line}", lang.code());
+            }
+        }
     }
 
     /// Spec 120 R6, R7: a run says each line the installer prints and how it ended: 0 is installed, another code a
@@ -574,6 +603,7 @@ mod tests {
             required: vec!["DB_PASS".into()],
             install_default: "/opt/x".into(),
             server_default: String::new(),
+            serves: Default::default(),
         };
         let answers = Answers { nginx: "/etc/nginx".into(), install_dir: "/opt/x".into(), server_name: "h".into(), secrets: vec![("DB_PASS".into(), "s3cret".into())], ..Answers::default() };
         // The same line the elevated command runs, without the elevation.
