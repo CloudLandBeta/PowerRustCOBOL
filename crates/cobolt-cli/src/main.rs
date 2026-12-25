@@ -110,7 +110,7 @@ fn main() {
         Some("backend") => cmd_backend(&args[2..]),
         // Spec 117 T64: the operator's commands on an installation folder; the installed Backend answers the same ones
         // (`<exe> insight …`) on the installation it is in.
-        Some("insight") if args.get(2).map(String::as_str) == Some("refresh") => process::exit(cmd_insight_refresh(&args[3..])),
+        Some("insight") if matches!(args.get(2).map(String::as_str), Some("refresh" | "print")) => process::exit(cmd_insight_run(&args[2], &args[3..])),
         Some("insight") => {
             let code = cobolt_insight::operate::cli("rcrun", None, &args[2..], &cobolt_insight::operate::actor_from_env(), &mut std::io::stdout().lock(), &mut std::io::stderr().lock());
             process::exit(code);
@@ -248,20 +248,17 @@ fn cmd_run(args: &[String]) {
     }
 }
 
-/// Publish the project's SQL connections (spec 087 R33) to every interpreter
-/// this process builds — `rcrun run`'s program, and every form `rcrun
-/// run-form` opens. A project file whose SQL connections cannot be read is
-/// reported; the program still runs, and a `CONNECT` names what is missing.
 /// `rcrun insight refresh <flow>|--all [--reason TEXT] [--folder DIR]` (spec 118 T19): a project's materialized flows
 /// refreshed now by its own Backend, as `rcrun backend run` runs it: the insight programs regenerated, INSIGHT-SERVICE's
 /// `.` anchored at the project, its SQL connections installed, and the drafts served. The folder is the current one
 /// unless `--folder` names another. An installation is refreshed by its own Backend: `<backend> insight refresh`.
-fn cmd_insight_refresh(args: &[String]) -> i32 {
+/// `rcrun insight print <id> …` (spec 117 T82) runs the same way: a paper page's rows, read and written as PDF files.
+fn cmd_insight_run(verb: &str, args: &[String]) -> i32 {
     let open = |folder: &std::path::Path| -> Result<cobolt_server::refresh::Opened, String> {
         let project_dir = folder.canonicalize().map_err(|e| format!("{}: {e}", folder.display()))?;
         let manifest = cobolt_compiler::find_project_manifest(&project_dir)
             .filter(|m| m.parent() == Some(project_dir.as_path()))
-            .ok_or_else(|| format!("{} is not a project folder: an installation is refreshed by its own Backend (`<backend> insight refresh`).", project_dir.display()))?;
+            .ok_or_else(|| format!("{} is not a project folder: an installation's own Backend does this (`<backend> insight {verb}`).", project_dir.display()))?;
         cobolt_compiler::backend_build::regenerate_insights(&project_dir).map_err(|e| e.to_string())?;
         cobolt_forms::assets::set_base(project_dir.clone());
         install_project_sql_catalog(&manifest);
@@ -269,9 +266,20 @@ fn cmd_insight_refresh(args: &[String]) -> i32 {
         Ok(cobolt_server::refresh::Opened { backend, engine: std::sync::Arc::new(cobolt_server::exec::InterpreterEngine), drafts: true })
     };
     let here = std::env::current_dir().ok();
+    if verb == "print" {
+        let language = |folder: &std::path::Path| {
+            let named = cobolt_compiler::find_project_manifest(folder).map(|m| cobolt_compiler::project_locale(&m)).unwrap_or_default();
+            if named.is_empty() { "en-US".to_string() } else { named }
+        };
+        return cobolt_server::print::command("rcrun", here.as_deref(), args, &cobolt_insight::operate::actor_from_env(), &language, &open, &mut std::io::stdout().lock(), &mut std::io::stderr().lock());
+    }
     cobolt_server::refresh::command("rcrun", here.as_deref(), args, &cobolt_insight::operate::actor_from_env(), &open, &mut std::io::stdout().lock(), &mut std::io::stderr().lock())
 }
 
+/// Publish the project's SQL connections (spec 087 R33) to every interpreter
+/// this process builds — `rcrun run`'s program, and every form `rcrun
+/// run-form` opens. A project file whose SQL connections cannot be read is
+/// reported; the program still runs, and a `CONNECT` names what is missing.
 pub(crate) fn install_project_sql_catalog(manifest: &std::path::Path) {
     let app = cobolt_compiler::project_manifest_view(manifest).map(|v| v.name).unwrap_or_default();
     match cobolt_runtime::esql::catalog::SqlCatalog::from_project(manifest, &app) {
@@ -873,6 +881,9 @@ fn cmd_help() {
         "                                         Backend answers the same: bin/<exe> insight …\n",
         "  rcrun insight refresh <query>|--all [--folder DIR]\n",
         "                                         Refresh a project's materialized queries now (spec 118 T19)\n",
+        "  rcrun insight print <id> --page NAME --as USER --out PATH [--split-by FIELD]\n",
+        "                                         Print a paper report page as PDF files, with the rows that\n",
+        "                                         identity may see (spec 117 §11.4)\n",
         "  rcrun insight clear-cache <connector>|--all --folder DIR\n",
         "                                         Forget what an outside service answered (spec 118 T20)\n",
         "  rcrun version                         Print version\n",

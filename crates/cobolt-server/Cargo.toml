@@ -37,7 +37,7 @@ server = [
     "dep:redb", "dep:windows-sys",
     "cobolt-wire/channel",
     "dep:leptos", "dep:leptos_axum", "dep:leptos_router", "dep:axum", "dep:hyper", "dep:hyper-util",
-    "dep:cobolt-insight", "dep:cobolt-insight-files",
+    "dep:cobolt-insight", "dep:cobolt-insight-files", "dep:cobolt-insight-pdf",
 ]
 
 # The interpreter as the engine that runs the exported programs (`exec::InterpreterEngine`): the
@@ -93,6 +93,8 @@ cobolt-runtime  = { path = "../cobolt-runtime", default-features = false, option
 cobolt-insight  = { path = "../cobolt-insight", optional = true }
 # Spec 117 M9: the JSON files and Excel workbooks a data source reads.
 cobolt-insight-files = { path = "../cobolt-insight-files", optional = true }
+# A paper report page printed by the operator's command (spec 117 T82): no window toolkit in it.
+cobolt-insight-pdf = { path = "../cobolt-insight-pdf", optional = true }
 # JSON Web Tokens verified with the RustCrypto backend (rsa, p256, p384, hmac,
 # sha2, ed25519-dalek): pure Rust, no ring, no aws-lc-rs.
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"], optional = true }

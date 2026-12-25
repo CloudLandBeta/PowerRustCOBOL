@@ -42,6 +42,11 @@ pub const QUERY_COPYBOOK: &str = "INSIGHT-QUERY.cpy";
 pub const REQUEST_COPYBOOK: &str = "INSIGHT-REQUEST.cpy";
 pub const RESULT_COPYBOOK: &str = "INSIGHT-RESULT.cpy";
 pub const ANSWER_COPYBOOK: &str = "INSIGHT-ANSWER.cpy";
+pub const PRINT_REQUEST_COPYBOOK: &str = "INSIGHT-PRINT-REQUEST.cpy";
+pub const PRINT_RESULT_COPYBOOK: &str = "INSIGHT-PRINT-RESULT.cpy";
+/// The program that prints a paper report page (T83), and its file. A program of the Backend calls it; no page can.
+pub const PRINT: &str = "INSIGHT-PRINT";
+pub const PRINT_FILE: &str = "insight-print.cbl";
 /// The exported program, and its file.
 pub const SERVICE: &str = "INSIGHT-SERVICE";
 pub const SERVICE_FILE: &str = "insight-service.cbl";
@@ -112,6 +117,25 @@ const ANSWER: &[Item] = &[
     item(5, "IA-JSON", "X(262144)", "{\"columns\":[...],\"rows\":[[...]]}"),
 ];
 
+const PRINT_REQUEST: &[Item] = &[
+    item(5, "IP-VERSION", "X(16)", "live when blank, a version number, or draft"),
+    item(5, "IP-FOLDER", "X(256)", "in data/: a folder, or a .pdf file; its own when blank"),
+    item(5, "IP-SPLIT-BY", "X(30)", "a file for each value of this field"),
+    item(5, "IP-LANGUAGE", "X(16)", "how numbers and dates are written; en-US when blank"),
+    item(5, "IP-FILTER-COUNT", "9(3)", ""),
+    table(5, "IP-FILTER", "", 16, ""),
+    item(10, "IP-F-FIELD", "X(30)", ""),
+    item(10, "IP-F-VALUES", "X(256)", "values separated by commas, or FROM..TO"),
+];
+
+const PRINT_RESULT: &[Item] = &[
+    item(5, "IT-STATUS", "X(2)", "00 printed, 20 no rows to split, 90 refused or failed"),
+    item(5, "IT-MESSAGE", "X(256)", "why, or what did not print as asked"),
+    item(5, "IT-SHEETS", "9(9)", ""),
+    item(5, "IT-FILES", "9(9)", ""),
+    item(5, "IT-PATH", "X(256)", "the file, or the folder of a split"),
+];
+
 fn banner() -> String {
     let lines = [
         "───────────────────────────────────────────────────────────",
@@ -176,9 +200,26 @@ pub fn answer_copybook() -> String {
     copybook("INSIGHT-ANSWER: what INSIGHT-SERVICE answers the page.", "INSIGHT-ANSWER", ANSWER)
 }
 
-/// The four copybooks, by file name, in the order above.
-pub fn copybooks() -> [(&'static str, String); 4] {
-    [(QUERY_COPYBOOK, query_copybook()), (REQUEST_COPYBOOK, request_copybook()), (RESULT_COPYBOOK, result_copybook()), (ANSWER_COPYBOOK, answer_copybook())]
+/// `INSIGHT-PRINT-REQUEST.cpy`: what a program asks INSIGHT-PRINT for.
+pub fn print_request_copybook() -> String {
+    copybook("INSIGHT-PRINT-REQUEST: how INSIGHT-PRINT prints a paper report page.", "INSIGHT-PRINT-REQUEST", PRINT_REQUEST)
+}
+
+/// `INSIGHT-PRINT-RESULT.cpy`: what INSIGHT-PRINT answers.
+pub fn print_result_copybook() -> String {
+    copybook("INSIGHT-PRINT-RESULT: what INSIGHT-PRINT wrote, or why it wrote nothing.", "INSIGHT-PRINT-RESULT", PRINT_RESULT)
+}
+
+/// The six copybooks, by file name, in the order above.
+pub fn copybooks() -> [(&'static str, String); 6] {
+    [
+        (QUERY_COPYBOOK, query_copybook()),
+        (REQUEST_COPYBOOK, request_copybook()),
+        (RESULT_COPYBOOK, result_copybook()),
+        (ANSWER_COPYBOOK, answer_copybook()),
+        (PRINT_REQUEST_COPYBOOK, print_request_copybook()),
+        (PRINT_RESULT_COPYBOOK, print_result_copybook()),
+    ]
 }
 
 /// What INSIGHT-SERVICE is generated from: the project's data sources and settings.
@@ -293,6 +334,47 @@ pub fn service_program(settings: &ServiceSettings) -> Result<String, String> {
     ))
 }
 
+/// `insight-print.cbl`: a paper report page printed as PDF files from a program of the Backend (spec 117 §12.7, T83).
+///
+/// - The rows come from INSIGHT-SERVICE, called here as a page calls it, so they are the ones the caller's identity may see.
+/// - It is not exported: a page asks a program of the developer's, which decides what may be printed.
+/// - The project folder is `root`, as INSIGHT-SERVICE's; the files go under the Backend's `data` folder only.
+pub fn print_program(root: &str) -> String {
+    format!(
+        r#"{banner}      *> INSIGHT-PRINT: prints a paper report page of an insight as PDF files, with the rows the caller may see
+      *> (spec 117 §12.7).
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. {PRINT}.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+{query}{answer}       LINKAGE SECTION.
+       01 LK-INSIGHT PIC X(64).
+       01 LK-PAGE PIC X(64).
+       01 LK-FORMAT PIC X(3).
+{request}{result}
+       PROCEDURE DIVISION USING LK-INSIGHT LK-PAGE LK-FORMAT INSIGHT-PRINT-REQUEST INSIGHT-PRINT-RESULT.
+       MAIN-PARA.
+           INITIALIZE INSIGHT-PRINT-RESULT
+           COBOL::"INSIGHT-PRINT-OPEN" ( LK-INSIGHT LK-PAGE LK-FORMAT INSIGHT-PRINT-REQUEST {root} INSIGHT-QUERY IT-STATUS IT-MESSAGE )
+      *> The rows, as many at a time as an answer holds.
+           PERFORM UNTIL IT-STATUS NOT = "00"
+               CALL "{SERVICE}" USING INSIGHT-QUERY RETURNING INSIGHT-ANSWER
+               COBOL::"INSIGHT-PRINT-ROWS" ( IA-STATUS IA-MESSAGE IA-JSON INSIGHT-QUERY IT-STATUS IT-MESSAGE )
+           END-PERFORM
+           IF IT-STATUS = "10"
+               COBOL::"INSIGHT-PRINT-WRITE" ( IT-STATUS IT-MESSAGE IT-SHEETS IT-FILES IT-PATH )
+           END-IF
+           GOBACK.
+"#,
+        banner = banner(),
+        query = group("INSIGHT-QUERY", QUERY),
+        answer = group("INSIGHT-ANSWER", ANSWER),
+        request = group("INSIGHT-PRINT-REQUEST", PRINT_REQUEST),
+        result = group("INSIGHT-PRINT-RESULT", PRINT_RESULT),
+        root = literal(root),
+    )
+}
+
 /// The `exports.toml` fragment: INSIGHT-SERVICE for any signed-in caller (the policies decide what each one sees), the
 /// query read only.
 pub fn exports_toml() -> String {
@@ -301,11 +383,12 @@ pub fn exports_toml() -> String {
     out
 }
 
-/// Every file of `backend/generated/insights/`, by name, in a fixed order: the four copybooks, the service and the
-/// `exports.toml` fragment.
+/// Every file of `backend/generated/insights/`, by name, in a fixed order: the six copybooks, the service, the program
+/// that prints and the `exports.toml` fragment.
 pub fn files(settings: &ServiceSettings) -> Result<Vec<(String, String)>, String> {
     let mut out: Vec<(String, String)> = copybooks().into_iter().map(|(n, t)| (n.to_string(), t)).collect();
     out.push((SERVICE_FILE.to_string(), service_program(settings)?));
+    out.push((PRINT_FILE.to_string(), print_program(&settings.root)));
     out.push(("exports.toml".to_string(), exports_toml()));
     Ok(out)
 }

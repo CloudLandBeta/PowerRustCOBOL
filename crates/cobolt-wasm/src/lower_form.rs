@@ -1934,14 +1934,19 @@ impl Lower<'_, '_> {
             }
             // The rest of an INSIGHT-SERVICE call (ABI A63): `INSIGHT-NEXT-REQUEST ( request handle )`, `INSIGHT-ROW ( handle
             // row status )` and `INSIGHT-ANSWER ( status message json length )`; `INSIGHT-FILE-ROWS ( handle path format table
-            // header columns status message )` (A64); `INSIGHT-FETCH ( request file status message )` (A65). Too few arguments is a run-time error under
-            // the interpreter: the Build takes the Cargo path, where it reports it.
-            "INSIGHT-NEXT-REQUEST" | "INSIGHT-ROW" | "INSIGHT-FILE-ROWS" | "INSIGHT-FETCH" | "INSIGHT-ANSWER" => {
+            // header columns status message )` (A64); `INSIGHT-FETCH ( request file status message )` (A65);
+            // `INSIGHT-PRINT-OPEN ( insight page format request root query status message )`, `INSIGHT-PRINT-ROWS ( ia-status
+            // ia-message ia-json query status message )` and `INSIGHT-PRINT-WRITE ( status message sheets files path )` (A66).
+            // Too few arguments is a run-time error under the interpreter: the Build takes the Cargo path, where it reports it.
+            "INSIGHT-NEXT-REQUEST" | "INSIGHT-ROW" | "INSIGHT-FILE-ROWS" | "INSIGHT-FETCH" | "INSIGHT-ANSWER" | "INSIGHT-PRINT-OPEN" | "INSIGHT-PRINT-ROWS" | "INSIGHT-PRINT-WRITE" => {
                 let (need, routine) = match name {
                     "INSIGHT-NEXT-REQUEST" => (2, "rt_ins_next"),
                     "INSIGHT-ROW" => (3, "rt_ins_row"),
                     "INSIGHT-FILE-ROWS" => (8, "rt_ins_file"),
                     "INSIGHT-FETCH" => (4, "rt_ins_fetch"),
+                    "INSIGHT-PRINT-OPEN" => (8, "rt_ins_print_open"),
+                    "INSIGHT-PRINT-ROWS" => (6, "rt_ins_print_rows"),
+                    "INSIGHT-PRINT-WRITE" => (5, "rt_ins_print_write"),
                     _ => (4, "rt_ins_answer"),
                 };
                 if using.len() < need {
@@ -1949,10 +1954,11 @@ impl Lower<'_, '_> {
                 }
                 let mut ops = Vec::with_capacity(need);
                 for (i, a) in using.iter().take(need).enumerate() {
-                    // INSIGHT-ROW reads its handle and row, INSIGHT-FETCH its request and file, INSIGHT-FILE-ROWS all but
-                    // its status and message; every other argument is a receiver.
+                    // How many of the first arguments are read; every other one is a receiver.
                     let read = i < match name {
                         "INSIGHT-ROW" | "INSIGHT-FETCH" => 2,
+                        "INSIGHT-PRINT-ROWS" => 3,
+                        "INSIGHT-PRINT-OPEN" => 5,
                         "INSIGHT-FILE-ROWS" => 6,
                         _ => 0,
                     };

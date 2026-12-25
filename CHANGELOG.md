@@ -1,6 +1,18 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.268 — 2026-12-24
+
+**A paper report page can be printed in a batch (spec 117 M14).** `rcrun insight print <id> --page Invoice --as svc-billing --split-by invoice --out invoices/` writes it as PDF files, one for each invoice, with no browser and no window. An installed Backend has the same command: `bin/<exe> insight print …`.
+
+- The rows are asked of the project's INSIGHT-SERVICE as the identity named by `--as`, `--group` and `--claim`, so its policies decide the rows, the totals and the number of sheets.
+- `--filter` keeps the rows of some values or of a range, `--version` prints the live version or another one, and `--language` says how numbers and dates are written.
+- A Backend program prints one with `CALL "INSIGHT-PRINT"`, on the interpreter and in the compiled Backend. It prints the rows the signed-in caller may see, writes only in the Backend's `data` folder and answers the file's path, ready for `WS-FILE-PUBLISH`. **Regenerate** the project's insights to get the program and its two copybooks.
+- A report that is refused writes no file. Each run of the command adds a line to `insights-audit.log` with who ran it and whom it was printed as.
+- The sheets are the ones a form's Viewer saves: both are written by the same code, now in a crate that links no window toolkit (`cobolt-insight-pdf`).
+
+The Studio, the web player and the knowledge base are rebuilt.
+
 ## 2.1.267 — 2026-12-24
 
 **Fix: a Backend program may `CALL` another one without an error from Check (BUG-017).** The check of a `CALL`'s target knew the Common Code of a project but not the programs of its Backend, so `CALL "RATES"` in `backend/src/bill.cbl` was reported as naming nothing, though it ran. Check now knows every program of the Backend, written in `backend/src/` or generated, such as `INSIGHT-SERVICE`. Common Code, which a Backend does not have, is no longer taken for one of them. `rcrun check`, the IDE and the agents' `check` all have the fix.

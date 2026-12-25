@@ -51,10 +51,30 @@ pub const IMPORT_FILE: &str = "ins_file";
 /// Backend's folder. 0 when it is there, else the bytes of the reason, written at `buf` (at most `cap`): the built-in's
 /// status 90. Both texts are read before anything is written, so they may lie in the answer area.
 pub const IMPORT_FETCH: &str = "ins_fetch";
+
+/// `INSIGHT-PRINT-OPEN`'s import (A66).
+///
+/// `ins_print_open(insight, insight_len, page, page_len, format, format_len, request, request_len, root, root_len, buf, cap)
+/// -> i64`: the report INSIGHT-PRINT is to print. `request` is the `INSIGHT-PRINT-REQUEST` group, every byte. The answer is
+/// [`encode`]'s, the `INSIGHT-QUERY` record in the statement's place. The texts are read before anything is written.
+pub const IMPORT_PRINT_OPEN: &str = "ins_print_open";
+/// `INSIGHT-PRINT-ROWS`'s import (A66).
+///
+/// `ins_print_rows(status, status_len, message, message_len, json, json_len, buf, cap) -> i64`: the three texts of an
+/// `INSIGHT-ANSWER` taken into the report; the answer is as `ins_print_open`'s.
+pub const IMPORT_PRINT_ROWS: &str = "ins_print_rows";
+/// `INSIGHT-PRINT-WRITE`'s import (A66).
+///
+/// `ins_print_write(buf, cap) -> i64`: the report's files, written. The answer is [`encode`]'s, with the sheets and the
+/// files as [`COUNT`] digits each and then the path in the statement's place.
+pub const IMPORT_PRINT_WRITE: &str = "ins_print_write";
+/// The digits of each number `ins_print_write` answers.
+pub const COUNT: usize = 9;
 /// `INSIGHT-ANSWER`'s import.
 pub const IMPORT_ANSWER: &str = "ins_answer";
 /// Every import of the capability `insights`, in ABI order.
-pub const IMPORTS: [&str; 6] = [IMPORT, IMPORT_NEXT, IMPORT_ROW, IMPORT_ANSWER, IMPORT_FILE, IMPORT_FETCH];
+pub const IMPORTS: [&str; 9] =
+    [IMPORT, IMPORT_NEXT, IMPORT_ROW, IMPORT_ANSWER, IMPORT_FILE, IMPORT_FETCH, IMPORT_PRINT_OPEN, IMPORT_PRINT_ROWS, IMPORT_PRINT_WRITE];
 
 /// `ins_next`'s answer: the handle in bits 32 to 62, the record's bytes in bits 0 to 31.
 pub fn pack_next(handle: u32, len: u32) -> i64 {

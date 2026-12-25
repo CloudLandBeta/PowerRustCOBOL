@@ -291,6 +291,9 @@ pub const BUILTIN_TABLE: &[BuiltinClass] = &[
     c("INIT-FORM", Support::Module, Native::Form),
     c("INSIGHT-ANSWER", Support::BackendOnly(INSIGHT), cargo(D_REMOTE)),
     c("INSIGHT-FETCH", Support::BackendOnly(INSIGHT), cargo(D_REMOTE)),
+    c("INSIGHT-PRINT-OPEN", Support::BackendOnly(INSIGHT), cargo(D_REMOTE)),
+    c("INSIGHT-PRINT-ROWS", Support::BackendOnly(INSIGHT), cargo(D_REMOTE)),
+    c("INSIGHT-PRINT-WRITE", Support::BackendOnly(INSIGHT), cargo(D_REMOTE)),
     c("INSIGHT-FILE-ROWS", Support::BackendOnly(INSIGHT), cargo(D_REMOTE)),
     c("INSIGHT-NEXT-REQUEST", Support::BackendOnly(INSIGHT), cargo(D_REMOTE)),
     c("INSIGHT-ROW", Support::BackendOnly(INSIGHT), cargo(D_REMOTE)),
@@ -484,7 +487,7 @@ pub const BACKEND_SERVED_VERBS: &[&str] = &["WS-CANCELLED", "WS-CLAIM", "WS-EMIT
 
 /// The built-ins, other than the verbs, a Backend module serves through a capability of their own: `INSIGHT-SQL-PARSE`
 /// (ABI A62, spec 117 T13b) and the rest of an INSIGHT-SERVICE call (A63, T16c) through `insights`.
-pub const BACKEND_SERVED_BUILTINS: &[&str] = &["INSIGHT-SQL-PARSE", "INSIGHT-NEXT-REQUEST", "INSIGHT-ROW", "INSIGHT-FILE-ROWS", "INSIGHT-FETCH", "INSIGHT-ANSWER"];
+pub const BACKEND_SERVED_BUILTINS: &[&str] = &["INSIGHT-SQL-PARSE", "INSIGHT-NEXT-REQUEST", "INSIGHT-ROW", "INSIGHT-FILE-ROWS", "INSIGHT-FETCH", "INSIGHT-ANSWER", "INSIGHT-PRINT-OPEN", "INSIGHT-PRINT-ROWS", "INSIGHT-PRINT-WRITE"];
 
 /// Whether a Backend module serves the built-in `name` (as [`BUILTIN_TABLE`] spells it) through the `backend` capability.
 pub fn backend_serves(name: &str) -> bool {

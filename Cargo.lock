@@ -2287,6 +2287,7 @@ dependencies = [
  "cobolt-ast",
  "cobolt-docs",
  "cobolt-insight",
+ "cobolt-insight-pdf",
  "cobolt-media",
  "cobolt-numedit",
  "egui",
@@ -2297,7 +2298,6 @@ dependencies = [
  "indexmap",
  "lopdf",
  "mermaid-rs-renderer",
- "miniz_oxide 0.8.9",
  "native-tls",
  "pretty_assertions",
  "pulldown-cmark 0.12.2",
@@ -2462,6 +2462,21 @@ dependencies = [
  "ureq",
  "url",
  "zip",
+]
+
+[[package]]
+name = "cobolt-insight-pdf"
+version = "0.2.0"
+dependencies = [
+ "chrono",
+ "cobolt-insight",
+ "fontdb",
+ "image 0.25.10",
+ "lopdf",
+ "miniz_oxide 0.8.9",
+ "serde_json",
+ "skrifa 0.42.1",
+ "tempfile",
 ]
 
 [[package]]
@@ -2718,6 +2733,7 @@ dependencies = [
  "cobolt-indexed",
  "cobolt-insight",
  "cobolt-insight-files",
+ "cobolt-insight-pdf",
  "cobolt-lexer",
  "cobolt-parser",
  "cobolt-project-tools",

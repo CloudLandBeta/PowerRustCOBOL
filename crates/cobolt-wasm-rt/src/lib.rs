@@ -1064,6 +1064,25 @@ pub extern "C" fn rt_ins_fetch(base: u32, request: u32, file: u32, status: u32, 
     ins::fetch(base, request, file, status, message);
 }
 
+/// `COBOL::"INSIGHT-PRINT-OPEN" ( insight page format request root query status message )` (ABI A66).
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn rt_ins_print_open(base: u32, insight: u32, page: u32, format: u32, request: u32, root: u32, query: u32, status: u32, message: u32) {
+    ins::print_open(base, insight, page, format, request, root, query, status, message);
+}
+
+/// `COBOL::"INSIGHT-PRINT-ROWS" ( ia-status ia-message ia-json query status message )` (ABI A66).
+#[no_mangle]
+pub extern "C" fn rt_ins_print_rows(base: u32, ia_status: u32, ia_message: u32, ia_json: u32, query: u32, status: u32, message: u32) {
+    ins::print_rows(base, ia_status, ia_message, ia_json, query, status, message);
+}
+
+/// `COBOL::"INSIGHT-PRINT-WRITE" ( status message sheets files path )` (ABI A66).
+#[no_mangle]
+pub extern "C" fn rt_ins_print_write(base: u32, status: u32, message: u32, sheets: u32, files: u32, path: u32) {
+    ins::print_write(base, status, message, sheets, files, path);
+}
+
 /// `COBOL::"INSIGHT-ANSWER" ( status message json length )` (ABI A63).
 #[no_mangle]
 pub extern "C" fn rt_ins_answer(base: u32, status: u32, message: u32, json: u32, length: u32) {

@@ -47,6 +47,23 @@ impl Data {
             rows: rows.rows.iter().map(|r| r.iter().map(|c| Some(c.clone())).collect()).collect(),
         }
     }
+
+    /// The rows of each value of `field`, in the order the values first come; a row without one is under the empty
+    /// text. `None` when the rows have no such field.
+    pub fn split(&self, field: &str) -> Option<Vec<(String, Data)>> {
+        let at = self.fields.iter().position(|(f, _)| f == field)?;
+        let mut out: Vec<(String, Data)> = Vec::new();
+        let mut places = std::collections::HashMap::new();
+        for row in &self.rows {
+            let value = row[at].clone().unwrap_or_default();
+            let place = *places.entry(value.clone()).or_insert_with(|| {
+                out.push((value, Data { fields: self.fields.clone(), rows: Vec::new() }));
+                out.len() - 1
+            });
+            out[place].1.rows.push(row.clone());
+        }
+        Some(out)
+    }
 }
 
 /// The fields a page prints or groups by: what its rows are asked for.

@@ -64,6 +64,8 @@ pub mod logfile;
 #[cfg(feature = "server")]
 pub mod outside;
 #[cfg(feature = "server")]
+pub mod print;
+#[cfg(feature = "server")]
 pub mod refresh;
 #[cfg(feature = "server")]
 pub mod serve;

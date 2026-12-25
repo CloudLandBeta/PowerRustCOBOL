@@ -256,6 +256,30 @@ impl PlayerDoc {
         asked.iter().filter_map(|s| Slicer::on(field(&s.field)?, &s.values, s.from.as_deref(), s.to.as_deref())).collect()
     }
 
+    /// All the rows of a paper page, as its host reads them: each part asked with `ask`, which is given an
+    /// `INSIGHT-QUERY` and answers the `INSIGHT-ANSWER`, or the rows kept in the insight.
+    pub fn read_rows(&self, page: &Page, version: &str, slicers: &[Slicer], ask: &mut dyn FnMut(&Value) -> Result<Value, String>) -> Result<PageParts, String> {
+        let Some(paper) = &page.paper else { return Err(format!("The page {} is not a paper report page.", page.name)) };
+        let mut parts = PageParts::default();
+        if let Some(rows) = self.inline_rows(page) {
+            parts.data = rows;
+            return Ok(parts);
+        }
+        let fields = match &paper.rows {
+            RowSource::Query(q) => self.fields.get(q).map(Vec::as_slice).unwrap_or_default(),
+            RowSource::Inline(_) => &[],
+        };
+        let mut from = 0;
+        while let Some(record) = self.rows_record(page, version, slicers, from) {
+            let answer = Answered::read(&ask(&record)?).map_err(|e| e.message)?;
+            match parts.add(answer, fields).map_err(|e| e.message)? {
+                Next::Ask(next) => from = next,
+                Next::Done => break,
+            }
+        }
+        Ok(parts)
+    }
+
     /// The rows a paper page keeps in the insight.
     pub fn inline_rows(&self, page: &Page) -> Option<Data> {
         match &page.paper.as_ref()?.rows {

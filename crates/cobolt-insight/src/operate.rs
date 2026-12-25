@@ -315,6 +315,10 @@ pub fn audit_refresh(root: &Path, actor: &str, reason: &str, insight: &str, vers
         "rows": outcome.as_ref().ok(),
         "error": outcome.as_ref().err(),
     });
+    append_audit(root, &record)
+}
+
+fn append_audit(root: &Path, record: &serde_json::Value) -> Result<(), String> {
     let path = root.join(AUDIT_FILE);
     std::fs::OpenOptions::new()
         .create(true)
@@ -322,6 +326,47 @@ pub fn audit_refresh(root: &Path, actor: &str, reason: &str, insight: &str, vers
         .open(&path)
         .and_then(|mut f| f.write_all(format!("{record}\n").as_bytes()))
         .map_err(|e| format!("The audit line could not be written to {}: {e}.", path.display()))
+}
+
+/// A batch run of a paper page (spec 117 T82), for its audit line.
+#[derive(Debug, Clone, Default)]
+pub struct PrintRun {
+    pub insight: String,
+    pub version: String,
+    pub page: String,
+    /// Whom it was printed as: the identity whose policies the rows have.
+    pub printed_as: String,
+    pub groups: Vec<String>,
+    /// The claims given beside the name. The names only: a value may be personal.
+    pub claims: Vec<String>,
+    pub rows: usize,
+    pub sheets: usize,
+    pub files: usize,
+    pub folder: String,
+}
+
+/// The audit line of a paper page printed on the operator's command: who ran it and whom it was printed as, and what was
+/// written or why nothing was.
+pub fn audit_print(root: &Path, actor: &str, reason: &str, run: &PrintRun, error: Option<&str>) -> Result<(), String> {
+    let record = serde_json::json!({
+        "kind": "audit",
+        "time": crate::state::now_utc(),
+        "action": "print",
+        "actor": actor,
+        "reason": reason.trim(),
+        "insight": run.insight,
+        "version": run.version,
+        "page": run.page,
+        "as": run.printed_as,
+        "groups": run.groups,
+        "claims": run.claims,
+        "rows": run.rows,
+        "sheets": run.sheets,
+        "files": run.files,
+        "folder": run.folder,
+        "error": error,
+    });
+    append_audit(root, &record)
 }
 
 /// Who runs the command, as the audit line names them: the user who called `sudo`, else the session's user.
@@ -335,7 +380,7 @@ pub fn usage(program: &str, folder_required: bool) -> String {
     // Why, in the audit line.
     let r = " [--reason TEXT]";
     format!(
-        "usage: {program} insight list{f}\n       {program} insight versions <id>{f}\n       {program} insight activate <id> --version N{r}{f}\n       {program} insight archive <id>{r}{f}\n       {program} insight reactivate <id> --version N{r}{f}\n       {program} insight prune <id> --keep N{r}{f}\n       {program} insight refresh <query>|--all{r}{f} [--env-file FILE]\n       {program} insight clear-cache <connector>|--all{r}{f}\n"
+        "usage: {program} insight list{f}\n       {program} insight versions <id>{f}\n       {program} insight activate <id> --version N{r}{f}\n       {program} insight archive <id>{r}{f}\n       {program} insight reactivate <id> --version N{r}{f}\n       {program} insight prune <id> --keep N{r}{f}\n       {program} insight refresh <query>|--all{r}{f} [--env-file FILE]\n       {program} insight clear-cache <connector>|--all{r}{f}\n       {program} insight print <id> --page NAME --as USER --out PATH [options]{r}{f}\n"
     )
 }
 

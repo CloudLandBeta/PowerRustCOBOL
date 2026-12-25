@@ -428,8 +428,12 @@ pub mod refusal {
     pub const EXTRACT: &str = "insight extract not ready";
     /// A refresh asked by a caller that may not ask one, or of a flow that is not materialized (spec 118 T19).
     pub const REFRESH: &str = "insight refresh refused";
+    /// A paper report page a program asked INSIGHT-PRINT for was not printed (T83).
+    pub const PRINT: &str = "insight report not printed";
     /// Every note, for a test that holds the log to them.
-    pub const ALL: [&str; 9] = [REQUEST, VERSION, VISUAL, FILTERS, DAMAGED, STATEMENT, MANIFEST, EXTRACT, REFRESH];
+    pub const ALL: [&str; 10] = [REQUEST, VERSION, VISUAL, FILTERS, DAMAGED, STATEMENT, MANIFEST, EXTRACT, REFRESH, PRINT];
+    /// Not a refusal: a program printed a paper report page as the caller (T83). It is audited with the code 0.
+    pub const PRINTED: &str = "insight report printed";
 }
 
 /// One `INSIGHT-QUERY` record, read.
@@ -539,7 +543,7 @@ impl About {
 }
 
 /// `name` when it is a plain name; `?` otherwise; empty when empty.
-fn plain_name(name: &str) -> String {
+pub(crate) fn plain_name(name: &str) -> String {
     let plain = name.len() <= 64 && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
     if plain { name.to_string() } else { "?".to_string() }
 }
@@ -1205,6 +1209,52 @@ pub fn answer_run_with(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&st
     }
     let (a, plan) = answer_planned(root, record, claim, roles, groups_claims, max_rows, drafts);
     (a, plan.map(crate::exec::Run::new))
+}
+
+/// The document of `id` as this Backend serves it under `root`, for a batch run to print its paper pages (spec 117
+/// T82), and the version it is: `version` is a number, `draft` (a development run's only), or `live`, the version the
+/// deployment serves, or in a project the one live on Development. The rows are asked of INSIGHT-SERVICE as any page
+/// asks them, so nothing here applies a policy.
+pub fn printable(root: &std::path::Path, id: &str, version: &str, drafts: Drafts) -> Result<(crate::player::PlayerDoc, String), Refused> {
+    let version = match version {
+        v if v.eq_ignore_ascii_case("draft") => {
+            if drafts == Drafts::Refused {
+                return refused(format!("{id} is asked for its draft; this Backend serves published versions only."));
+            }
+            "draft".to_string()
+        }
+        v if v.eq_ignore_ascii_case("live") => live_version(root, id)?.to_string(),
+        v => version_number(v)?.to_string(),
+    };
+    let served = load(root, id, &version)?;
+    let (curated, _) = crate::flow::Curated::all(served.flows, &served.sources, &served.providers);
+    let catalog = Catalog::new(&served.sources, served.model.as_ref())
+        .and_then(|c| c.with_curated(&curated, crate::formula::EvalContext::now()))
+        .map_err(|e| Refused { message: e.message })?;
+    // A draft's query that does not check has no fields; one the page reads is refused by the service, with its problem.
+    let fields = served.insight.queries.iter().filter_map(|q| Some((q.id.clone(), query_fields(q, &catalog).ok()?))).collect();
+    Ok((crate::player::PlayerDoc::new(&served.insight, &fields), version))
+}
+
+/// The version of `id` that is live under `root`: what its deployment serves, or in a project folder what Development does.
+fn live_version(root: &std::path::Path, id: &str) -> Result<u32, Refused> {
+    let folder = root.join("insights").join(safe_id(id)?);
+    let deployed = folder.join(crate::target::TARGET_FILE);
+    let live = if deployed.is_file() {
+        let t = crate::target::TargetFile::from_toml(&read(&deployed)?).map_err(|e| Refused { message: format!("{id}'s deployment cannot be trusted: {e}") })?;
+        if t.archived {
+            return refused(format!("{id}: this insight has been archived."));
+        }
+        t.live
+    } else if folder.join("insight.cins").is_file() {
+        match std::fs::read_to_string(folder.join("state.toml")) {
+            Ok(text) => crate::state::StateFile::from_toml(&text).map_err(|e| Refused { message: format!("{id}'s state.toml: {e}") })?.file.live.get(crate::state::DEVELOPMENT).copied(),
+            Err(_) => None,
+        }
+    } else {
+        return refused(format!("There is no insight {id} here."));
+    };
+    live.ok_or_else(|| Refused { message: format!("{id} has no live version. Publish it, or name a version.") })
 }
 
 /// A refusal and the step that refused it ([`refusal`]).

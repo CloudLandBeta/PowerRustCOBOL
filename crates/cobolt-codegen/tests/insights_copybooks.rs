@@ -92,7 +92,7 @@ fn insights_copybooks_carry_the_banner_and_are_byte_stable() {
         assert!(text.lines().all(|l| l == l.trim_end()), "{name} has no trailing blanks");
     }
     let names: Vec<&str> = first.iter().map(|(n, _)| *n).collect();
-    assert_eq!(names, ["INSIGHT-QUERY.cpy", "INSIGHT-REQUEST.cpy", "INSIGHT-RESULT.cpy", "INSIGHT-ANSWER.cpy"]);
+    assert_eq!(names, ["INSIGHT-QUERY.cpy", "INSIGHT-REQUEST.cpy", "INSIGHT-RESULT.cpy", "INSIGHT-ANSWER.cpy", "INSIGHT-PRINT-REQUEST.cpy", "INSIGHT-PRINT-RESULT.cpy"]);
 }
 
 #[test]
@@ -129,6 +129,21 @@ fn insights_query_copybook_is_the_layout_the_built_in_reads() {
     let read: Vec<(String, usize)> = cobolt_insight::service::QUERY_LAYOUT.iter().map(|(n, w)| (n.to_string(), *w)).collect();
     assert_eq!(declared, read);
     assert_eq!(cobolt_insight::service::QUERY_CONTRACT, CONTRACT);
+}
+
+/// T83: the print request is the layout INSIGHT-PRINT-OPEN reads.
+#[test]
+fn the_print_request_is_what_the_built_in_reads() {
+    use cobolt_insight::print::{FILTERS, FILTER_LAYOUT, REQUEST_LAYOUT};
+    let text = cobolt_codegen::insights::print_request_copybook();
+    let one: usize = FILTER_LAYOUT.iter().map(|(_, w)| w).sum();
+    assert_eq!(record_len(&text), REQUEST_LAYOUT.iter().map(|(_, w)| w).sum::<usize>() + FILTERS * one);
+    let mut at = 0;
+    for (name, width) in REQUEST_LAYOUT.iter().chain(&FILTER_LAYOUT) {
+        let line = text[at..].find(&format!("{name} PIC ")).map(|p| at + p).unwrap_or_else(|| panic!("{name} is not in its place"));
+        assert!(text[line..].split('\n').next().unwrap().contains(&format!("({width}).")), "{name}");
+        at = line;
+    }
 }
 
 /// The bytes a copybook's record holds: each elementary item's width times the `OCCURS` of the
@@ -229,8 +244,11 @@ fn insights_service_program_parses_and_checks_clean() {
         assert!(text.lines().take(4).any(|l| l.contains(cobolt_codegen::remote_controls::GENERATED_MARK)));
         assert!(text.lines().all(|l| l == l.trim_end()) && !text.contains('\t'));
     }
-    // The program holds the copybooks' groups, item for item.
-    let text = service_program(&settings(&["LEDGER-PG"])).unwrap();
+    // The programs hold the copybooks' groups, item for item: INSIGHT-PRINT the query, the answer and its own two (T83).
+    let print = cobolt_codegen::insights::print_program(".");
+    check_clean(&print).unwrap();
+    assert!(print.contains("CALL \"INSIGHT-SERVICE\" USING INSIGHT-QUERY RETURNING INSIGHT-ANSWER") && !print.contains('\t'), "{print}");
+    let text = service_program(&settings(&["LEDGER-PG"])).unwrap() + &print;
     for (name, cpy) in copybooks() {
         for line in items(&cpy).iter().filter(|l| !l.is_empty()) {
             assert!(items(&text).contains(line), "{name}: {line}");
@@ -257,7 +275,7 @@ fn insights_service_program_refuses_a_name_that_is_no_data_program() {
 fn insights_service_files_and_export() {
     let all = files(&settings(&["LEDGER-PG"])).unwrap();
     let names: Vec<&str> = all.iter().map(|(n, _)| n.as_str()).collect();
-    assert_eq!(names, ["INSIGHT-QUERY.cpy", "INSIGHT-REQUEST.cpy", "INSIGHT-RESULT.cpy", "INSIGHT-ANSWER.cpy", "insight-service.cbl", "exports.toml"]);
+    assert_eq!(names, ["INSIGHT-QUERY.cpy", "INSIGHT-REQUEST.cpy", "INSIGHT-RESULT.cpy", "INSIGHT-ANSWER.cpy", "INSIGHT-PRINT-REQUEST.cpy", "INSIGHT-PRINT-RESULT.cpy", "insight-service.cbl", "insight-print.cbl", "exports.toml"]);
     let exports = exports_toml();
     let lines: Vec<&str> = exports.lines().filter(|l| !l.starts_with('#') && !l.is_empty()).collect();
     assert_eq!(lines, ["[[export]]", "program = \"INSIGHT-SERVICE\"", "directions = [\"in\"]"]);

@@ -73,6 +73,9 @@ pub struct BackendHooks {
     pub files_reader: Option<cobolt_insight::files::ReadRows>,
     /// What `COBOL::"INSIGHT-FETCH"` asks a service with (spec 117 T70), brought by the host for the same reason.
     pub fetcher: Option<cobolt_insight::files::FetchFile>,
+    /// What INSIGHT-PRINT writes its files with (`COBOL::"INSIGHT-PRINT-WRITE"`, spec 117 T83), brought by the host for the
+    /// same reason.
+    pub write_pages: Option<cobolt_insight::print::WritePages>,
 }
 
 /// What `COBOL::"AUTH-OP"` reaches: one identity operation, its `AUTH-REQUEST`
@@ -213,6 +216,8 @@ pub struct RemoteState {
     /// The Visual Insights call being served (spec 117 T16b): the plan `INSIGHT-SQL-PARSE` made,
     /// the requests asked, and the rows the data programs handed back. Each parse starts it again.
     pub(crate) insight: Option<cobolt_insight::exec::Run>,
+    /// The report INSIGHT-PRINT is printing in this call (spec 117 T83).
+    pub(crate) print: Option<cobolt_insight::print::Called>,
     /// A subscription that was re-made after a lost connection and has not delivered its first item yet.
     pub(crate) stream_restarted: Vec<u64>,
 }
@@ -818,6 +823,83 @@ impl Interpreter {
         let message = self.expr_to_name(call_arg_expr(&using[3]));
         self.env.set_str(&message, &outcome.err().unwrap_or_default());
         Ok(())
+    }
+
+    /// `COBOL::"INSIGHT-PRINT-OPEN"( insight page format request root query status message )` (spec 117 T83): the report to
+    /// print, and the `INSIGHT-QUERY` that asks its first rows. Status `00` ask INSIGHT-SERVICE, `10` it needs no rows,
+    /// `90` refused with the reason.
+    pub(super) fn builtin_insight_print_open(&mut self, using: &[CallArg], span: Span) -> Result<(), RuntimeError> {
+        self.in_backend("INSIGHT-PRINT-OPEN")?;
+        if using.len() < 8 {
+            return Err(RuntimeError::General {
+                message: "COBOL::\"INSIGHT-PRINT-OPEN\" needs an insight, a page, a format, a request, a root, a query, a status and a message".into(),
+            });
+        }
+        let mut text = Vec::with_capacity(5);
+        for a in &using[..5] {
+            text.push(self.eval_call_arg(a, span)?.as_display_string());
+        }
+        let drafts = if self.remote.hooks.as_ref().is_some_and(|h| h.drafts) { cobolt_insight::service::Drafts::Served } else { cobolt_insight::service::Drafts::Refused };
+        let (job, step) = cobolt_insight::print::open(&text[0], &text[1], &text[2], text[3].as_bytes(), &text[4], drafts, super::anchor_relative_path);
+        self.remote.print = job;
+        self.print_step(step, &using[5..8]);
+        Ok(())
+    }
+
+    /// `COBOL::"INSIGHT-PRINT-ROWS"( ia-status ia-message ia-json query status message )`: the answer of INSIGHT-SERVICE
+    /// taken into the report, and the next query. Status `00` ask again, `10` every row is here, `90` with the reason.
+    pub(super) fn builtin_insight_print_rows(&mut self, using: &[CallArg], span: Span) -> Result<(), RuntimeError> {
+        self.in_backend("INSIGHT-PRINT-ROWS")?;
+        if using.len() < 6 {
+            return Err(RuntimeError::General { message: "COBOL::\"INSIGHT-PRINT-ROWS\" needs an answer's status, message and JSON, a query, a status and a message".into() });
+        }
+        let mut text = Vec::with_capacity(3);
+        for a in &using[..3] {
+            text.push(self.eval_call_arg(a, span)?.as_display_string());
+        }
+        let step = self.print_job("INSIGHT-PRINT-ROWS")?.rows(&text[0], &text[1], &text[2]);
+        self.print_step(step, &using[3..6]);
+        Ok(())
+    }
+
+    /// `COBOL::"INSIGHT-PRINT-WRITE"( status message sheets files path )`: the report's files, written with the host's
+    /// writer. Status `00`, `20` a split had no rows, `90` with the reason.
+    pub(super) fn builtin_insight_print_write(&mut self, using: &[CallArg], _span: Span) -> Result<(), RuntimeError> {
+        self.in_backend("INSIGHT-PRINT-WRITE")?;
+        if using.len() < 5 {
+            return Err(RuntimeError::General { message: "COBOL::\"INSIGHT-PRINT-WRITE\" needs a status, a message, the sheets, the files and a path".into() });
+        }
+        let by = self.remote.hooks.as_ref().and_then(|h| h.write_pages);
+        let user = self.remote.claims.get("sub").cloned().unwrap_or_default();
+        let done = self.print_job("INSIGHT-PRINT-WRITE")?.write(by, &user);
+        self.remote.print = None;
+        self.report_print(&done.audit);
+        for (arg, value) in using.iter().zip([done.status.to_string(), done.message, done.sheets.to_string(), done.files.to_string(), done.path]) {
+            let n = self.expr_to_name(call_arg_expr(arg));
+            self.env.set_str(&n, &value);
+        }
+        Ok(())
+    }
+
+    /// The report an INSIGHT-PRINT-OPEN of this call began, or the error of a built-in used before one.
+    fn print_job(&mut self, what: &str) -> Result<&mut cobolt_insight::print::Called, RuntimeError> {
+        self.remote.print.as_mut().ok_or_else(|| RuntimeError::General { message: format!("COBOL::\"{what}\" follows a COBOL::\"INSIGHT-PRINT-OPEN\" that was not refused in the same call") })
+    }
+
+    /// Puts a step's query, status and message into their receivers.
+    fn print_step(&mut self, step: cobolt_insight::print::Step, using: &[CallArg]) {
+        self.report_print(&step.audit);
+        for (arg, value) in using.iter().zip([String::from_utf8_lossy(&step.query).into_owned(), step.status.to_string(), step.message]) {
+            let n = self.expr_to_name(call_arg_expr(arg));
+            self.env.set_str(&n, &value);
+        }
+    }
+
+    /// A report printed or refused is audited by the runtime, as a refused query is.
+    fn report_print(&self, audit: &cobolt_insight::print::Audit) {
+        if let (Some((code, note, about)), Some(report)) = (audit, self.remote.hooks.as_ref().and_then(|h| h.refused.as_ref())) {
+            report(*code, note, about);
+        }
     }
 
     /// `COBOL::"INSIGHT-FILE-ROWS"( handle path format table header columns status message )` (spec 117 T69): the rows of

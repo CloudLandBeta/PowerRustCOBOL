@@ -22624,6 +22624,98 @@ A paper page is always light and has no theme. A PDF made by a form needs a font
 letters outside the Western alphabets, such as Japanese; without one, `LastError` says which it could
 not write.
 
+**To print many at once**, or every night, use the command. It needs no browser and no window, and writes
+the same sheets as PDF files:
+
+```bash
+rcrun insight print customer-invoices --page Invoice --as svc-billing --claim regions=South --split-by invoice --out invoices/
+```
+
+The folder is the project's, or the one `--folder` names, and its own Backend answers the rows. On a server,
+the installed Backend has the same command (*Operating the insights of an installed application*, 27.8).
+
+| Option | Meaning |
+|---|---|
+| `--page` | The page, by the name on its tab or its id |
+| `--as` | Whom the page is printed as. Its rows are the ones that identity may see, so its totals and its sheets are too |
+| `--group`, `--claim NAME=VALUE` | The groups and claims of that identity, which the policies read. Repeat either one. Several values of a claim are separated by commas. Without the claim a row policy reads, there are no rows |
+| `--out` | A folder, which is created if needed, or without `--split-by` a `.pdf` file. A file of the same name is replaced |
+| `--split-by FIELD` | One file for each value of a field the page prints: `invoice-A-100.pdf`. Each has the rows, totals and sheet numbers of its value only |
+| `--version` | `live` (the default), a version's number, or in a project `draft` |
+| `--filter FIELD=VALUE,…` | Only the rows with these values. A value with a comma in it goes in double quotes: `'customer="Acme, Inc."'`. On a number or a date, `FIELD=FROM..TO` is a range, and either end may be left out: `--filter due=2026-12-01..2026-12-31`. It takes the place of the insight's own default for that field |
+| `--language` | How numbers and dates are written, such as `pt-BR`. The default is the project's locale; an installed Backend's is `en-US` |
+| `--reason` | Kept in the audit line |
+| `--env-file` | The secrets the Backend's service runs with: the passwords of its connections |
+
+The command lists each file with its sheets, and what could not print as asked. A report that is refused
+writes no file and ends with exit code 1. Each run adds a line to `insights-audit.log`, in the project's folder
+or the installation's: who ran it, whom it was printed as, the names of the claims given (never their
+values), and the rows, sheets and files.
+
+**To print from COBOL**, call `INSIGHT-PRINT` in a program of the Backend. It is generated beside
+`INSIGHT-SERVICE`, with the copybooks of its two groups. This program prints one invoice and hands
+the file to the page that asked:
+
+```cobol
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. PRINT-INVOICE.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       COPY "backend/generated/insights/INSIGHT-PRINT-REQUEST.cpy".
+       COPY "backend/generated/insights/INSIGHT-PRINT-RESULT.cpy".
+       LINKAGE SECTION.
+       01  LK-INVOICE                  PIC X(30).
+       01  LK-FILE-ID                  PIC X(64).
+       01  LK-STATUS                   PIC X(16).
+       01  LK-MESSAGE                  PIC X(256).
+       PROCEDURE DIVISION USING LK-INVOICE LK-FILE-ID LK-STATUS LK-MESSAGE.
+       MAIN-PARA.
+           INITIALIZE INSIGHT-PRINT-REQUEST
+
+           MOVE    1                         TO    IP-FILTER-COUNT
+           MOVE    "invoice"                 TO    IP-F-FIELD(1)
+           MOVE    LK-INVOICE                TO    IP-F-VALUES(1)
+
+           CALL "INSIGHT-PRINT" USING
+               BY CONTENT "customer-invoices"
+               BY CONTENT "Invoice"
+               BY CONTENT "PDF"
+               BY REFERENCE INSIGHT-PRINT-REQUEST
+               BY REFERENCE INSIGHT-PRINT-RESULT
+
+           MOVE    IT-MESSAGE                TO    LK-MESSAGE
+
+           IF IT-STATUS = "00"
+               COBOL::"WS-FILE-PUBLISH" ( IT-PATH LK-FILE-ID LK-STATUS )
+           ELSE
+               MOVE    "REFUSED"                 TO    LK-STATUS
+           END-IF
+
+           GOBACK.
+```
+
+The rows are the ones the signed-in caller may see, as on the page. A page cannot call `INSIGHT-PRINT`
+itself: your program does, and decides what may be printed.
+
+| `INSIGHT-PRINT-REQUEST` | Meaning |
+|---|---|
+| `IP-VERSION` | Blank for the live version, or a version's number. A run from the IDE also takes `draft` |
+| `IP-FOLDER` | A folder or, without a split, a `.pdf` file, inside the Backend's `data` folder. Leave it blank and each print has a new folder of its own in `data/prints` |
+| `IP-SPLIT-BY` | One file for each value of this field |
+| `IP-LANGUAGE` | How numbers and dates are written; `en-US` when blank |
+| `IP-FILTER-COUNT`, `IP-F-FIELD(n)`, `IP-F-VALUES(n)` | Up to 16 filters: a field, and its values separated by commas or `FROM..TO`. A value with a comma in it goes in double quotes |
+
+| `INSIGHT-PRINT-RESULT` | Meaning |
+|---|---|
+| `IT-STATUS` | `00` printed; `20` a split had no rows, so there is no file; `90` refused or failed |
+| `IT-MESSAGE` | Why, or with `00` the first thing that did not print as asked |
+| `IT-SHEETS`, `IT-FILES` | How many were written |
+| `IT-PATH` | The file, or the folder of a split |
+
+Two callers may print the same page at the same time, with different rows. If you name a folder, make it one
+that only this caller's print uses, or leave it blank. The Backend does not delete the files: do it when they
+are no longer needed. Each print, and each refusal, is in the server's audit log.
+
 **In the file**, a paper report page has no visuals and holds its report in `paper`. Places and sizes are
 in px, 96 to the inch, inside the margins. An agent writes one with `insight_apply_patch`:
 
@@ -23081,6 +23173,7 @@ sudo /opt/myapp/bin/myapp-backend insight reactivate sales --version 3
 sudo /opt/myapp/bin/myapp-backend insight prune sales --keep 3
 sudo /opt/myapp/bin/myapp-backend insight refresh sales_monthly --env-file /etc/myapp/backend.env
 sudo /opt/myapp/bin/myapp-backend insight clear-cache ratings
+sudo /opt/myapp/bin/myapp-backend insight print invoices --page Invoice --as svc-billing --split-by invoice --out /var/spool/invoices --env-file /etc/myapp/backend.env
 ```
 
 - **activate** points the insight at another version the package carried. This is also how you
@@ -23097,6 +23190,8 @@ sudo /opt/myapp/bin/myapp-backend insight clear-cache ratings
   connections and the keys of the outside services its queries ask.
 - **clear-cache** forgets what an outside service answered, so the next refresh asks it again. Use
   `--all` for every service. The visuals keep the last extract until that refresh.
+- **print** writes a paper report page as PDF files, with the rows the identity after `--as` may see. Its
+  options are in *Paper report pages*, 27.3.
 
 Each change takes effect at the next request, with no restart and no nginx reload. Each one is
 recorded as a line in `insights-audit.log` in the installation folder, naming the user who ran

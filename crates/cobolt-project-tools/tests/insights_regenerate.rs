@@ -85,7 +85,7 @@ fn regenerate_writes_the_insights_folder_from_the_project_and_removes_it_with_th
     let names: Vec<String> = folder(&generated).into_iter().map(|(n, _)| n).collect();
     assert_eq!(
         names,
-        ["INSIGHT-ANSWER.cpy", "INSIGHT-QUERY.cpy", "INSIGHT-REQUEST.cpy", "INSIGHT-RESULT.cpy", "ds-custmast.cbl", "ds-ledger-pg.cbl", "ds-tickets.cbl", "exports.toml", "insight-service.cbl"]
+        ["INSIGHT-ANSWER.cpy", "INSIGHT-PRINT-REQUEST.cpy", "INSIGHT-PRINT-RESULT.cpy", "INSIGHT-QUERY.cpy", "INSIGHT-REQUEST.cpy", "INSIGHT-RESULT.cpy", "ds-custmast.cbl", "ds-ledger-pg.cbl", "ds-tickets.cbl", "exports.toml", "insight-print.cbl", "insight-service.cbl"]
     );
     let written = listed(&first, "written");
     for n in &names {

@@ -39,12 +39,16 @@ use crate::backend::ExportedProgram;
 use crate::config::Configurations;
 
 pub use cobolt_insight::files::{FetchFile, ReadRows};
+pub use cobolt_insight::print::WritePages;
 
 /// The reader each engine gives a data program's JSON and Excel files (`COBOL::"INSIGHT-FILE-ROWS"`, spec 117 T69).
 pub const READ_FILES: ReadRows = cobolt_insight_files::read;
 
 /// What each engine asks a data program's service with (`COBOL::"INSIGHT-FETCH"`, spec 117 T70).
 pub const FETCH_FILE: FetchFile = cobolt_insight_files::fetch;
+
+/// What each engine writes a paper report page with (INSIGHT-PRINT, spec 117 T83), and the operator's `insight print`.
+pub const WRITE_PAGES: WritePages = cobolt_insight_pdf::write_pages;
 
 /// What `COBOL::"AUTH-OP"` reaches: one identity operation, its `AUTH-REQUEST`
 /// group as JSON in, its `AUTH-RESULT` group as JSON out (WASM-009 D4). The

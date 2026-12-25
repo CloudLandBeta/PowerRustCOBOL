@@ -100,6 +100,71 @@ pub fn fetch(base: u32, request: u32, file: u32, status: u32, message: u32) {
     put_text(base, message, mem::bytes(buf, n));
 }
 
+/// An INSIGHT-PRINT import's answer (A66): its text and its message, in the answer area after the two bytes of the status;
+/// `None` when the runner could not write one, and the receivers stay as they were.
+fn print_answer(got: i64, buf: u32, cap: u32) -> Option<((u32, u32), (u32, u32))> {
+    if got < 0 {
+        return None;
+    }
+    let text = (((got as u64) & 0xFFFF_FFFF) as u32).min(cap.saturating_sub(2));
+    let msg = ((((got as u64) >> 32) & 0x7FFF_FFFF) as u32).min(cap.saturating_sub(2 + text));
+    Some(((buf + 2, text), (buf + 2 + text, msg)))
+}
+
+/// Puts a step of INSIGHT-PRINT into its receivers: the next `INSIGHT-QUERY`, the status and the message.
+fn print_step(base: u32, got: i64, buf: u32, cap: u32, query: u32, status: u32, message: u32) {
+    if let Some(((ta, tl), (ma, ml))) = print_answer(got, buf, cap) {
+        put_text(base, query, mem::bytes(ta, tl));
+        put_text(base, status, mem::bytes(buf, 2));
+        put_text(base, message, mem::bytes(ma, ml));
+    }
+}
+
+/// `COBOL::"INSIGHT-PRINT-OPEN" ( insight page format request root query status message )` (A66).
+#[allow(clippy::too_many_arguments)]
+pub fn print_open(base: u32, insight: u32, page: u32, format: u32, request: u32, root: u32, query: u32, status: u32, message: u32) {
+    let (ia, il) = arg_text(base, insight, 0);
+    let (pa, pl) = arg_text(base, page, 1);
+    let (fa, fl) = arg_text(base, format, 2);
+    let (qa, ql) = arg_text(base, request, 3);
+    let (ra, rl) = arg_text(base, root, 4);
+    let (buf, cap) = answer_area();
+    // SAFETY: the runner reads the five texts, then writes at most `cap` bytes at `buf`.
+    let got = unsafe { host::ins_print_open(ia, il, pa, pl, fa, fl, qa, ql, ra, rl, buf, cap) };
+    print_step(base, got, buf, cap, query, status, message);
+}
+
+/// `COBOL::"INSIGHT-PRINT-ROWS" ( ia-status ia-message ia-json query status message )` (A66).
+#[allow(clippy::too_many_arguments)]
+pub fn print_rows(base: u32, ia_status: u32, ia_message: u32, ia_json: u32, query: u32, status: u32, message: u32) {
+    let (sa, sl) = arg_text(base, ia_status, 0);
+    let (ma, ml) = arg_text(base, ia_message, 1);
+    let (ja, jl) = arg_text(base, ia_json, 2);
+    let (buf, cap) = answer_area();
+    // SAFETY: the runner reads the three texts, then writes at most `cap` bytes at `buf`.
+    let got = unsafe { host::ins_print_rows(sa, sl, ma, ml, ja, jl, buf, cap) };
+    print_step(base, got, buf, cap, query, status, message);
+}
+
+/// `COBOL::"INSIGHT-PRINT-WRITE" ( status message sheets files path )` (A66).
+pub fn print_write(base: u32, status: u32, message: u32, sheets: u32, files: u32, path: u32) {
+    /// The digits of each of the two numbers before the path (`cobolt_wasm_abi::insight::COUNT`).
+    const COUNT: u32 = 9;
+    let (buf, cap) = answer_area();
+    // SAFETY: the runner writes at most `cap` bytes at `buf`.
+    let got = unsafe { host::ins_print_write(buf, cap) };
+    let Some(((ta, tl), (ma, ml))) = print_answer(got, buf, cap) else { return };
+    if tl < 2 * COUNT {
+        return;
+    }
+    let number = |at: u32| mem::bytes(at, COUNT).iter().fold(0u64, |n, d| n * 10 + u64::from(d.wrapping_sub(b'0') % 10));
+    put_text(base, status, mem::bytes(buf, 2));
+    put_text(base, message, mem::bytes(ma, ml));
+    put_number(base, sheets, number(ta));
+    put_number(base, files, number(ta + COUNT));
+    put_text(base, path, mem::bytes(ta + 2 * COUNT, tl - 2 * COUNT));
+}
+
 /// `COBOL::"INSIGHT-ANSWER" ( status message json length )`: the answer as JSON in at most the width of `json`, as the
 /// interpreter fits it (`stored_width`), and its length; the status and the message as `set_str` puts them. A JSON
 /// receiver wider than the answer area takes the bytes where it is, then spaces to its end, as a `MOVE` of characters

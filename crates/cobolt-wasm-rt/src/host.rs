@@ -162,6 +162,16 @@ mod imp {
         /// `INSIGHT-FETCH`: what a service answers, kept in a file; 0, or the bytes of the reason written at `buf` (at most
         /// `cap`). The texts are read before anything is written.
         pub fn ins_fetch(request: u32, request_len: u32, file: u32, file_len: u32, buf: u32, cap: u32) -> i32;
+        // A Backend module only (ABI A66): a report INSIGHT-PRINT prints. Each answers as `ins_parse`: at `buf` (at most `cap`
+        // bytes) the status, a text and the message; their lengths, the text's in bits 0 to 31, the message's in 32 to 62.
+        /// `INSIGHT-PRINT-OPEN`: the text is the first `INSIGHT-QUERY`. The operands are read before anything is written.
+        #[allow(clippy::too_many_arguments)]
+        pub fn ins_print_open(insight: u32, insight_len: u32, page: u32, page_len: u32, format: u32, format_len: u32, request: u32, request_len: u32, root: u32, root_len: u32, buf: u32, cap: u32) -> i64;
+        /// `INSIGHT-PRINT-ROWS`: an `INSIGHT-ANSWER`'s status, message and JSON taken; the text is the next `INSIGHT-QUERY`.
+        #[allow(clippy::too_many_arguments)]
+        pub fn ins_print_rows(status: u32, status_len: u32, message: u32, message_len: u32, json: u32, json_len: u32, buf: u32, cap: u32) -> i64;
+        /// `INSIGHT-PRINT-WRITE`: the text is the sheets and the files, nine digits each, then the path.
+        pub fn ins_print_write(buf: u32, cap: u32) -> i64;
         /// `INSIGHT-ANSWER`: the JSON at `json` (at most `json_cap` bytes) and the message at `msg` (at most `msg_cap`);
         /// the status (0, 10 or 90) in bits 56 to 62, the message's bytes in bits 32 to 55, the JSON's in bits 0 to 31.
         pub fn ins_answer(json: u32, json_cap: u32, msg: u32, msg_cap: u32) -> i64;
@@ -462,6 +472,10 @@ mod imp {
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn ins_parse(query: u32, query_len: u32, root: u32, root_len: u32, groups: u32, groups_len: u32, max_rows: i64, buf: u32, cap: u32) -> i64 {
         builtin_call("ins_parse", &[(query, query_len), (root, root_len), (groups, groups_len)], &[max_rows, cap as i64], 0, 0);
+        ins_written(buf, cap)
+    }
+    /// Writes `INS_ANSWER` at `buf` as the runner lays it out, and answers its lengths.
+    unsafe fn ins_written(buf: u32, cap: u32) -> i64 {
         let (status, stmt, msg) = INS_ANSWER.with(|a| a.borrow().clone());
         let room = (cap as usize).saturating_sub(2);
         let s = stmt.len().min(room);
@@ -504,6 +518,25 @@ mod imp {
     /// empty when the answer was kept.
     pub unsafe fn ins_fetch(request: u32, request_len: u32, file: u32, file_len: u32, buf: u32, cap: u32) -> i32 {
         builtin_call("ins_fetch", &[(request, request_len), (file, file_len)], &[cap as i64], buf, cap) as i32
+    }
+    /// What the INSIGHT-PRINT imports (A66) answer: `INS_ANSWER`, as `ins_parse` writes it.
+    unsafe fn ins_print(name: &'static str, texts: &[(u32, u32)], buf: u32, cap: u32) -> i64 {
+        builtin_call(name, texts, &[cap as i64], 0, 0);
+        ins_written(buf, cap)
+    }
+    /// `COBOL::"INSIGHT-PRINT-OPEN"` (A66): recorded as `("ins_print_open", [insight, page, format, request, root], [cap])`.
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn ins_print_open(insight: u32, insight_len: u32, page: u32, page_len: u32, format: u32, format_len: u32, request: u32, request_len: u32, root: u32, root_len: u32, buf: u32, cap: u32) -> i64 {
+        ins_print("ins_print_open", &[(insight, insight_len), (page, page_len), (format, format_len), (request, request_len), (root, root_len)], buf, cap)
+    }
+    /// `COBOL::"INSIGHT-PRINT-ROWS"` (A66): recorded as `("ins_print_rows", [status, message, json], [cap])`.
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn ins_print_rows(status: u32, status_len: u32, message: u32, message_len: u32, json: u32, json_len: u32, buf: u32, cap: u32) -> i64 {
+        ins_print("ins_print_rows", &[(status, status_len), (message, message_len), (json, json_len)], buf, cap)
+    }
+    /// `COBOL::"INSIGHT-PRINT-WRITE"` (A66): recorded as `("ins_print_write", [], [cap])`.
+    pub unsafe fn ins_print_write(buf: u32, cap: u32) -> i64 {
+        ins_print("ins_print_write", &[], buf, cap)
     }
     /// `COBOL::"INSIGHT-ANSWER"` (A63): recorded as `("ins_answer", [], [json_cap, msg_cap])`; answers `INS_RESULT`.
     pub unsafe fn ins_answer(json: u32, json_cap: u32, msg: u32, msg_cap: u32) -> i64 {

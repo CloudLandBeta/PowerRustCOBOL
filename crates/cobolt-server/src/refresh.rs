@@ -49,19 +49,24 @@ pub fn pause(times: u32) -> Duration {
     (EVERY * 2u32.saturating_pow(times.clamp(1, 5))).min(Duration::from_secs(15 * 60))
 }
 
+/// One call of the Backend's own to its INSIGHT-SERVICE: `record` is an `INSIGHT-QUERY`, and the answer an
+/// `INSIGHT-ANSWER`, whatever its status.
+pub(crate) fn ask_service(engine: &dyn Engine, backend: &Backend, record: &serde_json::Value, opts: ExecOptions) -> Result<serde_json::Value, String> {
+    let prog = backend.program(cobolt_insight::player::SERVICE).ok_or("This Backend has no INSIGHT-SERVICE: the project has no insight, or it was built before it had one.")?;
+    let r = engine.execute(prog, &[record.to_string()], opts).map_err(|e| e.message)?;
+    serde_json::from_str(r.returning.as_deref().unwrap_or("{}")).map_err(|e| format!("INSIGHT-SERVICE answered what is not an INSIGHT-ANSWER: {e}"))
+}
+
 /// Refresh `job` now on `engine`: INSIGHT-SERVICE called with the `@refresh` request as the Backend's own call
 /// ([`ExecOptions::refreshes`]); `drafts` for a development run's Backend, which serves the drafts. Set `cancel` to stop
 /// it. Answers what was written, or why nothing was, in the service's or a data program's words.
 pub fn refresh(engine: &dyn Engine, backend: &Backend, job: &RefreshJob, drafts: bool, cancel: Arc<AtomicBool>) -> Result<Refreshed, String> {
-    let prog = backend.program(cobolt_insight::player::SERVICE).ok_or("This Backend has no INSIGHT-SERVICE: the project has no insight, or it was built before it had one.")?;
     let outside = crate::outside::Http::new(cancel.clone())?;
     let mut opts = ExecOptions::plain(cancel, Duration::from_secs(30));
     opts.drafts = drafts;
     opts.refreshes = true;
     opts.outside = Some(Arc::new(outside));
-    let record = refresh_query(&job.insight, &job.version, &job.flow);
-    let r = engine.execute(prog, &[record.to_string()], opts).map_err(|e| e.message)?;
-    let a: serde_json::Value = serde_json::from_str(r.returning.as_deref().unwrap_or("{}")).map_err(|e| format!("INSIGHT-SERVICE answered what is not an INSIGHT-ANSWER: {e}"))?;
+    let a = ask_service(engine, backend, &refresh_query(&job.insight, &job.version, &job.flow), opts)?;
     let text = |f: &str| a[f].as_str().unwrap_or_default().trim_end().to_string();
     if text("IA-STATUS") != STATUS_RUN {
         return Err(text("IA-MESSAGE"));
@@ -156,7 +161,7 @@ pub fn record(job: &RefreshJob, outcome: &Result<Refreshed, String>, took: Durat
     r
 }
 
-/// What `insight refresh` runs on: the Backend and the engine that runs its programs, and whether it serves the drafts
+/// What `insight refresh` and `insight print` run on: the Backend and the engine that runs its programs, and whether it serves the drafts
 /// (a project's, through `rcrun`) or published versions only (an installation's).
 pub struct Opened {
     pub backend: Backend,

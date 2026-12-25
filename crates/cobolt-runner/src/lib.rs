@@ -200,7 +200,26 @@ pub const PROVIDED_IMPORTS: &[(u32, &str, &str)] = &[
     (1, NATIVE_IMPORT_MODULE, "ins_file"),
     // A65: what a service answers, kept in a file (spec 117 T70).
     (1, NATIVE_IMPORT_MODULE, "ins_fetch"),
+    // A66: a report INSIGHT-PRINT prints (spec 117 T83).
+    (1, NATIVE_IMPORT_MODULE, "ins_print_open"),
+    (1, NATIVE_IMPORT_MODULE, "ins_print_rows"),
+    (1, NATIVE_IMPORT_MODULE, "ins_print_write"),
 ];
+
+/// Writes a step of INSIGHT-PRINT (A66) at `buf` as `ins_parse` writes its answer, and reports what its audit names, as
+/// the interpreter does.
+fn print_answer(caller: &mut Caller<'_, State>, status: &str, text: &[u8], message: &str, audit: &cobolt_insight::print::Audit, buf: i32, cap: i32) -> i64 {
+    if let Some((code, note, about)) = audit {
+        caller.data_mut().verbs.refused(*code, note, about);
+    }
+    let (bytes, answer) = cobolt_wasm_abi::insight::encode(status, &String::from_utf8_lossy(text), message, cap.max(0) as usize);
+    write_mem(caller, buf, &bytes).map_or(cobolt_wasm_abi::insight::FAILED, |()| answer)
+}
+
+/// The interpreter's run-time error for an A66 built-in used before an INSIGHT-PRINT-OPEN (`print_job`).
+fn print_first(what: &str) -> String {
+    format!("COBOL::\"{what}\" follows a COBOL::\"INSIGHT-PRINT-OPEN\" that was not refused in the same call")
+}
 
 /// The interpreter's run-time error for an A63 built-in used before a parse that answered `00` (`insight_run`).
 fn insight_first(what: &str) -> String {
@@ -1252,6 +1271,65 @@ pub fn linker_for(engine: &Engine, abi: u32, imports: &[(String, String)]) -> Re
                         // A reason is never empty: 0 says the answer is in the file.
                         let reason = if reason.is_empty() { b"The service could not be asked.".to_vec() } else { reason };
                         write_mem(&mut caller, buf, &reason).map_or(0, |()| reason.len() as i32)
+                    })
+                    .map_err(fail)?;
+            }
+            // A66: a report INSIGHT-PRINT prints, by the interpreter's own job (`cobolt_insight::print`).
+            (NATIVE_IMPORT_MODULE, "ins_print_open") => {
+                linker
+                    .func_wrap(
+                        NATIVE_IMPORT_MODULE,
+                        "ins_print_open",
+                        |mut caller: Caller<'_, State>,
+                         insight: i32,
+                         insight_len: i32,
+                         page: i32,
+                         page_len: i32,
+                         format: i32,
+                         format_len: i32,
+                         request: i32,
+                         request_len: i32,
+                         root: i32,
+                         root_len: i32,
+                         buf: i32,
+                         cap: i32|
+                         -> i64 {
+                            let [insight, page, format, root] = [(insight, insight_len), (page, page_len), (format, format_len), (root, root_len)].map(|(at, len)| text_at(&mut caller, at, len));
+                            let Some(request) = read_mem(&mut caller, request, request_len) else { return cobolt_wasm_abi::insight::FAILED };
+                            let drafts = if caller.data().verbs.drafts() { cobolt_insight::service::Drafts::Served } else { cobolt_insight::service::Drafts::Refused };
+                            let (job, step) = cobolt_insight::print::open(&insight, &page, &format, &request, &root, drafts, cobolt_runtime::interpreter::anchor_relative_path);
+                            caller.data_mut().verbs.print = job;
+                            print_answer(&mut caller, step.status, &step.query, &step.message, &step.audit, buf, cap)
+                        },
+                    )
+                    .map_err(fail)?;
+            }
+            (NATIVE_IMPORT_MODULE, "ins_print_rows") => {
+                linker
+                    .func_wrap(
+                        NATIVE_IMPORT_MODULE,
+                        "ins_print_rows",
+                        |mut caller: Caller<'_, State>, status: i32, status_len: i32, message: i32, message_len: i32, json: i32, json_len: i32, buf: i32, cap: i32| -> wasmtime::Result<i64> {
+                            let [status, message, json] = [(status, status_len), (message, message_len), (json, json_len)].map(|(at, len)| text_at(&mut caller, at, len));
+                            let step = match caller.data_mut().verbs.print.as_mut() {
+                                Some(job) => job.rows(&status, &message, &json),
+                                None => return Err(verb_error(&mut caller, print_first("INSIGHT-PRINT-ROWS"))),
+                            };
+                            Ok(print_answer(&mut caller, step.status, &step.query, &step.message, &step.audit, buf, cap))
+                        },
+                    )
+                    .map_err(fail)?;
+            }
+            (NATIVE_IMPORT_MODULE, "ins_print_write") => {
+                linker
+                    .func_wrap(NATIVE_IMPORT_MODULE, "ins_print_write", |mut caller: Caller<'_, State>, buf: i32, cap: i32| -> wasmtime::Result<i64> {
+                        let verbs = &mut caller.data_mut().verbs;
+                        let (by, user) = (verbs.write_pages(), verbs.claim("sub"));
+                        let Some(job) = verbs.print.take() else { return Err(verb_error(&mut caller, print_first("INSIGHT-PRINT-WRITE"))) };
+                        let done = job.write(by, &user);
+                        let width = cobolt_wasm_abi::insight::COUNT;
+                        let text = format!("{:0>width$}{:0>width$}{}", done.sheets, done.files, done.path);
+                        Ok(print_answer(&mut caller, done.status, text.as_bytes(), &done.message, &done.audit, buf, cap))
                     })
                     .map_err(fail)?;
             }

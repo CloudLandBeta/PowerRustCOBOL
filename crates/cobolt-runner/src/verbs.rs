@@ -56,6 +56,11 @@ pub trait CallHost: Send {
     fn fetcher(&self) -> Option<cobolt_insight::files::FetchFile> {
         None
     }
+    /// What INSIGHT-PRINT writes its files with (`COBOL::"INSIGHT-PRINT-WRITE"`, spec 117 T83; the interpreter's
+    /// `BackendHooks::write_pages`).
+    fn write_pages(&self) -> Option<cobolt_insight::print::WritePages> {
+        None
+    }
     /// The caller has asked to cancel.
     fn cancel_requested(&self) -> bool;
     /// `WS-FILE-PATH`: where the file named `id` is on disk.
@@ -100,6 +105,8 @@ pub(crate) struct Verbs {
     pub(crate) cancelled: bool,
     /// The Visual Insights run a parse that answered `00` started (ABI A63, spec 117 T16c), as the interpreter keeps it.
     pub(crate) insight: Option<cobolt_insight::exec::Run>,
+    /// The report INSIGHT-PRINT is printing (ABI A66, spec 117 T83).
+    pub(crate) print: Option<cobolt_insight::print::Called>,
 }
 
 /// What a verb's import answers when it ends the call in the interpreter's way: a run-time error, as the words of it.
@@ -107,7 +114,7 @@ pub(crate) type Refused = String;
 
 impl Verbs {
     pub(crate) fn new(host: Option<Box<dyn CallHost>>, stop: Option<Stop>) -> Verbs {
-        Verbs { host, stop, failure: None, cancelled: false, insight: None }
+        Verbs { host, stop, failure: None, cancelled: false, insight: None, print: None }
     }
 
     /// A refusal the runtime audits (`INSIGHT-SQL-PARSE` answering 90): to the call's host, when it has one.
@@ -123,6 +130,10 @@ impl Verbs {
 
     pub(crate) fn fetcher(&self) -> Option<cobolt_insight::files::FetchFile> {
         self.host.as_ref().and_then(|h| h.fetcher())
+    }
+
+    pub(crate) fn write_pages(&self) -> Option<cobolt_insight::print::WritePages> {
+        self.host.as_ref().and_then(|h| h.write_pages())
     }
 
     /// `WS-FAIL`: record the failure. The module ends its run.

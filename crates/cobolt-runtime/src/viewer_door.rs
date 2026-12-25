@@ -527,48 +527,21 @@ fn insight_page_pdf(_side: &mut dyn ViewerSide, _dest: &std::path::Path) -> Resu
 #[cfg(feature = "pdf")]
 fn paper_page_pdf(side: &mut dyn ViewerSide, opened: &cobolt_forms::viewer_insight::OpenedInsight, page: &cobolt_insight::model::Page, dest: &std::path::Path) -> Result<(), String> {
     use cobolt_forms::viewer_insight as vi;
-    use cobolt_insight::model::PaperFormat;
-    use cobolt_insight::paper::{format::value, lay_out, Locale, Run};
-    use cobolt_insight::player::{Answered, Next, PageParts};
-    let Some(paper) = &page.paper else { return Err(format!("the page {} is not a paper report page", page.id)) };
     let doc = vi::page_document(opened)?;
-    let mut parts = PageParts::default();
-    if let Some(rows) = doc.inline_rows(page) {
-        parts.data = rows;
-    } else {
-        let control = view_prop(side, "InsightIdentity");
-        let identity = crate::insight_call::identity(&control, side.sign_in_connection(control.trim()).as_deref())?;
-        let slicers = vi::printed_slicers(&doc, &page.id, &side.get(vi::PRINTED_ROWS), &view_prop(side, "InsightFilters"))?;
-        let version = opened.version.to_string();
-        let fields = match &paper.rows {
-            cobolt_insight::model::RowSource::Query(q) => doc.fields.get(q).map(Vec::as_slice).unwrap_or_default(),
-            cobolt_insight::model::RowSource::Inline(_) => &[],
-        };
-        let mut from = 0;
-        while let Some(record) = doc.rows_record(page, &version, &slicers, from) {
-            let answer = crate::insight_call::call(&record.to_string(), identity.as_ref())?;
-            let answer = serde_json::from_str(&answer).map_err(|e| format!("the Backend's answer is not JSON: {e}"))?;
-            match parts.add(Answered::read(&answer).map_err(|e| e.message)?, fields).map_err(|e| e.message)? {
-                Next::Ask(next) => from = next,
-                Next::Done => break,
-            }
-        }
-    }
+    let slicers = vi::printed_slicers(&doc, &page.id, &side.get(vi::PRINTED_ROWS), &view_prop(side, "InsightFilters"))?;
+    let control = view_prop(side, "InsightIdentity");
+    let connection = side.sign_in_connection(control.trim());
+    let parts = doc.read_rows(page, &opened.version.to_string(), &slicers, &mut |record| {
+        let identity = crate::insight_call::identity(&control, connection.as_deref())?;
+        let answer = crate::insight_call::call(&record.to_string(), identity.as_ref())?;
+        serde_json::from_str(&answer).map_err(|e| format!("the Backend's answer is not JSON: {e}"))
+    })?;
     let language = crate::environment::process_locale();
-    let locale = Locale::of(&language);
-    let now = chrono::Local::now();
-    let day = value(&now.format("%Y-%m-%d").to_string(), PaperFormat::Date, locale, None);
-    let printed = format!("{day} {}", now.format("%H:%M"));
-    let document = lay_out(paper, &parts.data, &Run { locale, printed, user: parts.user, access: parts.access, insight: opened.insight.name.clone() });
+    let document = cobolt_forms::insight_paper::sheets(&doc.insight, page, &parts.data, &parts.user, &parts.access, &language);
     let title = format!("{} — {}", opened.insight.name, page.name);
     let unwritten = cobolt_forms::insight_paper::write(&document, &title, &opened.insight.pictures, &language, dest)?;
     side.set("PrintedSheets", document.sheets.len().to_string());
-    let problems: Vec<String> = document
-        .problems
-        .iter()
-        .chain(&unwritten)
-        .map(|p| p.row.map_or_else(|| p.message.clone(), |row| format!("Row {row}: {}", p.message)))
-        .collect();
+    let problems = cobolt_forms::insight_paper::said(document.problems.iter().chain(&unwritten));
     if let Some(first) = problems.first() {
         let more = if problems.len() > 1 { format!(" (and {} more)", problems.len() - 1) } else { String::new() };
         side.set("LastError", format!("{first}{more}"));

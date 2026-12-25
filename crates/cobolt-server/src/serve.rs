@@ -1622,10 +1622,13 @@ fn refusal_log(shared: &Arc<Shared>, call: Option<u64>, connection: u64, program
         r.connection = Some(connection);
         r.program = Some(program.clone());
         r.subject = subject.clone();
-        r.outcome = Some("application".into());
-        r.code = Some(code);
+        // Code 0 is not a refusal: a report printed for the caller (T83), which only the audit names.
+        r.outcome = Some(if code == 0 { "ok" } else { "application" }.into());
+        r.code = Some(code).filter(|c| *c != 0);
         r.note = Some(note.into());
-        sink.emit(&r);
+        if code != 0 {
+            sink.emit(&r);
+        }
         let named = |n: &str| Some(n.to_string()).filter(|n| !n.is_empty());
         let mut a = r;
         a.event = "audit";

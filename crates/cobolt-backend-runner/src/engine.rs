@@ -275,6 +275,10 @@ impl CallHost for Host {
         Some(cobolt_server::engine::FETCH_FILE)
     }
 
+    fn write_pages(&self) -> Option<cobolt_server::engine::WritePages> {
+        Some(cobolt_server::engine::WRITE_PAGES)
+    }
+
     fn cancel_requested(&self) -> bool {
         self.requested.load(Ordering::SeqCst)
     }

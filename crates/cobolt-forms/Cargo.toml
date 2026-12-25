@@ -85,8 +85,8 @@ fontdb      = { version = "0.23", optional = true }
 # so we never feed it a face it cannot rasterise (e.g. bitmap-only fonts).
 skrifa      = { version = "0.42", optional = true }
 cobolt-media = { path = "../cobolt-media", optional = true }
-# A paper report page's PDF is compressed (spec 117 T77). The version the PNG reader already brings in.
-miniz_oxide = { version = "0.8", optional = true }
+# A paper report page of an insight as a PDF, written as a Backend's batch run writes it (spec 117 T81).
+cobolt-insight-pdf = { path = "../cobolt-insight-pdf", optional = true }
 image       = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff"], optional = true }
 resvg       = { version = "0.46", optional = true }
 egui-elegance = { version = "0.15.0", optional = true }
@@ -117,7 +117,7 @@ pdf-reader = ["dep:lopdf"]
 # `pdf_paint` over `lopdf` — so it needs the painter, and therefore `render`.
 # Only a program with a Viewer asks for it (`runtime_features`), and that is a
 # form application, which links `render` already (operator, 2026-09-28).
-pdf = ["render", "pdf-reader", "dep:miniz_oxide"]
+pdf = ["render", "pdf-reader", "dep:cobolt-insight-pdf"]
 office = ["dep:cobolt-docs"]
 render = ["pdf-reader", "mermaid", "dep:egui", "dep:fontdb", "dep:skrifa", "dep:cobolt-media", "dep:image", "dep:resvg", "dep:egui-elegance", "dep:ureq", "dep:native-tls", "dep:arboard"]
 

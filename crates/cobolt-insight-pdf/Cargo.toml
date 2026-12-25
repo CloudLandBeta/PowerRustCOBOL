@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+#
+# Licensed under the Apache License, Version 2.0.
+# See the LICENSE file in the project root for full license information.
+[package]
+name         = "cobolt-insight-pdf"
+description  = "A paper report page of Visual Insights as a PDF file, with the computer's fonts (spec 117 M13, M14)"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+
+# Pure Rust only, and no window toolkit: a Backend that prints links this. Each crate is at the version cobolt-forms has.
+[dependencies]
+cobolt-insight = { path = "../cobolt-insight" }
+fontdb      = "0.23"
+skrifa      = "0.42"
+miniz_oxide = "0.8"
+# The date and time a sheet says it was printed at, on this computer's clock; as the runtime has it.
+chrono      = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# An insight's pictures are PNG or JPEG files, nothing else.
+image       = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+tempfile   = "3"
+# A file written here is read back by another reader.
+lopdf      = { version = "0.26", default-features = false, features = ["nom_parser"] }

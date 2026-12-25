@@ -49,6 +49,7 @@ pub mod model;
 pub mod operate;
 pub mod paper;
 pub mod player;
+pub mod print;
 pub mod service;
 pub mod sql;
 pub mod state;
