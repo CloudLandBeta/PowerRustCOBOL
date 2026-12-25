@@ -13,7 +13,7 @@ import init, { shell, lang, queries_pane, visuals_pane, drop_visual, copy_visual
   look_pane, look_change, look_place, theme_open, theme_check, theme_save, theme_delete,
   paper_view, paper_change, paper_copy, page_add, templates_pane } from './studio.js';
 // How a page and its cards look and move (spec 125): the published page's own code, so the canvas shows what is published.
-import { setColors, prDressPage, prDressCard, prPlace, prEnter, prGrow, prPointer, prSheets, prBoard, prShowSheets, prPrintsAs } from './part/look.js';
+import { setColors, prDressPage, prDressCard, prPlace, prEnter, prGrow, prPointer, prTurns, prSheets, prBoard, prShowSheets, prPrintsAs } from './part/look.js';
 
 const ready = init();
 // The rails (T47): declared before `state`, whose panes are read from the page's storage.
@@ -297,6 +297,18 @@ async function drawCanvas() {
   paintFormFactor(sk.paper ? null : sk.columns);
   dress(holder, sk);
   prPointer(root, () => !state.moving);
+  // In Preview a reader turns a 3D chart; while designing, the angle it is left at is the one it opens at.
+  prTurns(root, {
+    part: () => part,
+    draw: (visual) => { const answer = state.answers.get(visual); if (answer) drawCard(holder, visual, answer); },
+    may: () => state.preview || !state.opened.readOnly,
+    done: (visual, view) => {
+      if (state.preview) return;
+      if (state.selected !== visual || state.picked.length > 1) select(visual);
+      lookSend(format_change, { visual, what: 'view', value: view ? `${view.turn} ${view.tilt}` : '', slot: '', from: '' });
+    },
+    words: { turn: state.canvas.turnWords.turn, keys: state.preview ? state.canvas.turnWords.keys : '' },
+  })();
   state.entering = state.preview && state.entered !== state.page;
   state.entered = state.preview ? state.page : '';
   if (state.entering) sk.cards.forEach((c, i) => { const card = cardOf(holder, c.visual); if (card) prEnter(card, i); });
@@ -880,6 +892,8 @@ function movedTo(c, dx, dy, resize) {
 document.addEventListener('pointerdown', (ev) => {
   state.suppressClick = false;
   if (state.preview || ev.button !== 0 || !state.opened || state.opened.readOnly || ev.shiftKey || ev.metaKey || ev.ctrlKey) return;
+  // A 3D chart is turned by dragging it: its card is moved by its title.
+  if (ev.target.closest && ev.target.closest('svg.pr-iv-bar3d')) return;
   const card = ev.target.closest && ev.target.closest('.canvas .pr-insight-card');
   const c = card && placeOf(card.dataset.visual);
   if (!c) return;

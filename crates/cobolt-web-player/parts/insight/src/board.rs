@@ -24,7 +24,8 @@ impl Player {
         }
         let (cross, slicers) = self.session.filters(&self.doc, page);
         let data = BoardData::of(Kept { cross, slicers }, by_visual(arg.get("answers"))?, by_visual(arg.get("messages"))?);
-        let board = Printed::new(page, &text_of(arg, "language"), &text_of(arg, "printed"), data)?;
+        let mut board = Printed::new(page, &text_of(arg, "language"), &text_of(arg, "printed"), data)?;
+        board.views = self.session.views.clone();
         let said = json!({ "sheets": board.layout.sheets.len(), "width": board.layout.width, "height": board.layout.height, "problems": [], "credits": [] });
         self.sheets.board = Some(board);
         Ok(said)

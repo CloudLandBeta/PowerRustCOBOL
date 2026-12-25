@@ -23,6 +23,7 @@ use cobolt_insight::contrast::{self, card_colors, AA, AAA};
 use cobolt_insight::fields::{added_up, default_query, rebind, set_aggregation, tidy_aggregations, QueryField, Slot};
 use cobolt_insight::model::insight::{Color, Style, Theme, Visual, VisualKind};
 use cobolt_insight::model::semantic::Aggregation;
+use cobolt_insight::model::View3d;
 use serde_json::{json, Value};
 
 use crate::doc::Doc;
@@ -191,6 +192,20 @@ fn theme_pane(doc: &Doc, t: &Texts) -> String {
     out
 }
 
+/// Where a 3D chart opens: the two angles, which dragging it on the canvas sets too.
+fn view_rows(out: &mut String, v: &Visual, t: &Texts, off: &str) {
+    let now = v.seen_from();
+    out.push_str(&format!("<h3>{}</h3><div class=\"row two\">", esc(t.view)));
+    for (what, label, value, (lo, hi)) in [("turn", t.view_turn, now.turn, (-180.0, 180.0)), ("tilt", t.view_tilt, now.tilt, View3d::TILTS)] {
+        out.push_str(&format!("<label>{0} <input type=\"number\" data-change=\"{what}\" aria-label=\"{0}\" value=\"{1}\" min=\"{lo}\" max=\"{hi}\" step=\"5\"{off}></label>", esc(label), value.round()));
+    }
+    out.push_str("</div>");
+    if v.view.is_some() {
+        out.push_str(&format!("<div class=\"row\"><button type=\"button\" class=\"reset\" data-change=\"view\" data-value=\"\"{off}>{}</button></div>", esc(t.view_reset)));
+    }
+    out.push_str(&format!("<p class=\"muted hint\">{}</p>", esc(t.view_hint)));
+}
+
 fn visual_pane(doc: &Doc, v: &Visual, t: &Texts) -> String {
     let off = disabled(doc);
     let mut out = format!("<div class=\"fmt\" data-visual=\"{}\"><h3>{}</h3>", esc(&v.id), esc(kind_label(v.kind, t)));
@@ -206,6 +221,10 @@ fn visual_pane(doc: &Doc, v: &Visual, t: &Texts) -> String {
         if v.title_auto { " checked" } else { "" },
         esc(t.f_title_auto)
     ));
+
+    if v.kind == VisualKind::Bar3d {
+        view_rows(&mut out, v, t, off);
+    }
 
     // Data: the source, the query, the slots.
     out.push_str(&format!("<h3>{}</h3>", esc(t.data)));
@@ -454,6 +473,22 @@ pub fn change(doc: &Doc, visual: Option<&str>, what: &str, value: &str, slot: Op
         }
         "title_auto" => {
             v.title_auto = value == "true";
+            fields_of(doc, &v.query).unwrap_or_default()
+        }
+        "view" | "turn" | "tilt" if v.kind == VisualKind::Bar3d => {
+            let degrees = |s: &str| s.trim().parse::<f64>().ok().filter(|d| d.is_finite()).ok_or_else(|| format!("{s} is not an angle in degrees"));
+            let now = v.seen_from();
+            let view = match what {
+                "turn" => Some(View3d { turn: degrees(value)?, ..now }),
+                "tilt" => Some(View3d { tilt: degrees(value)?, ..now }),
+                _ if value.is_empty() => None,
+                _ => {
+                    let (turn, tilt) = value.split_once(' ').ok_or("\"view\": how far it is turned and tilted, as \"-35 28\"")?;
+                    Some(View3d { turn: degrees(turn)?, tilt: degrees(tilt)? })
+                }
+            };
+            v.view = view.map(|a| View3d { turn: a.turn.round(), tilt: a.tilt.round() }.kept());
+            notes.push(if v.view.is_some() { t.view_set } else { t.view_unset }.replacen("{}", &v.title, 1));
             fields_of(doc, &v.query).unwrap_or_default()
         }
         "bg" | "ink" => {

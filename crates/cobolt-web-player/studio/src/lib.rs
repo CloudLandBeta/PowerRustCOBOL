@@ -390,6 +390,7 @@ pub fn canvas_doc(arg: &str) -> Result<String, String> {
     // Preview's filter bar (T55): what a reader selected, as the published page shows it.
     out["filtersLabel"] = json!(t.filters);
     out["clearChip"] = json!(t.clear_chip);
+    out["turnWords"] = json!({ "turn": t.turn_hint, "keys": t.turn_keys });
     // The insight's own filters (spec 124 T7), whose bar the part writes in the Studio's language.
     out["barWords"] = filters::FilterTexts::of(t.code).bar();
     out["paperWords"] = json!({ "sheet": t.sheet_one, "sheets": t.sheet_many, "print": t.print_pdf, "problems": t.sheet_problems, "row": t.sheet_row });

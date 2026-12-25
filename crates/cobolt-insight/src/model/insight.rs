@@ -212,6 +212,9 @@ pub struct Visual {
     /// The form factors the visual is placed freely on, off the grid (spec 125 R2). Its cell is kept, for going back.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub free: BTreeMap<FormFactor, Free>,
+    /// Where a 3D chart is seen from when it opens; unset is [`View3d::START`]. A reader turns it from there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<View3d>,
     /// The visual's own look, over the theme's (§4.4, spec 125).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<Style>,
@@ -219,6 +222,43 @@ pub struct Visual {
 
 fn yes() -> bool {
     true
+}
+
+impl Visual {
+    /// Where a 3D chart is seen from: an angle that can be drawn, whatever the file says.
+    pub fn seen_from(&self) -> View3d {
+        self.view.unwrap_or(View3d::START).kept()
+    }
+}
+
+/// Where a 3D chart is seen from, in degrees.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct View3d {
+    /// How far the chart is turned about its upright axis, -180 to 180: 0 is from the front, 90 from its left side.
+    pub turn: f64,
+    /// How far above the floor the eye is: 0 would be level with it and 90 straight above.
+    pub tilt: f64,
+}
+
+impl View3d {
+    /// From the front, a little to its right and above.
+    pub const START: View3d = View3d { turn: -35.0, tilt: 28.0 };
+    /// The least and the most tilt: the floor never closes to a line, nor the boxes to their tops.
+    pub const TILTS: (f64, f64) = (5.0, 80.0);
+    /// Degrees for each pixel dragged, across and down.
+    const DRAG: (f64, f64) = (0.55, 0.45);
+
+    /// The same angle within what can be drawn.
+    pub fn kept(self) -> View3d {
+        let turn = (self.turn + 180.0).rem_euclid(360.0) - 180.0;
+        View3d { turn, tilt: self.tilt.clamp(View3d::TILTS.0, View3d::TILTS.1) }
+    }
+
+    /// After a drag of `x` pixels to the right and `y` down: the near side of the chart follows the pointer.
+    pub fn dragged(self, x: f64, y: f64) -> View3d {
+        View3d { turn: self.turn + x * View3d::DRAG.0, tilt: self.tilt + y * View3d::DRAG.1 }.kept()
+    }
 }
 
 /// The kinds of visual the format knows. Phase 1's player draws eight (plan D8); the

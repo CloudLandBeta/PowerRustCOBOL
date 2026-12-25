@@ -22406,7 +22406,7 @@ developer, an Owner: every row policy's `all_rows` value is your claim, so you s
 | **Treemap** | A tile for each Axis value, its area the value's share, the largest first. It suits more categories than a donut. A value of zero or less has no tile | Axis, Value |
 | **Scatter** | A dot for each Axis value, placed by two measures; with a **Size**, a bubble whose area is the Size. **Color by** splits the dots by a second dimension. The axes hold the values and need not start at zero | Axis, Value across, Value up |
 | **Heatmap** | A cell for each Axis value (across) and Rows value (down). The stronger the color, the higher the value; when some values are below zero, those take a second color. A pair with no value stays empty | Axis, Rows, Value |
-| **3D columns** | A box for each Axis value, in rows from the front to the back. Boxes in front can hide those behind: to compare exact values, use a column chart or a heatmap | Axis, Rows, Value |
+| **3D columns** | A box for each Axis value, in rows from the front to the back, which readers turn by dragging it. Boxes in front can hide those behind: turn it to see them, or use a column chart or a heatmap to compare exact values | Axis, Rows, Value |
 
 <!-- 📷 insight-visuals.png — The insight of insight-studio.png with a third page of four visuals over the same query: a treemap (Segment, Revenue), a scatter (Region, Channel, Revenue, Margin, Orders), a heatmap (Month, Region, Revenue) and 3D columns (Region, Channel, Orders); the scatter selected; capture the whole window. -->
 <p align="center"><img src="../assets/images/screenshots/insight-visuals.png" alt="A page of the Studio with a treemap, a scatter, a heatmap and 3D columns; the scatter is selected and the Format tab shows its wells: Axis, Color by, Value across, Value up and Size" width="900"></p>
@@ -22417,7 +22417,18 @@ and boxes are written only where they fit and nothing covers them, in black or w
 reads better there. In the Style tab, everything applies to these visuals too, except that a
 heatmap does not take a theme's gradients: its colors are its values.
 
-In `insight.cins` their types are `treemap`, `scatter`, `heatmap` and `bar3d`. **Rows** and
+**3D columns turn freely.** Drag the chart sideways to turn it, all the way round, and up or down to
+tilt it. A finger turns it when it starts sideways, and scrolls the page when it starts up or down. A
+double click puts it back. With the keyboard, the arrow keys turn it and Home puts it
+back. Readers can do this on a published page, in a form and in Preview, even in a Viewer that is
+`ReadOnly`: turning a chart changes no data. The angle stays while the page is open, and the page
+prints with the chart as it was left. In the Studio, dragging the chart sets the angle it **opens**
+at, which the Format tab shows as **Turned** and **Tilted**, in degrees. To move the card, drag it by
+its title.
+
+In `insight.cins` their types are `treemap`, `scatter`, `heatmap` and `bar3d`. The angle a `bar3d`
+opens at is its `view`: `"view": { "turn": -35, "tilt": 28 }`. The `turn` is from -180 to 180, the
+`tilt` from 5 to 80, and those are the values it has without a `view`. **Rows** and
 **Color by** are the slot `dim2`, **Value across** `measure`, **Value up** `measure2` and **Size**
 `measure3`.
 

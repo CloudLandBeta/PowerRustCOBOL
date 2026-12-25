@@ -163,8 +163,19 @@ body { margin: 0; }
 
 /* Marks: a pointer on what can be selected; dimmed marks fade (their text keeps its tone, T23). */
 .pr-insight-body [data-key] { cursor: pointer; }
+/* A 3D chart is turned by dragging it; what it can do is said until it is done once. A finger that starts sideways turns
+   it, and one that starts up or down scrolls the page, which a chart as wide as a phone would else hold still. */
+[data-kind="bar3d"] .pr-insight-body { overflow: hidden; touch-action: pan-y; }
+[data-kind="bar3d"] .pr-insight-body svg.pr-iv-bar3d, [data-kind="bar3d"] .pr-insight-body svg.pr-iv-bar3d [data-key] { cursor: grab; }
+[data-kind="bar3d"] .pr-insight-body.pr-turning, [data-kind="bar3d"] .pr-insight-body.pr-turning * { cursor: grabbing !important; }
+[data-kind="bar3d"] .pr-insight-body::before {
+  content: attr(data-hint); position: absolute; right: 10px; bottom: 4px; z-index: 2; font-size: 11px; color: var(--pr-iv-muted);
+  background: var(--pr-iv-card); border-radius: 6px; padding: 1px 6px; opacity: 0; transition: opacity 0.2s ease-out; pointer-events: none;
+}
+[data-kind="bar3d"] .pr-insight-body:has(> svg.pr-iv-bar3d):not(.pr-turned):is(:hover, :focus-visible)::before { opacity: 0.92; }
 /* InsightMode ReadOnly: the marks and a chip's × do nothing. */
 #pr-insight[data-mode="readonly"] .pr-insight-body [data-key] { cursor: default; }
+#pr-insight[data-mode="readonly"] [data-kind="bar3d"] .pr-insight-body [data-key] { cursor: grab; }
 .pr-insight-chip button:disabled { cursor: default; opacity: 0.4; }
 /* Text on a chart lets the pointer through to the mark under it: a slice's share, a bar's value. */
 .pr-insight-body svg text { pointer-events: none; }
@@ -281,7 +292,7 @@ pub fn look_js() -> String {
     format!(
         "{BANNER_JS}// SPDX-License-Identifier: Apache-2.0\n\
          function setColors(el, c) {{\n  if (!c) return;\n  for (const k of ['card', 'ink', 'muted', 'rule']) el.style.setProperty(`--pr-iv-${{k}}`, c[k]);\n}}\n\n\
-         {LOOK_JS}\n{SHEETS_JS}\nexport {{ setColors, prDressPage, prDressCard, prPlace, prEnter, prGrow, prPointer, prSheets, prBoard, prShowSheets, prPrintsAs }};\n"
+         {LOOK_JS}\n{SHEETS_JS}\nexport {{ setColors, prDressPage, prDressCard, prPlace, prEnter, prGrow, prPointer, prTurns, prSheets, prBoard, prShowSheets, prPrintsAs }};\n"
     )
 }
 
@@ -390,6 +401,21 @@ function setColors(el, c) {
     s.push_str(
         r###"
 prPointer(root, () => true);
+// Turning a chart is looking at it: a page that is only read allows it too.
+const turnable = prTurns(root, {
+  part: () => part,
+  draw: (visual) => {
+    const answer = state.answers.get(visual);
+    state.running.delete(visual);
+    if (answer) draw(visual, answer, 1, null);
+  },
+  may: () => {
+    kioskWait();
+    return true;
+  },
+  done: () => {},
+  words: { turn: 'Drag to turn', keys: '3D chart: the arrow keys turn it, and Home puts it back' },
+});
 
 // ── layout ────────────────────────────────────────────────────────────────────
 
@@ -411,6 +437,7 @@ function layout(entering) {
     prDressCard(card, c);
     if (entering) prEnter(card, i);
   });
+  turnable();
   for (const [visual, answer] of state.answers) draw(visual, answer, 1, null);
   for (const [visual, text] of state.messages) message(visual, text);
   showBoard();

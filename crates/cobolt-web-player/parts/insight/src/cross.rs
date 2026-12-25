@@ -34,7 +34,7 @@ use std::collections::BTreeMap;
 
 use cobolt_insight::cross::{literal_for, ready, CrossFilter, Selection, Slicer};
 use cobolt_insight::fields::PageField;
-use cobolt_insight::model::{Page, VisualKind};
+use cobolt_insight::model::{Page, View3d, VisualKind};
 use cobolt_insight::player::{call_frame, Answered, PlayerDoc};
 use cobolt_insight::sql::Literal;
 use serde_json::{json, Value};
@@ -48,6 +48,8 @@ pub struct Session {
     pub page: String,
     pub cross: Option<CrossFilter>,
     pub slicers: Vec<Slicer>,
+    /// Where the reader turned each 3D chart to, by visual; it stays from page to page.
+    pub views: BTreeMap<String, View3d>,
 }
 
 impl Session {
@@ -68,7 +70,7 @@ impl Session {
     /// The reader goes to `page`: a selection and an ad-hoc slicer stay behind, the insight's own filters come along.
     pub fn visit(&mut self, doc: &PlayerDoc, page: &Page) {
         if self.page != page.id {
-            *self = Session { page: page.id.clone(), slicers: self.kept(doc), cross: None };
+            *self = Session { page: page.id.clone(), slicers: self.kept(doc), cross: None, views: std::mem::take(&mut self.views) };
         }
     }
 

@@ -188,6 +188,37 @@ fn themes_controls_places_and_movement_work_as_a_developer_uses_them() {
     s.wait("document.querySelectorAll('.canvas [data-visual=\"v-3d\"] svg g.pr-iv-mark').length === 18", "the 3D columns did not draw");
     s.eval(&format!("document.querySelector({:?}).scrollIntoView({{ block: 'center' }}); true", card("v-3d")));
     s.shot("00-heatmap-3d");
+    // Dragged on the chart it turns, and its card stays; it opens at the angle it was left at, one undo.
+    let deep = format!("{} svg.pr-iv-bar3d", card("v-3d"));
+    let picture = format!("document.querySelector({deep:?}).outerHTML");
+    let (opened, was) = (s.eval(&picture), s.kept("v-3d", "the 3D columns", |_| true));
+    let r = s.rect(&deep);
+    let middle = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+    s.drag(middle, (120.0, 30.0));
+    let v = s.kept("v-3d", "the angle was not kept", |v| v["view"]["turn"].is_number());
+    assert!(v["view"]["turn"].as_f64().unwrap() > 0.0 && v["view"]["tilt"].as_f64().unwrap() > 28.0, "{v}");
+    assert_eq!(v["layout"], was["layout"], "the card did not move");
+    s.wait("document.querySelector('.fmt[data-visual=\"v-3d\"] [data-change=\"turn\"]')?.value > 0", "the Format tab does not say the angle");
+    s.wait(&format!("{picture} !== {opened}"), "it did not turn");
+    s.shot("00-turned");
+    s.eval("document.activeElement.blur(); true");
+    s.page.call("Input.dispatchKeyEvent", json!({"type": "rawKeyDown", "key": "z", "code": "KeyZ", "windowsVirtualKeyCode": 90, "modifiers": 4})).unwrap();
+    s.kept("v-3d", "undo did not turn it back", |v| v["view"].is_null());
+    s.wait(&format!("document.querySelector({deep:?}) && {picture} === {opened}"), "it is not back where it was");
+    // In Preview it turns as a reader turns it, and the draft is left alone.
+    s.click("[data-mode=\"preview\"]");
+    s.wait(&format!("{}?.dataset.turns === 'keys' && !!document.querySelector({deep:?})", format!("document.querySelector('{} .pr-insight-body')", card("v-3d"))), "Preview did not draw it");
+    std::thread::sleep(Duration::from_millis(1500));
+    s.eval(&format!("document.querySelector({deep:?}).scrollIntoView({{ block: 'center' }}); true"));
+    let before = s.eval(&picture);
+    let r = s.rect(&deep);
+    s.drag((r[0] + r[2] / 2.0, r[1] + r[3] / 2.0), (-150.0, 0.0));
+    s.wait(&format!("{picture} !== {before}"), "it does not turn in Preview");
+    assert_eq!(s.eval("document.querySelectorAll('.canvas .pr-insight-chip').length"), 0, "a drag selects nothing");
+    s.shot("00-turned-preview");
+    s.click("[data-mode=\"design\"]");
+    s.wait(&format!("!document.querySelector('.canvas .pr-insight-filters') && !!document.querySelector({deep:?})"), "Design did not come back");
+    s.kept("v-3d", "Preview changed the draft", |v| v["view"].is_null());
     s.click(".pgs [data-page=\"regions\"]");
     s.wait("document.querySelectorAll('.canvas [data-visual=\"v-tree\"] svg rect.pr-iv-mark').length === 3", "the treemap did not draw");
     s.wait("document.querySelectorAll('.canvas [data-visual=\"v-scatter\"] svg circle.pr-iv-mark').length === 3", "the scatter did not draw");

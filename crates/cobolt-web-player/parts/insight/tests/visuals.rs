@@ -18,7 +18,7 @@ use std::path::PathBuf;
 
 use cobolt_insight::fields::Catalog;
 use cobolt_insight::contrast::{self, Rgb, AA};
-use cobolt_insight::model::{Color, DataSource, Insight, SemanticModel, Style, Theme};
+use cobolt_insight::model::{Color, DataSource, Insight, SemanticModel, Style, Theme, View3d};
 use cobolt_insight::player::{Answered, PlayerDoc};
 use cobolt_web_part_insight::visuals::{kind_name, DRAWN};
 use cobolt_web_part_insight::{DrawRequest, Player};
@@ -428,25 +428,57 @@ fn a_scatter_places_its_dots_and_its_names_never_cover_anything() {
     }
 }
 
-/// M15: a 3D chart has a box for each value, the back row drawn first, standing on zero whichever side of it they are.
+/// The outlines of the boxes of a 3D chart by their tips: the highest and the lowest point of each.
+fn heights(m: &str) -> Vec<(String, f64, f64)> {
+    let one = |g: &str| {
+        let ys: Vec<f64> = attr(&g[g.find("<polygon").unwrap()..], "points").unwrap().split(' ').map(|p| p.split_once(',').unwrap().1.parse().unwrap()).collect();
+        let tip = g.split("<title>").nth(1).unwrap().split('<').next().unwrap().to_string();
+        (tip, ys.iter().copied().fold(f64::MAX, f64::min), ys.iter().copied().fold(f64::MIN, f64::max))
+    };
+    m.split("<g data-key=").skip(1).map(one).collect()
+}
+
+/// M15: a 3D chart has a box for each value, the farthest drawn first, standing on zero whichever side of it they are.
 #[test]
-fn the_3d_columns_stand_on_zero_and_the_back_row_is_drawn_first() {
+fn the_3d_columns_stand_on_zero_and_the_farthest_is_drawn_first() {
     let p = player();
     let a = answer(&["channel", "month", "revenue"], json!([["Web", "Jan", 10], ["Web", "Feb", 20], ["Shop", "Jan", -10], ["Shop", "Feb", 5], ["Shop", "Mar", null]]));
     let m = p.draw(&request("overview", "v-3d", &a, 560.0, 320.0)).unwrap().markup;
     let tips: Vec<&str> = m.split("<g data-key=").skip(1).map(|g| g.split("<title>").nth(1).unwrap().split('<').next().unwrap()).collect();
-    assert_eq!(tips, ["Web · Feb: 20", "Shop · Feb: 5", "Web · Jan: 10", "Shop · Jan: -10"]);
-    // The first outline point is a box's foot on the front, the second its head.
-    let foot = |tip: &str| -> (f64, f64) {
-        let before = &m[..m.find(&format!("<title>{tip}<")).unwrap()];
-        let pts: Vec<f64> = attr(&before[before.rfind("<polygon ").unwrap()..], "points").unwrap().split([' ', ',']).map(|v| v.parse().unwrap()).collect();
-        (pts[1], pts[3])
-    };
-    let (web, shop) = (foot("Web · Jan: 10"), foot("Shop · Jan: -10"));
-    assert!((web.0 - shop.1).abs() < 0.02, "both meet the floor at zero: {web:?} {shop:?}");
-    assert!(((web.0 - web.1) - (shop.0 - shop.1)).abs() < 0.03, "as far from it on either side");
+    assert_eq!(tips, ["Web · Feb: 20", "Web · Jan: 10", "Shop · Feb: 5", "Shop · Jan: -10"], "seen from the right");
+    // From straight ahead, a row's boxes meet the floor at one height: a value of zero lies on it, one above stands on
+    // it and one below hangs from it.
+    let ahead = player_with(|i| i.pages.iter_mut().flat_map(|p| &mut p.visuals).find(|v| v.id == "v-3d").unwrap().view = Some(View3d { turn: 0.0, tilt: 28.0 }));
+    let row = answer(&["channel", "month", "revenue"], json!([["Web", "Jan", 10], ["Phone", "Jan", 0], ["Shop", "Jan", -10]]));
+    let h = heights(&ahead.draw(&request("overview", "v-3d", &row, 560.0, 320.0)).unwrap().markup);
+    let of = |n: &str| h.iter().find(|x| x.0.starts_with(n)).unwrap();
+    assert!((of("Web").2 - of("Phone").2).abs() < 0.02 && of("Web").1 < of("Phone").1 - 40.0, "{h:?}");
+    assert!((of("Shop").1 - of("Phone").1).abs() < 0.02 && of("Shop").2 > of("Phone").2 + 40.0, "{h:?}");
     let start = p.draw(&DrawRequest { t: 0.0, ..request("overview", "v-3d", &a, 560.0, 320.0) }).unwrap().markup;
     assert_eq!(start.matches("<g data-key=").count(), 4, "the boxes rise from the floor");
+}
+
+/// A reader turns a 3D chart and puts it back; another kind is not turned.
+#[test]
+fn a_reader_turns_a_3d_chart() {
+    let mut p = player();
+    let a = answer(&["channel", "month", "revenue"], json!([["Web", "Jan", 10], ["Shop", "Jan", 20], ["Shop", "Feb", 5]]));
+    let seen = |p: &Player| p.draw(&request("overview", "v-3d", &a, 560.0, 320.0)).unwrap().markup;
+    let opened = seen(&p);
+    let start = p.turn("v-3d", Some((0.0, 0.0))).unwrap();
+    assert_eq!((start, seen(&p) == opened), (View3d::START, true));
+    let to = p.turn("v-3d", Some((100.0, 20.0))).unwrap();
+    assert!(to.turn > start.turn && to.tilt > start.tilt, "the near side follows the pointer, down shows more from above: {to:?}");
+    assert_ne!(seen(&p), opened);
+    // Round and round, and never under the floor nor past the top.
+    for _ in 0..40 {
+        let v = p.turn("v-3d", Some((300.0, -90.0))).unwrap();
+        assert!((-180.0..180.0).contains(&v.turn) && v.tilt >= View3d::TILTS.0);
+    }
+    assert_eq!(p.turn("v-3d", None).unwrap(), View3d::START);
+    assert_eq!(seen(&p), opened, "put back");
+    let other = p.turn("v-bar", Some((5.0, 5.0))).unwrap_err();
+    assert!(other.contains("not a 3D chart"), "{other}");
 }
 
 /// The skeleton paints the canvas and each card in the theme's colors.

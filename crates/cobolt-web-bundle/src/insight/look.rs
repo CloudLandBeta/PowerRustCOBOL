@@ -97,6 +97,90 @@ function prGrow(card, frame, current) {
   requestAnimationFrame(step);
 }
 
+// The 3D charts under `root` are turned by dragging them, and put back by a double click; with the keyboard on one, the
+// arrow keys turn it and Home puts it back. `o`: `part()` (the insight part), `draw(visual)`, `may()`, whether it can be
+// turned now, `done(visual, view)`, told the angle a chart was left at (null: put back), and `words`, `turn` and `keys`.
+// Answers a function to call once the page's cards are there.
+function prTurns(root, o) {
+  const chart = (e) => (e.target.closest ? e.target.closest('.pr-insight-card[data-kind="bar3d"] .pr-insight-body') : null);
+  const visualOf = (body) => body.closest('.pr-insight-card').dataset.visual;
+  let held = null;
+  let frame = 0;
+  const turn = (body, by) => {
+    const visual = visualOf(body);
+    const view = JSON.parse(o.part().turn(JSON.stringify({ visual, ...by })));
+    body.classList.add('pr-turned');
+    o.draw(visual);
+    return view;
+  };
+  // One picture a frame at most, however often the pointer says where it is.
+  const follow = () => {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    if (!held || (!held.dx && !held.dy)) return;
+    held.view = turn(held.body, { x: held.dx, y: held.dy });
+    held.dx = held.dy = 0;
+  };
+  root.addEventListener('pointerdown', (e) => {
+    const body = chart(e);
+    held = body && e.button === 0 && body.querySelector('svg.pr-iv-bar3d') && o.may()
+      ? { body, id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0, view: null, moved: false } : null;
+  });
+  root.addEventListener('pointermove', (e) => {
+    if (!held || e.pointerId !== held.id) return;
+    if (!e.buttons) { held = null; return; } // let go where the page did not see it
+    if (!held.moved) {
+      if (Math.hypot(e.clientX - held.x, e.clientY - held.y) < 4) return; // still a click on a box
+      held.moved = true;
+      held.body.classList.add('pr-turning');
+      held.body.setPointerCapture(e.pointerId);
+    }
+    held.dx += e.clientX - held.x;
+    held.dy += e.clientY - held.y;
+    [held.x, held.y] = [e.clientX, e.clientY];
+    if (!frame) frame = requestAnimationFrame(follow);
+  });
+  const release = (e) => {
+    if (!held || e.pointerId !== held.id) return;
+    follow();
+    const { body, moved, view } = held;
+    held = null;
+    if (!moved) return;
+    body.classList.remove('pr-turning');
+    // The click that ends the drag selects nothing.
+    const swallow = (c) => c.stopPropagation();
+    addEventListener('click', swallow, { capture: true, once: true });
+    setTimeout(() => removeEventListener('click', swallow, { capture: true }), 0);
+    if (view) o.done(visualOf(body), view);
+  };
+  root.addEventListener('pointerup', release);
+  root.addEventListener('pointercancel', release);
+  root.addEventListener('dblclick', (e) => {
+    const body = chart(e);
+    if (!body || !o.may()) return;
+    turn(body, {});
+    o.done(visualOf(body), null);
+  });
+  root.addEventListener('keydown', (e) => {
+    const body = chart(e);
+    const by = { ArrowLeft: { x: -18 }, ArrowRight: { x: 18 }, ArrowUp: { y: -11 }, ArrowDown: { y: 11 }, Home: {} }[e.key];
+    if (!by || body !== e.target || !body.dataset.turns || e.altKey || e.ctrlKey || e.metaKey || !o.may()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    o.done(visualOf(body), turn(body, by));
+  });
+  return () => {
+    for (const body of root.querySelectorAll('.pr-insight-card[data-kind="bar3d"] .pr-insight-body')) {
+      body.dataset.hint = o.words.turn;
+      if (!o.words.keys) continue;
+      body.dataset.turns = 'keys';
+      body.tabIndex = 0;
+      body.setAttribute('role', 'group');
+      body.setAttribute('aria-label', o.words.keys);
+    }
+  };
+}
+
 // What the pointer does over `root`: the value of the mark under it, beside it; and, while `moves()` holds, the
 // movement of the card and of the mark. A card that rises keeps the pointer it rose from under: it is let go only once
 // the pointer is outside the place it had, or it would fall and rise again at its lower edge.

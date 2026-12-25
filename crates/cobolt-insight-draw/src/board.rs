@@ -10,11 +10,12 @@
 //! The player draws them from the answers its page has; a host with no page asks for the same answers first
 //! ([`BoardData`]).
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use cobolt_insight::contrast::{auto_ink, tone, AA, WHITE};
 use cobolt_insight::cross::shown;
-use cobolt_insight::model::{Page, Visual};
+use cobolt_insight::model::{Page, View3d, Visual};
 use cobolt_insight::paper::board::{board, Board, Frame, FOOT};
 use cobolt_insight::paper::data::BoardData;
 use cobolt_insight::paper::metrics::{cut, width, wrap};
@@ -28,6 +29,8 @@ pub struct Printed {
     pub layout: Board,
     data: BoardData,
     date: String,
+    /// Where the reader sees each 3D chart from, by visual: it prints as it is seen.
+    pub views: BTreeMap<String, View3d>,
 }
 
 /// The card's title on the screen, and the space around its picture.
@@ -40,7 +43,7 @@ impl Printed {
         if page.paper.is_some() {
             return Err(format!("The page {} is a paper report page: it prints as its own sheets.", page.name));
         }
-        Ok(Printed { page: page.id.clone(), layout: board(page, language), data, date: date.to_owned() })
+        Ok(Printed { page: page.id.clone(), layout: board(page, language), data, date: date.to_owned(), views: BTreeMap::new() })
     }
 
     /// Every sheet, as SVG.
@@ -113,7 +116,8 @@ impl Printed {
             (None, Some(a)) => {
                 // The visual the selection was made in shows which values they are.
                 let (highlight, band): (Vec<String>, bool) = self.data.kept.cross.iter().find(|c| c.visual == v.id).map(|c| (c.selection.values.iter().map(shown).collect(), c.selection.brushed)).unwrap_or_default();
-                printed(v, fields, a, w, h, &paint, &highlight, band)
+                let seen = Visual { view: self.views.get(&v.id).copied().or(v.view), ..v.clone() };
+                printed(&seen, fields, a, w, h, &paint, &highlight, band)
             }
             (None, None) => Ok(String::new()),
         };

@@ -16,6 +16,7 @@
 //!   shape of every remote call of the player, for the host to send on its connection;
 //! - [`answer`] the `RETURNING` group a call answered: its status, message, columns and rows;
 //! - [`draw`] one visual from its answer, for its card's size, at one frame of its motion ([`visuals`]);
+//! - [`turn`]: a 3D chart seen from where the reader drags it;
 //! - [`select`], [`brush`], [`slice`] and [`clear`]: the viewer's selections and slicers ([`cross`]),
 //!   each answering the frames of the visuals they change, the filter bar's chips and a toast;
 //! - [`filters`], [`offer`] and [`offered`]: the filter bar's controls, one for each of the insight's filters, and the
@@ -37,7 +38,7 @@ use std::cell::RefCell;
 
 use cobolt_insight::layout::cards;
 use cobolt_insight::look;
-use cobolt_insight::model::{Color, Ease, Enter, FormFactor, Hover, Idle, MarkHover, Style, Visual};
+use cobolt_insight::model::{Color, Ease, Enter, FormFactor, Hover, Idle, MarkHover, Style, View3d, Visual, VisualKind};
 use cobolt_insight::player::{Answered, PlayerDoc};
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
@@ -236,8 +237,28 @@ impl Player {
         let paint = visuals::Paint::of(&self.doc.insight.theme, v);
         // No highlight asked: the selection this visual made, if it made the open one.
         let (highlight, band) = if r.highlight.is_empty() { self.session.highlight(page, &v.id) } else { (r.highlight.clone(), r.brushed) };
+        let turned = self.session.views.get(&v.id).map(|view| Visual { view: Some(*view), ..v.clone() });
+        let v = turned.as_ref().unwrap_or(v);
         let motion = visuals::Motion { t: r.t, previous: r.previous.as_ref(), highlight: &highlight, band, reduce: r.reduce_motion };
         visuals::draw(v, fields, &r.answer, r.width, r.height, &paint, &motion)
+    }
+}
+
+impl Player {
+    /// Turn the 3D chart `visual` for this reader: by `x` pixels to the right and `y` down, or, with neither, back to
+    /// the angle it opens at. Answers the angle it is seen from now.
+    pub fn turn(&mut self, visual: &str, by: Option<(f64, f64)>) -> Result<View3d, String> {
+        let v = self.doc.insight.pages.iter().flat_map(|p| &p.visuals).find(|v| v.id == visual).ok_or_else(|| format!("The insight has no visual {visual}."))?;
+        if v.kind != VisualKind::Bar3d {
+            return Err(format!("“{}” is not a 3D chart: it cannot be turned.", v.title));
+        }
+        let Some((x, y)) = by else {
+            self.session.views.remove(visual);
+            return Ok(v.seen_from());
+        };
+        let now = self.session.views.get(visual).copied().unwrap_or_else(|| v.seen_from()).dragged(x, y);
+        self.session.views.insert(visual.to_string(), now);
+        Ok(now)
     }
 }
 
@@ -338,6 +359,20 @@ pub fn select(arg: &str) -> Result<String, JsError> {
 #[wasm_bindgen]
 pub fn brush(arg: &str) -> Result<String, JsError> {
     gesture_export("brush", arg)
+}
+
+/// Turn a 3D chart: `{"visual", "x", "y"}`, the pixels the pointer was dragged, or `{"visual"}` to put it back. Answers
+/// `{"turn", "tilt"}`, in degrees; [`draw`] then draws it from there.
+#[wasm_bindgen]
+pub fn turn(arg: &str) -> Result<String, JsError> {
+    let run = || -> Result<String, String> {
+        let arg = argument(arg)?;
+        let at = |k: &str| arg.get(k).and_then(Value::as_f64);
+        let by = (at("x").is_some() || at("y").is_some()).then(|| (at("x").unwrap_or(0.0), at("y").unwrap_or(0.0)));
+        let view = with_open_mut(|p| p.turn(&text_of(&arg, "visual"), by))?;
+        serde_json::to_string(&view).map_err(|e| e.to_string())
+    };
+    run().map_err(|e| JsError::new(&e))
 }
 
 /// Set a slicer of the filter bar: `{"page", "field", "values" | "from"?, "to"?, "version"?}`; nothing removes it.

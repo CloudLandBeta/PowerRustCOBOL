@@ -1,6 +1,17 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.274 — 2026-12-24
+
+**The 3D columns of an insight turn freely (spec 117 §15).** They were drawn from one fixed angle. Drag the chart sideways to turn it, all the way round, and up or down to tilt it; a double click puts it back. It is drawn in perspective, keeps its size while it turns, and its walls, its numbers and its names move to the sides where they can be read.
+
+- **On a published page, in a form and in Preview** a reader turns it with the mouse, a finger that starts sideways (one that starts up or down scrolls the page) or the arrow keys (Home puts it back). A drag selects nothing, and a click still selects a box. The angle stays while the page is open, also when a filter changes, and the page prints with the chart as it was left. It turns in a `ReadOnly` Viewer too.
+- **In the Studio**, dragging the chart sets the angle it opens at, one undo; the Format tab shows it as **Turned** and **Tilted**. The card is moved by its title.
+- In the insight's file, `"view": { "turn": -35, "tilt": 28 }`, optional. A chart without it opens at that angle, which is not quite the one it was drawn from before.
+- **Publish an insight again** for its versions to have it.
+
+The web player and the Insight Studio are rebuilt.
+
 ## 2.1.273 — 2026-12-24
 
 **Fixed: a change made in the Studio could undo the one just before it (BUG-019).** Each change was worked out from the page as it was when the change was made. Changing a sheet's width and, right after, its height kept the height and put the old width back; the same could happen to any two quick changes in the Format, Style, Paper or Queries tabs. A change now waits for the one before it to be written, and applies to what was selected when it was made.

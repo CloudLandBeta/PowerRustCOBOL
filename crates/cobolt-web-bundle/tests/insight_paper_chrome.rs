@@ -144,6 +144,119 @@ fn insight_paper_chrome_the_sheets_are_shown_and_printed() {
     println!("T78: {sheets} sheets shown and {pages} pages printed, each 612 by 792 points");
 }
 
+/// Sales by region and channel, for a 3D chart.
+const REGIONS: &str = r#"
+globalThis.prInsightHost = { call: async () => JSON.stringify({ 'IA-STATUS': '00', 'IA-TRUNCATED': 'N', 'IA-MESSAGE': '',
+  'IA-JSON': JSON.stringify({ columns: ['region', 'channel', 'sales'], rows: [['North', 'Web', 120], ['North', 'Store', 340], ['South', 'Web', 90], ['South', 'Store', 210], ['East', 'Web', 260], ['East', 'Store', 70]] }) }), note() {} };
+"#;
+
+/// A reader turns a 3D chart by dragging it, with the mouse and with the keyboard, and a drag selects nothing; it prints
+/// as it was left, and a double click puts it back.
+#[test]
+fn insight_paper_chrome_a_3d_chart_turns_freely() {
+    let Some(exe) = find_chrome() else {
+        println!("SKIPPED: no Chrome was found (set CHROME to a Chrome or Chromium executable to run this test)");
+        return;
+    };
+    let v = |id: &str, kind: &str, y: u32| json!({ "id": id, "type": kind, "title": format!("Sales {id}"), "query": "q", "dim": "region", "dim2": "channel", "measure": "sales", "layout": { "desktop": { "x": 0, "y": y, "w": 12, "h": 7 } } });
+    let insight: Insight = serde_json::from_value(json!({
+        "format": 1, "id": "sales", "name": "Sales", "queries": [{ "id": "q", "name": "Sales", "source": "x", "lang": "sql", "text": "" }],
+        "pages": [{ "id": "board", "name": "Board", "visuals": [v("deep", "bar3d", 0), v("flat", "column", 7)] }, { "id": "other", "name": "Other", "visuals": [] }],
+    }))
+    .unwrap();
+    let mut doc = PlayerDoc::new(&insight, &Default::default());
+    doc.fields.insert("q".into(), serde_json::from_value(json!([{ "name": "region", "label": "Region", "kind": "dimension", "ty": "text" }, { "name": "channel", "label": "Channel", "kind": "dimension", "ty": "text" }, { "name": "sales", "label": "Sales", "kind": { "measure": "sum" }, "ty": "integer" }])).unwrap());
+    let port = publish(&doc, &insight);
+
+    let chrome = Chrome::launch(&exe).unwrap();
+    let mut page = chrome.new_page().unwrap();
+    page.call("Page.addScriptToEvaluateOnNewDocument", json!({ "source": REGIONS })).unwrap();
+    page.navigate(&format!("http://127.0.0.1:{port}/index.html")).unwrap();
+    page.wait_for("!!document.querySelector('[data-visual=\"flat\"] svg') && !!document.querySelector('[data-visual=\"deep\"] svg')", 30).unwrap_or_else(|e| panic!("{e}\n{:#?}\n{:#?}", page.console, page.exceptions));
+    // Its entrance is over.
+    std::thread::sleep(std::time::Duration::from_millis(1200));
+    const DEEP: &str = "document.querySelector('[data-visual=\"deep\"] .pr-insight-body')";
+    fn text(page: &mut support::cdp::Page, js: &str) -> String {
+        page.eval(js).unwrap_or_else(|e| panic!("{js}: {e}")).as_str().unwrap().to_string()
+    }
+    let picture = |page: &mut support::cdp::Page| text(page, &format!("{DEEP}.querySelector('svg').outerHTML"));
+    let chips = |page: &mut support::cdp::Page| page.eval("document.querySelectorAll('.pr-insight-chip').length").unwrap();
+    let shot = |page: &mut support::cdp::Page, name: &str| {
+        let Some(dir) = std::env::var_os("PRC_SHOTS") else { return };
+        let r = page.call("Page.captureScreenshot", json!({ "format": "png" })).unwrap();
+        std::fs::write(std::path::Path::new(&dir).join(name), base64::engine::general_purpose::STANDARD.decode(r["data"].as_str().unwrap()).unwrap()).unwrap();
+    };
+    let opened = picture(&mut page);
+    // The middle of the box that is nearest: a drag that starts on a mark.
+    let nearest = |page: &mut support::cdp::Page| -> Vec<f64> {
+        serde_json::from_str(&text(page, &format!("(r => JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]))([...{DEEP}.querySelectorAll('g.pr-iv-mark')].at(-1).getBoundingClientRect())"))).unwrap()
+    };
+    let at = nearest(&mut page);
+    let mouse = |page: &mut support::cdp::Page, kind: &str, x: f64, y: f64, clicks: u32| {
+        let held = kind != "mouseReleased";
+        page.call("Input.dispatchMouseEvent", json!({ "type": kind, "x": x, "y": y, "button": "left", "buttons": u32::from(held), "clickCount": clicks })).unwrap();
+    };
+    let drag = |page: &mut support::cdp::Page, dx: f64, dy: f64| {
+        mouse(page, "mousePressed", at[0], at[1], 1);
+        for i in 1..=8 {
+            mouse(page, "mouseMoved", at[0] + dx * f64::from(i) / 8.0, at[1] + dy * f64::from(i) / 8.0, 0);
+        }
+        mouse(page, "mouseReleased", at[0] + dx, at[1] + dy, 1);
+    };
+    shot(&mut page, "turn-0.png");
+    let sheets = |page: &mut support::cdp::Page| {
+        page.eval("dispatchEvent(new Event('beforeprint'))").unwrap();
+        let html = text(page, "document.querySelector('.pr-insight-print').innerHTML");
+        page.eval("dispatchEvent(new Event('afterprint'))").unwrap();
+        html
+    };
+    let as_opened = sheets(&mut page);
+    drag(&mut page, 160.0, 40.0);
+    page.wait_for(&format!("!{DEEP}.classList.contains('pr-turning')"), 5).unwrap();
+    let turned = picture(&mut page);
+    assert_ne!(turned, opened, "it turned");
+    assert_eq!(chips(&mut page), json!(0), "and selected nothing");
+    shot(&mut page, "turn-1.png");
+    // It stays where it was left: over to another page and back, and in a filter's new picture.
+    for p in ["other", "board"] {
+        page.eval(&format!("[...document.querySelectorAll('.pr-insight-tabs button')].find(b => b.dataset.page === '{p}').click()")).unwrap();
+    }
+    page.wait_for(&format!("!!document.querySelector('[data-visual=\"deep\"] svg') && {DEEP}.dataset.turns === 'keys'"), 10).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1200));
+    assert_eq!(picture(&mut page), turned, "as it was left");
+    // A click still selects, and the chart is not turned by it.
+    let on = nearest(&mut page);
+    mouse(&mut page, "mousePressed", on[0], on[1], 1);
+    mouse(&mut page, "mouseReleased", on[0], on[1], 1);
+    page.wait_for("document.querySelectorAll('.pr-insight-chip').length === 1", 10).unwrap();
+    page.eval("document.querySelector('.pr-insight-chip button').click()").unwrap();
+    page.wait_for("document.querySelectorAll('.pr-insight-chip').length === 0", 10).unwrap();
+    // Printed as it is seen.
+    let left = sheets(&mut page);
+    assert!(as_opened.contains("pr-iv-bar3d") && left.contains("pr-iv-bar3d") && left != as_opened, "the sheet has the chart as it was left");
+    // The arrow keys turn it, and Home puts it back; so does a double click.
+    let key = |page: &mut support::cdp::Page, k: &str| {
+        page.eval(&format!("{DEEP}.focus(); {DEEP}.dispatchEvent(new KeyboardEvent('keydown', {{ key: '{k}', bubbles: true, cancelable: true }}))")).unwrap();
+    };
+    key(&mut page, "ArrowLeft");
+    let keyed = picture(&mut page);
+    assert_ne!(keyed, turned);
+    key(&mut page, "Home");
+    let plain = |s: &str| s.replace(" pr-iv-dim", "");
+    assert_eq!(plain(&picture(&mut page)), plain(&opened), "back as it opened");
+    assert_eq!(sheets(&mut page), as_opened, "and prints so");
+    drag(&mut page, -90.0, 0.0);
+    assert_ne!(plain(&picture(&mut page)), plain(&opened));
+    page.eval(&format!("{DEEP}.querySelector('svg').dispatchEvent(new MouseEvent('dblclick', {{ bubbles: true }}))")).unwrap();
+    assert_eq!(plain(&picture(&mut page)), plain(&opened), "a double click puts it back");
+    // A page that is only read: it is still turned, and nothing is selected.
+    page.eval("prInsightSetView(JSON.stringify({ mode: 'readonly' }))").unwrap();
+    drag(&mut page, 90.0, 0.0);
+    assert_ne!(plain(&picture(&mut page)), plain(&opened), "turned in a page that is only read");
+    assert_eq!(chips(&mut page), json!(0));
+    assert!(page.exceptions.is_empty(), "{:#?}", page.exceptions);
+}
+
 /// Two months of sales for every visual, as the Backend answers a chart.
 const SALES: &str = r#"
 globalThis.prInsightHost = { call: async () => JSON.stringify({ 'IA-STATUS': '00', 'IA-TRUNCATED': 'N', 'IA-MESSAGE': '',
