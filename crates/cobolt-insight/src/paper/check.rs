@@ -14,7 +14,7 @@ use super::tokens::{parse, Part, Token};
 use crate::barcode::{encode, scans, Options};
 use crate::contrast::{BLACK, WHITE};
 use crate::decimal::Dec;
-use crate::model::{Aggregation, Band, BandKind, ColumnType, Element, Font, Over, Paper, RowSource, SummaryElement, What};
+use crate::model::{Aggregation, Band, BandKind, ColumnType, Element, Font, Over, Paper, RowSource, SheetSize, SummaryElement, What};
 
 fn number(t: ColumnType) -> bool {
     matches!(t, ColumnType::Integer | ColumnType::Decimal)
@@ -58,6 +58,9 @@ impl Check<'_> {
     fn sheet(&mut self) {
         let s = &self.paper.sheet;
         let (w, h) = s.px();
+        if matches!(s.size, SheetSize::Custom(c) if !c.fits()) {
+            self.say("sheet.size", "A sheet is from 10 mm to 5080 mm (0.4 to 200 inches) wide and high.");
+        }
         let [top, right, bottom, left] = s.margins;
         if s.margins.iter().any(|m| !m.is_finite() || *m < 0.0) || left + right >= w || top + bottom >= h {
             self.say("sheet.margins", "The margins leave no room on the sheet.");

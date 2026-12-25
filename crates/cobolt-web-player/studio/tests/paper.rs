@@ -316,6 +316,44 @@ fn settings_bands_groups_and_rows_change() {
     }
     let p = s.paper();
     assert!((p.sheet.margins[3], p.sort[0].desc, p.money.as_deref()) == (60.0, true, Some("R$ {}")));
+
+    // A sheet of its own size starts as the one it was, and its unit changes without changing the sheet.
+    assert!(s.try_change("sheet_width", "100", "").is_err(), "Legal has no width to change");
+    let legal = s.paper().sheet.px();
+    s.change("sheet_size", "custom", "");
+    let near = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() < 0.5 && (a.1 - b.1).abs() < 0.5;
+    assert!(near(s.paper().sheet.px(), legal), "{:?} {legal:?}", s.paper().sheet);
+    for (what, value) in [("sheet_width", "101.6"), ("sheet_height", "152.4"), ("sheet_unit", "in")] {
+        s.change(what, value, "");
+    }
+    assert_eq!((s.paper().sheet.size.name(), s.paper().sheet.px()), ("4 × 6 in".to_owned(), (384.0, 576.0)), "whatever the orientation was");
+    (s.picked, s.band) = (vec![], None);
+    let shown = s.view()["inspector"].as_str().unwrap().to_owned();
+    assert!(shown.contains("data-pp=\"sheet_width\"") && !shown.contains("data-pp=\"orientation\""), "{shown}");
+    s.change("sheet_size", "Legal", "");
+    assert_eq!(s.paper().sheet.px(), legal, "landscape still");
+}
+
+/// A sheet too narrow for what is on it closes the elements up, columns in their order, and leaves them alone otherwise.
+#[test]
+fn a_narrower_sheet_keeps_every_element_on_it() {
+    let mut s = Studio::new("en");
+    s.add("tpl_listing");
+    let places = |s: &Studio| -> Vec<(f64, f64)> { s.paper().bands.iter().flat_map(|b| &b.elements).map(|e| (e.x, e.w)).collect() };
+    let was = places(&s);
+    s.change("sheet_size", "custom", "");
+    s.change("sheet_height", "150", "");
+    assert_eq!(places(&s), was, "a sheet as wide as it was");
+    s.change("sheet_width", "100", "");
+    let (now, whole) = (places(&s), s.paper().sheet.printable());
+    let reach = |p: &[(f64, f64)]| p.iter().map(|(x, w)| x + w).fold(0.0, f64::max);
+    assert!(reach(&now) <= whole && reach(&now) > whole - 0.1, "{now:?} in {whole}");
+    let by = whole / reach(&was);
+    assert!(was.iter().zip(&now).all(|(a, b)| (a.0 * by - b.0).abs() < 0.02 && (a.1 * by - b.1).abs() < 0.02), "all by as much: {was:?} {now:?}");
+    s.change("sheet_width", "200", "");
+    assert_eq!(places(&s), now, "a wider one moves nothing");
+    s.change("margin_left", "600", "");
+    assert!(reach(&places(&s)) <= s.paper().sheet.printable(), "a margin does as the sheet does");
 }
 
 #[test]

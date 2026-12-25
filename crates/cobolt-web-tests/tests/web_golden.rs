@@ -43,7 +43,7 @@ pub fn normalize(text: &str) -> String {
         if matches!(b[i], b'.' | b'-') && i + 9 < b.len() + 1 && i + 9 <= b.len() - 1 + 1 {
             let h = &b[i + 1..(i + 9).min(b.len())];
             let next = b.get(i + 9).copied();
-            if h.len() == 8 && h.iter().all(|c| is_hex(*c)) && matches!(next, Some(b'.') | Some(b'/') | Some(b'"')) && h.iter().any(|c| c.is_ascii_digit()) && h.iter().any(|c| c.is_ascii_lowercase()) {
+            if h.len() == 8 && h.iter().all(|c| is_hex(*c)) && matches!(next, Some(b'.') | Some(b'/') | Some(b'"')) && h.iter().any(|c| c.is_ascii_digit()) {
                 out.push(b[i] as char);
                 out.push_str("<hash>");
                 i += 9;
@@ -158,5 +158,7 @@ mod normalizer {
             n,
             "\"url\": \"forms/MAIN-FORM.<hash>.json\", \"integrity\": \"sha384-<digest>\", \"bytes\": 0, \"js\": \"player/part-pdf-<hash>/pdf.js\", \"v\": 1, \"name\": \"state-of-the-art.html\""
         );
+        // A hash of digits alone, as one in forty is.
+        assert_eq!(normalize("player/threaded-91470891/player.js"), "player/threaded-<hash>/player.js");
     }
 }

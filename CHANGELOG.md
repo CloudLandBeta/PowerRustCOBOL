@@ -1,6 +1,17 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.272 — 2026-12-24
+
+**A paper report page may have a sheet of its own size (spec 117 §12.1), for labels, receipts and forms.** In the Studio's Format tab, **Size** has **Custom**, with a width and a height in millimetres or inches, from 10 mm to 200 inches. It starts as the sheet the page had.
+
+- The page prints, and is written as a PDF, at that size: in the Studio, on a published page, from a form, with `rcrun insight print` and with `INSIGHT-PRINT`. A custom sheet is as wide and as high as it says, so it has no orientation.
+- When a sheet, its orientation or a margin leaves the page too narrow for its elements, the Studio narrows them all by as much, columns in their order, and says so. Before, those off the sheet made every later change to the page be refused.
+- In the insight's file, `"size": { "custom": { "width": 100, "height": 150, "unit": "mm" } }`; the unit is `mm` or `in`.
+- **Publish an insight again** for its versions to use it.
+
+The web player and the Insight Studio are rebuilt.
+
 ## 2.1.271 — 2026-12-24
 
 **Fixed: an axis of an insight could show the same number at two or more of its lines (BUG-018).** A scatter chart whose values lie close together read *24K, 24K, 24.1K, 24.1K*, and a chart of values below 0.01 repeated *0* and *0.01*. An axis now writes as many decimals as its step needs, *24K, 24.05K, 24.1K*, and no more. It applies to the bar, column, line, area, 3D and scatter visuals, on the screen, on paper and in a PDF. **Publish an insight again** for its versions to have it.

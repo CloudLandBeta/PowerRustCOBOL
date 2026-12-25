@@ -241,6 +241,14 @@ fn a_paper_page_is_designed_with_the_mouse_and_the_keyboard() {
     s.until("the blank page was not added", |s| !s.paper("blank").is_null());
     s.set("page_name", "Labels");
     s.until("the page was not renamed", |s| s.page.eval("document.querySelector('.pg.on')?.textContent").unwrap() == "Labels");
+    // A sheet of its own size: the width and the height come in place of the orientation, and the page is drawn at them.
+    s.set("sheet_size", "custom");
+    for (what, side, value) in [("sheet_width", "width", 100.0), ("sheet_height", "height", 150.0)] {
+        s.set(what, &value.to_string());
+        s.until("the sheet did not take its size", |s| s.paper("blank")["sheet"]["size"]["custom"][side] == value);
+    }
+    s.until("the sheet's size was not kept", |s| s.paper("blank")["sheet"]["size"] == json!({ "custom": { "width": 100.0, "height": 150.0, "unit": "mm" } }));
+    assert_eq!(s.page.eval("!!document.querySelector('.fmt-body [data-pp=orientation]')").unwrap(), false);
     s.shot("blank");
     s.click(".fmt-body [data-pp=page_remove]");
     s.until("the page was not removed", |s| s.paper("blank").is_null());

@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 use cobolt_insight::barcode::BarcodeType;
 use cobolt_insight::model::insight::{Color, Page, Sort};
 use cobolt_insight::model::semantic::Aggregation;
-use cobolt_insight::model::{picture_file, Align, Band, BandKind, BarcodeElement, BoxElement, ChartElement, ChartKind, Element, FieldElement, Font, Group, ImageElement, InlineRows, Orientation, Over, Paper, RowSort, RowSource, SheetSize, Stroke, SummaryElement, TextElement, What};
+use cobolt_insight::model::{picture_file, Align, Band, BandKind, BarcodeElement, BoxElement, ChartElement, ChartKind, CustomSheet, Element, FieldElement, Font, Group, ImageElement, InlineRows, Orientation, Over, Paper, RowSort, RowSource, SheetSize, SheetUnit, Stroke, SummaryElement, TextElement, What};
 use serde_json::{json, Value};
 
 use crate::doc::Doc;
@@ -86,6 +86,9 @@ pub fn change(doc: &Doc, page: &str, sel: &Selection, what: &str, value: &str, i
     e.sel.picked.retain(|id| locate(paper, id).is_some());
     e.sel.band = sel.band.filter(|b| *b < paper.bands.len());
     e.apply(what, value, i)?;
+    if what.starts_with("sheet_") || what.starts_with("margin_") || what == "orientation" {
+        e.keep_on_the_sheet();
+    }
     let mut patch = vec![json!({ "op": "test", "path": format!("/pages/{pi}/id"), "value": page })];
     // A file may leave the empty map out, and a member needs its map.
     if doc.insight.pictures.is_empty() && !e.pictures.is_empty() {
@@ -207,11 +210,26 @@ impl Edit<'_> {
             }
 
             "sheet_size" => {
-                self.paper.sheet.size = match value {
+                let sheet = &mut self.paper.sheet;
+                sheet.size = match value {
                     "Letter" => SheetSize::Letter,
                     "Legal" => SheetSize::Legal,
+                    // It starts as the sheet it was.
+                    "custom" => SheetSize::Custom(CustomSheet::of_px(sheet.px(), SheetUnit::Mm)),
                     _ => SheetSize::A4,
                 };
+                Ok(())
+            }
+            "sheet_width" | "sheet_height" | "sheet_unit" => {
+                let SheetSize::Custom(c) = &mut self.paper.sheet.size else { return Err("the sheet has a standard size".into()) };
+                match what {
+                    "sheet_width" => c.width = number(value)?,
+                    "sheet_height" => c.height = number(value)?,
+                    _ => {
+                        let unit = if value == "in" { SheetUnit::In } else { SheetUnit::Mm };
+                        *c = CustomSheet::of_px((c.width * c.unit.px(), c.height * c.unit.px()), unit);
+                    }
+                }
                 Ok(())
             }
             "orientation" => {
@@ -264,6 +282,21 @@ impl Edit<'_> {
                 Ok(())
             }
         }
+    }
+
+    /// Closes the elements up sideways, all by as much, when the sheet became too narrow for one of them: a table's
+    /// columns keep their order and their proportions, and none is left where the page may not have it.
+    fn keep_on_the_sheet(&mut self) {
+        let whole = self.paper.sheet.printable();
+        let reach = self.paper.bands.iter().flat_map(|b| &b.elements).map(|e| e.x + e.w).fold(0.0, f64::max);
+        if whole < 1.0 || reach <= whole {
+            return;
+        }
+        let down = |v: f64| (v * whole / reach * 100.0).floor() / 100.0;
+        for e in self.paper.bands.iter_mut().flat_map(|b| &mut b.elements) {
+            (e.x, e.w) = (down(e.x), down(e.w));
+        }
+        self.message = self.w("closed_up").into();
     }
 
     fn fields(&self) -> Vec<RowField> {

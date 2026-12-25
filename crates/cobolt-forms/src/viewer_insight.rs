@@ -598,14 +598,18 @@ pub fn page_markdown(insight: &cobolt_insight::model::insight::Insight, index: u
 
 /// A paper report page: its sheet, what its rows come from and its bands.
 fn paper_markdown(paper: &cobolt_insight::model::Paper) -> String {
-    use cobolt_insight::model::{BandKind, Orientation, RowSource};
+    use cobolt_insight::model::{BandKind, Orientation, RowSource, SheetSize};
     let field = |level: usize| paper.groups.get(level).map_or("", |g| g.field.as_str());
     let rows = match &paper.rows {
         RowSource::Query(q) => format!("one row for each of the query {q}"),
         RowSource::Inline(r) => format!("{} rows kept in the page", r.rows.len()),
     };
-    let way = if paper.sheet.orientation == Orientation::Portrait { "portrait" } else { "landscape" };
-    let mut md = format!("A paper report page: {:?}, {way}, {rows}.\n\n| Band | Elements |\n|---|---|\n", paper.sheet.size);
+    let way = match (paper.sheet.size, paper.sheet.orientation) {
+        (SheetSize::Custom(_), _) => "",
+        (_, Orientation::Portrait) => ", portrait",
+        (_, Orientation::Landscape) => ", landscape",
+    };
+    let mut md = format!("A paper report page: {}{way}, {rows}.\n\n| Band | Elements |\n|---|---|\n", paper.sheet.size.name());
     for b in &paper.bands {
         let kind = match b.kind {
             BandKind::ReportHeader => "Report header".to_owned(),

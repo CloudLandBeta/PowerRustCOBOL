@@ -444,3 +444,37 @@ fn the_page_is_read_strictly_and_written_back_the_same() {
     bad["bands"][0]["colour"] = json!("red");
     assert!(serde_json::from_value::<Paper>(bad).unwrap_err().to_string().contains("colour"));
 }
+
+#[test]
+fn a_sheet_of_its_own_size_prints_at_that_size() {
+    let label = |sheet: Value| {
+        paper(json!({ "sheet": sheet, "rows": { "inline": { "fields": ["sku"], "rows": [["A-1"], ["A-2"]] } },
+            "groups": [{ "field": "sku", "newPage": true }],
+            "bands": [{ "kind": "detail", "height": 20.0, "elements": [el("s", 0.0, 0.0, 200.0, 20.0, json!({ "field": { "field": "sku" } }))] }] }))
+    };
+    let fields = [("sku".to_owned(), ColumnType::Text)];
+    let data = Data { fields: fields.to_vec(), rows: [["A-1"], ["A-2"]].iter().map(|r| vec![Some(r[0].to_owned())]).collect() };
+    let custom = |w: f64, h: f64, unit: &str| json!({ "size": { "custom": { "width": w, "height": h, "unit": unit } }, "orientation": "landscape", "margins": [8, 8, 8, 8] });
+
+    let p = label(custom(4.0, 6.0, "in"));
+    assert!(problems(&p, &fields).is_empty(), "{:?}", problems(&p, &fields));
+    let d = lay_out(&p, &data, &run());
+    assert_eq!((d.width, d.height, d.sheets.len()), (384.0, 576.0, 2), "as wide and high as it says, whatever the orientation");
+    let p = label(custom(100.0, 50.0, "mm"));
+    let d = lay_out(&p, &data, &run());
+    assert!((d.width - 377.95).abs() < 0.01 && (d.height - 188.98).abs() < 0.01 && d.sheets.len() == 2);
+
+    // Written back the same, in millimetres when it names no unit, and refused with an unknown word.
+    assert_eq!(serde_json::to_value(&p).unwrap()["sheet"]["size"], json!({ "custom": { "width": 100.0, "height": 50.0, "unit": "mm" } }));
+    assert_eq!(label(json!({ "size": { "custom": { "width": 100, "height": 50 } } })).sheet.px(), p.sheet.px());
+    assert!(serde_json::from_value::<Paper>(json!({ "sheet": { "size": { "custom": { "width": 1, "height": 1, "unit": "cm" } } }, "rows": { "query": "q" }, "bands": [] })).is_err());
+
+    // Too small, too large, or a side that is no length: said, and the sheet stays one that can be laid out.
+    for (w, h) in [(0.0, 50.0), (-3.0, 50.0), (9.0, 50.0), (100.0, 9000.0)] {
+        let p = label(custom(w, h, "mm"));
+        assert!(problems(&p, &fields).iter().any(|(at, m)| at == "sheet.size" && m.contains("10 mm")), "{w} {h}");
+        let (w, h) = p.sheet.px();
+        assert!(w >= 37.0 && h <= 19_200.0);
+    }
+    assert!(problems(&label(custom(200.0, 200.0, "in")), &fields).is_empty(), "the largest there is");
+}

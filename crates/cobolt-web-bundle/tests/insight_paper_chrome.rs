@@ -85,6 +85,9 @@ fn insight_paper_chrome_the_sheets_are_shown_and_printed() {
                 { "kind": "detail", "height": 28.0, "elements": [el("n", 0.0, 60.0, json!({ "field": { "field": "no" } })), el("i", 80.0, 400.0, json!({ "field": { "field": "item" } }))] },
                 { "kind": "pageFooter", "height": 30.0, "elements": [el("p", 0.0, 200.0, json!({ "text": { "text": "Sheet {page} of {pages}" } }))] } ] } },
             { "id": "other", "name": "Other", "visuals": [] },
+            { "id": "label", "name": "Label", "visuals": [], "paper": { "sheet": { "size": { "custom": { "width": 100, "height": 150, "unit": "mm" } }, "margins": [12, 12, 12, 12] },
+                "rows": { "inline": { "fields": ["item"], "rows": [["Bolt"], ["Nut"]] } }, "groups": [{ "field": "item", "newPage": true }],
+                "bands": [{ "kind": "detail", "height": 28.0, "elements": [el("i", 0.0, 200.0, json!({ "field": { "field": "item" } }))] }] } },
         ],
     }))
     .unwrap();
@@ -126,6 +129,17 @@ fn insight_paper_chrome_the_sheets_are_shown_and_printed() {
     page.eval("[...document.querySelectorAll('.pr-insight-tabs button')].find(b => b.dataset.page === 'other').click()").unwrap();
     page.eval("dispatchEvent(new Event('beforeprint'))").unwrap();
     assert_eq!(page.eval("document.querySelectorAll('.pr-insight-print').length").unwrap(), json!(0));
+    page.eval("dispatchEvent(new Event('afterprint'))").unwrap();
+
+    // Labels of 100 by 150 mm, one to a page of that size.
+    page.eval("[...document.querySelectorAll('.pr-insight-tabs button')].find(b => b.dataset.page === 'label').click()").unwrap();
+    page.wait_for("document.querySelectorAll('.pr-insight-sheet svg').length === 2", 10).unwrap();
+    let pdf = page.call("Page.printToPDF", json!({ "preferCSSPageSize": true, "printBackground": true })).unwrap();
+    let pdf = base64::engine::general_purpose::STANDARD.decode(pdf["data"].as_str().unwrap()).unwrap();
+    let text: String = pdf.iter().map(|b| if b.is_ascii() { *b as char } else { '?' }).collect();
+    let boxes: Vec<Vec<f64>> = text.split("/MediaBox [").skip(1).map(|t| t.split(']').next().unwrap().split_whitespace().map(|n| n.parse().unwrap()).collect()).collect();
+    assert_eq!(boxes.len(), 2, "{boxes:?}");
+    assert!(boxes.iter().all(|b| (b[2] - 283.46).abs() < 1.0 && (b[3] - 425.2).abs() < 1.0), "in points: {boxes:?}");
     assert!(page.exceptions.is_empty(), "{:#?}", page.exceptions);
     println!("T78: {sheets} sheets shown and {pages} pages printed, each 612 by 792 points");
 }

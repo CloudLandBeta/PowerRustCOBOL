@@ -86,8 +86,11 @@ impl Default for SheetSetup {
 }
 
 impl SheetSetup {
-    /// The sheet's width and height.
+    /// The sheet's width and height. A sheet of its own size is as wide and as high as it says, whatever the orientation.
     pub fn px(&self) -> (f64, f64) {
+        if let SheetSize::Custom(c) = self.size {
+            return c.px();
+        }
         let (w, h) = self.size.portrait();
         if self.orientation == Orientation::Landscape { (h, w) } else { (w, h) }
     }
@@ -98,13 +101,72 @@ impl SheetSetup {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SheetSize {
     #[default]
     A4,
     Letter,
     Legal,
+    /// A label, a receipt, a form of its own: `{ "custom": { "width": 100, "height": 150, "unit": "mm" } }`.
+    Custom(CustomSheet),
+}
+
+/// A sheet's width and height, in the unit its maker gives them.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CustomSheet {
+    pub width: f64,
+    pub height: f64,
+    #[serde(default)]
+    pub unit: SheetUnit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SheetUnit {
+    #[default]
+    Mm,
+    In,
+}
+
+impl SheetUnit {
+    pub fn name(self) -> &'static str {
+        match self {
+            SheetUnit::Mm => "mm",
+            SheetUnit::In => "in",
+        }
+    }
+
+    /// One of the unit in px.
+    pub fn px(self) -> f64 {
+        match self {
+            SheetUnit::Mm => 96.0 / 25.4,
+            SheetUnit::In => 96.0,
+        }
+    }
+}
+
+impl CustomSheet {
+    /// The shortest and the longest side, in px: 10 mm, and the 200 inches a PDF page may have.
+    pub const SIDES: (f64, f64) = (10.0 / 25.4 * 96.0, 200.0 * 96.0);
+
+    /// The sheet of `px`, in `unit` with two decimals.
+    pub fn of_px((width, height): (f64, f64), unit: SheetUnit) -> CustomSheet {
+        let side = |v: f64| (v / unit.px() * 100.0).round() / 100.0;
+        CustomSheet { width: side(width), height: side(height), unit }
+    }
+
+    /// Its sides, kept within [`CustomSheet::SIDES`]: the check says when they are not.
+    pub fn px(self) -> (f64, f64) {
+        let side = |v: f64| (v * self.unit.px()).max(Self::SIDES.0).min(Self::SIDES.1);
+        (side(self.width), side(self.height))
+    }
+
+    pub fn fits(self) -> bool {
+        // A side rounded to two decimals may be a hair over.
+        [self.width, self.height].iter().all(|v| (Self::SIDES.0 - 0.5..=Self::SIDES.1 + 0.5).contains(&(v * self.unit.px())))
+    }
 }
 
 impl SheetSize {
@@ -114,6 +176,17 @@ impl SheetSize {
             SheetSize::A4 => (210.0 / 25.4 * 96.0, 297.0 / 25.4 * 96.0),
             SheetSize::Letter => (816.0, 1056.0),
             SheetSize::Legal => (816.0, 1344.0),
+            SheetSize::Custom(c) => c.px(),
+        }
+    }
+
+    /// Its name for people: `Letter`, `100 × 150 mm`.
+    pub fn name(self) -> String {
+        match self {
+            SheetSize::A4 => "A4".into(),
+            SheetSize::Letter => "Letter".into(),
+            SheetSize::Legal => "Legal".into(),
+            SheetSize::Custom(c) => format!("{} × {} {}", c.width, c.height, c.unit.name()),
         }
     }
 }

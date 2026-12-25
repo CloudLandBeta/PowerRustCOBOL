@@ -486,14 +486,18 @@ fn sheet(o: &mut String, doc: &Doc, page: &Page, paper: &Paper, t: &Texts, off: 
     page_settings(o, page, t, off);
     let s = &paper.sheet;
     let _ = write!(o, "<h3>{}</h3>", esc(w("sheet")));
-    let size = match s.size {
-        SheetSize::A4 => "A4",
-        SheetSize::Letter => "Letter",
-        SheetSize::Legal => "Legal",
-    };
-    choice(o, "sheet_size", w("size"), &["A4", "Letter", "Legal"].map(|k| (k.to_owned(), k.to_owned())), size, off);
-    let way = if s.orientation == Orientation::Portrait { "portrait" } else { "landscape" };
-    choice(o, "orientation", w("orientation"), &["portrait", "landscape"].map(|k| (k.to_owned(), word(t.code, k).to_owned())), way, off);
+    let own = if let SheetSize::Custom(c) = s.size { Some(c) } else { None };
+    let size = if own.is_some() { "custom".to_owned() } else { s.size.name() };
+    let mut sizes = ["A4", "Letter", "Legal"].map(|k| (k.to_owned(), k.to_owned())).to_vec();
+    sizes.push(("custom".into(), w("custom_size").to_owned()));
+    choice(o, "sheet_size", w("size"), &sizes, &size, off);
+    if let Some(c) = own {
+        numbers(o, &[("sheet_width", w("width"), c.width), ("sheet_height", w("height"), c.height)], off);
+        choice(o, "sheet_unit", w("unit"), &["mm", "in"].map(|k| (k.to_owned(), k.to_owned())), c.unit.name(), off);
+    } else {
+        let way = if s.orientation == Orientation::Portrait { "portrait" } else { "landscape" };
+        choice(o, "orientation", w("orientation"), &["portrait", "landscape"].map(|k| (k.to_owned(), word(t.code, k).to_owned())), way, off);
+    }
     let _ = write!(o, "<h4>{}</h4>", esc(w("margins")));
     numbers(o, &[("margin_top", w("top"), s.margins[0]), ("margin_right", w("right"), s.margins[1]), ("margin_bottom", w("bottom"), s.margins[2]), ("margin_left", w("left"), s.margins[3])], off);
     text(o, "money", w("money"), paper.money.as_deref().unwrap_or("{}"), off);

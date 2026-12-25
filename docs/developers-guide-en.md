@@ -22593,9 +22593,10 @@ click it to put it in the selected band. A value dropped outside the detail beco
 Click an element, a band or the sheet around them to change it in the Format tab. Drag an element to
 move it, its corner to resize it, and a band's lower edge to change its height. The arrow keys move an
 element by 2 px (Shift: 8 px), Delete removes it, and cut, copy, paste, undo and redo work as on a
-dashboard. With nothing selected, the Format tab has the sheet (A4, Letter or Legal; portrait or
-landscape; its margins), the query the rows come from, their order, the groups, and how money is
-written, such as `R$ {}`.
+dashboard. With nothing selected, the Format tab has the sheet (A4, Letter or Legal, portrait or
+landscape, or **Custom**, with a width and a height in mm or inches, for labels and receipts; its margins), the query the rows come from, their order, the groups, and how money is
+written, such as `R$ {}`. When a sheet, its orientation or a margin leaves the page too
+narrow for its elements, they are all narrowed by as much, so none is left off the sheet.
 
 **Tokens** go in a text, a paragraph or a barcode:
 
@@ -22761,6 +22762,14 @@ in px, 96 to the inch, inside the margins. An agent writes one with `insight_app
   }
 }
 ```
+
+A sheet's `size` is `a4`, `letter`, `legal`, or one of its own, which has no orientation:
+
+```json
+"sheet": { "size": { "custom": { "width": 100, "height": 150, "unit": "mm" } }, "margins": [12, 12, 12, 12] }
+```
+
+The `unit` is `mm` or `in`, and a side is from 10 mm to 200 inches.
 
 ### 27.4 Publishing and versions
 
