@@ -1143,7 +1143,7 @@ impl FormBody {
                 let insight = cobolt_forms::viewer::ViewerFormat::from_str(&prop("Format")) == cobolt_forms::viewer::ViewerFormat::Insight;
                 let setting = |n: &str| cobolt_forms::viewer_insight::view_setting(&c, n, 0);
                 // `Raw` runs no page: the Viewer paints the definition.
-                let view = crate::insight_view::PageView::shown(&prop("Layout"), &setting("InsightFormFactor"), &setting("InsightMode"))?;
+                let view = crate::insight_view::PageView::shown(&prop("Layout"), &setting("InsightFormFactor"), &setting("InsightMode"))?.with_notes(&setting("InsightAllowNotes"));
                 (insight && version > 0 && cobolt_forms::viewer_insight::is_insight_source(&source)).then(|| crate::insight_view::ViewerFound {
                     view,
                     identity_connection: self.cognito_connection(&setting("InsightIdentity")),

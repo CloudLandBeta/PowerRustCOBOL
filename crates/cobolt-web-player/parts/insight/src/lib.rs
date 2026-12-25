@@ -66,6 +66,7 @@ impl Player {
         json!({
             "id": i.id,
             "name": i.name,
+            "notes": i.notes,
             "pages": i.pages.iter().map(|p| json!({ "id": p.id, "name": p.name, "visuals": p.visuals.len(), "paper": p.paper.is_some() })).collect::<Vec<_>>(),
         })
     }
@@ -512,6 +513,18 @@ pub fn board(arg: &str) -> Result<String, JsError> {
 #[wasm_bindgen]
 pub fn sheet(at: usize) -> Result<String, JsError> {
     with_open(|p| p.sheet(at)).map_err(|e| JsError::new(&e))
+}
+
+/// The frame that asks the insight's notes, or changes one: `{"version", "ask"}`, `ask` being a
+/// [`cobolt_insight::notes::NotesAsk`]. One that is not is said here, before anything is sent.
+#[wasm_bindgen]
+pub fn notes(arg: &str) -> Result<String, JsError> {
+    let run = || -> Result<String, String> {
+        let arg = argument(arg)?;
+        let ask = cobolt_insight::notes::NotesAsk::from_json(&arg.get("ask").map(Value::to_string).unwrap_or_default())?;
+        with_open(|p| Ok(Value::String(cobolt_insight::player::call_frame(&p.doc.notes_record(&version_of(&arg), &ask))).to_string()))
+    };
+    run().map_err(|e| JsError::new(&e))
 }
 
 /// An `INSIGHT-ANSWER` read: `{"status", "truncated", "message", "columns", "rows"}`.

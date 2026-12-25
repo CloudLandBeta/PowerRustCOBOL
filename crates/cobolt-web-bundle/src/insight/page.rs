@@ -11,6 +11,7 @@
 //! filled by [`super::assemble_insight_bundle`].
 
 use super::look::LOOK_JS;
+use super::notes::{NOTES_CSS, NOTES_JS};
 use super::sheets::SHEETS_JS;
 use crate::hostpage::{BANNER_CSS, BANNER_HTML, BANNER_JS};
 
@@ -35,11 +36,15 @@ pub fn index_html() -> String {
 </head>
 <body>
 <main id="pr-insight" class="pr-insight">
-  <nav class="pr-insight-tabs" aria-label="Pages" hidden></nav>
+  <div class="pr-insight-head">
+    <nav class="pr-insight-tabs" aria-label="Pages" hidden></nav>
+    <button type="button" class="pr-insight-notes-open" aria-expanded="false" hidden>Notes</button>
+  </div>
   <div class="pr-insight-bar" role="group" aria-label="Filters"></div>
   <div class="pr-insight-filters" aria-label="Selections"></div>
   <p class="pr-insight-notice" hidden></p>
   <div class="pr-insight-pages"></div>
+  <aside class="pr-insight-notes" aria-label="Notes" hidden></aside>
   <div class="pr-insight-toast" role="status" aria-live="polite"></div>
 </main>
 <noscript>This insight needs JavaScript and WebAssembly.</noscript>
@@ -284,6 +289,7 @@ body { margin: 0; }
 }
 "###,
     );
+    s.push_str(NOTES_CSS);
     s
 }
 
@@ -318,8 +324,8 @@ pub fn index_js() -> String {
 // Clicked… properties and their events), and may call
 // `globalThis.prInsightSetSlicers(json)` with the application's slicers (a form's InsightFilters:
 // field names and values, never SQL), and `globalThis.prInsightSetView(json)` with how the page is
-// laid out and used (a form's InsightFormFactor and InsightMode): `{formFactor, mode, kioskSeconds}`,
-// where `formFactor` is `desktop`, `tablet`, `phone`, `paper` (the page as the sheets it prints on) or empty (the page's
+// laid out and used (a form's InsightFormFactor and InsightMode): `{formFactor, mode, kioskSeconds,
+// notes}`, where `formFactor` is `desktop`, `tablet`, `phone`, `paper` (the page as the sheets it prints on) or empty (the page's
 // own width chooses), and
 // `mode` is `interactive`, `readonly` (a click or a drag selects nothing) or `kiosk` (the next page
 // every `kioskSeconds`, the wait starting again at each gesture). A host may set
@@ -364,7 +370,7 @@ const state = {
   running: new Map(), // visual id → its animation's token
   brushing: null,
   suppressClick: false,
-  view: { formFactor: '', mode: 'interactive', kioskSeconds: 30 }, // prInsightSetView
+  view: { formFactor: '', mode: 'interactive', kioskSeconds: 30, notes: false }, // prInsightSetView
 };
 
 const call = (fn, arg) => JSON.parse(part[fn](JSON.stringify(arg)));
@@ -441,6 +447,7 @@ function layout(entering) {
   for (const [visual, answer] of state.answers) draw(visual, answer, 1, null);
   for (const [visual, text] of state.messages) message(visual, text);
   showBoard();
+  notesDrawn();
 }
 
 // What a dashboard page prints: its visuals as they are now.
@@ -686,6 +693,7 @@ function gesture(kind, arg) {
   renderBar();
   toast(out.toast);
   // A click on a value is told first (a desktop form's onInsightVisualClick), then the selection it made.
+  if (out.clicked) notes.clicked = { page: state.page, ...out.clicked, value: String(out.clicked.value) };
   if (out.clicked) note({ note: 'click', visual: out.clicked.visual, field: out.clicked.field, value: out.clicked.value });
   const selection = JSON.stringify(out.selection ?? null);
   if (selection !== state.selection) {
@@ -777,11 +785,12 @@ function setView(v) {
   const seconds = Number(v?.kioskSeconds) > 0 ? Number(v.kioskSeconds) : 30;
   const changed = ff !== state.view.formFactor;
   const was = state.view.mode;
-  state.view = { formFactor: ff, mode, kioskSeconds: seconds };
+  state.view = { formFactor: ff, mode, kioskSeconds: seconds, notes: v?.notes === true };
   root.dataset.mode = mode;
   if (mode !== was) renderChips(currentChips); // a chip's × is off in ReadOnly, and so is the bar
   bar.inert = mode === 'readonly';
   if (changed && state.page && !state.report) layout(false);
+  notesShown();
   kioskWait();
 }
 
@@ -805,6 +814,11 @@ function kioskWait() {
   }, state.view.kioskSeconds * 1000);
 }
 
+"###,
+    );
+    s.push_str(NOTES_JS);
+    s.push_str(
+        r###"
 // ── start ─────────────────────────────────────────────────────────────────────
 
 let resizeTimer = 0;
@@ -885,11 +899,15 @@ async function start() {
     tabs.hidden = false;
   }
   state.started = true;
+  notes.takes = summary.notes === true;
+  notes.pages = summary.pages;
   note({ note: 'ready' });
   // The page the application asked for before the page started (a desktop host names it beforehand, a browser host
   // as soon as it hears the hello), when the insight has it; else the first.
   const wanted = state.wanted || String(globalThis.prInsightStartPage || '');
-  await show(summary.pages.some((p) => p.id === wanted) ? wanted : summary.pages[0].id);
+  const shown = show(summary.pages.some((p) => p.id === wanted) ? wanted : summary.pages[0].id);
+  notesShown();
+  await shown;
 }
 
 start().catch((e) => {

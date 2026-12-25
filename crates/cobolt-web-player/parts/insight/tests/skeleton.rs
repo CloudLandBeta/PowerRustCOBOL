@@ -36,7 +36,7 @@ fn positions(sk: &Value) -> Vec<(String, u64, u64, u64, u64)> {
 #[test]
 fn the_example_is_laid_out_on_each_form_factor_and_each_visual_has_its_frame() {
     let player = Player::open(&document()).unwrap();
-    assert_eq!(player.summary(), json!({ "id": "sales-performance-2026", "name": "Sales performance 2026", "pages": [
+    assert_eq!(player.summary(), json!({ "id": "sales-performance-2026", "name": "Sales performance 2026", "notes": false, "pages": [
         { "id": "overview", "name": "Overview", "visuals": 10, "paper": false }, { "id": "regions", "name": "Regions & channels", "visuals": 5, "paper": false } ] }));
 
     let mut block = vec!["T21: examples/PowerInsights in the insight part".to_string()];

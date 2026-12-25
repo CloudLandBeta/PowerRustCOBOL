@@ -30,6 +30,7 @@ use std::fmt;
 use crate::cross::{literal_for, plan, CrossFilter, FilterValues, Filters, Selection, Slicer};
 use crate::fields::{query_fields, resolve, Catalog, FieldKind, QueryField};
 use crate::model::{ColumnType, ColumnAction, SemanticModel};
+use crate::notes::{NotesAsk, Person, NOTES_VISUAL};
 use crate::sql::{self, Aggregate, ColumnRef, Columns, Join, JoinKind, Literal, Predicate, SelectItem, Sent, SentItem, TableRef};
 
 /// Who is asking: the claims `WS-CLAIM` reads, and the identity provider's groups.
@@ -430,8 +431,10 @@ pub mod refusal {
     pub const REFRESH: &str = "insight refresh refused";
     /// A paper report page a program asked INSIGHT-PRINT for was not printed (T83).
     pub const PRINT: &str = "insight report not printed";
+    /// A note was not written, resolved or deleted, or the version takes none (M10).
+    pub const NOTES: &str = "insight note refused";
     /// Every note, for a test that holds the log to them.
-    pub const ALL: [&str; 10] = [REQUEST, VERSION, VISUAL, FILTERS, DAMAGED, STATEMENT, MANIFEST, EXTRACT, REFRESH, PRINT];
+    pub const ALL: [&str; 11] = [REQUEST, VERSION, VISUAL, FILTERS, DAMAGED, STATEMENT, MANIFEST, EXTRACT, REFRESH, PRINT, NOTES];
     /// Not a refusal: a program printed a paper report page as the caller (T83). It is audited with the code 0.
     pub const PRINTED: &str = "insight report printed";
 }
@@ -537,7 +540,7 @@ impl About {
         };
         let field = |name: &str| plain_name(&raw(name));
         // A manifest request (P13) is audited as one, though `@` is no plain name.
-        let visual = Some(raw("IQ-VISUAL")).filter(|v| [MANIFEST_VISUAL, REFRESH_VISUAL, VALUES_VISUAL, ROWS_VISUAL].contains(&v.as_str())).unwrap_or_else(|| field("IQ-VISUAL"));
+        let visual = Some(raw("IQ-VISUAL")).filter(|v| [MANIFEST_VISUAL, REFRESH_VISUAL, VALUES_VISUAL, ROWS_VISUAL, NOTES_VISUAL].contains(&v.as_str())).unwrap_or_else(|| field("IQ-VISUAL"));
         About { insight: field("IQ-INSIGHT"), version: field("IQ-VERSION"), page: field("IQ-PAGE"), visual }
     }
 }
@@ -1207,8 +1210,124 @@ pub fn answer_run_with(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&st
             Err((note, r)) => (Answer::refused(r, note, about), None),
         };
     }
+    if let Some(asked) = notes_asked(record) {
+        return match notes_answer(root, asked, claim, roles, groups_claims, drafts) {
+            Ok(run) => (Answer { status: STATUS_RUN, message: String::new(), statement: String::new(), refused: None, about }, Some(run)),
+            Err((note, r)) => (Answer::refused(r, note, about), None),
+        };
+    }
     let (a, plan) = answer_planned(root, record, claim, roles, groups_claims, max_rows, drafts);
     (a, plan.map(crate::exec::Run::new))
+}
+
+/// What a notes request ([`NOTES_VISUAL`]) names: the insight, the version and what it asks; `None` for any other.
+fn notes_asked(record: &[u8]) -> Option<Result<(String, String, NotesAsk), Refused>> {
+    let raw = |k: usize| -> String {
+        let from: usize = QUERY_LAYOUT[..k].iter().map(|(_, w)| w).sum();
+        String::from_utf8_lossy(&record[from.min(record.len())..(from + QUERY_LAYOUT[k].1).min(record.len())]).trim().to_string()
+    };
+    if raw(4) != NOTES_VISUAL {
+        return None;
+    }
+    Some((|| {
+        if raw(0).parse::<u32>().ok() != Some(QUERY_CONTRACT) {
+            return refused(format!("IQ-CONTRACT is “{}”; this backend reads contract {QUERY_CONTRACT}.", raw(0)));
+        }
+        let body = raw(6);
+        if raw(5).parse::<usize>().ok() != Some(body.len()) {
+            return refused(format!("IQ-FILTERS-LEN is “{}”; IQ-FILTERS holds {} bytes.", plain_name(&raw(5)), body.len()));
+        }
+        Ok((raw(1), raw(2), NotesAsk::from_json(&body).map_err(|message| Refused { message })?))
+    })())
+}
+
+/// The answer to a notes request: what it asks is done, then the insight's notes as the caller may read them.
+fn notes_answer(root: &std::path::Path, asked: Result<(String, String, NotesAsk), Refused>, claim: &dyn Fn(&str) -> String, roles: &[String], groups_claims: &str, drafts: Drafts) -> Result<crate::exec::Run, Stopped> {
+    let (id, version, ask) = asked.map_err(at(refusal::REQUEST))?;
+    safe_id(&id).map_err(at(refusal::REQUEST))?;
+    if !version.eq_ignore_ascii_case("draft") {
+        version_number(&version).map_err(at(refusal::REQUEST))?;
+    } else if drafts == Drafts::Refused {
+        return Err((refusal::VERSION, Refused { message: format!("{id} is asked for its draft; this Backend serves published versions only.") }));
+    }
+    let no = |message: String| (refusal::NOTES, Refused { message });
+    let served = load(root, &id, &version).map_err(at(refusal::VERSION))?;
+    if !served.insight.notes {
+        return Err(no(format!("{} takes no notes.", served.insight.name)));
+    }
+    let (curated, _) = crate::flow::Curated::all(served.flows, &served.sources, &served.providers);
+    let catalog = Catalog::new(&served.sources, served.model.as_ref())
+        .and_then(|c| c.with_curated(&curated, crate::formula::EvalContext::now()))
+        .map_err(|e| (refusal::DAMAGED, Refused { message: e.message }))?;
+    let identity = identity_of(&catalog, claim, roles, groups_claims);
+    // A development run without sign-in is the developer's own.
+    let who = Person::from_claims(claim).or_else(|| (drafts == Drafts::Served).then(|| Person { id: "developer".into(), name: "Developer".into(), handles: vec!["developer".into()] }));
+    let mut seen = std::collections::BTreeMap::new();
+    let mut may_see = |page: &str, visual: &str, field: &str| -> Sees { *seen.entry((page.to_string(), visual.to_string(), field.to_string())).or_insert_with(|| sees(&served.insight, &catalog, &identity, page, visual, field)) };
+    let file = crate::notes::file_of(root, &id, drafts == Drafts::Served);
+    let mut notes = if ask == (NotesAsk::List {}) {
+        crate::notes::read(&file).map_err(no)?
+    } else {
+        let Some(who) = &who else { return Err(no("Sign in to write a note.".into())) };
+        if let NotesAsk::Add { page, visual, point, .. } = &ask {
+            let on = served.insight.pages.iter().find(|p| p.id == *page);
+            let there = page.is_empty() || on.is_some_and(|p| visual.is_empty() || p.visuals.iter().any(|v| v.id == *visual));
+            let shown = point.as_ref().is_none_or(|p| may_see(page, visual, &p.field) == Sees::Values);
+            if !there || !shown {
+                return Err(no(format!("{} does not show what the note is about.", served.insight.name)));
+            }
+        }
+        crate::notes::update(&file, |n| {
+            // One they may not read is not there for them.
+            let about = ask.target().and_then(|id| n.notes.iter().find(|x| x.id == id));
+            if about.and_then(|x| Some((x, x.point.as_ref()?))).is_some_and(|(x, p)| may_see(&x.page, &x.visual, &p.field) == Sees::Nothing) {
+                return Err("That note is no longer there.".into());
+            }
+            let changed = n.apply(&ask, who, &version, &crate::state::now_utc())?;
+            Ok((changed, n.clone()))
+        })
+        .map_err(no)?
+    };
+    // A note pinned to a value of a field this reader's policies hide is not theirs to read, nor are its answers. One
+    // whose visual is no longer in the version keeps its place without the value, which no policy can be asked about.
+    notes.notes.retain_mut(|n| match &n.point {
+        None => true,
+        Some(p) => match may_see(&n.page, &n.visual, &p.field) {
+            Sees::Values => true,
+            Sees::Nothing => false,
+            Sees::Unknown => {
+                n.point = None;
+                true
+            }
+        },
+    });
+    let (table, cut) = notes.table(&who.unwrap_or_default());
+    Ok(crate::exec::Run::answered_cut(table.to_json(), cut))
+}
+
+/// Whether a reader may see the values of a visual's field.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sees {
+    Values,
+    Nothing,
+    /// The version has no such field to ask the policies about.
+    Unknown,
+}
+
+/// What `identity` sees of `field` in `visual` of `page`: the same check a list of its values goes through.
+fn sees(insight: &crate::model::Insight, catalog: &Catalog, identity: &Identity, page: &str, visual: &str, field: &str) -> Sees {
+    let asked = || {
+        let v = insight.pages.iter().find(|p| p.id == page)?.visuals.iter().find(|v| v.id == visual)?;
+        let frozen = insight.queries.iter().find(|q| q.id == v.query)?.parsed().ok()?;
+        let fields = resolve(&frozen, catalog).ok()?;
+        let sent = crate::cross::distinct(fields.iter().find(|f| f.name == field)?, &frozen);
+        Some((sent, frozen))
+    };
+    let Some((sent, frozen)) = asked() else { return Sees::Unknown };
+    match run(&sent, &frozen, catalog, &[], identity, 0) {
+        Ok(Outcome::Run { restricted, .. }) if restricted.is_empty() => Sees::Values,
+        _ => Sees::Nothing,
+    }
 }
 
 /// The document of `id` as this Backend serves it under `root`, for a batch run to print its pages (spec 117
@@ -1340,22 +1459,7 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
         }
     }
 
-    let values = |text: String| -> Vec<String> { text.split(',').map(str::trim).filter(|v| !v.is_empty()).map(String::from).collect() };
-    let mut identity = Identity::default();
-    for c in row_claims(&catalog) {
-        identity.claims.entry(c.clone()).or_insert_with(|| values(claim(&c)));
-    }
-    let named: Vec<&str> = groups_claims.split([',', ' ']).filter(|n| !n.is_empty()).collect();
-    let groups: Vec<String> = if named.is_empty() {
-        roles.to_vec()
-    } else {
-        named.iter().flat_map(|name| claim(name).split([',', ' ']).filter(|g| !g.is_empty()).map(String::from).collect::<Vec<_>>()).collect()
-    };
-    for g in groups {
-        if !identity.groups.contains(&g) {
-            identity.groups.push(g);
-        }
-    }
+    let identity = identity_of(&catalog, claim, roles, groups_claims);
     let chosen = shown.map(|(_, v)| chosen(v)).unwrap_or_default();
     // One row past the limit tells a report that has more rows than it allows, which is refused, from one that ends there.
     let asks = if matches!(q.what, What::Rows { .. }) && max_rows > 0 { max_rows + 1 } else { max_rows };
@@ -1378,6 +1482,28 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
         }
         Outcome::NoRows { reason } => (Answer { status: STATUS_NO_ROWS, message: reason, statement: String::new(), refused: None, about: About::default() }, None),
     })
+}
+
+/// The caller as the policies of `catalog` ask about them: the claims its row policies name, and the caller's groups, from
+/// the claims `groups_claims` names or, when it names none, their roles.
+fn identity_of(catalog: &Catalog, claim: &dyn Fn(&str) -> String, roles: &[String], groups_claims: &str) -> Identity {
+    let values = |text: String| -> Vec<String> { text.split(',').map(str::trim).filter(|v| !v.is_empty()).map(String::from).collect() };
+    let mut identity = Identity::default();
+    for c in row_claims(catalog) {
+        identity.claims.entry(c.clone()).or_insert_with(|| values(claim(&c)));
+    }
+    let named: Vec<&str> = groups_claims.split([',', ' ']).filter(|n| !n.is_empty()).collect();
+    let groups: Vec<String> = if named.is_empty() {
+        roles.to_vec()
+    } else {
+        named.iter().flat_map(|name| claim(name).split([',', ' ']).filter(|g| !g.is_empty()).map(String::from).collect::<Vec<_>>()).collect()
+    };
+    for g in groups {
+        if !identity.groups.contains(&g) {
+            identity.groups.push(g);
+        }
+    }
+    identity
 }
 
 /// A row policy's predicate as a printed page says it: `region = North, East`.

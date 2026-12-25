@@ -188,6 +188,14 @@ fn theme_pane(doc: &Doc, t: &Texts) -> String {
     color_row(&mut out, "card", t.f_card, &contrast::hex(colors.card), theme.card.is_some(), t.f_auto, off);
     color_row(&mut out, "ink", t.f_text, &contrast::hex(colors.ink), theme.ink.is_some(), t.f_auto, off);
     contrast_line(&mut out, colors.ratio, t);
+    // What the insight's readers may do (M10).
+    out.push_str(&format!(
+        "<h3>{}</h3><div class=\"row\"><label class=\"check\"><input type=\"checkbox\" data-change=\"notes\"{}{off}> {}</label></div><p class=\"muted hint\">{}</p>",
+        esc(t.f_readers),
+        if doc.insight.notes { " checked" } else { "" },
+        esc(t.f_notes),
+        esc(t.f_notes_hint)
+    ));
     out.push_str("</div>");
     out
 }
@@ -541,6 +549,9 @@ fn field_named<'f>(fields: &'f [QueryField], name: &str) -> Result<&'f QueryFiel
 }
 
 fn change_theme(doc: &Doc, what: &str, value: &str, t: &Texts) -> Result<Changed, String> {
+    if what == "notes" {
+        return Ok(Changed { patch: json!([{"op": "add", "path": "/notes", "value": value == "true"}]), message: t.f_changed.replacen("{}", t.f_readers, 1) });
+    }
     let mut theme: Theme = doc.insight.theme.clone();
     let color = color_value(value)?;
     match what {

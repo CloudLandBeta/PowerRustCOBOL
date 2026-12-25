@@ -1,6 +1,19 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.281 — 2026-12-24
+
+**Readers can write notes on an insight (spec 117 M10).** A question about a number used to leave the insight for an e-mail. Now it stays beside the number, and so does the answer.
+
+- **A note is about** the whole insight, a page, a visual, or one value of a visual. Others answer it, resolve it and open it again; its author can delete it. `@name` marks it for a person, who sees it marked when they open the insight. No message is sent.
+- **Two settings, both off until you turn them on**: **Readers can write notes** in the Studio's **Format**, which each version keeps as it was published, and the Viewer's `InsightAllowNotes`, on desktop, web and mobile forms. A Web project's page for an insight shows them when the insight takes them.
+- **The Backend keeps them and signs them** with the name in the reader's token: a reader must be signed in to write, and a page cannot say who wrote a note. A version published without notes takes none, whatever a page asks.
+- **Everyone who can open the insight reads its notes**, and the panel says so where one is written. A note on a value of a column that a reader's policies hide is not shown to that reader, nor are its answers.
+- Notes belong to the insight, so a new version shows them all; a note from another version says which one. They are in `data/insights/notes/` on the server, which an update leaves in place.
+- For the operator, `insight notes <id>` lists them and `--delete N` removes one, with an audit line that does not repeat what it said.
+- **Publish an insight again** to have notes on it, and build the application and its Backend again.
+- **A web application downloads less when it starts.** The part that opens an insight in a form no longer brings the reader of the whole insight with it, which the insight's own page has. This makes room for the notes and leaves the first download smaller than before them.
+
 ## 2.1.280 — 2026-12-24
 
 **The Backend of a Desktop or Mobile application can be packaged for a server (spec 117 M15).** An application installed on people's computers or devices often keeps its data, and the queries of its insights, in a Backend on a server. Until now only a Web project had a package that installs one. **File ▸ Package the Backend…** makes it for the other two, through the window Package Project uses.

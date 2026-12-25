@@ -23057,7 +23057,8 @@ second view's when the Viewer is split.
 | `InsightFilters` | The filters, as JSON: `{"slicers":[{"field":"channel","values":["Retail"]}]}`. Set in the designer, they are the initial filters. A slicer holds `values`, or a range as `"from"` and `"to"` (one or both). A slicer on the field of one of the insight's own filters sets that filter. |
 | `InsightIdentity` | The AwsCognito control of the same form whose signed-in user the insight's data calls are made as, so the model's row and column policies apply to that user. Each call carries that user's access token, read when the call is made; the page never sees it. With no one signed in, the calls fail and the visuals say so. A name that is not an AwsCognito control of the form sets `LastError` and raises `onError`, and the insight does not run. Leave it empty to read the data as the application (its `COBOLT_BACKEND_TOKEN`, or no token), or as the computer's user on a local Backend: see *The computer's user* below. The Backend must accept the user pool's tokens: see the note below. |
 | `InsightBackendConfig` | On a desktop form, the name of the Backend the data comes from, such as `HEAD-OFFICE`; empty for the application's own. The environment holds the address and the token under that name (24.5). It is a name, never an address. A name the environment does not hold writes `LastError` and raises `onError`, and the insight does not run. On the web and on mobile the page uses the application's Backend. |
-| `InsightAllowExport`, `InsightAllowShare`, `InsightAskBar`, `InsightAllowNotes` | Permissions for features that come with later versions. All are off by default. |
+| `InsightAllowNotes` | Shows the insight's notes, when the insight takes them: see *Notes* below. Off by default. |
+| `InsightAllowExport`, `InsightAllowShare`, `InsightAskBar` | Permissions for features that come with later versions. All are off by default. |
 | `InsightVersion` | Read-only: the version shown, with `@Live` resolved. |
 | `InsightSelection` | Read-only: what the user selected, as JSON: `{"brushed":true,"values":["Mar","Apr"],"visual":"v-line"}`. Empty when nothing is selected. |
 | `ClickedVisual`, `ClickedField`, `ClickedValue` | Read-only, in `onInsightVisualClick`: the visual clicked, and the field and value at the point. |
@@ -23066,6 +23067,35 @@ second view's when the Viewer is split.
 **Events:** `onInsightVisualClick`, `onInsightSelectionChanged`, `onInsightFilterChanged`,
 `onInsightVersionChanged` and `onInsightArchived`, besides the Viewer's own `onLoaded` and
 `onError`. (`onInsightAsked` belongs to asking in words, which comes later.)
+
+**Notes.** People who read an insight can write to each other about it, in the insight itself. Two
+settings turn this on:
+
+1. In the Studio, with nothing selected, open **Format** and tick **Readers can write notes**. Then
+   publish: each version keeps the setting it was published with.
+2. On the form, set the Viewer's `InsightAllowNotes` to `true`. The page of its own that a Web project
+   gives an insight (27.8) shows them without a setting.
+
+A **Notes** button then appears at the top of the page, with the number of open notes. It opens a panel
+where the reader writes about the whole insight, the page, one of its visuals, or the value they last
+clicked. Each visual shows how many open notes it has; the same mark on a visual without any starts one.
+A note can be answered, resolved and opened again by anyone who reads it, and deleted by the person who
+wrote it. A name after `@`, such as `@ana` or `@ana.lima@example.com`, marks the note for that person
+when they open the insight; no message is sent. The name can be the person's e-mail, the part before its
+`@`, their user name, or their full name joined with dots.
+
+- **The Backend signs each note** with the name in the reader's token, so a reader must be signed in to
+  write one. A page cannot say who wrote it.
+- **Everyone who can open the insight reads its notes**, and the panel says so. What a person writes is
+  not filtered by the row and column policies. The exception is a note on a value of a column that a
+  reader's policies hide: that reader sees neither the note nor its answers.
+- **Notes belong to the insight, not to a version.** A new version shows them all, and a note written on
+  another version says which. When its visual is gone, the note stays, without the value.
+- An insight holds 1,000 notes of up to 2,000 characters. A full one refuses the next note and says so.
+- The Backend keeps them in `data/insights/notes/<insight>.json`, which an update of the installation
+  leaves in place: include it in your backups. While you develop, they are in the insight's own folder,
+  in `notes/`, and are never published or packaged.
+- `InsightMode` `ReadOnly` shows the notes and lets nobody write; `Kiosk` does not show them.
 
 **Layouts.** `Web` is the interactive page. `Print` and `Page` show the page's print layout, with its
 data, as `Paper` does. (`Page`, a document's own default, becomes `Web` when an insight loads: use `Print`
@@ -23279,6 +23309,8 @@ sudo /opt/myapp/bin/myapp-backend insight reactivate sales --version 3
 sudo /opt/myapp/bin/myapp-backend insight prune sales --keep 3
 sudo /opt/myapp/bin/myapp-backend insight refresh sales_monthly --env-file /etc/myapp/backend.env
 sudo /opt/myapp/bin/myapp-backend insight clear-cache ratings
+sudo /opt/myapp/bin/myapp-backend insight notes sales
+sudo /opt/myapp/bin/myapp-backend insight notes sales --delete 12
 sudo /opt/myapp/bin/myapp-backend insight print invoices --page Invoice --as svc-billing --split-by invoice --out /var/spool/invoices --env-file /etc/myapp/backend.env
 ```
 
@@ -23296,6 +23328,8 @@ sudo /opt/myapp/bin/myapp-backend insight print invoices --page Invoice --as svc
   connections and the keys of the outside services its queries ask.
 - **clear-cache** forgets what an outside service answered, so the next refresh asks it again. Use
   `--all` for every service. The visuals keep the last extract until that refresh.
+- **notes** lists what readers wrote on an insight, and with `--delete` removes one, whoever wrote it. The
+  audit line keeps its number and its author, not what it said.
 - **print** writes a page as PDF files, with the rows the identity after `--as` may see. Its
   options are in *Paper report pages*, 27.3.
 

@@ -635,3 +635,99 @@ fn refresh_fields(p: &Project, source: &str) -> Vec<String> {
     let c = Curated::new(flow, &sources, &Default::default()).unwrap();
     c.reads().into_iter().find(|(_, s, _)| *s == source).map(|(_, _, f)| f).unwrap()
 }
+
+/// Notes (M10): what the Backend does with each request, whom it lets, and what each reader is told.
+#[test]
+fn serve_notes_belong_to_the_insight_and_are_written_as_the_caller() {
+    use cobolt_insight::notes::{file_of, COLUMNS, NOTES_VISUAL};
+    use cobolt_insight::service::answer_run;
+    let p = project("notes");
+    let (page, donut, table, _) = ids();
+    let ask = |version: &str, who: &'static [(&'static str, &'static str)], roles: &[&str], drafts: Drafts, body: serde_json::Value| {
+        let roles: Vec<String> = roles.iter().map(|r| r.to_string()).collect();
+        let (a, run) = answer_run(&p.0, &record(["003", ID, version, "", NOTES_VISUAL, &body.to_string()]), &claims(who), &roles, "", 0, drafts);
+        let rows: Vec<serde_json::Map<String, serde_json::Value>> = run
+            .map(|r| r.answer(262_144).unwrap())
+            .map(|(j, cut)| {
+                assert!(!cut);
+                let t: serde_json::Value = serde_json::from_str(&j).unwrap();
+                assert_eq!(t["columns"], serde_json::json!(COLUMNS));
+                t["rows"].as_array().unwrap().iter().map(|r| COLUMNS.iter().zip(r.as_array().unwrap()).filter(|(_, v)| !v.is_null()).map(|(c, v)| (c.to_string(), v.clone())).collect()).collect()
+            })
+            .unwrap_or_default();
+        (a, rows)
+    };
+    use serde_json::json;
+    const ANA: &[(&str, &str)] = &[("sub", "u1"), ("name", "Ana Lima"), ("email", "ana@example.com"), ("regions", "*")];
+    const BRUNO: &[(&str, &str)] = &[("sub", "u2"), ("name", "Bruno"), ("regions", "*")];
+
+    // Version 1 was published without notes: it takes none, whatever the draft says now.
+    let (a, _) = ask("1", ANA, &[], Drafts::Refused, json!({ "do": "list" }));
+    assert_eq!((a.status, a.refused), (STATUS_REFUSED, Some(refusal::NOTES)), "{}", a.message);
+    // The same insight that takes them, as version 2.
+    let mut ins = Insight::from_json(SAMPLE).unwrap();
+    ins.notes = true;
+    let versions = p.0.join("insights").join(ID).join("versions");
+    let one = versions.join("v0001");
+    let mut files = vec![("insight.cins".to_string(), ins.to_json().into_bytes()), ("model.csem".to_string(), MODEL.as_bytes().to_vec())];
+    files.extend(SOURCES.iter().map(|(n, t)| (format!("datasources/{n}"), t.as_bytes().to_vec())));
+    let mut info = cobolt_insight::version::verify(&one).unwrap();
+    info.number = 2;
+    publish_snapshot(&versions, &info, &files).unwrap();
+
+    let on = |text: &str| json!({ "do": "add", "page": page, "visual": donut, "point": { "field": "channel", "value": "Web" }, "text": text });
+    let (a, rows) = ask("2", ANA, &[], Drafts::Refused, on("Why? @bruno"));
+    assert_eq!((a.status, rows.len()), (STATUS_RUN, 1), "{}", a.message);
+    assert_eq!((rows[0]["by"].as_str(), rows[0]["mine"].as_str(), rows[0]["value"].as_str(), rows[0]["version"].as_str()), (Some("Ana Lima"), Some("1"), Some("Web"), Some("2")));
+    assert_eq!(a.about.visual, NOTES_VISUAL, "audited as what it was");
+    let file = file_of(&p.0, ID, false);
+    assert!(file.is_file() && !file_of(&p.0, ID, true).exists(), "a release Backend keeps them with its data");
+
+    // Another reader: not theirs, it names them, they may answer and resolve, not delete.
+    let (_, rows) = ask("2", BRUNO, &[], Drafts::Refused, json!({ "do": "list" }));
+    assert_eq!((rows[0].get("mine"), rows[0]["me"].as_str()), (None, Some("1")));
+    let (a, _) = ask("2", BRUNO, &[], Drafts::Refused, json!({ "do": "delete", "id": 1 }));
+    assert_eq!((a.status, a.refused, a.message.as_str()), (STATUS_REFUSED, Some(refusal::NOTES), "Only the person who wrote a note deletes it."));
+    let (_, rows) = ask("2", BRUNO, &[], Drafts::Refused, json!({ "do": "add", "reply_to": 1, "text": "The strike." }));
+    assert_eq!((rows[0]["reply_to"].as_str(), rows[0]["visual"].as_str()), (Some("1"), Some(donut.as_str())));
+
+    // Who names nobody reads and writes nothing; what is not in the version is refused; nothing the page says is a name.
+    let (a, _) = ask("2", &[("regions", "*")], &[], Drafts::Refused, on("x"));
+    assert_eq!(a.message, "Sign in to write a note.");
+    for bad in [json!({ "do": "add", "page": "nowhere", "text": "x" }), json!({ "do": "add", "page": page, "visual": "v-none", "text": "x" }), json!({ "do": "add", "page": page, "visual": donut, "point": { "field": "salary", "value": "1" }, "text": "x" })] {
+        let (a, _) = ask("2", ANA, &[], Drafts::Refused, bad.clone());
+        assert_eq!(a.refused, Some(refusal::NOTES), "{bad}: {}", a.message);
+    }
+    let (a, _) = ask("2", ANA, &[], Drafts::Refused, json!({ "do": "add", "text": "x", "by": "Bruno" }));
+    assert_eq!(a.refused, Some(refusal::REQUEST));
+    let (a, _) = ask("draft", ANA, &[], Drafts::Refused, json!({ "do": "list" }));
+    assert_eq!(a.refused, Some(refusal::VERSION));
+
+    // A value of a field a reader's policies hide: neither the note nor its answers are theirs, and they pin none to it.
+    let secret = json!({ "do": "add", "page": page, "visual": table, "point": { "field": "margin", "value": "12" }, "text": "Low." });
+    let (a, rows) = ask("2", ANA, &[], Drafts::Refused, secret.clone());
+    assert_eq!((a.status, rows.len()), (STATUS_RUN, 3), "{}", a.message);
+    ask("2", ANA, &[], Drafts::Refused, json!({ "do": "add", "reply_to": 3, "text": "Very." }));
+    let denied: &[&str] = &["analysts-ne"];
+    let (_, rows) = ask("2", BRUNO, denied, Drafts::Refused, json!({ "do": "list" }));
+    assert_eq!(rows.iter().map(|r| r["id"].as_str().unwrap()).collect::<Vec<_>>(), ["2", "1"]);
+    assert_eq!(ask("2", BRUNO, denied, Drafts::Refused, secret).0.refused, Some(refusal::NOTES));
+    for asked in [json!({ "do": "resolve", "id": 3 }), json!({ "do": "add", "reply_to": 4, "text": "What?" })] {
+        assert_eq!(ask("2", BRUNO, denied, Drafts::Refused, asked).0.message, "That note is no longer there.");
+    }
+
+    // A version without the visual keeps the note, which says no value it cannot ask the policies about.
+    let mut less = ins.clone();
+    less.pages[0].visuals.retain(|v| v.id != donut);
+    files[0].1 = less.to_json().into_bytes();
+    info.number = 3;
+    publish_snapshot(&versions, &info, &files).unwrap();
+    let (_, rows) = ask("3", BRUNO, &[], Drafts::Refused, json!({ "do": "list" }));
+    let first = rows.iter().find(|r| r["id"] == "1").unwrap();
+    assert_eq!((first["version"].as_str(), first.get("value"), first["text"].as_str()), (Some("2"), None, Some("Why? @bruno")));
+
+    // A development run keeps its own, in the project, and needs nobody signed in.
+    std::fs::write(p.0.join("insights").join(ID).join("insight.cins"), ins.to_json()).unwrap();
+    let (a, rows) = ask("draft", &[], &[], Drafts::Served, json!({ "do": "add", "page": page, "text": "While designing" }));
+    assert_eq!((a.status, rows.len(), rows[0]["by"].as_str()), (STATUS_RUN, 1, Some("Developer")), "{}", a.message);
+}

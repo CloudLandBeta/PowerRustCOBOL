@@ -193,6 +193,19 @@ fn operate_the_command_line_reads_as_the_operator_types_it() {
         assert_eq!(code, 2, "{args:?}");
         assert!(err.contains(says) && err.contains("usage: app-backend insight list --folder DIR"), "{args:?}: {err}");
     }
+    // The notes (M10): listed as text a terminal can show, and deleted whoever wrote them.
+    assert!(run(&["notes", "sales"], Some(root)).1.contains("has no notes"));
+    assert!(run(&["notes", "sales", "--delete", "1"], Some(root)).2.contains("no note 1"));
+    let who = cobolt_insight::notes::Person { id: "u1".into(), name: "Ana".into(), handles: Vec::new() };
+    let add = cobolt_insight::notes::NotesAsk::Add { page: "p".into(), visual: String::new(), point: None, reply_to: None, text: "Not for\nhere".into() };
+    cobolt_insight::notes::update(&cobolt_insight::notes::file_of(root, "sales", false), |n| Ok((n.apply(&add, &who, "2", "2026-12-24T12:00:00Z")?, ()))).unwrap();
+    let (code, out, _) = run(&["notes", "sales"], Some(root));
+    assert!(code == 0 && out.contains("version 2  Ana  p") && out.contains("Not for here"), "{out}");
+    assert_eq!(run(&["notes", "sales", "--delete", "1", "--reason", "names a customer"], Some(root)).0, 0);
+    let audit = std::fs::read_to_string(root.join(AUDIT_FILE)).unwrap();
+    assert!(audit.contains(r#""action":"delete-note""#) && !audit.contains("Not for"), "{audit}");
+    assert_eq!(run(&["notes", "../x"], Some(root)).0, 1);
+    assert_eq!(run(&["list", "--delete", "1"], Some(root)).0, 2);
     let (code, out, _) = run(&["--help"], Some(root));
     assert!(code == 0 && out.contains("insight prune <id> --keep N [--reason TEXT] [--folder DIR]"), "{out}");
     assert_eq!(run(&["archive", "sales", "--reason", "replaced by the Q1 insight"], Some(root)).0, 0);

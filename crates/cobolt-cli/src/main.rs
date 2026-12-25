@@ -891,6 +891,7 @@ fn cmd_help() {
         "                                         Print a page as PDF files, with the rows that\n",
         "                                         identity may see (spec 117 §11.4)\n",
         "  rcrun insight clear-cache <connector>|--all --folder DIR\n",
+        "  rcrun insight notes <id> [--delete N] --folder DIR\n",
         "                                         Forget what an outside service answered (spec 118 T20)\n",
         "  rcrun version                         Print version\n",
         "  rcrun help                            Print this message\n",

@@ -56,6 +56,9 @@ pub struct PlayerInsight {
     pub filters: Vec<InsightFilter>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pictures: crate::model::Pictures,
+    /// The Backend keeps notes for this version ([`crate::notes`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub notes: bool,
     #[serde(default)]
     pub theme: Theme,
 }
@@ -90,6 +93,33 @@ impl fmt::Display for PlayerError {
 
 impl std::error::Error for PlayerError {}
 
+fn known_format(doc: &Value) -> Result<(), PlayerError> {
+    match doc.get("format").and_then(Value::as_u64).filter(|&f| f != u64::from(PLAYER_FORMAT)) {
+        Some(f) => Err(PlayerError::new(format!("The insight's document has format {f}; this player reads format {PLAYER_FORMAT}. Publish the insight again."))),
+        None => Ok(()),
+    }
+}
+
+/// An insight's name and its pages (id and name), for a host that shows its page in a frame. The page's own part reads
+/// and checks the rest: a host that read it all too would carry that reader in every web application's first download.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Outline {
+    pub name: String,
+    pub pages: Vec<(String, String)>,
+}
+
+impl Outline {
+    pub fn from_json(text: &[u8]) -> Result<Outline, PlayerError> {
+        let unread = |why: String| PlayerError::new(format!("The insight's document cannot be read: {why}"));
+        let doc: Value = serde_json::from_slice(text).map_err(|e| unread(e.to_string()))?;
+        known_format(&doc)?;
+        let text = |v: &Value, key: &str| v[key].as_str().map(str::to_owned).ok_or_else(|| unread(format!("no {key} where one belongs")));
+        let insight = &doc["insight"];
+        let pages = insight["pages"].as_array().ok_or_else(|| unread("no pages".into()))?;
+        Ok(Outline { name: text(insight, "name")?, pages: pages.iter().map(|p| Ok((text(p, "id")?, text(p, "name")?))).collect::<Result<_, _>>()? })
+    }
+}
+
 impl PlayerDoc {
     /// The document of `insight`, its queries resolved against the project's data sources and model.
     pub fn freeze(insight: &Insight, catalog: &Catalog) -> Result<PlayerDoc, PlayerError> {
@@ -113,6 +143,7 @@ impl PlayerDoc {
                 pages: insight.pages.clone(),
                 filters: insight.filters.clone(),
                 pictures: insight.pictures.clone(),
+                notes: insight.notes,
                 theme: insight.theme.clone(),
             },
             fields: fields.iter().map(|(q, f)| (q.clone(), f.iter().map(QueryField::page_field).collect())).collect(),
@@ -126,10 +157,7 @@ impl PlayerDoc {
     /// Read a document. One of another layout, or one whose visuals read a query it does not
     /// resolve, is refused.
     pub fn from_json(text: &str) -> Result<PlayerDoc, PlayerError> {
-        let format = serde_json::from_str::<Value>(text).ok().and_then(|v| v.get("format").and_then(Value::as_u64));
-        if let Some(f) = format.filter(|&f| f != u64::from(PLAYER_FORMAT)) {
-            return Err(PlayerError::new(format!("The insight's document has format {f}; this player reads format {PLAYER_FORMAT}. Publish the insight again.")));
-        }
+        known_format(&serde_json::from_str(text).unwrap_or_default())?;
         let doc: PlayerDoc = serde_json::from_str(text).map_err(|e| PlayerError::new(format!("The insight's document cannot be read: {e}")))?;
         for v in doc.insight.pages.iter().flat_map(|p| &p.visuals) {
             if !doc.fields.contains_key(&v.query) {
@@ -231,6 +259,20 @@ impl PlayerDoc {
 }
 
 impl PlayerDoc {
+    /// The `INSIGHT-QUERY` that asks the insight's notes, or changes one ([`crate::notes`]).
+    pub fn notes_record(&self, version: &str, ask: &crate::notes::NotesAsk) -> Value {
+        let text = ask.to_json();
+        json!({
+            "IQ-CONTRACT": QUERY_CONTRACT,
+            "IQ-INSIGHT": self.insight.id,
+            "IQ-VERSION": version,
+            "IQ-PAGE": "",
+            "IQ-VISUAL": crate::notes::NOTES_VISUAL,
+            "IQ-FILTERS-LEN": text.len(),
+            "IQ-FILTERS": text,
+        })
+    }
+
     /// The `INSIGHT-QUERY` that asks a paper page's rows from the row `from` on, with the slicers on a field of its
     /// query; `None` for a page whose rows are in the insight ([`PlayerDoc::inline_rows`]) and one that is not paper.
     pub fn rows_record(&self, page: &Page, version: &str, slicers: &[Slicer], from: usize) -> Option<Value> {

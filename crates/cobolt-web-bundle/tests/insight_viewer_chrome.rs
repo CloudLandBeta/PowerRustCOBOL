@@ -49,6 +49,7 @@ fn version_files(version: u32) -> Vec<(String, Vec<u8>)> {
     insight.filters = serde_json::from_value(json!([
         { "id": "f-region", "field": "region", "label": "Sales region", "kind": "values" },
         { "id": "f-revenue", "field": "revenue", "label": "Revenue", "kind": "range", "default": { "from": "5" } }])).unwrap();
+    insight.notes = true;
     let doc = PlayerDoc::freeze(&insight, &Catalog::new(&sources, Some(&model)).unwrap()).unwrap();
     let dir = format!("{ROOT}/assets/web-player");
     let (js, wasm) = (std::fs::read(format!("{dir}/parts/insight/insight.js")).unwrap(), std::fs::read(format!("{dir}/parts/insight/insight_bg.wasm")).unwrap());
@@ -60,8 +61,10 @@ fn version_files(version: u32) -> Vec<(String, Vec<u8>)> {
 /// in its `SHA256SUMS` (P13: what the Backend vouches for).
 fn publish_for_backend(root: &Path, version: u32, bundle: &[(String, Vec<u8>)]) {
     use cobolt_insight::version::{publish_snapshot, VersionInfo};
+    let mut insight = Insight::from_json(&read(&format!("examples/PowerInsights/insights/{ID}/insight.cins"))).unwrap();
+    insight.notes = true;
     let mut files = vec![
-        ("insight.cins".to_string(), read(&format!("examples/PowerInsights/insights/{ID}/insight.cins")).into_bytes()),
+        ("insight.cins".to_string(), insight.to_json().into_bytes()),
         ("model.csem".to_string(), read("examples/PowerInsights/insights/models/sales.csem").into_bytes()),
     ];
     for n in ["LEDGER", "CUSTMAST", "TICKETS", "TARGETS"] {
@@ -101,6 +104,11 @@ fn insight_service(root: &Path, call: &Value) -> Value {
         let (a, run) = answer_run(root, &record, &|_| String::new(), &[], "", 0, Drafts::Refused);
         let json = run.and_then(|r| r.answer(16000).ok()).map(|(j, _)| j).unwrap_or_default();
         (a.status.to_string(), a.message, json)
+    } else if q.get("IQ-VISUAL").and_then(Value::as_str) == Some(cobolt_insight::notes::NOTES_VISUAL) {
+        // The notes (M10), kept by the shared engine for the reader this Backend signed in.
+        let claim = |c: &str| match c { "sub" => "u1", "name" => "Ana Lima", "regions" => "*", _ => "" }.to_string();
+        let (a, run) = answer_run(root, &record, &claim, &[], "", 0, Drafts::Refused);
+        (a.status.to_string(), a.message, run.map(|r| r.answer(262_144).unwrap().0).unwrap_or_default())
     } else if q.get("IQ-VISUAL").and_then(Value::as_str) == Some(cobolt_insight::service::VALUES_VISUAL) {
         ("00".to_string(), String::new(), json!({ "columns": ["region"], "rows": [["South"], ["North"]] }).to_string())
     } else {
@@ -350,6 +358,32 @@ fn insight_viewer_chrome_a_web_forms_viewer_shows_a_verified_version_in_a_sandbo
     frame_wait(&mut frame, &format!("document.querySelector('.pr-insight-tabs button[aria-current=\"page\"]')?.dataset.page === {}", json!(tabs[1])), 10, "the form's Page 2 shows the second page");
     frame.eval(&format!("document.querySelector('.pr-insight-tabs button[data-page={}]').click(), true", json!(tabs[0]))).unwrap();
     page.wait_for(&("(".to_owned() + PROPS + ").then(t => JSON.parse(t).live.page === '1')"), 10).unwrap_or_else(|e| panic!("the reader's tab did not become the form's Page: {e}; {}", props(&mut page)));
+    // The notes (M10): shown once the form allows them, written about the insight, a page or a visual, and kept by the
+    // Backend under the name it knows. What a person writes is text, whatever it looks like.
+    assert_eq!(frame.eval("document.querySelector('.pr-insight-notes-open').hidden && !document.querySelector('.pr-insight-mark')").unwrap(), true, "the form does not allow notes yet");
+    page.eval("__pr.set('InsightAllowNotes', 'true')").unwrap();
+    frame_wait(&mut frame, "!document.querySelector('.pr-insight-notes-open').hidden && document.querySelectorAll('.pr-insight-mark').length > 0", 10, "InsightAllowNotes shows the notes");
+    frame.eval("document.querySelector('.pr-insight-mark').click(), true").unwrap();
+    frame_wait(&mut frame, "document.activeElement?.tagName === 'TEXTAREA'", 10, "a visual's mark opens the panel to write");
+    let on_visual = frame.eval("document.querySelector('.pr-insight-new select').selectedOptions[0].textContent === document.querySelector('.pr-insight-card .pr-insight-title').textContent").unwrap();
+    assert_eq!(on_visual, true, "the note is about that visual");
+    let write_note = |frame: &mut Page, area: &str, text: &str| frame.eval(&format!("(() => {{ const a = document.querySelector('{area} textarea'); a.value = {}; a.parentElement.querySelector('.pr-insight-put').click(); return true; }})()", json!(text))).unwrap();
+    write_note(&mut frame, ".pr-insight-new", "<img src=x onerror=alert(1)> why, @ana.lima?");
+    frame_wait(&mut frame, "document.querySelectorAll('.pr-insight-thread').length === 1 && document.querySelector('.pr-insight-notes-open').textContent === 'Notes (1)'", 10, "the note is there");
+    let noted: Value = serde_json::from_str(frame.eval("JSON.stringify({ text: document.querySelector('.pr-insight-said').textContent, images: document.querySelectorAll('.pr-insight-notes img').length, by: document.querySelector('.pr-insight-by b').textContent, named: document.querySelector('.pr-insight-said b').textContent, me: !!document.querySelector('.pr-insight-said-by.pr-insight-named'), mark: document.querySelector('.pr-insight-mark').textContent, left: document.querySelector('.pr-insight-new textarea').value })").unwrap().as_str().unwrap()).unwrap();
+    assert_eq!(noted, json!({ "text": "<img src=x onerror=alert(1)> why, @ana.lima?", "images": 0, "by": "Ana Lima", "named": "@ana.lima", "me": true, "mark": "✎ 1", "left": "" }));
+    let does = |frame: &mut Page, label: &str| frame.eval(&format!("[...document.querySelectorAll('.pr-insight-thread .pr-insight-do')].find(b => b.textContent === {}).click(), true", json!(label))).unwrap();
+    does(&mut frame, "Answer");
+    write_note(&mut frame, ".pr-insight-thread", "A strike.");
+    frame_wait(&mut frame, "document.querySelectorAll('.pr-insight-thread .pr-insight-said').length === 2", 10, "the answer is in its conversation");
+    // A refusal is said, and what was written is kept.
+    write_note(&mut frame, ".pr-insight-new", "\u{7}no");
+    frame_wait(&mut frame, "document.querySelector('.pr-insight-problem')?.textContent.includes('plain text') && document.querySelector('.pr-insight-new textarea').value.endsWith('no')", 10, "a refused note stays to be corrected");
+    does(&mut frame, "Resolve");
+    frame_wait(&mut frame, "document.querySelectorAll('.pr-insight-thread').length === 0 && document.querySelector('.pr-insight-notes-open').textContent === 'Notes'", 10, "a resolved note is out of the way");
+    frame.eval("document.querySelector('.pr-insight-notes input[type=checkbox]').click(), true").unwrap();
+    frame_wait(&mut frame, "document.querySelector('.pr-insight-thread')?.textContent.includes('Resolved by Ana Lima')", 10, "and is shown on demand");
+    frame.eval("document.querySelector('.pr-insight-close').click(), true").unwrap();
     // The mode reaches the page.
     page.eval("__pr.set('InsightMode', 'ReadOnly')").unwrap();
     frame_wait(&mut frame, "document.querySelector('[data-mode]')?.dataset.mode === 'readonly'", 10, "InsightMode ReadOnly reaches the page");

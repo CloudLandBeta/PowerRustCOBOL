@@ -99,7 +99,7 @@ fn view_of(tree: &cobolt_abi_host::tree::FormTree, ctl: usize) -> String {
     // The desktop's rule: `View1…`, with the unprefixed name reaching view 1 while that is still its default.
     let setting = |n: &str| vi::view_setting_with(|p| tree.get(ctl, p), n, 0);
     let (form_factor, mode) = (setting("InsightFormFactor"), setting("InsightMode"));
-    vi::view_json(&vi::PageView::shown(&tree.get(ctl, "Layout"), &form_factor, &mode).unwrap_or_else(|| vi::PageView::of(&form_factor, &mode)))
+    vi::view_json(&vi::PageView::shown(&tree.get(ctl, "Layout"), &form_factor, &mode).unwrap_or_else(|| vi::PageView::of(&form_factor, &mode)).with_notes(&setting("InsightAllowNotes")))
 }
 
 impl Inner {

@@ -1170,8 +1170,7 @@ async fn read_insight(src: &str) -> Result<OpenedInsight, String> {
             doc = bytes;
         }
     }
-    let doc = cobolt_insight::player::PlayerDoc::from_json(std::str::from_utf8(&doc).map_err(|e| refused(e.to_string()))?).map_err(|e| refused(e.to_string()))?;
-    let pages: Vec<(String, String)> = doc.insight.pages.iter().map(|p| (p.id.clone(), p.name.clone())).collect();
+    let cobolt_insight::player::Outline { name, pages } = cobolt_insight::player::Outline::from_json(&doc).map_err(|e| refused(e.to_string()))?;
     let page = match r.page.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
         None if !pages.is_empty() => 0,
         None => return Err(refused("it has no page".into())),
@@ -1180,7 +1179,7 @@ async fn read_insight(src: &str) -> Result<OpenedInsight, String> {
     let page_at = web_sys::window().map(|w| w.location());
     let at = |f: fn(&web_sys::Location) -> Result<String, wasm_bindgen::JsValue>| page_at.as_ref().and_then(|l| f(l).ok()).unwrap_or_default();
     let url = cobolt_forms::viewer_insight::frame_address(&at(web_sys::Location::protocol), &at(web_sys::Location::hostname), &format!("{dir}index.html"));
-    Ok(OpenedInsight { url, insight: id, manifest_sha256, version, name: doc.insight.name.clone(), pages, page })
+    Ok(OpenedInsight { url, insight: id, manifest_sha256, version, name, pages, page })
 }
 
 /// What the site's `insights/<id>/live.json` says (T59, T60): the version its target serves, if any, and whether the

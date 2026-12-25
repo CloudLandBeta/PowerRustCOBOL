@@ -59,6 +59,10 @@ pub struct Insight {
     /// The pictures its paper pages print, by name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pictures: super::picture::Pictures,
+    /// Its readers may write notes to each other about it (M10, [`crate::notes`]). Off unless its developer turns it on;
+    /// a version keeps what it was published with.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub notes: bool,
     /// Colors and background (§4.4).
     #[serde(default)]
     pub theme: Theme,

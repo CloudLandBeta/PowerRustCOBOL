@@ -295,6 +295,8 @@ pub struct PageView {
     pub form_factor: String,
     /// `interactive`, `readonly` or `kiosk`.
     pub mode: String,
+    /// `InsightAllowNotes`: the page shows the insight's notes, when the insight takes them (M10).
+    pub notes: bool,
 }
 
 /// How long a `Kiosk` view shows each page before the next, in seconds; a click, a drag or a chip
@@ -313,7 +315,12 @@ impl PageView {
             m @ ("readonly" | "kiosk") => m.to_string(),
             _ => "interactive".to_string(),
         };
-        PageView { form_factor: ff, mode }
+        PageView { form_factor: ff, mode, notes: false }
+    }
+
+    /// The same, with `InsightAllowNotes` as the form says it: the page shows the insight's notes.
+    pub fn with_notes(self, allowed: &str) -> PageView {
+        PageView { notes: allowed.trim().eq_ignore_ascii_case("true"), ..self }
     }
 
     /// The view of a Viewer's `Layout`, `InsightFormFactor` and `InsightMode`: the paper layouts are the page's own
@@ -909,6 +916,12 @@ pub fn checked_frame(frame: &str, shown: &ShownVersion) -> Result<CheckedCall, S
         cobolt_insight::service::RowsOf::from_json(text("IQ-FILTERS")).map_err(|e| format!("the page's request for its rows was refused: {e}"))?;
         return Ok(CheckedCall { program: SERVICE.to_string(), record: Value::Object(record.clone()).to_string() });
     }
+    // The notes (M10): one of the requests a reader makes. Who writes them is the Backend's to say, from the caller's
+    // own identity, and whether the insight takes any, its version's.
+    if text("IQ-VISUAL") == cobolt_insight::notes::NOTES_VISUAL {
+        cobolt_insight::notes::NotesAsk::from_json(text("IQ-FILTERS")).map_err(|e| format!("the page's request for the notes was refused: {e}"))?;
+        return Ok(CheckedCall { program: SERVICE.to_string(), record: Value::Object(record.clone()).to_string() });
+    }
     if text("IQ-VISUAL").starts_with('@') {
         return Err(format!("the page asked for {}, which is not a visual", text("IQ-VISUAL")));
     }
@@ -952,6 +965,7 @@ pub fn standalone_form(form: &str, id: &str, title: &str) -> String {
     <Property name=\"ShowToolbar\">false</Property>\n\
     <Property name=\"AccessibleLabel\">{title}</Property>\n\
     <Property name=\"Source\">{SCHEME}{id}@Live</Property>\n\
+    <Property name=\"InsightAllowNotes\">true</Property>\n\
   </Control>\n\
 </Form>\n",
         form = attr(form),
@@ -1105,12 +1119,13 @@ pub fn page_note(body: &Value) -> Option<PageNote> {
 }
 
 /// How the page is laid out and used (`InsightFormFactor`, `InsightMode`), as the page reads it:
-/// `{formFactor, mode, kioskSeconds}`.
+/// `InsightAllowNotes`: `{formFactor, mode, kioskSeconds, notes}`.
 pub fn view_json(view: &PageView) -> String {
     serde_json::json!({
         "formFactor": view.form_factor,
         "mode": view.mode,
         "kioskSeconds": KIOSK_PAGE_SECONDS,
+        "notes": view.notes,
     })
     .to_string()
 }
@@ -1174,9 +1189,10 @@ mod tests {
 
     #[test]
     fn a_views_form_factor_and_mode_reach_the_page_and_paper_shows_the_print_layout() {
-        assert_eq!(PageView::of("Auto", "Interactive"), PageView { form_factor: String::new(), mode: "interactive".into() });
-        assert_eq!(PageView::of(" phone ", "ReadOnly"), PageView { form_factor: "phone".into(), mode: "readonly".into() });
-        assert_eq!(PageView::of("Paper", "nonsense"), PageView { form_factor: "paper".into(), mode: "interactive".into() });
+        assert_eq!(PageView::of("Auto", "Interactive"), PageView { form_factor: String::new(), mode: "interactive".into(), notes: false });
+        assert_eq!(PageView::of(" phone ", "ReadOnly"), PageView { form_factor: "phone".into(), mode: "readonly".into(), notes: false });
+        assert_eq!(PageView::of("Paper", "nonsense"), PageView { form_factor: "paper".into(), mode: "interactive".into(), notes: false });
+        assert!(PageView::of("", "").with_notes(" True ").notes && !PageView::of("", "").with_notes("false").notes);
         let shown = |layout: &str, ff: &str| PageView::shown(layout, ff, "").map(|v| v.form_factor);
         assert_eq!((shown("Web", "Phone").as_deref(), shown("Web", "Paper").as_deref(), shown("Print", "Phone").as_deref()), (Some("phone"), Some("paper"), Some("paper")));
         assert_eq!((shown("Raw", "Auto"), shown("Streamed", "Auto")), (None, None), "the Viewer paints these");
@@ -1343,6 +1359,7 @@ mod tests {
         let prop = |n: &str| v.get_prop(n).map(|p| p.to_xml_string()).unwrap_or_default();
         assert_eq!((prop("Source").as_str(), prop("Dock").as_str()), ("insight:sales-2026@Live", "Fill"));
         assert!(v.get_prop("ShowToolbar").is_some_and(|p| !p.as_bool()), "no toolbar");
+        assert!(v.get_prop("InsightAllowNotes").is_some_and(|p| p.as_bool()), "an insight that takes notes shows them on its own page");
         assert!(matches!(insight_reference(&prop("Source")), Some(Ok(r)) if r.name == "sales-2026" && r.pin == InsightPin::Live));
     }
 
@@ -1453,6 +1470,18 @@ mod tests {
         assert!(values(r#"{"filter":"f-region","query":"q"}"#).is_ok());
         for bad in ["", "SELECT 1", r#"{"filter":"f-region"}"#, r#"{"filter":"f","query":"q","text":"SELECT 1"}"#] {
             assert!(values(bad).unwrap_err().contains("a filter's values was refused"), "{bad}");
+        }
+
+        // The insight's notes (M10): one of the requests a reader makes, with nobody's name in it.
+        let notes = |filters: &str| {
+            let mut c = call.clone();
+            let r = &mut c["args"][0]["json"];
+            (r["IQ-VISUAL"], r["IQ-FILTERS"], r["IQ-FILTERS-LEN"]) = ("@notes".into(), filters.into(), filters.len().into());
+            checked_frame(&c.to_string(), &shown)
+        };
+        assert!(notes(r#"{"do":"list"}"#).is_ok() && notes(r#"{"do":"add","text":"x"}"#).is_ok());
+        for bad in ["", "SELECT 1", r#"{"do":"add","text":"x","by":"Ana"}"#] {
+            assert!(notes(bad).unwrap_err().contains("the notes was refused"), "{bad}");
         }
     }
 

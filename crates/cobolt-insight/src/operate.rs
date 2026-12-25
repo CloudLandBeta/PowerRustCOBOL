@@ -314,6 +314,25 @@ pub fn clear_cache(root: &Path, provider: Option<&str>, actor: &str, reason: &st
     Ok(Done { message, changed: true })
 }
 
+/// Deletes the note `note` of `id`, whoever wrote it (M10), recorded in [`AUDIT_FILE`] by its number and its author: what
+/// it said is not kept anywhere.
+pub fn delete_note(root: &Path, id: &str, note: u64, actor: &str, reason: &str) -> Result<Done, String> {
+    let file = notes_file(root, id)?;
+    let by = crate::notes::read(&file)?.notes.iter().find(|n| n.id == note && !n.gone()).map(|n| n.by.clone()).ok_or_else(|| format!("{id} has no note {note}."))?;
+    crate::notes::update(&file, |n| n.delete(note).map(|()| (true, ())))?;
+    let message = format!("The note {note} of {id}, by {by}, is deleted.");
+    let record = serde_json::json!({ "kind": "audit", "time": crate::state::now_utc(), "action": "delete-note", "actor": actor, "reason": reason.trim(), "insight": id, "note": note, "by": by });
+    append_audit(root, &record).map_err(|e| format!("{message} But {e}"))?;
+    Ok(Done { message, changed: true })
+}
+
+fn notes_file(root: &Path, id: &str) -> Result<PathBuf, String> {
+    if !is_insight_id(id) {
+        return Err(format!("“{id}” is not an insight id."));
+    }
+    Ok(crate::notes::file_of(root, id, false))
+}
+
 /// The audit line of a materialized flow refreshed on the operator's command (spec 118 T19): who, why, the flow and the
 /// definition that ran, and the rows written or why none were.
 pub fn audit_refresh(root: &Path, actor: &str, reason: &str, insight: &str, version: &str, flow: &str, outcome: &Result<u64, String>) -> Result<(), String> {
@@ -394,7 +413,7 @@ pub fn usage(program: &str, folder_required: bool) -> String {
     // Why, in the audit line.
     let r = " [--reason TEXT]";
     format!(
-        "usage: {program} insight list{f}\n       {program} insight versions <id>{f}\n       {program} insight activate <id> --version N{r}{f}\n       {program} insight archive <id>{r}{f}\n       {program} insight reactivate <id> --version N{r}{f}\n       {program} insight prune <id> --keep N{r}{f}\n       {program} insight refresh <query>|--all{r}{f} [--env-file FILE]\n       {program} insight clear-cache <connector>|--all{r}{f}\n       {program} insight print <id> --page NAME --as USER --out PATH [options]{r}{f}\n"
+        "usage: {program} insight list{f}\n       {program} insight versions <id>{f}\n       {program} insight activate <id> --version N{r}{f}\n       {program} insight archive <id>{r}{f}\n       {program} insight reactivate <id> --version N{r}{f}\n       {program} insight prune <id> --keep N{r}{f}\n       {program} insight refresh <query>|--all{r}{f} [--env-file FILE]\n       {program} insight clear-cache <connector>|--all{r}{f}\n       {program} insight notes <id> [--delete N]{r}{f}\n       {program} insight print <id> --page NAME --as USER --out PATH [options]{r}{f}\n"
     )
 }
 
@@ -408,6 +427,7 @@ pub fn cli(program: &str, default_root: Option<&Path>, args: &[String], actor: &
     let mut words: Vec<&str> = Vec::new();
     let mut all = false;
     let (mut folder, mut number, mut keep, mut reason): (Option<PathBuf>, Option<u32>, Option<usize>, String) = (None, None, None, String::new());
+    let mut delete: Option<u64> = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut value = |name: &str| it.next().cloned().ok_or_else(|| format!("{name} needs a value."));
@@ -428,6 +448,10 @@ pub fn cli(program: &str, default_root: Option<&Path>, args: &[String], actor: &
                 Ok(n) => keep = Some(n),
                 Err(e) => return usage_error(err, e),
             },
+            "--delete" => match value("--delete").and_then(|v| v.trim().parse::<u64>().ok().filter(|n| *n > 0).ok_or(format!("--delete {v} is not a note's number."))) {
+                Ok(n) => delete = Some(n),
+                Err(e) => return usage_error(err, e),
+            },
             "--all" => all = true,
             "-h" | "--help" => {
                 let _ = write!(out, "{}", usage(program, default_root.is_none()));
@@ -446,6 +470,9 @@ pub fn cli(program: &str, default_root: Option<&Path>, args: &[String], actor: &
     };
     if all && words != ["clear-cache"] {
         return usage_error(err, "Unknown option --all.".into());
+    }
+    if delete.is_some() && words.first() != Some(&"notes") {
+        return usage_error(err, "Unknown option --delete.".into());
     }
     match (words.as_slice(), number, keep) {
         (["clear-cache"], None, None) if all => report(clear_cache(&root, None, actor, &reason), out, err),
@@ -494,6 +521,26 @@ pub fn cli(program: &str, default_root: Option<&Path>, args: &[String], actor: &
             }
             Err(e) => refused(err, e),
         },
+        (["notes", id], None, None) => match delete {
+            Some(n) => report(delete_note(&root, id, n, actor, &reason), out, err),
+            None => match notes_file(&root, id).and_then(|f| crate::notes::read(&f)) {
+                Ok(n) if n.notes.is_empty() => {
+                    let _ = writeln!(out, "{id} has no notes.");
+                    0
+                }
+                Ok(n) => {
+                    for x in &n.notes {
+                        let of = x.reply_to.map(|r| format!(" answers {r}")).unwrap_or_default();
+                        let on = [x.page.as_str(), x.visual.as_str()].into_iter().chain(x.point.as_ref().map(|p| p.value.as_str())).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" / ");
+                        let done = if x.resolved.is_some() { "  resolved" } else { "" };
+                        let said = if x.gone() { "(deleted)".to_string() } else { x.text.split_whitespace().collect::<Vec<_>>().join(" ") };
+                        let _ = writeln!(out, "{:>5}{of}  {}  version {}  {}  {on}{done}\n       {}", x.id, x.at, x.version, plain(&x.by), plain(&said));
+                    }
+                    0
+                }
+                Err(e) => refused(err, e),
+            },
+        },
         (["activate", id], Some(n), None) => report(apply(&root, id, Change::Activate(n), actor, &reason), out, err),
         (["archive", id], None, None) => report(apply(&root, id, Change::Archive, actor, &reason), out, err),
         (["reactivate", id], Some(n), None) => report(apply(&root, id, Change::Reactivate(n), actor, &reason), out, err),
@@ -501,6 +548,11 @@ pub fn cli(program: &str, default_root: Option<&Path>, args: &[String], actor: &
         ([], _, _) => usage_error(err, "Which command?".into()),
         _ => usage_error(err, format!("insight {} is not a command these take.", args.join(" "))),
     }
+}
+
+/// Text a reader wrote, as a terminal can show it: no control character.
+fn plain(text: &str) -> String {
+    text.chars().filter(|c| !c.is_control()).collect()
 }
 
 fn report(done: Result<Done, String>, out: &mut dyn Write, err: &mut dyn Write) -> i32 {

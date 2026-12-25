@@ -317,7 +317,7 @@ pub struct Run {
     /// A materialized flow's refresh ([`Run::refresh`]).
     refresh: Option<Box<Refreshing>>,
     /// The answer of a run that asks no data program.
-    answered: Option<String>,
+    answered: Option<(String, bool)>,
     next: usize,
     batches: Vec<Rows>,
     /// The first row refused, and why: [`Run::answer`] answers it.
@@ -364,7 +364,12 @@ impl Run {
 
     /// A run that asks no data program and answers `json` (a manifest request, P13).
     pub fn answered(json: String) -> Run {
-        Run { plan: None, refresh: None, answered: Some(json), next: 0, outside: None, batches: Vec::new(), failed: None, sample: None }
+        Run::answered_cut(json, false)
+    }
+
+    /// [`Run::answered`], saying whether rows were left out.
+    pub fn answered_cut(json: String, cut: bool) -> Run {
+        Run { plan: None, refresh: None, answered: Some((json, cut)), next: 0, outside: None, batches: Vec::new(), failed: None, sample: None }
     }
 
     /// The refresh of `curated` (materialized), over `sources` (the data sources it was checked against): its
@@ -499,8 +504,8 @@ impl Run {
             return self.refreshed(job, cap);
         }
         let Some(plan) = &self.plan else {
-            let json = self.answered.clone().unwrap_or_default();
-            return if json.len() <= cap { Ok((json, false)) } else { Err(format!("The answer is longer than its {cap} bytes.")) };
+            let (json, cut) = self.answered.clone().unwrap_or_default();
+            return if json.len() <= cap { Ok((json, cut)) } else { Err(format!("The answer is longer than its {cap} bytes.")) };
         };
         if self.next < plan.requests.len() {
             let source = &plan.requests[self.next].source;

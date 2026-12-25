@@ -284,6 +284,13 @@ fn colors_carry_their_contrast_and_the_theme_is_formatted_with_nothing_selected(
     // Nothing selected: the theme.
     let theme = format_pane(&request("en", &doc, None, json!({}))).unwrap();
     assert!(theme.contains("data-theme") && theme.contains("data-change=\"card\"") && theme.contains("data-change=\"canvas\""), "{theme}");
+    // Whether its readers may write notes (M10).
+    assert!(theme.contains("data-change=\"notes\">") || theme.contains("data-change=\"notes\"> "), "off unless its developer turns it on: {theme}");
+    let mut n = doc.clone();
+    apply(&mut n, &change(&doc, json!({"what": "notes", "value": "true"}))["patch"]);
+    assert_eq!(n["notes"], true);
+    valid(&n);
+    assert!(format_pane(&request("en", &n, None, json!({}))).unwrap().contains("data-change=\"notes\" checked"));
     let mut g = doc.clone();
     let c = change(&doc, json!({"what": "card", "value": "#101830"}));
     assert_eq!(c["patch"][0]["path"], "/theme");

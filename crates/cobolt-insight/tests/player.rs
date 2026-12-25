@@ -13,7 +13,7 @@ use cobolt_insight::fields::Catalog;
 use cobolt_insight::sql::Literal;
 use cobolt_insight::layout::cards;
 use cobolt_insight::model::{Cell, DataSource, FormFactor, Insight, SemanticModel};
-use cobolt_insight::player::{call_frame, Answered, PlayerDoc, PLAYER_FORMAT};
+use cobolt_insight::player::{call_frame, Answered, Outline, PlayerDoc, PLAYER_FORMAT};
 use serde_json::{json, Value};
 
 fn insight() -> Insight {
@@ -71,6 +71,21 @@ fn the_document_carries_logical_names_only_and_reads_back() {
     assert!(PlayerDoc::from_json(&short.to_string()).unwrap_err().message.contains("reads the query q-ledger-pg, which the document does not carry"));
     assert_eq!(d.page("").unwrap().id, "overview", "no page named: the first");
     assert_eq!(d.page("nowhere").unwrap_err().message, "The insight has no page nowhere (its pages: overview, regions).");
+}
+
+/// A host that shows the page in a frame reads the insight's name and its pages, and no more of the document.
+#[test]
+fn a_host_reads_the_outline_of_the_document() {
+    let d = doc();
+    let outline = Outline::from_json(d.to_json().as_bytes()).unwrap();
+    assert_eq!((outline.name.as_str(), outline.pages.len()), (d.insight.name.as_str(), d.insight.pages.len()));
+    assert!(outline.pages.iter().zip(&d.insight.pages).all(|((id, name), p)| (id, name) == (&p.id, &p.name)));
+    let mut other: Value = serde_json::from_str(&d.to_json()).unwrap();
+    other["format"] = json!(1);
+    assert!(Outline::from_json(other.to_string().as_bytes()).unwrap_err().message.contains("has format 1; this player reads format 2"));
+    for (bad, why) in [("{", "cannot be read"), (r#"{"format":2,"insight":{"name":"A"}}"#, "no pages"), (r#"{"format":2,"insight":{"name":"A","pages":[{"id":"p"}]}}"#, "no name")] {
+        assert!(Outline::from_json(bad.as_bytes()).unwrap_err().message.contains(why), "{bad}");
+    }
 }
 
 #[test]
