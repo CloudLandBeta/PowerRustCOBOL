@@ -824,6 +824,7 @@ pub fn method(side: &mut dyn InsightSide, m: &str, args: &[String]) -> Option<Me
 // the browser's sandboxed frame (`cobolt-web-player`): the one call a page may make, what its notes
 // do to the form, and the view it is told.
 
+use cobolt_insight::cross::FilterValues;
 use serde_json::Value;
 
 /// How many of one page's calls are at the Backend at a time; the rest wait their turn. The
@@ -996,26 +997,63 @@ pub enum PageNote {
     Ready,
     /// A value of a visual was clicked: the visual's id, the field of its axis and the value.
     Click { visual: String, field: String, value: String },
-    /// A paper report page reads its rows, under these slicers ([`rows_note`]): the page and the slicers as JSON.
+    /// The page reads its data under these filters ([`AskedWith`]): the page, its slicers and its selections as JSON.
     Rows(String),
 }
 
-/// What `Print` and `SaveAsPdf` print of a paper report page: the slicers its reader set, kept from the page's own
-/// request. `None` for a request of another kind, and for the later parts of the same rows.
-pub fn rows_note(call: &CheckedCall) -> Option<PageNote> {
-    let record: Value = serde_json::from_str(&call.record).ok()?;
-    let text = |k: &str| record.get(k).and_then(Value::as_str).unwrap_or_default().trim();
-    if text("IQ-VISUAL") != cobolt_insight::service::ROWS_VISUAL {
-        return None;
+/// The filters the page being read last asked each of its visuals with: what its reader has set, which `Print` and
+/// `SaveAsPdf` print with. It comes from the page's own requests, so a version published by any release tells it.
+#[derive(Debug, Default)]
+pub struct AskedWith {
+    page: String,
+    visuals: std::collections::BTreeMap<String, FilterValues>,
+    said: Option<PageNote>,
+}
+
+impl AskedWith {
+    /// What `call` says of the page, when that is not what it said before. `None` too for a request that is not for data
+    /// of the page, and for the later parts of the same rows.
+    pub fn note(&mut self, call: &CheckedCall) -> Option<PageNote> {
+        let record: Value = serde_json::from_str(&call.record).ok()?;
+        let text = |k: &str| record.get(k).and_then(Value::as_str).unwrap_or_default().trim();
+        let (page, visual) = (text("IQ-PAGE"), text("IQ-VISUAL"));
+        let with = if visual == cobolt_insight::service::ROWS_VISUAL {
+            let rows = cobolt_insight::service::RowsOf::from_json(text("IQ-FILTERS")).ok().filter(|r| r.from == 0)?;
+            FilterValues { slicers: rows.slicers, ..FilterValues::default() }
+        } else if visual.starts_with('@') {
+            return None;
+        } else {
+            FilterValues::from_json(text("IQ-FILTERS")).ok()?
+        };
+        if self.page != page {
+            *self = AskedWith { page: page.to_owned(), ..AskedWith::default() };
+        }
+        self.visuals.insert(visual.to_owned(), with);
+        // A filter reaches only the visuals that have its field: the page's are those of all of them.
+        let mut all = FilterValues::default();
+        for f in self.visuals.values() {
+            all.slicers.extend(f.slicers.iter().filter(|s| !all.slicers.iter().any(|a| a.field == s.field)).cloned().collect::<Vec<_>>());
+            all.selections.extend(f.selections.iter().filter(|s| !all.selections.iter().any(|a| a.visual == s.visual)).cloned().collect::<Vec<_>>());
+        }
+        let note = PageNote::Rows(serde_json::json!({ "page": page, "slicers": all.slicers, "selections": all.selections }).to_string());
+        (self.said.as_ref() != Some(&note)).then(|| {
+            self.said = Some(note.clone());
+            note
+        })
     }
-    let rows = cobolt_insight::service::RowsOf::from_json(text("IQ-FILTERS")).ok().filter(|r| r.from == 0)?;
-    Some(PageNote::Rows(serde_json::json!({ "page": text("IQ-PAGE"), "slicers": rows.slicers }).to_string()))
 }
 
 /// The Viewer's own note of [`PageNote::Rows`].
 pub const PRINTED_ROWS: &str = "_InsightRows";
 
-/// The slicers the paper page `page` is shown with: the ones its reader set (`noted`, [`PRINTED_ROWS`]), or before the
+/// The selections the page `page` is shown with, from the same note as [`printed_slicers`].
+pub fn printed_selections(doc: &cobolt_insight::player::PlayerDoc, page: &cobolt_insight::model::Page, noted: &str) -> Vec<cobolt_insight::cross::CrossFilter> {
+    let noted = serde_json::from_str::<Value>(noted).ok().filter(|v| v["page"] == page.id.as_str());
+    let asked: Vec<cobolt_insight::cross::SelectionValues> = noted.and_then(|v| serde_json::from_value(v["selections"].clone()).ok()).unwrap_or_default();
+    doc.selections_of(page, &asked)
+}
+
+/// The slicers the page `page` is shown with: the ones its reader set (`noted`, [`PRINTED_ROWS`]), or before the
 /// page asked for its rows, the insight's own defaults and the form's (`filters`, `InsightFilters`).
 pub fn printed_slicers(doc: &cobolt_insight::player::PlayerDoc, page: &str, noted: &str, filters: &str) -> Result<Vec<cobolt_insight::cross::Slicer>, String> {
     if let Some(v) = serde_json::from_str::<Value>(noted).ok().filter(|v| v["page"] == page) {
@@ -1414,6 +1452,32 @@ mod tests {
         }
     }
 
+    /// Spec 117 §12: a dashboard page prints with the filters its visuals last asked with, each once; a selection that is
+    /// cleared, and another page, are forgotten.
+    #[test]
+    fn what_a_dashboards_visuals_asked_with_is_kept_for_print() {
+        let shown = ShownVersion { insight: "sales".into(), version: 3 };
+        let mut c: Value = serde_json::from_str(&manifest_call("sales", 3, "")).unwrap();
+        let mut asked = AskedWith::default();
+        let mut ask = |page: &str, visual: &str, filters: &str| {
+            let r = &mut c["args"][0]["json"];
+            (r["IQ-PAGE"], r["IQ-VISUAL"], r["IQ-FILTERS"], r["IQ-FILTERS-LEN"]) = (page.into(), visual.into(), filters.into(), filters.len().into());
+            asked.note(&checked_frame(&c.to_string(), &shown).unwrap()).map(|n| match n {
+                PageNote::Rows(n) => serde_json::from_str::<Value>(&n).unwrap(),
+                other => panic!("{other:?}"),
+            })
+        };
+        let region = r#"{"slicers":[{"field":"region","values":["South"]}]}"#;
+        let web = r#"{"slicers":[{"field":"region","values":["South"]}],"selections":[{"visual":"v-a","field":"channel","values":["Web"]}]}"#;
+        assert_eq!(ask("p", "v-a", region).unwrap()["slicers"][0]["values"][0], "South");
+        assert_eq!(ask("p", "v-b", region), None, "nothing new");
+        let selected = ask("p", "v-b", web).unwrap();
+        assert_eq!((selected["slicers"].as_array().unwrap().len(), &selected["selections"][0]["values"][0]), (1, &Value::from("Web")));
+        assert_eq!(ask("p", "@values", r#"{"filter":"f","query":"q"}"#), None, "what a filter offers is not the page's data");
+        assert_eq!(ask("p", "v-b", region).unwrap()["selections"], serde_json::json!([]), "cleared");
+        assert_eq!(ask("q", "v-c", "").unwrap(), serde_json::json!({ "page": "q", "slicers": [], "selections": [] }));
+    }
+
     /// Spec 117 T78: a paper page asks for its rows by slicers and a number; what it asked is what is printed.
     #[test]
     fn a_paper_page_asks_for_its_rows_and_its_slicers_are_kept_for_print() {
@@ -1428,10 +1492,11 @@ mod tests {
             checked_frame(&c.to_string(), &shown)
         };
         let first = rows(r#"{"slicers":[{"field":"region","values":["South"]}],"from":0}"#).unwrap();
-        let Some(PageNote::Rows(note)) = rows_note(&first) else { panic!("no note of the rows") };
+        let mut asked = AskedWith::default();
+        let Some(PageNote::Rows(note)) = asked.note(&first) else { panic!("no note of the rows") };
         let note: Value = serde_json::from_str(&note).unwrap();
         assert_eq!((note["page"].as_str(), note["slicers"][0]["values"][0].as_str()), (Some("bill"), Some("South")));
-        assert_eq!(rows_note(&rows(r#"{"from":40}"#).unwrap()), None, "a later part of the same rows");
+        assert_eq!(asked.note(&rows(r#"{"from":40}"#).unwrap()), None, "a later part of the same rows");
         for bad in ["SELECT 1", r#"{"from":-1}"#, r#"{"from":0,"text":"SELECT 1"}"#] {
             assert!(rows(bad).unwrap_err().contains("its rows was refused"), "{bad}");
         }

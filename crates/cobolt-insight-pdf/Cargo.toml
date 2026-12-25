@@ -15,8 +15,12 @@ repository.workspace   = true
 # Pure Rust only, and no window toolkit: a Backend that prints links this. Each crate is at the version cobolt-forms has.
 [dependencies]
 cobolt-insight = { path = "../cobolt-insight" }
+# A dashboard page's sheets, for a batch run.
+cobolt-insight-draw = { path = "../cobolt-insight-draw" }
 fontdb      = "0.23"
 skrifa      = "0.42"
+# Reads a drawn sheet's SVG; the version the workspace has.
+roxmltree   = "0.21"
 miniz_oxide = "0.8"
 # The date and time a sheet says it was printed at, on this computer's clock; as the runtime has it.
 chrono      = { version = "0.4", default-features = false, features = ["clock", "std"] }

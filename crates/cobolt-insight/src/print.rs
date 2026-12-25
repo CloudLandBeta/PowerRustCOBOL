@@ -4,9 +4,9 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! Spec 117 M14 (§12.7, R11): **a paper report page printed in a batch**, by the operator's `insight print` (T82) and by a
+//! Spec 117 M14 (§12.7, R11): **a page printed in a batch**, a paper report page or a dashboard as its sheets, by the operator's `insight print` (T82) and by a
 //! Backend program that calls the generated INSIGHT-PRINT (T83). Both are one [`Job`]: what is asked, the rows read part
-//! by part from INSIGHT-SERVICE by whoever holds the job, and the files the rows make. Nothing here reads a data source or
+//! by part, or visual by visual, from INSIGHT-SERVICE by whoever holds the job, and the files the rows make. Nothing here reads a data source or
 //! applies a policy: a job has only the rows the service answered to the identity it was asked as (A13).
 //!
 //! The PDF writer is given by the host ([`WritePages`]), as the reader of a data program's files is, so an application that
@@ -20,7 +20,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::Value;
 
 use crate::cross::{Slicer, SlicerValues};
+use crate::fields::PageField;
 use crate::model::{ColumnType, Page, RowSource};
+use crate::paper::data::{BoardData, Kept};
 use crate::paper::Data;
 use crate::player::{Answered, Next, PageParts, PlayerDoc, PlayerInsight};
 use crate::service::{plain_name, printable, refusal, About, Drafts, QUERY_LAYOUT};
@@ -29,13 +31,13 @@ use crate::service::{plain_name, printable, refusal, About, Drafts, QUERY_LAYOUT
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Asked {
     pub insight: String,
-    /// The paper page's id, or the name on its tab.
+    /// The page's id, or the name on its tab.
     pub page: String,
     /// `live`, a version's number, or `draft` (a development run's only).
     pub version: String,
     /// A field and its values separated by commas, or on a number or a date `FROM..TO`.
     pub filters: Vec<(String, String)>,
-    /// A file for each value of this field.
+    /// A file for each value of this field, of a paper report page.
     pub split_by: Option<String>,
     /// The folder, or without a split a `.pdf` file.
     pub out: PathBuf,
@@ -43,15 +45,17 @@ pub struct Asked {
 
 /// What the host writes: the files of one run, all of one page.
 pub struct Pages<'a> {
-    pub insight: &'a PlayerInsight,
+    pub doc: &'a PlayerDoc,
     pub page: &'a Page,
+    /// What the visuals of a dashboard page show: its one file.
+    pub board: Option<&'a BoardData>,
     /// Whom the rows were read for, and the policies they have.
     pub user: &'a str,
     pub access: &'a str,
     /// A locale tag, such as `pt-BR`.
     pub language: &'a str,
     pub folder: &'a Path,
-    /// Each file's name, and its rows.
+    /// Each file's name, and its rows of a paper report page.
     pub files: &'a [(String, Data)],
 }
 
@@ -78,6 +82,8 @@ pub struct Job {
     parts: PageParts,
     /// The row the next part starts from; `None` once every row is here.
     next: Option<usize>,
+    /// A dashboard page's data, in place of the rows.
+    board: Option<BoardData>,
     split_by: Option<String>,
     out: PathBuf,
 }
@@ -88,11 +94,16 @@ impl Job {
         let (doc, version) = printable(root, &asked.insight, &asked.version, drafts).map_err(|e| e.message)?;
         let page = page_of(&doc, &asked.page)?;
         let slicers = slicers(&doc, &doc.insight.pages[page], &asked.filters)?;
+        let shown = &doc.insight.pages[page];
+        if shown.paper.is_none() && asked.split_by.is_some() {
+            return Err(format!("The page {} is a dashboard. It prints whole, so it cannot be split.", shown.name));
+        }
+        let board = shown.paper.is_none().then(|| BoardData::start(&doc, shown, Kept { cross: Vec::new(), slicers: slicers.clone() }));
         let mut parts = PageParts::default();
-        let kept = doc.inline_rows(&doc.insight.pages[page]);
-        let next = kept.is_none().then_some(0);
+        let kept = doc.inline_rows(shown);
+        let next = (board.is_none() && kept.is_none()).then_some(0);
         parts.data = kept.unwrap_or_default();
-        Ok(Job { page, version, slicers, parts, next, split_by: asked.split_by.clone(), out: asked.out.clone(), doc })
+        Ok(Job { page, version, slicers, parts, next, board, split_by: asked.split_by.clone(), out: asked.out.clone(), doc })
     }
 
     pub fn page(&self) -> &Page {
@@ -109,16 +120,22 @@ impl Job {
     }
 
     pub fn rows(&self) -> usize {
-        self.parts.data.rows.len()
+        self.board.as_ref().map_or(self.parts.data.rows.len(), BoardData::rows)
     }
 
     /// The `INSIGHT-QUERY` to call INSIGHT-SERVICE with next; `None` once every row is here.
     pub fn ask(&self) -> Option<Value> {
+        if let Some(board) = &self.board {
+            return board.ask(&self.doc, self.page(), &self.version);
+        }
         self.doc.rows_record(self.page(), &self.version, &self.slicers, self.next?)
     }
 
     /// Takes the `INSIGHT-ANSWER` to the last [`Job::ask`].
     pub fn answered(&mut self, answer: &Value) -> Result<(), String> {
+        if let Some(board) = &mut self.board {
+            return board.answered(answer);
+        }
         let fields = match self.page().paper.as_ref().map(|p| &p.rows) {
             Some(RowSource::Query(q)) => self.doc.fields.get(q).cloned().unwrap_or_default(),
             _ => Vec::new(),
@@ -136,7 +153,7 @@ impl Job {
     pub fn write(&self, by: WritePages, user: &str, language: &str, written: &mut Vec<Written>) -> Result<(), String> {
         let (folder, files) = self.files(user)?;
         let user = if self.parts.user.is_empty() { user } else { &self.parts.user };
-        by(&Pages { insight: &self.doc.insight, page: self.page(), user, access: &self.parts.access, language, folder: &folder, files: &files }, written)
+        by(&Pages { doc: &self.doc, page: self.page(), board: self.board.as_ref(), user, access: &self.parts.access, language, folder: &folder, files: &files }, written)
     }
 
     /// The folder and the files the rows make.
@@ -166,31 +183,28 @@ fn is_pdf(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
 }
 
-/// The paper page asked for, by its id or by the name on its tab.
+/// The page asked for, by its id or by the name on its tab.
 fn page_of(doc: &PlayerDoc, asked: &str) -> Result<usize, String> {
-    let named = |p: &Page| p.name.eq_ignore_ascii_case(asked.trim());
-    let papers = || doc.insight.pages.iter().enumerate().filter(|(_, p)| p.paper.is_some());
-    if let Some((i, _)) = papers().find(|(_, p)| p.id == asked.trim()).or_else(|| papers().find(|(_, p)| named(p))) {
-        return Ok(i);
-    }
-    let names: Vec<&str> = papers().map(|(_, p)| p.name.as_str()).collect();
-    Err(match (doc.insight.pages.iter().any(|p| p.id == asked.trim() || named(p)), names.is_empty()) {
-        (true, _) => format!("The page {asked} is a dashboard, not a paper report page."),
-        (_, true) => format!("{} has no paper report page.", doc.insight.id),
-        _ => format!("{} has no paper report page {asked}. It has {}.", doc.insight.id, names.join(", ")),
+    let pages = &doc.insight.pages;
+    let found = pages.iter().position(|p| p.id == asked.trim()).or_else(|| pages.iter().position(|p| p.name.eq_ignore_ascii_case(asked.trim())));
+    found.ok_or_else(|| {
+        let names: Vec<&str> = pages.iter().map(|p| p.name.as_str()).collect();
+        format!("{} has no page {asked}. It has {}.", doc.insight.id, names.join(", "))
     })
 }
 
 /// The filters the page is printed with: the insight's own defaults, but on a field `filters` names, what they say. On a
 /// number or a date, `FROM..TO` is a range, either end of which may be left out.
 fn slicers(doc: &PlayerDoc, page: &Page, filters: &[(String, String)]) -> Result<Vec<Slicer>, String> {
-    let fields = match page.paper.as_ref().map(|p| &p.rows) {
-        Some(RowSource::Query(q)) => doc.fields.get(q).map(Vec::as_slice).unwrap_or_default(),
-        _ => &[],
+    let fields: Vec<&PageField> = match page.paper.as_ref().map(|p| &p.rows) {
+        Some(RowSource::Query(q)) => doc.fields.get(q).into_iter().flatten().collect(),
+        Some(RowSource::Inline(_)) => Vec::new(),
+        // A filter reaches the visuals whose query has its field, as on the page.
+        None => page.visuals.iter().flat_map(|v| doc.fields_of(v)).collect(),
     };
     let mut asked: Vec<SlicerValues> = Vec::new();
     for (name, text) in filters {
-        let field = fields.iter().find(|f| f.name == *name).ok_or_else(|| format!("A filter names {name}, which is not a field of the page {}'s query.", page.name))?;
+        let field = fields.iter().find(|f| f.name == *name).ok_or_else(|| format!("A filter names {name}, which is not a field the page {} reads.", page.name))?;
         let twice = || format!("The filters give {name} twice, once as a range.");
         let range = matches!(field.ty, ColumnType::Integer | ColumnType::Decimal | ColumnType::Date).then(|| text.split_once("..")).flatten();
         if let Some((from, to)) = range {

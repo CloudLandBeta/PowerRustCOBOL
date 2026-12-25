@@ -72,7 +72,7 @@ smb = ["dep:smb2", "dep:tokio"]
 # exactly as the Viewer paints it (`cobolt-forms`' painter + `pdf_paint`).
 # Pure Rust. Separable because it links the painter, which a Viewer-free
 # program can do without; the compiler turns it on when a form has a Viewer.
-pdf = ["cobolt-forms/pdf"]
+pdf = ["cobolt-forms/pdf", "dep:cobolt-insight-draw"]
 
 # The Viewer opening Word, PowerPoint, Excel and OpenDocument files as their
 # text. Pure Rust; on when a form has a Viewer, like `pdf`.
@@ -147,6 +147,8 @@ cobolt-format   = { path = "../cobolt-format" }
 cobolt-wire     = { path = "../cobolt-wire" }
 # `COBOL::"INSIGHT-SQL-PARSE"` (spec 117 T13): the same check and policies the WebAssembly runner applies.
 cobolt-insight  = { path = "../cobolt-insight" }
+# A dashboard page as the sheets it prints on, for a Viewer's `Print` and `SaveAsPdf`.
+cobolt-insight-draw = { path = "../cobolt-insight-draw", optional = true }
 # The debugger's expression evaluator parses what the developer types in a watch
 # or at the console prompt. It reuses the REAL parser rather than carrying a
 # second, smaller COBOL grammar that would drift from it. No cycle: the parser

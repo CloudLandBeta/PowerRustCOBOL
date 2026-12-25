@@ -44,7 +44,7 @@ pub const RESULT_COPYBOOK: &str = "INSIGHT-RESULT.cpy";
 pub const ANSWER_COPYBOOK: &str = "INSIGHT-ANSWER.cpy";
 pub const PRINT_REQUEST_COPYBOOK: &str = "INSIGHT-PRINT-REQUEST.cpy";
 pub const PRINT_RESULT_COPYBOOK: &str = "INSIGHT-PRINT-RESULT.cpy";
-/// The program that prints a paper report page (T83), and its file. A program of the Backend calls it; no page can.
+/// The program that prints a page (T83), and its file. A program of the Backend calls it; no page can.
 pub const PRINT: &str = "INSIGHT-PRINT";
 pub const PRINT_FILE: &str = "insight-print.cbl";
 /// The exported program, and its file.
@@ -202,7 +202,7 @@ pub fn answer_copybook() -> String {
 
 /// `INSIGHT-PRINT-REQUEST.cpy`: what a program asks INSIGHT-PRINT for.
 pub fn print_request_copybook() -> String {
-    copybook("INSIGHT-PRINT-REQUEST: how INSIGHT-PRINT prints a paper report page.", "INSIGHT-PRINT-REQUEST", PRINT_REQUEST)
+    copybook("INSIGHT-PRINT-REQUEST: how INSIGHT-PRINT prints a page.", "INSIGHT-PRINT-REQUEST", PRINT_REQUEST)
 }
 
 /// `INSIGHT-PRINT-RESULT.cpy`: what INSIGHT-PRINT answers.
@@ -334,14 +334,14 @@ pub fn service_program(settings: &ServiceSettings) -> Result<String, String> {
     ))
 }
 
-/// `insight-print.cbl`: a paper report page printed as PDF files from a program of the Backend (spec 117 §12.7, T83).
+/// `insight-print.cbl`: a page printed as PDF files from a program of the Backend (spec 117 §12.7, T83).
 ///
 /// - The rows come from INSIGHT-SERVICE, called here as a page calls it, so they are the ones the caller's identity may see.
 /// - It is not exported: a page asks a program of the developer's, which decides what may be printed.
 /// - The project folder is `root`, as INSIGHT-SERVICE's; the files go under the Backend's `data` folder only.
 pub fn print_program(root: &str) -> String {
     format!(
-        r#"{banner}      *> INSIGHT-PRINT: prints a paper report page of an insight as PDF files, with the rows the caller may see
+        r#"{banner}      *> INSIGHT-PRINT: prints a page of an insight as PDF files, with the rows the caller may see
       *> (spec 117 §12.7).
        IDENTIFICATION DIVISION.
        PROGRAM-ID. {PRINT}.

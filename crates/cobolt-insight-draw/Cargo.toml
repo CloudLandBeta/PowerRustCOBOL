@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Emerson Lopes and PowerRustCOBOL contributors
+#
+# Licensed under the Apache License, Version 2.0.
+# See the LICENSE file in the project root for full license information.
+
+[package]
+name         = "cobolt-insight-draw"
+description  = "The visuals of an insight as SVG, and a dashboard page as the sheets it prints on (spec 117): one drawing for the player and for a desktop form's PDF"
+version.workspace      = true
+edition.workspace      = true
+# The web player links this crate: its dependency guard holds every package to Rust 1.92.
+rust-version = "1.92"
+license.workspace      = true
+repository.workspace   = true
+publish      = false
+
+# Pure Rust, for the desktop and for `wasm32-unknown-unknown`.
+[dependencies]
+cobolt-insight = { path = "../cobolt-insight" }
+serde      = { workspace = true }
+serde_json = { workspace = true }

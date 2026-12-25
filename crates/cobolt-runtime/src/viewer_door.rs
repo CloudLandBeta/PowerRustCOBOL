@@ -486,8 +486,8 @@ fn refresh_insight(side: &mut dyn ViewerSide) {
 }
 
 /// The current page of the insight shown, as the Viewer prints it: the version opened again (and
-/// verified) and the page laid out as its print layout (divergence 30), written as a PDF at `dest`.
-/// `PrintedSheets` reports the sheets written.
+/// verified) and the page with its data on the sheets it prints on, written as a PDF at `dest`.
+/// `PrintedSheets` reports the sheets, and `LastError` what did not print as asked.
 #[cfg(feature = "pdf")]
 fn insight_page_pdf(side: &mut dyn ViewerSide, dest: &std::path::Path) -> Result<(), String> {
     use cobolt_forms::viewer_insight as vi;
@@ -500,48 +500,12 @@ fn insight_page_pdf(side: &mut dyn ViewerSide, dest: &std::path::Path) -> Result
     let pinned = vi::InsightRef { pin: vi::InsightPin::Version(version), ..reference };
     let opened = vi::open_version(&pinned).map_err(|e| e.to_string())?;
     let page = (parse_i(view_prop(side, "Page")).max(1) as usize - 1).min(opened.insight.pages.len().saturating_sub(1));
-    if let Some(paper) = opened.insight.pages.get(page).filter(|p| p.paper.is_some()) {
-        return paper_page_pdf(side, &opened, paper, dest);
-    }
-    let md = vi::page_markdown(&opened.insight, page, true, vi::Shown::Version(opened.version));
-    let mut viewer = cobolt_forms::Control::new(side.name(), cobolt_forms::ControlType::Viewer, 0, 0);
-    let size = side.get("FontSize");
-    if !size.trim().is_empty() {
-        viewer.set_prop("FontSize", cobolt_forms::PropValue::String(size));
-    }
-    let title = opened.insight.pages.get(page).map(|p| format!("{} — {}", opened.insight.name, p.name)).unwrap_or_else(|| opened.insight.name.clone());
-    cobolt_forms::viewer_pdf::markdown_to_pdf(&viewer, &md, &title, dest)?;
-    let sheets = std::fs::read(dest).map(|b| pdf_pages(&b)).unwrap_or(0);
-    side.set("PrintedSheets", sheets.max(1).to_string());
-    Ok(())
-}
-
-#[cfg(not(feature = "pdf"))]
-fn insight_page_pdf(_side: &mut dyn ViewerSide, _dest: &std::path::Path) -> Result<(), String> {
-    Err("this application was built without Save as PDF".to_string())
-}
-
-/// A paper report page (spec 117 T78): its rows read from the Backend as the page itself reads them, under the policies of
-/// the same user and the slicers its reader set, and laid out as the same sheets (A12). `PrintedSheets` reports the
-/// sheets; what did not print as asked is left in `LastError`, for it is on the sheets all the same.
-#[cfg(feature = "pdf")]
-fn paper_page_pdf(side: &mut dyn ViewerSide, opened: &cobolt_forms::viewer_insight::OpenedInsight, page: &cobolt_insight::model::Page, dest: &std::path::Path) -> Result<(), String> {
-    use cobolt_forms::viewer_insight as vi;
-    let doc = vi::page_document(opened)?;
-    let slicers = vi::printed_slicers(&doc, &page.id, &side.get(vi::PRINTED_ROWS), &view_prop(side, "InsightFilters"))?;
-    let control = view_prop(side, "InsightIdentity");
-    let connection = side.sign_in_connection(control.trim());
-    let parts = doc.read_rows(page, &opened.version.to_string(), &slicers, &mut |record| {
-        let identity = crate::insight_call::identity(&control, connection.as_deref())?;
-        let answer = crate::insight_call::call(&record.to_string(), identity.as_ref())?;
-        serde_json::from_str(&answer).map_err(|e| format!("the Backend's answer is not JSON: {e}"))
-    })?;
+    let Some(page) = opened.insight.pages.get(page) else { return Err(vi::NO_INSIGHT.to_string()) };
     let language = crate::environment::process_locale();
-    let document = cobolt_forms::insight_paper::sheets(&doc.insight, page, &parts.data, &parts.user, &parts.access, &language);
     let title = format!("{} — {}", opened.insight.name, page.name);
-    let unwritten = cobolt_forms::insight_paper::write(&document, &title, &opened.insight.pictures, &language, dest)?;
-    side.set("PrintedSheets", document.sheets.len().to_string());
-    let problems = cobolt_forms::insight_paper::said(document.problems.iter().chain(&unwritten));
+    let (sheets, problems) = if page.paper.is_some() { paper_page_pdf(side, &opened, page, &title, &language, dest) } else { dashboard_page_pdf(side, &opened, page, &title, &language, dest) }?;
+    side.set("PrintedSheets", sheets.to_string());
+    // On the sheets all the same: said, not refused.
     if let Some(first) = problems.first() {
         let more = if problems.len() > 1 { format!(" (and {} more)", problems.len() - 1) } else { String::new() };
         side.set("LastError", format!("{first}{more}"));
@@ -549,20 +513,59 @@ fn paper_page_pdf(side: &mut dyn ViewerSide, opened: &cobolt_forms::viewer_insig
     Ok(())
 }
 
-/// The pages of a PDF: its `/Type /Page` objects (not `/Pages`).
-#[cfg_attr(not(feature = "pdf"), allow(dead_code))]
-fn pdf_pages(bytes: &[u8]) -> usize {
-    let mut n = 0;
-    for (i, w) in bytes.windows(5).enumerate() {
-        if w == b"/Type" {
-            let rest = &bytes[i + 5..];
-            let rest = &rest[rest.iter().take_while(|b| b.is_ascii_whitespace()).count()..];
-            if rest.starts_with(b"/Page") && !rest[5..].starts_with(b"s") {
-                n += 1;
-            }
-        }
+/// What a page prints of its data: each `INSIGHT-QUERY` answered by the Backend as the page itself is, under the policies
+/// of the same user.
+#[cfg(feature = "pdf")]
+fn asking(side: &mut dyn ViewerSide) -> impl FnMut(&serde_json::Value) -> Result<serde_json::Value, String> {
+    let control = view_prop(side, "InsightIdentity");
+    let connection = side.sign_in_connection(control.trim());
+    move |record| {
+        let identity = crate::insight_call::identity(&control, connection.as_deref())?;
+        let answer = crate::insight_call::call(&record.to_string(), identity.as_ref())?;
+        serde_json::from_str(&answer).map_err(|e| format!("the Backend's answer is not JSON: {e}"))
     }
-    n
+}
+
+/// A dashboard page (spec 117 §12): each of its visuals asked with the filters its reader set, and drawn on the sheets the
+/// page prints on in a browser. Answers the sheets, and what did not print as asked.
+#[cfg(feature = "pdf")]
+fn dashboard_page_pdf(side: &mut dyn ViewerSide, opened: &cobolt_forms::viewer_insight::OpenedInsight, page: &cobolt_insight::model::Page, title: &str, language: &str, dest: &std::path::Path) -> Result<(usize, Vec<String>), String> {
+    use cobolt_forms::{insight_paper, viewer_insight as vi};
+    use cobolt_insight::paper::data::{BoardData, Kept};
+    use cobolt_insight_draw::board::Printed;
+    let doc = vi::page_document(opened)?;
+    let noted = side.get(vi::PRINTED_ROWS);
+    let kept = Kept { cross: vi::printed_selections(&doc, page, &noted), slicers: vi::printed_slicers(&doc, &page.id, &noted, &view_prop(side, "InsightFilters"))? };
+    let mut data = BoardData::start(&doc, page, kept);
+    let version = opened.version.to_string();
+    let mut ask = asking(side);
+    while let Some(record) = data.ask(&doc, page, &version) {
+        data.answered(&ask(&record)?)?;
+    }
+    let mut problems = data.said(page);
+    let printed = Printed::new(page, language, &insight_paper::now(language), data)?;
+    let sheets = printed.sheets(&doc)?;
+    let unwritten = insight_paper::write_drawn(&sheets, (printed.layout.width, printed.layout.height), title, language, dest)?;
+    problems.extend(insight_paper::said(&unwritten));
+    Ok((sheets.len(), problems))
+}
+
+#[cfg(not(feature = "pdf"))]
+fn insight_page_pdf(_side: &mut dyn ViewerSide, _dest: &std::path::Path) -> Result<(), String> {
+    Err("this application was built without Save as PDF".to_string())
+}
+
+/// A paper report page (spec 117 T78): its rows read with the slicers its reader set, and laid out as the same sheets
+/// (A12). Answers the sheets, and what did not print as asked.
+#[cfg(feature = "pdf")]
+fn paper_page_pdf(side: &mut dyn ViewerSide, opened: &cobolt_forms::viewer_insight::OpenedInsight, page: &cobolt_insight::model::Page, title: &str, language: &str, dest: &std::path::Path) -> Result<(usize, Vec<String>), String> {
+    use cobolt_forms::viewer_insight as vi;
+    let doc = vi::page_document(opened)?;
+    let slicers = vi::printed_slicers(&doc, &page.id, &side.get(vi::PRINTED_ROWS), &view_prop(side, "InsightFilters"))?;
+    let parts = doc.read_rows(page, &opened.version.to_string(), &slicers, &mut asking(side))?;
+    let document = cobolt_forms::insight_paper::sheets(&doc.insight, page, &parts.data, &parts.user, &parts.access, language);
+    let unwritten = cobolt_forms::insight_paper::write(&document, title, &opened.insight.pictures, language, dest)?;
+    Ok((document.sheets.len(), cobolt_forms::insight_paper::said(document.problems.iter().chain(&unwritten))))
 }
 
 /// `Print()` and `Share()` of an insight: its current page as a PDF in the temporary folder, handed to

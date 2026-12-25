@@ -47,7 +47,7 @@ pub const READ_FILES: ReadRows = cobolt_insight_files::read;
 /// What each engine asks a data program's service with (`COBOL::"INSIGHT-FETCH"`, spec 117 T70).
 pub const FETCH_FILE: FetchFile = cobolt_insight_files::fetch;
 
-/// What each engine writes a paper report page with (INSIGHT-PRINT, spec 117 T83), and the operator's `insight print`.
+/// What each engine writes a printed page with (INSIGHT-PRINT, spec 117 T83), and the operator's `insight print`.
 pub const WRITE_PAGES: WritePages = cobolt_insight_pdf::write_pages;
 
 /// What `COBOL::"AUTH-OP"` reaches: one identity operation, its `AUTH-REQUEST`

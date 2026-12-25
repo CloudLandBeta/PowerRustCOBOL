@@ -24,6 +24,7 @@
 //! | [`paper`] | paper report pages: bands and rows laid out as sheets | T74, T75 |
 //! | [`barcode`] | the nine barcode types of a paper page, as modules, and their place in a frame | T73 |
 //! | [`contrast`] | theme colors and automatic contrast | T23 |
+//! | [`shapes`], [`textmetrics`] | the bars, curves and text widths every chart drawn as SVG shares | T22 |
 //! | [`bundle`] | a published version's bundle, verified and read into memory for a host that runs it | T40 |
 //! | [`sign_in`] | whether an insight's own page must ask who is reading it | T62 |
 
@@ -51,8 +52,10 @@ pub mod paper;
 pub mod player;
 pub mod print;
 pub mod service;
+pub mod shapes;
 pub mod sql;
 pub mod state;
 pub mod target;
+pub mod textmetrics;
 pub mod validate;
 pub mod version;

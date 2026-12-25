@@ -5,13 +5,13 @@
 // See the LICENSE file in the project root for full license information.
 
 //! The line and area charts: one curve per series through the categories in order, bent with
-//! `cobolt_forms::chart::catmull_rom` as the player's own line charts are; the area filled down to the
+//! `cobolt_insight::shapes::catmull_rom` as the player's own line charts are; the area filled down to the
 //! zero line; a marker on each point; the Reference as a dashed line. A missing value breaks the
 //! curve. Curves rise from the zero line on enter.
 
 use std::fmt::Write as _;
 
-use cobolt_forms::chart::catmull_rom;
+use cobolt_insight::shapes::catmull_rom;
 use cobolt_insight::player::Answered;
 
 use super::axes::frame;

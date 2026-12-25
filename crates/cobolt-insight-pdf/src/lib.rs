@@ -8,16 +8,19 @@
 //! with the insight's pictures, and the installed fonts for what Helvetica does not write. A desktop form's Viewer and a
 //! Backend's batch run both write their files here, so both write the same sheets (A12).
 
+mod drawing;
+
 use std::cell::RefCell;
 use std::path::Path;
 use std::sync::OnceLock;
 
 use cobolt_insight::model::{picture_file, Page, PaperFormat, Pictures};
 use cobolt_insight::paper::format::value;
-use cobolt_insight::paper::pdf::{pdf, Glyph, PdfHost, Picture, Pixels, Segment};
+use cobolt_insight::paper::pdf::{pdf, pdf_of_marks, Glyph, PdfHost, Picture, Pixels, Segment};
 use cobolt_insight::paper::{lay_out, Data, Document, Locale, Problem, Run};
 use cobolt_insight::player::PlayerInsight;
 use cobolt_insight::print::{Pages, Written};
+use cobolt_insight_draw::board::Printed;
 use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::MetadataProvider;
@@ -41,11 +44,13 @@ pub fn installed_fonts() -> &'static fontdb::Database {
 /// `language` is a locale tag such as `pt-BR`. A page that is not paper has none.
 pub fn sheets(insight: &PlayerInsight, page: &Page, data: &Data, user: &str, access: &str, language: &str) -> Document {
     let Some(paper) = &page.paper else { return Document { width: 0.0, height: 0.0, sheets: Vec::new(), problems: Vec::new() } };
-    let locale = Locale::of(language);
+    lay_out(paper, data, &Run { locale: Locale::of(language), printed: now(language), user: user.to_string(), access: access.to_string(), insight: insight.name.clone() })
+}
+
+/// The date and time on this computer's clock, as a reader of `language` writes them.
+pub fn now(language: &str) -> String {
     let now = chrono::Local::now();
-    let day = value(&now.format("%Y-%m-%d").to_string(), PaperFormat::Date, locale, None);
-    let printed = format!("{day} {}", now.format("%H:%M"));
-    lay_out(paper, data, &Run { locale, printed, user: user.to_string(), access: access.to_string(), insight: insight.name.clone() })
+    format!("{} {}", value(&now.format("%Y-%m-%d").to_string(), PaperFormat::Date, Locale::of(language), None), now.format("%H:%M"))
 }
 
 /// What did not print as asked, each on a line, for the person who printed it.
@@ -56,12 +61,24 @@ pub fn said<'a>(problems: impl IntoIterator<Item = &'a Problem>) -> Vec<String> 
 /// Writes `document` to `out` as a PDF titled `title`; `language` is a locale tag such as `ja-JP`. Answers what could not
 /// be written as asked.
 pub fn write(document: &Document, title: &str, pictures: &Pictures, language: &str, fonts: &fontdb::Database, out: &Path) -> Result<Vec<Problem>, String> {
-    let (east, other_east) = if language.to_ascii_lowercase().starts_with("zh") { (CHINESE, JAPANESE) } else { (JAPANESE, CHINESE) };
-    let families = OTHERS.into_iter().chain(east).chain(other_east).collect();
-    let host = Host { pictures, fonts, families, found: RefCell::default() };
-    let (bytes, problems) = pdf(document, title, &host);
+    save(pdf(document, title, &host(pictures, language, fonts)), out)
+}
+
+/// The same for sheets drawn as SVG by `cobolt_insight_draw`, each `size` (its width and height).
+pub fn write_drawn(sheets: &[String], size: (f64, f64), title: &str, language: &str, fonts: &fontdb::Database, out: &Path) -> Result<Vec<Problem>, String> {
+    let marks = sheets.iter().map(|s| drawing::marks(s)).collect::<Result<Vec<_>, _>>()?;
+    save(pdf_of_marks(size.0, size.1, &marks, title, &host(&Pictures::default(), language, fonts)), out)
+}
+
+fn save((bytes, problems): (Vec<u8>, Vec<Problem>), out: &Path) -> Result<Vec<Problem>, String> {
     std::fs::write(out, bytes).map_err(|e| format!("could not write the PDF: {e}"))?;
     Ok(problems)
+}
+
+fn host<'a>(pictures: &'a Pictures, language: &str, fonts: &'a fontdb::Database) -> Host<'a> {
+    let (east, other_east) = if language.to_ascii_lowercase().starts_with("zh") { (CHINESE, JAPANESE) } else { (JAPANESE, CHINESE) };
+    let families = OTHERS.into_iter().chain(east).chain(other_east).collect();
+    Host { pictures, fonts, families, found: RefCell::default() }
 }
 
 /// The files of a batch run (`cobolt_insight::print::WritePages`). Every one is laid out before the first is written, and
@@ -71,21 +88,45 @@ pub fn write_pages(run: &Pages, written: &mut Vec<Written>) -> Result<(), String
     if run.files.is_empty() {
         return Ok(());
     }
-    let documents: Vec<(&str, Document)> = run.files.iter().map(|(name, data)| (name.as_str(), sheets(run.insight, run.page, data, run.user, run.access, run.language))).collect();
+    let insight = &run.doc.insight;
+    let title = format!("{} — {}", insight.name, run.page.name);
+    let laid_out: Vec<(&str, Sheets)> = match run.board {
+        Some(data) => {
+            let board = Printed::new(run.page, run.language, &now(run.language), data.clone())?;
+            let sheets = Sheets::Drawn(board.sheets(run.doc)?, (board.layout.width, board.layout.height), data.said(run.page));
+            run.files.iter().take(1).map(|(name, _)| name.as_str()).zip([sheets]).collect()
+        }
+        None => run.files.iter().map(|(name, data)| (name.as_str(), Sheets::LaidOut(sheets(insight, run.page, data, run.user, run.access, run.language)))).collect(),
+    };
     std::fs::create_dir_all(run.folder).map_err(|e| format!("{} cannot be created: {e}", run.folder.display()))?;
-    let title = format!("{} — {}", run.insight.name, run.page.name);
-    for (name, document) in &documents {
+    for (name, sheets) in laid_out {
         let path = run.folder.join(name);
         let part = run.folder.join(format!("{name}.part"));
-        let unwritten = write(document, &title, &run.insight.pictures, run.language, installed_fonts(), &part)
+        let made = match &sheets {
+            Sheets::LaidOut(d) => write(d, &title, &insight.pictures, run.language, installed_fonts(), &part),
+            Sheets::Drawn(drawn, size, _) => write_drawn(drawn, *size, &title, run.language, installed_fonts(), &part),
+        };
+        let unwritten = made
             .and_then(|u| std::fs::rename(&part, &path).map(|()| u).map_err(|e| format!("could not write the PDF: {e}")))
             .map_err(|e| {
                 let _ = std::fs::remove_file(&part);
                 format!("{}: {e}", path.display())
             })?;
-        written.push(Written { path, sheets: document.sheets.len(), problems: said(document.problems.iter().chain(&unwritten)) });
+        let (count, mut problems) = match sheets {
+            Sheets::LaidOut(d) => (d.sheets.len(), said(&d.problems)),
+            Sheets::Drawn(drawn, _, refused) => (drawn.len(), refused),
+        };
+        problems.extend(said(&unwritten));
+        written.push(Written { path, sheets: count, problems });
     }
     Ok(())
+}
+
+/// The sheets of one file: a paper report page's, or a dashboard's as drawn, with their size and what a visual said in place
+/// of its data.
+enum Sheets {
+    LaidOut(Document),
+    Drawn(Vec<String>, (f64, f64), Vec<String>),
 }
 
 struct Host<'a> {

@@ -102,6 +102,7 @@ fn a_paper_page_is_printed_as_the_identity_named_on_both_engines() {
     let mut doc: Value = serde_json::from_str(&std::fs::read_to_string(&cins).unwrap()).unwrap();
     doc["queries"].as_array_mut().unwrap().push(json!({ "id": "q-print", "name": "Lines", "source": "LEDGER", "lang": "sql",
         "text": "SELECT l.month, l.channel, l.revenue, c.region\nFROM ledger AS l\nJOIN customers AS c ON c.cust_id = l.cust_id" }));
+    let titles: Vec<String> = doc["pages"][0]["visuals"].as_array().unwrap().iter().map(|v| v["title"].as_str().unwrap().to_owned()).collect();
     doc["pages"].as_array_mut().unwrap().push(paper());
     std::fs::write(&cins, doc.to_string()).unwrap();
     std::fs::write(dir.join("backend/src/print-report.cbl"), REPORT).unwrap();
@@ -181,10 +182,22 @@ fn a_paper_page_is_printed_as_the_identity_named_on_both_engines() {
         let (code, said, _) = print(&[ID, "--page", "listing", "--version", "draft", "--as", "nobody", "--split-by", "month", "--out", &none], true);
         assert!(code == 0 && said.contains("no rows for nobody") && !Path::new(&none).exists(), "{which}: {code} {said}");
 
+        // A dashboard page (§12): the sheets it prints on, each visual with the values its identity may see.
+        let board = |who: &str, regions: &str| {
+            let file = to(&format!("overview-{who}.pdf"));
+            let (code, said, err) = print(&[ID, "--page", "Overview", "--version", "draft", "--as", who, "--claim", &format!("regions={regions}"), "--out", &file], true);
+            let (t, sheets) = texts(Path::new(&file));
+            assert!(code == 0 && said.contains(&format!("{sheets} sheet")) && said.contains(&format!("1 file, as {who}")), "{which}: {code} {said}{err}");
+            assert!(titles.iter().all(|title| t.contains(title)), "{which}: {titles:?} in {t:?}");
+            t
+        };
+        let (theirs, souths) = (board("lee", "*"), board("svc-billing", "South"));
+        assert_ne!(theirs, souths, "{which}: South's values are not everybody's");
+
         // Refused, each with its reason and no file.
         for (more, drafts, why) in [
-            (vec!["--page", "overview", "--version", "draft"], true, "is a dashboard"),
-            (vec!["--page", "Bill", "--version", "draft"], true, "It has Sales listing"),
+            (vec!["--page", "overview", "--version", "draft", "--split-by", "month"], true, "cannot be split"),
+            (vec!["--page", "Bill", "--version", "draft"], true, ", Sales listing."),
             (vec!["--page", "listing", "--version", "draft"], false, "published versions only"),
             (vec!["--page", "listing"], true, "no live version"),
             (vec!["--page", "listing", "--version", "draft", "--split-by", "channel"], true, "does not print the field channel"),
@@ -237,7 +250,7 @@ fn a_paper_page_is_printed_as_the_identity_named_on_both_engines() {
         let v = call("listing", json!({ "version": "draft", "folder": format!("{folder}/none"), "split": "month" }), &[("sub", "nobody")], true);
         assert_eq!((&v["IT-STATUS"], &v["IT-FILES"]), (&json!("20"), &json!(0)), "{which}: {v}");
         for (page, request, drafts, why) in [
-            ("overview", json!({ "version": "draft" }), true, "is a dashboard"),
+            ("overview", json!({ "version": "draft", "split": "month" }), true, "cannot be split"),
             ("listing", json!({ "version": "draft" }), false, "published versions only"),
             ("listing", json!({}), true, "no live version"),
             ("listing", json!({ "version": "draft", "folder": "../out" }), true, "data folder"),
@@ -249,6 +262,11 @@ fn a_paper_page_is_printed_as_the_identity_named_on_both_engines() {
             assert!(reports.lock().unwrap().last().unwrap().starts_with(&format!("90 insight report not printed: {ID} ")), "{which}: {reports:?}");
         }
         assert!(!dir.join(format!("{folder}/none")).exists() && !dir.join("data/prints").exists(), "{which}");
+        // The dashboard page from the program: what the command printed as the same identity, but for the time.
+        let v = call("overview", json!({ "version": "draft", "folder": folder }), &as_south, true);
+        assert_eq!((&v["IT-STATUS"], &v["IT-FILES"], &v["IT-PATH"]), (&json!("00"), &json!(1), &json!(format!("{folder}/overview.pdf"))), "{which}: {v}");
+        let untimed = |t: Vec<String>| t.into_iter().filter(|t| !t.contains("/20")).collect::<Vec<_>>();
+        assert_eq!(untimed(texts(&dir.join(v["IT-PATH"].as_str().unwrap())).0), untimed(souths), "{which}");
         // No folder named: each print has one of its own, so no caller is handed another's file.
         let own: Vec<String> = (0..2)
             .map(|_| call("listing", json!({ "version": "draft" }), &as_south, true)["IT-PATH"].as_str().unwrap().to_string())
@@ -260,10 +278,10 @@ fn a_paper_page_is_printed_as_the_identity_named_on_both_engines() {
         let audit = std::fs::read_to_string(dir.join("insights-audit.log")).unwrap();
         std::fs::remove_file(dir.join("insights-audit.log")).unwrap();
         let lines: Vec<Value> = audit.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
-        assert_eq!(lines.len(), 12, "{which}: {audit}");
+        assert_eq!(lines.len(), 14, "{which}: {audit}");
         let l = &lines[1];
         assert_eq!((&l["action"], &l["actor"], &l["as"], &l["claims"], &l["sheets"], &l["files"], &l["error"]), (&json!("print"), &json!("operator"), &json!("svc-billing"), &json!(["regions"]), &json!(1), &json!(1), &Value::Null), "{which}");
-        assert!(lines[5..].iter().all(|l| l["error"].is_string() && l["files"] == 0), "{which}: {audit}");
+        assert!(lines[7..].iter().all(|l| l["error"].is_string() && l["files"] == 0), "{which}: {audit}");
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -22658,6 +22658,15 @@ writes no file and ends with exit code 1. Each run adds a line to `insights-audi
 or the installation's: who ran it, whom it was printed as, the names of the claims given (never their
 values), and the rows, sheets and files.
 
+**A dashboard page** prints with the same command, as the sheets of its print layout, each visual with
+the values that identity may see. It is one file, so it has no `--split-by`. A filter applies to every
+visual whose query has the field, as a slicer does. A visual the Backend refuses prints its reason, and the
+command says which; when it refuses every one, no file is written:
+
+```bash
+rcrun insight print sales-performance --page Overview --as svc-billing --claim regions=South --filter channel=Web --out overview.pdf
+```
+
 **To print from COBOL**, call `INSIGHT-PRINT` in a program of the Backend. It is generated beside
 `INSIGHT-SERVICE`, with the copybooks of its two groups. This program prints one invoice and hands
 the file to the page that asked:
@@ -22707,7 +22716,7 @@ itself: your program does, and decides what may be printed.
 |---|---|
 | `IP-VERSION` | Blank for the live version, or a version's number. A run from the IDE also takes `draft` |
 | `IP-FOLDER` | A folder or, without a split, a `.pdf` file, inside the Backend's `data` folder. Leave it blank and each print has a new folder of its own in `data/prints` |
-| `IP-SPLIT-BY` | One file for each value of this field |
+| `IP-SPLIT-BY` | One file for each value of this field. Leave it blank for a dashboard page |
 | `IP-LANGUAGE` | How numbers and dates are written; `en-US` when blank |
 | `IP-FILTER-COUNT`, `IP-F-FIELD(n)`, `IP-F-VALUES(n)` | Up to 16 filters: a field, and its values separated by commas or `FROM..TO`. A value with a comma in it goes in double quotes |
 
@@ -22992,8 +23001,20 @@ in the designer.) `Raw` shows `insight.cins`. `Streamed` is refused with its rea
 
 **Printing a dashboard page.** In a browser, the browser's own Print command prints its sheets and nothing
 else of the page, one to a sheet of paper, at their true size; it also saves them as a PDF. On a desktop
-form, `Print()` and `SaveAsPdf` still give a dashboard page's summary, without data: that comes in a later
-version.
+form, `Print()` and `SaveAsPdf( path )` write the same sheets:
+
+```cobol
+      *> BTN-SAVE, onClick
+           VWR-SALES::InsightGoToPage( "overview" )
+           VWR-SALES::SaveAsPdf( "/tmp/overview.pdf" )
+```
+
+Each visual's data is read again from the Backend, as the same user and with the slicers and the
+selection on the page, and the sheets name those filters under the title. So the values are those of the
+moment you print. `PrintedSheets` holds the number of sheets. A visual that the Backend refuses prints its
+reason in place of its picture, and `LastError` names it; when it refuses every one, or does not answer,
+`onError` is raised and no file is written. This also works where the page itself does not run, such as on
+Linux.
 
 > **Note — the Backend must accept the user's token.** With `InsightIdentity`, the Backend checks
 > the user's Cognito access token as it checks any other caller's. Give the Backend the same user
@@ -23202,7 +23223,7 @@ sudo /opt/myapp/bin/myapp-backend insight print invoices --page Invoice --as svc
   connections and the keys of the outside services its queries ask.
 - **clear-cache** forgets what an outside service answered, so the next refresh asks it again. Use
   `--all` for every service. The visuals keep the last extract until that refresh.
-- **print** writes a paper report page as PDF files, with the rows the identity after `--as` may see. Its
+- **print** writes a page as PDF files, with the rows the identity after `--as` may see. Its
   options are in *Paper report pages*, 27.3.
 
 Each change takes effect at the next request, with no restart and no nginx reload. Each one is
@@ -23237,9 +23258,7 @@ installed, replaces what they changed. On a development computer,
   keeps the player it was published with, which draws eight: publish the insight again to see its
   treemaps, scatters, heatmaps and 3D columns.
 - **Not yet:** asking in words, notes, export, sharing, data sources other than SQL, indexed,
-  CSV, JSON and Excel files, REST services, files on Amazon S3 and COBOL programs, and
-  `Print()` and `SaveAsPdf` of a dashboard page on a desktop form: they give its summary, not its
-  charts. A paper report page prints whole.
+  CSV, JSON and Excel files, REST services, files on Amazon S3 and COBOL programs.
 - **Identity and Backend.** The page reads its data through the Backend the form was given
   (`COBOLT_BACKEND_URL`), as the application, as the user of its `InsightIdentity`, or, on a
   local Backend with `local_os_user`, as the computer's user.

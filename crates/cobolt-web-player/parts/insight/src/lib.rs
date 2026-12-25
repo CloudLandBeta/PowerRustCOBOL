@@ -31,7 +31,7 @@ pub mod bar;
 pub mod board;
 pub mod cross;
 pub mod paper;
-pub mod visuals;
+pub use cobolt_insight_draw as visuals;
 
 use std::cell::RefCell;
 

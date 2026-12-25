@@ -6,12 +6,12 @@
 
 //! The column and bar charts: one bar per category, stacked by the Stack by values, the Reference as
 //! a dashed rule across each slot, and the values over the bars when there is one series. Bars grow
-//! from the baseline on enter. Each bar is placed by `cobolt_forms::chart::bar_rect`, as the player's
+//! from the baseline on enter. Each bar is placed by `cobolt_insight::shapes::bar_rect`, as the player's
 //! own bar charts are.
 
 use std::fmt::Write as _;
 
-use cobolt_forms::chart::bar_rect;
+use cobolt_insight::shapes::bar_rect;
 use cobolt_insight::player::Answered;
 
 use super::axes::frame;

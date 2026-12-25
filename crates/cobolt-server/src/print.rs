@@ -4,8 +4,8 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! Spec 117 T82 (§11.4, §12.7, R11): the operator's `insight print`, a **paper report page written as PDF files** with no
-//! browser and no window.
+//! Spec 117 T82 (§11.4, §12.7, R11): the operator's `insight print`, a **page written as PDF files** with no
+//! browser and no window: a paper report page, or a dashboard as the sheets it prints on.
 //!
 //! The rows come from the generated INSIGHT-SERVICE and from nowhere else, called as the identity the operator names
 //! (`--as`, `--group`, `--claim`), so a batch run prints what the policies let that identity see and no more (A13). The
@@ -92,7 +92,7 @@ fn read(args: &[String]) -> Result<Asked, (i32, String)> {
         }
     }
     a.job.insight = insight.ok_or_else(|| wrong("Name the insight to print.".into()))?;
-    a.job.page = page.ok_or_else(|| wrong("--page names the paper report page to print.".into()))?;
+    a.job.page = page.ok_or_else(|| wrong("--page names the page to print.".into()))?;
     a.user = user.ok_or_else(|| wrong("--as names the identity to print as: the rows are the ones its policies allow.".into()))?;
     a.job.out = out.map(PathBuf::from).ok_or_else(|| wrong("--out names the folder, or the .pdf file, to write.".into()))?;
     Ok(a)

@@ -1211,7 +1211,7 @@ pub fn answer_run_with(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&st
     (a, plan.map(crate::exec::Run::new))
 }
 
-/// The document of `id` as this Backend serves it under `root`, for a batch run to print its paper pages (spec 117
+/// The document of `id` as this Backend serves it under `root`, for a batch run to print its pages (spec 117
 /// T82), and the version it is: `version` is a number, `draft` (a development run's only), or `live`, the version the
 /// deployment serves, or in a project the one live on Development. The rows are asked of INSIGHT-SERVICE as any page
 /// asks them, so nothing here applies a policy.

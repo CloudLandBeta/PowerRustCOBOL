@@ -466,6 +466,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cobolt-insight-draw"
+version = "0.2.0"
+dependencies = [
+ "cobolt-insight",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "cobolt-lexer"
 version = "0.2.0"
 dependencies = [
@@ -521,8 +530,8 @@ dependencies = [
 name = "cobolt-web-part-insight"
 version = "2.0.0"
 dependencies = [
- "cobolt-forms",
  "cobolt-insight",
+ "cobolt-insight-draw",
  "serde",
  "serde_json",
  "wasm-bindgen",

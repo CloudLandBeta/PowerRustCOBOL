@@ -39,7 +39,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
     let r = outer - stroke / 2.0;
     let (cxp, cyp) = (w / 2.0, 8.0 + outer);
     let arc = |sweep: f64| -> String {
-        cobolt_forms::chart::arc_points(cxp, cyp, r, 180.0, sweep).iter().map(|(x, y)| format!("{},{}", num(*x), num(*y))).collect::<Vec<_>>().join(" ")
+        cobolt_insight::shapes::arc_points(cxp, cyp, r, 180.0, sweep).iter().map(|(x, y)| format!("{},{}", num(*x), num(*y))).collect::<Vec<_>>().join(" ")
     };
 
     let mut out = cx.svg_open("gauge");

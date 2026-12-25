@@ -55,6 +55,17 @@ static ASKED: Mutex<Vec<Value>> = Mutex::new(Vec::new());
 impl Transport for Backend {
     fn call(&mut self, request: &CallRequest) -> Result<CallReply, CallError> {
         let record: Value = serde_json::from_str(&request.args[0].json).unwrap();
+        if record["IQ-PAGE"] == "board" {
+            // A dashboard's visual: two rows; the one named v-shut is not this user's.
+            let shut = record["IQ-VISUAL"] == "v-shut" || record["IQ-FILTERS"].as_str().unwrap().contains("North");
+            ASKED.lock().unwrap().push(record);
+            let answer = if shut {
+                json!({ "IA-STATUS": "90", "IA-TRUNCATED": "N", "IA-MESSAGE": "North is not yours.", "IA-JSON": "" })
+            } else {
+                json!({ "IA-STATUS": "00", "IA-TRUNCATED": "N", "IA-MESSAGE": "", "IA-JSON": json!({ "columns": ["region", "no"], "rows": [["South", 40], ["East", 60]] }).to_string() })
+            };
+            return Ok(CallReply { returning: Some(answer.to_string()), ..Default::default() });
+        }
         let rows: Value = serde_json::from_str(record["IQ-FILTERS"].as_str().unwrap()).unwrap();
         let from = rows["from"].as_u64().unwrap();
         let refused = rows.to_string().contains("North");
@@ -80,6 +91,15 @@ fn asked() -> Vec<(Value, u64)> {
     std::mem::take(&mut *ASKED.lock().unwrap()).into_iter().map(read).collect()
 }
 
+/// The visuals of the dashboard page asked since the last look, each with its filters.
+fn asked_of(page: &str) -> Vec<(String, Value)> {
+    let read = |r: Value| {
+        assert_eq!((&r["IQ-PAGE"], &r["IQ-VERSION"]), (&json!(page), &json!("1")));
+        (r["IQ-VISUAL"].as_str().unwrap().to_owned(), serde_json::from_str(r["IQ-FILTERS"].as_str().unwrap()).unwrap_or(Value::Null))
+    };
+    std::mem::take(&mut *ASKED.lock().unwrap()).into_iter().filter(|r| r["IQ-PAGE"] == page).map(read).collect()
+}
+
 fn call(side: &mut Side, method: &str, args: &[&str]) {
     let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
     assert!(viewer_door::method(&mut ViewerState::default(), side, method, &args).is_some());
@@ -89,15 +109,18 @@ fn call(side: &mut Side, method: &str, args: &[&str]) {
 fn a_paper_page_is_saved_and_printed_from_its_own_rows() {
     let root = tempfile::tempdir().unwrap();
     let el = |x: f64, field: &str| json!({ "id": field, "x": x, "y": 0.0, "w": 200.0, "h": 20.0, "what": { "field": { "field": field } } });
+    let bars = |id: &str, title: &str| json!({ "id": id, "type": "column", "title": title, "query": "q", "dim": "region", "measure": "no", "layout": { "desktop": { "x": 0, "y": if id == "v-open" { 0 } else { 4 }, "w": 12, "h": 4 } } });
     let insight = json!({
         "format": 1, "id": "bills", "name": "Bills",
         "filters": [{ "id": "f", "field": "region", "label": "Region", "kind": "values", "default": { "values": ["South"] } }],
         "queries": [{ "id": "q", "name": "Bill", "source": "x", "lang": "sql", "text": "" }],
-        "pages": [{ "id": "bill", "name": "Bill", "visuals": [], "paper": { "rows": { "query": "q" }, "bands": [{ "kind": "detail", "height": 24.0, "elements": [el(0.0, "no"), el(220.0, "region")] }] } }],
+        "pages": [{ "id": "bill", "name": "Bill", "visuals": [], "paper": { "rows": { "query": "q" }, "bands": [{ "kind": "detail", "height": 24.0, "elements": [el(0.0, "no"), el(220.0, "region")] }] } }, {
+            "id": "board", "name": "Board", "visuals": [bars("v-open", "Bills by region"), bars("v-shut", "Closed")],
+        }],
     });
     let mut doc = cobolt_insight::player::PlayerDoc::new(&serde_json::from_value(insight.clone()).unwrap(), &Default::default());
-    let field = |name: &str, ty: &str| json!({ "name": name, "label": name, "kind": "dimension", "ty": ty });
-    doc.fields.insert("q".into(), serde_json::from_value(json!([field("no", "integer"), field("region", "text")])).unwrap());
+    let field = |name: &str, kind: Value, ty: &str| json!({ "name": name, "label": name, "kind": kind, "ty": ty });
+    doc.fields.insert("q".into(), serde_json::from_value(json!([field("no", json!({ "measure": "sum" }), "integer"), field("region", json!("dimension"), "text")])).unwrap());
     cobolt_insight::version::testing::publish_with(root.path(), "bills", &[&insight.to_string()], &[("bundle/insight.json".into(), doc.to_json().into_bytes())]).unwrap();
     cobolt_forms::assets::set_base(root.path());
     assert!(cobolt_runtime::interpreter::remote::set_default_transport_factory(|| Some(Box::new(Backend) as Box<dyn Transport>)));
@@ -134,6 +157,30 @@ fn a_paper_page_is_saved_and_printed_from_its_own_rows() {
     call(&mut side, "SAVEASPDF", &[none.to_str().unwrap()]);
     assert_eq!((side.events.as_slice(), side.get("LastError").as_str()), (&["onError".to_string()][..], "North is not yours."));
     assert!(!none.exists());
+    // The dashboard page: each visual asked with what the page last asked with, drawn, and the refused one said.
+    side.events.clear();
+    asked_of("board");
+    call(&mut side, "INSIGHTGOTOPAGE", &["board"]);
+    side.events.clear();
+    side.set("_InsightRows", json!({ "page": "board", "slicers": [{ "field": "region", "values": ["East"] }], "selections": [{ "visual": "v-open", "field": "region", "values": ["South"] }] }).to_string());
+    let board = root.path().join("board.pdf");
+    call(&mut side, "SAVEASPDF", &[board.to_str().unwrap()]);
+    assert_eq!((side.events.as_slice(), side.get("LastError").as_str()), (&["onSaveComplete".to_string()][..], "Closed: North is not yours."));
+    assert_eq!(pages(&board).to_string(), side.get("PrintedSheets"));
+    let east = json!([{ "field": "region", "values": ["East"] }]);
+    assert_eq!(
+        asked_of("board"),
+        [("v-open".to_owned(), json!({ "slicers": east.clone() })), ("v-shut".to_owned(), json!({ "slicers": east, "selections": [{ "visual": "v-open", "field": "region", "values": ["South"] }] }))],
+        "a selection filters the other visuals, not its own"
+    );
+    // Nothing of it may be read: the reason, and no file.
+    side.events.clear();
+    side.set("_InsightRows", json!({ "page": "board", "slicers": [{ "field": "region", "values": ["North"] }] }).to_string());
+    call(&mut side, "SAVEASPDF", &[none.to_str().unwrap()]);
+    assert_eq!((side.events.as_slice(), side.get("LastError").as_str()), (&["onError".to_string()][..], "North is not yours."));
+    assert!(!none.exists());
+    call(&mut side, "INSIGHTGOTOPAGE", &["bill"]);
+    asked_of("board");
     // A sign-in control the form does not have: nothing is asked as somebody else.
     asked();
     side.set("InsightIdentity", "COG-9".into());

@@ -382,6 +382,7 @@ pub mod native {
         ready: bool,
         /// Whether the page sent anything at all.
         heard: bool,
+        asked: cobolt_forms::viewer_insight::AskedWith,
         ctx: egui::Context,
         /// Checked calls not sent yet, and how many are at the Backend: a page asks for all its
         /// visuals at once, and the Backend takes only so many calls at a time on one connection
@@ -429,7 +430,7 @@ pub mod native {
                 });
             let webview = builder.build_as_child(window).map_err(|e| format!("the insight's web view could not be made: {e}"))?;
             let (answers_tx, answers) = mpsc::channel();
-            Ok(InsightWebView { webview, shown, identity, inbox, answers_tx, answers, bounds: None, visible: false, filters: None, view, ready: false, heard: false, ctx, waiting: Default::default(), in_flight: 0 })
+            Ok(InsightWebView { webview, shown, identity, inbox, answers_tx, answers, bounds: None, visible: false, filters: None, view, ready: false, heard: false, asked: Default::default(), ctx, waiting: Default::default(), in_flight: 0 })
         }
 
         /// Place the web view on `rect` (egui points; the window's logical points are these times
@@ -487,7 +488,7 @@ pub mod native {
                 match item {
                     Inbound::Call { id, frame } => match checked_frame(&frame, &self.shown) {
                         Ok(call) => {
-                            notes.extend(cobolt_forms::viewer_insight::rows_note(&call));
+                            notes.extend(self.asked.note(&call));
                             self.waiting.push_back((id, call));
                         }
                         Err(why) => {

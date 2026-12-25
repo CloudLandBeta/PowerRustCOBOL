@@ -16,7 +16,7 @@ use cobolt_insight::paper::{lay_out, svg, Document, Locale, Run};
 use cobolt_insight::player::{call_frame, Answered, Next, PageParts, PlayerDoc};
 use serde_json::{json, Value};
 
-use crate::board::Printed;
+use cobolt_insight_draw::board::Printed;
 use crate::{escape, Player};
 
 /// The card of a paper page's sheets, named as its request is.
@@ -92,7 +92,7 @@ impl Player {
     /// The sheet `at`, from 0, as SVG: of the page laid out last.
     pub fn sheet(&self, at: usize) -> Result<String, String> {
         if let Some(b) = &self.sheets.board {
-            return self.board_sheet(b, at);
+            return b.sheet(&self.doc, at);
         }
         let d = self.sheets.laid_out.as_ref().filter(|d| at < d.sheets.len()).ok_or_else(|| format!("There is no sheet {}.", at + 1))?;
         Ok(svg(d, at, &|name| self.doc.insight.pictures.get(name).cloned()))

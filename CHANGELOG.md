@@ -1,6 +1,18 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.270 — 2026-12-24
+
+**A dashboard page of an insight prints with its data from a desktop form and in a batch (spec 117 §12).** The Viewer's `Print()` and `SaveAsPdf` wrote the page's summary: its name and a list of its visuals. They now write the sheets the page prints on in a browser, with every visual drawn, as a PDF of lines and text that stays sharp at any size and can be searched.
+
+- Each visual's data is read again from the Backend, as the same user and with the slicers and the selection the reader has on the page, whatever version of the page is running. The sheets name those filters.
+- A visual the Backend refuses prints its reason, and `LastError` names it. When every one is refused, or no Backend answers, `onError` is raised and no file is written; before, the summary was written without asking anything.
+- `PrintedSheets` counts the sheets, as for a paper report page. It works too where the page itself does not run, as on Linux.
+- **A dashboard page prints in a batch too.** `rcrun insight print sales --page Overview --as svc-billing --out overview.pdf`, the installed Backend's own `insight print`, and `CALL "INSIGHT-PRINT"` in a Backend program take one as they take a paper report page, and write the same sheets with the values the identity named, or the caller, may see. It is one file, so it cannot be split.
+- Inside, the visuals and the sheets are drawn by one crate, `cobolt-insight-draw`, which the web player and the desktop share; the player's pictures are unchanged.
+
+The web player, the Insight Studio and the knowledge base are rebuilt.
+
 ## 2.1.269 — 2026-12-24
 
 **A dashboard page of an insight has a print layout (spec 117 §12).** Its visuals print as on the Desktop layout, dark on white whatever the theme, on landscape sheets: Letter where that is the custom, A4 elsewhere, by the reader's language. No row of visuals is cut between two sheets, and one taller than a sheet has its own, made smaller to fit.

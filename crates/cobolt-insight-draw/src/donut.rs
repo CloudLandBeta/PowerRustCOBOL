@@ -10,7 +10,7 @@
 
 use std::fmt::Write as _;
 
-use cobolt_forms::chart::arc_points;
+use cobolt_insight::shapes::arc_points;
 use cobolt_insight::player::Answered;
 
 use super::{compact, esc, full, label, legend, num, rgb, Cx, Grid, Rgba};

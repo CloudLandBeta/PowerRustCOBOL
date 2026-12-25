@@ -11,6 +11,7 @@
 //! so they have the same sheets (A12). [`problems`] is what Check says about a page before it has any rows.
 
 pub mod board;
+pub mod data;
 mod chart;
 mod check;
 pub mod format;

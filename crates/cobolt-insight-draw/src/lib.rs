@@ -10,7 +10,7 @@
 //! A visual is drawn from its answer's rows, for the size its card has, as SVG (the table as an HTML
 //! table: its text stays text, for selection and screen readers). The slots name the answer's columns
 //! (spec §15: Axis `dim`, Stack by `dim2`, Value `measure`, Reference `measure2`, Size `measure3`).
-//! Bars, curves and arcs are placed with `cobolt_forms::chart`, the arithmetic the player's own charts
+//! Bars, curves and arcs are placed with `cobolt_insight::shapes`, the arithmetic the player's own charts
 //! use, so an insight's column chart and a form's are built the same way.
 //!
 //! **Motion** is a frame, not a timer: the host steps [`Motion::t`] from 0 to 1 and draws each frame.
@@ -23,11 +23,14 @@
 //! - *Reduce motion* (the viewer's system asks for it) or a visual whose `anim` is off is drawn at
 //!   `t = 1` with no tween: the final picture, at once.
 //!
+//! [`board`] puts the visuals of a dashboard page on the sheets it prints on.
+//!
 //! Every mark carries `data-key` (its category) for the cross-filter (T24) and a `<title>` for its tip.
 
 mod axes;
 mod bar3d;
 mod bars;
+pub mod board;
 mod donut;
 mod fx;
 mod gauge;
@@ -808,12 +811,12 @@ pub(crate) fn label(x: f64, y: f64, anchor: &str, size: f64, fill: Rgba, s: &str
 
 /// The width text of `size` takes, as the player's charts measure it.
 pub(crate) fn text_width(s: &str, size: f64) -> f64 {
-    cobolt_forms::chart::category_label_width(s, size as f32) as f64
+    cobolt_insight::shapes::category_label_width(s, size as f32) as f64
 }
 
 /// `s` shortened with an ellipsis to fit `max` pixels.
 pub(crate) fn fit(s: &str, size: f64, max: f64) -> String {
-    cobolt_forms::chart::fit_category_label(s, size as f32, max as f32)
+    cobolt_insight::shapes::fit_category_label(s, size as f32, max as f32)
 }
 
 /// The legend: one swatch and name per entry, laid out in rows across `w` from `y`. Answers the

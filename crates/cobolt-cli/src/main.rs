@@ -882,7 +882,7 @@ fn cmd_help() {
         "  rcrun insight refresh <query>|--all [--folder DIR]\n",
         "                                         Refresh a project's materialized queries now (spec 118 T19)\n",
         "  rcrun insight print <id> --page NAME --as USER --out PATH [--split-by FIELD]\n",
-        "                                         Print a paper report page as PDF files, with the rows that\n",
+        "                                         Print a page as PDF files, with the rows that\n",
         "                                         identity may see (spec 117 §11.4)\n",
         "  rcrun insight clear-cache <connector>|--all --folder DIR\n",
         "                                         Forget what an outside service answered (spec 118 T20)\n",

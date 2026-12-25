@@ -9,7 +9,7 @@
 //!
 //! The desktop draws "Arial" in Ubuntu Light (`assets/web-fonts`), laid out by egui. This module is that
 //! layout's arithmetic with no egui in it, so the Web player — which has no egui — answers the same
-//! questions with the same numbers, and a test in this crate (`tests/text_metrics_follow_egui.rs`,
+//! questions with the same numbers, and a test of `cobolt-forms` (`tests/text_metrics_follow_egui.rs`,
 //! `render` feature) holds the two together by laying the same text out in egui and comparing:
 //!
 //! * a line is the sum of its glyphs' advances at the font size and the face's pair kerning between them;

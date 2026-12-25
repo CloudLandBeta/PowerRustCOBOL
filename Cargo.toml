@@ -52,6 +52,7 @@ members = [
     "crates/cobolt-web-tests",  # WASM-015 D4 — shared helpers and fixtures for the web runners (publish = false)
     "crates/cobolt-insight",    # spec 117 — Visual Insights: the model, lifecycle and queries (pure Rust, native + wasm32)
     "crates/cobolt-insight-files", # spec 117 M9 — the rows of a JSON file or an Excel workbook, for a data source (native)
+    "crates/cobolt-insight-draw", # spec 117 — the visuals as SVG and a dashboard page's sheets, for the player and a desktop form's PDF (native + wasm32)
     "crates/cobolt-insight-pdf", # spec 117 M14 — a paper report page as a PDF file, for the Viewer and the Backend (native)
     "crates/cobolt-secret-scan", # the secret scan (WASM-013 R7), shared by the bundle and Visual Insights (std only, native + wasm32)
 ]

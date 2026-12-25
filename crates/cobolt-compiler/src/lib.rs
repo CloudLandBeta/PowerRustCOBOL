@@ -4834,7 +4834,7 @@ fn walk_controls(controls: &[cobolt_forms::Control]) -> Vec<&cobolt_forms::Contr
 /// [`sdk_manifest`] names exactly this list as the workspace members — keeping
 /// both beside [`resolve_workspace_root`] is what stops the shipped layout and
 /// the layout we look for from drifting apart.
-pub const SDK_CRATES: [&str; 27] = [
+pub const SDK_CRATES: [&str; 28] = [
     "cobolt-ast",
     "cobolt-codegen",
     // Decimal arithmetic, shared by the interpreter and the WebAssembly
@@ -4858,6 +4858,8 @@ pub const SDK_CRATES: [&str; 27] = [
     "cobolt-insight",
     // spec 117 M9 — the JSON files and Excel workbooks a data source reads. `cobolt-server` depends on it.
     "cobolt-insight-files",
+    // spec 117 §12 — a dashboard page as the sheets it prints on. `cobolt-runtime` (feature `pdf`) depends on it.
+    "cobolt-insight-draw",
     // spec 117 M14 — a paper report page as a PDF. `cobolt-forms` (feature `pdf`) and `cobolt-server` depend on it.
     "cobolt-insight-pdf",
     // spec 068 — the application Knowledge Base. `cobolt-runtime` depends on
@@ -6482,7 +6484,7 @@ The runtime's built-in calls — HTTP, SQL, files, pictures, native dialogs, API
 | `COBOL::"INSIGHT-FETCH"` | request in, file in, status out, message out | On the backend only: what a web service answers to a GET, kept in a file of the Backend's folder, for `INSIGHT-FILE-ROWS` to read. The request is a text with a line for each thing it says (`X"0A"` between them): `address: https://…`, `header: Accept: application/json` (any number), `sign-in: Bearer VARIABLE` (or `Basic`, `APIKey`; the environment variable that holds the key, never the key), `keep: 300` (seconds the file is used before the service is asked again; 0 asks every time), `timeout: 30`, `redirects: no`, `verify-tls: no`. A failure leaves the file as it was. status `00`, or `90` and the reason in message |
 | `COBOL::"INSIGHT-FILE-ROWS"` | handle in, path in, format in, table in, header in, columns in, status out, message out | On the backend only: every row of one table of a file, read into a data program's batch in one step. `format` is `JSON` (one document, or a value on each line) or `EXCEL` (`.xlsx`, `.xlsm`, `.xlsb`, `.xls` and `.ods`). `table` is, for JSON, the path of a list of objects, such as `$` or `$.data.items`; for Excel, a sheet, or cells of one, such as `Sales!A4:F`. `header` is `N` when an Excel table has no header, and its columns are then its letters. `columns` names the values of each row, in its request's field order, separated by `X"09"`: for JSON a member's path, such as `customer.name`; for Excel a header. Status `00`; `90` with the reason in `message` when the file, the table or a column is not there or the file cannot be read |
 | `COBOL::"INSIGHT-NEXT-REQUEST"` | request out, handle out | On the backend only, after `INSIGHT-SQL-PARSE` answered `00`: the next data program's `INSIGHT-REQUEST` (its source, the fields it is asked for, its `=` and `IN` filters with their values, a limit when it may stop early, and the caller's `sub`) and the handle its rows go to. Handle `0` when every source has been asked |
-| `COBOL::"INSIGHT-PRINT-OPEN"` | insight in, page in, format in, request in, root in, query out, status out, message out | On the backend only, in the generated INSIGHT-PRINT, which a program calls instead: finds the paper report page `page` of the insight in the version the `INSIGHT-PRINT-REQUEST` group names (live, a number, or draft in a development run), under `root`'s `insights/`, and fills the `INSIGHT-QUERY` that asks INSIGHT-SERVICE for its first rows. `format` is `PDF`. Status `00` call INSIGHT-SERVICE with it, `10` the page needs no rows, `90` refused with the reason |
+| `COBOL::"INSIGHT-PRINT-OPEN"` | insight in, page in, format in, request in, root in, query out, status out, message out | On the backend only, in the generated INSIGHT-PRINT, which a program calls instead: finds the page `page` of the insight, a paper report page or a dashboard, in the version the `INSIGHT-PRINT-REQUEST` group names (live, a number, or draft in a development run), under `root`'s `insights/`, and fills the `INSIGHT-QUERY` that asks INSIGHT-SERVICE for its first rows, or for a dashboard's first visual. `format` is `PDF`. Status `00` call INSIGHT-SERVICE with it, `10` the page needs no rows, `90` refused with the reason |
 | `COBOL::"INSIGHT-PRINT-ROWS"` | ia-status in, ia-message in, ia-json in, query out, status out, message out | On the backend only, after `INSIGHT-PRINT-OPEN` answered `00`: takes what INSIGHT-SERVICE answered into the report and fills the next `INSIGHT-QUERY`. Status `00` ask again, `10` every row is here, `90` with the reason |
 | `COBOL::"INSIGHT-PRINT-WRITE"` | status out, message out, sheets out, files out, path out | On the backend only, once a status was `10`: writes the report as PDF files in the Backend's `data` folder, one for each value of the request's split field when it names one, and answers how many sheets and files, and the file or the folder. Status `00`; `20` when a split had no rows, and no file was written; `90` with the reason |
 | `COBOL::"INSIGHT-ROW"` | handle in, row in, status out | On the backend only: one row a data program hands back for its handle, the values in its request's field order separated by `X"09"`, as PostgreSQL's `COPY` text: `\N` alone is NULL, and a backslash before `t`, `n`, `r` or a backslash is a tab, a line break, a carriage return or a backslash inside a value. Status `00`; `90` for an unknown handle, a number of values other than the fields asked for, or more than a million rows, and `INSIGHT-ANSWER` then answers the reason |
@@ -12320,8 +12322,8 @@ fn methods_reference_doc() -> String {
             &[
                 ("LoadBytes(data: String)", "Open a document from bytes instead of a path; the format is resolved from the content. On the web it takes the text of a text, Markdown or HTML document."),
                 ("SaveAs(path: String)", "Write the source's ORIGINAL bytes to `path` — a copy, never a re-encode. `onSaveComplete`, or `onError` with `LastError`."),
-                ("SaveAsPdf(path: String)", "Write the conversation (`Streamed`) or a Markdown/text document as a PDF with its formatting; no argument opens the Save panel with `conversation.pdf` proposed. `onSaveComplete`, `onSaveCancelled`, or `onError` with `LastError`."),
-                ("Print()", "Hand the document to the OS print path. `onPrintComplete`/`onPrintCancelled` — from what the OS reported."),
+                ("SaveAsPdf(path: String)", "Write the conversation (`Streamed`) or a Markdown/text document as a PDF with its formatting; no argument opens the Save panel with `conversation.pdf` proposed. Of an insight, the current page: a dashboard's sheets with their data read from the Backend under the page's filters, or a paper report page's; `PrintedSheets` counts them. `onSaveComplete`, `onSaveCancelled`, or `onError` with `LastError`."),
+                ("Print()", "Hand the document to the OS print path; of an insight, the sheets `SaveAsPdf` writes. `onPrintComplete`/`onPrintCancelled` — from what the OS reported."),
                 ("Find(text: String)", "Open the Find bar and search for `text`."),
                 ("FindNext() / FindPrevious()", "Move between matches, wrapping at both ends. No matches is a no-op, not an error."),
                 ("FindClose()", "Close the Find bar."),

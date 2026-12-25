@@ -10,7 +10,7 @@
 //! Windows-1252 is drawn from an outline the host gives, in a Type 3 font that holds the glyphs used and says which
 //! character each one is, so the text can still be searched and copied. The same document always gives the same bytes.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 use super::{metrics, Document, Item, Problem};
@@ -57,6 +57,26 @@ pub enum Segment {
     Close,
 }
 
+/// One thing drawn on a sheet that is not laid out here: a dashboard page's sheets are these. In px from the sheet's top
+/// left corner.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Mark {
+    /// Lines and curves, y downwards. A color comes with its opacity, over 0 and up to 1.
+    Shape { outline: Vec<Segment>, fill: Option<(Rgb, f64)>, stroke: Option<Stroke> },
+    /// A line of text from `x`, on the baseline `y`.
+    Text { x: f64, y: f64, size: f64, bold: bool, color: Rgb, text: String },
+}
+
+/// How a [`Mark`]'s outline is drawn: `round` ends, and `dash`es when it has any.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stroke {
+    pub weight: f64,
+    pub color: Rgb,
+    pub alpha: f64,
+    pub round: bool,
+    pub dash: Vec<f64>,
+}
+
 /// The numbers of the objects every file has.
 const CATALOG: usize = 1;
 const PAGES: usize = 2;
@@ -74,20 +94,31 @@ struct Writer<'a> {
     drawn: Vec<(char, Glyph)>,
     /// The pictures drawn so far, by path: the object, or `None` when the project does not have it.
     pictures: BTreeMap<String, Option<usize>>,
+    /// The opacities used, in hundredths.
+    alphas: BTreeSet<u8>,
     problems: Vec<Problem>,
 }
 
 /// Writes the document. `title` names it in the reader's window. Also what could not be drawn: a picture the project
 /// does not have, a character no font of this computer has.
 pub fn pdf(doc: &Document, title: &str, host: &dyn PdfHost) -> (Vec<u8>, Vec<Problem>) {
-    let mut w = Writer { host, objects: vec![Vec::new(); RESOURCES], glyphs: BTreeMap::new(), drawn: Vec::new(), pictures: BTreeMap::new(), problems: Vec::new() };
-    let (width, height) = (n(doc.width * 0.75), n(doc.height * 0.75));
+    write(doc.width, doc.height, &doc.sheets, title, host, |w, item, c| w.item(item, c))
+}
+
+/// The same for sheets drawn elsewhere, each `width` by `height`.
+pub fn pdf_of_marks(width: f64, height: f64, sheets: &[Vec<Mark>], title: &str, host: &dyn PdfHost) -> (Vec<u8>, Vec<Problem>) {
+    write(width, height, sheets, title, host, |w, mark, c| w.mark(mark, c))
+}
+
+fn write<T>(width: f64, height: f64, sheets: &[Vec<T>], title: &str, host: &dyn PdfHost, draw: impl Fn(&mut Writer, &T, &mut String)) -> (Vec<u8>, Vec<Problem>) {
+    let mut w = Writer { host, objects: vec![Vec::new(); RESOURCES], glyphs: BTreeMap::new(), drawn: Vec::new(), pictures: BTreeMap::new(), alphas: BTreeSet::new(), problems: Vec::new() };
+    let (width, height) = (n(width * 0.75), n(height * 0.75));
     let mut kids = String::new();
-    for sheet in &doc.sheets {
+    for sheet in sheets {
         // From here on, px from the top left corner.
         let mut c = format!("0.75 0 0 -0.75 0 {height} cm\n");
         for item in sheet {
-            w.item(item, &mut c);
+            draw(&mut w, item, &mut c);
         }
         let content = w.stream("", c.as_bytes());
         let page = w.object(format!("<</Type/Page/Parent {PAGES} 0 R/MediaBox[0 0 {width} {height}]/Resources {RESOURCES} 0 R/Contents {content} 0 R>>").into_bytes());
@@ -96,7 +127,7 @@ pub fn pdf(doc: &Document, title: &str, host: &dyn PdfHost) -> (Vec<u8>, Vec<Pro
     w.fonts();
     let set = |w: &mut Writer, at: usize, text: String| w.objects[at - 1] = text.into_bytes();
     set(&mut w, CATALOG, format!("<</Type/Catalog/Pages {PAGES} 0 R/ViewerPreferences<</DisplayDocTitle true/PrintScaling/None>>>>"));
-    set(&mut w, PAGES, format!("<</Type/Pages/Count {}/Kids[{}]>>", doc.sheets.len(), kids.trim_end()));
+    set(&mut w, PAGES, format!("<</Type/Pages/Count {}/Kids[{}]>>", sheets.len(), kids.trim_end()));
     let utf16: String = std::iter::once(0xfeff).chain(title.encode_utf16()).fold(String::new(), |mut o, u| {
         let _ = write!(o, "{u:04X}");
         o
@@ -198,6 +229,37 @@ impl Writer<'_> {
         };
     }
 
+    fn mark(&mut self, mark: &Mark, c: &mut String) {
+        match mark {
+            Mark::Text { x, y, size, bold, color, text } => {
+                let _ = writeln!(c, "BT {} rg", rgb(*color));
+                self.text(text, (*x, *y), *size, *bold, c);
+                let _ = writeln!(c, "ET");
+            }
+            Mark::Shape { outline, fill, stroke } => {
+                let path = outline_of(outline).0;
+                if let Some((color, alpha)) = fill {
+                    let _ = writeln!(c, "q {}{} rg\n{path}f Q", self.seen_through(*alpha), rgb(*color));
+                }
+                if let Some(s) = stroke {
+                    let ends = if s.round { "1 J 1 j " } else { "" };
+                    let dash = if s.dash.is_empty() { String::new() } else { format!("[{}] 0 d ", s.dash.iter().map(|d| n(*d)).collect::<Vec<_>>().join(" ")) };
+                    let _ = writeln!(c, "q {}{} RG {} w {ends}{dash}\n{path}S Q", self.seen_through(s.alpha), rgb(s.color), n(s.weight));
+                }
+            }
+        }
+    }
+
+    /// The operator that sets an opacity; nothing for an opaque mark.
+    fn seen_through(&mut self, alpha: f64) -> String {
+        let hundredths = (alpha.clamp(0.0, 1.0) * 100.0).round() as u8;
+        if hundredths == 100 {
+            return String::new();
+        }
+        self.alphas.insert(hundredths);
+        format!("/A{hundredths} gs ")
+    }
+
     /// A line of text, as runs of characters Helvetica has and runs it has not, each at its measured place.
     fn text(&mut self, text: &str, (mut x, y): (f64, f64), size: f64, bold: bool, c: &mut String) {
         let mut rest = text;
@@ -286,7 +348,7 @@ impl Writer<'_> {
             let (mut procs, mut names, mut widths, mut unicode) = (String::new(), String::new(), String::new(), String::new());
             let mut bounds = [0.0f64, 0.0, 0.0, 0.0];
             for (code, (ch, g)) in part.iter().enumerate() {
-                let (path, b) = outline(g);
+                let (path, b) = outline_of(&g.path);
                 bounds = [bounds[0].min(b[0]), bounds[1].min(b[1]), bounds[2].max(b[2]), bounds[3].max(b[3])];
                 let body = format!("{} 0 {} d1\n{path}f", n(g.advance), b.map(n).join(" "));
                 let o = self.stream("", body.as_bytes());
@@ -312,7 +374,10 @@ impl Writer<'_> {
             let _ = write!(fonts, "/G{k} {o} 0 R");
         }
         let images: String = self.pictures.values().flatten().map(|o| format!("/I{o} {o} 0 R")).collect();
-        self.objects[RESOURCES - 1] = format!("<</Font<<{fonts}>>/XObject<<{images}>>>>").into_bytes();
+        let alphas: String = self.alphas.iter().map(|a| format!("/A{a}<</ca {v}/CA {v}>>", v = n(f64::from(*a) / 100.0))).collect();
+        // Only a file that has any names them, so a paper page's bytes stay as they were.
+        let states = if alphas.is_empty() { alphas } else { format!("/ExtGState<<{alphas}>>") };
+        self.objects[RESOURCES - 1] = format!("<</Font<<{fonts}>>/XObject<<{images}>>{states}>>").into_bytes();
     }
 
     fn file(self) -> Vec<u8> {
@@ -336,11 +401,11 @@ impl Writer<'_> {
     }
 }
 
-/// A glyph's outline as path operators, and its bounds: left, bottom, right, top.
-fn outline(g: &Glyph) -> (String, [f64; 4]) {
-    let mut path = String::new();
+/// An outline as path operators, and its bounds: left, bottom, right, top.
+fn outline_of(path: &[Segment]) -> (String, [f64; 4]) {
+    let mut out = String::new();
     let mut b = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
-    for s in &g.path {
+    for s in path {
         let (points, op): (&[f64], &str) = match s {
             Segment::Move(x, y) => (&[*x, *y], "m"),
             Segment::Line(x, y) => (&[*x, *y], "l"),
@@ -349,10 +414,10 @@ fn outline(g: &Glyph) -> (String, [f64; 4]) {
         };
         for p in points.chunks(2) {
             b = [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])];
-            let _ = write!(path, "{} {} ", n(p[0]), n(p[1]));
+            let _ = write!(out, "{} {} ", n(p[0]), n(p[1]));
         }
-        path.push_str(op);
-        path.push('\n');
+        out.push_str(op);
+        out.push('\n');
     }
-    if b[0] > b[2] { (path, [0.0; 4]) } else { (path, b) }
+    if b[0] > b[2] { (out, [0.0; 4]) } else { (out, b) }
 }

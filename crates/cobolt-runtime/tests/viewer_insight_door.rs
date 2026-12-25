@@ -85,7 +85,10 @@ fn a_viewer_shows_an_insight_by_the_shared_rules() {
     let root = std::env::temp_dir().join(format!("prc-t39-door-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
-    cobolt_insight::version::testing::publish(&root, ID, &[&definition("Sales performance 2026"), &definition("Sales performance 2026 (Q4)")]).unwrap();
+    // Its queries have no field here: each visual prints saying what it needs, and nothing is asked of a Backend.
+    let mut page_document = cobolt_insight::player::PlayerDoc::new(&serde_json::from_str(&definition("Sales performance 2026")).unwrap(), &Default::default());
+    page_document.fields = page_document.insight.pages.iter().flat_map(|p| &p.visuals).map(|v| (v.query.clone(), Vec::new())).collect();
+    cobolt_insight::version::testing::publish_with(&root, ID, &[&definition("Sales performance 2026"), &definition("Sales performance 2026 (Q4)")], &[("bundle/insight.json".into(), page_document.to_json().into_bytes())]).unwrap();
     cobolt_forms::assets::set_base(&root);
 
     let mut checks: Vec<(String, bool)> = Vec::new();
@@ -198,7 +201,7 @@ fn a_viewer_shows_an_insight_by_the_shared_rules() {
     check(
         "SaveAs refused naming SaveAsPdf; SaveAsPdf writes a PDF and PrintedSheets; Print hands a PDF to the OS",
         refused.contains("SaveAsPdf") && ev_saveas == ["onError"] && bytes.starts_with(b"%PDF") && ev_pdf == ["onSaveComplete"] && sheets.parse::<u32>().is_ok_and(|n| n >= 1) && request.ends_with(".pdf"),
-        format!("{refused:?} {ev_saveas:?}; pdf {} bytes, {ev_pdf:?}, sheets {sheets}; print {request:?}", bytes.len()),
+        format!("{refused:?} {ev_saveas:?}; pdf {} bytes, {ev_pdf:?}, sheets {sheets}; print {request:?}; {:?}", bytes.len(), side.get("LastError")),
     );
     side.set(viewer_door::PRINT_REQUEST, String::new());
     call(&mut state, &mut side, "SHARE", &[]);

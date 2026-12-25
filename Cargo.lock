@@ -2448,6 +2448,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cobolt-insight-draw"
+version = "0.2.0"
+dependencies = [
+ "cobolt-insight",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "cobolt-insight-files"
 version = "0.2.0"
 dependencies = [
@@ -2470,10 +2479,12 @@ version = "0.2.0"
 dependencies = [
  "chrono",
  "cobolt-insight",
+ "cobolt-insight-draw",
  "fontdb",
  "image 0.25.10",
  "lopdf",
  "miniz_oxide 0.8.9",
+ "roxmltree 0.21.1",
  "serde_json",
  "skrifa 0.42.1",
  "tempfile",
@@ -2661,6 +2672,7 @@ dependencies = [
  "cobolt-graphics",
  "cobolt-indexed",
  "cobolt-insight",
+ "cobolt-insight-draw",
  "cobolt-kb",
  "cobolt-lexer",
  "cobolt-mcp",

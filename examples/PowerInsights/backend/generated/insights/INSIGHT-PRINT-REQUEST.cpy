@@ -9,7 +9,7 @@
       *>  PowerRustCOBOL and its components are distributed under the
       *>  Apache 2.0 License.
       *> ───────────────────────────────────────────────────────────
-      *> INSIGHT-PRINT-REQUEST: how INSIGHT-PRINT prints a paper report page.
+      *> INSIGHT-PRINT-REQUEST: how INSIGHT-PRINT prints a page.
        01 INSIGHT-PRINT-REQUEST.
           05 IP-VERSION PIC X(16).              *> live when blank, a version number, or draft
           05 IP-FOLDER PIC X(256).              *> in data/: a folder, or a .pdf file; its own when blank

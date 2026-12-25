@@ -25,7 +25,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::cross::{reach, CrossFilter, FilterValues, Slicer};
+use crate::cross::{literal_for, reach, CrossFilter, FilterValues, Selection, Slicer};
 use crate::fields::{query_fields, Catalog, PageField, QueryField};
 use crate::model::{FilterKind, Insight, InsightFilter, Page, RowSource, Theme, Visual};
 use crate::paper::Data;
@@ -253,7 +253,21 @@ impl PlayerDoc {
     /// have is left out.
     pub fn slicers_of(&self, asked: &[crate::cross::SlicerValues]) -> Vec<Slicer> {
         let field = |name: &str| self.fields.values().flatten().find(|f| f.name == name);
-        asked.iter().filter_map(|s| Slicer::on(field(&s.field)?, &s.values, s.from.as_deref(), s.to.as_deref())).collect()
+        // Labelled as the filter bar does, for one of the insight's filters.
+        let named = |s: Slicer| Slicer { label: self.filter_on(&s.field).map_or(s.label, |f| f.label.clone()), ..s };
+        asked.iter().filter_map(|s| Slicer::on(field(&s.field)?, &s.values, s.from.as_deref(), s.to.as_deref()).map(named)).collect()
+    }
+
+    /// The selections a request of `page` names, typed by the axis of the visual each was made in; one of a visual the page
+    /// does not have is left out.
+    pub fn selections_of(&self, page: &Page, asked: &[crate::cross::SelectionValues]) -> Vec<CrossFilter> {
+        let of = |s: &crate::cross::SelectionValues| {
+            let v = page.visuals.iter().find(|v| v.id == s.visual)?;
+            let f = self.fields_of(v).iter().find(|f| f.name == s.field)?;
+            let selection = Selection { brushed: s.brushed, ..Selection::points(f, s.values.iter().map(|t| literal_for(f, t)).collect()) };
+            Some(CrossFilter { visual: v.id.clone(), title: v.title.clone(), query: v.query.clone(), selection })
+        };
+        asked.iter().filter_map(of).collect()
     }
 
     /// All the rows of a paper page, as its host reads them: each part asked with `ask`, which is given an

@@ -57,6 +57,8 @@ pub const INPUTS: &[&str] = &[
     // The Visual Insights part's model, layout and statements, and the secret scan it links (spec 117 T21).
     "crates/cobolt-insight/src",
     "crates/cobolt-insight/Cargo.toml",
+    "crates/cobolt-insight-draw/src",
+    "crates/cobolt-insight-draw/Cargo.toml",
     "crates/cobolt-secret-scan/src",
     "crates/cobolt-secret-scan/Cargo.toml",
 ];

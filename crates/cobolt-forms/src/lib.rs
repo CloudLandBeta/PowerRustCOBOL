@@ -65,7 +65,7 @@ pub mod nv_grid;
 pub mod picture;
 pub mod fieldtext;
 pub mod shadow;
-pub mod textmetrics;
+pub use cobolt_insight::textmetrics;
 // Spec 106 — DATAGRID-ROW-CONTENT: a row of a DataGrid as onRowButtonClick receives it.
 pub mod row_content;
 /// The Snackbar's pure parts (spec 055) — size classes, category defaults,

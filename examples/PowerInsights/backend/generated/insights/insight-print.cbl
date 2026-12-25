@@ -9,7 +9,7 @@
       *>  PowerRustCOBOL and its components are distributed under the
       *>  Apache 2.0 License.
       *> ───────────────────────────────────────────────────────────
-      *> INSIGHT-PRINT: prints a paper report page of an insight as PDF files, with the rows the caller may see
+      *> INSIGHT-PRINT: prints a page of an insight as PDF files, with the rows the caller may see
       *> (spec 117 §12.7).
        IDENTIFICATION DIVISION.
        PROGRAM-ID. INSIGHT-PRINT.
