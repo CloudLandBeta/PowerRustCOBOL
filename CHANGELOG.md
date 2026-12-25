@@ -1,6 +1,18 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.269 — 2026-12-24
+
+**A dashboard page of an insight has a print layout (spec 117 §12).** Its visuals print as on the Desktop layout, dark on white whatever the theme, on landscape sheets: Letter where that is the custom, A4 elsewhere, by the reader's language. No row of visuals is cut between two sheets, and one taller than a sheet has its own, made smaller to fit.
+
+- The Studio's **Paper** button works on a dashboard page. It shows the sheets with the values the page has, and prints them.
+- A published page prints those sheets from the browser's own Print command, one to a sheet of paper, instead of the cards on the screen.
+- On a form, `InsightFormFactor` set to `Paper` shows the sheets with their data; before, it showed a summary without data. So does `Layout` set to `Print` or `Page`, and `Raw` shows the insight's text. A desktop form ignored its `Layout` for a running insight. A `Layout` left at its default, `Page`, still becomes `Web` when an insight loads.
+- Nothing new is asked of the Backend: the sheets are drawn from the answers the page has. **Publish an insight again** for its versions to have the layout.
+- On a desktop form, `Print()` and `SaveAsPdf` of a dashboard page still give its summary.
+
+The Studio, the web player and the knowledge base are rebuilt.
+
 ## 2.1.268 — 2026-12-24
 
 **A paper report page can be printed in a batch (spec 117 M14).** `rcrun insight print <id> --page Invoice --as svc-billing --split-by invoice --out invoices/` writes it as PDF files, one for each invoice, with no browser and no window. An installed Backend has the same command: `bin/<exe> insight print …`.

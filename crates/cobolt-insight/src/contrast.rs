@@ -113,6 +113,12 @@ pub fn tone(ink: Rgb, bg: Rgb, min: f64) -> Rgb {
     out
 }
 
+/// `mark` as it is when it keeps `min` on `ground`, else the nearest tone of it, toward the Auto ink, that does.
+pub fn mark_on(mark: Rgb, ground: Rgb, min: f64) -> Rgb {
+    let ink = auto_ink(ground);
+    (0..=50).map(|n| blend(ink, mark, f64::from(n) / 50.0)).find(|c| ratio(*c, ground) >= min).unwrap_or(ink)
+}
+
 /// The text color for a label drawn on a mark of color `mark` at opacity `alpha` over `card`.
 pub fn ink_on_mark(mark: Rgb, alpha: f64, card: Rgb) -> Rgb {
     let under = blend(mark, card, alpha);

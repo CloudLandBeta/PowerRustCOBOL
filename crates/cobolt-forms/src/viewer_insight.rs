@@ -276,7 +276,7 @@ pub fn insight_layout(layout: &str) -> InsightLayout {
 
 /// What a Viewer shows for an insight under `layout` with `InsightFormFactor` = `form_factor`:
 /// `Paper` shows the page's print layout whatever the layout, as `Print` does; any other form
-/// factor leaves the layout as it is. Only an [`InsightLayout::Interactive`] view runs the player.
+/// factor leaves the layout as it is. The player runs for the interactive and the paper views ([`PageView::shown`]).
 pub fn shown_layout(layout: &str, form_factor: &str) -> InsightLayout {
     if form_factor.trim().eq_ignore_ascii_case("paper") {
         InsightLayout::Paper
@@ -287,11 +287,11 @@ pub fn shown_layout(layout: &str, form_factor: &str) -> InsightLayout {
 
 /// How a view's insight page is laid out and used, as the host tells the page (spec 117 §11.2):
 /// `InsightFormFactor` (`Auto` lays out by the Viewer's own width; `Desktop`, `Tablet` or `Phone`
-/// forces that layout) and `InsightMode` (`Interactive`; `ReadOnly`, where selecting does nothing;
+/// forces that layout, and `Paper` shows the page as the sheets it prints on) and `InsightMode` (`Interactive`; `ReadOnly`, where selecting does nothing;
 /// `Kiosk`, which hides the toolbar and shows the next page every [`KIOSK_PAGE_SECONDS`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PageView {
-    /// `desktop`, `tablet` or `phone`, or empty for `Auto`.
+    /// `desktop`, `tablet`, `phone` or `paper`, or empty for `Auto`.
     pub form_factor: String,
     /// `interactive`, `readonly` or `kiosk`.
     pub mode: String,
@@ -306,7 +306,7 @@ impl PageView {
     /// default (`Auto`, `Interactive`), as the IDE's lists offer only the known ones.
     pub fn of(form_factor: &str, mode: &str) -> PageView {
         let ff = match form_factor.trim().to_ascii_lowercase().as_str() {
-            f @ ("desktop" | "tablet" | "phone") => f.to_string(),
+            f @ ("desktop" | "tablet" | "phone" | "paper") => f.to_string(),
             _ => String::new(),
         };
         let mode = match mode.trim().to_ascii_lowercase().as_str() {
@@ -314,6 +314,16 @@ impl PageView {
             _ => "interactive".to_string(),
         };
         PageView { form_factor: ff, mode }
+    }
+
+    /// The view of a Viewer's `Layout`, `InsightFormFactor` and `InsightMode`: the paper layouts are the page's own
+    /// sheets. `None` when the Viewer paints the view itself and no page runs (`Raw`, the definition).
+    pub fn shown(layout: &str, form_factor: &str, mode: &str) -> Option<PageView> {
+        match shown_layout(layout, form_factor) {
+            InsightLayout::Interactive => Some(PageView::of(form_factor, mode)),
+            InsightLayout::Paper => Some(PageView::of("Paper", mode)),
+            InsightLayout::Definition | InsightLayout::Unavailable => None,
+        }
     }
 
     /// Whether the Viewer's toolbar is hidden (`Kiosk`).
@@ -1124,7 +1134,10 @@ mod tests {
     fn a_views_form_factor_and_mode_reach_the_page_and_paper_shows_the_print_layout() {
         assert_eq!(PageView::of("Auto", "Interactive"), PageView { form_factor: String::new(), mode: "interactive".into() });
         assert_eq!(PageView::of(" phone ", "ReadOnly"), PageView { form_factor: "phone".into(), mode: "readonly".into() });
-        assert_eq!(PageView::of("Paper", "nonsense").form_factor, "", "Paper runs no page: the paint shows its print layout");
+        assert_eq!(PageView::of("Paper", "nonsense"), PageView { form_factor: "paper".into(), mode: "interactive".into() });
+        let shown = |layout: &str, ff: &str| PageView::shown(layout, ff, "").map(|v| v.form_factor);
+        assert_eq!((shown("Web", "Phone").as_deref(), shown("Web", "Paper").as_deref(), shown("Print", "Phone").as_deref()), (Some("phone"), Some("paper"), Some("paper")));
+        assert_eq!((shown("Raw", "Auto"), shown("Streamed", "Auto")), (None, None), "the Viewer paints these");
         assert!(PageView::of("", "KIOSK").hides_toolbar() && !PageView::of("", "ReadOnly").hides_toolbar());
         assert_eq!(shown_layout("Web", "Paper"), InsightLayout::Paper);
         assert_eq!(shown_layout("Web", "Phone"), InsightLayout::Interactive);

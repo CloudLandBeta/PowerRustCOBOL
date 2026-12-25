@@ -466,13 +466,8 @@ pub fn markup(s: &Session) -> String {
             esc(name)
         ));
     }
-    // Paper: a paper report page at true size. A dashboard page has no print layout of its own yet.
-    out.push_str(&format!(
-        "<button type=\"button\" class=\"ff\" data-ff=\"paper\" data-name=\"{0}\" data-later=\"{1}\" disabled title=\"{1}\">{2}<span>{0}</span></button>",
-        esc(t.paper),
-        esc(&format!("{} — {}", t.paper, t.later)),
-        icons::icon("paper")
-    ));
+    // Paper: a paper report page at true size, or the sheets a dashboard page prints on.
+    out.push_str(&format!("<button type=\"button\" class=\"ff\" data-ff=\"paper\" aria-pressed=\"false\" title=\"{0}\">{1}<span>{0}</span></button>", esc(t.paper), icons::icon("paper")));
     out.push_str("</div><span class=\"sp\"></span>");
     out.push_str(&format!(
         "<label class=\"who\" title=\"{}\"><span class=\"av\" aria-hidden=\"true\">DV</span><span class=\"vh\">{}</span><select disabled><option>{}</option></select></label>",
@@ -862,13 +857,13 @@ mod tests {
         assert!(l < fl && fl < sl && sl < i && i < fi && fi < si && si < st, "left rail, inspector, insight; each chevron at its rail's end, each splitter on its right edge");
         assert!(en.contains("role=\"tab\" aria-selected=\"true\" title=\"Visuals\">"), "a tab is named on the folded rail");
         // What this version does not have yet is there, disabled, its reason in its title.
-        for later in ["Paper", "Export", "Share", "Publish", "Layers", "Notes", "Code"] {
+        for later in ["Export", "Share", "Publish", "Layers", "Notes", "Code"] {
             let title = format!("title=\"{later} — Not in this version yet.\"");
             let at = en.find(&title).unwrap_or_else(|| panic!("{later}: {en}"));
             let tag = &en[en[..at].rfind('<').unwrap()..at];
             assert!(tag.contains(" disabled"), "{later}: {tag}");
         }
-        assert!(en.contains("data-tool=\"addpage\"") && en.contains("data-addpage=\"tpl_blank\"") && en.contains("class=\"ff\" data-ff=\"paper\" data-name=\"Paper\""), "{en}");
+        assert!(en.contains("data-tool=\"addpage\"") && en.contains("data-addpage=\"tpl_blank\"") && en.contains("class=\"ff\" data-ff=\"paper\" aria-pressed=\"false\" title=\"Paper\""), "{en}");
         let pt = shell(&session("pt", "archived")).unwrap();
         assert!(pt.contains("<span>Consultas</span>") && pt.contains(">Arquivado<") && pt.contains(">no ar v2<") && pt.contains("st-readonly"), "{pt}");
         assert!(pt.contains("class=\"ib tool-state ro\""), "a read-only insight's state icon is the lock's");

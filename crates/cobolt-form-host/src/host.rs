@@ -1128,12 +1128,11 @@ impl FormBody {
                 let source = prop("_LoadedSource");
                 let version: u32 = prop("InsightVersion").parse().unwrap_or(0);
                 let insight = cobolt_forms::viewer::ViewerFormat::from_str(&prop("Format")) == cobolt_forms::viewer::ViewerFormat::Insight;
-                // `InsightFormFactor` Paper runs no page: the Viewer paints the print layout.
                 let setting = |n: &str| cobolt_forms::viewer_insight::view_setting(&c, n, 0);
-                let form_factor = setting("InsightFormFactor");
-                let paper = cobolt_forms::viewer_insight::shown_layout("Web", &form_factor) == cobolt_forms::viewer_insight::InsightLayout::Paper;
-                (insight && !paper && version > 0 && cobolt_forms::viewer_insight::is_insight_source(&source)).then(|| crate::insight_view::ViewerFound {
-                    view: crate::insight_view::PageView::of(&form_factor, &setting("InsightMode")),
+                // `Raw` runs no page: the Viewer paints the definition.
+                let view = crate::insight_view::PageView::shown(&prop("Layout"), &setting("InsightFormFactor"), &setting("InsightMode"))?;
+                (insight && version > 0 && cobolt_forms::viewer_insight::is_insight_source(&source)).then(|| crate::insight_view::ViewerFound {
+                    view,
                     identity_connection: self.cognito_connection(&setting("InsightIdentity")),
                     identity: setting("InsightIdentity"),
                     owner: owner.map(str::to_string),
@@ -11690,24 +11689,31 @@ mod parity {
     }
 
     /// Spec 117 §11.2 (divergence 55): a Viewer's `InsightFormFactor` and `InsightMode` go with it
-    /// to the web view (the unprefixed names are view 1's), and `Paper` opens no web view: the
-    /// Viewer paints the print layout.
+    /// to the web view (the unprefixed names are view 1's); its `Layout` too: `Print` is the page as its sheets, and
+    /// `Raw` opens no web view, for the Viewer paints the definition.
     #[test]
-    fn a_viewers_form_factor_and_mode_go_to_its_web_view_and_paper_opens_none() {
+    fn a_viewers_layout_form_factor_and_mode_go_to_its_web_view() {
         let (ev_tx, _ev_rx) = mpsc::channel();
         let (input_tx, _input_rx) = mpsc::channel();
         let mut body = timer_body(ev_tx, input_tx, Arc::new(AtomicUsize::new(0)));
-        let viewers = [("VWR-TABLET", "Tablet", "ReadOnly"), ("VWR-PAPER", "Paper", "Interactive"), ("VWR-KIOSK", "Auto", "Kiosk")];
+        let viewers = [
+            ("VWR-TABLET", "Web", "Tablet", "ReadOnly"),
+            ("VWR-PAPER", "Web", "Paper", "Interactive"),
+            ("VWR-PRINT", "Print", "Auto", "Interactive"),
+            ("VWR-RAW", "Raw", "Auto", "Interactive"),
+            ("VWR-KIOSK", "Web", "Auto", "Kiosk"),
+        ];
         body.controls = viewers
             .iter()
-            .map(|(id, _, _)| {
+            .map(|(id, ..)| {
                 let mut c = cobolt_forms::Control::new(*id, cobolt_forms::ControlType::Viewer, 0, 0);
                 c.set_prop("Source", cobolt_forms::PropValue::String("insight:sales-performance-2026".into()));
                 c
             })
             .collect();
-        for (id, form_factor, mode) in viewers {
+        for (id, layout, form_factor, mode) in viewers {
             let s = body.state_entry_mut(id);
+            s.set("Layout", layout.to_owned());
             s.set("_LoadedSource", "insight:sales-performance-2026".to_owned());
             s.set("Format", "Insight".to_owned());
             s.set("InsightVersion", "1".to_owned());
@@ -11716,7 +11722,7 @@ mod parity {
         }
         let found = body.insight_viewers(&egui::Context::default(), None);
         let seen: Vec<(&str, &str, &str)> = found.iter().map(|f| (f.ctrl_id.as_str(), f.view.form_factor.as_str(), f.view.mode.as_str())).collect();
-        assert_eq!(seen, [("VWR-TABLET", "tablet", "readonly"), ("VWR-KIOSK", "", "kiosk")]);
+        assert_eq!(seen, [("VWR-TABLET", "tablet", "readonly"), ("VWR-PAPER", "paper", "interactive"), ("VWR-PRINT", "paper", "interactive"), ("VWR-KIOSK", "", "kiosk")]);
     }
 
     /// Operator (2026-09-27): PowerChat's Documents upload — "I can select the

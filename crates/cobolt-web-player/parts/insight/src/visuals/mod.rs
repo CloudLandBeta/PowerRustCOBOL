@@ -44,7 +44,7 @@ use cobolt_insight::fields::{slot_caption, PageField, Slot};
 use cobolt_insight::model::semantic::Better;
 pub(crate) use cobolt_insight::contrast;
 use cobolt_insight::look;
-use cobolt_insight::model::{Ease, Enter, Scheme, Style, Theme, Visual, VisualKind};
+use cobolt_insight::model::{Color, Ease, Enter, Scheme, Style, Theme, Visual, VisualKind};
 use cobolt_insight::player::Answered;
 use serde_json::Value;
 
@@ -105,6 +105,20 @@ impl Paint {
     pub fn for_scheme(scheme: Scheme) -> Paint {
         let c = contrast::card_colors(&Theme::default(), None);
         Paint::build(c, scheme, &Style::default(), "", look::Ground::flat(c.card))
+    }
+
+    /// The colors `visual` prints with (spec 117 §12): dark text on white whatever the theme, with no gradient, shadow
+    /// or glow. The series keep their colors, darker where they would be lost on the paper.
+    pub fn printed(theme: &Theme, visual: &Visual) -> Paint {
+        let worn = Paint::of(theme, visual);
+        let colors = (0..worn.palette.len()).map(|i| {
+            let c = contrast::mark_on(rgb3(worn.known_by(i)), contrast::WHITE, PRINTED_MARK);
+            Color::parse(&contrast::hex(c)).expect("#rrggbb is a color")
+        });
+        let look = Style { bg: Color::parse("#ffffff"), colors: colors.collect(), mark_radius: look::resolve(theme, visual.style.as_ref()).mark_radius, ..Style::default() };
+        let plain = Theme::default();
+        // Its own name: the page on the screen has the same visual, and a name is one element's.
+        Paint::build(contrast::look_colors(&plain, &look), visual.scheme, &look, &format!("{}-print", visual.id), look::card_ground(&plain, &look))
     }
 
     fn build(c: contrast::CardColors, scheme: Scheme, look: &Style, id: &str, ground: look::Ground) -> Paint {
@@ -218,6 +232,9 @@ pub const DRAWN: [VisualKind; 12] = [
 /// The height of the line of credits.
 const CREDIT: f64 = 14.0;
 
+/// The least contrast of a printed mark with the paper (WCAG's for a graphic).
+const PRINTED_MARK: f64 = 3.0;
+
 /// Draw `visual` from `answer`, for a card body `w` × `h` CSS pixels.
 pub fn draw(visual: &Visual, fields: &[PageField], answer: &Answered, w: f64, h: f64, paint: &Paint, motion: &Motion) -> Result<Drawn, String> {
     let still = motion.reduce || !visual.anim || (motion.previous.is_none() && !paint.grow);
@@ -240,20 +257,42 @@ pub fn draw(visual: &Visual, fields: &[PageField], answer: &Answered, w: f64, h:
         VisualKind::Bar3d => bar3d::draw(&cx, answer)?,
     };
     if credit > 0.0 {
-        let line = answer.credits.join(" · ");
-        // Smaller when the visual is narrow; whole on hover whatever its size.
-        let size = (cx.w / (line.chars().count() as f64 * 0.52)).clamp(6.0, 9.0);
-        markup.push_str(&format!(
-            "<svg class=\"pr-iv pr-iv-credit\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {0} {CREDIT}\" width=\"{0}\" height=\"{CREDIT}\"><title>{1}</title><text x=\"{2}\" y=\"{3}\" text-anchor=\"end\" font-size=\"{size:.1}\" fill=\"{4}\">{1}</text></svg>",
-            cx.w,
-            esc(&line),
-            cx.w - 2.0,
-            CREDIT - 4.0,
-            rgb(paint.muted)
-        ));
+        markup.push_str(&credits(answer, cx.w, None, paint));
     }
     let nodes = markup.matches('<').count() - markup.matches("</").count();
     Ok(Drawn { markup, nodes, colors: paint.colors() })
+}
+
+/// The line of credits under a visual `w` wide: after it, or `down` px from the top of the picture it is drawn in.
+fn credits(answer: &Answered, w: f64, down: Option<f64>, paint: &Paint) -> String {
+    let line = answer.credits.join(" · ");
+    // Smaller when the visual is narrow; whole on hover whatever its size.
+    let size = (w / (line.chars().count() as f64 * 0.52)).clamp(6.0, 9.0);
+    format!(
+        "<svg class=\"pr-iv pr-iv-credit\" xmlns=\"http://www.w3.org/2000/svg\"{down} viewBox=\"0 0 {w} {CREDIT}\" width=\"{w}\" height=\"{CREDIT}\"><title>{line}</title><text x=\"{x}\" y=\"{y}\" text-anchor=\"end\" font-size=\"{size:.1}\" fill=\"{fill}\">{line}</text></svg>",
+        down = down.map_or_else(String::new, |y| format!(" y=\"{}\"", num(y))),
+        line = esc(&line),
+        x = w - 2.0,
+        y = CREDIT - 4.0,
+        fill = rgb(paint.muted)
+    )
+}
+
+/// `visual` as it prints, `w` × `h`: the finished picture, all of it SVG. A table shows the rows that fit, and how many
+/// it has besides.
+pub fn printed(visual: &Visual, fields: &[PageField], answer: &Answered, w: f64, h: f64, paint: &Paint, highlight: &[String], band: bool) -> Result<String, String> {
+    let motion = Motion { highlight, band, ..Motion::still() };
+    let credit = if answer.credits.is_empty() { 0.0 } else { CREDIT };
+    let bare = Answered { credits: Vec::new(), ..answer.clone() };
+    let mut out = if visual.kind == VisualKind::Table {
+        table::printed(&Cx { visual, fields, w: w.max(40.0), h: (h - credit).max(30.0), paint, motion }, &bare)?
+    } else {
+        draw(visual, fields, &bare, w, h - credit, paint, &motion)?.markup
+    };
+    if credit > 0.0 {
+        out.push_str(&credits(answer, w, Some(h - credit), paint));
+    }
+    Ok(out)
 }
 
 /// The name the files use for a kind.

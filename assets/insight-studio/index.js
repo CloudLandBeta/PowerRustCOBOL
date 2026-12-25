@@ -13,7 +13,7 @@ import init, { shell, lang, queries_pane, visuals_pane, drop_visual, copy_visual
   look_pane, look_change, look_place, theme_open, theme_check, theme_save, theme_delete,
   paper_view, paper_change, paper_copy, page_add, templates_pane } from './studio.js';
 // How a page and its cards look and move (spec 125): the published page's own code, so the canvas shows what is published.
-import { setColors, prDressPage, prDressCard, prPlace, prEnter, prGrow, prPointer, prSheets } from './part/look.js';
+import { setColors, prDressPage, prDressCard, prPlace, prEnter, prGrow, prPointer, prSheets, prBoard, prShowSheets, prPrintsAs } from './part/look.js';
 
 const ready = init();
 // The rails (T47): declared before `state`, whose panes are read from the page's storage.
@@ -26,7 +26,7 @@ const MIN_STAGE = 360;
 
 const state = {
   lang: 'en', id: '', opened: null, catalog: null, query: '', samples: {}, undo: 0, redo: 0, clip: '',
-  page: '', ff: 'desktop', canvas: null, drawing: 0, left: 'visuals', inspector: 'format', preview: false, unanswered: false,
+  page: '', ff: 'desktop', messages: new Map(), canvas: null, drawing: 0, left: 'visuals', inspector: 'format', preview: false, unanswered: false,
   // Preview's reader (T55): each visual's last answer (to redraw its highlight, to brush it), the filter bar's chips, the
   // document and page the part's session belongs to, and a brush being dragged.
   answers: new Map(), chips: [], openedDoc: '', openedPage: '', holder: null, brushing: null, suppressClick: false,
@@ -88,6 +88,7 @@ function cardOf(root, visual) {
 }
 
 function message(root, visual, text) {
+  state.messages.set(visual, text);
   const body = cardOf(root, visual)?.querySelector('.pr-insight-body');
   if (!body) return;
   body.classList.remove('pr-insight-busy');
@@ -135,6 +136,18 @@ async function askSheets(root, generation, r) {
   }
 }
 
+// A dashboard page as it prints (§12): its visuals as they are now, on the sheets the Desktop layout makes. The Paper
+// button shows them, and the browser's own Print prints them from any layout, in Design and in Preview.
+const dashboard = () => ({ part, page: state.page, answers: state.answers, messages: state.messages });
+const onPaper = () => state.ff === 'paper' && !paperPage();
+const gridFf = () => (state.ff === 'paper' ? 'desktop' : state.ff); // the layout an edit changes
+prPrintsAs(() => (part && state.canvas && !paperPage() && state.answers.size + state.messages.size > 0 ? dashboard() : null));
+
+function showBoard() {
+  const body = onPaper() && state.holder && state.holder.querySelector('.pr-insight-sheets > .pr-insight-body');
+  if (body) prShowSheets(body, prBoard(dashboard()), { part, words: state.canvas.paperWords });
+}
+
 async function ask(root, generation, r) {
   if (r.paper) return askSheets(root, generation, r);
   if (state.canvas.broken[r.visual]) return message(root, r.visual, state.canvas.broken[r.visual]);
@@ -149,6 +162,7 @@ async function ask(root, generation, r) {
       return message(root, r.visual, answer.message || (answer.status === '90' ? 'The data could not be read.' : '—'));
     }
     state.answers.set(r.visual, answer);
+    state.messages.delete(r.visual);
     // In Preview a visual comes in as it does published; while designing it is simply there.
     if (state.preview && state.entering) grow(root, r.visual, answer);
     else drawCard(root, r.visual, answer);
@@ -192,6 +206,10 @@ function relook(text) {
     partCall('visit', { page: state.page });
     const sk = partCall('skeleton', { page: state.page, formFactor: state.ff });
     const ids = (s) => s.cards.map((c) => c.visual).sort().join(' ');
+    if (sk.paper && !sk.report && state.sk.paper && state.holder.firstElementChild) {
+      showBoard();
+      return true;
+    }
     if (sk.paper || ids(sk) !== ids(state.sk) || !state.holder.firstElementChild) return false;
     dress(state.holder, sk);
     for (const [visual, answer] of state.answers) drawCard(state.holder, visual, answer);
@@ -229,6 +247,7 @@ async function drawCanvas() {
   }
   if (generation !== state.drawing) return;
   state.answers.clear();
+  state.messages.clear();
   paintPages(state.canvas.pages);
   paintFormFactor(null);
   const root = document.createElement('div');
@@ -272,6 +291,7 @@ async function drawCanvas() {
   state.entered = state.preview ? state.page : '';
   if (state.entering) sk.cards.forEach((c, i) => { const card = cardOf(holder, c.visual); if (card) prEnter(card, i); });
   await Promise.all(partCall('requests', { page: state.page, version: 'draft' }).map((r) => ask(holder, generation, r)));
+  if (generation === state.drawing) showBoard();
 }
 
 // ── Preview's reader (T55): the published page's gestures, on the same part ──────────────────────────────────
@@ -370,7 +390,7 @@ function gesture(kind, arg) {
   // The others keep their data; their highlight may have changed.
   for (const [visual, answer] of state.answers) if (!asked.has(visual)) drawCard(state.holder, visual, answer);
   const generation = state.drawing;
-  out.requests.forEach((r) => ask(state.holder, generation, r));
+  Promise.all(out.requests.map((r) => ask(state.holder, generation, r))).then(() => { if (generation === state.drawing) showBoard(); });
 }
 
 function previewClick(ev, card) {
@@ -427,8 +447,7 @@ function paintFormFactor(columns) {
   for (const b of app().querySelectorAll('.ffs .ff[data-ff]')) {
     b.classList.toggle('on', b.dataset.ff === shown);
     b.setAttribute('aria-pressed', String(b.dataset.ff === shown));
-    b.disabled = (b.dataset.ff === 'paper') !== paper;
-    if (b.dataset.later) b.title = paper ? b.dataset.name : b.dataset.later;
+    b.disabled = paper && b.dataset.ff !== 'paper';
   }
   const device = app().querySelector('.device');
   if (device) device.dataset.ff = shown;
@@ -589,7 +608,7 @@ function paintStyle() {
   const at = pane.contains(document.activeElement) ? document.activeElement : null;
   const [look, value, place] = at ? [at.dataset.look, at.dataset.value, at.dataset.place] : [];
   const top = pane.scrollTop;
-  pane.innerHTML = look_pane(request({ visuals: state.picked, ff: state.ff, edit: state.theme || undefined }));
+  pane.innerHTML = look_pane(request({ visuals: state.picked, ff: gridFf(), edit: state.theme || undefined }));
   for (const d of pane.querySelectorAll('details')) d.open = open.has(d.dataset.sect);
   pane.scrollTop = top;
   const again = look
@@ -674,7 +693,7 @@ const lookValue = (el) => {
 async function lookSend(make, arg, play) {
   let made;
   try {
-    made = JSON.parse(make(request(Object.assign({ visuals: state.picked, ff: state.ff }, arg))));
+    made = JSON.parse(make(request(Object.assign({ visuals: state.picked, ff: gridFf() }, arg))));
   } catch (e) {
     status(String(e), true);
     paintStyle();
@@ -1430,7 +1449,7 @@ document.addEventListener('click', (ev) => {
     addPagePop(t.getAttribute('aria-expanded') !== 'true');
   } else if (t.dataset.addpage || t.dataset.ptemplate) {
     addPage(t.dataset.addpage || t.dataset.ptemplate);
-  } else if (t.classList.contains('ff') && t.dataset.ff && t.dataset.ff !== 'paper') {
+  } else if (t.classList.contains('ff') && t.dataset.ff && !paperPage()) {
     state.ff = t.dataset.ff;
     drawCanvas();
   } else if ((t.dataset.action === 'undo' || t.dataset.action === 'redo') && state.data) {

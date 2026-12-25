@@ -22367,8 +22367,14 @@ than 860 px they stack, open: the left rail, the inspector, then the page.
 **What comes in a later version is shown, disabled.** The Studio already shows where these will be,
 and each says *Not in this version yet* when you point at it: **Viewing as**, **Export**,
 **Share** and **Publish** in the title bar (publish and export from the insight's menu in the IDE),
-**Paper** on a dashboard page, the **Layers** tab, **Ask** (✦ in the toolbar), and the **Notes** and
-**Code** tabs.
+the **Layers** tab, **Ask** (✦ in the toolbar), and the **Notes** and **Code** tabs.
+
+**Paper shows a dashboard page as it prints.** Its visuals are laid out as on the Desktop, dark on white
+whatever the theme, on landscape sheets: Letter where that is the custom, A4 elsewhere, by the reader's
+language. A row of visuals is never cut between two sheets. A row taller than a sheet has a sheet of its
+own and is made smaller to fit. The sheets show the values the page has, and each has the insight's and
+the page's names, its number and the time. A table prints the rows its card has room for, then how many
+it left out. What you change in the Format and Style tabs while **Paper** is on is the Desktop layout.
 
 **A card nobody colored is dark.** With the theme's card left as *Auto*, a card is the dark glass
 panel of the Spatial theme, and its text is near-white. Pick a card color in the Format tab to
@@ -22965,7 +22971,7 @@ second view's when the Viewer is split.
 
 | Property | Meaning |
 |---|---|
-| `InsightFormFactor` | `Auto` (default; chosen by the control's own width), `Desktop`, `Tablet`, `Phone` or `Paper`. `Paper` shows the print layout, whatever the `Layout`. *In this version that is the page's summary: its name, its page and its visuals or bands, without data.* To show a paper report page with its data, use `Auto`. |
+| `InsightFormFactor` | `Auto` (default; chosen by the control's own width), `Desktop`, `Tablet`, `Phone` or `Paper`. `Paper` shows the print layout, whatever the `Layout`: a dashboard page's sheets, as the Studio's **Paper** does, or a paper report page's. An insight published before 2.1.269 does not have a dashboard's print layout: publish it again. |
 | `InsightMode` | `Interactive` (default: a click selects and filters), `ReadOnly` (a click or a drag selects nothing; the program's filters still apply) or `Kiosk` (no toolbar; the next page every 30 seconds while nobody touches the page). |
 | `InsightFilters` | The filters, as JSON: `{"slicers":[{"field":"channel","values":["Retail"]}]}`. Set in the designer, they are the initial filters. A slicer holds `values`, or a range as `"from"` and `"to"` (one or both). A slicer on the field of one of the insight's own filters sets that filter. |
 | `InsightIdentity` | The AwsCognito control of the same form whose signed-in user the insight's data calls are made as, so the model's row and column policies apply to that user. Each call carries that user's access token, read when the call is made; the page never sees it. With no one signed in, the calls fail and the visuals say so. A name that is not an AwsCognito control of the form sets `LastError` and raises `onError`, and the insight does not run. Leave it empty to read the data as the application (its `COBOLT_BACKEND_TOKEN`, or no token), or as the computer's user on a local Backend: see *The computer's user* below. The Backend must accept the user pool's tokens: see the note below. |
@@ -22980,8 +22986,14 @@ second view's when the Viewer is split.
 `onInsightVersionChanged` and `onInsightArchived`, besides the Viewer's own `onLoaded` and
 `onError`. (`onInsightAsked` belongs to asking in words, which comes later.)
 
-**Layouts.** `Web` is the interactive page. `Print` and `Page` show the page's print layout on a
-paper sheet, and `Raw` shows `insight.cins`. `Streamed` is refused with its reason.
+**Layouts.** `Web` is the interactive page. `Print` and `Page` show the page's print layout, with its
+data, as `Paper` does. (`Page`, a document's own default, becomes `Web` when an insight loads: use `Print`
+in the designer.) `Raw` shows `insight.cins`. `Streamed` is refused with its reason.
+
+**Printing a dashboard page.** In a browser, the browser's own Print command prints its sheets and nothing
+else of the page, one to a sheet of paper, at their true size; it also saves them as a PDF. On a desktop
+form, `Print()` and `SaveAsPdf` still give a dashboard page's summary, without data: that comes in a later
+version.
 
 > **Note — the Backend must accept the user's token.** With `InsightIdentity`, the Backend checks
 > the user's Cognito access token as it checks any other caller's. Give the Backend the same user
@@ -23225,9 +23237,9 @@ installed, replaces what they changed. On a development computer,
   keeps the player it was published with, which draws eight: publish the insight again to see its
   treemaps, scatters, heatmaps and 3D columns.
 - **Not yet:** asking in words, notes, export, sharing, data sources other than SQL, indexed,
-  CSV, JSON and Excel files, REST services, files on Amazon S3 and COBOL programs, and a print
-  layout of a dashboard page: `Paper`, `Print` and `SaveAsPdf` give its summary, not its charts. A
-  paper report page prints whole.
+  CSV, JSON and Excel files, REST services, files on Amazon S3 and COBOL programs, and
+  `Print()` and `SaveAsPdf` of a dashboard page on a desktop form: they give its summary, not its
+  charts. A paper report page prints whole.
 - **Identity and Backend.** The page reads its data through the Backend the form was given
   (`COBOLT_BACKEND_URL`), as the application, as the user of its `InsightIdentity`, or, on a
   local Backend with `local_os_user`, as the computer's user.

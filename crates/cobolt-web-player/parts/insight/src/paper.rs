@@ -4,7 +4,7 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! Paper report pages in the player (spec 117 §12, T78).
+//! Paper report pages in the player (spec 117 §12, T78); [`crate::board`] prints a dashboard page.
 //!
 //! A paper page has one card, [`ROWS`], which holds its sheets. The host asks its request as it asks a visual's, but
 //! gives each answer to [`Player::paper`], which says what to ask next, as a report's rows come in parts, and at the end
@@ -16,6 +16,7 @@ use cobolt_insight::paper::{lay_out, svg, Document, Locale, Run};
 use cobolt_insight::player::{call_frame, Answered, Next, PageParts, PlayerDoc};
 use serde_json::{json, Value};
 
+use crate::board::Printed;
 use crate::{escape, Player};
 
 /// The card of a paper page's sheets, named as its request is.
@@ -27,6 +28,8 @@ pub struct Sheets {
     page: String,
     parts: PageParts,
     laid_out: Option<Document>,
+    /// A dashboard page's print layout, when that is what is shown or printed.
+    pub(crate) board: Option<Printed>,
 }
 
 /// The page's card, empty.
@@ -55,7 +58,7 @@ impl Player {
         let page = self.doc.page(page).map_err(|e| e.message)?;
         let paper = page.paper.as_ref().ok_or_else(|| format!("The page {} is not a paper report page.", page.name))?;
         let slicers = self.session.filters(&self.doc, page).1;
-        if answer.is_none() || self.sheets.page != page.id {
+        if answer.is_none() || self.sheets.page != page.id || self.sheets.board.is_some() {
             self.sheets = Sheets { page: page.id.clone(), ..Sheets::default() };
         }
         let next = match (answer, query(page)) {
@@ -86,8 +89,11 @@ impl Player {
         Ok(said)
     }
 
-    /// The sheet `at`, from 0, as SVG.
+    /// The sheet `at`, from 0, as SVG: of the page laid out last.
     pub fn sheet(&self, at: usize) -> Result<String, String> {
+        if let Some(b) = &self.sheets.board {
+            return self.board_sheet(b, at);
+        }
         let d = self.sheets.laid_out.as_ref().filter(|d| at < d.sheets.len()).ok_or_else(|| format!("There is no sheet {}.", at + 1))?;
         Ok(svg(d, at, &|name| self.doc.insight.pictures.get(name).cloned()))
     }

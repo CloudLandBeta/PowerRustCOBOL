@@ -266,8 +266,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .device[data-ff="phone"] .screen { border: 7px solid var(--bezel); border-radius: 34px; padding: 18px 10px 22px; }
 /* The band designer (T79): the page's bands at true size, wider than the stage or not. The sheet is white in either look of
    the Studio, as it prints. */
-.device[data-ff="paper"] { width: max-content; min-width: 100%; }
-.device[data-ff="paper"] .screen { width: max-content; margin: 0 auto; }
+.device[data-ff="paper"]:has(.bands) { width: max-content; min-width: 100%; }
+.device[data-ff="paper"]:has(.bands) .screen { width: max-content; margin: 0 auto; }
 .bands { display: block; margin: 0 auto; user-select: none; touch-action: none; }
 .bands .strip { fill: #e3e7ee; }
 .bands .strip-t { font-size: 10.5px; font-weight: 600; fill: #4a5468; }

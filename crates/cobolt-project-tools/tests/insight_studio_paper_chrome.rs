@@ -6,7 +6,8 @@
 
 //! **The band designer in Chrome** (spec 117 §12.3, T79).
 //!
-//! The built Studio is served on a copy of `examples/PowerInsights` and driven as a developer drives it: a template adds
+//! The built Studio is served on a copy of `examples/PowerInsights` and driven as a developer drives it: **Paper** shows a
+//! dashboard page as the sheets it prints on; a template adds
 //! a paper report page; an element is clicked, dragged to another band, made wider by its corner, nudged with an arrow,
 //! removed and brought back; a band is made taller by its edge; an element is dropped from the rail; settings are typed;
 //! a page is added from the + menu, renamed and removed; and a page whose rows are its own text shows its sheets in
@@ -158,6 +159,16 @@ fn a_paper_page_is_designed_with_the_mouse_and_the_keyboard() {
     page.navigate(&server.launch_url(Some(ID)).unwrap()).unwrap();
     let mut s = Studio { page, draft: proj.join("insights").join(ID).join("insight.cins") };
     s.until("the canvas did not draw", |s| s.page.eval("!!document.querySelector('.canvas .pr-insight-card')").unwrap() == true);
+
+    // The dashboard page as it prints: its sheets, landscape, in place of its cards; the cards come back as they were.
+    let cards = s.page.eval("document.querySelectorAll('.canvas .pr-insight-card').length").unwrap().as_u64().unwrap();
+    s.click("button[data-ff=paper]");
+    s.until("the dashboard's sheets did not show", |s| s.page.eval("!!document.querySelector('.canvas .pr-insight-sheet svg')").unwrap() == true);
+    let seen = s.page.eval("(() => { const r = document.querySelector('.canvas .pr-insight-sheet').getBoundingClientRect(); return JSON.stringify([document.querySelector('.canvas .pr-insight-sheet').textContent.includes('Revenue'), r.width > r.height && r.width > 500 && r.right <= innerWidth, document.querySelector('button[data-ff=paper]').getAttribute('aria-pressed'), document.querySelectorAll('.canvas .pr-insight-card').length]); })()").unwrap();
+    assert_eq!(seen, "[true,true,\"true\",1]");
+    s.shot("dashboard");
+    s.click("button[data-ff=desktop]");
+    s.until("the cards did not come back", |s| s.page.eval("document.querySelectorAll('.canvas .pr-insight-card').length").unwrap().as_u64() == Some(cards));
 
     // A template, from its tab: the page is added and its bands show, with its elements in the rail.
     s.click("[data-ltab=templates]");

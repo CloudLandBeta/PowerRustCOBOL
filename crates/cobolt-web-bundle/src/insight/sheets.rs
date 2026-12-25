@@ -4,12 +4,12 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! A paper report page in the browser (spec 117 T78): the script the published page and the Studio's canvas share. It is
-//! written here because this crate keeps no JavaScript files.
+//! An insight's sheets in the browser (spec 117 §12): a paper report page's (T78), and a dashboard page's as it prints. The
+//! script the published page and the Studio's canvas share. It is written here because this crate keeps no JavaScript files.
 
 pub(super) const SHEETS_JS: &str = r###"
-// ── a paper report page: its sheets, and printing them (spec 117 §12) ─────────
-// The part reads the rows, lays the sheets out and draws each one; this shows them and prints them at their true size.
+// ── a page's sheets, and printing them (spec 117 §12) ─────────────────────────
+// The part lays the sheets out and draws each one; this shows them and prints them at their true size.
 
 let prShown = null; // the sheets on the page: { body, width, height, count, sheet }
 
@@ -17,8 +17,7 @@ let prShown = null; // the sheets on the page: { body, width, height, count, she
 // the RETURNING group's text, `live()`, false once the reader asked something newer, and `words`.
 async function prSheets(body, o) {
   const step = (returning) => JSON.parse(o.part.paper(JSON.stringify({
-    page: o.page, version: o.version, returning, language: navigator.language,
-    printed: new Date().toLocaleString(navigator.language, { dateStyle: 'short', timeStyle: 'short' }),
+    page: o.page, version: o.version, returning, language: navigator.language, printed: prNow(),
   })));
   let said = step();
   while (said.frame) {
@@ -26,6 +25,22 @@ async function prSheets(body, o) {
     if (!o.live()) return;
     said = step(returning);
   }
+  prShowSheets(body, said, o);
+}
+
+const prNow = () => new Date().toLocaleString(navigator.language, { dateStyle: 'short', timeStyle: 'short' });
+
+// A dashboard page as it prints, from the answers its visuals have: how many sheets, and their size. `o`: `part`, `page`,
+// and `answers` and `messages`, each a Map by visual.
+function prBoard(o) {
+  return JSON.parse(o.part.board(JSON.stringify({
+    page: o.page, answers: Object.fromEntries(o.answers), messages: Object.fromEntries(o.messages),
+    printed: prNow(), language: navigator.language,
+  })));
+}
+
+// Shows the sheets the part laid out last, as `said`.
+function prShowSheets(body, said, o) {
   const w = o.words;
   const bar = document.createElement('div');
   bar.className = 'pr-insight-paperbar';
@@ -78,11 +93,25 @@ async function prSheets(body, o) {
   for (const el of body.querySelectorAll('.pr-insight-sheet')) near.observe(el);
 }
 
+// What a dashboard page on the screen prints as: a function that answers what prBoard is given, or null for a page that
+// prints as it is.
+let prDashboard = () => null;
+const prPrintsAs = (what) => { prDashboard = what; };
+
+function prToPrint() {
+  if (prShown && prShown.body.isConnected) return prShown;
+  const o = prDashboard();
+  if (!o) return null;
+  const said = prBoard(o);
+  return { width: said.width, height: said.height, count: said.sheets, sheet: (at) => o.part.sheet(at) };
+}
+
 // Printing, from the button or the browser's own command: only the sheets, one to a printed page, at their true size.
 let prPrinting = null;
 addEventListener('beforeprint', () => {
-  if (prPrinting || !prShown || !prShown.body.isConnected) return;
-  const { width, height, count, sheet } = prShown;
+  const shown = prPrinting ? null : prToPrint();
+  if (!shown) return;
+  const { width, height, count, sheet } = shown;
   const box = document.createElement('div');
   box.className = 'pr-insight-print';
   let html = '';

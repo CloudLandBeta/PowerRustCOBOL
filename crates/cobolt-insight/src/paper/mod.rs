@@ -10,6 +10,7 @@
 //! and barcodes, each at its place. The preview, the browser's print, the PDF and a batch run draw that one document,
 //! so they have the same sheets (A12). [`problems`] is what Check says about a page before it has any rows.
 
+pub mod board;
 mod chart;
 mod check;
 pub mod format;

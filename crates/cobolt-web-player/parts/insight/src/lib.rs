@@ -20,13 +20,15 @@
 //!   each answering the frames of the visuals they change, the filter bar's chips and a toast;
 //! - [`filters`], [`offer`] and [`offered`]: the filter bar's controls, one for each of the insight's filters, and the
 //!   values their lists offer ([`bar`]);
-//! - [`paper`] and [`sheet`]: the sheets of a paper report page ([`paper`](mod@paper)).
+//! - [`paper`], [`board`] and [`sheet`]: the sheets of a paper report page ([`paper`](mod@paper)), and of a dashboard
+//!   page as it prints ([`board`](mod@board)).
 //!
 //! The part never opens a connection or holds a token: the host sends the frames, as it sends the
 //! module's calls.
 
 pub mod backdrop;
 pub mod bar;
+pub mod board;
 pub mod cross;
 pub mod paper;
 pub mod visuals;
@@ -70,13 +72,23 @@ impl Player {
     /// The cards of page `page` on `ff`, and the page's markup: a grid of `ff`'s columns with one
     /// card per visual at its cell.
     pub fn skeleton(&self, page: &str, ff: FormFactor) -> Result<Value, String> {
+        self.skeleton_of(page, ff, false)
+    }
+
+    /// The same for a page shown as its sheets, whatever kind of page it is: one card, for the sheets.
+    pub fn paper_skeleton(&self, page: &str) -> Result<Value, String> {
+        self.skeleton_of(page, FormFactor::Desktop, true)
+    }
+
+    fn skeleton_of(&self, page: &str, ff: FormFactor, sheets: bool) -> Result<Value, String> {
         let page = self.doc.page(page).map_err(|e| e.message)?;
-        let placed = cards(page, ff);
+        let sheets = sheets || page.paper.is_some();
+        let placed = if sheets { Vec::new() } else { cards(page, ff) };
         // No style attribute (the host's CSP is `style-src 'self'`): the host places each card and colors the
         // page and the cards from `cards`, `canvas` and `columns` through the CSSOM.
         let theme = &self.doc.insight.theme;
         let canvas = look::canvas(theme);
-        let mut html = format!("<div class=\"pr-insight-page{}\" data-page=\"{}\" data-form-factor=\"{}\">", if page.paper.is_some() { " pr-insight-paper" } else { "" }, escape(&page.id), ff.name());
+        let mut html = format!("<div class=\"pr-insight-page{}\" data-page=\"{}\" data-form-factor=\"{}\">", if sheets { " pr-insight-paper" } else { "" }, escape(&page.id), ff.name());
         let mut list = Vec::new();
         for c in &placed {
             let v = c.visual;
@@ -96,7 +108,7 @@ impl Player {
                 "look": card_look(&worn, v),
             }));
         }
-        if page.paper.is_some() {
+        if sheets {
             html.push_str(&paper::card(page));
         }
         html.push_str("</div>");
@@ -106,7 +118,7 @@ impl Player {
         let (ground, ink) = look::page_colors(&canvas);
         let dark = cobolt_insight::contrast::luminance(ink) > cobolt_insight::contrast::luminance(ground);
         let (ground, ink) = (cobolt_insight::contrast::hex(ground), cobolt_insight::contrast::hex(ink));
-        Ok(json!({ "ground": ground, "ink": ink, "dark": dark, "page": page.id, "paper": page.paper.is_some(), "formFactor": ff.name(), "columns": ff.columns(), "canvas": look::canvas_css(&canvas), "backdrop": backdrop, "bottom": bottom, "cards": list, "html": html }))
+        Ok(json!({ "ground": ground, "ink": ink, "dark": dark, "page": page.id, "paper": sheets, "report": page.paper.is_some(), "formFactor": ff.name(), "columns": ff.columns(), "canvas": look::canvas_css(&canvas), "backdrop": backdrop, "bottom": bottom, "cards": list, "html": html }))
     }
 
     /// What each visual of page `page` sends against `version` (`draft` or a version number): the
@@ -239,7 +251,7 @@ pub fn read_answer(text: &str) -> Result<Value, String> {
 /// The form factor an argument names: `formFactor`, else the one `width` falls in, else Desktop.
 fn form_factor(arg: &Value) -> Result<FormFactor, String> {
     if let Some(name) = arg.get("formFactor").and_then(Value::as_str) {
-        return FormFactor::from_name(name).ok_or_else(|| format!("{name} is not a form factor: use desktop, tablet or phone."));
+        return FormFactor::from_name(name).ok_or_else(|| format!("{name} is not a form factor: use desktop, tablet, phone or paper."));
     }
     Ok(arg.get("width").and_then(Value::as_u64).map_or(FormFactor::Desktop, |w| FormFactor::for_width(w.min(u32::MAX as u64) as u32)))
 }
@@ -398,11 +410,15 @@ pub fn open(document: &str) -> Result<String, JsError> {
     Ok(summary)
 }
 
-/// The skeleton of a page of the open insight: `{"page", "formFactor"}` or `{"page", "width"}`.
+/// The skeleton of a page of the open insight: `{"page", "formFactor"}` or `{"page", "width"}`. The form factor `paper`
+/// is the page's sheets.
 #[wasm_bindgen]
 pub fn skeleton(arg: &str) -> Result<String, JsError> {
     let run = || -> Result<String, String> {
         let arg = argument(arg)?;
+        if text_of(&arg, "formFactor") == "paper" {
+            return with_open(|p| p.paper_skeleton(&text_of(&arg, "page"))).map(|v| v.to_string());
+        }
         let ff = form_factor(&arg)?;
         with_open(|p| p.skeleton(&text_of(&arg, "page"), ff)).map(|v| v.to_string())
     };
@@ -447,7 +463,17 @@ pub fn paper(arg: &str) -> Result<String, JsError> {
     run().map_err(|e| JsError::new(&e))
 }
 
-/// A sheet of the paper report page laid out last, from 0, as SVG.
+/// A dashboard page as it prints: see [`Player::board`].
+#[wasm_bindgen]
+pub fn board(arg: &str) -> Result<String, JsError> {
+    let run = || -> Result<String, String> {
+        let arg = argument(arg)?;
+        with_open_mut(|p| p.board(&arg)).map(|v| v.to_string())
+    };
+    run().map_err(|e| JsError::new(&e))
+}
+
+/// A sheet of the page laid out last by [`paper`] or [`board`], from 0, as SVG.
 #[wasm_bindgen]
 pub fn sheet(at: usize) -> Result<String, JsError> {
     with_open(|p| p.sheet(at)).map_err(|e| JsError::new(&e))

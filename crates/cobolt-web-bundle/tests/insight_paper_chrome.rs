@@ -5,7 +5,8 @@
 // See the LICENSE file in the project root for full license information.
 
 //! Spec 117 T78, A12: a published insight's paper report page in a real browser. It reads its rows in parts, shows its
-//! sheets, and prints them and nothing else: one sheet to a page, at its true size.
+//! sheets, and prints them and nothing else: one sheet to a page, at its true size. A dashboard page prints on landscape
+//! sheets of its visuals, and shows them when its form asks for `Paper` (§12).
 //!
 //! With no Chrome on the machine (`CHROME` names one) the test says it was skipped, and why.
 
@@ -62,6 +63,13 @@ fn serve(files: Vec<(String, Vec<u8>)>) -> u16 {
     port
 }
 
+/// The frozen version of `insight` with its page, served; the port.
+fn publish(doc: &PlayerDoc, insight: &Insight) -> u16 {
+    let part = |f: &str| std::fs::read(format!("{ROOT}/assets/web-player/parts/insight/{f}")).unwrap();
+    let bundle = assemble_insight_bundle(&InsightBundleInput { doc, sources: &[], queries: &insight.queries, version: 3, player: "2.1.0", part_js: &part("insight.js"), part_wasm: &part("insight_bg.wasm"), entropy_len: 0 }).unwrap();
+    serve(bundle.files.iter().map(|f| (f.path.clone(), f.bytes.clone())).collect())
+}
+
 #[test]
 fn insight_paper_chrome_the_sheets_are_shown_and_printed() {
     let Some(exe) = find_chrome() else {
@@ -82,9 +90,7 @@ fn insight_paper_chrome_the_sheets_are_shown_and_printed() {
     .unwrap();
     let mut doc = PlayerDoc::new(&insight, &Default::default());
     doc.fields.insert("q".into(), serde_json::from_value(json!([{ "name": "no", "label": "No", "kind": "dimension", "ty": "integer" }, { "name": "item", "label": "Item", "kind": "dimension", "ty": "text" }])).unwrap());
-    let part = |f: &str| std::fs::read(format!("{ROOT}/assets/web-player/parts/insight/{f}")).unwrap();
-    let bundle = assemble_insight_bundle(&InsightBundleInput { doc: &doc, sources: &[], queries: &insight.queries, version: 3, player: "2.1.0", part_js: &part("insight.js"), part_wasm: &part("insight_bg.wasm"), entropy_len: 0 }).unwrap();
-    let port = serve(bundle.files.iter().map(|f| (f.path.clone(), f.bytes.clone())).collect());
+    let port = publish(&doc, &insight);
 
     let chrome = Chrome::launch(&exe).unwrap();
     let mut page = chrome.new_page().unwrap();
@@ -122,4 +128,63 @@ fn insight_paper_chrome_the_sheets_are_shown_and_printed() {
     assert_eq!(page.eval("document.querySelectorAll('.pr-insight-print').length").unwrap(), json!(0));
     assert!(page.exceptions.is_empty(), "{:#?}", page.exceptions);
     println!("T78: {sheets} sheets shown and {pages} pages printed, each 612 by 792 points");
+}
+
+/// Two months of sales for every visual, as the Backend answers a chart.
+const SALES: &str = r#"
+globalThis.prInsightHost = { call: async () => JSON.stringify({ 'IA-STATUS': '00', 'IA-TRUNCATED': 'N', 'IA-MESSAGE': '',
+  'IA-JSON': JSON.stringify({ columns: ['month', 'sales'], rows: [['Jan', 120], ['Feb', 340]] }) }), note() {} };
+"#;
+
+#[test]
+fn insight_paper_chrome_a_dashboard_prints_as_landscape_sheets() {
+    let Some(exe) = find_chrome() else {
+        println!("SKIPPED: no Chrome was found (set CHROME to a Chrome or Chromium executable to run this test)");
+        return;
+    };
+    let v = |id: &str, kind: &str, y: u32| json!({ "id": id, "type": kind, "title": format!("Sales {id}"), "query": "q", "dim": "month", "measure": "sales", "layout": { "desktop": { "x": 0, "y": y, "w": 12, "h": 5 } } });
+    let insight: Insight = serde_json::from_value(json!({
+        "format": 1, "id": "sales", "name": "Sales", "queries": [{ "id": "q", "name": "Sales", "source": "x", "lang": "sql", "text": "" }],
+        "theme": { "look": "Midnight" },
+        "pages": [{ "id": "board", "name": "Board", "visuals": [v("one", "column", 0), v("two", "line", 5), v("three", "table", 10)] }],
+    }))
+    .unwrap();
+    let mut doc = PlayerDoc::new(&insight, &Default::default());
+    doc.fields.insert("q".into(), serde_json::from_value(json!([{ "name": "month", "label": "Month", "kind": "dimension", "ty": "text" }, { "name": "sales", "label": "Sales", "kind": { "measure": "sum" }, "ty": "integer" }])).unwrap());
+    let port = publish(&doc, &insight);
+
+    let chrome = Chrome::launch(&exe).unwrap();
+    let mut page = chrome.new_page().unwrap();
+    page.call("Page.addScriptToEvaluateOnNewDocument", json!({ "source": SALES })).unwrap();
+    page.navigate(&format!("http://127.0.0.1:{port}/index.html")).unwrap();
+    page.wait_for("document.querySelectorAll('.pr-insight-body > .pr-iv').length === 3", 30).unwrap_or_else(|e| panic!("{e}\n{:#?}\n{:#?}", page.console, page.exceptions));
+
+    // Printed as it is on the screen, cards and all: its sheets come out, on the reader's own size of paper.
+    let printed = |page: &mut support::cdp::Page| -> (usize, bool, bool) {
+        let pdf = page.call("Page.printToPDF", json!({ "preferCSSPageSize": true, "printBackground": true })).unwrap();
+        let pdf = base64::engine::general_purpose::STANDARD.decode(pdf["data"].as_str().unwrap()).unwrap();
+        if let Ok(out) = std::env::var("PAPER_PDF") {
+            std::fs::write(out, &pdf).unwrap();
+        }
+        let text: String = pdf.iter().map(|b| if b.is_ascii() { *b as char } else { '?' }).collect();
+        let pages = text.matches("/Type /Page\n").count();
+        let of = |size: &str| text.matches(size).count() == pages;
+        (pages, of("/MediaBox [0 0 792 612]"), of("/MediaBox [0 0 842 595]") || text.matches("/MediaBox [0 0 841.").count() == pages)
+    };
+    let (pages, letter, a4) = printed(&mut page);
+    assert!(pages == 2 && (letter || a4), "two rows on a landscape sheet, and the third on the next: {pages} pages, Letter {letter}, A4 {a4}");
+    let after = "[document.querySelectorAll('.pr-insight-print, .pr-insight-printing').length, document.querySelectorAll('.pr-insight-body > .pr-iv').length].join()";
+    assert_eq!(page.eval(after).unwrap(), json!("0,3"), "the page is as it was");
+
+    // InsightFormFactor Paper shows them, dark on white under a dark theme, and Auto brings the cards back.
+    page.eval("prInsightSetView(JSON.stringify({ formFactor: 'paper' }))").unwrap();
+    let seen = page.eval("JSON.stringify({ sheets: document.querySelectorAll('.pr-insight-sheet').length, first: document.querySelector('.pr-insight-sheet').textContent, cards: document.querySelectorAll('.pr-insight-card:not(.pr-insight-sheets)').length })").unwrap();
+    assert!(page.wait_for("document.querySelectorAll('.pr-insight-sheet svg text').length > 0", 10).is_ok(), "{seen}");
+    let seen: Value = serde_json::from_str(page.eval("JSON.stringify({ sheets: document.querySelectorAll('.pr-insight-sheet').length, text: document.querySelector('.pr-insight-sheets').textContent, cards: document.querySelectorAll('.pr-insight-card:not(.pr-insight-sheets)').length })").unwrap().as_str().unwrap()).unwrap();
+    assert!(seen["sheets"] == 2 && seen["cards"] == 0 && seen["text"].as_str().unwrap().contains("Sales — Board") && seen["text"].as_str().unwrap().contains("Sales two"), "{seen}");
+    assert_eq!(printed(&mut page).0, 2);
+    page.eval("prInsightSetView(JSON.stringify({ formFactor: '' }))").unwrap();
+    assert_eq!(page.eval("document.querySelectorAll('.pr-insight-body > .pr-iv').length").unwrap(), json!(3));
+    assert!(page.exceptions.is_empty(), "{:#?}", page.exceptions);
+    println!("§12: a dashboard of three rows printed on {pages} landscape pages");
 }

@@ -236,7 +236,7 @@ body { margin: 0; }
 .pr-iv-table .pr-iv-num { text-align: right; font-variant-numeric: tabular-nums; }
 .pr-iv-table tr.pr-iv-dim { color: var(--pr-iv-muted); }
 
-/* A paper report page: its sheets, always white, one under the other. */
+/* A page as its sheets, always white, one under the other. */
 .pr-insight-page.pr-insight-paper { display: block; }
 .pr-insight-card.pr-insight-sheets { background: none; border: 0; box-shadow: none; color: inherit; overflow: visible; }
 .pr-insight-sheets > .pr-insight-body { overflow: visible; min-height: 96px; }
@@ -246,7 +246,9 @@ body { margin: 0; }
 }
 .pr-insight-sheets details { font-size: 12px; margin: 0 0 12px; }
 .pr-insight-sheet { width: 100%; margin: 0 auto 16px; background: #ffffff; box-shadow: 0 2px 12px rgba(0, 0, 0, 0.28); }
+/* A dashboard's marks are a picture on a sheet: nothing to select. */
 .pr-insight-sheet svg { display: block; width: 100%; height: 100%; }
+.pr-insight-sheet [data-key] { pointer-events: none; }
 .pr-insight-print { display: none; }
 @media print {
   .pr-insight-printing, .pr-insight-printing body { margin: 0 !important; padding: 0 !important; height: auto !important; overflow: visible !important; background: #ffffff !important; }
@@ -279,7 +281,7 @@ pub fn look_js() -> String {
     format!(
         "{BANNER_JS}// SPDX-License-Identifier: Apache-2.0\n\
          function setColors(el, c) {{\n  if (!c) return;\n  for (const k of ['card', 'ink', 'muted', 'rule']) el.style.setProperty(`--pr-iv-${{k}}`, c[k]);\n}}\n\n\
-         {LOOK_JS}\n{SHEETS_JS}\nexport {{ setColors, prDressPage, prDressCard, prPlace, prEnter, prGrow, prPointer, prSheets }};\n"
+         {LOOK_JS}\n{SHEETS_JS}\nexport {{ setColors, prDressPage, prDressCard, prPlace, prEnter, prGrow, prPointer, prSheets, prBoard, prShowSheets, prPrintsAs }};\n"
     )
 }
 
@@ -306,7 +308,8 @@ pub fn index_js() -> String {
 // `globalThis.prInsightSetSlicers(json)` with the application's slicers (a form's InsightFilters:
 // field names and values, never SQL), and `globalThis.prInsightSetView(json)` with how the page is
 // laid out and used (a form's InsightFormFactor and InsightMode): `{formFactor, mode, kioskSeconds}`,
-// where `formFactor` is `desktop`, `tablet`, `phone` or empty (the page's own width chooses), and
+// where `formFactor` is `desktop`, `tablet`, `phone`, `paper` (the page as the sheets it prints on) or empty (the page's
+// own width chooses), and
 // `mode` is `interactive`, `readonly` (a click or a drag selects nothing) or `kiosk` (the next page
 // every `kioskSeconds`, the wait starting again at each gesture). A host may set
 // `globalThis.prInsightView` to the same object before this script runs, for the first layout.
@@ -339,6 +342,7 @@ let host = globalThis.prInsightHost;
 
 const state = {
   page: '',
+  report: false, // the page is a paper report page
   started: false, // the pages' tabs are built: before then a page asked for is kept in `wanted`
   wanted: '', // the page the application asked for before the page had started
   appSlicers: [], // the application's slicers (prInsightSetSlicers), on every page
@@ -400,6 +404,7 @@ function layout(entering) {
   root.style.backgroundColor = sk.ground;
   root.style.color = sk.ink;
   root.style.colorScheme = sk.dark ? 'dark' : 'light'; // a date box's own button
+  state.report = sk.report;
   sk.cards.forEach((c, i) => {
     const card = cardOf(c.visual);
     if (!card) return;
@@ -408,9 +413,24 @@ function layout(entering) {
   });
   for (const [visual, answer] of state.answers) draw(visual, answer, 1, null);
   for (const [visual, text] of state.messages) message(visual, text);
+  showBoard();
 }
 
-// The window has another width: a paper report page's sheets follow it by themselves.
+// What a dashboard page prints: its visuals as they are now.
+const printed = () => ({ part, page: state.page, answers: state.answers, messages: state.messages });
+prPrintsAs(() => (state.started && !state.report && state.answers.size + state.messages.size > 0 ? printed() : null));
+
+// A dashboard page shown as its sheets (InsightFormFactor Paper), once its visuals have what they show.
+function showBoard() {
+  const body = state.report ? null : pages.querySelector('.pr-insight-sheets > .pr-insight-body');
+  if (!body) return;
+  if (state.answers.size + state.messages.size === 0) return body.classList.add('pr-insight-busy');
+  prShowSheets(body, prBoard(printed()), { part, prints: !globalThis.prInsightHost, words: SHEET_WORDS });
+}
+
+const SHEET_WORDS = { sheet: '{} sheet', sheets: '{} sheets', print: 'Print or save as PDF' };
+
+// The window has another width: sheets follow it by themselves.
 function relayout() {
   if (!pages.querySelector('.pr-insight-sheets')) layout(false);
 }
@@ -459,7 +479,7 @@ async function askSheets({ visual }) {
       part, page: state.page, version: state.version, live, ask: (frame) => host.call(frame),
       // On the desktop the Viewer's own Print has the page's sheets.
       prints: !globalThis.prInsightHost,
-      words: { sheet: '{} sheet', sheets: '{} sheets', print: 'Print or save as PDF' },
+      words: SHEET_WORDS,
     });
   } catch (e) {
     if (live()) message(visual, String((e && e.message) || e));
@@ -533,6 +553,7 @@ async function show(page) {
     return;
   }
   await Promise.all(call('requests', { page, version: state.version }).map(ask));
+  if (page === state.page) showBoard();
 }
 
 // ── gestures (§7.5) ───────────────────────────────────────────────────────────
@@ -647,7 +668,7 @@ function gesture(kind, arg) {
   const asked = new Set(out.requests.map((r) => r.visual));
   // The others keep their data; their highlight may have changed (the selecting visual, the one before).
   for (const [visual, answer] of state.answers) if (!asked.has(visual)) draw(visual, answer, 1, null);
-  if (host && typeof host.call === 'function') out.requests.forEach(ask);
+  if (host && typeof host.call === 'function') Promise.all(out.requests.map(ask)).then(showBoard);
 }
 
 // A reader's gesture: refused in ReadOnly, and in Kiosk it starts the page's wait again.
@@ -724,7 +745,7 @@ globalThis.prInsightShowPage = (id) => {
 // How the application lays the page out and lets it be used (a form's InsightFormFactor and
 // InsightMode). An unknown word is the default, as the form's lists offer only the known ones.
 function setView(v) {
-  const ff = ['desktop', 'tablet', 'phone'].includes(String(v?.formFactor || '').toLowerCase()) ? String(v.formFactor).toLowerCase() : '';
+  const ff = ['desktop', 'tablet', 'phone', 'paper'].includes(String(v?.formFactor || '').toLowerCase()) ? String(v.formFactor).toLowerCase() : '';
   const mode = ['readonly', 'kiosk'].includes(String(v?.mode || '').toLowerCase()) ? String(v.mode).toLowerCase() : 'interactive';
   const seconds = Number(v?.kioskSeconds) > 0 ? Number(v.kioskSeconds) : 30;
   const changed = ff !== state.view.formFactor;
@@ -733,7 +754,7 @@ function setView(v) {
   root.dataset.mode = mode;
   if (mode !== was) renderChips(currentChips); // a chip's × is off in ReadOnly, and so is the bar
   bar.inert = mode === 'readonly';
-  if (changed && state.page) relayout();
+  if (changed && state.page && !state.report) layout(false);
   kioskWait();
 }
 
