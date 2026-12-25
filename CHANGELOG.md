@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.273 — 2026-12-24
+
+**Fixed: a change made in the Studio could undo the one just before it (BUG-019).** Each change was worked out from the page as it was when the change was made. Changing a sheet's width and, right after, its height kept the height and put the old width back; the same could happen to any two quick changes in the Format, Style, Paper or Queries tabs. A change now waits for the one before it to be written, and applies to what was selected when it was made.
+
+- An undo pressed right after a change undoes that change.
+- Holding Delete no longer reports that the visual it removed is not there.
+
+The Insight Studio is rebuilt.
+
 ## 2.1.272 — 2026-12-24
 
 **A paper report page may have a sheet of its own size (spec 117 §12.1), for labels, receipts and forms.** In the Studio's Format tab, **Size** has **Custom**, with a width and a height in millimetres or inches, from 10 mm to 200 inches. It starts as the sheet the page had.

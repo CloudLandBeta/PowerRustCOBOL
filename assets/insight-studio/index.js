@@ -70,6 +70,16 @@ async function call(path, body) {
   return JSON.parse(text);
 }
 
+// Each change is worked out from the draft the one before it left. One made while another is still being written waits
+// for it: worked out from the older draft, it would put back what the other changed.
+let changing = null;
+function inTurn(change) {
+  const mine = changing ? changing.then(change) : change();
+  const done = mine.catch(() => {}).then(() => { if (changing === done) changing = null; });
+  changing = done;
+  return mine;
+}
+
 function request(extra) {
   return JSON.stringify(Object.assign({ lang: state.lang, opened: state.opened, catalog: state.catalog }, extra || {}));
 }
@@ -457,7 +467,9 @@ function paintFormFactor(columns) {
   }
 }
 
-async function addVisual(kind) {
+const addVisual = (kind) => inTurn(() => writeVisual(kind));
+
+async function writeVisual(kind) {
   let dropped;
   try {
     // The query chosen (spec 124 R14): the selected visual's, else the one open in Queries.
@@ -490,11 +502,20 @@ function toClipboard(text) {
   try { navigator.clipboard.writeText(text).catch(() => {}); } catch (e) { /* the Studio's own copy is enough */ }
 }
 
-async function removeVisual(cut) {
+function removeVisual(cut) {
   if (designingPaper()) return removeElements(cut);
+  const visuals = state.picked;
+  return inTurn(() => writeRemoval(visuals, cut));
+}
+
+async function writeRemoval(visuals, cut) {
+  // A key held down asks again for what it removed.
+  const there = new Set(state.opened.insight.pages.flatMap((p) => p.visuals || []).map((v) => v.id));
+  visuals = visuals.filter((id) => there.has(id));
+  if (!visuals.length) return;
   let r;
   try {
-    r = JSON.parse(remove_visual(request({ visuals: state.picked })));
+    r = JSON.parse(remove_visual(request({ visuals })));
   } catch (e) {
     status(String(e), true);
     return;
@@ -510,8 +531,11 @@ async function removeVisual(cut) {
   }
 }
 
-async function pasteVisual(text) {
-  if (designingPaper()) return paperSend('paste', text);
+function pasteVisual(text) {
+  return designingPaper() ? paperSend('paste', text) : inTurn(() => writePaste(text));
+}
+
+async function writePaste(text) {
   let r;
   try {
     r = JSON.parse(paste_visual(request({ page: state.page, clip: text })));
@@ -662,7 +686,9 @@ function formatChange(el) {
 }
 
 // One change of the Format pane: `what` = `value`, in well `slot`, a chip leaving well `from` (T53).
-async function formatSend(asked) {
+const formatSend = (asked) => inTurn(() => writeFormat(asked));
+
+async function writeFormat(asked) {
   let changedBy;
   try {
     changedBy = JSON.parse(format_change(request(asked)));
@@ -690,10 +716,15 @@ const lookValue = (el) => {
   return el.value;
 };
 
-async function lookSend(make, arg, play) {
+function lookSend(make, arg, play) {
+  const asked = Object.assign({ visuals: state.picked, ff: gridFf() }, arg);
+  return inTurn(() => writeLook(make, asked, play));
+}
+
+async function writeLook(make, arg, play) {
   let made;
   try {
-    made = JSON.parse(make(request(Object.assign({ visuals: state.picked, ff: gridFf() }, arg))));
+    made = JSON.parse(make(request(arg)));
   } catch (e) {
     status(String(e), true);
     paintStyle();
@@ -715,7 +746,7 @@ async function lookSend(make, arg, play) {
     if (!relook()) await drawCanvas();
     const errors = answer.errors || [];
     status(errors.length ? errors.join(' · ') : made.message, errors.length > 0);
-    if (play) playEntrance(state.picked);
+    if (play) playEntrance(arg.visuals);
     return true;
   } catch (e) {
     status(e.message, true);
@@ -961,10 +992,15 @@ function pickPaper(picked, band) {
   paintPaper();
 }
 
-async function paperSend(what, value, i) {
+function paperSend(what, value, i) {
+  const asked = { page: state.page, picked: state.paper.picked, band: state.paper.band, what, value: value || '', i: i || '' };
+  return inTurn(() => writePaper(asked));
+}
+
+async function writePaper(asked) {
   let made;
   try {
-    made = JSON.parse(paper_change(paperArg({ what, value: value || '', i: i || '' })));
+    made = JSON.parse(paper_change(paperArg(asked)));
   } catch (e) {
     status(String(e), true);
     paintFormat(); // the setting shows what the draft still holds
@@ -1140,8 +1176,12 @@ function addPagePop(open) {
   pop.hidden = !open;
 }
 
-async function addPage(kind) {
+function addPage(kind) {
   addPagePop(false);
+  return inTurn(() => writePage(kind));
+}
+
+async function writePage(kind) {
   try {
     const made = JSON.parse(page_add(request({ kind, query: shownQuery() || '' })));
     const answer = await call('api/patch', { id: state.id, patch: made.patch });
@@ -1396,8 +1436,10 @@ async function draw() {
   }
 }
 
-async function act(path, body) {
-  try { changed(await call(path, body)); } catch (e) { status(e.message, true); }
+function act(path, body) {
+  return inTurn(async () => {
+    try { changed(await call(path, body)); } catch (e) { status(e.message, true); }
+  });
 }
 
 document.addEventListener('click', (ev) => {
@@ -1873,7 +1915,9 @@ async function flowChanged(answer) {
 }
 
 // `made` makes the change (flows.rs); `before`, given what it made, readies the page for the answer.
-async function flowPatch(made, before) {
+const flowPatch = (made, before) => inTurn(() => writeFlow(made, before));
+
+async function writeFlow(made, before) {
   let answer;
   try { answer = JSON.parse(made()); } catch (e) { status(String((e && e.message) || e), true); return null; }
   if (!answer.patch || answer.patch.length === 0) return answer;
@@ -1899,7 +1943,9 @@ function undoes(which) {
   return has[state.edited] ? state.edited : has[other] ? other : '';
 }
 
-async function flowStep(which) {
+const flowStep = (which) => inTurn(() => writeFlowStep(which));
+
+async function writeFlowStep(which) {
   const what = undoes(which);
   if (what === 'insight') return insightChanged('api/' + which, { id: state.id });
   if (!what) return;
@@ -1922,8 +1968,8 @@ async function newFlow(name, source) {
 }
 
 // Use the query `name` in this insight, or stop using it (spec 124 R9): the IDE writes the insight's query.
-async function useQuery(name, used) {
-  await insightChanged('api/use', { id: state.id, query: name, used });
+function useQuery(name, used) {
+  return inTurn(() => insightChanged('api/use', { id: state.id, query: name, used }));
 }
 
 // A change of the insight made from the Queries step: its queries and its filters.
@@ -1943,7 +1989,9 @@ async function insightChanged(path, body) {
 }
 
 // A filter added, changed or removed (T7): filters.rs makes the patch, the IDE writes it in the draft.
-async function filterPatch(make, arg) {
+const filterPatch = (make, arg) => inTurn(() => writeFilter(make, arg));
+
+async function writeFilter(make, arg) {
   let made;
   try { made = JSON.parse(make(request(arg))); } catch (e) { paintData(); status(String((e && e.message) || e), true); return; }
   state.filter = made.filter;

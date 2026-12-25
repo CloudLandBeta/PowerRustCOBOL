@@ -203,6 +203,14 @@ fn themes_controls_places_and_movement_work_as_a_developer_uses_them() {
     s.page.call("Input.dispatchKeyEvent", json!({"type": "rawKeyDown", "key": "Delete", "code": "Delete", "windowsVirtualKeyCode": 46})).unwrap();
     s.wait("!document.querySelector('.canvas [data-visual=\"v-treemap\"]')", "Delete did not remove it");
 
+    // Two changes at once, the second before the first is written: both are kept (BUG-019).
+    s.click(&card("v-line"));
+    s.wait("!!document.querySelector('.fmt[data-visual=\"v-line\"] [data-change=\"bg\"]')", "the Format tab does not show the line");
+    s.eval("(() => { const set = (what, v) => { const e = document.querySelector(`.fmt [data-change=\"${what}\"]`); e.value = v; e.dispatchEvent(new Event('change', { bubbles: true })); }; set('title', 'Both at once'); set('bg', '#102030'); return true; })()");
+    s.kept("v-line", "the second change was not kept", |v| v["style"]["bg"] == "#102030");
+    std::thread::sleep(Duration::from_millis(400));
+    s.kept("v-line", "the second change put the first back", |v| v["title"] == "Both at once" && v["style"]["bg"] == "#102030");
+
     // Two visuals, one click: both wear the theme, in the draft and on the page.
     s.click(&card("v-bar"));
     s.eval(&format!("document.querySelector({:?}).scrollIntoView({{ block: 'center' }}); true", card("v-donut")));
