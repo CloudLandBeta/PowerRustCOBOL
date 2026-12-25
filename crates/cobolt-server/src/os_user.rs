@@ -13,7 +13,9 @@
 //!
 //! The Backend cannot tell which local program is calling: any program on the computer can call it
 //! as that user. That is why the setting is refused off loopback, applies to no browser page, and
-//! is announced as a warning at every start.
+//! is announced as a warning at every start. A reverse proxy (nginx) is such a program, and it calls
+//! for people on the network: a connection it handed over is lent nothing
+//! ([`asked_from_this_computer`]), and a package that installs behind nginx refuses the setting.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -58,6 +60,28 @@ Use it only for a Backend that serves one person on their own computer; otherwis
             self.name
         )
     }
+}
+
+/// The headers a proxy adds to say for whom it asks.
+const PROXY_HEADERS: [&str; 7] = ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-forwarded-server", "x-real-ip", "via"];
+
+/// Do the headers of a request that arrived on loopback say it was made on this computer, by a program that is not a
+/// browser page? No `Origin`, a `Host` that names this computer's loopback (a proxy that keeps the name people typed
+/// sends that one), and none of the headers a proxy adds.
+pub fn asked_from_this_computer(headers: &axum::http::HeaderMap) -> bool {
+    use axum::http::header::{HOST, ORIGIN};
+    let mut hosts = headers.get_all(HOST).iter();
+    let (Some(host), None) = (hosts.next().and_then(|h| h.to_str().ok()), hosts.next()) else { return false };
+    !headers.contains_key(ORIGIN) && names_loopback(host) && !PROXY_HEADERS.iter().any(|h| headers.contains_key(*h))
+}
+
+/// Does a `Host` value (`name`, `name:port`, `[::1]:port`) name the loopback of the computer it is read on?
+fn names_loopback(host: &str) -> bool {
+    let name = match host.strip_prefix('[') {
+        Some(rest) => rest.split(']').next().unwrap_or(""),
+        None => host.split(':').next().unwrap_or(""),
+    };
+    name.eq_ignore_ascii_case("localhost") || name.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 #[cfg(unix)]
@@ -145,6 +169,30 @@ mod tests {
         let read: BTreeSet<String> = u.groups.iter().cloned().collect();
         assert!(!read.is_empty(), "at least the primary group");
         assert!(read.is_subset(&listed), "every group read is one `id -Gn` lists: read {read:?}, listed {listed:?}");
+    }
+
+    /// BUG-024: only a request a program made on this computer, and not one a proxy handed over.
+    #[test]
+    fn a_request_is_from_this_computer_only_when_nothing_says_otherwise() {
+        let asked = |headers: &[(&'static str, &str)]| {
+            let mut h = axum::http::HeaderMap::new();
+            for (k, v) in headers {
+                h.append(*k, v.parse().unwrap());
+            }
+            asked_from_this_computer(&h)
+        };
+        for host in ["127.0.0.1:8443", "127.0.0.1", "localhost:8443", "LOCALHOST", "[::1]:8443", "[::1]", "127.8.0.1:9"] {
+            assert!(asked(&[("host", host)]), "{host}");
+        }
+        for host in ["app.example.com", "app.example.com:8443", "10.0.0.5:8443", "localhost.example.com", "127.0.0.1.example.com", "[2001:db8::1]:8443", "", ":8443"] {
+            assert!(!asked(&[("host", host)]), "{host}");
+        }
+        assert!(!asked(&[]), "no Host at all");
+        assert!(!asked(&[("host", "localhost"), ("host", "app.example.com")]), "two of them");
+        assert!(!asked(&[("host", "localhost"), ("origin", "https://app.example.com")]), "a browser page");
+        for h in PROXY_HEADERS {
+            assert!(!asked(&[("host", "127.0.0.1:8443"), (h, "x")]), "{h}");
+        }
     }
 
     #[test]

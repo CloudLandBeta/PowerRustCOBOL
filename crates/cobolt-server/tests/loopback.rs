@@ -1390,7 +1390,20 @@ async fn a_local_backend_answers_a_call_with_no_token_as_the_computers_user() {
     assert_eq!(h["accepted"], "ok", "{h}");
     let r = page.call(1, "GET-CUSTOMER", &[("ref", REQ)], true).await;
     assert_eq!((class(&r), code(&r)), ("authentication".to_string(), 2000), "{r}");
-    println!("auth.local_os_user: \"{}\" (groups {}) without a token, the token's user with one, a browser page refused 2000; the start warned", me.name, me.groups.join(", "));
+    // BUG-024: a proxy on this computer calls for people on the network. What it hands over is lent nothing, whether it
+    // keeps the name they typed (as the site our own package writes does) or says for whom it asks.
+    let proxied = [("Host", "app.example.com"), ("Host", "app.example.com:443"), ("X-Forwarded-For", "203.0.113.7"), ("Forwarded", "for=203.0.113.7"), ("X-Real-IP", "203.0.113.7"), ("Via", "1.1 proxy")];
+    for header in proxied {
+        let mut far = Raw::connect_with(rig.server.addr, &rig.cert.cert_pem, &[header]).await.expect("connect");
+        assert_eq!(far.hello("1.2.0").await["accepted"], "ok");
+        let r = far.call(1, "GET-CUSTOMER", &[("ref", REQ)], true).await;
+        assert_eq!((class(&r), code(&r)), ("authentication".to_string(), 2000), "{header:?}: {r}");
+        // A signed-in person still gets through the proxy.
+        assert_eq!(far.auth(&good_token(&rig, "user-7", json!({}))).await["t"], "auth-ok");
+        let r = far.call(2, "GET-CUSTOMER", &[("ref", REQ)], true).await;
+        assert_eq!(r["args"][0]["CUST-NAME"], "user-7", "{header:?}: {r}");
+    }
+    println!("auth.local_os_user: \"{}\" (groups {}) without a token, the token's user with one, a browser page refused 2000, {} proxied connections refused 2000; the start warned", me.name, me.groups.join(", "), proxied.len());
     rig.server.stop();
 }
 

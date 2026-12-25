@@ -458,12 +458,18 @@ impl Raw {
     }
 
     pub async fn connect_to(addr: std::net::SocketAddr, cert_pem: &str, origin: Option<&str>) -> Result<Raw, String> {
+        let headers: Vec<_> = origin.iter().map(|o| ("Origin", *o)).collect();
+        Self::connect_with(addr, cert_pem, &headers).await
+    }
+
+    /// Connect with these request headers besides the handshake's own (`Host` replaces it): what a proxy would send on.
+    pub async fn connect_with(addr: std::net::SocketAddr, cert_pem: &str, headers: &[(&'static str, &str)]) -> Result<Raw, String> {
         let tcp = tokio::net::TcpStream::connect(addr).await.map_err(|e| e.to_string())?;
         let connector = crate::tlsutil::connector(Some(cert_pem.as_bytes()))?;
         let tls = connector.connect("localhost", tcp).await.map_err(|e| format!("tls: {e}"))?;
         let mut req = format!("wss://localhost:{}/ws", addr.port()).into_client_request().map_err(|e| e.to_string())?;
-        if let Some(o) = origin {
-            req.headers_mut().insert("Origin", o.parse().unwrap());
+        for (name, value) in headers {
+            req.headers_mut().insert(*name, value.parse().unwrap());
         }
         let (ws, _) = tokio_tungstenite::client_async(req, tls).await.map_err(|e| format!("ws: {e}"))?;
         Ok(Raw { ws, sender: None, receiver: None, wire: Vec::new() })

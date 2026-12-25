@@ -386,6 +386,11 @@ pub fn production_config(source: &str, label: &str, backend_url: &str) -> Result
             "{label} has neither [auth] (issuer and audiences of the tokens the Backend accepts) nor [identity] (its own sign-in). A Backend that anyone may call is not installed: set one of them in {label} — or, when the application signs its users in itself and every program in backend/exports.toml is public and checks the session, say so with [auth] own_sessions = true"
         ));
     }
+    if doc.get("auth").and_then(|a| a.get("local_os_user")).and_then(Item::as_bool).unwrap_or(false) {
+        return Err(format!(
+            "{label} says [auth] local_os_user = true: a call with no token runs as the computer's own user. This package installs behind nginx, which hands the Backend everyone's calls from the server itself, so the setting has no place there: remove it, and name the issuer and audiences of the tokens in [auth], or set [identity]"
+        ));
+    }
     let own_sessions = doc.get("auth").and_then(|a| a.get("own_sessions")).and_then(Item::as_bool).unwrap_or(false);
 
     let origin = url.origin();
@@ -1306,12 +1311,13 @@ mod tests {
     #[test]
     fn every_setting_the_package_cannot_install_is_refused_naming_it() {
         let ok_url = "wss://oficina.example.com/ws";
-        let cases: [(&str, String, &str, &str); 10] = [
+        let cases: [(&str, String, &str, &str); 11] = [
             ("no [server] listen", "[auth]\nissuer = [\"https://i\"]\n".into(), ok_url, "no [server] listen"),
             ("a network listen address", GOOD.replace("127.0.0.1:8443", "0.0.0.0:8443"), ok_url, "loopback"),
             ("a public listen address", GOOD.replace("127.0.0.1:8443", "10.0.0.5:8443"), ok_url, "loopback"),
             ("a [tls] section", format!("{GOOD}\n[tls]\ncert_chain = \"c.pem\"\n"), ok_url, "[tls]"),
             ("neither [auth] nor [identity]", "[server]\nlisten = \"127.0.0.1:8443\"\n".into(), ok_url, "[auth]"),
+            ("the computer's user", "[server]\nlisten = \"127.0.0.1:8443\"\nallow_missing_origin = true\n\n[auth]\nlocal_os_user = true\n".into(), ok_url, "local_os_user"),
             ("an empty backend_url", GOOD.into(), "", "backend_url is empty"),
             ("a backend_url on this computer", GOOD.into(), "ws://127.0.0.1:8443", "computer of whoever opens the page"),
             ("a backend_url that is not a socket address", GOOD.into(), "https://oficina.example.com/ws", "wss:// or ws://"),

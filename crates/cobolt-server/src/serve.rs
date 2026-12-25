@@ -568,7 +568,7 @@ async fn upgrade(State(c): State<ConnCtx>, mut req: Request) -> Response {
         return plain(StatusCode::FORBIDDEN, "origin not allowed");
     }
     // Spec 117 T66: the operating-system user, for a program on this computer that is not a browser page.
-    let os_user = shared.cfg.os_user.as_ref().filter(|_| h.get(header::ORIGIN).is_none() && c.peer.ip().is_loopback()).map(|u| u.claims());
+    let os_user = shared.cfg.os_user.as_ref().filter(|_| c.peer.ip().is_loopback() && crate::os_user::asked_from_this_computer(h)).map(|u| u.claims());
     let version_13 = h.get(header::SEC_WEBSOCKET_VERSION).is_some_and(|v| v.as_bytes() == b"13");
     let Some(accept) = h.get(header::SEC_WEBSOCKET_KEY).filter(|_| version_13).map(|k| derive_accept_key(k.as_bytes())) else {
         return plain(StatusCode::BAD_REQUEST, "not a WebSocket handshake");

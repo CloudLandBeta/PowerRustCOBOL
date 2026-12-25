@@ -126,7 +126,8 @@ pub struct AuthSection {
     pub own_sessions: bool,
     /// A local Backend answers a call that carries no token as the operating-system user it runs as, its
     /// groups as roles (spec 117 T66): for a desktop insight whose Viewer names no `InsightIdentity`.
-    /// Only on loopback, never for a browser page (a connection that sent an `Origin`), never with
+    /// Only on loopback, never for a browser page (a connection that sent an `Origin`) or for one a proxy
+    /// handed over, never with
     /// `own_sessions` or `unsafe_allow_any_origin`; every start warns that any program on the computer
     /// can call as that user.
     pub local_os_user: bool,

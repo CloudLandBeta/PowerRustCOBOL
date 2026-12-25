@@ -20055,8 +20055,9 @@ one package installs on any server.
 
 **What the Check refuses.** A package is for a server, so the Check stops, naming the setting,
 when the Backend's `[server] listen` is not a loopback address with a port, when the settings
-carry a `[tls]` table (nginx ends TLS in front of the Backend), or when neither `[auth]` nor
-`[identity]` is set. An application that signs its users in itself — its sign-in program checks
+carry a `[tls]` table (nginx ends TLS in front of the Backend), when they say `[auth]
+local_os_user = true` (behind nginx, everyone would be the computer's user), or when neither
+`[auth]` nor `[identity]` is set. An application that signs its users in itself — its sign-in program checks
 the user and the password and opens a session, and every other program checks that session —
 says so with `[auth] own_sessions = true`; the Check then requires every program of
 `backend/exports.toml` to be `public = true` and names any that is not, and the package's
@@ -20794,7 +20795,11 @@ call that carries no token run as the operating-system user the Backend runs as,
 as roles. It is for a desktop application and its Backend on one person's computer (section 27.5,
 *The computer's user*). The Backend refuses it off loopback and together with `own_sessions` or
 `unsafe_allow_any_origin`, never lends it to a browser page, and warns at every start that any
-program on the computer can call as that user.
+program on the computer can call as that user. It is not for a server: a proxy in front of the
+Backend (nginx) is a program on that computer that calls for everyone on the network. The Backend
+lends the user to no connection whose `Host` is not this computer's loopback, or that carries a
+header a proxy adds (`X-Forwarded-For`, `Forwarded`, `X-Real-IP`, `Via` and the like), and
+**Package Project** refuses the setting (section 23.11).
 
 The built executable takes these arguments, which the install script of section 23.11 passes
 for you when it makes the Backend a service:
@@ -23088,7 +23093,7 @@ rows. A token, when a call carries one, still wins.
 > log and in the IDE's Output panel, and the Properties pane says so on an empty
 > `InsightIdentity`. The setting is refused unless `server.listen` is a loopback address, and
 > together with `own_sessions` or `unsafe_allow_any_origin`. A connection that sends an `Origin`
-> (a browser page) is never lent the user. It works on Linux and macOS; on Windows the Backend
+> (a browser page), or that a proxy handed over, is never lent the user. It works on Linux and macOS; on Windows the Backend
 > refuses to start with it. In the IDE's Run the form carries the development token, so the
 > calls are made as `developer`; the computer's user applies to the built application.
 

@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.279 — 2026-12-24
+
+**Fixed: a Backend with `[auth] local_os_user = true` behind a proxy took everyone on the network for the computer's user (BUG-024).** The setting answers a call that carries no token as the computer's own user, for a desktop application and its Backend on one person's computer. A proxy such as nginx is also a program on that computer, so a call it handed over from the network, with no token and no `Origin`, got that user too when `[server] allow_missing_origin` was on.
+
+- **The Backend now lends the user only to a call made on the computer itself**: one whose `Host` is the loopback, with none of the headers a proxy adds (`X-Forwarded-For`, `Forwarded`, `X-Real-IP`, `Via` and the like). Any other call without a token is refused, as it is without the setting. A signed-in person's token works through the proxy as before.
+- **Package Project refuses the setting**, since what it makes always installs behind nginx.
+- **If you run a Backend with this setting behind a proxy**, remove it and name a token issuer in `[auth]`. A proxy that changes the `Host` to the Backend's own address and adds no header of its own cannot be told from a local program.
+- **Build the Backend again** to have this. A Backend without the setting is not affected.
+
 ## 2.1.278 — 2026-12-24
 
 **Fixed: writing many records to a `STORAGE IS DISK` indexed file was slow (BUG-023).** A program that loads or updates a file in bulk between two `COMMIT`s is now 4 to 9 times faster. In our measurement of the file engine, with 120-byte records and two alternate keys `WITH DUPLICATES`:
