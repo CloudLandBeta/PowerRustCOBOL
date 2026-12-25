@@ -13144,10 +13144,14 @@ matters for performance and for what survives across runs:
     boundaries** (**`COMMIT` never writes to disk**), and the file is written
     back **on `CLOSE` only**. That is how you keep an in-RAM file between runs
     while paying the disk cost just once, at close.
-- **`STORAGE IS DISK`** (the default storage mode) writes each record and its
-  index pages to the file **as the operation happens**, and flushes the record
-  directory plus a durability sync (`fsync`) **on `COMMIT` and on `CLOSE`**. It
-  is continuously written and made fully consistent/durable at those points.
+- **`STORAGE IS DISK`** (the default storage mode) reads from the file what
+  each operation needs, and makes the changes durable **on `COMMIT` and on
+  `CLOSE`**. Between those points the changes are held in memory, up to about
+  32 MB for each open file; past that they go to the file, with a journal that
+  undoes them if the program never commits.
+  - Every `COMMIT` waits for the disk. A program that loads or updates many
+    records is much faster when it commits every few thousand, not after each
+    one.
 - **`WITH [DATA] COMPRESSION`** is orthogonal to both: records are stored
   compressed in the container, but keys are always evaluated on the
   **uncompressed logical record**, so search order and key comparisons are
@@ -13183,10 +13187,9 @@ A file that is not an indexed file at all is refused on `OPEN` (FILE STATUS
 
 > ⚠️ **Durability caveat.** `STORAGE IS MEMORY WITH PERSISTENCE` saves only at
 > `CLOSE`: if the program crashes or `STOP RUN`s before a clean `CLOSE`, the
-> in-RAM changes are lost. Saving rewrites the whole file, which for a large
-> file takes noticeably longer than a DISK program's `CLOSE` (in our
-> measurement, about 6 seconds for 100 000 records). For data that changes,
-> prefer `STORAGE IS DISK`: durability lands at each `COMMIT`/`CLOSE`, and
+> in-RAM changes are lost. Saving rewrites the whole file (in our measurement,
+> 0.6 seconds for 400,000 records with two alternate keys). For data that
+> changes, prefer `STORAGE IS DISK`: durability lands at each `COMMIT`/`CLOSE`, and
 > nothing is rewritten. `ROLLBACK` always undoes changes since the last
 > `COMMIT`/`OPEN`, in RAM, for both modes.
 

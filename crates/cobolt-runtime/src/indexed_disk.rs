@@ -114,6 +114,18 @@ const DIR_CACHE_MAX: usize = 8;
 /// much memory a long transaction uses and never how much of it a crash keeps.
 const CHECKPOINT_PAGES: usize = 256;
 
+/// What the write set of a long transaction grows to: each spill doubles it, from
+/// [`CHECKPOINT_PAGES`], and the program's `COMMIT` or `CLOSE` puts it back.
+///
+/// A key that arrives in no order changes a different index page at almost every `WRITE`, and a
+/// small write set sends each of those pages to disk and reads it back many times. 4096 pages are
+/// 16 MiB, and as much again at most for the images that undo them; only a transaction that has
+/// already changed some 30 MiB holds that much.
+const CHECKPOINT_PAGES_MAX: usize = 4096;
+
+/// The most neighbouring pages one write puts into the container, in bytes.
+const WRITE_RUN: usize = 64 * PAGE_SIZE;
+
 /// How full [`DiskIndexedFile::bulk_load`] leaves an index page: room for the
 /// next few insertions, so that they do not split every page they touch.
 const BULK_FILL: usize = PAGE_SIZE - PAGE_SIZE / 10;
@@ -197,6 +209,61 @@ impl Node {
     }
     fn fits(&self) -> bool {
         self.serialized_len() <= PAGE_SIZE
+    }
+}
+
+/// The bytes of an index page before its entries.
+const LEAF_HDR: usize = 19; // tag(1) count(2) next(8) prev(8)
+const INTERNAL_HDR: usize = 11; // tag(1) count(2) child0(8)
+
+/// One entry of an index page, where it lies in the page.
+struct PageEntry<'a> {
+    start: usize,
+    end: usize,
+    key: &'a [u8],
+    /// The RecordId in a leaf, the child page in an internal node.
+    val: u64,
+}
+
+/// The entries of an index page (`PT_LEAF`, `PT_INTERNAL`) in key order, read
+/// in place. An entry that runs past the page is an error: the page is damaged.
+struct PageEntries<'a> {
+    page: &'a [u8],
+    at: usize,
+    left: usize,
+}
+
+impl<'a> PageEntries<'a> {
+    fn of(page: &'a [u8]) -> PageEntries<'a> {
+        let at = if page[0] == PT_LEAF { LEAF_HDR } else { INTERNAL_HDR };
+        PageEntries { page, at, left: u16::from_le_bytes([page[1], page[2]]) as usize }
+    }
+}
+
+impl<'a> Iterator for PageEntries<'a> {
+    type Item = R<PageEntry<'a>>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.left == 0 {
+            return None;
+        }
+        self.left -= 1;
+        let start = self.at;
+        let entry = self.page.get(start..start + 2).and_then(|l| {
+            let key_end = start + 2 + u16::from_le_bytes([l[0], l[1]]) as usize;
+            let val = self.page.get(key_end..key_end + 8)?;
+            Some(PageEntry { start, end: key_end + 8, key: &self.page[start + 2..key_end], val: u64::from_le_bytes(val.try_into().unwrap()) })
+        });
+        match entry {
+            Some(e) => {
+                self.at = e.end;
+                Some(Ok(e))
+            }
+            None => {
+                self.left = 0;
+                Some(Err(corrupt("an index page's entries run past its end")))
+            }
+        }
     }
 }
 
@@ -329,7 +396,7 @@ pub struct DiskIndexedFile {
     /// must not reach the container until the journal that can undo them is
     /// durable, and that ordering is impossible if every page write goes
     /// straight through. It is emptied at every commit point and at every spill,
-    /// and a spill is forced once it reaches [`CHECKPOINT_PAGES`], so it is
+    /// and a spill is forced once it reaches [`Self::spill_at`], so it is
     /// bounded by that number and never by the size of the container.
     dirty: std::collections::BTreeMap<u64, Vec<u8>>,
     /// The image each page in `dirty` had on disk before it was first touched,
@@ -353,6 +420,8 @@ pub struct DiskIndexedFile {
     /// happened since the last `COMMIT`/`OPEN`, and the container holds changes the program has not
     /// committed. Cleared only when the journal is removed.
     jrn_live: bool,
+    /// How many changed pages force the next spill. See [`CHECKPOINT_PAGES_MAX`].
+    spill_at: usize,
     /// The journal, while it is live.
     jrn_file: Option<File>,
     /// The container's length in pages when the transaction began (journal slot `pages`).
@@ -587,6 +656,7 @@ impl DiskIndexedFile {
             in_op: false,
             op_snapshot: None,
             jrn_live: false,
+            spill_at: CHECKPOINT_PAGES,
             jrn_file: None,
             jrn_orig_pages: 0,
             jrn_ids: std::collections::HashSet::new(),
@@ -698,6 +768,31 @@ impl DiskIndexedFile {
         let f = self.file_mut();
         f.seek(SeekFrom::Start(id * PAGE_SIZE as u64))?;
         f.write_all(page)
+    }
+
+    /// Write every page of `pages` but the header, neighbours together.
+    fn write_pages_raw(&mut self, pages: &std::collections::BTreeMap<u64, Vec<u8>>) -> R<()> {
+        self.dir_cache_clear();
+        let f = self.file_mut();
+        let mut run: Vec<u8> = Vec::new();
+        let mut first = 0;
+        for (id, page) in pages.range(1..) {
+            let next = first + (run.len() / PAGE_SIZE) as u64;
+            if !run.is_empty() && (*id != next || run.len() >= WRITE_RUN) {
+                f.seek(SeekFrom::Start(first * PAGE_SIZE as u64))?;
+                f.write_all(&run)?;
+                run.clear();
+            }
+            if run.is_empty() {
+                first = *id;
+            }
+            run.extend_from_slice(page);
+        }
+        if !run.is_empty() {
+            f.seek(SeekFrom::Start(first * PAGE_SIZE as u64))?;
+            f.write_all(&run)?;
+        }
+        Ok(())
     }
 
     fn sync(&mut self) -> R<()> {
@@ -893,6 +988,7 @@ impl DiskIndexedFile {
         self.jrn_ids.clear();
         self.jrn_records = 0;
         self.jrn_seq = 0;
+        self.spill_at = CHECKPOINT_PAGES;
     }
 
     /// Remove the journal file.
@@ -1095,7 +1191,7 @@ impl DiskIndexedFile {
     /// A successful operation folds into the transaction; a failed one is
     /// dropped. The transaction reaches the disk at the next commit point, or
     /// at a spill, which this forces once the write set has grown to
-    /// [`CHECKPOINT_PAGES`].
+    /// [`Self::spill_at`].
     fn op_finish(&mut self, st: &'static str) -> &'static str {
         self.in_op = false;
         if st != status::OK && st != status::DUP_ALT_OK {
@@ -1109,7 +1205,7 @@ impl DiskIndexedFile {
         for (id, page) in std::mem::take(&mut self.op_dirty) {
             self.dirty.insert(id, page);
         }
-        if self.dirty.len() >= CHECKPOINT_PAGES {
+        if self.dirty.len() >= self.spill_at {
             if self.tx_spill().is_err() {
                 self.io_failed = true;
                 return status::IO_ERROR;
@@ -1168,19 +1264,20 @@ impl DiskIndexedFile {
             } else {
                 self.journal_create(&undo, false)?;
             }
-            for (id, page) in dirty.iter() {
-                if *id != 0 {
-                    self.write_page_raw(*id, page)?;
-                }
-            }
+            self.write_pages_raw(&dirty)?;
             if let Some(page) = dirty.get(&0) {
                 self.write_page_raw(0, page)?;
             }
-            self.sync()?;
         }
         if spill {
+            // Not synced: a crash puts the container back from the journal,
+            // which is on disk already, whatever part of these pages got there.
+            self.spill_at = (self.spill_at * 2).min(CHECKPOINT_PAGES_MAX);
             Ok(())
         } else {
+            // The pages of every spill too, before the journal that can undo
+            // them goes.
+            self.sync()?;
             self.journal_finish()
         }
     }
@@ -1448,8 +1545,65 @@ impl DiskIndexedFile {
 
     // ── B+tree operations ────────────────────────────────────────────────────
 
+    /// The leaf of the tree at `root` that `key` belongs in, and its page.
+    ///
+    /// Read on the page itself: decoding each node on the way down into a list
+    /// of keys was most of what a `WRITE` cost.
+    fn descend(&mut self, root: u64, key: &[u8]) -> R<(u64, Vec<u8>)> {
+        let mut id = root;
+        loop {
+            let p = self.read_page(id)?;
+            match p[0] {
+                PT_LEAF => return Ok((id, p)),
+                PT_INTERNAL => {
+                    // The child of the largest separator <= key.
+                    let mut child = u64::from_le_bytes(p[3..11].try_into().unwrap());
+                    for e in PageEntries::of(&p) {
+                        let e = e?;
+                        if e.key > key {
+                            break;
+                        }
+                        child = e.val;
+                    }
+                    id = child;
+                }
+                other => return Err(corrupt(&format!("bad node type {other} at page {id}"))),
+            }
+        }
+    }
+
     /// Insert (key → value), returning the (possibly new) root page id.
     fn bt_insert(&mut self, root: u64, key: &[u8], val: u64) -> R<u64> {
+        // Nearly every insertion fits the leaf it belongs in: move the entries
+        // after it along and leave the rest of the tree alone. The page is the
+        // one `store_node` would have written.
+        let (id, mut p) = self.descend(root, key)?;
+        let (mut at, mut end) = (None, LEAF_HDR);
+        for e in PageEntries::of(&p) {
+            let e = e?;
+            if e.key == key {
+                let end = e.end;
+                p[end - 8..end].copy_from_slice(&val.to_le_bytes());
+                self.write_page(id, &p)?;
+                return Ok(root);
+            }
+            if at.is_none() && e.key > key {
+                at = Some(e.start);
+            }
+            end = e.end;
+        }
+        let size = 2 + key.len() + 8;
+        if end + size <= PAGE_SIZE {
+            let at = at.unwrap_or(end);
+            p.copy_within(at..end, at + size);
+            p[at..at + 2].copy_from_slice(&(key.len() as u16).to_le_bytes());
+            p[at + 2..at + 2 + key.len()].copy_from_slice(key);
+            p[at + size - 8..at + size].copy_from_slice(&val.to_le_bytes());
+            let count = u16::from_le_bytes([p[1], p[2]]) + 1;
+            p[1..3].copy_from_slice(&count.to_le_bytes());
+            self.write_page(id, &p)?;
+            return Ok(root);
+        }
         if let Some((sep, right)) = self.insert_rec(root, key, val)? {
             // Root split — grow a new internal root.
             let id = self.alloc_page()?;
@@ -1586,21 +1740,14 @@ impl DiskIndexedFile {
         if root == 0 {
             return Ok(None);
         }
-        let mut id = root;
-        loop {
-            match self.load_node(id)? {
-                Node::Leaf { entries, .. } => {
-                    return Ok(entries
-                        .binary_search_by(|(k, _)| k.as_slice().cmp(key))
-                        .ok()
-                        .map(|pos| entries[pos].1));
-                }
-                Node::Internal { child0, entries } => {
-                    let pos = entries.partition_point(|(k, _)| k.as_slice() <= key);
-                    id = if pos == 0 { child0 } else { entries[pos - 1].1 };
-                }
+        let (_, p) = self.descend(root, key)?;
+        for e in PageEntries::of(&p) {
+            let e = e?;
+            if e.key >= key {
+                return Ok((e.key == key).then_some(e.val));
             }
         }
+        Ok(None)
     }
 
     /// Lazy delete: remove `key` from its leaf (no merge/rebalance).
@@ -1608,34 +1755,24 @@ impl DiskIndexedFile {
         if root == 0 {
             return Ok(false);
         }
-        let mut id = root;
-        loop {
-            match self.load_node(id)? {
-                Node::Leaf {
-                    next,
-                    prev,
-                    mut entries,
-                } => {
-                    if let Ok(pos) = entries.binary_search_by(|(k, _)| k.as_slice().cmp(key)) {
-                        entries.remove(pos);
-                        self.store_node(
-                            id,
-                            &Node::Leaf {
-                                next,
-                                prev,
-                                entries,
-                            },
-                        )?;
-                        return Ok(true);
-                    }
-                    return Ok(false);
-                }
-                Node::Internal { child0, entries } => {
-                    let pos = entries.partition_point(|(k, _)| k.as_slice() <= key);
-                    id = if pos == 0 { child0 } else { entries[pos - 1].1 };
-                }
+        let (id, mut p) = self.descend(root, key)?;
+        let (mut gone, mut end) = (None, LEAF_HDR);
+        for e in PageEntries::of(&p) {
+            let e = e?;
+            if e.key == key {
+                gone = Some((e.start, e.end));
             }
+            end = e.end;
         }
+        let Some((from, to)) = gone else {
+            return Ok(false);
+        };
+        p.copy_within(to..end, from);
+        p[end - (to - from)..end].fill(0);
+        let count = u16::from_le_bytes([p[1], p[2]]) - 1;
+        p[1..3].copy_from_slice(&count.to_le_bytes());
+        self.write_page(id, &p)?;
+        Ok(true)
     }
 
     fn leftmost_leaf(&mut self, root: u64) -> R<u64> {
@@ -1665,30 +1802,22 @@ impl DiskIndexedFile {
         if root == 0 {
             return Ok(None);
         }
-        let mut id = root;
-        let leaf = loop {
-            match self.load_node(id)? {
-                Node::Leaf { .. } => break id,
-                Node::Internal { child0, entries } => {
-                    let pos = entries.partition_point(|(k, _)| k.as_slice() <= key);
-                    id = if pos == 0 { child0 } else { entries[pos - 1].1 };
+        // Scan forward across leaves to the first entry >= key.
+        let (mut lid, mut p) = self.descend(root, key)?;
+        loop {
+            for (idx, e) in PageEntries::of(&p).enumerate() {
+                if e?.key >= key {
+                    return Ok(Some((lid, idx)));
                 }
             }
-        };
-        // Scan forward across leaves to the first entry >= key.
-        let mut lid = leaf;
-        loop {
-            let Node::Leaf { next, entries, .. } = self.load_node(lid)? else {
-                unreachable!()
-            };
-            let idx = entries.partition_point(|(k, _)| k.as_slice() < key);
-            if idx < entries.len() {
-                return Ok(Some((lid, idx)));
-            }
-            if next == 0 {
+            lid = u64::from_le_bytes(p[3..11].try_into().unwrap());
+            if lid == 0 {
                 return Ok(None);
             }
-            lid = next;
+            p = self.read_page(lid)?;
+            if p[0] != PT_LEAF {
+                return Err(corrupt(&format!("page {lid} is not an index leaf")));
+            }
         }
     }
 
@@ -1743,10 +1872,11 @@ impl DiskIndexedFile {
 
     /// Entry at a cursor position, or `None` if the leaf is exhausted there.
     fn entry_at(&mut self, leaf: u64, idx: usize) -> R<Option<(Bytes, u64)>> {
-        let Node::Leaf { entries, .. } = self.load_node(leaf)? else {
+        let p = self.read_page(leaf)?;
+        if p[0] != PT_LEAF {
             return Ok(None);
-        };
-        Ok(entries.get(idx).cloned())
+        }
+        PageEntries::of(&p).nth(idx).map(|e| e.map(|e| (e.key.to_vec(), e.val))).transpose()
     }
 
     /// Advance a cursor one entry forward, skipping empty leaves.
@@ -4588,6 +4718,158 @@ mod tests {
             settled.len(),
             len / PAGE_SIZE as u64
         );
+        let _ = std::fs::remove_file(&p);
+    }
+
+    /// A spill does not wait for its container pages to reach the disk, so a power loss may leave any
+    /// of them old, new or torn. The journal is on disk before the first of them is written, and
+    /// recovery gives back the file the transaction found, to the byte.
+    #[test]
+    fn a_crash_that_loses_a_spills_pages_is_undone() {
+        let p = tmp("spill-lost-pages");
+        let _ = std::fs::remove_file(&p);
+        let mut f = bigfile(p.clone());
+        assert_eq!(f.open(OpenMode::Output), status::OK);
+        for i in 1..=2000u32 {
+            assert_eq!(f.write(&big(i, "BEFORE")), status::OK);
+        }
+        f.close();
+        let settled = std::fs::read(&p).unwrap();
+        let mut g = bigfile(p.clone());
+        assert_eq!(g.open(OpenMode::Io), status::OK);
+        for i in 1..=2000u32 {
+            assert_eq!(g.rewrite(&big(i, "AFTER"), Some(format!("{i:05}").as_bytes())), status::OK);
+        }
+        for i in 2001..=3000u32 {
+            assert_eq!(g.write(&big(i, "AFTER")), status::OK);
+        }
+        assert!(g.jrn_live, "the transaction spilled");
+        die(g);
+
+        // Every page the transaction changed or added: torn, zeroed or left as written, in turn.
+        let mut now = std::fs::read(&p).unwrap();
+        let mut changed = 0;
+        for id in 0..now.len() / PAGE_SIZE {
+            let at = id * PAGE_SIZE;
+            if settled.get(at..at + PAGE_SIZE) == Some(&now[at..at + PAGE_SIZE]) {
+                continue;
+            }
+            match changed % 3 {
+                0 => now[at + PAGE_SIZE / 2..at + PAGE_SIZE].fill(0xEE),
+                1 => now[at..at + PAGE_SIZE].fill(0),
+                _ => {}
+            }
+            changed += 1;
+        }
+        assert!(changed > 500, "the spill reached the container: {changed} pages");
+        std::fs::write(&p, &now).unwrap();
+
+        let mut h = bigfile(p.clone());
+        assert_eq!(h.open(OpenMode::Io), status::OK);
+        drop(h);
+        assert!(std::fs::read(&p).unwrap() == settled, "the file is the one the transaction found");
+        let _ = std::fs::remove_file(journal_of(&p));
+        let _ = std::fs::remove_file(&p);
+    }
+
+    /// The write set of a long transaction grows, and `COMMIT` puts it back.
+    #[test]
+    fn the_write_set_grows_with_the_transaction_and_commit_puts_it_back() {
+        let p = tmp("spill-grows");
+        let _ = std::fs::remove_file(&p);
+        let mut f = bigfile(p.clone());
+        assert_eq!(f.open(OpenMode::Output), status::OK);
+        let mut most = 0;
+        for i in 1..=9000u32 {
+            assert_eq!(f.write(&big(i, "X")), status::OK);
+            assert!(f.dirty.len() <= f.spill_at, "never more than it may hold");
+            most = most.max(f.spill_at);
+        }
+        assert!(most > CHECKPOINT_PAGES && most <= CHECKPOINT_PAGES_MAX, "{most}");
+        f.commit();
+        assert_eq!(f.spill_at, CHECKPOINT_PAGES);
+        assert_eq!(f.close(), status::OK);
+        assert_eq!(big_all(&p).len(), 9000);
+        let _ = std::fs::remove_file(&p);
+    }
+
+    /// Index pages are searched and changed in place. After any mix of insertions, replacements and
+    /// removals each page is the one its decoded entries encode to, and the tree answers as a sorted
+    /// map does.
+    #[test]
+    fn index_pages_changed_in_place_are_the_ones_the_nodes_encode_to() {
+        let p = tmp("in-place");
+        let _ = std::fs::remove_file(&p);
+        let mut f = newfile_pk(p.clone());
+        assert_eq!(f.open(OpenMode::Output), status::OK);
+        let mut model: std::collections::BTreeMap<Bytes, u64> = Default::default();
+        let mut root = f.new_leaf(0, 0).unwrap();
+        let mut x = 0x2545F4914F6CDD1Du64;
+        let mut next = || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x
+        };
+        for n in 0..12_000u64 {
+            // Keys of 1 to 60 bytes, from a range small enough to meet again.
+            let k = next() % 3000;
+            let key = format!("{k:04}{}", "k".repeat((k % 57) as usize)).into_bytes()[(k % 4) as usize..].to_vec();
+            if next() % 3 == 0 {
+                assert_eq!(f.bt_delete(root, &key).unwrap(), model.remove(&key).is_some());
+            } else {
+                root = f.bt_insert(root, &key, n).unwrap();
+                model.insert(key.clone(), n);
+            }
+            assert_eq!(f.bt_search(root, &key).unwrap(), model.get(&key).copied());
+        }
+        let mut leaf = f.leftmost_leaf(root).unwrap();
+        let mut found = Vec::new();
+        let mut leaves = 0;
+        while leaf != 0 {
+            let before = f.read_page(leaf).unwrap();
+            let node = f.load_node(leaf).unwrap();
+            f.store_node(leaf, &node).unwrap();
+            assert!(f.read_page(leaf).unwrap() == before, "leaf {leaf}");
+            let Node::Leaf { next, entries, .. } = node else { panic!("a leaf") };
+            found.extend(entries);
+            leaves += 1;
+            leaf = next;
+        }
+        assert!(leaves > 10, "{leaves}");
+        assert!(found.iter().map(|(k, v)| (k, v)).eq(model.iter()), "the same entries in the same order");
+        for k in 0..3000u64 {
+            let key = format!("{k:04}").into_bytes();
+            let want = model.range(key.clone()..).next().map(|(k, v)| (k.clone(), *v));
+            let got = f.find_ge(root, &key).unwrap().map(|(leaf, i)| f.entry_at(leaf, i).unwrap().unwrap());
+            assert_eq!(got, want);
+        }
+        drop(f);
+        let _ = std::fs::remove_file(&p);
+    }
+
+    /// An index page whose entries run past its end is a damaged file: status 30, no panic.
+    #[test]
+    fn a_damaged_index_page_is_an_error() {
+        let p = tmp("damaged-index");
+        let _ = std::fs::remove_file(&p);
+        let mut f = newfile_pk(p.clone());
+        assert_eq!(f.open(OpenMode::Output), status::OK);
+        for i in 1..=20 {
+            assert_eq!(f.write(&rec(&i.to_string(), "A")), status::OK);
+        }
+        let root = f.primary_root;
+        assert_eq!(f.close(), status::OK);
+        let mut b = std::fs::read(&p).unwrap();
+        let at = root as usize * PAGE_SIZE + LEAF_HDR;
+        b[at..at + 2].copy_from_slice(&u16::MAX.to_le_bytes());
+        std::fs::write(&p, &b).unwrap();
+        let mut g = newfile_pk(p.clone());
+        assert_eq!(g.open(OpenMode::Io), status::OK);
+        assert_eq!(g.write(&rec("30", "B")), status::IO_ERROR);
+        assert_eq!(g.delete(Some(b"00005")), status::IO_ERROR);
+        drop(g);
+        let _ = std::fs::remove_file(journal_of(&p));
         let _ = std::fs::remove_file(&p);
     }
 

@@ -1,6 +1,22 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.278 — 2026-12-24
+
+**Fixed: writing many records to a `STORAGE IS DISK` indexed file was slow (BUG-023).** A program that loads or updates a file in bulk between two `COMMIT`s is now 4 to 9 times faster. In our measurement of the file engine, with 120-byte records and two alternate keys `WITH DUPLICATES`:
+
+| Work, then `CLOSE` | Before | Now |
+|---|---|---|
+| Load 100,000 records | 7.5 s | 0.8 s |
+| Load 400,000 records | 38.2 s | 5.4 s |
+| `WRITE` 80,000 into the 400,000 | 12.0 s | 2.3 s |
+| `REWRITE` 80,000 of them | 26.7 s | 5.9 s |
+
+- The files are the same, byte for byte, and earlier versions read them.
+- **What a crash leaves is the same too**: the file as it was at the last `COMMIT`, or at the `OPEN`. A program that commits after each record takes the time it took.
+- While one transaction changes many records, the open file may hold up to about 32 MB in memory; it was about 2 MB. `COMMIT` and `CLOSE` free it.
+- An indexed file whose index page is damaged gives status 30 where it could stop the program.
+
 ## 2.1.277 — 2026-12-24
 
 **Fixed: a form whose name is not its file's opened by one name in some places and by the other elsewhere (BUG-022).** An `ORDERS-FORM` saved in `OrderList.cfrm` opened as `OrderList` in Run, Debug and a Cargo Build, and as `ORDERS-FORM` in an application built the usual way and in the browser. A program or a menu that worked in Run could stop with *no form named* once built.
