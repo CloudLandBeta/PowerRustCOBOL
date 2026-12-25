@@ -1,6 +1,10 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.267 — 2026-12-24
+
+**Fix: a Backend program may `CALL` another one without an error from Check (BUG-017).** The check of a `CALL`'s target knew the Common Code of a project but not the programs of its Backend, so `CALL "RATES"` in `backend/src/bill.cbl` was reported as naming nothing, though it ran. Check now knows every program of the Backend, written in `backend/src/` or generated, such as `INSIGHT-SERVICE`. Common Code, which a Backend does not have, is no longer taken for one of them. `rcrun check`, the IDE and the agents' `check` all have the fix.
+
 ## 2.1.266 — 2026-12-24
 
 **An insight can have paper report pages: invoices, listings, terms and conditions (spec 117 M13).** **+** in the Studio's page tabs, or a click on one of the four templates (Blank, Invoice, Sales listing, Terms & conditions), adds one. It is made of bands: report and page headers and footers, group headers and footers, and the detail, once per row. The Studio's designer puts on them text, fields, totals, paragraphs, lines, boxes, pictures, charts and barcodes in nine types, QR code among them, with the mouse or the keyboard.

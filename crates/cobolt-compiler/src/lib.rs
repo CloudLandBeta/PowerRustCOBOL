@@ -1906,14 +1906,24 @@ fn function_names(common: &[cobolt_ast::program::Program]) -> std::collections::
     out
 }
 
-/// The user-defined functions of the Common Code of the project holding `path`
-/// (see [`function_names`]); `None` outside a project.
-pub fn common_code_function_names(path: &Path) -> Option<std::collections::HashSet<String>> {
+/// The programs a source at `path` is run with: the Backend's own for a source of the project's `backend` folder, which
+/// carries no Common Code (`cobolt_server::backend::Backend::build`), else the Common Code. `None` outside a project.
+fn programs_beside(path: &Path) -> Option<Vec<cobolt_ast::program::Program>> {
     let manifest = find_project_manifest(path)?;
+    let dir = manifest.parent()?;
+    let backend = dir.join("backend");
+    if std::path::absolute(path).ok()?.starts_with(&backend) {
+        return Some(cobolt_server::backend::callable_programs(&backend));
+    }
     let text = std::fs::read_to_string(&manifest).ok()?;
     let proj = toml::from_str::<CoboltProject>(&text).ok()?;
-    let (common, _) = common_code_programs(&proj, manifest.parent()?);
-    Some(function_names(&common))
+    Some(common_code_programs(&proj, dir).0)
+}
+
+/// The user-defined functions a source at `path` may use besides its own (see [`programs_beside`] and
+/// [`function_names`]); `None` outside a project.
+pub fn common_code_function_names(path: &Path) -> Option<std::collections::HashSet<String>> {
+    Some(function_names(&programs_beside(path)?))
 }
 
 /// The names of the Common Code programs a run or a build links for the
@@ -1921,15 +1931,13 @@ pub fn common_code_function_names(path: &Path) -> Option<std::collections::HashS
 /// CALL-target check. Only the programs [`link_common_code`] would actually
 /// link are named: a source it leaves out (it does not parse, or holds
 /// `EXEC RUST`) cannot be CALLed at run time, so its name must not pass.
+/// For a source of the Backend they are the Backend's other programs instead
+/// (BUG-017).
 ///
 /// `None` outside a project — nothing here can say what a lone file's `CALL`
 /// reaches, and the check is skipped, as it is for External Crates.
 pub fn common_code_names(path: &Path) -> Option<std::collections::HashSet<String>> {
-    let manifest = find_project_manifest(path)?;
-    let text = std::fs::read_to_string(&manifest).ok()?;
-    let proj = toml::from_str::<CoboltProject>(&text).ok()?;
-    let (common, _) = common_code_programs(&proj, manifest.parent()?);
-    Some(program_names(&common))
+    Some(program_names(&programs_beside(path)?))
 }
 
 /// The interface description of the backend of the project `path` belongs to
@@ -15933,6 +15941,18 @@ generated = ["generated/inner-form1.cbl"]
         let mut names: Vec<String> = names.into_iter().collect();
         names.sort();
         assert_eq!(names, ["CALC-TAX"], "linked Common Code only, in UPPERCASE");
+
+        // BUG-017: a source of the Backend reaches the Backend's programs, written or generated, and neither the Common
+        // Code nor the identity programs; a form reaches none of them.
+        for (rel, id) in [("src/bill.cbl", "BILL"), ("src/rates.cbl", "rates"), ("generated/insights/insight-service.cbl", "INSIGHT-SERVICE"), ("generated/identity/auth-login.cbl", "AUTH-LOGIN")] {
+            let file = dir.join("backend").join(rel);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, prog(id)).unwrap();
+        }
+        let mut backend: Vec<String> = common_code_names(&dir.join("backend/src/bill.cbl")).expect("inside a project").into_iter().collect();
+        backend.sort();
+        assert_eq!(backend, ["BILL", "INSIGHT-SERVICE", "RATES"]);
+        assert_eq!(common_code_names(&dir.join("generated/order-form.cbl")).unwrap().into_iter().collect::<Vec<_>>(), ["CALC-TAX"]);
 
         let lone = temp_dir("commonnames-lone");
         fs::create_dir_all(&lone).unwrap();

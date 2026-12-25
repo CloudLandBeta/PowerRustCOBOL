@@ -664,6 +664,19 @@ pub fn source_format(source: &str) -> cobolt_lexer::SourceFormat {
     }
 }
 
+/// The programs of `dir` that one of them reaches with a literal `CALL`: every one that parses, but the identity programs,
+/// which no other program carries ([`Backend::build`]).
+pub fn callable_programs(dir: &Path) -> Vec<Program> {
+    let mut unread = Vec::new();
+    let mut programs = load_all_programs(dir, &mut unread);
+    let identity = dir.join(GENERATED_DIR).join(IDENTITY_DIR);
+    if identity.is_dir() {
+        let own: Vec<String> = load_programs_as(&identity, Some(cobolt_lexer::SourceFormat::Free), &mut unread).into_iter().map(|p| p.identification.program_id).collect();
+        programs.retain(|p| !own.iter().any(|id| id.eq_ignore_ascii_case(&p.identification.program_id)));
+    }
+    programs
+}
+
 /// Parse and analyse every `*.cbl` / `*.cob` under `src`.
 pub fn load_programs(src: &Path, errs: &mut Vec<String>) -> Vec<Program> {
     load_programs_as(src, None, errs)
