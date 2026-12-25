@@ -24,17 +24,28 @@ use cobolt_program_package::sections::{DesktopSections, ThemeArt};
 use cobolt_runtime::{FormEvent, StateUpdate};
 use cobolt_wasm_abi::manifest::Manifest;
 
-use crate::forms::WasmEngine;
+use crate::forms::{FormNames, WasmEngine};
 use crate::{Lang, Msg, Pins};
 
 /// The runner's per-host part of the form host: the module's programs.
 struct RunnerHooks {
     engine: Option<WasmEngine>,
+    names: FormNames,
+    /// The name of the file of the form this launch starts at.
+    root: String,
 }
 
 impl cobolt_form_host::HostHooks for RunnerHooks {
     fn program_engine(&mut self) -> Option<Box<dyn ProgramEngine>> {
         self.engine.take().map(|e| Box::new(e) as Box<dyn ProgramEngine>)
+    }
+
+    fn form_key(&self, asked: &str) -> Option<String> {
+        self.names.index_of(asked).map(|i| self.names.file(i).to_owned())
+    }
+
+    fn main_form_key(&self) -> Option<String> {
+        Some(self.root.clone())
     }
 }
 
@@ -122,13 +133,20 @@ pub(crate) fn run(
     // A designer launch (`COBOLT_DESIGNER_FORM`: the IDE's Run of one form, a scripted run of one
     // form) starts at another of the application's own forms, with that form's program, as a
     // Cargo-built program does; a name the program does not carry is refused.
+    let names = FormNames::new(&manifest, &forms);
+    let mut first = 0;
     let first_form = match cobolt_runtime::form_host::designer_form() {
-        Some(want) => match forms.iter().find(|f| f.name.trim().eq_ignore_ascii_case(&want)) {
-            Some(f) => f.clone(),
+        Some(want) => match names.index_of(&want) {
+            Some(i) => {
+                first = i;
+                forms[i].clone()
+            }
             None => return Err(Msg::NoSuchForm { want, forms: forms.iter().map(|f| f.name.trim().to_ascii_uppercase()).collect() }),
         },
         None => first_form,
     };
+    // The menus are kept under the form's file's name (BUG-021).
+    let root = names.file(first).to_owned();
 
     // The settings every form of the run shares, published as a Cargo-built program publishes them.
     cobolt_form_host::seeding::publish_agent_connections_from_env();
@@ -169,7 +187,7 @@ pub(crate) fn run(
     let shell_mode = first_form.has_side_menu();
     let root_menu = if shell_mode {
         first_form.side_menu_control_id().and_then(|ctrl_id| {
-            cobolt_forms::paint::registered_menu_for(&first_form.name, &ctrl_id).map(|def| (ctrl_id, (*def).clone()))
+            cobolt_forms::paint::registered_menu_for(&root, &ctrl_id).map(|def| (ctrl_id, (*def).clone()))
         })
     } else {
         None
@@ -191,7 +209,7 @@ pub(crate) fn run(
     let pending = Arc::new(AtomicUsize::new(0));
     let finished = Arc::new(AtomicBool::new(false));
     let form_object = first_form.name.trim().to_ascii_uppercase();
-    let (_, start) = engine.open(&first_form.name).map_err(Msg::CannotStart)?;
+    let (_, start) = engine.open(&root).map_err(Msg::CannotStart)?;
     start(ProgramRun {
         handle: cobolt_runtime::form_host::ROOT_HANDLE.to_string(),
         form_object,
@@ -213,7 +231,7 @@ pub(crate) fn run(
             .controls
             .iter()
             .filter(|c| c.control_type == cobolt_forms::ControlType::SideMenu)
-            .filter_map(|c| cobolt_forms::paint::registered_menu_for(&first_form.name, &c.id).map(|d| (c.id.clone(), (*d).clone())))
+            .filter_map(|c| cobolt_forms::paint::registered_menu_for(&root, &c.id).map(|d| (c.id.clone(), (*d).clone())))
             .collect(),
         debug: None,
     })
@@ -255,7 +273,7 @@ pub(crate) fn run(
         icon_path: None,
         title_fallback: format!("{} v{}", s.app_name, s.version),
         surface: cobolt_form_host::Surface::Window,
-        hooks: Box::new(RunnerHooks { engine: Some(engine) }),
+        hooks: Box::new(RunnerHooks { engine: Some(engine), names, root }),
     };
     if let Ok(script) = std::env::var("PRC_HEADLESS_SCRIPT") {
         let limit = std::env::var("PRC_HEADLESS_LIMIT").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(60);

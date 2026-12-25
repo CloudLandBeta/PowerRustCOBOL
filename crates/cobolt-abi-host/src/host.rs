@@ -915,7 +915,7 @@ impl Host {
 
     /// Register the description of form `name` (a parsed `.cfrm`).
     pub fn add_form(&mut self, form: Form) -> Result<(), String> {
-        let Some(entry) = self.manifest.form_by_name(&form.name) else {
+        let Some(entry) = self.manifest.form_named(&form.name) else {
             return Err(format!("the form description `{}` is not a form of this program: rebuild the application", form.name));
         };
         let idx = entry.id as usize;
@@ -929,7 +929,7 @@ impl Host {
         let d = cobolt_forms::description::from_json(json).map_err(|e| e.to_string())?;
         let form = cobolt_forms::description::to_form(&d).map_err(|e| e.to_string())?;
         if d.form.sign_in_form {
-            self.sign_in_named = self.manifest.form_by_name(&d.name).map(|e| e.id as usize);
+            self.sign_in_named = self.manifest.form_named(&d.name).map(|e| e.id as usize);
         }
         self.add_form(form)
     }

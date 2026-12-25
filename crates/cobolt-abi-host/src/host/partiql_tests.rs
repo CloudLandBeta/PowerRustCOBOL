@@ -61,6 +61,7 @@ fn host(port: Option<&Rc<RefCell<Script>>>) -> Host {
         names: NAMES.iter().map(|n| n.to_string()).collect(),
         events: vec!["onClick".to_string()],
         forms: vec![FormEntry {
+            file: None,
             id: 0,
             name: "main-form".into(),
             main: true,

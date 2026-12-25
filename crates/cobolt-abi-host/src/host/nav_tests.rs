@@ -14,7 +14,7 @@ use cobolt_wasm_abi::manifest::{FormEntry, HandlerEntry, Limits, VariantInfo};
 /// Every form binds `onRouteNotFound` (event 1) and `onPopupBlocked` (event 2), so where each is raised shows.
 fn form_entry(id: u32, name: &str, main: bool) -> FormEntry {
     let handlers = vec![HandlerEntry { ctrl: ctrl::FORM, event: 1, entry: 2 * id }, HandlerEntry { ctrl: ctrl::FORM, event: 2, entry: 2 * id + 1 }];
-    FormEntry { id, name: name.into(), main, instances: 4, region_size: 64, controls: vec![], handlers, layers: vec![] }
+    FormEntry { file: None, id, name: name.into(), main, instances: 4, region_size: 64, controls: vec![], handlers, layers: vec![] }
 }
 
 /// The events queued, as `(instance, event, arguments)`.
@@ -239,4 +239,23 @@ fn nav_tests_on_the_desktop_a_form_a_program_opens_waits_for_its_window() {
     assert!(matches!(&h.tasks[&9].state, TaskState::Suspended(Wait::Child { done: true, .. })), "the caller goes on");
     assert!(!h.open_held(&other), "the form never opens");
     assert_eq!(queued_opens(&h).len(), 1);
+}
+
+/// BUG-021: a form whose file is not called what the form is opens by either name, as in Run and in a Cargo Build; a
+/// file's name comes before another form's own.
+#[test]
+fn nav_tests_a_form_opens_by_its_files_name_or_by_its_own() {
+    let mut h = host(false);
+    h.create_tree(0, 0, None, Vec::new()).unwrap();
+    let mut m = (*h.manifest).clone();
+    m.forms[2].file = Some("SideTool".into());
+    m.forms[3].file = Some("standalone-form".into());
+    let json = serde_json::to_string(&m).unwrap();
+    assert_eq!(json.matches("\"file\"").count(), 2, "written only where the names differ");
+    h.manifest = Manifest::parse(&json).unwrap().into();
+    h.form_verb(0, "OpenFormAsync", &["sidetool"]).unwrap();
+    h.form_verb(0, "OpenFormAsync", &["both-form"]).unwrap();
+    h.form_verb(0, "OpenFormAsync", &["STANDALONE-FORM"]).unwrap();
+    assert_eq!(queued_opens(&h), vec![(2, OpenMode::Panel), (3, OpenMode::Panel), (3, OpenMode::Panel)]);
+    assert_eq!(h.manifest.form_named("standalone-form").map(|f| f.id), Some(2), "a description is still its own form's");
 }

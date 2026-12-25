@@ -376,6 +376,7 @@ fn a_desktop_module_refuses_what_the_runner_cannot_serve_with_its_reason() {
     let in_form = |src: &str| {
         let program = common::parse(src);
         let spec = FormSpec {
+            file: None,
             name: "MAIN-FORM".into(),
             main: true,
             instances: 1,
@@ -410,6 +411,7 @@ fn a_desktop_module_refuses_what_the_runner_cannot_serve_with_its_reason() {
     let form_of = |src: &str, controls: &[(&str, &str)], opts: &Options| {
         let program = common::parse(src);
         let spec = FormSpec {
+            file: None,
             name: "MAIN-FORM".into(),
             main: true,
             instances: 1,

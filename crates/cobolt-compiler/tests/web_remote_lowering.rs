@@ -273,6 +273,7 @@ fn the_module_sends_the_same_frame_and_applies_the_answer_with_set_named_and_rai
     let mut program = parse(&src);
     assert_eq!(lower_class_c_calls(&mut program, &shop()).unwrap(), 1);
     let spec = FormSpec {
+        file: None,
         name: "SHOP".into(),
         main: true,
         instances: 1,

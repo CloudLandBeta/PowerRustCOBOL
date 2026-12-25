@@ -39,6 +39,7 @@ fn host(bound: &[&str], props: &str) -> Host {
         names: vec![],
         events,
         forms: vec![FormEntry {
+            file: None,
             id: 0,
             name: "main-form".into(),
             main: true,
@@ -384,6 +385,7 @@ fn protected_app(named: bool) -> Host {
     orders.requires_sign_in = true;
     let events: Vec<String> = EVENTS.iter().map(|s| s.to_string()).collect();
     let entry = |id: u32, name: &str, main: bool, controls: Vec<ControlEntry>, handlers: Vec<HandlerEntry>| FormEntry {
+        file: None,
         id,
         name: name.into(),
         main,

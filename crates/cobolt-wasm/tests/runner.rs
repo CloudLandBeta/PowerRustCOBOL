@@ -101,6 +101,7 @@ fn form_program(greet: &str) -> String {
 fn module(multi: bool) -> Vec<u8> {
     let program = common::parse(&greeting_form());
     let specs = vec![FormSpec {
+        file: None,
         name: "MAIN-FORM".into(),
         main: true,
         instances: 1,
@@ -170,6 +171,7 @@ fn a_string_of_six_property_reads_into_a_caption_is_built_in_parts() {
     let mut checked = 0;
     for multi in [true, false] {
         let specs = vec![FormSpec {
+            file: None,
             name: "MAIN-FORM".into(),
             main: true,
             instances: 1,

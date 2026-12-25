@@ -25,6 +25,7 @@ fn form(name: &str) -> cobolt_forms::model::Form {
 fn host(bound: bool) -> Host {
     let events: Vec<String> = ["onLoad", ON_BACKEND_VERSION, ON_BACKEND_WARNING].iter().map(|s| s.to_string()).collect();
     let entry = |id: u32, name: &str, main: bool, handlers: Vec<HandlerEntry>| FormEntry {
+        file: None,
         id,
         name: name.into(),
         main,

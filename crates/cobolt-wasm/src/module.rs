@@ -293,6 +293,8 @@ struct Def {
 /// source), what the manifest says of it, and how many instances may be open.
 pub struct FormSpec<'a> {
     pub name: String,
+    /// The name of the form's file, without its extension, when it is not `name` (BUG-021).
+    pub file: Option<String>,
     pub main: bool,
     pub instances: u32,
     pub program: &'a Program,
@@ -396,7 +398,7 @@ fn line_site(site: &str) -> GenResult<String> {
 /// Compile one program as a module that runs to its end (`pr_run`): the form a
 /// conformance run, a test or a console program takes.
 pub fn compile_program(prog: &Program, opts: &Options) -> GenResult<Compiled> {
-    let spec = FormSpec { name: opts.name.clone(), main: true, instances: 1, program: prog, controls: vec![], bindings: vec![], layers: vec![], lines: vec![] };
+    let spec = FormSpec { file: None, name: opts.name.clone(), main: true, instances: 1, program: prog, controls: vec![], bindings: vec![], layers: vec![], lines: vec![] };
     compile_forms(std::slice::from_ref(&spec), opts, false)
 }
 
@@ -419,7 +421,7 @@ pub fn compile_backend(programs: &[BackendProgram<'_>], opts: &Options) -> GenRe
     let specs: Vec<FormSpec<'_>> = programs
         .iter()
         .enumerate()
-        .map(|(i, p)| FormSpec { name: p.name.clone(), main: i == 0, instances: 1, program: p.program, controls: vec![], bindings: vec![], layers: vec![], lines: vec![] })
+        .map(|(i, p)| FormSpec { file: None, name: p.name.clone(), main: i == 0, instances: 1, program: p.program, controls: vec![], bindings: vec![], layers: vec![], lines: vec![] })
         .collect();
     let mut o = opts.clone();
     o.native = true;
@@ -2734,7 +2736,7 @@ fn build_manifest(m: &ManifestInput<'_, '_>) -> cobolt_wasm_abi::manifest::Manif
                 .collect();
             let first_layer = 3 + controls.len() as u32;
             let layers = f.layers.iter().enumerate().map(|(k, n)| LayerEntry { id: first_layer + k as u32, name: n.clone(), index: k as u32 }).collect();
-            FormEntry { id: fi as u32, name: f.name.clone(), main: f.main, instances: f.instances.max(1), region_size: b.region_size, controls, handlers, layers }
+            FormEntry { id: fi as u32, name: f.name.clone(), file: f.file.clone(), main: f.main, instances: f.instances.max(1), region_size: b.region_size, controls, handlers, layers }
         })
         .collect();
     Manifest {

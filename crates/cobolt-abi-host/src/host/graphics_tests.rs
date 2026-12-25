@@ -32,6 +32,7 @@ fn manifest() -> Manifest {
         names: vec!["FillRect".into(), "GetPixel".into(), "SetFillColor".into(), "AddSeries".into()],
         events: vec!["onLoad".into()],
         forms: vec![FormEntry {
+            file: None,
             id: 0,
             name: "main-form".into(),
             main: true,

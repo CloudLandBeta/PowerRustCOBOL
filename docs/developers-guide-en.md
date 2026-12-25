@@ -9466,6 +9466,12 @@ instead. Typical pattern: set `Waiting` in `onTextChanged` handlers, set
         RETURNING WS-H.
 ```
 
+**Which name to write.** The form's file name without its extension, or the form's
+own name (its **Name** property) when the two differ: `OrderList` or `ORDERS-FORM` for
+an `ORDERS-FORM` saved in `OrderList.cfrm`. Capitals do not matter. Both names are the
+same form, in COBOL and in a menu's target. When one form's file is called what another
+form is, the name opens the file.
+
 `WS-H` is a **windowHandler** (declare it `USAGE OBJECT`). Through it you can
 `Close`, `Focus` (restores a minimized window first), `SetWindowState`,
 `SetFullScreen`, `SetTitleVisible`, and read `WS-H::FormState`. When a form

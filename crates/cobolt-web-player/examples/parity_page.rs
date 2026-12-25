@@ -390,7 +390,7 @@ fn main() {
         limits: Limits::default(),
         names: vec![],
         events: vec![],
-        forms: vec![FormEntry { id: 0, name: form.name.clone(), main: true, instances: 1, region_size: 64, controls: vec![], handlers: vec![], layers: vec![] }],
+        forms: vec![FormEntry { file: None, id: 0, name: form.name.clone(), main: true, instances: 1, region_size: 64, controls: vec![], handlers: vec![], layers: vec![] }],
         builtins: vec![],
         imports: vec![],
         sizes: Default::default(),

@@ -220,6 +220,7 @@ fn time_generator(dir: &Path, name: &str, forms: &[String]) -> Generator {
                 f.form.form_events.iter().filter(|e| !matches!(e.event.as_str(), "onLoad" | "onClose")).map(|e| (String::new(), e.event.clone())),
             );
             cobolt_wasm::module::FormSpec {
+                file: None,
                 name: f.form.name.clone(),
                 main: i == main,
                 instances: f.form.effective_instances(i == main),

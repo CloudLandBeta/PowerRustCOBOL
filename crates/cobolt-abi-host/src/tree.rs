@@ -1175,6 +1175,7 @@ two</Property></Control>
             names: vec!["Caption".into(), "Text".into()],
             events: vec!["onLoad".into(), "onClose".into(), "onClick".into(), "onChange".into()],
             forms: vec![FormEntry {
+                file: None,
                 id: 0,
                 name: "main-form".into(),
                 main: true,

@@ -43,6 +43,7 @@ fn one_form(data: &str, controls: &[(&str, &str)], handlers: &[(&str, &str, &str
     s.push_str("END PROGRAM MAIN-FORM.\n");
     let program = common::parse(&s);
     let spec = FormSpec {
+        file: None,
         name: "MAIN-FORM".into(),
         main: true,
         instances: 1,
@@ -222,6 +223,7 @@ fn startup_form(data: &str, onload: &str, handlers: &[(&str, &str, &str)], contr
     s.push_str("END PROGRAM MAIN-FORM.\n");
     let program = common::parse(&s);
     let spec = FormSpec {
+        file: None,
         name: "MAIN-FORM".into(),
         main: true,
         instances: 1,

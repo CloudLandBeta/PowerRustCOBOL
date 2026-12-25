@@ -48,6 +48,7 @@ fn host(desktop: bool, catches: bool) -> Host {
         names: NAMES.iter().map(|n| n.to_string()).collect(),
         events: ["onClick", "onLoad", "onUnhandledException"].iter().map(|e| e.to_string()).collect(),
         forms: vec![FormEntry {
+            file: None,
             id: 0,
             name: "world-form".into(),
             main: true,

@@ -851,6 +851,7 @@ pub fn build(spec: &FixtureSpec) -> Fixture {
             entry_handlers.push(HandlerEntry { ctrl, event: ev, entry: first as u32 });
         }
         manifest_forms.push(FormEntry {
+            file: None,
             id: fi as u32,
             name: form.name.clone(),
             main: form.main,

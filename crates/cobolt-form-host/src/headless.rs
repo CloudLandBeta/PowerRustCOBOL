@@ -356,7 +356,8 @@ pub fn run_headless_with(
                     run_for(&mut host, &mut raster, 600);
                     timed_out = !settle(&mut host, &mut raster);
                     let on_pane = host.host().active_occupant_form().map(str::to_owned);
-                    let done = on_pane.as_deref().is_some_and(|f| f.eq_ignore_ascii_case(form.trim()));
+                    let asked = host.host().form_key(form);
+                    let done = on_pane.as_deref().is_some_and(|f| f.eq_ignore_ascii_case(&asked));
                     steps.push(json!({"step": i, "done": done, "open_form": form, "on_pane": on_pane}));
                 }
                 Driven::Plain(_) => {

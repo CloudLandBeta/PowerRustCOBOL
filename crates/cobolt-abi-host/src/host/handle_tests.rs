@@ -24,6 +24,7 @@ const SET_TITLE: u32 = 4;
 /// Two forms in a page: the main form (instance 0, open) and `work-form`, which it opens.
 fn host() -> Host {
     let form = |id: u32, name: &str, main: bool| FormEntry {
+        file: None,
         id,
         name: name.into(),
         main,

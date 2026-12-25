@@ -45,6 +45,7 @@ fn host() -> Host {
         names: Vec::new(),
         events: EVENTS.iter().map(|e| e.to_string()).collect(),
         forms: vec![FormEntry {
+            file: None,
             id: 0,
             name: "main-form".into(),
             main: true,

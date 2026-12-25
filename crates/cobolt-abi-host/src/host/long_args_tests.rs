@@ -34,6 +34,7 @@ fn host() -> Host {
         names: vec!["AddItem".into()],
         events: vec!["onClick".into()],
         forms: vec![FormEntry {
+            file: None,
             id: 0,
             name: "main-form".into(),
             main: true,

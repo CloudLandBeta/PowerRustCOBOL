@@ -612,7 +612,7 @@ fn sanitised_check(manifest: &Manifest, forms: &BTreeMap<String, Form>) -> Vec<S
         }
     }
     for name in forms.keys() {
-        if manifest.form_by_name(name).is_none() {
+        if manifest.form_named(name).is_none() {
             p.push(format!("a form description `{name}` was given that is not a form of the program"));
         }
     }

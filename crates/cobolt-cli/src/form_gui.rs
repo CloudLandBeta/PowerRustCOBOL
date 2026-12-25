@@ -92,6 +92,50 @@ fn find_cfrm_by_stem(dir: &std::path::Path, want: &str, depth: usize) -> Option<
     }
     None
 }
+
+/// The form file `want` names under `dir`: by its file's name, else by the form's own name when no
+/// file is called that (BUG-021), as a built application finds it.
+fn find_cfrm(dir: &std::path::Path, want: &str) -> Option<PathBuf> {
+    find_cfrm_by_stem(dir, want, 0).or_else(|| find_cfrm_by_name(dir, want.trim(), 0))
+}
+
+fn find_cfrm_by_name(dir: &std::path::Path, want: &str, depth: usize) -> Option<PathBuf> {
+    if depth > 8 || want.is_empty() {
+        return None;
+    }
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).collect();
+    entries.sort();
+    let (dirs, files): (Vec<_>, Vec<_>) = entries.into_iter().partition(|p| p.is_dir());
+    let named = |p: &PathBuf| {
+        cobolt_compiler::project_kind::is_form_path(p)
+            && std::fs::read_to_string(p)
+                .ok()
+                .and_then(|xml| cobolt_forms::load_form_from_str(&xml).ok())
+                .is_some_and(|f| f.name.trim().eq_ignore_ascii_case(want))
+    };
+    files.into_iter().find(named).or_else(|| dirs.iter().find_map(|d| find_cfrm_by_name(d, want, depth + 1)))
+}
+
+/// A form file's name without its extension: what the host knows the form by.
+fn stem_of(cfrm: &std::path::Path) -> Option<String> {
+    cfrm.file_stem().and_then(|s| s.to_str()).map(str::to_owned)
+}
+
+/// Run Form's part of the form host: a form opens by its file's name or by its own (BUG-021).
+struct RunHooks {
+    root: Option<String>,
+    search_root: PathBuf,
+}
+
+impl cobolt_form_host::HostHooks for RunHooks {
+    fn form_key(&self, asked: &str) -> Option<String> {
+        find_cfrm(&self.search_root, asked).and_then(|p| stem_of(&p))
+    }
+    fn main_form_key(&self) -> Option<String> {
+        self.root.clone()
+    }
+}
+
 use cobolt_form_host::seeding::{build_object_seed, resolve_api_keys};
 use cobolt_form_host::state::{state_entry_mut, CtrlState};
 
@@ -661,8 +705,9 @@ pub fn cmd_run_form(args: &[String]) {
         }
         root
     };
+    let run_hooks = RunHooks { root: stem_of(&cfrm_path), search_root: search_root.clone() };
     let form_source: cobolt_form_host::FormSource = Box::new(move |id: &str| {
-        let cfrm = find_cfrm_by_stem(&search_root, id, 0).ok_or_else(|| {
+        let cfrm = find_cfrm(&search_root, id).ok_or_else(|| {
             format!(
                 "no form named '{}' under {}",
                 id.trim(),
@@ -684,7 +729,8 @@ pub fn cmd_run_form(args: &[String]) {
         // lives. This used to assume "beside the .cfrm" and nothing else,
         // which is not where the IDE writes it: every door opened fine in a
         // compiled build and failed under Run Form.
-        let cbl = cobolt_compiler::form_program_path(&cfrm, id).ok_or_else(|| {
+        let stem = stem_of(&cfrm).unwrap_or_else(|| id.trim().to_owned());
+        let cbl = cobolt_compiler::form_program_path(&cfrm, &stem).ok_or_else(|| {
             format!(
                 "form '{}' has no generated program yet — open it in the IDE and \
                  run or build it once so its code is generated (looked in the \
@@ -781,7 +827,7 @@ pub fn cmd_run_form(args: &[String]) {
         // run-form is the classic one-window mode (049 R3); run_shell forces
         // Pane itself.
         surface: cobolt_form_host::Surface::Window,
-        hooks: Box::new(cobolt_form_host::NoHooks),
+        hooks: Box::new(run_hooks),
     };
     // Spec 084 R31 — `run_form`: the same form and program, driven off screen
     // by a script instead of shown; the result is one marked stdout line
@@ -851,7 +897,23 @@ mod tests {
         for (want, found) in [("A", "forms/a.cfrm"), ("ORDERS", "webforms/sub/orders.wcfrm"), ("login", "mobileforms/login.MCFRM")] {
             assert_eq!(find_cfrm_by_stem(&dir, want, 0), Some(dir.join(found)), "{want}");
         }
-        assert_eq!(find_cfrm_by_stem(&dir, "notes", 0), None, "not a form");
+        assert_eq!(find_cfrm(&dir, "notes"), None, "not a form");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// BUG-021: a form whose own name is not its file's is found by either; a file's name comes first.
+    #[test]
+    fn a_form_is_found_by_its_files_name_or_by_its_own() {
+        let dir = std::env::temp_dir().join(format!("rcrun-names-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        for (file, name) in [("SalesDashboard.cfrm", "SALES-DASHBOARD"), ("sub/OrderList.cfrm", "ORDERS"), ("z.cfrm", "OrderList")] {
+            cobolt_forms::save_form(&cobolt_forms::Form::new(name, "x", 320, 200), &dir.join(file)).unwrap();
+        }
+        for (want, found) in [("sales-dashboard", "SalesDashboard.cfrm"), ("SALESDASHBOARD", "SalesDashboard.cfrm"), ("orders", "sub/OrderList.cfrm"), ("OrderList", "sub/OrderList.cfrm")] {
+            assert_eq!(find_cfrm(&dir, want), Some(dir.join(found)), "{want}");
+        }
+        assert_eq!(find_cfrm(&dir, "customers"), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

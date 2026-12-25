@@ -33,6 +33,7 @@ fn host() -> Host {
         names: vec!["Caption".into()],
         events: ["onLoad", "onTick", "onClick"].iter().map(|s| s.to_string()).collect(),
         forms: vec![FormEntry {
+            file: None,
             id: 0,
             name: "main-form".into(),
             main: true,

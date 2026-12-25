@@ -80,6 +80,10 @@ pub struct HandlerEntry {
 pub struct FormEntry {
     pub id: u32,
     pub name: String,
+    /// The name of the form's file, without its extension, when it is not the form's own name (BUG-021): a program
+    /// may open the form by either. Absent when the two are the same, so such a manifest is the bytes it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
     #[serde(default)]
     pub main: bool,
     /// How many instances may be alive at once (WASM-017 R2).
@@ -316,7 +320,14 @@ impl Manifest {
         self.forms.iter().find(|f| f.main).expect("validated: exactly one main form")
     }
 
+    /// The form a program, a menu or an address asks for: by its file's name first, as Run and a Cargo Build find
+    /// it, then by its own (BUG-021).
     pub fn form_by_name(&self, name: &str) -> Option<&FormEntry> {
+        self.forms.iter().find(|f| f.file.as_deref().unwrap_or(&f.name).eq_ignore_ascii_case(name)).or_else(|| self.form_named(name))
+    }
+
+    /// The form whose own name — its description's — is `name`.
+    pub fn form_named(&self, name: &str) -> Option<&FormEntry> {
         self.forms.iter().find(|f| f.name.eq_ignore_ascii_case(name))
     }
 
@@ -362,6 +373,7 @@ mod tests {
             names: vec!["Caption".into(), "Text".into()],
             events: vec!["onClick".into(), "onLoad".into()],
             forms: vec![FormEntry {
+                file: None,
                 id: 0,
                 name: "main-form".into(),
                 main: true,

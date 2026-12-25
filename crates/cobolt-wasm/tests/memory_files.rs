@@ -403,6 +403,7 @@ fn the_records_go_with_the_form_instance() {
     let prog = common::parse(src);
     for multi in [true, false] {
         let spec = FormSpec {
+            file: None,
             name: "F1".into(),
             main: true,
             instances: 1,

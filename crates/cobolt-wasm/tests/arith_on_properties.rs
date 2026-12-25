@@ -31,6 +31,7 @@ fn one_form(body: &str) -> (Vec<u8>, cobolt_wasm_abi::manifest::Manifest) {
     );
     let program = common::parse(&s);
     let spec = FormSpec {
+        file: None,
         name: "MAIN-FORM".into(),
         main: true,
         instances: 1,

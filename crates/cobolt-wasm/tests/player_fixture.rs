@@ -98,6 +98,7 @@ fn build_form(form: &Form, bindings: &[(&str, &str)], multi: bool) -> Vec<u8> {
     ));
     let program = parsed.program.expect("the generated program parses");
     let spec = FormSpec {
+        file: None,
         name: form.name.clone(),
         main: true,
         instances: 1,

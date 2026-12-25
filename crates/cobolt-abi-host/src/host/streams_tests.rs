@@ -27,6 +27,7 @@ fn form() -> cobolt_forms::model::Form {
 fn host() -> Host {
     let events: Vec<String> = ["onLoad", ON_STREAM_ITEM, ON_STREAM_END].iter().map(|s| s.to_string()).collect();
     let entry = FormEntry {
+        file: None,
         id: 0,
         name: "feed-form".into(),
         main: true,

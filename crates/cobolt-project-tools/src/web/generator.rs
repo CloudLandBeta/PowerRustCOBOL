@@ -499,7 +499,7 @@ fn form_specs(forms: &[LoadedForm]) -> Vec<FormSpec<'_>> {
     forms
         .iter()
         .enumerate()
-        .map(|(i, f)| cobolt_compiler::form_spec(&f.form, &f.program, i == 0, f.lines.clone()))
+        .map(|(i, f)| cobolt_compiler::form_spec(&f.form, &cobolt_compiler::main_form_guard::form_id(Path::new(&f.rel)), &f.program, i == 0, f.lines.clone()))
         .collect()
 }
 

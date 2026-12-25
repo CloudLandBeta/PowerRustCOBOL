@@ -1076,6 +1076,96 @@ fn a_designer_launch_starts_at_the_form_it_names() {
     );
 }
 
+/// BUG-021: a form whose own name is not its file's opens by either, from a menu's door, from the
+/// program and as the form a launch starts at, on every engine; the two names are one form, so the
+/// ContentPane keeps one instance of it, the main form asked for by either is the window already
+/// open, and the main form keeps its menu. `PRC_TEST_CARGO_PATH=1` puts the program a Cargo Build
+/// makes to the same script too (it needs the Rust toolchain and takes minutes).
+#[test]
+fn a_form_opens_by_its_files_name_or_by_its_own() {
+    let root = root("names");
+    let mut main = Form::new("MAIN-MENU-FORM", "Main", 960, 540);
+    main.main_form = true;
+    let mut side = Control::new("SideMenu-1", ControlType::SideMenu, 0, 0);
+    side.rect = Rect::new(0, 0, 240, 540);
+    main.controls.push(side);
+    main.sync_side_menu_footer_panels();
+    main.sync_side_menu_header_panels();
+    control(&mut main, "LBL-OUT", ControlType::Label, (320, 20, 400, 24), Some("-"));
+    let opens = [("BTN-FILE", "OpenFormAsync", "SideTool"), ("BTN-OWN", "OpenFormAsync", "SIDE-TOOL-FORM"), ("BTN-MAIN-FILE", "OpenFormSync", "MainMenu"), ("BTN-MAIN-OWN", "OpenFormSync", "MAIN-MENU-FORM")];
+    for (i, (id, verb, form)) in opens.iter().enumerate() {
+        let open = format!("INVOKE ME::{verb}( \"{form}\" )");
+        let went_on = format!("MOVE \"{id} went on\" TO LBL-OUT::Caption");
+        button(&mut main, id, (320, 60 + 40 * i as i32), &[&open, &went_on]);
+    }
+    bind(&mut main, "MAIN-MENU-FORM", "onLoad", &["DISPLAY \"MAIN-MENU-FORM loaded\""]);
+    let mut orders = Form::new("ORDERS-FORM", "Orders", 600, 400);
+    orders.form_format = FormFormat::Both;
+    control(&mut orders, "LBL-ORDERS", ControlType::Label, (20, 20, 300, 24), Some("orders"));
+    bind(&mut orders, "ORDERS-FORM", "onLoad", &["DISPLAY \"ORDERS-FORM loaded\""]);
+    let mut tool = Form::new("SIDE-TOOL-FORM", "Tool", 420, 76);
+    control(&mut tool, "LBL-TOOL", ControlType::Label, (20, 20, 300, 24), Some("-"));
+    bind(&mut tool, "SIDE-TOOL-FORM", "onLoad", &["DISPLAY \"SIDE-TOOL-FORM loaded\"", "MOVE \"the tool's program\" TO LBL-TOOL::Caption"]);
+    let mut row = MenuItem::new_action("orders", "Orders");
+    row.action = Some("open-form:ORDERS-FORM".into());
+    let def = MenuDefinition { menu: vec![MenuItem::new_action("home", "Home"), row], hash: String::new() };
+    let manifest = project(&root, "TwoNames", &[("MainMenu", main), ("OrderList", orders), ("SideTool", tool)], &[("SideMenu-1", def)]);
+    let mut steps = vec![wait(600)];
+    for (id, _, _) in opens {
+        steps.extend([click(id), wait(600), read("LBL-OUT", "Caption")]);
+    }
+    steps.extend([shot("rail"), json!({"open_form": "OrderList"}), wait(500), shot("by-file"), json!({"open_form": "ORDERS-FORM"}), wait(500), shot("by-own")]);
+    let steps = script(&root, "steps", steps);
+    let start = script(&root, "start", vec![wait(600), read("LBL-TOOL", "Caption")]);
+    let (exe, build_ms) = build(&root, &manifest);
+    let home = root.join("home");
+    let mut runs = vec![("interpreter", interpreter(&root, "MainMenu", &steps, &home)), ("runner", runner(&root, &exe, &steps, &home))];
+    let mut exes = vec![("runner", exe)];
+    if std::env::var_os("PRC_TEST_CARGO_PATH").is_some() {
+        let out = Command::new(rcrun())
+            .arg("build")
+            .arg(&manifest)
+            .args(["--cargo", "--quiet"])
+            .env(cobolt_compiler::BUILD_DIR_ENV, root.join("cargo-builds"))
+            .output().expect("run rcrun build --cargo");
+        let said = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(out.status.success(), "rcrun build --cargo failed:\n{said}\n{}", String::from_utf8_lossy(&out.stderr));
+        let exe = PathBuf::from(said.lines().find_map(|l| l.trim().strip_prefix("Binary :")).expect("a Binary line").trim());
+        let shots = root.join("home-cargo");
+        fs::create_dir_all(&shots).unwrap();
+        runs.push(("cargo", runner(&root, &exe, &steps, &shots)));
+        exes.push(("cargo", exe));
+    }
+    let mut tally = Tally::default();
+    let shots = ["rail", "by-file", "by-own"];
+    for (label, run) in runs.iter().skip(1) {
+        tally.compare(label, &runs[0].1, run, &shots);
+    }
+    for (who, run) in &runs {
+        tally.check(format!("{who}: each open went on, the main form's too"), readings(&run.report) == opens.map(|(id, _, _)| format!("{id} went on")));
+        for (form, want) in [("MAIN-MENU-FORM", 1), ("SIDE-TOOL-FORM", 2), ("ORDERS-FORM", 1)] {
+            let loads = run.stdout.matches(&format!("{form} loaded")).count();
+            tally.check(format!("{who}: {form}'s onLoad ran {loads} time(s), {want} wanted"), loads == want);
+        }
+        let doors: Vec<bool> = run.report["steps"].as_array().unwrap().iter().filter(|s| s.get("open_form").is_some()).map(|s| s["done"] == true).collect();
+        tally.check(format!("{who}: the ContentPane shows the form by either name: {doors:?}"), doors == [true, true]);
+        let (moved, _) = differing_pixels(&run.shots.join("by-file.png"), &run.shots.join("by-own.png"));
+        tally.check(format!("{who}: the form asked for again by its other name stays as it was"), moved == 0);
+    }
+    for (who, exe) in &exes {
+        for form in ["SideTool", "side-tool-form"] {
+            let run = runner_at(&root, exe, &start, &home, form);
+            tally.check(format!("{who}: a launch at {form} runs that form's program"), readings(&run.report) == ["the tool's program"]);
+        }
+    }
+    tally.finish(
+        "a_form_opens_by_its_files_name_or_by_its_own",
+        "MAIN-MENU-FORM in MainMenu.cfrm (a shell), ORDERS-FORM in OrderList.cfrm, SIDE-TOOL-FORM in SideTool.cfrm: opened by both names from the menu's door, from OpenFormAsync and OpenFormSync, and as the form a launch starts at",
+        &root,
+        build_ms,
+    );
+}
+
 /// A Snackbar's `Show()` and `DismissAll()`, a TextBox's `SetFocus()` and `SelectAll()`: commands the
 /// desktop's form host takes from a value the program writes, a new one at each call, as the
 /// interpreter writes it. The runner used to drop them, so a WebAssembly-built program showed no

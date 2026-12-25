@@ -53,6 +53,7 @@ fn host() -> Host {
         names: vec!["Value".into(), "ReadOnly".into(), "Visible".into()],
         events,
         forms: vec![FormEntry {
+            file: None,
             id: 0,
             name: "main-form".into(),
             main: true,

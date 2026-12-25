@@ -34,6 +34,7 @@ fn form_source(data: &str, body: &str) -> String {
 fn compile(controls: &[(&str, &str)], data: &str, body: &str) -> (cobolt_wasm::Compiled, Manifest) {
     let program = common::parse(&form_source(data, body));
     let spec = FormSpec {
+        file: None,
         name: "MAIN-FORM".into(),
         main: true,
         instances: 1,

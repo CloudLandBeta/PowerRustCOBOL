@@ -1,6 +1,17 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.277 — 2026-12-24
+
+**Fixed: a form whose name is not its file's opened by one name in some places and by the other elsewhere (BUG-022).** An `ORDERS-FORM` saved in `OrderList.cfrm` opened as `OrderList` in Run, Debug and a Cargo Build, and as `ORDERS-FORM` in an application built the usual way and in the browser. A program or a menu that worked in Run could stop with *no form named* once built.
+
+- **Both names now work everywhere**: in `OpenFormSync` and `OpenFormAsync`, in a menu's target and for the form a Run starts at. When one form's file is called what another form is, the name opens the file.
+- The two names are one form: the content pane keeps one copy of it, and the main form opened again by either name comes to the front instead of starting a second time.
+- An application built the usual way gives such a form its own menu. It could show another form's, when both had a side menu of the same name.
+- A form whose name is its file's is built exactly as before. **Build the application again** to have the rest.
+
+The web player is rebuilt.
+
 ## 2.1.276 — 2026-12-24
 
 **An insight on a desktop form can read its data from another Backend (spec 117 M15).** The Viewer's `InsightBackendConfig` was kept and not applied. It now names the Backend: `HEAD-OFFICE`, for one, whose address and token the environment holds in `COBOLT_BACKEND_HEAD_OFFICE_URL` and `COBOLT_BACKEND_HEAD_OFFICE_TOKEN`. Empty, the insight reads from the application's own Backend, as before.

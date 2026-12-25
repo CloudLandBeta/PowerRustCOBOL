@@ -72,6 +72,7 @@ fn browser_module(multi: bool) -> Vec<u8> {
     let (src, _) = cobolt_codegen::generate_with_map(&form);
     let program = cobolt_parser::parse(cobolt_lexer::tokenize(&src, cobolt_lexer::SourceFormat::Free)).program.expect("the generated program parses");
     let spec = FormSpec {
+        file: None,
         name: form.name.clone(),
         main: true,
         instances: 1,

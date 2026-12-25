@@ -28,6 +28,7 @@ fn program(data: &str) -> String {
 fn project(data: &str, instances: u32, multi: bool) -> Result<Compiled, GenError> {
     let prog = common::parse(&program(data));
     let spec = FormSpec {
+        file: None,
         name: "BIGFORM".into(),
         main: false,
         instances,

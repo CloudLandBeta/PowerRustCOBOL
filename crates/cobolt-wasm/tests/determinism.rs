@@ -34,6 +34,7 @@ fn the_same_events_give_the_same_batches() {
     let mut total = 0usize;
     for multi in [true, false] {
         let spec = FormSpec {
+            file: None,
             name: "DET-FORM".into(),
             main: true,
             instances: 1,

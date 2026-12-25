@@ -74,6 +74,7 @@ fn manifest(layers: bool) -> Manifest {
         names: vec!["Visible".into(), "Name".into(), "BackgroundColor".into()],
         events: vec!["onLoad".into()],
         forms: vec![FormEntry {
+            file: None,
             id: 0,
             name: "main-form".into(),
             main: true,

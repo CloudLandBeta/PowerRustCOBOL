@@ -1796,6 +1796,8 @@ impl NavCtx<'_> {
                         );
                         continue;
                     }
+                    // BUG-021: the menu may name the form's file or the form.
+                    let target = host.form_key(&target);
                     // PowerDemo3 nested-sidebar report (operator ruling): a
                     // target that carries its own SideMenu rail collides
                     // visually when embedded beside the shell's own rail, so

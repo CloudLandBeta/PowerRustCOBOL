@@ -112,11 +112,42 @@ enum ToProgram {
     Agent(crate::agent::AgentNews),
 }
 
+/// The names each form of the application opens by (BUG-021), in the order of its designs: its file's,
+/// which the menus are kept under and the host knows it by, then its own.
+pub struct FormNames(Vec<(String, String)>);
+
+impl FormNames {
+    pub fn new(manifest: &Manifest, forms: &[cobolt_forms::Form]) -> FormNames {
+        FormNames(
+            forms
+                .iter()
+                .map(|f| {
+                    let own = f.name.trim().to_string();
+                    let file = manifest.form_named(&own).and_then(|e| e.file.clone()).unwrap_or_else(|| own.clone());
+                    (file, own)
+                })
+                .collect(),
+        )
+    }
+
+    /// The place, among the designs, of the form `asked` names.
+    pub fn index_of(&self, asked: &str) -> Option<usize> {
+        let want = asked.trim();
+        self.0.iter().position(|(file, _)| file.eq_ignore_ascii_case(want)).or_else(|| self.0.iter().position(|(_, own)| own.eq_ignore_ascii_case(want)))
+    }
+
+    /// The name of the file of the form at `i`.
+    pub fn file(&self, i: usize) -> &str {
+        &self.0[i].0
+    }
+}
+
 /// The engine the runner gives the form host: the forms' designs, from the module's `prforms`
 /// section, and their programs, run on the one program thread.
 #[derive(Clone)]
 pub struct WasmEngine {
     forms: Arc<Vec<cobolt_forms::Form>>,
+    names: Arc<FormNames>,
     tx: mpsc::Sender<ToProgram>,
     /// The code `prn.exit` received, once the program handed one over.
     exit: Arc<AtomicI32>,
@@ -142,6 +173,7 @@ impl WasmEngine {
         lang: Lang,
         pins: Pins,
     ) -> Result<WasmEngine, Msg> {
+        let names = Arc::new(FormNames::new(&manifest, &forms));
         let (tx, rx) = mpsc::channel::<ToProgram>();
         let (ready_tx, ready_rx) = mpsc::channel::<Result<(), Msg>>();
         let exit = Arc::new(AtomicI32::new(NO_EXIT));
@@ -154,7 +186,7 @@ impl WasmEngine {
             .spawn(move || thread.run(ready_tx))
             .map_err(|e| Msg::CannotStart(format!("cannot start the program thread: {e}")))?;
         match ready_rx.recv() {
-            Ok(Ok(())) => Ok(WasmEngine { forms: Arc::new(forms), tx, exit }),
+            Ok(Ok(())) => Ok(WasmEngine { forms: Arc::new(forms), names, tx, exit }),
             Ok(Err(msg)) => Err(msg),
             Err(_) => Err(Msg::CannotStart("the program thread ended before the program started".into())),
         }
@@ -167,11 +199,7 @@ impl WasmEngine {
     }
 
     fn index_of(&self, form_id: &str) -> Result<usize, String> {
-        let want = form_id.trim();
-        self.forms
-            .iter()
-            .position(|f| f.name.trim().eq_ignore_ascii_case(want))
-            .ok_or_else(|| format!("no form named '{want}' in this application"))
+        self.names.index_of(form_id).ok_or_else(|| format!("no form named '{}' in this application", form_id.trim()))
     }
 }
 
@@ -473,7 +501,7 @@ impl Thread {
             // control on its own settings its credential, from the environment, as the interpreter's seed
             // gives them (T42b): a form file never holds a credential.
             resolve_connections(&f.name.clone(), &mut f.controls);
-            if host.manifest.form_by_name(&f.name).is_some() {
+            if host.manifest.form_named(&f.name).is_some() {
                 if let Err(e) = host.add_form(f) {
                     let _ = ready.send(Err(Msg::Damaged(e)));
                     return;
@@ -559,7 +587,7 @@ impl Thread {
             match msg {
                 Some(ToProgram::Open { form, run }) => {
                     let ProgramRun { handle, form_object, events, state, display, input, pending, finished, requests, super_handle, embedded, designed_menus, .. } = *run;
-                    let Some(entry) = d.host().manifest.form_by_name(&form).map(|e| e.id as usize) else {
+                    let Some(entry) = d.host().manifest.form_named(&form).map(|e| e.id as usize) else {
                         let _ = display.send(format!("Runtime error: the form {form} has no program in this application"));
                         finished.store(true, Ordering::Relaxed);
                         continue;

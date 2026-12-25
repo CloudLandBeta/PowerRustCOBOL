@@ -41,6 +41,7 @@ fn host(desktop: bool, window: Option<(&str, bool)>) -> Host {
         names: NAMES.iter().map(|n| n.to_string()).collect(),
         events: ["onClick"].iter().map(|e| e.to_string()).collect(),
         forms: vec![FormEntry {
+            file: None,
             id: 0,
             name: "work-form".into(),
             main: true,

@@ -68,6 +68,7 @@ fn host(port: Option<&Rc<RefCell<Script>>>) -> Host {
         names: NAMES.iter().map(|n| n.to_string()).collect(),
         events: ["onClick", "onComplete", "onError", "onCancelled", "onTimeout"].iter().map(|e| e.to_string()).collect(),
         forms: vec![FormEntry {
+            file: None,
             id: 0,
             name: "main-form".into(),
             main: true,
@@ -225,6 +226,7 @@ fn a_maps_method_is_the_ports_on_the_desktop() {
         names: vec!["AddMarker".into(), "IsBusy".into()],
         events: vec!["onClick".into()],
         forms: vec![FormEntry {
+            file: None,
             id: 0,
             name: "main-form".into(),
             main: true,

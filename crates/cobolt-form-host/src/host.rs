@@ -118,6 +118,18 @@ pub trait HostHooks {
     fn program_engine(&mut self) -> Option<Box<dyn crate::engine::ProgramEngine>> {
         None
     }
+
+    /// The one name this host knows the form `form_id` by (BUG-021). A form can be asked for by its
+    /// file's name or by its own; the glue answers with its file's, so both reach the same form, the
+    /// same menus and the same occupant of the ContentPane. Default: `None`, the name as it was asked.
+    fn form_key(&self, _form_id: &str) -> Option<String> {
+        None
+    }
+
+    /// [`Self::form_key`] of the form this host starts with. Default: `None`, the form's own name.
+    fn main_form_key(&self) -> Option<String> {
+        None
+    }
 }
 
 /// The empty seam — a host with no per-host behaviour.
@@ -470,6 +482,7 @@ impl FormHost {
         } = config;
         // DESKTOP-WASM-001 T29 — taken once: what runs the programs of the forms this host opens.
         let program_engine = hooks.program_engine();
+        let main_key = hooks.main_form_key().unwrap_or_else(|| form.name.clone());
 
         // 049 R18 — entrance/exit effects are window effects: a pane-hosted
         // form is simply present. Zeroing the specs here keeps every fx gate
@@ -622,7 +635,7 @@ impl FormHost {
             quit_sent: false,
             diagnostics,
             start_minimized: form.window_state == cobolt_forms::model::WindowState::Minimized,
-            supervisor: cobolt_runtime::form_host::FormSupervisor::new(&form.name, &form.name),
+            supervisor: cobolt_runtime::form_host::FormSupervisor::new(&main_key, &main_key),
             form_req_rx,
             closed: ClosedFanout::new(closed_tx),
             fullscreen_actual: form.full_screen,
@@ -4911,6 +4924,11 @@ impl FormHost {
             .any(|c| c.control_type == cobolt_forms::ControlType::SideMenu))
     }
 
+    /// The name this host knows the form `form_id` by ([`HostHooks::form_key`]).
+    pub(crate) fn form_key(&self, form_id: &str) -> String {
+        self.hooks.form_key(form_id).unwrap_or_else(|| form_id.trim().to_string())
+    }
+
     /// The design of `form_id`, starting nothing (DESKTOP-WASM-001 T29): from
     /// the glue's program engine when it gave one, else from the form source.
     fn form_design(&self, form_id: &str) -> Result<cobolt_forms::Form, String> {
@@ -6704,7 +6722,12 @@ impl FormHost {
         while let Ok(r) = self.form_req_rx.try_recv() {
             reqs.push(r);
         }
-        for req in reqs {
+        for mut req in reqs {
+            // BUG-021: the program may name the form's file or the form; the supervisor and the glue
+            // are given the one name they both know it by.
+            if let cobolt_runtime::form_host::FormRequest::OpenForm { form_id, .. } = &mut req {
+                *form_id = self.form_key(form_id);
+            }
             // A native file dialog a program is waiting on: opened here, by
             // the one drain every host shares, and answered straight back.
             if let cobolt_runtime::form_host::FormRequest::FileDialog {

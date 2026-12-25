@@ -1225,6 +1225,24 @@ fn bake_link_schemes(main_rs: String, schemes: &[String]) -> String {
     main_rs.replace(LINK_SCHEMES_DEFAULT_LINE, &format!("const PROJECT_LINK_SCHEMES: &[&str] = &[{}];", list.join(", ")))
 }
 
+/// The form-names constant every generated `main.rs` carries, as `generate_main_rs` writes it —
+/// empty. `build_core` replaces it with the forms whose own name is not their file's (BUG-021).
+const FORM_NAMES_DEFAULT_LINE: &str = "const FORM_NAMES: &[(&str, &str)] = &[];";
+
+/// Put `(the form's own name, its id in FORMS)` into a generated `main.rs`, for each form of
+/// `forms` whose own name is not its file's: the application opens it by either.
+fn bake_form_names(main_rs: String, forms: &[(String, Vec<u8>)]) -> String {
+    let names: Vec<String> = forms
+        .iter()
+        .filter_map(|(id, raw)| {
+            let form = cobolt_forms::load_form_from_str(std::str::from_utf8(raw).ok()?).ok()?;
+            let name = form.name.trim().to_ascii_uppercase();
+            (!name.is_empty() && name != *id).then(|| format!("(\"{}\", \"{}\")", name.escape_default(), id.escape_default()))
+        })
+        .collect();
+    main_rs.replace(FORM_NAMES_DEFAULT_LINE, &format!("const FORM_NAMES: &[(&str, &str)] = &[{}];", names.join(", ")))
+}
+
 /// `[ide]` in the project manifest — the subset a build reads. Everything else
 /// in it is the IDE's own appearance and stays out of the binary.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -2838,11 +2856,14 @@ fn refused(e: &cobolt_wasm::GenError, main_file: &str, files: &[(String, String)
 
 /// One form as the WebAssembly generator takes it (DESKTOP-WASM-001 T28): its controls in the
 /// model's order, every bound event, its layers above the base and its `Instances` (WASM-017 R2).
+/// `stem` is the form's file name without its extension: the module's manifest records it when it
+/// is not the form's own name, so the form opens by either (BUG-021).
 /// `main` is the manifest's first form; `lines` maps the generated lines to the developer's.
 /// The Web Build and the Desktop Build describe a form to the generator here, so the two cannot
 /// describe it differently.
 pub fn form_spec<'a>(
     form: &cobolt_forms::Form,
+    stem: &str,
     program: &'a cobolt_ast::program::Program,
     main: bool,
     lines: Vec<cobolt_wasm::module::SourceLine>,
@@ -2868,6 +2889,7 @@ pub fn form_spec<'a>(
     }
     cobolt_wasm::module::FormSpec {
         name: form.name.clone(),
+        file: (!stem.trim().is_empty() && !stem.trim().eq_ignore_ascii_case(form.name.trim())).then(|| stem.trim().to_owned()),
         main,
         instances: form.effective_instances(main),
         program,
@@ -3392,11 +3414,11 @@ fn build_core(
             // form's (the program above) first, then each openable form's (T30). A refusal in a
             // form's program names that form's generated file.
             let compiled = match designs.first() {
-                Some((_, _, main)) => {
-                    let mut specs = vec![form_spec(main, &program, true, Vec::new())];
+                Some((stem, _, main)) => {
+                    let mut specs = vec![form_spec(main, stem, &program, true, Vec::new())];
                     for u in &form_units {
                         if let Some((_, _, f)) = designs.iter().skip(1).find(|(id, _, _)| *id == u.id) {
-                            specs.push(form_spec(f, &u.program, false, Vec::new()));
+                            specs.push(form_spec(f, &u.id, &u.program, false, Vec::new()));
                         }
                     }
                     cobolt_wasm::compile_project(&specs, &wasm_opts)
@@ -3902,6 +3924,7 @@ fn build_core(
     // DESKTOP-WASM-001 T28: the settings the WebAssembly path puts into its module, baked here.
     let settings = runner_settings(&proj, &main_form_id, features.remote);
     let main_rs = main_rs_from_settings(&settings, has_forms, &form_ids, &program_ids, &menu_ids, &staged_themes);
+    let main_rs = bake_form_names(main_rs, &forms);
     write_if_changed(&src_dir.join("main.rs"), main_rs.as_bytes())?;
 
     // ── 10. Run cargo build --release (cargo build, for a debug build) ────────
@@ -5429,7 +5452,19 @@ fn generate_main_rs_for(
          /// The form this application starts at, decided when it was built.\n\
          /// Only the main form starts an application: the window opens\n\
          /// `FORMS[0]`, and this is what `FORMS[0]` must be.\n\
-         #[allow(dead_code)]\nconst MAIN_FORM: &str = \"{}\";\n",
+         #[allow(dead_code)]\nconst MAIN_FORM: &str = \"{}\";\n\
+         /// The forms whose own name is not their file's, as `(name, id in FORMS)`.\n\
+         #[allow(dead_code)]\n{FORM_NAMES_DEFAULT_LINE}\n\
+         \n\
+         /// The id in `FORMS` of the form `asked` names, by its file's name or its own.\n\
+         #[allow(dead_code)]\n\
+         fn form_id(asked: &str) -> String {{\n    \
+             let want = asked.trim().to_ascii_uppercase();\n    \
+             if FORMS.iter().any(|(id, _)| *id == want) {{\n        \
+                 return want;\n    \
+             }}\n    \
+             FORM_NAMES.iter().find(|(name, _)| *name == want).map_or(want, |(_, id)| (*id).to_owned())\n\
+         }}\n",
         main_form_id.escape_default()
     );
 
@@ -5589,10 +5624,20 @@ fn resolve_surface_theme(
 /// EXEC RUST block must be re-shown every frame — that is what
 /// `show_viewport_deferred` requires; miss a frame and the window closes. A
 /// block cannot do this itself: it runs once, on the interpreter's thread.
-struct BlockWindows;
+struct BlockWindows {
+    /// The id in `FORMS` of the form this launch starts at.
+    root: String,
+}
 impl cobolt_form_host::HostHooks for BlockWindows {
     fn per_frame(&mut self, ctx: &egui::Context) {
         crate::exec_rust_blocks::cobolt_windows::show_all(ctx);
+    }
+    // A form opens by its file's name or by its own: the host knows it by its id in `FORMS`.
+    fn form_key(&self, asked: &str) -> Option<String> {
+        Some(form_id(asked))
+    }
+    fn main_form_key(&self) -> Option<String> {
+        Some(self.root.clone())
     }
 }
 
@@ -5647,7 +5692,7 @@ fn run_form_app(program: cobolt_ast::program::Program) {
     //
     // The named form must still be one this build embedded, so the door opens
     // onto the application's own forms and nowhere else.
-    let (first_form, program) = match cobolt_runtime::form_host::designer_form() {
+    let (first_form, program) = match cobolt_runtime::form_host::designer_form().map(|f| form_id(&f)) {
         Some(want) => {
             let Some(&(_, bytes)) = FORMS
                 .iter()
@@ -5796,7 +5841,7 @@ fn run_form_app(program: cobolt_ast::program::Program) {
     }));
     // Spec 085 — the menus are keyed by FORM and control; the form this
     // launch starts at is the designer's choice or the main form.
-    let root_form_id = cobolt_runtime::form_host::designer_form().unwrap_or_else(|| MAIN_FORM.to_owned());
+    let root_form_id = cobolt_runtime::form_host::designer_form().map_or_else(|| MAIN_FORM.to_owned(), |f| form_id(&f));
     let root_menu = if shell_mode {
         first_form.side_menu_control_id().and_then(|ctrl_id| {
             cobolt_forms::paint::registered_menu_for(&root_form_id, &ctrl_id)
@@ -5909,7 +5954,7 @@ fn run_form_app(program: cobolt_ast::program::Program) {
     // tables; a form the build could not embed a program for fails the open
     // visibly (R15) instead of showing a dead window.
     let form_source: cobolt_form_host::FormSource = Box::new(|id: &str| {
-        let want = id.trim().to_ascii_uppercase();
+        let want = form_id(id);
         let (_, bytes) = FORMS
             .iter()
             .find(|(fid, _)| *fid == want)
@@ -5978,7 +6023,7 @@ fn run_form_app(program: cobolt_ast::program::Program) {
         // `run_shell` forces Pane itself; a classic one-window application
         // stays exactly as it was.
         surface: cobolt_form_host::Surface::Window,
-        hooks: Box::new(BlockWindows),
+        hooks: Box::new(BlockWindows { root: root_form_id }),
     };
     // Spec 078 T-A16 — a scripted run of THIS application with no window:
     // the same host the window runs, driven as `rcrun run-form --headless`
@@ -13142,6 +13187,20 @@ function_prefix = "sales-"
         let baked = bake_link_schemes(src, &schemes);
         assert!(baked.contains(r#"const PROJECT_LINK_SCHEMES: &[&str] = &["javascript", "ftp"];"#));
         assert!(!baked.contains(LINK_SCHEMES_DEFAULT_LINE));
+    }
+
+    /// BUG-021: a Cargo Build opens a form by its file's name or by its own; only the forms whose
+    /// two names differ are listed.
+    #[test]
+    fn the_generated_main_lists_the_forms_whose_name_is_not_their_files() {
+        let form = |name: &str| {
+            let xml = format!("<?xml version=\"1.0\"?><Form name=\"{name}\" title=\"x\" width=\"320\" height=\"200\" index-base=\"1\"></Form>");
+            xml.into_bytes()
+        };
+        let forms = vec![("SALESDASHBOARD".to_string(), form("SALES-DASHBOARD")), ("ORDERS".to_string(), form("orders"))];
+        let baked = bake_form_names(format!("a\n{FORM_NAMES_DEFAULT_LINE}\nb"), &forms);
+        assert_eq!(baked, "a\nconst FORM_NAMES: &[(&str, &str)] = &[(\"SALES-DASHBOARD\", \"SALESDASHBOARD\")];\nb");
+        assert_eq!(bake_form_names(FORM_NAMES_DEFAULT_LINE.to_string(), &forms[1..]), FORM_NAMES_DEFAULT_LINE);
     }
 
     #[test]

@@ -446,6 +446,7 @@ mod tests {
             names: vec!["SetFillColor".into(), "FillRect".into(), "Present".into(), "GetPixel".into()],
             events: vec!["onLoad".into()],
             forms: vec![FormEntry {
+                file: None,
                 id: 0,
                 name: "main-form".into(),
                 main: true,

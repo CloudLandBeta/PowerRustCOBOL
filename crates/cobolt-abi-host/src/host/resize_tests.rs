@@ -39,6 +39,7 @@ fn manifest() -> Manifest {
         names: vec!["Width".into(), "Height".into(), "Breakpoint".into(), "FontScale".into()],
         events: vec!["onLoad".into(), "onResizing".into(), "onBreakpointChanged".into(), "onResize".into()],
         forms: vec![FormEntry {
+            file: None,
             id: 0,
             name: "main-form".into(),
             main: true,

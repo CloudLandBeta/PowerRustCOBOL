@@ -90,6 +90,7 @@ impl Project {
             .iter()
             .zip(&self.programs)
             .map(|((name, main, inst, controls, bindings, layers), program)| FormSpec {
+                file: None,
                 name: name.clone(),
                 main: *main,
                 instances: *inst,
@@ -330,6 +331,7 @@ fn error_line_maps_to_handler() {
         .filter_map(|g| map.resolve(g).map(|(site, l)| cobolt_wasm::module::SourceLine { gen_line: g, site: site.display_path(&form.name), line: l, column: 0 }))
         .collect();
     let spec = FormSpec {
+        file: None,
         name: form.name.clone(),
         main: true,
         instances: 1,

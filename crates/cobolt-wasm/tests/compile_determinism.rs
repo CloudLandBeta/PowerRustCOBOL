@@ -263,6 +263,7 @@ fn source_date_epoch_and_separators_are_build_inputs() {
     let prog = parse(STAMP_FIXTURE, None).expect("the WHEN-COMPILED fixture parses");
     // Generated lines 7 to 9 are the three statements, written in a Common Code file.
     let spec = |site: &str| FormSpec {
+        file: None,
         name: "STAMP".into(),
         main: true,
         instances: 1,
