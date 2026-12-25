@@ -44,7 +44,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
 
     let (legend_markup, legend_h) = legend(&entries(cx, &real), 8.0, 4.0, w - 16.0, p.ink);
     let top = 12.0 + legend_h;
-    let tick_w = scale.ticks.iter().map(|t| text_width(&scale.short(*t), TICK)).fold(0.0, f64::max);
+    let tick_w = scale.ticks.iter().map(|t| text_width(&scale.tick(*t), TICK)).fold(0.0, f64::max);
     let (x0, x1, y1) = (8.0 + tick_w + 6.0, w - 10.0, h - 8.0 - TICK - 6.0);
     // How far the back is from the front, on the picture.
     let dx = ((x1 - x0) * 0.24).min((y1 - top) * 0.55).min(k as f64 * 26.0).max(0.0);
@@ -64,7 +64,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
         let zero = t.abs() < 1e-12;
         let _ = write!(out, "<polyline points=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"1\"/>", poly(&[at(0.0, *t, 0.0), at(0.0, *t, 1.0), at(wide, *t, 1.0)]), rgb(if zero { p.muted } else { p.rule }));
         let (x, y) = at(0.0, *t, 0.0);
-        out.push_str(&label(x - 6.0, y + TICK * 0.35, "end", TICK, p.muted, &scale.short(*t), ""));
+        out.push_str(&label(x - 6.0, y + TICK * 0.35, "end", TICK, p.muted, &scale.tick(*t), ""));
     }
     out.push_str("</g><g class=\"pr-iv-categories\">");
     out.push_str(&category_labels(cx, &real.cats, x0, x0 + wide, y1));

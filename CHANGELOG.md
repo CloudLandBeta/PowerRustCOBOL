@@ -1,6 +1,12 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.271 — 2026-12-24
+
+**Fixed: an axis of an insight could show the same number at two or more of its lines (BUG-018).** A scatter chart whose values lie close together read *24K, 24K, 24.1K, 24.1K*, and a chart of values below 0.01 repeated *0* and *0.01*. An axis now writes as many decimals as its step needs, *24K, 24.05K, 24.1K*, and no more. It applies to the bar, column, line, area, 3D and scatter visuals, on the screen, on paper and in a PDF. **Publish an insight again** for its versions to have it.
+
+The web player is rebuilt.
+
 ## 2.1.270 — 2026-12-24
 
 **A dashboard page of an insight prints with its data from a desktop form and in a batch (spec 117 §12).** The Viewer's `Print()` and `SaveAsPdf` wrote the page's summary: its name and a list of its visuals. They now write the sheets the page prints on in a browser, with every visual drawn, as a PDF of lines and text that stays sharp at any size and can be searched.

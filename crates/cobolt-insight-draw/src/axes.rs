@@ -43,7 +43,7 @@ pub(crate) fn frame(cx: &Cx, g: &Grid, scale: &Scale, horizontal: bool) -> Frame
     let (legend_markup, legend_h) = legend(&entries(cx, g), 8.0, 4.0, w - 16.0, p.ink);
     out.push_str(&legend_markup);
     let top = 8.0 + legend_h;
-    let tick_w = scale.ticks.iter().map(|t| text_width(&scale.short(*t), TICK)).fold(0.0, f64::max);
+    let tick_w = scale.ticks.iter().map(|t| text_width(&scale.tick(*t), TICK)).fold(0.0, f64::max);
     let plot = if horizontal {
         let cat_w = g.cats.iter().map(|c| text_width(c, CAT)).fold(0.0, f64::max).min(w * 0.35);
         (8.0 + cat_w + 6.0, top, w - 10.0 - tick_w / 2.0, h - 8.0 - TICK - 4.0)
@@ -61,11 +61,11 @@ pub(crate) fn frame(cx: &Cx, g: &Grid, scale: &Scale, horizontal: bool) -> Frame
         if horizontal {
             let x = x0 + f * (x1 - x0);
             let _ = write!(out, "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"{}\" stroke-width=\"1\"/>", num(x), num(y0), num(x), num(y1), rgb(stroke));
-            out.push_str(&label(x, y1 + TICK + 3.0, "middle", TICK, p.muted, &scale.short(*t), ""));
+            out.push_str(&label(x, y1 + TICK + 3.0, "middle", TICK, p.muted, &scale.tick(*t), ""));
         } else {
             let y = y1 - f * (y1 - y0);
             let _ = write!(out, "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"{}\" stroke-width=\"1\"/>", num(x0), num(y), num(x1), num(y), rgb(stroke));
-            out.push_str(&label(x0 - 6.0, y + TICK * 0.35, "end", TICK, p.muted, &scale.short(*t), ""));
+            out.push_str(&label(x0 - 6.0, y + TICK * 0.35, "end", TICK, p.muted, &scale.tick(*t), ""));
         }
     }
     out.push_str("</g>");

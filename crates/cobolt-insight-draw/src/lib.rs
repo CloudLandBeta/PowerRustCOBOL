@@ -688,6 +688,20 @@ impl Scale {
         format!("{}{}", full(x), self.unit.1)
     }
 
+    /// The label of the axis's tick `t`: as [`Scale::short`], with the decimals its step needs, so no two ticks read alike.
+    pub fn tick(&self, t: f64) -> String {
+        let step = match self.ticks[..] {
+            [a, b, ..] => (b - a) / self.unit.0,
+            _ => 1.0,
+        };
+        let needed = (-step.abs().max(1e-12).log10().floor()).max(0.0) as usize;
+        let least = if self.unit.0 == 1.0 { 2 } else { 1 };
+        if needed <= least || t.abs() < step.abs() * self.unit.0 * 1e-6 {
+            return self.short(t);
+        }
+        format!("{}{}", decimals(t / self.unit.0, needed.min(9)), self.unit.1)
+    }
+
     /// A value's label: in full when it fits in `room` pixels at `size`, else in the axis's unit.
     pub fn value_label(&self, v: f64, size: f64, room: f64) -> String {
         let whole = full(v);
@@ -724,13 +738,19 @@ pub(crate) fn nice_step(raw: f64) -> f64 {
 
 /// A number in full, with thousands separators and at most two decimals: `72,225`, `4.25`.
 pub(crate) fn full(v: f64) -> String {
+    decimals(v, 2)
+}
+
+/// A number with thousands separators and at most `places` decimals, 9 or fewer.
+fn decimals(v: f64, places: usize) -> String {
     if !v.is_finite() {
         return "—".into();
     }
     let neg = v < 0.0;
-    let r = (v.abs() * 100.0).round() / 100.0;
+    let parts = 10f64.powi(places as i32);
+    let r = (v.abs() * parts).round() / parts;
     let int = r.trunc() as u64;
-    let frac = ((r - r.trunc()) * 100.0).round() as u64;
+    let frac = ((r - r.trunc()) * parts).round() as u64;
     let digits = int.to_string();
     let mut grouped = String::new();
     for (i, ch) in digits.chars().enumerate() {
@@ -741,7 +761,7 @@ pub(crate) fn full(v: f64) -> String {
     }
     let mut s = if neg && (int > 0 || frac > 0) { format!("-{grouped}") } else { grouped };
     if frac > 0 {
-        let f = format!("{frac:02}");
+        let f = format!("{frac:0places$}");
         let _ = write!(s, ".{}", f.trim_end_matches('0'));
     }
     s
@@ -882,5 +902,17 @@ mod tests {
         assert_eq!(s.ticks.iter().map(|t| s.short(*t)).collect::<Vec<_>>(), ["0", "20K", "40K", "60K", "80K"], "one unit, and zero is 0");
         assert_eq!(s.short(42859.71), "42.9K");
         assert_eq!((s.value_label(24023.0, 10.0, 200.0), s.value_label(24023.0, 10.0, 10.0)), ("24,023".into(), "24K".into()), "in full where it fits");
+    }
+
+    #[test]
+    fn no_two_ticks_of_an_axis_read_alike() {
+        let ticks = |s: Scale| s.ticks.iter().map(|t| s.tick(*t)).collect::<Vec<_>>();
+        assert_eq!(ticks(Scale::around([24_020.0, 24_130.0], 0.1, 4)), ["24K", "24.05K", "24.1K", "24.15K"]);
+        assert_eq!(ticks(Scale::of([0.004, 0.009], 5)), ["0", "0.002", "0.004", "0.006", "0.008", "0.01"], "small values too");
+        assert_eq!(ticks(Scale::of([72225.0], 4)), ["0", "20K", "40K", "60K", "80K"], "no more decimals than it needs");
+        for (from, span) in [(24_000.0, 90.0), (1_000_000.0, 3.0), (-0.0301, 0.0007), (9_990.0, 30.0), (2.5e9, 4e6)] {
+            let t = ticks(Scale::around([from, from + span], 0.1, 5));
+            assert_eq!(t.iter().collect::<std::collections::BTreeSet<_>>().len(), t.len(), "{t:?}");
+        }
     }
 }

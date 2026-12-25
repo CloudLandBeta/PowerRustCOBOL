@@ -78,11 +78,11 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
         _ => SMALLEST,
     };
     let ys = Scale::around(real.iter().map(|q| q.y), 1.3 * widest / (bottom - top).max(1.0), (h / 50.0).clamp(2.0, 6.0) as usize);
-    let tick_w = ys.ticks.iter().map(|t| text_width(&ys.short(*t), SIZE)).fold(0.0, f64::max);
+    let tick_w = ys.ticks.iter().map(|t| text_width(&ys.tick(*t), SIZE)).fold(0.0, f64::max);
     let x0 = 8.0 + tick_w + 6.0;
     let xs = Scale::around(real.iter().map(|q| q.x), 1.3 * widest / (w - x0 - 14.0).max(1.0), (w / 90.0).clamp(2.0, 6.0) as usize);
     // The last number is centred on the end of the axis: half of it is past it.
-    let x1 = w - 6.0 - xs.ticks.last().map_or(0.0, |t| text_width(&xs.short(*t), SIZE)) / 2.0;
+    let x1 = w - 6.0 - xs.ticks.last().map_or(0.0, |t| text_width(&xs.tick(*t), SIZE)) / 2.0;
     let x_of = |v: f64| x0 + xs.frac(v) * (x1 - x0);
     let y_of = |v: f64| bottom - ys.frac(v) * (bottom - top);
 
@@ -96,12 +96,12 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
     for t in &ys.ticks {
         let y = y_of(*t);
         line(&mut out, (x0, y), (x1, y), t.abs() < 1e-12);
-        out.push_str(&label(x0 - 6.0, y + SIZE * 0.35, "end", SIZE, p.muted, &ys.short(*t), ""));
+        out.push_str(&label(x0 - 6.0, y + SIZE * 0.35, "end", SIZE, p.muted, &ys.tick(*t), ""));
     }
     for t in &xs.ticks {
         let x = x_of(*t);
         line(&mut out, (x, top), (x, bottom), t.abs() < 1e-12);
-        out.push_str(&label(x, bottom + SIZE + 6.0, "middle", SIZE, p.muted, &xs.short(*t), ""));
+        out.push_str(&label(x, bottom + SIZE + 6.0, "middle", SIZE, p.muted, &xs.tick(*t), ""));
     }
     out.push_str(&label(8.0, top - 11.0, "start", SIZE, p.ink, &fit(&yn, SIZE, w - 16.0), ""));
     out.push_str(&label((x0 + x1) / 2.0, h - 6.0, "middle", SIZE, p.ink, &fit(&xn, SIZE, x1 - x0), ""));
