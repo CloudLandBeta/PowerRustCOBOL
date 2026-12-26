@@ -84,6 +84,18 @@ pub struct DataCall {
     pub claims: std::collections::BTreeMap<String, String>,
 }
 
+/// How the Studio's **Ask** reaches a model (T86): the IDE's, with its own connection. `None` in the error's place says
+/// that no model is set up.
+pub type ModelCaller = Arc<dyn Fn(&ModelAsk) -> Result<String, String> + Send + Sync>;
+
+/// One request to that model: what it is told, and the turns of the conversation as `(role, content)`, the last one the
+/// user's. The answer is its text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelAsk {
+    pub system: String,
+    pub turns: Vec<(String, String)>,
+}
+
 /// The player's `insight` part the canvas runs (T35): [`PART_DIR_ENV`] when set, else
 /// `web-player/parts/insight` beside the Studio's folder, the one the shipped player loads, so
 /// the canvas draws exactly as a published insight does.
@@ -142,6 +154,7 @@ struct Shared {
     /// The player's insight part, served under `/part/`.
     part: Option<PathBuf>,
     caller: Mutex<Option<DataCaller>>,
+    model: Mutex<Option<ModelCaller>>,
 }
 
 /// The running server. Dropping it stops it.
@@ -205,6 +218,7 @@ pub fn start(dir: &Path, project: StudioProject, texts: StudioTexts, host: HostF
         history: Mutex::new(History::default()),
         part,
         caller: Mutex::new(None),
+        model: Mutex::new(None),
     });
     let s = shared.clone();
     std::thread::Builder::new()
@@ -254,6 +268,11 @@ impl StudioServer {
     /// How the canvas asks for data from now on; `None` leaves it without.
     pub fn set_caller(&self, caller: Option<DataCaller>) {
         *self.shared.caller.lock().unwrap() = caller;
+    }
+
+    /// How **Ask** reaches a model from now on; `None` leaves it without.
+    pub fn set_model(&self, model: Option<ModelCaller>) {
+        *self.shared.model.lock().unwrap() = model;
     }
 
     pub fn set_project(&self, project: StudioProject) {
@@ -549,6 +568,8 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
         }
         let answer = if req.path == "/api/call" {
             call_route(shared, &req.body)
+        } else if req.path == "/api/ask" {
+            ask_route(shared, &req.body)
         } else if req.path.starts_with("/api/source/") {
             source_route(shared, &req.path, &req.body)
         } else if req.path.starts_with("/api/flow/") {
@@ -600,7 +621,7 @@ fn handle(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
 /// The routes that change the draft.
 /// The routes that change the draft, and the canvas's data call (T35): each is a POST of the
 /// Studio's own page, as JSON.
-const WRITES: &[&str] = &["/api/source/tables", "/api/source/look", "/api/source/add", "/api/patch", "/api/undo", "/api/redo", "/api/use", "/api/call", "/api/flow/create", "/api/flow/patch", "/api/flow/undo", "/api/flow/redo"];
+const WRITES: &[&str] = &["/api/source/tables", "/api/source/look", "/api/source/add", "/api/patch", "/api/undo", "/api/redo", "/api/use", "/api/call", "/api/ask", "/api/flow/create", "/api/flow/patch", "/api/flow/undo", "/api/flow/redo"];
 
 /// Why an API request did not do what it asked.
 enum ApiError {
@@ -649,6 +670,30 @@ fn call_route(shared: &Shared, body: &[u8]) -> Result<Value, ApiError> {
     let claims = with_root(shared, |_, root| draft::developer_claims(root, id).map_err(ApiError::from))?;
     let caller = shared.caller.lock().unwrap().clone().ok_or_else(|| ApiError::Unavailable(shared.texts.no_data.clone()))?;
     caller(&DataCall { frame: frame.to_string(), claims }).map(|returning| json!({ "returning": returning })).map_err(ApiError::Unavailable)
+}
+
+/// `POST /api/ask` `{"id", "question"}` (T86): the visual the IDE's model chooses for the draft, as `{"plan"}`, or
+/// `{"cannot"}`, why the insight has none. The model is told the names of the draft's fields and the question; nothing is
+/// changed, the page adds the visual as any other.
+fn ask_route(shared: &Shared, body: &[u8]) -> Result<Value, ApiError> {
+    use cobolt_insight::ask::{Asking, Question, Reply};
+    let v: Value = serde_json::from_slice(body).map_err(|e| ApiError::Bad(format!("the body is not JSON: {e}")))?;
+    let id = v["id"].as_str().and_then(clean_id).ok_or_else(|| ApiError::Bad("\"id\": an insight id".into()))?;
+    let question = Question::from_json(&json!({ "question": v["question"] }).to_string()).map_err(ApiError::Bad)?;
+    let asking = with_root(shared, |_, root| {
+        let (insight, fields) = crate::insight::draft_to_ask(root, id)?;
+        Ok(Asking::new(&insight, fields, &cobolt_insight::state::now_utc()[..10], &question).for_the_page())
+    })?;
+    let model = shared.model.lock().unwrap().clone().ok_or_else(|| ApiError::Unavailable("this Studio has no model to ask".into()))?;
+    let reply = asking.settle(&mut |told, turns| {
+        let turns = turns.iter().map(|t| (t["role"].as_str().unwrap_or_default().to_string(), t["content"].as_str().unwrap_or_default().to_string())).collect();
+        // A provider the IDE reaches need not hold an answer to a schema: the model is shown it.
+        model(&ModelAsk { system: format!("{}\n\nAnswer with one JSON object of this JSON Schema and nothing else:\n{}", told.system, told.schema), turns })
+    });
+    Ok(match reply.map_err(ApiError::Unavailable)? {
+        Reply::Plan(p) => json!({ "plan": p }),
+        Reply::Cannot(why) => json!({ "cannot": why }),
+    })
 }
 
 fn write_route(shared: &Shared, path: &str, body: &[u8]) -> Result<Value, ApiError> {

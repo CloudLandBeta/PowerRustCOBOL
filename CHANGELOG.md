@@ -1,6 +1,13 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.292 — 2026-12-25
+
+**Ask for a visual in words, in Visual Insight Studio (spec 117 M10).** Click **✦**, type *revenue by region, highest first*, and the visual is added to the page, selected, as if you had made it. **Undo** removes it.
+
+- It asks the model Grace uses. The model gets your words and the names of the insight's fields, never its data.
+- When the insight does not hold what you asked for, the box says so and nothing changes.
+
 ## 2.1.291 — 2026-12-25
 
 **Readers can ask an insight in words (spec 117 M10).** Someone types *sales by region this year* and the page shows the visual that answers, above its own, saying below its title what it shows.

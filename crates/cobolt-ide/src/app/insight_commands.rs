@@ -23,6 +23,7 @@ use super::CoboltApp;
 use crate::i18n::Tr;
 use crate::panels::insight_versions::{rule_text, InsightAction, InsightDialog, Kind, Request};
 use crate::project_model::CoboltProject;
+use crate::ui_text::ide;
 
 /// The host the insight actions get on the UI thread. The IDE's own `IdeHost` asks the UI thread
 /// and waits for it, so it cannot be used from the UI thread itself; this one acts on the open
@@ -378,7 +379,7 @@ impl CoboltApp {
             return;
         }
         let tr = self.lang.tr();
-        let texts = LinkTexts { stopped: tr.ins_studio_backend_stopped.to_string(), slow: tr.ins_studio_backend_slow.to_string() };
+        let texts = LinkTexts { stopped: tr.ins_studio_backend_stopped.to_string(), slow: tr.ins_studio_backend_slow.to_string(), no_answer: ide("The model did not answer in time.").to_string() };
         let link = match &self.studio_link {
             Some(link) => {
                 link.set_texts(texts);
@@ -389,6 +390,7 @@ impl CoboltApp {
                 let link = StudioLink::new(texts, move || wake.request_repaint());
                 if let Some(server) = &self.insight_studio {
                     server.set_caller(Some(link.caller()));
+                    server.set_model(Some(link.model()));
                 }
                 self.agent_tools.set_insight_data(Some(link.caller()));
                 self.studio_link = Some(link.clone());
@@ -396,6 +398,14 @@ impl CoboltApp {
             }
         };
         let project_dir = self.project_path.as_ref().and_then(|p| p.parent()).map(|p| p.to_path_buf());
+        // The Studio's Ask (T86), on Grace's model: she is who the project's agents are led by.
+        for (ask, reply) in link.take_questions() {
+            let started = match project_dir.as_deref().and_then(|d| crate::grace_host::grace_connection(d, &self.llm)) {
+                Some(cfg) => Ok(crate::llm::spawn_insight_question(&cfg, &ask.system, &ask.turns)),
+                None => Err(ide("Ask needs a model. Give Grace one in the Models Manager.").to_string()),
+            };
+            let _ = reply.send(started);
+        }
         let relay = self
             .backend_run
             .as_ref()
@@ -487,6 +497,7 @@ impl CoboltApp {
                 let server = studio::start(&studio::studio_dir()?, project, texts, host)?;
                 if let Some(link) = &self.studio_link {
                     server.set_caller(Some(link.caller()));
+                    server.set_model(Some(link.model()));
                 }
                 self.insight_studio = Some(server);
             }

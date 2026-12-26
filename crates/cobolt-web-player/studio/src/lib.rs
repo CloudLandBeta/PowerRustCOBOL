@@ -316,6 +316,16 @@ pub fn drop_visual(arg: &str) -> Result<String, String> {
     .to_string())
 }
 
+/// Adding the visual a model planned (T86): `{"lang", "opened", "catalog", "page"?, "plan"}` answers `{"patch", "visual",
+/// "added"}` ([`visuals::asked`]).
+#[wasm_bindgen]
+pub fn asked_visual(arg: &str) -> Result<String, String> {
+    let (v, t, d) = argument(arg)?;
+    let plan: cobolt_insight::ask::Plan = serde_json::from_value(v["plan"].clone()).map_err(|e| format!("\"plan\": {e}"))?;
+    let added = visuals::asked(&d, text_at(&v, "page"), &plan, t)?;
+    Ok(json!({ "patch": added.patch, "visual": added.visual, "added": t.added.replacen("{}", &added.title, 1) }).to_string())
+}
+
 /// The visual `{"visual"}` as the clipboard carries it ([`visuals::clip`]), for ⌘C / Ctrl+C: `{"clip", "copied"}`.
 #[wasm_bindgen]
 pub fn copy_visual(arg: &str) -> Result<String, String> {
@@ -536,7 +546,7 @@ pub fn markup(s: &Session) -> String {
         icons::icon("pane-left")
     ));
     // The toolbar (operator, 2026-12-14): what the Ask bar and the state strip held above the page, as icons with
-    // their tooltips, so the page keeps the height. Ask is not in this version yet; the state icon says the
+    // their tooltips, so the page keeps the height. Ask (T86) opens its box under its icon; the state icon says the
     // insight's state in words, in its tooltip and, when clicked, in a popover under it.
     let (state_icon, state_text) = match (i.state.as_str(), i.live) {
         ("archived" | "removed", _) => ("lock", t.read_only.to_string()),
@@ -545,11 +555,17 @@ pub fn markup(s: &Session) -> String {
         _ => ("info", t.strip_created.to_string()),
     };
     out.push_str(&format!("<span class=\"vsep tools-sep\"></span><div class=\"tools\" role=\"toolbar\" aria-label=\"{}\">", esc(t.toolbar)));
-    out.push_str(&format!(
-        "<button type=\"button\" class=\"ib later\" data-tool=\"ask\" disabled aria-disabled=\"true\" title=\"{0}\" aria-label=\"{0}\">{1}</button>",
-        esc(&format!("{} — {}", t.ask_hint, t.later)),
-        icons::icon("spark")
-    ));
+    if !i.read_only() {
+        out.push_str(&format!(
+            "<span class=\"tool-at\"><button type=\"button\" class=\"ib\" data-tool=\"ask\" aria-expanded=\"false\" aria-controls=\"tool-ask-pop\" title=\"{0}\" aria-label=\"{0}\">{1}</button><div class=\"tool-pop askpop glass\" id=\"tool-ask-pop\" role=\"region\" aria-label=\"{0}\" hidden><textarea rows=\"2\" maxlength=\"1000\" aria-label=\"{0}\" placeholder=\"{2}\"></textarea><div class=\"row\"><button type=\"button\" class=\"btn pri\" data-action=\"ask\">{3}</button><span role=\"status\" data-busy=\"{4}\"></span></div><p class=\"muted hint\">{5}</p></div></span>",
+            esc(t.ask_hint),
+            icons::icon("spark"),
+            dw("ask_example"),
+            dw("ask_do"),
+            dw("ask_busy"),
+            dw("ask_told")
+        ));
+    }
     out.push_str(&format!(
         "<span class=\"tool-at\"><button type=\"button\" class=\"ib tool-state{}\" data-tool=\"state\" aria-expanded=\"false\" aria-controls=\"tool-state-pop\" title=\"{1}\" aria-label=\"{1}\">{2}</button><span class=\"tool-pop glass\" id=\"tool-state-pop\" role=\"note\" hidden>{1}</span></span>",
         if i.read_only() { " ro" } else { "" },
@@ -860,10 +876,10 @@ mod tests {
         let at = en.find(state_icon).expect("the state icon");
         assert!(en[at..].contains("matches v2, which production serves"), "the state in words, in its tooltip");
         assert!(en.contains("id=\"tool-state-pop\" role=\"note\" hidden>") , "and in its popover");
-        assert!(en.contains("data-tool=\"ask\" disabled aria-disabled=\"true\" title=\"Ask for a visual, a dashboard or a printable report — Not in this version yet.\""));
+        assert!(en.contains("data-tool=\"ask\" aria-expanded=\"false\" aria-controls=\"tool-ask-pop\" title=\"Ask for a visual in words\""));
         let [tb, ask, st, end] = ["role=\"toolbar\"", "data-tool=\"ask\"", "data-tool=\"state\"", "</header>"].map(|p| en.find(p).unwrap());
         assert!(tb < ask && ask < st && st < end, "the toolbar is the title bar's last part");
-        assert!(!en.contains("class=\"ask") && !en.contains("class=\"strip"), "no Ask bar or strip above the page");
+        assert!(!en.contains("class=\"ask\"") && !en.contains("class=\"strip"), "no Ask bar or strip above the page");
         // The layout: the title bar, then the three cards in the order they are used, each followed by its splitter (T47) and
         // ending its head with its chevron (T48), and the insight on the right (operator, 2026-12-24).
         let mut last = en.find("<header class=\"top glass\">").expect("the title bar");

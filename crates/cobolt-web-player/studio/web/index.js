@@ -7,7 +7,7 @@
 // The canvas is the player's own insight part (T21–T24), served under part/: it lays the page out, builds
 // each visual's call and draws the answer, exactly as a published insight does. Its calls go through the
 // Studio's server (api/call) to the IDE's development backend.
-import init, { shell, lang, queries_pane, wells_pane, visuals_pane, page_pane, drop_visual, copy_visual, remove_visual, paste_visual, canvas_doc, format_change,
+import init, { shell, lang, queries_pane, wells_pane, visuals_pane, page_pane, drop_visual, asked_visual, copy_visual, remove_visual, paste_visual, canvas_doc, format_change,
   flow_stage, flow_preview, flow_add, flow_connect, flow_move, flow_remove, flow_unlink, flow_set, flow_formula,
   sources_stage, opening_step, step_hint, filter_add, filter_set, filter_remove, versions_panel, versions_first,
   look_pane, look_change, look_place, theme_open, theme_check, theme_save, theme_delete,
@@ -509,6 +509,57 @@ async function writeVisual(kind) {
     status(e.message, true);
   }
 }
+
+// Ask (T86): the IDE's model chooses a visual for the author's words, and it is added to the page as any other: one step
+// of Undo. The box stays open while the model answers; closing it leaves the question on its way.
+function askPop(open) {
+  const b = app().querySelector('[data-tool="ask"]');
+  const pop = app().querySelector('#tool-ask-pop');
+  if (!b || !pop) return;
+  b.setAttribute('aria-expanded', String(open));
+  pop.hidden = !open;
+  if (open) pop.querySelector('textarea').focus();
+}
+
+async function askForVisual() {
+  const pop = app().querySelector('#tool-ask-pop');
+  const box = pop.querySelector('textarea'), go = pop.querySelector('[data-action="ask"]'), says = pop.querySelector('[role="status"]');
+  const question = box.value.trim();
+  if (!question || go.disabled) return box.focus();
+  const id = state.id, page = state.page;
+  go.disabled = true;
+  says.classList.remove('bad');
+  says.textContent = says.dataset.busy;
+  try {
+    const answer = await call('api/ask', { id, question });
+    if (state.id !== id) return;
+    if (answer.cannot) {
+      says.textContent = answer.cannot;
+      return;
+    }
+    await inTurn(async () => {
+      const added = JSON.parse(asked_visual(request({ page, plan: answer.plan })));
+      const after = await call('api/patch', { id, patch: added.patch });
+      state.draft = null;
+      if (state.page === page) state.selected = state.show = added.visual;
+      changed(after);
+      status(added.added);
+    });
+    box.value = says.textContent = '';
+    askPop(false);
+  } catch (e) {
+    says.textContent = String((e && e.message) || e);
+    says.classList.add('bad');
+  } finally {
+    go.disabled = false;
+  }
+}
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing && ev.target.closest && ev.target.closest('#tool-ask-pop textarea')) {
+    ev.preventDefault();
+    askForVisual();
+  }
+});
 
 // ── the keys on the canvas (operator, 2026-12-19) ─────────────────────────────
 // Delete or Backspace removes the selected visual; ⌘X / Ctrl+X cuts it and ⌘C / Ctrl+C copies it, to the clipboard as
@@ -1552,6 +1603,10 @@ document.addEventListener('click', (ev) => {
     else addVisual(t.dataset.kind);
   } else if (t.dataset.action === 'new-visual') {
     newVisual();
+  } else if (t.dataset.tool === 'ask') {
+    askPop(t.getAttribute('aria-expanded') !== 'true');
+  } else if (t.dataset.action === 'ask') {
+    askForVisual();
   } else if (t.dataset.tool === 'page') {
     pagePop(!state.pageOpen);
   } else if (t.classList.contains('pg') && t.dataset.page) {
@@ -1584,10 +1639,10 @@ function statePop(open) {
   pop.hidden = !open;
 }
 document.addEventListener('click', (ev) => {
-  if (!(ev.target.closest && ev.target.closest('.tool-at'))) { statePop(false); addPagePop(false); pagePop(false); }
+  if (!(ev.target.closest && ev.target.closest('.tool-at'))) { statePop(false); askPop(false); addPagePop(false); pagePop(false); }
 }, true);
 document.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Escape') { statePop(false); addPagePop(false); pagePop(false); closeVersions(); }
+  if (ev.key === 'Escape') { statePop(false); askPop(false); addPagePop(false); pagePop(false); closeVersions(); }
 });
 
 // The Versions panel (spec 117 M15): the published versions, and what differs between two of them, or one and the

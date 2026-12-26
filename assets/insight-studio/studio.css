@@ -238,6 +238,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
   padding: 8px 11px; font-size: 12px; line-height: 1.45; white-space: normal;
   background: var(--panel-solid); border-color: var(--line2); /* a popover is read over the panes, not through */
 }
+/* Ask (T86). */
+.askpop { width: min(360px, 80vw); }
+.askpop textarea { width: 100%; box-sizing: border-box; font: inherit; color: inherit; background: transparent; border: 1px solid var(--line2); border-radius: 8px; padding: 6px 8px; resize: vertical; }
+.askpop .row { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; }
+.askpop .hint { margin: 6px 0 0; }
 /* The Versions panel (M15). */
 .vpop { right: auto; width: min(460px, 90vw); max-width: none; max-height: 70vh; overflow: auto; }
 .vpop h2 { margin: 2px 0 6px; font-size: 13px; }

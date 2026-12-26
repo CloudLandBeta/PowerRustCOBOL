@@ -1192,4 +1192,6 @@ pub static IDE_TEXT: &[UiText] = &[
     UiText { text: ["The model", "El modelo", "O modelo", "モデル", "模型", "Le modèle"] },
     UiText { text: ["The data source “{}”", "La fuente de datos «{}»", "A fonte de dados “{}”", "データソース「{}」", "数据源“{}”", "La source de données « {} »"] },
     UiText { text: ["The reference table “{}”", "La tabla de referencia «{}»", "A tabela de referência “{}”", "参照テーブル「{}」", "参考表“{}”", "La table de référence « {} »"] },
+    UiText { text: ["The model did not answer in time.", "El modelo no respondió a tiempo.", "O modelo não respondeu a tempo.", "モデルが時間内に応答しませんでした。", "模型未在规定时间内答复。", "Le modèle n'a pas répondu à temps."] },
+    UiText { text: ["Ask needs a model. Give Grace one in the Models Manager.", "Para preguntar hace falta un modelo. Asígnele uno a Grace en el Gestor de proveedores de modelos.", "Para perguntar é preciso um modelo. Defina um para a Grace no Gerenciador de provedores de modelos.", "質問にはモデルが必要です。モデル プロバイダー マネージャーで Grace にモデルを設定してください。", "提问需要一个模型。请在模型提供商管理器中为 Grace 指定模型。", "Il faut un modèle pour poser une question. Donnez-en un à Grace dans le Gestionnaire de fournisseurs de modèles."] },
 ];

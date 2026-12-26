@@ -2219,6 +2219,20 @@ pub fn spawn_prompt_review(
     run_mesh_request(req, "prompt review", None)
 }
 
+/// A question of Visual Insight Studio's **Ask** (spec 117 T86): `system`, then the `turns` as `(role, content)`, the last
+/// one the user's. `cfg` is Grace's connection, and she is named for the reason [`spawn_prompt_review`] gives.
+pub fn spawn_insight_question(cfg: &LlmConfig, system: &str, turns: &[(String, String)]) -> Receiver<LlmResponse> {
+    let mut req = mesh_request_base(cfg);
+    req.specialist = Some(crate::agents_db::GRACE.to_string());
+    req.system_prompt = system.to_string();
+    if let Some(((_, last), before)) = turns.split_last() {
+        req.history = before.to_vec();
+        req.user_prompt = last.clone();
+    }
+    req.reasoning_effort = grace_reasoning_effort(cfg);
+    run_mesh_request(req, "insight question", None)
+}
+
 /// What Grace's calls ask of the model's hidden reasoning: `"none"` unless
 /// [`LlmConfig::grace_reasoning`] is on. The transport sends it to Ollama only.
 pub fn grace_reasoning_effort(cfg: &LlmConfig) -> Option<String> {

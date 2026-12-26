@@ -337,10 +337,11 @@ impl Asker {
 
 /// What the model is told.
 #[derive(Clone, Debug)]
-struct Told {
-    system: String,
+pub struct Told {
+    pub system: String,
     user: String,
-    schema: Value,
+    /// The JSON Schema of an answer.
+    pub schema: Value,
 }
 
 /// A question on its way ([`crate::exec::Run::asking`]): what the model is told, and the fields its plan is checked with.
@@ -348,6 +349,7 @@ struct Told {
 pub struct Asking {
     told: Told,
     fields: BTreeMap<String, Vec<QueryField>>,
+    unfiltered: bool,
 }
 
 impl Asking {
@@ -373,7 +375,7 @@ impl Asking {
         let schema = schema(&ids);
         // The question goes last, and as a value: what a reader writes is never an instruction of ours.
         let user = json!({ "insight": insight.name, "queries": queries, "today": today, "question": question.question }).to_string();
-        Asking { told: Told { system: instructions(), user, schema }, fields }
+        Asking { told: Told { system: instructions(), user, schema }, fields, unfiltered: false }
     }
 
     /// What the model answers through `outside`, as the request's JSON (see [`ASK_VISUAL`]). One that is no plan of this
@@ -381,12 +383,34 @@ impl Asking {
     pub fn answer(&self, outside: Option<&dyn Outside>) -> Result<String, String> {
         let outside = outside.ok_or("This Backend has no way to ask a model.")?;
         let asker = outside.asker().ok_or_else(|| format!("This Backend names no model for questions: its settings have no {CONFIGURATION} configuration."))?;
+        Ok(match self.settle(&mut |told, turns| asker.ask(outside, told, turns))? {
+            Reply::Plan(plan) => json!({ "plan": plan }),
+            Reply::Cannot(why) => json!({ "cannot": why }),
+        }
+        .to_string())
+    }
+
+    /// The question of an insight's author, in the Studio: the visual goes on the page, whose filters are set apart, so
+    /// a plan has none.
+    pub fn for_the_page(mut self) -> Asking {
+        self.unfiltered = true;
+        self.told.system.push_str("\n\nThe visual is put on the insight's page, whose filters its author sets: leave \"filters\" empty.");
+        self
+    }
+
+    /// What the model answers, `ask` sending it what it is [`Told`] and the turns so far (`{"role", "content"}`). One
+    /// that is no plan of this insight is asked once more, told why.
+    pub fn settle(&self, ask: &mut dyn FnMut(&Told, &[Value]) -> Result<String, String>) -> Result<Reply, String> {
         let mut turns = vec![json!({ "role": "user", "content": self.told.user })];
         for again in [true, false] {
-            let text = asker.ask(outside, &self.told, &turns)?;
-            let why = match Plan::from_answer(&text).and_then(|p| p.check(&self.fields).map(|()| p).map_err(Unplanned::Malformed)) {
-                Ok(plan) => return Ok(json!({ "plan": plan }).to_string()),
-                Err(Unplanned::Cannot(why)) => return Ok(json!({ "cannot": why }).to_string()),
+            let text = ask(&self.told, &turns)?;
+            let checked = |p: Plan| match self.unfiltered && !p.filters.is_empty() {
+                true => Err("\"filters\" must be empty here.".to_string()),
+                false => p.check(&self.fields).map(|()| p),
+            };
+            let why = match Plan::from_answer(&text).and_then(|p| checked(p).map_err(Unplanned::Malformed)) {
+                Ok(plan) => return Ok(Reply::Plan(plan)),
+                Err(Unplanned::Cannot(why)) => return Ok(Reply::Cannot(why)),
                 Err(Unplanned::Malformed(why)) => why,
             };
             if again {

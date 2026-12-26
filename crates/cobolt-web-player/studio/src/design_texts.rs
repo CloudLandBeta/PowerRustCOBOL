@@ -16,6 +16,10 @@ pub fn word(code: &str, key: &'static str) -> &'static str {
 }
 
 pub const WORDS: &[(&str, [&str; 6])] = &[
+    ("ask_do", ["Add the visual", "Añadir el visual", "Adicionar o visual", "ビジュアルを追加", "添加视觉对象", "Ajouter le visuel"]),
+    ("ask_example", ["Such as: revenue by region, highest first", "Por ejemplo: ingresos por región, de mayor a menor", "Por exemplo: receita por região, da maior para a menor", "例：地域別の売上を多い順に", "例如：按地区的收入，从高到低", "Par exemple : revenu par région, du plus élevé au plus bas"]),
+    ("ask_busy", ["Asking the model…", "Preguntando al modelo…", "Perguntando ao modelo…", "モデルに問い合わせ中…", "正在询问模型…", "Question au modèle…"]),
+    ("ask_told", ["The IDE's model (Grace's) gets your words and the names of this insight's fields, never its data. Undo removes the visual.", "El modelo del IDE (el de Grace) recibe sus palabras y los nombres de los campos de este insight, nunca sus datos. Deshacer quita el visual.", "O modelo do IDE (o da Grace) recebe as suas palavras e os nomes dos campos deste insight, nunca os dados. Desfazer remove o visual.", "IDE のモデル（Grace のもの）に渡るのは、入力した言葉とこのインサイトのフィールド名だけで、データは渡りません。元に戻すとビジュアルは消えます。", "IDE 的模型（Grace 使用的）只会收到您的文字和该洞察的字段名称，不会收到数据。撤消可移除该视觉对象。", "Le modèle de l'IDE (celui de Grace) reçoit vos mots et les noms des champs de cet insight, jamais ses données. Annuler retire le visuel."]),
     ("hide_panels", ["Hide panels", "Ocultar paneles", "Ocultar painéis", "パネルを隠す", "隐藏面板", "Masquer les panneaux"]),
     ("show_panels", ["Show panels", "Mostrar paneles", "Mostrar painéis", "パネルを表示", "显示面板", "Afficher les panneaux"]),
     ("fold", ["Fold or open {}", "Plegar o abrir {}", "Recolher ou abrir {}", "{}を折りたたむ／開く", "折叠或展开{}", "Replier ou ouvrir {}"]),

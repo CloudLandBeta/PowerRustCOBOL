@@ -413,6 +413,12 @@ pub(crate) fn draft_fields(root: &ProjectRoot, id: &str) -> Result<Vec<(String, 
     Ok(d.insight.queries.iter().map(|q| (q.id.clone(), cobolt_insight::fields::query_fields(q, &catalog).unwrap_or_default())).collect())
 }
 
+/// The draft and the fields of each of its queries that checks, for a question in words ([`cobolt_insight::ask`]).
+pub(crate) fn draft_to_ask(root: &ProjectRoot, id: &str) -> Result<(Insight, std::collections::BTreeMap<String, Vec<cobolt_insight::fields::QueryField>>), InsightError> {
+    let fields = draft_fields(root, id)?.into_iter().filter(|(_, f)| !f.is_empty()).collect();
+    Ok((read_draft(root, id).map_err(InsightError::Invalid)?.insight, fields))
+}
+
 /// The queries of an insight without a model that read a data source's table rather than a query (spec 124 R19).
 fn raw_reads(insight: &Insight, catalog: &Catalog) -> Vec<String> {
     let mut out = Vec::new();

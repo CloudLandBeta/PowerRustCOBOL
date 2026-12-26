@@ -12,13 +12,18 @@
 //! call asks the IDE to start one (§4.1: the IDE starts the development backend) and every call waits for it; the app
 //! says, once a frame, which relay is up ([`StudioLink::set_relay`]), takes the ask ([`StudioLink::take_wanted`]) and
 //! tells the waiting calls when the Backend cannot be had ([`StudioLink::refuse`]).
+//!
+//! The Studio's **Ask** goes the same way (T86): its request waits here until the app, which holds the model connections,
+//! takes it ([`StudioLink::take_questions`]) and answers with the request it started.
 
+use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use cobolt_project_tools::insight_studio::{DataCall, DataCaller};
+use cobolt_project_tools::insight_studio::{DataCall, DataCaller, ModelAsk, ModelCaller};
 
 use crate::backend_run::{Relay, RelayError};
+use crate::llm::LlmResponse;
 
 /// How long a call waits for a Backend that is starting.
 const START_WAIT: Duration = Duration::from_secs(60);
@@ -41,6 +46,8 @@ pub fn may_start(failed_at: Option<Instant>, now: Instant) -> bool {
 pub struct LinkTexts {
     pub stopped: String,
     pub slow: String,
+    /// The model did not answer in time.
+    pub no_answer: String,
 }
 
 struct Inner {
@@ -51,7 +58,14 @@ struct Inner {
     refusals: u64,
     refused: String,
     texts: LinkTexts,
+    questions: Vec<(ModelAsk, Sender<Started>)>,
 }
+
+/// The model request the app started for a question, or why it could not.
+pub type Started = Result<Receiver<LlmResponse>, String>;
+
+/// How long a question waits for the model: local ones can take minutes to load.
+const MODEL_WAIT: Duration = Duration::from_secs(300);
 
 pub struct StudioLink {
     inner: Mutex<Inner>,
@@ -68,7 +82,7 @@ impl StudioLink {
 
     fn with_wait(texts: LinkTexts, wake: impl Fn() + Send + Sync + 'static, start_wait: Duration) -> Arc<Self> {
         Arc::new(StudioLink {
-            inner: Mutex::new(Inner { relay: None, wanted: false, refusals: 0, refused: String::new(), texts }),
+            inner: Mutex::new(Inner { relay: None, wanted: false, refusals: 0, refused: String::new(), texts, questions: Vec::new() }),
             changed: Condvar::new(),
             wake: Box::new(wake),
             start_wait,
@@ -79,6 +93,37 @@ impl StudioLink {
     pub fn caller(self: &Arc<Self>) -> DataCaller {
         let link = self.clone();
         Arc::new(move |call: &DataCall| link.call(call))
+    }
+
+    /// What the Studio's server asks a model with.
+    pub fn model(self: &Arc<Self>) -> ModelCaller {
+        let link = self.clone();
+        Arc::new(move |ask: &ModelAsk| link.ask(ask))
+    }
+
+    fn ask(&self, ask: &ModelAsk) -> Result<String, String> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let slow = {
+            let mut inner = self.lock();
+            inner.questions.push((ask.clone(), tx));
+            inner.texts.no_answer.clone()
+        };
+        (self.wake)();
+        let give_up = Instant::now() + MODEL_WAIT;
+        let left = || give_up.saturating_duration_since(Instant::now());
+        let answer = rx.recv_timeout(self.start_wait).map_err(|_| slow.clone())??;
+        loop {
+            match answer.recv_timeout(left()).map_err(|_| slow.clone())? {
+                LlmResponse::Ok(text) => return Ok(text),
+                LlmResponse::Err(why) => return Err(why),
+                LlmResponse::Chunk(_) => {}
+            }
+        }
+    }
+
+    /// The questions that came since the last time; each is answered with the request the app starts for it.
+    pub fn take_questions(&self) -> Vec<(ModelAsk, Sender<Started>)> {
+        std::mem::take(&mut self.lock().questions)
     }
 
     /// The IDE's language changed.
@@ -166,11 +211,42 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn texts() -> LinkTexts {
-        LinkTexts { stopped: "stopped".into(), slow: "slow".into() }
+        LinkTexts { stopped: "stopped".into(), slow: "slow".into(), no_answer: "no answer".into() }
     }
 
     fn call() -> DataCall {
         DataCall { frame: "{}".into(), claims: Default::default() }
+    }
+
+    /// A question of the Studio's Ask waits for the app, which starts the request; its text is the answer.
+    #[test]
+    fn a_question_is_answered_with_the_request_the_app_starts() {
+        let link = StudioLink::new(texts(), || {});
+        let ask = |link: &Arc<StudioLink>| {
+            let model = link.model();
+            std::thread::spawn(move || model(&ModelAsk { system: "s".into(), turns: vec![("user".into(), "q".into())] }))
+        };
+        let taken = |link: &Arc<StudioLink>| {
+            let until = Instant::now() + Duration::from_secs(5);
+            loop {
+                if let Some(q) = link.take_questions().pop() {
+                    return q;
+                }
+                assert!(Instant::now() < until, "the question did not come");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let waiting = ask(&link);
+        let (asked, reply) = taken(&link);
+        assert_eq!(asked.turns[0].1, "q");
+        let (tx, rx) = std::sync::mpsc::channel();
+        reply.send(Ok(rx)).unwrap();
+        tx.send(LlmResponse::Chunk("{".into())).unwrap();
+        tx.send(LlmResponse::Ok("{}".into())).unwrap();
+        assert_eq!(waiting.join().unwrap(), Ok("{}".into()));
+        let waiting = ask(&link);
+        taken(&link).1.send(Err("no model".into())).unwrap();
+        assert_eq!(waiting.join().unwrap(), Err("no model".into()));
     }
 
     /// With no Backend, a call wakes the app and asks for one; every call waiting gives up with the app's reason.

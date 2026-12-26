@@ -16,7 +16,7 @@ use cobolt_insight::model::insight::{FormFactor, Insight};
 use cobolt_insight::model::semantic::SemanticModel;
 use cobolt_insight::player::PlayerDoc;
 use cobolt_insight::validate::validate;
-use cobolt_insight_studio::{canvas_doc, copy_visual, drop_visual, paste_visual, remove_visual, visuals_pane};
+use cobolt_insight_studio::{asked_visual, canvas_doc, copy_visual, drop_visual, paste_visual, remove_visual, visuals_pane};
 use serde_json::{json, Value};
 
 fn example() -> PathBuf {
@@ -312,4 +312,33 @@ fn a_paper_page_is_shown_with_its_query() {
     assert!(doc["broken"].get("@rows/print").is_none(), "{}", doc["broken"]);
     assert_eq!(doc["paperWords"]["print"], "Imprimir ou salvar como PDF");
     assert!(PlayerDoc::from_json(doc["doc"].as_str().unwrap()).is_ok());
+}
+
+/// T86: the visual a model planned is added where nothing is, with an id of its own and its title in words.
+#[test]
+fn an_asked_visual_is_added_to_the_page_as_planned() {
+    let mut insight: Value = serde_json::from_str(&read("insights/sales-performance-2026/insight.cins")).unwrap();
+    let query = insight["queries"].as_array().unwrap().iter().find(|q| q["id"] == "q-ledger-pg").unwrap()["id"].clone();
+    let plan = json!({"type": "bar", "query": query, "title": "Revenue by channel", "dim": "channel", "measure": "revenue", "sort": "desc", "limit": 5});
+    let ask = |insight: &Value, plan: &Value| asked_visual(&with(request("en", insight, None), json!({"page": "overview", "plan": plan}))).map(|t| serde_json::from_str::<Value>(&t).unwrap());
+    let first = ask(&insight, &plan).unwrap();
+    assert_eq!(first["added"], "Added “Revenue by channel”.");
+    let ops: Vec<&str> = first["patch"].as_array().unwrap().iter().map(|o| o["op"].as_str().unwrap()).collect();
+    assert_eq!(ops, ["test", "add"], "no query is added: {first}");
+    apply(&mut insight, &first["patch"]);
+    let second = ask(&insight, &plan).unwrap();
+    assert_ne!(first["visual"], second["visual"], "ids stay unique");
+    apply(&mut insight, &second["patch"]);
+
+    let typed = Insight::from_json(&insight.to_string()).unwrap();
+    let cards = cobolt_insight::layout::cards(&typed.pages[0], FormFactor::Desktop);
+    let cell = |id: &Value| cards.iter().find(|c| c.visual.id == id.as_str().unwrap()).unwrap().cell;
+    let (a, b) = (cell(&first["visual"]), cell(&second["visual"]));
+    assert!(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, "{a:?} {b:?}");
+    let v = typed.pages[0].visuals.iter().find(|v| v.id == first["visual"].as_str().unwrap()).unwrap();
+    assert_eq!((v.dim.as_deref(), v.measure.as_deref(), v.limit, v.title_auto), (Some("channel"), Some("revenue"), 5, false));
+
+    assert!(ask(&insight, &json!({"type": "bar", "query": "q-none", "title": "None"})).is_err(), "a query the insight has not");
+    let served = with(request("en", &insight, Some("archived")), json!({"page": "overview", "plan": plan}));
+    assert_eq!(asked_visual(&served).unwrap_err(), "archived");
 }

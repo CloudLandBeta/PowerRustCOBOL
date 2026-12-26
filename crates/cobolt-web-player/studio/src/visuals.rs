@@ -327,6 +327,31 @@ pub fn paste(doc: &Doc, page_id: Option<&str>, clip: &Value, t: &Texts) -> Resul
     Ok(Dropped { patch: Value::Array(patch), visual: visuals.last().cloned().unwrap_or_default(), visuals, title: titles(&added.iter().collect::<Vec<_>>()), needs: None })
 }
 
+/// Adds the visual a model planned for a question (T86) to page `page_id`, as [`drop`] adds one: the first free place,
+/// and an id of its own.
+pub fn asked(doc: &Doc, page_id: Option<&str>, plan: &cobolt_insight::ask::Plan, t: &Texts) -> Result<Dropped, String> {
+    let mut visual = plan.visual();
+    visual.id = format!("v-{}", kind_name(visual.kind));
+    let (w, h) = size_of(visual.kind);
+    visual.layout.insert(FormFactor::Desktop, Cell { x: 0, y: 0, w, h });
+    let taken = |id: &str| doc.insight.pages.iter().flat_map(|p| p.visuals.iter()).any(|v| v.id == id);
+    let base = visual.id.clone();
+    let mut n = 2;
+    while taken(&visual.id) {
+        visual.id = format!("{base}-{n}");
+        n += 1;
+    }
+    paste(doc, page_id, &json!({ "kind": CLIP_KIND, "insight": doc.insight.id, "visual": visual }), t)
+}
+
+/// The size a new visual takes on the Desktop grid, in columns and rows.
+fn size_of(kind: VisualKind) -> (u32, u32) {
+    match kind {
+        VisualKind::Kpi | VisualKind::Gauge => (3, DEFAULT_ROWS - 1),
+        _ => (6, DEFAULT_ROWS),
+    }
+}
+
 /// Adds a visual of `kind` to page `page_id` (the first page when it is not found). `draft` is the new visual being put
 /// together: its fields are the ones chosen in the Field wells card, and a kind they are not enough for is refused with
 /// what it lacks. With no field chosen it reads `query`, the query chosen in the Studio (spec 124 R14), its first fields. With none chosen, an insight on no model reads its first query, and one on a model
@@ -367,10 +392,7 @@ pub fn drop(doc: &Doc, page_id: Option<&str>, kind: VisualKind, query: Option<&s
         id = format!("v-{name}-{n}");
         n += 1;
     }
-    let (w, h) = match kind {
-        VisualKind::Kpi | VisualKind::Gauge => (3, DEFAULT_ROWS - 1),
-        _ => (6, DEFAULT_ROWS),
-    };
+    let (w, h) = size_of(kind);
     let cell = free_cell(&page, w, h);
     let mut visual: Visual = serde_json::from_value(json!({
         "id": id, "type": name, "query": qid, "title": "",

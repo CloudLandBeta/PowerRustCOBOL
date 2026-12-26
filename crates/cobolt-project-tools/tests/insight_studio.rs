@@ -10,7 +10,7 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 
-use cobolt_project_tools::insight_studio::{start, HostFactory, StudioProject, StudioTexts, COOKIE};
+use cobolt_project_tools::insight_studio::{start, HostFactory, ModelAsk, StudioProject, StudioTexts, COOKIE};
 use cobolt_project_tools::HeadlessHost;
 
 struct Answer {
@@ -313,6 +313,40 @@ fn the_studio_changes_the_draft_through_its_api() {
     assert_eq!(std::fs::read_to_string(&draft).unwrap(), before);
     assert_eq!(post(p, "/api/redo", &cookie, Some(&ours), json, &format!(r#"{{"id":"{id}"}}"#)).status, 200);
     assert!(std::fs::read_to_string(&draft).unwrap().contains("Renamed in the Studio"));
+
+    // T86: a question goes to the IDE's model, which is told the fields' names, and answered with a visual of them. What
+    // is no visual of this insight is asked once more. Nothing is written: the page adds the visual.
+    let before_asking = std::fs::read_to_string(&draft).unwrap();
+    let ask = |question: &str| post(p, "/api/ask", &cookie, Some(&ours), json, &serde_json::json!({"id": id, "question": question}).to_string());
+    let without = ask("revenue by channel");
+    assert_eq!(without.status, 503, "no model: {}", without.body);
+    let told = std::sync::Arc::new(std::sync::Mutex::new(Vec::<ModelAsk>::new()));
+    let kept = told.clone();
+    server.set_model(Some(std::sync::Arc::new(move |ask: &ModelAsk| {
+        let mut told = kept.lock().unwrap();
+        told.push(ask.clone());
+        Ok(match (told.len(), ask.turns.len()) {
+            (1, _) => r#"{"type": "bar", "query": "q-ledger-pg", "title": "Revenue by channel", "dim": "nowhere", "measure": "revenue"}"#,
+            (2, _) => "```json\n{\"type\": \"bar\", \"query\": \"q-ledger-pg\", \"title\": \"Revenue by channel\", \"dim\": \"channel\", \"measure\": \"revenue\"}\n```",
+            _ => r#"{"cannot": "This insight has no weather."}"#,
+        }
+        .to_string())
+    })));
+    let answered = ask("revenue by channel");
+    assert_eq!(answered.status, 200, "{}", answered.body);
+    let v: serde_json::Value = serde_json::from_str(&answered.body).unwrap();
+    assert_eq!((v["plan"]["dim"].as_str(), v["plan"]["measure"].as_str()), (Some("channel"), Some("revenue")), "{v}");
+    {
+        let told = told.lock().unwrap();
+        assert_eq!((told.len(), told[1].turns.len()), (2, 3), "asked once more, with what was wrong");
+        assert!(told[1].turns[2].1.contains("nowhere") && told[0].turns[0].1.contains("revenue by channel"), "{told:?}");
+        assert!(!format!("{told:?}").contains("SELECT"), "no statement goes to a model: {told:?}");
+    }
+    let v: serde_json::Value = serde_json::from_str(&ask("will it rain?").body).unwrap();
+    assert_eq!(v["cannot"], "This insight has no weather.");
+    assert_eq!(ask("  ").status, 400, "a question has words");
+    assert_eq!(post(p, "/api/ask", &cookie, Some("http://evil.example"), json, "{}").status, 403, "only the Studio's page asks");
+    assert_eq!(std::fs::read_to_string(&draft).unwrap(), before_asking);
 
     // T52: no statement reaches the browser. Each query comes as its dataset, with no text.
     let answered = get(p, &format!("/api/insight?id={id}"), Some(&cookie)).body;

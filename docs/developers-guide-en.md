@@ -22377,7 +22377,7 @@ the calendar, whatever the filters keep. Other values come in the order of the d
 | **1 Data** (card) | The queries the insight uses, each with what it reads and how many visuals read it. A click opens one, and under the list are its **dimensions** and its **measures** (with how each adds up, such as *sum*). Click a field to choose it, and again to take it out; the chosen ones are lit with a ✓. **Open this query in step 2** goes to the query itself, where you change it. A query that no longer checks says why, in red. **+ New query** goes to step 2. On an insight made on a model, the card says how to move it to queries. |
 | **2 Field wells** (card) | The **selected dimensions** and the **selected measures**, each as a chip (*Field wells*, below). |
 | **3 Visuals** (card) | Two tabs. **Visual** has the twelve visuals: **KPI card**, **gauge**, **column**, **bar**, **line**, **area**, **donut**, **table**, **treemap**, **scatter**, **heatmap** and **3D columns** (*What each visual shows*, below). With a visual selected, a click shows it as another one, and under the tiles are its title (*Title from the fields* keeps it in step with the fields) and its query. **Styles** says how the selected visual looks and moves (*Themes and style*, below). |
-| **Toolbar** (title bar) | Icons, each named when you point at it, so the page keeps the window's height. **ⓘ** says the insight's state in words (not published yet, a draft with changes while production serves *v2*, or published; a 🔒 when it is read-only); click it to read the sentence under it, and click anywhere else or press Esc to close it. **✦** is *Ask* (below). Every icon looks pressed while you click it, and stays lit while what it opens is open. |
+| **Toolbar** (title bar) | Icons, each named when you point at it, so the page keeps the window's height. **ⓘ** says the insight's state in words (not published yet, a draft with changes while production serves *v2*, or published; a 🔒 when it is read-only); click it to read the sentence under it, and click anywhere else or press Esc to close it. **✦** is *Ask* (*Ask for a visual in words*, below). Every icon looks pressed while you click it, and stays lit while what it opens is open. |
 | **Page tabs** | The insight's pages; a click shows one. **+** adds a dashboard page, or a paper report page from one of its four templates (*Paper report pages*, below). **Page** opens the look of the whole insight (its theme, its background, card and text colors, whether its readers may write notes) and this page's name. Every text color is checked against its background: one below WCAG AA is flagged with its contrast ratio. |
 
 **Making a visual.** With no visual selected, the cards are the new visual's:
@@ -22427,8 +22427,15 @@ the cards stack, open, in the same order, and the page comes after them.
 
 **What comes in a later version is shown, disabled.** The Studio already shows where these will be,
 and each says *Not in this version yet* when you point at it: **Viewing as**, **Export**,
-**Share** and **Publish** in the title bar (publish and export from the insight's menu in the IDE),
-and **Ask** (✦ in the toolbar).
+**Share** and **Publish** in the title bar (publish and export from the insight's menu in the IDE).
+
+**Ask for a visual in words.** Click **✦** in the toolbar, type what you want to see, such as *revenue by
+region, highest first*, and press Enter. The IDE's model chooses the kind of visual, the query and the
+fields, and the visual is added to the page, selected, for you to correct as any other. **Undo** removes
+it. When the insight's queries do not hold what you asked, the box says so. The model is the one Grace
+uses (*Models Manager*). It gets your words and the names, labels and types of the insight's fields,
+never its data. It sets no filter: add one in the **Data** step. To let *readers* ask, see *Asking in
+words* in 27.5.
 
 **Paper shows a dashboard page as it prints.** Its visuals are laid out as on the Desktop, dark on white
 whatever the theme, on landscape sheets: Letter where that is the custom, A4 elsewhere, by the reader's
