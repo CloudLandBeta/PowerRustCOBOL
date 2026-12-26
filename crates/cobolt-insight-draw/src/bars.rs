@@ -6,8 +6,8 @@
 
 //! The column and bar charts: one bar per category, stacked by the Stack by values, the Reference as
 //! a dashed rule across each slot, and the values over the bars when there is one series. Bars grow
-//! from the baseline on enter. Each bar is placed by `cobolt_insight::shapes::bar_rect`, as the player's
-//! own bar charts are.
+//! from the baseline on enter. Each bar is placed by `cobolt_insight::shapes::bar_rect`, as a stack of the
+//! player's own bar charts is.
 
 use std::fmt::Write as _;
 
@@ -74,7 +74,8 @@ pub(super) fn draw(cx: &Cx, a: &Answered, horizontal: bool) -> Result<String, St
             } else {
                 (zero, scale.frac(v))
             };
-            let (x, y, bw, bh) = bar_rect(plot, horizontal, stacked, k, n, base, top, si, ci);
+            // One bar to a category, of one series or of several stacked: in the middle of its slot, where its label is.
+            let (x, y, bw, bh) = bar_rect(plot, horizontal, true, k, n, base, top, si, ci);
             let tip = if stacked { format!("{cat} · {}: {}", real.series[si], full(real_v)) } else { format!("{cat}: {}", full(real_v)) };
             let _ = write!(
                 out,
@@ -109,7 +110,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered, horizontal: bool) -> Result<String, St
                     }
                 } else if let Some(s) = Some(scale.value_label(said, 10.0, bw + 6.0)).filter(|s| text_width(s, 10.0) <= bw + 6.0) {
                     let ty = if v >= 0.0 { y - 4.0 } else { y + bh + 11.0 };
-                    if ty > y0 - 2.0 && ty < y1 + 12.0 {
+                    if ty > y0 - 5.0 && ty < y1 + 12.0 {
                         let (ink, class) = cx.text("pr-iv-label", cat);
                         to.push_str(&label(x + bw / 2.0, ty, "middle", 10.0, ink, &s, &class));
                     }

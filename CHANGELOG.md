@@ -1,6 +1,12 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.284 — 2026-12-24
+
+**Fixed: an insight's columns stand over their labels (BUG-025).** With one measure, a column chart drew each column to the left of its label, as if a second one would stand beside it, and a column as tall as the chart had no value over it. Each column now stands in the middle of its place, as wide as a stacked one, and every value shows. The bar chart takes the same spacing. The Chart controls on a form are as they were.
+
+- The same drawing serves the Viewer, the browser, the Studio, the PDF, the printed page and `InsightExport`'s picture. **Build the application again** to have it, and publish an insight again for the pages already deployed.
+
 ## 2.1.283 — 2026-12-24
 
 **A desktop form exports an insight's page (spec 117 §13).** `InsightExport( format path )` used to answer that exporting comes later. It now writes the page the Viewer shows, with the filters the reader set: its data as `CSV`, `JSON`, `XML` or `SQL`, or the page as `PDF` or `PNG`.

@@ -174,6 +174,29 @@ fn each_visual_is_its_golden_picture() {
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
 
+/// BUG-025: with one measure, a column stands over its label (a bar beside it), and the one as tall as the chart keeps
+/// its value.
+#[test]
+fn a_column_stands_over_its_label_and_the_tallest_keeps_its_value() {
+    let p = player_with(|i| i.pages[0].visuals.iter_mut().filter(|v| v.id == "v-bar").for_each(|v| v.kind = cobolt_insight::model::VisualKind::Column));
+    let a = answer(&["channel", "revenue"], json!([["Web", 40], ["Retail", 60]]));
+    let numbers = |m: &str, tag: &str, attr: &str| -> Vec<f64> { m.split(tag).skip(1).map(|r| r.split(&format!(" {attr}=\"")).nth(1).unwrap().split('"').next().unwrap().parse().unwrap()).collect() };
+    let names = |m: &str| m.split("pr-iv-categories").nth(1).unwrap().split("</g>").next().unwrap().to_owned();
+
+    let column = p.draw(&request("overview", "v-bar", &a, 560.0, 300.0)).unwrap().markup;
+    let (at, wide) = (numbers(&column, "<rect data-key=", "x"), numbers(&column, "<rect data-key=", "width"));
+    let middles: Vec<f64> = at.iter().zip(&wide).map(|(x, w)| x + w / 2.0).collect();
+    let labels = numbers(&names(&column), "<text", "x");
+    assert!(middles.len() == 2 && middles.iter().zip(&labels).all(|(m, l)| (m - l).abs() < 0.1), "columns at {middles:?}, their names at {labels:?}");
+    let values: Vec<&str> = column.split("pr-iv-label").skip(1).map(|r| r.split('>').nth(1).unwrap().split('<').next().unwrap()).collect();
+    assert_eq!(values, ["40", "60"], "{column}");
+
+    let bar = player().draw(&request("overview", "v-bar", &a, 380.0, 240.0)).unwrap().markup;
+    let (at, tall) = (numbers(&bar, "<rect data-key=", "y"), numbers(&bar, "<rect data-key=", "height"));
+    let labels = numbers(&names(&bar), "<text", "y");
+    assert!(at.iter().zip(&tall).zip(&labels).all(|((y, h), l)| (y + h / 2.0 - l).abs() < 5.0), "bars at {at:?} of {tall:?}, their names at {labels:?}");
+}
+
 #[test]
 fn motion_enters_tweens_and_stops_under_reduce_motion() {
     let p = player();
