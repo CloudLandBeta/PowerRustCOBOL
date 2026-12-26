@@ -37,6 +37,7 @@ mod gauge;
 mod heatmap;
 mod kpi;
 mod lines;
+pub mod explain;
 mod scatter;
 mod table;
 mod treemap;

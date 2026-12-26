@@ -416,6 +416,18 @@ fn insight_viewer_chrome_a_web_forms_viewer_shows_a_verified_version_in_a_sandbo
     assert_eq!(offers(&mut frame), "JSON,XML");
     let json_file = save(&mut frame, &mut page, 2);
     assert!(json_file["name"] == format!("{ID}-overview.json") && serde_json::from_str::<Value>(json_file["text"].as_str().unwrap()).unwrap().to_string().contains("Store, north"), "{json_file}");
+    // Explain (§13): each card with an answer offers it; the panel's sentences cite their rows, as text, and follow the
+    // data while it is open.
+    assert_eq!(frame.eval("[...document.querySelectorAll('.pr-insight-why')].map(b => b.closest('[data-visual]').dataset.visual).join()").unwrap(), "v-donut", "only a visual with data has something to explain");
+    frame.eval("document.querySelector('.pr-insight-why').click(), true").unwrap();
+    let explained = |frame: &mut Page| frame.eval("(() => { const e = document.querySelector('.pr-insight-explained'); return e.hidden ? 'hidden' : [...e.querySelectorAll('li > p, .pr-insight-quiet')].map(p => p.textContent).join('|'); })()").unwrap().as_str().unwrap().to_owned();
+    let said = explained(&mut frame);
+    assert!(said.contains("|Web has the highest ") && said.contains(": 1,250.5, 94% of the total.|Store, north has the lowest "), "{said}");
+    assert_eq!(frame.eval("(() => { const d = document.querySelectorAll('.pr-insight-explained details')[1]; d.open = true; return [d.querySelector('summary').textContent, ...[...d.querySelectorAll('td')].map(t => t.textContent)].join('|'); })()").unwrap(), "The row used|Web|1,250.5");
+    assert_eq!(frame.eval("document.activeElement.className").unwrap(), "pr-insight-close");
+    frame.eval("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true").unwrap();
+    assert_eq!(explained(&mut frame), "hidden");
+    assert_eq!(frame.eval("document.activeElement.className").unwrap(), "pr-insight-why", "the focus goes back to the button");
     // The form took it back: the button goes.
     page.eval("__pr.set('InsightAllowExport', '')").unwrap();
     frame_wait(&mut frame, "document.querySelector('.pr-insight-export').hidden", 10, "an empty InsightAllowExport hides the button");

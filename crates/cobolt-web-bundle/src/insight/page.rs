@@ -10,6 +10,7 @@
 //! so the same input gives the same bytes. `{{TITLE}}`, `{{CSS_SRI}}` and `{{JS_SRI}}` in the page are
 //! filled by [`super::assemble_insight_bundle`].
 
+use super::explain::{EXPLAIN_CSS, EXPLAIN_JS};
 use super::export::{EXPORT_CSS, EXPORT_JS};
 use super::look::LOOK_JS;
 use super::notes::{NOTES_CSS, NOTES_JS};
@@ -47,6 +48,7 @@ pub fn index_html() -> String {
   <p class="pr-insight-notice" hidden></p>
   <div class="pr-insight-pages"></div>
   <aside class="pr-insight-notes" aria-label="Notes" hidden></aside>
+  <aside class="pr-insight-explained" aria-label="Explain" hidden></aside>
   <div class="pr-insight-toast" role="status" aria-live="polite"></div>
 </main>
 <noscript>This insight needs JavaScript and WebAssembly.</noscript>
@@ -293,6 +295,7 @@ body { margin: 0; }
     );
     s.push_str(NOTES_CSS);
     s.push_str(EXPORT_CSS);
+    s.push_str(EXPLAIN_CSS);
     s
 }
 
@@ -396,6 +399,7 @@ function message(visual, text) {
   p.className = 'pr-insight-message';
   p.textContent = text;
   body.append(p);
+  explainShown(visual);
 }
 
 function setColors(el, c) {
@@ -454,6 +458,7 @@ function layout(entering) {
   for (const [visual, text] of state.messages) message(visual, text);
   showBoard();
   notesDrawn();
+  explainShown();
 }
 
 // What a dashboard page prints: its visuals as they are now.
@@ -552,6 +557,7 @@ async function ask(request) {
     const previous = state.answers.get(visual) || null;
     state.messages.delete(visual);
     state.answers.set(visual, answer);
+    explainShown(visual);
     animate(visual, answer, previous);
   } catch (e) {
     if (page === state.page) message(visual, String((e && e.message) || e));
@@ -798,6 +804,7 @@ function setView(v) {
   if (changed && state.page && !state.report) layout(false);
   notesShown();
   exportShown();
+  explainShown();
   kioskWait();
 }
 
@@ -825,6 +832,7 @@ function kioskWait() {
     );
     s.push_str(NOTES_JS);
     s.push_str(EXPORT_JS);
+    s.push_str(EXPLAIN_JS);
     s.push_str(
         r###"
 // ── start ─────────────────────────────────────────────────────────────────────

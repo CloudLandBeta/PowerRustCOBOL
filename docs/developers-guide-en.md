@@ -23106,6 +23106,21 @@ On a form, write `Insight` in `InsightAllowExport` to allow them:
 To save the page as a PDF, the reader uses **Print or save as PDF**. The Viewer of a desktop form has no
 **Export** button: give it one of your own that calls `InsightExport`.
 
+**Explain.** Point at a visual, or move to it with the keyboard, and **Explain** appears at its top right corner.
+It opens a panel that says in sentences what the visual shows at that moment, with the page's filters:
+
+- the total, and the highest and lowest values with their share of it;
+- how few values make half of the total, when a few do;
+- for days, months, quarters or years, how the measure went from the first to the last, and its largest step;
+- how the values compare with the visual's reference;
+- for a scatter of 8 points or more, whether its two measures go together.
+
+Under each sentence, **The rows used** shows the rows it was worked out from. The sentences are calculated in
+the page from the rows it already has: no AI model is asked and nothing leaves the page. Totals and shares are
+said only of a measure that adds up, never of an average, a minimum or a maximum. A page in `Kiosk` mode has
+no **Explain**, and neither has a paper report page. An insight published before 2.1.290 does not have it:
+publish it again.
+
 **Properties.** These are per view: the unprefixed name is view 1's, and `View2Insight…` is the
 second view's when the Viewer is split.
 

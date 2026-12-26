@@ -45,6 +45,18 @@ fn a_page_is_saved_as_it_is_shown() {
     assert_eq!(ask("PDF", json!({}), json!({})).unwrap_err(), "PDF is not a format of data.");
 }
 
+/// Explain (§13): the sentences come from the answer the page has, with the rows they cite.
+#[test]
+fn a_visual_is_explained_from_its_own_answer() {
+    let p = player();
+    let ask = |visual: &str, answer: Value| p.explain(&json!({ "page": "overview", "visual": visual, "answer": answer }));
+    let said = json!(ask("v-region", answer(true)).unwrap());
+    let facts: Vec<&str> = said["facts"].as_array().unwrap().iter().map(|f| f["text"].as_str().unwrap()).collect();
+    assert_eq!(facts, ["Revenue is 12.5 for South.", "1 row has no value, and is left out of this.", "The Backend left rows out: this is about the ones it sent."]);
+    assert_eq!((&said["facts"][1]["rows"], &said["columns"], &said["rows"]), (&json!([1]), &json!(["Region", "Revenue"]), &json!([["South", "12.5"], ["North", "—"]])));
+    assert_eq!(ask("v-none", answer(false)).unwrap_err(), "Page overview has no visual v-none.");
+}
+
 #[test]
 fn a_report_page_is_saved_as_its_rows() {
     let mut p = player();

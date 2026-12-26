@@ -16,6 +16,7 @@
 //!   shape of every remote call of the player, for the host to send on its connection;
 //! - [`answer`] the `RETURNING` group a call answered: its status, message, columns and rows;
 //! - [`draw`] one visual from its answer, for its card's size, at one frame of its motion ([`visuals`]);
+//! - [`explain`]: what one visual shows, in sentences ([`visuals::explain`]);
 //! - [`turn`]: a 3D chart seen from where the reader drags it;
 //! - [`select`], [`brush`], [`slice`] and [`clear`]: the viewer's selections and slicers ([`cross`]),
 //!   each answering the frames of the visuals they change, the filter bar's chips and a toast;
@@ -248,6 +249,15 @@ impl Player {
 }
 
 impl Player {
+    /// What the visual of `{"page", "visual", "answer"}` shows, in sentences, each with the rows it was worked out from.
+    pub fn explain(&self, arg: &Value) -> Result<visuals::explain::Explained, String> {
+        let page = self.doc.page(&text_of(arg, "page")).map_err(|e| e.message)?;
+        let id = text_of(arg, "visual");
+        let v = page.visuals.iter().find(|v| v.id == id).ok_or_else(|| format!("Page {} has no visual {id}.", page.id))?;
+        let answer: Answered = serde_json::from_value(arg["answer"].clone()).map_err(|e| format!("The answer is not one of the part's: {e}"))?;
+        visuals::explain::explain(v, self.doc.fields.get(&v.query).map(Vec::as_slice).unwrap_or_default(), &answer)
+    }
+
     /// Turn the 3D chart `visual` for this reader: by `x` pixels to the right and `y` down, or, with neither, back to
     /// the angle it opens at. Answers the angle it is seen from now.
     pub fn turn(&mut self, visual: &str, by: Option<(f64, f64)>) -> Result<View3d, String> {
@@ -482,6 +492,16 @@ pub fn draw(arg: &str) -> Result<String, JsError> {
         let req = DrawRequest::from_json(&argument(arg)?)?;
         let drawn = with_open(|p| p.draw(&req))?;
         Ok(json!({ "markup": drawn.markup, "nodes": drawn.nodes, "colors": drawn.colors }).to_string())
+    };
+    run().map_err(|e| JsError::new(&e))
+}
+
+/// What a visual shows, in sentences: see [`Player::explain`]. Answers `{"facts": [{"text", "rows"}], "columns", "rows"}`.
+#[wasm_bindgen]
+pub fn explain(arg: &str) -> Result<String, JsError> {
+    let run = || -> Result<String, String> {
+        let arg = argument(arg)?;
+        with_open(|p| p.explain(&arg)).map(|e| json!(e).to_string())
     };
     run().map_err(|e| JsError::new(&e))
 }

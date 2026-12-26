@@ -98,6 +98,7 @@ function marks() {
 }
 
 function openNotes(about) {
+  if (explaining) closeExplain();
   notes.about = about ? JSON.stringify(about) : '';
   notes.answering = notes.deleting = 0;
   notesPanel.hidden = false;

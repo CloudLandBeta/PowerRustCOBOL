@@ -1,6 +1,14 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.290 — 2026-12-25
+
+**A visual explains itself (spec 117 §13).** On an insight's page, **Explain**, on each visual, says in sentences what the visual shows: the total, the highest and the lowest with their share, how a period went from its start to its end and its largest step, each value against its reference, or whether two measures go together. Under each sentence are the rows it was worked out from.
+
+- The sentences come from the rows the page already has, with its filters: nothing is sent to an AI model or anywhere else.
+- Totals and shares are said only of a measure that adds up, never of an average.
+- Publish the insight again, and build the application again, to have it.
+
 ## 2.1.289 — 2026-12-25
 
 **An insight's definition can be saved as JSON or XML (spec 117 §13).** **Definition…**, beside each version in *Version History…*, saves what that version is made of in one file, to read, review or compare in another tool: its pages, visuals and queries, and its model, data sources, prepared queries and reference table descriptions. Name the file `.xml` for XML.
