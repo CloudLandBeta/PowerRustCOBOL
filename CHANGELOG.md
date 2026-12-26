@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.287 — 2026-12-25
+
+**A program of yours sends an insight's deliveries (spec 117 §13).** A subscription with `deliver = "SEND-REPORT"` hands each person's files to that COBOL program of the Backend, which sends them with the service you already use: e-mail, a chat, anything it can reach.
+
+- **`INSIGHT-DELIVERY.cpy`**, generated beside the other insight copybooks, is what the program receives: the subscription, the person, the page, the time and the path of each file.
+- **`internal = true`** in `backend/exports.toml` marks a program that the Backend runs itself. No page can call it, it is not in the contract, and the exported programs in Settings do not list it. An application that checks its own sessions may have one.
+- A program that ends with `WS-FAIL` did not deliver, and the run is tried again.
+- The Backend itself still sends nothing: no mail library and no mail password come with the product.
+- **Build and install the Backend again** to use it.
+
 ## 2.1.286 — 2026-12-24
 
 **The Backend delivers an insight's page at set times, and warns of a value (spec 117 §13).** An installed Backend reads `data/insights/subscriptions.toml`: which page, when, in which format (`pdf`, `csv`, `json`, `xml` or `sql`) and who receives it. It writes the files in a folder for each person.

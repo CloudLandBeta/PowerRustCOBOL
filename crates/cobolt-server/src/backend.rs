@@ -71,12 +71,12 @@ impl StateMode {
     }
 }
 
-/// The names `backend_dir` exports, in file order — the developer's
+/// The names a caller can use of what `backend_dir` exports, in file order — the developer's
 /// `exports.toml`, then the Build's `generated/exports.toml`; empty when they
 /// cannot be read.
 pub fn exported_names(backend_dir: &Path) -> Vec<String> {
     read_exports(backend_dir)
-        .map(|(_, f)| f.exports.into_iter().filter(|e| !e.identity).map(|e| e.program).collect())
+        .map(|(_, f)| f.exports.into_iter().filter(|e| !e.identity && !e.internal).map(|e| e.program).collect())
         .unwrap_or_default()
 }
 
@@ -260,6 +260,10 @@ pub struct ExportDecl {
     /// WebSocket and not in the contract. Only the Build's `generated/identity/exports.toml` sets it.
     #[serde(default)]
     pub identity: bool,
+    /// Run by the Backend itself and by no caller: a subscription's `deliver` program (spec 117 §13). It is not in the
+    /// contract, and a page that names it is answered as for a program that is not there.
+    #[serde(default)]
+    pub internal: bool,
 }
 
 /// An upload slot of a web form's FileDropZone or Viewer (WASM-005 T12, R15): what the
@@ -336,6 +340,10 @@ impl ExportsFile {
                     return Err(format!("exports.toml: export {}: direction \"{d}\" is not in, out or inout", e.program));
                 }
             }
+            // What these say is about a caller, and it has none.
+            if e.internal && (e.public || e.stream || !e.roles.is_empty() || e.deprecated.is_some()) {
+                return Err(format!("exports.toml: export {} is internal, so only the Backend runs it: take out its public, roles, stream and deprecated", e.program));
+            }
         }
         Ok(f)
     }
@@ -367,7 +375,8 @@ pub struct ExportedProgram {
 
 /// One exported program as a Backend that runs as a module carries it (spec 114 R3): everything the server needs
 /// to call it except its source, which is in the module. The signature of a contract program is in the
-/// interface description; an identity program (WASM-009) is in no contract, so only its entry stands for it.
+/// interface description; an identity program (WASM-009) and an internal one are in no contract, so only their entries
+/// stand for them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExportEntry {
     /// The PROGRAM-ID, upper case.
@@ -375,6 +384,9 @@ pub struct ExportEntry {
     /// Run only by the `/auth/*` routes, in no contract.
     #[serde(default)]
     pub identity: bool,
+    /// The signature of a program only the Backend runs ([`ExportDecl::internal`]), which no contract describes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub internal: Option<ProgramSig>,
     /// The names of the `USING` parameters, in order.
     pub params: Vec<String>,
     #[serde(default)]
@@ -398,6 +410,8 @@ pub struct Backend {
     exports: HashMap<String, Arc<ExportedProgram>>,
     /// The identity programs (WASM-009 D4), apart from `exports` so that no WebSocket call reaches them.
     identity: HashMap<String, Arc<ExportedProgram>>,
+    /// The programs only the Backend runs ([`ExportDecl::internal`]), apart for the same reason.
+    internal: HashMap<String, Arc<ExportedProgram>>,
     /// Whether `WORKING-STORAGE` outlives a call (the project's `[backend] state`).
     pub state: StateMode,
     /// The upload slots of the web forms' FileDropZones and Viewers (WASM-005 T12).
@@ -409,8 +423,14 @@ impl Backend {
         self.exports.get(&name.trim().to_ascii_uppercase())
     }
 
+    /// Every program of the developer's and the Build's that is run by name: the exports, and the internal ones.
     pub fn programs(&self) -> impl Iterator<Item = &Arc<ExportedProgram>> {
-        self.exports.values()
+        self.exports.values().chain(self.internal.values())
+    }
+
+    /// A program only the Backend runs, for its own work: never for a name a caller sent.
+    pub fn internal_program(&self, name: &str) -> Option<&Arc<ExportedProgram>> {
+        self.internal.get(&name.trim().to_ascii_uppercase())
     }
 
     /// An identity program (`AUTH-SIGN-IN` …), for the `/auth/*` routes only.
@@ -440,9 +460,11 @@ impl Backend {
             .exports
             .values()
             .chain(self.identity.values())
+            .chain(self.internal.values())
             .map(|p| ExportEntry {
                 name: p.sig.name.clone(),
                 identity: self.identity.contains_key(&p.sig.name),
+                internal: self.internal.contains_key(&p.sig.name).then(|| p.sig.clone()),
                 params: p.params.clone(),
                 returning: p.returning.clone(),
                 control: p.control.clone(),
@@ -465,10 +487,13 @@ impl Backend {
         let mut errs = Vec::new();
         let mut map: HashMap<String, Arc<ExportedProgram>> = HashMap::new();
         let mut identity: HashMap<String, Arc<ExportedProgram>> = HashMap::new();
+        let mut internal: HashMap<String, Arc<ExportedProgram>> = HashMap::new();
         for e in entries {
             let name = e.name.to_ascii_uppercase();
             let sig = if e.identity {
                 ProgramSig::new(&name)
+            } else if let Some(sig) = &e.internal {
+                sig.clone()
             } else {
                 match interface.program(&name) {
                     Some(sig) => sig.clone(),
@@ -478,13 +503,15 @@ impl Backend {
                     }
                 }
             };
-            if map.contains_key(&name) || identity.contains_key(&name) {
+            if map.contains_key(&name) || identity.contains_key(&name) || internal.contains_key(&name) {
                 errs.push(format!("the export table names {name} twice"));
                 continue;
             }
             let exported = Arc::new(ExportedProgram { sig, program: None, params: e.params, returning: e.returning, control: e.control });
             if e.identity {
                 identity.insert(name, exported);
+            } else if e.internal.is_some() {
+                internal.insert(name, exported);
             } else {
                 map.insert(name, exported);
             }
@@ -497,7 +524,7 @@ impl Backend {
         if !errs.is_empty() {
             return Err(errs);
         }
-        Ok(Backend { interface, history, exports: map, identity, state, slots })
+        Ok(Backend { interface, history, exports: map, identity, internal, state, slots })
     }
 
     /// Build from parsed programs and the exports declaration.
@@ -505,13 +532,14 @@ impl Backend {
         let mut errs = Vec::new();
         let mut map: HashMap<String, Arc<ExportedProgram>> = HashMap::new();
         let mut identity: HashMap<String, Arc<ExportedProgram>> = HashMap::new();
+        let mut internal: HashMap<String, Arc<ExportedProgram>> = HashMap::new();
         let mut interface = InterfaceDescription::new(&exports.contract.version);
 
         let exported_names: Vec<String> = exports.exports.iter().map(|e| e.program.to_ascii_uppercase()).collect();
         let identity_names: Vec<String> = exports.exports.iter().filter(|e| e.identity).map(|e| e.program.to_ascii_uppercase()).collect();
         for decl in &exports.exports {
             let name = decl.program.to_ascii_uppercase();
-            if map.contains_key(&name) || identity.contains_key(&name) {
+            if map.contains_key(&name) || identity.contains_key(&name) || internal.contains_key(&name) {
                 errs.push(format!("exports.toml: {name} is exported twice"));
                 continue;
             }
@@ -596,6 +624,8 @@ impl Backend {
             if decl.identity {
                 // Not in the contract: no client calls it by name.
                 identity.insert(name, exported);
+            } else if decl.internal {
+                internal.insert(name, exported);
             } else {
                 interface.programs.push(sig);
                 map.insert(name, exported);
@@ -606,7 +636,7 @@ impl Backend {
             return Err(errs);
         }
         interface.programs.sort_by(|a, b| a.name.cmp(&b.name));
-        Ok(Backend { interface, history, exports: map, identity, state: StateMode::default(), slots: exports.slots.clone() })
+        Ok(Backend { interface, history, exports: map, identity, internal, state: StateMode::default(), slots: exports.slots.clone() })
     }
 
     /// Read a backend folder: `exports.toml`, `src/*.cbl`, the Build's

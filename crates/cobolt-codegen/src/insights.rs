@@ -44,6 +44,8 @@ pub const RESULT_COPYBOOK: &str = "INSIGHT-RESULT.cpy";
 pub const ANSWER_COPYBOOK: &str = "INSIGHT-ANSWER.cpy";
 pub const PRINT_REQUEST_COPYBOOK: &str = "INSIGHT-PRINT-REQUEST.cpy";
 pub const PRINT_RESULT_COPYBOOK: &str = "INSIGHT-PRINT-RESULT.cpy";
+/// What a subscription's program receives (§13), which the developer writes.
+pub const DELIVERY_COPYBOOK: &str = "INSIGHT-DELIVERY.cpy";
 /// The program that prints a page (T83), and its file. A program of the Backend calls it; no page can.
 pub const PRINT: &str = "INSIGHT-PRINT";
 pub const PRINT_FILE: &str = "insight-print.cbl";
@@ -136,6 +138,20 @@ const PRINT_RESULT: &[Item] = &[
     item(5, "IT-PATH", "X(256)", "the file, or the folder of a split"),
 ];
 
+/// `cobolt_insight::subscribe::Delivery` writes it; a test holds the two together.
+const DELIVERY: &[Item] = &[
+    item(5, "IV-SUBSCRIPTION", "X(64)", ""),
+    item(5, "IV-RECIPIENT", "X(256)", "the name of its recipient"),
+    item(5, "IV-INSIGHT", "X(64)", ""),
+    item(5, "IV-VERSION", "X(16)", "a version number, or draft"),
+    item(5, "IV-PAGE", "X(64)", "the name on the page's tab"),
+    item(5, "IV-TIME", "X(16)", "the time it is for: 2026-12-28 07:30"),
+    item(5, "IV-ALERT", "X", "Y when its condition holds, N for a page with none"),
+    item(5, "IV-ROWS", "9(9)", ""),
+    item(5, "IV-FILE-COUNT", "9(3)", ""),
+    table(5, "IV-FILE", "X(512)", 50, "whole paths"),
+];
+
 fn banner() -> String {
     let lines = [
         "───────────────────────────────────────────────────────────",
@@ -210,8 +226,13 @@ pub fn print_result_copybook() -> String {
     copybook("INSIGHT-PRINT-RESULT: what INSIGHT-PRINT wrote, or why it wrote nothing.", "INSIGHT-PRINT-RESULT", PRINT_RESULT)
 }
 
-/// The six copybooks, by file name, in the order above.
-pub fn copybooks() -> [(&'static str, String); 6] {
+/// `INSIGHT-DELIVERY.cpy`: what a subscription hands the program that sends it.
+pub fn delivery_copybook() -> String {
+    copybook("INSIGHT-DELIVERY: a subscription's files, for the program its deliver names.", "INSIGHT-DELIVERY", DELIVERY)
+}
+
+/// The seven copybooks, by file name, in the order above.
+pub fn copybooks() -> [(&'static str, String); 7] {
     [
         (QUERY_COPYBOOK, query_copybook()),
         (REQUEST_COPYBOOK, request_copybook()),
@@ -219,6 +240,7 @@ pub fn copybooks() -> [(&'static str, String); 6] {
         (ANSWER_COPYBOOK, answer_copybook()),
         (PRINT_REQUEST_COPYBOOK, print_request_copybook()),
         (PRINT_RESULT_COPYBOOK, print_result_copybook()),
+        (DELIVERY_COPYBOOK, delivery_copybook()),
     ]
 }
 
@@ -383,7 +405,7 @@ pub fn exports_toml() -> String {
     out
 }
 
-/// Every file of `backend/generated/insights/`, by name, in a fixed order: the six copybooks, the service, the program
+/// Every file of `backend/generated/insights/`, by name, in a fixed order: the seven copybooks, the service, the program
 /// that prints and the `exports.toml` fragment.
 pub fn files(settings: &ServiceSettings) -> Result<Vec<(String, String)>, String> {
     let mut out: Vec<(String, String)> = copybooks().into_iter().map(|(n, t)| (n.to_string(), t)).collect();

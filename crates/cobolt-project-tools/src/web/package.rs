@@ -741,7 +741,8 @@ pub fn own_sessions_check(exports: &str) -> Result<(), String> {
         .and_then(|e| e.as_array())
         .map(|list| {
             list.iter()
-                .filter(|e| !e.get("public").and_then(|p| p.as_bool()).unwrap_or(false))
+                // An internal one is run by the Backend itself, so no token is asked.
+                .filter(|e| !["public", "internal"].iter().any(|k| e.get(k).and_then(|p| p.as_bool()).unwrap_or(false)))
                 .map(|e| e.get("program").and_then(|p| p.as_str()).unwrap_or("?").to_owned())
                 .collect()
         })
@@ -1526,6 +1527,7 @@ mod tests {
         assert!(none.contains("[auth] own_sessions = true"), "the refusal names the third choice: {none}");
         let all_public = "[contract]\nversion = \"1.0.0\"\n\n[[export]]\nprogram = \"HEALTH\"\npublic = true\n\n[[export]]\nprogram = \"CNDLOGIN\"\npublic = true\n";
         assert_eq!(own_sessions_check(all_public), Ok(()));
+        assert_eq!(own_sessions_check(&format!("{all_public}\n[[export]]\nprogram = \"SEND-REPORT\"\ninternal = true\n")), Ok(()), "no caller reaches it");
         let one = own_sessions_check(&format!("{all_public}\n[[export]]\nprogram = \"CNDMENU\"\n")).unwrap_err();
         assert!(one.contains("CNDMENU in backend/exports.toml is not public"), "{one}");
         let two = own_sessions_check(&format!("{all_public}\n[[export]]\nprogram = \"A\"\npublic = false\n\n[[export]]\nprogram = \"B\"\n")).unwrap_err();

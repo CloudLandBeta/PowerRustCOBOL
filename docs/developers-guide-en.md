@@ -20370,6 +20370,7 @@ ordinary procedure the exported ones `CALL`. An `[[export]]` entry may say:
 | `directions` | `in`, `out` or `inout` per parameter |
 | `deprecated` | `{ message, removal }`: the program works and carries a warning |
 | `status` | the name of a status group inside its `RETURNING` item (24.4) |
+| `internal` | run by the Backend itself and by no caller: the program that sends an insight's deliveries (27.8). It is not in the contract, and takes no `public`, `roles`, `stream` or `deprecated` |
 
 Inside an exported program, `COBOL::"WS-CLAIM" ( "sub" WS-USER )` reads a claim of the
 caller's validated token — `sub`, `email`, `roles`, any scalar claim, a nested one with dotted
@@ -23438,6 +23439,7 @@ claims = { regions = "*" }
 | `when` | Makes it an alert (see below) |
 | `folder` | Where the files go: a folder of the installation, or a whole path. The default is `data/deliveries` |
 | `language` | How a PDF writes numbers and dates, such as `pt-BR` |
+| `deliver` | The program of your Backend that sends the files (see below). Without it, the files in the folder are the delivery |
 | `paused` | `true` stops it for now |
 | `recipient` | One block for each person: `name` is the identity its rows are read as, with its `groups` and `claims`, as in `insight print` |
 
@@ -23468,6 +23470,54 @@ everybody or for `--to` one person, and leaves its schedule as it was. An alert 
 condition holds, even if it was delivered before. In a project, `rcrun insight subscriptions` and
 `rcrun insight deliver` try the file you keep in the project's `data/insights/`. A Backend that runs in development
 delivers nothing by itself, and a package or a built application carries neither that file nor the deliveries.
+
+**Sending a delivery.** The Backend writes files and sends no message of its own. To send them, by
+e-mail or to a chat, write a program in `backend/src` with whatever service you already use, and name it in
+the subscription: `deliver = "SEND-REPORT"`. The Backend runs it once for each person, after their files are
+written. This one tells the person that a report is ready:
+
+```cobol
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. SEND-REPORT.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01  WS-SERVICE-ADDRESS          PIC X(256) VALUE "https://chat.example.com/hooks/reports".
+       01  WS-MESSAGE                  PIC X(1000).
+       01  WS-RESPONSE                 PIC X(1000).
+       01  WS-HTTP-STATUS              PIC 9(3).
+       LINKAGE SECTION.
+       COPY "backend/generated/insights/INSIGHT-DELIVERY.cpy".
+       PROCEDURE DIVISION USING INSIGHT-DELIVERY.
+       MAIN-PARA.
+           MOVE    SPACES                        TO    WS-MESSAGE
+           STRING  '{"to":"' IV-RECIPIENT::Trim() '","text":"' IV-PAGE::Trim() ", " IV-TIME ', is in your reports folder."}'
+               INTO WS-MESSAGE
+
+           COBOL::"HTTP-POST" ( WS-SERVICE-ADDRESS WS-MESSAGE WS-RESPONSE WS-HTTP-STATUS )
+
+           IF  WS-HTTP-STATUS < 200 OR WS-HTTP-STATUS > 299
+               COBOL::"WS-FAIL" ( 4201 "The message was not accepted." )
+           END-IF
+           GOBACK.
+```
+
+Its entry in `backend/exports.toml` says `internal = true`: the Backend runs it, and no page can.
+
+```toml
+[[export]]
+program = "SEND-REPORT"
+internal = true
+```
+
+- `INSIGHT-DELIVERY` is its one parameter. It has the subscription, the person, the insight, the page, the
+  time, whether it is an alert, the rows, and the whole path of each file (`IV-FILE (1)` to
+  `IV-FILE (IV-FILE-COUNT)`, 50 at most). A CSV, JSON, XML or SQL file is text, which the program can read and
+  send.
+- A program that ends with `WS-FAIL` did not deliver. The run is tried again as any that fails, files and
+  all, so sending the same `IV-TIME` to a person twice should do no harm.
+- The program has no caller, so `WS-CLAIM` gives spaces. Keep the key of a service in the environment file,
+  and read it with `ACCEPT WS-KEY FROM ENVIRONMENT "MAIL_KEY"`.
+- Build and install the Backend again after you add or change the program.
 
 <!-- 📷 insight-standalone-page.png — Package and install a Web copy of examples/PowerInsights with its insight on Production, open `https://<server>/insights/sales-performance-2026/` in a browser at 1280 × 800, signed in; capture the whole window: the insight filling it, its tabs at the top, the address bar showing the link. -->
 

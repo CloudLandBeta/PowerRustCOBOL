@@ -39,6 +39,46 @@ fn copy(src: &Path, dst: &Path) {
     }
 }
 
+const GUIDE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/developers-guide-en.md");
+
+/// The guide's own SEND-REPORT, sending to `address`.
+fn sender(address: &str) -> String {
+    let guide = std::fs::read_to_string(GUIDE).unwrap();
+    let at = guide.find("PROGRAM-ID. SEND-REPORT.").unwrap();
+    let block = &guide[guide[..at].rfind("```cobol\n").unwrap() + 9..];
+    let program = &block[..block.find("```").unwrap()];
+    assert!(program.contains("https://chat.example.com/hooks/reports"));
+    program.replace("https://chat.example.com/hooks/reports", address)
+}
+
+/// A service that answers each post with the next of `answers`, and gives the bodies it was sent.
+fn service(answers: &'static [&'static str]) -> (String, std::thread::JoinHandle<Vec<Value>>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}/hooks/reports", listener.local_addr().unwrap());
+    let served = std::thread::spawn(move || {
+        let mut bodies = Vec::new();
+        for answer in answers {
+            let (mut c, _) = listener.accept().unwrap();
+            let (mut all, mut part) = (Vec::new(), [0u8; 4096]);
+            let body = loop {
+                let n = c.read(&mut part).unwrap();
+                all.extend_from_slice(&part[..n]);
+                let text = String::from_utf8_lossy(&all).into_owned();
+                let Some((head, body)) = text.split_once("\r\n\r\n") else { continue };
+                let length: usize = head.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap())).unwrap();
+                if body.len() >= length || n == 0 {
+                    break body.to_string();
+                }
+            };
+            bodies.push(serde_json::from_str(body.trim()).unwrap_or_else(|e| panic!("{e}: {body}")));
+            c.write_all(format!("HTTP/1.1 {answer}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes()).unwrap();
+        }
+        bodies
+    });
+    (address, served)
+}
+
 const SUBSCRIPTIONS: &str = r#"
 [[subscription]]
 name = "listing"
@@ -86,6 +126,26 @@ when = { field = "revenue", below = -1 }
 [[subscription.recipient]]
 name = "lee"
 claims = { regions = "*" }
+
+[[subscription]]
+name = "mailed"
+insight = "sales-performance-2026"
+page = "listing"
+at = "daily HH:MM"
+format = "csv"
+deliver = "send-report"
+[[subscription.recipient]]
+name = "ana@example.com"
+claims = { regions = "South" }
+
+[[subscription]]
+name = "unsent"
+insight = "sales-performance-2026"
+page = "listing"
+at = "daily HH:MM"
+deliver = "INSIGHT-SERVICE"
+[[subscription.recipient]]
+name = "lee"
 
 [[subscription]]
 name = "broken"
@@ -139,6 +199,10 @@ fn each_recipient_is_delivered_its_own_rows_on_command_and_on_time() {
     }
     cobolt_insight::version::testing::publish_with(&dir, ID, &[&doc.to_string()], &frozen).unwrap();
     cobolt_compiler::backend_build::regenerate_insights(&dir).unwrap();
+    let (address, served) = service(&["200 OK", "503 Service Unavailable"]);
+    std::fs::write(dir.join("backend/src/send-report.cbl"), sender(&address)).unwrap();
+    let exports = dir.join("backend/exports.toml");
+    std::fs::write(&exports, std::fs::read_to_string(&exports).unwrap() + "\n[[export]]\nprogram = \"SEND-REPORT\"\ninternal = true\n").unwrap();
     cobolt_forms::assets::set_base(&dir);
     let manifest = dir.join("PowerInsights.project.toml");
     let app = cobolt_compiler::project_manifest_view(&manifest).unwrap().name;
@@ -179,6 +243,11 @@ fn each_recipient_is_delivered_its_own_rows_on_command_and_on_time() {
     let (code, said, err) = run("deliver", &["Board", "--to", "ana@example.com"]);
     let pdf = files(&sent.join("board"));
     assert!(code == 0 && pdf.len() == 1 && std::fs::read(&pdf[0]).unwrap().starts_with(b"%PDF-"), "{pdf:?} {said}{err}");
+    // Sent by the developer's program, then refused by the service it uses.
+    let (code, said, err) = run("deliver", &["mailed"]);
+    assert!(code == 0 && said.contains("1 file, sent by SEND-REPORT."), "{said}{err}");
+    let (code, _, err) = run("deliver", &["mailed"]);
+    assert!(code == 1 && err.contains("SEND-REPORT: The message was not accepted."), "{err}");
     // An alert that holds, and one that does not.
     let (code, said, err) = run("deliver", &["high", "--to", "lee"]);
     let kept: Value = serde_json::from_str(&std::fs::read_to_string(&files(&sent.join("high"))[0]).unwrap()).unwrap();
@@ -187,7 +256,8 @@ fn each_recipient_is_delivered_its_own_rows_on_command_and_on_time() {
     assert!(code == 0 && said.contains("does not hold") && !sent.join("never").exists(), "{said}");
     for (args, code, why) in [
         (vec!["broken"], 1, "has no page Nowhere"),
-        (vec!["nobody"], 1, "There are listing, board, high, never, broken."),
+        (vec!["nobody"], 1, "There are listing, board, high, never, mailed, unsent, broken."),
+        (vec!["unsent"], 1, "INSIGHT-SERVICE is not a program this Backend can deliver with"),
         (vec!["board", "--to", "lee"], 1, "is not a recipient"),
         (vec![], 2, "Name the subscription"),
         (vec!["board", "--when", "now"], 2, "is not what insight deliver takes"),
@@ -196,6 +266,13 @@ fn each_recipient_is_delivered_its_own_rows_on_command_and_on_time() {
         assert!(got == code && err.contains(why), "{args:?}: {got} {err}");
     }
     assert!(!State::read(&dir).unwrap().subscriptions.contains_key("listing"), "a run on command is not the schedule's");
+
+    // The developer's program sends: what the service accepted is delivered, what it refused is not.
+    let bodies = served.join().unwrap();
+    assert!(bodies.len() == 2 && bodies.iter().all(|b| b["to"] == "ana@example.com" && b["text"].as_str().unwrap().starts_with("Sales listing, 20")), "{bodies:?}");
+    let backend = load();
+    assert!(backend.program("SEND-REPORT").is_none() && backend.interface.program("SEND-REPORT").is_none(), "no page can name it");
+    assert!(backend.internal_program("send-report").is_some());
 
     // On time: a server that was off since the day before yesterday makes each run it owes, once.
     std::fs::remove_dir_all(&sent).unwrap();

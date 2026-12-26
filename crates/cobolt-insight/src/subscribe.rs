@@ -79,6 +79,9 @@ pub struct Subscription {
     /// Under the Backend's folder unless it is a whole path; [`FOLDER`] when it is not given.
     #[serde(default)]
     pub folder: Option<PathBuf>,
+    /// The Backend's own program that is handed the files: what sends them. None: the files are the delivery.
+    #[serde(default)]
+    pub deliver: Option<String>,
     #[serde(default)]
     pub paused: bool,
     /// Delivered only while this holds: an alert.
@@ -303,6 +306,31 @@ fn parse(text: &str) -> Result<Vec<Subscription>, String> {
         }
     }
     Ok(listed.subscription)
+}
+
+/// How many files [`delivery`] has a place for, and the bytes of each path: `INSIGHT-DELIVERY.cpy`'s.
+pub const DELIVERY_FILES: usize = 50;
+pub const DELIVERY_PATH: usize = 512;
+/// The items of `INSIGHT-DELIVERY`, in order.
+pub const DELIVERY_LAYOUT: [&str; 10] =
+    ["IV-SUBSCRIPTION", "IV-RECIPIENT", "IV-INSIGHT", "IV-VERSION", "IV-PAGE", "IV-TIME", "IV-ALERT", "IV-ROWS", "IV-FILE-COUNT", "IV-FILE"];
+
+/// The `INSIGHT-DELIVERY` record of `run`, for the program its subscription names. Refused when a file has no place in it:
+/// a path cut short, or a file left out, would be a delivery nobody knows is wrong.
+pub fn delivery(run: &Run, version: &str, page: &str, rows: usize, files: &[PathBuf]) -> Result<serde_json::Value, String> {
+    if files.len() > DELIVERY_FILES {
+        return Err(format!("{} files are more than INSIGHT-DELIVERY holds ({DELIVERY_FILES})", files.len()));
+    }
+    let mut paths: Vec<String> = files.iter().map(|f| f.display().to_string()).collect();
+    if let Some(long) = paths.iter().find(|p| p.len() > DELIVERY_PATH) {
+        return Err(format!("the path of {long} is longer than INSIGHT-DELIVERY holds ({DELIVERY_PATH} characters)"));
+    }
+    paths.resize(DELIVERY_FILES, String::new());
+    let s = &run.subscription;
+    let alert = if s.when.is_some() { "Y" } else { "N" };
+    let values: [serde_json::Value; 10] =
+        [s.name.as_str().into(), run.recipient.name.as_str().into(), s.insight.as_str().into(), version.into(), page.into(), clock_text(run.slot).into(), alert.into(), rows.into(), files.len().into(), paths.into()];
+    Ok(DELIVERY_LAYOUT.iter().map(|n| n.to_string()).zip(values).collect::<serde_json::Map<_, _>>().into())
 }
 
 /// Letters, digits, `-`, `_`, `.` and `@` of a name, whatever it is, so that no name is a path.

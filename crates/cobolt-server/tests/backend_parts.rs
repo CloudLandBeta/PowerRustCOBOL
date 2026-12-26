@@ -81,7 +81,7 @@ fn a_table_that_does_not_hold_together_is_refused_in_words() {
     let e = Backend::from_parts(interface.clone(), Vec::new(), short, StateMode::PerCall, Vec::new()).err().expect("a missing entry is refused");
     assert!(e.iter().any(|m| m.contains("GREET") && m.contains("does not list")), "{e:?}");
     let mut stray = entries.clone();
-    stray.push(ExportEntry { name: "STRAY".into(), identity: false, params: vec![], returning: None, control: None });
+    stray.push(ExportEntry { name: "STRAY".into(), identity: false, internal: None, params: vec![], returning: None, control: None });
     let e = Backend::from_parts(interface.clone(), Vec::new(), stray, StateMode::PerCall, Vec::new()).err().expect("a stray entry is refused");
     assert!(e.iter().any(|m| m.contains("STRAY") && m.contains("does not describe")), "{e:?}");
     let mut twice = entries.clone();
@@ -90,9 +90,17 @@ fn a_table_that_does_not_hold_together_is_refused_in_words() {
     assert!(e.iter().any(|m| m.contains("twice")), "{e:?}");
     // An identity program is in no contract: its entry alone stands for it, and it is not reachable by name as an export.
     let mut with_identity = entries.clone();
-    with_identity.push(ExportEntry { name: "AUTH-SIGN-IN".into(), identity: true, params: vec!["REQ".into()], returning: None, control: None });
+    with_identity.push(ExportEntry { name: "AUTH-SIGN-IN".into(), identity: true, internal: None, params: vec!["REQ".into()], returning: None, control: None });
+    // So is a program only the Backend runs, whose entry has its signature.
+    let mut sig = source.program("GREET").unwrap().sig.clone();
+    sig.name = "SEND-REPORT".into();
+    with_identity.push(ExportEntry { name: "SEND-REPORT".into(), identity: false, internal: Some(sig.clone()), params: vec![], returning: None, control: None });
     let b = Backend::from_parts(interface, Vec::new(), with_identity, StateMode::PerConnection, Vec::new()).unwrap();
     assert!(b.identity_program("AUTH-SIGN-IN").is_some() && b.program("AUTH-SIGN-IN").is_none());
+    assert!(b.program("SEND-REPORT").is_none() && b.interface.program("SEND-REPORT").is_none());
+    assert_eq!(b.internal_program("send-report").unwrap().sig, sig);
+    let read: Vec<ExportEntry> = serde_json::from_str(&serde_json::to_string(&b.export_entries()).unwrap()).unwrap();
+    assert_eq!(read.iter().find(|e| e.name == "SEND-REPORT").unwrap().internal.as_ref(), Some(&sig));
     assert_eq!(b.state, StateMode::PerConnection);
     println!("a missing entry, a stray entry and a repeated entry refused in words; an identity entry reachable only as identity");
     let _ = std::fs::remove_dir_all(&dir);

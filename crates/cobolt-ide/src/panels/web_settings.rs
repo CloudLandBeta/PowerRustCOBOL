@@ -264,14 +264,20 @@ pub fn exports_path(project_dir: &Path) -> PathBuf {
 
 /// The programs `backend/exports.toml` lists, one per line, as the exports box
 /// shows them; empty when there is no file or it cannot be read.
+///
+/// One marked `internal` is not among them: only the Backend runs it, and [`write_exports`] keeps its entry.
 pub fn read_exports_text(project_dir: &Path) -> String {
     let Ok(doc) = std::fs::read_to_string(exports_path(project_dir)).unwrap_or_default().parse::<toml_edit::DocumentMut>() else {
         return String::new();
     };
     doc.get("export")
         .and_then(|e| e.as_array_of_tables())
-        .map(|a| a.iter().filter_map(|t| t.get("program").and_then(|p| p.as_str()).map(str::to_owned)).collect::<Vec<_>>().join("\n"))
+        .map(|a| a.iter().filter(|t| !internal(t)).filter_map(|t| t.get("program").and_then(|p| p.as_str()).map(str::to_owned)).collect::<Vec<_>>().join("\n"))
         .unwrap_or_default()
+}
+
+fn internal(export: &toml_edit::Table) -> bool {
+    export.get("internal").and_then(|i| i.as_bool()).unwrap_or(false)
 }
 
 /// Write `names` as the exports of `backend/exports.toml`, in that order. An
@@ -296,6 +302,11 @@ pub fn write_exports(project_dir: &Path, names: &[String]) -> Result<bool, Strin
             t.insert("program", toml_edit::value(name.as_str()));
             t
         }));
+    }
+    // The box does not show them, so it cannot have taken them out.
+    let shown = |t: &toml_edit::Table| t.get("program").and_then(|p| p.as_str()).is_some_and(|p| names.iter().any(|n| n == p));
+    for kept in old.iter().filter(|t| internal(t) && !shown(t)) {
+        list.push(kept.clone());
     }
     doc.insert("export", toml_edit::Item::ArrayOfTables(list));
     let after = doc.to_string();
@@ -1721,6 +1732,13 @@ mod tests {
         assert_eq!(parsed["contract"]["version"].as_str(), Some("2.3.0"), "the rest of the file stays");
         assert!(after.starts_with("# Shop") && after.contains("# Only the back office."), "comments stay: {after}");
         assert!(!write_exports(&dir, &parse_exports("ORDERS\nREFUND")).unwrap(), "the same list again changes nothing");
+        // A program only the Backend runs is not in the box, and an edit of the box does not lose it.
+        std::fs::write(exports_path(&dir), format!("{after}\n[[export]]\nprogram = \"SEND-REPORT\"\ninternal = true\n")).unwrap();
+        assert_eq!(read_exports_text(&dir), "ORDERS\nREFUND");
+        assert!(!write_exports(&dir, &parse_exports("ORDERS\nREFUND")).unwrap());
+        assert!(write_exports(&dir, &parse_exports("ORDERS")).unwrap());
+        let kept: toml::Value = toml::from_str(&std::fs::read_to_string(exports_path(&dir)).unwrap()).unwrap();
+        assert_eq!(kept["export"].as_array().unwrap().iter().map(|e| (e["program"].as_str().unwrap(), e.get("internal").is_some())).collect::<Vec<_>>(), [("ORDERS", false), ("SEND-REPORT", true)]);
         // A project with no file yet gets one.
         let fresh = scratch("edit-new");
         assert!(write_exports(&fresh, &["HEALTH".to_owned()]).unwrap());

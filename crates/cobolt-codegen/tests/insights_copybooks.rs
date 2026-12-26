@@ -92,7 +92,7 @@ fn insights_copybooks_carry_the_banner_and_are_byte_stable() {
         assert!(text.lines().all(|l| l == l.trim_end()), "{name} has no trailing blanks");
     }
     let names: Vec<&str> = first.iter().map(|(n, _)| *n).collect();
-    assert_eq!(names, ["INSIGHT-QUERY.cpy", "INSIGHT-REQUEST.cpy", "INSIGHT-RESULT.cpy", "INSIGHT-ANSWER.cpy", "INSIGHT-PRINT-REQUEST.cpy", "INSIGHT-PRINT-RESULT.cpy"]);
+    assert_eq!(names, ["INSIGHT-QUERY.cpy", "INSIGHT-REQUEST.cpy", "INSIGHT-RESULT.cpy", "INSIGHT-ANSWER.cpy", "INSIGHT-PRINT-REQUEST.cpy", "INSIGHT-PRINT-RESULT.cpy", "INSIGHT-DELIVERY.cpy"]);
 }
 
 #[test]
@@ -111,6 +111,16 @@ fn insights_copybooks_parse_and_check_clean_in_a_program() {
         let sem: Vec<String> = cobolt_semantic::analyze(&program).errors().map(|d| d.message.clone()).collect();
         assert!(sem.is_empty(), "{section}: {sem:?}\n{src}");
     }
+}
+
+/// §13: what a subscription hands its program is what the copybook declares.
+#[test]
+fn insights_delivery_copybook_is_the_record_a_subscription_hands_over() {
+    use cobolt_insight::subscribe::{DELIVERY_FILES, DELIVERY_LAYOUT, DELIVERY_PATH};
+    let text = cobolt_codegen::insights::delivery_copybook();
+    let names: Vec<String> = items(&text).iter().skip(1).map(|l| l.split_whitespace().nth(1).unwrap().to_string()).collect();
+    assert_eq!(names, DELIVERY_LAYOUT);
+    assert!(text.contains(&format!("05 IV-FILE PIC X({DELIVERY_PATH}) OCCURS {DELIVERY_FILES} TIMES.")), "{text}");
 }
 
 /// T13: the built-in reads `INSIGHT-QUERY` by the widths this copybook declares.
@@ -248,7 +258,8 @@ fn insights_service_program_parses_and_checks_clean() {
     let print = cobolt_codegen::insights::print_program(".");
     check_clean(&print).unwrap();
     assert!(print.contains("CALL \"INSIGHT-SERVICE\" USING INSIGHT-QUERY RETURNING INSIGHT-ANSWER") && !print.contains('\t'), "{print}");
-    let text = service_program(&settings(&["LEDGER-PG"])).unwrap() + &print;
+    // The developer writes the program that takes INSIGHT-DELIVERY.
+    let text = service_program(&settings(&["LEDGER-PG"])).unwrap() + &print + &cobolt_codegen::insights::delivery_copybook();
     for (name, cpy) in copybooks() {
         for line in items(&cpy).iter().filter(|l| !l.is_empty()) {
             assert!(items(&text).contains(line), "{name}: {line}");
@@ -275,7 +286,7 @@ fn insights_service_program_refuses_a_name_that_is_no_data_program() {
 fn insights_service_files_and_export() {
     let all = files(&settings(&["LEDGER-PG"])).unwrap();
     let names: Vec<&str> = all.iter().map(|(n, _)| n.as_str()).collect();
-    assert_eq!(names, ["INSIGHT-QUERY.cpy", "INSIGHT-REQUEST.cpy", "INSIGHT-RESULT.cpy", "INSIGHT-ANSWER.cpy", "INSIGHT-PRINT-REQUEST.cpy", "INSIGHT-PRINT-RESULT.cpy", "insight-service.cbl", "insight-print.cbl", "exports.toml"]);
+    assert_eq!(names, ["INSIGHT-QUERY.cpy", "INSIGHT-REQUEST.cpy", "INSIGHT-RESULT.cpy", "INSIGHT-ANSWER.cpy", "INSIGHT-PRINT-REQUEST.cpy", "INSIGHT-PRINT-RESULT.cpy", "INSIGHT-DELIVERY.cpy", "insight-service.cbl", "insight-print.cbl", "exports.toml"]);
     let exports = exports_toml();
     let lines: Vec<&str> = exports.lines().filter(|l| !l.starts_with('#') && !l.is_empty()).collect();
     assert_eq!(lines, ["[[export]]", "program = \"INSIGHT-SERVICE\"", "directions = [\"in\"]"]);

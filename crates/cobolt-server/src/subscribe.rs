@@ -5,7 +5,8 @@
 // See the LICENSE file in the project root for full license information.
 
 //! Spec 117 §13: the Backend delivers its **subscriptions** ([`cobolt_insight::subscribe`]): a page of an insight, as files
-//! in a folder, read once for each recipient as that recipient.
+//! in a folder, read once for each recipient as that recipient, and handed to a program of the developer's when the
+//! subscription names one: what sends them, by e-mail for one, is theirs.
 //!
 //! - **On schedule:** a running server looks every minute for the runs that are due and makes them one at a time, each a
 //!   `delivery` record in the log. One that fails is tried again later each time ([`pause`]), while it is not late.
@@ -24,8 +25,8 @@ use cobolt_insight::print::Job;
 use cobolt_insight::service::Drafts;
 use cobolt_insight::subscribe::{self, clock_text, Deliver, Last, Minute, Recipient, Run, State};
 
-use crate::backend::Backend;
-use crate::engine::{Engine, WRITE_PAGES};
+use crate::backend::{Backend, ExportedProgram};
+use crate::engine::{Engine, ExecOptions, WRITE_PAGES};
 use crate::log::LogRecord;
 use crate::print::{count, read_as};
 use crate::refresh::{pause, Opened, EVERY};
@@ -44,13 +45,19 @@ pub struct Delivered {
     pub held: bool,
     /// What is not in the files as asked, a line for each.
     pub said: Vec<String>,
+    /// The program that was handed the files and ended well.
+    pub sent_by: Option<String>,
 }
 
-/// Makes `run` now: the page read as its recipient, and its files written. An alert whose condition does not hold, or
+/// Makes `run` now: the page read as its recipient, its files written, and handed to the subscription's program. An alert whose condition does not hold, or
 /// that `told` says was delivered and has held since, writes none. `language` is for a subscription that names none.
 #[allow(clippy::too_many_arguments)]
 pub fn deliver(engine: &dyn Engine, backend: &Backend, drafts: bool, root: &Path, run: &Run, language: &str, told: bool, cancel: &Arc<AtomicBool>) -> Result<Delivered, String> {
     let (s, who) = (&run.subscription, &run.recipient);
+    // Before anything is read: a name that is wrong is wrong at the first run, not after the first alert.
+    if let Some(name) = &s.deliver {
+        sender(backend, name)?;
+    }
     let folder = s.folder_of(root, who, run.slot);
     let mut job = Job::open(root, &s.asked(folder.clone()), if drafts { Drafts::Served } else { Drafts::Refused })?;
     read_as(engine, backend, drafts, &mut job, &who.name, &who.groups, who.claims.clone().into_iter().collect(), cancel)?;
@@ -80,7 +87,32 @@ pub fn deliver(engine: &dyn Engine, backend: &Backend, drafts: bool, root: &Path
         }
     }
     made.give(&done.files);
+    if let Some(name) = &s.deliver {
+        let page = job.page().name.clone();
+        send(engine, backend, name, &subscribe::delivery(run, &done.version, &page, done.rows, &done.files)?, cancel)?;
+        done.sent_by = Some(name.trim().to_ascii_uppercase());
+    }
     Ok(done)
+}
+
+/// Runs the developer's program `name` with `record`, its one parameter. It has no caller, so no claim: whom the files are
+/// for is in the record. A program that ends with `WS-FAIL`, or with a fault, did not send them.
+fn send(engine: &dyn Engine, backend: &Backend, name: &str, record: &serde_json::Value, cancel: &Arc<AtomicBool>) -> Result<(), String> {
+    let prog = sender(backend, name)?;
+    engine.execute(prog, &[record.to_string()], ExecOptions::plain(cancel.clone(), Duration::from_secs(30))).map(|_| ()).map_err(|e| format!("{}: {}", prog.sig.name, e.message))
+}
+
+/// The program a subscription's `deliver` names, which takes `INSIGHT-DELIVERY` and nothing else.
+fn sender<'a>(backend: &'a Backend, name: &str) -> Result<&'a Arc<ExportedProgram>, String> {
+    use cobolt_wire::layout::Kind;
+    let prog = backend.internal_program(name).ok_or_else(|| {
+        format!("{name} is not a program this Backend can deliver with: write it in backend/src, give it an [[export]] with internal = true in backend/exports.toml, and build the Backend again")
+    })?;
+    let fits = match &prog.sig.params[..] {
+        [one] => matches!(&one.layout.kind, Kind::Group { children } if children.iter().map(|c| c.name.to_ascii_uppercase()).eq(subscribe::DELIVERY_LAYOUT.iter().map(|n| n.to_string()))),
+        _ => false,
+    };
+    if fits { Ok(prog) } else { Err(format!("{} does not take INSIGHT-DELIVERY, of backend/generated/insights/INSIGHT-DELIVERY.cpy, as its one parameter", prog.sig.name)) }
 }
 
 /// The folders a run made. The operator's command may run as another user than the Backend, which has to write there next
@@ -151,7 +183,12 @@ pub fn record(run: &Run, outcome: &Result<Delivered, String>, took: Duration) ->
             r.page = Some(d.page.clone());
             r.rows = Some(d.rows as u64);
             r.outcome = Some("ok".into());
-            r.note = Some(if d.files.is_empty() { NOTHING.into() } else { count(d.files.len(), "file") });
+            let made = count(d.files.len(), "file");
+            r.note = Some(match &d.sent_by {
+                _ if d.files.is_empty() => NOTHING.into(),
+                Some(program) => format!("{made}, sent by {program}"),
+                None => made,
+            });
         }
         Err(why) => {
             r.outcome = Some("error".into());
@@ -386,7 +423,8 @@ pub fn command(
                 let _ = writeln!(out, "{}, {}: its condition does not hold, so there is nothing to deliver.", s.name, r.name);
             }
             Ok(d) => {
-                let _ = writeln!(out, "{}, {}: {}, {}.", s.name, r.name, count(d.rows, "row"), count(d.files.len(), "file"));
+                let sent = d.sent_by.as_ref().map(|p| format!(", sent by {p}")).unwrap_or_default();
+                let _ = writeln!(out, "{}, {}: {}, {}{sent}.", s.name, r.name, count(d.rows, "row"), count(d.files.len(), "file"));
                 for line in d.files.iter().map(|f| f.display().to_string()).chain(d.said.iter().cloned()) {
                     let _ = writeln!(out, "  {line}");
                 }

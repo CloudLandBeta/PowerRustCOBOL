@@ -246,6 +246,27 @@ async fn the_identity_programs_are_not_on_the_websocket() {
     rig.server.stop();
 }
 
+/// A program marked `internal` is the Backend's own: a caller is told it is not there, and the contract does not name it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_only_the_backend_runs_is_not_on_the_websocket() {
+    let marked = |more: &str| format!("{EXPORTS}\n[[export]]\nprogram = \"SECRET-HELPER\"\ninternal = true\n{more}");
+    let dir = backend_dir("internal", &marked(""), &sources());
+    let backend = cobolt_server::backend::Backend::load(&dir).unwrap();
+    assert!(backend.internal_program("SECRET-HELPER").is_some() && backend.programs().any(|p| p.sig.name == "SECRET-HELPER"));
+    assert!(!backend.interface.to_json().contains("SECRET-HELPER"));
+    let rig = rig(dir, "");
+    let token = good_token(&rig, "user-42", json!({}));
+    let mut c = ready(&rig, &token).await;
+    let r = c.call(1, "SECRET-HELPER", &[("ref", r#"{"X":"a"}"#)], true).await;
+    assert_eq!((class(&r).as_str(), code(&r)), ("not-found", 5000), "{r}");
+    rig.server.stop();
+    // What is said about a caller has no meaning for it.
+    for more in ["public = true", "roles = [\"admin\"]", "stream = true"] {
+        let e = cobolt_server::backend::Backend::load(&backend_dir("internal-no", &marked(more), &sources())).err().expect(more);
+        assert!(e.iter().any(|m| m.contains("SECRET-HELPER is internal")), "{more}: {e:?}");
+    }
+}
+
 // ── AC2: the token matrix ────────────────────────────────────────────────────
 
 #[tokio::test(flavor = "multi_thread")]

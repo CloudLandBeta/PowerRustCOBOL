@@ -281,3 +281,20 @@ fn the_differences_between_the_two_engines_are_what_the_record_says() {
     );
     assert_eq!(failed, 0, "{} check(s) failed:\n{}", failed, report.join("\n"));
 }
+
+/// A program only the Backend runs (spec 117 §13) is compiled into the module with the exports, and answers there the same.
+#[test]
+fn a_program_only_the_backend_runs_is_in_the_module() {
+    let dir = backend_dir("internal-module", &EXPORTS.replace("program = \"SAY\"", "program = \"SAY\"\ninternal = true"), &[("say.cbl", SAY), ("unset.cbl", UNSET), ("half.cbl", HALF)]);
+    let answers: Vec<_> = [false, true]
+        .into_iter()
+        .map(|module| {
+            let (backend, engine) = served(&dir, false, module);
+            assert!(backend.program("SAY").is_none() && backend.interface.program("SAY").is_none());
+            learn(engine.execute(backend.internal_program("SAY").unwrap(), &[r#"{"N":4}"#.to_string()], options())).answer
+        })
+        .collect();
+    assert_eq!(answers[0], Ok((vec![r#"{"N":5}"#.to_string()], None)));
+    assert_eq!(answers[0], answers[1]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
