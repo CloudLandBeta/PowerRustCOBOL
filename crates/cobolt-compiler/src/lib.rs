@@ -10706,7 +10706,7 @@ pub fn control_method_docs(name: &str) -> Vec<(&'static str, &'static str)> {
             ),
             (
                 "InsightExport(format: String, path: String)",
-                "Insight. Export the current page's data as `CSV`, `JSON`, `XML` or `SQL`, or the page as `PDF` or `PNG`, when `InsightAllowExport` lists the format. Exporting comes in a later version: in this one it raises `onError` saying so. `SaveAsPdf` writes the current page.",
+                "Insight. Export the current page's data as `CSV`, `JSON`, `XML` or `SQL`, or the page as `PDF` or `PNG`, when `InsightAllowExport` lists the format. `onSaveComplete` follows, or `onError`. A CSV of several visuals is a file for each, its name ending in the visual's id, and a PNG of several sheets one for each sheet, ending in its number. Desktop forms only: in a browser it raises `onError`.",
             ),
             (
                 "InsightRefresh()",

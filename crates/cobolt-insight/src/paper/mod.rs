@@ -19,7 +19,7 @@ mod lay_out;
 mod sketch;
 pub mod metrics;
 pub mod pdf;
-mod svg;
+pub(crate) mod svg;
 pub mod tokens;
 
 pub use check::problems;

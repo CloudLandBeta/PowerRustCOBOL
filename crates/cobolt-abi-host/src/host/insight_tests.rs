@@ -271,6 +271,10 @@ fn the_insight_methods_and_a_refresh_in_the_browser_are_the_desktops() {
     assert!(get(&h, "InsightFilters").contains("South"));
     assert_eq!(call(&mut h, "InsightClearFilters", &[]).0, ["onInsightFilterChanged"]);
     assert_eq!(call(&mut h, "InsightRefresh", &[]), (vec![], vec![cobolt_forms::viewer_insight::REFRESH_COMMAND.to_string()]), "the page reads live.json");
+    // A program in a browser has no files: an export the form allows says so.
+    h.trees.get_mut(&0).unwrap().set(v, "InsightAllowExport", "CSV");
+    assert_eq!(call(&mut h, "InsightExport", &["CSV", "sales.csv"]).0, ["onError"]);
+    assert_eq!(get(&h, "LastError"), cobolt_forms::viewer_insight::EXPORT_IN_BROWSER);
 
     // What the page found. Archived: once, and the page stays.
     h.work.clear();

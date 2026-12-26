@@ -8327,6 +8327,11 @@ fn strip_svg_icc_color_fallbacks(svg: &str) -> String {
 
 // `pub(crate)` for the same reason as `is_svg_bytes` above.
 pub(crate) fn decode_svg_bytes(bytes: &[u8]) -> Option<egui::ColorImage> {
+    decode_svg_at(bytes, 1.0)
+}
+
+/// The same at `scale` times its size.
+pub(crate) fn decode_svg_at(bytes: &[u8], scale: f32) -> Option<egui::ColorImage> {
     let svg = std::str::from_utf8(bytes).ok()?;
     let svg = strip_svg_icc_color_fallbacks(svg);
     let opt = resvg::usvg::Options {
@@ -8335,12 +8340,12 @@ pub(crate) fn decode_svg_bytes(bytes: &[u8]) -> Option<egui::ColorImage> {
     };
     let tree = resvg::usvg::Tree::from_str(&svg, &opt).ok()?;
     let size = tree.size().to_int_size();
-    let width = size.width().max(1);
-    let height = size.height().max(1);
+    let width = ((size.width() as f32 * scale) as u32).max(1);
+    let height = ((size.height() as f32 * scale) as u32).max(1);
     let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height)?;
     resvg::render(
         &tree,
-        resvg::tiny_skia::Transform::identity(),
+        resvg::tiny_skia::Transform::from_scale(scale, scale),
         &mut pixmap.as_mut(),
     );
     let pixels = pixmap

@@ -38,6 +38,7 @@ pub mod dataset;
 pub mod decimal;
 pub mod enrich;
 pub mod exec;
+pub mod export;
 pub mod extract;
 pub mod fields;
 pub mod files;

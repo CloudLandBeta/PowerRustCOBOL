@@ -775,8 +775,10 @@ pub fn call(tree: &mut FormTree, ctl: usize, method: &str, args: &[&str]) -> Res
                 }
             }
             let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
-            if vi::method(&mut Side { tree, ctl, out: &mut out }, &m, &args) == Some(vi::MethodDone::Refresh) {
-                tree.command(ctl, vi::REFRESH_COMMAND, Vec::new());
+            match vi::method(&mut Side { tree, ctl, out: &mut out }, &m, &args) {
+                Some(vi::MethodDone::Refresh) => tree.command(ctl, vi::REFRESH_COMMAND, Vec::new()),
+                Some(vi::MethodDone::Export { .. }) => vi::fail(&mut Side { tree, ctl, out: &mut out }, vi::EXPORT_IN_BROWSER),
+                Some(vi::MethodDone::Done) | None => {}
             }
         }
         "PRINT" | "SHARE" | "SAVEAS" | "SAVEASPDF" | "SAVE-AS-PDF" if is_class(&tree.ctls[ctl], ControlType::Viewer) => {

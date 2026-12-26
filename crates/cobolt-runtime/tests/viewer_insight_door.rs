@@ -178,13 +178,19 @@ fn a_viewer_shows_an_insight_by_the_shared_rules() {
     side.set("View1InsightAllowExport", "CSV,PDF".into());
     call(&mut state, &mut side, "INSIGHTEXPORT", &["xlsx", "out.xlsx"]);
     let unknown = side.get("LastError");
-    call(&mut state, &mut side, "INSIGHTEXPORT", &["csv", "out.csv"]);
-    let needs = side.get("LastError");
     let ev = side.take_events();
     check(
         "InsightAsk and InsightExport raise onError with their reason",
-        off.contains("InsightAskBar") && later.contains("later version") && not_listed.contains("does not list CSV") && unknown.contains("\"xlsx\"") && needs.contains("later version") && needs.contains("SaveAsPdf") && ev.len() == 5,
-        format!("{off:?} / {later:?} / {not_listed:?} / {unknown:?} / {needs:?}"),
+        off.contains("InsightAskBar") && later.contains("later version") && not_listed.contains("does not list CSV") && unknown.contains("\"xlsx\"") && ev == ["onError"; 4],
+        format!("{off:?} / {later:?} / {not_listed:?} / {unknown:?} {ev:?}"),
+    );
+    let exported = root.join("page.csv");
+    call(&mut state, &mut side, "INSIGHTEXPORT", &["csv", exported.to_str().unwrap()]);
+    let ev = side.take_events();
+    check(
+        "InsightExport of a page whose visuals can show no data says why and writes no file",
+        ev == ["onError"] && side.get("LastError").contains("not a field of its query") && !exported.exists(),
+        format!("{ev:?} {:?}", side.get("LastError")),
     );
 
     // ── SaveAs refused; SaveAsPdf writes the current page; Print stages it for the OS ──

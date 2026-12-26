@@ -21,3 +21,9 @@ pub fn write(document: &Document, title: &str, pictures: &Pictures, language: &s
 pub fn write_drawn(sheets: &[String], size: (f64, f64), title: &str, language: &str, out: &Path) -> Result<Vec<Problem>, String> {
     cobolt_insight_pdf::write_drawn(sheets, size, title, language, crate::fonts::db(), out)
 }
+
+/// A sheet drawn as SVG, as a PNG at twice its size, so that its small text can be read.
+pub fn picture(svg: &str) -> Result<Vec<u8>, String> {
+    let image = crate::paint::decode_svg_at(svg.as_bytes(), 2.0).ok_or("the page cannot be drawn as a picture")?;
+    crate::raster::to_png(&image)
+}

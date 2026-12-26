@@ -6,7 +6,7 @@
 
 //! Spec 117 T78: `SaveAsPdf` and `Print` of an insight's paper report page write its own sheets. The rows come from the
 //! Backend, part by part, under the slicers the page's reader set, else the insight's defaults and the form's filters; a
-//! refusal writes no file.
+//! refusal writes no file. `InsightExport` writes the same rows as data, or the same sheets as pictures.
 #![cfg(feature = "pdf")]
 
 use std::collections::HashMap;
@@ -179,13 +179,77 @@ fn a_paper_page_is_saved_and_printed_from_its_own_rows() {
     call(&mut side, "SAVEASPDF", &[none.to_str().unwrap()]);
     assert_eq!((side.events.as_slice(), side.get("LastError").as_str()), (&["onError".to_string()][..], "North is not yours."));
     assert!(!none.exists());
-    call(&mut side, "INSIGHTGOTOPAGE", &["bill"]);
+    exports(&mut side, root.path());
     asked_of("board");
     // A sign-in control the form does not have: nothing is asked as somebody else.
     asked();
     side.set("InsightIdentity", "COG-9".into());
     call(&mut side, "SAVEASPDF", &[none.to_str().unwrap()]);
     assert!(side.get("LastError").contains("COG-9") && asked().is_empty() && !none.exists());
+}
+
+/// `InsightExport` (§11.2) of the dashboard page, then of the paper page, which is left as the page shown.
+fn exports(side: &mut Side, root: &Path) {
+    let path = |name: &str| root.join(name).to_str().unwrap().to_owned();
+    let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
+    let mut export = |side: &mut Side, format: &str, name: &str| {
+        side.events.clear();
+        side.set("LastError", String::new());
+        call(side, "INSIGHTEXPORT", &[format, &path(name)]);
+        (side.events.join(","), side.get("LastError"))
+    };
+    let saved = |said: &str| ("onSaveComplete".to_owned(), said.to_owned());
+
+    // Only what the form allows; and what the Backend refuses is in no file.
+    assert_eq!(export(side, "CSV", "no.csv").0, "onError");
+    side.set("InsightAllowExport", "All".into());
+    assert_eq!(export(side, "JSON", "no.json"), ("onError".to_owned(), "North is not yours.".to_owned()));
+    assert!(!root.join("no.csv").exists() && !root.join("no.json").exists());
+
+    side.set("_InsightRows", json!({ "page": "board", "slicers": [{ "field": "region", "values": ["East"] }] }).to_string());
+    asked_of("board");
+    let said = saved("Closed: North is not yours.");
+    assert_eq!(export(side, "csv", "board.csv"), said);
+    assert_eq!(asked_of("board").len(), 2, "each visual asked, with the policies of the page's own requests");
+    assert_eq!(read("board.csv"), "region,no\r\nSouth,40\r\nEast,60\r\n", "one visual was answered, so one file");
+    assert_eq!(export(side, "JSON", "board.json"), said);
+    let v: Value = serde_json::from_str(&read("board.json")).unwrap();
+    assert_eq!((&v["insight"], &v["version"], &v["page"]), (&json!("bills"), &json!("1"), &json!("board")));
+    assert_eq!(v["tables"].as_array().unwrap().len(), 1);
+    assert_eq!((&v["tables"][0]["id"], &v["tables"][0]["rows"]), (&json!("v-open"), &json!([["South", 40], ["East", 60]])));
+    assert_eq!(export(side, "XML", "board.xml"), said);
+    assert!(read("board.xml").contains("<row><value column=\"region\">South</value><value column=\"no\">40</value></row>"));
+    assert_eq!(export(side, "SQL", "board.sql"), said);
+    assert!(read("board.sql").contains("INSERT INTO \"board_v-open\" (\"region\", \"no\") VALUES ('South', 40);"));
+    assert_eq!(export(side, "PNG", "board.png"), said);
+    let (w, h) = png(&root.join("board.png"));
+    assert!(w > h && w > 2000, "a landscape sheet at twice its size: {w} x {h}");
+    assert_eq!(export(side, "PDF", "again.pdf"), said);
+    assert_eq!(pages(&root.join("again.pdf")), 1);
+
+    // The paper page: all of its rows, whatever the parts they came in; a picture for each sheet.
+    call(side, "INSIGHTGOTOPAGE", &["bill"]);
+    side.set("_InsightRows", String::new());
+    assert_eq!(export(side, "CSV", "bill.csv"), saved(""));
+    let bill = read("bill.csv");
+    assert_eq!((bill.lines().count(), bill.lines().next(), bill.lines().last()), (101, Some("no,region"), Some("100,South")));
+    assert_eq!(export(side, "PNG", "bill.png"), saved(""));
+    assert!(!root.join("bill.png").exists() && root.join("bill-1.png").exists() && root.join("bill-2.png").exists());
+    let (w, h) = png(&root.join("bill-1.png"));
+    assert!(h > w);
+    assert!(std::fs::read_dir(root).unwrap().all(|f| !f.unwrap().path().to_string_lossy().ends_with(".part")));
+
+    // A folder that is not there: the reason, and `onError`.
+    let (event, why) = export(side, "CSV", "nowhere/bill.csv");
+    assert!(event == "onError" && why.contains("could not write"), "{why}");
+}
+
+/// The width and height of a PNG.
+fn png(path: &Path) -> (u32, u32) {
+    let b = std::fs::read(path).unwrap();
+    assert!(b.starts_with(b"\x89PNG"));
+    let at = |i: usize| u32::from_be_bytes(b[i..i + 4].try_into().unwrap());
+    (at(16), at(20))
 }
 
 fn pages(pdf: &Path) -> usize {

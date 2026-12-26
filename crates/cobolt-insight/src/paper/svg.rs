@@ -18,7 +18,7 @@ fn n(v: f64) -> String {
 }
 
 /// Text and attribute values.
-fn escape(s: &str) -> String {
+pub(crate) fn escape(s: &str) -> String {
     s.chars().fold(String::with_capacity(s.len()), |mut o, c| {
         match c {
             '&' => o.push_str("&amp;"),

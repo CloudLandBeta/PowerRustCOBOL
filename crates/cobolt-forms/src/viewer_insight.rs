@@ -683,9 +683,8 @@ pub const ASK_LATER: &str =
     "InsightAsk is not available in this version: asking an insight in words comes with Generative BI, in a later version";
 /// `LastError` for `InsightAsk` while the ask bar is off.
 pub const ASK_BAR_OFF: &str = "InsightAsk needs the ask bar: set InsightAskBar to true first";
-/// `LastError` for `InsightExport`: exporting an insight comes in a later version (spec 117 Phase 2).
-pub const EXPORT_LATER: &str =
-    "InsightExport is not available in this version: exporting an insight's data comes in a later version; SaveAsPdf writes the current page";
+/// `LastError` for `InsightExport` in a browser, whose program has no files.
+pub const EXPORT_IN_BROWSER: &str = "InsightExport writes a file, which a program in a browser cannot do: export from a desktop form, or print the page from the page itself";
 /// `LastError` for `SaveAs` on an insight (§11.2).
 pub const SAVE_AS_REFUSED: &str =
     "SaveAs has no original bytes to write for an insight: use SaveAsPdf for the current page, or InsightExport for its data";
@@ -723,12 +722,14 @@ pub trait InsightSide {
 pub const REFRESH_COMMAND: &str = "insight-refresh";
 
 /// What the host does once [`method`] has answered.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MethodDone {
     /// Nothing more: the properties and events are the answer.
     Done,
     /// `InsightRefresh` on a Viewer showing an insight: the host reads the insight's record again.
     Refresh,
+    /// `InsightExport`, allowed: the host writes the current page at `path`, in one of [`EXPORT_FORMATS`].
+    Export { format: &'static str, path: String },
 }
 
 fn truthy(s: &str) -> bool {
@@ -821,7 +822,7 @@ pub fn method(side: &mut dyn InsightSide, m: &str, args: &[String]) -> Option<Me
                     fail(side, format!("InsightAllowExport does not list {f}: add it to the list to allow this export"))
                 }
                 Some(_) if path.is_empty() => fail(side, "InsightExport names the file to write: InsightExport(format, path)"),
-                Some(_) => fail(side, EXPORT_LATER),
+                Some(format) => return Some(MethodDone::Export { format, path }),
             }
         }
         _ => return Some(MethodDone::Refresh),
@@ -1426,8 +1427,9 @@ mod tests {
         call(&mut side, "INSIGHTEXPORT", &["CSV", "a.csv"]);
         assert!(side.get("LastError").starts_with("InsightAllowExport does not list CSV"), "{}", side.get("LastError"));
         side.set("InsightAllowExport", "CSV".into());
-        call(&mut side, "INSIGHTEXPORT", &["CSV", "a.csv"]);
-        assert_eq!(side.get("LastError"), EXPORT_LATER);
+        side.set("LastError", String::new());
+        assert_eq!(call(&mut side, "INSIGHTEXPORT", &["csv", "a.csv "]), Some(MethodDone::Export { format: "CSV", path: "a.csv".into() }));
+        assert!(side.events.is_empty() && side.get("LastError").is_empty(), "the host writes it, and says how it went");
 
         // The record is read again by the host, from where it is.
         side.set("LastError", String::new());

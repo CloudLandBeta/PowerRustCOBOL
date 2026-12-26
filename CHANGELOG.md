@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.283 — 2026-12-24
+
+**A desktop form exports an insight's page (spec 117 §13).** `InsightExport( format path )` used to answer that exporting comes later. It now writes the page the Viewer shows, with the filters the reader set: its data as `CSV`, `JSON`, `XML` or `SQL`, or the page as `PDF` or `PNG`.
+
+- **Only what the reader may see.** The data is asked of the Backend again as the same user, so what a policy hides is in no file. The SQL is the rows, as `CREATE TABLE` and `INSERT`: never the insight's query, its tables or its connection.
+- **The form decides**: `InsightAllowExport` lists the formats, and none is allowed until it does.
+- A `CSV` of several visuals is a file for each (`sales-v-line.csv`), and a `PNG` of several sheets one for each (`sales-1.png`). The other formats are one file.
+- `onSaveComplete` follows. `LastError` names a visual that could not be read or had rows left out; when nothing could be read, `onError` says why and no file is written.
+- In a browser a program has no files, so there it raises `onError`. **Build a desktop application again** to have it.
+
 ## 2.1.282 — 2026-12-24
 
 **The Visual Insight Studio is laid out in the order you use it.** The queries, the visuals, the templates and the settings used to share two panes of tabs, so a visual was made by going back and forth between them. The Design step now has three cards from left to right, and then the page: **1 Data** (the query, and its dimensions and measures), **2 Field wells** (the dimensions and measures you chose) and **3 Visuals** (how they are drawn, with the selected visual's **Styles** in a tab).

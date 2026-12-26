@@ -23032,7 +23032,7 @@ pages, a ComboBox that filters by channel and a line that reports what the user 
 | `InsightClearFilters()` | Clears the filters and the selection. |
 | `InsightRefresh()` | Reads the record again. For a live reference, a version published since is opened (verified first) and `onInsightVersionChanged` raised, on the page the reader was on when the new version has it. An insight archived or removed since raises `onInsightArchived` and stays shown. On a web form the record is the site's `live.json`, and the Backend vouches for the new version before it is shown. |
 | `InsightAsk( text )` | Asking in words comes with a later version. Today it raises `onError` saying so. |
-| `InsightExport( format path )` | Exporting data comes with a later version. Today it raises `onError` saying so. `SaveAsPdf` writes the current page. |
+| `InsightExport( format path )` | On a desktop form, writes the page shown to the file `path`: its data as `CSV`, `JSON`, `XML` or `SQL`, or the page as `PDF` or `PNG`. `InsightAllowExport` must list the format. See *Exporting an insight's page* below. |
 
 **A paper report page on a form** (*Paper report pages*, 27.3) shows its sheets in the Viewer. On the
 desktop, `Print()` prints it and `SaveAsPdf( path )` writes it, reading its rows from the Backend as
@@ -23054,6 +23054,33 @@ print as asked, `LastError` says what and in which row. When the Backend refuses
 raised and no file is written. In a browser, a program cannot print or save: the page's own **Print or
 save as PDF** button does it.
 
+**Exporting an insight's page.** On a desktop form, `InsightExport` writes the page the Viewer shows, with
+the filters the reader set. Say first which formats the form allows, in the designer or in COBOL: none
+is allowed until you do.
+
+```cobol
+      *> BTN-EXPORT, onClick
+           SET     VWR-SALES::InsightAllowExport TO    "CSV,PNG"
+           VWR-SALES::InsightExport( "CSV", "/tmp/sales.csv" )
+```
+
+The data is asked of the Backend again, as the same user, so a row or a value that a policy hides is not
+in the file. The values are the ones the visuals show, added up as they add them up, not the rows behind
+them.
+
+| Format | What is written |
+|---|---|
+| `CSV` | The column names, then a line for each row, in UTF-8. A page with several visuals writes a file for each: `/tmp/sales.csv` becomes `/tmp/sales-v-line.csv`, `/tmp/sales-v-region.csv` and so on, named by the visual's id. |
+| `JSON`, `XML` | One file with every visual: its id, its title, its columns with their types, and its rows. |
+| `SQL` | One file that makes a table for each visual (`CREATE TABLE`) and fills it (`INSERT`), in standard SQL. It holds the rows only, never the insight's query or its tables. |
+| `PDF` | The sheets `SaveAsPdf` writes. |
+| `PNG` | A picture of the sheet, at twice its size. A page of several sheets writes one for each: `sales-1.png`, `sales-2.png`. |
+
+A paper report page exports the rows it prints. `onSaveComplete` is raised once everything is written.
+When a visual could not be read, or the Backend left rows out, the rest is written and `LastError` says
+which. When nothing could be read, or a file could not be written, `onError` is raised. A file already
+at that name is replaced. In a browser, a program cannot write files, so `InsightExport` raises `onError`.
+
 **Properties.** These are per view: the unprefixed name is view 1's, and `View2Insight…` is the
 second view's when the Viewer is split.
 
@@ -23065,7 +23092,9 @@ second view's when the Viewer is split.
 | `InsightIdentity` | The AwsCognito control of the same form whose signed-in user the insight's data calls are made as, so the model's row and column policies apply to that user. Each call carries that user's access token, read when the call is made; the page never sees it. With no one signed in, the calls fail and the visuals say so. A name that is not an AwsCognito control of the form sets `LastError` and raises `onError`, and the insight does not run. Leave it empty to read the data as the application (its `COBOLT_BACKEND_TOKEN`, or no token), or as the computer's user on a local Backend: see *The computer's user* below. The Backend must accept the user pool's tokens: see the note below. |
 | `InsightBackendConfig` | On a desktop form, the name of the Backend the data comes from, such as `HEAD-OFFICE`; empty for the application's own. The environment holds the address and the token under that name (24.5). It is a name, never an address. A name the environment does not hold writes `LastError` and raises `onError`, and the insight does not run. On the web and on mobile the page uses the application's Backend. |
 | `InsightAllowNotes` | Shows the insight's notes, when the insight takes them: see *Notes* below. Off by default. |
-| `InsightAllowExport`, `InsightAllowShare`, `InsightAskBar` | Permissions for features that come with later versions. All are off by default. |
+| `InsightAllowExport` | The formats `InsightExport` may write, separated by commas (`CSV,JSON,PDF`), or `All`. Empty, the default, allows none. |
+| `InsightAllowShare` | Lets `Share()` hand the page to the operating system as a PDF, on a desktop form. Off by default. |
+| `InsightAskBar` | Permission for asking in words, which comes with a later version. Off by default. |
 | `InsightVersion` | Read-only: the version shown, with `@Live` resolved. |
 | `InsightSelection` | Read-only: what the user selected, as JSON: `{"brushed":true,"values":["Mar","Apr"],"visual":"v-line"}`. Empty when nothing is selected. |
 | `ClickedVisual`, `ClickedField`, `ClickedValue` | Read-only, in `onInsightVisualClick`: the visual clicked, and the field and value at the point. |
