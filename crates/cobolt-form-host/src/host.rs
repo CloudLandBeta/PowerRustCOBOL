@@ -1143,7 +1143,7 @@ impl FormBody {
                 let insight = cobolt_forms::viewer::ViewerFormat::from_str(&prop("Format")) == cobolt_forms::viewer::ViewerFormat::Insight;
                 let setting = |n: &str| cobolt_forms::viewer_insight::view_setting(&c, n, 0);
                 // `Raw` runs no page: the Viewer paints the definition.
-                let view = crate::insight_view::PageView::shown(&prop("Layout"), &setting("InsightFormFactor"), &setting("InsightMode"))?.with_notes(&setting("InsightAllowNotes"));
+                let view = crate::insight_view::PageView::shown(&prop("Layout"), &setting("InsightFormFactor"), &setting("InsightMode"))?.with_notes(&setting("InsightAllowNotes")).with_ask(&setting("InsightAskBar"));
                 (insight && version > 0 && cobolt_forms::viewer_insight::is_insight_source(&source)).then(|| crate::insight_view::ViewerFound {
                     view,
                     identity_connection: self.cognito_connection(&setting("InsightIdentity")),
@@ -1152,6 +1152,7 @@ impl FormBody {
                     owner: owner.map(str::to_string),
                     rect: cobolt_forms::paint::viewer_content_rect(ctx, &c.id),
                     filters: prop("InsightFilters"),
+                    ask: prop(cobolt_forms::viewer_insight::ASK_PROP),
                     page: prop("Page").parse().unwrap_or(1),
                     pages: crate::insight_view::page_ids(&prop("_InsightPages")),
                     ctrl_id: c.id.clone(),

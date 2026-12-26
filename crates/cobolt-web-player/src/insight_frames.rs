@@ -40,6 +40,7 @@ pub const FRAME_ATTR: &str = "data-pr-insight";
 #[derive(Default)]
 struct Sent {
     filters: String,
+    ask: String,
     page: String,
     view: String,
 }
@@ -101,7 +102,7 @@ fn view_of(tree: &cobolt_abi_host::tree::FormTree, ctl: usize) -> String {
     // The desktop's rule: `View1…`, with the unprefixed name reaching view 1 while that is still its default.
     let setting = |n: &str| vi::view_setting_with(|p| tree.get(ctl, p), n, 0);
     let (form_factor, mode) = (setting("InsightFormFactor"), setting("InsightMode"));
-    vi::view_json(&vi::PageView::shown(&tree.get(ctl, "Layout"), &form_factor, &mode).unwrap_or_else(|| vi::PageView::of(&form_factor, &mode)).with_notes(&setting("InsightAllowNotes")).with_export(&setting("InsightAllowExport")))
+    vi::view_json(&vi::PageView::shown(&tree.get(ctl, "Layout"), &form_factor, &mode).unwrap_or_else(|| vi::PageView::of(&form_factor, &mode)).with_notes(&setting("InsightAllowNotes")).with_ask(&setting("InsightAskBar")).with_export(&setting("InsightAllowExport")))
 }
 
 impl Inner {
@@ -166,7 +167,7 @@ impl Inner {
         let first = self.host.borrow().insight_pages(inst, ctl).first().cloned().unwrap_or_default();
         {
             let mut frames = self.insight.borrow_mut();
-            frames.ports.insert((inst, ctl), Port { port, _on: on, sent: Sent { filters: String::new(), page: first, view } });
+            frames.ports.insert((inst, ctl), Port { port, _on: on, sent: Sent { page: first, view, ..Sent::default() } });
             frames.hellos_due.remove(&(inst, ctl));
         }
         self.push(Inbox::Raw(Box::new(move |inner| inner.insight_sync(inst))));
@@ -246,6 +247,14 @@ impl Inner {
             if view != p.sent.view {
                 post(&p.port, serde_json::json!({ "t": "view", "json": view }));
                 p.sent.view = view;
+            }
+            // After the view, which says whether the page may ask.
+            let ask = tree.get(ctl, vi::ASK_PROP);
+            if ask != p.sent.ask {
+                if !ask.is_empty() {
+                    post(&p.port, serde_json::json!({ "t": "ask", "question": ask }));
+                }
+                p.sent.ask = ask;
             }
         }
     }

@@ -28,6 +28,7 @@
 //! The part never opens a connection or holds a token: the host sends the frames, as it sends the
 //! module's calls.
 
+pub mod asked;
 pub mod backdrop;
 pub mod bar;
 pub mod board;
@@ -69,6 +70,7 @@ impl Player {
             "id": i.id,
             "name": i.name,
             "notes": i.notes,
+            "ask": i.ask,
             "export": cobolt_insight::export::Format::listed(&i.export),
             "pages": i.pages.iter().map(|p| json!({ "id": p.id, "name": p.name, "visuals": p.visuals.len(), "paper": p.paper.is_some() })).collect::<Vec<_>>(),
         })
@@ -189,6 +191,8 @@ const ENTER_MS: f64 = 600.0;
 pub struct DrawRequest {
     pub page: String,
     pub visual: String,
+    /// The visual is a model's, not one of the page's ([`asked`]).
+    pub plan: Option<cobolt_insight::ask::Plan>,
     pub answer: Answered,
     pub width: f64,
     pub height: f64,
@@ -203,7 +207,7 @@ pub struct DrawRequest {
 }
 
 impl DrawRequest {
-    /// Read `{"page", "visual", "answer", "width", "height", "t"?, "previous"?, "highlight"?, "reduceMotion"?}`;
+    /// Read `{"page", "visual", "plan"?, "answer", "width", "height", "t"?, "previous"?, "highlight"?, "reduceMotion"?}`;
     /// `answer` and `previous` are what [`answer`] reads.
     pub fn from_json(v: &Value) -> Result<DrawRequest, String> {
         let answered = |key: &str| -> Result<Option<Answered>, String> {
@@ -216,6 +220,7 @@ impl DrawRequest {
         Ok(DrawRequest {
             page: text_of(v, "page"),
             visual: text_of(v, "visual"),
+            plan: asked::plan_of(v)?,
             answer: answered("answer")?.ok_or("The draw request has no answer.")?,
             width: size("width")?,
             height: size("height")?,
@@ -236,7 +241,8 @@ impl Player {
     /// Draw one visual of the open insight (T22): its markup and how many elements it has.
     pub fn draw(&self, r: &DrawRequest) -> Result<visuals::Drawn, String> {
         let page = self.doc.page(&r.page).map_err(|e| e.message)?;
-        let v = page.visuals.iter().find(|v| v.id == r.visual).ok_or_else(|| format!("Page {} has no visual {}.", page.id, r.visual))?;
+        let planned = r.plan.as_ref().map(|p| Visual { id: r.visual.clone(), ..p.visual() });
+        let v = planned.as_ref().or_else(|| page.visuals.iter().find(|v| v.id == r.visual)).ok_or_else(|| format!("Page {} has no visual {}.", page.id, r.visual))?;
         let fields = self.doc.fields.get(&v.query).map(Vec::as_slice).unwrap_or_default();
         let paint = visuals::Paint::of(&self.doc.insight.theme, v);
         // No highlight asked: the selection this visual made, if it made the open one.
@@ -557,6 +563,24 @@ pub fn notes(arg: &str) -> Result<String, JsError> {
         with_open(|p| Ok(Value::String(cobolt_insight::player::call_frame(&p.doc.notes_record(&version_of(&arg), &ask))).to_string()))
     };
     run().map_err(|e| JsError::new(&e))
+}
+
+/// The frame that asks a question in words: see [`Player::ask`].
+#[wasm_bindgen]
+pub fn ask(arg: &str) -> Result<String, JsError> {
+    argument(arg).and_then(|a| with_open(|p| p.ask(&a))).map(|f| Value::String(f).to_string()).map_err(|e| JsError::new(&e))
+}
+
+/// The answer to one: see [`asked::read_reply`].
+#[wasm_bindgen]
+pub fn planned(returning: &str) -> Result<String, JsError> {
+    asked::read_reply(returning).map(|v| v.to_string()).map_err(|e| JsError::new(&e))
+}
+
+/// The visual a plan describes: see [`Player::asked`].
+#[wasm_bindgen]
+pub fn asked(arg: &str) -> Result<String, JsError> {
+    argument(arg).and_then(|a| with_open(|p| p.asked(&a))).map(|v| v.to_string()).map_err(|e| JsError::new(&e))
 }
 
 /// An `INSIGHT-ANSWER` read: `{"status", "truncated", "message", "columns", "rows"}`.

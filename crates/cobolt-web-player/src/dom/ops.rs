@@ -783,7 +783,7 @@ impl Shared {
                         ui.viewer_insight.insert(ctl, show);
                     });
                     sh.expect_hello(&inner, inst, ctl, o.version, &o.insight);
-                    inner.push(Inbox::Raw(Box::new(move |inner| inner.host.borrow_mut().insight_opened(inst, ctl, &src, o.version, &o.pages, o.page))));
+                    inner.push(Inbox::Raw(Box::new(move |inner| inner.host.borrow_mut().insight_opened(inst, ctl, &src, o.version, &o.pages, o.ask, o.page))));
                 }
                 Err(why) => {
                     // Nothing to draw: the Viewer shows `LastError`.
@@ -874,7 +874,7 @@ impl Shared {
                 ui.viewer_insight.insert(ctl, show);
             });
             sh.expect_hello(&inner, inst, ctl, o.version, &o.insight);
-            inner.push(Inbox::Raw(Box::new(move |inner| inner.host.borrow_mut().insight_version_changed(inst, ctl, &src, o.version, &o.pages))));
+            inner.push(Inbox::Raw(Box::new(move |inner| inner.host.borrow_mut().insight_version_changed(inst, ctl, &src, o.version, &o.pages, o.ask))));
             sh.mark_dirty(inst, ctl);
         });
     }
@@ -1119,6 +1119,8 @@ struct OpenedInsight {
     version: u32,
     name: String,
     pages: Vec<(String, String)>,
+    /// It takes questions in words.
+    ask: bool,
     page: usize,
 }
 
@@ -1173,7 +1175,7 @@ async fn read_insight(src: &str) -> Result<OpenedInsight, String> {
             doc = bytes;
         }
     }
-    let cobolt_insight::player::Outline { name, pages } = cobolt_insight::player::Outline::from_json(&doc).map_err(|e| refused(e.to_string()))?;
+    let cobolt_insight::player::Outline { name, pages, ask } = cobolt_insight::player::Outline::from_json(&doc).map_err(|e| refused(e.to_string()))?;
     let page = match r.page.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
         None if !pages.is_empty() => 0,
         None => return Err(refused("it has no page".into())),
@@ -1182,7 +1184,7 @@ async fn read_insight(src: &str) -> Result<OpenedInsight, String> {
     let page_at = web_sys::window().map(|w| w.location());
     let at = |f: fn(&web_sys::Location) -> Result<String, wasm_bindgen::JsValue>| page_at.as_ref().and_then(|l| f(l).ok()).unwrap_or_default();
     let url = cobolt_forms::viewer_insight::frame_address(&at(web_sys::Location::protocol), &at(web_sys::Location::hostname), &format!("{dir}index.html"));
-    Ok(OpenedInsight { url, insight: id, manifest_sha256, version, name, pages, page })
+    Ok(OpenedInsight { url, insight: id, manifest_sha256, version, name, pages, ask, page })
 }
 
 /// What the site's `insights/<id>/live.json` says (T59, T60): the version its target serves, if any, and whether the

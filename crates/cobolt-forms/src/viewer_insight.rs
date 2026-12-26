@@ -297,6 +297,8 @@ pub struct PageView {
     pub mode: String,
     /// `InsightAllowNotes`: the page shows the insight's notes, when the insight takes them (M10).
     pub notes: bool,
+    /// `InsightAskBar`: the page offers the bar to ask in words, when the insight takes questions (M10).
+    pub ask: bool,
     /// `InsightAllowExport`, as the page is told it: the formats of data its **Export** button offers, and
     /// [`EXPORT_BY_INSIGHT`] when the insight's own list decides.
     pub export: Vec<&'static str>,
@@ -318,12 +320,17 @@ impl PageView {
             m @ ("readonly" | "kiosk") => m.to_string(),
             _ => "interactive".to_string(),
         };
-        PageView { form_factor: ff, mode, notes: false, export: Vec::new() }
+        PageView { form_factor: ff, mode, notes: false, ask: false, export: Vec::new() }
     }
 
     /// The same, with `InsightAllowNotes` as the form says it: the page shows the insight's notes.
     pub fn with_notes(self, allowed: &str) -> PageView {
         PageView { notes: allowed.trim().eq_ignore_ascii_case("true"), ..self }
+    }
+
+    /// The same, with `InsightAskBar` as the form says it: the page offers to ask in words.
+    pub fn with_ask(self, allowed: &str) -> PageView {
+        PageView { ask: truthy(allowed), ..self }
     }
 
     /// The same, with `InsightAllowExport` as the form says it: what the page's own **Export** button offers.
@@ -415,8 +422,8 @@ pub const MODES: [&str; 3] = ["Interactive", "ReadOnly", "Kiosk"];
 pub const VIEW_RUNTIME: [&str; 2] = ["InsightVersion", "InsightSelection"];
 
 /// What a running Viewer reports for the whole control (read-only; never saved): the sheets of
-/// the last print or PDF, and what `onInsightVisualClick` was raised for.
-pub const CONTROL_RUNTIME: [&str; 4] = ["PrintedSheets", "ClickedVisual", "ClickedField", "ClickedValue"];
+/// the last print or PDF, and what `onInsightVisualClick` and `onInsightAsked` were raised for.
+pub const CONTROL_RUNTIME: [&str; 6] = ["PrintedSheets", "ClickedVisual", "ClickedField", "ClickedValue", "AskedQuestion", "AskedAnswer"];
 
 /// The events a Viewer raises for an insight.
 pub const EVENTS: [&str; 6] = [
@@ -714,9 +721,9 @@ pub fn set_filter(filters: &str, field: &str, value: &str) -> Result<String, Str
     Ok(filters_text(slicers))
 }
 
-/// `LastError` for `InsightAsk` in this version.
-pub const ASK_LATER: &str =
-    "InsightAsk is not available in this version: asking an insight in words comes with Generative BI, in a later version";
+/// `LastError` for `InsightAsk` on an insight that takes no questions, or was published before it did.
+pub const ASK_NOT_TAKEN: &str =
+    "The insight takes no questions: turn on \"Readers can ask in words\" in the Studio and publish it again";
 /// `LastError` for `InsightAsk` while the ask bar is off.
 pub const ASK_BAR_OFF: &str = "InsightAsk needs the ask bar: set InsightAskBar to true first";
 /// `LastError` for `InsightExport` in a browser, whose program has no files.
@@ -743,6 +750,12 @@ pub const PAGES_PROP: &str = "_InsightPages";
 
 /// Set once `InsightRefresh` found the insight archived, so `onInsightArchived` is raised once.
 pub const ARCHIVED_PROP: &str = "_InsightArchived";
+
+/// Whether the insight shown takes questions in words: as [`PAGES_PROP`], each host keeps it.
+pub const TAKES_QUESTIONS_PROP: &str = "_InsightTakesQuestions";
+
+/// The question `InsightAsk` put to the page, until the page says how it ended ([`PageNote::Asked`]).
+pub const ASK_PROP: &str = "_InsightAsk";
 
 /// A Viewer as the insight methods see it, on any host.
 pub trait InsightSide {
@@ -848,8 +861,19 @@ pub fn method(side: &mut dyn InsightSide, m: &str, args: &[String]) -> Option<Me
             }
         }
         "INSIGHTASK" => {
-            let why = if truthy(&view1(side, "InsightAskBar")) { ASK_LATER } else { ASK_BAR_OFF };
-            fail(side, why);
+            use cobolt_insight::ask::MAX_QUESTION;
+            // One line, as the page's own box takes it.
+            let question = arg(0).split_whitespace().collect::<Vec<_>>().join(" ");
+            if !truthy(&view_setting_with(|n| side.get(n), "InsightAskBar", 0)) {
+                fail(side, ASK_BAR_OFF);
+            } else if !truthy(&side.get(TAKES_QUESTIONS_PROP)) {
+                fail(side, ASK_NOT_TAKEN);
+            } else if question.is_empty() || question.chars().count() > MAX_QUESTION {
+                fail(side, format!("InsightAsk takes a question of 1 to {MAX_QUESTION} characters: InsightAsk(text)"));
+            } else {
+                // The page asks it, so that the reader sees the visual that answers.
+                side.set(ASK_PROP, question);
+            }
         }
         "INSIGHTEXPORT" => {
             let (word, path) = (arg(0), arg(1));
@@ -963,6 +987,21 @@ pub fn checked_frame(frame: &str, shown: &ShownVersion) -> Result<CheckedCall, S
         cobolt_insight::notes::NotesAsk::from_json(text("IQ-FILTERS")).map_err(|e| format!("the page's request for the notes was refused: {e}"))?;
         return Ok(CheckedCall { program: SERVICE.to_string(), record: Value::Object(record.clone()).to_string() });
     }
+    // Asking in words (M10): a question, then the rows of the visual it was answered with. The Backend checks that
+    // visual against the version's own queries; what must not leave the window is anything but names and values.
+    if text("IQ-VISUAL") == cobolt_insight::ask::ASK_VISUAL {
+        cobolt_insight::ask::Question::from_json(text("IQ-FILTERS")).map_err(|e| format!("the page's question was refused: {e}"))?;
+        return Ok(CheckedCall { program: SERVICE.to_string(), record: Value::Object(record.clone()).to_string() });
+    }
+    if text("IQ-VISUAL") == cobolt_insight::ask::ASKED_VISUAL {
+        let of: Value = serde_json::from_str(text("IQ-FILTERS")).unwrap_or(Value::Null);
+        let known = of.as_object().is_some_and(|o| o.keys().all(|k| k == "plan" || k == "filters") && of["plan"].is_object());
+        let filters = of.get("filters").map(Value::to_string).unwrap_or_default();
+        if !known || cobolt_insight::cross::FilterValues::from_json(&filters).is_err() {
+            return Err("the page's asked visual was refused: it is not a plan and its filters".into());
+        }
+        return Ok(CheckedCall { program: SERVICE.to_string(), record: Value::Object(record.clone()).to_string() });
+    }
     if text("IQ-VISUAL").starts_with('@') {
         return Err(format!("the page asked for {}, which is not a visual", text("IQ-VISUAL")));
     }
@@ -1007,6 +1046,7 @@ pub fn standalone_form(form: &str, id: &str, title: &str) -> String {
     <Property name=\"AccessibleLabel\">{title}</Property>\n\
     <Property name=\"Source\">{SCHEME}{id}@Live</Property>\n\
     <Property name=\"InsightAllowNotes\">true</Property>\n\
+    <Property name=\"InsightAskBar\">true</Property>\n\
     <Property name=\"InsightAllowExport\">{EXPORT_BY_INSIGHT}</Property>\n\
   </Control>\n\
 </Form>\n",
@@ -1057,6 +1097,9 @@ pub enum PageNote {
     Ready,
     /// A value of a visual was clicked: the visual's id, the field of its axis and the value.
     Click { visual: String, field: String, value: String },
+    /// A question in words ended (M10): the title of the visual that answers it, or why the insight has none; `error` when
+    /// it could not be asked.
+    Asked { question: String, answer: String, error: String },
     /// The page reads its data under these filters ([`AskedWith`]): the page, its slicers and its selections as JSON.
     Rows(String),
 }
@@ -1147,6 +1190,10 @@ pub fn page_note(body: &Value) -> Option<PageNote> {
             Some(v) => v.to_string(),
         })),
         "ready" => Some(PageNote::Ready),
+        "asked" => {
+            let text = |k: &str| body.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+            Some(PageNote::Asked { question: text("question"), answer: text("answer"), error: text("error") })
+        }
         "click" => Some(PageNote::Click {
             visual: body.get("visual")?.as_str()?.to_string(),
             field: body.get("field")?.as_str()?.to_string(),
@@ -1161,13 +1208,14 @@ pub fn page_note(body: &Value) -> Option<PageNote> {
 }
 
 /// How the page is laid out and used (`InsightFormFactor`, `InsightMode`), as the page reads it:
-/// `InsightAllowNotes`, `InsightAllowExport`: `{formFactor, mode, kioskSeconds, notes, export}`.
+/// `InsightAllowNotes`, `InsightAskBar`, `InsightAllowExport`: `{formFactor, mode, kioskSeconds, notes, ask, export}`.
 pub fn view_json(view: &PageView) -> String {
     serde_json::json!({
         "formFactor": view.form_factor,
         "mode": view.mode,
         "kioskSeconds": KIOSK_PAGE_SECONDS,
         "notes": view.notes,
+        "ask": view.ask,
         "export": view.export,
     })
     .to_string()
@@ -1192,6 +1240,16 @@ pub fn effects_of(note: &PageNote, ctrl_id: &str, pages: &[String]) -> Vec<Effec
             vec![write("View1Page", n.to_string()), write("Page", n.to_string())]
         }
         PageNote::Rows(rows) => vec![write(PRINTED_ROWS, rows.clone())],
+        PageNote::Asked { question, answer, error } => {
+            let event = |event: &str| Effect::Event { ctrl_id: ctrl_id.to_string(), event: event.into() };
+            let mut out = vec![write(ASK_PROP, String::new()), write("AskedQuestion", question.clone()), write("AskedAnswer", answer.clone())];
+            if error.is_empty() {
+                out.push(event("onInsightAsked"));
+            } else {
+                out.extend([write("LastError", error.clone()), event("onError")]);
+            }
+            out
+        }
         PageNote::Click { visual, field, value } => vec![
             write("ClickedVisual", visual.clone()),
             write("ClickedField", field.clone()),
@@ -1232,9 +1290,9 @@ mod tests {
 
     #[test]
     fn a_views_form_factor_and_mode_reach_the_page_and_paper_shows_the_print_layout() {
-        assert_eq!(PageView::of("Auto", "Interactive"), PageView { form_factor: String::new(), mode: "interactive".into(), notes: false, export: Vec::new() });
-        assert_eq!(PageView::of(" phone ", "ReadOnly"), PageView { form_factor: "phone".into(), mode: "readonly".into(), notes: false, export: Vec::new() });
-        assert_eq!(PageView::of("Paper", "nonsense"), PageView { form_factor: "paper".into(), mode: "interactive".into(), notes: false, export: Vec::new() });
+        assert_eq!(PageView::of("Auto", "Interactive"), PageView { form_factor: String::new(), mode: "interactive".into(), notes: false, ask: false, export: Vec::new() });
+        assert_eq!(PageView::of(" phone ", "ReadOnly"), PageView { form_factor: "phone".into(), mode: "readonly".into(), notes: false, ask: false, export: Vec::new() });
+        assert_eq!(PageView::of("Paper", "nonsense"), PageView { form_factor: "paper".into(), mode: "interactive".into(), notes: false, ask: false, export: Vec::new() });
         assert!(PageView::of("", "").with_notes(" True ").notes && !PageView::of("", "").with_notes("false").notes);
         let export = |allowed: &str| PageView::of("", "").with_export(allowed).export;
         assert_eq!((export(""), export("pdf; csv"), export("All")), (vec![], vec!["CSV"], vec!["CSV", "JSON", "XML", "SQL"]), "the page offers data; it prints by itself");
@@ -1467,7 +1525,13 @@ mod tests {
         assert_eq!(side.get("LastError"), ASK_BAR_OFF);
         side.set("InsightAskBar", "true".into());
         call(&mut side, "INSIGHTASK", &["why"]);
-        assert_eq!(side.get("LastError"), ASK_LATER);
+        assert_eq!(side.get("LastError"), ASK_NOT_TAKEN);
+        side.set(TAKES_QUESTIONS_PROP, "true".into());
+        call(&mut side, "INSIGHTASK", &["  "]);
+        assert!(side.get("LastError").contains("1 to 1000 characters") && side.get(ASK_PROP).is_empty(), "{}", side.get("LastError"));
+        side.set("LastError", String::new());
+        assert_eq!(call(&mut side, "INSIGHTASK", &["Sales by\n region? "]), Some(MethodDone::Done));
+        assert_eq!((side.get(ASK_PROP).as_str(), side.events.len(), side.get("LastError").as_str()), ("Sales by region?", 0, ""), "the page asks it");
         call(&mut side, "INSIGHTEXPORT", &["DOCX", "a.docx"]);
         assert!(side.get("LastError").contains("\"DOCX\" is not one of them"), "{}", side.get("LastError"));
         call(&mut side, "INSIGHTEXPORT", &["CSV", "a.csv"]);

@@ -557,13 +557,14 @@ pub struct Reply {
 }
 
 /// The word an error's body gives its kind (`invalid_request_error`), never its text, which could repeat a value sent.
-fn reason(body: &str) -> Option<String> {
+pub(crate) fn reason(body: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(body).ok()?;
     let word = ["/error/type", "/error/code"].iter().find_map(|p| v.pointer(p)?.as_str())?;
     (word.len() <= 60 && word.chars().all(|c| c.is_ascii_lowercase() || c == '_')).then(|| word.to_string())
 }
 
-/// The world outside the Backend, given to a refresh (`cobolt_server::outside`) and to nothing else.
+/// The world outside the Backend (`cobolt_server::outside`), given to a refresh and to the questions of an insight's readers
+/// ([`crate::ask`]), and to nothing else.
 pub trait Outside: Send + Sync {
     /// Sends `call`, following no redirect, so the values and the key go to the connector's address only. `Err` when
     /// there was no answer; its text never holds the address.
@@ -574,6 +575,10 @@ pub trait Outside: Send + Sync {
     fn wait(&self, time: Duration) -> Result<(), String>;
     /// Now, in seconds since 1970.
     fn now(&self) -> i64;
+    /// The model that answers questions in words, when the Backend's settings name one ([`crate::ask`]).
+    fn asker(&self) -> Option<&crate::ask::Asker> {
+        None
+    }
 }
 
 impl Provider for Connector {

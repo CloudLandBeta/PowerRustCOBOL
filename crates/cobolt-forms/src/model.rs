@@ -1688,7 +1688,8 @@ pub fn runtime_property_names_for(type_name: &str) -> &'static [&'static str] {
     const GROUP_BOX: &[&str] = &["CommitStatus", "LastError", "PendingEdits"];
     // Spec 117 §11.2 — what a running Viewer reports about the insight it shows: the version
     // after `@Live` was resolved and the current cross-filter, per view (the unprefixed names are
-    // view 1's), the sheets of the last print or PDF, and what `onInsightVisualClick` was for.
+    // view 1's), the sheets of the last print or PDF, and what `onInsightVisualClick` and
+    // `onInsightAsked` were for.
     const VIEWER: &[&str] = &[
         "InsightVersion",
         "InsightSelection",
@@ -1700,6 +1701,8 @@ pub fn runtime_property_names_for(type_name: &str) -> &'static [&'static str] {
         "ClickedVisual",
         "ClickedField",
         "ClickedValue",
+        "AskedQuestion",
+        "AskedAnswer",
     ];
     match ControlType::from_str(type_name) {
         ControlType::MenuBar => MENU_BAR,

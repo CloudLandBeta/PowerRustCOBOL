@@ -1412,9 +1412,8 @@ pub fn linker_for(engine: &Engine, abi: u32, imports: &[(String, String)]) -> Re
                                 cobolt_insight::service::answer_run_with(std::path::Path::new(root.trim()), &record, &claim, &roles, groups.trim(), max_rows.max(0) as u64, drafts, refreshes)
                             };
                             // A63: the run the rest of the call drives, as the interpreter starts it.
-                            let outside = caller.data().verbs.outside();
                             caller.data_mut().verbs.insight = run.map(|mut run| {
-                                run.reach(outside);
+                                run.reach(caller.data().verbs.outside(run.asks_a_model()));
                                 run
                             });
                             // A refusal is audited by the runner, as by the interpreter (T16d).

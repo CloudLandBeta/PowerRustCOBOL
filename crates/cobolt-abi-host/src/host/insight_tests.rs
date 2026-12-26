@@ -14,7 +14,7 @@ use cobolt_forms::xml::load_form_from_str;
 use cobolt_wasm_abi::manifest::{ControlEntry, FormEntry, HandlerEntry, Limits, VariantInfo};
 use serde_json::{json, Value};
 
-const EVENTS: [&str; 8] = [
+const EVENTS: [&str; 9] = [
     "onLoaded",
     "onError",
     "onInsightVisualClick",
@@ -22,6 +22,7 @@ const EVENTS: [&str; 8] = [
     "onInsightFilterChanged",
     "onInsightVersionChanged",
     "onInsightArchived",
+    "onInsightAsked",
     "onLoadProgress",
 ];
 
@@ -87,7 +88,7 @@ fn a_verified_version_is_reported_as_on_the_desktop() {
     let mut h = host();
     let v = h.trees[&0].by_name("VWR-1").unwrap();
     h.work.clear();
-    h.insight_opened(0, v, "insight:sales", 3, &pages(), 0);
+    h.insight_opened(0, v, "insight:sales", 3, &pages(), true, 0);
     let get = |h: &Host, p: &str| h.trees[&0].get(v, p);
     assert_eq!((get(&h, "Format").as_str(), get(&h, "InsightVersion").as_str(), get(&h, "View1InsightVersion").as_str()), ("Insight", "3", "3"));
     assert_eq!((get(&h, "Page").as_str(), get(&h, "_PageCount").as_str(), get(&h, "_LoadedSource").as_str()), ("1", "2", "insight:sales"));
@@ -107,7 +108,7 @@ fn a_pages_call_is_checked_sent_rebuilt_and_answered_to_the_frame_that_asked() {
     let mut h = host();
     let v = h.trees[&0].by_name("VWR-1").unwrap();
     assert_eq!(h.insight_call(0, v, 1, &frame(record("sales", "3", ""))), Err("this Viewer shows no insight".into()), "no call before the version is shown");
-    h.insight_opened(0, v, "insight:sales", 3, &pages(), 0);
+    h.insight_opened(0, v, "insight:sales", 3, &pages(), true, 0);
     let _ = h.take_outbox();
 
     // A good call: sent under an id of the insights' range, as the frame the checked record makes.
@@ -154,7 +155,7 @@ fn sent_ids(h: &mut Host) -> Vec<u32> {
 fn at_most_four_of_a_pages_calls_are_out_at_a_time_as_on_the_desktop() {
     let mut h = host();
     let v = h.trees[&0].by_name("VWR-1").unwrap();
-    h.insight_opened(0, v, "insight:sales", 3, &pages(), 0);
+    h.insight_opened(0, v, "insight:sales", 3, &pages(), true, 0);
     let _ = h.take_outbox();
     for ask in 1..=6 {
         h.insight_call(0, v, ask, &frame(record("sales", "3", ""))).unwrap();
@@ -179,7 +180,7 @@ fn a_pages_notes_are_the_viewers_properties_and_events() {
     let v = h.trees[&0].by_name("VWR-1").unwrap();
     h.insight_note(0, v, &json!({"note": "click", "visual": "v-line", "field": "month", "value": "Mar"}));
     assert!(queue(&h).is_empty() && h.trees[&0].get(v, "ClickedVisual").is_empty(), "no note is heard before the version is shown");
-    h.insight_opened(0, v, "insight:sales", 3, &pages(), 0);
+    h.insight_opened(0, v, "insight:sales", 3, &pages(), true, 0);
     h.work.clear();
 
     h.insight_note(0, v, &json!({"note": "click", "visual": "v-line", "field": "month", "value": "Mar"}));
@@ -264,7 +265,7 @@ fn the_insight_methods_and_a_refresh_in_the_browser_are_the_desktops() {
     assert_eq!(call(&mut h, "InsightGoToPage", &["regions"]).0, ["onError"]);
     assert_eq!(get(&h, "LastError"), cobolt_forms::viewer_insight::NO_INSIGHT);
 
-    h.insight_opened(0, v, "insight:sales", 3, &pages(), 0);
+    h.insight_opened(0, v, "insight:sales", 3, &pages(), true, 0);
     assert_eq!(call(&mut h, "InsightGoToPage", &["Regions & channels"]), (vec![], vec![]));
     assert_eq!((get(&h, "Page").as_str(), get(&h, "View1Page").as_str()), ("2", "2"));
     assert_eq!(call(&mut h, "InsightSetFilter", &["region", "South"]).0, ["onInsightFilterChanged"]);
@@ -275,6 +276,16 @@ fn the_insight_methods_and_a_refresh_in_the_browser_are_the_desktops() {
     h.trees.get_mut(&0).unwrap().set(v, "InsightAllowExport", "CSV");
     assert_eq!(call(&mut h, "InsightExport", &["CSV", "sales.csv"]).0, ["onError"]);
     assert_eq!(get(&h, "LastError"), cobolt_forms::viewer_insight::EXPORT_IN_BROWSER);
+
+    // A question goes to the page; how it ended comes back as a note (M10).
+    h.trees.get_mut(&0).unwrap().set(v, "InsightAskBar", "true");
+    assert_eq!(call(&mut h, "InsightAsk", &["Sales by region?"]), (vec![], vec![]));
+    assert_eq!(get(&h, cobolt_forms::viewer_insight::ASK_PROP), "Sales by region?");
+    h.work.clear();
+    h.insight_note(0, v, &serde_json::json!({ "note": "asked", "question": "Sales by region?", "answer": "Sales by region", "error": "" }));
+    assert_eq!((queue(&h), get(&h, "AskedAnswer").as_str(), get(&h, cobolt_forms::viewer_insight::ASK_PROP).as_str()), (vec!["onInsightAsked".to_string()], "Sales by region", ""));
+    h.insight_note(0, v, &serde_json::json!({ "note": "asked", "question": "x", "answer": "", "error": "No model." }));
+    assert_eq!((queue(&h).last().map(String::as_str), get(&h, "LastError").as_str()), (Some("onError"), "No model."));
 
     // What the page found. Archived: once, and the page stays.
     h.work.clear();
@@ -288,12 +299,12 @@ fn the_insight_methods_and_a_refresh_in_the_browser_are_the_desktops() {
     // Another version live: shown on the page the reader was on, by its id, which is now the third.
     h.work.clear();
     let v4 = vec![("summary".to_string(), "Summary".to_string()), ("overview".to_string(), "Overview".to_string()), ("regions".to_string(), "Regions".to_string())];
-    h.insight_version_changed(0, v, "insight:sales", 4, &v4);
+    h.insight_version_changed(0, v, "insight:sales", 4, &v4, false);
     assert_eq!((get(&h, "InsightVersion").as_str(), get(&h, "Page").as_str(), get(&h, "_PageCount").as_str()), ("4", "3", "3"));
     assert_eq!(queue(&h), ["onInsightVersionChanged"], "not a load: no onLoaded");
     assert_eq!(h.insight_shown(0, v).map(|s| s.version), Some(4));
     // A page the new version does not have: its first.
-    h.insight_version_changed(0, v, "insight:sales", 5, &pages()[..1]);
+    h.insight_version_changed(0, v, "insight:sales", 5, &pages()[..1], false);
     assert_eq!(get(&h, "Page"), "1");
 
     // A record that cannot be read: why, and the page stays.

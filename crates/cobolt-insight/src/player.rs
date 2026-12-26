@@ -59,6 +59,9 @@ pub struct PlayerInsight {
     /// The Backend keeps notes for this version ([`crate::notes`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub notes: bool,
+    /// The Backend takes questions in words for this version ([`crate::ask`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ask: bool,
     /// The formats its readers may save a page's data in ([`crate::export`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub export: Vec<String>,
@@ -109,6 +112,8 @@ fn known_format(doc: &Value) -> Result<(), PlayerError> {
 pub struct Outline {
     pub name: String,
     pub pages: Vec<(String, String)>,
+    /// It takes questions in words.
+    pub ask: bool,
 }
 
 impl Outline {
@@ -119,7 +124,7 @@ impl Outline {
         let text = |v: &Value, key: &str| v[key].as_str().map(str::to_owned).ok_or_else(|| unread(format!("no {key} where one belongs")));
         let insight = &doc["insight"];
         let pages = insight["pages"].as_array().ok_or_else(|| unread("no pages".into()))?;
-        Ok(Outline { name: text(insight, "name")?, pages: pages.iter().map(|p| Ok((text(p, "id")?, text(p, "name")?))).collect::<Result<_, _>>()? })
+        Ok(Outline { name: text(insight, "name")?, pages: pages.iter().map(|p| Ok((text(p, "id")?, text(p, "name")?))).collect::<Result<_, _>>()?, ask: insight["ask"] == true })
     }
 }
 
@@ -147,6 +152,7 @@ impl PlayerDoc {
                 filters: insight.filters.clone(),
                 pictures: insight.pictures.clone(),
                 notes: insight.notes,
+                ask: insight.ask,
                 export: insight.export.clone(),
                 theme: insight.theme.clone(),
             },
@@ -274,6 +280,28 @@ impl PlayerDoc {
             "IQ-VISUAL": crate::notes::NOTES_VISUAL,
             "IQ-FILTERS-LEN": text.len(),
             "IQ-FILTERS": text,
+        })
+    }
+
+    /// The `INSIGHT-QUERY` that asks `question` in words, on the page `page` ([`crate::ask`]).
+    pub fn ask_record(&self, page: &str, version: &str, question: &str) -> Value {
+        self.record_of(page, version, crate::ask::ASK_VISUAL, json!({ "question": question }).to_string())
+    }
+
+    /// The `INSIGHT-QUERY` that asks the rows of an asked visual.
+    pub fn asked_record(&self, page: &str, version: &str, asked: &crate::ask::AskedOf) -> Value {
+        self.record_of(page, version, crate::ask::ASKED_VISUAL, asked.to_json())
+    }
+
+    fn record_of(&self, page: &str, version: &str, visual: &str, body: String) -> Value {
+        json!({
+            "IQ-CONTRACT": QUERY_CONTRACT,
+            "IQ-INSIGHT": self.insight.id,
+            "IQ-VERSION": version,
+            "IQ-PAGE": page,
+            "IQ-VISUAL": visual,
+            "IQ-FILTERS-LEN": body.len(),
+            "IQ-FILTERS": body,
         })
     }
 

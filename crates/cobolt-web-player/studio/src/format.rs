@@ -349,6 +349,12 @@ pub fn theme_pane(doc: &Doc, t: &Texts) -> String {
         esc(t.f_notes),
         esc(t.f_notes_hint)
     ));
+    out.push_str(&format!(
+        "<div class=\"row\"><label class=\"check\"><input type=\"checkbox\" data-change=\"ask\"{}{off}> {}</label></div><p class=\"muted hint\">{}</p>",
+        if doc.insight.ask { " checked" } else { "" },
+        esc(t.f_ask),
+        esc(t.f_ask_hint)
+    ));
     let listed = cobolt_insight::export::Format::listed(&doc.insight.export);
     let format = |f: &str| format!("<label class=\"check\"><input type=\"checkbox\" data-change=\"export-{f}\"{}{off}> {f}</label>", if listed.contains(&f) { " checked" } else { "" });
     out.push_str(&format!(
@@ -648,8 +654,8 @@ fn field_named<'f>(fields: &'f [QueryField], name: &str) -> Result<&'f QueryFiel
 }
 
 fn change_theme(doc: &Doc, what: &str, value: &str, t: &Texts) -> Result<Changed, String> {
-    if what == "notes" {
-        return Ok(Changed { patch: json!([{"op": "add", "path": "/notes", "value": value == "true"}]), message: t.f_changed.replacen("{}", t.f_readers, 1) });
+    if what == "notes" || what == "ask" {
+        return Ok(Changed { patch: json!([{"op": "add", "path": format!("/{what}"), "value": value == "true"}]), message: t.f_changed.replacen("{}", t.f_readers, 1) });
     }
     if let Some(format) = what.strip_prefix("export-") {
         use cobolt_insight::export::Format;

@@ -10,6 +10,7 @@
 //! so the same input gives the same bytes. `{{TITLE}}`, `{{CSS_SRI}}` and `{{JS_SRI}}` in the page are
 //! filled by [`super::assemble_insight_bundle`].
 
+use super::ask::{ASK_CSS, ASK_JS};
 use super::explain::{EXPLAIN_CSS, EXPLAIN_JS};
 use super::export::{EXPORT_CSS, EXPORT_JS};
 use super::look::LOOK_JS;
@@ -43,9 +44,15 @@ pub fn index_html() -> String {
     <details class="pr-insight-export" hidden><summary>Export</summary><div></div></details>
     <button type="button" class="pr-insight-notes-open" aria-expanded="false" hidden>Notes</button>
   </div>
+  <div class="pr-insight-ask" role="search" hidden>
+    <input type="text" maxlength="1000" autocomplete="off" aria-label="Ask in words" placeholder="Ask in words, such as: sales by region this year">
+    <button type="button">Ask</button>
+    <p role="status" hidden></p>
+  </div>
   <div class="pr-insight-bar" role="group" aria-label="Filters"></div>
   <div class="pr-insight-filters" aria-label="Selections"></div>
   <p class="pr-insight-notice" hidden></p>
+  <div class="pr-insight-asked" role="region" aria-label="Asked in words" hidden></div>
   <div class="pr-insight-pages"></div>
   <aside class="pr-insight-notes" aria-label="Notes" hidden></aside>
   <aside class="pr-insight-explained" aria-label="Explain" hidden></aside>
@@ -296,6 +303,7 @@ body { margin: 0; }
     s.push_str(NOTES_CSS);
     s.push_str(EXPORT_CSS);
     s.push_str(EXPLAIN_CSS);
+    s.push_str(ASK_CSS);
     s
 }
 
@@ -331,11 +339,13 @@ pub fn index_js() -> String {
 // `globalThis.prInsightSetSlicers(json)` with the application's slicers (a form's InsightFilters:
 // field names and values, never SQL), and `globalThis.prInsightSetView(json)` with how the page is
 // laid out and used (a form's InsightFormFactor and InsightMode): `{formFactor, mode, kioskSeconds,
-// notes, export}`, where `formFactor` is `desktop`, `tablet`, `phone`, `paper` (the page as the sheets it prints on) or empty (the page's
+// notes, ask, export}`, where `formFactor` is `desktop`, `tablet`, `phone`, `paper` (the page as the sheets it prints on) or empty (the page's
 // own width chooses), and
 // `mode` is `interactive`, `readonly` (a click or a drag selects nothing) or `kiosk` (the next page
 // every `kioskSeconds`, the wait starting again at each gesture). A host may set
-// `globalThis.prInsightView` to the same object before this script runs, for the first layout.
+// `globalThis.prInsightView` to the same object before this script runs, for the first layout. It may ask the insight in
+// words with `globalThis.prInsightAsk(question)` (a form's InsightAsk), and hears how each question ended, the reader's
+// too, in a note: `{note: 'asked', question, answer, error}`.
 //
 // A host that can save a file offers `save(files)`, `files` being `[{name, text}]`: the page then has an Export button with
 // the formats of the view's `export` (`Insight` there: the ones the insight lists).
@@ -345,7 +355,7 @@ pub fn index_js() -> String {
 // `{t: 'pr-insight-hello'}` to its parent and takes one MessagePort, from its parent only, in a
 // `{t: 'pr-insight-host', view}` answer. Over that port it sends `{t: 'call', id, frame}` and
 // `{t: 'note', note}` and `{t: 'save', files}`, and it hears `{t: 'answer', id, ok, returning | error}`, `{t: 'slicers', json}`,
-// `{t: 'page', id}` and `{t: 'view', json}`. The frame's origin is opaque, so the page can reach
+// `{t: 'page', id}`, `{t: 'view', json}` and `{t: 'ask', question}`. The frame's origin is opaque, so the page can reach
 // neither the player's document nor its storage. Without a host the page is laid out and says where
 // to open it.
 //
@@ -379,7 +389,7 @@ const state = {
   running: new Map(), // visual id → its animation's token
   brushing: null,
   suppressClick: false,
-  view: { formFactor: '', mode: 'interactive', kioskSeconds: 30, notes: false, export: [] }, // prInsightSetView
+  view: { formFactor: '', mode: 'interactive', kioskSeconds: 30, notes: false, ask: false, export: [] }, // prInsightSetView
 };
 
 const call = (fn, arg) => JSON.parse(part[fn](JSON.stringify(arg)));
@@ -459,6 +469,7 @@ function layout(entering) {
   showBoard();
   notesDrawn();
   explainShown();
+  askedDrawn();
 }
 
 // What a dashboard page prints: its visuals as they are now.
@@ -598,6 +609,7 @@ async function show(page) {
     notice.hidden = false;
     return;
   }
+  askedAgain();
   await Promise.all(call('requests', { page, version: state.version }).map(ask));
   if (page === state.page) showBoard();
 }
@@ -715,7 +727,9 @@ function gesture(kind, arg) {
   const asked = new Set(out.requests.map((r) => r.visual));
   // The others keep their data; their highlight may have changed (the selecting visual, the one before).
   for (const [visual, answer] of state.answers) if (!asked.has(visual)) draw(visual, answer, 1, null);
-  if (host && typeof host.call === 'function') Promise.all(out.requests.map(ask)).then(showBoard);
+  if (!host || typeof host.call !== 'function') return;
+  askedAgain();
+  Promise.all(out.requests.map(ask)).then(showBoard);
 }
 
 // A reader's gesture: refused in ReadOnly, and in Kiosk it starts the page's wait again.
@@ -797,7 +811,7 @@ function setView(v) {
   const seconds = Number(v?.kioskSeconds) > 0 ? Number(v.kioskSeconds) : 30;
   const changed = ff !== state.view.formFactor;
   const was = state.view.mode;
-  state.view = { formFactor: ff, mode, kioskSeconds: seconds, notes: v?.notes === true, export: Array.isArray(v?.export) ? v.export.map(String) : [] };
+  state.view = { formFactor: ff, mode, kioskSeconds: seconds, notes: v?.notes === true, ask: v?.ask === true, export: Array.isArray(v?.export) ? v.export.map(String) : [] };
   root.dataset.mode = mode;
   if (mode !== was) renderChips(currentChips); // a chip's × is off in ReadOnly, and so is the bar
   bar.inert = mode === 'readonly';
@@ -805,6 +819,7 @@ function setView(v) {
   notesShown();
   exportShown();
   explainShown();
+  askShown();
   kioskWait();
 }
 
@@ -833,6 +848,7 @@ function kioskWait() {
     s.push_str(NOTES_JS);
     s.push_str(EXPORT_JS);
     s.push_str(EXPLAIN_JS);
+    s.push_str(ASK_JS);
     s.push_str(
         r###"
 // ── start ─────────────────────────────────────────────────────────────────────
@@ -867,6 +883,7 @@ function frameHost() {
         } else if (d.t === 'slicers') globalThis.prInsightSetSlicers(d.json);
         else if (d.t === 'page') globalThis.prInsightShowPage(d.id);
         else if (d.t === 'view') globalThis.prInsightSetView(d.json);
+        else if (d.t === 'ask') globalThis.prInsightAsk(d.question);
       };
       if (e.data.view) globalThis.prInsightView = e.data.view;
       resolve({
@@ -918,6 +935,7 @@ async function start() {
   state.started = true;
   notes.takes = summary.notes === true;
   notes.pages = summary.pages;
+  asking.takes = summary.ask === true;
   exportable = summary.export || [];
   note({ note: 'ready' });
   // The page the application asked for before the page started (a desktop host names it beforehand, a browser host
@@ -926,6 +944,7 @@ async function start() {
   const shown = show(summary.pages.some((p) => p.id === wanted) ? wanted : summary.pages[0].id);
   notesShown();
   exportShown();
+  askShown();
   await shown;
 }
 

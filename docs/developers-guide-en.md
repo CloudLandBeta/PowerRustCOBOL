@@ -23038,7 +23038,7 @@ pages, a ComboBox that filters by channel and a line that reports what the user 
 | `InsightSetFilter( field value )` | Filters on `field = value`, as a slicer does. It replaces any filter on that field and applies to every visual whose query has the field. An empty value removes the field's filter. |
 | `InsightClearFilters()` | Clears the filters and the selection. |
 | `InsightRefresh()` | Reads the record again. For a live reference, a version published since is opened (verified first) and `onInsightVersionChanged` raised, on the page the reader was on when the new version has it. An insight archived or removed since raises `onInsightArchived` and stays shown. On a web form the record is the site's `live.json`, and the Backend vouches for the new version before it is shown. |
-| `InsightAsk( text )` | Asking in words comes with a later version. Today it raises `onError` saying so. |
+| `InsightAsk( text )` | Asks the insight a question in words, of up to 1,000 characters, as the reader does in the page's ask bar. It returns at once; `onInsightAsked` is raised when the question is answered, or `onError` when it could not be asked. See *Asking in words* below. |
 | `InsightExport( format path )` | On a desktop form, writes the page shown to the file `path`: its data as `CSV`, `JSON`, `XML` or `SQL`, or the page as `PDF` or `PNG`. `InsightAllowExport` must list the format. See *Exporting an insight's page* below. |
 
 **A paper report page on a form** (*Paper report pages*, 27.3) shows its sheets in the Viewer. On the
@@ -23134,15 +23134,16 @@ second view's when the Viewer is split.
 | `InsightAllowNotes` | Shows the insight's notes, when the insight takes them: see *Notes* below. Off by default. |
 | `InsightAllowExport` | The formats an export may have, separated by commas (`CSV,JSON,PDF`), or `All`. `Insight` stands for the formats the insight itself lists. They hold for `InsightExport` and, in a browser, for the page's **Export** button. Empty, the default, allows none. |
 | `InsightAllowShare` | Lets `Share()` hand the page to the operating system as a PDF, on a desktop form. Off by default. |
-| `InsightAskBar` | Permission for asking in words, which comes with a later version. Off by default. |
+| `InsightAskBar` | Shows the bar where the reader asks in words, and allows `InsightAsk`, when the insight takes questions: see *Asking in words* below. Off by default. |
 | `InsightVersion` | Read-only: the version shown, with `@Live` resolved. |
 | `InsightSelection` | Read-only: what the user selected, as JSON: `{"brushed":true,"values":["Mar","Apr"],"visual":"v-line"}`. Empty when nothing is selected. |
 | `ClickedVisual`, `ClickedField`, `ClickedValue` | Read-only, in `onInsightVisualClick`: the visual clicked, and the field and value at the point. |
+| `AskedQuestion`, `AskedAnswer` | Read-only, in `onInsightAsked`: the question, and the title of the visual that answers it, or why the insight has none. |
 | `Format` | `Insight` once an insight has loaded. |
 
 **Events:** `onInsightVisualClick`, `onInsightSelectionChanged`, `onInsightFilterChanged`,
-`onInsightVersionChanged` and `onInsightArchived`, besides the Viewer's own `onLoaded` and
-`onError`. (`onInsightAsked` belongs to asking in words, which comes later.)
+`onInsightAsked`, `onInsightVersionChanged` and `onInsightArchived`, besides the Viewer's own
+`onLoaded` and `onError`.
 
 **Notes.** People who read an insight can write to each other about it, in the insight itself. Two
 settings turn this on:
@@ -23172,6 +23173,56 @@ when they open the insight; no message is sent. The name can be the person's e-m
   leaves in place: include it in your backups. While you develop, they are in the insight's own folder,
   in `notes/`, and are never published or packaged.
 - `InsightMode` `ReadOnly` shows the notes and lets nobody write; `Kiosk` does not show them.
+
+**Asking in words.** A reader can type a question, such as *sales by region this year*, and the page
+shows the visual that answers it, above its own. A language model chooses the visual; the Backend reads
+the data. Three settings turn this on:
+
+1. In the Studio, open **Page**, beside the page tabs, and tick **Readers can ask in words**. Then
+   publish: each version keeps the setting it was published with.
+2. On the form, set the Viewer's `InsightAskBar` to `true`. The page of its own that a Web project gives
+   an insight (27.8) shows the bar without a setting.
+3. In `backend/backend.toml`, name the model. The names are an AgentObject's:
+
+   ```toml
+   [[configuration]]
+   name = "INSIGHT-ASK"
+   AgentAPI = "anthropic"
+   AgentModel = "the-model-you-chose"
+   AgentAPIKey = "env:INSIGHT_ASK_KEY"
+   ```
+
+   `AgentAPI` is `anthropic`, `openai`, or any other name for a service that speaks OpenAI's Chat
+   Completions; such a service also needs `AgentURL`, the address of its API, which may be a model on your
+   own computer (`http://localhost:11434/v1`). `ReasoningEffort` is optional. A Backend whose
+   `INSIGHT-ASK` is wrong does not start, and says why.
+
+Below its title, an asked visual says what it shows, such as *Sum of Revenue by Region · Year: 2026*:
+check it, because a model can misread a question. When the insight does not hold what was asked, the bar
+says so.
+
+- **The model receives the question and the names, labels and types of the fields the reader may see.** It
+  never receives rows, SQL, table names or your keys. The questions do leave your Backend for the service you
+  named, so tell your readers.
+- **The Backend reads the data as it does for every visual**: only the insight's own queries, as the
+  signed-in reader, with the row and column policies and the page's filters.
+- The answers are the reader's own. They follow the page's filters, are not printed or exported, and are
+  gone when the page closes. The page keeps the last six.
+- Each question is a request your model's provider may charge for. The Backend's limits on calls hold for it,
+  and its log records who asked and on which insight, not the question.
+- With `InsightMode` `ReadOnly` the bar is hidden and the program may still ask; `Kiosk` has neither.
+
+A program can ask too:
+
+```cobol
+      *> BTN-ASK, onClick
+           VWR-SALES::InsightAsk( TXT-QUESTION::Text )
+
+      *> VWR-SALES, onInsightAsked
+           MOVE    SPACES                        TO    LBL-STATUS::Caption
+           STRING    VWR-SALES::AskedQuestion::Trim() ": " VWR-SALES::AskedAnswer::Trim()
+               INTO LBL-STATUS::Caption
+```
 
 **Layouts.** `Web` is the interactive page. `Print` and `Page` show the page's print layout, with its
 data, as `Paper` does. (`Page`, a document's own default, becomes `Web` when an insight loads: use `Print`

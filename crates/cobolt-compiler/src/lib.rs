@@ -9025,7 +9025,7 @@ pub fn property_reference(name: &str) -> Option<(&'static str, &'static str)> {
         "InsightFormFactor" => ("one of: `Auto` | `Desktop` | `Tablet` | `Phone` | `Paper` (default `Auto`)", "Viewer, per view, for an `insight:` source. Which of the insight's layouts its pages are drawn in. `Auto` chooses by the control's own width, never the window's; `Paper` shows the print layout, whatever the `Layout`: a dashboard page's visuals on landscape sheets, dark on white, or a paper report page's sheets."),
         "InsightMode" => ("one of: `Interactive` | `ReadOnly` | `Kiosk` (default `Interactive`)", "Viewer, per view, for an insight. `Interactive`: a click selects and cross-filters the other visuals. `ReadOnly`: the page is shown and selecting does nothing. `Kiosk`: the Viewer's toolbar is hidden and the next page is shown every 30 seconds while nobody touches the page."),
         "InsightIdentity" => ("a control's name, or empty", "Viewer, per view, for an insight. On the desktop, the control whose signed-in user the insight's backend sees, so the row and column policies apply to that user. It names an AwsCognito control of the same form (the Authentication control is for web and mobile forms). Each of the insight's data calls carries that user's access token, read when the call is made, and the page never sees it. With no one signed in, the calls fail and the visuals say so. A name that is not an AwsCognito control of the form, or whose `Connection` the application does not have, sets `LastError` and raises `onError`, and the insight does not run. Empty: the application's own identity (its `COBOLT_BACKEND_TOKEN`, or none). A local Backend with `[auth] local_os_user = true` answers a call that carries none as the computer's operating-system user, its groups as roles. Warning: any program on that computer can then call the Backend as that user."),
-        "InsightAskBar" => (BOOL_DOMAIN, "Viewer, per view, for an insight. Shows the bar where the user asks the insight a question in words, and allows `InsightAsk`. Default off. Asking in words comes with Generative BI in a later version; until then `InsightAsk` raises `onError` saying so."),
+        "InsightAskBar" => (BOOL_DOMAIN, "Viewer, per view, for an insight. Shows the bar where the user asks the insight a question in words, and allows `InsightAsk`. Default off. The insight must take questions too (**Readers can ask in words**, in the Studio), and its Backend must name a model."),
         "InsightAllowNotes" => (BOOL_DOMAIN, "Viewer, per view, for an insight. Shows the insight's notes: a button opens them beside the page, each visual says how many it has, and the signed-in user writes a note about the insight, a page, a visual or a value of it, answers one, mentions a person with `@name`, and resolves it. The insight must take notes too (its *Readers can write notes*, in the Studio, as it was when the version was published). The notes are kept by the Backend, belong to the insight and not to a version, and are read by everyone who can open it, except one on a value of a column their policies hide. Not shown in `Kiosk`; only read in `ReadOnly`. Default off."),
         "InsightAllowExport" => ("a list of `CSV`, `JSON`, `XML`, `SQL`, `PDF`, `PNG`, or `All`, or `Insight`; empty allows none", "Viewer, per view, for an insight. The formats an export may have, separated by commas: `\"CSV,JSON,PDF\"`. They are the ones `InsightExport` may write, and in a browser the ones of data (`CSV`, `JSON`, `XML`, `SQL`) are offered by the page's own **Export** button. `Insight` stands for the formats the insight itself lists (its *Readers can save the data of a page as*, in the Studio, as it was when the version was published). Empty (the default) allows none; an export of a format not listed raises `onError` naming it."),
         "InsightAllowShare" => (BOOL_DOMAIN, "Viewer, per view, for an insight. Lets `Share()` hand the current page to the operating system as a PDF. Default off: `Share()` raises `onError` saying so."),
@@ -9037,6 +9037,8 @@ pub fn property_reference(name: &str) -> Option<(&'static str, &'static str)> {
         "ClickedVisual" => ("text, runtime-only, read-only", "Viewer, in `onInsightVisualClick`. The id of the visual the user clicked."),
         "ClickedField" => ("text, runtime-only, read-only", "Viewer, in `onInsightVisualClick`. The field of the point, bar, slice or cell clicked."),
         "ClickedValue" => ("text, runtime-only, read-only", "Viewer, in `onInsightVisualClick`. The value of that field at the point clicked."),
+        "AskedQuestion" => ("text, runtime-only, read-only", "Viewer, in `onInsightAsked`. The question the user or the program asked the insight in words."),
+        "AskedAnswer" => ("text, runtime-only, read-only", "Viewer, in `onInsightAsked`. The title of the visual that answers the question, or why the insight has none."),
         "Progress" => ("`0`–`100`, read-only", "Viewer. How far a document is through opening. `onLoadProgress` reports it as it climbs and `onLoaded` follows at 100."),
         "BorderTransparency" => (
             "`0`–`100`",
@@ -10224,7 +10226,7 @@ fn event_reference(name: &str) -> &'static str {
         "onInsightVisualClick" => "the user clicked a point, bar, slice, tile or cell of an insight's visual — `ClickedVisual`, `ClickedField` and `ClickedValue` say which",
         "onInsightSelectionChanged" => "the insight's cross-filter changed — a selection made, extended or cleared; `InsightSelection` holds it as the visual and its values",
         "onInsightFilterChanged" => "the insight's filters changed — `InsightSetFilter`, `InsightClearFilters` or the filter bar; `InsightFilters` holds them",
-        "onInsightAsked" => "a question asked in the insight's ask bar was answered",
+        "onInsightAsked" => "a question asked in words was answered, in the insight's ask bar or with `InsightAsk`: `AskedQuestion` holds the question and `AskedAnswer` the title of the visual that answers it, or why the insight has none",
         "onInsightVersionChanged" => "`InsightRefresh()` found another version live and opened it; `InsightVersion` holds its number",
         "onInsightArchived" => "`InsightRefresh()` found the insight archived or removed; the page shown stays until `Source` changes",
         "onImageLoaded" => "the image finished loading",
@@ -10718,7 +10720,7 @@ pub fn control_method_docs(name: &str) -> Vec<(&'static str, &'static str)> {
             ),
             (
                 "InsightAsk(text: String)",
-                "Insight. Ask the insight a question in words; needs `InsightAskBar`. Asking in words comes with Generative BI in a later version: in this one it raises `onError` saying so.",
+                "Insight. Ask the insight a question in words; needs `InsightAskBar`. The page shows the visual that answers it, then `onInsightAsked` is raised, or `onError` when it could not be asked.",
             ),
             (
                 "InsightExport(format: String, path: String)",
@@ -12399,7 +12401,7 @@ fn methods_reference_doc() -> String {
                 ("JumpToLatest()", "Scroll to the end of the conversation, clear the new-content indicator and re-enable automatic following."),
                 ("InsightGoToPage(name: String)", "Insight (spec 117): show the page `name`; `Page` follows. An unknown page raises `onError` listing the pages."),
                 ("InsightSetFilter(field: String, value: String) / InsightClearFilters()", "Insight: filter on `field = value` as a slicer does (replacing the field's filter), or clear the filters and the selection. `onInsightFilterChanged` follows."),
-                ("InsightAsk(text: String)", "Insight: ask in words; needs `InsightAskBar`. In this version it raises `onError`: asking comes with Generative BI."),
+                ("InsightAsk(text: String)", "Insight: ask a question in words, of 1 to 1000 characters; needs `InsightAskBar` and an insight that takes questions. The page shows the visual that answers it; `onInsightAsked` follows, with `AskedQuestion` and `AskedAnswer`, or `onError`."),
                 ("InsightExport(format: String, path: String)", "Insight: export as `CSV`, `JSON`, `XML`, `SQL`, `PDF` or `PNG` when `InsightAllowExport` lists it. Desktop forms only: in a browser the page has its own **Export** button. `SaveAsPdf` writes the current page."),
                 ("InsightRefresh()", "Insight: read the record again; a new live version raises `onInsightVersionChanged`, an archived insight `onInsightArchived`."),
             ],
@@ -16169,6 +16171,8 @@ generated = ["generated/inner-form1.cbl"]
             "InsightRefresh()",
             "PrintedSheets",
             "ClickedValue",
+            "AskedQuestion",
+            "AskedAnswer",
         ]
         .iter()
         .map(|s| s.to_string())

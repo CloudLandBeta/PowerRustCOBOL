@@ -94,7 +94,8 @@ pub struct ExecOptions {
     /// the server's own scheduler and by the operator's `insight refresh`, never for a WebSocket call. A development
     /// run allows any caller's.
     pub refreshes: bool,
-    /// How that refresh's connectors reach their services (spec 118 T22): given by the server to its own refreshes only.
+    /// How that refresh's connectors reach their services (spec 118 T22), given by the server to its own refreshes; for
+    /// any other call, the model that answers an insight's questions, when the settings name one (spec 117 M10).
     pub outside: Option<Arc<dyn Outside>>,
 }
 

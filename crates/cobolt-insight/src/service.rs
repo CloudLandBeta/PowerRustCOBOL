@@ -30,6 +30,7 @@ use std::fmt;
 use crate::cross::{literal_for, plan, CrossFilter, FilterValues, Filters, Selection, Slicer};
 use crate::fields::{query_fields, resolve, Catalog, FieldKind, QueryField};
 use crate::model::{ColumnType, ColumnAction, SemanticModel};
+use crate::ask::{AskedOf, Asking, Plan as AskedPlan, Question, ASKED_VISUAL, ASK_VISUAL};
 use crate::notes::{NotesAsk, Person, NOTES_VISUAL};
 use crate::sql::{self, Aggregate, ColumnRef, Columns, Join, JoinKind, Literal, Predicate, SelectItem, Sent, SentItem, TableRef};
 
@@ -435,10 +436,14 @@ pub mod refusal {
     pub const NOTES: &str = "insight note refused";
     /// The insight is shared with others, and the caller is not one of them (§13).
     pub const SHARING: &str = "insight not shared with the caller";
+    /// The version takes no questions in words, or the visual asked for is no plan of it (M10).
+    pub const ASK: &str = "insight question refused";
     /// Every note, for a test that holds the log to them.
-    pub const ALL: [&str; 12] = [REQUEST, VERSION, VISUAL, FILTERS, DAMAGED, STATEMENT, MANIFEST, EXTRACT, REFRESH, PRINT, NOTES, SHARING];
+    pub const ALL: [&str; 13] = [REQUEST, VERSION, VISUAL, FILTERS, DAMAGED, STATEMENT, MANIFEST, EXTRACT, REFRESH, PRINT, NOTES, SHARING, ASK];
     /// Not a refusal: a program printed a paper report page as the caller (T83). It is audited with the code 0.
     pub const PRINTED: &str = "insight report printed";
+    /// Not a refusal: a reader's question in words went to a model (M10). It is audited with the code 0.
+    pub const ASKED: &str = "insight question asked";
 }
 
 /// One `INSIGHT-QUERY` record, read.
@@ -542,7 +547,7 @@ impl About {
         };
         let field = |name: &str| plain_name(&raw(name));
         // A manifest request (P13) is audited as one, though `@` is no plain name.
-        let visual = Some(raw("IQ-VISUAL")).filter(|v| [MANIFEST_VISUAL, REFRESH_VISUAL, VALUES_VISUAL, ROWS_VISUAL, NOTES_VISUAL].contains(&v.as_str())).unwrap_or_else(|| field("IQ-VISUAL"));
+        let visual = Some(raw("IQ-VISUAL")).filter(|v| [MANIFEST_VISUAL, REFRESH_VISUAL, VALUES_VISUAL, ROWS_VISUAL, NOTES_VISUAL, ASK_VISUAL, ASKED_VISUAL].contains(&v.as_str())).unwrap_or_else(|| field("IQ-VISUAL"));
         About { insight: field("IQ-INSIGHT"), version: field("IQ-VERSION"), page: field("IQ-PAGE"), visual }
     }
 }
@@ -894,6 +899,8 @@ enum What {
     Visual { page: String, visual: String, filters: FilterValues },
     Rows { page: String, of: RowsOf },
     Values(ValuesOf),
+    /// The visual a model chose for a question (M10).
+    Planned { page: String, visual: Box<crate::model::Visual>, plan: AskedPlan, filters: FilterValues },
 }
 
 impl Asked {
@@ -903,7 +910,7 @@ impl Asked {
             String::from_utf8_lossy(&record[from.min(record.len())..(from + QUERY_LAYOUT[k].1).min(record.len())]).trim().to_string()
         };
         let visual = raw(4);
-        if visual != VALUES_VISUAL && visual != ROWS_VISUAL {
+        if ![VALUES_VISUAL, ROWS_VISUAL, ASKED_VISUAL].contains(&visual.as_str()) {
             let q = InsightQuery::from_record(record)?;
             return Ok(Asked { insight: q.insight, version: q.version, what: What::Visual { page: q.page, visual: q.visual, filters: q.filters } });
         }
@@ -918,6 +925,9 @@ impl Asked {
         let malformed = |message| Refused { message };
         let what = if visual == ROWS_VISUAL {
             What::Rows { page: raw(3), of: RowsOf::from_json(&body).map_err(malformed)? }
+        } else if visual == ASKED_VISUAL {
+            let of = AskedOf::from_json(&body).map_err(malformed)?;
+            What::Planned { page: raw(3), visual: Box::new(of.plan.visual()), filters: of.all_filters(), plan: of.plan }
         } else {
             What::Values(ValuesOf::from_json(&body).map_err(malformed)?)
         };
@@ -1219,20 +1229,24 @@ pub fn answer_run_with(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&st
             Err((note, r)) => (Answer::refused(r, note, about), None),
         };
     }
+    if let Some(asked) = question_asked(record) {
+        return match question_answer(root, asked, claim, roles, groups_claims, drafts) {
+            Ok(run) => (Answer { status: STATUS_RUN, message: String::new(), statement: String::new(), refused: Some(refusal::ASKED), about }, Some(run)),
+            Err((note, r)) => (Answer::refused(r, note, about), None),
+        };
+    }
     let (a, plan) = answer_planned(root, record, claim, roles, groups_claims, max_rows, drafts);
     (a, plan.map(crate::exec::Run::new))
 }
 
-/// What a notes request ([`NOTES_VISUAL`]) names: the insight, the version and what it asks; `None` for any other.
-fn notes_asked(record: &[u8]) -> Option<Result<(String, String, NotesAsk), Refused>> {
+/// The insight, the version and the body of a request for one of `visuals`, with which of them it is; `None` for any other.
+fn body_asked(record: &[u8], visuals: &[&'static str]) -> Option<(&'static str, Result<(String, String, String), Refused>)> {
     let raw = |k: usize| -> String {
         let from: usize = QUERY_LAYOUT[..k].iter().map(|(_, w)| w).sum();
         String::from_utf8_lossy(&record[from.min(record.len())..(from + QUERY_LAYOUT[k].1).min(record.len())]).trim().to_string()
     };
-    if raw(4) != NOTES_VISUAL {
-        return None;
-    }
-    Some((|| {
+    let visual = visuals.iter().copied().find(|v| *v == raw(4))?;
+    let read = || {
         if raw(0).parse::<u32>().ok() != Some(QUERY_CONTRACT) {
             return refused(format!("IQ-CONTRACT is “{}”; this backend reads contract {QUERY_CONTRACT}.", raw(0)));
         }
@@ -1240,22 +1254,67 @@ fn notes_asked(record: &[u8]) -> Option<Result<(String, String, NotesAsk), Refus
         if raw(5).parse::<usize>().ok() != Some(body.len()) {
             return refused(format!("IQ-FILTERS-LEN is “{}”; IQ-FILTERS holds {} bytes.", plain_name(&raw(5)), body.len()));
         }
-        Ok((raw(1), raw(2), NotesAsk::from_json(&body).map_err(|message| Refused { message })?))
-    })())
+        Ok((raw(1), raw(2), body))
+    };
+    Some((visual, read()))
+}
+
+/// What a notes request ([`NOTES_VISUAL`]) names: the insight, the version and what it asks; `None` for any other.
+fn notes_asked(record: &[u8]) -> Option<Result<(String, String, NotesAsk), Refused>> {
+    let (_, read) = body_asked(record, &[NOTES_VISUAL])?;
+    Some(read.and_then(|(id, version, body)| Ok((id, version, NotesAsk::from_json(&body).map_err(|message| Refused { message })?))))
+}
+
+/// What a question ([`ASK_VISUAL`]) names: the insight, the version and the question; `None` for any other request.
+fn question_asked(record: &[u8]) -> Option<Result<(String, String, Question), Refused>> {
+    let (_, read) = body_asked(record, &[ASK_VISUAL])?;
+    Some(read.and_then(|(id, version, body)| Ok((id, version, Question::from_json(&body).map_err(|message| Refused { message })?))))
+}
+
+/// The run that asks the Backend's model about [`question_asked`], told of the fields this reader's policies show them.
+fn question_answer(root: &std::path::Path, asked: Result<(String, String, Question), Refused>, claim: &dyn Fn(&str) -> String, roles: &[String], groups_claims: &str, drafts: Drafts) -> Result<crate::exec::Run, Stopped> {
+    let (id, version, question) = asked.map_err(at(refusal::REQUEST))?;
+    let served = served_to(root, &id, &version, claim, roles, groups_claims, drafts)?;
+    let no = |message: String| (refusal::ASK, Refused { message });
+    if !served.insight.ask {
+        return Err(no(format!("{} takes no questions.", served.insight.name)));
+    }
+    let (curated, _) = crate::flow::Curated::all(served.flows, &served.sources, &served.providers);
+    let today = crate::formula::EvalContext::now();
+    let catalog = Catalog::new(&served.sources, served.model.as_ref()).and_then(|c| c.with_curated(&curated, today)).map_err(|e| (refusal::DAMAGED, Refused { message: e.message }))?;
+    let identity = identity_of(&catalog, claim, roles, groups_claims);
+    let mut fields: BTreeMap<String, Vec<QueryField>> = BTreeMap::new();
+    for q in &served.insight.queries {
+        let Ok(frozen) = q.parsed() else { continue };
+        let Ok(own) = resolve(&frozen, &catalog) else { continue };
+        let shown: Vec<QueryField> = own.iter().filter(|f| sees_field(f, &frozen, &catalog, &identity) == Sees::Values).cloned().collect();
+        if !shown.is_empty() {
+            fields.insert(q.id.clone(), shown);
+        }
+    }
+    if fields.is_empty() {
+        return Err(no("Your access shows none of this insight's data.".into()));
+    }
+    Ok(crate::exec::Run::asking(Asking::new(&served.insight, fields, &crate::state::now_utc()[..10], &question)))
+}
+
+/// What `version` of `id` serves to this caller: its version is one, this Backend serves it, and it is shared with them.
+fn served_to(root: &std::path::Path, id: &str, version: &str, claim: &dyn Fn(&str) -> String, roles: &[String], groups_claims: &str, drafts: Drafts) -> Result<Served, Stopped> {
+    safe_id(id).map_err(at(refusal::REQUEST))?;
+    if !version.eq_ignore_ascii_case("draft") {
+        version_number(version).map_err(at(refusal::REQUEST))?;
+    } else if drafts == Drafts::Refused {
+        return Err((refusal::VERSION, Refused { message: format!("{id} is asked for its draft; this Backend serves published versions only.") }));
+    }
+    shared_with(root, id, claim, roles, groups_claims, drafts)?;
+    load(root, id, version).map_err(at(refusal::VERSION))
 }
 
 /// The answer to a notes request: what it asks is done, then the insight's notes as the caller may read them.
 fn notes_answer(root: &std::path::Path, asked: Result<(String, String, NotesAsk), Refused>, claim: &dyn Fn(&str) -> String, roles: &[String], groups_claims: &str, drafts: Drafts) -> Result<crate::exec::Run, Stopped> {
     let (id, version, ask) = asked.map_err(at(refusal::REQUEST))?;
-    safe_id(&id).map_err(at(refusal::REQUEST))?;
-    if !version.eq_ignore_ascii_case("draft") {
-        version_number(&version).map_err(at(refusal::REQUEST))?;
-    } else if drafts == Drafts::Refused {
-        return Err((refusal::VERSION, Refused { message: format!("{id} is asked for its draft; this Backend serves published versions only.") }));
-    }
-    shared_with(root, &id, claim, roles, groups_claims, drafts)?;
+    let served = served_to(root, &id, &version, claim, roles, groups_claims, drafts)?;
     let no = |message: String| (refusal::NOTES, Refused { message });
-    let served = load(root, &id, &version).map_err(at(refusal::VERSION))?;
     if !served.insight.notes {
         return Err(no(format!("{} takes no notes.", served.insight.name)));
     }
@@ -1310,7 +1369,7 @@ fn notes_answer(root: &std::path::Path, asked: Result<(String, String, NotesAsk)
 }
 
 /// Whether a reader may see the values of a visual's field.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Sees {
     Values,
     Nothing,
@@ -1324,11 +1383,14 @@ fn sees(insight: &crate::model::Insight, catalog: &Catalog, identity: &Identity,
         let v = insight.pages.iter().find(|p| p.id == page)?.visuals.iter().find(|v| v.id == visual)?;
         let frozen = insight.queries.iter().find(|q| q.id == v.query)?.parsed().ok()?;
         let fields = resolve(&frozen, catalog).ok()?;
-        let sent = crate::cross::distinct(fields.iter().find(|f| f.name == field)?, &frozen);
-        Some((sent, frozen))
+        Some(sees_field(fields.iter().find(|f| f.name == field)?, &frozen, catalog, identity))
     };
-    let Some((sent, frozen)) = asked() else { return Sees::Unknown };
-    match run(&sent, &frozen, catalog, &[], identity, 0) {
+    asked().unwrap_or(Sees::Unknown)
+}
+
+/// What `identity` sees of the field `f` of the query `frozen`.
+fn sees_field(f: &QueryField, frozen: &sql::Query, catalog: &Catalog, identity: &Identity) -> Sees {
+    match run(&crate::cross::distinct(f, frozen), frozen, catalog, &[], identity, 0) {
         Ok(Outcome::Run { restricted, .. }) if restricted.is_empty() => Sees::Values,
         _ => Sees::Nothing,
     }
@@ -1415,6 +1477,12 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
             (Some((page, visual)), visual.query.as_str())
         }
         What::Values(v) => (None, v.query.as_str()),
+        What::Planned { page: p, visual, .. } => {
+            if !served.insight.ask {
+                return Err((refusal::ASK, Refused { message: format!("{} takes no questions.", served.insight.name) }));
+            }
+            (Some((page_named(p)?, &**visual)), visual.query.as_str())
+        }
     };
     let query = served.insight.queries.iter().find(|x| x.id == query_id).ok_or_else(|| visual_unknown(format!("{} names no query “{query_id}”.", q.insight)))?;
     let frozen = query.parsed().map_err(|e| (refusal::DAMAGED, Refused { message: format!("The version's query {} does not parse: {e}", query.id) }))?;
@@ -1445,13 +1513,19 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
         .map_err(|e| (refusal::DAMAGED, Refused { message: e.message }))?;
     let (sent, reach_notes) = match (&q.what, shown) {
         (What::Visual { filters, .. }, Some((page, visual))) => statement_for(&served.insight, page, visual, &frozen, &catalog, filters)?,
+        (What::Planned { plan, filters, .. }, Some((page, visual))) => {
+            // Checked again: what a page sends back need not be what the model answered.
+            let own = resolve(&frozen, &catalog).map_err(|e| (refusal::DAMAGED, Refused { message: e.message }))?;
+            plan.check(&BTreeMap::from([(plan.query.clone(), own)])).map_err(|message| (refusal::ASK, Refused { message }))?;
+            statement_for(&served.insight, page, visual, &frozen, &catalog, filters)?
+        }
         (What::Rows { page, of }, _) => {
             let page = page_named(page)?;
             let paper = page.paper.as_ref().expect("a rows request found its paper page above");
             rows_statement(&served.insight, page, paper, query_id, &frozen, &catalog, &of.slicers)?
         }
         (What::Values(v), _) => (values_statement(&served.insight, v, &frozen, &catalog)?, Vec::new()),
-        (What::Visual { .. }, None) => unreachable!("a visual's request found its visual above"),
+        (What::Visual { .. } | What::Planned { .. }, None) => unreachable!("a visual's request found its visual above"),
     };
     // An insight without a model reads queries only (spec 124 R19): a raw table would be read around the policies a
     // query's Output carries, and no model gives it any.

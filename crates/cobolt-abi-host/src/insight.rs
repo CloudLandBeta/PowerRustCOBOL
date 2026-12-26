@@ -47,7 +47,7 @@ pub fn answer_text(frame: &[u8]) -> Result<String, String> {
 }
 
 /// The events an insight raises on its Viewer, by name (a host queues an event by a static name).
-pub const EVENTS: [&str; 9] = [
+pub const EVENTS: [&str; 10] = [
     "onLoadProgress",
     "onLoaded",
     "onError",
@@ -55,6 +55,8 @@ pub const EVENTS: [&str; 9] = [
     "onInsightSelectionChanged",
     "onInsightPageChanged",
     "onInsightFilterChanged",
+    // A question in words, answered (M10).
+    "onInsightAsked",
     // `InsightRefresh` (T63).
     "onInsightVersionChanged",
     "onInsightArchived",
@@ -67,6 +69,14 @@ pub fn event_name(name: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every event the Viewer raises for an insight on the desktop is one the browser can queue.
+    #[test]
+    fn the_browser_knows_every_event_of_an_insight() {
+        for e in cobolt_forms::viewer_insight::EVENTS {
+            assert_eq!(event_name(e), Some(e));
+        }
+    }
 
     #[test]
     fn the_insight_ids_are_a_range_of_their_own() {

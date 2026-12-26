@@ -69,6 +69,69 @@ pub enum Api {
     OpenAi,
 }
 
+impl Api {
+    /// Where the requests go, under the address `base`.
+    pub(crate) fn address(self, base: &str) -> String {
+        let base = base.trim_end_matches('/');
+        match self {
+            Api::Anthropic => format!("{base}/messages"),
+            Api::OpenAi => format!("{base}/chat/completions"),
+        }
+    }
+
+    pub(crate) fn headers(self) -> Vec<(String, String)> {
+        let mut out = vec![("Content-Type".to_string(), "application/json".to_string())];
+        if self == Api::Anthropic {
+            out.push(("anthropic-version".into(), ANTHROPIC_VERSION.into()));
+        }
+        out
+    }
+
+    /// A request's body: the model `id` told `system` and then `turns`, its answer held to `schema`, which has a name.
+    pub(crate) fn body(self, id: &str, system: &str, turns: &[Json], (name, schema): (&str, &Json), effort: Option<&str>) -> Json {
+        let mut body = match self {
+            Api::Anthropic => json!({
+                "model": id,
+                "max_tokens": MAX_TOKENS,
+                "system": system,
+                "messages": turns,
+                "output_config": { "format": { "type": "json_schema", "schema": schema } },
+            }),
+            Api::OpenAi => {
+                let mut messages = vec![json!({ "role": "system", "content": system })];
+                messages.extend_from_slice(turns);
+                json!({
+                    "model": id,
+                    "messages": messages,
+                    "response_format": { "type": "json_schema", "json_schema": { "name": name, "strict": true, "schema": schema } },
+                })
+            }
+        };
+        if let Some(e) = effort {
+            match self {
+                Api::Anthropic => body["output_config"]["effort"] = json!(e),
+                Api::OpenAi => body["reasoning_effort"] = json!(e),
+            }
+        }
+        body
+    }
+
+    /// The model's text, when it ended its answer: not one cut short, declined, or that missed its schema.
+    pub(crate) fn said(self, answer: &Json) -> Option<&str> {
+        match self {
+            Api::Anthropic => {
+                (answer["stop_reason"] == "end_turn").then_some(())?;
+                answer["content"].as_array()?.iter().rev().find(|b| b["type"] == "text")?["text"].as_str()
+            }
+            Api::OpenAi => {
+                let choice = answer.pointer("/choices/0")?;
+                (choice["finish_reason"] == "stop").then_some(())?;
+                choice.pointer("/message/content")?.as_str()
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Model {
@@ -141,19 +204,11 @@ impl Model {
 
     /// Where the requests go.
     pub(super) fn address(&self) -> String {
-        let base = self.url.trim_end_matches('/');
-        match self.api {
-            Api::Anthropic => format!("{base}/messages"),
-            Api::OpenAi => format!("{base}/chat/completions"),
-        }
+        self.api.address(&self.url)
     }
 
     pub(super) fn headers(&self) -> Vec<(String, String)> {
-        let mut out = vec![("Content-Type".to_string(), "application/json".to_string())];
-        if self.api == Api::Anthropic {
-            out.push(("anthropic-version".into(), ANTHROPIC_VERSION.into()));
-        }
-        out
+        self.api.headers()
     }
 
     /// `asked` in requests: `rows` each, fewer when their text is long.
@@ -224,33 +279,13 @@ impl Model {
             })
             .collect();
         let (system, user, schema) = (self.system(c), json!({ "rows": rows }).to_string(), Model::schema(c));
-        let mut body = match self.api {
-            Api::Anthropic => json!({
-                "model": self.id,
-                "max_tokens": MAX_TOKENS,
-                "system": system,
-                "messages": [{ "role": "user", "content": user }],
-                "output_config": { "format": { "type": "json_schema", "schema": schema } },
-            }),
-            Api::OpenAi => json!({
-                "model": self.id,
-                "messages": [{ "role": "system", "content": system }, { "role": "user", "content": user }],
-                "response_format": { "type": "json_schema", "json_schema": { "name": "rows", "strict": true, "schema": schema } },
-            }),
-        };
-        if let Some(e) = &self.effort {
-            match self.api {
-                Api::Anthropic => body["output_config"]["effort"] = json!(e),
-                Api::OpenAi => body["reasoning_effort"] = json!(e),
-            }
-        }
-        body.to_string()
+        self.api.body(&self.id, &system, &[json!({ "role": "user", "content": user })], ("rows", &schema), self.effort.as_deref()).to_string()
     }
 
     /// The outputs of each of a batch's `n` rows, `None` for a row without a usable answer.
     pub(super) fn read(&self, c: &Connector, answer: &Json, n: usize) -> Vec<Option<Texts>> {
         let mut out: Vec<Option<Texts>> = vec![None; n];
-        let Some(said) = self.said(answer).and_then(|t| serde_json::from_str::<Json>(t).ok()) else { return out };
+        let Some(said) = self.api.said(answer).and_then(|t| serde_json::from_str::<Json>(t).ok()) else { return out };
         let mut seen = vec![false; n];
         for r in said["rows"].as_array().into_iter().flatten() {
             let Some(i) = r["row"].as_u64().and_then(|i| usize::try_from(i).ok()).filter(|i| (1..=n).contains(i)) else { continue };
@@ -258,21 +293,6 @@ impl Model {
             out[i - 1] = if std::mem::replace(&mut seen[i - 1], true) { None } else { c.outputs.iter().map(|o| usable(o, r["values"].get(&o.name)?)).collect() };
         }
         out
-    }
-
-    /// The model's text, when it ended its answer: not one cut short, declined, or that missed its schema.
-    fn said<'a>(&self, answer: &'a Json) -> Option<&'a str> {
-        match self.api {
-            Api::Anthropic => {
-                (answer["stop_reason"] == "end_turn").then_some(())?;
-                answer["content"].as_array()?.iter().rev().find(|b| b["type"] == "text")?["text"].as_str()
-            }
-            Api::OpenAi => {
-                let choice = answer.pointer("/choices/0")?;
-                (choice["finish_reason"] == "stop").then_some(())?;
-                choice.pointer("/message/content")?.as_str()
-            }
-        }
     }
 }
 

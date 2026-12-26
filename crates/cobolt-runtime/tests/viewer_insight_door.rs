@@ -181,7 +181,7 @@ fn a_viewer_shows_an_insight_by_the_shared_rules() {
     let ev = side.take_events();
     check(
         "InsightAsk and InsightExport raise onError with their reason",
-        off.contains("InsightAskBar") && later.contains("later version") && not_listed.contains("does not list CSV") && unknown.contains("\"xlsx\"") && ev == ["onError"; 4],
+        off.contains("InsightAskBar") && later.contains("takes no questions") && not_listed.contains("does not list CSV") && unknown.contains("\"xlsx\"") && ev == ["onError"; 4],
         format!("{off:?} / {later:?} / {not_listed:?} / {unknown:?} {ev:?}"),
     );
     let exported = root.join("page.csv");

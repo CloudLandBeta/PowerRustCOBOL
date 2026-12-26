@@ -130,6 +130,8 @@ pub(crate) struct Shared {
     pub channel_key: cobolt_wire::seal::KeyPair,
     /// [`Options::insights_root`].
     pub insights_root: Option<std::path::PathBuf>,
+    /// The model that answers the questions of an insight's readers, when the settings name one (spec 117 M10).
+    pub questions: Option<crate::outside::Questions>,
 }
 
 /// A running server.
@@ -206,6 +208,10 @@ pub fn start(cfg: Resolved, backend: Backend, options: Options) -> Result<Server
             max_bytes: s.max_bytes,
         });
     }
+    let questions = crate::outside::Questions::of(&cfg.configurations).unwrap_or_else(|e| {
+        missing.push(e);
+        None
+    });
     if !missing.is_empty() {
         missing.sort();
         return Err(missing.join("\n"));
@@ -269,6 +275,7 @@ pub fn start(cfg: Resolved, backend: Backend, options: Options) -> Result<Server
         auth,
         channel_key: new_channel_key(),
         insights_root: options.insights_root.clone(),
+        questions,
     });
 
     let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(SocketAddr, Option<SocketAddr>), String>>();
@@ -1516,13 +1523,13 @@ async fn on_call(shared: &Arc<Shared>, conn: &mut Conn, tx: &mpsc::Sender<Messag
             emit: None,
             files,
             configurations,
+            outside: shared.questions.as_ref().map(|q| q.during(Duration::from_millis(timeout_ms), running.hard.clone())),
             // The identity programs are not WebSocket exports (WASM-009 D4).
             identity: None,
             refused: Some(refusal_log(&shared, Some(call_no), conn_id, &name, subject.clone())),
             drafts: shared.cfg.mode == crate::config::RunMode::Development,
             // A page's call never asks a refresh in a release run (spec 118 T19).
             refreshes: false,
-            outside: None,
         };
         let args2 = arg_texts.clone();
         let mode = if session.is_some() { StateMode::PerConnection } else { StateMode::PerCall };

@@ -136,6 +136,11 @@ pub fn slicers_script(filters: &str) -> String {
     format!("globalThis.prInsightSetSlicers && globalThis.prInsightSetSlicers({})", Value::String(filters.to_string()))
 }
 
+/// The script that has the page ask `question` in words, when the page offers `prInsightAsk`.
+pub fn ask_script(question: &str) -> String {
+    format!("globalThis.prInsightAsk && globalThis.prInsightAsk({})", Value::String(question.to_string()))
+}
+
 /// The script that tells a running page a new view.
 pub fn view_script(view: &PageView) -> String {
     format!("globalThis.prInsightSetView && globalThis.prInsightSetView({})", Value::String(view_json(view)))
@@ -186,6 +191,8 @@ pub struct ViewerFound {
     pub version: u32,
     /// `InsightFilters`.
     pub filters: String,
+    /// The question `InsightAsk` put, until the page says how it ended.
+    pub ask: String,
     /// `Page`, from 1.
     pub page: u32,
     /// The insight's page ids, in order (`_InsightPages`).
@@ -380,6 +387,8 @@ pub mod native {
         bounds: Option<[f64; 4]>,
         visible: bool,
         filters: Option<String>,
+        /// The question last put to the page.
+        ask: String,
         /// The view last told to the page (`InsightFormFactor`, `InsightMode`).
         view: PageView,
         ready: bool,
@@ -433,7 +442,7 @@ pub mod native {
                 });
             let webview = builder.build_as_child(window).map_err(|e| format!("the insight's web view could not be made: {e}"))?;
             let (answers_tx, answers) = mpsc::channel();
-            Ok(InsightWebView { webview, shown, caller, inbox, answers_tx, answers, bounds: None, visible: false, filters: None, view, ready: false, heard: false, asked: Default::default(), ctx, waiting: Default::default(), in_flight: 0 })
+            Ok(InsightWebView { webview, shown, caller, inbox, answers_tx, answers, bounds: None, visible: false, filters: None, ask: String::new(), view, ready: false, heard: false, asked: Default::default(), ctx, waiting: Default::default(), in_flight: 0 })
         }
 
         /// Place the web view on `rect` (egui points; the window's logical points are these times
@@ -466,6 +475,16 @@ pub mod native {
                 self.filters = Some(filters.to_string());
                 if self.ready {
                     let _ = self.webview.evaluate_script(&slicers_script(filters));
+                }
+            }
+        }
+
+        /// The question of `InsightAsk` (empty: none waits), put to the page once, when it is ready.
+        pub fn set_ask(&mut self, question: &str) {
+            if self.ready && self.ask != question {
+                self.ask = question.to_string();
+                if !question.is_empty() {
+                    let _ = self.webview.evaluate_script(&super::ask_script(question));
                 }
             }
         }
@@ -583,6 +602,7 @@ pub mod native {
             }
             slot.view.set_filters(&f.filters);
             slot.view.set_view(&f.view);
+            slot.view.set_ask(&f.ask);
             // The form moved the page (InsightGoToPage, Page): the web view follows.
             if f.page != slot.page {
                 if let Some(id) = f.pages.get(f.page.saturating_sub(1) as usize) {
@@ -718,7 +738,7 @@ mod tests {
         let arg = script.strip_prefix("globalThis.prInsightSetView && globalThis.prInsightSetView(").and_then(|s| s.strip_suffix(')')).expect(&script);
         let text: String = serde_json::from_str(arg).unwrap();
         let told: Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(told, serde_json::json!({"formFactor": "phone", "mode": "kiosk", "kioskSeconds": cobolt_forms::viewer_insight::KIOSK_PAGE_SECONDS, "notes": false, "export": []}));
+        assert_eq!(told, serde_json::json!({"formFactor": "phone", "mode": "kiosk", "kioskSeconds": cobolt_forms::viewer_insight::KIOSK_PAGE_SECONDS, "notes": false, "ask": false, "export": []}));
         assert_eq!(start_page_script("p\"2"), r#"globalThis.prInsightStartPage = "p\"2";"#, "a page id is a JSON string");
         let init = view_init_script(&PageView::of("Auto", "ReadOnly"));
         let first: Value = serde_json::from_str(init.strip_prefix("globalThis.prInsightView = ").and_then(|s| s.strip_suffix(';')).unwrap()).unwrap();
@@ -750,7 +770,7 @@ mod tests {
         );
         assert_eq!(page_script("regions"), r#"globalThis.prInsightShowPage && globalThis.prInsightShowPage("regions")"#);
         // A new version or source is a new web view; the case of the control's name is not.
-        let f = |id: &str, v: u32| ViewerFound { owner: None, ctrl_id: id.into(), source: "insight:sales".into(), version: v, filters: String::new(), page: 1, pages: pages.clone(), rect: None, view: PageView::of("", ""), identity: String::new(), identity_connection: None, backend: String::new() };
+        let f = |id: &str, v: u32| ViewerFound { owner: None, ctrl_id: id.into(), source: "insight:sales".into(), version: v, filters: String::new(), ask: String::new(), page: 1, pages: pages.clone(), rect: None, view: PageView::of("", ""), identity: String::new(), identity_connection: None, backend: String::new() };
         assert_eq!(key_of(&f("vwr-1", 3)), key_of(&f("VWR-1", 3)));
         assert_ne!(key_of(&f("VWR-1", 3)), key_of(&f("VWR-1", 4)));
         assert_ne!(key_of(&f("VWR-1", 3)), key_of(&ViewerFound { backend: "HEAD-OFFICE".into(), ..f("VWR-1", 3) }), "another Backend, another web view");
@@ -795,7 +815,7 @@ mod tests {
             ctrl_id: "VWR-1".into(),
             source: "insight:sales".into(),
             version,
-            filters: String::new(),
+            filters: String::new(), ask: String::new(),
             page: 1,
             pages: vec!["p1".into()],
             rect: None,
@@ -856,7 +876,7 @@ mod tests {
             ctrl_id: "VWR-1".into(),
             source: "insight:sales".into(),
             version: 1,
-            filters: String::new(),
+            filters: String::new(), ask: String::new(),
             page: 1,
             pages: vec!["p1".into()],
             rect: None,

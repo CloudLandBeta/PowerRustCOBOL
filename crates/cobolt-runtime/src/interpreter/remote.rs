@@ -773,9 +773,8 @@ impl Interpreter {
         let refreshes = if self.remote.hooks.as_ref().is_some_and(|h| h.refreshes) { cobolt_insight::service::Refreshes::Allowed } else { cobolt_insight::service::Refreshes::Refused };
         let (a, run) = cobolt_insight::service::answer_run_with(std::path::Path::new(&root), &record, &claim, &self.remote.roles, &groups, max_rows, drafts, refreshes);
         self.remote.insight = run;
-        let outside = self.remote.hooks.as_ref().filter(|h| h.refreshes).and_then(|h| h.outside.clone());
         if let Some(run) = self.remote.insight.as_mut() {
-            run.reach(outside);
+            run.reach(self.remote.hooks.as_ref().filter(|h| h.refreshes || run.asks_a_model()).and_then(|h| h.outside.clone()));
         }
         // A refusal is audited by the runtime, so no service, generated or written by hand, can leave it out.
         if let (Some(note), Some(report)) = (a.refused, self.remote.hooks.as_ref().and_then(|h| h.refused.as_ref())) {

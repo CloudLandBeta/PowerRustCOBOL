@@ -369,6 +369,8 @@ fn pages_text(opened: &cobolt_forms::viewer_insight::OpenedInsight) -> String {
 /// Report `opened` as shown: its version, its pages and `page` (from 0).
 fn publish_insight(side: &mut dyn ViewerSide, opened: &cobolt_forms::viewer_insight::OpenedInsight, page: usize) {
     side.set(INSIGHT_PAGES, pages_text(opened));
+    side.set(cobolt_forms::viewer_insight::TAKES_QUESTIONS_PROP, opened.insight.ask.to_string());
+    side.set(cobolt_forms::viewer_insight::ASK_PROP, String::new());
     side.set("_PageCount", opened.insight.pages.len().max(1).to_string());
     set_view1(side, "InsightVersion", opened.version.to_string());
     set_view1(side, "Page", (page + 1).to_string());

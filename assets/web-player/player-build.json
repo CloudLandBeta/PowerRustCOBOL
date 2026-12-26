@@ -32,14 +32,14 @@
       "sha256": "819723bafe1dc15e9448c647e1c37da7abe007a055566fc1d92ec869d05feac1"
     },
     {
-      "bytes": 29645,
+      "bytes": 32925,
       "path": "parts/insight/insight.js",
-      "sha256": "8dbdf100ed39c124efb1c9be040eee357790cca0644b12bc0c0c89e1f03fb520"
+      "sha256": "8cea3b57b031d08a5af2dcca4a10bba6e7af74369359ea8185ba7f8390fcb1f2"
     },
     {
-      "bytes": 1211193,
+      "bytes": 1329665,
       "path": "parts/insight/insight_bg.wasm",
-      "sha256": "540487262f8e3e915ec5e52afbc71865fb7ec43fde759ba5f226714ff0b063a8"
+      "sha256": "74f11fe1ca089ed4ba8e90bf141ac0d50896f3a6312e8b2a28850f7745963b36"
     },
     {
       "bytes": 7985,
@@ -67,19 +67,19 @@
       "sha256": "0579d70855c088c7c9c9a749888ae98be07742be4f4a169d3c6be58657976bee"
     },
     {
-      "bytes": 4498463,
+      "bytes": 4507055,
       "path": "plain/player_bg.wasm",
-      "sha256": "37c59665fb7f8c68fb72909b6fa88a5f6bddfdee3f7990409ca1f129c7557a9f"
+      "sha256": "6d046871539eebe28e0863df66e29830c4f37122b7ea57d760352ef35506b740"
     },
     {
       "bytes": 111588,
       "path": "threaded/player.js",
-      "sha256": "da564821ddcfe831d5cae449ae0987c10143630e5f34f176d849d2df1cd70042"
+      "sha256": "fba80742b1c3fd304d2eb67126a79ebebbc482581a208b0fc6cc039791c65c5b"
     },
     {
-      "bytes": 4287925,
+      "bytes": 4294989,
       "path": "threaded/player_bg.wasm",
-      "sha256": "855fc2e0375bb6dc4802d9d025a7815f8cca9bfd412fe24c8a342354327e2e68"
+      "sha256": "6a0e4b11387d76400d2bb414b3adc4d2b8d172ddc35d4ec8f3a23bc2088ad6b5"
     },
     {
       "bytes": 4556,
@@ -97,20 +97,20 @@
   ],
   "measurements": [
     {
-      "after_bindgen_bytes": 4920236,
-      "after_wasm_opt_bytes": 4498463,
-      "cargo_output_bytes": 6458852,
+      "after_bindgen_bytes": 4930195,
+      "after_wasm_opt_bytes": 4507055,
+      "cargo_output_bytes": 6469797,
       "glue_js_bytes": 105301,
-      "gzip_bytes": 1570449,
+      "gzip_bytes": 1573188,
       "opt_level": "s",
       "variant": "plain"
     },
     {
-      "after_bindgen_bytes": 4655157,
-      "after_wasm_opt_bytes": 4287925,
-      "cargo_output_bytes": 6205125,
+      "after_bindgen_bytes": 4663201,
+      "after_wasm_opt_bytes": 4294989,
+      "cargo_output_bytes": 6214099,
       "glue_js_bytes": 111588,
-      "gzip_bytes": 1546314,
+      "gzip_bytes": 1548711,
       "opt_level": "s",
       "variant": "threaded"
     }
@@ -162,11 +162,11 @@
       "opt_level": "s"
     },
     {
-      "after_bindgen_bytes": 1320446,
-      "after_wasm_opt_bytes": 1211193,
-      "cargo_output_bytes": 1437902,
-      "glue_js_bytes": 29645,
-      "gzip_bytes": 484381,
+      "after_bindgen_bytes": 1446994,
+      "after_wasm_opt_bytes": 1329665,
+      "cargo_output_bytes": 1577277,
+      "glue_js_bytes": 32925,
+      "gzip_bytes": 519553,
       "name": "insight",
       "opt_level": "s"
     }
@@ -179,7 +179,7 @@
     "strip": true,
     "wasm_opt": "-Os"
   },
-  "source_hash": "c8b9beb6122a5b0f71b30b0504a9d2cdde0d28903311d1515ae9d57753576a8f",
+  "source_hash": "7b4c838162aa3ec4ca7a7d8bd9a76592392a5e952a0cd33b782c1d24d0d3bf98",
   "tools": {
     "nightly": "nightly-2026-10-22",
     "rustc_nightly": "rustc 1.101.0-nightly (1a2c4797e 2026-10-21)",

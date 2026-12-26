@@ -1,6 +1,17 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.291 — 2026-12-25
+
+**Readers can ask an insight in words (spec 117 M10).** Someone types *sales by region this year* and the page shows the visual that answers, above its own, saying below its title what it shows.
+
+- **To turn it on:** tick **Readers can ask in words** in the Studio, set the Viewer's `InsightAskBar`, and name a model in the `INSIGHT-ASK` configuration of `backend/backend.toml`. It is off until you do.
+- The model chooses a visual from the insight's own queries and the fields that reader may see. It gets the question and the names of the fields, never the data, the SQL or a key.
+- The Backend reads the rows as it does for any other visual, with the reader's policies and the page's filters.
+- `InsightAsk` works now, and `onInsightAsked` says how each question ended, in `AskedQuestion` and `AskedAnswer`.
+- An asked visual belongs to the person who asked, until the page is closed. It is not printed or exported.
+- **Publish the insight again, and build the Backend and the application again** to use it.
+
 ## 2.1.290 — 2026-12-25
 
 **A visual explains itself (spec 117 §13).** On an insight's page, **Explain**, on each visual, says in sentences what the visual shows: the total, the highest and the lowest with their share, how a period went from its start to its end and its largest step, each value against its reference, or whether two measures go together. Under each sentence are the rows it was worked out from.

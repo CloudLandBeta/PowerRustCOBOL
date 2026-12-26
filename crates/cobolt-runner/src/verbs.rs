@@ -221,8 +221,8 @@ impl Verbs {
     }
 
     /// The refresh's way to its connectors' services.
-    pub(crate) fn outside(&self) -> Option<std::sync::Arc<dyn cobolt_insight::enrich::connector::Outside>> {
-        self.host.as_ref().filter(|h| h.refreshes()).and_then(|h| h.outside())
+    pub(crate) fn outside(&self, asks_a_model: bool) -> Option<std::sync::Arc<dyn cobolt_insight::enrich::connector::Outside>> {
+        self.host.as_ref().filter(|h| asks_a_model || h.refreshes()).and_then(|h| h.outside())
     }
 
     /// `WS-FILE-PATH`: the path and the status word.

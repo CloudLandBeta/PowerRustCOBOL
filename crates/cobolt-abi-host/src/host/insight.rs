@@ -96,15 +96,17 @@ impl Host {
     /// The player verified version `version` of the insight `source` names, whose pages are `pages`
     /// (`(id, name)`, in order), and shows page `page` (from 0) in the Viewer `ctl`: the control reports
     /// it as the desktop's does (`Format` = `Insight`, `InsightVersion`, the pages, `Page`, `onLoaded`).
-    pub fn insight_opened(&mut self, inst: u32, ctl: usize, source: &str, version: u32, pages: &[(String, String)], page: usize) {
-        self.insight_show(inst, ctl, source, version, pages, page, "onLoaded");
+    /// `asks` says whether it takes questions in words.
+    #[allow(clippy::too_many_arguments)]
+    pub fn insight_opened(&mut self, inst: u32, ctl: usize, source: &str, version: u32, pages: &[(String, String)], asks: bool, page: usize) {
+        self.insight_show(inst, ctl, source, version, pages, asks, page, "onLoaded");
     }
 
     /// `InsightRefresh` found another version live for the `@Live` source the Viewer `ctl` shows (T63): the player
     /// verified it and the Backend vouched for it. The reader stays on the page they were on, by its id, when the new
     /// version has it, else on the first; the page's calls in flight are answered nowhere; `onInsightVersionChanged`,
     /// as on the desktop.
-    pub fn insight_version_changed(&mut self, inst: u32, ctl: usize, source: &str, version: u32, pages: &[(String, String)]) {
+    pub fn insight_version_changed(&mut self, inst: u32, ctl: usize, source: &str, version: u32, pages: &[(String, String)], asks: bool) {
         let Some(tree) = self.trees.get(&inst) else { return };
         if ctl >= tree.ctls.len() {
             return;
@@ -113,7 +115,7 @@ impl Host {
         let id = tree.get(ctl, vi::PAGES_PROP).lines().nth(at).map(|l| l.split('\t').next().unwrap_or(l).to_string());
         let page = id.and_then(|id| pages.iter().position(|(p, _)| *p == id)).unwrap_or(0);
         self.insight_closed(inst, ctl);
-        self.insight_show(inst, ctl, source, version, pages, page, "onInsightVersionChanged");
+        self.insight_show(inst, ctl, source, version, pages, asks, page, "onInsightVersionChanged");
     }
 
     /// `InsightRefresh` read whether the insight the Viewer `ctl` shows is archived (T63): archived raises
@@ -141,7 +143,7 @@ impl Host {
 
     /// Show version `version` of the insight `source` names on page `page` (from 0), and raise `event`.
     #[allow(clippy::too_many_arguments)]
-    fn insight_show(&mut self, inst: u32, ctl: usize, source: &str, version: u32, pages: &[(String, String)], page: usize, event: &str) {
+    fn insight_show(&mut self, inst: u32, ctl: usize, source: &str, version: u32, pages: &[(String, String)], asks: bool, page: usize, event: &str) {
         let Some(tree) = self.trees.get(&inst) else { return };
         if ctl >= tree.ctls.len() {
             return;
@@ -164,6 +166,8 @@ impl Host {
         }
         let listed: Vec<String> = pages.iter().map(|(id, name)| format!("{id}\t{}", name.replace(['\t', '\n'], " "))).collect();
         self.insight_set(inst, ctl, vi::PAGES_PROP, &listed.join("\n"));
+        self.insight_set(inst, ctl, vi::TAKES_QUESTIONS_PROP, if asks { "true" } else { "false" });
+        self.insight_set(inst, ctl, vi::ASK_PROP, "");
         self.insight_set(inst, ctl, "_PageCount", &pages.len().max(1).to_string());
         for p in ["View1InsightVersion", "InsightVersion"] {
             self.insight_set(inst, ctl, p, &version.to_string());

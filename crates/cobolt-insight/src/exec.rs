@@ -326,6 +326,8 @@ pub struct Run {
     outside: Option<Reach>,
     /// A developer's look at one data program ([`Run::sample`]).
     sample: Option<Box<Sample>>,
+    /// A reader's question in words ([`Run::asking`]).
+    asking: Option<Box<crate::ask::Asking>>,
 }
 
 /// One data program asked for its first rows, outside any query.
@@ -359,7 +361,7 @@ pub struct Refreshing {
 impl Run {
     pub fn new(plan: Plan) -> Run {
         let n = plan.requests.len();
-        Run { plan: Some(plan), refresh: None, answered: None, next: 0, outside: None, batches: vec![Vec::new(); n], failed: None, sample: None }
+        Run { plan: Some(plan), refresh: None, answered: None, next: 0, outside: None, batches: vec![Vec::new(); n], failed: None, sample: None, asking: None }
     }
 
     /// A run that asks no data program and answers `json` (a manifest request, P13).
@@ -369,7 +371,17 @@ impl Run {
 
     /// [`Run::answered`], saying whether rows were left out.
     pub fn answered_cut(json: String, cut: bool) -> Run {
-        Run { plan: None, refresh: None, answered: Some((json, cut)), next: 0, outside: None, batches: Vec::new(), failed: None, sample: None }
+        Run { plan: None, refresh: None, answered: Some((json, cut)), next: 0, outside: None, batches: Vec::new(), failed: None, sample: None, asking: None }
+    }
+
+    /// A run that asks no data program and answers what a model says to `question` ([`crate::ask`]).
+    pub fn asking(question: crate::ask::Asking) -> Run {
+        Run { asking: Some(Box::new(question)), ..Run::answered(String::new()) }
+    }
+
+    /// It asks a model, so it needs the Backend's way out ([`Run::reach`]) whoever calls.
+    pub fn asks_a_model(&self) -> bool {
+        self.asking.is_some()
     }
 
     /// The refresh of `curated` (materialized), over `sources` (the data sources it was checked against): its
@@ -383,7 +395,7 @@ impl Run {
         check_requests(&requests)?;
         let n = requests.len();
         let job = Refreshing { curated: curated.clone(), requests, root: root.to_path_buf(), now: now.to_string(), today };
-        Ok(Run { plan: None, refresh: Some(Box::new(job)), answered: None, next: 0, outside: None, batches: vec![Vec::new(); n], failed: None, sample: None })
+        Ok(Run { plan: None, refresh: Some(Box::new(job)), answered: None, next: 0, outside: None, batches: vec![Vec::new(); n], failed: None, sample: None, asking: None })
     }
 
     /// One data program's first `limit` rows, as the wizard previews them: no query, no policy. A row past the limit is
@@ -391,7 +403,7 @@ impl Run {
     pub fn sample(request: SourceRequest, limit: usize) -> Result<Run, Refused> {
         check_requests(std::slice::from_ref(&request))?;
         let sample = Some(Box::new(Sample { request, limit }));
-        Ok(Run { plan: None, refresh: None, answered: None, next: 0, outside: None, batches: vec![Vec::new()], failed: None, sample })
+        Ok(Run { plan: None, refresh: None, answered: None, next: 0, outside: None, batches: vec![Vec::new()], failed: None, sample, asking: None })
     }
 
     /// The rows of a [`Run::sample`], and whether the program had more; or why one of its rows was refused.
@@ -402,8 +414,9 @@ impl Run {
         }
     }
 
-    /// Lets this run's connectors ask their services through `outside` (spec 118 T22). The Backend gives it to its own
-    /// refreshes only; without it a step that sends values out is refused.
+    /// Lets this run's connectors ask their services through `outside` (spec 118 T22), or its question reach the model.
+    /// The Backend gives it to its own refreshes and to a question ([`Run::asks_a_model`]) only; without it a step that
+    /// sends values out is refused.
     pub fn reach(&mut self, outside: Option<std::sync::Arc<dyn crate::enrich::connector::Outside>>) {
         self.outside = outside.map(Reach);
     }
@@ -502,6 +515,10 @@ impl Run {
         }
         if let Some(job) = &self.refresh {
             return self.refreshed(job, cap);
+        }
+        if let Some(q) = &self.asking {
+            let json = q.answer(self.outside.as_ref().map(|o| &*o.0))?;
+            return if json.len() <= cap { Ok((json, false)) } else { Err(format!("The answer is longer than its {cap} bytes.")) };
         }
         let Some(plan) = &self.plan else {
             let (json, cut) = self.answered.clone().unwrap_or_default();

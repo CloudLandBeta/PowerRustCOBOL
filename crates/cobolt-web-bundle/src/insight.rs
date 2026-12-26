@@ -35,6 +35,7 @@ use serde_json::{json, Map, Value};
 
 use crate::{hash, secrets, BundleFile};
 
+mod ask;
 mod explain;
 mod export;
 mod look;

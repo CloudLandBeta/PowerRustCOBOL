@@ -50,6 +50,7 @@ fn version_files(version: u32) -> Vec<(String, Vec<u8>)> {
         { "id": "f-region", "field": "region", "label": "Sales region", "kind": "values" },
         { "id": "f-revenue", "field": "revenue", "label": "Revenue", "kind": "range", "default": { "from": "5" } }])).unwrap();
     insight.notes = true;
+    insight.ask = true;
     insight.export = vec!["JSON".into(), "XML".into()];
     let doc = PlayerDoc::freeze(&insight, &Catalog::new(&sources, Some(&model)).unwrap()).unwrap();
     let dir = format!("{ROOT}/assets/web-player");
@@ -64,6 +65,7 @@ fn publish_for_backend(root: &Path, version: u32, bundle: &[(String, Vec<u8>)]) 
     use cobolt_insight::version::{publish_snapshot, VersionInfo};
     let mut insight = Insight::from_json(&read(&format!("examples/PowerInsights/insights/{ID}/insight.cins"))).unwrap();
     insight.notes = true;
+    insight.ask = true;
     let mut files = vec![
         ("insight.cins".to_string(), insight.to_json().into_bytes()),
         ("model.csem".to_string(), read("examples/PowerInsights/insights/models/sales.csem").into_bytes()),
@@ -110,6 +112,13 @@ fn insight_service(root: &Path, call: &Value) -> Value {
         let claim = |c: &str| match c { "sub" => "u1", "name" => "Ana Lima", "regions" => "*", _ => "" }.to_string();
         let (a, run) = answer_run(root, &record, &claim, &[], "", 0, Drafts::Refused);
         (a.status.to_string(), a.message, run.map(|r| r.answer(262_144).unwrap().0).unwrap_or_default())
+    } else if q.get("IQ-VISUAL").and_then(Value::as_str) == Some(cobolt_insight::ask::ASK_VISUAL) {
+        // A question (M10): what a model would say.
+        let weather = q["IQ-FILTERS"].as_str().unwrap().contains("weather");
+        let plan = json!({ "type": "bar", "query": "q-ledger-pg", "title": "Best <b>channels</b>", "dim": "channel", "measure": "revenue", "sort": "desc" });
+        ("00".to_string(), String::new(), if weather { json!({ "cannot": "There is no weather here." }) } else { json!({ "plan": plan }) }.to_string())
+    } else if q.get("IQ-VISUAL").and_then(Value::as_str) == Some(cobolt_insight::ask::ASKED_VISUAL) {
+        ("00".to_string(), String::new(), json!({ "columns": ["channel", "revenue"], "rows": [["Web", 1250.5], ["Store", 80]] }).to_string())
     } else if q.get("IQ-VISUAL").and_then(Value::as_str) == Some(cobolt_insight::service::VALUES_VISUAL) {
         ("00".to_string(), String::new(), json!({ "columns": ["region"], "rows": [["South"], ["North"]] }).to_string())
     } else {
@@ -432,6 +441,33 @@ fn insight_viewer_chrome_a_web_forms_viewer_shows_a_verified_version_in_a_sandbo
     page.eval("__pr.set('InsightAllowExport', '')").unwrap();
     frame_wait(&mut frame, "document.querySelector('.pr-insight-export').hidden", 10, "an empty InsightAllowExport hides the button");
     has_data.store(false, std::sync::atomic::Ordering::Relaxed);
+    // Asking in words (M10): the bar is there once the form allows it; the visual a model chose is shown above the
+    // page's own, its title as text; the form is told, and may ask too.
+    assert_eq!(frame.eval("document.querySelector('.pr-insight-ask').hidden").unwrap(), true, "the form does not allow questions yet");
+    page.eval("__pr.invoke('InsightAsk', ['Best channels?'])").unwrap();
+    page.wait_for(&("(".to_owned() + PROPS + ").then(t => JSON.parse(t).live.error.includes('InsightAskBar'))"), 10).unwrap_or_else(|e| panic!("InsightAsk without the bar: {e}; {}", props(&mut page)));
+    page.eval("__pr.set('InsightAskBar', 'true')").unwrap();
+    frame_wait(&mut frame, "!document.querySelector('.pr-insight-ask').hidden", 10, "InsightAskBar shows the bar");
+    let put = |frame: &mut Page, q: &str| frame.eval(&format!("(() => {{ const i = document.querySelector('.pr-insight-ask input'); i.value = {}; i.dispatchEvent(new KeyboardEvent('keydown', {{ key: 'Enter' }})); return true; }})()", json!(q))).unwrap();
+    put(&mut frame, "Best channels?");
+    frame_wait(&mut frame, "!!document.querySelector('.pr-insight-asked .pr-insight-card svg')", 10, "the visual that answers is drawn");
+    let shown: Value = serde_json::from_str(frame.eval("JSON.stringify({ title: document.querySelector('.pr-insight-asked .pr-insight-title').textContent, bold: document.querySelectorAll('.pr-insight-asked b').length, shows: document.querySelector('.pr-insight-shows').textContent, left: document.querySelector('.pr-insight-ask input').value })").unwrap().as_str().unwrap()).unwrap();
+    assert_eq!((shown["title"].as_str(), shown["bold"].as_u64(), shown["left"].as_str()), (Some("Best <b>channels</b>"), Some(0), Some("")), "{shown}");
+    assert!(shown["shows"].as_str().unwrap().contains("by Channel"), "{shown}");
+    put(&mut frame, "What is the weather?");
+    frame_wait(&mut frame, "document.querySelector('.pr-insight-ask p').textContent === 'There is no weather here.' && document.querySelectorAll('.pr-insight-asked .pr-insight-card').length === 1", 10, "a question it cannot answer says why");
+    page.eval("__pr.invoke('InsightAsk', ['Best channels?'])").unwrap();
+    frame_wait(&mut frame, "document.querySelectorAll('.pr-insight-asked .pr-insight-card').length === 2", 10, "InsightAsk asks in the page");
+    // A filter of the page reaches them.
+    let before = carried(&calls, "South");
+    bar(&mut frame, "bar.querySelector('details').open || bar.querySelector('summary').click()");
+    frame_wait(&mut frame, "!!document.querySelector('.pr-insight-bar input[value=South]')", 10, "the filter's list");
+    bar(&mut frame, "bar.querySelector('input[value=South]').click()");
+    page.wait_for("new Promise(r => setTimeout(() => r(true), 400))", 5).unwrap();
+    assert!(carried(&calls, "South") > before);
+    bar(&mut frame, "bar.querySelector('button[data-clear=region]').click()");
+    frame.eval("document.querySelectorAll('.pr-insight-asked-drop').forEach(b => b.click()), true").unwrap();
+    frame_wait(&mut frame, "document.querySelector('.pr-insight-asked').hidden", 10, "each × removes its visual");
     // The mode reaches the page.
     page.eval("__pr.set('InsightMode', 'ReadOnly')").unwrap();
     frame_wait(&mut frame, "document.querySelector('[data-mode]')?.dataset.mode === 'readonly'", 10, "InsightMode ReadOnly reaches the page");

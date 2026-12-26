@@ -28,6 +28,7 @@
 //! | [`bundle`] | a published version's bundle, verified and read into memory for a host that runs it | T40 |
 //! | [`sign_in`] | whether an insight's own page must ask who is reading it | T62 |
 
+pub mod ask;
 pub mod barcode;
 pub mod bundle;
 pub mod calendar;

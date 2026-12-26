@@ -63,6 +63,10 @@ pub struct Insight {
     /// a version keeps what it was published with.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub notes: bool,
+    /// Its readers may ask it in words (M10, [`crate::ask`]): a model chooses a visual of any field of its queries that
+    /// the reader's policies show them. Off unless its developer turns it on; a version keeps what it was published with.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ask: bool,
     /// The formats its readers may save a page's data in, from the page itself ([`crate::export::Format`]): none unless
     /// its developer lists them; a version keeps what it was published with.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
