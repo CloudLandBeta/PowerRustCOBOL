@@ -18,7 +18,6 @@
 //!   not asked every minute.
 //! - **On command:** the operator's `insight refresh <flow>` ([`refresh`], from `rcrun` and from the installed Backend).
 
-use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;

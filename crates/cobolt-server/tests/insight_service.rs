@@ -234,6 +234,25 @@ fn the_power_insights_example_is_answered_end_to_end_on_both_engines() {
         let released = ask_as(engine, &backend, &record("v-donut", "draft", &none), &EVERYONE, false);
         assert_eq!((released.status.as_str(), released.json.is_null()), ("90", true), "{which}: {}", released.message);
         assert_eq!(released.message, format!("{ID} is asked for its draft; this Backend serves published versions only."), "{which}");
+
+        // Shared with a group (§13), it is that group's: whoever is not in it is told so and nothing else, not even that
+        // there is no such version. A development run has no list.
+        let list = cobolt_insight::sharing::file_of(&dir, ID);
+        cobolt_insight::sharing::update(&list, |s| Ok((s.add(cobolt_insight::sharing::Member::group("board")?)?, ()))).unwrap();
+        let board = Caller { regions: "*", roles: &["board"] };
+        let page = json!({ "sha256": "0".repeat(64) }).to_string();
+        let mut manifest = record("v-donut", "7", &none);
+        manifest["IQ-PAGE"] = json!("");
+        manifest["IQ-VISUAL"] = json!(cobolt_insight::service::MANIFEST_VISUAL);
+        manifest["IQ-FILTERS"] = json!(page);
+        manifest["IQ-FILTERS-LEN"] = json!(page.len());
+        for asked in [record("v-donut", "7", &none), manifest] {
+            let others = ask_as(engine, &backend, &asked, &EVERYONE, false);
+            assert_eq!((others.status.as_str(), others.message.as_str(), &others.refused), ("90", format!("{ID} is not shared with you.").as_str(), &vec![(90, cobolt_insight::service::refusal::SHARING)]), "{which}");
+            assert_eq!(ask_as(engine, &backend, &asked, &board, false).refused, vec![(90, cobolt_insight::service::refusal::VERSION)], "{which}: past the list");
+        }
+        assert_eq!(ask(engine, &backend, &record("v-donut", "draft", &none), &EVERYONE).status, "00", "{which}");
+        std::fs::remove_file(&list).unwrap();
         assert_eq!(released.refused, vec![(90, cobolt_insight::service::refusal::VERSION)], "{which}");
         if k == 0 {
             report.push(format!("  refused (the draft, asked of a release Backend): 90, \"{}\" [{}]", released.message, released.refused[0].1));

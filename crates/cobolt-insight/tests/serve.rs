@@ -119,6 +119,37 @@ fn serve_the_layout_is_the_copybooks() {
     assert!(none.filters.is_empty());
 }
 
+/// An insight shared with somebody (§13) answers them and nobody else, whatever they ask of it; the developer's own run
+/// has no list.
+#[test]
+fn serve_an_insight_answers_those_it_is_shared_with() {
+    use cobolt_insight::service::{answer_run, refusal, MANIFEST_VISUAL};
+    use cobolt_insight::sharing::{file_of, update, Member};
+    let p = project("shared");
+    let (page, donut, ..) = ids();
+    let ana = claims(&[("regions", "*"), ("sub", "7"), ("email", "ana@example.com")]);
+    let bob = claims(&[("regions", "*"), ("sub", "8"), ("email", "bob@example.com")]);
+    let sales = ["sales".to_string()];
+    let hash = format!("{{\"sha256\":\"{}\"}}", "0".repeat(64));
+    let rows = record(["003", ID, "1", &page, &donut, ""]);
+    let others = [record(["003", ID, "1", "", MANIFEST_VISUAL, &hash]), record(["003", ID, "1", "", cobolt_insight::notes::NOTES_VISUAL, r#"{"do":"list"}"#])];
+    let ask = |r: &[u8], who: &dyn Fn(&str) -> String, groups: &[String]| answer_run(&p.0, r, who, groups, "", 0, Drafts::Refused).0;
+    assert_eq!(ask(&rows, &bob, &[]).status, STATUS_RUN, "no list: everyone");
+    let before: Vec<_> = others.iter().map(|r| ask(r, &ana, &[]).refused).collect();
+    update(&file_of(&p.0, ID), |s| Ok((s.add(Member::person("ana@example.com")?)? && s.add(Member::group("sales")?)?, ()))).unwrap();
+    assert_eq!(ask(&rows, &ana, &[]).status, STATUS_RUN);
+    assert_eq!(ask(&rows, &bob, &sales).status, STATUS_RUN);
+    assert_eq!(others.iter().map(|r| ask(r, &ana, &[]).refused).collect::<Vec<_>>(), before, "one it is shared with is answered as before");
+    for r in std::iter::once(&rows).chain(&others) {
+        let a = ask(r, &bob, &[]);
+        assert_eq!((a.refused, a.message.as_str(), a.statement.as_str()), (Some(refusal::SHARING), "sales-performance-2026 is not shared with you.", ""));
+    }
+    // Before the version is looked for: the answer does not say whether there is one.
+    assert_eq!(ask(&record(["003", ID, "99", &page, &donut, ""]), &bob, &[]).refused, Some(refusal::SHARING));
+    let draft = answer(&p.0, &record(["003", ID, "draft", &page, &donut, ""]), &bob, &[], "", 0, Drafts::Served);
+    assert_eq!(draft.status, STATUS_RUN, "{}", draft.message);
+}
+
 /// The draft and version 1 answer the same; the Backend builds the statement, and the policies come
 /// from the caller's claims and groups.
 #[test]

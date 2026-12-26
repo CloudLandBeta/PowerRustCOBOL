@@ -34,10 +34,10 @@ pub const LOCK_FILE: &str = "data/insights/subscriptions.lock";
 /// Where the files go when a subscription names no folder.
 pub const FOLDER: &str = "data/deliveries";
 
-/// Whether `path`, of a file or a folder under `data/`, stays out of a package: who receives what, and what was
-/// delivered, are of the installation they were written on.
+/// Whether `path`, of a file or a folder under `data/`, stays out of a package: who receives what, what was
+/// delivered, and who may open an insight ([`crate::sharing`]) are of the installation they were written on.
 pub fn stays(path: &str) -> bool {
-    path == "deliveries" || path.starts_with("deliveries/") || path.starts_with("insights/subscriptions")
+    path == "deliveries" || path.starts_with("deliveries/") || path.starts_with("insights/subscriptions") || path == "insights/sharing" || path.starts_with("insights/sharing/")
 }
 
 /// A minute of the server's own clock.

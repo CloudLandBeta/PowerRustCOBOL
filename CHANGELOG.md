@@ -1,6 +1,17 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.288 — 2026-12-25
+
+**An insight can be shared with some people only (spec 117 §13).** A deployed insight is open to everyone who signs in, as before. Name a person or a group, and it opens for them and for nobody else.
+
+- **`insight share <id>`** on the server says who may open an insight. `--with ana@example.com`, `--with-group directors`, `--remove`, `--remove-group` and `--everyone` change it. Each change adds a line to `insights-audit.log`.
+- The Backend checks each request, so the list holds for the page, a Viewer, notes, exports, reports printed as somebody and deliveries. Someone who is not on it is told so, and learns nothing else about the insight. The refusal is in the log.
+- A person is their e-mail or the id the identity provider gives them. An address the provider says it did not verify does not count, and neither does a name people can change themselves.
+- The model's policies still decide what each person sees.
+- An update of the application keeps the list, and a package does not carry one.
+- **Build and install the Backend again** to use it.
+
 ## 2.1.287 — 2026-12-25
 
 **A program of yours sends an insight's deliveries (spec 117 §13).** A subscription with `deliver = "SEND-REPORT"` hands each person's files to that COBOL program of the Backend, which sends them with the service you already use: e-mail, a chat, anything it can reach.

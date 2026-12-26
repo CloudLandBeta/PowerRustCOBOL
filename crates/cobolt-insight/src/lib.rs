@@ -55,6 +55,7 @@ pub mod player;
 pub mod print;
 pub mod service;
 pub mod shapes;
+pub mod sharing;
 pub mod sql;
 pub mod state;
 pub mod subscribe;

@@ -23395,6 +23395,30 @@ recorded as a line in `insights-audit.log` in the installation folder, naming th
 installed, replaces what they changed. On a development computer,
 `rcrun insight … --folder DIR` does the same on a folder you name.
 
+**Who may open an insight.** A deployed insight is open to everyone who signs in to your application.
+To share it with some people only, name them or their groups:
+
+```bash
+sudo /opt/myapp/bin/myapp-backend insight share sales
+sudo /opt/myapp/bin/myapp-backend insight share sales --with ana@example.com
+sudo /opt/myapp/bin/myapp-backend insight share sales --with-group directors
+sudo /opt/myapp/bin/myapp-backend insight share sales --remove ana@example.com
+sudo /opt/myapp/bin/myapp-backend insight share sales --everyone
+```
+
+- The first one lists who may open it. As soon as one person or group is named, nobody else can. Taking
+  the last one out leaves it open to nobody; `--everyone` opens it again.
+- A person is their e-mail, or the id the identity provider gives them (the `sub` claim). An address the
+  provider says it did not verify does not count. If your provider sends no e-mail, or lets people enter
+  one it never checks, use the id or a group.
+- A group is one of the person's roles as the Backend reads them, written exactly as the provider writes it.
+- The Backend checks every request, so this holds for the page, a Viewer, notes, exports, printed reports
+  and deliveries. The identity of `--as` in `insight print`, and each recipient of a subscription, must be
+  on the list too.
+- What each person sees is still what the model's policies let them.
+- The change takes effect at the next request, adds a line to `insights-audit.log`, and an update of the
+  application keeps it.
+
 **Subscriptions and alerts.** The Backend can write a page to files at set times, once for each person
 who receives it. Each person's files hold only the rows that person may see, so two people never
 share a file. Say who receives what in `data/insights/subscriptions.toml`, in the installation folder:
@@ -23544,7 +23568,8 @@ internal = true
 - **Visuals.** A page draws the twelve visuals of the Studio. A version published before 2.1.251
   keeps the player it was published with, which draws eight: publish the insight again to see its
   treemaps, scatters, heatmaps and 3D columns.
-- **Not yet:** asking in words, sharing, data sources other than SQL, indexed,
+- **Not yet:** asking in words, sharing from the page itself (the server's operator
+  shares an insight, §27.8), data sources other than SQL, indexed,
   CSV, JSON and Excel files, REST services, files on Amazon S3 and COBOL programs.
 - **Identity and Backend.** The page reads its data through the Backend the form was given
   (`COBOLT_BACKEND_URL`), or, on a desktop form, the one its `InsightBackendConfig` names: as the

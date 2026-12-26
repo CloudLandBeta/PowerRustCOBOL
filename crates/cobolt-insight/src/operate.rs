@@ -31,6 +31,7 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use crate::sharing::Member;
 use crate::state::is_insight_id;
 use crate::target::{TargetFile, TARGET_FILE};
 use crate::version;
@@ -326,6 +327,49 @@ pub fn delete_note(root: &Path, id: &str, note: u64, actor: &str, reason: &str) 
     Ok(Done { message, changed: true })
 }
 
+/// A change to who may open an insight ([`crate::sharing`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Share {
+    Add(Member),
+    Remove(Member),
+    /// No list any more: everyone who signs in.
+    Everyone,
+}
+
+/// Changes who may open `id`, recorded in [`AUDIT_FILE`].
+pub fn share(root: &Path, id: &str, change: Share, actor: &str, reason: &str) -> Result<Done, String> {
+    read_target(root, id)?;
+    let (action, member) = match &change {
+        Share::Add(m) => ("share", m.to_string()),
+        Share::Remove(m) => ("unshare", m.to_string()),
+        Share::Everyone => ("share", "everyone".into()),
+    };
+    let (was_open, changed) = crate::sharing::update(&crate::sharing::file_of(root, id), |s| {
+        let was_open = s.members.is_none();
+        let changed = match change {
+            Share::Add(m) => s.add(m)?,
+            Share::Remove(m) => s.remove(&m),
+            Share::Everyone => s.members.take().is_some(),
+        };
+        Ok((changed, (was_open, changed)))
+    })?;
+    if !changed {
+        let already = match (action, member.as_str()) {
+            ("unshare", m) => format!("{id} is not shared with {m} by name; nothing changed."),
+            (_, m) => format!("{id} is already shared with {m}; nothing changed."),
+        };
+        return Ok(Done { message: already, changed });
+    }
+    let message = match action {
+        "unshare" => format!("{id} is no longer shared with {member}."),
+        _ if was_open => format!("{id} is shared with {member}, and no longer with everyone who signs in."),
+        _ => format!("{id} is shared with {member}."),
+    };
+    let record = serde_json::json!({ "kind": "audit", "time": crate::state::now_utc(), "action": action, "actor": actor, "reason": reason.trim(), "insight": id, "with": member });
+    append_audit(root, &record).map_err(|e| format!("{message} But {e}"))?;
+    Ok(Done { message, changed })
+}
+
 fn notes_file(root: &Path, id: &str) -> Result<PathBuf, String> {
     if !is_insight_id(id) {
         return Err(format!("“{id}” is not an insight id."));
@@ -416,7 +460,7 @@ pub fn usage(program: &str, folder_required: bool) -> String {
     // Why, in the audit line.
     let r = " [--reason TEXT]";
     format!(
-        "usage: {program} insight list{f}\n       {program} insight versions <id>{f}\n       {program} insight activate <id> --version N{r}{f}\n       {program} insight archive <id>{r}{f}\n       {program} insight reactivate <id> --version N{r}{f}\n       {program} insight prune <id> --keep N{r}{f}\n       {program} insight refresh <query>|--all{r}{f} [--env-file FILE]\n       {program} insight clear-cache <connector>|--all{r}{f}\n       {program} insight notes <id> [--delete N]{r}{f}\n       {program} insight print <id> --page NAME --as USER --out PATH [options]{r}{f}\n       {program} insight subscriptions{f}\n       {program} insight deliver <subscription> [--to RECIPIENT]{r}{f} [--env-file FILE]\n"
+        "usage: {program} insight list{f}\n       {program} insight versions <id>{f}\n       {program} insight activate <id> --version N{r}{f}\n       {program} insight archive <id>{r}{f}\n       {program} insight reactivate <id> --version N{r}{f}\n       {program} insight prune <id> --keep N{r}{f}\n       {program} insight refresh <query>|--all{r}{f} [--env-file FILE]\n       {program} insight clear-cache <connector>|--all{r}{f}\n       {program} insight notes <id> [--delete N]{r}{f}\n       {program} insight share <id> [--with PERSON | --with-group GROUP | --remove PERSON | --remove-group GROUP | --everyone]{r}{f}\n       {program} insight print <id> --page NAME --as USER --out PATH [options]{r}{f}\n       {program} insight subscriptions{f}\n       {program} insight deliver <subscription> [--to RECIPIENT]{r}{f} [--env-file FILE]\n"
     )
 }
 
@@ -431,6 +475,7 @@ pub fn cli(program: &str, default_root: Option<&Path>, args: &[String], actor: &
     let mut all = false;
     let (mut folder, mut number, mut keep, mut reason): (Option<PathBuf>, Option<u32>, Option<usize>, String) = (None, None, None, String::new());
     let mut delete: Option<u64> = None;
+    let mut shares: Vec<Share> = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut value = |name: &str| it.next().cloned().ok_or_else(|| format!("{name} needs a value."));
@@ -456,6 +501,14 @@ pub fn cli(program: &str, default_root: Option<&Path>, args: &[String], actor: &
                 Err(e) => return usage_error(err, e),
             },
             "--all" => all = true,
+            "--everyone" => shares.push(Share::Everyone),
+            "--with" | "--with-group" | "--remove" | "--remove-group" => {
+                let member = value(a).and_then(|v| if a.ends_with("-group") { Member::group(&v) } else { Member::person(&v) });
+                match member {
+                    Ok(m) => shares.push(if a.starts_with("--with") { Share::Add(m) } else { Share::Remove(m) }),
+                    Err(e) => return usage_error(err, e),
+                }
+            }
             "-h" | "--help" => {
                 let _ = write!(out, "{}", usage(program, default_root.is_none()));
                 return 0;
@@ -477,7 +530,25 @@ pub fn cli(program: &str, default_root: Option<&Path>, args: &[String], actor: &
     if delete.is_some() && words.first() != Some(&"notes") {
         return usage_error(err, "Unknown option --delete.".into());
     }
+    if !shares.is_empty() && words.first() != Some(&"share") {
+        return usage_error(err, "Those options are insight share's.".into());
+    }
     match (words.as_slice(), number, keep) {
+        (["share", id], None, None) => match shares.len() {
+            0 => match read_target(&root, id).and_then(|_| crate::sharing::read(&crate::sharing::file_of(&root, id))) {
+                Ok(s) => {
+                    match s.members {
+                        None => drop(writeln!(out, "{id} is open to everyone who signs in.")),
+                        Some(m) if m.is_empty() => drop(writeln!(out, "{id} is shared with nobody.")),
+                        Some(m) => m.iter().for_each(|m| drop(writeln!(out, "{}", plain(&m.to_string())))),
+                    }
+                    0
+                }
+                Err(e) => refused(err, e),
+            },
+            1 => report(share(&root, id, shares.remove(0), actor, &reason), out, err),
+            _ => usage_error(err, "insight share makes one change at a time.".into()),
+        },
         (["clear-cache"], None, None) if all => report(clear_cache(&root, None, actor, &reason), out, err),
         (["clear-cache", connector], None, None) => report(clear_cache(&root, Some(connector), actor, &reason), out, err),
         (["list"], None, None) => match list(&root) {

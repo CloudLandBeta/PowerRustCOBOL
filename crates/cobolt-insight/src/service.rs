@@ -433,8 +433,10 @@ pub mod refusal {
     pub const PRINT: &str = "insight report not printed";
     /// A note was not written, resolved or deleted, or the version takes none (M10).
     pub const NOTES: &str = "insight note refused";
+    /// The insight is shared with others, and the caller is not one of them (§13).
+    pub const SHARING: &str = "insight not shared with the caller";
     /// Every note, for a test that holds the log to them.
-    pub const ALL: [&str; 11] = [REQUEST, VERSION, VISUAL, FILTERS, DAMAGED, STATEMENT, MANIFEST, EXTRACT, REFRESH, PRINT, NOTES];
+    pub const ALL: [&str; 12] = [REQUEST, VERSION, VISUAL, FILTERS, DAMAGED, STATEMENT, MANIFEST, EXTRACT, REFRESH, PRINT, NOTES, SHARING];
     /// Not a refusal: a program printed a paper report page as the caller (T83). It is audited with the code 0.
     pub const PRINTED: &str = "insight report printed";
 }
@@ -1205,7 +1207,8 @@ pub fn answer_run_with(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&st
         };
     }
     if let Some(asked) = manifest_asked(record) {
-        return match manifest_answer(root, asked, drafts) {
+        let shared = asked.as_ref().ok().map_or(Ok(()), |(id, ..)| shared_with(root, id, claim, roles, groups_claims, drafts));
+        return match shared.and_then(|()| manifest_answer(root, asked, drafts)) {
             Ok((a, json)) => (Answer { about, ..a }, json.map(crate::exec::Run::answered)),
             Err((note, r)) => (Answer::refused(r, note, about), None),
         };
@@ -1250,6 +1253,7 @@ fn notes_answer(root: &std::path::Path, asked: Result<(String, String, NotesAsk)
     } else if drafts == Drafts::Refused {
         return Err((refusal::VERSION, Refused { message: format!("{id} is asked for its draft; this Backend serves published versions only.") }));
     }
+    shared_with(root, &id, claim, roles, groups_claims, drafts)?;
     let no = |message: String| (refusal::NOTES, Refused { message });
     let served = load(root, &id, &version).map_err(at(refusal::VERSION))?;
     if !served.insight.notes {
@@ -1394,6 +1398,7 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
         // Before any file is read: a release Backend does not look for a draft, so none it finds beside it is served.
         return Err((refusal::VERSION, Refused { message: format!("{} is asked for its draft; this Backend serves published versions only.", q.insight) }));
     }
+    shared_with(root, &q.insight, claim, roles, groups_claims, drafts)?;
     let served = load(root, &q.insight, &q.version).map_err(at(refusal::VERSION))?;
     let visual_unknown = |message: String| (refusal::VISUAL, Refused { message });
     // The visual asked for and its page (none for a filter's values), and the query to read.
@@ -1484,21 +1489,34 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
     })
 }
 
-/// The caller as the policies of `catalog` ask about them: the claims its row policies name, and the caller's groups, from
-/// the claims `groups_claims` names or, when it names none, their roles.
+/// Refuses a caller the insight `id` is not shared with ([`crate::sharing`]), before anything of it is read. A development
+/// run serves its developer alone, who has it all.
+fn shared_with(root: &std::path::Path, id: &str, claim: &dyn Fn(&str) -> String, roles: &[String], groups_claims: &str, drafts: Drafts) -> Result<(), Stopped> {
+    if drafts == Drafts::Served {
+        return Ok(());
+    }
+    safe_id(id).map_err(at(refusal::REQUEST))?;
+    crate::sharing::check(root, id, claim, &groups_of(claim, roles, groups_claims)).map_err(|message| (refusal::SHARING, Refused { message }))
+}
+
+/// The caller's groups: from the claims `groups_claims` names or, when it names none, their roles.
+fn groups_of(claim: &dyn Fn(&str) -> String, roles: &[String], groups_claims: &str) -> Vec<String> {
+    let named: Vec<&str> = groups_claims.split([',', ' ']).filter(|n| !n.is_empty()).collect();
+    if named.is_empty() {
+        return roles.to_vec();
+    }
+    named.iter().flat_map(|name| claim(name).split([',', ' ']).filter(|g| !g.is_empty()).map(String::from).collect::<Vec<_>>()).collect()
+}
+
+/// The caller as the policies of `catalog` ask about them: the claims its row policies name, and the caller's groups
+/// ([`groups_of`]).
 fn identity_of(catalog: &Catalog, claim: &dyn Fn(&str) -> String, roles: &[String], groups_claims: &str) -> Identity {
     let values = |text: String| -> Vec<String> { text.split(',').map(str::trim).filter(|v| !v.is_empty()).map(String::from).collect() };
     let mut identity = Identity::default();
     for c in row_claims(catalog) {
         identity.claims.entry(c.clone()).or_insert_with(|| values(claim(&c)));
     }
-    let named: Vec<&str> = groups_claims.split([',', ' ']).filter(|n| !n.is_empty()).collect();
-    let groups: Vec<String> = if named.is_empty() {
-        roles.to_vec()
-    } else {
-        named.iter().flat_map(|name| claim(name).split([',', ' ']).filter(|g| !g.is_empty()).map(String::from).collect::<Vec<_>>()).collect()
-    };
-    for g in groups {
+    for g in groups_of(claim, roles, groups_claims) {
         if !identity.groups.contains(&g) {
             identity.groups.push(g);
         }

@@ -79,7 +79,7 @@
     {
       "bytes": 4291302,
       "path": "threaded/player_bg.wasm",
-      "sha256": "80ec30e891236f1470f662dd95911ddd220ddb9855e21b412e01b6d77fd9c33f"
+      "sha256": "9df0f6064a8faf1f9d6381fd71b3e5e5c84709700dd9ff9c0a8e2c9d02402e52"
     },
     {
       "bytes": 4556,
@@ -110,7 +110,7 @@
       "after_wasm_opt_bytes": 4291302,
       "cargo_output_bytes": 6215148,
       "glue_js_bytes": 111588,
-      "gzip_bytes": 1546912,
+      "gzip_bytes": 1546914,
       "opt_level": "s",
       "variant": "threaded"
     }
@@ -179,7 +179,7 @@
     "strip": true,
     "wasm_opt": "-Os"
   },
-  "source_hash": "d37514e57a303137d0bdc3870e4737bffae312673a24e4bdc77a601da3bfaddc",
+  "source_hash": "0a41000d46f7bcbfd4fb46300edd962ccb03d05645e8cda9d974464f3bafa7dd",
   "tools": {
     "nightly": "nightly-2026-10-22",
     "rustc_nightly": "rustc 1.101.0-nightly (1a2c4797e 2026-10-21)",

@@ -206,6 +206,23 @@ fn operate_the_command_line_reads_as_the_operator_types_it() {
     assert!(audit.contains(r#""action":"delete-note""#) && !audit.contains("Not for"), "{audit}");
     assert_eq!(run(&["notes", "../x"], Some(root)).0, 1);
     assert_eq!(run(&["list", "--delete", "1"], Some(root)).0, 2);
+    // Who may open it (§13): everyone, until the first person or group is named.
+    let said = |args: &[&str]| { let (code, out, err) = run(args, Some(root)); (code, out + &err) };
+    assert_eq!(said(&["share", "sales"]), (0, "sales is open to everyone who signs in.\n".into()));
+    assert_eq!(said(&["share", "sales", "--with", "ana@example.com", "--reason", "board only"]), (0, "sales is shared with person ana@example.com, and no longer with everyone who signs in.\n".into()));
+    assert_eq!(said(&["share", "sales", "--with-group", "directors"]), (0, "sales is shared with group directors.\n".into()));
+    assert_eq!(said(&["share", "sales", "--with", "Ana@Example.com"]), (0, "sales is already shared with person Ana@Example.com; nothing changed.\n".into()));
+    assert_eq!(said(&["share", "sales"]), (0, "person ana@example.com\ngroup directors\n".into()));
+    assert_eq!(said(&["share", "sales", "--remove-group", "directors"]).0, 0);
+    assert_eq!(said(&["share", "sales", "--remove", "ana@example.com"]).0, 0);
+    assert_eq!(said(&["share", "sales"]), (0, "sales is shared with nobody.\n".into()));
+    assert_eq!(said(&["share", "sales", "--everyone"]), (0, "sales is shared with everyone.\n".into()));
+    assert_eq!(said(&["share", "sales", "--everyone"]), (0, "sales is already shared with everyone; nothing changed.\n".into()));
+    let audit = std::fs::read_to_string(root.join(AUDIT_FILE)).unwrap();
+    assert!(audit.contains(r#""action":"share""#) && audit.contains(r#""action":"unshare""#) && audit.contains(r#""reason":"board only""#), "{audit}");
+    assert_eq!(audit.matches(r#""with":"#).count(), 5, "{audit}");
+    assert!(said(&["share", "other"]).0 == 1 && said(&["share", "sales", "--with", " "]).0 == 2 && said(&["list", "--everyone"]).0 == 2);
+    assert!(said(&["share", "sales", "--with", "a", "--with", "b"]).1.contains("one change at a time"));
     let (code, out, _) = run(&["--help"], Some(root));
     assert!(code == 0 && out.contains("insight prune <id> --keep N [--reason TEXT] [--folder DIR]"), "{out}");
     assert_eq!(run(&["archive", "sales", "--reason", "replaced by the Q1 insight"], Some(root)).0, 0);

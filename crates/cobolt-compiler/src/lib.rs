@@ -12857,7 +12857,7 @@ indexed = ["indexed/actors.cidx"]
             fs::write(src.join(grace), b"private").unwrap();
         }
         // Who receives an insight on this computer, and what they received (spec 117).
-        for (file, text) in [("insights/subscriptions.toml", "names"), ("insights/extract.json", "[]"), ("deliveries/monday/ana/overview.pdf", "hers")] {
+        for (file, text) in [("insights/subscriptions.toml", "names"), ("insights/sharing/sales.json", "names"), ("insights/extract.json", "[]"), ("deliveries/monday/ana/overview.pdf", "hers")] {
             fs::create_dir_all(src.join(file).parent().unwrap()).unwrap();
             fs::write(src.join(file), text).unwrap();
         }
@@ -12870,7 +12870,7 @@ indexed = ["indexed/actors.cidx"]
         assert!(dst.join("idxfiles/actors.idx").is_file());
         assert!(dst.join("rates.txt").is_file());
         assert!(dst.join("insights/extract.json").is_file());
-        assert!(!dst.join("insights/subscriptions.toml").exists() && !dst.join("deliveries").exists());
+        assert!(!dst.join("insights/subscriptions.toml").exists() && !dst.join("insights/sharing").exists() && !dst.join("deliveries").exists());
         let left: Vec<String> = fs::read_dir(&dst)
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())

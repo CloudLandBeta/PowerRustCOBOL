@@ -1552,6 +1552,7 @@ mod tests {
             ("data/sub/orders.dat", "rec2"),
             ("data/customers.dat.lck", ""),
             ("data/insights/subscriptions.toml", "who receives what"),
+            ("data/insights/sharing/sales.json", "who may open it"),
             ("data/deliveries/monday/ana/2026-12-28-0730/overview.pdf", "hers"),
             ("assets/KB/index.json", "{}"),
             ("forms/main.cfrm", "a form"),
@@ -1626,7 +1627,7 @@ mod tests {
         for want in ["web/index.html", "web/app.12345678.js", "web/.well-known/security.txt", "bin/app-backend", "bin/sbom.cdx.json", "backend.toml", "data/customers.dat", "data/sub/orders.dat", "assets/KB/index.json", "LICENSE", "NOTICE", "NOTICE-RUNTIME.txt"] {
             assert!(names.iter().any(|x| x == want), "{want} is in the zip: {names:?}");
         }
-        for bad in ["hosting", "forms/", "src/", "generated/", "agentic_ai", ".cfrm", ".wcfrm", ".cbl", ".map", "Project KB", ".pdb", ".lck", "subscriptions", "deliveries"] {
+        for bad in ["hosting", "forms/", "src/", "generated/", "agentic_ai", ".cfrm", ".wcfrm", ".cbl", ".map", "Project KB", ".pdb", ".lck", "subscriptions", "deliveries", "sharing"] {
             assert!(!names.iter().any(|x| x.contains(bad)), "{bad} must not be in the zip: {names:?}");
         }
         let mut sorted = names.clone();
