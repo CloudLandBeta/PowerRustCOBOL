@@ -57,6 +57,7 @@ pub mod service;
 pub mod shapes;
 pub mod sql;
 pub mod state;
+pub mod subscribe;
 pub mod target;
 pub mod textmetrics;
 pub mod validate;

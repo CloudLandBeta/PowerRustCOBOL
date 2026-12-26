@@ -68,6 +68,8 @@ pub mod print;
 #[cfg(feature = "server")]
 pub mod refresh;
 #[cfg(feature = "server")]
+pub mod subscribe;
+#[cfg(feature = "server")]
 pub mod serve;
 #[cfg(feature = "server")]
 pub mod service;

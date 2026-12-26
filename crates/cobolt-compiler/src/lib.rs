@@ -362,6 +362,9 @@ fn is_grace_artefact(file_name: &str) -> bool {
 /// writes; everything else the application opens keeps its layout. A copy an
 /// earlier build left in the delivery is withdrawn too, or rebuilding would
 /// never repair a folder that already leaked.
+///
+/// The insight subscriptions of this computer, and what they delivered, stay here too
+/// ([`cobolt_insight::subscribe::stays`]): they name people.
 fn copy_delivery_data(src: &Path, dst: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dst)?;
     for entry in std::fs::read_dir(src)? {
@@ -370,11 +373,7 @@ fn copy_delivery_data(src: &Path, dst: &Path) -> std::io::Result<()> {
         if is_grace_artefact(&name.to_string_lossy()) {
             continue;
         }
-        if entry.file_type()?.is_dir() {
-            copy_dir_all(entry.path(), dst.join(&name))?;
-        } else {
-            std::fs::copy(entry.path(), dst.join(&name))?;
-        }
+        copy_kept(&entry, &dst.join(&name), &name.to_string_lossy())?;
     }
     for entry in std::fs::read_dir(dst)? {
         let entry = entry?;
@@ -382,6 +381,23 @@ fn copy_delivery_data(src: &Path, dst: &Path) -> std::io::Result<()> {
             make_writable(&entry.path());
             std::fs::remove_file(entry.path())?;
         }
+    }
+    Ok(())
+}
+
+/// Copy `entry` of `data/`, `rel` being its path there, without what stays on this computer.
+fn copy_kept(entry: &std::fs::DirEntry, to: &Path, rel: &str) -> std::io::Result<()> {
+    if cobolt_insight::subscribe::stays(rel) {
+        return Ok(());
+    }
+    if !entry.file_type()?.is_dir() {
+        return std::fs::copy(entry.path(), to).map(|_| ());
+    }
+    std::fs::create_dir_all(to)?;
+    for inner in std::fs::read_dir(entry.path())? {
+        let inner = inner?;
+        let name = inner.file_name();
+        copy_kept(&inner, &to.join(&name), &format!("{rel}/{}", name.to_string_lossy()))?;
     }
     Ok(())
 }
@@ -12840,6 +12856,11 @@ indexed = ["indexed/actors.cidx"]
         ] {
             fs::write(src.join(grace), b"private").unwrap();
         }
+        // Who receives an insight on this computer, and what they received (spec 117).
+        for (file, text) in [("insights/subscriptions.toml", "names"), ("insights/extract.json", "[]"), ("deliveries/monday/ana/overview.pdf", "hers")] {
+            fs::create_dir_all(src.join(file).parent().unwrap()).unwrap();
+            fs::write(src.join(file), text).unwrap();
+        }
         // What a pre-fix build left behind.
         fs::create_dir_all(&dst).unwrap();
         fs::write(dst.join("grace-conversation.json"), b"leaked").unwrap();
@@ -12848,6 +12869,8 @@ indexed = ["indexed/actors.cidx"]
 
         assert!(dst.join("idxfiles/actors.idx").is_file());
         assert!(dst.join("rates.txt").is_file());
+        assert!(dst.join("insights/extract.json").is_file());
+        assert!(!dst.join("insights/subscriptions.toml").exists() && !dst.join("deliveries").exists());
         let left: Vec<String> = fs::read_dir(&dst)
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())

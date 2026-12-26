@@ -26,7 +26,8 @@ use cobolt_insight::operate::{audit_print, PrintRun};
 use cobolt_insight::print::{self, Job};
 use cobolt_insight::service::Drafts;
 
-use crate::engine::{ExecOptions, WRITE_PAGES};
+use crate::backend::Backend;
+use crate::engine::{Engine, ExecOptions, WRITE_PAGES};
 use crate::refresh::{ask_service, Opened};
 
 /// What the command line asks.
@@ -168,15 +169,7 @@ fn print(opened: &Opened, root: &Path, asked: &Asked, language: &str, run: &mut 
     run.version = job.version().to_string();
     run.page.clone_from(&job.page().id);
 
-    let mut claims: HashMap<String, String> = asked.claims.iter().cloned().collect();
-    claims.insert("sub".into(), asked.user.clone());
-    while let Some(record) = job.ask() {
-        let mut opts = ExecOptions::plain(Arc::new(AtomicBool::new(false)), Duration::from_secs(30));
-        opts.drafts = opened.drafts;
-        opts.claims = claims.clone();
-        opts.roles = asked.groups.clone();
-        job.answered(&ask_service(opened.engine.as_ref(), &opened.backend, &record, opts)?)?;
-    }
+    read_as(opened.engine.as_ref(), &opened.backend, opened.drafts, &mut job, &asked.user, &asked.groups, asked.claims.iter().cloned().collect(), &Arc::new(AtomicBool::new(false)))?;
     run.rows = job.rows();
     run.folder = asked.job.out.display().to_string();
 
@@ -201,7 +194,21 @@ fn print(opened: &Opened, root: &Path, asked: &Asked, language: &str, run: &mut 
     Ok(())
 }
 
-fn count(n: usize, what: &str) -> String {
+/// Reads the page of `job` as the identity `user`: every row, and no more than its policies allow. Set `cancel` to stop it.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn read_as(engine: &dyn Engine, backend: &Backend, drafts: bool, job: &mut Job, user: &str, groups: &[String], mut claims: HashMap<String, String>, cancel: &Arc<AtomicBool>) -> Result<(), String> {
+    claims.insert("sub".into(), user.to_string());
+    while let Some(record) = job.ask() {
+        let mut opts = ExecOptions::plain(cancel.clone(), Duration::from_secs(30));
+        opts.drafts = drafts;
+        opts.claims = claims.clone();
+        opts.roles = groups.to_vec();
+        job.answered(&ask_service(engine, backend, &record, opts)?)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn count(n: usize, what: &str) -> String {
     format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 

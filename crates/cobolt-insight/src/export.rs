@@ -37,9 +37,19 @@ impl Format {
         Self::NAMES.into_iter().filter(|n| list.iter().any(|w| w.eq_ignore_ascii_case(n))).collect()
     }
 
+    /// The files' extension.
+    pub fn extension(self) -> &'static str {
+        match self {
+            Format::Csv => "csv",
+            Format::Json => "json",
+            Format::Xml => "xml",
+            Format::Sql => "sql",
+        }
+    }
+
     /// The format `word` names, in any case.
     pub fn named(word: &str) -> Option<Format> {
-        [("csv", Format::Csv), ("json", Format::Json), ("xml", Format::Xml), ("sql", Format::Sql)].into_iter().find(|(n, _)| n.eq_ignore_ascii_case(word)).map(|(_, f)| f)
+        [Format::Csv, Format::Json, Format::Xml, Format::Sql].into_iter().find(|f| f.extension().eq_ignore_ascii_case(word))
     }
 }
 
@@ -111,6 +121,25 @@ pub fn files(format: Format, doc: &PlayerDoc, version: &str, page: &Page, tables
         Format::Xml => one(xml(doc, version, page, tables)),
         Format::Sql => one(sql(page, tables)),
     }
+}
+
+/// Writes `files` at `path`: `sales.csv`, or for a file with a part, `sales-<part>.csv`, and answers where each is. Each is
+/// written under a name of its own and then renamed, so nobody finds half a file.
+pub fn save(path: &std::path::Path, files: &[(Option<String>, Vec<u8>)]) -> Result<Vec<std::path::PathBuf>, String> {
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("insight");
+    let extension = path.extension().and_then(|s| s.to_str()).map(|e| format!(".{e}")).unwrap_or_default();
+    let mut saved = Vec::with_capacity(files.len());
+    for (part, bytes) in files {
+        let to = part.as_ref().map_or_else(|| path.to_path_buf(), |p| path.with_file_name(format!("{stem}-{p}{extension}")));
+        let mut half = to.clone().into_os_string();
+        half.push(".part");
+        std::fs::write(&half, bytes).and_then(|()| std::fs::rename(&half, &to)).map_err(|e| {
+            let _ = std::fs::remove_file(&half);
+            format!("could not write {}: {e}", to.display())
+        })?;
+        saved.push(to);
+    }
+    Ok(saved)
 }
 
 /// A cell as text; `None` for no value.

@@ -114,7 +114,7 @@ fn main() {
         Some("backend") => cmd_backend(&args[2..]),
         // Spec 117 T64: the operator's commands on an installation folder; the installed Backend answers the same ones
         // (`<exe> insight …`) on the installation it is in.
-        Some("insight") if matches!(args.get(2).map(String::as_str), Some("refresh" | "print")) => process::exit(cmd_insight_run(&args[2], &args[3..])),
+        Some("insight") if matches!(args.get(2).map(String::as_str), Some("refresh" | "print" | "subscriptions" | "deliver")) => process::exit(cmd_insight_run(&args[2], &args[3..])),
         Some("insight") => {
             let code = cobolt_insight::operate::cli("rcrun", None, &args[2..], &cobolt_insight::operate::actor_from_env(), &mut std::io::stdout().lock(), &mut std::io::stderr().lock());
             process::exit(code);
@@ -256,7 +256,8 @@ fn cmd_run(args: &[String]) {
 /// refreshed now by its own Backend, as `rcrun backend run` runs it: the insight programs regenerated, INSIGHT-SERVICE's
 /// `.` anchored at the project, its SQL connections installed, and the drafts served. The folder is the current one
 /// unless `--folder` names another. An installation is refreshed by its own Backend: `<backend> insight refresh`.
-/// `rcrun insight print <id> …` (spec 117 T82) runs the same way: a paper page's rows, read and written as PDF files.
+/// `rcrun insight print <id> …` (spec 117 T82) runs the same way: a paper page's rows, read and written as PDF files. So
+/// do `rcrun insight subscriptions` and `rcrun insight deliver <subscription>` (§13).
 fn cmd_insight_run(verb: &str, args: &[String]) -> i32 {
     let open = |folder: &std::path::Path| -> Result<cobolt_server::refresh::Opened, String> {
         let project_dir = folder.canonicalize().map_err(|e| format!("{}: {e}", folder.display()))?;
@@ -270,12 +271,16 @@ fn cmd_insight_run(verb: &str, args: &[String]) -> i32 {
         Ok(cobolt_server::refresh::Opened { backend, engine: std::sync::Arc::new(cobolt_server::exec::InterpreterEngine), drafts: true })
     };
     let here = std::env::current_dir().ok();
-    if verb == "print" {
+    if verb != "refresh" {
         let language = |folder: &std::path::Path| {
             let named = cobolt_compiler::find_project_manifest(folder).map(|m| cobolt_compiler::project_locale(&m)).unwrap_or_default();
             if named.is_empty() { "en-US".to_string() } else { named }
         };
-        return cobolt_server::print::command("rcrun", here.as_deref(), args, &cobolt_insight::operate::actor_from_env(), &language, &open, &mut std::io::stdout().lock(), &mut std::io::stderr().lock());
+        let (actor, mut out, mut err) = (cobolt_insight::operate::actor_from_env(), std::io::stdout().lock(), std::io::stderr().lock());
+        if verb != "print" {
+            return cobolt_server::subscribe::command("rcrun", here.as_deref(), verb, args, &actor, &language, &open, &mut out, &mut err);
+        }
+        return cobolt_server::print::command("rcrun", here.as_deref(), args, &actor, &language, &open, &mut out, &mut err);
     }
     cobolt_server::refresh::command("rcrun", here.as_deref(), args, &cobolt_insight::operate::actor_from_env(), &open, &mut std::io::stdout().lock(), &mut std::io::stderr().lock())
 }

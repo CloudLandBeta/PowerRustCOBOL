@@ -365,23 +365,29 @@ pub fn read(file: &Path) -> Result<Notes, String> {
     }
 }
 
-/// Change the notes in `file` with `change`, one change at a time: a lock file keeps out the other calls of this Backend
-/// and the operator's command, and the new file takes the old one's place whole. `change` answers whether it changed them.
+/// Change the notes in `file` with `change`. `change` answers whether it changed them.
 pub fn update<T>(file: &Path, change: impl FnOnce(&mut Notes) -> Result<(bool, T), String>) -> Result<T, String> {
-    let cannot = |e: std::io::Error| format!("the notes cannot be written: {e}");
+    update_file(file, "the notes", read, change)
+}
+
+/// Change what `file` keeps (`what`, for the person told of an error), one change at a time: a lock file keeps out the
+/// other calls of this Backend and the operator's command, and the new file takes the old one's place whole. `change`
+/// answers whether it changed it.
+pub(crate) fn update_file<K: Serialize, T>(file: &Path, what: &str, read: fn(&Path) -> Result<K, String>, change: impl FnOnce(&mut K) -> Result<(bool, T), String>) -> Result<T, String> {
+    let cannot = |e: std::io::Error| format!("{what} cannot be written: {e}");
     std::fs::create_dir_all(file.parent().unwrap_or(Path::new("."))).map_err(cannot)?;
     let lock = file.with_extension("lock");
     // One another user made (the operator's command) can be read, and so locked, though not written.
     let lock = std::fs::File::open(&lock).or_else(|_| std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&lock)).map_err(cannot)?;
     lock.lock().map_err(cannot)?;
-    let mut notes = read(file)?;
-    let (changed, out) = change(&mut notes)?;
+    let mut kept = read(file)?;
+    let (changed, out) = change(&mut kept)?;
     if changed {
         let part = file.with_extension("part");
         let write = || -> std::io::Result<()> {
             use std::io::Write;
             let mut f = std::fs::File::create(&part)?;
-            f.write_all(serde_json::to_string_pretty(&notes)?.as_bytes())?;
+            f.write_all(serde_json::to_string_pretty(&kept)?.as_bytes())?;
             f.sync_all()?;
             // The operator's command may run as another user than the Backend, which must read what it wrote.
             if let Ok(was) = std::fs::metadata(file) {

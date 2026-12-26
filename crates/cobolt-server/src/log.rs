@@ -26,7 +26,7 @@ use serde::Serialize;
 pub struct LogRecord {
     /// Seconds since the epoch, with milliseconds.
     pub ts: f64,
-    /// `call`, `connect`, `disconnect`, `refused`, `audit`, `auth`, `start`, `stop`, `warning`, `refresh`.
+    /// `call`, `connect`, `disconnect`, `refused`, `audit`, `auth`, `start`, `stop`, `warning`, `refresh`, `delivery`.
     pub event: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub call: Option<u64>,
@@ -66,7 +66,10 @@ pub struct LogRecord {
     /// A `refresh` record's materialized flow (spec 118 T19).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub flow: Option<String>,
-    /// The rows a refresh wrote.
+    /// A `delivery` record's subscription (spec 117 §13); its `subject` is the recipient.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subscription: Option<String>,
+    /// The rows a refresh wrote, or a delivery has.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rows: Option<u64>,
 }
@@ -74,7 +77,7 @@ pub struct LogRecord {
 impl LogRecord {
     pub fn new(event: &'static str) -> Self {
         let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
-        LogRecord { ts, event, call: None, connection: None, program: None, subject: None, duration_ms: None, outcome: None, code: None, bytes_in: None, bytes_out: None, state: None, note: None, insight: None, version: None, page: None, visual: None, flow: None, rows: None }
+        LogRecord { ts, event, call: None, connection: None, program: None, subject: None, duration_ms: None, outcome: None, code: None, bytes_in: None, bytes_out: None, state: None, note: None, insight: None, version: None, page: None, visual: None, flow: None, subscription: None, rows: None }
     }
 }
 

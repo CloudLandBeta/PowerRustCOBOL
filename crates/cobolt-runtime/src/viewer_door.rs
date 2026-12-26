@@ -573,7 +573,7 @@ fn export_insight(side: &mut dyn ViewerSide, format: &str, if_listed: bool, path
             (pictures.collect::<Result<_, String>>()?, problems)
         }
     };
-    write_files(path, &files)?;
+    export::save(path, &files)?;
     say_problems(side, &problems);
     Ok(())
 }
@@ -581,24 +581,6 @@ fn export_insight(side: &mut dyn ViewerSide, format: &str, if_listed: bool, path
 #[cfg(not(feature = "pdf"))]
 fn export_insight(_side: &mut dyn ViewerSide, _format: &str, _if_listed: bool, _path: &std::path::Path) -> Result<(), String> {
     Err("this application was built without Save as PDF, which exports an insight".to_string())
-}
-
-/// Writes `files` at `path`: `sales.csv`, or for a file with a part, `sales-<part>.csv`. Each is written under a name of its
-/// own and then renamed, so nobody finds half a file.
-#[cfg(feature = "pdf")]
-fn write_files(path: &std::path::Path, files: &[(Option<String>, Vec<u8>)]) -> Result<(), String> {
-    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("insight");
-    let extension = path.extension().and_then(|s| s.to_str()).map(|e| format!(".{e}")).unwrap_or_default();
-    for (part, bytes) in files {
-        let to = part.as_ref().map_or_else(|| path.to_path_buf(), |p| path.with_file_name(format!("{stem}-{p}{extension}")));
-        let mut half = to.clone().into_os_string();
-        half.push(".part");
-        std::fs::write(&half, bytes).and_then(|()| std::fs::rename(&half, &to)).map_err(|e| {
-            let _ = std::fs::remove_file(&half);
-            format!("could not write {}: {e}", to.display())
-        })?;
-    }
-    Ok(())
 }
 
 /// What a page prints of its data: each `INSIGHT-QUERY` answered by the Backend as the page itself is, from the same

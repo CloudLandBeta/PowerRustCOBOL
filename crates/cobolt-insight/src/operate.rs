@@ -376,15 +376,18 @@ pub struct PrintRun {
     pub sheets: usize,
     pub files: usize,
     pub folder: String,
+    /// The subscription it was delivered for, by the operator's `insight deliver`.
+    pub subscription: Option<String>,
 }
 
-/// The audit line of a paper page printed on the operator's command: who ran it and whom it was printed as, and what was
+/// The audit line of a page printed on the operator's command: who ran it and whom it was printed as, and what was
 /// written or why nothing was.
 pub fn audit_print(root: &Path, actor: &str, reason: &str, run: &PrintRun, error: Option<&str>) -> Result<(), String> {
     let record = serde_json::json!({
         "kind": "audit",
         "time": crate::state::now_utc(),
-        "action": "print",
+        "action": if run.subscription.is_some() { "deliver" } else { "print" },
+        "subscription": run.subscription,
         "actor": actor,
         "reason": reason.trim(),
         "insight": run.insight,
@@ -413,7 +416,7 @@ pub fn usage(program: &str, folder_required: bool) -> String {
     // Why, in the audit line.
     let r = " [--reason TEXT]";
     format!(
-        "usage: {program} insight list{f}\n       {program} insight versions <id>{f}\n       {program} insight activate <id> --version N{r}{f}\n       {program} insight archive <id>{r}{f}\n       {program} insight reactivate <id> --version N{r}{f}\n       {program} insight prune <id> --keep N{r}{f}\n       {program} insight refresh <query>|--all{r}{f} [--env-file FILE]\n       {program} insight clear-cache <connector>|--all{r}{f}\n       {program} insight notes <id> [--delete N]{r}{f}\n       {program} insight print <id> --page NAME --as USER --out PATH [options]{r}{f}\n"
+        "usage: {program} insight list{f}\n       {program} insight versions <id>{f}\n       {program} insight activate <id> --version N{r}{f}\n       {program} insight archive <id>{r}{f}\n       {program} insight reactivate <id> --version N{r}{f}\n       {program} insight prune <id> --keep N{r}{f}\n       {program} insight refresh <query>|--all{r}{f} [--env-file FILE]\n       {program} insight clear-cache <connector>|--all{r}{f}\n       {program} insight notes <id> [--delete N]{r}{f}\n       {program} insight print <id> --page NAME --as USER --out PATH [options]{r}{f}\n       {program} insight subscriptions{f}\n       {program} insight deliver <subscription> [--to RECIPIENT]{r}{f} [--env-file FILE]\n"
     )
 }
 

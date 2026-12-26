@@ -114,7 +114,7 @@ fn insight_command(args: &[String], load: &Loader<'_>) -> i32 {
     let installed = exe.as_deref().and_then(|p| p.parent()).filter(|bin| bin.file_name().is_some_and(|n| n == "bin")).and_then(|bin| bin.parent()).map(PathBuf::from);
     let root = installed.or_else(|| std::env::current_dir().ok());
     let actor = cobolt_insight::operate::actor_from_env();
-    if let Some(verb @ ("refresh" | "print")) = args.first().map(String::as_str) {
+    if let Some(verb @ ("refresh" | "print" | "subscriptions" | "deliver")) = args.first().map(String::as_str) {
         // Spec 118 T19, spec 117 T82: the materialized flows refreshed, or a paper page printed, now, by this Backend's
         // own programs, in its folder: there INSIGHT-SERVICE's `.` and its data programs' files resolve, as they do for
         // the running service.
@@ -127,9 +127,12 @@ fn insight_command(args: &[String], load: &Loader<'_>) -> i32 {
             };
             Ok(crate::refresh::Opened { backend, engine, drafts: false })
         };
-        if verb == "print" {
+        if verb != "refresh" {
             // An installation carries no project settings, so `--language` says what the sheets are written in.
             let language = |_: &std::path::Path| "en-US".to_string();
+            if verb != "print" {
+                return crate::subscribe::command(&program, root.as_deref(), verb, &args[1..], &actor, &language, &open, &mut std::io::stdout().lock(), &mut std::io::stderr().lock());
+            }
             return crate::print::command(&program, root.as_deref(), &args[1..], &actor, &language, &open, &mut std::io::stdout().lock(), &mut std::io::stderr().lock());
         }
         return crate::refresh::command(&program, root.as_deref(), &args[1..], &actor, &open, &mut std::io::stdout().lock(), &mut std::io::stderr().lock());

@@ -356,7 +356,13 @@ async fn run(shared: Arc<Shared>, ready: std::sync::mpsc::Sender<Result<(SocketA
     // Spec 118 T19: the materialized flows' schedule, for a Backend that has insights.
     if let Some(root) = shared.insights_root.clone().filter(|_| shared.backend.program(cobolt_insight::player::SERVICE).is_some()) {
         let sh = shared.clone();
-        tokio::spawn(async move { crate::refresh::run_loop(sh, root).await });
+        let r = root.clone();
+        tokio::spawn(async move { crate::refresh::run_loop(sh, r).await });
+        // Spec 117 §13: the subscriptions' times. A development run delivers nothing by itself.
+        if shared.cfg.mode != crate::config::RunMode::Development {
+            let sh = shared.clone();
+            tokio::spawn(async move { crate::subscribe::run_loop(sh, root).await });
+        }
     }
 
     let mut shutdown = shared.shutdown.clone();

@@ -1,6 +1,18 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.286 — 2026-12-24
+
+**The Backend delivers an insight's page at set times, and warns of a value (spec 117 §13).** An installed Backend reads `data/insights/subscriptions.toml`: which page, when, in which format (`pdf`, `csv`, `json`, `xml` or `sql`) and who receives it. It writes the files in a folder for each person.
+
+- **Once for each recipient.** The page is read again as each identity, with its groups and claims, so nobody receives a row their policies hide.
+- **Alerts.** With `when`, a page is delivered only when a value goes above or below a number, and not again until it has come back.
+- Times are the server's own: `daily 07:30`, `mon,thu 07:30`, `monthly 1 07:30`, `every 15 minutes`. A time missed while the server was off is made once when it starts. A failed run is tried again. Two servers on one folder do not deliver twice.
+- **Commands.** `insight subscriptions` lists them with their next time and last run, and `insight deliver <subscription>` makes one now. Both work on a server and, through `rcrun`, in a project. A delivery made by command adds a line to `insights-audit.log`, with the claims' names and never their values.
+- A Backend that runs in development delivers nothing by itself. Packages and built applications carry neither a project's subscriptions nor its deliveries.
+- Files are the only delivery for now: a program of yours that sends them, by e-mail for one, comes next.
+- The guide's list of what insights do not do yet no longer names notes and export, which they have.
+
 ## 2.1.285 — 2026-12-24
 
 **An insight's page has an Export button in a browser (spec 117 §12.7, §13).** On a web or a mobile form, and on the page of its own a Web project gives an insight, the reader saves what the page shows as `CSV`, `JSON`, `XML` or `SQL`, in the browser's downloads.

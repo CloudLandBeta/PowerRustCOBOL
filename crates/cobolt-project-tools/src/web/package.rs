@@ -617,7 +617,7 @@ fn zip_entries(project_dir: &Path, bundle: &Path, backend: Option<(&Path, &Produ
         let data_dir = project_dir.join("data");
         if data_dir.is_dir() {
             // The seed is the data the developer made; a `.lck` beside a file is the lock of a run that has ended.
-            walk_files(&data_dir, &data_dir, &|rel| rel.ends_with(".lck"), &mut data).map_err(|e| format!("cannot read {}: {e}", data_dir.display()))?;
+            walk_files(&data_dir, &data_dir, &|rel| rel.ends_with(".lck") || cobolt_insight::subscribe::stays(rel), &mut data).map_err(|e| format!("cannot read {}: {e}", data_dir.display()))?;
         }
         for (rel, path) in data {
             entries.push(Entry { name: format!("data/{rel}"), source: Source::Path(path), mode: 0o644 });
@@ -1549,6 +1549,8 @@ mod tests {
             ("data/customers.dat", "rec1"),
             ("data/sub/orders.dat", "rec2"),
             ("data/customers.dat.lck", ""),
+            ("data/insights/subscriptions.toml", "who receives what"),
+            ("data/deliveries/monday/ana/2026-12-28-0730/overview.pdf", "hers"),
             ("assets/KB/index.json", "{}"),
             ("forms/main.cfrm", "a form"),
             ("src/COMMON.cbl", "cobol"),
@@ -1622,7 +1624,7 @@ mod tests {
         for want in ["web/index.html", "web/app.12345678.js", "web/.well-known/security.txt", "bin/app-backend", "bin/sbom.cdx.json", "backend.toml", "data/customers.dat", "data/sub/orders.dat", "assets/KB/index.json", "LICENSE", "NOTICE", "NOTICE-RUNTIME.txt"] {
             assert!(names.iter().any(|x| x == want), "{want} is in the zip: {names:?}");
         }
-        for bad in ["hosting", "forms/", "src/", "generated/", "agentic_ai", ".cfrm", ".wcfrm", ".cbl", ".map", "Project KB", ".pdb", ".lck"] {
+        for bad in ["hosting", "forms/", "src/", "generated/", "agentic_ai", ".cfrm", ".wcfrm", ".cbl", ".map", "Project KB", ".pdb", ".lck", "subscriptions", "deliveries"] {
             assert!(!names.iter().any(|x| x.contains(bad)), "{bad} must not be in the zip: {names:?}");
         }
         let mut sorted = names.clone();

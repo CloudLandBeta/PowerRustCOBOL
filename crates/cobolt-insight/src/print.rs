@@ -20,6 +20,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::Value;
 
 use crate::cross::{Slicer, SlicerValues};
+use crate::export::{self, Format, Table};
 use crate::fields::PageField;
 use crate::model::{ColumnType, Page, RowSource};
 use crate::paper::data::{BoardData, Kept};
@@ -123,6 +124,34 @@ impl Job {
         self.board.as_ref().map_or(self.parts.data.rows.len(), BoardData::rows)
     }
 
+    /// What the page shows, once every row is here: as an export has it.
+    pub fn tables(&self) -> Vec<Table> {
+        match &self.board {
+            Some(board) => export::of_board(&self.doc, self.page(), board),
+            None => vec![export::of_rows(self.page(), &self.fields(), &self.parts.data)],
+        }
+    }
+
+    /// What of the page has no data, a line for each.
+    pub fn left_out(&self) -> Vec<String> {
+        self.board.as_ref().map(|b| export::left_out(self.page(), b)).unwrap_or_default()
+    }
+
+    /// Writes [`Job::tables`] in the run's folder, named after the page, and answers the files.
+    pub fn write_data(&self, format: Format) -> Result<Vec<PathBuf>, String> {
+        let texts = export::files(format, &self.doc, &self.version, self.page(), &self.tables());
+        let files: Vec<_> = texts.into_iter().map(|(part, text)| (part, text.into_bytes())).collect();
+        export::save(&self.out.join(format!("{}.{}", self.page().id, format.extension())), &files)
+    }
+
+    /// The fields of a paper report page's query.
+    fn fields(&self) -> Vec<PageField> {
+        match self.page().paper.as_ref().map(|p| &p.rows) {
+            Some(RowSource::Query(q)) => self.doc.fields.get(q).cloned().unwrap_or_default(),
+            _ => Vec::new(),
+        }
+    }
+
     /// The `INSIGHT-QUERY` to call INSIGHT-SERVICE with next; `None` once every row is here.
     pub fn ask(&self) -> Option<Value> {
         if let Some(board) = &self.board {
@@ -136,10 +165,7 @@ impl Job {
         if let Some(board) = &mut self.board {
             return board.answered(answer);
         }
-        let fields = match self.page().paper.as_ref().map(|p| &p.rows) {
-            Some(RowSource::Query(q)) => self.doc.fields.get(q).cloned().unwrap_or_default(),
-            _ => Vec::new(),
-        };
+        let fields = self.fields();
         let answer = Answered::read(answer).map_err(|e| e.message)?;
         self.next = match self.parts.add(answer, &fields).map_err(|e| e.message)? {
             Next::Ask(from) => Some(from),

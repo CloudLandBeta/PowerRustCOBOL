@@ -23386,12 +23386,88 @@ sudo /opt/myapp/bin/myapp-backend insight print invoices --page Invoice --as svc
   audit line keeps its number and its author, not what it said.
 - **print** writes a page as PDF files, with the rows the identity after `--as` may see. Its
   options are in *Paper report pages*, 27.3.
+- **subscriptions** and **deliver** are explained next.
 
 Each change takes effect at the next request, with no restart and no nginx reload. Each one is
 recorded as a line in `insights-audit.log` in the installation folder, naming the user who ran
 `sudo`, with the reason you give in `--reason "…"`, if you give one. Whoever can write the installation folder can run these commands. A new package, once
 installed, replaces what they changed. On a development computer,
 `rcrun insight … --folder DIR` does the same on a folder you name.
+
+**Subscriptions and alerts.** The Backend can write a page to files at set times, once for each person
+who receives it. Each person's files hold only the rows that person may see, so two people never
+share a file. Say who receives what in `data/insights/subscriptions.toml`, in the installation folder:
+
+```toml
+[[subscription]]
+name = "monday-sales"
+insight = "sales-performance"
+page = "Overview"
+at = "mon 07:30"
+
+[[subscription.recipient]]
+name = "ana@example.com"
+claims = { regions = "South" }
+
+[[subscription.recipient]]
+name = "lee@example.com"
+groups = ["directors"]
+claims = { regions = "*" }
+
+[[subscription]]
+name = "low-margin"
+insight = "sales-performance"
+page = "Overview"
+at = "every 15 minutes"
+format = "csv"
+when = { visual = "Margin", field = "margin", below = 100000 }
+
+[[subscription.recipient]]
+name = "lee@example.com"
+claims = { regions = "*" }
+```
+
+| Key | Meaning |
+|---|---|
+| `name` | The subscription's own name: letters, digits, `-` and `_` |
+| `insight`, `page` | The insight's id, and the page by the name on its tab or its id |
+| `version` | `live` (the default), a version's number, or in a project `draft` |
+| `at` | When, by the server's clock: `daily 07:30`, `mon,thu 07:30`, `monthly 1 07:30`, or `every 15 minutes`. The minutes are 5 or more and divide the day evenly. In a month without the day, it runs on the last one |
+| `format` | `pdf` (the default), `csv`, `json`, `xml` or `sql`. A CSV of several visuals is a file for each |
+| `filters` | As in `insight print --filter`: `filters = { channel = "Web", due = "2026-12-01..2026-12-31" }` |
+| `when` | Makes it an alert (see below) |
+| `folder` | Where the files go: a folder of the installation, or a whole path. The default is `data/deliveries` |
+| `language` | How a PDF writes numbers and dates, such as `pt-BR` |
+| `paused` | `true` stops it for now |
+| `recipient` | One block for each person: `name` is the identity its rows are read as, with its `groups` and `claims`, as in `insight print` |
+
+- The files of a run are in `<folder>/<subscription>/<recipient>/2026-12-28-0730/`. Nothing deletes
+  them: remove the old ones as you do with your other files, and give each person access to their own
+  folder only.
+- On Linux, the installed service may write only in the installation's `data/` and `assets/` folders. For a
+  `folder` elsewhere, allow it with `sudo systemctl edit <service>` and, under `[Service]`,
+  `ReadWritePaths=/srv/reports`.
+- **An alert** is delivered when a value of `field` goes `above` or `below` your number, in any row
+  that person may see. It is not delivered again until the condition stops holding and then holds once more.
+  With both `above` and `below`, the value must be between them. On a dashboard page, `visual` is the
+  title of a visual, or its id when two have the same title. A name that is not there is refused with the list of those the
+  page has.
+- The Backend reads the file every minute, so a change needs no restart. A new subscription starts at
+  its next time. If the server was off, the last time it missed is made when it starts, unless it is a day
+  old or more. A run that fails is tried again, a little later each time.
+- Each run is a `delivery` line in the Backend's log, with the subscription, the person and the number of rows.
+  A mistake in the file is a line too, and nothing is delivered until you correct it.
+
+```bash
+sudo /opt/myapp/bin/myapp-backend insight subscriptions
+sudo /opt/myapp/bin/myapp-backend insight deliver monday-sales --env-file /etc/myapp/backend.env
+```
+
+`subscriptions` lists each one with its next time and how each person's last run went. `deliver` makes one now, for
+everybody or for `--to` one person, and leaves its schedule as it was. An alert is delivered only if its
+condition holds, even if it was delivered before. In a project, `rcrun insight subscriptions` and
+`rcrun insight deliver` try the file you keep in the project's `data/insights/`. A Backend that runs in development
+delivers nothing by itself, and a package or a built application carries neither that file nor the deliveries.
 
 <!-- 📷 insight-standalone-page.png — Package and install a Web copy of examples/PowerInsights with its insight on Production, open `https://<server>/insights/sales-performance-2026/` in a browser at 1280 × 800, signed in; capture the whole window: the insight filling it, its tabs at the top, the address bar showing the link. -->
 
@@ -23418,7 +23494,7 @@ installed, replaces what they changed. On a development computer,
 - **Visuals.** A page draws the twelve visuals of the Studio. A version published before 2.1.251
   keeps the player it was published with, which draws eight: publish the insight again to see its
   treemaps, scatters, heatmaps and 3D columns.
-- **Not yet:** asking in words, notes, export, sharing, data sources other than SQL, indexed,
+- **Not yet:** asking in words, sharing, data sources other than SQL, indexed,
   CSV, JSON and Excel files, REST services, files on Amazon S3 and COBOL programs.
 - **Identity and Backend.** The page reads its data through the Backend the form was given
   (`COBOLT_BACKEND_URL`), or, on a desktop form, the one its `InsightBackendConfig` names: as the
