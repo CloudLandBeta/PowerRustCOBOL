@@ -22900,7 +22900,7 @@ The record is written last, so a failure at any step leaves no version and no re
 **Version History…** lists every version, newest first, with its label, notes, author and time.
 The live one is marked, and ⚠ marks one whose files no longer match their hashes. Each version
 offers **Open** (read-only), **Restore to Production** (it becomes the live version again),
-**Copy to Draft** (its definition replaces the draft, after you confirm), **Compare** and **Export…**. **Rename…** changes the
+**Copy to Draft** (its definition replaces the draft, after you confirm), **Compare**, **Export…** and **Definition…**. **Rename…** changes the
 display name only; the id, the folder and the versions keep theirs. **Duplicate…** copies the
 draft to a new insight with no versions.
 
@@ -22920,7 +22920,13 @@ key of your own. The IDE makes the key the first time you export and keeps it wi
 where only your user can read it: never in a project. The Output panel shows a short form of the
 key, such as `3F2A-91C0-7B5E-D418-06AC`. Give that to the people you send files to.
 
-**Import Insight…**, in the `+` menu of the *Insights* group, reads such a file. A file that was
+**Definition…**, beside each version, saves what that version is made of in one file you can read, review
+or compare in another tool: its pages, visuals and queries, and its model, data sources, prepared queries
+and the descriptions of its reference tables. The file is JSON, or XML when you name it `.xml`; in XML,
+a `type` attribute marks what is not text. It holds no data, no program and no password. Nothing imports
+it: to take an insight to another project, use **Export…**.
+
+**Import Insight…**, in the `+` menu of the *Insights* group, reads a file made with **Export…**. A file that was
 changed after it was signed is refused. The dialog shows the insight, the version, who published it
 and the key that signed it; compare that key with the one the sender gave you. An insight brings
 queries and programs that run with your project, so import it only from someone you trust. Then:

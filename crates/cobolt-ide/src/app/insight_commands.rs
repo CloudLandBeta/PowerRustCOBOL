@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use cobolt_insight::state::{Actor, State, DEVELOPMENT};
 use cobolt_project_tools::host::{FileList, NoProject, ProjectHost};
 use cobolt_project_tools::insight::{self, InsightError, Outcome, PublishOptions};
-use cobolt_project_tools::{insight_package, ProjectRoot};
+use cobolt_project_tools::{insight_definition, insight_package, ProjectRoot};
 
 use super::CoboltApp;
 use crate::i18n::Tr;
@@ -572,6 +572,18 @@ impl CoboltApp {
         }
     }
 
+    /// *Definition…* of a version: writes what it is made of where the developer chose, as that file's ending says.
+    pub(super) fn export_definition_to(&mut self, id: &str, name: &str, number: u32, path: &Path) {
+        let tr = self.lang.tr();
+        let Some(root) = self.insight_root() else { return };
+        let done = insight_definition::text(&root, id, number, insight_definition::Format::of(path))
+            .and_then(|text| std::fs::write(path, text).map_err(|e| InsightError::Failed(format!("{}: {e}", path.display()))));
+        match done {
+            Ok(()) => self.output.push_status(crate::ui_text::idef("The definition of {} v{} was saved to {}.", &[&name, &number, &path.display()])),
+            Err(e) => self.output.push_status(tr.ins_failed.replacen("{}", crate::ui_text::ide("Definition…").trim_end_matches('…'), 1).replacen("{}", &error_text(&tr, &e), 1)),
+        }
+    }
+
     /// *Import Insight…* (M15): chooses the package.
     pub(super) fn choose_insight_package(&mut self) {
         let spec = crate::file_dialog::DialogSpec::open().filter(crate::ui_text::ide("Insight package"), &[insight_package::EXTENSION]);
@@ -651,6 +663,11 @@ impl CoboltApp {
                     .filter(crate::ui_text::ide("Insight package"), &[insight_package::EXTENSION])
                     .file_name(insight_package::file_name(&id, number));
                 self.begin_file_dialog(super::FileRequest::ExportInsight { id, name, number }, spec);
+                return;
+            }
+            Request::Definition(number) => {
+                let spec = crate::file_dialog::DialogSpec::save().filter("JSON, XML", &["json", "xml"]).file_name(insight_definition::file_name(&id, number));
+                self.begin_file_dialog(super::FileRequest::ExportDefinition { id, name, number }, spec);
                 return;
             }
             Request::Import => {

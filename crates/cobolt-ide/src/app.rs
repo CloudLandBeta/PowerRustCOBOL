@@ -1413,6 +1413,8 @@ enum FileRequest {
     PackageProject,
     /// *Export Version…* of an insight (spec 117 M15).
     ExportInsight { id: String, name: String, number: u32 },
+    /// *Definition…* of a version of an insight: what it is made of, as JSON or XML (spec 117 §13).
+    ExportDefinition { id: String, name: String, number: u32 },
     /// *Import Insight…*: the package to read.
     ImportInsight,
     AddFile(FileKind),
@@ -16825,6 +16827,7 @@ impl CoboltApp {
             }
             FileRequest::PackageProject => self.package_project_to(path),
             FileRequest::ExportInsight { id, name, number } => self.export_insight_to(&id, &name, number, &path),
+            FileRequest::ExportDefinition { id, name, number } => self.export_definition_to(&id, &name, number, &path),
             FileRequest::ImportInsight => self.read_insight_package(&path),
             FileRequest::AddFile(kind) => self.add_file_to_project_path(kind, path),
             FileRequest::NewForm(form) => self.save_new_form_to(*form, path),

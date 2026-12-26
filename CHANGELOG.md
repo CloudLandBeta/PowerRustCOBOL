@@ -1,6 +1,13 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.289 — 2026-12-25
+
+**An insight's definition can be saved as JSON or XML (spec 117 §13).** **Definition…**, beside each version in *Version History…*, saves what that version is made of in one file, to read, review or compare in another tool: its pages, visuals and queries, and its model, data sources, prepared queries and reference table descriptions. Name the file `.xml` for XML.
+
+- The file holds no data, no program and no password.
+- To take an insight to another project, use **Export…** as before: nothing imports a definition file.
+
 ## 2.1.288 — 2026-12-25
 
 **An insight can be shared with some people only (spec 117 §13).** A deployed insight is open to everyone who signs in, as before. Name a person or a group, and it opens for them and for nobody else.

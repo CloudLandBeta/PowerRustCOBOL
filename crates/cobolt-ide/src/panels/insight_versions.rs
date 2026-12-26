@@ -233,6 +233,8 @@ pub enum Request {
     History,
     /// Export Version…: version N as a signed file (M15).
     Export(u32),
+    /// Definition…: what version N is made of, as JSON or XML (§13).
+    Definition(u32),
     /// Import the package the dialog shows (M15).
     Import,
     Discard,
@@ -437,6 +439,10 @@ impl InsightDialog {
                                     let export = ui.add_enabled(sound, egui::Button::new(ide("Export…")).small());
                                     if export.on_hover_text(ide("Saves this version as a signed file that another project can import.")).clicked() {
                                         asked = Some(Request::Export(v.number));
+                                    }
+                                    let definition = ui.add_enabled(sound, egui::Button::new(ide("Definition…")).small());
+                                    if definition.on_hover_text(ide("Saves what this version is made of, to read or compare: as JSON, or as XML when the file's name ends in .xml.")).clicked() {
+                                        asked = Some(Request::Definition(v.number));
                                     }
                                 });
                                 ui.end_row();

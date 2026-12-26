@@ -9,7 +9,7 @@
     {
       "bytes": 3185101,
       "path": "parts/canvas/canvas_bg.wasm",
-      "sha256": "ed978051a727c802e047f5b1e0432d19bd3c08d73fe0233cc321975d1d813deb"
+      "sha256": "c48b15900e4479a420bf86b0651f36d7d48ced0f852582aadea9da790093f430"
     },
     {
       "bytes": 25244,
@@ -19,7 +19,7 @@
     {
       "bytes": 5961771,
       "path": "parts/graphics/graphics_bg.wasm",
-      "sha256": "7a0d867cb21ed607ebf0c3767ff50331099973db55696beb81bf32ed676c07ae"
+      "sha256": "290df4955f1060b33ff9307da775e6b4153db19a4c665b774c08db11740ce52e"
     },
     {
       "bytes": 143445,
@@ -29,7 +29,7 @@
     {
       "bytes": 8459540,
       "path": "parts/graphics3d/graphics3d_bg.wasm",
-      "sha256": "22f4d9c8adb2d0c9ff8aeeecc3bdd5e0ff2c1cf4c38029fe246de51110e94b66"
+      "sha256": "819723bafe1dc15e9448c647e1c37da7abe007a055566fc1d92ec869d05feac1"
     },
     {
       "bytes": 28487,
@@ -37,9 +37,9 @@
       "sha256": "6d3f23390f4f1257312cba4fc174bc1fd748d662ba4a05aada40cd50b953891e"
     },
     {
-      "bytes": 1171410,
+      "bytes": 1171457,
       "path": "parts/insight/insight_bg.wasm",
-      "sha256": "03151fb7c35757888f3745f3cd5287e60df6d743b813be3cccbc4ed6c8a7a45a"
+      "sha256": "3e1f4cf38236ccd6686d10364957f1d5884bca78bac0c4dca6746447843a78ee"
     },
     {
       "bytes": 7985,
@@ -49,7 +49,7 @@
     {
       "bytes": 2216461,
       "path": "parts/mermaid/mermaid_bg.wasm",
-      "sha256": "370ffa6eb79b9fe1e8d6c6175212ef3de0729eb5fcb3ef0fabba7933c8c22791"
+      "sha256": "ab2c5fab101c9e1d50fd951ecc887732a9deca4e171560a3187cee6aa8594b32"
     },
     {
       "bytes": 6785,
@@ -64,22 +64,22 @@
     {
       "bytes": 105301,
       "path": "plain/player.js",
-      "sha256": "714df5fb3162580378900d3ab4eeb7fa748412d09da75ddb38e0c7c79a5112e0"
+      "sha256": "0579d70855c088c7c9c9a749888ae98be07742be4f4a169d3c6be58657976bee"
     },
     {
-      "bytes": 4500939,
+      "bytes": 4498463,
       "path": "plain/player_bg.wasm",
-      "sha256": "553136ddfbbda0041b3d6801456743ec9f19c341ceabf1a80ea33add8d4780d6"
+      "sha256": "37c59665fb7f8c68fb72909b6fa88a5f6bddfdee3f7990409ca1f129c7557a9f"
     },
     {
       "bytes": 111588,
       "path": "threaded/player.js",
-      "sha256": "fb9ad5b8b6c5bab6110b66fcec8e2adbd9688e83c83a7f2fe810f703ee18a9a7"
+      "sha256": "da564821ddcfe831d5cae449ae0987c10143630e5f34f176d849d2df1cd70042"
     },
     {
-      "bytes": 4291302,
+      "bytes": 4287925,
       "path": "threaded/player_bg.wasm",
-      "sha256": "9df0f6064a8faf1f9d6381fd71b3e5e5c84709700dd9ff9c0a8e2c9d02402e52"
+      "sha256": "855fc2e0375bb6dc4802d9d025a7815f8cca9bfd412fe24c8a342354327e2e68"
     },
     {
       "bytes": 4556,
@@ -97,31 +97,31 @@
   ],
   "measurements": [
     {
-      "after_bindgen_bytes": 4924766,
-      "after_wasm_opt_bytes": 4500939,
-      "cargo_output_bytes": 6463712,
+      "after_bindgen_bytes": 4920236,
+      "after_wasm_opt_bytes": 4498463,
+      "cargo_output_bytes": 6458852,
       "glue_js_bytes": 105301,
-      "gzip_bytes": 1570991,
+      "gzip_bytes": 1570449,
       "opt_level": "s",
       "variant": "plain"
     },
     {
-      "after_bindgen_bytes": 4664431,
-      "after_wasm_opt_bytes": 4291302,
-      "cargo_output_bytes": 6215148,
+      "after_bindgen_bytes": 4655157,
+      "after_wasm_opt_bytes": 4287925,
+      "cargo_output_bytes": 6205125,
       "glue_js_bytes": 111588,
-      "gzip_bytes": 1546914,
+      "gzip_bytes": 1546314,
       "opt_level": "s",
       "variant": "threaded"
     }
   ],
   "parts": [
     {
-      "after_bindgen_bytes": 2391351,
+      "after_bindgen_bytes": 2389060,
       "after_wasm_opt_bytes": 2216461,
-      "cargo_output_bytes": 2539429,
+      "cargo_output_bytes": 2537072,
       "glue_js_bytes": 7985,
-      "gzip_bytes": 797161,
+      "gzip_bytes": 797163,
       "name": "mermaid",
       "opt_level": "s"
     },
@@ -130,7 +130,7 @@
       "after_wasm_opt_bytes": 3185101,
       "cargo_output_bytes": 3614778,
       "glue_js_bytes": 19178,
-      "gzip_bytes": 1255172,
+      "gzip_bytes": 1255178,
       "name": "canvas",
       "opt_level": "s"
     },
@@ -139,7 +139,7 @@
       "after_wasm_opt_bytes": 5961771,
       "cargo_output_bytes": 7463090,
       "glue_js_bytes": 25244,
-      "gzip_bytes": 2376527,
+      "gzip_bytes": 2376286,
       "name": "graphics",
       "opt_level": "s"
     },
@@ -148,7 +148,7 @@
       "after_wasm_opt_bytes": 8459540,
       "cargo_output_bytes": 10972584,
       "glue_js_bytes": 143445,
-      "gzip_bytes": 3351806,
+      "gzip_bytes": 3351969,
       "name": "graphics3d",
       "opt_level": "s"
     },
@@ -162,11 +162,11 @@
       "opt_level": "s"
     },
     {
-      "after_bindgen_bytes": 1276903,
-      "after_wasm_opt_bytes": 1171410,
-      "cargo_output_bytes": 1390077,
+      "after_bindgen_bytes": 1276974,
+      "after_wasm_opt_bytes": 1171457,
+      "cargo_output_bytes": 1390160,
       "glue_js_bytes": 28487,
-      "gzip_bytes": 468535,
+      "gzip_bytes": 468434,
       "name": "insight",
       "opt_level": "s"
     }

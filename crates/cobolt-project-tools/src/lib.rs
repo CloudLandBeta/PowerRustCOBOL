@@ -44,6 +44,7 @@ pub mod ide_launch;
 pub mod insight;
 /// Spec 117 T29 — finding, previewing and writing a data source (the IDE's wizard, the agent tools).
 pub mod insight_source;
+pub mod insight_definition;
 pub mod insight_deploy;
 pub mod insight_connector;
 pub mod insight_compare;

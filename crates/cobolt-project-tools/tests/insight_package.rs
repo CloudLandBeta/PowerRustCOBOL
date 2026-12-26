@@ -118,6 +118,33 @@ fn files_under(base: &Path, dir: &Path, out: &mut Vec<(String, Vec<u8>)>) {
     out.sort();
 }
 
+/// §13: what a version is made of, as one document to read. JSON and XML say the same.
+#[test]
+fn a_versions_definition_is_one_json_or_xml_document() {
+    use cobolt_project_tools::insight_definition::{file_name, text, Format};
+    let at = Folder::new("definition");
+    let (root, _) = exported(&at);
+    assert_eq!(file_name(ID, 2), "sales-performance-2026-v2.json");
+    let doc: serde_json::Value = serde_json::from_str(&text(&root, ID, 2, Format::Json).unwrap()).unwrap();
+    assert_eq!((&doc["insight"], &doc["version"]["number"], &doc["version"]["author"], &doc["version"]["notes"]), (&json!(ID), &json!(2), &json!("ana"), &json!("Second")));
+    let own = std::fs::read_to_string(at.0.join(format!("from/insights/{ID}/versions/v0002/insight.cins"))).unwrap();
+    assert_eq!(doc["definition"], serde_json::from_str::<serde_json::Value>(&own).unwrap(), "the version's own definition, whole");
+    assert!(doc["model"].is_object() && doc["datasources"].as_object().is_some_and(|d| !d.is_empty()), "{doc:#}");
+    let folder = at.0.to_string_lossy().into_owned();
+    let xml = text(&root, ID, 2, Format::Xml).unwrap();
+    assert!(xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<insight-definition type=\"group\">\n") && xml.ends_with("</insight-definition>\n"), "{xml}");
+    assert!(xml.contains(&format!("\n  <insight>{ID}</insight>\n")) && xml.contains("\n    <number type=\"number\">2</number>\n"), "{xml}");
+    for (what, said) in [("JSON", doc.to_string()), ("XML", xml)] {
+        assert!(!said.contains(&folder) && !said.contains("PROGRAM-ID"), "{what}: no path of this computer, no program");
+    }
+    assert!(message(text(&root, ID, 9, Format::Json)).contains('9'));
+    // A version somebody changed is not what was published.
+    let file = at.0.join(format!("from/insights/{ID}/versions/v0002/model.csem"));
+    version::make_writable(file.parent().unwrap());
+    std::fs::write(&file, "changed").unwrap();
+    message(text(&root, ID, 2, Format::Json));
+}
+
 #[test]
 fn a_version_goes_to_another_project_as_it_was_published() {
     let at = Folder::new("import");
