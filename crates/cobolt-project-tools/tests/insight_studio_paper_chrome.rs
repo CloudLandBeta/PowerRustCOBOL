@@ -170,13 +170,16 @@ fn a_paper_page_is_designed_with_the_mouse_and_the_keyboard() {
     s.click("button[data-ff=desktop]");
     s.until("the cards did not come back", |s| s.page.eval("document.querySelectorAll('.canvas .pr-insight-card').length").unwrap().as_u64() == Some(cards));
 
-    // A template, from its tab: the page is added and its bands show, with its elements in the rail.
-    s.click("[data-ltab=templates]");
-    s.click("[data-ptemplate=tpl_listing]");
+    // A template, from the + menu: the page is added and its bands show, with its elements in the first card.
+    s.click("[data-tool=addpage]");
+    s.click("[data-addpage=tpl_listing]");
     s.until("the listing's bands did not show", |s| s.page.eval("document.querySelectorAll('.canvas svg.bands [data-band]').length").unwrap().as_u64().unwrap_or(0) >= 4);
     assert!(s.paper("listing")["bands"].as_array().unwrap().len() >= 4);
     assert_eq!(s.page.eval("document.querySelector('.device').dataset.ff").unwrap(), "paper");
     assert_eq!(s.page.eval("document.querySelectorAll('.prail [data-pel]').length > 8").unwrap(), true, "the elements and the rows' fields");
+    // Its two cards are named for what they hold, and the visuals' one is put away.
+    let heads = s.page.eval("[...document.querySelectorAll('.card')].filter((c) => c.offsetWidth).map((c) => [...c.querySelectorAll('h2')].filter((h) => h.offsetWidth).map((h) => h.textContent).join()).join('|')").unwrap();
+    assert_eq!(heads, "Elements|Format");
     s.shot("listing");
 
     // The first text, dragged from the page header into the detail, then by its corner, then with an arrow.
@@ -254,8 +257,8 @@ fn a_paper_page_is_designed_with_the_mouse_and_the_keyboard() {
     s.until("the page was not removed", |s| s.paper("blank").is_null());
 
     // A page with its own text shows its sheets in Preview.
-    s.click("[data-ltab=templates]");
-    s.click("[data-ptemplate=tpl_terms]");
+    s.click("[data-tool=addpage]");
+    s.click("[data-addpage=tpl_terms]");
     s.until("the terms were not added", |s| !s.paper("terms").is_null() && s.page.eval("!!document.querySelector('svg.bands')").unwrap() == true);
     // How many clauses there are of each: a chart of rows the page keeps needs no Backend.
     let header = s.band("terms", "reportHeader").0;

@@ -686,7 +686,7 @@ fn without_secrets(text: String, secrets: &[String]) -> String {
     longest.into_iter().fold(text, |t, s| t.replace(s.as_str(), "•••"))
 }
 
-/// **Add data source** in the Data step (spec 124 T6, R5, R6), as the IDE's window does it, over the same code. Each
+/// **Add data source** in the Sources step (spec 124 T6, R5, R6), as the IDE's window does it, over the same code. Each
 /// is a POST of the Studio's page, with `{"kind": "sql"|"indexed"|"csv"|"file"|"rest"|"s3"|"program", "name"}`, where `name` is one
 /// `/api/places` lists: never another path or connection string. A CSV file adds `"delimiter"` and `"header"`, a workbook `"header"`,
 /// a REST connection `"path"`, what follows its address, and an AWS connection `"path"`, `s3://bucket/folder/file`.

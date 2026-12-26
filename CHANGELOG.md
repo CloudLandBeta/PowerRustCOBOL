@@ -1,6 +1,19 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.282 — 2026-12-24
+
+**The Visual Insight Studio is laid out in the order you use it.** The queries, the visuals, the templates and the settings used to share two panes of tabs, so a visual was made by going back and forth between them. The Design step now has three cards from left to right, and then the page: **1 Data** (the query, and its dimensions and measures), **2 Field wells** (the dimensions and measures you chose) and **3 Visuals** (how they are drawn, with the selected visual's **Styles** in a tab).
+
+- **Choose the fields, then the visual.** Click fields in Data and they line up in the wells; then click a visual. The one that suits the fields best says *Best fit*, and one that needs another field says which. A click with no field chosen still starts a visual with the query's first fields.
+- **Change a visual with the same cards.** With one selected, a click on another tile shows it another way. When a field you take out leaves it unable to draw, it becomes the visual that suits what is left.
+- **The order of the chips is what counts**: ↑ moves a field up, ✕ takes it out, and each chip says what the visual does with it. A field the visual has no place for stays, marked *Not used by this visual*, and the Backend is no longer asked for it.
+- **New visual**, under the page, starts the next one. Opening another query does too, and leaves the selected visual as it was.
+- **Page**, beside the page tabs, has the whole insight's theme, colors and readers' notes, and the page's name. The paper templates are in the **+** menu. **Use this style on every visual** gives one visual's style to the others.
+- The cards fold one by one, or all at once with **Hide panels**. On a paper report page the first two are its **Elements** and its **Format**.
+- The steps are now called **Sources**, **Queries** and **Design**, so *Data* and *Visuals* name one thing each.
+- Insights already made open as they were. A published version is asked for the same data, less the fields its visuals do not draw, once you publish the insight again and build its Backend again.
+
 ## 2.1.281 — 2026-12-24
 
 **Readers can write notes on an insight (spec 117 M10).** A question about a number used to leave the insight for an e-mail. Now it stays beside the number, and so does the answer.

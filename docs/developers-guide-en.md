@@ -22071,20 +22071,19 @@ the IDE serves on `127.0.0.1` and opens in the project's Preview browser:
 - The Studio reads and writes the **draft** only, through the IDE. A change the IDE holds
   unsaved for the same file is protected: the Studio's write is refused until you save it.
 
-<!-- 📷 insight-studio.png — In the Studio, on an insight whose visuals read a query over the example's ledger and customers, at 1600 × 1000: step 3, *Visuals*, the line chart selected; capture the whole window. -->
-<p align="center"><img src="../assets/images/screenshots/insight-studio.png" alt="The Studio at step 3, Visuals, with the line chart selected: the title bar with the steps Data, Queries, Visuals and Preview, the twelve tiles, the Format tab with the chart's slots and fields, and the page with its Region and Channel filters above the charts" width="900"></p>
+<!-- 📷 insight-studio.png — In the Studio, on an insight whose visuals read a query over the example's ledger and customers, at 1600 × 1000: step 3, *Design*, the line chart selected; capture the whole window. -->
+<p align="center"><img src="../assets/images/screenshots/insight-studio.png" alt="The Studio at step 3, Design, with the line chart selected: the title bar with the steps Sources, Queries, Design and Preview; the Data card with the query and its fields; the Field wells card with the month and the revenue; the Visuals card with its twelve tiles, the line lit; and the page with its Region and Channel filters above the charts" width="900"></p>
 
-The Studio is laid out in four parts, from left to right under a **title bar**: a **left rail**
-with four tabs, the **inspector** with three tabs beside it, and the **stage** with the page, which
-takes the rest of the width. What you pick on the left is worked on right next to it, and the page
-gets the widest part of the window.
+Under the **title bar**, the Studio has three **cards** and then the page, from left to right in the
+order you use them: **1 Data**, what there is to show; **2 Field wells**, what you chose of it; and
+**3 Visuals**, how it is drawn. The page takes the rest of the width.
 
 **An insight in three steps.** The title bar shows the steps in order. Each step says in a line
 what is done there, and what the next one still needs. The Studio opens on the first step that has
-nothing yet: *Data* in a project with no data source, *Queries* for an insight that uses no query,
-else *Visuals*.
+nothing yet: *Sources* in a project with no data source, *Queries* for an insight that uses no query,
+else *Design*.
 
-1. **Data**: the project's data sources. Select one to see its columns, with their type, whether
+1. **Sources**: the project's data sources. Select one to see its columns, with their type, whether
    they are a key and their sensitivity, and its first rows, which the IDE reads. **+ Add data
    source** does what the IDE's *Add Data Source* window does: choose a SQL connection, an indexed
    file, a CSV, JSON or Excel file, a REST connection, a file on Amazon S3 or a COBOL program, tick the tables, click one to look at it, and press
@@ -22097,9 +22096,8 @@ else *Visuals*.
    source with every visible column in its Output, a number that is not a key as a measure added up
    and every other column as a dimension, and the insight uses it at once. *Start blank* makes an
    empty query. The insight's **filters** are here too, under its queries (below).
-3. **Visuals**: the page, as below. A new visual reads the query open in the Queries tab, or the
-   one the selected visual reads. The Queries tab lists the queries the insight uses, and
-   **+ New query** goes back to step 2.
+3. **Design**: the page and its visuals, as below. The Data card lists the queries the insight uses,
+   and **+ New query** goes back to step 2.
 
 #### Building a query
 
@@ -22374,14 +22372,30 @@ the calendar, whatever the filters keep. Other values come in the order of the d
 
 | Part | What you do there |
 |---|---|
-| **Title bar** | The insight's name and its state (*Created*, *Edited*, *Published*…, with *live v3* when a version is live). **1 Data**, **2 Queries** and **3 Visuals** are the steps of making the insight (above); **3 Visuals** edits the page. **Preview** hides the rails and the selection and shows the page as its users see and use it: a click on a value selects it (Shift adds), a drag across a line or area chart brushes a period, and the chips above the page show what is selected, each with its × to clear it, as on a published page and in a form's Viewer. **Desktop**, **Tablet** and **Phone** show each form factor's own layout, in a device frame; **Paper** is lit on a paper report page, which has one layout. **Undo** and **Redo** keep the last 100 changes of each insight while the project is open. |
-| **Visuals tab** (left) | Add one of the twelve visuals: **KPI card**, **gauge**, **column**, **bar**, **line**, **area**, **donut**, **table**, **treemap**, **scatter**, **heatmap** and **3D columns** (*What each visual shows*, below). Click a tile or drag it onto the page. A new visual reads the query open in the Queries tab, or the one the selected visual reads; its slots are filled from that query's fields, and it is titled from its fields in the IDE's language (*Revenue by Month*). It goes to the first free place of its size. |
-| **Queries tab** (left) | The queries the insight uses, each a card with what it reads and how many visuals read it. A click opens the card: its fields, each marked as a dimension, a measure (with how it adds up, such as *sum*) or a key. **Open this query in step 2** goes to the query itself, where you change it. A query that no longer checks says why, in red. **+ New query** goes to step 2. On an insight made on a model, the tab says how to move it to queries. |
+| **Title bar** | The insight's name and its state (*Created*, *Edited*, *Published*…, with *live v3* when a version is live). **1 Sources**, **2 Queries** and **3 Design** are the steps of making the insight (above); **3 Design** edits the page. **Preview** hides the cards and the selection and shows the page as its users see and use it: a click on a value selects it (Shift adds), a drag across a line or area chart brushes a period, and the chips above the page show what is selected, each with its × to clear it, as on a published page and in a form's Viewer. **Desktop**, **Tablet** and **Phone** show each form factor's own layout, in a device frame; **Paper** is lit on a paper report page, which has one layout. **Undo** and **Redo** keep the last 100 changes of each insight while the project is open. **Hide panels** folds the three cards at once, and **Show panels** opens them again. |
+| **1 Data** (card) | The queries the insight uses, each with what it reads and how many visuals read it. A click opens one, and under the list are its **dimensions** and its **measures** (with how each adds up, such as *sum*). Click a field to choose it, and again to take it out; the chosen ones are lit with a ✓. **Open this query in step 2** goes to the query itself, where you change it. A query that no longer checks says why, in red. **+ New query** goes to step 2. On an insight made on a model, the card says how to move it to queries. |
+| **2 Field wells** (card) | The **selected dimensions** and the **selected measures**, each as a chip (*Field wells*, below). |
+| **3 Visuals** (card) | Two tabs. **Visual** has the twelve visuals: **KPI card**, **gauge**, **column**, **bar**, **line**, **area**, **donut**, **table**, **treemap**, **scatter**, **heatmap** and **3D columns** (*What each visual shows*, below). With a visual selected, a click shows it as another one, and under the tiles are its title (*Title from the fields* keeps it in step with the fields) and its query. **Styles** says how the selected visual looks and moves (*Themes and style*, below). |
 | **Toolbar** (title bar) | Icons, each named when you point at it, so the page keeps the window's height. **ⓘ** says the insight's state in words (not published yet, a draft with changes while production serves *v2*, or published; a 🔒 when it is read-only); click it to read the sentence under it, and click anywhere else or press Esc to close it. **✦** is *Ask* (below). Every icon looks pressed while you click it, and stays lit while what it opens is open. |
-| **Page tabs** | The insight's pages; a click shows one. **+** adds a dashboard page or a paper report page (*Paper report pages*, below). |
-| **Templates tab** (left) | The four paper templates: **Blank**, **Invoice**, **Sales listing** and **Terms & conditions**. A click adds the page. |
-| **Format tab** (inspector) | With a visual selected: its title (*Title from the fields* keeps it in step with the slots), its query, its **field wells** and the query's **fields** (below), and its card and text colors. With nothing selected: the theme's background, card and text colors, each with *Auto*. Every text color is checked against its background: one below WCAG AA is flagged with its contrast ratio. |
-| **Style tab** (inspector) | How the page and its visuals look and move: themes, gradients, transparency, shadow, glow, movement and place (*Themes and style*, below). With visuals selected, it styles those; with none, the whole insight. |
+| **Page tabs** | The insight's pages; a click shows one. **+** adds a dashboard page, or a paper report page from one of its four templates (*Paper report pages*, below). **Page** opens the look of the whole insight (its theme, its background, card and text colors, whether its readers may write notes) and this page's name. Every text color is checked against its background: one below WCAG AA is flagged with its contrast ratio. |
+
+**Making a visual.** With no visual selected, the cards are the new visual's:
+
+1. In **Data**, open a query and click the fields to show.
+2. **Field wells** holds what you chose, in order.
+3. In **Visuals**, click a tile, or drag it onto the page. The one that suits the fields best says
+   *Best fit*, and one that needs another field says which.
+
+The visual goes to the first free place of its size, selected, and is titled from its fields in the
+IDE's language (*Revenue by Month*). In a hurry, click a tile with no field chosen: the visual starts
+with the query's first fields.
+
+**Changing a visual.** Select it on the page, and the same three cards change it. When a field you take
+out leaves it unable to draw, it becomes the visual that suits what is left, and the Studio says so.
+
+**The next one.** Click **New visual** under the page, or an empty place of the page. Opening another
+query while a visual is selected also starts a new one, on that query: the selected visual keeps its
+own. To make it read another query, choose it under the tiles.
 
 An insight that is Archived or Removed opens read-only.
 
@@ -22389,10 +22403,10 @@ An insight that is Archived or Removed opens read-only.
 
 | Key | What it does |
 |---|---|
-| **Shift-click**, **⌘-click** / **Ctrl-click** | Adds a visual to the ones selected, or takes it out. The Style tab, Delete, cut and copy then work on all of them. |
+| **Shift-click**, **⌘-click** / **Ctrl-click** | Adds a visual to the ones selected, or takes it out. The Styles tab, Delete, cut and copy then work on all of them. |
 | **⌘A** / **Ctrl+A** | Selects every visual of the page. |
 | **Arrow keys**, with **Shift** to resize | Move the visual one cell of the grid, or a few pixels when it is off the grid. |
-| **Delete** or **Backspace** | Removes the visual from the insight. |
+| **Delete** or **Backspace** | Removes the visual from the insight. On a chip of the field wells, it takes the field out instead. |
 | **⌘X** / **Ctrl+X** | Cuts it: removes it and keeps it on the clipboard. |
 | **⌘C** / **Ctrl+C** | Copies it. |
 | **⌘V** / **Ctrl+V** | Pastes the visual on the clipboard onto the page shown, selected. A cut pasted back keeps its name (`v-line`); a copy pasted beside the original gets a new one (`v-line-copy`). It keeps its place when that place is free, or takes the first free one. |
@@ -22400,37 +22414,32 @@ An insight that is Archived or Removed opens read-only.
 
 A visual's query stays in the insight when the visual goes, because other visuals may read it,
 and a visual you add later can use it. A visual is pasted only into an insight that has its
-query. The keys do nothing while a field, a list or the Code tab has the keyboard (there, they edit the
-text), in Preview, or on an insight that opened read-only.
+query. The keys do nothing while a box you type in or a list has the keyboard (there, they edit the text), in Preview, or on an insight that opened read-only.
 
-**The rails fold and resize, as the IDE's toolbox and properties pane do.** Drag the strip on a
-rail's right edge to make the rail wider or narrower; the page takes what is left. Its tabs and the
-Visuals tiles keep their size and move to the next line when they no longer fit. Make the left rail
-narrower than its widest tab and it folds to an icon rail: its tabs and the open tab's buttons
-become icons (each named when you point at it), and each query shows two letters, *SA* for *Sales
-(all sources)*. Make the inspector narrower than 240 px and it folds to a thin strip with only its
-chevron. Both fold to the left, and the page widens. A rail's chevron (at the top of the rail) and
-the two buttons at the right end of the title bar fold it or open it again. A folded rail opens at
-the width it had; drag its strip out to open it at another. Double-click the strip for the default
-width. With the strip focused, the arrow keys move it, and **Home** opens the rail at the default
-width. The Studio remembers what you chose, for every insight, in that browser. In a window narrower
-than 860 px they stack, open: the left rail, the inspector, then the page.
+**The cards fold and resize, as the IDE's toolbox and properties pane do.** Drag the strip on a card's
+right edge to make it wider or narrower; the page takes what is left. The chevron at the top of a card
+folds it to a thin strip with its number and its name, and opens it again; making a card too narrow
+folds it too. A folded card opens at the width it had. Double-click the strip for the default width.
+With the strip focused, the arrow keys move it, and **Home** opens the card at the default width. The
+Studio remembers what you chose, for every insight, in that browser. In a window narrower than 860 px
+the cards stack, open, in the same order, and the page comes after them.
 
 **What comes in a later version is shown, disabled.** The Studio already shows where these will be,
 and each says *Not in this version yet* when you point at it: **Viewing as**, **Export**,
 **Share** and **Publish** in the title bar (publish and export from the insight's menu in the IDE),
-the **Layers** tab, **Ask** (✦ in the toolbar), and the **Notes** and **Code** tabs.
+and **Ask** (✦ in the toolbar).
 
 **Paper shows a dashboard page as it prints.** Its visuals are laid out as on the Desktop, dark on white
 whatever the theme, on landscape sheets: Letter where that is the custom, A4 elsewhere, by the reader's
 language. A row of visuals is never cut between two sheets. A row taller than a sheet has a sheet of its
 own and is made smaller to fit. The sheets show the values the page has, and each has the insight's and
 the page's names, its number and the time. A table prints the rows its card has room for, then how many
-it left out. What you change in the Format and Style tabs while **Paper** is on is the Desktop layout.
+it left out. What you change in the cards while **Paper** is on is the Desktop layout.
 
 **A card nobody colored is dark.** With the theme's card left as *Auto*, a card is the dark glass
-panel of the Spatial theme, and its text is near-white. Pick a card color in the Format tab to
-change it; the text follows it unless you pick a text color too.
+panel of the Spatial theme, and its text is near-white. Pick a card color under
+**Page** to change it for every visual, or in the **Styles** tab for one; the text follows it unless you
+pick a text color too.
 
 **The page is the published page.** The Studio draws the visuals with the same player and
 stylesheet a published version uses, and its data comes from the project's **development
@@ -22461,12 +22470,12 @@ developer, an Owner: every row policy's `all_rows` value is your claim, so you s
 | **3D columns** | A box for each Axis value, in rows from the front to the back, which readers turn by dragging it. Boxes in front can hide those behind: turn it to see them, or use a column chart or a heatmap to compare exact values | Axis, Rows, Value |
 
 <!-- 📷 insight-visuals.png — The insight of insight-studio.png with a third page of four visuals over the same query: a treemap (Segment, Revenue), a scatter (Region, Channel, Revenue, Margin, Orders), a heatmap (Month, Region, Revenue) and 3D columns (Region, Channel, Orders); the scatter selected; capture the whole window. -->
-<p align="center"><img src="../assets/images/screenshots/insight-visuals.png" alt="A page of the Studio with a treemap, a scatter, a heatmap and 3D columns; the scatter is selected and the Format tab shows its wells: Axis, Color by, Value across, Value up and Size" width="900"></p>
+<p align="center"><img src="../assets/images/screenshots/insight-visuals.png" alt="A page of the Studio with a treemap, a scatter, a heatmap and 3D columns; the scatter is selected and the Field wells card shows its two dimensions, Axis and Color by, and its three measures, Value across, Value up and Size" width="900"></p>
 
 A click selects the **Axis** value of what you clicked: a heatmap's cell selects its column, a
 box its category. Point at a mark to read its exact values. The names on tiles, cells, bubbles
 and boxes are written only where they fit and nothing covers them, in black or white, whichever
-reads better there. In the Style tab, everything applies to these visuals too, except that a
+reads better there. In the Styles tab, everything applies to these visuals too, except that a
 heatmap does not take a theme's gradients: its colors are its values.
 
 **3D columns turn freely.** Drag the chart sideways to turn it, all the way round, and up or down to
@@ -22475,7 +22484,7 @@ double click puts it back. With the keyboard, the arrow keys turn it and Home pu
 back. Readers can do this on a published page, in a form and in Preview, even in a Viewer that is
 `ReadOnly`: turning a chart changes no data. The angle stays while the page is open, and the page
 prints with the chart as it was left. In the Studio, dragging the chart sets the angle it **opens**
-at, which the Format tab shows as **Turned** and **Tilted**, in degrees. To move the card, drag it by
+at, which the Visual tab shows as **Turned** and **Tilted**, in degrees. To move the card, drag it by
 its title.
 
 In `insight.cins` their types are `treemap`, `scatter`, `heatmap` and `bar3d`. The angle a `bar3d`
@@ -22486,20 +22495,20 @@ opens at is its `view`: `"view": { "turn": -35, "tilt": 28 }`. The `turn` is fro
 
 #### Field wells
 
-A visual's slots are **field wells**, as in a data and analytics tool. The Format tab shows one
-well for each slot the visual draws: a KPI's **Value** and **Reference**; a chart's **Axis**,
-**Stack by**, **Value** and **Reference**; a donut's and a treemap's **Axis** and **Value**; a
-heatmap's and 3D columns' **Axis**, **Rows** and **Value**; a scatter's **Axis**, **Color by**,
-**Value across**, **Value up** and **Size**; every slot for a table. A required well is marked \*. Under the wells are the query's **fields**, as
-**Dimensions** and **Measures** chips. A field the visual already shows is marked ✓.
+The **Field wells** card has two wells: the **selected dimensions**, up to two, and the **selected
+measures**, up to three. Each field is a chip that says what the visual does with it: a KPI's **Value**
+and **Reference**; a chart's **Axis**, **Stack by**, **Value** and **Reference**; a heatmap's and 3D
+columns' **Axis**, **Rows** and **Value**; a scatter's **Axis**, **Color by**, **Value across**,
+**Value up** and **Size**.
 
-- **Click** a field to put it in the first free well of its kind: a measure in a value well, a
-  dimension in an axis well. When every such well is full, it replaces the first one's field. A
-  KPI or a gauge has no axis well, so a dimension clicked there is counted in its Value.
-- **Drag** a field onto the well you want, or drag a chip from one well to another.
-- A value well adds its field up. A **dimension** dropped there is counted: its chip says
-  **Count**, the one way a dimension can be added up (*Count of Channel by Month*: the rows that
-  have a channel, month by month).
+- **Click** a field in **Data** to choose it: a dimension goes last among the dimensions, a measure last
+  among the measures. Click it again to take it out. You can also **drag** it to its well.
+- **The order is what counts.** The first dimension is the axis, the second splits it; the first measure
+  is the value. **↑** on a chip moves it one place up, and **✕** takes it out: the next one moves up.
+- **A field the visual does not draw stays.** Its chip says *Not used by this visual*, the Backend is not
+  asked for it, and it is drawn as soon as you choose a visual that has a place for it.
+- A **dimension** dragged among the measures is counted: its chip says **Count**, the one way a
+  dimension can be added up (*Count of Channel by Month*: the rows that have a channel, month by month).
 - A measure's chip picks how it is added up: **Sum**, **Average**, **Minimum**, **Maximum** or
   **Count**. It starts with the query's own aggregation. Another choice is stored on the visual
   (`"agg": {"measure": "avg"}` in `insight.cins`), and a title kept from the fields says it:
@@ -22507,10 +22516,7 @@ heatmap's and 3D columns' **Axis**, **Rows** and **Value**; a scatter's **Axis**
   reference: the Studio stores the words in its language beside the choice
   (`"captions": {"measure": "Average of {}"}`, where `{}` is the field's label, so a label changed
   in the query still shows). A visual given an aggregation without a caption, by an agent's patch
-  say, is named in English: *Average of Revenue*. A chip moved to another value well keeps its
-  aggregation.
-- **✕** takes a field out of an optional well. A required well changes when you drop another
-  field on it.
+  say, is named in English: *Average of Revenue*. A chip keeps its aggregation when it moves.
 
 The page never sends an aggregation. The Backend builds each visual's statement from the visual
 in the version, so it adds a field up another way only when that visual says so; any other
@@ -22524,14 +22530,15 @@ aggregation is refused, as before.
 
 #### Themes and style
 
-The **Style** tab dresses the visuals you select, or the whole insight when none is. The page changes
-while you move a slider. Each change is one step of **Undo**, however many visuals it touches.
+The **Styles** tab of the Visuals card dresses the visuals you select, and **Page**, beside the page
+tabs, dresses the whole insight. The page changes while you move a slider. Each change is one step of **Undo**, however many visuals it touches.
 
 **A theme in one click.** Eight come with the Studio: **Glass**, **Midnight**, **Aurora**, **Neon**,
 **Ocean**, **Sunset**, **Executive** and **Paper**. **Plain** takes the insight's theme off. A theme
-clicked with nothing selected dresses the insight; the visuals with a style of their own keep it, and
-the message says how many. A theme clicked with visuals selected dresses those alone, and replaces what
-they had. Their first tile, **Insight's**, gives them back to the insight's theme.
+clicked under **Page** dresses the insight; the visuals with a style of their own keep it, and the
+message says how many. A theme clicked in **Styles** dresses the selected visuals alone, and replaces
+what they had. Their first tile, **Insight's**, gives them back to the insight's theme. **Use this style
+on every visual**, at the end of the tab, gives the selected visual's style to all the others.
 
 The page has a color of its own wherever it is shown: the one you or the theme give it, or a dark one. What
 the form shows behind the Viewer does not come through, and the tabs, filters and chips are written in the
@@ -22545,8 +22552,8 @@ ink that reads best on it.
 | **Bars, lines and slices** | The series' colors, a gradient for each series, opacity and round corners. |
 | **Shadow and glow** | A drop shadow and a glow, for the card and for the bars, lines and slices. |
 | **Movement** | What a card, and a bar or slice, does under the pointer; how a visual comes in, at what pace and for how long; one value after another; and a slow float or pulse while it is on screen. **Play** shows the entrance. |
-| **Background animation** | Aurora, waves, constellation or drift behind the visual, with its colors, speed and strength. With nothing selected, **Page background** sets the one behind the whole page. |
-| **Vector image** | With nothing selected, under **Page background**: a picture behind the whole page, over its color and gradients. Choose Contours, Blueprint grid or Isometric, or an `.svg` file of yours; then how it fits (fill the page, show it whole, repeat) and its opacity. It takes the place of the page's animation. |
+| **Background animation** | Aurora, waves, constellation or drift behind the visual, with its colors, speed and strength. Under **Page**, **Page background** sets the one behind the whole page. |
+| **Vector image** | Under **Page** only, in **Page background**: a picture behind the whole page, over its color and gradients. Choose Contours, Blueprint grid or Isometric, or an `.svg` file of yours; then how it fits (fill the page, show it whole, repeat) and its opacity. It takes the place of the page's animation. |
 | **Position** | Off the grid, for the form factor shown: the distance from the left and the width in percent of the page, the distance from the top and the height in pixels, and what is in front of what. |
 
 **Your own picture behind the page.** Only SVG is taken, up to 512 KB; convert a PDF, EPS or AI drawing to
@@ -22618,14 +22625,14 @@ A page of an insight can be a **paper report**: an invoice, a statement, a listi
 conditions. It prints on as many sheets as its rows take, at true size, and reads its rows from a
 query of the insight, as a visual does. An insight can hold dashboard pages and paper pages.
 
-**To make one**, open the query it will read and click a template, or **+** ▸ *Paper report page*:
+**To make one**, open the query it will read, then press **+** after the page tabs and choose a template:
 
 | Template | What it starts with |
 |---|---|
 | **Invoice** | Letter. Grouped by the invoice's number, each on a new sheet, with its barcode, its lines, a subtotal, a tax of 10 % and the total. |
 | **Sales listing** | A4. Grouped by the query's first field, with subtotals, a total and a chart of the groups at the end. |
 | **Terms & conditions** | A4. Numbered clauses whose text is kept in the page; no query is read. |
-| **Blank** | A4, with a header, one row and a page number. |
+| **Paper report page** | A4, blank but for a header, one row and a page number. |
 
 **A page is a list of bands**, printed in this order:
 
@@ -22639,7 +22646,7 @@ query of the insight, as a visual does. An insight can hold dashboard pages and 
 | **Report footer** | Once, after the last row |
 | **Page footer** | At the bottom of every sheet |
 
-**The elements** are on the left, with the fields of the rows under them. Drag one onto a band, or
+**The elements** are in the first card, with the fields of the rows under them. Drag one onto a band, or
 click it to put it in the selected band. A value dropped outside the detail becomes its total.
 
 | Element | What it prints |
@@ -22653,10 +22660,10 @@ click it to put it in the selected band. A value dropped outside the detail beco
 | **Barcode** | Code 128, Code 39, EAN-13, EAN-8, UPC-A, ITF, QR code, Data Matrix or PDF417 |
 | **Chart** | A column, bar, line, area or donut chart: one value added up for each value of another field, over the group or the whole report |
 
-Click an element, a band or the sheet around them to change it in the Format tab. Drag an element to
+Click an element, a band or the sheet around them to change it in the **Format** card, beside the elements. Drag an element to
 move it, its corner to resize it, and a band's lower edge to change its height. The arrow keys move an
 element by 2 px (Shift: 8 px), Delete removes it, and cut, copy, paste, undo and redo work as on a
-dashboard. With nothing selected, the Format tab has the sheet (A4, Letter or Legal, portrait or
+dashboard. With nothing selected, the Format card has the sheet (A4, Letter or Legal, portrait or
 landscape, or **Custom**, with a width and a height in mm or inches, for labels and receipts; its margins), the query the rows come from, their order, the groups, and how money is
 written, such as `R$ {}`. When a sheet, its orientation or a margin leaves the page too
 narrow for its elements, they are all narrowed by as much, so none is left off the sheet.
@@ -23071,7 +23078,7 @@ second view's when the Viewer is split.
 **Notes.** People who read an insight can write to each other about it, in the insight itself. Two
 settings turn this on:
 
-1. In the Studio, with nothing selected, open **Format** and tick **Readers can write notes**. Then
+1. In the Studio, open **Page**, beside the page tabs, and tick **Readers can write notes**. Then
    publish: each version keeps the setting it was published with.
 2. On the form, set the Viewer's `InsightAllowNotes` to `true`. The page of its own that a Web project
    gives an insight (27.8) shows them without a setting.

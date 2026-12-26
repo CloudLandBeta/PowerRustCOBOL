@@ -4,22 +4,26 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! **The Queries pane** (spec 117 §4.2, R17; T34, T47; spec 118 T27; spec 124): the queries this insight uses, each a
-//! card with what it reads and how many visuals read it. The one open lists its fields as a visual binds them: a
-//! dimension, a measure with its aggregation, or a key. One that no longer checks says why. A query is made and changed
-//! in the Queries step, which the open card leads to.
+//! **The Data card** of the Design step (spec 117 §4.2, R17; T34, T47; spec 118 T27; spec 124): the queries this insight
+//! uses, each a card with what it reads and how many visuals read it, and under them the fields of the one chosen: its
+//! dimensions and its measures. A click on a field chooses it for the visual being worked on, or takes it out; it can
+//! be dragged to its well too. A query that no longer checks says why. A query is made and changed in the Queries step,
+//! which the card leads to.
 //!
 //! An insight made on a semantic model keeps its queries and says how to move to the project's.
 
 use cobolt_insight::fields::{FieldKind, QueryField};
 use cobolt_insight::model::insight::Query;
 
+use crate::design_texts::word;
 use crate::doc::Doc;
+use crate::format::Target;
 use crate::texts::Texts;
 use crate::{esc, icons};
 
-/// The pane's markup. `shown` is the query to open: the selected visual's, or the one picked; with none, the first.
-pub fn pane(doc: &Doc, shown: Option<&str>, t: &Texts) -> String {
+/// The card's markup. `target` is the visual worked on ([`crate::format::target`]): its query is the one open, and its
+/// fields are marked.
+pub fn pane(doc: &Doc, target: Option<&Target>, t: &Texts) -> String {
     let mut out = String::new();
     for p in &doc.problems {
         out.push_str(&format!("<p class=\"problem\">{}</p>", esc(p)));
@@ -43,7 +47,8 @@ pub fn pane(doc: &Doc, shown: Option<&str>, t: &Texts) -> String {
     } else if doc.read_only.is_none() {
         out.push_str(&format!("<p class=\"empty\">{}</p>", esc(t.on_model)));
     }
-    let shown = shown.and_then(|id| doc.insight.queries.iter().find(|q| q.id == id)).or_else(|| doc.insight.queries.first()).map(|q| q.id.as_str());
+    let mut below = String::new();
+    let shown = target.map(|x| x.visual.query.as_str()).and_then(|id| doc.insight.queries.iter().find(|q| q.id == id)).or_else(|| doc.insight.queries.first()).map(|q| q.id.as_str());
     out.push_str("<ul class=\"qcards\">");
     for q in &doc.insight.queries {
         let open = shown == Some(q.id.as_str());
@@ -65,16 +70,17 @@ pub fn pane(doc: &Doc, shown: Option<&str>, t: &Texts) -> String {
         ));
         if open {
             if let Some(Ok(f)) = &checked {
-                out.push_str(&fields(doc, f, t));
+                below = fields(doc, &q.name, f, target, t);
             }
             // On no model a query reads the project's queries: the first is the one to open.
             if let Some(name) = tables(q).first().filter(|_| doc.insight.model.is_none()) {
-                out.push_str(&format!("<button type=\"button\" class=\"btn sm q-open\" data-open-query=\"{}\">{}</button>", esc(name), esc(t.open_query)));
+                below.push_str(&format!("<button type=\"button\" class=\"btn sm q-open\" data-open-query=\"{}\">{}</button>", esc(name), esc(t.open_query)));
             }
         }
         out.push_str("</li>");
     }
     out.push_str("</ul>");
+    out.push_str(&below);
     if doc.insight.queries.is_empty() {
         out.push_str(&format!("<p class=\"empty\">{}</p>", esc(t.no_queries)));
     }
@@ -92,28 +98,46 @@ fn tables(q: &Query) -> Vec<String> {
     out
 }
 
-/// A query's fields, each with its kind: a key of its logical table, a measure with its aggregation, or a dimension.
-fn fields(doc: &Doc, fields: &[QueryField], t: &Texts) -> String {
-    let mut out = String::from("<ul class=\"flds\">");
-    for f in fields {
-        let key = doc.sources.iter().filter(|ds| ds.table.name == f.table).any(|ds| ds.table.keys.iter().any(|k| k == &f.column || k == &f.name));
-        let (class, icon, kind, agg) = match f.kind {
-            _ if key => ("keyf", "key", t.key, String::new()),
-            FieldKind::Measure(a) => ("meaf", "measure", t.measure, a.sql().to_ascii_lowercase()),
-            FieldKind::Dimension => ("dimf", "dim", t.dimension, String::new()),
-        };
-        out.push_str(&format!(
-            "<li class=\"fld {class}\" title=\"{}\">{}<span class=\"fl\">{}</span><span class=\"agg\">{}</span></li>",
-            esc(&format!("{kind} · {}", f.name)),
-            icons::icon(icon),
-            esc(&f.label),
-            esc(&agg)
-        ));
+/// The fields of query `name`: its dimensions, then its measures with their aggregation. A key of its logical table is
+/// marked as one. Each is a button, pressed while the visual worked on holds it.
+fn fields(doc: &Doc, name: &str, fields: &[QueryField], target: Option<&Target>, t: &Texts) -> String {
+    let mut out = String::new();
+    let off = doc.read_only.is_some();
+    if !off {
+        out.push_str(&format!("<p class=\"muted hint\">{}</p>", esc(word(t.code, "click_field"))));
     }
-    out.push_str("</ul>");
+    for (measures, title) in [(false, "dims_of"), (true, "measures_of")] {
+        let list: Vec<&QueryField> = fields.iter().filter(|f| f.is_measure() == measures).collect();
+        if list.is_empty() {
+            continue;
+        }
+        out.push_str(&format!("<h3>{}</h3><ul class=\"flds\">", esc(&word(t.code, title).replacen("{}", name, 1))));
+        for f in list {
+            let key = doc.sources.iter().filter(|ds| ds.table.name == f.table).any(|ds| ds.table.keys.iter().any(|k| k == &f.column || k == &f.name));
+            let (class, icon, kind, agg) = match f.kind {
+                FieldKind::Measure(a) => ("meaf", "measure", t.measure, a.sql().to_ascii_lowercase()),
+                FieldKind::Dimension if key => ("keyf", "key", t.key, String::new()),
+                FieldKind::Dimension => ("dimf", "dim", t.dimension, String::new()),
+            };
+            let field = esc(&f.name);
+            let used = target.is_some_and(|x| x.holds(&f.name));
+            out.push_str(&format!(
+                "<li><button type=\"button\" class=\"fld {class}{}\" data-change=\"toggle\" data-value=\"{field}\" data-field=\"{field}\" data-kind=\"{}\" draggable=\"{}\" aria-pressed=\"{used}\" title=\"{}\"{}>{}<span class=\"fl\">{}</span><span class=\"agg\">{}</span>{}</button></li>",
+                if used { " on" } else { "" },
+                if measures { "measure" } else { "dim" },
+                !off,
+                esc(&format!("{kind} · {}", f.name)),
+                if off { " disabled" } else { "" },
+                icons::icon(icon),
+                esc(&f.label),
+                esc(&agg),
+                if used { icons::icon("check") } else { String::new() }
+            ));
+        }
+        out.push_str("</ul>");
+    }
     out
 }
-
 
 /// The two letters that stand for a query on the folded rail (T48): the first letters of its first two words
 /// (*Sales (all sources)* → `SA`, *LEDGER-PG* → `LP`), or the first two of a one-word name.

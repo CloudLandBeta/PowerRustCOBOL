@@ -5,12 +5,12 @@
 // See the LICENSE file in the project root for full license information.
 
 //! **An insight in three steps** (spec 124 T5, R1–R4): the Studio's modes are the operator's steps, in order:
-//! **1 Data** (the project's data sources), **2 Queries** (spec 118's prep flows, the insight's filters beside them)
-//! and **3 Visuals** (the page), with **Preview** after them. Each step says in a line what is done there, and what
+//! **1 Sources** (the project's data sources), **2 Queries** (spec 118's prep flows, the insight's filters beside them)
+//! and **3 Design** (the page), with **Preview** after them. Each step says in a line what is done there, and what
 //! the next step still needs.
 //!
 //! This module holds the steps' words in the six languages, the step bar's markup, which step an insight opens on,
-//! and the Data step's stage: each data source with its columns, and the first rows of the one selected, with **Add
+//! and the Sources step's stage: each data source with its columns, and the first rows of the one selected, with **Add
 //! data source** (T6), which walks a connection or file, its tables, a look and *Add*.
 
 use cobolt_insight::files::FileKind;
@@ -184,12 +184,12 @@ pub const LANGS: [&StepTexts; 6] = [&EN, &ES, &PT, &JA, &ZH, &FR];
 static EN: StepTexts = StepTexts {
     code: "en",
     steps: "Steps",
-    data: "Data",
+    data: "Sources",
     queries: "Queries",
-    visuals: "Visuals",
+    visuals: "Design",
     hint_data: "The data sources your queries read. Select one to see its columns and first rows.",
     hint_queries: "Build queries from the data sources: join, filter, calculate. Use the ones this insight needs.",
-    hint_visuals: "Pick a query on the left, then add visuals: their wells show that query's fields.",
+    hint_visuals: "Choose a query and its fields in Data, order them in Field wells, then pick a visual and its style.",
     needs_source: "Add a data source first: the next steps read it.",
     needs_query: "Use a query in this insight first: its visuals read queries.",
     sources: "Data sources",
@@ -256,12 +256,12 @@ static EN: StepTexts = StepTexts {
 static ES: StepTexts = StepTexts {
     code: "es",
     steps: "Pasos",
-    data: "Datos",
+    data: "Fuentes",
     queries: "Consultas",
-    visuals: "Visuales",
+    visuals: "Diseño",
     hint_data: "Las fuentes de datos que leen sus consultas. Seleccione una para ver sus columnas y primeras filas.",
     hint_queries: "Cree consultas a partir de las fuentes de datos: combine, filtre, calcule. Use las que este insight necesita.",
-    hint_visuals: "Elija una consulta a la izquierda y agregue visuales: sus campos muestran los de esa consulta.",
+    hint_visuals: "Elija una consulta y sus campos en Datos, ordénelos en Casillas de campos y luego elija un visual y su estilo.",
     needs_source: "Agregue primero una fuente de datos: los pasos siguientes la leen.",
     needs_query: "Use primero una consulta en este insight: sus visuales leen consultas.",
     sources: "Fuentes de datos",
@@ -328,12 +328,12 @@ static ES: StepTexts = StepTexts {
 static PT: StepTexts = StepTexts {
     code: "pt",
     steps: "Etapas",
-    data: "Dados",
+    data: "Fontes",
     queries: "Consultas",
-    visuals: "Visuais",
+    visuals: "Desenho",
     hint_data: "As fontes de dados que suas consultas leem. Selecione uma para ver suas colunas e primeiras linhas.",
     hint_queries: "Monte consultas a partir das fontes de dados: junte, filtre, calcule. Use as que este insight precisa.",
-    hint_visuals: "Escolha uma consulta à esquerda e adicione visuais: seus campos mostram os dessa consulta.",
+    hint_visuals: "Escolha uma consulta e seus campos em Dados, ordene em Áreas de campos e depois escolha um visual e o estilo dele.",
     needs_source: "Adicione primeiro uma fonte de dados: as próximas etapas a leem.",
     needs_query: "Use primeiro uma consulta neste insight: seus visuais leem consultas.",
     sources: "Fontes de dados",
@@ -400,12 +400,12 @@ static PT: StepTexts = StepTexts {
 static JA: StepTexts = StepTexts {
     code: "ja",
     steps: "ステップ",
-    data: "データ",
+    data: "ソース",
     queries: "クエリ",
-    visuals: "ビジュアル",
+    visuals: "デザイン",
     hint_data: "クエリが読むデータソースです。選択すると列と先頭の行が表示されます。",
     hint_queries: "データソースからクエリを作成します（結合、フィルター、計算）。このインサイトに必要なものを使います。",
-    hint_visuals: "左でクエリを選んでからビジュアルを追加します。フィールドにはそのクエリの項目が表示されます。",
+    hint_visuals: "［データ］でクエリとフィールドを選び、［フィールドウェル］で並べてから、ビジュアルとスタイルを選びます。",
     needs_source: "まずデータソースを追加してください。次のステップはそれを読みます。",
     needs_query: "まずこのインサイトでクエリを使ってください。ビジュアルはクエリを読みます。",
     sources: "データソース",
@@ -472,12 +472,12 @@ static JA: StepTexts = StepTexts {
 static ZH: StepTexts = StepTexts {
     code: "zh",
     steps: "步骤",
-    data: "数据",
+    data: "数据源",
     queries: "查询",
-    visuals: "可视化",
+    visuals: "设计",
     hint_data: "查询所读取的数据源。选择一个即可查看其列和前几行。",
     hint_queries: "从数据源构建查询：连接、筛选、计算。使用此洞察需要的查询。",
-    hint_visuals: "在左侧选择一个查询，然后添加可视化：其字段栏显示该查询的字段。",
+    hint_visuals: "在“数据”中选择查询及其字段，在“字段井”中排列，然后选择视觉对象及其样式。",
     needs_source: "请先添加数据源：后续步骤会读取它。",
     needs_query: "请先在此洞察中使用一个查询：其可视化读取查询。",
     sources: "数据源",
@@ -544,12 +544,12 @@ static ZH: StepTexts = StepTexts {
 static FR: StepTexts = StepTexts {
     code: "fr",
     steps: "Étapes",
-    data: "Données",
+    data: "Sources",
     queries: "Requêtes",
-    visuals: "Visuels",
+    visuals: "Conception",
     hint_data: "Les sources de données que lisent vos requêtes. Sélectionnez-en une pour voir ses colonnes et ses premières lignes.",
     hint_queries: "Construisez des requêtes à partir des sources : jointure, filtre, calcul. Utilisez celles dont cet insight a besoin.",
-    hint_visuals: "Choisissez une requête à gauche, puis ajoutez des visuels : leurs champs montrent ceux de cette requête.",
+    hint_visuals: "Choisissez une requête et ses champs dans Données, ordonnez-les dans Puits de champs, puis choisissez un visuel et son style.",
     needs_source: "Ajoutez d'abord une source de données : les étapes suivantes la lisent.",
     needs_query: "Utilisez d'abord une requête dans cet insight : ses visuels lisent des requêtes.",
     sources: "Sources de données",
@@ -699,7 +699,7 @@ pub fn opening(doc: &Doc) -> &'static str {
     }
 }
 
-/// The step bar: *1 Data · 2 Queries · 3 Visuals*, then Preview (`preview` is the Studio's word for it). The mode ids
+/// The step bar: *1 Sources · 2 Queries · 3 Design*, then Preview (`preview` is the Studio's word for it). The mode ids
 /// stay those the page knows: `sources`, `data` (the prep flows), `design` (the page) and `preview`.
 pub fn bar(t: &StepTexts, preview: &str, on: &str) -> String {
     let mut out = format!("<div class=\"seg modes steps\" role=\"group\" aria-label=\"{}\">", esc(t.steps));
@@ -731,7 +731,7 @@ pub fn hint(doc: &Doc, on: &str, t: &StepTexts) -> (&'static str, Option<&'stati
     }
 }
 
-/// The Data step's stage for `doc`: the line of the step, the data sources on the left with **Add data source**, and
+/// The Sources step's stage for `doc`: the line of the step, the data sources on the left with **Add data source**, and
 /// on the right the selected one's columns and, when `sample` (an `api/sample` answer) is given, its first rows; or,
 /// while a source is being added, [`add_panel`] of `adding`.
 pub fn sources_stage(doc: &Doc, selected: Option<&str>, sample: Option<&Value>, adding: Option<&Value>, t: &StepTexts) -> String {

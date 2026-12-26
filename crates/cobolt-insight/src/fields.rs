@@ -556,7 +556,7 @@ impl Slot {
         }
     }
 
-    fn set(self, v: &mut Visual, value: Option<String>) {
+    pub fn set(self, v: &mut Visual, value: Option<String>) {
         let slot = match self {
             Slot::Dim => &mut v.dim,
             Slot::Dim2 => &mut v.dim2,
@@ -565,6 +565,21 @@ impl Slot {
             Slot::Measure3 => &mut v.measure3,
         };
         *slot = value;
+    }
+
+    /// The slots a visual of `kind` draws: a KPI or a gauge its value against a reference, a chart its axis, series,
+    /// value and reference rule, a donut its slices and a treemap its tiles with their values, a heatmap and 3D columns
+    /// their axis, rows and value, a scatter its dots with their colors, their two values and their size, a table every
+    /// slot as a column. A field held by another slot stays in the insight file for the kind that draws it, and the
+    /// visual's call does not ask for it.
+    pub fn drawn(kind: VisualKind) -> &'static [Slot] {
+        match kind {
+            VisualKind::Kpi | VisualKind::Gauge => &[Slot::Measure, Slot::Measure2],
+            VisualKind::Column | VisualKind::Bar | VisualKind::Line | VisualKind::Area => &[Slot::Dim, Slot::Dim2, Slot::Measure, Slot::Measure2],
+            VisualKind::Donut | VisualKind::Treemap => &[Slot::Dim, Slot::Measure],
+            VisualKind::Heatmap | VisualKind::Bar3d => &[Slot::Dim, Slot::Dim2, Slot::Measure],
+            VisualKind::Table | VisualKind::Scatter => &Slot::ALL,
+        }
     }
 
     /// The slots a visual of `kind` cannot draw without (*proposed*, plan §9 T11). The others
@@ -586,7 +601,7 @@ impl Slot {
     }
 }
 
-/// What a rebind did, for the toast and the Format pane.
+/// What a rebind did, for the Studio to say.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Rebound {
     /// Slots whose field is in the new query.
@@ -596,7 +611,7 @@ pub struct Rebound {
     pub filled: Vec<(Slot, Option<String>, String)>,
     /// Optional slots whose field is gone and that nothing could fill.
     pub cleared: Vec<(Slot, String)>,
-    /// What the visual still needs, as the Format pane says it, when a required slot is empty.
+    /// What the visual still needs, as the Studio says it, when a required slot is empty.
     pub needs: Option<String>,
 }
 
@@ -642,7 +657,7 @@ pub fn rebind(visual: &mut Visual, query: &str, fields: &[QueryField]) -> Reboun
     }
     if let Some(first) = missing.first() {
         let what = if first.wants_measure() { "a measure" } else { "a dimension" };
-        out.needs = Some(format!("Needs {what}. Add one in Format → Data, or choose another data source."));
+        out.needs = Some(format!("Needs {what}. Add one in Field wells, or choose another query."));
     }
     tidy_aggregations(visual, fields);
     out

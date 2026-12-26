@@ -4,7 +4,7 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! Spec 117 T34, T47 and spec 118 T27: the Queries pane on the example's insight, model and data sources, as the Studio's
+//! Spec 117 T34, T47 and spec 118 T27: the Data card on the example's insight, model and data sources, as the Studio's
 //! API answers them (each query as its parts, never its text), and on the same insight once it reads queries.
 
 use std::path::{Path, PathBuf};
@@ -67,10 +67,10 @@ fn no_statement(markup: &str) {
     }
 }
 
-/// T47: the Queries pane lists the insight's queries, not the data sources (kept in the IDE). Each card says the tables it
+/// T47: the Data card lists the insight's queries, not the data sources (kept in the IDE). Each card says the tables it
 /// reads and how many visuals read it; one is open, with its fields typed. On a model it says how to move to queries.
 #[test]
-fn the_queries_pane_lists_each_query_its_tables_and_the_open_one_s_fields() {
+fn the_data_card_lists_each_query_its_tables_and_the_open_one_s_fields() {
     let pane = queries_pane(&request("en", None).to_string()).unwrap();
     no_statement(&pane);
     assert!(pane.contains("<p class=\"empty\">This insight reads a semantic model.") && pane.contains("Convert to Queries…"), "{pane}");
@@ -86,18 +86,26 @@ fn the_queries_pane_lists_each_query_its_tables_and_the_open_one_s_fields() {
     assert!(pane.contains("<span class=\"q-m\" aria-hidden=\"true\">LP</span>"), "{pane}");
     assert!(pane.contains("<b>LEDGER-PG</b><small title=\"ledger\">ledger</small></span><span class=\"badge\">9 visuals</span>"), "{pane}");
     assert_eq!(pane.matches("<li class=\"qcard on\">").count(), 1);
-    assert_eq!(pane.matches("<ul class=\"flds\">").count(), 1, "only the open one lists its fields");
+    assert!(pane.contains("<h3>Dimensions of Sales (all sources)</h3>") && pane.contains("<h3>Measures of Sales (all sources)</h3>") && !pane.contains("Dimensions of LEDGER-PG"), "only the open one lists its fields: {pane}");
     // The open one's fields with their kind: revenue a measure with its aggregation, quarter a dimension, month a key.
-    assert!(pane.contains("class=\"fld meaf\" title=\"Measure · revenue\""), "{pane}");
+    assert!(pane.contains("data-kind=\"measure\" draggable=\"true\" aria-pressed=\"false\" title=\"Measure · revenue\""), "{pane}");
     assert!(pane.contains("<span class=\"fl\">Revenue</span><span class=\"agg\">sum</span>"), "{pane}");
-    assert!(pane.contains("class=\"fld dimf\" title=\"Dimension · quarter\""), "{pane}");
-    assert!(pane.contains("class=\"fld keyf\" title=\"Key · month\""), "{pane}");
+    assert!(pane.contains("data-kind=\"dim\" draggable=\"true\" aria-pressed=\"false\" title=\"Dimension · quarter\""), "{pane}");
+    assert!(pane.contains("data-kind=\"dim\" draggable=\"true\" aria-pressed=\"false\" title=\"Key · month\""), "{pane}");
     assert!(pane.contains("title=\"Dimension · region\""), "a joined table's field: {pane}");
 
     // The one asked for is the open one.
     let ledger = queries_pane(&with(request("en", None), json!({"query": "q-ledger-pg"}))).unwrap();
     assert!(ledger.contains("data-query=\"q-ledger-pg\" aria-pressed=\"true\"") && ledger.contains("data-query=\"q-sales-all-sources\" aria-pressed=\"false\""), "{ledger}");
     assert!(!ledger.contains("title=\"Dimension · region\""), "the ledger's own fields only: {ledger}");
+
+    // The fields the selected visual holds are pressed, on its own query, whichever was open; a click takes one out.
+    let held = queries_pane(&with(request("en", None), json!({"visual": "v-line", "query": "q-sales-all-sources"}))).unwrap();
+    assert!(held.contains("data-query=\"q-ledger-pg\" aria-pressed=\"true\""), "{held}");
+    let pressed: Vec<&str> = held.split("class=\"fld ").skip(1).filter(|b| b.contains("aria-pressed=\"true\"")).map(|b| b.split("data-value=\"").nth(1).unwrap().split('"').next().unwrap()).collect();
+    assert_eq!(pressed, ["month", "revenue"], "{held}");
+    let ro = queries_pane(&request("en", Some("Archived.")).to_string()).unwrap();
+    assert!(!ro.contains("draggable=\"true\"") && ro.contains("data-change=\"toggle\""), "seen, not chosen: {ro}");
 
     // A query that does not check says why, in its card.
     let mut broken = request("en", None);

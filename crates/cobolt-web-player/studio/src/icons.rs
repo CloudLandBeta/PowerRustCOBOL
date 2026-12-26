@@ -52,6 +52,9 @@ fn paths(name: &str) -> &'static str {
         "heatmap" => "<rect x='3' y='4' width='5' height='5'/><rect x='9.5' y='4' width='5' height='5'/><rect x='16' y='4' width='5' height='5'/><rect x='3' y='10.5' width='5' height='5'/><rect x='9.5' y='10.5' width='5' height='5'/><rect x='16' y='10.5' width='5' height='5'/>",
         "pane-left" => "<rect x='3' y='4' width='18' height='16' rx='2'/><path d='M9 4v16'/><path d='M5.5 8h1.5'/><path d='M5.5 11h1.5'/>",
         "pane-inspector" => "<rect x='3' y='4' width='18' height='16' rx='2'/><path d='M7.5 4v16'/><path d='M13.5 4v16'/><path d='M9.75 8h1.5'/><path d='M9.75 11h1.5'/>",
+        "check" => "<path d='M5 12.5l4.5 4.5L19 7.5'/>",
+        "page" => "<rect x='4' y='4' width='16' height='16' rx='2.5'/><path d='M4 9h16'/>",
+        "up" => "<path d='M12 19V6'/><path d='M6 11l6-6 6 6'/>",
         "chev" => "<path d='M14.5 6l-6 6 6 6'/>",
         "bar3d" => "<path d='M4 20h16'/><path d='M6 20v-8l3-2v8'/><path d='M6 12h3'/><path d='M12 20V7l3-2v13'/><path d='M12 7h3'/>",
         "p-text" => "<path d='M5 7V5h14v2'/><path d='M12 5v14'/><path d='M9 19h6'/>",
@@ -81,7 +84,7 @@ mod tests {
     fn every_icon_is_drawn_and_inert() {
         for name in [
             "logo", "back", "desktop", "tablet", "phone", "paper", "undo", "redo", "data", "visuals", "templates", "layers", "format", "query",
-            "notes", "code", "spark", "info", "lock", "versions", "export", "share", "publish", "plus", "filter", "dim", "measure", "key", "kpi",
+            "notes", "code", "spark", "info", "lock", "versions", "export", "share", "publish", "plus", "up", "close", "check", "page", "filter", "dim", "measure", "key", "kpi",
             "gauge", "column", "bar", "line", "area", "donut", "table", "treemap", "scatter", "heatmap", "bar3d", "pane-left", "pane-inspector", "chev",
             "p-text", "p-paragraph", "p-line", "p-box", "p-image", "p-barcode",
         ] {

@@ -570,10 +570,10 @@ fn a_launch_on_a_flow_opens_its_data_mode() {
     std::fs::remove_dir_all(&tmp).ok();
 }
 
-/// Spec 124 T6, AC6: **Add data source** in the Studio's Data step writes the `.cdsrc` the IDE's window would, over the
+/// Spec 124 T6, AC6: **Add data source** in the Studio's Sources step writes the `.cdsrc` the IDE's window would, over the
 /// same code; it reads only what the project lists, and only from the Studio's own page.
 #[test]
-fn the_data_step_adds_a_data_source_through_its_api() {
+fn the_sources_step_adds_a_data_source_through_its_api() {
     use cobolt_project_tools::insight_source::{self as src, Place, Ticked};
     let tmp = std::env::temp_dir().join(format!("studio-sources-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);

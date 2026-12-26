@@ -168,7 +168,7 @@ pub struct Planned {
     pub notes: Vec<String>,
 }
 
-/// Why a visual cannot send a statement yet: the Format pane's message, never a failure.
+/// Why a visual cannot send a statement yet: the Studio's message, never a failure.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlanError {
     pub message: String,
@@ -315,16 +315,17 @@ impl FilterValues {
     }
 }
 
-/// The dimensions and measures `visual` binds, each a field of its query, or why it cannot ask yet.
+/// The dimensions and measures `visual` draws, each a field of its query, or why it cannot ask yet. A field its kind does
+/// not draw ([`Slot::drawn`]) is not asked for: grouping by it would split the marks the visual shows.
 /// Each measure comes with the slot that holds it, whose aggregation the visual may have chosen (T53).
 fn bound<'f, F: Named>(visual: &Visual, fields: &'f [F]) -> Result<(Vec<&'f F>, Vec<(Slot, &'f F)>), PlanError> {
     let mut dims: Vec<&F> = Vec::new();
     let mut measures: Vec<(Slot, &F)> = Vec::new();
-    for slot in Slot::ALL {
+    for &slot in Slot::drawn(visual.kind) {
         let Some(name) = slot.get(visual) else {
             if Slot::required(visual.kind).contains(&slot) {
                 let what = if slot.wants_measure() { "a measure" } else { "a dimension" };
-                return plan_error(format!("Needs {what}. Add one in Format → Data, or choose another data source."));
+                return plan_error(format!("Needs {what}. Add one in Field wells, or choose another query."));
             }
             continue;
         };

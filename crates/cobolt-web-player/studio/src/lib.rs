@@ -10,8 +10,8 @@
 //! (`/s/<token>/`), and the API beside them (`/s/<token>/api/…`, `cobolt-project-tools`
 //! `insight_studio`). The page (`web/index.js`) asks `api/session` and hands its text to
 //! [`shell`], which answers the Studio's markup in the IDE's language: the title bar with the
-//! insight and its state, the left rail (Queries, Visuals), the inspector (Format) and the insight on the right.
-//! The page then asks `api/insight` and `api/catalog` and fills them: [`queries_pane`] (T34, T47, [`queries`]); the draft is changed through `api/patch`, `api/undo` and `api/redo`
+//! insight and its state, the Design step's three cards in the order they are used (Data, Field wells, Visuals; operator,
+//! 2026-12-24) and the insight on the right. The page then asks `api/insight` and `api/catalog` and fills them; the draft is changed through `api/patch`, `api/undo` and `api/redo`
 //! (T33). A query is its parts here (tables, joins, fields), never a statement: the IDE answers each so, and writes
 //! the text itself (operator rule, 2026-12-11).
 //!
@@ -23,6 +23,7 @@ use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
 pub mod canvas;
+pub mod design_texts;
 pub mod doc;
 pub mod filters;
 pub mod flow_settings;
@@ -118,7 +119,7 @@ fn text_at<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key).and_then(Value::as_str).filter(|s| !s.is_empty())
 }
 
-/// The Data step's stage (spec 124 T5) for `{"lang", "opened", "catalog", "table"?, "sample"?, "adding"?}`: the data sources,
+/// The Sources step's stage (spec 124 T5) for `{"lang", "opened", "catalog", "table"?, "sample"?, "adding"?}`: the data sources,
 /// the columns of the one whose table is `table`, and `sample`, its first rows as `api/sample` answered them
 /// ([`steps::sources_stage`]).
 #[wasm_bindgen]
@@ -143,29 +144,50 @@ pub fn step_hint(arg: &str) -> Result<String, String> {
     Ok(json!({"hint": hint, "needs": needs}).to_string())
 }
 
-/// The Queries pane for `{"lang", "opened", "catalog", "query"?}`, `query` the one open
-/// ([`queries::pane`]).
+/// What the Design step's cards work on ([`format::target`]): the visual selected, or, with none, the new one:
+/// `"draft"`, the page's copy of it, on `"query"`. With several selected, none: only their style changes together.
+fn target_at(v: &Value, d: &doc::Doc) -> Option<format::Target> {
+    let ids = ids_at(v);
+    if ids.len() > 1 {
+        return None;
+    }
+    format::target(d, ids.first().copied(), v.get("draft").filter(|x| x.is_object()), text_at(v, "query"))
+}
+
+/// The Data card for `{"lang", "opened", "catalog", "visuals"?, "query"?, "draft"?}` ([`queries::pane`]).
 #[wasm_bindgen]
 pub fn queries_pane(arg: &str) -> Result<String, String> {
     let (v, t, d) = argument(arg)?;
-    Ok(queries::pane(&d, text_at(&v, "query"), t))
+    Ok(queries::pane(&d, target_at(&v, &d).as_ref(), t))
 }
 
-/// The Format pane for `{"lang", "opened", "catalog", "visual"?}`: the visual's, or the theme's ([`format::pane`]).
+/// The Field wells card for `{"lang", "opened", "catalog", "visuals"?, "query"?, "draft"?}` ([`format::wells`]).
 #[wasm_bindgen]
-pub fn format_pane(arg: &str) -> Result<String, String> {
+pub fn wells_pane(arg: &str) -> Result<String, String> {
     let (v, t, d) = argument(arg)?;
     let many = ids_at(&v).len();
     if many > 1 {
         let w = |k| look_texts::word(t.code, k);
         return Ok(format!("<h3>{}</h3><p class=\"muted hint\">{}</p>", esc(&w("selected").replacen("{}", &many.to_string(), 1)), esc(w("selected_hint"))));
     }
-    let mut out = format::pane(&d, text_at(&v, "visual"), t);
-    // With nothing selected: the theme, then the page's own settings.
-    if let (None, Some(page)) = (text_at(&v, "visual"), text_at(&v, "page").and_then(|id| d.insight.pages.iter().find(|p| p.id == id))) {
-        out.push_str("<div class=\"fmt look\">");
-        paper::page_settings(&mut out, page, t, if d.read_only.is_some() { " disabled" } else { "" });
-        out.push_str("</div>");
+    Ok(format::wells(&d, target_at(&v, &d).as_ref(), t))
+}
+
+/// The Page panel for `{"lang", "opened", "catalog", "page"?, "edit"?}`: the insight's look ([`look::pane`]), its colors
+/// and what its readers may do ([`format::theme_pane`]), and the page's own settings.
+#[wasm_bindgen]
+pub fn page_pane(arg: &str) -> Result<String, String> {
+    let (v, t, d) = argument(arg)?;
+    let editing = editing_at(&v);
+    let mut out = look::pane(&d, &[], cobolt_insight::model::FormFactor::Desktop, editing.as_ref(), t);
+    if editing.is_none() {
+        out.push_str(&format::theme_pane(&d, t));
+        // A paper report page has its settings in its own card.
+        if let Some(page) = text_at(&v, "page").and_then(|id| d.insight.pages.iter().find(|p| p.id == id && p.paper.is_none())) {
+            out.push_str("<div class=\"fmt look\">");
+            paper::page_settings(&mut out, page, t, if d.read_only.is_some() { " disabled" } else { "" });
+            out.push_str("</div>");
+        }
     }
     Ok(out)
 }
@@ -192,14 +214,19 @@ fn answer(c: format::Changed) -> String {
     json!({"patch": c.patch, "message": c.message}).to_string()
 }
 
-/// The Style tab for `{"lang", "opened", "catalog", "visuals", "ff", "edit"?}` ([`look::pane`]).
+/// The Styles tab for `{"lang", "opened", "catalog", "visuals", "ff", "edit"?}` ([`look::pane`]); with no visual selected,
+/// how to choose one.
 #[wasm_bindgen]
 pub fn look_pane(arg: &str) -> Result<String, String> {
     let (v, t, d) = argument(arg)?;
-    Ok(look::pane(&d, &ids_at(&v), form_factor_at(&v), editing_at(&v).as_ref(), t))
+    let ids = ids_at(&v);
+    if ids.is_empty() {
+        return Ok(format!("<p class=\"muted hint\">{}</p>", esc(design_texts::word(t.code, "style_pick"))));
+    }
+    Ok(look::pane(&d, &ids, form_factor_at(&v), editing_at(&v).as_ref(), t))
 }
 
-/// A change in the Style tab: `{…, "visuals", "what", "value"}` answers `{"patch", "message"}` ([`look::change`]).
+/// A change in the Styles tab, or in the Page panel with no `"visuals"`: `{…, "visuals", "what", "value"}` answers `{"patch", "message"}` ([`look::change`]).
 #[wasm_bindgen]
 pub fn look_change(arg: &str) -> Result<String, String> {
     let (v, t, d) = argument(arg)?;
@@ -243,31 +270,42 @@ pub fn theme_delete(arg: &str) -> Result<String, String> {
     look::delete_css(&d, text_at(&v, "name").ok_or("\"name\": the theme to delete")?, t).map(answer)
 }
 
-/// A change in the Format pane: `{"lang", "opened", "catalog", "visual"?, "what", "value", "slot"?, "from"?}` answers
-/// `{"patch", "message"}` ([`format::change`]).
+/// A change in the cards: `{"lang", "opened", "catalog", "visual"?, "what", "value", "slot"?, "from"?}` answers `{"patch",
+/// "message"}` ([`format::change`]). With no visual, a change of the wells is the new visual's: `{"draft", "message"}`,
+/// for the page to keep until its kind is chosen ([`format::change_new`]); any other is the insight's own.
 #[wasm_bindgen]
 pub fn format_change(arg: &str) -> Result<String, String> {
     let (v, t, d) = argument(arg)?;
     let what = text_at(&v, "what").ok_or("\"what\": what changes")?;
     let value = v.get("value").and_then(Value::as_str).unwrap_or_default();
-    let changed = format::change(&d, text_at(&v, "visual"), what, value, text_at(&v, "slot"), text_at(&v, "from"), t)?;
-    Ok(json!({"patch": changed.patch, "message": changed.message}).to_string())
+    let (visual, slot, from) = (text_at(&v, "visual"), text_at(&v, "slot"), text_at(&v, "from"));
+    if visual.is_none() && matches!(what, "toggle" | "drop" | "remove" | "up" | "agg") {
+        let now = format::target(&d, None, v.get("draft").filter(|x| x.is_object()), text_at(&v, "query")).ok_or(steps::StepTexts::of(t.code).needs_query)?;
+        let (draft, message) = format::change_new(&d, now, what, value, slot, from, t)?;
+        return Ok(json!({"draft": draft, "message": message}).to_string());
+    }
+    format::change(&d, visual, what, value, slot, from, t).map(answer)
 }
 
-/// The Visuals pane for `{"lang", "opened", "catalog"}` ([`visuals::pane`]).
+/// The Visual tab for `{"lang", "opened", "catalog", "visuals"?, "query"?, "draft"?}` ([`visuals::pane`]).
 #[wasm_bindgen]
 pub fn visuals_pane(arg: &str) -> Result<String, String> {
-    let (_, t, d) = argument(arg)?;
-    Ok(visuals::pane(&d, t))
+    let (v, t, d) = argument(arg)?;
+    let many = ids_at(&v).len();
+    if many > 1 {
+        let w = |k| look_texts::word(t.code, k);
+        return Ok(format!("<h3>{}</h3><p class=\"muted hint\">{}</p>", esc(&w("selected").replacen("{}", &many.to_string(), 1)), esc(w("selected_hint"))));
+    }
+    Ok(visuals::pane(&d, target_at(&v, &d).as_ref(), t))
 }
 
-/// Adds a visual: `{"lang", "opened", "catalog", "page"?, "kind"}` answers `{"patch", "visual", "title",
+/// Adds a visual: `{"lang", "opened", "catalog", "page"?, "kind", "query"?, "draft"?}` answers `{"patch", "visual", "title",
 /// "needs"}` ([`visuals::drop`]).
 #[wasm_bindgen]
 pub fn drop_visual(arg: &str) -> Result<String, String> {
     let (v, t, d) = argument(arg)?;
-    let kind = text_at(&v, "kind").and_then(visuals::kind_named).ok_or("\"kind\": one of the visuals of the Visuals pane")?;
-    let dropped = visuals::drop(&d, text_at(&v, "page"), kind, text_at(&v, "query"), t)?;
+    let kind = text_at(&v, "kind").and_then(visuals::kind_named).ok_or("\"kind\": one of the visuals of the Visuals card")?;
+    let dropped = visuals::drop(&d, text_at(&v, "page"), kind, text_at(&v, "query"), v.get("draft").filter(|x| x.is_object()), t)?;
     Ok(json!({
         "patch": dropped.patch,
         "visual": dropped.visual,
@@ -327,7 +365,6 @@ pub fn paper_view(arg: &str) -> Result<String, String> {
         "surface": paper::surface(&d, page, &picked, sel.band, t)?,
         "rail": paper::rail(&d, page, sel.band, t)?,
         "inspector": paper::inspector(&d, page, &picked, sel.band, t)?,
-        "style": paper_texts::word(t.code, "style_hint"),
     })
     .to_string())
 }
@@ -359,13 +396,6 @@ pub fn page_add(arg: &str) -> Result<String, String> {
     Ok(out.to_string())
 }
 
-/// The Templates tab ([`paper::templates`]).
-#[wasm_bindgen]
-pub fn templates_pane(arg: &str) -> Result<String, String> {
-    let (_, t, d) = argument(arg)?;
-    Ok(paper::templates(&d, t))
-}
-
 /// The canvas's player document for `{"lang", "opened", "catalog"}` ([`canvas::document`]), with the
 /// texts the page shows around the part.
 #[wasm_bindgen]
@@ -373,6 +403,8 @@ pub fn canvas_doc(arg: &str) -> Result<String, String> {
     let (_, t, d) = argument(arg)?;
     let mut out = canvas::document(&d, t)?;
     out["emptyText"] = json!(t.empty_page);
+    out["newOn"] = json!(design_texts::word(t.code, "new_on"));
+    out["manyHint"] = json!(look_texts::word(t.code, "selected_hint"));
     // §4.2: each form factor has its own layout; the canvas shows the one chosen, Desktop first.
     out["formFactors"] = json!([
         {"id": "desktop", "name": t.ff_desktop},
@@ -397,12 +429,12 @@ pub fn canvas_doc(arg: &str) -> Result<String, String> {
     Ok(out.to_string())
 }
 
-/// The Studio's markup (spec 117 §4.2, T45, T47): the title bar, the left rail (Queries, Visuals, Templates, Layers),
-/// the inspector (Format, Query, Notes, Code) and the stage (the pages, the canvas in its device frame),
-/// with the Ask bar and the state strip as icons in the title bar's toolbar (operator, 2026-12-14). What this version does not
-/// have yet is shown disabled, its reason in its title (operator, 2026-12-12). Each rail can be hidden from the
-/// title bar and resized by the splitter beside it (T47; the page keeps both). Every value from the session is
-/// escaped.
+/// The Studio's markup (spec 117 §4.2, T45, T47): the title bar, the Design step's cards in the order they are used
+/// (1 Data, 2 Field wells, 3 Visuals with its Visual and Styles tabs; operator, 2026-12-24) and the stage (the pages, the
+/// canvas in its device frame), with the Ask bar and the state strip as icons in the title bar's toolbar (operator,
+/// 2026-12-14). What this version does not have yet is shown disabled, its reason in its title (operator, 2026-12-12). Each
+/// card can be folded and resized by the splitter beside it, and the title bar hides or shows them all (T47; the page
+/// keeps it). Every value from the session is escaped.
 pub fn markup(s: &Session) -> String {
     let t = Texts::of(&s.lang);
     let mut out = String::new();
@@ -495,15 +527,14 @@ pub fn markup(s: &Session) -> String {
             icons::icon("redo")
         ));
     }
-    // The rails' toggles (T47): pressed while the rail shows.
-    out.push_str("<span class=\"vsep\"></span>");
-    for (side, icon, label) in [("left", "pane-left", t.pane_left), ("inspector", "pane-inspector", t.pane_inspector)] {
-        out.push_str(&format!(
-            "<button type=\"button\" class=\"ib pane-t on\" data-toggle=\"{side}\" aria-pressed=\"true\" title=\"{0}\" aria-label=\"{0}\">{1}</button>",
-            esc(label),
-            icons::icon(icon)
-        ));
-    }
+    // One button for the cards: hides them all, or shows them again.
+    let dw = |k| esc(design_texts::word(t.code, k));
+    out.push_str(&format!(
+        "<span class=\"vsep\"></span><button type=\"button\" class=\"btn pane-t\" data-toggle=\"all\" aria-pressed=\"true\" title=\"{0}\" aria-label=\"{0}\" data-hide=\"{0}\" data-show=\"{1}\">{2}<span>{0}</span></button>",
+        dw("hide_panels"),
+        dw("show_panels"),
+        icons::icon("pane-left")
+    ));
     // The toolbar (operator, 2026-12-14): what the Ask bar and the state strip held above the page, as icons with
     // their tooltips, so the page keeps the height. Ask is not in this version yet; the state icon says the
     // insight's state in words, in its tooltip and, when clicked, in a popover under it.
@@ -528,47 +559,51 @@ pub fn markup(s: &Session) -> String {
     out.push_str("</div></header>");
 
     out.push_str("<div class=\"main\">");
-    // The left rail.
-    out.push_str(&format!("<aside class=\"left glass\" aria-label=\"{}\"><div class=\"rhead\"><nav class=\"tabs\" role=\"tablist\">", esc(t.queries)));
-    out.push_str(&rail_tab("ltab", "queries", "query", t.queries, false));
-    out.push_str(&rail_tab("ltab", "visuals", "visuals", t.visuals, true));
-    out.push_str(&rail_tab("ltab", "templates", "templates", t.templates, false));
-    out.push_str(&later_tab("layers", t.layers, t));
-    out.push_str("</nav>");
-    out.push_str(&fold("left", t.pane_left));
-    out.push_str("</div>");
-    out.push_str(&format!("<div class=\"pane queries\" data-pane=\"queries\" role=\"tabpanel\" aria-label=\"{}\" hidden></div>", esc(t.queries)));
-    out.push_str(&format!("<div class=\"pane visuals\" data-pane=\"visuals\" role=\"tabpanel\" aria-label=\"{}\"></div>", esc(t.visuals)));
-    out.push_str(&format!("<div class=\"pane templates\" data-pane=\"templates\" role=\"tabpanel\" aria-label=\"{}\" hidden></div>", esc(t.templates)));
-    out.push_str("</aside>");
-    out.push_str(&splitter("left", t));
-
-    // The inspector, beside the left rail (operator, 2026-12-14): what is picked on the left is worked on next to it.
-    out.push_str(&format!("<aside class=\"inspector glass\" aria-label=\"{}\"><div class=\"rhead\"><nav class=\"tabs\" role=\"tablist\">", esc(t.format)));
-    out.push_str(&rail_tab("itab", "format", "format", t.format, true));
-    out.push_str(&rail_tab("itab", "style", "templates", look_texts::word(t.code, "style"), false));
-    out.push_str(&later_tab("notes", t.notes, t));
-    out.push_str(&later_tab("code", t.code_tab, t));
-    out.push_str("</nav>");
-    out.push_str(&fold("inspector", t.pane_inspector));
-    out.push_str("</div>");
-    out.push_str(&format!("<div class=\"pane format\" data-pane=\"format\" role=\"tabpanel\" aria-label=\"{}\"></div>", esc(t.format)));
-    out.push_str(&format!("<div class=\"pane style\" data-pane=\"style\" role=\"tabpanel\" aria-label=\"{}\" hidden></div>", esc(look_texts::word(t.code, "style"))));
-    out.push_str("</aside>");
-    out.push_str(&splitter("inspector", t));
+    // The cards, in the order they are used: the data, what is chosen of it, and how it is drawn. On a paper report page the
+    // first two hold its elements and the settings of what is selected.
+    let elements = paper_texts::word(t.code, "elements");
+    out.push_str(&card(1, "data", t.data, Some(elements), "", t));
+    out.push_str(&format!("<div class=\"pane queries\" data-pane=\"queries\" aria-label=\"{}\"></div></section>", esc(t.data)));
+    out.push_str(&splitter("data", t));
+    out.push_str(&card(2, "wells", t.wells, Some(t.format), "", t));
+    out.push_str(&format!("<div class=\"pane format\" data-pane=\"format\" aria-label=\"{}\"><div class=\"fmt-body\"></div></div></section>", esc(t.wells)));
+    out.push_str(&splitter("wells", t));
+    let tabs = format!(
+        "<nav class=\"tabs\" role=\"tablist\">{}{}</nav>",
+        tab("visual", "visuals", design_texts::word(t.code, "tab_visual"), true),
+        tab("style", "templates", design_texts::word(t.code, "tab_styles"), false)
+    );
+    out.push_str(&card(3, "visuals", t.visuals, None, &tabs, t));
+    out.push_str(&format!("<div class=\"pane visuals\" data-pane=\"visual\" role=\"tabpanel\" aria-label=\"{}\"></div>", dw("tab_visual")));
+    out.push_str(&format!("<div class=\"pane style\" data-pane=\"style\" role=\"tabpanel\" aria-label=\"{}\" hidden></div></section>", dw("tab_styles")));
+    out.push_str(&splitter("visuals", t));
 
     // The insight, on the right: the rest of the width.
     out.push_str("<section class=\"stage\">");
     out.push_str(&format!(
-        "<div class=\"ctx glass\"><nav class=\"pgs\" aria-label=\"{}\"></nav>{}<span class=\"sp\"></span><span class=\"status\" role=\"status\"></span><span class=\"rls\">{}</span></div>",
+        "<div class=\"ctx glass\"><nav class=\"pgs\" aria-label=\"{}\"></nav>{}{}<span class=\"sp\"></span><span class=\"status\" role=\"status\"></span><span class=\"rls\">{}</span></div>",
         esc(t.pages),
         add_page(i.read_only(), t),
+        page_button(t),
         esc(t.your_access)
     ));
     out.push_str(&format!(
-        "<div class=\"viewport\"><div class=\"device\" data-ff=\"desktop\"><div class=\"dev-cap\"><span class=\"cap-grid\"></span><span>{}</span></div><section class=\"screen canvas\" aria-label=\"{}\"></section></div></div>",
+        "<div class=\"viewport\"><div class=\"device\" data-ff=\"desktop\"><div class=\"dev-cap\"><span class=\"cap-grid\"></span><span>{}</span></div><section class=\"screen canvas\" aria-label=\"{}\"></section>{}</div></div>",
         esc(t.cap_player),
-        esc(t.canvas)
+        esc(t.canvas),
+        // Where the next visual goes: a click leaves the one selected and starts a new one.
+        match i.read_only() {
+            true => String::new(),
+            false => format!(
+                "<button type=\"button\" class=\"newv\" data-action=\"new-visual\">{}<b>{}</b><small>{} {} → {} → {}</small></button>",
+                icons::icon("plus"),
+                dw("new_visual"),
+                dw("new_here"),
+                esc(t.data),
+                esc(t.wells),
+                esc(t.visuals)
+            ),
+        }
     ));
     out.push_str("</section>");
     out.push_str("</div>");
@@ -702,58 +737,60 @@ pub fn flow_unlink(arg: &str) -> Result<String, String> {
     flows::unlink(&flow_arg(arg)?).map(|v| v.to_string())
 }
 
-/// The splitter on a rail's right edge (T47): dragged, or moved with the arrow keys, it sets the rail's width.
-fn splitter(side: &str, t: &Texts) -> String {
+/// The splitter on a card's right edge (T47): dragged, or moved with the arrow keys, it sets the card's width.
+fn splitter(card: &str, t: &Texts) -> String {
     format!(
-        "<div class=\"split split-{side}\" data-split=\"{side}\" role=\"separator\" aria-orientation=\"vertical\" tabindex=\"0\" title=\"{0}\" aria-label=\"{0}\"></div>",
+        "<div class=\"split\" data-split=\"{card}\" role=\"separator\" aria-orientation=\"vertical\" tabindex=\"0\" title=\"{0}\" aria-label=\"{0}\"></div>",
         esc(t.resize)
     )
 }
 
-/// A rail's own collapse chevron (T48), as the IDE's toolbox and properties pane have: the left rail folds to an
-/// icon rail, the inspector to a strip that holds only this button; both fold to the left, toward the window's edge,
-/// and the insight takes the width. It flips the same state as the title bar's toggle.
-fn fold(side: &str, label: &str) -> String {
+/// The start of a card of the Design step: its place in the order, its title, and its chevron, which folds it to a strip
+/// that keeps both (T48). `paper` is its title on a paper report page; `more` is what follows the head.
+fn card(n: u32, id: &str, title: &str, paper: Option<&str>, more: &str, t: &Texts) -> String {
+    let fold = design_texts::word(t.code, "fold").replacen("{}", title, 1);
     format!(
-        "<button type=\"button\" class=\"ib fold\" data-toggle=\"{side}\" aria-pressed=\"true\" title=\"{0}\" aria-label=\"{0}\">{1}</button>",
-        esc(label),
+        "<section class=\"card glass\" data-card=\"{id}\" aria-label=\"{1}\"><div class=\"chead\"><span class=\"num\" aria-hidden=\"true\">{n}</span><h2>{1}</h2>{2}<button type=\"button\" class=\"ib fold\" data-toggle=\"{id}\" aria-expanded=\"true\" title=\"{0}\" aria-label=\"{0}\">{3}</button></div>{more}",
+        esc(&fold),
+        esc(title),
+        paper.map_or(String::new(), |p| format!("<h2 class=\"on-paper\">{}</h2>", esc(p))),
         icons::icon("chev")
     )
 }
 
-/// A tab of a rail: `kind` is `ltab` (left) or `itab` (the inspector). Its title names it when the rail is folded
-/// to icons.
-fn rail_tab(kind: &str, id: &str, icon: &str, label: &str, on: bool) -> String {
+/// A tab of the Visuals card.
+fn tab(id: &str, icon: &str, label: &str, on: bool) -> String {
     format!(
-        "<button type=\"button\" class=\"{kind}{}\" data-{kind}=\"{id}\" role=\"tab\" aria-selected=\"{on}\" title=\"{2}\">{1}<span>{2}</span></button>",
+        "<button type=\"button\" class=\"itab{}\" data-itab=\"{id}\" role=\"tab\" aria-selected=\"{on}\" title=\"{2}\">{1}<span>{2}</span></button>",
         if on { " on" } else { "" },
         icons::icon(icon),
         esc(label)
     )
 }
 
-/// The + after the page tabs, and its menu: the two kinds of page.
+/// The Page button beside the page tabs, and its panel, which the page fills with [`page_pane`].
+fn page_button(t: &Texts) -> String {
+    format!(
+        "<span class=\"tool-at\"><button type=\"button\" class=\"pg page-t\" data-tool=\"page\" aria-expanded=\"false\" aria-controls=\"page-pop\" title=\"{0}\">{1}<span>{2}</span></button><div class=\"tool-pop ppop glass page-look\" id=\"page-pop\" role=\"region\" aria-label=\"{0}\" hidden></div></span>",
+        esc(design_texts::word(t.code, "page_title")),
+        icons::icon("page"),
+        esc(paper_texts::word(t.code, "page"))
+    )
+}
+
+/// The + after the page tabs, and its menu: a dashboard page, and the paper templates (§12.8), the blank one first.
 fn add_page(read_only: bool, t: &Texts) -> String {
     let item = |kind: &str, icon: &str, key: &'static str| {
         format!("<button type=\"button\" role=\"menuitem\" data-addpage=\"{kind}\">{}<span>{}</span></button>", icons::icon(icon), esc(paper_texts::word(t.code, key)))
     };
+    let paper: String = paper_templates::TEMPLATES.iter().map(|key| item(key, "paper", if *key == "tpl_blank" { "paper_page" } else { key })).collect();
     format!(
-        "<span class=\"tool-at\"><button type=\"button\" class=\"pg add\" data-tool=\"addpage\" aria-haspopup=\"menu\" aria-expanded=\"false\" aria-controls=\"addpage-pop\" title=\"{0}\" aria-label=\"{0}\"{1}>{2}</button><div class=\"tool-pop menu glass\" id=\"addpage-pop\" role=\"menu\" aria-label=\"{0}\" hidden>{3}{4}</div></span>",
+        "<span class=\"tool-at\"><button type=\"button\" class=\"pg add\" data-tool=\"addpage\" aria-haspopup=\"menu\" aria-expanded=\"false\" aria-controls=\"addpage-pop\" title=\"{0}\" aria-label=\"{0}\"{1}>{2}</button><div class=\"tool-pop menu glass\" id=\"addpage-pop\" role=\"menu\" aria-label=\"{0}\" hidden>{3}<p class=\"cap\">{4}</p>{paper}</div></span>",
         esc(t.add_page),
         if read_only { " disabled" } else { "" },
         icons::icon("plus"),
         item("dashboard", "visuals", "dashboard_page"),
-        item("tpl_blank", "paper", "paper_page"),
-    )
-}
-
-/// A tab of a feature this version does not have yet: shown, disabled, its reason in its title.
-fn later_tab(icon: &str, label: &str, t: &Texts) -> String {
-    format!(
-        "<button type=\"button\" class=\"later\" role=\"tab\" aria-selected=\"false\" aria-disabled=\"true\" disabled title=\"{}\">{}<span>{}</span></button>",
-        esc(&format!("{label} — {}", t.later)),
-        icons::icon(icon),
-        esc(label)
+        esc(paper_texts::word(t.code, "templates")),
     )
 }
 
@@ -791,16 +828,16 @@ mod tests {
         )
     }
 
-    /// Spec 118 R11: opened on a query with no insight, the Studio is its Queries step, Visuals and Preview disabled with
+    /// Spec 118 R11: opened on a query with no insight, the Studio is its Queries step, Design and Preview disabled with
     /// the reason; the list without either names the project's queries beside its insights, each opening that step.
     #[test]
     fn a_flow_opens_the_data_mode_alone_and_the_list_names_the_flows() {
         let alone = shell(r#"{"project":"P","lang":"en","insight":null,"flow":"clean_sales","flows":[{"name":"clean_sales","label":"Clean <sales>"}],"insights":[]}"#).unwrap();
         assert!(alone.contains("<span class=\"name\">Clean &lt;sales&gt;</span>"), "{alone}");
-        assert!(alone.contains("data-mode=\"design\" aria-pressed=\"false\" disabled title=\"The Visuals and Preview steps work on an insight"), "{alone}");
+        assert!(alone.contains("data-mode=\"design\" aria-pressed=\"false\" disabled title=\"The Design and Preview steps work on an insight"), "{alone}");
         assert!(alone.contains("class=\"on\" data-mode=\"data\" aria-pressed=\"true\">Queries<"), "{alone}");
         assert!(alone.contains("<div class=\"fhost data-only\"></div>") && alone.contains("class=\"status\""), "{alone}");
-        assert!(!alone.contains("class=\"main\"") && !alone.contains("picker"), "no insight's rails, and not the list");
+        assert!(!alone.contains("class=\"main\"") && !alone.contains("picker"), "no insight's cards, and not the list");
         for l in ["es", "pt", "ja", "zh", "fr"] {
             let t = shell(&format!(r#"{{"project":"P","lang":"{l}","flow":"f","flows":[{{"name":"f"}}],"insights":[]}}"#)).unwrap();
             assert!(t.contains(&esc(flow_texts::FlowTexts::of(l).needs_insight)) && t.contains("<span class=\"name\">f</span>"), "{l}: the name stands for an empty label");
@@ -827,51 +864,48 @@ mod tests {
         let [tb, ask, st, end] = ["role=\"toolbar\"", "data-tool=\"ask\"", "data-tool=\"state\"", "</header>"].map(|p| en.find(p).unwrap());
         assert!(tb < ask && ask < st && st < end, "the toolbar is the title bar's last part");
         assert!(!en.contains("class=\"ask") && !en.contains("class=\"strip"), "no Ask bar or strip above the page");
-        // The layout: the title bar, then the left rail, the inspector and the insight on the right (T45; operator,
-        // 2026-12-14).
-        for part in ["<header class=\"top glass\">", "<aside class=\"left glass\"", "<aside class=\"inspector glass\"", "<section class=\"stage\">"] {
-            assert!(en.contains(part), "{part}");
+        // The layout: the title bar, then the three cards in the order they are used, each followed by its splitter (T47) and
+        // ending its head with its chevron (T48), and the insight on the right (operator, 2026-12-24).
+        let mut last = en.find("<header class=\"top glass\">").expect("the title bar");
+        for (n, id, title) in [(1, "data", "Data"), (2, "wells", "Field wells"), (3, "visuals", "Visuals")] {
+            for part in [
+                format!("<section class=\"card glass\" data-card=\"{id}\" aria-label=\"{title}\">"),
+                format!("<span class=\"num\" aria-hidden=\"true\">{n}</span><h2>{title}</h2>"),
+                format!("class=\"ib fold\" data-toggle=\"{id}\" aria-expanded=\"true\" title=\"Fold or open {title}\""),
+                format!("data-split=\"{id}\" role=\"separator\""),
+            ] {
+                let at = en.find(&part).unwrap_or_else(|| panic!("{part}: {en}"));
+                assert!(at > last, "{part} is in its place");
+                last = at;
+            }
         }
-        for (rail, tab, label) in [("ltab", "queries", "Queries"), ("ltab", "visuals", "Visuals"), ("ltab", "templates", "Templates"), ("itab", "format", "Format")] {
-            assert!(en.contains(&format!("data-{rail}=\"{tab}\" role=\"tab\"")) && en.contains(&format!("<span>{label}</span>")), "{tab}");
+        assert!(en.find("<section class=\"stage\"").unwrap() > last);
+        // The styles are of the visual selected: a tab of the Visuals card, which opens on the kinds.
+        for (tab, on) in [("visual", true), ("style", false)] {
+            assert!(en.contains(&format!("data-itab=\"{tab}\" role=\"tab\" aria-selected=\"{on}\"")), "{tab}");
         }
+        // One button hides the cards or shows them; the page's own look is beside its tabs; the next visual's place is after it.
+        assert!(en.contains("data-toggle=\"all\" aria-pressed=\"true\" title=\"Hide panels\"") && en.contains("data-show=\"Show panels\""), "{en}");
+        assert!(en.contains("data-tool=\"page\"") && en.contains("class=\"tool-pop ppop glass page-look\""), "{en}");
+        assert!(en.contains("data-action=\"new-visual\"") && en.contains("Data → Field wells → Visuals"), "{en}");
         assert!(en.contains("data-mode=\"preview\"") && en.contains("data-ff=\"tablet\""), "Preview and the form factors work");
         assert!(en.contains("data-action=\"undo\" title=\"Undo\" aria-label=\"Undo\" disabled>"), "an editable insight has Undo");
         assert!(!en.contains("st-readonly"));
-        // Each rail has its toggle in the title bar, its own chevron (T48) and its splitter (T47).
-        for (side, label) in [("left", "Collapse the left pane to icons, or expand it"), ("inspector", "Collapse or expand the inspector")] {
-            let toggle = format!("data-toggle=\"{side}\" aria-pressed=\"true\" title=\"{label}\"");
-            assert_eq!(en.matches(&toggle).count(), 2, "{side}: the title bar's and the rail's");
-            assert!(en.contains(&format!("class=\"ib fold\" {toggle}")), "{side}");
-            assert!(en.contains(&format!("data-split=\"{side}\" role=\"separator\"")), "{side}");
-        }
-        let [l, fl, sl, i, fi, si, st] = [
-            "<aside class=\"left",
-            "class=\"ib fold\" data-toggle=\"left\"",
-            "data-split=\"left\"",
-            "<aside class=\"inspector",
-            "class=\"ib fold\" data-toggle=\"inspector\"",
-            "data-split=\"inspector\"",
-            "<section class=\"stage\"",
-        ]
-        .map(|p| en.find(p).unwrap());
-        assert!(l < fl && fl < sl && sl < i && i < fi && fi < si && si < st, "left rail, inspector, insight; each chevron at its rail's end, each splitter on its right edge");
-        assert!(en.contains("role=\"tab\" aria-selected=\"true\" title=\"Visuals\">"), "a tab is named on the folded rail");
         // What this version does not have yet is there, disabled, its reason in its title.
-        for later in ["Export", "Share", "Publish", "Layers", "Notes", "Code"] {
+        for later in ["Export", "Share", "Publish"] {
             let title = format!("title=\"{later} — Not in this version yet.\"");
             let at = en.find(&title).unwrap_or_else(|| panic!("{later}: {en}"));
             let tag = &en[en[..at].rfind('<').unwrap()..at];
             assert!(tag.contains(" disabled"), "{later}: {tag}");
         }
-        assert!(en.contains("data-tool=\"addpage\"") && en.contains("data-addpage=\"tpl_blank\"") && en.contains("class=\"ff\" data-ff=\"paper\" aria-pressed=\"false\" title=\"Paper\""), "{en}");
+        assert!(en.contains("data-tool=\"addpage\"") && en.contains("data-addpage=\"tpl_blank\"") && en.contains("data-addpage=\"tpl_invoice\"") && en.contains("class=\"ff\" data-ff=\"paper\" aria-pressed=\"false\" title=\"Paper\""), "{en}");
         let pt = shell(&session("pt", "archived")).unwrap();
-        assert!(pt.contains("<span>Consultas</span>") && pt.contains(">Arquivado<") && pt.contains(">no ar v2<") && pt.contains("st-readonly"), "{pt}");
+        assert!(pt.contains("<h2>Dados</h2>") && pt.contains("<span>Estilos</span>") && pt.contains(">Arquivado<") && pt.contains(">no ar v2<") && pt.contains("st-readonly"), "{pt}");
         assert!(pt.contains("class=\"ib tool-state ro\""), "a read-only insight's state icon is the lock's");
-        assert!(!pt.contains("data-action=\"undo\""), "a read-only insight has no Undo");
+        assert!(!pt.contains("data-action=\"undo\"") && !pt.contains("new-visual"), "a read-only insight has no Undo and takes no visual");
         assert!(pt.contains("title=\"Publicar — Ainda não está nesta versão.\""), "{pt}");
         let ja = shell(&session("ja", "edited")).unwrap();
-        assert!(ja.contains("<span>クエリ</span>") && ja.contains("v2"), "{ja}");
+        assert!(ja.contains("クエリ") && ja.contains("v2"), "{ja}");
         assert_eq!(lang(&session("zh", "created")), "zh");
         assert_eq!(lang(&session("xx", "created")), "en", "an unknown language is English");
         assert!(shell("{").is_err());

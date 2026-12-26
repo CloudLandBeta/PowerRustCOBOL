@@ -4,10 +4,10 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! **The Studio's Style tab and canvas, in Chrome** (spec 125).
+//! **The Studio's cards, Styles tab and canvas, in Chrome** (spec 117 T34–T53, spec 125).
 //!
-//! The built Studio is served on a copy of `examples/PowerInsights` and driven as a developer drives it: a theme is put
-//! on two visuals and then on the insight, a slider shows on the canvas before it is written, a card is dragged and
+//! The built Studio is served on a copy of `examples/PowerInsights` and driven as a developer drives it: a visual is
+//! made card by card, its fields chosen, then its kind, then changed; and in the other test a theme is put on two visuals and then on the insight, a slider shows on the canvas before it is written, a card is dragged and
 //! resized on the grid and off it, a theme is written in CSS, and Preview plays the entrance, moves a card under the
 //! pointer and shows a value beside it. What a visual looks like is read from the page (computed styles, the SVG), and
 //! what is kept from the draft on disk. The Backend's answers are canned.
@@ -154,15 +154,9 @@ fn card(visual: &str) -> String {
     format!(".canvas .pr-insight-card[data-visual=\"{visual}\"]")
 }
 
-#[test]
-fn themes_controls_places_and_movement_work_as_a_developer_uses_them() {
-    let Some(exe) = cdp::find_chrome() else {
-        println!("SKIPPED: no Chrome was found (set CHROME to a Chrome or Chromium executable to run this test)");
-        return;
-    };
-    let started = Instant::now();
-    let tmp = std::env::temp_dir().join(format!("prc-studio-look-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&tmp);
+/// The Studio on a copy of the example under `tmp`, in `page`; the server lives as long as what is returned with it.
+fn open(tmp: &Path, mut page: cdp::Page) -> (Studio, impl Sized) {
+    let _ = std::fs::remove_dir_all(tmp);
     let proj = tmp.join("PowerInsights");
     copy(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/PowerInsights"), &proj);
     let host: HostFactory = {
@@ -172,14 +166,140 @@ fn themes_controls_places_and_movement_work_as_a_developer_uses_them() {
     let project = StudioProject { dir: proj.clone(), name: "PowerInsights".into(), lang: "en".into(), insights: vec![format!("insights/{ID}/insight.cins")] };
     let texts = StudioTexts { not_launched: "Start it from the IDE.".into(), no_data: "No backend.".into() };
     let server = start(&studio_dir().unwrap(), project, texts, host).unwrap();
-    let chrome = cdp::Chrome::launch(&exe).unwrap_or_else(|e| panic!("{e}"));
-    let mut page = chrome.new_page().unwrap_or_else(|e| panic!("{e}"));
     page.call("Page.enable", json!({})).unwrap();
     page.call("Page.addScriptToEvaluateOnNewDocument", json!({"source": canned()})).unwrap();
     page.resize(1500, 1000).unwrap();
     page.navigate(&server.launch_url(Some(ID)).unwrap()).unwrap();
     let shots = std::env::var_os("PRC_LOOK_SHOTS").map(PathBuf::from);
-    let mut s = Studio { page, draft: proj.join("insights").join(ID).join("insight.cins"), shots };
+    (Studio { page, draft: proj.join("insights").join(ID).join("insight.cins"), shots }, server)
+}
+
+/// The Design step's cards in the order they are used (operator, 2026-12-24): a query and its fields, the wells they go to,
+/// the kind that draws them. Then the same visual changed from its cards, and the next one started.
+#[test]
+fn a_visual_is_made_and_changed_card_by_card() {
+    let Some(exe) = cdp::find_chrome() else {
+        println!("SKIPPED: no Chrome was found (set CHROME to a Chrome or Chromium executable to run this test)");
+        return;
+    };
+    let tmp = std::env::temp_dir().join(format!("prc-studio-cards-{}", std::process::id()));
+    let chrome = cdp::Chrome::launch(&exe).unwrap_or_else(|e| panic!("{e}"));
+    let page = chrome.new_page().unwrap_or_else(|e| panic!("{e}"));
+    let (mut s, _server) = open(&tmp, page);
+    s.wait("!!document.querySelector('.canvas [data-visual=\"v-donut\"] svg')", "the canvas did not draw");
+    s.shot("10-opened");
+    // The cards from left to right, then the insight, none over another.
+    let at: Vec<[f64; 4]> = ["[data-card=data]", "[data-card=wells]", "[data-card=visuals]", ".stage"].iter().map(|c| s.rect(c)).collect();
+    assert!(at.windows(2).all(|w| w[0][0] + w[0][2] <= w[1][0]) && at.iter().all(|r| r[2] > 150.0), "{at:?}");
+    assert_eq!(s.eval("document.documentElement.scrollWidth <= innerWidth"), true);
+
+    // 1 and 2: a query, and of it a dimension and a measure. Nothing is written until the kind is chosen.
+    let chips = "JSON.stringify([...document.querySelectorAll('.fmt .chip')].map((c) => [c.dataset.from, c.dataset.field]))";
+    let has = |want: Value| format!("{chips} === {:?}", want.to_string());
+    let before = std::fs::read_to_string(&s.draft).unwrap();
+    s.click(".query[data-query=\"q-ledger-pg\"]");
+    s.click(".fld[data-field=\"month\"]");
+    s.wait(&has(json!([["dim", "month"]])), "the dimension is not in its well");
+    s.click(".fld[data-field=\"revenue\"]");
+    s.wait(&has(json!([["dim", "month"], ["measure", "revenue"]])), "the measure is not in its well");
+    assert_eq!(s.eval("[...document.querySelectorAll('.fld.on')].map((f) => f.dataset.field).join()"), "month,revenue");
+    s.wait("document.querySelector('.tile .best')?.closest('.tile').dataset.kind === 'line'", "a line is not said to suit them");
+    assert_eq!(s.eval("document.querySelector('.tile[data-kind=heatmap]').className"), "tile kind no");
+    s.shot("11-fields-chosen");
+    s.click(".tile[data-kind=\"heatmap\"]");
+    s.wait("document.querySelector('#app .status').textContent.includes('Add 1 dimension')", "it does not say what a heatmap needs");
+    assert_eq!(std::fs::read_to_string(&s.draft).unwrap(), before, "nothing is written yet");
+    // 3: its kind.
+    s.click(".tile[data-kind=\"line\"]");
+    let id = "[...document.querySelectorAll('.canvas .selected')].map((c) => c.dataset.visual).join()";
+    s.wait(&format!("{id}.startsWith('v-line-')"), "the new visual does not come up selected");
+    let new = s.eval(id).as_str().unwrap().to_string();
+    s.kept(&new, "the line was not added", |v| v["type"] == "line" && v["query"] == "q-ledger-pg" && v["dim"] == "month" && v["measure"] == "revenue");
+    // It went to the first free place, below what the window shows: the page scrolls to it.
+    s.wait("(() => { const r = document.querySelector('.canvas .selected').getBoundingClientRect(), h = document.querySelector('.stage').getBoundingClientRect(); return r.top >= h.top && r.bottom <= h.bottom + 1; })()", "the new visual is not on the screen");
+
+    // The same cards now change it: a second dimension by a click, a measure dragged to its well, its kind, a chip out.
+    s.click(".fld[data-field=\"channel\"]");
+    s.kept(&new, "the click did not add the dimension", |v| v["dim2"] == "channel");
+    s.eval("(() => { const d = new DataTransfer(); const go = (e, type) => e.dispatchEvent(new DragEvent(type, { dataTransfer: d, bubbles: true, cancelable: true })); const well = () => document.querySelector('.well[data-well=measures]'); const f = document.querySelector('.fld[data-field=margin]'); go(f, 'dragstart'); go(well(), 'dragover'); go(well(), 'drop'); go(f, 'dragend'); return true; })()");
+    s.kept(&new, "the drag did not add the measure", |v| v["measure2"] == "margin");
+    s.click(".tile[data-kind=\"bar3d\"]");
+    s.kept(&new, "the tile did not change its kind", |v| v["type"] == "bar3d" && v["dim2"] == "channel");
+    s.wait("document.querySelector('.tile.on')?.dataset.kind === 'bar3d' && !!document.querySelector('.fmt .role.no')", "the margin 3D columns do not draw is not said");
+    s.shot("12-changed");
+    s.click(".chip[data-field=\"channel\"] [data-change=\"remove\"]");
+    s.kept(&new, "a kind that lost a field it needs did not give way to the one that suits the rest", |v| v["type"] == "line" && v.get("dim2").is_none());
+    s.wait(&has(json!([["dim", "month"], ["measure", "revenue"], ["measure2", "margin"]])), "the chip did not go");
+    // The keyboard on a chip's button takes the field out, not the visual.
+    s.eval("document.querySelector('.chip[data-field=margin] [data-change=up]').focus(); true");
+    s.page.call("Input.dispatchKeyEvent", json!({"type": "rawKeyDown", "key": "Delete", "code": "Delete", "windowsVirtualKeyCode": 46})).unwrap();
+    s.kept(&new, "Delete on a chip did not take its field out", |v| v["id"] == new.as_str() && v.get("measure2").is_none());
+
+    // The Styles tab is the selected visual's; its style goes on every other with one button.
+    s.click("[data-itab=\"style\"]");
+    s.wait("document.querySelector('.pane.style:not([hidden]) .of b')?.textContent.includes('Revenue')", "the tab does not say whose style it is");
+    s.click(".pane.style [data-value=\"neon\"]");
+    s.kept(&new, "the theme was not kept", |v| v["style"]["theme"] == "neon");
+    s.shot("13-styles");
+    s.click(".pane.style [data-look=\"every\"]");
+    s.kept("v-tree", "the style did not go on a visual of another page", |v| v["style"]["theme"] == "neon");
+
+    // The strip after the page starts the next one: none selected, no field chosen, and one click still starts a visual.
+    s.click("[data-action=\"new-visual\"]");
+    s.wait(&format!("document.querySelectorAll('.canvas .selected').length === 0 && {}", has(json!([]))), "the cards still hold the last one");
+    assert!(s.eval("document.querySelector('.pane.style').textContent").as_str().unwrap().contains("Select a visual"));
+    s.click("[data-itab=\"visual\"]");
+    s.click(".tile[data-kind=\"donut\"]");
+    s.wait(&format!("{id}.startsWith('v-donut-')"), "a kind alone did not start a visual");
+    // Another query chosen with one selected: a new visual on it, and the one selected keeps its own.
+    s.click(".query[data-query=\"q-sales-all-sources\"]");
+    s.wait("document.querySelectorAll('.canvas .selected').length === 0 && document.querySelector('#app .status').textContent.startsWith('A new visual on')", "it is not said that this is a new visual");
+
+    // The Page panel: the insight's themes and this page's settings, whole on the screen; Escape closes it.
+    s.click("[data-tool=\"page\"]");
+    s.wait("!!document.querySelector('#page-pop:not([hidden]) [data-pp=page_name]')", "no settings of the page");
+    let r = s.rect("#page-pop");
+    assert!(r[0] >= 0.0 && r[0] + r[2] <= 1500.0 && r[1] + r[3] <= 1000.0, "{r:?}");
+    s.shot("14-page");
+    s.page.call("Input.dispatchKeyEvent", json!({"type": "rawKeyDown", "key": "Escape", "code": "Escape", "windowsVirtualKeyCode": 27})).unwrap();
+    s.wait("document.querySelector('#page-pop').hidden", "Escape did not close it");
+
+    // A card folds to a strip and opens again; one button hides them all, and the page remembers it.
+    s.click("[data-card=wells] .fold");
+    s.wait("document.querySelector('[data-card=wells]').getBoundingClientRect().width < 50", "it did not fold");
+    s.shot("15-folded");
+    s.click("[data-card=wells] .fold");
+    s.wait("document.querySelector('[data-card=wells]').getBoundingClientRect().width > 150", "it did not open again");
+    s.click("[data-toggle=\"all\"]");
+    let folded = "[...document.querySelectorAll('.card')].every((c) => c.getBoundingClientRect().width < 50)";
+    s.wait(folded, "the cards were not hidden");
+    assert_eq!(s.eval("document.querySelector('[data-toggle=all]').textContent"), "Show panels");
+    s.eval("location.reload(); true");
+    s.wait(&format!("!!document.querySelector('.canvas [data-visual=\"v-donut\"] svg') && {folded}"), "it was not remembered");
+    s.click("[data-toggle=\"all\"]");
+    // A narrow window stacks them, each open and none cut at the side.
+    for (width, name) in [(1100, "16-narrow"), (700, "17-stacked")] {
+        s.page.resize(width, 900).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(s.eval("document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.card .pane:not([hidden])')].every((p) => p.scrollWidth <= p.clientWidth + 1)"), true, "{width} px");
+        s.shot(name);
+    }
+    assert_eq!(s.eval("window.refused.join('\\n')"), "", "the page's own policy refused something");
+    drop(s);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn themes_controls_places_and_movement_work_as_a_developer_uses_them() {
+    let Some(exe) = cdp::find_chrome() else {
+        println!("SKIPPED: no Chrome was found (set CHROME to a Chrome or Chromium executable to run this test)");
+        return;
+    };
+    let started = Instant::now();
+    let tmp = std::env::temp_dir().join(format!("prc-studio-look-{}", std::process::id()));
+    let chrome = cdp::Chrome::launch(&exe).unwrap_or_else(|e| panic!("{e}"));
+    let page = chrome.new_page().unwrap_or_else(|e| panic!("{e}"));
+    let (mut s, _server) = open(&tmp, page);
     s.wait("!!document.querySelector('.canvas [data-visual=\"v-donut\"] svg')", "the canvas did not draw");
     s.shot("00-before");
 
@@ -198,7 +318,7 @@ fn themes_controls_places_and_movement_work_as_a_developer_uses_them() {
     let v = s.kept("v-3d", "the angle was not kept", |v| v["view"]["turn"].is_number());
     assert!(v["view"]["turn"].as_f64().unwrap() > 0.0 && v["view"]["tilt"].as_f64().unwrap() > 28.0, "{v}");
     assert_eq!(v["layout"], was["layout"], "the card did not move");
-    s.wait("document.querySelector('.fmt[data-visual=\"v-3d\"] [data-change=\"turn\"]')?.value > 0", "the Format tab does not say the angle");
+    s.wait("document.querySelector('.pane.visuals .fmt[data-visual=\"v-3d\"] [data-change=\"turn\"]')?.value > 0", "the Visual tab does not say the angle");
     s.wait(&format!("{picture} !== {opened}"), "it did not turn");
     s.shot("00-turned");
     s.eval("document.activeElement.blur(); true");
@@ -226,7 +346,7 @@ fn themes_controls_places_and_movement_work_as_a_developer_uses_them() {
     s.shot("00-treemap-scatter");
     s.click(".pgs [data-page=\"overview\"]");
     s.wait("!!document.querySelector('.canvas [data-visual=\"v-donut\"] svg')", "the first page did not come back");
-    s.click("[data-ltab=\"visuals\"]");
+    s.click("[data-action=\"new-visual\"]");
     s.click(".tile[data-kind=\"treemap\"]");
     s.kept("v-treemap", "the treemap was not added", |v| v["type"] == "treemap" && v["dim"].is_string() && v["measure"].is_string());
     s.wait("document.querySelectorAll('.canvas .selected[data-visual=\"v-treemap\"] svg rect.pr-iv-mark').length === 6", "the new treemap did not draw");
@@ -236,11 +356,11 @@ fn themes_controls_places_and_movement_work_as_a_developer_uses_them() {
 
     // Two changes at once, the second before the first is written: both are kept (BUG-019).
     s.click(&card("v-line"));
-    s.wait("!!document.querySelector('.fmt[data-visual=\"v-line\"] [data-change=\"bg\"]')", "the Format tab does not show the line");
-    s.eval("(() => { const set = (what, v) => { const e = document.querySelector(`.fmt [data-change=\"${what}\"]`); e.value = v; e.dispatchEvent(new Event('change', { bubbles: true })); }; set('title', 'Both at once'); set('bg', '#102030'); return true; })()");
-    s.kept("v-line", "the second change was not kept", |v| v["style"]["bg"] == "#102030");
+    s.wait("!!document.querySelector('.fmt[data-visual=\"v-line\"] [data-change=\"title\"]')", "the Visual tab does not show the line");
+    s.eval("(() => { const e = document.querySelector('.fmt [data-change=title]'); e.value = 'Both at once'; e.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('.fld[data-field=channel]').click(); return true; })()");
+    s.kept("v-line", "the second change was not kept", |v| v["dim2"] == "channel");
     std::thread::sleep(Duration::from_millis(400));
-    s.kept("v-line", "the second change put the first back", |v| v["title"] == "Both at once" && v["style"]["bg"] == "#102030");
+    s.kept("v-line", "the second change put the first back", |v| v["title"] == "Both at once" && v["dim2"] == "channel");
 
     // Two visuals, one click: both wear the theme, in the draft and on the page.
     s.click(&card("v-bar"));
@@ -263,13 +383,14 @@ fn themes_controls_places_and_movement_work_as_a_developer_uses_them() {
     s.eval("document.querySelector('.device').dispatchEvent(new MouseEvent('click', { bubbles: true })); true");
     s.page.click_at("(() => { const b = document.querySelector('.canvas').getBoundingClientRect(); return { x: b.x + 2, y: b.y + 2, width: 4, height: 4 }; })()").unwrap();
     s.wait("document.querySelectorAll('.canvas .selected').length === 0", "a click on the page selected nothing");
+    s.click("[data-tool=\"page\"]");
     for (name, _) in BUILT_IN {
-        s.click(&format!(".pane.style [data-value={name:?}]"));
+        s.click(&format!(".page-look [data-value={name:?}]"));
         s.kept("theme", "the insight's theme was not kept", |t| t["look"] == *name);
         s.wait("!document.querySelector('.canvas .pr-insight-busy')", "still asking");
         s.shot(&format!("02-{name}"));
     }
-    s.click(".pane.style [data-value=\"glass\"]");
+    s.click(".page-look [data-value=\"glass\"]");
     s.kept("theme", "glass", |t| t["look"] == "glass");
     s.wait("!!document.querySelector('.canvas .pr-insight-page > .pr-bd-aurora')", "no aurora behind the page");
     assert_eq!(s.css("v-table", "backdrop-filter"), "blur(16px)");
@@ -277,15 +398,15 @@ fn themes_controls_places_and_movement_work_as_a_developer_uses_them() {
 
     // A vector image behind the page (spec 117 M11): a pattern, then a file, cleaned, that the browser does draw.
     let drawn = "(async () => { const url = getComputedStyle(document.querySelector('.canvas .pr-insight-page')).backgroundImage.match(/url\\(\"(data:image\\/svg.*?)\"\\)/); if (!url) return 'no image'; const i = new Image(); i.src = url[1]; await i.decode().catch(() => {}); return `${i.naturalWidth}x${i.naturalHeight}`; })()";
-    let pick = |what: &str, v: &str| format!("(() => {{ const e = document.querySelector('.pane.style select[data-look=\"{what}\"]'); e.value = '{v}'; e.dispatchEvent(new Event('change', {{ bubbles: true }})); return true; }})()");
+    let pick = |what: &str, v: &str| format!("(() => {{ const e = document.querySelector('.page-look select[data-look=\"{what}\"]'); e.value = '{v}'; e.dispatchEvent(new Event('change', {{ bubbles: true }})); return true; }})()");
     for (name, size) in [("contours", "1200x800"), ("blueprint", "120x120"), ("isometric", "104x60")] {
         s.eval(&pick("canvas.picture", name));
         s.kept("theme", "the pattern was not kept", |t| t["canvas"]["kind"] == "image" && t["canvas"]["image"]["name"] == format!("{name}.svg"));
-        s.wait("!!document.querySelector('.pane.style select[data-look=\"canvas.fit\"]')", "no fit to choose");
+        s.wait("!!document.querySelector('.page-look select[data-look=\"canvas.fit\"]')", "no fit to choose");
         assert_eq!(s.eval(drawn), size, "{name}");
         s.shot(&format!("02-picture-{name}"));
     }
-    s.eval("(() => { const t = new DataTransfer(); t.items.add(new File(['<svg viewBox=\"0 0 40 30\" onload=\"window.bad = 1\"><script>window.bad = 1</script><image href=\"https://x.test/a.png\"/><text x=\"1\" y=\"20\" fill=\"#4cc9f0\">é &amp; 100%</text></svg>'], 'mine.svg', { type: 'image/svg+xml' })); const e = document.querySelector('.pane.style [data-act=\"import-svg\"]'); e.files = t.files; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    s.eval("(() => { const t = new DataTransfer(); t.items.add(new File(['<svg viewBox=\"0 0 40 30\" onload=\"window.bad = 1\"><script>window.bad = 1</script><image href=\"https://x.test/a.png\"/><text x=\"1\" y=\"20\" fill=\"#4cc9f0\">é &amp; 100%</text></svg>'], 'mine.svg', { type: 'image/svg+xml' })); const e = document.querySelector('.page-look [data-act=\"import-svg\"]'); e.files = t.files; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     let kept = s.kept("theme", "the file was not kept", |t| t["canvas"]["image"]["name"] == "mine.svg")["canvas"]["image"].clone();
     assert_eq!(kept["svg"], "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"30\" viewBox=\"0 0 40 30\"><text x=\"1\" y=\"20\" fill=\"#4cc9f0\">é &amp; 100%</text></svg>");
     s.wait("(document.querySelector('#app .status') || {}).textContent.includes('without 3 parts')", "it does not say what it took out");
@@ -293,10 +414,12 @@ fn themes_controls_places_and_movement_work_as_a_developer_uses_them() {
     s.eval(&pick("canvas.fit", "tile"));
     s.wait("getComputedStyle(document.querySelector('.canvas .pr-insight-page')).backgroundRepeat.startsWith('repeat')", "it is not repeated");
     s.shot("02-picture-mine");
-    s.click(".pane.style [data-value=\"glass\"]");
+    s.click(".page-look [data-value=\"glass\"]");
     s.wait("!!document.querySelector('.canvas .pr-insight-page > .pr-bd-aurora')", "the theme's own page did not come back");
 
-    // A slider shows while it moves, and is written when it is let go.
+    // A slider shows while it moves, and is written when it is let go. The Page panel lies over the insight until it is closed.
+    s.click("[data-tool=\"page\"]");
+    s.wait("document.querySelector('#page-pop').hidden", "the button did not close the panel");
     s.click(&card("v-table"));
     s.eval("document.querySelectorAll('.pane.style details').forEach((d) => { d.open = true; }); true");
     let slide = |what: &str, v: &str, ev: &str| format!("(() => {{ const e = document.querySelector('.pane.style input[data-look=\"{what}\"]'); e.value = '{v}'; e.dispatchEvent(new Event('{ev}', {{ bubbles: true }})); return true; }})()");

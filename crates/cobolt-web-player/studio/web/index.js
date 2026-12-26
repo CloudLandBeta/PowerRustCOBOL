@@ -1,45 +1,48 @@
 // SPDX-License-Identifier: Apache-2.0
 // Visual Insight Studio (spec 117 T32–T36, T45): load the Studio, ask the IDE for the session, the insight and its
-// catalog, and draw the shell (the title bar, the left rail, the inspector and the insight on the right), the Queries, Visuals,
-// Format panes and the canvas. The rails can be hidden and resized (T47); the page remembers how. Every URL is relative
+// catalog, and draw the shell (the title bar, the Design step's cards and the insight on the right), the cards (Data, Field
+// wells, Visuals) and the canvas. The cards can be folded and resized (T47); the page remembers how. Every URL is relative
 // to the page, which the IDE serves on loopback; writes go to the draft API (T33) as JSON from this page only.
 //
 // The canvas is the player's own insight part (T21–T24), served under part/: it lays the page out, builds
 // each visual's call and draws the answer, exactly as a published insight does. Its calls go through the
 // Studio's server (api/call) to the IDE's development backend.
-import init, { shell, lang, queries_pane, visuals_pane, drop_visual, copy_visual, remove_visual, paste_visual, canvas_doc, format_pane, format_change,
+import init, { shell, lang, queries_pane, wells_pane, visuals_pane, page_pane, drop_visual, copy_visual, remove_visual, paste_visual, canvas_doc, format_change,
   flow_stage, flow_preview, flow_add, flow_connect, flow_move, flow_remove, flow_unlink, flow_set, flow_formula,
   sources_stage, opening_step, step_hint, filter_add, filter_set, filter_remove, versions_panel, versions_first,
   look_pane, look_change, look_place, theme_open, theme_check, theme_save, theme_delete,
-  paper_view, paper_change, paper_copy, page_add, templates_pane } from './studio.js';
+  paper_view, paper_change, paper_copy, page_add } from './studio.js';
 // How a page and its cards look and move (spec 125): the published page's own code, so the canvas shows what is published.
 import { setColors, prDressPage, prDressCard, prPlace, prEnter, prGrow, prPointer, prTurns, prSheets, prBoard, prShowSheets, prPrintsAs } from './part/look.js';
 
 const ready = init();
-// The rails (T47): declared before `state`, whose panes are read from the page's storage.
-const PANES_KEY = 'prc-insight-studio.panes';
-// The narrowest an open rail may be (T48): the left one holds its widest tab (86 px, studio.css --tabw) beside its
-// chevron, and one Visuals tile; the inspector, as the IDE's properties pane, its narrowest usable form. Narrower than
-// that, a rail folds: the left one to an icon rail, the inspector to a strip with only its chevron.
-const MIN_OPEN = { left: 140, inspector: 240 };
+// The Design step's cards, in their order (T47): declared before `state`, whose panes are read from the page's storage.
+const CARDS = ['data', 'wells', 'visuals'];
+const PANES_KEY = 'prc-insight-studio.cards';
+// The narrowest an open card may be (T48): a field with its aggregation, a chip with its buttons, two tiles. Narrower than
+// that, it folds to a strip with its number and its title.
+const MIN_OPEN = { data: 150, wells: 160, visuals: 184 };
 const MIN_STAGE = 360;
 
 const state = {
   lang: 'en', id: '', opened: null, catalog: null, query: '', samples: {}, undo: 0, redo: 0, clip: '',
-  page: '', ff: 'desktop', messages: new Map(), canvas: null, drawing: 0, left: 'visuals', inspector: 'format', preview: false, unanswered: false,
+  page: '', ff: 'desktop', messages: new Map(), canvas: null, drawing: 0, tab: 'visual', preview: false, unanswered: false,
   // Preview's reader (T55): each visual's last answer (to redraw its highlight, to brush it), the filter bar's chips, the
   // document and page the part's session belongs to, and a brush being dragged.
   answers: new Map(), chips: [], openedDoc: '', openedPage: '', holder: null, brushing: null, suppressClick: false,
   panes: loadPanes(),
-  // The visuals selected, the last one picked at the end: that one the Format tab edits, all of them the Style tab (spec 125).
+  // The new visual being put together while none is selected: its query and fields, as format.rs answered it. And the Page
+  // panel, open or not.
+  draft: null, pageOpen: false,
+  // The visuals selected, the last one picked at the end: one the cards edit, several only their Styles tab (spec 125).
   picked: [],
   get selected() { return this.picked[this.picked.length - 1] || ''; },
   set selected(v) { this.picked = v ? [v] : []; },
-  // A theme being written ({ name, css, was }), the skeleton the canvas shows, and a card being dragged or resized.
+  // A theme being written ({ name, css, was }, and `page` when it is the Page panel's), the skeleton the canvas shows, and a card being dragged or resized.
   theme: null, sk: null, moving: null,
   // The Data mode (spec 118 T15): the project's flows, the flow open, its selected step or connection, a gesture.
   data: false, flows: null, flow: null, fsel: '', fedge: '', fgesture: null, fpreview: 0, freveal: '',
-  // The Data step (spec 124 T5): on or not, and the data source whose columns show (by its table).
+  // The Sources step (spec 124 T5): on or not, and the data source whose columns show (by its table).
   sources: false, stable: '',
   // Add data source (T6), while it is open: what `steps.rs` `add_panel` draws. Names only, never a credential.
   adding: null, addwork: 0,
@@ -84,9 +87,12 @@ function request(extra) {
   return JSON.stringify(Object.assign({ lang: state.lang, opened: state.opened, catalog: state.catalog }, extra || {}));
 }
 
+// What the cards work on: the visuals selected, else the new one on the query chosen.
+const worked = (extra) => request(Object.assign({ page: state.page, visuals: state.picked, query: shownQuery() || '', draft: state.draft || undefined }, extra || {}));
+
 function status(text, bad) {
   const s = app().querySelector('.status');
-  if (s) { s.textContent = text || ''; s.classList.toggle('bad', !!bad); }
+  if (s) { s.textContent = text || ''; s.title = text || ''; s.classList.toggle('bad', !!bad); }
 }
 
 // ── the canvas ────────────────────────────────────────────────────────────────
@@ -296,6 +302,9 @@ async function drawCanvas() {
   holder.innerHTML = sk.html; // the part's markup: every text in it is escaped
   paintFormFactor(sk.paper ? null : sk.columns);
   dress(holder, sk);
+  // A visual just added goes where there is room, often below what the window shows.
+  if (state.show) cardOf(holder, state.show)?.scrollIntoView({ block: 'nearest' });
+  state.show = '';
   prPointer(root, () => !state.moving);
   // In Preview a reader turns a 3D chart; while designing, the angle it is left at is the one it opens at.
   prTurns(root, {
@@ -484,15 +493,16 @@ const addVisual = (kind) => inTurn(() => writeVisual(kind));
 async function writeVisual(kind) {
   let dropped;
   try {
-    // The query chosen (spec 124 R14): the selected visual's, else the one open in Queries.
-    dropped = JSON.parse(drop_visual(request({ page: state.page, kind, query: shownQuery() || '' })));
+    // The query chosen (spec 124 R14): the selected visual's, else the one open in Data, with the fields chosen of it.
+    dropped = JSON.parse(drop_visual(worked({ kind, draft: (!state.selected && state.draft) || undefined })));
   } catch (e) {
     status(String(e), true);
     return;
   }
   try {
     const answer = await call('api/patch', { id: state.id, patch: dropped.patch });
-    state.selected = dropped.visual; // before the canvas is drawn again, so the new card comes up selected
+    state.draft = null;
+    state.selected = state.show = dropped.visual; // before the canvas is drawn again, so the new card comes up selected
     changed(answer);
     status(dropped.needs || dropped.added, !!dropped.needs);
   } catch (e) {
@@ -558,6 +568,7 @@ async function writePaste(text) {
   try {
     const answer = await call('api/patch', { id: state.id, patch: r.patch });
     state.picked = r.visuals;
+    state.show = state.selected;
     changed(answer);
     status(r.pasted, false);
   } catch (e) {
@@ -571,7 +582,12 @@ document.addEventListener('keydown', (ev) => {
   const mod = ev.metaKey || ev.ctrlKey;
   const key = ev.key.toLowerCase();
   if (paperKey(ev, mod, key)) return;
-  if (!mod && (ev.key === 'Delete' || ev.key === 'Backspace') && state.selected) {
+  const chip = ev.target.closest && ev.target.closest('.well .chip');
+  if (!mod && (ev.key === 'Delete' || ev.key === 'Backspace') && chip) {
+    // The keyboard is on a chip: it is the field that goes, not the visual.
+    ev.preventDefault();
+    formatSend({ visual: state.selected, what: 'remove', value: '', slot: chip.dataset.from, from: '' });
+  } else if (!mod && (ev.key === 'Delete' || ev.key === 'Backspace') && state.selected) {
     ev.preventDefault();
     removeVisual(false);
   } else if (mod && !ev.shiftKey && key === 'x' && state.selected) {
@@ -618,39 +634,66 @@ document.addEventListener('paste', (ev) => {
 
 // ── the panes ─────────────────────────────────────────────────────────────────
 
-// The Format pane: the selected visual's, or the theme's with nothing selected (T36).
+// A pane drawn again keeps its scroll, and the control that had the keyboard has it again.
+const KEYS = ['change', 'value', 'slot', 'kind', 'query', 'pp', 'i', 'look', 'place', 'itab'];
+function redraw(pane, scroller, html) {
+  const at = pane.contains(document.activeElement) ? document.activeElement : null;
+  const was = at && KEYS.map((k) => at.dataset[k]);
+  const top = scroller.scrollTop;
+  pane.innerHTML = html; // the Studio's markup: every text in it is escaped
+  scroller.scrollTop = top;
+  if (!was || was.every((v) => v === undefined)) return;
+  const all = [...pane.querySelectorAll('button, input, select, textarea')];
+  const same = (e, but) => KEYS.every((k, n) => k === but || e.dataset[k] === was[n]);
+  // A chip that moved or went leaves the keyboard to the one now in its place.
+  (all.find((e) => same(e)) || all.find((e) => same(e, 'value')) || (was[0] && pane.querySelector('.chip button')))?.focus({ preventScroll: true });
+}
+
+// The Field wells card, the Visuals card and the Page panel, for the visual selected or the new one (T36, T53).
 function paintFormat() {
-  const pane = app().querySelector('.pane.format');
-  if (!pane || !state.opened) return;
-  let body = pane.querySelector('.fmt-body');
-  if (!body) {
-    body = document.createElement('div');
-    body.className = 'fmt-body';
-    pane.append(body);
-  }
+  const body = app().querySelector('.pane.format .fmt-body');
+  if (!body || !state.opened) return;
+  paintPagePanel();
   if (designingPaper()) return paintPaper();
-  // A page's own settings keep the keyboard when the pane is drawn again.
-  const again = heldSetting(body);
-  body.innerHTML = format_pane(request({ page: state.page, visual: state.selected, visuals: state.picked }));
-  again();
+  redraw(body, body.parentElement, wells_pane(worked()));
+  const tiles = app().querySelector('.pane.visuals');
+  redraw(tiles, tiles, visuals_pane(worked()));
   paintStyle();
 }
 
-// The Style tab (spec 125). What was open, scrolled to and focused stays so: a change draws the pane again.
+// A pane of the look (spec 125). What was open, scrolled to and focused stays so: a change draws the pane again.
+function paintLook(pane, html) {
+  const open = new Set([...pane.querySelectorAll('details[open]')].map((d) => d.dataset.sect));
+  const heard = document.activeElement;
+  redraw(pane, pane, html);
+  for (const d of pane.querySelectorAll('details')) d.open = open.has(d.dataset.sect);
+  // A control inside a fold can take the keyboard only now that the fold is open.
+  if (heard && heard !== document.activeElement && !heard.isConnected && heard.dataset) {
+    const again = [...pane.querySelectorAll('[data-look], [data-place], [data-pp]')].find((e) => ['look', 'place', 'pp', 'value', 'i'].every((k) => e.dataset[k] === heard.dataset[k]));
+    if (again) again.focus({ preventScroll: true });
+  }
+}
+
+// The Styles tab: the selected visuals' look.
 function paintStyle() {
   const pane = app().querySelector('.pane.style');
-  if (!pane || !state.opened) return;
-  const open = new Set([...pane.querySelectorAll('details[open]')].map((d) => d.dataset.sect));
-  const at = pane.contains(document.activeElement) ? document.activeElement : null;
-  const [look, value, place] = at ? [at.dataset.look, at.dataset.value, at.dataset.place] : [];
-  const top = pane.scrollTop;
-  pane.innerHTML = look_pane(request({ visuals: state.picked, ff: gridFf(), edit: state.theme || undefined }));
-  for (const d of pane.querySelectorAll('details')) d.open = open.has(d.dataset.sect);
-  pane.scrollTop = top;
-  const again = look
-    ? [...pane.querySelectorAll('[data-look]')].find((e) => e.dataset.look === look && e.dataset.value === value)
-    : place && pane.querySelector(`[data-place="${place}"]`);
-  if (again) again.focus({ preventScroll: true });
+  if (!pane || !state.opened || designingPaper()) return;
+  paintLook(pane, look_pane(request({ visuals: state.picked, ff: gridFf(), edit: (state.theme && !state.theme.page && state.theme) || undefined })));
+}
+
+// The Page panel, beside the page tabs: the insight's look, and this page's own settings.
+function paintPagePanel() {
+  const pop = app().querySelector('#page-pop');
+  if (!pop || !state.opened) return;
+  pop.hidden = !state.pageOpen;
+  app().querySelector('[data-tool="page"]').setAttribute('aria-expanded', String(state.pageOpen));
+  if (state.pageOpen) paintLook(pop, page_pane(request({ page: state.page, edit: (state.theme && state.theme.page && state.theme) || undefined })));
+}
+function pagePop(open) {
+  if (state.pageOpen === open) return;
+  state.pageOpen = open;
+  if (!open && state.theme && state.theme.page) state.theme = null;
+  paintPagePanel();
 }
 
 function paintPicked() {
@@ -679,8 +722,11 @@ function paintPicked() {
 }
 
 function pick(visuals) {
+  // Left for a new visual, the cards stay on the query of the one that was selected.
+  if (!visuals.length && state.selected && !state.draft) state.query = shownQuery();
   state.picked = visuals;
   state.theme = null;
+  app().classList.toggle('is-new', !visuals.length);
   paintPicked();
   paintFormat();
   paintQueries();
@@ -692,21 +738,31 @@ function select(visual) {
 }
 
 function formatChange(el) {
-  const fmt = el.closest('.fmt');
   const value = el.type === 'checkbox' ? String(el.checked) : (el.dataset.value !== undefined ? el.dataset.value : el.value);
-  return formatSend({ visual: fmt?.dataset.visual || '', what: el.dataset.change, value, slot: el.dataset.slot || '', from: '' });
+  return formatSend({ visual: el.closest('.page-look') ? '' : state.selected, what: el.dataset.change, value, slot: el.dataset.slot || '', from: '' });
 }
 
-// One change of the Format pane: `what` = `value`, in well `slot`, a chip leaving well `from` (T53).
-const formatSend = (asked) => inTurn(() => writeFormat(asked));
+// One change in the cards: `what` = `value`, in place or well `slot`, a chip leaving place `from` (T53). With several visuals
+// selected only their style changes.
+function formatSend(asked) {
+  if (asked.visual && state.picked.length > 1) { status(state.canvas?.manyHint || '', true); return Promise.resolve(); }
+  return inTurn(() => writeFormat(asked));
+}
 
 async function writeFormat(asked) {
   let changedBy;
   try {
-    changedBy = JSON.parse(format_change(request(asked)));
+    changedBy = JSON.parse(format_change(request(Object.assign({ query: shownQuery() || '', draft: state.draft || undefined }, asked))));
   } catch (e) {
     status(String(e), true);
     paintFormat(); // the picker shows what the draft still holds
+    return;
+  }
+  if (changedBy.draft) {
+    // The new visual's: nothing is written until its kind is chosen.
+    state.draft = changedBy.draft;
+    paint();
+    status(changedBy.message);
     return;
   }
   try {
@@ -718,7 +774,7 @@ async function writeFormat(asked) {
   }
 }
 
-// ── the Style tab (spec 125) ──────────────────────────────────────────────────
+// ── the Styles tab and the Page panel (spec 125) ──────────────────────────────────────────────────
 // Every change is made by the Studio's Rust (look.rs) and is one patch of the draft, so one undo, however many visuals
 // are selected. A slider or a color shows on the canvas while it moves, and is written when it is let go.
 
@@ -730,8 +786,15 @@ const lookValue = (el) => {
 
 function lookSend(make, arg, play) {
   const asked = Object.assign({ visuals: state.picked, ff: gridFf() }, arg);
+
   return inTurn(() => writeLook(make, asked, play));
 }
+
+// The panes of the look, as the draft is.
+const paintLooks = () => { paintStyle(); paintPagePanel(); };
+const LOOKS = '.pane.style, .page-look';
+// What a control of the look changes: the visuals selected, or, in the Page panel, the insight.
+const dressed = (el) => (el.closest('.page-look') ? [] : state.picked);
 
 async function writeLook(make, arg, play) {
   let made;
@@ -739,13 +802,13 @@ async function writeLook(make, arg, play) {
     made = JSON.parse(make(request(arg)));
   } catch (e) {
     status(String(e), true);
-    paintStyle();
+    paintLooks();
     relook();
     return false;
   }
   if (!made.patch.length) {
     if (arg.edit) state.theme = null; // saved as it was
-    paintStyle();
+    paintLooks();
     return true;
   }
   try {
@@ -762,7 +825,7 @@ async function writeLook(make, arg, play) {
     return true;
   } catch (e) {
     status(e.message, true);
-    paintStyle();
+    paintLooks();
     relook();
     return false;
   }
@@ -784,7 +847,7 @@ function playEntrance(visuals) {
 let trying = 0;
 document.addEventListener('input', (ev) => {
   const el = ev.target;
-  if (!el.closest || !el.closest('.pane.style')) return;
+  if (!el.closest || !el.closest(LOOKS)) return;
   if (el.dataset.css) {
     const says = el.closest('.look').querySelector('.css-says');
     state.theme[el.dataset.css === 'name' ? 'name' : 'css'] = el.value;
@@ -799,7 +862,7 @@ document.addEventListener('input', (ev) => {
     trying = 0;
     if (!el.isConnected) return;
     try {
-      const { patch } = JSON.parse(look_change(request({ visuals: state.picked, what: el.dataset.look, value: lookValue(el) })));
+      const { patch } = JSON.parse(look_change(request({ visuals: dressed(el), what: el.dataset.look, value: lookValue(el) })));
       const opened = structuredClone(state.opened);
       for (const op of patch) applyOp(opened.insight, op);
       relook(JSON.parse(canvas_doc(JSON.stringify({ lang: state.lang, opened, catalog: state.catalog }))).doc);
@@ -819,44 +882,46 @@ function applyOp(doc, op) {
 
 document.addEventListener('change', async (ev) => {
   const el = ev.target;
-  if (!el.closest || !el.closest('.pane.style')) return;
+  if (!el.closest || !el.closest(LOOKS)) return;
   if (el.dataset.look) {
     const what = el.dataset.look;
-    lookSend(look_change, { what, value: lookValue(el) }, ['enter', 'enterMs', 'ease', 'stagger'].includes(what));
+    lookSend(look_change, { visuals: dressed(el), what, value: lookValue(el) }, ['enter', 'enterMs', 'ease', 'stagger'].includes(what));
   } else if (el.dataset.place) {
     lookSend(look_place, { visual: state.selected, what: el.dataset.place, value: el.type === 'checkbox' ? String(el.checked) : el.value });
   } else if (el.dataset.act === 'import-css' && el.files[0]) {
     const file = el.files[0];
     if (file.size > 64 * 1024) { status(`${file.name}: > 64 KB`, true); return; }
     const css = await file.text();
-    state.theme = Object.assign(JSON.parse(theme_open(request({}))), { name: file.name.replace(/\.css$/i, '').slice(0, 40), css });
-    paintStyle();
+    state.theme = Object.assign(JSON.parse(theme_open(request({}))), { name: file.name.replace(/\.css$/i, '').slice(0, 40), css, page: !!el.closest('.page-look') });
+    paintLooks();
   } else if (el.dataset.act === 'import-svg' && el.files[0]) {
     const file = el.files[0];
     if (file.size > 512 * 1024) { status(`${file.name}: > 512 KB`, true); return; }
-    lookSend(look_change, { what: 'canvas.file', value: JSON.stringify({ name: file.name, svg: await file.text() }) });
+    lookSend(look_change, { visuals: dressed(el), what: 'canvas.file', value: JSON.stringify({ name: file.name, svg: await file.text() }) });
   }
 });
 
 document.addEventListener('click', (ev) => {
-  const b = ev.target.closest && ev.target.closest('.pane.style button');
+  const b = ev.target.closest && ev.target.closest('.pane.style button, .page-look button');
   if (!b) return;
+  const page = !!b.closest('.page-look');
   if (b.dataset.look !== undefined) {
     const theme = b.dataset.look === 'theme';
-    lookSend(look_change, { what: b.dataset.look, value: b.dataset.value || '' }, theme);
+    lookSend(look_change, { visuals: dressed(b), what: b.dataset.look, value: b.dataset.value || '' }, theme);
   } else if (b.dataset.place) {
     lookSend(look_place, { visual: state.selected, what: b.dataset.place, value: '' });
   }
   const act = b.dataset.act;
-  if (act === 'play') playEntrance(state.picked);
+  if (act === 'play') playEntrance(dressed(b));
   if (act === 'save-as' || act === 'new-css' || act === 'edit-css') {
-    state.theme = JSON.parse(theme_open(request({ name: b.dataset.name || '', visual: state.selected, save: act === 'save-as' })));
-    paintStyle();
-    app().querySelector('.pane.style').scrollTop = 0;
-    app().querySelector('.pane.style [data-css="name"]').focus();
+    const host = b.closest(LOOKS);
+    state.theme = Object.assign(JSON.parse(theme_open(request({ name: b.dataset.name || '', visual: page ? '' : state.selected, save: act === 'save-as' }))), { page });
+    paintLooks();
+    host.scrollTop = 0;
+    host.querySelector('[data-css="name"]').focus();
   }
-  if (act === 'cancel-css') { state.theme = null; paintStyle(); }
-  if (act === 'save-css') lookSend(theme_save, { edit: state.theme }, true);
+  if (act === 'cancel-css') { state.theme = null; paintLooks(); }
+  if (act === 'save-css') lookSend(theme_save, { visuals: dressed(b), edit: state.theme }, true);
   if (act === 'delete-css') lookSend(theme_delete, { name: b.dataset.name });
 });
 
@@ -961,17 +1026,6 @@ const paperPage = () => { const p = pageOpen(); return p && p.paper ? p : null; 
 const designingPaper = () => !state.preview && !!paperPage();
 const paperArg = (extra) => request(Object.assign({ page: state.page, picked: state.paper.picked, band: state.paper.band }, extra || {}));
 
-// The setting of a pane that has the keyboard gets it again after the pane is drawn anew.
-function heldSetting(pane) {
-  const at = pane.contains(document.activeElement) ? document.activeElement : null;
-  const [what, i] = at ? [at.dataset.pp, at.dataset.i || ''] : [];
-  const top = pane.parentElement.scrollTop;
-  return () => {
-    pane.parentElement.scrollTop = top;
-    if (what) [...pane.querySelectorAll('[data-pp]')].find((e) => e.dataset.pp === what && (e.dataset.i || '') === i)?.focus({ preventScroll: true });
-  };
-}
-
 function paintPaper() {
   let v;
   try { v = JSON.parse(paper_view(paperArg())); } catch (e) { status(String(e), true); return; }
@@ -980,25 +1034,11 @@ function paintPaper() {
   state.paper.picked = state.paper.picked.filter((id) => bands.some((b) => (b.elements || []).some((e) => e.id === id)));
   if (state.paper.band !== null && state.paper.band >= bands.length) state.paper.band = null;
   if (state.holder) state.holder.innerHTML = v.surface; // the Studio's markup: every text in it is escaped
-  const rail = app().querySelector('.pane.visuals');
-  if (rail) {
-    const top = rail.scrollTop;
-    rail.innerHTML = v.rail;
-    rail.scrollTop = top;
-  }
+  // The elements in the first card, what is selected in the second.
+  const rail = app().querySelector('.pane.queries');
+  if (rail) redraw(rail, rail, v.rail);
   const body = app().querySelector('.pane.format .fmt-body');
-  if (body) {
-    const again = heldSetting(body);
-    body.innerHTML = v.inspector;
-    again();
-  }
-  const style = app().querySelector('.pane.style');
-  if (style) {
-    const p = document.createElement('p');
-    p.className = 'muted hint';
-    p.textContent = v.style;
-    style.replaceChildren(p);
-  }
+  if (body) redraw(body, body.parentElement, v.inspector);
 }
 
 function pickPaper(picked, band) {
@@ -1202,7 +1242,6 @@ async function writePage(kind) {
     state.page = made.page;
     state.picked = [];
     state.paper = { picked: [], band: null };
-    if (made.page && kind !== 'dashboard') state.left = 'visuals'; // its elements, beside its bands
     changed(answer);
     if (!(answer.errors || []).length) status(made.message);
   } catch (e) {
@@ -1210,18 +1249,14 @@ async function writePage(kind) {
   }
 }
 
-// The Queries pane: the selected visual's query is open, or the one picked (T47).
+// The Data card: the query of the visual worked on is open, its fields under the queries (T47).
 function paintQueries() {
   const pane = app().querySelector('.pane.queries');
-  if (pane && state.opened) pane.innerHTML = queries_pane(request({ query: shownQuery() }));
+  if (pane && state.opened && !designingPaper()) redraw(pane, pane, queries_pane(worked()));
 }
 
 function paint() {
   paintQueries();
-  const vis = app().querySelector('.pane.visuals');
-  if (vis && state.opened && !designingPaper()) vis.innerHTML = visuals_pane(request());
-  const tpl = app().querySelector('.pane.templates');
-  if (tpl && state.opened) tpl.innerHTML = templates_pane(request());
   paintFormat();
   paintTabs();
   const u = app().querySelector('[data-action="undo"]');
@@ -1241,15 +1276,31 @@ async function loadSample(table) {
   paintSources();
 }
 
-// Opens a query's card in the left rail, unfolding the rail: its fields.
+// A query chosen in the Data card: a new visual starts on it. The fields chosen of another query go with that query.
 function showQuery(id) {
+  const from = state.selected;
+  if (from && shownQuery() === id) return; // the selected visual's own
+  if (!state.draft || state.draft.query !== id) state.draft = null;
+  state.picked = [];
   state.query = id;
-  if (state.selected) select('');
-  const shown = state.panes.left.shown;
-  state.panes.left.shown = true;
-  if (!shown) { savePanes(); paintPanes(); }
+  state.theme = null;
+  paintPicked();
   paint();
-  if (!shown) drawCanvas();
+  const q = (state.opened.insight.queries || []).find((x) => x.id === id);
+  status(from && q && state.canvas ? state.canvas.newOn.replace('{}', q.name) : '');
+}
+
+// The next visual: none selected, no field chosen yet, the Data card open to choose them.
+function newVisual() {
+  state.draft = null;
+  select('');
+  if (!state.panes.data.shown) {
+    state.panes.data.shown = true;
+    savePanes();
+    drawCanvas();
+  }
+  paint();
+  app().querySelector('.pane.queries .fld, .pane.queries .query')?.focus();
 }
 
 // The query an open card reads, in the Queries step.
@@ -1257,7 +1308,7 @@ function openInStep(name) {
   enterStep('data', name);
 }
 
-// The query open in the Queries pane: the selected visual's, else the one chosen in Queries, else the first.
+// The query open in the Data card: the selected visual's, else the one chosen there; none is the first.
 function shownQuery() {
   if (state.selected && state.opened) {
     for (const p of state.opened.insight.pages || []) {
@@ -1270,7 +1321,7 @@ function shownQuery() {
   return state.query;
 }
 
-// The steps (spec 124 T5): `sources` (1 Data), `data` (2 Queries, the prep flows), `design` (3 Visuals), `preview`.
+// The steps (spec 124 T5): `sources` (1 Sources), `data` (2 Queries, the prep flows), `design` (3 Design), `preview`.
 function enterStep(mode, query) {
   state.sources = mode === 'sources';
   state.data = mode === 'data';
@@ -1279,10 +1330,10 @@ function enterStep(mode, query) {
   paintTabs();
   if (state.data) openData(query);
   else if (state.sources) { markFlow(''); paintSources(); }
-  else { markFlow(''); paint(); drawCanvas(); } // the canvas is wider without the rails
+  else { markFlow(''); paint(); drawCanvas(); } // the canvas is wider without the cards
 }
 
-// The Data step: the data sources, the columns of the one selected, and its first rows as the IDE reads them.
+// The Sources step: the data sources, the columns of the one selected, and its first rows as the IDE reads them.
 function paintSources() {
   const host = app().querySelector('.shost');
   if (!host || !state.sources || !state.opened) return;
@@ -1295,7 +1346,7 @@ function paintSources() {
   if (focused) host.querySelector(focused)?.focus();
 }
 
-// A selector for a control of the Data step, by what it stands for.
+// A selector for a control of the Sources step, by what it stands for.
 function sourceKey(e) {
   if (e.dataset.place !== undefined) return `[data-place-kind="${e.dataset.placeKind}"][data-place="${CSS.escape(e.dataset.place)}"]`;
   for (const [k, a] of [['sourceTable', 'source-table'], ['tick', 'tick'], ['look', 'look'], ['sourceact', 'sourceact'], ['csv', 'csv']]) {
@@ -1374,17 +1425,16 @@ function stepHint(step) {
   try { const h = JSON.parse(step_hint(request({ step }))); return h.needs ? `${h.hint} ${h.needs}` : h.hint; } catch (e) { return ''; }
 }
 
-// The two rails' tabs: which is on, which pane shows.
+// The Visuals card's tabs: which is on, which pane shows; and what the page is showing.
 function paintTabs() {
-  for (const [kind, on] of [['ltab', state.left], ['itab', state.inspector]]) {
-    for (const b of app().querySelectorAll(`[data-${kind}]`)) {
-      const me = b.dataset[kind] === on;
-      b.classList.toggle('on', me);
-      b.setAttribute('aria-selected', String(me));
-    }
+  for (const b of app().querySelectorAll('[data-itab]')) {
+    const me = b.dataset.itab === state.tab;
+    b.classList.toggle('on', me);
+    b.setAttribute('aria-selected', String(me));
   }
-  for (const p of app().querySelectorAll('.left .pane')) p.hidden = p.dataset.pane !== state.left;
-  for (const p of app().querySelectorAll('.inspector .pane')) p.hidden = p.dataset.pane !== state.inspector;
+  for (const p of app().querySelectorAll('[data-card="visuals"] .pane')) p.hidden = p.dataset.pane !== state.tab;
+  app().classList.toggle('is-new', !state.picked.length);
+  app().classList.toggle('is-paper', designingPaper());
   app().classList.toggle('is-preview', state.preview);
   app().classList.toggle('is-data', state.data || state.sources);
   const fhost = app().querySelector('.fhost');
@@ -1463,7 +1513,7 @@ document.addEventListener('click', (ev) => {
   if (card && state.preview) return previewClick(ev, card); // Preview: the page as its readers use it (T55)
   if (card) {
     if (state.suppressClick) { state.suppressClick = false; return; } // the click that ends a drag
-    // Selecting a visual: the Format pane edits it (T36). With Shift, ⌘ or Ctrl it is added to the others, or taken out.
+    // Selecting a visual: the cards edit it (T36). With Shift, ⌘ or Ctrl it is added to the others, or taken out.
     const v = card.dataset.visual;
     if (ev.shiftKey || ev.metaKey || ev.ctrlKey) pick(state.picked.includes(v) ? state.picked.filter((p) => p !== v) : [...state.picked, v]);
     else select(v);
@@ -1471,25 +1521,24 @@ document.addEventListener('click', (ev) => {
   }
   const t = ev.target.closest('button');
   if (!t && ev.target.closest('.canvas') && state.selected && !state.preview) {
-    // A click on the page around the cards: nothing selected, so the Format pane shows the theme.
+    // A click on the page around the cards: nothing selected, so the cards are the new visual's.
     select('');
     return;
   }
   if (!t || !app().contains(t)) return;
-  if (t.dataset.change && (t.classList.contains('reset') || t.classList.contains('fchip') || t.classList.contains('chip-x'))) {
-    // A reset, a field clicked into the first free well, a chip taken out of its well (T53).
+  if (t.dataset.change && (t.classList.contains('reset') || t.classList.contains('fld') || t.classList.contains('chip-x'))) {
+    // A reset, a field chosen or taken out in the Data card, a chip moved up or taken out of its well (T53).
     formatChange(t);
-  } else if (t.dataset.ltab) {
-    state.left = t.dataset.ltab;
-    paintTabs();
   } else if (t.dataset.itab) {
-    state.inspector = t.dataset.itab;
-    paint();
+    state.tab = t.dataset.itab;
+    paintTabs();
   } else if (t.dataset.mode) {
     enterStep(t.dataset.mode);
   } else if (t.dataset.toggle) {
-    const p = state.panes[t.dataset.toggle];
-    p.shown = !p.shown;
+    // One card, or all of them: hidden when one shows, shown when none does.
+    const cards = t.dataset.toggle === 'all' ? CARDS : [t.dataset.toggle];
+    const show = !cards.some((c) => state.panes[c].shown);
+    for (const c of cards) state.panes[c].shown = show;
     savePanes();
     paintPanes();
     drawCanvas(); // the canvas is wider, or narrower
@@ -1498,13 +1547,19 @@ document.addEventListener('click', (ev) => {
   } else if (t.dataset.openQuery) {
     openInStep(t.dataset.openQuery);
   } else if (t.classList.contains('kind')) {
-    addVisual(t.dataset.kind);
+    // The selected visual shown another way, or a new one.
+    if (state.selected) formatSend({ visual: state.selected, what: 'kind', value: t.dataset.kind, slot: '', from: '' });
+    else addVisual(t.dataset.kind);
+  } else if (t.dataset.action === 'new-visual') {
+    newVisual();
+  } else if (t.dataset.tool === 'page') {
+    pagePop(!state.pageOpen);
   } else if (t.classList.contains('pg') && t.dataset.page) {
     goToPage(t.dataset.page);
   } else if (t.dataset.tool === 'addpage') {
     addPagePop(t.getAttribute('aria-expanded') !== 'true');
-  } else if (t.dataset.addpage || t.dataset.ptemplate) {
-    addPage(t.dataset.addpage || t.dataset.ptemplate);
+  } else if (t.dataset.addpage) {
+    addPage(t.dataset.addpage);
   } else if (t.classList.contains('ff') && t.dataset.ff && !paperPage()) {
     state.ff = t.dataset.ff;
     drawCanvas();
@@ -1529,10 +1584,10 @@ function statePop(open) {
   pop.hidden = !open;
 }
 document.addEventListener('click', (ev) => {
-  if (!(ev.target.closest && ev.target.closest('.tool-at'))) { statePop(false); addPagePop(false); }
+  if (!(ev.target.closest && ev.target.closest('.tool-at'))) { statePop(false); addPagePop(false); pagePop(false); }
 }, true);
 document.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Escape') { statePop(false); addPagePop(false); closeVersions(); }
+  if (ev.key === 'Escape') { statePop(false); addPagePop(false); pagePop(false); closeVersions(); }
 });
 
 // The Versions panel (spec 117 M15): the published versions, and what differs between two of them, or one and the
@@ -1603,7 +1658,7 @@ document.addEventListener('click', (ev) => {
   if (!(ev.target.closest && ev.target.closest('#versions-pop, [data-tool="versions"]'))) closeVersions();
 }, true);
 
-// Dragging a visual from the pane onto the canvas adds it, as a click does.
+// Dragging a tile onto the canvas always adds a visual, whatever is selected.
 document.addEventListener('dragstart', (ev) => {
   const k = ev.target.closest && ev.target.closest('.kind');
   if (k) { ev.dataTransfer.setData('application/x-prc-visual', k.dataset.kind); ev.dataTransfer.effectAllowed = 'copy'; }
@@ -1626,8 +1681,8 @@ document.addEventListener('drop', (ev) => {
   addVisual(kind);
 });
 
-// ── field wells (T53): a field from the list, or a chip from its well, dragged onto a well ──────────────
-// Every well takes every field: a value well counts a dimension (T54).
+// ── field wells (T53): a field from the Data card, or a chip from its well, dragged onto a well ─────────
+// The measures take every field: a dimension among them is counted (T54).
 const FIELD = 'application/x-prc-field';
 let dragging = null; // { field, kind, from }
 
@@ -1636,7 +1691,7 @@ function clearWells() {
 }
 
 document.addEventListener('dragstart', (ev) => {
-  const f = ev.target.closest && ev.target.closest('.fmt [data-field][draggable="true"]');
+  const f = ev.target.closest && ev.target.closest('.card [data-field][draggable="true"]');
   if (!f) return;
   dragging = { field: f.dataset.field, kind: f.dataset.kind, from: f.dataset.from || '' };
   ev.dataTransfer.setData(FIELD, f.dataset.field);
@@ -1661,9 +1716,8 @@ document.addEventListener('drop', (ev) => {
   ev.preventDefault();
   dragging = null;
   clearWells();
-  if (d.from === w.dataset.well) return; // dropped back where it was
-  const visual = w.closest('.fmt')?.dataset.visual || '';
-  formatSend({ visual, what: d.from ? 'move' : 'slot', value: d.field, slot: w.dataset.well, from: d.from });
+  if (d.from && d.from.startsWith('measure') === (w.dataset.well === 'measures')) return; // dropped back where it was
+  formatSend({ visual: state.selected, what: 'drop', value: d.field, slot: w.dataset.well, from: d.from });
 });
 document.addEventListener('dragend', () => {
   dragging = null;
@@ -1671,23 +1725,22 @@ document.addEventListener('dragend', () => {
 });
 
 document.addEventListener('change', (ev) => {
-  if (ev.target.closest('.pane.format') && ev.target.dataset.change) {
+  if (ev.target.closest('.card, .page-look') && ev.target.dataset.change) {
     formatChange(ev.target);
   }
 });
 
-// ── the rails: open or folded, and their widths (T47, T48) ────────────────────
-// `shown` is true while a rail is open; a folded rail keeps the width it had, for when it opens again.
+// ── the cards: open or folded, and their widths (T47, T48) ────────────────────
+// `shown` is true while a card is open; a folded card keeps the width it had, for when it opens again.
 
 function loadPanes() {
-  const panes = { left: { shown: true, width: 0 }, inspector: { shown: true, width: 0 } };
+  const panes = Object.fromEntries(CARDS.map((c) => [c, { shown: true, width: 0 }]));
   try {
     const saved = JSON.parse(localStorage.getItem(PANES_KEY) || '{}');
-    for (const side of ['left', 'inspector']) {
-      // The inspector was kept as `right` while it sat on the right (T47, T48).
-      const p = saved[side] || (side === 'inspector' && saved.right) || {};
-      if (typeof p.shown === 'boolean') panes[side].shown = p.shown;
-      if (Number.isFinite(p.width) && p.width >= MIN_OPEN[side]) panes[side].width = Math.round(p.width);
+    for (const c of CARDS) {
+      const p = saved[c] || {};
+      if (typeof p.shown === 'boolean') panes[c].shown = p.shown;
+      if (Number.isFinite(p.width) && p.width >= MIN_OPEN[c]) panes[c].width = Math.round(p.width);
     }
   } catch (e) { /* no storage, or not ours: the defaults */ }
   return panes;
@@ -1697,41 +1750,44 @@ function savePanes() {
   try { localStorage.setItem(PANES_KEY, JSON.stringify(state.panes)); } catch (e) { /* kept for this page only */ }
 }
 
-// The rails as state.panes says: open or folded, at the developer's width or the default (0).
+const cardAt = (c) => app().querySelector(`[data-card="${c}"]`);
+
+// The cards as state.panes says: open or folded, at the developer's width or the default (0).
 function paintPanes() {
   const el = app();
-  for (const [side, prop] of [['left', '--lw-user'], ['inspector', '--iw-user']]) {
-    const p = state.panes[side];
-    el.classList.toggle('fold-' + side, !p.shown);
+  for (const c of CARDS) {
+    const p = state.panes[c];
+    el.classList.toggle('fold-' + c, !p.shown);
+    const prop = `--c-${c}-user`;
     if (p.width) el.style.setProperty(prop, p.width + 'px'); else el.style.removeProperty(prop);
-    for (const b of el.querySelectorAll(`[data-toggle="${side}"]`)) {
-      b.classList.toggle('on', p.shown);
-      b.setAttribute('aria-pressed', String(p.shown));
-    }
-    const split = el.querySelector(`[data-split="${side}"]`);
-    const rail = el.querySelector('.' + side);
-    if (split && rail) split.setAttribute('aria-valuenow', String(Math.round(rail.getBoundingClientRect().width)));
+    el.querySelector(`[data-toggle="${c}"]`)?.setAttribute('aria-expanded', String(p.shown));
+    const split = el.querySelector(`[data-split="${c}"]`);
+    const card = cardAt(c);
+    if (split && card) split.setAttribute('aria-valuenow', String(Math.round(card.getBoundingClientRect().width)));
   }
+  const all = el.querySelector('[data-toggle="all"]');
+  if (!all) return;
+  const some = CARDS.some((c) => state.panes[c].shown);
+  const label = some ? all.dataset.hide : all.dataset.show;
+  all.setAttribute('aria-pressed', String(some));
+  all.title = label;
+  all.setAttribute('aria-label', label);
+  all.querySelector('span').textContent = label;
 }
 
-// The widest a rail may be: the stage keeps MIN_STAGE beside the other rail.
-function maxRail(side) {
-  const main = app().querySelector('.main');
-  const other = app().querySelector(side === 'left' ? '.inspector' : '.left');
-  const otherWidth = other && other.offsetParent ? other.getBoundingClientRect().width + 10 : 0;
-  return Math.max(MIN_OPEN[side], main.getBoundingClientRect().width - otherWidth - 10 - MIN_STAGE);
+// The widest a card may be: the stage keeps MIN_STAGE beside the other cards.
+function maxCard(card) {
+  const wide = (c) => { const e = cardAt(c); return e && e.offsetParent ? e.getBoundingClientRect().width + 10 : 0; };
+  const others = CARDS.filter((c) => c !== card).reduce((sum, c) => sum + wide(c), 0);
+  return Math.max(MIN_OPEN[card], app().querySelector('.main').getBoundingClientRect().width - others - 10 - MIN_STAGE);
 }
 
-// A rail asked to be `width` wide: narrower than it can be open, it folds and keeps its width; otherwise it opens at
-// that width, as far as the stage allows.
-function setRail(side, width) {
-  const p = state.panes[side];
-  if (width < MIN_OPEN[side]) {
-    p.shown = false;
-  } else {
-    p.shown = true;
-    p.width = Math.round(Math.min(maxRail(side), width));
-  }
+// A card asked to be `width` wide: narrower than it can be open, it folds and keeps its width; otherwise it opens at that
+// width, as far as the stage allows.
+function setCard(card, width) {
+  const p = state.panes[card];
+  p.shown = width >= MIN_OPEN[card];
+  if (p.shown) p.width = Math.round(Math.min(maxCard(card), width));
   paintPanes();
 }
 
@@ -1741,8 +1797,7 @@ document.addEventListener('pointerdown', (ev) => {
   if (!split || ev.button !== 0) return;
   ev.preventDefault();
   const side = split.dataset.split;
-  const rail = app().querySelector('.' + side);
-  drag = { side, split, startX: ev.clientX, startWidth: rail.getBoundingClientRect().width, before: state.panes[side].width };
+  drag = { side, split, startX: ev.clientX, startWidth: cardAt(side).getBoundingClientRect().width, before: state.panes[side].width };
   split.setPointerCapture(ev.pointerId);
   split.classList.add('dragging');
   document.documentElement.classList.add('dragging-split');
@@ -1750,7 +1805,7 @@ document.addEventListener('pointerdown', (ev) => {
 document.addEventListener('pointermove', (ev) => {
   if (!drag) return;
   const dx = ev.clientX - drag.startX;
-  setRail(drag.side, drag.startWidth + dx); // each splitter is on its rail's right edge
+  setCard(drag.side, drag.startWidth + dx); // each splitter is on its card's right edge
 });
 function endDrag(ev) {
   if (!drag) return;
@@ -1775,17 +1830,16 @@ document.addEventListener('dblclick', (ev) => {
   paintPanes();
   drawCanvas();
 });
-// From the keyboard: the arrows move the splitter 16 px (a folded rail opens at its width), Home opens it at the default.
+// From the keyboard: the arrows move the splitter 16 px (a folded card opens at its width), Home opens it at the default.
 document.addEventListener('keydown', (ev) => {
   const split = ev.target.closest && ev.target.closest('[data-split]');
   if (!split) return;
   const side = split.dataset.split;
-  const rail = app().querySelector('.' + side);
-  const grow = ev.key === 'ArrowRight' ? 16 : ev.key === 'ArrowLeft' ? -16 : 0; // each splitter is on its rail's right edge
+  const grow = ev.key === 'ArrowRight' ? 16 : ev.key === 'ArrowLeft' ? -16 : 0; // each splitter is on its card's right edge
   if (grow && !state.panes[side].shown) {
     if (grow > 0) { state.panes[side].shown = true; paintPanes(); }
   } else if (grow) {
-    setRail(side, rail.getBoundingClientRect().width + grow);
+    setCard(side, cardAt(side).getBoundingClientRect().width + grow);
   } else if (ev.key === 'Home') {
     state.panes[side] = { shown: true, width: 0 };
     paintPanes();
@@ -2036,7 +2090,7 @@ function svgPoint(svg, ev) {
   return { x: p.x, y: p.y };
 }
 
-// The Data step: a data source chosen shows its columns, and its first rows once the IDE has read them.
+// The Sources step: a data source chosen shows its columns, and its first rows once the IDE has read them.
 document.addEventListener('click', (ev) => {
   const b = ev.target.closest && ev.target.closest('.shost button[data-source-table]');
   if (!b || !state.sources) return;

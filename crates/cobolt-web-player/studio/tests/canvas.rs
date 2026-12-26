@@ -4,7 +4,7 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! Spec 117 T35: the Visuals pane, a visual dropped on the canvas, and the canvas's player document, on the
+//! Spec 117 T35: the Visuals card, a visual dropped on the canvas, and the canvas's player document, on the
 //! example's insight, model and data sources.
 
 use std::path::{Path, PathBuf};
@@ -140,7 +140,7 @@ fn a_blank_insight_gets_its_first_query_and_visual_in_any_language() {
     let blank = json!({"format": 1, "id": "board", "name": "Board", "model": "insights/models/sales.csem", "pages": [{"id": "page-1", "name": "Page 1", "visuals": []}]});
     let canvas: Value = serde_json::from_str(&canvas_doc(&request("en", &blank, None).to_string()).unwrap()).unwrap();
     assert_eq!(canvas["empty"], json!(["page-1"]));
-    assert!(canvas["emptyText"].as_str().unwrap().contains("Visuals pane"));
+    assert!(canvas["emptyText"].as_str().unwrap().contains("Data"));
     let d: Value = serde_json::from_str(&drop_visual(&with(request("pt", &blank, None), json!({"kind": "donut"}))).unwrap()).unwrap();
     assert_eq!(d["title"], "Revenue por Month", "the title in the Studio's language, the labels the model's");
     assert_eq!(d["added"], "“Revenue por Month” adicionado.");
@@ -167,7 +167,7 @@ fn nothing_is_added_to_a_read_only_insight_or_without_a_source() {
     assert!(visuals_pane(&none.to_string()).unwrap().contains("No data source yet"));
     assert!(drop_visual(&with(request("en", &insight, None), json!({"kind": "pyramid"}))).unwrap_err().contains("one of the visuals"));
     let pane = visuals_pane(&request("fr", &insight, None).to_string()).unwrap();
-    assert!(pane.contains("data-kind=\"donut\" draggable=\"true\" title=\"Graphique en anneau\">"), "named on the folded rail (T48): {pane}");
+    assert!(pane.contains("data-kind=\"donut\" draggable=\"true\" title=\"Graphique en anneau\">"), "{pane}");
     // M15: every visual the player draws can be added.
     assert_eq!(pane.matches("class=\"tile kind\"").count(), 12, "{pane}");
     assert!(!pane.contains("tile later"), "{pane}");

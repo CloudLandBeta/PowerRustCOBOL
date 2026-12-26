@@ -12,7 +12,7 @@
 //! * Delete removes it, from the canvas and from the draft on disk, and ⌘Z / Ctrl+Z brings it back;
 //! * ⌘X / Ctrl+X cuts it, and ⌘V / Ctrl+V pastes it back, with its own id;
 //! * ⌘C / Ctrl+C copies it, and ⌘V / Ctrl+V pastes a copy with a new id;
-//! * Backspace while a field of the Format pane has the keyboard edits the field and removes nothing.
+//! * Backspace while a field of the Visuals card has the keyboard edits the field and removes nothing.
 //!
 //! The cut and its paste are sent with ⌘ (Meta), the rest with Ctrl: the Studio takes either on every system. With no Chrome on the machine (`CHROME`
 //! names one) the test says it was skipped, and why.
@@ -153,10 +153,10 @@ fn the_studios_keys_remove_cut_copy_paste_and_undo_a_visual() {
     wait_cards(&mut page, "Ctrl+V did not paste a copy", |c| c.len() == before.len() + 1 && c.contains(&copied));
     assert!(draft_visuals(&draft).contains(&copied));
 
-    // Backspace in a field of the Format pane is the field's.
+    // Backspace in a field of the Visuals card is the field's.
     let n = cards(&mut page).len();
     page.click_at("(() => { const i = document.querySelector('.fmt input[type=text], .fmt input:not([type])'); if (!i) return null; const b = i.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; })()")
-        .expect("the Format pane has a text field");
+        .expect("the visual's settings have a text field");
     key(&mut page, "Backspace", "Backspace", 8, NONE);
     std::thread::sleep(std::time::Duration::from_millis(800));
     assert_eq!(cards(&mut page).len(), n, "Backspace in a field removes no visual");

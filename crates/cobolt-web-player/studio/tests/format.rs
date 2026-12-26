@@ -4,19 +4,20 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! Spec 117 T36, T53: the Format pane on the example's draft. The field wells hold the slots and the field list offers
-//! exactly the dataset's fields (A16), clicked or dragged into a well, a measure with its aggregation; picking
-//! another source keeps every slot whose field the new query has (A15); colors carry their contrast; with nothing
-//! selected the pane formats the theme; and every change is one patch the draft takes and that still validates.
+//! Spec 117 T36, T53 and the operator's ruling of 2026-12-24: the Design step's cards on the example's draft. The Field
+//! wells hold the dimensions and the measures chosen, each saying what the visual does with it; a click in the Data card,
+//! a drag or a chip's own buttons change them; the kind gives way when it cannot draw what is left; a new visual's fields
+//! are chosen before its kind; picking another source keeps every field the new query has (A15); the insight's colors
+//! carry their contrast; and every change is one patch the draft takes and that still validates.
 
 use std::path::{Path, PathBuf};
 
-use cobolt_insight::fields::{query_fields, Catalog, FieldKind};
+use cobolt_insight::fields::Catalog;
 use cobolt_insight::model::datasource::DataSource;
 use cobolt_insight::model::insight::Insight;
 use cobolt_insight::model::semantic::SemanticModel;
 use cobolt_insight::validate::validate;
-use cobolt_insight_studio::{format_change, format_pane};
+use cobolt_insight_studio::{drop_visual, format_change, page_pane, visuals_pane, wells_pane};
 use serde_json::{json, Value};
 
 fn example() -> PathBuf {
@@ -77,18 +78,27 @@ fn visual<'a>(insight: &'a Value, id: &str) -> &'a Value {
     insight["pages"].as_array().unwrap().iter().flat_map(|p| p["visuals"].as_array().unwrap()).find(|v| v["id"] == id).unwrap()
 }
 
-/// The field the well of `slot` holds in the pane's markup, if any.
-fn held(html: &str, slot: &str) -> Option<String> {
-    let start = html.find(&format!("data-well=\"{slot}\"")).unwrap_or_else(|| panic!("no {slot} well in {html}"));
-    let well = &html[start..start + html[start..].find("</div>").unwrap()];
-    well.find("data-field=\"").map(|at| well[at + 12..].split('"').next().unwrap().to_string())
+/// The chips of well `id` in the card's markup, in order: each field and its place.
+fn chips(html: &str, id: &str) -> Vec<(String, String)> {
+    let start = html.find(&format!("data-well=\"{id}\"")).unwrap_or_else(|| panic!("no {id} well in {html}"));
+    let well = &html[start..];
+    let well = &well[..well.find("<h3>").or_else(|| well.find("class=\"needs\"")).unwrap_or(well.len())];
+    let attr = |c: &str, name: &str| c.split(&format!("{name}=\"")).nth(1).unwrap().split('"').next().unwrap().to_string();
+    well.split("<div class=\"chip ").skip(1).map(|c| (attr(c, "data-field"), attr(c, "data-from"))).collect()
 }
 
-/// The fields the field list offers in the group headed `title`, by name.
-fn listed(html: &str, title: &str) -> Vec<String> {
-    let start = html.find(&format!("<h5>{title}</h5>")).unwrap_or_else(|| panic!("no {title} in {html}"));
-    let group = &html[start..start + html[start..].find("</div>").unwrap()];
-    group.split("data-value=\"").skip(1).map(|o| o[..o.find('"').unwrap()].to_string()).collect()
+fn names(html: &str, id: &str) -> Vec<String> {
+    chips(html, id).into_iter().map(|(f, _)| f).collect()
+}
+
+/// `doc` after a change of visual `id`, which still validates.
+fn after(doc: &Value, id: &str, mut extra: Value) -> (Value, String) {
+    extra["visual"] = json!(id);
+    let c = change(doc, extra);
+    let mut d = doc.clone();
+    apply(&mut d, &c["patch"]);
+    valid(&d);
+    (d, c["message"].as_str().unwrap().to_string())
 }
 
 fn valid(insight: &Value) {
@@ -99,120 +109,179 @@ fn valid(insight: &Value) {
     assert!(issues.is_empty(), "{issues:?}");
 }
 
-/// A16, T53: the wells hold the slots the visual's kind draws, and the field list offers exactly the dataset's fields
-/// as T11 resolves them, by dimension and measure. A measure well takes measures only.
+/// A16, T53: the two wells hold the fields chosen, in order, each with what the visual does with it, how a measure is
+/// added up, and its buttons; a field its kind does not draw stays and says so.
 #[test]
-fn the_wells_hold_the_slots_and_the_field_list_offers_the_datasets_fields() {
+fn the_wells_hold_the_chosen_fields_and_say_what_each_does() {
     let doc = insight();
-    let html = format_pane(&request("en", &doc, None, json!({"visual": "v-table"}))).unwrap();
-    let parsed = Insight::from_json(&doc.to_string()).unwrap();
-    let sources = sources();
-    let model = model();
-    let catalog = Catalog::new(&sources, Some(&model)).unwrap();
-    let q = parsed.queries.iter().find(|q| q.id == "q-ledger-pg").unwrap();
-    let fields = query_fields(q, &catalog).unwrap();
-    let dims: Vec<String> = fields.iter().filter(|f| matches!(f.kind, FieldKind::Dimension)).map(|f| f.name.clone()).collect();
-    let measures: Vec<String> = fields.iter().filter(|f| matches!(f.kind, FieldKind::Measure(_))).map(|f| f.name.clone()).collect();
-    assert_eq!(listed(&html, "Dimensions"), dims);
-    assert_eq!(listed(&html, "Measures"), measures);
-    assert!(html.contains("class=\"fchip dim used\" draggable=\"true\" data-change=\"add\" data-value=\"channel\""), "a field in use is marked");
-    // A table draws every slot: each well holds its field, an empty one says what it takes.
-    assert_eq!(held(&html, "dim").as_deref(), Some("channel"));
-    assert_eq!(held(&html, "dim2"), None);
-    assert!(html.contains("<span class=\"well-empty\">Drop a field here</span>"));
-    assert_eq!(held(&html, "measure3").as_deref(), Some("orders"));
-    // A measure's chip says how it is added up; a required well has no remove button, an optional one does.
+    let html = wells_pane(&request("en", &doc, None, json!({"visual": "v-table"}))).unwrap();
+    assert!(html.contains("<h3>Selected dimensions</h3>") && html.contains("<h3>Selected measures</h3>"), "{html}");
+    assert_eq!(chips(&html, "dims"), [("channel".to_string(), "dim".to_string())]);
+    assert_eq!(names(&html, "measures"), ["revenue", "margin", "orders"]);
+    assert!(html.contains("<span class=\"role\">Axis</span>") && !html.contains("role no"), "{html}");
     assert!(html.contains("aria-label=\"Aggregation of Revenue\"") && html.contains("<option value=\"sum\" selected>Sum</option>"));
-    assert!(!html.contains("data-change=\"slot\" data-slot=\"measure\" data-value=\"\""));
-    assert!(html.contains("data-change=\"slot\" data-slot=\"measure3\" data-value=\"\""));
-    // A KPI draws its value and reference only; a donut its slices and values.
-    let kpi = format_pane(&request("en", &doc, None, json!({"visual": "v-kpi-rev"}))).unwrap();
-    assert!(!kpi.contains("data-well=\"dim\"") && kpi.contains("data-well=\"measure2\""), "{kpi}");
-    let donut = format_pane(&request("en", &doc, None, json!({"visual": "v-donut"}))).unwrap();
-    assert!(!donut.contains("data-well=\"dim2\"") && !donut.contains("data-well=\"measure2\""));
-    // The source and the dataset it reads are chosen; the dataset says how many visuals share it.
-    assert!(html.contains("<option value=\"LEDGER\" selected>ledger · LEDGER</option>"), "{html}");
-    assert!(html.contains("<option value=\"q-ledger-pg\" selected>"));
-    assert!(html.contains("visuals</option>"));
-    // In Japanese, the slots' roles and the field wells.
-    let ja = format_pane(&request("ja", &doc, None, json!({"visual": "v-table"}))).unwrap();
-    assert!(ja.contains("軸") && ja.contains("積み上げ") && ja.contains("フィールドウェル"));
+    // The first of a well has no button to move it up; each can be taken out.
+    assert_eq!((html.matches("data-change=\"up\"").count(), html.matches("data-change=\"remove\"").count()), (2, 4), "{html}");
+    assert!(html.contains("title=\"Remove Channel\"") && html.contains("title=\"Move Margin up\""), "{html}");
+    // A KPI draws no dimension: its well says what one is for.
+    let kpi = wells_pane(&request("en", &doc, None, json!({"visual": "v-kpi-rev"}))).unwrap();
+    assert!(names(&kpi, "dims").is_empty() && kpi.contains("What to split the numbers by. Choose dimensions in Data."), "{kpi}");
+    assert_eq!(names(&kpi, "measures"), ["revenue", "target"]);
+    let ja = wells_pane(&request("ja", &doc, None, json!({"visual": "v-table"}))).unwrap();
+    assert!(ja.contains("軸") && ja.contains("選択したメジャー"), "{ja}");
 
-    // A dimension in a value well is counted (T54), and can only be counted; a measure is taken as it is.
-    let mut c = doc.clone();
-    apply(&mut c, &change(&doc, json!({"visual": "v-table", "what": "slot", "slot": "measure", "value": "channel"}))["patch"]);
-    assert_eq!((visual(&c, "v-table")["measure"].as_str(), &visual(&c, "v-table")["agg"]), (Some("channel"), &json!({"measure": "count"})));
-    valid(&c);
-    let counted = format_pane(&request("en", &c, None, json!({"visual": "v-table"}))).unwrap();
-    assert!(counted.contains("<span class=\"agg-fixed\">Count</span>"), "said, not picked");
-    let refused = format_change(&request("en", &c, None, json!({"visual": "v-table", "what": "agg", "slot": "measure", "value": "avg"}))).unwrap_err();
-    assert_eq!(refused, "Channel is a dimension: it can only be counted.");
-    let mut d = doc.clone();
-    apply(&mut d, &change(&doc, json!({"visual": "v-table", "what": "slot", "slot": "measure3", "value": "cost"}))["patch"]);
-    assert_eq!(visual(&d, "v-table")["measure3"], "cost");
-    valid(&d);
+    // A dimension put on a KPI is kept, and said not to be drawn.
+    let (d, said) = after(&doc, "v-kpi-rev", json!({"what": "toggle", "value": "region"}));
+    assert_eq!((visual(&d, "v-kpi-rev")["dim"].as_str(), said.as_str()), (Some("region"), "Region chosen."));
+    let html = wells_pane(&request("en", &d, None, json!({"visual": "v-kpi-rev"}))).unwrap();
+    assert!(html.contains("<span class=\"role no\">Not used by this visual</span>"), "{html}");
+
+    // A read-only insight's chips are neither dragged nor changed; several visuals selected have no wells.
+    let ro = wells_pane(&request("en", &doc, Some("Archived."), json!({"visual": "v-table"}))).unwrap();
+    assert!(!ro.contains("draggable=\"true\"") && ro.matches(" disabled>").count() >= 9, "{ro}");
+    let two = wells_pane(&request("en", &doc, None, json!({"visuals": ["v-table", "v-bar"]}))).unwrap();
+    assert!(!two.contains("data-well") && two.contains("2 "), "{two}");
 }
 
-/// T53, T54: a click puts a field in the first free well of its kind, a drag moves a chip between wells with its
-/// aggregation, and a measure's aggregation is chosen on its chip, stored only when it is not the field's own.
+/// T53, T54: a click chooses a field or takes it out, a drag puts it in a well, a chip moves up or out, and the places
+/// follow the order, each with its own aggregation.
 #[test]
-fn fields_go_into_wells_by_click_or_drag_and_a_measure_chooses_its_aggregation() {
+fn fields_are_chosen_by_a_click_a_drag_or_their_chip() {
     let doc = insight();
-    // A click on a dimension: the free Stack by well; on a measure when every measure well is full: the Value well.
-    let mut d = doc.clone();
-    let c = change(&doc, json!({"visual": "v-table", "what": "add", "value": "month"}));
-    apply(&mut d, &c["patch"]);
-    assert_eq!(visual(&d, "v-table")["dim2"], "month");
-    assert!(c["message"].as_str().unwrap().contains("Stack by now shows Month."), "{c}");
-    let mut e = d.clone();
-    apply(&mut e, &change(&d, json!({"visual": "v-table", "what": "add", "value": "cost"}))["patch"]);
-    assert_eq!(visual(&e, "v-table")["measure"], "cost");
-    valid(&e);
-    // A KPI has no axis well: a dimension clicked there is counted in its Value.
-    let mut k = doc.clone();
-    apply(&mut k, &change(&doc, json!({"visual": "v-kpi-rev", "what": "add", "value": "channel"}))["patch"]);
-    assert_eq!((visual(&k, "v-kpi-rev")["measure"].as_str(), &visual(&k, "v-kpi-rev")["agg"]), (Some("channel"), &json!({"measure": "count"})));
-    assert_eq!(visual(&k, "v-kpi-rev")["captions"], json!({"measure": "Count of {}"}), "named as counted wherever it shows");
-    valid(&k);
+    let places = |d: &Value, id: &str| -> Vec<Option<String>> {
+        ["dim", "dim2", "measure", "measure2", "measure3"].iter().map(|k| visual(d, id)[*k].as_str().map(String::from)).collect()
+    };
+    let is = |names: [&str; 5]| -> Vec<Option<String>> { names.iter().map(|n| (!n.is_empty()).then(|| n.to_string())).collect() };
+    // A click: a dimension goes to the first free place, and a second click takes it out.
+    let (d, said) = after(&doc, "v-table", json!({"what": "toggle", "value": "month"}));
+    assert_eq!(places(&d, "v-table"), is(["channel", "month", "revenue", "margin", "orders"]));
+    assert_eq!(said, "Stack by now shows Month.");
+    let (e, said) = after(&d, "v-table", json!({"what": "toggle", "value": "channel"}));
+    assert_eq!(places(&e, "v-table"), is(["month", "", "revenue", "margin", "orders"]), "the next one takes its place");
+    assert_eq!(said, "Channel removed.");
+    // A full well says so and changes nothing.
+    let full = format_change(&request("en", &doc, None, json!({"visual": "v-table", "what": "toggle", "value": "cost"}))).unwrap_err();
+    assert_eq!(full, "A visual shows up to 3 measures. Remove one first.");
 
-    // The donut's values become an average: stored, said, and in the title it keeps from the fields.
-    let mut a = doc.clone();
-    let c = change(&doc, json!({"visual": "v-donut", "what": "agg", "slot": "measure", "value": "avg"}));
-    apply(&mut a, &c["patch"]);
-    assert_eq!(visual(&a, "v-donut")["agg"], json!({"measure": "avg"}));
-    assert_eq!(visual(&a, "v-donut")["title"], "Average of Revenue by Channel");
-    assert_eq!(c["message"], "Value: Average of Revenue.");
-    assert_eq!(visual(&a, "v-donut")["captions"], json!({"measure": "Average of {}"}), "the legend's words, as the title's");
-    valid(&a);
-    // In the Studio's language, as the title is.
+    // A measure's aggregation goes with it: Orders, counted, moved up twice, then the first one taken out.
+    let (d, _) = after(&doc, "v-table", json!({"what": "agg", "slot": "measure3", "value": "count"}));
+    let (d, said) = after(&d, "v-table", json!({"what": "up", "slot": "measure3"}));
+    assert_eq!(places(&d, "v-table"), is(["channel", "", "revenue", "orders", "margin"]), "{said}");
+    assert_eq!(visual(&d, "v-table")["agg"], json!({"measure2": "count"}));
+    let (d, _) = after(&d, "v-table", json!({"what": "remove", "slot": "measure"}));
+    assert_eq!(places(&d, "v-table"), is(["channel", "", "orders", "margin", ""]));
+    assert_eq!(visual(&d, "v-table")["agg"], json!({"measure": "count"}));
+    // Up from the first place, or a place with no field: nothing moves, and the second is refused.
+    let (same, _) = after(&d, "v-table", json!({"what": "up", "slot": "measure"}));
+    assert_eq!(places(&same, "v-table"), places(&d, "v-table"));
+    assert!(format_change(&request("en", &d, None, json!({"visual": "v-table", "what": "remove", "slot": "measure3"}))).is_err());
+
+    // Dragged: a dimension among the measures is counted, and can only be counted (T54); a measure among the dimensions is
+    // refused, its place said. A chip dragged leaves the place it had.
+    let (c, _) = after(&d, "v-table", json!({"what": "drop", "slot": "measures", "value": "channel", "from": "dim"}));
+    assert_eq!(places(&c, "v-table"), is(["", "", "orders", "margin", "channel"]));
+    assert_eq!(visual(&c, "v-table")["agg"], json!({"measure": "count", "measure3": "count"}));
+    let counted = wells_pane(&request("en", &c, None, json!({"visual": "v-table"}))).unwrap();
+    assert!(counted.contains("<span class=\"agg-fixed\">Count</span>"), "said, not picked: {counted}");
+    let refused = format_change(&request("en", &c, None, json!({"visual": "v-table", "what": "agg", "slot": "measure3", "value": "avg"}))).unwrap_err();
+    assert_eq!(refused, "Channel is a dimension: it can only be counted.");
+    let refused = format_change(&request("en", &doc, None, json!({"visual": "v-table", "what": "drop", "slot": "dims", "value": "revenue", "from": "measure"}))).unwrap_err();
+    assert_eq!(refused, "Revenue is a measure: its place is Selected measures.");
+    let (back, _) = after(&c, "v-table", json!({"what": "drop", "slot": "dims", "value": "channel", "from": "measure3"}));
+    assert_eq!(places(&back, "v-table"), is(["channel", "", "orders", "margin", ""]));
+
+    // How a measure is added up: stored when it is not its own, and in the title and the captions, in the Studio's language.
+    let (a, said) = after(&doc, "v-donut", json!({"what": "agg", "slot": "measure", "value": "avg"}));
+    let v = visual(&a, "v-donut");
+    assert_eq!((&v["agg"], v["title"].as_str(), &v["captions"]), (&json!({"measure": "avg"}), Some("Average of Revenue by Channel"), &json!({"measure": "Average of {}"})));
+    assert_eq!(said, "Value: Average of Revenue.");
+    let pt: Value = serde_json::from_str(&format_change(&request("pt", &doc, None, json!({"visual": "v-donut", "what": "agg", "slot": "measure", "value": "avg"}))).unwrap()).unwrap();
     let mut p = doc.clone();
-    apply(&mut p, &format_change(&request("pt", &doc, None, json!({"visual": "v-donut", "what": "agg", "slot": "measure", "value": "avg"}))).map(|s| serde_json::from_str::<Value>(&s).unwrap()).unwrap()["patch"]);
-    assert_eq!(visual(&p, "v-donut")["captions"]["measure"].as_str().unwrap().matches("{}").count(), 1);
-    assert_ne!(visual(&p, "v-donut")["captions"], visual(&a, "v-donut")["captions"], "Portuguese words: {}", visual(&p, "v-donut")["captions"]);
-    valid(&p);
-    let html = format_pane(&request("en", &a, None, json!({"visual": "v-donut"}))).unwrap();
-    assert!(html.contains("<option value=\"avg\" selected>Average</option>"));
-    // Back to the field's own: nothing stored.
-    let mut b = a.clone();
-    apply(&mut b, &change(&a, json!({"visual": "v-donut", "what": "agg", "slot": "measure", "value": "sum"}))["patch"]);
-    assert!(visual(&b, "v-donut").get("agg").is_none() && visual(&b, "v-donut").get("captions").is_none(), "{}", visual(&b, "v-donut"));
-    assert_eq!(visual(&b, "v-donut")["title"], "Revenue by Channel");
-    // No aggregation on a dimension well.
+    apply(&mut p, &pt["patch"]);
+    let caption = visual(&p, "v-donut")["captions"]["measure"].as_str().unwrap().to_string();
+    assert!(caption.contains("{}") && caption != "Average of {}", "Portuguese words: {caption}");
+    let (b, _) = after(&a, "v-donut", json!({"what": "agg", "slot": "measure", "value": "sum"}));
+    let v = visual(&b, "v-donut");
+    assert!(v.get("agg").is_none() && v.get("captions").is_none(), "back to its own: {v}");
+    assert_eq!(v["title"], "Revenue by Channel");
     assert!(format_change(&request("en", &doc, None, json!({"visual": "v-donut", "what": "agg", "slot": "dim", "value": "avg"}))).is_err());
+}
 
-    // Dragging Orders, counted, from Size to Reference: Size empties, Reference holds it, still counted.
-    let mut m = doc.clone();
-    apply(&mut m, &change(&doc, json!({"visual": "v-table", "what": "agg", "slot": "measure3", "value": "count"}))["patch"]);
-    let before = m.clone();
-    apply(&mut m, &change(&before, json!({"visual": "v-table", "what": "move", "slot": "measure2", "from": "measure3", "value": "orders"}))["patch"]);
-    let v = visual(&m, "v-table");
-    assert_eq!((v["measure2"].as_str(), v.get("measure3")), (Some("orders"), None));
-    assert_eq!(v["agg"], json!({"measure2": "count"}));
-    valid(&m);
-    // Emptying a well drops its aggregation.
-    let mut x = m.clone();
-    apply(&mut x, &change(&m, json!({"visual": "v-table", "what": "slot", "slot": "measure2", "value": ""}))["patch"]);
-    assert!(visual(&x, "v-table").get("agg").is_none());
+/// The Visual tab with one selected: its kind is lit, a click changes it, a tile that lacks a field says which; and a kind
+/// left without a field it needs gives way to the one that suits what is left.
+#[test]
+fn a_visual_changes_its_kind_and_gives_way_when_it_cannot_draw() {
+    let doc = insight();
+    let pane = |d: &Value, id: &str| visuals_pane(&request("en", d, None, json!({"visual": id}))).unwrap();
+    let html = pane(&doc, "v-bar");
+    assert!(html.contains("Change this visual to") && html.contains("class=\"tile kind on\" data-kind=\"bar\""), "{html}");
+    assert!(html.contains("title=\"Heatmap — Add 1 dimension\"") && html.contains("title=\"Scatter — Add 1 measure\""), "{html}");
+    // Its settings are under the tiles: the title, and the query it reads with how many share it.
+    assert!(html.contains("data-change=\"title\"") && html.contains("<option value=\"LEDGER\" selected>ledger · LEDGER</option>") && html.contains("visuals</option>"), "{html}");
+    let (d, said) = after(&doc, "v-bar", json!({"what": "kind", "value": "treemap"}));
+    assert_eq!((visual(&d, "v-bar")["type"].as_str(), said.as_str()), (Some("treemap"), "Shown as Treemap."));
+    let refused = format_change(&request("en", &doc, None, json!({"visual": "v-bar", "what": "kind", "value": "heatmap"}))).unwrap_err();
+    assert_eq!(refused, "Heatmap: Add 1 dimension.");
+    // 3D columns without their second dimension: columns. Columns without their only one: a KPI.
+    let (d, said) = after(&doc, "v-3d", json!({"what": "remove", "slot": "dim2"}));
+    assert_eq!(visual(&d, "v-3d")["type"], "column", "{said}");
+    assert!(said.contains("needs more fields: shown as"), "{said}");
+    let (d, _) = after(&d, "v-3d", json!({"what": "toggle", "value": "channel"}));
+    assert_eq!(visual(&d, "v-3d")["type"], "kpi");
+    // Nothing left to draw: it stays, and says what it needs.
+    let c = change(&d, json!({"visual": "v-3d", "what": "toggle", "value": "revenue"}));
+    let mut e = d.clone();
+    apply(&mut e, &c["patch"]);
+    assert_eq!(visual(&e, "v-3d")["type"], "kpi");
+    let wells = wells_pane(&request("en", &e, None, json!({"visual": "v-3d"}))).unwrap();
+    assert!(wells.contains("<p class=\"needs\">KPI card: Add 1 measure.</p>"), "{wells}");
+}
+
+/// A new visual: its fields are chosen first, kept by the page until its kind is; the kinds they suit are open, the best
+/// one marked, and the visual is added with those fields.
+#[test]
+fn a_new_visual_takes_its_fields_before_its_kind() {
+    let doc = insight();
+    let ask = |draft: &Value, extra: Value| {
+        let mut x = extra;
+        x["query"] = json!("q-ledger-pg");
+        x["draft"] = draft.clone();
+        request("en", &doc, None, x)
+    };
+    let step = |draft: &Value, extra: Value| -> Value {
+        let c: Value = serde_json::from_str(&format_change(&ask(draft, extra)).unwrap()).unwrap();
+        assert!(c.get("patch").is_none(), "nothing is written yet: {c}");
+        c["draft"].clone()
+    };
+    // Nothing chosen: every kind is open, and starts with the query's first fields.
+    let empty = visuals_pane(&ask(&Value::Null, json!({}))).unwrap();
+    assert!(empty.contains("Choose one to add it") && !empty.contains("tile kind no") && empty.contains("With no field chosen"), "{empty}");
+    let wells = wells_pane(&ask(&Value::Null, json!({}))).unwrap();
+    assert!(wells.contains("data-new=\"1\"") && names(&wells, "dims").is_empty(), "{wells}");
+
+    let one = step(&Value::Null, json!({"what": "toggle", "value": "month"}));
+    let two = step(&one, json!({"what": "toggle", "value": "revenue"}));
+    let two = step(&two, json!({"what": "agg", "slot": "measure", "value": "avg"}));
+    let html = visuals_pane(&ask(&two, json!({}))).unwrap();
+    let line = html.split("data-kind=\"line\"").nth(1).unwrap().split("</button>").next().unwrap();
+    assert!(line.contains("class=\"best\">Best fit"), "a month on the axis: {html}");
+    assert!(html.contains("tile kind no\" data-kind=\"heatmap\" draggable=\"false\""), "{html}");
+    let d: Value = serde_json::from_str(&drop_visual(&ask(&two, json!({"page": "overview", "kind": "line"}))).unwrap()).unwrap();
+    let mut done = doc.clone();
+    apply(&mut done, &d["patch"]);
+    valid(&done);
+    let v = visual(&done, d["visual"].as_str().unwrap());
+    assert_eq!((v["type"].as_str(), v["query"].as_str(), v["dim"].as_str(), v["measure"].as_str(), &v["agg"]), (Some("line"), Some("q-ledger-pg"), Some("month"), Some("revenue"), &json!({"measure": "avg"})));
+    assert_eq!(v["title"], "Average of Revenue by Month");
+    // A kind that lacks a field is refused; a draft of another query is left behind with it.
+    let e = drop_visual(&ask(&two, json!({"kind": "heatmap"}))).unwrap_err();
+    assert!(e.contains("Add 1 dimension"), "{e}");
+    let mut o: Value = serde_json::from_str(&ask(&two, json!({}))).unwrap();
+    o["query"] = json!("q-sales-all-sources");
+    assert!(names(&wells_pane(&o.to_string()).unwrap(), "dims").is_empty());
+    // On a read-only insight nothing is put together.
+    let ro = request("en", &doc, Some("Archived."), json!({"what": "toggle", "value": "month", "query": "q-ledger-pg"}));
+    assert_eq!(format_change(&ro).unwrap_err(), "Archived.");
 }
 
 /// A15: picking another source rebinds the visual to that source's default query and keeps every slot whose field the
@@ -258,48 +327,35 @@ fn changing_the_source_keeps_the_valid_slots() {
     valid(&f);
 }
 
-/// The card and text colors, their contrast, and the theme with nothing selected.
+/// The Page panel: the insight's own colors with their contrast, and what its readers may do.
 #[test]
-fn colors_carry_their_contrast_and_the_theme_is_formatted_with_nothing_selected() {
+fn the_page_panel_has_the_insights_colors_and_their_contrast() {
     let doc = insight();
-    let html = format_pane(&request("en", &doc, None, json!({"visual": "v-kpi-rev"}))).unwrap();
-    assert!(html.contains("Contrast 1") && html.contains("passes WCAG AAA"), "the Auto ink on the white card: {html}");
-    // A pale ink on a pale card: allowed, and flagged.
-    let mut d = doc.clone();
-    apply(&mut d, &change(&doc, json!({"visual": "v-kpi-rev", "what": "bg", "value": "#fdf6e3"}))["patch"]);
-    let pale = d.clone();
-    apply(&mut d, &change(&pale, json!({"visual": "v-kpi-rev", "what": "ink", "value": "#cccccc"}))["patch"]);
-    assert_eq!(visual(&d, "v-kpi-rev")["style"], json!({"bg": "#fdf6e3", "ink": "#cccccc"}));
-    let flagged = format_pane(&request("en", &d, None, json!({"visual": "v-kpi-rev"}))).unwrap();
-    assert!(flagged.contains("class=\"contrast low\"") && flagged.contains("below WCAG AA"), "{flagged}");
-    assert!(flagged.contains("As the theme"), "a reset to the theme's color");
-    // Both back to the theme's: no style left.
-    let mut e = d.clone();
-    apply(&mut e, &change(&d, json!({"visual": "v-kpi-rev", "what": "ink", "value": ""}))["patch"]);
-    let f0 = e.clone();
-    apply(&mut e, &change(&f0, json!({"visual": "v-kpi-rev", "what": "bg", "value": ""}))["patch"]);
-    assert!(visual(&e, "v-kpi-rev").get("style").is_none(), "{}", visual(&e, "v-kpi-rev"));
-    assert!(format_change(&request("en", &doc, None, json!({"visual": "v-kpi-rev", "what": "bg", "value": "red"}))).unwrap_err().contains("not a color"));
-
-    // Nothing selected: the theme.
-    let theme = format_pane(&request("en", &doc, None, json!({}))).unwrap();
+    let pane = |d: &Value| page_pane(&request("en", d, None, json!({"page": "overview"}))).unwrap();
+    let theme = pane(&doc);
     assert!(theme.contains("data-theme") && theme.contains("data-change=\"card\"") && theme.contains("data-change=\"canvas\""), "{theme}");
-    // Whether its readers may write notes (M10).
-    assert!(theme.contains("data-change=\"notes\">") || theme.contains("data-change=\"notes\"> "), "off unless its developer turns it on: {theme}");
-    let mut n = doc.clone();
-    apply(&mut n, &change(&doc, json!({"what": "notes", "value": "true"}))["patch"]);
+    assert!(theme.contains("data-look=\"theme\"") && theme.contains("data-pp=\"page_name\""), "the themes and the page's own settings: {theme}");
+    // Whether its readers may write notes (M10): off unless its developer turns it on.
+    assert!(theme.contains("data-change=\"notes\">"), "{theme}");
+    let set = |d: &Value, what: &str, value: &str| {
+        let mut n = d.clone();
+        apply(&mut n, &change(d, json!({"what": what, "value": value}))["patch"]);
+        valid(&n);
+        n
+    };
+    let n = set(&doc, "notes", "true");
     assert_eq!(n["notes"], true);
-    valid(&n);
-    assert!(format_pane(&request("en", &n, None, json!({}))).unwrap().contains("data-change=\"notes\" checked"));
-    let mut g = doc.clone();
-    let c = change(&doc, json!({"what": "card", "value": "#101830"}));
-    assert_eq!(c["patch"][0]["path"], "/theme");
-    apply(&mut g, &c["patch"]);
-    assert_eq!(g["theme"]["card"], "#101830");
-    assert_eq!(g["theme"]["canvas"]["anim"], "aurora", "the rest of the theme is kept");
-    let dark = format_pane(&request("en", &g, None, json!({}))).unwrap();
-    assert!(dark.contains("passes WCAG AAA"), "the Auto ink turns light on a dark card: {dark}");
-    valid(&g);
+    assert!(pane(&n).contains("data-change=\"notes\" checked"));
+    let g = set(&doc, "card", "#101830");
+    assert_eq!((g["theme"]["card"].as_str(), g["theme"]["canvas"]["anim"].as_str()), (Some("#101830"), Some("aurora")), "the rest of the theme is kept");
+    assert!(pane(&g).contains("passes WCAG AAA"), "the Auto ink turns light on a dark card");
+    // A pale ink on a pale card: allowed, and flagged; both can go back to the theme's.
+    let pale = set(&set(&doc, "card", "#fdf6e3"), "ink", "#cccccc");
+    let flagged = pane(&pale);
+    assert!(flagged.contains("class=\"contrast low\"") && flagged.contains("below WCAG AA") && flagged.contains("data-change=\"ink\" data-value=\"\""), "{flagged}");
+    let back = set(&pale, "ink", "");
+    assert!(back["theme"].get("ink").is_none());
+    assert!(format_change(&request("en", &doc, None, json!({"what": "card", "value": "red"}))).unwrap_err().contains("not a color"));
 }
 
 /// Titles follow the slots while they are automatic; a typed title stops that. A read-only insight changes nothing.
@@ -310,16 +366,18 @@ fn titles_follow_the_slots_until_typed_and_a_read_only_insight_is_left_alone() {
     let i = at(&doc);
     doc["pages"][0]["visuals"][i]["titleAuto"] = json!(true);
     let mut d = doc.clone();
-    apply(&mut d, &change(&doc, json!({"visual": "v-bar", "what": "slot", "slot": "measure", "value": "margin"}))["patch"]);
+    apply(&mut d, &change(&doc, json!({"visual": "v-bar", "what": "drop", "slot": "measures", "value": "margin"}))["patch"]);
+    let both = d.clone();
+    apply(&mut d, &change(&both, json!({"visual": "v-bar", "what": "remove", "slot": "measure"}))["patch"]);
     assert_eq!(visual(&d, "v-bar")["title"], "Margin by Channel");
     let typed = d.clone();
     apply(&mut d, &change(&typed, json!({"visual": "v-bar", "what": "title", "value": "Where margin comes from"}))["patch"]);
     assert_eq!((visual(&d, "v-bar")["title"].as_str(), visual(&d, "v-bar")["titleAuto"].as_bool()), (Some("Where margin comes from"), Some(false)));
     let kept = d.clone();
-    apply(&mut d, &change(&kept, json!({"visual": "v-bar", "what": "slot", "slot": "measure", "value": "revenue"}))["patch"]);
+    apply(&mut d, &change(&kept, json!({"visual": "v-bar", "what": "toggle", "value": "revenue"}))["patch"]);
     assert_eq!(visual(&d, "v-bar")["title"], "Where margin comes from", "a typed title stays");
 
-    let html = format_pane(&request("en", &doc, Some("archived"), json!({"visual": "v-bar"}))).unwrap();
-    assert!(html.contains("disabled"), "{html}");
+    let html = visuals_pane(&request("en", &doc, Some("archived"), json!({"visual": "v-bar"}))).unwrap();
+    assert!(html.contains("data-change=\"title\" aria-label=\"Title\"") && !html.contains("draggable=\"true\""), "{html}");
     assert_eq!(format_change(&request("en", &doc, Some("Archived: read-only."), json!({"visual": "v-bar", "what": "title", "value": "x"}))).unwrap_err(), "Archived: read-only.");
 }

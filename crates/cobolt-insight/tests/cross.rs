@@ -165,7 +165,7 @@ fn cross_slicers_where_and_points_become_predicates_on_the_tree() {
     // A visual that cannot send yet says why.
     let mut empty = kpi.clone();
     empty.measure = None;
-    assert_eq!(plan(&empty, &parsed, &fields, &Filters::default()).unwrap_err().message, "Needs a measure. Add one in Format → Data, or choose another data source.");
+    assert_eq!(plan(&empty, &parsed, &fields, &Filters::default()).unwrap_err().message, "Needs a measure. Add one in Field wells, or choose another query.");
 }
 
 #[test]
@@ -317,4 +317,23 @@ fn cross_a_dimension_in_a_value_slot_is_counted_for_that_visual_only() {
     counted.agg.clear();
     ins.pages[0].visuals[5] = counted;
     assert!(validate(&ins, &cat).iter().any(|i| i.to_string().contains("counts the dimension")));
+}
+
+/// A field in a place its kind does not draw waits in the file for a kind that does (operator, 2026-12-24): the visual's
+/// statement neither asks for it nor splits the numbers by it, and it is asked for once the kind draws it.
+#[test]
+fn cross_a_field_its_kind_does_not_draw_is_not_asked_for() {
+    let w = world();
+    let cat = Catalog::new(&w.sources, Some(&w.model)).unwrap();
+    let mut donut = w.insight.pages[0].visuals[5].clone();
+    let q = w.insight.queries.iter().find(|q| q.id == donut.query).unwrap();
+    let (frozen, fields) = (parse(&q.text, q.lang.into()).unwrap(), query_fields(q, &cat).unwrap());
+    let sent = |v: &cobolt_insight::model::Visual| plan(v, &frozen, &fields, &Filters::default()).unwrap().sent.to_string();
+    let alone = sent(&donut);
+    donut.dim2 = Some("month".into());
+    donut.measure2 = Some("margin".into());
+    assert_eq!(sent(&donut), alone, "a donut draws one dimension and one measure");
+    donut.kind = cobolt_insight::model::VisualKind::Column;
+    let column = sent(&donut);
+    assert!(column.contains("l.month") && column.contains("margin") && column.contains("GROUP BY l.channel, l.month"), "{column}");
 }

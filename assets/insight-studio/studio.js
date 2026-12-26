@@ -64,7 +64,7 @@ export function copy_visual(arg) {
 }
 
 /**
- * Adds a visual: `{"lang", "opened", "catalog", "page"?, "kind"}` answers `{"patch", "visual", "title",
+ * Adds a visual: `{"lang", "opened", "catalog", "page"?, "kind", "query"?, "draft"?}` answers `{"patch", "visual", "title",
  * "needs"}` ([`visuals::drop`]).
  * @param {string} arg
  * @returns {string}
@@ -484,8 +484,9 @@ export function flow_unlink(arg) {
 }
 
 /**
- * A change in the Format pane: `{"lang", "opened", "catalog", "visual"?, "what", "value", "slot"?, "from"?}` answers
- * `{"patch", "message"}` ([`format::change`]).
+ * A change in the cards: `{"lang", "opened", "catalog", "visual"?, "what", "value", "slot"?, "from"?}` answers `{"patch",
+ * "message"}` ([`format::change`]). With no visual, a change of the wells is the new visual's: `{"draft", "message"}`,
+ * for the page to keep until its kind is chosen ([`format::change_new`]); any other is the insight's own.
  * @param {string} arg
  * @returns {string}
  */
@@ -497,38 +498,6 @@ export function format_change(arg) {
         const ptr0 = passStringToWasm0(arg, wasm.__wbindgen_export, wasm.__wbindgen_export2);
         const len0 = WASM_VECTOR_LEN;
         wasm.format_change(retptr, ptr0, len0);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
-        if (r3) {
-            ptr2 = 0; len2 = 0;
-            throw takeObject(r2);
-        }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export3(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * The Format pane for `{"lang", "opened", "catalog", "visual"?}`: the visual's, or the theme's ([`format::pane`]).
- * @param {string} arg
- * @returns {string}
- */
-export function format_pane(arg) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(arg, wasm.__wbindgen_export, wasm.__wbindgen_export2);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.format_pane(retptr, ptr0, len0);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -573,7 +542,7 @@ export function lang(session) {
 }
 
 /**
- * A change in the Style tab: `{…, "visuals", "what", "value"}` answers `{"patch", "message"}` ([`look::change`]).
+ * A change in the Styles tab, or in the Page panel with no `"visuals"`: `{…, "visuals", "what", "value"}` answers `{"patch", "message"}` ([`look::change`]).
  * @param {string} arg
  * @returns {string}
  */
@@ -605,7 +574,8 @@ export function look_change(arg) {
 }
 
 /**
- * The Style tab for `{"lang", "opened", "catalog", "visuals", "ff", "edit"?}` ([`look::pane`]).
+ * The Styles tab for `{"lang", "opened", "catalog", "visuals", "ff", "edit"?}` ([`look::pane`]); with no visual selected,
+ * how to choose one.
  * @param {string} arg
  * @returns {string}
  */
@@ -713,6 +683,39 @@ export function page_add(arg) {
         const ptr0 = passStringToWasm0(arg, wasm.__wbindgen_export, wasm.__wbindgen_export2);
         const len0 = WASM_VECTOR_LEN;
         wasm.page_add(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr2 = r0;
+        var len2 = r1;
+        if (r3) {
+            ptr2 = 0; len2 = 0;
+            throw takeObject(r2);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export3(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
+ * The Page panel for `{"lang", "opened", "catalog", "page"?, "edit"?}`: the insight's look ([`look::pane`]), its colors
+ * and what its readers may do ([`format::theme_pane`]), and the page's own settings.
+ * @param {string} arg
+ * @returns {string}
+ */
+export function page_pane(arg) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(arg, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.page_pane(retptr, ptr0, len0);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -863,8 +866,7 @@ export function paste_visual(arg) {
 }
 
 /**
- * The Queries pane for `{"lang", "opened", "catalog", "query"?}`, `query` the one open
- * ([`queries::pane`]).
+ * The Data card for `{"lang", "opened", "catalog", "visuals"?, "query"?, "draft"?}` ([`queries::pane`]).
  * @param {string} arg
  * @returns {string}
  */
@@ -961,7 +963,7 @@ export function shell(session) {
 }
 
 /**
- * The Data step's stage (spec 124 T5) for `{"lang", "opened", "catalog", "table"?, "sample"?, "adding"?}`: the data sources,
+ * The Sources step's stage (spec 124 T5) for `{"lang", "opened", "catalog", "table"?, "sample"?, "adding"?}`: the data sources,
  * the columns of the one whose table is `table`, and `sample`, its first rows as `api/sample` answered them
  * ([`steps::sources_stage`]).
  * @param {string} arg
@@ -1008,38 +1010,6 @@ export function step_hint(arg) {
         const ptr0 = passStringToWasm0(arg, wasm.__wbindgen_export, wasm.__wbindgen_export2);
         const len0 = WASM_VECTOR_LEN;
         wasm.step_hint(retptr, ptr0, len0);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
-        if (r3) {
-            ptr2 = 0; len2 = 0;
-            throw takeObject(r2);
-        }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export3(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * The Templates tab ([`paper::templates`]).
- * @param {string} arg
- * @returns {string}
- */
-export function templates_pane(arg) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(arg, wasm.__wbindgen_export, wasm.__wbindgen_export2);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.templates_pane(retptr, ptr0, len0);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -1247,7 +1217,7 @@ export function versions_panel(arg) {
 }
 
 /**
- * The Visuals pane for `{"lang", "opened", "catalog"}` ([`visuals::pane`]).
+ * The Visual tab for `{"lang", "opened", "catalog", "visuals"?, "query"?, "draft"?}` ([`visuals::pane`]).
  * @param {string} arg
  * @returns {string}
  */
@@ -1259,6 +1229,38 @@ export function visuals_pane(arg) {
         const ptr0 = passStringToWasm0(arg, wasm.__wbindgen_export, wasm.__wbindgen_export2);
         const len0 = WASM_VECTOR_LEN;
         wasm.visuals_pane(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr2 = r0;
+        var len2 = r1;
+        if (r3) {
+            ptr2 = 0; len2 = 0;
+            throw takeObject(r2);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export3(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
+ * The Field wells card for `{"lang", "opened", "catalog", "visuals"?, "query"?, "draft"?}` ([`format::wells`]).
+ * @param {string} arg
+ * @returns {string}
+ */
+export function wells_pane(arg) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(arg, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.wells_pane(retptr, ptr0, len0);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);

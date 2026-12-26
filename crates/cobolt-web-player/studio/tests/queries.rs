@@ -117,9 +117,9 @@ fn a_dropped_visual_reads_the_chosen_query() {
     assert!(e.contains("reads queries"), "{e}");
 }
 
-/// T5 (R1, R2, R4): the step bar in every language, the step an insight opens on, and the Data step's stage.
+/// T5 (R1, R2, R4): the step bar in every language, the step an insight opens on, and the Sources step's stage.
 #[test]
-fn the_three_steps_their_words_the_opening_step_and_the_data_step() {
+fn the_three_steps_their_words_the_opening_step_and_the_sources_step() {
     use cobolt_insight_studio::steps::{self, StepTexts, LANGS};
     use cobolt_insight_studio::{opening_step, sources_stage};
     for t in LANGS {
@@ -131,7 +131,7 @@ fn the_three_steps_their_words_the_opening_step_and_the_data_step() {
         assert_eq!(bar.matches("aria-pressed=\"true\"").count(), 1);
     }
 
-    // A query used and visuals: Visuals. No query and no model: Queries. No data source: Data.
+    // A query used and visuals: Design. No query and no model: Queries. No data source: Sources.
     let entry = query_entry(&sources());
     let full = request(vec![entry.clone()]);
     assert_eq!(opening_step(&full).unwrap(), "design");
@@ -144,7 +144,7 @@ fn the_three_steps_their_words_the_opening_step_and_the_data_step() {
     let empty = sources_stage(&v.to_string()).unwrap();
     assert!(empty.contains(StepTexts::of("en").needs_source) && empty.contains(StepTexts::of("en").add_in_ide), "{empty}");
 
-    // The Data step: every source listed; the one chosen with its columns and its first rows.
+    // The Sources step: every source listed; the one chosen with its columns and its first rows.
     let mut asked: Value = serde_json::from_str(&full).unwrap();
     asked["table"] = json!("ledger");
     asked["sample"] = json!({"table": "ledger", "columns": ["month", "revenue"], "rows": [["Jan", 1000], ["Feb", null]]});
@@ -187,7 +187,7 @@ fn the_queries_step_marks_the_used_queries_and_offers_to_use_the_open_one() {
     assert!(!alone.contains("data-flowact=\"use\"") && !alone.contains("fused"));
 }
 
-/// T5: on an insight with no model, the left rail's queries come from step 2: no new dataset over a raw table.
+/// T5: on an insight with no model, the Data card's queries come from step 2: no new dataset over a raw table.
 #[test]
 fn an_insight_on_no_model_makes_its_queries_in_step_2() {
     use cobolt_insight_studio::queries_pane;
@@ -198,9 +198,9 @@ fn an_insight_on_no_model_makes_its_queries_in_step_2() {
     assert!(pane.contains("data-mode=\"data\""), "{pane}");
 }
 
-/// T6 (R5, R6): *Add data source* in the Data step: the places, the tables ticked, a look, and Add, in every language.
+/// T6 (R5, R6): *Add data source* in the Sources step: the places, the tables ticked, a look, and Add, in every language.
 #[test]
-fn the_data_step_adds_a_data_source() {
+fn the_sources_step_adds_a_data_source() {
     use cobolt_insight_studio::sources_stage;
     use cobolt_insight_studio::steps::{StepTexts, LANGS};
     let mut v: Value = serde_json::from_str(&request(vec![])).unwrap();
@@ -262,7 +262,7 @@ fn the_data_step_adds_a_data_source() {
     assert!(s.contains("<form class=\"scsv\" data-service>") && s.contains("value=\"/orders?a=&quot;1&quot;\"") && s.contains(t.read_service), "{s}");
 }
 
-/// Spec 118 T27: the Queries pane opens a query's card with the fields its Output gives, and leads to it in the Queries
+/// Spec 118 T27: the Data card opens a query's card with the fields its Output gives, and leads to it in the Queries
 /// step, where it is changed.
 #[test]
 fn an_open_query_lists_its_fields_and_leads_to_the_queries_step() {

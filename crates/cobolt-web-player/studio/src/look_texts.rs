@@ -4,7 +4,7 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! The words of the Style tab (spec 125), a row each: English, Spanish, Portuguese, Japanese, Chinese, French.
+//! The words of the Styles tab (spec 125), a row each: English, Spanish, Portuguese, Japanese, Chinese, French.
 
 const CODES: [&str; 6] = ["en", "es", "pt", "ja", "zh", "fr"];
 
@@ -132,7 +132,7 @@ pub const WORDS: &[(&str, [&str; 6])] = &[
     ("drag_hint", ["Drag the visual to move it, or its corner to resize it. The arrow keys move it too, and with Shift they resize it.", "Arrastra el visual para moverlo, o su esquina para cambiar su tamaño. Las flechas también lo mueven y, con Mayús, cambian su tamaño.", "Arraste o visual para mudar de lugar, ou o canto dele para mudar o tamanho. As setas também movem e, com Shift, mudam o tamanho.", "ドラッグで移動、角のドラッグでサイズを変更します。矢印キーでも移動でき、Shift を押しながらだとサイズを変更します。", "拖动视觉对象可移动，拖动其角可调整大小。方向键也可移动，按住 Shift 则调整大小。", "Faites glisser le visuel pour le déplacer, ou son coin pour le redimensionner. Les flèches le déplacent aussi et, avec Maj, le redimensionnent."]),
     ("reset", ["Reset", "Restablecer", "Voltar ao tema", "リセット", "重置", "Rétablir"]),
     ("selected", ["{} visuals selected", "{} visuales seleccionados", "{} visuais selecionados", "{} 個のビジュアルを選択中", "已选择 {} 个视觉对象", "{} visuels sélectionnés"]),
-    ("selected_hint", ["The Style tab changes them together. To choose data and titles, select one.", "La pestaña Estilo los cambia juntos. Para elegir datos y títulos, selecciona uno.", "A aba Estilo muda todos juntos. Para escolher dados e títulos, selecione só um.", "［スタイル］タブでまとめて変更できます。データやタイトルは 1 つ選択して設定します。", "“样式”选项卡可一并更改它们。要选择数据和标题，请只选一个。", "L’onglet Style les modifie ensemble. Pour choisir données et titres, n’en sélectionnez qu’un."]),
+    ("selected_hint", ["The Styles tab changes them together. To choose data and titles, select one.", "La pestaña Estilos los cambia juntos. Para elegir datos y títulos, selecciona uno.", "A aba Estilos muda todos juntos. Para escolher dados e títulos, selecione só um.", "［スタイル］タブでまとめて変更できます。データやタイトルは 1 つ選択して設定します。", "“样式”选项卡可一并更改它们。要选择数据和标题，请只选一个。", "L’onglet Styles les modifie ensemble. Pour choisir données et titres, n’en sélectionnez qu’un."]),
 ];
 
 #[cfg(test)]

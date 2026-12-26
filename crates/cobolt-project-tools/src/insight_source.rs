@@ -987,7 +987,7 @@ impl Choice {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Adding tables: what the IDE's window, the Studio's Data step and the agents' `datasource_add` share
+// Adding tables: what the IDE's window, the Studio's Sources step and the agents' `datasource_add` share
 
 /// Where tables come from.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -4,10 +4,12 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! **The Visuals pane** (spec 117 §4.2, R16, A15; T35, M15): the twelve visuals the player draws, each added
-//! to the page by a click or by dragging it onto the canvas.
+//! **The Visuals card's Visual tab** (spec 117 §4.2, R16, A15; T35, M15): the twelve visuals the player draws. With a
+//! visual selected a click shows it as another kind; with none, a click, or dragging a tile onto the canvas, adds one
+//! to the page with the fields chosen. A tile whose kind lacks a field says which, and the kind that suits the fields
+//! chosen is marked ([`best`]).
 //!
-//! A new visual reads **the first data source's default query** (R16, T11): the source the Data pane marks
+//! With no field chosen, a new visual reads **the first data source's default query** (R16, T11): the source the Data pane marks
 //! *Default*, its query added to the insight when the insight has none yet, so visuals dropped on one source
 //! share it. Its slots are filled as a rebind fills them (T11, A15), so it is never in an error state: what
 //! cannot be filled is said, not failed. Its title follows its slots (`title_auto`), and it takes the first
@@ -18,10 +20,13 @@
 
 use cobolt_insight::fields::{default_query, first_available, query_fields, rebind, QueryField, Slot};
 use cobolt_insight::layout::{cards, DEFAULT_ROWS};
+use cobolt_insight::model::datasource::ColumnType;
 use cobolt_insight::model::insight::{Cell, FormFactor, Page, Visual, VisualKind};
 use serde_json::{json, Value};
 
+use crate::design_texts::word;
 use crate::doc::Doc;
+use crate::format::{counts, Target};
 use crate::{esc, icons};
 use crate::texts::Texts;
 
@@ -69,23 +74,89 @@ pub fn kind_label(kind: VisualKind, t: &Texts) -> &'static str {
     }
 }
 
-/// The pane's markup: a tile per visual, as the prototype's Visuals tab has them. Nothing can be added to a
+/// What a visual of `kind` still needs beside the fields `v` holds: "Add 1 dimension and 1 measure". None: it can draw.
+pub fn missing(kind: VisualKind, v: &Visual, t: &Texts) -> Option<String> {
+    let required = Slot::required(kind);
+    let measures = required.iter().filter(|s| s.wants_measure()).count();
+    let (d, m) = counts(v);
+    let some = |n: usize, one: &'static str, many: &'static str| match n {
+        0 => None,
+        1 => Some(word(t.code, one).to_string()),
+        n => Some(word(t.code, many).replacen("{}", &n.to_string(), 1)),
+    };
+    let dims = some((required.len() - measures).saturating_sub(d), "one_dim", "some_dims");
+    let measures = some(measures.saturating_sub(m), "one_measure", "some_measures");
+    let what = match (dims, measures) {
+        (None, None) => return None,
+        (Some(one), None) | (None, Some(one)) => one,
+        (Some(a), Some(b)) => word(t.code, "and").replace("{a}", &a).replace("{b}", &b),
+    };
+    Some(word(t.code, "add").replacen("{}", &what, 1))
+}
+
+/// Whether a field is a point in time: a date, or a column whose name says it holds one part of it.
+fn in_time(f: &QueryField) -> bool {
+    const PARTS: [&str; 10] = ["date", "day", "week", "month", "quarter", "year", "mes", "semana", "trimestre", "ano"];
+    f.ty == ColumnType::Date || f.name.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| PARTS.contains(&w))
+}
+
+/// The kind that suits the fields `v` holds: a number alone is a KPI; over time, a line; two numbers, a scatter; any
+/// other, columns. None without a measure: nothing draws one yet.
+pub fn best(v: &Visual, fields: &[QueryField]) -> Option<VisualKind> {
+    match counts(v) {
+        (_, 0) => None,
+        (0, _) => Some(VisualKind::Kpi),
+        _ if v.dim.as_deref().and_then(|d| fields.iter().find(|f| f.name == d)).is_some_and(in_time) => Some(VisualKind::Line),
+        (_, 1) => Some(VisualKind::Column),
+        _ => Some(VisualKind::Scatter),
+    }
+}
+
+/// The Visual tab's markup: a tile per visual, then the settings of the one selected. Nothing can be added to a
 /// read-only insight, nor without a data source.
-pub fn pane(doc: &Doc, t: &Texts) -> String {
+pub fn pane(doc: &Doc, target: Option<&Target>, t: &Texts) -> String {
+    let w = |k| esc(word(t.code, k));
     let off = doc.read_only.is_some() || doc.sources.is_empty();
-    let mut out = format!("<h4 class=\"cap\">{}</h4><div class=\"tiles\">", esc(t.drag_onto));
+    let placed = target.is_some_and(|x| x.placed);
+    // With no field chosen every kind can start, with the query's first ones.
+    let chosen = target.filter(|x| x.placed || counts(&x.visual) != (0, 0));
+    let fits = chosen.and_then(|x| {
+        let q = doc.insight.queries.iter().find(|q| q.id == x.visual.query)?;
+        best(&x.visual, &doc.fields(q, &doc.catalog().ok()?).ok()?)
+    });
+    let now = target.and_then(Target::kind);
+    let mut out = format!("<h4 class=\"cap\">{}</h4><div class=\"tiles\">", w(if placed { "change_to" } else { "choose_one" }));
     for (kind, name) in KINDS {
+        let needs = chosen.and_then(|x| missing(kind, &x.visual, t));
+        let label = kind_label(kind, t);
+        let on = now == Some(kind);
+        let title = needs.as_ref().map_or(label.to_string(), |n| format!("{label} — {n}"));
         out.push_str(&format!(
-            "<button type=\"button\" class=\"tile kind\" data-kind=\"{name}\" draggable=\"{}\" title=\"{3}\"{}>{}<span>{3}</span></button>",
-            !off,
+            "<button type=\"button\" class=\"tile kind{}{}\" data-kind=\"{name}\" draggable=\"{}\"{} title=\"{}\"{}>{}<span>{}</span>{}</button>",
+            if on { " on" } else { "" },
+            if needs.is_some() { " no" } else { "" },
+            !off && needs.is_none(),
+            if placed { format!(" aria-pressed=\"{on}\"") } else { String::new() },
+            esc(&title),
             if off { " disabled" } else { "" },
             icons::icon(name),
-            esc(kind_label(kind, t))
+            esc(label),
+            match needs {
+                Some(n) => format!("<small>{}</small>", esc(&n)),
+                None if fits == Some(kind) => format!("<small class=\"best\">{}</small>", w("best")),
+                None => String::new(),
+            }
         ));
     }
     out.push_str("</div>");
     let hint = if doc.sources.is_empty() { t.no_sources } else if doc.read_only.is_some() { t.read_only } else { t.drop_hint };
     out.push_str(&format!("<p class=\"muted hint\">{}</p>", esc(hint)));
+    if !off && chosen.is_none() {
+        out.push_str(&format!("<p class=\"muted hint\">{}</p>", w("start_hint")));
+    }
+    if let Some(x) = target.filter(|x| x.placed) {
+        out.push_str(&crate::format::settings(doc, &x.visual, t));
+    }
     out
 }
 
@@ -256,12 +327,17 @@ pub fn paste(doc: &Doc, page_id: Option<&str>, clip: &Value, t: &Texts) -> Resul
     Ok(Dropped { patch: Value::Array(patch), visual: visuals.last().cloned().unwrap_or_default(), visuals, title: titles(&added.iter().collect::<Vec<_>>()), needs: None })
 }
 
-/// Adds a visual of `kind` to page `page_id` (the first page when it is not found), reading `query`, the query chosen
-/// in the Studio (spec 124 R14). With none chosen, an insight on no model reads its first query, and one on a model
+/// Adds a visual of `kind` to page `page_id` (the first page when it is not found). `draft` is the new visual being put
+/// together: its fields are the ones chosen in the Field wells card, and a kind they are not enough for is refused with
+/// what it lacks. With no field chosen it reads `query`, the query chosen in the Studio (spec 124 R14), its first fields. With none chosen, an insight on no model reads its first query, and one on a model
 /// the default query of its first data source, as before.
-pub fn drop(doc: &Doc, page_id: Option<&str>, kind: VisualKind, query: Option<&str>, t: &Texts) -> Result<Dropped, String> {
+pub fn drop(doc: &Doc, page_id: Option<&str>, kind: VisualKind, query: Option<&str>, draft: Option<&Value>, t: &Texts) -> Result<Dropped, String> {
     if let Some(why) = &doc.read_only {
         return Err(why.clone());
+    }
+    let put = crate::format::target(doc, None, draft, query).map(|x| x.visual).filter(|v| counts(v) != (0, 0));
+    if let Some(needs) = put.as_ref().and_then(|v| missing(kind, v, t)) {
+        return Err(format!("{}: {needs}.", kind_label(kind, t)));
     }
     let mut insight = doc.insight.clone();
     let pi = page_id.and_then(|id| insight.pages.iter().position(|p| p.id == id)).unwrap_or(0);
@@ -301,7 +377,17 @@ pub fn drop(doc: &Doc, page_id: Option<&str>, kind: VisualKind, query: Option<&s
         "layout": { "desktop": { "x": cell.x, "y": cell.y, "w": cell.w, "h": cell.h } },
     }))
     .map_err(|e| e.to_string())?;
-    let rebound = rebind(&mut visual, &qid, &fields);
+    let needs = match put {
+        Some(v) => {
+            for slot in Slot::ALL {
+                slot.set(&mut visual, slot.get(&v).map(str::to_string));
+            }
+            visual.agg = v.agg;
+            crate::format::finish(&mut visual, &fields, t);
+            None
+        }
+        None => rebind(&mut visual, &qid, &fields).needs,
+    };
     visual.title = auto_title(&visual, &fields, t);
 
     // A file may leave an empty list out, and `-` needs the list: the first item adds the whole member.
@@ -317,5 +403,5 @@ pub fn drop(doc: &Doc, page_id: Option<&str>, kind: VisualKind, query: Option<&s
         true => json!({"op": "add", "path": format!("/pages/{pi}/visuals"), "value": [visual]}),
         false => json!({"op": "add", "path": format!("/pages/{pi}/visuals/-"), "value": visual}),
     });
-    Ok(Dropped { patch: Value::Array(patch), visuals: vec![visual.id.clone()], visual: visual.id, title: visual.title, needs: rebound.needs })
+    Ok(Dropped { patch: Value::Array(patch), visuals: vec![visual.id.clone()], visual: visual.id, title: visual.title, needs })
 }

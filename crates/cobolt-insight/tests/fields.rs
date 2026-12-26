@@ -180,7 +180,7 @@ fn fields_moving_a_visual_keeps_what_still_exists() {
     let r = rebind(&mut scatter, &id, &tickets);
     assert_eq!((scatter.measure.as_deref(), scatter.measure2.as_deref(), scatter.measure3.as_deref()), (Some("csat"), None, None));
     assert_eq!(r.cleared, [(Slot::Measure3, "orders".to_string())]);
-    assert_eq!(r.needs.as_deref(), Some("Needs a measure. Add one in Format → Data, or choose another data source."));
+    assert_eq!(r.needs.as_deref(), Some("Needs a measure. Add one in Field wells, or choose another query."));
 
     // Back to the ledger: everything it lost is filled again from its fields.
     let ledger = query_fields(&ins.queries[1], &cat).unwrap();

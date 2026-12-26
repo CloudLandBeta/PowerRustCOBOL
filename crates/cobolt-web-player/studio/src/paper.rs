@@ -555,15 +555,3 @@ pub fn page_settings(o: &mut String, page: &Page, t: &Texts, off: &str) {
     text(o, "page_name", w("name"), &page.name, off);
     let _ = write!(o, "<div class=\"row\"><button type=\"button\" class=\"reset\" data-pp=\"page_remove\"{off}>{}</button></div>", esc(w("remove_page")));
 }
-
-/// The templates (§12.8), as tiles: a click adds the page.
-pub fn templates(doc: &Doc, t: &Texts) -> String {
-    let w = |k| esc(word(t.code, k));
-    let off = if doc.read_only.is_some() { " disabled" } else { "" };
-    let mut o = format!("<h4 class=\"cap\">{}</h4><div class=\"tiles\">", w("templates"));
-    for key in crate::paper_templates::TEMPLATES {
-        let _ = write!(o, "<button type=\"button\" class=\"tile\" data-ptemplate=\"{key}\"{off}>{}<span>{}</span></button>", icons::icon("paper"), esc(word(t.code, key)));
-    }
-    let _ = write!(o, "</div><p class=\"muted hint\">{}</p>", w("templates_hint"));
-    o
-}

@@ -14,7 +14,7 @@ use cobolt_insight::model::semantic::SemanticModel;
 use cobolt_insight::model::{Aggregation, BandKind, ChartKind, ColumnType, Over, Paper, RowSource, What};
 use cobolt_insight::paper::{lay_out, Data, Item, Locale, Run};
 use cobolt_insight::validate::validate;
-use cobolt_insight_studio::{format_pane, page_add, paper_change, paper_copy, paper_view, templates_pane};
+use cobolt_insight_studio::{page_add, page_pane, paper_change, paper_copy, paper_view};
 use serde_json::{json, Value};
 
 macro_rules! fixture {
@@ -143,7 +143,6 @@ fn every_template_is_a_valid_page_in_every_language() {
             }
         }
         assert_eq!(s.page, "listing-2", "a second one has a name of its own");
-        assert!(templates_pane(&s.request(json!({}))).unwrap().contains("data-ptemplate=\"tpl_invoice\""));
     }
     let mut s = Studio::new("en");
     s.add("tpl_invoice");
@@ -370,9 +369,9 @@ fn kept_rows_and_pages_change_and_a_published_page_does_not() {
     s.change("page_remove", "", "");
     assert!(!s.insight["pages"].as_array().unwrap().iter().any(|p| p["id"] == "terms"));
 
-    // A dashboard page has its name and removal under the theme's settings.
+    // A dashboard page has its name and removal in the Page panel.
     s.page = s.insight["pages"][0]["id"].as_str().unwrap().into();
-    assert!(format_pane(&s.request(json!({}))).unwrap().contains("data-pp=\"page_name\""));
+    assert!(page_pane(&s.request(json!({}))).unwrap().contains("data-pp=\"page_name\""));
     while s.insight["pages"].as_array().unwrap().len() > 1 {
         s.page = s.insight["pages"][0]["id"].as_str().unwrap().into();
         s.change("page_remove", "", "");

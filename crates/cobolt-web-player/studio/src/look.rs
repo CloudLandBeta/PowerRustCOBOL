@@ -4,7 +4,7 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! **The Style tab** (spec 125): the theme gallery, and how the selected visuals look and move, or, with none selected,
+//! **The Styles tab** (spec 125): the theme gallery, and how the selected visuals look and move, or, with none selected,
 //! the insight's page.
 //!
 //! A control names the setting it changes by its path in the file (`shadow.alpha`, `fills.0.stops.1.color`), and shows
@@ -224,7 +224,7 @@ fn swatch(l: &Look, id: usize) -> String {
     )
 }
 
-/// The Style tab for the visuals `ids` on form factor `ff`, or for the insight when there are none.
+/// The Styles tab for the visuals `ids` on form factor `ff`; with none, the insight's look, for the Page panel.
 pub fn pane(doc: &Doc, ids: &[&str], ff: FormFactor, editing: Option<&Editing>, t: &Texts) -> String {
     let theme = &doc.insight.theme;
     let ids: Vec<&str> = ids.iter().copied().filter(|id| locate(doc, id).is_some()).collect();
@@ -233,6 +233,14 @@ pub fn pane(doc: &Doc, ids: &[&str], ff: FormFactor, editing: Option<&Editing>, 
         css_editor(&mut p, e);
         p.out.push_str("</div>");
         return p.out;
+    }
+    match ids.as_slice() {
+        [] => {}
+        [id] => {
+            let title = locate(doc, id).map_or("", |(pi, vi)| doc.insight.pages[pi].visuals[vi].title.as_str());
+            p.out.push_str(&format!("<h3 class=\"of\">{} <b>{}</b></h3>", esc(crate::design_texts::word(t.code, "style_of")), esc(title)));
+        }
+        many => p.out.push_str(&format!("<h3 class=\"of\">{}</h3>", esc(&p.w("selected").replacen("{}", &many.len().to_string(), 1)))),
     }
     gallery(&mut p, doc, &ids);
     let Some(first) = ids.first() else {
@@ -316,6 +324,9 @@ pub fn pane(doc: &Doc, ids: &[&str], ff: FormFactor, editing: Option<&Editing>, 
 
     if let ([id], Some((pi, _))) = (ids.as_slice(), locate(doc, first)) {
         position(&mut p, &cards(&doc.insight.pages[pi], ff), id, ff, t);
+    }
+    if ids.len() == 1 && doc.insight.pages.iter().map(|p| p.visuals.len()).sum::<usize>() > 1 {
+        p.out.push_str(&format!("<div class=\"row\"><button type=\"button\" class=\"btn every\" data-look=\"every\" data-value=\"\"{}>{}</button></div>", p.off, esc(crate::design_texts::word(t.code, "every"))));
     }
     p.out.push_str("</div>");
     p.out
@@ -684,7 +695,8 @@ fn style_ops(ops: &mut Vec<Value>, doc: &Doc, id: &str, new: Option<&Style>) -> 
     Ok(())
 }
 
-/// Applies `what` = `value` to the visuals `ids`, or to the insight when there are none.
+/// Applies `what` = `value` to the visuals `ids`, or to the insight when there are none. `every` gives the first one's
+/// style to every other visual of the insight.
 pub fn change(doc: &Doc, ids: &[&str], what: &str, value: &str, t: &Texts) -> Result<Changed, String> {
     if let Some(why) = &doc.read_only {
         return Err(why.clone());
@@ -721,6 +733,13 @@ pub fn change(doc: &Doc, ids: &[&str], what: &str, value: &str, t: &Texts) -> Re
             return Err(format!("{k}: {m}"));
         }
         ops.push(theme_patch(&new)?);
+    } else if what == "every" {
+        // One visual's own style on every other; one that follows the insight takes the others' own away.
+        let style = own(doc, ids[0]);
+        for v in doc.insight.pages.iter().flat_map(|p| &p.visuals).filter(|v| v.id != ids[0] && v.style.as_ref() != style) {
+            style_ops(&mut ops, doc, &v.id, style)?;
+        }
+        message = crate::design_texts::word(t.code, "every_done").to_string();
     } else {
         for id in ids {
             let (pi, vi) = locate(doc, id).ok_or_else(|| format!("the insight has no visual {id}"))?;

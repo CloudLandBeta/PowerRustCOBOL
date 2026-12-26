@@ -4,13 +4,13 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! Spec 125: the Style tab. A theme on one visual, on several and on the insight; every control's change as one patch
+//! Spec 125: the Styles tab. A theme on one visual, on several and on the insight; every control's change as one patch
 //! of the draft that validates; the insight's own CSS themes; moving, resizing and leaving the grid.
 
 use cobolt_insight::layout::cards;
 use cobolt_insight::look::BUILT_IN;
 use cobolt_insight::model::{Cell, FormFactor, Hover, Insight, StopColor};
-use cobolt_insight_studio::{copy_visual, look_change, look_pane, look_place, paste_visual, remove_visual, theme_check, theme_delete, theme_open, theme_save};
+use cobolt_insight_studio::{copy_visual, look_change, look_pane, look_place, page_pane, paste_visual, remove_visual, theme_check, theme_delete, theme_open, theme_save};
 use serde_json::{json, Value};
 
 fn example() -> Value {
@@ -89,7 +89,7 @@ fn every_control_changes_what_it_shows() {
         let doc = set(&example(), &[A], "theme", look);
         let doc = if look == "neon" { set(&set(&doc, &[A], "backdrop.anim", "waves"), &[A], "shadow", "on") } else { doc };
         for ids in [vec![A], vec![]] {
-            let html = look_pane(&request(&doc, json!({"visuals": ids}))).unwrap();
+            let html = if ids.is_empty() { page_pane(&request(&doc, json!({}))) } else { look_pane(&request(&doc, json!({"visuals": ids}))) }.unwrap();
             assert!(!html.contains("style="), "the CSP drops a style attribute");
             for tag in html.split('<').filter(|t| t.contains("data-look=\"")) {
                 let attr = |n: &str| tag.split(&format!(" {n}=\"")).nth(1).map(|v| v.split('"').next().unwrap().to_string());
@@ -173,7 +173,7 @@ fn a_theme_is_written_saved_worn_renamed_and_deleted() {
     assert!(save(&doc, &json!({"name": "glass", "css": ".visual { color: red }"}), &[]).unwrap_err().contains("is a theme of the Studio's"));
     assert!(save(&doc, &json!({"name": "x", "css": "\n.visual { background: url(a.png) }"}), &[]).unwrap_err().contains("line 2"));
     assert!(theme_check("pt", ".visual { nope: 1 }").contains("<li>line 1: ") && theme_check("pt", BUILT_IN[0].1).contains("O tema está certo."));
-    assert!(look_pane(&request(&doc, json!({"edit": {"name": "a\"<", "css": "</textarea>", "was": ""}}))).unwrap().contains("&lt;/textarea&gt;"));
+    assert!(page_pane(&request(&doc, json!({"edit": {"name": "a\"<", "css": "</textarea>", "was": ""}}))).unwrap().contains("&lt;/textarea&gt;"));
 }
 
 #[test]
@@ -240,7 +240,7 @@ fn the_page_takes_a_pattern_or_an_svg_file_cleaned() {
     use cobolt_insight::model::insight::{Anim, CanvasKind, Fit};
     let doc = example();
     let canvas = |d: &Value| typed(d).theme.canvas;
-    let pane = |d: &Value| look_pane(&request(d, json!({"visuals": []}))).unwrap();
+    let pane = |d: &Value| page_pane(&request(d, json!({}))).unwrap();
     assert!(pane(&doc).contains("data-look=\"canvas.picture\"") && !pane(&doc).contains("data-look=\"canvas.fit\""));
     let mut d = set(&set(&doc, &[], "canvas.anim", "waves"), &[], "canvas.picture", "blueprint");
     let c = canvas(&d);
