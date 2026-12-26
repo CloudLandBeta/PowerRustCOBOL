@@ -718,7 +718,7 @@ mod tests {
         let arg = script.strip_prefix("globalThis.prInsightSetView && globalThis.prInsightSetView(").and_then(|s| s.strip_suffix(')')).expect(&script);
         let text: String = serde_json::from_str(arg).unwrap();
         let told: Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(told, serde_json::json!({"formFactor": "phone", "mode": "kiosk", "kioskSeconds": cobolt_forms::viewer_insight::KIOSK_PAGE_SECONDS, "notes": false}));
+        assert_eq!(told, serde_json::json!({"formFactor": "phone", "mode": "kiosk", "kioskSeconds": cobolt_forms::viewer_insight::KIOSK_PAGE_SECONDS, "notes": false, "export": []}));
         assert_eq!(start_page_script("p\"2"), r#"globalThis.prInsightStartPage = "p\"2";"#, "a page id is a JSON string");
         let init = view_init_script(&PageView::of("Auto", "ReadOnly"));
         let first: Value = serde_json::from_str(init.strip_prefix("globalThis.prInsightView = ").and_then(|s| s.strip_suffix(';')).unwrap()).unwrap();

@@ -63,6 +63,10 @@ pub struct Insight {
     /// a version keeps what it was published with.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub notes: bool,
+    /// The formats its readers may save a page's data in, from the page itself ([`crate::export::Format`]): none unless
+    /// its developer lists them; a version keeps what it was published with.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub export: Vec<String>,
     /// Colors and background (§4.4).
     #[serde(default)]
     pub theme: Theme,

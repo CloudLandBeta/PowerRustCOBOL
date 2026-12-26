@@ -14,6 +14,8 @@
 //!
 //! - the page's `call` is the host's to check and send (`Host::insight_call`), and its `answer` comes
 //!   back through the same port;
+//! - the page's `save` is files of the data it shows, saved as downloads when the form allows an export
+//!   (`InsightAllowExport`): a sandboxed frame may not download;
 //! - the page's `note` becomes the Viewer's properties and events (`Host::insight_note`);
 //! - the form's `InsightFilters`, `Page` and `InsightFormFactor`/`InsightMode` reach the page as
 //!   `slicers`, `page` and `view` when they change ([`Inner::insight_sync`]).
@@ -99,7 +101,7 @@ fn view_of(tree: &cobolt_abi_host::tree::FormTree, ctl: usize) -> String {
     // The desktop's rule: `View1…`, with the unprefixed name reaching view 1 while that is still its default.
     let setting = |n: &str| vi::view_setting_with(|p| tree.get(ctl, p), n, 0);
     let (form_factor, mode) = (setting("InsightFormFactor"), setting("InsightMode"));
-    vi::view_json(&vi::PageView::shown(&tree.get(ctl, "Layout"), &form_factor, &mode).unwrap_or_else(|| vi::PageView::of(&form_factor, &mode)).with_notes(&setting("InsightAllowNotes")))
+    vi::view_json(&vi::PageView::shown(&tree.get(ctl, "Layout"), &form_factor, &mode).unwrap_or_else(|| vi::PageView::of(&form_factor, &mode)).with_notes(&setting("InsightAllowNotes")).with_export(&setting("InsightAllowExport")))
 }
 
 impl Inner {
@@ -194,6 +196,15 @@ impl Inner {
                     }
                 }
                 self.push(Inbox::Raw(Box::new(move |inner| inner.host.borrow_mut().insight_note(inst, ctl, &note))));
+            }
+            Some("save") => {
+                let Some(files) = Reflect::get(&d, &"files".into()).ok().and_then(|f| js_sys::JSON::stringify(&f).ok()).and_then(|s| s.as_string()) else { return };
+                let allowed = self.host.borrow().trees.get(&inst).is_some_and(|t| vi::exports(&vi::view_setting_with(|p| t.get(ctl, p), "InsightAllowExport", 0)));
+                if allowed {
+                    for (name, text) in vi::saved_files(&files) {
+                        crate::dom::save_text(&name, &text);
+                    }
+                }
             }
             _ => {}
         }

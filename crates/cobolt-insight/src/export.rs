@@ -29,6 +29,14 @@ pub enum Format {
 }
 
 impl Format {
+    /// Their names, in the order a page offers them.
+    pub const NAMES: [&'static str; 4] = ["CSV", "JSON", "XML", "SQL"];
+
+    /// The ones `list` names, as [`Format::NAMES`] writes them.
+    pub fn listed(list: &[String]) -> Vec<&'static str> {
+        Self::NAMES.into_iter().filter(|n| list.iter().any(|w| w.eq_ignore_ascii_case(n))).collect()
+    }
+
     /// The format `word` names, in any case.
     pub fn named(word: &str) -> Option<Format> {
         [("csv", Format::Csv), ("json", Format::Json), ("xml", Format::Xml), ("sql", Format::Sql)].into_iter().find(|(n, _)| n.eq_ignore_ascii_case(word)).map(|(_, f)| f)
@@ -70,6 +78,14 @@ pub fn of_board(doc: &PlayerDoc, page: &Page, data: &BoardData) -> Vec<Table> {
         Some(Table { id: v.id.clone(), title: v.title.clone(), columns: columns.iter().map(|c| column(c, fields)).collect(), rows })
     });
     answered.collect()
+}
+
+/// What a dashboard page's files do not have, for the person who saves them: the visuals that say something in place of
+/// their data, and the ones whose rows the Backend cut.
+pub fn left_out(page: &Page, data: &BoardData) -> Vec<String> {
+    let mut said = data.said(page);
+    said.extend(page.visuals.iter().filter(|v| data.answers.get(&v.id).is_some_and(|a| a.truncated)).map(|v| format!("{}: the Backend left rows out, so they are not in the file", v.title)));
+    said
 }
 
 /// The rows of a paper report page. A number column's values are numbers again.

@@ -346,6 +346,11 @@ fn the_page_panel_has_the_insights_colors_and_their_contrast() {
     let n = set(&doc, "notes", "true");
     assert_eq!(n["notes"], true);
     assert!(pane(&n).contains("data-change=\"notes\" checked"));
+    // The formats they may save a page's data in: none unless listed, kept in one order.
+    assert!(theme.contains("data-change=\"export-CSV\">") && !theme.contains("data-change=\"export-PDF\""), "{theme}");
+    let e = set(&set(&doc, "export-XML", "true"), "export-CSV", "true");
+    assert_eq!(e["export"], serde_json::json!(["CSV", "XML"]));
+    assert!(pane(&e).contains("data-change=\"export-XML\" checked"));
     let g = set(&doc, "card", "#101830");
     assert_eq!((g["theme"]["card"].as_str(), g["theme"]["canvas"]["anim"].as_str()), (Some("#101830"), Some("aurora")), "the rest of the theme is kept");
     assert!(pane(&g).contains("passes WCAG AAA"), "the Auto ink turns light on a dark card");

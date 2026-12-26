@@ -50,6 +50,7 @@ fn version_files(version: u32) -> Vec<(String, Vec<u8>)> {
         { "id": "f-region", "field": "region", "label": "Sales region", "kind": "values" },
         { "id": "f-revenue", "field": "revenue", "label": "Revenue", "kind": "range", "default": { "from": "5" } }])).unwrap();
     insight.notes = true;
+    insight.export = vec!["JSON".into(), "XML".into()];
     let doc = PlayerDoc::freeze(&insight, &Catalog::new(&sources, Some(&model)).unwrap()).unwrap();
     let dir = format!("{ROOT}/assets/web-player");
     let (js, wasm) = (std::fs::read(format!("{dir}/parts/insight/insight.js")).unwrap(), std::fs::read(format!("{dir}/parts/insight/insight_bg.wasm")).unwrap());
@@ -192,6 +193,9 @@ fn insight_viewer_chrome_a_web_forms_viewer_shows_a_verified_version_in_a_sandbo
     // files, before the frame loads its page (the frame fetches `index.html` itself).
     let swap_on_vouch: std::sync::Arc<std::sync::Mutex<Option<(std::path::PathBuf, Vec<u8>)>>> = Default::default();
     let swap = swap_on_vouch.clone();
+    // Whether the Backend has data for the channels' donut: only once the test comes to the export.
+    let has_data = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let answers = has_data.clone();
     let backend = Backend::start_answering(
         0,
         0,
@@ -201,6 +205,10 @@ fn insight_viewer_chrome_a_web_forms_viewer_shows_a_verified_version_in_a_sandbo
                 if let Some((path, bytes)) = swap.lock().unwrap().take() {
                     std::fs::write(path, bytes).unwrap();
                 }
+            }
+            if answers.load(std::sync::atomic::Ordering::Relaxed) && query_of(call).is_some_and(|q| q["IQ-VISUAL"] == "v-donut") {
+                let json = json!({ "columns": ["channel", "revenue"], "rows": [["Web", 1250.5], ["Store, north", 80]] }).to_string();
+                return json!({ "IA-STATUS": "00", "IA-MESSAGE": "", "IA-TRUNCATED": "N", "IA-JSON-LEN": json.len(), "IA-JSON": json });
             }
             insight_service(&root, call)
         }),
@@ -384,6 +392,34 @@ fn insight_viewer_chrome_a_web_forms_viewer_shows_a_verified_version_in_a_sandbo
     frame.eval("document.querySelector('.pr-insight-notes input[type=checkbox]').click(), true").unwrap();
     frame_wait(&mut frame, "document.querySelector('.pr-insight-thread')?.textContent.includes('Resolved by Ana Lima')", 10, "and is shown on demand");
     frame.eval("document.querySelector('.pr-insight-close').click(), true").unwrap();
+    // Export (§13): the formats the form allows, or the insight's own list; the files hold what the page shows, and the
+    // player saves them, as the sandboxed frame may not. The downloads are kept here instead of written to a disk.
+    page.eval("window.__saved = []; { const blobs = new Map(), make = URL.createObjectURL.bind(URL); URL.createObjectURL = b => { const u = make(b); blobs.set(u, b.text()); return u; }; const click = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { if (!this.download) return click.call(this); const name = this.download; blobs.get(this.href).then(text => __saved.push({ name, text })); }; } true").unwrap();
+    let offers = |frame: &mut Page| frame.eval("(() => { const e = document.querySelector('.pr-insight-export'); return e.hidden ? 'hidden' : [...e.querySelectorAll('button')].map(b => b.textContent).join(); })()").unwrap();
+    assert_eq!(offers(&mut frame), "hidden", "the form allows no export yet");
+    has_data.store(true, std::sync::atomic::Ordering::Relaxed);
+    // Without the range every visual with a revenue is asked again.
+    bar(&mut frame, "bar.querySelector('button[data-clear=revenue]').click()");
+    frame_wait(&mut frame, "!document.querySelector('[data-visual=\"v-donut\"] .pr-insight-message')", 10, "the donut has its data");
+    page.eval("__pr.set('InsightAllowExport', 'CSV, PDF')").unwrap();
+    frame_wait(&mut frame, "!document.querySelector('.pr-insight-export').hidden", 10, "InsightAllowExport shows the button");
+    assert_eq!(offers(&mut frame), "CSV", "the formats of data the form lists");
+    let save = |frame: &mut Page, page: &mut Page, n: usize| {
+        frame.eval("document.querySelector('.pr-insight-export summary').click(), document.querySelector('.pr-insight-export button').click(), true").unwrap();
+        page.wait_for(&format!("__saved.length === {n}"), 10).unwrap_or_else(|e| panic!("nothing was saved: {e}\nframe: {:#?}", frame.console));
+        page.eval(&format!("JSON.stringify(__saved[{}])", n - 1)).unwrap().as_str().map(|s| serde_json::from_str::<Value>(s).unwrap()).unwrap()
+    };
+    assert_eq!(save(&mut frame, &mut page, 1), json!({ "name": format!("{ID}-overview.csv"), "text": "channel,revenue\r\nWeb,1250.5\r\n\"Store, north\",80\r\n" }));
+    assert!(frame.eval("document.querySelector('.pr-insight-export').open").unwrap() == false, "the list closes");
+    page.eval("__pr.set('InsightAllowExport', 'Insight')").unwrap();
+    frame_wait(&mut frame, "document.querySelectorAll('.pr-insight-export button').length === 2", 10, "the insight's own list");
+    assert_eq!(offers(&mut frame), "JSON,XML");
+    let json_file = save(&mut frame, &mut page, 2);
+    assert!(json_file["name"] == format!("{ID}-overview.json") && serde_json::from_str::<Value>(json_file["text"].as_str().unwrap()).unwrap().to_string().contains("Store, north"), "{json_file}");
+    // The form took it back: the button goes.
+    page.eval("__pr.set('InsightAllowExport', '')").unwrap();
+    frame_wait(&mut frame, "document.querySelector('.pr-insight-export').hidden", 10, "an empty InsightAllowExport hides the button");
+    has_data.store(false, std::sync::atomic::Ordering::Relaxed);
     // The mode reaches the page.
     page.eval("__pr.set('InsightMode', 'ReadOnly')").unwrap();
     frame_wait(&mut frame, "document.querySelector('[data-mode]')?.dataset.mode === 'readonly'", 10, "InsightMode ReadOnly reaches the page");

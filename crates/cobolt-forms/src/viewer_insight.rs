@@ -297,6 +297,9 @@ pub struct PageView {
     pub mode: String,
     /// `InsightAllowNotes`: the page shows the insight's notes, when the insight takes them (M10).
     pub notes: bool,
+    /// `InsightAllowExport`, as the page is told it: the formats of data its **Export** button offers, and
+    /// [`EXPORT_BY_INSIGHT`] when the insight's own list decides.
+    pub export: Vec<&'static str>,
 }
 
 /// How long a `Kiosk` view shows each page before the next, in seconds; a click, a drag or a chip
@@ -315,12 +318,21 @@ impl PageView {
             m @ ("readonly" | "kiosk") => m.to_string(),
             _ => "interactive".to_string(),
         };
-        PageView { form_factor: ff, mode, notes: false }
+        PageView { form_factor: ff, mode, notes: false, export: Vec::new() }
     }
 
     /// The same, with `InsightAllowNotes` as the form says it: the page shows the insight's notes.
     pub fn with_notes(self, allowed: &str) -> PageView {
         PageView { notes: allowed.trim().eq_ignore_ascii_case("true"), ..self }
+    }
+
+    /// The same, with `InsightAllowExport` as the form says it: what the page's own **Export** button offers.
+    pub fn with_export(self, allowed: &str) -> PageView {
+        let mut export: Vec<_> = cobolt_insight::export::Format::NAMES.into_iter().filter(|f| export_allowed(allowed, f)).collect();
+        if export_by_insight(allowed) {
+            export.push(EXPORT_BY_INSIGHT);
+        }
+        PageView { export, ..self }
     }
 
     /// The view of a Viewer's `Layout`, `InsightFormFactor` and `InsightMode`: the paper layouts are the page's own
@@ -432,6 +444,30 @@ pub fn export_allowed(allowed: &str, format: &str) -> bool {
         .map(str::trim)
         .filter(|w| !w.is_empty())
         .any(|w| w.eq_ignore_ascii_case("all") || w.eq_ignore_ascii_case(format))
+}
+
+/// Whether `InsightAllowExport` (`allowed`) lets the page's own **Export** button save anything.
+pub fn exports(allowed: &str) -> bool {
+    !PageView::of("", "").with_export(allowed).export.is_empty()
+}
+
+/// The files a page asks a browser host to save, `[{"name", "text"}]`: each a file of data
+/// ([`cobolt_insight::export::Format`]), its name a plain one. Anything else in the list is not saved.
+pub fn saved_files(json: &str) -> Vec<(String, String)> {
+    let plain = |n: &str| {
+        !n.starts_with('.') && n.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) && n.rsplit_once('.').is_some_and(|(_, x)| cobolt_insight::export::Format::named(x).is_some())
+    };
+    let files: Vec<Value> = serde_json::from_str(json).unwrap_or_default();
+    let file = |f: &Value| Some((f.get("name")?.as_str().filter(|n| plain(n))?.to_string(), f.get("text")?.as_str()?.to_string()));
+    files.iter().filter_map(file).collect()
+}
+
+/// The word of `InsightAllowExport` that allows the formats the insight itself lists (its *Readers can export*).
+pub const EXPORT_BY_INSIGHT: &str = "Insight";
+
+/// Whether `InsightAllowExport` (`allowed`) leaves it to the insight.
+pub fn export_by_insight(allowed: &str) -> bool {
+    allowed.split([',', ';', ' ']).any(|w| w.trim().eq_ignore_ascii_case(EXPORT_BY_INSIGHT))
 }
 
 /// An insight a running Viewer shows: the version the reference resolved to and its definition.
@@ -684,7 +720,7 @@ pub const ASK_LATER: &str =
 /// `LastError` for `InsightAsk` while the ask bar is off.
 pub const ASK_BAR_OFF: &str = "InsightAsk needs the ask bar: set InsightAskBar to true first";
 /// `LastError` for `InsightExport` in a browser, whose program has no files.
-pub const EXPORT_IN_BROWSER: &str = "InsightExport writes a file, which a program in a browser cannot do: export from a desktop form, or print the page from the page itself";
+pub const EXPORT_IN_BROWSER: &str = "InsightExport writes a file, which a program in a browser cannot do: the reader exports the page with its own Export button, for the formats InsightAllowExport lists";
 /// `LastError` for `SaveAs` on an insight (§11.2).
 pub const SAVE_AS_REFUSED: &str =
     "SaveAs has no original bytes to write for an insight: use SaveAsPdf for the current page, or InsightExport for its data";
@@ -729,7 +765,8 @@ pub enum MethodDone {
     /// `InsightRefresh` on a Viewer showing an insight: the host reads the insight's record again.
     Refresh,
     /// `InsightExport`, allowed: the host writes the current page at `path`, in one of [`EXPORT_FORMATS`].
-    Export { format: &'static str, path: String },
+    /// `if_listed`: only when the insight itself lists the format ([`EXPORT_BY_INSIGHT`]).
+    Export { format: &'static str, path: String, if_listed: bool },
 }
 
 fn truthy(s: &str) -> bool {
@@ -818,11 +855,14 @@ pub fn method(side: &mut dyn InsightSide, m: &str, args: &[String]) -> Option<Me
             let (word, path) = (arg(0), arg(1));
             match export_format(&word) {
                 None => fail(side, format!("InsightExport writes {}; \"{word}\" is not one of them", EXPORT_FORMATS.join(", "))),
-                Some(f) if !export_allowed(&view1(side, "InsightAllowExport"), f) => {
+                Some(f) if !export_allowed(&view1(side, "InsightAllowExport"), f) && !export_by_insight(&view1(side, "InsightAllowExport")) => {
                     fail(side, format!("InsightAllowExport does not list {f}: add it to the list to allow this export"))
                 }
                 Some(_) if path.is_empty() => fail(side, "InsightExport names the file to write: InsightExport(format, path)"),
-                Some(format) => return Some(MethodDone::Export { format, path }),
+                Some(format) => {
+                    let if_listed = !export_allowed(&view1(side, "InsightAllowExport"), format);
+                    return Some(MethodDone::Export { format, path, if_listed });
+                }
             }
         }
         _ => return Some(MethodDone::Refresh),
@@ -967,6 +1007,7 @@ pub fn standalone_form(form: &str, id: &str, title: &str) -> String {
     <Property name=\"AccessibleLabel\">{title}</Property>\n\
     <Property name=\"Source\">{SCHEME}{id}@Live</Property>\n\
     <Property name=\"InsightAllowNotes\">true</Property>\n\
+    <Property name=\"InsightAllowExport\">{EXPORT_BY_INSIGHT}</Property>\n\
   </Control>\n\
 </Form>\n",
         form = attr(form),
@@ -1120,13 +1161,14 @@ pub fn page_note(body: &Value) -> Option<PageNote> {
 }
 
 /// How the page is laid out and used (`InsightFormFactor`, `InsightMode`), as the page reads it:
-/// `InsightAllowNotes`: `{formFactor, mode, kioskSeconds, notes}`.
+/// `InsightAllowNotes`, `InsightAllowExport`: `{formFactor, mode, kioskSeconds, notes, export}`.
 pub fn view_json(view: &PageView) -> String {
     serde_json::json!({
         "formFactor": view.form_factor,
         "mode": view.mode,
         "kioskSeconds": KIOSK_PAGE_SECONDS,
         "notes": view.notes,
+        "export": view.export,
     })
     .to_string()
 }
@@ -1190,10 +1232,13 @@ mod tests {
 
     #[test]
     fn a_views_form_factor_and_mode_reach_the_page_and_paper_shows_the_print_layout() {
-        assert_eq!(PageView::of("Auto", "Interactive"), PageView { form_factor: String::new(), mode: "interactive".into(), notes: false });
-        assert_eq!(PageView::of(" phone ", "ReadOnly"), PageView { form_factor: "phone".into(), mode: "readonly".into(), notes: false });
-        assert_eq!(PageView::of("Paper", "nonsense"), PageView { form_factor: "paper".into(), mode: "interactive".into(), notes: false });
+        assert_eq!(PageView::of("Auto", "Interactive"), PageView { form_factor: String::new(), mode: "interactive".into(), notes: false, export: Vec::new() });
+        assert_eq!(PageView::of(" phone ", "ReadOnly"), PageView { form_factor: "phone".into(), mode: "readonly".into(), notes: false, export: Vec::new() });
+        assert_eq!(PageView::of("Paper", "nonsense"), PageView { form_factor: "paper".into(), mode: "interactive".into(), notes: false, export: Vec::new() });
         assert!(PageView::of("", "").with_notes(" True ").notes && !PageView::of("", "").with_notes("false").notes);
+        let export = |allowed: &str| PageView::of("", "").with_export(allowed).export;
+        assert_eq!((export(""), export("pdf; csv"), export("All")), (vec![], vec!["CSV"], vec!["CSV", "JSON", "XML", "SQL"]), "the page offers data; it prints by itself");
+        assert_eq!((export("insight"), export("Insight,SQL")), (vec!["Insight"], vec!["SQL", "Insight"]), "the insight's own list decides");
         let shown = |layout: &str, ff: &str| PageView::shown(layout, ff, "").map(|v| v.form_factor);
         assert_eq!((shown("Web", "Phone").as_deref(), shown("Web", "Paper").as_deref(), shown("Print", "Phone").as_deref()), (Some("phone"), Some("paper"), Some("paper")));
         assert_eq!((shown("Raw", "Auto"), shown("Streamed", "Auto")), (None, None), "the Viewer paints these");
@@ -1361,6 +1406,7 @@ mod tests {
         assert_eq!((prop("Source").as_str(), prop("Dock").as_str()), ("insight:sales-2026@Live", "Fill"));
         assert!(v.get_prop("ShowToolbar").is_some_and(|p| !p.as_bool()), "no toolbar");
         assert!(v.get_prop("InsightAllowNotes").is_some_and(|p| p.as_bool()), "an insight that takes notes shows them on its own page");
+        assert_eq!(v.get_prop("InsightAllowExport").map(|p| p.as_str().to_string()).as_deref(), Some("Insight"), "its own page offers the formats the insight lists");
         assert!(matches!(insight_reference(&prop("Source")), Some(Ok(r)) if r.name == "sales-2026" && r.pin == InsightPin::Live));
     }
 
@@ -1428,7 +1474,7 @@ mod tests {
         assert!(side.get("LastError").starts_with("InsightAllowExport does not list CSV"), "{}", side.get("LastError"));
         side.set("InsightAllowExport", "CSV".into());
         side.set("LastError", String::new());
-        assert_eq!(call(&mut side, "INSIGHTEXPORT", &["csv", "a.csv "]), Some(MethodDone::Export { format: "CSV", path: "a.csv".into() }));
+        assert_eq!(call(&mut side, "INSIGHTEXPORT", &["csv", "a.csv "]), Some(MethodDone::Export { format: "CSV", path: "a.csv".into(), if_listed: false }));
         assert!(side.events.is_empty() && side.get("LastError").is_empty(), "the host writes it, and says how it went");
 
         // The record is read again by the host, from where it is.
@@ -1579,6 +1625,12 @@ mod tests {
         assert!(export_allowed("All", "XML"));
         assert_eq!(export_format(" json "), Some("JSON"));
         assert_eq!(export_format("xlsx"), None);
+        assert!(export_by_insight(" insight ") && export_by_insight("PDF,Insight") && !export_by_insight("All"));
+        assert!(!export_allowed("Insight", "CSV"), "the insight's own list says it");
+        assert!(exports("Insight") && exports("SQL") && !exports("PDF, PNG") && !exports(""));
+        let files = r#"[{"name":"sales-overview.csv","text":"a\r\n"},{"name":"../x.csv","text":""},{"name":"x.html","text":"<b>"},{"name":".csv","text":""},{"name":"y.json"}]"#;
+        assert_eq!(saved_files(files), [("sales-overview.csv".to_string(), "a\r\n".to_string())], "data files with plain names only");
+        assert!(saved_files("no").is_empty());
         for (name, _) in SETTINGS {
             assert!(name.starts_with("Insight"), "{name}");
         }

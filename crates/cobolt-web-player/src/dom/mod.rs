@@ -29,7 +29,7 @@ mod h;
 mod instance;
 mod motion;
 mod ops;
-pub(crate) use ops::fetch_bytes;
+pub(crate) use ops::{fetch_bytes, save_text};
 mod payload;
 mod reactive;
 mod sheets;

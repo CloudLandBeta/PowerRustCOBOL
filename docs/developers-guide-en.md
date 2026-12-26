@@ -23079,7 +23079,25 @@ them.
 A paper report page exports the rows it prints. `onSaveComplete` is raised once everything is written.
 When a visual could not be read, or the Backend left rows out, the rest is written and `LastError` says
 which. When nothing could be read, or a file could not be written, `onError` is raised. A file already
-at that name is replaced. In a browser, a program cannot write files, so `InsightExport` raises `onError`.
+at that name is replaced. In a browser, a program cannot write files, so `InsightExport` raises `onError`,
+and the page has a button instead.
+
+**The page's Export button.** In a browser, on a web or a mobile form, an **Export** button at the top of
+the insight's page saves its data as `CSV`, `JSON`, `XML` or `SQL`, in the files the table above describes,
+in the browser's downloads. The files hold what the page shows at that moment and nothing is asked of the
+Backend again. The button is there for the formats the Viewer's `InsightAllowExport` lists.
+
+The insight can have a list of its own. In the Studio, open **Page**, beside the page tabs, tick the formats
+under **Readers can save the data of a page as**, and publish: each version keeps the list it was published
+with. The page of its own that a Web project gives an insight (27.8) offers those formats without a setting.
+On a form, write `Insight` in `InsightAllowExport` to allow them:
+
+```cobol
+           SET     VWR-SALES::InsightAllowExport TO    "Insight"
+```
+
+To save the page as a PDF, the reader uses **Print or save as PDF**. The Viewer of a desktop form has no
+**Export** button: give it one of your own that calls `InsightExport`.
 
 **Properties.** These are per view: the unprefixed name is view 1's, and `View2Insight…` is the
 second view's when the Viewer is split.
@@ -23092,7 +23110,7 @@ second view's when the Viewer is split.
 | `InsightIdentity` | The AwsCognito control of the same form whose signed-in user the insight's data calls are made as, so the model's row and column policies apply to that user. Each call carries that user's access token, read when the call is made; the page never sees it. With no one signed in, the calls fail and the visuals say so. A name that is not an AwsCognito control of the form sets `LastError` and raises `onError`, and the insight does not run. Leave it empty to read the data as the application (its `COBOLT_BACKEND_TOKEN`, or no token), or as the computer's user on a local Backend: see *The computer's user* below. The Backend must accept the user pool's tokens: see the note below. |
 | `InsightBackendConfig` | On a desktop form, the name of the Backend the data comes from, such as `HEAD-OFFICE`; empty for the application's own. The environment holds the address and the token under that name (24.5). It is a name, never an address. A name the environment does not hold writes `LastError` and raises `onError`, and the insight does not run. On the web and on mobile the page uses the application's Backend. |
 | `InsightAllowNotes` | Shows the insight's notes, when the insight takes them: see *Notes* below. Off by default. |
-| `InsightAllowExport` | The formats `InsightExport` may write, separated by commas (`CSV,JSON,PDF`), or `All`. Empty, the default, allows none. |
+| `InsightAllowExport` | The formats an export may have, separated by commas (`CSV,JSON,PDF`), or `All`. `Insight` stands for the formats the insight itself lists. They hold for `InsightExport` and, in a browser, for the page's **Export** button. Empty, the default, allows none. |
 | `InsightAllowShare` | Lets `Share()` hand the page to the operating system as a PDF, on a desktop form. Off by default. |
 | `InsightAskBar` | Permission for asking in words, which comes with a later version. Off by default. |
 | `InsightVersion` | Read-only: the version shown, with `@Live` resolved. |

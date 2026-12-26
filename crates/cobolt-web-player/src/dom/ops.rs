@@ -23,6 +23,27 @@ use crate::view::shell::{DialogSpec, Route as AppRoute, Toast};
 use crate::view::{Empty, ViewCtx};
 use cobolt_forms::snackbar::{SnackAnchor, SnackCategory, StackOrder};
 
+/// Saves `text` as a download named `name`: a Blob and an object URL, so the bytes stay in the page and nothing is sent
+/// anywhere.
+pub(crate) fn save_text(name: &str, text: &str) {
+    let Some(doc) = web_sys::window().and_then(|w| w.document()) else { return };
+    let Some(body) = doc.body() else { return };
+    let parts = js_sys::Array::new();
+    parts.push(&text.into());
+    let Ok(blob) = web_sys::Blob::new_with_str_sequence(&parts) else { return };
+    let Ok(url) = web_sys::Url::create_object_url_with_blob(&blob) else { return };
+    let a = h::el(&doc, "a", &[]);
+    h::attr(&a, "href", &url);
+    let safe: String = name.chars().filter(|c| !c.is_control() && !matches!(c, '/' | '\\')).collect();
+    h::attr(&a, "download", if safe.is_empty() { "download" } else { &safe });
+    h::append(&body, &a);
+    if let Ok(h) = a.clone().dyn_into::<web_sys::HtmlElement>() {
+        h.click();
+    }
+    a.remove();
+    let _ = web_sys::Url::revoke_object_url(&url);
+}
+
 impl Shared {
     pub(super) fn on_effect(self: &Rc<Self>, inner: &Rc<Inner>, e: &Effect) {
         match e {
@@ -39,7 +60,7 @@ impl Shared {
                     self.doc.set_title(t);
                 }
             }
-            Effect::Download { name, text } => self.download(name, text),
+            Effect::Download { name, text } => save_text(name, text),
             Effect::Clipboard(text) => {
                 if let Some(w) = web_sys::window() {
                     let nav: JsValue = w.navigator().into();
@@ -118,24 +139,6 @@ impl Shared {
         if let Ok(mut st) = self.state.try_borrow_mut() {
             st.timers.insert((u32::MAX - id, 0), (id as u64, t));
         }
-    }
-
-    fn download(&self, name: &str, text: &str) {
-        // A Blob and an object URL: the bytes stay in the page; nothing is sent anywhere.
-        let parts = js_sys::Array::new();
-        parts.push(&text.into());
-        let Ok(blob) = web_sys::Blob::new_with_str_sequence(&parts) else { return };
-        let Ok(url) = web_sys::Url::create_object_url_with_blob(&blob) else { return };
-        let a = h::el(&self.doc, "a", &[]);
-        h::attr(&a, "href", &url);
-        let safe: String = name.chars().filter(|c| !c.is_control() && !matches!(c, '/' | '\\')).collect();
-        h::attr(&a, "download", if safe.is_empty() { "download" } else { &safe });
-        h::append(&self.root, &a);
-        if let Ok(h) = a.clone().dyn_into::<web_sys::HtmlElement>() {
-            h.click();
-        }
-        a.remove();
-        let _ = web_sys::Url::revoke_object_url(&url);
     }
 
     /// `url` as the browser's URL parser resolves it against the page (WASM-006 Q6): percent-encoded, an
@@ -494,7 +497,7 @@ impl Shared {
             }
             Act::Notice(t) => self.notice(&t),
             Act::Follow(plan) => self.follow(inner, inst, ctl, &plan),
-            Act::Download { name, text } => self.download(&name, &text),
+            Act::Download { name, text } => save_text(&name, &text),
             Act::OpenWindow { url, target, features, rel } => {
                 let feat = if rel.contains("noopener") || features.is_empty() { format!("{features},noopener") } else { features };
                 if let Some(w) = web_sys::window() {

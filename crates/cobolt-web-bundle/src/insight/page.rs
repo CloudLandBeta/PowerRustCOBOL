@@ -10,6 +10,7 @@
 //! so the same input gives the same bytes. `{{TITLE}}`, `{{CSS_SRI}}` and `{{JS_SRI}}` in the page are
 //! filled by [`super::assemble_insight_bundle`].
 
+use super::export::{EXPORT_CSS, EXPORT_JS};
 use super::look::LOOK_JS;
 use super::notes::{NOTES_CSS, NOTES_JS};
 use super::sheets::SHEETS_JS;
@@ -38,6 +39,7 @@ pub fn index_html() -> String {
 <main id="pr-insight" class="pr-insight">
   <div class="pr-insight-head">
     <nav class="pr-insight-tabs" aria-label="Pages" hidden></nav>
+    <details class="pr-insight-export" hidden><summary>Export</summary><div></div></details>
     <button type="button" class="pr-insight-notes-open" aria-expanded="false" hidden>Notes</button>
   </div>
   <div class="pr-insight-bar" role="group" aria-label="Filters"></div>
@@ -290,6 +292,7 @@ body { margin: 0; }
 "###,
     );
     s.push_str(NOTES_CSS);
+    s.push_str(EXPORT_CSS);
     s
 }
 
@@ -325,17 +328,20 @@ pub fn index_js() -> String {
 // `globalThis.prInsightSetSlicers(json)` with the application's slicers (a form's InsightFilters:
 // field names and values, never SQL), and `globalThis.prInsightSetView(json)` with how the page is
 // laid out and used (a form's InsightFormFactor and InsightMode): `{formFactor, mode, kioskSeconds,
-// notes}`, where `formFactor` is `desktop`, `tablet`, `phone`, `paper` (the page as the sheets it prints on) or empty (the page's
+// notes, export}`, where `formFactor` is `desktop`, `tablet`, `phone`, `paper` (the page as the sheets it prints on) or empty (the page's
 // own width chooses), and
 // `mode` is `interactive`, `readonly` (a click or a drag selects nothing) or `kiosk` (the next page
 // every `kioskSeconds`, the wait starting again at each gesture). A host may set
 // `globalThis.prInsightView` to the same object before this script runs, for the first layout.
 //
+// A host that can save a file offers `save(files)`, `files` being `[{name, text}]`: the page then has an Export button with
+// the formats of the view's `export` (`Insight` there: the ones the insight lists).
+//
 // The desktop web view injects it. A deployed application's player shows the page in a sandboxed
 // frame instead (plan §10.6), where nothing can be injected: with no host and a parent, the page posts
 // `{t: 'pr-insight-hello'}` to its parent and takes one MessagePort, from its parent only, in a
 // `{t: 'pr-insight-host', view}` answer. Over that port it sends `{t: 'call', id, frame}` and
-// `{t: 'note', note}`, and it hears `{t: 'answer', id, ok, returning | error}`, `{t: 'slicers', json}`,
+// `{t: 'note', note}` and `{t: 'save', files}`, and it hears `{t: 'answer', id, ok, returning | error}`, `{t: 'slicers', json}`,
 // `{t: 'page', id}` and `{t: 'view', json}`. The frame's origin is opaque, so the page can reach
 // neither the player's document nor its storage. Without a host the page is laid out and says where
 // to open it.
@@ -370,7 +376,7 @@ const state = {
   running: new Map(), // visual id → its animation's token
   brushing: null,
   suppressClick: false,
-  view: { formFactor: '', mode: 'interactive', kioskSeconds: 30, notes: false }, // prInsightSetView
+  view: { formFactor: '', mode: 'interactive', kioskSeconds: 30, notes: false, export: [] }, // prInsightSetView
 };
 
 const call = (fn, arg) => JSON.parse(part[fn](JSON.stringify(arg)));
@@ -785,12 +791,13 @@ function setView(v) {
   const seconds = Number(v?.kioskSeconds) > 0 ? Number(v.kioskSeconds) : 30;
   const changed = ff !== state.view.formFactor;
   const was = state.view.mode;
-  state.view = { formFactor: ff, mode, kioskSeconds: seconds, notes: v?.notes === true };
+  state.view = { formFactor: ff, mode, kioskSeconds: seconds, notes: v?.notes === true, export: Array.isArray(v?.export) ? v.export.map(String) : [] };
   root.dataset.mode = mode;
   if (mode !== was) renderChips(currentChips); // a chip's × is off in ReadOnly, and so is the bar
   bar.inert = mode === 'readonly';
   if (changed && state.page && !state.report) layout(false);
   notesShown();
+  exportShown();
   kioskWait();
 }
 
@@ -817,6 +824,7 @@ function kioskWait() {
 "###,
     );
     s.push_str(NOTES_JS);
+    s.push_str(EXPORT_JS);
     s.push_str(
         r###"
 // ── start ─────────────────────────────────────────────────────────────────────
@@ -860,6 +868,7 @@ function frameHost() {
           port.postMessage({ t: 'call', id, frame });
         }),
         note: (o) => port.postMessage({ t: 'note', note: o }),
+        save: (files) => port.postMessage({ t: 'save', files }),
       });
     }
     addEventListener('message', hello);
@@ -901,12 +910,14 @@ async function start() {
   state.started = true;
   notes.takes = summary.notes === true;
   notes.pages = summary.pages;
+  exportable = summary.export || [];
   note({ note: 'ready' });
   // The page the application asked for before the page started (a desktop host names it beforehand, a browser host
   // as soon as it hears the hello), when the insight has it; else the first.
   const wanted = state.wanted || String(globalThis.prInsightStartPage || '');
   const shown = show(summary.pages.some((p) => p.id === wanted) ? wanted : summary.pages[0].id);
   notesShown();
+  exportShown();
   await shown;
 }
 

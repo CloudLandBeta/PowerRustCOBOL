@@ -1,6 +1,17 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.285 — 2026-12-24
+
+**An insight's page has an Export button in a browser (spec 117 §12.7, §13).** On a web or a mobile form, and on the page of its own a Web project gives an insight, the reader saves what the page shows as `CSV`, `JSON`, `XML` or `SQL`, in the browser's downloads.
+
+- **What the page shows, and no more.** The files are made in the page from the answers it already has, with the reader's filters. Nothing more is asked of the Backend, so what a policy hides is in no file. A paper report page saves the rows it prints. A visual without data, or with rows left out, is named on the page.
+- **Who allows it.** The form's `InsightAllowExport` lists the formats, as for `InsightExport`, and is empty until you do. It takes a new word, `Insight`: the formats the insight itself lists, chosen in the Studio under **Page**, **Readers can save the data of a page as**. The insight's own page uses that list. A page that is only read (`ReadOnly`) can still be saved; one in `Kiosk` cannot.
+- The page runs in a sandboxed frame that may not download, so it hands the files to the Viewer, which checks the form's permission again and saves only data files with plain names.
+- `InsightExport` on a desktop form accepts `Insight` too. The desktop Viewer has no button.
+- The reference no longer says that `InsightExport` comes in a later version.
+- **Publish an insight again**, and build the web or mobile application again, to have the button.
+
 ## 2.1.284 — 2026-12-24
 
 **Fixed: an insight's columns stand over their labels (BUG-025).** With one measure, a column chart drew each column to the left of its label, as if a second one would stand beside it, and a column as tall as the chart had no value over it. Each column now stands in the middle of its place, as wide as a stacked one, and every value shows. The bar chart takes the same spacing. The Chart controls on a form are as they were.

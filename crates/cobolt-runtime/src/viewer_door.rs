@@ -442,7 +442,7 @@ fn insight_method(side: &mut dyn ViewerSide, m: &str, args: &[String]) -> Option
     match vi::method(&mut Side(side), m, args)? {
         vi::MethodDone::Done => {}
         vi::MethodDone::Refresh => refresh_insight(side),
-        vi::MethodDone::Export { format, path } => match export_insight(side, format, std::path::Path::new(&path)) {
+        vi::MethodDone::Export { format, path, if_listed } => match export_insight(side, format, if_listed, std::path::Path::new(&path)) {
             Ok(()) => report_os_outcome(side, ViewerOsAction::Save, true),
             Err(e) => fail(side, e),
         },
@@ -533,12 +533,15 @@ fn insight_page_pdf(side: &mut dyn ViewerSide, dest: &std::path::Path) -> Result
 /// What makes several files (CSV of several visuals, PNG of several sheets) writes each beside `path`, its name ending in
 /// the visual's id or the sheet's number. Every file is made before the first one is written.
 #[cfg(feature = "pdf")]
-fn export_insight(side: &mut dyn ViewerSide, format: &str, path: &std::path::Path) -> Result<(), String> {
+fn export_insight(side: &mut dyn ViewerSide, format: &str, if_listed: bool, path: &std::path::Path) -> Result<(), String> {
     use cobolt_insight::export;
+    let (opened, page) = shown_page(side)?;
+    if if_listed && !opened.insight.export.iter().any(|f| f.eq_ignore_ascii_case(format)) {
+        return Err(format!("the insight does not let its readers export {format}: list it in InsightAllowExport, or in the insight's own settings in the Studio"));
+    }
     if format == "PDF" {
         return insight_page_pdf(side, path);
     }
-    let (opened, page) = shown_page(side)?;
     let page = &opened.insight.pages[page];
     let version = opened.version.to_string();
     let (files, problems): (Vec<(Option<String>, Vec<u8>)>, Vec<String>) = match export::Format::named(format) {
@@ -554,8 +557,7 @@ fn export_insight(side: &mut dyn ViewerSide, format: &str, path: &std::path::Pat
             } else {
                 let (doc, data) = dashboard_data(side, &opened, page)?;
                 let tables = export::of_board(&doc, page, &data);
-                let mut problems = data.said(page);
-                problems.extend(page.visuals.iter().filter(|v| data.answers.get(&v.id).is_some_and(|a| a.truncated)).map(|v| format!("{}: the Backend left rows out, so they are not in the file", v.title)));
+                let problems = export::left_out(page, &data);
                 if tables.is_empty() {
                     return Err(problems.into_iter().next().unwrap_or_else(|| format!("The page {} has no visual, so it has no data to export.", page.name)));
                 }
@@ -577,7 +579,7 @@ fn export_insight(side: &mut dyn ViewerSide, format: &str, path: &std::path::Pat
 }
 
 #[cfg(not(feature = "pdf"))]
-fn export_insight(_side: &mut dyn ViewerSide, _format: &str, _path: &std::path::Path) -> Result<(), String> {
+fn export_insight(_side: &mut dyn ViewerSide, _format: &str, _if_listed: bool, _path: &std::path::Path) -> Result<(), String> {
     Err("this application was built without Save as PDF, which exports an insight".to_string())
 }
 

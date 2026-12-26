@@ -31,6 +31,7 @@ pub mod backdrop;
 pub mod bar;
 pub mod board;
 pub mod cross;
+pub mod export;
 pub mod paper;
 pub use cobolt_insight_draw as visuals;
 
@@ -67,6 +68,7 @@ impl Player {
             "id": i.id,
             "name": i.name,
             "notes": i.notes,
+            "export": cobolt_insight::export::Format::listed(&i.export),
             "pages": i.pages.iter().map(|p| json!({ "id": p.id, "name": p.name, "visuals": p.visuals.len(), "paper": p.paper.is_some() })).collect::<Vec<_>>(),
         })
     }
@@ -513,6 +515,16 @@ pub fn board(arg: &str) -> Result<String, JsError> {
 #[wasm_bindgen]
 pub fn sheet(at: usize) -> Result<String, JsError> {
     with_open(|p| p.sheet(at)).map_err(|e| JsError::new(&e))
+}
+
+/// The page's data as files: see [`Player::export`], a name JavaScript keeps for itself.
+#[wasm_bindgen]
+pub fn files(arg: &str) -> Result<String, JsError> {
+    let run = || -> Result<String, String> {
+        let arg = argument(arg)?;
+        with_open(|p| p.export(&arg)).map(|v| v.to_string())
+    };
+    run().map_err(|e| JsError::new(&e))
 }
 
 /// The frame that asks the insight's notes, or changes one: `{"version", "ask"}`, `ask` being a

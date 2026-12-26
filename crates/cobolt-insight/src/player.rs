@@ -59,6 +59,9 @@ pub struct PlayerInsight {
     /// The Backend keeps notes for this version ([`crate::notes`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub notes: bool,
+    /// The formats its readers may save a page's data in ([`crate::export`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub export: Vec<String>,
     #[serde(default)]
     pub theme: Theme,
 }
@@ -144,6 +147,7 @@ impl PlayerDoc {
                 filters: insight.filters.clone(),
                 pictures: insight.pictures.clone(),
                 notes: insight.notes,
+                export: insight.export.clone(),
                 theme: insight.theme.clone(),
             },
             fields: fields.iter().map(|(q, f)| (q.clone(), f.iter().map(QueryField::page_field).collect())).collect(),

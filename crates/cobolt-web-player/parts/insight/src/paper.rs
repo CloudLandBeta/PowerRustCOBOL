@@ -12,7 +12,7 @@
 
 use cobolt_insight::cross::Slicer;
 use cobolt_insight::model::{Page, RowSource};
-use cobolt_insight::paper::{lay_out, svg, Document, Locale, Run};
+use cobolt_insight::paper::{lay_out, svg, Data, Document, Locale, Run};
 use cobolt_insight::player::{call_frame, Answered, Next, PageParts, PlayerDoc};
 use serde_json::{json, Value};
 
@@ -28,8 +28,17 @@ pub struct Sheets {
     page: String,
     parts: PageParts,
     laid_out: Option<Document>,
+    /// The rows those sheets print.
+    rows: Data,
     /// A dashboard page's print layout, when that is what is shown or printed.
     pub(crate) board: Option<Printed>,
+}
+
+impl Sheets {
+    /// The rows of the paper report page `page`, once its sheets are laid out.
+    pub(crate) fn rows(&self, page: &str) -> Option<&Data> {
+        (self.page == page && self.laid_out.is_some() && self.board.is_none()).then_some(&self.rows)
+    }
 }
 
 /// The page's card, empty.
@@ -86,6 +95,7 @@ impl Player {
         let d = lay_out(paper, &parts.data, &run);
         let said = json!({ "sheets": d.sheets.len(), "width": d.width, "height": d.height, "problems": d.problems, "credits": parts.credits });
         self.sheets.laid_out = Some(d);
+        self.sheets.rows = parts.data;
         Ok(said)
     }
 
