@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.294 — 2026-12-25
+
+**Container images are built from the project's Linux package, insights included (spec 117 M15).**
+
+- `hosting/deploy/docker/build-images.sh` makes the Backend's image and the site's from the package that **Package Project** makes for Linux, on any computer with Docker. Give it the server's name.
+- `compose.yaml` runs both on one computer and keeps the data in a volume.
+- The Backend's image now holds the Knowledge Base and the insights too. Build the application again to get the new files.
+- The README warns that with several copies of the Backend, the records of indexed files are not shared.
+
 ## 2.1.293 — 2026-12-25
 
 **Fixed: the Backend's Docker image could not be built (BUG-026).**

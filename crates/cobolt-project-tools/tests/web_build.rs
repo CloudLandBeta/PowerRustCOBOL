@@ -1157,9 +1157,11 @@ fn the_build_writes_the_deploy_kit_from_its_own_headers_and_the_sbom_covers_it()
         checks += 1;
     };
 
-    // 1. The files: the eight of the kit and one README per language, nothing else.
+    // 1. The files: the ten of the kit and one README per language, nothing else.
     let mut want: Vec<String> = [
         "nginx/site.conf",
+        "docker/build-images.sh",
+        "docker/compose.yaml",
         "docker/Dockerfile.backend",
         "docker/Dockerfile.web",
         "docker/nginx-task.conf",
@@ -1218,7 +1220,7 @@ fn the_build_writes_the_deploy_kit_from_its_own_headers_and_the_sbom_covers_it()
     // 4. The task definition is JSON; the scripts are shell scripts; no file holds a credential.
     let task: serde_json::Value = serde_json::from_str(&text("aws/2-ecs-task-definition.json")).expect("the task definition is JSON");
     check(task["containerDefinitions"].as_array().is_some_and(|c| c.len() >= 2), "the task has the Backend and the web containers");
-    for s in ["aws/1-push-images.sh", "aws/3-create-service.sh", "aws/4-api-gateway-websocket.sh"] {
+    for s in ["docker/build-images.sh", "aws/1-push-images.sh", "aws/3-create-service.sh", "aws/4-api-gateway-websocket.sh"] {
         check(text(s).starts_with("#!/bin/sh"), &format!("{s} starts with a shebang"));
     }
     for (path, bytes) in &kit {

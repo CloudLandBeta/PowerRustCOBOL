@@ -19450,9 +19450,35 @@ to serve it the way the Preview does: `_headers` (Netlify and Cloudflare Pages),
 `hosting/.htaccess` (Apache) and `hosting/nginx.conf`, a snippet to include inside the
 `server { }` block that serves the folder. A **complete** Build also writes `hosting/deploy/`:
 a whole nginx site that ends TLS in front of the page and of the Backend's secure WebSocket,
-the Docker and AWS scripts, and a README in six languages. Do not copy `hosting/` to the
+the Docker and AWS scripts, and a README in six languages (see *Container images* below). Do not copy `hosting/` to the
 server: it is for you, not for the public. To put a Web application with a Backend on a server
 that runs nginx, **Package Project** makes `dist/backend/`: a README and, for each system, the files that install it with a double-click (section 23.11).
+
+**Container images.** `hosting/deploy/docker/build-images.sh` makes two images from the project's **Linux
+package**: the Backend, with its settings, first data, Knowledge Base and insights, and the site, with nginx.
+
+1. Package the project for Linux: **Package Project…**, or `rcrun package`. It makes one package for each system it can,
+   Linux among them.
+2. In the project folder, with Docker running, give the script the name people will write in the browser:
+
+   ```sh
+   sh dist/web/hosting/deploy/docker/build-images.sh app.example.com
+   ```
+3. Put the secrets that `backend.toml` names (`env:NAME`) in `backend.env`, beside `compose.yaml`, one
+   `NAME=value` a line, and start both containers on that computer:
+
+   ```sh
+   docker compose -f dist/web/hosting/deploy/docker/compose.yaml up -d
+   ```
+
+The site answers on `127.0.0.1:8080`. Put a proxy that ends TLS in front of it, since the page connects with
+`wss`. For an ARM server, set `PLATFORM=linux/arm64`. For Amazon ECS, set
+`SERVER` and run `aws/1-push-images.sh`, which builds the images the same way and pushes them.
+
+> **Caveat.** The indexed files in `data/` belong to one container. `compose.yaml` keeps them in a volume, so
+> a new image does not touch them. With several copies of the Backend, keep the records in an SQL database.
+
+> **Caveat.** The Backend's Docker file written before 2.1.293 could not be built. Build the application again to get the new ones.
 
 > **Note.** In every nginx file the Build writes, each block that sets a header of its own
 > repeats the whole list. nginx forgets the headers of the enclosing block as soon as a block
