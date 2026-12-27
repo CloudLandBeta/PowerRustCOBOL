@@ -13,7 +13,7 @@ use std::fmt::Write as _;
 
 use cobolt_insight::player::Answered;
 
-use super::{column, esc, fit, full, label, legend, num, number, rgb, text, text_width, Cx, Scale};
+use super::{column, esc, fit, full, label, legend, measured, num, number, rgb, text, text_width, Cx, Scale};
 
 const SIZE: f64 = 11.0;
 const NAME: f64 = 10.0;
@@ -34,10 +34,10 @@ struct Point {
 fn points(cx: &Cx, a: &Answered) -> Result<(Vec<Point>, Vec<String>), String> {
     let v = cx.visual;
     let d = column(a, v.dim.as_deref().ok_or("Choose the visual's Axis.")?)?;
-    let mx = column(a, v.measure.as_deref().ok_or("Choose the visual's Value across.")?)?;
-    let my = column(a, v.measure2.as_deref().ok_or("Choose the visual's Value up.")?)?;
+    let mx = measured(v, a, v.measure.as_deref().ok_or("Choose the visual's Value across.")?)?;
+    let my = measured(v, a, v.measure2.as_deref().ok_or("Choose the visual's Value up.")?)?;
     let d2 = v.dim2.as_deref().map(|n| column(a, n)).transpose()?;
-    let ms = v.measure3.as_deref().map(|n| column(a, n)).transpose()?;
+    let ms = v.measure3.as_deref().map(|n| measured(v, a, n)).transpose()?;
     let mut series: Vec<String> = Vec::new();
     let mut out = Vec::new();
     for row in &a.rows {

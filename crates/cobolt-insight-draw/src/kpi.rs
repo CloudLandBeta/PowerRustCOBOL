@@ -11,17 +11,17 @@
 
 use cobolt_insight::player::Answered;
 
-use super::{column, full, label, number, rgb, Cx};
+use super::{full, label, measured, number, rgb, Cx};
 
 pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
     let v = cx.visual;
     let measure = v.measure.as_deref().ok_or("Choose the KPI's Value.")?;
-    let m = column(a, measure)?;
+    let m = measured(v, a, measure)?;
     let sum = |i: usize, rows: &[Vec<serde_json::Value>]| -> Option<f64> { rows.iter().filter_map(|r| number(&r[i])).fold(None, |acc, x| Some(acc.unwrap_or(0.0) + x)) };
     let value = sum(m, &a.rows);
-    let before = cx.motion.previous.and_then(|p| column(p, measure).ok().and_then(|i| sum(i, &p.rows)));
+    let before = cx.motion.previous.and_then(|p| measured(v, p, measure).ok().and_then(|i| sum(i, &p.rows)));
     let reference = match v.measure2.as_deref() {
-        Some(n) => Some((cx.named(n), sum(column(a, n)?, &a.rows))),
+        Some(n) => Some((cx.named(n), sum(measured(v, a, n)?, &a.rows))),
         None => None,
     };
 

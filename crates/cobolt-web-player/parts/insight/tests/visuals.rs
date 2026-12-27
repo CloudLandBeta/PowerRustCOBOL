@@ -379,6 +379,30 @@ fn a_treemap_gives_each_category_its_share_of_the_area() {
     assert!(drawn(&DrawRequest { t: 0.0, ..request("regions", "v-tree", &a, 508.0, 308.0) }).iter().all(|t| t.1[0] == t.1[2]), "a tile opens from nothing");
 }
 
+/// BUG-027: a visual of a dimension and of how many rows have each of its values draws the counts, whichever kind it is,
+/// from an answer whose count has a column of its own, and from an older Backend's, which names both alike.
+#[test]
+fn a_dimension_counted_beside_itself_draws_its_counts() {
+    use cobolt_insight::model::semantic::Aggregation;
+    for (page, visual) in [("overview", "v-bar"), ("overview", "v-donut"), ("overview", "v-table"), ("regions", "v-tree")] {
+        let p = player_with(|i| {
+            for v in i.pages.iter_mut().flat_map(|p| p.visuals.iter_mut()).filter(|v| v.id == visual) {
+                (v.dim, v.dim2, v.measure2, v.measure3) = (Some("channel".into()), None, None, None);
+                v.measure = Some("channel".into());
+                v.agg = [("measure".to_string(), Aggregation::Count)].into();
+            }
+        });
+        for counted in ["channel_counted", "channel"] {
+            let drawn = p.draw(&request(page, visual, &answer(&["channel", counted], json!([["Web", 57], ["Retail", 31]])), 560.0, 320.0)).unwrap().markup;
+            for said in ["Web", "57", "Retail", "31"] {
+                assert!(drawn.contains(said), "{visual}, {counted}: no {said} in {drawn}");
+            }
+        }
+        let e = p.explain(&json!({ "page": page, "visual": visual, "answer": answer(&["channel", "channel_counted"], json!([["Web", 57], ["Retail", 31]])) })).unwrap();
+        assert_eq!((e.columns.as_slice(), e.rows[0].as_slice()), (&["Channel".to_string(), "Count of Channel".to_string()][..], &["Web".to_string(), "57".to_string()][..]), "{visual}");
+    }
+}
+
 /// M15: a heatmap's colors go up with the values, one hue; on both sides of zero, two that meet at the card's color.
 /// A place with no value has no cell.
 #[test]

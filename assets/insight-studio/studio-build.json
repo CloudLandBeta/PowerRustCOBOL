@@ -26,7 +26,7 @@
       "sha256": "08f96e5239511f8553da0102b702d7dd47f34ac4368f0b680a33028ee88bed4a"
     }
   ],
-  "source_hash": "43f911591bf2cb8abdbd67e56bb14a5d6ee3f8ff0f57652b795a018b29fbcfdf",
+  "source_hash": "d8ccf814d9572fdc52b3fe8e607f22413cf3e758762d1cf05bc550073beaaee5",
   "tools": {
     "rustc": "rustc 1.95.0 (59807616e 2026-04-14)",
     "wasm-bindgen": "wasm-bindgen 0.2.129",

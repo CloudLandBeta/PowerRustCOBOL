@@ -674,6 +674,16 @@ pub fn added_up(kind: FieldKind, chosen: Option<Aggregation>) -> Option<Aggregat
     }
 }
 
+/// The answer's column of a measure slot that holds `name`: the field's own name, or another when `visual` also groups
+/// by that dimension and counts it, for no two columns of an answer to have one name.
+pub fn answer_name(visual: &Visual, name: &str) -> String {
+    let grouped = [&visual.dim, &visual.dim2].into_iter().flatten().any(|d| d.eq_ignore_ascii_case(name));
+    if grouped { format!("{name}{COUNTED}") } else { name.to_string() }
+}
+
+/// What the column of a dimension counted beside itself has after its name.
+const COUNTED: &str = "_counted";
+
 /// Sets how `visual` adds up the field in measure `slot` (T53): kept only when it differs from
 /// the field's own aggregation, so a visual that follows the model stores nothing.
 pub fn set_aggregation(visual: &mut Visual, slot: Slot, agg: Aggregation, fields: &[QueryField]) {

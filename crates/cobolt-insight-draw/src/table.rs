@@ -14,7 +14,7 @@ use std::fmt::Write as _;
 use cobolt_insight::paper::metrics::{cut, width};
 use cobolt_insight::player::Answered;
 
-use super::{column, esc, full, num, number, rgb, text, Cx};
+use super::{column, esc, full, measured, num, number, rgb, text, Cx};
 
 /// The table's columns: where each is in the answer, its heading, and whether it holds a measure.
 fn columns(cx: &Cx, a: &Answered) -> Result<Vec<(usize, String, bool)>, String> {
@@ -26,7 +26,7 @@ fn columns(cx: &Cx, a: &Answered) -> Result<Vec<(usize, String, bool)>, String> 
     if slots.is_empty() {
         return Err("Choose the table's columns.".into());
     }
-    slots.iter().map(|(n, m)| Ok((column(a, n)?, cx.named(n), *m))).collect()
+    slots.iter().map(|(n, m)| Ok(if *m { (measured(v, a, n)?, cx.named(n), true) } else { (column(a, n)?, cx.label(n), false) })).collect()
 }
 
 fn shown(cell: &serde_json::Value, measure: bool) -> String {

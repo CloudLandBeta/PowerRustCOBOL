@@ -44,7 +44,7 @@ mod treemap;
 
 use std::fmt::Write as _;
 
-use cobolt_insight::fields::{slot_caption, PageField, Slot};
+use cobolt_insight::fields::{answer_name, slot_caption, PageField, Slot};
 use cobolt_insight::model::semantic::Better;
 pub(crate) use cobolt_insight::contrast;
 use cobolt_insight::look;
@@ -460,6 +460,14 @@ pub(crate) fn column(a: &Answered, name: &str) -> Result<usize, String> {
     a.columns.iter().position(|c| c.eq_ignore_ascii_case(name)).ok_or_else(|| format!("The answer has no column {name} (it has {}).", a.columns.join(", ")))
 }
 
+/// The index of the column of a measure slot that holds `name` in `a`, an answer for `v`. A Backend from before 2.1.298
+/// gives a dimension counted beside itself its own name twice, the count the last.
+pub(crate) fn measured(v: &Visual, a: &Answered, name: &str) -> Result<usize, String> {
+    let own = answer_name(v, name);
+    let last = |n: &str| a.columns.iter().rposition(|c| c.eq_ignore_ascii_case(n));
+    last(&own).or_else(|| last(name)).ok_or_else(|| format!("The answer has no column {name} (it has {}).", a.columns.join(", ")))
+}
+
 /// A cell as a number: a JSON number, or text that reads as one. `NULL` and anything else is none.
 pub(crate) fn number(v: &Value) -> Option<f64> {
     match v {
@@ -499,9 +507,9 @@ impl Grid {
         let v = cx.visual;
         let dim = v.dim.as_deref().ok_or("Choose the visual's Axis.")?;
         let measure = v.measure.as_deref().ok_or("Choose the visual's Value.")?;
-        let (d, m) = (column(a, dim)?, column(a, measure)?);
+        let (d, m) = (column(a, dim)?, measured(v, a, measure)?);
         let d2 = v.dim2.as_deref().map(|n| column(a, n)).transpose()?;
-        let r = v.measure2.as_deref().map(|n| column(a, n)).transpose()?;
+        let r = v.measure2.as_deref().map(|n| measured(v, a, n)).transpose()?;
         let mut cats: Vec<String> = Vec::new();
         let mut series: Vec<String> = Vec::new();
         if d2.is_none() {

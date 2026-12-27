@@ -10,20 +10,20 @@
 
 use cobolt_insight::player::Answered;
 
-use super::{column, full, label, num, number, rgb, Cx, Scale};
+use super::{full, label, measured, num, number, rgb, Cx, Scale};
 
 pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
     let v = cx.visual;
     let measure = v.measure.as_deref().ok_or("Choose the gauge's Value.")?;
     let total = |p: &Answered, name: &str| -> Option<f64> {
-        let i = column(p, name).ok()?;
+        let i = measured(v, p, name).ok()?;
         p.rows.iter().filter_map(|r| number(&r[i])).fold(None, |acc, x| Some(acc.unwrap_or(0.0) + x))
     };
-    column(a, measure)?;
+    measured(v, a, measure)?;
     let value = total(a, measure);
     let reference = match v.measure2.as_deref() {
         Some(n) => {
-            column(a, n)?;
+            measured(v, a, n)?;
             total(a, n).map(|r| (cx.named(n), r))
         }
         None => None,

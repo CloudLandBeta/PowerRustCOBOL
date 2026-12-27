@@ -29,7 +29,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::fields::{added_up, Named, QueryField, Slot};
+use crate::fields::{added_up, answer_name, Named, QueryField, Slot};
 use crate::model::{ColumnType, Sort, Visual};
 use crate::sql::{self, ColumnRef, Literal, OrderKey, Predicate, Sent, SentItem};
 
@@ -359,7 +359,7 @@ pub fn plan(visual: &Visual, query: &sql::Query, fields: &[QueryField], filters:
     let mut items: Vec<SentItem> = dims.iter().map(|f| SentItem::Column { column: column(f), name: renamed(f) }).collect();
     for (slot, f) in &measures {
         let agg = added_up(f.kind, visual.agg.get(slot.key()).copied()).expect("bound keeps what a slot can add up");
-        items.push(SentItem::Aggregate { agg: agg.into(), arg: Some(column(f)), name: f.name.clone() });
+        items.push(SentItem::Aggregate { agg: agg.into(), arg: Some(column(f)), name: answer_name(visual, &f.name) });
     }
 
     let (mut filter, mut notes) = fixed(query, fields, [filters.page, visual.filter.as_ref()]);
@@ -377,7 +377,7 @@ pub fn plan(visual: &Visual, query: &sql::Query, fields: &[QueryField], filters:
         Sort::Natural => Vec::new(),
         Sort::Asc | Sort::Desc => {
             let key = match measures.first() {
-                Some((_, m)) => ColumnRef { qualifier: None, name: m.name.clone() },
+                Some((_, m)) => ColumnRef { qualifier: None, name: answer_name(visual, &m.name) },
                 None => column(dims[0]),
             };
             vec![OrderKey { key, descending: visual.sort == Sort::Desc }]

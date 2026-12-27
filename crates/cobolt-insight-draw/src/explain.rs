@@ -16,7 +16,7 @@ use cobolt_insight::model::{Aggregation, View3d, Visual, VisualKind};
 use cobolt_insight::player::Answered;
 use serde_json::Value;
 
-use super::{column, full, number, text, Cx, Motion, Paint};
+use super::{column, full, measured, number, text, Cx, Motion, Paint};
 
 /// A sentence, and the rows of the answer it was worked out from.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -47,10 +47,11 @@ pub fn explain(visual: &Visual, fields: &[super::PageField], answer: &Answered) 
     if answer.truncated {
         facts.all("The Backend left rows out: this is about the ones it sent.".into());
     }
-    let measure = |name: &str| fields.iter().any(|f| f.name.eq_ignore_ascii_case(name) && matches!(f.kind, FieldKind::Measure(_)));
-    let measures: Vec<bool> = answer.columns.iter().map(|c| measure(c)).collect();
-    let cell = |(v, m): (&Value, &bool)| if *m { number(v).map_or_else(|| "—".into(), full) } else { text(v) };
-    Ok(Explained { facts: facts.out, columns: answer.columns.iter().map(|c| cx.named(c)).collect(), rows: answer.rows.iter().map(|r| r.iter().zip(&measures).map(cell).collect()).collect() })
+    // The field each column adds up, when it is a measure slot's.
+    let slots = [&visual.measure, &visual.measure2, &visual.measure3];
+    let measures: Vec<Option<&str>> = (0..answer.columns.len()).map(|i| slots.into_iter().flatten().map(String::as_str).find(|n| measured(visual, answer, n) == Ok(i))).collect();
+    let cell = |(v, m): (&Value, &Option<&str>)| if m.is_some() { number(v).map_or_else(|| "—".into(), full) } else { text(v) };
+    Ok(Explained { facts: facts.out, columns: answer.columns.iter().zip(&measures).map(|(c, m)| m.map_or_else(|| cx.label(c), |n| cx.named(n))).collect(), rows: answer.rows.iter().map(|r| r.iter().zip(&measures).map(cell).collect()).collect() })
 }
 
 struct Facts<'a> {
@@ -121,7 +122,7 @@ fn single(cx: &Cx, facts: &mut Facts) -> Result<(), String> {
     let a = facts.a;
     let measure = v.measure.as_deref().ok_or("Choose the visual's Value.")?;
     // As it is drawn: the rows added up.
-    let sum = |name: &str| column(a, name).map(|i| a.rows.iter().filter_map(|r| number(&r[i])).reduce(|x, y| x + y));
+    let sum = |name: &str| measured(v, a, name).map(|i| a.rows.iter().filter_map(|r| number(&r[i])).reduce(|x, y| x + y));
     let name = cx.named(measure);
     let Some(value) = sum(measure)? else {
         facts.all(format!("{name} has no value."));
@@ -151,7 +152,7 @@ fn by_category(cx: &Cx, dim: &str, facts: &mut Facts) -> Result<(), String> {
     let v = cx.visual;
     let a = facts.a;
     let measure = v.measure.as_deref().unwrap_or_default();
-    let (d, m) = (column(a, dim)?, column(a, measure)?);
+    let (d, m) = (column(a, dim)?, measured(v, a, measure)?);
     let d2 = v.dim2.as_deref().map(|n| column(a, n).map(|i| (n, i))).transpose()?;
     let (name, adds) = (cx.named(measure), adds(cx, "measure", measure));
     let cell = |r: &[Value]| d2.map_or_else(|| text(&r[d]), |(_, i)| format!("{} · {}", text(&r[d]), text(&r[i])));
@@ -272,7 +273,7 @@ fn over_time(name: &str, found: &[&Item], facts: &mut Facts) {
 /// Each category beside the Reference.
 fn reference(cx: &Cx, name: &str, other: &str, d: usize, found: &[Item], facts: &mut Facts) -> Result<(), String> {
     let a = facts.a;
-    let r = column(a, other)?;
+    let r = measured(cx.visual, a, other)?;
     let label = cx.named(other);
     // As it is drawn: the first value each category has.
     let of = |x: &Item| a.rows.iter().filter(|row| text(&row[d]) == x.name).find_map(|row| number(&row[r]));
@@ -298,7 +299,7 @@ fn scatter(cx: &Cx, facts: &mut Facts) -> Result<(), String> {
     let a = facts.a;
     let d = column(a, v.dim.as_deref().ok_or("Choose the visual's Axis.")?)?;
     let (x, y) = (v.measure.as_deref().ok_or("Choose the visual's Value across.")?, v.measure2.as_deref().ok_or("Choose the visual's Value up.")?);
-    let (mx, my) = (column(a, x)?, column(a, y)?);
+    let (mx, my) = (measured(v, a, x)?, measured(v, a, y)?);
     let (nx, ny) = (cx.named(x), cx.named(y));
     let points: Vec<(usize, f64, f64)> = a.rows.iter().enumerate().filter_map(|(i, r)| Some((i, number(&r[mx])?, number(&r[my])?))).collect();
     let used = || points.iter().map(|p| p.0).collect::<Vec<_>>();

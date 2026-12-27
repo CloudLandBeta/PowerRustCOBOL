@@ -1,6 +1,14 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.298 — 2026-12-25
+
+**Fixed: a visual of a dimension and of how many rows have each of its values came out empty (BUG-027).**
+
+- With *Channel* as the axis and *Channel*, counted, as the value, the answer had two columns named `channel` and the visual read the first one, which has the names. The count now has a column of its own, and *Highest first* orders by it.
+- A table headed the dimension *Count of Channel* too. It now has its own name.
+- Publish the insight again to correct its page. Build the application's Backend again to correct the order.
+
 ## 2.1.297 — 2026-12-25
 
 **An insight's filters are in a panel at the page's left, and are written in the Design step.**

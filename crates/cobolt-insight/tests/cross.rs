@@ -311,6 +311,15 @@ fn cross_a_dimension_in_a_value_slot_is_counted_for_that_visual_only() {
     assert!(matches!(run(&sent, &frozen, &cat, &chosen(&counted), &north_east(), 0).unwrap(), Outcome::Run { .. }));
     assert_eq!(run(&sent, &frozen, &cat, &[], &north_east(), 0).unwrap_err().message, "month is a dimension; the model adds up measures only.");
 
+    // Beside itself, the count has a column of its own, and the order is by the count.
+    let mut itself = counted.clone();
+    itself.measure = Some("channel".into());
+    itself.sort = cobolt_insight::model::Sort::Desc;
+    let sent = plan(&itself, &frozen, &fields, &Filters::default()).unwrap().sent;
+    assert!(sent.to_string().starts_with("SELECT l.channel, COUNT(l.channel) AS channel_counted\n"), "{sent}");
+    assert!(sent.to_string().ends_with("ORDER BY channel_counted DESC"), "{sent}");
+    assert!(matches!(run(&sent, &frozen, &cat, &chosen(&itself), &north_east(), 0).unwrap(), Outcome::Run { .. }));
+
     // The insight validates with it, and names the fix without it.
     ins.pages[0].visuals[5] = counted.clone();
     assert!(validate(&ins, &cat).iter().all(|i| !i.to_string().contains("visuals[5]")), "{:?}", validate(&ins, &cat));
