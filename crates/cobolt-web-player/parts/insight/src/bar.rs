@@ -13,7 +13,8 @@
 //!   ([`offer`]), through each query that has the field and under the reader's policies, and kept once answered
 //!   ([`offered`]). The page never lists them from the rows it has drawn;
 //! - a **range** of numbers or a **period** of days, with two ends, either of which may be left open. A range has a track
-//!   with a knob for each end once the Backend has said the lowest and the highest number.
+//!   with a knob for each end once the Backend has said the lowest and the highest number. A period has a list of those the
+//!   calendar gives ([`Span`]), worked out from the reader's clock.
 //!
 //! The part writes the markup; the host puts it in the page and turns its events into `slice` and `clear`:
 //!
@@ -23,6 +24,7 @@
 //! | `details > summary` clicked while closed | sends the frames of `offer {filter}`, then `offered {filter, answers}` |
 //! | `input[type=checkbox]` changed | `slice {field, values}` with every ticked value |
 //! | `input[data-end]` changed | `slice {field, from, to}` |
+//! | `select[data-during]` changed | puts the chosen option's `data-from` and `data-to` in the `data-end` boxes, and slices |
 //! | `input[data-knob]` moved | shows where it is in its `data-end` box, and slices once it is let go |
 //! | `button[data-clear]` clicked | `clear {what: field}` |
 //! | `input[data-find]` typed in | hides the values that do not have the text |
@@ -32,7 +34,7 @@
 use std::collections::BTreeMap;
 
 use cobolt_insight::cross::Slicer;
-use cobolt_insight::model::insight::FiltersAt;
+use cobolt_insight::model::insight::{FiltersAt, Span};
 use cobolt_insight::model::{ColumnType, FilterKind, InsightFilter, Page};
 use cobolt_insight::player::{call_frame, Answered, PlayerDoc};
 use cobolt_insight::sql::Literal;
@@ -71,6 +73,32 @@ pub struct Words {
     /// The box that finds a value in a long list, and what it says when none is like it.
     pub find: String,
     pub none_like: String,
+    /// The days the reader wrote, which are no period of the calendar's list.
+    pub dates: String,
+    /// The periods of the calendar, by the name the file has ([`Span::name`]).
+    pub during: BTreeMap<String, String>,
+}
+
+impl Words {
+    fn span(&self, s: Span) -> &str {
+        self.during.get(s.name()).map_or_else(|| english(s), String::as_str)
+    }
+}
+
+fn english(s: Span) -> &'static str {
+    match s {
+        Span::Today => "Today",
+        Span::Yesterday => "Yesterday",
+        Span::Last7Days => "Last 7 days",
+        Span::Last30Days => "Last 30 days",
+        Span::Last90Days => "Last 90 days",
+        Span::CurrentMonth => "This month",
+        Span::LastMonth => "Last month",
+        Span::CurrentQuarter => "This quarter",
+        Span::LastQuarter => "Last quarter",
+        Span::CurrentYear => "This year",
+        Span::LastYear => "Last year",
+    }
 }
 
 impl Default for Words {
@@ -91,6 +119,8 @@ impl Default for Words {
             chosen: "{} chosen".into(),
             find: "Find a value".into(),
             none_like: "No value like that.".into(),
+            dates: "Other dates".into(),
+            during: BTreeMap::new(),
         }
     }
 }
@@ -177,7 +207,7 @@ pub fn shown_as(doc: &PlayerDoc, session: &Session, page: &Page, offers: &BTreeM
         .iter()
         .map(|f| {
             let set = slicer(session, f);
-            let says = format!("{}: {}", f.label, now(set, w));
+            let says = format!("{}: {}", f.label, now(session, f, set, w));
             let face = match f.kind {
                 FilterKind::Values => format!("<b>{}</b>", escape(&f.label.chars().take(2).collect::<String>())),
                 FilterKind::Range => icon("<path d=\"M4 8h9M19 8h1M4 16h1M11 16h9\"/><circle cx=\"16\" cy=\"8\" r=\"2.6\"/><circle cx=\"8\" cy=\"16\" r=\"2.6\"/>"),
@@ -203,9 +233,18 @@ fn slicer<'a>(session: &'a Session, f: &InsightFilter) -> Option<&'a Slicer> {
     session.slicers.iter().find(|s| s.field == f.field)
 }
 
-/// What a filter keeps, in a few words: `All`, its values, how many when they are more than two, or its ends.
-fn now(set: Option<&Slicer>, w: &Words) -> String {
+/// The period of the calendar that `f` keeps, when its ends are those of one.
+fn during(session: &Session, f: &InsightFilter, set: Option<&Slicer>) -> Option<Span> {
+    let s = set.filter(|_| f.kind == FilterKind::Period)?;
+    Span::of(shown(s.from.as_ref()?).get(..10)?, shown(s.to.as_ref()?).get(..10)?, &session.now)
+}
+
+/// What a filter keeps, in a few words: `All`, its values, how many when they are more than two, its period, or its ends.
+fn now(session: &Session, f: &InsightFilter, set: Option<&Slicer>, w: &Words) -> String {
     let Some(s) = set else { return w.all.clone() };
+    if let Some(span) = during(session, f, set) {
+        return w.span(span).to_string();
+    }
     match (&s.from, &s.to) {
         (Some(a), Some(b)) => format!("{} – {}", shown(a), shown(b)),
         (Some(a), None) => format!("≥ {}", shown(a)),
@@ -231,8 +270,13 @@ fn control(doc: &PlayerDoc, session: &Session, page: &Page, offers: Option<&Offe
     let opens = panel || f.kind == FilterKind::Values;
     if opens {
         let ticked = || set.map(|s| s.values.iter().map(shown).collect::<Vec<_>>().join(", ")).unwrap_or_else(|| w.all.clone());
-        let says = if panel { now(set, w) } else { ticked() };
-        let all = if panel && f.kind == FilterKind::Values { ticked() } else { says.clone() };
+        let says = if panel { now(session, f, set, w) } else { ticked() };
+        let all = match (panel, f.kind) {
+            (true, FilterKind::Values) => ticked(),
+            // The name on the panel, the days where the pointer is.
+            (true, FilterKind::Period) => set.and_then(|s| Some(format!("{} – {}", shown(s.from.as_ref()?), shown(s.to.as_ref()?)))).unwrap_or_else(|| says.clone()),
+            _ => says.clone(),
+        };
         out.push_str(&format!(
             "<details><summary data-at=\"{id}\"><b>{label}</b> <span title=\"{}\">{}</span></summary><div class=\"pr-insight-offer\" role=\"group\" aria-label=\"{label}\">",
             escape(&all),
@@ -245,6 +289,9 @@ fn control(doc: &PlayerDoc, session: &Session, page: &Page, offers: Option<&Offe
         list(&mut out, &id, &label, set, offers, panel, w);
     } else {
         let track = offers.filter(|_| f.kind == FilterKind::Range).and_then(|o| Track::of(o, doc.field_named(&f.field).is_some_and(|x| x.ty == ColumnType::Integer)));
+        if f.kind == FilterKind::Period {
+            periods(&mut out, &id, &label, during(session, f, set), set.is_some(), &session.now, w);
+        }
         ends(&mut out, &id, &label, f.kind, set, track.as_ref(), w);
     }
     if opens {
@@ -340,6 +387,23 @@ impl Track {
         };
         format!("<div class=\"pr-insight-track\"><i></i>{}{}</div>", knob("from", &w.from, from), knob("to", &w.to, to))
     }
+}
+
+/// The periods the calendar gives on the day `now` begins with, each with its days: `kept` is the one the filter keeps. All
+/// the rows come first; days that are no period are said to be so only while the filter keeps them.
+fn periods(out: &mut String, id: &str, label: &str, kept: Option<Span>, set: bool, now: &str, w: &Words) {
+    let spans: Vec<(Span, String, String)> = Span::ALL.into_iter().filter_map(|s| s.ends(now).map(|(a, b)| (s, a, b))).collect();
+    if spans.is_empty() {
+        return; // a host that does not say what day it is
+    }
+    out.push_str(&format!("<select data-during data-at=\"{id}~during\" aria-label=\"{label}\"><option value=\"\" data-from=\"\" data-to=\"\"{}>{}</option>", if set { "" } else { " selected" }, escape(&w.all)));
+    if set && kept.is_none() {
+        out.push_str(&format!("<option value=\"dates\" selected>{}</option>", escape(&w.dates)));
+    }
+    for (s, from, to) in &spans {
+        out.push_str(&format!("<option value=\"{}\" data-from=\"{from}\" data-to=\"{to}\"{}>{}</option>", s.name(), if kept == Some(*s) { " selected" } else { "" }, escape(w.span(*s))));
+    }
+    out.push_str("</select>");
 }
 
 /// The two ends of a range or a period.

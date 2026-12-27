@@ -154,6 +154,11 @@ impl Player {
         Ok(bar::markup(&self.doc, &self.session, self.doc.page(page).map_err(|e| e.message)?, &self.offers, words))
     }
 
+    /// The reader's clock, which may have gone past midnight since the page was opened: what *This month* is in the filters.
+    pub fn set_clock(&mut self, now: String) {
+        self.session.now = now;
+    }
+
     /// The page's filters where the insight puts them: a bar, or a panel and its rail (see [`bar::shown_as`]).
     pub fn filters_shown(&self, page: &str, words: &bar::Words) -> Result<Value, String> {
         Ok(bar::shown_as(&self.doc, &self.session, self.doc.page(page).map_err(|e| e.message)?, &self.offers, words))
@@ -451,7 +456,7 @@ pub fn visit(arg: &str) -> Result<String, JsError> {
     run().map_err(|e| JsError::new(&e))
 }
 
-/// The filters of a page: `{"page", "words"?}` answers `{"at", "set", "html", "rail"?, "words"?}` ([`bar::shown_as`]), `html`
+/// The filters of a page: `{"page", "words"?, "now"?}` (`now`: the reader's clock, which may have gone past midnight) answers `{"at", "set", "html", "rail"?, "words"?}` ([`bar::shown_as`]), `html`
 /// empty when the insight has no filter.
 #[wasm_bindgen]
 pub fn filters(arg: &str) -> Result<String, JsError> {
@@ -461,7 +466,13 @@ pub fn filters(arg: &str) -> Result<String, JsError> {
             Some(w) => serde_json::from_value(w.clone()).map_err(|e| format!("The filters' words cannot be read: {e}"))?,
             None => bar::Words::default(),
         };
-        with_open(|p| p.filters_shown(&text_of(&arg, "page"), &words)).map(|v| v.to_string())
+        with_open_mut(|p| {
+            if arg.get("now").is_some() {
+                p.set_clock(text_of(&arg, "now"));
+            }
+            p.filters_shown(&text_of(&arg, "page"), &words)
+        })
+        .map(|v| v.to_string())
     };
     run().map_err(|e| JsError::new(&e))
 }

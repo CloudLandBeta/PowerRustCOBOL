@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.305 — 2026-12-25
+
+**A date filter has a list of ready periods.**
+
+- Readers choose **Today**, **Yesterday**, **Last 7 days**, **Last 30 days**, **Last 90 days**, **This month**, **Last month**, **This quarter**, **Last quarter**, **This year** or **Last year** from a list, or write their own dates under it. The filter's title says the period's name.
+- **Starts with** has the same list for the page's first view. The days are worked out from the reader's clock each time the page opens. **The current month** is now called **This month**.
+- `insight_add_filter` takes the period's name in `during`.
+- To use it on a published page, publish the insight again and build the application's Backend again: an older Backend refuses an insight that starts with one of the new periods.
+
 ## 2.1.304 — 2026-12-25
 
 **A new visual draws a map of the place you choose, alone, shaded by a measure.**

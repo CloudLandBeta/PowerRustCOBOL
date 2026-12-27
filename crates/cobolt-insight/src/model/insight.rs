@@ -176,19 +176,100 @@ impl FilterKind {
 
 /// A period the calendar gives, worked out on the day the page is opened or printed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
 pub enum Span {
-    /// From the first day of the month to its last.
+    #[serde(rename = "today")]
+    Today,
+    #[serde(rename = "yesterday")]
+    Yesterday,
+    /// Seven days, today the last of them; the other two are the same.
+    #[serde(rename = "last-7-days")]
+    Last7Days,
+    #[serde(rename = "last-30-days")]
+    Last30Days,
+    #[serde(rename = "last-90-days")]
+    Last90Days,
+    /// From the first day of the month to its last, so with the days still to come.
+    #[serde(rename = "current-month")]
     CurrentMonth,
+    #[serde(rename = "last-month")]
+    LastMonth,
+    #[serde(rename = "current-quarter")]
+    CurrentQuarter,
+    #[serde(rename = "last-quarter")]
+    LastQuarter,
+    #[serde(rename = "current-year")]
+    CurrentYear,
+    #[serde(rename = "last-year")]
+    LastYear,
 }
 
 impl Span {
+    /// Every period, in the order lists have them.
+    pub const ALL: [Span; 11] = [
+        Span::Today,
+        Span::Yesterday,
+        Span::Last7Days,
+        Span::Last30Days,
+        Span::Last90Days,
+        Span::CurrentMonth,
+        Span::LastMonth,
+        Span::CurrentQuarter,
+        Span::LastQuarter,
+        Span::CurrentYear,
+        Span::LastYear,
+    ];
+
+    /// The word the file has.
+    pub fn name(self) -> &'static str {
+        match self {
+            Span::Today => "today",
+            Span::Yesterday => "yesterday",
+            Span::Last7Days => "last-7-days",
+            Span::Last30Days => "last-30-days",
+            Span::Last90Days => "last-90-days",
+            Span::CurrentMonth => "current-month",
+            Span::LastMonth => "last-month",
+            Span::CurrentQuarter => "current-quarter",
+            Span::LastQuarter => "last-quarter",
+            Span::CurrentYear => "current-year",
+            Span::LastYear => "last-year",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Span> {
+        Span::ALL.into_iter().find(|s| s.name() == name)
+    }
+
     /// Its first and last day, both included, on the day `now` begins with (`YYYY-MM-DD…`, the reader's own clock).
     pub fn ends(self, now: &str) -> Option<(String, String)> {
-        use crate::formula::date::{days_in_month, format, from_ymd, parse, to_ymd};
-        let (y, m, _) = to_ymd(parse(now.get(..10)?)?);
-        let Span::CurrentMonth = self;
-        Some((format(from_ymd(y, m, 1)?), format(from_ymd(y, m, days_in_month(y, m))?)))
+        use crate::formula::date::{add_months, format, from_ymd, parse, to_ymd};
+        let today = parse(now.get(..10)?)?;
+        let (y, m, _) = to_ymd(today);
+        // `months` whole months from the one `back` months before the month `from` of this year.
+        let whole = |from: i64, back: i64, months: i64| {
+            let first = add_months(from_ymd(y, from, 1)?, -back)?;
+            Some((first, add_months(first, months)? - 1))
+        };
+        let quarter = (m - 1) / 3 * 3 + 1;
+        let (from, to) = match self {
+            Span::Today => (today, today),
+            Span::Yesterday => (today - 1, today - 1),
+            Span::Last7Days => (today - 6, today),
+            Span::Last30Days => (today - 29, today),
+            Span::Last90Days => (today - 89, today),
+            Span::CurrentMonth => whole(m, 0, 1)?,
+            Span::LastMonth => whole(m, 1, 1)?,
+            Span::CurrentQuarter => whole(quarter, 0, 3)?,
+            Span::LastQuarter => whole(quarter, 3, 3)?,
+            Span::CurrentYear => whole(1, 0, 12)?,
+            Span::LastYear => whole(1, 12, 12)?,
+        };
+        Some((format(from), format(to)))
+    }
+
+    /// The period that starts and ends on these days, seen on the day `now` begins with.
+    pub fn of(from: &str, to: &str, now: &str) -> Option<Span> {
+        Span::ALL.into_iter().find(|s| s.ends(now).is_some_and(|(a, b)| a == from && b == to))
     }
 }
 

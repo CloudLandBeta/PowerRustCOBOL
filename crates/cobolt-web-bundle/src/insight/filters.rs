@@ -81,6 +81,12 @@ pub(super) const FILTERS_CSS: &str = r###"
   border: 1px solid rgba(110, 118, 129, 0.45); border-radius: 6px;
 }
 .pr-insight-side input[type="search"] { margin-bottom: 6px; }
+/* The list opens in the browser's own colors, whatever the page's. */
+.pr-insight-filter select {
+  font: inherit; color: inherit; background: transparent; padding: 4px 6px; border: 1px solid rgba(110, 118, 129, 0.45); border-radius: 6px;
+}
+.pr-insight-filter select option { color: #111827; background: #ffffff; }
+.pr-insight-side .pr-insight-filter select { display: block; width: 100%; box-sizing: border-box; margin: 2px 0 6px; }
 .pr-insight-side :focus-visible, .pr-insight-filters-open:focus-visible { outline: 2px solid #2f81f7; outline-offset: -2px; }
 .pr-insight-side.pr-sheet {
   position: fixed; inset: 0 auto 0 0; z-index: 60; width: min(320px, 88%); max-height: none; border-radius: 0; border-width: 0 1px 0 0;
@@ -215,7 +221,7 @@ function prFilters(o) {
     const active = document.activeElement;
     const kept = bar.contains(active) || side.contains(active) ? active.dataset.at || '' : '';
     const caret = kept && active.matches('[data-find]') ? [active.selectionStart, active.selectionEnd] : null;
-    const shown = o.call('filters', { page: o.page(), words: o.words });
+    const shown = o.call('filters', { page: o.page(), words: o.words, now: prClock() });
     const scrolls = new Map([...bar.querySelectorAll('.pr-insight-offer')].map((e) => [e.closest('[data-filter]').dataset.filter, e.scrollTop]));
     bar.innerHTML = shown.html; // the part's markup: every text in it is escaped
     const boxes = [...bar.querySelectorAll('[data-filter]')];
@@ -340,6 +346,11 @@ function prFilters(o) {
     const field = box.dataset.field;
     if (box.dataset.kind === 'values') return o.gesture('slice', { field, values: [...box.querySelectorAll('input:checked')].map((i) => i.value) });
     held = false;
+    if (e.target.matches('[data-during]')) {
+      const days = e.target.selectedOptions[0].dataset;
+      if (days.from === undefined) return; // the days already there
+      for (const end of ['from', 'to']) endOf(box, end).value = days[end];
+    }
     const done = !key || key === 'Enter' || key === 'Tab';
     soon(box, done ? 0 : e.target.matches('[data-knob]') ? 400 : 700);
   });

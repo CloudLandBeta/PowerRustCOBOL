@@ -266,6 +266,28 @@ fn a_period_starts_with_the_current_month() {
     assert_eq!(ends("2026-12-25T23:59:59"), days("2026-12-01", "2026-12-31"));
     assert_eq!((ends("2028-02-01"), ends("2027-02-28")), (days("2028-02-01", "2028-02-29"), days("2027-02-01", "2027-02-28")));
     assert_eq!((ends(""), ends("25/12/2026")), (None, None));
+    // The others, on the second day of a year that follows a leap one: they go back over months of every length.
+    let on = |s: Span| s.ends("2029-01-02T00:00:01").unwrap();
+    let expected = [
+        ("today", "2029-01-02", "2029-01-02"),
+        ("yesterday", "2029-01-01", "2029-01-01"),
+        ("last-7-days", "2028-12-27", "2029-01-02"),
+        ("last-30-days", "2028-12-04", "2029-01-02"),
+        ("last-90-days", "2028-10-05", "2029-01-02"),
+        ("current-month", "2029-01-01", "2029-01-31"),
+        ("last-month", "2028-12-01", "2028-12-31"),
+        ("current-quarter", "2029-01-01", "2029-03-31"),
+        ("last-quarter", "2028-10-01", "2028-12-31"),
+        ("current-year", "2029-01-01", "2029-12-31"),
+        ("last-year", "2028-01-01", "2028-12-31"),
+    ];
+    for (span, (name, from, to)) in Span::ALL.into_iter().zip(expected) {
+        assert_eq!((span.name(), on(span)), (name, (from.to_string(), to.to_string())));
+        assert_eq!((json!(span), Span::from_name(name)), (json!(name), Some(span)), "the file has the same word");
+        assert_eq!(Span::of(from, to, "2029-01-02"), Some(span));
+    }
+    assert_eq!(Span::LastQuarter.ends("2026-08-31"), days("2026-04-01", "2026-06-30"));
+    assert_eq!((Span::of("2029-01-03", "2029-01-04", "2029-01-02"), Span::from_name("next-month")), (None, None));
 
     let month = FilterDefault::of_new(FilterKind::Period).unwrap();
     assert_eq!(json!(month), json!({ "during": "current-month" }));

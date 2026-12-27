@@ -77,14 +77,20 @@ fn serve(files: Vec<(String, Vec<u8>)>, csp: String) -> u16 {
 /// The page of an insight with a chart of sales by region, a filter on it and a range, open in Chrome; served with the
 /// policy `csp`.
 fn open(chrome: &Chrome, csp: &str) -> Page {
-    let insight: Insight = serde_json::from_value(json!({
+    open_with(chrome, csp, None)
+}
+
+/// The same, with one filter more.
+fn open_with(chrome: &Chrome, csp: &str, more: Option<serde_json::Value>) -> Page {
+    let mut insight: Insight = serde_json::from_value(json!({
         "format": 1, "id": "sales", "name": "Sales", "queries": [{ "id": "q", "name": "Sales", "source": "x", "lang": "sql", "text": "" }],
         "filters": [{ "id": "f-region", "field": "region", "label": "Region", "kind": "values" }, { "id": "f-sales", "field": "sales", "label": "Sales", "kind": "range" }], "filters_at": "panel",
         "pages": [{ "id": "board", "name": "Board", "visuals": [{ "id": "one", "type": "column", "title": "Sales", "query": "q", "dim": "region", "measure": "sales", "layout": { "desktop": { "x": 0, "y": 0, "w": 12, "h": 7 } } }] }],
     }))
     .unwrap();
+    insight.filters.extend(more.map(|f| serde_json::from_value(f).unwrap()));
     let mut doc = PlayerDoc::new(&insight, &Default::default());
-    let fields = json!([{ "name": "region", "label": "Region", "kind": "dimension", "ty": "text" }, { "name": "sales", "label": "Sales", "kind": { "measure": "sum" }, "ty": "integer" }]);
+    let fields = json!([{ "name": "region", "label": "Region", "kind": "dimension", "ty": "text" }, { "name": "sales", "label": "Sales", "kind": { "measure": "sum" }, "ty": "integer" }, { "name": "day", "label": "Day", "kind": "dimension", "ty": "date" }]);
     doc.fields.insert("q".into(), serde_json::from_value(fields).unwrap());
     let part = |f: &str| std::fs::read(format!("{ROOT}/assets/web-player/parts/insight/{f}")).unwrap();
     let bundle = assemble_insight_bundle(&InsightBundleInput { doc: &doc, sources: &[], queries: &insight.queries, version: 3, player: "2.1.0", part_js: &part("insight.js"), part_wasm: &part("insight_bg.wasm"), entropy_len: 0 }).unwrap();
@@ -210,4 +216,34 @@ fn pictures_are_worked_out_behind_the_page() {
         assert_eq!(page.eval("stopped").unwrap() == json!(0), behind, "{csp}");
         assert!(!behind || drawn >= 2, "{drawn}");
     }
+}
+
+/// A date filter starts with the month it is, by name; another period chosen from its list is asked once, with its days.
+#[test]
+fn a_period_is_chosen_from_a_list() {
+    let Some(exe) = find_chrome() else {
+        println!("SKIPPED: no Chrome was found (set CHROME to a Chrome or Chromium executable to run this test)");
+        return;
+    };
+    let chrome = Chrome::launch(&exe).unwrap();
+    let mut page = open_with(&chrome, PAGE_CSP, Some(json!({ "id": "f-day", "field": "day", "label": "Day", "kind": "period", "default": { "during": "current-month" } })));
+    let kept = "(() => { const b = document.querySelector('.pr-insight-side [data-filter=f-day]'); return [b.querySelector('summary span').textContent, b.querySelector('select').value, ...[...b.querySelectorAll('[data-end]')].map((e) => e.value)].join(' ') })()";
+    let day = "((back) => { const d = new Date(); d.setDate(d.getDate() - back); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-') })";
+    assert!(page.eval(kept).unwrap().as_str().unwrap().starts_with("This month current-month "), "{}", page.eval(kept).unwrap());
+    let choose = |page: &mut Page, value: &str| {
+        page.eval(&format!("(() => {{ const s = document.querySelector('.pr-insight-side [data-during]'); s.value = '{value}'; s.dispatchEvent(new Event('change', {{ bubbles: true }})); }})()")).unwrap();
+    };
+    page.eval("window.held = true").unwrap();
+    choose(&mut page, "last-7-days");
+    page.wait_for("asked.length === 1", 10).unwrap();
+    assert_eq!(
+        page.eval("(({ from, to }) => from + ' ' + to)(asked[0].filters.slicers.find((s) => s.field === 'day'))").unwrap(),
+        page.eval(&format!("{day}(6) + ' ' + {day}(0)")).unwrap()
+    );
+    assert_eq!(page.eval(kept).unwrap(), page.eval(&format!("'Last 7 days last-7-days ' + {day}(6) + ' ' + {day}(0)")).unwrap());
+    choose(&mut page, "");
+    page.wait_for("asked.length === 2", 10).unwrap();
+    assert_eq!(page.eval("(asked[1].filters.slicers || []).length").unwrap(), json!(0), "every row");
+    assert_eq!(page.eval(kept).unwrap(), json!("All   "));
+    assert!(page.exceptions.is_empty(), "{:#?}", page.exceptions);
 }

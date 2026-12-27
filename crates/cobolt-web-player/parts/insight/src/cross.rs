@@ -50,12 +50,14 @@ pub struct Session {
     pub slicers: Vec<Slicer>,
     /// Where the reader turned each 3D chart to, by visual; it stays from page to page.
     pub views: BTreeMap<String, View3d>,
+    /// The reader's clock when the filters were last written: what *This month* is.
+    pub now: String,
 }
 
 impl Session {
     /// What a reader starts with: the insight's filters at their defaults, on the day `now` begins with.
     pub fn start(doc: &PlayerDoc, now: &str) -> Session {
-        Session { slicers: doc.starting_slicers(now), ..Session::default() }
+        Session { slicers: doc.starting_slicers(now), now: now.into(), ..Session::default() }
     }
 
     /// The filters of `page`: this session's when it is that page's, else those of the insight's own filters.
@@ -70,7 +72,7 @@ impl Session {
     /// The reader goes to `page`: a selection and an ad-hoc slicer stay behind, the insight's own filters come along.
     pub fn visit(&mut self, doc: &PlayerDoc, page: &Page) {
         if self.page != page.id {
-            *self = Session { page: page.id.clone(), slicers: self.kept(doc), cross: None, views: std::mem::take(&mut self.views) };
+            *self = Session { page: page.id.clone(), slicers: self.kept(doc), cross: None, views: std::mem::take(&mut self.views), now: std::mem::take(&mut self.now) };
         }
     }
 

@@ -132,7 +132,7 @@ fn a_read_only_insight_shows_its_filters_and_changes_none_and_every_language_has
         assert!(t.clear.contains("{}"), "{}", t.code);
         assert!(t.code == "en" || t.hint != FilterTexts::of("en").hint);
         let words: Vec<String> = t.bar().as_object().unwrap().keys().cloned().collect();
-        assert_eq!(words.len(), 15, "{}", t.code);
+        assert_eq!(words.len(), 17, "{}", t.code);
         for w in [t.chosen, t.filter_on, t.has_filter, t.added, t.removed] {
             assert_eq!(w.matches("{}").count(), 1, "{}: {w}", t.code);
         }
@@ -147,7 +147,7 @@ fn a_period_starts_with_the_current_month_or_with_the_days_written() {
     v["filters"] = json!([{ "id": "f", "field": "month", "label": "Month", "kind": "period", "default": { "during": "current-month" } }]);
     let pane = |v: &Value| filters::pane(&request(v, None), &shown(json!({ "open": ["f"] })), t);
     let html = pane(&v);
-    assert!(html.contains("<option value=\"current-month\" selected>The current month</option>") && html.contains(">The current month</span>"), "{html}");
+    assert!(html.contains("<option value=\"current-month\" selected>This month</option>") && html.contains(">This month</span>"), "{html}");
     assert!(!html.contains("type=\"date\"") && !html.contains(t.every_row), "{html}");
     // The patch is read as it is: the example's month is a text, which a period is not for.
     let set = |v: &Value, what: &str, value: &str| filters::set(&request(v, None), "f", what, value).map(|c| c["patch"][0]["value"].clone());
@@ -159,6 +159,10 @@ fn a_period_starts_with_the_current_month_or_with_the_days_written() {
     v["filters"][0] = set(&v, "from", "2026-12-24").unwrap();
     assert_eq!(v["filters"][0]["default"], json!({ "from": "2026-12-24" }));
     assert_eq!(set(&v, "during", "current-month").unwrap()["default"], json!({ "during": "current-month" }));
+    // Any period of the calendar's list, and nothing else.
+    assert_eq!(html.matches("<option value=\"last-").count(), 6);
+    assert_eq!(set(&v, "during", "last-30-days").unwrap()["default"], json!({ "during": "last-30-days" }));
+    assert!(set(&v, "during", "next-month").unwrap_err().contains("next-month is not a period"));
     // A list turned into a period starts as a new one does.
     v["filters"][0] = json!({ "id": "f", "field": "month", "label": "Month", "kind": "values", "default": { "values": ["2026-01"] } });
     assert_eq!(set(&v, "kind", "period").unwrap()["default"], json!({ "during": "current-month" }));

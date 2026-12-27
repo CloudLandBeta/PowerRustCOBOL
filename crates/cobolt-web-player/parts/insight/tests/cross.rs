@@ -325,6 +325,38 @@ fn the_panel_says_what_each_filter_keeps_and_folds_to_a_button_for_each() {
     assert!(p.filters_shown("overview", &words).unwrap()["html"].as_str().unwrap().contains("data-find"));
 }
 
+/// A date filter has the periods the calendar gives on the reader's day, and says which one it keeps; past midnight, the
+/// same days have another name. A host that does not say the day has no list.
+#[test]
+fn a_period_is_chosen_by_name_and_says_which_it_keeps() {
+    let mut d = doc();
+    d.insight.filters = serde_json::from_value(json!([{ "id": "f-m", "field": "month", "label": "Month", "kind": "period", "default": { "during": "current-month" } }])).unwrap();
+    d.insight.filters_at = Some(cobolt_insight::model::insight::FiltersAt::Panel);
+    let words = cobolt_web_part_insight::bar::Words::default();
+    let shown = |p: &Player| p.filters_shown("overview", &words).unwrap()["html"].as_str().unwrap().to_string();
+    let mut p = Player::open_on(&d.to_json(), "2026-12-25T10:00:00").unwrap();
+    let html = shown(&p);
+    assert!(html.contains("<option value=\"current-month\" data-from=\"2026-12-01\" data-to=\"2026-12-31\" selected>This month</option>"), "{html}");
+    assert!(html.contains("<span title=\"2026-12-01 – 2026-12-31\">This month</span>"), "{html}");
+    assert_eq!((html.matches("<option").count(), html.matches(" selected").count()), (12, 1), "every row and eleven periods: {html}");
+    let mut slice = |from: &str, to: &str| {
+        p.gesture("overview", "3", Gesture::Slice { field: "month", values: &[], from: Some(from), to: Some(to) }).unwrap();
+        shown(&p)
+    };
+    assert!(slice("2026-11-26", "2026-12-25").contains(">Last 30 days</span>"));
+    let own = slice("2026-12-03", "2026-12-04");
+    assert!(own.contains("<option value=\"dates\" selected>Other dates</option>") && own.contains(">2026-12-03 – 2026-12-04</span>"), "{own}");
+    let all = slice("", "");
+    assert!(all.contains("<option value=\"\" data-from=\"\" data-to=\"\" selected>All</option>") && !all.contains("Other dates"), "{all}");
+    assert!(slice("2026-12-25", "2026-12-25").contains(">Today</span>"));
+    p.set_clock("2026-12-26T00:00:01".into());
+    assert!(shown(&p).contains(">Yesterday</span>"));
+
+    let words = cobolt_web_part_insight::bar::Words { during: [("yesterday".to_string(), "<Ontem>".to_string())].into(), ..Default::default() };
+    assert!(p.filters("overview", &words).unwrap().contains(">&lt;Ontem&gt;</option>"));
+    assert!(!Player::open(&d.to_json()).unwrap().filters("overview", &words).unwrap().contains("data-during"));
+}
+
 /// A selection stays behind when the reader goes to another page, and does not come back with the page.
 #[test]
 fn a_selection_is_left_behind_on_another_page() {

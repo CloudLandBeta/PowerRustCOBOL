@@ -73,9 +73,11 @@ pub struct FilterTexts {
     pub chosen: &'static str,
     pub find: &'static str,
     pub none_like: &'static str,
-    /// What a period starts with: the month it is, or the days written below.
-    pub this_month: &'static str,
+    /// What a period starts with: one the calendar gives, in the order of [`Span::ALL`], or the days written below.
+    pub during: [&'static str; 11],
     pub dates: &'static str,
+    /// What a reader's filter keeps when its days are no period of the list.
+    pub other_dates: &'static str,
 }
 
 impl FilterTexts {
@@ -84,21 +86,28 @@ impl FilterTexts {
     }
 
     /// Every string, for the test that holds each language to having all of them.
-    pub fn all_words(&self) -> [&'static str; 41] {
-        [
+    pub fn all_words(&self) -> Vec<&'static str> {
+        let mut words = vec![
             self.filters, self.hint, self.add, self.no_query, self.label, self.kind, self.values, self.range, self.period, self.starts,
             self.every_row, self.add_value, self.empty, self.all_have, self.up, self.down, self.place, self.at_panel, self.at_folded, self.at_bar,
             self.filter_on, self.has_filter, self.added, self.removed, self.remove, self.all, self.from, self.to, self.clear, self.asking,
             self.no_values, self.more, self.nowhere, self.fold, self.unfold, self.clear_all, self.chosen, self.find, self.none_like,
-            self.this_month, self.dates,
-        ]
+            self.dates, self.other_dates,
+        ];
+        words.extend(self.during);
+        words
+    }
+
+    pub fn of_span(&self, s: Span) -> &'static str {
+        self.during[s as usize]
     }
 
     /// The words of the readers' filters, as the insight part reads them.
     pub fn bar(&self) -> Value {
         json!({ "all": self.all, "from": self.from, "to": self.to, "clear": self.clear, "asking": self.asking,
             "noValues": self.no_values, "more": self.more, "nowhere": self.nowhere, "title": self.filters, "fold": self.fold,
-            "unfold": self.unfold, "clearAll": self.clear_all, "chosen": self.chosen, "find": self.find, "noneLike": self.none_like })
+            "unfold": self.unfold, "clearAll": self.clear_all, "chosen": self.chosen, "find": self.find, "noneLike": self.none_like,
+            "dates": self.other_dates, "during": Span::ALL.map(|s| (s.name(), self.of_span(s))).into_iter().collect::<std::collections::BTreeMap<_, _>>() })
     }
 
     fn of_place(&self, at: FiltersAt) -> &'static str {
@@ -145,8 +154,8 @@ pub struct Offer {
 /// What filter `f` starts with, in a few words.
 fn says(f: &InsightFilter, t: &FilterTexts) -> String {
     let d = f.default.clone().unwrap_or_default();
-    if d.during.is_some() {
-        return t.this_month.to_string();
+    if let Some(s) = d.during {
+        return t.of_span(s).to_string();
     }
     match (d.from, d.to) {
         (Some(a), Some(b)) => format!("{a} – {b}"),
@@ -261,11 +270,11 @@ fn section(out: &mut String, f: &InsightFilter, all: &[QueryField], shown: &Show
             out.push_str(&format!(
                 "<select data-filterset=\"during\" data-filter=\"{id}\" data-at=\"{id}:during\" aria-label=\"{}\"{off}>{}{}</select>",
                 esc(t.starts),
-                option("current-month", t.this_month, start.during.is_some()),
+                Span::ALL.map(|s| option(s.name(), t.of_span(s), start.during == Some(s))).concat(),
                 option("", t.dates, start.during.is_none())
             ));
         }
-        // The month gives both ends: there is nothing to write.
+        // The calendar gives both ends: there is nothing to write.
         if start.during.is_none() {
             let ty = if period { "date" } else { "text" };
             out.push_str("<div class=\"fends\">");
@@ -363,7 +372,10 @@ pub fn set(d: &Doc, id: &str, what: &str, value: &str) -> Result<Value, String> 
         "values" => start.values = value.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect(),
         "from" => start.from = end,
         "to" => start.to = end,
-        "during" => start = if value.is_empty() { FilterDefault::default() } else { FilterDefault { during: Some(Span::CurrentMonth), ..FilterDefault::default() } },
+        "during" => {
+            let during = (!value.is_empty()).then(|| Span::from_name(value).ok_or_else(|| format!("{value} is not a period."))).transpose()?;
+            start = FilterDefault { during, ..FilterDefault::default() };
+        }
         other => return Err(format!("A filter has no {other}.")),
     }
     f.default = (start != FilterDefault::default()).then_some(start);
@@ -434,7 +446,8 @@ static EN: FilterTexts = FilterTexts {
     chosen: "{} chosen",
     find: "Find a value",
     none_like: "No value like that.",
-    this_month: "The current month",
+    during: ["Today", "Yesterday", "Last 7 days", "Last 30 days", "Last 90 days", "This month", "Last month", "This quarter", "Last quarter", "This year", "Last year"],
+    other_dates: "Other dates",
     dates: "The dates below",
 };
 
@@ -479,7 +492,8 @@ static ES: FilterTexts = FilterTexts {
     chosen: "{} elegidos",
     find: "Buscar un valor",
     none_like: "Ningún valor así.",
-    this_month: "El mes actual",
+    during: ["Hoy", "Ayer", "Últimos 7 días", "Últimos 30 días", "Últimos 90 días", "Este mes", "El mes pasado", "Este trimestre", "El trimestre pasado", "Este año", "El año pasado"],
+    other_dates: "Otras fechas",
     dates: "Las fechas de abajo",
 };
 
@@ -524,7 +538,8 @@ static PT: FilterTexts = FilterTexts {
     chosen: "{} escolhidos",
     find: "Procurar um valor",
     none_like: "Nenhum valor assim.",
-    this_month: "O mês atual",
+    during: ["Hoje", "Ontem", "Últimos 7 dias", "Últimos 30 dias", "Últimos 90 dias", "Este mês", "Mês passado", "Este trimestre", "Trimestre passado", "Este ano", "Ano passado"],
+    other_dates: "Outras datas",
     dates: "As datas abaixo",
 };
 
@@ -569,7 +584,8 @@ static JA: FilterTexts = FilterTexts {
     chosen: "{} 件選択",
     find: "値を検索",
     none_like: "該当する値がありません。",
-    this_month: "今月",
+    during: ["今日", "昨日", "過去7日間", "過去30日間", "過去90日間", "今月", "先月", "今四半期", "前四半期", "今年", "昨年"],
+    other_dates: "その他の日付",
     dates: "下の日付",
 };
 
@@ -614,7 +630,8 @@ static ZH: FilterTexts = FilterTexts {
     chosen: "已选 {} 个",
     find: "查找值",
     none_like: "没有这样的值。",
-    this_month: "本月",
+    during: ["今天", "昨天", "最近7天", "最近30天", "最近90天", "本月", "上月", "本季度", "上季度", "今年", "去年"],
+    other_dates: "其他日期",
     dates: "下面的日期",
 };
 
@@ -659,6 +676,7 @@ static FR: FilterTexts = FilterTexts {
     chosen: "{} choisis",
     find: "Chercher une valeur",
     none_like: "Aucune valeur de ce genre.",
-    this_month: "Le mois en cours",
+    during: ["Aujourd'hui", "Hier", "7 derniers jours", "30 derniers jours", "90 derniers jours", "Ce mois-ci", "Le mois dernier", "Ce trimestre", "Le trimestre dernier", "Cette année", "L'année dernière"],
+    other_dates: "Autres dates",
     dates: "Les dates ci-dessous",
 };

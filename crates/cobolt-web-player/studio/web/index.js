@@ -408,7 +408,7 @@ function paintBar() {
   if (state.own) return state.own.render();
   const bar = app().querySelector('.canvas .pr-insight-bar');
   if (!bar || !part) return;
-  const shown = partCall('filters', { page: state.page, words: state.canvas.barWords });
+  const shown = partCall('filters', { page: state.page, words: state.canvas.barWords, now: prClock() });
   bar.innerHTML = shown.at === 'bar' ? shown.html : ''; // every text in it is escaped
 }
 

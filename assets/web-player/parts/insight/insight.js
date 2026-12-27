@@ -288,7 +288,7 @@ export function files(arg) {
 }
 
 /**
- * The filters of a page: `{"page", "words"?}` answers `{"at", "set", "html", "rail"?, "words"?}` ([`bar::shown_as`]), `html`
+ * The filters of a page: `{"page", "words"?, "now"?}` (`now`: the reader's clock, which may have gone past midnight) answers `{"at", "set", "html", "rail"?, "words"?}` ([`bar::shown_as`]), `html`
  * empty when the insight has no filter.
  * @param {string} arg
  * @returns {string}

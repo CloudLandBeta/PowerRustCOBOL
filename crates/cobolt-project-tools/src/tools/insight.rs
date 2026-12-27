@@ -22,7 +22,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use cobolt_insight::model::insight::{FilterDefault, FilterKind};
+use cobolt_insight::model::insight::{FilterDefault, FilterKind, Span};
 use cobolt_insight::model::FormFactor;
 use cobolt_insight::model::{Column, DataSource, Insight, SemanticModel, Sensitivity, SourceKind};
 use cobolt_insight::state::Actor;
@@ -173,6 +173,7 @@ pub fn tools() -> Vec<Tool> {
                 "values": { "type": "array", "items": { "type": "string" }, "description": "Optional, for values: what the page starts with; every row when absent." },
                 "from": s("Optional, for a range or a period: where it starts (a number, or YYYY-MM-DD). A period with neither from nor to starts with the current month, worked out on the day the page is opened."),
                 "to": s("Optional, for a range or a period: where it ends, included."),
+                "during": { "type": "string", "enum": Span::ALL.map(Span::name), "description": "Optional, for a period, instead of from and to: days worked out from the reader's clock each time the page is opened." },
                 "every_row": { "type": "boolean", "description": "Optional: true to start with every row, for a period that would start with the current month." },
             }),
             &["name", "field"],
@@ -563,10 +564,14 @@ fn answer<H: ProjectHost>(host: &mut H, root: &ProjectRoot, name: &str, args: &V
                 None | Some(Value::Null) => Vec::new(),
                 Some(v) => serde_json::from_value(v.clone()).map_err(|_| "'values' is a list of texts".to_string())?,
             };
-            let default = FilterDefault { values, from: opt_str(args, "from"), to: opt_str(args, "to"), during: None };
+            let during = match opt_str(args, "during") {
+                None => None,
+                Some(d) => Some(Span::from_name(&d).ok_or_else(|| format!("'during' is one of {}, not {d}", Span::ALL.map(Span::name).join(", ")))?),
+            };
+            let default = FilterDefault { values, from: opt_str(args, "from"), to: opt_str(args, "to"), during };
             let every_row = args.get("every_row").and_then(Value::as_bool).unwrap_or(false);
             if every_row && default != FilterDefault::default() {
-                return Err("'every_row' starts with every row: leave 'values', 'from' and 'to' out.".into());
+                return Err("'every_row' starts with every row: leave 'values', 'from', 'to' and 'during' out.".into());
             }
             let default = (every_row || default != FilterDefault::default()).then_some(default);
             let mut history = History::default();
