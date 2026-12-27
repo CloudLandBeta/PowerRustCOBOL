@@ -351,6 +351,40 @@ fn cross_a_word_cloud_asks_for_its_largest_words() {
     assert!(!serde_json::to_string(&cloud).unwrap().contains("split"));
 }
 
+/// A narrative asks for the fields its text names with the ones in its slots, an average with how many it is of; the
+/// Backend takes that from the version's own visual, and from no other.
+#[test]
+fn cross_a_narrative_asks_for_the_fields_its_text_names() {
+    use cobolt_insight::model::{semantic::Aggregation, VisualKind};
+    use cobolt_insight::service::{chosen, chosen_over};
+    use cobolt_insight::validate::validate;
+    let w = world();
+    let cat = Catalog::new(&w.sources, Some(&w.model)).unwrap();
+    let mut told = w.insight.pages[0].visuals[5].clone();
+    let q = w.insight.queries.iter().find(|q| q.id == told.query).unwrap().clone();
+    let (frozen, fields) = (parse(&q.text, q.lang.into()).unwrap(), query_fields(&q, &cat).unwrap());
+    (told.kind, told.dim, told.measure, told.limit) = (VisualKind::Narrative, None, Some("revenue".into()), 5);
+    told.agg = [("measure".to_string(), Aggregation::Avg)].into();
+    told.text = Some("[Channel:highest] in [month:last]: [value] of [param:time]. [margin]".into());
+    let sent = plan(&told, &frozen, &fields, &Filters::default()).unwrap().sent;
+    let text = sent.to_string();
+    assert!(text.starts_with("SELECT l.channel, l.month, AVG(") && text.contains("AS revenue, COUNT(") && text.contains("AS revenue_counted, ") && text.contains("AS margin"), "{text}");
+    assert!(text.contains("GROUP BY l.channel, l.month") && !text.contains("ORDER BY") && !text.contains("LIMIT"), "{text}");
+    assert!(matches!(run(&sent, &frozen, &cat, &chosen_over(&told, &frozen, &cat), &north_east(), 0).unwrap(), Outcome::Run { .. }));
+    assert!(run(&sent, &frozen, &cat, &chosen(&told), &north_east(), 0).is_err(), "the count is asked for by the text alone");
+
+    // The insight says what its text cannot name.
+    let mut ins = w.insight.clone();
+    ins.pages[0].visuals[5] = told.clone();
+    assert!(validate(&ins, &cat).iter().all(|i| !i.to_string().contains("visuals[5]")), "{:?}", validate(&ins, &cat));
+    told.text = Some("[profit]".into());
+    ins.pages[0].visuals[5] = told.clone();
+    assert!(validate(&ins, &cat).iter().any(|i| i.to_string().contains("visuals[5].text") && i.to_string().contains("[profit] is not a field")));
+    // Words alone ask for nothing.
+    (told.text, told.measure) = (Some("Hello.".into()), None);
+    assert!(plan(&told, &frozen, &fields, &Filters::default()).unwrap_err().message.starts_with("Needs a field"));
+}
+
 /// A field in a place its kind does not draw waits in the file for a kind that does (operator, 2026-12-24): the visual's
 /// statement neither asks for it nor splits the numbers by it, and it is asked for once the kind draws it.
 #[test]

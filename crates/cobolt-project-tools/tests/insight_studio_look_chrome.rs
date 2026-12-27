@@ -461,6 +461,14 @@ fn themes_controls_places_and_movement_work_as_a_developer_uses_them() {
     s.click(".fmt [data-change=\"split\"]");
     s.kept("v-treemap", "the words of the text were not asked for", |v| v["type"] == "cloud" && v["split"] == true);
     s.wait("document.querySelectorAll('.canvas .selected[data-visual=\"v-treemap\"] svg text.pr-iv-word:not([data-key])').length === 6", "the words of the text did not draw");
+    // As a text: it is written from the data at once, a field goes in where the caret was, and the sentence written is filled in.
+    s.click(".tile[data-kind=\"narrative\"]");
+    let said = "(document.querySelector('.canvas .selected[data-visual=\"v-treemap\"] .pr-iv-text')?.textContent || '')";
+    s.wait(&format!("{said}.length > 40 && !{said}.includes('[')"), "no text was written from the data");
+    s.shot("00-narrative");
+    s.eval("(() => { const e = document.querySelector('.fmt textarea[data-change=text]'); e.value = 'In all: '; e.selectionStart = e.selectionEnd = 8; const i = document.querySelector('.fmt [data-insert]'); i.value = '[revenue]'; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    s.kept("v-treemap", "the field was not put in the text", |v| v["type"] == "narrative" && v["text"] == "In all: [revenue]");
+    s.wait(&format!("/^In all: \\D*\\d/.test({said}.trim())"), "the sentence was not filled in");
     s.eval("document.activeElement.blur(); true");
     s.page.call("Input.dispatchKeyEvent", json!({"type": "rawKeyDown", "key": "Delete", "code": "Delete", "windowsVirtualKeyCode": 46})).unwrap();
     s.wait("!document.querySelector('.canvas [data-visual=\"v-treemap\"]')", "Delete did not remove it");

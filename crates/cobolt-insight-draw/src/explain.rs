@@ -37,6 +37,9 @@ pub struct Explained {
 pub fn explain(visual: &Visual, fields: &[super::PageField], answer: &Answered) -> Result<Explained, String> {
     let paint = Paint::for_scheme(visual.scheme);
     let cx = Cx { visual, fields, w: 0.0, h: 0.0, paint: &paint, motion: Motion::still() };
+    if visual.kind == VisualKind::Narrative {
+        return super::narrative::explained(&cx, answer);
+    }
     let mut facts = Facts { a: answer, out: Vec::new() };
     match (visual.kind, &visual.dim) {
         (VisualKind::Scatter, _) => scatter(&cx, &mut facts)?,
@@ -107,7 +110,7 @@ fn adds(cx: &Cx, key: &str, name: &str) -> bool {
 }
 
 /// A part of a whole, as a percentage: `12.5%`.
-fn percent(part: f64) -> String {
+pub(super) fn percent(part: f64) -> String {
     let p = (part.abs() * 1000.0).round() / 10.0;
     if p == 0.0 && part != 0.0 { "less than 0.1%".into() } else { format!("{}%", full(p)) }
 }

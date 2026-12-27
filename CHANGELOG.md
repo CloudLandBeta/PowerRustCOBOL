@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.300 — 2026-12-25
+
+**A new visual writes about the data: Insights.**
+
+- **Insights**, in the Studio's Visual tab, is a text with the data in it. It starts with a text about the fields you chose, and you can write your own: `[revenue]` is the total of a field, `[region:highest]` the region with the most, `[revenue:trend:rose|fell|did not change:month]` one of three words, and so on for shares, averages, lists, changes and comparisons. **Insert from the data…** lists what can be put in it.
+- It also takes parameters such as `[param:current_date]`, `[param:time]` and `[param:filters]`, and `[analysis]`, which writes what **Explain** says of the data (in English).
+- Headings, lists and bold words are written as `# `, `- ` and `**words**`. The text follows the page's filters and selections, and prints with the page.
+- To show one, publish the insight again and build the application's Backend again.
+- The drawing part of a published insight is 1.43 MB before compression, 7.6 % more than when its size was last recorded; the size ledger is recorded again.
+
 ## 2.1.299 — 2026-12-25
 
 **New visual in the Insight Studio: the word cloud, of any dimension.**

@@ -86,6 +86,17 @@ pub fn chosen(visual: &crate::model::Visual) -> Vec<(String, Aggregate)> {
         .collect()
 }
 
+/// [`chosen`], and what a narrative's text adds up, which names fields of its query `frozen`.
+pub fn chosen_over(visual: &crate::model::Visual, frozen: &sql::Query, catalog: &Catalog) -> Vec<(String, Aggregate)> {
+    let mut out = chosen(visual);
+    if visual.kind == crate::model::VisualKind::Narrative {
+        if let Ok(fields) = resolve(frozen, catalog) {
+            out.extend(crate::cross::told_measures(visual, &fields).into_iter().map(|(name, agg)| (name, Aggregate::from(agg))));
+        }
+    }
+    out
+}
+
 /// §7.4 step 1: does `sent` stay inside `frozen`, its visual's query in the version? An aggregate
 /// is the model's for its measure, or one `chosen` names for it ([`chosen`]).
 pub fn check(sent: &Sent, frozen: &sql::Query, catalog: &Catalog, chosen: &[(String, Aggregate)]) -> Result<Checked, Refused> {
@@ -1539,7 +1550,7 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
     }
 
     let identity = identity_of(&catalog, claim, roles, groups_claims);
-    let chosen = shown.map(|(_, v)| chosen(v)).unwrap_or_default();
+    let chosen = shown.map(|(_, v)| chosen_over(v, &frozen, &catalog)).unwrap_or_default();
     // One row past the limit tells a report that has more rows than it allows, which is refused, from one that ends there.
     let asks = if matches!(q.what, What::Rows { .. }) && max_rows > 0 { max_rows + 1 } else { max_rows };
     Ok(match run(&sent, &frozen, &catalog, &chosen, &identity, asks).map_err(at(refusal::STATEMENT))? {

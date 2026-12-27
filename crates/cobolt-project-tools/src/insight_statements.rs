@@ -24,7 +24,7 @@ use cobolt_insight::cross::FilterValues;
 use cobolt_insight::fields::Catalog;
 use cobolt_insight::flow::{Flow, Node};
 use cobolt_insight::model::{DataSource, Insight, Page, Paper, RowSource, SemanticModel, Visual};
-use cobolt_insight::service::{chosen, rows_statement, run, statement_for, Identity, Outcome, ROWS_VISUAL};
+use cobolt_insight::service::{chosen_over, rows_statement, run, statement_for, Identity, Outcome, ROWS_VISUAL};
 use cobolt_insight::sql::{self, Aggregate, Sent};
 use serde_json::{json, Value};
 
@@ -91,7 +91,7 @@ fn parsed(insight: &Insight, id: &str) -> Result<sql::Query, String> {
 fn one(insight: &Insight, page: &Page, visual: &Visual, catalog: &Catalog, identity: &Identity, max_rows: u64, entry: &mut Value) -> Result<(), String> {
     let parsed = parsed(insight, &visual.query)?;
     let sent = statement_for(insight, page, visual, &parsed, catalog, &FilterValues::default()).map_err(|(_, r)| r.message)?;
-    described(sent, &parsed, catalog, &chosen(visual), identity, max_rows, entry)
+    described(sent, &parsed, catalog, &chosen_over(visual, &parsed, catalog), identity, max_rows, entry)
 }
 
 #[allow(clippy::too_many_arguments)]

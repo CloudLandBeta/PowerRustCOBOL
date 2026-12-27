@@ -22,6 +22,7 @@ use cobolt_insight::fields::{added_up, default_query, rebind, set_aggregation, t
 use cobolt_insight::model::insight::{Color, Theme, Visual, VisualKind};
 use cobolt_insight::model::semantic::Aggregation;
 use cobolt_insight::model::View3d;
+use cobolt_insight::narrative::{asked, is_starting, starting, text_of, LONGEST};
 use serde_json::{json, Value};
 
 use crate::design_texts::word;
@@ -38,6 +39,7 @@ pub fn slot_label(kind: VisualKind, slot: Slot, t: &Texts) -> &'static str {
         (VisualKind::Scatter | VisualKind::Cloud, Slot::Dim2) => return t.slot_color,
         (VisualKind::Cloud, Slot::Dim) => return word(t.code, "words"),
         (VisualKind::Cloud, Slot::Measure) => return t.slot_size,
+        (VisualKind::Narrative, Slot::Dim) => return word(t.code, "by_slot"),
         (VisualKind::Scatter, Slot::Measure) => return t.slot_across,
         (VisualKind::Scatter, Slot::Measure2) => return t.slot_up,
         _ => {}
@@ -430,8 +432,40 @@ pub fn settings(doc: &Doc, v: &Visual, t: &Texts) -> String {
             esc(word(t.code, "split_hint"))
         ));
     }
+    if v.kind == VisualKind::Narrative {
+        text_rows(&mut out, doc, v, t, off);
+    }
     out.push_str("</div>");
     out
+}
+
+/// A narrative's text, and what can be put in it: the query's fields, the parameters and the analysis.
+fn text_rows(out: &mut String, doc: &Doc, v: &Visual, t: &Texts, off: &str) {
+    let w = |k| esc(word(t.code, k));
+    let mut put = |s: String| out.push_str(&s);
+    put(format!(
+        "<div class=\"row says\"><label>{0} <textarea rows=\"9\" maxlength=\"{LONGEST}\" data-change=\"text\" aria-label=\"{0}\"{off}>{1}</textarea></label></div><div class=\"row\"><select data-insert aria-label=\"{2}\"{off}><option value=\"\">{2}</option>",
+        w("text"),
+        esc(text_of(v)),
+        w("insert")
+    ));
+    let trend = format!("trend:{}", word(t.code, "in_trend_words"));
+    let measure = [("in_total", ""), ("in_highest", "highest"), ("in_share", "highest%"), ("in_lowest", "lowest"), ("in_average", "average"), ("in_change", "change%"), ("in_trend", trend.as_str())];
+    let dimension = [("in_highest", "highest"), ("in_lowest", "lowest"), ("in_list", "list"), ("in_count", "count"), ("in_first", "first"), ("in_last", "last")];
+    for f in fields_of(doc, &v.query).unwrap_or_default() {
+        let ways: &[(&'static str, &str)] = if f.is_measure() { &measure } else { &dimension };
+        put(format!("<optgroup label=\"{}\">", esc(&f.label)));
+        for (k, how) in ways {
+            let token = if how.is_empty() { format!("[{}]", f.name) } else { format!("[{}:{how}]", f.name) };
+            put(format!("<option value=\"{}\">{}</option>", esc(&token), w(k).replacen("{}", &esc(&f.label), 1)));
+        }
+        put("</optgroup>".into());
+    }
+    put(format!("<optgroup label=\"{}\">", w("in_params")));
+    for (k, name) in [("in_date", "current_date"), ("in_time", "time"), ("in_weekday", "weekday"), ("in_month", "current_month"), ("in_year", "current_year"), ("in_insight", "insight"), ("in_page", "page"), ("in_filters", "filters")] {
+        put(format!("<option value=\"[param:{name}]\">{}</option>", w(k)));
+    }
+    put(format!("</optgroup><option value=\"[analysis]\">{}</option></select></div><p class=\"muted hint\">{}</p>", w("in_analysis"), w("text_hint")));
 }
 
 /// The Field wells card: the dimensions and the measures chosen, each a chip that says what the visual does with it.
@@ -541,12 +575,16 @@ fn color_value(value: &str) -> Result<Option<Color>, String> {
 pub fn finish(v: &mut Visual, fields: &[QueryField], t: &Texts) {
     count_words(v);
     tidy_aggregations(v, fields);
+    // A text nobody wrote follows the wells, in the Studio's language.
+    if v.kind == VisualKind::Narrative && v.text.as_deref().is_none_or(is_starting) {
+        v.text = Some(starting(t.code, v.dim.is_some(), v.measure.is_some()).to_string()).filter(|s| !s.is_empty());
+    }
     v.captions = v.agg.iter().map(|(key, &agg)| (key.clone(), t.title_agg.replace("{agg}", agg_label(agg, t)).replace("{m}", "{}"))).collect();
 }
 
 /// Applies `what` = `value` to visual `visual`, or to the theme when no visual is given. Beside the wells' changes
 /// ([`change_wells`]): `kind` shows it as another kind, `query` and `source` make it read another query, keeping the
-/// fields that one has too, and `title`, `title_auto`, `view`, `turn` and `tilt` are its settings.
+/// fields that one has too, and `title`, `title_auto`, `text`, `view`, `turn` and `tilt` are its settings.
 ///
 /// A kind left without a field it cannot draw without gives way to the one that suits what is left ([`best`]); with
 /// nothing that suits, the visual stays and says what it needs.
@@ -618,6 +656,17 @@ pub fn change(doc: &Doc, visual: Option<&str>, what: &str, value: &str, slot: Op
         "split" if v.kind == VisualKind::Cloud => {
             v.split = value == "true";
             fields_of(doc, &v.query).unwrap_or_default()
+        }
+        // Kept even when it cannot be written, for the words not to be lost: the card and the message say why.
+        "text" if v.kind == VisualKind::Narrative => {
+            let text = value.replace("\r\n", "\n");
+            if text.chars().count() > LONGEST {
+                return Err(format!("The text has more than {LONGEST} characters."));
+            }
+            v.text = Some(text.trim_end().to_string()).filter(|s| !s.is_empty());
+            let fields = fields_of(doc, &v.query).unwrap_or_default();
+            notes.extend(asked(&v, &fields).err());
+            fields
         }
         "title_auto" => {
             v.title_auto = value == "true";

@@ -10,7 +10,7 @@ use std::path::Path;
 
 use cobolt_insight::model::Pictures;
 use cobolt_insight::paper::{Document, Problem};
-pub use cobolt_insight_pdf::{now, said, sheets};
+pub use cobolt_insight_pdf::{clock, now, said, sheets};
 
 /// [`cobolt_insight_pdf::write`] with this program's fonts.
 pub fn write(document: &Document, title: &str, pictures: &Pictures, language: &str, out: &Path) -> Result<Vec<Problem>, String> {

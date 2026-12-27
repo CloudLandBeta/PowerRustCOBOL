@@ -13,7 +13,7 @@ import init, { shell, lang, queries_pane, wells_pane, visuals_pane, page_pane, d
   look_pane, look_change, look_place, theme_open, theme_check, theme_save, theme_delete,
   paper_view, paper_change, paper_copy, page_add } from './studio.js';
 // How a page and its cards look and move (spec 125): the published page's own code, so the canvas shows what is published.
-import { setColors, prDressPage, prDressCard, prPlace, prEnter, prGrow, prPointer, prTurns, prSheets, prBoard, prShowSheets, prPrintsAs, prFilters } from './part/look.js';
+import { setColors, prDressPage, prDressCard, prPlace, prEnter, prGrow, prPointer, prTurns, prSheets, prBoard, prClock, prShowSheets, prPrintsAs, prFilters } from './part/look.js';
 
 const ready = init();
 // The Design step's cards, in their order (T47): declared before `state`, whose panes are read from the page's storage.
@@ -124,7 +124,7 @@ function drawCard(root, visual, answer, t = 1) {
   const body = card.querySelector('.pr-insight-body');
   try {
     const out = partCall('draw', {
-      page: state.page, visual, answer, t, reduceMotion: false,
+      page: state.page, visual, answer, t, reduceMotion: false, now: prClock(), language: navigator.language,
       width: Math.max(40, body.clientWidth - 16), height: Math.max(40, body.clientHeight - 14),
     });
     body.innerHTML = out.markup; // the part's markup: every text in it is escaped
@@ -1926,6 +1926,12 @@ document.addEventListener('dragend', () => {
 document.addEventListener('change', (ev) => {
   if (ev.target.closest('.card, .page-look') && ev.target.dataset.change) {
     formatChange(ev.target);
+  } else if (ev.target.dataset.insert !== undefined && ev.target.value) {
+    // Into a narrative's text, where its caret was.
+    const text = ev.target.closest('.fmt').querySelector('textarea[data-change="text"]');
+    text.setRangeText(ev.target.value, text.selectionStart, text.selectionEnd, 'end');
+    ev.target.value = '';
+    formatChange(text);
   }
 });
 

@@ -14,8 +14,9 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use cobolt_insight::contrast::{auto_ink, tone, AA, WHITE};
-use cobolt_insight::cross::shown;
-use cobolt_insight::model::{Page, View3d, Visual};
+use cobolt_insight::cross::{shown, CrossFilter, Slicer};
+use cobolt_insight::model::{Page, View3d, Visual, VisualKind};
+use cobolt_insight::narrative::{text_of, Reader};
 use cobolt_insight::paper::board::{board, Board, Frame, FOOT};
 use cobolt_insight::paper::data::BoardData;
 use cobolt_insight::paper::metrics::{cut, width, wrap};
@@ -23,12 +24,21 @@ use cobolt_insight::player::PlayerDoc;
 
 use crate::{esc, num, printed, rgb, Paint};
 
+/// The selections and the filters a page is narrowed to, as its chips say them.
+pub fn narrowed(cross: &[CrossFilter], slicers: &[Slicer]) -> String {
+    let said: Vec<String> = cross.iter().map(|c| c.selection.chip()).chain(slicers.iter().map(|s| format!("{} = {}", s.label, s.kept()))).collect();
+    said.join(" · ")
+}
+
 /// A page being printed: its layout, and what each visual shows.
 pub struct Printed {
     page: String,
     pub layout: Board,
     data: BoardData,
     date: String,
+    language: String,
+    /// The clock of whoever prints, `2026-12-25T07:30:00`: what a narrative's parameters say.
+    pub now: String,
     /// Where the reader sees each 3D chart from, by visual: it prints as it is seen.
     pub views: BTreeMap<String, View3d>,
 }
@@ -43,7 +53,7 @@ impl Printed {
         if page.paper.is_some() {
             return Err(format!("The page {} is a paper report page: it prints as its own sheets.", page.name));
         }
-        Ok(Printed { page: page.id.clone(), layout: board(page, language), data, date: date.to_owned(), views: BTreeMap::new() })
+        Ok(Printed { page: page.id.clone(), layout: board(page, language), data, date: date.to_owned(), language: language.to_owned(), now: String::new(), views: BTreeMap::new() })
     }
 
     /// Every sheet, as SVG.
@@ -72,8 +82,7 @@ impl Printed {
         let name = &doc.insight.name;
         let title = if page.name.is_empty() || page.name == *name { name.clone() } else { format!("{name} — {}", page.name) };
         text(left, top + 14.0, 15.0, &ink, " font-weight=\"600\"", &cut(&title, across, 15.0, true));
-        let filters: Vec<String> = self.data.kept.cross.iter().map(|c| c.selection.chip()).chain(self.data.kept.slicers.iter().map(|s| format!("{} = {}", s.label, s.kept()))).collect();
-        text(left, top + 31.0, 10.0, &muted, "", &cut(&filters.join(" · "), across, 10.0, false));
+        text(left, top + 31.0, 10.0, &muted, "", &cut(&self.filters(), across, 10.0, false));
         let number = format!("{} / {}", at + 1, self.layout.sheets.len());
         let foot = h - bottom - FOOT + 20.0;
         text(left, foot, 10.0, &muted, "", &cut(&self.date, across - width(&number, 10.0, false) - 12.0, 10.0, false));
@@ -86,6 +95,11 @@ impl Printed {
         }
         o.push_str("</svg>");
         Ok(o)
+    }
+
+    /// What the page is narrowed to.
+    fn filters(&self) -> String {
+        narrowed(&self.data.kept.cross, &self.data.kept.slicers)
     }
 
     /// One visual at its place on the sheet.
@@ -116,7 +130,12 @@ impl Printed {
             (None, Some(a)) => {
                 // The visual the selection was made in shows which values they are.
                 let (highlight, band): (Vec<String>, bool) = self.data.kept.cross.iter().find(|c| c.visual == v.id).map(|c| (c.selection.values.iter().map(shown).collect(), c.selection.brushed)).unwrap_or_default();
-                let seen = Visual { view: self.views.get(&v.id).copied().or(v.view), ..v.clone() };
+                let mut seen = Visual { view: self.views.get(&v.id).copied().or(v.view), ..v.clone() };
+                if v.kind == VisualKind::Narrative {
+                    let page = doc.insight.pages.iter().find(|p| p.id == self.page).map(|p| p.name.clone()).unwrap_or_default();
+                    let reader = Reader { now: self.now.clone(), language: self.language.clone(), insight: doc.insight.name.clone(), page, filters: self.filters() };
+                    seen.text = Some(reader.write_in(text_of(v)));
+                }
                 printed(&seen, fields, a, w, h, &paint, &highlight, band)
             }
             (None, None) => Ok(String::new()),

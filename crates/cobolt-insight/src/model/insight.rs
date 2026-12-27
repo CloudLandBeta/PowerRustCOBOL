@@ -264,6 +264,9 @@ pub struct Visual {
     /// A word cloud reads its dimension as text: it shows the words the values are made of, not the values.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub split: bool,
+    /// What a narrative says ([`crate::narrative`]); unset is the text it starts with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
     /// The visual's own look, over the theme's (§4.4, spec 125).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<Style>,
@@ -329,6 +332,8 @@ pub enum VisualKind {
     Bar3d,
     /// A word cloud: the values of a dimension, each as large as its measure.
     Cloud,
+    /// Words about the data, from a text with its fields in it ([`crate::narrative`]).
+    Narrative,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

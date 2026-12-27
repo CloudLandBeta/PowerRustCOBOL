@@ -31,7 +31,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::fields::{added_up, answer_name, Named, QueryField, Slot};
 use crate::model::insight::VisualKind;
-use crate::model::{ColumnType, Sort, Visual};
+use crate::model::{Aggregation, ColumnType, Sort, Visual};
+use crate::narrative;
 use crate::sql::{self, ColumnRef, Literal, OrderKey, Predicate, Sent, SentItem};
 
 /// A selection in a visual: one value, several, or a brushed period.
@@ -318,10 +319,13 @@ impl FilterValues {
 
 /// The dimensions and measures `visual` draws, each a field of its query, or why it cannot ask yet. A field its kind does
 /// not draw ([`Slot::drawn`]) is not asked for: grouping by it would split the marks the visual shows.
-/// Each measure comes with the slot that holds it, whose aggregation the visual may have chosen (T53).
-fn bound<'f, F: Named>(visual: &Visual, fields: &'f [F]) -> Result<(Vec<&'f F>, Vec<(Slot, &'f F)>), PlanError> {
+/// Each measure comes with how it is added up, which the visual may have chosen for the slot that holds it (T53).
+fn bound<'f, F: Named>(visual: &Visual, fields: &'f [F]) -> Result<Bound<'f, F>, PlanError> {
+    if visual.kind == VisualKind::Narrative {
+        return told(visual, fields);
+    }
     let mut dims: Vec<&F> = Vec::new();
-    let mut measures: Vec<(Slot, &F)> = Vec::new();
+    let mut measures: Vec<Measure<F>> = Vec::new();
     for &slot in Slot::drawn(visual.kind) {
         let Some(name) = slot.get(visual) else {
             if Slot::required(visual.kind).contains(&slot) {
@@ -336,14 +340,47 @@ fn bound<'f, F: Named>(visual: &Visual, fields: &'f [F]) -> Result<(Vec<&'f F>, 
         };
         if !slot.wants_measure() {
             dims.push(f);
-        } else if added_up(f.kind(), visual.agg.get(slot.key()).copied()).is_some() {
-            measures.push((slot, f));
+        } else if let Some(agg) = added_up(f.kind(), visual.agg.get(slot.key()).copied()) {
+            measures.push(Measure { field: f, agg, name: answer_name(visual, f.name()) });
         } else {
             return plan_error(format!("{} is a dimension. Choose a measure for {}, or count it.", f.label(), slot.key()));
         }
     }
     Ok((dims, measures))
 }
+
+/// What a narrative asks for: the fields its text and its slots name. An average comes with how many it is of, for the
+/// whole to be worked out from its parts.
+fn told<'f, F: Named>(visual: &Visual, fields: &'f [F]) -> Result<Bound<'f, F>, PlanError> {
+    let (dims, named) = narrative::asked(visual, fields).map_err(|message| PlanError { message })?;
+    if dims.is_empty() && named.is_empty() {
+        return plan_error("Needs a field. Name one in its text, as in [value], or add one in Field wells.".to_string());
+    }
+    let mut measures: Vec<Measure<F>> = Vec::new();
+    for (field, agg) in named {
+        for agg in std::iter::once(agg).chain((agg == Aggregation::Avg).then_some(Aggregation::Count)) {
+            let name = narrative::answer_name(field.name(), Some(agg));
+            if !measures.iter().any(|m| m.name == name) {
+                measures.push(Measure { field, agg, name });
+            }
+        }
+    }
+    Ok((dims, measures))
+}
+
+/// The measures a narrative adds up, each its own way: what [`crate::service::check`] accepts besides the model's.
+pub(crate) fn told_measures(visual: &Visual, fields: &[QueryField]) -> Vec<(String, Aggregation)> {
+    told(visual, fields).map(|(_, m)| m.into_iter().map(|m| (m.field.name.clone(), m.agg)).collect()).unwrap_or_default()
+}
+
+/// A measure of a statement: its field, how it is added up, and the answer's column.
+struct Measure<'f, F> {
+    field: &'f F,
+    agg: Aggregation,
+    name: String,
+}
+
+type Bound<'f, F> = (Vec<&'f F>, Vec<Measure<'f, F>>);
 
 /// Whether `visual` can ask for data with the fields of its query: the page asks before it sends,
 /// so a visual with an empty slot shows why on its card instead.
@@ -357,6 +394,10 @@ pub const WORDS_SHOWN: u32 = 150;
 /// The order and the limit (0 for none) `visual`'s statement has. A word cloud asks for its largest words first, and for
 /// no more than it shows; with a Color by, or when it reads its values as text, a row is no word, so the drawing counts.
 fn asked_for(visual: &Visual) -> (Sort, u32) {
+    // A narrative's totals are of all the rows, and it finds the first and the last itself.
+    if visual.kind == VisualKind::Narrative {
+        return (Sort::Natural, 0);
+    }
     if visual.kind != VisualKind::Cloud {
         return (visual.sort, visual.limit);
     }
@@ -371,10 +412,7 @@ pub fn plan(visual: &Visual, query: &sql::Query, fields: &[QueryField], filters:
     let (dims, measures) = bound(visual, fields)?;
 
     let mut items: Vec<SentItem> = dims.iter().map(|f| SentItem::Column { column: column(f), name: renamed(f) }).collect();
-    for (slot, f) in &measures {
-        let agg = added_up(f.kind, visual.agg.get(slot.key()).copied()).expect("bound keeps what a slot can add up");
-        items.push(SentItem::Aggregate { agg: agg.into(), arg: Some(column(f)), name: answer_name(visual, &f.name) });
-    }
+    items.extend(measures.iter().map(|m| SentItem::Aggregate { agg: m.agg.into(), arg: Some(column(m.field)), name: m.name.clone() }));
 
     let (mut filter, mut notes) = fixed(query, fields, [filters.page, visual.filter.as_ref()]);
     let reached = reach(visual, &|name| field(name).is_some(), filters.slicers, filters.cross);
@@ -392,7 +430,7 @@ pub fn plan(visual: &Visual, query: &sql::Query, fields: &[QueryField], filters:
         Sort::Natural => Vec::new(),
         Sort::Asc | Sort::Desc => {
             let key = match measures.first() {
-                Some((_, m)) => ColumnRef { qualifier: None, name: answer_name(visual, &m.name) },
+                Some(m) => ColumnRef { qualifier: None, name: m.name.clone() },
                 None => column(dims[0]),
             };
             vec![OrderKey { key, descending: sort == Sort::Desc }]

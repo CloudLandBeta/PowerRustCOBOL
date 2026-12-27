@@ -30,12 +30,15 @@ async function prSheets(body, o) {
 
 const prNow = () => new Date().toLocaleString(navigator.language, { dateStyle: 'short', timeStyle: 'short' });
 
+// The reader's clock, as a narrative's parameters read it: 2026-12-25T07:30:00.
+const prClock = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19); };
+
 // A dashboard page as it prints, from the answers its visuals have: how many sheets, and their size. `o`: `part`, `page`,
 // and `answers` and `messages`, each a Map by visual.
 function prBoard(o) {
   return JSON.parse(o.part.board(JSON.stringify({
     page: o.page, answers: Object.fromEntries(o.answers), messages: Object.fromEntries(o.messages),
-    printed: prNow(), language: navigator.language,
+    printed: prNow(), now: prClock(), language: navigator.language,
   })));
 }
 

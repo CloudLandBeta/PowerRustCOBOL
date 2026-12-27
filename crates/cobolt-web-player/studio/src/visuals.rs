@@ -35,7 +35,7 @@ use crate::texts::Texts;
 const COLUMNS: u32 = 12;
 
 /// The visuals, in the pane's order, with their file names.
-pub const KINDS: [(VisualKind, &str); 13] = [
+pub const KINDS: [(VisualKind, &str); 14] = [
     (VisualKind::Kpi, "kpi"),
     (VisualKind::Gauge, "gauge"),
     (VisualKind::Column, "column"),
@@ -49,6 +49,7 @@ pub const KINDS: [(VisualKind, &str); 13] = [
     (VisualKind::Heatmap, "heatmap"),
     (VisualKind::Bar3d, "bar3d"),
     (VisualKind::Cloud, "cloud"),
+    (VisualKind::Narrative, "narrative"),
 ];
 
 pub fn kind_named(name: &str) -> Option<VisualKind> {
@@ -73,6 +74,7 @@ pub fn kind_label(kind: VisualKind, t: &Texts) -> &'static str {
         VisualKind::Heatmap => t.kind_heatmap,
         VisualKind::Bar3d => t.kind_3d,
         VisualKind::Cloud => t.kind_cloud,
+        VisualKind::Narrative => t.kind_narrative,
         VisualKind::Column => t.kind_column,
     }
 }

@@ -438,3 +438,45 @@ fn titles_follow_the_slots_until_typed_and_a_read_only_insight_is_left_alone() {
     assert!(html.contains("data-change=\"title\" aria-label=\"Title\"") && !html.contains("draggable=\"true\""), "{html}");
     assert_eq!(format_change(&request("en", &doc, Some("Archived: read-only."), json!({"visual": "v-bar", "what": "title", "value": "x"}))).unwrap_err(), "Archived: read-only.");
 }
+
+/// A narrative starts with a text about the fields in its wells, in the Studio's language, which follows them until
+/// somebody writes another; what it cannot write is said, and the words are kept.
+#[test]
+fn a_narrative_starts_with_a_text_and_keeps_the_one_written() {
+    let doc = insight();
+    let text = |d: &Value| visual(d, "v-bar")["text"].as_str().unwrap_or_default().to_string();
+    let (a, said) = after(&doc, "v-bar", json!({"what": "kind", "value": "narrative"}));
+    assert_eq!((visual(&a, "v-bar")["type"].as_str(), said.as_str()), (Some("narrative"), "Shown as Insights."));
+    assert!(text(&a).starts_with("[value:name] is **[value]** over [by:count]"), "{}", text(&a));
+    let pt: Value = serde_json::from_str(&format_change(&request("pt", &doc, None, json!({"visual": "v-bar", "what": "kind", "value": "narrative"}))).unwrap()).unwrap();
+    let mut p = doc.clone();
+    apply(&mut p, &pt["patch"]);
+    assert!(text(&p).contains("tem o maior valor"), "{}", text(&p));
+    // Without its dimension, the text is about the number alone.
+    let dim = visual(&a, "v-bar")["dim"].as_str().unwrap().to_string();
+    let (b, _) = after(&a, "v-bar", json!({"what": "toggle", "value": dim}));
+    assert_eq!((text(&b).as_str(), visual(&b, "v-bar")["type"].as_str()), ("[value:name] is **[value]**.", Some("narrative")));
+    // The settings have the text, and every field, parameter and the analysis to put in it.
+    let set = visuals_pane(&request("en", &a, None, json!({"visual": "v-bar"}))).unwrap();
+    for has in ["data-change=\"text\"", "value=\"[revenue:highest%]\"", "value=\"[channel:list]\"", "rose|fell|did not change", "value=\"[param:current_date]\"", "value=\"[analysis]\""] {
+        assert!(set.contains(has), "{has}: {set}");
+    }
+    assert!(!visuals_pane(&request("en", &doc, None, json!({"visual": "v-bar"}))).unwrap().contains("data-change=\"text\""));
+    // A text of one's own stays, whatever the wells hold and whatever kind it was meanwhile.
+    let mine = "# Sales\n[revenue] on [param:current_date] <b>";
+    let (c, _) = after(&a, "v-bar", json!({"what": "text", "value": mine}));
+    let (c, _) = after(&c, "v-bar", json!({"what": "toggle", "value": dim}));
+    let (c, _) = after(&c, "v-bar", json!({"what": "kind", "value": "kpi"}));
+    let (c, _) = after(&c, "v-bar", json!({"what": "kind", "value": "narrative"}));
+    assert_eq!(text(&c), mine);
+    assert!(visuals_pane(&request("en", &c, None, json!({"visual": "v-bar"}))).unwrap().contains("[param:current_date] &lt;b&gt;</textarea>"));
+    // Not `after`: the draft holds a text that cannot be written yet, and Validate names it.
+    let wrong = change(&c, json!({"visual": "v-bar", "what": "text", "value": "[profit] is up"}));
+    let mut d = c.clone();
+    apply(&mut d, &wrong["patch"]);
+    assert_eq!(text(&d), "[profit] is up");
+    assert!(wrong["message"].as_str().unwrap().contains("[profit] is not a field"), "{wrong}");
+    // Empty, it starts again.
+    let (e, _) = after(&d, "v-bar", json!({"what": "text", "value": " "}));
+    assert_eq!(text(&e), "[value:name] is **[value]**.");
+}

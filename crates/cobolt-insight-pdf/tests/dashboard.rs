@@ -79,7 +79,8 @@ fn every_kind_of_visual_is_in_the_pdf_of_its_page() {
     let mut kinds: Vec<VisualKind> = doc.insight.pages.iter().filter(|p| p.paper.is_none()).flat_map(|p| printed(&doc, p)).collect();
     kinds.sort_by_key(|k| format!("{k:?}"));
     kinds.dedup();
-    assert_eq!(kinds.len(), cobolt_insight_draw::DRAWN.len(), "one of every kind: {kinds:?}");
+    // The narrative has its own test, below.
+    assert_eq!(kinds.len(), cobolt_insight_draw::DRAWN.len() - 1, "one of every other kind: {kinds:?}");
 }
 
 /// Prints `page` with a selection in one of its visuals; answers the kinds it drew from rows.
@@ -146,4 +147,27 @@ fn an_unknown_mark_is_an_error() {
     let out = dir.path().join("a.pdf");
     let said = cobolt_insight_pdf::write_drawn(&[sheet.to_owned()], (10.0, 10.0), "A", "en", &fonts(), &out);
     assert!(said.unwrap_err().contains("<ellipse>") && !out.exists());
+}
+
+/// A narrative prints as text, on lines that fit, with the clock of whoever prints and what the page is narrowed to.
+#[test]
+fn a_narrative_prints_its_words() {
+    let mut doc = doc();
+    let known = answers();
+    let page = &mut doc.insight.pages[0];
+    let v = page.visuals.iter_mut().find(|v| v.dim.as_deref() == Some("channel") && v.measure.is_some() && v.dim2.is_none() && known.contains_key(&v.id)).unwrap();
+    v.kind = VisualKind::Narrative;
+    v.text = Some("# Printed [param:current_date] at [param:time]\nHighest: **[by:highest]**, of [param:page], 東京の売上\n\n[analysis]".into());
+    let (id, name) = (v.id.clone(), page.name.clone());
+    let page = doc.insight.pages[0].clone();
+    let data = read_board(&doc, &page, Kept::default(), &mut |r| Ok(known.get(r["IQ-VISUAL"].as_str().unwrap()).cloned().unwrap_or_else(|| refused("Not in this test.")))).unwrap();
+    assert!(!data.said(&page).iter().any(|s| s.contains(&id)));
+    let mut printed = Printed::new(&page, "pt-BR", "", data).unwrap();
+    printed.now = "2026-12-25T07:30:00".into();
+    let sheets = printed.sheets(&doc).unwrap().join("");
+    assert!(sheets.contains("Printed 25/12/2026 at 07:30") && sheets.contains(&format!(", of {name}, 東京")) && sheets.contains("has the highest"), "{sheets}");
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("a.pdf");
+    cobolt_insight_pdf::write_drawn(&printed.sheets(&doc).unwrap(), (printed.layout.width, printed.layout.height), "A", "pt-BR", &fonts(), &out).unwrap();
+    assert!(out.exists());
 }

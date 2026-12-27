@@ -53,8 +53,8 @@ fn golden_cases() -> Vec<Value> {
     doc["cases"].as_array().expect("cases.json has cases").clone()
 }
 
-/// The kinds the example draws: all but the word cloud, which has a test of its own.
-const IN_EXAMPLE: usize = DRAWN.len() - 1;
+/// The kinds the example draws: all but the word cloud and the narrative, which have tests of their own.
+const IN_EXAMPLE: usize = DRAWN.len() - 2;
 
 /// `(name, page, visual, answer, width, height)`: one of each kind the player draws, from the shared cases.
 fn cases() -> Vec<(String, String, String, Answered, f64, f64)> {
@@ -466,6 +466,74 @@ fn a_word_cloud_writes_each_value_as_large_as_it_is_worth() {
     assert!(n > 3 && small.contains(&format!(">+{}<", 150 - n)), "{n} of 150: {small}");
     // Nothing at all still draws.
     assert!(written(&p.draw(&request("regions", "v-tree", &answer(&["channel", "revenue"], json!([])), 300.0, 200.0)).unwrap().markup).is_empty());
+}
+
+/// The example's player with the treemap shown as a narrative that says `text`, and `change` made to it.
+fn narrative(text: &str, change: impl Fn(&mut cobolt_insight::model::Visual)) -> Player {
+    player_with(|i| {
+        let v = i.pages.iter_mut().flat_map(|p| p.visuals.iter_mut()).find(|v| v.id == "v-tree").unwrap();
+        (v.kind, v.text) = (cobolt_insight::model::VisualKind::Narrative, Some(text.to_string()));
+        change(v);
+    })
+}
+
+/// What `text` says of `a`, as the page has it: without the element around it.
+fn told(text: &str, a: &Answered) -> String {
+    let p = narrative(text, |_| {});
+    let r = DrawRequest { now: "2026-12-25T07:30:00".into(), language: "pt-BR".into(), ..request("regions", "v-tree", a, 560.0, 320.0) };
+    let m = p.draw(&r).unwrap_or_else(|e| panic!("{text}: {e}")).markup;
+    well_formed("narrative", &m).unwrap();
+    m.strip_prefix("<div class=\"pr-iv-text\">").and_then(|m| m.strip_suffix("</div>")).unwrap().to_string()
+}
+
+/// The narrative says each thing its text asks of its fields, worked out from the parts the Backend sent.
+#[test]
+fn a_narrative_says_what_its_text_asks() {
+    let a = answer(&["channel", "month", "revenue"], json!([["Web", "Feb", 300], ["Web", "Jan", 100], ["Retail", "Jan", 50], ["Retail", "Feb", 70], ["Phone", "Feb", null], ["<b>", "Jan", 80]]));
+    for (text, want) in [
+        ("[Revenue] [revenue:total]", "600 600"),
+        ("[channel:highest] [revenue:highest] [revenue:highest%]", "Web 400 66.7%"),
+        ("[channel:lowest] [revenue:lowest] [revenue:lowest%]", "&lt;b&gt; 80 13.3%"),
+        ("[revenue:average] [channel:count] [channel:list:2] [channel:list]", "200 4 Web, Retail +2 Web, Retail, &lt;b&gt;, Phone"),
+        ("[month:first] [revenue:first:month] [month:last] [revenue:last:month]", "Jan 230 Feb 370"),
+        ("[channel] [revenue:trend:month] [revenue:change:month] [revenue:change%:month]", "Web, Retail, &lt;b&gt;, Phone ▲ 140 60.9%"),
+        ("[revenue:trend:up|down|flat] [revenue:trend:up|down|flat:month]", "down up"),
+        ("[value:name] [by:name] [value] [by:highest]", "Revenue Channel 600 Web"),
+        ("[param:current_date] [param:time] [param:weekday] [param:current_date:YYYY] [[x]", "25/12/2026 07:30 sexta-feira 2026 [x]"),
+    ] {
+        // The month is asked for whatever the text says, as the answer has it.
+        let full = told(&format!("{text}\n\n[month:count]"), &a);
+        assert_eq!(full, format!("<p>{want}</p><p>2</p>"), "{text}");
+    }
+}
+
+/// Its headings, lists and bold words, a value read as none of them, and the analysis on lines of its own.
+#[test]
+fn a_narrative_is_laid_out_as_it_is_written() {
+    let a = answer(&["channel", "revenue"], json!([["# **Web**", 300], ["Retail", 100]]));
+    let text = "# Revenue\nWe made **[revenue]**\nthis year.\n\n- [channel:highest]\n- Lowest: **[channel:lowest]**\n[analysis]";
+    let m = told(text, &a);
+    assert!(m.starts_with("<h4>Revenue</h4><p>We made <strong>400</strong><br/>this year.</p><ul><li># **Web**</li><li>Lowest: <strong>Retail</strong></li><li>Revenue adds up to 400"), "{m}");
+    assert!(m.contains("<li># **Web** has the highest Revenue: 300, 75% of the total.</li>") && m.ends_with("</ul>"), "{m}");
+    // What it says is what Explain says.
+    let p = narrative(text, |_| {});
+    let explained = p.explain(&json!({ "page": "regions", "visual": "v-tree", "answer": a })).unwrap();
+    assert!(explained.facts.iter().all(|f| m.contains(&f.text)) && explained.facts.len() > 1, "{explained:?}");
+    // Nothing in the answer: dashes, not an error.
+    assert_eq!(told("[revenue] [revenue:highest] [channel] [channel:highest] [channel:count] [revenue:trend]", &answer(&["channel", "revenue"], json!([]))), "<p>— — — — 0 —</p>");
+}
+
+/// An average over all the rows weighs each part by how many it is of, and another measure is compared with it.
+#[test]
+fn a_narrative_works_an_average_out_from_its_parts() {
+    use cobolt_insight::model::semantic::Aggregation;
+    let p = narrative("[value] [value:highest] [value:vs:margin] [value:vs:margin:above|below|on] [margin]", |v| v.agg = [("measure".to_string(), Aggregation::Avg)].into());
+    let a = answer(&["channel", "revenue", "revenue_counted", "margin"], json!([["Web", 10, 9, 15], ["Retail", 20, 1, 5]]));
+    let m = p.draw(&request("regions", "v-tree", &a, 560.0, 320.0));
+    match m {
+        Ok(m) => assert!(m.markup.contains("11 20 45% below 20"), "{}", m.markup),
+        Err(e) => panic!("{e}"),
+    }
 }
 
 /// With a Color by, a word has the color of the series it has the most of, and the legend names the series.

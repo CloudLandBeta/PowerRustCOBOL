@@ -5,7 +5,7 @@
 // See the LICENSE file in the project root for full license information.
 
 //! The visuals: the eight of Phase 1 (spec 117 T22, plan D8), KPI card, gauge, column, bar, line, area, donut and
-//! table, and the four of M15, treemap, scatter, heatmap and 3D columns, and the word cloud.
+//! table, and the four of M15, treemap, scatter, heatmap and 3D columns, the word cloud, and the narrative, which is a text.
 //!
 //! A visual is drawn from its answer's rows, for the size its card has, as SVG (the table as an HTML
 //! table: its text stays text, for selection and screen readers). The slots name the answer's columns
@@ -38,6 +38,7 @@ mod gauge;
 mod heatmap;
 mod kpi;
 mod lines;
+mod narrative;
 pub mod explain;
 mod scatter;
 mod table;
@@ -219,7 +220,7 @@ impl Paint {
 }
 
 /// The kinds the player draws: every kind an insight can name.
-pub const DRAWN: [VisualKind; 13] = [
+pub const DRAWN: [VisualKind; 14] = [
     VisualKind::Kpi,
     VisualKind::Gauge,
     VisualKind::Column,
@@ -233,6 +234,7 @@ pub const DRAWN: [VisualKind; 13] = [
     VisualKind::Heatmap,
     VisualKind::Bar3d,
     VisualKind::Cloud,
+    VisualKind::Narrative,
 ];
 
 /// The height of the line of credits.
@@ -262,6 +264,7 @@ pub fn draw(visual: &Visual, fields: &[PageField], answer: &Answered, w: f64, h:
         VisualKind::Heatmap => heatmap::draw(&cx, answer)?,
         VisualKind::Bar3d => bar3d::draw(&cx, answer)?,
         VisualKind::Cloud => cloud::draw(&cx, answer)?,
+        VisualKind::Narrative => narrative::draw(&cx, answer)?,
     };
     if credit > 0.0 {
         markup.push_str(&credits(answer, cx.w, None, paint));
@@ -286,15 +289,16 @@ fn credits(answer: &Answered, w: f64, down: Option<f64>, paint: &Paint) -> Strin
 }
 
 /// `visual` as it prints, `w` × `h`: the finished picture, all of it SVG. A table shows the rows that fit, and how many
-/// it has besides.
+/// it has besides; a narrative the lines that fit.
 pub fn printed(visual: &Visual, fields: &[PageField], answer: &Answered, w: f64, h: f64, paint: &Paint, highlight: &[String], band: bool) -> Result<String, String> {
     let motion = Motion { highlight, band, ..Motion::still() };
     let credit = if answer.credits.is_empty() { 0.0 } else { CREDIT };
     let bare = Answered { credits: Vec::new(), ..answer.clone() };
-    let mut out = if visual.kind == VisualKind::Table {
-        table::printed(&Cx { visual, fields, w: w.max(40.0), h: (h - credit).max(30.0), paint, motion }, &bare)?
-    } else {
-        draw(visual, fields, &bare, w, h - credit, paint, &motion)?.markup
+    let cx = Cx { visual, fields, w: w.max(40.0), h: (h - credit).max(30.0), paint, motion };
+    let mut out = match visual.kind {
+        VisualKind::Table => table::printed(&cx, &bare)?,
+        VisualKind::Narrative => narrative::printed(&cx, &bare)?,
+        _ => draw(visual, fields, &bare, w, h - credit, paint, &motion)?.markup,
     };
     if credit > 0.0 {
         out.push_str(&credits(answer, w, Some(h - credit), paint));

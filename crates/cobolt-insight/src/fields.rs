@@ -579,6 +579,7 @@ impl Slot {
             VisualKind::Donut | VisualKind::Treemap => &[Slot::Dim, Slot::Measure],
             VisualKind::Heatmap | VisualKind::Bar3d | VisualKind::Cloud => &[Slot::Dim, Slot::Dim2, Slot::Measure],
             VisualKind::Table | VisualKind::Scatter => &Slot::ALL,
+            VisualKind::Narrative => &[Slot::Dim, Slot::Measure],
         }
     }
 
@@ -598,6 +599,8 @@ impl Slot {
             | VisualKind::Table => &[Slot::Dim, Slot::Measure],
             VisualKind::Scatter => &[Slot::Dim, Slot::Measure, Slot::Measure2],
             VisualKind::Heatmap | VisualKind::Bar3d => &[Slot::Dim, Slot::Dim2, Slot::Measure],
+            // Its text names the fields it needs.
+            VisualKind::Narrative => &[],
         }
     }
 }

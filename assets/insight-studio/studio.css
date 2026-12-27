@@ -244,7 +244,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 /* Ask (T86). */
 .askpop { width: min(360px, 80vw); }
-.askpop textarea { width: 100%; box-sizing: border-box; font: inherit; color: inherit; background: transparent; border: 1px solid var(--line2); border-radius: 8px; padding: 6px 8px; resize: vertical; }
+.says label { display: block; }
+.says textarea, .askpop textarea { width: 100%; box-sizing: border-box; font: inherit; color: inherit; background: transparent; border: 1px solid var(--line2); border-radius: 8px; padding: 6px 8px; resize: vertical; }
 .askpop .row { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; }
 .askpop .hint { margin: 6px 0 0; }
 /* The Versions panel (M15). */

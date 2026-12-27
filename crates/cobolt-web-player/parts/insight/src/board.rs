@@ -31,6 +31,7 @@ impl Player {
         let page = self.doc.page(&text_of(arg, "page")).map_err(|e| e.message)?;
         let data = self.shown(page, arg)?;
         let mut board = Printed::new(page, &text_of(arg, "language"), &text_of(arg, "printed"), data)?;
+        board.now = text_of(arg, "now");
         board.views = self.session.views.clone();
         let said = json!({ "sheets": board.layout.sheets.len(), "width": board.layout.width, "height": board.layout.height, "problems": [], "credits": [] });
         self.sheets.board = Some(board);

@@ -117,6 +117,12 @@ pub fn validate(insight: &Insight, catalog: &Catalog) -> Vec<Issue> {
                     Some(_) => {}
                 }
             }
+            // What a narrative's text names; the slots' own fields are told above.
+            if visual.kind == crate::model::VisualKind::Narrative && [&visual.dim, &visual.measure].into_iter().flatten().all(|n| available.iter().any(|f| f.name == *n)) {
+                if let Err(message) = crate::narrative::asked(visual, available) {
+                    out.push(issue(format!("{at}.text"), message));
+                }
+            }
             // T53: an aggregation is chosen for a measure slot that holds a field.
             for key in visual.agg.keys() {
                 match Slot::from_key(key) {

@@ -53,6 +53,11 @@ pub fn now(language: &str) -> String {
     format!("{} {}", value(&now.format("%Y-%m-%d").to_string(), PaperFormat::Date, Locale::of(language), None), now.format("%H:%M"))
 }
 
+/// This computer's clock, as a narrative reads it: `2026-12-25T07:30:00`.
+pub fn clock() -> String {
+    chrono::Local::now().format("%Y-%m-%dT%H:%M:%S").to_string()
+}
+
 /// What did not print as asked, each on a line, for the person who printed it.
 pub fn said<'a>(problems: impl IntoIterator<Item = &'a Problem>) -> Vec<String> {
     problems.into_iter().map(|p| p.row.map_or_else(|| p.message.clone(), |row| format!("Row {row}: {}", p.message))).collect()
@@ -92,7 +97,8 @@ pub fn write_pages(run: &Pages, written: &mut Vec<Written>) -> Result<(), String
     let title = format!("{} — {}", insight.name, run.page.name);
     let laid_out: Vec<(&str, Sheets)> = match run.board {
         Some(data) => {
-            let board = Printed::new(run.page, run.language, &now(run.language), data.clone())?;
+            let mut board = Printed::new(run.page, run.language, &now(run.language), data.clone())?;
+            board.now = clock();
             let sheets = Sheets::Drawn(board.sheets(run.doc)?, (board.layout.width, board.layout.height), data.said(run.page));
             run.files.iter().take(1).map(|(name, _)| name.as_str()).zip([sheets]).collect()
         }

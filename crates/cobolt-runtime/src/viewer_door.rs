@@ -623,7 +623,8 @@ fn dashboard_data(side: &mut dyn ViewerSide, opened: &cobolt_forms::viewer_insig
 fn dashboard_sheets(side: &mut dyn ViewerSide, opened: &cobolt_forms::viewer_insight::OpenedInsight, page: &cobolt_insight::model::Page, language: &str) -> Result<(Vec<String>, (f64, f64), Vec<String>), String> {
     let (doc, data) = dashboard_data(side, opened, page)?;
     let problems = data.said(page);
-    let printed = cobolt_insight_draw::board::Printed::new(page, language, &cobolt_forms::insight_paper::now(language), data)?;
+    let mut printed = cobolt_insight_draw::board::Printed::new(page, language, &cobolt_forms::insight_paper::now(language), data)?;
+    printed.now = cobolt_forms::insight_paper::clock();
     Ok((printed.sheets(&doc)?, (printed.layout.width, printed.layout.height), problems))
 }
 

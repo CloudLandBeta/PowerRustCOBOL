@@ -9,7 +9,7 @@
     {
       "bytes": 3185101,
       "path": "parts/canvas/canvas_bg.wasm",
-      "sha256": "f9a0a9ed994e9584b9411bebc50de2b3c629e7cca8dc2a18cc662a758765a337"
+      "sha256": "c48b15900e4479a420bf86b0651f36d7d48ced0f852582aadea9da790093f430"
     },
     {
       "bytes": 25244,
@@ -17,19 +17,19 @@
       "sha256": "4e76bd99e7392dd110f0f81382d99997084868048882b57322bea5ddb8282c60"
     },
     {
-      "bytes": 5961757,
+      "bytes": 5961771,
       "path": "parts/graphics/graphics_bg.wasm",
-      "sha256": "16563360ae767704ff6968e858a5669cdbeb87e7590953de720d90f14e38b787"
+      "sha256": "290df4955f1060b33ff9307da775e6b4153db19a4c665b774c08db11740ce52e"
     },
     {
       "bytes": 143445,
       "path": "parts/graphics3d/graphics3d.js",
-      "sha256": "ce6412675ece3534589e26d842fafbf71ebc677820677b939e79bf057c06182c"
+      "sha256": "354eb00519e1d14c296b6d58ba6eec9b4184ad785350507a5ab05a0eee007381"
     },
     {
-      "bytes": 8459541,
+      "bytes": 8459540,
       "path": "parts/graphics3d/graphics3d_bg.wasm",
-      "sha256": "aba6154e18e7ac7d22035c21b821d703ecce89854719887b024fc12638e2a423"
+      "sha256": "819723bafe1dc15e9448c647e1c37da7abe007a055566fc1d92ec869d05feac1"
     },
     {
       "bytes": 33042,
@@ -37,9 +37,9 @@
       "sha256": "8643588d76202c646e7a271c425ff1a98dac7c6c1b4cbb40052b975267f6f26a"
     },
     {
-      "bytes": 1371897,
+      "bytes": 1431270,
       "path": "parts/insight/insight_bg.wasm",
-      "sha256": "5b3f4e772be54b3023fb91eafbd9502164244a0abd8b98fb4f16f999d7ca41b8"
+      "sha256": "45891ce8f27ebb9f2c15a58f9b79dfa552521fc09f5fca9c8eb426856e519187"
     },
     {
       "bytes": 7985,
@@ -49,7 +49,7 @@
     {
       "bytes": 2216461,
       "path": "parts/mermaid/mermaid_bg.wasm",
-      "sha256": "7bd9eca267dcc379ed625c28ec4a7214f65f699d4e3bc410564a2d3e845fca31"
+      "sha256": "ab2c5fab101c9e1d50fd951ecc887732a9deca4e171560a3187cee6aa8594b32"
     },
     {
       "bytes": 6785,
@@ -64,22 +64,22 @@
     {
       "bytes": 105301,
       "path": "plain/player.js",
-      "sha256": "e19a3f3d3f938eac4cc80133160de44f5db5ec55cb20e423e87505d41d010ec5"
+      "sha256": "0579d70855c088c7c9c9a749888ae98be07742be4f4a169d3c6be58657976bee"
     },
     {
-      "bytes": 4507920,
+      "bytes": 4507055,
       "path": "plain/player_bg.wasm",
-      "sha256": "234f38e95cc66ada6c4015fdc90eeaeb81c045a1b3e96f77a454636893f1df15"
+      "sha256": "e79b72875c34c0c11988210f25facc9b335f874d58b206bb68f8ab7a9a697c97"
     },
     {
       "bytes": 111588,
       "path": "threaded/player.js",
-      "sha256": "3be1010d0b3f8a57bd0be1b3f0bfaae93c146226d5028bf5e649a6a733a05b24"
+      "sha256": "fba80742b1c3fd304d2eb67126a79ebebbc482581a208b0fc6cc039791c65c5b"
     },
     {
-      "bytes": 4298570,
+      "bytes": 4294989,
       "path": "threaded/player_bg.wasm",
-      "sha256": "e0cb1fcc6416a7b2f633f1b803f3c68cc795fdd8c44ec0d43848e315d7502bd8"
+      "sha256": "6dd037f60590c781d214fc525ca03cdbaf7089ecb189a40c15fdfa9d8d5a06a3"
     },
     {
       "bytes": 4556,
@@ -97,58 +97,58 @@
   ],
   "measurements": [
     {
-      "after_bindgen_bytes": 4932980,
-      "after_wasm_opt_bytes": 4507920,
-      "cargo_output_bytes": 6472812,
+      "after_bindgen_bytes": 4930195,
+      "after_wasm_opt_bytes": 4507055,
+      "cargo_output_bytes": 6469797,
       "glue_js_bytes": 105301,
-      "gzip_bytes": 1573160,
+      "gzip_bytes": 1573189,
       "opt_level": "s",
       "variant": "plain"
     },
     {
-      "after_bindgen_bytes": 4673492,
-      "after_wasm_opt_bytes": 4298570,
-      "cargo_output_bytes": 6225193,
+      "after_bindgen_bytes": 4663201,
+      "after_wasm_opt_bytes": 4294989,
+      "cargo_output_bytes": 6214099,
       "glue_js_bytes": 111588,
-      "gzip_bytes": 1549725,
+      "gzip_bytes": 1548726,
       "opt_level": "s",
       "variant": "threaded"
     }
   ],
   "parts": [
     {
-      "after_bindgen_bytes": 2389759,
+      "after_bindgen_bytes": 2389060,
       "after_wasm_opt_bytes": 2216461,
-      "cargo_output_bytes": 2537779,
+      "cargo_output_bytes": 2537072,
       "glue_js_bytes": 7985,
-      "gzip_bytes": 797162,
+      "gzip_bytes": 797163,
       "name": "mermaid",
       "opt_level": "s"
     },
     {
-      "after_bindgen_bytes": 3453367,
+      "after_bindgen_bytes": 3454066,
       "after_wasm_opt_bytes": 3185101,
-      "cargo_output_bytes": 3614071,
+      "cargo_output_bytes": 3614778,
       "glue_js_bytes": 19178,
-      "gzip_bytes": 1255274,
+      "gzip_bytes": 1255178,
       "name": "canvas",
       "opt_level": "s"
     },
     {
-      "after_bindgen_bytes": 6560789,
-      "after_wasm_opt_bytes": 5961757,
-      "cargo_output_bytes": 7462383,
+      "after_bindgen_bytes": 6561492,
+      "after_wasm_opt_bytes": 5961771,
+      "cargo_output_bytes": 7463090,
       "glue_js_bytes": 25244,
-      "gzip_bytes": 2376424,
+      "gzip_bytes": 2376286,
       "name": "graphics",
       "opt_level": "s"
     },
     {
-      "after_bindgen_bytes": 9318317,
-      "after_wasm_opt_bytes": 8459541,
-      "cargo_output_bytes": 10971877,
+      "after_bindgen_bytes": 9319021,
+      "after_wasm_opt_bytes": 8459540,
+      "cargo_output_bytes": 10972584,
       "glue_js_bytes": 143445,
-      "gzip_bytes": 3352010,
+      "gzip_bytes": 3351969,
       "name": "graphics3d",
       "opt_level": "s"
     },
@@ -162,11 +162,11 @@
       "opt_level": "s"
     },
     {
-      "after_bindgen_bytes": 1493318,
-      "after_wasm_opt_bytes": 1371897,
-      "cargo_output_bytes": 1627275,
+      "after_bindgen_bytes": 1560255,
+      "after_wasm_opt_bytes": 1431270,
+      "cargo_output_bytes": 1698923,
       "glue_js_bytes": 33042,
-      "gzip_bytes": 535292,
+      "gzip_bytes": 557972,
       "name": "insight",
       "opt_level": "s"
     }
@@ -179,7 +179,7 @@
     "strip": true,
     "wasm_opt": "-Os"
   },
-  "source_hash": "8412eac2940282f210ea0489486b3bea1e840b4c81b9235a05586785f0d6565f",
+  "source_hash": "d286e930a96208ef4a441420ccbc43dc4a143c3804798f4e8f61ffa0f7c28270",
   "tools": {
     "nightly": "nightly-2026-10-22",
     "rustc_nightly": "rustc 1.101.0-nightly (1a2c4797e 2026-10-21)",

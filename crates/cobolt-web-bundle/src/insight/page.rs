@@ -264,6 +264,12 @@ body { margin: 0; }
 @keyframes pr-twinkle { 50% { opacity: 0.3; } }
 
 /* The table visual. */
+.pr-iv-text { font-size: 14px; line-height: 1.55; color: var(--pr-iv-ink); overflow-wrap: anywhere; }
+.pr-iv-text > * { margin: 0 0 8px; }
+.pr-iv-text > :last-child { margin-bottom: 0; }
+.pr-iv-text h4 { font-size: 17px; line-height: 1.3; font-weight: 600; }
+.pr-iv-text ul { padding-left: 18px; }
+.pr-iv-text li { margin: 0 0 4px; }
 .pr-iv-table { width: 100%; border-collapse: collapse; font-size: 12px; color: var(--pr-iv-ink); }
 .pr-iv-table th { color: var(--pr-iv-muted); font-weight: 600; text-align: left; }
 .pr-iv-table th, .pr-iv-table td { padding: 4px 8px; border-bottom: 1px solid var(--pr-iv-rule); }
@@ -320,7 +326,7 @@ pub fn look_js() -> String {
     format!(
         "{BANNER_JS}// SPDX-License-Identifier: Apache-2.0\n\
          function setColors(el, c) {{\n  if (!c) return;\n  for (const k of ['card', 'ink', 'muted', 'rule']) el.style.setProperty(`--pr-iv-${{k}}`, c[k]);\n}}\n\n\
-         {LOOK_JS}\n{SHEETS_JS}\n{FILTERS_JS}\nexport {{ setColors, prDressPage, prDressCard, prPlace, prEnter, prGrow, prPointer, prTurns, prSheets, prBoard, prShowSheets, prPrintsAs, prFilters }};\n"
+         {LOOK_JS}\n{SHEETS_JS}\n{FILTERS_JS}\nexport {{ setColors, prDressPage, prDressCard, prPlace, prEnter, prGrow, prPointer, prTurns, prSheets, prBoard, prClock, prShowSheets, prPrintsAs, prFilters }};\n"
     )
 }
 
@@ -511,7 +517,7 @@ function draw(visual, answer, t, previous) {
     const out = call('draw', {
       page: state.page, visual, answer,
       width: Math.max(40, body.clientWidth - 16), height: Math.max(40, body.clientHeight - 14),
-      t, previous, reduceMotion: prReduced.matches,
+      t, previous, reduceMotion: prReduced.matches, now: prClock(), language: navigator.language,
     });
     body.innerHTML = out.markup; // the part's markup: every text in it is escaped
     body.classList.remove('pr-insight-busy');

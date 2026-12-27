@@ -42,6 +42,7 @@ use std::cell::RefCell;
 use cobolt_insight::layout::cards;
 use cobolt_insight::look;
 use cobolt_insight::model::{Color, Ease, Enter, FormFactor, Hover, Idle, MarkHover, Style, View3d, Visual, VisualKind};
+use cobolt_insight::narrative::{self, Reader};
 use cobolt_insight::player::{Answered, PlayerDoc};
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
@@ -211,10 +212,14 @@ pub struct DrawRequest {
     /// The selection is a brushed period.
     pub brushed: bool,
     pub reduce_motion: bool,
+    /// The reader's clock and language, for a narrative's parameters.
+    pub now: String,
+    pub language: String,
 }
 
 impl DrawRequest {
-    /// Read `{"page", "visual", "plan"?, "answer", "width", "height", "t"?, "previous"?, "highlight"?, "reduceMotion"?}`;
+    /// Read `{"page", "visual", "plan"?, "answer", "width", "height", "t"?, "previous"?, "highlight"?, "reduceMotion"?, "now"?,
+    /// "language"?}`;
     /// `answer` and `previous` are what [`answer`] reads.
     pub fn from_json(v: &Value) -> Result<DrawRequest, String> {
         let answered = |key: &str| -> Result<Option<Answered>, String> {
@@ -240,6 +245,8 @@ impl DrawRequest {
             },
             brushed: v.get("brushed").and_then(Value::as_bool).unwrap_or(false),
             reduce_motion: v.get("reduceMotion").and_then(Value::as_bool).unwrap_or(false),
+            now: text_of(v, "now"),
+            language: text_of(v, "language"),
         })
     }
 }
@@ -254,7 +261,11 @@ impl Player {
         let paint = visuals::Paint::of(&self.doc.insight.theme, v);
         // No highlight asked: the selection this visual made, if it made the open one.
         let (highlight, band) = if r.highlight.is_empty() { self.session.highlight(page, &v.id) } else { (r.highlight.clone(), r.brushed) };
-        let turned = self.session.views.get(&v.id).map(|view| Visual { view: Some(*view), ..v.clone() });
+        let turned = match self.session.views.get(&v.id) {
+            Some(view) => Some(Visual { view: Some(*view), ..v.clone() }),
+            None if v.kind == VisualKind::Narrative => Some(self.told(page, v, &r.now, &r.language)),
+            None => None,
+        };
         let v = turned.as_ref().unwrap_or(v);
         let motion = visuals::Motion { t: r.t, previous: r.previous.as_ref(), highlight: &highlight, band, reduce: r.reduce_motion };
         visuals::draw(v, fields, &r.answer, r.width, r.height, &paint, &motion)
@@ -262,6 +273,13 @@ impl Player {
 }
 
 impl Player {
+    /// The narrative `v` of `page` with its text's parameters written in for this reader.
+    fn told(&self, page: &cobolt_insight::model::Page, v: &Visual, now: &str, language: &str) -> Visual {
+        let (cross, slicers) = self.session.filters(&self.doc, page);
+        let reader = Reader { now: now.into(), language: language.into(), insight: self.doc.insight.name.clone(), page: page.name.clone(), filters: visuals::board::narrowed(&cross, &slicers) };
+        Visual { text: Some(reader.write_in(narrative::text_of(v))), ..v.clone() }
+    }
+
     /// What the visual of `{"page", "visual", "answer"}` shows, in sentences, each with the rows it was worked out from.
     pub fn explain(&self, arg: &Value) -> Result<visuals::explain::Explained, String> {
         let page = self.doc.page(&text_of(arg, "page")).map_err(|e| e.message)?;
