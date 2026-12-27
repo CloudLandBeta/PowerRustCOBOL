@@ -17,6 +17,8 @@ cobolt-forms         = { path = "../cobolt-forms", features = ["render"] }
 cobolt-wasm          = { path = "../cobolt-wasm", features = ["host"] }
 cobolt-server        = { path = "../cobolt-server", features = ["testkit"] }
 cobolt-web-bundle    = { path = "../cobolt-web-bundle" }
+# The document the insight part opens, for its pictures in every engine (spec 117 A4).
+cobolt-insight       = { path = "../cobolt-insight" }
 cobolt-codegen       = { path = "../cobolt-codegen" }
 cobolt-mcp           = { path = "../cobolt-mcp" }
 tokio                = { workspace = true }

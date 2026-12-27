@@ -2902,6 +2902,7 @@ dependencies = [
  "base64 0.22.1",
  "cobolt-codegen",
  "cobolt-forms",
+ "cobolt-insight",
  "cobolt-mcp",
  "cobolt-project-tools",
  "cobolt-server",

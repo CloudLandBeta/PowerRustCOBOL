@@ -1,6 +1,14 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.295 — 2026-12-25
+
+**An insight's pictures are checked in the system's own web view (spec 117 A4).**
+
+- A new test draws the 14 reference pictures in WebKit on macOS, WebView2 on Windows or WebKitGTK on Linux. Each must be computed byte for byte as its reference, and painted as Chrome paints it on the same machine.
+- On this Mac, WebKit and Chrome differ by at most 0.41 % of a picture, all of it the smoothing of letters and edges. The limit is 1 %, and the test also proves that a wrong column is over it.
+- The build workflow runs it on macOS, Windows and Linux. Nothing changes in applications.
+
 ## 2.1.294 — 2026-12-25
 
 **Container images are built from the project's Linux package, insights included (spec 117 M15).**
