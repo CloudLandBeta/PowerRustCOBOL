@@ -195,13 +195,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .flds { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
 .fld {
-  width: 100%; display: flex; align-items: center; gap: 8px; padding: 5px 8px; font: inherit; font-size: 12.5px; text-align: left; color: var(--fg);
+  width: 100%; display: flex; align-items: center; gap: 6px; padding: 5px 6px; font: inherit; font-size: 12.5px; text-align: left; color: var(--fg);
   background: transparent; border: 1px solid transparent; border-radius: 8px; cursor: grab;
 }
 .fld:hover:not(:disabled) { background: var(--hi2); }
 .fld:disabled { cursor: default; }
 .fld.on { background: var(--hi2); border-color: var(--line2); }
-.fld .agg + .i { color: var(--accent); }
 .q-m { display: none; }
 .fld .i { width: 14px; height: 14px; }
 .fld.dimf > .i:first-child { color: var(--violet); }
@@ -209,6 +208,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .fld.keyf > .i:first-child { color: var(--warn); }
 .fld .fl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fld .agg { margin-left: auto; font-size: 10px; color: var(--faint); font-family: var(--font-mono); }
+/* The data type is a column: its right edge is one line down both lists, and under its heading. */
+.fld .ty { flex: none; max-width: 48%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted); font-family: var(--font-mono); }
+.flds-h { display: flex; align-items: baseline; gap: 8px; }
+.flds-h h3 { min-width: 0; flex: 1; }
+.flds-h span { flex: none; font-size: 10.5px; color: var(--muted); padding-right: 7px; } /* the button's edge */
 
 /* Visuals: a tile grid; the kind shown is lit, and one that lacks a field says which. */
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; } /* wrap, never squeeze */

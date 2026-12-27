@@ -27,6 +27,7 @@ pub const WORDS: &[(&str, [&str; 6])] = &[
     ("tab_styles", ["Styles", "Estilos", "Estilos", "スタイル", "样式", "Styles"]),
     ("dims_of", ["Dimensions of {}", "Dimensiones de {}", "Dimensões de {}", "{} のディメンション", "{} 的维度", "Dimensions de {}"]),
     ("measures_of", ["Measures of {}", "Medidas de {}", "Medidas de {}", "{} のメジャー", "{} 的度量", "Mesures de {}"]),
+    ("data_type", ["Data type", "Tipo de dato", "Tipo de dado", "データ型", "数据类型", "Type de données"]),
     ("click_field", ["Click a field, or drag it to its well.", "Haz clic en un campo o arrástralo a su casilla.", "Clique em um campo ou arraste até a área dele.", "フィールドをクリックするか、ウェルにドラッグします。", "单击字段，或将其拖到字段井。", "Cliquez sur un champ, ou glissez-le dans son puits."]),
     ("sel_dims", ["Selected dimensions", "Dimensiones elegidas", "Dimensões escolhidas", "選択したディメンション", "所选维度", "Dimensions choisies"]),
     ("sel_measures", ["Selected measures", "Medidas elegidas", "Medidas escolhidas", "選択したメジャー", "所选度量", "Mesures choisies"]),

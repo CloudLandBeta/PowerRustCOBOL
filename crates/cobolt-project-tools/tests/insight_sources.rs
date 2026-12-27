@@ -83,6 +83,8 @@ fn each_kind_of_source_is_found_previewed_and_written() {
         picks: found.into_iter().map(Pick::new).collect(),
     };
     let ds = choice.source().unwrap();
+    // The database's own types are kept in the file, for the Studio to show beside each field.
+    assert!(ds.table.columns.iter().all(|c| c.declared.as_ref().is_some_and(|d| !d.is_empty())), "{:?}", ds.table.columns);
     let added = src::add_source(&mut host, &root, &ds).unwrap();
     assert_eq!(added.rel, "insights/datasources/LEDGER-2.cdsrc");
     assert!(added.written.iter().any(|w| w.ends_with("ds-ledger-2.cbl")), "{:?}", added.written);
@@ -96,6 +98,7 @@ fn each_kind_of_source_is_found_previewed_and_written() {
     let found = src::indexed_columns(&dir, "indexed/custmast.cidx").unwrap();
     assert_eq!(found[0].name, "cust_id");
     assert_eq!((found[0].from.as_str(), found[0].index, found[0].length), ("CM-CUST-ID", Some(IndexKey::Primary), Some(10)));
+    assert_eq!(found[0].declared.as_deref(), Some("X(10)"), "its picture, as the .cidx writes it");
     let preview = src::indexed_preview(&dir, "indexed/custmast.cidx", &found).unwrap();
     assert!(!preview.rows.is_empty() && preview.rows.len() <= src::PREVIEW_ROWS);
     assert!(preview.rows.iter().all(|r| !r[0].is_empty()), "every record has its key");
@@ -113,6 +116,15 @@ fn each_kind_of_source_is_found_previewed_and_written() {
     let ds = Choice { name: "CUSTMAST-2".into(), table: "customers".into(), origin: Origin::Indexed { cidx: "indexed/custmast.cidx".into() }, picks }.source().unwrap();
     same_shape(&ds, &example);
     assert_eq!(ds.table.keys, example.table.keys);
+    // The picture stays the .cidx's: the file does not keep a copy, and the IDE reads it back from there.
+    assert!(ds.table.columns.iter().all(|c| c.declared.is_none()));
+    let mut shown = [ds.clone()];
+    src::declare_pictures(&dir, &mut shown);
+    assert_eq!(shown[0].table.columns[0].type_name(), "X(10)");
+    let mut other = ds.clone();
+    other.table.columns[0].kind = ColumnType::Integer;
+    src::declare_pictures(&dir, std::slice::from_mut(&mut other));
+    assert_eq!(other.table.columns[0].type_name(), "int", "a type the developer chose is the one shown");
     let added = src::add_source(&mut host, &root, &ds).unwrap();
     assert!(added.written.iter().any(|w| w.ends_with("ds-custmast-2.cbl")), "{:?}", added.written);
 

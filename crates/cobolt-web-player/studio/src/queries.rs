@@ -98,8 +98,8 @@ fn tables(q: &Query) -> Vec<String> {
     out
 }
 
-/// The fields of query `name`: its dimensions, then its measures with their aggregation. A key of its logical table is
-/// marked as one. Each is a button, pressed while the visual worked on holds it.
+/// The fields of query `name`: its dimensions, then its measures with their aggregation, each with its data type. A key of its
+/// logical table is marked as one. Each is a button, pressed and with a tick for its icon while the visual worked on holds it.
 fn fields(doc: &Doc, name: &str, fields: &[QueryField], target: Option<&Target>, t: &Texts) -> String {
     let mut out = String::new();
     let off = doc.read_only.is_some();
@@ -111,7 +111,7 @@ fn fields(doc: &Doc, name: &str, fields: &[QueryField], target: Option<&Target>,
         if list.is_empty() {
             continue;
         }
-        out.push_str(&format!("<h3>{}</h3><ul class=\"flds\">", esc(&word(t.code, title).replacen("{}", name, 1))));
+        out.push_str(&format!("<div class=\"flds-h\"><h3>{}</h3><span>{}</span></div><ul class=\"flds\">", esc(&word(t.code, title).replacen("{}", name, 1)), esc(word(t.code, "data_type"))));
         for f in list {
             let key = doc.sources.iter().filter(|ds| ds.table.name == f.table).any(|ds| ds.table.keys.iter().any(|k| k == &f.column || k == &f.name));
             let (class, icon, kind, agg) = match f.kind {
@@ -121,22 +121,30 @@ fn fields(doc: &Doc, name: &str, fields: &[QueryField], target: Option<&Target>,
             };
             let field = esc(&f.name);
             let used = target.is_some_and(|x| x.holds(&f.name));
+            let ty = type_of(doc, f);
             out.push_str(&format!(
-                "<li><button type=\"button\" class=\"fld {class}{}\" data-change=\"toggle\" data-value=\"{field}\" data-field=\"{field}\" data-kind=\"{}\" draggable=\"{}\" aria-pressed=\"{used}\" title=\"{}\"{}>{}<span class=\"fl\">{}</span><span class=\"agg\">{}</span>{}</button></li>",
+                "<li><button type=\"button\" class=\"fld {class}{}\" data-change=\"toggle\" data-value=\"{field}\" data-field=\"{field}\" data-kind=\"{}\" draggable=\"{}\" aria-pressed=\"{used}\" title=\"{}\"{}>{}<span class=\"fl\">{}</span><span class=\"agg\">{}</span><span class=\"ty\">{}</span></button></li>",
                 if used { " on" } else { "" },
                 if measures { "measure" } else { "dim" },
                 !off,
-                esc(&format!("{kind} · {}", f.name)),
+                esc(&format!("{kind} · {} · {ty}", f.name)),
                 if off { " disabled" } else { "" },
-                icons::icon(icon),
+                icons::icon(if used { "check" } else { icon }),
                 esc(&f.label),
                 esc(&agg),
-                if used { icons::icon("check") } else { String::new() }
+                esc(&ty)
             ));
         }
         out.push_str("</ul>");
     }
     out
+}
+
+/// The type of `f` as its source declares it (`S9(7)V99`, `numeric(12,2)`), else its kind (`int`, `date`).
+fn type_of(doc: &Doc, f: &QueryField) -> String {
+    let tables = doc.sources.iter().map(|d| &d.table).chain(doc.queries.iter().map(|q| &q.table));
+    let column = tables.filter(|t| t.name.eq_ignore_ascii_case(&f.table)).flat_map(|t| &t.columns).find(|c| c.name.eq_ignore_ascii_case(&f.column));
+    column.map_or_else(|| f.ty.short().to_string(), |c| c.type_name())
 }
 
 /// The two letters that stand for a query on the folded rail (T48): the first letters of its first two words

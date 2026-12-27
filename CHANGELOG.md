@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.296 — 2026-12-25
+
+**Visual Insight Studio shows each field's data type.**
+
+- In the Design step's Data card, a **Data type** column stands beside the dimensions and the measures.
+- A field of an indexed file or of a data program shows its picture, such as `X(30)` or `S9(7)V99`, as the project has it now.
+- A database's field shows the type the database declares, such as `numeric(12,2)`. It is saved when the source is added, so a source added before this version shows the general type until you add it again.
+- Other sources, and fields a query computes, show `int`, `decimal`, `date`, `bool` or `text`.
+
 ## 2.1.295 — 2026-12-25
 
 **An insight's pictures are checked in the system's own web view (spec 117 A4).**

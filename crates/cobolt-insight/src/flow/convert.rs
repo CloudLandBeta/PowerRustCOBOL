@@ -48,7 +48,7 @@ struct Steps {
 }
 
 fn columns_of(ds: &DataSource) -> Vec<SchemaColumn> {
-    ds.table.columns.iter().map(|c| SchemaColumn { name: c.name.clone(), ty: c.kind, sensitivity: c.sensitivity.unwrap_or(Sensitivity::Unrestricted), hidden: c.hidden }).collect()
+    ds.table.columns.iter().map(|c| SchemaColumn { name: c.name.clone(), ty: c.kind, sensitivity: c.sensitivity.unwrap_or(Sensitivity::Unrestricted), hidden: c.hidden, declared: c.source_type() }).collect()
 }
 
 impl Steps {

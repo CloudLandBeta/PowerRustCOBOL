@@ -272,6 +272,6 @@ fn an_open_query_lists_its_fields_and_leads_to_the_queries_step() {
     q.remove("text");
     q.insert("dataset".into(), json!({"tables": [{"table": "ledger_q"}], "all": true}));
     let pane = queries_pane(&asked.to_string()).unwrap();
-    assert!(pane.contains("title=\"Measure · revenue\"") && pane.contains("title=\"Dimension · month\""), "{pane}");
+    assert!(pane.contains("title=\"Measure · revenue · decimal\"") && pane.contains("title=\"Dimension · month · text(7)\""), "{pane}");
     assert!(pane.contains("data-open-query=\"ledger_q\">Open this query in step 2</button>"), "{pane}");
 }

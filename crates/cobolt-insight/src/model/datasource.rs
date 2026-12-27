@@ -152,6 +152,10 @@ pub struct Column {
     /// Characters, for text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub length: Option<u32>,
+    /// The type as its source declares it, for the developer to read: `numeric(12,2)` as the database said when the
+    /// source was added. A COBOL field's picture is not kept in the file: the IDE reads it from the project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub declared: Option<String>,
     /// `indexed`: the `.cidx` key this column is, a pushdown candidate (§6.2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index: Option<IndexKey>,
@@ -207,6 +211,36 @@ pub enum ColumnType {
 pub enum IndexKey {
     Primary,
     Alternate,
+}
+
+impl ColumnType {
+    /// The type in a word a developer knows, the same in every language: `int`, `decimal`, `date`.
+    pub fn short(self) -> &'static str {
+        match self {
+            ColumnType::Text => "text",
+            ColumnType::Integer => "int",
+            ColumnType::Decimal => "decimal",
+            ColumnType::Date => "date",
+            ColumnType::Boolean => "bool",
+        }
+    }
+}
+
+impl Column {
+    /// The column's type as the Studio shows it: as its source declares it (`S9(7)V99`, `numeric(12,2)`), else its kind,
+    /// with a text's length when it is known (`text(10)`).
+    pub fn type_name(&self) -> String {
+        self.source_type().unwrap_or_else(|| self.kind.short().to_string())
+    }
+
+    /// [`Column::type_name`] when the source says more than the column's kind.
+    pub fn source_type(&self) -> Option<String> {
+        match (&self.declared, self.length) {
+            (Some(d), _) => Some(d.clone()),
+            (None, Some(n)) if self.kind == ColumnType::Text => Some(format!("text({n})")),
+            _ => None,
+        }
+    }
 }
 
 impl DataSource {

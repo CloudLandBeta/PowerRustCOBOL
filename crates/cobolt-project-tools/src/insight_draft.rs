@@ -445,7 +445,11 @@ pub fn catalog(root: &ProjectRoot, id: &str) -> Result<Value, InsightError> {
     for r in &view.datasources {
         let text = root.resolve(r).map_err(|e| e.to_string()).and_then(|p| std::fs::read_to_string(p).map_err(|e| e.to_string()));
         match text.and_then(|t| cobolt_insight::model::datasource::DataSource::from_toml(&t).map_err(|e| e.to_string())) {
-            Ok(ds) => sources.push(json!({"rel": r, "source": serde_json::to_value(ds).map_err(failed)?})),
+            Ok(mut ds) => {
+                // The types a developer reads beside the fields: a COBOL field's is its picture.
+                crate::insight_source::declare_pictures(root.dir(), std::slice::from_mut(&mut ds));
+                sources.push(json!({"rel": r, "source": serde_json::to_value(ds).map_err(failed)?}));
+            }
             Err(e) => problems.push(format!("{r}: {e}")),
         }
     }

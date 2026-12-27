@@ -366,7 +366,7 @@ mod tests {
 
     #[test]
     fn a_declaration_stands_and_the_higher_finding_wins() {
-        let mut c = Column { name: "email".into(), from: None, kind: crate::model::ColumnType::Text, length: None, index: None, hidden: false, sensitivity: None };
+        let mut c = Column { name: "email".into(), from: None, kind: crate::model::ColumnType::Text, length: None, declared: None, index: None, hidden: false, sensitivity: None };
         assert_eq!(declared_or_named(&c), Sensitivity::Personal);
         c.sensitivity = Some(Sensitivity::Unrestricted);
         assert_eq!(declared_or_named(&c), Sensitivity::Unrestricted, "the developer's word");

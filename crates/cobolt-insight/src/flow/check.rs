@@ -22,6 +22,15 @@ pub struct SchemaColumn {
     pub sensitivity: Sensitivity,
     /// Hidden by its data source (a key, most often): the Studio leaves it out of the Output it proposes.
     pub hidden: bool,
+    /// Its source's type for it ([`crate::model::Column::type_name`]), while the steps pass its values on unchanged.
+    pub declared: Option<String>,
+}
+
+impl SchemaColumn {
+    /// The type two columns stacked or matched into one both have at their source.
+    fn both(a: &SchemaColumn, b: &SchemaColumn) -> Option<String> {
+        a.declared.clone().filter(|_| a.declared == b.declared)
+    }
 }
 
 /// A step's columns, in order.
@@ -61,6 +70,9 @@ pub struct CuratedField {
     pub synonyms: Vec<String>,
     pub sensitivity: Sensitivity,
     pub ty: ColumnType,
+    /// Its source's type for it, for the developer to read in the Studio; none for a computed one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub declared: Option<String>,
     /// The groups that may see it, when it is personal or special (R26).
     pub readers: Vec<String>,
     /// Why a special field is shown (R26).
@@ -250,7 +262,7 @@ impl Checker<'_> {
             return None;
         };
         // A column's sensitivity is the source's declaration, else what its name says (R25).
-        let column = |c: &crate::model::Column| SchemaColumn { name: c.name.clone(), ty: c.kind, sensitivity: crate::classify::declared_or_named(c), hidden: c.hidden };
+        let column = |c: &crate::model::Column| SchemaColumn { name: c.name.clone(), ty: c.kind, sensitivity: crate::classify::declared_or_named(c), hidden: c.hidden, declared: c.source_type() };
         let Some(wanted) = columns else {
             return Some(ds.table.columns.iter().map(column).collect());
         };
@@ -301,6 +313,7 @@ impl Checker<'_> {
                     ty: meet(left[i].ty, right[j].ty).unwrap_or(left[i].ty),
                     sensitivity: left[i].sensitivity.max(right[j].sensitivity),
                     hidden: left[i].hidden && right[j].hidden,
+                    declared: SchemaColumn::both(&left[i], &right[j]),
                 },
             })
             .collect()
@@ -316,7 +329,7 @@ impl Checker<'_> {
                 col = Some(match col {
                     None => c.clone(),
                     Some(prev) => match meet(prev.ty, c.ty) {
-                        Some(ty) => SchemaColumn { ty, sensitivity: prev.sensitivity.max(c.sensitivity), hidden: prev.hidden && c.hidden, ..prev },
+                        Some(ty) => SchemaColumn { ty, sensitivity: prev.sensitivity.max(c.sensitivity), hidden: prev.hidden && c.hidden, declared: SchemaColumn::both(&prev, c), ..prev },
                         None => {
                             self.at(format!("inputs[{k}]"), format!("{name} is {} here and {} in an input before: a union stacks values of one type. Change one with a Fields step first.", word(c.ty), word(prev.ty)));
                             prev
@@ -359,7 +372,7 @@ impl Checker<'_> {
                 }
                 (t, None) => t.column(),
             };
-            let col = SchemaColumn { name: c.name.clone(), ty, sensitivity, hidden: false };
+            let col = SchemaColumn { name: c.name.clone(), ty, sensitivity, hidden: false, declared: None };
             match find(&schema, &c.name) {
                 Some(k) => schema[k] = col,
                 None => schema.push(col),
@@ -418,7 +431,9 @@ impl Checker<'_> {
                 (_, Some(c)) => (c.ty, c.sensitivity),
                 (_, None) => unreachable!("only count reads no column"),
             };
-            out.push(SchemaColumn { name: v.name.clone(), ty, sensitivity, hidden: false });
+            // The least and the greatest are values of the column; a sum, an average or a count is a new number.
+            let declared = col.filter(|_| matches!(v.op, AggOp::Min | AggOp::Max)).and_then(|c| c.declared.clone());
+            out.push(SchemaColumn { name: v.name.clone(), ty, sensitivity, hidden: false, declared });
         }
         out
     }
@@ -520,7 +535,7 @@ impl Checker<'_> {
                 self.at(format!("add.{new}"), format!("{new} is already a column: name the new one differently, or remove the old one first."));
                 continue;
             }
-            schema.push(SchemaColumn { name: new.clone(), ty: o.ty, sensitivity: o.sensitivity.max(read), hidden: false });
+            schema.push(SchemaColumn { name: new.clone(), ty: o.ty, sensitivity: o.sensitivity.max(read), hidden: false, declared: None });
         }
         schema
     }
@@ -603,6 +618,7 @@ impl Checker<'_> {
                 synonyms: f.synonyms.clone(),
                 sensitivity,
                 ty: c.ty,
+                declared: c.declared.clone(),
                 readers: f.readers.clone(),
                 purpose: f.purpose.clone(),
             });
@@ -639,7 +655,11 @@ pub(super) fn fields_layout(changes: &[super::FieldChange], input: &Schema) -> V
         .enumerate()
         .filter_map(|(k, c)| match changes.iter().find(|ch| ch.column == c.name) {
             Some(ch) if ch.remove => None,
-            Some(ch) => Some((k, SchemaColumn { name: ch.rename.clone().unwrap_or_else(|| c.name.clone()), ty: ch.ty.filter(|t| can_retype(c.ty, *t)).unwrap_or(c.ty), ..c.clone() })),
+            Some(ch) => {
+                let ty = ch.ty.filter(|t| can_retype(c.ty, *t)).unwrap_or(c.ty);
+                let declared = c.declared.clone().filter(|_| ty == c.ty);
+                Some((k, SchemaColumn { name: ch.rename.clone().unwrap_or_else(|| c.name.clone()), ty, declared, ..c.clone() }))
+            }
             None => Some((k, c.clone())),
         })
         .collect()
@@ -777,7 +797,7 @@ impl Flow {
                 }
                 Node::Output { .. } => {
                     let fields = ck.output(n, inputs[0]);
-                    let schema = fields.iter().map(|f| SchemaColumn { name: f.name.clone(), ty: f.ty, sensitivity: f.sensitivity, hidden: false }).collect();
+                    let schema = fields.iter().map(|f| SchemaColumn { name: f.name.clone(), ty: f.ty, sensitivity: f.sensitivity, hidden: false, declared: f.declared.clone() }).collect();
                     if Some(n.id()) == a.output.as_deref() {
                         a.fields = fields;
                     }

@@ -57,6 +57,8 @@ pub struct Found {
     pub kind: ColumnType,
     /// Characters, for text, when the source says.
     pub length: Option<u32>,
+    /// The type as the source declares it: a picture, a database's type.
+    pub declared: Option<String>,
     /// `.cidx` only: the key it is.
     pub index: Option<IndexKey>,
 }
@@ -218,7 +220,8 @@ pub fn sql_columns(target: &Target, table: &str) -> Result<Vec<Found>, String> {
         .iter()
         .map(|c| {
             let (kind, length) = sql_type(c.decl_type.as_deref());
-            Found { name: logical_name(&c.name, ""), from: c.name.clone(), kind, length, index: None }
+            let declared = c.decl_type.as_deref().map(|d| d.trim().to_lowercase()).filter(|d| !d.is_empty());
+            Found { name: logical_name(&c.name, ""), from: c.name.clone(), kind, length, declared, index: None }
         })
         .collect();
     unique(&mut found);
@@ -313,7 +316,7 @@ pub fn indexed_columns(project_dir: &Path, cidx: &str) -> Result<Vec<Found>, Str
                 cobolt_indexed::PicCategory::Indicator => (ColumnType::Boolean, None),
                 _ => (ColumnType::Text, Some(parsed.width as u32).filter(|w| *w > 0)),
             };
-            Found { name: logical_name(&f.name, &prefix), from: f.name.clone(), kind, length, index: key_of(&f.name) }
+            Found { name: logical_name(&f.name, &prefix), from: f.name.clone(), kind, length, declared: Some(pic.trim().to_string()).filter(|p| !p.is_empty()), index: key_of(&f.name) }
         })
         .collect();
     unique(&mut found);
@@ -437,7 +440,7 @@ pub fn csv_rows(project_dir: &Path, path: &str, delimiter: char, header: bool, l
             let from = heads.as_ref().and_then(|h| h.get(i)).cloned().unwrap_or_default();
             let name = if from.is_empty() { format!("column_{}", i + 1) } else { logical_name(&from, "") };
             let kind = infer_type(rows.iter().take(200).map(move |r| r.get(i).map_or("", String::as_str)));
-            Found { name, from, kind, length: None, index: None }
+            Found { name, from, kind, length: None, declared: None, index: None }
         })
         .collect();
     unique(&mut found);
@@ -548,7 +551,7 @@ pub fn file_columns(project_dir: &Path, path: &str, table: &str, header: bool) -
             // `00123` is a code: as a number it would lose its zeros.
             let code = values.iter().any(|v| v.len() > 1 && v.starts_with('0') && v.bytes().all(|b| b.is_ascii_digit()));
             let kind = if code { ColumnType::Text } else { infer_type(values.iter().map(String::as_str)) };
-            Found { name: logical_name(from, ""), from: from.clone(), kind, length: None, index: None }
+            Found { name: logical_name(from, ""), from: from.clone(), kind, length: None, declared: None, index: None }
         })
         .collect();
     unique(&mut found);
@@ -667,8 +670,12 @@ pub fn program_records(project_dir: &Path, name: &str) -> Result<Vec<String>, St
 /// redefines another, is left out: it is not one column. An edited field is text here; [`read_table`] types it from its
 /// values.
 pub fn program_columns(project_dir: &Path, name: &str, record: &str) -> Result<Vec<Found>, String> {
-    let program = data_program(project_dir, name)?;
-    let root = program.records.iter().find(|r| r.name.eq_ignore_ascii_case(record)).ok_or_else(|| format!("the program {name} has no record {record}"))?;
+    record_columns(&data_program(project_dir, name)?, record)
+}
+
+/// [`program_columns`] of a program already read.
+fn record_columns(program: &DataProgram, record: &str) -> Result<Vec<Found>, String> {
+    let root = program.records.iter().find(|r| r.name.eq_ignore_ascii_case(record)).ok_or_else(|| format!("the program {} has no record {record}", program.name))?;
     fn leaves<'a>(item: &'a Item, out: &mut Vec<&'a Item>) {
         for c in item.members().filter(|c| c.occurs.is_none()) {
             if c.is_group() {
@@ -694,11 +701,53 @@ pub fn program_columns(project_dir: &Path, name: &str, record: &str) -> Result<V
                 Kind::Alphanumeric { len, .. } | Kind::National { len } | Kind::Utf8 { len, .. } | Kind::Edited { len } => (ColumnType::Text, Some(*len as u32)),
                 Kind::Group { .. } => (ColumnType::Text, None),
             };
-            Found { name: logical_name(&f.name, &prefix), from: f.name.to_ascii_uppercase(), kind, length, index: None }
+            Found { name: logical_name(&f.name, &prefix), from: f.name.to_ascii_uppercase(), kind, length, declared: picture_of(&f.kind), index: None }
         })
         .collect();
     unique(&mut found);
     Ok(found)
+}
+
+/// The picture of a program's field: `S9(7)V99`, `X(30)`. An edited one's is not kept with the layout.
+fn picture_of(kind: &Kind) -> Option<String> {
+    let run = |c: char, n: usize| if n == 1 { c.to_string() } else { format!("{c}({n})") };
+    match kind {
+        Kind::Numeric { digits, scale, signed } => {
+            let whole = if *digits == 0 { String::new() } else { run('9', usize::from(*digits)) };
+            let part = match scale {
+                0 => String::new(),
+                2 => "V99".to_string(),
+                n => format!("V{}", run('9', usize::from(*n))),
+            };
+            Some(format!("{}{whole}{part}", if *signed { "S" } else { "" }))
+        }
+        Kind::Alphanumeric { len, .. } => Some(run('X', *len)),
+        Kind::National { len } => Some(run('N', *len)),
+        Kind::Utf8 { len, .. } => Some(run('U', *len)),
+        Kind::Edited { .. } | Kind::Group { .. } => None,
+    }
+}
+
+/// Gives the columns of `sources` that are COBOL fields their pictures, read from the project's `.cidx` files and data
+/// programs as they are now. A column the developer gave another type keeps that type's name; a file that cannot be read
+/// gives none, and is reported where it is used.
+pub fn declare_pictures(project_dir: &Path, sources: &mut [DataSource]) {
+    let programs = if sources.iter().any(|d| d.kind == SourceKind::Program) { data_programs(project_dir).0 } else { Vec::new() };
+    for ds in sources {
+        let found = match (ds.kind, &ds.cidx, &ds.program, &ds.table.from) {
+            (SourceKind::Indexed, Some(cidx), ..) => indexed_columns(project_dir, cidx),
+            (SourceKind::Program, _, Some(name), Some(record)) => match programs.iter().find(|p| p.name.eq_ignore_ascii_case(name)) {
+                Some(p) => record_columns(p, record),
+                None => continue,
+            },
+            _ => continue,
+        };
+        let Ok(found) = found else { continue };
+        for c in &mut ds.table.columns {
+            let from = c.from.as_deref().unwrap_or(&c.name);
+            c.declared = found.iter().find(|f| f.from.eq_ignore_ascii_case(from) && f.kind == c.kind).and_then(|f| f.declared.clone());
+        }
+    }
 }
 
 /// Types each edited field of `record` by its values, as a CSV column is: `-(7)9.99` is a number once it is read.
@@ -920,6 +969,8 @@ impl Choice {
                 from: (header && !p.found.from.is_empty() && p.found.from != p.found.name).then(|| p.found.from.clone()),
                 kind: p.found.kind,
                 length: p.found.length,
+                // A database's type, unless the developer chose another; a picture is read from the project each time.
+                declared: p.found.declared.clone().filter(|d| matches!(self.origin, Origin::Sql { .. }) && sql_type(Some(d)).0 == p.found.kind),
                 index: p.found.index,
                 hidden: p.hidden,
                 sensitivity: p.sensitivity,
@@ -1427,6 +1478,9 @@ mod tests {
         assert_eq!(sql_type(Some("NUMERIC(9,2)")), (ColumnType::Decimal, None));
         assert_eq!(sql_type(Some("bigint")), (ColumnType::Integer, None));
         assert_eq!(sql_type(None), (ColumnType::Text, None));
+        let n = |digits, scale, signed| picture_of(&Kind::Numeric { digits, scale, signed }).unwrap();
+        assert_eq!([n(7, 2, true), n(1, 0, false), n(0, 3, false)], ["S9(7)V99", "9", "V9(3)"]);
+        assert_eq!(picture_of(&Kind::Alphanumeric { len: 30, justified: false }).unwrap(), "X(30)");
         assert_eq!(quoted(BackendKind::Postgres, "public.le\"dger"), r#""public"."le""dger""#);
         assert_eq!(quoted(BackendKind::MySql, "ledger"), "`ledger`");
     }

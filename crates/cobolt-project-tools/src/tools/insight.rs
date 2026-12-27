@@ -782,7 +782,7 @@ pub(crate) fn sql_env<H: ProjectHost + ?Sized>(host: &H) -> impl Fn(&str) -> Opt
 
 /// What a source's column is read as: its physical name, or its logical one where they are the same.
 fn found_of(c: &Column) -> Found {
-    Found { name: c.name.clone(), from: c.from.clone().unwrap_or_else(|| c.name.clone()), kind: c.kind, length: c.length, index: c.index }
+    Found { name: c.name.clone(), from: c.from.clone().unwrap_or_else(|| c.name.clone()), kind: c.kind, length: c.length, declared: c.declared.clone(), index: c.index }
 }
 
 /// The source's first rows (at most [`src::PREVIEW_ROWS`]), by its logical column names.

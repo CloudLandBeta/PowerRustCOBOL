@@ -22124,7 +22124,9 @@ else *Design*.
    and every other column as a dimension, and the insight uses it at once. *Start blank* makes an
    empty query. The insight's **filters** are here too, under its queries (below).
 3. **Design**: the page and its visuals, as below. The Data card lists the queries the insight uses,
-   and **+ New query** goes back to step 2.
+   and **+ New query** goes back to step 2. Under the open query are its dimensions and its measures,
+   each with its **data type**: the picture of a COBOL field (`S9(7)V99`), the type a database declares
+   (`numeric(12,2)`, saved when the source is added), or `int`, `decimal`, `date`, `bool` or `text`.
 
 #### Building a query
 

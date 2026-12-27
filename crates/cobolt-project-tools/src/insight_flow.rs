@@ -65,6 +65,7 @@ fn sources_of(root: &ProjectRoot, datasources: &[String], references: &[String])
             Err(e) => problems.push(format!("{r}: {e}")),
         }
     }
+    crate::insight_source::declare_pictures(root.dir(), &mut out);
     let (providers, provider_problems) = crate::insight_reference::providers_listed(root, references);
     problems.extend(provider_problems);
     (out, providers, problems)

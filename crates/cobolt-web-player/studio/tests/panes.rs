@@ -86,18 +86,18 @@ fn the_data_card_lists_each_query_its_tables_and_the_open_one_s_fields() {
     assert!(pane.contains("<span class=\"q-m\" aria-hidden=\"true\">LP</span>"), "{pane}");
     assert!(pane.contains("<b>LEDGER-PG</b><small title=\"ledger\">ledger</small></span><span class=\"badge\">9 visuals</span>"), "{pane}");
     assert_eq!(pane.matches("<li class=\"qcard on\">").count(), 1);
-    assert!(pane.contains("<h3>Dimensions of Sales (all sources)</h3>") && pane.contains("<h3>Measures of Sales (all sources)</h3>") && !pane.contains("Dimensions of LEDGER-PG"), "only the open one lists its fields: {pane}");
+    assert!(pane.contains("<h3>Dimensions of Sales (all sources)</h3><span>Data type</span>") && pane.contains("<h3>Measures of Sales (all sources)</h3><span>Data type</span>") && !pane.contains("Dimensions of LEDGER-PG"), "only the open one lists its fields: {pane}");
     // The open one's fields with their kind: revenue a measure with its aggregation, quarter a dimension, month a key.
-    assert!(pane.contains("data-kind=\"measure\" draggable=\"true\" aria-pressed=\"false\" title=\"Measure · revenue\""), "{pane}");
-    assert!(pane.contains("<span class=\"fl\">Revenue</span><span class=\"agg\">sum</span>"), "{pane}");
-    assert!(pane.contains("data-kind=\"dim\" draggable=\"true\" aria-pressed=\"false\" title=\"Dimension · quarter\""), "{pane}");
-    assert!(pane.contains("data-kind=\"dim\" draggable=\"true\" aria-pressed=\"false\" title=\"Key · month\""), "{pane}");
-    assert!(pane.contains("title=\"Dimension · region\""), "a joined table's field: {pane}");
+    assert!(pane.contains("data-kind=\"measure\" draggable=\"true\" aria-pressed=\"false\" title=\"Measure · revenue · decimal\""), "{pane}");
+    assert!(pane.contains("<span class=\"fl\">Revenue</span><span class=\"agg\">sum</span><span class=\"ty\">decimal</span>"), "{pane}");
+    assert!(pane.contains("data-kind=\"dim\" draggable=\"true\" aria-pressed=\"false\" title=\"Dimension · quarter · text(2)\""), "{pane}");
+    assert!(pane.contains("data-kind=\"dim\" draggable=\"true\" aria-pressed=\"false\" title=\"Key · month · text(7)\""), "{pane}");
+    assert!(pane.contains("title=\"Dimension · region · text(12)\""), "a joined table's field: {pane}");
 
     // The one asked for is the open one.
     let ledger = queries_pane(&with(request("en", None), json!({"query": "q-ledger-pg"}))).unwrap();
     assert!(ledger.contains("data-query=\"q-ledger-pg\" aria-pressed=\"true\"") && ledger.contains("data-query=\"q-sales-all-sources\" aria-pressed=\"false\""), "{ledger}");
-    assert!(!ledger.contains("title=\"Dimension · region\""), "the ledger's own fields only: {ledger}");
+    assert!(!ledger.contains("title=\"Dimension · region · text(12)\""), "the ledger's own fields only: {ledger}");
 
     // The fields the selected visual holds are pressed, on its own query, whichever was open; a click takes one out.
     let held = queries_pane(&with(request("en", None), json!({"visual": "v-line", "query": "q-sales-all-sources"}))).unwrap();
@@ -115,7 +115,7 @@ fn the_data_card_lists_each_query_its_tables_and_the_open_one_s_fields() {
     assert!(card[..card.find("</li>").unwrap()].contains("nps"), "{card}");
 
     let pt = queries_pane(&request("pt", None).to_string()).unwrap();
-    assert!(pt.contains("9 visuais") && pt.contains("title=\"Medida · revenue\""), "{pt}");
+    assert!(pt.contains("9 visuais") && pt.contains("<span>Tipo de dado</span>") && pt.contains("title=\"Medida · revenue · decimal\""), "{pt}");
 }
 
 /// Spec 118 T27: an insight on no model reads the project's queries. The pane starts a new one in the Queries step, and the

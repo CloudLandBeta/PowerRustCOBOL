@@ -11,9 +11,9 @@
       "sha256": "f836522c753d50218f7bd5d67a812835331622005e69462eb6a1719b3c412044"
     },
     {
-      "bytes": 45095,
+      "bytes": 45539,
       "path": "studio.css",
-      "sha256": "d3c9494dc917b34098039e9fa66e3950f7a21bae801b512820c25a880f995cc4"
+      "sha256": "aa1669bd5d4abb7386be6934cc843114f23c5e0d7e83b35cacdb928decbd9266"
     },
     {
       "bytes": 54474,
@@ -21,12 +21,12 @@
       "sha256": "bc2889590f12e22670688a2cc0d627ae68b9931678e0065916fecba28c2adc16"
     },
     {
-      "bytes": 2289879,
+      "bytes": 2292957,
       "path": "studio_bg.wasm",
-      "sha256": "222542b2c2e678aeaafdf07e2f34aa3c44b4155c033e33b279a6a426095f5587"
+      "sha256": "ae9b3a914070c3dfc8d11cb512cf6fc39a2636cda776dd49edb3b7c894f0a4b8"
     }
   ],
-  "source_hash": "c33cd5d87dee05621b003e143b9e8f97e763f597c854f2432bf867e465bed9e1",
+  "source_hash": "c1b16153d8a748da4693cf7808498d661d4a6d52cf87e91202ae0088e064c5b1",
   "tools": {
     "rustc": "rustc 1.95.0 (59807616e 2026-04-14)",
     "wasm-bindgen": "wasm-bindgen 0.2.129",

@@ -748,3 +748,34 @@ fn a_filter_passes_back_through_unions_renames_calculations_and_group_keys_and_s
     assert!(c.origins("double").is_empty(), "computed by the query");
     assert!(c.origins("revenue").is_empty(), "an aggregate's value");
 }
+
+/// The Studio shows a field's type as its source declares it, and only while that is still true of the field.
+#[test]
+fn a_field_keeps_its_sources_type_until_a_step_computes_it() {
+    let mut ds = sources();
+    let mut declare = |source: usize, column: &str, ty: &str| {
+        ds[source].table.columns.iter_mut().find(|c| c.name == column).unwrap().declared = Some(ty.into());
+    };
+    declare(0, "revenue", "numeric(12,2)");
+    declare(1, "region", "X(12)");
+    let analyzed = |f: &Flow| f.analyze(&FlowContext { sources: &ds, providers: &[] });
+    let declared = |a: &Analysis, name: &str| a.fields.iter().find(|f| f.name == name).unwrap().declared.clone();
+
+    // Through two joins and the Output.
+    let a = analyzed(&Flow::from_json(SALES).unwrap());
+    assert!(a.is_ok(), "{:#?}", a.problems);
+    assert_eq!(declared(&a, "revenue").as_deref(), Some("numeric(12,2)"));
+    assert_eq!(declared(&a, "region").as_deref(), Some("X(12)"));
+
+    // The highest is one of the column's values; a sum is a new number, and has no declared type.
+    let grouped = |op: &str| {
+        analyzed(&flow(&format!(
+            r#"[{LEDGER}, {{"id": "g", "kind": "aggregate", "inputs": ["l"], "group": ["month"], "values": [{{"name": "top", "op": "{op}", "column": "revenue"}}]}}, {{"id": "o", "kind": "output", "inputs": ["g"], "fields": [{{"column": "top", "label": "Top", "role": "measure", "agg": "max"}}]}}]"#
+        )))
+    };
+    for (op, wanted) in [("max", Some("numeric(12,2)")), ("sum", None)] {
+        let a = grouped(op);
+        assert!(a.is_ok(), "{op}: {:#?}", a.problems);
+        assert_eq!(declared(&a, "top").as_deref(), wanted, "{op}");
+    }
+}
