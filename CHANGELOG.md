@@ -1,6 +1,17 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.301 — 2026-12-25
+
+**A new filter on a date starts with the current month.**
+
+- A new **period** filter opens with the first and the last day of the current month as its ends. They are worked out from the reader's clock each time the page opens, so in January the page opens with January.
+- **Starts with** chooses **The current month** or **The dates below**. With both dates empty, the page opens with every row.
+- A reader who clears the filter sees every row. The page's prints, sheets, deliveries and alerts use the same month.
+- Filters made before this version start as they did.
+- `insight_add_filter` does the same for an assistant's filters; `every_row` leaves the filter open.
+- To use it on a published page, publish the insight again and build the application's Backend again: an older Backend refuses an insight that has it.
+
 ## 2.1.300 — 2026-12-25
 
 **A new visual writes about the data: Insights.**

@@ -885,7 +885,7 @@ async function start() {
     throw new Error('insight.wasm could not be read as it was published (the network failed, or the server sent another copy)');
   });
   await init({ module_or_path: wasm });
-  const summary = JSON.parse(part.open(doc));
+  const summary = JSON.parse(part.open(doc, prClock()));
   if (globalThis.prInsightView) setView(globalThis.prInsightView);
   state.version = String(manifest.version);
   document.title = summary.name;

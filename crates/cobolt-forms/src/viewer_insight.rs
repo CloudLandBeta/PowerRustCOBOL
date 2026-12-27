@@ -1157,14 +1157,14 @@ pub fn printed_selections(doc: &cobolt_insight::player::PlayerDoc, page: &cobolt
 }
 
 /// The slicers the page `page` is shown with: the ones its reader set (`noted`, [`PRINTED_ROWS`]), or before the
-/// page asked for its rows, the insight's own defaults and the form's (`filters`, `InsightFilters`).
-pub fn printed_slicers(doc: &cobolt_insight::player::PlayerDoc, page: &str, noted: &str, filters: &str) -> Result<Vec<cobolt_insight::cross::Slicer>, String> {
+/// page asked for its rows, the insight's own defaults on the day `now` begins with, and the form's (`filters`, `InsightFilters`).
+pub fn printed_slicers(doc: &cobolt_insight::player::PlayerDoc, page: &str, noted: &str, filters: &str, now: &str) -> Result<Vec<cobolt_insight::cross::Slicer>, String> {
     if let Some(v) = serde_json::from_str::<Value>(noted).ok().filter(|v| v["page"] == page) {
         let asked: Vec<cobolt_insight::cross::SlicerValues> = serde_json::from_value(v["slicers"].clone()).unwrap_or_default();
         return Ok(doc.slicers_of(&asked));
     }
     let form = doc.slicers_of(&read_filters(filters)?);
-    let mut all = doc.starting_slicers();
+    let mut all = doc.starting_slicers(now);
     all.retain(|s| !form.iter().any(|f| f.field == s.field));
     all.extend(form);
     Ok(all)

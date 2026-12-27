@@ -67,6 +67,11 @@ impl Pins {
         }
     }
 
+    /// The same date and time as text: `YYYY-MM-DDTHH:MM:SS`.
+    pub fn clock_text(&self) -> String {
+        chrono::DateTime::from_timestamp_millis(self.now_ms() as i64).map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string()).unwrap_or_default()
+    }
+
     /// What `tz_offset` answers: the zone's offset from UTC in minutes east, the pinned value's or
     /// the machine's now.
     pub fn offset_minutes(&self) -> i32 {

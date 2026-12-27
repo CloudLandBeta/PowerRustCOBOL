@@ -1297,7 +1297,8 @@ pub fn linker_for(engine: &Engine, abi: u32, imports: &[(String, String)]) -> Re
                             let [insight, page, format, root] = [(insight, insight_len), (page, page_len), (format, format_len), (root, root_len)].map(|(at, len)| text_at(&mut caller, at, len));
                             let Some(request) = read_mem(&mut caller, request, request_len) else { return cobolt_wasm_abi::insight::FAILED };
                             let drafts = if caller.data().verbs.drafts() { cobolt_insight::service::Drafts::Served } else { cobolt_insight::service::Drafts::Refused };
-                            let (job, step) = cobolt_insight::print::open(&insight, &page, &format, &request, &root, drafts, cobolt_runtime::interpreter::anchor_relative_path);
+                            let now = caller.data().pins.clock_text();
+                            let (job, step) = cobolt_insight::print::open(&insight, &page, &format, &request, &root, drafts, &now, cobolt_runtime::interpreter::anchor_relative_path);
                             caller.data_mut().verbs.print = job;
                             print_answer(&mut caller, step.status, &step.query, &step.message, &step.audit, buf, cap)
                         },

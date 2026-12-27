@@ -222,7 +222,7 @@ function relook(text) {
       state.canvas = JSON.parse(canvas_doc(request()));
       text = state.canvas.doc;
     }
-    part.open(text);
+    part.open(text, prClock());
     partCall('visit', { page: state.page });
     const sk = partCall('skeleton', { page: state.page, formFactor: state.ff });
     const ids = (s) => s.cards.map((c) => c.visual).sort().join(' ');
@@ -256,7 +256,7 @@ async function drawCanvas() {
     // The part's session holds what a reader selected (T55). Preview keeps it while the document and the page stay, so a
     // form factor or a rail changed does not lose it; Design or another document starts with none.
     // The insight's own filters come along to another page, as in the published page (`visit`).
-    if (!state.preview || state.canvas.doc !== state.openedDoc) { part.open(state.canvas.doc); state.ownKeep = {}; }
+    if (!state.preview || state.canvas.doc !== state.openedDoc) { part.open(state.canvas.doc, prClock()); state.ownKeep = {}; }
     if (!state.preview || state.canvas.doc !== state.openedDoc || state.page !== state.openedPage) state.chips = [];
     partCall('visit', { page: state.page });
     state.openedDoc = state.preview ? state.canvas.doc : '';

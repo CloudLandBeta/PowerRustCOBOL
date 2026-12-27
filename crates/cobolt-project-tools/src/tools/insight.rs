@@ -171,8 +171,9 @@ pub fn tools() -> Vec<Tool> {
                 "label": s("Optional: the name readers see; the field's own label when absent."),
                 "kind": { "type": "string", "enum": ["values", "range", "period"], "description": "Optional: values (some of the field's values, listed by the Backend for each reader), range (numbers) or period (dates). By the field's type when absent." },
                 "values": { "type": "array", "items": { "type": "string" }, "description": "Optional, for values: what the page starts with; every row when absent." },
-                "from": s("Optional, for a range or a period: where it starts (a number, or YYYY-MM-DD)."),
+                "from": s("Optional, for a range or a period: where it starts (a number, or YYYY-MM-DD). A period with neither from nor to starts with the current month, worked out on the day the page is opened."),
                 "to": s("Optional, for a range or a period: where it ends, included."),
+                "every_row": { "type": "boolean", "description": "Optional: true to start with every row, for a period that would start with the current month." },
             }),
             &["name", "field"],
         ),
@@ -562,8 +563,12 @@ fn answer<H: ProjectHost>(host: &mut H, root: &ProjectRoot, name: &str, args: &V
                 None | Some(Value::Null) => Vec::new(),
                 Some(v) => serde_json::from_value(v.clone()).map_err(|_| "'values' is a list of texts".to_string())?,
             };
-            let default = FilterDefault { values, from: opt_str(args, "from"), to: opt_str(args, "to") };
-            let default = (default != FilterDefault::default()).then_some(default);
+            let default = FilterDefault { values, from: opt_str(args, "from"), to: opt_str(args, "to"), during: None };
+            let every_row = args.get("every_row").and_then(Value::as_bool).unwrap_or(false);
+            if every_row && default != FilterDefault::default() {
+                return Err("'every_row' starts with every row: leave 'values', 'from' and 'to' out.".into());
+            }
+            let default = (every_row || default != FilterDefault::default()).then_some(default);
             let mut history = History::default();
             let new = cobolt_insight::filters::New { field: &field, label: label.as_deref(), kind, default };
             let changed = draft::add_filter(host, root, &id, &actor, new, &mut history).map_err(unchanged)?;

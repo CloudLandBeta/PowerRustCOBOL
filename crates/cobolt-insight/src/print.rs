@@ -36,6 +36,8 @@ pub struct Asked {
     pub page: String,
     /// `live`, a version's number, or `draft` (a development run's only).
     pub version: String,
+    /// Now, on the clock of the computer that prints (`YYYY-MM-DD…`): what a filter that follows the calendar starts with.
+    pub now: String,
     /// A field and its values separated by commas, or on a number or a date `FROM..TO`.
     pub filters: Vec<(String, String)>,
     /// A file for each value of this field, of a paper report page.
@@ -94,7 +96,7 @@ impl Job {
     pub fn open(root: &Path, asked: &Asked, drafts: Drafts) -> Result<Job, String> {
         let (doc, version) = printable(root, &asked.insight, &asked.version, drafts).map_err(|e| e.message)?;
         let page = page_of(&doc, &asked.page)?;
-        let slicers = slicers(&doc, &doc.insight.pages[page], &asked.filters)?;
+        let slicers = slicers(&doc, &doc.insight.pages[page], &asked.filters, &asked.now)?;
         let shown = &doc.insight.pages[page];
         if shown.paper.is_none() && asked.split_by.is_some() {
             return Err(format!("The page {} is a dashboard. It prints whole, so it cannot be split.", shown.name));
@@ -221,7 +223,7 @@ fn page_of(doc: &PlayerDoc, asked: &str) -> Result<usize, String> {
 
 /// The filters the page is printed with: the insight's own defaults, but on a field `filters` names, what they say. On a
 /// number or a date, `FROM..TO` is a range, either end of which may be left out.
-fn slicers(doc: &PlayerDoc, page: &Page, filters: &[(String, String)]) -> Result<Vec<Slicer>, String> {
+fn slicers(doc: &PlayerDoc, page: &Page, filters: &[(String, String)], now: &str) -> Result<Vec<Slicer>, String> {
     let fields: Vec<&PageField> = match page.paper.as_ref().map(|p| &p.rows) {
         Some(RowSource::Query(q)) => doc.fields.get(q).into_iter().flatten().collect(),
         Some(RowSource::Inline(_)) => Vec::new(),
@@ -252,7 +254,7 @@ fn slicers(doc: &PlayerDoc, page: &Page, filters: &[(String, String)]) -> Result
     if let Some(s) = asked.iter().find(|s| s.values.is_empty() && s.from.is_none() && s.to.is_none()) {
         return Err(format!("The filter on {} has no value.", s.field));
     }
-    let mut all = doc.starting_slicers();
+    let mut all = doc.starting_slicers(now);
     all.retain(|s| !asked.iter().any(|a| a.field == s.field));
     let typed = doc.slicers_of(&asked);
     if typed.len() < asked.len() {
@@ -369,7 +371,7 @@ fn refused<T>(message: impl Into<String>) -> Result<T, String> {
 
 /// `COBOL::"INSIGHT-PRINT-OPEN" ( insight page format request root … )`: the job, and its first step. `anchor` makes a path
 /// of the Backend's folder whole.
-pub fn open(insight: &str, page: &str, format: &str, request: &[u8], root: &str, drafts: Drafts, anchor: fn(&str) -> String) -> (Option<Called>, Step) {
+pub fn open(insight: &str, page: &str, format: &str, request: &[u8], root: &str, drafts: Drafts, now: &str, anchor: fn(&str) -> String) -> (Option<Called>, Step) {
     let opened = || -> Result<Called, String> {
         if !matches!(format.trim(), "") && !format.trim().eq_ignore_ascii_case("pdf") {
             return refused(format!("A page is printed as PDF, not {}.", format.trim()));
@@ -392,6 +394,7 @@ pub fn open(insight: &str, page: &str, format: &str, request: &[u8], root: &str,
             insight: insight.trim().to_string(),
             page: page.trim().to_string(),
             version: if version.is_empty() { "live".into() } else { version },
+            now: now.to_string(),
             filters,
             split_by: Some(split_by).filter(|f| !f.is_empty()),
             out: anchor(&named.to_string_lossy()).into(),

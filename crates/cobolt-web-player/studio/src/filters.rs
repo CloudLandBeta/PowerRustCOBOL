@@ -16,7 +16,7 @@
 
 use cobolt_insight::fields::QueryField;
 use cobolt_insight::filters::{add_patch, free, index_of, make, move_patch, place_patch, New};
-use cobolt_insight::model::insight::{FilterDefault, FilterKind, FiltersAt, InsightFilter};
+use cobolt_insight::model::insight::{FilterDefault, FilterKind, FiltersAt, InsightFilter, Span};
 use cobolt_insight::validate::default_problem;
 use serde_json::{json, Value};
 
@@ -73,6 +73,9 @@ pub struct FilterTexts {
     pub chosen: &'static str,
     pub find: &'static str,
     pub none_like: &'static str,
+    /// What a period starts with: the month it is, or the days written below.
+    pub this_month: &'static str,
+    pub dates: &'static str,
 }
 
 impl FilterTexts {
@@ -81,12 +84,13 @@ impl FilterTexts {
     }
 
     /// Every string, for the test that holds each language to having all of them.
-    pub fn all_words(&self) -> [&'static str; 39] {
+    pub fn all_words(&self) -> [&'static str; 41] {
         [
             self.filters, self.hint, self.add, self.no_query, self.label, self.kind, self.values, self.range, self.period, self.starts,
             self.every_row, self.add_value, self.empty, self.all_have, self.up, self.down, self.place, self.at_panel, self.at_folded, self.at_bar,
             self.filter_on, self.has_filter, self.added, self.removed, self.remove, self.all, self.from, self.to, self.clear, self.asking,
             self.no_values, self.more, self.nowhere, self.fold, self.unfold, self.clear_all, self.chosen, self.find, self.none_like,
+            self.this_month, self.dates,
         ]
     }
 
@@ -141,6 +145,9 @@ pub struct Offer {
 /// What filter `f` starts with, in a few words.
 fn says(f: &InsightFilter, t: &FilterTexts) -> String {
     let d = f.default.clone().unwrap_or_default();
+    if d.during.is_some() {
+        return t.this_month.to_string();
+    }
     match (d.from, d.to) {
         (Some(a), Some(b)) => format!("{a} – {b}"),
         (Some(a), None) => format!("≥ {a}"),
@@ -248,11 +255,24 @@ fn section(out: &mut String, f: &InsightFilter, all: &[QueryField], shown: &Show
     if f.kind == FilterKind::Values {
         values(out, &id, &start.values, shown.offers.get(&f.id), off, t);
     } else {
-        let ty = if f.kind == FilterKind::Period { "date" } else { "text" };
-        out.push_str("<div class=\"fends\">");
-        out.push_str(&input("from", ty, t.from, start.from.as_deref().unwrap_or_default()));
-        out.push_str(&input("to", ty, t.to, start.to.as_deref().unwrap_or_default()));
-        out.push_str("</div>");
+        let period = f.kind == FilterKind::Period;
+        if period {
+            let option = |value: &str, word: &str, now: bool| format!("<option value=\"{value}\"{}>{}</option>", if now { " selected" } else { "" }, esc(word));
+            out.push_str(&format!(
+                "<select data-filterset=\"during\" data-filter=\"{id}\" data-at=\"{id}:during\" aria-label=\"{}\"{off}>{}{}</select>",
+                esc(t.starts),
+                option("current-month", t.this_month, start.during.is_some()),
+                option("", t.dates, start.during.is_none())
+            ));
+        }
+        // The month gives both ends: there is nothing to write.
+        if start.during.is_none() {
+            let ty = if period { "date" } else { "text" };
+            out.push_str("<div class=\"fends\">");
+            out.push_str(&input("from", ty, t.from, start.from.as_deref().unwrap_or_default()));
+            out.push_str(&input("to", ty, t.to, start.to.as_deref().unwrap_or_default()));
+            out.push_str("</div>");
+        }
     }
     out.push_str("</fieldset>");
     if off.is_empty() {
@@ -321,7 +341,8 @@ pub fn add(d: &Doc, field: &str, t: &FilterTexts) -> Result<Value, String> {
     Ok(json!({ "patch": add_patch(&d.insight, &f), "filter": f.id, "message": t.added.replacen("{}", &f.label, 1) }))
 }
 
-/// Changing filter `id`: `what` is `label`, `kind`, `values` (one a line), `from` or `to`.
+/// Changing filter `id`: `what` is `label`, `kind`, `values` (one a line), `from`, `to` or `during` (empty for
+/// the days in `from` and `to`).
 pub fn set(d: &Doc, id: &str, what: &str, value: &str) -> Result<Value, String> {
     let i = index_of(&d.insight, id)?;
     let mut f: InsightFilter = d.insight.filters[i].clone();
@@ -336,12 +357,13 @@ pub fn set(d: &Doc, id: &str, what: &str, value: &str) -> Result<Value, String> 
             let k = FilterKind::from_name(value).ok_or_else(|| format!("{value} is not a kind of filter."))?;
             if k != f.kind {
                 f.kind = k;
-                start = FilterDefault::default(); // what one kind starts with says nothing to another
+                start = FilterDefault::of_new(k).unwrap_or_default(); // what one kind starts with says nothing to another
             }
         }
         "values" => start.values = value.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect(),
         "from" => start.from = end,
         "to" => start.to = end,
+        "during" => start = if value.is_empty() { FilterDefault::default() } else { FilterDefault { during: Some(Span::CurrentMonth), ..FilterDefault::default() } },
         other => return Err(format!("A filter has no {other}.")),
     }
     f.default = (start != FilterDefault::default()).then_some(start);
@@ -412,6 +434,8 @@ static EN: FilterTexts = FilterTexts {
     chosen: "{} chosen",
     find: "Find a value",
     none_like: "No value like that.",
+    this_month: "The current month",
+    dates: "The dates below",
 };
 
 static ES: FilterTexts = FilterTexts {
@@ -455,6 +479,8 @@ static ES: FilterTexts = FilterTexts {
     chosen: "{} elegidos",
     find: "Buscar un valor",
     none_like: "Ningún valor así.",
+    this_month: "El mes actual",
+    dates: "Las fechas de abajo",
 };
 
 static PT: FilterTexts = FilterTexts {
@@ -498,6 +524,8 @@ static PT: FilterTexts = FilterTexts {
     chosen: "{} escolhidos",
     find: "Procurar um valor",
     none_like: "Nenhum valor assim.",
+    this_month: "O mês atual",
+    dates: "As datas abaixo",
 };
 
 static JA: FilterTexts = FilterTexts {
@@ -541,6 +569,8 @@ static JA: FilterTexts = FilterTexts {
     chosen: "{} 件選択",
     find: "値を検索",
     none_like: "該当する値がありません。",
+    this_month: "今月",
+    dates: "下の日付",
 };
 
 static ZH: FilterTexts = FilterTexts {
@@ -584,6 +614,8 @@ static ZH: FilterTexts = FilterTexts {
     chosen: "已选 {} 个",
     find: "查找值",
     none_like: "没有这样的值。",
+    this_month: "本月",
+    dates: "下面的日期",
 };
 
 static FR: FilterTexts = FilterTexts {
@@ -627,4 +659,6 @@ static FR: FilterTexts = FilterTexts {
     chosen: "{} choisis",
     find: "Chercher une valeur",
     none_like: "Aucune valeur de ce genre.",
+    this_month: "Le mois en cours",
+    dates: "Les dates ci-dessous",
 };

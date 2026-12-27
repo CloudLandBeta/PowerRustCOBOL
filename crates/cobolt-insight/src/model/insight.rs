@@ -171,7 +171,26 @@ impl FilterKind {
     }
 }
 
-/// A filter's starting value: `values` for a list, `from` and `to` for a range or a period.
+/// A period the calendar gives, worked out on the day the page is opened or printed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Span {
+    /// From the first day of the month to its last.
+    CurrentMonth,
+}
+
+impl Span {
+    /// Its first and last day, both included, on the day `now` begins with (`YYYY-MM-DD…`, the reader's own clock).
+    pub fn ends(self, now: &str) -> Option<(String, String)> {
+        use crate::formula::date::{days_in_month, format, from_ymd, parse, to_ymd};
+        let (y, m, _) = to_ymd(parse(now.get(..10)?)?);
+        let Span::CurrentMonth = self;
+        Some((format(from_ymd(y, m, 1)?), format(from_ymd(y, m, days_in_month(y, m))?)))
+    }
+}
+
+/// A filter's starting value: `values` for a list, `from` and `to` for a range or a period, or `during` for a period
+/// that follows the calendar.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FilterDefault {
@@ -181,6 +200,23 @@ pub struct FilterDefault {
     pub from: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub during: Option<Span>,
+}
+
+impl FilterDefault {
+    /// What a new filter of this kind starts with: a period, the current month; the others, every row.
+    pub fn of_new(kind: FilterKind) -> Option<FilterDefault> {
+        (kind == FilterKind::Period).then(|| FilterDefault { during: Some(Span::CurrentMonth), ..FilterDefault::default() })
+    }
+
+    /// Where it starts and ends on the day `now` begins with.
+    pub fn ends(&self, now: &str) -> (Option<String>, Option<String>) {
+        match self.during.and_then(|d| d.ends(now)) {
+            Some((from, to)) => (Some(from), Some(to)),
+            None => (self.from.clone(), self.to.clone()),
+        }
+    }
 }
 
 /// A dashboard page.

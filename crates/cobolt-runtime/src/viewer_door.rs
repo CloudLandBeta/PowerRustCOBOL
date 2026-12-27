@@ -606,7 +606,7 @@ fn dashboard_data(side: &mut dyn ViewerSide, opened: &cobolt_forms::viewer_insig
     use cobolt_insight::paper::data::{BoardData, Kept};
     let doc = vi::page_document(opened)?;
     let noted = side.get(vi::PRINTED_ROWS);
-    let kept = Kept { cross: vi::printed_selections(&doc, page, &noted), slicers: vi::printed_slicers(&doc, &page.id, &noted, &view_prop(side, "InsightFilters"))? };
+    let kept = Kept { cross: vi::printed_selections(&doc, page, &noted), slicers: vi::printed_slicers(&doc, &page.id, &noted, &view_prop(side, "InsightFilters"), &cobolt_forms::insight_paper::clock())? };
     let mut data = BoardData::start(&doc, page, kept);
     let version = opened.version.to_string();
     let mut ask = asking(side);
@@ -648,7 +648,7 @@ fn insight_page_pdf(_side: &mut dyn ViewerSide, _dest: &std::path::Path) -> Resu
 fn paper_rows(side: &mut dyn ViewerSide, opened: &cobolt_forms::viewer_insight::OpenedInsight, page: &cobolt_insight::model::Page) -> Result<(cobolt_insight::player::PlayerDoc, cobolt_insight::player::PageParts), String> {
     use cobolt_forms::viewer_insight as vi;
     let doc = vi::page_document(opened)?;
-    let slicers = vi::printed_slicers(&doc, &page.id, &side.get(vi::PRINTED_ROWS), &view_prop(side, "InsightFilters"))?;
+    let slicers = vi::printed_slicers(&doc, &page.id, &side.get(vi::PRINTED_ROWS), &view_prop(side, "InsightFilters"), &cobolt_forms::insight_paper::clock())?;
     let parts = doc.read_rows(page, &opened.version.to_string(), &slicers, &mut asking(side))?;
     Ok((doc, parts))
 }

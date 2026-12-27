@@ -53,9 +53,9 @@ pub struct Session {
 }
 
 impl Session {
-    /// What a reader starts with: the insight's filters at their defaults.
-    pub fn start(doc: &PlayerDoc) -> Session {
-        Session { slicers: doc.starting_slicers(), ..Session::default() }
+    /// What a reader starts with: the insight's filters at their defaults, on the day `now` begins with.
+    pub fn start(doc: &PlayerDoc, now: &str) -> Session {
+        Session { slicers: doc.starting_slicers(now), ..Session::default() }
     }
 
     /// The filters of `page`: this session's when it is that page's, else those of the insight's own filters.

@@ -238,6 +238,13 @@ fn filters(insight: &Insight, fields: &BTreeMap<&str, Vec<QueryField>>, out: &mu
 pub fn default_problem(kind: FilterKind, d: &FilterDefault) -> Option<String> {
     use crate::{decimal::Dec, formula::date};
     let ends = [&d.from, &d.to];
+    if d.during.is_some() {
+        return match (kind, d.values.is_empty() && ends.iter().all(|e| e.is_none())) {
+            (FilterKind::Period, true) => None,
+            (FilterKind::Period, false) => Some("\"during\" stands alone: it gives both ends.".into()),
+            _ => Some(format!("\"during\" is for a period, not for {}.", if kind == FilterKind::Range { "a range" } else { "a list of values" })),
+        };
+    }
     if kind == FilterKind::Values {
         return match (d.values.is_empty(), ends.iter().any(|e| e.is_some())) {
             (_, true) => Some("A list of values starts with \"values\", not with \"from\" and \"to\".".into()),

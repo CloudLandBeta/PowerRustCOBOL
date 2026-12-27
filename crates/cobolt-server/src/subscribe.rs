@@ -59,7 +59,7 @@ pub fn deliver(engine: &dyn Engine, backend: &Backend, drafts: bool, root: &Path
         sender(backend, name)?;
     }
     let folder = s.folder_of(root, who, run.slot);
-    let mut job = Job::open(root, &s.asked(folder.clone()), if drafts { Drafts::Served } else { Drafts::Refused })?;
+    let mut job = Job::open(root, &s.asked(folder.clone(), run.slot), if drafts { Drafts::Served } else { Drafts::Refused })?;
     read_as(engine, backend, drafts, &mut job, &who.name, &who.groups, who.claims.clone().into_iter().collect(), cancel)?;
     let mut done = Delivered { version: job.version().to_string(), page: job.page().id.clone(), rows: job.rows(), ..Delivered::default() };
     if let Some(when) = &s.when {

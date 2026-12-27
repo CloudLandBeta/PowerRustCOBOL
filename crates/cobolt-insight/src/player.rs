@@ -217,9 +217,14 @@ impl PlayerDoc {
         Some(Slicer { label: filter.label.clone(), ..Slicer::on(self.field_named(&filter.field)?, values, from, to)? })
     }
 
-    /// The slicers the insight's filters start with (R16).
-    pub fn starting_slicers(&self) -> Vec<Slicer> {
-        self.insight.filters.iter().filter_map(|f| f.default.as_ref().and_then(|d| self.slicer(f, &d.values, d.from.as_deref(), d.to.as_deref()))).collect()
+    /// The slicers the insight's filters start with (R16) on the day `now` begins with (`YYYY-MM-DD…`).
+    pub fn starting_slicers(&self, now: &str) -> Vec<Slicer> {
+        let start = |f: &InsightFilter| {
+            let d = f.default.as_ref()?;
+            let (from, to) = d.ends(now);
+            self.slicer(f, &d.values, from.as_deref(), to.as_deref())
+        };
+        self.insight.filters.iter().filter_map(start).collect()
     }
 
     /// The `INSIGHT-QUERY` that asks the values `filter` offers (R12), one for each query with its field, so the list

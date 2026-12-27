@@ -61,7 +61,13 @@ pub struct Player {
 impl Player {
     /// Open the document `text`.
     pub fn open(text: &str) -> Result<Player, String> {
-        PlayerDoc::from_json(text).map(|doc| Player { session: cross::Session::start(&doc), doc, offers: Default::default(), sheets: Default::default() }).map_err(|e| e.message)
+        Player::open_on(text, "")
+    }
+
+    /// Open the document `text` on the day `now` begins with (`YYYY-MM-DD…`, the reader's clock): what a filter that
+    /// follows the calendar starts with. Without a day, such a filter starts with every row.
+    pub fn open_on(text: &str, now: &str) -> Result<Player, String> {
+        PlayerDoc::from_json(text).map(|doc| Player { session: cross::Session::start(&doc, now), doc, offers: Default::default(), sheets: Default::default() }).map_err(|e| e.message)
     }
 
     /// The insight's name and pages, for the host's page tabs.
@@ -484,8 +490,8 @@ pub fn offered(arg: &str) -> Result<String, JsError> {
 
 /// Open an insight's document; answers its summary.
 #[wasm_bindgen]
-pub fn open(document: &str) -> Result<String, JsError> {
-    let p = Player::open(document).map_err(|e| JsError::new(&e))?;
+pub fn open(document: &str, now: Option<String>) -> Result<String, JsError> {
+    let p = Player::open_on(document, now.as_deref().unwrap_or_default()).map_err(|e| JsError::new(&e))?;
     let summary = p.summary().to_string();
     OPEN.with(|o| *o.borrow_mut() = Some(p));
     Ok(summary)

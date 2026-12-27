@@ -51,7 +51,7 @@ fn usage(program: &str) -> String {
 /// Reads the arguments that follow `insight print`: what is asked, or the exit code and what to say.
 fn read(args: &[String]) -> Result<Asked, (i32, String)> {
     let wrong = |what: String| (2, what);
-    let mut a = Asked { job: print::Asked { version: "live".into(), ..print::Asked::default() }, ..Asked::default() };
+    let mut a = Asked { job: print::Asked { version: "live".into(), now: cobolt_insight_pdf::clock(), ..print::Asked::default() }, ..Asked::default() };
     let (mut insight, mut page, mut user, mut out) = (None, None, None, None);
     let mut it = args.iter();
     while let Some(arg) = it.next() {

@@ -22390,7 +22390,7 @@ Click a filter's name to open it and change it:
 |---|---|
 | **Name** | The name readers see. Empty, it is the field's label. |
 | **Readers choose** | **From a list**: some of the field's values. **A range**: from one number to another. **A period**: from one day to another. Both ends are included, and either may be left open. A new filter on a number starts as a range, on a date as a period, and on anything else as a list. A range on a measure keeps the *rows* whose own value is between the ends, before they are added up. |
-| **Starts with** | What the page opens with: the values you tick, or the two ends. Empty, it opens with every row. The Backend lists the values; while it is not running, or when there are more than it lists, a box adds one by hand. |
+| **Starts with** | What the page opens with: the values you tick, or the two ends. Empty, it opens with every row. A new period starts with **The current month**: its first and last day, worked out from the reader's clock each time the page opens. **The dates below** keeps the days you write instead. The Backend lists the values; while it is not running, or when there are more than it lists, a box adds one by hand. |
 | **Move up**, **Move down** | Its place in the list, which is the order readers see. |
 
 The trash button, or **Delete** with the keyboard on the filter's name, removes the filter. **Undo**

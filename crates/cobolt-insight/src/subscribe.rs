@@ -347,11 +347,13 @@ impl Subscription {
     }
 
     /// The run, as the batch print is asked it, with its files in `out`.
-    pub fn asked(&self, out: PathBuf) -> Asked {
+    /// `slot` is the minute the run is for: a filter that follows the calendar starts with that day's month.
+    pub fn asked(&self, out: PathBuf, slot: Minute) -> Asked {
         Asked {
             insight: self.insight.clone(),
             page: self.page.clone(),
             version: self.version.clone(),
+            now: clock_text(slot),
             filters: self.filters.iter().map(|(f, v)| (f.clone(), v.clone())).collect(),
             split_by: None,
             out,

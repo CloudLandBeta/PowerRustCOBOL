@@ -17,7 +17,7 @@ use std::path::PathBuf;
 use cobolt_insight::cross::{plan, FilterValues, Filters, Slicer};
 use cobolt_insight::exec;
 use cobolt_insight::fields::{query_fields, Catalog};
-use cobolt_insight::filters::{add_patch, move_patch};
+use cobolt_insight::filters::{add_patch, make, move_patch, New};
 use cobolt_insight::model::insight::FiltersAt;
 use cobolt_insight::model::{DataSource, FilterKind, Insight, SemanticModel};
 use cobolt_insight::player::PlayerDoc;
@@ -116,7 +116,7 @@ fn the_page_starts_with_the_defaults_and_asks_each_query_that_has_the_field() {
     let (sources, model) = (sources(), SemanticModel::from_toml(MODEL).unwrap());
     let i = Insight::from_json(&with(json!([region(), { "id": "f-ch", "field": "channel", "label": "Channel", "kind": "values" }, { "id": "f-rev", "field": "revenue", "label": "Revenue", "kind": "range" }]))).unwrap();
     let d = PlayerDoc::from_json(&PlayerDoc::freeze(&i, &Catalog::new(&sources, Some(&model)).unwrap()).unwrap().to_json()).unwrap();
-    let start = d.starting_slicers();
+    let start = d.starting_slicers("2026-12-25");
     assert_eq!(start.len(), 1);
     assert_eq!((start[0].label.as_str(), start[0].kept()), ("Sales region", "North".to_string()));
 
@@ -251,4 +251,45 @@ fn the_backend_lists_a_filters_values_under_the_readers_policies() {
     assert!(r.statement.contains("WHERE l.revenue >= 10 AND l.revenue <= 20.5"), "{} {}", r.message, r.statement);
     refused(range(r#"{"slicers":[{"field":"revenue","from":"0 OR 1=1"}]}"#), refusal::FILTERS, "not a number");
     refused(range(r#"{"slicers":[{"field":"channel","from":"a"}]}"#), refusal::FILTERS, "neither a number nor a date");
+}
+
+/// A new filter on a date starts with the month it is, by the clock of whoever opens the page; the other kinds, and one
+/// asked to, with every row.
+#[test]
+fn a_period_starts_with_the_current_month() {
+    use cobolt_insight::model::insight::{FilterDefault, Span};
+    use cobolt_insight::validate::default_problem;
+    let ends = |now: &str| Span::CurrentMonth.ends(now);
+    let days = |a: &str, b: &str| Some((a.to_string(), b.to_string()));
+    assert_eq!(ends("2026-12-25T23:59:59"), days("2026-12-01", "2026-12-31"));
+    assert_eq!((ends("2028-02-01"), ends("2027-02-28")), (days("2028-02-01", "2028-02-29"), days("2027-02-01", "2027-02-28")));
+    assert_eq!((ends(""), ends("25/12/2026")), (None, None));
+
+    let month = FilterDefault::of_new(FilterKind::Period).unwrap();
+    assert_eq!(json!(month), json!({ "during": "current-month" }));
+    assert_eq!((FilterDefault::of_new(FilterKind::Range), FilterDefault::of_new(FilterKind::Values)), (None, None));
+    assert!(default_problem(FilterKind::Period, &month).is_none());
+    assert!(default_problem(FilterKind::Range, &month).unwrap().contains("for a period, not for a range"));
+    let both = FilterDefault { from: Some("2026-01-01".into()), ..month.clone() };
+    assert!(default_problem(FilterKind::Period, &both).unwrap().contains("stands alone"));
+
+    // A filter made on a date, frozen with its page, and what the page asks with.
+    let source = DataSource::from_toml(
+        "format = 1\nname = \"ORDERS\"\nkind = \"csv\"\npath = \"o.csv\"\ndelimiter = \",\"\nheader = true\n\n[table]\nname = \"orders\"\nkeys = [\"id\"]\n\n[[table.columns]]\nname = \"id\"\ntype = \"text\"\n\n[[table.columns]]\nname = \"day\"\ntype = \"date\"\n",
+    )
+    .unwrap();
+    let sources = [source];
+    let catalog = Catalog::new(&sources, None).unwrap();
+    let mut i = Insight::from_json(&json!({ "format": 1, "id": "i", "name": "I", "queries": [{ "id": "q", "name": "Q", "source": "ORDERS", "lang": "sql", "text": "SELECT o.id AS id, o.day AS day FROM orders o" }], "pages": [{ "id": "p", "name": "P", "visuals": [] }] }).to_string()).unwrap();
+    let fields = cobolt_insight::fields::query_fields(&i.queries[0], &catalog).unwrap();
+    let new = |default| make(&i, &fields, New { field: "day", default, ..New::default() }).unwrap();
+    assert_eq!((new(None).kind, new(None).default), (FilterKind::Period, Some(month)));
+    assert_eq!(new(Some(FilterDefault::default())).default, None, "every row, when it is asked");
+    let made = new(None);
+    i.filters.push(made);
+    let d = PlayerDoc::from_json(&PlayerDoc::freeze(&i, &catalog).unwrap().to_json()).unwrap();
+    let on = |now: &str| d.starting_slicers(now).iter().map(|s| s.kept()).collect::<Vec<_>>().join("; ");
+    assert!(on("2026-12-25T07:30:00").contains("2026-12-01") && on("2026-12-25T07:30:00").contains("2026-12-31"), "{}", on("2026-12-25"));
+    assert!(on("2027-01-01").contains("2027-01-31"));
+    assert_eq!(on(""), "", "a host with no clock starts with every row");
 }

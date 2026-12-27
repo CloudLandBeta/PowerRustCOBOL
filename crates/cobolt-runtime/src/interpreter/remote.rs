@@ -861,7 +861,7 @@ impl Interpreter {
             text.push(self.eval_call_arg(a, span)?.as_display_string());
         }
         let drafts = if self.remote.hooks.as_ref().is_some_and(|h| h.drafts) { cobolt_insight::service::Drafts::Served } else { cobolt_insight::service::Drafts::Refused };
-        let (job, step) = cobolt_insight::print::open(&text[0], &text[1], &text[2], text[3].as_bytes(), &text[4], drafts, super::anchor_relative_path);
+        let (job, step) = cobolt_insight::print::open(&text[0], &text[1], &text[2], text[3].as_bytes(), &text[4], drafts, &crate::test_pins::now().format("%Y-%m-%dT%H:%M:%S").to_string(), super::anchor_relative_path);
         self.remote.print = job;
         self.print_step(step, &using[5..8]);
         Ok(())

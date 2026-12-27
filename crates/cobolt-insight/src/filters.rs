@@ -25,7 +25,8 @@ pub fn free<'a>(insight: &Insight, fields: &'a [QueryField]) -> Vec<&'a QueryFie
     out
 }
 
-/// What a new filter is asked to be; what is left out is the field's own.
+/// What a new filter is asked to be; what is left out is the field's own. Without a `default` it starts as its kind does
+/// ([`FilterDefault::of_new`]); an empty one is every row.
 #[derive(Debug, Clone, Default)]
 pub struct New<'a> {
     pub field: &'a str,
@@ -49,13 +50,14 @@ pub fn make(insight: &Insight, fields: &[QueryField], new: New) -> Result<Insigh
         let wants = if kind == FilterKind::Range { "a number" } else { "a date" };
         return Err(format!("A {} is for {wants}; {} is not one in every query that has it.", kind.name(), new.field));
     }
-    if let Some(problem) = new.default.as_ref().and_then(|d| default_problem(kind, d)) {
+    if let Some(problem) = new.default.as_ref().filter(|d| **d != FilterDefault::default()).and_then(|d| default_problem(kind, d)) {
         return Err(format!("The default: {problem}"));
     }
+    let default = new.default.map_or_else(|| FilterDefault::of_new(kind), |d| Some(d).filter(|d| *d != FilterDefault::default()));
     let base = format!("f-{}", new.field.replace('_', "-"));
     let id = std::iter::once(base.clone()).chain((2..).map(|n| format!("{base}-{n}"))).find(|id| !insight.filters.iter().any(|f| &f.id == id)).unwrap_or(base);
     let label = new.label.map(str::trim).filter(|l| !l.is_empty()).unwrap_or(&first.label).to_string();
-    Ok(InsightFilter { id, field: new.field.to_string(), label, kind, default: new.default })
+    Ok(InsightFilter { id, field: new.field.to_string(), label, kind, default })
 }
 
 /// The patch that adds `filter` after the others. A draft without a filter has no `filters`, so the first one makes it,
