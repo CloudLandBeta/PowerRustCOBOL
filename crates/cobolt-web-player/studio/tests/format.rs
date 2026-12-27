@@ -237,6 +237,55 @@ fn a_visual_changes_its_kind_and_gives_way_when_it_cannot_draw() {
     assert!(wells.contains("<p class=\"needs\">KPI card: Add 1 measure.</p>"), "{wells}");
 }
 
+/// The word cloud takes any dimension: with no measure it counts how many rows have each word, a measure chosen takes the
+/// count's place, and its own setting reads the values as text.
+#[test]
+fn a_word_cloud_takes_any_dimension_and_counts_it() {
+    let doc = insight();
+    let words = |v: &Value| (v["dim"].as_str().map(str::to_string), v["measure"].as_str().map(str::to_string), v["agg"]["measure"].as_str().map(str::to_string));
+    let some = |d: &str, m: &str, a: Option<&str>| (Some(d.to_string()), Some(m.to_string()), a.map(str::to_string));
+    // A new one, of a dimension alone: it is the kind that suits it.
+    let draft: Value = serde_json::from_str(&format_change(&request("en", &doc, None, json!({"query": "q-ledger-pg", "draft": null, "what": "toggle", "value": "channel"}))).unwrap()).unwrap();
+    let ask = |x: Value| request("en", &doc, None, { let mut x = x; x["query"] = json!("q-ledger-pg"); x["draft"] = draft["draft"].clone(); x });
+    let pane = visuals_pane(&ask(json!({}))).unwrap();
+    let tile = pane.split("data-kind=\"cloud\"").nth(1).unwrap().split("</button>").next().unwrap();
+    assert!(tile.contains("Best fit"), "{tile}");
+    let d: Value = serde_json::from_str(&drop_visual(&ask(json!({"kind": "cloud"}))).unwrap()).unwrap();
+    let mut with = doc.clone();
+    apply(&mut with, &d["patch"]);
+    let id = d["visual"].as_str().unwrap().to_string();
+    let v = visual(&with, &id);
+    assert_eq!((words(v), v["title"].as_str()), (some("channel", "channel", Some("count")), Some("Channel")));
+    let wells = wells_pane(&request("en", &with, None, json!({"visual": id}))).unwrap();
+    assert!(wells.contains("Words") && wells.contains("Size") && !wells.contains("class=\"needs\""), "{wells}");
+
+    // A measure takes the count's place; without it, the words are counted again; another dimension is counted instead.
+    let (a, _) = after(&with, &id, json!({"what": "toggle", "value": "revenue"}));
+    assert_eq!((words(visual(&a, &id)), visual(&a, &id)["title"].as_str()), (some("channel", "revenue", None), Some("Revenue by Channel")));
+    let (b, _) = after(&a, &id, json!({"what": "toggle", "value": "revenue"}));
+    assert_eq!((words(visual(&b, &id)), visual(&b, &id)["type"].as_str()), (some("channel", "channel", Some("count")), Some("cloud")));
+    let (c, _) = after(&b, &id, json!({"what": "toggle", "value": "month"}));
+    assert_eq!((words(visual(&c, &id)), visual(&c, &id)["dim2"].as_str()), (some("channel", "channel", Some("count")), Some("month")));
+    let (c, _) = after(&c, &id, json!({"what": "up", "slot": "dim2"}));
+    assert_eq!(words(visual(&c, &id)), some("month", "month", Some("count")), "the first dimension is the words");
+    // Each word of the text.
+    let set = |d: &Value| visuals_pane(&request("en", d, None, json!({"visual": id}))).unwrap();
+    assert!(set(&b).contains("data-change=\"split\">") && !set(&doc).contains("data-change=\"split\""));
+    let (s, _) = after(&b, &id, json!({"what": "split", "value": "true"}));
+    assert!(visual(&s, &id)["split"] == true && set(&s).contains("data-change=\"split\" checked"));
+    let (s, _) = after(&s, &id, json!({"what": "split", "value": "false"}));
+    assert!(visual(&s, &id).get("split").is_none());
+
+    // A chart that loses its number still waits for one, and any chart becomes a cloud.
+    let (k, said) = after(&doc, "v-bar", json!({"what": "kind", "value": "cloud"}));
+    assert_eq!((visual(&k, "v-bar")["type"].as_str(), said.as_str()), (Some("cloud"), "Shown as Word cloud."));
+    let measure = visual(&doc, "v-bar")["measure"].as_str().unwrap().to_string();
+    let c = change(&doc, json!({"visual": "v-bar", "what": "toggle", "value": measure}));
+    let mut e = doc.clone();
+    apply(&mut e, &c["patch"]);
+    assert_eq!(visual(&e, "v-bar")["type"], "bar");
+}
+
 /// A new visual: its fields are chosen first, kept by the page until its kind is; the kinds they suit are open, the best
 /// one marked, and the visual is added with those fields.
 #[test]

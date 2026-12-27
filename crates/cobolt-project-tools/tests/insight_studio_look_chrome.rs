@@ -454,6 +454,14 @@ fn themes_controls_places_and_movement_work_as_a_developer_uses_them() {
     s.kept("v-treemap", "the treemap was not added", |v| v["type"] == "treemap" && v["dim"].is_string() && v["measure"].is_string());
     s.wait("document.querySelectorAll('.canvas .selected[data-visual=\"v-treemap\"] svg rect.pr-iv-mark').length === 6", "the new treemap did not draw");
     s.shot("00-treemap-added");
+    // The same fields as words, then as the words of a text: both are drawn, and one undo takes the setting back.
+    s.click(".tile[data-kind=\"cloud\"]");
+    s.wait("document.querySelectorAll('.canvas .selected[data-visual=\"v-treemap\"] svg text.pr-iv-word[data-key]').length === 6", "the word cloud did not draw");
+    s.shot("00-word-cloud");
+    s.click(".fmt [data-change=\"split\"]");
+    s.kept("v-treemap", "the words of the text were not asked for", |v| v["type"] == "cloud" && v["split"] == true);
+    s.wait("document.querySelectorAll('.canvas .selected[data-visual=\"v-treemap\"] svg text.pr-iv-word:not([data-key])').length === 6", "the words of the text did not draw");
+    s.eval("document.activeElement.blur(); true");
     s.page.call("Input.dispatchKeyEvent", json!({"type": "rawKeyDown", "key": "Delete", "code": "Delete", "windowsVirtualKeyCode": 46})).unwrap();
     s.wait("!document.querySelector('.canvas [data-visual=\"v-treemap\"]')", "Delete did not remove it");
 

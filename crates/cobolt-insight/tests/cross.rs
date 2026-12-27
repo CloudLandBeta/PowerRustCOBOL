@@ -328,6 +328,29 @@ fn cross_a_dimension_in_a_value_slot_is_counted_for_that_visual_only() {
     assert!(validate(&ins, &cat).iter().any(|i| i.to_string().contains("counts the dimension")));
 }
 
+/// A word cloud asks for its largest words, no more than it shows, unless a row of the answer is no word.
+#[test]
+fn cross_a_word_cloud_asks_for_its_largest_words() {
+    use cobolt_insight::model::VisualKind;
+    let w = world();
+    let cat = Catalog::new(&w.sources, Some(&w.model)).unwrap();
+    let mut cloud = w.insight.pages[0].visuals[5].clone();
+    let q = w.insight.queries.iter().find(|q| q.id == cloud.query).unwrap();
+    let (frozen, fields) = (parse(&q.text, q.lang.into()).unwrap(), query_fields(q, &cat).unwrap());
+    (cloud.kind, cloud.dim2, cloud.sort, cloud.limit) = (VisualKind::Cloud, None, cobolt_insight::model::Sort::Natural, 0);
+    let sent = |v: &cobolt_insight::model::Visual| plan(v, &frozen, &fields, &Filters::default()).unwrap().sent.to_string().replace('\n', " ");
+    let measure = cloud.measure.clone().unwrap();
+    assert!(sent(&cloud).ends_with(&format!("ORDER BY {measure} DESC LIMIT 150")), "{}", sent(&cloud));
+    cloud.limit = 20;
+    assert!(sent(&cloud).ends_with("DESC LIMIT 20"), "{}", sent(&cloud));
+    cloud.split = true;
+    assert!(sent(&cloud).ends_with("DESC"), "a text is not a word: {}", sent(&cloud));
+    (cloud.split, cloud.dim2) = (false, Some("month".into()));
+    assert!(sent(&cloud).ends_with("DESC"), "a word has a row for each series: {}", sent(&cloud));
+    // The file keeps the setting only where it is on.
+    assert!(!serde_json::to_string(&cloud).unwrap().contains("split"));
+}
+
 /// A field in a place its kind does not draw waits in the file for a kind that does (operator, 2026-12-24): the visual's
 /// statement neither asks for it nor splits the numbers by it, and it is asked for once the kind draws it.
 #[test]

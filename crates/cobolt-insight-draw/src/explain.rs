@@ -12,7 +12,7 @@
 
 use cobolt_insight::calendar;
 use cobolt_insight::fields::FieldKind;
-use cobolt_insight::model::{Aggregation, View3d, Visual, VisualKind};
+use cobolt_insight::model::{Aggregation, Visual, VisualKind};
 use cobolt_insight::player::Answered;
 use serde_json::Value;
 
@@ -40,6 +40,7 @@ pub fn explain(visual: &Visual, fields: &[super::PageField], answer: &Answered) 
     let mut facts = Facts { a: answer, out: Vec::new() };
     match (visual.kind, &visual.dim) {
         (VisualKind::Scatter, _) => scatter(&cx, &mut facts)?,
+        (VisualKind::Cloud, Some(dim)) if visual.split => of_text(&cx, dim, &mut facts)?,
         (_, None) | (VisualKind::Kpi | VisualKind::Gauge, _) => single(&cx, &mut facts)?,
         (_, Some(dim)) if visual.measure.is_some() => by_category(&cx, dim, &mut facts)?,
         _ => facts.all(format!("{} rows.", full(answer.rows.len() as f64))),
@@ -203,6 +204,20 @@ fn by_category(cx: &Cx, dim: &str, facts: &mut Facts) -> Result<(), String> {
         let n = blank.len();
         facts.say(format!("{n} {} no value, and {} left out of this.", if n == 1 { "row has" } else { "rows have" }, if n == 1 { "is" } else { "are" }), blank);
     }
+    Ok(())
+}
+
+/// The words of a text, as the word cloud counts them.
+fn of_text(cx: &Cx, dim: &str, facts: &mut Facts) -> Result<(), String> {
+    let (words, _) = super::cloud::words(cx, facts.a)?;
+    let found: Vec<Item> = words.into_iter().map(|w| Item { name: w.name, value: w.value, rows: w.rows }).collect();
+    let label = cx.label(dim);
+    if found.is_empty() {
+        facts.all(format!("{label} has no words here."));
+        return Ok(());
+    }
+    facts.all(format!("{} different words of {label} are shown.", full(found.len() as f64)));
+    ends(&cx.named(cx.visual.measure.as_deref().unwrap_or_default()), &found, None, facts);
     Ok(())
 }
 

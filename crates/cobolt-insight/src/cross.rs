@@ -30,6 +30,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::fields::{added_up, answer_name, Named, QueryField, Slot};
+use crate::model::insight::VisualKind;
 use crate::model::{ColumnType, Sort, Visual};
 use crate::sql::{self, ColumnRef, Literal, OrderKey, Predicate, Sent, SentItem};
 
@@ -350,6 +351,19 @@ pub fn ready(visual: &Visual, fields: &[impl Named]) -> Result<(), PlanError> {
     bound(visual, fields).map(|_| ())
 }
 
+/// The most words a word cloud shows when its limit asks for no fewer.
+pub const WORDS_SHOWN: u32 = 150;
+
+/// The order and the limit (0 for none) `visual`'s statement has. A word cloud asks for its largest words first, and for
+/// no more than it shows; with a Color by, or when it reads its values as text, a row is no word, so the drawing counts.
+fn asked_for(visual: &Visual) -> (Sort, u32) {
+    if visual.kind != VisualKind::Cloud {
+        return (visual.sort, visual.limit);
+    }
+    let sort = if visual.sort == Sort::Natural { Sort::Desc } else { visual.sort };
+    (sort, if visual.split || visual.dim2.is_some() { 0 } else if visual.limit == 0 { WORDS_SHOWN } else { visual.limit })
+}
+
 /// The statement `visual` sends over its `query` (whose fields are `fields`), with the filters
 /// that reach it. The Backend's: the page never builds one (T39b).
 pub fn plan(visual: &Visual, query: &sql::Query, fields: &[QueryField], filters: &Filters) -> Result<Planned, PlanError> {
@@ -373,17 +387,18 @@ pub fn plan(visual: &Visual, query: &sql::Query, fields: &[QueryField], filters:
     notes.extend(reached.notes);
 
     let group_by: Vec<ColumnRef> = dims.iter().map(|f| column(f)).collect();
-    let order_by = match visual.sort {
+    let (sort, limit) = asked_for(visual);
+    let order_by = match sort {
         Sort::Natural => Vec::new(),
         Sort::Asc | Sort::Desc => {
             let key = match measures.first() {
                 Some((_, m)) => ColumnRef { qualifier: None, name: answer_name(visual, &m.name) },
                 None => column(dims[0]),
             };
-            vec![OrderKey { key, descending: visual.sort == Sort::Desc }]
+            vec![OrderKey { key, descending: sort == Sort::Desc }]
         }
     };
-    let limit = (visual.limit > 0).then_some(u64::from(visual.limit));
+    let limit = (limit > 0).then_some(u64::from(limit));
     let sent = Sent { items, from: query.from.clone(), joins: query.joins.clone(), filter, group_by, order_by, limit };
     Ok(Planned { sent, notes })
 }

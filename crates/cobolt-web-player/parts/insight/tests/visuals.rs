@@ -4,7 +4,7 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! Spec 117 T22 and M15: each of the twelve visuals, drawn from fixed rows (the example's own totals), is the
+//! Spec 117 T22 and M15: each of the visuals, drawn from fixed rows (the example's own totals), is the
 //! stored golden file, byte for byte; so are a frame of an update tween and a highlighted line.
 //!
 //! ```text
@@ -45,7 +45,7 @@ fn answer(columns: &[&str], rows: Value) -> Answered {
 }
 
 /// The golden cases, shared with the browser host's test (`tests/golden/cases.json`): each a draw request and the
-/// golden file it must equal. The first twelve are one of each kind the player draws; then a frame of the column chart's
+/// golden file it must equal. The first twelve are one of each kind the example has; then a frame of the column chart's
 /// update tween and the line with March highlighted.
 fn golden_cases() -> Vec<Value> {
     let text = std::fs::read_to_string(golden_dir().join("cases.json")).expect("tests/golden/cases.json");
@@ -53,11 +53,14 @@ fn golden_cases() -> Vec<Value> {
     doc["cases"].as_array().expect("cases.json has cases").clone()
 }
 
+/// The kinds the example draws: all but the word cloud, which has a test of its own.
+const IN_EXAMPLE: usize = DRAWN.len() - 1;
+
 /// `(name, page, visual, answer, width, height)`: one of each kind the player draws, from the shared cases.
 fn cases() -> Vec<(String, String, String, Answered, f64, f64)> {
     golden_cases()
         .iter()
-        .take(DRAWN.len())
+        .take(IN_EXAMPLE)
         .map(|c| {
             let r = DrawRequest::from_json(c).unwrap_or_else(|e| panic!("{c}: {e}"));
             let name = c["file"].as_str().unwrap().split('.').next().unwrap().to_string();
@@ -126,7 +129,7 @@ fn every_visual_shows_the_credits_of_its_answer() {
 #[test]
 fn each_visual_is_its_golden_picture() {
     let p = player();
-    let mut block = vec!["T22, M15: the twelve visuals, drawn from fixed rows".to_string()];
+    let mut block = vec!["T22, M15: the example's visuals, drawn from fixed rows".to_string()];
     let mut failures = Vec::new();
     let mut kinds = Vec::new();
     let mut index = String::from("<!doctype html><meta charset=\"utf-8\"><title>Spec 117 T22 golden visuals</title><body style=\"font-family:system-ui,sans-serif;background:#0a0f1d;color:#f6f8fa;margin:24px\">\n");
@@ -168,7 +171,7 @@ fn each_visual_is_its_golden_picture() {
         std::fs::write(golden_dir().join("index.html"), index).unwrap();
     }
 
-    assert_eq!(kinds.len(), DRAWN.len(), "one golden per kind the player draws: {}", DRAWN.iter().map(|k| kind_name(*k)).collect::<Vec<_>>().join(", "));
+    assert_eq!(kinds.len(), IN_EXAMPLE, "one golden per kind the player draws: {}", DRAWN.iter().map(|k| kind_name(*k)).collect::<Vec<_>>().join(", "));
     block.push(format!("  {} visuals, {total_nodes} nodes; the tween frame and the highlight also match", kinds.len()));
     println!("{}", block.join("\n"));
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
@@ -401,6 +404,100 @@ fn a_dimension_counted_beside_itself_draws_its_counts() {
         let e = p.explain(&json!({ "page": page, "visual": visual, "answer": answer(&["channel", "channel_counted"], json!([["Web", 57], ["Retail", 31]])) })).unwrap();
         assert_eq!((e.columns.as_slice(), e.rows[0].as_slice()), (&["Channel".to_string(), "Count of Channel".to_string()][..], &["Web".to_string(), "57".to_string()][..]), "{visual}");
     }
+}
+
+/// The example's player with the treemap shown as a word cloud, and `change` made to it.
+fn cloud(change: impl Fn(&mut cobolt_insight::model::Visual)) -> Player {
+    player_with(|i| {
+        let v = i.pages.iter_mut().flat_map(|p| p.visuals.iter_mut()).find(|v| v.id == "v-tree").unwrap();
+        v.kind = cobolt_insight::model::VisualKind::Cloud;
+        change(v);
+    })
+}
+
+/// The words written: the name each is known by (none when it selects nothing), its text, its size, its color, its title.
+fn written(m: &str) -> Vec<(Option<String>, String, f64, Rgb, String)> {
+    let texts = m.split("<text ").skip(1).filter(|t| t.contains("pr-iv-word"));
+    texts
+        .map(|t| {
+            let (head, rest) = t.split_once('>').unwrap();
+            let head = format!("<text {head}");
+            let title = rest.split("<title>").nth(1).unwrap().split('<').next().unwrap();
+            (attr(&head, "data-key").map(str::to_string), rest.split('<').next().unwrap().to_string(), attr(&head, "font-size").unwrap().parse().unwrap(), hex(attr(&head, "fill").unwrap()), title.to_string())
+        })
+        .collect()
+}
+
+/// The word cloud: any dimension's values, the size going up with the square root of the measure, each selectable and
+/// each readable on its card, whatever the scheme.
+#[test]
+fn a_word_cloud_writes_each_value_as_large_as_it_is_worth() {
+    use cobolt_insight::model::insight::Scheme;
+    let a = answer(&["channel", "revenue"], json!([["Web", 400], ["Retail", 100], ["Partner <x>", 25], ["None", 0], ["Blank", null]]));
+    let p = cloud(|_| {});
+    let drawn = p.draw(&request("regions", "v-tree", &a, 560.0, 320.0)).unwrap();
+    golden("cloud.svg", &drawn.markup).unwrap();
+    well_formed("cloud", &drawn.markup).unwrap();
+    let words = written(&drawn.markup);
+    assert_eq!(words.iter().map(|w| w.0.as_deref().unwrap()).collect::<Vec<_>>(), ["Web", "Retail", "Partner &lt;x&gt;"], "the largest first, and nothing for nothing");
+    assert!((words[0].2 / words[1].2 - 2.0).abs() < 0.02 && (words[0].2 / words[2].2 - 4.0).abs() < 0.04, "four times the value is twice the size: {words:?}");
+    assert_eq!(words[0].4, "Web: Revenue 400");
+    for dark in [false, true] {
+        for scheme in [Scheme::Spectrum, Scheme::Cool, Scheme::Warm] {
+            let p = player_with(|i| {
+                let v = i.pages.iter_mut().flat_map(|p| p.visuals.iter_mut()).find(|v| v.id == "v-tree").unwrap();
+                (v.kind, v.scheme) = (cobolt_insight::model::VisualKind::Cloud, scheme);
+                i.theme.card = Color::parse(if dark { "#101418" } else { "#ffffff" });
+            });
+            let d = p.draw(&request("regions", "v-tree", &a, 560.0, 320.0)).unwrap();
+            for w in written(&d.markup) {
+                assert!(contrast::ratio(w.3, hex(&d.colors.card)) >= AA, "{scheme:?} dark {dark}: {w:?}");
+            }
+        }
+    }
+    // One selected: the others are muted, and still read.
+    let r = DrawRequest { highlight: vec!["Retail".into()], ..request("regions", "v-tree", &a, 560.0, 320.0) };
+    let some = written(&p.draw(&r).unwrap().markup);
+    assert_eq!((some[1].3 == words[1].3, some[0].3 == words[0].3), (true, false));
+    // No room for them all: it says how many, and which.
+    let many: Vec<Value> = (0..150).map(|i| json!([format!("Customer number {i}"), 1000 - i])).collect();
+    let small = p.draw(&request("regions", "v-tree", &answer(&["channel", "revenue"], json!(many)), 220.0, 120.0)).unwrap().markup;
+    let n = written(&small).len();
+    assert!(n > 3 && small.contains(&format!(">+{}<", 150 - n)), "{n} of 150: {small}");
+    // Nothing at all still draws.
+    assert!(written(&p.draw(&request("regions", "v-tree", &answer(&["channel", "revenue"], json!([])), 300.0, 200.0)).unwrap().markup).is_empty());
+}
+
+/// With a Color by, a word has the color of the series it has the most of, and the legend names the series.
+#[test]
+fn a_word_cloud_colors_a_word_by_the_series_it_has_the_most_of() {
+    let p = cloud(|v| v.dim2 = Some("region".into()));
+    let a = answer(&["channel", "region", "revenue"], json!([["Web", "East", 300], ["Web", "West", 100], ["Retail", "West", 90], ["Retail", "East", 10], ["Phone", "East", 50]]));
+    let m = p.draw(&request("regions", "v-tree", &a, 560.0, 320.0)).unwrap().markup;
+    let words = written(&m);
+    assert_eq!(words.iter().map(|w| w.4.as_str()).collect::<Vec<_>>(), ["Web · East: Revenue 400", "Retail · West: Revenue 100", "Phone · East: Revenue 50"]);
+    assert!(words[0].3 == words[2].3 && words[0].3 != words[1].3, "{words:?}");
+    assert!(m.contains(">East<") && m.contains(">West<"));
+}
+
+/// Read as text, the words of the values are counted, the joining ones left out; a word selects nothing.
+#[test]
+fn a_word_cloud_of_a_text_counts_its_words() {
+    use cobolt_insight::model::semantic::Aggregation;
+    let p = cloud(|v| {
+        v.split = true;
+        v.measure = v.dim.clone();
+        v.agg = [("measure".to_string(), Aggregation::Count)].into();
+    });
+    let a = answer(&["channel", "channel_counted"], json!([["The delivery was late", 3], ["Late again, and the box broken", 2], [null, 9]]));
+    let words = written(&p.draw(&request("regions", "v-tree", &a, 560.0, 320.0)).unwrap().markup);
+    assert!(words.iter().all(|w| w.0.is_none()));
+    let said: Vec<&str> = words.iter().map(|w| w.4.as_str()).collect();
+    assert_eq!(said, ["late: Count of Channel 5", "delivery: Count of Channel 3", "again: Count of Channel 2", "box: Count of Channel 2", "broken: Count of Channel 2"]);
+    let e = p.explain(&json!({ "page": "regions", "visual": "v-tree", "answer": a })).unwrap();
+    let facts: Vec<String> = e.facts.iter().map(|f| f.text.clone()).collect();
+    assert_eq!(facts[0], "5 different words of Channel are shown.");
+    assert!(facts[1].starts_with("late has the highest Count of Channel: 5"), "{facts:?}");
 }
 
 /// M15: a heatmap's colors go up with the values, one hue; on both sides of zero, two that meet at the card's color.

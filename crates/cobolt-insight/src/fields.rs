@@ -569,7 +569,7 @@ impl Slot {
 
     /// The slots a visual of `kind` draws: a KPI or a gauge its value against a reference, a chart its axis, series,
     /// value and reference rule, a donut its slices and a treemap its tiles with their values, a heatmap and 3D columns
-    /// their axis, rows and value, a scatter its dots with their colors, their two values and their size, a table every
+    /// their axis, rows and value, a word cloud its words, their colors and their size, a scatter its dots with their colors, their two values and their size, a table every
     /// slot as a column. A field held by another slot stays in the insight file for the kind that draws it, and the
     /// visual's call does not ask for it.
     pub fn drawn(kind: VisualKind) -> &'static [Slot] {
@@ -577,7 +577,7 @@ impl Slot {
             VisualKind::Kpi | VisualKind::Gauge => &[Slot::Measure, Slot::Measure2],
             VisualKind::Column | VisualKind::Bar | VisualKind::Line | VisualKind::Area => &[Slot::Dim, Slot::Dim2, Slot::Measure, Slot::Measure2],
             VisualKind::Donut | VisualKind::Treemap => &[Slot::Dim, Slot::Measure],
-            VisualKind::Heatmap | VisualKind::Bar3d => &[Slot::Dim, Slot::Dim2, Slot::Measure],
+            VisualKind::Heatmap | VisualKind::Bar3d | VisualKind::Cloud => &[Slot::Dim, Slot::Dim2, Slot::Measure],
             VisualKind::Table | VisualKind::Scatter => &Slot::ALL,
         }
     }
@@ -594,6 +594,7 @@ impl Slot {
             | VisualKind::Area
             | VisualKind::Donut
             | VisualKind::Treemap
+            | VisualKind::Cloud
             | VisualKind::Table => &[Slot::Dim, Slot::Measure],
             VisualKind::Scatter => &[Slot::Dim, Slot::Measure, Slot::Measure2],
             VisualKind::Heatmap | VisualKind::Bar3d => &[Slot::Dim, Slot::Dim2, Slot::Measure],

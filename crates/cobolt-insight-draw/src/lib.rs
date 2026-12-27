@@ -5,7 +5,7 @@
 // See the LICENSE file in the project root for full license information.
 
 //! The visuals: the eight of Phase 1 (spec 117 T22, plan D8), KPI card, gauge, column, bar, line, area, donut and
-//! table, and the four of M15, treemap, scatter, heatmap and 3D columns.
+//! table, and the four of M15, treemap, scatter, heatmap and 3D columns, and the word cloud.
 //!
 //! A visual is drawn from its answer's rows, for the size its card has, as SVG (the table as an HTML
 //! table: its text stays text, for selection and screen readers). The slots name the answer's columns
@@ -31,6 +31,7 @@ mod axes;
 mod bar3d;
 mod bars;
 pub mod board;
+mod cloud;
 mod donut;
 mod fx;
 mod gauge;
@@ -218,7 +219,7 @@ impl Paint {
 }
 
 /// The kinds the player draws: every kind an insight can name.
-pub const DRAWN: [VisualKind; 12] = [
+pub const DRAWN: [VisualKind; 13] = [
     VisualKind::Kpi,
     VisualKind::Gauge,
     VisualKind::Column,
@@ -231,6 +232,7 @@ pub const DRAWN: [VisualKind; 12] = [
     VisualKind::Scatter,
     VisualKind::Heatmap,
     VisualKind::Bar3d,
+    VisualKind::Cloud,
 ];
 
 /// The height of the line of credits.
@@ -259,6 +261,7 @@ pub fn draw(visual: &Visual, fields: &[PageField], answer: &Answered, w: f64, h:
         VisualKind::Scatter => scatter::draw(&cx, answer)?,
         VisualKind::Heatmap => heatmap::draw(&cx, answer)?,
         VisualKind::Bar3d => bar3d::draw(&cx, answer)?,
+        VisualKind::Cloud => cloud::draw(&cx, answer)?,
     };
     if credit > 0.0 {
         markup.push_str(&credits(answer, cx.w, None, paint));

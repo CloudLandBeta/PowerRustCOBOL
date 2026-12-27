@@ -29,13 +29,15 @@ use crate::doc::Doc;
 use crate::esc;
 use crate::icons;
 use crate::texts::Texts;
-use crate::visuals::{auto_title, best, kind_label, missing};
+use crate::visuals::{auto_title, best, count_words, counts_words, kind_label, missing};
 
 /// What people see for `slot` of a visual of `kind`: its role, said as what it does there.
 pub fn slot_label(kind: VisualKind, slot: Slot, t: &Texts) -> &'static str {
     match (kind, slot) {
         (VisualKind::Heatmap | VisualKind::Bar3d, Slot::Dim2) => return t.slot_rows,
-        (VisualKind::Scatter, Slot::Dim2) => return t.slot_color,
+        (VisualKind::Scatter | VisualKind::Cloud, Slot::Dim2) => return t.slot_color,
+        (VisualKind::Cloud, Slot::Dim) => return word(t.code, "words"),
+        (VisualKind::Cloud, Slot::Measure) => return t.slot_size,
         (VisualKind::Scatter, Slot::Measure) => return t.slot_across,
         (VisualKind::Scatter, Slot::Measure2) => return t.slot_up,
         _ => {}
@@ -420,6 +422,14 @@ pub fn settings(doc: &Doc, v: &Visual, t: &Texts) -> String {
     if v.kind == VisualKind::Bar3d {
         view_rows(&mut out, v, t, off);
     }
+    if v.kind == VisualKind::Cloud {
+        out.push_str(&format!(
+            "<div class=\"row\"><label class=\"check\"><input type=\"checkbox\" data-change=\"split\"{}{off}> {}</label></div><p class=\"muted hint\">{}</p>",
+            if v.split { " checked" } else { "" },
+            esc(word(t.code, "split")),
+            esc(word(t.code, "split_hint"))
+        ));
+    }
     out.push_str("</div>");
     out
 }
@@ -529,6 +539,7 @@ fn color_value(value: &str) -> Result<Option<Color>, String> {
 /// and references, in the Studio's language, as the title is: a template the player fills with the field's label (T53's
 /// leftover).
 pub fn finish(v: &mut Visual, fields: &[QueryField], t: &Texts) {
+    count_words(v);
     tidy_aggregations(v, fields);
     v.captions = v.agg.iter().map(|(key, &agg)| (key.clone(), t.title_agg.replace("{agg}", agg_label(agg, t)).replace("{m}", "{}"))).collect();
 }
@@ -583,9 +594,15 @@ pub fn change(doc: &Doc, visual: Option<&str>, what: &str, value: &str, slot: Op
         "toggle" | "drop" | "remove" | "up" | "agg" => {
             let fields = fields_of(doc, &v.query)?;
             let old = v.kind;
+            // A count nobody chose makes room for a measure, and follows the words when they change.
+            if counts_words(&v) && !(if what == "drop" { from } else { slot }).is_some_and(|s| s.starts_with("measure")) {
+                v.measure = None;
+                v.agg.remove(Slot::Measure.key());
+            }
             notes.extend(change_wells(&mut v, Some(old), &fields, what, value, slot, from, t)?.unwrap_or_default());
             if missing(old, &v, t).is_some() {
-                if let Some(new) = best(&v, &fields) {
+                // What is left of a chart without its number waits for one: it is not made a cloud.
+                if let Some(new) = best(&v, &fields).filter(|k| *k != VisualKind::Cloud) {
                     v.kind = new;
                     notes.push(word(t.code, "switched").replace("{old}", kind_label(old, t)).replace("{new}", kind_label(new, t)));
                 }
@@ -596,6 +613,10 @@ pub fn change(doc: &Doc, visual: Option<&str>, what: &str, value: &str, slot: Op
             let title = value.trim();
             v.title_auto = title.is_empty();
             v.title = title.to_string();
+            fields_of(doc, &v.query).unwrap_or_default()
+        }
+        "split" if v.kind == VisualKind::Cloud => {
+            v.split = value == "true";
             fields_of(doc, &v.query).unwrap_or_default()
         }
         "title_auto" => {

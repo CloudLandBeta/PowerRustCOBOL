@@ -1,6 +1,17 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.299 — 2026-12-25
+
+**New visual in the Insight Studio: the word cloud, of any dimension.**
+
+- Choose a dimension and click **Word cloud**. Each value is written as large as its measure; with no measure, as large as the number of rows that have it.
+- **Color by** gives each word the color of the series it has the most of, with a legend.
+- **Each word of the text**, for comments and descriptions, shows the words they are made of, without the ones that only join others in English, Spanish, Portuguese and French.
+- A click on a word selects it, as in the other visuals. Every word keeps a contrast of at least 4.5 to 1 with its card. Words that find no room are counted in the corner.
+- It prints, exports, takes themes, and is offered when a question is asked in words. Explain says which words lead.
+- To use it on a published page, publish the insight again and build the application's Backend again.
+
 ## 2.1.298 — 2026-12-25
 
 **Fixed: a visual of a dimension and of how many rows have each of its values came out empty (BUG-027).**

@@ -22,6 +22,7 @@ use cobolt_insight::fields::{default_query, first_available, query_fields, rebin
 use cobolt_insight::layout::{cards, DEFAULT_ROWS};
 use cobolt_insight::model::datasource::ColumnType;
 use cobolt_insight::model::insight::{Cell, FormFactor, Page, Visual, VisualKind};
+use cobolt_insight::model::semantic::Aggregation;
 use serde_json::{json, Value};
 
 use crate::design_texts::word;
@@ -34,7 +35,7 @@ use crate::texts::Texts;
 const COLUMNS: u32 = 12;
 
 /// The visuals, in the pane's order, with their file names.
-pub const KINDS: [(VisualKind, &str); 12] = [
+pub const KINDS: [(VisualKind, &str); 13] = [
     (VisualKind::Kpi, "kpi"),
     (VisualKind::Gauge, "gauge"),
     (VisualKind::Column, "column"),
@@ -47,6 +48,7 @@ pub const KINDS: [(VisualKind, &str); 12] = [
     (VisualKind::Scatter, "scatter"),
     (VisualKind::Heatmap, "heatmap"),
     (VisualKind::Bar3d, "bar3d"),
+    (VisualKind::Cloud, "cloud"),
 ];
 
 pub fn kind_named(name: &str) -> Option<VisualKind> {
@@ -70,6 +72,7 @@ pub fn kind_label(kind: VisualKind, t: &Texts) -> &'static str {
         VisualKind::Scatter => t.kind_scatter,
         VisualKind::Heatmap => t.kind_heatmap,
         VisualKind::Bar3d => t.kind_3d,
+        VisualKind::Cloud => t.kind_cloud,
         VisualKind::Column => t.kind_column,
     }
 }
@@ -77,14 +80,16 @@ pub fn kind_label(kind: VisualKind, t: &Texts) -> &'static str {
 /// What a visual of `kind` still needs beside the fields `v` holds: "Add 1 dimension and 1 measure". None: it can draw.
 pub fn missing(kind: VisualKind, v: &Visual, t: &Texts) -> Option<String> {
     let required = Slot::required(kind);
-    let measures = required.iter().filter(|s| s.wants_measure()).count();
+    // A word cloud with no measure counts its words ([`count_words`]).
+    let measures = if kind == VisualKind::Cloud { 0 } else { required.iter().filter(|s| s.wants_measure()).count() };
+    let dims = required.iter().filter(|s| !s.wants_measure()).count();
     let (d, m) = counts(v);
     let some = |n: usize, one: &'static str, many: &'static str| match n {
         0 => None,
         1 => Some(word(t.code, one).to_string()),
         n => Some(word(t.code, many).replacen("{}", &n.to_string(), 1)),
     };
-    let dims = some((required.len() - measures).saturating_sub(d), "one_dim", "some_dims");
+    let dims = some(dims.saturating_sub(d), "one_dim", "some_dims");
     let measures = some(measures.saturating_sub(m), "one_measure", "some_measures");
     let what = match (dims, measures) {
         (None, None) => return None,
@@ -94,6 +99,19 @@ pub fn missing(kind: VisualKind, v: &Visual, t: &Texts) -> Option<String> {
     Some(word(t.code, "add").replacen("{}", &what, 1))
 }
 
+/// Whether the measure of `v`, a word cloud, is how many rows have each word: the one it has when none was chosen.
+pub fn counts_words(v: &Visual) -> bool {
+    v.kind == VisualKind::Cloud && v.dim.is_some() && v.measure == v.dim && v.agg.get(Slot::Measure.key()) == Some(&Aggregation::Count)
+}
+
+/// Gives a word cloud with no measure the one it can always have: how many rows have each word.
+pub fn count_words(v: &mut Visual) {
+    if v.kind == VisualKind::Cloud && v.dim.is_some() && v.measure.is_none() {
+        v.measure = v.dim.clone();
+        v.agg.insert(Slot::Measure.key().to_string(), Aggregation::Count);
+    }
+}
+
 /// Whether a field is a point in time: a date, or a column whose name says it holds one part of it.
 fn in_time(f: &QueryField) -> bool {
     const PARTS: [&str; 10] = ["date", "day", "week", "month", "quarter", "year", "mes", "semana", "trimestre", "ano"];
@@ -101,10 +119,11 @@ fn in_time(f: &QueryField) -> bool {
 }
 
 /// The kind that suits the fields `v` holds: a number alone is a KPI; over time, a line; two numbers, a scatter; any
-/// other, columns. None without a measure: nothing draws one yet.
+/// other, columns. Without a number, the words themselves.
 pub fn best(v: &Visual, fields: &[QueryField]) -> Option<VisualKind> {
     match counts(v) {
-        (_, 0) => None,
+        (0, 0) => None,
+        (_, 0) => Some(VisualKind::Cloud),
         (0, _) => Some(VisualKind::Kpi),
         _ if v.dim.as_deref().and_then(|d| fields.iter().find(|f| f.name == d)).is_some_and(in_time) => Some(VisualKind::Line),
         (_, 1) => Some(VisualKind::Column),
@@ -173,6 +192,10 @@ pub fn auto_title(v: &Visual, fields: &[QueryField], t: &Texts) -> String {
         (VisualKind::Scatter, Some(m), Some(d), Some(m2), _) => return t.title_vs.replace("{m2}", &m2).replace("{m}", &m).replace("{d}", &d),
         (VisualKind::Heatmap | VisualKind::Bar3d, Some(m), Some(d), _, Some(d2)) => return t.title_two.replace("{m}", &m).replace("{d}", &d).replace("{d2}", &d2),
         _ => {}
+    }
+    // Words counted need no other name than theirs.
+    if counts_words(v) {
+        return label(Slot::Dim).unwrap_or_default();
     }
     match (value(Slot::Measure), label(Slot::Dim)) {
         (Some(m), Some(d)) => t.title_by.replace("{m}", &m).replace("{d}", &d),

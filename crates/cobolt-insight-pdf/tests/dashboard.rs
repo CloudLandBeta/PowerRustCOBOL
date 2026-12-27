@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 
 use cobolt_insight::cross::{CrossFilter, Selection};
 use cobolt_insight::fields::Catalog;
-use cobolt_insight::model::{DataSource, Insight, Page, SemanticModel, VisualKind};
+use cobolt_insight::model::{DataSource, Insight, Page, SemanticModel, Visual, VisualKind};
 use cobolt_insight::paper::data::{BoardData, Kept};
 use cobolt_insight::player::PlayerDoc;
 use cobolt_insight::sql::Literal;
@@ -30,7 +30,15 @@ fn doc() -> PlayerDoc {
     let example = |rel: &str| read(&format!("../examples/PowerInsights/insights/{rel}"));
     let sources: Vec<DataSource> = ["LEDGER", "CUSTMAST", "TICKETS", "TARGETS"].iter().map(|n| DataSource::from_toml(&example(&format!("datasources/{n}.cdsrc"))).unwrap()).collect();
     let model = SemanticModel::from_toml(&example("models/sales.csem")).unwrap();
-    let insight = Insight::from_json(&example("sales-performance-2026/insight.cins")).unwrap();
+    let mut insight = Insight::from_json(&example("sales-performance-2026/insight.cins")).unwrap();
+    // The example has no word cloud: its treemap is one too.
+    for page in &mut insight.pages {
+        if let Some(tree) = page.visuals.iter().find(|v| v.id == "v-tree") {
+            let mut cloud = Visual { id: "v-cloud".into(), kind: VisualKind::Cloud, ..tree.clone() };
+            cloud.layout.values_mut().for_each(|c| c.y += 100);
+            page.visuals.push(cloud);
+        }
+    }
     PlayerDoc::freeze(&insight, &Catalog::new(&sources, Some(&model)).unwrap()).unwrap()
 }
 
@@ -43,6 +51,7 @@ fn answers() -> BTreeMap<String, Value> {
         let body = json!({ "columns": a["columns"], "rows": a["rows"] }).to_string();
         out.entry(c["visual"].as_str().unwrap().to_owned()).or_insert_with(|| json!({ "IA-STATUS": "00", "IA-TRUNCATED": "N", "IA-MESSAGE": "", "IA-JSON": body }));
     }
+    out.insert("v-cloud".into(), out["v-tree"].clone());
     out
 }
 

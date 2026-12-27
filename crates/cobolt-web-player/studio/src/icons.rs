@@ -61,6 +61,7 @@ fn paths(name: &str) -> &'static str {
         "up" => "<path d='M12 19V6'/><path d='M6 11l6-6 6 6'/>",
         "chev" => "<path d='M14.5 6l-6 6 6 6'/>",
         "bar3d" => "<path d='M4 20h16'/><path d='M6 20v-8l3-2v8'/><path d='M6 12h3'/><path d='M12 20V7l3-2v13'/><path d='M12 7h3'/>",
+        "cloud" => "<path d='M4 9h9'/><path d='M4 6v6'/><path d='M13 6v6'/><path d='M16 7h5'/><path d='M16 11h4'/><path d='M6 16h4'/><path d='M13 16h8'/><path d='M9 20h7'/>",
         "p-text" => "<path d='M5 7V5h14v2'/><path d='M12 5v14'/><path d='M9 19h6'/>",
         "p-paragraph" => "<path d='M4 6h16'/><path d='M4 10h16'/><path d='M4 14h16'/><path d='M4 18h9'/>",
         "p-line" => "<path d='M4 18L20 6'/>",
@@ -89,7 +90,7 @@ mod tests {
         for name in [
             "logo", "back", "desktop", "tablet", "phone", "paper", "undo", "redo", "data", "visuals", "templates", "layers", "format", "query",
             "notes", "code", "spark", "info", "lock", "versions", "export", "share", "publish", "plus", "up", "close", "check", "page", "filter", "dim", "measure", "key", "kpi",
-            "gauge", "column", "bar", "line", "area", "donut", "table", "treemap", "scatter", "heatmap", "bar3d", "pane-left", "pane-inspector", "chev",
+            "gauge", "column", "bar", "line", "area", "donut", "table", "treemap", "scatter", "heatmap", "bar3d", "cloud", "pane-left", "pane-inspector", "chev",
             "p-text", "p-paragraph", "p-line", "p-box", "p-image", "p-barcode",
         ] {
             assert_ne!(paths(name), paths("no such icon"), "{name}");

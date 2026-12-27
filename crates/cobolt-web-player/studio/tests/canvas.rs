@@ -160,7 +160,7 @@ fn nothing_is_added_to_a_read_only_insight_or_without_a_source() {
     let ro = request("en", &insight, Some("A published version is read-only."));
     assert!(drop_visual(&with(ro.clone(), json!({"kind": "column"}))).unwrap_err().contains("read-only"));
     let pane = visuals_pane(&ro.to_string()).unwrap();
-    assert_eq!(pane.matches(" disabled>").count(), 12, "{pane}");
+    assert_eq!(pane.matches(" disabled>").count(), 13, "{pane}");
     let mut none = request("en", &insight, None);
     none["catalog"]["sources"] = json!([]);
     assert!(drop_visual(&with(none.clone(), json!({"kind": "column"}))).is_err());
@@ -169,9 +169,9 @@ fn nothing_is_added_to_a_read_only_insight_or_without_a_source() {
     let pane = visuals_pane(&request("fr", &insight, None).to_string()).unwrap();
     assert!(pane.contains("data-kind=\"donut\" draggable=\"true\" title=\"Graphique en anneau\">"), "{pane}");
     // M15: every visual the player draws can be added.
-    assert_eq!(pane.matches("class=\"tile kind\"").count(), 12, "{pane}");
+    assert_eq!(pane.matches("class=\"tile kind\"").count(), 13, "{pane}");
     assert!(!pane.contains("tile later"), "{pane}");
-    for (kind, name) in [("treemap", "Treemap"), ("scatter", "Nuage de points"), ("heatmap", "Carte thermique"), ("bar3d", "Colonnes 3D")] {
+    for (kind, name) in [("treemap", "Treemap"), ("scatter", "Nuage de points"), ("heatmap", "Carte thermique"), ("bar3d", "Colonnes 3D"), ("cloud", "Nuage de mots")] {
         assert!(pane.contains(&format!("data-kind=\"{kind}\" draggable=\"true\" title=\"{name}\">")), "{name}: {pane}");
     }
 }

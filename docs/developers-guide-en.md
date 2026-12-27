@@ -22429,7 +22429,7 @@ the calendar, whatever the filters keep. Other values come in the order of the d
 | **Title bar** | The insight's name and its state (*Created*, *Edited*, *Published*…, with *live v3* when a version is live). **1 Sources**, **2 Queries** and **3 Design** are the steps of making the insight (above); **3 Design** edits the page. **Preview** hides the cards and the selection and shows the page as its users see and use it: a click on a value selects it (Shift adds), a drag across a line or area chart brushes a period, and the chips above the page show what is selected, each with its × to clear it, as on a published page and in a form's Viewer. **Desktop**, **Tablet** and **Phone** show each form factor's own layout, in a device frame; **Paper** is lit on a paper report page, which has one layout. **Undo** and **Redo** keep the last 100 changes of each insight while the project is open. **Hide panels** folds the three cards at once, and **Show panels** opens them again. |
 | **1 Data** (card) | The queries the insight uses, each with what it reads and how many visuals read it. A click opens one, and under the list are its **dimensions** and its **measures** (with how each adds up, such as *sum*). Click a field to choose it, and again to take it out; the chosen ones are lit with a ✓. The **funnel** beside a field adds a filter on it (*Filters*, above). **Open this query in step 2** goes to the query itself, where you change it. A query that no longer checks says why, in red. **+ New query** goes to step 2. On an insight made on a model, the card says how to move it to queries. |
 | **2 Field wells** (card) | The **selected dimensions** and the **selected measures**, each as a chip (*Field wells*, below). |
-| **3 Visuals** (card) | Two tabs. **Visual** has the twelve visuals: **KPI card**, **gauge**, **column**, **bar**, **line**, **area**, **donut**, **table**, **treemap**, **scatter**, **heatmap** and **3D columns** (*What each visual shows*, below). With a visual selected, a click shows it as another one, and under the tiles are its title (*Title from the fields* keeps it in step with the fields) and its query. **Styles** says how the selected visual looks and moves (*Themes and style*, below). |
+| **3 Visuals** (card) | Two tabs. **Visual** has the thirteen visuals: **KPI card**, **gauge**, **column**, **bar**, **line**, **area**, **donut**, **table**, **treemap**, **scatter**, **heatmap**, **3D columns** and **word cloud** (*What each visual shows*, below). With a visual selected, a click shows it as another one, and under the tiles are its title (*Title from the fields* keeps it in step with the fields) and its query. **Styles** says how the selected visual looks and moves (*Themes and style*, below). |
 | **Toolbar** (title bar) | Icons, each named when you point at it, so the page keeps the window's height. **ⓘ** says the insight's state in words (not published yet, a draft with changes while production serves *v2*, or published; a 🔒 when it is read-only); click it to read the sentence under it, and click anywhere else or press Esc to close it. **✦** is *Ask* (*Ask for a visual in words*, below). Every icon looks pressed while you click it, and stays lit while what it opens is open. |
 | **Page tabs** | The insight's pages; a click shows one. **+** adds a dashboard page, or a paper report page from one of its four templates (*Paper report pages*, below). **Page** opens the look of the whole insight (its theme, its background, card and text colors, whether its readers may write notes) and this page's name. Every text color is checked against its background: one below WCAG AA is flagged with its contrast ratio. |
 
@@ -22529,6 +22529,7 @@ developer, an Owner: every row policy's `all_rows` value is your claim, so you s
 | **Scatter** | A dot for each Axis value, placed by two measures; with a **Size**, a bubble whose area is the Size. **Color by** splits the dots by a second dimension. The axes hold the values and need not start at zero | Axis, Value across, Value up |
 | **Heatmap** | A cell for each Axis value (across) and Rows value (down). The stronger the color, the higher the value; when some values are below zero, those take a second color. A pair with no value stays empty | Axis, Rows, Value |
 | **3D columns** | A box for each Axis value, in rows from the front to the back, which readers turn by dragging it. Boxes in front can hide those behind: turn it to see them, or use a column chart or a heatmap to compare exact values | Axis, Rows, Value |
+| **Word cloud** | The values of any dimension, each written as large as its **Size**: customers, products, topics, the words of a comment. **Color by** gives each word the color of the series it has the most of | Words |
 
 <!-- 📷 insight-visuals.png — The insight of insight-studio.png with a third page of four visuals over the same query: a treemap (Segment, Revenue), a scatter (Region, Channel, Revenue, Margin, Orders), a heatmap (Month, Region, Revenue) and 3D columns (Region, Channel, Orders); the scatter selected; capture the whole window. -->
 <p align="center"><img src="../assets/images/screenshots/insight-visuals.png" alt="A page of the Studio with a treemap, a scatter, a heatmap and 3D columns; the scatter is selected and the Field wells card shows its two dimensions, Axis and Color by, and its three measures, Value across, Value up and Size" width="900"></p>
@@ -22548,7 +22549,25 @@ prints with the chart as it was left. In the Studio, dragging the chart sets the
 at, which the Visual tab shows as **Turned** and **Tilted**, in degrees. To move the card, drag it by
 its title.
 
-In `insight.cins` their types are `treemap`, `scatter`, `heatmap` and `bar3d`. The angle a `bar3d`
+**Word cloud.** Choose one dimension, and click **Word cloud**. With no measure it counts: a word is as
+large as the number of rows that have it. Choose a measure, such as *Revenue*, and it takes the count's
+place; take it out and the count comes back. The size goes up with the square root of the value, so that
+the room a word takes goes with what it is worth. The largest is in the middle, and the same data always
+makes the same picture. It shows up to 150 words, those above zero, the largest first; the ones that find
+no room are counted in the corner (**+12**), and pointing there names them. A cloud gives an impression;
+to compare values, use a bar chart.
+
+For a comment, a description or any other text, tick **Each word of the text** under the tiles. The cloud then
+shows the words the texts are made of, whatever their case, without numbers and without the words that only
+join others (*the*, *and*, *de*, *para*, *les*…) in English, Spanish, Portuguese and French. Texts in a
+language written without spaces, such as Japanese or Chinese, are not cut into words. A click on one of
+these words selects nothing, because it is not a value of the field; in any other cloud a click selects the value,
+as in the other visuals.
+
+In `insight.cins` a word cloud's type is `cloud`: `dim` holds the words, `measure` their size, `dim2` the
+**Color by**, `"limit": 40` shows fewer words, and `"split": true` is *Each word of the text*.
+
+The types of the others are `treemap`, `scatter`, `heatmap` and `bar3d`. The angle a `bar3d`
 opens at is its `view`: `"view": { "turn": -35, "tilt": 28 }`. The `turn` is from -180 to 180, the
 `tilt` from 5 to 80, and those are the values it has without a `view`. **Rows** and
 **Color by** are the slot `dim2`, **Value across** `measure`, **Value up** `measure2` and **Size**
@@ -22559,7 +22578,7 @@ opens at is its `view`: `"view": { "turn": -35, "tilt": 28 }`. The `turn` is fro
 The **Field wells** card has two wells: the **selected dimensions**, up to two, and the **selected
 measures**, up to three. Each field is a chip that says what the visual does with it: a KPI's **Value**
 and **Reference**; a chart's **Axis**, **Stack by**, **Value** and **Reference**; a heatmap's and 3D
-columns' **Axis**, **Rows** and **Value**; a scatter's **Axis**, **Color by**, **Value across**,
+columns' **Axis**, **Rows** and **Value**; a word cloud's **Words**, **Color by** and **Size**; a scatter's **Axis**, **Color by**, **Value across**,
 **Value up** and **Size**.
 
 - **Click** a field in **Data** to choose it: a dimension goes last among the dimensions, a measure last
@@ -23697,9 +23716,10 @@ internal = true
 - **Menus over the page.** While a menu, popup or tooltip of the form overlaps the Viewer, the
   web view is hidden so the menu shows whole, and it comes back when the menu closes. The
   Viewer's background shows in its place meanwhile.
-- **Visuals.** A page draws the twelve visuals of the Studio. A version published before 2.1.251
+- **Visuals.** A page draws the thirteen visuals of the Studio. A version published before 2.1.251
   keeps the player it was published with, which draws eight: publish the insight again to see its
-  treemaps, scatters, heatmaps and 3D columns.
+  treemaps, scatters, heatmaps and 3D columns. A word cloud needs a version published with 2.1.299
+  or later, and the Backend built again.
 - **Not yet:** asking in words, sharing from the page itself (the server's operator
   shares an insight, §27.8), data sources other than SQL, indexed,
   CSV, JSON and Excel files, REST services, files on Amazon S3 and COBOL programs.

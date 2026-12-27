@@ -261,6 +261,9 @@ pub struct Visual {
     /// Where a 3D chart is seen from when it opens; unset is [`View3d::START`]. A reader turns it from there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view: Option<View3d>,
+    /// A word cloud reads its dimension as text: it shows the words the values are made of, not the values.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub split: bool,
     /// The visual's own look, over the theme's (§4.4, spec 125).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<Style>,
@@ -324,6 +327,8 @@ pub enum VisualKind {
     Heatmap,
     Treemap,
     Bar3d,
+    /// A word cloud: the values of a dimension, each as large as its measure.
+    Cloud,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
