@@ -137,19 +137,21 @@ fn dockerfile_backend(n: &str) -> String {
     format!(
         r#"# The Backend image. Build from the project folder, after `rcrun backend build`:
 #   docker build -f dist/web/hosting/deploy/docker/Dockerfile.backend -t {n}-backend .
-# bin/{n}-backend is the headless Backend binary; backend/backend.toml must say
+# bin/{n}-backend is the headless Backend binary, and it must be one for Linux: run `rcrun backend build` there.
+# backend/backend.toml must say
 #   [server] listen = "127.0.0.1:8443"   and   allowed_origins = ["https://app.example.com"]
 FROM debian:stable-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
  && useradd --system --home /app app
 WORKDIR /app
-COPY bin/{n}-backend /app/backend
-COPY backend/backend.toml backend/exports.toml /app/backend/
-COPY data /app/data
+COPY bin/{n}-backend /app/bin/backend
+COPY backend/backend.toml backend/exports.toml /app/
+# The program writes its data, and nothing else.
+COPY --chown=app data /app/data
 USER app
 EXPOSE 8443
 # Secrets are never baked in: the task passes them as environment variables ("env:NAME" in backend.toml).
-CMD ["/app/backend", "--config", "/app/backend/backend.toml"]
+CMD ["/app/bin/backend", "--config", "/app/backend.toml"]
 "#
     )
 }
@@ -498,6 +500,36 @@ mod tests {
             }
             assert!(a.contains("1-push-images.sh") && a.contains("3-create-service.sh") && a.contains("rcrun backend build"));
             assert!(a.contains("power-oficina-backend"));
+        }
+    }
+
+    /// BUG-026: the program was copied to the path the settings' folder has, so no image could be built.
+    #[test]
+    fn no_path_of_an_image_is_both_a_file_and_a_folder() {
+        for name in ["docker/Dockerfile.backend", "docker/Dockerfile.web"] {
+            let text = kit().into_iter().find(|(k, _)| k.ends_with(name)).unwrap().1;
+            let (mut files, mut folders) = (Vec::new(), Vec::new());
+            for copy in text.lines().filter_map(|l| l.strip_prefix("COPY ")) {
+                let words: Vec<&str> = copy.split(' ').filter(|w| !w.starts_with("--")).collect();
+                let (to, from) = words.split_last().unwrap();
+                match to.strip_suffix('/') {
+                    Some(folder) => {
+                        folders.push(folder.to_owned());
+                        files.extend(from.iter().filter(|f| !f.ends_with('/')).map(|f| format!("{folder}/{}", f.rsplit('/').next().unwrap())));
+                    }
+                    None if to.ends_with("/data") => folders.push((*to).to_owned()),
+                    None => files.push((*to).to_owned()),
+                }
+            }
+            for file in &files {
+                assert!(!folders.iter().any(|d| d == file || d.starts_with(&format!("{file}/"))), "{name}: {file} is also a folder");
+            }
+            // What the image runs is what was copied.
+            if let Some(cmd) = text.lines().find_map(|l| l.strip_prefix("CMD ")) {
+                for path in cmd.split('"').filter(|p| p.starts_with('/')) {
+                    assert!(files.iter().any(|f| f == path), "{name} runs {path}, which it does not hold: {files:?}");
+                }
+            }
         }
     }
 

@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.293 — 2026-12-25
+
+**Fixed: the Backend's Docker image could not be built (BUG-026).**
+
+- `hosting/deploy/docker/Dockerfile.backend`, which the complete Web Build writes, copied the program to `/app/backend` and then the settings into a folder of the same name, so `docker build` stopped. The program is now in `/app/bin` and its settings in `/app`.
+- The Backend's account in the image owns `/app/data`: before, it could not have written a record there.
+- The file now says that the program must be one built on Linux.
+- Build the application again to get the corrected file.
+
 ## 2.1.292 — 2026-12-25
 
 **Ask for a visual in words, in Visual Insight Studio (spec 117 M10).** Click **✦**, type *revenue by region, highest first*, and the visual is added to the page, selected, as if you had made it. **Undo** removes it.
