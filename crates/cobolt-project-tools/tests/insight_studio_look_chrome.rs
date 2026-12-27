@@ -65,6 +65,8 @@ fn canned() -> String {
         let a = &cases["cases"].as_array().unwrap().iter().find(|c| c["visual"] == *id).unwrap()["answer"];
         answers[*id] = json!([a["columns"], a["rows"]]);
     }
+    // What a filter's list offers.
+    answers["@values"] = json!([["region"], [["East"], ["North"], ["South"], ["West"], ["Centre"], ["Coast"], ["Hills"], ["Lakes"], ["Plains"]]]);
     // A new treemap starts on the default query: revenue by month.
     answers["v-treemap"] = answers["v-line"].clone();
     format!(
@@ -172,6 +174,107 @@ fn open(tmp: &Path, mut page: cdp::Page) -> (Studio, impl Sized) {
     page.navigate(&server.launch_url(Some(ID)).unwrap()).unwrap();
     let shots = std::env::var_os("PRC_LOOK_SHOTS").map(PathBuf::from);
     (Studio { page, draft: proj.join("insights").join(ID).join("insight.cins"), shots }, server)
+}
+
+/// The insight's filters are written in Design and nowhere else (operator, 2026-12-25): from the funnel beside a field and
+/// from the panel's list; named, given a start, moved, removed with the keyboard and brought back by Undo. Preview has the
+/// panel its readers get: it folds to give the visuals its width, says what it keeps, and is a sheet on a phone.
+#[test]
+fn the_filters_are_written_in_design_and_set_in_preview() {
+    let Some(exe) = cdp::find_chrome() else {
+        println!("SKIPPED: no Chrome was found (set CHROME to a Chrome or Chromium executable to run this test)");
+        return;
+    };
+    let tmp = std::env::temp_dir().join(format!("prc-studio-filters-{}", std::process::id()));
+    let chrome = cdp::Chrome::launch(&exe).unwrap_or_else(|e| panic!("{e}"));
+    let page = chrome.new_page().unwrap_or_else(|e| panic!("{e}"));
+    let (mut s, _server) = open(&tmp, page);
+    s.wait("!!document.querySelector('.canvas [data-visual=\"v-donut\"] svg')", "the canvas did not draw");
+    let written = |s: &Studio| -> Value { serde_json::from_str(&std::fs::read_to_string(&s.draft).unwrap()).unwrap() };
+    let ids = "[...document.querySelectorAll('.fside [data-filterbox]')].map((b) => b.dataset.filterbox).join()";
+    // A filter whose name the panel says, in Design.
+    let named = |id: &str| format!("document.querySelector('.fside [data-filterbox=\"{id}\"] summary b')?.textContent");
+
+    // No filter yet: a strip at the stage's left. Step 2 has nothing about filters.
+    assert_eq!(s.eval("document.querySelector('.fside').classList.contains('pr-folded')"), true);
+    s.click("[data-mode=data]");
+    s.wait("!!document.querySelector('.fhost .fleft')", "the Queries step did not open");
+    assert_eq!(s.eval("document.querySelectorAll('.fhost [data-filteradd], .fhost [data-filterbox]').length"), 0);
+    s.click("[data-mode=design]");
+    s.wait("!!document.querySelector('.canvas [data-visual=\"v-donut\"] svg')", "Design did not draw again");
+
+    // The funnel beside a field adds a filter on it, opens the panel on it with the name ready to change, and lights up.
+    s.click(".query[data-query=\"q-sales-all-sources\"]");
+    s.wait("!!document.querySelector('.fun[data-filterfield=region]')", "the fields have no funnel");
+    s.click(".fun[data-filterfield=region]");
+    s.wait("document.activeElement?.dataset.at === 'f-region:label'", "the new filter's name has not the keyboard");
+    s.wait("document.querySelector('.fun[data-filterfield=region]').classList.contains('on')", "the funnel is not lit");
+    s.wait("document.querySelectorAll('.fside [data-filtertick]').length === 9", "the Backend's values are not offered");
+    assert_eq!((written(&s)["filters_at"].as_str(), written(&s)["filters"][0]["field"].as_str()), (Some("panel"), Some("region")));
+    s.shot("20-filter-added");
+    s.eval("(() => { const e = document.activeElement; e.value = 'Sales region'; e.dispatchEvent(new Event('change', { bubbles: true })); })()");
+    s.wait(&format!("{} === 'Sales region'", named("f-region")), "the filter is not renamed");
+    let hint = "document.querySelectorAll('.fside fieldset legend small').length";
+    assert_eq!(s.eval(hint), 1, "nothing is chosen yet");
+    s.click(".fside [data-filtertick][value=North]");
+    s.wait("document.querySelector('.fside summary[data-at=f-region] span').textContent === 'North'", "the start is not kept");
+    assert_eq!(s.eval(hint), 0, "a value is chosen");
+    assert_eq!(written(&s)["filters"][0]["default"], json!({ "values": ["North"] }));
+
+    // Another from the panel's list, moved up, then removed with Delete on its name: the visual selected stays.
+    s.click(&card("v-donut"));
+    s.click(".fside .fadd summary");
+    s.click(".fside [data-filteradd=revenue]");
+    s.wait(&format!("{ids} === 'f-region,f-revenue'"), "the second filter is not added");
+    s.click(".fside [data-filter=f-revenue][data-filtermove=up]");
+    s.wait(&format!("{ids} === 'f-revenue,f-region'"), "the filter did not move");
+    s.shot("20-two-filters");
+    // The panel opened of itself when the first filter came: the cards beside it are drawn for the width they have left.
+    assert_eq!(s.eval("[...document.querySelectorAll('.canvas .pr-insight-body svg.pr-iv')].every((g) => g.getBoundingClientRect().right <= g.closest('.pr-insight-card').getBoundingClientRect().right + 1)"), true);
+    s.eval("document.querySelector('.fside summary[data-at=f-revenue]').focus()");
+    s.page.press_key("Delete").unwrap();
+    s.wait(&format!("{ids} === 'f-region'"), "Delete did not remove the filter");
+    assert_eq!(s.eval("!!document.querySelector('.canvas [data-visual=\"v-donut\"]')"), true, "the visual stays");
+    s.click("[data-action=undo]");
+    s.wait(&format!("{ids} === 'f-revenue,f-region'"), "Undo did not bring the filter back");
+
+    // Preview: the readers' panel, with what each keeps. A value ticked is kept; folded, the visuals have its width.
+    s.click("[data-mode=preview]");
+    let side = ".canvas .pr-insight-side";
+    s.wait("document.querySelectorAll('.canvas .pr-insight-side input[type=checkbox]').length === 9", "the readers' list is not offered");
+    assert_eq!(s.eval("document.querySelector('.fside').offsetWidth"), 0, "the editor is not the readers'");
+    let says = "document.querySelector('.canvas .pr-insight-side summary[data-at=f-region] span').textContent";
+    assert_eq!(s.eval(says), "North");
+    s.click(".canvas .pr-insight-side input[value=South]");
+    s.wait(&format!("{says} === 'North, South' || {says} === 'South, North'"), "the value ticked is not kept");
+    s.click(".canvas .pr-insight-side input[value=West]");
+    s.wait(&format!("{says} === '3 chosen'"), "three values are not counted");
+    s.eval("(() => { const e = document.querySelector('.canvas .pr-insight-side [data-find]'); e.focus(); e.value = 'co'; e.dispatchEvent(new Event('input', { bubbles: true })); })()");
+    assert_eq!(s.eval("[...document.querySelectorAll('.canvas .pr-insight-side .pr-insight-offer label')].filter((l) => l.offsetHeight && l.querySelector('[type=checkbox]')).map((l) => l.textContent).join()"), "Coast");
+    s.shot("21-preview-panel");
+    let wide = s.rect(&card("v-donut"))[2];
+    s.click(".canvas .pr-insight-side [data-fold]");
+    s.wait(&format!("document.querySelector('{side}').offsetWidth < 60"), "the panel does not fold");
+    assert!(s.rect(&card("v-donut"))[2] > wide, "the visuals have the panel's width");
+    assert_eq!(s.eval("document.querySelector('.canvas .pr-insight-rail-count').textContent"), "1");
+    s.shot("22-preview-folded");
+    s.click(".canvas .pr-insight-rail [data-go=f-region]");
+    s.wait("document.activeElement?.dataset.at === 'f-region'", "the strip's button does not open its filter");
+    s.click(".canvas .pr-insight-side [data-all]");
+    s.wait(&format!("{says} === 'All'"), "Clear all does not clear");
+
+    // A phone has no room beside the page: a button opens the panel over it, and Escape closes it.
+    s.click(".ffs .ff[data-ff=phone]");
+    s.wait("document.querySelector('.canvas .pr-insight-filters-open')?.offsetHeight > 0", "the phone has no button for the filters");
+    s.click(".canvas .pr-insight-filters-open");
+    s.wait(&format!("document.querySelector('{side}').classList.contains('pr-shown') && document.querySelector('{side}').getBoundingClientRect().x >= document.querySelector('.canvas').getBoundingClientRect().x"), "the sheet does not open");
+    s.wait(&format!("/^rgb\\(/.test(getComputedStyle(document.querySelector('{side}')).backgroundColor)"), "the page shows through the sheet");
+    s.shot("23-preview-phone");
+    s.page.press_key("Escape").unwrap();
+    s.wait(&format!("getComputedStyle(document.querySelector('{side}')).visibility === 'hidden'"), "Escape does not close the sheet");
+    assert_eq!(s.eval("JSON.stringify(window.refused)"), "[]");
+    assert!(s.page.exceptions.is_empty(), "the Studio threw: {:#?}", s.page.exceptions);
+    let _ = std::fs::remove_dir_all(&tmp);
 }
 
 /// The Design step's cards in the order they are used (operator, 2026-12-24): a query and its fields, the wells they go to,

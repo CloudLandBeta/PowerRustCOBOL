@@ -147,15 +147,22 @@ impl Player {
         Ok(bar::markup(&self.doc, &self.session, self.doc.page(page).map_err(|e| e.message)?, &self.offers, words))
     }
 
+    /// The page's filters where the insight puts them: a bar, or a panel and its rail (see [`bar::shown_as`]).
+    pub fn filters_shown(&self, page: &str, words: &bar::Words) -> Result<Value, String> {
+        Ok(bar::shown_as(&self.doc, &self.session, self.doc.page(page).map_err(|e| e.message)?, &self.offers, words))
+    }
+
     /// The frames that ask what `filter` offers.
     pub fn offer(&self, filter: &str, version: &str) -> Result<Vec<String>, String> {
         bar::offer(&self.doc, filter, version)
     }
 
     /// Keep what `filter` offers, from the answers to [`Player::offer`]'s frames.
-    pub fn offered(&mut self, filter: &str, answers: &[Answered]) -> Result<(), String> {
-        self.offers.insert(filter.to_string(), bar::offered(&self.doc, filter, answers)?);
-        Ok(())
+    pub fn offered(&mut self, filter: &str, answers: &[Answered]) -> Result<Value, String> {
+        let kept = bar::offered(&self.doc, filter, answers)?;
+        let said = serde_json::json!(kept);
+        self.offers.insert(filter.to_string(), kept);
+        Ok(said)
     }
 
     /// Apply a viewer's gesture on `page` (see [`cross`]).
@@ -420,16 +427,17 @@ pub fn visit(arg: &str) -> Result<String, JsError> {
     run().map_err(|e| JsError::new(&e))
 }
 
-/// The filter bar of a page: `{"page", "words"?}` answers `{"html"}`, empty when the insight has no filter.
+/// The filters of a page: `{"page", "words"?}` answers `{"at", "set", "html", "rail"?, "words"?}` ([`bar::shown_as`]), `html`
+/// empty when the insight has no filter.
 #[wasm_bindgen]
 pub fn filters(arg: &str) -> Result<String, JsError> {
     let run = || -> Result<String, String> {
         let arg = argument(arg)?;
         let words = match arg.get("words") {
-            Some(w) => serde_json::from_value(w.clone()).map_err(|e| format!("The filter bar's words cannot be read: {e}"))?,
+            Some(w) => serde_json::from_value(w.clone()).map_err(|e| format!("The filters' words cannot be read: {e}"))?,
             None => bar::Words::default(),
         };
-        with_open(|p| p.filters(&text_of(&arg, "page"), &words)).map(|html| json!({ "html": html }).to_string())
+        with_open(|p| p.filters_shown(&text_of(&arg, "page"), &words)).map(|v| v.to_string())
     };
     run().map_err(|e| JsError::new(&e))
 }
@@ -444,13 +452,14 @@ pub fn offer(arg: &str) -> Result<String, JsError> {
     run().map_err(|e| JsError::new(&e))
 }
 
-/// Keep what a filter offers: `{"filter", "answers"}`, each answer as [`answer`] reads it.
+/// Keep what a filter offers: `{"filter", "answers"}`, each answer as [`answer`] reads it. Answers what was kept:
+/// `{"values", "cut", "problem"}`.
 #[wasm_bindgen]
 pub fn offered(arg: &str) -> Result<String, JsError> {
     let run = || -> Result<String, String> {
         let arg = argument(arg)?;
         let answers: Vec<Answered> = serde_json::from_value(arg.get("answers").cloned().unwrap_or_default()).map_err(|e| format!("The answers are not ones the part read: {e}"))?;
-        with_open_mut(|p| p.offered(&text_of(&arg, "filter"), &answers)).map(|()| "{}".to_string())
+        with_open_mut(|p| p.offered(&text_of(&arg, "filter"), &answers)).map(|v| v.to_string())
     };
     run().map_err(|e| JsError::new(&e))
 }

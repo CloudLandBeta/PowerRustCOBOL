@@ -13,6 +13,7 @@
 use super::ask::{ASK_CSS, ASK_JS};
 use super::explain::{EXPLAIN_CSS, EXPLAIN_JS};
 use super::export::{EXPORT_CSS, EXPORT_JS};
+use super::filters::{FILTERS_CSS, FILTERS_JS};
 use super::look::LOOK_JS;
 use super::notes::{NOTES_CSS, NOTES_JS};
 use super::sheets::SHEETS_JS;
@@ -40,6 +41,7 @@ pub fn index_html() -> String {
 <body>
 <main id="pr-insight" class="pr-insight">
   <div class="pr-insight-head">
+    <button type="button" class="pr-insight-filters-open" hidden></button>
     <nav class="pr-insight-tabs" aria-label="Pages" hidden></nav>
     <details class="pr-insight-export" hidden><summary>Export</summary><div></div></details>
     <button type="button" class="pr-insight-notes-open" aria-expanded="false" hidden>Notes</button>
@@ -49,11 +51,16 @@ pub fn index_html() -> String {
     <button type="button">Ask</button>
     <p role="status" hidden></p>
   </div>
-  <div class="pr-insight-bar" role="group" aria-label="Filters"></div>
-  <div class="pr-insight-filters" aria-label="Selections"></div>
-  <p class="pr-insight-notice" hidden></p>
-  <div class="pr-insight-asked" role="region" aria-label="Asked in words" hidden></div>
-  <div class="pr-insight-pages"></div>
+  <div class="pr-insight-work">
+    <aside class="pr-insight-side" aria-label="Filters" hidden></aside>
+    <div class="pr-insight-main">
+      <div class="pr-insight-bar" role="group" aria-label="Filters"></div>
+      <div class="pr-insight-filters" aria-label="Selections"></div>
+      <p class="pr-insight-notice" hidden></p>
+      <div class="pr-insight-asked" role="region" aria-label="Asked in words" hidden></div>
+      <div class="pr-insight-pages"></div>
+    </div>
+  </div>
   <aside class="pr-insight-notes" aria-label="Notes" hidden></aside>
   <aside class="pr-insight-explained" aria-label="Explain" hidden></aside>
   <div class="pr-insight-toast" role="status" aria-live="polite"></div>
@@ -94,7 +101,7 @@ body { margin: 0; }
 }
 .pr-insight-tabs button[aria-current="page"] { border-color: currentColor; font-weight: 600; }
 
-/* The insight's own filters (spec 124 R16): a list opens over the page; a range and a period have two ends. */
+/* The insight's own filters (spec 124 R16) in the bar: a list opens over the page; a range and a period have two ends. */
 .pr-insight-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
 .pr-insight-bar:empty { display: none; }
 .pr-insight-filter {
@@ -300,6 +307,7 @@ body { margin: 0; }
 }
 "###,
     );
+    s.push_str(FILTERS_CSS);
     s.push_str(NOTES_CSS);
     s.push_str(EXPORT_CSS);
     s.push_str(EXPLAIN_CSS);
@@ -312,7 +320,7 @@ pub fn look_js() -> String {
     format!(
         "{BANNER_JS}// SPDX-License-Identifier: Apache-2.0\n\
          function setColors(el, c) {{\n  if (!c) return;\n  for (const k of ['card', 'ink', 'muted', 'rule']) el.style.setProperty(`--pr-iv-${{k}}`, c[k]);\n}}\n\n\
-         {LOOK_JS}\n{SHEETS_JS}\nexport {{ setColors, prDressPage, prDressCard, prPlace, prEnter, prGrow, prPointer, prTurns, prSheets, prBoard, prShowSheets, prPrintsAs }};\n"
+         {LOOK_JS}\n{SHEETS_JS}\n{FILTERS_JS}\nexport {{ setColors, prDressPage, prDressCard, prPlace, prEnter, prGrow, prPointer, prTurns, prSheets, prBoard, prShowSheets, prPrintsAs, prFilters }};\n"
     )
 }
 
@@ -370,7 +378,6 @@ import init, * as part from './insight.js';
 const root = document.getElementById('pr-insight');
 const pages = root.querySelector('.pr-insight-pages');
 const tabs = root.querySelector('.pr-insight-tabs');
-const bar = root.querySelector('.pr-insight-bar');
 const filters = root.querySelector('.pr-insight-filters');
 const notice = root.querySelector('.pr-insight-notice');
 const toastEl = root.querySelector('.pr-insight-toast');
@@ -424,6 +431,7 @@ function setColors(el, c) {
     );
     s.push_str(LOOK_JS);
     s.push_str(SHEETS_JS);
+    s.push_str(FILTERS_JS);
     s.push_str(
         r###"
 prPointer(root, () => true);
@@ -449,12 +457,13 @@ const turnable = prTurns(root, {
 function layout(entering) {
   const sk = call('skeleton', state.view.formFactor
     ? { page: state.page, formFactor: state.view.formFactor }
-    : { page: state.page, width: Math.round(innerWidth) });
+    : { page: state.page, width: Math.round(innerWidth - own.width()) });
   pages.innerHTML = sk.html; // the part's markup: every text in it is escaped
   prDressPage(pages.firstElementChild, sk);
   // Whatever the form shows behind the page: the tabs, the filters and the chips are read on the page's own color.
   root.style.backgroundColor = sk.ground;
   root.style.color = sk.ink;
+  root.style.setProperty('--pr-insight-ground', sk.ground);
   root.style.colorScheme = sk.dark ? 'dark' : 'light'; // a date box's own button
   state.report = sk.report;
   sk.cards.forEach((c, i) => {
@@ -592,7 +601,7 @@ async function show(page) {
   state.messages.clear();
   state.running.clear();
   renderChips([]);
-  renderBar();
+  own.render();
   for (const b of tabs.querySelectorAll('button')) b.setAttribute('aria-current', b.dataset.page === page ? 'page' : 'false');
   layout(true);
   // The application's slicers hold on every page: set before the page asks, so its first requests carry them.
@@ -603,7 +612,7 @@ async function show(page) {
       // A field no query of this page has: the slicer waits for a page that has it.
     }
   }
-  if (state.appSlicers.length > 0) renderBar();
+  if (state.appSlicers.length > 0) own.render();
   if (!host || typeof host.call !== 'function') {
     notice.textContent = 'This insight reaches its data through the application that shows it: open it there.';
     notice.hidden = false;
@@ -636,64 +645,20 @@ function renderChips(chips) {
   }
 }
 
-// ── the filter bar (spec 124 R16) ─────────────────────────────────────────────
-// The part writes the insight's own filters as controls; the page turns their events into `slice` and `clear`. A list's
-// values are asked of the Backend when it is opened, as a visual's data is: the part names the filter, never a query's text.
-
-function renderBar() {
-  const open = new Set([...bar.querySelectorAll('details[open]')].map((d) => d.parentElement.dataset.filter));
-  const at = bar.contains(document.activeElement) ? document.activeElement.dataset.at : '';
-  bar.innerHTML = call('filters', { page: state.page }).html; // the part's markup: every text in it is escaped
-  bar.inert = state.view.mode === 'readonly';
-  for (const d of bar.querySelectorAll('details')) d.open = open.has(d.parentElement.dataset.filter);
-  if (at) bar.querySelector(`[data-at="${CSS.escape(at)}"]`)?.focus();
-}
-
-async function askValues(filter) {
-  if (!host || typeof host.call !== 'function') return;
-  const answers = await Promise.all(call('offer', { filter, version: state.version }).map(async (frame) => {
-    try {
-      return JSON.parse(part.answer(await host.call(frame)));
-    } catch (e) {
-      return { status: '90', truncated: false, message: String((e && e.message) || e), columns: [], rows: [] };
-    }
-  }));
-  call('offered', { filter, answers });
-  renderBar();
-}
-
-bar.addEventListener('click', (e) => {
-  const box = e.target.closest('[data-filter]');
-  if (!box) return;
-  const clear = e.target.closest('button[data-clear]');
-  if (clear) {
-    if (readerMay()) gesture('clear', { what: clear.dataset.clear });
-    return;
-  }
-  const list = e.target.closest('summary')?.parentElement;
-  if (list && !list.open) {
-    for (const other of bar.querySelectorAll('details[open]')) other.open = false;
-    askValues(box.dataset.filter);
-  }
-});
-
-bar.addEventListener('change', (e) => {
-  const box = e.target.closest('[data-filter]');
-  if (!box || !readerMay()) return;
-  const field = box.dataset.field;
-  if (box.dataset.kind === 'values') gesture('slice', { field, values: [...box.querySelectorAll('input:checked')].map((i) => i.value) });
-  else gesture('slice', { field, from: box.querySelector('[data-end="from"]').value, to: box.querySelector('[data-end="to"]').value });
-});
-
-// A list closes on Escape, and on a press anywhere else.
-addEventListener('pointerdown', (e) => {
-  for (const d of bar.querySelectorAll('details[open]')) if (!d.contains(e.target)) d.open = false;
-});
-bar.addEventListener('keydown', (e) => {
-  const d = e.key === 'Escape' && e.target.closest('details[open]');
-  if (!d) return;
-  d.open = false;
-  d.querySelector('summary').focus();
+// The insight's own filters (spec 124 R16), in the bar or the panel.
+const own = prFilters({
+  root,
+  side: root.querySelector('.pr-insight-side'),
+  bar: root.querySelector('.pr-insight-bar'),
+  opener: root.querySelector('.pr-insight-filters-open'),
+  keep: {},
+  call,
+  page: () => state.page,
+  version: () => state.version,
+  send: (frame) => (host && typeof host.call === 'function' ? Promise.resolve(host.call(frame)).then((text) => JSON.parse(part.answer(text))) : null),
+  gesture: (kind, arg) => gesture(kind, arg),
+  may: () => readerMay(),
+  relayout: () => relayout(),
 });
 
 let toastTimer = 0;
@@ -714,7 +679,7 @@ function gesture(kind, arg) {
     return;
   }
   renderChips(out.chips);
-  renderBar();
+  own.render();
   toast(out.toast);
   // A click on a value is told first (a desktop form's onInsightVisualClick), then the selection it made.
   if (out.clicked) notes.clicked = { page: state.page, ...out.clicked, value: String(out.clicked.value) };
@@ -814,7 +779,7 @@ function setView(v) {
   state.view = { formFactor: ff, mode, kioskSeconds: seconds, notes: v?.notes === true, ask: v?.ask === true, export: Array.isArray(v?.export) ? v.export.map(String) : [] };
   root.dataset.mode = mode;
   if (mode !== was) renderChips(currentChips); // a chip's × is off in ReadOnly, and so is the bar
-  bar.inert = mode === 'readonly';
+  own.readOnly(mode === 'readonly');
   if (changed && state.page && !state.report) layout(false);
   notesShown();
   exportShown();

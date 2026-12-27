@@ -21501,9 +21501,9 @@ hear what the user selected.
 Making one takes three steps, which the Studio shows in its title bar (§27.3):
 
 1. **Data**: add the data sources, the tables and files your data is in.
-2. **Queries**: build queries from them (join, filter, calculate), and choose the filters your
-   readers get.
-3. **Visuals**: put visuals on the page. Each one reads a query.
+2. **Queries**: build queries from them (join, filter, calculate).
+3. **Visuals**: put visuals on the page, each reading a query, and choose the filters your readers
+   get.
 
 Three rules shape everything in this chapter:
 
@@ -22098,8 +22098,8 @@ the IDE serves on `127.0.0.1` and opens in the project's Preview browser:
 - The Studio reads and writes the **draft** only, through the IDE. A change the IDE holds
   unsaved for the same file is protected: the Studio's write is refused until you save it.
 
-<!-- 📷 insight-studio.png — In the Studio, on an insight whose visuals read a query over the example's ledger and customers, at 1600 × 1000: step 3, *Design*, the line chart selected; capture the whole window. -->
-<p align="center"><img src="../assets/images/screenshots/insight-studio.png" alt="The Studio at step 3, Design, with the line chart selected: the title bar with the steps Sources, Queries, Design and Preview; the Data card with the query and its fields; the Field wells card with the month and the revenue; the Visuals card with its twelve tiles, the line lit; and the page with its Region and Channel filters above the charts" width="900"></p>
+<!-- 📷 insight-studio.png — In the Studio, on an insight whose visuals read a query over the example's ledger and customers, at 1600 × 1000: step 3, *Design*, the line chart selected and the Region filter open; capture the whole window. -->
+<p align="center"><img src="../assets/images/screenshots/insight-studio.png" alt="The Studio at step 3, Design, with the line chart selected: the title bar with the steps Sources, Queries, Design and Preview; the Data card with the query and its fields; the Field wells card with the month and the revenue; the Visuals card with its twelve tiles, the line lit; and the page, with the panel of its Region and Channel filters at its left and Region open to be edited" width="900"></p>
 
 Under the **title bar**, the Studio has three **cards** and then the page, from left to right in the
 order you use them: **1 Data**, what there is to show; **2 Field wells**, what you chose of it; and
@@ -22122,11 +22122,12 @@ else *Design*.
    choose a data source beside it and press **New query**: the IDE writes a query that reads the
    source with every visible column in its Output, a number that is not a key as a measure added up
    and every other column as a dimension, and the insight uses it at once. *Start blank* makes an
-   empty query. The insight's **filters** are here too, under its queries (below).
+   empty query.
 3. **Design**: the page and its visuals, as below. The Data card lists the queries the insight uses,
    and **+ New query** goes back to step 2. Under the open query are its dimensions and its measures,
    each with its **data type**: the picture of a COBOL field (`S9(7)V99`), the type a database declares
    (`numeric(12,2)`, saved when the source is added), or `int`, `decimal`, `date`, `bool` or `text`.
+   The **filters** your readers get are written here too, in the panel at the page's left (below).
 
 #### Building a query
 
@@ -22136,7 +22137,7 @@ Drag a step to move it, and drag from its right dot to another step to connect t
 removes what is selected.
 
 <!-- 📷 insight-query.png — The same insight at step 2, *Queries*: the query's Calculate step selected; capture the whole window. -->
-<p align="center"><img src="../assets/images/screenshots/insight-query.png" alt="The Studio at step 2, Queries: a query that joins ledger and customers, calculates margin_share and ends in its Output; at the left the queries, the filters and the steps to add, and at the right the Calculate step's formula, columns and rows" width="900"></p>
+<p align="center"><img src="../assets/images/screenshots/insight-query.png" alt="The Studio at step 2, Queries: a query that joins ledger and customers, calculates margin_share and ends in its Output; at the left the queries and the steps to add, and at the right the Calculate step's formula, columns and rows" width="900"></p>
 
 | Step | What it does |
 |---|---|
@@ -22374,25 +22375,49 @@ Its provider is `ai.<name>`, here `ai.message_topic`.
 
 #### Filters
 
-**Filters** are what the insight's readers narrow its pages by. In *2 Queries*, under the queries,
-**Add filter…** lists the fields of the queries the insight uses. Click a filter to change it:
+**Filters** are what the insight's readers narrow its pages by. You write them in *3 Design*, in the
+panel at the page's left, which is where readers have them. Without a filter the panel is folded to a
+strip; **«** folds it and the funnel opens it. Add a filter in one of three ways:
+
+- press the **funnel** beside a field in the Data card. It is lit while the field has a filter, and
+  pressing it then opens that filter;
+- drag a field from the Data card to the panel;
+- press **Add filter…** in the panel and choose a field.
+
+Click a filter's name to open it and change it:
 
 | Setting | What it is |
 |---|---|
 | **Name** | The name readers see. Empty, it is the field's label. |
 | **Readers choose** | **From a list**: some of the field's values. **A range**: from one number to another. **A period**: from one day to another. Both ends are included, and either may be left open. A new filter on a number starts as a range, on a date as a period, and on anything else as a list. A range on a measure keeps the *rows* whose own value is between the ends, before they are added up. |
-| **Starts with** | What the page opens with: values, one per line, or the two ends. Empty, it opens with every row. |
+| **Starts with** | What the page opens with: the values you tick, or the two ends. Empty, it opens with every row. The Backend lists the values; while it is not running, or when there are more than it lists, a box adds one by hand. |
+| **Move up**, **Move down** | Its place in the list, which is the order readers see. |
+
+The trash button, or **Delete** with the keyboard on the filter's name, removes the filter. **Undo**
+brings it back. At the panel's foot, **Readers get them** says where the page shows its filters:
+
+| Readers get them | What they see |
+|---|---|
+| **In a panel at the left** | The panel, open. A new insight starts with this. |
+| **In the panel, folded at first** | The panel as a strip, which the reader opens. |
+| **In a bar above the page** | A row of controls over the page. An insight made before the panel keeps it until you choose another. |
 
 A field has one filter. The filter reaches every visual whose query has a field of that name, on
 every page, and leaves the other visuals as they are. A query cannot stop being used while a filter
-is on a field that only it has. **Undo** and **Redo** in this step act on what you changed last
-there, the open query or the insight.
+is on a field that only it has.
 
-Readers see the filters in a bar above the page, in Preview, on a published page and in a form's
-Viewer. A filter stays as the reader set it when they go to another page; one that no visual of the
-page has is dimmed. Opening a list asks the Backend for the field's values, as the reader may see
+<!-- 📷 insight-filters.png — The insight of insight-studio.png in Preview, with East and West ticked in the Region filter; capture the whole window. -->
+<p align="center"><img src="../assets/images/screenshots/insight-filters.png" alt="An insight in Preview: the Filters panel at the left lists the regions, with East and West ticked, and the channels, and the visuals beside it show those two regions" width="900"></p>
+
+**What readers do.** The panel is the same in Preview, on a published page and in a form's Viewer. Each
+filter says what it keeps beside its name and opens under it; a list of more than eight values has a
+box to find one. **×** clears a filter and **Clear all** clears them all. Folding the panel gives the
+visuals its width: the strip that is left has a button for each filter, lit while it keeps rows out,
+and the number of those filters. On a page less than 700 pixels wide, such as a phone's, a **Filters**
+button opens the panel over the page. A filter stays as the reader set it when they go to another page;
+one that no visual of the page has is dimmed. Opening a list asks the Backend for the field's values, as the reader may see
 them: the row policies of the query apply, and a field hidden from the reader lists nothing and says
-so. While you design, the bar shows what the page opens with and does nothing.
+so.
 
 A visual left in *natural* order shows numbers by value, and days, months, quarters and years by
 the calendar, whatever the filters keep. Other values come in the order of the data.
@@ -22402,7 +22427,7 @@ the calendar, whatever the filters keep. Other values come in the order of the d
 | Part | What you do there |
 |---|---|
 | **Title bar** | The insight's name and its state (*Created*, *Edited*, *Published*…, with *live v3* when a version is live). **1 Sources**, **2 Queries** and **3 Design** are the steps of making the insight (above); **3 Design** edits the page. **Preview** hides the cards and the selection and shows the page as its users see and use it: a click on a value selects it (Shift adds), a drag across a line or area chart brushes a period, and the chips above the page show what is selected, each with its × to clear it, as on a published page and in a form's Viewer. **Desktop**, **Tablet** and **Phone** show each form factor's own layout, in a device frame; **Paper** is lit on a paper report page, which has one layout. **Undo** and **Redo** keep the last 100 changes of each insight while the project is open. **Hide panels** folds the three cards at once, and **Show panels** opens them again. |
-| **1 Data** (card) | The queries the insight uses, each with what it reads and how many visuals read it. A click opens one, and under the list are its **dimensions** and its **measures** (with how each adds up, such as *sum*). Click a field to choose it, and again to take it out; the chosen ones are lit with a ✓. **Open this query in step 2** goes to the query itself, where you change it. A query that no longer checks says why, in red. **+ New query** goes to step 2. On an insight made on a model, the card says how to move it to queries. |
+| **1 Data** (card) | The queries the insight uses, each with what it reads and how many visuals read it. A click opens one, and under the list are its **dimensions** and its **measures** (with how each adds up, such as *sum*). Click a field to choose it, and again to take it out; the chosen ones are lit with a ✓. The **funnel** beside a field adds a filter on it (*Filters*, above). **Open this query in step 2** goes to the query itself, where you change it. A query that no longer checks says why, in red. **+ New query** goes to step 2. On an insight made on a model, the card says how to move it to queries. |
 | **2 Field wells** (card) | The **selected dimensions** and the **selected measures**, each as a chip (*Field wells*, below). |
 | **3 Visuals** (card) | Two tabs. **Visual** has the twelve visuals: **KPI card**, **gauge**, **column**, **bar**, **line**, **area**, **donut**, **table**, **treemap**, **scatter**, **heatmap** and **3D columns** (*What each visual shows*, below). With a visual selected, a click shows it as another one, and under the tiles are its title (*Title from the fields* keeps it in step with the fields) and its query. **Styles** says how the selected visual looks and moves (*Themes and style*, below). |
 | **Toolbar** (title bar) | Icons, each named when you point at it, so the page keeps the window's height. **ⓘ** says the insight's state in words (not published yet, a draft with changes while production serves *v2*, or published; a 🔒 when it is read-only); click it to read the sentence under it, and click anywhere else or press Esc to close it. **✦** is *Ask* (*Ask for a visual in words*, below). Every icon looks pressed while you click it, and stays lit while what it opens is open. |
@@ -22462,7 +22487,7 @@ region, highest first*, and press Enter. The IDE's model chooses the kind of vis
 fields, and the visual is added to the page, selected, for you to correct as any other. **Undo** removes
 it. When the insight's queries do not hold what you asked, the box says so. The model is the one Grace
 uses (*Models Manager*). It gets your words and the names, labels and types of the insight's fields,
-never its data. It sets no filter: add one in the **Data** step. To let *readers* ask, see *Asking in
+never its data. It sets no filter: add one in the filters' panel. To let *readers* ask, see *Asking in
 words* in 27.5.
 
 **Paper shows a dashboard page as it prints.** Its visuals are laid out as on the Desktop, dark on white

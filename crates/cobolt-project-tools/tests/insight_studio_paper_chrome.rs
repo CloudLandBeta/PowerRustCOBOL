@@ -254,7 +254,7 @@ fn a_paper_page_is_designed_with_the_mouse_and_the_keyboard() {
     assert_eq!(s.page.eval("!!document.querySelector('.fmt-body [data-pp=orientation]')").unwrap(), false);
     s.shot("blank");
     s.click(".fmt-body [data-pp=page_remove]");
-    s.until("the page was not removed", |s| s.paper("blank").is_null());
+    s.until("the page was not removed", |s| s.paper("blank").is_null() && s.page.eval("document.querySelector('.pg.on')?.textContent !== 'Labels'").unwrap() == true);
 
     // A page with its own text shows its sheets in Preview.
     s.click("[data-tool=addpage]");

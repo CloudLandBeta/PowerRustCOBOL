@@ -17,6 +17,8 @@ use std::path::PathBuf;
 use cobolt_insight::cross::{plan, FilterValues, Filters, Slicer};
 use cobolt_insight::exec;
 use cobolt_insight::fields::{query_fields, Catalog};
+use cobolt_insight::filters::{add_patch, move_patch};
+use cobolt_insight::model::insight::FiltersAt;
 use cobolt_insight::model::{DataSource, FilterKind, Insight, SemanticModel};
 use cobolt_insight::player::PlayerDoc;
 use cobolt_insight::service::{answer_run, refusal, Answer, Drafts, QUERY_LAYOUT, STATUS_NO_ROWS, STATUS_REFUSED, STATUS_RUN, VALUES_VISUAL};
@@ -81,6 +83,31 @@ fn a_filter_is_checked_against_the_queries() {
     one(f("revenue", "range", json!({ "from": "10", "to": "9" })), "filters[0].default", "after");
     let p = problems(json!([region(), region()]));
     assert!(p.iter().any(|p| p.starts_with("filters[1].id")) && p.iter().any(|p| p.starts_with("filters[1].field")), "{p:?}");
+}
+
+/// The first filter puts an insight that says nothing in the panel; one that says keeps its place, and an insight made
+/// before the panel is as it was. A filter moves one place, and not past an end.
+#[test]
+fn the_first_filter_asks_for_the_panel_and_a_filter_moves_one_place() {
+    let place = |i: &Insight| add_patch(i, &serde_json::from_value(region()).unwrap()).as_array().unwrap().iter().map(|o| o["path"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let mut i = Insight::from_json(SAMPLE).unwrap();
+    assert!(!i.to_json().contains("filters_at"));
+    assert_eq!(place(&i), ["/filters", "/filters_at"]);
+    i.filters_at = Some(FiltersAt::Bar);
+    assert_eq!(place(&i), ["/filters"]);
+    assert_eq!(Insight::from_json(&i.to_json()).unwrap().filters_at, Some(FiltersAt::Bar));
+    for at in FiltersAt::ALL {
+        assert_eq!((FiltersAt::from_name(at.name()), json!(at)), (Some(at), json!(at.name())));
+    }
+
+    let two = Insight::from_json(&with(json!([region(), { "id": "f-rev", "field": "revenue", "label": "Revenue", "kind": "range" }]))).unwrap();
+    assert_eq!(place(&two), ["/filters/-"], "a second one leaves the bar of an insight made before the panel");
+    let moved = move_patch(&two, "f-rev", true).unwrap();
+    assert_eq!((moved[0]["path"].as_str(), moved[0]["value"]["id"].as_str(), moved[1]["value"]["id"].as_str()), (Some("/filters/1"), Some("f-region"), Some("f-rev")));
+    let other = move_patch(&two, "f-region", false).unwrap();
+    assert_eq!((&other[0], &other[1]), (&moved[1], &moved[0]), "down is the same change as the other one up");
+    assert_eq!((move_patch(&two, "f-region", true).unwrap(), move_patch(&two, "f-rev", false).unwrap()), (json!([]), json!([])));
+    assert!(move_patch(&two, "none", true).is_err());
 }
 
 /// R16: the page's document carries the filters; each starts with its default, labelled as the filter is.

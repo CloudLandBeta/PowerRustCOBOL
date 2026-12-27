@@ -49,6 +49,8 @@ fn version_files(version: u32) -> Vec<(String, Vec<u8>)> {
     insight.filters = serde_json::from_value(json!([
         { "id": "f-region", "field": "region", "label": "Sales region", "kind": "values" },
         { "id": "f-revenue", "field": "revenue", "label": "Revenue", "kind": "range", "default": { "from": "5" } }])).unwrap();
+    // Version 3 says nothing of where they go, as an insight made before the panel; version 4 has the panel.
+    insight.filters_at = (version == 4).then_some(cobolt_insight::model::insight::FiltersAt::Panel);
     insight.notes = true;
     insight.ask = true;
     insight.export = vec!["JSON".into(), "XML".into()];
@@ -494,6 +496,34 @@ fn insight_viewer_chrome_a_web_forms_viewer_shows_a_verified_version_in_a_sandbo
     let asked: Vec<Value> = calls.lock().unwrap().iter().map(|c| serde_json::from_str(c).unwrap()).collect();
     let vouched: Vec<&str> = asked.iter().filter_map(query_of).filter(|q| q.get("IQ-VISUAL").and_then(Value::as_str) == Some("@manifest")).filter_map(|q| q.get("IQ-VERSION").and_then(Value::as_str)).collect();
     assert_eq!(vouched.iter().map(|v| v.trim()).collect::<Vec<_>>(), ["3", "4"], "version 4 was vouched for before it was shown");
+    // Version 4 has its filters in the panel: the bar's controls are in it, and folding it gives the page its width.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let v4 = loop {
+        let frames = chrome.frames().unwrap();
+        if let Some(f) = frames.iter().find(|f| f["url"].as_str().is_some_and(|u| u.ends_with("/v0004/index.html"))) {
+            break f.clone();
+        }
+        assert!(std::time::Instant::now() < until, "version 4's frame is not a target: {frames:#?}");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    let mut frame = chrome.attach(v4["webSocketDebuggerUrl"].as_str().unwrap()).unwrap();
+    frame_wait(&mut frame, "document.querySelectorAll('.pr-insight-side .pr-insight-bar [data-filter]').length === 2", 10, "the filters are not in the panel");
+    let now = |frame: &mut Page, expr: &str| frame.eval(&format!("(() => {{ const side = document.querySelector('.pr-insight-side'), main = document.querySelector('.pr-insight-main'); return {expr}; }})()")).unwrap();
+    if now(&mut frame, "side.classList.contains('pr-sheet')") == true {
+        // The Viewer is narrow: the panel is a sheet over the page.
+        now(&mut frame, "document.querySelector('.pr-insight-filters-open').click()");
+        frame_wait(&mut frame, "getComputedStyle(document.querySelector('.pr-insight-side')).visibility === 'visible'", 10, "the sheet does not open");
+        now(&mut frame, "side.querySelector('[data-fold]').click()");
+        frame_wait(&mut frame, "getComputedStyle(document.querySelector('.pr-insight-side')).visibility === 'hidden'", 10, "the sheet does not close");
+    } else {
+        let open = now(&mut frame, "main.offsetWidth").as_f64().unwrap();
+        now(&mut frame, "side.querySelector('[data-fold]').click()");
+        assert!(now(&mut frame, "main.offsetWidth").as_f64().unwrap() > open + 200.0, "folding the panel gives the page its width");
+        now(&mut frame, "side.querySelector('[data-unfold]').click()");
+        assert_eq!(now(&mut frame, "main.offsetWidth").as_f64().unwrap(), open);
+    }
+    assert!(frame.exceptions.is_empty(), "the page threw: {:#?}", frame.exceptions);
+    drop(frame);
     // Archived since: raised once, and the page stays.
     write(dir.path(), &format!("insights/{ID}/live.json"), br#"{"version":4,"archived":true}"#);
     page.eval("__pr.invoke('InsightRefresh', [])").unwrap();

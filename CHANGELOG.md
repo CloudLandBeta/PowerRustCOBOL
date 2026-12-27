@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.297 — 2026-12-25
+
+**An insight's filters are in a panel at the page's left, and are written in the Design step.**
+
+- Readers have the filters in a panel that folds to a strip, which gives the visuals its width. Each filter says what it keeps, a long list has a box to find a value, and **Clear all** clears every filter. On a phone, a **Filters** button opens the panel over the page.
+- In the Studio, filters are added, changed, moved and removed in *3 Design*: with the funnel beside a field, by dragging a field to the panel, or with **Add filter…**. What a filter starts with is ticked in the list the Backend gives.
+- *2 Queries* has no filters any more.
+- The panel's **Readers get them** chooses the panel, the panel folded at first, or the bar above the page. An insight made before this version keeps the bar until you change it.
+- Publish the insight again to give its readers the panel, and build the application's Backend again: an older Backend refuses an insight that says where its filters go.
+
 ## 2.1.296 — 2026-12-25
 
 **Visual Insight Studio shows each field's data type.**

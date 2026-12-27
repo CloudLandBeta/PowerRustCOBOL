@@ -123,7 +123,7 @@ fn fields(doc: &Doc, name: &str, fields: &[QueryField], target: Option<&Target>,
             let used = target.is_some_and(|x| x.holds(&f.name));
             let ty = type_of(doc, f);
             out.push_str(&format!(
-                "<li><button type=\"button\" class=\"fld {class}{}\" data-change=\"toggle\" data-value=\"{field}\" data-field=\"{field}\" data-kind=\"{}\" draggable=\"{}\" aria-pressed=\"{used}\" title=\"{}\"{}>{}<span class=\"fl\">{}</span><span class=\"agg\">{}</span><span class=\"ty\">{}</span></button></li>",
+                "<li><button type=\"button\" class=\"fld {class}{}\" data-change=\"toggle\" data-value=\"{field}\" data-field=\"{field}\" data-kind=\"{}\" draggable=\"{}\" aria-pressed=\"{used}\" title=\"{}\"{}>{}<span class=\"fl\">{}</span><span class=\"agg\">{}</span><span class=\"ty\">{}</span></button>{}</li>",
                 if used { " on" } else { "" },
                 if measures { "measure" } else { "dim" },
                 !off,
@@ -132,7 +132,8 @@ fn fields(doc: &Doc, name: &str, fields: &[QueryField], target: Option<&Target>,
                 icons::icon(if used { "check" } else { icon }),
                 esc(&f.label),
                 esc(&agg),
-                esc(&ty)
+                esc(&ty),
+                crate::filters::funnel(doc, f, crate::filters::FilterTexts::of(t.code))
             ));
         }
         out.push_str("</ul>");
@@ -141,7 +142,7 @@ fn fields(doc: &Doc, name: &str, fields: &[QueryField], target: Option<&Target>,
 }
 
 /// The type of `f` as its source declares it (`S9(7)V99`, `numeric(12,2)`), else its kind (`int`, `date`).
-fn type_of(doc: &Doc, f: &QueryField) -> String {
+pub(crate) fn type_of(doc: &Doc, f: &QueryField) -> String {
     let tables = doc.sources.iter().map(|d| &d.table).chain(doc.queries.iter().map(|q| &q.table));
     let column = tables.filter(|t| t.name.eq_ignore_ascii_case(&f.table)).flat_map(|t| &t.columns).find(|c| c.name.eq_ignore_ascii_case(&f.column));
     column.map_or_else(|| f.ty.short().to_string(), |c| c.type_name())

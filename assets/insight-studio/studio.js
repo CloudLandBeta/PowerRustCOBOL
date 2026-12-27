@@ -130,7 +130,7 @@ export function drop_visual(arg) {
 }
 
 /**
- * Adds a filter to the insight: `{"lang", "opened", "catalog", "field"}` answers `{"patch", "filter"}` ([`filters::add`]).
+ * Adds a filter to the insight: `{"lang", "opened", "catalog", "field"}` answers `{"patch", "filter", "message"}` ([`filters::add`]).
  * @param {string} arg
  * @returns {string}
  */
@@ -162,7 +162,103 @@ export function filter_add(arg) {
 }
 
 /**
- * Removes a filter: `{…, "filter"}` answers `{"patch", "filter": ""}`.
+ * Moves a filter one place: `{…, "filter", "way"}`, the way `up` or `down` ([`filters::moved`]).
+ * @param {string} arg
+ * @returns {string}
+ */
+export function filter_move(arg) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(arg, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.filter_move(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr2 = r0;
+        var len2 = r1;
+        if (r3) {
+            ptr2 = 0; len2 = 0;
+            throw takeObject(r2);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export3(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
+ * The filters' panel for `{"lang", "opened", "catalog", "open", "adding", "offers"}` ([`filters::pane`]).
+ * @param {string} arg
+ * @returns {string}
+ */
+export function filter_panel(arg) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(arg, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.filter_panel(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr2 = r0;
+        var len2 = r1;
+        if (r3) {
+            ptr2 = 0; len2 = 0;
+            throw takeObject(r2);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export3(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
+ * Puts the filters where readers get them: `{…, "at"}` ([`filters::place`]).
+ * @param {string} arg
+ * @returns {string}
+ */
+export function filter_place(arg) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(arg, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.filter_place(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr2 = r0;
+        var len2 = r1;
+        if (r3) {
+            ptr2 = 0; len2 = 0;
+            throw takeObject(r2);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export3(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
+ * Removes a filter: `{…, "filter"}` answers `{"patch", "filter": "", "message"}`.
  * @param {string} arg
  * @returns {string}
  */
@@ -452,8 +548,7 @@ export function flow_set(arg) {
 }
 
 /**
- * The Data mode's stage for `{"lang", "flows", "flow", "selected", "edge"}` ([`flows::stage`]); with an insight
- * open, `"opened"`, `"catalog"` and `"filter"` too, for its filters.
+ * The Data mode's stage for `{"lang", "flows", "flow", "selected", "edge"}` ([`flows::stage`]).
  * @param {string} arg
  * @returns {string}
  */

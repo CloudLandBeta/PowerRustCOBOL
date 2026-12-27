@@ -263,6 +263,40 @@ fn the_insights_filters_start_at_their_defaults_and_stay_across_pages() {
     assert!(on(&json!({ "requests": p.requests("overview", "3").unwrap() }), "region").is_empty(), "cleared on every page");
 }
 
+/// In the panel each filter is a section that says what it keeps; folded, a button that says it too. An insight that says
+/// nothing has the bar.
+#[test]
+fn the_panel_says_what_each_filter_keeps_and_folds_to_a_button_for_each() {
+    let mut d = doc();
+    d.insight.filters = serde_json::from_value(json!([
+        { "id": "f-region", "field": "region", "label": "Sales <region>", "kind": "values", "default": { "values": ["North", "East", "West"] } },
+        { "id": "f-rev", "field": "revenue", "label": "Revenue", "kind": "range", "default": { "from": "5" } },
+        { "id": "f-ch", "field": "channel", "label": "Channel", "kind": "values" },
+    ]))
+    .unwrap();
+    let words = cobolt_web_part_insight::bar::Words::default();
+    let shown = |d: &PlayerDoc| Player::open(&d.to_json()).unwrap().filters_shown("overview", &words).unwrap();
+    let bar = shown(&d);
+    assert_eq!((bar["at"].as_str(), bar["set"].as_u64(), bar.get("rail")), (Some("bar"), Some(2), None));
+    assert_eq!(bar["html"], json!(Player::open(&d.to_json()).unwrap().filters("overview", &words).unwrap()));
+
+    d.insight.filters_at = Some(cobolt_insight::model::insight::FiltersAt::Folded);
+    let panel = shown(&d);
+    let (html, rail) = (panel["html"].as_str().unwrap(), panel["rail"].as_str().unwrap());
+    assert_eq!((panel["at"].as_str(), panel["words"]["clearAll"].as_str()), (Some("folded"), Some("Clear all")));
+    assert_eq!((html.matches("<details>").count(), html.matches("data-end=").count(), rail.matches("data-go=").count()), (3, 2, 3), "{html}");
+    assert!(html.contains("<b>Sales &lt;region&gt;</b> <span title=\"North, East, West\">3 chosen</span>") && html.contains(">≥ 5</span>") && html.contains(">All</span>"), "{html}");
+    assert!(rail.contains("title=\"Sales &lt;region&gt;: 3 chosen\"") && rail.matches("pr-insight-set").count() == 2, "{rail}");
+
+    // A long list has a box to find a value in; a short one has none. What is kept is told to the page.
+    let mut p = Player::open(&d.to_json()).unwrap();
+    let list = |n: usize| Answered { status: "00".into(), columns: vec!["channel".into()], rows: (0..n).map(|i| vec![json!(format!("c{i}"))]).collect(), ..Answered::default() };
+    assert_eq!(p.offered("f-ch", &[list(8)]).unwrap()["values"].as_array().unwrap().len(), 8);
+    assert!(!p.filters_shown("overview", &words).unwrap()["html"].as_str().unwrap().contains("data-find"));
+    p.offered("f-ch", &[list(9)]).unwrap();
+    assert!(p.filters_shown("overview", &words).unwrap()["html"].as_str().unwrap().contains("data-find"));
+}
+
 /// A selection stays behind when the reader goes to another page, and does not come back with the page.
 #[test]
 fn a_selection_is_left_behind_on_another_page() {

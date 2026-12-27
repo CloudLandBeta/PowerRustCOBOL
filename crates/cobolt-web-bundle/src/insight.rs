@@ -38,6 +38,7 @@ use crate::{hash, secrets, BundleFile};
 mod ask;
 mod explain;
 mod export;
+mod filters;
 mod look;
 mod notes;
 pub mod page;

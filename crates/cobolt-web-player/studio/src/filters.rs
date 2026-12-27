@@ -4,23 +4,26 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! **The insight's filters** (spec 124 T7, R10, R11), in the Queries step: under the queries it uses, the fields its
-//! readers may narrow the page by. *Add filter* offers the fields of the queries used; each filter has the name readers
-//! see, its kind (a list of values, a range, a period) and what the page starts with.
+//! **The insight's filters** (spec 124 T7, R10, R11), in the Design step: a panel at the canvas's left, where readers have
+//! theirs, holds one section for each field they may narrow the page by. A filter is added from the panel's list, from the
+//! funnel beside a field in the Data card, or by dragging the field to the panel. Its section has the name readers see,
+//! its kind (a list of values, a range, a period), what the page starts with, set with the reader's own controls, its
+//! place in the list and the button that removes it. The panel's foot says where readers get the filters
+//! ([`FiltersAt`]).
 //!
 //! Every change is a JSON Patch of the insight's draft, made by `cobolt_insight::filters`, which the agent tool
 //! `insight_add_filter` uses too, so both say the same of a field that cannot have a filter.
 
 use cobolt_insight::fields::QueryField;
-use cobolt_insight::filters::{add_patch, free, index_of, make, New};
-use cobolt_insight::model::insight::{FilterDefault, FilterKind, InsightFilter};
+use cobolt_insight::filters::{add_patch, free, index_of, make, move_patch, place_patch, New};
+use cobolt_insight::model::insight::{FilterDefault, FilterKind, FiltersAt, InsightFilter};
 use cobolt_insight::validate::default_problem;
 use serde_json::{json, Value};
 
 use crate::doc::Doc;
-use crate::esc;
+use crate::{esc, icons};
 
-/// The words of the filters' editor, and of the filter bar on the canvas, in one language.
+/// The words of the filters' editor, and of the readers' filters on the canvas, in one language.
 pub struct FilterTexts {
     pub code: &'static str,
     pub filters: &'static str,
@@ -33,7 +36,26 @@ pub struct FilterTexts {
     pub range: &'static str,
     pub period: &'static str,
     pub starts: &'static str,
-    pub one_per_line: &'static str,
+    /// Under what a filter starts with.
+    pub every_row: &'static str,
+    /// The box that adds a value the Backend did not list.
+    pub add_value: &'static str,
+    /// The panel with no filter in it, and when every field has one.
+    pub empty: &'static str,
+    pub all_have: &'static str,
+    pub up: &'static str,
+    pub down: &'static str,
+    /// Where readers get the filters.
+    pub place: &'static str,
+    pub at_panel: &'static str,
+    pub at_folded: &'static str,
+    pub at_bar: &'static str,
+    /// The funnel beside a field, without a filter and with one; `{}` is the field.
+    pub filter_on: &'static str,
+    pub has_filter: &'static str,
+    /// What was done; `{}` is the filter.
+    pub added: &'static str,
+    pub removed: &'static str,
     pub remove: &'static str,
     pub all: &'static str,
     pub from: &'static str,
@@ -44,6 +66,13 @@ pub struct FilterTexts {
     pub no_values: &'static str,
     pub more: &'static str,
     pub nowhere: &'static str,
+    pub fold: &'static str,
+    pub unfold: &'static str,
+    pub clear_all: &'static str,
+    /// `{}` is how many.
+    pub chosen: &'static str,
+    pub find: &'static str,
+    pub none_like: &'static str,
 }
 
 impl FilterTexts {
@@ -52,17 +81,28 @@ impl FilterTexts {
     }
 
     /// Every string, for the test that holds each language to having all of them.
-    pub fn all_words(&self) -> [&'static str; 20] {
+    pub fn all_words(&self) -> [&'static str; 39] {
         [
             self.filters, self.hint, self.add, self.no_query, self.label, self.kind, self.values, self.range, self.period, self.starts,
-            self.one_per_line, self.remove, self.all, self.from, self.to, self.clear, self.asking, self.no_values, self.more, self.nowhere,
+            self.every_row, self.add_value, self.empty, self.all_have, self.up, self.down, self.place, self.at_panel, self.at_folded, self.at_bar,
+            self.filter_on, self.has_filter, self.added, self.removed, self.remove, self.all, self.from, self.to, self.clear, self.asking,
+            self.no_values, self.more, self.nowhere, self.fold, self.unfold, self.clear_all, self.chosen, self.find, self.none_like,
         ]
     }
 
-    /// The bar's words, as the insight part reads them.
+    /// The words of the readers' filters, as the insight part reads them.
     pub fn bar(&self) -> Value {
         json!({ "all": self.all, "from": self.from, "to": self.to, "clear": self.clear, "asking": self.asking,
-            "noValues": self.no_values, "more": self.more, "nowhere": self.nowhere })
+            "noValues": self.no_values, "more": self.more, "nowhere": self.nowhere, "title": self.filters, "fold": self.fold,
+            "unfold": self.unfold, "clearAll": self.clear_all, "chosen": self.chosen, "find": self.find, "noneLike": self.none_like })
+    }
+
+    fn of_place(&self, at: FiltersAt) -> &'static str {
+        match at {
+            FiltersAt::Panel => self.at_panel,
+            FiltersAt::Folded => self.at_folded,
+            FiltersAt::Bar => self.at_bar,
+        }
     }
 
     fn of_kind(&self, k: FilterKind) -> &'static str {
@@ -80,67 +120,205 @@ fn fields(d: &Doc) -> Vec<QueryField> {
     d.insight.queries.iter().filter_map(|q| d.fields(q, &catalog).ok()).flatten().collect()
 }
 
-/// The editor. `open` is the filter whose settings show.
-pub fn pane(d: &Doc, open: Option<&str>, t: &FilterTexts) -> String {
+/// What the panel is drawn for: the filters whose sections are open, whether the list of fields to add is, and what the
+/// Backend offered for each list, by filter id (the part's `offered`).
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+pub struct Shown {
+    pub open: Vec<String>,
+    pub adding: bool,
+    pub offers: std::collections::BTreeMap<String, Offer>,
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+pub struct Offer {
+    pub values: Vec<String>,
+    pub cut: bool,
+    pub problem: Option<String>,
+}
+
+/// What filter `f` starts with, in a few words.
+fn says(f: &InsightFilter, t: &FilterTexts) -> String {
+    let d = f.default.clone().unwrap_or_default();
+    match (d.from, d.to) {
+        (Some(a), Some(b)) => format!("{a} – {b}"),
+        (Some(a), None) => format!("≥ {a}"),
+        (None, Some(b)) => format!("≤ {b}"),
+        _ if d.values.is_empty() => t.all.to_string(),
+        _ if d.values.len() > 2 => t.chosen.replacen("{}", &d.values.len().to_string(), 1),
+        _ => d.values.join(", "),
+    }
+}
+
+/// The panel's markup: its head, a section for each filter, the list of fields to add, its foot, and the strip it folds
+/// to. `[data-at]` names a control in the next markup too, to give the keyboard back to it.
+pub fn pane(d: &Doc, shown: &Shown, t: &FilterTexts) -> String {
     let off = if d.read_only.is_some() { " disabled" } else { "" };
     let all = fields(d);
-    let mut out = format!("<section class=\"ffilters\" aria-label=\"{0}\"><h3>{0}</h3><p class=\"fnote\">{1}</p>", esc(t.filters), esc(t.hint));
+    let fold = |what: &str, word: &str, icon: &str| format!("<button type=\"button\" data-{what} data-at=\"{what}\" title=\"{0}\" aria-label=\"{0}\">{1}</button>", esc(word), icons::icon(icon));
+    let mut out = format!(
+        "<div class=\"pr-insight-side-open\"><div class=\"pr-insight-side-head\"><h2>{}</h2>{}</div><div class=\"pr-insight-side-list\">",
+        esc(t.filters),
+        fold("ffold", t.fold, "fold")
+    );
+    if d.insight.filters.is_empty() {
+        out.push_str(&format!("<p class=\"fnone\">{}</p>", esc(if all.is_empty() { t.no_query } else { t.empty })));
+    }
+    out.push_str("<div class=\"pr-insight-bar\">");
+    let last = d.insight.filters.len().saturating_sub(1);
+    for (i, f) in d.insight.filters.iter().enumerate() {
+        section(&mut out, f, &all, shown, (i == 0, i == last), off, t);
+    }
+    out.push_str("</div>");
+    // The fields that have no filter yet, each with its type, as the Data card shows it.
+    let offered = free(&d.insight, &all);
+    if off.is_empty() && !all.is_empty() {
+        if offered.is_empty() {
+            out.push_str(&format!("<p class=\"fnone\">{}</p>", esc(t.all_have)));
+        } else {
+            out.push_str(&format!("<details class=\"fadd\"{}><summary class=\"btn\" data-at=\"add\">{}{}</summary><div>", if shown.adding { " open" } else { "" }, icons::icon("plus"), esc(t.add)));
+            for q in offered {
+                out.push_str(&format!(
+                    "<button type=\"button\" data-filteradd=\"{}\"><span>{}</span><code>{}</code></button>",
+                    esc(&q.name),
+                    esc(&q.label),
+                    esc(&crate::queries::type_of(d, q))
+                ));
+            }
+            out.push_str("</div></details>");
+        }
+    }
+    out.push_str("</div>");
+    if !d.insight.filters.is_empty() {
+        let now = d.insight.filters_at.unwrap_or_default();
+        out.push_str(&format!("<div class=\"pr-insight-side-foot\"><label>{}<select data-filtersat data-at=\"place\"{off}>", esc(t.place)));
+        for at in FiltersAt::ALL {
+            out.push_str(&format!("<option value=\"{}\"{}>{}</option>", at.name(), if at == now { " selected" } else { "" }, esc(t.of_place(at))));
+        }
+        out.push_str("</select></label></div>");
+    }
+    out.push_str("</div><div class=\"pr-insight-rail\">");
+    out.push_str(&fold("funfold", t.unfold, "filter"));
+    out.push_str("<div class=\"pr-insight-rail-list\">");
     for f in &d.insight.filters {
-        let id = esc(&f.id);
-        let input = |what: &str, ty: &str, word: &str, value: &str| {
-            format!("<label>{}<input class=\"fname\" type=\"{ty}\" data-filterset=\"{what}\" data-filter=\"{id}\" value=\"{}\"{off}></label>", esc(word), esc(value))
+        let face = match f.kind {
+            FilterKind::Values => format!("<b>{}</b>", esc(&f.label.chars().take(2).collect::<String>())),
+            FilterKind::Range => icons::icon("range"),
+            FilterKind::Period => icons::icon("period"),
         };
         out.push_str(&format!(
-            "<details class=\"ffilter\" data-filterbox=\"{id}\"{}><summary><b>{}</b> <small>{}</small></summary>",
-            if open == Some(f.id.as_str()) { " open" } else { "" },
-            esc(&f.label),
-            esc(t.of_kind(f.kind))
+            "<button type=\"button\"{} data-filtergo=\"{}\" title=\"{2}\" aria-label=\"{2}\">{face}</button>",
+            if f.default.is_some() { " class=\"pr-insight-set\"" } else { "" },
+            esc(&f.id),
+            esc(&format!("{}: {}", f.label, says(f, t)))
         ));
-        out.push_str(&input("label", "text", t.label, &f.label));
-        // The kinds the field can have, in every query that has it; the one it has stays in the list.
-        out.push_str(&format!("<label>{}<select class=\"fsource\" data-filterset=\"kind\" data-filter=\"{id}\"{off}>", esc(t.kind)));
-        for k in FilterKind::ALL {
-            if k == f.kind || all.iter().filter(|q| q.name == f.field).all(|q| k.fits(q.ty)) {
-                out.push_str(&format!("<option value=\"{}\"{}>{}</option>", k.name(), if k == f.kind { " selected" } else { "" }, esc(t.of_kind(k))));
-            }
-        }
-        out.push_str("</select></label>");
-        let start = f.default.clone().unwrap_or_default();
-        out.push_str(&format!("<fieldset><legend>{}</legend>", esc(t.starts)));
-        if f.kind == FilterKind::Values {
-            out.push_str(&format!(
-                "<textarea class=\"fname\" rows=\"3\" data-filterset=\"values\" data-filter=\"{id}\" placeholder=\"{}\" aria-label=\"{}\" title=\"{}\"{off}>{}</textarea>",
-                esc(t.all),
-                esc(t.starts),
-                esc(t.one_per_line),
-                esc(&start.values.join("\n"))
-            ));
-            out.push_str(&format!("<p class=\"fnote\">{}</p>", esc(t.one_per_line)));
-        } else {
-            let ty = if f.kind == FilterKind::Period { "date" } else { "text" };
-            out.push_str(&input("from", ty, t.from, start.from.as_deref().unwrap_or_default()));
-            out.push_str(&input("to", ty, t.to, start.to.as_deref().unwrap_or_default()));
-        }
-        out.push_str(&format!("</fieldset><button type=\"button\" class=\"btn\" data-filterremove=\"{id}\"{off}>{}</button></details>", esc(t.remove)));
     }
-    let offered = free(&d.insight, &all);
-    if all.is_empty() {
-        out.push_str(&format!("<p class=\"fnote\">{}</p>", esc(t.no_query)));
-    } else if !offered.is_empty() {
-        out.push_str(&format!("<select class=\"fsource\" data-filteradd aria-label=\"{0}\"{off}><option value=\"\">{0}</option>", esc(t.add)));
-        for q in offered {
-            out.push_str(&format!("<option value=\"{}\">{}</option>", esc(&q.name), esc(&q.label)));
-        }
-        out.push_str("</select>");
+    if off.is_empty() && !free(&d.insight, &all).is_empty() {
+        out.push_str(&fold("fplus", t.add, "plus"));
     }
-    out.push_str("</section>");
+    out.push_str("</div></div>");
     out
 }
 
-/// Adding a filter on `field`: `{"patch", "filter"}`, the new filter's id.
-pub fn add(d: &Doc, field: &str) -> Result<Value, String> {
+/// The section of filter `f`, the first or the last of the list as `ends` says.
+fn section(out: &mut String, f: &InsightFilter, all: &[QueryField], shown: &Shown, ends: (bool, bool), off: &str, t: &FilterTexts) {
+    let id = esc(&f.id);
+    let start = f.default.clone().unwrap_or_default();
+    let input = |what: &str, ty: &str, word: &str, value: &str| {
+        format!("<label>{}<input type=\"{ty}\" data-filterset=\"{what}\" data-filter=\"{id}\" data-at=\"{id}:{what}\" value=\"{}\"{off}></label>", esc(word), esc(value))
+    };
+    out.push_str(&format!(
+        "<div class=\"pr-insight-filter{}\" data-filterbox=\"{id}\"><details{}><summary data-at=\"{id}\"><b>{}</b><span title=\"{3}\">{3}</span></summary><div class=\"fed\">",
+        if f.default.is_some() { " pr-insight-set" } else { "" },
+        if shown.open.contains(&f.id) { " open" } else { "" },
+        esc(&f.label),
+        esc(&says(f, t))
+    ));
+    out.push_str(&input("label", "text", t.label, &f.label));
+    // The kinds the field can have, in every query that has it; the one it has stays in the list.
+    out.push_str(&format!("<label>{}<select data-filterset=\"kind\" data-filter=\"{id}\" data-at=\"{id}:kind\"{off}>", esc(t.kind)));
+    for k in FilterKind::ALL {
+        if k == f.kind || all.iter().filter(|q| q.name == f.field).all(|q| k.fits(q.ty)) {
+            out.push_str(&format!("<option value=\"{}\"{}>{}</option>", k.name(), if k == f.kind { " selected" } else { "" }, esc(t.of_kind(k))));
+        }
+    }
+    let every = if f.default.is_none() { format!(" <small>{}</small>", esc(t.every_row)) } else { String::new() };
+    out.push_str(&format!("</select></label><fieldset><legend>{}{every}</legend>", esc(t.starts)));
+    if f.kind == FilterKind::Values {
+        values(out, &id, &start.values, shown.offers.get(&f.id), off, t);
+    } else {
+        let ty = if f.kind == FilterKind::Period { "date" } else { "text" };
+        out.push_str("<div class=\"fends\">");
+        out.push_str(&input("from", ty, t.from, start.from.as_deref().unwrap_or_default()));
+        out.push_str(&input("to", ty, t.to, start.to.as_deref().unwrap_or_default()));
+        out.push_str("</div>");
+    }
+    out.push_str("</fieldset>");
+    if off.is_empty() {
+        let step = |what: &str, word: &str, still: bool| {
+            format!("<button type=\"button\" class=\"btn sm\" data-filtermove=\"{what}\" data-filter=\"{id}\" data-at=\"{id}:{what}\"{}>{}</button>", if still { " disabled" } else { "" }, esc(word))
+        };
+        out.push_str(&format!("<div class=\"fmove\">{}{}</div>", step("up", t.up, ends.0), step("down", t.down, ends.1)));
+    }
+    out.push_str("</div></details>");
+    if off.is_empty() {
+        let word = format!("{}: {}", t.remove, f.label);
+        out.push_str(&format!("<button type=\"button\" data-filterremove=\"{id}\" title=\"{0}\" aria-label=\"{0}\">{1}</button>", esc(&word), icons::icon("trash")));
+    }
+    out.push_str("</div>");
+}
+
+/// The values a list starts with, ticked among those the Backend offers. Where it offered none, or not all, a box adds one.
+fn values(out: &mut String, id: &str, ticked: &[String], offer: Option<&Offer>, off: &str, t: &FilterTexts) {
+    let offered = offer.map(|o| o.values.as_slice()).unwrap_or_default();
+    out.push_str("<div class=\"pr-insight-offer\">");
+    for v in ticked.iter().filter(|v| !offered.contains(v)).chain(offered) {
+        out.push_str(&format!(
+            "<label><input type=\"checkbox\" data-filtertick data-filter=\"{id}\" data-at=\"{id}={0}\" value=\"{0}\"{1}{off}>{0}</label>",
+            esc(v),
+            if ticked.contains(v) { " checked" } else { "" }
+        ));
+    }
+    let say = match offer {
+        None => Some(t.asking),
+        Some(Offer { problem: Some(p), .. }) => Some(p.as_str()),
+        Some(o) if o.cut => Some(t.more),
+        Some(o) if o.values.is_empty() && ticked.is_empty() => Some(t.no_values),
+        Some(_) => None,
+    };
+    if let Some(p) = say {
+        out.push_str(&format!("<p>{}</p>", esc(p)));
+    }
+    out.push_str("</div>");
+    if off.is_empty() && offer.is_some_and(|o| o.cut || o.problem.is_some()) {
+        out.push_str(&format!("<input type=\"text\" data-filtervalue data-filter=\"{id}\" data-at=\"{id}+\" placeholder=\"{0}\" aria-label=\"{0}\">", esc(t.add_value)));
+    }
+}
+
+/// The funnel beside field `f` in the Data card: it adds a filter on the field, or opens the one it has, when it is lit.
+pub fn funnel(d: &Doc, f: &QueryField, t: &FilterTexts) -> String {
+    if d.read_only.is_some() {
+        return String::new();
+    }
+    let has = d.insight.filters.iter().any(|x| x.field == f.name);
+    format!(
+        "<button type=\"button\" class=\"fun{}\" data-filterfield=\"{}\" title=\"{2}\" aria-label=\"{2}\">{3}</button>",
+        if has { " on" } else { "" },
+        esc(&f.name),
+        esc(&if has { t.has_filter } else { t.filter_on }.replacen("{}", &f.label, 1)),
+        icons::icon("filter")
+    )
+}
+
+/// Adding a filter on `field`: `{"patch", "filter", "message"}`, the new filter's id. A field that has one answers that one,
+/// and nothing to change.
+pub fn add(d: &Doc, field: &str, t: &FilterTexts) -> Result<Value, String> {
+    if let Some(f) = d.insight.filters.iter().find(|f| f.field == field) {
+        return Ok(json!({ "patch": [], "filter": f.id }));
+    }
     let f = make(&d.insight, &fields(d), New { field, ..New::default() })?;
-    Ok(json!({ "patch": add_patch(&d.insight, &f), "filter": f.id }))
+    Ok(json!({ "patch": add_patch(&d.insight, &f), "filter": f.id, "message": t.added.replacen("{}", &f.label, 1) }))
 }
 
 /// Changing filter `id`: `what` is `label`, `kind`, `values` (one a line), `from` or `to`.
@@ -174,8 +352,21 @@ pub fn set(d: &Doc, id: &str, what: &str, value: &str) -> Result<Value, String> 
     Ok(json!({ "patch": patch, "filter": id }))
 }
 
-pub fn remove(d: &Doc, id: &str) -> Result<Value, String> {
-    Ok(json!({ "patch": [{ "op": "remove", "path": format!("/filters/{}", index_of(&d.insight, id)?) }], "filter": "" }))
+pub fn remove(d: &Doc, id: &str, t: &FilterTexts) -> Result<Value, String> {
+    let i = index_of(&d.insight, id)?;
+    Ok(json!({ "patch": [{ "op": "remove", "path": format!("/filters/{i}") }], "filter": "", "message": t.removed.replacen("{}", &d.insight.filters[i].label, 1) }))
+}
+
+/// Moving filter `id` one place `up` or down the list, which is the order readers see.
+pub fn moved(d: &Doc, id: &str, up: bool) -> Result<Value, String> {
+    Ok(json!({ "patch": move_patch(&d.insight, id, up)?, "filter": id }))
+}
+
+/// Where readers get the filters: `at` is a [`FiltersAt`] by its name.
+pub fn place(d: &Doc, at: &str) -> Result<Value, String> {
+    let at = FiltersAt::from_name(at).ok_or_else(|| format!("{at} is not a place for filters."))?;
+    let patch = if d.insight.filters_at.unwrap_or_default() == at { json!([]) } else { json!([place_patch(at)]) };
+    Ok(json!({ "patch": patch, "filter": "" }))
 }
 
 pub const LANGS: [&FilterTexts; 6] = [&EN, &ES, &PT, &JA, &ZH, &FR];
@@ -192,7 +383,20 @@ static EN: FilterTexts = FilterTexts {
     range: "A range",
     period: "A period",
     starts: "Starts with",
-    one_per_line: "One value per line. Empty: every row.",
+    every_row: "None chosen: every row.",
+    add_value: "Add a value",
+    empty: "No filters yet. Drag a field here, press its funnel in the Data card, or use Add filter.",
+    all_have: "Every field has a filter.",
+    up: "Move up",
+    down: "Move down",
+    place: "Readers get them",
+    at_panel: "In a panel at the left",
+    at_folded: "In the panel, folded at first",
+    at_bar: "In a bar above the page",
+    filter_on: "Add a filter on {}",
+    has_filter: "Change the filter on {}",
+    added: "{} added to the filters.",
+    removed: "Filter {} removed.",
     remove: "Remove filter",
     all: "All",
     from: "From",
@@ -202,6 +406,12 @@ static EN: FilterTexts = FilterTexts {
     no_values: "No values.",
     more: "The list is longer than what is shown.",
     nowhere: "No visual on this page has this field.",
+    fold: "Hide the filters",
+    unfold: "Show the filters",
+    clear_all: "Clear all",
+    chosen: "{} chosen",
+    find: "Find a value",
+    none_like: "No value like that.",
 };
 
 static ES: FilterTexts = FilterTexts {
@@ -216,7 +426,20 @@ static ES: FilterTexts = FilterTexts {
     range: "Un rango",
     period: "Un período",
     starts: "Empieza con",
-    one_per_line: "Un valor por línea. Vacío: todas las filas.",
+    every_row: "Ninguno elegido: todas las filas.",
+    add_value: "Agregar un valor",
+    empty: "Aún no hay filtros. Arrastre un campo aquí, pulse su embudo en la tarjeta Datos o use Agregar filtro.",
+    all_have: "Todos los campos tienen un filtro.",
+    up: "Subir",
+    down: "Bajar",
+    place: "Los lectores los reciben",
+    at_panel: "En un panel a la izquierda",
+    at_folded: "En el panel, plegado al principio",
+    at_bar: "En una barra sobre la página",
+    filter_on: "Agregar un filtro sobre {}",
+    has_filter: "Cambiar el filtro sobre {}",
+    added: "{} se agregó a los filtros.",
+    removed: "Se quitó el filtro {}.",
     remove: "Quitar filtro",
     all: "Todos",
     from: "Desde",
@@ -226,6 +449,12 @@ static ES: FilterTexts = FilterTexts {
     no_values: "No hay valores.",
     more: "La lista es más larga de lo que se muestra.",
     nowhere: "Ningún visual de esta página tiene este campo.",
+    fold: "Ocultar los filtros",
+    unfold: "Mostrar los filtros",
+    clear_all: "Borrar todo",
+    chosen: "{} elegidos",
+    find: "Buscar un valor",
+    none_like: "Ningún valor así.",
 };
 
 static PT: FilterTexts = FilterTexts {
@@ -240,7 +469,20 @@ static PT: FilterTexts = FilterTexts {
     range: "Um intervalo",
     period: "Um período",
     starts: "Começa com",
-    one_per_line: "Um valor por linha. Vazio: todas as linhas.",
+    every_row: "Nada escolhido: todas as linhas.",
+    add_value: "Adicionar um valor",
+    empty: "Ainda não há filtros. Arraste um campo para cá, clique no funil dele no cartão Dados ou use Adicionar filtro.",
+    all_have: "Todos os campos já têm um filtro.",
+    up: "Subir",
+    down: "Descer",
+    place: "O leitor recebe os filtros",
+    at_panel: "Em um painel à esquerda",
+    at_folded: "No painel, recolhido no início",
+    at_bar: "Em uma barra acima da página",
+    filter_on: "Adicionar um filtro em {}",
+    has_filter: "Mudar o filtro de {}",
+    added: "{} entrou nos filtros.",
+    removed: "O filtro {} foi removido.",
     remove: "Remover filtro",
     all: "Todos",
     from: "De",
@@ -250,6 +492,12 @@ static PT: FilterTexts = FilterTexts {
     no_values: "Nenhum valor.",
     more: "A lista é maior do que o que aparece aqui.",
     nowhere: "Nenhum visual desta página tem este campo.",
+    fold: "Ocultar os filtros",
+    unfold: "Mostrar os filtros",
+    clear_all: "Limpar tudo",
+    chosen: "{} escolhidos",
+    find: "Procurar um valor",
+    none_like: "Nenhum valor assim.",
 };
 
 static JA: FilterTexts = FilterTexts {
@@ -264,7 +512,20 @@ static JA: FilterTexts = FilterTexts {
     range: "範囲",
     period: "期間",
     starts: "初期値",
-    one_per_line: "1 行に 1 つの値。空ならすべての行。",
+    every_row: "未選択ならすべての行。",
+    add_value: "値を追加",
+    empty: "フィルターはまだありません。フィールドをここにドラッグするか、データカードのじょうごを押すか、「フィルターを追加」を使ってください。",
+    all_have: "すべてのフィールドにフィルターがあります。",
+    up: "上へ",
+    down: "下へ",
+    place: "閲覧者への表示",
+    at_panel: "左のパネル",
+    at_folded: "左のパネル（最初は折りたたむ）",
+    at_bar: "ページ上部のバー",
+    filter_on: "{} にフィルターを追加",
+    has_filter: "{} のフィルターを変更",
+    added: "{} をフィルターに追加しました。",
+    removed: "フィルター {} を削除しました。",
     remove: "フィルターを削除",
     all: "すべて",
     from: "開始",
@@ -274,6 +535,12 @@ static JA: FilterTexts = FilterTexts {
     no_values: "値がありません。",
     more: "一覧は表示分より長くなっています。",
     nowhere: "このページのビジュアルにこのフィールドはありません。",
+    fold: "フィルターを隠す",
+    unfold: "フィルターを表示",
+    clear_all: "すべてクリア",
+    chosen: "{} 件選択",
+    find: "値を検索",
+    none_like: "該当する値がありません。",
 };
 
 static ZH: FilterTexts = FilterTexts {
@@ -288,7 +555,20 @@ static ZH: FilterTexts = FilterTexts {
     range: "一个范围",
     period: "一段时间",
     starts: "初始值",
-    one_per_line: "每行一个值。留空则为所有行。",
+    every_row: "未选择则为所有行。",
+    add_value: "添加一个值",
+    empty: "还没有筛选器。将字段拖到这里，点击数据卡片中的漏斗，或使用“添加筛选器”。",
+    all_have: "每个字段都已有筛选器。",
+    up: "上移",
+    down: "下移",
+    place: "读者看到的位置",
+    at_panel: "左侧面板",
+    at_folded: "左侧面板，初始折叠",
+    at_bar: "页面上方的栏",
+    filter_on: "为 {} 添加筛选器",
+    has_filter: "更改 {} 的筛选器",
+    added: "已将 {} 添加到筛选器。",
+    removed: "已移除筛选器 {}。",
     remove: "移除筛选器",
     all: "全部",
     from: "从",
@@ -298,6 +578,12 @@ static ZH: FilterTexts = FilterTexts {
     no_values: "没有值。",
     more: "列表比显示的更长。",
     nowhere: "此页面上没有视觉对象含有该字段。",
+    fold: "隐藏筛选器",
+    unfold: "显示筛选器",
+    clear_all: "全部清除",
+    chosen: "已选 {} 个",
+    find: "查找值",
+    none_like: "没有这样的值。",
 };
 
 static FR: FilterTexts = FilterTexts {
@@ -312,7 +598,20 @@ static FR: FilterTexts = FilterTexts {
     range: "Un intervalle",
     period: "Une période",
     starts: "Commence avec",
-    one_per_line: "Une valeur par ligne. Vide : toutes les lignes.",
+    every_row: "Rien de choisi : toutes les lignes.",
+    add_value: "Ajouter une valeur",
+    empty: "Pas encore de filtre. Glissez un champ ici, cliquez sur son entonnoir dans la carte Données ou utilisez Ajouter un filtre.",
+    all_have: "Chaque champ a déjà un filtre.",
+    up: "Monter",
+    down: "Descendre",
+    place: "Les lecteurs les ont",
+    at_panel: "Dans un panneau à gauche",
+    at_folded: "Dans le panneau, replié au départ",
+    at_bar: "Dans une barre au-dessus de la page",
+    filter_on: "Ajouter un filtre sur {}",
+    has_filter: "Modifier le filtre sur {}",
+    added: "{} ajouté aux filtres.",
+    removed: "Filtre {} retiré.",
     remove: "Retirer le filtre",
     all: "Tous",
     from: "De",
@@ -322,4 +621,10 @@ static FR: FilterTexts = FilterTexts {
     no_values: "Aucune valeur.",
     more: "La liste est plus longue que ce qui est affiché.",
     nowhere: "Aucun visuel de cette page n’a ce champ.",
+    fold: "Masquer les filtres",
+    unfold: "Afficher les filtres",
+    clear_all: "Tout effacer",
+    chosen: "{} choisis",
+    find: "Chercher une valeur",
+    none_like: "Aucune valeur de ce genre.",
 };

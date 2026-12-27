@@ -288,7 +288,8 @@ export function files(arg) {
 }
 
 /**
- * The filter bar of a page: `{"page", "words"?}` answers `{"html"}`, empty when the insight has no filter.
+ * The filters of a page: `{"page", "words"?}` answers `{"at", "set", "html", "rail"?, "words"?}` ([`bar::shown_as`]), `html`
+ * empty when the insight has no filter.
  * @param {string} arg
  * @returns {string}
  */
@@ -385,7 +386,8 @@ export function offer(arg) {
 }
 
 /**
- * Keep what a filter offers: `{"filter", "answers"}`, each answer as [`answer`] reads it.
+ * Keep what a filter offers: `{"filter", "answers"}`, each answer as [`answer`] reads it. Answers what was kept:
+ * `{"values", "cut", "problem"}`.
  * @param {string} arg
  * @returns {string}
  */

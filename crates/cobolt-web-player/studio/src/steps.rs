@@ -5,7 +5,7 @@
 // See the LICENSE file in the project root for full license information.
 
 //! **An insight in three steps** (spec 124 T5, R1–R4): the Studio's modes are the operator's steps, in order:
-//! **1 Sources** (the project's data sources), **2 Queries** (spec 118's prep flows, the insight's filters beside them)
+//! **1 Sources** (the project's data sources), **2 Queries** (spec 118's prep flows)
 //! and **3 Design** (the page), with **Preview** after them. Each step says in a line what is done there, and what
 //! the next step still needs.
 //!

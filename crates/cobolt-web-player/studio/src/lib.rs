@@ -604,7 +604,7 @@ pub fn markup(s: &Session) -> String {
         esc(t.your_access)
     ));
     out.push_str(&format!(
-        "<div class=\"viewport\"><div class=\"device\" data-ff=\"desktop\"><div class=\"dev-cap\"><span class=\"cap-grid\"></span><span>{}</span></div><section class=\"screen canvas\" aria-label=\"{}\"></section>{}</div></div>",
+        "<div class=\"stagerow\"><aside class=\"fside pr-insight-side\" hidden></aside><div class=\"viewport\"><div class=\"device\" data-ff=\"desktop\"><div class=\"dev-cap\"><span class=\"cap-grid\"></span><span>{}</span></div><section class=\"screen canvas\" aria-label=\"{}\"></section>{}</div></div></div>",
         esc(t.cap_player),
         esc(t.canvas),
         // Where the next visual goes: a click leaves the one selected and starts a new one.
@@ -663,8 +663,7 @@ fn flow_arg(arg: &str) -> Result<Value, String> {
     serde_json::from_str(arg).map_err(|e| format!("the argument is not JSON: {e}"))
 }
 
-/// The Data mode's stage for `{"lang", "flows", "flow", "selected", "edge"}` ([`flows::stage`]); with an insight
-/// open, `"opened"`, `"catalog"` and `"filter"` too, for its filters.
+/// The Data mode's stage for `{"lang", "flows", "flow", "selected", "edge"}` ([`flows::stage`]).
 #[wasm_bindgen]
 pub fn flow_stage(arg: &str) -> Result<String, String> {
     Ok(flows::stage(&flow_arg(arg)?))
@@ -682,11 +681,19 @@ pub fn versions_first(arg: &str) -> Result<String, String> {
     versions::first_comparison(arg)
 }
 
-/// Adds a filter to the insight: `{"lang", "opened", "catalog", "field"}` answers `{"patch", "filter"}` ([`filters::add`]).
+/// The filters' panel for `{"lang", "opened", "catalog", "open", "adding", "offers"}` ([`filters::pane`]).
+#[wasm_bindgen]
+pub fn filter_panel(arg: &str) -> Result<String, String> {
+    let (v, t, d) = argument(arg)?;
+    let shown = serde_json::from_value(v).map_err(|e| e.to_string())?;
+    Ok(filters::pane(&d, &shown, filters::FilterTexts::of(t.code)))
+}
+
+/// Adds a filter to the insight: `{"lang", "opened", "catalog", "field"}` answers `{"patch", "filter", "message"}` ([`filters::add`]).
 #[wasm_bindgen]
 pub fn filter_add(arg: &str) -> Result<String, String> {
-    let (v, _, d) = argument(arg)?;
-    filters::add(&d, text_at(&v, "field").unwrap_or_default()).map(|a| a.to_string())
+    let (v, t, d) = argument(arg)?;
+    filters::add(&d, text_at(&v, "field").unwrap_or_default(), filters::FilterTexts::of(t.code)).map(|a| a.to_string())
 }
 
 /// Changes a filter: `{…, "filter", "what", "value"}` answers `{"patch", "filter"}` ([`filters::set`]).
@@ -696,11 +703,25 @@ pub fn filter_set(arg: &str) -> Result<String, String> {
     filters::set(&d, text_at(&v, "filter").unwrap_or_default(), text_at(&v, "what").unwrap_or_default(), v["value"].as_str().unwrap_or_default()).map(|a| a.to_string())
 }
 
-/// Removes a filter: `{…, "filter"}` answers `{"patch", "filter": ""}`.
+/// Moves a filter one place: `{…, "filter", "way"}`, the way `up` or `down` ([`filters::moved`]).
+#[wasm_bindgen]
+pub fn filter_move(arg: &str) -> Result<String, String> {
+    let (v, _, d) = argument(arg)?;
+    filters::moved(&d, text_at(&v, "filter").unwrap_or_default(), text_at(&v, "way") == Some("up")).map(|a| a.to_string())
+}
+
+/// Puts the filters where readers get them: `{…, "at"}` ([`filters::place`]).
+#[wasm_bindgen]
+pub fn filter_place(arg: &str) -> Result<String, String> {
+    let (v, _, d) = argument(arg)?;
+    filters::place(&d, text_at(&v, "at").unwrap_or_default()).map(|a| a.to_string())
+}
+
+/// Removes a filter: `{…, "filter"}` answers `{"patch", "filter": "", "message"}`.
 #[wasm_bindgen]
 pub fn filter_remove(arg: &str) -> Result<String, String> {
-    let (v, _, d) = argument(arg)?;
-    filters::remove(&d, text_at(&v, "filter").unwrap_or_default()).map(|a| a.to_string())
+    let (v, t, d) = argument(arg)?;
+    filters::remove(&d, text_at(&v, "filter").unwrap_or_default(), filters::FilterTexts::of(t.code)).map(|a| a.to_string())
 }
 
 /// A step's rows for `{"lang", "preview"}` ([`flows::preview_grid`]).

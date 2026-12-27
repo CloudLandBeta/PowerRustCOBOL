@@ -4,7 +4,8 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! The filter bar: the insight's own filters, as controls the reader sets (spec 124 T7, R12, R16).
+//! The insight's own filters, as controls the reader sets (spec 124 T7, R12, R16): in a bar above the page, or in a panel
+//! at its left that folds to a strip (`FiltersAt`).
 //!
 //! A filter is a slicer of the session ([`crate::cross`]) that the insight's author chose: it starts with its default,
 //! it is on every page, and it stays set when the reader changes page. Its control is one of:
@@ -22,13 +23,18 @@
 //! | `input[type=checkbox]` changed | `slice {field, values}` with every ticked value |
 //! | `input[data-end]` changed | `slice {field, from, to}` |
 //! | `button[data-clear]` clicked | `clear {what: field}` |
+//! | `input[data-find]` typed in | hides the values that do not have the text |
+//! | `button[data-go]` of the rail clicked | opens the panel on that filter |
 //! | `[data-at]` | the same control's name in the next markup, to give the keyboard back to it |
 
 use std::collections::BTreeMap;
 
+use cobolt_insight::cross::Slicer;
+use cobolt_insight::model::insight::FiltersAt;
 use cobolt_insight::model::{ColumnType, FilterKind, InsightFilter, Page};
 use cobolt_insight::player::{call_frame, Answered, PlayerDoc};
-use serde_json::Value;
+use serde::Serialize;
+use serde_json::{json, Value};
 
 use crate::cross::{shown, Session};
 use crate::escape;
@@ -51,6 +57,17 @@ pub struct Words {
     pub more: String,
     /// No visual of the page has the field.
     pub nowhere: String,
+    /// The panel's title.
+    pub title: String,
+    /// Its button, open and folded.
+    pub fold: String,
+    pub unfold: String,
+    pub clear_all: String,
+    /// `{} chosen`: how many values a list keeps, when they are too many to say.
+    pub chosen: String,
+    /// The box that finds a value in a long list, and what it says when none is like it.
+    pub find: String,
+    pub none_like: String,
 }
 
 impl Default for Words {
@@ -64,12 +81,19 @@ impl Default for Words {
             no_values: "No values.".into(),
             more: "The list is longer than what is shown.".into(),
             nowhere: "No visual on this page has this field.".into(),
+            title: "Filters".into(),
+            fold: "Hide the filters".into(),
+            unfold: "Show the filters".into(),
+            clear_all: "Clear all".into(),
+            chosen: "{} chosen".into(),
+            find: "Find a value".into(),
+            none_like: "No value like that.".into(),
         }
     }
 }
 
 /// The values a filter's queries answered.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Offered {
     pub values: Vec<String>,
     /// Some rows were left out.
@@ -123,11 +147,68 @@ fn named<'a>(doc: &'a PlayerDoc, id: &str) -> Result<&'a InsightFilter, String> 
 
 /// The bar of `page`: every filter of the insight, in its order; empty for an insight without one.
 pub fn markup(doc: &PlayerDoc, session: &Session, page: &Page, offers: &BTreeMap<String, Offered>, w: &Words) -> String {
-    doc.insight.filters.iter().map(|f| control(doc, session, page, offers.get(&f.id), f, w)).collect()
+    doc.insight.filters.iter().map(|f| control(doc, session, page, offers.get(&f.id), f, false, w)).collect()
 }
 
-fn control(doc: &PlayerDoc, session: &Session, page: &Page, offers: Option<&Offered>, f: &InsightFilter, w: &Words) -> String {
-    let set = session.slicers.iter().find(|s| s.field == f.field);
+/// A list longer than this has a box to find a value in.
+const FIND_OVER: usize = 8;
+
+/// What the page shows its filters with ([`FiltersAt`]): `{"at", "set", "html", "rail", "words"}`. `html` is the bar's
+/// controls, or the panel's, where each filter is a section that opens under its name. The panel has `rail` too: what is
+/// left of it when it is folded, a button for each filter, lit while it keeps some rows out. `set` counts those.
+pub fn shown_as(doc: &PlayerDoc, session: &Session, page: &Page, offers: &BTreeMap<String, Offered>, w: &Words) -> Value {
+    let at = doc.insight.filters_at.unwrap_or_default();
+    let set = doc.insight.filters.iter().filter(|f| slicer(session, f).is_some()).count();
+    if at == FiltersAt::Bar {
+        return json!({ "at": at.name(), "set": set, "html": markup(doc, session, page, offers, w) });
+    }
+    let html: String = doc.insight.filters.iter().map(|f| control(doc, session, page, offers.get(&f.id), f, true, w)).collect();
+    let rail: String = doc
+        .insight
+        .filters
+        .iter()
+        .map(|f| {
+            let set = slicer(session, f);
+            let says = format!("{}: {}", f.label, now(set, w));
+            let face = match f.kind {
+                FilterKind::Values => format!("<b>{}</b>", escape(&f.label.chars().take(2).collect::<String>())),
+                FilterKind::Range => icon("<path d=\"M4 8h9M19 8h1M4 16h1M11 16h9\"/><circle cx=\"16\" cy=\"8\" r=\"2.6\"/><circle cx=\"8\" cy=\"16\" r=\"2.6\"/>"),
+                FilterKind::Period => icon("<rect x=\"4\" y=\"5\" width=\"16\" height=\"15\" rx=\"2\"/><path d=\"M4 10h16M8 3v4M16 3v4\"/>"),
+            };
+            format!(
+                "<button type=\"button\" class=\"pr-insight-rail-filter{}\" data-go=\"{}\" title=\"{2}\" aria-label=\"{2}\">{face}</button>",
+                if set.is_some() { " pr-insight-set" } else { "" },
+                escape(&f.id),
+                escape(&says)
+            )
+        })
+        .collect();
+    json!({ "at": at.name(), "set": set, "html": html, "rail": rail,
+        "words": { "title": w.title, "fold": w.fold, "unfold": w.unfold, "clearAll": w.clear_all, "noneLike": w.none_like } })
+}
+
+fn icon(paths: &str) -> String {
+    format!("<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\">{paths}</svg>")
+}
+
+fn slicer<'a>(session: &'a Session, f: &InsightFilter) -> Option<&'a Slicer> {
+    session.slicers.iter().find(|s| s.field == f.field)
+}
+
+/// What a filter keeps, in a few words: `All`, its values, how many when they are more than two, or its ends.
+fn now(set: Option<&Slicer>, w: &Words) -> String {
+    let Some(s) = set else { return w.all.clone() };
+    match (&s.from, &s.to) {
+        (Some(a), Some(b)) => format!("{} – {}", shown(a), shown(b)),
+        (Some(a), None) => format!("≥ {}", shown(a)),
+        (None, Some(b)) => format!("≤ {}", shown(b)),
+        (None, None) if s.values.len() > 2 => w.chosen.replace("{}", &s.values.len().to_string()),
+        (None, None) => s.values.iter().map(shown).collect::<Vec<_>>().join(", "),
+    }
+}
+
+fn control(doc: &PlayerDoc, session: &Session, page: &Page, offers: Option<&Offered>, f: &InsightFilter, panel: bool, w: &Words) -> String {
+    let set = slicer(session, f);
     let kind = f.kind.name();
     let (id, label) = (escape(&f.id), escape(&f.label));
     let nowhere = !crate::cross::queries(page).any(|q| doc.fields.get(q).is_some_and(|x| x.iter().any(|x| x.name == f.field)));
@@ -138,50 +219,72 @@ fn control(doc: &PlayerDoc, session: &Session, page: &Page, offers: Option<&Offe
         escape(&f.field),
         if nowhere { format!(" title=\"{}\"", escape(&w.nowhere)) } else { String::new() }
     );
-    if f.kind == FilterKind::Values {
-        let ticked: Vec<String> = set.map(|s| s.values.iter().map(shown).collect()).unwrap_or_default();
-        let now = if ticked.is_empty() { w.all.clone() } else { ticked.join(", ") };
+    // A list opens in either place; in the panel a range and a period do too, so every filter there looks alike.
+    let opens = panel || f.kind == FilterKind::Values;
+    if opens {
+        let ticked = || set.map(|s| s.values.iter().map(shown).collect::<Vec<_>>().join(", ")).unwrap_or_else(|| w.all.clone());
+        let says = if panel { now(set, w) } else { ticked() };
+        let all = if panel && f.kind == FilterKind::Values { ticked() } else { says.clone() };
         out.push_str(&format!(
-            "<details><summary data-at=\"{id}\"><b>{label}</b> <span title=\"{0}\">{0}</span></summary><div class=\"pr-insight-offer\" role=\"group\" aria-label=\"{label}\">",
-            escape(&now)
+            "<details><summary data-at=\"{id}\"><b>{label}</b> <span title=\"{}\">{}</span></summary><div class=\"pr-insight-offer\" role=\"group\" aria-label=\"{label}\">",
+            escape(&all),
+            escape(&says)
         ));
-        // What is ticked stays in the list whatever the Backend offers, so it can be unticked.
-        let mut values = offers.map(|o| o.values.clone()).unwrap_or_default();
-        let missing: Vec<String> = ticked.iter().filter(|t| !values.contains(t)).cloned().collect();
-        values.splice(0..0, missing);
-        for v in &values {
-            let text = escape(v);
-            out.push_str(&format!(
-                "<label><input type=\"checkbox\" value=\"{text}\" data-at=\"{id}={text}\"{}>{text}</label>",
-                if ticked.contains(v) { " checked" } else { "" }
-            ));
-        }
-        let say = match offers {
-            None => Some(&w.asking),
-            Some(Offered { problem: Some(p), .. }) => Some(p),
-            Some(o) if o.cut => Some(&w.more),
-            Some(_) if values.is_empty() => Some(&w.no_values),
-            Some(_) => None,
-        };
-        if let Some(s) = say {
-            out.push_str(&format!("<p>{}</p>", escape(s)));
-        }
-        out.push_str("</div></details>");
     } else {
-        let input = if f.kind == FilterKind::Period { "type=\"date\"" } else { "type=\"number\" step=\"any\"" };
         out.push_str(&format!("<b>{label}</b>"));
-        for (end, word, now) in [("from", &w.from, set.and_then(|s| s.from.as_ref())), ("to", &w.to, set.and_then(|s| s.to.as_ref()))] {
-            out.push_str(&format!(
-                "<label><span>{}</span><input {input} data-end=\"{end}\" data-at=\"{id}:{end}\" aria-label=\"{label}: {}\" value=\"{}\"></label>",
-                escape(word),
-                escape(word),
-                escape(&now.map(shown).unwrap_or_default())
-            ));
-        }
+    }
+    if f.kind == FilterKind::Values {
+        list(&mut out, &id, &label, set, offers, panel, w);
+    } else {
+        ends(&mut out, &id, &label, f.kind, set, w);
+    }
+    if opens {
+        out.push_str("</div></details>");
     }
     if set.is_some() {
         out.push_str(&format!("<button type=\"button\" data-clear=\"{}\" aria-label=\"{1}\" title=\"{1}\">×</button>", escape(&f.field), escape(&w.clear.replace("{}", &f.label))));
     }
     out.push_str("</div>");
     out
+}
+
+/// The values to tick. `id` and `label` are escaped.
+fn list(out: &mut String, id: &str, label: &str, set: Option<&Slicer>, offers: Option<&Offered>, panel: bool, w: &Words) {
+    let ticked: Vec<String> = set.map(|s| s.values.iter().map(shown).collect()).unwrap_or_default();
+    // What is ticked stays in the list whatever the Backend offers, so it can be unticked.
+    let mut values = offers.map(|o| o.values.clone()).unwrap_or_default();
+    let missing: Vec<String> = ticked.iter().filter(|t| !values.contains(t)).cloned().collect();
+    values.splice(0..0, missing);
+    if panel && values.len() > FIND_OVER {
+        out.push_str(&format!("<input type=\"search\" data-find data-at=\"{id}?\" placeholder=\"{0}\" aria-label=\"{label}: {0}\">", escape(&w.find)));
+    }
+    for v in &values {
+        let text = escape(v);
+        out.push_str(&format!(
+            "<label><input type=\"checkbox\" value=\"{text}\" data-at=\"{id}={text}\"{}>{text}</label>",
+            if ticked.contains(v) { " checked" } else { "" }
+        ));
+    }
+    let say = match offers {
+        None => Some(&w.asking),
+        Some(Offered { problem: Some(p), .. }) => Some(p),
+        Some(o) if o.cut => Some(&w.more),
+        Some(_) if values.is_empty() => Some(&w.no_values),
+        Some(_) => None,
+    };
+    if let Some(s) = say {
+        out.push_str(&format!("<p>{}</p>", escape(s)));
+    }
+}
+
+/// The two ends of a range or a period.
+fn ends(out: &mut String, id: &str, label: &str, kind: FilterKind, set: Option<&Slicer>, w: &Words) {
+    let input = if kind == FilterKind::Period { "type=\"date\"" } else { "type=\"number\" step=\"any\"" };
+    for (end, word, now) in [("from", &w.from, set.and_then(|s| s.from.as_ref())), ("to", &w.to, set.and_then(|s| s.to.as_ref()))] {
+        out.push_str(&format!(
+            "<label><span>{0}</span><input {input} data-end=\"{end}\" data-at=\"{id}:{end}\" aria-label=\"{label}: {0}\" value=\"{1}\"></label>",
+            escape(word),
+            escape(&now.map(shown).unwrap_or_default())
+        ));
+    }
 }

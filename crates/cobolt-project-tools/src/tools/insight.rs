@@ -160,7 +160,7 @@ pub fn tools() -> Vec<Tool> {
         ),
         tool(
             "insight_add_filter",
-            "Give an insight a filter its readers set in the page's filter bar (spec 124): a field of its queries, chosen \
+            "Give an insight a filter its readers set in the page's filters (spec 124): a field of its queries, chosen \
              from a list of values, a range of numbers or a period of days. It narrows every visual whose query has a field \
              of that name, on every page, and leaves the others alone. Refused for a field no query of the insight has, or \
              that has a filter already. insight_describe lists the filters; insight_apply_patch on /filters changes or \

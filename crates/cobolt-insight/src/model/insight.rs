@@ -53,9 +53,13 @@ pub struct Insight {
     /// The named queries the visuals read (§7.4).
     #[serde(default)]
     pub queries: Vec<Query>,
-    /// The filters the page offers its readers, in the filter bar's order (spec 124 R10).
+    /// The filters the page offers its readers, in the order they are shown (spec 124 R10).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub filters: Vec<InsightFilter>,
+    /// Where the page shows them. Unset, as in an insight made before the panel, is the bar above the page; the first
+    /// filter of an insight that says nothing asks for the panel ([`crate::filters::add_patch`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filters_at: Option<FiltersAt>,
     /// The pictures its paper pages print, by name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pictures: super::picture::Pictures,
@@ -76,7 +80,7 @@ pub struct Insight {
     pub theme: Theme,
 }
 
-/// A filter of the page's filter bar (spec 124 R10, R11): a field the reader narrows the page by. It applies to
+/// A filter of the page (spec 124 R10, R11): a field the reader narrows the page by. It applies to
 /// every visual whose query has a field of that name, as a slicer does ([`crate::cross::reach`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -90,6 +94,36 @@ pub struct InsightFilter {
     /// What the page starts with; unset starts with every row.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default: Option<FilterDefault>,
+}
+
+/// Where a page shows its filters.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FiltersAt {
+    /// A bar above the page.
+    #[default]
+    Bar,
+    /// A panel at the page's left, which the reader can fold to give the visuals its width.
+    Panel,
+    /// The panel, folded when the page opens.
+    Folded,
+}
+
+impl FiltersAt {
+    pub const ALL: [FiltersAt; 3] = [FiltersAt::Panel, FiltersAt::Folded, FiltersAt::Bar];
+
+    /// The word the file has.
+    pub fn name(self) -> &'static str {
+        match self {
+            FiltersAt::Bar => "bar",
+            FiltersAt::Panel => "panel",
+            FiltersAt::Folded => "folded",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<FiltersAt> {
+        FiltersAt::ALL.into_iter().find(|a| a.name() == name)
+    }
 }
 
 /// What a filter lets the reader choose.

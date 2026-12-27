@@ -127,7 +127,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
    splitter on its right edge) or the default (T47). A folded card is a strip with its number, its title and its chevron
    (T48); its splitter stays, so dragging it out opens the card again. */
 .main {
-  --c-data: var(--c-data-user, 206px); --c-wells: var(--c-wells-user, 220px); --c-visuals: var(--c-visuals-user, 268px);
+  --c-data: var(--c-data-user, 230px); --c-wells: var(--c-wells-user, 220px); --c-visuals: var(--c-visuals-user, 268px);
   flex: 1; min-height: 0; display: grid;
   grid-template-columns: var(--c-data) 10px var(--c-wells) 10px var(--c-visuals) 10px minmax(0, 1fr);
 }
@@ -298,6 +298,58 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .ctx > .status { flex: 1 1 100px; max-width: none; text-align: right; }
 .pane > .empty:first-child { margin-top: 0; }
 .rls { font-size: 11.5px; color: var(--muted); }
+/* The filters in Design: the panel readers have, at the stage's left, where the developer writes them (`filters.rs`). */
+.stagerow { flex: 1; min-height: 0; display: flex; gap: 10px; }
+.stagerow > .viewport { min-width: 0; }
+.fside.pr-insight-side { position: static; width: 262px; max-height: 100%; align-self: flex-start; font-size: 12.5px; background: var(--panel); border-color: var(--line); }
+.fside.pr-insight-side.pr-folded { width: 42px; }
+.fside.over { outline: 2px dashed var(--accent); outline-offset: -3px; }
+.fside .pr-insight-side-list, .fside .pr-insight-rail-list { border-color: var(--line); }
+.fside .pr-insight-filter { border-color: var(--line); background: transparent; }
+.fside .pr-insight-filter > button { border: 0; border-radius: 7px; background: transparent; color: var(--muted); display: grid; place-items: center; cursor: pointer; }
+.fside .pr-insight-filter > button:hover { background: var(--hi2); color: var(--bad); }
+.fside .pr-insight-filter > button .i { width: 15px; height: 15px; }
+.fside .pr-insight-rail .pr-insight-set { background: var(--hi2); color: var(--accent); }
+.fside .fed { padding: 2px 10px 12px 12px; }
+.fside .fed > label, .fside .fends label, .fside .pr-insight-side-foot label { display: block; color: var(--muted); font-size: 11.5px; margin: 0 0 8px; }
+.fside .pr-insight-side-foot label { margin: 0; }
+.fside .fed input:not([type="checkbox"]), .fside select { display: block; width: 100%; box-sizing: border-box; margin-top: 3px; }
+.fside .fends { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.fside .fends label { margin: 0; min-width: 0; }
+.fside fieldset { border: 0; margin: 0 0 10px; padding: 0; min-width: 0; }
+.fside legend { padding: 0 0 4px; color: var(--muted); font-size: 11.5px; }
+.fside legend small { color: var(--faint); font-size: 11px; }
+.fside .pr-insight-offer { padding: 0; max-height: 190px; }
+.fside .fed input:not([type="checkbox"]), .fside select { font-size: 12.5px; color: var(--fg); background: var(--hi); border: 1px solid var(--line2); border-radius: 8px; padding: 6px 8px; }
+.fside input[type="checkbox"] { accent-color: var(--accent); }
+.fside .fmove { display: flex; gap: 6px; }
+.fside .fmove .btn { width: auto; height: auto; flex: 1; justify-content: center; border: 1px solid var(--line2); border-radius: 9px; background: var(--hi); font-size: 11.5px; font-weight: 600; }
+.fside .fmove .btn:disabled { opacity: .45; cursor: default; }
+.fside .fnone { margin: 0; padding: 12px 14px; color: var(--muted); }
+.fside .fadd { padding: 10px; }
+.fside .fadd > summary { list-style: none; width: 100%; box-sizing: border-box; justify-content: center; }
+.fside .fadd > summary::-webkit-details-marker { display: none; }
+.fside .fadd > div { max-height: 240px; overflow: auto; margin-top: 6px; scrollbar-width: thin; }
+.fside .fadd > div button { display: flex; width: 100%; justify-content: space-between; gap: 8px; padding: 6px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--fg); text-align: left; cursor: pointer; }
+.fside .fadd > div button:hover { background: var(--hi2); }
+.fside .fadd > div span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fside .fadd code { color: var(--faint); font-size: 10.5px; flex: none; }
+/* The funnel beside a field: seen on the field's row, and always while the field has a filter. */
+.flds li { display: flex; align-items: center; }
+.flds li > .fld { flex: 1; min-width: 0; }
+.fun { flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--faint); display: grid; place-items: center; cursor: pointer; opacity: .45; }
+.fun .i { width: 13px; height: 13px; }
+.flds li:hover > .fun, .fun:focus-visible { opacity: 1; }
+.fun:hover { background: var(--hi2); color: var(--fg); }
+.fun.on { opacity: 1; color: var(--accent); }
+.fun.on .i { fill: currentColor; }
+/* In Preview the readers' sheet stays inside the phone, and their panel inside the window. */
+.canvas { --pr-insight-ground: var(--bg); }
+.canvas .pr-insight-side { max-height: calc(100vh - 210px); }
+.canvas .pr-insight-side.pr-sheet { position: absolute; max-height: none; border-radius: 15px 0 0 15px; }
+.canvas .pr-insight-side.pr-sheet.pr-shown { box-shadow: 0 0 0 1200px rgba(0, 0, 0, .5); }
+.canvas:has(.pr-sheet) { overflow: clip; }
+.canvas .pr-insight-filters-open:not([hidden]) { margin-bottom: 10px; }
 .viewport { flex: 1; min-height: 0; overflow: auto; border-radius: 14px; padding: 4px 2px 24px; }
 .device { margin: 0 auto; transition: max-width .35s cubic-bezier(.2, .8, .2, 1); }
 .device[data-ff="tablet"] { max-width: 834px; }
@@ -587,16 +639,6 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
 .fsourcenew { margin: 0; }
 .fuse { width: 100%; margin-top: 8px; }
 .fuse.on { background: var(--hi2); }
-.ffilters { border-top: 1px solid var(--line); margin-top: 14px; }
-.ffilter { border: 1px solid var(--line2); border-radius: 8px; margin: 0 0 6px; padding: 0 8px; background: var(--hi); }
-.ffilter summary { cursor: pointer; padding: 7px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ffilter summary small { color: var(--muted); }
-.ffilter label { display: block; color: var(--muted); font-size: 12px; margin: 0 0 6px; }
-.ffilter label > input, .ffilter label > select { margin-top: 3px; }
-.ffilter fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
-.ffilter legend { color: var(--muted); font-size: 12px; padding: 0 0 3px; }
-.ffilter textarea { resize: vertical; color: inherit; }
-.ffilter .btn { width: 100%; margin: 2px 0 8px; }
 .shost { flex: 1; min-height: 0; }
 .shost[hidden] { display: none; }
 .smain { height: 100%; display: flex; flex-direction: column; min-height: 0; }

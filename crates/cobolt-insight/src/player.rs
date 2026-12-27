@@ -51,9 +51,12 @@ pub struct PlayerInsight {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refresh: Option<String>,
     pub pages: Vec<Page>,
-    /// The filter bar's filters (spec 124 R16): each names a field, as the visuals do.
+    /// The page's filters (spec 124 R16): each names a field, as the visuals do.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub filters: Vec<InsightFilter>,
+    /// Where the page shows them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filters_at: Option<crate::model::insight::FiltersAt>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pictures: crate::model::Pictures,
     /// The Backend keeps notes for this version ([`crate::notes`]).
@@ -150,6 +153,7 @@ impl PlayerDoc {
                 refresh: insight.refresh.clone(),
                 pages: insight.pages.clone(),
                 filters: insight.filters.clone(),
+                filters_at: insight.filters_at,
                 pictures: insight.pictures.clone(),
                 notes: insight.notes,
                 ask: insight.ask,

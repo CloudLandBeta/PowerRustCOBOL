@@ -10,7 +10,7 @@
 use serde_json::{json, Value};
 
 use crate::fields::QueryField;
-use crate::model::insight::{FilterDefault, FilterKind, Insight, InsightFilter};
+use crate::model::insight::{FilterDefault, FilterKind, FiltersAt, Insight, InsightFilter};
 use crate::validate::default_problem;
 
 /// The fields a new filter may have: each field of the insight's queries once, by name, that has no filter yet.
@@ -58,13 +58,36 @@ pub fn make(insight: &Insight, fields: &[QueryField], new: New) -> Result<Insigh
     Ok(InsightFilter { id, field: new.field.to_string(), label, kind, default: new.default })
 }
 
-/// The patch that adds `filter` after the others. A draft without a filter has no `filters`, so the first one makes it.
+/// The patch that adds `filter` after the others. A draft without a filter has no `filters`, so the first one makes it,
+/// and puts them in the panel at the page's left unless the draft says where they go.
 pub fn add_patch(insight: &Insight, filter: &InsightFilter) -> Value {
     if insight.filters.is_empty() {
-        json!([{ "op": "add", "path": "/filters", "value": [filter] }])
+        let mut patch = json!([{ "op": "add", "path": "/filters", "value": [filter] }]);
+        if insight.filters_at.is_none() {
+            patch.as_array_mut().expect("a list").push(place_patch(FiltersAt::Panel));
+        }
+        patch
     } else {
         json!([{ "op": "add", "path": "/filters/-", "value": filter }])
     }
+}
+
+/// The operation that puts the filters at `at`.
+pub fn place_patch(at: FiltersAt) -> Value {
+    json!({ "op": "add", "path": "/filters_at", "value": at.name() })
+}
+
+/// The patch that moves the filter `id` one place up or down the list; nothing for one that is at that end already.
+pub fn move_patch(insight: &Insight, id: &str, up: bool) -> Result<Value, String> {
+    let i = index_of(insight, id)?;
+    let j = if up { i.checked_sub(1) } else { Some(i + 1).filter(|j| *j < insight.filters.len()) };
+    Ok(match j {
+        None => json!([]),
+        Some(j) => json!([
+            { "op": "replace", "path": format!("/filters/{i}"), "value": insight.filters[j] },
+            { "op": "replace", "path": format!("/filters/{j}"), "value": insight.filters[i] },
+        ]),
+    })
 }
 
 /// Where the filter `id` is, or that the insight has none of that id.
