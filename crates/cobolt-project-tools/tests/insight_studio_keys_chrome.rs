@@ -70,6 +70,15 @@ fn status(page: &mut cdp::Page) -> String {
     page.eval("(document.querySelector('#app .status') || {}).textContent || ''").unwrap().as_str().unwrap_or("").to_string()
 }
 
+/// The Studio's line comes to start with `start`. When it does not, what a key's meaning depends on is said: the text
+/// selected in the page and what has the keyboard.
+fn says(page: &mut cdp::Page, start: &str) {
+    if let Err(e) = page.wait_for(&format!("document.querySelector('#app .status')?.textContent.startsWith({start:?})"), 5) {
+        let at = page.eval("JSON.stringify({ selected: String(getSelection()), keyboard: document.activeElement?.outerHTML.slice(0, 200), focus: document.hasFocus() })");
+        panic!("{e}: the line says {:?}; {at:?}", status(page));
+    }
+}
+
 fn select(page: &mut cdp::Page, visual: &str) {
     page.click_at(&format!(
         "(() => {{ const c = document.querySelector('.canvas .pr-insight-card[data-visual={visual:?}]'); if (!c) return null; const b = c.getBoundingClientRect(); return {{ x: b.x, y: b.y, width: Math.min(b.width, 40), height: Math.min(b.height, 30) }}; }})()"
@@ -130,7 +139,7 @@ fn the_studios_keys_remove_cut_copy_paste_and_undo_a_visual() {
     key(&mut page, "Delete", "Delete", 46, NONE);
     wait_cards(&mut page, "Delete did not remove the visual", |c| c.len() == before.len() - 1 && !c.contains(&first));
     assert!(!draft_visuals(&draft).contains(&first), "removed from the draft on disk");
-    assert!(status(&mut page).starts_with("Removed “"), "{}", status(&mut page));
+    says(&mut page, "Removed “");
     key(&mut page, "z", "KeyZ", 90, CTRL);
     wait_cards(&mut page, "Ctrl+Z did not bring it back", |c| c.len() == before.len() && c.contains(&first));
     assert!(draft_visuals(&draft).contains(&first));
@@ -139,7 +148,7 @@ fn the_studios_keys_remove_cut_copy_paste_and_undo_a_visual() {
     select(&mut page, &first);
     key(&mut page, "x", "KeyX", 88, CMD);
     wait_cards(&mut page, "⌘X did not cut the visual", |c| !c.contains(&first));
-    assert!(status(&mut page).starts_with("Cut “"), "{}", status(&mut page));
+    says(&mut page, "Cut “");
     key(&mut page, "v", "KeyV", 86, CMD);
     wait_cards(&mut page, "⌘V did not paste the cut visual", |c| c.len() == before.len() && c.contains(&first));
     page.wait_for(&format!("!!document.querySelector('.canvas .pr-insight-card.selected[data-visual={first:?}]')"), 10).expect("the pasted visual comes up selected");
@@ -147,7 +156,7 @@ fn the_studios_keys_remove_cut_copy_paste_and_undo_a_visual() {
 
     // ⌘C / Ctrl+C copies it; ⌘V / Ctrl+V pastes a copy with a new id.
     key(&mut page, "c", "KeyC", 67, CTRL);
-    assert!(status(&mut page).starts_with("Copied “"), "{}", status(&mut page));
+    says(&mut page, "Copied “");
     key(&mut page, "v", "KeyV", 86, CTRL);
     let copied = format!("{first}-copy");
     wait_cards(&mut page, "Ctrl+V did not paste a copy", |c| c.len() == before.len() + 1 && c.contains(&copied));
@@ -155,8 +164,9 @@ fn the_studios_keys_remove_cut_copy_paste_and_undo_a_visual() {
 
     // Backspace in a field of the Visuals card is the field's.
     let n = cards(&mut page).len();
-    page.click_at("(() => { const i = document.querySelector('.fmt input[type=text], .fmt input:not([type])'); if (!i) return null; const b = i.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; })()")
+    page.click_at("(() => { const i = document.querySelector('.fmt input[type=text], .fmt input:not([type])'); if (!i) return null; i.scrollIntoView({ block: 'center' }); const b = i.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; })()")
         .expect("the visual's settings have a text field");
+    page.wait_for("document.activeElement.matches('.fmt input')", 10).expect("the field has the keyboard");
     key(&mut page, "Backspace", "Backspace", 8, NONE);
     std::thread::sleep(std::time::Duration::from_millis(800));
     assert_eq!(cards(&mut page).len(), n, "Backspace in a field removes no visual");

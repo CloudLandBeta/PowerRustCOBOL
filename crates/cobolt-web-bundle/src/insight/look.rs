@@ -147,10 +147,16 @@ function prTurns(root, o) {
     held = null;
     if (!moved) return;
     body.classList.remove('pr-turning');
-    // The click that ends the drag selects nothing.
+    // The click that ends the drag selects nothing. The next press is a click of its own: on a busy computer it can come
+    // before the timer, and what it was on would not hear of it.
     const swallow = (c) => c.stopPropagation();
+    const over = () => {
+      removeEventListener('click', swallow, { capture: true });
+      removeEventListener('pointerdown', over, { capture: true });
+    };
     addEventListener('click', swallow, { capture: true, once: true });
-    setTimeout(() => removeEventListener('click', swallow, { capture: true }), 0);
+    addEventListener('pointerdown', over, { capture: true });
+    setTimeout(over, 0);
     if (view) o.done(visualOf(body), view);
   };
   root.addEventListener('pointerup', release);

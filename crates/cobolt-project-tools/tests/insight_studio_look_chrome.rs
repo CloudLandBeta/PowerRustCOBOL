@@ -377,8 +377,9 @@ fn a_visual_is_made_and_changed_card_by_card() {
     let folded = "[...document.querySelectorAll('.card')].every((c) => c.getBoundingClientRect().width < 50)";
     s.wait(folded, "the cards were not hidden");
     assert_eq!(s.eval("document.querySelector('[data-toggle=all]').textContent"), "Show panels");
-    s.eval("location.reload(); true");
-    s.wait(&format!("!!document.querySelector('.canvas [data-visual=\"v-donut\"] svg') && {folded}"), "it was not remembered");
+    // The mark goes with the page: what is waited for is the new page's, not the old one's while it is still there.
+    s.eval("window.before = true; location.reload(); true");
+    s.page.wait_through_navigation(&format!("!window.before && !!document.querySelector('.canvas [data-visual=\"v-donut\"] svg') && {folded}"), 10).unwrap_or_else(|e| panic!("it was not remembered: {e}"));
     s.click("[data-toggle=\"all\"]");
     // A narrow window stacks them, each open and none cut at the side.
     for (width, name) in [(1100, "16-narrow"), (700, "17-stacked")] {
@@ -435,12 +436,15 @@ fn themes_controls_places_and_movement_work_as_a_developer_uses_them() {
     s.eval(&format!("document.querySelector({deep:?}).scrollIntoView({{ block: 'center' }}); true"));
     let before = s.eval(&picture);
     let r = s.rect(&deep);
+    // A busy computer runs its timers late: the click after the drag is heard all the same (BUG-049).
+    s.eval("window.soon = window.setTimeout; window.setTimeout = (f, ms, ...a) => window.soon(f, ms || 3000, ...a); true");
     s.drag((r[0] + r[2] / 2.0, r[1] + r[3] / 2.0), (-150.0, 0.0));
     s.wait(&format!("{picture} !== {before}"), "it does not turn in Preview");
     assert_eq!(s.eval("document.querySelectorAll('.canvas .pr-insight-chip').length"), 0, "a drag selects nothing");
     s.shot("00-turned-preview");
     s.click("[data-mode=\"design\"]");
     s.wait(&format!("!document.querySelector('.canvas .pr-insight-filters') && !!document.querySelector({deep:?})"), "Design did not come back");
+    s.eval("window.setTimeout = window.soon; true");
     s.kept("v-3d", "Preview changed the draft", |v| v["view"].is_null());
     s.click(".pgs [data-page=\"regions\"]");
     s.wait("document.querySelectorAll('.canvas [data-visual=\"v-tree\"] svg rect.pr-iv-mark').length === 3", "the treemap did not draw");
@@ -578,8 +582,14 @@ fn themes_controls_places_and_movement_work_as_a_developer_uses_them() {
     s.eval("document.activeElement.blur(); true");
     s.page.call("Input.dispatchKeyEvent", json!({"type": "rawKeyDown", "key": "ArrowDown", "code": "ArrowDown", "windowsVirtualKeyCode": 40})).unwrap();
     s.kept("v-table", "the arrow key did not move it", |v| v["free"]["desktop"]["y"].as_f64() == f["y"].as_f64().map(|y| y - 43.0));
-    // Held down against the page's edge, it stops there.
-    for _ in 0..14 {
+    // Held down against the page's edge, it stops there. A step not yet kept takes no other, so it is held as long as the
+    // machine needs to come back past where the drag began.
+    let until = Instant::now() + Duration::from_secs(20);
+    while s.kept("v-table", "free", |_| true)["free"]["desktop"]["x"].as_f64() > Some(0.0) && Instant::now() < until {
+        s.page.call("Input.dispatchKeyEvent", json!({"type": "rawKeyDown", "key": "ArrowLeft", "code": "ArrowLeft", "windowsVirtualKeyCode": 37, "autoRepeat": true})).unwrap();
+        std::thread::sleep(Duration::from_millis(40));
+    }
+    for _ in 0..2 {
         s.page.call("Input.dispatchKeyEvent", json!({"type": "rawKeyDown", "key": "ArrowLeft", "code": "ArrowLeft", "windowsVirtualKeyCode": 37, "autoRepeat": true})).unwrap();
         std::thread::sleep(Duration::from_millis(40));
     }

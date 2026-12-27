@@ -29,7 +29,7 @@ const state = {
   page: '', ff: 'desktop', messages: new Map(), canvas: null, drawing: 0, tab: 'visual', preview: false, unanswered: false,
   // Preview's reader (T55): each visual's last answer (to redraw its highlight, to brush it), the chips, the
   // document and page the part's session belongs to, and a brush being dragged.
-  answers: new Map(), chips: [], openedDoc: '', openedPage: '', holder: null, brushing: null, suppressClick: false,
+  answers: new Map(), asked: new Map(), chips: [], openedDoc: '', openedPage: '', holder: null, brushing: null, suppressClick: false,
   panes: loadPanes(),
   // The new visual being put together while none is selected: its query and fields, as format.rs answered it. And the Page
   // panel, open or not.
@@ -171,11 +171,15 @@ function showBoard() {
 async function ask(root, generation, r) {
   if (r.paper) return askSheets(root, generation, r);
   if (state.canvas.broken[r.visual]) return message(root, r.visual, state.canvas.broken[r.visual]);
+  // The canvas is still this one, and nothing newer was asked of this visual.
+  const mine = {};
+  state.asked.set(r.visual, mine);
+  const live = () => generation === state.drawing && state.asked.get(r.visual) === mine;
   if (r.error) return message(root, r.visual, r.error);
   cardOf(root, r.visual)?.querySelector('.pr-insight-body')?.classList.add('pr-insight-busy');
   try {
     const out = await call('api/call', { id: state.id, frame: r.frame });
-    if (generation !== state.drawing) return; // the canvas was drawn again meanwhile
+    if (!live()) return;
     const answer = JSON.parse(part.answer(out.returning));
     if (answer.status === '90' || answer.status === '20') {
       state.answers.delete(r.visual);
@@ -188,7 +192,7 @@ async function ask(root, generation, r) {
     else drawCard(root, r.visual, answer);
   } catch (e) {
     // No answer (the Backend is not up, or failed to start): the canvas asks again when the window is back in front.
-    if (generation === state.drawing) { state.unanswered = true; message(root, r.visual, String((e && e.message) || e)); }
+    if (live()) { state.unanswered = true; message(root, r.visual, String((e && e.message) || e)); }
   }
 }
 

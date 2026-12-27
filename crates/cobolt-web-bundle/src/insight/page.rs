@@ -400,6 +400,7 @@ const state = {
   answers: new Map(), // visual id → its last answer
   messages: new Map(), // visual id → what it says instead of data, kept across a relayout
   running: new Map(), // visual id → its animation's token
+  asked: new Map(), // visual id → its last question's token: a late answer to an older one is not shown
   brushing: null,
   suppressClick: false,
   view: { formFactor: '', mode: 'interactive', kioskSeconds: 30, notes: false, ask: false, export: [] }, // prInsightSetView
@@ -560,16 +561,20 @@ async function askSheets({ visual }) {
 async function ask(request) {
   if (request.paper) return askSheets(request);
   const { visual } = request;
+  const page = state.page;
+  const mine = {};
+  state.asked.set(visual, mine);
   if (request.error) {
     message(visual, request.error);
     return;
   }
   const body = cardOf(visual)?.querySelector('.pr-insight-body');
   body?.classList.add('pr-insight-busy');
-  const page = state.page;
+  // The reader is still on this page, and has asked nothing newer of this visual.
+  const live = () => page === state.page && state.asked.get(visual) === mine;
   try {
     const returning = await host.call(request.frame);
-    if (page !== state.page) return; // the viewer moved on
+    if (!live()) return;
     const answer = JSON.parse(part.answer(returning));
     if (answer.status === '90') {
       message(visual, answer.message || 'The data could not be read.');
@@ -586,7 +591,7 @@ async function ask(request) {
     explainShown(visual);
     animate(visual, answer, previous);
   } catch (e) {
-    if (page === state.page) message(visual, String((e && e.message) || e));
+    if (live()) message(visual, String((e && e.message) || e));
   }
 }
 
@@ -606,6 +611,7 @@ async function show(page) {
   state.answers.clear();
   state.messages.clear();
   state.running.clear();
+  state.asked.clear();
   renderChips([]);
   own.render();
   for (const b of tabs.querySelectorAll('button')) b.setAttribute('aria-current', b.dataset.page === page ? 'page' : 'false');
@@ -721,6 +727,9 @@ pages.addEventListener('click', (e) => {
   if (!mark || !card) return;
   gesture('select', { visual: card.dataset.visual, value: mark.dataset.key, add: e.shiftKey });
 });
+
+// Every press is a click of its own: a drag let go outside the pages has no click there, and the next one is not its.
+addEventListener('pointerdown', () => { state.suppressClick = false; }, true);
 
 // Brushing: a drag across a line or area chart selects the period between the points nearest its ends.
 pages.addEventListener('pointerdown', (e) => {

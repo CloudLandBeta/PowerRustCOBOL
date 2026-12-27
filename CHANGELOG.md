@@ -1,6 +1,25 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.302 — 2026-12-25
+
+**Fixed: a filter changed twice in a row could leave the first answer on the screen (BUG-028).**
+
+- When the Backend answered the older question after the newer one, the visual showed the older data under the newer filter. A visual now shows only the answer to the last question asked of it, on a published page and in the Studio.
+- Publish the insight again to correct its page.
+
+**Fixed: "Build PowerRustCOBOL (all platforms)" failed on GitHub.**
+
+- The job that tests the Backend runner did not install the ALSA headers that the sound library needs.
+- On Windows, Git wrote the text files with CRLF line ends, and three tests that read them failed. `.gitattributes` now has every file checked out as it is committed.
+- Two tests of the Insight Studio counted on a fast computer, and one clicked a field outside the window. `PRC_CPU_SLOWDOWN=6` runs the browser tests in a page six times slower, to see such faults on a developer's machine.
+
+**Fixed: a click right after a drag in an insight could do nothing (BUG-049).**
+
+- On a busy computer, the first click after turning a 3D chart was lost: on a button of the Studio, or on another visual of the page.
+- On a published page, the first click on a visual was lost after a period was dragged on a line or an area and let go outside the visuals.
+- Publish the insight again to correct its page.
+
 ## 2.1.301 — 2026-12-25
 
 **A new filter on a date starts with the current month.**

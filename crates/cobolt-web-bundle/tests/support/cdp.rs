@@ -129,6 +129,10 @@ impl Chrome {
         // the build workflow's macOS and Windows machines have it on: every test that looks at a running animation failed
         // there. A page is given the preference the tests are written for, whatever the machine's.
         page.call("Emulation.setEmulatedMedia", json!({"features": [{"name": "prefers-reduced-motion", "value": "no-preference"}]}))?;
+        // `PRC_CPU_SLOWDOWN=6` runs the page six times slower: the way to see here what a shared runner's machine does.
+        if let Some(rate) = std::env::var("PRC_CPU_SLOWDOWN").ok().and_then(|v| v.parse::<f64>().ok()) {
+            page.call("Emulation.setCPUThrottlingRate", json!({"rate": rate}))?;
+        }
         Ok(page)
     }
 }
