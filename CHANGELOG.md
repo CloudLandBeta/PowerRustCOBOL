@@ -13,6 +13,7 @@
 - The job that tests the Backend runner did not install the ALSA headers that the sound library needs.
 - On Windows, Git wrote the text files with CRLF line ends, and three tests that read them failed. `.gitattributes` now has every file checked out as it is committed.
 - Two tests of the Insight Studio counted on a fast computer, and one clicked a field outside the window. `PRC_CPU_SLOWDOWN=6` runs the browser tests in a page six times slower, to see such faults on a developer's machine.
+- The Intel Mac package was cancelled at its limit of three hours, with only the installer left to make. The limit is now five hours.
 
 **Fixed: a click right after a drag in an insight could do nothing (BUG-049).**
 
