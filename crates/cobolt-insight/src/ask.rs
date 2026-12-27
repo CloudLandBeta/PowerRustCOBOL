@@ -42,7 +42,7 @@ const MAX_FILTERS: usize = 8;
 const MAX_VALUES: usize = 50;
 
 /// The kinds a plan may name, and when each one answers best: what the model chooses by.
-const KINDS: [(VisualKind, &str); 13] = [
+const KINDS: [(VisualKind, &str); 14] = [
     (VisualKind::Kpi, "one total; measure2 is its target or its comparison"),
     (VisualKind::Gauge, "one total against a target (measure2)"),
     (VisualKind::Column, "a measure for each value of a dimension, few values; dim2 splits each into series"),
@@ -54,6 +54,7 @@ const KINDS: [(VisualKind, &str); 13] = [
     (VisualKind::Heatmap, "a measure for each pair of two dimensions"),
     (VisualKind::Bar3d, "a measure for each pair of two dimensions, as columns in space"),
     (VisualKind::Scatter, "how two measures relate, a dot for each value of dim"),
+    (VisualKind::Map, "a measure by country, on a map of the world; only for a dimension that holds countries"),
     (VisualKind::Cloud, "the values of a dimension as words, each as large as its measure: topics, tags, names; not for comparing"),
     (VisualKind::Table, "the exact numbers, or several measures at once"),
 ];

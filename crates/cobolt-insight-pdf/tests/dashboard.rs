@@ -31,12 +31,14 @@ fn doc() -> PlayerDoc {
     let sources: Vec<DataSource> = ["LEDGER", "CUSTMAST", "TICKETS", "TARGETS"].iter().map(|n| DataSource::from_toml(&example(&format!("datasources/{n}.cdsrc"))).unwrap()).collect();
     let model = SemanticModel::from_toml(&example("models/sales.csem")).unwrap();
     let mut insight = Insight::from_json(&example("sales-performance-2026/insight.cins")).unwrap();
-    // The example has no word cloud: its treemap is one too.
+    // The example has no word cloud and no map: its treemap is one of each too.
     for page in &mut insight.pages {
         if let Some(tree) = page.visuals.iter().find(|v| v.id == "v-tree") {
             let mut cloud = Visual { id: "v-cloud".into(), kind: VisualKind::Cloud, ..tree.clone() };
             cloud.layout.values_mut().for_each(|c| c.y += 100);
-            page.visuals.push(cloud);
+            let mut map = Visual { id: "v-map".into(), kind: VisualKind::Map, map: Some("US".into()), ..tree.clone() };
+            map.layout.values_mut().for_each(|c| c.y += 200);
+            page.visuals.extend([cloud, map]);
         }
     }
     PlayerDoc::freeze(&insight, &Catalog::new(&sources, Some(&model)).unwrap()).unwrap()
@@ -52,6 +54,8 @@ fn answers() -> BTreeMap<String, Value> {
         out.entry(c["visual"].as_str().unwrap().to_owned()).or_insert_with(|| json!({ "IA-STATUS": "00", "IA-TRUNCATED": "N", "IA-MESSAGE": "", "IA-JSON": body }));
     }
     out.insert("v-cloud".into(), out["v-tree"].clone());
+    let states = json!({ "columns": ["channel", "revenue"], "rows": [["California", 400], ["Texas", 100]] }).to_string();
+    out.insert("v-map".into(), json!({ "IA-STATUS": "00", "IA-TRUNCATED": "N", "IA-MESSAGE": "", "IA-JSON": states }));
     out
 }
 

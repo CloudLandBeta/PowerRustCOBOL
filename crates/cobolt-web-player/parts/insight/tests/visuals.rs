@@ -53,8 +53,8 @@ fn golden_cases() -> Vec<Value> {
     doc["cases"].as_array().expect("cases.json has cases").clone()
 }
 
-/// The kinds the example draws: all but the word cloud and the narrative, which have tests of their own.
-const IN_EXAMPLE: usize = DRAWN.len() - 2;
+/// The kinds the example draws: all but the word cloud, the narrative and the map, which have tests of their own.
+const IN_EXAMPLE: usize = DRAWN.len() - 3;
 
 /// `(name, page, visual, answer, width, height)`: one of each kind the player draws, from the shared cases.
 fn cases() -> Vec<(String, String, String, Answered, f64, f64)> {
@@ -466,6 +466,75 @@ fn a_word_cloud_writes_each_value_as_large_as_it_is_worth() {
     assert!(n > 3 && small.contains(&format!(">+{}<", 150 - n)), "{n} of 150: {small}");
     // Nothing at all still draws.
     assert!(written(&p.draw(&request("regions", "v-tree", &answer(&["channel", "revenue"], json!([])), 300.0, 200.0)).unwrap().markup).is_empty());
+}
+
+/// The example's player with the treemap shown as a map of `key`, and `change` made to its insight.
+fn map(key: Option<&str>, labels: bool, change: impl Fn(&mut Insight)) -> Player {
+    player_with(|i| {
+        change(i);
+        let v = i.pages.iter_mut().flat_map(|p| p.visuals.iter_mut()).find(|v| v.id == "v-tree").unwrap();
+        (v.kind, v.map, v.labels) = (cobolt_insight::model::VisualKind::Map, key.map(str::to_string), labels);
+    })
+}
+
+/// The regions with a value: the name each is known by, its color and what its tooltip says.
+fn shaded(m: &str) -> Vec<(String, Rgb, String)> {
+    let of = |t: &str| Some((attr(t, "data-key")?.to_string(), hex(attr(t, "fill")?), t.split("<title>").nth(1)?.split('<').next()?.to_string()));
+    m.split("<path ").skip(1).flat_map(|p| p.split("<circle ")).filter_map(|t| of(&format!("<path {t}"))).collect()
+}
+
+/// The map: one country alone, its states cut out by lines, each as dark as its measure and selectable; those the data
+/// does not have are there too, near the card's color; a name or a code finds a state; what is no state is counted.
+#[test]
+fn a_map_shades_each_region_by_its_measure() {
+    let a = answer(&["channel", "revenue"], json!([["California", 400], ["TX", 100], ["texas", 60], ["Rhode Island", 50], ["Ohio", null], ["Nowhere <x>", 5]]));
+    let p = map(Some("US"), false, |_| {});
+    let m = p.draw(&request("regions", "v-tree", &a, 560.0, 360.0)).unwrap();
+    golden("map.svg", &m.markup).unwrap();
+    well_formed("map", &m.markup).unwrap();
+    let of = shaded(&m.markup);
+    let named = |n: &str| of.iter().find(|r| r.0 == n).unwrap_or_else(|| panic!("{n}: {of:?}"));
+    assert_eq!(of.len(), 3, "{of:?}");
+    assert_eq!((named("California").2.as_str(), named("TX").2.as_str()), ("California: 400", "TX + texas: 160"));
+    // The larger, the farther from the card, and one with no value the nearest of all.
+    let card = hex(&m.colors.card);
+    let far = |c: Rgb| contrast::ratio(c, card);
+    let ohio = m.markup.split("<path ").find(|t| t.contains("<title>Ohio</title>")).unwrap();
+    assert!(far(named("California").1) > far(named("TX").1) && far(named("TX").1) > far(named("Rhode Island").1));
+    assert!(far(named("Rhode Island").1) > far(hex(attr(&format!("<path {ohio}"), "fill").unwrap())) && !ohio.contains("data-key"));
+    assert_eq!(m.markup.matches("<title>").count(), 51 + 1, "the 50 states and the District of Columbia, and what is none of them");
+    assert!(m.markup.contains("<title>Nowhere &lt;x&gt;</title>") && m.markup.contains(">+1<") && !m.markup.contains("pr-iv-on"), "{}", &m.markup[m.markup.len() - 400..]);
+    // The names, on request, where they fit; over the color of each they can be read.
+    let l = map(Some("us"), true, |_| {}).draw(&request("regions", "v-tree", &a, 900.0, 560.0)).unwrap().markup;
+    assert!(l.contains(">California<") && l.contains(">400<") && !l.contains(">Rhode Island<"), "{}", &l[l.len() - 900..]);
+    // Part of the way in, a region is between the card's color and its own.
+    let half = p.draw(&DrawRequest { t: 0.4, ..request("regions", "v-tree", &a, 560.0, 360.0) }).unwrap().markup;
+    assert!(far(shaded(&half)[0].1) < far(of[0].1));
+}
+
+/// The world is the map nobody chose; one of the insight's own goes before the product's; and it says why it draws none.
+#[test]
+fn a_map_is_of_the_area_chosen() {
+    let a = answer(&["channel", "revenue"], json!([["Brazil", 3], ["DEU", 2], ["Côte d'Ivoire", 1]]));
+    let r = |a: &Answered| request("regions", "v-tree", a, 700.0, 400.0);
+    let m = map(None, false, |_| {}).draw(&r(&a)).unwrap().markup;
+    assert_eq!(shaded(&m).len(), 3, "{:?}", shaded(&m));
+    let square = |x: f64| json!([[[x, 0.0], [x + 1.0, 0.0], [x + 1.0, 1.0], [x, 1.0], [x, 0.0]]]);
+    let file = json!({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"bairro": "Centro"}, "geometry": {"type": "Polygon", "coordinates": square(0.0)}},
+        {"type": "Feature", "properties": {"bairro": "Lapa"}, "geometry": {"type": "Polygon", "coordinates": square(1.0)}}]});
+    let own = |i: &mut Insight| {
+        i.maps.insert("Bairros".into(), cobolt_insight::maps::build::from_geojson("Bairros", &file.to_string()).unwrap());
+    };
+    let b = answer(&["channel", "revenue"], json!([["LAPA", 3], ["centro", 2]]));
+    let m = map(Some("Bairros"), false, own).draw(&r(&b)).unwrap().markup;
+    assert_eq!(shaded(&m).iter().map(|s| s.0.as_str()).collect::<Vec<_>>(), ["centro", "LAPA"]);
+    let said = map(Some("Bairros"), false, own).draw(&r(&a)).unwrap_err().to_string();
+    assert!(said.contains("None of the 3 values of Channel is a region of the map Bairros"), "{said}");
+    let said = map(Some("Atlantis"), false, |_| {}).draw(&r(&a)).unwrap_err().to_string();
+    assert!(said.contains("The map Atlantis is not in this insight"), "{said}");
+    // Nothing answered: the area alone.
+    assert!(shaded(&map(Some("BR"), false, |_| {}).draw(&r(&answer(&["channel", "revenue"], json!([])))).unwrap().markup).is_empty());
 }
 
 /// The example's player with the treemap shown as a narrative that says `text`, and `change` made to it.

@@ -48,6 +48,7 @@ pub mod flow;
 pub mod formula;
 pub mod layout;
 pub mod look;
+pub mod maps;
 pub mod model;
 pub mod narrative;
 pub mod notes;

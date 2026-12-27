@@ -63,6 +63,9 @@ pub struct Insight {
     /// The pictures its paper pages print, by name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pictures: super::picture::Pictures,
+    /// The maps its developer added, by name, for the ones the product does not have (cities, neighborhoods).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub maps: crate::maps::Areas,
     /// Its readers may write notes to each other about it (M10, [`crate::notes`]). Off unless its developer turns it on;
     /// a version keeps what it was published with.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -303,6 +306,13 @@ pub struct Visual {
     /// What a narrative says ([`crate::narrative`]); unset is the text it starts with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// The area a map draws: one of the insight's own ([`Insight::maps`]) or the product's
+    /// ([`crate::maps::pack`]), as `US`, `europe` or `Bairros`. Unset is the world.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map: Option<String>,
+    /// That area, given to the visual by the document it is read from ([`crate::player::PlayerDoc`]).
+    #[serde(skip)]
+    pub drawn_on: Option<std::sync::Arc<crate::maps::Area>>,
     /// The visual's own look, over the theme's (§4.4, spec 125).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<Style>,
@@ -370,6 +380,8 @@ pub enum VisualKind {
     Cloud,
     /// Words about the data, from a text with its fields in it ([`crate::narrative`]).
     Narrative,
+    /// An area by its regions, each as dark as its measure ([`crate::maps`]).
+    Map,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

@@ -7,7 +7,7 @@
 // The canvas is the player's own insight part (T21–T24), served under part/: it lays the page out, builds
 // each visual's call and draws the answer, exactly as a published insight does. Its calls go through the
 // Studio's server (api/call) to the IDE's development backend.
-import init, { shell, lang, queries_pane, wells_pane, visuals_pane, page_pane, drop_visual, asked_visual, copy_visual, remove_visual, paste_visual, canvas_doc, format_change,
+import init, { shell, lang, queries_pane, wells_pane, visuals_pane, page_pane, drop_visual, asked_visual, copy_visual, remove_visual, paste_visual, canvas_doc, map_for, format_change,
   flow_stage, flow_preview, flow_add, flow_connect, flow_move, flow_remove, flow_unlink, flow_set, flow_formula,
   sources_stage, opening_step, step_hint, filter_panel, filter_add, filter_set, filter_move, filter_place, filter_remove, versions_panel, versions_first,
   look_pane, look_change, look_place, theme_open, theme_check, theme_save, theme_delete,
@@ -202,10 +202,23 @@ async function ask(root, generation, r) {
     // In Preview a visual comes in as it does published; while designing it is simply there.
     if (state.preview && state.entering) grow(root, r.visual, answer);
     else drawCard(root, r.visual, answer);
+    if (!state.preview) findMap(r.visual, answer);
   } catch (e) {
     // No answer (the Backend is not up, or failed to start): the canvas asks again when the window is back in front.
     if (settled()) { state.unanswered = true; message(root, r.visual, String((e && e.message) || e)); }
   }
+}
+
+// A map on which nobody chose the area takes the one that knows the places it was answered: once for each field, so that
+// undoing it holds.
+const mapped = new Set();
+function findMap(visual, answer) {
+  const v = state.opened?.insight?.pages?.flatMap((p) => p.visuals || []).find((x) => x.id === visual);
+  const key = v && v.type === 'map' && !v.map && `${visual} ${v.query} ${v.dim}`;
+  if (!key || mapped.has(key)) return;
+  mapped.add(key);
+  const value = map_for(request({ visual, answer }));
+  if (value) formatSend({ visual, what: 'map', value, slot: '', from: '' });
 }
 
 // The page and its cards wear what the skeleton says.
@@ -867,7 +880,21 @@ function paintFormat() {
   redraw(body, body.parentElement, wells_pane(worked()));
   const tiles = app().querySelector('.pane.visuals');
   redraw(tiles, tiles, visuals_pane(worked()));
+  nameCountries(tiles);
   paintStyle();
+}
+
+// The countries of a map's list go by their names in the Studio's language, in its order.
+function nameCountries(pane) {
+  const list = pane.querySelector('select[data-change="map"] optgroup:last-of-type');
+  if (!list || state.lang === 'en') return;
+  const names = new Intl.DisplayNames([state.lang], { type: 'region', fallback: 'none' });
+  const options = [...list.children];
+  for (const o of options) {
+    const name = names.of(o.value.split('.')[0]);
+    if (name) o.textContent = o.dataset.as ? o.dataset.as.replace('{}', name) : name;
+  }
+  list.append(...options.sort((a, b) => a.textContent.localeCompare(b.textContent, state.lang)));
 }
 
 // A pane of the look (spec 125). What was open, scrolled to and focused stays so: a change draws the pane again.
@@ -1956,6 +1983,15 @@ document.addEventListener('dragend', () => {
   clearWells();
 });
 
+// A map of the insight's own, from a file with its regions' borders.
+document.addEventListener('change', async (ev) => {
+  const file = ev.target.dataset?.mapFile && ev.target.files[0];
+  if (!file) return;
+  const visual = state.selected;
+  const large = file.size > Number(ev.target.dataset.mapFile);
+  const text = large ? '' : await file.text();
+  formatSend({ visual, what: 'map_file', value: JSON.stringify({ name: file.name.replace(/\.[^.]*$/, ''), text, large }), slot: '', from: '' });
+});
 document.addEventListener('change', (ev) => {
   if (ev.target.closest('.card, .page-look') && ev.target.dataset.change) {
     formatChange(ev.target);

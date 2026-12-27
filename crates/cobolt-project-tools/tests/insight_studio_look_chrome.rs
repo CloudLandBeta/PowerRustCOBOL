@@ -473,6 +473,23 @@ fn themes_controls_places_and_movement_work_as_a_developer_uses_them() {
     s.eval("(() => { const e = document.querySelector('.fmt textarea[data-change=text]'); e.value = 'In all: '; e.selectionStart = e.selectionEnd = 8; const i = document.querySelector('.fmt [data-insert]'); i.value = '[revenue]'; i.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
     s.kept("v-treemap", "the field was not put in the text", |v| v["type"] == "narrative" && v["text"] == "In all: [revenue]");
     s.wait(&format!("/^In all: \\D*\\d/.test({said}.trim())"), "the sentence was not filled in");
+    // As a map: the world, which knows one of its months by a country's code; a file with a region for each makes a map of the insight's own.
+    let map = |css: &str| format!(".canvas .selected[data-visual=\"v-treemap\"] {css}");
+    s.click(".tile[data-kind=\"cloud\"]");
+    s.wait(&format!("document.querySelectorAll({:?}).length === 6", map("svg text.pr-iv-word")), "the word cloud did not come back");
+    let words = s.eval("JSON.stringify([...document.querySelectorAll('.canvas .selected[data-visual=\"v-treemap\"] svg text.pr-iv-word')].map((e) => e.textContent.replace(e.querySelector('title')?.textContent || '', '')))");
+    let words: Vec<String> = serde_json::from_str(words.as_str().unwrap()).unwrap();
+    s.click(".tile[data-kind=\"map\"]");
+    s.wait(&format!("document.querySelectorAll({:?}).length === 1 && [...document.querySelectorAll({:?})].some((e) => e.textContent === '+5')", map("svg path.pr-iv-mark[data-key]"), map("svg text")), "the world did not draw");
+    let features: Vec<Value> = words.iter().enumerate().map(|(i, w)| { let (x, y) = ((i % 3) as f64, (i / 3) as f64); json!({"type": "Feature", "properties": {"name": w}, "geometry": {"type": "Polygon", "coordinates": [[[x, y], [x + 1.0, y], [x + 1.0, y + 1.0], [x, y + 1.0], [x, y]]]}}) }).collect();
+    let file = json!({"type": "FeatureCollection", "features": features}).to_string();
+    s.eval(&format!("(() => {{ const e = document.querySelector('.fmt [data-map-file]'); const d = new DataTransfer(); d.items.add(new File([{}], 'Our areas.geojson')); e.files = d.files; e.dispatchEvent(new Event('change', {{ bubbles: true }})); return true; }})()", json!(file)));
+    s.kept("v-treemap", "the file made no map", |v| v["type"] == "map" && v["map"] == "Our areas");
+    s.wait(&format!("document.querySelectorAll({:?}).length === {}", map("svg path.pr-iv-mark[data-key]"), words.len()), "the map did not draw");
+    s.wait("document.querySelector('.fmt [data-change=\"map\"]')?.value === 'Our areas'", "the settings do not say which map it is");
+    s.shot("00-map");
+    s.eval("(() => { const e = document.querySelector('.fmt [data-change=map]'); e.value = 'BR'; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    s.kept("v-treemap", "another map was not chosen", |v| v["map"] == "BR");
     s.eval("document.activeElement.blur(); true");
     s.page.call("Input.dispatchKeyEvent", json!({"type": "rawKeyDown", "key": "Delete", "code": "Delete", "windowsVirtualKeyCode": 46})).unwrap();
     s.wait("!document.querySelector('.canvas [data-visual=\"v-treemap\"]')", "Delete did not remove it");

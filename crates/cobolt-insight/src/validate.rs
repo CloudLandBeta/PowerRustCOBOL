@@ -77,6 +77,12 @@ pub fn validate(insight: &Insight, catalog: &Catalog) -> Vec<Issue> {
         }
     }
 
+    for (name, area) in &insight.maps {
+        if let Some(why) = area.problem() {
+            out.push(issue(format!("maps.{name}"), why));
+        }
+    }
+
     for (p, page) in insight.pages.iter().enumerate() {
         if let Some(paper) = &page.paper {
             paper_page(insight, p, paper, &fields, &ids, &mut out);
@@ -115,6 +121,12 @@ pub fn validate(insight: &Insight, catalog: &Catalog) -> Vec<Issue> {
                         ));
                     }
                     Some(_) => {}
+                }
+            }
+            if visual.kind == crate::model::VisualKind::Map {
+                let key = crate::maps::key_of(visual);
+                if !insight.maps.contains_key(key) && !crate::maps::pack::list().any(|(k, _, _)| k.eq_ignore_ascii_case(key)) {
+                    out.push(issue(format!("{at}.map"), format!("There is no map {key}. It is world, a continent as europe, a country's code as US, or a map of this insight.")));
                 }
             }
             // What a narrative's text names; the slots' own fields are told above.

@@ -398,6 +398,10 @@ fn asked_for(visual: &Visual) -> (Sort, u32) {
     if visual.kind == VisualKind::Narrative {
         return (Sort::Natural, 0);
     }
+    // A map has a place for each, and draws all of them.
+    if visual.kind == VisualKind::Map {
+        return (Sort::Natural, 0);
+    }
     if visual.kind != VisualKind::Cloud {
         return (visual.sort, visual.limit);
     }

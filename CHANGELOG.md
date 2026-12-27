@@ -1,6 +1,17 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.304 — 2026-12-25
+
+**A new visual draws a map of the place you choose, alone, shaded by a measure.**
+
+- **Map**, in the Studio's Visual tab, draws one area cut out from everything around it: the world, a continent, or any country by its states or provinces. Each region is as dark as its measure. With no measure it counts the rows of each place.
+- The Studio finds the map from the data: a field of states of Brazil gets the map of Brazil. You can choose another in **Map**.
+- For cities, neighborhoods or sales areas, **Add a map from a file…** takes a GeoJSON file with their borders. The insight keeps the map, so it is published with it.
+- A region is found by its name or its code, whatever the case and the accents. Places the map does not have are counted in the corner, and pointing there names them. Alaska, Hawaii and other far regions are drawn in a corner.
+- Nothing is asked of a map service: the borders come with the product (Natural Earth, public domain).
+- To show one, publish the insight again and build the application's Backend again.
+
 ## 2.1.303 — 2026-12-25
 
 **An insight's page stays responsive while its data changes, and a range has knobs.**

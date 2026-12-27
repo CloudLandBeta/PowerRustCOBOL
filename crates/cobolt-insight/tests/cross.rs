@@ -351,6 +351,29 @@ fn cross_a_word_cloud_asks_for_its_largest_words() {
     assert!(!serde_json::to_string(&cloud).unwrap().contains("split"));
 }
 
+/// A map asks for every place it has a value of, in any order; what it draws is checked with the insight.
+#[test]
+fn cross_a_map_asks_for_all_its_places() {
+    use cobolt_insight::model::VisualKind;
+    use cobolt_insight::validate::validate;
+    let w = world();
+    let cat = Catalog::new(&w.sources, Some(&w.model)).unwrap();
+    let mut ins = w.insight.clone();
+    let v = &mut ins.pages[0].visuals[5];
+    (v.kind, v.limit, v.map) = (VisualKind::Map, 5, Some("us".into()));
+    let v = v.clone();
+    let q = ins.queries.iter().find(|q| q.id == v.query).unwrap();
+    let sent = plan(&v, &parse(&q.text, q.lang.into()).unwrap(), &query_fields(q, &cat).unwrap(), &Filters::default()).unwrap().sent.to_string();
+    assert!(sent.contains("GROUP BY") && !sent.contains("LIMIT") && !sent.contains("ORDER BY"), "{sent}");
+    let of = |i: &Insight| validate(i, &cat).iter().map(|x| x.to_string()).filter(|x| x.contains("map")).collect::<Vec<_>>();
+    assert!(of(&ins).is_empty(), "{:?}", of(&ins));
+    ins.pages[0].visuals[5].map = Some("Atlantis".into());
+    assert!(of(&ins)[0].contains("There is no map Atlantis"), "{:?}", of(&ins));
+    // An own map whose lines are not there is said, and is still a map.
+    ins.maps.insert("Atlantis".into(), serde_json::from_value(serde_json::json!({"name": "A", "size": [10, 10], "lines": [], "regions": [{"name": "x", "rings": [[4]]}]})).unwrap());
+    assert!(of(&ins).len() == 1 && of(&ins)[0].contains("maps.Atlantis"), "{:?}", of(&ins));
+}
+
 /// A narrative asks for the fields its text names with the ones in its slots, an average with how many it is of; the
 /// Backend takes that from the version's own visual, and from no other.
 #[test]

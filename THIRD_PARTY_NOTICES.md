@@ -257,6 +257,13 @@ Files: assets/insight-reference/geo/countries.csv and subdivisions.csv, built fr
        and its SHA-256. Compiled into the Backend through cobolt-insight (enrich::geo).
 Used by: cobolt-insight's tier 1 enrichment providers geo.country and geo.subdivision (spec 118 T10)
 
+Component: Natural Earth (1:50m countries, 1:10m states and provinces), read 2026-12-25
+Homepage: https://www.naturalearthdata.com — https://github.com/nvkelso/natural-earth-vector
+License: public domain
+Files: assets/insight-reference/geo/boundaries.txt, built by crates/cobolt-insight/examples/build_boundaries.rs;
+       assets/insight-reference/geo/SOURCES.md lists each file read and its SHA-256
+Used by: the Visual Insights map (cobolt-insight, maps::pack)
+
 Component: IANA time zone database 2026f (iso3166.tab, zone.tab, the compiled zone files for CLDR's older zone IDs)
 Homepage: https://www.iana.org/time-zones
 License: public domain

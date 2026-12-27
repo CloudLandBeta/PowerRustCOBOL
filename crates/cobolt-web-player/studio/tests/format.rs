@@ -17,7 +17,7 @@ use cobolt_insight::model::datasource::DataSource;
 use cobolt_insight::model::insight::Insight;
 use cobolt_insight::model::semantic::SemanticModel;
 use cobolt_insight::validate::validate;
-use cobolt_insight_studio::{drop_visual, format_change, page_pane, visuals_pane, wells_pane};
+use cobolt_insight_studio::{drop_visual, format_change, map_for, page_pane, visuals_pane, wells_pane};
 use serde_json::{json, Value};
 
 fn example() -> PathBuf {
@@ -58,6 +58,7 @@ fn apply(doc: &mut Value, patch: &Value) {
     for op in patch.as_array().unwrap() {
         let path = op["path"].as_str().unwrap();
         let (parent, last) = path.rsplit_once('/').unwrap();
+        let last = &last.replace("~1", "/").replace("~0", "~");
         match op["op"].as_str().unwrap() {
             "test" => assert_eq!(doc.pointer(path).unwrap(), &op["value"], "test {path}"),
             "replace" => *doc.pointer_mut(path).unwrap() = op["value"].clone(),
@@ -479,4 +480,64 @@ fn a_narrative_starts_with_a_text_and_keeps_the_one_written() {
     // Empty, it starts again.
     let (e, _) = after(&d, "v-bar", json!({"what": "text", "value": " "}));
     assert_eq!(text(&e), "[value:name] is **[value]**.");
+}
+
+/// A map: a place and what shades it, counted when no measure is chosen; the area is chosen from the product's maps and the
+/// insight's own, one of which a file makes, and the canvas finds the one that knows the places it is answered.
+#[test]
+fn a_map_takes_its_area_from_a_list_a_file_or_the_answer() {
+    let doc = insight();
+    let set = |d: &Value| visuals_pane(&request("en", d, None, json!({"visual": "v-bar"}))).unwrap();
+    let area = |d: &Value| visual(d, "v-bar")["map"].as_str().map(str::to_string);
+    let (a, said) = after(&doc, "v-bar", json!({"what": "kind", "value": "map"}));
+    assert_eq!((visual(&a, "v-bar")["type"].as_str(), visual(&a, "v-bar")["labels"].as_bool(), said.as_str()), (Some("map"), Some(false), "Shown as Map."));
+    let (back, _) = after(&a, "v-bar", json!({"what": "kind", "value": "bar"}));
+    assert_eq!(visual(&back, "v-bar")["labels"], true);
+    let pane = set(&a);
+    for has in ["<option value=\"world\" selected>World<", "<option value=\"europe\">Europe<", "<option value=\"US\">United States<", "value=\"FR.regions\">France (larger regions)<", "data-map-file="] {
+        assert!(pane.contains(has), "{has}: {pane}");
+    }
+    assert!(!pane.contains("This insight&#39;s maps") && !set(&doc).contains("data-change=\"map\""));
+    let wells = wells_pane(&request("en", &a, None, json!({"visual": "v-bar"}))).unwrap();
+    assert!(wells.contains("Place") && wells.contains("Shade by"), "{wells}");
+    // Without its measure it counts the rows of each place.
+    let measure = visual(&a, "v-bar")["measure"].as_str().unwrap().to_string();
+    let (c, _) = after(&a, "v-bar", json!({"what": "toggle", "value": measure}));
+    assert_eq!((visual(&c, "v-bar")["type"].as_str(), visual(&c, "v-bar")["agg"]["measure"].as_str()), (Some("map"), Some("count")));
+
+    // From the list, whatever the case; one there is not is refused.
+    let (b, _) = after(&a, "v-bar", json!({"what": "map", "value": "br"}));
+    assert_eq!(area(&b).as_deref(), Some("BR"));
+    assert!(format_change(&request("en", &a, None, json!({"visual": "v-bar", "what": "map", "value": "Atlantis"}))).unwrap_err().contains("no map Atlantis"));
+
+    // From the answer: the one that knows the places, once none was chosen.
+    let dim = visual(&a, "v-bar")["dim"].as_str().unwrap().to_string();
+    let found = |d: &Value, places: Value| map_for(&request("en", d, None, json!({"visual": "v-bar", "answer": {"columns": [dim.to_uppercase(), "revenue"], "rows": places}}))).unwrap();
+    assert_eq!(found(&a, json!([["Ohio", 1], ["TX", 2], ["Unknown", 3]])), "US");
+    assert_eq!(found(&a, json!([["São Paulo", 1], ["Rio de Janeiro", 2]])), "BR");
+    assert_eq!(found(&a, json!([["Brazil", 1], ["Japan", 2], ["Kenya", 1]])), "", "the world is what it draws already");
+    assert_eq!(found(&a, json!([["Web", 1], ["Retail", 2]])), "");
+    assert_eq!((found(&b, json!([["Ohio", 1]])), found(&doc, json!([["Ohio", 1]]))), (String::new(), String::new()));
+
+    // From a file: the insight has it, any map can choose it, and it goes before the product's.
+    let square = |x: f64| json!([[[x, 0.0], [x + 1.0, 0.0], [x + 1.0, 1.0], [x, 1.0], [x, 0.0]]]);
+    let file = json!({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"NAME": "Ohio"}, "geometry": {"type": "Polygon", "coordinates": square(0.0)}},
+        {"type": "Feature", "properties": {"NAME": "Texas"}, "geometry": {"type": "Polygon", "coordinates": square(1.0)}}]}).to_string();
+    let send = |text: &str| json!({"what": "map_file", "value": json!({"name": "Sales/areas", "text": text}).to_string()});
+    let (o, said) = after(&a, "v-bar", send(&file));
+    assert_eq!((area(&o).as_deref(), said.as_str()), (Some("Sales/areas"), "Map Sales/areas added, with 2 regions."));
+    assert!(o["maps"]["Sales/areas"]["regions"].as_array().is_some_and(|r| r.len() == 2) && set(&o).contains("<optgroup label=\"This insight&#39;s maps\"><option value=\"Sales/areas\" selected>"));
+    let mut none = o.clone();
+    none["pages"][0]["visuals"].as_array_mut().unwrap().iter_mut().find(|v| v["id"] == "v-bar").unwrap().as_object_mut().unwrap().remove("map");
+    assert_eq!(found(&none, json!([["Ohio", 1], ["Texas", 2]])), "Sales/areas");
+    let refused = |v: Value| format_change(&request("en", &a, None, { let mut v = v; v["visual"] = json!("v-bar"); v })).unwrap_err();
+    assert!(refused(send("{}")).contains("not GeoJSON"));
+    assert!(refused(json!({"what": "map_file", "value": "{\"name\": \"x\", \"large\": true}"})).contains("larger than 64 MB"));
+
+    // Another field in the place is of another map, unless the map is the insight's own.
+    let (n, _) = after(&b, "v-bar", json!({"what": "drop", "value": "month", "slot": "dims"}));
+    assert_eq!(area(&n).as_deref(), Some("BR"), "a second one is not drawn");
+    let (n, _) = after(&n, "v-bar", json!({"what": "up", "slot": "dim2"}));
+    assert_eq!((visual(&n, "v-bar")["dim"].as_str() == Some("month"), area(&n)), (true, None), "{}", visual(&n, "v-bar"));
 }

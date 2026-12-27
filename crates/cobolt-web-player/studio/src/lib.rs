@@ -406,6 +406,20 @@ pub fn page_add(arg: &str) -> Result<String, String> {
     Ok(out.to_string())
 }
 
+/// The map a map visual should draw, for `{"lang", "opened", "catalog", "visual", "answer"}` with the visual's answer: its
+/// key when none was chosen and one other than the world knows its places, else nothing.
+#[wasm_bindgen]
+pub fn map_for(arg: &str) -> Result<String, String> {
+    use cobolt_insight::maps::{fitting, pack::WORLD};
+    let (v, _, d) = argument(arg)?;
+    let visual = d.insight.pages.iter().flat_map(|p| &p.visuals).find(|x| Some(x.id.as_str()) == text_at(&v, "visual"));
+    let Some(dim) = visual.filter(|x| x.kind == cobolt_insight::model::VisualKind::Map && x.map.is_none() && d.read_only.is_none()).and_then(|x| x.dim.as_ref()) else { return Ok(String::new()) };
+    let list = |k: &str| v["answer"][k].as_array().cloned().unwrap_or_default();
+    let Some(at) = list("columns").iter().position(|c| c.as_str().is_some_and(|c| c.eq_ignore_ascii_case(dim))) else { return Ok(String::new()) };
+    let values: std::collections::BTreeSet<String> = list("rows").iter().map(|r| r[at].as_str().map_or_else(|| r[at].to_string(), str::to_string)).collect();
+    Ok(fitting(&values.into_iter().collect::<Vec<_>>(), &d.insight.maps).filter(|k| k != WORLD).unwrap_or_default())
+}
+
 /// The canvas's player document for `{"lang", "opened", "catalog"}` ([`canvas::document`]), with the
 /// texts the page shows around the part.
 #[wasm_bindgen]

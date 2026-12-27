@@ -22439,7 +22439,7 @@ the calendar, whatever the filters keep. Other values come in the order of the d
 | **Title bar** | The insight's name and its state (*Created*, *Edited*, *Published*…, with *live v3* when a version is live). **1 Sources**, **2 Queries** and **3 Design** are the steps of making the insight (above); **3 Design** edits the page. **Preview** hides the cards and the selection and shows the page as its users see and use it: a click on a value selects it (Shift adds), a drag across a line or area chart brushes a period, and the chips above the page show what is selected, each with its × to clear it, as on a published page and in a form's Viewer. **Desktop**, **Tablet** and **Phone** show each form factor's own layout, in a device frame; **Paper** is lit on a paper report page, which has one layout. **Undo** and **Redo** keep the last 100 changes of each insight while the project is open. **Hide panels** folds the three cards at once, and **Show panels** opens them again. |
 | **1 Data** (card) | The queries the insight uses, each with what it reads and how many visuals read it. A click opens one, and under the list are its **dimensions** and its **measures** (with how each adds up, such as *sum*). Click a field to choose it, and again to take it out; the chosen ones are lit with a ✓. The **funnel** beside a field adds a filter on it (*Filters*, above). **Open this query in step 2** goes to the query itself, where you change it. A query that no longer checks says why, in red. **+ New query** goes to step 2. On an insight made on a model, the card says how to move it to queries. |
 | **2 Field wells** (card) | The **selected dimensions** and the **selected measures**, each as a chip (*Field wells*, below). |
-| **3 Visuals** (card) | Two tabs. **Visual** has the fourteen visuals: **KPI card**, **gauge**, **column**, **bar**, **line**, **area**, **donut**, **table**, **treemap**, **scatter**, **heatmap**, **3D columns**, **word cloud** and **Insights**, a text (*What each visual shows*, below). With a visual selected, a click shows it as another one, and under the tiles are its title (*Title from the fields* keeps it in step with the fields) and its query. **Styles** says how the selected visual looks and moves (*Themes and style*, below). |
+| **3 Visuals** (card) | Two tabs. **Visual** has the fifteen visuals: **KPI card**, **gauge**, **column**, **bar**, **line**, **area**, **donut**, **table**, **treemap**, **scatter**, **heatmap**, **3D columns**, **word cloud**, **map** and **Insights**, a text (*What each visual shows*, below). With a visual selected, a click shows it as another one, and under the tiles are its title (*Title from the fields* keeps it in step with the fields) and its query. **Styles** says how the selected visual looks and moves (*Themes and style*, below). |
 | **Toolbar** (title bar) | Icons, each named when you point at it, so the page keeps the window's height. **ⓘ** says the insight's state in words (not published yet, a draft with changes while production serves *v2*, or published; a 🔒 when it is read-only); click it to read the sentence under it, and click anywhere else or press Esc to close it. **✦** is *Ask* (*Ask for a visual in words*, below). Every icon looks pressed while you click it, and stays lit while what it opens is open. |
 | **Page tabs** | The insight's pages; a click shows one. **+** adds a dashboard page, or a paper report page from one of its four templates (*Paper report pages*, below). **Page** opens the look of the whole insight (its theme, its background, card and text colors, whether its readers may write notes) and this page's name. Every text color is checked against its background: one below WCAG AA is flagged with its contrast ratio. |
 
@@ -22540,6 +22540,7 @@ developer, an Owner: every row policy's `all_rows` value is your claim, so you s
 | **Heatmap** | A cell for each Axis value (across) and Rows value (down). The stronger the color, the higher the value; when some values are below zero, those take a second color. A pair with no value stays empty | Axis, Rows, Value |
 | **3D columns** | A box for each Axis value, in rows from the front to the back, which readers turn by dragging it. Boxes in front can hide those behind: turn it to see them, or use a column chart or a heatmap to compare exact values | Axis, Rows, Value |
 | **Word cloud** | The values of any dimension, each written as large as its **Size**: customers, products, topics, the words of a comment. **Color by** gives each word the color of the series it has the most of | Words |
+| **Map** | An area alone, cut into its regions, each as dark as its **Shade by**: the world, a continent, a country by its states, or a map you add | Place |
 | **Insights** | A text about the data, which you can edit, with the data's own values in it | The fields its text names |
 
 <!-- 📷 insight-visuals.png — The insight of insight-studio.png with a third page of four visuals over the same query: a treemap (Segment, Revenue), a scatter (Region, Channel, Revenue, Margin, Orders), a heatmap (Month, Region, Revenue) and 3D columns (Region, Channel, Orders); the scatter selected; capture the whole window. -->
@@ -22577,6 +22578,45 @@ as in the other visuals.
 
 In `insight.cins` a word cloud's type is `cloud`: `dim` holds the words, `measure` their size, `dim2` the
 **Color by**, `"limit": 40` shows fewer words, and `"split": true` is *Each word of the text*.
+
+**Map.** Choose a dimension whose values are places, a measure to shade them by, and click **Map**. With no measure
+it counts the rows of each place. The map shows one area by itself, as large as the card allows, with thin lines
+between its regions: the darker the region, the higher its value. A region with no value is close to the card's
+color. Point at a region to read its name and value; a click selects it, as in the other visuals.
+
+Under the tiles, **Map** says which area it is:
+
+- **World**, by country, and each continent;
+- a **country**, by its states, provinces or departments. Some countries have a second map, of their larger
+  regions;
+- **this insight's maps**, which you add.
+
+The Studio chooses the map that knows the most of the places when it first reads them, so states of Brazil get the
+map of Brazil. It does this once: choose another and it stays.
+
+The data can have a region's name, in English or in the country's language, or its code: `São Paulo`, `SAO PAULO`,
+`SP` and `BR-SP` are the same state, and `Germany`, `DE` and `DEU` the same country. Two spellings of a region are
+added up. Places the map does not have are counted in the corner (**+3**), and pointing there names them. A name
+that two regions of the map share finds neither: use the code.
+
+Regions far from the others, such as Alaska, Hawaii or French Guiana, are drawn smaller in a corner. A region too
+small to see is a dot when it has a value. A map starts without names over it; tick **Labels** in **Styles** to
+write each region's name and value where they fit.
+
+**Cities, neighborhoods, sales areas.** Click **Add a map from a file…** and choose a GeoJSON file with the borders,
+in longitudes and latitudes (WGS 84), up to 64 MB. City halls and statistics offices publish them; shapefiles can
+be saved as GeoJSON with a GIS program. Each feature is a region: its name is the feature's name property, and its
+other short properties, such as a code, find it too. The Studio simplifies the borders and keeps the map in the
+insight under the file's name, so every map of the insight can use it and it is published with the insight. A map
+has at most 3,000 regions. Adding a file with the same name replaces the map.
+
+The maps come with the product, made from Natural Earth's public-domain data. The page asks no map service for
+anything and tells nobody which places it shows. Borders are drawn as that data has them, simplified for a card: they
+are for reading data, not for deciding where a border is.
+
+In `insight.cins` a map's type is `map`, and `map` names its area: `world` (or nothing), `africa`, `asia`, `europe`,
+`north-america`, `oceania`, `south-america`, a country's two-letter code (`US`), its larger regions (`FR.regions`),
+or the name of one of the insight's `maps`.
 
 **Insights.** Choose a measure, a dimension or both, and click **Insights**. The visual starts with a text about
 them, in the Studio's language. Edit it in **Text**, under the tiles. What is between brackets is written from the
@@ -22633,7 +22673,7 @@ opens at is its `view`: `"view": { "turn": -35, "tilt": 28 }`. The `turn` is fro
 The **Field wells** card has two wells: the **selected dimensions**, up to two, and the **selected
 measures**, up to three. Each field is a chip that says what the visual does with it: a KPI's **Value**
 and **Reference**; a chart's **Axis**, **Stack by**, **Value** and **Reference**; a heatmap's and 3D
-columns' **Axis**, **Rows** and **Value**; a word cloud's **Words**, **Color by** and **Size**; an Insights text's **By** and **Value**; a scatter's **Axis**, **Color by**, **Value across**,
+columns' **Axis**, **Rows** and **Value**; a word cloud's **Words**, **Color by** and **Size**; a map's **Place** and **Shade by**; an Insights text's **By** and **Value**; a scatter's **Axis**, **Color by**, **Value across**,
 **Value up** and **Size**.
 
 - **Click** a field in **Data** to choose it: a dimension goes last among the dimensions, a measure last
@@ -23771,10 +23811,11 @@ internal = true
 - **Menus over the page.** While a menu, popup or tooltip of the form overlaps the Viewer, the
   web view is hidden so the menu shows whole, and it comes back when the menu closes. The
   Viewer's background shows in its place meanwhile.
-- **Visuals.** A page draws the fourteen visuals of the Studio. A version published before 2.1.251
+- **Visuals.** A page draws the fifteen visuals of the Studio. A version published before 2.1.251
   keeps the player it was published with, which draws eight: publish the insight again to see its
   treemaps, scatters, heatmaps and 3D columns. A word cloud needs a version published with 2.1.299
-  or later, and an Insights text one published with 2.1.300 or later; both need the Backend built again.
+  or later, an Insights text one published with 2.1.300 or later, and a map 2.1.304
+  or later. All need the Backend built again.
 - **Not yet:** asking in words, sharing from the page itself (the server's operator
   shares an insight, §27.8), data sources other than SQL, indexed,
   CSV, JSON and Excel files, REST services, files on Amazon S3 and COBOL programs.

@@ -3,13 +3,14 @@
 # The geographic reference pack
 
 The tier 1 enrichment providers `geo.country` and `geo.subdivision` (spec 118 T10) answer from the two CSV files in
-this folder. Both are built by `cargo run -p cobolt-insight --example build_reference` from the files below.
+this folder, and the Visual Insights map draws the areas of `boundaries.txt` (the last section). The CSV files are built by `cargo run -p cobolt-insight --example build_reference` from the files below.
 Rebuilding from the same files gives the same CSVs.
 
 | Built file | SHA-256 |
 |---|---|
 | `countries.csv` | `fa472817e5d5acc9fd5138ba4fbddc179b00848756dd03d2dc75ebf5a53aadc7` |
 | `subdivisions.csv` | `19aef6f96bf741f1615493406d235f6e8583512e9137c9bd0eadf1cd45640859` |
+| `boundaries.txt` | `1c16dba4ff25281f8051faab0eb1051d6ffc3e9de839a3831e049649af9744c5` |
 
 ## Unicode CLDR 49
 
@@ -93,3 +94,18 @@ Rebuilding from the same files gives the same CSVs.
   languages', or another English one) of another country, so it never hides that country. A two- or three-letter
   Latin short form (Romanian's `RU` for the United Kingdom) is left out too, since it reads as a code. A name two
   countries share in those languages (`Kongo`) is in both, and so finds neither.
+
+## Natural Earth: the map's areas
+
+- **Licence:** public domain. Natural Earth asks for no credit; <https://www.naturalearthdata.com>.
+- **Read:** 2026-12-25, from the GeoJSON of <https://github.com/nvkelso/natural-earth-vector>.
+- **Gives:** the borders and names of `boundaries.txt`: the world and the continents by country, each country by its
+  states or provinces, and some countries by their larger regions. Borders are as that data draws them, simplified for
+  a card.
+- **Built by:** `cargo run --release -p cobolt-insight --example build_boundaries -- <folder with both> <this folder>`,
+  after the two CSV files, whose country names it takes.
+
+| File read | SHA-256 |
+|---|---|
+| `ne_50m_admin_0_countries.geojson` | `3e458fc036ad0a66411f2c1e6cac49c5d7bfb81cb1123bc513b22511a2b7fdeb` |
+| `ne_10m_admin_1_states_provinces.geojson` | `22d0e3ad85eb3e27f17cabf8ba2d50e554fbc27a87796ff891d958185da62fb5` |

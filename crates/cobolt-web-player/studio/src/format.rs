@@ -39,6 +39,8 @@ pub fn slot_label(kind: VisualKind, slot: Slot, t: &Texts) -> &'static str {
         (VisualKind::Scatter | VisualKind::Cloud, Slot::Dim2) => return t.slot_color,
         (VisualKind::Cloud, Slot::Dim) => return word(t.code, "words"),
         (VisualKind::Cloud, Slot::Measure) => return t.slot_size,
+        (VisualKind::Map, Slot::Dim) => return word(t.code, "place"),
+        (VisualKind::Map, Slot::Measure) => return word(t.code, "shade"),
         (VisualKind::Narrative, Slot::Dim) => return word(t.code, "by_slot"),
         (VisualKind::Scatter, Slot::Measure) => return t.slot_across,
         (VisualKind::Scatter, Slot::Measure2) => return t.slot_up,
@@ -432,11 +434,53 @@ pub fn settings(doc: &Doc, v: &Visual, t: &Texts) -> String {
             esc(word(t.code, "split_hint"))
         ));
     }
+    if v.kind == VisualKind::Map {
+        map_rows(&mut out, doc, v, t, off);
+    }
     if v.kind == VisualKind::Narrative {
         text_rows(&mut out, doc, v, t, off);
     }
     out.push_str("</div>");
     out
+}
+
+/// The largest file a map is made from, in bytes: what the page reads without stopping for long.
+const MAP_FILE: usize = 64 << 20;
+
+/// The map a map visual draws: the world, a continent, one of the insight's own, or a country by its states; and a
+/// button that makes one of the insight's own from a file.
+fn map_rows(out: &mut String, doc: &Doc, v: &Visual, t: &Texts, off: &str) {
+    use cobolt_insight::maps::{key_of, pack};
+    let w = |k| esc(word(t.code, k));
+    let now = key_of(v);
+    let option = |key: &str, name: &str| format!("<option value=\"{}\"{}>{}</option>", esc(key), if key.eq_ignore_ascii_case(now) { " selected" } else { "" }, esc(name));
+    out.push_str(&format!("<div class=\"row\"><label>{0} <select data-change=\"map\" aria-label=\"{0}\"{off}>", w("map")));
+    if !doc.insight.maps.is_empty() {
+        out.push_str(&format!("<optgroup label=\"{}\">{}</optgroup>", w("map_own"), doc.insight.maps.keys().map(|k| option(k, k)).collect::<String>()));
+    }
+    let mut countries: Vec<(&str, &str)> = Vec::new();
+    for (key, name, _) in pack::list() {
+        if key.starts_with(|c: char| c.is_ascii_uppercase()) {
+            countries.push((name, key));
+        } else {
+            out.push_str(&option(key, word(t.code, key)));
+        }
+    }
+    countries.sort();
+    out.push_str(&format!("<optgroup label=\"{}\">", w("map_countries")));
+    for (name, key) in countries {
+        if key.contains('.') {
+            let shown = word(t.code, "map_regions");
+            out.push_str(&option(key, &shown.replacen("{}", name, 1)).replacen("<option", &format!("<option data-as=\"{}\"", esc(shown)), 1));
+        } else {
+            out.push_str(&option(key, name));
+        }
+    }
+    out.push_str(&format!(
+        "</optgroup></select></label></div><div class=\"row\"><label class=\"btn sm file\">{0}<input type=\"file\" accept=\".geojson,.json,application/geo+json\" data-map-file=\"{MAP_FILE}\" aria-label=\"{0}\"{off}></label></div><p class=\"muted hint\">{1}</p>",
+        w("map_add"),
+        w("map_hint")
+    ));
 }
 
 /// A narrative's text, and what can be put in it: the query's fields, the parameters and the analysis.
@@ -584,7 +628,7 @@ pub fn finish(v: &mut Visual, fields: &[QueryField], t: &Texts) {
 
 /// Applies `what` = `value` to visual `visual`, or to the theme when no visual is given. Beside the wells' changes
 /// ([`change_wells`]): `kind` shows it as another kind, `query` and `source` make it read another query, keeping the
-/// fields that one has too, and `title`, `title_auto`, `text`, `view`, `turn` and `tilt` are its settings.
+/// fields that one has too, and `title`, `title_auto`, `text`, `map`, `map_file`, `view`, `turn` and `tilt` are its settings.
 ///
 /// A kind left without a field it cannot draw without gives way to the one that suits what is left ([`best`]); with
 /// nothing that suits, the visual stays and says what it needs.
@@ -598,6 +642,7 @@ pub fn change(doc: &Doc, visual: Option<&str>, what: &str, value: &str, slot: Op
     let mut v = insight.pages[pi].visuals[vi].clone();
     let catalog = doc.catalog()?;
     let mut notes: Vec<String> = Vec::new();
+    let mut new_map: Option<(String, Value)> = None;
     let mut rebind_to = |insight: &mut cobolt_insight::model::insight::Insight, v: &mut Visual, qid: String| -> Result<Vec<QueryField>, String> {
         let q = insight.queries.iter().find(|q| q.id == qid).ok_or_else(|| format!("the insight has no query {qid}"))?;
         let fields = doc.fields(q, &catalog)?;
@@ -625,6 +670,10 @@ pub fn change(doc: &Doc, visual: Option<&str>, what: &str, value: &str, slot: Op
                 return Err(format!("{}: {needs}.", kind_label(kind, t)));
             }
             pack(&mut v);
+            // A map starts without the names over it; another kind has its labels again.
+            if (kind == VisualKind::Map) != (v.kind == VisualKind::Map) {
+                v.labels = kind != VisualKind::Map;
+            }
             v.kind = kind;
             notes.push(word(t.code, "now").replacen("{}", kind_label(kind, t), 1));
             fields
@@ -655,6 +704,27 @@ pub fn change(doc: &Doc, visual: Option<&str>, what: &str, value: &str, slot: Op
         }
         "split" if v.kind == VisualKind::Cloud => {
             v.split = value == "true";
+            fields_of(doc, &v.query).unwrap_or_default()
+        }
+        "map" if v.kind == VisualKind::Map => {
+            use cobolt_insight::maps::pack;
+            let known = if doc.insight.maps.contains_key(value) { Some(value) } else { pack::list().map(|m| m.0).find(|k| k.eq_ignore_ascii_case(value)) };
+            v.map = Some(known.ok_or_else(|| format!("There is no map {value}."))?.to_string());
+            fields_of(doc, &v.query).unwrap_or_default()
+        }
+        // `value` is `{"name", "text"}`, a file of GeoJSON: a map of the insight's own, by the file's name.
+        "map_file" if v.kind == VisualKind::Map => {
+            let file: Value = serde_json::from_str(value).map_err(|e| e.to_string())?;
+            let text = |k: &str| file[k].as_str().unwrap_or_default();
+            if file["large"] == true || text("text").len() > MAP_FILE {
+                return Err(word(t.code, "map_large").to_string());
+            }
+            let name: String = text("name").trim().chars().filter(|c| !c.is_control()).take(60).collect();
+            let name = Some(name).filter(|n| !n.is_empty()).unwrap_or_else(|| word(t.code, "map").to_string());
+            let area = cobolt_insight::maps::build::from_geojson(&name, text("text"))?;
+            notes.push(word(t.code, "map_added").replacen("{}", &name, 1).replacen("{n}", &area.regions.len().to_string(), 1));
+            new_map = Some((name.clone(), serde_json::to_value(&area).map_err(|e| e.to_string())?));
+            v.map = Some(name);
             fields_of(doc, &v.query).unwrap_or_default()
         }
         // Kept even when it cannot be written, for the words not to be lost: the card and the message say why.
@@ -690,6 +760,10 @@ pub fn change(doc: &Doc, visual: Option<&str>, what: &str, value: &str, slot: Op
         }
         other => return Err(format!("a visual has no {other} to change")),
     };
+    // Other places are of another map: the canvas finds it from the answer. One of the insight's own stays.
+    if v.dim != doc.insight.pages[pi].visuals[vi].dim && v.map.as_ref().is_some_and(|m| !insight.maps.contains_key(m)) {
+        v.map = None;
+    }
     finish(&mut v, &fields, t);
     if v.title_auto {
         v.title = auto_title(&v, &fields, t);
@@ -708,6 +782,12 @@ pub fn change(doc: &Doc, visual: Option<&str>, what: &str, value: &str, slot: Op
         } else {
             patch.push(json!({"op": "add", "path": "/queries/-", "value": added}));
         }
+    }
+    if let Some((name, area)) = new_map {
+        if doc.insight.maps.is_empty() {
+            patch.push(json!({"op": "add", "path": "/maps", "value": {}}));
+        }
+        patch.push(json!({"op": "add", "path": format!("/maps/{}", name.replace('~', "~0").replace('/', "~1")), "value": area}));
     }
     let at = format!("/pages/{pi}/visuals/{vi}");
     patch.push(json!({"op": "test", "path": format!("{at}/id"), "value": v.id}));

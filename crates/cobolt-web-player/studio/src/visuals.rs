@@ -35,7 +35,7 @@ use crate::texts::Texts;
 const COLUMNS: u32 = 12;
 
 /// The visuals, in the pane's order, with their file names.
-pub const KINDS: [(VisualKind, &str); 14] = [
+pub const KINDS: [(VisualKind, &str); 15] = [
     (VisualKind::Kpi, "kpi"),
     (VisualKind::Gauge, "gauge"),
     (VisualKind::Column, "column"),
@@ -50,6 +50,7 @@ pub const KINDS: [(VisualKind, &str); 14] = [
     (VisualKind::Bar3d, "bar3d"),
     (VisualKind::Cloud, "cloud"),
     (VisualKind::Narrative, "narrative"),
+    (VisualKind::Map, "map"),
 ];
 
 pub fn kind_named(name: &str) -> Option<VisualKind> {
@@ -75,6 +76,7 @@ pub fn kind_label(kind: VisualKind, t: &Texts) -> &'static str {
         VisualKind::Bar3d => t.kind_3d,
         VisualKind::Cloud => t.kind_cloud,
         VisualKind::Narrative => t.kind_narrative,
+        VisualKind::Map => t.kind_map,
         VisualKind::Column => t.kind_column,
     }
 }
@@ -83,7 +85,7 @@ pub fn kind_label(kind: VisualKind, t: &Texts) -> &'static str {
 pub fn missing(kind: VisualKind, v: &Visual, t: &Texts) -> Option<String> {
     let required = Slot::required(kind);
     // A word cloud with no measure counts its words ([`count_words`]).
-    let measures = if kind == VisualKind::Cloud { 0 } else { required.iter().filter(|s| s.wants_measure()).count() };
+    let measures = if counted(kind) { 0 } else { required.iter().filter(|s| s.wants_measure()).count() };
     let dims = required.iter().filter(|s| !s.wants_measure()).count();
     let (d, m) = counts(v);
     let some = |n: usize, one: &'static str, many: &'static str| match n {
@@ -101,14 +103,19 @@ pub fn missing(kind: VisualKind, v: &Visual, t: &Texts) -> Option<String> {
     Some(word(t.code, "add").replacen("{}", &what, 1))
 }
 
-/// Whether the measure of `v`, a word cloud, is how many rows have each word: the one it has when none was chosen.
-pub fn counts_words(v: &Visual) -> bool {
-    v.kind == VisualKind::Cloud && v.dim.is_some() && v.measure == v.dim && v.agg.get(Slot::Measure.key()) == Some(&Aggregation::Count)
+/// Whether a visual of `kind` with no measure counts the rows of each value.
+fn counted(kind: VisualKind) -> bool {
+    matches!(kind, VisualKind::Cloud | VisualKind::Map)
 }
 
-/// Gives a word cloud with no measure the one it can always have: how many rows have each word.
+/// Whether the measure of `v`, a word cloud or a map, is how many rows have each value: the one it has when none was chosen.
+pub fn counts_words(v: &Visual) -> bool {
+    counted(v.kind) && v.dim.is_some() && v.measure == v.dim && v.agg.get(Slot::Measure.key()) == Some(&Aggregation::Count)
+}
+
+/// Gives a word cloud or a map with no measure the one it can always have: how many rows have each value.
 pub fn count_words(v: &mut Visual) {
-    if v.kind == VisualKind::Cloud && v.dim.is_some() && v.measure.is_none() {
+    if counted(v.kind) && v.dim.is_some() && v.measure.is_none() {
         v.measure = v.dim.clone();
         v.agg.insert(Slot::Measure.key().to_string(), Aggregation::Count);
     }

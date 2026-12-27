@@ -5,7 +5,7 @@
 // See the LICENSE file in the project root for full license information.
 
 //! The visuals: the eight of Phase 1 (spec 117 T22, plan D8), KPI card, gauge, column, bar, line, area, donut and
-//! table, and the four of M15, treemap, scatter, heatmap and 3D columns, the word cloud, and the narrative, which is a text.
+//! table, and the four of M15, treemap, scatter, heatmap and 3D columns, the word cloud, the map, and the narrative, which is a text.
 //!
 //! A visual is drawn from its answer's rows, for the size its card has, as SVG (the table as an HTML
 //! table: its text stays text, for selection and screen readers). The slots name the answer's columns
@@ -38,6 +38,7 @@ mod gauge;
 mod heatmap;
 mod kpi;
 mod lines;
+mod map;
 mod narrative;
 pub mod explain;
 mod scatter;
@@ -220,7 +221,7 @@ impl Paint {
 }
 
 /// The kinds the player draws: every kind an insight can name.
-pub const DRAWN: [VisualKind; 14] = [
+pub const DRAWN: [VisualKind; 15] = [
     VisualKind::Kpi,
     VisualKind::Gauge,
     VisualKind::Column,
@@ -235,6 +236,7 @@ pub const DRAWN: [VisualKind; 14] = [
     VisualKind::Bar3d,
     VisualKind::Cloud,
     VisualKind::Narrative,
+    VisualKind::Map,
 ];
 
 /// The height of the line of credits.
@@ -265,6 +267,7 @@ pub fn draw(visual: &Visual, fields: &[PageField], answer: &Answered, w: f64, h:
         VisualKind::Bar3d => bar3d::draw(&cx, answer)?,
         VisualKind::Cloud => cloud::draw(&cx, answer)?,
         VisualKind::Narrative => narrative::draw(&cx, answer)?,
+        VisualKind::Map => map::draw(&cx, answer)?,
     };
     if credit > 0.0 {
         markup.push_str(&credits(answer, cx.w, None, paint));

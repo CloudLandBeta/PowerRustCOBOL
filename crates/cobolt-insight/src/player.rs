@@ -27,7 +27,7 @@ use serde_json::{json, Value};
 
 use crate::cross::{literal_for, reach, CrossFilter, FilterValues, Selection, Slicer};
 use crate::fields::{query_fields, Catalog, PageField, QueryField};
-use crate::model::{FilterKind, Insight, InsightFilter, Page, RowSource, Theme, Visual};
+use crate::model::{FilterKind, Insight, InsightFilter, Page, RowSource, Theme, Visual, VisualKind};
 use crate::paper::Data;
 use crate::service::{RowsOf, ValuesOf, ROWS_VISUAL, VALUES_VISUAL};
 
@@ -59,6 +59,9 @@ pub struct PlayerInsight {
     pub filters_at: Option<crate::model::insight::FiltersAt>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pictures: crate::model::Pictures,
+    /// The areas its map visuals draw, by the name each gives.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub maps: crate::maps::Areas,
     /// The Backend keeps notes for this version ([`crate::notes`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub notes: bool,
@@ -145,7 +148,7 @@ impl PlayerDoc {
     /// The document of `insight` whose queries have the fields `fields` (by query id): what the
     /// page may see of them, and of the insight.
     pub fn new(insight: &Insight, fields: &BTreeMap<String, Vec<QueryField>>) -> PlayerDoc {
-        PlayerDoc {
+        let mut doc = PlayerDoc {
             format: PLAYER_FORMAT,
             insight: PlayerInsight {
                 id: insight.id.clone(),
@@ -155,12 +158,23 @@ impl PlayerDoc {
                 filters: insight.filters.clone(),
                 filters_at: insight.filters_at,
                 pictures: insight.pictures.clone(),
+                maps: crate::maps::drawn(insight),
                 notes: insight.notes,
                 ask: insight.ask,
                 export: insight.export.clone(),
                 theme: insight.theme.clone(),
             },
             fields: fields.iter().map(|(q, f)| (q.clone(), f.iter().map(QueryField::page_field).collect())).collect(),
+        };
+        doc.give_maps();
+        doc
+    }
+
+    /// Each map visual the area it draws. One the document does not carry says so where it would be drawn.
+    fn give_maps(&mut self) {
+        let maps: BTreeMap<&String, std::sync::Arc<crate::maps::Area>> = self.insight.maps.iter().map(|(k, a)| (k, a.clone().into())).collect();
+        for v in self.insight.pages.iter_mut().flat_map(|p| &mut p.visuals).filter(|v| v.kind == VisualKind::Map) {
+            v.drawn_on = maps.get(&crate::maps::key_of(v).to_string()).cloned();
         }
     }
 
@@ -172,7 +186,7 @@ impl PlayerDoc {
     /// resolve, is refused.
     pub fn from_json(text: &str) -> Result<PlayerDoc, PlayerError> {
         known_format(&serde_json::from_str(text).unwrap_or_default())?;
-        let doc: PlayerDoc = serde_json::from_str(text).map_err(|e| PlayerError::new(format!("The insight's document cannot be read: {e}")))?;
+        let mut doc: PlayerDoc = serde_json::from_str(text).map_err(|e| PlayerError::new(format!("The insight's document cannot be read: {e}")))?;
         for v in doc.insight.pages.iter().flat_map(|p| &p.visuals) {
             if !doc.fields.contains_key(&v.query) {
                 return Err(PlayerError::new(format!("Visual {} reads the query {}, which the document does not carry. Publish the insight again.", v.id, v.query)));
@@ -183,6 +197,7 @@ impl PlayerDoc {
                 return Err(PlayerError::new(format!("The page {} prints the query {q}, which the document does not carry. Publish the insight again.", p.id)));
             }
         }
+        doc.give_maps();
         Ok(doc)
     }
 

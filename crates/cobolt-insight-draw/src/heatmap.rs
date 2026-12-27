@@ -17,16 +17,16 @@ use super::axes::{category_labels, row_labels};
 use super::{compact, contrast, esc, fit, full, label, num, rgb, rgb3, rgba, text_width, Cx, Grid, Rgba};
 
 const SIZE: f64 = 11.0;
-const VALUE: f64 = 10.0;
+pub(super) const VALUE: f64 = 10.0;
 /// How much of the hue the lowest value shows: enough to tell it from no value.
 const FAINT: f64 = 0.14;
 /// The steps of the scale's bar.
 const STEPS: usize = 12;
 
 /// The colors of the cells' values.
-struct Heat {
-    lo: f64,
-    hi: f64,
+pub(super) struct Heat {
+    pub lo: f64,
+    pub hi: f64,
     card: Rgba,
     /// The highest value's color.
     high: Rgba,
@@ -36,10 +36,14 @@ struct Heat {
 
 impl Heat {
     fn of(cx: &Cx, g: &Grid) -> Heat {
+        Heat::over(cx, g.values.iter().flatten().flatten().copied())
+    }
+
+    pub fn over(cx: &Cx, values: impl Iterator<Item = f64>) -> Heat {
         let (mut lo, mut hi) = (f64::MAX, f64::MIN);
-        for v in g.values.iter().flatten().flatten().filter(|v| v.is_finite()) {
-            lo = lo.min(*v);
-            hi = hi.max(*v);
+        for v in values.filter(|v| v.is_finite()) {
+            lo = lo.min(v);
+            hi = hi.max(v);
         }
         if lo > hi {
             (lo, hi) = (0.0, 0.0);
@@ -57,7 +61,7 @@ impl Heat {
         Heat { lo, hi, card: p.card, high, low }
     }
 
-    fn at(&self, v: f64) -> Rgba {
+    pub fn at(&self, v: f64) -> Rgba {
         let (hue, strength) = match self.low {
             Some(low) => (if v < 0.0 { low } else { self.high }, v.abs() / self.hi),
             None if self.hi > self.lo => (self.high, (v - self.lo) / (self.hi - self.lo)),
@@ -67,8 +71,32 @@ impl Heat {
     }
 }
 
+/// The scale above the picture: the measure, the lowest value, its colors, the highest.
+pub(super) fn scale(cx: &Cx, heat: &Heat, measure: &str) -> String {
+    let (w, p) = (cx.w, cx.paint);
+    let (lo, hi) = (compact(heat.lo), compact(heat.hi));
+    let name = fit(measure, SIZE, (w - 16.0 - 90.0 - text_width(&lo, SIZE) - text_width(&hi, SIZE)).max(0.0));
+    let mut out = String::from("<g class=\"pr-iv-legend\">");
+    let mut x = 8.0;
+    if name.chars().count() > 1 {
+        out.push_str(&label(x, 16.0, "start", SIZE, p.ink, &name, ""));
+        x += text_width(&name, SIZE) + 10.0;
+    }
+    out.push_str(&label(x, 16.0, "start", SIZE, p.muted, &lo, ""));
+    x += text_width(&lo, SIZE) + 5.0;
+    if heat.hi > heat.lo {
+        for i in 0..STEPS {
+            let v = heat.lo + (heat.hi - heat.lo) * i as f64 / (STEPS - 1) as f64;
+            let _ = write!(out, "<rect x=\"{}\" y=\"7\" width=\"5.5\" height=\"10\" fill=\"{}\"/>", num(x + i as f64 * 5.0), rgb(heat.at(v)));
+        }
+        out.push_str(&label(x + STEPS as f64 * 5.0 + 5.5, 16.0, "start", SIZE, p.muted, &hi, ""));
+    }
+    out.push_str("</g>");
+    out
+}
+
 /// `v` in full when that fits `room`, else short, else nothing.
-fn said(v: f64, room: f64) -> Option<String> {
+pub(super) fn said(v: f64, room: f64) -> Option<String> {
     [full(v), compact(v)].into_iter().find(|s| text_width(s, VALUE) <= room)
 }
 
@@ -86,25 +114,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
     // Its cells' colors are their values: a look's gradients are not drawn on them, its shadow and glow are.
     out.push_str(&cx.defs(0));
 
-    // The scale: the measure, the lowest value, its colors, the highest.
-    let (lo, hi) = (compact(heat.lo), compact(heat.hi));
-    let name = fit(&g.measure, SIZE, (w - 16.0 - 90.0 - text_width(&lo, SIZE) - text_width(&hi, SIZE)).max(0.0));
-    out.push_str("<g class=\"pr-iv-legend\">");
-    let mut x = 8.0;
-    if name.chars().count() > 1 {
-        out.push_str(&label(x, 16.0, "start", SIZE, p.ink, &name, ""));
-        x += text_width(&name, SIZE) + 10.0;
-    }
-    out.push_str(&label(x, 16.0, "start", SIZE, p.muted, &lo, ""));
-    x += text_width(&lo, SIZE) + 5.0;
-    if heat.hi > heat.lo {
-        for i in 0..STEPS {
-            let v = heat.lo + (heat.hi - heat.lo) * i as f64 / (STEPS - 1) as f64;
-            let _ = write!(out, "<rect x=\"{}\" y=\"7\" width=\"5.5\" height=\"10\" fill=\"{}\"/>", num(x + i as f64 * 5.0), rgb(heat.at(v)));
-        }
-        out.push_str(&label(x + STEPS as f64 * 5.0 + 5.5, 16.0, "start", SIZE, p.muted, &hi, ""));
-    }
-    out.push_str("</g>");
+    out.push_str(&scale(cx, &heat, &g.measure));
 
     let side = g.series.iter().map(|s| text_width(s, SIZE)).fold(0.0, f64::max).min(w * 0.3);
     let plot = (8.0 + side + 6.0, 26.0, w - 8.0, h - 8.0 - SIZE - 6.0);
