@@ -123,7 +123,7 @@ fn the_page_starts_with_the_defaults_and_asks_each_query_that_has_the_field() {
     let asked = |n: usize| d.values_records(&d.insight.filters[n], "1");
     assert_eq!(asked(0).len(), 1, "region is of one query");
     assert_eq!(asked(1).len(), 2, "channel is of both");
-    assert_eq!(asked(2).len(), 0, "a range lists nothing");
+    assert_eq!(asked(2).len(), 2, "a range asks its lowest and highest of each");
     let r = &asked(0)[0];
     assert_eq!((r["IQ-VISUAL"].as_str(), r["IQ-FILTERS"].as_str()), (Some(VALUES_VISUAL), Some(r#"{"filter":"f-region","query":"q-sales-all-sources"}"#)));
 }
@@ -239,7 +239,9 @@ fn the_backend_lists_a_filters_values_under_the_readers_policies() {
     assert_eq!(ask(&p, "", VALUES_VISUAL, &list("f-margin", q), &[("regions", "*")]).status, STATUS_RUN);
     let who = &[("regions", "*")];
     refused(ask(&p, "", VALUES_VISUAL, &list("f-cost", q), who), refusal::FILTERS, "has no filter");
-    refused(ask(&p, "", VALUES_VISUAL, &list("f-rev", q), who), refusal::FILTERS, "lists no values");
+    // A range has its ends, under the same policies, and lists nothing.
+    let ends = ask(&p, "", VALUES_VISUAL, &list("f-rev", q), &[("regions", "North")]);
+    assert!(ends.status == STATUS_RUN && ends.statement.starts_with("SELECT MIN(l.revenue) AS revenue_from, MAX(l.revenue) AS revenue_to\nFROM ledger AS l\n") && ends.statement.contains("WHERE c.region = 'North'"), "{ends:?}");
     refused(ask(&p, "", VALUES_VISUAL, &list("f-region", "q-ledger-pg"), who), refusal::FILTERS, "has no field region");
     refused(ask(&p, "", VALUES_VISUAL, &list("f-region", "q-none"), who), refusal::VISUAL, "no query");
     refused(ask(&p, "", VALUES_VISUAL, r#"{"field":"cost"}"#, who), refusal::REQUEST, "values request");

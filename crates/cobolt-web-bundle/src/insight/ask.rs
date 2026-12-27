@@ -146,21 +146,31 @@ async function readAsked(item) {
   }
 }
 
-function drawAsked(item, t, previous) {
-  const body = item.card.querySelector('.pr-insight-body');
-  if (!item.answer || !body.clientWidth) return;
-  try {
-    const out = call('draw', {
-      page: state.page, visual: item.id, plan: item.plan, answer: item.answer,
-      width: Math.max(40, body.clientWidth - 16), height: Math.max(40, body.clientHeight - 14),
-      t, previous, reduceMotion: prReduced.matches,
-    });
+const askedNamed = (id) => asking.list.find((a) => a.id === id);
+const askedPictures = prPictures({
+  part: () => part,
+  place(id, out) {
+    const item = askedNamed(id);
+    if (!item?.answer) return;
+    const body = item.card.querySelector('.pr-insight-body');
     body.innerHTML = out.markup; // the part's markup: every text in it is escaped
     body.classList.remove('pr-insight-busy');
     setColors(item.card, out.colors);
-  } catch (e) {
-    askedSays(item, String((e && e.message) || e));
-  }
+  },
+  failed(id, e) {
+    const item = askedNamed(id);
+    if (item) askedSays(item, String((e && e.message) || e));
+  },
+});
+
+function drawAsked(item, t, previous) {
+  const body = item.card.querySelector('.pr-insight-body');
+  if (!item.answer || !body.clientWidth) return;
+  askedPictures.ask(item.id, {
+    page: state.page, visual: item.id, plan: item.plan, answer: item.answer,
+    width: Math.max(40, body.clientWidth - 16), height: Math.max(40, body.clientHeight - 14),
+    t, previous, reduceMotion: prReduced.matches,
+  });
 }
 
 // The page's filters or its width changed.

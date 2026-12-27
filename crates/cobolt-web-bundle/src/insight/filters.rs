@@ -89,6 +89,32 @@ pub(super) const FILTERS_CSS: &str = r###"
 .pr-insight-side.pr-sheet.pr-moved { transition: transform 0.2s, visibility 0.2s; }
 .pr-insight-side.pr-sheet.pr-moved.pr-shown { transition: transform 0.2s; }
 .pr-insight-side.pr-sheet.pr-shown { transform: none; visibility: visible; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.5); }
+/* A range's track, with a knob for each end: two sliders in one place, of which only the knobs take the pointer. */
+.pr-insight-track { position: relative; flex: none; width: 150px; height: 22px; }
+.pr-insight-side .pr-insight-track { width: auto; margin: 4px 0; }
+.pr-insight-track::before, .pr-insight-track > i {
+  content: ""; position: absolute; top: 9px; left: 8px; right: 8px; height: 4px; border-radius: 2px; background: rgba(127, 137, 155, 0.45);
+}
+.pr-insight-track > i {
+  left: calc(8px + (100% - 16px) * var(--pr-from, 0)); right: calc(8px + (100% - 16px) * (1 - var(--pr-to, 1))); background: #2f81f7;
+}
+.pr-insight-track input {
+  -webkit-appearance: none; appearance: none; position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; margin: 0;
+  background: transparent; pointer-events: none;
+}
+.pr-insight-track input::-webkit-slider-runnable-track { background: transparent; }
+.pr-insight-track input::-moz-range-track { background: transparent; }
+.pr-insight-track input::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid #2f81f7; background: #ffffff; box-sizing: border-box;
+  pointer-events: auto; cursor: grab;
+}
+.pr-insight-track input::-moz-range-thumb {
+  width: 16px; height: 16px; border-radius: 50%; border: 2px solid #2f81f7; background: #ffffff; box-sizing: border-box; pointer-events: auto; cursor: grab;
+}
+.pr-insight-track input:active::-webkit-slider-thumb { cursor: grabbing; }
+.pr-insight-track input:focus-visible { outline: none; }
+.pr-insight-track input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgba(47, 129, 247, 0.55); }
+.pr-insight-track input:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px rgba(47, 129, 247, 0.55); }
 @media (prefers-reduced-motion: reduce) { .pr-insight-side.pr-sheet.pr-moved, .pr-insight-side.pr-sheet.pr-moved.pr-shown { transition: none; } }
 "###;
 
@@ -96,7 +122,9 @@ pub(super) const FILTERS_JS: &str = r###"
 // ── the insight's own filters (spec 124 R16) ──────────────────────────────────
 // Shared by a published insight's page and by the Studio's Preview. The part writes the filters as controls; this turns
 // their events into `slice` and `clear`. A list's values are asked of the Backend when it is opened, as a visual's data
-// is: the part names the filter, never a query's text.
+// is: the part names the filter, never a query's text. So are the lowest and the highest number of a range, once it shows.
+// The page asks nothing while a knob is dragged: it does once, when the knob is let go. An end being typed is asked when
+// the keys have rested, or on Enter, or when the reader leaves it.
 //
 // `o`: `root` the page, `side` the empty panel, `bar` where the controls go, `opener` the button that opens the panel where
 // the page is narrow; `call(fn, arg)` the part; `page()`; `version`; `words` for the part, or none for English;
@@ -119,6 +147,11 @@ function prFilters(o) {
   const [title, foldB, list, all, unfoldB, count, rail] = ['h2', '[data-fold]', '.pr-insight-side-list', '[data-all]', '[data-unfold]', '.pr-insight-rail-count', '.pr-insight-rail-list'].map(at);
   let set = 0;
   let readOnly = false;
+  let held = false; // a knob is under the pointer
+  let setting = null; // the box whose ends are about to be asked with
+  let timer = 0;
+  let key = ''; // the last key pressed in a control; '' once the pointer is used
+  let late = false; // the controls are to be written again once the reader lets go
   const panel = () => !side.hidden;
   const sheet = () => side.classList.contains('pr-sheet');
   const seen = () => !panel() || (sheet() ? side.classList.contains('pr-shown') : !keep.folded);
@@ -139,11 +172,49 @@ function prFilters(o) {
   }
   let noneLike = '';
 
+  const endOf = (box, end) => box.querySelector(`[data-end="${end}"]`);
+
+  // Asks with the ends of `box`, `ms` after the last change.
+  function soon(box, ms) {
+    if (setting && setting !== box) apply();
+    setting = box;
+    clearTimeout(timer);
+    if (ms) timer = setTimeout(apply, ms);
+    else apply();
+  }
+  function apply() {
+    clearTimeout(timer);
+    const box = setting;
+    setting = null;
+    if (box?.isConnected && o.may()) o.gesture('slice', { field: box.dataset.field, from: endOf(box, 'from').value, to: endOf(box, 'to').value });
+    if (late) render();
+  }
+
+  // The part of the track between the knobs, and which knob is on top where they meet.
+  function fill(track) {
+    const [from, to] = track.querySelectorAll('[data-knob]');
+    const at = (k) => (k.value - k.min) / (k.max - k.min || 1);
+    track.style.setProperty('--pr-from', at(from));
+    track.style.setProperty('--pr-to', at(to));
+    from.style.zIndex = at(from) > 0.5 ? 3 : 1;
+  }
+
+  // A knob moves: its box says where it is, empty at the end of the track, which keeps everything beyond it.
+  function moved(knob) {
+    const [from, to] = knob.parentElement.querySelectorAll('[data-knob]');
+    if (Number(from.value) > Number(to.value)) knob.value = (knob === from ? to : from).value;
+    const open = knob === from ? knob.min : knob.max;
+    endOf(knob.closest('[data-filter]'), knob.dataset.knob).value = Number(knob.value) === Number(open) ? '' : knob.value;
+    fill(knob.parentElement);
+  }
+
   // What is open stays open, and the control that had the keyboard has it again.
   function render() {
+    late = held || !!setting;
+    if (late) return;
     const active = document.activeElement;
-    const held = bar.contains(active) || side.contains(active) ? active.dataset.at || '' : '';
-    const caret = held && active.matches('[data-find]') ? [active.selectionStart, active.selectionEnd] : null;
+    const kept = bar.contains(active) || side.contains(active) ? active.dataset.at || '' : '';
+    const caret = kept && active.matches('[data-find]') ? [active.selectionStart, active.selectionEnd] : null;
     const shown = o.call('filters', { page: o.page(), words: o.words });
     const scrolls = new Map([...bar.querySelectorAll('.pr-insight-offer')].map((e) => [e.closest('[data-filter]').dataset.filter, e.scrollTop]));
     bar.innerHTML = shown.html; // the part's markup: every text in it is escaped
@@ -182,10 +253,11 @@ function prFilters(o) {
     }
     for (const e of bar.querySelectorAll('.pr-insight-offer')) e.scrollTop = scrolls.get(e.closest('[data-filter]').dataset.filter) || 0;
     place();
-    const again = held && bar.querySelector(`[data-at="${CSS.escape(held)}"]`);
+    for (const t of bar.querySelectorAll('.pr-insight-track')) fill(t);
+    const again = kept && bar.querySelector(`[data-at="${CSS.escape(kept)}"]`);
     if (again) again.focus({ preventScroll: true });
     if (again && caret) again.setSelectionRange(...caret);
-    if (panel()) askOpen();
+    askOpen();
   }
 
   function place() {
@@ -200,8 +272,9 @@ function prFilters(o) {
 
   function askOpen() {
     if (!seen()) return;
-    for (const b of bar.querySelectorAll('[data-kind="values"]')) {
-      if (b.querySelector('details').open && !keep.asked.has(b.dataset.filter)) ask(b.dataset.filter);
+    for (const b of bar.querySelectorAll('[data-kind="values"], [data-kind="range"]')) {
+      const d = b.querySelector('details');
+      if ((d ? panel() && d.open : true) && !keep.asked.has(b.dataset.filter)) ask(b.dataset.filter);
     }
   }
 
@@ -237,10 +310,19 @@ function prFilters(o) {
     keep.open.delete(d.parentElement.dataset.filter);
   }
 
+  // What was being set is not asked: the reader cleared it.
+  function forget() {
+    clearTimeout(timer);
+    setting = null;
+  }
+
   function clicked(e) {
     const b = e.target.closest('button');
     const box = e.target.closest('[data-filter]');
-    if (b && b.dataset.clear) return o.may() && o.gesture('clear', { what: b.dataset.clear });
+    if (b && b.dataset.clear) {
+      forget();
+      return o.may() && o.gesture('clear', { what: b.dataset.clear });
+    }
     const d = box && e.target.closest('summary')?.parentElement;
     if (!d) return;
     const filter = box.dataset.filter;
@@ -248,7 +330,7 @@ function prFilters(o) {
     if (d.open) return keep.open.delete(filter);
     if (!panel()) for (const other of bar.querySelectorAll('details[open]')) close(other);
     keep.open.add(filter);
-    if (box.dataset.kind === 'values') ask(filter);
+    if (box.dataset.kind === 'values' || (box.dataset.kind === 'range' && !keep.asked.has(filter))) ask(filter);
   }
 
   bar.addEventListener('click', clicked);
@@ -256,10 +338,33 @@ function prFilters(o) {
     const box = e.target.closest('[data-filter]');
     if (!box || e.target.matches('[data-find]') || !o.may()) return;
     const field = box.dataset.field;
-    if (box.dataset.kind === 'values') o.gesture('slice', { field, values: [...box.querySelectorAll('input:checked')].map((i) => i.value) });
-    else o.gesture('slice', { field, from: box.querySelector('[data-end="from"]').value, to: box.querySelector('[data-end="to"]').value });
+    if (box.dataset.kind === 'values') return o.gesture('slice', { field, values: [...box.querySelectorAll('input:checked')].map((i) => i.value) });
+    held = false;
+    const done = !key || key === 'Enter' || key === 'Tab';
+    soon(box, done ? 0 : e.target.matches('[data-knob]') ? 400 : 700);
+  });
+  bar.addEventListener('keydown', (e) => {
+    key = e.key;
+    if (key === 'Enter' && setting) apply();
+  });
+  bar.addEventListener('focusout', (e) => {
+    if (setting && setting === e.target.closest('[data-filter]') && !setting.contains(e.relatedTarget)) soon(setting, 150);
+  });
+  bar.addEventListener('pointerdown', (e) => {
+    key = '';
+    if (!e.target.matches('[data-knob]')) return;
+    held = true;
+    const release = () => setTimeout(() => { // the slider's own `change` comes first
+      removeEventListener('pointerup', release);
+      removeEventListener('pointercancel', release);
+      held = false;
+      if (late) render();
+    });
+    addEventListener('pointerup', release);
+    addEventListener('pointercancel', release);
   });
   bar.addEventListener('input', (e) => {
+    if (e.target.matches('[data-knob]')) return moved(e.target);
     if (!e.target.matches('[data-find]')) return;
     keep.found.set(e.target.closest('[data-filter]').dataset.filter, e.target.value);
     find(e.target);
@@ -270,6 +375,7 @@ function prFilters(o) {
     if (b === foldB) fold(true);
     else if (b === unfoldB) fold(false);
     else if (b === all) {
+      forget();
       if (o.may()) o.gesture('clear', { what: 'all' });
     } else if (b.dataset.go) {
       keep.open.add(b.dataset.go);

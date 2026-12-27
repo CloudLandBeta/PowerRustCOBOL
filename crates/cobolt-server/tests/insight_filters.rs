@@ -100,6 +100,16 @@ fn a_region_filter_narrows_the_charts_on_its_query_only_on_both_engines() {
         assert!(regions.len() > 1, "{which}: {regions:?}");
         assert_eq!(ok(&lists[0], &regions[0]).json["rows"].as_array().unwrap().len(), 1, "{which}: under the reader's policy");
 
+        // What a range offers: the lowest and the highest, in one row, under the reader's policy too.
+        let ends = |regions: &str| -> Vec<f64> {
+            let a = ok(&player.values_records(revenue, "draft")[0], regions);
+            let rows = a.json["rows"].as_array().unwrap();
+            assert_eq!(rows.len(), 1, "{which}: {rows:?}");
+            rows[0].as_array().unwrap().iter().map(|v| v.as_f64().unwrap_or_else(|| v.as_str().unwrap().trim().parse().unwrap())).collect()
+        };
+        let (all, one) = (ends("*"), ends(&regions[0]));
+        assert!(all.len() == 2 && all[0] < all[1] && one[0] >= all[0] && one[1] <= all[1], "{which}: {all:?} {one:?}");
+
         // Choosing each region in turn narrows the first chart; together they are the whole. The second is unchanged.
         let (sales, ledger) = (ok(&record(0, &[]), "*"), ok(&record(1, &[]), "*"));
         let mut parts = 0.0;

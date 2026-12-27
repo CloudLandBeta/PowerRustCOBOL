@@ -159,8 +159,9 @@ pub fn check(sent: &Sent, frozen: &sql::Query, catalog: &Catalog, chosen: &[(Str
                             Aggregate::from(model).name()
                         ))
                     }
-                    // T54: a dimension is counted only where the version's visual counts it.
-                    FieldKind::Dimension if *agg == Aggregate::Count && chosen.iter().any(|(name, a)| *name == f.name && a == agg) => {}
+                    // T54: a dimension is counted only where the version's visual counts it, and its lowest and highest
+                    // are read only for the ends of a range filter.
+                    FieldKind::Dimension if matches!(agg, Aggregate::Count | Aggregate::Min | Aggregate::Max) && chosen.iter().any(|(name, a)| *name == f.name && a == agg) => {}
                     FieldKind::Dimension => {
                         return refused(format!("{} is a dimension; the model adds up measures only.", f.name));
                     }
@@ -946,16 +947,17 @@ impl Asked {
     }
 }
 
-/// The statement of a values request: the filter's field, each value once and in order, over the query as it is.
+/// The statement of a values request, over the query as it is: the filter's field, each value once and in order, or for
+/// a range its lowest and highest.
 fn values_statement(insight: &crate::model::Insight, asked: &ValuesOf, frozen: &sql::Query, catalog: &Catalog) -> Result<Sent, Stopped> {
     let no = |message: String| (refusal::FILTERS, Refused { message });
     let filter = insight.filters.iter().find(|f| f.id == asked.filter).ok_or_else(|| no(format!("{} has no filter “{}”.", insight.id, plain_name(&asked.filter))))?;
-    if filter.kind != crate::model::FilterKind::Values {
+    if filter.kind == crate::model::FilterKind::Period {
         return Err(no(format!("The filter {} is a {}, which lists no values.", filter.label, filter.kind.name())));
     }
     let fields = resolve(frozen, catalog).map_err(|e| (refusal::DAMAGED, Refused { message: e.message }))?;
     let f = fields.iter().find(|f| f.name == filter.field).ok_or_else(|| no(format!("The query has no field {}, which the filter {} is on.", filter.field, filter.label)))?;
-    Ok(crate::cross::distinct(f, frozen))
+    Ok(if filter.kind == crate::model::FilterKind::Range { crate::cross::extent(f, frozen) } else { crate::cross::distinct(f, frozen) })
 }
 
 /// `IQ-VISUAL` of a **refresh** request (spec 118 R14, T19): run the materialized flow `IQ-FILTERS` names
@@ -1550,7 +1552,15 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
     }
 
     let identity = identity_of(&catalog, claim, roles, groups_claims);
-    let chosen = shown.map(|(_, v)| chosen_over(v, &frozen, &catalog)).unwrap_or_default();
+    let chosen = match (&q.what, shown) {
+        (_, Some((_, v))) => chosen_over(v, &frozen, &catalog),
+        // The ends of a range filter: its own field, and no other.
+        (What::Values(v), _) => {
+            let field = served.insight.filters.iter().find(|f| f.id == v.filter && f.kind == crate::model::FilterKind::Range).map(|f| f.field.clone());
+            field.into_iter().flat_map(|f| [(f.clone(), Aggregate::Min), (f, Aggregate::Max)]).collect()
+        }
+        _ => Vec::new(),
+    };
     // One row past the limit tells a report that has more rows than it allows, which is refused, from one that ends there.
     let asks = if matches!(q.what, What::Rows { .. }) && max_rows > 0 { max_rows + 1 } else { max_rows };
     Ok(match run(&sent, &frozen, &catalog, &chosen, &identity, asks).map_err(at(refusal::STATEMENT))? {

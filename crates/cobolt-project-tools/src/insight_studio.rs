@@ -117,7 +117,7 @@ pub type HostFactory = Arc<dyn Fn() -> Box<dyn ProjectHost + Send> + Send + Sync
 /// The content policy of every answer: the Studio's own files, WebAssembly compiled from them, and requests
 /// to this server only.
 const CSP: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; \
-connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+connect-src 'self'; worker-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /// What the Studio is opened on: the IDE's open project.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

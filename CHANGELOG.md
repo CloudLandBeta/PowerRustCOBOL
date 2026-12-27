@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.303 — 2026-12-25
+
+**An insight's page stays responsive while its data changes, and a range has knobs.**
+
+- The visuals are worked out on a thread of their own, in a published page and in the Studio. Filters, tabs and scrolling keep answering while large answers are drawn, and a visual shows the picture it has until the new one is ready. Where a browser or an older server does not allow that thread, the page draws the visuals itself, one at a time.
+- A **range** filter has a track with a knob for each end, between the field's lowest and highest number as the reader may see them. While a knob is dragged only its number changes. The visuals are asked for once, when it is let go.
+- A date or number being typed is applied when the keys have rested, on Enter, or on leaving the box. Values ticked one after the other are asked for together.
+- To use it, publish the insight again and build the application's Backend again. With an older Backend the range keeps its two boxes.
+
 ## 2.1.302 — 2026-12-25
 
 **Fixed: a filter changed twice in a row could leave the first answer on the screen (BUG-028).**

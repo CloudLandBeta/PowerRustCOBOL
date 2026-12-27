@@ -263,6 +263,34 @@ fn the_insights_filters_start_at_their_defaults_and_stay_across_pages() {
     assert!(on(&json!({ "requests": p.requests("overview", "3").unwrap() }), "region").is_empty(), "cleared on every page");
 }
 
+/// A range has a knob for each end once the Backend has said its lowest and highest, at round steps around them; without
+/// them, or with nothing to choose between, only its boxes.
+#[test]
+fn a_range_has_knobs_once_its_ends_are_known() {
+    let mut d = doc();
+    d.insight.filters = serde_json::from_value(json!([{ "id": "f-rev", "field": "revenue", "label": "Revenue", "kind": "range", "default": { "from": "250" } }])).unwrap();
+    let words = cobolt_web_part_insight::bar::Words::default();
+    let mut p = Player::open(&d.to_json()).unwrap();
+    assert!(!p.offer("f-rev", "3").unwrap().is_empty() && !p.filters("overview", &words).unwrap().contains("data-knob"));
+    let ends = |a: Value, b: Value| Answered { status: "00".into(), columns: vec!["a".into(), "b".into()], rows: vec![vec![a, b]], ..Answered::default() };
+    // The knobs' `min max step value`, and the boxes' placeholders.
+    let mut track = |answers: &[Answered]| -> (Vec<String>, Vec<String>) {
+        p.offered("f-rev", answers).unwrap();
+        let html = p.filters("overview", &words).unwrap();
+        let of = |tag: &str, name: &str| tag.split(&format!(" {name}=\"")).nth(1).map(|s| s.split('"').next().unwrap().to_string()).unwrap_or_default();
+        let inputs: Vec<&str> = html.split("<input").skip(1).map(|s| s.split('>').next().unwrap()).collect();
+        let knobs = inputs.iter().filter(|t| t.contains("data-knob")).map(|t| ["min", "max", "step", "value"].map(|n| of(t, n)).join(" ")).collect();
+        (knobs, inputs.iter().filter(|t| t.contains("data-end")).map(|t| of(t, "placeholder")).collect())
+    };
+    let (knobs, boxes) = track(&[ends(json!("12.40"), json!(980.5)), ends(json!(-3), json!(Value::Null))]);
+    assert_eq!((knobs, boxes), (vec!["-10 990 10 250".to_string(), "-10 990 10 990".to_string()], vec!["-3".to_string(), "980.5".to_string()]), "the two queries' together");
+    let (knobs, _) = track(&[ends(json!(0.12), json!(0.31))]);
+    assert_eq!(knobs, ["0.120 0.310 0.002 0.310", "0.120 0.310 0.002 0.310"], "small steps have their decimals, and an end beyond the track is at its end");
+    for nothing in [ends(json!(5), json!(5)), ends(Value::Null, Value::Null), Answered { status: "90".into(), message: "no".into(), ..Answered::default() }] {
+        assert_eq!(track(&[nothing]).0.len(), 0);
+    }
+}
+
 /// In the panel each filter is a section that says what it keeps; folded, a button that says it too. An insight that says
 /// nothing has the bar.
 #[test]

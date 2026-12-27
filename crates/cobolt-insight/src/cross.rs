@@ -494,6 +494,21 @@ pub fn distinct(f: &QueryField, query: &sql::Query) -> Sent {
     }
 }
 
+/// The lowest and the highest value of `f` over `query` as it is, in one row: the ends of a range's track. The Backend
+/// checks it and adds the reader's policies, as it does for [`distinct`].
+pub fn extent(f: &QueryField, query: &sql::Query) -> Sent {
+    let end = |agg, end: &str| SentItem::Aggregate { agg, arg: Some(column(f)), name: format!("{}_{end}", f.name) };
+    Sent {
+        items: vec![end(sql::Aggregate::Min, "from"), end(sql::Aggregate::Max, "to")],
+        from: query.from.clone(),
+        joins: query.joins.clone(),
+        filter: query.filter.clone(),
+        group_by: Vec::new(),
+        order_by: Vec::new(),
+        limit: None,
+    }
+}
+
 /// The column a field reads, named by its alias.
 fn column(f: &QueryField) -> ColumnRef {
     ColumnRef { qualifier: Some(f.alias.clone()), name: f.column.clone() }

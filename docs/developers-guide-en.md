@@ -22415,7 +22415,17 @@ box to find one. **×** clears a filter and **Clear all** clears them all. Foldi
 visuals its width: the strip that is left has a button for each filter, lit while it keeps rows out,
 and the number of those filters. On a page less than 700 pixels wide, such as a phone's, a **Filters**
 button opens the panel over the page. A filter stays as the reader set it when they go to another page;
-one that no visual of the page has is dimmed. Opening a list asks the Backend for the field's values, as the reader may see
+one that no visual of the page has is dimmed.
+
+A range has a track with a knob for each end, between the lowest and the highest number the reader may
+see. Dragging a knob changes only the number in its box; the visuals change once, when the knob is let
+go. The arrow keys move a knob too. A knob at the end of the track leaves that end open. A date or a
+number typed in a box is applied when the keys have rested, on **Enter**, or on leaving the box, and
+several values ticked one after the other are applied together.
+
+The page keeps answering while its visuals change: they are worked out on a thread of their own, and
+each shows the picture it has until the new one is ready. A visual always shows the answer to the last
+thing the reader asked. Opening a list asks the Backend for the field's values, as the reader may see
 them: the row policies of the query apply, and a field hidden from the reader lists nothing and says
 so.
 

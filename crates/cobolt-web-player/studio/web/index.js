@@ -13,7 +13,7 @@ import init, { shell, lang, queries_pane, wells_pane, visuals_pane, page_pane, d
   look_pane, look_change, look_place, theme_open, theme_check, theme_save, theme_delete,
   paper_view, paper_change, paper_copy, page_add } from './studio.js';
 // How a page and its cards look and move (spec 125): the published page's own code, so the canvas shows what is published.
-import { setColors, prDressPage, prDressCard, prPlace, prEnter, prGrow, prPointer, prTurns, prSheets, prBoard, prClock, prShowSheets, prPrintsAs, prFilters } from './part/look.js';
+import { setColors, prCompiled, prBehind, prPictures, prSoon, prDressPage, prDressCard, prPlace, prEnter, prGrow, prPointer, prTurns, prSheets, prBoard, prClock, prShowSheets, prPrintsAs, prFilters } from './part/look.js';
 
 const ready = init();
 // The Design step's cards, in their order (T47): declared before `state`, whose panes are read from the page's storage.
@@ -109,6 +109,7 @@ function cardOf(root, visual) {
 
 function message(root, visual, text) {
   state.messages.set(visual, text);
+  pictures.drop(visual);
   const body = cardOf(root, visual)?.querySelector('.pr-insight-body');
   if (!body) return;
   body.classList.remove('pr-insight-busy');
@@ -118,21 +119,32 @@ function message(root, visual, text) {
   body.replaceChildren(p);
 }
 
-function drawCard(root, visual, answer, t = 1) {
-  const card = cardOf(root, visual);
-  if (!card) return;
-  const body = card.querySelector('.pr-insight-body');
-  try {
-    const out = partCall('draw', {
-      page: state.page, visual, answer, t, reduceMotion: false, now: prClock(), language: navigator.language,
-      width: Math.max(40, body.clientWidth - 16), height: Math.max(40, body.clientHeight - 14),
-    });
+// What the part draws a visual from, for its card as it is now; none without a card.
+function picture(root, visual, answer, t = 1) {
+  const body = cardOf(root, visual)?.querySelector('.pr-insight-body');
+  return body && {
+    page: state.page, visual, answer, t, reduceMotion: false, now: prClock(), language: navigator.language,
+    width: Math.max(40, body.clientWidth - 16), height: Math.max(40, body.clientHeight - 14),
+  };
+}
+
+// The pictures are worked out behind the page, as in the published one.
+const pictures = prPictures({
+  part: () => part,
+  place(visual, out) {
+    const card = state.holder && cardOf(state.holder, visual);
+    if (!card) return;
+    const body = card.querySelector('.pr-insight-body');
     body.innerHTML = out.markup; // the part's markup: every text in it is escaped
-    body.classList.remove('pr-insight-busy');
+    if (!state.asked.has(visual)) body.classList.remove('pr-insight-busy');
     setColors(card, out.colors);
-  } catch (e) {
-    message(root, visual, String((e && e.message) || e));
-  }
+  },
+  failed: (visual, e) => { if (state.holder) message(state.holder, visual, String((e && e.message) || e)); },
+});
+
+function drawCard(root, visual, answer, t = 1) {
+  const arg = picture(root, visual, answer, t);
+  if (arg) pictures.ask(visual, arg);
 }
 
 // A paper report page (spec 117 §12): its rows are read part by part, then its sheets are shown, as the published page
@@ -171,15 +183,15 @@ function showBoard() {
 async function ask(root, generation, r) {
   if (r.paper) return askSheets(root, generation, r);
   if (state.canvas.broken[r.visual]) return message(root, r.visual, state.canvas.broken[r.visual]);
-  // The canvas is still this one, and nothing newer was asked of this visual.
+  if (r.error) return message(root, r.visual, r.error);
+  // Answered; false when the canvas was drawn again meanwhile, or something newer was asked of this visual.
   const mine = {};
   state.asked.set(r.visual, mine);
-  const live = () => generation === state.drawing && state.asked.get(r.visual) === mine;
-  if (r.error) return message(root, r.visual, r.error);
+  const settled = () => generation === state.drawing && state.asked.get(r.visual) === mine && state.asked.delete(r.visual);
   cardOf(root, r.visual)?.querySelector('.pr-insight-body')?.classList.add('pr-insight-busy');
   try {
     const out = await call('api/call', { id: state.id, frame: r.frame });
-    if (!live()) return;
+    if (!settled()) return;
     const answer = JSON.parse(part.answer(out.returning));
     if (answer.status === '90' || answer.status === '20') {
       state.answers.delete(r.visual);
@@ -192,7 +204,7 @@ async function ask(root, generation, r) {
     else drawCard(root, r.visual, answer);
   } catch (e) {
     // No answer (the Backend is not up, or failed to start): the canvas asks again when the window is back in front.
-    if (live()) { state.unanswered = true; message(root, r.visual, String((e && e.message) || e)); }
+    if (settled()) { state.unanswered = true; message(root, r.visual, String((e && e.message) || e)); }
   }
 }
 
@@ -252,8 +264,9 @@ async function drawCanvas() {
     state.canvas = JSON.parse(canvas_doc(request()));
     if (!part) {
       const mod = await import('./part/insight.js');
-      await mod.default({ module_or_path: new URL('part/insight_bg.wasm', location.href) });
-      part = mod;
+      const module = await prCompiled(await fetch('part/insight_bg.wasm'));
+      await mod.default({ module_or_path: module });
+      part = prBehind(mod, await fetch('part/insight.js').then((r) => (r.ok ? r.text() : ''), () => ''), module);
     }
     const pages = state.canvas.pages;
     if (!pages.some((p) => p.id === state.page)) state.page = pages.length ? pages[0].id : '';
@@ -272,6 +285,9 @@ async function drawCanvas() {
   if (generation !== state.drawing) return;
   state.answers.clear();
   state.messages.clear();
+  state.asked.clear();
+  pictures.drop();
+  questions.drop();
   paintPages(state.canvas.pages);
   paintFormFactor(null);
   const root = document.createElement('div');
@@ -331,7 +347,11 @@ async function drawCanvas() {
   // In Preview a reader turns a 3D chart; while designing, the angle it is left at is the one it opens at.
   prTurns(root, {
     part: () => part,
-    draw: (visual) => { const answer = state.answers.get(visual); if (answer) drawCard(holder, visual, answer); },
+    draw: (visual) => {
+      const answer = state.answers.get(visual);
+      const arg = answer && picture(holder, visual, answer);
+      if (arg) pictures.now(visual, arg);
+    },
     may: () => state.preview || !state.opened.readOnly,
     done: (visual, view) => {
       if (state.preview) return;
@@ -533,6 +553,11 @@ document.addEventListener('keydown', (ev) => {
   if (box && box.querySelector('[data-filterremove]')) removeFilter(box.dataset.filterbox);
 }, true);
 
+const questions = prSoon((requests) => {
+  const generation = state.drawing;
+  Promise.all(requests.map((r) => ask(state.holder, generation, r))).then(() => { if (generation === state.drawing) showBoard(); });
+});
+
 function gesture(kind, arg) {
   if (!part || !state.holder) return;
   let out;
@@ -549,8 +574,12 @@ function gesture(kind, arg) {
   const asked = new Set(out.requests.map((r) => r.visual));
   // The others keep their data; their highlight may have changed.
   for (const [visual, answer] of state.answers) if (!asked.has(visual)) drawCard(state.holder, visual, answer);
-  const generation = state.drawing;
-  Promise.all(out.requests.map((r) => ask(state.holder, generation, r))).then(() => { if (generation === state.drawing) showBoard(); });
+  for (const r of out.requests) {
+    if (r.paper) continue;
+    state.asked.set(r.visual, {}); // what is on its way answers an older question
+    cardOf(state.holder, r.visual)?.querySelector('.pr-insight-body')?.classList.add('pr-insight-busy');
+  }
+  questions.add(out.requests, kind === 'slice' ? 200 : 0);
 }
 
 function previewClick(ev, card) {

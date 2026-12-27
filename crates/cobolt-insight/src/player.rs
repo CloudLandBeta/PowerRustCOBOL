@@ -228,9 +228,9 @@ impl PlayerDoc {
     }
 
     /// The `INSIGHT-QUERY` that asks the values `filter` offers (R12), one for each query with its field, so the list
-    /// holds what every visual it reaches can show; none for a range or a period.
+    /// holds what every visual it reaches can show; for a range, its lowest and highest; none for a period.
     pub fn values_records(&self, filter: &InsightFilter, version: &str) -> Vec<Value> {
-        if filter.kind != FilterKind::Values {
+        if filter.kind == FilterKind::Period {
             return Vec::new();
         }
         let has = |q: &&String| self.fields[*q].iter().any(|f| f.name == filter.field);

@@ -12,7 +12,8 @@
 //! - a **list of values**, opened to tick some. The values are asked of the Backend when the list is opened
 //!   ([`offer`]), through each query that has the field and under the reader's policies, and kept once answered
 //!   ([`offered`]). The page never lists them from the rows it has drawn;
-//! - a **range** of numbers or a **period** of days, with two ends, either of which may be left open.
+//! - a **range** of numbers or a **period** of days, with two ends, either of which may be left open. A range has a track
+//!   with a knob for each end once the Backend has said the lowest and the highest number.
 //!
 //! The part writes the markup; the host puts it in the page and turns its events into `slice` and `clear`:
 //!
@@ -22,6 +23,7 @@
 //! | `details > summary` clicked while closed | sends the frames of `offer {filter}`, then `offered {filter, answers}` |
 //! | `input[type=checkbox]` changed | `slice {field, values}` with every ticked value |
 //! | `input[data-end]` changed | `slice {field, from, to}` |
+//! | `input[data-knob]` moved | shows where it is in its `data-end` box, and slices once it is let go |
 //! | `button[data-clear]` clicked | `clear {what: field}` |
 //! | `input[data-find]` typed in | hides the values that do not have the text |
 //! | `button[data-go]` of the rail clicked | opens the panel on that filter |
@@ -33,6 +35,7 @@ use cobolt_insight::cross::Slicer;
 use cobolt_insight::model::insight::FiltersAt;
 use cobolt_insight::model::{ColumnType, FilterKind, InsightFilter, Page};
 use cobolt_insight::player::{call_frame, Answered, PlayerDoc};
+use cobolt_insight::sql::Literal;
 use serde::Serialize;
 use serde_json::{json, Value};
 
@@ -95,6 +98,7 @@ impl Default for Words {
 /// The values a filter's queries answered.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Offered {
+    /// Each value once; for a range, the lowest and the highest.
     pub values: Vec<String>,
     /// Some rows were left out.
     pub cut: bool,
@@ -118,11 +122,12 @@ pub fn offered(doc: &PlayerDoc, filter: &str, answers: &[Answered]) -> Result<Of
             continue;
         }
         out.cut |= a.truncated || a.status == "10";
-        for row in &a.rows {
-            let text = match row.first() {
-                Some(Value::String(s)) => s.trim_end().to_string(),
-                None | Some(Value::Null) => continue,
-                Some(other) => other.to_string(),
+        let columns = if filter.kind == FilterKind::Range { 2 } else { 1 };
+        for value in a.rows.iter().flat_map(|row| row.iter().take(columns)) {
+            let text = match value {
+                Value::String(s) => s.trim().to_string(),
+                Value::Null => continue,
+                other => other.to_string(),
             };
             if !text.is_empty() && !out.values.contains(&text) {
                 out.values.push(text);
@@ -130,6 +135,9 @@ pub fn offered(doc: &PlayerDoc, filter: &str, answers: &[Answered]) -> Result<Of
         }
     }
     sort(&mut out.values, numeric);
+    if filter.kind == FilterKind::Range && out.values.len() > 2 {
+        out.values.drain(1..out.values.len() - 1);
+    }
     Ok(out)
 }
 
@@ -236,7 +244,8 @@ fn control(doc: &PlayerDoc, session: &Session, page: &Page, offers: Option<&Offe
     if f.kind == FilterKind::Values {
         list(&mut out, &id, &label, set, offers, panel, w);
     } else {
-        ends(&mut out, &id, &label, f.kind, set, w);
+        let track = offers.filter(|_| f.kind == FilterKind::Range).and_then(|o| Track::of(o, doc.field_named(&f.field).is_some_and(|x| x.ty == ColumnType::Integer)));
+        ends(&mut out, &id, &label, f.kind, set, track.as_ref(), w);
     }
     if opens {
         out.push_str("</div></details>");
@@ -277,14 +286,75 @@ fn list(out: &mut String, id: &str, label: &str, set: Option<&Slicer>, offers: O
     }
 }
 
+/// Where a range's knobs go: round numbers around its lowest and its highest, a hundred or fewer steps apart.
+struct Track {
+    from: f64,
+    to: f64,
+    step: f64,
+    decimals: usize,
+    /// What the Backend said.
+    lowest: String,
+    highest: String,
+}
+
+impl Track {
+    /// None when there is nothing to choose between: no numbers, or one.
+    fn of(o: &Offered, whole: bool) -> Option<Track> {
+        let [lowest, highest] = o.values.as_slice() else { return None };
+        let number = |s: &str| s.parse::<f64>().ok().filter(|n| n.is_finite());
+        let (a, b) = (number(lowest)?, number(highest)?);
+        if o.problem.is_some() || b <= a {
+            return None;
+        }
+        // The smallest of 1, 2 and 5 by a power of ten that is a hundredth of the way or more.
+        let raw = (b - a) / 100.0;
+        let mut exp = raw.log10().floor() as i32;
+        let mut lead = [1.0, 2.0, 5.0].into_iter().find(|m| m * 10f64.powi(exp) >= raw * (1.0 - 1e-9)).unwrap_or_else(|| {
+            exp += 1;
+            1.0
+        });
+        if whole && exp < 0 {
+            (exp, lead) = (0, 1.0);
+        }
+        let step = lead * 10f64.powi(exp);
+        Some(Track { from: (a / step).floor() * step, to: (b / step).ceil() * step, step, decimals: (-exp).max(0) as usize, lowest: lowest.clone(), highest: highest.clone() })
+    }
+
+    fn says(&self, n: f64) -> String {
+        format!("{n:.*}", self.decimals)
+    }
+
+    /// The knobs, at the ends `set` keeps, or at the ends of the track.
+    fn markup(&self, id: &str, label: &str, set: Option<&Slicer>, w: &Words) -> String {
+        let at = |v: Option<&Literal>, open: f64| v.and_then(|v| shown(v).trim().parse::<f64>().ok()).map_or(open, |n| n.clamp(self.from, self.to));
+        let (from, to) = (at(set.and_then(|s| s.from.as_ref()), self.from), at(set.and_then(|s| s.to.as_ref()), self.to));
+        let knob = |end: &str, word: &str, now: f64| {
+            format!(
+                "<input type=\"range\" min=\"{}\" max=\"{}\" step=\"{}\" value=\"{}\" data-knob=\"{end}\" data-at=\"{id}~{end}\" aria-label=\"{label}: {}\">",
+                self.says(self.from),
+                self.says(self.to),
+                self.says(self.step),
+                self.says(now),
+                escape(word)
+            )
+        };
+        format!("<div class=\"pr-insight-track\"><i></i>{}{}</div>", knob("from", &w.from, from), knob("to", &w.to, to))
+    }
+}
+
 /// The two ends of a range or a period.
-fn ends(out: &mut String, id: &str, label: &str, kind: FilterKind, set: Option<&Slicer>, w: &Words) {
+fn ends(out: &mut String, id: &str, label: &str, kind: FilterKind, set: Option<&Slicer>, track: Option<&Track>, w: &Words) {
+    if let Some(t) = track {
+        out.push_str(&t.markup(id, label, set, w));
+    }
     let input = if kind == FilterKind::Period { "type=\"date\"" } else { "type=\"number\" step=\"any\"" };
+    let open = |end: &str| track.map(|t| format!(" placeholder=\"{}\"", escape(if end == "from" { &t.lowest } else { &t.highest }))).unwrap_or_default();
     for (end, word, now) in [("from", &w.from, set.and_then(|s| s.from.as_ref())), ("to", &w.to, set.and_then(|s| s.to.as_ref()))] {
         out.push_str(&format!(
-            "<label><span>{0}</span><input {input} data-end=\"{end}\" data-at=\"{id}:{end}\" aria-label=\"{label}: {0}\" value=\"{1}\"></label>",
+            "<label><span>{0}</span><input {input} data-end=\"{end}\" data-at=\"{id}:{end}\" aria-label=\"{label}: {0}\" value=\"{1}\"{2}></label>",
             escape(word),
-            escape(&now.map(shown).unwrap_or_default())
+            escape(&now.map(shown).unwrap_or_default()),
+            open(end)
         ));
     }
 }

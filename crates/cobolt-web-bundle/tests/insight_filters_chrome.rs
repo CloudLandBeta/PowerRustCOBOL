@@ -5,7 +5,8 @@
 // See the LICENSE file in the project root for full license information.
 
 //! A published insight while its reader changes its filters (operator, 2026-12-25), in a real browser: what a visual shows
-//! is the answer to the last thing the reader asked, in whatever order the Backend's answers come.
+//! is the answer to the last thing the reader asked, in whatever order the Backend's answers come; dragging a range's knob
+//! asks nothing until it is let go; and the pictures are worked out behind the page, or on it where a worker cannot start.
 //!
 //! With no Chrome on the machine (`CHROME` names one) the test says it was skipped, and why.
 
@@ -27,10 +28,19 @@ const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 const HOST: &str = r#"
 window.asked = [];
 window.held = false;
+// Every picture the page had worked out behind it, by visual; a line for each worker that could not start.
+window.behind = [];
+window.stopped = 0;
+const Own = window.Worker;
+window.Worker = class extends Own {
+  constructor(...a) { super(...a); this.addEventListener('error', () => { window.stopped += 1; }); }
+  postMessage(m, ...more) { if (m.fn === 'draw') window.behind.push(JSON.parse(m.arg).visual); super.postMessage(m, ...more); }
+};
 const said = (columns, rows) => JSON.stringify({ 'IA-STATUS': '00', 'IA-TRUNCATED': 'N', 'IA-MESSAGE': '', 'IA-JSON': JSON.stringify({ columns, rows }) });
 globalThis.prInsightHost = { note() {}, call: (frame) => {
   const q = JSON.parse(frame).args[0].json;
   const f = q['IQ-FILTERS'] ? JSON.parse(q['IQ-FILTERS']) : {};
+  if (q['IQ-VISUAL'] === '@values' && f.filter === 'f-sales') return Promise.resolve(said(['sales_from', 'sales_to'], [[3, 970]]));
   if (q['IQ-VISUAL'] === '@values') return Promise.resolve(said(['region'], [['East'], ['North'], ['South']]));
   const kept = (f.slicers || []).find((s) => s.field === 'region')?.values || ['East', 'North', 'South'];
   const text = said(['region', 'sales'], kept.map((r) => [r, r.length * 10]));
@@ -39,7 +49,7 @@ globalThis.prInsightHost = { note() {}, call: (frame) => {
 } };
 "#;
 
-fn serve(files: Vec<(String, Vec<u8>)>) -> u16 {
+fn serve(files: Vec<(String, Vec<u8>)>, csp: String) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
@@ -57,18 +67,19 @@ fn serve(files: Vec<(String, Vec<u8>)>) -> u16 {
                 _ => "application/json",
             };
             let (status, body) = files.iter().find(|(p, _)| *p == path).map_or(("404 Not Found", &b""[..]), |(_, b)| ("200 OK", b));
-            let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nContent-Type: {ty}\r\nContent-Security-Policy: {PAGE_CSP}\r\nConnection: close\r\n\r\n", body.len());
+            let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nContent-Type: {ty}\r\nContent-Security-Policy: {csp}\r\nConnection: close\r\n\r\n", body.len());
             let _ = s.write_all(body);
         }
     });
     port
 }
 
-/// The page of an insight with a chart of sales by region and a filter on it, open in Chrome.
-fn open(chrome: &Chrome) -> Page {
+/// The page of an insight with a chart of sales by region, a filter on it and a range, open in Chrome; served with the
+/// policy `csp`.
+fn open(chrome: &Chrome, csp: &str) -> Page {
     let insight: Insight = serde_json::from_value(json!({
         "format": 1, "id": "sales", "name": "Sales", "queries": [{ "id": "q", "name": "Sales", "source": "x", "lang": "sql", "text": "" }],
-        "filters": [{ "id": "f-region", "field": "region", "label": "Region", "kind": "values" }], "filters_at": "panel",
+        "filters": [{ "id": "f-region", "field": "region", "label": "Region", "kind": "values" }, { "id": "f-sales", "field": "sales", "label": "Sales", "kind": "range" }], "filters_at": "panel",
         "pages": [{ "id": "board", "name": "Board", "visuals": [{ "id": "one", "type": "column", "title": "Sales", "query": "q", "dim": "region", "measure": "sales", "layout": { "desktop": { "x": 0, "y": 0, "w": 12, "h": 7 } } }] }],
     }))
     .unwrap();
@@ -77,7 +88,7 @@ fn open(chrome: &Chrome) -> Page {
     doc.fields.insert("q".into(), serde_json::from_value(fields).unwrap());
     let part = |f: &str| std::fs::read(format!("{ROOT}/assets/web-player/parts/insight/{f}")).unwrap();
     let bundle = assemble_insight_bundle(&InsightBundleInput { doc: &doc, sources: &[], queries: &insight.queries, version: 3, player: "2.1.0", part_js: &part("insight.js"), part_wasm: &part("insight_bg.wasm"), entropy_len: 0 }).unwrap();
-    let port = serve(bundle.files.iter().map(|f| (f.path.clone(), f.bytes.clone())).collect());
+    let port = serve(bundle.files.iter().map(|f| (f.path.clone(), f.bytes.clone())).collect(), csp.to_string());
 
     let mut page = chrome.new_page().unwrap();
     page.call("Page.addScriptToEvaluateOnNewDocument", json!({ "source": HOST })).unwrap();
@@ -104,7 +115,7 @@ fn a_late_answer_does_not_replace_a_newer_one() {
         return;
     };
     let chrome = Chrome::launch(&exe).unwrap();
-    let mut page = open(&chrome);
+    let mut page = open(&chrome, PAGE_CSP);
     page.eval("window.held = true").unwrap();
     tick(&mut page, "East");
     page.wait_for("asked.length === 1", 10).unwrap();
@@ -118,4 +129,85 @@ fn a_late_answer_does_not_replace_a_newer_one() {
     assert_eq!(page.eval(SHOWN).unwrap(), json!("East,North"), "the page shows what was asked last");
     assert_eq!(page.eval("document.querySelectorAll('.pr-insight-busy').length").unwrap(), json!(0));
     assert!(page.exceptions.is_empty(), "{:#?}", page.exceptions);
+}
+
+/// Operator, 2026-12-25: "do not change the insights when the user is dragging a range knob, but only after he release the
+/// mouse button". While it is held its box says where it is; let go, the visual is asked once.
+#[test]
+fn a_range_is_asked_when_its_knob_is_let_go() {
+    let Some(exe) = find_chrome() else {
+        println!("SKIPPED: no Chrome was found (set CHROME to a Chrome or Chromium executable to run this test)");
+        return;
+    };
+    let chrome = Chrome::launch(&exe).unwrap();
+    let mut page = open(&chrome, PAGE_CSP);
+    page.wait_for("document.querySelectorAll('.pr-insight-side [data-knob]').length === 2", 10).unwrap();
+    // Round steps around 3 and 970; both ends open, with what the Backend said in their boxes.
+    let ends = "[...document.querySelectorAll('.pr-insight-side [data-end]')].map((e) => e.value + '|' + e.placeholder).join(' ')";
+    assert_eq!(page.eval("[...document.querySelectorAll('[data-knob]')].map((k) => [k.min, k.max, k.step, k.value].join()).join(' ')").unwrap(), json!("0,970,10,0 0,970,10,970"));
+    assert_eq!(page.eval(ends).unwrap(), json!("|3 |970"));
+
+    page.eval("window.held = true").unwrap();
+    let at: Vec<f64> = serde_json::from_str(page.eval("(r => JSON.stringify([r.left, r.width, r.top + r.height / 2]))(document.querySelector('.pr-insight-track').getBoundingClientRect())").unwrap().as_str().unwrap()).unwrap();
+    let x = |part: f64| at[0] + 8.0 + (at[1] - 16.0) * part;
+    let mouse = |page: &mut Page, kind: &str, x: f64| {
+        page.call("Input.dispatchMouseEvent", json!({ "type": kind, "x": x, "y": at[2], "button": "left", "buttons": u32::from(kind != "mouseReleased"), "clickCount": 1 })).unwrap();
+    };
+    mouse(&mut page, "mousePressed", x(0.0));
+    for i in 1..=10 {
+        mouse(&mut page, "mouseMoved", x(0.05 * f64::from(i)));
+        std::thread::sleep(std::time::Duration::from_millis(60));
+    }
+    // The other filters' answers come meanwhile: the knob stays under the pointer.
+    page.eval("prInsightSetSlicers(JSON.stringify({ slicers: [] }))").unwrap();
+    let dragged: i64 = page.eval("document.querySelector('.pr-insight-side [data-end=from]').value").unwrap().as_str().unwrap().parse().unwrap();
+    assert!((400..=560).contains(&dragged) && dragged % 10 == 0, "the box follows the knob, in round steps: {dragged}");
+    assert_eq!(page.eval("asked.length").unwrap(), json!(0), "nothing is asked while it is held");
+    mouse(&mut page, "mouseReleased", x(0.5));
+    page.wait_for("asked.length > 0", 10).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert_eq!(page.eval("asked.length + ' ' + JSON.stringify(asked[0].filters.slicers)").unwrap(), json!(format!("1 [{{\"field\":\"sales\",\"from\":\"{dragged}\"}}]")));
+
+    // The arrow keys move it too: asked once, when they have rested.
+    page.eval("document.querySelector('[data-knob=to]').focus()").unwrap();
+    for _ in 0..3 {
+        page.call("Input.dispatchKeyEvent", json!({ "type": "keyDown", "key": "ArrowLeft", "code": "ArrowLeft", "windowsVirtualKeyCode": 37 })).unwrap();
+        page.call("Input.dispatchKeyEvent", json!({ "type": "keyUp", "key": "ArrowLeft", "code": "ArrowLeft", "windowsVirtualKeyCode": 37 })).unwrap();
+    }
+    page.wait_for("asked.length > 1", 10).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(700));
+    assert_eq!(page.eval("asked.length + ' ' + asked[1].filters.slicers[0].to + ' ' + document.activeElement.dataset.knob").unwrap(), json!("2 940 to"));
+
+    // Several values ticked one after the other are one question, with all of them.
+    for r in ["East", "North", "South"] {
+        tick(&mut page, r);
+    }
+    page.wait_for("asked.length > 2", 10).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert_eq!(page.eval("asked.length + ' ' + asked[2].kept.join()").unwrap(), json!("3 East,North,South"));
+    assert!(page.exceptions.is_empty(), "{:#?}", page.exceptions);
+}
+
+/// The pictures are worked out by a worker, which the page's own policy allows; where a server's does not, the page
+/// draws them itself and everything else is as it was.
+#[test]
+fn pictures_are_worked_out_behind_the_page() {
+    let Some(exe) = find_chrome() else {
+        println!("SKIPPED: no Chrome was found (set CHROME to a Chrome or Chromium executable to run this test)");
+        return;
+    };
+    let chrome = Chrome::launch(&exe).unwrap();
+    for (csp, behind) in [(PAGE_CSP.to_string(), true), (PAGE_CSP.replace("worker-src blob:", "worker-src 'none'"), false)] {
+        let mut page = open(&chrome, &csp);
+        tick(&mut page, "East");
+        page.wait_for(&format!("{SHOWN} === 'East'"), 10).unwrap();
+        // Another width: drawn again for it.
+        page.resize(900, 700).unwrap();
+        page.wait_for("(v => Math.abs(v.querySelector('svg').getBoundingClientRect().width - v.querySelector('.pr-insight-body').clientWidth) <= 20)(document.querySelector('[data-visual=\"one\"]'))", 10).unwrap();
+        assert_eq!(page.eval(SHOWN).unwrap(), json!("East"));
+        let drawn = page.eval("behind.length").unwrap().as_u64().unwrap();
+        println!("{drawn} pictures asked of the worker; {} worker stopped", page.eval("stopped").unwrap());
+        assert_eq!(page.eval("stopped").unwrap() == json!(0), behind, "{csp}");
+        assert!(!behind || drawn >= 2, "{drawn}");
+    }
 }

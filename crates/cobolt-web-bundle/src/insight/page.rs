@@ -11,6 +11,7 @@
 //! filled by [`super::assemble_insight_bundle`].
 
 use super::ask::{ASK_CSS, ASK_JS};
+use super::behind::BEHIND_JS;
 use super::explain::{EXPLAIN_CSS, EXPLAIN_JS};
 use super::export::{EXPORT_CSS, EXPORT_JS};
 use super::filters::{FILTERS_CSS, FILTERS_JS};
@@ -21,8 +22,9 @@ use crate::hostpage::{BANNER_CSS, BANNER_HTML, BANNER_JS};
 
 /// `index.html`: the doctype, the banner, then the page.
 /// The page's Content Security Policy, as its `<meta>` says it. A server that serves a version's files sends it as a
-/// header too, with `frame-ancestors 'self'`, which a `<meta>` cannot carry ([`crate::csp::nginx_insights`]).
-pub const PAGE_CSP: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'";
+/// header too, with `frame-ancestors 'self'`, which a `<meta>` cannot carry ([`crate::csp::nginx_insights`]). `blob:` is
+/// for the worker the page makes of the script it has checked ([`super::behind`]); no script comes from one.
+pub const PAGE_CSP: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; img-src 'self' data:; worker-src blob:; base-uri 'none'; form-action 'none'";
 
 pub fn index_html() -> String {
     let body = r###"<!-- SPDX-License-Identifier: Apache-2.0 -->
@@ -326,7 +328,7 @@ pub fn look_js() -> String {
     format!(
         "{BANNER_JS}// SPDX-License-Identifier: Apache-2.0\n\
          function setColors(el, c) {{\n  if (!c) return;\n  for (const k of ['card', 'ink', 'muted', 'rule']) el.style.setProperty(`--pr-iv-${{k}}`, c[k]);\n}}\n\n\
-         {LOOK_JS}\n{SHEETS_JS}\n{FILTERS_JS}\nexport {{ setColors, prDressPage, prDressCard, prPlace, prEnter, prGrow, prPointer, prTurns, prSheets, prBoard, prClock, prShowSheets, prPrintsAs, prFilters }};\n"
+         {LOOK_JS}\n{BEHIND_JS}\n{SHEETS_JS}\n{FILTERS_JS}\nexport {{ setColors, prCompiled, prBehind, prPictures, prSoon, prDressPage, prDressCard, prPlace, prEnter, prGrow, prPointer, prTurns, prSheets, prBoard, prClock, prShowSheets, prPrintsAs, prFilters }};\n"
     )
 }
 
@@ -379,7 +381,8 @@ pub fn index_js() -> String {
 // it), and `insight.wasm` by the hash in `<meta name="pr-insight-wasm">`, fetched with it. A copy that
 // differs from the one the host checked is not run.
 
-import init, * as part from './insight.js';
+import init, * as loaded from './insight.js';
+let part = loaded; // with its copy behind the page, once started (prBehind)
 
 const root = document.getElementById('pr-insight');
 const pages = root.querySelector('.pr-insight-pages');
@@ -416,6 +419,7 @@ function message(visual, text) {
   state.messages.set(visual, text);
   const card = cardOf(visual);
   if (!card) return;
+  pictures.drop(visual);
   const body = card.querySelector('.pr-insight-body');
   body.classList.remove('pr-insight-busy');
   body.replaceChildren();
@@ -437,6 +441,7 @@ function setColors(el, c) {
 "###,
     );
     s.push_str(LOOK_JS);
+    s.push_str(BEHIND_JS);
     s.push_str(SHEETS_JS);
     s.push_str(FILTERS_JS);
     s.push_str(
@@ -448,7 +453,8 @@ const turnable = prTurns(root, {
   draw: (visual) => {
     const answer = state.answers.get(visual);
     state.running.delete(visual);
-    if (answer) draw(visual, answer, 1, null);
+    const arg = answer && picture(visual, answer, 1, null);
+    if (arg) pictures.now(visual, arg);
   },
   may: () => {
     kioskWait();
@@ -465,6 +471,8 @@ function layout(entering) {
   const sk = call('skeleton', state.view.formFactor
     ? { page: state.page, formFactor: state.view.formFactor }
     : { page: state.page, width: Math.round(innerWidth - own.width()) });
+  // Laid out again, a visual shows the picture it has until the one for its new size is there.
+  const was = entering ? [] : [...pages.querySelectorAll('.pr-insight-card[data-visual]')].map((c) => [c.dataset.visual, [...c.querySelector('.pr-insight-body').childNodes]]);
   pages.innerHTML = sk.html; // the part's markup: every text in it is escaped
   prDressPage(pages.firstElementChild, sk);
   // Whatever the form shows behind the page: the tabs, the filters and the chips are read on the page's own color.
@@ -479,6 +487,8 @@ function layout(entering) {
     prDressCard(card, c);
     if (entering) prEnter(card, i);
   });
+  for (const [visual, nodes] of was) cardOf(visual)?.querySelector('.pr-insight-body').replaceChildren(...nodes);
+  for (const visual of state.asked.keys()) busy(visual);
   turnable();
   for (const [visual, answer] of state.answers) draw(visual, answer, 1, null);
   for (const [visual, text] of state.messages) message(visual, text);
@@ -509,23 +519,34 @@ function relayout() {
 
 // ── drawing ───────────────────────────────────────────────────────────────────
 
-function draw(visual, answer, t, previous) {
-  const card = cardOf(visual);
-  if (!card) return;
-  const body = card.querySelector('.pr-insight-body');
-  try {
-    // The laid-out size: a card coming in, or under the pointer, is drawn bigger or smaller than it is.
-    const out = call('draw', {
-      page: state.page, visual, answer,
-      width: Math.max(40, body.clientWidth - 16), height: Math.max(40, body.clientHeight - 14),
-      t, previous, reduceMotion: prReduced.matches, now: prClock(), language: navigator.language,
-    });
+// What the part draws `visual` from, for its card as it is now; none without a card.
+function picture(visual, answer, t, previous) {
+  const body = cardOf(visual)?.querySelector('.pr-insight-body');
+  // The laid-out size: a card coming in, or under the pointer, is drawn bigger or smaller than it is.
+  return body && {
+    page: state.page, visual, answer,
+    width: Math.max(40, body.clientWidth - 16), height: Math.max(40, body.clientHeight - 14),
+    t, previous, reduceMotion: prReduced.matches, now: prClock(), language: navigator.language,
+  };
+}
+
+const pictures = prPictures({
+  part: () => part,
+  place(visual, out) {
+    const card = cardOf(visual);
+    if (!card) return;
+    const body = card.querySelector('.pr-insight-body');
     body.innerHTML = out.markup; // the part's markup: every text in it is escaped
-    body.classList.remove('pr-insight-busy');
+    if (!state.asked.has(visual)) body.classList.remove('pr-insight-busy');
     setColors(card, out.colors);
-  } catch (e) {
-    message(visual, String((e && e.message) || e));
-  }
+  },
+  failed: (visual, e) => message(visual, String((e && e.message) || e)),
+});
+
+// Worked out behind the page, and placed when it is there.
+function draw(visual, answer, t, previous) {
+  const arg = picture(visual, answer, t, previous);
+  if (arg) pictures.ask(visual, arg);
 }
 
 function animate(visual, answer, previous) {
@@ -558,23 +579,25 @@ async function askSheets({ visual }) {
   }
 }
 
+const busy = (visual) => cardOf(visual)?.querySelector('.pr-insight-body').classList.add('pr-insight-busy');
+
 async function ask(request) {
   if (request.paper) return askSheets(request);
   const { visual } = request;
   const page = state.page;
   const mine = {};
   state.asked.set(visual, mine);
+  // Answered; false when the reader is on another page, or has asked something newer of this visual.
+  const settled = () => page === state.page && state.asked.get(visual) === mine && state.asked.delete(visual);
   if (request.error) {
+    settled();
     message(visual, request.error);
     return;
   }
-  const body = cardOf(visual)?.querySelector('.pr-insight-body');
-  body?.classList.add('pr-insight-busy');
-  // The reader is still on this page, and has asked nothing newer of this visual.
-  const live = () => page === state.page && state.asked.get(visual) === mine;
+  busy(visual);
   try {
     const returning = await host.call(request.frame);
-    if (!live()) return;
+    if (!settled()) return;
     const answer = JSON.parse(part.answer(returning));
     if (answer.status === '90') {
       message(visual, answer.message || 'The data could not be read.');
@@ -591,7 +614,7 @@ async function ask(request) {
     explainShown(visual);
     animate(visual, answer, previous);
   } catch (e) {
-    if (live()) message(visual, String((e && e.message) || e));
+    if (settled()) message(visual, String((e && e.message) || e));
   }
 }
 
@@ -612,6 +635,8 @@ async function show(page) {
   state.messages.clear();
   state.running.clear();
   state.asked.clear();
+  pictures.drop();
+  questions.drop();
   renderChips([]);
   own.render();
   for (const b of tabs.querySelectorAll('button')) b.setAttribute('aria-current', b.dataset.page === page ? 'page' : 'false');
@@ -673,6 +698,11 @@ const own = prFilters({
   relayout: () => relayout(),
 });
 
+const questions = prSoon((requests) => {
+  askedAgain();
+  Promise.all(requests.map(ask)).then(showBoard);
+});
+
 let toastTimer = 0;
 function toast(text) {
   if (!text) return;
@@ -705,8 +735,13 @@ function gesture(kind, arg) {
   // The others keep their data; their highlight may have changed (the selecting visual, the one before).
   for (const [visual, answer] of state.answers) if (!asked.has(visual)) draw(visual, answer, 1, null);
   if (!host || typeof host.call !== 'function') return;
-  askedAgain();
-  Promise.all(out.requests.map(ask)).then(showBoard);
+  for (const r of out.requests) {
+    if (r.paper) continue;
+    state.asked.set(r.visual, {}); // what is on its way answers an older question
+    busy(r.visual);
+  }
+  // A reader ticks several values one after the other: they are one question.
+  questions.add(out.requests, kind === 'slice' ? 200 : 0);
 }
 
 // A reader's gesture: refused in ReadOnly, and in Kiosk it starts the page's wait again.
@@ -893,7 +928,12 @@ async function start() {
   const wasm = fetch(new URL('insight.wasm', import.meta.url), { integrity: wasmIntegrity }).catch(() => {
     throw new Error('insight.wasm could not be read as it was published (the network failed, or the server sent another copy)');
   });
-  await init({ module_or_path: wasm });
+  // The copy behind the page is the same two files; without the script's text the page draws by itself.
+  const pinned = document.querySelector('link[rel="modulepreload"]')?.integrity;
+  const script = pinned && fetch(new URL('insight.js', import.meta.url), { integrity: pinned }).then((r) => (r.ok ? r.text() : ''), () => '');
+  const module = await prCompiled(await wasm);
+  await init({ module_or_path: module });
+  part = prBehind(loaded, await script, module);
   const summary = JSON.parse(part.open(doc, prClock()));
   if (globalThis.prInsightView) setView(globalThis.prInsightView);
   state.version = String(manifest.version);

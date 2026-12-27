@@ -311,7 +311,8 @@ fn insight_paper_chrome_a_dashboard_prints_as_landscape_sheets() {
     assert!(seen["sheets"] == 2 && seen["cards"] == 0 && seen["text"].as_str().unwrap().contains("Sales — Board") && seen["text"].as_str().unwrap().contains("Sales two"), "{seen}");
     assert_eq!(printed(&mut page).0, 2);
     page.eval("prInsightSetView(JSON.stringify({ formFactor: '' }))").unwrap();
-    assert_eq!(page.eval("document.querySelectorAll('.pr-insight-body > .pr-iv').length").unwrap(), json!(3));
+    // Each picture is placed when it has been worked out, behind the page.
+    page.wait_for("document.querySelectorAll('.pr-insight-body > .pr-iv').length === 3", 10).unwrap();
     assert!(page.exceptions.is_empty(), "{:#?}", page.exceptions);
     println!("§12: a dashboard of three rows printed on {pages} landscape pages");
 }
