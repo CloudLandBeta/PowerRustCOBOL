@@ -23236,6 +23236,11 @@ page and the visual, and carries the filters as field names and values. The Back
 frozen query of that version, builds the statement, applies the policies for the signed-in user
 and answers the rows. A value such as `x' OR '1'='1` stays one value.
 
+While its rows are on the way, a visual shows a turning ring: over an empty card when the page
+opens, and over its last picture, faded, after a filter changes. A KPI hides its old number instead.
+The ring goes when the new values are drawn. An answer that comes at once shows none. The Studio's canvas and an insight published
+to the web do the same.
+
 `examples/PowerInsights/forms/SalesDashboard.cfrm` shows the insight with buttons for its two
 pages, a ComboBox that filters by channel and a line that reports what the user picked:
 

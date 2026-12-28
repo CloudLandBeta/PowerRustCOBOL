@@ -143,6 +143,51 @@ fn a_late_answer_does_not_replace_a_newer_one() {
     assert!(page.exceptions.is_empty(), "{:#?}", page.exceptions);
 }
 
+/// Operator, 2026-12-26: "when insight backend is busy loading information, the visuals must show a spinning until the
+/// values arrives". On a page just opened, where the card is empty, and on one asked again; without movement for a reader
+/// who asked for none.
+#[test]
+fn a_visual_shows_a_ring_until_its_values_arrive() {
+    let Some(exe) = find_chrome() else {
+        println!("SKIPPED: no Chrome was found (set CHROME to a Chrome or Chromium executable to run this test)");
+        return;
+    };
+    const RING: &str = "(() => { const s = getComputedStyle(document.querySelector('[data-visual=\"one\"]'), '::after'); return s.content === 'none' ? 'none' : s.animationName })()";
+    const SEEN: &str = "getComputedStyle(document.querySelector('[data-visual=\"one\"]'), '::after').opacity + ' ' + [...document.querySelector('.pr-insight-body').children].map((e) => getComputedStyle(e).opacity).join()";
+    let chrome = Chrome::launch(&exe).unwrap();
+    let mut page = open(&chrome, PAGE_CSP);
+    assert_eq!(page.eval(RING).unwrap(), json!("none"), "its values are there");
+
+    // Asked again: over the picture it had, until the answer is drawn.
+    page.eval("window.held = true").unwrap();
+    tick(&mut page, "East");
+    page.wait_for("asked.length === 1", 10).unwrap();
+    assert_eq!((page.eval(RING).unwrap(), page.eval(SHOWN).unwrap()), (json!("pr-spin, pr-in-fade"), json!("East,North,South")));
+    page.wait_for(&format!("{SEEN} === '1 1'"), 10).unwrap();
+    // A KPI's old number would be read as the new one: it is not shown.
+    page.eval("document.querySelector('[data-visual=\"one\"]').dataset.kind = 'kpi'").unwrap();
+    page.wait_for(&format!("{SEEN} === '1 0'"), 10).unwrap();
+    page.eval("asked[0].go()").unwrap();
+    page.wait_for(&format!("{SHOWN} === 'East' && {SEEN}.endsWith(' 1') && {RING} === 'none'"), 10).unwrap();
+
+    // Opened with a Backend that takes its time: the card is empty, and says so.
+    page.call("Page.addScriptToEvaluateOnNewDocument", json!({ "source": "window.held = true" })).unwrap();
+    page.call("Page.reload", json!({})).unwrap();
+    page.wait_for("window.asked && asked.length === 1", 30).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1200));
+    assert_eq!((page.eval(RING).unwrap(), page.eval(SHOWN).unwrap()), (json!("pr-spin, pr-in-fade"), json!("")));
+    assert_eq!(page.eval(SEEN).unwrap(), json!("1 "), "the ring alone");
+    if let Ok(dir) = std::env::var("PRC_LOOK_SHOTS") {
+        let shot = page.call("Page.captureScreenshot", json!({ "format": "png" })).unwrap();
+        std::fs::write(format!("{dir}/waiting.b64"), shot["data"].as_str().unwrap()).unwrap();
+    }
+    page.call("Emulation.setEmulatedMedia", json!({ "features": [{ "name": "prefers-reduced-motion", "value": "reduce" }] })).unwrap();
+    assert_eq!(page.eval(RING).unwrap(), json!("pr-wait"));
+    page.eval("asked[0].go()").unwrap();
+    page.wait_for(&format!("{SHOWN} === 'East,North,South' && {RING} === 'none'"), 10).unwrap();
+    assert!(page.exceptions.is_empty(), "{:#?}", page.exceptions);
+}
+
 /// Operator, 2026-12-25: "do not change the insights when the user is dragging a range knob, but only after he release the
 /// mouse button". While it is held its box says where it is; let go, the visual is asked once.
 #[test]

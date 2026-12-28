@@ -1,6 +1,14 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.316 — 2026-12-26
+
+**New: a visual shows a turning ring until its values arrive.**
+
+- While the Backend is working, each visual that waits has a ring turning over it: on an empty card when a page opens, and over the last picture, faded, after a filter or a selection. A KPI hides its old number, so that nobody reads it as the new one. Until now an empty card stayed blank.
+- It is the same in Visual Insight Studio, in a form's Viewer and on the web. An answer that comes at once shows no ring. For a reader who asked the system for less motion, it fades in and out instead of turning.
+- A published version keeps the look it was published with: publish the insight again to give it the ring.
+
 ## 2.1.315 — 2026-12-26
 
 **New: ten example dashboards, under Help > Examples > Insights.**

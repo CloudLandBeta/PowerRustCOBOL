@@ -185,6 +185,18 @@ body { margin: 0; }
 .pr-insight-busy::after {
   content: ""; position: absolute; inset: 0; background: var(--pr-iv-card); opacity: 0.4; pointer-events: none;
 }
+/* While its data is on the way, a ring turns over the card (operator, 2026-12-26). An answer that comes at once shows none. */
+.pr-insight-card:has(> .pr-insight-busy)::after {
+  content: ""; position: absolute; z-index: 3; top: 50%; left: 50%; width: 28px; height: 28px; margin: -14px 0 0 -14px;
+  box-sizing: border-box; border-radius: 50%; border: 3px solid var(--pr-iv-rule); border-top-color: var(--pr-iv-ink);
+  background: var(--pr-iv-card); box-shadow: 0 0 0 6px var(--pr-iv-card); pointer-events: none;
+  animation: pr-spin 0.9s linear infinite, pr-in-fade 0.15s 0.15s backwards;
+}
+.pr-insight-card.pr-insight-sheets:has(> .pr-insight-busy)::after { top: 48px; } /* as tall as its sheets: at the first one's head */
+/* One number has no room for both, and an old one would be read as the new. */
+[data-kind="kpi"] > .pr-insight-busy > * { opacity: 0; transition: opacity 0.1s 0.15s; }
+@keyframes pr-spin { to { transform: rotate(1turn); } }
+@keyframes pr-wait { 50% { opacity: 0.35; } }
 
 /* Marks: a pointer on what can be selected; dimmed marks fade (their text keeps its tone, T23). */
 .pr-insight-body [data-key] { cursor: pointer; }
@@ -312,6 +324,7 @@ body { margin: 0; }
   .pr-iv-mark, .pr-insight-toast, .pr-insight-card { transition: none; }
   .pr-insight-card, .pr-iv-backdrop svg, .pr-iv-backdrop svg * { animation: none !important; }
   .pr-insight-card.pr-over, .pr-iv-mark.pr-over { transform: none !important; }
+  .pr-insight-card:has(> .pr-insight-busy)::after { animation: pr-wait 2s ease-in-out infinite; }
 }
 "###,
     );
