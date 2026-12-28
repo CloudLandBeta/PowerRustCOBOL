@@ -17,6 +17,7 @@
 //! - AgentObject, RestClient control rendering
 //! - Undo / Redo command stack
 
+use crate::capped_menu::{CappedContextMenu, CappedMenu};
 use cobolt_forms::model::{
     derive_paragraph_name, AnimKind, AnimRepeat, AnimTrigger, AnimationDef, BgImageMode,
     EasingKind, PropValue,
@@ -12358,7 +12359,7 @@ impl DesignerPanel {
                 self.show_layout_grid_toolbar(ui, origin, resp.rect);
 
                 // Right-click context menu
-                resp.context_menu(|ui| {
+                resp.capped_context_menu(|ui| {
                     let tr = crate::i18n::current_tr(ui.ctx());
                     if let Some(group_id) = self.selected_groupbox_id() {
                         if ui.button(tr.uc_create).clicked() {
@@ -12372,7 +12373,7 @@ impl DesignerPanel {
                         ui.separator();
                     }
                     if !user_controls.is_empty() {
-                        ui.menu_button(tr.uc_delete, |ui| {
+                        ui.capped_menu_button(tr.uc_delete, |ui| {
                             for def in user_controls {
                                 if ui.button(&def.name).clicked() {
                                     result.user_control_delete_requested = Some(def.name.clone());
@@ -12460,7 +12461,7 @@ impl DesignerPanel {
                                 .is_some_and(|c| c.parent.is_none() && !c.control_type.is_non_visual())
                         });
                         ui.add_enabled_ui(movable, |ui| {
-                            ui.menu_button(tr.ctx_move_to_layer, |ui| {
+                            ui.capped_menu_button(tr.ctx_move_to_layer, |ui| {
                                 let choices: Vec<String> = std::iter::once(cobolt_forms::model::BASE_LAYER_NAME.to_owned())
                                     .chain(self.form.layers.iter().map(|l| l.name.clone()))
                                     .collect();
@@ -12490,7 +12491,7 @@ impl DesignerPanel {
                             })
                         });
                     if let Some((sid, anim_names)) = anim_preview {
-                        ui.menu_button(crate::ui_text::ide("▶ Preview Animation"), |ui| {
+                        ui.capped_menu_button(crate::ui_text::ide("▶ Preview Animation"), |ui| {
                             for aname in &anim_names {
                                 if ui.button(aname).clicked() {
                                     self.play_animation_preview(&sid, aname);

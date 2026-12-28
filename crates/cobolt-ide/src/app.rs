@@ -17,6 +17,7 @@
 //! tracking all source files, forms, and assets and enabling one-click zip
 //! packaging.
 
+use crate::capped_menu::CappedMenu;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -14198,14 +14199,14 @@ impl CoboltApp {
                 // One entry per example (operator, 2026-09-25).
                 let mut open: Option<Example> = None;
                 let mut open_insight: Option<InsightExample> = None;
-                ui.menu_button(tr.examples_menu_label, |ui| {
+                ui.capped_menu_button(tr.examples_menu_label, |ui| {
                     // One submenu per kind of application (operator, 2026-11-09).
                     for (kind, label) in [
                         (ExampleKind::Desktop, tr.examples_cat_desktop),
                         (ExampleKind::Web, tr.examples_cat_web),
                         (ExampleKind::Mobile, tr.examples_cat_mobile),
                     ] {
-                        ui.menu_button(label, |ui| {
+                        ui.capped_menu_button(label, |ui| {
                             for ex in EXAMPLES.iter().filter(|e| e.kind == kind) {
                                 let found = example_project_manifest(ex);
                                 let entry =
@@ -14241,7 +14242,7 @@ impl CoboltApp {
                         });
                     }
                     // The dashboards and reports, one entry each under its theme (operator, 2026-12-25).
-                    ui.menu_button(crate::ui_text::ide("Insights"), |ui| {
+                    ui.capped_menu_button(crate::ui_text::ide("Insights"), |ui| {
                         let mut theme = "";
                         for insight in &INSIGHT_EXAMPLES {
                             if insight.theme != theme {
@@ -18345,7 +18346,7 @@ impl eframe::App for CoboltApp {
                                 crate::menu_layout::Menu::Settings => tr.menu_settings,
                                 _ => crate::ui_text::ide("Help"),
                             };
-                            ui.menu_button(title, |ui| {
+                            ui.capped_menu_button(title, |ui| {
                                 self.show_menu_entries(
                                     ui,
                                     ctx,
@@ -18356,7 +18357,7 @@ impl eframe::App for CoboltApp {
                             });
                         }
                         crate::menu_layout::Menu::Run => {
-                            ui.menu_button(tr.menu_run, |ui| {
+                            ui.capped_menu_button(tr.menu_run, |ui| {
                                 let activity = self.activity();
                                 let run = ui.add_enabled(
                                     activity.may_start() && menu_compilable,
@@ -18410,7 +18411,7 @@ impl eframe::App for CoboltApp {
                         }
                         crate::menu_layout::Menu::View => {
                             ui.add_enabled_ui(menu_has_active, |ui| {
-                                ui.menu_button(tr.menu_view, |ui| {
+                                ui.capped_menu_button(tr.menu_view, |ui| {
                                 ui.checkbox(&mut self.editor.show_line_numbers, tr.menu_line_numbers);
                                 ui.separator();
                                 if ui.button(tr.search_menu).clicked() {

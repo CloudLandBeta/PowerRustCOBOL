@@ -1,6 +1,10 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.324 — 2026-12-26
+
+- Fixed: a long menu of the IDE, such as *Help → Examples → Insights*, ran off the bottom of the window and its last entries could not be reached (BUG-045). A menu, a submenu or a right-click menu is never taller than 70% of its window; with more entries than fit, they scroll inside its box.
+
 ## 2.1.323 — 2026-12-26
 
 - Fixed: in a script an agent runs on a form (`run_form`), a `set` whose value was a number or `true`/`false` gave the control an empty text (BUG-043). The value is taken as it is written; a list or an object is refused.

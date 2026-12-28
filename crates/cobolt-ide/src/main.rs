@@ -26,6 +26,7 @@ pub mod agents_db;
 mod app;
 pub mod aurora;
 mod backend_run;
+mod capped_menu;
 pub mod contrast;
 pub mod crash;
 pub mod data_binding_guardian;

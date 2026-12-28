@@ -30,6 +30,7 @@
 //! The logic — validation, defaults, what a selection changes, the request
 //! built from the fields — is plain data and methods, tested without a window.
 
+use crate::capped_menu::CappedMenu;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -681,7 +682,7 @@ impl NewProjectDialog {
                 action.from_template = true;
             }
             let recent_label = format!("{} \u{25be}", tr.pk_recent);
-            ui.menu_button(egui::RichText::new(recent_label).size(SZ_BODY), |ui| {
+            ui.capped_menu_button(egui::RichText::new(recent_label).size(SZ_BODY), |ui| {
                 if self.recents.is_empty() {
                     ui.weak(tr.pk_recent_empty);
                 }

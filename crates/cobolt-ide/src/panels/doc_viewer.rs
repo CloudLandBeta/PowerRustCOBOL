@@ -38,6 +38,7 @@
 //! `show_viewport_immediate` shares it — so "its own thread" is where the *work*
 //! lives, which is what the frame rate actually depends on.
 
+use crate::capped_menu::CappedMenu;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
@@ -930,7 +931,7 @@ impl DocViewer {
 
         egui::Panel::top("doc_menubar").show(panel_ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
-                ui.menu_button(tr.doc_menu_file, |ui| {
+                ui.capped_menu_button(tr.doc_menu_file, |ui| {
                     if ui.button(tr.doc_print).clicked() {
                         self.print();
                         ui.close();
@@ -941,7 +942,7 @@ impl DocViewer {
                         ui.close();
                     }
                 });
-                ui.menu_button(tr.doc_menu_view, |ui| {
+                ui.capped_menu_button(tr.doc_menu_view, |ui| {
                     if ui.button(tr.doc_zoom_in).clicked() {
                         self.zoom = (self.zoom * 1.1).min(3.0);
                         ui.close();
@@ -959,7 +960,7 @@ impl DocViewer {
                     }
                     ui.checkbox(&mut self.show_outline, tr.doc_miniatures);
                 });
-                ui.menu_button(tr.doc_menu_help, |ui| {
+                ui.capped_menu_button(tr.doc_menu_help, |ui| {
                     if ui.button(tr.doc_shortcuts).clicked() {
                         self.show_shortcuts = true;
                         ui.close();

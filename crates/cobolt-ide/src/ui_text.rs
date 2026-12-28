@@ -613,7 +613,7 @@ mod ui_text_tests {
         (".weak", 0), (".strong", 0), (".small", 0), (".monospace", 0), (".heading", 0), (".label", 0),
         (".colored_label", 1), (".button", 0), (".small_button", 0), (".selectable_label", 1),
         (".checkbox", 1), (".radio_value", 2), (".selectable_value", 2), (".toggle_value", 1),
-        (".hyperlink_to", 0), (".link", 0), (".menu_button", 0), (".collapsing", 0),
+        (".hyperlink_to", 0), (".link", 0), (".capped_menu_button", 0), (".collapsing", 0),
         ("CollapsingHeader::new", 0), ("Window::new", 0), (".on_hover_text", 0),
         (".on_disabled_hover_text", 0), (".hint_text", 0), ("RichText::new", 0), ("Label::new", 0),
         ("Button::new", 0), (".text", 2), (".title", 0), (".selected_text", 0),

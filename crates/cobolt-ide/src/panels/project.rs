@@ -18,6 +18,7 @@
 //! The panel returns a `Vec<ProjectPanelEvent>` every frame; the caller
 //! processes those events against the application state.
 
+use crate::capped_menu::{CappedContextMenu, CappedMenu};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -1182,13 +1183,13 @@ impl ProjectPanel {
                         }
                     };
                     if !adds.is_empty() {
-                        r.context_menu(&mut list);
+                        r.capped_context_menu(&mut list);
                     }
                     if adds.len() > 1 {
                         let plus = ui
                             .scope(|ui| {
                                 ui.spacing_mut().button_padding.y = 0.0;
-                                ui.menu_button("+", &mut list).response.on_hover_text(adds.join("\n"))
+                                ui.capped_menu_button("+", &mut list).response.on_hover_text(adds.join("\n"))
                             })
                             .inner;
                         #[cfg(test)]
@@ -1335,7 +1336,7 @@ impl ProjectPanel {
                 let resp = row(ui, "data-flow", shown, &detail, problem.as_deref());
                 #[cfg(test)]
                 ui.data_mut(|d| d.insert_temp(egui::Id::new(("insight_row_text", f.rel.as_str())), format!("{shown} {detail}")));
-                resp.context_menu(|ui| {
+                resp.capped_context_menu(|ui| {
                     if ui.add_enabled(f.unreadable.is_none(), egui::Button::new(tr.ins_cmd_open_studio)).clicked() {
                         events.push(ProjectPanelEvent::OpenFlow(f.name.clone()));
                         ui.close();
@@ -1362,7 +1363,7 @@ impl ProjectPanel {
                     let resp = row(ui, "layers", &m.name, &detail, m.problem.as_deref());
                     #[cfg(test)]
                     ui.data_mut(|d| d.insert_temp(egui::Id::new(("insight_row_text", m.rel.as_str())), format!("{} {detail}", m.name)));
-                    resp.context_menu(|ui| {
+                    resp.capped_context_menu(|ui| {
                         if ui.add_enabled(m.problem.is_none(), egui::Button::new(crate::ui_text::ide("Convert to Query…"))).clicked() {
                             events.push(ProjectPanelEvent::ConvertModel(m.rel.clone()));
                             ui.close();
@@ -1402,7 +1403,7 @@ impl ProjectPanel {
                 ui.data_mut(|d| d.insert_temp(egui::Id::new(("insight_row_text", i.rel.as_str())), format!("{} {detail}", i.name)));
                 // Spec 117 §3.1 (T28) — the commands the state machine allows, the
                 // others disabled with the rule that refuses them.
-                resp.context_menu(|ui| {
+                resp.capped_context_menu(|ui| {
                     let me = cobolt_project_tools::insight::local_user();
                     let now = cobolt_insight::state::now_utc();
                     for item in crate::panels::insight_versions::menu(i, &me, &now, proj.insights.removed_retention_days) {
@@ -1499,7 +1500,7 @@ impl ProjectPanel {
                             events.push(ProjectPanelEvent::Create(kind));
                         }
                         // Right-click → import an existing file into this category.
-                        plus.context_menu(|ui| {
+                        plus.capped_context_menu(|ui| {
                             if ui.button(tr.tree_import_existing).clicked() {
                                 events.push(ProjectPanelEvent::Add(kind));
                                 ui.close();
@@ -1537,7 +1538,7 @@ impl ProjectPanel {
                         if plus.clicked() {
                             events.push(ProjectPanelEvent::CreateIn { kind: FileKind::Source, dir_rel: dir_rel.clone() });
                         }
-                        plus.context_menu(|ui| {
+                        plus.capped_context_menu(|ui| {
                             if ui.button(tr.tree_import_existing).clicked() {
                                 events.push(ProjectPanelEvent::AddIn { kind: FileKind::Source, dir_rel });
                                 ui.close();
@@ -1676,7 +1677,7 @@ impl ProjectPanel {
         #[cfg(test)]
         ui.data_mut(|d| d.insert_temp(egui::Id::new(("cat_label_probe", cat.root_subdir())), header_inner.inner.1.rect));
         if cat.is_forms() {
-            header_inner.inner.1.context_menu(|ui| {
+            header_inner.inner.1.capped_context_menu(|ui| {
                 let paste = ui.button(tr.tree_paste_form);
                 #[cfg(test)]
                 ui.data_mut(|d| d.insert_temp(egui::Id::new("paste_menu_probe"), paste.rect));
@@ -1937,7 +1938,7 @@ impl ProjectPanel {
                 });
             let response = header_inner.inner;
             let relative_menu = relative.clone();
-            response.context_menu(|ui| {
+            response.capped_context_menu(|ui| {
                 if ui.button(tr.tree_new_folder).clicked() {
                     events.push(ProjectPanelEvent::CreateKnowledgeFolder(relative_menu.clone()));
                     ui.close();
@@ -2252,7 +2253,7 @@ impl ProjectPanel {
             // made by 2.0.x in a Web project) loads as it is; renaming it is
             // the developer's choice, offered here and never made on open.
             let rename = crate::project_model::form_rename_for_kind(rel, self.project_kind);
-            resp.context_menu(|ui| {
+            resp.capped_context_menu(|ui| {
                 if ui.button(tr.tree_copy_form).clicked() {
                     events.push(ProjectPanelEvent::CopyForm(p.clone()));
                     ui.close();
@@ -2324,7 +2325,7 @@ impl ProjectPanel {
                 });
         let resp = header_inner.inner;
         resp.dnd_set_drag_payload(rel.to_string());
-        resp.context_menu(|ui| {
+        resp.capped_context_menu(|ui| {
             if ui.button(crate::ui_text::ide("Remove from project")).clicked() {
                 remove_clicked = true;
                 ui.close();
@@ -2519,7 +2520,7 @@ fn folder_context_menu(
     tr: &Tr,
     events: &mut Vec<ProjectPanelEvent>,
 ) {
-    resp.context_menu(|ui| {
+    resp.capped_context_menu(|ui| {
         // Spec 046 R3 — a folder of forms takes a pasted form like the category.
         if forms {
             let paste = ui.button(tr.tree_paste_form);
@@ -2896,7 +2897,7 @@ fn file_row(
         }
     }
     if removable {
-        resp.context_menu(|ui| {
+        resp.capped_context_menu(|ui| {
             if ui.button(crate::ui_text::ide("Remove from project")).clicked() {
                 events.push(ProjectPanelEvent::Remove(rel.to_string()));
                 ui.close();

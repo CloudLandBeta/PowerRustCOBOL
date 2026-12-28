@@ -17,6 +17,7 @@
 //!
 //! When nothing is selected the panel shows Form Properties.
 
+use crate::capped_menu::CappedContextMenu;
 use crate::i18n::Tr;
 use crate::panels::data_binding::{
     default_mappings_for_target, default_member_property, visibility_for_control,
@@ -14445,7 +14446,7 @@ fn property_row_keyed(ui: &mut Ui, label: &str, key: Option<&str>, value: impl F
                 .on_hover_text(tip);
             // The two actions of a CSS row: only a mark that has a declaration of its own.
             if let Some(sheet) = src {
-                mark.context_menu(|ui| {
+                mark.capped_context_menu(|ui| {
                     let (go, rm) = CSS_ROW_LABELS.with(|l| l.borrow().clone());
                     if sheet.is_some() && ui.button(go).clicked() {
                         CSS_ROW_REQUEST.with(|r| *r.borrow_mut() = Some((true, key.clone())));
