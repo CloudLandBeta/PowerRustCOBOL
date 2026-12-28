@@ -1,6 +1,13 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.308 — 2026-12-25
+
+**Fixed: an application with a sign-in provider can be packaged (BUG-029).**
+
+- **Package** refused an application whose `[identity] cookie_key` comes from a variable or a file, as the guide tells you to write it, with *identity.cookie_key: not a 32-byte key*. The packager checks the settings with a harmless value in place of each secret, and that value was too short to be a key. It is now one the Backend accepts as a key too.
+- The settings themselves were right. Nothing changes in an application already installed.
+
 ## 2.1.307 — 2026-12-25
 
 **An insight reads Parquet files.**

@@ -451,6 +451,10 @@ pub fn production_config_for(source: &str, label: &str, backend_url: &str, serve
     })
 }
 
+/// What stands in for every secret while the settings are checked: "harmless" four times over, in hexadecimal, so that it is
+/// also a 32-byte key, as `identity.cookie_key` must be (BUG-029).
+const STAND_IN: &str = "6861726d6c6573736861726d6c6573736861726d6c6573736861726d6c657373";
+
 /// Run the packaged Backend with `--check` against `production`, in a folder of its own, and return the address it would listen
 /// on. Every `env:NAME` the settings read is given a harmless value in the **child's** environment only, and every `file:PATH`
 /// a file of its own in that folder, so the check proves the settings and reads nothing of this computer's.
@@ -466,14 +470,14 @@ pub fn prove(production: &Production, backend_exe: &Path) -> Result<String, Stri
             }
             n += 1;
             let name = format!("secret-{n}.txt");
-            std::fs::write(work.join(&name), "harmless").ok()?;
+            std::fs::write(work.join(&name), STAND_IN).ok()?;
             Some(format!("file:{name}"))
         });
         std::fs::write(work.join("backend.toml"), doc.to_string()).map_err(|e| format!("cannot write the settings to check: {e}"))?;
         let mut cmd = Command::new(backend_exe);
         cmd.args(["--check", "--config", "backend.toml"]).current_dir(&work);
         for name in &production.required_secrets {
-            cmd.env(name, "harmless");
+            cmd.env(name, STAND_IN);
         }
         let out = cmd.output().map_err(|e| format!("cannot run {}: {e}", backend_exe.display()))?;
         let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
@@ -1535,6 +1539,28 @@ mod tests {
         // A file with CRLF line ends in part, as cnd-prc-project's, reads the same.
         assert_eq!(own_sessions_check(&all_public.replace("CNDLOGIN\"\npublic", "CNDLOGIN\"\r\npublic")), Ok(()));
         println!("own_sessions: accepted, named in the refusal, 1 and 2 closed exports named, CRLF read");
+    }
+
+    /// BUG-029: a Backend whose cookie key comes from a variable or a file is given a key it accepts while its settings are
+    /// checked: 32 bytes, as 64 hexadecimal digits.
+    #[cfg(unix)]
+    #[test]
+    fn the_settings_are_checked_with_secrets_that_are_also_keys() {
+        use std::os::unix::fs::PermissionsExt;
+        let bytes: Vec<u8> = (0..STAND_IN.len() / 2).map(|i| u8::from_str_radix(&STAND_IN[2 * i..2 * i + 2], 16).unwrap()).collect();
+        assert_eq!(bytes, b"harmless".repeat(4));
+        let dir = std::env::temp_dir().join(format!("prc-stand-in-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // It says what it was given, as a Backend says what is wrong with its settings.
+        let exe = dir.join("backend");
+        std::fs::write(&exe, "#!/bin/sh\ncat secret-1.txt >&2\nprintf ' %s' \"$PR_COOKIE_KEY\" >&2\nexit 1\n").unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let toml = "[server]\nlisten = \"127.0.0.1:8443\"\n\n[identity]\nprovider = \"keycloak\"\ncookie_key = \"env:PR_COOKIE_KEY\"\n\n[identity.settings]\nissuer = \"https://login.example.com/realms/shop\"\nclient_id = \"shop\"\nclient_secret = \"file:/etc/shop/secret\"\n";
+        let production = production_config(toml, "backend/backend.toml", "wss://shop.example.com/ws").unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(production.required_secrets, ["PR_COOKIE_KEY"]);
+        let said = prove(&production, &exe).unwrap_err();
+        assert!(said.ends_with(&format!("{STAND_IN} {STAND_IN}")), "{said}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A project folder with a bundle, a Backend, data and a knowledge base, built by hand.
