@@ -23814,7 +23814,7 @@ internal = true
   and read it with `ACCEPT WS-KEY FROM ENVIRONMENT "MAIL_KEY"`.
 - Build and install the Backend again after you add or change the program.
 
-<!-- 📷 insight-standalone-page.png — Package and install a Web copy of examples/PowerInsights with its insight on Production, open `https://<server>/insights/sales-performance-2026/` in a browser at 1280 × 800, signed in; capture the whole window: the insight filling it, its tabs at the top, the address bar showing the link. -->
+<p align="center"><img src="../assets/images/screenshots/insight-standalone-page.png" alt="An insight's own page on an installed server, opened from its link by a signed-in reader: the two page tabs at the top, four numbers, revenue by month, revenue by channel, a three-dimensional column chart and the satisfaction heat map" width="900"></p>
 
 ### 27.9 Caveats
 

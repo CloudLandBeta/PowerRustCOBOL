@@ -301,13 +301,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A held port is never free. A released one is, unless another program of this computer (a test beside this one) takes it
+    /// in between: then another port is tried.
     #[test]
     fn a_port_in_use_is_seen() {
-        let held = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).unwrap();
-        let port = held.local_addr().unwrap().port();
-        assert!(!loopback_port_is_free(port));
-        drop(held);
-        assert!(loopback_port_is_free(port));
+        let freed = (0..10).any(|_| {
+            let held = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).unwrap();
+            let port = held.local_addr().unwrap().port();
+            assert!(!loopback_port_is_free(port), "port {port} is held");
+            drop(held);
+            loopback_port_is_free(port)
+        });
+        assert!(freed, "ten released ports were all seen as in use");
     }
 
     /// A port held for a moment is waited for; one held for good is refused when the allowance is spent; a free one

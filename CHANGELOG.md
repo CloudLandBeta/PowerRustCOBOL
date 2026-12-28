@@ -1,6 +1,13 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.312 — 2026-12-25
+
+**The guide shows an insight's own page, and a test no longer fails by chance.**
+
+- *Deploying insights to the web* has a picture of a published insight opened from its link on an installed server.
+- The test `a_port_in_use_is_seen` released a port and expected it to stay free, which another test running at the same time could take. It now tries another port. The product is unchanged.
+
 ## 2.1.311 — 2026-12-25
 
 **Fixed: an installed Backend reaches the project's SQL connections (BUG-032).**
