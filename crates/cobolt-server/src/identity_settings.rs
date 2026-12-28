@@ -69,6 +69,18 @@ impl IdentityFlow {
             IdentityFlow::Native => "native",
         }
     }
+
+    /// The flow `[identity] flow` asks of `provider`: `auto`, or nothing written, is the provider's own. `None` for a word
+    /// that is no flow, and for `auto` with no provider.
+    pub fn of(provider: Option<Provider>, word: Option<&str>) -> Option<IdentityFlow> {
+        match word.unwrap_or("auto").trim().to_ascii_lowercase().as_str() {
+            "auto" => provider.map(Provider::default_flow),
+            "in-app" | "inapp" => Some(IdentityFlow::InApp),
+            "hosted" => Some(IdentityFlow::Hosted),
+            "native" => Some(IdentityFlow::Native),
+            _ => None,
+        }
+    }
 }
 
 /// A provider's settings: `(name, required, secret)`. A secret setting is read through
@@ -134,16 +146,28 @@ pub fn resolve_secret(spec: &str) -> Result<String, String> {
 pub struct BuildIdentity {
     /// `[identity.recaptcha] site_key`: public, copied into the page.
     pub site_key: Option<String>,
+    /// The flow the Backend signs in with, which an Authentication control whose `Mode` is `Auto` follows.
+    pub flow: Option<IdentityFlow>,
     /// `(setting, value)` of every secret the section names that resolves here: the provider's
     /// secret settings, `cookie_key` and `recaptcha.secret`. The Build searches its outputs for each
     /// value; one that does not resolve on this machine (an unset variable) has nothing to search for.
     pub secrets: Vec<(String, String)>,
 }
 
+impl BuildIdentity {
+    /// The flow as the page's `config.json` writes it: the provider's page, or the control's own screens (`native` too).
+    pub fn page_flow(&self) -> &'static str {
+        match self.flow {
+            Some(IdentityFlow::Hosted) => "hosted",
+            _ => "in-app",
+        }
+    }
+}
+
 impl std::fmt::Debug for BuildIdentity {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let names: Vec<&str> = self.secrets.iter().map(|(n, _)| n.as_str()).collect();
-        f.debug_struct("BuildIdentity").field("site_key", &self.site_key).field("secrets", &names).finish()
+        f.debug_struct("BuildIdentity").field("site_key", &self.site_key).field("flow", &self.flow).field("secrets", &names).finish()
     }
 }
 
@@ -155,8 +179,10 @@ pub fn build_identity(text: &str, backend_dir: &std::path::Path) -> BuildIdentit
     let Some(id) = doc.get("identity").and_then(|v| v.as_table()) else { return out };
     let recaptcha = id.get("recaptcha").and_then(|v| v.as_table());
     out.site_key = recaptcha.and_then(|r| r.get("site_key")).and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+    let provider = id.get("provider").and_then(|v| v.as_str()).and_then(Provider::parse);
+    out.flow = IdentityFlow::of(provider, id.get("flow").and_then(|v| v.as_str()));
     let mut specs: Vec<(String, &str)> = Vec::new();
-    if let (Some(p), Some(settings)) = (id.get("provider").and_then(|v| v.as_str()).and_then(Provider::parse), id.get("settings").and_then(|v| v.as_table())) {
+    if let (Some(p), Some(settings)) = (provider, id.get("settings").and_then(|v| v.as_table())) {
         for (name, _, secret) in provider_settings(p) {
             if let (true, Some(v)) = (*secret, settings.get(*name).and_then(|v| v.as_str())) {
                 specs.push((format!("identity.settings.{name}"), v));
@@ -204,7 +230,17 @@ mod tests {
         );
         let shown = format!("{b:?}");
         assert!(!shown.contains("client-secret-value") && !shown.contains("cookie-key-value"), "{shown}");
-        assert!(build_identity("[server]\n", &dir).secrets.is_empty());
+        let none = build_identity("[server]\n", &dir);
+        assert!(none.secrets.is_empty() && none.flow.is_none());
+        for (provider, flow, expected) in [
+            ("keycloak", "", IdentityFlow::Hosted),
+            ("entra", "flow = \"auto\"\n", IdentityFlow::Hosted),
+            ("entra-external", "flow = \"native\"\n", IdentityFlow::Native),
+            ("cognito", "", IdentityFlow::InApp),
+            ("cognito", "flow = \"hosted\"\n", IdentityFlow::Hosted),
+        ] {
+            assert_eq!(build_identity(&format!("[identity]\nprovider = \"{provider}\"\n{flow}"), &dir).flow, Some(expected), "{provider} {flow}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

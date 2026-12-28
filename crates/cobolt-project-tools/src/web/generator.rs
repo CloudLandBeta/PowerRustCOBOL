@@ -1214,6 +1214,7 @@ impl WebBuildBackend for GeneratorBackend {
         // WASM-009 D9, D14: the page's reCAPTCHA site key comes from the backend, and no form or
         // copybook may hold one of the backend's identity secrets (the bundle is searched too).
         let identity = cobolt_compiler::backend_build::identity_for_build(&req.project_dir.join("backend"));
+        let page_flow = identity.page_flow();
         let known_secrets = cobolt_web_bundle::secrets::KnownSecrets(identity.secrets);
         known_secrets_in_sources(req, &known_secrets)?;
         enter(progress, BuildStage::Assets)?;
@@ -1310,6 +1311,9 @@ impl WebBuildBackend for GeneratorBackend {
                 .map(|p| cobolt_web_bundle::InsightPage { id: p.id, form: p.form, title: p.title })
                 .collect(),
             recaptcha_site_key: identity.site_key.unwrap_or_default(),
+            // An Authentication control whose `Mode` is `Auto` shows the provider's page or its own screens, as the Backend
+            // signs in (BUG-030).
+            auth_flow: page_flow.into(),
             sign_in_form: req.web.sign_in_form.clone(),
             known_secrets,
             // WASM-013 R11: the profile and the `unsafe` settings reach the bundle, whose own checks stay as they are.

@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.309 — 2026-12-25
+
+**Fixed: a sign-in form left on `Auto` follows the Backend's provider (BUG-030).**
+
+- With Keycloak or Microsoft Entra, an Authentication control whose `Mode` is `Auto` (the default) showed its own user name and password fields, which those providers don't accept. It now shows the button to the provider's page, as the guide says.
+- The Build now writes the Backend's sign-in flow into the page. Before, it wrote the control's own screens whatever `[identity]` said.
+- With Amazon Cognito nothing changes, unless `flow = "hosted"` is set: the page now follows that too.
+- **Build the web page again** to get the fix. Setting `Mode` to `Hosted` by hand still works.
+
 ## 2.1.308 — 2026-12-25
 
 **Fixed: an application with a sign-in provider can be packaged (BUG-029).**

@@ -534,17 +534,10 @@ impl IdentitySection {
         if provider.is_none() {
             errs.push(format!("identity.provider \"{}\" is not one of cognito, keycloak, entra, entra-external", self.provider));
         }
-        let flow_word = self.flow.as_deref().unwrap_or("auto").trim().to_ascii_lowercase();
-        let flow = match flow_word.as_str() {
-            "auto" => provider.map(Provider::default_flow),
-            "in-app" | "inapp" => Some(IdentityFlow::InApp),
-            "hosted" => Some(IdentityFlow::Hosted),
-            "native" => Some(IdentityFlow::Native),
-            other => {
-                errs.push(format!("identity.flow \"{other}\" is not one of auto, in-app, hosted, native"));
-                None
-            }
-        };
+        let flow = IdentityFlow::of(provider, self.flow.as_deref());
+        if let (None, Some(other)) = (IdentityFlow::of(Some(Provider::Cognito), self.flow.as_deref()), self.flow.as_deref()) {
+            errs.push(format!("identity.flow \"{}\" is not one of auto, in-app, hosted, native", other.trim().to_ascii_lowercase()));
+        }
         // A literal secret: refused in release, a warning in development.
         let mut literal = |name: &str, spec: &str, errs: &mut Vec<String>| {
             if !is_secret_reference(spec) {

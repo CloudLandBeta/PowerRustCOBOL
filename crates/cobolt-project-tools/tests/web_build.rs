@@ -471,6 +471,25 @@ fn the_loading_effect_reaches_the_bundle_config() {
     eprintln!("loading effect: {}", seen.join("; "));
 }
 
+/// BUG-030: the page signs in as the Backend does. An Authentication control whose `Mode` is `Auto` reads
+/// `options.auth_flow`, which was always the control's own screens, whatever `[identity]` said.
+#[test]
+fn the_backends_sign_in_flow_reaches_the_bundle_config() {
+    let keycloak = "[identity]\nprovider = \"keycloak\"\n[identity.settings]\nissuer = \"https://login.example.test/realms/shop\"\nclient_id = \"shop\"\n";
+    let cognito = "[identity]\nprovider = \"cognito\"\n[identity.settings]\nregion = \"eu-west-1\"\nuser_pool_id = \"eu-west-1_P\"\nclient_id = \"shop\"\n";
+    for (tag, identity, want) in [("flow-none", "", "in-app"), ("flow-cognito", cognito, "in-app"), ("flow-keycloak", keycloak, "hosted")] {
+        let manifest = project_with(tag, "[web]\nmulti_memory = true\n", &["main-form"]);
+        let project = manifest.parent().unwrap();
+        std::fs::create_dir_all(project.join("backend")).unwrap();
+        std::fs::write(project.join("backend/backend.toml"), format!("[server]\nlisten = \"127.0.0.1:0\"\n\n{identity}")).unwrap();
+        let req = WebBuildRequest::from_manifest(&manifest).unwrap();
+        let report = GeneratorBackend.build(&req).unwrap_or_else(|e| panic!("{tag}: {e}"));
+        let config: serde_json::Value = serde_json::from_slice(&snapshot(&report.bundle_dir)["config.json"]).unwrap();
+        assert_eq!(config["options"]["auth_flow"], want, "{tag}: config.json");
+        let _ = std::fs::remove_dir_all(project);
+    }
+}
+
 // ── 2.0.432: the project's locale is the page's ─────────────────────────────
 
 /// `[project] locale` reaches `config.json`'s `options.locale` and the page's `lang`: it is the language of the player's own
