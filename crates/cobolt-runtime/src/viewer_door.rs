@@ -201,11 +201,7 @@ pub fn method(state: &mut ViewerState, side: &mut dyn ViewerSide, m: &str, args:
         // dialog knows which of the two happened.
         "PRINT" | "SHARE" => {
             let action = if m == "PRINT" { ViewerOsAction::Print } else { ViewerOsAction::Share };
-            if showing_insight(side) {
-                ask_os_insight(side, action);
-            } else {
-                ask_os(state, side, action);
-            }
+            ask_os(state, side, action);
             None
         }
         // ── §8.2's append surface ──
@@ -1085,8 +1081,12 @@ pub fn report_os_outcome(side: &mut dyn ViewerSide, action: ViewerOsAction, comp
 }
 
 /// Ask the window to hand the document to the operating system: its path, for a `Source`-loaded one,
-/// or the bytes `LoadBytes` gave staged in the temporary folder under the name Save As would propose.
+/// or the bytes `LoadBytes` gave staged in the temporary folder under the name Save As would propose. An
+/// insight is handed over as its page's PDF, whoever asks: the program or the toolbar.
 pub fn ask_os(state: &ViewerState, side: &mut dyn ViewerSide, action: ViewerOsAction) {
+    if showing_insight(side) {
+        return ask_os_insight(side, action);
+    }
     let prop = match action {
         ViewerOsAction::Print => PRINT_REQUEST,
         ViewerOsAction::Share => SHARE_REQUEST,
@@ -1119,10 +1119,11 @@ pub fn ask_os(state: &ViewerState, side: &mut dyn ViewerSide, action: ViewerOsAc
 }
 
 /// The toolbar's Save As button: ask the window for a destination, with the name the document
-/// proposes.
+/// proposes. An insight has no file of its own to copy, so its page is saved as a PDF.
 pub fn save_as_ask(state: &ViewerState, side: &mut dyn ViewerSide) {
-    side.set(SAVE_AS_PDF, String::new());
-    let suggested = suggested_filename(state, side);
+    let insight = showing_insight(side);
+    side.set(SAVE_AS_PDF, if insight { "1" } else { "" }.to_string());
+    let suggested = if insight { suggested_pdf_name(state, side) } else { suggested_filename(state, side) };
     side.set(SAVE_AS_REQUEST, suggested);
 }
 

@@ -1,6 +1,12 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.317 — 2026-12-26
+
+**Fixed: the Print and Save As buttons of a Viewer's toolbar did nothing for an insight (BUG-041).**
+
+- On a desktop form, both took the insight's reference for the name of a file, so nothing was printed or saved and `LastError` said that there was no such document. Print now prints the page shown, as `Print()` does, and Save As proposes a PDF of it, as `SaveAsPdf()` does.
+
 ## 2.1.316 — 2026-12-26
 
 **New: a visual shows a turning ring until its values arrive.**

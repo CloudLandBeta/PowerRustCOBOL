@@ -210,6 +210,23 @@ fn a_viewer_shows_an_insight_by_the_shared_rules() {
         format!("{refused:?} {ev_saveas:?}; pdf {} bytes, {ev_pdf:?}, sheets {sheets}; print {request:?}; {:?}", bytes.len(), side.get("LastError")),
     );
     side.set(viewer_door::PRINT_REQUEST, String::new());
+
+    // ── The toolbar's own Print and Save As buttons do the same as the methods (BUG-041) ──
+    side.take_events();
+    viewer_door::input(&state, &mut side, viewer_door::PRINT_ASK, "1");
+    let request = side.get(viewer_door::PRINT_REQUEST);
+    let printed = std::fs::read(&request).unwrap_or_default();
+    viewer_door::input(&state, &mut side, viewer_door::SAVE_AS_ASK, "1");
+    let name = side.get(viewer_door::SAVE_AS_REQUEST);
+    let saved = root.join("toolbar.pdf");
+    viewer_door::input(&state, &mut side, viewer_door::SAVE_AS_ANSWER, saved.to_str().unwrap());
+    let ev = side.take_events();
+    check(
+        "the toolbar's Print hands the page's PDF to the OS, and its Save As proposes a PDF and writes it",
+        printed.starts_with(b"%PDF") && name == format!("{ID}-regions.pdf") && std::fs::read(&saved).unwrap_or_default().starts_with(b"%PDF") && ev == ["onSaveComplete"],
+        format!("print {request:?}, save {name:?}, {ev:?}, {:?}", side.get("LastError")),
+    );
+    side.set(viewer_door::PRINT_REQUEST, String::new());
     call(&mut state, &mut side, "SHARE", &[]);
     let ev = side.take_events();
     check("Share refused while InsightAllowShare is off", ev == ["onError"] && side.get("LastError").contains("InsightAllowShare"), side.get("LastError"));
