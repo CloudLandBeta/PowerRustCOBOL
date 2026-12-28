@@ -247,6 +247,8 @@ const PRINTED_MARK: f64 = 3.0;
 
 /// Draw `visual` from `answer`, for a card body `w` × `h` CSS pixels.
 pub fn draw(visual: &Visual, fields: &[PageField], answer: &Answered, w: f64, h: f64, paint: &Paint, motion: &Motion) -> Result<Drawn, String> {
+    // A field kept from another kind (a Stack by, on a treemap) is not in the answer.
+    let visual = &*Slot::only_drawn(visual);
     let still = motion.reduce || !visual.anim || (motion.previous.is_none() && !paint.grow);
     let m = Motion { t: if still { 1.0 } else { motion.t.clamp(0.0, 1.0) }, previous: if still { None } else { motion.previous }, highlight: motion.highlight, band: motion.band, reduce: motion.reduce };
     // What a licence asks to show has a line of its own under the visual, whatever its kind.

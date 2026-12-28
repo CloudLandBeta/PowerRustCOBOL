@@ -6165,7 +6165,8 @@ impl Interpreter {
                 span,
             } = target
             {
-                self.assign_refmod(base, start, length.as_deref(), &val, *span)?;
+                let fill = all_fill.as_ref().map(String::as_bytes).or(fill_bytes.as_deref()).filter(|f| !f.is_empty());
+                self.assign_refmod(base, start, length.as_deref(), &val, fill, *span)?;
                 continue;
             }
             // Member-access receiver: `MOVE value TO control::property` /
@@ -8157,6 +8158,13 @@ impl Interpreter {
             }
         }
         let name = self.resolve_lvalue(into);
+        // A POINTER below 1 names no position: overflow, and nothing is transferred (COBOL-85, STRING, general rules).
+        if let Some(ptr_e) = pointer {
+            let ptr_name = self.resolve_lvalue(ptr_e);
+            if self.env.get_i64(&ptr_name).is_some_and(|start| start < 1) {
+                return self.run_overflow(!result.is_empty(), on_overflow, not_on_overflow);
+            }
+        }
         // A national or UTF-8 receiver is filled by CHARACTER: its size, the
         // POINTER and the overflow test count characters (spec 077, D9). The
         // senders have already given their characters' text above.
@@ -8192,6 +8200,18 @@ impl Interpreter {
                 }
             };
             return self.run_overflow(overflowed, on_overflow, not_on_overflow);
+        }
+        // WITH POINTER into a plain item: only the positions it fills are written.
+        if let Some(ptr_e) = pointer {
+            let ptr_name = self.resolve_lvalue(ptr_e);
+            let start = self.env.get_i64(&ptr_name).unwrap_or(1).max(1) as usize;
+            if let Some(dest) = self.env.plain_text_mut(&name) {
+                let from = (start - 1).min(dest.len());
+                let placed = result.len().min(dest.len() - from);
+                dest[from..from + placed].copy_from_slice(&result[..placed]);
+                self.env.set_i64(&ptr_name, (start + placed) as i64);
+                return self.run_overflow(placed < result.len(), on_overflow, not_on_overflow);
+            }
         }
         let capacity = self
             .env
@@ -8638,10 +8658,14 @@ impl Interpreter {
                 let mut ops: Vec<TallyOp> = Vec::new();
                 for tally in tallies {
                     let ctr_name = self.resolve_lvalue(&tally.counter);
-                    // INSPECT TALLYING accumulates onto the counter's value.
-                    let start = self.env.get_i64(&ctr_name).unwrap_or(0);
-                    let ti = counters.len();
-                    counters.push((ctr_name, start));
+                    // INSPECT TALLYING accumulates onto the counter's value. A
+                    // series may name one counter again (`N FOR ALL "A" N FOR
+                    // ALL "B"`): both add to it (BUG-035).
+                    let ti = counters.iter().position(|(name, _)| *name == ctr_name).unwrap_or_else(|| {
+                        let start = self.env.get_i64(&ctr_name).unwrap_or(0);
+                        counters.push((ctr_name, start));
+                        counters.len() - 1
+                    });
                     for (kind, region) in &tally.for_ {
                         let (lo, hi) = self.inspect_window(&units, chars, region, span)?;
                         let pat = match kind {
@@ -8668,12 +8692,19 @@ impl Interpreter {
                             leading_next: lo,
                             leading_live: true,
                             trail_start,
+                            next: None,
                         });
                     }
                 }
                 let bytes = &units[..];
                 let mut p = 0usize;
                 while p < bytes.len() {
+                    // Most positions of a long item hold nothing any operand
+                    // looks for: go to the next one that may (BUG-034).
+                    p = ops.iter_mut().map(|op| op.candidate(bytes, p)).min().unwrap_or(bytes.len());
+                    if p >= bytes.len() {
+                        break;
+                    }
                     let mut taken = 0usize;
                     for op in ops.iter_mut() {
                         if p < op.lo || p >= op.hi {
@@ -17754,21 +17785,38 @@ impl Interpreter {
         start: &Expr,
         length: Option<&Expr>,
         val: &CobolValue,
+        // The characters a figurative constant repeats over the whole region (`MOVE ZEROS TO X (2:3)`).
+        fill: Option<&[u8]>,
         span: Span,
     ) -> Result<(), RuntimeError> {
         // `resolve_lvalue`, not `expr_to_name`: the base may be subscripted,
         // and `expr_to_name` drops the subscript — `MOVE "X" TO T(2)(1:1)` then
         // wrote to an item named plain `T` and `T(2)` never changed.
         let name = self.resolve_lvalue(base);
-        let mut cur = self.refmod_bytes(&name).unwrap_or_default();
         let start_i = self.eval_expr(start, span)?.as_i64().unwrap_or(1).max(1) as usize; // 1-based
-        let begin = (start_i - 1).min(cur.len());
-        let region = match length {
-            Some(l) => self.eval_expr(l, span)?.as_i64().unwrap_or(0).max(0) as usize,
-            None => cur.len().saturating_sub(begin),
+        let length = match length {
+            Some(l) => Some(self.eval_expr(l, span)?.as_i64().unwrap_or(0).max(0) as usize),
+            None => None,
         };
+        let sent = |region: usize| match fill {
+            Some(unit) => unit.iter().copied().cycle().take(region).collect(),
+            None => value_bytes(val),
+        };
+        // A plain item: only the region is written.
+        if let Some(dest) = self.env.plain_text_mut(&name) {
+            let begin = (start_i - 1).min(dest.len());
+            let region = length.unwrap_or(dest.len()).min(dest.len() - begin);
+            let repl = sent(region);
+            let given = repl.len().min(region);
+            dest[begin..begin + given].copy_from_slice(&repl[..given]);
+            dest[begin + given..begin + region].fill(b' ');
+            return Ok(());
+        }
+        let mut cur = self.refmod_bytes(&name).unwrap_or_default();
+        let begin = (start_i - 1).min(cur.len());
+        let region = length.unwrap_or(cur.len().saturating_sub(begin));
         let end = (begin + region).min(cur.len());
-        let mut repl = value_bytes(val);
+        let mut repl = sent(end - begin);
         repl.resize(end - begin, b' '); // pad/truncate to the region width
         cur.splice(begin..end, repl);
         match String::from_utf8(cur) {
@@ -18022,6 +18070,30 @@ struct TallyOp {
     leading_live: bool,
     /// First byte of this operand's `TRAILING` run, or `hi` when there is none.
     trail_start: usize,
+    /// What [`Self::candidate`] last found; `None` before it looks.
+    next: Option<usize>,
+}
+
+impl TallyOp {
+    /// The first position from `p` on where this operand may match, the item's
+    /// length when there is none. It is kept until the scan passes it, so a
+    /// whole scan reads the item once per operand, however often the others match.
+    fn candidate(&mut self, units: &[u32], p: usize) -> usize {
+        if let Some(n) = self.next.filter(|&n| n >= p) {
+            return n;
+        }
+        let from = p.max(self.lo);
+        let found = match (self.kind, self.pat.first()) {
+            (TallyKind::Characters, _) => (from < self.hi).then_some(from),
+            (_, None) => None,
+            // A LEADING run is matched only at the place it has reached.
+            (TallyKind::Leading, _) => (self.leading_next >= p).then_some(self.leading_next),
+            (_, Some(&first)) => {
+                units.get(from..self.hi).and_then(|w| find_unit(w, first)).map(|i| from + i)
+            }
+        };
+        *self.next.insert(found.unwrap_or(units.len()))
+    }
 }
 
 /// Which form of `INSPECT … REPLACING` operand this is.
@@ -18097,6 +18169,13 @@ fn units_text(units: &[u32], chars: bool) -> String {
     } else {
         String::from_utf8_lossy(&units.iter().map(|&b| b as u8).collect::<Vec<u8>>()).into_owned()
     }
+}
+
+/// Where `unit` first occurs in `hay`, looking at a block at a time: a long item is mostly spaces.
+fn find_unit(hay: &[u32], unit: u32) -> Option<usize> {
+    const BLOCK: usize = 64;
+    let k = hay.chunks(BLOCK).position(|b| b.iter().fold(false, |found, &u| found | (u == unit)))?;
+    hay[k * BLOCK..].iter().position(|&u| u == unit).map(|i| k * BLOCK + i)
 }
 
 /// Where `needle` first occurs in `hay`, in code units.

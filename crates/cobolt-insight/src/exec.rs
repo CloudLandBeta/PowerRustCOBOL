@@ -227,6 +227,17 @@ enum Feed {
 /// A data program's rows: each value in its request's field order, `None` for SQL's NULL.
 pub type Rows = Vec<Vec<Option<String>>>;
 
+/// `row` without its trailing spaces, a block at a time: a row comes in a field of 64 KB or more, nearly all of it blank.
+fn without_trailing_spaces(row: &str) -> &str {
+    const BLANK: [u8; 64] = [b' '; 64];
+    let bytes = row.as_bytes();
+    let mut end = bytes.len();
+    while end >= BLANK.len() && bytes[end - BLANK.len()..end] == BLANK {
+        end -= BLANK.len();
+    }
+    row[..end].trim_end_matches(' ')
+}
+
 /// How a value travels in a row's text (`INSIGHT-ROW`), as PostgreSQL's `COPY` text format writes it: values separated
 /// by a tab, `\N` alone for NULL, and a backslash before `t`, `n`, `r` or another backslash for a tab, a line feed, a
 /// carriage return or a backslash inside a value. Trailing spaces of a value are not kept (a COBOL field's padding).
@@ -497,7 +508,7 @@ impl Run {
     }
 
     fn push_row(&mut self, handle: usize, row: &str) -> Result<(), String> {
-        let values = row.trim_end_matches(' ').split(SEPARATOR).map(decode_value).collect();
+        let values = without_trailing_spaces(row).split(SEPARATOR).map(decode_value).collect();
         self.push_values(handle, values)
     }
 
@@ -1179,6 +1190,20 @@ mod tests {
     /// Rows as a data program writes them: `\\N` is NULL ([`decode_value`]).
     fn rows(r: &[&[&str]]) -> Rows {
         r.iter().map(|row| row.iter().map(|v| super::decode_value(v)).collect()).collect()
+    }
+
+    /// A row in a long field loses its trailing spaces and nothing else, wherever its text ends in a block.
+    #[test]
+    fn a_rows_padding_is_cut_and_nothing_else() {
+        use super::without_trailing_spaces;
+        for used in [0, 1, 63, 64, 65, 127, 128, 200] {
+            let text = "x".repeat(used);
+            for blanks in [0, 1, 63, 64, 65, 1000] {
+                assert_eq!(without_trailing_spaces(&format!("{text}{}", " ".repeat(blanks))), text, "{used} and {blanks}");
+            }
+        }
+        assert_eq!(without_trailing_spaces(&format!("a é{}", " ".repeat(130))), "a é");
+        assert_eq!(without_trailing_spaces("a \t  "), "a \t");
     }
 
     /// A LEFT JOIN keeps a ledger row without a customer (NULL segment); a WHERE on customers then

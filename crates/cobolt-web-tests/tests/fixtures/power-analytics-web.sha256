@@ -1,5 +1,5 @@
 # DESKTOP-WASM-001 AC16: sha256 of the Web Build of examples/PowerAnalyticsWeb.
 # Re-record only with a change that names this in its CHANGELOG entry (UPDATE_PIN=1).
-program.wasm 5fcb57f63a5e1fdf610476357f20d58fa9dc96f7a1e4be07fcc77aaf28ebb349
-program.single.wasm 19cf35c878c3f5d73aa3549eb9e45a10ff7cc21ecc9a93f1fc19a86e803e6758
-manifest.json 98094761f1406b4862a0005b3fcd1cede98fe9f491c54f0a530798bb05eef837
+program.wasm 14ba8c17ea94281bd017f7320a4da2a13284f032ba38f952b89ce6d7ea3ba864
+program.single.wasm 3294111db44b3fa34b844821e474de4d46baf93183f401d8aaf4321ff5b2b17b
+manifest.json 7043e4e2612d4f126255bd9741c7fbb5a43cec27ef8d7410423070699d454c07

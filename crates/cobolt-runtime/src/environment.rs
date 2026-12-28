@@ -4110,6 +4110,35 @@ impl CobolEnvironment {
         self.set(name, CobolValue::from_str(s, cap));
     }
 
+    /// The bytes of a plain alphanumeric item, to write a part of in place; `None` for any other item, whose store has
+    /// more to it (a group, a table named whole, an edited, justified, numeric, national or UTF-8 item, one that
+    /// redefines or is redefined, a 66-level). A long item is otherwise copied whole for each few bytes `STRING` or a reference
+    /// modification puts in it (BUG-034).
+    pub fn plain_text_mut(&mut self, name: &str) -> Option<&mut [u8]> {
+        let key = name.to_ascii_uppercase();
+        let base = base_name(&key);
+        if self.char_class(&key).is_some()
+            || self.storage_of(&key).is_some()
+            || self.is_group(&key)
+            || self.renames.contains_key(&key)
+            || self.redefine_aliases.contains_key(base)
+            || self.redefine_links.contains_key(base)
+            || self.alnum_edited.contains_key(base)
+            || self.edited_templates.contains_key(base)
+            || self.justified.contains(base)
+            || self.field_caps.contains_key(&key)
+            || self.field_caps.contains_key(base)
+            || self.laid_bytes.contains_key(&key)
+            || self.table_extent_keys(&key).is_some()
+        {
+            return None;
+        }
+        match self.store.get_mut(&key) {
+            Some(CobolValue::String { bytes, capacity }) if bytes.len() == *capacity => Some(bytes),
+            _ => None,
+        }
+    }
+
     /// [`Self::set_str`] over raw bytes, for a value that may hold a byte which
     /// is not a character. See [`Self::group_bytes`].
     pub fn set_bytes(&mut self, name: &str, b: &[u8]) {

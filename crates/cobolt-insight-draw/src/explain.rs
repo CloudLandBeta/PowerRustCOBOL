@@ -11,7 +11,7 @@
 //! of averages is no average.
 
 use cobolt_insight::calendar;
-use cobolt_insight::fields::FieldKind;
+use cobolt_insight::fields::{FieldKind, Slot};
 use cobolt_insight::model::{Aggregation, Visual, VisualKind};
 use cobolt_insight::player::Answered;
 use serde_json::Value;
@@ -35,6 +35,7 @@ pub struct Explained {
 
 /// What `visual` shows of `answer`.
 pub fn explain(visual: &Visual, fields: &[super::PageField], answer: &Answered) -> Result<Explained, String> {
+    let visual = &*Slot::only_drawn(visual);
     let paint = Paint::for_scheme(visual.scheme);
     let cx = Cx { visual, fields, w: 0.0, h: 0.0, paint: &paint, motion: Motion::still() };
     if visual.kind == VisualKind::Narrative {

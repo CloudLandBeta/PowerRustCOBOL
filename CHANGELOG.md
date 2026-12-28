@@ -1,6 +1,29 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.314 — 2026-12-26
+
+**Fixed: `INSPECT … TALLYING` was slow on long items, and with it every dashboard's data (BUG-034); a counter named twice lost a count (BUG-035).**
+
+- The scan goes from one position an operand may match to the next, instead of trying every operand at every position. The data programs of Visual Insights inspect each value they read twice, so a visual's query over a few thousand rows spent most of its time there. What is counted does not change.
+- A data program's rows are handed over without going through their field's blank end character by character. A row travels in a field of 64 KB or more, nearly all of it spaces.
+- `INSPECT W TALLYING N FOR ALL "A" N FOR ALL "B"` adds both counts to `N`. Only the last one was kept.
+
+**Fixed: writing to a part of an item (BUG-036), and it no longer copies the whole item.**
+
+- `STRING … WITH POINTER P` with `P` below 1 transfers nothing and runs `ON OVERFLOW`, on every host. It wrote at the start of the item.
+- `MOVE ZEROS TO X(3:4)` fills the four positions. It filled one and left spaces in the rest.
+- `MOVE … TO X(a:b)` and `STRING … WITH POINTER` write in place, so a long answer put together piece by piece takes the time of its pieces.
+- The browser runtime follows the same rule, so every Web module changes. The record of the web build of `examples/PowerAnalyticsWeb` (`power-analytics-web.sha256`) was made again for it: with the previous runtime the build still gives the earlier record.
+
+**Fixed: an indexed file's field written on one line with its usage (BUG-037).** `PIC S9(9)V99 COMP-3` gives the picture and the usage. The usage was glued to the picture. A definition saved with such a picture keeps it: choose the field's picture again.
+
+**Fixed: Visual Insights.**
+
+- A visual changed to another kind draws with the fields the new kind shows, whatever was left in the others (BUG-038).
+- The names and values of a map's regions are never written over each other: a small region shows its code, or its tooltip alone (BUG-039).
+- A picture of an insight whose Backend sends large answers no longer runs out of time (BUG-040).
+
 ## 2.1.313 — 2026-12-25
 
 **Fixed: a project that writes `[identity] origins` can sign in from the Preview (BUG-033).**

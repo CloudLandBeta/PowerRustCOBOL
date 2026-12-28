@@ -132,6 +132,22 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cobolt_insight::model::Visual;
+    use cobolt_insight::player::Answered;
+
+    #[test]
+    fn a_field_kept_from_another_kind_is_not_looked_for_in_the_answer() {
+        use serde_json::json;
+        let answer = Answered { status: "00".into(), columns: vec!["region".into(), "revenue".into()], rows: vec![vec![json!("North"), json!(6)], vec![json!("South"), json!(4)]], ..Default::default() };
+        for kind in ["treemap", "donut", "kpi", "gauge"] {
+            // What changing a column with a Stack by into this kind leaves in the insight file.
+            let visual: Visual = serde_json::from_value(json!({ "id": "v", "type": kind, "query": "q", "title": "", "dim": "region", "dim2": "channel", "measure": "revenue", "measure3": "cost", "layout": {} })).unwrap();
+            let paint = crate::Paint::for_scheme(visual.scheme);
+            let drawn = crate::draw(&visual, &[], &answer, 400.0, 300.0, &paint, &crate::Motion::still());
+            assert!(drawn.is_ok(), "{kind}: {:?}", drawn.err());
+            assert!(crate::explain::explain(&visual, &[], &answer).is_ok(), "{kind} explained");
+        }
+    }
 
     #[test]
     fn tiles_fill_the_room_by_area_and_never_overlap() {

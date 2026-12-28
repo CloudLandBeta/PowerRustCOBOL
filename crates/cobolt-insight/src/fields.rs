@@ -583,6 +583,20 @@ impl Slot {
         }
     }
 
+    /// `v` with only the fields its kind draws ([`Slot::drawn`]): what its answer has columns for. A narrative tells the
+    /// fields its text names, so it is as it is.
+    pub fn only_drawn(v: &Visual) -> std::borrow::Cow<'_, Visual> {
+        let spare = |s: &Slot| s.get(v).is_some() && !Slot::drawn(v.kind).contains(s);
+        if v.kind == VisualKind::Narrative || !Slot::ALL.iter().any(spare) {
+            return std::borrow::Cow::Borrowed(v);
+        }
+        let mut own = v.clone();
+        for slot in Slot::ALL.into_iter().filter(spare) {
+            slot.set(&mut own, None);
+        }
+        std::borrow::Cow::Owned(own)
+    }
+
     /// The slots a visual of `kind` cannot draw without (*proposed*, plan §9 T11). The others
     /// are optional: a second dimension is a series, a second measure a target or a comparison,
     /// a third the bubble size or a column.

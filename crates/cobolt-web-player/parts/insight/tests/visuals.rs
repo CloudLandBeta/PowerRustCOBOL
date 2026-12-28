@@ -512,6 +512,38 @@ fn a_map_shades_each_region_by_its_measure() {
     assert!(far(shaded(&half)[0].1) < far(of[0].1));
 }
 
+/// No name or value of a map is written over another, whatever its size, and the largest states keep theirs.
+#[test]
+fn the_names_of_a_map_are_never_over_each_other() {
+    let states = ["California", "Texas", "New York", "Pennsylvania", "New Jersey", "Maryland", "Virginia", "West Virginia", "North Carolina", "South Carolina", "Tennessee", "Kentucky", "Ohio", "Indiana",
+        "Massachusetts", "Connecticut", "Vermont", "New Hampshire", "Maine", "Georgia", "Alabama", "Mississippi", "Louisiana", "Florida", "Michigan", "Wisconsin", "Illinois", "Missouri"];
+    let rows: Vec<Value> = states.iter().enumerate().map(|(i, s)| json!([s, 1234 + 997 * i])).collect();
+    let a = answer(&["channel", "revenue"], json!(rows));
+    let p = map(Some("US"), true, |_| {});
+    for (w, h) in [(360.0, 260.0), (440.0, 330.0), (560.0, 360.0), (670.0, 420.0), (900.0, 560.0)] {
+        let m = p.draw(&request("regions", "v-tree", &a, w, h)).unwrap().markup;
+        // What each takes: its middle, its line and its width, a letter a little narrower than it is.
+        let said: Vec<(String, [f64; 4])> = m
+            .split("<text ")
+            .skip(1)
+            .filter(|t| t.contains("pr-iv-on"))
+            .map(|t| {
+                let (tag, n) = (format!("<text {t}"), |t: &str, k: &str| attr(t, k).unwrap().parse::<f64>().unwrap());
+                let words = t.split('>').nth(1).unwrap().split('<').next().unwrap().to_string();
+                let (x, y, size) = (n(&tag, "x"), n(&tag, "y"), n(&tag, "font-size"));
+                let half = words.chars().count() as f64 * size * 0.2;
+                (words, [x - half, y - size * 0.7, x + half, y])
+            })
+            .collect();
+        assert!(said.iter().any(|t| t.0 == "California" || t.0 == "CA") && said.len() > 8, "{w}: {said:?}");
+        for (i, (one, b)) in said.iter().enumerate() {
+            for (other, o) in &said[..i] {
+                assert!(b[0] >= o[2] || b[2] <= o[0] || b[1] >= o[3] || b[3] <= o[1], "{w} by {h}: {one} is over {other}");
+            }
+        }
+    }
+}
+
 /// The world is the map nobody chose; one of the insight's own goes before the product's; and it says why it draws none.
 #[test]
 fn a_map_is_of_the_area_chosen() {

@@ -287,3 +287,56 @@ fn a_refmod_inspect_counts_bytes_after_multibyte_characters() {
     // From byte 6 ("b"): "b>xé" is 5 bytes before "</b>".
     assert_eq!(out, vec!["00005", "[b>xé]", "00001", "éé<b>yé</b>é"]);
 }
+
+/// BUG-034: the scan goes from one position an operand may match to the next, instead of trying every operand at every
+/// position. What each operand counts in a long item stays what it was: the first that matches takes the position, a
+/// `LEADING` run ends at its first gap, a `TRAILING` one is the tail, and each keeps to its window.
+#[test]
+fn a_long_items_series_counts_what_it_did() {
+    let src = r#"
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. INSP34.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 W PIC X(1024) VALUE "  AAB  AABA|xAB|A".
+       01 LEAD PIC 9(4) VALUE 0.
+       01 PAIRS PIC 9(4) VALUE 0.
+       01 ONES PIC 9(4) VALUE 0.
+       01 TAIL PIC 9(4) VALUE 0.
+       01 REST PIC 9(4) VALUE 0.
+       PROCEDURE DIVISION.
+       MAIN.
+           INSPECT W TALLYING LEAD FOR LEADING SPACES
+                              PAIRS FOR ALL "AA"
+                              ONES FOR ALL "A" BEFORE INITIAL "|" "x" "Z"
+                              TAIL FOR TRAILING SPACES
+           DISPLAY LEAD " " PAIRS " " ONES " " TAIL
+           INSPECT W TALLYING REST FOR ALL "B" AFTER INITIAL "|"
+                              REST FOR CHARACTERS BEFORE INITIAL "|"
+           DISPLAY REST
+           MOVE 0 TO REST
+           INSPECT W TALLYING REST FOR ALL "~" LEADING "A"
+           DISPLAY REST
+           STOP RUN.
+    "#;
+    assert_eq!(run_capture(src), vec!["0002 0002 0002 1007", "0012", "0000"]);
+}
+
+/// BUG-035: a series that names one counter twice adds both operands' counts to it, where the last one's alone was kept.
+#[test]
+fn a_counter_named_twice_gets_both_counts() {
+    let src = r#"
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. INSP35.
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 W PIC X(6) VALUE "AABBBC".
+       01 N PIC 9(4) VALUE 10.
+       PROCEDURE DIVISION.
+       MAIN.
+           INSPECT W TALLYING N FOR ALL "A" N FOR ALL "B"
+           DISPLAY N
+           STOP RUN.
+    "#;
+    assert_eq!(run_capture(src), vec!["0015"]);
+}

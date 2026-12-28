@@ -223,19 +223,12 @@ pub fn parse_record_text(text: &str) -> Result<Vec<FlatEntry>, String> {
             return Err(err_line(lineno, "missing field name"));
         }
         let (name, clauses) = split_name_clauses(rest);
-        // COBOL-85: a data-name is a single word. Embedded whitespace means a clause
-        // keyword was omitted — most often the PIC/PICTURE keyword before a picture.
-        if name.split_whitespace().count() != 1 {
-            let mut toks = name.split_whitespace();
-            let first = toks.next().unwrap_or("");
-            let tail = toks.collect::<Vec<_>>().join(" ");
-            if looks_like_picture(&tail) {
-                return Err(err_line(
-                    lineno,
-                    &format!("'{first}' is missing its PIC/PICTURE clause before picture '{tail}'"),
-                ));
-            }
-            return Err(err_line(lineno, &format!("invalid data-name '{name}'")));
+        // A picture right after the data-name: the PIC/PICTURE keyword was omitted.
+        if clauses.split_whitespace().next().is_some_and(looks_like_picture) {
+            return Err(err_line(
+                lineno,
+                &format!("'{name}' is missing its PIC/PICTURE clause before picture '{clauses}'"),
+            ));
         }
         validate_data_name(name, lineno)?;
         let mut field = IndexedField {
@@ -290,29 +283,13 @@ pub fn parse_record_text(text: &str) -> Result<Vec<FlatEntry>, String> {
     Ok(flat)
 }
 
+/// The data-name and the clauses after it. COBOL allows any run of spaces between them (column-aligned records are
+/// idiomatic) and the clauses in any order, so the name is the first word.
 fn split_name_clauses(rest: &str) -> (&str, &str) {
-    // COBOL allows any run of spaces between the data-name and its clauses
-    // (column-aligned records are idiomatic), so the name side is trimmed.
-    if let Some(pos) = rest.find(" PIC ") {
-        return (rest[..pos].trim_end(), &rest[pos + 1..]);
+    match rest.split_once(char::is_whitespace) {
+        Some((name, clauses)) => (name.trim_end_matches('.'), clauses.trim()),
+        None => (rest.trim_end_matches('.'), ""),
     }
-    if let Some(pos) = rest.find(" USAGE ") {
-        return (rest[..pos].trim_end(), &rest[pos + 1..]);
-    }
-    if let Some(pos) = rest.find(" OCCURS ") {
-        return (rest[..pos].trim_end(), &rest[pos + 1..]);
-    }
-    if let Some(pos) = rest.find(" REDEFINES ") {
-        return (rest[..pos].trim_end(), &rest[pos + 1..]);
-    }
-    if let Some(pos) = rest.find(" SYNCHRONIZED") {
-        return (rest[..pos].trim_end(), &rest[pos + 1..]);
-    }
-    if let Some(pos) = rest.find('.') {
-        let name = rest[..pos].trim();
-        return (name, "");
-    }
-    (rest, "")
 }
 
 /// Heuristic: does `s` look like a COBOL PICTURE string with the PIC/PICTURE keyword
@@ -374,94 +351,69 @@ fn looks_like_picture(s: &str) -> bool {
 }
 
 fn parse_clauses(field: &mut IndexedField, mut clauses: &str, lineno: usize) -> Result<(), String> {
-    if let Some(dot) = clauses.rfind('.') {
+    // A period ends the entry only before a space or the end: the one in `ZZ9.99` is part of the picture.
+    if let Some(dot) = clauses.char_indices().find(|(i, c)| *c == '.' && clauses[i + 1..].chars().next().is_none_or(char::is_whitespace)).map(|(i, _)| i) {
         if field.comment.is_empty() {
             field.comment = clauses[dot + 1..].trim().to_string();
         }
         clauses = clauses[..dot].trim();
     }
-    if clauses.ends_with('.') {
-        clauses = clauses.strip_suffix('.').unwrap().trim();
-    }
     let upper = clauses.to_ascii_uppercase();
-    if let Some(pic) = extract_pic(&upper) {
-        field.pic = pic;
-        let p = crate::parse_pic(&field.pic);
-        field.length = Some(p.width as u32);
-    }
-    if upper.contains("USAGE DISPLAY") {
-        field.usage = FieldUsage::Display;
-    } else if upper.contains("USAGE COMP-3") {
-        field.usage = FieldUsage::Comp3;
-    } else if upper.contains("USAGE COMP-4") {
-        field.usage = FieldUsage::Comp4;
-    } else if upper.contains("USAGE COMP-1") {
-        field.usage = FieldUsage::Comp1;
-    } else if upper.contains("USAGE COMP-2") {
-        field.usage = FieldUsage::Comp2;
-    } else if upper.contains("USAGE COMP-5") {
-        field.usage = FieldUsage::Comp5;
-    } else if upper.contains("USAGE COMP") {
-        field.usage = FieldUsage::Comp;
-    } else if upper.contains("USAGE BINARY") {
-        field.usage = FieldUsage::Binary;
-    } else if upper.contains("USAGE PACKED-DECIMAL") {
-        field.usage = FieldUsage::PackedDecimal;
-    } else if upper.contains("USAGE INDEX") {
-        field.usage = FieldUsage::Index;
-    } else if upper.contains("USAGE POINTER") {
-        field.usage = FieldUsage::Pointer;
-    }
-    if let Some(n) = extract_occurs(&upper) {
-        field.occurs = Some(n);
-    }
-    if let Some(r) = extract_after(&upper, "REDEFINES") {
-        field.redefines = Some(r);
-    }
-    if upper.contains("SYNCHRONIZED") {
-        field.synchronized = true;
-    }
-    if field.name.is_empty() {
-        return Err(err_line(lineno, "empty field name"));
+    let mut words = upper.split_whitespace().peekable();
+    while let Some(word) = words.next() {
+        let missing = || err_line(lineno, &format!("nothing follows {word}"));
+        match word {
+            "PIC" | "PICTURE" => {
+                words.next_if_eq(&"IS");
+                let mut pic = words.next().ok_or_else(missing)?.to_string();
+                // A picture typed with spaces in it (`S9(9) V99`).
+                while let Some(more) = words.next_if(|w| looks_like_picture(w)) {
+                    pic.push_str(more);
+                }
+                field.length = Some(crate::parse_pic(&pic).width as u32);
+                field.pic = pic;
+            }
+            "USAGE" => {
+                words.next_if_eq(&"IS");
+                let name = words.next().ok_or_else(missing)?;
+                field.usage = usage_of(name).ok_or_else(|| err_line(lineno, &format!("'{name}' is not a USAGE")))?;
+            }
+            "OCCURS" => {
+                let times = words.next().ok_or_else(missing)?;
+                field.occurs = Some(times.parse().map_err(|_| err_line(lineno, &format!("OCCURS needs a number, not '{times}'")))?);
+                words.next_if_eq(&"TIMES");
+            }
+            "REDEFINES" => field.redefines = Some(words.next().ok_or_else(missing)?.to_string()),
+            "SYNCHRONIZED" | "SYNC" => {
+                field.synchronized = true;
+                words.next_if(|w| matches!(*w, "LEFT" | "RIGHT"));
+            }
+            // USAGE may be left out: `PIC S9(9)V99 COMP-3`.
+            _ => match usage_of(word) {
+                Some(usage) => field.usage = usage,
+                None => return Err(err_line(lineno, &format!("'{}': an indexed record cannot have the clause '{word}'", field.name))),
+            },
+        }
     }
     Ok(())
 }
 
-fn extract_pic(upper: &str) -> Option<String> {
-    let idx = upper.find("PIC ")?;
-    let rest = &upper[idx + 4..];
-    let end = rest
-        .find(" USAGE ")
-        .or_else(|| rest.find(" OCCURS "))
-        .or_else(|| rest.find(" REDEFINES "))
-        .unwrap_or(rest.len());
-    let pic = rest[..end].trim();
-    if pic.is_empty() {
-        None
-    } else {
-        Some(pic.replace(" ", ""))
-    }
-}
-
-fn extract_occurs(upper: &str) -> Option<u32> {
-    let idx = upper.find("OCCURS ")?;
-    let rest = upper[idx + 7..].trim_start();
-    let num: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-    num.parse().ok()
-}
-
-fn extract_after(upper: &str, keyword: &str) -> Option<String> {
-    let idx = upper.find(keyword)?;
-    let rest = upper[idx + keyword.len()..].trim_start();
-    let name: String = rest
-        .chars()
-        .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
-        .collect();
-    if name.is_empty() {
-        None
-    } else {
-        Some(name)
-    }
+/// The usage a word names, with or without the word USAGE before it.
+fn usage_of(word: &str) -> Option<FieldUsage> {
+    Some(match word {
+        "DISPLAY" => FieldUsage::Display,
+        "COMP" | "COMPUTATIONAL" => FieldUsage::Comp,
+        "COMP-1" | "COMPUTATIONAL-1" => FieldUsage::Comp1,
+        "COMP-2" | "COMPUTATIONAL-2" => FieldUsage::Comp2,
+        "COMP-3" | "COMPUTATIONAL-3" => FieldUsage::Comp3,
+        "COMP-4" | "COMPUTATIONAL-4" => FieldUsage::Comp4,
+        "COMP-5" | "COMPUTATIONAL-5" => FieldUsage::Comp5,
+        "BINARY" => FieldUsage::Binary,
+        "PACKED-DECIMAL" => FieldUsage::PackedDecimal,
+        "INDEX" => FieldUsage::Index,
+        "POINTER" => FieldUsage::Pointer,
+        _ => return None,
+    })
 }
 
 fn err_line(line: usize, msg: &str) -> String {
@@ -533,6 +485,41 @@ mod tests {
         assert_eq!(flat[1].field.pic, "X(36)");
         assert_eq!(flat[3].field.name, "FOUNDATION-DATE");
         assert_eq!(flat[3].field.pic, "9(8)");
+    }
+
+    #[test]
+    fn a_usage_is_read_with_or_without_the_word_usage() {
+        let flat = parse_record_text(
+            "01 REC.\n    05 A PIC S9(9)V99 COMP-3.\n    05 B PIC S9(9)V99 USAGE IS COMP-3.\n    05 C COMP-3 PIC 9(5).\n    05 D PIC 9(4) binary. *> how many\n    05 E COMP-2.\n    05 F PIC ZZ9.99.\n    05 G PICTURE IS S9(9) V99.\n    05 H PIC X(3) OCCURS 4 TIMES.",
+        )
+        .unwrap();
+        let got: Vec<_> = flat[1..].iter().map(|e| (e.field.pic.as_str(), e.field.usage)).collect();
+        assert_eq!(
+            got,
+            [
+                ("S9(9)V99", FieldUsage::Comp3),
+                ("S9(9)V99", FieldUsage::Comp3),
+                ("9(5)", FieldUsage::Comp3),
+                ("9(4)", FieldUsage::Binary),
+                ("", FieldUsage::Comp2),
+                ("ZZ9.99", FieldUsage::Display),
+                ("S9(9)V99", FieldUsage::Display),
+                ("X(3)", FieldUsage::Display),
+            ]
+        );
+        assert_eq!((flat[4].field.comment.as_str(), flat[8].field.occurs), ("how many", Some(4)));
+        // The packed field takes its packed length in the record.
+        let mut def = IndexedDefinition::new("T", "t.idx");
+        text_to_record(&mut def, "01 REC.\n    05 A PIC S9(9)V99 COMP-3.\n    05 B PIC X.").unwrap();
+        assert_eq!(def.fields[0].children[1].offset, Some(6));
+    }
+
+    #[test]
+    fn a_clause_the_record_cannot_keep_is_refused() {
+        for (clause, word) in [("SIGN LEADING SEPARATE", "SIGN"), ("VALUE 1", "VALUE"), ("USAGE COMP-9", "COMP-9")] {
+            let err = parse_record_text(&format!("01 REC.\n    05 A PIC S9(5) {clause}.")).unwrap_err();
+            assert!(err.contains("line 2") && err.contains(word), "{clause}: {err}");
+        }
     }
 
     #[test]

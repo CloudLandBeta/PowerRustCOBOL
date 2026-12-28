@@ -586,7 +586,7 @@ mod run {
     use tao::event::{Event, WindowEvent};
     use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
     use tao::window::{Theme, Window, WindowBuilder};
-    use wry::{NewWindowResponse, PageLoadEvent, WebView, WebViewBuilder};
+    use wry::{BackgroundThrottlingPolicy, NewWindowResponse, PageLoadEvent, WebView, WebViewBuilder};
 
     use super::{lines, may_navigate, origin_of, snapshot, steps, Emulation, INIT_SCRIPT};
 
@@ -784,6 +784,9 @@ mod run {
                 let load_proxy = proxy.clone();
                 let builder = WebViewBuilder::new()
                     .with_url(&url)
+                    // The window is never on show, and WebKit holds back what a hidden page reads from the network: a
+                    // large answer sometimes did not arrive within the script's time.
+                    .with_background_throttling(BackgroundThrottlingPolicy::Disabled)
                     .with_initialization_script(format!("{}{INIT_SCRIPT}{}", emulation.seed_script(), steps::RUNNER))
                     .with_ipc_handler(move |request| {
                         let body = request.body();

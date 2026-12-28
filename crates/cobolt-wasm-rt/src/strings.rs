@@ -580,15 +580,18 @@ pub fn string(base: u32, spec: u32) -> u32 {
     let mut sc = Scratch::new();
     let cap = into.len as usize;
     let mut start: usize = 1;
+    // A POINTER below 1 names no position: overflow, and nothing is transferred.
+    let mut below = false;
     let ptr_loc = if ptr_opd != 0 { Some(locate(base, &parse(ptr_opd))) } else { None };
     if let Some(pl) = &ptr_loc {
         let v = match codec::load_value(pl) {
             Val::Dec(d) => (d.mantissa / cobolt_decimal::pow10(d.decimals as u32).unwrap_or(1)) as i64,
             Val::F(f) => f as i64,
         };
+        below = v < 1;
         start = v.max(1) as usize;
     }
-    let mut idx = start - 1;
+    let mut idx = if below { cap } else { start - 1 };
     let mut overflow = false;
     let mut placed = 0usize;
     'sources: for k in 0..n {
@@ -623,6 +626,9 @@ pub fn string(base: u32, spec: u32) -> u32 {
             idx += 1;
             placed += 1;
         }
+    }
+    if below {
+        return overflow as u32;
     }
     // A pointer that starts past the receiver overflows when anything was to be moved.
     if start - 1 >= cap && n > 0 {
@@ -707,7 +713,11 @@ pub fn string_text(base: u32, spec: u32) -> u32 {
         *slot = 0x20;
     }
     let out_units: &[u32] = if let Some(pl) = &ptr_loc {
-        start = (load_int(pl) as i64).max(1) as usize;
+        let from = load_int(pl) as i64;
+        if from < 1 {
+            return (text_len > 0) as u32;
+        }
+        start = from as usize;
         let mut idx = start - 1;
         overflow = start - 1 >= cap && text_len > 0;
         for c in crate::nat::Lossy::new(result) {

@@ -196,3 +196,57 @@ END PROGRAM KEEPER.
     let interp = run_interpreter(initial_src);
     eprintln!("parity #10: COMMON equal on both engines; INITIAL on the module 1,1 — the interpreter prints {interp:?} (WASM-PARITY #11)");
 }
+
+/// A figurative constant fills the whole part of an item it is moved to, and a `STRING` whose POINTER is below 1
+/// overflows and writes nothing (BUG-036), in the module and in the interpreter.
+#[test]
+fn a_part_of_an_item_is_filled_and_a_pointer_below_one_overflows() {
+    let src = r#"IDENTIFICATION DIVISION.
+PROGRAM-ID. PARTS.
+DATA DIVISION.
+WORKING-STORAGE SECTION.
+01 X PIC X(10) VALUE "abcdefghij".
+01 G.
+   05 A PIC X(4) VALUE "abcd".
+   05 B PIC X(6) VALUE "efghij".
+01 PT PIC S9(4) VALUE 0.
+PROCEDURE DIVISION.
+MAIN.
+    MOVE ZEROS TO X (2:3) G (3:4).
+    DISPLAY X " " G.
+    MOVE ALL "xy" TO X (5:4) G (1:3).
+    DISPLAY X " " G.
+    MOVE QUOTES TO X (9:).
+    DISPLAY X.
+    MOVE HIGH-VALUES TO X (5:4) G (3:3).
+    IF X (5:4) = HIGH-VALUES AND G (3:3) = HIGH-VALUES DISPLAY "all high".
+    MOVE SPACES TO X (5:4).
+    MOVE "1" TO X (5:3).
+    DISPLAY X.
+    STRING "7" DELIMITED BY SIZE INTO X WITH POINTER PT
+        ON OVERFLOW DISPLAY "over" NOT ON OVERFLOW DISPLAY "fits"
+    END-STRING.
+    DISPLAY X " " PT.
+    MOVE 9 TO PT.
+    STRING "789" DELIMITED BY SIZE INTO X WITH POINTER PT
+        ON OVERFLOW DISPLAY "over" NOT ON OVERFLOW DISPLAY "fits"
+    END-STRING.
+    DISPLAY X " " PT.
+    STOP RUN.
+"#;
+    let want = [
+        "a000efghij ab0000ghij",
+        "a000xyxyij xyx000ghij",
+        "a000xyxy\"\"",
+        "all high",
+        "a0001   \"\"",
+        "over",
+        "a0001   \"\" 0000",
+        "over",
+        "a0001   78 0011",
+    ];
+    assert_eq!(run_interpreter(src), want, "interpreter");
+    let o = run_wasm(src, &cobolt_wasm::Options::default());
+    assert!(o.trapped.is_none() && o.errors.is_empty(), "{o:?}");
+    assert_eq!(wasm_lines(&o), want, "module");
+}

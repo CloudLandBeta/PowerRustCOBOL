@@ -16,7 +16,7 @@ use cobolt_insight::maps::{key_of, Point};
 use cobolt_insight::player::Answered;
 
 use super::heatmap::{said, scale, Heat, VALUE};
-use super::{contrast, esc, fit, full, label, num, rgb, rgb3, rgba, text_width, Cx, Grid};
+use super::{contrast, esc, fit, full, label, num, rgb, rgb3, rgba, text_width, Cx, Grid, Rgba};
 
 const NAME: f64 = 10.0;
 /// How much of the ink a region with no value shows, and the lines between regions.
@@ -32,6 +32,50 @@ const DOT: f64 = 2.6;
 struct Found {
     names: Vec<String>,
     value: Option<f64>,
+}
+
+/// A region's words: the middle of the widest place inside it, and what is written there.
+struct Words {
+    size: f64,
+    at: Point,
+    name: String,
+    /// Its code, for where the name has no room left.
+    short: Option<String>,
+    /// The value, and how wide it is once it has stopped counting.
+    value: Option<(String, f64)>,
+    ink: Rgba,
+    class: String,
+}
+
+/// The regions' words, the largest region's first. Where two would be written over each other, the smaller region loses
+/// its value, then its name for its code, then its words: pointing at it says them all.
+fn written(mut all: Vec<Words>) -> String {
+    all.sort_by(|a, b| b.size.total_cmp(&a.size));
+    let mut taken: Vec<[f64; 4]> = Vec::new();
+    let mut out = String::new();
+    for t in &all {
+        let (x, y) = t.at;
+        let tries = [(Some(&t.name), t.value.as_ref()), (Some(&t.name), None), (t.short.as_ref(), None)];
+        let free = tries.into_iter().filter_map(|(name, value)| Some((name?, value))).find_map(|(name, value)| {
+            let y = y + if value.is_some() { -1.5 } else { 3.5 };
+            let mut boxes = vec![around(x, y, text_width(name, NAME), NAME)];
+            boxes.extend(value.map(|(_, wide)| around(x, t.at.1 + VALUE, *wide, VALUE)));
+            let clear = boxes.iter().all(|b| taken.iter().all(|o| b[0] >= o[2] || b[2] <= o[0] || b[1] >= o[3] || b[3] <= o[1]));
+            clear.then_some((name, value, y, boxes))
+        });
+        let Some((name, value, y, boxes)) = free else { continue };
+        taken.extend(boxes);
+        out.push_str(&label(x, y, "middle", NAME, t.ink, name, &t.class));
+        if let Some((n, _)) = value {
+            out.push_str(&label(x, t.at.1 + VALUE, "middle", VALUE, t.ink, n, &t.class));
+        }
+    }
+    out
+}
+
+/// What a text of `size` takes, its baseline at `y` and its middle at `x`: left, top, right, bottom.
+fn around(x: f64, y: f64, wide: f64, size: f64) -> [f64; 4] {
+    [x - wide / 2.0 - 1.0, y - size * 0.78, x + wide / 2.0 + 1.0, y + size * 0.2]
 }
 
 /// Each region's data, and the names that are no region.
@@ -86,7 +130,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
     let line = rgb(rgba(contrast::blend(rgb3(p.ink), rgb3(p.card), LINE)));
 
     let _ = write!(out, "<g class=\"pr-iv-marks\"{} stroke=\"{line}\" stroke-width=\"0.6\" stroke-linejoin=\"round\" fill-rule=\"evenodd\">", p.marks.filter());
-    let (mut dots, mut labels) = (String::new(), String::new());
+    let (mut dots, mut words) = (String::new(), Vec::new());
     let known = now.iter().filter(|f| f.value.is_some()).count();
     let mut nth = 0;
     for (i, (region, rings)) in area.regions.iter().zip(area.outlines()?).enumerate() {
@@ -134,15 +178,15 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
         let Some(title) = title.filter(|_| of.3 - of.1 > NAME + 4.0) else { continue };
         let (ink, class) = cx.text_over("pr-iv-label pr-iv-on", name, &[(color, p.marks.opacity)]);
         let mid = (left + right) / 2.0;
-        let number = said(cx.count_at(was, value, nth - 1, known), room).filter(|_| of.3 - of.1 > 2.0 * NAME + 8.0);
-        labels.push_str(&label(mid, y + if number.is_some() { -1.5 } else { 3.5 }, "middle", NAME, ink, &title, &class));
-        if let Some(n) = number {
-            labels.push_str(&label(mid, y + VALUE, "middle", VALUE, ink, &n, &class));
-        }
+        let tall = of.3 - of.1 > 2.0 * NAME + 8.0;
+        let number = said(cx.count_at(was, value, nth - 1, known), room).filter(|_| tall);
+        let full_width = said(value, room).map_or(0.0, |n| text_width(&n, VALUE));
+        let short = (!short.is_empty() && *short != title && text_width(short, NAME) <= room).then(|| short.to_string());
+        words.push(Words { size: (of.2 - of.0) * (of.3 - of.1), at: (mid, y), name: title, short, value: number.map(|n| (n, full_width)), ink, class });
     }
     out.push_str(&dots);
     out.push_str("</g>");
-    out.push_str(&labels);
+    out.push_str(&written(words));
     if !none.is_empty() {
         let said = none.iter().take(40).cloned().collect::<Vec<_>>().join(", ") + if none.len() > 40 { "…" } else { "" };
         let _ = write!(out, "<g><title>{}</title>{}</g>", esc(&said), label(w - 4.0, h - 4.0, "end", VALUE, p.muted, &format!("+{}", none.len()), " class=\"pr-iv-label\""));

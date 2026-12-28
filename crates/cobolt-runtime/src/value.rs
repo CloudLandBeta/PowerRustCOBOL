@@ -152,7 +152,11 @@ impl CobolValue {
         match self {
             CobolValue::Numeric(n) => n.to_string(),
             CobolValue::Float(f) => f.to_string(),
-            CobolValue::String { bytes, .. } => String::from_utf8_lossy(bytes).into_owned(),
+            // `from_utf8` reads whole blocks at a time; the lossy way goes character by character (BUG-034).
+            CobolValue::String { bytes, .. } => match std::str::from_utf8(bytes) {
+                Ok(text) => text.to_owned(),
+                Err(_) => String::from_utf8_lossy(bytes).into_owned(),
+            },
             CobolValue::Unset => String::new(),
         }
     }

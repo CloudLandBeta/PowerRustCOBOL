@@ -22626,7 +22626,8 @@ that two regions of the map share finds neither: use the code.
 
 Regions far from the others, such as Alaska, Hawaii or French Guiana, are drawn smaller in a corner. A region too
 small to see is a dot when it has a value. A map starts without names over it; tick **Labels** in **Styles** to
-write each region's name and value where they fit.
+write each region's name and value where they fit. Two are never written over each other: where there is no room, the
+smaller region shows its name alone, then its code, then nothing, and pointing at it says both.
 
 **Cities, neighborhoods, sales areas.** Click **Add a map from a file…** and choose a GeoJSON file with the borders,
 in longitudes and latitudes (WGS 84), up to 64 MB. City halls and statistics offices publish them; shapefiles can
