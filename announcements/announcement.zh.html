@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<title>最新动态 — PowerRustCOBOL AI 2.1</title>
+<title>最新动态 — PowerRustCOBOL AI 2.1.303</title>
 <style>
   body { font-family: sans-serif; color: #1f2933; background: #ffffff; margin: 0; padding: 0; }
   .band { background: #1d3557; color: #ffffff; padding: 22px 28px; }
@@ -11,6 +11,7 @@
   .wrap { padding: 18px 28px 28px 28px; }
   h2 { color: #1d3557; font-size: 20px; margin: 22px 0 8px 0; }
   p { line-height: 1.5; margin: 0 0 10px 0; }
+  h3 { color: #0b3d91; font-size: 16px; margin: 16px 0 6px 0; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .card { border: 1px solid #c9d6e4; border-radius: 8px; padding: 12px 14px; background: #f6f9fc; }
   .card h3 { margin: 0 0 6px 0; font-size: 16px; color: #0b3d91; }
@@ -27,8 +28,8 @@
 <body>
 
 <div class="band">
-  <h1>PowerRustCOBOL AI 2.1：新增内容</h1>
-  <p>无需额外安装即可构建，还能为您的服务器生成一个安装包。以下是自上一个已发布版本 2.0.613 以来的变化。</p>
+  <h1>PowerRustCOBOL AI 2.1.303：新增内容</h1>
+  <p>用您自己的数据制作仪表板和报表，索引文件更快、更安全，安装也更简单。自 2.1.78（本页上一次列出变化的版本）以来的所有新功能和所有修复都在这里。</p>
 </div>
 
 <div class="wrap">
@@ -50,86 +51,148 @@
 
 </div>
 
-<p>有六件事值得了解，其余的只是一份简短的清单。</p>
-
-<h2>新增内容</h2>
-
-<div class="grid">
-
-  <div class="card">
-    <h3>不需要 Rust 的桌面 Build</h3>
-    <p><strong>Build</strong> 会把您的 COBOL 编译成 WebAssembly，并打包进预先构建好的运行器：在
-    <code>bin/</code> 中生成一个可执行文件，示例项目大约一秒即可完成，您的机器上无需安装 Rust。
-    Debug 构建、<code>EXEC RUST</code>、External Crates 以及少数较罕见的语法结构仍然通过 Cargo；Build 会告诉您它走了哪条路径以及原因。</p>
-  </div>
-
-  <div class="card">
-    <h3>不需要 Rust 的 Backend</h3>
-    <p>Web 或 Mobile 项目的 Backend 以同样的方式构建：您的 COBOL 变成一个 WebAssembly 模块，由预先构建好的运行器提供服务。
-    四个示例 Backend 在两条路径上的应答完全一致（176 次调用，176 次相同）。模块不支持的部分仍然走 Cargo 路径，
-    Backend 的设置项 <code>build_path</code> 可以强制选用其中一条。</p>
-  </div>
-
-  <div class="card">
-    <h3>给服务器的两个文件</h3>
-    <p>Web 项目的 <strong>File &#9656; Package Project</strong> 会生成应用程序和一个服务器安装脚本
-    （Linux 和 macOS 用 <code>.sh</code>，Windows 用 <code>.ps1</code>）。脚本只接受一个参数，即 nginx 的文件夹，
-    并把 Backend 作为服务运行。在写出任何文件之前，安装包会检查您针对服务器的设置，并证明 Backend 能够启动。</p>
-  </div>
-
-  <div class="card">
-    <h3>为另一个系统生成的安装包</h3>
-    <p>在 Package 窗口中选择服务器的 <strong>System</strong>：目前是 <code>linux-x86_64</code>，可在 Mac 或
-    Windows 机器上生成，您不再需要到服务器本机上打包。该安装包的 Backend 是预先构建好的 Linux 运行器，并接入了您的模块。
-    命令行用法：<code>rcrun package --target</code>。</p>
-  </div>
-
-  <div class="card">
-    <h3>Preview 的地址保持不变</h3>
-    <p>Web 或 Mobile 项目的 Preview 和 Run 每次都在同一个端口上提供页面，因此书签或已打开的标签页可以再次找到它。
-    请在项目设置的 <em>Page port (Preview)</em> 中指定；输入框会显示默认值。</p>
-  </div>
-
-  <div class="card">
-    <h3>让您直接就绪的 Windows 安装程序</h3>
-    <p>Windows 安装程序在缺少 Microsoft C++ 生成工具时会安装它们；如果您在准备页面选择“是”，还会一次性编译
-    Rust 1.95.0 和 PowerRustCOBOL 自身的组件，这样您第一次 Debug 构建时只需编译您自己的程序。选择 <em>Skip</em>
-    则只安装安装程序一贯安装的内容。</p>
-  </div>
-
-</div>
-
-<h2>较小的改动</h2>
-
-<ul>
-  <li>画布可以隐藏鼠标指针、把它移回中心，并报告 Escape 键：<code>Cursor</code> =
-  <code>None</code>、<code>CenterPointer()</code> 和 <code>onEscapePressed</code>。PowerCallOfDuty 同时用到了这三项。</li>
-  <li><code>LINE SEQUENTIAL</code> 文件会原样保留记录的字节，Viewer 的 <code>LoadBytes</code> 会在浏览器中显示其文档。</li>
-  <li>Web 构建写出的 nginx 文件现在可以正常启动，以正确的类型提供每个文件，并保留安全头。</li>
-  <li>在 Spatial 及其他 Aurora 主题下，按下的工具栏按钮看起来确实是按下的；在 macOS 上，IDE 窗口的标题位于窗口按钮旁边。</li>
-  <li>全新安装后，PowerOficina 打开时即带有它的数据。</li>
-</ul>
-
-<h2>您需要什么</h2>
-
-<table>
-  <tr><th>您要构建</th><th>您需要</th></tr>
-  <tr><td>桌面或 Web 应用程序</td><td>只需 IDE：运行器安装在它旁边</td></tr>
-  <tr><td>Debug 构建、<code>EXEC RUST</code> 块或 External Crates</td><td>与以前一样，需要 Rust 和平台链接器；在 Windows 上，安装程序可以帮您准备好</td></tr>
-  <tr><td>面向 Linux 服务器的安装包</td><td>glibc 2.34 或更高版本的 Linux x86-64 服务器：Debian 12、Ubuntu 22.04 和 Amazon Linux 2023 可以启动它；Ubuntu 20.04 和 Debian 11 不行</td></tr>
-</table>
+<h2>更新时请注意</h2>
 
 <div class="note">
-  <strong>如实说明范围。</strong> 面向另一个系统的安装包目前只支持 Linux x86-64（Windows 服务器的安装包仍需在 Windows 上生成），
-  并且只在 x86-64 容器中验证过，尚未在真实服务器上验证。构建耗时是在配备 Apple silicon 的 Mac 上测得的。
+  <strong>请转换含有计算型数据项的旧文件。</strong> 如果 2.1.244 之前写入的文件含有 <code>COMP</code>、<code>COMP-3</code>、<code>COMP-5</code>、<code>BINARY</code>、<code>COMP-1</code> 或 <code>COMP-2</code> 数据项，请在使用前先转换。大多数情况下，<code>OPEN</code> 会以 FILE STATUS 39 拒绝该文件，并保持文件原样。有两类文件不一定能被发现：<code>LINE SEQUENTIAL</code> 文件从不检查；<code>SEQUENTIAL</code> 文件的大小如果同时符合两种形式，可能无法识别。这些文件也请转换。开发者指南中有一个简短的程序可以完成转换。不含这些数据项的文件无需任何处理。
 </div>
+
+<p>请重新构建您的应用程序及其 Backend，以获得下面的修复。如果您已经在使用 Visual Insights，还请重新发布每个洞察。</p>
+
+<h2>Visual Insights：用您自己的数据制作仪表板和报表</h2>
+
+<p>这是自上次公告以来最大的新增功能。<em>洞察</em> 是一组交互式页面，包含图表、表格和文字，读取您的 COBOL 应用程序已有的数据。您在新的 <strong>Visual Insight Studio</strong> 中设计它，从项目树打开后会显示在浏览器中。然后，您的应用程序在桌面、Web 或移动窗体上的 <strong>Viewer</strong> 中显示它。在 Web 项目中，每个洞察还有自己的页面。</p>
+
+<h3>您的数据</h3>
+
+<p>洞察可以读取 SQL 数据库、索引文件、CSV、JSON 和 Excel 文件、Web 服务、Amazon S3 上的文件，以及您为它编写的任何 COBOL 程序。选择数据源后，您可以先查看它的列和前几行，再决定添加。所有读取都在 Backend 中进行：页面从不保存查询、密码或密钥。</p>
+
+<h3>无需编写 SQL 的查询</h3>
+
+<p>您在画布上放置步骤来构建查询：联接、合并、筛选、计算、汇总和选择字段。工作时，每个步骤都会显示它的数据行。查询可以在每次请求时运行，也可以按计划刷新并随时备用。</p>
+
+<p><strong>Enrich</strong> 步骤可以补充您的表中没有的内容。它可以查找国家、地区、货币和时区，整理公司名称，读取您自己的参考表，询问外部服务，或让语言模型填写某一列。它还可以把名称与美国和欧盟的制裁名单进行比对。当数据值要离开 Backend 发往外部服务或模型时，Studio 会说明是哪些值，并请您填写用途。</p>
+
+<p>看起来像个人数据的列会被识别并标记。在查询结果中，这些列对所有人隐藏，直到您指定哪些组可以读取。</p>
+
+<h3>设计页面</h3>
+
+<p>Studio 按照工作的顺序安排：添加数据、准备查询，然后设计。您选择字段，它会建议合适的图表。共有十四种：KPI 卡片、仪表、柱形图、条形图、折线图、面积图、环形图、表格、树状图、散点图、热力图、可以朝任意方向转动的 3D 柱形图、词云，以及 <strong>Insights</strong>，即一段您可以编辑、数字来自数据的文字。您也可以用自己的话描述想要的图表，让助手来添加。每个字段都会显示数据类型，剪切、复制、粘贴、删除和撤销都使用常用的按键。</p>
+
+<p><strong>Style</strong> 选项卡可以为页面和图表加上渐变、透明度、阴影、光晕、动态效果，以及动画或矢量背景。八种主题一键即可应用，您也可以用 CSS 编写自己的主题。</p>
+
+<h3>方便阅读的人</h3>
+
+<p>读者可以在一个可折叠的面板中按列表、范围或时间段筛选，新的时间段筛选器从当前月份开始。点击一个图表会筛选其他图表。绘制大型图表时，页面仍然可以响应操作。</p>
+
+<p><strong>Explain</strong> 用几句话说明图表显示了什么，不会向 AI 模型发送任何内容。如果您允许，读者还可以用自己的话提问、在数字旁边留下备注，并把页面数据保存为 CSV、JSON、XML 或 SQL。桌面窗体还可以把它保存为 PDF 或 PNG。</p>
+
+<h3>纸质报表</h3>
+
+<p>洞察可以包含用于打印的报表页面：发票、清单、收据、标签以及条款和条件。报表设计器提供页眉和页脚、分组、合计、图片、图表和条形码（包括二维码），支持任意纸张大小。仪表板页面也能整齐地打印出来。您可以从页面或窗体打印，也可以通过命令行或 COBOL 程序批量打印。</p>
+
+<h3>发布与共享</h3>
+
+<p>您发布的每个版本都会保留。您可以比较两个版本、恢复较早的版本、把版本从开发推进到测试和生产、把它的定义保存为 JSON 或 XML，或者用签名文件把它带到另一个项目。</p>
+
+<p>在 Web 和移动设备上，读者必须登录，而且每个人只能收到您的策略允许的行和列。您可以把洞察限定给某些人或某些组。Backend 还可以按设定的时间，或者仅在某个值超过限度时，为每个人生成页面，并把文件交给您的 COBOL 程序发送。</p>
+
+<p>示例 <code>PowerInsights</code> 中有一个完整的洞察，开发者指南第 27 章讲解了每个部分。</p>
+
+<h2>安装到服务器</h2>
+
+<p>现在可以用 <strong>File &#9656; Package the Backend</strong> 为服务器打包 Desktop 或 Mobile 应用程序的 Backend，使用的窗口与 Web 项目相同。</p>
+
+<h2>与 AI 助手一起工作</h2>
+
+<p>连接到 IDE 的助手现在可以创建、修改、检查、绘制和发布洞察，还可以添加数据源和参考表，并遵循与您在 Studio 中相同的规则。</p>
+
+<h2>我们修复的问题</h2>
+
+<h3>文件</h3>
+
+<ul>
+  <li>按顺序读取索引文件时，如果程序在两次读取之间更改了该文件的其他记录，读取可能会跳过一条记录、把一条记录读两次，或过早结束。现在，读取会从最后读到的记录继续。</li>
+  <li><code>START</code> 以及其后的 <code>READ NEXT</code> 或 <code>READ PREVIOUS</code>，现在在所有索引引擎和浏览器中给出相同的结果，备用键有重复时也一样。使用 redb 引擎时，删除或重写一条记录后，下一次读取不再跳过具有相同键的其他记录。</li>
+  <li>在 <code>STORAGE IS MEMORY WITH PERSISTENCE</code> 文件中，按备用键读取之后的 <code>DELETE</code> 现在会删除您指定的记录。</li>
+  <li>大文件快了很多。根据我们的测量，向磁盘文件加载 100,000 条记录从 7.5 秒缩短到 0.8 秒，关闭同样大小的持久化内存文件从 7.0 秒缩短到 0.14 秒。按顺序读取非常大的内存文件时，以前可能像是永远不会结束，现在会直接从一条记录转到下一条。</li>
+</ul>
+
+<h3>COBOL 语言</h3>
+
+<ul>
+  <li>计算型数据项现在在文件、组和 <code>REDEFINES</code> 中按照其 <code>USAGE</code> 指定的形式存储：压缩十进制、二进制或浮点。以前，有些数据项以普通数字存储，写入 <code>COMP-1</code> 或 <code>COMP-2</code> 数据项可能会损坏其后的字段。</li>
+  <li><code>FUNCTION LENGTH</code> 和 <code>FUNCTION BYTE-LENGTH</code> 返回数值数据项的大小，而不是其中值的长度。</li>
+  <li>一个 Backend 程序调用另一个程序时，Check 不再报告错误。</li>
+</ul>
+
+<h3>窗体和应用程序</h3>
+
+<ul>
+  <li>Web 或 Mobile 应用程序从您标记为主窗体的窗体开始，而不是列表中的第一个。</li>
+  <li>如果窗体的名称与其文件名不同，现在在任何地方都可以用这两个名称中的任意一个打开它；主窗体属于这种情况的应用程序也能正确启动。</li>
+  <li>在 ComboBox 或 ListBox 中，程序更改 <code>SelectedIndex</code> 或 <code>Value</code> 中的任意一个时，另一个会保持一致。</li>
+  <li>Properties 窗格会保持您设定的宽度。</li>
+</ul>
+
+<h3>洞察</h3>
+
+<p>这些问题出现在 Visual Insights 的开发过程中，只有自行构建过 2.1.99 之后版本的用户才会注意到。</p>
+
+<ul>
+  <li>连续两次更改筛选器时，页面始终显示最后一次更改的结果。</li>
+  <li>转动 3D 图表或拖动时间段之后的第一次点击不再丢失。</li>
+  <li>对自身维度的值进行计数的图表不再为空。</li>
+  <li>柱形位于其标签的正上方，坐标轴不再重复同一个数字。</li>
+  <li>在深色窗体上可以看清选项卡和筛选器。</li>
+  <li>在 Studio 中，快速进行的更改不再撤销前一次更改。</li>
+  <li>构建好的桌面应用程序会显示带有数据的洞察。</li>
+</ul>
+
+<h3>Backend 和连接</h3>
+
+<ul>
+  <li><strong>安全：</strong> 设置了 <code>local_os_user = true</code> 的 Backend 如果位于代理之后，并且启用了 <code>allow_missing_origin</code>，可能会把网络上的人当作这台计算机的用户。现在它只接受在本机发出的调用。如果您在代理之后使用这项设置，请将其删除，并在 <code>[auth]</code> 中指定令牌颁发者。</li>
+  <li>防止 Build 带出机密信息的扫描，现在也能发现写在路径或地址中的云密钥和令牌。</li>
+  <li>在 Mac 上，程序可以收到提前关闭连接的服务器的应答，Preview 的流量检查器也能传递较大的应答。</li>
+  <li>Backend 停止时会通知客户端，而不是直接断开连接。</li>
+  <li>Backend 的 Docker 镜像又可以构建了。</li>
+</ul>
+
+<h3>构建</h3>
+
+<ul>
+  <li>平台更新之后，添加 External Crate 或构建已有的程序不再失败。</li>
+  <li>已编译 crate 的缓存会删除没有程序使用的内容，因此不会再一直增长到占满磁盘。</li>
+  <li>针对 12 月发布的安全公告，我们更新了所使用的库，其中包括运行您的程序的 WebAssembly 引擎、加密库和电子表格读取库。</li>
+</ul>
+
+<h2>如果您从 2.1.88 或更早版本更新</h2>
+
+<p>2.1.97 版改变了 Web 应用程序的打包方式，当时本页没有提到。<strong>File &#9656; Package Project</strong> 会打开一个窗口，显示进度，并为您的计算机能够支持的每种系统生成安装程序，附带您所选语言的说明。安装程序会询问服务器名称，还有一个按钮说明如何获取所需的证书。<strong>File &#9656; Install on This Computer</strong> 会替您运行该安装程序。自行处理用户登录的应用程序也可以打包。</p>
+
+<p>Web 或 Mobile 项目的 Run、Preview 和 Build 会显示每个步骤及其用时，并且可以取消。助手无需读取整个文件就能列出窗体的控件，可以精确放置控件，并在没有工具能完成您的要求时直接编辑项目文件。</p>
+
+<p>当时的修复包括：安装后的 Web 应用程序能够连接到它的 Backend，服务器名称用大写字母输入时也可以；Windows 安装程序不再显示错误 2893；新 Backend 的设置文件不再误导您把同一节写两次；日期字段的日历会在该字段所含的日期处打开。</p>
+
+<div class="note">
+  <strong>如实说明范围。</strong> 在 Linux 上，桌面窗体显示洞察的摘要，而不是交互式页面；Linux 上的浏览器会完整显示页面。读取 Amazon S3 上的文件和使用 Amazon Cognito 登录，尚未用真实的 AWS 账户试过。耗时是在配备 Apple silicon 的 Mac 上测得的。
+</div>
+
+<h2>此版本的已知问题</h2>
+
+<p>这些问题是在准备好 2.1.303 之后发现的，后续版本会修复。</p>
+
+<ul>
+  <li>安装在服务器上的 Backend 无法使用项目的 SQL 连接。从 IDE 运行项目不受影响。</li>
+  <li>在已安装的服务器上，无法在 Keycloak 或 Microsoft Entra 等提供方的页面上登录；当 <code>cookie_key</code> 来自变量或文件时，打包也可能被拒绝。</li>
+  <li>桌面窗体的 Viewer 中的洞察在全屏时为空，Viewer 工具栏上的 Print 和 Save As 按钮对它不起作用。方法 <code>Print()</code> 和 <code>SaveAsPdf</code> 可以正常使用。</li>
+  <li>用新的容器镜像运行的 Web 应用程序可以打开，但它的页面无法连接到 Backend。</li>
+</ul>
 
 <h2>了解更多</h2>
 
-<p>开发者指南中有详细说明。可通过菜单栏中的 <strong>Documentation</strong> 按钮打开，或阅读
-<code>docs/developers-guide-en.md</code>，它位于仓库
-<code>https://github.com/CloudLandBeta/PowerRustCOBOL</code> 中；
-同一处的 <code>CHANGELOG.md</code> 逐条列出了每一项改动。</p>
+<p>开发者指南中有详细说明。可通过菜单栏中的 <strong>Documentation</strong> 按钮打开，或阅读 <code>docs/developers-guide-en.md</code>，它位于仓库 <code>https://github.com/CloudLandBeta/PowerRustCOBOL</code> 中；同一处的 <code>CHANGELOG.md</code> 列出了所有改动，包括这里没有提到的内部改动。</p>
 
 <p class="small">此页面的每个版本只显示一次这个窗口。看完后请关闭它。</p>
 

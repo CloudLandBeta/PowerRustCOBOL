@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Quoi de neuf — PowerRustCOBOL AI 2.1</title>
+<title>Quoi de neuf — PowerRustCOBOL AI 2.1.303</title>
 <style>
   body { font-family: sans-serif; color: #1f2933; background: #ffffff; margin: 0; padding: 0; }
   .band { background: #1d3557; color: #ffffff; padding: 22px 28px; }
@@ -11,6 +11,7 @@
   .wrap { padding: 18px 28px 28px 28px; }
   h2 { color: #1d3557; font-size: 20px; margin: 22px 0 8px 0; }
   p { line-height: 1.5; margin: 0 0 10px 0; }
+  h3 { color: #0b3d91; font-size: 16px; margin: 16px 0 6px 0; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .card { border: 1px solid #c9d6e4; border-radius: 8px; padding: 12px 14px; background: #f6f9fc; }
   .card h3 { margin: 0 0 6px 0; font-size: 16px; color: #0b3d91; }
@@ -27,8 +28,10 @@
 <body>
 
 <div class="band">
-  <h1>PowerRustCOBOL AI 2.1 : ce qui est nouveau</h1>
-  <p>Des compilations sans rien installer de plus, et un paquet pour votre serveur. Voici ce qui a changé depuis la 2.0.613, la dernière version publiée.</p>
+  <h1>PowerRustCOBOL AI 2.1.303 : ce qui est nouveau</h1>
+  <p>Des tableaux de bord et des rapports à partir de vos propres données, des fichiers indexés plus rapides et plus
+sûrs, et une installation plus simple. Voici tout ce qui est nouveau et tout ce qui a été corrigé depuis la 2.1.78,
+la dernière fois que cette page a listé les changements.</p>
 </div>
 
 <div class="wrap">
@@ -53,96 +56,240 @@
 
 </div>
 
-<p>Six choses valent la peine d’être connues. Le reste tient en une courte liste.</p>
-
-<h2>Ce qui est nouveau</h2>
-
-<div class="grid">
-
-  <div class="card">
-    <h3>Build de bureau sans Rust</h3>
-    <p>Le <strong>Build</strong> compile votre COBOL en WebAssembly et l’emballe dans un exécuteur déjà compilé : un seul
-    exécutable dans <code>bin/</code>, en une seconde environ pour les projets d’exemple, sans Rust sur votre machine.
-    Un Build de Debug, <code>EXEC RUST</code>, les External Crates et quelques constructions plus rares passent
-    toujours par Cargo ; le Build indique quel chemin il a pris et pourquoi.</p>
-  </div>
-
-  <div class="card">
-    <h3>Un Backend sans Rust</h3>
-    <p>Le Backend d’un projet Web ou Mobile est construit de la même façon : votre COBOL devient un module WebAssembly
-    qu’un exécuteur déjà compilé sert. Les quatre Backends d’exemple répondent à l’identique par les deux chemins
-    (176 appels, 176 identiques). Le chemin Cargo reste pour ce que le module ne sert pas, et le réglage
-    <code>build_path</code> du Backend peut imposer l’un ou l’autre.</p>
-  </div>
-
-  <div class="card">
-    <h3>Deux fichiers pour votre serveur</h3>
-    <p><strong>File &#9656; Package Project</strong> d’un projet Web produit l’application et un script d’installation
-    pour le serveur (<code>.sh</code> sous Linux et macOS, <code>.ps1</code> sous Windows). Le script prend un seul
-    paramètre, le dossier de nginx, et exécute le Backend comme un service. Avant d’écrire quoi que ce soit, le paquet
-    vérifie vos réglages pour un serveur et prouve que le Backend démarre.</p>
-  </div>
-
-  <div class="card">
-    <h3>Un paquet pour un autre système</h3>
-    <p>Dans la fenêtre Package, choisissez le <strong>System</strong> du serveur : aujourd’hui <code>linux-x86_64</code>,
-    depuis un Mac ou une machine Windows, de sorte que vous n’avez plus à empaqueter sur le serveur lui-même. Le
-    Backend de ce paquet est un exécuteur Linux déjà compilé auquel votre module est joint. En ligne de commande :
-    <code>rcrun package --target</code>.</p>
-  </div>
-
-  <div class="card">
-    <h3>Le Preview garde son adresse</h3>
-    <p>Le Preview et le Run d’un projet Web ou Mobile servent la page toujours sur le même port, si bien qu’un marque-page
-    ou un onglet ouvert la retrouve. Réglez-le dans les paramètres du projet, <em>Page port (Preview)</em> ; la case
-    affiche la valeur par défaut.</p>
-  </div>
-
-  <div class="card">
-    <h3>Une installation Windows qui vous prépare</h3>
-    <p>L’installation Windows installe les outils de compilation C++ de Microsoft lorsqu’ils manquent et, si vous dites
-    oui sur sa page de préparation, Rust 1.95.0 et les propres éléments de PowerRustCOBOL compilés une seule fois, de
-    sorte que votre premier Build de Debug ne compile que votre programme. <em>Skip</em> installe ce que l’installation
-    a toujours installé.</p>
-  </div>
-
-</div>
-
-<h2>Changements mineurs</h2>
-
-<ul>
-  <li>Un canvas peut masquer le pointeur de la souris, le ramener en son milieu et signaler Échap :
-  <code>Cursor</code> = <code>None</code>, <code>CenterPointer()</code> et <code>onEscapePressed</code>.
-  PowerCallOfDuty utilise les trois.</li>
-  <li>Un fichier <code>LINE SEQUENTIAL</code> conserve les octets d’un enregistrement tels quels, et le
-  <code>LoadBytes</code> d’un Viewer affiche son document dans le navigateur.</li>
-  <li>Les fichiers nginx qu’écrit le Build d’un projet Web démarrent désormais, servent chaque fichier avec le bon type
-  et conservent les en-têtes de sécurité.</li>
-  <li>Un bouton enfoncé de la barre d’outils paraît enfoncé avec Spatial et les autres thèmes Aurora, et sous macOS le
-  titre des fenêtres de l’IDE reste à côté des boutons de la fenêtre.</li>
-  <li>PowerOficina s’ouvre avec ses données sur une installation propre.</li>
-</ul>
-
-<h2>Ce dont vous avez besoin</h2>
-
-<table>
-  <tr><th>Vous compilez</th><th>Il vous faut</th></tr>
-  <tr><td>une application de bureau ou Web</td><td>rien de plus que l’IDE : l’exécuteur est installé à côté</td></tr>
-  <tr><td>un Build de Debug, un bloc <code>EXEC RUST</code> ou des External Crates</td><td>Rust et l’éditeur de liens de la plateforme, comme avant ; sous Windows l’installation peut les préparer</td></tr>
-  <tr><td>un paquet pour un serveur Linux</td><td>un serveur Linux x86-64 avec glibc 2.34 ou plus récente : Debian 12, Ubuntu 22.04 et Amazon Linux 2023 le démarrent ; Ubuntu 20.04 et Debian 11 non</td></tr>
-</table>
+<h2>Quand vous mettez à jour</h2>
 
 <div class="note">
-  <strong>Portée, en toute franchise.</strong> Un paquet pour un autre système n’existe que pour Linux x86-64 (le paquet
-  d’un serveur Windows se fait toujours sous Windows), et il a été éprouvé dans un conteneur x86-64, pas encore sur un
-  serveur réel. Les durées de compilation ont été mesurées sur un Mac avec Apple silicon.
+  <strong>Convertissez les anciens fichiers qui contiennent des éléments de calcul.</strong> Si un fichier écrit
+avant la 2.1.244 contient des éléments <code>COMP</code>, <code>COMP-3</code>, <code>COMP-5</code>,
+<code>BINARY</code>, <code>COMP-1</code> ou <code>COMP-2</code>, convertissez-le avant de l’utiliser. Dans la
+plupart des cas, <code>OPEN</code> le refuse avec FILE STATUS 39 et laisse le fichier tel quel. Deux types ne sont
+pas toujours détectés : un fichier <code>LINE SEQUENTIAL</code> n’est jamais vérifié, et un fichier
+<code>SEQUENTIAL</code> peut ne pas être reconnu quand sa taille convient aux deux formes. Convertissez-les aussi.
+Le Guide du développeur contient un court programme qui le fait. Les fichiers sans ces éléments ne demandent rien.
 </div>
+
+<p>Recompilez vos applications et leurs Backends pour recevoir les corrections ci-dessous. Si vous utilisez déjà
+Visual Insights, publiez aussi chaque insight à nouveau.</p>
+
+<h2>Visual Insights : des tableaux de bord et des rapports à partir de vos propres données</h2>
+
+<p>C’est la plus grande nouveauté depuis la dernière annonce. Un <em>insight</em> est un ensemble de pages
+interactives, avec des graphiques, des tableaux et du texte, qui lit les données que votre application COBOL
+possède déjà. Vous le concevez dans le nouveau <strong>Visual Insight Studio</strong>, qui s’ouvre dans votre
+navigateur depuis l’arborescence du projet. Votre application l’affiche ensuite dans un <strong>Viewer</strong>,
+sur un formulaire de bureau, web ou mobile. Dans un projet Web, chaque insight a aussi sa propre page.</p>
+
+<h3>Vos données</h3>
+
+<p>Un insight peut lire des bases de données SQL, des fichiers indexés, des fichiers CSV, JSON et Excel, des services
+web, des fichiers sur Amazon S3 et tout programme COBOL que vous écrivez pour lui. Vous choisissez une source et
+voyez ses colonnes et ses premières lignes avant de l’ajouter. Toute la lecture se fait dans le Backend : la page
+ne contient jamais de requête, de mot de passe ni de clé.</p>
+
+<h3>Des requêtes sans écrire de SQL</h3>
+
+<p>Vous construisez une requête en plaçant des étapes sur un canevas : joindre, réunir, filtrer, calculer, agréger et
+choisir des champs. Chaque étape montre ses lignes pendant que vous travaillez. Une requête peut s’exécuter à
+chaque demande, ou être actualisée à heures fixes et rester prête.</p>
+
+<p>Une étape <strong>Enrich</strong> ajoute ce que vos tables n’ont pas. Elle peut chercher des pays, des régions, des
+devises et des fuseaux horaires, nettoyer des noms d’entreprises, lire vos propres tables de référence, interroger
+un service extérieur ou demander à un modèle de langage de remplir une colonne. Elle peut aussi comparer des noms
+aux listes de sanctions des États-Unis et de l’Union européenne. Quand des valeurs quittent votre Backend pour un
+service extérieur ou un modèle, le Studio indique lesquelles et vous en demande la finalité.</p>
+
+<p>Les colonnes qui semblent contenir des données personnelles sont reconnues et marquées. Dans le résultat d’une
+requête, elles restent masquées pour tout le monde jusqu’à ce que vous disiez quels groupes peuvent les lire.</p>
+
+<h3>La conception de la page</h3>
+
+<p>Le Studio suit l’ordre du travail : ajouter les données, préparer les requêtes, puis concevoir. Vous choisissez les
+champs, et il propose le visuel qui leur convient. Il y en a quatorze : carte de KPI, jauge, colonnes, barres,
+courbes, aires, anneau, tableau, treemap, nuage de points, carte de chaleur, colonnes 3D que vous pouvez tourner
+dans tous les sens, nuage de mots et <strong>Insights</strong>, un texte que vous pouvez modifier et dont les
+nombres viennent des données. Vous pouvez aussi décrire un visuel avec vos mots et laisser l’assistant l’ajouter.
+Chaque champ montre son type de données, et vous pouvez couper, copier, coller, supprimer et annuler avec les
+touches habituelles.</p>
+
+<p>L’onglet <strong>Style</strong> donne aux pages et aux visuels des dégradés, de la transparence, des ombres, un
+halo, du mouvement et des fonds animés ou vectoriels. Huit thèmes s’appliquent en un clic, et vous pouvez écrire
+les vôtres en CSS.</p>
+
+<h3>Pour ceux qui le lisent</h3>
+
+<p>Les lecteurs filtrent par liste, par intervalle ou par période, dans un panneau qui se replie, et un nouveau filtre
+de période commence par le mois en cours. Un clic sur un visuel filtre les autres. La page continue de répondre
+pendant que de grands visuels sont dessinés.</p>
+
+<p><strong>Explain</strong> dit en quelques phrases ce que montre un visuel, sans rien envoyer à un modèle d’IA. Si
+vous le permettez, les lecteurs peuvent aussi poser une question avec leurs mots, laisser des notes à côté d’un
+nombre et enregistrer les données de la page en CSV, JSON, XML ou SQL. Un formulaire de bureau peut aussi
+l’enregistrer en PDF ou en PNG.</p>
+
+<h3>Des rapports sur papier</h3>
+
+<p>Un insight peut avoir des pages de rapport destinées au papier : factures, listes, reçus, étiquettes et conditions
+générales. Le concepteur de rapports offre des en-têtes et des pieds de page, des groupes, des totaux, des images,
+des graphiques et des codes-barres, dont le QR code, sur des feuilles de toute taille. Les pages de tableau de bord
+s’impriment elles aussi sur des feuilles nettes. Vous pouvez imprimer depuis la page, depuis un formulaire, ou par
+lots depuis la ligne de commande ou un programme COBOL.</p>
+
+<h3>Publier et partager</h3>
+
+<p>Chaque version que vous publiez est conservée. Vous pouvez comparer deux versions, en restaurer une ancienne, en
+faire passer une de Développement à Test puis à Production, enregistrer sa définition en JSON ou en XML, ou
+l’emporter dans un autre projet dans un fichier signé.</p>
+
+<p>Sur le web et sur mobile, les lecteurs doivent se connecter, et chacun ne reçoit que les lignes et les colonnes que
+vos règles autorisent. Vous pouvez réserver un insight à certaines personnes ou à certains groupes. Le Backend peut
+aussi produire une page pour chaque personne à heures fixes, ou seulement quand une valeur dépasse une limite, et
+remettre les fichiers à un programme COBOL de votre choix pour qu’il les envoie.</p>
+
+<p>L’exemple <code>PowerInsights</code> contient un insight complet, et le chapitre 27 du Guide du développeur
+explique chaque partie.</p>
+
+<h2>Installer sur un serveur</h2>
+
+<p>Le Backend d’une application Desktop ou Mobile peut maintenant être empaqueté pour un serveur avec <strong>File
+&#9656; Package the Backend</strong>, qui utilise la même fenêtre qu’un projet Web.</p>
+
+<h2>Travailler avec un assistant IA</h2>
+
+<p>Les assistants connectés à l’IDE peuvent maintenant créer, modifier, vérifier, dessiner et publier des insights, et
+ajouter des sources de données et des tables de référence, selon les mêmes règles que vous suivez dans le Studio.</p>
+
+<h2>Ce que nous avons corrigé</h2>
+
+<h3>Fichiers</h3>
+
+<ul>
+  <li>La lecture dans l’ordre d’un fichier indexé pouvait sauter un enregistrement, en lire un deux fois ou s’arrêter
+trop tôt quand le programme modifiait d’autres enregistrements du fichier entre deux lectures. La lecture reprend
+maintenant à partir du dernier enregistrement lu.</li>
+  <li><code>START</code>, et le <code>READ NEXT</code> ou le <code>READ PREVIOUS</code> qui le suit, donnent maintenant
+les mêmes réponses avec tous les moteurs de fichiers indexés et dans le navigateur, y compris avec des clés
+secondaires en double. Avec le moteur redb, supprimer ou réécrire un enregistrement ne fait plus sauter à la
+lecture suivante d’autres enregistrements de même clé.</li>
+  <li>Dans un fichier <code>STORAGE IS MEMORY WITH PERSISTENCE</code>, <code>DELETE</code> après une lecture par clé
+secondaire supprime maintenant l’enregistrement que vous avez désigné.</li>
+  <li>Les grands fichiers sont beaucoup plus rapides. Dans nos mesures, charger 100 000 enregistrements dans un fichier
+sur disque est passé de 7,5 à 0,8 seconde, et fermer un fichier persistant en mémoire de la même taille, de 7,0 à
+0,14 seconde. La lecture dans l’ordre d’un très grand fichier en mémoire, qui pouvait sembler ne jamais finir, va
+maintenant directement d’un enregistrement au suivant.</li>
+</ul>
+
+<h3>Le langage COBOL</h3>
+
+<ul>
+  <li>Les éléments de calcul sont maintenant stockés dans les fichiers, les groupes et les <code>REDEFINES</code> sous la
+forme indiquée par leur <code>USAGE</code> : condensée, binaire ou à virgule flottante. Auparavant, certains
+étaient stockés comme de simples chiffres, et écrire un élément <code>COMP-1</code> ou <code>COMP-2</code> pouvait
+abîmer le champ suivant.</li>
+  <li><code>FUNCTION LENGTH</code> et <code>FUNCTION BYTE-LENGTH</code> donnent la taille d’un élément numérique, et non
+la longueur de la valeur qu’il contient.</li>
+  <li>Check ne signale plus d’erreur quand un programme du Backend en appelle un autre.</li>
+</ul>
+
+<h3>Formulaires et applications</h3>
+
+<ul>
+  <li>Une application Web ou Mobile démarre sur le formulaire que vous avez marqué comme principal, et non sur le premier
+de la liste.</li>
+  <li>Un formulaire dont le nom diffère de celui de son fichier s’ouvre partout par l’un ou l’autre nom, et une
+application dont le formulaire principal est dans ce cas démarre correctement.</li>
+  <li>Dans une ComboBox ou une ListBox, <code>SelectedIndex</code> et <code>Value</code> restent en accord quand le
+programme modifie l’un des deux.</li>
+  <li>Le volet Properties garde la largeur que vous lui donnez.</li>
+</ul>
+
+<h3>Insights</h3>
+
+<p>Ces corrections datent de la construction de Visual Insights : vous ne les remarquerez que si vous avez compilé
+vous-même une version plus récente que la 2.1.99.</p>
+
+<ul>
+  <li>Quand vous changez un filtre deux fois de suite, la page montre toujours la réponse au dernier changement.</li>
+  <li>Le premier clic après avoir tourné un graphique 3D ou fait glisser une période n’est plus perdu.</li>
+  <li>Un visuel qui compte les valeurs de sa propre dimension n’est plus vide.</li>
+  <li>Les colonnes se placent au-dessus de leurs étiquettes, et un axe ne répète plus le même nombre.</li>
+  <li>Les onglets et les filtres sont lisibles sur un formulaire sombre.</li>
+  <li>Dans le Studio, un changement rapide n’annule plus le précédent.</li>
+  <li>Une application de bureau compilée affiche ses insights avec leurs données.</li>
+</ul>
+
+<h3>Backend et connexions</h3>
+
+<ul>
+  <li><strong>Sécurité :</strong> un Backend avec <code>local_os_user = true</code> derrière un proxy, et avec
+<code>allow_missing_origin</code> activé, pouvait traiter des personnes du réseau comme l’utilisateur même de
+l’ordinateur. Il n’accepte plus que les appels faits sur l’ordinateur lui-même. Si vous utilisez ce réglage
+derrière un proxy, retirez-le et indiquez un émetteur de jetons dans <code>[auth]</code>.</li>
+  <li>La vérification qui empêche un Build d’embarquer un secret trouve maintenant aussi les clés de cloud et les jetons
+écrits dans un chemin ou une adresse.</li>
+  <li>Sur un Mac, un programme reçoit la réponse d’un serveur qui ferme la connexion tôt, et l’inspecteur de trafic du
+Preview laisse passer les grandes réponses.</li>
+  <li>Un Backend qui s’arrête prévient ses clients, au lieu de simplement couper la connexion.</li>
+  <li>L’image Docker d’un Backend peut de nouveau être construite.</li>
+</ul>
+
+<h3>Compilation</h3>
+
+<ul>
+  <li>Ajouter une External Crate, ou compiler un programme existant, n’échoue plus après une mise à jour de la
+plateforme.</li>
+  <li>Le cache des crates compilées supprime ce qu’aucun programme n’utilise ; il ne grossit donc plus jusqu’à remplir le
+disque.</li>
+  <li>Les bibliothèques que nous utilisons ont été mises à jour à la suite des avis de sécurité publiés en décembre, dont
+le moteur WebAssembly qui exécute vos programmes, le chiffrement et le lecteur de feuilles de calcul.</li>
+</ul>
+
+<h2>Si vous venez de la 2.1.88 ou d’une version antérieure</h2>
+
+<p>La version 2.1.97 a changé la façon d’empaqueter une application Web, et cette page ne l’avait pas dit alors.
+<strong>File &#9656; Package Project</strong> ouvre une fenêtre, montre la progression et produit un installateur
+pour chaque système que votre ordinateur peut préparer, avec des instructions dans la langue de votre choix.
+L’installateur demande le nom du serveur, et un bouton explique comment obtenir le certificat nécessaire.
+<strong>File &#9656; Install on This Computer</strong> lance cet installateur pour vous. Une application qui gère
+elle-même la connexion de ses utilisateurs peut aussi être empaquetée.</p>
+
+<p>Run, Preview et Build d’un projet Web ou Mobile montrent chaque étape avec sa durée et peuvent être annulés. Les
+assistants peuvent lister les contrôles d’un formulaire sans lire le fichier entier, placer les contrôles avec
+exactitude et modifier directement les fichiers du projet quand aucun outil ne fait ce que vous avez demandé.</p>
+
+<p>Les corrections de cette époque : une application Web installée atteint son Backend, même quand le nom du serveur a
+été tapé avec des majuscules ; l’installation sous Windows n’affiche plus l’erreur 2893 ; le fichier de réglages
+d’un nouveau Backend ne vous amène plus à écrire deux fois une section ; et le calendrier d’un champ de date
+s’ouvre sur la date que contient le champ.</p>
+
+<div class="note">
+  <strong>Portée, en toute franchise.</strong> Sous Linux, un formulaire de bureau affiche un résumé de l’insight au
+lieu de sa page interactive ; les navigateurs sous Linux affichent la page complète. La lecture de fichiers sur
+Amazon S3 et la connexion avec Amazon Cognito n’ont pas encore été essayées avec un vrai compte AWS. Les durées ont
+été mesurées sur un Mac avec Apple silicon.
+</div>
+
+<h2>Problèmes connus dans cette version</h2>
+
+<p>Nous les avons trouvés après avoir préparé la 2.1.303. Les prochaines versions les corrigent.</p>
+
+<ul>
+  <li>Un Backend installé sur un serveur ne peut pas utiliser les connexions SQL du projet. L’exécution du projet depuis
+l’IDE n’est pas touchée.</li>
+  <li>La connexion sur la page d’un fournisseur, comme Keycloak ou Microsoft Entra, ne fonctionne pas sur un serveur
+installé, et le paquet peut être refusé quand sa <code>cookie_key</code> vient d’une variable ou d’un fichier.</li>
+  <li>Un insight dans le Viewer d’un formulaire de bureau est vide en plein écran, et les boutons Print et Save As de la
+barre du Viewer restent sans effet sur lui. Les méthodes <code>Print()</code> et <code>SaveAsPdf</code>
+fonctionnent.</li>
+  <li>Une application Web lancée à partir des nouvelles images de conteneur s’ouvre, mais sa page n’atteint pas le
+Backend.</li>
+</ul>
 
 <h2>Pour en savoir plus</h2>
 
-<p>Le Guide du développeur donne les détails. Ouvrez-le avec le bouton <strong>Documentation</strong> de la barre de menus,
-ou lisez <code>docs/developers-guide-en.md</code> dans le dépôt à l’adresse
-<code>https://github.com/CloudLandBeta/PowerRustCOBOL</code>, où <code>CHANGELOG.md</code> liste chaque changement, une entrée par changement.</p>
+<p>Le Guide du développeur donne les détails. Ouvrez-le avec le bouton <strong>Documentation</strong> de la barre de
+menus, ou lisez <code>docs/developers-guide-en.md</code> dans le dépôt à l’adresse
+<code>https://github.com/CloudLandBeta/PowerRustCOBOL</code>, où <code>CHANGELOG.md</code> liste tous les
+changements, y compris les changements internes laissés de côté ici.</p>
 
 <p class="small">Cette fenêtre s’affiche une fois pour chaque version de cette page. Fermez-la lorsque vous avez terminé.</p>
 
