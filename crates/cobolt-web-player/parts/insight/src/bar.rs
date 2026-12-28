@@ -23,6 +23,9 @@
 //! | `[data-filter][data-field][data-kind]` | the box of one filter |
 //! | `details > summary` clicked while closed | sends the frames of `offer {filter}`, then `offered {filter, answers}` |
 //! | `input[type=checkbox]` changed | `slice {field, values}` with every ticked value |
+//! | `button[data-only]` clicked | `slice {field, values}` with that value alone |
+//! | `small[data-n]` | how many rows have the value under the reader's other filters, to write as the reader does |
+//! | `again` of [`shown_as`] lists an open filter | sends the frame of `offer {filter, counts: true}`, then `offered {…, counts: true}` |
 //! | `input[data-end]` changed | `slice {field, from, to}` |
 //! | `select[data-during]` changed | puts the chosen option's `data-from` and `data-to` in the `data-end` boxes, and slices |
 //! | `input[data-knob]` moved | shows where it is in its `data-end` box, and slices once it is let go |
@@ -33,7 +36,8 @@
 
 use std::collections::BTreeMap;
 
-use cobolt_insight::cross::Slicer;
+use cobolt_insight::cross::{Slicer, SlicerValues};
+use cobolt_insight::exec::Bars;
 use cobolt_insight::model::insight::{FiltersAt, Span};
 use cobolt_insight::model::{ColumnType, FilterKind, InsightFilter, Page};
 use cobolt_insight::player::{call_frame, Answered, PlayerDoc};
@@ -73,6 +77,9 @@ pub struct Words {
     /// The box that finds a value in a long list, and what it says when none is like it.
     pub find: String,
     pub none_like: String,
+    /// The button that keeps one value of a list, and what it is for a value `{}`.
+    pub only: String,
+    pub only_this: String,
     /// The days the reader wrote, which are no period of the calendar's list.
     pub dates: String,
     /// The periods of the calendar, by the name the file has ([`Span::name`]).
@@ -119,6 +126,8 @@ impl Default for Words {
             chosen: "{} chosen".into(),
             find: "Find a value".into(),
             none_like: "No value like that.".into(),
+            only: "Only".into(),
+            only_this: "Only {}".into(),
             dates: "Other dates".into(),
             during: BTreeMap::new(),
         }
@@ -134,16 +143,110 @@ pub struct Offered {
     pub cut: bool,
     /// Why a query answered none, as the Backend said it.
     pub problem: Option<String>,
+    /// How many rows have each value with no other filter, when the Backend counts them.
+    #[serde(skip)]
+    rows: Option<Counts>,
+    /// How many have it, or are in each bar of a range (`0`, `1`, …), under the other filters `.0`; `None` where the
+    /// Backend did not say.
+    #[serde(skip)]
+    under: Option<(Others, Option<Counts>)>,
 }
 
-/// The frames that ask what `filter` offers: one for each query with its field.
-pub fn offer(doc: &PlayerDoc, filter: &str, version: &str) -> Result<Vec<String>, String> {
-    Ok(doc.values_records(named(doc, filter)?, version).iter().map(call_frame).collect())
+/// Rows by value.
+type Counts = BTreeMap<String, u64>;
+/// The other filters a list was counted under.
+pub type Others = Vec<SlicerValues>;
+
+/// The reader's filters beside `filter`, as they are asked with.
+fn others(session: &Session, filter: &InsightFilter) -> Vec<Slicer> {
+    session.slicers.iter().filter(|s| s.field != filter.field).cloned().collect()
 }
 
-/// What `filter` offers, from its queries' answers: each value once, numbers by value and the rest by text.
-pub fn offered(doc: &PlayerDoc, filter: &str, answers: &[Answered]) -> Result<Offered, String> {
+impl Offered {
+    /// The rows of each value of a list under `others`: the last ones counted while the Backend is asked again, and none
+    /// when it does not count.
+    fn counts(&self, others: &[SlicerValues]) -> Option<&Counts> {
+        match &self.under {
+            Some((_, kept)) if !others.is_empty() => kept.as_ref(),
+            _ => self.rows.as_ref(),
+        }
+    }
+}
+
+/// How many bars a range has over its track.
+const BARS: u8 = 24;
+
+/// The lists whose rows are to be counted again, and the ranges whose bars are: the reader changed another filter since,
+/// or the bars were never asked.
+pub fn stale(doc: &PlayerDoc, session: &Session, offers: &BTreeMap<String, Offered>) -> Vec<String> {
+    let changed = |f: &&InsightFilter| {
+        let now = as_asked(&others(session, f));
+        let Some(o) = offers.get(&f.id).filter(|_| doc.queries_with(f).len() == 1) else { return false };
+        let counts = match f.kind {
+            FilterKind::Values => o.rows.is_some() && !now.is_empty(),
+            FilterKind::Range => track(doc, f, o).is_some(),
+            FilterKind::Period => false,
+        };
+        counts && o.under.as_ref().is_none_or(|(then, _)| *then != now)
+    };
+    doc.insight.filters.iter().filter(changed).map(|f| f.id.clone()).collect()
+}
+
+/// The track of the range `f`, once its ends are known.
+fn track(doc: &PlayerDoc, f: &InsightFilter, o: &Offered) -> Option<Track> {
+    (f.kind == FilterKind::Range).then(|| Track::of(o, whole(doc, f))).flatten()
+}
+
+fn whole(doc: &PlayerDoc, f: &InsightFilter) -> bool {
+    doc.field_named(&f.field).is_some_and(|x| x.ty == ColumnType::Integer)
+}
+
+fn as_asked(slicers: &[Slicer]) -> Others {
+    slicers.iter().map(SlicerValues::of).collect()
+}
+
+/// The frames that ask what `filter` offers, one for each query with its field; then the one that asks the rows of each
+/// value under the reader's other filters, when there are any ([`PlayerDoc::counts_record`]). With `counts`, that one alone,
+/// or the one that asks the bars of a range. Also the filters it is asked under.
+pub fn offer(doc: &PlayerDoc, session: &Session, offers: &BTreeMap<String, Offered>, filter: &str, version: &str, counts: bool) -> Result<(Vec<String>, Others), String> {
+    let f = named(doc, filter)?;
+    let others = others(session, f);
+    let mut asks = if counts { Vec::new() } else { doc.values_records(f, version) };
+    let bars = offers.get(filter).filter(|_| counts).and_then(|o| track(doc, f, o)).map(|t| t.bars(whole(doc, f)));
+    asks.extend(doc.counts_record(f, &others, bars, version));
+    Ok((asks.iter().map(call_frame).collect(), as_asked(&others)))
+}
+
+/// The rows of each value in an answer of the Backend; `None` from one that refused or does not count.
+fn rows_of(a: &Answered) -> Option<Counts> {
+    if a.status == "90" || (a.columns.len() < 2 && !a.rows.is_empty()) {
+        return None;
+    }
+    let number = |v: &Value| v.as_u64().or_else(|| v.as_f64().map(|n| n as u64)).or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()));
+    Some(a.rows.iter().filter_map(|r| Some((text(r.first()?)?, number(r.get(1)?)?))).collect())
+}
+
+/// Keep in `kept` the answer to a list's count alone, asked under `others`.
+pub fn recounted(kept: &mut Offered, others: Others, answers: &[Answered]) {
+    kept.under = Some((others, answers.first().and_then(rows_of)));
+}
+
+/// A value of an answer as the list has it; `None` for an empty one.
+fn text(value: &Value) -> Option<String> {
+    let text = match value {
+        Value::String(s) => s.trim().to_string(),
+        Value::Null => return None,
+        other => other.to_string(),
+    };
+    (!text.is_empty()).then_some(text)
+}
+
+/// What `filter` offers, from the answers to [`offer`]'s frames, asked under `others`: each value once, numbers by value
+/// and the rest by text.
+pub fn offered(doc: &PlayerDoc, filter: &str, others: Others, answers: &[Answered]) -> Result<Offered, String> {
     let filter = named(doc, filter)?;
+    let queries = doc.queries_with(filter).len();
+    let (answers, counted) = answers.split_at(answers.len().min(queries));
     let numeric = doc.field_named(&filter.field).is_some_and(|f| matches!(f.ty, ColumnType::Integer | ColumnType::Decimal));
     let mut out = Offered::default();
     for a in answers {
@@ -153,13 +256,8 @@ pub fn offered(doc: &PlayerDoc, filter: &str, answers: &[Answered]) -> Result<Of
         }
         out.cut |= a.truncated || a.status == "10";
         let columns = if filter.kind == FilterKind::Range { 2 } else { 1 };
-        for value in a.rows.iter().flat_map(|row| row.iter().take(columns)) {
-            let text = match value {
-                Value::String(s) => s.trim().to_string(),
-                Value::Null => continue,
-                other => other.to_string(),
-            };
-            if !text.is_empty() && !out.values.contains(&text) {
+        for text in a.rows.iter().flat_map(|row| row.iter().take(columns)).filter_map(text) {
+            if !out.values.contains(&text) {
                 out.values.push(text);
             }
         }
@@ -167,6 +265,13 @@ pub fn offered(doc: &PlayerDoc, filter: &str, answers: &[Answered]) -> Result<Of
     sort(&mut out.values, numeric);
     if filter.kind == FilterKind::Range && out.values.len() > 2 {
         out.values.drain(1..out.values.len() - 1);
+    }
+    // A list cut short still says what it counted of each value in it.
+    if let (FilterKind::Values, [whole]) = (filter.kind, answers) {
+        out.rows = rows_of(whole);
+        if !counted.is_empty() {
+            recounted(&mut out, others, counted);
+        }
     }
     Ok(out)
 }
@@ -197,8 +302,9 @@ const FIND_OVER: usize = 8;
 pub fn shown_as(doc: &PlayerDoc, session: &Session, page: &Page, offers: &BTreeMap<String, Offered>, w: &Words) -> Value {
     let at = doc.insight.filters_at.unwrap_or_default();
     let set = doc.insight.filters.iter().filter(|f| slicer(session, f).is_some()).count();
+    let again = stale(doc, session, offers);
     if at == FiltersAt::Bar {
-        return json!({ "at": at.name(), "set": set, "html": markup(doc, session, page, offers, w) });
+        return json!({ "at": at.name(), "set": set, "again": again, "html": markup(doc, session, page, offers, w) });
     }
     let html: String = doc.insight.filters.iter().map(|f| control(doc, session, page, offers.get(&f.id), f, true, w)).collect();
     let rail: String = doc
@@ -221,7 +327,7 @@ pub fn shown_as(doc: &PlayerDoc, session: &Session, page: &Page, offers: &BTreeM
             )
         })
         .collect();
-    json!({ "at": at.name(), "set": set, "html": html, "rail": rail,
+    json!({ "at": at.name(), "set": set, "again": again, "html": html, "rail": rail,
         "words": { "title": w.title, "fold": w.fold, "unfold": w.unfold, "clearAll": w.clear_all, "noneLike": w.none_like } })
 }
 
@@ -286,9 +392,13 @@ fn control(doc: &PlayerDoc, session: &Session, page: &Page, offers: Option<&Offe
         out.push_str(&format!("<b>{label}</b>"));
     }
     if f.kind == FilterKind::Values {
-        list(&mut out, &id, &label, set, offers, panel, w);
+        let rows = offers.and_then(|o| o.counts(&as_asked(&others(session, f))));
+        list(&mut out, &id, &label, set, offers, rows, panel, w);
     } else {
-        let track = offers.filter(|_| f.kind == FilterKind::Range).and_then(|o| Track::of(o, doc.field_named(&f.field).is_some_and(|x| x.ty == ColumnType::Integer)));
+        let track = offers.and_then(|o| track(doc, f, o));
+        if let (true, Some(t), Some(rows)) = (panel, &track, offers.and_then(|o| o.under.as_ref()?.1.as_ref())) {
+            out.push_str(&t.drawn(rows, whole(doc, f)));
+        }
         if f.kind == FilterKind::Period {
             periods(&mut out, &id, &label, during(session, f, set), set.is_some(), &session.now, w);
         }
@@ -304,8 +414,10 @@ fn control(doc: &PlayerDoc, session: &Session, page: &Page, offers: Option<&Offe
     out
 }
 
-/// The values to tick. `id` and `label` are escaped.
-fn list(out: &mut String, id: &str, label: &str, set: Option<&Slicer>, offers: Option<&Offered>, panel: bool, w: &Words) {
+/// The values to tick, each with its `rows` where they were counted, and a button that keeps it alone. `id` and `label`
+/// are escaped.
+#[allow(clippy::too_many_arguments)]
+fn list(out: &mut String, id: &str, label: &str, set: Option<&Slicer>, offers: Option<&Offered>, rows: Option<&Counts>, panel: bool, w: &Words) {
     let ticked: Vec<String> = set.map(|s| s.values.iter().map(shown).collect()).unwrap_or_default();
     // What is ticked stays in the list whatever the Backend offers, so it can be unticked.
     let mut values = offers.map(|o| o.values.clone()).unwrap_or_default();
@@ -316,9 +428,16 @@ fn list(out: &mut String, id: &str, label: &str, set: Option<&Slicer>, offers: O
     }
     for v in &values {
         let text = escape(v);
+        // A value the count does not have has no row under the other filters.
+        let n = rows.map(|r| r.get(v).copied().unwrap_or(0));
         out.push_str(&format!(
-            "<label><input type=\"checkbox\" value=\"{text}\" data-at=\"{id}={text}\"{}>{text}</label>",
-            if ticked.contains(v) { " checked" } else { "" }
+            "<label{}><input type=\"checkbox\" aria-label=\"{text}{}\" value=\"{text}\" data-at=\"{id}={text}\"{}>{text}<button type=\"button\" data-only=\"{text}\" data-at=\"{id}!{text}\" aria-label=\"{}\">{}</button>{}</label>",
+            if n == Some(0) { " class=\"pr-none\"" } else { "" },
+            n.map(|n| format!(" ({n})")).unwrap_or_default(),
+            if ticked.contains(v) { " checked" } else { "" },
+            escape(&w.only_this.replacen("{}", v, 1)),
+            escape(&w.only),
+            n.map(|n| format!("<small data-n>{n}</small>")).unwrap_or_default()
         ));
     }
     let say = match offers {
@@ -365,6 +484,28 @@ impl Track {
         }
         let step = lead * 10f64.powi(exp);
         Some(Track { from: (a / step).floor() * step, to: (b / step).ceil() * step, step, decimals: (-exp).max(0) as usize, lowest: lowest.clone(), highest: highest.clone() })
+    }
+
+    /// The bars over it: twenty-four of one width, or one for each number where whole numbers are fewer.
+    fn bars(&self, whole: bool) -> Bars {
+        let steps = ((self.to - self.from) / self.step).round();
+        if whole && self.step == 1.0 && steps < f64::from(BARS) {
+            return Bars { from: format!("{:.1}", self.from - 0.5), to: format!("{:.1}", self.to + 0.5), count: steps as u8 + 1 };
+        }
+        Bars { from: self.says(self.from), to: self.says(self.to), count: BARS }
+    }
+
+    /// The rows of each bar, drawn twice: gray, and in color where the knobs keep them, which the page's style cuts.
+    fn drawn(&self, rows: &Counts, whole: bool) -> String {
+        let count = self.bars(whole).count;
+        let most = rows.values().max().copied().unwrap_or(0).max(1) as f64;
+        let width = 240.0 / f64::from(count);
+        let path: String = (0..count)
+            .filter_map(|i| Some((f64::from(i) * width, *rows.get(&i.to_string()).filter(|n| **n > 0)?)))
+            .map(|(x, n)| format!("M{:.1} 36V{:.1}H{:.1}V36z", x + 0.5, 36.0 - (n as f64 / most * 36.0).max(1.5), x + width - 0.5))
+            .collect();
+        let svg = format!("<svg viewBox=\"0 0 240 36\" preserveAspectRatio=\"none\" aria-hidden=\"true\"><path d=\"{path}\"/></svg>");
+        format!("<div class=\"pr-insight-bars\">{svg}{svg}</div>")
     }
 
     fn says(&self, n: f64) -> String {

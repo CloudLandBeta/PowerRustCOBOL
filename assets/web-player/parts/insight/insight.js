@@ -288,7 +288,7 @@ export function files(arg) {
 }
 
 /**
- * The filters of a page: `{"page", "words"?, "now"?}` (`now`: the reader's clock, which may have gone past midnight) answers `{"at", "set", "html", "rail"?, "words"?}` ([`bar::shown_as`]), `html`
+ * The filters of a page: `{"page", "words"?, "now"?}` (`now`: the reader's clock, which may have gone past midnight) answers `{"at", "set", "again", "html", "rail"?, "words"?}` ([`bar::shown_as`]), `html`
  * empty when the insight has no filter.
  * @param {string} arg
  * @returns {string}
@@ -354,7 +354,7 @@ export function notes(arg) {
 }
 
 /**
- * The frames that ask the values a filter offers: `{"filter", "version"?}`.
+ * The frames that ask the values a filter offers: `{"filter", "version"?, "counts"?}`; with `counts`, only their rows now.
  * @param {string} arg
  * @returns {string}
  */
@@ -386,7 +386,7 @@ export function offer(arg) {
 }
 
 /**
- * Keep what a filter offers: `{"filter", "answers"}`, each answer as [`answer`] reads it. Answers what was kept:
+ * Keep what a filter offers: `{"filter", "answers", "counts"?}`, `counts` as it was asked, each answer as [`answer`] reads it. Answers what was kept:
  * `{"values", "cut", "problem"}`.
  * @param {string} arg
  * @returns {string}

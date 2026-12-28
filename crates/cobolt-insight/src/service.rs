@@ -854,8 +854,9 @@ fn manifest_answer(root: &std::path::Path, asked: Result<(String, String, String
 
 /// `IQ-VISUAL` of a **values** request (spec 124 R12): the values one of the insight's filters offers, read through one
 /// of its queries under the caller's policies. `IQ-FILTERS` is `{"filter":"<id>","query":"<id>"}`: the version's own
-/// filter says which field, so a page can list no field its developer did not offer. The answer is one column, each
-/// value once, in order. A field the caller may not see is refused ([`refusal::FILTERS`]).
+/// filter says which field, so a page can list no field its developer did not offer. The answer has each value once, in
+/// order, and how many rows have it; with `"slicers"`, the reader's other filters, only the rows those keep. For a range
+/// it is the lowest and the highest number, or, with `"bars"`, the rows of each of those bars ([`crate::exec::Bars`]). A field the caller may not see is refused ([`refusal::FILTERS`]).
 pub const VALUES_VISUAL: &str = "@values";
 
 /// What a values request names, as `IQ-FILTERS` holds it.
@@ -864,12 +865,21 @@ pub const VALUES_VISUAL: &str = "@values";
 pub struct ValuesOf {
     pub filter: String,
     pub query: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slicers: Vec<crate::cross::SlicerValues>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bars: Option<crate::exec::Bars>,
 }
 
 impl ValuesOf {
-    /// Read `IQ-FILTERS` of a values request: two ids, and nothing else.
+    /// Read `IQ-FILTERS` of a values request: two ids, the other filters and a range's bars, and nothing else.
     pub fn from_json(text: &str) -> Result<ValuesOf, String> {
-        serde_json::from_str(text).map_err(|e| format!("A values request sends {{\"filter\": …, \"query\": …}}: {e}"))
+        let v: ValuesOf = serde_json::from_str(text).map_err(|e| format!("A values request sends {{\"filter\": …, \"query\": …}}: {e}"))?;
+        if v.bars.as_ref().is_some_and(|b| !b.whole()) {
+            return Err("The bars of a range go from a number to a higher one, a hundred of them at most.".into());
+        }
+        let slicers = FilterValues { slicers: v.slicers, selections: Vec::new() }.whole()?.slicers;
+        Ok(ValuesOf { slicers, ..v })
     }
 }
 
@@ -947,8 +957,8 @@ impl Asked {
     }
 }
 
-/// The statement of a values request, over the query as it is: the filter's field, each value once and in order, or for
-/// a range its lowest and highest.
+/// The statement of a values request: the filter's field, each value once and in order with its rows, among those the
+/// other filters keep; or for a range its lowest and highest, over the query as it is.
 fn values_statement(insight: &crate::model::Insight, asked: &ValuesOf, frozen: &sql::Query, catalog: &Catalog) -> Result<Sent, Stopped> {
     let no = |message: String| (refusal::FILTERS, Refused { message });
     let filter = insight.filters.iter().find(|f| f.id == asked.filter).ok_or_else(|| no(format!("{} has no filter “{}”.", insight.id, plain_name(&asked.filter))))?;
@@ -957,7 +967,19 @@ fn values_statement(insight: &crate::model::Insight, asked: &ValuesOf, frozen: &
     }
     let fields = resolve(frozen, catalog).map_err(|e| (refusal::DAMAGED, Refused { message: e.message }))?;
     let f = fields.iter().find(|f| f.name == filter.field).ok_or_else(|| no(format!("The query has no field {}, which the filter {} is on.", filter.field, filter.label)))?;
-    Ok(if filter.kind == crate::model::FilterKind::Range { crate::cross::extent(f, frozen) } else { crate::cross::distinct(f, frozen) })
+    let range = filter.kind == crate::model::FilterKind::Range;
+    if range && asked.bars.is_none() {
+        return Ok(crate::cross::extent(f, frozen));
+    }
+    if !range && asked.bars.is_some() {
+        return Err(no(format!("The filter {} is a list, which has no bars.", filter.label)));
+    }
+    let of = fields_by_query(insight, &asked.query, frozen, catalog);
+    let slicers = slicers_of(insight, &of, &asked.slicers)?;
+    if slicers.iter().any(|s| s.field == filter.field) {
+        return Err(no(format!("The rows of each {} are counted under the other filters, not under its own.", filter.label)));
+    }
+    Ok(crate::cross::counted(f, frozen, &fields, &slicers))
 }
 
 /// `IQ-VISUAL` of a **refresh** request (spec 118 R14, T19): run the materialized flow `IQ-FILTERS` names
@@ -1554,10 +1576,11 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
     let identity = identity_of(&catalog, claim, roles, groups_claims);
     let chosen = match (&q.what, shown) {
         (_, Some((_, v))) => chosen_over(v, &frozen, &catalog),
-        // The ends of a range filter: its own field, and no other.
+        // The ends of a range filter, or the rows of each value of a list: its own field, and no other.
         (What::Values(v), _) => {
-            let field = served.insight.filters.iter().find(|f| f.id == v.filter && f.kind == crate::model::FilterKind::Range).map(|f| f.field.clone());
-            field.into_iter().flat_map(|f| [(f.clone(), Aggregate::Min), (f, Aggregate::Max)]).collect()
+            let filter = served.insight.filters.iter().find(|f| f.id == v.filter);
+            let read = |f: &crate::model::InsightFilter| if f.kind == crate::model::FilterKind::Range && v.bars.is_none() { vec![Aggregate::Min, Aggregate::Max] } else { vec![Aggregate::Count] };
+            filter.into_iter().flat_map(|f| read(f).into_iter().map(|a| (f.field.clone(), a))).collect()
         }
         _ => Vec::new(),
     };
@@ -1576,6 +1599,9 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
                 let access = statement.filter[..added].iter().map(policy_text).collect::<Vec<_>>().join(" · ");
                 let user = ["name", "email", "sub"].iter().map(|c| claim(c).trim().to_string()).find(|v| !v.is_empty()).unwrap_or_default();
                 plan.page = Some(crate::exec::PageRows { from: of.from, at_most: max_rows, user, access });
+            }
+            if let What::Values(v) = &q.what {
+                plan.bars = v.bars.clone();
             }
             let message = reach_notes.into_iter().chain(notes).collect::<Vec<_>>().join("; ");
             (Answer { status: STATUS_RUN, message, statement: statement.to_string(), refused: None, about: About::default() }, Some(plan))

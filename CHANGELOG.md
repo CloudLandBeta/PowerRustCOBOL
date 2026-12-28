@@ -1,6 +1,17 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.306 — 2026-12-25
+
+**Filters say how many rows each choice has.**
+
+- In a **list**, each value has its number of rows at the end of the line, under the reader's other filters. Set the region and the list of channels counts that region's rows. A value with none is dimmed and stays in the list.
+- **Only**, on a value's line, keeps that value and clears the others.
+- In the panel, a **range** has bars over its track that show where the rows are. The bars between the knobs are blue.
+- The Backend does the counting, under the reader's own policies. When several queries have the filter's field, no number is shown: their rows are not the same things.
+- To use it on a published page, publish the insight again and build the application's Backend again. With an older Backend the lists show their values without numbers, and the range shows no bars.
+- The drawing part of a published insight is 1.53 MB before compression, 6.8 % more than when its size was last recorded, mostly for the map of 2.1.304; the size ledger is recorded again.
+
 ## 2.1.305 — 2026-12-25
 
 **A date filter has a list of ready periods.**

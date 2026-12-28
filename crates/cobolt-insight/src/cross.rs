@@ -254,6 +254,12 @@ pub struct SlicerValues {
     pub to: Option<String>,
 }
 
+impl SlicerValues {
+    pub fn of(s: &Slicer) -> SlicerValues {
+        SlicerValues { field: s.field.clone(), values: s.values.iter().map(shown).collect(), from: s.from.as_ref().map(shown), to: s.to.as_ref().map(shown) }
+    }
+}
+
 /// A selection as the page sends it, with the visual it was made in.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -270,11 +276,7 @@ impl FilterValues {
     pub fn of(reach: &Reach) -> FilterValues {
         let values = |v: &[Literal]| v.iter().map(shown).collect();
         FilterValues {
-            slicers: reach
-                .slicers
-                .iter()
-                .map(|s| SlicerValues { field: s.field.clone(), values: values(&s.values), from: s.from.as_ref().map(shown), to: s.to.as_ref().map(shown) })
-                .collect(),
+            slicers: reach.slicers.iter().map(|s| SlicerValues::of(s)).collect(),
             selections: reach
                 .cross
                 .iter()
@@ -484,8 +486,7 @@ pub fn detail(query: &sql::Query, fields: &[QueryField], paper: &crate::model::P
     Ok(Planned { sent, notes })
 }
 
-/// The values of `f`, each once and in order, over `query` as it is: what a filter offers (spec 124 R12). The Backend
-/// checks it and adds the reader's policies as it does a visual's.
+/// The values of `f`, each once and in order, over `query` as it is.
 pub fn distinct(f: &QueryField, query: &sql::Query) -> Sent {
     Sent {
         items: vec![SentItem::Column { column: column(f), name: renamed(f) }],
@@ -496,6 +497,18 @@ pub fn distinct(f: &QueryField, query: &sql::Query) -> Sent {
         order_by: vec![OrderKey { key: column(f), descending: false }],
         limit: None,
     }
+}
+
+/// [`distinct`] with how many rows have each value, among those `slicers` keep: what a filter offers (spec 124 R12). A
+/// slicer on a field the query (whose fields are `fields`) does not have keeps every row, as it does for the visuals.
+/// The Backend checks it and adds the reader's policies as it does a visual's.
+pub fn counted(f: &QueryField, query: &sql::Query, fields: &[QueryField], slicers: &[Slicer]) -> Sent {
+    let mut sent = distinct(f, query);
+    sent.items.push(SentItem::Aggregate { agg: sql::Aggregate::Count, arg: Some(column(f)), name: format!("{}_rows", f.name) });
+    for s in slicers {
+        sent.filter.extend(fields.iter().find(|x| x.name == s.field).into_iter().flat_map(|x| s.predicates(x)));
+    }
+    sent
 }
 
 /// The lowest and the highest value of `f` over `query` as it is, in one row: the ends of a range's track. The Backend

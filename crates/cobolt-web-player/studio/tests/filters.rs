@@ -132,8 +132,8 @@ fn a_read_only_insight_shows_its_filters_and_changes_none_and_every_language_has
         assert!(t.clear.contains("{}"), "{}", t.code);
         assert!(t.code == "en" || t.hint != FilterTexts::of("en").hint);
         let words: Vec<String> = t.bar().as_object().unwrap().keys().cloned().collect();
-        assert_eq!(words.len(), 17, "{}", t.code);
-        for w in [t.chosen, t.filter_on, t.has_filter, t.added, t.removed] {
+        assert_eq!(words.len(), 19, "{}", t.code);
+        for w in [t.chosen, t.only_this, t.filter_on, t.has_filter, t.added, t.removed] {
             assert_eq!(w.matches("{}").count(), 1, "{}: {w}", t.code);
         }
     }

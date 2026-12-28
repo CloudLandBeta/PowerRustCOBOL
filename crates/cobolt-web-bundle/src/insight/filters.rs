@@ -74,6 +74,15 @@ pub(super) const FILTERS_CSS: &str = r###"
 }
 .pr-insight-side .pr-insight-offer label { overflow-wrap: anywhere; }
 .pr-insight-side .pr-insight-offer label[hidden] { display: none; }
+/* A value's rows at the end of its line; the button that keeps it alone shows where the pointer or the keyboard is. */
+.pr-insight-offer label > small { min-width: 1.5em; font-size: 12px; opacity: 0.75; text-align: right; font-variant-numeric: tabular-nums; }
+.pr-insight-offer label.pr-none { opacity: 0.6; }
+.pr-insight-offer label > button {
+  margin-left: auto; flex: none; font: inherit; font-size: 12px; line-height: 1; color: inherit; background: transparent; cursor: pointer;
+  width: auto; height: auto; padding: 2px 6px; border: 1px solid rgba(110, 118, 129, 0.45); border-radius: 5px; opacity: 0;
+}
+.pr-insight-offer label:hover > button, .pr-insight-offer label:focus-within > button { opacity: 1; }
+@media (hover: none) { .pr-insight-offer label > button { opacity: 1; } }
 .pr-insight-side .pr-insight-offer p { color: inherit; opacity: 0.8; }
 .pr-insight-side .pr-insight-offer label > span { width: 44px; flex: none; }
 .pr-insight-side .pr-insight-filter input[data-end], .pr-insight-side input[type="search"] {
@@ -117,6 +126,11 @@ pub(super) const FILTERS_CSS: &str = r###"
 .pr-insight-track input::-moz-range-thumb {
   width: 16px; height: 16px; border-radius: 50%; border: 2px solid #2f81f7; background: #ffffff; box-sizing: border-box; pointer-events: auto; cursor: grab;
 }
+/* How many rows a range has along its track: gray, and blue between the knobs. */
+.pr-insight-bars { position: relative; height: 36px; margin: 4px 8px 0; }
+.pr-insight-side .pr-insight-bars svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: rgba(127, 137, 155, 0.5); stroke: none; }
+.pr-insight-side .pr-insight-bars svg + svg { fill: #2f81f7; clip-path: inset(0 calc(100% * (1 - var(--pr-to, 1))) 0 calc(100% * var(--pr-from, 0))); }
+.pr-insight-side .pr-insight-bars + .pr-insight-track { margin-top: -7px; }
 .pr-insight-track input:active::-webkit-slider-thumb { cursor: grabbing; }
 .pr-insight-track input:focus-visible { outline: none; }
 .pr-insight-track input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgba(47, 129, 247, 0.55); }
@@ -157,6 +171,8 @@ function prFilters(o) {
   let setting = null; // the box whose ends are about to be asked with
   let timer = 0;
   let key = ''; // the last key pressed in a control; '' once the pointer is used
+  let recount = new Set(); // the lists whose rows another filter changed
+  const turns = new Map(); // how many times each filter's offer was asked
   let late = false; // the controls are to be written again once the reader lets go
   const panel = () => !side.hidden;
   const sheet = () => side.classList.contains('pr-sheet');
@@ -166,7 +182,7 @@ function prFilters(o) {
     const text = box.value.trim().toLocaleLowerCase();
     let any = false;
     for (const label of box.parentElement.querySelectorAll('label')) {
-      label.hidden = !!text && !label.textContent.toLocaleLowerCase().includes(text);
+      label.hidden = !!text && !label.querySelector('input').value.toLocaleLowerCase().includes(text);
       any ||= !label.hidden;
     }
     box.parentElement.querySelector('.pr-insight-none')?.remove();
@@ -200,8 +216,10 @@ function prFilters(o) {
   function fill(track) {
     const [from, to] = track.querySelectorAll('[data-knob]');
     const at = (k) => (k.value - k.min) / (k.max - k.min || 1);
-    track.style.setProperty('--pr-from', at(from));
-    track.style.setProperty('--pr-to', at(to));
+    for (const e of [track, track.previousElementSibling]) { // and the bars over it
+      e?.style.setProperty('--pr-from', at(from));
+      e?.style.setProperty('--pr-to', at(to));
+    }
     from.style.zIndex = at(from) > 0.5 ? 3 : 1;
   }
 
@@ -260,9 +278,11 @@ function prFilters(o) {
     for (const e of bar.querySelectorAll('.pr-insight-offer')) e.scrollTop = scrolls.get(e.closest('[data-filter]').dataset.filter) || 0;
     place();
     for (const t of bar.querySelectorAll('.pr-insight-track')) fill(t);
+    for (const n of bar.querySelectorAll('[data-n]')) n.textContent = Number(n.textContent).toLocaleString();
     const again = kept && bar.querySelector(`[data-at="${CSS.escape(kept)}"]`);
     if (again) again.focus({ preventScroll: true });
     if (again && caret) again.setSelectionRange(...caret);
+    recount = new Set(shown.again);
     askOpen();
   }
 
@@ -280,18 +300,25 @@ function prFilters(o) {
     if (!seen()) return;
     for (const b of bar.querySelectorAll('[data-kind="values"], [data-kind="range"]')) {
       const d = b.querySelector('details');
-      if ((d ? panel() && d.open : true) && !keep.asked.has(b.dataset.filter)) ask(b.dataset.filter);
+      if (d && !d.open) continue;
+      if (keep.asked.has(b.dataset.filter)) {
+        if (recount.delete(b.dataset.filter)) ask(b.dataset.filter, true);
+      } else if (!d || panel()) ask(b.dataset.filter);
     }
   }
 
-  async function ask(filter) {
-    const frames = o.call('offer', { filter, version: o.version() });
+  // Asks what a list or a range offers; with `counts`, only the rows of each value, which another filter changed. An
+  // answer that comes after a newer question of the same filter is not the reader's any more.
+  async function ask(filter, counts = false) {
+    const frames = o.call('offer', { filter, version: o.version(), counts });
     const sent = frames.map((f) => o.send(f));
-    if (sent.some((s) => s === null)) return;
-    keep.asked.add(filter);
+    if (!sent.length || sent.some((s) => s === null)) return;
+    if (!counts) keep.asked.add(filter);
+    const turn = (turns.get(filter) || 0) + 1;
+    turns.set(filter, turn);
     const answers = await Promise.all(sent.map((s) => s.catch((e) => ({ status: '90', truncated: false, message: String((e && e.message) || e), columns: [], rows: [] }))));
-    if (!bar.isConnected) return;
-    o.call('offered', { filter, answers });
+    if (!bar.isConnected || turns.get(filter) !== turn) return;
+    o.call('offered', { filter, answers, counts });
     render();
   }
 
@@ -329,6 +356,10 @@ function prFilters(o) {
       forget();
       return o.may() && o.gesture('clear', { what: b.dataset.clear });
     }
+    if (b && b.dataset.only !== undefined) {
+      e.preventDefault(); // the label it is in would tick the value too
+      return o.may() && o.gesture('slice', { field: box.dataset.field, values: [b.dataset.only] });
+    }
     const d = box && e.target.closest('summary')?.parentElement;
     if (!d) return;
     const filter = box.dataset.filter;
@@ -337,6 +368,7 @@ function prFilters(o) {
     if (!panel()) for (const other of bar.querySelectorAll('details[open]')) close(other);
     keep.open.add(filter);
     if (box.dataset.kind === 'values' || (box.dataset.kind === 'range' && !keep.asked.has(filter))) ask(filter);
+    else if (recount.delete(filter)) ask(filter, true);
   }
 
   bar.addEventListener('click', clicked);

@@ -158,6 +158,48 @@ pub struct Plan {
     credits: Vec<String>,
     /// Set for a paper page's rows, whose answer is a part of them ([`PageRows`]).
     pub page: Option<PageRows>,
+    /// Set for the bars over a range's track: the answer, a value and its rows, is folded into them ([`Bars`]).
+    pub bars: Option<Bars>,
+}
+
+/// Bars of one width from one number to another, and how many rows each has: what a range filter draws over its track. The
+/// answer has two columns, `bar` (the first is 0) and `rows`, and no line for a bar without rows.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bars {
+    pub from: String,
+    pub to: String,
+    pub count: u8,
+}
+
+impl Bars {
+    fn ends(&self) -> Option<(Dec, Dec)> {
+        let (from, to) = (Dec::parse(&self.from)?, Dec::parse(&self.to)?);
+        (from < to && (1..=100).contains(&self.count)).then_some((from, to))
+    }
+
+    /// Two numbers, the second higher, and one to a hundred bars.
+    pub fn whole(&self) -> bool {
+        self.ends().is_some()
+    }
+
+    /// `table` lists values, each with its rows. A number outside the bars belongs to the nearest one.
+    fn fold(&self, table: Table) -> Table {
+        let mut rows = vec![0i64; usize::from(self.count)];
+        let place = |value: &str| -> Option<usize> {
+            let (from, to) = self.ends()?;
+            let at = Dec::parse(value)?.checked_sub(from)?.checked_mul(Dec::from_i64(i64::from(self.count)))?.checked_div(to.checked_sub(from)?)?.floor()?.to_i64()?;
+            Some(usize::try_from(at).unwrap_or(0).min(rows.len() - 1))
+        };
+        let placed: Vec<(usize, i64)> = table.rows.iter().filter_map(|r| Some((place(r.first()?.as_deref()?)?, r.get(1)?.as_deref()?.parse().ok()?))).collect();
+        for (i, n) in placed {
+            rows[i] += n;
+        }
+        Table {
+            columns: ["bar", "rows"].map(|name| OutColumn { name: name.into(), numeric: true }).to_vec(),
+            rows: rows.iter().enumerate().filter(|(_, n)| **n > 0).map(|(i, n)| vec![Some(i.to_string()), Some(n.to_string())]).collect(),
+        }
+    }
 }
 
 /// A paper page's rows (spec 117 T76). The answer carries, beside its columns and rows, `total` (the rows in all),
@@ -529,6 +571,9 @@ impl Run {
             return Err(format!("DS-{source} was not asked yet; call INSIGHT-NEXT-REQUEST until its handle is 0."));
         }
         let mut table = plan.combine(&self.batches)?;
+        if let Some(b) = &plan.bars {
+            table = b.fold(table);
+        }
         // `{"columns": …, "rows": …}`, and its credits when a licence asks for them.
         let mut more = if plan.credits.is_empty() { String::new() } else { format!(",\"credits\":{}", serde_json::json!(plan.credits)) };
         if let Some(p) = &plan.page {
@@ -757,7 +802,7 @@ pub fn plan(sent: &Sent, catalog: &Catalog) -> Result<Plan, Refused> {
             credits.push(c);
         }
     }
-    Ok(Plan { statement: sent.clone(), requests, columns, asks, numeric_fields, feeds, today: catalog.today(), credits, page: None })
+    Ok(Plan { statement: sent.clone(), requests, columns, asks, numeric_fields, feeds, today: catalog.today(), credits, page: None, bars: None })
 }
 
 /// Refuses a request that would not fit `INSIGHT-REQUEST`.
@@ -1121,7 +1166,7 @@ fn compare(a: Option<&str>, b: Option<&str>, numeric: bool) -> Ordering {
 
 #[cfg(test)]
 mod tests {
-    use super::{plan, Rows};
+    use super::{plan, Bars, Rows, Table};
     use crate::decimal::Dec;
     use crate::fields::Catalog;
     use crate::model::DataSource;
@@ -1261,5 +1306,16 @@ mod tests {
         assert_eq!(d("-10").div_count(3).unwrap().to_string(), "-3.333333");
         assert_eq!(d("2").div_count(3).unwrap().to_string(), "0.666667", "half away from zero");
         assert!(d("9.5") < d("10") && d("-1") < d("0.01"));
+    }
+
+    /// Each number in its bar, the highest in the last one, what is beyond the ends in the nearest; an empty bar is not said.
+    #[test]
+    fn values_and_their_rows_are_folded_into_bars() {
+        let bars = Bars { from: "-10".into(), to: "10".into(), count: 4 };
+        let cell = |s: &str| Some(s.to_string());
+        let rows = [("-10", "1"), ("-5.01", "2"), ("-5", "4"), ("9.99", "8"), ("10", "16"), ("11", "32"), ("-99", "64")];
+        let table = Table { columns: Vec::new(), rows: rows.iter().map(|(v, n)| vec![cell(v), cell(n)]).chain([vec![None, cell("9")]]).collect() };
+        assert_eq!(bars.fold(table).to_json(), r#"{"columns":["bar","rows"],"rows":[[0,67],[1,4],[3,56]]}"#);
+        assert!(bars.whole() && !Bars { to: "-10".into(), ..bars }.whole());
     }
 }

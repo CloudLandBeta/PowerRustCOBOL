@@ -54,6 +54,8 @@ pub struct Player {
     session: cross::Session,
     /// What the insight's filters offer, by filter, once asked.
     offers: std::collections::BTreeMap<String, bar::Offered>,
+    /// The other filters each list was last asked under.
+    asking: std::collections::BTreeMap<String, bar::Others>,
     /// The sheets of a paper report page.
     sheets: paper::Sheets,
 }
@@ -67,7 +69,7 @@ impl Player {
     /// Open the document `text` on the day `now` begins with (`YYYY-MM-DD…`, the reader's clock): what a filter that
     /// follows the calendar starts with. Without a day, such a filter starts with every row.
     pub fn open_on(text: &str, now: &str) -> Result<Player, String> {
-        PlayerDoc::from_json(text).map(|doc| Player { session: cross::Session::start(&doc, now), doc, offers: Default::default(), sheets: Default::default() }).map_err(|e| e.message)
+        PlayerDoc::from_json(text).map(|doc| Player { session: cross::Session::start(&doc, now), doc, offers: Default::default(), asking: Default::default(), sheets: Default::default() }).map_err(|e| e.message)
     }
 
     /// The insight's name and pages, for the host's page tabs.
@@ -164,17 +166,23 @@ impl Player {
         Ok(bar::shown_as(&self.doc, &self.session, self.doc.page(page).map_err(|e| e.message)?, &self.offers, words))
     }
 
-    /// The frames that ask what `filter` offers.
-    pub fn offer(&self, filter: &str, version: &str) -> Result<Vec<String>, String> {
-        bar::offer(&self.doc, filter, version)
+    /// The frames that ask what `filter` offers; with `counts`, only how many rows each value of a list, or each bar of a range, has now.
+    pub fn offer(&mut self, filter: &str, version: &str, counts: bool) -> Result<Vec<String>, String> {
+        let (frames, others) = bar::offer(&self.doc, &self.session, &self.offers, filter, version, counts)?;
+        self.asking.insert(filter.to_string(), others);
+        Ok(frames)
     }
 
-    /// Keep what `filter` offers, from the answers to [`Player::offer`]'s frames.
-    pub fn offered(&mut self, filter: &str, answers: &[Answered]) -> Result<Value, String> {
-        let kept = bar::offered(&self.doc, filter, answers)?;
-        let said = serde_json::json!(kept);
-        self.offers.insert(filter.to_string(), kept);
-        Ok(said)
+    /// Keep what `filter` offers, from the answers to the last frames [`Player::offer`] gave for it.
+    pub fn offered(&mut self, filter: &str, answers: &[Answered], counts: bool) -> Result<Value, String> {
+        let others = self.asking.remove(filter).unwrap_or_default();
+        match self.offers.get_mut(filter).filter(|_| counts) {
+            Some(kept) => bar::recounted(kept, others, answers),
+            None => {
+                self.offers.insert(filter.to_string(), bar::offered(&self.doc, filter, others, answers)?);
+            }
+        }
+        Ok(serde_json::json!(self.offers[filter]))
     }
 
     /// Apply a viewer's gesture on `page` (see [`cross`]).
@@ -456,7 +464,7 @@ pub fn visit(arg: &str) -> Result<String, JsError> {
     run().map_err(|e| JsError::new(&e))
 }
 
-/// The filters of a page: `{"page", "words"?, "now"?}` (`now`: the reader's clock, which may have gone past midnight) answers `{"at", "set", "html", "rail"?, "words"?}` ([`bar::shown_as`]), `html`
+/// The filters of a page: `{"page", "words"?, "now"?}` (`now`: the reader's clock, which may have gone past midnight) answers `{"at", "set", "again", "html", "rail"?, "words"?}` ([`bar::shown_as`]), `html`
 /// empty when the insight has no filter.
 #[wasm_bindgen]
 pub fn filters(arg: &str) -> Result<String, JsError> {
@@ -477,24 +485,24 @@ pub fn filters(arg: &str) -> Result<String, JsError> {
     run().map_err(|e| JsError::new(&e))
 }
 
-/// The frames that ask the values a filter offers: `{"filter", "version"?}`.
+/// The frames that ask the values a filter offers: `{"filter", "version"?, "counts"?}`; with `counts`, only their rows now.
 #[wasm_bindgen]
 pub fn offer(arg: &str) -> Result<String, JsError> {
     let run = || -> Result<String, String> {
         let arg = argument(arg)?;
-        with_open(|p| p.offer(&text_of(&arg, "filter"), &version_of(&arg))).map(|f| json!(f).to_string())
+        with_open_mut(|p| p.offer(&text_of(&arg, "filter"), &version_of(&arg), arg["counts"] == true)).map(|f| json!(f).to_string())
     };
     run().map_err(|e| JsError::new(&e))
 }
 
-/// Keep what a filter offers: `{"filter", "answers"}`, each answer as [`answer`] reads it. Answers what was kept:
+/// Keep what a filter offers: `{"filter", "answers", "counts"?}`, `counts` as it was asked, each answer as [`answer`] reads it. Answers what was kept:
 /// `{"values", "cut", "problem"}`.
 #[wasm_bindgen]
 pub fn offered(arg: &str) -> Result<String, JsError> {
     let run = || -> Result<String, String> {
         let arg = argument(arg)?;
         let answers: Vec<Answered> = serde_json::from_value(arg.get("answers").cloned().unwrap_or_default()).map_err(|e| format!("The answers are not ones the part read: {e}"))?;
-        with_open_mut(|p| p.offered(&text_of(&arg, "filter"), &answers)).map(|v| v.to_string())
+        with_open_mut(|p| p.offered(&text_of(&arg, "filter"), &answers, arg["counts"] == true)).map(|v| v.to_string())
     };
     run().map_err(|e| JsError::new(&e))
 }

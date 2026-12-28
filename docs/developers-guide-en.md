@@ -22411,12 +22411,17 @@ is on a field that only it has.
 
 **What readers do.** The panel is the same in Preview, on a published page and in a form's Viewer. Each
 filter says what it keeps beside its name and opens under it; a list of more than eight values has a
-box to find one. A **period** has a list of ready ones above its two dates, such as
+box to find one. At the end of a value's line is its number of rows under the reader's other filters, and **Only**
+keeps that value alone. A value with no rows is dimmed. A **period** has a list of ready ones above its two dates, such as
 **Last 30 days**. **×** clears a filter and **Clear all** clears them all. Folding the panel gives the
 visuals its width: the strip that is left has a button for each filter, lit while it keeps rows out,
 and the number of those filters. On a page less than 700 pixels wide, such as a phone's, a **Filters**
 button opens the panel over the page. A filter stays as the reader set it when they go to another page;
 one that no visual of the page has is dimmed.
+
+The bars over a range's track show where the rows are, also under the other filters: blue between the knobs, gray
+outside them. The Backend counts, under the reader's own policies. A filter whose field is in several queries shows no
+numbers and no bars, because their rows are not the same things.
 
 A range has a track with a knob for each end, between the lowest and the highest number the reader may
 see. Dragging a knob changes only the number in its box; the visuals change once, when the knob is let

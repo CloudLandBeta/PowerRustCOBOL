@@ -73,6 +73,9 @@ pub struct FilterTexts {
     pub chosen: &'static str,
     pub find: &'static str,
     pub none_like: &'static str,
+    /// The button that keeps one value of a list, and what it is for a value `{}`.
+    pub only: &'static str,
+    pub only_this: &'static str,
     /// What a period starts with: one the calendar gives, in the order of [`Span::ALL`], or the days written below.
     pub during: [&'static str; 11],
     pub dates: &'static str,
@@ -92,7 +95,7 @@ impl FilterTexts {
             self.every_row, self.add_value, self.empty, self.all_have, self.up, self.down, self.place, self.at_panel, self.at_folded, self.at_bar,
             self.filter_on, self.has_filter, self.added, self.removed, self.remove, self.all, self.from, self.to, self.clear, self.asking,
             self.no_values, self.more, self.nowhere, self.fold, self.unfold, self.clear_all, self.chosen, self.find, self.none_like,
-            self.dates, self.other_dates,
+            self.only, self.only_this, self.dates, self.other_dates,
         ];
         words.extend(self.during);
         words
@@ -106,7 +109,7 @@ impl FilterTexts {
     pub fn bar(&self) -> Value {
         json!({ "all": self.all, "from": self.from, "to": self.to, "clear": self.clear, "asking": self.asking,
             "noValues": self.no_values, "more": self.more, "nowhere": self.nowhere, "title": self.filters, "fold": self.fold,
-            "unfold": self.unfold, "clearAll": self.clear_all, "chosen": self.chosen, "find": self.find, "noneLike": self.none_like,
+            "unfold": self.unfold, "clearAll": self.clear_all, "chosen": self.chosen, "find": self.find, "noneLike": self.none_like, "only": self.only, "onlyThis": self.only_this,
             "dates": self.other_dates, "during": Span::ALL.map(|s| (s.name(), self.of_span(s))).into_iter().collect::<std::collections::BTreeMap<_, _>>() })
     }
 
@@ -446,6 +449,8 @@ static EN: FilterTexts = FilterTexts {
     chosen: "{} chosen",
     find: "Find a value",
     none_like: "No value like that.",
+    only: "Only",
+    only_this: "Only {}",
     during: ["Today", "Yesterday", "Last 7 days", "Last 30 days", "Last 90 days", "This month", "Last month", "This quarter", "Last quarter", "This year", "Last year"],
     other_dates: "Other dates",
     dates: "The dates below",
@@ -492,6 +497,8 @@ static ES: FilterTexts = FilterTexts {
     chosen: "{} elegidos",
     find: "Buscar un valor",
     none_like: "Ningún valor así.",
+    only: "Solo",
+    only_this: "Solo {}",
     during: ["Hoy", "Ayer", "Últimos 7 días", "Últimos 30 días", "Últimos 90 días", "Este mes", "El mes pasado", "Este trimestre", "El trimestre pasado", "Este año", "El año pasado"],
     other_dates: "Otras fechas",
     dates: "Las fechas de abajo",
@@ -538,6 +545,8 @@ static PT: FilterTexts = FilterTexts {
     chosen: "{} escolhidos",
     find: "Procurar um valor",
     none_like: "Nenhum valor assim.",
+    only: "Só este",
+    only_this: "Só {}",
     during: ["Hoje", "Ontem", "Últimos 7 dias", "Últimos 30 dias", "Últimos 90 dias", "Este mês", "Mês passado", "Este trimestre", "Trimestre passado", "Este ano", "Ano passado"],
     other_dates: "Outras datas",
     dates: "As datas abaixo",
@@ -584,6 +593,8 @@ static JA: FilterTexts = FilterTexts {
     chosen: "{} 件選択",
     find: "値を検索",
     none_like: "該当する値がありません。",
+    only: "これだけ",
+    only_this: "{}だけ",
     during: ["今日", "昨日", "過去7日間", "過去30日間", "過去90日間", "今月", "先月", "今四半期", "前四半期", "今年", "昨年"],
     other_dates: "その他の日付",
     dates: "下の日付",
@@ -630,6 +641,8 @@ static ZH: FilterTexts = FilterTexts {
     chosen: "已选 {} 个",
     find: "查找值",
     none_like: "没有这样的值。",
+    only: "仅此项",
+    only_this: "仅{}",
     during: ["今天", "昨天", "最近7天", "最近30天", "最近90天", "本月", "上月", "本季度", "上季度", "今年", "去年"],
     other_dates: "其他日期",
     dates: "下面的日期",
@@ -676,6 +689,8 @@ static FR: FilterTexts = FilterTexts {
     chosen: "{} choisis",
     find: "Chercher une valeur",
     none_like: "Aucune valeur de ce genre.",
+    only: "Seul",
+    only_this: "Seulement {}",
     during: ["Aujourd'hui", "Hier", "7 derniers jours", "30 derniers jours", "90 derniers jours", "Ce mois-ci", "Le mois dernier", "Ce trimestre", "Le trimestre dernier", "Cette année", "L'année dernière"],
     other_dates: "Autres dates",
     dates: "Les dates ci-dessous",

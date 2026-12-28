@@ -28,6 +28,8 @@ const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 const HOST: &str = r#"
 window.asked = [];
 window.held = false;
+window.bars = []; // each question of a range's bars
+window.counted = []; // the filters each list of values was asked under
 // Every picture the page had worked out behind it, by visual; a line for each worker that could not start.
 window.behind = [];
 window.stopped = 0;
@@ -40,8 +42,12 @@ const said = (columns, rows) => JSON.stringify({ 'IA-STATUS': '00', 'IA-TRUNCATE
 globalThis.prInsightHost = { note() {}, call: (frame) => {
   const q = JSON.parse(frame).args[0].json;
   const f = q['IQ-FILTERS'] ? JSON.parse(q['IQ-FILTERS']) : {};
+  if (f.bars) { window.bars.push(f); return Promise.resolve(said(['bar', 'rows'], [[0, 2], [f.bars.count - 1, 1]])); }
   if (q['IQ-VISUAL'] === '@values' && f.filter === 'f-sales') return Promise.resolve(said(['sales_from', 'sales_to'], [[3, 970]]));
-  if (q['IQ-VISUAL'] === '@values') return Promise.resolve(said(['region'], [['East'], ['North'], ['South']]));
+  if (q['IQ-VISUAL'] === '@values') {
+    window.counted.push(f.slicers || []);
+    return Promise.resolve(said(['region', 'region_rows'], f.slicers ? [['North', 4]] : [['East', 12345], ['North', 20], ['South', 3]]));
+  }
   const kept = (f.slicers || []).find((s) => s.field === 'region')?.values || ['East', 'North', 'South'];
   const text = said(['region', 'sales'], kept.map((r) => [r, r.length * 10]));
   if (!window.held) return Promise.resolve(text);
@@ -245,5 +251,39 @@ fn a_period_is_chosen_from_a_list() {
     page.wait_for("asked.length === 2", 10).unwrap();
     assert_eq!(page.eval("(asked[1].filters.slicers || []).length").unwrap(), json!(0), "every row");
     assert_eq!(page.eval(kept).unwrap(), json!("All   "));
+    assert!(page.exceptions.is_empty(), "{:#?}", page.exceptions);
+}
+
+/// Each value says how many rows it has under the other filters, and **Only** keeps it alone, with one question.
+#[test]
+fn a_list_counts_its_values_and_keeps_only_one() {
+    let Some(exe) = find_chrome() else {
+        println!("SKIPPED: no Chrome was found (set CHROME to a Chrome or Chromium executable to run this test)");
+        return;
+    };
+    let chrome = Chrome::launch(&exe).unwrap();
+    let mut page = open(&chrome, PAGE_CSP);
+    let list = "[...document.querySelectorAll('.pr-insight-side [data-filter=f-region] label')].map((l) => l.querySelector('input').value + ' ' + l.querySelector('small').textContent.replace(/\\D/g, '') + (l.classList.contains('pr-none') ? ' none' : '')).join()";
+    assert_eq!(page.eval(list).unwrap(), json!("East 12345,North 20,South 3"));
+    assert_eq!(page.eval("document.querySelector('.pr-insight-side small').textContent === (12345).toLocaleString()").unwrap(), json!(true));
+    // Another filter: the list is counted under it, once.
+    page.eval("counted.length = 0; const e = document.querySelector('.pr-insight-side [data-end=from]'); e.value = '15'; e.dispatchEvent(new Event('change', { bubbles: true }))").unwrap();
+    page.wait_for(&format!("{list} === 'East 0 none,North 4,South 0 none'"), 10).unwrap_or_else(|e| panic!("{e} {}", page.eval(list).unwrap()));
+    assert_eq!(page.eval("JSON.stringify(counted)").unwrap(), json!(r#"[[{"field":"sales","from":"15"}]]"#));
+    // The range's bars were asked once: its own end does not change them. Blue starts where its knob is.
+    assert_eq!(page.eval("bars.length + ' ' + JSON.stringify(bars[0].bars)").unwrap(), json!(r#"1 {"from":"0","to":"970","count":24}"#));
+    let drawn = "(() => { const [gray, blue] = [...document.querySelectorAll('.pr-insight-bars svg')].map((s) => getComputedStyle(s)); return [gray.height, gray.clipPath, blue.clipPath].join(' ') })()";
+    assert_eq!(page.eval(drawn).unwrap(), json!("36px none inset(0px 0% 0px 2.06186%)"));
+    if let Ok(dir) = std::env::var("PRC_LOOK_SHOTS") {
+        let shot = page.call("Page.captureScreenshot", json!({ "format": "png" })).unwrap();
+        std::fs::write(format!("{dir}/filter-counts.b64"), shot["data"].as_str().unwrap()).unwrap();
+    }
+    // Only: the chart keeps one region, the list keeps its three lines and asks nothing more.
+    page.eval("window.held = true; asked.length = 0; document.querySelector('.pr-insight-side [data-only=North]').click()").unwrap();
+    page.wait_for("asked.length === 1", 10).unwrap();
+    assert_eq!(page.eval("asked[0].kept.join()").unwrap(), json!("North"));
+    page.eval("asked[0].go()").unwrap();
+    page.wait_for(&format!("{SHOWN} === 'North'"), 10).unwrap();
+    assert_eq!(page.eval("[...document.querySelectorAll('.pr-insight-side input:checked')].map((i) => i.value).join() + ' ' + counted.length + ' ' + asked.length").unwrap(), json!("North 1 1"));
     assert!(page.exceptions.is_empty(), "{:#?}", page.exceptions);
 }

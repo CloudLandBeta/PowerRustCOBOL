@@ -21,12 +21,12 @@
       "sha256": "ef98faaaf27a4fff8259a7b655eec819f9e488df5d37bf4bfada7de968fa2fbd"
     },
     {
-      "bytes": 4559724,
+      "bytes": 4560229,
       "path": "studio_bg.wasm",
-      "sha256": "1e05e0ed2dfb63bf9e7c4d5476116cee51b6fab114491b2daaa1478ab45863e3"
+      "sha256": "b09a858adb3087e3d972009e78a4c5abfa1a3417597ac64c9b77628a878da125"
     }
   ],
-  "source_hash": "608304ccddc5618fee4ecc80a91e58df1c2fbba887cd47bc18e057e96cb9d096",
+  "source_hash": "4bafa8a6e85c9a3ff46bd34e21e721d69d5be12e1f338151f04a8771dada143f",
   "tools": {
     "rustc": "rustc 1.95.0 (59807616e 2026-04-14)",
     "wasm-bindgen": "wasm-bindgen 0.2.129",

@@ -250,7 +250,7 @@ fn the_filters_are_written_in_design_and_set_in_preview() {
     s.click(".canvas .pr-insight-side input[value=West]");
     s.wait(&format!("{says} === '3 chosen'"), "three values are not counted");
     s.eval("(() => { const e = document.querySelector('.canvas .pr-insight-side [data-find]'); e.focus(); e.value = 'co'; e.dispatchEvent(new Event('input', { bubbles: true })); })()");
-    assert_eq!(s.eval("[...document.querySelectorAll('.canvas .pr-insight-side .pr-insight-offer label')].filter((l) => l.offsetHeight && l.querySelector('[type=checkbox]')).map((l) => l.textContent).join()"), "Coast");
+    assert_eq!(s.eval("[...document.querySelectorAll('.canvas .pr-insight-side .pr-insight-offer label')].filter((l) => l.offsetHeight && l.querySelector('[type=checkbox]')).map((l) => l.querySelector('[type=checkbox]').value).join()"), "Coast");
     s.shot("21-preview-panel");
     let wide = s.rect(&card("v-donut"))[2];
     s.click(".canvas .pr-insight-side [data-fold]");

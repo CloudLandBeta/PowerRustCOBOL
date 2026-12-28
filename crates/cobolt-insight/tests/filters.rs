@@ -227,10 +227,14 @@ fn the_backend_lists_a_filters_values_under_the_readers_policies() {
 
     let all = ask(&p, "", VALUES_VISUAL, &list("f-region", q), &[("regions", "*")]);
     assert_eq!(all.status, STATUS_RUN, "{}", all.message);
-    assert!(all.statement.starts_with("SELECT c.region\nFROM ledger AS l\n") && all.statement.ends_with("\nGROUP BY c.region\nORDER BY c.region\nLIMIT 50000"), "{}", all.statement);
+    assert!(all.statement.starts_with("SELECT c.region, COUNT(c.region) AS region_rows\nFROM ledger AS l\n") && all.statement.ends_with("\nGROUP BY c.region\nORDER BY c.region\nLIMIT 50000"), "{}", all.statement);
     assert_eq!(all.about.visual, VALUES_VISUAL, "audited by name");
     let north = ask(&p, "", VALUES_VISUAL, &list("f-region", q), &[("regions", "North")]);
     assert!(north.statement.contains("WHERE c.region = 'North'"), "{}", north.statement);
+    // The rows of each value among those the other filters keep: values, typed and checked as a visual's are.
+    let under = |slicers: Value, who: &'static [(&'static str, &'static str)]| ask(&p, "", VALUES_VISUAL, &json!({ "filter": "f-region", "query": q, "slicers": slicers }).to_string(), who);
+    let some = under(json!([{ "field": "revenue", "from": "10" }, { "field": "channel", "values": ["Web' OR 1=1", "Store"] }]), &[("regions", "North")]);
+    assert!(some.statement.contains("WHERE c.region = 'North' AND l.revenue >= 10 AND ") && some.statement.contains("IN ('Web'' OR 1=1', 'Store')\nGROUP BY c.region"), "{} {}", some.message, some.statement);
     assert_eq!(ask(&p, "", VALUES_VISUAL, &list("f-region", q), &[]).status, STATUS_NO_ROWS, "no claim, no values");
 
     let analyst: &[(&str, &str)] = &[("regions", "*"), ("groups", "analysts-ne")];
@@ -245,6 +249,21 @@ fn the_backend_lists_a_filters_values_under_the_readers_policies() {
     refused(ask(&p, "", VALUES_VISUAL, &list("f-region", "q-ledger-pg"), who), refusal::FILTERS, "has no field region");
     refused(ask(&p, "", VALUES_VISUAL, &list("f-region", "q-none"), who), refusal::VISUAL, "no query");
     refused(ask(&p, "", VALUES_VISUAL, r#"{"field":"cost"}"#, who), refusal::REQUEST, "values request");
+    refused(under(json!([{ "field": "region", "values": ["North"] }]), who), refusal::FILTERS, "not under its own");
+    refused(under(json!([{ "field": "revenue", "from": "0 OR 1=1" }]), who), refusal::FILTERS, "not a number");
+    refused(under(json!([{ "field": "channel" }]), who), refusal::REQUEST, "no value");
+    // The bars over a range's track: the same count, by number, under the same rules.
+    let bars = |s: Value, who: &'static [(&'static str, &'static str)]| ask(&p, "", VALUES_VISUAL, &s.to_string(), who);
+    let ten = json!({ "from": "0", "to": "100", "count": 10 });
+    let b = bars(json!({ "filter": "f-rev", "query": q, "slicers": [{ "field": "region", "values": ["East"] }], "bars": ten }), &[("regions", "North")]);
+    assert!(b.statement.starts_with("SELECT l.revenue, COUNT(l.revenue) AS revenue_rows\n") && b.statement.contains("WHERE c.region = 'North' AND c.region = 'East'\nGROUP BY l.revenue"), "{} {}", b.message, b.statement);
+    refused(bars(json!({ "filter": "f-region", "query": q, "bars": ten }), who), refusal::FILTERS, "has no bars");
+    for bad in [json!({ "from": "0", "to": "0", "count": 10 }), json!({ "from": "0", "to": "x", "count": 10 }), json!({ "from": "0", "to": "9", "count": 0 }), json!({ "from": "0", "to": "9", "count": 200 })] {
+        refused(bars(json!({ "filter": "f-rev", "query": q, "bars": bad }), who), refusal::REQUEST, "a hundred of them at most");
+    }
+    let hidden = under(json!([{ "field": "margin", "from": "10" }]), analyst);
+    assert!(hidden.status == STATUS_REFUSED && hidden.message.contains("margin"), "a field hidden from the reader counts nothing: {hidden:?}");
+    refused(under(json!([{ "field": "nothing", "values": ["1"] }]), who), refusal::FILTERS, "which no query");
     refused(ask(&p, "", VALUES_VISUAL, "SELECT 1", who), refusal::REQUEST, "values request");
 
     // A range on a visual, from the reader's own ends, which are values and nothing else.

@@ -234,15 +234,15 @@ fn the_insights_filters_start_at_their_defaults_and_stay_across_pages() {
     assert!(bar.contains("<b>Sales region</b> <span title=\"North\">North</span>") && bar.contains("value=\"North\" data-at=\"f-region=North\" checked"), "{bar}");
 
     // The values: one frame for each query with the field, then what the answers hold, each once.
-    let frames = p.offer("f-region", "3").unwrap();
+    let frames = p.offer("f-region", "3", false).unwrap();
     assert_eq!(frames.len(), 1);
     assert!(frames[0].contains("@values") && !frames[0].contains("SELECT"), "{}", frames[0]);
     let list = |rows: &[&str]| Answered { status: "00".into(), columns: vec!["region".into()], rows: rows.iter().map(|r| vec![json!(r)]).collect(), ..Answered::default() };
-    p.offered("f-region", &[list(&["South", "East  "]), list(&["South", "<b>"])]).unwrap();
+    p.offered("f-region", &[list(&["South", "East  ", "South", "<b>"])], false).unwrap();
     let bar = p.filters("overview", &words).unwrap();
     let ticks: Vec<&str> = bar.split("value=\"").skip(1).map(|s| s.split('"').next().unwrap()).filter(|s| !s.is_empty()).collect();
     assert_eq!(ticks, ["North", "&lt;b&gt;", "East", "South"], "what is ticked first, then the list; escaped");
-    p.offered("f-region", &[Answered { status: "90".into(), message: "region is restricted".into(), ..Answered::default() }]).unwrap();
+    p.offered("f-region", &[Answered { status: "90".into(), message: "region is restricted".into(), ..Answered::default() }], false).unwrap();
     assert!(p.filters("overview", &words).unwrap().contains("<p>region is restricted</p>"));
 
     // Two values, then the other page: still set, and no chip repeats what the bar says.
@@ -271,11 +271,11 @@ fn a_range_has_knobs_once_its_ends_are_known() {
     d.insight.filters = serde_json::from_value(json!([{ "id": "f-rev", "field": "revenue", "label": "Revenue", "kind": "range", "default": { "from": "250" } }])).unwrap();
     let words = cobolt_web_part_insight::bar::Words::default();
     let mut p = Player::open(&d.to_json()).unwrap();
-    assert!(!p.offer("f-rev", "3").unwrap().is_empty() && !p.filters("overview", &words).unwrap().contains("data-knob"));
+    assert!(!p.offer("f-rev", "3", false).unwrap().is_empty() && !p.filters("overview", &words).unwrap().contains("data-knob"));
     let ends = |a: Value, b: Value| Answered { status: "00".into(), columns: vec!["a".into(), "b".into()], rows: vec![vec![a, b]], ..Answered::default() };
     // The knobs' `min max step value`, and the boxes' placeholders.
     let mut track = |answers: &[Answered]| -> (Vec<String>, Vec<String>) {
-        p.offered("f-rev", answers).unwrap();
+        p.offered("f-rev", answers, false).unwrap();
         let html = p.filters("overview", &words).unwrap();
         let of = |tag: &str, name: &str| tag.split(&format!(" {name}=\"")).nth(1).map(|s| s.split('"').next().unwrap().to_string()).unwrap_or_default();
         let inputs: Vec<&str> = html.split("<input").skip(1).map(|s| s.split('>').next().unwrap()).collect();
@@ -319,10 +319,113 @@ fn the_panel_says_what_each_filter_keeps_and_folds_to_a_button_for_each() {
     // A long list has a box to find a value in; a short one has none. What is kept is told to the page.
     let mut p = Player::open(&d.to_json()).unwrap();
     let list = |n: usize| Answered { status: "00".into(), columns: vec!["channel".into()], rows: (0..n).map(|i| vec![json!(format!("c{i}"))]).collect(), ..Answered::default() };
-    assert_eq!(p.offered("f-ch", &[list(8)]).unwrap()["values"].as_array().unwrap().len(), 8);
+    assert_eq!(p.offered("f-ch", &[list(8)], false).unwrap()["values"].as_array().unwrap().len(), 8);
     assert!(!p.filters_shown("overview", &words).unwrap()["html"].as_str().unwrap().contains("data-find"));
-    p.offered("f-ch", &[list(9)]).unwrap();
+    p.offered("f-ch", &[list(9)], false).unwrap();
     assert!(p.filters_shown("overview", &words).unwrap()["html"].as_str().unwrap().contains("data-find"));
+}
+
+/// Each value of a list has the rows it has under the reader's other filters, asked again when one of them changes, and
+/// none where its field is in two queries or the Backend does not count.
+#[test]
+fn a_list_says_how_many_rows_each_value_has() {
+    let mut d = doc();
+    d.insight.filters = serde_json::from_value(json!([
+        { "id": "f-r", "field": "region", "label": "Region", "kind": "values" },
+        { "id": "f-c", "field": "channel", "label": "Channel", "kind": "values" },
+    ]))
+    .unwrap();
+    d.insight.filters_at = Some(cobolt_insight::model::insight::FiltersAt::Panel);
+    let words = cobolt_web_part_insight::bar::Words::default();
+    let only = d.queries_with(&d.insight.filters[0]).into_iter().map(String::from).collect::<Vec<_>>();
+    assert_eq!(only.len(), 1, "region is in one query: {only:?}");
+    let list = |rows: Value| Answered { status: "00".into(), columns: vec!["region".into(), "region_rows".into()], rows: serde_json::from_value(rows).unwrap(), ..Answered::default() };
+    let mut p = Player::open(&d.to_json()).unwrap();
+    let shown = |p: &Player| p.filters_shown("overview", &words).unwrap();
+    let row = |p: &Player, v: &str| {
+        let html = shown(p)["html"].as_str().unwrap().to_string();
+        let line = html.split("<label").find(|l| l.contains(&format!("value=\"{v}\""))).unwrap().to_string();
+        (line.split("<small data-n>").nth(1).map(|n| n.split('<').next().unwrap().to_string()), line.starts_with(" class=\"pr-none\""))
+    };
+    let slice = |p: &mut Player, field: &str, v: &[Value]| drop(p.gesture("overview", "3", Gesture::Slice { field, values: v, from: None, to: None }).unwrap());
+
+    // No other filter: the values' own answer counts them, and nothing is asked again.
+    assert_eq!(p.offer("f-r", "3", false).unwrap().len(), 1);
+    p.offered("f-r", &[list(json!([["North", 1200], ["South", "7"], [null, 3]]))], false).unwrap();
+    assert_eq!((row(&p, "North"), row(&p, "South")), ((Some("1200".into()), false), (Some("7".into()), false)));
+    assert_eq!(shown(&p)["again"], json!([]));
+    // Its own filter counts for nothing here.
+    slice(&mut p, "region", &[json!("South")]);
+    assert_eq!((shown(&p)["again"].clone(), p.offer("f-r", "3", true).unwrap().len()), (json!([]), 0));
+
+    // Another filter: asked under it, by value; until the answer comes the last numbers stay.
+    slice(&mut p, "channel", &[json!("Web")]);
+    assert_eq!((shown(&p)["again"].clone(), row(&p, "North").0), (json!(["f-r"]), Some("1200".into())));
+    let frames = p.offer("f-r", "3", true).unwrap();
+    assert!(frames.len() == 1 && frames[0].contains("Web") && !frames[0].contains("South") && !frames[0].contains("SELECT"), "{frames:?}");
+    assert_eq!(p.offer("f-r", "3", false).unwrap().len(), 2, "the values, and their rows now");
+    p.offered("f-r", &[list(json!([["North", 9]]))], true).unwrap();
+    assert_eq!((row(&p, "North"), row(&p, "South")), ((Some("9".into()), false), (Some("0".into()), true)), "a value with no row is still there");
+    assert_eq!(shown(&p)["again"], json!([]));
+    // Without it, the first numbers are back and nothing is asked.
+    p.gesture("overview", "3", Gesture::Clear { what: "channel" }).unwrap();
+    assert_eq!((row(&p, "North").0, shown(&p)["again"].clone()), (Some("1200".into()), json!([])));
+
+    // A Backend that refuses the count leaves the list without numbers, and is not asked for ever.
+    slice(&mut p, "channel", &[json!("Web")]);
+    p.offer("f-r", "3", true).unwrap();
+    p.offered("f-r", &[Answered { status: "90".into(), message: "unknown field slicers".into(), ..Answered::default() }], true).unwrap();
+    assert_eq!((row(&p, "North"), shown(&p)["again"].clone()), ((None, false), json!([])));
+    // One that does not count at all.
+    let old = Answered { status: "00".into(), columns: vec!["region".into()], rows: vec![vec![json!("North")]], ..Answered::default() };
+    p.offer("f-r", "3", false).unwrap();
+    p.offered("f-r", &[old.clone(), old], false).unwrap();
+    assert_eq!((row(&p, "North"), shown(&p)["again"].clone()), ((None, false), json!([])));
+
+    // Channel is in two queries, whose rows are not the same things.
+    assert!(d.queries_with(&d.insight.filters[1]).len() > 1);
+    let frames = p.offer("f-c", "3", false).unwrap();
+    let web = Answered { status: "00".into(), columns: vec!["channel".into(), "channel_rows".into()], rows: vec![vec![json!("Web"), json!(5)]], ..Answered::default() };
+    p.offered("f-c", &vec![web; frames.len()], false).unwrap();
+    assert_eq!(row(&p, "Web"), (None, false));
+    let html = shown(&p)["html"].as_str().unwrap().to_string();
+    assert_eq!(html.matches("value=\"Web\"").count(), 1, "in both answers, in the list once");
+    assert!(html.contains("<button type=\"button\" data-only=\"Web\" data-at=\"f-c!Web\" aria-label=\"Only Web\">Only</button>"), "{html}");
+}
+
+/// A range in the panel has bars over its track, asked once its ends are known and again under every other filter.
+#[test]
+fn a_range_has_bars_that_say_where_its_rows_are() {
+    let mut d = doc();
+    d.insight.filters = serde_json::from_value(json!([{ "id": "f-rev", "field": "revenue", "label": "Revenue", "kind": "range" }])).unwrap();
+    d.insight.filters_at = Some(cobolt_insight::model::insight::FiltersAt::Panel);
+    // Bars are of the rows of one query.
+    for (_, fields) in d.fields.iter_mut().filter(|(q, _)| *q != "q-sales-all-sources") {
+        fields.retain(|f| f.name != "revenue");
+    }
+    let words = cobolt_web_part_insight::bar::Words::default();
+    let shown = |p: &Player| p.filters_shown("overview", &words).unwrap();
+    let answer = |columns: [&str; 2], rows: Value| Answered { status: "00".into(), columns: columns.map(String::from).to_vec(), rows: serde_json::from_value(rows).unwrap(), ..Answered::default() };
+    let bars_of = |frame: &str| -> Value {
+        let frame: Value = serde_json::from_str(frame).unwrap();
+        serde_json::from_str(frame["args"][0]["json"]["IQ-FILTERS"].as_str().unwrap()).unwrap()
+    };
+    let mut p = Player::open(&d.to_json()).unwrap();
+    assert_eq!((p.offer("f-rev", "3", false).unwrap().len(), p.offer("f-rev", "3", true).unwrap().len()), (1, 0), "its ends first");
+    assert_eq!(shown(&p)["again"], json!([]));
+    p.offered("f-rev", &[answer(["revenue_from", "revenue_to"], json!([[3, 970]]))], false).unwrap();
+    assert_eq!(shown(&p)["again"], json!(["f-rev"]));
+    let frames = p.offer("f-rev", "3", true).unwrap();
+    assert_eq!((frames.len(), bars_of(&frames[0])["bars"].clone()), (1, json!({ "from": "0", "to": "970", "count": 24 })));
+    p.offered("f-rev", &[answer(["bar", "rows"], json!([[0, 10], [23, 5]]))], true).unwrap();
+    let html = shown(&p)["html"].as_str().unwrap().to_string();
+    assert_eq!((html.matches("<path d=\"M0.5 36V0.0H9.5V36zM230.5 36V18.0H239.5V36z\"/>").count(), shown(&p)["again"].clone()), (2, json!([])), "{html}");
+    // Its own ends change nothing of it; another filter does.
+    p.gesture("overview", "3", Gesture::Slice { field: "revenue", values: &[], from: Some("10"), to: None }).unwrap();
+    assert_eq!(shown(&p)["again"], json!([]));
+    p.gesture("overview", "3", Gesture::Slice { field: "region", values: &[json!("North")], from: None, to: None }).unwrap();
+    assert_eq!(shown(&p)["again"], json!(["f-rev"]));
+    assert_eq!(bars_of(&p.offer("f-rev", "3", true).unwrap()[0])["slicers"], json!([{ "field": "region", "values": ["North"] }]));
 }
 
 /// A date filter has the periods the calendar gives on the reader's day, and says which one it keeps; past midnight, the

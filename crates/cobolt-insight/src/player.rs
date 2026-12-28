@@ -29,6 +29,7 @@ use crate::cross::{literal_for, reach, CrossFilter, FilterValues, Selection, Sli
 use crate::fields::{query_fields, Catalog, PageField, QueryField};
 use crate::model::{FilterKind, Insight, InsightFilter, Page, RowSource, Theme, Visual, VisualKind};
 use crate::paper::Data;
+use crate::exec::Bars;
 use crate::service::{RowsOf, ValuesOf, ROWS_VISUAL, VALUES_VISUAL};
 
 /// The version of [`PlayerDoc`]'s layout. 2 since T39b: no query text, fields without their
@@ -242,29 +243,45 @@ impl PlayerDoc {
         self.insight.filters.iter().filter_map(start).collect()
     }
 
+    /// The queries that have the field of `filter`.
+    pub fn queries_with(&self, filter: &InsightFilter) -> Vec<&str> {
+        self.fields.iter().filter(|(_, f)| f.iter().any(|f| f.name == filter.field)).map(|(q, _)| q.as_str()).collect()
+    }
+
     /// The `INSIGHT-QUERY` that asks the values `filter` offers (R12), one for each query with its field, so the list
     /// holds what every visual it reaches can show; for a range, its lowest and highest; none for a period.
     pub fn values_records(&self, filter: &InsightFilter, version: &str) -> Vec<Value> {
         if filter.kind == FilterKind::Period {
             return Vec::new();
         }
-        let has = |q: &&String| self.fields[*q].iter().any(|f| f.name == filter.field);
-        self.fields
-            .keys()
-            .filter(has)
-            .map(|q| {
-                let text = serde_json::to_string(&ValuesOf { filter: filter.id.clone(), query: q.clone() }).expect("two ids are always JSON");
-                json!({
-                    "IQ-CONTRACT": QUERY_CONTRACT,
-                    "IQ-INSIGHT": self.insight.id,
-                    "IQ-VERSION": version,
-                    "IQ-PAGE": "",
-                    "IQ-VISUAL": VALUES_VISUAL,
-                    "IQ-FILTERS-LEN": text.len(),
-                    "IQ-FILTERS": text,
-                })
-            })
-            .collect()
+        self.queries_with(filter).into_iter().map(|q| self.values_record(filter, q, Vec::new(), None, version)).collect()
+    }
+
+    /// The one that asks how many rows each value of the list `filter` has under the reader's other filters, or each of
+    /// the `bars` of a range. None for a list without other filters, when the values' own answer counts every row, and
+    /// none where several queries have the field: their rows are not the same things, so the filter says no number.
+    pub fn counts_record(&self, filter: &InsightFilter, others: &[Slicer], bars: Option<Bars>, version: &str) -> Option<Value> {
+        let [query] = self.queries_with(filter)[..] else { return None };
+        let asks = match filter.kind {
+            FilterKind::Values => bars.is_none() && !others.is_empty(),
+            FilterKind::Range => bars.is_some(),
+            FilterKind::Period => false,
+        };
+        let slicers = others.iter().map(crate::cross::SlicerValues::of).collect();
+        asks.then(|| self.values_record(filter, query, slicers, bars, version))
+    }
+
+    fn values_record(&self, filter: &InsightFilter, query: &str, slicers: Vec<crate::cross::SlicerValues>, bars: Option<Bars>, version: &str) -> Value {
+        let text = serde_json::to_string(&ValuesOf { filter: filter.id.clone(), query: query.into(), slicers, bars }).expect("ids and values are always JSON");
+        json!({
+            "IQ-CONTRACT": QUERY_CONTRACT,
+            "IQ-INSIGHT": self.insight.id,
+            "IQ-VERSION": version,
+            "IQ-PAGE": "",
+            "IQ-VISUAL": VALUES_VISUAL,
+            "IQ-FILTERS-LEN": text.len(),
+            "IQ-FILTERS": text,
+        })
     }
 
     /// What `visual` sends of the session's slicers and selections: the ones that reach it, as
