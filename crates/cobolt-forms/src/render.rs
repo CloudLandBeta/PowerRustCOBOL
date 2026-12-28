@@ -6349,16 +6349,6 @@ fn viewer_fullscreen_overlay(
                 screen.height().round() as i32,
             );
 
-            let painter = aui.painter().clone();
-            // An opaque ground: a form may be translucent, and a document
-            // filling a screen may not.
-            painter.rect_filled(screen, egui::CornerRadius::ZERO, Color32::from_gray(28));
-            crate::paint::draw_control(&painter, screen.min, &full, false, glass, alpha, 1.0, None);
-
-            // Its own id space: the copy in the form keeps the widget ids it
-            // has had all along, and two surfaces of one control must never
-            // share one.
-            let fs_id = egui::Id::new(("viewer-fullscreen-widgets", id));
             let mode = crate::viewer::SplitMode::from_str(
                 &ctrl.get_prop("SplitMode").map(|v| v.as_str().to_owned()).unwrap_or_default(),
             );
@@ -6374,6 +6364,23 @@ fn viewer_fullscreen_overlay(
                 screen.height(),
             );
             let geom = crate::viewer::split_geometry(bounds, mode, percent);
+            // Each view's toolbar is there while the pointer is where it goes.
+            let pointer = viewer_fullscreen_pointer(aui.ctx(), &ctrl.id).map(|p| (p.x, p.y.max(screen.min.y)));
+            for (n, view) in [(1, Some(geom.view1)), (2, geom.view2)] {
+                let shown = view.is_some_and(|v| crate::viewer::toolbar_under(v, pointer));
+                full.set_prop(format!("_ToolbarShown{n}"), crate::model::PropValue::Bool(shown));
+            }
+
+            let painter = aui.painter().clone();
+            // An opaque ground: a form may be translucent, and a document
+            // filling a screen may not.
+            painter.rect_filled(screen, egui::CornerRadius::ZERO, Color32::from_gray(28));
+            crate::paint::draw_control(&painter, screen.min, &full, false, glass, alpha, 1.0, None);
+
+            // Its own id space: the copy in the form keeps the widget ids it
+            // has had all along, and two surfaces of one control must never
+            // share one.
+            let fs_id = egui::Id::new(("viewer-fullscreen-widgets", id));
             let to_rect = |r: crate::viewer::ViewRect| {
                 Rect::from_min_size(pos2(r.x, r.y), Vec2::new(r.w, r.h))
             };
@@ -6405,6 +6412,37 @@ fn viewer_fullscreen_overlay(
 }
 
 
+fn viewer_pointer_id(ctrl_id: &str) -> egui::Id {
+    egui::Id::new(("viewer-fullscreen-pointer", ctrl_id.to_ascii_uppercase()))
+}
+
+/// Where the pointer is over the fullscreen Viewer `ctrl_id`: what egui heard last, or what a native view on it said
+/// after that ([`viewer_pointer_over_page`]). `None` once it left the window; a finger that lifts has not left.
+fn viewer_fullscreen_pointer(ctx: &egui::Context, ctrl_id: &str) -> Option<egui::Pos2> {
+    let id = viewer_pointer_id(ctrl_id);
+    let kept = ctx.memory(|m| m.data.get_temp::<Option<egui::Pos2>>(id));
+    let at = ctx.input(|i| {
+        let touch = i.any_touches() || i.events.iter().any(|e| matches!(e, egui::Event::Touch { .. }));
+        i.events.iter().fold(kept.unwrap_or_else(|| i.pointer.latest_pos()), |at, e| match e {
+            egui::Event::PointerMoved(p) | egui::Event::PointerButton { pos: p, .. } => Some(*p),
+            egui::Event::PointerGone if !touch => None,
+            _ => at,
+        })
+    });
+    ctx.memory_mut(|m| m.data.insert_temp(id, at));
+    at
+}
+
+/// The pointer is at `pos` over the native view on the Viewer `ctrl_id` (an insight's page), which egui is not told of.
+/// It matters only while that Viewer is fullscreen.
+pub fn viewer_pointer_over_page(ctx: &egui::Context, ctrl_id: &str, pos: egui::Pos2) {
+    let id = viewer_pointer_id(ctrl_id);
+    if ctx.memory(|m| m.data.get_temp::<Option<egui::Pos2>>(id)).is_some() {
+        ctx.memory_mut(|m| m.data.insert_temp(id, Some(pos)));
+        ctx.request_repaint();
+    }
+}
+
 /// The area the Viewer `ctrl_id` covers its window with in fullscreen: what is drawn in it is that Viewer, so a host
 /// that hides a native view under whatever is drawn above it does not count this one.
 pub fn viewer_fullscreen_area(ctrl_id: &str) -> egui::Id {
@@ -6416,6 +6454,7 @@ pub fn viewer_fullscreen_area(ctrl_id: &str) -> egui::Id {
 /// Separate from the overlay because it must run on the frame the property
 /// turns OFF, which is precisely the frame the overlay is not drawn.
 fn viewer_release_fullscreen(ctx: &egui::Context, id: &str) {
+    ctx.memory_mut(|m| m.data.remove::<Option<egui::Pos2>>(viewer_pointer_id(id)));
     let asked = egui::Id::new(("viewer-fullscreen-asked", id));
     if ctx.memory(|m| m.data.get_temp::<bool>(asked)).unwrap_or(false) {
         ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
@@ -6637,6 +6676,7 @@ fn viewer_view_interactive(
         // the last paint produced.
         &vw::ChromeOpts {
             fullscreen: st.fullscreen,
+            toolbar_shown: st.toolbar_shown,
             streamed: chromeless,
             filmstrip: st.filmstrip_shown(),
             find_open: st.find_open,
@@ -6745,7 +6785,10 @@ fn viewer_view_interactive(
     // decide whether an event fires.
     let mut zoomed_by_wheel = false;
     let mut card_active = false;
-    let over_content = pointer.is_some_and(|p| content_rect.contains(p));
+    // A fullscreen view's toolbar lies over the document: what is under it does not answer the pointer.
+    let over_toolbar = st.fullscreen
+        && chrome.toolbar.is_some_and(|t| pointer.is_some_and(|p| to_rect(t).contains(p)));
+    let over_content = pointer.is_some_and(|p| content_rect.contains(p)) && !over_toolbar;
 
     // ── R16/R17: the toolbar. Sensed before the paint so a press acts on
     // the frame it happened, and each button carries its own tooltip
@@ -6754,7 +6797,7 @@ fn viewer_view_interactive(
         .toolbar
         .map(vw::toolbar_slots)
         .unwrap_or_default();
-    let mut toolbar_busy = false;
+    let mut toolbar_busy = over_toolbar;
     for (action, slot) in &toolbar_slots {
         let r = to_rect(*slot);
         let br = ui
@@ -7168,7 +7211,7 @@ fn viewer_view_interactive(
     let card_opened = resp.double_clicked();
     if enabled && (resp.clicked() || card_opened) && !slider_busy && !grip_busy {
         if let Some(p) = pointer {
-            if view_mode == vw::ViewMode::Cards && content_rect.contains(p) {
+            if view_mode == vw::ViewMode::Cards && content_rect.contains(p) && !over_toolbar {
                 let local = p - content_rect.min;
                 let col = ((local.x - vw::CARD_GAP) / (card_grid.card_w + vw::CARD_GAP)).floor();
                 let row = ((local.y + live.scroll.offset() - vw::CARD_GAP)
@@ -16267,6 +16310,54 @@ mod tests {
         out.events.iter().map(|e| e.event.clone()).collect()
     }
 
+    /// Fullscreen has no toolbar until the pointer is where it goes, and none again as soon as it leaves (operator,
+    /// 2026-12-26). It works while it is there: its Fullscreen button leads out. A native view on the page, which egui
+    /// hears nothing from, says where the pointer is by itself.
+    #[test]
+    fn a_fullscreen_viewer_shows_its_toolbar_where_the_pointer_asks_for_it() {
+        let text = PropValue::String("A document.".into());
+        let mut h = ViewerHarness::new(Vec2::new(760.0, 520.0), 700, 440, &[("Source", text.clone()), ("View1Source", text), ("Fullscreen", PropValue::Bool(true))]);
+        let shown = |h: &ViewerHarness| crate::paint::viewer_measurements(&h.ctx, "VWR-1", 0).and_then(|m| m.chrome).and_then(|c| c.toolbar);
+        let move_to = |h: &mut ViewerHarness, t: f64, x: f32, y: f32| {
+            h.frame(t, vec![egui::Event::PointerMoved(Pos2::new(x, y))]);
+        };
+        h.frame(0.0, vec![]);
+        assert!(shown(&h).is_none(), "away at first");
+        move_to(&mut h, 0.1, 300.0, 200.0);
+        assert!(shown(&h).is_none(), "and with the pointer over the document");
+        move_to(&mut h, 0.2, 300.0, 6.0);
+        let band = shown(&h).expect("there with the pointer in its place");
+        let content = crate::paint::viewer_content_rect(&h.ctx, "VWR-1");
+        assert!(content.is_none_or(|c| c.min.y >= band.bottom()), "a native view stays below it: {content:?}");
+        h.frame(0.3, vec![]);
+        assert!(shown(&h).is_some(), "it stays while the pointer rests there");
+        move_to(&mut h, 0.4, 300.0, crate::viewer::TOOLBAR_HEIGHT + 2.0);
+        assert!(shown(&h).is_none(), "and goes as soon as the pointer leaves");
+        move_to(&mut h, 0.5, 300.0, 6.0);
+        h.frame(0.6, vec![egui::Event::PointerGone]);
+        assert!(shown(&h).is_none(), "or leaves the window");
+
+        viewer_pointer_over_page(&h.ctx, "vwr-1", Pos2::new(300.0, 10.0));
+        h.frame(0.7, vec![]);
+        assert!(shown(&h).is_some(), "a page that hides the pointer from egui says where it is");
+        viewer_pointer_over_page(&h.ctx, "VWR-1", Pos2::new(300.0, 90.0));
+        h.frame(0.8, vec![]);
+        assert!(shown(&h).is_none());
+
+        // Its Fullscreen button leads out.
+        move_to(&mut h, 0.9, 300.0, 6.0);
+        let slot = crate::viewer::toolbar_slots(shown(&h).unwrap()).into_iter().find(|(a, _)| *a == crate::viewer::ToolbarAction::Fullscreen).unwrap().1;
+        let at = Pos2::new(slot.x + slot.w / 2.0, slot.y + slot.h / 2.0);
+        let press = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        h.frame(1.0, vec![egui::Event::PointerMoved(at)]);
+        h.frame(1.1, vec![press(true)]);
+        h.frame(1.2, vec![press(false)]);
+        h.frame(1.3, vec![]);
+        assert!(!h.controls[0].get_prop("Fullscreen").map(|v| v.as_bool()).unwrap_or(true), "the button leaves fullscreen");
+        assert!(shown(&h).is_some(), "and in a window the toolbar is always there");
+        assert!(h.controls[0].get_prop("_ToolbarShown1").is_none(), "nothing of it is kept on the control");
+    }
+
     /// Every page-number label a Viewer painted this frame, as `(x, y)`.
     /// Card and thumbnail faces both carry one, so counting them counts the
     /// faces without guessing at rect sizes.
@@ -17096,10 +17187,9 @@ mod tests {
             }
         }
 
-        // `onFullscreenExited` cannot be a second click on the same
-        // button: **R15 hides the toolbar in fullscreen**, so the button is
-        // not there to click. Esc is the documented way out (R13), and this
-        // is the row that says so.
+        // `onFullscreenExited` by Esc, the way out with the pointer over the
+        // document (R13): **R15 takes the toolbar away in fullscreen** until
+        // the pointer is where it goes.
         {
             let mut h = ViewerHarness::new(
                 Vec2::new(760.0, 520.0),

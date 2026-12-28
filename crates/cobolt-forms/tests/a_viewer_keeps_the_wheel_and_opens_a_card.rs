@@ -713,7 +713,7 @@ fn leaving_fullscreen_by_the_toolbar_does_not_ping_pong() {
                     c: &mut cobolt_forms::model::Control,
                     platform: &mut Option<bool>,
                     pending: &mut Option<bool>,
-                    click: Option<egui::Pos2>|
+                    events: Vec<egui::Event>|
      -> Vec<String> {
         if let Some(on) = pending.take() {
             *platform = Some(on);
@@ -723,9 +723,7 @@ fn leaving_fullscreen_by_the_toolbar_does_not_ping_pong() {
         let mut input = egui::RawInput::default();
         input.screen_rect = Some(Rect::from_min_size(pos2(0.0, 0.0), FORM));
         input.viewports.entry(egui::ViewportId::ROOT).or_default().fullscreen = *platform;
-        if let Some(at) = click {
-            input.events = click_at(at);
-        }
+        input.events = events;
         let mut written: Vec<String> = Vec::new();
         let mut full = ctx.run_ui(input, |root| {
             egui::CentralPanel::default().frame(egui::Frame::NONE).show(root, |ui| {
@@ -781,26 +779,29 @@ fn leaving_fullscreen_by_the_toolbar_does_not_ping_pong() {
         pos2(slot.x + slot.w / 2.0, slot.y + slot.h / 2.0)
     };
 
-    step(&ctx, &mut c, &mut platform, &mut pending, None);
+    step(&ctx, &mut c, &mut platform, &mut pending, vec![]);
 
     // ── IN, by the in-form toolbar button ──
-    let entered = step(&ctx, &mut c, &mut platform, &mut pending, Some(button_at(40.0, 40.0, 700.0)));
+    let entered = step(&ctx, &mut c, &mut platform, &mut pending, click_at(button_at(40.0, 40.0, 700.0)));
     println!("  click in  -> wrote {entered:?}");
     assert_eq!(entered, vec!["true".to_string()], "the button turns it on");
     for _ in 0..4 {
-        step(&ctx, &mut c, &mut platform, &mut pending, None);
+        step(&ctx, &mut c, &mut platform, &mut pending, vec![]);
     }
     assert_eq!(platform, Some(true), "the window is fullscreen by now");
 
     // ── OUT, by the overlay's toolbar button ──
-    let left = step(&ctx, &mut c, &mut platform, &mut pending, Some(button_at(0.0, 0.0, FORM.x)));
+    // It is away until the pointer is where it goes (operator, 2026-12-26), so the pointer gets there first.
+    let button = button_at(0.0, 0.0, FORM.x);
+    step(&ctx, &mut c, &mut platform, &mut pending, vec![egui::Event::PointerMoved(button)]);
+    let left = step(&ctx, &mut c, &mut platform, &mut pending, click_at(button));
     println!("  click out -> wrote {left:?}");
     assert_eq!(left, vec!["false".to_string()], "the button turns it off");
 
     // ── and it STAYS off. This is the loop, and where it showed itself. ──
     let mut after: Vec<String> = Vec::new();
     for i in 0..12 {
-        let w = step(&ctx, &mut c, &mut platform, &mut pending, None);
+        let w = step(&ctx, &mut c, &mut platform, &mut pending, vec![]);
         if !w.is_empty() {
             after.push(format!("frame {i}: {w:?}"));
         }

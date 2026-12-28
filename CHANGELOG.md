@@ -1,6 +1,11 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.321 — 2026-12-26
+
+- In fullscreen, the Viewer's toolbar is hidden. It appears while the mouse is where it goes, at the top of each view, and disappears as soon as the mouse leaves. It lies over the document, which does not move; an insight's page starts below it while it is there. In split view each view has its own. `Esc` leaves fullscreen as before.
+- In fullscreen, the Find bar is at the foot of the view.
+
 ## 2.1.320 — 2026-12-26
 
 - Fixed: an insight in the Viewer of a desktop form showed nothing in fullscreen (BUG-042). Fullscreen draws the Viewer above the form, and the insight's page was hidden under it, as it is under an open menu.

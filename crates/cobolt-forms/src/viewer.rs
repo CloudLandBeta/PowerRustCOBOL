@@ -1807,8 +1807,10 @@ pub const SLIDER_MARGIN: f32 = 8.0;
 /// What a single view is currently showing, as far as its chrome cares.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ChromeOpts {
-    /// R15 — fullscreen hides the toolbar entirely.
+    /// R15 — fullscreen takes the toolbar away.
     pub fullscreen: bool,
+    /// In fullscreen, the pointer is where the toolbar goes ([`toolbar_under`]), so it is there, over the document.
+    pub toolbar_shown: bool,
     /// `Layout = Streamed` (§8.8) — one content pane, no chrome at all.
     /// Honoured here from the start so T35 is a paint change, not a second
     /// geometry model that could disagree with this one.
@@ -1822,14 +1824,14 @@ pub struct ChromeOpts {
 
 impl Default for ChromeOpts {
     fn default() -> Self {
-        Self { fullscreen: false, streamed: false, filmstrip: None, find_open: false }
+        Self { fullscreen: false, toolbar_shown: false, streamed: false, filmstrip: None, find_open: false }
     }
 }
 
 /// Where each piece of a view's chrome lands inside `bounds`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ChromeLayout {
-    /// The toolbar band — `None` under fullscreen (R15) or `Streamed`.
+    /// The toolbar band — `None` under `Streamed`, and under fullscreen (R15) while the pointer is not in its place.
     pub toolbar: Option<ViewRect>,
     /// The Find bar (R26) — `None` when closed, and always `None` under
     /// `Streamed`, which shows no Find chrome at all (§8.8/AC25).
@@ -1845,21 +1847,21 @@ pub struct ChromeLayout {
     pub slider: ViewRect,
 }
 
+/// Whether the pointer is where the toolbar of a view of `bounds` goes: in fullscreen, what brings it.
+pub fn toolbar_under(bounds: ViewRect, pointer: Option<(f32, f32)>) -> bool {
+    pointer.is_some_and(|(x, y)| x >= bounds.x && x <= bounds.right() && y >= bounds.y && y <= bounds.y + TOOLBAR_HEIGHT)
+}
+
 /// Splits a view's rect into toolbar / filmstrip / content / slider, in that
 /// docking order. One function, used by every surface, so each of those facts
 /// is checked once rather than repeated at each call site.
 ///
-/// **`fullscreen` no longer takes the toolbar away**, and the reason is that
-/// what fullscreen MEANS changed (operator, 2026-09-20: "Fullscreen is not
-/// working as it is supposed to. It is maximizing the view inside the viewer
-/// instead of the entire screen"). Hiding the toolbar bought the document a
-/// toolbar's height out of a control; it buys nothing out of a whole screen,
-/// and it costs the only visible way back — a fullscreen view whose exit is an
-/// unadvertised `Esc` is a trap. The button stays, drawn pressed, and pressing
-/// it returns.
+/// **In fullscreen the toolbar is away until the pointer asks for it** (operator, 2026-12-26: "Viewer toolbar must not
+/// show when in full screen, though it would appear if the mouse is over its area on top"). The document has the whole
+/// screen and does not move when the toolbar comes and goes: the band lies over its first lines. It carries the button
+/// that leads out, so the way back is one move of the mouse away, beside `Esc`.
 ///
-/// The field is kept because a caller still says whether this view is the
-/// fullscreen one; it simply no longer decides the chrome.
+/// The Find bar would share the band's place, so in fullscreen it is at the foot of the view.
 pub fn chrome_layout(bounds: ViewRect, opts: &ChromeOpts) -> ChromeLayout {
     if opts.streamed {
         return ChromeLayout {
@@ -1874,24 +1876,30 @@ pub fn chrome_layout(bounds: ViewRect, opts: &ChromeOpts) -> ChromeLayout {
     let mut y = bounds.y;
     let mut remaining_h = bounds.h;
 
-    let toolbar = if remaining_h < TOOLBAR_HEIGHT * 2.0 {
+    let toolbar = if remaining_h < TOOLBAR_HEIGHT * 2.0 || (opts.fullscreen && !opts.toolbar_shown) {
         None
     } else {
         let r = ViewRect::new(bounds.x, y, bounds.w, TOOLBAR_HEIGHT);
-        y += TOOLBAR_HEIGHT;
-        remaining_h -= TOOLBAR_HEIGHT;
+        if !opts.fullscreen {
+            y += TOOLBAR_HEIGHT;
+            remaining_h -= TOOLBAR_HEIGHT;
+        }
         Some(r)
     };
 
     // R26: the bar sits under the toolbar, above the content. It never
     // depended on the toolbar being there — Find is a reader's tool, not part
-    // of the chrome — which is why nothing here changed when fullscreen
-    // stopped taking the toolbar away.
+    // of the chrome. In fullscreen it is at the foot, out of the place where
+    // the toolbar comes and goes.
     let find_bar = if opts.find_open && remaining_h > FIND_BAR_HEIGHT * 2.0 {
-        let r = ViewRect::new(bounds.x, y, bounds.w, FIND_BAR_HEIGHT);
-        y += FIND_BAR_HEIGHT;
         remaining_h -= FIND_BAR_HEIGHT;
-        Some(r)
+        if opts.fullscreen {
+            Some(ViewRect::new(bounds.x, bounds.bottom() - FIND_BAR_HEIGHT, bounds.w, FIND_BAR_HEIGHT))
+        } else {
+            let r = ViewRect::new(bounds.x, y, bounds.w, FIND_BAR_HEIGHT);
+            y += FIND_BAR_HEIGHT;
+            Some(r)
+        }
     } else {
         None
     };
@@ -6367,18 +6375,6 @@ mod nav_tests {
 
     // ── Chrome geometry, fullscreen (R15, R16, AC5) ─────────────────────
 
-    /// **Fullscreen keeps the toolbar**, because fullscreen changed meaning.
-    ///
-    /// This test used to assert the opposite, and was right to while
-    /// "fullscreen" meant the control's own rect with the chrome taken away:
-    /// a toolbar's height out of a control is worth having. It is worth
-    /// nothing out of a whole screen, and it costs the only visible way back —
-    /// a fullscreen view whose exit is an unadvertised `Esc` is a trap
-    /// (operator, 2026-09-20).
-    ///
-    /// Inverted rather than deleted: the fact it guards is still a fact, it is
-    /// just the other one now, and a layout that silently stopped placing a
-    /// toolbar would otherwise have nothing to catch it.
     /// **Which characters of which run a selection covers** — the whole of the
     /// awkward part, decided once and checked here rather than at the paint.
     ///
@@ -6452,28 +6448,31 @@ mod nav_tests {
         assert_eq!(TextSelection::all(&[]), TextSelection::default());
     }
 
+    /// Fullscreen gives the document the whole view, and the toolbar comes over it, where the pointer is, without
+    /// moving it (operator, 2026-12-26).
     #[test]
-    fn a_fullscreen_view_keeps_the_toolbar_that_lets_the_reader_leave() {
+    fn a_fullscreen_view_has_its_toolbar_only_under_the_pointer() {
         let bounds = ViewRect::new(0.0, 0.0, 800.0, 600.0);
         let windowed = chrome_layout(bounds, &ChromeOpts::default());
-        let full = chrome_layout(bounds, &ChromeOpts { fullscreen: true, ..Default::default() });
-        println!(
-            "windowed: toolbar {:?}, content {:.0} pt tall; fullscreen: toolbar {:?}, content {:.0} pt tall",
-            windowed.toolbar.map(|t| t.h),
-            windowed.content.h,
-            full.toolbar.map(|t| t.h),
-            full.content.h
-        );
-        assert!(windowed.toolbar.is_some(), "the toolbar shows when not fullscreen");
-        assert!(
-            full.toolbar.is_some(),
-            "fullscreen must keep the toolbar — it carries the way out"
-        );
-        assert_eq!(
-            full.content.h, windowed.content.h,
-            "and the content keeps exactly the height it had: the chrome no \
-             longer moves when fullscreen is entered, only the WINDOW does"
-        );
+        let full = |toolbar_shown| chrome_layout(bounds, &ChromeOpts { fullscreen: true, toolbar_shown, ..Default::default() });
+        let (away, shown) = (full(false), full(true));
+        assert!(windowed.toolbar.is_some() && away.toolbar.is_none());
+        assert_eq!(shown.toolbar, windowed.toolbar, "it comes to the place it has in a window");
+        assert_eq!(away.content.y, 0.0);
+        assert_eq!(away.content.h, windowed.content.h + TOOLBAR_HEIGHT, "the document takes its height");
+        assert_eq!(shown.content, away.content, "and does not move when it comes");
+
+        // The place it answers in is its own band, edge to edge, and nothing below it.
+        for (at, want) in [((400.0, 0.0), true), ((0.0, 33.0), true), ((400.0, TOOLBAR_HEIGHT + 1.0), false), ((400.0, 300.0), false), ((900.0, 5.0), false)] {
+            assert_eq!(toolbar_under(bounds, Some(at)), want, "{at:?}");
+        }
+        assert!(!toolbar_under(bounds, None), "no pointer, no toolbar");
+
+        // The Find bar keeps out of the band's place.
+        let find = chrome_layout(bounds, &ChromeOpts { fullscreen: true, toolbar_shown: true, find_open: true, ..Default::default() });
+        let bar = find.find_bar.expect("the Find bar");
+        assert_eq!(bar.bottom(), bounds.bottom());
+        assert!(bar.y >= find.slider.bottom() && find.content.y == 0.0);
     }
 
     #[test]

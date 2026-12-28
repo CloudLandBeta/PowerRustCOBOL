@@ -97,6 +97,13 @@ pub fn host_script(language: &str) -> String {
   const pending = new Map();
   let next = 1;
   const post = (o) => window.ipc.postMessage(JSON.stringify(o));
+  // The form does not hear the pointer over this page: near the top it is told, for a fullscreen Viewer's toolbar.
+  let near = false;
+  addEventListener('mousemove', (e) => {
+    const now = e.clientY < 96;
+    if (now || near) post({ pointer: [e.clientX, e.clientY, innerHeight] });
+    near = now;
+  }, { capture: true, passive: true });
   Object.defineProperty(globalThis, '__prInsightAnswer', {
     value: (id, ok, text) => {
       const p = pending.get(id);
@@ -144,6 +151,23 @@ pub fn wish(body: &Value) -> Option<Wish> {
     }
     let files = cobolt_forms::viewer_insight::saved_files(&body.get("save")?.to_string());
     (!files.is_empty()).then_some(Wish::Save(files))
+}
+
+/// Where the page says the pointer is, in its own points, and the height the page had then; `None` for anything else.
+pub fn pointer(body: &Value) -> Option<[f64; 3]> {
+    let at = body.get("pointer")?.as_array()?;
+    match at.as_slice() {
+        [x, y, height] => Some([x.as_f64()?, y.as_f64()?, height.as_f64()?]),
+        _ => None,
+    }
+}
+
+/// Where in the window (egui points) the page at `bounds` (left, top, width and height) says the pointer is. Counted
+/// from the foot of the page: a toolbar that comes or goes moves the top, and what the page said just before would be
+/// read a toolbar's height wrong.
+pub fn pointer_in_window(bounds: [f64; 4], [x, y, height]: [f64; 3], zoom: f32) -> egui::Pos2 {
+    let [left, top, _, tall] = bounds;
+    egui::pos2((left + x) as f32 / zoom, (top + tall - height + y) as f32 / zoom)
 }
 
 /// The dialog that asks where `files` go: a name for one, a folder for several.
@@ -421,12 +445,14 @@ pub mod native {
     use wry::http::{header, Response};
     use wry::{Rect, WebView, WebViewBuilder};
 
-    use super::{answer_script, bundle_path, call_backend, checked_frame, host_script, wish, Wish, is_bundle_url, page_note, page_url, serve, slicers_script, start_page_script, view_init_script, view_script, PageNote, PageView, Shown, SCHEME};
+    use super::{pointer, answer_script, bundle_path, call_backend, checked_frame, host_script, wish, Wish, is_bundle_url, page_note, page_url, serve, slicers_script, start_page_script, view_init_script, view_script, PageNote, PageView, Shown, SCHEME};
 
     enum Inbound {
         Call { id: u64, frame: String },
         Note(PageNote),
         Wish(Wish),
+        /// The pointer, as [`pointer`] reads it.
+        Pointer([f64; 3]),
     }
 
     /// A Viewer's insight page.
@@ -457,6 +483,8 @@ pub mod native {
         in_flight: usize,
         /// What its reader pressed since the last look: Print, or Export with its files.
         wishes: Vec<Wish>,
+        /// Where the page last said the pointer is, since the last look.
+        pointer: Option<[f64; 3]>,
     }
 
     impl InsightWebView {
@@ -489,7 +517,7 @@ pub mod native {
                     let Ok(body) = serde_json::from_str::<serde_json::Value>(request.body()) else { return };
                     let item = match (body.get("call").and_then(serde_json::Value::as_u64), body.get("frame").and_then(serde_json::Value::as_str)) {
                         (Some(id), Some(frame)) => Some(Inbound::Call { id, frame: frame.to_string() }),
-                        _ => wish(&body).map(Inbound::Wish).or_else(|| page_note(&body).map(Inbound::Note)),
+                        _ => pointer(&body).map(Inbound::Pointer).or_else(|| wish(&body).map(Inbound::Wish)).or_else(|| page_note(&body).map(Inbound::Note)),
                     };
                     if let Some(item) = item {
                         to_inbox.lock().unwrap_or_else(|e| e.into_inner()).push(item);
@@ -498,7 +526,7 @@ pub mod native {
                 });
             let webview = builder.build_as_child(window).map_err(|e| format!("the insight's web view could not be made: {e}"))?;
             let (answers_tx, answers) = mpsc::channel();
-            Ok(InsightWebView { webview, shown, caller, inbox, answers_tx, answers, bounds: None, visible: false, filters: None, ask: String::new(), view, ready: false, heard: false, asked: Default::default(), ctx, waiting: Default::default(), in_flight: 0, wishes: Vec::new() })
+            Ok(InsightWebView { webview, shown, caller, inbox, answers_tx, answers, bounds: None, visible: false, filters: None, ask: String::new(), view, ready: false, heard: false, asked: Default::default(), ctx, waiting: Default::default(), in_flight: 0, wishes: Vec::new(), pointer: None })
         }
 
         /// Place the web view on `rect` (egui points; the window's logical points are these times
@@ -561,7 +589,7 @@ pub mod native {
         pub fn pump(&mut self) -> Vec<PageNote> {
             let items: Vec<Inbound> = std::mem::take(&mut *self.inbox.lock().unwrap_or_else(|e| e.into_inner()));
             let mut notes = Vec::new();
-            self.heard |= !items.is_empty();
+            self.heard |= items.iter().any(|i| !matches!(i, Inbound::Pointer(..)));
             for item in items {
                 match item {
                     Inbound::Call { id, frame } => match checked_frame(&frame, &self.shown) {
@@ -584,6 +612,7 @@ pub mod native {
                     }
                     Inbound::Note(n) => notes.push(n),
                     Inbound::Wish(w) => self.wishes.push(w),
+                    Inbound::Pointer(at) => self.pointer = Some(at),
                 }
             }
             while let Ok((id, answer)) = self.answers.try_recv() {
@@ -602,6 +631,11 @@ pub mod native {
                 });
             }
             notes
+        }
+
+        /// Where the page said the pointer is since the last look, in the window's egui points.
+        pub fn take_pointer(&mut self, zoom: f32) -> Option<egui::Pos2> {
+            Some(super::pointer_in_window(self.bounds?, self.pointer.take()?, zoom))
         }
 
         /// What its reader pressed since the last look.
@@ -679,6 +713,9 @@ pub mod native {
                     slot.page = *number;
                 }
                 out.extend(effects_of(&note, &f.ctrl_id, &f.pages).into_iter().map(|e| (f.owner.clone(), e)));
+            }
+            if let Some(at) = slot.view.take_pointer(ctx.zoom_factor()) {
+                cobolt_forms::render::viewer_pointer_over_page(ctx, &f.ctrl_id, at);
             }
             let dialog = format!("insightexport:{key}");
             for w in slot.view.take_wishes() {
@@ -1116,6 +1153,13 @@ mod tests {
         assert_eq!(page_note(&serde_json::json!({"note": "later"})), None);
         assert_eq!(answer_script(7, &Ok("{\"a\":\"</script>\"}".into())), r#"__prInsightAnswer(7, true, "{\"a\":\"</script>\"}")"#);
         assert_eq!(answer_script(8, &Err("no".into())), r#"__prInsightAnswer(8, false, "no")"#);
+        assert_eq!(pointer(&serde_json::json!({ "pointer": [12, 3.5, 600] })), Some([12.0, 3.5, 600.0]));
+        // The same place on the screen, said by the page before the toolbar came (600 tall) and after (566).
+        for (top, tall) in [(0.0, 600.0), (34.0, 566.0)] {
+            assert_eq!(pointer_in_window([10.0, top, 800.0, tall], [12.0, 60.0, 600.0], 1.0), pos2(22.0, 60.0));
+            assert_eq!(pointer_in_window([10.0, top, 800.0, tall], [12.0, 26.0, 566.0], 1.0), pos2(22.0, 60.0));
+        }
+        assert!(pointer(&serde_json::json!({ "pointer": [12, 3.5] })).is_none() && pointer(&serde_json::json!({ "print": true })).is_none());
         let script = host_script("pt-BR");
         assert!(script.contains("prInsightHost") && script.contains("window.ipc.postMessage") && script.contains(r#"language: "pt-BR","#), "{script}");
     }

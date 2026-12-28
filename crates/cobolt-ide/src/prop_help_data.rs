@@ -6882,12 +6882,12 @@ pub static PROP_HELP: &[PropHelp] = &[
         "En pratique en lecture seule : le format que le Viewer a détecté pour le document chargé, parmi Text, Markdown, Image, Pdf ou HtmlSubset. Défini au chargement.",
     ] },
     PropHelp { ty: "Viewer", prop: "Fullscreen", text: [
-        "While on, the toolbar is hidden and the document takes its height. Esc leaves fullscreen; a second Esc returns Zoom to 100 %. Off by default.",
-        "Mientras está activado, la barra de herramientas se oculta y el documento ocupa su altura. Esc sale de pantalla completa; un segundo Esc devuelve Zoom al 100 %. Desactivado por defecto.",
-        "Enquanto ativado, a barra de ferramentas some e o documento ocupa sua altura. Esc sai da tela cheia; um segundo Esc volta o Zoom a 100 %. Desativado por padrão.",
-        "オンの間はツールバーが隠れ、文書がその高さまで広がります。Esc で全画面を解除し、もう一度 Esc で Zoom が 100 % に戻ります。既定はオフ。",
-        "开启时隐藏工具栏，文档占用其高度。按 Esc 退出全屏；再按一次 Esc 将 Zoom 恢复为 100 %。默认关闭。",
-        "Activé, la barre d'outils est masquée et le document prend sa hauteur. Échap quitte le plein écran ; un second Échap ramène Zoom à 100 %. Désactivé par défaut.",
+        "While on, the toolbar is hidden and the document takes its height; move the mouse to the top to see it. Esc leaves fullscreen; a second Esc returns Zoom to 100 %. Off by default.",
+        "Mientras está activado, la barra de herramientas se oculta y el documento ocupa su altura; lleve el ratón arriba para verla. Esc sale de pantalla completa; un segundo Esc devuelve Zoom al 100 %. Desactivado por defecto.",
+        "Enquanto ativado, a barra de ferramentas some e o documento ocupa sua altura; leve o mouse ao topo para vê-la. Esc sai da tela cheia; um segundo Esc volta o Zoom a 100 %. Desativado por padrão.",
+        "オンの間はツールバーが隠れ、文書がその高さまで広がります。マウスを上端に動かすと表示されます。Esc で全画面を解除し、もう一度 Esc で Zoom が 100 % に戻ります。既定はオフ。",
+        "开启时隐藏工具栏，文档占用其高度；将鼠标移到顶部即可显示。按 Esc 退出全屏；再按一次 Esc 将 Zoom 恢复为 100 %。默认关闭。",
+        "Activé, la barre d'outils est masquée et le document prend sa hauteur ; amenez la souris en haut pour la voir. Échap quitte le plein écran ; un second Échap ramène Zoom à 100 %. Désactivé par défaut.",
     ] },
     PropHelp { ty: "Viewer", prop: "HistoryList", text: [
         "Read-only, Streamed layout: up to ten past conversations, one id|title per line, for your own UI to list. It never holds a conversation's content.",

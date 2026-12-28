@@ -6151,7 +6151,12 @@ fn draw_control_body(
             );
             let (painted, _) = draw_viewer_views(painter, rect, ctrl, mode, percent, &states, ink, face_alpha);
             if let Some(chrome) = painted.first().and_then(|r| r.chrome.as_ref()) {
-                record_viewer_content(painter, &ctrl.id, egui_rect_of(chrome.content));
+                // A native view placed on the content would cover a toolbar that lies over it: it starts below.
+                let mut content = egui_rect_of(chrome.content);
+                if let Some(band) = chrome.toolbar {
+                    content.min.y = content.min.y.max(band.bottom());
+                }
+                record_viewer_content(painter, &ctrl.id, content);
             }
             if let Some(shadow) = regular_shadow.as_ref().filter(|shadow| shadow.overlay) {
                 draw_regular_drop_shadow(painter, shadow, face_alpha);
@@ -11782,6 +11787,9 @@ pub(crate) struct ViewerPaintState<'a> {
     pub card_size_pct: i64,
     pub filmstrip: Option<f32>,
     pub fullscreen: bool,
+    /// In fullscreen, the pointer is where this view's toolbar goes (`_ToolbarShown1`, `_ToolbarShown2`, which only the
+    /// fullscreen overlay sets, on the copy of the control it draws).
+    pub toolbar_shown: bool,
     /// `SplitMode != None` — the Split button's pressed state. Split view
     /// itself is T16; the toolbar has to report the state either way.
     pub split: bool,
@@ -11878,6 +11886,7 @@ impl<'a> ViewerPaintState<'a> {
                     }
                 }),
             fullscreen: boolean("Fullscreen"),
+            toolbar_shown: boolean(&format!("_ToolbarShown{}", view_index + 1)),
             split: !text("SplitMode").unwrap_or_else(|| "None".into()).trim().eq_ignore_ascii_case("None"),
             find_open: boolean(&v("FindOpen")),
             find_text: text(&v("SearchText")).unwrap_or_default(),
@@ -12127,6 +12136,26 @@ pub(crate) fn draw_viewer(
     ctrl: &Control,
     st: &ViewerPaintState<'_>,
 ) -> ViewerPaintResult {
+    let mut result = draw_viewer_page(painter, rect, ctrl, st);
+    // In fullscreen the toolbar lies over the document, so it is drawn after it, on an opaque ground.
+    if let Some(band) = result.chrome.and_then(|c| c.toolbar).filter(|_| st.fullscreen) {
+        let face = viewer_face_tone(painter.ctx(), ctrl);
+        let band = egui_rect_of(band);
+        painter.rect_filled(band, egui::CornerRadius::ZERO, face.to_opaque());
+        let a = (st.alpha_mul.clamp(0.0, 1.0) * 255.0) as u8;
+        result.toolbar_hits = draw_viewer_toolbar_band(painter, band, st, face, crate::map_tiles::readable_ink(face), a);
+        viewer_stash_measurements(painter.ctx(), &ctrl.id, st.view_index, &result);
+    }
+    result
+}
+
+/// [`draw_viewer`], but for the toolbar of a fullscreen view.
+fn draw_viewer_page(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    ctrl: &Control,
+    st: &ViewerPaintState<'_>,
+) -> ViewerPaintResult {
     let ctx = painter.ctx();
     let alpha_mul = st.alpha_mul;
     let a = (alpha_mul.clamp(0.0, 1.0) * 255.0) as u8;
@@ -12190,6 +12219,7 @@ pub(crate) fn draw_viewer(
         view_rect_of(rect),
         &crate::viewer::ChromeOpts {
             fullscreen: st.fullscreen,
+            toolbar_shown: st.toolbar_shown,
             // A Kiosk insight wears no chrome, as `Streamed` does: the page is the whole view.
             streamed: st.is_streamed() || st.kiosk,
             filmstrip: st.filmstrip_shown(),
@@ -12202,7 +12232,7 @@ pub(crate) fn draw_viewer(
         ..Default::default()
     };
 
-    if let Some(band) = chrome.toolbar {
+    if let Some(band) = chrome.toolbar.filter(|_| !st.fullscreen) {
         result.toolbar_hits =
             draw_viewer_toolbar_band(painter, egui_rect_of(band), st, face, face_ink, a);
     }
@@ -22028,6 +22058,7 @@ mod theme_render_tests {
             card_size_pct: 55,
             filmstrip: None,
             fullscreen: false,
+            toolbar_shown: false,
             split: false,
             find_open: false,
             find_text: String::new(),
@@ -22164,6 +22195,7 @@ mod theme_render_tests {
                 crate::viewer::ViewRect::new(rect.min.x, rect.min.y, rect.width(), rect.height()),
                 &crate::viewer::ChromeOpts {
                     fullscreen: false,
+                    toolbar_shown: false,
                     streamed: layout == "Streamed",
                     filmstrip: Some(crate::viewer::FILMSTRIP_DEFAULT_WIDTH),
                     find_open: true,
@@ -22216,21 +22248,14 @@ mod theme_render_tests {
         }
     }
 
-    /// Spec 058 T12 — the toolbar is a painted band, and fullscreen **keeps**
-    /// it. Checked on the SHAPES, not on the geometry helper alone:
-    /// `chrome_layout` says where the band is placed, and this says something
-    /// actually draws it there.
-    ///
-    /// The assertion is inverted from what it was, because the word changed
-    /// meaning: fullscreen is a WINDOW now, not a way of reclaiming a toolbar's
-    /// height from a control (operator, 2026-09-20). See
-    /// `a_fullscreen_view_keeps_the_toolbar_that_lets_the_reader_leave` for the
-    /// geometry half of the same fact.
+    /// Spec 058 T12, R15 — the toolbar is a painted band, away in fullscreen until the pointer is where it goes, and then
+    /// over the document. Checked on the SHAPES, not on the geometry helper alone: `chrome_layout` says where the band
+    /// is placed, and this says something actually draws it there, last.
     #[test]
-    fn a_fullscreen_view_still_paints_the_toolbar_band_that_leads_out() {
+    fn a_fullscreen_view_paints_its_toolbar_only_under_the_pointer() {
         let content = ViewerPageContent::Text("A document.".into());
         let rect = egui::Rect::from_min_size(Pos2::new(10.0, 10.0), Vec2::new(400.0, 300.0));
-        let band_rects = |fullscreen: bool| -> Vec<egui::Rect> {
+        let band_rects = |fullscreen: bool, toolbar_shown: bool| -> Vec<egui::Rect> {
             let ctx = egui::Context::default();
             let ctrl = Control::new("V1", crate::model::ControlType::Viewer, 0, 0);
             let mut input = egui::RawInput::default();
@@ -22240,6 +22265,7 @@ mod theme_render_tests {
                     let painter = ui.painter().clone();
                     let mut st = test_viewer_state(&content, "Web", 14.0);
                     st.fullscreen = fullscreen;
+                    st.toolbar_shown = toolbar_shown;
                     draw_viewer(&painter, rect, &ctrl, &st);
                 });
             });
@@ -22265,21 +22291,10 @@ mod theme_render_tests {
             found
         };
 
-        let windowed = band_rects(false);
-        let fullscreen = band_rects(true);
-        println!(
-            "toolbar bands painted: windowed {} {:?}, fullscreen {}",
-            windowed.len(),
-            windowed.first().map(|r| (r.width(), r.height())),
-            fullscreen.len()
-        );
-        assert_eq!(windowed.len(), 1, "the toolbar band is painted when not fullscreen");
-        assert_eq!(
-            fullscreen.len(),
-            1,
-            "and it is still painted in fullscreen — the band carries the button \
-             that leads back out, and a view with no advertised exit is a trap"
-        );
+        assert_eq!(band_rects(false, false).len(), 1, "the toolbar band is painted in a window");
+        assert_eq!(band_rects(true, false).len(), 0, "and not in fullscreen");
+        // Its opaque ground, then the band.
+        assert_eq!(band_rects(true, true).len(), 2, "until the pointer is where it goes");
     }
 
     /// Spec 058 — the Viewer's chrome wears the **control's own face**, so the
@@ -22304,6 +22319,7 @@ mod theme_render_tests {
             crate::viewer::ViewRect::new(rect.min.x, rect.min.y, rect.width(), rect.height()),
             &crate::viewer::ChromeOpts {
                 fullscreen: false,
+                    toolbar_shown: false,
                 streamed: false,
                 filmstrip: Some(crate::viewer::FILMSTRIP_DEFAULT_WIDTH),
                 find_open: false,

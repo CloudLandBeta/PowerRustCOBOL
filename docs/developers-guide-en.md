@@ -7359,8 +7359,11 @@ no capability in this control that COBOL cannot reach.
 ```
 
 - **Fullscreen means the screen.** Turning it on puts your form's own window
-  into the platform's fullscreen and covers it with the Viewer. The toolbar
-  comes along — its Fullscreen button, pressed, is the way back, and `Esc` does
+  into the platform's fullscreen and covers it with the Viewer. The document has
+  the whole screen: the toolbar is away until the mouse is where it goes, at the
+  top of each view, and goes again as soon as the mouse leaves. It lies over the
+  document, which does not move. An open Find bar is at the foot. The toolbar's
+  Fullscreen button, pressed, is a way back, and `Esc` does
   the same, as does leaving fullscreen from the platform's own control, which
   the control notices and writes back so the property never claims a state the
   window is not in. `Fullscreen` is an ordinary property, so a COBOL program
