@@ -24,6 +24,14 @@ See the LICENSE file in the project root for full license information.
 
 ---
 
+> ### 📊 New in version 2.1: Visual Insights, dashboards of your COBOL data
+>
+> Turn indexed files, SQL tables, spreadsheets, web services and the rows of your own COBOL
+> programs into **interactive dashboards and printed reports**. You draw them in **Visual
+> Insight Studio**, publish them as numbered versions, and show them on a desktop form, in a
+> web page or in a mobile app. The data stays in your COBOL Backend. Ten dashboards and six
+> reports come as examples. [See the gallery ↓](#visual-insights)
+
 > ### ⚡ New in version 2.1: a Desktop Build with no Rust toolchain
 >
 > **Build** now makes your Desktop application the way a Web application is made: your COBOL
@@ -248,6 +256,120 @@ flowchart LR
 - The English documents are the reference for version 2.1. The documents in Portuguese,
   Spanish, French, Japanese and Chinese are brought up to date in release 2.1.100.
 
+## Visual Insights
+
+A **Visual Insight** is an interactive dashboard of your application's data: pages of KPI
+cards, charts, maps and tables that answer one another. Click a bar, a slice or a month, and
+every other visual on the page follows it.
+
+[![The dashboard "Sales around the world": six KPI cards, a map of the world shaded by revenue, a donut of the continents, bars by product, lines by month, stacked columns by channel, a table of countries and a text with the findings](assets/images/insights/sales-around-the-world.jpg)](assets/images/insights/sales-around-the-world.jpg)
+
+You make one in **Visual Insight Studio**, which the IDE opens in the browser, in three steps:
+
+```mermaid
+flowchart LR
+    DS["1 Sources<br/>files, tables, services,<br/>COBOL programs"] --> Q["2 Queries<br/>join, filter,<br/>calculate, enrich"]
+    Q --> D["3 Design<br/>visuals, filters,<br/>themes"]
+    D -->|Publish| V["Numbered version"]
+    V --> F["Desktop form"]
+    V --> W["Web page"]
+    V --> M["Mobile app"]
+    V --> P["PDF and paper"]
+```
+
+- **Your data, wherever it is.** Indexed (ISAM) files, SQL tables (SQLite, PostgreSQL,
+  MySQL), CSV, JSON, Excel and Parquet files, REST services, files on Amazon S3, and any
+  COBOL program that hands over rows.
+- **Fifteen visuals.** KPI card, gauge, column, bar, line, area, donut, table, treemap,
+  scatter, heatmap, 3D columns you turn with the mouse, word cloud, maps of the world, of a
+  continent or of one country by its states, and *Insights*, a text about the data that
+  rewrites itself when the data changes.
+- **Filters and parameters.** Readers narrow a page by a list, a range or a period.
+  Another application can open an insight on the values it chooses, through its address.
+- **A look of its own.** Eight themes in one click, then gradients, transparency, shadow,
+  glow, movement and moving backgrounds, or a theme you write in CSS. Text keeps its contrast
+  with what is behind it, and nothing moves for a reader who asked the system for less motion.
+- **Reports for paper.** A page can also be a report in bands, with groups, subtotals, page
+  numbers, barcodes and QR codes. It prints from the browser, from a form, from COBOL or from
+  the command line, one PDF for each customer if you like.
+- **For the reader:** *Explain* says in sentences what a visual shows. The page's data saves
+  as CSV, JSON, XML or SQL. You can also let readers write notes, and ask for a visual in
+  words, which needs a language model you configure.
+- **The data stays in the Backend.** The page holds no SQL and no password: it asks a COBOL
+  Backend, which applies the rules on who sees which rows and columns.
+- **A published version never changes.** Each has a number and a hash of every file. You can
+  compare two versions, go back to one, and promote one to Test and Production.
+- **Your COBOL is in charge.** On a form, a **Viewer** shows the insight. The program turns
+  its pages, sets its filters and hears what the reader selected.
+
+### Gallery of dashboards
+
+These ten are in the project `examples/InsightGallery`, two or three pages each. Click a
+picture to see the whole page. Every name and number in them is invented.
+
+| Emergency department | Patient encounters |
+| :---: | :---: |
+| [![Emergency department: KPI cards over a map of patients by state, visits by month, a donut of urgency, and a heatmap of days and hours](assets/images/insights/emergency-department-small.jpg)](assets/images/insights/emergency-department.jpg) | [![Patient encounters: KPI cards over encounters by month, a treemap of what departments bill, who pays, a map by state, and a heatmap of ages by department](assets/images/insights/patient-encounters-small.jpg)](assets/images/insights/patient-encounters.jpg) |
+| **Healthcare** · Who comes in, when, and how long they wait | **Healthcare** · Care by department, what it costs and who pays |
+
+| Actual vs. budget | Cash and receivables |
+| :---: | :---: |
+| [![Actual vs. budget: KPI cards against the budget, revenue by month with the budget as a dashed line, companies against their budget, and spending by account](assets/images/insights/actual-vs-budget-small.jpg)](assets/images/insights/actual-vs-budget.jpg) | [![Cash and receivables: money in against money out by month, a donut of what drains the cash, and a heatmap of the tightest weeks](assets/images/insights/cash-and-receivables-small.jpg)](assets/images/insights/cash-and-receivables.jpg) |
+| **Financial** · Revenue and spending against the plan | **Financial** · Money in and out, who owes and how late |
+
+| Workforce and attrition | Inventory control |
+| :---: | :---: |
+| [![Workforce and attrition: a map of where people live, the size of each department, office or home, how people feel, and a heatmap of experience](assets/images/insights/workforce-and-attrition-small.jpg)](assets/images/insights/workforce-and-attrition.jpg) | [![Inventory control: 3D columns of categories by warehouse, stock against sales by month, a treemap of products, and a heatmap of where shelves run empty](assets/images/insights/inventory-control-small.jpg)](assets/images/insights/inventory-control.jpg) |
+| **Management** · People, how they feel, who leaves and when | **Management** · Stock by warehouse and what to order again |
+
+| Company overview | Sales around the world |
+| :---: | :---: |
+| [![Company overview: revenue, profit and customers, growth by division, seasons against the target, a donut of regions, and a summary for the board](assets/images/insights/company-overview-small.jpg)](assets/images/insights/company-overview.jpg) | [![Sales around the world, second page: maps of the United States, Brazil and Europe shaded by revenue, and bars of the states and regions that sell the most](assets/images/insights/sales-in-four-countries-small.jpg)](assets/images/insights/sales-in-four-countries.jpg) |
+| **Executive** · Results against the target, for the board | **Executive** · Its second page: the United States, Brazil, Spain and France |
+
+| Business summary | Contact center |
+| :---: | :---: |
+| [![Business summary: a map of sales by state, sales by month and customer size, bars by industry, a treemap of products, and a gauge against the target](assets/images/insights/business-summary-small.jpg)](assets/images/insights/business-summary.jpg) | [![Contact center: a word cloud of what people ask about, channels through the day, a map of callers by state, and a heatmap of days and hours](assets/images/insights/contact-center-small.jpg)](assets/images/insights/contact-center.jpg) |
+| **Assorted** · Sales and profit by industry, product and customer | **Assorted** · What people ask, when, and how well they are answered |
+
+### Gallery of printed reports
+
+These six are in the project `examples/PrintReports`, whose form shows each one in a Viewer.
+
+| Consulting invoice | Coffee export invoice |
+| :---: | :---: |
+| ![A consulting invoice: a night harbor on its cover, then its phases with subtotals and a donut of what it bills](assets/images/insights/consulting-invoice-small.jpg) | ![A coffee export invoice: a drawing of coffee hills on its cover, then its lots, freight and insurance, a bar chart and a QR code](assets/images/insights/coffee-export-invoice-small.jpg) |
+| **With a cover** · Letter | **With a cover** · A4 |
+
+| Store sales summary | Weekly attendance log |
+| :---: | :---: |
+| ![A store sales summary: totals, two charts and thirty stores by region with subtotals, on two sheets](assets/images/insights/store-sales-summary-small.jpg) | ![A weekly attendance log: a row for each person and a column for each day, by team](assets/images/insights/weekly-attendance-log-small.jpg) |
+| **Facts and figures only** · A4 | **Facts and figures only** · Letter, landscape |
+
+| Grocery receipt | Payment receipt |
+| :---: | :---: |
+| ![Three grocery receipts on an 80 mm roll, each with its total and a barcode](assets/images/insights/grocery-receipt-small.jpg) | ![A payment receipt with a stub, the sum in words, a QR code and a place to sign](assets/images/insights/payment-receipt-small.jpg) |
+| **Receipt** · 80 mm roll | **Receipt** · 210 × 148 mm, with a stub |
+
+### See them live
+
+In the IDE, choose **Help ▸ Examples ▸ Insights** and one of the sixteen. It opens in Visual
+Insight Studio, where you can click through it, change it, or point its queries at your own
+tables. The dashboards came in version 2.1.315 and the printed reports in 2.1.319, so an
+older download does not have them. [Build from the source](#getting-started) or install a later
+release.
+
+**Honest scope.**
+
+- On a **desktop form**, the interactive page runs on macOS and Windows, in the application's
+  main window; on Windows it has not been checked by hand yet. On Linux, and on a form opened
+  as a window of its own, a summary of the page shows instead.
+- On a **web or mobile form**, the reader must sign in, because the Backend only gives an
+  insight's data to a user it knows.
+
+How to make, publish, secure and deploy one is in
+[the Developer's Guide, chapter 27](docs/developers-guide-en.md#27-visual-insights).
+
 ## Build applications with Claude Code
 
 On its own, a coding agent does not know RustCOBOL: it cannot see the compiler, it
@@ -422,7 +544,8 @@ compiled binary, a COBOL-85 language core with **exact fixed-point arithmetic**,
 an **agentic AI assistant mesh**, and a compiler that emits a **single native
 binary** with no `.cbl` source inside it — and, from version 2, **Web and Mobile
 projects** built to WebAssembly (with a COBOL Backend, sign-in, CSS3 styling and a
-web-view Preview), with the same COBOL-85 core underneath.
+web-view Preview), with the same COBOL-85 core underneath. **[Visual Insights](#visual-insights)**
+add dashboards and printed reports of your application's data.
 
 > **Every capability has its own row in the
 > [PowerRustCOBOL AI Support Matrix](docs/cobol-support-matrix-en.md)** — including
@@ -438,6 +561,7 @@ web-view Preview), with the same COBOL-85 core underneath.
 | What to test for each verb                                                   | [Verb test matrix](docs/cobol85-verb-test-matrix-en.md)                                                                              |
 | How to build applications with it                                            | [Developer's guide](docs/developers-guide-en.md)                                                                                     |
 | Web and Mobile applications, the Backend (version 2)                         | [Version 2 section](#version-2-web-and-mobile-applications) · [guide chapters 23–26](docs/developers-guide-en.md#23-web-and-mobile-applications) · [WASM specs index](specs/WASM-INDEX.md) |
+| Visual Insights: dashboards and printed reports                              | [Visual Insights section](#visual-insights) · [guide chapter 27](docs/developers-guide-en.md#27-visual-insights) |
 | Indexed files — format, internals, redb engine                              | [format](docs/indexed-file-format-en.md) · [internals](docs/indexed-file-internals-en.md) · [redb](docs/indexed-redb-engine-en.md) |
 | SQL runtime · logging and metrics                                           | [database](docs/database-runtime-en.md) · [observability](docs/observability-en.md)                                                 |
 
@@ -835,7 +959,7 @@ the CLI **rcrun**):
 | `.claude/skills/` | Slash-command skills for the workflow (`/specify`, `/plan`, `/implement`, `/docsync`, …).                   |
 | `docs/`           | Developer guide (English canonical), language reference, and internals docs.                                 |
 | `tests/cobol/`    | COBOL integration programs exercised against the runtime.                                                    |
-| `examples/`       | `PowerDemo3` — the 42-form demo application described above — and the Web and Mobile examples of version 2. |
+| `examples/`       | `PowerDemo3` — the 42-form demo application described above —, the Web and Mobile examples of version 2, and the [Visual Insights galleries](#gallery-of-dashboards) (`InsightGallery`, `PrintReports`). |
 | `assets/web-player/` | The prebuilt player every Web and Mobile bundle carries (plain and threaded variants, and its on-demand parts). |
 
 
