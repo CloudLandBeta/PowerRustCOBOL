@@ -784,6 +784,16 @@ jobs:
         run: |
           set -euo pipefail
           vol="PowerRustCOBOL $VERSION"
+          # The system may look into a new image at the moment `hdiutil` needs it: "create failed - Resource busy"
+          # ended the arm64 package of 2.1.303 (2026-12-27). It passes, so the command is tried again.
+          again() {
+            for attempt in 1 2 3 4 5 6; do
+              if "$@"; then return 0; fi
+              echo "attempt $attempt failed: $1 $2"
+              sleep "${AGAIN_AFTER:-10}"
+            done
+            return 1
+          }
           stage=$(mktemp -d)/PowerRustCOBOL
           mkdir -p "$stage/.background"
           cp -R "dist/$PKG/PowerRustCOBOL.app" "$stage/PowerRustCOBOL.app"
@@ -816,7 +826,7 @@ jobs:
           # Built writable first: the window layout below is Finder state that
           # has to be written INTO the image, and a compressed image is
           # read-only. It is converted at the end.
-          hdiutil create -volname "$vol" -srcfolder "$stage" -ov \
+          again hdiutil create -volname "$vol" -srcfolder "$stage" -ov \
             -format UDRW "dist/_rw.dmg"
           # Mounted WITHOUT -mountpoint, and this matters: Finder can only
           # address a volume as `disk "Name"` when it is at /Volumes/Name, so
@@ -920,7 +930,7 @@ jobs:
               echo "the force reported an error but the volume is gone; continuing"
             fi
           fi
-          hdiutil convert "dist/_rw.dmg" -format UDZO -ov -o "dist/${PKG}.dmg"
+          again hdiutil convert "dist/_rw.dmg" -format UDZO -ov -o "dist/${PKG}.dmg"
           rm -f "dist/_rw.dmg"
           test -s "dist/${PKG}.dmg"
 
@@ -957,7 +967,7 @@ jobs:
             echo '</dict></plist>'
           } > dist/_sla.plist
           plutil -lint dist/_sla.plist
-          hdiutil udifrez -xml dist/_sla.plist '' "dist/${PKG}.dmg"
+          again hdiutil udifrez -xml dist/_sla.plist '' "dist/${PKG}.dmg"
           rm -f dist/_sla.plist dist/_lic.b64
 
           # The bundle must survive the round trip intact — a dmg that carries a
@@ -969,13 +979,14 @@ jobs:
           # would hand the step a SIGPIPE under `pipefail` — the same trap that
           # cost three runs on the .deb.
           mnt2=$(mktemp -d)
-          hdiutil attach "dist/${PKG}.dmg" -nobrowse -readonly -mountpoint "$mnt2"
+          again hdiutil attach "dist/${PKG}.dmg" -nobrowse -readonly -mountpoint "$mnt2"
           codesign --verify --strict "$mnt2/PowerRustCOBOL.app"
           test -d "$mnt2/PowerRustCOBOL.app/Contents/Resources/assets/themes"
           test -f "$mnt2/PowerRustCOBOL.app/Contents/Resources/sdk/Cargo.toml"
           test -s "$mnt2/PowerRustCOBOL.app/Contents/Resources/sdk/runners/manifest.txt"
           test -f "$mnt2/.background/background.png"
-          hdiutil detach "$mnt2"
+          # All is checked by now: a volume that stays mounted on the runner costs the package nothing.
+          again hdiutil detach "$mnt2" || echo "::warning::$mnt2 is still mounted"
 
       # The desktop entry and the launcher paths both Linux packages install.
       # Written once here rather than twice below: a menu entry that differs

@@ -9,6 +9,7 @@
 - **Starts with** has the same list for the page's first view. The days are worked out from the reader's clock each time the page opens. **The current month** is now called **This month**.
 - `insight_add_filter` takes the period's name in `during`.
 - To use it on a published page, publish the insight again and build the application's Backend again: an older Backend refuses an insight that starts with one of the new periods.
+- The Mac installer on GitHub was given up when the system held its new disk image for a moment. It is now tried again.
 
 ## 2.1.304 — 2026-12-25
 
