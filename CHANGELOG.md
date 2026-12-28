@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.307 — 2026-12-25
+
+**An insight reads Parquet files.**
+
+- **Add Data Source…**, in the IDE and in the Studio, lists the project's `.parquet` files under *JSON, Excel and Parquet files*. A file on Amazon S3 may be one too, and `datasource_add` has the kind `parquet`.
+- A Parquet file is one table. Its columns have the types the file gives them, so a code of digits stays text and an amount keeps its decimals. A field of a group is a column, such as `customer.name`. A list inside a row is not.
+- The Backend reads only the columns a query asks for. It reads files compressed with Snappy, Gzip, Brotli, LZ4 or Zstandard, and files that are not compressed. An encrypted file is refused, and the message says so.
+- `COBOL::"INSIGHT-FILE-ROWS"` takes `PARQUET` as its format, with `$` as the table.
+- To use one, build the application's Backend again. The Backend still holds no C code.
+
 ## 2.1.306 — 2026-12-25
 
 **Filters say how many rows each choice has.**

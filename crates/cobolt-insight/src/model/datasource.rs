@@ -56,7 +56,7 @@ pub struct DataSource {
     /// `indexed`: the `.cidx` file, as a project path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cidx: Option<String>,
-    /// `csv`, `json`, `excel`: the file, as a path the backend reads (relative to the backend's data folder), or
+    /// `csv`, `json`, `excel`, `parquet`: the file, as a path the backend reads (relative to the backend's data folder), or
     /// `s3://bucket/folder/file`. `rest`: what follows the connection's address, such as `/orders?status=open`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
@@ -81,7 +81,7 @@ pub struct DataSource {
     pub table: LogicalTable,
 }
 
-/// The kinds a data source may be (§6.2). Parquet comes with the rest of M9.
+/// The kinds a data source may be (§6.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SourceKind {
@@ -95,6 +95,8 @@ pub enum SourceKind {
     Json,
     /// An Excel workbook the backend reads, or an OpenDocument spreadsheet.
     Excel,
+    /// A Parquet file the backend reads, only the columns a query needs.
+    Parquet,
     /// A web service that answers a GET with JSON, asked through a named REST connection.
     Rest,
     /// A hand-written Backend program that implements the data contract (§7.2).
@@ -105,7 +107,7 @@ impl SourceKind {
     /// The language a query on this kind is written in by default (§7.4).
     pub fn lang(self) -> super::Lang {
         match self {
-            SourceKind::Sql | SourceKind::Indexed | SourceKind::Program | SourceKind::Json | SourceKind::Excel | SourceKind::Rest => super::Lang::Sql,
+            SourceKind::Sql | SourceKind::Indexed | SourceKind::Program | SourceKind::Json | SourceKind::Excel | SourceKind::Parquet | SourceKind::Rest => super::Lang::Sql,
             SourceKind::Csv => super::Lang::Partiql,
         }
     }
@@ -115,6 +117,7 @@ impl SourceKind {
         match self {
             SourceKind::Json => Some(crate::files::FileKind::Json),
             SourceKind::Excel => Some(crate::files::FileKind::Excel),
+            SourceKind::Parquet => Some(crate::files::FileKind::Parquet),
             _ => None,
         }
     }
@@ -127,7 +130,7 @@ pub struct LogicalTable {
     /// The name queries use, lower case: `ledger`, `customers`.
     pub name: String,
     /// `sql`: the physical table or view (`public.ledger`). `program`: the record that describes a row. `json`, `rest`: the
-    /// path of the list of rows, `$` when unset. `excel`: the sheet, or cells of one (`Sales!A4:F`). Not used by the other
+    /// path of the list of rows, `$` when unset. `excel`: the sheet, or cells of one (`Sales!A4:F`). `parquet`: `$`, the file's one table. Not used by the other
     /// kinds, whose file is the table.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
@@ -284,7 +287,7 @@ impl DataSource {
 
     /// Whether its rows are in a file of an S3 bucket, which the backend brings before it reads it.
     pub fn on_s3(&self) -> bool {
-        matches!(self.kind, SourceKind::Csv | SourceKind::Json | SourceKind::Excel) && self.path.as_deref().is_some_and(|p| p.trim_start().starts_with("s3://"))
+        matches!(self.kind, SourceKind::Csv | SourceKind::Json | SourceKind::Excel | SourceKind::Parquet) && self.path.as_deref().is_some_and(|p| p.trim_start().starts_with("s3://"))
     }
 
     /// The language its queries use.
@@ -317,7 +320,7 @@ impl DataSource {
                 need("table.from", &self.table.from, "the table or view it reads")?;
             }
             SourceKind::Indexed => need("cidx", &self.cidx, "its .cidx file")?,
-            SourceKind::Csv | SourceKind::Json => need("path", &self.path, "the path of its file")?,
+            SourceKind::Csv | SourceKind::Json | SourceKind::Parquet => need("path", &self.path, "the path of its file")?,
             SourceKind::Excel => {
                 need("path", &self.path, "the path of its file")?;
                 need("table.from", &self.table.from, "the sheet its rows are in")?;
@@ -343,11 +346,11 @@ impl DataSource {
         }
         only("connection", self.connection.is_some() && !self.on_s3() && !matches!(self.kind, SourceKind::Sql | SourceKind::Rest), "SQL, REST and s3://")?;
         only("cidx", self.cidx.is_some() && self.kind != SourceKind::Indexed, "indexed")?;
-        only("path", self.path.is_some() && !matches!(self.kind, SourceKind::Csv | SourceKind::Json | SourceKind::Excel | SourceKind::Rest), "CSV, JSON, Excel and REST")?;
+        only("path", self.path.is_some() && !matches!(self.kind, SourceKind::Csv | SourceKind::Json | SourceKind::Excel | SourceKind::Parquet | SourceKind::Rest), "CSV, JSON, Excel, Parquet and REST")?;
         only("delimiter", self.delimiter.is_some() && self.kind != SourceKind::Csv, "CSV")?;
         only("header", self.header.is_some() && !matches!(self.kind, SourceKind::Csv | SourceKind::Excel), "CSV and Excel")?;
         only("program", self.program.is_some() && self.kind != SourceKind::Program, "COBOL program")?;
-        only("table.from", self.table.from.is_some() && matches!(self.kind, SourceKind::Indexed | SourceKind::Csv), "SQL, COBOL program, JSON, Excel and REST")?;
+        only("table.from", self.table.from.is_some() && matches!(self.kind, SourceKind::Indexed | SourceKind::Csv), "SQL, COBOL program, JSON, Excel, Parquet and REST")?;
         if let Some(d) = &self.delimiter {
             if d.chars().count() != 1 {
                 return Err(ModelError::at("delimiter", "is one character"));
@@ -392,6 +395,7 @@ fn kind_word(k: SourceKind) -> &'static str {
         SourceKind::Csv => "CSV",
         SourceKind::Json => "JSON",
         SourceKind::Excel => "Excel",
+        SourceKind::Parquet => "Parquet",
         SourceKind::Rest => "REST",
         SourceKind::Program => "COBOL program",
     }

@@ -8,7 +8,7 @@
 //! category opens.
 //!
 //! It asks what a data tool asks (operator, 2026-12-13: "get inspired by Amazon QuickSight"): a source on the
-//! left (one of the project's SQL Connections, `.cidx` files, CSV files, JSON and Excel files, the web services of its
+//! left (one of the project's SQL Connections, `.cidx` files, CSV files, JSON, Excel and Parquet files, the web services of its
 //! REST connections or the Backend's data programs), then the source's tables, ticked. The
 //! highlighted table shows its columns, with the type and key the source declares, and its first rows. **Add**
 //! makes one data source of each ticked table, with every column, its declared types and keys, and a free name:
@@ -390,7 +390,7 @@ impl DataSourceWizard {
                     ("🗄", ide("SQL Connections"), self.connections.iter().cloned().map(Place::Sql).collect(), tr.dsw_no_connections),
                     ("🗂", ide("Indexed files"), self.cidx_files.iter().cloned().map(Place::Indexed).collect(), tr.dsw_no_cidx),
                     ("📄", ide("CSV files"), self.csv_files.iter().cloned().map(Place::Csv).collect(), tr.dsw_no_csv),
-                    ("📋", ide("JSON and Excel files"), self.documents.iter().cloned().map(Place::File).collect(), tr.dsw_no_document),
+                    ("📋", ide("JSON, Excel and Parquet files"), self.documents.iter().cloned().map(Place::File).collect(), tr.dsw_no_document),
                     ("🌐", ide("REST services"), self.services.iter().cloned().map(|connection| Place::Rest { connection, path: String::new() }).collect(), tr.dsw_no_service),
                     ("☁", ide("Files on Amazon S3"), self.stores.iter().cloned().map(|connection| Place::S3 { connection, path: String::new() }).collect(), tr.dsw_no_store),
                     ("⚙", ide("COBOL programs"), self.programs.iter().cloned().map(Place::Program).collect(), tr.dsw_no_program),
@@ -427,7 +427,7 @@ impl DataSourceWizard {
         egui::CentralPanel::default().frame(egui::Frame::NONE.inner_margin(egui::Margin { left: 10, ..Default::default() })).show(ui, |ui| {
             let Some(place) = self.place.clone() else {
                 ui.add_space(24.0);
-                ui.label(egui::RichText::new(ide("Choose a source on the left: one of the project's SQL Connections, indexed files, CSV files, JSON and Excel files, REST services, files on Amazon S3 or data programs.")).color(dim));
+                ui.label(egui::RichText::new(ide("Choose a source on the left: one of the project's SQL Connections, indexed files, CSV files, JSON, Excel and Parquet files, REST services, files on Amazon S3 or data programs.")).color(dim));
                 if let Some(e) = &self.error {
                     ui.label(egui::RichText::new(e.as_str()).color(warn));
                 }
@@ -450,7 +450,7 @@ impl DataSourceWizard {
                 });
                 if place.asks_path() {
                     let (hint, note) = match place {
-                        Place::S3 { .. } => ("s3://bucket/folder/file.csv", ide("One file of a bucket, CSV, JSON or Excel, such as s3://sales/2026/orders.csv. It is asked for with the connection's AWS profile and region.")),
+                        Place::S3 { .. } => ("s3://bucket/folder/file.csv", ide("One file of a bucket, CSV, JSON, Excel or Parquet, such as s3://sales/2026/orders.csv. It is asked for with the connection's AWS profile and region.")),
                         _ => ("/", ide("What follows the connection's address, such as /orders?status=open. The service is asked with GET and answers with JSON.")),
                     };
                     ui.horizontal(|ui| {

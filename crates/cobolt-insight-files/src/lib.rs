@@ -4,9 +4,10 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! The rows of a **JSON file** or an **Excel workbook**, for a data source of Visual Insights (spec 117 M9, T69).
+//! The rows of a **JSON file**, an **Excel workbook** or a **Parquet file**, for a data source of Visual Insights (spec 117
+//! M9, T69 and T72).
 //!
-//! One reader for both: the Backend's (`COBOL::"INSIGHT-FILE-ROWS"`, on the interpreter and in a compiled module) and the
+//! One reader for all: the Backend's (`COBOL::"INSIGHT-FILE-ROWS"`, on the interpreter and in a compiled module) and the
 //! IDE's, which lists a file's tables and proposes its columns. What the person sees in the preview is therefore what
 //! the Backend reads.
 //!
@@ -17,6 +18,7 @@ mod aws;
 mod excel;
 mod fetch;
 mod json;
+mod parquet;
 
 pub use aws::{sign_in_with, AwsKeys, AwsSignIn};
 pub use fetch::{fetch, fetch_with};
@@ -24,8 +26,9 @@ pub use fetch::{fetch, fetch_with};
 use std::path::Path;
 
 use cobolt_insight::files::{Columns, FileAsk, FileKind, Row, Sink};
+use cobolt_insight::model::ColumnType;
 
-/// The largest file read: its text is held in memory while it is read.
+/// The largest JSON file or workbook read: it is held in memory while it is read. A Parquet file is read a part at a time.
 pub const MAX_FILE_BYTES: u64 = 512 * 1024 * 1024;
 
 /// How many rows decide which columns a file has.
@@ -37,14 +40,25 @@ pub fn read(ask: &FileAsk, sink: &mut Sink) -> Result<(), String> {
     named(&ask.path, || match ask.kind {
         FileKind::Json => json::read(&text(&ask.path)?, &ask.table, &ask.columns, sink),
         FileKind::Excel => excel::read(&bytes(&ask.path)?, &ask.table, ask.header, &ask.columns, sink),
+        FileKind::Parquet => parquet::read(&ask.path, &ask.table, &ask.columns, sink),
     })
 }
 
-/// The tables of a file: the lists of a JSON file by their paths (`$`, `$.data.items`), the sheets of a workbook.
+/// The tables of a file: the lists of a JSON file by their paths (`$`, `$.data.items`), the sheets of a workbook, `$` for a
+/// Parquet file.
 pub fn tables(path: &Path, kind: FileKind) -> Result<Vec<String>, String> {
     named(path, || match kind {
         FileKind::Json => json::tables(&text(path)?),
         FileKind::Excel => excel::tables(&bytes(path)?),
+        FileKind::Parquet => parquet::tables(path),
+    })
+}
+
+/// The types a file itself gives the columns of [`look`], in their order; `None` for a kind whose files say none.
+pub fn types(path: &Path, kind: FileKind, table: &str) -> Result<Option<Vec<ColumnType>>, String> {
+    named(path, || match kind {
+        FileKind::Json | FileKind::Excel => Ok(None),
+        FileKind::Parquet => Ok(Some(parquet::columns(path, table)?.into_iter().map(|c| c.1).collect())),
     })
 }
 
@@ -54,10 +68,12 @@ pub fn look(path: &Path, kind: FileKind, table: &str, header: bool, limit: usize
         let source = match kind {
             FileKind::Json => Source::Json(text(path)?),
             FileKind::Excel => Source::Excel(bytes(path)?),
+            FileKind::Parquet => Source::Parquet,
         };
         let columns = match &source {
             Source::Json(t) => json::columns(t, table, LOOK_ROWS)?,
             Source::Excel(b) => excel::columns(b, table, header)?,
+            Source::Parquet => parquet::columns(path, table)?.into_iter().map(|c| c.0).collect(),
         };
         if columns.is_empty() {
             return Err(format!("{table} has no columns to read"));
@@ -75,6 +91,7 @@ pub fn look(path: &Path, kind: FileKind, table: &str, header: bool, limit: usize
         let read = match &source {
             Source::Json(t) => json::read(t, table, &columns, &mut take),
             Source::Excel(b) => excel::read(b, table, header, &columns, &mut take),
+            Source::Parquet => parquet::read(path, table, &columns, &mut take),
         };
         if !full {
             read?;
@@ -86,6 +103,8 @@ pub fn look(path: &Path, kind: FileKind, table: &str, header: bool, limit: usize
 enum Source {
     Json(String),
     Excel(Vec<u8>),
+    /// Read from the disk.
+    Parquet,
 }
 
 /// `work`, its message led by the file's name, and a reader's panic on a malformed file turned into a message.

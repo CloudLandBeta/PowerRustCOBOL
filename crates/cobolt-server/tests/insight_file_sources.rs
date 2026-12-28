@@ -22,6 +22,7 @@ use insight_support::ask;
 use serde_json::json;
 
 const WORKBOOK: &[u8] = include_bytes!("../../cobolt-insight-files/tests/fixtures/orders.xlsx");
+const PARQUET: &[u8] = include_bytes!("../../cobolt-insight-files/tests/fixtures/orders-zstd-1.parquet");
 const JSON: &str = r#"{"page": 1, "data": {"items": [
   {"code": "00123", "shop": {"brand": "ACME", "city": "Rio"}, "total": 1250.50, "paid": true},
   {"code": "00124", "shop": {"brand": "BOLTS"}, "total": 300, "paid": false},
@@ -59,7 +60,7 @@ const PROGRAM: &str = r#"       IDENTIFICATION DIVISION.
 "#;
 
 #[test]
-fn json_and_excel_files_are_data_sources_on_both_engines() {
+fn json_excel_and_parquet_files_are_data_sources_on_both_engines() {
     let dir = std::env::temp_dir().join(format!("prc-117-m9-files-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     cobolt_project_tools::create::create_project(&dir, "Orders").unwrap();
@@ -69,8 +70,9 @@ fn json_and_excel_files_are_data_sources_on_both_engines() {
     std::fs::write(dir.join("data/orders.xlsx"), WORKBOOK).unwrap();
     std::fs::write(dir.join("data/~$orders.xlsx"), b"lock").unwrap();
     std::fs::write(dir.join("data/invoices.json"), JSON).unwrap();
+    std::fs::write(dir.join("data/sales.parquet"), PARQUET).unwrap();
     std::fs::write(dir.join("settings.json"), "{}").unwrap();
-    assert_eq!(src::document_files(&dir), ["data/invoices.json", "data/orders.xlsx"], "neither Excel's lock nor a tool's settings");
+    assert_eq!(src::document_files(&dir), ["data/invoices.json", "data/orders.xlsx", "data/sales.parquet"], "neither Excel's lock nor a tool's settings");
 
     // A workbook's tables are its sheets; the header is found under a title, a code keeps its zeros, a date is a date.
     let book = Place::File("data/orders.xlsx".into());
@@ -89,7 +91,7 @@ fn json_and_excel_files_are_data_sources_on_both_engines() {
 
     // The Guide's own `.cdsrc` reads part of a sheet.
     let guide = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/developers-guide-en.md")).unwrap();
-    let from = &guide[guide.find("**A JSON file or an Excel workbook as a data source.**").expect("the Guide's section")..];
+    let from = &guide[guide.find("**A JSON file, an Excel workbook or a Parquet file as a data source.**").expect("the Guide's section")..];
     let part = DataSource::from_toml(from.split("```toml\n").nth(1).unwrap().split("```").next().unwrap()).unwrap();
     assert_eq!(src::file_rows(&dir, &part, 2).unwrap().rows, [["00017", "1250.5"], ["00018", "300"]]);
 
@@ -109,6 +111,13 @@ fn json_and_excel_files_are_data_sources_on_both_engines() {
         ]
     );
 
+    // A Parquet file is one table, and its columns have the types it says.
+    let packed = Place::File("data/sales.parquet".into());
+    assert_eq!((packed.tables(&root, &none).unwrap(), packed.has_header()), (vec!["$".to_string()], false));
+    let look = src::read_table(&root, &packed, "$", COLUMNS, &none).unwrap();
+    let kind = |name: &str| look.picks.iter().find(|p| p.found.from == name).unwrap_or_else(|| panic!("{name}")).found.kind;
+    assert_eq!((kind("code"), kind("day"), kind("total"), kind("customer.address.city")), (ColumnType::Text, ColumnType::Date, ColumnType::Decimal, ColumnType::Text));
+
     // A program of the project's own reads the workbook with the same built-in.
     std::fs::create_dir_all(dir.join("backend/src")).unwrap();
     std::fs::write(dir.join("backend/src/own-orders.cbl"), PROGRAM).unwrap();
@@ -124,6 +133,7 @@ fn json_and_excel_files_are_data_sources_on_both_engines() {
         (&book, "Sheet2", "ORDERS-2", SourceKind::Excel),
         (&list, "$.data.items", "ITEMS", SourceKind::Json),
         (&own, "ORDER-LINE", "OWN-ORDERS", SourceKind::Program),
+        (&packed, "$", "SALES", SourceKind::Parquet),
     ] {
         let found = src::sources_of(&root, place, ticked(table), COLUMNS, &none, &existing).unwrap();
         assert_eq!((found[0].name.as_str(), found[0].kind), (name, kind));
@@ -137,7 +147,7 @@ fn json_and_excel_files_are_data_sources_on_both_engines() {
     let ana = Actor { who: "ana", when: "2026-12-24T10:00:00Z" };
     let id = draft::create(&mut host, &root, "Orders", "Page 1").unwrap();
     let mut history = History::default();
-    let charts = [("ORDERS", "orders_q", "region", "net_amount"), ("ITEMS", "items_q", "shop_brand", "total"), ("OWN-ORDERS", "own_q", "region", "amount")];
+    let charts = [("ORDERS", "orders_q", "region", "net_amount"), ("ITEMS", "items_q", "shop_brand", "total"), ("OWN-ORDERS", "own_q", "region", "amount"), ("SALES", "sales_q", "customer_address_city", "total")];
     for (i, (source, query, dim, measure)) in charts.iter().enumerate() {
         let made = insight_flow::create_from_source(&mut host, &root, query, query, source).unwrap();
         assert_eq!(made["analysis"]["problems"], json!([]), "{made}");
@@ -162,7 +172,18 @@ fn json_and_excel_files_are_data_sources_on_both_engines() {
         rows.sort();
         rows
     };
+    // The 5,000 rows of the Parquet file, as its writer made them: every seventh has only its number.
+    let mut cents = [0i64; 3];
+    for i in (0..5_000usize).filter(|i| i % 7 != 6) {
+        cents[i % 3] += i as i64 * 101 - 500;
+    }
     for (which, engine) in engines {
+        let a = ask(engine, &backend, &call("v-4", ""), true);
+        assert_eq!(a.status, "00", "{which}: {}", a.message);
+        for (city, cents) in ["Rio", "São Paulo", "Belém"].into_iter().zip(cents) {
+            let row = a.json["rows"].as_array().unwrap().iter().find(|r| r[0] == city).unwrap_or_else(|| panic!("{which}: {city}: {}", a.json));
+            assert_eq!((row[1].as_f64().unwrap() * 100.0).round() as i64, cents, "{which}: {city}");
+        }
         for (visual, rows) in [
             ("v-1", [r#"["North",300]"#, r#"["South",1250.5]"#]),
             ("v-2", [r#"["ACME",1250.5]"#, r#"["BOLTS",300]"#]),

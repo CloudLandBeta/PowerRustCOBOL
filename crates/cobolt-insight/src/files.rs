@@ -24,19 +24,23 @@ pub type ReadRows = fn(&FileAsk, &mut Sink) -> Result<(), String>;
 pub enum FileKind {
     Json,
     Excel,
+    Parquet,
 }
 
 impl FileKind {
+    pub const ALL: [FileKind; 3] = [FileKind::Json, FileKind::Excel, FileKind::Parquet];
+
     /// Its word in `INSIGHT-FILE-ROWS`.
     pub fn word(self) -> &'static str {
         match self {
             FileKind::Json => "JSON",
             FileKind::Excel => "EXCEL",
+            FileKind::Parquet => "PARQUET",
         }
     }
 
     pub fn of_word(word: &str) -> Option<FileKind> {
-        [FileKind::Json, FileKind::Excel].into_iter().find(|k| k.word().eq_ignore_ascii_case(word.trim()))
+        FileKind::ALL.into_iter().find(|k| k.word().eq_ignore_ascii_case(word.trim()))
     }
 
     /// How the names of its files end.
@@ -44,13 +48,14 @@ impl FileKind {
         match self {
             FileKind::Json => &["json", "jsonl", "ndjson"],
             FileKind::Excel => &["xlsx", "xlsm", "xlsb", "xls", "ods"],
+            FileKind::Parquet => &["parquet"],
         }
     }
 
     /// What a file is by its name's ending.
     pub fn of_path(path: &str) -> Option<FileKind> {
         let (_, end) = path.rsplit_once('.')?;
-        [FileKind::Json, FileKind::Excel].into_iter().find(|k| k.endings().iter().any(|e| e.eq_ignore_ascii_case(end)))
+        FileKind::ALL.into_iter().find(|k| k.endings().iter().any(|e| e.eq_ignore_ascii_case(end)))
     }
 }
 
@@ -58,7 +63,7 @@ impl FileAsk {
     /// The operands of `COBOL::"INSIGHT-FILE-ROWS" ( handle path format table header columns status message )`, as both
     /// engines read them: `header` is `N` for a table with none, `columns` the names separated by a tab.
     pub fn of_operands(path: PathBuf, format: &str, table: &str, header: &str, columns: &str) -> Result<FileAsk, String> {
-        let kind = FileKind::of_word(format).ok_or_else(|| format!("COBOL::\"INSIGHT-FILE-ROWS\" reads JSON and EXCEL files, not “{}”", format.trim()))?;
+        let kind = FileKind::of_word(format).ok_or_else(|| format!("COBOL::\"INSIGHT-FILE-ROWS\" reads JSON, EXCEL and PARQUET files, not “{}”", format.trim()))?;
         let columns = columns.trim_end_matches(' ');
         let columns = if columns.is_empty() { Vec::new() } else { columns.split('\t').map(|c| c.trim().to_string()).collect() };
         Ok(FileAsk { path, kind, table: table.trim().to_string(), header: !header.trim().eq_ignore_ascii_case("N"), columns })
@@ -70,7 +75,7 @@ impl FileAsk {
 pub struct FileAsk {
     pub path: PathBuf,
     pub kind: FileKind,
-    /// JSON: the path of the list of rows, `$.data.items`. Excel: a sheet, or cells of one, `Sales!A4:F`.
+    /// JSON: the path of the list of rows, `$.data.items`. Excel: a sheet, or cells of one, `Sales!A4:F`. Parquet: `$`.
     pub table: String,
     /// Excel: whether the first row names the columns; without it a column is its letter.
     pub header: bool,

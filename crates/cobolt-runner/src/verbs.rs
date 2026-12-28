@@ -46,7 +46,7 @@ pub trait CallHost: Send {
     fn outside(&self) -> Option<std::sync::Arc<dyn cobolt_insight::enrich::connector::Outside>> {
         None
     }
-    /// The reader of a data program's JSON and Excel files (`COBOL::"INSIGHT-FILE-ROWS"`, spec 117 T69; the
+    /// The reader of a data program's JSON, Excel and Parquet files (`COBOL::"INSIGHT-FILE-ROWS"`, spec 117 T69; the
     /// interpreter's `BackendHooks::files_reader`).
     fn files_reader(&self) -> Option<cobolt_insight::files::ReadRows> {
         None

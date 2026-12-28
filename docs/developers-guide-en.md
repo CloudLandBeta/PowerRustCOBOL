@@ -21507,7 +21507,7 @@ Making one takes three steps, which the Studio shows in its title bar (§27.3):
 
 Three rules shape everything in this chapter:
 
-- **The data stays in the Backend.** An insight reads indexed files, CSV, JSON and Excel files, SQL tables,
+- **The data stays in the Backend.** An insight reads indexed files, CSV, JSON, Excel and Parquet files, SQL tables,
   web services, files on Amazon S3 and the rows of your own COBOL programs, through programs generated into the project's Backend. The page that draws the visuals holds
   no query text, no SQL and no PartiQL. It names the visual it wants and sends the filters as
   field names and values. The Backend builds the statement and applies the row and column
@@ -21542,7 +21542,7 @@ manifest. You never edit the manifest by hand: the IDE and the agent tools do it
 
 | File | Manifest list | What it is |
 |---|---|---|
-| `insights/datasources/<NAME>.cdsrc` | `datasources` | One **data source**: a SQL table through a named connection, an indexed file through its `.cidx`, a CSV file, a JSON file, an Excel workbook, or a COBOL program of the Backend that hands over rows. It gives the source's logical table and the columns it exposes, with their names, types and keys. |
+| `insights/datasources/<NAME>.cdsrc` | `datasources` | One **data source**: a SQL table through a named connection, an indexed file through its `.cidx`, a CSV file, a JSON file, an Excel workbook, a Parquet file, or a COBOL program of the Backend that hands over rows. It gives the source's logical table and the columns it exposes, with their names, types and keys. |
 | `insights/flows/<name>.cflow` | `flows` | A **query**: the steps that turn data sources into one table for visuals to read, ending in an *Output* that gives each field its label, its role and its aggregation. It also holds the **security**: row policies, column policies and who may read personal data. It holds names and formulas, never SQL. |
 | `insights/models/<name>.csem` | `models` | A **model**, for insights made before queries: the business names over the sources' columns. *Dimensions* are what you group by, *measures* are what you add up (with their aggregation and format), and the joins between tables. It also holds the **security**: row policies and column policies. |
 | `insights/<id>/insight.cins` | `insights` | The **insight**: its pages, its visuals, the queries it uses, its filters and its theme colors. This is the *draft*, the file the Studio edits. |
@@ -21686,11 +21686,11 @@ publisher, or **Download it now**.
 **Add Data Source…** asks what a data tool asks: a source, then its tables.
 
 1. **Choose a source on the left.** The window lists the project's SQL Connections, its `.cidx`
-   files, its CSV files, its JSON and Excel files, its REST connections, its AWS connections and the Backend's data programs, with a search box. **New SQL connection…** opens the IDE's
+   files, its CSV files, its JSON, Excel and Parquet files, its REST connections, its AWS connections and the Backend's data programs, with a search box. **New SQL connection…** opens the IDE's
    connection dialog. The new connection is listed as soon as it is saved.
 2. **Tick the tables.** A SQL connection lists its tables and views (SQLite, PostgreSQL and
-   MySQL), with a search box and **Select all**. An indexed or CSV file is one table. A
-   JSON or Excel file lists its own (*A JSON file or an Excel workbook*, below), and so does a web service once you say
+   MySQL), with a search box and **Select all**. An indexed, CSV or Parquet file is one table. A
+   JSON or Excel file lists its own (*A JSON file, an Excel workbook or a Parquet file*, below), and so does a web service once you say
    what to ask it (*A web service as a data source*, below), or a file on Amazon S3 once you name it (*A file on Amazon S3
    as a data source*, below). A data program lists its records (*A COBOL program as a data source*, below). A table
    that one of the project's sources already reads says *already read by …* and is not ticked.
@@ -21698,7 +21698,7 @@ publisher, or **Download it now**.
    will have, and its first 20 rows. For a CSV file, choose its separator (`,`, `;`, tab or `|`)
    here, and whether its first line names the columns. An Excel sheet asks the same of its first row.
 4. **Add.** **Add *n* tables** writes one `.cdsrc` for each ticked table. Each source gets every
-   column, typed as the database declares it (for a file, as its first 200 rows show), with the
+   column, typed as the database declares it (for a Parquet file, as the file says; for another file, as its first 200 rows show), with the
    key the database declares or the `.cidx` primary key. A source's name is free in the project
    (`ORDERS`, then `ORDERS-2`), and so is its table's name in queries (`orders`, then `orders_2`).
    An indexed file's fields become columns without the record's common prefix (`CM-CUST-ID`
@@ -21710,9 +21710,9 @@ is used, its name, what it reads, its type, whether it is a key, whether it is h
 sensitivity. You can also set the table's name in queries. A table that cannot be added says why,
 and the tables that could be added are written.
 
-**A JSON file or an Excel workbook as a data source.** Put the file in the project's `data` folder and
-it is listed in **Add Data Source…** under *JSON and Excel files*. (A workbook is listed from any folder of
-the project.) The Backend reads the file again for each answer, so a new copy of the file shows its new
+**A JSON file, an Excel workbook or a Parquet file as a data source.** Put the file in the project's `data` folder and
+it is listed in **Add Data Source…** under *JSON, Excel and Parquet files*. (A workbook and a Parquet file are listed from
+any folder of the project.) The Backend reads the file again for each answer, so a new copy of the file shows its new
 rows at the next refresh, with no Build. A file may have up to 512 MB.
 
 - **JSON** (`.json`, and `.jsonl` or `.ndjson` with a value on each line). Each list of objects in the file is a
@@ -21725,6 +21725,12 @@ rows at the next refresh, with no Build. A file may have up to 512 MB.
   Untick *First line names the columns* for a sheet without a header: its columns are then `A`, `B`, `C`. A
   cell with a formula gives the value the workbook was saved with. An error such as `#N/A` counts as
   missing.
+- **Parquet** (`.parquet`). The file is one table, `$`, which the `.cdsrc` need not name. Its columns have the
+  types the file gives them: a code of digits stays text, and an amount keeps its decimals. A field of a group is a
+  column named by its path, as in JSON; a list inside a row is not a column. A moment is read as
+  `2026-01-31 14:05:00`, and one at midnight as its date alone. The Backend reads only the columns a query asks for. The pages
+  may be compressed with Snappy, Gzip, Brotli, LZ4 or Zstandard. An encrypted file is refused. A table kept as a
+  folder of many Parquet files is not one source: name one file.
 
 To read part of a sheet, change the `from` of its `.cdsrc` to the cells you want:
 
@@ -21801,7 +21807,7 @@ type = "decimal"
 **A file on Amazon S3 as a data source.** The project's AWS connections (**Settings ▸ Integrations ▸ AWS**) are
 listed in **Add Data Source…** under *Files on Amazon S3*. Choose one, type the file in *Path*, such as
 `s3://sales/2026/orders.csv`, and press **Read**. The file is then a source like the same file in the project's
-`data` folder: CSV (`.csv`, `.tsv`, `.txt`), JSON or Excel, with the same tables, separator and header.
+`data` folder: CSV (`.csv`, `.tsv`, `.txt`), JSON, Excel or Parquet, with the same tables, separator and header.
 
 ```toml
 format        = 1
@@ -21957,7 +21963,7 @@ What the program does, in the contract's terms:
   and column policies, so a program that ignores them still answers correctly. `IR-LIMIT`, when it
   is not zero, is how many rows are enough.
 - **A file can be read in one step.** `COBOL::"INSIGHT-FILE-ROWS"` hands back every row of a table of a JSON
-  file or an Excel workbook. Give it the batch handle, the path, `"JSON"` or `"EXCEL"`, the table, `"Y"` or `"N"`
+  file, an Excel workbook or a Parquet file. Give it the batch handle, the path, `"JSON"`, `"EXCEL"` or `"PARQUET"`, the table (`"$"` for Parquet), `"Y"` or `"N"`
   for the header, the columns in the order of `IR-FIELD` with a tab between them, `IS-STATUS` and
   `IS-MESSAGE`. Use it when the program chooses which file to read.
 - **A web service can be asked in one step.** `COBOL::"INSIGHT-FETCH"` leaves what a service answers in a file of
@@ -22113,7 +22119,7 @@ else *Design*.
 1. **Sources**: the project's data sources. Select one to see its columns, with their type, whether
    they are a key and their sensitivity, and its first rows, which the IDE reads. **+ Add data
    source** does what the IDE's *Add Data Source* window does: choose a SQL connection, an indexed
-   file, a CSV, JSON or Excel file, a REST connection, a file on Amazon S3 or a COBOL program, tick the tables, click one to look at it, and press
+   file, a CSV, JSON, Excel or Parquet file, a REST connection, a file on Amazon S3 or a COBOL program, tick the tables, click one to look at it, and press
    **Add**. The IDE reads the source and writes the `.cdsrc` files; no user, password or key reaches the browser. A new SQL
    connection is made in the IDE, under **SQL Connections**, where its password is kept.
 2. **Queries**: the project's queries (*Building a query*, below). A ✓ marks the queries this
@@ -23824,7 +23830,7 @@ internal = true
   or later. All need the Backend built again.
 - **Not yet:** asking in words, sharing from the page itself (the server's operator
   shares an insight, §27.8), data sources other than SQL, indexed,
-  CSV, JSON and Excel files, REST services, files on Amazon S3 and COBOL programs.
+  CSV, JSON, Excel and Parquet files, REST services, files on Amazon S3 and COBOL programs.
 - **Identity and Backend.** The page reads its data through the Backend the form was given
   (`COBOLT_BACKEND_URL`), or, on a desktop form, the one its `InsightBackendConfig` names: as the
   application, as the user of its `InsightIdentity`, or, on a local Backend with `local_os_user`,

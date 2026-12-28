@@ -1217,6 +1217,7 @@ impl ProjectPanel {
                     Some(SourceKind::Program) => tr.ins_kind_program,
                     Some(SourceKind::Json) => tr.ins_kind_json,
                     Some(SourceKind::Excel) => tr.ins_kind_excel,
+                    Some(SourceKind::Parquet) => tr.ins_kind_parquet,
                     Some(SourceKind::Rest) => tr.ins_kind_rest,
                     None => tr.ins_unreadable,
                 };

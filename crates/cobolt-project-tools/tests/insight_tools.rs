@@ -386,6 +386,15 @@ fn json_and_excel_files_are_added_as_data_sources() {
     assert_eq!((rates["source"].as_str(), rates["table"].as_str()), (Some("RATES"), Some("rates")), "its one list needs no naming: {rates}");
     let tested = ok(&mut t, "datasource_test", json!({"name": "RATES"}));
     assert_eq!((tested["ok"].as_bool(), tested["kind"].as_str(), tested["rows"].as_u64()), (Some(true), Some("json"), Some(2)), "{tested}");
+    // A Parquet file (T72): one table, with the types the file says, though a code looks like a number.
+    std::fs::write(dir.join("data/sales.parquet"), include_bytes!("../../cobolt-insight-files/tests/fixtures/orders-zstd-2.parquet")).unwrap();
+    refused(&mut t, "datasource_add", json!({"kind": "excel", "path": "data/sales.parquet"}), "is not an Excel workbook by its name's ending");
+    let sales = ok(&mut t, "datasource_add", json!({"kind": "parquet", "path": "data/sales.parquet", "columns": ["code", "day", "total", "few", "customer_address_city"]}));
+    assert_eq!((sales["source"].as_str(), sales["table"].as_str()), (Some("SALES"), Some("sales")), "{sales}");
+    let kinds: Vec<_> = sales["columns"].as_array().unwrap().iter().map(|c| c["type"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["text", "date", "decimal", "integer", "text"], "{sales}");
+    let sample = ok(&mut t, "datasource_sample", json!({"name": "SALES"}));
+    assert_eq!(sample["rows"][1], json!(["00001", "2026-01-02", "-3.99", "1", "São Paulo"]), "{sample}");
     clean(&dir);
 }
 

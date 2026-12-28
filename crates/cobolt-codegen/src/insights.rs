@@ -466,10 +466,10 @@ pub fn project_files(project: &ProjectInsights) -> Result<Vec<(String, String)>,
         }
         let program = match ds.kind {
             SourceKind::Sql => sql_data_program(&ds),
-            SourceKind::Csv | SourceKind::Json | SourceKind::Excel if ds.on_s3() => s3_data_program(&ds, &project.aws),
+            SourceKind::Csv | SourceKind::Json | SourceKind::Excel | SourceKind::Parquet if ds.on_s3() => s3_data_program(&ds, &project.aws),
             SourceKind::Csv => csv_data_program(&ds),
             SourceKind::Program => program_data_program(&ds),
-            SourceKind::Json | SourceKind::Excel => file_data_program(&ds),
+            SourceKind::Json | SourceKind::Excel | SourceKind::Parquet => file_data_program(&ds),
             SourceKind::Rest => rest_data_program(&ds, &project.rest),
             SourceKind::Indexed => {
                 let cidx = ds.cidx.as_deref().ok_or_else(|| format!("{rel}: an indexed data source names its .cidx"))?;
@@ -1387,7 +1387,7 @@ pub fn program_data_program(ds: &cobolt_insight::model::DataSource) -> Result<St
     ))
 }
 
-/// `ds-<name>.cbl` for a JSON or Excel data source (spec 117 §7.3, T69): it names the file, the table and the request's
+/// `ds-<name>.cbl` for a JSON, Excel or Parquet data source (spec 117 §7.3, T69): it names the file, the table and the request's
 /// columns, and `COBOL::"INSIGHT-FILE-ROWS"` reads the rows into the batch in one step.
 ///
 /// - **The file** is the project's, by the path of the `.cdsrc`, read again on every request.
@@ -1398,7 +1398,7 @@ pub fn program_data_program(ds: &cobolt_insight::model::DataSource) -> Result<St
 /// Refused: a source of another kind, and a path, a table or a column that cannot be written into the program.
 pub fn file_data_program(ds: &cobolt_insight::model::DataSource) -> Result<String, String> {
     let Some(kind) = ds.kind.file() else {
-        return Err(format!("the data source {} is not a JSON or Excel source", ds.name));
+        return Err(format!("the data source {} is not a JSON, Excel or Parquet source", ds.name));
     };
     table_data_program(ds, kind, ds.path.as_deref().unwrap_or_default(), None)
 }

@@ -570,7 +570,7 @@ fn insights_rest_data_program_asks_its_connection_and_holds_no_key() {
     refused(&RestConnection { auth_type: "OAuth".into(), ..shop.clone() }, "signs in with “OAuth”");
     refused(&RestConnection { base_url: "http://api.example.com".into(), ..shop.clone() }, "https");
     refused(&RestConnection { base_url: String::new(), ..shop.clone() }, "the REST connection Shop API");
-    assert!(file_data_program(&ds).unwrap_err().contains("not a JSON or Excel source"));
+    assert!(file_data_program(&ds).unwrap_err().contains("not a JSON, Excel or Parquet source"));
 }
 
 /// T71: the data program of a file on S3 parses and checks clean for each kind, brings the file into the Backend's folder
@@ -591,6 +591,7 @@ fn insights_s3_data_program_brings_its_file_before_it_reads_it() {
         ("csv", "s3://sales-2026/eu/orders.csv", "", "ORDERS.csv", "OPEN INPUT DS-ORDERS-FILE"),
         ("json", "s3://sales-2026/orders.jsonl", "from = \"$\"\n", "ORDERS.jsonl", "COBOL::\"INSIGHT-FILE-ROWS\""),
         ("excel", "s3://sales-2026/orders.ODS", "from = \"Sales\"\n", "ORDERS.ods", "COBOL::\"INSIGHT-FILE-ROWS\""),
+        ("parquet", "s3://sales-2026/orders.parquet", "from = \"$\"\n", "ORDERS.parquet", "COBOL::\"INSIGHT-FILE-ROWS\""),
     ] {
         let ds = source(kind, path, from);
         let text = s3_data_program(&ds, std::slice::from_ref(&store)).unwrap();

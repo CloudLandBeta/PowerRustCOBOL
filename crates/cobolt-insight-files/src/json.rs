@@ -101,7 +101,7 @@ fn elements(v: &RawValue) -> Result<Vec<&RawValue>, String> {
 // ── Paths ────────────────────────────────────────────────────────────────────────────────────────
 
 /// `name` as a path says it: plain after a dot, or `["…"]` when a dot, a bracket, a quote or a space is in it.
-fn step(path: &str, name: &str) -> String {
+pub(crate) fn step(path: &str, name: &str) -> String {
     let plain = !name.is_empty() && name != "$" && !name.contains(|c: char| matches!(c, '.' | '[' | ']' | '"' | '\\') || c.is_whitespace() || c.is_control());
     match (plain, path.is_empty()) {
         (true, true) => name.to_string(),
@@ -111,7 +111,7 @@ fn step(path: &str, name: &str) -> String {
 }
 
 /// The names a path goes through. A leading `$` is the top.
-fn steps(path: &str) -> Result<Vec<String>, String> {
+pub(crate) fn steps(path: &str) -> Result<Vec<String>, String> {
     let bad = || format!("“{path}” is not a path: write it as $.data.items");
     let mut rest = path.trim();
     if let Some(r) = rest.strip_prefix('$').filter(|r| r.is_empty() || r.starts_with(['.', '['])) {

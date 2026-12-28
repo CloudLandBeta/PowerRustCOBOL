@@ -5,14 +5,14 @@
 # See the LICENSE file in the project root for full license information.
 [package]
 name         = "cobolt-insight-files"
-description  = "The rows of a JSON file or an Excel workbook, and what a service or an S3 bucket answers, for a data source of Visual Insights (spec 117 M9)"
+description  = "The rows of a JSON file, an Excel workbook or a Parquet file, and what a service or an S3 bucket answers, for a data source of Visual Insights (spec 117 M9)"
 version.workspace      = true
 edition.workspace      = true
 rust-version.workspace = true
 license.workspace      = true
 repository.workspace   = true
 
-# Pure Rust only, and nothing beyond what the two formats need: the Backend runner links this.
+# Pure Rust only, and nothing beyond what the three formats need: the Backend runner links this.
 [dependencies]
 cobolt-insight = { path = "../cobolt-insight" }
 # A number keeps the digits the file holds, which an f64 would not.
@@ -20,6 +20,9 @@ serde_json = { workspace = true, features = ["raw_value"] }
 serde      = { workspace = true }
 # As cobolt-docs has it: the first releases without RUSTSEC-2026-0628.
 calamine   = { version = "0.40", default-features = false }
+# Parquet's columns, without Arrow. Its own `zstd` feature compiles C, so src/parquet.rs unpacks those pages with ruzstd.
+parquet    = { version = "60.2", default-features = false, features = ["snap", "brotli", "flate2-rust_backend", "lz4", "crc"] }
+ruzstd     = { version = "0.9.1", default-features = false, features = ["std", "hash"] }
 # As the server and the runtime have them: the operating system's TLS, never rustls (ring compiles C).
 ureq       = { path = "../ureq", default-features = false, features = ["json", "gzip", "native-tls"] }
 native-tls = "0.2"

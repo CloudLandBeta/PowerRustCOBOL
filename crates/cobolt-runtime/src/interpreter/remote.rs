@@ -68,7 +68,7 @@ pub struct BackendHooks {
     pub refreshes: bool,
     /// How that refresh's connectors reach their services (spec 118 T22): given by the server to its own refreshes only.
     pub outside: Option<Arc<dyn cobolt_insight::enrich::connector::Outside>>,
-    /// The reader of a data program's JSON and Excel files (`COBOL::"INSIGHT-FILE-ROWS"`, spec 117 T69). The host brings
+    /// The reader of a data program's JSON, Excel and Parquet files (`COBOL::"INSIGHT-FILE-ROWS"`, spec 117 T69). The host brings
     /// it, so an application that has no Backend links no spreadsheet reader.
     pub files_reader: Option<cobolt_insight::files::ReadRows>,
     /// What `COBOL::"INSIGHT-FETCH"` asks a service with (spec 117 T70), brought by the host for the same reason.
@@ -924,7 +924,7 @@ impl Interpreter {
     }
 
     /// `COBOL::"INSIGHT-FILE-ROWS"( handle path format table header columns status message )` (spec 117 T69): the rows of
-    /// a table of a JSON file or an Excel workbook, read natively into the data program's batch. Status `00`, or `90`
+    /// a table of a JSON file, an Excel workbook or a Parquet file, read natively into the data program's batch. Status `00`, or `90`
     /// with the reason. A relative path is the Backend's folder's, as every file it opens.
     pub(super) fn builtin_insight_file_rows(&mut self, using: &[CallArg], span: Span) -> Result<(), RuntimeError> {
         if using.len() < 8 {

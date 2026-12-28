@@ -40,7 +40,7 @@ pub const IMPORT_ROW: &str = "ins_row";
 /// `INSIGHT-FILE-ROWS`'s import (A64).
 ///
 /// `ins_file(handle: i64, path, path_len, format, format_len, table, table_len, header, header_len, columns, columns_len,
-/// buf, cap) -> i32`: a table of a JSON file or an Excel workbook read into the batch `handle`. 0 when it was read, else
+/// buf, cap) -> i32`: a table of a JSON file, an Excel workbook or a Parquet file read into the batch `handle`. 0 when it was read, else
 /// the bytes of the reason, written at `buf` (at most `cap`): the built-in's status 90. The five texts are read before
 /// anything is written, so they may lie in the answer area.
 pub const IMPORT_FILE: &str = "ins_file";

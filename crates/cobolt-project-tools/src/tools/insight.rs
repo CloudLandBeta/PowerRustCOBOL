@@ -264,18 +264,18 @@ pub fn tools() -> Vec<Tool> {
         tool(
             "datasource_add",
             "Add a data source, as the IDE's Add Data Source wizard does: a SQL connection's table or view, a .cidx \
-             indexed file, a CSV file, a JSON file, an Excel workbook, a file of these on Amazon S3, a web service that answers with JSON, or a COBOL program of the Backend that hands over rows. Its columns are read from the source, named for queries (lower case), and \
+             indexed file, a CSV file, a JSON file, an Excel workbook, a Parquet file, a file of these on Amazon S3, a web service that answers with JSON, or a COBOL program of the Backend that hands over rows. Its columns are read from the source, named for queries (lower case), and \
              given a sensitivity from what their names and first rows say, and \
              written to insights/datasources/<NAME>.cdsrc with no credential (a SQL source names one of the project's SQL \
              connections, a REST source one of its REST connections, a file on S3 one of its AWS connections); the insight programs are regenerated. Changes the project.",
             json!({
-                "kind": { "type": "string", "enum": ["sql", "indexed", "csv", "json", "excel", "rest", "program"], "description": "Where the rows come from." },
+                "kind": { "type": "string", "enum": ["sql", "indexed", "csv", "json", "excel", "parquet", "rest", "program"], "description": "Where the rows come from." },
                 "name": s("Optional: the source's name, 2 to 29 capitals, digits or hyphens (LEDGER); made from the table or file when absent."),
                 "table": s("Optional: the logical table's name queries use (ledger); made from the table or file when absent."),
-                "connection": s("sql: the project's SQL connection, by name. rest: its REST connection, by name (Settings ▸ Integrations), whose key the IDE or the environment keeps. csv, json, excel on S3: its AWS connection, by name, whose profile signs."),
-                "from_table": s("sql: the database table or view (schema.table where the database has schemas). json, rest: the path of the list of rows, such as $ or $.data.items. excel: the sheet, or cells of one, such as Sales!A4:F. A JSON file, an answer or a workbook with one table needs none."),
+                "connection": s("sql: the project's SQL connection, by name. rest: its REST connection, by name (Settings ▸ Integrations), whose key the IDE or the environment keeps. csv, json, excel, parquet on S3: its AWS connection, by name, whose profile signs."),
+                "from_table": s("sql: the database table or view (schema.table where the database has schemas). json, rest: the path of the list of rows, such as $ or $.data.items. excel: the sheet, or cells of one, such as Sales!A4:F. A Parquet file, and a JSON file, an answer or a workbook with one table, need none."),
                 "cidx": s("indexed: the .cidx, as a project path."),
-                "path": s("csv, json (.json, .jsonl, .ndjson), excel (.xlsx, .xlsm, .xlsb, .xls, .ods): the file, as a project path, or s3://bucket/folder/file with 'connection'. rest: optional, what follows the connection's address, such as /orders?status=open; it is asked with GET, once, to read its columns."),
+                "path": s("csv, json (.json, .jsonl, .ndjson), excel (.xlsx, .xlsm, .xlsb, .xls, .ods), parquet (.parquet): the file, as a project path, or s3://bucket/folder/file with 'connection'. rest: optional, what follows the connection's address, such as /orders?status=open; it is asked with GET, once, to read its columns."),
                 "cache_seconds": { "type": "integer", "minimum": 0, "description": "rest and a file on S3: optional, how long the Backend uses what came before it asks again; 300 when absent, 0 to ask every time." },
                 "delimiter": s("csv: optional, one character; , when absent."),
                 "header": { "type": "boolean", "description": "csv, excel: optional, whether the first row names the columns; true when absent." },
@@ -684,6 +684,7 @@ pub(crate) fn kind_word(kind: SourceKind) -> &'static str {
         SourceKind::Program => "program",
         SourceKind::Json => "json",
         SourceKind::Excel => "excel",
+        SourceKind::Parquet => "parquet",
         SourceKind::Rest => "rest",
     }
 }
@@ -814,7 +815,7 @@ pub(crate) fn rows<H: ProjectHost + ?Sized>(host: &H, root: &ProjectRoot, ds: &D
         }
         SourceKind::Indexed => src::indexed_rows(root.dir(), ds.cidx.as_deref().ok_or("the source names no .cidx")?, &columns, limit),
         SourceKind::Program => src::program_rows(root, ds.program.as_deref().ok_or("the source names no program")?, &columns, limit, &sql_env(host)),
-        SourceKind::Json | SourceKind::Excel => src::file_rows(root.dir(), ds, limit),
+        SourceKind::Json | SourceKind::Excel | SourceKind::Parquet => src::file_rows(root.dir(), ds, limit),
         SourceKind::Rest => src::rest_rows(root, ds, limit, &sql_env(host)),
         SourceKind::Csv => {
             let path = ds.path.as_deref().ok_or("the source names no file")?;
@@ -929,11 +930,15 @@ fn datasource_add<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value
             let found = detail.picks.into_iter().map(|p| p.found).collect();
             (place.origin(&path, (delimiter, header)), found, path, detail.preview)
         }
-        "json" | "excel" => {
+        "json" | "excel" | "parquet" => {
             let path = need_str(args, "path", T)?;
             let place = file_place(root, args, &path, src::Place::File)?;
             if cobolt_insight::files::FileKind::of_path(&path).is_none_or(|k| !k.word().eq_ignore_ascii_case(&kind)) {
-                return Err(format!("{path} is not {} by its name's ending", if kind == "json" { "a JSON file" } else { "an Excel workbook" }));
+                return Err(format!("{path} is not {} by its name's ending", match kind.as_str() {
+                    "json" => "a JSON file",
+                    "excel" => "an Excel workbook",
+                    _ => "a Parquet file",
+                }));
             }
             let table = match opt_str(args, "from_table") {
                 Some(t) => t,
@@ -979,7 +984,7 @@ fn datasource_add<H: ProjectHost>(host: &mut H, root: &ProjectRoot, args: &Value
             let found = detail.picks.into_iter().map(|p| p.found).collect();
             (place.origin(&table, (',', true)), found, place.hint(&table).to_string(), detail.preview)
         }
-        other => return Err(format!("the kind is sql, indexed, csv, json, excel, rest or program, not “{other}”")),
+        other => return Err(format!("the kind is sql, indexed, csv, json, excel, parquet, rest or program, not “{other}”")),
     };
     let offered: Vec<String> = found.iter().map(|f| f.name.clone()).collect();
     let include = list(args, "columns");

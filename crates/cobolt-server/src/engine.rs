@@ -41,7 +41,7 @@ use crate::config::Configurations;
 pub use cobolt_insight::files::{FetchFile, ReadRows};
 pub use cobolt_insight::print::WritePages;
 
-/// The reader each engine gives a data program's JSON and Excel files (`COBOL::"INSIGHT-FILE-ROWS"`, spec 117 T69).
+/// The reader each engine gives a data program's JSON, Excel and Parquet files (`COBOL::"INSIGHT-FILE-ROWS"`, spec 117 T69).
 pub const READ_FILES: ReadRows = cobolt_insight_files::read;
 
 /// What each engine asks a data program's service with (`COBOL::"INSIGHT-FETCH"`, spec 117 T70).

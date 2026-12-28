@@ -452,13 +452,13 @@ pub fn csv_rows(project_dir: &Path, path: &str, delimiter: char, header: bool, l
 }
 
 // ---------------------------------------------------------------------------------------------
-// JSON files and Excel workbooks (M9)
+// JSON files, Excel workbooks and Parquet files (M9)
 
 fn file_kind(path: &str) -> Result<FileKind, String> {
-    FileKind::of_path(path).ok_or_else(|| format!("{path} is not a JSON file or an Excel workbook: its name ends in none of .{}", [FileKind::Json, FileKind::Excel].iter().flat_map(|k| k.endings()).copied().collect::<Vec<_>>().join(", .")))
+    FileKind::of_path(path).ok_or_else(|| format!("{path} is not a JSON file, an Excel workbook or a Parquet file: its name ends in none of .{}", FileKind::ALL.iter().flat_map(|k| k.endings()).copied().collect::<Vec<_>>().join(", .")))
 }
 
-/// The tables of a file: a JSON file's lists by their paths, or a workbook's sheets.
+/// The tables of a file: a JSON file's lists by their paths, a workbook's sheets, or `$`, a Parquet file's one.
 pub fn file_tables(project_dir: &Path, path: &str) -> Result<Vec<String>, String> {
     cobolt_insight_files::tables(&project_dir.join(path), file_kind(path)?)
 }
@@ -497,7 +497,7 @@ pub fn s3_file(root: &ProjectRoot, connection: &str, path: &str, env: &dyn Fn(&s
     let named = aws.iter().find(|c| c.name.trim() == connection.trim()).ok_or_else(|| format!("the project has no AWS connection “{connection}”"))?;
     let ending = path.trim().rsplit(['.', '/']).next().unwrap_or_default().to_ascii_lowercase();
     if FileKind::of_path(path.trim()).is_none() && !CSV_ENDINGS.contains(&ending.as_str()) {
-        let known: Vec<&str> = CSV_ENDINGS.iter().copied().chain([FileKind::Json, FileKind::Excel].iter().flat_map(|k| k.endings()).copied()).collect();
+        let known: Vec<&str> = CSV_ENDINGS.iter().copied().chain(FileKind::ALL.iter().flat_map(|k| k.endings()).copied()).collect();
         return Err(format!("a file on S3 is read when its name ends in .{}", known.join(", .")));
     }
     let ask = cobolt_codegen::insights::s3_request(named, path, Some(ANSWER_SECONDS))?;
@@ -538,10 +538,12 @@ fn forget_answers(folder: &Path) {
     }
 }
 
-/// The columns of `table` and its first rows, read as the Backend reads them. The types are inferred from the first 200
-/// rows.
+/// The columns of `table` and its first rows, read as the Backend reads them. The types are the ones the file
+/// gives them, as a Parquet file does, or else are inferred from the first 200 rows.
 pub fn file_columns(project_dir: &Path, path: &str, table: &str, header: bool) -> Result<(Vec<Found>, Preview), String> {
-    let (columns, rows) = cobolt_insight_files::look(&project_dir.join(path), file_kind(path)?, table, header, 200)?;
+    let (file, kind) = (project_dir.join(path), file_kind(path)?);
+    let (columns, rows) = cobolt_insight_files::look(&file, kind, table, header, 200)?;
+    let given = cobolt_insight_files::types(&file, kind, table)?;
     let value = |r: &cobolt_insight::files::Row, i: usize| r.get(i).cloned().flatten().unwrap_or_default();
     let mut found: Vec<Found> = columns
         .iter()
@@ -550,7 +552,13 @@ pub fn file_columns(project_dir: &Path, path: &str, table: &str, header: bool) -
             let values: Vec<String> = rows.iter().map(|r| value(r, i)).collect();
             // `00123` is a code: as a number it would lose its zeros.
             let code = values.iter().any(|v| v.len() > 1 && v.starts_with('0') && v.bytes().all(|b| b.is_ascii_digit()));
-            let kind = if code { ColumnType::Text } else { infer_type(values.iter().map(String::as_str)) };
+            let kind = if let Some(&given) = given.as_ref().and_then(|t| t.get(i)) {
+                given
+            } else if code {
+                ColumnType::Text
+            } else {
+                infer_type(values.iter().map(String::as_str))
+            };
             Found { name: logical_name(from, ""), from: from.clone(), kind, length: None, declared: None, index: None }
         })
         .collect();
@@ -562,7 +570,7 @@ pub fn file_columns(project_dir: &Path, path: &str, table: &str, header: bool) -
     Ok((found, preview))
 }
 
-/// The first `limit` rows of a JSON or Excel source, by its logical column names.
+/// The first `limit` rows of a JSON, Excel or Parquet source, by its logical column names.
 pub fn file_rows(project_dir: &Path, ds: &DataSource, limit: usize) -> Result<Preview, String> {
     let kind = ds.kind.file().ok_or("the source reads no file")?;
     table_rows(project_dir.join(ds.path.as_deref().ok_or("the source names no file")?), kind, ds, limit)
@@ -864,7 +872,7 @@ pub enum Origin {
     Csv { path: String, delimiter: char, header: bool },
     /// A Backend data program, and the record of it that describes a row.
     Program { program: String, record: String },
-    /// A JSON file or an Excel workbook, as a project path, and its table: a list's path or a sheet.
+    /// A JSON file, an Excel workbook or a Parquet file, as a project path, and its table: a list's path, a sheet or `$`.
     File { path: String, kind: FileKind, table: String, header: bool },
     /// What a web service answers: a REST connection, what follows its address, and the list of the answer.
     Rest { connection: String, path: String, table: String },
@@ -994,7 +1002,7 @@ impl Choice {
         // A file in the project or on S3 makes the same source of its kind; none is CSV.
         let mut of_file = |kind: Option<FileKind>, path: &str, table: &str, delimiter: char, header: bool| {
             ds.path = Some(path.to_string());
-            ds.header = Some(header).filter(|_| kind != Some(FileKind::Json));
+            ds.header = Some(header).filter(|_| matches!(kind, None | Some(FileKind::Excel)));
             ds.kind = match kind {
                 None => {
                     ds.delimiter = Some(delimiter.to_string());
@@ -1002,7 +1010,11 @@ impl Choice {
                 }
                 Some(kind) => {
                     ds.table.from = Some(table.to_string());
-                    if kind == FileKind::Json { SourceKind::Json } else { SourceKind::Excel }
+                    match kind {
+                        FileKind::Json => SourceKind::Json,
+                        FileKind::Excel => SourceKind::Excel,
+                        FileKind::Parquet => SourceKind::Parquet,
+                    }
                 }
             };
         };
@@ -1051,7 +1063,7 @@ pub enum Place {
     Csv(String),
     /// A Backend data program, by PROGRAM-ID: a table for each of its records.
     Program(String),
-    /// A JSON file or an Excel workbook, as a project path: a table for each of its lists or sheets.
+    /// A JSON file, an Excel workbook or a Parquet file, as a project path: a table for each of its lists or sheets.
     File(String),
     /// A web service, by one of the project's REST connections and what follows its address: a table for each list of its
     /// answer.
@@ -1122,7 +1134,7 @@ impl Place {
                 path.split('?').next().and_then(|p| p.rsplit('/').find(|s| !s.trim().is_empty())).unwrap_or(connection)
             }
             Place::File(path) | Place::S3 { path, .. } => match FileKind::of_path(path) {
-                Some(FileKind::Json) if table == "$" => path,
+                Some(FileKind::Json | FileKind::Parquet) if table == "$" => path,
                 Some(FileKind::Excel) if unnamed_sheet(table) => path,
                 Some(FileKind::Excel) => table.split('!').next().unwrap_or(table),
                 _ => table,
@@ -1380,13 +1392,14 @@ pub fn local_files(project_dir: &Path) -> (Vec<String>, Vec<String>) {
     (of("cidx"), of("csv"))
 }
 
-/// The project's Excel workbooks and its JSON files, as project paths. A JSON file is offered from a `data` folder only:
+/// The project's Excel workbooks, its Parquet files and its JSON files, as project paths. A JSON file is offered from a `data` folder only:
 /// elsewhere it is some tool's settings, and `data/insights` is where the Backend keeps answers of its own. `datasource_add`
 /// takes any.
 pub fn document_files(project_dir: &Path) -> Vec<String> {
     project_files(project_dir, &|path| match FileKind::of_path(path) {
         // `~$sales.xlsx` is the lock Excel keeps beside an open workbook.
         Some(FileKind::Excel) => !path.rsplit('/').next().unwrap_or(path).starts_with("~$"),
+        Some(FileKind::Parquet) => !path.starts_with("data/insights/"),
         Some(FileKind::Json) => !path.starts_with("data/insights/") && path.split('/').rev().skip(1).any(|folder| folder.eq_ignore_ascii_case("data")),
         None => false,
     })

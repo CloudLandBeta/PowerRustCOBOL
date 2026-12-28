@@ -54,6 +54,11 @@ License: MIT
 Used by: cobolt-docs (document import: Excel and OpenDocument spreadsheets); pure Rust,
          with its compound-file reader cfb 0.17 (MIT)
 
+Component: parquet 60.2.0
+Homepage: https://github.com/apache/arrow-rs — https://crates.io/crates/parquet
+License: Apache-2.0 — Copyright The Apache Software Foundation
+Used by: cobolt-insight-files (Parquet files as a data source); pure Rust, with its compression readers
+
 Component: egui / eframe / egui_extras
 Homepage: https://github.com/emilk/egui
 License: MIT OR Apache-2.0
