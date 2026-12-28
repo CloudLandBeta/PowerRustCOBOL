@@ -108,7 +108,7 @@ fn insight_paper_chrome_the_sheets_are_shown_and_printed() {
     let seen: Value = serde_json::from_str(seen.as_str().unwrap()).unwrap();
     let sheets = seen["sheets"].as_u64().unwrap();
     assert_eq!(seen["asked"], 3, "100 rows in parts of 40: {seen}");
-    assert!(sheets > 1 && seen["bar"] == format!("{sheets} sheets"), "a desktop host prints with the Viewer's own Print, so there is no button: {seen}");
+    assert!(sheets > 1 && seen["bar"] == format!("{sheets} sheets"), "a host that cannot print has no button: {seen}");
     assert!(seen["first"].as_str().unwrap().contains("Bills for ana") && seen["first"].as_str().unwrap().contains("Bolt & nut <1>"), "{seen}");
     let (w, h) = (seen["box"][0].as_f64().unwrap(), seen["box"][1].as_f64().unwrap());
     assert!((w / h - 816.0 / 1056.0).abs() < 0.01 && w <= 816.5 && seen["wide"].as_i64().unwrap() <= 0, "a Letter sheet, no wider than itself or the window: {seen}");
@@ -149,6 +149,35 @@ const REGIONS: &str = r#"
 globalThis.prInsightHost = { call: async () => JSON.stringify({ 'IA-STATUS': '00', 'IA-TRUNCATED': 'N', 'IA-MESSAGE': '',
   'IA-JSON': JSON.stringify({ columns: ['region', 'channel', 'sales'], rows: [['North', 'Web', 120], ['North', 'Store', 340], ['South', 'Web', 90], ['South', 'Store', 210], ['East', 'Web', 260], ['East', 'Store', 70]] }) }), note() {} };
 "#;
+
+/// A desktop form's Viewer offers what a browser does: the same Print button, which its host carries out, the same Export
+/// button, and its sheets are written in the application's language, as its PDF is.
+#[test]
+fn insight_paper_chrome_a_desktop_host_prints_saves_and_says_the_language() {
+    let Some(exe) = find_chrome() else {
+        println!("SKIPPED: no Chrome was found (set CHROME to a Chrome or Chromium executable to run this test)");
+        return;
+    };
+    let field = |id: &str, y: f64, format: &str| json!({ "id": id, "x": 0.0, "y": y, "w": 200.0, "h": 20.0, "what": { "field": { "field": id, "format": format } } });
+    let insight: Insight = serde_json::from_value(json!({
+        "format": 1, "id": "bills", "name": "Bills",
+        "pages": [{ "id": "bill", "name": "Bill", "visuals": [], "paper": { "rows": { "inline": { "fields": ["due", "total"], "rows": [["2026-12-31", "1234.5"]] } },
+            "bands": [{ "kind": "detail", "height": 48.0, "elements": [field("due", 0.0, "date"), field("total", 24.0, "cents")] }] } }],
+    }))
+    .unwrap();
+    let port = publish(&PlayerDoc::new(&insight, &Default::default()), &insight);
+    let chrome = Chrome::launch(&exe).unwrap();
+    let mut page = chrome.new_page().unwrap();
+    let host = "globalThis.did = []; globalThis.prInsightView = { formFactor: '', mode: 'interactive', export: ['CSV'] }; globalThis.print = () => did.push('browser'); \
+                globalThis.prInsightHost = { call() {}, note() {}, language: 'pt-BR', print: () => did.push('host'), save: (files) => did.push(files[0].name) };";
+    page.call("Page.addScriptToEvaluateOnNewDocument", json!({ "source": host })).unwrap();
+    page.navigate(&format!("http://127.0.0.1:{port}/index.html")).unwrap();
+    page.wait_for("document.querySelectorAll('.pr-insight-sheet svg').length === 1", 30).unwrap_or_else(|e| panic!("{e}\n{:#?}\n{:#?}", page.console, page.exceptions));
+    let sheet = page.eval("document.querySelector('.pr-insight-sheet').textContent").unwrap();
+    assert!(sheet.as_str().unwrap().contains("31/12/2026") && sheet.as_str().unwrap().contains("1.234,50"), "{sheet}");
+    page.eval("document.querySelector('.pr-insight-paperbar button').click(); document.querySelector('.pr-insight-export button').click()").unwrap();
+    assert_eq!(page.eval("did.join(' ')").unwrap(), json!("host bills-bill.csv"));
+}
 
 /// A reader turns a 3D chart by dragging it, with the mouse and with the keyboard, and a drag selects nothing; it prints
 /// as it was left, and a double click puts it back.

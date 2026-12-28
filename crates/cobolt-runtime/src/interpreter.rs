@@ -3002,6 +3002,7 @@ impl Interpreter {
             for (ask, answer, action) in [
                 (Self::VIEWER_PRINT_ASK, Self::VIEWER_PRINT_ANSWER, ViewerOsAction::Print),
                 (Self::VIEWER_SHARE_ASK, Self::VIEWER_SHARE_ANSWER, ViewerOsAction::Share),
+                (crate::viewer_door::PDF_ASK, crate::viewer_door::PDF_ANSWER, ViewerOsAction::OpenPdf),
             ] {
                 if upd.prop == ask && !matches!(upd.value.trim(), "" | "0") {
                     os_asks.push((upd.ctrl_id.clone(), action));
@@ -19432,7 +19433,7 @@ MAIN.
             let complete = match action {
                 ViewerOsAction::Print => "onPrintComplete",
                 ViewerOsAction::Share => "onShareComplete",
-                ViewerOsAction::Save => unreachable!(),
+                ViewerOsAction::Save | ViewerOsAction::OpenPdf => unreachable!(),
             };
             println!("  accepted → {events:?}");
             assert!(events.iter().any(|e| e == complete), "{method}: {events:?}");
@@ -19450,7 +19451,7 @@ MAIN.
             let cancelled = match action {
                 ViewerOsAction::Print => "onPrintCancelled",
                 ViewerOsAction::Share => "onShareCancelled",
-                ViewerOsAction::Save => unreachable!(),
+                ViewerOsAction::Save | ViewerOsAction::OpenPdf => unreachable!(),
             };
             println!("  refused  → {events:?}\n");
             assert!(events.iter().any(|e| e == cancelled), "{method}: {events:?}");

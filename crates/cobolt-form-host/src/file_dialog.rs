@@ -38,6 +38,7 @@ fn pending() -> &'static Mutex<Pending> {
 #[derive(Clone, Default)]
 pub struct DialogSpec {
     save: bool,
+    folder: bool,
     filters: Vec<(String, Vec<String>)>,
     directory: Option<PathBuf>,
     file_name: Option<String>,
@@ -55,6 +56,10 @@ impl DialogSpec {
             save: true,
             ..Self::default()
         }
+    }
+    /// A "choose a folder" dialog.
+    pub fn folder() -> Self {
+        Self { folder: true, ..Self::default() }
     }
     /// Add a named extension filter (e.g. `("COBOL", &["cbl","cob"])`).
     #[allow(dead_code)]
@@ -144,7 +149,7 @@ pub fn begin(ctx: &egui::Context, key: &str, spec: DialogSpec) {
     if trace {
         eprintln!(
             "[prc] file dialog {key}: opening {} panel (name {:?}, folder {:?})",
-            if spec.save { "Save" } else { "Open" },
+            if spec.folder { "Folder" } else if spec.save { "Save" } else { "Open" },
             spec.file_name,
             spec.directory
         );
@@ -173,7 +178,9 @@ pub fn begin(ctx: &egui::Context, key: &str, spec: DialogSpec) {
         if let Some(name) = &spec.file_name {
             dlg = dlg.set_file_name(name);
         }
-        let handle = if spec.save {
+        let handle = if spec.folder {
+            pollster::block_on(dlg.pick_folder())
+        } else if spec.save {
             pollster::block_on(dlg.save_file())
         } else {
             pollster::block_on(dlg.pick_file())

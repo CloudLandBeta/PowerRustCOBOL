@@ -62,7 +62,7 @@ pub fn query(page: &Page) -> Option<&str> {
 impl Player {
     /// One step of printing `page` on the screen: `answer` is what the last frame answered, or `None` to start.
     /// `{"frame"}` is what to ask next; `{"sheets", "width", "height", "problems", "credits"}` ends it; a refusal is the
-    /// error. `printed` is the reader's date and time, and `language` how numbers and dates are written.
+    /// error. `printed` is the reader's clock (`2026-12-25T07:30:00`), and `language` how numbers and dates are written.
     pub fn paper(&mut self, page: &str, version: &str, answer: Option<Answered>, printed: &str, language: &str) -> Result<Value, String> {
         let page = self.doc.page(page).map_err(|e| e.message)?;
         let paper = page.paper.as_ref().ok_or_else(|| format!("The page {} is not a paper report page.", page.name))?;
@@ -87,7 +87,7 @@ impl Player {
         let parts = std::mem::take(&mut self.sheets.parts);
         let run = Run {
             locale: Locale::of(language),
-            printed: printed.to_owned(),
+            printed: cobolt_insight::paper::printed_at(printed, language),
             user: parts.user,
             access: parts.access,
             insight: self.doc.insight.name.clone(),

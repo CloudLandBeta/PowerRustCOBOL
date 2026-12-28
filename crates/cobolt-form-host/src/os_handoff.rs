@@ -40,6 +40,8 @@ use std::process::Command;
 pub enum Handoff {
     Print,
     Share,
+    /// An insight's page as a PDF, opened in the system's own reader (the page's *Print or save as PDF*).
+    OpenPdf,
     /// WASM-006 R16 — a Hyperlink's address, to the system's default browser (or the operating
     /// system's handler for `mailto:`, `tel:`, `sms:`). The "path" it carries is the URL.
     OpenUrl,
@@ -51,6 +53,7 @@ impl Handoff {
         match self {
             Self::Print => "_PrintRequest",
             Self::Share => "_ShareRequest",
+            Self::OpenPdf => "_PdfRequest",
             Self::OpenUrl => "_NavigateRequest",
         }
     }
@@ -60,6 +63,7 @@ impl Handoff {
         match self {
             Self::Print => "_PrintAnswer",
             Self::Share => "_ShareAnswer",
+            Self::OpenPdf => "_PdfAnswer",
             Self::OpenUrl => "_NavigateAnswer",
         }
     }
@@ -97,9 +101,9 @@ pub fn command_for(what: Handoff, os: &str) -> Option<(&'static str, &'static [&
         (Handoff::Print, "windows") => {
             Some(("powershell", &["-NoProfile", "-Command", "Start-Process", "-Verb", "Print", "-FilePath"]))
         }
-        (Handoff::Share, "macos") => Some(("open", &[])),
-        (Handoff::Share, "linux") => Some(("xdg-open", &[])),
-        (Handoff::Share, "windows") => Some(("cmd", &["/C", "start", ""])),
+        (Handoff::Share | Handoff::OpenPdf, "macos") => Some(("open", &[])),
+        (Handoff::Share | Handoff::OpenPdf, "linux") => Some(("xdg-open", &[])),
+        (Handoff::Share | Handoff::OpenPdf, "windows") => Some(("cmd", &["/C", "start", ""])),
         // WASM-006 D7 — never through a shell: `cmd` re-parses `&`, `|` and `^`, and a URL's query has
         // `&`. Each opener takes the URL as ONE argument. Windows: the URL protocol handler (OQ4, to be
         // confirmed on a Windows machine).
@@ -126,6 +130,7 @@ pub fn hand_off(what: Handoff, path: &Path) -> Outcome {
             match what {
                 Handoff::Print => "print command",
                 Handoff::Share => "way to hand a document on",
+                Handoff::OpenPdf => "way to open a PDF",
                 Handoff::OpenUrl => "way to open an address",
             }
         ));
@@ -256,6 +261,10 @@ mod tests {
         assert_eq!(Handoff::Print.answer_prop(), "_PrintAnswer");
         assert_eq!(Handoff::Share.request_prop(), "_ShareRequest");
         assert_eq!(Handoff::Share.answer_prop(), "_ShareAnswer");
+        assert_eq!((Handoff::OpenPdf.request_prop(), Handoff::OpenPdf.answer_prop()), (cobolt_runtime::viewer_door::PDF_REQUEST, cobolt_runtime::viewer_door::PDF_ANSWER));
+        for os in ["macos", "linux", "windows"] {
+            assert_eq!(command_for(Handoff::OpenPdf, os), command_for(Handoff::Share, os), "{os}: the PDF opens in its default reader");
+        }
     }
 
     /// WASM-006 T14 (D7) — the URL opener of each platform takes the address as ONE argument, with

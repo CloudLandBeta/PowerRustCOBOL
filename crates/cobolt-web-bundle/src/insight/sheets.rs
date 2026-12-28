@@ -17,7 +17,7 @@ let prShown = null; // the sheets on the page: { body, width, height, count, she
 // the RETURNING group's text, `live()`, false once the reader asked something newer, and `words`.
 async function prSheets(body, o) {
   const step = (returning) => JSON.parse(o.part.paper(JSON.stringify({
-    page: o.page, version: o.version, returning, language: navigator.language, printed: prNow(),
+    page: o.page, version: o.version, returning, language: prLanguage(), printed: prClock(),
   })));
   let said = step();
   while (said.frame) {
@@ -28,9 +28,11 @@ async function prSheets(body, o) {
   prShowSheets(body, said, o);
 }
 
-const prNow = () => new Date().toLocaleString(navigator.language, { dateStyle: 'short', timeStyle: 'short' });
+// How numbers and dates are written: as the application writes them, when a desktop form says (the PDF it makes is written
+// so), else as the reader's browser does.
+const prLanguage = () => globalThis.prInsightHost?.language || navigator.language;
 
-// The reader's clock, as a narrative's parameters read it: 2026-12-25T07:30:00.
+// The reader's clock, as a sheet's date and a narrative's parameters read it: 2026-12-25T07:30:00.
 const prClock = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19); };
 
 // A dashboard page as it prints, from the answers its visuals have: how many sheets, and their size. `o`: `part`, `page`,
@@ -38,7 +40,7 @@ const prClock = () => { const d = new Date(); return new Date(d.getTime() - d.ge
 function prBoard(o) {
   return JSON.parse(o.part.board(JSON.stringify({
     page: o.page, answers: Object.fromEntries(o.answers), messages: Object.fromEntries(o.messages),
-    printed: prNow(), now: prClock(), language: navigator.language,
+    printed: prClock(), now: prClock(), language: prLanguage(),
   })));
 }
 
@@ -48,13 +50,15 @@ function prShowSheets(body, said, o) {
   const bar = document.createElement('div');
   bar.className = 'pr-insight-paperbar';
   const count = document.createElement('span');
-  count.textContent = (said.sheets === 1 ? w.sheet : w.sheets).replace('{}', said.sheets.toLocaleString(navigator.language));
+  count.textContent = (said.sheets === 1 ? w.sheet : w.sheets).replace('{}', said.sheets.toLocaleString(prLanguage()));
   const print = document.createElement('button');
   print.type = 'button';
   print.textContent = w.print;
-  print.addEventListener('click', () => window.print());
+  // A web view inside an application has no print dialog: its host makes the PDF and opens it.
+  const own = globalThis.prInsightHost;
+  print.addEventListener('click', () => (own ? own.print() : window.print()));
   bar.append(count);
-  if (o.prints !== false) bar.append(print);
+  if (!own || typeof own.print === 'function') bar.append(print);
   if (said.credits.length > 0) {
     const credits = document.createElement('small');
     credits.textContent = said.credits.join(' · ');

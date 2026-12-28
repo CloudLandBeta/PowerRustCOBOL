@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.318 — 2026-12-26
+
+**An insight's page works the same in a browser and in a desktop form.**
+
+- **Print or save as PDF** is on the page in a desktop form's Viewer too. It makes the page's PDF, as `SaveAsPdf()` does, and opens it in the computer's own PDF reader, where the reader prints or saves it. Until now the button was hidden there.
+- The page's **Export** button is there too, for the formats that `InsightAllowExport` lists. It asks where to save the file, or in which folder when there are several, and never writes over one.
+- The date and time a sheet says it was printed at has one form everywhere, `12/26/2026 12:55`. The page on the screen, and what a browser printed from it, wrote it another way than the PDF.
+- On a desktop form, the page writes numbers and dates in the project's locale, as its PDF already did. It used the computer's language, so a date could read one way on the screen and another on paper. In a browser both follow the browser's language, as before.
+- An insight published before this version keeps the page it was published with: publish it again to have the buttons.
+
 ## 2.1.317 — 2026-12-26
 
 **Fixed: the Print and Save As buttons of a Viewer's toolbar did nothing for an insight (BUG-041).**

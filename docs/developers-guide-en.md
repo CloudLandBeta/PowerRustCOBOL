@@ -22937,9 +22937,14 @@ so the totals and the number of sheets are those of the rows the reader may see.
 blank. A report the Backend cannot answer whole, because it has more rows than `max_rows_per_query`,
 is refused with the reason: it never prints short.
 
-**Printing.** In **Preview**, and on a published page in a browser, **Print or save as PDF** opens the
-browser's print dialog with one sheet to a page. In a form's Viewer on the desktop, `Print()` and
-`SaveAsPdf( path )` do it from COBOL (27.5).
+**Printing.** The button **Print or save as PDF**, at the top of the page, is in **Preview**, on a published
+page and in a form's Viewer. In a browser it opens the print dialog with one sheet to a page. On a desktop
+form it opens the page's sheets in the computer's own PDF reader, where the reader prints or saves them. On
+a desktop form, `Print()` and `SaveAsPdf( path )` do it from COBOL too (27.5).
+
+**The same report everywhere.** The page is laid out by the same code in a browser and in a form, so its
+sheets, their breaks and their totals are the same. Numbers and dates follow the reader's language: that of
+the browser on the web, and the project's locale on a desktop form, on the screen as in the PDF.
 
 A paper page is always light and has no theme. A PDF made by a form needs a font of the computer for
 letters outside the Western alphabets, such as Japanese; without one, `LastError` says which it could
@@ -23337,10 +23342,11 @@ which. When nothing could be read, or a file could not be written, `onError` is 
 at that name is replaced. In a browser, a program cannot write files, so `InsightExport` raises `onError`,
 and the page has a button instead.
 
-**The page's Export button.** In a browser, on a web or a mobile form, an **Export** button at the top of
-the insight's page saves its data as `CSV`, `JSON`, `XML` or `SQL`, in the files the table above describes,
-in the browser's downloads. The files hold what the page shows at that moment and nothing is asked of the
-Backend again. The button is there for the formats the Viewer's `InsightAllowExport` lists.
+**The page's Export button.** An **Export** button at the top of the insight's page saves its data as `CSV`,
+`JSON`, `XML` or `SQL`, in the files the table above describes. On a web or a mobile form they go to the
+browser's downloads. On a desktop form the reader chooses where: the file, or a folder when there are
+several, where a file of the same name is kept and the new one is called `sales-1 (2).csv`. The files hold
+what the page shows at that moment and nothing is asked of the Backend again. The button is there for the formats the Viewer's `InsightAllowExport` lists.
 
 The insight can have a list of its own. In the Studio, open **Page**, beside the page tabs, tick the formats
 under **Readers can save the data of a page as**, and publish: each version keeps the list it was published
@@ -23351,8 +23357,8 @@ On a form, write `Insight` in `InsightAllowExport` to allow them:
            SET     VWR-SALES::InsightAllowExport TO    "Insight"
 ```
 
-To save the page as a PDF, the reader uses **Print or save as PDF**. The Viewer of a desktop form has no
-**Export** button: give it one of your own that calls `InsightExport`.
+To save the page as a PDF, the reader uses **Print or save as PDF**. The two buttons are the page's own: a
+program hears nothing of them, except `onError` when the PDF could not be made or opened.
 
 **Explain.** Point at a visual, or move to it with the keyboard, and **Explain** appears at its top right corner.
 It opens a panel that says in sentences what the visual shows at that moment, with the page's filters:

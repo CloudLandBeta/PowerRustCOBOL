@@ -26,6 +26,9 @@ pub enum ViewerOsAction {
     Print,
     Share,
     Save,
+    /// The page of an insight opened as a PDF in the system's own reader, where its reader prints or saves it: what the
+    /// page's *Print or save as PDF* button does on a desktop form, as the browser's print dialog does on the web.
+    OpenPdf,
 }
 
 /// The toolbar's Save As button (`_SaveAsAsk`), the destination the program asks the window for
@@ -44,6 +47,22 @@ pub const PRINT_ANSWER: &str = "_PrintAnswer";
 pub const SHARE_ASK: &str = "_ShareAsk";
 pub const SHARE_REQUEST: &str = "_ShareRequest";
 pub const SHARE_ANSWER: &str = "_ShareAnswer";
+/// The same for the *Print or save as PDF* button of an insight's page.
+pub const PDF_ASK: &str = "_PdfAsk";
+pub const PDF_REQUEST: &str = "_PdfRequest";
+pub const PDF_ANSWER: &str = "_PdfAnswer";
+
+impl ViewerOsAction {
+    /// The properties a hand-off is asked for and answered with.
+    fn request_and_answer(self) -> (&'static str, &'static str) {
+        match self {
+            ViewerOsAction::Print => (PRINT_REQUEST, PRINT_ANSWER),
+            ViewerOsAction::Share => (SHARE_REQUEST, SHARE_ANSWER),
+            ViewerOsAction::Save => (SAVE_AS_REQUEST, SAVE_AS_ANSWER),
+            ViewerOsAction::OpenPdf => (PDF_REQUEST, PDF_ANSWER),
+        }
+    }
+}
 
 /// How often a load reports progress, in percent (R6).
 ///
@@ -680,8 +699,7 @@ fn ask_os_insight(side: &mut dyn ViewerSide, action: ViewerOsAction) {
     }
     match insight_page_pdf(side, &path) {
         Ok(()) => {
-            let prop = if action == ViewerOsAction::Print { PRINT_REQUEST } else { SHARE_REQUEST };
-            side.set(prop, path.to_string_lossy().into_owned());
+            side.set(action.request_and_answer().0, path.to_string_lossy().into_owned());
         }
         Err(e) => fail(side, e),
     }
@@ -1076,6 +1094,9 @@ pub fn report_os_outcome(side: &mut dyn ViewerSide, action: ViewerOsAction, comp
         (ViewerOsAction::Share, false) => "onShareCancelled",
         (ViewerOsAction::Save, true) => "onSaveComplete",
         (ViewerOsAction::Save, false) => "onSaveCancelled",
+        // The reader's own button, as in a browser: the program hears of it only when it failed (`LastError`).
+        (ViewerOsAction::OpenPdf, true) => return,
+        (ViewerOsAction::OpenPdf, false) => "onError",
     };
     side.event(event);
 }
@@ -1087,11 +1108,7 @@ pub fn ask_os(state: &ViewerState, side: &mut dyn ViewerSide, action: ViewerOsAc
     if showing_insight(side) {
         return ask_os_insight(side, action);
     }
-    let prop = match action {
-        ViewerOsAction::Print => PRINT_REQUEST,
-        ViewerOsAction::Share => SHARE_REQUEST,
-        ViewerOsAction::Save => SAVE_AS_REQUEST,
-    };
+    let (prop, _) = action.request_and_answer();
     let source = side.get("Source");
     let source = source.trim();
     if !source.is_empty() {
@@ -1129,11 +1146,7 @@ pub fn save_as_ask(state: &ViewerState, side: &mut dyn ViewerSide) {
 
 /// The window answered a Print or Share hand-off: `1` done, anything else cancelled.
 pub fn os_answer(side: &mut dyn ViewerSide, action: ViewerOsAction, answer: &str) {
-    let (request, answer_prop) = match action {
-        ViewerOsAction::Print => (PRINT_REQUEST, PRINT_ANSWER),
-        ViewerOsAction::Share => (SHARE_REQUEST, SHARE_ANSWER),
-        ViewerOsAction::Save => (SAVE_AS_REQUEST, SAVE_AS_ANSWER),
-    };
+    let (request, answer_prop) = action.request_and_answer();
     side.set(request, String::new());
     side.set(answer_prop, String::new());
     report_os_outcome(side, action, answer.trim() == "1");
@@ -1167,8 +1180,8 @@ pub fn input_rank(prop: &str) -> Option<u8> {
     match prop {
         SAVE_AS_ASK => Some(0),
         SAVE_AS_ANSWER => Some(1),
-        PRINT_ASK | SHARE_ASK => Some(2),
-        PRINT_ANSWER | SHARE_ANSWER => Some(3),
+        PRINT_ASK | SHARE_ASK | PDF_ASK => Some(2),
+        PRINT_ANSWER | SHARE_ANSWER | PDF_ANSWER => Some(3),
         _ => None,
     }
 }
@@ -1183,8 +1196,10 @@ pub fn input(state: &ViewerState, side: &mut dyn ViewerSide, prop: &str, value: 
         SAVE_AS_ANSWER => save_as_answer(state, side, value),
         PRINT_ASK if asked => ask_os(state, side, ViewerOsAction::Print),
         SHARE_ASK if asked => ask_os(state, side, ViewerOsAction::Share),
+        PDF_ASK if asked => ask_os(state, side, ViewerOsAction::OpenPdf),
         PRINT_ANSWER => os_answer(side, ViewerOsAction::Print, value),
         SHARE_ANSWER => os_answer(side, ViewerOsAction::Share, value),
+        PDF_ANSWER => os_answer(side, ViewerOsAction::OpenPdf, value),
         _ => return false,
     }
     true

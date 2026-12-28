@@ -89,8 +89,10 @@ fn mime(path: &str) -> &'static str {
 }
 
 /// The script injected before the page's own: `prInsightHost`, whose `call` posts the frame to this
-/// host and resolves with the `RETURNING` group's JSON text, and whose `note` tells the form.
-pub fn host_script() -> String {
+/// host and resolves with the `RETURNING` group's JSON text, and whose `note` tells the form. `print` opens the page as a
+/// PDF, `save` asks where to write the files of an export, and `language` is how the application writes numbers and dates,
+/// as in the PDF.
+pub fn host_script(language: &str) -> String {
     r#"(() => {
   const pending = new Map();
   let next = 1;
@@ -115,10 +117,60 @@ pub fn host_script() -> String {
       note(o) {
         post(Object.assign({}, o));
       },
+      print() {
+        post({ print: true });
+      },
+      save(files) {
+        post({ save: files });
+      },
+      language: LANGUAGE,
     }),
   });
 })();"#
-        .to_string()
+        .replace("LANGUAGE", &Value::String(language.to_string()).to_string())
+}
+
+/// What the page asks of this host beside its data: its Print button, or its Export button with the files to save
+/// ([`cobolt_forms::viewer_insight::saved_files`]). `None` for anything else.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Wish {
+    Print,
+    Save(Vec<(String, String)>),
+}
+
+pub fn wish(body: &Value) -> Option<Wish> {
+    if body.get("print").and_then(Value::as_bool) == Some(true) {
+        return Some(Wish::Print);
+    }
+    let files = cobolt_forms::viewer_insight::saved_files(&body.get("save")?.to_string());
+    (!files.is_empty()).then_some(Wish::Save(files))
+}
+
+/// The dialog that asks where `files` go: a name for one, a folder for several.
+pub fn save_dialog(files: &[(String, String)]) -> crate::file_dialog::DialogSpec {
+    use crate::file_dialog::DialogSpec;
+    match files {
+        [(name, _)] => {
+            let extension = name.rsplit('.').next().unwrap_or_default();
+            DialogSpec::save().filter(&extension.to_uppercase(), &[extension]).file_name(name)
+        }
+        _ => DialogSpec::folder(),
+    }
+}
+
+/// Writes `files` where the dialog of [`save_dialog`] said: the one at `to`, or each in the folder `to` under its own
+/// name, or `name (2).csv` when that is taken, as a browser's downloads are.
+pub fn write_files(files: &[(String, String)], to: &std::path::Path) -> Result<(), String> {
+    let write = |path: &std::path::Path, text: &str| cobolt_insight::export::save(path, &[(None, text.as_bytes().to_vec())]).map(|_| ());
+    if let [(_, text)] = files {
+        return write(to, text);
+    }
+    for (name, text) in files {
+        let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
+        let free = std::iter::once(to.join(name)).chain((2..).map(|n| to.join(format!("{stem} ({n}).{extension}")))).find(|p| !p.exists());
+        write(&free.unwrap_or_else(|| to.join(name)), text)?;
+    }
+    Ok(())
 }
 
 /// The script that answers call `id`.
@@ -368,11 +420,12 @@ pub mod native {
     use wry::http::{header, Response};
     use wry::{Rect, WebView, WebViewBuilder};
 
-    use super::{answer_script, bundle_path, call_backend, checked_frame, host_script, is_bundle_url, page_note, page_url, serve, slicers_script, start_page_script, view_init_script, view_script, PageNote, PageView, Shown, SCHEME};
+    use super::{answer_script, bundle_path, call_backend, checked_frame, host_script, wish, Wish, is_bundle_url, page_note, page_url, serve, slicers_script, start_page_script, view_init_script, view_script, PageNote, PageView, Shown, SCHEME};
 
     enum Inbound {
         Call { id: u64, frame: String },
         Note(PageNote),
+        Wish(Wish),
     }
 
     /// A Viewer's insight page.
@@ -401,6 +454,8 @@ pub mod native {
         /// (`[limits] max_calls_per_connection`, 8 by default), which the form's own CALLs share.
         waiting: std::collections::VecDeque<(u64, super::CheckedCall)>,
         in_flight: usize,
+        /// What its reader pressed since the last look: Print, or Export with its files.
+        wishes: Vec<Wish>,
     }
 
     impl InsightWebView {
@@ -423,7 +478,7 @@ pub mod native {
                         .body(std::borrow::Cow::Owned(bytes.to_vec()))
                         .unwrap_or_else(|_| Response::new(std::borrow::Cow::Borrowed(&b""[..])))
                 })
-                .with_initialization_script(format!("{}\n{}\n{}", view_init_script(&view), start.as_deref().map(start_page_script).unwrap_or_default(), host_script()))
+                .with_initialization_script(format!("{}\n{}\n{}", view_init_script(&view), start.as_deref().map(start_page_script).unwrap_or_default(), host_script(&cobolt_runtime::environment::process_locale())))
                 .with_url(page_url())
                 .with_navigation_handler(|url| is_bundle_url(&url))
                 .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
@@ -433,7 +488,7 @@ pub mod native {
                     let Ok(body) = serde_json::from_str::<serde_json::Value>(request.body()) else { return };
                     let item = match (body.get("call").and_then(serde_json::Value::as_u64), body.get("frame").and_then(serde_json::Value::as_str)) {
                         (Some(id), Some(frame)) => Some(Inbound::Call { id, frame: frame.to_string() }),
-                        _ => page_note(&body).map(Inbound::Note),
+                        _ => wish(&body).map(Inbound::Wish).or_else(|| page_note(&body).map(Inbound::Note)),
                     };
                     if let Some(item) = item {
                         to_inbox.lock().unwrap_or_else(|e| e.into_inner()).push(item);
@@ -442,7 +497,7 @@ pub mod native {
                 });
             let webview = builder.build_as_child(window).map_err(|e| format!("the insight's web view could not be made: {e}"))?;
             let (answers_tx, answers) = mpsc::channel();
-            Ok(InsightWebView { webview, shown, caller, inbox, answers_tx, answers, bounds: None, visible: false, filters: None, ask: String::new(), view, ready: false, heard: false, asked: Default::default(), ctx, waiting: Default::default(), in_flight: 0 })
+            Ok(InsightWebView { webview, shown, caller, inbox, answers_tx, answers, bounds: None, visible: false, filters: None, ask: String::new(), view, ready: false, heard: false, asked: Default::default(), ctx, waiting: Default::default(), in_flight: 0, wishes: Vec::new() })
         }
 
         /// Place the web view on `rect` (egui points; the window's logical points are these times
@@ -527,6 +582,7 @@ pub mod native {
                         notes.push(PageNote::Ready);
                     }
                     Inbound::Note(n) => notes.push(n),
+                    Inbound::Wish(w) => self.wishes.push(w),
                 }
             }
             while let Ok((id, answer)) = self.answers.try_recv() {
@@ -545,6 +601,11 @@ pub mod native {
                 });
             }
             notes
+        }
+
+        /// What its reader pressed since the last look.
+        pub fn take_wishes(&mut self) -> Vec<Wish> {
+            std::mem::take(&mut self.wishes)
         }
 
         /// Whether the page has been heard from: ready, a call or a note. A version published before the page said
@@ -571,6 +632,8 @@ pub mod native {
         seen: bool,
         /// When the page was opened: it has [`cobolt_forms::viewer_insight::HELLO_SECONDS`] to say it is ready.
         opened: std::time::Instant,
+        /// The files of an export whose dialog is open.
+        saving: Option<Vec<(String, String)>>,
     }
 
     pub(super) fn tick(views: &mut super::Views, window: &impl HasWindowHandle, ctx: &egui::Context, found: Vec<super::ViewerFound>) -> Vec<(Option<String>, super::Effect)> {
@@ -589,7 +652,7 @@ pub mod native {
                 });
                 out.extend(told);
                 let Some(view) = view else { continue };
-                views.open.insert(key.clone(), Slot { view, page: f.page, seen: false, opened: std::time::Instant::now() });
+                views.open.insert(key.clone(), Slot { view, page: f.page, seen: false, opened: std::time::Instant::now(), saving: None });
             }
             let Some(slot) = views.open.get_mut(&key) else { continue };
             slot.seen = true;
@@ -616,6 +679,26 @@ pub mod native {
                 }
                 out.extend(effects_of(&note, &f.ctrl_id, &f.pages).into_iter().map(|e| (f.owner.clone(), e)));
             }
+            let dialog = format!("insightexport:{key}");
+            for w in slot.view.take_wishes() {
+                match w {
+                    Wish::Print => out.push((f.owner.clone(), super::Effect::Write { ctrl_id: f.ctrl_id.clone(), prop: cobolt_runtime::viewer_door::PDF_ASK.into(), value: "1".into() })),
+                    // Only where the form allows an export, and one dialog at a time.
+                    Wish::Save(files) if !f.view.export.is_empty() && slot.saving.is_none() => {
+                        crate::file_dialog::begin(ctx, &dialog, super::save_dialog(&files));
+                        slot.saving = Some(files);
+                    }
+                    Wish::Save(_) => {}
+                }
+            }
+            if slot.saving.is_some() {
+                if let Some(answer) = crate::file_dialog::take(&dialog) {
+                    let files = slot.saving.take().unwrap_or_default();
+                    if let Some(Err(why)) = answer.map(|to| super::write_files(&files, &to)) {
+                        out.extend(super::failure_effects(&f.ctrl_id, why).into_iter().map(|e| (f.owner.clone(), e)));
+                    }
+                }
+            }
             // A page that never says it is ready is taken down and the form told, once, as in the browser.
             if !slot.view.heard_from() {
                 let limit = std::time::Duration::from_secs(cobolt_forms::viewer_insight::HELLO_SECONDS.into());
@@ -631,7 +714,12 @@ pub mod native {
             }
         }
         // A Viewer that no longer shows its insight takes its web view with it.
-        views.open.retain(|_, s| s.seen);
+        views.open.retain(|key, s| {
+            if !s.seen && s.saving.is_some() {
+                crate::file_dialog::forget(&format!("insightexport:{key}"));
+            }
+            s.seen
+        });
         out
     }
 
@@ -999,6 +1087,31 @@ mod tests {
         assert_eq!(page_note(&serde_json::json!({"note": "later"})), None);
         assert_eq!(answer_script(7, &Ok("{\"a\":\"</script>\"}".into())), r#"__prInsightAnswer(7, true, "{\"a\":\"</script>\"}")"#);
         assert_eq!(answer_script(8, &Err("no".into())), r#"__prInsightAnswer(8, false, "no")"#);
-        assert!(host_script().contains("prInsightHost") && host_script().contains("window.ipc.postMessage"));
+        let script = host_script("pt-BR");
+        assert!(script.contains("prInsightHost") && script.contains("window.ipc.postMessage") && script.contains(r#"language: "pt-BR","#), "{script}");
+    }
+
+    /// The page's Print and Export buttons on a desktop form: what they ask, where the files go, and that nothing but
+    /// files of data is ever written.
+    #[test]
+    fn the_pages_buttons_print_and_save_as_they_do_in_a_browser() {
+        assert_eq!(wish(&serde_json::json!({"print": true})), Some(Wish::Print));
+        assert_eq!(wish(&serde_json::json!({"note": "ready"})), None);
+        let file = |n: &str| serde_json::json!({"name": n, "text": "a,b\r\n"});
+        let Some(Wish::Save(two)) = wish(&serde_json::json!({"save": [file("sales-board-v1.csv"), file("../evil.csv"), file("run.sh"), file("sales-board-v2.csv")]})) else { panic!() };
+        assert_eq!(two.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["sales-board-v1.csv", "sales-board-v2.csv"]);
+        assert_eq!(wish(&serde_json::json!({"save": [file("run.sh")]})), None);
+
+        let dir = tempfile::tempdir().unwrap();
+        for _ in 0..2 {
+            write_files(&two, dir.path()).unwrap();
+        }
+        let mut there: Vec<String> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        there.sort();
+        assert_eq!(there, ["sales-board-v1 (2).csv", "sales-board-v1.csv", "sales-board-v2 (2).csv", "sales-board-v2.csv"], "none is written over");
+        let one = dir.path().join("mine.csv");
+        write_files(&two[..1], &one).unwrap();
+        assert_eq!(std::fs::read_to_string(&one).unwrap(), "a,b\r\n");
+        assert!(write_files(&two[..1], &dir.path().join("none/mine.csv")).unwrap_err().contains("could not write"));
     }
 }

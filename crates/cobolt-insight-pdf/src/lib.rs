@@ -14,8 +14,7 @@ use std::cell::RefCell;
 use std::path::Path;
 use std::sync::OnceLock;
 
-use cobolt_insight::model::{picture_file, Page, PaperFormat, Pictures};
-use cobolt_insight::paper::format::value;
+use cobolt_insight::model::{picture_file, Page, Pictures};
 use cobolt_insight::paper::pdf::{pdf, pdf_of_marks, Glyph, PdfHost, Picture, Pixels, Segment};
 use cobolt_insight::paper::{lay_out, Data, Document, Locale, Problem, Run};
 use cobolt_insight::player::PlayerInsight;
@@ -49,8 +48,7 @@ pub fn sheets(insight: &PlayerInsight, page: &Page, data: &Data, user: &str, acc
 
 /// The date and time on this computer's clock, as a reader of `language` writes them.
 pub fn now(language: &str) -> String {
-    let now = chrono::Local::now();
-    format!("{} {}", value(&now.format("%Y-%m-%d").to_string(), PaperFormat::Date, Locale::of(language), None), now.format("%H:%M"))
+    cobolt_insight::paper::printed_at(&clock(), language)
 }
 
 /// This computer's clock, as a narrative reads it: `2026-12-25T07:30:00`.

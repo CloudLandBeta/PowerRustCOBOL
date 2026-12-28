@@ -97,6 +97,17 @@ pub fn used(paper: &Paper) -> BTreeSet<String> {
     out
 }
 
+/// When a sheet says it was printed: `clock`, a computer's clock as `2026-12-25T07:30:00`, as a reader of `language`
+/// writes it. The page on the screen and the PDF both say it so. Another text is kept as it is.
+pub fn printed_at(clock: &str, language: &str) -> String {
+    match clock.split_once('T') {
+        Some((day, time)) if day.len() == 10 && time.is_char_boundary(5.min(time.len())) => {
+            format!("{} {}", format::value(day, crate::model::PaperFormat::Date, Locale::of(language), None), &time[..5.min(time.len())])
+        }
+        _ => clock.to_owned(),
+    }
+}
+
 /// What a run knows beside its rows: the tokens of §12.4 that are not fields or sheet numbers.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Run {

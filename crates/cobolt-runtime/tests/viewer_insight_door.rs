@@ -227,6 +227,19 @@ fn a_viewer_shows_an_insight_by_the_shared_rules() {
         format!("print {request:?}, save {name:?}, {ev:?}, {:?}", side.get("LastError")),
     );
     side.set(viewer_door::PRINT_REQUEST, String::new());
+
+    // ── The page's own Print or save as PDF button: its PDF, opened by the system; no event unless it fails ──
+    viewer_door::input(&state, &mut side, viewer_door::PDF_ASK, "1");
+    let opened = std::fs::read(side.get(viewer_door::PDF_REQUEST)).unwrap_or_default();
+    viewer_door::input(&state, &mut side, viewer_door::PDF_ANSWER, "1");
+    let done = (side.take_events(), side.get(viewer_door::PDF_REQUEST));
+    viewer_door::input(&state, &mut side, viewer_door::PDF_ANSWER, "");
+    let failed = side.take_events();
+    check(
+        "the page's Print or save as PDF button opens its PDF and raises onError only when that failed",
+        opened.starts_with(b"%PDF") && done == (vec![], String::new()) && failed == ["onError"],
+        format!("{} bytes, {done:?}, {failed:?}", opened.len()),
+    );
     call(&mut state, &mut side, "SHARE", &[]);
     let ev = side.take_events();
     check("Share refused while InsightAllowShare is off", ev == ["onError"] && side.get("LastError").contains("InsightAllowShare"), side.get("LastError"));

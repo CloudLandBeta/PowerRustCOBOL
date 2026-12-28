@@ -478,3 +478,13 @@ fn a_sheet_of_its_own_size_prints_at_that_size() {
     }
     assert!(problems(&label(custom(200.0, 200.0, "in")), &fields).is_empty(), "the largest there is");
 }
+
+/// The page on the screen and the PDF say when they were printed in the same words, the reader's.
+#[test]
+fn when_it_was_printed_is_written_as_the_reader_does() {
+    use cobolt_insight::paper::printed_at;
+    assert_eq!(printed_at("2026-12-25T07:30:00", "en-US"), "12/25/2026 07:30");
+    assert_eq!(printed_at("2026-12-25T07:30:00", "pt-BR"), "25/12/2026 07:30");
+    assert_eq!(printed_at("24/12/2026, 12:00", "en-US"), "24/12/2026, 12:00");
+    assert_eq!(printed_at("", "en-US"), "");
+}

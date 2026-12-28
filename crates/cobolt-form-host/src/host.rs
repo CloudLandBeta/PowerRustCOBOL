@@ -1143,7 +1143,7 @@ impl FormBody {
                 let insight = cobolt_forms::viewer::ViewerFormat::from_str(&prop("Format")) == cobolt_forms::viewer::ViewerFormat::Insight;
                 let setting = |n: &str| cobolt_forms::viewer_insight::view_setting(&c, n, 0);
                 // `Raw` runs no page: the Viewer paints the definition.
-                let view = crate::insight_view::PageView::shown(&prop("Layout"), &setting("InsightFormFactor"), &setting("InsightMode"))?.with_notes(&setting("InsightAllowNotes")).with_ask(&setting("InsightAskBar"));
+                let view = crate::insight_view::PageView::shown(&prop("Layout"), &setting("InsightFormFactor"), &setting("InsightMode"))?.with_notes(&setting("InsightAllowNotes")).with_ask(&setting("InsightAskBar")).with_export(&setting("InsightAllowExport"));
                 (insight && version > 0 && cobolt_forms::viewer_insight::is_insight_source(&source)).then(|| crate::insight_view::ViewerFound {
                     view,
                     identity_connection: self.cognito_connection(&setting("InsightIdentity")),
@@ -1575,6 +1575,8 @@ impl FormBody {
             Handoff::Print
         } else if prop.eq_ignore_ascii_case(Handoff::Share.request_prop()) {
             Handoff::Share
+        } else if prop.eq_ignore_ascii_case(Handoff::OpenPdf.request_prop()) {
+            Handoff::OpenPdf
         } else if prop.eq_ignore_ascii_case(Handoff::OpenUrl.request_prop()) {
             // WASM-006 R16 — a Hyperlink's request from the interpreter, after its handlers.
             if !value.trim().is_empty() {

@@ -377,7 +377,8 @@ pub fn index_js() -> String {
 // too, in a note: `{note: 'asked', question, answer, error}`.
 //
 // A host that can save a file offers `save(files)`, `files` being `[{name, text}]`: the page then has an Export button with
-// the formats of the view's `export` (`Insight` there: the ones the insight lists).
+// the formats of the view's `export` (`Insight` there: the ones the insight lists). An injected host may offer `print()`,
+// for the page's Print button where there is no browser to print, and `language`, how it writes numbers and dates.
 //
 // The desktop web view injects it. A deployed application's player shows the page in a sandboxed
 // frame instead (plan §10.6), where nothing can be injected: with no host and a parent, the page posts
@@ -520,7 +521,7 @@ function showBoard() {
   const body = state.report ? null : pages.querySelector('.pr-insight-sheets > .pr-insight-body');
   if (!body) return;
   if (state.answers.size + state.messages.size === 0) return body.classList.add('pr-insight-busy');
-  prShowSheets(body, prBoard(printed()), { part, prints: !globalThis.prInsightHost, words: SHEET_WORDS });
+  prShowSheets(body, prBoard(printed()), { part, words: SHEET_WORDS });
 }
 
 const SHEET_WORDS = { sheet: '{} sheet', sheets: '{} sheets', print: 'Print or save as PDF' };
@@ -539,7 +540,7 @@ function picture(visual, answer, t, previous) {
   return body && {
     page: state.page, visual, answer,
     width: Math.max(40, body.clientWidth - 16), height: Math.max(40, body.clientHeight - 14),
-    t, previous, reduceMotion: prReduced.matches, now: prClock(), language: navigator.language,
+    t, previous, reduceMotion: prReduced.matches, now: prClock(), language: prLanguage(),
   };
 }
 
@@ -583,8 +584,6 @@ async function askSheets({ visual }) {
   try {
     await prSheets(body, {
       part, page: state.page, version: state.version, live, ask: (frame) => host.call(frame),
-      // On the desktop the Viewer's own Print has the page's sheets.
-      prints: !globalThis.prInsightHost,
       words: SHEET_WORDS,
     });
   } catch (e) {
