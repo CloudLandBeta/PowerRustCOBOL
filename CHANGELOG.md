@@ -1,6 +1,12 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.313 — 2026-12-25
+
+**Fixed: a project that writes `[identity] origins` can sign in from the Preview (BUG-033).**
+
+- The Preview's own address was not among the origins the sign-in may return to, so signing in on the provider's page answered *That return address is not allowed*. The development Backend now adds it for the run. `backend.toml` is not changed, and an installed Backend accepts only the origins you wrote.
+
 ## 2.1.312 — 2026-12-25
 
 **The guide shows an insight's own page, and a test no longer fails by chance.**

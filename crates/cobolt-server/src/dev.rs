@@ -113,6 +113,16 @@ pub fn mint_dev_token_with(secret: &str, sub: &str, roles: &[&str], claims: &BTr
     jsonwebtoken::encode(&jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256), &serde_json::Value::Object(body), &key).map_err(|e| e.to_string())
 }
 
+/// The Preview's page, served at `origin`, is the one browser page this run accepts, and it may sign in (BUG-033): `[identity]
+/// origins` written for the site would shut it out. With none written, they are the server's.
+fn admit_page(cfg: &mut ServerConfig, origin: &str) {
+    cfg.server.allowed_origins = vec![origin.to_owned()];
+    cfg.server.allow_missing_origin = true;
+    if let Some(identity) = cfg.identity.as_mut().filter(|i| !i.origins.is_empty()) {
+        identity.origins.push(origin.to_owned());
+    }
+}
+
 impl DevServer {
     /// The development server on the interpreter, as `rcrun backend run` has always run it.
     pub fn start(opts: &DevOptions) -> Result<DevServer, Vec<String>> {
@@ -134,8 +144,7 @@ impl DevServer {
         cfg.unsafe_dev_token_secret = Some(crate::config::Secret::new(secret.clone()));
         match &opts.page_origin {
             Some(origin) => {
-                cfg.server.allowed_origins = vec![origin.clone()];
-                cfg.server.allow_missing_origin = true;
+                admit_page(&mut cfg, origin);
             }
             None => {
                 cfg.unsafe_allow_any_origin = true;
@@ -371,4 +380,24 @@ pub fn release_interface(backend_dir: &Path) -> Result<PathBuf, Vec<String>> {
     }
     std::fs::write(&out, text).map_err(|e| vec![format!("{}: {e}", out.display())])?;
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// BUG-033: the Preview's page signs in whether or not the project wrote the origins of its site.
+    #[test]
+    fn the_previews_page_may_sign_in() {
+        let page = "http://127.0.0.1:5173";
+        let origins = |written: &str| {
+            let text = format!("[server]\nallowed_origins = [\"https://shop.example.com\"]\n[identity]\nprovider = \"keycloak\"\n{written}cookie_key = \"AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=\"\n[identity.settings]\nissuer = \"https://idp.example.test/realms/shop\"\nclient_id = \"shop\"\n");
+            let mut cfg = ServerConfig::from_toml(&text).unwrap();
+            cfg.server.listen = Some("127.0.0.1:0".into());
+            admit_page(&mut cfg, page);
+            cfg.resolve(RunMode::Development, std::path::Path::new(".")).unwrap().identity.unwrap().origins
+        };
+        assert_eq!(origins(""), [page]);
+        assert_eq!(origins("origins = [\"https://shop.example.com\"]\n"), ["https://shop.example.com", page]);
+    }
 }
