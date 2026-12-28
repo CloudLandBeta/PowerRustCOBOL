@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: Apache-2.0
+format = 1
+name   = "PAYMENTS"
+kind   = "sql"
+connection = "REPORTS"
+
+[table]
+name = "payments_rows"
+from = "payments_received"
+keys = ["line_id"]
+
+[[table.columns]]
+name = "line_id"
+type = "text"
+length = 6
+hidden = true
+
+[[table.columns]]
+name = "receipt"
+type = "text"
+length = 8
+
+[[table.columns]]
+name = "received"
+type = "date"
+
+[[table.columns]]
+name = "payer"
+type = "text"
+length = 26
+
+[[table.columns]]
+name = "address"
+type = "text"
+length = 36
+sensitivity = "none"
+
+[[table.columns]]
+name = "purpose"
+type = "text"
+length = 46
+
+[[table.columns]]
+name = "place"
+type = "text"
+length = 32
+
+[[table.columns]]
+name = "method"
+type = "text"
+length = 14
+
+[[table.columns]]
+name = "reference"
+type = "text"
+length = 10
+
+[[table.columns]]
+name = "amount"
+type = "decimal"
+
+[[table.columns]]
+name = "balance"
+type = "decimal"
+
+[[table.columns]]
+name = "in_words"
+type = "text"
+length = 90

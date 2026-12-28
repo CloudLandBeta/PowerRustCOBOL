@@ -1,0 +1,5 @@
+           SELECT ATTEND ASSIGN TO "data/attend.dat"
+               ORGANIZATION IS INDEXED
+               ACCESS MODE IS DYNAMIC
+               RECORD KEY IS AT-LINE-ID
+               STORAGE MODE IS MEMORY WITH PERSISTENCE.

@@ -1,0 +1,83 @@
+{
+  "format": 1,
+  "name": "store_sales",
+  "label": "Store sales",
+  "nodes": [
+    {
+      "id": "rows",
+      "kind": "source",
+      "source": "STORE-SALES"
+    },
+    {
+      "id": "out",
+      "kind": "output",
+      "inputs": [
+        "rows"
+      ],
+      "fields": [
+        {
+          "column": "region_no",
+          "label": "Region order",
+          "role": "dimension"
+        },
+        {
+          "column": "region",
+          "label": "Region",
+          "role": "dimension"
+        },
+        {
+          "column": "store",
+          "label": "Store",
+          "role": "dimension"
+        },
+        {
+          "column": "manager",
+          "label": "Manager",
+          "role": "dimension"
+        },
+        {
+          "column": "orders",
+          "label": "Orders",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "units",
+          "label": "Units",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "gross",
+          "label": "Gross",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "discounts",
+          "label": "Discounts",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "returned",
+          "label": "Returned",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "net",
+          "label": "Net",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        }
+      ]
+    }
+  ]
+}

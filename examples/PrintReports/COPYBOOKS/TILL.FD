@@ -1,0 +1,16 @@
+      *> Invented data for the print reports.
+       FD  TILL
+           RECORD CONTAINS 98 CHARACTERS.
+           01 TI-RECORD.
+               05 TI-LINE-ID PIC X(6).
+               05 TI-RECEIPT PIC X(6).
+               05 TI-SOLD PIC X(10).
+               05 TI-CLOCK PIC X(5).
+               05 TI-CASHIER PIC X(10).
+               05 TI-LANE PIC X(8).
+               05 TI-PAID-BY PIC X(14).
+               05 TI-LINE-NO PIC 9(2).
+               05 TI-ITEM PIC X(24).
+               05 TI-QUANTITY PIC 9(3).
+               05 TI-PRICE PIC S9(6)V99 USAGE IS COMP-3.
+               05 TI-AMOUNT PIC S9(7)V99 USAGE IS COMP-3.

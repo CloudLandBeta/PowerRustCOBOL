@@ -1567,9 +1567,10 @@ statement catches it like any other; with no `CATCH`, it reaches
   CloudFormation template the demo needs. It is the example to copy for an
   application that talks to the cloud; see *Example: PowerCloud* in the AWS
   chapter.
-- **Help ▸ Examples ▸ Insights** lists ten dashboards, two of each theme, and
-  opens the one you choose in Visual Insight Studio; see *InsightGallery — ten
-  dashboards to copy* below.
+- **Help ▸ Examples ▸ Insights** lists ten dashboards and six reports made to be
+  printed, two of each theme, and opens the one you choose in Visual Insight
+  Studio; see *InsightGallery — ten dashboards to copy* and *PrintReports — six
+  reports to print* below.
 
 The IDE finds each project itself, so you do not need to know where it lives:
 beside the executable in an installed build, or in the tree the IDE was built
@@ -1622,6 +1623,47 @@ of the SQLite database `data/gallery.db`, reached through the project's
 `GALLERY` connection. Every name and number in them is invented. Each table has
 a query of its own under **Queries**, which is what the visuals read, so
 pointing a query at your own table brings its dashboard with it.
+
+#### PrintReports — six reports to print
+
+`examples/PrintReports` is one project with six insights whose page is a paper
+report (*Paper report pages*, 27.3). Its entries are under **Help ▸ Examples ▸
+Insights** too, and open in Visual Insight Studio.
+
+| Theme | Report | Sheet | What it shows you how to do |
+|---|---|---|---|
+| Invoices | Consulting invoice | Letter | a **cover** for each invoice, a donut of what it bills, phases with subtotals, the sales tax and the total due |
+| Invoices | Coffee export invoice | A4 | a cover with a picture, a bar chart of the total, lots with their origin, freight and insurance in a section of their own |
+| Reports | Store sales summary | A4 | the figures of a month and nothing else: totals, two charts, thirty stores by region with subtotals |
+| Reports | Weekly attendance log | Letter, landscape | who came and when, a row for each person and a column for each day, by team |
+| Receipts | Grocery receipt | 80 mm roll | a receipt for each sale on a till's roll, with its barcode |
+| Receipts | Payment receipt | 210 × 148 mm | a receipt with a stub, the sum in words, a QR code and a place to sign |
+
+What to look at when you make your own:
+
+- **A cover for each invoice** is the header of the invoice's group, as high as
+  the sheet, with the group on a new sheet and the page's margins at 0. What
+  follows does not fit under it, so it starts on the next sheet. A second group,
+  by the client, has the letterhead and is set to **repeat**: it heads the sheets
+  that follow and never the cover.
+- **Sections in an order of their own**: the rows have a number for the order
+  (`step`) and a name (`phase`). The group is by the number and its header
+  prints the name.
+- **A tax** is a total of the amounts multiplied by the rate (`0.0825`), and the
+  total due the same sum multiplied by `1.0825`.
+- **An address a reader may see**: a column called `street` or `address` is taken
+  for personal data and prints blank. Its `sensitivity = "none"` in the `.cdsrc`
+  says that this one, a company's, may be shown.
+- **Several documents in one file**: the filters of the page choose which ones
+  print, and `rcrun insight print … --split-by invoice` writes a file for each.
+
+The form `PRINT-REPORTS` shows the six in a Viewer, chosen in a list. The page is
+the same one a browser shows, with its filters, **Print or save as PDF** and
+**Export**. Publish the reports in the **Insights** tree before you run it.
+
+Three tables are indexed files kept in memory and saved to `data/*.dat`, three
+are in the SQLite database `data/reports.db`. The companies, the people and the
+amounts are invented.
 
 #### PowerChat — a chatbot to copy
 

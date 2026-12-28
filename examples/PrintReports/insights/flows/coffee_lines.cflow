@@ -1,0 +1,139 @@
+{
+  "format": 1,
+  "name": "coffee_lines",
+  "label": "Coffee lines",
+  "nodes": [
+    {
+      "id": "rows",
+      "kind": "source",
+      "source": "COFFEE-LINES"
+    },
+    {
+      "id": "out",
+      "kind": "output",
+      "inputs": [
+        "rows"
+      ],
+      "fields": [
+        {
+          "column": "invoice",
+          "label": "Invoice",
+          "role": "dimension"
+        },
+        {
+          "column": "issued",
+          "label": "Issued",
+          "role": "dimension"
+        },
+        {
+          "column": "due",
+          "label": "Due",
+          "role": "dimension"
+        },
+        {
+          "column": "buyer",
+          "label": "Buyer",
+          "role": "dimension"
+        },
+        {
+          "column": "street",
+          "label": "Street",
+          "role": "dimension"
+        },
+        {
+          "column": "city",
+          "label": "City",
+          "role": "dimension"
+        },
+        {
+          "column": "country",
+          "label": "Country",
+          "role": "dimension"
+        },
+        {
+          "column": "terms",
+          "label": "Terms",
+          "role": "dimension"
+        },
+        {
+          "column": "vessel",
+          "label": "Vessel",
+          "role": "dimension"
+        },
+        {
+          "column": "container",
+          "label": "Container",
+          "role": "dimension"
+        },
+        {
+          "column": "port",
+          "label": "Port",
+          "role": "dimension"
+        },
+        {
+          "column": "arrives",
+          "label": "Arrives",
+          "role": "dimension"
+        },
+        {
+          "column": "step",
+          "label": "Step",
+          "role": "dimension"
+        },
+        {
+          "column": "section",
+          "label": "Section",
+          "role": "dimension"
+        },
+        {
+          "column": "lot",
+          "label": "Lot",
+          "role": "dimension"
+        },
+        {
+          "column": "item",
+          "label": "Item",
+          "role": "dimension"
+        },
+        {
+          "column": "origin",
+          "label": "Origin",
+          "role": "dimension"
+        },
+        {
+          "column": "cup",
+          "label": "Cup",
+          "role": "dimension"
+        },
+        {
+          "column": "bags",
+          "label": "Bags",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "net_kg",
+          "label": "Net kg",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "price_kg",
+          "label": "Price kg",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "amount",
+          "label": "Amount",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        }
+      ]
+    }
+  ]
+}

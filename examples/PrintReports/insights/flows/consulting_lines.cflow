@@ -1,0 +1,122 @@
+{
+  "format": 1,
+  "name": "consulting_lines",
+  "label": "Consulting lines",
+  "nodes": [
+    {
+      "id": "rows",
+      "kind": "source",
+      "source": "CONSULT"
+    },
+    {
+      "id": "out",
+      "kind": "output",
+      "inputs": [
+        "rows"
+      ],
+      "fields": [
+        {
+          "column": "invoice",
+          "label": "Invoice",
+          "role": "dimension"
+        },
+        {
+          "column": "issued",
+          "label": "Issued",
+          "role": "dimension"
+        },
+        {
+          "column": "due",
+          "label": "Due",
+          "role": "dimension"
+        },
+        {
+          "column": "client",
+          "label": "Client",
+          "role": "dimension"
+        },
+        {
+          "column": "contact",
+          "label": "Contact",
+          "role": "dimension"
+        },
+        {
+          "column": "street",
+          "label": "Street",
+          "role": "dimension"
+        },
+        {
+          "column": "city",
+          "label": "City",
+          "role": "dimension"
+        },
+        {
+          "column": "project",
+          "label": "Project",
+          "role": "dimension"
+        },
+        {
+          "column": "period",
+          "label": "Period",
+          "role": "dimension"
+        },
+        {
+          "column": "order_ref",
+          "label": "Order ref",
+          "role": "dimension"
+        },
+        {
+          "column": "step",
+          "label": "Step",
+          "role": "dimension"
+        },
+        {
+          "column": "phase",
+          "label": "Phase",
+          "role": "dimension"
+        },
+        {
+          "column": "line_no",
+          "label": "Line no",
+          "role": "dimension"
+        },
+        {
+          "column": "work",
+          "label": "Work",
+          "role": "dimension"
+        },
+        {
+          "column": "consultant",
+          "label": "Consultant",
+          "role": "dimension"
+        },
+        {
+          "column": "unit",
+          "label": "Unit",
+          "role": "dimension"
+        },
+        {
+          "column": "quantity",
+          "label": "Quantity",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "rate",
+          "label": "Rate",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "amount",
+          "label": "Amount",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        }
+      ]
+    }
+  ]
+}

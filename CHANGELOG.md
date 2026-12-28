@@ -1,6 +1,14 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.319 — 2026-12-26
+
+**New: six example reports made to be printed, under Help > Examples > Insights.**
+
+- Two invoices with a cover, *Consulting invoice* (Letter) and *Coffee export invoice* (A4); two reports of facts and totals without a cover, *Store sales summary* (A4) and *Weekly attendance log* (Letter, landscape); two receipts, *Grocery receipt* (80 mm roll) and *Payment receipt* (210 × 148 mm).
+- They are one project, `examples/PrintReports`, with a form that shows each of them in a Viewer. Three of its tables are indexed files kept in memory and saved to disk, three are in a SQLite database. Every company, person and amount in them is invented.
+- An entry opens the project and shows its report in Visual Insight Studio, ready to change. An agent opens one with the menu path `Help/Examples/Insights/<name>`.
+
 ## 2.1.318 — 2026-12-26
 
 **An insight's page works the same in a browser and in a desktop form.**

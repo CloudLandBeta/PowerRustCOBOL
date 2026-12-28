@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: Apache-2.0
+format = 1
+name   = "STORE-SALES"
+kind   = "sql"
+connection = "REPORTS"
+
+[table]
+name = "store_sales_rows"
+from = "store_month"
+keys = ["line_id"]
+
+[[table.columns]]
+name = "line_id"
+type = "text"
+length = 6
+hidden = true
+
+[[table.columns]]
+name = "region_no"
+type = "integer"
+
+[[table.columns]]
+name = "region"
+type = "text"
+length = 12
+
+[[table.columns]]
+name = "store"
+type = "text"
+length = 22
+
+[[table.columns]]
+name = "manager"
+type = "text"
+length = 14
+
+[[table.columns]]
+name = "orders"
+type = "integer"
+
+[[table.columns]]
+name = "units"
+type = "integer"
+
+[[table.columns]]
+name = "gross"
+type = "decimal"
+
+[[table.columns]]
+name = "discounts"
+type = "decimal"
+
+[[table.columns]]
+name = "returned"
+type = "decimal"
+
+[[table.columns]]
+name = "net"
+type = "decimal"

@@ -1,0 +1,1187 @@
+{
+  "format": 1,
+  "id": "store-sales-summary",
+  "name": "Store sales summary",
+  "pages": [
+    {
+      "id": "report",
+      "name": "Sales summary",
+      "visuals": [],
+      "paper": {
+        "sheet": {
+          "size": "a4",
+          "orientation": "portrait",
+          "margins": [
+            48,
+            48,
+            48,
+            48
+          ]
+        },
+        "rows": {
+          "query": "q-rows"
+        },
+        "groups": [
+          {
+            "field": "region_no",
+            "repeat": true
+          }
+        ],
+        "sort": [
+          {
+            "field": "store"
+          }
+        ],
+        "bands": [
+          {
+            "kind": "reportHeader",
+            "height": 372,
+            "elements": [
+              {
+                "id": "e145",
+                "x": 0,
+                "y": 0,
+                "w": 44,
+                "h": 44,
+                "what": {
+                  "image": {
+                    "asset": "mark"
+                  }
+                }
+              },
+              {
+                "id": "e146",
+                "x": 58,
+                "y": 2,
+                "w": 420,
+                "h": 28.4,
+                "what": {
+                  "text": {
+                    "text": "Store sales, November 2026",
+                    "font": {
+                      "size": 21,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#12263f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e147",
+                "x": 58,
+                "y": 28,
+                "w": 420,
+                "h": 16.2,
+                "what": {
+                  "text": {
+                    "text": "Marlow & Finch Stores: {rows} stores, amounts in US dollars",
+                    "font": {
+                      "size": 12,
+                      "align": "left",
+                      "color": "#55606e"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e148",
+                "x": 477,
+                "y": 6,
+                "w": 220,
+                "h": 14.2,
+                "what": {
+                  "text": {
+                    "text": "Printed {printed}",
+                    "font": {
+                      "size": 10.5,
+                      "align": "right",
+                      "color": "#55606e"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e149",
+                "x": 0,
+                "y": 58,
+                "w": 697,
+                "h": 2,
+                "what": {
+                  "line": {
+                    "weight": 2,
+                    "color": "#1c5cab"
+                  }
+                }
+              },
+              {
+                "id": "e150",
+                "x": 0.0,
+                "y": 74,
+                "w": 131,
+                "h": 62,
+                "what": {
+                  "box": {
+                    "fill": "#eef4fb"
+                  }
+                }
+              },
+              {
+                "id": "e151",
+                "x": 10.0,
+                "y": 84,
+                "w": 115,
+                "h": 14.9,
+                "what": {
+                  "text": {
+                    "text": "Net sales",
+                    "font": {
+                      "size": 11,
+                      "align": "left",
+                      "color": "#55606e"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e152",
+                "x": 10.0,
+                "y": 102,
+                "w": 115,
+                "h": 24.3,
+                "what": {
+                  "summary": {
+                    "field": "net",
+                    "agg": "sum",
+                    "over": "report",
+                    "format": "money",
+                    "font": {
+                      "size": 18,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#12263f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e153",
+                "x": 141.5,
+                "y": 74,
+                "w": 131,
+                "h": 62,
+                "what": {
+                  "box": {
+                    "fill": "#eef4fb"
+                  }
+                }
+              },
+              {
+                "id": "e154",
+                "x": 151.5,
+                "y": 84,
+                "w": 115,
+                "h": 14.9,
+                "what": {
+                  "text": {
+                    "text": "Orders",
+                    "font": {
+                      "size": 11,
+                      "align": "left",
+                      "color": "#55606e"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e155",
+                "x": 151.5,
+                "y": 102,
+                "w": 115,
+                "h": 24.3,
+                "what": {
+                  "summary": {
+                    "field": "orders",
+                    "agg": "sum",
+                    "over": "report",
+                    "format": "int",
+                    "font": {
+                      "size": 18,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#12263f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e156",
+                "x": 283.0,
+                "y": 74,
+                "w": 131,
+                "h": 62,
+                "what": {
+                  "box": {
+                    "fill": "#eef4fb"
+                  }
+                }
+              },
+              {
+                "id": "e157",
+                "x": 293.0,
+                "y": 84,
+                "w": 115,
+                "h": 14.9,
+                "what": {
+                  "text": {
+                    "text": "Units sold",
+                    "font": {
+                      "size": 11,
+                      "align": "left",
+                      "color": "#55606e"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e158",
+                "x": 293.0,
+                "y": 102,
+                "w": 115,
+                "h": 24.3,
+                "what": {
+                  "summary": {
+                    "field": "units",
+                    "agg": "sum",
+                    "over": "report",
+                    "format": "int",
+                    "font": {
+                      "size": 18,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#12263f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e159",
+                "x": 424.5,
+                "y": 74,
+                "w": 131,
+                "h": 62,
+                "what": {
+                  "box": {
+                    "fill": "#eef4fb"
+                  }
+                }
+              },
+              {
+                "id": "e160",
+                "x": 434.5,
+                "y": 84,
+                "w": 115,
+                "h": 14.9,
+                "what": {
+                  "text": {
+                    "text": "Discounts given",
+                    "font": {
+                      "size": 11,
+                      "align": "left",
+                      "color": "#55606e"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e161",
+                "x": 434.5,
+                "y": 102,
+                "w": 115,
+                "h": 24.3,
+                "what": {
+                  "summary": {
+                    "field": "discounts",
+                    "agg": "sum",
+                    "over": "report",
+                    "format": "money",
+                    "font": {
+                      "size": 18,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#12263f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e162",
+                "x": 566.0,
+                "y": 74,
+                "w": 131,
+                "h": 62,
+                "what": {
+                  "box": {
+                    "fill": "#eef4fb"
+                  }
+                }
+              },
+              {
+                "id": "e163",
+                "x": 576.0,
+                "y": 84,
+                "w": 115,
+                "h": 14.9,
+                "what": {
+                  "text": {
+                    "text": "Goods returned",
+                    "font": {
+                      "size": 11,
+                      "align": "left",
+                      "color": "#55606e"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e164",
+                "x": 576.0,
+                "y": 102,
+                "w": 115,
+                "h": 24.3,
+                "what": {
+                  "summary": {
+                    "field": "returned",
+                    "agg": "sum",
+                    "over": "report",
+                    "format": "money",
+                    "font": {
+                      "size": 18,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#12263f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e165",
+                "x": 0,
+                "y": 156,
+                "w": 340,
+                "h": 16.9,
+                "what": {
+                  "text": {
+                    "text": "Net sales by region",
+                    "font": {
+                      "size": 12.5,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#12263f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e166",
+                "x": 0,
+                "y": 178,
+                "w": 340,
+                "h": 174,
+                "what": {
+                  "chart": {
+                    "type": "column",
+                    "by": "region",
+                    "field": "net",
+                    "agg": "sum",
+                    "over": "report",
+                    "sort": "natural",
+                    "format": "money",
+                    "color": "#1c5cab",
+                    "font": {
+                      "size": 10.5
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e167",
+                "x": 365,
+                "y": 156,
+                "w": 332,
+                "h": 16.9,
+                "what": {
+                  "text": {
+                    "text": "Orders by region",
+                    "font": {
+                      "size": 12.5,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#12263f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e168",
+                "x": 365,
+                "y": 178,
+                "w": 332,
+                "h": 174,
+                "what": {
+                  "chart": {
+                    "type": "donut",
+                    "by": "region",
+                    "field": "orders",
+                    "agg": "sum",
+                    "over": "report",
+                    "sort": "natural",
+                    "format": "int",
+                    "font": {
+                      "size": 11
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": {
+              "groupHeader": 0
+            },
+            "height": 50,
+            "elements": [
+              {
+                "id": "e169",
+                "x": 0,
+                "y": 8,
+                "w": 300,
+                "h": 19.6,
+                "what": {
+                  "text": {
+                    "text": "{region}",
+                    "font": {
+                      "size": 14.5,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#1c5cab"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e170",
+                "x": 0,
+                "y": 30,
+                "w": 697,
+                "h": 2,
+                "what": {
+                  "line": {
+                    "weight": 1.5,
+                    "color": "#1c5cab"
+                  }
+                }
+              },
+              {
+                "id": "e171",
+                "x": 0,
+                "y": 34,
+                "w": 150,
+                "h": 14.2,
+                "what": {
+                  "text": {
+                    "text": "Store",
+                    "font": {
+                      "size": 10.5,
+                      "align": "left",
+                      "color": "#55606e"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e172",
+                "x": 152,
+                "y": 34,
+                "w": 84,
+                "h": 14.2,
+                "what": {
+                  "text": {
+                    "text": "Manager",
+                    "font": {
+                      "size": 10.5,
+                      "align": "left",
+                      "color": "#55606e"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e173",
+                "x": 236,
+                "y": 34,
+                "w": 56,
+                "h": 14.2,
+                "what": {
+                  "text": {
+                    "text": "Orders",
+                    "font": {
+                      "size": 10.5,
+                      "align": "right",
+                      "color": "#55606e"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e174",
+                "x": 296,
+                "y": 34,
+                "w": 56,
+                "h": 14.2,
+                "what": {
+                  "text": {
+                    "text": "Units",
+                    "font": {
+                      "size": 10.5,
+                      "align": "right",
+                      "color": "#55606e"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e175",
+                "x": 356,
+                "y": 34,
+                "w": 84,
+                "h": 14.2,
+                "what": {
+                  "text": {
+                    "text": "Gross",
+                    "font": {
+                      "size": 10.5,
+                      "align": "right",
+                      "color": "#55606e"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e176",
+                "x": 444,
+                "y": 34,
+                "w": 80,
+                "h": 14.2,
+                "what": {
+                  "text": {
+                    "text": "Discounts",
+                    "font": {
+                      "size": 10.5,
+                      "align": "right",
+                      "color": "#55606e"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e177",
+                "x": 528,
+                "y": 34,
+                "w": 76,
+                "h": 14.2,
+                "what": {
+                  "text": {
+                    "text": "Returned",
+                    "font": {
+                      "size": 10.5,
+                      "align": "right",
+                      "color": "#55606e"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e178",
+                "x": 608,
+                "y": 34,
+                "w": 89,
+                "h": 14.2,
+                "what": {
+                  "text": {
+                    "text": "Net sales",
+                    "font": {
+                      "size": 10.5,
+                      "align": "right",
+                      "color": "#55606e"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": "detail",
+            "height": 20,
+            "zebra": true,
+            "elements": [
+              {
+                "id": "e179",
+                "x": 4,
+                "y": 3,
+                "w": 146,
+                "h": 15.5,
+                "what": {
+                  "field": {
+                    "field": "store",
+                    "font": {
+                      "size": 11.5,
+                      "align": "left"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e180",
+                "x": 152,
+                "y": 3,
+                "w": 84,
+                "h": 15.5,
+                "what": {
+                  "field": {
+                    "field": "manager",
+                    "font": {
+                      "size": 11.5,
+                      "align": "left",
+                      "color": "#55606e"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e181",
+                "x": 236,
+                "y": 3,
+                "w": 56,
+                "h": 15.5,
+                "what": {
+                  "field": {
+                    "field": "orders",
+                    "format": "int",
+                    "font": {
+                      "size": 11.5,
+                      "align": "right"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e182",
+                "x": 296,
+                "y": 3,
+                "w": 56,
+                "h": 15.5,
+                "what": {
+                  "field": {
+                    "field": "units",
+                    "format": "int",
+                    "font": {
+                      "size": 11.5,
+                      "align": "right"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e183",
+                "x": 356,
+                "y": 3,
+                "w": 84,
+                "h": 15.5,
+                "what": {
+                  "field": {
+                    "field": "gross",
+                    "format": "cents",
+                    "font": {
+                      "size": 11.5,
+                      "align": "right"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e184",
+                "x": 444,
+                "y": 3,
+                "w": 80,
+                "h": 15.5,
+                "what": {
+                  "field": {
+                    "field": "discounts",
+                    "format": "cents",
+                    "font": {
+                      "size": 11.5,
+                      "align": "right"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e185",
+                "x": 528,
+                "y": 3,
+                "w": 76,
+                "h": 15.5,
+                "what": {
+                  "field": {
+                    "field": "returned",
+                    "format": "cents",
+                    "font": {
+                      "size": 11.5,
+                      "align": "right"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e186",
+                "x": 608,
+                "y": 3,
+                "w": 85,
+                "h": 15.5,
+                "what": {
+                  "field": {
+                    "field": "net",
+                    "format": "cents",
+                    "font": {
+                      "size": 11.5,
+                      "bold": true,
+                      "align": "right"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": {
+              "groupFooter": 0
+            },
+            "height": 27,
+            "elements": [
+              {
+                "id": "e187",
+                "x": 0,
+                "y": 2,
+                "w": 697,
+                "h": 2,
+                "what": {
+                  "line": {
+                    "weight": 1,
+                    "color": "#9ab4d3"
+                  }
+                }
+              },
+              {
+                "id": "e188",
+                "x": 4,
+                "y": 7,
+                "w": 230,
+                "h": 15.5,
+                "what": {
+                  "text": {
+                    "text": "{region}, total",
+                    "font": {
+                      "size": 11.5,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#12263f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e189",
+                "x": 236,
+                "y": 7,
+                "w": 56,
+                "h": 14.9,
+                "what": {
+                  "summary": {
+                    "field": "orders",
+                    "agg": "sum",
+                    "over": "group",
+                    "format": "int",
+                    "font": {
+                      "size": 11,
+                      "bold": true,
+                      "align": "right",
+                      "color": "#12263f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e190",
+                "x": 296,
+                "y": 7,
+                "w": 56,
+                "h": 14.9,
+                "what": {
+                  "summary": {
+                    "field": "units",
+                    "agg": "sum",
+                    "over": "group",
+                    "format": "int",
+                    "font": {
+                      "size": 11,
+                      "bold": true,
+                      "align": "right",
+                      "color": "#12263f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e191",
+                "x": 356,
+                "y": 7,
+                "w": 84,
+                "h": 14.9,
+                "what": {
+                  "summary": {
+                    "field": "gross",
+                    "agg": "sum",
+                    "over": "group",
+                    "format": "cents",
+                    "font": {
+                      "size": 11,
+                      "bold": true,
+                      "align": "right",
+                      "color": "#12263f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e192",
+                "x": 444,
+                "y": 7,
+                "w": 80,
+                "h": 14.9,
+                "what": {
+                  "summary": {
+                    "field": "discounts",
+                    "agg": "sum",
+                    "over": "group",
+                    "format": "cents",
+                    "font": {
+                      "size": 11,
+                      "bold": true,
+                      "align": "right",
+                      "color": "#12263f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e193",
+                "x": 528,
+                "y": 7,
+                "w": 76,
+                "h": 14.9,
+                "what": {
+                  "summary": {
+                    "field": "returned",
+                    "agg": "sum",
+                    "over": "group",
+                    "format": "cents",
+                    "font": {
+                      "size": 11,
+                      "bold": true,
+                      "align": "right",
+                      "color": "#12263f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e194",
+                "x": 608,
+                "y": 7,
+                "w": 85,
+                "h": 14.9,
+                "what": {
+                  "summary": {
+                    "field": "net",
+                    "agg": "sum",
+                    "over": "group",
+                    "format": "cents",
+                    "font": {
+                      "size": 11,
+                      "bold": true,
+                      "align": "right",
+                      "color": "#12263f"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": "reportFooter",
+            "height": 44,
+            "elements": [
+              {
+                "id": "e195",
+                "x": 0,
+                "y": 8,
+                "w": 697,
+                "h": 30,
+                "what": {
+                  "box": {
+                    "fill": "#1c5cab"
+                  }
+                }
+              },
+              {
+                "id": "e196",
+                "x": 8,
+                "y": 16,
+                "w": 220,
+                "h": 16.9,
+                "what": {
+                  "text": {
+                    "text": "All regions",
+                    "font": {
+                      "size": 12.5,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#ffffff"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e197",
+                "x": 236,
+                "y": 16,
+                "w": 56,
+                "h": 14.9,
+                "what": {
+                  "summary": {
+                    "field": "orders",
+                    "agg": "sum",
+                    "over": "report",
+                    "format": "int",
+                    "font": {
+                      "size": 11,
+                      "bold": true,
+                      "align": "right",
+                      "color": "#ffffff"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e198",
+                "x": 296,
+                "y": 16,
+                "w": 56,
+                "h": 14.9,
+                "what": {
+                  "summary": {
+                    "field": "units",
+                    "agg": "sum",
+                    "over": "report",
+                    "format": "int",
+                    "font": {
+                      "size": 11,
+                      "bold": true,
+                      "align": "right",
+                      "color": "#ffffff"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e199",
+                "x": 356,
+                "y": 16,
+                "w": 84,
+                "h": 14.9,
+                "what": {
+                  "summary": {
+                    "field": "gross",
+                    "agg": "sum",
+                    "over": "report",
+                    "format": "cents",
+                    "font": {
+                      "size": 11,
+                      "bold": true,
+                      "align": "right",
+                      "color": "#ffffff"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e200",
+                "x": 444,
+                "y": 16,
+                "w": 80,
+                "h": 14.9,
+                "what": {
+                  "summary": {
+                    "field": "discounts",
+                    "agg": "sum",
+                    "over": "report",
+                    "format": "cents",
+                    "font": {
+                      "size": 11,
+                      "bold": true,
+                      "align": "right",
+                      "color": "#ffffff"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e201",
+                "x": 528,
+                "y": 16,
+                "w": 76,
+                "h": 14.9,
+                "what": {
+                  "summary": {
+                    "field": "returned",
+                    "agg": "sum",
+                    "over": "report",
+                    "format": "cents",
+                    "font": {
+                      "size": 11,
+                      "bold": true,
+                      "align": "right",
+                      "color": "#ffffff"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e202",
+                "x": 608,
+                "y": 16,
+                "w": 85,
+                "h": 14.9,
+                "what": {
+                  "summary": {
+                    "field": "net",
+                    "agg": "sum",
+                    "over": "report",
+                    "format": "cents",
+                    "font": {
+                      "size": 11,
+                      "bold": true,
+                      "align": "right",
+                      "color": "#ffffff"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": "pageFooter",
+            "height": 26,
+            "elements": [
+              {
+                "id": "e203",
+                "x": 0,
+                "y": 6,
+                "w": 697,
+                "h": 2,
+                "what": {
+                  "line": {
+                    "weight": 1,
+                    "color": "#c9d1da"
+                  }
+                }
+              },
+              {
+                "id": "e204",
+                "x": 0,
+                "y": 12,
+                "w": 400,
+                "h": 13.5,
+                "what": {
+                  "text": {
+                    "text": "Marlow & Finch Stores   ·   Store sales, November 2026",
+                    "font": {
+                      "size": 10,
+                      "align": "left",
+                      "color": "#55606e"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e205",
+                "x": 497,
+                "y": 12,
+                "w": 200,
+                "h": 13.5,
+                "what": {
+                  "text": {
+                    "text": "Sheet {page} of {pages}",
+                    "font": {
+                      "size": 10,
+                      "align": "right",
+                      "color": "#55606e"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "queries": [
+    {
+      "id": "q-rows",
+      "name": "Rows",
+      "source": "store_sales",
+      "lang": "sql",
+      "text": "SELECT s.region_no AS \"Region order\",\n       s.region    AS \"Region\",\n       s.store     AS \"Store\",\n       s.manager   AS \"Manager\",\n       s.orders    AS \"Orders\",\n       s.units     AS \"Units\",\n       s.gross     AS \"Gross sales\",\n       s.discounts AS \"Discounts\",\n       s.returned  AS \"Returned\",\n       s.net       AS \"Net sales\"\nFROM   store_sales AS s"
+    }
+  ],
+  "filters": [
+    {
+      "id": "f-region",
+      "field": "region",
+      "label": "Region",
+      "kind": "values"
+    },
+    {
+      "id": "f-store",
+      "field": "store",
+      "label": "Store",
+      "kind": "values"
+    },
+    {
+      "id": "f-manager",
+      "field": "manager",
+      "label": "Manager",
+      "kind": "values"
+    }
+  ],
+  "filters_at": "folded",
+  "pictures": {
+    "mark": "data:image/png;base64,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"
+  },
+  "export": [
+    "CSV",
+    "JSON"
+  ]
+}

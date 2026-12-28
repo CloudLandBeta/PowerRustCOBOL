@@ -1,0 +1,1148 @@
+{
+  "format": 1,
+  "id": "payment-receipt",
+  "name": "Payment receipt",
+  "pages": [
+    {
+      "id": "report",
+      "name": "Receipt",
+      "visuals": [],
+      "paper": {
+        "sheet": {
+          "size": {
+            "custom": {
+              "width": 210,
+              "height": 148,
+              "unit": "mm"
+            }
+          },
+          "orientation": "portrait",
+          "margins": [
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "rows": {
+          "query": "q-rows"
+        },
+        "groups": [],
+        "sort": [
+          {
+            "field": "receipt"
+          }
+        ],
+        "bands": [
+          {
+            "kind": "detail",
+            "height": 559,
+            "elements": [
+              {
+                "id": "e299",
+                "x": 0,
+                "y": 0,
+                "w": 214,
+                "h": 559,
+                "what": {
+                  "box": {
+                    "fill": "#6b2f52"
+                  }
+                }
+              },
+              {
+                "id": "e300",
+                "x": 28,
+                "y": 30,
+                "w": 52,
+                "h": 52,
+                "what": {
+                  "image": {
+                    "asset": "mark"
+                  }
+                }
+              },
+              {
+                "id": "e301",
+                "x": 28,
+                "y": 94,
+                "w": 170,
+                "h": 21.6,
+                "what": {
+                  "text": {
+                    "text": "Millrace Studios",
+                    "font": {
+                      "size": 16,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#ffffff"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e302",
+                "x": 28,
+                "y": 116,
+                "w": 170,
+                "h": 14.9,
+                "what": {
+                  "text": {
+                    "text": "Keep this part",
+                    "font": {
+                      "size": 11,
+                      "align": "left",
+                      "color": "#f0cfe0"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e303",
+                "x": 28,
+                "y": 156,
+                "w": 160,
+                "h": 14.9,
+                "what": {
+                  "text": {
+                    "text": "Receipt",
+                    "font": {
+                      "size": 11,
+                      "align": "left",
+                      "color": "#f0cfe0"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e304",
+                "x": 28,
+                "y": 173,
+                "w": 170,
+                "h": 24.3,
+                "what": {
+                  "text": {
+                    "text": "{receipt}",
+                    "font": {
+                      "size": 18,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#ffffff"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e305",
+                "x": 28,
+                "y": 210,
+                "w": 160,
+                "h": 14.9,
+                "what": {
+                  "text": {
+                    "text": "Received on",
+                    "font": {
+                      "size": 11,
+                      "align": "left",
+                      "color": "#f0cfe0"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e306",
+                "x": 28,
+                "y": 227,
+                "w": 170,
+                "h": 20.2,
+                "what": {
+                  "field": {
+                    "field": "received",
+                    "format": "date",
+                    "font": {
+                      "size": 15,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#ffffff"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e307",
+                "x": 28,
+                "y": 262,
+                "w": 160,
+                "h": 14.9,
+                "what": {
+                  "text": {
+                    "text": "From",
+                    "font": {
+                      "size": 11,
+                      "align": "left",
+                      "color": "#f0cfe0"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e308",
+                "x": 28,
+                "y": 279,
+                "w": 176,
+                "h": 16.9,
+                "what": {
+                  "text": {
+                    "text": "{payer}",
+                    "font": {
+                      "size": 12.5,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#ffffff"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e309",
+                "x": 28,
+                "y": 312,
+                "w": 160,
+                "h": 14.9,
+                "what": {
+                  "text": {
+                    "text": "Amount",
+                    "font": {
+                      "size": 11,
+                      "align": "left",
+                      "color": "#f0cfe0"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e310",
+                "x": 28,
+                "y": 329,
+                "w": 176,
+                "h": 25.7,
+                "what": {
+                  "field": {
+                    "field": "amount",
+                    "format": "cents",
+                    "font": {
+                      "size": 19,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#ffffff"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e311",
+                "x": 24,
+                "y": 392,
+                "w": 128,
+                "h": 128,
+                "what": {
+                  "box": {
+                    "fill": "#ffffff"
+                  }
+                }
+              },
+              {
+                "id": "e312",
+                "x": 32,
+                "y": 400,
+                "w": 112,
+                "h": 112,
+                "what": {
+                  "barcode": {
+                    "value": "{receipt}|{received}|{payer}|{amount}",
+                    "type": "qr",
+                    "qr": "M"
+                  }
+                }
+              },
+              {
+                "id": "e313",
+                "x": 214,
+                "y": 8,
+                "w": 2,
+                "h": 10,
+                "what": {
+                  "line": {
+                    "weight": 1.5,
+                    "color": "#c7a7b8"
+                  }
+                }
+              },
+              {
+                "id": "e314",
+                "x": 214,
+                "y": 28,
+                "w": 2,
+                "h": 10,
+                "what": {
+                  "line": {
+                    "weight": 1.5,
+                    "color": "#c7a7b8"
+                  }
+                }
+              },
+              {
+                "id": "e315",
+                "x": 214,
+                "y": 48,
+                "w": 2,
+                "h": 10,
+                "what": {
+                  "line": {
+                    "weight": 1.5,
+                    "color": "#c7a7b8"
+                  }
+                }
+              },
+              {
+                "id": "e316",
+                "x": 214,
+                "y": 68,
+                "w": 2,
+                "h": 10,
+                "what": {
+                  "line": {
+                    "weight": 1.5,
+                    "color": "#c7a7b8"
+                  }
+                }
+              },
+              {
+                "id": "e317",
+                "x": 214,
+                "y": 88,
+                "w": 2,
+                "h": 10,
+                "what": {
+                  "line": {
+                    "weight": 1.5,
+                    "color": "#c7a7b8"
+                  }
+                }
+              },
+              {
+                "id": "e318",
+                "x": 214,
+                "y": 108,
+                "w": 2,
+                "h": 10,
+                "what": {
+                  "line": {
+                    "weight": 1.5,
+                    "color": "#c7a7b8"
+                  }
+                }
+              },
+              {
+                "id": "e319",
+                "x": 214,
+                "y": 128,
+                "w": 2,
+                "h": 10,
+                "what": {
+                  "line": {
+                    "weight": 1.5,
+                    "color": "#c7a7b8"
+                  }
+                }
+              },
+              {
+                "id": "e320",
+                "x": 214,
+                "y": 148,
+                "w": 2,
+                "h": 10,
+                "what": {
+                  "line": {
+                    "weight": 1.5,
+                    "color": "#c7a7b8"
+                  }
+                }
+              },
+              {
+                "id": "e321",
+                "x": 214,
+                "y": 168,
+                "w": 2,
+                "h": 10,
+                "what": {
+                  "line": {
+                    "weight": 1.5,
+                    "color": "#c7a7b8"
+                  }
+                }
+              },
+              {
+                "id": "e322",
+                "x": 214,
+                "y": 188,
+                "w": 2,
+                "h": 10,
+                "what": {
+                  "line": {
+                    "weight": 1.5,
+                    "color": "#c7a7b8"
+                  }
+                }
+              },
+              {
+                "id": "e323",
+                "x": 214,
+                "y": 208,
+                "w": 2,
+                "h": 10,
+                "what": {
+                  "line": {
+                    "weight": 1.5,
+                    "color": "#c7a7b8"
+                  }
+                }
+              },
+              {
+                "id": "e324",
+                "x": 214,
+                "y": 228,
+                "w": 2,
+                "h": 10,
+                "what": {
+                  "line": {
+                    "weight": 1.5,
+                    "color": "#c7a7b8"
+                  }
+                }
+              },
+              {
+                "id": "e325",
+                "x": 214,
+                "y": 248,
+                "w": 2,
+                "h": 10,
+                "what": {
+                  "line": {
+                    "weight": 1.5,
+                    "color": "#c7a7b8"
+                  }
+                }
+              },
+              {
+                "id": "e326",
+                "x": 214,
+                "y": 268,
+                "w": 2,
+                "h": 10,
+                "what": {
+                  "line": {
+                    "weight": 1.5,
+                    "color": "#c7a7b8"
+                  }
+                }
+              },
+              {
+                "id": "e327",
+                "x": 214,
+                "y": 288,
+                "w": 2,
+                "h": 10,
+                "what": {
+                  "line": {
+                    "weight": 1.5,
+                    "color": "#c7a7b8"
+                  }
+                }
+              },
+              {
+                "id": "e328",
+                "x": 214,
+                "y": 308,
+                "w": 2,
+                "h": 10,
+                "what": {
+                  "line": {
+                    "weight": 1.5,
+                    "color": "#c7a7b8"
+                  }
+                }
+              },
+              {
+                "id": "e329",
+                "x": 214,
+                "y": 328,
+                "w": 2,
+                "h": 10,
+                "what": {
+                  "line": {
+                    "weight": 1.5,
+                    "color": "#c7a7b8"
+                  }
+                }
+              },
+              {
+                "id": "e330",
+                "x": 214,
+                "y": 348,
+                "w": 2,
+                "h": 10,
+                "what": {
+                  "line": {
+                    "weight": 1.5,
+                    "color": "#c7a7b8"
+                  }
+                }
+              },
+              {
+                "id": "e331",
+                "x": 214,
+                "y": 368,
+                "w": 2,
+                "h": 10,
+                "what": {
+                  "line": {
+                    "weight": 1.5,
+                    "color": "#c7a7b8"
+                  }
+                }
+              },
+              {
+                "id": "e332",
+                "x": 214,
+                "y": 388,
+                "w": 2,
+                "h": 10,
+                "what": {
+                  "line": {
+                    "weight": 1.5,
+                    "color": "#c7a7b8"
+                  }
+                }
+              },
+              {
+                "id": "e333",
+                "x": 214,
+                "y": 408,
+                "w": 2,
+                "h": 10,
+                "what": {
+                  "line": {
+                    "weight": 1.5,
+                    "color": "#c7a7b8"
+                  }
+                }
+              },
+              {
+                "id": "e334",
+                "x": 214,
+                "y": 428,
+                "w": 2,
+                "h": 10,
+                "what": {
+                  "line": {
+                    "weight": 1.5,
+                    "color": "#c7a7b8"
+                  }
+                }
+              },
+              {
+                "id": "e335",
+                "x": 214,
+                "y": 448,
+                "w": 2,
+                "h": 10,
+                "what": {
+                  "line": {
+                    "weight": 1.5,
+                    "color": "#c7a7b8"
+                  }
+                }
+              },
+              {
+                "id": "e336",
+                "x": 214,
+                "y": 468,
+                "w": 2,
+                "h": 10,
+                "what": {
+                  "line": {
+                    "weight": 1.5,
+                    "color": "#c7a7b8"
+                  }
+                }
+              },
+              {
+                "id": "e337",
+                "x": 214,
+                "y": 488,
+                "w": 2,
+                "h": 10,
+                "what": {
+                  "line": {
+                    "weight": 1.5,
+                    "color": "#c7a7b8"
+                  }
+                }
+              },
+              {
+                "id": "e338",
+                "x": 214,
+                "y": 508,
+                "w": 2,
+                "h": 10,
+                "what": {
+                  "line": {
+                    "weight": 1.5,
+                    "color": "#c7a7b8"
+                  }
+                }
+              },
+              {
+                "id": "e339",
+                "x": 214,
+                "y": 528,
+                "w": 2,
+                "h": 10,
+                "what": {
+                  "line": {
+                    "weight": 1.5,
+                    "color": "#c7a7b8"
+                  }
+                }
+              },
+              {
+                "id": "e340",
+                "x": 214,
+                "y": 548,
+                "w": 2,
+                "h": 10,
+                "what": {
+                  "line": {
+                    "weight": 1.5,
+                    "color": "#c7a7b8"
+                  }
+                }
+              },
+              {
+                "id": "e341",
+                "x": 246,
+                "y": 30,
+                "w": 300,
+                "h": 37.8,
+                "what": {
+                  "text": {
+                    "text": "Payment receipt",
+                    "font": {
+                      "size": 28,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#6b2f52"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e342",
+                "x": 246,
+                "y": 66,
+                "w": 320,
+                "h": 14.9,
+                "what": {
+                  "text": {
+                    "text": "Millrace Studios, 2 Millrace Road, Asheville, NC",
+                    "font": {
+                      "size": 11,
+                      "align": "left",
+                      "color": "#6d5a66"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e343",
+                "x": 570,
+                "y": 30,
+                "w": 190,
+                "h": 58,
+                "what": {
+                  "box": {
+                    "fill": "#6b2f52"
+                  }
+                }
+              },
+              {
+                "id": "e344",
+                "x": 580,
+                "y": 46,
+                "w": 170,
+                "h": 28.4,
+                "what": {
+                  "field": {
+                    "field": "amount",
+                    "format": "cents",
+                    "font": {
+                      "size": 21,
+                      "bold": true,
+                      "align": "center",
+                      "color": "#ffffff"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e345",
+                "x": 246,
+                "y": 116,
+                "w": 110,
+                "h": 16.2,
+                "what": {
+                  "text": {
+                    "text": "Received from",
+                    "font": {
+                      "size": 12,
+                      "align": "left",
+                      "color": "#6d5a66"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e346",
+                "x": 360,
+                "y": 115,
+                "w": 400,
+                "h": 18.2,
+                "what": {
+                  "text": {
+                    "text": "{payer}",
+                    "font": {
+                      "size": 13.5,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#2b1a24"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e347",
+                "x": 360,
+                "y": 136,
+                "w": 400,
+                "h": 2,
+                "what": {
+                  "line": {
+                    "weight": 1,
+                    "color": "#dcc6d2"
+                  }
+                }
+              },
+              {
+                "id": "e348",
+                "x": 246,
+                "y": 152,
+                "w": 110,
+                "h": 16.2,
+                "what": {
+                  "text": {
+                    "text": "Address",
+                    "font": {
+                      "size": 12,
+                      "align": "left",
+                      "color": "#6d5a66"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e349",
+                "x": 360,
+                "y": 151,
+                "w": 400,
+                "h": 18.2,
+                "what": {
+                  "text": {
+                    "text": "{address}",
+                    "font": {
+                      "size": 13.5,
+                      "align": "left",
+                      "color": "#2b1a24"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e350",
+                "x": 360,
+                "y": 172,
+                "w": 400,
+                "h": 2,
+                "what": {
+                  "line": {
+                    "weight": 1,
+                    "color": "#dcc6d2"
+                  }
+                }
+              },
+              {
+                "id": "e351",
+                "x": 246,
+                "y": 188,
+                "w": 110,
+                "h": 16.2,
+                "what": {
+                  "text": {
+                    "text": "For",
+                    "font": {
+                      "size": 12,
+                      "align": "left",
+                      "color": "#6d5a66"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e352",
+                "x": 360,
+                "y": 187,
+                "w": 400,
+                "h": 18.2,
+                "what": {
+                  "text": {
+                    "text": "{purpose}",
+                    "font": {
+                      "size": 13.5,
+                      "align": "left",
+                      "color": "#2b1a24"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e353",
+                "x": 360,
+                "y": 208,
+                "w": 400,
+                "h": 2,
+                "what": {
+                  "line": {
+                    "weight": 1,
+                    "color": "#dcc6d2"
+                  }
+                }
+              },
+              {
+                "id": "e354",
+                "x": 246,
+                "y": 224,
+                "w": 110,
+                "h": 16.2,
+                "what": {
+                  "text": {
+                    "text": "Place",
+                    "font": {
+                      "size": 12,
+                      "align": "left",
+                      "color": "#6d5a66"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e355",
+                "x": 360,
+                "y": 223,
+                "w": 400,
+                "h": 18.2,
+                "what": {
+                  "text": {
+                    "text": "{place}",
+                    "font": {
+                      "size": 13.5,
+                      "align": "left",
+                      "color": "#2b1a24"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e356",
+                "x": 360,
+                "y": 244,
+                "w": 400,
+                "h": 2,
+                "what": {
+                  "line": {
+                    "weight": 1,
+                    "color": "#dcc6d2"
+                  }
+                }
+              },
+              {
+                "id": "e357",
+                "x": 246,
+                "y": 268,
+                "w": 514,
+                "h": 62,
+                "what": {
+                  "box": {
+                    "fill": "#f9f0f5"
+                  }
+                }
+              },
+              {
+                "id": "e358",
+                "x": 260,
+                "y": 278,
+                "w": 300,
+                "h": 14.9,
+                "what": {
+                  "text": {
+                    "text": "The sum of",
+                    "font": {
+                      "size": 11,
+                      "align": "left",
+                      "color": "#6d5a66"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e359",
+                "x": 260,
+                "y": 294,
+                "w": 488,
+                "h": 34,
+                "what": {
+                  "paragraph": {
+                    "text": "{in_words}",
+                    "font": {
+                      "size": 13.5,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#6b2f52"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e360",
+                "x": 246,
+                "y": 350,
+                "w": 150,
+                "h": 14.9,
+                "what": {
+                  "text": {
+                    "text": "Paid by",
+                    "font": {
+                      "size": 11,
+                      "align": "left",
+                      "color": "#6d5a66"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e361",
+                "x": 246,
+                "y": 367,
+                "w": 160,
+                "h": 18.9,
+                "what": {
+                  "text": {
+                    "text": "{method}",
+                    "font": {
+                      "size": 14,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#2b1a24"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e362",
+                "x": 416,
+                "y": 350,
+                "w": 150,
+                "h": 14.9,
+                "what": {
+                  "text": {
+                    "text": "Reference",
+                    "font": {
+                      "size": 11,
+                      "align": "left",
+                      "color": "#6d5a66"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e363",
+                "x": 416,
+                "y": 367,
+                "w": 160,
+                "h": 18.9,
+                "what": {
+                  "text": {
+                    "text": "{reference}",
+                    "font": {
+                      "size": 14,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#2b1a24"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e364",
+                "x": 600,
+                "y": 350,
+                "w": 160,
+                "h": 14.9,
+                "what": {
+                  "text": {
+                    "text": "Still to pay",
+                    "font": {
+                      "size": 11,
+                      "align": "right",
+                      "color": "#6d5a66"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e365",
+                "x": 600,
+                "y": 367,
+                "w": 160,
+                "h": 18.9,
+                "what": {
+                  "field": {
+                    "field": "balance",
+                    "format": "cents",
+                    "font": {
+                      "size": 14,
+                      "bold": true,
+                      "align": "right",
+                      "color": "#2b1a24"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e366",
+                "x": 246,
+                "y": 468,
+                "w": 250,
+                "h": 2,
+                "what": {
+                  "line": {
+                    "weight": 1,
+                    "color": "#6d5a66"
+                  }
+                }
+              },
+              {
+                "id": "e367",
+                "x": 246,
+                "y": 474,
+                "w": 250,
+                "h": 14.9,
+                "what": {
+                  "text": {
+                    "text": "Signed for Millrace Studios",
+                    "font": {
+                      "size": 11,
+                      "align": "left",
+                      "color": "#6d5a66"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e368",
+                "x": 520,
+                "y": 474,
+                "w": 240,
+                "h": 14.2,
+                "what": {
+                  "text": {
+                    "text": "Printed {printed}",
+                    "font": {
+                      "size": 10.5,
+                      "align": "right",
+                      "color": "#6d5a66"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e369",
+                "x": 246,
+                "y": 516,
+                "w": 514,
+                "h": 14.2,
+                "what": {
+                  "text": {
+                    "text": "This receipt is valid once the payment has cleared.",
+                    "font": {
+                      "size": 10.5,
+                      "align": "left",
+                      "color": "#6d5a66"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "money": "US$ {}"
+      }
+    }
+  ],
+  "queries": [
+    {
+      "id": "q-rows",
+      "name": "Rows",
+      "source": "payments",
+      "lang": "sql",
+      "text": "SELECT p.receipt   AS \"Receipt\",\n       p.received  AS \"Received\",\n       p.payer     AS \"Payer\",\n       p.address   AS \"Address\",\n       p.purpose   AS \"For\",\n       p.place     AS \"Place\",\n       p.method    AS \"Paid by\",\n       p.reference AS \"Reference\",\n       p.amount    AS \"Amount\",\n       p.balance   AS \"Still to pay\",\n       p.in_words  AS \"In words\"\nFROM   payments AS p"
+    }
+  ],
+  "filters": [
+    {
+      "id": "f-payer",
+      "field": "payer",
+      "label": "Payer",
+      "kind": "values"
+    },
+    {
+      "id": "f-method",
+      "field": "method",
+      "label": "Paid by",
+      "kind": "values"
+    },
+    {
+      "id": "f-received",
+      "field": "received",
+      "label": "Received",
+      "kind": "period"
+    }
+  ],
+  "filters_at": "folded",
+  "pictures": {
+    "mark": "data:image/png;base64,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"
+  },
+  "export": [
+    "CSV",
+    "JSON"
+  ]
+}

@@ -1,0 +1,1134 @@
+{
+  "format": 1,
+  "id": "weekly-attendance-log",
+  "name": "Weekly attendance log",
+  "pages": [
+    {
+      "id": "report",
+      "name": "Attendance",
+      "visuals": [],
+      "paper": {
+        "sheet": {
+          "size": "letter",
+          "orientation": "landscape",
+          "margins": [
+            48,
+            48,
+            48,
+            48
+          ]
+        },
+        "rows": {
+          "query": "q-rows"
+        },
+        "groups": [
+          {
+            "field": "team_no",
+            "repeat": true
+          }
+        ],
+        "sort": [
+          {
+            "field": "person"
+          }
+        ],
+        "bands": [
+          {
+            "kind": "reportHeader",
+            "height": 222,
+            "elements": [
+              {
+                "id": "e206",
+                "x": 0,
+                "y": 0,
+                "w": 44,
+                "h": 44,
+                "what": {
+                  "image": {
+                    "asset": "mark"
+                  }
+                }
+              },
+              {
+                "id": "e207",
+                "x": 58,
+                "y": 2,
+                "w": 560,
+                "h": 28.4,
+                "what": {
+                  "text": {
+                    "text": "Attendance log, week of December 14, 2026",
+                    "font": {
+                      "size": 21,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#0b3b33"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e208",
+                "x": 58,
+                "y": 28,
+                "w": 560,
+                "h": 16.2,
+                "what": {
+                  "text": {
+                    "text": "Tidewater Works: {rows} people, four teams, day shift",
+                    "font": {
+                      "size": 12,
+                      "align": "left",
+                      "color": "#54645f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e209",
+                "x": 740,
+                "y": 6,
+                "w": 220,
+                "h": 14.2,
+                "what": {
+                  "text": {
+                    "text": "Printed {printed}",
+                    "font": {
+                      "size": 10.5,
+                      "align": "right",
+                      "color": "#54645f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e210",
+                "x": 0,
+                "y": 58,
+                "w": 960,
+                "h": 2,
+                "what": {
+                  "line": {
+                    "weight": 2,
+                    "color": "#0f6b5c"
+                  }
+                }
+              },
+              {
+                "id": "e211",
+                "x": 0,
+                "y": 74,
+                "w": 154,
+                "h": 60,
+                "what": {
+                  "box": {
+                    "fill": "#edf6f3"
+                  }
+                }
+              },
+              {
+                "id": "e212",
+                "x": 12,
+                "y": 84,
+                "w": 130,
+                "h": 14.9,
+                "what": {
+                  "text": {
+                    "text": "People on the log",
+                    "font": {
+                      "size": 11,
+                      "align": "left",
+                      "color": "#54645f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e213",
+                "x": 12,
+                "y": 102,
+                "w": 130,
+                "h": 24.3,
+                "what": {
+                  "summary": {
+                    "field": "person",
+                    "agg": "count",
+                    "over": "report",
+                    "format": "int",
+                    "font": {
+                      "size": 18,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#0b3b33"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e214",
+                "x": 166,
+                "y": 74,
+                "w": 154,
+                "h": 60,
+                "what": {
+                  "box": {
+                    "fill": "#edf6f3"
+                  }
+                }
+              },
+              {
+                "id": "e215",
+                "x": 178,
+                "y": 84,
+                "w": 130,
+                "h": 14.9,
+                "what": {
+                  "text": {
+                    "text": "Hours worked",
+                    "font": {
+                      "size": 11,
+                      "align": "left",
+                      "color": "#54645f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e216",
+                "x": 178,
+                "y": 102,
+                "w": 130,
+                "h": 24.3,
+                "what": {
+                  "summary": {
+                    "field": "hours",
+                    "agg": "sum",
+                    "over": "report",
+                    "format": "cents",
+                    "font": {
+                      "size": 18,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#0b3b33"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e217",
+                "x": 0,
+                "y": 144,
+                "w": 154,
+                "h": 60,
+                "what": {
+                  "box": {
+                    "fill": "#edf6f3"
+                  }
+                }
+              },
+              {
+                "id": "e218",
+                "x": 12,
+                "y": 154,
+                "w": 130,
+                "h": 14.9,
+                "what": {
+                  "text": {
+                    "text": "Late arrivals",
+                    "font": {
+                      "size": 11,
+                      "align": "left",
+                      "color": "#54645f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e219",
+                "x": 12,
+                "y": 172,
+                "w": 130,
+                "h": 24.3,
+                "what": {
+                  "summary": {
+                    "field": "late",
+                    "agg": "sum",
+                    "over": "report",
+                    "format": "int",
+                    "font": {
+                      "size": 18,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#0b3b33"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e220",
+                "x": 166,
+                "y": 144,
+                "w": 154,
+                "h": 60,
+                "what": {
+                  "box": {
+                    "fill": "#edf6f3"
+                  }
+                }
+              },
+              {
+                "id": "e221",
+                "x": 178,
+                "y": 154,
+                "w": 130,
+                "h": 14.9,
+                "what": {
+                  "text": {
+                    "text": "Days away",
+                    "font": {
+                      "size": 11,
+                      "align": "left",
+                      "color": "#54645f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e222",
+                "x": 178,
+                "y": 172,
+                "w": 130,
+                "h": 24.3,
+                "what": {
+                  "summary": {
+                    "field": "absent",
+                    "agg": "sum",
+                    "over": "report",
+                    "format": "int",
+                    "font": {
+                      "size": 18,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#0b3b33"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e223",
+                "x": 356,
+                "y": 74,
+                "w": 290,
+                "h": 16.9,
+                "what": {
+                  "text": {
+                    "text": "Hours worked by team",
+                    "font": {
+                      "size": 12.5,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#0b3b33"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e224",
+                "x": 356,
+                "y": 94,
+                "w": 290,
+                "h": 116,
+                "what": {
+                  "chart": {
+                    "type": "bar",
+                    "by": "team",
+                    "field": "hours",
+                    "agg": "sum",
+                    "over": "report",
+                    "sort": "natural",
+                    "format": "cents",
+                    "color": "#0f6b5c",
+                    "font": {
+                      "size": 11
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e225",
+                "x": 676,
+                "y": 74,
+                "w": 284,
+                "h": 16.9,
+                "what": {
+                  "text": {
+                    "text": "Days away by team",
+                    "font": {
+                      "size": 12.5,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#0b3b33"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e226",
+                "x": 676,
+                "y": 94,
+                "w": 284,
+                "h": 116,
+                "what": {
+                  "chart": {
+                    "type": "bar",
+                    "by": "team",
+                    "field": "absent",
+                    "agg": "sum",
+                    "over": "report",
+                    "sort": "natural",
+                    "format": "int",
+                    "color": "#b26a00",
+                    "font": {
+                      "size": 11
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": {
+              "groupHeader": 0
+            },
+            "height": 46,
+            "elements": [
+              {
+                "id": "e227",
+                "x": 0,
+                "y": 6,
+                "w": 960,
+                "h": 22,
+                "what": {
+                  "box": {
+                    "fill": "#0f6b5c"
+                  }
+                }
+              },
+              {
+                "id": "e228",
+                "x": 10,
+                "y": 10,
+                "w": 300,
+                "h": 16.9,
+                "what": {
+                  "text": {
+                    "text": "{team}",
+                    "font": {
+                      "size": 12.5,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#ffffff"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e229",
+                "x": 4,
+                "y": 31,
+                "w": 122,
+                "h": 14.2,
+                "what": {
+                  "text": {
+                    "text": "Name",
+                    "font": {
+                      "size": 10.5,
+                      "align": "left",
+                      "color": "#54645f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e230",
+                "x": 124,
+                "y": 31,
+                "w": 112,
+                "h": 14.2,
+                "what": {
+                  "text": {
+                    "text": "Job",
+                    "font": {
+                      "size": 10.5,
+                      "align": "left",
+                      "color": "#54645f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e231",
+                "x": 240,
+                "y": 31,
+                "w": 96,
+                "h": 14.2,
+                "what": {
+                  "text": {
+                    "text": "Monday 14",
+                    "font": {
+                      "size": 10.5,
+                      "align": "center",
+                      "color": "#54645f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e232",
+                "x": 340,
+                "y": 31,
+                "w": 96,
+                "h": 14.2,
+                "what": {
+                  "text": {
+                    "text": "Tuesday 15",
+                    "font": {
+                      "size": 10.5,
+                      "align": "center",
+                      "color": "#54645f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e233",
+                "x": 440,
+                "y": 31,
+                "w": 96,
+                "h": 14.2,
+                "what": {
+                  "text": {
+                    "text": "Wednesday 16",
+                    "font": {
+                      "size": 10.5,
+                      "align": "center",
+                      "color": "#54645f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e234",
+                "x": 540,
+                "y": 31,
+                "w": 96,
+                "h": 14.2,
+                "what": {
+                  "text": {
+                    "text": "Thursday 17",
+                    "font": {
+                      "size": 10.5,
+                      "align": "center",
+                      "color": "#54645f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e235",
+                "x": 640,
+                "y": 31,
+                "w": 96,
+                "h": 14.2,
+                "what": {
+                  "text": {
+                    "text": "Friday 18",
+                    "font": {
+                      "size": 10.5,
+                      "align": "center",
+                      "color": "#54645f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e236",
+                "x": 742,
+                "y": 31,
+                "w": 66,
+                "h": 14.2,
+                "what": {
+                  "text": {
+                    "text": "Hours",
+                    "font": {
+                      "size": 10.5,
+                      "align": "right",
+                      "color": "#54645f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e237",
+                "x": 814,
+                "y": 31,
+                "w": 66,
+                "h": 14.2,
+                "what": {
+                  "text": {
+                    "text": "Late",
+                    "font": {
+                      "size": 10.5,
+                      "align": "right",
+                      "color": "#54645f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e238",
+                "x": 886,
+                "y": 31,
+                "w": 70,
+                "h": 14.2,
+                "what": {
+                  "text": {
+                    "text": "Days away",
+                    "font": {
+                      "size": 10.5,
+                      "align": "right",
+                      "color": "#54645f"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": "detail",
+            "height": 21,
+            "zebra": true,
+            "elements": [
+              {
+                "id": "e239",
+                "x": 4,
+                "y": 3,
+                "w": 122,
+                "h": 15.5,
+                "what": {
+                  "field": {
+                    "field": "person",
+                    "font": {
+                      "size": 11.5,
+                      "bold": true,
+                      "align": "left"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e240",
+                "x": 124,
+                "y": 3,
+                "w": 112,
+                "h": 15.5,
+                "what": {
+                  "field": {
+                    "field": "job",
+                    "font": {
+                      "size": 11.5,
+                      "align": "left",
+                      "color": "#54645f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e241",
+                "x": 240,
+                "y": 3,
+                "w": 96,
+                "h": 15.5,
+                "what": {
+                  "field": {
+                    "field": "monday",
+                    "font": {
+                      "size": 11.5,
+                      "align": "center"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e242",
+                "x": 340,
+                "y": 3,
+                "w": 96,
+                "h": 15.5,
+                "what": {
+                  "field": {
+                    "field": "tuesday",
+                    "font": {
+                      "size": 11.5,
+                      "align": "center"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e243",
+                "x": 440,
+                "y": 3,
+                "w": 96,
+                "h": 15.5,
+                "what": {
+                  "field": {
+                    "field": "wednesday",
+                    "font": {
+                      "size": 11.5,
+                      "align": "center"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e244",
+                "x": 540,
+                "y": 3,
+                "w": 96,
+                "h": 15.5,
+                "what": {
+                  "field": {
+                    "field": "thursday",
+                    "font": {
+                      "size": 11.5,
+                      "align": "center"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e245",
+                "x": 640,
+                "y": 3,
+                "w": 96,
+                "h": 15.5,
+                "what": {
+                  "field": {
+                    "field": "friday",
+                    "font": {
+                      "size": 11.5,
+                      "align": "center"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e246",
+                "x": 742,
+                "y": 3,
+                "w": 66,
+                "h": 15.5,
+                "what": {
+                  "field": {
+                    "field": "hours",
+                    "format": "cents",
+                    "font": {
+                      "size": 11.5,
+                      "align": "right"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e247",
+                "x": 814,
+                "y": 3,
+                "w": 66,
+                "h": 15.5,
+                "what": {
+                  "field": {
+                    "field": "late",
+                    "format": "int",
+                    "font": {
+                      "size": 11.5,
+                      "align": "right"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e248",
+                "x": 886,
+                "y": 3,
+                "w": 70,
+                "h": 15.5,
+                "what": {
+                  "field": {
+                    "field": "absent",
+                    "format": "int",
+                    "font": {
+                      "size": 11.5,
+                      "align": "right"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": {
+              "groupFooter": 0
+            },
+            "height": 28,
+            "elements": [
+              {
+                "id": "e249",
+                "x": 0,
+                "y": 2,
+                "w": 960,
+                "h": 2,
+                "what": {
+                  "line": {
+                    "weight": 1,
+                    "color": "#8fbdb2"
+                  }
+                }
+              },
+              {
+                "id": "e250",
+                "x": 4,
+                "y": 7,
+                "w": 500,
+                "h": 15.5,
+                "what": {
+                  "text": {
+                    "text": "{team}, total",
+                    "font": {
+                      "size": 11.5,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#0b3b33"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e253",
+                "x": 742,
+                "y": 7,
+                "w": 66,
+                "h": 15.5,
+                "what": {
+                  "summary": {
+                    "field": "hours",
+                    "agg": "sum",
+                    "over": "group",
+                    "format": "cents",
+                    "font": {
+                      "size": 11.5,
+                      "bold": true,
+                      "align": "right",
+                      "color": "#0b3b33"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e254",
+                "x": 814,
+                "y": 7,
+                "w": 66,
+                "h": 15.5,
+                "what": {
+                  "summary": {
+                    "field": "late",
+                    "agg": "sum",
+                    "over": "group",
+                    "format": "int",
+                    "font": {
+                      "size": 11.5,
+                      "bold": true,
+                      "align": "right",
+                      "color": "#0b3b33"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e255",
+                "x": 886,
+                "y": 7,
+                "w": 70,
+                "h": 15.5,
+                "what": {
+                  "summary": {
+                    "field": "absent",
+                    "agg": "sum",
+                    "over": "group",
+                    "format": "int",
+                    "font": {
+                      "size": 11.5,
+                      "bold": true,
+                      "align": "right",
+                      "color": "#0b3b33"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": "reportFooter",
+            "height": 86,
+            "elements": [
+              {
+                "id": "e251",
+                "x": 0,
+                "y": 6,
+                "w": 960,
+                "h": 28,
+                "what": {
+                  "box": {
+                    "fill": "#0b3b33"
+                  }
+                }
+              },
+              {
+                "id": "e252",
+                "x": 10,
+                "y": 13,
+                "w": 400,
+                "h": 16.9,
+                "what": {
+                  "text": {
+                    "text": "All teams",
+                    "font": {
+                      "size": 12.5,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#ffffff"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e256",
+                "x": 742,
+                "y": 13,
+                "w": 62,
+                "h": 15.5,
+                "what": {
+                  "summary": {
+                    "field": "hours",
+                    "agg": "sum",
+                    "over": "report",
+                    "format": "cents",
+                    "font": {
+                      "size": 11.5,
+                      "bold": true,
+                      "align": "right",
+                      "color": "#ffffff"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e257",
+                "x": 814,
+                "y": 13,
+                "w": 62,
+                "h": 15.5,
+                "what": {
+                  "summary": {
+                    "field": "late",
+                    "agg": "sum",
+                    "over": "report",
+                    "format": "int",
+                    "font": {
+                      "size": 11.5,
+                      "bold": true,
+                      "align": "right",
+                      "color": "#ffffff"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e258",
+                "x": 886,
+                "y": 13,
+                "w": 66,
+                "h": 15.5,
+                "what": {
+                  "summary": {
+                    "field": "absent",
+                    "agg": "sum",
+                    "over": "report",
+                    "format": "int",
+                    "font": {
+                      "size": 11.5,
+                      "bold": true,
+                      "align": "right",
+                      "color": "#ffffff"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e259",
+                "x": 0,
+                "y": 66,
+                "w": 260,
+                "h": 2,
+                "what": {
+                  "line": {
+                    "weight": 1,
+                    "color": "#54645f"
+                  }
+                }
+              },
+              {
+                "id": "e260",
+                "x": 0,
+                "y": 70,
+                "w": 260,
+                "h": 14.2,
+                "what": {
+                  "text": {
+                    "text": "Shift supervisor",
+                    "font": {
+                      "size": 10.5,
+                      "align": "left",
+                      "color": "#54645f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e261",
+                "x": 300,
+                "y": 66,
+                "w": 160,
+                "h": 2,
+                "what": {
+                  "line": {
+                    "weight": 1,
+                    "color": "#54645f"
+                  }
+                }
+              },
+              {
+                "id": "e262",
+                "x": 300,
+                "y": 70,
+                "w": 160,
+                "h": 14.2,
+                "what": {
+                  "text": {
+                    "text": "Date",
+                    "font": {
+                      "size": 10.5,
+                      "align": "left",
+                      "color": "#54645f"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": "pageFooter",
+            "height": 26,
+            "elements": [
+              {
+                "id": "e263",
+                "x": 0,
+                "y": 6,
+                "w": 960,
+                "h": 2,
+                "what": {
+                  "line": {
+                    "weight": 1,
+                    "color": "#c9d1da"
+                  }
+                }
+              },
+              {
+                "id": "e264",
+                "x": 0,
+                "y": 12,
+                "w": 600,
+                "h": 13.5,
+                "what": {
+                  "text": {
+                    "text": "Times are in and out. Hours leave out the 30 minutes for lunch; a day of training counts eight hours.",
+                    "font": {
+                      "size": 10,
+                      "align": "left",
+                      "color": "#54645f"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e265",
+                "x": 760,
+                "y": 12,
+                "w": 200,
+                "h": 13.5,
+                "what": {
+                  "text": {
+                    "text": "Sheet {page} of {pages}",
+                    "font": {
+                      "size": 10,
+                      "align": "right",
+                      "color": "#54645f"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "queries": [
+    {
+      "id": "q-rows",
+      "name": "Rows",
+      "source": "week_attendance",
+      "lang": "sql",
+      "text": "SELECT w.team_no   AS \"Team order\",\n       w.team      AS \"Team\",\n       w.person    AS \"Name\",\n       w.job       AS \"Job\",\n       w.monday    AS \"Monday\",\n       w.tuesday   AS \"Tuesday\",\n       w.wednesday AS \"Wednesday\",\n       w.thursday  AS \"Thursday\",\n       w.friday    AS \"Friday\",\n       w.hours     AS \"Hours\",\n       w.late      AS \"Late arrivals\",\n       w.absent    AS \"Days away\"\nFROM   week_attendance AS w"
+    }
+  ],
+  "filters": [
+    {
+      "id": "f-team",
+      "field": "team",
+      "label": "Team",
+      "kind": "values"
+    },
+    {
+      "id": "f-job",
+      "field": "job",
+      "label": "Job",
+      "kind": "values"
+    },
+    {
+      "id": "f-person",
+      "field": "person",
+      "label": "Name",
+      "kind": "values"
+    }
+  ],
+  "filters_at": "folded",
+  "pictures": {
+    "mark": "data:image/png;base64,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"
+  },
+  "export": [
+    "CSV",
+    "JSON"
+  ]
+}

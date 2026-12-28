@@ -2110,7 +2110,7 @@ pub enum ExampleKind {
     Desktop,
     Web,
     Mobile,
-    /// The project of the dashboards [`INSIGHT_EXAMPLES`] lists, each with an entry of its own.
+    /// A project of insights that [`INSIGHT_EXAMPLES`] lists, each with an entry of its own.
     Insights,
 }
 
@@ -2123,7 +2123,7 @@ impl Example {
 
 /// The examples Help → Examples offers, in menu order (operator, 2026-09-25:
 /// one entry per example instead of a single one).
-pub const EXAMPLES: [Example; 13] = [
+pub const EXAMPLES: [Example; 14] = [
     Example { project: "PowerChat", manifest: "PowerChat.project.toml", kind: ExampleKind::Desktop },
     Example { project: "PowerDemo3", manifest: "PowerDemo3.project.toml", kind: ExampleKind::Desktop },
     // The Spatial theme, and a group of docked windows (operator, 2026-10-04).
@@ -2146,33 +2146,55 @@ pub const EXAMPLES: [Example; 13] = [
     Example { project: "PowerMobileHello", manifest: "PowerMobileHello.project.toml", kind: ExampleKind::Mobile },
     // Ten dashboards on indexed files in memory and SQLite (operator, 2026-12-25).
     Example { project: "InsightGallery", manifest: "InsightGallery.project.toml", kind: ExampleKind::Insights },
+    // Six reports made to be printed, and a form that shows them (operator, 2026-12-26).
+    Example { project: "PrintReports", manifest: "PrintReports.project.toml", kind: ExampleKind::Insights },
 ];
 
-/// A dashboard of the InsightGallery project: its theme, its id and its name, in English as [`ide`](crate::ui_text::ide) takes them.
+/// An insight of an example project: its theme, its id and its name, in English as [`ide`](crate::ui_text::ide) takes them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InsightExample {
+    /// The [`EXAMPLES`] entry it is in.
+    pub project: &'static str,
     pub theme: &'static str,
     pub id: &'static str,
     pub name: &'static str,
 }
 
-/// The dashboards Help → Examples → Insights offers, two of each theme, in menu order.
-pub const INSIGHT_EXAMPLES: [InsightExample; 10] = [
-    InsightExample { theme: "Healthcare", id: "emergency-department", name: "Emergency department" },
-    InsightExample { theme: "Healthcare", id: "patient-encounters", name: "Patient encounters" },
-    InsightExample { theme: "Financial", id: "actual-vs-budget", name: "Actual vs. budget" },
-    InsightExample { theme: "Financial", id: "cash-and-receivables", name: "Cash and receivables" },
-    InsightExample { theme: "Management", id: "workforce-and-attrition", name: "Workforce and attrition" },
-    InsightExample { theme: "Management", id: "inventory-control", name: "Inventory control" },
-    InsightExample { theme: "Executive", id: "company-overview", name: "Company overview" },
-    InsightExample { theme: "Executive", id: "sales-around-the-world", name: "Sales around the world" },
-    InsightExample { theme: "Assorted", id: "business-summary", name: "Business summary" },
-    InsightExample { theme: "Assorted", id: "contact-center", name: "Contact center" },
+/// The dashboards and reports Help → Examples → Insights offers, two of each theme, in menu order.
+pub const INSIGHT_EXAMPLES: [InsightExample; 16] = [
+    InsightExample { project: "InsightGallery", theme: "Healthcare", id: "emergency-department", name: "Emergency department" },
+    InsightExample { project: "InsightGallery", theme: "Healthcare", id: "patient-encounters", name: "Patient encounters" },
+    InsightExample { project: "InsightGallery", theme: "Financial", id: "actual-vs-budget", name: "Actual vs. budget" },
+    InsightExample { project: "InsightGallery", theme: "Financial", id: "cash-and-receivables", name: "Cash and receivables" },
+    InsightExample { project: "InsightGallery", theme: "Management", id: "workforce-and-attrition", name: "Workforce and attrition" },
+    InsightExample { project: "InsightGallery", theme: "Management", id: "inventory-control", name: "Inventory control" },
+    InsightExample { project: "InsightGallery", theme: "Executive", id: "company-overview", name: "Company overview" },
+    InsightExample { project: "InsightGallery", theme: "Executive", id: "sales-around-the-world", name: "Sales around the world" },
+    InsightExample { project: "InsightGallery", theme: "Assorted", id: "business-summary", name: "Business summary" },
+    InsightExample { project: "InsightGallery", theme: "Assorted", id: "contact-center", name: "Contact center" },
+    // Reports made to be printed (operator, 2026-12-26).
+    InsightExample { project: "PrintReports", theme: "Invoices", id: "consulting-invoice", name: "Consulting invoice" },
+    InsightExample { project: "PrintReports", theme: "Invoices", id: "coffee-export-invoice", name: "Coffee export invoice" },
+    InsightExample { project: "PrintReports", theme: "Reports", id: "store-sales-summary", name: "Store sales summary" },
+    InsightExample { project: "PrintReports", theme: "Reports", id: "weekly-attendance-log", name: "Weekly attendance log" },
+    InsightExample { project: "PrintReports", theme: "Receipts", id: "grocery-receipt", name: "Grocery receipt" },
+    InsightExample { project: "PrintReports", theme: "Receipts", id: "payment-receipt", name: "Payment receipt" },
 ];
 
-/// The project [`INSIGHT_EXAMPLES`] are in.
-pub fn insight_examples_project() -> Option<&'static Example> {
-    EXAMPLES.iter().find(|e| e.kind == ExampleKind::Insights)
+impl InsightExample {
+    /// The project it is in.
+    pub fn example(&self) -> Option<&'static Example> {
+        EXAMPLES.iter().find(|e| e.project == self.project)
+    }
+
+    /// What its menu entry says on hover.
+    fn about(&self) -> &'static str {
+        if self.project == "PrintReports" {
+            "A report made to be printed, on invented data, in the PrintReports project. It opens in Visual Insight Studio."
+        } else {
+            "A dashboard on invented data, in the InsightGallery project. It opens in Visual Insight Studio."
+        }
+    }
 }
 
 /// The folder the developer's own copies of the shipped examples live in.
@@ -5741,9 +5763,9 @@ impl CoboltApp {
         }
     }
 
-    /// Help → Examples → Insights: the gallery's project, unless it is the open one already, and the Studio at `insight`.
+    /// Help → Examples → Insights: the insight's project, unless it is the open one already, and the Studio at `insight`.
     fn open_insight_example(&mut self, insight: &InsightExample) {
-        let Some(ex) = insight_examples_project() else { return };
+        let Some(ex) = insight.example() else { return };
         let here = example_project_manifest(ex);
         if here.is_none() || self.project_path != here {
             self.do_open_examples(ex);
@@ -14218,9 +14240,8 @@ impl CoboltApp {
                             }
                         });
                     }
-                    // The dashboards, one entry each under its theme (operator, 2026-12-25).
+                    // The dashboards and reports, one entry each under its theme (operator, 2026-12-25).
                     ui.menu_button(crate::ui_text::ide("Insights"), |ui| {
-                        let found = insight_examples_project().and_then(example_project_manifest);
                         let mut theme = "";
                         for insight in &INSIGHT_EXAMPLES {
                             if insight.theme != theme {
@@ -14230,11 +14251,12 @@ impl CoboltApp {
                                 theme = insight.theme;
                                 ui.weak(crate::ui_text::ide(theme));
                             }
+                            let found = insight.example().and_then(example_project_manifest);
                             let entry = ui.add_enabled(found.is_some(), egui::Button::new(crate::ui_text::ide(insight.name)));
                             let entry = match &found {
                                 Some(path) => entry.on_hover_text(format!(
                                     "{}\n\n{}",
-                                    crate::ui_text::ide("A dashboard on invented data, in the InsightGallery project. It opens in Visual Insight Studio."),
+                                    crate::ui_text::ide(insight.about()),
                                     path.display()
                                 )),
                                 None => entry.on_disabled_hover_text(tr.examples_not_installed),
@@ -26243,7 +26265,7 @@ mod benchmark_progress_tests {
 #[cfg(test)]
 mod examples_menu_tests {
     use super::{
-        copy_example_tree, dir_is_writable, example_project_manifest, examples_user_root, insight_examples_project,
+        copy_example_tree, dir_is_writable, example_project_manifest, examples_user_root,
         installed_example_manifest, seed_user_example_into, EXAMPLES, INSIGHT_EXAMPLES,
     };
     const EXAMPLE_MANIFEST: &str = "PowerDemo3.project.toml";
@@ -26309,7 +26331,7 @@ mod examples_menu_tests {
                 ExampleKind::Web
             } else if text.lines().any(|l| l.trim() == "kind = \"mobile\"") {
                 ExampleKind::Mobile
-            } else if ex.project == "InsightGallery" {
+            } else if ["InsightGallery", "PrintReports"].contains(&ex.project) {
                 ExampleKind::Insights
             } else {
                 ExampleKind::Desktop
@@ -26318,29 +26340,31 @@ mod examples_menu_tests {
         }
     }
 
-    /// Help → Examples → Insights lists the gallery's dashboards, all of them, each by its own id and name, two of
+    /// Help → Examples → Insights lists the insights of its projects, all of them, each by its own id and name, two of
     /// each theme together, and in words the six languages have.
     #[test]
-    fn every_dashboard_of_the_gallery_has_its_entry() {
-        let manifest = installed_example_manifest(insight_examples_project().expect("the gallery")).expect("reachable from the repo");
-        let text = std::fs::read_to_string(&manifest).expect("manifest");
-        let listed: Vec<&str> =
-            text.split('"').filter_map(|p| p.strip_prefix("insights/")?.strip_suffix("/insight.cins")).collect();
-        let mut ids: Vec<&str> = INSIGHT_EXAMPLES.iter().map(|i| i.id).collect();
-        for insight in &INSIGHT_EXAMPLES {
-            let file = manifest.parent().unwrap().join("insights").join(insight.id).join("insight.cins");
-            let saved: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).expect(insight.id)).unwrap();
-            assert_eq!(saved["name"], insight.name, "{}", insight.id);
-            assert!(crate::ui_text::has_ide(insight.name) && crate::ui_text::has_ide(insight.theme), "{}", insight.id);
+    fn every_insight_of_the_examples_has_its_entry() {
+        for ex in EXAMPLES.iter().filter(|e| e.kind == super::ExampleKind::Insights) {
+            let manifest = installed_example_manifest(ex).expect("reachable from the repo");
+            let text = std::fs::read_to_string(&manifest).expect("manifest");
+            let mut listed: Vec<&str> =
+                text.split('"').filter_map(|p| p.strip_prefix("insights/")?.strip_suffix("/insight.cins")).collect();
+            let of = || INSIGHT_EXAMPLES.iter().filter(|i| i.project == ex.project);
+            for insight in of() {
+                let file = manifest.parent().unwrap().join("insights").join(insight.id).join("insight.cins");
+                let saved: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).expect(insight.id)).unwrap();
+                assert_eq!(saved["name"], insight.name, "{}", insight.id);
+                assert!([insight.name, insight.theme, insight.about()].iter().all(|t| crate::ui_text::has_ide(t)), "{}", insight.id);
+            }
+            let mut ids: Vec<&str> = of().map(|i| i.id).collect();
+            listed.sort_unstable();
+            listed.dedup();
+            ids.sort_unstable();
+            assert_eq!(listed, ids, "{}", ex.project);
         }
         for pair in INSIGHT_EXAMPLES.chunks(2) {
             assert_eq!(pair[0].theme, pair[1].theme);
         }
-        let mut listed = listed;
-        listed.sort_unstable();
-        listed.dedup();
-        ids.sort_unstable();
-        assert_eq!(listed, ids);
     }
 
     /// The resolver still answers on this machine, whichever copy it picks.

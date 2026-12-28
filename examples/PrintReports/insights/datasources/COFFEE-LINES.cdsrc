@@ -1,0 +1,119 @@
+# SPDX-License-Identifier: Apache-2.0
+format = 1
+name   = "COFFEE-LINES"
+kind   = "sql"
+connection = "REPORTS"
+
+[table]
+name = "coffee_lines_rows"
+from = "export_lines"
+keys = ["line_id"]
+
+[[table.columns]]
+name = "line_id"
+type = "text"
+length = 6
+hidden = true
+
+[[table.columns]]
+name = "invoice"
+type = "text"
+length = 8
+
+[[table.columns]]
+name = "issued"
+type = "date"
+
+[[table.columns]]
+name = "due"
+type = "date"
+
+[[table.columns]]
+name = "buyer"
+type = "text"
+length = 34
+
+[[table.columns]]
+name = "street"
+type = "text"
+length = 30
+sensitivity = "none"
+
+[[table.columns]]
+name = "city"
+type = "text"
+length = 24
+
+[[table.columns]]
+name = "country"
+type = "text"
+length = 14
+
+[[table.columns]]
+name = "terms"
+type = "text"
+length = 16
+
+[[table.columns]]
+name = "vessel"
+type = "text"
+length = 20
+
+[[table.columns]]
+name = "container"
+type = "text"
+length = 10
+
+[[table.columns]]
+name = "port"
+type = "text"
+length = 12
+
+[[table.columns]]
+name = "arrives"
+type = "date"
+
+[[table.columns]]
+name = "step"
+type = "integer"
+
+[[table.columns]]
+name = "section"
+type = "text"
+length = 24
+
+[[table.columns]]
+name = "lot"
+type = "text"
+length = 8
+
+[[table.columns]]
+name = "item"
+type = "text"
+length = 40
+
+[[table.columns]]
+name = "origin"
+type = "text"
+length = 24
+
+[[table.columns]]
+name = "cup"
+type = "text"
+length = 26
+
+[[table.columns]]
+name = "bags"
+type = "integer"
+
+[[table.columns]]
+name = "net_kg"
+type = "integer"
+
+[[table.columns]]
+name = "price_kg"
+type = "decimal"
+
+[[table.columns]]
+name = "amount"
+type = "decimal"

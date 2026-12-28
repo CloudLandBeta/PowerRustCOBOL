@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: Apache-2.0
+format = 1
+name   = "TILL"
+kind   = "indexed"
+cidx   = "indexed/TILL.cidx"
+
+[table]
+name = "till_lines_rows"
+keys = ["line_id"]
+
+[[table.columns]]
+name = "line_id"
+from = "TI-LINE-ID"
+type = "text"
+length = 6
+index = "primary"
+hidden = true
+
+[[table.columns]]
+name = "receipt"
+from = "TI-RECEIPT"
+type = "text"
+length = 6
+
+[[table.columns]]
+name = "sold"
+from = "TI-SOLD"
+type = "date"
+
+[[table.columns]]
+name = "clock"
+from = "TI-CLOCK"
+type = "text"
+length = 5
+
+[[table.columns]]
+name = "cashier"
+from = "TI-CASHIER"
+type = "text"
+length = 10
+
+[[table.columns]]
+name = "lane"
+from = "TI-LANE"
+type = "text"
+length = 8
+
+[[table.columns]]
+name = "paid_by"
+from = "TI-PAID-BY"
+type = "text"
+length = 14
+
+[[table.columns]]
+name = "line_no"
+from = "TI-LINE-NO"
+type = "integer"
+
+[[table.columns]]
+name = "item"
+from = "TI-ITEM"
+type = "text"
+length = 24
+
+[[table.columns]]
+name = "quantity"
+from = "TI-QUANTITY"
+type = "integer"
+
+[[table.columns]]
+name = "price"
+from = "TI-PRICE"
+type = "decimal"
+
+[[table.columns]]
+name = "amount"
+from = "TI-AMOUNT"
+type = "decimal"

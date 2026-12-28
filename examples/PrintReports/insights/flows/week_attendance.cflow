@@ -1,0 +1,87 @@
+{
+  "format": 1,
+  "name": "week_attendance",
+  "label": "Week attendance",
+  "nodes": [
+    {
+      "id": "rows",
+      "kind": "source",
+      "source": "ATTEND"
+    },
+    {
+      "id": "out",
+      "kind": "output",
+      "inputs": [
+        "rows"
+      ],
+      "fields": [
+        {
+          "column": "team_no",
+          "label": "Team no",
+          "role": "dimension"
+        },
+        {
+          "column": "team",
+          "label": "Team",
+          "role": "dimension"
+        },
+        {
+          "column": "person",
+          "label": "Person",
+          "role": "dimension"
+        },
+        {
+          "column": "job",
+          "label": "Job",
+          "role": "dimension"
+        },
+        {
+          "column": "monday",
+          "label": "Monday",
+          "role": "dimension"
+        },
+        {
+          "column": "tuesday",
+          "label": "Tuesday",
+          "role": "dimension"
+        },
+        {
+          "column": "wednesday",
+          "label": "Wednesday",
+          "role": "dimension"
+        },
+        {
+          "column": "thursday",
+          "label": "Thursday",
+          "role": "dimension"
+        },
+        {
+          "column": "friday",
+          "label": "Friday",
+          "role": "dimension"
+        },
+        {
+          "column": "hours",
+          "label": "Hours",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "late",
+          "label": "Late",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "absent",
+          "label": "Absent",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        }
+      ]
+    }
+  ]
+}

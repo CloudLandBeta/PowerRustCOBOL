@@ -1,0 +1,125 @@
+# SPDX-License-Identifier: Apache-2.0
+format = 1
+name   = "CONSULT"
+kind   = "indexed"
+cidx   = "indexed/CONSULT.cidx"
+
+[table]
+name = "consulting_lines_rows"
+keys = ["line_id"]
+
+[[table.columns]]
+name = "line_id"
+from = "CO-LINE-ID"
+type = "text"
+length = 6
+index = "primary"
+hidden = true
+
+[[table.columns]]
+name = "invoice"
+from = "CO-INVOICE"
+type = "text"
+length = 8
+
+[[table.columns]]
+name = "issued"
+from = "CO-ISSUED"
+type = "date"
+
+[[table.columns]]
+name = "due"
+from = "CO-DUE"
+type = "date"
+
+[[table.columns]]
+name = "client"
+from = "CO-CLIENT"
+type = "text"
+length = 30
+
+[[table.columns]]
+name = "contact"
+from = "CO-CONTACT"
+type = "text"
+length = 44
+
+[[table.columns]]
+name = "street"
+from = "CO-STREET"
+type = "text"
+length = 34
+sensitivity = "none"
+
+[[table.columns]]
+name = "city"
+from = "CO-CITY"
+type = "text"
+length = 24
+
+[[table.columns]]
+name = "project"
+from = "CO-PROJECT"
+type = "text"
+length = 34
+
+[[table.columns]]
+name = "period"
+from = "CO-PERIOD"
+type = "text"
+length = 16
+
+[[table.columns]]
+name = "order_ref"
+from = "CO-ORDER-REF"
+type = "text"
+length = 10
+
+[[table.columns]]
+name = "step"
+from = "CO-STEP"
+type = "integer"
+
+[[table.columns]]
+name = "phase"
+from = "CO-PHASE"
+type = "text"
+length = 22
+
+[[table.columns]]
+name = "line_no"
+from = "CO-LINE-NO"
+type = "integer"
+
+[[table.columns]]
+name = "work"
+from = "CO-WORK"
+type = "text"
+length = 40
+
+[[table.columns]]
+name = "consultant"
+from = "CO-CONSULTANT"
+type = "text"
+length = 16
+
+[[table.columns]]
+name = "unit"
+from = "CO-UNIT"
+type = "text"
+length = 6
+
+[[table.columns]]
+name = "quantity"
+from = "CO-QUANTITY"
+type = "integer"
+
+[[table.columns]]
+name = "rate"
+from = "CO-RATE"
+type = "decimal"
+
+[[table.columns]]
+name = "amount"
+from = "CO-AMOUNT"
+type = "decimal"

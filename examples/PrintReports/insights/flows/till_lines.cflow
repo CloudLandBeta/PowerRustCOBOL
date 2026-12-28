@@ -1,0 +1,82 @@
+{
+  "format": 1,
+  "name": "till_lines",
+  "label": "Till lines",
+  "nodes": [
+    {
+      "id": "rows",
+      "kind": "source",
+      "source": "TILL"
+    },
+    {
+      "id": "out",
+      "kind": "output",
+      "inputs": [
+        "rows"
+      ],
+      "fields": [
+        {
+          "column": "receipt",
+          "label": "Receipt",
+          "role": "dimension"
+        },
+        {
+          "column": "sold",
+          "label": "Sold",
+          "role": "dimension"
+        },
+        {
+          "column": "clock",
+          "label": "Clock",
+          "role": "dimension"
+        },
+        {
+          "column": "cashier",
+          "label": "Cashier",
+          "role": "dimension"
+        },
+        {
+          "column": "lane",
+          "label": "Lane",
+          "role": "dimension"
+        },
+        {
+          "column": "paid_by",
+          "label": "Paid by",
+          "role": "dimension"
+        },
+        {
+          "column": "line_no",
+          "label": "Line no",
+          "role": "dimension"
+        },
+        {
+          "column": "item",
+          "label": "Item",
+          "role": "dimension"
+        },
+        {
+          "column": "quantity",
+          "label": "Quantity",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "price",
+          "label": "Price",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "amount",
+          "label": "Amount",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        }
+      ]
+    }
+  ]
+}

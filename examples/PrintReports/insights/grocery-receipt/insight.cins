@@ -1,0 +1,640 @@
+{
+  "format": 1,
+  "id": "grocery-receipt",
+  "name": "Grocery receipt",
+  "pages": [
+    {
+      "id": "report",
+      "name": "Receipt",
+      "visuals": [],
+      "paper": {
+        "sheet": {
+          "size": {
+            "custom": {
+              "width": 80,
+              "height": 220,
+              "unit": "mm"
+            }
+          },
+          "orientation": "portrait",
+          "margins": [
+            16,
+            16,
+            12,
+            16
+          ]
+        },
+        "rows": {
+          "query": "q-rows"
+        },
+        "groups": [
+          {
+            "field": "receipt",
+            "newPage": true
+          }
+        ],
+        "sort": [
+          {
+            "field": "line_no"
+          }
+        ],
+        "bands": [
+          {
+            "kind": {
+              "groupHeader": 0
+            },
+            "height": 202,
+            "elements": [
+              {
+                "id": "e266",
+                "x": 107,
+                "y": 0,
+                "w": 56,
+                "h": 56,
+                "what": {
+                  "image": {
+                    "asset": "mark"
+                  }
+                }
+              },
+              {
+                "id": "e267",
+                "x": 0,
+                "y": 64,
+                "w": 270,
+                "h": 24.3,
+                "what": {
+                  "text": {
+                    "text": "Green Basket Market",
+                    "font": {
+                      "size": 18,
+                      "bold": true,
+                      "align": "center"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e268",
+                "x": 0,
+                "y": 88,
+                "w": 270,
+                "h": 14.9,
+                "what": {
+                  "text": {
+                    "text": "310 Orchard Avenue, Asheville, NC",
+                    "font": {
+                      "size": 11,
+                      "align": "center"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e269",
+                "x": 0,
+                "y": 103,
+                "w": 270,
+                "h": 14.9,
+                "what": {
+                  "text": {
+                    "text": "Open every day, 7 to 22",
+                    "font": {
+                      "size": 11,
+                      "align": "center"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e270",
+                "x": 0,
+                "y": 126,
+                "w": 270,
+                "h": 2,
+                "what": {
+                  "line": {
+                    "weight": 1,
+                    "color": "#111111"
+                  }
+                }
+              },
+              {
+                "id": "e271",
+                "x": 0,
+                "y": 133,
+                "w": 135,
+                "h": 15.5,
+                "what": {
+                  "text": {
+                    "text": "Receipt {receipt}",
+                    "font": {
+                      "size": 11.5,
+                      "bold": true,
+                      "align": "left"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e272",
+                "x": 135,
+                "y": 133,
+                "w": 135,
+                "h": 15.5,
+                "what": {
+                  "text": {
+                    "text": "{sold}  {clock}",
+                    "font": {
+                      "size": 11.5,
+                      "align": "right"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e273",
+                "x": 0,
+                "y": 150,
+                "w": 135,
+                "h": 14.9,
+                "what": {
+                  "text": {
+                    "text": "Served by {cashier}",
+                    "font": {
+                      "size": 11,
+                      "align": "left"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e274",
+                "x": 135,
+                "y": 150,
+                "w": 135,
+                "h": 14.9,
+                "what": {
+                  "text": {
+                    "text": "{lane}",
+                    "font": {
+                      "size": 11,
+                      "align": "right"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e275",
+                "x": 0,
+                "y": 172,
+                "w": 270,
+                "h": 2,
+                "what": {
+                  "line": {
+                    "weight": 1,
+                    "color": "#111111"
+                  }
+                }
+              },
+              {
+                "id": "e276",
+                "x": 0,
+                "y": 179,
+                "w": 160,
+                "h": 14.2,
+                "what": {
+                  "text": {
+                    "text": "Item",
+                    "font": {
+                      "size": 10.5,
+                      "bold": true,
+                      "align": "left"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e277",
+                "x": 160,
+                "y": 179,
+                "w": 110,
+                "h": 14.2,
+                "what": {
+                  "text": {
+                    "text": "Amount",
+                    "font": {
+                      "size": 10.5,
+                      "bold": true,
+                      "align": "right"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": "detail",
+            "height": 34,
+            "elements": [
+              {
+                "id": "e278",
+                "x": 0,
+                "y": 2,
+                "w": 200,
+                "h": 16.9,
+                "what": {
+                  "field": {
+                    "field": "item",
+                    "font": {
+                      "size": 12.5,
+                      "bold": true,
+                      "align": "left"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e279",
+                "x": 200,
+                "y": 2,
+                "w": 70,
+                "h": 16.9,
+                "what": {
+                  "field": {
+                    "field": "amount",
+                    "format": "cents",
+                    "font": {
+                      "size": 12.5,
+                      "align": "right"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e280",
+                "x": 0,
+                "y": 18,
+                "w": 22,
+                "h": 14.9,
+                "what": {
+                  "field": {
+                    "field": "quantity",
+                    "format": "int",
+                    "font": {
+                      "size": 11,
+                      "align": "right"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e281",
+                "x": 26,
+                "y": 18,
+                "w": 16,
+                "h": 14.9,
+                "what": {
+                  "text": {
+                    "text": "×",
+                    "font": {
+                      "size": 11,
+                      "align": "left"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e282",
+                "x": 40,
+                "y": 18,
+                "w": 60,
+                "h": 14.9,
+                "what": {
+                  "field": {
+                    "field": "price",
+                    "format": "cents",
+                    "font": {
+                      "size": 11,
+                      "align": "left"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "kind": {
+              "groupFooter": 0
+            },
+            "height": 306,
+            "elements": [
+              {
+                "id": "e283",
+                "x": 0,
+                "y": 4,
+                "w": 270,
+                "h": 2,
+                "what": {
+                  "line": {
+                    "weight": 1,
+                    "color": "#111111"
+                  }
+                }
+              },
+              {
+                "id": "e284",
+                "x": 0,
+                "y": 12,
+                "w": 150,
+                "h": 16.2,
+                "what": {
+                  "text": {
+                    "text": "Subtotal",
+                    "font": {
+                      "size": 12,
+                      "align": "left"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e285",
+                "x": 150,
+                "y": 12,
+                "w": 120,
+                "h": 16.2,
+                "what": {
+                  "summary": {
+                    "field": "amount",
+                    "agg": "sum",
+                    "over": "group",
+                    "format": "cents",
+                    "font": {
+                      "size": 12,
+                      "align": "right"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e286",
+                "x": 0,
+                "y": 30,
+                "w": 150,
+                "h": 16.2,
+                "what": {
+                  "text": {
+                    "text": "Sales tax, 2%",
+                    "font": {
+                      "size": 12,
+                      "align": "left"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e287",
+                "x": 150,
+                "y": 30,
+                "w": 120,
+                "h": 16.2,
+                "what": {
+                  "summary": {
+                    "field": "amount",
+                    "agg": "sum",
+                    "over": "group",
+                    "times": "0.02",
+                    "format": "cents",
+                    "font": {
+                      "size": 12,
+                      "align": "right"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e288",
+                "x": 0,
+                "y": 52,
+                "w": 270,
+                "h": 36,
+                "what": {
+                  "box": {
+                    "fill": "#111111"
+                  }
+                }
+              },
+              {
+                "id": "e289",
+                "x": 10,
+                "y": 61,
+                "w": 100,
+                "h": 20.2,
+                "what": {
+                  "text": {
+                    "text": "Total",
+                    "font": {
+                      "size": 15,
+                      "bold": true,
+                      "align": "left",
+                      "color": "#ffffff"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e290",
+                "x": 100,
+                "y": 59,
+                "w": 160,
+                "h": 25.7,
+                "what": {
+                  "summary": {
+                    "field": "amount",
+                    "agg": "sum",
+                    "over": "group",
+                    "times": "1.02",
+                    "format": "cents",
+                    "font": {
+                      "size": 19,
+                      "bold": true,
+                      "align": "right",
+                      "color": "#ffffff"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e291",
+                "x": 0,
+                "y": 98,
+                "w": 150,
+                "h": 16.2,
+                "what": {
+                  "text": {
+                    "text": "Paid by",
+                    "font": {
+                      "size": 12,
+                      "align": "left"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e292",
+                "x": 110,
+                "y": 98,
+                "w": 160,
+                "h": 16.2,
+                "what": {
+                  "text": {
+                    "text": "{paid_by}",
+                    "font": {
+                      "size": 12,
+                      "bold": true,
+                      "align": "right"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e293",
+                "x": 0,
+                "y": 116,
+                "w": 150,
+                "h": 16.2,
+                "what": {
+                  "text": {
+                    "text": "Items sold",
+                    "font": {
+                      "size": 12,
+                      "align": "left"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e294",
+                "x": 150,
+                "y": 116,
+                "w": 120,
+                "h": 16.2,
+                "what": {
+                  "summary": {
+                    "field": "quantity",
+                    "agg": "sum",
+                    "over": "group",
+                    "format": "int",
+                    "font": {
+                      "size": 12,
+                      "bold": true,
+                      "align": "right"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e295",
+                "x": 0,
+                "y": 140,
+                "w": 270,
+                "h": 2,
+                "what": {
+                  "line": {
+                    "weight": 1,
+                    "color": "#111111"
+                  }
+                }
+              },
+              {
+                "id": "e296",
+                "x": 35,
+                "y": 152,
+                "w": 200,
+                "h": 54,
+                "what": {
+                  "barcode": {
+                    "value": "GB{receipt}",
+                    "type": "code128"
+                  }
+                }
+              },
+              {
+                "id": "e297",
+                "x": 10,
+                "y": 218,
+                "w": 250,
+                "h": 46,
+                "what": {
+                  "paragraph": {
+                    "text": "Keep this receipt: with it, anything can come back within 14 days.",
+                    "font": {
+                      "size": 11,
+                      "align": "center"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "e298",
+                "x": 0,
+                "y": 268,
+                "w": 270,
+                "h": 17.6,
+                "what": {
+                  "text": {
+                    "text": "Thank you. See you soon!",
+                    "font": {
+                      "size": 13,
+                      "bold": true,
+                      "align": "center"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "money": "$ {}"
+      }
+    }
+  ],
+  "queries": [
+    {
+      "id": "q-rows",
+      "name": "Rows",
+      "source": "till_lines",
+      "lang": "sql",
+      "text": "SELECT t.receipt  AS \"Receipt\",\n       t.sold     AS \"Date\",\n       t.clock    AS \"Time\",\n       t.cashier  AS \"Cashier\",\n       t.lane     AS \"Lane\",\n       t.paid_by  AS \"Paid by\",\n       t.line_no  AS \"Line\",\n       t.item     AS \"Item\",\n       t.quantity AS \"Quantity\",\n       t.price    AS \"Price\",\n       t.amount   AS \"Amount\"\nFROM   till_lines AS t"
+    }
+  ],
+  "filters": [
+    {
+      "id": "f-receipt",
+      "field": "receipt",
+      "label": "Receipt",
+      "kind": "values"
+    },
+    {
+      "id": "f-cashier",
+      "field": "cashier",
+      "label": "Cashier",
+      "kind": "values"
+    },
+    {
+      "id": "f-paid-by",
+      "field": "paid_by",
+      "label": "Paid by",
+      "kind": "values"
+    }
+  ],
+  "filters_at": "folded",
+  "pictures": {
+    "mark": "data:image/png;base64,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"
+  },
+  "export": [
+    "CSV",
+    "JSON"
+  ]
+}

@@ -1,0 +1,80 @@
+{
+  "format": 1,
+  "name": "payments",
+  "label": "Payments",
+  "nodes": [
+    {
+      "id": "rows",
+      "kind": "source",
+      "source": "PAYMENTS"
+    },
+    {
+      "id": "out",
+      "kind": "output",
+      "inputs": [
+        "rows"
+      ],
+      "fields": [
+        {
+          "column": "receipt",
+          "label": "Receipt",
+          "role": "dimension"
+        },
+        {
+          "column": "received",
+          "label": "Received",
+          "role": "dimension"
+        },
+        {
+          "column": "payer",
+          "label": "Payer",
+          "role": "dimension"
+        },
+        {
+          "column": "address",
+          "label": "Address",
+          "role": "dimension"
+        },
+        {
+          "column": "purpose",
+          "label": "Purpose",
+          "role": "dimension"
+        },
+        {
+          "column": "place",
+          "label": "Place",
+          "role": "dimension"
+        },
+        {
+          "column": "method",
+          "label": "Method",
+          "role": "dimension"
+        },
+        {
+          "column": "reference",
+          "label": "Reference",
+          "role": "dimension"
+        },
+        {
+          "column": "amount",
+          "label": "Amount",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "balance",
+          "label": "Balance",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "in_words",
+          "label": "In words",
+          "role": "dimension"
+        }
+      ]
+    }
+  ]
+}

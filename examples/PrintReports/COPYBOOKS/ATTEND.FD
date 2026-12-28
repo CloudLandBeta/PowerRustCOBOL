@@ -1,0 +1,17 @@
+      *> Invented data for the print reports.
+       FD  ATTEND
+           RECORD CONTAINS 144 CHARACTERS.
+           01 AT-RECORD.
+               05 AT-LINE-ID PIC X(6).
+               05 AT-TEAM-NO PIC 9(2).
+               05 AT-TEAM PIC X(16).
+               05 AT-PERSON PIC X(16).
+               05 AT-JOB PIC X(16).
+               05 AT-MONDAY PIC X(16).
+               05 AT-TUESDAY PIC X(16).
+               05 AT-WEDNESDAY PIC X(16).
+               05 AT-THURSDAY PIC X(16).
+               05 AT-FRIDAY PIC X(16).
+               05 AT-HOURS PIC S9(5)V99 USAGE IS COMP-3.
+               05 AT-LATE PIC 9(2).
+               05 AT-ABSENT PIC 9(2).

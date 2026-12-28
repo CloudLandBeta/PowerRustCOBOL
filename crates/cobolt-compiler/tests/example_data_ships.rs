@@ -103,18 +103,23 @@ fn poweroficina_ships_the_data_its_screens_start_from() {
     assert!(problems.is_empty(), "PowerOficina's data does not ship:\n  {}", problems.join("\n  "));
 }
 
-/// The ten dashboards of `examples/InsightGallery` ship with the data they are drawn from: each indexed file its
-/// definitions name, in memory and saved to disk, and the SQLite database; no lock file and no personal path with them.
+/// The insights of `examples/InsightGallery` and `examples/PrintReports` ship with the data they are drawn from: each
+/// indexed file its definitions name, in memory and saved to disk, and the SQLite database; no lock file and no
+/// personal path with them.
 #[test]
-fn the_insight_gallery_ships_its_data() {
-    let dir = "examples/InsightGallery";
+fn the_insight_examples_ship_their_data() {
+    ships_its_data("examples/InsightGallery", "data/gallery.db", 8);
+    ships_its_data("examples/PrintReports", "data/reports.db", 3);
+}
+
+fn ships_its_data(dir: &str, database: &str, indexed: usize) {
     let project = repo().join(dir);
     let git = tracked(dir);
     let mut problems: Vec<String> = Vec::new();
     let mut needs = |file: &str, header: &[u8]| {
         let rel = format!("{dir}/{file}");
         match std::fs::read(repo().join(&rel)) {
-            Ok(data) if data.starts_with(header) && data.len() > 16 * 1024 => {}
+            Ok(data) if data.starts_with(header) && data.len() > 8 * 1024 => {}
             Ok(data) => problems.push(format!("{rel}: {} bytes that are not its data", data.len())),
             Err(e) => problems.push(format!("{rel}: {e}")),
         }
@@ -122,21 +127,21 @@ fn the_insight_gallery_ships_its_data() {
             problems.push(format!("{rel}: git does not track it, so an installed example has none"));
         }
     };
-    needs("data/gallery.db", b"SQLite format 3\0");
+    needs(database, b"SQLite format 3\0");
     let mut definitions = 0;
-    for entry in std::fs::read_dir(project.join("indexed")).expect("the gallery's definitions").flatten() {
+    for entry in std::fs::read_dir(project.join("indexed")).expect("the definitions").flatten() {
         let text = std::fs::read_to_string(entry.path()).unwrap();
         assert!(text.contains(r#"<storage mode="memory" compression="false" persistence="true"/>"#), "{:?}", entry.path());
         let file = text.split("<assign-path>").nth(1).and_then(|t| t.split('<').next()).unwrap_or_default().to_string();
         needs(&file, b"PRCIDXD1");
         definitions += 1;
     }
-    assert_eq!(definitions, 8);
+    assert_eq!(definitions, indexed, "{dir}");
     for rel in git.unwrap_or_default() {
         let data = std::fs::read(repo().join(&rel)).unwrap_or_default();
         if rel.ends_with(".lck") || contains(&data, b"/Users/") {
             problems.push(format!("{rel}: a lock file, or a path of the machine it was made on"));
         }
     }
-    assert!(problems.is_empty(), "the gallery's data does not ship:\n  {}", problems.join("\n  "));
+    assert!(problems.is_empty(), "the data of {dir} does not ship:\n  {}", problems.join("\n  "));
 }

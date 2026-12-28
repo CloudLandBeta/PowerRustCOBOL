@@ -37,7 +37,8 @@ use std::time::Instant;
 ///   extending them is DESKTOP-WASM-001's to decide.
 /// - **InsightGallery** (2.1.315; admitted 2026-12-26): the gallery of dashboards, a console program beside its
 ///   insights and their Backend. Nothing in it needs Cargo.
-const SPEC_NAMES: [&str; 7] = ["InsightGallery", "PowerCallOfDuty", "PowerCloud", "PowerCobolCraft", "PowerGraphics", "PowerInsights", "PowerSpatial"];
+/// - **PrintReports** (2.1.319; admitted 2026-12-26): the reports meant for print and the form that opens them.
+const SPEC_NAMES: [&str; 8] = ["InsightGallery", "PowerCallOfDuty", "PowerCloud", "PowerCobolCraft", "PowerGraphics", "PowerInsights", "PowerSpatial", "PrintReports"];
 
 /// The projects the rule finds that are admitted on the Cargo path, each with the reason the Build
 /// must give (`cobolt_wasm::support`'s text), so a new reason, or a project that stops needing Cargo,

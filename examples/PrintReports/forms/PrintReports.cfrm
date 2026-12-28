@@ -1,0 +1,221 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Form name="PRINT-REPORTS" title="Print reports" width="1200" height="860" background="40404008" transparency="50" grid-size="8" snap-to-grid="true" target="Custom" definition="Shows each of the six print reports in a Viewer: choose one in the list. The page has the same Print or save as PDF and Export buttons it has in a browser." index-base="1" start-position="Center" responsive="true">
+  <FormLayout MinFormHeight="480" MinFormWidth="560"/>
+  <Breakpoints>
+    <Breakpoint name="Compact" min-width="0" font-factor="1">
+      <Override control="LBL-TITLE" property="Visible">0</Override>
+      <Override control="CMB-REPORT" property="X">24</Override>
+      <Override control="CMB-REPORT" property="Width">1152</Override>
+    </Breakpoint>
+    <Breakpoint name="Medium" min-width="600" font-factor="1">
+      <Override control="LBL-TITLE" property="Visible">0</Override>
+      <Override control="CMB-REPORT" property="X">24</Override>
+      <Override control="CMB-REPORT" property="Width">1152</Override>
+    </Breakpoint>
+    <Breakpoint name="Expanded" min-width="1024" font-factor="1"/>
+  </Breakpoints>
+  <repository><![CDATA[           CLASS RUST-BOOL IS "Rust.bool"
+           CLASS RUST-CHAR IS "Rust.char"
+           CLASS RUST-I8 IS "Rust.i8"
+           CLASS RUST-I16 IS "Rust.i16"
+           CLASS RUST-I32 IS "Rust.i32"
+           CLASS RUST-I64 IS "Rust.i64"
+           CLASS RUST-I128 IS "Rust.i128"
+           CLASS RUST-ISIZE IS "Rust.isize"
+           CLASS RUST-U8 IS "Rust.u8"
+           CLASS RUST-U16 IS "Rust.u16"
+           CLASS RUST-U32 IS "Rust.u32"
+           CLASS RUST-U64 IS "Rust.u64"
+           CLASS RUST-U128 IS "Rust.u128"
+           CLASS RUST-USIZE IS "Rust.usize"
+           CLASS RUST-F32 IS "Rust.f32"
+           CLASS RUST-F64 IS "Rust.f64"
+           CLASS RUST-STR IS "Rust.str"
+           CLASS RUST-UNIT IS "Rust.unit"
+           CLASS RUST-STRING IS "Rust.String"
+           CLASS RUST-OSSTRING IS "Rust.OsString"
+           CLASS RUST-OSSTR IS "Rust.OsStr"
+           CLASS RUST-CSTRING IS "Rust.CString"
+           CLASS RUST-CSTR IS "Rust.CStr"
+           CLASS RUST-PATH IS "Rust.Path"
+           CLASS RUST-PATHBUF IS "Rust.PathBuf"
+           CLASS RUST-VEC IS "Rust.Vec"
+           CLASS RUST-VECDEQUE IS "Rust.VecDeque"
+           CLASS RUST-LINKEDLIST IS "Rust.LinkedList"
+           CLASS RUST-HASHMAP IS "Rust.HashMap"
+           CLASS RUST-BTREEMAP IS "Rust.BTreeMap"
+           CLASS RUST-HASHSET IS "Rust.HashSet"
+           CLASS RUST-BTREESET IS "Rust.BTreeSet"
+           CLASS RUST-BINARYHEAP IS "Rust.BinaryHeap"
+           CLASS RUST-OPTION IS "Rust.Option"
+           CLASS RUST-RESULT IS "Rust.Result"
+           CLASS RUST-BOX IS "Rust.Box"
+           CLASS RUST-RC IS "Rust.Rc"
+           CLASS RUST-ARC IS "Rust.Arc"
+           CLASS RUST-WEAK IS "Rust.Weak"
+           CLASS RUST-CELL IS "Rust.Cell"
+           CLASS RUST-REFCELL IS "Rust.RefCell"
+           CLASS RUST-MUTEX IS "Rust.Mutex"
+           CLASS RUST-RWLOCK IS "Rust.RwLock"
+           CLASS RUST-COW IS "Rust.Cow"
+           CLASS RUST-DURATION IS "Rust.Duration"
+           CLASS RUST-INSTANT IS "Rust.Instant"
+           CLASS RUST-SYSTEMTIME IS "Rust.SystemTime"
+           CLASS RUST-RANGE IS "Rust.Range"]]></repository>
+  <form-events>
+    <Event name="onLoad" paragraph="PRINT-REPORTS--ONLOAD"><![CDATA[       ENVIRONMENT DIVISION.
+
+       DATA DIVISION.
+
+       PROCEDURE DIVISION.
+           *> The Viewer opens a report's live version, verified against its
+           *> manifest. Publish the reports in the Insights tree before running.
+           SET     LBL-STATUS::Caption           TO    "Opening the report…"
+]]></Event>
+    <Event name="onClose" paragraph="PRINT-REPORTS--ONCLOSE">
+    </Event>
+  </form-events>
+  <Control id="LBL-TITLE" type="Label" x="24" y="16" w="540" h="40" tab-order="0" z-order="0" visible="true" enabled="true">
+    <Property name="Caption">Reports made to be printed</Property>
+    <Property name="FontSize">22</Property>
+    <Property name="Bold">true</Property>
+    <Property name="ForegroundColor">#FFFFFFFF</Property>
+    <Property name="BackgroundColor">#00000000</Property>
+    <Property name="VerticalAlignment">Middle</Property>
+    <Property name="Anchor">Top,Left,Right</Property>
+    <Property name="ShadowEnabled">false</Property>
+    <Property name="ShadowColor">#000000</Property>
+    <Property name="ShadowLightColor">#FFFFFFFF</Property>
+    <Property name="ShadowOpacity">6</Property>
+    <Property name="ShadowDirection">SouthEast</Property>
+    <Property name="ShadowDistance">7</Property>
+    <Property name="ShadowBlur">true</Property>
+    <Property name="ShadowBlurStrength">8</Property>
+    <Property name="BackgroundGradientEnabled">false</Property>
+    <Property name="BackgroundGradientStartColor">#F0F0F0</Property>
+    <Property name="BackgroundGradientEndColor">#C8D0DC</Property>
+    <Property name="BackgroundGradientDirection">South</Property>
+    <Property name="CornerRadius">0</Property>
+    <Property name="BorderStyle">None</Property>
+    <Property name="Definition">The title over the Viewer.</Property>
+  </Control>
+  <Control id="CMB-REPORT" type="ComboBox" x="776" y="20" w="400" h="36" tab-order="1" z-order="0" visible="true" enabled="true">
+    <Property name="Items">Consulting invoice, with a cover
+Coffee export invoice, with a cover
+Store sales summary
+Weekly attendance log
+Grocery receipt
+Payment receipt</Property>
+    <Property name="SelectedIndex">1</Property>
+    <Property name="ForegroundColor">#FFFFFFFF</Property>
+    <Property name="BackgroundColor">#36383EB3</Property>
+    <Property name="BorderStyle">None</Property>
+    <Property name="CornerRadius">10</Property>
+    <Property name="FontSize">14</Property>
+    <Property name="Tooltip">Choose the report to show</Property>
+    <Property name="Anchor">Top,Right</Property>
+    <Property name="ShadowEnabled">false</Property>
+    <Property name="ShadowColor">#000000</Property>
+    <Property name="ShadowLightColor">#FFFFFFFF</Property>
+    <Property name="ShadowOpacity">6</Property>
+    <Property name="ShadowDirection">SouthEast</Property>
+    <Property name="ShadowDistance">7</Property>
+    <Property name="ShadowBlur">true</Property>
+    <Property name="ShadowBlurStrength">8</Property>
+    <Property name="BackgroundGradientEnabled">false</Property>
+    <Property name="BackgroundGradientStartColor">#F0F0F0</Property>
+    <Property name="BackgroundGradientEndColor">#C8D0DC</Property>
+    <Property name="BackgroundGradientDirection">South</Property>
+    <Property name="EnterAsTab">true</Property>
+    <Property name="Definition">Chooses which of the six reports the Viewer shows.</Property>
+    <Event name="onSelectedIndexChanged" paragraph="CMB-REPORT--ONSELECTEDINDEXCHANGED"><![CDATA[       ENVIRONMENT DIVISION.
+
+       DATA DIVISION.
+
+       PROCEDURE DIVISION.
+           SET     LBL-STATUS::Caption           TO    "Opening the report…"
+
+           EVALUATE CMB-REPORT::SelectedIndex
+               WHEN 1
+                   SET     VWR-REPORT::Source    TO    "insight:consulting-invoice"
+               WHEN 2
+                   SET     VWR-REPORT::Source    TO    "insight:coffee-export-invoice"
+               WHEN 3
+                   SET     VWR-REPORT::Source    TO    "insight:store-sales-summary"
+               WHEN 4
+                   SET     VWR-REPORT::Source    TO    "insight:weekly-attendance-log"
+               WHEN 5
+                   SET     VWR-REPORT::Source    TO    "insight:grocery-receipt"
+               WHEN 6
+                   SET     VWR-REPORT::Source    TO    "insight:payment-receipt"
+           END-EVALUATE
+]]></Event>
+  </Control>
+  <Control id="VWR-REPORT" type="Viewer" x="24" y="72" w="1152" h="720" tab-order="2" z-order="0" visible="true" enabled="true">
+    <Property name="Source">insight:consulting-invoice</Property>
+    <Property name="Layout">Web</Property>
+    <Property name="InsightAllowExport">Insight</Property>
+    <Property name="InsightMode">Interactive</Property>
+    <Property name="InsightFormFactor">Auto</Property>
+    <Property name="BackgroundColor">#F8FAFCF2</Property>
+    <Property name="ForegroundColor">#0F172AFF</Property>
+    <Property name="BorderStyle">None</Property>
+    <Property name="CornerRadius">16</Property>
+    <Property name="Anchor">Top,Bottom,Left,Right</Property>
+    <Property name="ShadowEnabled">false</Property>
+    <Property name="ShadowColor">#000000</Property>
+    <Property name="ShadowLightColor">#FFFFFFFF</Property>
+    <Property name="ShadowOpacity">6</Property>
+    <Property name="ShadowDirection">SouthEast</Property>
+    <Property name="ShadowDistance">7</Property>
+    <Property name="ShadowBlur">true</Property>
+    <Property name="ShadowBlurStrength">8</Property>
+    <Property name="BackgroundGradientEnabled">false</Property>
+    <Property name="BackgroundGradientStartColor">#F0F0F0</Property>
+    <Property name="BackgroundGradientEndColor">#C8D0DC</Property>
+    <Property name="BackgroundGradientDirection">South</Property>
+    <Property name="Definition">Shows the chosen report, with its filters, its Print or save as PDF button and its Export button, as a browser does. The rows come from the project&apos;s Backend.</Property>
+    <Event name="onLoaded" paragraph="VWR-REPORT--ONLOADED"><![CDATA[       ENVIRONMENT DIVISION.
+
+       DATA DIVISION.
+
+       PROCEDURE DIVISION.
+           MOVE    SPACES                        TO    LBL-STATUS::Caption
+           STRING    "Version " VWR-REPORT::InsightVersion::Trim() " is shown. The buttons of the page print it or save its data."
+               INTO LBL-STATUS::Caption
+]]></Event>
+    <Event name="onError" paragraph="VWR-REPORT--ONERROR"><![CDATA[       ENVIRONMENT DIVISION.
+
+       DATA DIVISION.
+
+       PROCEDURE DIVISION.
+           *> Not published yet, or a Backend that does not answer: LastError
+           *> says which.
+           SET     LBL-STATUS::Caption           TO    VWR-REPORT::LastError
+]]></Event>
+  </Control>
+  <Control id="LBL-STATUS" type="Label" x="24" y="804" w="1152" h="40" tab-order="3" z-order="0" visible="true" enabled="true">
+    <Property name="Caption">Opening the report…</Property>
+    <Property name="FontSize">14</Property>
+    <Property name="ForegroundColor">#FFFFFFFF</Property>
+    <Property name="BackgroundColor">#00000000</Property>
+    <Property name="VerticalAlignment">Middle</Property>
+    <Property name="WordWrap">true</Property>
+    <Property name="Anchor">Bottom,Left,Right</Property>
+    <Property name="ShadowEnabled">false</Property>
+    <Property name="ShadowColor">#000000</Property>
+    <Property name="ShadowLightColor">#FFFFFFFF</Property>
+    <Property name="ShadowOpacity">6</Property>
+    <Property name="ShadowDirection">SouthEast</Property>
+    <Property name="ShadowDistance">7</Property>
+    <Property name="ShadowBlur">true</Property>
+    <Property name="ShadowBlurStrength">8</Property>
+    <Property name="BackgroundGradientEnabled">false</Property>
+    <Property name="BackgroundGradientStartColor">#F0F0F0</Property>
+    <Property name="BackgroundGradientEndColor">#C8D0DC</Property>
+    <Property name="BackgroundGradientDirection">South</Property>
+    <Property name="CornerRadius">0</Property>
+    <Property name="BorderStyle">None</Property>
+    <Property name="Definition">The status line: the version shown, or why the report could not be shown.</Property>
+  </Control>
+</Form>
