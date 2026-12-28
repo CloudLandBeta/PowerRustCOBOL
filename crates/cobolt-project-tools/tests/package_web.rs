@@ -172,7 +172,7 @@ fn a_real_package_is_exactly_two_files() {
     // What the zip holds is the page, the Backend, its settings, the seed data and the notices: nothing of the project's source
     // sits at its root (`web/forms/*.json` is the built page's own data, not the project's forms).
     let top: std::collections::BTreeSet<&str> = listing.iter().map(|n| n.split('/').next().unwrap_or("")).collect();
-    let allowed = ["web", "bin", "data", "assets", "backend.toml", "LICENSE", "NOTICE", "NOTICE-RUNTIME.txt"];
+    let allowed = ["web", "bin", "data", "assets", "backend.toml", "sql-connections.toml", "LICENSE", "NOTICE", "NOTICE-RUNTIME.txt"];
     let strangers: Vec<_> = top.iter().filter(|t| !allowed.contains(*t)).collect();
     assert!(strangers.is_empty(), "the zip's root holds only what runs: {strangers:?}");
     for bad in ["hosting", ".wcfrm", ".cfrm", ".cbl", ".map", ".pdb", "agentic_ai", "Knowledge Base"] {

@@ -58,6 +58,11 @@ pub use crate::engine::{ExecOptions, ExecResult};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct InterpreterEngine;
 
+/// Reads the SQL connections of the deployed application `app`: its own `sql-connections.toml`, with the environment over it.
+pub fn install_sql_connections(app: &str) {
+    cobolt_runtime::esql::catalog::SqlCatalog::install_deployed(app);
+}
+
 impl Engine for InterpreterEngine {
     fn name(&self) -> &'static str {
         "interpreter"

@@ -683,6 +683,12 @@ pub fn parse_sql_connections(text: &str, table: &str) -> Result<(Vec<SqlConnecti
     Ok((out, with_password))
 }
 
+/// The `application` a deployment file names: the project whose `<APP>_SQL_<NAME>_*` variables go over its connections.
+pub fn deployment_application(text: &str) -> Option<String> {
+    let value: toml::Value = toml::from_str(text).ok()?;
+    value.get("application")?.as_str().map(str::to_owned)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -249,6 +249,8 @@ pub struct Production {
     pub required_secrets: Vec<String>,
     /// `[auth] own_sessions = true`: the application checks its own sessions and the Backend accepts no token (spec 121).
     pub own_sessions: bool,
+    /// The `sql-connections.toml` the Backend reads beside `backend.toml` (BUG-032); `None` when the project has no SQL connection.
+    pub sql_connections: Option<String>,
 }
 
 struct BackendUrl {
@@ -448,7 +450,27 @@ pub fn production_config_for(source: &str, label: &str, backend_url: &str, serve
         server_name: url.host.clone(),
         required_secrets,
         own_sessions,
+        sql_connections: None,
     })
+}
+
+/// The project's SQL connections in the package of its Backend: the file, the user and the password of each database server
+/// among what the installer asks for, and a note for a SQLite file that the package does not carry.
+fn add_sql_connections(production: &mut Production, app: &str, connections: &[cobolt_forms::connections::SqlConnection]) -> Vec<String> {
+    use cobolt_forms::connections::sql_env_var;
+    production.sql_connections = cobolt_compiler::packaged_sql_connections_toml(app, connections);
+    let mut notes = Vec::new();
+    for c in connections {
+        if !matches!(c.backend.trim().to_ascii_lowercase().as_str(), "" | "sqlite") {
+            production.required_secrets.extend(["USER", "PASSWORD"].map(|part| sql_env_var(app, &c.name, part)));
+        } else if !c.path.replace('\\', "/").trim_start_matches("./").starts_with("data/") {
+            notes.push(format!(
+                "The SQL connection {} opens {}, which is not in the project's data folder, so the package does not carry it: say where it is on the server in sql-connections.toml, beside backend.toml.",
+                c.name, c.path
+            ));
+        }
+    }
+    notes
 }
 
 /// What stands in for every secret while the settings are checked: "harmless" four times over, in hexadecimal, so that it is
@@ -617,6 +639,9 @@ fn zip_entries(project_dir: &Path, bundle: &Path, backend: Option<(&Path, &Produ
             entries.push(Entry { name: "bin/sbom.cdx.json".into(), source: Source::Path(sbom), mode: 0o644 });
         }
         entries.push(Entry { name: "backend.toml".into(), source: Source::Bytes(production.text.clone().into_bytes()), mode: 0o644 });
+        if let Some(text) = &production.sql_connections {
+            entries.push(Entry { name: cobolt_compiler::SQL_CONNECTIONS_FILE.into(), source: Source::Bytes(text.clone().into_bytes()), mode: 0o644 });
+        }
         let mut data = Vec::new();
         let data_dir = project_dir.join("data");
         if data_dir.is_dir() {
@@ -788,13 +813,15 @@ fn check_project(manifest: &Path) -> Result<Checked, PackageError> {
             "this project has no Backend (backend/exports.toml), so there is nothing of it to install on a server: Build makes the application its users install".into(),
         ));
     }
+    let mut sql_notes = Vec::new();
     let production = if has_exports {
         let source_path = backend_dir.join("backend.toml");
         let source = std::fs::read_to_string(&source_path).map_err(|_| PackageError::Refused(format!("{} was not found: the Backend needs its settings to be installed", source_path.display())))?;
         // Spec 119: the package names no server. The page and the Backend's settings carry a stand-in host that the
         // installer replaces with the server's name or IP address; the project's own `backend_url` is for development.
         let address = format!("wss://{}/ws", cobolt_web_bundle::install::SERVER_PLACEHOLDER);
-        let production = production_config_for(&source, "backend/backend.toml", &address, serves).map_err(PackageError::Refused)?;
+        let mut production = production_config_for(&source, "backend/backend.toml", &address, serves).map_err(PackageError::Refused)?;
+        sql_notes = add_sql_connections(&mut production, &view.name, &view.sql_connections);
         if let Some(r) = &mut request {
             r.web.backend_url = address;
         }
@@ -817,6 +844,7 @@ fn check_project(manifest: &Path) -> Result<Checked, PackageError> {
             ..Default::default()
         },
     };
+    insights.notes.extend(sql_notes);
     if serves.is_app() {
         // The application carries the insights' pages: the server keeps what its Backend reads.
         insights.files.retain(|(name, _)| !name.starts_with("web/"));
@@ -1539,6 +1567,30 @@ mod tests {
         // A file with CRLF line ends in part, as cnd-prc-project's, reads the same.
         assert_eq!(own_sessions_check(&all_public.replace("CNDLOGIN\"\npublic", "CNDLOGIN\"\r\npublic")), Ok(()));
         println!("own_sessions: accepted, named in the refusal, 1 and 2 closed exports named, CRLF read");
+    }
+
+    /// BUG-032: the package carries the project's SQL connections, and the installer asks who signs in to each server.
+    #[test]
+    fn the_sql_connections_go_beside_backend_toml() {
+        use cobolt_forms::connections::SqlConnection;
+        let sqlite = |name: &str, path: &str| SqlConnection { path: path.into(), ..SqlConnection::new(name) };
+        let server = SqlConnection { backend: "postgresql".into(), host: "db.example.com".into(), database: "stock".into(), user: "dev".into(), ..SqlConnection::new("STOCK") };
+        let mut p = production_config(GOOD, "x", "wss://oficina.example.com/ws").unwrap();
+        let asked = p.required_secrets.len();
+        let notes = add_sql_connections(&mut p, "Shop.project", &[sqlite("LEDGER", "data/ledger.db"), sqlite("OLD", "/srv/old.db"), server]);
+        assert_eq!(p.required_secrets[asked..], ["SHOP_PROJECT_SQL_STOCK_USER", "SHOP_PROJECT_SQL_STOCK_PASSWORD"]);
+        assert!(notes.len() == 1 && notes[0].contains("OLD") && notes[0].contains("/srv/old.db"), "{notes:?}");
+        let text = p.sql_connections.clone().unwrap();
+        assert!(text.contains("path = \"data/ledger.db\"") && text.contains("host = \"db.example.com\"") && !text.contains("user = "), "{text}");
+
+        let root = std::env::temp_dir().join(format!("prc-package-sql-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (project, bundle, exe) = fixture(&root);
+        let names = |p: &Production| zip_entries(&project, &bundle, Some((&exe, p)), &Default::default()).unwrap().into_iter().map(|e| e.name).collect::<Vec<_>>();
+        assert!(names(&p).contains(&"sql-connections.toml".to_string()), "{:?}", names(&p));
+        add_sql_connections(&mut p, "Shop.project", &[]);
+        assert!(!names(&p).contains(&"sql-connections.toml".to_string()), "no connection, no file");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// BUG-029: a Backend whose cookie key comes from a variable or a file is given a key it accepts while its settings are

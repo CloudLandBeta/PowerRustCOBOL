@@ -142,11 +142,35 @@ impl SqlCatalog {
         let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
         let (connections, password_in_file) = cobolt_forms::connections::parse_sql_connections(&text, "connection")?;
         let base = file.parent().map(Path::to_path_buf).unwrap_or_default();
+        // The project's name, which the environment variables start with; a Backend knows itself by its folder's name.
+        let named = cobolt_forms::connections::deployment_application(&text);
         Ok(Self {
             password_in_file,
             key_store: true,
-            ..Self::new(app, connections, base, Source::Deployment(file.to_path_buf()))
+            ..Self::new(named.unwrap_or_else(|| app.to_owned()), connections, base, Source::Deployment(file.to_path_buf()))
         })
+    }
+
+    /// The `sql-connections.toml` of the program that is running: beside the executable, or, for an installed Backend, whose
+    /// executable is in `bin/`, beside that folder, where `backend.toml` is (BUG-032).
+    pub fn deployment_file() -> Option<std::path::PathBuf> {
+        Self::deployment_file_of(&std::env::current_exe().ok()?)
+    }
+
+    fn deployment_file_of(exe: &Path) -> Option<std::path::PathBuf> {
+        let dir = exe.parent()?;
+        let above = dir.parent().filter(|_| dir.file_name().is_some_and(|n| n == "bin"));
+        [Some(dir), above].into_iter().flatten().map(|d| d.join("sql-connections.toml")).find(|f| f.is_file())
+    }
+
+    /// Publish the SQL connections of [`Self::deployment_file`] for the application `app`. Without the file a program can
+    /// still connect by a connection string.
+    pub fn install_deployed(app: &str) {
+        let Some(file) = Self::deployment_file() else { return };
+        match Self::from_deployment_file(&file, app) {
+            Ok(catalog) => install(catalog),
+            Err(e) => eprintln!("{app}: the SQL connections cannot be read: {e}"),
+        }
     }
 
     /// An environment variable as this catalog reads it: a value a host
@@ -338,6 +362,24 @@ mod tests {
         assert!(e.message.contains("SHOP_SQL_SALES_PASSWORD"));
         assert!(e.message.contains("SQL:SALES"));
         assert!(!e.message.contains("oops"), "the password itself is never repeated");
+    }
+
+    /// BUG-032: an installed Backend, in `bin/`, finds the file beside `backend.toml`; one beside the program wins.
+    #[test]
+    fn the_deployment_file_is_beside_the_program_or_beside_its_bin_folder() {
+        let root = std::env::temp_dir().join(format!("prc-sql-beside-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        std::fs::create_dir_all(root.join("tools")).unwrap();
+        let above = root.join("sql-connections.toml");
+        assert_eq!(SqlCatalog::deployment_file_of(&root.join("bin/shop-backend")), None);
+        std::fs::write(&above, "").unwrap();
+        assert_eq!(SqlCatalog::deployment_file_of(&root.join("bin/shop-backend")), Some(above.clone()));
+        assert_eq!(SqlCatalog::deployment_file_of(&root.join("tools/shop")), None, "only a bin folder is an installation's");
+        let beside = root.join("bin/sql-connections.toml");
+        std::fs::write(&beside, "").unwrap();
+        assert_eq!(SqlCatalog::deployment_file_of(&root.join("bin/shop-backend")), Some(beside));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

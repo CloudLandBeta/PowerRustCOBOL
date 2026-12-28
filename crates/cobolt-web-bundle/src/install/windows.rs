@@ -414,6 +414,18 @@ try {
             Add-Undo ({ Remove-Item -LiteralPath $toml -Force -ErrorAction SilentlyContinue }.GetNewClosure())
         }
         Copy-Item -LiteralPath $newToml -Destination $toml -Force
+        # Where the databases are is the operator's to say (BUG-032): the installed file stays, and this package's goes beside it.
+        $sql = Join-Path $InstallDir 'sql-connections.toml'
+        $newSql = Join-Path $Pkg 'sql-connections.toml'
+        if (Test-Path -LiteralPath $newSql) {
+            if (-not (Test-Path -LiteralPath $sql)) {
+                Add-Undo ({ Remove-Item -LiteralPath $sql -Force -ErrorAction SilentlyContinue }.GetNewClosure())
+                Copy-Item -LiteralPath $newSql -Destination $sql
+            } elseif ((Get-FileHash -LiteralPath $sql).Hash -ne (Get-FileHash -LiteralPath $newSql).Hash) {
+                Copy-Item -LiteralPath $newSql -Destination "$sql.new" -Force
+                Warn (Msg 'w_sql' @("$sql.new"))
+            }
+        }
 
         Seed-Dir (Join-Path $Pkg 'data') (Join-Path $InstallDir 'data')
         if ($HasKb) { Seed-Dir (Join-Path $Pkg 'assets\KB') (Join-Path $InstallDir 'assets\KB') }

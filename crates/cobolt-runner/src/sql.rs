@@ -641,12 +641,11 @@ fn put(env: &CobolEnvironment, key: &str, out: &mut Vec<u8>) {
     }
 }
 
-/// The `sql-connections.toml` beside the executable, as a Cargo-built program reads it at start:
+/// The `sql-connections.toml` of this executable, as a Cargo-built program reads it at start:
 /// the connections `CONNECT TO 'NAME'` reaches, with the environment and the application's key
 /// store supplying credentials. Without the file a program can still connect by a connection string.
 pub(crate) fn install_connections(app_name: &str) {
-    let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())) else { return };
-    install_connections_in(&dir, app_name);
+    cobolt_runtime::esql::catalog::SqlCatalog::install_deployed(app_name);
 }
 
 /// [`install_connections`] for the `sql-connections.toml` in `dir`.

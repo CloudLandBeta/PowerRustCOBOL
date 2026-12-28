@@ -544,6 +544,19 @@ if [ "$HAS_BACKEND" = 1 ]; then
   fi
   must cp "$WORK/pkg/backend.toml" "$INSTALL_DIR/backend.toml"
   must chmod 644 "$INSTALL_DIR/backend.toml"
+  # Where the databases are is the operator's to say (BUG-032): the installed file stays, and this package's goes beside it.
+  SQL=$INSTALL_DIR/sql-connections.toml
+  if [ -f "$WORK/pkg/sql-connections.toml" ]; then
+    if [ ! -f "$SQL" ]; then
+      undo "rm -f $(q "$SQL")"
+      must cp "$WORK/pkg/sql-connections.toml" "$SQL"
+      must chmod 644 "$SQL"
+    elif ! cmp -s "$SQL" "$WORK/pkg/sql-connections.toml"; then
+      must cp "$WORK/pkg/sql-connections.toml" "$SQL.new"
+      must chmod 644 "$SQL.new"
+      warn "$(fmt "$M_w_sql" "$SQL.new")"
+    fi
+  fi
 
   seed_dir "$WORK/pkg/data" "$INSTALL_DIR/data"
   if [ "$HAS_KB" = 1 ]; then seed_dir "$WORK/pkg/assets/KB" "$INSTALL_DIR/assets/KB"; fi
@@ -906,6 +919,44 @@ mod tests {
         assert_eq!(std::fs::read(pkg.join("web").join("app.wasm")).unwrap(), binary, "a binary file is not edited");
         // The site the script writes for nginx gets the name in its security header too.
         assert!(text.contains("sed -e \"s|$(esc_re \"$PLACEHOLDER\")|$PAGE_HOST|g\""), "the nginx site is named too");
+    }
+
+    /// BUG-032: the package's SQL connections are installed beside `backend.toml` once. What the operator wrote there stays, and
+    /// a package that brings something else leaves its file beside it and says so.
+    #[cfg(unix)]
+    #[test]
+    fn the_sql_connections_are_installed_once_and_the_operators_file_stays() {
+        let text = sample(TargetOs::Linux, Lang::En, true, true).script();
+        let start = text.find("  # Where the databases are is the operator's to say").expect("the step is in the script");
+        let end = start + text[start..].find("\n  fi\n").unwrap() + "\n  fi\n".len();
+        let step = &text[start..end];
+        let tmp = tempfile::tempdir().unwrap();
+        let (pkg, install) = (tmp.path().join("pkg"), tmp.path().join("install"));
+        std::fs::create_dir_all(&pkg).unwrap();
+        std::fs::create_dir_all(&install).unwrap();
+        let run = |brings: Option<&str>| -> String {
+            let _ = std::fs::remove_file(pkg.join("sql-connections.toml"));
+            if let Some(t) = brings {
+                std::fs::write(pkg.join("sql-connections.toml"), t).unwrap();
+            }
+            let script = format!(
+                "set -eu\nq() {{ printf '%s' \"$1\"; }}\nundo() {{ :; }}\nmust() {{ \"$@\"; }}\nwarn() {{ echo \"$1\"; }}\nfmt() {{ printf '%s %s' \"$1\" \"$2\"; }}\nM_w_sql=kept\nWORK={}\nINSTALL_DIR={}\n{step}",
+                tmp.path().display(),
+                install.display()
+            );
+            let out = std::process::Command::new("bash").arg("-c").arg(&script).output().unwrap();
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            String::from_utf8_lossy(&out.stdout).trim().to_owned()
+        };
+        let read = |name: &str| std::fs::read_to_string(install.join(name)).ok();
+        assert_eq!(run(None), "");
+        assert_eq!(read("sql-connections.toml"), None, "a project with no connection installs no file");
+        assert_eq!(run(Some("first")), "");
+        assert_eq!(read("sql-connections.toml").as_deref(), Some("first"));
+        assert_eq!((run(Some("first")).as_str(), read("sql-connections.toml.new")), ("", None), "the same file says nothing");
+        std::fs::write(install.join("sql-connections.toml"), "the operator's").unwrap();
+        assert!(run(Some("second")).starts_with("kept ") && read("sql-connections.toml").as_deref() == Some("the operator's"));
+        assert_eq!(read("sql-connections.toml.new").as_deref(), Some("second"));
     }
 
     /// Spec 117 T59/T60: the step that installs the package's insights beside the Backend, run three times on one folder:

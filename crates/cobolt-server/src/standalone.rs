@@ -187,6 +187,14 @@ pub fn main(bundle: &[u8], args: Vec<String>) -> i32 {
     main_with(&load, args)
 }
 
+/// [`main`] for the application `app`, whose SQL connections are read first (BUG-032): the `sql-connections.toml` the Build and
+/// the package write, with `<APP>_SQL_<NAME>_*` over it.
+#[cfg(feature = "interpreter")]
+pub fn main_for(app: &str, bundle: &[u8], args: Vec<String>) -> i32 {
+    crate::exec::install_sql_connections(app);
+    main(bundle, args)
+}
+
 /// [`main`] for a Backend that is not packed as programs: the arguments, the options, the service and the exit codes are
 /// the same, and only the loading differs.
 pub fn main_with(load: &Loader<'_>, args: Vec<String>) -> i32 {

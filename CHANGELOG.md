@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.311 — 2026-12-25
+
+**Fixed: an installed Backend reaches the project's SQL connections (BUG-032).**
+
+- A Backend installed from a package answered *could not be read (SQLSTATE 08001)* for every data source on an SQL connection: the package did not carry the connections, and a Backend with a sign-in provider did not read them.
+- **Package** now puts `sql-connections.toml` beside `backend.toml`. An SQLite file in the project's `data` folder needs nothing else; for PostgreSQL and MySQL, set the server there. The installer asks for each user name and password and keeps them with the other secrets, never in that file.
+- Installing again keeps the `sql-connections.toml` on the server. When the package brings a different one, it is saved beside it as `sql-connections.toml.new` and the installer says so.
+- Building the Backend writes the same file in `bin/`, as Build does for a desktop application.
+- **Package the application again and run its installer** to get the fix.
+
 ## 2.1.310 — 2026-12-25
 
 **Fixed: signing in on the provider's page works behind nginx (BUG-031).**

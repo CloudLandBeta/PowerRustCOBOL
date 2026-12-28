@@ -13684,9 +13684,22 @@ settings form, say — and can never read back:
 
 Without the file, the program can still connect by a connection string.
 
-> ⚠️ **A packaged project is not a built one.** **Package** hands over the
-> project for `rcrun` to run, and `rcrun` reads the SQL connections from the
-> project file, as the IDE does; only Build writes `sql-connections.toml`.
+**An installed Backend's SQL connections.** A Backend reads the same file. Building the Backend
+writes it in `bin/`. **Package Project** puts one in the package, and the installer places it
+beside `backend.toml`:
+
+- A SQLite path stays as the project wrote it, relative to the installation folder: a database in the
+  project's `data/` is the one in the installation's `data/`. When a connection opens a file that is not
+  in `data/`, the package says so, and you write its place on the server in the file.
+- For PostgreSQL and MySQL, set the server and the database in the file. The installer asks for the user
+  and the password with the Backend's other secrets, under the same names as above, and keeps
+  them in the environment file.
+- `application` at the top of the file is the name those variables start with. Leave it as it is.
+- Installing again **keeps** the file. When the new package brings a different one, it is saved beside it as
+  `sql-connections.toml.new`, and the installer says so.
+
+> ⚠️ **A project sent to another computer to run with `rcrun` is not a built one.** `rcrun` reads the
+> SQL connections from the project file, as the IDE does, and not from `sql-connections.toml`.
 
 **Units of work.** A unit of work starts with the first statement after a
 connect or after the previous `COMMIT`/`ROLLBACK` — on SQLite only before a
@@ -19987,7 +20000,7 @@ dist/backend/
 | File | What it holds |
 |---|---|
 | `README.txt` | in the IDE's language: what the server needs, which folder is for which system, how to install (double-click, or the command), how to update, how to install without questions, which systems are **not** in the package and why, and what to do when something goes wrong |
-| `<name>.zip` | the page (the bundle without `hosting/`), the Backend executable and its software bill of materials in `bin/`, the production `backend.toml`, the seed `data/` of your indexed files, `assets/KB/` when the project has one, and `LICENSE`, `NOTICE` and `NOTICE-RUNTIME.txt` |
+| `<name>.zip` | the page (the bundle without `hosting/`), the Backend executable and its software bill of materials in `bin/`, the production `backend.toml`, the project's SQL connections in `sql-connections.toml` when it has any, the seed `data/` of your indexed files, `assets/KB/` when the project has one, and `LICENSE`, `NOTICE` and `NOTICE-RUNTIME.txt` |
 | `<name>-install.sh` or `<name>-install.ps1` | the installer of that folder's system: a shell script for Linux and macOS, a PowerShell script for Windows |
 | `<name>-install.command` or `<name>-install.cmd` | the **launcher** on macOS and Windows: double-clicked, it opens a window, starts the installer beside it and keeps the window open until a key is pressed. Linux has none: run the script |
 
@@ -20187,7 +20200,7 @@ flowchart LR
 
 **Updating.** Double-click the launcher of a newer package, or run its script again: it
 replaces the application and the nginx site, restarts the service, and **keeps** the `data/`
-folder, the environment file, the logs and the certificate. What the last run chose — the nginx
+folder, `sql-connections.toml`, the environment file, the logs and the certificate. What the last run chose — the nginx
 folder, the install folder, the server name, the certificate and the key — is the default of the
 next, so an update is a few presses of Enter (and, without questions, needs no parameter at
 all); an answer or an option you give wins. A first install stops, naming the port, when

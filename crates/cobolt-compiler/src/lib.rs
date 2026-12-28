@@ -1503,13 +1503,23 @@ pub fn starting_sql_connections_toml(
     project_dir: &Path,
     connections: &[cobolt_forms::connections::SqlConnection],
 ) -> Option<String> {
+    connections_toml(app, connections, "the application", "Build", &|path| project_dir.join(path).display().to_string())
+}
+
+/// The `sql-connections.toml` of an installed Backend (BUG-032), which the package carries beside `backend.toml`: as
+/// [`starting_sql_connections_toml`], with each SQLite path left relative, so it is the installation's own `data/`.
+pub fn packaged_sql_connections_toml(app: &str, connections: &[cobolt_forms::connections::SqlConnection]) -> Option<String> {
+    connections_toml(app, connections, "the Backend", "the installer", &|path| path.replace('\\', "/"))
+}
+
+fn connections_toml(app: &str, connections: &[cobolt_forms::connections::SqlConnection], reader: &str, writer: &str, relative: &dyn Fn(&str) -> String) -> Option<String> {
     use cobolt_forms::connections::sql_env_var;
     if connections.is_empty() {
         return None;
     }
     let mut out = format!(
-        "# The SQL connections of {app}, read by the application when it starts.\n\
-         # Point each one at your own database here; Build never overwrites this\n\
+        "# The SQL connections of {app}, read by {reader} when it starts.\n\
+         # Point each one at your own database here; {writer} never overwrites this\n\
          # file once it exists.\n#\n\
          # Never put a password in this file: an entry with a `password` key is\n\
          # refused. The environment variables below override an entry, and the\n\
@@ -1527,7 +1537,8 @@ pub fn starting_sql_connections_toml(
         ));
     }
     #[derive(serde::Serialize)]
-    struct DeploymentFile {
+    struct DeploymentFile<'a> {
+        application: &'a str,
         connection: Vec<cobolt_forms::connections::SqlConnection>,
     }
     let connection = connections
@@ -1538,13 +1549,13 @@ pub fn starting_sql_connections_toml(
             c.definition.clear();
             let sqlite = matches!(c.backend.trim().to_ascii_lowercase().as_str(), "" | "sqlite");
             if sqlite && !c.path.trim().is_empty() && Path::new(&c.path).is_relative() {
-                c.path = project_dir.join(&c.path).display().to_string();
+                c.path = relative(&c.path);
             }
             c
         })
         .collect();
     out.push('\n');
-    out.push_str(&toml::to_string(&DeploymentFile { connection }).ok()?);
+    out.push_str(&toml::to_string(&DeploymentFile { application: app, connection }).ok()?);
     Some(out)
 }
 
@@ -1598,6 +1609,13 @@ mod sql_connections_file_tests {
         assert_eq!(back[0].path, dir.path().join("data/sales.db").display().to_string(), "the SQLite path is absolute");
         assert!(back[0].default && back[0].user.is_empty());
         assert_eq!((back[1].host.as_str(), back[1].port, back[1].database.as_str()), ("db.local", Some(5432), "stock"));
+
+        // BUG-032: the package's file, for an installation: the paths stay the installation's own.
+        let mut sales = back[0].clone();
+        sales.path = "data\\sales.db".into();
+        let packaged = packaged_sql_connections_toml("Shop", &[sales]).unwrap();
+        assert_eq!(parse_sql_connections(&packaged, "connection").unwrap().0[0].path, "data/sales.db");
+        assert!(packaged.contains("\napplication = \"Shop\"\n"), "{packaged}");
 
         assert!(write_sql_connections_file(dir.path(), &text).unwrap(), "written when absent");
         std::fs::write(dir.path().join(SQL_CONNECTIONS_FILE), "# edited by the operator\n").unwrap();

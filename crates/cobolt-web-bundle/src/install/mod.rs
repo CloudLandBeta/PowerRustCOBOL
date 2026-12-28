@@ -222,7 +222,7 @@ impl Install<'_> {
 /// The messages a script carries (the rows of [`TABLE`] it prints).
 pub(crate) const KEYS: &[&str] = &[
     "e_value", "e_unknown", "e_no_nginx", "e_bad_nginx", "e_root", "e_admin", "e_tool", "e_zip", "e_hash", "e_secrets", "e_cert", "e_server", "e_host", "e_path", "e_name", "e_file", "e_port", "e_no_http", "e_start", "e_nginx", "e_failed",
-    "s_restored", "s_check", "s_extract", "s_files", "s_account", "s_service", "s_wait", "s_site", "s_test", "s_reload", "w_nginx_stopped", "w_selinux", "w_toml", "done", "done_update", "d_address", "d_service",
+    "s_restored", "s_check", "s_extract", "s_files", "s_account", "s_service", "s_wait", "s_site", "s_test", "s_reload", "w_nginx_stopped", "w_selinux", "w_toml", "w_sql", "done", "done_update", "d_address", "d_service",
     "d_status", "d_log", "d_installed", "q_intro", "q_nginx", "q_install", "q_server", "q_cert", "q_key", "q_secret", "q_empty", "q_kept", "q_summary", "q_confirm", "q_cancel", "q_admin",
     "q_admin_win", "q_no_admin",
 ];

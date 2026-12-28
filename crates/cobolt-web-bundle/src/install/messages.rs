@@ -474,6 +474,17 @@ pub const TABLE: &[Row] = &[
             "l'ancien backend.toml a été sauvegardé dans {}",
         ],
     ),
+    (
+        "w_sql",
+        [
+            "sql-connections.toml was kept as it is; the one of this package is in {}",
+            "sql-connections.toml se dejó como está; el de este paquete está en {}",
+            "o sql-connections.toml ficou como está; o deste pacote está em {}",
+            "sql-connections.toml はそのまま残しました。このパッケージのものは {} にあります",
+            "sql-connections.toml 保持不变；此安装包中的文件在 {}",
+            "sql-connections.toml a été laissé tel quel ; celui de ce paquet est dans {}",
+        ],
+    ),
     ("done", ["Installed.", "Instalado.", "Instalado.", "インストールが完了しました。", "安装完成。", "Installation terminée."]),
     (
         "done_update",
