@@ -93,7 +93,7 @@ impl Step {
         let text = |k: &str| arg.get(k).and_then(Value::as_str).map(str::to_owned);
         let need = |k: &str| text(k).ok_or_else(|| format!("`{name}` needs `{k}`"));
         Ok(match name.as_str() {
-            "set" => Step::Set { control: need("control")?, property: need("property")?, value: text("value").unwrap_or_default() },
+            "set" => Step::Set { control: need("control")?, property: need("property")?, value: value_text(arg)? },
             "event" => Step::Event { control: need("control")?, name: need("name")?, wait: obj.get("wait").and_then(Value::as_bool) != Some(false) },
             "click" => Step::Click { control: need("control")? },
             "wait_ms" => Step::WaitMs(arg.as_u64().ok_or("`wait_ms` is a number of milliseconds")?),
@@ -170,9 +170,36 @@ impl Step {
     }
 }
 
+/// The `value` of a `set`, as a property holds it: text as it is, a number or `true`/`false` as it is written, and
+/// nothing when it is absent. A list or an object is no property's value.
+pub fn value_text(set: &Value) -> Result<String, String> {
+    match set.get("value") {
+        None | Some(Value::Null) => Ok(String::new()),
+        Some(Value::String(s)) => Ok(s.clone()),
+        Some(v @ (Value::Number(_) | Value::Bool(_))) => Ok(v.to_string()),
+        Some(_) => Err("`set` takes a text, a number, or true or false as its `value`".into()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// BUG-043: a number or a truth value reached the control as an empty text.
+    #[test]
+    fn a_set_takes_a_number_and_a_truth_value() {
+        let value = |v: Value| match Step::parse(&json!({"set": {"control": "CMB-A", "property": "SelectedIndex", "value": v}})) {
+            Ok(Step::Set { value, .. }) => Ok(value),
+            Ok(other) => panic!("{other:?}"),
+            Err(e) => Err(e),
+        };
+        assert_eq!(value(json!(3)).unwrap(), "3");
+        assert_eq!(value(json!(2.5)).unwrap(), "2.5");
+        assert_eq!(value(json!(true)).unwrap(), "true");
+        assert_eq!(value(json!("3")).unwrap(), "3");
+        assert_eq!(value(Value::Null).unwrap(), "");
+        assert!(value(json!([3])).unwrap_err().contains("a number"));
+    }
 
     fn all() -> Vec<Value> {
         vec![

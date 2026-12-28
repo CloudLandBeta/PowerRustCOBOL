@@ -168,7 +168,7 @@ pub fn translate(step: &Value) -> Result<Value, String> {
     if let Some(set) = step.get("set") {
         let (c, p) = (field(set, "control"), field(set, "property"));
         return match p.to_ascii_lowercase().as_str() {
-            "text" | "value" => Ok(json!({ "type": { "control": c, "text": field(set, "value") } })),
+            "text" | "value" => Ok(json!({ "type": { "control": c, "text": crate::script::value_text(set)? } })),
             _ => Err(format!("on a web form a step sets only Text (by typing into {c}); {p} is set by the program")),
         };
     }

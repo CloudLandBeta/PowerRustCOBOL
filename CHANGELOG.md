@@ -1,6 +1,11 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.323 — 2026-12-26
+
+- Fixed: in a script an agent runs on a form (`run_form`), a `set` whose value was a number or `true`/`false` gave the control an empty text (BUG-043). The value is taken as it is written; a list or an object is refused.
+- Fixed: the picture an agent takes of a form (`render_form`) showed the controls that are designed hidden (BUG-044). It leaves them out, as the window does when the form opens.
+
 ## 2.1.322 — 2026-12-26
 
 **New: parameters. Another application opens an insight on the values it chooses, through the insight's address.**

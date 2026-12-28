@@ -75,6 +75,13 @@ impl FormState for Stringified {
         let props: HashMap<String, String> = base.properties.iter().map(|(k, v)| (k.clone(), v.to_xml_string())).collect();
         merge_props(base, props.iter())
     }
+    /// A control designed hidden is not in the picture, as it is not in the window when the form opens (BUG-044).
+    fn visible(&self, base: &Control) -> bool {
+        base.visible
+    }
+    fn enabled(&self, base: &Control) -> bool {
+        base.enabled
+    }
 }
 
 /// What a see-through theme's window is pictured over: there is no desktop
@@ -320,6 +327,28 @@ mod tests {
 
         assert_eq!(at(100.0, 100.0).size, [300, 200], "held at the form's minimum");
         assert_eq!(render_form_image(&form, &SnapshotOptions::default()).size, [400, 300], "designed by default");
+    }
+
+    /// BUG-044: a control designed hidden was in the picture, and so were the ones in a hidden panel.
+    #[test]
+    fn a_control_designed_hidden_is_not_in_the_picture() {
+        use crate::model::{ControlType, PropValue};
+        let pictured = |shown: bool, responsive: bool| {
+            let mut form = Form::new("F", "F", 400, 300);
+            form.responsive = responsive;
+            let mut p = Control::new("P", ControlType::Panel, 0, 0);
+            p.rect = crate::model::Rect::new(100, 100, 200, 100);
+            p.set_prop("BackgroundColor", PropValue::String("#FF0000".into()));
+            p.visible = shown;
+            form.controls.push(p);
+            let img = render_form_image(&form, &SnapshotOptions::default());
+            let c = img.pixels[150 * img.size[0] + 200];
+            c.r() > 200 && c.g() < 60 && c.b() < 60
+        };
+        for responsive in [false, true] {
+            assert!(pictured(true, responsive), "responsive: {responsive}");
+            assert!(!pictured(false, responsive), "responsive: {responsive}");
+        }
     }
 
     /// A PowerDemo3 form pictured: its designed size, not blank, the same
