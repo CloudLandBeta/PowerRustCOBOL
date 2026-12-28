@@ -1,0 +1,74 @@
+{
+  "format": 1,
+  "name": "world_sales",
+  "label": "World sales",
+  "nodes": [
+    {
+      "id": "rows",
+      "kind": "source",
+      "source": "WORLDSAL"
+    },
+    {
+      "id": "out",
+      "kind": "output",
+      "inputs": [
+        "rows"
+      ],
+      "fields": [
+        {
+          "column": "country",
+          "label": "Country",
+          "role": "dimension"
+        },
+        {
+          "column": "continent",
+          "label": "Continent",
+          "role": "dimension"
+        },
+        {
+          "column": "line",
+          "label": "Product line",
+          "role": "dimension"
+        },
+        {
+          "column": "month",
+          "label": "Month",
+          "role": "dimension"
+        },
+        {
+          "column": "channel",
+          "label": "Sold through",
+          "role": "dimension"
+        },
+        {
+          "column": "revenue",
+          "label": "Revenue",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "last_year",
+          "label": "Last year",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "units",
+          "label": "Units, thousand",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "kept_pct",
+          "label": "Orders kept, %",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        }
+      ]
+    }
+  ]
+}

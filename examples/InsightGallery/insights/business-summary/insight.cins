@@ -1,0 +1,902 @@
+{
+  "format": 1,
+  "id": "business-summary",
+  "name": "Business summary",
+  "pages": [
+    {
+      "id": "sales",
+      "name": "What do we sell, and to whom?",
+      "visuals": [
+        {
+          "id": "v01",
+          "query": "q-orders",
+          "type": "kpi",
+          "title": "Sales, $ thousand",
+          "titleAuto": false,
+          "measure": "sales",
+          "measure2": "target",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#b74607",
+                    "alpha": 1,
+                    "at": 0
+                  },
+                  {
+                    "color": "#7b2f05",
+                    "alpha": 1,
+                    "at": 100
+                  }
+                ]
+              }
+            ],
+            "ink": "#ffffff",
+            "border": {
+              "color": "#cf5009",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v02",
+          "query": "q-orders",
+          "type": "kpi",
+          "title": "Profit, $ thousand",
+          "titleAuto": false,
+          "measure": "profit",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#3370a3",
+                    "alpha": 1,
+                    "at": 0
+                  },
+                  {
+                    "color": "#224b6d",
+                    "alpha": 1,
+                    "at": 100
+                  }
+                ]
+              }
+            ],
+            "ink": "#ffffff",
+            "border": {
+              "color": "#3e87c4",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 2,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v03",
+          "query": "q-orders",
+          "type": "kpi",
+          "title": "Orders",
+          "titleAuto": false,
+          "measure": "orders",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#ca2929",
+                    "alpha": 1,
+                    "at": 0
+                  },
+                  {
+                    "color": "#8c1c1d",
+                    "alpha": 1,
+                    "at": 100
+                  }
+                ]
+              }
+            ],
+            "ink": "#ffffff",
+            "border": {
+              "color": "#de2d2e",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 4,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v04",
+          "query": "q-orders",
+          "type": "kpi",
+          "title": "Licenses sold",
+          "titleAuto": false,
+          "measure": "licenses",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#357855",
+                    "alpha": 1,
+                    "at": 0
+                  },
+                  {
+                    "color": "#245139",
+                    "alpha": 1,
+                    "at": 100
+                  }
+                ]
+              }
+            ],
+            "ink": "#ffffff",
+            "border": {
+              "color": "#50b37f",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 6,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v05",
+          "query": "q-orders",
+          "type": "kpi",
+          "title": "Average order, $ thousand",
+          "titleAuto": false,
+          "measure": "sales",
+          "agg": {
+            "measure": "avg"
+          },
+          "captions": {
+            "measure": "{}"
+          },
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#8156be",
+                    "alpha": 1,
+                    "at": 0
+                  },
+                  {
+                    "color": "#563a7f",
+                    "alpha": 1,
+                    "at": 100
+                  }
+                ]
+              }
+            ],
+            "ink": "#ffffff",
+            "border": {
+              "color": "#aa72fa",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 8,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v06",
+          "query": "q-orders",
+          "type": "kpi",
+          "title": "Repeat customers, %",
+          "titleAuto": false,
+          "measure": "repeat_pct",
+          "agg": {
+            "measure": "avg"
+          },
+          "captions": {
+            "measure": "{}"
+          },
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#7e6700",
+                    "alpha": 1,
+                    "at": 0
+                  },
+                  {
+                    "color": "#554500",
+                    "alpha": 1,
+                    "at": 100
+                  }
+                ]
+              }
+            ],
+            "ink": "#ffffff",
+            "border": {
+              "color": "#b79500",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 10,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v07",
+          "query": "q-orders",
+          "type": "map",
+          "title": "Which states buy the most? $ thousand",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "sales",
+          "sort": "desc",
+          "limit": 0,
+          "map": "US",
+          "where": {
+            "country": "United States"
+          },
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 2,
+              "w": 5,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v08",
+          "query": "q-orders",
+          "type": "column",
+          "title": "Which customers grow over the year? $ thousand",
+          "titleAuto": false,
+          "dim": "month",
+          "dim2": "segment",
+          "measure": "sales",
+          "sort": "natural",
+          "limit": 0,
+          "labels": false,
+          "style": {
+            "hover": "lift",
+            "markHover": "grow"
+          },
+          "layout": {
+            "desktop": {
+              "x": 5,
+              "y": 2,
+              "w": 7,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v09",
+          "query": "q-orders",
+          "type": "bar",
+          "title": "Which industries buy the most? $ thousand",
+          "titleAuto": false,
+          "dim": "industry",
+          "measure": "sales",
+          "sort": "desc",
+          "limit": 0,
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 8,
+              "w": 5,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v10",
+          "query": "q-orders",
+          "type": "treemap",
+          "title": "Which products lead? $ thousand",
+          "titleAuto": false,
+          "dim": "product",
+          "measure": "sales",
+          "sort": "desc",
+          "limit": 0,
+          "style": {
+            "hover": "lift",
+            "markHover": "grow"
+          },
+          "layout": {
+            "desktop": {
+              "x": 5,
+              "y": 8,
+              "w": 4,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v11",
+          "query": "q-orders",
+          "type": "gauge",
+          "title": "How close are we to target? $ thousand",
+          "titleAuto": false,
+          "measure": "sales",
+          "measure2": "target",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 9,
+              "y": 8,
+              "w": 3,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v12",
+          "query": "q-orders",
+          "type": "table",
+          "title": "Which products make money? $ thousand",
+          "titleAuto": false,
+          "dim": "product",
+          "measure": "sales",
+          "measure2": "profit",
+          "measure3": "licenses",
+          "sort": "desc",
+          "limit": 0,
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 14,
+              "w": 8,
+              "h": 4
+            }
+          }
+        },
+        {
+          "id": "v13",
+          "query": "q-orders",
+          "type": "narrative",
+          "title": "The short version",
+          "titleAuto": false,
+          "measure": "sales",
+          "sort": "natural",
+          "limit": 0,
+          "text": "**[orders]** orders brought in **[sales]** thousand dollars, **[sales:vs:target:above|below|right on]** target.\n\n- **[industry:highest]** is the best industry.\n- **[product:highest]** makes [sales:highest%:product] of the sales.\n- Strongest month: **[month:highest]**.\n- Most business is won by: **[won:highest]**.",
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 8,
+              "y": 14,
+              "w": 4,
+              "h": 4
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "customers",
+      "name": "How do we win customers?",
+      "visuals": [
+        {
+          "id": "v14",
+          "query": "q-orders",
+          "type": "kpi",
+          "title": "Won by the sales team, $ thousand",
+          "titleAuto": false,
+          "measure": "sales",
+          "sort": "natural",
+          "limit": 0,
+          "where": {
+            "won": "Sales team"
+          },
+          "style": {
+            "theme": "sunset",
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#b74607",
+                    "alpha": 1,
+                    "at": 0
+                  },
+                  {
+                    "color": "#7b2f05",
+                    "alpha": 1,
+                    "at": 100
+                  }
+                ]
+              }
+            ],
+            "ink": "#ffffff",
+            "border": {
+              "color": "#cf5009",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 0,
+              "w": 4,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v15",
+          "query": "q-orders",
+          "type": "kpi",
+          "title": "Won on the website, $ thousand",
+          "titleAuto": false,
+          "measure": "sales",
+          "sort": "natural",
+          "limit": 0,
+          "where": {
+            "won": "Website"
+          },
+          "style": {
+            "theme": "sunset",
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#3370a3",
+                    "alpha": 1,
+                    "at": 0
+                  },
+                  {
+                    "color": "#224b6d",
+                    "alpha": 1,
+                    "at": 100
+                  }
+                ]
+              }
+            ],
+            "ink": "#ffffff",
+            "border": {
+              "color": "#3e87c4",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 4,
+              "y": 0,
+              "w": 4,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v16",
+          "query": "q-orders",
+          "type": "kpi",
+          "title": "Large companies, $ thousand",
+          "titleAuto": false,
+          "measure": "sales",
+          "sort": "natural",
+          "limit": 0,
+          "where": {
+            "segment": "Enterprise"
+          },
+          "style": {
+            "theme": "sunset",
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#ca2929",
+                    "alpha": 1,
+                    "at": 0
+                  },
+                  {
+                    "color": "#8c1c1d",
+                    "alpha": 1,
+                    "at": 100
+                  }
+                ]
+              }
+            ],
+            "ink": "#ffffff",
+            "border": {
+              "color": "#de2d2e",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 8,
+              "y": 0,
+              "w": 4,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v17",
+          "query": "q-orders",
+          "type": "donut",
+          "title": "What brings customers to us?",
+          "titleAuto": false,
+          "dim": "won",
+          "measure": "orders",
+          "sort": "desc",
+          "limit": 0,
+          "style": {
+            "theme": "sunset",
+            "hover": "lift",
+            "markHover": "grow"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 2,
+              "w": 4,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v18",
+          "query": "q-orders",
+          "type": "heatmap",
+          "title": "Which product fits which industry? $ thousand",
+          "titleAuto": false,
+          "dim": "industry",
+          "dim2": "product",
+          "measure": "sales",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "theme": "sunset",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 4,
+              "y": 2,
+              "w": 8,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v19",
+          "query": "q-orders",
+          "type": "map",
+          "title": "Sales in Brazil, $ thousand",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "sales",
+          "sort": "desc",
+          "limit": 0,
+          "map": "BR",
+          "where": {
+            "country": "Brazil"
+          },
+          "style": {
+            "theme": "sunset",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 8,
+              "w": 4,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v20",
+          "query": "q-orders",
+          "type": "map",
+          "title": "Sales in Spain, $ thousand",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "sales",
+          "sort": "desc",
+          "limit": 0,
+          "map": "ES.regions",
+          "where": {
+            "country": "Spain"
+          },
+          "style": {
+            "theme": "sunset",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 4,
+              "y": 8,
+              "w": 4,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v21",
+          "query": "q-orders",
+          "type": "map",
+          "title": "Sales in France, $ thousand",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "sales",
+          "sort": "desc",
+          "limit": 0,
+          "map": "FR.regions",
+          "where": {
+            "country": "France"
+          },
+          "style": {
+            "theme": "sunset",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 8,
+              "y": 8,
+              "w": 4,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v22",
+          "query": "q-orders",
+          "type": "line",
+          "title": "Do sales turn into profit? $ thousand",
+          "titleAuto": false,
+          "dim": "month",
+          "measure": "sales",
+          "measure2": "profit",
+          "sort": "natural",
+          "limit": 0,
+          "labels": false,
+          "style": {
+            "theme": "sunset",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 14,
+              "w": 7,
+              "h": 4
+            }
+          }
+        },
+        {
+          "id": "v23",
+          "query": "q-orders",
+          "type": "table",
+          "title": "Which industries come back?",
+          "titleAuto": false,
+          "dim": "industry",
+          "measure": "sales",
+          "measure2": "profit",
+          "measure3": "repeat_pct",
+          "agg": {
+            "measure3": "avg"
+          },
+          "captions": {
+            "measure3": "{}"
+          },
+          "sort": "desc",
+          "limit": 0,
+          "style": {
+            "theme": "sunset",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 7,
+              "y": 14,
+              "w": 5,
+              "h": 4
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "q-orders",
+      "name": "Orders",
+      "source": "orders",
+      "lang": "sql",
+      "text": "SELECT o.month AS \"Month\",\n       o.segment AS \"Customer size\",\n       o.industry AS \"Industry\",\n       o.product AS \"Product\",\n       o.won AS \"Won through\",\n       o.country AS \"Country\",\n       o.region AS \"State or region\",\n       o.sales AS \"Sales\",\n       o.target AS \"Target\",\n       o.profit AS \"Profit\",\n       o.licenses AS \"Licenses\",\n       o.repeat_pct AS \"Repeat customers, %\",\n       o.orders AS \"Orders\"\nFROM   orders AS o"
+    }
+  ],
+  "theme": {
+    "canvas": {
+      "kind": "anim",
+      "color": "#071a2b",
+      "anim": "drift",
+      "colors": [
+        "#fb923c",
+        "#1d4ed8",
+        "#be123c"
+      ],
+      "seconds": 34,
+      "strength": 0.5,
+      "layers": [
+        {
+          "kind": "linear",
+          "angle": 165,
+          "stops": [
+            {
+              "color": "#33160c",
+              "alpha": 1,
+              "at": 0
+            },
+            {
+              "color": "#06131f",
+              "alpha": 1,
+              "at": 100
+            }
+          ]
+        }
+      ]
+    },
+    "look": "Ember",
+    "themes": [
+      {
+        "name": "Ember",
+        "css": ".canvas { background: linear-gradient(165deg, #33160c, #06131f); --animation: drift 34s 0.5 #fb923c #1d4ed8 #be123c; }\n.visual { background: linear-gradient(180deg, #102c44, #0a2034); color: #f3f6f9; border: 1px solid rgba(251, 146, 60, .24); border-radius: 12px; box-shadow: 0 10px 26px rgba(0, 0, 0, .45); animation: grow 750ms ease-out; --stagger: on;\n  --series: #cf5009, #3e87c4, #de2d2e, #50b37f, #aa72fa, #b79500; }\n.visual:hover { transform: translateY(-5px); }\n.mark { fill: linear-gradient(180deg, currentColor 35%, rgba(90, 30, 20, .75)); rx: 4px; }\n.mark:hover { filter: brightness(1.3); }\n"
+      }
+    ]
+  },
+  "filters": [
+    {
+      "id": "f-segment",
+      "field": "segment",
+      "label": "Customer size",
+      "kind": "values"
+    },
+    {
+      "id": "f-industry",
+      "field": "industry",
+      "label": "Industry",
+      "kind": "values"
+    },
+    {
+      "id": "f-product",
+      "field": "product",
+      "label": "Product",
+      "kind": "values"
+    },
+    {
+      "id": "f-month",
+      "field": "month",
+      "label": "Month",
+      "kind": "values"
+    }
+  ],
+  "filters_at": "folded"
+}

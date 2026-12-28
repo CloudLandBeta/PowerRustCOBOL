@@ -1,0 +1,88 @@
+{
+  "format": 1,
+  "name": "stock",
+  "label": "Stock",
+  "nodes": [
+    {
+      "id": "rows",
+      "kind": "source",
+      "source": "STOCK"
+    },
+    {
+      "id": "out",
+      "kind": "output",
+      "inputs": [
+        "rows"
+      ],
+      "fields": [
+        {
+          "column": "month",
+          "label": "Month",
+          "role": "dimension"
+        },
+        {
+          "column": "warehouse",
+          "label": "Warehouse",
+          "role": "dimension"
+        },
+        {
+          "column": "category",
+          "label": "Category",
+          "role": "dimension"
+        },
+        {
+          "column": "product",
+          "label": "Product",
+          "role": "dimension"
+        },
+        {
+          "column": "state",
+          "label": "Stock level",
+          "role": "dimension"
+        },
+        {
+          "column": "on_hand",
+          "label": "In stock",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "safety_stock",
+          "label": "Safety stock",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "sold",
+          "label": "Units sold",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "stock_value",
+          "label": "Stock value, $ thousand",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "sales_value",
+          "label": "Sales, $ thousand",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "low",
+          "label": "Times it ran low",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        }
+      ]
+    }
+  ]
+}

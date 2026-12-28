@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: Apache-2.0
+format = 1
+name   = "RECEIVE"
+kind   = "indexed"
+cidx   = "indexed/RECEIVE.cidx"
+
+[table]
+name = "receivables_rows"
+keys = ["id"]
+
+[[table.columns]]
+name = "id"
+from = "RE-ID"
+type = "integer"
+index = "primary"
+hidden = true
+
+[[table.columns]]
+name = "customer"
+from = "RE-CUSTOMER"
+type = "text"
+length = 14
+
+[[table.columns]]
+name = "ageing"
+from = "RE-AGEING"
+type = "text"
+length = 15
+
+[[table.columns]]
+name = "sector"
+from = "RE-SECTOR"
+type = "text"
+length = 8
+
+[[table.columns]]
+name = "country"
+from = "RE-COUNTRY"
+type = "text"
+length = 13
+
+[[table.columns]]
+name = "region"
+from = "RE-REGION"
+type = "text"
+length = 27
+
+[[table.columns]]
+name = "open_amount"
+from = "RE-OPEN-AMOUNT"
+type = "decimal"
+
+[[table.columns]]
+name = "late_pct"
+from = "RE-LATE-PCT"
+type = "integer"
+
+[[table.columns]]
+name = "invoices"
+from = "RE-INVOICES"
+type = "integer"

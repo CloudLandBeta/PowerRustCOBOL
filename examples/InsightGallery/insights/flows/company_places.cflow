@@ -1,0 +1,57 @@
+{
+  "format": 1,
+  "name": "company_places",
+  "label": "Company places",
+  "nodes": [
+    {
+      "id": "rows",
+      "kind": "source",
+      "source": "COMPANY-PLACES"
+    },
+    {
+      "id": "out",
+      "kind": "output",
+      "inputs": [
+        "rows"
+      ],
+      "fields": [
+        {
+          "column": "country",
+          "label": "Country",
+          "role": "dimension"
+        },
+        {
+          "column": "region",
+          "label": "State or region",
+          "role": "dimension"
+        },
+        {
+          "column": "division",
+          "label": "Division",
+          "role": "dimension"
+        },
+        {
+          "column": "revenue",
+          "label": "Local revenue",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "target",
+          "label": "Local target",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "customers",
+          "label": "Customers",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "format": 1,
+  "name": "receivables",
+  "label": "Receivables",
+  "nodes": [
+    {
+      "id": "rows",
+      "kind": "source",
+      "source": "RECEIVE"
+    },
+    {
+      "id": "out",
+      "kind": "output",
+      "inputs": [
+        "rows"
+      ],
+      "fields": [
+        {
+          "column": "customer",
+          "label": "Customer",
+          "role": "dimension"
+        },
+        {
+          "column": "ageing",
+          "label": "How late",
+          "role": "dimension"
+        },
+        {
+          "column": "sector",
+          "label": "Sector",
+          "role": "dimension"
+        },
+        {
+          "column": "country",
+          "label": "Country",
+          "role": "dimension"
+        },
+        {
+          "column": "region",
+          "label": "State or region",
+          "role": "dimension"
+        },
+        {
+          "column": "open_amount",
+          "label": "Owed to us",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "late_pct",
+          "label": "Late, %",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "invoices",
+          "label": "Invoices",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        }
+      ]
+    }
+  ]
+}

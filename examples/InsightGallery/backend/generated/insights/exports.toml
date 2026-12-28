@@ -1,0 +1,15 @@
+# ───────────────────────────────────────────────────────────
+#  This code was generated automatically by PowerRustCOBOL RAD.
+#
+#  DO NOT MODIFY IT DIRECTLY: it is regenerated on every Build,
+#  Run and Check of the project, so manual edits are lost. It
+#  is the Visual Insights data contract; change the project's
+#  data sources and semantic model instead.
+#
+#  PowerRustCOBOL and its components are distributed under the
+#  Apache 2.0 License.
+# ───────────────────────────────────────────────────────────
+
+[[export]]
+program = "INSIGHT-SERVICE"
+directions = ["in"]

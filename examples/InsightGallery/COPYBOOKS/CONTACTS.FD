@@ -1,0 +1,21 @@
+      *> Invented data for the gallery.
+       FD  CONTACTS
+           RECORD CONTAINS 142 CHARACTERS.
+           01 CC-RECORD.
+               05 CC-ID PIC 9(4).
+               05 CC-MONTH PIC X(3).
+               05 CC-WEEKDAY PIC X(9).
+               05 CC-DAYPART PIC X(13).
+               05 CC-CHANNEL PIC X(12).
+               05 CC-QUEUE PIC X(9).
+               05 CC-TOPIC PIC X(14).
+               05 CC-TEAM PIC X(11).
+               05 CC-MOOD PIC X(12).
+               05 CC-COUNTRY PIC X(13).
+               05 CC-REGION PIC X(27).
+               05 CC-HANDLE-MIN PIC 9(2).
+               05 CC-ON-TIME-PCT PIC 9(3).
+               05 CC-HAPPY-PCT PIC 9(3).
+               05 CC-SOLVED-PCT PIC 9(3).
+               05 CC-GAVE-UP-PCT PIC 9(3).
+               05 CC-CONTACTS PIC 9(1).

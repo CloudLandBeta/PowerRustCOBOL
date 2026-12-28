@@ -1,0 +1,5 @@
+           SELECT CONTACTS ASSIGN TO "data/contacts.dat"
+               ORGANIZATION IS INDEXED
+               ACCESS MODE IS DYNAMIC
+               RECORD KEY IS CC-ID
+               STORAGE MODE IS MEMORY WITH PERSISTENCE.

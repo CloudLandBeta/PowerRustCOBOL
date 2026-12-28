@@ -1,0 +1,910 @@
+{
+  "format": 1,
+  "id": "contact-center",
+  "name": "Contact center",
+  "pages": [
+    {
+      "id": "service",
+      "name": "Are we there when people need us?",
+      "visuals": [
+        {
+          "id": "v01",
+          "query": "q-contacts",
+          "type": "kpi",
+          "title": "Contacts",
+          "titleAuto": false,
+          "measure": "contacts",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#12a48c",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#12a48c",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#12a48c",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v02",
+          "query": "q-contacts",
+          "type": "kpi",
+          "title": "Answered in time, %",
+          "titleAuto": false,
+          "measure": "on_time_pct",
+          "agg": {
+            "measure": "avg"
+          },
+          "captions": {
+            "measure": "{}"
+          },
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#db611c",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#db611c",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#db611c",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 2,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v03",
+          "query": "q-contacts",
+          "type": "kpi",
+          "title": "Solved the first time, %",
+          "titleAuto": false,
+          "measure": "solved_pct",
+          "agg": {
+            "measure": "avg"
+          },
+          "captions": {
+            "measure": "{}"
+          },
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#3c76ce",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#3c76ce",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#3c76ce",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 4,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v04",
+          "query": "q-contacts",
+          "type": "kpi",
+          "title": "Happy customers, %",
+          "titleAuto": false,
+          "measure": "happy_pct",
+          "agg": {
+            "measure": "avg"
+          },
+          "captions": {
+            "measure": "{}"
+          },
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#649d0d",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#649d0d",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#649d0d",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 6,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v05",
+          "query": "q-contacts",
+          "type": "kpi",
+          "title": "Average minutes per contact",
+          "titleAuto": false,
+          "measure": "handle_min",
+          "agg": {
+            "measure": "avg"
+          },
+          "captions": {
+            "measure": "{}"
+          },
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#dc529b",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#dc529b",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#dc529b",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 8,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v06",
+          "query": "q-contacts",
+          "type": "kpi",
+          "title": "Gave up waiting, %",
+          "titleAuto": false,
+          "measure": "gave_up_pct",
+          "agg": {
+            "measure": "avg"
+          },
+          "captions": {
+            "measure": "{}"
+          },
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#d17f00",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#d17f00",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#d17f00",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 10,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v07",
+          "query": "q-contacts",
+          "type": "cloud",
+          "title": "What do people ask about?",
+          "titleAuto": false,
+          "dim": "topic",
+          "dim2": "queue",
+          "measure": "contacts",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "lift",
+            "markHover": "grow"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 2,
+              "w": 7,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v08",
+          "query": "q-contacts",
+          "type": "column",
+          "title": "How do people reach us through the day?",
+          "titleAuto": false,
+          "dim": "daypart",
+          "dim2": "channel",
+          "measure": "contacts",
+          "sort": "natural",
+          "limit": 0,
+          "labels": false,
+          "style": {
+            "hover": "lift",
+            "markHover": "grow"
+          },
+          "layout": {
+            "desktop": {
+              "x": 7,
+              "y": 2,
+              "w": 5,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v09",
+          "query": "q-contacts",
+          "type": "map",
+          "title": "Where in the United States do people call from?",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "contacts",
+          "sort": "desc",
+          "limit": 0,
+          "map": "US",
+          "where": {
+            "country": "United States"
+          },
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 8,
+              "w": 5,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v10",
+          "query": "q-contacts",
+          "type": "heatmap",
+          "title": "When do we need more people?",
+          "titleAuto": false,
+          "dim": "daypart",
+          "dim2": "weekday",
+          "measure": "contacts",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 5,
+              "y": 8,
+              "w": 7,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v11",
+          "query": "q-contacts",
+          "type": "narrative",
+          "title": "In plain words",
+          "titleAuto": false,
+          "measure": "contacts",
+          "sort": "natural",
+          "limit": 0,
+          "text": "**[contacts]** people contacted us, most of them by **[channel:highest]**.\n\n- **[topic:highest]** is the most common topic.\n- The busiest day is **[weekday:highest]**, and the busiest time is **[daypart:highest]**.\n- The calmest day is **[weekday:lowest]**.\n- The least used way to reach us is **[channel:lowest]**.",
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 14,
+              "w": 4,
+              "h": 4
+            }
+          }
+        },
+        {
+          "id": "v12",
+          "query": "q-contacts",
+          "type": "table",
+          "title": "How good is the service on each weekday?",
+          "titleAuto": false,
+          "dim": "weekday",
+          "measure": "contacts",
+          "measure2": "solved_pct",
+          "measure3": "happy_pct",
+          "agg": {
+            "measure2": "avg",
+            "measure3": "avg"
+          },
+          "captions": {
+            "measure2": "{}",
+            "measure3": "{}"
+          },
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 4,
+              "y": 14,
+              "w": 8,
+              "h": 4
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "customers",
+      "name": "How do people feel afterwards?",
+      "visuals": [
+        {
+          "id": "v13",
+          "query": "q-contacts",
+          "type": "kpi",
+          "title": "Contacts by phone",
+          "titleAuto": false,
+          "measure": "contacts",
+          "sort": "natural",
+          "limit": 0,
+          "where": {
+            "channel": "Phone"
+          },
+          "style": {
+            "theme": "Lemonade",
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#12a48c",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#12a48c",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#12a48c",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 0,
+              "w": 4,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v14",
+          "query": "q-contacts",
+          "type": "kpi",
+          "title": "Very happy customers",
+          "titleAuto": false,
+          "measure": "contacts",
+          "sort": "natural",
+          "limit": 0,
+          "where": {
+            "mood": "Very happy"
+          },
+          "style": {
+            "theme": "Lemonade",
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#db611c",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#db611c",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#db611c",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 4,
+              "y": 0,
+              "w": 4,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v15",
+          "query": "q-contacts",
+          "type": "kpi",
+          "title": "Very unhappy customers",
+          "titleAuto": false,
+          "measure": "contacts",
+          "sort": "natural",
+          "limit": 0,
+          "where": {
+            "mood": "Very unhappy"
+          },
+          "style": {
+            "theme": "Lemonade",
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#3c76ce",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#3c76ce",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#3c76ce",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 8,
+              "y": 0,
+              "w": 4,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v16",
+          "query": "q-contacts",
+          "type": "column",
+          "title": "Which subjects leave people unhappy?",
+          "titleAuto": false,
+          "dim": "queue",
+          "dim2": "mood",
+          "measure": "contacts",
+          "sort": "natural",
+          "limit": 0,
+          "labels": false,
+          "style": {
+            "theme": "Lemonade",
+            "hover": "lift",
+            "markHover": "grow"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 2,
+              "w": 5,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v17",
+          "query": "q-contacts",
+          "type": "line",
+          "title": "Which subjects grow over the year?",
+          "titleAuto": false,
+          "dim": "month",
+          "dim2": "queue",
+          "measure": "contacts",
+          "sort": "natural",
+          "limit": 0,
+          "labels": false,
+          "style": {
+            "theme": "Lemonade",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 5,
+              "y": 2,
+              "w": 7,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v18",
+          "query": "q-contacts",
+          "type": "map",
+          "title": "Contacts from Brazil",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "contacts",
+          "sort": "desc",
+          "limit": 0,
+          "map": "BR",
+          "where": {
+            "country": "Brazil"
+          },
+          "style": {
+            "theme": "Lemonade",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 8,
+              "w": 4,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v19",
+          "query": "q-contacts",
+          "type": "map",
+          "title": "Contacts from Spain",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "contacts",
+          "sort": "desc",
+          "limit": 0,
+          "map": "ES.regions",
+          "where": {
+            "country": "Spain"
+          },
+          "style": {
+            "theme": "Lemonade",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 4,
+              "y": 8,
+              "w": 4,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v20",
+          "query": "q-contacts",
+          "type": "map",
+          "title": "Contacts from France",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "contacts",
+          "sort": "desc",
+          "limit": 0,
+          "map": "FR.regions",
+          "where": {
+            "country": "France"
+          },
+          "style": {
+            "theme": "Lemonade",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 8,
+              "y": 8,
+              "w": 4,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v21",
+          "query": "q-contacts",
+          "type": "bar",
+          "title": "Which channel solves it the first time? %",
+          "titleAuto": false,
+          "dim": "channel",
+          "measure": "solved_pct",
+          "agg": {
+            "measure": "avg"
+          },
+          "captions": {
+            "measure": "{}"
+          },
+          "sort": "desc",
+          "limit": 0,
+          "style": {
+            "theme": "Lemonade",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 14,
+              "w": 5,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v22",
+          "query": "q-contacts",
+          "type": "table",
+          "title": "Which topics need work?",
+          "titleAuto": false,
+          "dim": "topic",
+          "measure": "contacts",
+          "measure2": "solved_pct",
+          "measure3": "handle_min",
+          "agg": {
+            "measure2": "avg",
+            "measure3": "avg"
+          },
+          "captions": {
+            "measure2": "{}",
+            "measure3": "{}"
+          },
+          "sort": "desc",
+          "limit": 14,
+          "style": {
+            "theme": "Lemonade",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 5,
+              "y": 14,
+              "w": 7,
+              "h": 6
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "q-contacts",
+      "name": "Contacts",
+      "source": "contacts",
+      "lang": "sql",
+      "text": "SELECT c.month AS \"Month\",\n       c.weekday AS \"Weekday\",\n       c.daypart AS \"Time of day\",\n       c.channel AS \"Channel\",\n       c.queue AS \"Subject\",\n       c.topic AS \"Topic\",\n       c.team AS \"Team\",\n       c.mood AS \"Mood afterwards\",\n       c.country AS \"Country\",\n       c.region AS \"State or region\",\n       c.handle_min AS \"Minutes per contact\",\n       c.on_time_pct AS \"Answered in time, %\",\n       c.happy_pct AS \"Happy customers, %\",\n       c.solved_pct AS \"Solved the first time, %\",\n       c.gave_up_pct AS \"Gave up waiting, %\",\n       c.contacts AS \"Contacts\"\nFROM   contacts AS c"
+    }
+  ],
+  "theme": {
+    "canvas": {
+      "kind": "anim",
+      "color": "#e9f7f2",
+      "anim": "waves",
+      "colors": [
+        "#7fd6c2",
+        "#bfe8a5",
+        "#9ad8f0"
+      ],
+      "seconds": 28,
+      "strength": 0.5,
+      "layers": [
+        {
+          "kind": "linear",
+          "angle": 165,
+          "stops": [
+            {
+              "color": "#f1fdf7",
+              "alpha": 1,
+              "at": 0
+            },
+            {
+              "color": "#cfeee4",
+              "alpha": 1,
+              "at": 100
+            }
+          ]
+        }
+      ]
+    },
+    "look": "Fresh mint",
+    "themes": [
+      {
+        "name": "Fresh mint",
+        "css": ".canvas { background: linear-gradient(165deg, #f1fdf7, #cfeee4); --animation: waves 28s 0.5 #7fd6c2 #bfe8a5 #9ad8f0; }\n.visual { background: rgba(255, 255, 255, .94); color: #12352f; border: 1px solid rgba(22, 128, 112, .2); border-radius: 18px; box-shadow: 0 10px 24px rgba(16, 94, 82, .14); animation: slide 600ms ease-out; --stagger: on; --series: #12a48c, #db611c, #3c76ce, #649d0d, #dc529b, #d17f00; }\n.visual:hover { transform: translateY(-5px); }\n.mark { rx: 8px; }\n.mark:hover { transform: scale(1.04); }\n"
+      },
+      {
+        "name": "Lemonade",
+        "css": ".canvas { background: #f3fbe6; }\n.visual { background: linear-gradient(150deg, #ffffff, #f4fbdc); color: #22380f; border: 1px solid rgba(100, 157, 13, .3); border-radius: 12px; box-shadow: 0 8px 20px rgba(80, 110, 20, .14); animation: rise 600ms spring;\n  --stagger: on; --series: #649d0d, #d17f00, #12a48c, #dc529b, #3c76ce, #db611c; }\n.visual:hover { transform: scale(1.015); }\n.mark { fill: linear-gradient(180deg, currentColor 45%, rgba(50, 90, 20, .8)); rx: 4px; }\n.mark:hover { filter: brightness(1.12); }\n"
+      }
+    ]
+  },
+  "filters": [
+    {
+      "id": "f-channel",
+      "field": "channel",
+      "label": "Channel",
+      "kind": "values"
+    },
+    {
+      "id": "f-queue",
+      "field": "queue",
+      "label": "Subject",
+      "kind": "values"
+    },
+    {
+      "id": "f-team",
+      "field": "team",
+      "label": "Team",
+      "kind": "values"
+    },
+    {
+      "id": "f-month",
+      "field": "month",
+      "label": "Month",
+      "kind": "values"
+    }
+  ],
+  "filters_at": "folded"
+}

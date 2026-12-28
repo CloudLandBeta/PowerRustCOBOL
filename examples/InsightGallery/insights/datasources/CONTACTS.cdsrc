@@ -1,0 +1,106 @@
+# SPDX-License-Identifier: Apache-2.0
+format = 1
+name   = "CONTACTS"
+kind   = "indexed"
+cidx   = "indexed/CONTACTS.cidx"
+
+[table]
+name = "contacts_rows"
+keys = ["id"]
+
+[[table.columns]]
+name = "id"
+from = "CC-ID"
+type = "integer"
+index = "primary"
+hidden = true
+
+[[table.columns]]
+name = "month"
+from = "CC-MONTH"
+type = "text"
+length = 3
+
+[[table.columns]]
+name = "weekday"
+from = "CC-WEEKDAY"
+type = "text"
+length = 9
+
+[[table.columns]]
+name = "daypart"
+from = "CC-DAYPART"
+type = "text"
+length = 13
+
+[[table.columns]]
+name = "channel"
+from = "CC-CHANNEL"
+type = "text"
+length = 12
+
+[[table.columns]]
+name = "queue"
+from = "CC-QUEUE"
+type = "text"
+length = 9
+
+[[table.columns]]
+name = "topic"
+from = "CC-TOPIC"
+type = "text"
+length = 14
+
+[[table.columns]]
+name = "team"
+from = "CC-TEAM"
+type = "text"
+length = 11
+
+[[table.columns]]
+name = "mood"
+from = "CC-MOOD"
+type = "text"
+length = 12
+
+[[table.columns]]
+name = "country"
+from = "CC-COUNTRY"
+type = "text"
+length = 13
+
+[[table.columns]]
+name = "region"
+from = "CC-REGION"
+type = "text"
+length = 27
+
+[[table.columns]]
+name = "handle_min"
+from = "CC-HANDLE-MIN"
+type = "integer"
+
+[[table.columns]]
+name = "on_time_pct"
+from = "CC-ON-TIME-PCT"
+type = "integer"
+
+[[table.columns]]
+name = "happy_pct"
+from = "CC-HAPPY-PCT"
+type = "integer"
+
+[[table.columns]]
+name = "solved_pct"
+from = "CC-SOLVED-PCT"
+type = "integer"
+
+[[table.columns]]
+name = "gave_up_pct"
+from = "CC-GAVE-UP-PCT"
+type = "integer"
+
+[[table.columns]]
+name = "contacts"
+from = "CC-CONTACTS"
+type = "integer"

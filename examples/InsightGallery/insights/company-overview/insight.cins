@@ -1,0 +1,916 @@
+{
+  "format": 1,
+  "id": "company-overview",
+  "name": "Company overview",
+  "pages": [
+    {
+      "id": "overview",
+      "name": "How is the company doing?",
+      "visuals": [
+        {
+          "id": "v01",
+          "query": "q-results",
+          "type": "kpi",
+          "title": "Revenue, $ million",
+          "titleAuto": false,
+          "measure": "revenue",
+          "measure2": "target",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#4a64c1",
+                    "alpha": 1,
+                    "at": 0
+                  },
+                  {
+                    "color": "#324382",
+                    "alpha": 1,
+                    "at": 100
+                  }
+                ]
+              }
+            ],
+            "ink": "#ffffff",
+            "border": {
+              "color": "#5a79e8",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 0,
+              "w": 3,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v02",
+          "query": "q-results",
+          "type": "kpi",
+          "title": "Profit, $ million",
+          "titleAuto": false,
+          "measure": "profit",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#1e795f",
+                    "alpha": 1,
+                    "at": 0
+                  },
+                  {
+                    "color": "#145140",
+                    "alpha": 1,
+                    "at": 100
+                  }
+                ]
+              }
+            ],
+            "ink": "#ffffff",
+            "border": {
+              "color": "#29a582",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 3,
+              "y": 0,
+              "w": 3,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v03",
+          "query": "q-results",
+          "type": "kpi",
+          "title": "New customers",
+          "titleAuto": false,
+          "measure": "customers",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#623db5",
+                    "alpha": 1,
+                    "at": 0
+                  },
+                  {
+                    "color": "#513296",
+                    "alpha": 1,
+                    "at": 100
+                  }
+                ]
+              }
+            ],
+            "ink": "#ffffff",
+            "border": {
+              "color": "#623db5",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 6,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v04",
+          "query": "q-results",
+          "type": "kpi",
+          "title": "Customers kept, %",
+          "titleAuto": false,
+          "measure": "kept_pct",
+          "agg": {
+            "measure": "avg"
+          },
+          "captions": {
+            "measure": "{}"
+          },
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#8f4b00",
+                    "alpha": 1,
+                    "at": 0
+                  },
+                  {
+                    "color": "#703a00",
+                    "alpha": 1,
+                    "at": 100
+                  }
+                ]
+              }
+            ],
+            "ink": "#ffffff",
+            "border": {
+              "color": "#8f4b00",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 8,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v05",
+          "query": "q-results",
+          "type": "kpi",
+          "title": "Would recommend us, score",
+          "titleAuto": false,
+          "measure": "promoter",
+          "agg": {
+            "measure": "avg"
+          },
+          "captions": {
+            "measure": "{}"
+          },
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#037293",
+                    "alpha": 1,
+                    "at": 0
+                  },
+                  {
+                    "color": "#024f66",
+                    "alpha": 1,
+                    "at": 100
+                  }
+                ]
+              }
+            ],
+            "ink": "#ffffff",
+            "border": {
+              "color": "#05a0ce",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 10,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v06",
+          "query": "q-results",
+          "type": "column",
+          "title": "Which division drives the growth? $ million",
+          "titleAuto": false,
+          "dim": "month",
+          "dim2": "division",
+          "measure": "revenue",
+          "sort": "natural",
+          "limit": 0,
+          "labels": false,
+          "style": {
+            "hover": "lift",
+            "markHover": "grow"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 2,
+              "w": 7,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v07",
+          "query": "q-results",
+          "type": "column",
+          "title": "Are we above target each season? $ million",
+          "titleAuto": false,
+          "dim": "season",
+          "measure": "revenue",
+          "measure2": "target",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "lift",
+            "markHover": "grow"
+          },
+          "layout": {
+            "desktop": {
+              "x": 7,
+              "y": 2,
+              "w": 5,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v08",
+          "query": "q-results",
+          "type": "donut",
+          "title": "Where in the world do we sell?",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "revenue",
+          "sort": "desc",
+          "limit": 0,
+          "style": {
+            "hover": "lift",
+            "markHover": "grow"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 8,
+              "w": 4,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v09",
+          "query": "q-results",
+          "type": "bar",
+          "title": "Which division earns the most profit? $ million",
+          "titleAuto": false,
+          "dim": "division",
+          "measure": "profit",
+          "sort": "desc",
+          "limit": 0,
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 4,
+              "y": 8,
+              "w": 4,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v10",
+          "query": "q-results",
+          "type": "heatmap",
+          "title": "Which region loves which division? Recommendation score",
+          "titleAuto": false,
+          "dim": "region",
+          "dim2": "division",
+          "measure": "promoter",
+          "agg": {
+            "measure": "avg"
+          },
+          "captions": {
+            "measure": "{}"
+          },
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 8,
+              "y": 8,
+              "w": 4,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v11",
+          "query": "q-results",
+          "type": "narrative",
+          "title": "For the board",
+          "titleAuto": false,
+          "measure": "revenue",
+          "sort": "natural",
+          "limit": 0,
+          "text": "Revenue is **[revenue]** million dollars, **[revenue:vs:target:above|below|right on]** the target of [target].\n\n- **[division:highest]** leads with [revenue:highest%:division] of it.\n- **[region:highest]** is the largest market.\n- Best month so far: **[month:highest]**.",
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 14,
+              "w": 4,
+              "h": 3
+            }
+          }
+        },
+        {
+          "id": "v12",
+          "query": "q-results",
+          "type": "line",
+          "title": "Is profit growing? $ million",
+          "titleAuto": false,
+          "dim": "month",
+          "measure": "profit",
+          "sort": "natural",
+          "limit": 0,
+          "labels": false,
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 17,
+              "w": 4,
+              "h": 3
+            }
+          }
+        },
+        {
+          "id": "v13",
+          "query": "q-results",
+          "type": "table",
+          "title": "Month by month, $ million",
+          "titleAuto": false,
+          "dim": "month",
+          "measure": "revenue",
+          "measure2": "target",
+          "measure3": "profit",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 4,
+              "y": 14,
+              "w": 8,
+              "h": 6
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "markets",
+      "name": "Our four home markets",
+      "visuals": [
+        {
+          "id": "v14",
+          "query": "q-company_places",
+          "type": "kpi",
+          "title": "United States, $ million",
+          "titleAuto": false,
+          "measure": "revenue",
+          "measure2": "target",
+          "sort": "natural",
+          "limit": 0,
+          "where": {
+            "country": "United States"
+          },
+          "style": {
+            "theme": "Skyline",
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#982f30",
+                    "alpha": 1,
+                    "at": 0
+                  },
+                  {
+                    "color": "#822829",
+                    "alpha": 1,
+                    "at": 100
+                  }
+                ]
+              }
+            ],
+            "ink": "#ffffff",
+            "border": {
+              "color": "#982f30",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 0,
+              "w": 3,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v15",
+          "query": "q-company_places",
+          "type": "kpi",
+          "title": "Brazil, $ million",
+          "titleAuto": false,
+          "measure": "revenue",
+          "measure2": "target",
+          "sort": "natural",
+          "limit": 0,
+          "where": {
+            "country": "Brazil"
+          },
+          "style": {
+            "theme": "Skyline",
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#4a64c1",
+                    "alpha": 1,
+                    "at": 0
+                  },
+                  {
+                    "color": "#324382",
+                    "alpha": 1,
+                    "at": 100
+                  }
+                ]
+              }
+            ],
+            "ink": "#ffffff",
+            "border": {
+              "color": "#5a79e8",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 3,
+              "y": 0,
+              "w": 3,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v16",
+          "query": "q-company_places",
+          "type": "kpi",
+          "title": "Spain, $ million",
+          "titleAuto": false,
+          "measure": "revenue",
+          "measure2": "target",
+          "sort": "natural",
+          "limit": 0,
+          "where": {
+            "country": "Spain"
+          },
+          "style": {
+            "theme": "Skyline",
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#1e795f",
+                    "alpha": 1,
+                    "at": 0
+                  },
+                  {
+                    "color": "#145140",
+                    "alpha": 1,
+                    "at": 100
+                  }
+                ]
+              }
+            ],
+            "ink": "#ffffff",
+            "border": {
+              "color": "#29a582",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 6,
+              "y": 0,
+              "w": 3,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v17",
+          "query": "q-company_places",
+          "type": "kpi",
+          "title": "France, $ million",
+          "titleAuto": false,
+          "measure": "revenue",
+          "measure2": "target",
+          "sort": "natural",
+          "limit": 0,
+          "where": {
+            "country": "France"
+          },
+          "style": {
+            "theme": "Skyline",
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#623db5",
+                    "alpha": 1,
+                    "at": 0
+                  },
+                  {
+                    "color": "#513296",
+                    "alpha": 1,
+                    "at": 100
+                  }
+                ]
+              }
+            ],
+            "ink": "#ffffff",
+            "border": {
+              "color": "#623db5",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 9,
+              "y": 0,
+              "w": 3,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v18",
+          "query": "q-company_places",
+          "type": "map",
+          "title": "Revenue in the United States, $ million",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "revenue",
+          "sort": "desc",
+          "limit": 0,
+          "map": "US",
+          "where": {
+            "country": "United States"
+          },
+          "style": {
+            "theme": "Skyline",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 2,
+              "w": 6,
+              "h": 7
+            }
+          }
+        },
+        {
+          "id": "v19",
+          "query": "q-company_places",
+          "type": "map",
+          "title": "Revenue in Brazil, $ million",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "revenue",
+          "sort": "desc",
+          "limit": 0,
+          "map": "BR",
+          "where": {
+            "country": "Brazil"
+          },
+          "style": {
+            "theme": "Skyline",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 6,
+              "y": 2,
+              "w": 6,
+              "h": 7
+            }
+          }
+        },
+        {
+          "id": "v20",
+          "query": "q-company_places",
+          "type": "map",
+          "title": "Revenue in Spain, $ million",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "revenue",
+          "sort": "desc",
+          "limit": 0,
+          "map": "ES.regions",
+          "where": {
+            "country": "Spain"
+          },
+          "style": {
+            "theme": "Skyline",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 9,
+              "w": 6,
+              "h": 7
+            }
+          }
+        },
+        {
+          "id": "v21",
+          "query": "q-company_places",
+          "type": "map",
+          "title": "Revenue in France, $ million",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "revenue",
+          "sort": "desc",
+          "limit": 0,
+          "map": "FR.regions",
+          "where": {
+            "country": "France"
+          },
+          "style": {
+            "theme": "Skyline",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 6,
+              "y": 9,
+              "w": 6,
+              "h": 7
+            }
+          }
+        },
+        {
+          "id": "v22",
+          "query": "q-company_places",
+          "type": "column",
+          "title": "What does each country buy from us? $ million",
+          "titleAuto": false,
+          "dim": "country",
+          "dim2": "division",
+          "measure": "revenue",
+          "sort": "desc",
+          "limit": 0,
+          "labels": false,
+          "style": {
+            "theme": "Skyline",
+            "hover": "lift",
+            "markHover": "grow"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 16,
+              "w": 6,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v23",
+          "query": "q-company_places",
+          "type": "table",
+          "title": "The strongest states and regions, $ million",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "revenue",
+          "measure2": "target",
+          "measure3": "customers",
+          "sort": "desc",
+          "limit": 14,
+          "style": {
+            "theme": "Skyline",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 6,
+              "y": 16,
+              "w": 6,
+              "h": 6
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "q-results",
+      "name": "Results",
+      "source": "results",
+      "lang": "sql",
+      "text": "SELECT r.month AS \"Month\",\n       r.season AS \"Season\",\n       r.division AS \"Division\",\n       r.region AS \"Region\",\n       r.revenue AS \"Revenue\",\n       r.target AS \"Target\",\n       r.cost AS \"Cost\",\n       r.profit AS \"Profit\",\n       r.customers AS \"New customers\",\n       r.promoter AS \"Would recommend us\",\n       r.kept_pct AS \"Customers kept, %\"\nFROM   results AS r"
+    },
+    {
+      "id": "q-company_places",
+      "name": "Places",
+      "source": "company_places",
+      "lang": "sql",
+      "text": "SELECT c.country AS \"Country\",\n       c.region AS \"State or region\",\n       c.division AS \"Division\",\n       c.revenue AS \"Local revenue\",\n       c.target AS \"Local target\",\n       c.customers AS \"Customers\"\nFROM   company_places AS c"
+    }
+  ],
+  "theme": {
+    "canvas": {
+      "kind": "anim",
+      "color": "#eaf1fa",
+      "anim": "aurora",
+      "colors": [
+        "#a9c4ff",
+        "#bfe9dc",
+        "#d6c8ff"
+      ],
+      "seconds": 42,
+      "strength": 0.5,
+      "layers": [
+        {
+          "kind": "linear",
+          "angle": 165,
+          "stops": [
+            {
+              "color": "#f5f9ff",
+              "alpha": 1,
+              "at": 0
+            },
+            {
+              "color": "#d8e6f8",
+              "alpha": 1,
+              "at": 100
+            }
+          ]
+        }
+      ]
+    },
+    "look": "Boardroom",
+    "themes": [
+      {
+        "name": "Boardroom",
+        "css": ".canvas { background: linear-gradient(165deg, #f5f9ff, #d8e6f8); --animation: aurora 42s 0.5 #a9c4ff #bfe9dc #d6c8ff; }\n.visual { background: #ffffff; color: #0f2747; border: 1px solid #dbe6f3; border-radius: 18px; box-shadow: 0 10px 28px rgba(28, 78, 148, .13); animation: rise 650ms ease-out; --stagger: on; --series: #5a79e8, #29a582, #623db5, #8f4b00, #05a0ce, #982f30; }\n.visual:hover { transform: translateY(-6px); }\n.mark { fill: linear-gradient(180deg, currentColor 45%, rgba(24, 44, 130, .8)); rx: 6px; }\n.mark:hover { transform: scale(1.04); }\n"
+      },
+      {
+        "name": "Skyline",
+        "css": ".canvas { background: #e8f0fb; }\n.visual { background: linear-gradient(165deg, #ffffff, #e9f2ff); color: #0d2340; border: 1px solid rgba(90, 121, 232, .28); border-radius: 8px; box-shadow: 0 8px 20px rgba(28, 78, 148, .15); animation: zoom 600ms ease-out;\n  --stagger: on; --series: #05a0ce, #5a79e8, #29a582, #623db5, #982f30, #8f4b00; }\n.visual:hover { transform: scale(1.015); }\n.mark { rx: 2px; }\n.mark:hover { filter: brightness(1.18); }\n"
+      }
+    ]
+  },
+  "filters": [
+    {
+      "id": "f-division",
+      "field": "division",
+      "label": "Division",
+      "kind": "values"
+    },
+    {
+      "id": "f-month",
+      "field": "month",
+      "label": "Month",
+      "kind": "values"
+    },
+    {
+      "id": "f-season",
+      "field": "season",
+      "label": "Season",
+      "kind": "values"
+    }
+  ],
+  "filters_at": "folded"
+}

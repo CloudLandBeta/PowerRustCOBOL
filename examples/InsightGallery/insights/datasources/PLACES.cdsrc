@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: Apache-2.0
+format = 1
+name   = "PLACES"
+kind   = "indexed"
+cidx   = "indexed/PLACES.cidx"
+
+[table]
+name = "places_rows"
+keys = ["id"]
+
+[[table.columns]]
+name = "id"
+from = "PL-ID"
+type = "integer"
+index = "primary"
+hidden = true
+
+[[table.columns]]
+name = "country"
+from = "PL-COUNTRY"
+type = "text"
+length = 13
+
+[[table.columns]]
+name = "region"
+from = "PL-REGION"
+type = "text"
+length = 27
+
+[[table.columns]]
+name = "line"
+from = "PL-LINE"
+type = "text"
+length = 9
+
+[[table.columns]]
+name = "revenue"
+from = "PL-REVENUE"
+type = "decimal"
+
+[[table.columns]]
+name = "units"
+from = "PL-UNITS"
+type = "integer"

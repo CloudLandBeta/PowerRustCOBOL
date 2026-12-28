@@ -1,0 +1,5 @@
+           SELECT PLACES ASSIGN TO "data/places.dat"
+               ORGANIZATION IS INDEXED
+               ACCESS MODE IS DYNAMIC
+               RECORD KEY IS PL-ID
+               STORAGE MODE IS MEMORY WITH PERSISTENCE.

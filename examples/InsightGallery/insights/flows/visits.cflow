@@ -1,0 +1,101 @@
+{
+  "format": 1,
+  "name": "visits",
+  "label": "Visits",
+  "nodes": [
+    {
+      "id": "rows",
+      "kind": "source",
+      "source": "EDVISITS"
+    },
+    {
+      "id": "out",
+      "kind": "output",
+      "inputs": [
+        "rows"
+      ],
+      "fields": [
+        {
+          "column": "month",
+          "label": "Month",
+          "role": "dimension"
+        },
+        {
+          "column": "weekday",
+          "label": "Weekday",
+          "role": "dimension"
+        },
+        {
+          "column": "daypart",
+          "label": "Time of day",
+          "role": "dimension"
+        },
+        {
+          "column": "urgency",
+          "label": "Urgency",
+          "role": "dimension"
+        },
+        {
+          "column": "reason",
+          "label": "Reason",
+          "role": "dimension"
+        },
+        {
+          "column": "age",
+          "label": "Age group",
+          "role": "dimension"
+        },
+        {
+          "column": "outcome",
+          "label": "Outcome",
+          "role": "dimension"
+        },
+        {
+          "column": "country",
+          "label": "Country",
+          "role": "dimension"
+        },
+        {
+          "column": "region",
+          "label": "State or region",
+          "role": "dimension"
+        },
+        {
+          "column": "wait_min",
+          "label": "Minutes waited",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "stay_min",
+          "label": "Minutes in the department",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "seen_pct",
+          "label": "Seen in time, %",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "long_pct",
+          "label": "Stayed over four hours, %",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "visits",
+          "label": "Visits",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        }
+      ]
+    }
+  ]
+}

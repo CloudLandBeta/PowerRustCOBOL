@@ -1,0 +1,62 @@
+{
+  "format": 1,
+  "name": "shipments",
+  "label": "Shipments",
+  "nodes": [
+    {
+      "id": "rows",
+      "kind": "source",
+      "source": "SHIPMENT"
+    },
+    {
+      "id": "out",
+      "kind": "output",
+      "inputs": [
+        "rows"
+      ],
+      "fields": [
+        {
+          "column": "country",
+          "label": "Country",
+          "role": "dimension"
+        },
+        {
+          "column": "region",
+          "label": "State or region",
+          "role": "dimension"
+        },
+        {
+          "column": "category",
+          "label": "Category",
+          "role": "dimension"
+        },
+        {
+          "column": "carrier",
+          "label": "Sent by",
+          "role": "dimension"
+        },
+        {
+          "column": "units",
+          "label": "Units shipped",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "value",
+          "label": "Value shipped, $ thousand",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "on_time_pct",
+          "label": "On time, %",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        }
+      ]
+    }
+  ]
+}

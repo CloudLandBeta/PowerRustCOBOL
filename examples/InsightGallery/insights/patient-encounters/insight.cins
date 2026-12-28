@@ -1,0 +1,901 @@
+{
+  "format": 1,
+  "id": "patient-encounters",
+  "name": "Patient encounters",
+  "pages": [
+    {
+      "id": "overview",
+      "name": "Patients and departments",
+      "visuals": [
+        {
+          "id": "v01",
+          "query": "q-encounters",
+          "type": "kpi",
+          "title": "Encounters this year",
+          "titleAuto": false,
+          "measure": "patients",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#9a76c5",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#9a76c5",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#9a76c5",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v02",
+          "query": "q-encounters",
+          "type": "kpi",
+          "title": "Charges, $ thousand",
+          "titleAuto": false,
+          "measure": "charges",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#da5d5b",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#da5d5b",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#da5d5b",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 2,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v03",
+          "query": "q-encounters",
+          "type": "kpi",
+          "title": "Nights in hospital",
+          "titleAuto": false,
+          "measure": "days",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#479ad5",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#479ad5",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#479ad5",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 4,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v04",
+          "query": "q-encounters",
+          "type": "kpi",
+          "title": "Satisfied patients, %",
+          "titleAuto": false,
+          "measure": "happy_pct",
+          "agg": {
+            "measure": "avg"
+          },
+          "captions": {
+            "measure": "{}"
+          },
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#8a4200",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#8a4200",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#8a4200",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 6,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v05",
+          "query": "q-encounters",
+          "type": "kpi",
+          "title": "Came back within a month, %",
+          "titleAuto": false,
+          "measure": "back_pct",
+          "agg": {
+            "measure": "avg"
+          },
+          "captions": {
+            "measure": "{}"
+          },
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#42a667",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#42a667",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#42a667",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 8,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v06",
+          "query": "q-encounters",
+          "type": "kpi",
+          "title": "Emergency encounters",
+          "titleAuto": false,
+          "measure": "patients",
+          "sort": "natural",
+          "limit": 0,
+          "where": {
+            "kind": "Emergency"
+          },
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#993777",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#993777",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#993777",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 10,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v07",
+          "query": "q-encounters",
+          "type": "column",
+          "title": "How much care needs a hospital bed?",
+          "titleAuto": false,
+          "dim": "month",
+          "dim2": "kind",
+          "measure": "patients",
+          "sort": "natural",
+          "limit": 0,
+          "labels": false,
+          "style": {
+            "hover": "lift",
+            "markHover": "grow"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 2,
+              "w": 5,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v08",
+          "query": "q-encounters",
+          "type": "treemap",
+          "title": "Which departments bill the most? $ thousand",
+          "titleAuto": false,
+          "dim": "department",
+          "measure": "charges",
+          "sort": "desc",
+          "limit": 0,
+          "style": {
+            "hover": "lift",
+            "markHover": "grow"
+          },
+          "layout": {
+            "desktop": {
+              "x": 5,
+              "y": 2,
+              "w": 4,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v09",
+          "query": "q-encounters",
+          "type": "donut",
+          "title": "Who pays for the care?",
+          "titleAuto": false,
+          "dim": "payer",
+          "measure": "patients",
+          "sort": "desc",
+          "limit": 0,
+          "style": {
+            "hover": "lift",
+            "markHover": "grow"
+          },
+          "layout": {
+            "desktop": {
+              "x": 9,
+              "y": 2,
+              "w": 3,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v10",
+          "query": "q-encounters",
+          "type": "map",
+          "title": "Where do patients in the United States live?",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "patients",
+          "sort": "desc",
+          "limit": 0,
+          "map": "US",
+          "where": {
+            "country": "United States"
+          },
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 8,
+              "w": 6,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v11",
+          "query": "q-encounters",
+          "type": "heatmap",
+          "title": "Which ages does each department look after?",
+          "titleAuto": false,
+          "dim": "age",
+          "dim2": "department",
+          "measure": "patients",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 6,
+              "y": 8,
+              "w": 6,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v12",
+          "query": "q-encounters",
+          "type": "table",
+          "title": "How does each department compare?",
+          "titleAuto": false,
+          "dim": "department",
+          "measure": "patients",
+          "measure2": "charges",
+          "measure3": "happy_pct",
+          "agg": {
+            "measure3": "avg"
+          },
+          "captions": {
+            "measure3": "{}"
+          },
+          "sort": "desc",
+          "limit": 0,
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 14,
+              "w": 8,
+              "h": 4
+            }
+          }
+        },
+        {
+          "id": "v13",
+          "query": "q-encounters",
+          "type": "narrative",
+          "title": "In a few words",
+          "titleAuto": false,
+          "measure": "patients",
+          "sort": "natural",
+          "limit": 0,
+          "text": "**[department:highest]** sees the most patients: [patients:highest%:department] of [patients] encounters.\n\n- **[reason:highest]** is the most common reason to come.\n- Busiest month: **[month:highest]**. Quietest: **[month:lowest]**.\n- Most patients are **[age:highest]**.\n- **[payer:highest]** pays for [patients:highest%:payer] of the visits.",
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 8,
+              "y": 14,
+              "w": 4,
+              "h": 4
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "care",
+      "name": "Doctors, reasons and places",
+      "visuals": [
+        {
+          "id": "v14",
+          "query": "q-encounters",
+          "type": "kpi",
+          "title": "Hospital stays",
+          "titleAuto": false,
+          "measure": "patients",
+          "sort": "natural",
+          "limit": 0,
+          "where": {
+            "kind": "Hospital stay"
+          },
+          "style": {
+            "theme": "paper",
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#9a76c5",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#9a76c5",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#9a76c5",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 0,
+              "w": 4,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v15",
+          "query": "q-encounters",
+          "type": "kpi",
+          "title": "Paid by insurance, $ thousand",
+          "titleAuto": false,
+          "measure": "charges",
+          "sort": "natural",
+          "limit": 0,
+          "where": {
+            "payer": "Insurance"
+          },
+          "style": {
+            "theme": "paper",
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#da5d5b",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#da5d5b",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#da5d5b",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 4,
+              "y": 0,
+              "w": 4,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v16",
+          "query": "q-encounters",
+          "type": "kpi",
+          "title": "Children seen",
+          "titleAuto": false,
+          "measure": "patients",
+          "sort": "natural",
+          "limit": 0,
+          "where": {
+            "age": "Children"
+          },
+          "style": {
+            "theme": "paper",
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#479ad5",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#479ad5",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#479ad5",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 8,
+              "y": 0,
+              "w": 4,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v17",
+          "query": "q-encounters",
+          "type": "bar",
+          "title": "Which doctors see the most patients?",
+          "titleAuto": false,
+          "dim": "provider",
+          "measure": "patients",
+          "sort": "desc",
+          "limit": 0,
+          "style": {
+            "theme": "paper",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 2,
+              "w": 5,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v18",
+          "query": "q-encounters",
+          "type": "cloud",
+          "title": "What do people come in for?",
+          "titleAuto": false,
+          "dim": "reason",
+          "dim2": "department",
+          "measure": "patients",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "theme": "paper",
+            "hover": "lift",
+            "markHover": "grow"
+          },
+          "layout": {
+            "desktop": {
+              "x": 5,
+              "y": 2,
+              "w": 7,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v19",
+          "query": "q-encounters",
+          "type": "map",
+          "title": "Encounters in Brazil",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "patients",
+          "sort": "desc",
+          "limit": 0,
+          "map": "BR",
+          "where": {
+            "country": "Brazil"
+          },
+          "style": {
+            "theme": "paper",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 8,
+              "w": 4,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v20",
+          "query": "q-encounters",
+          "type": "map",
+          "title": "Encounters in Spain",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "patients",
+          "sort": "desc",
+          "limit": 0,
+          "map": "ES.regions",
+          "where": {
+            "country": "Spain"
+          },
+          "style": {
+            "theme": "paper",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 4,
+              "y": 8,
+              "w": 4,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v21",
+          "query": "q-encounters",
+          "type": "map",
+          "title": "Encounters in France",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "patients",
+          "sort": "desc",
+          "limit": 0,
+          "map": "FR.regions",
+          "where": {
+            "country": "France"
+          },
+          "style": {
+            "theme": "paper",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 8,
+              "y": 8,
+              "w": 4,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v22",
+          "query": "q-encounters",
+          "type": "column",
+          "title": "What does each kind of care cost by payer? $ thousand",
+          "titleAuto": false,
+          "dim": "kind",
+          "dim2": "payer",
+          "measure": "charges",
+          "sort": "desc",
+          "limit": 0,
+          "style": {
+            "theme": "paper",
+            "hover": "lift",
+            "markHover": "grow"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 14,
+              "w": 6,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v23",
+          "query": "q-encounters",
+          "type": "table",
+          "title": "What brings people in, and do they return?",
+          "titleAuto": false,
+          "dim": "reason",
+          "measure": "patients",
+          "measure2": "charges",
+          "measure3": "back_pct",
+          "agg": {
+            "measure3": "avg"
+          },
+          "captions": {
+            "measure3": "{}"
+          },
+          "sort": "desc",
+          "limit": 14,
+          "style": {
+            "theme": "paper",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 6,
+              "y": 14,
+              "w": 6,
+              "h": 6
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "q-encounters",
+      "name": "Encounters",
+      "source": "encounters",
+      "lang": "sql",
+      "text": "SELECT e.month AS \"Month\",\n       e.department AS \"Department\",\n       e.reason AS \"Reason\",\n       e.provider AS \"Doctor\",\n       e.age AS \"Age group\",\n       e.kind AS \"Type of care\",\n       e.payer AS \"Who pays\",\n       e.country AS \"Country\",\n       e.region AS \"State or region\",\n       e.days AS \"Nights in hospital\",\n       e.charges AS \"Charges, $ thousand\",\n       e.happy_pct AS \"Satisfied, %\",\n       e.back_pct AS \"Came back within a month, %\",\n       e.patients AS \"Encounters\"\nFROM   encounters AS e"
+    }
+  ],
+  "theme": {
+    "canvas": {
+      "kind": "anim",
+      "color": "#f3ecf9",
+      "anim": "drift",
+      "colors": [
+        "#c9a5ec",
+        "#f3b8d4",
+        "#b8c9f7"
+      ],
+      "seconds": 45,
+      "strength": 0.5,
+      "layers": [
+        {
+          "kind": "linear",
+          "angle": 165,
+          "stops": [
+            {
+              "color": "#f9f1ff",
+              "alpha": 1,
+              "at": 0
+            },
+            {
+              "color": "#e9dcf6",
+              "alpha": 1,
+              "at": 100
+            }
+          ]
+        }
+      ]
+    },
+    "look": "Orchid",
+    "themes": [
+      {
+        "name": "Orchid",
+        "css": ".canvas { background: linear-gradient(165deg, #f9f1ff, #e9dcf6); --animation: drift 45s 0.5 #c9a5ec #f3b8d4 #b8c9f7; }\n.visual { background: #ffffff; color: #3b2a4a; border: 1px solid rgba(125, 78, 161, .16); border-radius: 16px; box-shadow: 0 8px 22px rgba(88, 48, 122, .12); animation: fade 600ms ease-out; --stagger: on;\n  --series: #9a76c5, #da5d5b, #479ad5, #8a4200, #42a667, #993777; }\n.visual:hover { transform: translateY(-5px); }\n.mark { fill: linear-gradient(180deg, currentColor, currentColor 45%, rgba(74, 30, 120, .8)); rx: 5px; }\n.mark:hover { transform: scale(1.04); }\n"
+      }
+    ]
+  },
+  "filters": [
+    {
+      "id": "f-month",
+      "field": "month",
+      "label": "Month",
+      "kind": "values"
+    },
+    {
+      "id": "f-department",
+      "field": "department",
+      "label": "Department",
+      "kind": "values"
+    },
+    {
+      "id": "f-kind",
+      "field": "kind",
+      "label": "Type of care",
+      "kind": "values"
+    },
+    {
+      "id": "f-payer",
+      "field": "payer",
+      "label": "Who pays",
+      "kind": "values"
+    }
+  ],
+  "filters_at": "folded"
+}

@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: Apache-2.0
+format = 1
+name   = "WORLDSAL"
+kind   = "indexed"
+cidx   = "indexed/WORLDSAL.cidx"
+
+[table]
+name = "world_sales_rows"
+keys = ["id"]
+
+[[table.columns]]
+name = "id"
+from = "WS-ID"
+type = "integer"
+index = "primary"
+hidden = true
+
+[[table.columns]]
+name = "country"
+from = "WS-COUNTRY"
+type = "text"
+length = 14
+
+[[table.columns]]
+name = "continent"
+from = "WS-CONTINENT"
+type = "text"
+length = 13
+
+[[table.columns]]
+name = "line"
+from = "WS-LINE"
+type = "text"
+length = 9
+
+[[table.columns]]
+name = "month"
+from = "WS-MONTH"
+type = "text"
+length = 3
+
+[[table.columns]]
+name = "channel"
+from = "WS-CHANNEL"
+type = "text"
+length = 8
+
+[[table.columns]]
+name = "revenue"
+from = "WS-REVENUE"
+type = "decimal"
+
+[[table.columns]]
+name = "last_year"
+from = "WS-LAST-YEAR"
+type = "decimal"
+
+[[table.columns]]
+name = "units"
+from = "WS-UNITS"
+type = "integer"
+
+[[table.columns]]
+name = "kept_pct"
+from = "WS-KEPT-PCT"
+type = "integer"

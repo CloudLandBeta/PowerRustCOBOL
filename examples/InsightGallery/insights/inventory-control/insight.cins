@@ -1,0 +1,901 @@
+{
+  "format": 1,
+  "id": "inventory-control",
+  "name": "Inventory control",
+  "pages": [
+    {
+      "id": "stock",
+      "name": "What is on the shelves?",
+      "visuals": [
+        {
+          "id": "v01",
+          "query": "q-stock",
+          "type": "kpi",
+          "title": "Average units on a shelf",
+          "titleAuto": false,
+          "measure": "on_hand",
+          "measure2": "safety_stock",
+          "agg": {
+            "measure": "avg",
+            "measure2": "avg"
+          },
+          "captions": {
+            "measure": "{}",
+            "measure2": "{}"
+          },
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#0f7588",
+                    "alpha": 1,
+                    "at": 0
+                  },
+                  {
+                    "color": "#0a4e5b",
+                    "alpha": 1,
+                    "at": 100
+                  }
+                ]
+              }
+            ],
+            "ink": "#ffffff",
+            "border": {
+              "color": "#17aecb",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v02",
+          "query": "q-stock",
+          "type": "kpi",
+          "title": "Units sold this year",
+          "titleAuto": false,
+          "measure": "sold",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#b233b1",
+                    "alpha": 1,
+                    "at": 0
+                  },
+                  {
+                    "color": "#782277",
+                    "alpha": 1,
+                    "at": 100
+                  }
+                ]
+              }
+            ],
+            "ink": "#ffffff",
+            "border": {
+              "color": "#b835b7",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 2,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v03",
+          "query": "q-stock",
+          "type": "kpi",
+          "title": "Sales, $ thousand",
+          "titleAuto": false,
+          "measure": "sales_value",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#966000",
+                    "alpha": 1,
+                    "at": 0
+                  },
+                  {
+                    "color": "#654100",
+                    "alpha": 1,
+                    "at": 100
+                  }
+                ]
+              }
+            ],
+            "ink": "#ffffff",
+            "border": {
+              "color": "#ba7800",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 4,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v04",
+          "query": "q-stock",
+          "type": "kpi",
+          "title": "Value on a shelf, $ thousand",
+          "titleAuto": false,
+          "measure": "stock_value",
+          "agg": {
+            "measure": "avg"
+          },
+          "captions": {
+            "measure": "{}"
+          },
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#6562b2",
+                    "alpha": 1,
+                    "at": 0
+                  },
+                  {
+                    "color": "#444277",
+                    "alpha": 1,
+                    "at": 100
+                  }
+                ]
+              }
+            ],
+            "ink": "#ffffff",
+            "border": {
+              "color": "#7a76d6",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 6,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v05",
+          "query": "q-stock",
+          "type": "kpi",
+          "title": "Times a product ran low",
+          "titleAuto": false,
+          "measure": "low",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#3b7852",
+                    "alpha": 1,
+                    "at": 0
+                  },
+                  {
+                    "color": "#285137",
+                    "alpha": 1,
+                    "at": 100
+                  }
+                ]
+              }
+            ],
+            "ink": "#ffffff",
+            "border": {
+              "color": "#59b37b",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 8,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v06",
+          "query": "q-stock",
+          "type": "kpi",
+          "title": "Times a product was overstocked",
+          "titleAuto": false,
+          "measure": "on_hand",
+          "sort": "natural",
+          "limit": 0,
+          "agg": {
+            "measure": "count"
+          },
+          "captions": {
+            "measure": "{}"
+          },
+          "where": {
+            "state": "Overstocked"
+          },
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#b04b20",
+                    "alpha": 1,
+                    "at": 0
+                  },
+                  {
+                    "color": "#763216",
+                    "alpha": 1,
+                    "at": 100
+                  }
+                ]
+              }
+            ],
+            "ink": "#ffffff",
+            "border": {
+              "color": "#c15324",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 10,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v07",
+          "query": "q-stock",
+          "type": "bar3d",
+          "title": "Which category sells best in each warehouse?",
+          "titleAuto": false,
+          "dim": "category",
+          "dim2": "warehouse",
+          "measure": "sold",
+          "sort": "natural",
+          "limit": 0,
+          "labels": false,
+          "style": {
+            "hover": "lift",
+            "markHover": "grow"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 2,
+              "w": 7,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v08",
+          "query": "q-stock",
+          "type": "line",
+          "title": "Is there enough stock for the season?",
+          "titleAuto": false,
+          "dim": "month",
+          "measure": "on_hand",
+          "measure2": "sold",
+          "sort": "natural",
+          "limit": 0,
+          "labels": false,
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 7,
+              "y": 2,
+              "w": 5,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v09",
+          "query": "q-stock",
+          "type": "treemap",
+          "title": "Which products earn the most? $ thousand",
+          "titleAuto": false,
+          "dim": "product",
+          "measure": "sales_value",
+          "sort": "desc",
+          "limit": 16,
+          "style": {
+            "hover": "lift",
+            "markHover": "grow"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 8,
+              "w": 5,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v10",
+          "query": "q-stock",
+          "type": "heatmap",
+          "title": "Where do shelves run empty?",
+          "titleAuto": false,
+          "dim": "category",
+          "dim2": "warehouse",
+          "measure": "low",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 5,
+              "y": 8,
+              "w": 7,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v11",
+          "query": "q-stock",
+          "type": "table",
+          "title": "Which products need a new order?",
+          "titleAuto": false,
+          "dim": "product",
+          "measure": "low",
+          "measure2": "sold",
+          "measure3": "on_hand",
+          "agg": {
+            "measure3": "avg"
+          },
+          "captions": {
+            "measure3": "{}"
+          },
+          "sort": "desc",
+          "limit": 8,
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 14,
+              "w": 8,
+              "h": 4
+            }
+          }
+        },
+        {
+          "id": "v12",
+          "query": "q-stock",
+          "type": "narrative",
+          "title": "What to reorder",
+          "titleAuto": false,
+          "measure": "low",
+          "sort": "natural",
+          "limit": 0,
+          "text": "Products ran low **[low]** times this year.\n\n- **[category:highest]** runs low most often: [low:highest%:category] of the times.\n- **[warehouse:highest]** is the warehouse to look at first.\n- Hardest month: **[month:highest]**.\n- Reorder first: **[product:highest]**.",
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 8,
+              "y": 14,
+              "w": 4,
+              "h": 4
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "deliveries",
+      "name": "Where does it all go?",
+      "visuals": [
+        {
+          "id": "v13",
+          "query": "q-shipments",
+          "type": "kpi",
+          "title": "Units shipped",
+          "titleAuto": false,
+          "measure": "units",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "theme": "midnight",
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#0f7588",
+                    "alpha": 1,
+                    "at": 0
+                  },
+                  {
+                    "color": "#0a4e5b",
+                    "alpha": 1,
+                    "at": 100
+                  }
+                ]
+              }
+            ],
+            "ink": "#ffffff",
+            "border": {
+              "color": "#17aecb",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 0,
+              "w": 4,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v14",
+          "query": "q-shipments",
+          "type": "kpi",
+          "title": "Value shipped, $ thousand",
+          "titleAuto": false,
+          "measure": "value",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "theme": "midnight",
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#b233b1",
+                    "alpha": 1,
+                    "at": 0
+                  },
+                  {
+                    "color": "#782277",
+                    "alpha": 1,
+                    "at": 100
+                  }
+                ]
+              }
+            ],
+            "ink": "#ffffff",
+            "border": {
+              "color": "#b835b7",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 4,
+              "y": 0,
+              "w": 4,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v15",
+          "query": "q-shipments",
+          "type": "kpi",
+          "title": "Shipments on time, %",
+          "titleAuto": false,
+          "measure": "on_time_pct",
+          "agg": {
+            "measure": "avg"
+          },
+          "captions": {
+            "measure": "{}"
+          },
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "theme": "midnight",
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#966000",
+                    "alpha": 1,
+                    "at": 0
+                  },
+                  {
+                    "color": "#654100",
+                    "alpha": 1,
+                    "at": 100
+                  }
+                ]
+              }
+            ],
+            "ink": "#ffffff",
+            "border": {
+              "color": "#ba7800",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 8,
+              "y": 0,
+              "w": 4,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v16",
+          "query": "q-shipments",
+          "type": "map",
+          "title": "Units shipped in the United States",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "units",
+          "sort": "desc",
+          "limit": 0,
+          "map": "US",
+          "where": {
+            "country": "United States"
+          },
+          "style": {
+            "theme": "midnight",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 2,
+              "w": 6,
+              "h": 7
+            }
+          }
+        },
+        {
+          "id": "v17",
+          "query": "q-shipments",
+          "type": "map",
+          "title": "Units shipped in Brazil",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "units",
+          "sort": "desc",
+          "limit": 0,
+          "map": "BR",
+          "where": {
+            "country": "Brazil"
+          },
+          "style": {
+            "theme": "midnight",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 6,
+              "y": 2,
+              "w": 6,
+              "h": 7
+            }
+          }
+        },
+        {
+          "id": "v18",
+          "query": "q-shipments",
+          "type": "map",
+          "title": "Units shipped in Spain",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "units",
+          "sort": "desc",
+          "limit": 0,
+          "map": "ES.regions",
+          "where": {
+            "country": "Spain"
+          },
+          "style": {
+            "theme": "midnight",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 9,
+              "w": 4,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v19",
+          "query": "q-shipments",
+          "type": "map",
+          "title": "Units shipped in France",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "units",
+          "sort": "desc",
+          "limit": 0,
+          "map": "FR.regions",
+          "where": {
+            "country": "France"
+          },
+          "style": {
+            "theme": "midnight",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 4,
+              "y": 9,
+              "w": 4,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v20",
+          "query": "q-shipments",
+          "type": "donut",
+          "title": "How do parcels travel?",
+          "titleAuto": false,
+          "dim": "carrier",
+          "measure": "units",
+          "sort": "desc",
+          "limit": 0,
+          "style": {
+            "theme": "midnight",
+            "hover": "lift",
+            "markHover": "grow"
+          },
+          "layout": {
+            "desktop": {
+              "x": 8,
+              "y": 9,
+              "w": 4,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v21",
+          "query": "q-shipments",
+          "type": "column",
+          "title": "What does each country buy? $ thousand",
+          "titleAuto": false,
+          "dim": "country",
+          "dim2": "category",
+          "measure": "value",
+          "sort": "desc",
+          "limit": 0,
+          "labels": false,
+          "style": {
+            "theme": "midnight",
+            "hover": "lift",
+            "markHover": "grow"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 15,
+              "w": 6,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v22",
+          "query": "q-shipments",
+          "type": "table",
+          "title": "Do the largest customers get their orders on time?",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "units",
+          "measure2": "value",
+          "measure3": "on_time_pct",
+          "agg": {
+            "measure3": "avg"
+          },
+          "captions": {
+            "measure3": "{}"
+          },
+          "sort": "desc",
+          "limit": 14,
+          "style": {
+            "theme": "midnight",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 6,
+              "y": 15,
+              "w": 6,
+              "h": 6
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "q-stock",
+      "name": "Stock",
+      "source": "stock",
+      "lang": "sql",
+      "text": "SELECT s.month AS \"Month\",\n       s.warehouse AS \"Warehouse\",\n       s.category AS \"Category\",\n       s.product AS \"Product\",\n       s.state AS \"Stock level\",\n       s.on_hand AS \"In stock\",\n       s.safety_stock AS \"Safety stock\",\n       s.sold AS \"Units sold\",\n       s.stock_value AS \"Stock value, $ thousand\",\n       s.sales_value AS \"Sales, $ thousand\",\n       s.low AS \"Times it ran low\"\nFROM   stock AS s"
+    },
+    {
+      "id": "q-shipments",
+      "name": "Shipments",
+      "source": "shipments",
+      "lang": "sql",
+      "text": "SELECT s.country AS \"Country\",\n       s.region AS \"State or region\",\n       s.category AS \"Category\",\n       s.carrier AS \"Sent by\",\n       s.units AS \"Units shipped\",\n       s.value AS \"Value shipped, $ thousand\",\n       s.on_time_pct AS \"On time, %\"\nFROM   shipments AS s"
+    }
+  ],
+  "theme": {
+    "canvas": {
+      "kind": "anim",
+      "color": "#04101f",
+      "anim": "constellation",
+      "colors": [
+        "#38bdf8",
+        "#c084fc"
+      ],
+      "seconds": 38,
+      "strength": 0.55,
+      "layers": [
+        {
+          "kind": "linear",
+          "angle": 165,
+          "stops": [
+            {
+              "color": "#0b2a4a",
+              "alpha": 1,
+              "at": 0
+            },
+            {
+              "color": "#030b16",
+              "alpha": 1,
+              "at": 100
+            }
+          ]
+        }
+      ]
+    },
+    "look": "Warehouse blue",
+    "themes": [
+      {
+        "name": "Warehouse blue",
+        "css": ".canvas { background: linear-gradient(165deg, #0b2a4a, #030b16); --animation: constellation 38s 0.55 #38bdf8 #c084fc; }\n.visual { background: linear-gradient(180deg, #0d2440, #081a30); color: #eaf4ff; border: 1px solid rgba(56, 189, 248, .26); border-radius: 10px; box-shadow: 0 12px 30px rgba(0, 0, 0, .5); animation: grow 700ms ease-out; --stagger: on;\n  --series: #17aecb, #b835b7, #ba7800, #7a76d6, #59b37b, #c15324; }\n.visual:hover { transform: perspective(900px) rotate3d(1, 1, 0, 4deg); }\n.mark { fill: linear-gradient(180deg, currentColor, rgba(23, 60, 110, .7)); rx: 3px; }\n.mark:hover { filter: brightness(1.3); }\n"
+      }
+    ]
+  },
+  "filters": [
+    {
+      "id": "f-category",
+      "field": "category",
+      "label": "Category",
+      "kind": "values"
+    },
+    {
+      "id": "f-warehouse",
+      "field": "warehouse",
+      "label": "Warehouse",
+      "kind": "values"
+    },
+    {
+      "id": "f-month",
+      "field": "month",
+      "label": "Month",
+      "kind": "values"
+    },
+    {
+      "id": "f-carrier",
+      "field": "carrier",
+      "label": "Sent by",
+      "kind": "values"
+    }
+  ],
+  "filters_at": "folded"
+}

@@ -1,0 +1,5 @@
+           SELECT SHIPMENT ASSIGN TO "data/shipment.dat"
+               ORGANIZATION IS INDEXED
+               ACCESS MODE IS DYNAMIC
+               RECORD KEY IS SH-ID
+               STORAGE MODE IS MEMORY WITH PERSISTENCE.

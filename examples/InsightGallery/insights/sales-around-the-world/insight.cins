@@ -1,0 +1,975 @@
+{
+  "format": 1,
+  "id": "sales-around-the-world",
+  "name": "Sales around the world",
+  "pages": [
+    {
+      "id": "world",
+      "name": "The whole planet",
+      "visuals": [
+        {
+          "id": "v01",
+          "query": "q-world_sales",
+          "type": "kpi",
+          "title": "Revenue, $ million",
+          "titleAuto": false,
+          "measure": "revenue",
+          "measure2": "last_year",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#4e8bd3",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#4e8bd3",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#4e8bd3",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v02",
+          "query": "q-world_sales",
+          "type": "kpi",
+          "title": "Units sold, thousand",
+          "titleAuto": false,
+          "measure": "units",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#c03f6e",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#c03f6e",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#c03f6e",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 2,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v03",
+          "query": "q-world_sales",
+          "type": "kpi",
+          "title": "Orders kept, not returned, %",
+          "titleAuto": false,
+          "measure": "kept_pct",
+          "agg": {
+            "measure": "avg"
+          },
+          "captions": {
+            "measure": "{}"
+          },
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#19b4ab",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#19b4ab",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#19b4ab",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 4,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v04",
+          "query": "q-world_sales",
+          "type": "kpi",
+          "title": "Sold online, $ million",
+          "titleAuto": false,
+          "measure": "revenue",
+          "measure2": "last_year",
+          "sort": "natural",
+          "limit": 0,
+          "where": {
+            "channel": "Online"
+          },
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#d68518",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#d68518",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#d68518",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 6,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v05",
+          "query": "q-world_sales",
+          "type": "kpi",
+          "title": "North America, $ million",
+          "titleAuto": false,
+          "measure": "revenue",
+          "measure2": "last_year",
+          "sort": "natural",
+          "limit": 0,
+          "where": {
+            "continent": "North America"
+          },
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#aa66f5",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#aa66f5",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#aa66f5",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 8,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v06",
+          "query": "q-world_sales",
+          "type": "kpi",
+          "title": "Europe, $ million",
+          "titleAuto": false,
+          "measure": "revenue",
+          "measure2": "last_year",
+          "sort": "natural",
+          "limit": 0,
+          "where": {
+            "continent": "Europe"
+          },
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#3fac30",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#3fac30",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#3fac30",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 10,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v07",
+          "query": "q-world_sales",
+          "type": "map",
+          "title": "Where on Earth do our products sell? $ million",
+          "titleAuto": false,
+          "dim": "country",
+          "measure": "revenue",
+          "sort": "desc",
+          "limit": 0,
+          "map": "world",
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 2,
+              "w": 8,
+              "h": 8
+            }
+          }
+        },
+        {
+          "id": "v08",
+          "query": "q-world_sales",
+          "type": "donut",
+          "title": "Which continents buy the most?",
+          "titleAuto": false,
+          "dim": "continent",
+          "measure": "revenue",
+          "sort": "desc",
+          "limit": 0,
+          "style": {
+            "hover": "lift",
+            "markHover": "grow"
+          },
+          "layout": {
+            "desktop": {
+              "x": 8,
+              "y": 2,
+              "w": 4,
+              "h": 4
+            }
+          }
+        },
+        {
+          "id": "v09",
+          "query": "q-world_sales",
+          "type": "bar",
+          "title": "Which products lead? $ million",
+          "titleAuto": false,
+          "dim": "line",
+          "measure": "revenue",
+          "sort": "desc",
+          "limit": 0,
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 8,
+              "y": 6,
+              "w": 4,
+              "h": 4
+            }
+          }
+        },
+        {
+          "id": "v10",
+          "query": "q-world_sales",
+          "type": "line",
+          "title": "When does each product line shine? $ million",
+          "titleAuto": false,
+          "dim": "month",
+          "dim2": "line",
+          "measure": "revenue",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 10,
+              "w": 7,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v11",
+          "query": "q-world_sales",
+          "type": "column",
+          "title": "Online, stores or partners? $ million",
+          "titleAuto": false,
+          "dim": "channel",
+          "dim2": "line",
+          "measure": "revenue",
+          "sort": "desc",
+          "limit": 0,
+          "labels": false,
+          "style": {
+            "hover": "lift",
+            "markHover": "grow"
+          },
+          "layout": {
+            "desktop": {
+              "x": 7,
+              "y": 10,
+              "w": 5,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v12",
+          "query": "q-world_sales",
+          "type": "table",
+          "title": "The countries that buy the most, $ million",
+          "titleAuto": false,
+          "dim": "country",
+          "measure": "revenue",
+          "measure2": "last_year",
+          "measure3": "units",
+          "sort": "desc",
+          "limit": 8,
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 16,
+              "w": 8,
+              "h": 4
+            }
+          }
+        },
+        {
+          "id": "v13",
+          "query": "q-world_sales",
+          "type": "narrative",
+          "title": "Around the world",
+          "titleAuto": false,
+          "measure": "revenue",
+          "sort": "natural",
+          "limit": 0,
+          "text": "We sold **[revenue]** million dollars in [country:count] countries, **[revenue:vs:last_year:more than|less than|the same as]** last year.\n\n- **[country:highest]** buys the most: [revenue:highest%:country].\n- **[line:highest]** is the favorite product line.\n- **[line:lowest]** has the most room to grow.\n- The smallest market is **[country:lowest]**.",
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 8,
+              "y": 16,
+              "w": 4,
+              "h": 4
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "homes",
+      "name": "A closer look",
+      "visuals": [
+        {
+          "id": "v14",
+          "query": "q-places",
+          "type": "kpi",
+          "title": "United States, $ million",
+          "titleAuto": false,
+          "measure": "revenue",
+          "sort": "natural",
+          "limit": 0,
+          "where": {
+            "country": "United States"
+          },
+          "style": {
+            "theme": "glass",
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#4e8bd3",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#4e8bd3",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#4e8bd3",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 0,
+              "w": 3,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v15",
+          "query": "q-places",
+          "type": "kpi",
+          "title": "Brazil, $ million",
+          "titleAuto": false,
+          "measure": "revenue",
+          "sort": "natural",
+          "limit": 0,
+          "where": {
+            "country": "Brazil"
+          },
+          "style": {
+            "theme": "glass",
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#c03f6e",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#c03f6e",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#c03f6e",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 3,
+              "y": 0,
+              "w": 3,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v16",
+          "query": "q-places",
+          "type": "kpi",
+          "title": "Spain, $ million",
+          "titleAuto": false,
+          "measure": "revenue",
+          "sort": "natural",
+          "limit": 0,
+          "where": {
+            "country": "Spain"
+          },
+          "style": {
+            "theme": "glass",
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#19b4ab",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#19b4ab",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#19b4ab",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 6,
+              "y": 0,
+              "w": 3,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v17",
+          "query": "q-places",
+          "type": "kpi",
+          "title": "France, $ million",
+          "titleAuto": false,
+          "measure": "revenue",
+          "sort": "natural",
+          "limit": 0,
+          "where": {
+            "country": "France"
+          },
+          "style": {
+            "theme": "glass",
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#d68518",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#d68518",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#d68518",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 9,
+              "y": 0,
+              "w": 3,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v18",
+          "query": "q-places",
+          "type": "map",
+          "title": "Sales across the United States, $ million",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "revenue",
+          "sort": "desc",
+          "limit": 0,
+          "map": "US",
+          "where": {
+            "country": "United States"
+          },
+          "style": {
+            "theme": "glass",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 2,
+              "w": 6,
+              "h": 7
+            }
+          }
+        },
+        {
+          "id": "v19",
+          "query": "q-places",
+          "type": "map",
+          "title": "Sales across Brazil, $ million",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "revenue",
+          "sort": "desc",
+          "limit": 0,
+          "map": "BR",
+          "where": {
+            "country": "Brazil"
+          },
+          "style": {
+            "theme": "glass",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 6,
+              "y": 2,
+              "w": 6,
+              "h": 7
+            }
+          }
+        },
+        {
+          "id": "v20",
+          "query": "q-world_sales",
+          "type": "map",
+          "title": "Spain, France and their neighbors, $ million",
+          "titleAuto": false,
+          "dim": "country",
+          "measure": "revenue",
+          "sort": "desc",
+          "limit": 0,
+          "map": "europe",
+          "style": {
+            "theme": "glass",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 9,
+              "w": 7,
+              "h": 7
+            }
+          }
+        },
+        {
+          "id": "v21",
+          "query": "q-places",
+          "type": "bar",
+          "title": "Which states and regions sell the most? $ million",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "revenue",
+          "sort": "desc",
+          "limit": 10,
+          "style": {
+            "theme": "glass",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 7,
+              "y": 9,
+              "w": 5,
+              "h": 7
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "countries",
+      "name": "Countries and products",
+      "visuals": [
+        {
+          "id": "v22",
+          "query": "q-world_sales",
+          "type": "heatmap",
+          "title": "Which month is best on each continent? $ million",
+          "titleAuto": false,
+          "dim": "month",
+          "dim2": "continent",
+          "measure": "revenue",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "theme": "aurora",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 0,
+              "w": 6,
+              "h": 7
+            }
+          }
+        },
+        {
+          "id": "v23",
+          "query": "q-world_sales",
+          "type": "treemap",
+          "title": "Which countries carry the year? $ million",
+          "titleAuto": false,
+          "dim": "country",
+          "measure": "revenue",
+          "sort": "desc",
+          "limit": 18,
+          "style": {
+            "theme": "aurora",
+            "hover": "lift",
+            "markHover": "grow"
+          },
+          "layout": {
+            "desktop": {
+              "x": 6,
+              "y": 0,
+              "w": 6,
+              "h": 7
+            }
+          }
+        },
+        {
+          "id": "v24",
+          "query": "q-world_sales",
+          "type": "scatter",
+          "title": "Do countries that buy more units also spend more?",
+          "titleAuto": false,
+          "dim": "country",
+          "measure": "units",
+          "measure2": "revenue",
+          "sort": "natural",
+          "limit": 0,
+          "labels": false,
+          "style": {
+            "theme": "aurora",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 7,
+              "w": 5,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v25",
+          "query": "q-world_sales",
+          "type": "table",
+          "title": "Month by month, $ million",
+          "titleAuto": false,
+          "dim": "month",
+          "measure": "revenue",
+          "measure2": "last_year",
+          "measure3": "units",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "theme": "aurora",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 5,
+              "y": 7,
+              "w": 7,
+              "h": 6
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "q-world_sales",
+      "name": "World sales",
+      "source": "world_sales",
+      "lang": "sql",
+      "text": "SELECT w.country AS \"Country\",\n       w.continent AS \"Continent\",\n       w.line AS \"Product line\",\n       w.month AS \"Month\",\n       w.channel AS \"Sold through\",\n       w.revenue AS \"Revenue\",\n       w.last_year AS \"Last year\",\n       w.units AS \"Units, thousand\",\n       w.kept_pct AS \"Orders kept, %\"\nFROM   world_sales AS w"
+    },
+    {
+      "id": "q-places",
+      "name": "Places",
+      "source": "places",
+      "lang": "sql",
+      "text": "SELECT p.country AS \"Country\",\n       p.region AS \"State or region\",\n       p.line AS \"Product line\",\n       p.revenue AS \"Local revenue\",\n       p.units AS \"Units, thousand\"\nFROM   places AS p"
+    }
+  ],
+  "theme": {
+    "canvas": {
+      "kind": "anim",
+      "color": "#050b1e",
+      "anim": "aurora",
+      "colors": [
+        "#3b82f6",
+        "#8b5cf6",
+        "#06b6d4"
+      ],
+      "seconds": 34,
+      "strength": 0.6,
+      "layers": [
+        {
+          "kind": "linear",
+          "angle": 165,
+          "stops": [
+            {
+              "color": "#142a63",
+              "alpha": 1,
+              "at": 0
+            },
+            {
+              "color": "#04081a",
+              "alpha": 1,
+              "at": 100
+            }
+          ]
+        }
+      ]
+    },
+    "look": "Orbit",
+    "themes": [
+      {
+        "name": "Orbit",
+        "css": ".canvas { background: linear-gradient(165deg, #142a63, #04081a); --animation: aurora 34s 0.6 #3b82f6 #8b5cf6 #06b6d4; }\n.visual { background: linear-gradient(150deg, rgba(99, 132, 255, .16), transparent 60%), rgba(9, 18, 46, .88); color: #eef3ff; border: 1px solid rgba(130, 156, 255, .28); border-radius: 18px;\n  box-shadow: 0 16px 38px rgba(0, 0, 0, .5), 0 0 22px rgba(99, 132, 255, .18); backdrop-filter: blur(10px); animation: zoom 700ms ease-out; --stagger: on; --series: #4e8bd3, #c03f6e, #19b4ab, #d68518, #aa66f5, #3fac30; }\n.visual:hover { transform: scale(1.015); }\n.mark { rx: 6px; filter: drop-shadow(0 0 5px currentColor); }\n.mark:hover { filter: brightness(1.3); }\n"
+      }
+    ]
+  },
+  "filters": [
+    {
+      "id": "f-line",
+      "field": "line",
+      "label": "Product line",
+      "kind": "values"
+    },
+    {
+      "id": "f-continent",
+      "field": "continent",
+      "label": "Continent",
+      "kind": "values"
+    },
+    {
+      "id": "f-month",
+      "field": "month",
+      "label": "Month",
+      "kind": "values"
+    },
+    {
+      "id": "f-channel",
+      "field": "channel",
+      "label": "Sold through",
+      "kind": "values"
+    }
+  ],
+  "filters_at": "folded"
+}

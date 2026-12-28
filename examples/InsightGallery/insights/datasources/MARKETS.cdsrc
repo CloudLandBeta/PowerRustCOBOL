@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: Apache-2.0
+format = 1
+name   = "MARKETS"
+kind   = "sql"
+connection = "GALLERY"
+
+[table]
+name = "markets_rows"
+from = "market_figures"
+keys = ["id"]
+
+[[table.columns]]
+name = "id"
+type = "integer"
+hidden = true
+
+[[table.columns]]
+name = "country"
+type = "text"
+length = 13
+
+[[table.columns]]
+name = "region"
+type = "text"
+length = 27
+
+[[table.columns]]
+name = "company"
+type = "text"
+length = 15
+
+[[table.columns]]
+name = "actual"
+type = "decimal"
+
+[[table.columns]]
+name = "budget"
+type = "decimal"
+
+[[table.columns]]
+name = "last_year"
+type = "decimal"

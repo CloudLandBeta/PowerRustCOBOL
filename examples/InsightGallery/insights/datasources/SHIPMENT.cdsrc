@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: Apache-2.0
+format = 1
+name   = "SHIPMENT"
+kind   = "indexed"
+cidx   = "indexed/SHIPMENT.cidx"
+
+[table]
+name = "shipments_rows"
+keys = ["id"]
+
+[[table.columns]]
+name = "id"
+from = "SH-ID"
+type = "integer"
+index = "primary"
+hidden = true
+
+[[table.columns]]
+name = "country"
+from = "SH-COUNTRY"
+type = "text"
+length = 13
+
+[[table.columns]]
+name = "region"
+from = "SH-REGION"
+type = "text"
+length = 27
+
+[[table.columns]]
+name = "category"
+from = "SH-CATEGORY"
+type = "text"
+length = 11
+
+[[table.columns]]
+name = "carrier"
+from = "SH-CARRIER"
+type = "text"
+length = 4
+
+[[table.columns]]
+name = "units"
+from = "SH-UNITS"
+type = "integer"
+
+[[table.columns]]
+name = "value"
+from = "SH-VALUE"
+type = "decimal"
+
+[[table.columns]]
+name = "on_time_pct"
+from = "SH-ON-TIME-PCT"
+type = "integer"

@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
 
-use super::super::{example_project_manifest, CoboltApp, EXAMPLES};
+use super::super::{example_project_manifest, insight_examples_project, CoboltApp, EXAMPLES, INSIGHT_EXAMPLES};
 use super::{arg_str, Wait};
 
 /// Where the inspection plugin puts its answer.
@@ -631,8 +631,19 @@ impl CoboltApp {
     fn mcp_menu(&mut self, entry: &str) -> Result<Value, String> {
         let parts: Vec<&str> = entry.split(['/', '>', '▸']).map(str::trim).filter(|s| !s.is_empty()).collect();
         let ctx = self.egui_ctx.clone();
-        // Help/Examples/<name> opens one example.
+        // Help/Examples/<name> opens one example; Help/Examples/Insights/<name>, the gallery's project at one dashboard.
         if let Some(i) = parts.iter().position(|p| squash(p) == "examples") {
+            if parts.get(i + 1).is_some_and(|p| squash(p) == "insights") {
+                let names: Vec<&str> = INSIGHT_EXAMPLES.iter().map(|e| e.name).collect();
+                let Some(insight) = parts.last().and_then(|n| INSIGHT_EXAMPLES.iter().find(|e| squash(e.name) == squash(n) || e.id == *n)) else {
+                    return Err(format!("name the dashboard: Help/Examples/Insights/<name>, one of {}", names.join(", ")));
+                };
+                if insight_examples_project().and_then(example_project_manifest).is_none() {
+                    return Err("this installation ships no copy of InsightGallery".to_owned());
+                }
+                self.open_insight_example(insight);
+                return Ok(json!({ "done": format!("opened the dashboard {}", insight.name) }));
+            }
             let names: Vec<&str> = EXAMPLES.iter().map(|e| e.project).collect();
             let Some(name) = parts.get(i + 1) else {
                 return Err(format!("name the example: Help/Examples/<name>, one of {}", names.join(", ")));

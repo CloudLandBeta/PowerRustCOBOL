@@ -1,0 +1,67 @@
+{
+  "format": 1,
+  "name": "cash",
+  "label": "Cash",
+  "nodes": [
+    {
+      "id": "rows",
+      "kind": "source",
+      "source": "CASHBOOK"
+    },
+    {
+      "id": "out",
+      "kind": "output",
+      "inputs": [
+        "rows"
+      ],
+      "fields": [
+        {
+          "column": "month",
+          "label": "Month",
+          "role": "dimension"
+        },
+        {
+          "column": "week",
+          "label": "Week of the month",
+          "role": "dimension"
+        },
+        {
+          "column": "kind",
+          "label": "Movement",
+          "role": "dimension"
+        },
+        {
+          "column": "flow",
+          "label": "In or out",
+          "role": "dimension"
+        },
+        {
+          "column": "bank",
+          "label": "Bank",
+          "role": "dimension"
+        },
+        {
+          "column": "cash_in",
+          "label": "Money in",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "cash_out",
+          "label": "Money out",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "net",
+          "label": "Left over",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        }
+      ]
+    }
+  ]
+}

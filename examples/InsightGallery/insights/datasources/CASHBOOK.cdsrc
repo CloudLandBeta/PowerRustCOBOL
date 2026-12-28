@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: Apache-2.0
+format = 1
+name   = "CASHBOOK"
+kind   = "indexed"
+cidx   = "indexed/CASHBOOK.cidx"
+
+[table]
+name = "cash_rows"
+keys = ["id"]
+
+[[table.columns]]
+name = "id"
+from = "CA-ID"
+type = "integer"
+index = "primary"
+hidden = true
+
+[[table.columns]]
+name = "month"
+from = "CA-MONTH"
+type = "text"
+length = 3
+
+[[table.columns]]
+name = "week"
+from = "CA-WEEK"
+type = "text"
+length = 11
+
+[[table.columns]]
+name = "kind"
+from = "CA-KIND"
+type = "text"
+length = 18
+
+[[table.columns]]
+name = "flow"
+from = "CA-FLOW"
+type = "text"
+length = 3
+
+[[table.columns]]
+name = "bank"
+from = "CA-BANK"
+type = "text"
+length = 13
+
+[[table.columns]]
+name = "cash_in"
+from = "CA-CASH-IN"
+type = "decimal"
+
+[[table.columns]]
+name = "cash_out"
+from = "CA-CASH-OUT"
+type = "decimal"
+
+[[table.columns]]
+name = "net"
+from = "CA-NET"
+type = "decimal"

@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: Apache-2.0
+format = 1
+name   = "RESULTS"
+kind   = "sql"
+connection = "GALLERY"
+
+[table]
+name = "results_rows"
+from = "monthly_figures"
+keys = ["id"]
+
+[[table.columns]]
+name = "id"
+type = "integer"
+hidden = true
+
+[[table.columns]]
+name = "month"
+type = "text"
+length = 3
+
+[[table.columns]]
+name = "season"
+type = "text"
+length = 6
+
+[[table.columns]]
+name = "division"
+type = "text"
+length = 14
+
+[[table.columns]]
+name = "region"
+type = "text"
+length = 12
+
+[[table.columns]]
+name = "revenue"
+type = "decimal"
+
+[[table.columns]]
+name = "target"
+type = "decimal"
+
+[[table.columns]]
+name = "cost"
+type = "decimal"
+
+[[table.columns]]
+name = "profit"
+type = "decimal"
+
+[[table.columns]]
+name = "customers"
+type = "integer"
+
+[[table.columns]]
+name = "promoter"
+type = "integer"
+
+[[table.columns]]
+name = "kept_pct"
+type = "integer"

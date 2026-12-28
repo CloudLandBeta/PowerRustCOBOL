@@ -1,0 +1,118 @@
+{
+  "format": 1,
+  "name": "staff",
+  "label": "Staff",
+  "nodes": [
+    {
+      "id": "rows",
+      "kind": "source",
+      "source": "STAFFING"
+    },
+    {
+      "id": "out",
+      "kind": "output",
+      "inputs": [
+        "rows"
+      ],
+      "fields": [
+        {
+          "column": "month",
+          "label": "Month",
+          "role": "dimension"
+        },
+        {
+          "column": "department",
+          "label": "Department",
+          "role": "dimension"
+        },
+        {
+          "column": "role",
+          "label": "Role",
+          "role": "dimension"
+        },
+        {
+          "column": "age",
+          "label": "Age group",
+          "role": "dimension"
+        },
+        {
+          "column": "tenure",
+          "label": "Experience",
+          "role": "dimension"
+        },
+        {
+          "column": "mood",
+          "label": "Mood",
+          "role": "dimension"
+        },
+        {
+          "column": "overtime",
+          "label": "Hours",
+          "role": "dimension"
+        },
+        {
+          "column": "reason",
+          "label": "Reason for leaving",
+          "role": "dimension"
+        },
+        {
+          "column": "place",
+          "label": "Place of work",
+          "role": "dimension"
+        },
+        {
+          "column": "country",
+          "label": "Country",
+          "role": "dimension"
+        },
+        {
+          "column": "region",
+          "label": "State or region",
+          "role": "dimension"
+        },
+        {
+          "column": "happy_pct",
+          "label": "Happy at work, %",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "left_pct",
+          "label": "Left the company, %",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "extra_pct",
+          "label": "Works overtime, %",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "years",
+          "label": "Years with us",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "leavers",
+          "label": "People who left",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "people",
+          "label": "People",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        }
+      ]
+    }
+  ]
+}

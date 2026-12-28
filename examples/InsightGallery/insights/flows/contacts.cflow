@@ -1,0 +1,113 @@
+{
+  "format": 1,
+  "name": "contacts",
+  "label": "Contacts",
+  "nodes": [
+    {
+      "id": "rows",
+      "kind": "source",
+      "source": "CONTACTS"
+    },
+    {
+      "id": "out",
+      "kind": "output",
+      "inputs": [
+        "rows"
+      ],
+      "fields": [
+        {
+          "column": "month",
+          "label": "Month",
+          "role": "dimension"
+        },
+        {
+          "column": "weekday",
+          "label": "Weekday",
+          "role": "dimension"
+        },
+        {
+          "column": "daypart",
+          "label": "Time of day",
+          "role": "dimension"
+        },
+        {
+          "column": "channel",
+          "label": "Channel",
+          "role": "dimension"
+        },
+        {
+          "column": "queue",
+          "label": "Subject",
+          "role": "dimension"
+        },
+        {
+          "column": "topic",
+          "label": "Topic",
+          "role": "dimension"
+        },
+        {
+          "column": "team",
+          "label": "Team",
+          "role": "dimension"
+        },
+        {
+          "column": "mood",
+          "label": "Mood afterwards",
+          "role": "dimension"
+        },
+        {
+          "column": "country",
+          "label": "Country",
+          "role": "dimension"
+        },
+        {
+          "column": "region",
+          "label": "State or region",
+          "role": "dimension"
+        },
+        {
+          "column": "handle_min",
+          "label": "Minutes per contact",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "on_time_pct",
+          "label": "Answered in time, %",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "happy_pct",
+          "label": "Happy customers, %",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "solved_pct",
+          "label": "Solved the first time, %",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "gave_up_pct",
+          "label": "Gave up waiting, %",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "contacts",
+          "label": "Contacts",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        }
+      ]
+    }
+  ]
+}

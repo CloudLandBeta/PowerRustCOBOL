@@ -1,0 +1,81 @@
+{
+  "format": 1,
+  "name": "budget",
+  "label": "Budget",
+  "nodes": [
+    {
+      "id": "rows",
+      "kind": "source",
+      "source": "BUDGET"
+    },
+    {
+      "id": "out",
+      "kind": "output",
+      "inputs": [
+        "rows"
+      ],
+      "fields": [
+        {
+          "column": "company",
+          "label": "Company",
+          "role": "dimension"
+        },
+        {
+          "column": "account",
+          "label": "Account",
+          "role": "dimension"
+        },
+        {
+          "column": "side",
+          "label": "Income or expense",
+          "role": "dimension"
+        },
+        {
+          "column": "month",
+          "label": "Month",
+          "role": "dimension"
+        },
+        {
+          "column": "season",
+          "label": "Season",
+          "role": "dimension"
+        },
+        {
+          "column": "actual",
+          "label": "Actual",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "budget",
+          "label": "Budget",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "last_year",
+          "label": "Last year",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "profit",
+          "label": "Profit",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "plan_profit",
+          "label": "Planned profit",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        }
+      ]
+    }
+  ]
+}

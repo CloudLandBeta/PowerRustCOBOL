@@ -1567,6 +1567,9 @@ statement catches it like any other; with no `CATCH`, it reaches
   CloudFormation template the demo needs. It is the example to copy for an
   application that talks to the cloud; see *Example: PowerCloud* in the AWS
   chapter.
+- **Help ▸ Examples ▸ Insights** lists ten dashboards, two of each theme, and
+  opens the one you choose in Visual Insight Studio; see *InsightGallery — ten
+  dashboards to copy* below.
 
 The IDE finds each project itself, so you do not need to know where it lives:
 beside the executable in an installed build, or in the tree the IDE was built
@@ -1579,6 +1582,46 @@ never overwritten.
 
 > **Note.** Opening it replaces the project you currently have open, exactly as
 > *File ▸ Open Project* would. Save your work first.
+
+#### InsightGallery — ten dashboards to copy
+
+`examples/InsightGallery` is one project with ten insights. Each entry of
+**Help ▸ Examples ▸ Insights** opens the project, unless it is open already, and
+then Visual Insight Studio at that dashboard. The data comes from the project's
+Backend, which the IDE starts at the first visual that asks for it.
+
+| Theme | Dashboard | Look | What it shows |
+|---|---|---|---|
+| Healthcare | Emergency department | dark | who comes in and when, waits by urgency, reason and part of the day, what happens to each age group |
+| Healthcare | Patient encounters | light | care by department, doctor and reason, what it costs and who pays, who returns |
+| Financial | Actual vs. budget | light | revenue and spending against the budget by company, month and account |
+| Financial | Cash and receivables | dark | money in and out by week and month, who owes, how much and how late |
+| Management | Workforce and attrition | light | people by department, how they feel, who leaves and when |
+| Management | Inventory control | dark | stock by category and warehouse, what to order again, how parcels arrive |
+| Executive | Company overview | light | results by division and month against the target, a summary for the board |
+| Executive | Sales around the world | dark | sales by continent, country, product line and month, on maps of the world, Europe, the United States and Brazil |
+| Assorted | Business summary | dark | sales and profit by industry, product and customer size, what brings customers |
+| Assorted | Contact center | light | contacts by hour and channel, how fast and how well they are answered |
+
+Each has two or three pages, with KPI cards, charts, maps, tables, a text with
+the findings worked out from the data, and filters on the left. The maps are of
+the United States, Brazil, Spain and France, except where the table says
+otherwise. What to look at when you make your own:
+
+- **Titles that ask what the visual answers** (*Which weeks are the tightest?*),
+  with the unit in the title and words, never codes or numbers, as categories.
+- **A percentage kept as a column of 0 and 100**, shown as its average: *Seen in
+  time* and *Repeat customers* are made that way, and stay right under any filter.
+- **A moving background and visuals that answer the pointer**, set under
+  **Styles**. A reader who asked the system for less motion sees neither move.
+- **Another theme on each page**, of the same light or dark family.
+
+Eight tables are indexed files with `storage` memory and `persistence="true"`:
+they are read from memory and saved to `data/*.dat`. The other seven are tables
+of the SQLite database `data/gallery.db`, reached through the project's
+`GALLERY` connection. Every name and number in them is invented. Each table has
+a query of its own under **Queries**, which is what the visuals read, so
+pointing a query at your own table brings its dashboard with it.
 
 #### PowerChat — a chatbot to copy
 

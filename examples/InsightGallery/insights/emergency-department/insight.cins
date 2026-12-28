@@ -1,0 +1,929 @@
+{
+  "format": 1,
+  "id": "emergency-department",
+  "name": "Emergency department",
+  "pages": [
+    {
+      "id": "overview",
+      "name": "Who comes in, and when",
+      "visuals": [
+        {
+          "id": "v01",
+          "query": "q-visits",
+          "type": "kpi",
+          "title": "Visits this year",
+          "titleAuto": false,
+          "measure": "visits",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#da282d",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#da282d",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#da282d",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v02",
+          "query": "q-visits",
+          "type": "kpi",
+          "title": "Average minutes to see a doctor",
+          "titleAuto": false,
+          "measure": "wait_min",
+          "agg": {
+            "measure": "avg"
+          },
+          "captions": {
+            "measure": "{}"
+          },
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#14b095",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#14b095",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#14b095",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 2,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v03",
+          "query": "q-visits",
+          "type": "kpi",
+          "title": "Average minutes, door to door",
+          "titleAuto": false,
+          "measure": "stay_min",
+          "agg": {
+            "measure": "avg"
+          },
+          "captions": {
+            "measure": "{}"
+          },
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#d86e08",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#d86e08",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#d86e08",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 4,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v04",
+          "query": "q-visits",
+          "type": "kpi",
+          "title": "Seen in time, %",
+          "titleAuto": false,
+          "measure": "seen_pct",
+          "agg": {
+            "measure": "avg"
+          },
+          "captions": {
+            "measure": "{}"
+          },
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#4696da",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#4696da",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#4696da",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 6,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v05",
+          "query": "q-visits",
+          "type": "kpi",
+          "title": "Stayed over four hours, %",
+          "titleAuto": false,
+          "measure": "long_pct",
+          "agg": {
+            "measure": "avg"
+          },
+          "captions": {
+            "measure": "{}"
+          },
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#b7983a",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#b7983a",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#b7983a",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 8,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v06",
+          "query": "q-visits",
+          "type": "kpi",
+          "title": "Patients admitted",
+          "titleAuto": false,
+          "measure": "visits",
+          "sort": "natural",
+          "limit": 0,
+          "where": {
+            "outcome": "Admitted"
+          },
+          "style": {
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#bf47a2",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#bf47a2",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#bf47a2",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 10,
+              "y": 0,
+              "w": 2,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v07",
+          "query": "q-visits",
+          "type": "map",
+          "title": "Which states do patients come from?",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "visits",
+          "sort": "desc",
+          "limit": 0,
+          "map": "US",
+          "where": {
+            "country": "United States"
+          },
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 2,
+              "w": 5,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v08",
+          "query": "q-visits",
+          "type": "column",
+          "title": "How do visits rise and fall over the year?",
+          "titleAuto": false,
+          "dim": "month",
+          "dim2": "outcome",
+          "measure": "visits",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "lift",
+            "markHover": "grow"
+          },
+          "layout": {
+            "desktop": {
+              "x": 5,
+              "y": 2,
+              "w": 4,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v09",
+          "query": "q-visits",
+          "type": "donut",
+          "title": "How urgent are the cases?",
+          "titleAuto": false,
+          "dim": "urgency",
+          "measure": "visits",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "lift",
+            "markHover": "grow"
+          },
+          "layout": {
+            "desktop": {
+              "x": 9,
+              "y": 2,
+              "w": 3,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v10",
+          "query": "q-visits",
+          "type": "heatmap",
+          "title": "When is the waiting room full?",
+          "titleAuto": false,
+          "dim": "daypart",
+          "dim2": "weekday",
+          "measure": "visits",
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 8,
+              "w": 7,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v11",
+          "query": "q-visits",
+          "type": "bar",
+          "title": "What brings people in?",
+          "titleAuto": false,
+          "dim": "reason",
+          "measure": "visits",
+          "sort": "desc",
+          "limit": 0,
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 7,
+              "y": 8,
+              "w": 5,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v12",
+          "query": "q-visits",
+          "type": "narrative",
+          "title": "What stands out",
+          "titleAuto": false,
+          "measure": "visits",
+          "sort": "natural",
+          "limit": 0,
+          "text": "The emergency department saw **[visits]** visits.\n\n- The hardest day is **[weekday:highest]**, and the hardest time is **[daypart:highest]**.\n- **[reason:highest]** brings in [visits:highest%:reason] of the patients.\n- The largest age group is **[age:highest]**; the smallest is **[age:lowest]**.",
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 14,
+              "w": 4,
+              "h": 4
+            }
+          }
+        },
+        {
+          "id": "v13",
+          "query": "q-visits",
+          "type": "table",
+          "title": "How long does each complaint wait?",
+          "titleAuto": false,
+          "dim": "reason",
+          "measure": "visits",
+          "measure2": "wait_min",
+          "measure3": "seen_pct",
+          "agg": {
+            "measure2": "avg",
+            "measure3": "avg"
+          },
+          "captions": {
+            "measure2": "{}",
+            "measure3": "{}"
+          },
+          "sort": "desc",
+          "limit": 0,
+          "style": {
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 4,
+              "y": 14,
+              "w": 8,
+              "h": 4
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "waiting",
+      "name": "Waiting times and outcomes",
+      "visuals": [
+        {
+          "id": "v14",
+          "query": "q-visits",
+          "type": "kpi",
+          "title": "Life-threatening cases",
+          "titleAuto": false,
+          "measure": "visits",
+          "sort": "natural",
+          "limit": 0,
+          "where": {
+            "urgency": "Life-threatening"
+          },
+          "style": {
+            "theme": "neon",
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#da282d",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#da282d",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#da282d",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 0,
+              "w": 4,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v15",
+          "query": "q-visits",
+          "type": "kpi",
+          "title": "Left without being cared for",
+          "titleAuto": false,
+          "measure": "visits",
+          "sort": "natural",
+          "limit": 0,
+          "where": {
+            "outcome": "Left without care"
+          },
+          "style": {
+            "theme": "neon",
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#14b095",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#14b095",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#14b095",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 4,
+              "y": 0,
+              "w": 4,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v16",
+          "query": "q-visits",
+          "type": "kpi",
+          "title": "Moved to another hospital",
+          "titleAuto": false,
+          "measure": "visits",
+          "sort": "natural",
+          "limit": 0,
+          "where": {
+            "outcome": "Moved to another hospital"
+          },
+          "style": {
+            "theme": "neon",
+            "hover": "grow",
+            "markHover": "bright",
+            "layers": [
+              {
+                "kind": "linear",
+                "angle": 135,
+                "stops": [
+                  {
+                    "color": "#d86e08",
+                    "alpha": 0.3,
+                    "at": 0
+                  },
+                  {
+                    "color": "#d86e08",
+                    "alpha": 0.04,
+                    "at": 75
+                  }
+                ]
+              }
+            ],
+            "border": {
+              "color": "#d86e08",
+              "alpha": 0.55,
+              "width": 1
+            },
+            "idle": "none"
+          },
+          "layout": {
+            "desktop": {
+              "x": 8,
+              "y": 0,
+              "w": 4,
+              "h": 2
+            }
+          }
+        },
+        {
+          "id": "v17",
+          "query": "q-visits",
+          "type": "bar",
+          "title": "Do the most urgent wait the least? Average minutes",
+          "titleAuto": false,
+          "dim": "urgency",
+          "measure": "wait_min",
+          "agg": {
+            "measure": "avg"
+          },
+          "captions": {
+            "measure": "{}"
+          },
+          "sort": "natural",
+          "limit": 0,
+          "style": {
+            "theme": "neon",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 2,
+              "w": 5,
+              "h": 5
+            }
+          }
+        },
+        {
+          "id": "v18",
+          "query": "q-visits",
+          "type": "column",
+          "title": "What happens to each age group?",
+          "titleAuto": false,
+          "dim": "age",
+          "dim2": "outcome",
+          "measure": "visits",
+          "sort": "natural",
+          "limit": 0,
+          "labels": false,
+          "style": {
+            "theme": "neon",
+            "hover": "lift",
+            "markHover": "grow"
+          },
+          "layout": {
+            "desktop": {
+              "x": 5,
+              "y": 2,
+              "w": 7,
+              "h": 5
+            }
+          }
+        },
+        {
+          "id": "v19",
+          "query": "q-visits",
+          "type": "map",
+          "title": "Visits in Brazil",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "visits",
+          "sort": "desc",
+          "limit": 0,
+          "map": "BR",
+          "where": {
+            "country": "Brazil"
+          },
+          "style": {
+            "theme": "neon",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 7,
+              "w": 4,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v20",
+          "query": "q-visits",
+          "type": "map",
+          "title": "Visits in Spain",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "visits",
+          "sort": "desc",
+          "limit": 0,
+          "map": "ES.regions",
+          "where": {
+            "country": "Spain"
+          },
+          "style": {
+            "theme": "neon",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 4,
+              "y": 7,
+              "w": 4,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v21",
+          "query": "q-visits",
+          "type": "map",
+          "title": "Visits in France",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "visits",
+          "sort": "desc",
+          "limit": 0,
+          "map": "FR.regions",
+          "where": {
+            "country": "France"
+          },
+          "style": {
+            "theme": "neon",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 8,
+              "y": 7,
+              "w": 4,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v22",
+          "query": "q-visits",
+          "type": "line",
+          "title": "Which part of the day waits longest? Average minutes",
+          "titleAuto": false,
+          "dim": "month",
+          "dim2": "daypart",
+          "measure": "wait_min",
+          "agg": {
+            "measure": "avg"
+          },
+          "captions": {
+            "measure": "{}"
+          },
+          "sort": "natural",
+          "limit": 0,
+          "labels": false,
+          "style": {
+            "theme": "neon",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 0,
+              "y": 13,
+              "w": 7,
+              "h": 6
+            }
+          }
+        },
+        {
+          "id": "v23",
+          "query": "q-visits",
+          "type": "table",
+          "title": "Which states and regions wait longest?",
+          "titleAuto": false,
+          "dim": "region",
+          "measure": "visits",
+          "measure2": "wait_min",
+          "measure3": "long_pct",
+          "agg": {
+            "measure2": "avg",
+            "measure3": "avg"
+          },
+          "captions": {
+            "measure2": "{}",
+            "measure3": "{}"
+          },
+          "sort": "desc",
+          "limit": 14,
+          "style": {
+            "theme": "neon",
+            "hover": "lift",
+            "markHover": "bright"
+          },
+          "layout": {
+            "desktop": {
+              "x": 7,
+              "y": 13,
+              "w": 5,
+              "h": 6
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "q-visits",
+      "name": "Visits",
+      "source": "visits",
+      "lang": "sql",
+      "text": "SELECT v.month AS \"Month\",\n       v.weekday AS \"Weekday\",\n       v.daypart AS \"Time of day\",\n       v.urgency AS \"Urgency\",\n       v.reason AS \"Reason\",\n       v.age AS \"Age group\",\n       v.outcome AS \"Outcome\",\n       v.country AS \"Country\",\n       v.region AS \"State or region\",\n       v.wait_min AS \"Minutes waited\",\n       v.stay_min AS \"Minutes in the department\",\n       v.seen_pct AS \"Seen in time, %\",\n       v.long_pct AS \"Stayed over four hours, %\",\n       v.visits AS \"Visits\"\nFROM   visits AS v"
+    }
+  ],
+  "theme": {
+    "canvas": {
+      "kind": "anim",
+      "color": "#07090d",
+      "anim": "constellation",
+      "colors": [
+        "#fb5a5a",
+        "#34d399"
+      ],
+      "seconds": 45,
+      "strength": 0.5,
+      "layers": [
+        {
+          "kind": "linear",
+          "angle": 165,
+          "stops": [
+            {
+              "color": "#1b0b10",
+              "alpha": 1,
+              "at": 0
+            },
+            {
+              "color": "#06130f",
+              "alpha": 1,
+              "at": 100
+            }
+          ]
+        }
+      ]
+    },
+    "look": "Night shift",
+    "themes": [
+      {
+        "name": "Night shift",
+        "css": ".canvas { background: linear-gradient(165deg, #1b0b10, #06130f); --animation: constellation 45s 0.5 #fb5a5a #34d399; }\n.visual { background: linear-gradient(180deg, rgba(255, 255, 255, .06), transparent 60%), #0f131a; color: #f1f5f9; border: 1px solid rgba(148, 163, 184, .18); border-radius: 14px;\n  box-shadow: 0 14px 34px rgba(0, 0, 0, .55); animation: rise 600ms ease-out; --stagger: on; --series: #da282d, #14b095, #d86e08, #4696da, #b7983a, #bf47a2; }\n.visual:hover { transform: translateY(-5px); }\n.mark { rx: 4px; filter: drop-shadow(0 0 6px currentColor); }\n.mark:hover { filter: brightness(1.3); }\n"
+      }
+    ]
+  },
+  "filters": [
+    {
+      "id": "f-month",
+      "field": "month",
+      "label": "Month",
+      "kind": "values"
+    },
+    {
+      "id": "f-urgency",
+      "field": "urgency",
+      "label": "Urgency",
+      "kind": "values"
+    },
+    {
+      "id": "f-reason",
+      "field": "reason",
+      "label": "Reason",
+      "kind": "values"
+    },
+    {
+      "id": "f-age",
+      "field": "age",
+      "label": "Age group",
+      "kind": "values"
+    }
+  ],
+  "filters_at": "folded"
+}

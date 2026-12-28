@@ -1,0 +1,90 @@
+{
+  "format": 1,
+  "name": "results",
+  "label": "Results",
+  "nodes": [
+    {
+      "id": "rows",
+      "kind": "source",
+      "source": "RESULTS"
+    },
+    {
+      "id": "out",
+      "kind": "output",
+      "inputs": [
+        "rows"
+      ],
+      "fields": [
+        {
+          "column": "month",
+          "label": "Month",
+          "role": "dimension"
+        },
+        {
+          "column": "season",
+          "label": "Season",
+          "role": "dimension"
+        },
+        {
+          "column": "division",
+          "label": "Division",
+          "role": "dimension"
+        },
+        {
+          "column": "region",
+          "label": "Region",
+          "role": "dimension"
+        },
+        {
+          "column": "revenue",
+          "label": "Revenue",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "target",
+          "label": "Target",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "cost",
+          "label": "Cost",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "profit",
+          "label": "Profit",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "customers",
+          "label": "New customers",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "promoter",
+          "label": "Would recommend us",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "kept_pct",
+          "label": "Customers kept, %",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        }
+      ]
+    }
+  ]
+}

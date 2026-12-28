@@ -1,0 +1,5 @@
+           SELECT EDVISITS ASSIGN TO "data/edvisits.dat"
+               ORGANIZATION IS INDEXED
+               ACCESS MODE IS DYNAMIC
+               RECORD KEY IS ED-ID
+               STORAGE MODE IS MEMORY WITH PERSISTENCE.

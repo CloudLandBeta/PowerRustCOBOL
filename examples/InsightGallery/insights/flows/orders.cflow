@@ -1,0 +1,98 @@
+{
+  "format": 1,
+  "name": "orders",
+  "label": "Orders",
+  "nodes": [
+    {
+      "id": "rows",
+      "kind": "source",
+      "source": "ORDERS"
+    },
+    {
+      "id": "out",
+      "kind": "output",
+      "inputs": [
+        "rows"
+      ],
+      "fields": [
+        {
+          "column": "month",
+          "label": "Month",
+          "role": "dimension"
+        },
+        {
+          "column": "segment",
+          "label": "Customer size",
+          "role": "dimension"
+        },
+        {
+          "column": "industry",
+          "label": "Industry",
+          "role": "dimension"
+        },
+        {
+          "column": "product",
+          "label": "Product",
+          "role": "dimension"
+        },
+        {
+          "column": "won",
+          "label": "Won through",
+          "role": "dimension"
+        },
+        {
+          "column": "country",
+          "label": "Country",
+          "role": "dimension"
+        },
+        {
+          "column": "region",
+          "label": "State or region",
+          "role": "dimension"
+        },
+        {
+          "column": "sales",
+          "label": "Sales",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "target",
+          "label": "Target",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "profit",
+          "label": "Profit",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "licenses",
+          "label": "Licenses",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "repeat_pct",
+          "label": "Repeat customers, %",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "orders",
+          "label": "Orders",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        }
+      ]
+    }
+  ]
+}

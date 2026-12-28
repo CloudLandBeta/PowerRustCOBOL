@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: Apache-2.0
+format = 1
+name   = "STAFFING"
+kind   = "indexed"
+cidx   = "indexed/STAFFING.cidx"
+
+[table]
+name = "staff_rows"
+keys = ["id"]
+
+[[table.columns]]
+name = "id"
+from = "ST-ID"
+type = "integer"
+index = "primary"
+hidden = true
+
+[[table.columns]]
+name = "month"
+from = "ST-MONTH"
+type = "text"
+length = 3
+
+[[table.columns]]
+name = "department"
+from = "ST-DEPARTMENT"
+type = "text"
+length = 11
+
+[[table.columns]]
+name = "role"
+from = "ST-ROLE"
+type = "text"
+length = 10
+
+[[table.columns]]
+name = "age"
+from = "ST-AGE"
+type = "text"
+length = 16
+
+[[table.columns]]
+name = "tenure"
+from = "ST-TENURE"
+type = "text"
+length = 11
+
+[[table.columns]]
+name = "mood"
+from = "ST-MOOD"
+type = "text"
+length = 12
+
+[[table.columns]]
+name = "overtime"
+from = "ST-OVERTIME"
+type = "text"
+length = 14
+
+[[table.columns]]
+name = "reason"
+from = "ST-REASON"
+type = "text"
+length = 13
+
+[[table.columns]]
+name = "place"
+from = "ST-PLACE"
+type = "text"
+length = 6
+
+[[table.columns]]
+name = "country"
+from = "ST-COUNTRY"
+type = "text"
+length = 13
+
+[[table.columns]]
+name = "region"
+from = "ST-REGION"
+type = "text"
+length = 27
+
+[[table.columns]]
+name = "happy_pct"
+from = "ST-HAPPY-PCT"
+type = "integer"
+
+[[table.columns]]
+name = "left_pct"
+from = "ST-LEFT-PCT"
+type = "integer"
+
+[[table.columns]]
+name = "extra_pct"
+from = "ST-EXTRA-PCT"
+type = "integer"
+
+[[table.columns]]
+name = "years"
+from = "ST-YEARS"
+type = "integer"
+
+[[table.columns]]
+name = "leavers"
+from = "ST-LEAVERS"
+type = "integer"
+
+[[table.columns]]
+name = "people"
+from = "ST-PEOPLE"
+type = "integer"

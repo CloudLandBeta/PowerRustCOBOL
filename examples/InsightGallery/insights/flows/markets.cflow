@@ -1,0 +1,57 @@
+{
+  "format": 1,
+  "name": "markets",
+  "label": "Markets",
+  "nodes": [
+    {
+      "id": "rows",
+      "kind": "source",
+      "source": "MARKETS"
+    },
+    {
+      "id": "out",
+      "kind": "output",
+      "inputs": [
+        "rows"
+      ],
+      "fields": [
+        {
+          "column": "country",
+          "label": "Country",
+          "role": "dimension"
+        },
+        {
+          "column": "region",
+          "label": "State or region",
+          "role": "dimension"
+        },
+        {
+          "column": "company",
+          "label": "Company",
+          "role": "dimension"
+        },
+        {
+          "column": "actual",
+          "label": "Actual revenue",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "budget",
+          "label": "Budgeted revenue",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "last_year",
+          "label": "Last year",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        }
+      ]
+    }
+  ]
+}

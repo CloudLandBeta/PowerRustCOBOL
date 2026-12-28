@@ -1,0 +1,5 @@
+           SELECT STAFFING ASSIGN TO "data/staffing.dat"
+               ORGANIZATION IS INDEXED
+               ACCESS MODE IS DYNAMIC
+               RECORD KEY IS ST-ID
+               STORAGE MODE IS MEMORY WITH PERSISTENCE.

@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: Apache-2.0
+format = 1
+name   = "BUDGET"
+kind   = "sql"
+connection = "GALLERY"
+
+[table]
+name = "budget_rows"
+from = "ledger_lines"
+keys = ["id"]
+
+[[table.columns]]
+name = "id"
+type = "integer"
+hidden = true
+
+[[table.columns]]
+name = "company"
+type = "text"
+length = 15
+
+[[table.columns]]
+name = "account"
+type = "text"
+length = 13
+
+[[table.columns]]
+name = "side"
+type = "text"
+length = 7
+
+[[table.columns]]
+name = "month"
+type = "text"
+length = 3
+
+[[table.columns]]
+name = "season"
+type = "text"
+length = 6
+
+[[table.columns]]
+name = "actual"
+type = "decimal"
+
+[[table.columns]]
+name = "budget"
+type = "decimal"
+
+[[table.columns]]
+name = "last_year"
+type = "decimal"
+
+[[table.columns]]
+name = "profit"
+type = "decimal"
+
+[[table.columns]]
+name = "plan_profit"
+type = "decimal"

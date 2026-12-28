@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.315 — 2026-12-26
+
+**New: ten example dashboards, under Help > Examples > Insights.**
+
+- Two of each theme: *Emergency department* and *Patient encounters* (Healthcare), *Actual vs. budget* and *Cash and receivables* (Financial), *Workforce and attrition* and *Inventory control* (Management), *Company overview* and *Sales around the world* (Executive), *Business summary* and *Contact center* (Assorted). Half are dark and half are light.
+- Each has two or three pages with nine or ten KPIs, five to eight charts, four maps, two tables, a text that says what the numbers mean, and three or four filters. Its background moves, its cards and marks answer the pointer, and each page wears another theme.
+- The maps are of the United States, Brazil, Spain and France, by state or region. *Sales around the world* has the world and Europe in place of the last two.
+- They are one project, `examples/InsightGallery`. Eight of its tables are indexed files kept in memory and saved to disk, seven are in a SQLite database. Every number in them is invented.
+- An entry opens the project and shows its dashboard in Visual Insight Studio, ready to change. An agent opens one with the menu path `Help/Examples/Insights/<name>`.
+
 ## 2.1.314 — 2026-12-26
 
 **Fixed: `INSPECT … TALLYING` was slow on long items, and with it every dashboard's data (BUG-034); a counter named twice lost a count (BUG-035).**

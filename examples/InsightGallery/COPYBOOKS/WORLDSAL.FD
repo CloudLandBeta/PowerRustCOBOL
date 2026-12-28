@@ -1,0 +1,14 @@
+      *> Invented data for the gallery.
+       FD  WORLDSAL
+           RECORD CONTAINS 66 CHARACTERS.
+           01 WS-RECORD.
+               05 WS-ID PIC 9(4).
+               05 WS-COUNTRY PIC X(14).
+               05 WS-CONTINENT PIC X(13).
+               05 WS-LINE PIC X(9).
+               05 WS-MONTH PIC X(3).
+               05 WS-CHANNEL PIC X(8).
+               05 WS-REVENUE PIC S9(7)V99 USAGE IS COMP-3.
+               05 WS-LAST-YEAR PIC S9(7)V99 USAGE IS COMP-3.
+               05 WS-UNITS PIC 9(2).
+               05 WS-KEPT-PCT PIC 9(3).

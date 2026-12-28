@@ -1,0 +1,13 @@
+      *> Invented data for the gallery.
+       FD  RECEIVE
+           RECORD CONTAINS 89 CHARACTERS.
+           01 RE-RECORD.
+               05 RE-ID PIC 9(3).
+               05 RE-CUSTOMER PIC X(14).
+               05 RE-AGEING PIC X(15).
+               05 RE-SECTOR PIC X(8).
+               05 RE-COUNTRY PIC X(13).
+               05 RE-REGION PIC X(27).
+               05 RE-OPEN-AMOUNT PIC S9(7)V99 USAGE IS COMP-3.
+               05 RE-LATE-PCT PIC 9(3).
+               05 RE-INVOICES PIC 9(1).

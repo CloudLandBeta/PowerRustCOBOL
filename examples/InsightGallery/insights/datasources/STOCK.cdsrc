@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: Apache-2.0
+format = 1
+name   = "STOCK"
+kind   = "sql"
+connection = "GALLERY"
+
+[table]
+name = "stock_rows"
+from = "stock_levels"
+keys = ["id"]
+
+[[table.columns]]
+name = "id"
+type = "integer"
+hidden = true
+
+[[table.columns]]
+name = "month"
+type = "text"
+length = 3
+
+[[table.columns]]
+name = "warehouse"
+type = "text"
+length = 6
+
+[[table.columns]]
+name = "category"
+type = "text"
+length = 11
+
+[[table.columns]]
+name = "product"
+type = "text"
+length = 12
+
+[[table.columns]]
+name = "state"
+type = "text"
+length = 11
+
+[[table.columns]]
+name = "on_hand"
+type = "integer"
+
+[[table.columns]]
+name = "safety_stock"
+type = "integer"
+
+[[table.columns]]
+name = "sold"
+type = "integer"
+
+[[table.columns]]
+name = "stock_value"
+type = "decimal"
+
+[[table.columns]]
+name = "sales_value"
+type = "decimal"
+
+[[table.columns]]
+name = "low"
+type = "integer"

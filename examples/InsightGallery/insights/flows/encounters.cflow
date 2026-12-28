@@ -1,0 +1,101 @@
+{
+  "format": 1,
+  "name": "encounters",
+  "label": "Encounters",
+  "nodes": [
+    {
+      "id": "rows",
+      "kind": "source",
+      "source": "ENCOUNTERS"
+    },
+    {
+      "id": "out",
+      "kind": "output",
+      "inputs": [
+        "rows"
+      ],
+      "fields": [
+        {
+          "column": "month",
+          "label": "Month",
+          "role": "dimension"
+        },
+        {
+          "column": "department",
+          "label": "Department",
+          "role": "dimension"
+        },
+        {
+          "column": "reason",
+          "label": "Reason",
+          "role": "dimension"
+        },
+        {
+          "column": "provider",
+          "label": "Doctor",
+          "role": "dimension"
+        },
+        {
+          "column": "age",
+          "label": "Age group",
+          "role": "dimension"
+        },
+        {
+          "column": "kind",
+          "label": "Type of care",
+          "role": "dimension"
+        },
+        {
+          "column": "payer",
+          "label": "Who pays",
+          "role": "dimension"
+        },
+        {
+          "column": "country",
+          "label": "Country",
+          "role": "dimension"
+        },
+        {
+          "column": "region",
+          "label": "State or region",
+          "role": "dimension"
+        },
+        {
+          "column": "days",
+          "label": "Nights in hospital",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "charges",
+          "label": "Charges, $ thousand",
+          "role": "measure",
+          "agg": "sum",
+          "format": "dec"
+        },
+        {
+          "column": "happy_pct",
+          "label": "Satisfied, %",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "back_pct",
+          "label": "Came back within a month, %",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        },
+        {
+          "column": "patients",
+          "label": "Encounters",
+          "role": "measure",
+          "agg": "sum",
+          "format": "int"
+        }
+      ]
+    }
+  ]
+}

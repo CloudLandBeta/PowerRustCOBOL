@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: Apache-2.0
+format = 1
+name   = "ENCOUNTERS"
+kind   = "sql"
+connection = "GALLERY"
+
+[table]
+name = "encounters_rows"
+from = "encounter_log"
+keys = ["id"]
+
+[[table.columns]]
+name = "id"
+type = "integer"
+hidden = true
+
+[[table.columns]]
+name = "month"
+type = "text"
+length = 3
+
+[[table.columns]]
+name = "department"
+type = "text"
+length = 16
+
+[[table.columns]]
+name = "reason"
+type = "text"
+length = 17
+
+[[table.columns]]
+name = "provider"
+type = "text"
+length = 16
+
+[[table.columns]]
+name = "age"
+type = "text"
+length = 12
+
+[[table.columns]]
+name = "kind"
+type = "text"
+length = 13
+
+[[table.columns]]
+name = "payer"
+type = "text"
+length = 11
+
+[[table.columns]]
+name = "country"
+type = "text"
+length = 13
+
+[[table.columns]]
+name = "region"
+type = "text"
+length = 27
+
+[[table.columns]]
+name = "days"
+type = "integer"
+
+[[table.columns]]
+name = "charges"
+type = "decimal"
+
+[[table.columns]]
+name = "happy_pct"
+type = "integer"
+
+[[table.columns]]
+name = "back_pct"
+type = "integer"
+
+[[table.columns]]
+name = "patients"
+type = "integer"

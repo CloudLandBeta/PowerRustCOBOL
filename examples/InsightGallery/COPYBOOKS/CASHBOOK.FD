@@ -1,0 +1,13 @@
+      *> Invented data for the gallery.
+       FD  CASHBOOK
+           RECORD CONTAINS 66 CHARACTERS.
+           01 CA-RECORD.
+               05 CA-ID PIC 9(3).
+               05 CA-MONTH PIC X(3).
+               05 CA-WEEK PIC X(11).
+               05 CA-KIND PIC X(18).
+               05 CA-FLOW PIC X(3).
+               05 CA-BANK PIC X(13).
+               05 CA-CASH-IN PIC S9(7)V99 USAGE IS COMP-3.
+               05 CA-CASH-OUT PIC S9(7)V99 USAGE IS COMP-3.
+               05 CA-NET PIC S9(7)V99 USAGE IS COMP-3.

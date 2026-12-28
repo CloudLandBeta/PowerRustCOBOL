@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: Apache-2.0
+format = 1
+name   = "ORDERS"
+kind   = "sql"
+connection = "GALLERY"
+
+[table]
+name = "orders_rows"
+from = "order_book"
+keys = ["id"]
+
+[[table.columns]]
+name = "id"
+type = "integer"
+hidden = true
+
+[[table.columns]]
+name = "month"
+type = "text"
+length = 3
+
+[[table.columns]]
+name = "segment"
+type = "text"
+length = 10
+
+[[table.columns]]
+name = "industry"
+type = "text"
+length = 9
+
+[[table.columns]]
+name = "product"
+type = "text"
+length = 16
+
+[[table.columns]]
+name = "won"
+type = "text"
+length = 10
+
+[[table.columns]]
+name = "country"
+type = "text"
+length = 13
+
+[[table.columns]]
+name = "region"
+type = "text"
+length = 27
+
+[[table.columns]]
+name = "sales"
+type = "decimal"
+
+[[table.columns]]
+name = "target"
+type = "decimal"
+
+[[table.columns]]
+name = "profit"
+type = "decimal"
+
+[[table.columns]]
+name = "licenses"
+type = "integer"
+
+[[table.columns]]
+name = "repeat_pct"
+type = "integer"
+
+[[table.columns]]
+name = "orders"
+type = "integer"

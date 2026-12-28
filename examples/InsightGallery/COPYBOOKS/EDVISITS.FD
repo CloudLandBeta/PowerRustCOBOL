@@ -1,0 +1,19 @@
+      *> Invented data for the gallery.
+       FD  EDVISITS
+           RECORD CONTAINS 152 CHARACTERS.
+           01 ED-RECORD.
+               05 ED-ID PIC 9(4).
+               05 ED-MONTH PIC X(3).
+               05 ED-WEEKDAY PIC X(9).
+               05 ED-DAYPART PIC X(13).
+               05 ED-URGENCY PIC X(16).
+               05 ED-REASON PIC X(17).
+               05 ED-AGE PIC X(12).
+               05 ED-OUTCOME PIC X(25).
+               05 ED-COUNTRY PIC X(13).
+               05 ED-REGION PIC X(27).
+               05 ED-WAIT-MIN PIC 9(3).
+               05 ED-STAY-MIN PIC 9(3).
+               05 ED-SEEN-PCT PIC 9(3).
+               05 ED-LONG-PCT PIC 9(3).
+               05 ED-VISITS PIC 9(1).

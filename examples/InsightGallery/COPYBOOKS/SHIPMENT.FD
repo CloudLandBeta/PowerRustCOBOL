@@ -1,0 +1,12 @@
+      *> Invented data for the gallery.
+       FD  SHIPMENT
+           RECORD CONTAINS 70 CHARACTERS.
+           01 SH-RECORD.
+               05 SH-ID PIC 9(3).
+               05 SH-COUNTRY PIC X(13).
+               05 SH-REGION PIC X(27).
+               05 SH-CATEGORY PIC X(11).
+               05 SH-CARRIER PIC X(4).
+               05 SH-UNITS PIC 9(4).
+               05 SH-VALUE PIC S9(7)V99 USAGE IS COMP-3.
+               05 SH-ON-TIME-PCT PIC 9(3).

@@ -1,0 +1,10 @@
+      *> Invented data for the gallery.
+       FD  PLACES
+           RECORD CONTAINS 59 CHARACTERS.
+           01 PL-RECORD.
+               05 PL-ID PIC 9(3).
+               05 PL-COUNTRY PIC X(13).
+               05 PL-REGION PIC X(27).
+               05 PL-LINE PIC X(9).
+               05 PL-REVENUE PIC S9(7)V99 USAGE IS COMP-3.
+               05 PL-UNITS PIC 9(2).
