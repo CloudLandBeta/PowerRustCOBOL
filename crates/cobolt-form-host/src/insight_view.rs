@@ -220,9 +220,10 @@ pub fn covered(view: egui::Rect, above: &[egui::Rect]) -> bool {
 /// The rectangles of the areas egui drew above `layer` in the last frame: every visible area of a
 /// higher order (popups, menus, tooltips, modals). A form's other windows are viewports of their
 /// own, each with its own native window, so a window of the same order never covers this one.
-pub fn areas_above(ctx: &egui::Context, layer: egui::LayerId) -> Vec<egui::Rect> {
+/// `own` is an area that is not counted: the one the Viewer itself is drawn in when it is fullscreen.
+pub fn areas_above(ctx: &egui::Context, layer: egui::LayerId, own: egui::Id) -> Vec<egui::Rect> {
     ctx.memory(|m| {
-        let mut above: Vec<egui::LayerId> = m.areas().visible_layer_ids().into_iter().filter(|l| l.order > layer.order).collect();
+        let mut above: Vec<egui::LayerId> = m.areas().visible_layer_ids().into_iter().filter(|l| l.order > layer.order && l.id != own).collect();
         above.sort_by_key(|l| (l.order, l.id.value()));
         above.into_iter().filter_map(|l| m.area_rect(l.id)).collect()
     })
@@ -642,7 +643,6 @@ pub mod native {
         for slot in views.open.values_mut() {
             slot.seen = false;
         }
-        let above = areas_above(ctx, egui::LayerId::background());
         for f in found {
             let key = key_of(&f);
             if !views.open.contains_key(&key) {
@@ -659,6 +659,7 @@ pub mod native {
             match f.rect {
                 Some(r) => {
                     let zoom = ctx.zoom_factor();
+                    let above = areas_above(ctx, egui::LayerId::background(), cobolt_forms::render::viewer_fullscreen_area(&f.ctrl_id));
                     slot.view.place(zoom, r, covered(r, &above));
                 }
                 None => slot.view.hide(),
@@ -758,6 +759,34 @@ mod tests {
         assert!(!covered(Rect::NOTHING, &[menu_over]), "a Viewer with no rectangle has nothing to hide");
     }
 
+    /// BUG-042: in fullscreen a Viewer is drawn in an area above the form. It hid the Viewer's own insight, so the
+    /// screen showed an empty page; a menu over it, or another Viewer in fullscreen, still hides it.
+    #[test]
+    fn a_fullscreen_viewers_own_area_does_not_hide_its_insight() {
+        let ctx = egui::Context::default();
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
+        let content = Rect::from_min_max(pos2(0.0, 34.0), pos2(800.0, 578.0));
+        let hidden = |viewer: &str, menu: bool| {
+            let mut out = false;
+            for _ in 0..3 {
+                let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+                let mut frame = ctx.run_ui(input, |ui| {
+                    let ctx = ui.ctx().clone();
+                    egui::Area::new(cobolt_forms::render::viewer_fullscreen_area("VWR-1")).order(egui::Order::Foreground).fixed_pos(screen.min).show(&ctx, |ui| ui.allocate_rect(screen, egui::Sense::hover()));
+                    if menu {
+                        egui::Area::new(egui::Id::new("menu")).order(egui::Order::Foreground).fixed_pos(pos2(100.0, 100.0)).show(&ctx, |ui| ui.allocate_exact_size(egui::vec2(120.0, 80.0), egui::Sense::hover()));
+                    }
+                });
+                frame.textures_delta.clear();
+                out = covered(content, &areas_above(&ctx, egui::LayerId::background(), cobolt_forms::render::viewer_fullscreen_area(viewer)));
+            }
+            out
+        };
+        assert!(!hidden("vwr-1", false), "its own insight is shown");
+        assert!(hidden("VWR-2", false), "another Viewer's, under it, is not");
+        assert!(hidden("VWR-1", true), "and a menu over it hides it, as in a window");
+    }
+
     #[test]
     fn the_areas_above_a_layer_are_those_of_a_higher_order() {
         let ctx = egui::Context::default();
@@ -769,7 +798,7 @@ mod tests {
                 egui::Area::new(egui::Id::new("menu")).order(egui::Order::Foreground).fixed_pos(pos2(10.0, 10.0)).show(&ctx, |ui| {
                     ui.label("a menu item");
                 });
-                drawn = Some(areas_above(&ctx, viewer));
+                drawn = Some(areas_above(&ctx, viewer, egui::Id::NULL));
             });
             out.textures_delta.clear();
         }
@@ -777,7 +806,7 @@ mod tests {
         assert_eq!(above.len(), 1, "{above:?}");
         assert!(above[0].min == pos2(10.0, 10.0), "{above:?}");
         // Nothing is above the topmost layer.
-        assert!(areas_above(&ctx, egui::LayerId::new(egui::Order::Debug, egui::Id::new("top"))).is_empty());
+        assert!(areas_above(&ctx, egui::LayerId::new(egui::Order::Debug, egui::Id::new("top")), egui::Id::NULL).is_empty());
     }
 
     #[test]

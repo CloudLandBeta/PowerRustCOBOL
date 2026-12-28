@@ -1,6 +1,10 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.320 — 2026-12-26
+
+- Fixed: an insight in the Viewer of a desktop form showed nothing in fullscreen (BUG-042). Fullscreen draws the Viewer above the form, and the insight's page was hidden under it, as it is under an open menu.
+
 ## 2.1.319 — 2026-12-26
 
 **New: six example reports made to be printed, under Help > Examples > Insights.**

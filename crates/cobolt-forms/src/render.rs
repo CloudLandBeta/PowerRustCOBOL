@@ -6328,8 +6328,7 @@ fn viewer_fullscreen_overlay(
         return;
     }
 
-    let area_id = egui::Id::new(("viewer-fullscreen-area", id));
-    egui::Area::new(area_id)
+    egui::Area::new(viewer_fullscreen_area(&ctrl.id))
         .order(egui::Order::Foreground)
         .fixed_pos(screen.min)
         .constrain(false)
@@ -6405,6 +6404,12 @@ fn viewer_fullscreen_overlay(
         });
 }
 
+
+/// The area the Viewer `ctrl_id` covers its window with in fullscreen: what is drawn in it is that Viewer, so a host
+/// that hides a native view under whatever is drawn above it does not count this one.
+pub fn viewer_fullscreen_area(ctrl_id: &str) -> egui::Id {
+    egui::Id::new(("viewer-fullscreen-area", ctrl_id.to_ascii_uppercase()))
+}
 
 /// Give the window back when a Viewer stops being fullscreen.
 ///
