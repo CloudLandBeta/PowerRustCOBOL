@@ -40,6 +40,8 @@ pub struct Asked {
     pub now: String,
     /// A field and its values separated by commas, or on a number or a date `FROM..TO`.
     pub filters: Vec<(String, String)>,
+    /// A parameter of the insight and its values separated by commas ([`crate::parameters`]).
+    pub params: Vec<(String, String)>,
     /// A file for each value of this field, of a paper report page.
     pub split_by: Option<String>,
     /// The folder, or without a split a `.pdf` file.
@@ -94,7 +96,8 @@ pub struct Job {
 impl Job {
     /// Finds the page `asked` names in the version this Backend serves under `root`.
     pub fn open(root: &Path, asked: &Asked, drafts: Drafts) -> Result<Job, String> {
-        let (doc, version) = printable(root, &asked.insight, &asked.version, drafts).map_err(|e| e.message)?;
+        let (mut doc, version) = printable(root, &asked.insight, &asked.version, drafts).map_err(|e| e.message)?;
+        give(&mut doc, &asked.params)?;
         let page = page_of(&doc, &asked.page)?;
         let slicers = slicers(&doc, &doc.insight.pages[page], &asked.filters, &asked.now)?;
         let shown = &doc.insight.pages[page];
@@ -221,6 +224,19 @@ fn page_of(doc: &PlayerDoc, asked: &str) -> Result<usize, String> {
     })
 }
 
+/// Gives `doc` its parameters. Whoever prints names them on purpose, so one it does not have is refused here.
+fn give(doc: &mut PlayerDoc, params: &[(String, String)]) -> Result<(), String> {
+    let mut given = crate::parameters::Given::new();
+    for (name, text) in params {
+        let name = name.trim().to_ascii_lowercase();
+        if !doc.insight.parameters.iter().any(|p| p.name == name) {
+            return Err(format!("The insight {} has no parameter {}.", doc.insight.name, plain_name(&name)));
+        }
+        given.entry(name).or_default().extend(listed(text));
+    }
+    doc.give(&given).into_iter().next().map_or(Ok(()), Err)
+}
+
 /// The filters the page is printed with: the insight's own defaults, but on a field `filters` names, what they say. On a
 /// number or a date, `FROM..TO` is a range, either end of which may be left out.
 fn slicers(doc: &PlayerDoc, page: &Page, filters: &[(String, String)], now: &str) -> Result<Vec<Slicer>, String> {
@@ -316,10 +332,15 @@ fn file_name(page: &str, value: &str, taken: &mut HashSet<String>) -> String {
 /// The filters `INSIGHT-PRINT-REQUEST` has room for.
 pub const FILTERS: usize = 16;
 
+/// The parameters it has room for.
+pub const PARAMS: usize = 16;
+
 /// `INSIGHT-PRINT-REQUEST` as `COBOL::"INSIGHT-PRINT-OPEN"` reads the group: each field's width, in order, then
-/// [`FILTERS`] times [`FILTER_LAYOUT`]. `cobolt-codegen`'s copybook is the same layout; a test holds the two equal.
+/// [`FILTERS`] times [`FILTER_LAYOUT`], [`PARAM_COUNT`], and [`PARAMS`] times [`PARAM_LAYOUT`]. `cobolt-codegen`'s copybook is the same layout; a test holds the two equal.
 pub const REQUEST_LAYOUT: [(&str, usize); 5] = [("IP-VERSION", 16), ("IP-FOLDER", 256), ("IP-SPLIT-BY", 30), ("IP-LANGUAGE", 16), ("IP-FILTER-COUNT", 3)];
 pub const FILTER_LAYOUT: [(&str, usize); 2] = [("IP-F-FIELD", 30), ("IP-F-VALUES", 256)];
+pub const PARAM_COUNT: (&str, usize) = ("IP-PARAM-COUNT", 3);
+pub const PARAM_LAYOUT: [(&str, usize); 2] = [("IP-P-NAME", 30), ("IP-P-VALUES", 256)];
 
 /// Where the files go when `IP-FOLDER` is blank: a folder of its own in here for each print ([`own_folder`]).
 pub const FOLDER: &str = "data/prints";
@@ -384,11 +405,19 @@ pub fn open(insight: &str, page: &str, format: &str, request: &[u8], root: &str,
             String::from_utf8_lossy(&request[from..to]).trim_matches(|c: char| c == '\0' || c.is_whitespace()).to_string()
         };
         let [version, folder, split_by, language, count] = REQUEST_LAYOUT.map(|(_, width)| field(width));
-        let count: usize = if count.is_empty() { 0 } else { count.parse().map_err(|_| format!("IP-FILTER-COUNT is “{count}”, not a number."))? };
-        if count > FILTERS {
-            return refused(format!("IP-FILTER-COUNT is {count}: a report has at most {FILTERS} filters."));
-        }
-        let filters = (0..count).map(|_| (field(FILTER_LAYOUT[0].1), field(FILTER_LAYOUT[1].1))).collect();
+        let table = |field: &mut dyn FnMut(usize) -> String, name: &str, count: &str, most: usize, what: &str, layout: [(&str, usize); 2]| -> Result<Vec<(String, String)>, String> {
+            let count: usize = if count.is_empty() { 0 } else { count.parse().map_err(|_| format!("{name} is “{count}”, not a number."))? };
+            if count > most {
+                return refused(format!("{name} is {count}: a report has at most {most} {what}."));
+            }
+            let mut all: Vec<(String, String)> = (0..most).map(|_| (field(layout[0].1), field(layout[1].1))).collect();
+            all.truncate(count);
+            Ok(all)
+        };
+        let filters = table(&mut field, "IP-FILTER-COUNT", &count, FILTERS, "filters", FILTER_LAYOUT)?;
+        // A program compiled before parameters passes a shorter group: it gives none.
+        let count = field(PARAM_COUNT.1);
+        let params = table(&mut field, PARAM_COUNT.0, &count, PARAMS, "parameters", PARAM_LAYOUT)?;
         let named = if folder.is_empty() { own_folder() } else { in_data(&folder)? };
         let asked = Asked {
             insight: insight.trim().to_string(),
@@ -396,6 +425,7 @@ pub fn open(insight: &str, page: &str, format: &str, request: &[u8], root: &str,
             version: if version.is_empty() { "live".into() } else { version },
             now: now.to_string(),
             filters,
+            params,
             split_by: Some(split_by).filter(|f| !f.is_empty()),
             out: anchor(&named.to_string_lossy()).into(),
         };

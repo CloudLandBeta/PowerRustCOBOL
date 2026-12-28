@@ -104,6 +104,11 @@ fn a_paper_page_is_printed_as_the_identity_named_on_both_engines() {
         "text": "SELECT l.month, l.channel, l.revenue, c.region\nFROM ledger AS l\nJOIN customers AS c ON c.cust_id = l.cust_id" }));
     let titles: Vec<String> = doc["pages"][0]["visuals"].as_array().unwrap().iter().map(|v| v["title"].as_str().unwrap().to_owned()).collect();
     doc["pages"].as_array_mut().unwrap().push(paper());
+    doc["parameters"] = json!([{ "name": "period", "type": "text", "list": true }]);
+    if doc["filters"].is_null() {
+        doc["filters"] = json!([]);
+    }
+    doc["filters"].as_array_mut().unwrap().push(json!({ "id": "f-period", "field": "month", "label": "Month", "kind": "values", "param": { "value": "period" } }));
     std::fs::write(&cins, doc.to_string()).unwrap();
     std::fs::write(dir.join("backend/src/print-report.cbl"), REPORT).unwrap();
     let exports = dir.join("backend/exports.toml");
@@ -176,6 +181,11 @@ fn a_paper_page_is_printed_as_the_identity_named_on_both_engines() {
         assert_eq!(code, 0, "{which}: {said}{err}");
         let whole = texts(&Path::new(&months).join(&files[0])).0;
         assert_eq!(texts(Path::new(&one)).0[..3], whole[..3], "{which}: the filter and the split give the same rows");
+        // So does the parameter that filter is linked to.
+        let linked = to("linked.pdf");
+        let (code, said, err) = print(&[ID, "--page", "listing", "--version", "draft", "--as", "lee", "--claim", "regions=South", "--param", &format!("period={first}"), "--out", &linked], true);
+        assert_eq!(code, 0, "{which}: {said}{err}");
+        assert_eq!(texts(Path::new(&linked)).0, texts(Path::new(&one)).0, "{which}: the parameter and the filter give the same sheets");
 
         // An identity whose claims name no region sees no row, and its split writes no file.
         let none = to("none");
@@ -203,6 +213,7 @@ fn a_paper_page_is_printed_as_the_identity_named_on_both_engines() {
             (vec!["--page", "listing", "--version", "draft", "--split-by", "channel"], true, "does not print the field channel"),
             (vec!["--page", "listing", "--version", "draft", "--filter", "colour=red"], true, "A filter names colour"),
             (vec!["--page", "listing", "--version", "draft", "--filter", "month="], true, "has no value"),
+            (vec!["--page", "listing", "--version", "draft", "--param", "colour=red"], true, "has no parameter colour"),
         ] {
             let mut args = vec![ID, "--as", "lee", "--claim", "regions=*", "--out", &none];
             args.extend(more);
@@ -225,8 +236,14 @@ fn a_paper_page_is_printed_as_the_identity_named_on_both_engines() {
                 filters[count] = json!({ "IP-F-FIELD": field, "IP-F-VALUES": values });
                 count += 1;
             }
+            let mut params = vec![json!({ "IP-P-NAME": "", "IP-P-VALUES": "" }); 16];
+            let mut given = 0;
+            for (name, values) in request["params"].as_object().into_iter().flatten() {
+                params[given] = json!({ "IP-P-NAME": name, "IP-P-VALUES": values });
+                given += 1;
+            }
             let text = |k: &str| request[k].as_str().unwrap_or_default();
-            let group = json!({ "IP-VERSION": text("version"), "IP-FOLDER": text("folder"), "IP-SPLIT-BY": text("split"), "IP-LANGUAGE": "", "IP-FILTER-COUNT": count, "IP-FILTER": filters });
+            let group = json!({ "IP-VERSION": text("version"), "IP-FOLDER": text("folder"), "IP-SPLIT-BY": text("split"), "IP-LANGUAGE": "", "IP-FILTER-COUNT": count, "IP-FILTER": filters, "IP-PARAM-COUNT": given, "IP-PARAM": params });
             let result = json!({ "IT-STATUS": "", "IT-MESSAGE": "", "IT-SHEETS": 0, "IT-FILES": 0, "IT-PATH": "" });
             let r = engine.execute(backend.program("PRINT-REPORT").unwrap(), &[json!(page).to_string(), group.to_string(), result.to_string()], opts).unwrap_or_else(|e| panic!("{which}: {e:?}"));
             let mut v: Value = serde_json::from_str(&r.args[2]).unwrap();
@@ -245,6 +262,9 @@ fn a_paper_page_is_printed_as_the_identity_named_on_both_engines() {
         assert_eq!(texts(&dir.join(format!("{folder}/months/listing-{first}.pdf"))).0, whole, "{which}");
         let v = call("listing", json!({ "version": "draft", "folder": format!("{folder}/one.pdf"), "filters": { "month": first } }), &as_south, true);
         assert_eq!(v["IT-PATH"], json!(format!("{folder}/one.pdf")), "{which}: {v}");
+        let v = call("listing", json!({ "version": "draft", "folder": format!("{folder}/linked.pdf"), "params": { "period": first } }), &as_south, true);
+        assert_eq!(v["IT-PATH"], json!(format!("{folder}/linked.pdf")), "{which}: {v}");
+        assert_eq!(texts(&dir.join(format!("{folder}/linked.pdf"))).0, texts(&dir.join(format!("{folder}/one.pdf"))).0, "{which}");
         assert!(reports.lock().unwrap().iter().all(|r| *r == format!("0 insight report printed: {ID} draft listing")), "{which}: {reports:?}");
         // No claims: no rows, and a split writes nothing.
         let v = call("listing", json!({ "version": "draft", "folder": format!("{folder}/none"), "split": "month" }), &[("sub", "nobody")], true);
@@ -256,6 +276,7 @@ fn a_paper_page_is_printed_as_the_identity_named_on_both_engines() {
             ("listing", json!({ "version": "draft", "folder": "../out" }), true, "data folder"),
             ("listing", json!({ "version": "draft", "folder": "insights" }), true, "data folder"),
             ("listing", json!({ "version": "draft", "split": "channel" }), true, "does not print the field channel"),
+            ("listing", json!({ "version": "draft", "params": { "colour": "red" } }), true, "has no parameter colour"),
         ] {
             let v = call(page, request, &as_south, drafts);
             assert!(v["IT-STATUS"] == "90" && v["IT-FILES"] == 0 && v["IT-MESSAGE"].as_str().unwrap().contains(why), "{which}: {why}: {v}");
@@ -278,10 +299,10 @@ fn a_paper_page_is_printed_as_the_identity_named_on_both_engines() {
         let audit = std::fs::read_to_string(dir.join("insights-audit.log")).unwrap();
         std::fs::remove_file(dir.join("insights-audit.log")).unwrap();
         let lines: Vec<Value> = audit.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
-        assert_eq!(lines.len(), 14, "{which}: {audit}");
+        assert_eq!(lines.len(), 16, "{which}: {audit}");
         let l = &lines[1];
         assert_eq!((&l["action"], &l["actor"], &l["as"], &l["claims"], &l["sheets"], &l["files"], &l["error"]), (&json!("print"), &json!("operator"), &json!("svc-billing"), &json!(["regions"]), &json!(1), &json!(1), &Value::Null), "{which}");
-        assert!(lines[7..].iter().all(|l| l["error"].is_string() && l["files"] == 0), "{which}: {audit}");
+        assert!(lines[8..].iter().all(|l| l["error"].is_string() && l["files"] == 0), "{which}: {audit}");
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

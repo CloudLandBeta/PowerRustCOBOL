@@ -54,6 +54,7 @@ pub mod narrative;
 pub mod notes;
 pub mod operate;
 pub mod paper;
+pub mod parameters;
 pub mod player;
 pub mod print;
 pub mod service;

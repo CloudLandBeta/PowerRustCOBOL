@@ -15,7 +15,7 @@ fn paper(v: Value) -> Paper {
 }
 
 fn run() -> Run {
-    Run { locale: Locale::of("en-US"), printed: "12/24/2026 09:00".into(), user: "Bruno Costa".into(), access: "region = South".into(), insight: "Invoices".into() }
+    Run { locale: Locale::of("en-US"), printed: "12/24/2026 09:00".into(), user: "Bruno Costa".into(), access: "region = South".into(), insight: "Invoices".into(), ..Run::default() }
 }
 
 fn el(id: &str, x: f64, y: f64, w: f64, h: f64, what: Value) -> Value {
@@ -487,4 +487,22 @@ fn when_it_was_printed_is_written_as_the_reader_does() {
     assert_eq!(printed_at("2026-12-25T07:30:00", "pt-BR"), "25/12/2026 07:30");
     assert_eq!(printed_at("24/12/2026, 12:00", "en-US"), "24/12/2026, 12:00");
     assert_eq!(printed_at("", "en-US"), "");
+}
+
+/// `{param:…}` prints what a parameter holds, a list with commas; one the insight has not is a problem of the draft.
+#[test]
+fn a_text_prints_the_parameters_the_page_was_given() {
+    let p = paper(json!({ "rows": { "inline": { "fields": ["sku"], "rows": [["A-1"]] } },
+        "bands": [{ "kind": "detail", "height": 20.0, "elements": [el("s", 0.0, 0.0, 400.0, 20.0, json!({ "text": { "text": "{sku} of {param:region} since {param:since}{param:none}" } }))] }] }));
+    let data = Data { fields: vec![("sku".to_owned(), ColumnType::Text)], rows: vec![vec![Some("A-1".to_owned())]] };
+    let given = |n: &str, v: &[&str]| (n.to_string(), v.iter().map(|x| x.to_string()).collect::<Vec<_>>());
+    let d = lay_out(&p, &data, &Run { parameters: [given("region", &["North", "South"]), given("since", &["1/31/2026"])].into(), ..run() });
+    assert!(serde_json::to_string(&d.sheets).unwrap().contains("A-1 of North, South since 1/31/2026\""), "{:?}", d.sheets);
+    assert!(problems(&p, &data.fields).is_empty(), "a page alone does not know the insight's parameters");
+    let mut insight = cobolt_insight::model::Insight::from_json(&json!({ "format": 1, "id": "i", "name": "I", "pages": [{ "id": "p", "name": "P", "visuals": [], "paper": p }],
+        "parameters": [{ "name": "region", "type": "text", "list": true }, { "name": "since", "type": "date" }] }).to_string()).unwrap();
+    let said = |i: &cobolt_insight::model::Insight| cobolt_insight::validate::validate(i, &cobolt_insight::fields::Catalog::new(&[], None).unwrap()).into_iter().map(|i| i.message).collect::<Vec<_>>();
+    assert_eq!(said(&insight), ["{param:none} is not a parameter of the insight."]);
+    insight.parameters[0].name = "none".into();
+    assert_eq!(said(&insight), ["{param:region} is not a parameter of the insight."]);
 }

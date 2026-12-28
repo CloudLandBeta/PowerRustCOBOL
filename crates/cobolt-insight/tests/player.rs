@@ -175,6 +175,7 @@ fn each_visual_names_itself_and_sends_values_only() {
         FilterValues {
             slicers: vec![SlicerValues { field: "channel".into(), values: vec!["Web".into(), "x' OR '1'='1".into()], ..Default::default() }],
             selections: vec![SelectionValues { visual: line.id.clone(), field: "channel".into(), values: vec!["Retail".into()], brushed: false }],
+            ..Default::default()
         }
     );
     assert_eq!(notes, ["Not filtered by Nowhere: no table in this query has it"]);

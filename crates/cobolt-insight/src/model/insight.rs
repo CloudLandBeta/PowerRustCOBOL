@@ -53,6 +53,10 @@ pub struct Insight {
     /// The named queries the visuals read (§7.4).
     #[serde(default)]
     pub queries: Vec<Query>,
+    /// What an application may hand it in its address ([`crate::parameters`]): a filter starts with one, or a query's
+    /// formulas read it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parameters: Vec<crate::parameters::Parameter>,
     /// The filters the page offers its readers, in the order they are shown (spec 124 R10).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub filters: Vec<InsightFilter>,
@@ -97,6 +101,9 @@ pub struct InsightFilter {
     /// What the page starts with; unset starts with every row.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default: Option<FilterDefault>,
+    /// The parameters it starts with when they hold a value, in place of its default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub param: Option<crate::parameters::FilterParameter>,
 }
 
 /// Where a page shows its filters.

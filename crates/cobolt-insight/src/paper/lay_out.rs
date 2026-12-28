@@ -453,6 +453,7 @@ impl Engine<'_> {
                     Token::User => out.push_str(&self.run.user),
                     Token::Access => out.push_str(&self.run.access),
                     Token::Insight => out.push_str(&self.run.insight),
+                    Token::Parameter(name) => out.push_str(&self.run.parameters.get(&name).map(|v| v.join(", ")).unwrap_or_default()),
                     Token::Rows => out.push_str(&self.run.locale.number(Dec::from_i64(self.rows.len() as i64), Some(0))),
                     Token::Field(name) => {
                         if let (Some(v), Some((_, ty))) = (self.cell(&name, row), self.field(&name)) {

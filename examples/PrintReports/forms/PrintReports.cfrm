@@ -1,16 +1,29 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<Form name="PRINT-REPORTS" title="Print reports" width="1200" height="860" background="40404008" transparency="50" grid-size="8" snap-to-grid="true" target="Custom" definition="Shows each of the six print reports in a Viewer: choose one in the list. The page has the same Print or save as PDF and Export buttons it has in a browser." index-base="1" start-position="Center" responsive="true">
+<Form name="PRINT-REPORTS" title="Print reports" width="1200" height="860" background="40404008" transparency="50" grid-size="8" snap-to-grid="true" target="Custom" definition="Shows each of the six print reports in a Viewer: choose one in the list, and what it opens with in the lists under it, which the insight gets as its parameters. The page has the same Print or save as PDF and Export buttons it has in a browser." index-base="1" start-position="Center" responsive="true">
   <FormLayout MinFormHeight="480" MinFormWidth="560"/>
   <Breakpoints>
     <Breakpoint name="Compact" min-width="0" font-factor="1">
       <Override control="LBL-TITLE" property="Visible">0</Override>
       <Override control="CMB-REPORT" property="X">24</Override>
       <Override control="CMB-REPORT" property="Width">1152</Override>
+      <Override control="CMB-REPORT" property="Anchor">Top,Left,Right</Override>
+      <Override control="CMB-ONLY" property="Width">1152</Override>
+      <Override control="CMB-ONLY" property="Anchor">Top,Left,Right</Override>
+      <Override control="CMB-NET-FROM" property="X">24</Override>
+      <Override control="CMB-NET-FROM" property="Y">116</Override>
+      <Override control="CMB-NET-FROM" property="Width">1152</Override>
+      <Override control="CMB-NET-FROM" property="Anchor">Top,Left,Right</Override>
+      <Override control="VWR-REPORT" property="Y">168</Override>
+      <Override control="VWR-REPORT" property="Height">624</Override>
     </Breakpoint>
     <Breakpoint name="Medium" min-width="600" font-factor="1">
       <Override control="LBL-TITLE" property="Visible">0</Override>
       <Override control="CMB-REPORT" property="X">24</Override>
       <Override control="CMB-REPORT" property="Width">1152</Override>
+      <Override control="CMB-REPORT" property="Anchor">Top,Left,Right</Override>
+      <Override control="CMB-ONLY" property="Width">268</Override>
+      <Override control="CMB-NET-FROM" property="X">308</Override>
+      <Override control="CMB-NET-FROM" property="Width">268</Override>
     </Breakpoint>
     <Breakpoint name="Expanded" min-width="1024" font-factor="1"/>
   </Breakpoints>
@@ -75,6 +88,55 @@
     <Event name="onClose" paragraph="PRINT-REPORTS--ONCLOSE">
     </Event>
   </form-events>
+  <user-procedures>
+    <Event name="OPEN-REPORT" paragraph="OPEN-REPORT"><![CDATA[       ENVIRONMENT DIVISION.
+
+       DATA DIVISION.
+
+       WORKING-STORAGE SECTION.
+       01 WS-ONLY                                PIC    X(60).
+       01 WS-SOURCE                              PIC    X(160).
+       01 WS-NET-FROM                            PIC    X(40).
+
+       PROCEDURE DIVISION.
+           *> The reference is the insight's name, then its parameters as an
+           *> address has them: ?name=value&name=value. One left without a
+           *> value is as good as not given. An & inside a value is %26.
+           MOVE    SPACES                        TO    WS-ONLY WS-SOURCE
+
+           IF CMB-ONLY::SelectedIndex > 1
+               SET     WS-ONLY                   TO    CMB-ONLY::GetSelected()::Replace( "&" "%26" )
+           END-IF
+
+           EVALUATE CMB-REPORT::SelectedIndex
+               WHEN 1
+                   STRING    "insight:consulting-invoice?invoice=" WS-ONLY::Trim()
+                       INTO WS-SOURCE
+               WHEN 2
+                   STRING    "insight:coffee-export-invoice?invoice=" WS-ONLY::Trim()
+                       INTO WS-SOURCE
+               WHEN 3
+                   MOVE    CMB-NET-FROM::GetSelected()
+                                                 TO    WS-NET-FROM
+
+                   STRING    "insight:store-sales-summary?region=" WS-ONLY::Trim()
+                             "&net_from=" WS-NET-FROM( 16 : )
+                       INTO WS-SOURCE
+               WHEN 4
+                   STRING    "insight:weekly-attendance-log?team=" WS-ONLY::Trim()
+                       INTO WS-SOURCE
+               WHEN 5
+                   STRING    "insight:grocery-receipt?receipt=" WS-ONLY::Trim()
+                       INTO WS-SOURCE
+               WHEN 6
+                   STRING    "insight:payment-receipt?payer=" WS-ONLY::Trim()
+                       INTO WS-SOURCE
+           END-EVALUATE
+
+           SET     LBL-STATUS::Caption           TO    "Opening the report…"
+           SET     VWR-REPORT::Source            TO    WS-SOURCE::Trim()
+]]></Event>
+  </user-procedures>
   <Control id="LBL-TITLE" type="Label" x="24" y="16" w="540" h="40" tab-order="0" z-order="0" visible="true" enabled="true">
     <Property name="Caption">Reports made to be printed</Property>
     <Property name="FontSize">22</Property>
@@ -133,25 +195,133 @@ Payment receipt</Property>
        DATA DIVISION.
 
        PROCEDURE DIVISION.
-           SET     LBL-STATUS::Caption           TO    "Opening the report…"
+           CMB-ONLY::Clear()
 
            EVALUATE CMB-REPORT::SelectedIndex
                WHEN 1
-                   SET     VWR-REPORT::Source    TO    "insight:consulting-invoice"
+                   CMB-ONLY::AddItem( "Every invoice" )
+                   CMB-ONLY::AddItem( "HL-2041" )
+                   CMB-ONLY::AddItem( "HL-2042" )
+                   CMB-ONLY::AddItem( "HL-2043" )
                WHEN 2
-                   SET     VWR-REPORT::Source    TO    "insight:coffee-export-invoice"
+                   CMB-ONLY::AddItem( "Every invoice" )
+                   CMB-ONLY::AddItem( "SV-0317" )
+                   CMB-ONLY::AddItem( "SV-0318" )
+                   CMB-ONLY::AddItem( "SV-0319" )
                WHEN 3
-                   SET     VWR-REPORT::Source    TO    "insight:store-sales-summary"
+                   CMB-ONLY::AddItem( "Every region" )
+                   CMB-ONLY::AddItem( "Northeast" )
+                   CMB-ONLY::AddItem( "Southeast" )
+                   CMB-ONLY::AddItem( "Midwest" )
+                   CMB-ONLY::AddItem( "Southwest" )
+                   CMB-ONLY::AddItem( "West" )
                WHEN 4
-                   SET     VWR-REPORT::Source    TO    "insight:weekly-attendance-log"
+                   CMB-ONLY::AddItem( "Every team" )
+                   CMB-ONLY::AddItem( "Assembly" )
+                   CMB-ONLY::AddItem( "Warehouse" )
+                   CMB-ONLY::AddItem( "Quality control" )
+                   CMB-ONLY::AddItem( "Maintenance" )
                WHEN 5
-                   SET     VWR-REPORT::Source    TO    "insight:grocery-receipt"
+                   CMB-ONLY::AddItem( "Every receipt" )
+                   CMB-ONLY::AddItem( "10482" )
+                   CMB-ONLY::AddItem( "10483" )
+                   CMB-ONLY::AddItem( "10484" )
+                   CMB-ONLY::AddItem( "10485" )
                WHEN 6
-                   SET     VWR-REPORT::Source    TO    "insight:payment-receipt"
+                   CMB-ONLY::AddItem( "Every payer" )
+                   CMB-ONLY::AddItem( "Nora Hartwell" )
+                   CMB-ONLY::AddItem( "Castellan Ceramics LLC" )
+                   CMB-ONLY::AddItem( "Idris Vaughn" )
+                   CMB-ONLY::AddItem( "Willow & Rye Bakery" )
            END-EVALUATE
+
+           SET     CMB-ONLY::SelectedIndex       TO    1
+           SET     CMB-NET-FROM::SelectedIndex   TO    1
+
+           *> Only the store sales have a smallest amount.
+           IF CMB-REPORT::SelectedIndex = 3
+               SET     CMB-NET-FROM::Visible     TO    1
+           ELSE
+               SET     CMB-NET-FROM::Visible     TO    0
+           END-IF
+
+           *> OPEN-REPORT shows the report with what the lists say.
+           CALL "OPEN-REPORT"
 ]]></Event>
   </Control>
-  <Control id="VWR-REPORT" type="Viewer" x="24" y="72" w="1152" h="720" tab-order="2" z-order="0" visible="true" enabled="true">
+  <Control id="CMB-ONLY" type="ComboBox" x="24" y="68" w="400" h="36" tab-order="2" z-order="0" visible="true" enabled="true">
+    <Property name="Items">Every invoice
+HL-2041
+HL-2042
+HL-2043</Property>
+    <Property name="SelectedIndex">1</Property>
+    <Property name="ForegroundColor">#FFFFFFFF</Property>
+    <Property name="BackgroundColor">#36383EB3</Property>
+    <Property name="BorderStyle">None</Property>
+    <Property name="CornerRadius">10</Property>
+    <Property name="FontSize">14</Property>
+    <Property name="Tooltip">Choose what the report opens with</Property>
+    <Property name="Anchor">Top,Left</Property>
+    <Property name="ShadowEnabled">false</Property>
+    <Property name="ShadowColor">#000000</Property>
+    <Property name="ShadowLightColor">#FFFFFFFF</Property>
+    <Property name="ShadowOpacity">6</Property>
+    <Property name="ShadowDirection">SouthEast</Property>
+    <Property name="ShadowDistance">7</Property>
+    <Property name="ShadowBlur">true</Property>
+    <Property name="ShadowBlurStrength">8</Property>
+    <Property name="BackgroundGradientEnabled">false</Property>
+    <Property name="BackgroundGradientStartColor">#F0F0F0</Property>
+    <Property name="BackgroundGradientEndColor">#C8D0DC</Property>
+    <Property name="BackgroundGradientDirection">South</Property>
+    <Property name="EnterAsTab">true</Property>
+    <Property name="Definition">What the report opens with: one of its invoices, regions, teams, receipts or payers. It goes to the insight as a parameter that sets one of its filters.</Property>
+    <Event name="onSelectedIndexChanged" paragraph="CMB-ONLY--ONSELECTEDINDEXCHANGED"><![CDATA[       ENVIRONMENT DIVISION.
+
+       DATA DIVISION.
+
+       PROCEDURE DIVISION.
+           *> OPEN-REPORT shows the report with what the lists say.
+           CALL "OPEN-REPORT"
+]]></Event>
+  </Control>
+  <Control id="CMB-NET-FROM" type="ComboBox" x="440" y="68" w="400" h="36" tab-order="3" z-order="0" visible="false" enabled="true">
+    <Property name="Items">Net sales from 0
+Net sales from 60000
+Net sales from 80000
+Net sales from 100000</Property>
+    <Property name="SelectedIndex">1</Property>
+    <Property name="ForegroundColor">#FFFFFFFF</Property>
+    <Property name="BackgroundColor">#36383EB3</Property>
+    <Property name="BorderStyle">None</Property>
+    <Property name="CornerRadius">10</Property>
+    <Property name="FontSize">14</Property>
+    <Property name="Tooltip">Choose the smallest net sales a store must have</Property>
+    <Property name="Anchor">Top,Left</Property>
+    <Property name="ShadowEnabled">false</Property>
+    <Property name="ShadowColor">#000000</Property>
+    <Property name="ShadowLightColor">#FFFFFFFF</Property>
+    <Property name="ShadowOpacity">6</Property>
+    <Property name="ShadowDirection">SouthEast</Property>
+    <Property name="ShadowDistance">7</Property>
+    <Property name="ShadowBlur">true</Property>
+    <Property name="ShadowBlurStrength">8</Property>
+    <Property name="BackgroundGradientEnabled">false</Property>
+    <Property name="BackgroundGradientStartColor">#F0F0F0</Property>
+    <Property name="BackgroundGradientEndColor">#C8D0DC</Property>
+    <Property name="BackgroundGradientDirection">South</Property>
+    <Property name="EnterAsTab">true</Property>
+    <Property name="Definition">Only for the store sales: the smallest net sales a store must have to be listed. It goes to the insight as a parameter that its query reads as a variable.</Property>
+    <Event name="onSelectedIndexChanged" paragraph="CMB-NET-FROM--ONSELECTEDINDEXCHANGED"><![CDATA[       ENVIRONMENT DIVISION.
+
+       DATA DIVISION.
+
+       PROCEDURE DIVISION.
+           *> OPEN-REPORT shows the report with what the lists say.
+           CALL "OPEN-REPORT"
+]]></Event>
+  </Control>
+  <Control id="VWR-REPORT" type="Viewer" x="24" y="120" w="1152" h="672" tab-order="4" z-order="0" visible="true" enabled="true">
     <Property name="Source">insight:consulting-invoice</Property>
     <Property name="Layout">Web</Property>
     <Property name="InsightAllowExport">Insight</Property>
@@ -174,14 +344,14 @@ Payment receipt</Property>
     <Property name="BackgroundGradientStartColor">#F0F0F0</Property>
     <Property name="BackgroundGradientEndColor">#C8D0DC</Property>
     <Property name="BackgroundGradientDirection">South</Property>
-    <Property name="Definition">Shows the chosen report, with its filters, its Print or save as PDF button and its Export button, as a browser does. The rows come from the project&apos;s Backend.</Property>
+    <Property name="Definition">Shows the chosen report, with its filters, its Print or save as PDF button and its Export button, as a browser does. Its Source is the insight and the values of its parameters. The rows come from the project&apos;s Backend.</Property>
     <Event name="onLoaded" paragraph="VWR-REPORT--ONLOADED"><![CDATA[       ENVIRONMENT DIVISION.
 
        DATA DIVISION.
 
        PROCEDURE DIVISION.
            MOVE    SPACES                        TO    LBL-STATUS::Caption
-           STRING    "Version " VWR-REPORT::InsightVersion::Trim() " is shown. The buttons of the page print it or save its data."
+           STRING    "Version " VWR-REPORT::InsightVersion::Trim() " is shown, opened as " VWR-REPORT::Source::Trim()
                INTO LBL-STATUS::Caption
 ]]></Event>
     <Event name="onError" paragraph="VWR-REPORT--ONERROR"><![CDATA[       ENVIRONMENT DIVISION.
@@ -194,7 +364,7 @@ Payment receipt</Property>
            SET     LBL-STATUS::Caption           TO    VWR-REPORT::LastError
 ]]></Event>
   </Control>
-  <Control id="LBL-STATUS" type="Label" x="24" y="804" w="1152" h="40" tab-order="3" z-order="0" visible="true" enabled="true">
+  <Control id="LBL-STATUS" type="Label" x="24" y="804" w="1152" h="40" tab-order="5" z-order="0" visible="true" enabled="true">
     <Property name="Caption">Opening the report…</Property>
     <Property name="FontSize">14</Property>
     <Property name="ForegroundColor">#FFFFFFFF</Property>

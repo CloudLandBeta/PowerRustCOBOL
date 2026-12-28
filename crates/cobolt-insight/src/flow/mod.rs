@@ -36,6 +36,7 @@ pub use convert::{from_model, from_query, Converted};
 pub use run::{run, NodeTable, ReadSource, RunError};
 
 use crate::formula::Value;
+use crate::parameters::{Given, Parameter};
 use crate::model::{json, Aggregation, Better, Column, ColumnPolicy, ColumnType, LogicalTable, ModelError, ValueFormat};
 pub use crate::model::Sensitivity;
 
@@ -54,6 +55,10 @@ pub struct Flow {
     pub label: String,
     #[serde(default, skip_serializing_if = "Refresh::is_live")]
     pub refresh: Refresh,
+    /// The parameters its formulas read as `[param:name]` ([`crate::parameters`]). An insight that reads the query gives
+    /// the ones of these names their values.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parameters: Vec<Parameter>,
     pub nodes: Vec<Node>,
     /// Where each step sits on the Studio's canvas, by id; never read by the engine.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -404,6 +409,16 @@ impl Flow {
     /// The flow in canonical JSON.
     pub fn to_json(&self) -> String {
         json::write(self)
+    }
+
+    /// The query with the parameters it declares holding what `given` says, by name; the others keep their defaults.
+    pub fn given(mut self, given: &Given) -> Result<Flow, String> {
+        for p in &mut self.parameters {
+            if let Some(v) = given.get(&p.name) {
+                p.default = p.read(v).map_err(|e| format!("The query {}: {e}", self.name))?;
+            }
+        }
+        Ok(self)
     }
 
     /// The step with this id.

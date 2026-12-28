@@ -2922,12 +2922,12 @@ pub static PROP_HELP: &[PropHelp] = &[
         "La direction de la ligne en degrés, 0–359 : 0 va de gauche à droite, 90 de haut en bas. La ligne est tracée à travers son rectangle selon cet angle.",
     ] },
     PropHelp { ty: "Viewer", prop: "Source", text: [
-        "The document the Viewer shows: a file path or an http:// / https:// address. Setting it starts loading in the background (onLoadProgress, then onLoaded or onError); the format is detected from the content. Same as View1Source.",
-        "El documento que muestra el Viewer: una ruta de archivo o una dirección http:// / https://. Al asignarlo empieza la carga en segundo plano (onLoadProgress y luego onLoaded u onError); el formato se detecta por el contenido. Igual que View1Source.",
-        "O documento que o Viewer mostra: um caminho de arquivo ou um endereço http:// / https://. Defini-lo inicia o carregamento em segundo plano (onLoadProgress, depois onLoaded ou onError); o formato é detectado pelo conteúdo. O mesmo que View1Source.",
-        "Viewer が表示する文書。ファイル パスまたは http:// / https:// のアドレスです。設定するとバックグラウンドで読み込みが始まり（onLoadProgress の後に onLoaded か onError）、形式は内容から判定されます。View1Source と同じです。",
-        "Viewer 显示的文档：文件路径或 http:// / https:// 地址。设置后在后台开始加载（onLoadProgress，然后 onLoaded 或 onError）；格式根据内容判断。与 View1Source 相同。",
-        "Le document qu'affiche le Viewer : un chemin de fichier ou une adresse http:// / https://. L'affecter lance le chargement en arrière-plan (onLoadProgress, puis onLoaded ou onError) ; le format est détecté d'après le contenu. Identique à View1Source.",
+        "The document the Viewer shows: a file path or an http:// / https:// address. Setting it starts loading in the background (onLoadProgress, then onLoaded or onError); the format is detected from the content. insight:<name> shows a Visual Insight, and insight:<name>?region=North gives it the value of one of its parameters. Same as View1Source.",
+        "El documento que muestra el Viewer: una ruta de archivo o una dirección http:// / https://. Al asignarlo empieza la carga en segundo plano (onLoadProgress y luego onLoaded u onError); el formato se detecta por el contenido. insight:<nombre> muestra un Visual Insight, e insight:<nombre>?region=Norte le da el valor de uno de sus parámetros. Igual que View1Source.",
+        "O documento que o Viewer mostra: um caminho de arquivo ou um endereço http:// / https://. Defini-lo inicia o carregamento em segundo plano (onLoadProgress, depois onLoaded ou onError); o formato é detectado pelo conteúdo. insight:<nome> mostra um Visual Insight, e insight:<nome>?region=Norte passa a ele o valor de um dos seus parâmetros. O mesmo que View1Source.",
+        "Viewer が表示する文書。ファイル パスまたは http:// / https:// のアドレスです。設定するとバックグラウンドで読み込みが始まり（onLoadProgress の後に onLoaded か onError）、形式は内容から判定されます。insight:<名前> は Visual Insight を表示し、insight:<名前>?region=North はそのパラメーターに値を渡します。View1Source と同じです。",
+        "Viewer 显示的文档：文件路径或 http:// / https:// 地址。设置后在后台开始加载（onLoadProgress，然后 onLoaded 或 onError）；格式根据内容判断。insight:<名称> 显示一个 Visual Insight，insight:<名称>?region=North 则为它的一个参数传入值。与 View1Source 相同。",
+        "Le document qu'affiche le Viewer : un chemin de fichier ou une adresse http:// / https://. L'affecter lance le chargement en arrière-plan (onLoadProgress, puis onLoaded ou onError) ; le format est détecté d'après le contenu. insight:<nom> affiche un Visual Insight, et insight:<nom>?region=Nord lui donne la valeur d'un de ses paramètres. Identique à View1Source.",
     ] },
     PropHelp { ty: "Form", prop: "Target", text: [
         "Device preset for the form. Choosing a preset sets Width and Height to that device's screen size; Custom keeps your own size. It has no other effect at run time.",

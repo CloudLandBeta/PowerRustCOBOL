@@ -26,6 +26,13 @@ pub enum DateOrder {
     YearMonthDay,
 }
 
+impl Default for Locale {
+    /// English, as [`Locale::of`] reads a language it does not know.
+    fn default() -> Self {
+        Locale::of("en")
+    }
+}
+
 impl Locale {
     /// The locale of a language tag (`pt-BR`, `fr`); English as the United States writes it for any other.
     pub fn of(tag: &str) -> Locale {

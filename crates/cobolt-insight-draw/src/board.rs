@@ -133,7 +133,7 @@ impl Printed {
                 let mut seen = Visual { view: self.views.get(&v.id).copied().or(v.view), ..v.clone() };
                 if v.kind == VisualKind::Narrative {
                     let page = doc.insight.pages.iter().find(|p| p.id == self.page).map(|p| p.name.clone()).unwrap_or_default();
-                    let reader = Reader { now: self.now.clone(), language: self.language.clone(), insight: doc.insight.name.clone(), page, filters: self.filters() };
+                    let reader = Reader { now: self.now.clone(), language: self.language.clone(), insight: doc.insight.name.clone(), page, filters: self.filters(), parameters: cobolt_insight::parameters::told(&doc.insight.parameters, &doc.given, &self.language) };
                     seen.text = Some(reader.write_in(text_of(v)));
                 }
                 printed(&seen, fields, a, w, h, &paint, &highlight, band)

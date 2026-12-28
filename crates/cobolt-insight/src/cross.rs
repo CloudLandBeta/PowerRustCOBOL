@@ -239,6 +239,9 @@ pub struct FilterValues {
     pub slicers: Vec<SlicerValues>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub selections: Vec<SelectionValues>,
+    /// What the page's address gives the insight's parameters ([`crate::parameters`]), which the query's formulas may read.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub params: crate::parameters::Given,
 }
 
 /// A slicer as the page sends it: a field's values, or the ends of a range or a period (spec 124 R10).
@@ -282,11 +285,12 @@ impl FilterValues {
                 .iter()
                 .map(|c| SelectionValues { visual: c.visual.clone(), field: c.selection.field.clone(), values: values(&c.selection.values), brushed: c.selection.brushed })
                 .collect(),
+            params: Default::default(),
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.slicers.is_empty() && self.selections.is_empty()
+        self.slicers.is_empty() && self.selections.is_empty() && self.params.is_empty()
     }
 
     pub fn to_json(&self) -> String {

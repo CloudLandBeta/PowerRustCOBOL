@@ -1117,12 +1117,30 @@
       "text": "SELECT p.receipt   AS \"Receipt\",\n       p.received  AS \"Received\",\n       p.payer     AS \"Payer\",\n       p.address   AS \"Address\",\n       p.purpose   AS \"For\",\n       p.place     AS \"Place\",\n       p.method    AS \"Paid by\",\n       p.reference AS \"Reference\",\n       p.amount    AS \"Amount\",\n       p.balance   AS \"Still to pay\",\n       p.in_words  AS \"In words\"\nFROM   payments AS p"
     }
   ],
+  "parameters": [
+    {
+      "name": "payer",
+      "type": "text",
+      "list": true
+    },
+    {
+      "name": "since",
+      "type": "date"
+    },
+    {
+      "name": "until",
+      "type": "date"
+    }
+  ],
   "filters": [
     {
       "id": "f-payer",
       "field": "payer",
       "label": "Payer",
-      "kind": "values"
+      "kind": "values",
+      "param": {
+        "value": "payer"
+      }
     },
     {
       "id": "f-method",
@@ -1134,7 +1152,11 @@
       "id": "f-received",
       "field": "received",
       "label": "Received",
-      "kind": "period"
+      "kind": "period",
+      "param": {
+        "from": "since",
+        "to": "until"
+      }
     }
   ],
   "filters_at": "folded",

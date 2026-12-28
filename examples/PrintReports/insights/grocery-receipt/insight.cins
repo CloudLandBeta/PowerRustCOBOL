@@ -609,12 +609,21 @@
       "text": "SELECT t.receipt  AS \"Receipt\",\n       t.sold     AS \"Date\",\n       t.clock    AS \"Time\",\n       t.cashier  AS \"Cashier\",\n       t.lane     AS \"Lane\",\n       t.paid_by  AS \"Paid by\",\n       t.line_no  AS \"Line\",\n       t.item     AS \"Item\",\n       t.quantity AS \"Quantity\",\n       t.price    AS \"Price\",\n       t.amount   AS \"Amount\"\nFROM   till_lines AS t"
     }
   ],
+  "parameters": [
+    {
+      "name": "receipt",
+      "type": "text"
+    }
+  ],
   "filters": [
     {
       "id": "f-receipt",
       "field": "receipt",
       "label": "Receipt",
-      "kind": "values"
+      "kind": "values",
+      "param": {
+        "value": "receipt"
+      }
     },
     {
       "id": "f-cashier",

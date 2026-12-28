@@ -17,6 +17,7 @@ use std::sync::OnceLock;
 use cobolt_insight::model::{picture_file, Page, Pictures};
 use cobolt_insight::paper::pdf::{pdf, pdf_of_marks, Glyph, PdfHost, Picture, Pixels, Segment};
 use cobolt_insight::paper::{lay_out, Data, Document, Locale, Problem, Run};
+use cobolt_insight::parameters::{told, Given};
 use cobolt_insight::player::PlayerInsight;
 use cobolt_insight::print::{Pages, Written};
 use cobolt_insight_draw::board::Printed;
@@ -40,10 +41,10 @@ pub fn installed_fonts() -> &'static fontdb::Database {
 }
 
 /// The sheets of the paper page `page` of `insight` over `data`, printed now for `user`, whose policies are `access`;
-/// `language` is a locale tag such as `pt-BR`. A page that is not paper has none.
-pub fn sheets(insight: &PlayerInsight, page: &Page, data: &Data, user: &str, access: &str, language: &str) -> Document {
+/// `language` is a locale tag such as `pt-BR`; `given` is what the insight's parameters were given. A page that is not paper has none.
+pub fn sheets(insight: &PlayerInsight, given: &Given, page: &Page, data: &Data, user: &str, access: &str, language: &str) -> Document {
     let Some(paper) = &page.paper else { return Document { width: 0.0, height: 0.0, sheets: Vec::new(), problems: Vec::new() } };
-    lay_out(paper, data, &Run { locale: Locale::of(language), printed: now(language), user: user.to_string(), access: access.to_string(), insight: insight.name.clone() })
+    lay_out(paper, data, &Run { locale: Locale::of(language), printed: now(language), user: user.to_string(), access: access.to_string(), insight: insight.name.clone(), parameters: told(&insight.parameters, given, language) })
 }
 
 /// The date and time on this computer's clock, as a reader of `language` writes them.
@@ -100,7 +101,7 @@ pub fn write_pages(run: &Pages, written: &mut Vec<Written>) -> Result<(), String
             let sheets = Sheets::Drawn(board.sheets(run.doc)?, (board.layout.width, board.layout.height), data.said(run.page));
             run.files.iter().take(1).map(|(name, _)| name.as_str()).zip([sheets]).collect()
         }
-        None => run.files.iter().map(|(name, data)| (name.as_str(), Sheets::LaidOut(sheets(insight, run.page, data, run.user, run.access, run.language)))).collect(),
+        None => run.files.iter().map(|(name, data)| (name.as_str(), Sheets::LaidOut(sheets(insight, &run.doc.given, run.page, data, run.user, run.access, run.language)))).collect(),
     };
     std::fs::create_dir_all(run.folder).map_err(|e| format!("{} cannot be created: {e}", run.folder.display()))?;
     for (name, sheets) in laid_out {
@@ -267,7 +268,7 @@ mod tests {
         .unwrap();
         let cobolt_insight::model::RowSource::Inline(rows) = &paper.rows else { panic!() };
         let _: &InlineRows = rows;
-        let run = Run { locale: Locale::of("en"), printed: String::new(), user: String::new(), access: String::new(), insight: "I".into() };
+        let run = Run { locale: Locale::of("en"), printed: String::new(), user: String::new(), access: String::new(), insight: "I".into(), ..Run::default() };
         let d = lay_out(&paper, &Data::inline(rows), &run);
         let dir = tempfile::tempdir().unwrap();
         let out = dir.path().join("a.pdf");

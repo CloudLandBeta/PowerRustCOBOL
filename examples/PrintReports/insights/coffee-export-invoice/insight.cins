@@ -1351,12 +1351,21 @@
       "text": "SELECT c.invoice   AS \"Invoice\",\n       c.issued    AS \"Issued\",\n       c.due       AS \"Pay by\",\n       c.buyer     AS \"Buyer\",\n       c.street    AS \"Street\",\n       c.city      AS \"City\",\n       c.country   AS \"Country\",\n       c.terms     AS \"Terms\",\n       c.vessel    AS \"Vessel\",\n       c.container AS \"Container\",\n       c.port      AS \"Loaded in\",\n       c.arrives   AS \"Expected on\",\n       c.step      AS \"Step\",\n       c.section   AS \"Section\",\n       c.lot       AS \"Lot\",\n       c.item      AS \"Item\",\n       c.origin    AS \"Grown in\",\n       c.cup       AS \"In the cup\",\n       c.bags      AS \"Bags\",\n       c.net_kg    AS \"Net kg\",\n       c.price_kg  AS \"Price a kg\",\n       c.amount    AS \"Amount\"\nFROM   coffee_lines AS c"
     }
   ],
+  "parameters": [
+    {
+      "name": "invoice",
+      "type": "text"
+    }
+  ],
   "filters": [
     {
       "id": "f-invoice",
       "field": "invoice",
       "label": "Invoice",
-      "kind": "values"
+      "kind": "values",
+      "param": {
+        "value": "invoice"
+      }
     },
     {
       "id": "f-buyer",

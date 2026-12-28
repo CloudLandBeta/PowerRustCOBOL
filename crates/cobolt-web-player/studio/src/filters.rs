@@ -21,6 +21,7 @@ use cobolt_insight::validate::default_problem;
 use serde_json::{json, Value};
 
 use crate::doc::Doc;
+use crate::parameters::{self, ParamTexts};
 use crate::{esc, icons};
 
 /// The words of the filters' editor, and of the readers' filters on the canvas, in one language.
@@ -131,7 +132,7 @@ impl FilterTexts {
 }
 
 /// The fields of the queries that check, in the insight's order.
-fn fields(d: &Doc) -> Vec<QueryField> {
+pub fn fields(d: &Doc) -> Vec<QueryField> {
     let Ok(catalog) = d.catalog() else { return Vec::new() };
     d.insight.queries.iter().filter_map(|q| d.fields(q, &catalog).ok()).flatten().collect()
 }
@@ -187,7 +188,7 @@ pub fn pane(d: &Doc, shown: &Shown, t: &FilterTexts) -> String {
     out.push_str("<div class=\"pr-insight-bar\">");
     let last = d.insight.filters.len().saturating_sub(1);
     for (i, f) in d.insight.filters.iter().enumerate() {
-        section(&mut out, f, &all, shown, (i == 0, i == last), off, t);
+        section(&mut out, d, f, &all, shown, (i == 0, i == last), off, t);
     }
     out.push_str("</div>");
     // The fields that have no filter yet, each with its type, as the Data card shows it.
@@ -208,6 +209,7 @@ pub fn pane(d: &Doc, shown: &Shown, t: &FilterTexts) -> String {
             out.push_str("</div></details>");
         }
     }
+    out.push_str(&parameters::pane(d, &shown.open, ParamTexts::of(t.code)));
     out.push_str("</div>");
     if !d.insight.filters.is_empty() {
         let now = d.insight.filters_at.unwrap_or_default();
@@ -241,7 +243,7 @@ pub fn pane(d: &Doc, shown: &Shown, t: &FilterTexts) -> String {
 }
 
 /// The section of filter `f`, the first or the last of the list as `ends` says.
-fn section(out: &mut String, f: &InsightFilter, all: &[QueryField], shown: &Shown, ends: (bool, bool), off: &str, t: &FilterTexts) {
+fn section(out: &mut String, d: &Doc, f: &InsightFilter, all: &[QueryField], shown: &Shown, ends: (bool, bool), off: &str, t: &FilterTexts) {
     let id = esc(&f.id);
     let start = f.default.clone().unwrap_or_default();
     let input = |what: &str, ty: &str, word: &str, value: &str| {
@@ -287,6 +289,7 @@ fn section(out: &mut String, f: &InsightFilter, all: &[QueryField], shown: &Show
         }
     }
     out.push_str("</fieldset>");
+    out.push_str(&parameters::link(d, f, (t.from, t.to), off, ParamTexts::of(t.code)));
     if off.is_empty() {
         let step = |what: &str, word: &str, still: bool| {
             format!("<button type=\"button\" class=\"btn sm\" data-filtermove=\"{what}\" data-filter=\"{id}\" data-at=\"{id}:{what}\"{}>{}</button>", if still { " disabled" } else { "" }, esc(word))

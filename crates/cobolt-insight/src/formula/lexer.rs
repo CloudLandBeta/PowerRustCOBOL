@@ -14,6 +14,8 @@ pub enum Tok {
     Number(Dec),
     Text(String),
     Column(String),
+    /// `[param:name]`.
+    Parameter(String),
     /// A name, in capitals: a function, `TRUE`, `FALSE`, `NULL`, `AND`, `OR`, `NOT`.
     Name(String),
     Op(&'static str),
@@ -92,7 +94,15 @@ pub fn lex(text: &str) -> Result<Vec<(Tok, usize)>, FormulaError> {
                 if name.is_empty() {
                     return Err(FormulaError::new(at, "[] names no column. Write a column as [name]."));
                 }
-                out.push((Tok::Column(name), at));
+                let param = name.split_once(':').filter(|(p, _)| p.trim().eq_ignore_ascii_case("param")).map(|(_, n)| n.trim().to_ascii_lowercase());
+                out.push((
+                    match param {
+                        Some(n) if n.is_empty() => return Err(FormulaError::new(at, "[param:] names no parameter. Write one as [param:name].")),
+                        Some(n) => Tok::Parameter(n),
+                        None => Tok::Column(name),
+                    },
+                    at,
+                ));
             }
             '(' => {
                 out.push((Tok::LParen, at));

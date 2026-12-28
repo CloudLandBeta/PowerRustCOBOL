@@ -36,13 +36,14 @@ use crate::insight_source::{self as src, Choice, Found, Origin, Pick, Preview};
 use crate::root::ProjectRoot;
 
 /// The tools, in the order the spec lists them.
-pub const NAMES: [&str; 22] = [
+pub const NAMES: [&str; 23] = [
     "insight_create",
     "insight_describe",
     "insight_apply_patch",
     "insight_use_query",
     "insight_to_queries",
     "insight_add_filter",
+    "insight_add_parameter",
     "insight_validate",
     "insight_render",
     "insight_versions",
@@ -63,7 +64,7 @@ pub const NAMES: [&str; 22] = [
 
 /// The tools that write: they take the server's write lock.
 pub fn writes(name: &str) -> bool {
-    matches!(name, "insight_create" | "insight_apply_patch" | "insight_use_query" | "insight_to_queries" | "insight_add_filter" | "insight_publish" | "insight_restore" | "insight_promote" | "datasource_add" | "reference_add" | "reference_install" | "connector_add" | "model_to_flow" | "model_apply_patch")
+    matches!(name, "insight_create" | "insight_apply_patch" | "insight_use_query" | "insight_to_queries" | "insight_add_filter" | "insight_add_parameter" | "insight_publish" | "insight_restore" | "insight_promote" | "datasource_add" | "reference_add" | "reference_install" | "connector_add" | "model_to_flow" | "model_apply_patch")
 }
 
 pub fn is_insight_tool(name: &str) -> bool {
@@ -177,6 +178,26 @@ pub fn tools() -> Vec<Tool> {
                 "every_row": { "type": "boolean", "description": "Optional: true to start with every row, for a period that would start with the current month." },
             }),
             &["name", "field"],
+        ),
+        tool(
+            "insight_add_parameter",
+            "Give an insight a parameter: a value another application hands it in its address (?region=North&region=South), or \
+             a form in a Viewer's Source (insight:sales?region=North). Parameters only come in: the page never changes one. \
+             With `filter`, that filter starts with what the parameter holds. A formula of a query reads one as a variable, \
+             [param:region]: declare the same parameter in the query's own `parameters` too, with model_apply_patch. A list is \
+             read with IN([region], [param:region]) and ISNULL([param:region]). It is not a lock, since whoever has the address \
+             can change it: a row policy is what keeps rows from a reader. insight_describe lists the parameters; \
+             insight_apply_patch on /parameters changes or removes one. Changes the project.",
+            json!({
+                "name": s(INSIGHT),
+                "parameter": s("What the address calls it: lower-case letters, digits and _, a letter first."),
+                "type": { "type": "string", "enum": ["text", "integer", "decimal", "date", "boolean"], "description": "Optional: text when absent. A date is YYYY-MM-DD." },
+                "list": { "type": "boolean", "description": "Optional: true when it holds a list of values, not one." },
+                "default": { "type": "array", "items": { "type": "string" }, "description": "Optional: what it holds when the address does not give it; nothing when absent." },
+                "filter": s("Optional: the field, or the id, of the insight's filter that starts with it."),
+                "part": { "type": "string", "enum": ["value", "from", "to"], "description": "Optional, with filter: from or to is one end of a range or a period. value, the choice when absent, is a list's values, or both ends." },
+            }),
+            &["name", "parameter"],
         ),
         tool(
             "insight_validate",
@@ -577,6 +598,24 @@ fn answer<H: ProjectHost>(host: &mut H, root: &ProjectRoot, name: &str, args: &V
             let mut history = History::default();
             let new = cobolt_insight::filters::New { field: &field, label: label.as_deref(), kind, default };
             let changed = draft::add_filter(host, root, &id, &actor, new, &mut history).map_err(unchanged)?;
+            let mut v = changed.opened.to_json();
+            v["changed"] = json!(changed.changed);
+            v["written"] = json!(changed.written);
+            Ok(v)
+        }
+        "insight_add_parameter" => {
+            let id = insight_id(root, &need_str(args, "name", name)?)?;
+            let read = |key: &str| args.get(key).filter(|v| !v.is_null()).cloned();
+            let new = cobolt_insight::parameters::Parameter {
+                name: need_str(args, "parameter", name)?,
+                label: String::new(),
+                ty: read("type").map(serde_json::from_value).transpose().map_err(|_| "'type' is text, integer, decimal, date or boolean".to_string())?.unwrap_or(cobolt_insight::model::ColumnType::Text),
+                list: read("list").and_then(|v| v.as_bool()).unwrap_or(false),
+                default: read("default").map(serde_json::from_value).transpose().map_err(|_| "'default' is a list of texts".to_string())?.unwrap_or_default(),
+            };
+            let (filter, part) = (opt_str(args, "filter"), opt_str(args, "part"));
+            let mut history = History::default();
+            let changed = draft::add_parameter(host, root, &id, &actor, new, filter.as_deref(), part.as_deref().unwrap_or("value"), &mut history).map_err(unchanged)?;
             let mut v = changed.opened.to_json();
             v["changed"] = json!(changed.changed);
             v["written"] = json!(changed.written);

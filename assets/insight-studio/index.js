@@ -9,7 +9,7 @@
 // Studio's server (api/call) to the IDE's development backend.
 import init, { shell, lang, queries_pane, wells_pane, visuals_pane, page_pane, drop_visual, asked_visual, copy_visual, remove_visual, paste_visual, canvas_doc, map_for, format_change,
   flow_stage, flow_preview, flow_add, flow_connect, flow_move, flow_remove, flow_unlink, flow_set, flow_formula,
-  sources_stage, opening_step, step_hint, filter_panel, filter_add, filter_set, filter_move, filter_place, filter_remove, versions_panel, versions_first,
+  sources_stage, opening_step, step_hint, filter_panel, filter_add, filter_set, filter_move, filter_place, filter_remove, param_add, param_set, param_link, versions_panel, versions_first,
   look_pane, look_change, look_place, theme_open, theme_check, theme_save, theme_delete,
   paper_view, paper_change, paper_copy, page_add } from './studio.js';
 // How a page and its cards look and move (spec 125): the published page's own code, so the canvas shows what is published.
@@ -477,7 +477,7 @@ function openFilter(id, at) {
   else paintSide();
   const e = fside().querySelector(`[data-at="${CSS.escape(at ? id + ':' + at : id)}"]`);
   e?.focus({ preventScroll: true });
-  e?.closest('[data-filterbox]').scrollIntoView({ block: 'nearest' });
+  e?.closest('[data-filterbox], [data-parambox]')?.scrollIntoView({ block: 'nearest' });
 }
 
 // A filter added, changed, moved or removed, or where readers get them: filters.rs makes the patch, the IDE writes it in the draft.
@@ -493,7 +493,7 @@ async function writeFilter(make, arg) {
     return false;
   }
   const p = state.fpanel;
-  const starts = () => JSON.stringify((state.opened.insight.filters || []).filter((f) => f.default).map((f) => [f.field, f.default]).sort());
+  const starts = () => JSON.stringify([state.opened.insight.parameters || [], (state.opened.insight.filters || []).filter((f) => f.default || f.param).map((f) => [f.field, f.default, f.param]).sort()]);
   if (made.patch.length) {
     const before = starts();
     try {
@@ -502,7 +502,10 @@ async function writeFilter(make, arg) {
       state.undo = answer.undo || 0;
       state.redo = answer.redo || 0;
       const there = new Map((answer.insight.filters || []).map((f) => [f.id, f.kind]));
-      p.open = p.open.filter((id) => there.has(id));
+      // A parameter renamed stays open under its new name.
+      if (made.param && arg.param) p.open = p.open.map((id) => (id === `param:${arg.param}` ? `param:${made.param}` : id));
+      const params = new Set((answer.insight.parameters || []).map((x) => `param:${x.name}`));
+      p.open = p.open.filter((id) => there.has(id) || params.has(id));
       for (const id of Object.keys(p.offers)) if (there.get(id) !== 'values') delete p.offers[id];
       paint();
       // The visuals are asked again when what the page starts with changed; else only the insight around them did.
@@ -519,7 +522,7 @@ async function writeFilter(make, arg) {
   if (make === filter_add) {
     p.adding = false;
     openFilter(made.filter, 'label');
-  }
+  } else if (make === param_add) openFilter(`param:${made.param}`, 'name');
   return true;
 }
 
@@ -539,6 +542,8 @@ document.addEventListener('click', (ev) => {
   else if (d.filteradd) filterPatch(filter_add, { field: d.filteradd });
   else if (d.filtermove) filterPatch(filter_move, { filter: d.filter, way: d.filtermove });
   else if (d.filterremove) removeFilter(d.filterremove);
+  else if (d.paramadd !== undefined) filterPatch(param_add, {});
+  else if (d.paramremove) filterPatch(param_set, { param: d.paramremove, what: 'remove' }).then(() => fside().querySelector('[data-at="paramadd"]')?.focus());
   else if (t.matches('summary')) {
     // The click opens or closes it once this returns.
     const open = !t.parentElement.open;
@@ -550,6 +555,9 @@ document.addEventListener('change', (ev) => {
   const e = ev.target;
   if (!e.closest || !e.closest('.fside')) return;
   const { filter, filterset } = e.dataset;
+  const { param, paramset, paramlink } = e.dataset;
+  if (paramset) return filterPatch(param_set, { param, what: paramset, value: e.type === 'checkbox' ? String(e.checked) : e.value });
+  if (paramlink) return filterPatch(param_link, { filter, part: paramlink, value: e.value });
   if (filterset) return filterPatch(filter_set, { filter, what: filterset, value: e.value });
   if (e.matches('[data-filtersat]')) return filterPatch(filter_place, { at: e.value });
   const box = e.closest('[data-filterbox]');
@@ -2143,7 +2151,7 @@ draw();
 // (api/flow/…), which checks and writes the flow and answers it with what the engine infers.
 
 const fhost = () => app().querySelector('.fhost');
-const flowArg = (extra) => JSON.stringify(Object.assign({ lang: state.lang, flow: state.flow }, extra || {}));
+const flowArg = (extra) => JSON.stringify(Object.assign({ lang: state.lang, flow: state.flow, parameters: state.opened?.insight?.parameters }, extra || {}));
 
 function paintData() {
   const host = fhost();

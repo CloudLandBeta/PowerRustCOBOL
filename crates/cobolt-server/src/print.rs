@@ -44,7 +44,7 @@ struct Asked {
 
 fn usage(program: &str) -> String {
     format!(
-        "usage: {program} insight print <id> --page NAME --as USER --out PATH\n         [--version live|N|draft] [--group NAME]... [--claim NAME=VALUE]... [--filter FIELD=VALUE[,VALUE...]]...\n         [--split-by FIELD] [--format pdf] [--language TAG] [--reason TEXT] [--folder DIR] [--env-file FILE]"
+        "usage: {program} insight print <id> --page NAME --as USER --out PATH\n         [--version live|N|draft] [--group NAME]... [--claim NAME=VALUE]... [--filter FIELD=VALUE[,VALUE...]]...\n         [--param NAME=VALUE[,VALUE...]]... [--split-by FIELD] [--format pdf] [--language TAG] [--reason TEXT] [--folder DIR] [--env-file FILE]"
     )
 }
 
@@ -61,8 +61,8 @@ fn read(args: &[String]) -> Result<Asked, (i32, String)> {
             }
             continue;
         }
-        const TAKES: [&str; 13] =
-            ["--page", "--as", "--out", "--version", "--group", "--claim", "--filter", "--split-by", "--format", "--language", "--reason", "--folder", "--env-file"];
+        const TAKES: [&str; 14] =
+            ["--page", "--as", "--out", "--version", "--group", "--claim", "--filter", "--param", "--split-by", "--format", "--language", "--reason", "--folder", "--env-file"];
         if !TAKES.contains(&arg.as_str()) {
             return Err(wrong(format!("{arg} is not what insight print takes.")));
         }
@@ -79,6 +79,7 @@ fn read(args: &[String]) -> Result<Asked, (i32, String)> {
             "--group" => a.groups.push(v),
             "--claim" => a.claims.push(pair()?),
             "--filter" => a.job.filters.push(pair()?),
+            "--param" => a.job.params.push(pair()?),
             "--split-by" => a.job.split_by = Some(v),
             "--format" if v.eq_ignore_ascii_case("pdf") => {}
             "--format" => return Err(wrong(format!("A page is printed as pdf, not {v}."))),

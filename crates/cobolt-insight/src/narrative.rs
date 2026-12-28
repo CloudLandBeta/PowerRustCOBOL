@@ -217,7 +217,8 @@ pub fn asked<'f, F: Named>(visual: &Visual, fields: &'f [F]) -> Result<(Vec<&'f 
             "analysis" => {}
             "param" => {
                 let which = rest.as_deref().unwrap_or_default().split(':').next().unwrap_or_default().trim().to_lowercase();
-                if !PARAMS.contains(&which.as_str()) {
+                // One of the insight's own is checked with the insight ([`parameters_of`]).
+                if !PARAMS.contains(&which.as_str()) && !crate::model::is_logical_name(&which) {
                     return Err(format!("[param:{which}] is not a parameter (parameters: {}).", PARAMS.join(", ")));
                 }
             }
@@ -242,6 +243,19 @@ pub fn asked<'f, F: Named>(visual: &Visual, fields: &'f [F]) -> Result<(Vec<&'f 
         }
     }
     Ok((dims, measures))
+}
+
+/// The parameters of the insight's own `visual`'s text names, each once.
+pub fn parameters_of(visual: &Visual) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for part in parts(text_of(visual)) {
+        let Part::Token { name, rest: Some(rest) } = part else { continue };
+        let which = rest.split(':').next().unwrap_or_default().trim().to_lowercase();
+        if name.eq_ignore_ascii_case("param") && !PARAMS.contains(&which.as_str()) && !out.contains(&which) {
+            out.push(which);
+        }
+    }
+    out
 }
 
 /// The answer's column of what a narrative asks of `name`. A count has a name of its own, for no two columns to have one
@@ -291,6 +305,9 @@ pub struct Reader {
     pub page: String,
     /// What the page is narrowed to, as its chips say it.
     pub filters: String,
+    /// What the insight's own parameters hold ([`crate::parameters::all_held`]), shown as the reader writes
+    /// them by [`crate::parameters::told`].
+    pub parameters: crate::parameters::Given,
 }
 
 impl Reader {
@@ -327,7 +344,7 @@ impl Reader {
             "current_year" => clock.map(|c| c.year.to_string()),
             "current_month" => clock.map(|c| c.written("MMMM", false, &self.language)),
             "weekday" => clock.map(|c| c.written("dddd", false, &self.language)),
-            _ => None,
+            own => self.parameters.get(own).map(|v| v.join(", ")),
         };
         said.filter(|s| !s.is_empty()).unwrap_or_else(|| "—".into())
     }
@@ -468,7 +485,7 @@ mod tests {
             ("[rev:vs]", "“vs” needs a measure"),
             ("[rev:vs:region]", "Region is a dimension, and this takes a measure"),
             ("[rev:highest:target]", "Target is a measure, and this takes a dimension"),
-            ("[param:moon]", "[param:moon] is not a parameter"),
+            ("[param:full moon]", "[param:full moon] is not a parameter"),
             ("[value]", "[value] is the field in the visual's Value, which is empty"),
         ] {
             let e = names(&visual(text)).unwrap_err();
@@ -509,7 +526,7 @@ mod tests {
 
     #[test]
     fn parameters_are_written_as_the_reader_writes_them() {
-        let r = |language: &str| Reader { now: "2026-12-25T07:05:09".into(), language: language.into(), insight: "Sales [2026]".into(), page: "Overview".into(), filters: String::new() };
+        let r = |language: &str| Reader { now: "2026-12-25T07:05:09".into(), language: language.into(), insight: "Sales [2026]".into(), page: "Overview".into(), filters: String::new(), ..Reader::default() };
         let said = |l: &str, t: &str| r(l).write_in(t);
         assert_eq!(said("en-US", "[param:current_date] [param:time]"), "12/25/2026 07:05");
         assert_eq!(said("pt-BR", "[param:current_date] · [param:weekday], [param:current_month] [param:current_year]"), "25/12/2026 · sexta-feira, dezembro 2026");

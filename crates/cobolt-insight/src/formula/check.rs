@@ -34,10 +34,38 @@ pub fn columns_used(expr: &Expr) -> Vec<String> {
     out
 }
 
+/// The parameters a formula reads, each once, in the order first read.
+pub fn parameters_used(expr: &Expr) -> Vec<String> {
+    fn walk(e: &Expr, out: &mut Vec<String>) {
+        match e {
+            Expr::Parameter { name, .. } if !out.contains(name) => out.push(name.clone()),
+            Expr::Unary { expr, .. } => walk(expr, out),
+            Expr::Binary { left, right, .. } => {
+                walk(left, out);
+                walk(right, out);
+            }
+            Expr::Call { args, .. } => args.iter().for_each(|a| walk(a, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(expr, &mut out);
+    out
+}
+
+/// Whether the argument `i` of `function` may be a parameter that holds a list.
+pub(super) fn takes_list(function: &str, i: usize) -> bool {
+    match function {
+        "IN" => i > 0,
+        "ISNULL" => i == 0,
+        _ => false,
+    }
+}
+
 /// Where an expression starts, for its errors.
 pub(super) fn start(e: &Expr) -> usize {
     match e {
-        Expr::Column { at, .. } | Expr::Unary { at, .. } | Expr::Call { at, .. } => *at,
+        Expr::Column { at, .. } | Expr::Parameter { at, .. } | Expr::Unary { at, .. } | Expr::Call { at, .. } => *at,
         Expr::Binary { left, .. } => start(left),
         _ => 0,
     }
@@ -68,6 +96,11 @@ impl Checker<'_> {
             Expr::Boolean(_) => Ok(Type::Boolean),
             Expr::Null => Ok(Type::Null),
             Expr::Column { name, at } => (self.column)(name).ok_or_else(|| FormulaError::new(*at, format!("There is no column [{name}] here. Pick one of the columns this step receives."))),
+            Expr::Parameter { name, holds: None, at } => Err(FormulaError::new(*at, format!("There is no parameter [param:{name}] in this query. Add it to the query's parameters."))),
+            Expr::Parameter { name, holds: Some(h), at } if h.list => {
+                Err(FormulaError::new(*at, format!("The parameter [param:{name}] holds a list. Ask whether a value is in it, as in IN([column], [param:{name}]), or whether it is empty, with ISNULL([param:{name}]).")))
+            }
+            Expr::Parameter { holds: Some(h), .. } => Ok(h.ty),
             Expr::Unary { op: UnaryOp::Neg, expr, at } => {
                 let t = self.ty(expr)?;
                 if fits(t, Type::Number) {
@@ -127,7 +160,14 @@ impl Checker<'_> {
     }
 
     fn call(&self, name: &str, args: &[Expr], at: usize) -> Result<Type, FormulaError> {
-        let types = args.iter().map(|a| self.ty(a)).collect::<Result<Vec<_>, _>>()?;
+        let types = args
+            .iter()
+            .enumerate()
+            .map(|(i, a)| match a {
+                Expr::Parameter { holds: Some(h), .. } if h.list && takes_list(name, i) => Ok(h.ty),
+                _ => self.ty(a),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let n = types.len();
         let count = |min: usize, max: Option<usize>, shape: &str| -> Result<(), FormulaError> {
             if n < min || max.is_some_and(|m| n > m) {

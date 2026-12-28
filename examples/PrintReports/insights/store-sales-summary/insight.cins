@@ -75,7 +75,7 @@
                 "h": 16.2,
                 "what": {
                   "text": {
-                    "text": "Marlow & Finch Stores: {rows} stores, amounts in US dollars",
+                    "text": "Marlow & Finch Stores: {rows} stores, net sales from {param:net_from} US dollars up",
                     "font": {
                       "size": 12,
                       "align": "left",
@@ -1156,12 +1156,29 @@
       "text": "SELECT s.region_no AS \"Region order\",\n       s.region    AS \"Region\",\n       s.store     AS \"Store\",\n       s.manager   AS \"Manager\",\n       s.orders    AS \"Orders\",\n       s.units     AS \"Units\",\n       s.gross     AS \"Gross sales\",\n       s.discounts AS \"Discounts\",\n       s.returned  AS \"Returned\",\n       s.net       AS \"Net sales\"\nFROM   store_sales AS s"
     }
   ],
+  "parameters": [
+    {
+      "name": "region",
+      "type": "text",
+      "list": true
+    },
+    {
+      "name": "net_from",
+      "type": "decimal",
+      "default": [
+        "0"
+      ]
+    }
+  ],
   "filters": [
     {
       "id": "f-region",
       "field": "region",
       "label": "Region",
-      "kind": "values"
+      "kind": "values",
+      "param": {
+        "value": "region"
+      }
     },
     {
       "id": "f-store",

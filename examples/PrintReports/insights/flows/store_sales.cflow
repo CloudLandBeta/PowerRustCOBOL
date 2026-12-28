@@ -2,6 +2,15 @@
   "format": 1,
   "name": "store_sales",
   "label": "Store sales",
+  "parameters": [
+    {
+      "name": "net_from",
+      "type": "decimal",
+      "default": [
+        "0"
+      ]
+    }
+  ],
   "nodes": [
     {
       "id": "rows",
@@ -9,10 +18,18 @@
       "source": "STORE-SALES"
     },
     {
+      "id": "large_enough",
+      "kind": "filter",
+      "inputs": [
+        "rows"
+      ],
+      "formula": "[net] >= [param:net_from]"
+    },
+    {
       "id": "out",
       "kind": "output",
       "inputs": [
-        "rows"
+        "large_enough"
       ],
       "fields": [
         {

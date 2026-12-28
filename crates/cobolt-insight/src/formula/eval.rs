@@ -74,6 +74,7 @@ impl Eval<'_> {
             Expr::Boolean(b) => Ok(Value::Boolean(*b)),
             Expr::Null => Ok(Value::Null),
             Expr::Column { name, .. } => Ok((self.row)(name)),
+            Expr::Parameter { holds, .. } => Ok(holds.as_ref().and_then(|h| h.values.first()).cloned().unwrap_or(Value::Null)),
             Expr::Unary { op: UnaryOp::Neg, expr, at } => match self.value(expr)? {
                 Value::Null => Ok(Value::Null),
                 Value::Number(d) => d.checked_neg().map(Value::Number).ok_or_else(|| too_large(*at)),
@@ -203,6 +204,23 @@ impl Eval<'_> {
             }
             _ => {}
         }
+        // A list stands for the values it holds.
+        if let ("IN", Some(x)) = (name, args.first()) {
+            let x = self.value(x)?;
+            if x.is_null() {
+                return Ok(Value::Null);
+            }
+            for a in &args[1..] {
+                let found = match a {
+                    Expr::Parameter { holds: Some(h), .. } => h.values.iter().any(|c| compare(&x, c) == Some(Ordering::Equal)),
+                    _ => compare(&x, &self.value(a)?) == Some(Ordering::Equal),
+                };
+                if found {
+                    return Ok(Value::Boolean(true));
+                }
+            }
+            return Ok(Value::Boolean(false));
+        }
         let v = args.iter().map(|a| self.value(a)).collect::<Result<Vec<_>, _>>()?;
         let arg_at = |i: usize| args.get(i).map_or(at, start);
         let text = |i: usize| -> Result<Option<&str>, FormulaError> {
@@ -248,12 +266,6 @@ impl Eval<'_> {
                 } else {
                     v[0].clone()
                 }
-            }
-            "IN" => {
-                if v[0].is_null() {
-                    return Ok(Value::Null);
-                }
-                Value::Boolean(v[1..].iter().any(|c| compare(&v[0], c) == Some(Ordering::Equal)))
             }
             "LEN" => num(or_null!(text(0)?).chars().count() as i64),
             "UPPER" => Value::Text(or_null!(text(0)?).to_uppercase()),

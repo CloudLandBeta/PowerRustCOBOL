@@ -22,7 +22,7 @@ pub mod pdf;
 pub(crate) mod svg;
 pub mod tokens;
 
-pub use check::problems;
+pub use check::{parameters_of, problems};
 pub use format::Locale;
 pub use lay_out::lay_out;
 pub use sketch::sketch;
@@ -109,7 +109,7 @@ pub fn printed_at(clock: &str, language: &str) -> String {
 }
 
 /// What a run knows beside its rows: the tokens of §12.4 that are not fields or sheet numbers.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Run {
     pub locale: Locale,
     /// The date and time of the run, as the reader writes them.
@@ -118,6 +118,8 @@ pub struct Run {
     /// The access policy applied, for example `region = South`.
     pub access: String,
     pub insight: String,
+    /// What each parameter of the insight holds, as the reader writes it ([`crate::parameters::told`]).
+    pub parameters: crate::parameters::Given,
 }
 
 /// The sheets of a page.

@@ -24,16 +24,27 @@ struct Check<'a> {
     paper: &'a Paper,
     fields: &'a [(String, ColumnType)],
     out: Vec<(String, String)>,
+    /// Each parameter a text names, with where.
+    parameters: Vec<(String, String)>,
 }
 
-/// The problems of a page whose rows have these fields, each with its path under `paper`.
-pub fn problems(paper: &Paper, fields: &[(String, ColumnType)]) -> Vec<(String, String)> {
-    let mut c = Check { paper, fields, out: Vec::new() };
+fn checked<'a>(paper: &'a Paper, fields: &'a [(String, ColumnType)]) -> Check<'a> {
+    let mut c = Check { paper, fields, out: Vec::new(), parameters: Vec::new() };
     c.sheet();
     c.groups();
     c.sort();
     c.bands();
-    c.out
+    c
+}
+
+/// The problems of a page whose rows have these fields, each with its path under `paper`.
+pub fn problems(paper: &Paper, fields: &[(String, ColumnType)]) -> Vec<(String, String)> {
+    checked(paper, fields).out
+}
+
+/// The insight's parameters the page's texts name, each with its path under `paper`.
+pub fn parameters_of(paper: &Paper) -> Vec<(String, String)> {
+    checked(paper, &[]).parameters
 }
 
 impl Check<'_> {
@@ -258,10 +269,10 @@ impl Check<'_> {
         };
         let tokens: Vec<Token> = parts.into_iter().filter_map(|p| if let Part::Token(t) = p { Some(t) } else { None }).collect();
         for t in &tokens {
-            if let Token::Field(name) = t {
-                if self.ty(name).is_none() {
-                    self.say(at, format!("{{{name}}} is not a token or a field of the page's rows."));
-                }
+            match t {
+                Token::Field(name) if self.ty(name).is_none() => self.say(at, format!("{{{name}}} is not a token or a field of the page's rows.")),
+                Token::Parameter(name) => self.parameters.push((at.to_string(), name.clone())),
+                _ => {}
             }
         }
         tokens

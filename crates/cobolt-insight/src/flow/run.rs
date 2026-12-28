@@ -141,7 +141,7 @@ pub fn run(
             }
             Node::Filter { formula, .. } => {
                 let (rows, s) = input(0);
-                let e = parsed(formula).map_err(err)?;
+                let e = parsed(flow, formula).map_err(err)?;
                 let mut out = Vec::new();
                 for (r, row) in rows.iter().enumerate() {
                     if value(&e, s, row, today).map_err(|m| err(format!("row {}: {m}", r + 1)))? == Value::Boolean(true) {
@@ -160,7 +160,7 @@ pub fn run(
                         names.push(&c.name);
                         names.len() - 1
                     });
-                    steps.push((parsed(&c.formula).map_err(err)?, at, schema[at].ty, &c.name));
+                    steps.push((parsed(flow, &c.formula).map_err(err)?, at, schema[at].ty, &c.name));
                 }
                 let mut out = Vec::with_capacity(rows.len());
                 for (r, row) in rows.iter().enumerate() {
@@ -236,8 +236,8 @@ pub fn run(
     Ok(NodeTable { columns, rows })
 }
 
-fn parsed(text: &str) -> Result<Expr, String> {
-    formula::parse(text).map_err(|e| e.to_string())
+fn parsed(flow: &Flow, text: &str) -> Result<Expr, String> {
+    formula::parse(text).map(|e| formula::with_parameters(e, &flow.parameters)).map_err(|e| e.to_string())
 }
 
 /// A formula for one row of a step whose columns are `schema`.

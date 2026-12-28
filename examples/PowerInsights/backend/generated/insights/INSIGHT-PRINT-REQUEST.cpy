@@ -19,3 +19,7 @@
           05 IP-FILTER OCCURS 16 TIMES.
              10 IP-F-FIELD PIC X(30).
              10 IP-F-VALUES PIC X(256).         *> values separated by commas, or FROM..TO
+          05 IP-PARAM-COUNT PIC 9(3).
+          05 IP-PARAM OCCURS 16 TIMES.
+             10 IP-P-NAME PIC X(30).            *> a parameter of the insight
+             10 IP-P-VALUES PIC X(256).         *> its value, or values separated by commas

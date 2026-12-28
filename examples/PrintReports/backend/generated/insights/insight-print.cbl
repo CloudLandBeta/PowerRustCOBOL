@@ -42,6 +42,10 @@
           05 IP-FILTER OCCURS 16 TIMES.
              10 IP-F-FIELD PIC X(30).
              10 IP-F-VALUES PIC X(256).         *> values separated by commas, or FROM..TO
+          05 IP-PARAM-COUNT PIC 9(3).
+          05 IP-PARAM OCCURS 16 TIMES.
+             10 IP-P-NAME PIC X(30).            *> a parameter of the insight
+             10 IP-P-VALUES PIC X(256).         *> its value, or values separated by commas
        01 INSIGHT-PRINT-RESULT.
           05 IT-STATUS PIC X(2).                *> 00 printed, 20 no rows to split, 90 refused or failed
           05 IT-MESSAGE PIC X(256).             *> why, or what did not print as asked

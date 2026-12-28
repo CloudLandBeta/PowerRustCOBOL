@@ -211,7 +211,7 @@ fn the_templates_paginate_by_the_rules() {
         let numbers = ["revenue", "cost", "margin", "orders"];
         let fields = names.map(|n| (n.to_owned(), if numbers.contains(&n) { ColumnType::Decimal } else { ColumnType::Text })).to_vec();
         let rows = (0..groups * each).map(|i| names.map(|n| Some(if numbers.contains(&n) { "10.50".to_owned() } else if n == p.groups[0].field { format!("G{}", i / each) } else { "x".to_owned() })).to_vec()).collect();
-        let run = Run { locale: Locale::of("en-US"), printed: "now".into(), user: "Ana".into(), access: String::new(), insight: "Sales".into() };
+        let run = Run { locale: Locale::of("en-US"), printed: "now".into(), user: "Ana".into(), access: String::new(), insight: "Sales".into(), ..Run::default() };
         let d = lay_out(p, &Data { fields, rows }, &run);
         assert!(d.problems.is_empty(), "{:?}", d.problems);
         d.sheets.iter().map(|s| s.iter().filter_map(|i| if let Item::Text { text, .. } = i { Some(text.clone()) } else { None }).collect::<Vec<_>>()).collect::<Vec<_>>()
@@ -247,7 +247,7 @@ fn the_templates_paginate_by_the_rules() {
     for r in &mut rows.rows {
         r[2] = "A clause of several lines, which goes on. ".repeat(60);
     }
-    let run = Run { locale: Locale::of("en-US"), printed: String::new(), user: String::new(), access: String::new(), insight: String::new() };
+    let run = Run { locale: Locale::of("en-US"), ..Run::default() };
     let data = Data::inline(rows);
     let d = lay_out(&p, &data, &run);
     let long: usize = d.sheets.iter().flatten().filter(|i| matches!(i, Item::Text { text, .. } if text.starts_with("A clause") || text.contains("goes on"))).count();

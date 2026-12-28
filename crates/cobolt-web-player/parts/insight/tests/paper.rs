@@ -97,3 +97,21 @@ fn the_page_has_one_card_and_a_slicer_asks_its_rows_again() {
     // Terms has no query, so nothing there is asked again.
     assert_eq!(p.requests("terms", "3").unwrap(), json!([{ "visual": "@rows", "paper": true }]));
 }
+
+/// What the address gives: a value the sheet prints and its filter starts with, and one it does not take, said to the reader.
+#[test]
+fn a_parameter_of_the_address_is_printed_and_starts_its_filter() {
+    let doc = json!({ "format": 2, "insight": { "id": "bills", "name": "Bills", "parameters": [{ "name": "no", "type": "integer", "list": true }, { "name": "since", "type": "date" }],
+        "filters": [{ "id": "f", "field": "no", "label": "Bill", "kind": "values", "param": { "value": "no" } }],
+        "pages": [{ "id": "invoice", "name": "Invoice", "visuals": [], "paper": { "rows": { "query": "q" }, "bands": [{ "kind": "detail", "height": 20.0, "elements": [text("d", json!({ "text": { "text": "{no} of {param:no}" } }))] }] } }] },
+        "fields": { "q": [{ "name": "no", "label": "No", "kind": "dimension", "ty": "integer" }] } });
+    let given = cobolt_insight::parameters::from_query("?no=7&no=8&since=soon&other=1");
+    let mut p = Player::open_with(&doc.to_string(), "2026-12-26", &given).unwrap();
+    let said = p.summary()["problems"].to_string();
+    assert!(said.contains("since") && !said.contains("[]"), "{said}");
+    let step = p.paper("invoice", "3", None, "2026-12-26 09:00:00", "en").unwrap();
+    let filters = asked(&step)["IQ-FILTERS"].to_string();
+    assert!(filters.contains('7') && filters.contains('8'), "{filters}");
+    p.paper("invoice", "3", Some(answered(7..9, 2, "a")), "2026-12-26 09:00:00", "en").unwrap();
+    assert!(p.sheet(0).unwrap().contains(">7 of 7, 8<"), "{}", p.sheet(0).unwrap());
+}

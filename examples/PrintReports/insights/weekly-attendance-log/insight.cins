@@ -75,7 +75,7 @@
                 "h": 16.2,
                 "what": {
                   "text": {
-                    "text": "Tidewater Works: {rows} people, four teams, day shift",
+                    "text": "Tidewater Works: {rows} people on the day shift",
                     "font": {
                       "size": 12,
                       "align": "left",
@@ -1103,12 +1103,22 @@
       "text": "SELECT w.team_no   AS \"Team order\",\n       w.team      AS \"Team\",\n       w.person    AS \"Name\",\n       w.job       AS \"Job\",\n       w.monday    AS \"Monday\",\n       w.tuesday   AS \"Tuesday\",\n       w.wednesday AS \"Wednesday\",\n       w.thursday  AS \"Thursday\",\n       w.friday    AS \"Friday\",\n       w.hours     AS \"Hours\",\n       w.late      AS \"Late arrivals\",\n       w.absent    AS \"Days away\"\nFROM   week_attendance AS w"
     }
   ],
+  "parameters": [
+    {
+      "name": "team",
+      "type": "text",
+      "list": true
+    }
+  ],
   "filters": [
     {
       "id": "f-team",
       "field": "team",
       "label": "Team",
-      "kind": "values"
+      "kind": "values",
+      "param": {
+        "value": "team"
+      }
     },
     {
       "id": "f-job",

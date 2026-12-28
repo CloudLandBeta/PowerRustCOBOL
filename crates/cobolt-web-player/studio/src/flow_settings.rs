@@ -21,6 +21,7 @@ use cobolt_insight::formula::{self, Type};
 use cobolt_insight::model::ColumnType;
 
 use crate::flow_texts::StepTexts;
+use crate::parameters;
 use crate::flows::{columns_of, esc, field_for, id_of, index_of, inputs_of, nodes};
 
 const TYPES: &[&str] = &["text", "integer", "decimal", "date", "boolean"];
@@ -148,7 +149,7 @@ fn formula_columns(opened: &Value, node: &Value, at: Option<usize>) -> Vec<(Stri
         for c in calcs.iter().take(at) {
             let name = c["name"].as_str().unwrap_or_default().to_string();
             let declared = c["type"].as_str().and_then(|t| serde_json::from_value::<ColumnType>(json!(t)).ok()).map(Type::of_column);
-            let ty = declared.or_else(|| typed(c["formula"].as_str().unwrap_or_default(), &cols).ok()).unwrap_or(Type::Null);
+            let ty = declared.or_else(|| typed(opened, c["formula"].as_str().unwrap_or_default(), &cols).ok()).unwrap_or(Type::Null);
             cols.retain(|(n, _)| !n.eq_ignore_ascii_case(&name));
             cols.push((name, ty));
         }
@@ -156,8 +157,8 @@ fn formula_columns(opened: &Value, node: &Value, at: Option<usize>) -> Vec<(Stri
     cols
 }
 
-fn typed(text: &str, cols: &[(String, Type)]) -> Result<Type, formula::FormulaError> {
-    let expr = formula::parse(text)?;
+fn typed(opened: &Value, text: &str, cols: &[(String, Type)]) -> Result<Type, formula::FormulaError> {
+    let expr = formula::with_parameters(formula::parse(text)?, &parameters::known(opened));
     formula::check(&expr, &|c| cols.iter().find(|(n, _)| n.eq_ignore_ascii_case(c)).map(|(_, t)| *t))
 }
 
@@ -166,7 +167,7 @@ fn verdict(t: &StepTexts, opened: &Value, node: &Value, at: Option<usize>, text:
     if text.trim().is_empty() {
         return (false, t.formula_empty.to_string());
     }
-    match typed(text, &formula_columns(opened, node, at)) {
+    match typed(opened, text, &formula_columns(opened, node, at)) {
         Err(e) => (false, e.to_string()),
         Ok(ty) if node["kind"] == "filter" && !matches!(ty, Type::Boolean | Type::Null) => (false, t.filter_not_boolean.to_string()),
         Ok(ty) => (true, t.formula_ok.replacen("{}", type_word(t, ty), 1)),
@@ -196,6 +197,9 @@ fn formula_editor(t: &StepTexts, opened: &Value, node: &Value, what: &str, at: O
     s.push_str(&format!("<details class=\"finsert\"><summary>{}</summary><div class=\"chips\">", esc(t.insert)));
     for (name, _) in formula_columns(opened, node, at) {
         s.push_str(&format!("<button type=\"button\" class=\"chip\" data-insert=\"[{0}]\">{0}</button>", esc(&name)));
+    }
+    for p in parameters::known(opened) {
+        s.push_str(&format!("<button type=\"button\" class=\"chip param\" data-insert=\"[param:{0}]\">param:{0}</button>", esc(&p.name)));
     }
     s.push_str("</div><div class=\"chips fns\">");
     for f in formula::FUNCTIONS {
@@ -884,5 +888,7 @@ pub fn set(arg: &Value) -> Result<Value, String> {
     if &n == before {
         return Ok(json!({"patch": [], "id": id}));
     }
-    Ok(json!({"patch": [{"op": "replace", "path": format!("/nodes/{i}"), "value": n}], "id": id}))
+    let mut patch = vec![json!({"op": "replace", "path": format!("/nodes/{i}"), "value": n})];
+    patch.extend(parameters::declare(opened, i, &n));
+    Ok(json!({"patch": patch, "id": id}))
 }

@@ -1306,12 +1306,21 @@
       "text": "SELECT c.invoice    AS \"Invoice\",\n       c.issued     AS \"Issued\",\n       c.due        AS \"Pay by\",\n       c.client     AS \"Client\",\n       c.contact    AS \"Contact\",\n       c.street     AS \"Street\",\n       c.city       AS \"City\",\n       c.project    AS \"Project\",\n       c.period     AS \"Period\",\n       c.order_ref  AS \"Order\",\n       c.step       AS \"Step\",\n       c.phase      AS \"Phase\",\n       c.line_no    AS \"Line\",\n       c.work       AS \"Work\",\n       c.consultant AS \"Consultant\",\n       c.unit       AS \"Unit\",\n       c.quantity   AS \"Quantity\",\n       c.rate       AS \"Rate\",\n       c.amount     AS \"Amount\"\nFROM   consulting_lines AS c"
     }
   ],
+  "parameters": [
+    {
+      "name": "invoice",
+      "type": "text"
+    }
+  ],
   "filters": [
     {
       "id": "f-invoice",
       "field": "invoice",
       "label": "Invoice",
-      "kind": "values"
+      "kind": "values",
+      "param": {
+        "value": "invoice"
+      }
     },
     {
       "id": "f-client",

@@ -73,6 +73,9 @@ pub struct Subscription {
     /// As `insight print --filter`: a field, and its values separated by commas or `FROM..TO`.
     #[serde(default)]
     pub filters: BTreeMap<String, String>,
+    /// The insight's parameters, each with its values as `--param` takes them.
+    #[serde(default)]
+    pub parameters: BTreeMap<String, String>,
     /// How numbers and dates are written, such as `pt-BR`.
     #[serde(default)]
     pub language: Option<String>,
@@ -355,6 +358,7 @@ impl Subscription {
             version: self.version.clone(),
             now: clock_text(slot),
             filters: self.filters.iter().map(|(f, v)| (f.clone(), v.clone())).collect(),
+            params: self.parameters.iter().map(|(p, v)| (p.clone(), v.clone())).collect(),
             split_by: None,
             out,
         }

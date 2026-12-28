@@ -29,6 +29,7 @@ use crate::cross::{literal_for, reach, CrossFilter, FilterValues, Selection, Sli
 use crate::fields::{query_fields, Catalog, PageField, QueryField};
 use crate::model::{FilterKind, Insight, InsightFilter, Page, RowSource, Theme, Visual, VisualKind};
 use crate::paper::Data;
+use crate::parameters::{self, Given, Parameter};
 use crate::exec::Bars;
 use crate::service::{RowsOf, ValuesOf, ROWS_VISUAL, VALUES_VISUAL};
 
@@ -52,6 +53,9 @@ pub struct PlayerInsight {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refresh: Option<String>,
     pub pages: Vec<Page>,
+    /// What its address may give it ([`crate::parameters`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parameters: Vec<Parameter>,
     /// The page's filters (spec 124 R16): each names a field, as the visuals do.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub filters: Vec<InsightFilter>,
@@ -84,6 +88,9 @@ pub struct PlayerDoc {
     pub insight: PlayerInsight,
     /// The fields of each query, by the query's id.
     pub fields: BTreeMap<String, Vec<PageField>>,
+    /// What this view of it was given for its parameters ([`PlayerDoc::give`]): not a part of the document.
+    #[serde(skip)]
+    pub given: Given,
 }
 
 /// Why the player cannot read a document or build a request. The message says what is wrong.
@@ -156,6 +163,7 @@ impl PlayerDoc {
                 name: insight.name.clone(),
                 refresh: insight.refresh.clone(),
                 pages: insight.pages.clone(),
+                parameters: insight.parameters.clone(),
                 filters: insight.filters.clone(),
                 filters_at: insight.filters_at,
                 pictures: insight.pictures.clone(),
@@ -166,6 +174,7 @@ impl PlayerDoc {
                 theme: insight.theme.clone(),
             },
             fields: fields.iter().map(|(q, f)| (q.clone(), f.iter().map(QueryField::page_field).collect())).collect(),
+            given: Given::new(),
         };
         doc.give_maps();
         doc
@@ -202,6 +211,14 @@ impl PlayerDoc {
         Ok(doc)
     }
 
+    /// Take what the address gives the insight's parameters: its filters start with it, and every request sends it. Answers
+    /// what does not fit, a sentence for each; such a parameter keeps its default.
+    pub fn give(&mut self, given: &Given) -> Vec<String> {
+        let (taken, problems) = parameters::read(&self.insight.parameters, given);
+        self.given = taken;
+        problems
+    }
+
     /// The page `id`, or the first page when `id` is empty.
     pub fn page(&self, id: &str) -> Result<&Page, PlayerError> {
         let pages = &self.insight.pages;
@@ -236,6 +253,9 @@ impl PlayerDoc {
     /// The slicers the insight's filters start with (R16) on the day `now` begins with (`YYYY-MM-DD…`).
     pub fn starting_slicers(&self, now: &str) -> Vec<Slicer> {
         let start = |f: &InsightFilter| {
+            if let Some((values, from, to)) = parameters::start_of(f, &self.insight.parameters, &self.given) {
+                return self.slicer(f, &values, from.as_deref(), to.as_deref());
+            }
             let d = f.default.as_ref()?;
             let (from, to) = d.ends(now);
             self.slicer(f, &d.values, from.as_deref(), to.as_deref())
@@ -272,7 +292,7 @@ impl PlayerDoc {
     }
 
     fn values_record(&self, filter: &InsightFilter, query: &str, slicers: Vec<crate::cross::SlicerValues>, bars: Option<Bars>, version: &str) -> Value {
-        let text = serde_json::to_string(&ValuesOf { filter: filter.id.clone(), query: query.into(), slicers, bars }).expect("ids and values are always JSON");
+        let text = serde_json::to_string(&ValuesOf { filter: filter.id.clone(), query: query.into(), slicers, bars, params: self.given.clone() }).expect("ids and values are always JSON");
         json!({
             "IQ-CONTRACT": QUERY_CONTRACT,
             "IQ-INSIGHT": self.insight.id,
@@ -290,7 +310,7 @@ impl PlayerDoc {
     pub fn filters(&self, visual: &Visual, slicers: &[Slicer], cross: &[CrossFilter]) -> (FilterValues, Vec<String>) {
         let fields = self.fields_of(visual);
         let reached = reach(visual, &|name| fields.iter().any(|f| f.name == name), slicers, cross);
-        (FilterValues::of(&reached), reached.notes)
+        (FilterValues { params: self.given.clone(), ..FilterValues::of(&reached) }, reached.notes)
     }
 
     /// The `INSIGHT-QUERY` (contract 3) for `visual` on `page` against `version` (`draft` or a
@@ -352,7 +372,7 @@ impl PlayerDoc {
         let RowSource::Query(query) = &page.paper.as_ref()?.rows else { return None };
         let has = |s: &&Slicer| self.fields.get(query).is_some_and(|f| f.iter().any(|f| f.name == s.field));
         let reached = crate::cross::Reach { slicers: slicers.iter().filter(has).collect(), cross: Vec::new(), notes: Vec::new() };
-        let text = serde_json::to_string(&RowsOf { slicers: FilterValues::of(&reached).slicers, from }).expect("a rows request is always JSON");
+        let text = serde_json::to_string(&RowsOf { slicers: FilterValues::of(&reached).slicers, from, params: self.given.clone() }).expect("a rows request is always JSON");
         Some(json!({
             "IQ-CONTRACT": QUERY_CONTRACT,
             "IQ-INSIGHT": self.insight.id,

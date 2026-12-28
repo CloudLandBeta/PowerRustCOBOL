@@ -160,21 +160,25 @@ fn insight_paper_chrome_a_desktop_host_prints_saves_and_says_the_language() {
     };
     let field = |id: &str, y: f64, format: &str| json!({ "id": id, "x": 0.0, "y": y, "w": 200.0, "h": 20.0, "what": { "field": { "field": id, "format": format } } });
     let insight: Insight = serde_json::from_value(json!({
-        "format": 1, "id": "bills", "name": "Bills",
+        "format": 1, "id": "bills", "name": "Bills", "parameters": [{ "name": "region", "type": "text", "list": true }, { "name": "since", "type": "date" }],
         "pages": [{ "id": "bill", "name": "Bill", "visuals": [], "paper": { "rows": { "inline": { "fields": ["due", "total"], "rows": [["2026-12-31", "1234.5"]] } },
-            "bands": [{ "kind": "detail", "height": 48.0, "elements": [field("due", 0.0, "date"), field("total", 24.0, "cents")] }] } }],
+            "bands": [{ "kind": "detail", "height": 72.0, "elements": [field("due", 0.0, "date"), field("total", 24.0, "cents"),
+                { "id": "given", "x": 0.0, "y": 48.0, "w": 400.0, "h": 20.0, "what": { "text": { "text": "Of {param:region}" } } }] }] } }],
     }))
     .unwrap();
     let port = publish(&PlayerDoc::new(&insight, &Default::default()), &insight);
     let chrome = Chrome::launch(&exe).unwrap();
     let mut page = chrome.new_page().unwrap();
-    let host = "globalThis.did = []; globalThis.prInsightView = { formFactor: '', mode: 'interactive', export: ['CSV'] }; globalThis.print = () => did.push('browser'); \
+    let host = "globalThis.did = []; globalThis.prInsightView = { formFactor: '', mode: 'interactive', export: ['CSV'], params: { region: ['Norte', 'Sul'], since: ['soon'] } }; globalThis.print = () => did.push('browser'); \
                 globalThis.prInsightHost = { call() {}, note() {}, language: 'pt-BR', print: () => did.push('host'), save: (files) => did.push(files[0].name) };";
     page.call("Page.addScriptToEvaluateOnNewDocument", json!({ "source": host })).unwrap();
     page.navigate(&format!("http://127.0.0.1:{port}/index.html")).unwrap();
     page.wait_for("document.querySelectorAll('.pr-insight-sheet svg').length === 1", 30).unwrap_or_else(|e| panic!("{e}\n{:#?}\n{:#?}", page.console, page.exceptions));
     let sheet = page.eval("document.querySelector('.pr-insight-sheet').textContent").unwrap();
     assert!(sheet.as_str().unwrap().contains("31/12/2026") && sheet.as_str().unwrap().contains("1.234,50"), "{sheet}");
+    assert!(sheet.as_str().unwrap().contains("Of Norte, Sul"), "what the address gave: {sheet}");
+    let notice = page.eval("document.querySelector('.pr-insight-notice:not([hidden])')?.textContent ?? ''").unwrap();
+    assert!(notice.as_str().unwrap().contains("since"), "a value it does not take is said: {notice}");
     page.eval("document.querySelector('.pr-insight-paperbar button').click(); document.querySelector('.pr-insight-export button').click()").unwrap();
     assert_eq!(page.eval("did.join(' ')").unwrap(), json!("host bills-bill.csv"));
 }

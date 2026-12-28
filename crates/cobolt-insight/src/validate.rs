@@ -69,6 +69,8 @@ pub fn validate(insight: &Insight, catalog: &Catalog) -> Vec<Issue> {
         }
     }
 
+    out.extend(crate::parameters::problems(&insight.parameters).into_iter().map(|(at, m)| issue(format!("parameters{at}"), m)));
+    parameters_of_queries(insight, catalog, &mut out);
     filters(insight, &fields, &mut out);
     looks(insight, &mut out);
     for (name, address) in &insight.pictures {
@@ -135,6 +137,12 @@ pub fn validate(insight: &Insight, catalog: &Catalog) -> Vec<Issue> {
                     out.push(issue(format!("{at}.text"), message));
                 }
             }
+            if visual.kind == crate::model::VisualKind::Narrative {
+                for name in crate::narrative::parameters_of(visual).into_iter().filter(|n| !insight.parameters.iter().any(|p| p.name == *n)) {
+                    let known: Vec<&str> = crate::narrative::PARAMS.into_iter().chain(insight.parameters.iter().map(|p| p.name.as_str())).collect();
+                    out.push(issue(format!("{at}.text"), format!("[param:{name}] is not a parameter (parameters: {}).", known.join(", "))));
+                }
+            }
             // T53: an aggregation is chosen for a measure slot that holds a field.
             for key in visual.agg.keys() {
                 match Slot::from_key(key) {
@@ -185,6 +193,11 @@ fn paper_page(insight: &Insight, p: usize, paper: &crate::model::Paper, fields: 
         },
     };
     out.extend(crate::paper::problems(paper, &known).into_iter().map(|(path, message)| issue(format!("{at}.paper.{path}"), message)));
+    for (path, name) in crate::paper::parameters_of(paper) {
+        if !insight.parameters.iter().any(|p| p.name == name) {
+            out.push(issue(format!("{at}.paper.{path}"), format!("{{param:{name}}} is not a parameter of the insight.")));
+        }
+    }
 }
 
 /// The problems of how the insight looks (spec 125): a theme it has not, CSS that is not a theme's, a setting out of
@@ -204,6 +217,24 @@ fn looks(insight: &Insight, out: &mut Vec<Issue>) {
             for (ff, f) in &visual.free {
                 if let Some(m) = crate::layout::free_problem(f) {
                     out.push(issue(format!("{at}.free.{}", ff.name()), m));
+                }
+            }
+        }
+    }
+}
+
+/// The problems of the parameters the insight's queries read beside its own of the same names: one the insight gives must be
+/// one the query takes.
+fn parameters_of_queries(insight: &Insight, catalog: &Catalog, out: &mut Vec<Issue>) {
+    let mut seen = std::collections::BTreeSet::new();
+    for q in insight.queries.iter().filter_map(|q| q.parsed().ok()) {
+        for table in std::iter::once(&q.from).chain(q.joins.iter().map(|j| &j.table)) {
+            let Some(c) = catalog.curated_of(&table.table).filter(|c| seen.insert(c.table.name.clone())) else { continue };
+            for theirs in &c.flow.parameters {
+                let Some((i, own)) = insight.parameters.iter().enumerate().find(|(_, p)| p.name == theirs.name) else { continue };
+                if own.ty != theirs.ty || own.list != theirs.list {
+                    let what = |p: &crate::parameters::Parameter| format!("{}{}", if p.list { "a list of " } else { "" }, p.ty.short());
+                    out.push(issue(format!("parameters[{i}].type"), format!("The parameter {} is {} here and {} in the query {}. Make them the same.", own.name, what(own), what(theirs), c.table.name)));
                 }
             }
         }
@@ -243,6 +274,7 @@ fn filters(insight: &Insight, fields: &BTreeMap<&str, Vec<QueryField>>, out: &mu
         if let Some(problem) = f.default.as_ref().and_then(|d| default_problem(f.kind, d)) {
             out.push(issue(format!("{at}.default"), problem));
         }
+        out.extend(crate::parameters::filter_problems(f, &insight.parameters).into_iter().map(|(part, m)| issue(format!("{at}.param.{part}"), m)));
     }
 }
 

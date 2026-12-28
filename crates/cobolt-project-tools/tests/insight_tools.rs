@@ -911,3 +911,24 @@ fn an_agent_adds_a_filter_and_describe_lists_it() {
     refused(&mut t, "insight_add_filter", json!({ "name": id, "field": "x", "kind": "slider" }), "'kind' is values, range or period");
     clean(&dir);
 }
+
+/// A parameter of the insight's address: added alone, and as what a filter starts with.
+#[test]
+fn an_agent_adds_a_parameter_and_links_a_filter_to_it() {
+    let dir = project("parameter");
+    let mut t = tools(&dir);
+    let id = "sales-performance-2026";
+    refused(&mut t, "insight_add_parameter", json!({ "name": id, "parameter": "channel", "filter": "channel" }), "Add it with insight_add_filter first");
+    ok(&mut t, "insight_add_filter", json!({ "name": id, "field": "channel", "kind": "values" }));
+    let v = ok(&mut t, "insight_add_parameter", json!({ "name": id, "parameter": "channel", "list": true, "default": ["Web"], "filter": "channel" }));
+    assert_eq!(v["changed"], true);
+    ok(&mut t, "insight_add_parameter", json!({ "name": id, "parameter": "since", "type": "date" }));
+    let d = ok(&mut t, "insight_describe", json!({ "name": id }));
+    assert_eq!(d["insight"]["parameters"], json!([{ "name": "channel", "type": "text", "list": true, "default": ["Web"] }, { "name": "since", "type": "date" }]));
+    assert_eq!(d["insight"]["filters"][0]["param"], json!({ "value": "channel" }));
+    refused(&mut t, "insight_add_parameter", json!({ "name": id, "parameter": "since" }), "Two parameters are named since");
+    refused(&mut t, "insight_add_parameter", json!({ "name": id, "parameter": "Since when" }), "is not a parameter's name");
+    refused(&mut t, "insight_add_parameter", json!({ "name": id, "parameter": "year", "type": "integer", "default": ["soon"] }), "takes a whole number");
+    refused(&mut t, "insight_add_parameter", json!({ "name": id, "parameter": "year", "type": "year" }), "'type' is text");
+    clean(&dir);
+}

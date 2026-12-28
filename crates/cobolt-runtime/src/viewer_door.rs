@@ -672,7 +672,7 @@ fn paper_rows(side: &mut dyn ViewerSide, opened: &cobolt_forms::viewer_insight::
 #[cfg(feature = "pdf")]
 fn paper_page_pdf(side: &mut dyn ViewerSide, opened: &cobolt_forms::viewer_insight::OpenedInsight, page: &cobolt_insight::model::Page, title: &str, language: &str, dest: &std::path::Path) -> Result<(usize, Vec<String>), String> {
     let (doc, parts) = paper_rows(side, opened, page)?;
-    let document = cobolt_forms::insight_paper::sheets(&doc.insight, page, &parts.data, &parts.user, &parts.access, language);
+    let document = cobolt_forms::insight_paper::sheets(&doc.insight, &doc.given, page, &parts.data, &parts.user, &parts.access, language);
     let unwritten = cobolt_forms::insight_paper::write(&document, title, &opened.insight.pictures, language, dest)?;
     Ok((document.sheets.len(), cobolt_forms::insight_paper::said(document.problems.iter().chain(&unwritten))))
 }
@@ -681,7 +681,7 @@ fn paper_page_pdf(side: &mut dyn ViewerSide, opened: &cobolt_forms::viewer_insig
 #[cfg(feature = "pdf")]
 fn paper_sheets(side: &mut dyn ViewerSide, opened: &cobolt_forms::viewer_insight::OpenedInsight, page: &cobolt_insight::model::Page, language: &str) -> Result<(Vec<String>, Vec<String>), String> {
     let (doc, parts) = paper_rows(side, opened, page)?;
-    let document = cobolt_forms::insight_paper::sheets(&doc.insight, page, &parts.data, &parts.user, &parts.access, language);
+    let document = cobolt_forms::insight_paper::sheets(&doc.insight, &doc.given, page, &parts.data, &parts.user, &parts.access, language);
     let sheets = (0..document.sheets.len()).map(|at| cobolt_insight::paper::svg(&document, at, &|name| opened.insight.pictures.get(name).cloned())).collect();
     Ok((sheets, cobolt_forms::insight_paper::said(&document.problems)))
 }
@@ -692,7 +692,13 @@ fn ask_os_insight(side: &mut dyn ViewerSide, action: ViewerOsAction) {
     if action == ViewerOsAction::Share && !truthy(&view_prop(side, "InsightAllowShare")) {
         return fail(side, "sharing this insight is off: set InsightAllowShare to true to allow it");
     }
-    let name = side.get("_LoadedSource").trim().trim_start_matches(|c: char| c != ':').trim_start_matches(':').replace(['@', '#', '/', '\\'], "-");
+    // Of the reference without its parameters, whose values are no part of a file's name.
+    let source = side.get("_LoadedSource");
+    let name = match cobolt_forms::viewer_insight::insight_reference(&source) {
+        Some(Ok(r)) => cobolt_forms::viewer_insight::InsightRef { params: Default::default(), ..r }.to_source(),
+        _ => source,
+    };
+    let name = name.trim().trim_start_matches(|c: char| c != ':').trim_start_matches(':').replace(['@', '#', '/', '\\'], "-");
     let path = std::env::temp_dir().join("powerrustcobol-viewer").join(format!("{name}.pdf"));
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);

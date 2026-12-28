@@ -25,6 +25,8 @@ pub enum Token {
     Access,
     Insight,
     Rows,
+    /// `{param:region}`: what a parameter of the insight holds, or its list.
+    Parameter(String),
     /// Any other name is a field of the row.
     Field(String),
 }
@@ -41,7 +43,10 @@ impl Token {
             "access" => Token::Access,
             "insight" => Token::Insight,
             "rows" => Token::Rows,
-            _ => Token::Field(name.to_owned()),
+            _ => match name.strip_prefix("param:") {
+                Some(p) => Token::Parameter(p.trim().to_owned()),
+                None => Token::Field(name.to_owned()),
+            },
         }
     }
 

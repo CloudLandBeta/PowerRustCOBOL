@@ -215,6 +215,7 @@ fn is_node_id(id: &str) -> bool {
 
 struct Checker<'a> {
     cx: FlowContext<'a>,
+    parameters: &'a [crate::parameters::Parameter],
     problems: Vec<Problem>,
     node: String,
 }
@@ -226,7 +227,7 @@ impl Checker<'_> {
 
     /// A formula checked against `schema`: its type and the most sensitive column it reads.
     fn formula(&mut self, path: &str, text: &str, schema: &Schema) -> Option<(Type, Sensitivity)> {
-        let parsed = match formula::parse(text) {
+        let parsed = match formula::parse(text).map(|e| formula::with_parameters(e, self.parameters)) {
             Ok(e) => e,
             Err(e) => {
                 self.at(path, e.to_string());
@@ -668,14 +669,20 @@ pub(super) fn fields_layout(changes: &[super::FieldChange], input: &Schema) -> V
 impl Flow {
     /// The flow checked against the project: every problem at its step, and each step's columns (R4, R10).
     pub fn analyze(&self, cx: &FlowContext<'_>) -> Analysis {
-        let mut ck = Checker { cx: *cx, problems: Vec::new(), node: String::new() };
+        let mut ck = Checker { cx: *cx, parameters: &self.parameters, problems: Vec::new(), node: String::new() };
         let mut a = Analysis::default();
         if !is_logical_name(&self.name) {
             ck.at("name", format!("`{}` is not a dataset name: use lower-case letters, digits and _, starting with a letter (it is the file's name too).", self.name));
         } else if cx.sources.iter().any(|d| d.table.name == self.name) {
             ck.at("name", format!("{} is already the table of a data source: give the query another name.", self.name));
         }
+        for (at, why) in crate::parameters::problems(&self.parameters) {
+            ck.at(format!("parameters{at}"), why);
+        }
         if self.refresh.mode == RefreshMode::Materialized {
+            if !self.parameters.is_empty() {
+                ck.at("parameters", "A materialized query is computed before anyone opens the insight, so it takes no parameters. Make it live, or remove them.");
+            }
             // R14 (T19): refreshed on a schedule and on command into an extract that `DS-X-<FLOW>` reads.
             if self.name.len() > crate::extract::MAX_NAME {
                 ck.at("name", format!("A materialized query's name is {} characters at most: its extract's data program is named after it.", crate::extract::MAX_NAME));

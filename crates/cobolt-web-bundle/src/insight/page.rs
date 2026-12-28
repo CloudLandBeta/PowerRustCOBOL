@@ -372,7 +372,8 @@ pub fn index_js() -> String {
 // own width chooses), and
 // `mode` is `interactive`, `readonly` (a click or a drag selects nothing) or `kiosk` (the next page
 // every `kioskSeconds`, the wait starting again at each gesture). A host may set
-// `globalThis.prInsightView` to the same object before this script runs, for the first layout. It may ask the insight in
+// `globalThis.prInsightView` to the same object before this script runs, for the first layout; there, `params` is what the
+// insight's address gives its parameters, `{name: [value, …]}`, read once as the page starts. It may ask the insight in
 // words with `globalThis.prInsightAsk(question)` (a form's InsightAsk), and hears how each question ended, the reader's
 // too, in a note: `{note: 'asked', question, answer, error}`.
 //
@@ -946,7 +947,11 @@ async function start() {
   const module = await prCompiled(await wasm);
   await init({ module_or_path: module });
   part = prBehind(loaded, await script, module);
-  const summary = JSON.parse(part.open(doc, prClock()));
+  const summary = JSON.parse(part.open(doc, prClock(), JSON.stringify(globalThis.prInsightView?.params || {})));
+  if (summary.problems?.length) {
+    notice.textContent = summary.problems.join(' ');
+    notice.hidden = false;
+  }
   if (globalThis.prInsightView) setView(globalThis.prInsightView);
   state.version = String(manifest.version);
   document.title = summary.name;

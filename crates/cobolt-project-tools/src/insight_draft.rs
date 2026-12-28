@@ -380,6 +380,39 @@ pub fn add_filter<H: ProjectHost + ?Sized>(host: &mut H, root: &ProjectRoot, id:
     apply_patch(host, root, id, actor, Target::Draft, &cobolt_insight::filters::add_patch(&insight, &filter), history)
 }
 
+/// Adds the parameter `new` to the insight; with `filter`, a filter's field or id, that filter's `part` (`value`, `from` or
+/// `to`) starts with it.
+#[allow(clippy::too_many_arguments)]
+pub fn add_parameter<H: ProjectHost + ?Sized>(
+    host: &mut H, root: &ProjectRoot, id: &str, actor: &Actor, mut new: cobolt_insight::parameters::Parameter, filter: Option<&str>, part: &str, history: &mut History,
+) -> Result<Changed, InsightError> {
+    use cobolt_insight::parameters::{add_patch, filter_problems, name_problem};
+    let path = draft_path(root, id)?;
+    let mut insight = Insight::from_json(&read_text(root, &path)?).map_err(|e| InsightError::Invalid(vec![format!("{}: {e}", rel(root, &path))]))?;
+    if let Some(why) = name_problem(&new.name, &insight.parameters) {
+        return Err(failed(why));
+    }
+    new.default = new.read(&new.default).map_err(failed)?;
+    let mut patch = add_patch(&insight, &new).as_array().cloned().unwrap_or_default();
+    if let Some(wanted) = filter {
+        let i = insight.filters.iter().position(|f| f.id == wanted || f.field == wanted).ok_or_else(|| failed(format!("{wanted} is not a filter of the insight. Add it with insight_add_filter first.")))?;
+        let mut link = insight.filters[i].param.take().unwrap_or_default();
+        match part {
+            "value" => link.value = Some(new.name.clone()),
+            "from" => link.from = Some(new.name.clone()),
+            "to" => link.to = Some(new.name.clone()),
+            other => return Err(failed(format!("'part' is value, from or to, not {other}"))),
+        }
+        insight.filters[i].param = Some(link.clone());
+        insight.parameters.push(new);
+        if let Some((_, why)) = filter_problems(&insight.filters[i], &insight.parameters).into_iter().next() {
+            return Err(failed(why));
+        }
+        patch.push(json!({ "op": "add", "path": format!("/filters/{i}/param"), "value": link }));
+    }
+    apply_patch(host, root, id, actor, Target::Draft, &json!(patch), history)
+}
+
 /// The filters of the draft `doc` whose field no query but those in `ids` has, by label. None when the queries cannot
 /// be resolved: the draft's own problems say why.
 fn orphaned_filters(root: &ProjectRoot, id: &str, doc: &Value, ids: &[&str]) -> Vec<String> {

@@ -15,7 +15,8 @@
 //! FISCALQUARTER([order_date], 4) = 1 AND [channel] <> "Internal"
 //! ```
 //!
-//! - A column is `[name]`, matched without regard to case. Text is in double quotes (`""` for a quote inside); a
+//! - A column is `[name]`, matched without regard to case; a parameter of the query is `[param:name]`, and one that holds
+//!   a list is read by `IN` and `ISNULL` alone. Text is in double quotes (`""` for a quote inside); a
 //!   number is digits with an optional fraction (`12`, `0.25`); `TRUE`, `FALSE` and `NULL` are literals; a date is
 //!   `DATE(2026, 12, 19)`.
 //! - Operators, lowest first: `OR`, `AND`, `NOT`, the comparisons `= <> < <= > >=`, `&` (joins text), `+ -`, `* /`,
@@ -39,7 +40,7 @@ mod parser;
 #[cfg(test)]
 mod tests;
 
-pub use check::{check, columns_used};
+pub use check::{check, columns_used, parameters_used};
 pub(crate) use eval::compare;
 pub use eval::{eval, EvalContext};
 pub use parser::parse;
@@ -145,10 +146,43 @@ pub enum Expr {
     Null,
     /// `[name]`, at the `[`.
     Column { name: String, at: usize },
+    /// `[param:name]`, at the `[`; what it holds once [`with_parameters`] said.
+    Parameter { name: String, holds: Option<Holds>, at: usize },
     Unary { op: UnaryOp, expr: Box<Expr>, at: usize },
     Binary { op: BinaryOp, left: Box<Expr>, right: Box<Expr>, at: usize },
     /// A function, its name in capitals, at its name.
     Call { name: String, args: Vec<Expr>, at: usize },
+}
+
+/// What a parameter of a formula holds.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Holds {
+    pub ty: Type,
+    pub list: bool,
+    pub values: Vec<Value>,
+}
+
+/// `expr` with its parameters found among `list`, holding their values ([`crate::parameters::Parameter::default`]).
+pub fn with_parameters(mut expr: Expr, list: &[crate::parameters::Parameter]) -> Expr {
+    fn fill(e: &mut Expr, list: &[crate::parameters::Parameter]) {
+        match e {
+            Expr::Parameter { name, holds, .. } => {
+                *holds = list.iter().find(|p| p.name == *name).map(|p| {
+                    let ty = Type::of_column(p.ty);
+                    Holds { ty, list: p.list, values: p.default.iter().map(|v| Value::from_text(Some(v), ty)).collect() }
+                });
+            }
+            Expr::Unary { expr, .. } => fill(expr, list),
+            Expr::Binary { left, right, .. } => {
+                fill(left, list);
+                fill(right, list);
+            }
+            Expr::Call { args, .. } => args.iter_mut().for_each(|a| fill(a, list)),
+            Expr::Number(_) | Expr::Text(_) | Expr::Boolean(_) | Expr::Null | Expr::Column { .. } => {}
+        }
+    }
+    fill(&mut expr, list);
+    expr
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

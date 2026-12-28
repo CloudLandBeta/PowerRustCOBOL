@@ -39,6 +39,7 @@ pub mod paper;
 pub mod paper_edit;
 pub mod paper_templates;
 pub mod paper_texts;
+pub mod parameters;
 pub mod queries;
 pub mod steps;
 pub mod texts;
@@ -674,7 +675,13 @@ fn data_only(s: &Session, t: &'static Texts, mut out: String) -> String {
 
 /// The JSON argument of the Data mode's functions.
 fn flow_arg(arg: &str) -> Result<Value, String> {
-    serde_json::from_str(arg).map_err(|e| format!("the argument is not JSON: {e}"))
+    let mut v: Value = serde_json::from_str(arg).map_err(|e| format!("the argument is not JSON: {e}"))?;
+    // The parameters of the insight the query is opened from: its formulas may read them ([`parameters::known`]).
+    let parameters = v["parameters"].take();
+    if let Some(opened) = v["flow"].as_object_mut() {
+        opened.insert("insightParameters".into(), parameters);
+    }
+    Ok(v)
 }
 
 /// The Data mode's stage for `{"lang", "flows", "flow", "selected", "edge"}` ([`flows::stage`]).
@@ -736,6 +743,28 @@ pub fn filter_place(arg: &str) -> Result<String, String> {
 pub fn filter_remove(arg: &str) -> Result<String, String> {
     let (v, t, d) = argument(arg)?;
     filters::remove(&d, text_at(&v, "filter").unwrap_or_default(), filters::FilterTexts::of(t.code)).map(|a| a.to_string())
+}
+
+/// Adds a parameter to the insight: `{"lang", "opened", "catalog"}` answers `{"patch", "param", "message"}` ([`parameters::add`]).
+#[wasm_bindgen]
+pub fn param_add(arg: &str) -> Result<String, String> {
+    let (_, t, d) = argument(arg)?;
+    Ok(parameters::add(&d, parameters::ParamTexts::of(t.code)).to_string())
+}
+
+/// Changes or removes a parameter: `{…, "param", "what", "value"}` answers `{"patch", "param", "message"}` ([`parameters::set`]).
+#[wasm_bindgen]
+pub fn param_set(arg: &str) -> Result<String, String> {
+    let (v, t, d) = argument(arg)?;
+    parameters::set(&d, text_at(&v, "param").unwrap_or_default(), text_at(&v, "what").unwrap_or_default(), v["value"].as_str().unwrap_or_default(), parameters::ParamTexts::of(t.code)).map(|a| a.to_string())
+}
+
+/// Links a filter to a parameter: `{…, "filter", "part", "value"}` answers `{"patch", "filter", "message"}` ([`parameters::set_link`]).
+#[wasm_bindgen]
+pub fn param_link(arg: &str) -> Result<String, String> {
+    let (v, t, d) = argument(arg)?;
+    let (filter, part) = (text_at(&v, "filter").unwrap_or_default(), text_at(&v, "part").unwrap_or_default());
+    parameters::set_link(&d, &filters::fields(&d), filter, part, v["value"].as_str().unwrap_or_default(), parameters::ParamTexts::of(t.code)).map(|a| a.to_string())
 }
 
 /// A step's rows for `{"lang", "preview"}` ([`flows::preview_grid`]).

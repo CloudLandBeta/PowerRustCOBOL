@@ -180,7 +180,7 @@ fn the_parts_join_into_the_report_the_caller_may_see() {
     assert!(one == 1 && several >= 3, "{several} parts");
     assert_eq!(whole.data, joined.data);
     let texts = |parts: &PageParts| {
-        let run = cobolt_insight::paper::Run { locale: Locale::of("en"), printed: String::new(), user: parts.user.clone(), access: parts.access.clone(), insight: String::new() };
+        let run = cobolt_insight::paper::Run { locale: Locale::of("en"), printed: String::new(), user: parts.user.clone(), access: parts.access.clone(), ..Default::default() };
         let d = lay_out(page.paper.as_ref().unwrap(), &parts.data, &run);
         let t: Vec<String> = d.sheets.iter().flatten().filter_map(|i| if let Item::Text { text, .. } = i { Some(text.clone()) } else { None }).collect();
         (d.sheets.len(), t)

@@ -142,7 +142,7 @@ impl Plan {
         if self.filters.len() > MAX_FILTERS || self.filters.iter().any(|f| f.values.len() > MAX_VALUES) {
             return Err(format!("A plan has {MAX_FILTERS} filters at most, with {MAX_VALUES} values each."));
         }
-        self.filters = FilterValues { slicers: self.filters, selections: Vec::new() }.whole().map_err(|e| e.replace("IQ-FILTERS", "The plan"))?.slicers;
+        self.filters = FilterValues { slicers: self.filters, ..FilterValues::default() }.whole().map_err(|e| e.replace("IQ-FILTERS", "The plan"))?.slicers;
         Ok(self)
     }
 
@@ -262,7 +262,7 @@ impl AskedOf {
 
     /// The page's filters and the plan's own, as one request has them.
     pub fn all_filters(&self) -> FilterValues {
-        FilterValues { slicers: self.filters.slicers.iter().chain(&self.plan.filters).cloned().collect(), selections: self.filters.selections.clone() }
+        FilterValues { slicers: self.filters.slicers.iter().chain(&self.plan.filters).cloned().collect(), selections: self.filters.selections.clone(), params: self.filters.params.clone() }
     }
 }
 

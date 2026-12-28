@@ -45,7 +45,7 @@ fn the_guides_paper_page_checks_and_prints() {
     let fields = [("invoice", ColumnType::Text), ("item", ColumnType::Text), ("amount", ColumnType::Decimal)].map(|(n, t)| (n.to_owned(), t));
     assert_eq!(problems(&paper, &fields), []);
     let rows = [["A-1", "Oil", "10.00"], ["A-1", "Filter", "5.50"], ["A-2", "Tyre", "80.00"]].map(|r| r.map(|v| Some(v.to_owned())).to_vec()).to_vec();
-    let run = Run { locale: Locale::of("en"), printed: String::new(), user: String::new(), access: String::new(), insight: String::new() };
+    let run = Run { locale: Locale::of("en"), ..Run::default() };
     let d = lay_out(&paper, &Data { fields: fields.to_vec(), rows }, &run);
     assert_eq!((d.sheets.len(), d.problems.len()), (2, 0), "{:?}", d.problems);
 }

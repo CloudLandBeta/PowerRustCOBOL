@@ -1,6 +1,20 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.322 — 2026-12-26
+
+**New: parameters. Another application opens an insight on the values it chooses, through the insight's address.**
+
+- A parameter has a name, a type (text, whole number, number, date, yes or no), and one value or a list. It may have a value for when the address gives none. `…/sales-performance/?region=North&region=South&since=2026-01-01` gives a list to `region` and a date to `since`. Parameters only come in: nothing on the page changes one.
+- **Linked to a filter**, it is what the filter opens with. **As a variable**, a query's formula reads it as `[param:region]`: in a filter step, a calculated column, a condition.
+- You add and link them in Visual Insight Studio, in the panel of the filters. The formula editor offers them beside the columns.
+- A form gives them in a Viewer's `Source`: `insight:sales-performance?region=North#regions`. So do `rcrun insight print --param`, a subscription's `parameters`, and `INSIGHT-PRINT`, whose request has a new table, `IP-PARAM`. On a Web form, the insight also gets the ones of the application's own address.
+- An *Insights* visual writes one with `[param:region]`, and a paper report page with `{param:region}`.
+- A value that is not of the parameter's type is left out, and the page says so.
+- Agents have a new tool, `insight_add_parameter`.
+- The six reports of `examples/PrintReports` show both uses: each opens on an invoice, a region, a team, a receipt or a payer, through a parameter that sets its filter, and *Store sales summary* has one, `net_from`, that its query reads as a variable. The form has a list to choose each. On a narrow window its lists stay in view.
+- An insight published before this version takes no parameters: publish it again. A program that calls `INSIGHT-PRINT` needs the project's Backend files generated again (Build or Check does it), for the request is longer.
+
 ## 2.1.321 — 2026-12-26
 
 - In fullscreen, the Viewer's toolbar is hidden. It appears while the mouse is where it goes, at the top of each view, and disappears as soon as the mouse leaves. It lies over the document, which does not move; an insight's page starts below it while it is there. In split view each view has its own. `Esc` leaves fullscreen as before.

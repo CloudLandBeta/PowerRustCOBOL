@@ -1657,7 +1657,27 @@ What to look at when you make your own:
 - **Several documents in one file**: the filters of the page choose which ones
   print, and `rcrun insight print … --split-by invoice` writes a file for each.
 
-The form `PRINT-REPORTS` shows the six in a Viewer, chosen in a list. The page is
+- **Parameters** (*Parameters*, 27.3): another program opens a report on the invoice,
+  the region or the dates it wants. The two uses are both here:
+
+  | Parameter | Of | What it does |
+  |---|---|---|
+  | `invoice` | both invoices | sets the filter by invoice, so one invoice prints |
+  | `region`, a list | Store sales summary | sets the filter by region |
+  | `net_from`, 0 when not given | Store sales summary | a **variable** of the query: its step *large_enough* keeps the stores that pass `[net] >= [param:net_from]`. The line under the title says it, with `{param:net_from}` |
+  | `team`, a list | Weekly attendance log | sets the filter by team |
+  | `receipt` | Grocery receipt | sets the filter by receipt |
+  | `payer`, a list; `since` and `until` | Payment receipt | set the filter by payer and the two ends of the filter by date |
+
+  `store-sales-summary/?region=West&region=Midwest&net_from=80000` is the sales of the
+  larger stores of two regions, and
+  `rcrun insight print store-sales-summary --page report --param region=West,Midwest --param net_from=80000 …`
+  prints them.
+
+The form `PRINT-REPORTS` shows the six in a Viewer, chosen in a list. A second list
+chooses the invoice, the region, the team, the receipt or the payer, and a third the
+smallest net sales. Its procedure `OPEN-REPORT` writes the choices into the Viewer's `Source`
+as parameters, and the line at the foot says the `Source` in use. The page is
 the same one a browser shows, with its filters, **Print or save as PDF** and
 **Export**. Publish the reports in the **Insights** tree before you run it.
 
@@ -22545,6 +22565,67 @@ so.
 A visual left in *natural* order shows numbers by value, and days, months, quarters and years by
 the calendar, whatever the filters keep. Other values come in the order of the data.
 
+#### Parameters
+
+A **parameter** is a value another application gives the insight in its address. A page of your intranet, an
+e-mail or a form opens the insight already on what the person was looking at:
+
+```text
+https://apps.example.com/insights/sales-performance/?region=North&region=South&since=2026-01-01
+```
+
+Parameters only come in. Nothing a reader does on the page changes one, and the page never writes its address.
+
+You write them in *3 Design*, in the panel at the page's left, under the filters. Click **Add parameter**:
+
+| Setting | What it is |
+|---|---|
+| **Name in the address** | Lower-case letters, digits and `_`, a letter first, such as `region`. It is not the name of one every insight has, such as `page` or `language` |
+| **Type** | Text, a whole number, a number, a date (`2026-01-31`), or yes or no (`true` or `false`) |
+| **Takes a list** | It holds several values, up to 200. In the address, its name is repeated for each one |
+| **When the address gives none** | What it holds then. Empty, it holds nothing |
+| **In the address** | An example to copy |
+
+**Linked to a filter.** Open the filter and choose the parameter under **Set by a parameter**, or **New
+parameter…**, which makes one with the field's name and type. The filter opens with what the address says, in place of
+what it starts with, and the reader can still change it. A list of values takes a parameter of one value or a list. A
+range takes numbers and a period takes dates, one for **From** and one for **To**.
+
+**As a variable in a query.** In a formula, `[param:name]` is the parameter's value. The formula editor lists the
+insight's parameters with the columns:
+
+```text
+[order_date] >= [param:since]
+ISNULL([param:region]) OR IN([region], [param:region])
+[revenue] * [param:rate]
+```
+
+A list goes in `IN`, after the first value, and in `ISNULL`, which is true while it holds nothing. The second
+formula therefore keeps every row until the address names a region. A comparison with a parameter that holds nothing keeps no
+rows, so give it a value for when the address gives none, or ask `ISNULL` first. A query that is refreshed on a schedule (*materialized*)
+cannot read parameters, because its rows are worked out before anyone opens the page.
+
+**In a text.** An *Insights* visual writes one with `[param:region]`, and a paper report page with `{param:region}`.
+
+**A form gives them too**, after the insight's name in a Viewer's `Source` (§27.5), and so do `insight print`
+(`--param`), a subscription and `INSIGHT-PRINT`.
+
+**What does not fit is said.** A value that is not of the parameter's type, or several for one that takes one, is left
+out, and the page says so in a line. A name the insight does not have is ignored.
+
+> **A parameter is not a lock.** Whoever has the address can change it. To keep rows from a reader, write a
+> row policy in the query. An address is also kept in the browser's history and in servers' logs: do not put a
+> password, a document number or a person's data in one.
+
+In the files, the insight lists its `parameters`, and a filter names one in `param`. A query lists the ones its own formulas read:
+
+```json
+"parameters": [{ "name": "region", "type": "text", "list": true }, { "name": "since", "type": "date", "default": ["2026-01-01"] }],
+"filters": [{ "id": "f-region", "field": "region", "label": "Region", "kind": "values", "param": { "value": "region" } }]
+```
+
+`examples/PrintReports` shows both uses: open **Help > Examples > Insights > Print reports**.
+
 #### The window
 
 | Part | What you do there |
@@ -22754,6 +22835,7 @@ the fields; empty it to go back to the starting one.
 | `[param:current_date]`, `[param:time]` | The reader's date and time. A format goes after them: `[param:current_date:DD/MM/YYYY]`, `[param:time:HH:MM]` |
 | `[param:current_year]`, `[param:current_month]`, `[param:weekday]` | The year, the month's name and the day of the week |
 | `[param:insight]`, `[param:page]`, `[param:filters]`, `[param:language]` | The insight's and the page's names, what the page is filtered by, and the reader's language |
+| `[param:region]` | The value of one of the insight's own parameters (*Parameters*), or its list |
 | `[analysis]` | What **Explain** says of the data, one sentence to a line, in English |
 | `[[` | A bracket |
 
@@ -22967,6 +23049,7 @@ narrow for its elements, they are all narrowed by as much, so none is left off t
 | `{printed}` | The date and time |
 | `{user}`, `{access}` | Who printed it, and the row policy applied to them |
 | `{insight}`, `{rows}` | The insight's name, and how many rows were printed |
+| `{param:region}` | The value of one of the insight's parameters, or its list (*Parameters*) |
 
 **How it breaks.** A band is never split, except a paragraph that grows. A group's total never stands
 alone on a sheet: it takes at least one row of its group with it. The same rows and settings always
@@ -23014,6 +23097,7 @@ the installed Backend has the same command (*Operating the insights of an instal
 | `--split-by FIELD` | One file for each value of a field the page prints: `invoice-A-100.pdf`. Each has the rows, totals and sheet numbers of its value only |
 | `--version` | `live` (the default), a version's number, or in a project `draft` |
 | `--filter FIELD=VALUE,…` | Only the rows with these values. A value with a comma in it goes in double quotes: `'customer="Acme, Inc."'`. On a number or a date, `FIELD=FROM..TO` is a range, and either end may be left out: `--filter due=2026-12-01..2026-12-31`. It takes the place of the insight's own default for that field |
+| `--param NAME=VALUE,…` | The value of one of the insight's parameters, as in its address. Values of a list are separated by commas |
 | `--language` | How numbers and dates are written, such as `pt-BR`. The default is the project's locale; an installed Backend's is `en-US` |
 | `--reason` | Kept in the audit line |
 | `--env-file` | The secrets the Backend's service runs with: the passwords of its connections |
@@ -23084,6 +23168,7 @@ itself: your program does, and decides what may be printed.
 | `IP-SPLIT-BY` | One file for each value of this field. Leave it blank for a dashboard page |
 | `IP-LANGUAGE` | How numbers and dates are written; `en-US` when blank |
 | `IP-FILTER-COUNT`, `IP-F-FIELD(n)`, `IP-F-VALUES(n)` | Up to 16 filters: a field, and its values separated by commas or `FROM..TO`. A value with a comma in it goes in double quotes |
+| `IP-PARAM-COUNT`, `IP-P-NAME(n)`, `IP-P-VALUES(n)` | Up to 16 of the insight's parameters: a name, and its value, or the values of a list separated by commas |
 
 | `INSIGHT-PRINT-RESULT` | Meaning |
 |---|---|
@@ -23259,6 +23344,21 @@ On a desktop form (`.cfrm`), set a Viewer's `Source` to an `insight:` reference:
 | `insight:sales-performance-2026@Live` | the same, spelled out |
 | `insight:sales-performance-2026@2` | version 2, whatever is live |
 | `insight:sales-performance-2026#regions` | the live version, at the page `regions` |
+| `insight:sales-performance-2026?region=North&region=South#regions` | the same, with a list for its parameter `region` (*Parameters*, §27.3) |
+
+The parameters come after the version and before the page. Set `Source` again to show the insight with other values:
+
+```cobol
+      *> CMB-REGION, onSelectedIndexChanged: the insight opens on the region that was chosen.
+           MOVE    SPACES                        TO    WS-SOURCE
+           STRING    "insight:store-sales-summary?region=" CMB-REGION::GetSelected()
+               INTO WS-SOURCE
+
+           SET     VWR-REPORT::Source            TO    WS-SOURCE::Trim()
+```
+
+A space in a value stays as it is. A `%`, `&`, `+` or `#` of its own is written `%25`, `%26`, `%2B` or `%23`. On a Web form, the
+insight also gets the parameters of the application's own address; `Source` wins where both name one.
 
 In the designer you need not type the reference. Under `Source`, the **Insight** row lists the
 project's insights with their state; choosing one writes `insight:<id>` into `Source`, and a
@@ -23589,13 +23689,13 @@ rows. A token, when a call carries one, still wins.
 
 ### 27.6 Working with a coding agent
 
-The plugin's MCP server has 22 tools for insights. They call exactly what the IDE's commands
+The plugin's MCP server has 23 tools for insights. They call exactly what the IDE's commands
 call:
 
 | Tools | For |
 |---|---|
 | `insight_create`, `insight_describe`, `insight_apply_patch`, `insight_validate` | creating an insight, reading it, changing its draft (a JSON Patch, applied whole or not at all) and checking it. `insight_describe` with `statements` (or `visual`) adds what each visual runs: the SQL statement the Backend builds, the same after the check and the policies as you the developer see it, and what each data program is asked for. Only the IDE answers these; the Studio and the page never see them |
-| `insight_use_query`, `insight_add_filter` | using one of the project's queries in an insight (or no longer using it), and adding a filter its readers set: a list of values, a range or a period |
+| `insight_use_query`, `insight_add_filter`, `insight_add_parameter` | using one of the project's queries in an insight (or no longer using it), adding a filter its readers set (a list of values, a range or a period), and adding a parameter of its address, linked to a filter or not |
 | `insight_to_queries` | *Convert to Queries*: an insight moved from its model to queries, all of it or nothing, with the queries written and `notes` to check |
 | `insight_render` | a picture of a page, at a form factor, read as an identity you choose (the row policies apply) |
 | `insight_publish`, `insight_versions`, `insight_compare`, `insight_restore`, `insight_promote` | publishing, listing versions, listing what differs between two of them (or one and the draft), restoring one and promoting one to Test or Production |
@@ -23831,6 +23931,7 @@ claims = { regions = "*" }
 | `at` | When, by the server's clock: `daily 07:30`, `mon,thu 07:30`, `monthly 1 07:30`, or `every 15 minutes`. The minutes are 5 or more and divide the day evenly. In a month without the day, it runs on the last one |
 | `format` | `pdf` (the default), `csv`, `json`, `xml` or `sql`. A CSV of several visuals is a file for each |
 | `filters` | As in `insight print --filter`: `filters = { channel = "Web", due = "2026-12-01..2026-12-31" }` |
+| `parameters` | The values of the insight's parameters: `parameters = { region = "North,South", since = "2026-12-01" }` |
 | `when` | Makes it an alert (see below) |
 | `folder` | Where the files go: a folder of the installation, or a whole path. The default is `data/deliveries` |
 | `language` | How a PDF writes numbers and dates, such as `pt-BR` |
@@ -23940,7 +24041,7 @@ internal = true
   keeps the player it was published with, which draws eight: publish the insight again to see its
   treemaps, scatters, heatmaps and 3D columns. A word cloud needs a version published with 2.1.299
   or later, an Insights text one published with 2.1.300 or later, and a map 2.1.304
-  or later. All need the Backend built again.
+  or later. Parameters need one published with 2.1.322 or later. All need the Backend built again.
 - **Not yet:** asking in words, sharing from the page itself (the server's operator
   shares an insight, §27.8), data sources other than SQL, indexed,
   CSV, JSON, Excel and Parquet files, REST services, files on Amazon S3 and COBOL programs.

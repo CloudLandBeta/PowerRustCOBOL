@@ -36,6 +36,8 @@ pub struct InsightRef {
     pub pin: InsightPin,
     /// The page's id after `#`, or `None` for the insight's first page.
     pub page: Option<String>,
+    /// What it gives the insight's parameters after `?` ([`cobolt_insight::parameters`]).
+    pub params: Given,
 }
 
 /// Why a reference cannot be read. [`fmt::Display`] is the reason `LastError` and Check give.
@@ -49,7 +51,7 @@ pub enum InsightRefError {
     Order,
 }
 
-const FORM: &str = "insight:<name>[@Live | @<version>][#<page>]";
+const FORM: &str = "insight:<name>[@Live | @<version>][?<parameter>=<value>&…][#<page>]";
 
 impl fmt::Display for InsightRefError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -68,7 +70,7 @@ impl fmt::Display for InsightRefError {
                 f,
                 "\"{p}\" is not a page's id: a page id is letters, digits, hyphens and underscores"
             ),
-            Self::Order => write!(f, "the version comes before the page: {FORM}"),
+            Self::Order => write!(f, "the version comes first, then the parameters, then the page: {FORM}"),
         }
     }
 }
@@ -146,9 +148,13 @@ fn parse(rest: &str) -> Result<InsightRef, InsightRefError> {
         Some((h, p)) => (h, Some(p)),
         None => (rest, None),
     };
-    if page.is_some_and(|p| p.contains('@')) {
+    if page.is_some_and(|p| p.contains(['@', '?'])) {
         return Err(InsightRefError::Order);
     }
+    let (head, params) = match head.split_once('?') {
+        Some((h, q)) => (h, parameters::from_query(q)),
+        None => (head, Given::new()),
+    };
     let (name, version) = match head.split_once('@') {
         Some((n, v)) => (n, Some(v)),
         None => (head, None),
@@ -175,7 +181,7 @@ fn parse(rest: &str) -> Result<InsightRef, InsightRefError> {
         }
         Some(p) => Some(p.to_string()),
     };
-    Ok(InsightRef { name: name.to_string(), pin, page })
+    Ok(InsightRef { name: name.to_string(), pin, page, params })
 }
 
 /// An insight's id, as New Insight makes it from a name: lower-case letters and digits, runs of
@@ -219,6 +225,10 @@ impl InsightRef {
         let mut s = format!("{SCHEME}{}", self.name);
         if let InsightPin::Version(n) = self.pin {
             s.push_str(&format!("@{n}"));
+        }
+        if !self.params.is_empty() {
+            s.push('?');
+            s.push_str(&parameters::to_query(&self.params));
         }
         if let Some(p) = &self.page {
             s.push('#');
@@ -302,6 +312,15 @@ pub struct PageView {
     /// `InsightAllowExport`, as the page is told it: the formats of data its **Export** button offers, and
     /// [`EXPORT_BY_INSIGHT`] when the insight's own list decides.
     pub export: Vec<&'static str>,
+    /// What the insight's parameters are given as the page starts: by the `Source`, and in a browser by the application's
+    /// own address.
+    pub params: Given,
+}
+
+/// What the address of a web page gives an insight's parameters: its query (`?region=North`). What the application's own
+/// page reads there (`pr-form`) is no parameter's name.
+pub fn params_of_address(search: &str) -> Given {
+    parameters::from_query(search)
 }
 
 /// How long a `Kiosk` view shows each page before the next, in seconds; a click, a drag or a chip
@@ -320,7 +339,7 @@ impl PageView {
             m @ ("readonly" | "kiosk") => m.to_string(),
             _ => "interactive".to_string(),
         };
-        PageView { form_factor: ff, mode, notes: false, ask: false, export: Vec::new() }
+        PageView { form_factor: ff, mode, notes: false, ask: false, export: Vec::new(), params: Given::new() }
     }
 
     /// The same, with `InsightAllowNotes` as the form says it: the page shows the insight's notes.
@@ -331,6 +350,12 @@ impl PageView {
     /// The same, with `InsightAskBar` as the form says it: the page offers to ask in words.
     pub fn with_ask(self, allowed: &str) -> PageView {
         PageView { ask: truthy(allowed), ..self }
+    }
+
+    /// The same, with what gives the insight's parameters: the `Source` shown, over the page's address (`outer`).
+    pub fn with_params(self, source: &str, outer: Given) -> PageView {
+        let own = insight_reference(source).and_then(Result::ok).map(|r| r.params).unwrap_or_default();
+        PageView { params: parameters::over(outer, own), ..self }
     }
 
     /// The same, with `InsightAllowExport` as the form says it: what the page's own **Export** button offers.
@@ -699,7 +724,7 @@ pub fn filters_text(slicers: Vec<cobolt_insight::cross::SlicerValues>) -> String
     if slicers.is_empty() {
         String::new()
     } else {
-        cobolt_insight::cross::FilterValues { slicers, selections: Vec::new() }.to_json()
+        cobolt_insight::cross::FilterValues { slicers, ..Default::default() }.to_json()
     }
 }
 
@@ -901,6 +926,7 @@ pub fn method(side: &mut dyn InsightSide, m: &str, args: &[String]) -> Option<Me
 // do to the form, and the view it is told.
 
 use cobolt_insight::cross::FilterValues;
+use cobolt_insight::parameters::{self, Given};
 use serde_json::Value;
 
 /// How many of one page's calls are at the Backend at a time; the rest wait their turn. The
@@ -1170,11 +1196,15 @@ pub fn printed_slicers(doc: &cobolt_insight::player::PlayerDoc, page: &str, note
     Ok(all)
 }
 
-/// The document the page of a version runs on: the fields its queries have, by name.
+/// The document the page of a version runs on: the fields its queries have, by name, and what the reference gives its
+/// parameters.
 pub fn page_document(opened: &OpenedInsight) -> Result<cobolt_insight::player::PlayerDoc, String> {
     let dir = crate::assets::resolve(&opened.reference.version_folder(opened.version));
     let text = std::fs::read_to_string(dir.join("bundle").join("insight.json")).map_err(|e| format!("version {} of the insight \"{}\" has no page document: {e}", opened.version, opened.insight.id))?;
-    cobolt_insight::player::PlayerDoc::from_json(&text).map_err(|e| e.message)
+    let mut doc = cobolt_insight::player::PlayerDoc::from_json(&text).map_err(|e| e.message)?;
+    // The page itself said what does not fit, as it opened.
+    doc.give(&opened.reference.params);
+    Ok(doc)
 }
 
 /// Read a note the page posted (`{"note": "page"|"selection"|"click"|"ready", …}`), or `None` for one this
@@ -1217,6 +1247,7 @@ pub fn view_json(view: &PageView) -> String {
         "notes": view.notes,
         "ask": view.ask,
         "export": view.export,
+        "params": view.params,
     })
     .to_string()
 }
@@ -1290,9 +1321,9 @@ mod tests {
 
     #[test]
     fn a_views_form_factor_and_mode_reach_the_page_and_paper_shows_the_print_layout() {
-        assert_eq!(PageView::of("Auto", "Interactive"), PageView { form_factor: String::new(), mode: "interactive".into(), notes: false, ask: false, export: Vec::new() });
-        assert_eq!(PageView::of(" phone ", "ReadOnly"), PageView { form_factor: "phone".into(), mode: "readonly".into(), notes: false, ask: false, export: Vec::new() });
-        assert_eq!(PageView::of("Paper", "nonsense"), PageView { form_factor: "paper".into(), mode: "interactive".into(), notes: false, ask: false, export: Vec::new() });
+        assert_eq!(PageView::of("Auto", "Interactive"), PageView { form_factor: String::new(), mode: "interactive".into(), notes: false, ask: false, export: Vec::new(), params: Given::new() });
+        assert_eq!(PageView::of(" phone ", "ReadOnly"), PageView { form_factor: "phone".into(), mode: "readonly".into(), notes: false, ask: false, export: Vec::new(), params: Given::new() });
+        assert_eq!(PageView::of("Paper", "nonsense"), PageView { form_factor: "paper".into(), mode: "interactive".into(), notes: false, ask: false, export: Vec::new(), params: Given::new() });
         assert!(PageView::of("", "").with_notes(" True ").notes && !PageView::of("", "").with_notes("false").notes);
         let export = |allowed: &str| PageView::of("", "").with_export(allowed).export;
         assert_eq!((export(""), export("pdf; csv"), export("All")), (vec![], vec!["CSV"], vec!["CSV", "JSON", "XML", "SQL"]), "the page offers data; it prints by itself");
@@ -1357,6 +1388,25 @@ mod tests {
     }
 
     #[test]
+    fn a_reference_gives_the_parameters_of_the_insight() {
+        let r = ok("insight:sales@3?Region=North&region=S%C3%A3o+Paulo&from=2026-01-01#overview");
+        assert_eq!((r.pin, r.page.as_deref()), (InsightPin::Version(3), Some("overview")));
+        assert_eq!(r.params["region"], ["North", "São Paulo"], "a name given twice is a list");
+        assert_eq!(r.params["from"], ["2026-01-01"]);
+        assert_eq!(ok(&r.to_source()), r);
+        assert!(ok("insight:sales?").params.is_empty());
+        assert!(err("insight:sales#overview?region=North").contains("then the page"));
+        // Another page or the same insight picked again keeps them.
+        assert_eq!(source_with_page("insight:sales?region=North#a", Some("b")).unwrap(), "insight:sales?region=North#b");
+        assert_eq!(source_for_insight("insight:sales?region=North", "sales"), "insight:sales?region=North");
+        assert_eq!(insights_named("MOVE \"insight:sales?region=North&amp;x=1#a\" TO X"), [Some(("sales".to_string(), InsightPin::Live))]);
+        // The address of the application's page gives what the source does not, but for the page's own.
+        let outer = params_of_address("?region=West&year=2026&pr-form=MAIN");
+        let v = PageView::of("", "").with_params("insight:sales?region=North", outer);
+        assert_eq!(serde_json::from_str::<Value>(&view_json(&v)).unwrap()["params"], serde_json::json!({ "region": ["North"], "year": ["2026"] }));
+    }
+
+    #[test]
     fn a_bad_reference_is_refused_with_its_reason() {
         let cases = [
             ("insight:", "names an insight"),
@@ -1373,7 +1423,7 @@ mod tests {
             ("insight:sales@3@4", "\"@3@4\" is not a version"),
             ("insight:sales#", "followed by a page's id"),
             ("insight:sales#over view", "is not a page's id"),
-            ("insight:sales#overview@3", "the version comes before the page"),
+            ("insight:sales#overview@3", "the version comes first, then the parameters, then the page"),
         ];
         for (source, reason) in cases {
             let got = err(source);

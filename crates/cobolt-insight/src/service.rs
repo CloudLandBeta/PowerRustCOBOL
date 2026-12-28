@@ -32,6 +32,7 @@ use crate::fields::{query_fields, resolve, Catalog, FieldKind, QueryField};
 use crate::model::{ColumnType, ColumnAction, SemanticModel};
 use crate::ask::{AskedOf, Asking, Plan as AskedPlan, Question, ASKED_VISUAL, ASK_VISUAL};
 use crate::notes::{NotesAsk, Person, NOTES_VISUAL};
+use crate::parameters::Given;
 use crate::sql::{self, Aggregate, ColumnRef, Columns, Join, JoinKind, Literal, Predicate, SelectItem, Sent, SentItem, TableRef};
 
 /// Who is asking: the claims `WS-CLAIM` reads, and the identity provider's groups.
@@ -869,6 +870,8 @@ pub struct ValuesOf {
     pub slicers: Vec<crate::cross::SlicerValues>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bars: Option<crate::exec::Bars>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub params: Given,
 }
 
 impl ValuesOf {
@@ -878,7 +881,7 @@ impl ValuesOf {
         if v.bars.as_ref().is_some_and(|b| !b.whole()) {
             return Err("The bars of a range go from a number to a higher one, a hundred of them at most.".into());
         }
-        let slicers = FilterValues { slicers: v.slicers, selections: Vec::new() }.whole()?.slicers;
+        let slicers = FilterValues { slicers: v.slicers, ..FilterValues::default() }.whole()?.slicers;
         Ok(ValuesOf { slicers, ..v })
     }
 }
@@ -897,6 +900,8 @@ pub struct RowsOf {
     pub slicers: Vec<crate::cross::SlicerValues>,
     #[serde(default)]
     pub from: usize,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub params: Given,
 }
 
 impl RowsOf {
@@ -905,8 +910,8 @@ impl RowsOf {
             return Ok(RowsOf::default());
         }
         let r: RowsOf = serde_json::from_str(text).map_err(|e| format!("A rows request sends {{\"slicers\": …, \"from\": …}}: {e}"))?;
-        let slicers = FilterValues { slicers: r.slicers, selections: Vec::new() }.whole()?.slicers;
-        Ok(RowsOf { slicers, from: r.from })
+        let slicers = FilterValues { slicers: r.slicers, ..FilterValues::default() }.whole()?.slicers;
+        Ok(RowsOf { slicers, ..r })
     }
 }
 
@@ -923,6 +928,31 @@ enum What {
     Values(ValuesOf),
     /// The visual a model chose for a question (M10).
     Planned { page: String, visual: Box<crate::model::Visual>, plan: AskedPlan, filters: FilterValues },
+}
+
+impl What {
+    /// What the page's address gave the insight's parameters.
+    fn params(&self) -> &Given {
+        match self {
+            What::Visual { filters, .. } | What::Planned { filters, .. } => &filters.params,
+            What::Rows { of, .. } => &of.params,
+            What::Values(v) => &v.params,
+        }
+    }
+}
+
+/// `flows` with what the parameters of `insight` hold: what a request `given`, typed again here, else their defaults. No
+/// page sends what the insight does not declare, or what does not fit.
+fn with_parameters(insight: &crate::model::Insight, flows: Vec<crate::flow::Flow>, given: &Given) -> Result<Vec<crate::flow::Flow>, Refused> {
+    if let Some(name) = given.keys().find(|n| !insight.parameters.iter().any(|p| p.name == **n)) {
+        return refused(format!("{} has no parameter {}.", insight.id, plain_name(name)));
+    }
+    let (read, problems) = crate::parameters::read(&insight.parameters, given);
+    if let Some(message) = problems.into_iter().next() {
+        return Err(Refused { message });
+    }
+    let held = crate::parameters::all_held(&insight.parameters, &read);
+    flows.into_iter().map(|f| f.given(&held)).collect::<Result<_, _>>().map_err(|message| Refused { message })
 }
 
 impl Asked {
@@ -1524,7 +1554,8 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
     // The flows: a version's were checked when it was published, so one that does not check now is damage. A draft's
     // flow with a problem is left out (the Studio shows the problem), and a query that reads it is refused by name.
     let is_draft = q.version.eq_ignore_ascii_case("draft");
-    let (curated, broken) = crate::flow::Curated::all(served.flows, &served.sources, &served.providers);
+    let flows = with_parameters(&served.insight, served.flows, q.what.params()).map_err(at(refusal::FILTERS))?;
+    let (curated, broken) = crate::flow::Curated::all(flows, &served.sources, &served.providers);
     for (name, problems) in &broken {
         let reads_it = std::iter::once(&frozen.from).chain(frozen.joins.iter().map(|j| &j.table)).any(|t| t.table.eq_ignore_ascii_case(name));
         if !is_draft || reads_it {

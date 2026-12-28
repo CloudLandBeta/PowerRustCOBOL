@@ -91,6 +91,7 @@ impl Player {
             user: parts.user,
             access: parts.access,
             insight: self.doc.insight.name.clone(),
+            parameters: cobolt_insight::parameters::told(&self.doc.insight.parameters, &self.doc.given, language),
         };
         let d = lay_out(paper, &parts.data, &run);
         let said = json!({ "sheets": d.sheets.len(), "width": d.width, "height": d.height, "problems": d.problems, "credits": parts.credits });

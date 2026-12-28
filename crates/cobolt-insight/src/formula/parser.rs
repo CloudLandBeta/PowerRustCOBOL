@@ -178,6 +178,7 @@ impl Parser {
             Tok::Number(d) => Ok(Expr::Number(d)),
             Tok::Text(t) => Ok(Expr::Text(t)),
             Tok::Column(name) => Ok(Expr::Column { name, at }),
+            Tok::Parameter(name) => Ok(Expr::Parameter { name, holds: None, at }),
             Tok::LParen => {
                 self.deeper(at)?;
                 let e = self.or()?;

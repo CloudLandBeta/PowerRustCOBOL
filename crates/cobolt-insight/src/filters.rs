@@ -57,7 +57,7 @@ pub fn make(insight: &Insight, fields: &[QueryField], new: New) -> Result<Insigh
     let base = format!("f-{}", new.field.replace('_', "-"));
     let id = std::iter::once(base.clone()).chain((2..).map(|n| format!("{base}-{n}"))).find(|id| !insight.filters.iter().any(|f| &f.id == id)).unwrap_or(base);
     let label = new.label.map(str::trim).filter(|l| !l.is_empty()).unwrap_or(&first.label).to_string();
-    Ok(InsightFilter { id, field: new.field.to_string(), label, kind, default })
+    Ok(InsightFilter { id, field: new.field.to_string(), label, kind, default, param: None })
 }
 
 /// The patch that adds `filter` after the others. A draft without a filter has no `filters`, so the first one makes it,

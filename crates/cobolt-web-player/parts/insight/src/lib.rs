@@ -58,6 +58,8 @@ pub struct Player {
     asking: std::collections::BTreeMap<String, bar::Others>,
     /// The sheets of a paper report page.
     sheets: paper::Sheets,
+    /// What the address gives a parameter that does not take it, in sentences for the reader.
+    problems: Vec<String>,
 }
 
 impl Player {
@@ -69,7 +71,15 @@ impl Player {
     /// Open the document `text` on the day `now` begins with (`YYYY-MM-DD…`, the reader's clock): what a filter that
     /// follows the calendar starts with. Without a day, such a filter starts with every row.
     pub fn open_on(text: &str, now: &str) -> Result<Player, String> {
-        PlayerDoc::from_json(text).map(|doc| Player { session: cross::Session::start(&doc, now), doc, offers: Default::default(), asking: Default::default(), sheets: Default::default() }).map_err(|e| e.message)
+        Player::open_with(text, now, &Default::default())
+    }
+
+    /// The same, with what the address gives the insight's parameters ([`cobolt_insight::parameters`]).
+    pub fn open_with(text: &str, now: &str, given: &cobolt_insight::parameters::Given) -> Result<Player, String> {
+        PlayerDoc::from_json(text).map(|mut doc| {
+            let problems = doc.give(given);
+            Player { session: cross::Session::start(&doc, now), doc, offers: Default::default(), asking: Default::default(), sheets: Default::default(), problems }
+        }).map_err(|e| e.message)
     }
 
     /// The insight's name and pages, for the host's page tabs.
@@ -80,6 +90,7 @@ impl Player {
             "name": i.name,
             "notes": i.notes,
             "ask": i.ask,
+            "problems": self.problems,
             "export": cobolt_insight::export::Format::listed(&i.export),
             "pages": i.pages.iter().map(|p| json!({ "id": p.id, "name": p.name, "visuals": p.visuals.len(), "paper": p.paper.is_some() })).collect::<Vec<_>>(),
         })
@@ -295,7 +306,7 @@ impl Player {
     /// The narrative `v` of `page` with its text's parameters written in for this reader.
     fn told(&self, page: &cobolt_insight::model::Page, v: &Visual, now: &str, language: &str) -> Visual {
         let (cross, slicers) = self.session.filters(&self.doc, page);
-        let reader = Reader { now: now.into(), language: language.into(), insight: self.doc.insight.name.clone(), page: page.name.clone(), filters: visuals::board::narrowed(&cross, &slicers) };
+        let reader = Reader { now: now.into(), language: language.into(), insight: self.doc.insight.name.clone(), page: page.name.clone(), filters: visuals::board::narrowed(&cross, &slicers), parameters: cobolt_insight::parameters::told(&self.doc.insight.parameters, &self.doc.given, language) };
         Visual { text: Some(reader.write_in(narrative::text_of(v))), ..v.clone() }
     }
 
@@ -507,10 +518,11 @@ pub fn offered(arg: &str) -> Result<String, JsError> {
     run().map_err(|e| JsError::new(&e))
 }
 
-/// Open an insight's document; answers its summary.
+/// Open an insight's document; answers its summary. `parameters` is what the address gives, `{"region": ["North"]}`.
 #[wasm_bindgen]
-pub fn open(document: &str, now: Option<String>) -> Result<String, JsError> {
-    let p = Player::open_on(document, now.as_deref().unwrap_or_default()).map_err(|e| JsError::new(&e))?;
+pub fn open(document: &str, now: Option<String>, parameters: Option<String>) -> Result<String, JsError> {
+    let given = parameters.and_then(|p| serde_json::from_str(&p).ok()).unwrap_or_default();
+    let p = Player::open_with(document, now.as_deref().unwrap_or_default(), &given).map_err(|e| JsError::new(&e))?;
     let summary = p.summary().to_string();
     OPEN.with(|o| *o.borrow_mut() = Some(p));
     Ok(summary)

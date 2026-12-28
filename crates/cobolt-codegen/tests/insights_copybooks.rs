@@ -144,12 +144,12 @@ fn insights_query_copybook_is_the_layout_the_built_in_reads() {
 /// T83: the print request is the layout INSIGHT-PRINT-OPEN reads.
 #[test]
 fn the_print_request_is_what_the_built_in_reads() {
-    use cobolt_insight::print::{FILTERS, FILTER_LAYOUT, REQUEST_LAYOUT};
+    use cobolt_insight::print::{FILTERS, FILTER_LAYOUT, PARAMS, PARAM_COUNT, PARAM_LAYOUT, REQUEST_LAYOUT};
     let text = cobolt_codegen::insights::print_request_copybook();
-    let one: usize = FILTER_LAYOUT.iter().map(|(_, w)| w).sum();
-    assert_eq!(record_len(&text), REQUEST_LAYOUT.iter().map(|(_, w)| w).sum::<usize>() + FILTERS * one);
+    let one = |l: &[(&str, usize)]| l.iter().map(|(_, w)| w).sum::<usize>();
+    assert_eq!(record_len(&text), one(&REQUEST_LAYOUT) + FILTERS * one(&FILTER_LAYOUT) + PARAM_COUNT.1 + PARAMS * one(&PARAM_LAYOUT));
     let mut at = 0;
-    for (name, width) in REQUEST_LAYOUT.iter().chain(&FILTER_LAYOUT) {
+    for (name, width) in REQUEST_LAYOUT.iter().chain(&FILTER_LAYOUT).chain([&PARAM_COUNT]).chain(&PARAM_LAYOUT) {
         let line = text[at..].find(&format!("{name} PIC ")).map(|p| at + p).unwrap_or_else(|| panic!("{name} is not in its place"));
         assert!(text[line..].split('\n').next().unwrap().contains(&format!("({width}).")), "{name}");
         at = line;

@@ -228,7 +228,7 @@ pub fn from_model(model: &SemanticModel, sources: &[DataSource], name: &str, lab
     let Steps { mut nodes, last, .. } = steps;
     nodes.push(Node::Output { id: "out".into(), inputs: vec![last], fields, row_policies, column_policies: model.column_policies.clone() });
     let label = if label.trim().is_empty() { format!("{} (flow)", model.name.replace('_', " ")) } else { label.trim().to_string() };
-    Ok(Converted { flow: Flow { format: FLOW_FORMAT, name: name.to_string(), label, refresh: Default::default(), nodes, layout: BTreeMap::new() }, notes })
+    Ok(Converted { flow: Flow { format: FLOW_FORMAT, name: name.to_string(), label, refresh: Default::default(), parameters: Vec::new(), nodes, layout: BTreeMap::new() }, notes })
 }
 
 /// One stored query of an insight as a flow named `name`: its tables joined as it joins them, its fixed filter, and an
@@ -387,7 +387,7 @@ pub fn from_query(query: &sql::Query, catalog: &Catalog, name: &str, label: &str
     }
     let Steps { mut nodes, last, .. } = steps;
     nodes.push(Node::Output { id: "out".into(), inputs: vec![last], fields: out, row_policies, column_policies });
-    Ok(Converted { flow: Flow { format: FLOW_FORMAT, name: name.to_string(), label: label.trim().to_string(), refresh: Default::default(), nodes, layout: BTreeMap::new() }, notes })
+    Ok(Converted { flow: Flow { format: FLOW_FORMAT, name: name.to_string(), label: label.trim().to_string(), refresh: Default::default(), parameters: Vec::new(), nodes, layout: BTreeMap::new() }, notes })
 }
 
 /// A constant of a fixed filter on a column of type `ty`, as a formula writes it.

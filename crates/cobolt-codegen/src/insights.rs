@@ -128,6 +128,10 @@ const PRINT_REQUEST: &[Item] = &[
     table(5, "IP-FILTER", "", 16, ""),
     item(10, "IP-F-FIELD", "X(30)", ""),
     item(10, "IP-F-VALUES", "X(256)", "values separated by commas, or FROM..TO"),
+    item(5, "IP-PARAM-COUNT", "9(3)", ""),
+    table(5, "IP-PARAM", "", 16, ""),
+    item(10, "IP-P-NAME", "X(30)", "a parameter of the insight"),
+    item(10, "IP-P-VALUES", "X(256)", "its value, or values separated by commas"),
 ];
 
 const PRINT_RESULT: &[Item] = &[
