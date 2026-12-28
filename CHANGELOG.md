@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.310 — 2026-12-25
+
+**Fixed: signing in on the provider's page works behind nginx (BUG-031).**
+
+- Behind nginx, the Backend asked the provider to send the user back to an `http://` address, which Keycloak, Entra and Cognito refuse. It now asks for the `https://` address the browser used, as the nginx site already told it.
+- The limit on sign-in attempts counted everyone behind nginx as one visitor, so ten attempts in a minute, whoever made them, held up the whole site. Each visitor is counted apart again.
+- The nginx sites that **Package** and the deployment kit write now send the visitor's address. A site you wrote yourself needs `proxy_set_header X-Real-IP $remote_addr;` in its `/auth/` block. The Backend believes that header only from a proxy on its own computer.
+- **Package the application again and run its installer** to get both fixes.
+
 ## 2.1.309 — 2026-12-25
 
 **Fixed: a sign-in form left on `Auto` follows the Backend's provider (BUG-030).**

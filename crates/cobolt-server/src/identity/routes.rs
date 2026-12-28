@@ -95,8 +95,20 @@ pub struct AuthRequest {
     pub peer_ip: String,
     /// The `Host` the request was sent to, for the hosted callback's address.
     pub host: String,
-    /// Whether the request came over TLS.
+    /// Whether the browser asked over TLS, here or at the proxy in front ([`asked_by`]).
     pub secure: bool,
+}
+
+/// Who asked, and whether over TLS, for a request that reached this Backend from `peer`: `(address, secure)` (BUG-031).
+///
+/// A proxy on this computer (the nginx site the package writes) ends the TLS and asks in the browser's name. `X-Forwarded-Proto`
+/// says how the browser came, and only ever makes a request secure: a caller that writes it itself changes nothing but its own
+/// sign-in. `X-Real-IP` says from where, and is believed from this computer alone, or a caller could choose the address its
+/// attempts are counted under.
+pub fn asked_by(peer: std::net::IpAddr, tls: bool, header: &dyn Fn(&str) -> Option<String>) -> (String, bool) {
+    let secure = tls || header("x-forwarded-proto").is_some_and(|v| v.split(',').next().is_some_and(|p| p.trim().eq_ignore_ascii_case("https")));
+    let real = header("x-real-ip").filter(|_| peer.to_canonical().is_loopback()).and_then(|v| v.trim().parse::<std::net::IpAddr>().ok());
+    (real.unwrap_or(peer).to_canonical().to_string(), secure)
 }
 
 impl AuthRequest {
@@ -465,6 +477,22 @@ impl AuthRoutes {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// BUG-031: behind nginx the provider's page returns to `https`, and each visitor's attempts are counted apart.
+    #[test]
+    fn a_proxy_on_this_computer_says_who_asked_and_how() {
+        let (here, away) = ("127.0.0.1".parse().unwrap(), "203.0.113.9".parse().unwrap());
+        let ask = |peer, tls, sent: &[(&str, &str)]| asked_by(peer, tls, &|name| sent.iter().find(|(k, _)| *k == name).map(|(_, v)| v.to_string()));
+        assert_eq!(ask(here, false, &[]), ("127.0.0.1".to_string(), false));
+        assert_eq!(ask(away, true, &[]), ("203.0.113.9".to_string(), true));
+        assert_eq!(ask(here, false, &[("x-forwarded-proto", "https"), ("x-real-ip", "198.51.100.4")]), ("198.51.100.4".to_string(), true));
+        assert_eq!(ask(here, false, &[("x-forwarded-proto", "http")]).1, false);
+        assert_eq!(ask(here, false, &[("x-real-ip", "2001:db8::7")]).0, "2001:db8::7");
+        assert_eq!(ask(here, false, &[("x-real-ip", "not an address")]).0, "127.0.0.1");
+        // A caller from outside does not choose the address its attempts are counted under.
+        assert_eq!(ask(away, false, &[("x-real-ip", "198.51.100.4")]).0, "203.0.113.9");
+        assert_eq!(ask("::ffff:127.0.0.1".parse().unwrap(), false, &[("x-real-ip", "198.51.100.4")]).0, "198.51.100.4");
+    }
 
     #[test]
     fn the_return_parameters_go_before_the_fragment() {

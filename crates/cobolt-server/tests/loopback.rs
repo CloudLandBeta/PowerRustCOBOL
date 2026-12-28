@@ -568,6 +568,44 @@ fn cookie_pair(headers: &[(String, String)], name: &str) -> String {
     header_of(headers, "set-cookie").into_iter().find(|c| c.starts_with(&format!("{name}="))).and_then(|c| c.split(';').next()).unwrap_or_else(|| panic!("no {name} cookie: {headers:?}")).to_owned()
 }
 
+/// BUG-031: behind a proxy that ends the TLS, as the nginx site of a package does, the Backend itself speaks plain HTTP on this
+/// computer. The provider is asked to return to the address the browser used, which the proxy names.
+#[tokio::test(flavor = "multi_thread")]
+async fn behind_a_proxy_the_provider_returns_to_the_https_address() {
+    use cobolt_server::config::{RunMode, ServerConfig};
+    use idp_mock::{IdpMock, CLIENT_ID, COGNITO_DOMAIN};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    std::env::set_var("PRC_PROXY_COOKIE", "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=");
+    let dir = backend_dir("proxy-identity", EXPORTS, &sources());
+    cobolt_codegen::identity::sync(&dir, true).expect("generates");
+    let issuer = Issuer::new("https://idp.example.test/pool", "k1");
+    let config = ServerConfig::from_toml(&format!(
+        "[server]\nlisten = \"127.0.0.1:0\"\nallowed_origins = [\"{ORIGIN}\"]\n[auth]\nissuer = [\"{}\"]\naudiences = [\"{AUDIENCE}\"]\njwks_uri = \"https://idp.example.test/pool/.well-known/jwks.json\"\n[identity]\nprovider = \"cognito\"\ncookie_key = \"env:PRC_PROXY_COOKIE\"\n[identity.settings]\nregion = \"eu-west-1\"\nuser_pool_id = \"eu-west-1_Pool\"\nclient_id = \"{CLIENT_ID}\"\ndomain = \"{COGNITO_DOMAIN}\"\n",
+        issuer.issuer
+    ))
+    .expect("config")
+    .resolve(RunMode::Release, &dir)
+    .expect("resolve");
+    let backend = cobolt_server::backend::Backend::load(&dir).expect("backend");
+    let engine = engine_for(&dir, cobolt_server::backend::StateMode::PerCall);
+    let options = cobolt_server::Options { fetcher: Some(StaticJwks::new(issuer.jwks())), identity_http: Some(std::sync::Arc::new(IdpMock::new())), engine: Some(engine), ..Default::default() };
+    let server = cobolt_server::start(config, backend, options).expect("start");
+
+    let location = |proxy: &'static str| async move {
+        let request = format!("GET /auth/hosted/start?return=https%3A%2F%2Fapp.example.test%2Fhome&state=page-7 HTTP/1.1\r\nHost: app.example.test\r\n{proxy}\r\n");
+        let mut tcp = tokio::net::TcpStream::connect(server.addr).await.unwrap();
+        tcp.write_all(request.as_bytes()).await.unwrap();
+        let mut raw = Vec::new();
+        let _ = tokio::time::timeout(Duration::from_secs(15), tcp.read_to_end(&mut raw)).await;
+        let text = String::from_utf8_lossy(&raw).into_owned();
+        text.lines().find_map(|l| l.split_once(": ").filter(|(name, _)| name.eq_ignore_ascii_case("location")).map(|(_, to)| to)).unwrap_or_else(|| panic!("no redirect: {text}")).to_owned()
+    };
+    let direct = location("").await;
+    assert!(direct.contains("redirect_uri=http%3A%2F%2Fapp.example.test%2Fauth%2Fhosted%2Fcallback"), "{direct}");
+    let proxied = location("X-Forwarded-Proto: https\r\nX-Real-IP: 198.51.100.4\r\n").await;
+    assert!(proxied.contains("redirect_uri=https%3A%2F%2Fapp.example.test%2Fauth%2Fhosted%2Fcallback"), "{proxied}");
+}
+
 /// WASM-009 AC7 (T17): a whole in-app sign-in with a second step, a refresh, a sign-out, and a whole
 /// hosted sign-in, over the real TLS server, each request running its generated `AUTH-*` program
 /// against the provider mocks. Every token, password, code, cookie and handle the run issued is then

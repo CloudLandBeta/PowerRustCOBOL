@@ -629,15 +629,16 @@ async fn auth(State(c): State<ConnCtx>, req: Request) -> Response {
         Err(http::BodyError::TooLarge) => return plain(StatusCode::PAYLOAD_TOO_LARGE, "the request is too large"),
         Err(http::BodyError::Broken) => return plain(StatusCode::BAD_REQUEST, "the request broke off"),
     };
+    let (peer_ip, secure) = crate::identity::routes::asked_by(c.peer.ip(), c.shared.tls.is_some(), &|name| parts.headers.get(name).and_then(|v| v.to_str().ok()).map(str::to_owned));
     let request = crate::identity::routes::AuthRequest {
         method: parts.method.as_str().to_owned(),
         route: parts.uri.path().strip_prefix("/auth/").unwrap_or("").to_owned(),
         query: parts.uri.query().unwrap_or("").to_owned(),
         headers: parts.headers.iter().filter_map(|(k, v)| v.to_str().ok().map(|v| (k.as_str().to_owned(), v.to_owned()))).collect(),
         body,
-        peer_ip: c.peer.ip().to_string(),
+        peer_ip,
         host: parts.headers.get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("").to_owned(),
-        secure: c.shared.tls.is_some(),
+        secure,
     };
     let (method, route) = (request.method.clone(), request.route.clone());
     let answer = match tokio::task::spawn_blocking(move || routes.handle(&request)).await {

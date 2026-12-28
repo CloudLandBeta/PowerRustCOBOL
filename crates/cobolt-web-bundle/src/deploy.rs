@@ -89,6 +89,7 @@ server {{
         proxy_pass http://127.0.0.1:8443;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Real-IP $remote_addr;
     }}
 }}
 "#,
@@ -113,6 +114,11 @@ server {{
     listen 8080;
     root /usr/share/nginx/html;
     index index.html;
+    # Who asked: the load balancer adds the address to the header, and only the load balancer reaches this port.
+    set_real_ip_from 10.0.0.0/8;
+    set_real_ip_from 172.16.0.0/12;
+    set_real_ip_from 192.168.0.0/16;
+    real_ip_header X-Forwarded-For;
 {assets}{insights}
     location = /healthz {{ return 200 "ok"; add_header Content-Type text/plain; }}
     location /ws {{
@@ -127,6 +133,7 @@ server {{
         proxy_pass http://127.0.0.1:8443;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Real-IP $remote_addr;
     }}
 }}
 "#,

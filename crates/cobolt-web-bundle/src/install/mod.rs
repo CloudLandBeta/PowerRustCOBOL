@@ -210,7 +210,7 @@ impl Install<'_> {
         if let Some(b) = &self.backend {
             let a = &b.addr;
             s.push_str(&format!(
-                "\n    # The Backend: {} and nginx hands it to the service on loopback.\n    location /ws {{\n        proxy_pass http://{a};\n        proxy_http_version 1.1;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection \"upgrade\";\n        proxy_set_header Host $host;\n        proxy_read_timeout 3600s;\n        proxy_send_timeout 3600s;\n    }}\n    location /auth/ {{\n        proxy_pass http://{a};\n        proxy_set_header Host $host;\n        proxy_set_header X-Forwarded-Proto $scheme;\n    }}\n",
+                "\n    # The Backend: {} and nginx hands it to the service on loopback.\n    location /ws {{\n        proxy_pass http://{a};\n        proxy_http_version 1.1;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection \"upgrade\";\n        proxy_set_header Host $host;\n        proxy_read_timeout 3600s;\n        proxy_send_timeout 3600s;\n    }}\n    location /auth/ {{\n        proxy_pass http://{a};\n        proxy_set_header Host $host;\n        proxy_set_header X-Forwarded-Proto $scheme;\n        proxy_set_header X-Real-IP $remote_addr;\n    }}\n",
                 if self.serves.is_app() { "the application opens its address" } else { "the page opens its address ([web] backend_url)" }
             ));
         }
