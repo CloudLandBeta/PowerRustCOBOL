@@ -1,6 +1,13 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.333 — 2026-12-26
+
+**Fix: an update that fails gives the licence files back.**
+
+- When the installer of a packaged application had to undo an update, it left the application without its `LICENSE` and `NOTICE` files. It now puts back the ones that were there (BUG-046).
+- Make the package again to have it. Nothing else of an undone update was lost.
+
 ## 2.1.332 — 2026-12-26
 
 **New: Package Project puts the Backend of a mobile application on your server.**

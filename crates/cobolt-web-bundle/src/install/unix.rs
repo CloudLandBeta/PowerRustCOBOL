@@ -552,8 +552,16 @@ elif [ -e "$INSTALL_DIR/web" ]; then
   must mv "$INSTALL_DIR/web" "$INSTALL_DIR/web.prev"
   undo "mv $(q "$INSTALL_DIR/web.prev") $(q "$INSTALL_DIR/web")"
 fi
+# The licence files: an update that fails puts the last run's back.
 for f in "$WORK/pkg"/LICENSE* "$WORK/pkg"/NOTICE*; do
-  [ -f "$f" ] && cp "$f" "$INSTALL_DIR/" && undo "rm -f $(q "$INSTALL_DIR/$(basename "$f")")"
+  [ -f "$f" ] || continue
+  n=$(basename "$f")
+  if [ -f "$INSTALL_DIR/$n" ] && cp -p "$INSTALL_DIR/$n" "$WORK/$n.prev"; then
+    undo "cp -p $(q "$WORK/$n.prev") $(q "$INSTALL_DIR/$n")"
+  else
+    undo "rm -f $(q "$INSTALL_DIR/$n")"
+  fi
+  cp "$f" "$INSTALL_DIR/"
 done
 
 if [ "$HAS_BACKEND" = 1 ]; then
@@ -1125,6 +1133,37 @@ mod tests {
         assert_eq!(read("insights/sales/target.toml").as_deref(), Some("v3"), "undoing a package with none puts them back");
         run(&[("insights/sales/target.toml", "v4")], undo_all);
         assert_eq!(read("insights/sales/target.toml").as_deref(), Some("v3"), "undoing a package with insights puts the last ones back");
+    }
+
+    /// BUG-046: an update that failed took the licence files of the installed application away. Undoing puts back the
+    /// last run's, and removes only a file this run brought.
+    #[cfg(unix)]
+    #[test]
+    fn undoing_an_update_puts_the_licence_files_back() {
+        let text = sample(TargetOs::Linux, Lang::En, true, true).script();
+        let one_line = |name: &str| text.lines().find(|l| l.starts_with(&format!("{name}() {{"))).unwrap_or_else(|| panic!("{name}")).to_owned();
+        let start = text.find("# The licence files:").expect("the step is in the script");
+        let end = start + text[start..].find("\ndone\n").unwrap() + "\ndone\n".len();
+        let tmp = tempfile::tempdir().unwrap();
+        let (work, install) = (tmp.path().join("work"), tmp.path().join("in stall"));
+        std::fs::create_dir_all(work.join("pkg")).unwrap();
+        std::fs::create_dir_all(&install).unwrap();
+        for (f, t) in [("LICENSE", "new"), ("NOTICE", "new"), ("NOTICE-RUNTIME.txt", "new")] {
+            std::fs::write(work.join("pkg").join(f), t).unwrap();
+        }
+        for f in ["LICENSE", "NOTICE"] {
+            std::fs::write(install.join(f), "old").unwrap();
+        }
+        let run = |then: &str| {
+            let script = format!("set -u\nUNDO=()\n{}\n{}\nWORK={}\nINSTALL_DIR='{}'\n{}{then}\n", one_line("q"), one_line("undo"), work.display(), install.display(), &text[start..end]);
+            let out = std::process::Command::new("bash").arg("-c").arg(&script).output().unwrap();
+            assert!(out.status.success() && out.stderr.is_empty(), "{}", String::from_utf8_lossy(&out.stderr));
+        };
+        let read = |f: &str| std::fs::read_to_string(install.join(f)).ok();
+        run("\nfor ((i=${#UNDO[@]}-1; i>=0; i--)); do eval \"${UNDO[$i]}\"; done");
+        assert_eq!((read("LICENSE").as_deref(), read("NOTICE").as_deref(), read("NOTICE-RUNTIME.txt")), (Some("old"), Some("old"), None));
+        run("");
+        assert_eq!((read("LICENSE").as_deref(), read("NOTICE-RUNTIME.txt").as_deref()), (Some("new"), Some("new")), "an update that works installs this package's");
     }
 
     /// 2.1.95: a browser sends the site's name in lowercase, so the name typed is written in lowercase in the page, in

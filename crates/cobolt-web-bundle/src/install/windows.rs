@@ -415,8 +415,14 @@ try {
     }
     foreach ($f in @(Get-ChildItem -LiteralPath $Pkg -File | Where-Object { $_.Name -like 'LICENSE*' -or $_.Name -like 'NOTICE*' })) {
         $dst = Join-Path $InstallDir $f.Name
+        # An update that fails puts the last run's file back.
+        if (Test-Path -LiteralPath $dst) {
+            $was = [System.IO.File]::ReadAllBytes($dst)
+            Add-Undo ({ [System.IO.File]::WriteAllBytes($dst, $was) }.GetNewClosure())
+        } else {
+            Add-Undo ({ Remove-Item -LiteralPath $dst -Force -ErrorAction SilentlyContinue }.GetNewClosure())
+        }
         Copy-Item -LiteralPath $f.FullName -Destination $dst -Force
-        Add-Undo ({ Remove-Item -LiteralPath $dst -Force -ErrorAction SilentlyContinue }.GetNewClosure())
     }
 
     if ($HasBackend) {
