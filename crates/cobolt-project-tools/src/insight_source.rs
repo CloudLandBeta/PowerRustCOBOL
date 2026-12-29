@@ -791,6 +791,7 @@ pub fn program_rows(root: &ProjectRoot, name: &str, columns: &[Found], limit: us
         fields: asked.iter().map(|c| c.name.clone()).collect(),
         filters: Vec::new(),
         limit: Some(limit as u64).filter(|n| *n > 0),
+        groups: None,
     };
     let run = exec::Run::sample(request, limit).map_err(|e| e.message)?;
     let catalog = program_catalog(root, env)?;

@@ -19,6 +19,17 @@
            EXEC SQL INCLUDE SQLDA END-EXEC.
        01 WS-STMT PIC X(32000).
        01 WS-STMT-PTR PIC 9(9).
+       01 WS-ROWS-STMT PIC X(32000).
+       01 WS-ROWS-PTR PIC 9(9).
+       01 WS-WHERE-AT PIC 9(9).
+       01 WS-GROUPED PIC X(1).
+       01 WS-ROWID PIC X(1).
+       01 WS-IN-GROUP PIC X(1).
+       01 WS-NUMBER PIC X(1).
+       01 WS-WIDTH PIC 9(3).
+       01 WS-PLACE PIC 9(3).
+       01 WS-KEYS PIC 9(3).
+       01 WS-POSITION PIC ZZ9.
        01 WS-NAME PIC X(30).
        01 WS-COLUMN PIC X(4000).
        01 WS-TEXT PIC X(1).
@@ -71,7 +82,8 @@
        MAIN-PARA.
            MOVE "00" TO IS-STATUS
            MOVE SPACES TO IS-MESSAGE
-           MOVE "N" TO IS-PUSHED-DOWN WS-LONG WS-CONNECTED WS-OPEN
+           MOVE "N" TO IS-PUSHED-DOWN WS-LONG WS-CONNECTED WS-OPEN WS-GROUPED
+           MOVE IR-FIELD-COUNT TO WS-WIDTH
            PERFORM WRITE-SELECT
            IF IS-STATUS = "00"
                PERFORM WRITE-WHERE
@@ -109,6 +121,8 @@
                    END-STRING
                END-IF
            END-PERFORM
+           PERFORM WRITE-FROM.
+       WRITE-FROM.
            STRING " FROM " DELIMITED BY SIZE
                "ledger" DELIMITED BY SIZE
                INTO WS-STMT WITH POINTER WS-STMT-PTR
@@ -117,40 +131,48 @@
            CONTINUE.
       *> The column a logical field reads, and whether it is text; 90 for a field the source does not have.
        FIND-COLUMN.
-           MOVE "N" TO WS-TEXT
+           MOVE "N" TO WS-TEXT WS-NUMBER
            EVALUATE WS-NAME
                WHEN "cust_id"
                    MOVE "cust_id" TO WS-COLUMN
                    MOVE "Y" TO WS-TEXT
                    MOVE 1 TO WS-ORDINAL
+                   MOVE "N" TO WS-NUMBER
                WHEN "month"
                    MOVE "period_month" TO WS-COLUMN
                    MOVE "Y" TO WS-TEXT
                    MOVE 2 TO WS-ORDINAL
+                   MOVE "N" TO WS-NUMBER
                WHEN "quarter"
                    MOVE "period_quarter" TO WS-COLUMN
                    MOVE "Y" TO WS-TEXT
                    MOVE 3 TO WS-ORDINAL
+                   MOVE "N" TO WS-NUMBER
                WHEN "channel"
                    MOVE "channel" TO WS-COLUMN
                    MOVE "Y" TO WS-TEXT
                    MOVE 4 TO WS-ORDINAL
+                   MOVE "N" TO WS-NUMBER
                WHEN "revenue"
                    MOVE "revenue" TO WS-COLUMN
                    MOVE "N" TO WS-TEXT
                    MOVE 5 TO WS-ORDINAL
+                   MOVE "Y" TO WS-NUMBER
                WHEN "cost"
                    MOVE "cost" TO WS-COLUMN
                    MOVE "N" TO WS-TEXT
                    MOVE 6 TO WS-ORDINAL
+                   MOVE "Y" TO WS-NUMBER
                WHEN "margin"
                    MOVE "revenue - cost" TO WS-COLUMN
                    MOVE "N" TO WS-TEXT
                    MOVE 7 TO WS-ORDINAL
+                   MOVE "Y" TO WS-NUMBER
                WHEN "orders"
                    MOVE "order_count" TO WS-COLUMN
                    MOVE "N" TO WS-TEXT
                    MOVE 8 TO WS-ORDINAL
+                   MOVE "Y" TO WS-NUMBER
                WHEN OTHER
                    MOVE "90" TO IS-STATUS
                    MOVE SPACES TO IS-MESSAGE
@@ -164,6 +186,7 @@
        WRITE-WHERE.
            MOVE 0 TO WS-PARAMS WS-PUSHED
            MOVE "N" TO WS-WHERE
+           MOVE WS-STMT-PTR TO WS-WHERE-AT
            PERFORM VARYING WS-F FROM 1 BY 1 UNTIL WS-F > IR-FILTER-COUNT OR IS-STATUS NOT = "00"
                MOVE IR-F-FIELD (WS-F) TO WS-NAME
                PERFORM FIND-COLUMN
@@ -247,10 +270,18 @@
                    PERFORM SQL-FAILED
                END-IF
            END-IF
+           IF IS-STATUS = "00" AND IR-GROUP-COUNT > 0
+               PERFORM WRITE-GROUPS
+           END-IF
            EXEC SQL DECLARE DSC_LEDGER CURSOR FOR DSS_LEDGER END-EXEC
            IF IS-STATUS = "00"
                MOVE WS-PARAMS TO SQLDA-COUNT
                EXEC SQL OPEN DSC_LEDGER USING DESCRIPTOR SQLDA END-EXEC
+               IF SQLSTATE NOT = "00000" AND WS-GROUPED = "Y"
+                   PERFORM ROWS-INSTEAD
+                   MOVE WS-PARAMS TO SQLDA-COUNT
+                   EXEC SQL OPEN DSC_LEDGER USING DESCRIPTOR SQLDA END-EXEC
+               END-IF
                IF SQLSTATE NOT = "00000"
                    PERFORM SQL-FAILED
                ELSE
@@ -258,7 +289,7 @@
                END-IF
            END-IF
            IF IS-STATUS = "00"
-               MOVE IR-FIELD-COUNT TO SQLDA-COUNT
+               MOVE WS-WIDTH TO SQLDA-COUNT
                MOVE "N" TO WS-DONE
                PERFORM UNTIL WS-DONE = "Y"
                    EXEC SQL FETCH DSC_LEDGER USING DESCRIPTOR SQLDA END-EXEC
@@ -284,7 +315,7 @@
                MOVE SPACES TO WS-ROW (1:WS-ROW-USED)
            END-IF
            MOVE 1 TO WS-ROW-PTR
-           PERFORM VARYING WS-V FROM 1 BY 1 UNTIL WS-V > IR-FIELD-COUNT OR WS-LONG = "Y"
+           PERFORM VARYING WS-V FROM 1 BY 1 UNTIL WS-V > WS-WIDTH OR WS-LONG = "Y"
                IF WS-V > 1
                    STRING X"09" DELIMITED BY SIZE
                        INTO WS-ROW WITH POINTER WS-ROW-PTR
@@ -386,4 +417,264 @@
            IF WS-CONNECTED = "Y"
                EXEC SQL DISCONNECT DS_LEDGER END-EXEC
                MOVE "N" TO WS-CONNECTED
+           END-IF.
+      *> The rows' statement as one that has the database add them up; the rows' own is kept, for a database that cannot.
+       WRITE-GROUPS.
+           MOVE WS-STMT TO WS-ROWS-STMT
+           MOVE WS-STMT-PTR TO WS-ROWS-PTR
+           MOVE "Y" TO WS-GROUPED
+           EXEC SQL DESCRIBE DSS_LEDGER INTO SQLDA END-EXEC
+           IF SQLSTATE NOT = "00000"
+               MOVE "N" TO WS-GROUPED
+           END-IF
+      *> SQLite's groups come in the order of their rows, when its table has one.
+           MOVE "N" TO WS-ROWID
+           IF WS-GROUPED = "Y" AND SQLCA-DATABASE = "SQLite"
+               MOVE "Y" TO WS-ROWID
+           END-IF
+           IF WS-GROUPED = "Y"
+               PERFORM WRITE-GROUPED
+           END-IF
+           IF WS-GROUPED = "Y"
+               EXEC SQL PREPARE DSS_LEDGER FROM :WS-STMT END-EXEC
+               IF WS-ROWID = "Y"
+                   EXEC SQL DESCRIBE DSS_LEDGER INTO SQLDA END-EXEC
+                   IF SQLSTATE NOT = "00000"
+                       MOVE "N" TO WS-ROWID
+                       PERFORM WRITE-GROUPED
+                       EXEC SQL PREPARE DSS_LEDGER FROM :WS-STMT END-EXEC
+                   END-IF
+               END-IF
+           END-IF
+           IF WS-GROUPED = "N"
+               PERFORM ROWS-INSTEAD
+           END-IF.
+       ROWS-INSTEAD.
+           MOVE "N" TO WS-GROUPED WS-LONG
+           MOVE WS-ROWS-STMT TO WS-STMT
+           MOVE IR-FIELD-COUNT TO WS-WIDTH
+           EXEC SQL PREPARE DSS_LEDGER FROM :WS-STMT END-EXEC.
+      *> SELECT <each field's part>, COUNT(*) FROM <the table> <the rows' WHERE> GROUP BY <the groups' columns> ORDER BY.
+       WRITE-GROUPED.
+           MOVE SPACES TO WS-STMT
+           MOVE 1 TO WS-STMT-PTR
+           MOVE 0 TO WS-WIDTH
+           STRING "SELECT " DELIMITED BY SIZE
+               INTO WS-STMT WITH POINTER WS-STMT-PTR
+               ON OVERFLOW MOVE "Y" TO WS-LONG
+           END-STRING
+           PERFORM VARYING WS-F FROM 1 BY 1 UNTIL WS-F > IR-FIELD-COUNT
+               PERFORM FIND-FIELD
+               PERFORM WRITE-PART
+           END-PERFORM
+           STRING ", COUNT(*)" DELIMITED BY SIZE
+               INTO WS-STMT WITH POINTER WS-STMT-PTR
+               ON OVERFLOW MOVE "Y" TO WS-LONG
+           END-STRING
+           ADD 1 TO WS-WIDTH
+           PERFORM WRITE-FROM
+           IF WS-ROWS-PTR > WS-WHERE-AT
+               STRING WS-ROWS-STMT (WS-WHERE-AT:WS-ROWS-PTR - WS-WHERE-AT) DELIMITED BY SIZE
+                   INTO WS-STMT WITH POINTER WS-STMT-PTR
+                   ON OVERFLOW MOVE "Y" TO WS-LONG
+               END-STRING
+           END-IF
+           MOVE 0 TO WS-KEYS
+           PERFORM VARYING WS-F FROM 1 BY 1 UNTIL WS-F > IR-FIELD-COUNT
+               PERFORM FIND-FIELD
+               PERFORM WRITE-KEY
+           END-PERFORM
+           PERFORM WRITE-ORDER
+           IF WS-LONG = "Y"
+               MOVE "N" TO WS-GROUPED
+           END-IF.
+      *> A field's column, and whether it makes the groups.
+       FIND-FIELD.
+           MOVE IR-FIELD (WS-F) TO WS-NAME
+           PERFORM FIND-COLUMN
+           MOVE "N" TO WS-IN-GROUP
+           PERFORM VARYING WS-V FROM 1 BY 1 UNTIL WS-V > IR-GROUP-COUNT
+               IF IR-GROUP (WS-V) = WS-NAME
+                   MOVE "Y" TO WS-IN-GROUP
+               END-IF
+           END-PERFORM.
+      *> The group's own column; or how many values the field has, and a number's sum, lowest, highest and mark.
+       WRITE-PART.
+           EVALUATE TRUE
+               WHEN WS-IN-GROUP = "Y"
+                   IF WS-F > 1
+                       STRING ", " DELIMITED BY SIZE
+                           INTO WS-STMT WITH POINTER WS-STMT-PTR
+                           ON OVERFLOW MOVE "Y" TO WS-LONG
+                       END-STRING
+                   END-IF
+                   STRING FUNCTION TRIM (WS-COLUMN) DELIMITED BY SIZE
+                       INTO WS-STMT WITH POINTER WS-STMT-PTR
+                       ON OVERFLOW MOVE "Y" TO WS-LONG
+                   END-STRING
+                   ADD 1 TO WS-WIDTH
+               WHEN WS-NUMBER = "Y"
+                   IF WS-F > 1
+                       STRING ", " DELIMITED BY SIZE
+                           INTO WS-STMT WITH POINTER WS-STMT-PTR
+                           ON OVERFLOW MOVE "Y" TO WS-LONG
+                       END-STRING
+                   END-IF
+                   STRING "COUNT(" DELIMITED BY SIZE
+                       FUNCTION TRIM (WS-COLUMN) DELIMITED BY SIZE
+                       "), SUM(" DELIMITED BY SIZE
+                       FUNCTION TRIM (WS-COLUMN) DELIMITED BY SIZE
+                       "), MIN(" DELIMITED BY SIZE
+                       FUNCTION TRIM (WS-COLUMN) DELIMITED BY SIZE
+                       "), MAX(" DELIMITED BY SIZE
+                       FUNCTION TRIM (WS-COLUMN) DELIMITED BY SIZE
+                       ")" DELIMITED BY SIZE
+                       INTO WS-STMT WITH POINTER WS-STMT-PTR
+                       ON OVERFLOW MOVE "Y" TO WS-LONG
+                   END-STRING
+                   ADD 5 TO WS-WIDTH
+                   EVALUATE TRUE
+                       WHEN SQLCA-DATABASE = "SQLite"
+                           STRING ", CASE WHEN MAX(typeof(" DELIMITED BY SIZE
+                               FUNCTION TRIM (WS-COLUMN) DELIMITED BY SIZE
+                               ")) = 'text' THEN 'T' WHEN typeof(SUM(" DELIMITED BY SIZE
+                               FUNCTION TRIM (WS-COLUMN) DELIMITED BY SIZE
+                               ")) = 'real' THEN SUM(ABS(" DELIMITED BY SIZE
+                               FUNCTION TRIM (WS-COLUMN) DELIMITED BY SIZE
+                               ")) ELSE 0 END" DELIMITED BY SIZE
+                               INTO WS-STMT WITH POINTER WS-STMT-PTR
+                               ON OVERFLOW MOVE "Y" TO WS-LONG
+                           END-STRING
+                       WHEN SQLDA-TYPE (WS-F) = 1 OR 2
+                           STRING ", 0" DELIMITED BY SIZE
+                               INTO WS-STMT WITH POINTER WS-STMT-PTR
+                               ON OVERFLOW MOVE "Y" TO WS-LONG
+                           END-STRING
+                       WHEN OTHER
+                           MOVE "N" TO WS-GROUPED
+                   END-EVALUATE
+               WHEN SQLDA-TYPE (WS-F) = 4 OR SQLCA-DATABASE = "SQLite"
+                   IF WS-F > 1
+                       STRING ", " DELIMITED BY SIZE
+                           INTO WS-STMT WITH POINTER WS-STMT-PTR
+                           ON OVERFLOW MOVE "Y" TO WS-LONG
+                       END-STRING
+                   END-IF
+                   STRING "COUNT(NULLIF(TRIM(" DELIMITED BY SIZE
+                       FUNCTION TRIM (WS-COLUMN) DELIMITED BY SIZE
+                       "), ''))" DELIMITED BY SIZE
+                       INTO WS-STMT WITH POINTER WS-STMT-PTR
+                       ON OVERFLOW MOVE "Y" TO WS-LONG
+                   END-STRING
+                   ADD 1 TO WS-WIDTH
+               WHEN OTHER
+                   IF WS-F > 1
+                       STRING ", " DELIMITED BY SIZE
+                           INTO WS-STMT WITH POINTER WS-STMT-PTR
+                           ON OVERFLOW MOVE "Y" TO WS-LONG
+                       END-STRING
+                   END-IF
+                   STRING "COUNT(" DELIMITED BY SIZE
+                       FUNCTION TRIM (WS-COLUMN) DELIMITED BY SIZE
+                       ")" DELIMITED BY SIZE
+                       INTO WS-STMT WITH POINTER WS-STMT-PTR
+                       ON OVERFLOW MOVE "Y" TO WS-LONG
+                   END-STRING
+                   ADD 1 TO WS-WIDTH
+           END-EVALUATE.
+      *> A column of the groups, its text by its bytes; in SQLite, a text in a column of numbers is a group of its own.
+       WRITE-KEY.
+           IF WS-IN-GROUP = "Y" OR (WS-NUMBER = "Y" AND SQLCA-DATABASE = "SQLite")
+               ADD 1 TO WS-KEYS
+               IF WS-KEYS = 1
+                   STRING " GROUP BY " DELIMITED BY SIZE
+                       INTO WS-STMT WITH POINTER WS-STMT-PTR
+                       ON OVERFLOW MOVE "Y" TO WS-LONG
+                   END-STRING
+               ELSE
+                   STRING ", " DELIMITED BY SIZE
+                       INTO WS-STMT WITH POINTER WS-STMT-PTR
+                       ON OVERFLOW MOVE "Y" TO WS-LONG
+                   END-STRING
+               END-IF
+               IF WS-IN-GROUP = "N"
+                   STRING "CASE WHEN typeof(" DELIMITED BY SIZE
+                       FUNCTION TRIM (WS-COLUMN) DELIMITED BY SIZE
+                       ") = 'text' THEN (" DELIMITED BY SIZE
+                       FUNCTION TRIM (WS-COLUMN) DELIMITED BY SIZE
+                       ") END COLLATE BINARY" DELIMITED BY SIZE
+                       INTO WS-STMT WITH POINTER WS-STMT-PTR
+                       ON OVERFLOW MOVE "Y" TO WS-LONG
+                   END-STRING
+               ELSE
+                   STRING FUNCTION TRIM (WS-COLUMN) DELIMITED BY SIZE
+                       INTO WS-STMT WITH POINTER WS-STMT-PTR
+                       ON OVERFLOW MOVE "Y" TO WS-LONG
+                   END-STRING
+                   EVALUATE TRUE
+                       WHEN SQLCA-DATABASE = "SQLite"
+                           STRING ", (" DELIMITED BY SIZE
+                               FUNCTION TRIM (WS-COLUMN) DELIMITED BY SIZE
+                               ") COLLATE BINARY" DELIMITED BY SIZE
+                               INTO WS-STMT WITH POINTER WS-STMT-PTR
+                               ON OVERFLOW MOVE "Y" TO WS-LONG
+                           END-STRING
+                       WHEN SQLDA-TYPE (WS-F) NOT = 4
+                           CONTINUE
+                       WHEN SQLCA-DATABASE = "MySQL"
+                           STRING ", CAST((" DELIMITED BY SIZE
+                               FUNCTION TRIM (WS-COLUMN) DELIMITED BY SIZE
+                               ") AS BINARY)" DELIMITED BY SIZE
+                               INTO WS-STMT WITH POINTER WS-STMT-PTR
+                               ON OVERFLOW MOVE "Y" TO WS-LONG
+                           END-STRING
+                       WHEN SQLCA-DATABASE = "PostgreSQL"
+                           STRING ", (" DELIMITED BY SIZE
+                               FUNCTION TRIM (WS-COLUMN) DELIMITED BY SIZE
+                               ") COLLATE ""C""" DELIMITED BY SIZE
+                               INTO WS-STMT WITH POINTER WS-STMT-PTR
+                               ON OVERFLOW MOVE "Y" TO WS-LONG
+                           END-STRING
+                       WHEN OTHER
+                           MOVE "N" TO WS-GROUPED
+                   END-EVALUATE
+               END-IF
+           END-IF.
+      *> One order on every call: the rows' own in a SQLite table, the groups' columns elsewhere.
+       WRITE-ORDER.
+           IF WS-ROWID = "Y"
+               STRING " ORDER BY MIN(rowid)" DELIMITED BY SIZE
+                   INTO WS-STMT WITH POINTER WS-STMT-PTR
+                   ON OVERFLOW MOVE "Y" TO WS-LONG
+               END-STRING
+           ELSE
+               MOVE 0 TO WS-KEYS
+               MOVE 1 TO WS-PLACE
+               PERFORM VARYING WS-F FROM 1 BY 1 UNTIL WS-F > IR-FIELD-COUNT
+                   PERFORM FIND-FIELD
+                   IF WS-IN-GROUP = "Y"
+                       ADD 1 TO WS-KEYS
+                       MOVE WS-PLACE TO WS-POSITION
+                       IF WS-KEYS = 1
+                           STRING " ORDER BY " DELIMITED BY SIZE
+                               FUNCTION TRIM (WS-POSITION) DELIMITED BY SIZE
+                               INTO WS-STMT WITH POINTER WS-STMT-PTR
+                               ON OVERFLOW MOVE "Y" TO WS-LONG
+                           END-STRING
+                       ELSE
+                           STRING ", " DELIMITED BY SIZE
+                               FUNCTION TRIM (WS-POSITION) DELIMITED BY SIZE
+                               INTO WS-STMT WITH POINTER WS-STMT-PTR
+                               ON OVERFLOW MOVE "Y" TO WS-LONG
+                           END-STRING
+                       END-IF
+                       ADD 1 TO WS-PLACE
+                   ELSE
+                       IF WS-NUMBER = "Y"
+                           ADD 5 TO WS-PLACE
+                       ELSE
+                           ADD 1 TO WS-PLACE
+                       END-IF
+                   END-IF
+               END-PERFORM
            END-IF.

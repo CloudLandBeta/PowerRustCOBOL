@@ -85,7 +85,9 @@ fn ac5_both_status_styles_agree_on_the_documented_pairs() {
             .collect()
     };
     let standalone = norm(run_file("ac5_status_standalone.cbl"));
-    let sqlca = norm(run_file("ac5_status_sqlca.cbl"));
+    let shown = run_file("ac5_status_sqlca.cbl");
+    assert!(shown.iter().any(|l| l.ends_with("SQLCA-CONNECTION AC5 SQLCA-DATABASE SQLite")), "{shown:?}");
+    let sqlca = norm(shown);
     assert_eq!(standalone, sqlca, "both styles report the same");
     let pairs: Vec<(String, String)> = standalone
         .iter()

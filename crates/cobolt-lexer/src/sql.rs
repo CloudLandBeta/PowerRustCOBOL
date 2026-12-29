@@ -114,6 +114,7 @@ pub const SQLCA_TEXT: &str = "\
            05  SQLCA-WARNING           PIC X VALUE SPACE.
            05  SQLCA-TRUNCATED         PIC X VALUE SPACE.
            05  SQLCA-CONNECTION        PIC X(64) VALUE SPACES.
+           05  SQLCA-DATABASE          PIC X(16) VALUE SPACES.
 ";
 
 /// What `EXEC SQL INCLUDE SQLDA END-EXEC` inserts (R41): this project's own

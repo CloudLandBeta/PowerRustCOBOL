@@ -39,6 +39,7 @@ const STATUS_LEAVES: &[&str] = &[
     "SQLCA-WARNING",
     "SQLCA-TRUNCATED",
     "SQLCA-CONNECTION",
+    "SQLCA-DATABASE",
 ];
 
 /// What a statement does with an SQL descriptor area, which decides the cells of each entry that cross.

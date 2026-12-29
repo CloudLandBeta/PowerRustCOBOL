@@ -68,6 +68,24 @@ pub fn run(
     read: &mut ReadSource<'_>,
     today: &EvalContext,
 ) -> Result<NodeTable, RunError> {
+    run_traced(flow, analysis, cx, target, read, today, None).map(|(table, _)| table)
+}
+
+/// Which row of the traced Source step each row of a step comes from; `None` for one it gave nothing to.
+type Origins = Vec<Option<usize>>;
+
+/// [`run`], and for each row of the target the row of the Source step `traced` it comes from. The traced step's rows
+/// reach the target one by one ([`super::Curated::needs`]'s caller asks for no other step): none if a step on the way
+/// puts rows together.
+pub(crate) fn run_traced(
+    flow: &Flow,
+    analysis: &Analysis,
+    cx: &FlowContext<'_>,
+    target: Option<&str>,
+    read: &mut ReadSource<'_>,
+    today: &EvalContext,
+    traced: Option<&str>,
+) -> Result<(NodeTable, Origins), RunError> {
     let flow_error = |m: String| RunError { node: String::new(), message: m };
     let target = match target.or(analysis.output.as_deref()) {
         Some(t) => t,
@@ -91,6 +109,7 @@ pub fn run(
         return Err(RunError { node: p.node.clone(), message: format!("The query has a problem to fix first. {p}") });
     }
     let mut frames: HashMap<&str, Frame> = HashMap::new();
+    let mut origins: HashMap<&str, Origins> = HashMap::new();
     for &i in &analysis.order {
         let n = &flow.nodes[i];
         if !needed.contains(n.id()) {
@@ -102,6 +121,11 @@ pub fn run(
             let id = n.inputs()[k].as_str();
             (&frames[id], analysis.schema(id).expect("a checked step's input has columns"))
         };
+        // The traced step's rows, as this step passes them on: its first input's, unless the step says otherwise.
+        let mut origin: Option<Origins> = match n.inputs().first() {
+            Some(i) if traced.is_some() => origins.get(i.as_str()).cloned(),
+            _ => None,
+        };
         let frame = match n {
             Node::Source { source, .. } => {
                 let names: Vec<String> = schema.iter().map(|c| c.name.clone()).collect();
@@ -112,6 +136,9 @@ pub fn run(
                         return Err(err(format!("{source} answered {} values in row {} for {} columns.", row.len(), r + 1, names.len())));
                     }
                     out.push(row.iter().zip(schema).map(|(v, c)| Value::from_text(v.as_deref(), Type::of_column(c.ty))).collect());
+                }
+                if traced == Some(n.id()) {
+                    origin = Some((0..out.len()).map(Some).collect());
                 }
                 out
             }
@@ -126,11 +153,20 @@ pub fn run(
                         }
                         v
                     });
-                join(*how, &pairs, &join_layout(ls, rs, &pairs), left, right)
+                let met = join(*how, &pairs, left, right);
+                let of = |k: usize| origins.get(n.inputs()[k].as_str());
+                origin = match (of(0), of(1)) {
+                    (Some(o), _) => Some(met.iter().map(|(l, _)| l.and_then(|l| o[l])).collect()),
+                    (None, Some(o)) => Some(met.iter().map(|(_, r)| r.and_then(|r| o[r])).collect()),
+                    (None, None) => None,
+                };
+                let layout = join_layout(ls, rs, &pairs);
+                met.iter().map(|&(l, r)| joined(&layout, l.map(|l| &left[l]), r.map(|r| &right[r]))).collect()
             }
             Node::Union { .. } => {
                 let inputs: Vec<(&Frame, &Schema)> = (0..n.inputs().len()).map(input).collect();
                 let layout = union_layout(&inputs.iter().map(|(_, s)| *s).collect::<Vec<_>>());
+                origin = None;
                 let mut out = Vec::new();
                 for (k, (rows, _)) in inputs.iter().enumerate() {
                     for row in rows.iter() {
@@ -142,13 +178,14 @@ pub fn run(
             Node::Filter { formula, .. } => {
                 let (rows, s) = input(0);
                 let e = parsed(flow, formula).map_err(err)?;
-                let mut out = Vec::new();
+                let mut kept = Vec::new();
                 for (r, row) in rows.iter().enumerate() {
                     if value(&e, s, row, today).map_err(|m| err(format!("row {}: {m}", r + 1)))? == Value::Boolean(true) {
-                        out.push(row.clone());
+                        kept.push(r);
                     }
                 }
-                out
+                origin = origin.map(|o| kept.iter().map(|&r| o[r]).collect());
+                kept.into_iter().map(|r| rows[r].clone()).collect()
             }
             Node::Calculate { columns, .. } => {
                 let (rows, s) = input(0);
@@ -180,6 +217,7 @@ pub fn run(
                 out
             }
             Node::Aggregate { group, values, .. } => {
+                origin = None;
                 let (rows, s) = input(0);
                 aggregate(group, values, rows, s).map_err(err)?
             }
@@ -229,14 +267,17 @@ pub fn run(
                 rows.iter().map(|row| at.iter().map(|&k| row[k].clone()).collect()).collect()
             }
         };
+        if let Some(o) = origin {
+            origins.insert(n.id(), o);
+        }
         frames.insert(n.id(), frame);
     }
     let columns = analysis.schema(target).cloned().unwrap_or_default();
     let rows = frames.remove(target).unwrap_or_default().into_iter().map(|row| row.iter().map(Value::to_text).collect()).collect();
-    Ok(NodeTable { columns, rows })
+    Ok((NodeTable { columns, rows }, origins.remove(target).unwrap_or_default()))
 }
 
-fn parsed(flow: &Flow, text: &str) -> Result<Expr, String> {
+pub(crate) fn parsed(flow: &Flow, text: &str) -> Result<Expr, String> {
     formula::parse(text).map(|e| formula::with_parameters(e, &flow.parameters)).map_err(|e| e.to_string())
 }
 
@@ -272,7 +313,20 @@ fn convert(v: &Value, from: ColumnType, to: ColumnType) -> Value {
     }
 }
 
-fn join(how: JoinHow, pairs: &[(usize, usize)], layout: &[(String, Side)], left: &Frame, right: &Frame) -> Frame {
+/// A joined row, from the two sides' rows it has.
+fn joined(layout: &[(String, Side)], l: Option<&Vec<Value>>, r: Option<&Vec<Value>>) -> Vec<Value> {
+    layout
+        .iter()
+        .map(|(_, side)| match *side {
+            Side::Left(i) => l.map_or(Value::Null, |row| row[i].clone()),
+            Side::Right(j) => r.map_or(Value::Null, |row| row[j].clone()),
+            Side::Key(i, j) => l.map(|row| row[i].clone()).or_else(|| r.map(|row| row[j].clone())).unwrap_or(Value::Null),
+        })
+        .collect()
+}
+
+/// The rows of each side that meet, in order.
+fn join(how: JoinHow, pairs: &[(usize, usize)], left: &Frame, right: &Frame) -> Vec<(Option<usize>, Option<usize>)> {
     let row_key = |row: &[Value], side: fn(&(usize, usize)) -> usize| -> Option<Vec<String>> { pairs.iter().map(|p| key(&row[side(p)])).collect() };
     let mut by_key: HashMap<Vec<String>, Vec<usize>> = HashMap::new();
     for (j, row) in right.iter().enumerate() {
@@ -280,34 +334,22 @@ fn join(how: JoinHow, pairs: &[(usize, usize)], layout: &[(String, Side)], left:
             by_key.entry(k).or_default().push(j);
         }
     }
-    let combine = |l: Option<&Vec<Value>>, r: Option<&Vec<Value>>| -> Vec<Value> {
-        layout
-            .iter()
-            .map(|(_, side)| match *side {
-                Side::Left(i) => l.map_or(Value::Null, |row| row[i].clone()),
-                Side::Right(j) => r.map_or(Value::Null, |row| row[j].clone()),
-                Side::Key(i, j) => l.map(|row| row[i].clone()).or_else(|| r.map(|row| row[j].clone())).unwrap_or(Value::Null),
-            })
-            .collect()
-    };
     let mut matched = vec![false; right.len()];
     let mut out = Vec::new();
-    for l in left {
+    for (i, l) in left.iter().enumerate() {
         match row_key(l, |p| p.0).and_then(|k| by_key.get(&k)) {
             Some(js) => {
                 for &j in js {
                     matched[j] = true;
-                    out.push(combine(Some(l), Some(&right[j])));
+                    out.push((Some(i), Some(j)));
                 }
             }
-            None if matches!(how, JoinHow::Left | JoinHow::Full) => out.push(combine(Some(l), None)),
+            None if matches!(how, JoinHow::Left | JoinHow::Full) => out.push((Some(i), None)),
             None => {}
         }
     }
     if matches!(how, JoinHow::Right | JoinHow::Full) {
-        for (_, r) in right.iter().enumerate().filter(|(j, _)| !matched[*j]) {
-            out.push(combine(None, Some(r)));
-        }
+        out.extend((0..right.len()).filter(|&j| !matched[j]).map(|j| (None, Some(j))));
     }
     out
 }

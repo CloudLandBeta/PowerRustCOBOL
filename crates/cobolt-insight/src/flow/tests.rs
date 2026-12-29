@@ -492,11 +492,11 @@ fn the_engine_answers_a_query_on_a_curated_dataset_and_joins_it_to_a_source() {
     assert_eq!(
         asked,
         [
-            "LEDGER-PG sales_prepared.ledger [cust_id,month,quarter,channel,revenue,cost,margin,orders]",
+            "LEDGER-PG sales_prepared.ledger [cust_id,month,channel,revenue]",
             "CUSTMAST sales_prepared.customers [cust_id,region,segment]",
             "TICKETS sales_prepared.tickets [cust_id,month,channel,csat]",
         ],
-        "each Source step is one data program's request"
+        "each Source step is one data program's request; the SQL one, added up by its database, asks for what the statement needs"
     );
     assert_eq!(json, r#"{"columns":["region","revenue"],"rows":[["North",2500.99]]}"#, "the C1 January row twice, once per ticket, as the model's left join gives it");
     let (asked, json) = answer(

@@ -26,6 +26,7 @@
            DISPLAY "forms: success, no data, truncation, duplicate "
                    "key, syntax error; SQLCA-ROWS " SQLCA-ROWS
                    " SQLCA-CONNECTION " FUNCTION TRIM(SQLCA-CONNECTION)
+                   " SQLCA-DATABASE " FUNCTION TRIM(SQLCA-DATABASE)
            STOP RUN.
        SHOW.
            MOVE SQLCODE TO WS-CODE

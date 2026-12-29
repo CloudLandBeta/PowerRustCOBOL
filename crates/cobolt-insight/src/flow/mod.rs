@@ -19,10 +19,10 @@
 //! - [`from_model`] writes a semantic model as a flow (*Convert to flow*, R29).
 //! - [`run`] computes a step's rows (the Output's, or any step's for the preview grid) from the sources' rows.
 
-mod check;
+pub(crate) mod check;
 mod convert;
 mod push;
-mod run;
+pub(crate) mod run;
 
 #[cfg(test)]
 mod tests;

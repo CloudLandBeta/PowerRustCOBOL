@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.328 — 2026-12-26
+
+**New: the database adds up the numbers of an insight on a large SQL table.**
+
+- For a visual with totals, counts, averages, lowest or highest numbers, the Backend asks SQLite, PostgreSQL or MySQL for the groups the visual needs. It used to read every row and add them up itself. The answers are the same, and the filters, the joins with other data sources and the policies work as before.
+- When a database cannot add a column up exactly, or a step of the query computes it, the Backend reads the rows as before. *A large SQL table* in the guide lists the cases.
+- In SQLite, a total of an expression such as `amount - cost` no longer ends in digits like `43108.099999999999696`.
+- `SQLCA` has a new field, `SQLCA-DATABASE`: `SQLite`, `PostgreSQL` or `MySQL`, the kind of the current connection.
+- Build the Backend again to have it: the data programs in `backend/generated/insights/` are written anew.
+
 ## 2.1.327 — 2026-12-26
 
 **New: a Web application keeps its user signed in when the page is reloaded.**

@@ -551,6 +551,27 @@ fn row(indent: usize, operands: &[&str]) -> String {
     append(indent, "WS-ROW", "WS-ROW-PTR", operands)
 }
 
+/// Appends `pieces` to the statement with the column between each two of them, after `lead`. A quotation mark in a piece is
+/// already doubled, as COBOL writes it.
+fn joined(indent: usize, lead: &str, pieces: &[&str]) -> String {
+    let quoted: Vec<String> = pieces.iter().enumerate().map(|(i, p)| format!("\"{}{p}\"", if i == 0 { lead } else { "" })).collect();
+    let mut operands: Vec<&str> = Vec::new();
+    for (i, q) in quoted.iter().enumerate() {
+        if i > 0 {
+            operands.push("FUNCTION TRIM (WS-COLUMN)");
+        }
+        if q != "\"\"" {
+            operands.push(q);
+        }
+    }
+    sql(indent, &operands)
+}
+
+/// A field's part of the grouping SELECT, after a comma from the second field on.
+fn part(pieces: &[&str]) -> String {
+    format!("                   IF WS-F > 1\n{}                   END-IF\n{}", sql(23, &["\", \""]), joined(19, "", pieces))
+}
+
 /// A paragraph that appends `source` (of `length` bytes) to `WS-ROW`, escaped as a row's text is (T17a): a backslash before
 /// `n`, `r` or a backslash for a line feed, a carriage return or a backslash, and before `t` for a tab when `tabs` (a
 /// whole row, its values already separated by tabs, keeps them). It copies the value in pieces between those characters.
@@ -586,15 +607,21 @@ fn escape_paragraph(name: &str, source: &str, length: &str, tabs: bool) -> Strin
 /// The `WHEN` arms of `FIND-COLUMN`: each logical column's physical name (`WS-COLUMN`), whether it is text (`WS-TEXT`)
 /// and its place in the `.cdsrc` (`WS-ORDINAL`).
 fn column_map(ds: &cobolt_insight::model::DataSource, physical: impl Fn(&cobolt_insight::model::Column) -> String) -> String {
+    column_arms(ds, physical, |_| String::new())
+}
+
+/// [`column_map`], with what `more` adds to a column's arm.
+fn column_arms(ds: &cobolt_insight::model::DataSource, physical: impl Fn(&cobolt_insight::model::Column) -> String, more: impl Fn(&cobolt_insight::model::Column) -> String) -> String {
     use cobolt_insight::model::ColumnType;
     let mut out = String::new();
     for (i, c) in ds.table.columns.iter().enumerate() {
         out.push_str(&format!(
-            "               WHEN {}\n                   MOVE {} TO WS-COLUMN\n                   MOVE \"{}\" TO WS-TEXT\n                   MOVE {} TO WS-ORDINAL\n",
+            "               WHEN {}\n                   MOVE {} TO WS-COLUMN\n                   MOVE \"{}\" TO WS-TEXT\n                   MOVE {} TO WS-ORDINAL\n{}",
             literal(&c.name),
             literal(&physical(c)),
             if c.kind == ColumnType::Text { "Y" } else { "N" },
-            i + 1
+            i + 1,
+            more(c)
         ));
     }
     out
@@ -624,6 +651,12 @@ fn physical_ok(text: &str) -> bool {
 ///   again, so a filter left with the runner costs rows read, never a wrong answer. `IR-LIMIT` becomes `LIMIT n` only
 ///   when every filter was pushed: a limit before a filter the database did not apply would drop rows that match.
 ///   `IS-PUSHED-DOWN` is `Y` when every filter was pushed.
+/// - **Groups.** A request with `IR-GROUP-COUNT` asks for groups of rows ([`cobolt_insight::grouped`]): the group's
+///   columns, and for each other field how many values it has, a number with its sum, lowest and highest too, then
+///   `COUNT(*)`. The database adds up only what it adds up exactly: a whole or a decimal number, and SQLite's
+///   floating-point ones, whose sum says how large it is so the runner cuts the digits it does not have. Groups are
+///   never coarser than the runner's own: text is compared by its bytes, whatever the column's collation. When a column
+///   is of another type, the statement is too long or the database refuses it, the program hands the rows instead.
 /// - **Rows.** Each value as text, NULL as `\N`, a tab, line break, carriage return or backslash escaped (T17a).
 /// - **Failures.** `IS-STATUS` 90 with words that name the data source and the `SQLSTATE`, never a table or column of the
 ///   database; the database's own message is `DISPLAY`ed for the developer.
@@ -631,7 +664,7 @@ fn physical_ok(text: &str) -> bool {
 ///
 /// Refused: a source that is not SQL, a connection name that is not one, or physical text that cannot be written.
 pub fn sql_data_program(ds: &cobolt_insight::model::DataSource) -> Result<String, String> {
-    use cobolt_insight::model::SourceKind;
+    use cobolt_insight::model::{ColumnType, SourceKind};
     if ds.kind != SourceKind::Sql {
         return Err(format!("the data source {} is not a SQL source", ds.name));
     }
@@ -653,7 +686,8 @@ pub fn sql_data_program(ds: &cobolt_insight::model::DataSource) -> Result<String
             return Err(format!("the column {} of the data source {name} reads “{physical}”, which cannot be written into its program: one line of at most {COLUMN_WIDTH} characters", c.name));
         }
     }
-    let columns = column_map(ds, |c| c.from.clone().unwrap_or_else(|| c.name.clone()));
+    let number = |c: &cobolt_insight::model::Column| format!("                   MOVE \"{}\" TO WS-NUMBER\n", if matches!(c.kind, ColumnType::Integer | ColumnType::Decimal) { "Y" } else { "N" });
+    let columns = column_arms(ds, |c| c.from.clone().unwrap_or_else(|| c.name.clone()), number);
     let suffix = name.replace('-', "_");
     let (alias, statement, cursor) = (format!("DS_{suffix}"), format!("DSS_{suffix}"), format!("DSC_{suffix}"));
     let words = |text: String| literal(&text);
@@ -668,6 +702,17 @@ pub fn sql_data_program(ds: &cobolt_insight::model::DataSource) -> Result<String
            EXEC SQL INCLUDE SQLDA END-EXEC.
        01 WS-STMT PIC X({STATEMENT_WIDTH}).
        01 WS-STMT-PTR PIC 9(9).
+       01 WS-ROWS-STMT PIC X({STATEMENT_WIDTH}).
+       01 WS-ROWS-PTR PIC 9(9).
+       01 WS-WHERE-AT PIC 9(9).
+       01 WS-GROUPED PIC X(1).
+       01 WS-ROWID PIC X(1).
+       01 WS-IN-GROUP PIC X(1).
+       01 WS-NUMBER PIC X(1).
+       01 WS-WIDTH PIC 9(3).
+       01 WS-PLACE PIC 9(3).
+       01 WS-KEYS PIC 9(3).
+       01 WS-POSITION PIC ZZ9.
        01 WS-NAME PIC X(30).
        01 WS-COLUMN PIC X({COLUMN_WIDTH}).
        01 WS-TEXT PIC X(1).
@@ -701,7 +746,8 @@ pub fn sql_data_program(ds: &cobolt_insight::model::DataSource) -> Result<String
        MAIN-PARA.
            MOVE "00" TO IS-STATUS
            MOVE SPACES TO IS-MESSAGE
-           MOVE "N" TO IS-PUSHED-DOWN WS-LONG WS-CONNECTED WS-OPEN
+           MOVE "N" TO IS-PUSHED-DOWN WS-LONG WS-CONNECTED WS-OPEN WS-GROUPED
+           MOVE IR-FIELD-COUNT TO WS-WIDTH
            PERFORM WRITE-SELECT
            IF IS-STATUS = "00"
                PERFORM WRITE-WHERE
@@ -727,10 +773,12 @@ pub fn sql_data_program(ds: &cobolt_insight::model::DataSource) -> Result<String
 {sql_comma}                   END-IF
 {sql_column}               END-IF
            END-PERFORM
+           PERFORM WRITE-FROM.
+       WRITE-FROM.
 {sql_from}           CONTINUE.
       *> The column a logical field reads, and whether it is text; 90 for a field the source does not have.
        FIND-COLUMN.
-           MOVE "N" TO WS-TEXT
+           MOVE "N" TO WS-TEXT WS-NUMBER
            EVALUATE WS-NAME
 {columns}               WHEN OTHER
                    MOVE "90" TO IS-STATUS
@@ -745,6 +793,7 @@ pub fn sql_data_program(ds: &cobolt_insight::model::DataSource) -> Result<String
        WRITE-WHERE.
            MOVE 0 TO WS-PARAMS WS-PUSHED
            MOVE "N" TO WS-WHERE
+           MOVE WS-STMT-PTR TO WS-WHERE-AT
            PERFORM VARYING WS-F FROM 1 BY 1 UNTIL WS-F > IR-FILTER-COUNT OR IS-STATUS NOT = "00"
                MOVE IR-F-FIELD (WS-F) TO WS-NAME
                PERFORM FIND-COLUMN
@@ -798,10 +847,18 @@ pub fn sql_data_program(ds: &cobolt_insight::model::DataSource) -> Result<String
                    PERFORM SQL-FAILED
                END-IF
            END-IF
+           IF IS-STATUS = "00" AND IR-GROUP-COUNT > 0
+               PERFORM WRITE-GROUPS
+           END-IF
            EXEC SQL DECLARE {cursor} CURSOR FOR {statement} END-EXEC
            IF IS-STATUS = "00"
                MOVE WS-PARAMS TO SQLDA-COUNT
                EXEC SQL OPEN {cursor} USING DESCRIPTOR SQLDA END-EXEC
+               IF SQLSTATE NOT = "00000" AND WS-GROUPED = "Y"
+                   PERFORM ROWS-INSTEAD
+                   MOVE WS-PARAMS TO SQLDA-COUNT
+                   EXEC SQL OPEN {cursor} USING DESCRIPTOR SQLDA END-EXEC
+               END-IF
                IF SQLSTATE NOT = "00000"
                    PERFORM SQL-FAILED
                ELSE
@@ -809,7 +866,7 @@ pub fn sql_data_program(ds: &cobolt_insight::model::DataSource) -> Result<String
                END-IF
            END-IF
            IF IS-STATUS = "00"
-               MOVE IR-FIELD-COUNT TO SQLDA-COUNT
+               MOVE WS-WIDTH TO SQLDA-COUNT
                MOVE "N" TO WS-DONE
                PERFORM UNTIL WS-DONE = "Y"
                    EXEC SQL FETCH {cursor} USING DESCRIPTOR SQLDA END-EXEC
@@ -835,7 +892,7 @@ pub fn sql_data_program(ds: &cobolt_insight::model::DataSource) -> Result<String
                MOVE SPACES TO WS-ROW (1:WS-ROW-USED)
            END-IF
            MOVE 1 TO WS-ROW-PTR
-           PERFORM VARYING WS-V FROM 1 BY 1 UNTIL WS-V > IR-FIELD-COUNT OR WS-LONG = "Y"
+           PERFORM VARYING WS-V FROM 1 BY 1 UNTIL WS-V > WS-WIDTH OR WS-LONG = "Y"
                IF WS-V > 1
 {row_tab}               END-IF
                IF SQLDA-IND (WS-V) < 0
@@ -888,6 +945,136 @@ pub fn sql_data_program(ds: &cobolt_insight::model::DataSource) -> Result<String
                EXEC SQL DISCONNECT {alias} END-EXEC
                MOVE "N" TO WS-CONNECTED
            END-IF.
+      *> The rows' statement as one that has the database add them up; the rows' own is kept, for a database that cannot.
+       WRITE-GROUPS.
+           MOVE WS-STMT TO WS-ROWS-STMT
+           MOVE WS-STMT-PTR TO WS-ROWS-PTR
+           MOVE "Y" TO WS-GROUPED
+           EXEC SQL DESCRIBE {statement} INTO SQLDA END-EXEC
+           IF SQLSTATE NOT = "00000"
+               MOVE "N" TO WS-GROUPED
+           END-IF
+      *> SQLite's groups come in the order of their rows, when its table has one.
+           MOVE "N" TO WS-ROWID
+           IF WS-GROUPED = "Y" AND SQLCA-DATABASE = "SQLite"
+               MOVE "Y" TO WS-ROWID
+           END-IF
+           IF WS-GROUPED = "Y"
+               PERFORM WRITE-GROUPED
+           END-IF
+           IF WS-GROUPED = "Y"
+               EXEC SQL PREPARE {statement} FROM :WS-STMT END-EXEC
+               IF WS-ROWID = "Y"
+                   EXEC SQL DESCRIBE {statement} INTO SQLDA END-EXEC
+                   IF SQLSTATE NOT = "00000"
+                       MOVE "N" TO WS-ROWID
+                       PERFORM WRITE-GROUPED
+                       EXEC SQL PREPARE {statement} FROM :WS-STMT END-EXEC
+                   END-IF
+               END-IF
+           END-IF
+           IF WS-GROUPED = "N"
+               PERFORM ROWS-INSTEAD
+           END-IF.
+       ROWS-INSTEAD.
+           MOVE "N" TO WS-GROUPED WS-LONG
+           MOVE WS-ROWS-STMT TO WS-STMT
+           MOVE IR-FIELD-COUNT TO WS-WIDTH
+           EXEC SQL PREPARE {statement} FROM :WS-STMT END-EXEC.
+      *> SELECT <each field's part>, COUNT(*) FROM <the table> <the rows' WHERE> GROUP BY <the groups' columns> ORDER BY.
+       WRITE-GROUPED.
+           MOVE SPACES TO WS-STMT
+           MOVE 1 TO WS-STMT-PTR
+           MOVE 0 TO WS-WIDTH
+{sql_select}           PERFORM VARYING WS-F FROM 1 BY 1 UNTIL WS-F > IR-FIELD-COUNT
+               PERFORM FIND-FIELD
+               PERFORM WRITE-PART
+           END-PERFORM
+{count_rows}           ADD 1 TO WS-WIDTH
+           PERFORM WRITE-FROM
+           IF WS-ROWS-PTR > WS-WHERE-AT
+{rows_where}           END-IF
+           MOVE 0 TO WS-KEYS
+           PERFORM VARYING WS-F FROM 1 BY 1 UNTIL WS-F > IR-FIELD-COUNT
+               PERFORM FIND-FIELD
+               PERFORM WRITE-KEY
+           END-PERFORM
+           PERFORM WRITE-ORDER
+           IF WS-LONG = "Y"
+               MOVE "N" TO WS-GROUPED
+           END-IF.
+      *> A field's column, and whether it makes the groups.
+       FIND-FIELD.
+           MOVE IR-FIELD (WS-F) TO WS-NAME
+           PERFORM FIND-COLUMN
+           MOVE "N" TO WS-IN-GROUP
+           PERFORM VARYING WS-V FROM 1 BY 1 UNTIL WS-V > IR-GROUP-COUNT
+               IF IR-GROUP (WS-V) = WS-NAME
+                   MOVE "Y" TO WS-IN-GROUP
+               END-IF
+           END-PERFORM.
+      *> The group's own column; or how many values the field has, and a number's sum, lowest, highest and mark.
+       WRITE-PART.
+           EVALUATE TRUE
+               WHEN WS-IN-GROUP = "Y"
+{part_key}                   ADD 1 TO WS-WIDTH
+               WHEN WS-NUMBER = "Y"
+{part_number}                   ADD 5 TO WS-WIDTH
+                   EVALUATE TRUE
+                       WHEN SQLCA-DATABASE = "SQLite"
+{mark_sqlite}                       WHEN SQLDA-TYPE (WS-F) = 1 OR 2
+{mark_exact}                       WHEN OTHER
+                           MOVE "N" TO WS-GROUPED
+                   END-EVALUATE
+               WHEN SQLDA-TYPE (WS-F) = 4 OR SQLCA-DATABASE = "SQLite"
+{part_text}                   ADD 1 TO WS-WIDTH
+               WHEN OTHER
+{part_other}                   ADD 1 TO WS-WIDTH
+           END-EVALUATE.
+      *> A column of the groups, its text by its bytes; in SQLite, a text in a column of numbers is a group of its own.
+       WRITE-KEY.
+           IF WS-IN-GROUP = "Y" OR (WS-NUMBER = "Y" AND SQLCA-DATABASE = "SQLite")
+               ADD 1 TO WS-KEYS
+               IF WS-KEYS = 1
+{group_by}               ELSE
+{key_comma}               END-IF
+               IF WS-IN-GROUP = "N"
+{key_odd}               ELSE
+{key_column}                   EVALUATE TRUE
+                       WHEN SQLCA-DATABASE = "SQLite"
+{key_sqlite}                       WHEN SQLDA-TYPE (WS-F) NOT = 4
+                           CONTINUE
+                       WHEN SQLCA-DATABASE = "MySQL"
+{key_mysql}                       WHEN SQLCA-DATABASE = "PostgreSQL"
+{key_postgres}                       WHEN OTHER
+                           MOVE "N" TO WS-GROUPED
+                   END-EVALUATE
+               END-IF
+           END-IF.
+      *> One order on every call: the rows' own in a SQLite table, the groups' columns elsewhere.
+       WRITE-ORDER.
+           IF WS-ROWID = "Y"
+{order_rowid}           ELSE
+               MOVE 0 TO WS-KEYS
+               MOVE 1 TO WS-PLACE
+               PERFORM VARYING WS-F FROM 1 BY 1 UNTIL WS-F > IR-FIELD-COUNT
+                   PERFORM FIND-FIELD
+                   IF WS-IN-GROUP = "Y"
+                       ADD 1 TO WS-KEYS
+                       MOVE WS-PLACE TO WS-POSITION
+                       IF WS-KEYS = 1
+{order_by}                       ELSE
+{order_comma}                       END-IF
+                       ADD 1 TO WS-PLACE
+                   ELSE
+                       IF WS-NUMBER = "Y"
+                           ADD 5 TO WS-PLACE
+                       ELSE
+                           ADD 1 TO WS-PLACE
+                       END-IF
+                   END-IF
+               END-PERFORM
+           END-IF.
 "#,
         banner = banner(),
         request = group("INSIGHT-REQUEST", REQUEST),
@@ -909,6 +1096,24 @@ pub fn sql_data_program(ds: &cobolt_insight::model::DataSource) -> Result<String
         sql_next = sql(19, &["\", ?\""]),
         sql_first = sql(19, &["\"?\""]),
         sql_close = sql(11, &["\")\""]),
+        count_rows = sql(11, &["\", COUNT(*)\""]),
+        rows_where = sql(15, &["WS-ROWS-STMT (WS-WHERE-AT:WS-ROWS-PTR - WS-WHERE-AT)"]),
+        part_key = part(&["", ""]),
+        part_number = part(&["COUNT(", "), SUM(", "), MIN(", "), MAX(", ")"]),
+        mark_sqlite = joined(27, ", ", &["CASE WHEN MAX(typeof(", ")) = 'text' THEN 'T' WHEN typeof(SUM(", ")) = 'real' THEN SUM(ABS(", ")) ELSE 0 END"]),
+        mark_exact = sql(27, &["\", 0\""]),
+        part_text = part(&["COUNT(NULLIF(TRIM(", "), ''))"]),
+        part_other = part(&["COUNT(", ")"]),
+        group_by = sql(19, &["\" GROUP BY \""]),
+        key_comma = sql(19, &["\", \""]),
+        key_column = joined(19, "", &["", ""]),
+        key_odd = joined(19, "", &["CASE WHEN typeof(", ") = 'text' THEN (", ") END COLLATE BINARY"]),
+        key_sqlite = joined(27, ", ", &["(", ") COLLATE BINARY"]),
+        key_mysql = joined(27, ", ", &["CAST((", ") AS BINARY)"]),
+        key_postgres = joined(27, ", ", &["(", ") COLLATE \"\"C\"\""]),
+        order_rowid = sql(15, &["\" ORDER BY MIN(rowid)\""]),
+        order_by = sql(27, &["\" ORDER BY \"", "FUNCTION TRIM (WS-POSITION)"]),
+        order_comma = sql(27, &["\", \"", "FUNCTION TRIM (WS-POSITION)"]),
         row_tab = row(19, &["X\"09\""]),
         row_null = row(19, &["\"\\N\""]),
         row_value = row(27, &["WS-VALUE (1:WS-VALUE-LEN)"]),

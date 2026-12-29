@@ -49,6 +49,7 @@ pub(crate) struct StatusKeys {
     warning: Vec<String>,
     truncated: Vec<String>,
     connection: Vec<String>,
+    database: Vec<String>,
 }
 
 /// How a statement ended, before the status items are set.
@@ -1084,6 +1085,7 @@ impl Interpreter {
                 warning: k("SQLCA-WARNING"),
                 truncated: k("SQLCA-TRUNCATED"),
                 connection: k("SQLCA-CONNECTION"),
+                database: k("SQLCA-DATABASE"),
             });
         }
         let cached = self.sql_status.clone().unwrap_or_default();
@@ -1107,14 +1109,18 @@ impl Interpreter {
             warning: own("SQLCA-WARNING", cached.warning),
             truncated: own("SQLCA-TRUNCATED", cached.truncated),
             connection: own("SQLCA-CONNECTION", cached.connection),
+            database: own("SQLCA-DATABASE", cached.database),
         };
         let message_keys = own("SQLCA-MESSAGE", self.env.keys_of_leaf("SQLCA-MESSAGE"));
         let sqlcode = sqlcode(&d.state);
-        let conn = self
+        let (conn, database) = self
             .sql_unit
             .lock()
             .ok()
-            .and_then(|u| u.current.and_then(|i| u.sessions.get(i).map(|s| s.name.clone())))
+            .and_then(|mut u| {
+                let name = u.current.and_then(|i| u.sessions.get(i).map(|s| s.name.clone()))?;
+                Some((name, u.current_mut().map_or("", |s| s.kind().name())))
+            })
             .unwrap_or_default();
         let warning = outcome(&d.state) == Outcome::Warning;
         for k in &keys.sqlstate {
@@ -1145,6 +1151,9 @@ impl Interpreter {
         }
         for k in &keys.connection {
             self.env.set_str(k, &conn);
+        }
+        for k in &keys.database {
+            self.env.set_str(k, database);
         }
     }
 

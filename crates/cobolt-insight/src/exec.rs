@@ -16,7 +16,8 @@
 //! [`Plan::combine`] then does what the federation built-ins of §7.1 describe (join, aggregate,
 //! sort, limit) over those rows: hash joins on the `ON` keys, every predicate applied again after
 //! the joins (so a `LEFT JOIN` filtered in `WHERE` means what SQL means), the visual's grouping
-//! with exact decimal arithmetic, its `ORDER BY` and its `LIMIT`. COBOL drives each step; this is
+//! with exact decimal arithmetic, its `ORDER BY` and its `LIMIT`. A SQL source may have its rows added
+//! up by its database first ([`crate::grouped`]): the runner does the same with its groups. COBOL drives each step; this is
 //! only the arithmetic of combining.
 
 use crate::decimal::Dec;
@@ -26,7 +27,8 @@ use std::collections::{BTreeMap, HashMap};
 use crate::fields::Catalog;
 use crate::flow::{self, Curated, FlowContext};
 use crate::formula::EvalContext;
-use crate::model::ColumnType;
+use crate::grouped::{note, unfold, Candidate, Cell, Fold, Grouped, Grouping, Use, Uses, ONE_GROUP};
+use crate::model::{ColumnType, SourceKind};
 use crate::service::Refused;
 use crate::sql::{Aggregate, ColumnRef, JoinKind, Literal, Predicate, Sent, SentItem};
 
@@ -92,12 +94,20 @@ pub struct SourceRequest {
     /// Set only when this table is the whole statement and nothing is aggregated or sorted: the
     /// data program may stop after this many rows.
     pub limit: Option<u64>,
+    /// Set for a SQL source whose rows the database can add up: the data program hands groups of rows
+    /// ([`crate::grouped`]).
+    pub groups: Option<Grouping>,
 }
 
 impl SourceRequest {
+    /// Whether a row of `n` values answers it: one for each field, or a row of groups when it asks for them.
+    fn takes(&self, n: usize) -> bool {
+        n == self.fields.len().max(1) || self.groups.as_ref().is_some_and(|g| n == g.width(&self.fields))
+    }
+
     /// The `INSIGHT-REQUEST` record (contract 1), each field padded to its width; `user` is the
-    /// caller's subject, for the data program's own checks and audit. Groups are never pushed
-    /// down in Phase 1: the runner groups (`IR-GROUP-COUNT` is 0).
+    /// caller's subject, for the data program's own checks and audit. `IR-GROUP-COUNT` is 0 when it asks for rows;
+    /// one group of them all is the group [`ONE_GROUP`].
     pub fn to_record(&self, user: &str) -> Vec<u8> {
         let mut out = Vec::with_capacity(REQUEST_LEN);
         let put = |out: &mut Vec<u8>, text: &str, width: usize| {
@@ -119,9 +129,14 @@ impl SourceRequest {
             put(&mut out, f.map_or("", |f| f.op()), 4);
             put(&mut out, &f.map_or(String::new(), |f| f.values.join(&SEPARATOR.to_string())), VALUE_WIDTH);
         }
-        put(&mut out, "000", 3);
-        for _ in 0..MAX_GROUPS {
-            put(&mut out, "", NAME_WIDTH);
+        let by: Vec<&str> = match &self.groups {
+            None => Vec::new(),
+            Some(g) if g.by.is_empty() => vec![ONE_GROUP],
+            Some(g) => g.by.iter().map(String::as_str).collect(),
+        };
+        put(&mut out, &format!("{:03}", by.len()), 3);
+        for i in 0..MAX_GROUPS {
+            put(&mut out, by.get(i).copied().unwrap_or(""), NAME_WIDTH);
         }
         put(&mut out, &format!("{:09}", self.limit.unwrap_or(0).min(999_999_999)), 9);
         put(&mut out, user, USER_WIDTH);
@@ -152,6 +167,8 @@ pub struct Plan {
     numeric_fields: Vec<Vec<bool>>,
     /// For each table, where its rows come from.
     feeds: Vec<Feed>,
+    /// The source whose rows the database adds up, if one's are.
+    grouped: Option<Grouped>,
     /// What a flow's `TODAY()` reads.
     today: EvalContext,
     /// What must be shown beside the answer: [`Curated::credits`] of the queries it reads.
@@ -443,7 +460,7 @@ impl Run {
         let mut requests = Vec::new();
         for (step, source, fields) in curated.reads() {
             let ds = sources.iter().find(|d| d.name == source).ok_or_else(|| Refused { message: format!("The query {} reads {source}, which is not a data source of this project.", curated.table.name) })?;
-            requests.push(SourceRequest { source: source.to_string(), table: ds.table.name.clone(), alias: format!("{}.{step}", curated.table.name), fields, filters: Vec::new(), limit: None });
+            requests.push(SourceRequest { source: source.to_string(), table: ds.table.name.clone(), alias: format!("{}.{step}", curated.table.name), fields, filters: Vec::new(), limit: None, groups: None });
         }
         check_requests(&requests)?;
         let n = requests.len();
@@ -546,7 +563,7 @@ impl Run {
             (None, None, s) => s.as_ref().map(|s| &s.request),
         };
         // A hand-written program's row may leave a value out: a wrong answer in the next column, so it is refused.
-        if let Some(r) = asked.filter(|r| r.fields.len().max(1) != values.len()) {
+        if let Some(r) = asked.filter(|r| !r.takes(values.len().max(1))) {
             return Err(format!("DS-{} handed back a row of {} values for the {} fields it was asked for.", r.source, values.len(), r.fields.len()));
         }
         if self.sample.as_ref().is_some_and(|s| batch.len() >= s.limit) {
@@ -684,7 +701,7 @@ pub fn plan(sent: &Sent, catalog: &Catalog) -> Result<Plan, Refused> {
             (None, None) => return refused(format!("No data source or query has the table {table}.")),
         };
         let name = catalog.table(table).expect("found above").name.clone();
-        requests.push(SourceRequest { source, table: name, alias: alias.clone(), fields: Vec::new(), filters: Vec::new(), limit: None });
+        requests.push(SourceRequest { source, table: name, alias: alias.clone(), fields: Vec::new(), filters: Vec::new(), limit: None, groups: None });
         numeric_fields.push(Vec::new());
     }
     let numeric_of = |i: usize, column: &str| -> bool {
@@ -800,12 +817,13 @@ pub fn plan(sent: &Sent, catalog: &Catalog) -> Result<Plan, Refused> {
                         }
                     }
                     reads.push(requests.len());
-                    requests.push(SourceRequest { source: source.to_string(), table: ds.table.name.clone(), alias: format!("{}.{step}", c.table.name), fields, filters, limit: None });
+                    requests.push(SourceRequest { source: source.to_string(), table: ds.table.name.clone(), alias: format!("{}.{step}", c.table.name), fields, filters, limit: None, groups: None });
                 }
                 feeds.push(Feed::Flow { curated: Box::new(c.clone()), reads });
             }
         }
     }
+    let grouped = if aggregated { group(uses(sent, catalog, &ts, &asks)?, &asks, &feeds, &mut requests, catalog) } else { None };
     check_requests(&requests)?;
     let mut credits: Vec<String> = Vec::new();
     for c in asks.iter().filter_map(|a| catalog.curated_of(&a.table)).flat_map(|c| c.credits()) {
@@ -813,7 +831,67 @@ pub fn plan(sent: &Sent, catalog: &Catalog) -> Result<Plan, Refused> {
             credits.push(c);
         }
     }
-    Ok(Plan { statement: sent.clone(), requests, columns, asks, numeric_fields, feeds, today: catalog.today(), credits, page: None, bars: None })
+    Ok(Plan { statement: sent.clone(), requests, columns, asks, numeric_fields, feeds, grouped, today: catalog.today(), credits, page: None, bars: None })
+}
+
+/// What a statement that groups needs of each table's fields: a value in every row, or only what they add up to.
+fn uses(sent: &Sent, catalog: &Catalog, ts: &[(String, String)], asks: &[SourceRequest]) -> Result<Vec<Uses>, Refused> {
+    let mut out: Vec<Uses> = vec![Uses::new(); ts.len()];
+    let mut used = |c: &ColumnRef, what: fn(bool) -> Use| -> Result<(), Refused> {
+        let (i, name) = resolve(ts, catalog, c)?;
+        let number = catalog.table(&ts[i].0).and_then(|t| t.columns.iter().find(|x| x.name.eq_ignore_ascii_case(&name))).is_some_and(|x| matches!(x.kind, ColumnType::Integer | ColumnType::Decimal));
+        note(&mut out[i], &name, what(number));
+        Ok(())
+    };
+    let read = |_| Use::Read;
+    for item in &sent.items {
+        match item {
+            SentItem::Column { column, .. } => used(column, read)?,
+            SentItem::Aggregate { agg: Aggregate::Count, arg: Some(c), .. } => used(c, |_| Use::Counted)?,
+            // The lowest and the highest text are the runner's to find: a database may order its letters otherwise.
+            SentItem::Aggregate { agg: Aggregate::Min | Aggregate::Max, arg: Some(c), .. } => used(c, |number| if number { Use::Added } else { Use::Read })?,
+            SentItem::Aggregate { arg: Some(c), .. } => used(c, |_| Use::Added)?,
+            SentItem::Aggregate { arg: None, .. } | SentItem::Null { .. } => {}
+        }
+    }
+    let keys = sent.joins.iter().flat_map(|j| &j.on).flat_map(|(a, b)| [a, b]);
+    for c in keys.chain(sent.filter.iter().map(Predicate::column)).chain(&sent.group_by) {
+        used(c, read)?;
+    }
+    // An ORDER BY names one of the items.
+    // `COUNT(*)` alone asks for a field that nothing uses.
+    for (table, ask) in out.iter_mut().zip(asks) {
+        for f in ask.fields.iter().filter(|f| !table.contains_key(*f)).collect::<Vec<_>>() {
+            note(table, f, Use::Counted);
+        }
+    }
+    Ok(out)
+}
+
+/// Turns the request of one SQL source into one for groups, when the database can add its rows up.
+fn group(uses: Vec<Uses>, asks: &[SourceRequest], feeds: &[Feed], requests: &mut [SourceRequest], catalog: &Catalog) -> Option<Grouped> {
+    let numbers = |source: &str, column: &str| -> Option<bool> {
+        let ds = catalog.sources().find(|d| d.name == source && d.kind == SourceKind::Sql)?;
+        ds.table.columns.iter().find(|c| c.name == column).map(|c| matches!(c.kind, ColumnType::Integer | ColumnType::Decimal))
+    };
+    let mut all = Vec::new();
+    for (table, (feed, ask)) in feeds.iter().zip(asks).enumerate() {
+        match feed {
+            Feed::Source(k) => {
+                let columns: Option<Vec<(String, bool)>> = ask.fields.iter().map(|f| numbers(&requests[*k].source, f).map(|n| (f.clone(), n))).collect();
+                let added = ask.fields.iter().enumerate().map(|(i, f)| uses[table].get(f).is_some_and(|u| *u < Use::Read).then_some(i)).collect();
+                if let Some(columns) = columns {
+                    all.push(Candidate { grouped: Grouped { request: *k, table, step: None, added }, uses: uses[table].clone(), columns });
+                }
+            }
+            Feed::Flow { curated, reads } => all.extend(Candidate::of_query(curated, table, &ask.fields, &uses[table], reads, numbers)),
+        }
+    }
+    let one = Candidate::best(all)?;
+    let (fields, groups) = one.request(MAX_GROUPS)?;
+    let r = &mut requests[one.grouped.request];
+    (r.fields, r.groups) = (fields, Some(groups));
+    Some(one.grouped)
 }
 
 /// Refuses a request that would not fit `INSIGHT-REQUEST`.
@@ -883,13 +961,13 @@ impl Plan {
             return Err(format!("{} data programs answered; the plan asked {}.", batches.len(), self.requests.len()));
         }
         for (r, rows) in self.requests.iter().zip(batches) {
-            if let Some(bad) = rows.iter().find(|row| row.len() != r.fields.len()) {
+            if let Some(bad) = rows.iter().find(|row| !r.takes(row.len())) {
                 return Err(format!("DS-{} handed back a row of {} values for {} fields.", r.source, bad.len(), r.fields.len()));
             }
         }
         let ts = tables(&self.statement);
         let s = &self.statement;
-        let batches = self.tables_rows(batches)?;
+        let (batches, folds) = self.tables_rows(batches)?;
 
         // FROM, then each JOIN by a hash of its keys.
         let mut joined: Vec<Joined> = batches[0].iter().map(|r| vec![Some(r.clone())]).collect();
@@ -979,7 +1057,7 @@ impl Plan {
                     row.push(match item {
                         SentItem::Column { column, .. } => members.first().and_then(|m| self.value(m, column, &ts)).map(|v| v.trim_end().to_string()),
                         SentItem::Null { .. } => None,
-                        SentItem::Aggregate { agg, arg, .. } => self.aggregate(*agg, arg.as_ref(), members, &ts)?,
+                        SentItem::Aggregate { agg, arg, .. } => self.aggregate(*agg, arg.as_ref(), members, &ts, &folds)?,
                     });
                 }
                 out.push(row);
@@ -1066,12 +1144,27 @@ impl Plan {
     }
 
     /// Each table's rows, in its ask's field order: a data program's as it answered, a curated table's by running its
-    /// flow over its Source steps' rows.
-    fn tables_rows<'b>(&self, batches: &'b [Rows]) -> Result<Vec<std::borrow::Cow<'b, Rows>>, String> {
+    /// flow over its Source steps' rows. When the database added a source's rows up, also what each of its groups holds:
+    /// a row of that source's table has one value more, the place of its group.
+    fn tables_rows<'b>(&self, batches: &'b [Rows]) -> Result<(Vec<std::borrow::Cow<'b, Rows>>, Vec<Fold>), String> {
         use std::borrow::Cow;
         let mut out = Vec::with_capacity(self.feeds.len());
-        for (feed, ask) in self.feeds.iter().zip(&self.asks) {
+        let (mut folded, mut folds): (Rows, Vec<Fold>) = Default::default();
+        if let Some(g) = &self.grouped {
+            let r = &self.requests[g.request];
+            if let Some(by) = &r.groups {
+                (folded, folds) = unfold(&r.fields, by, &batches[g.request]).map_err(|e| format!("DS-{} answered a row that cannot be read: {e}.", r.source))?;
+            }
+        }
+        for (table, (feed, ask)) in self.feeds.iter().zip(&self.asks).enumerate() {
+            let grouped = self.grouped.as_ref().filter(|g| g.table == table);
             out.push(match feed {
+                Feed::Source(_) if grouped.is_some() => {
+                    for (i, row) in folded.iter_mut().enumerate() {
+                        row.push(Some(i.to_string()));
+                    }
+                    Cow::Owned(std::mem::take(&mut folded))
+                }
                 Feed::Source(k) => Cow::Borrowed(&batches[*k]),
                 Feed::Flow { curated, reads } => {
                     // The run reads the Output's Source steps in the order `Curated::reads` lists them: the k-th read
@@ -1079,26 +1172,109 @@ impl Plan {
                     let mut next = reads.iter();
                     let mut read = |source: &str, columns: &[String]| -> Result<Rows, String> {
                         match next.next() {
+                            // Its groups, a column the statement does not need left empty.
+                            Some(&k) if grouped.is_some_and(|g| g.request == k) => {
+                                let at: Vec<Option<usize>> = columns.iter().map(|c| self.requests[k].fields.iter().position(|f| f == c)).collect();
+                                Ok(folded.iter().map(|row| at.iter().map(|i| i.and_then(|i| row[i].clone())).collect()).collect())
+                            }
                             Some(&k) if self.requests[k].source == source && self.requests[k].fields == columns => Ok(batches[k].clone()),
                             _ => Err(format!("{source} was not asked for {}.", columns.join(", "))),
                         }
                     };
                     let providers = curated.providers.refs();
                     let cx = FlowContext { sources: &[], providers: &providers };
-                    let t = flow::run(&curated.flow, &curated.analysis, &cx, None, &mut read, &self.today).map_err(|e| format!("The query {}: {e}", curated.table.name))?;
+                    let traced = grouped.and_then(|g| g.step.as_deref());
+                    let (t, origins) = flow::run::run_traced(&curated.flow, &curated.analysis, &cx, None, &mut read, &self.today, traced).map_err(|e| format!("The query {}: {e}", curated.table.name))?;
                     let at: Vec<usize> = ask
                         .fields
                         .iter()
                         .map(|f| t.columns.iter().position(|c| c.name.eq_ignore_ascii_case(f)).ok_or_else(|| format!("The query {} has no field {f}.", curated.table.name)))
                         .collect::<Result<_, _>>()?;
-                    Cow::Owned(t.rows.iter().map(|row| at.iter().map(|&i| row[i].clone()).collect()).collect())
+                    let mut rows: Rows = t.rows.iter().map(|row| at.iter().map(|&i| row[i].clone()).collect()).collect();
+                    if traced.is_some() {
+                        for (row, origin) in rows.iter_mut().zip(origins) {
+                            row.push(origin.map(|i| i.to_string()));
+                        }
+                    }
+                    Cow::Owned(rows)
                 }
             });
         }
-        Ok(out)
+        Ok((out, folds))
     }
 
-    fn aggregate(&self, agg: Aggregate, arg: Option<&ColumnRef>, members: &[&Joined], ts: &[(String, String)]) -> Result<Option<String>, String> {
+    /// The group a joined row stands for, when the database added its table's rows up.
+    fn fold<'f>(&self, row: &Joined, folds: &'f [Fold]) -> Option<&'f Fold> {
+        let g = self.grouped.as_ref()?;
+        let place = row[g.table].as_ref()?.get(self.asks[g.table].fields.len())?.as_deref()?;
+        folds.get(place.parse::<usize>().ok()?)
+    }
+
+    /// [`Plan::aggregate`] over rows some of which stand for many.
+    fn aggregate_groups(&self, agg: Aggregate, arg: Option<&ColumnRef>, members: &[&Joined], ts: &[(String, String)], folds: &[Fold]) -> Result<Option<String>, String> {
+        let many = |c: &str| format!("The sum of {c} is too large.");
+        let rows = |m: &Joined| self.fold(m, folds).map_or(1, |f| f.rows);
+        let Some(c) = arg else {
+            return Ok(Some(members.iter().map(|m| i128::from(rows(m))).sum::<i128>().to_string()));
+        };
+        let added = self.slot(c, ts).and_then(|(i, f)| self.grouped.as_ref().filter(|g| g.table == i).and_then(|g| g.added[f]));
+        let numeric = self.numeric(c, ts);
+        let (mut count, mut sum, mut best) = (0i128, Dec::ZERO, None::<String>);
+        let mut offer = |v: &str| {
+            let better = best.as_deref().is_none_or(|b| {
+                let o = compare(Some(v), Some(b), numeric);
+                if agg == Aggregate::Min { o.is_lt() } else { o.is_gt() }
+            });
+            if better {
+                best = Some(v.to_string());
+            }
+        };
+        for m in members {
+            let cell = match added {
+                Some(i) => self.fold(m, folds).and_then(|f| f.cells[i].clone()).unwrap_or(Cell::Empty),
+                None => self.value(m, c, ts).map_or(Cell::Empty, |v| Cell::Same(v.to_string(), rows(m))),
+            };
+            match cell {
+                Cell::Empty => {}
+                Cell::Many(n) => count += i128::from(n),
+                Cell::Same(v, n) => {
+                    let v = v.trim();
+                    if v.is_empty() {
+                        continue;
+                    }
+                    count += i128::from(n);
+                    match agg {
+                        Aggregate::Min | Aggregate::Max => offer(v),
+                        Aggregate::Sum | Aggregate::Avg => {
+                            let d = Dec::parse(v).ok_or_else(|| format!("{} holds “{v}”, which is not a number.", c.name))?;
+                            sum = d.checked_mul(Dec::from_i64(n)).and_then(|d| sum.checked_add(d)).ok_or_else(|| many(&c.name))?;
+                        }
+                        Aggregate::Count => {}
+                    }
+                }
+                Cell::Number { count: n, sum: part, low, high } => {
+                    count += i128::from(n);
+                    match agg {
+                        Aggregate::Min => offer(&low),
+                        Aggregate::Max => offer(&high),
+                        _ => sum = sum.checked_add(part).ok_or_else(|| many(&c.name))?,
+                    }
+                }
+            }
+        }
+        Ok(match agg {
+            Aggregate::Count => Some(count.to_string()),
+            _ if count == 0 => None,
+            Aggregate::Min | Aggregate::Max => best.map(|v| key_of(&v, numeric)),
+            Aggregate::Sum => Some(sum.to_string()),
+            Aggregate::Avg => Some(sum.div_count(count).ok_or_else(|| format!("The average of {} is too large.", c.name))?.to_string()),
+        })
+    }
+
+    fn aggregate(&self, agg: Aggregate, arg: Option<&ColumnRef>, members: &[&Joined], ts: &[(String, String)], folds: &[Fold]) -> Result<Option<String>, String> {
+        if self.grouped.is_some() {
+            return self.aggregate_groups(agg, arg, members, ts, folds);
+        }
         let Some(c) = arg else {
             return Ok(Some(members.len().to_string()));
         };

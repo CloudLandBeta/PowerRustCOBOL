@@ -122,7 +122,7 @@ impl Analysis {
 
 /// Where a joined column comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Side {
+pub(crate) enum Side {
     Left(usize),
     Right(usize),
     /// A key the two sides share by name: the left's value, or the right's where the left has no row.
@@ -131,7 +131,7 @@ pub(super) enum Side {
 
 /// A join's columns: the left's, a key both sides name alike once, then the right's, a name the left already has
 /// taking `_2` (or the next number free).
-pub(super) fn join_layout(left: &Schema, right: &Schema, on: &[(usize, usize)]) -> Vec<(String, Side)> {
+pub(crate) fn join_layout(left: &Schema, right: &Schema, on: &[(usize, usize)]) -> Vec<(String, Side)> {
     let mut out: Vec<(String, Side)> = Vec::new();
     let mut merged = BTreeSet::new();
     for (i, c) in left.iter().enumerate() {
@@ -650,7 +650,7 @@ impl Checker<'_> {
 
 /// A Fields step's columns: each input column changed as listed, or unchanged, in the input's order; the index is
 /// the input column's.
-pub(super) fn fields_layout(changes: &[super::FieldChange], input: &Schema) -> Vec<(usize, SchemaColumn)> {
+pub(crate) fn fields_layout(changes: &[super::FieldChange], input: &Schema) -> Vec<(usize, SchemaColumn)> {
     input
         .iter()
         .enumerate()

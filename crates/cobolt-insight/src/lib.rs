@@ -46,6 +46,7 @@ pub mod files;
 pub mod filters;
 pub mod flow;
 pub mod formula;
+pub mod grouped;
 pub mod layout;
 pub mod look;
 pub mod maps;

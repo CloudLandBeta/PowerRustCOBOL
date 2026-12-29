@@ -195,6 +195,7 @@ fn insights_request_copybook_is_the_record_the_runner_writes() {
         fields: vec!["channel".into(), "revenue".into()],
         filters: vec![Filter { field: "month".into(), values: vec!["Mar".into(), "Apr".into()], test: cobolt_insight::exec::Test::Is }],
         limit: Some(25),
+        groups: Some(cobolt_insight::grouped::Grouping { by: vec!["channel".into()], numbers: vec![false, true] }),
     };
     let rec = String::from_utf8(r.to_record("ana")).unwrap();
     assert_eq!(rec.len(), REQUEST_LEN);
@@ -207,6 +208,8 @@ fn insights_request_copybook_is_the_record_the_runner_writes() {
     assert_eq!(rec[filters + 3..filters + 33].trim_end(), "month");
     assert_eq!(&rec[filters + 33..filters + 37], "IN  ");
     assert_eq!(rec[filters + 37..filters + 293].trim_end(), "Mar\tApr");
+    let groups = filters + 3 + MAX_FILTERS * 290;
+    assert_eq!((&rec[groups..groups + 3], rec[groups + 3..groups + 33].trim_end()), ("001", "channel"), "IR-GROUP");
     let tail = REQUEST_LEN - 128 - 9;
     assert_eq!(&rec[tail..tail + 9], "000000025", "IR-LIMIT");
     assert_eq!(rec[tail + 9..].trim_end(), "ana", "IR-USER");

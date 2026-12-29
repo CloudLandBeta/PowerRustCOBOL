@@ -14009,6 +14009,7 @@ items are set — whichever of these it declares:
 | `SQLCA-NATIVE-CODE` | the database's own error number |
 | `SQLCA-WARNING`, `SQLCA-TRUNCATED` `PIC X` | `W` after any warning / after a cut value |
 | `SQLCA-CONNECTION` `PIC X(64)` | the current connection's name |
+| `SQLCA-DATABASE` `PIC X(16)` | what the current connection reaches: `SQLite`, `PostgreSQL` or `MySQL` |
 
 The items set are the ones of the program that ran the statement. A `CALL`ed
 or nested program that declares its own `SQLSTATE` (or includes its own SQLCA)
@@ -21838,6 +21839,24 @@ before adding, use **Edit fields…** on the highlighted table. For each column 
 is used, its name, what it reads, its type, whether it is a key, whether it is hidden, and its
 sensitivity. You can also set the table's name in queries. A table that cannot be added says why,
 and the tables that could be added are written.
+
+**A large SQL table.** You have nothing to set: when a visual shows totals, counts, averages, the
+lowest or the highest of a number, the Backend asks the database for them, grouped as the visual
+needs, instead of reading every row. A chart by month over a table of a million sales then receives
+a line for each month. It works through a query's *Filter*, *Calculate*, *Fields* and *Join* steps
+too, and the row and column policies still apply. The Backend reads the rows, as before, when
+
+- the measure is a column that a step of the query computes, such as `[price] * [pieces]`. Give the
+  data source's column that expression instead (`from = "price * pieces"`), and the database adds
+  it up;
+- the query has a *Union* or an *Aggregate* step, or reads the same data source twice;
+- the column is a floating-point one in PostgreSQL or MySQL. Their `NUMERIC` and `DECIMAL` add up
+  exactly;
+- the visual shows the lowest or the highest of a *text* or a date: each different value is read
+  once.
+
+A query that joins two SQL data sources has one of them grouped, the one with more measures. A
+visual without measures, a printed page and a *materialized* query's refresh read rows.
 
 **A JSON file, an Excel workbook or a Parquet file as a data source.** Put the file in the project's `data` folder and
 it is listed in **Add Data Source…** under *JSON, Excel and Parquet files*. (A workbook and a Parquet file are listed from
