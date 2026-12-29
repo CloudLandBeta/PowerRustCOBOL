@@ -314,7 +314,7 @@ impl PlayerDoc {
     pub fn filters(&self, visual: &Visual, slicers: &[Slicer], cross: &[CrossFilter]) -> (FilterValues, Vec<String>) {
         let fields = self.fields_of(visual);
         let reached = reach(visual, &|name| fields.iter().any(|f| f.name == name), slicers, cross);
-        (FilterValues { params: self.given.clone(), ..FilterValues::of(&reached) }, reached.notes)
+        (FilterValues { params: self.given.clone(), path: visual.way().to_vec(), ..FilterValues::of(&reached) }, reached.notes)
     }
 
     /// The `INSIGHT-QUERY` (contract 3) for `visual` on `page` against `version` (`draft` or a
@@ -395,6 +395,23 @@ impl PlayerDoc {
         // Labelled as the filter bar does, for one of the insight's filters.
         let named = |s: Slicer| Slicer { label: self.filter_on(&s.field).map_or(s.label, |f| f.label.clone()), ..s };
         asked.iter().filter_map(|s| Slicer::on(field(&s.field)?, &s.values, s.from.as_deref(), s.to.as_deref()).map(named)).collect()
+    }
+
+    /// The visual `id` of `page`, for its reader to go down or up its levels.
+    pub fn visual_mut(&mut self, page: &str, id: &str) -> Option<&mut Visual> {
+        self.insight.pages.iter_mut().find(|p| p.id == page)?.visuals.iter_mut().find(|v| v.id == id)
+    }
+
+    /// Every visual back at its top level.
+    pub fn climb(&mut self) {
+        for v in self.insight.pages.iter_mut().flat_map(|p| &mut p.visuals).filter(|v| !v.way().is_empty()) {
+            v.go(Vec::new()).expect("the top is always there");
+        }
+    }
+
+    /// What the visuals of `page` whose reader went down narrow the others to ([`crate::drill::ways`]).
+    pub fn ways(&self, page: &Page) -> Vec<CrossFilter> {
+        crate::drill::ways(page, |v| self.fields_of(v))
     }
 
     /// The selections a request of `page` names, typed by the axis of the visual each was made in; one of a visual the page

@@ -176,9 +176,17 @@ body { margin: 0; }
 }
 /* Off the grid (spec 125): placed by the host. */
 .pr-insight-card.pr-free { position: absolute; }
-.pr-insight-card > .pr-insight-title, .pr-insight-card > .pr-insight-body { z-index: 1; }
+.pr-insight-card > .pr-insight-title, .pr-insight-card > .pr-insight-trail, .pr-insight-card > .pr-insight-body { z-index: 1; }
 .pr-insight-title { position: relative; }
 .pr-insight-title { font-size: 13px; font-weight: 600; margin: 0; padding: 10px 12px 0; }
+/* The levels of a visual to drill down in: those above are buttons, the one shown is bold, those below are to come. */
+.pr-insight-trail { position: relative; display: flex; align-items: center; gap: 5px; padding: 3px 12px 0; font-size: 11px; line-height: 18px; white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
+.pr-insight-trail > :is(span, i) { opacity: 0.72; font-style: normal; }
+.pr-insight-trail > b { font-weight: 600; }
+.pr-insight-trail button { font: inherit; color: inherit; background: none; border: 0; border-radius: 4px; padding: 0 3px; margin: 0 -3px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.pr-insight-trail button:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+.pr-insight-trail button:focus-visible { outline: 2px solid currentColor; }
+#pr-insight[data-mode="readonly"] .pr-insight-trail button { cursor: default; text-decoration: none; }
 .pr-insight-body { flex: 1; min-height: 0; padding: 6px 8px 8px; position: relative; overflow: auto; }
 /* A chart is a picture: a drag over it brushes or does nothing, never selects its text (a table's
    text stays selectable, to copy). */
@@ -344,7 +352,7 @@ pub fn look_js() -> String {
     format!(
         "{BANNER_JS}// SPDX-License-Identifier: Apache-2.0\n\
          function setColors(el, c) {{\n  if (!c) return;\n  for (const k of ['card', 'ink', 'muted', 'rule']) el.style.setProperty(`--pr-iv-${{k}}`, c[k]);\n}}\n\n\
-         {LOOK_JS}\n{BEHIND_JS}\n{SHEETS_JS}\n{FILTERS_JS}\nexport {{ setColors, prCompiled, prBehind, prPictures, prSoon, prDressPage, prDressCard, prPlace, prEnter, prGrow, prPointer, prTurns, prSheets, prBoard, prClock, prShowSheets, prPrintsAs, prFilters }};\n"
+         {LOOK_JS}\n{BEHIND_JS}\n{SHEETS_JS}\n{FILTERS_JS}\nexport {{ setColors, prCompiled, prBehind, prPictures, prSoon, prDressPage, prDressCard, prPlace, prEnter, prGrow, prTrails, prPointer, prTurns, prSheets, prBoard, prClock, prShowSheets, prPrintsAs, prFilters }};\n"
     )
 }
 
@@ -693,7 +701,11 @@ function renderChips(chips) {
     clear.textContent = '×';
     clear.setAttribute('aria-label', `Clear ${chip.text}`);
     clear.disabled = state.view.mode === 'readonly';
-    clear.addEventListener('click', () => readerMay() && gesture('clear', { what: chip.kind === 'selection' ? 'selection' : chip.field }));
+    clear.addEventListener('click', () => {
+      if (!readerMay()) return;
+      if (chip.kind === 'drill') gesture('rise', { visual: chip.visual, to: 0 });
+      else gesture('clear', { what: chip.kind === 'selection' ? 'selection' : chip.field });
+    });
     el.append(clear);
     filters.append(el);
   }
@@ -739,6 +751,8 @@ function gesture(kind, arg) {
   }
   renderChips(out.chips);
   own.render();
+  prTrails(pages, out.trails);
+  for (const visual of out.moved || []) state.answers.delete(visual); // of another level
   toast(out.toast);
   // A click on a value is told first (a desktop form's onInsightVisualClick), then the selection it made.
   if (out.clicked) notes.clicked = { page: state.page, ...out.clicked, value: String(out.clicked.value) };
@@ -776,6 +790,8 @@ pages.addEventListener('click', (e) => {
   if (!readerMay()) return;
   const mark = e.target.closest('.pr-insight-body [data-key]');
   const card = e.target.closest('.pr-insight-card');
+  const up = e.target.closest('.pr-insight-trail [data-rise]');
+  if (up && card) return void gesture('rise', { visual: card.dataset.visual, to: Number(up.dataset.rise) });
   if (!mark || !card) return;
   gesture('select', { visual: card.dataset.visual, value: mark.dataset.key, add: e.shiftKey });
 });

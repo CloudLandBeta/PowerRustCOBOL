@@ -262,7 +262,7 @@ impl AskedOf {
 
     /// The page's filters and the plan's own, as one request has them.
     pub fn all_filters(&self) -> FilterValues {
-        FilterValues { slicers: self.filters.slicers.iter().chain(&self.plan.filters).cloned().collect(), selections: self.filters.selections.clone(), params: self.filters.params.clone() }
+        FilterValues { slicers: self.filters.slicers.iter().chain(&self.plan.filters).cloned().collect(), selections: self.filters.selections.clone(), path: Vec::new(), params: self.filters.params.clone() }
     }
 }
 

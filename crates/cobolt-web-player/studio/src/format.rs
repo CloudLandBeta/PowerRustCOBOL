@@ -179,6 +179,26 @@ fn put(v: &mut Visual, measures: bool, f: &QueryField, carried: How, t: &Texts) 
     Ok(())
 }
 
+/// The place of a level to drill down to that `key` names, as `drill:0`.
+fn level_at(key: Option<&str>) -> Option<usize> {
+    key?.strip_prefix("drill:")?.parse().ok()
+}
+
+/// Makes `f` the last level `v` drills down to. It needs an axis to come from, and shows a field the visual does not.
+fn level(v: &mut Visual, f: &QueryField, t: &Texts) -> Result<(), String> {
+    if f.is_measure() {
+        return Err(word(t.code, "only_measures").replacen("{}", &f.label, 1));
+    }
+    if v.dim.is_none() {
+        return Err(word(t.code, "level_first").to_string());
+    }
+    if [&v.dim, &v.dim2].into_iter().flatten().chain(&v.drill).any(|n| *n == f.name) {
+        return Err(word(t.code, "level_twice").replacen("{}", &f.label, 1));
+    }
+    v.drill.push(f.name.clone());
+    Ok(())
+}
+
 /// Where a changed field now is, as the kind draws it: "Axis now shows Month."
 fn said(v: &Visual, kind: Option<VisualKind>, f: &QueryField, t: &Texts) -> String {
     let drawn = kind.and_then(|k| Slot::drawn(k).iter().find(|s| s.get(v) == Some(f.name.as_str())).map(|s| slot_label(k, *s, t)));
@@ -194,6 +214,8 @@ fn said(v: &Visual, kind: Option<VisualKind>, f: &QueryField, t: &Texts) -> Stri
 /// - `drop`: puts field `value` last in well `slot` (`dims` or `measures`), taking the chip out of its place `from`.
 /// - `remove`, `up`: takes the field in place `slot` out, or moves it one place up.
 /// - `agg`: how the field in place `slot` is added up (`sum`, `avg`, `min`, `max`, `count`).
+/// - `drill`: adds field `value` as the last level to drill down to. `drop` puts one there with the well `drill`, and
+///   `remove` and `up` take the level in place `drill:0`, `drill:1`…
 /// - `calc`: what is shown of its totals (`running`, `share`, `change`, `growth`; empty for the totals).
 fn change_wells(v: &mut Visual, kind: Option<VisualKind>, fields: &[QueryField], what: &str, value: &str, slot: Option<&str>, from: Option<&str>, t: &Texts) -> Result<Option<Vec<String>>, String> {
     let place = |key: Option<&str>| key.and_then(Slot::from_key).ok_or("\"slot\": one of dim, dim2, measure, measure2, measure3");
@@ -204,7 +226,10 @@ fn change_wells(v: &mut Visual, kind: Option<VisualKind>, fields: &[QueryField],
     match what {
         "toggle" => {
             let f = field_named(fields, value)?;
-            if Slot::ALL.iter().any(|s| s.get(v) == Some(value)) {
+            if let Some(i) = v.drill.iter().position(|n| n == value) {
+                v.drill.remove(i);
+                notes.push(word(t.code, "removed").replacen("{}", &f.label, 1));
+            } else if Slot::ALL.iter().any(|s| s.get(v) == Some(value)) {
                 for well in [well_of(false), well_of(true)] {
                     let mut list = held(v, well);
                     list.retain(|(name, _)| name != value);
@@ -216,11 +241,25 @@ fn change_wells(v: &mut Visual, kind: Option<VisualKind>, fields: &[QueryField],
                 notes.push(said(v, kind, f, t));
             }
         }
+        "drill" => {
+            let f = field_named(fields, value)?;
+            level(v, f, t)?;
+            notes.push(word(t.code, "level").replace("{a}", &f.label).replace("{b}", &(v.drill.len() + 1).to_string()));
+        }
+        "remove" | "up" if level_at(slot).is_some() => {
+            let i = level_at(slot).filter(|i| *i < v.drill.len()).ok_or("\"slot\": one of the levels to drill down to")?;
+            if what == "up" {
+                v.drill.swap(i.max(1) - 1, i);
+                notes.push(word(t.code, "level").replace("{a}", &label(&v.drill[i.max(1) - 1])).replace("{b}", &(i.max(1) + 1).to_string()));
+            } else {
+                notes.push(word(t.code, "removed").replacen("{}", &label(&v.drill.remove(i)), 1));
+            }
+        }
         "drop" => {
             let measures = match slot {
-                Some("dims") => false,
+                Some("dims" | "drill") => false,
                 Some("measures") => true,
-                _ => return Err("\"slot\": dims or measures".into()),
+                _ => return Err("\"slot\": dims, drill or measures".into()),
             };
             let f = field_named(fields, value)?;
             if f.is_measure() && !measures {
@@ -236,6 +275,15 @@ fn change_wells(v: &mut Visual, kind: Option<VisualKind>, fields: &[QueryField],
                     carried = list.remove(i).1;
                 }
                 fill(&mut next, well, &list);
+            }
+            if level_at(from).is_some() {
+                next.drill.retain(|n| *n != f.name);
+            }
+            if slot == Some("drill") {
+                level(&mut next, f, t)?;
+                notes.push(word(t.code, "level").replace("{a}", &f.label).replace("{b}", &(next.drill.len() + 1).to_string()));
+                *v = next;
+                return Ok(Some(notes));
             }
             put(&mut next, measures, f, carried, t)?;
             *v = next;
@@ -304,7 +352,7 @@ impl Target {
 
     /// Whether field `name` is chosen.
     pub fn holds(&self, name: &str) -> bool {
-        Slot::ALL.iter().any(|s| s.get(&self.visual) == Some(name))
+        Slot::ALL.iter().any(|s| s.get(&self.visual) == Some(name)) || self.visual.drill.iter().any(|n| n == name)
     }
 }
 
@@ -598,12 +646,52 @@ pub fn wells(doc: &Doc, target: Option<&Target>, t: &Texts) -> String {
             out.push_str(&format!("<p class=\"well-empty\">{}</p>", w(empty)));
         }
         out.push_str("</div>");
+        if !measures {
+            levels_well(&mut out, target, &fields, t, off);
+        }
     }
     if let Some(needs) = target.kind().and_then(|k| missing(k, v, t)) {
         out.push_str(&format!("<p class=\"needs\">{}: {}.</p>", esc(kind_label(v.kind, t)), esc(&needs)));
     }
     out.push_str("</div>");
     out
+}
+
+/// The levels a reader drills down to from the axis: a chip each, and a list that adds one. None for a visual with no axis,
+/// or whose marks are not values to pick.
+fn levels_well(out: &mut String, target: &Target, fields: &[QueryField], t: &Texts, off: &str) {
+    let v = &target.visual;
+    if v.dim.is_none() || v.split || target.kind().is_some_and(|k| !cobolt_insight::drill::offered(k)) {
+        return;
+    }
+    let w = |k| esc(word(t.code, k));
+    out.push_str(&format!("<h3>{0}</h3><div class=\"well\" data-well=\"drill\" role=\"group\" aria-label=\"{0}\">", w("drill")));
+    for (i, name) in v.drill.iter().enumerate() {
+        let shown = fields.iter().find(|f| f.name == *name).map_or(name.as_str(), |f| f.label.as_str());
+        out.push_str(&format!(
+            "<div class=\"chip dim\" draggable=\"{}\" data-field=\"{}\" data-kind=\"dim\" data-from=\"drill:{i}\"><div class=\"chip-row\"><span class=\"chip-name\">{}</span>",
+            off.is_empty(),
+            esc(name),
+            esc(shown)
+        ));
+        for (what, icon, key) in [("up", "up", "move_up"), ("remove", "close", "remove")].into_iter().skip(usize::from(i == 0)) {
+            out.push_str(&format!(
+                "<button type=\"button\" class=\"chip-x\" data-change=\"{what}\" data-slot=\"drill:{i}\" data-value=\"\" title=\"{0}\" aria-label=\"{0}\"{off}>{1}</button>",
+                esc(&word(t.code, key).replacen("{}", shown, 1)),
+                icons::icon(icon)
+            ));
+        }
+        out.push_str("</div></div>");
+    }
+    let left: Vec<&QueryField> = fields.iter().filter(|f| !f.is_measure() && !Slot::ALL.iter().any(|s| s.get(v) == Some(f.name.as_str())) && !v.drill.contains(&f.name)).collect();
+    if !left.is_empty() {
+        out.push_str(&format!("<select class=\"add-level\" data-change=\"drill\" aria-label=\"{0}\"{off}><option value=\"\" selected>{0}</option>", w("add_level")));
+        for f in left {
+            out.push_str(&format!("<option value=\"{}\">{}</option>", esc(&f.name), esc(&f.label)));
+        }
+        out.push_str("</select>");
+    }
+    out.push_str(&format!("</div><p class=\"muted hint\">{}</p>", w("drill_hint")));
 }
 
 fn chip(out: &mut String, target: &Target, slot: Slot, up: bool, fields: &[QueryField], t: &Texts, off: &str) {
@@ -746,7 +834,7 @@ pub fn change(doc: &Doc, visual: Option<&str>, what: &str, value: &str, slot: Op
             notes.push(word(t.code, "now").replacen("{}", kind_label(kind, t), 1));
             fields
         }
-        "toggle" | "drop" | "remove" | "up" | "agg" | "calc" => {
+        "toggle" | "drop" | "remove" | "up" | "agg" | "calc" | "drill" => {
             let fields = fields_of(doc, &v.query)?;
             let old = v.kind;
             // A count nobody chose makes room for a measure, and follows the words when they change.

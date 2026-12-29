@@ -1530,15 +1530,23 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
     let visual_unknown = |message: String| (refusal::VISUAL, Refused { message });
     // The visual asked for and its page (none for a filter's values), and the query to read.
     let page_named = |p: &str| served.insight.pages.iter().find(|x| x.id == p).ok_or_else(|| visual_unknown(format!("{} has no page “{p}”.", q.insight)));
+    let below;
     let (shown, query_id) = match &q.what {
         What::Rows { page: p, .. } => match page_named(p)?.paper.as_ref().map(|p| &p.rows) {
             Some(crate::model::RowSource::Query(id)) => (None, id.as_str()),
             Some(crate::model::RowSource::Inline(_)) => return Err(visual_unknown(format!("The rows of the page “{p}” are in the insight itself."))),
             None => return Err(visual_unknown(format!("The page “{p}” is not a paper report page."))),
         },
-        What::Visual { page: p, visual: v, .. } => {
+        What::Visual { page: p, visual: v, filters } => {
             let page = page_named(p)?;
-            let visual = page.visuals.iter().find(|x| x.id == *v).ok_or_else(|| visual_unknown(format!("Page “{p}” has no visual “{v}”.")))?;
+            let mut visual = page.visuals.iter().find(|x| x.id == *v).ok_or_else(|| visual_unknown(format!("Page “{p}” has no visual “{v}”.")))?;
+            // Its reader went down: the level the version itself has below the values picked.
+            if !filters.path.is_empty() {
+                let mut there = visual.clone();
+                there.go(filters.path.clone()).map_err(|message| (refusal::FILTERS, Refused { message }))?;
+                below = there;
+                visual = &below;
+            }
             (Some((page, visual)), visual.query.as_str())
         }
         What::Values(v) => (None, v.query.as_str()),

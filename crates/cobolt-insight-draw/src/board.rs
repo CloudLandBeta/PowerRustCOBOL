@@ -105,6 +105,7 @@ impl Printed {
     /// One visual at its place on the sheet.
     fn frame(&self, doc: &PlayerDoc, v: &Visual, f: &Frame, o: &mut String) {
         let paint = Paint::printed(&doc.insight.theme, v);
+        let title = v.trail(doc.fields_of(v)).map_or_else(|| v.title.clone(), |t| format!("{} — {t}", v.title));
         let (w, h) = (f.w - 2.0 * SIDE, f.h - TITLE - SIDE);
         // Writing to a String does not fail.
         let _ = write!(
@@ -118,7 +119,7 @@ impl Printed {
             num(f.h - 1.0),
             rgb(paint.rule),
             rgb(paint.ink),
-            esc(&cut(&v.title, f.w - 24.0, 13.0, true)),
+            esc(&cut(&title, f.w - 24.0, 13.0, true)),
             fw = num(f.w),
             fh = num(f.h),
             bw = num(w.max(1.0)),
@@ -129,7 +130,7 @@ impl Printed {
             (Some(said), _) => Err(said.clone()),
             (None, Some(a)) => {
                 // The visual the selection was made in shows which values they are.
-                let (highlight, band): (Vec<String>, bool) = self.data.kept.cross.iter().find(|c| c.visual == v.id).map(|c| (c.selection.values.iter().map(shown).collect(), c.selection.brushed)).unwrap_or_default();
+                let (highlight, band): (Vec<String>, bool) = self.data.kept.cross.iter().find(|c| c.visual == v.id && v.dim.as_ref() == Some(&c.selection.field)).map(|c| (c.selection.values.iter().map(shown).collect(), c.selection.brushed)).unwrap_or_default();
                 let mut seen = Visual { view: self.views.get(&v.id).copied().or(v.view), ..v.clone() };
                 if v.kind == VisualKind::Narrative {
                     let page = doc.insight.pages.iter().find(|p| p.id == self.page).map(|p| p.name.clone()).unwrap_or_default();

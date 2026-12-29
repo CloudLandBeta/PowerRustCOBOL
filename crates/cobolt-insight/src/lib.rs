@@ -37,6 +37,7 @@ pub mod classify;
 pub mod contrast;
 pub mod cross;
 pub mod dataset;
+pub mod drill;
 pub mod decimal;
 pub mod enrich;
 pub mod exec;

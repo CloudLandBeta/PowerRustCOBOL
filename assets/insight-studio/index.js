@@ -13,7 +13,7 @@ import init, { shell, lang, queries_pane, wells_pane, visuals_pane, page_pane, d
   look_pane, look_change, look_place, theme_open, theme_check, theme_save, theme_delete,
   paper_view, paper_change, paper_copy, page_add } from './studio.js';
 // How a page and its cards look and move (spec 125): the published page's own code, so the canvas shows what is published.
-import { setColors, prCompiled, prBehind, prPictures, prSoon, prDressPage, prDressCard, prPlace, prEnter, prGrow, prPointer, prTurns, prSheets, prBoard, prClock, prShowSheets, prPrintsAs, prFilters } from './part/look.js';
+import { setColors, prCompiled, prBehind, prPictures, prSoon, prDressPage, prDressCard, prPlace, prEnter, prGrow, prTrails, prPointer, prTurns, prSheets, prBoard, prClock, prShowSheets, prPrintsAs, prFilters } from './part/look.js';
 
 const ready = init();
 // The Design step's cards, in their order (T47): declared before `state`, whose panes are read from the page's storage.
@@ -396,7 +396,8 @@ function paintChips() {
     const clear = document.createElement('button');
     clear.type = 'button';
     clear.textContent = '×';
-    clear.dataset.clear = chip.kind === 'selection' ? 'selection' : chip.field;
+    if (chip.kind === 'drill') clear.dataset.drill = chip.visual;
+    clear.dataset.clear = chip.kind === 'selection' ? 'selection' : chip.field || '';
     clear.setAttribute('aria-label', (state.canvas.clearChip || 'Clear {}').replace('{}', chip.text));
     el.append(clear);
     return el;
@@ -591,6 +592,8 @@ function gesture(kind, arg) {
   state.chips = out.chips || [];
   paintChips();
   paintBar();
+  prTrails(state.holder, out.trails);
+  for (const visual of out.moved || []) state.answers.delete(visual); // of another level
   status(out.toast || '');
   const asked = new Set(out.requests.map((r) => r.visual));
   // The others keep their data; their highlight may have changed.
@@ -608,6 +611,8 @@ function previewClick(ev, card) {
     state.suppressClick = false;
     return;
   }
+  const up = ev.target.closest('.pr-insight-trail [data-rise]');
+  if (up) return void gesture('rise', { visual: card.dataset.visual, to: Number(up.dataset.rise) });
   const mark = ev.target.closest('.pr-insight-body [data-key]');
   if (mark) gesture('select', { visual: card.dataset.visual, value: mark.dataset.key, add: ev.shiftKey });
 }
@@ -1752,7 +1757,7 @@ function act(path, body) {
 
 document.addEventListener('click', (ev) => {
   const chipX = ev.target.closest('.canvas .pr-insight-chip button[data-clear]');
-  if (chipX && state.preview) return gesture('clear', { what: chipX.dataset.clear });
+  if (chipX && state.preview) return chipX.dataset.drill ? gesture('rise', { visual: chipX.dataset.drill, to: 0 }) : gesture('clear', { what: chipX.dataset.clear });
   const card = ev.target.closest('.canvas .pr-insight-card:not(.pr-insight-sheets)');
   if (card && state.preview) return previewClick(ev, card); // Preview: the page as its readers use it (T55)
   if (card) {
@@ -1983,7 +1988,8 @@ document.addEventListener('drop', (ev) => {
   ev.preventDefault();
   dragging = null;
   clearWells();
-  if (d.from && d.from.startsWith('measure') === (w.dataset.well === 'measures')) return; // dropped back where it was
+  const home = !d.from ? '' : d.from.startsWith('measure') ? 'measures' : d.from.startsWith('drill') ? 'drill' : 'dims';
+  if (home === w.dataset.well) return; // dropped back where it was
   formatSend({ visual: state.selected, what: 'drop', value: d.field, slot: w.dataset.well, from: d.from });
 });
 document.addEventListener('dragend', () => {

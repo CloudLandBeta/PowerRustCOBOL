@@ -80,6 +80,18 @@ function prEnter(card, i) {
   });
 }
 
+// The trail of each card whose visual has levels to drill down to, as the part wrote it (every text in it is escaped). The
+// keyboard stays on the card when the level it was on is gone.
+function prTrails(root, trails) {
+  for (const { visual, html } of trails || []) {
+    const nav = root.querySelector(`.pr-insight-card[data-visual="${CSS.escape(visual)}"] > .pr-insight-trail`);
+    if (!nav || nav.innerHTML === html) continue;
+    const held = nav.contains(document.activeElement);
+    nav.innerHTML = html;
+    if (held) nav.querySelector('button:last-of-type')?.focus({ preventScroll: true });
+  }
+}
+
 // Draws the frames of a visual's movement, `frame(t)` with t from 0 to 1, while `current()` holds.
 function prGrow(card, frame, current) {
   const ms = parseFloat(card.style.getPropertyValue('--pr-ms')) || 600;

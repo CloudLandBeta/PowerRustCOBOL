@@ -397,6 +397,13 @@ pub struct Visual {
     /// Where a 3D chart is seen from when it opens; unset is [`View3d::START`]. A reader turns it from there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view: Option<View3d>,
+    /// The levels below the axis ([`Visual::dim`]), from the top: fields a reader goes down to by picking a value
+    /// ([`crate::drill`]). A kind with nothing to pick from draws the axis, and the levels stay for one that has.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub drill: Vec<String>,
+    /// How far down them the reader is.
+    #[serde(skip)]
+    pub way: crate::drill::Way,
     /// A word cloud reads its dimension as text: it shows the words the values are made of, not the values.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub split: bool,

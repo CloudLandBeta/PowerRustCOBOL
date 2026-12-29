@@ -72,7 +72,8 @@ fn canned() -> String {
     format!(
         "(() => {{ const A = {answers}; const real = window.fetch; window.refused = []; document.addEventListener('securitypolicyviolation', (e) => window.refused.push(e.violatedDirective + ' ' + e.blockedURI + ' ' + e.sourceFile + ':' + e.lineNumber));
         window.fetch = (path, o) => {{ if (path !== 'api/call') return real(path, o);
-          const v = JSON.parse(JSON.parse(o.body).frame).args[0].json['IQ-VISUAL']; const a = A[v] || [['none'], []];
+          const q = JSON.parse(JSON.parse(o.body).frame).args[0].json; const down = JSON.parse(q['IQ-FILTERS'] || '{{}}').path;
+          const v = down ? 'v-line' : q['IQ-VISUAL']; const a = A[v] || [['none'], []];
           const text = JSON.stringify({{ 'IA-STATUS': A[v] ? '00' : '20', 'IA-TRUNCATED': 'N', 'IA-MESSAGE': A[v] ? '' : 'Not drawn yet', 'IA-JSON': JSON.stringify({{ columns: a[0], rows: a[1] }}) }});
           return Promise.resolve(new Response(JSON.stringify({{ returning: text }}), {{ status: 200 }})); }}; }})();"
     )
@@ -272,6 +273,52 @@ fn the_filters_are_written_in_design_and_set_in_preview() {
     s.shot("23-preview-phone");
     s.page.press_key("Escape").unwrap();
     s.wait(&format!("getComputedStyle(document.querySelector('{side}')).visibility === 'hidden'"), "Escape does not close the sheet");
+    assert_eq!(s.eval("JSON.stringify(window.refused)"), "[]");
+    assert!(s.page.exceptions.is_empty(), "the Studio threw: {:#?}", s.page.exceptions);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+/// A level goes in the Drill down well; in Preview a click on a value opens it, its trail and its chip lead back, and the
+/// draft is as it was.
+#[test]
+fn a_visual_drills_down_in_preview() {
+    let Some(exe) = cdp::find_chrome() else {
+        println!("SKIPPED: no Chrome was found (set CHROME to a Chrome or Chromium executable to run this test)");
+        return;
+    };
+    let tmp = std::env::temp_dir().join(format!("prc-studio-drill-{}", std::process::id()));
+    let chrome = cdp::Chrome::launch(&exe).unwrap_or_else(|e| panic!("{e}"));
+    let page = chrome.new_page().unwrap_or_else(|e| panic!("{e}"));
+    let (mut s, _server) = open(&tmp, page);
+    s.wait("!!document.querySelector('.canvas [data-visual=\"v-bar\"] svg')", "the canvas did not draw");
+    s.eval(&format!("document.querySelector({:?}).scrollIntoView({{ block: 'center' }}); true", card("v-bar")));
+    s.click(&card("v-bar"));
+    s.wait("!!document.querySelector('.fmt[data-visual=\"v-bar\"] [data-well=drill] select')", "there is no well for the levels");
+    s.eval("(() => { const e = document.querySelector('.fmt [data-change=drill]'); e.value = 'month'; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    let drilled = s.kept("v-bar", "the level was not kept", |v| v["drill"] == json!(["month"]));
+    s.wait("!!document.querySelector('.fmt .chip[data-from=\"drill:0\"]')", "the level has no chip");
+    let trail = format!("document.querySelector('{} > .pr-insight-trail')?.textContent", card("v-bar"));
+    s.wait(&format!("{trail} === 'Channel›Month'"), "the card does not say its levels");
+    s.shot("30-drill-well");
+
+    s.click("[data-mode=preview]");
+    let marks = |n: usize| format!("document.querySelectorAll('.canvas [data-visual=\"v-bar\"] rect.pr-iv-mark').length === {n}");
+    s.wait(&marks(3), "Preview did not draw");
+    std::thread::sleep(Duration::from_millis(1500));
+    s.click(&format!("{} rect.pr-iv-mark[data-key=\"Web\"]", card("v-bar")));
+    s.wait(&format!("{trail} === 'Channel: Web›Month' && {}", marks(6)), "the level below did not open");
+    assert_eq!(s.eval("[...document.querySelectorAll('.canvas .pr-insight-chip')].map((c) => c.textContent).join()"), "Channel = Web×");
+    s.shot("31-drilled");
+    s.click(&format!("{} > .pr-insight-trail button", card("v-bar")));
+    s.wait(&format!("{trail} === 'Channel›Month' && {}", marks(3)), "the trail did not lead back");
+    std::thread::sleep(Duration::from_millis(1200));
+    s.click(&format!("{} rect.pr-iv-mark[data-key=\"Retail\"]", card("v-bar")));
+    s.wait(&marks(6), "it did not go down again");
+    s.click(".canvas .pr-insight-chip button");
+    s.wait(&format!("{} && !document.querySelector('.canvas .pr-insight-chip')", marks(3)), "the chip did not lead back");
+    s.click("[data-mode=design]");
+    s.wait(&marks(3), "Design did not come back");
+    assert_eq!(s.kept("v-bar", "", |_| true), drilled, "the draft is as it was");
     assert_eq!(s.eval("JSON.stringify(window.refused)"), "[]");
     assert!(s.page.exceptions.is_empty(), "the Studio threw: {:#?}", s.page.exceptions);
     let _ = std::fs::remove_dir_all(&tmp);

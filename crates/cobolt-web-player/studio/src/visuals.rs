@@ -433,7 +433,7 @@ pub fn drop(doc: &Doc, page_id: Option<&str>, kind: VisualKind, query: Option<&s
             for slot in Slot::ALL {
                 slot.set(&mut visual, slot.get(&v).map(str::to_string));
             }
-            (visual.agg, visual.calc) = (v.agg, v.calc);
+            (visual.agg, visual.calc, visual.drill) = (v.agg, v.calc, v.drill);
             crate::format::finish(&mut visual, &fields, t);
             None
         }

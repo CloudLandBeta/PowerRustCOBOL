@@ -585,3 +585,35 @@ fn a_measure_can_show_a_running_total_a_share_or_a_difference() {
     assert!(format_change(&request("en", &doc, None, json!({"visual": "v-table", "what": "calc", "slot": "measure", "value": "median"}))).is_err());
     assert!(format_change(&request("en", &doc, None, json!({"visual": "v-table", "what": "calc", "slot": "dim", "value": "share"}))).is_err());
 }
+
+/// Under the dimensions, the levels a reader drills down to: added from a list or dropped there, put in order, taken out,
+/// and never a field the visual shows already.
+#[test]
+fn a_visual_drills_down_levels_in_order() {
+    let doc = insight();
+    let wells = |d: &Value, v: &str| wells_pane(&request("en", d, None, json!({"visual": v}))).unwrap();
+    let offered = wells(&doc, "v-table");
+    assert!(offered.contains("data-well=\"drill\"") && offered.contains("data-change=\"drill\""), "{offered}");
+    let axis = visual(&doc, "v-table")["dim"].as_str().unwrap().to_string();
+    let list = |html: &str| -> Vec<String> { html.split("data-change=\"drill\"").nth(1).unwrap_or("").split("</select>").next().unwrap().split("<option value=\"").skip(2).map(|o| o.split('"').next().unwrap().to_string()).collect() };
+    let rest = list(&offered);
+    assert!(rest.len() >= 2 && !rest.contains(&axis), "{rest:?}");
+
+    let (d, said) = after(&doc, "v-table", json!({"what": "drill", "value": rest[0]}));
+    assert!(said.contains(" is level 2."), "{said}");
+    let (d, _) = after(&d, "v-table", json!({"what": "drop", "slot": "drill", "value": rest[1]}));
+    assert_eq!(visual(&d, "v-table")["drill"], json!([rest[0], rest[1]]));
+    assert!(!list(&wells(&d, "v-table")).contains(&rest[0]) && wells(&d, "v-table").contains("data-from=\"drill:1\""));
+    let again = format_change(&request("en", &d, None, json!({"visual": "v-table", "what": "drill", "value": axis}))).unwrap_err();
+    assert!(format!("{again:?}").contains("already"), "{again:?}");
+    let (d, said) = after(&d, "v-table", json!({"what": "up", "slot": "drill:1"}));
+    assert!(visual(&d, "v-table")["drill"] == json!([rest[1], rest[0]]) && said.contains("is level 2."), "{said}");
+    // A level dropped among the dimensions leaves the levels; the axis taken out leaves none to come from.
+    let (moved, _) = after(&d, "v-table", json!({"what": "remove", "slot": "drill:0"}));
+    assert_eq!(visual(&moved, "v-table")["drill"], json!([rest[0]]));
+    let (toggled, _) = after(&moved, "v-table", json!({"what": "toggle", "value": rest[0]}));
+    assert!(visual(&toggled, "v-table").get("drill").is_none(), "chosen in Data, so taken out");
+    // Another kind keeps them.
+    let (donut, _) = after(&d, "v-table", json!({"what": "kind", "value": "donut"}));
+    assert_eq!(visual(&donut, "v-table")["drill"], json!([rest[1], rest[0]]));
+}

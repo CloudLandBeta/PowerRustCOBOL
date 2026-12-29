@@ -473,3 +473,68 @@ fn a_selection_is_left_behind_on_another_page() {
     assert!(!filtered(&p));
     assert!(p.visit("no_such").is_err());
 }
+
+/// A click on a value goes down to the level below it: the visual asks again with the way, the others on its query are
+/// narrowed as by a selection, the trail and a chip say where the reader is, and either leads back up.
+#[test]
+fn a_click_drills_down_and_the_trail_leads_back() {
+    let mut d = doc();
+    d.visual_mut("overview", "v-donut").unwrap().drill = vec!["month".into()];
+    let mut p = Player::open(&d.to_json()).unwrap();
+    let html = |p: &Player| p.skeleton("overview", cobolt_insight::model::FormFactor::Desktop).unwrap()["html"].as_str().unwrap().to_string();
+    assert!(html(&p).contains("<nav class=\"pr-insight-trail\"><b aria-current=\"step\">Channel</b><i aria-hidden=\"true\">›</i><span>Month</span></nav>"), "{}", html(&p));
+    assert_eq!(html(&p).matches("pr-insight-trail").count(), 1, "only the visual with levels");
+    let click = |p: &mut Player, v: &str, value: &str, add: bool| p.gesture("overview", "draft", Gesture::Select { visual: v, value: &json!(value), add }).unwrap();
+    let of = |out: &Value, v: &str| sent(out).into_iter().find(|(id, _)| id == v).map(|(_, f)| f);
+
+    // Shift-click still selects, and stays on the level.
+    let kept = click(&mut p, "v-donut", "Web", true);
+    assert!(of(&kept, "v-donut").is_none() && kept["moved"] == json!([]) && kept["selection"]["values"] == json!(["Web"]), "{kept}");
+
+    let down = click(&mut p, "v-donut", "Web", false);
+    assert_eq!(down["clicked"], json!({ "visual": "v-donut", "field": "channel", "value": "Web" }));
+    assert_eq!((&down["moved"], &down["selection"]), (&json!(["v-donut"]), &Value::Null));
+    let own = of(&down, "v-donut").expect("the visual asks again");
+    assert!(own.path == ["Web"] && own.selections.is_empty() && own.slicers.is_empty(), "{own:?}");
+    assert_eq!(down["trails"][0]["html"], "<button type=\"button\" data-rise=\"0\">Channel: Web</button><i aria-hidden=\"true\">›</i><b aria-current=\"step\">Month</b>");
+    assert_eq!((down["chips"][0]["kind"].as_str(), down["chips"][0]["text"].as_str()), (Some("drill"), Some("Channel = Web")));
+    assert!(html(&p).contains("data-rise=\"0\""), "a page laid out again keeps the level");
+    let line = p.requests("overview", "draft").unwrap();
+    let line = of(&json!({ "requests": line }), "v-line").unwrap();
+    assert_eq!((line.path.len(), line.selections[0].visual.as_str(), selected(&line)), (0, "v-donut", vec!["Web".to_string()]), "narrowed as by a selection");
+
+    // Drawn and told by the level shown.
+    let answer = Answered { status: "00".into(), columns: vec!["month".into(), "revenue".into()], rows: vec![vec![json!("Jan"), json!(10)], vec![json!("Feb"), json!(30)]], ..Answered::default() };
+    let drawn = p.draw(&DrawRequest { page: "overview".into(), visual: "v-donut".into(), answer: answer.clone(), width: 400.0, height: 300.0, t: 1.0, ..DrawRequest::default() }).unwrap();
+    assert!(drawn.markup.contains("data-key=\"Feb\"") && !drawn.markup.contains("pr-iv-dim"), "{}", drawn.markup);
+    let told = p.explain(&json!({ "page": "overview", "visual": "v-donut", "answer": answer })).unwrap();
+    assert!(told.facts[0].text.contains("2 values of Month") && told.facts[1].text.contains("Feb has the highest"), "{:?}", told.facts);
+
+    // The lowest level selects, as any visual does.
+    let feb = click(&mut p, "v-donut", "Feb", false);
+    assert!(feb["moved"] == json!([]) && feb["selection"]["values"] == json!(["Feb"]), "{feb}");
+    let both = of(&feb, "v-line").unwrap();
+    assert_eq!(both.selections.iter().map(|s| (s.field.as_str(), s.values[0].as_str())).collect::<Vec<_>>(), [("channel", "Web"), ("month", "Feb")]);
+
+    let up = p.gesture("overview", "draft", Gesture::Rise { visual: "v-donut", to: 0 }).unwrap();
+    assert_eq!((&up["chips"], &up["selection"], &up["moved"]), (&json!([]), &Value::Null, &json!(["v-donut"])));
+    assert!(of(&up, "v-donut").unwrap().is_empty() && of(&up, "v-line").unwrap().is_empty());
+    // Every filter cleared, and a page left, go to the top too.
+    click(&mut p, "v-donut", "Web", false);
+    let all = p.gesture("overview", "draft", Gesture::Clear { what: "all" }).unwrap();
+    assert!(all["moved"] == json!(["v-donut"]) && all["chips"] == json!([]), "{all}");
+    click(&mut p, "v-donut", "Web", false);
+    p.visit("regions").unwrap();
+    p.visit("overview").unwrap();
+    assert!(!html(&p).contains("data-rise"));
+}
+
+/// A value is what the data holds: written on the trail, never markup.
+#[test]
+fn a_value_on_the_trail_is_text() {
+    let mut d = doc();
+    d.visual_mut("overview", "v-donut").unwrap().drill = vec!["month".into()];
+    let mut p = Player::open(&d.to_json()).unwrap();
+    let out = p.gesture("overview", "draft", Gesture::Select { visual: "v-donut", value: &json!("<img src=x onerror=alert(1)>"), add: false }).unwrap();
+    assert!(out["trails"][0]["html"].as_str().unwrap().contains("Channel: &lt;img src=x onerror=alert(1)&gt;</button>"), "{out}");
+}

@@ -239,6 +239,10 @@ pub struct FilterValues {
     pub slicers: Vec<SlicerValues>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub selections: Vec<SelectionValues>,
+    /// The values picked on the way down the visual asked for, from the top ([`crate::drill`]). Values only: the levels are
+    /// the visual's own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub path: Vec<String>,
     /// What the page's address gives the insight's parameters ([`crate::parameters`]), which the query's formulas may read.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: crate::parameters::Given,
@@ -285,12 +289,13 @@ impl FilterValues {
                 .iter()
                 .map(|c| SelectionValues { visual: c.visual.clone(), field: c.selection.field.clone(), values: values(&c.selection.values), brushed: c.selection.brushed })
                 .collect(),
+            path: Vec::new(),
             params: Default::default(),
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.slicers.is_empty() && self.selections.is_empty() && self.params.is_empty()
+        self.slicers.is_empty() && self.selections.is_empty() && self.path.is_empty() && self.params.is_empty()
     }
 
     pub fn to_json(&self) -> String {
@@ -425,6 +430,11 @@ pub fn plan(visual: &Visual, query: &sql::Query, fields: &[QueryField], filters:
     items.extend(measures.iter().map(|m| SentItem::Aggregate { agg: m.agg.into(), arg: Some(column(m.field)), name: m.name.clone() }));
 
     let (mut filter, mut notes) = fixed(query, fields, [filters.page, visual.filter.as_ref()]);
+    // The levels above the one shown keep to the values the reader picked.
+    for (level, value) in visual.came_by() {
+        let Some(f) = field(level) else { return plan_error(format!("\"{level}\" is not a field of its query.")) };
+        filter.push(predicate(f, vec![literal_for(f, value)]));
+    }
     let reached = reach(visual, &|name| field(name).is_some(), filters.slicers, filters.cross);
     for s in &reached.slicers {
         filter.extend(s.predicates(field(&s.field).expect("reach keeps the query's fields")));

@@ -6,7 +6,7 @@
 
 //! A published insight while its reader changes its filters (operator, 2026-12-25), in a real browser: what a visual shows
 //! is the answer to the last thing the reader asked, in whatever order the Backend's answers come; dragging a range's knob
-//! asks nothing until it is let go; and the pictures are worked out behind the page, or on it where a worker cannot start.
+//! asks nothing until it is let go; a chart with levels goes down to the one picked and back by its trail; and the pictures are worked out behind the page, or on it where a worker cannot start.
 //!
 //! With no Chrome on the machine (`CHROME` names one) the test says it was skipped, and why.
 
@@ -48,8 +48,10 @@ globalThis.prInsightHost = { note() {}, call: (frame) => {
     window.counted.push(f.slicers || []);
     return Promise.resolve(said(['region', 'region_rows'], f.slicers ? [['North', 4]] : [['East', 12345], ['North', 20], ['South', 3]]));
   }
-  const kept = (f.slicers || []).find((s) => s.field === 'region')?.values || ['East', 'North', 'South'];
-  const text = said(['region', 'sales'], kept.map((r) => [r, r.length * 10]));
+  const level = f.path ? 'town' : 'region';
+  const towns = f.path && [f.path[0] + ' City', f.path[0] + ' Port'];
+  const kept = towns || (f.slicers || []).find((s) => s.field === 'region')?.values || ['East', 'North', 'South'];
+  const text = said([level, 'sales'], kept.map((r) => [r, r.length * 10]));
   if (!window.held) return Promise.resolve(text);
   return new Promise((done) => window.asked.push({ visual: q['IQ-VISUAL'], filters: f, kept, go: () => done(text) }));
 } };
@@ -91,12 +93,12 @@ fn open_with(chrome: &Chrome, csp: &str, more: Option<serde_json::Value>) -> Pag
     let mut insight: Insight = serde_json::from_value(json!({
         "format": 1, "id": "sales", "name": "Sales", "queries": [{ "id": "q", "name": "Sales", "source": "x", "lang": "sql", "text": "" }],
         "filters": [{ "id": "f-region", "field": "region", "label": "Region", "kind": "values" }, { "id": "f-sales", "field": "sales", "label": "Sales", "kind": "range" }], "filters_at": "panel",
-        "pages": [{ "id": "board", "name": "Board", "visuals": [{ "id": "one", "type": "column", "title": "Sales", "query": "q", "dim": "region", "measure": "sales", "layout": { "desktop": { "x": 0, "y": 0, "w": 12, "h": 7 } } }] }],
+        "pages": [{ "id": "board", "name": "Board", "visuals": [{ "id": "one", "type": "column", "title": "Sales", "query": "q", "dim": "region", "drill": ["town"], "measure": "sales", "layout": { "desktop": { "x": 0, "y": 0, "w": 12, "h": 7 } } }] }],
     }))
     .unwrap();
     insight.filters.extend(more.map(|f| serde_json::from_value(f).unwrap()));
     let mut doc = PlayerDoc::new(&insight, &Default::default());
-    let fields = json!([{ "name": "region", "label": "Region", "kind": "dimension", "ty": "text" }, { "name": "sales", "label": "Sales", "kind": { "measure": "sum" }, "ty": "integer" }, { "name": "day", "label": "Day", "kind": "dimension", "ty": "date" }]);
+    let fields = json!([{ "name": "region", "label": "Region", "kind": "dimension", "ty": "text" }, { "name": "sales", "label": "Sales", "kind": { "measure": "sum" }, "ty": "integer" }, { "name": "day", "label": "Day", "kind": "dimension", "ty": "date" }, { "name": "town", "label": "Town", "kind": "dimension", "ty": "text" }]);
     doc.fields.insert("q".into(), serde_json::from_value(fields).unwrap());
     let part = |f: &str| std::fs::read(format!("{ROOT}/assets/web-player/parts/insight/{f}")).unwrap();
     let bundle = assemble_insight_bundle(&InsightBundleInput { doc: &doc, sources: &[], queries: &insight.queries, version: 3, player: "2.1.0", part_js: &part("insight.js"), part_wasm: &part("insight_bg.wasm"), entropy_len: 0 }).unwrap();
@@ -242,6 +244,61 @@ fn a_range_is_asked_when_its_knob_is_let_go() {
     page.wait_for("asked.length > 2", 10).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(500));
     assert_eq!(page.eval("asked.length + ' ' + asked[2].kept.join()").unwrap(), json!("3 East,North,South"));
+    assert!(page.exceptions.is_empty(), "{:#?}", page.exceptions);
+}
+
+/// Drill-down: a click on a region opens its towns, the trail and the chip say where the reader is, and either leads back.
+/// The answer of the level left is not drawn on the one shown.
+#[test]
+fn a_click_opens_the_level_below_and_the_trail_leads_back() {
+    let Some(exe) = find_chrome() else {
+        println!("SKIPPED: no Chrome was found (set CHROME to a Chrome or Chromium executable to run this test)");
+        return;
+    };
+    let chrome = Chrome::launch(&exe).unwrap();
+    let mut page = open(&chrome, PAGE_CSP);
+    const TRAIL: &str = "document.querySelector('.pr-insight-trail').textContent";
+    const PICK: &str = "document.querySelector('[data-visual=\"one\"] svg [data-key=\"East\"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))";
+    assert_eq!(page.eval(TRAIL).unwrap(), json!("Region›Town"));
+    page.eval("window.held = true").unwrap();
+    page.eval(PICK).unwrap();
+    page.wait_for("asked.length === 1", 10).unwrap();
+    assert_eq!(page.eval("JSON.stringify(asked[0].filters)").unwrap(), json!(r#"{"path":["East"]}"#));
+    assert_eq!(page.eval(TRAIL).unwrap(), json!("Region: East›Town"));
+    page.eval("asked[0].go()").unwrap();
+    page.wait_for(&format!("{SHOWN} === 'East City,East Port'"), 10).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(900));
+    if let Ok(dir) = std::env::var("PRC_LOOK_SHOTS") {
+        let shot = page.call("Page.captureScreenshot", json!({ "format": "png" })).unwrap();
+        std::fs::write(format!("{dir}/drill.b64"), shot["data"].as_str().unwrap()).unwrap();
+    }
+    assert!(page.eval("document.querySelector('.pr-insight-chip').textContent").unwrap().as_str().unwrap().contains("Region = East"));
+    // Another width draws the level shown, with nothing asked.
+    page.resize(900, 700).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    assert_eq!(page.eval(&format!("{SHOWN} + ' ' + asked.length")).unwrap(), json!("East City,East Port 1"));
+
+    // Up by the trail, by the keyboard; then down again and up by the chip.
+    page.eval("document.querySelector('.pr-insight-trail button').focus()").unwrap();
+    for kind in ["keyDown", "keyUp"] {
+        page.call("Input.dispatchKeyEvent", json!({ "type": kind, "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "text": "\r" })).unwrap();
+    }
+    page.wait_for("asked.length === 2", 10).unwrap();
+    assert_eq!(page.eval("JSON.stringify(asked[1].filters)").unwrap(), json!("{}"));
+    page.eval("asked[1].go()").unwrap();
+    page.wait_for(&format!("{SHOWN} === 'East,North,South'"), 10).unwrap();
+    assert_eq!(page.eval(&format!("{TRAIL} + document.querySelectorAll('.pr-insight-trail button').length")).unwrap(), json!("Region›Town0"));
+    std::thread::sleep(std::time::Duration::from_millis(900));
+    page.eval(PICK).unwrap();
+    page.wait_for("asked.length === 3", 10).unwrap();
+    page.eval("document.querySelector('.pr-insight-chip button').click()").unwrap();
+    page.wait_for("asked.length === 4", 10).unwrap();
+    // The towns come late, after the regions were asked for again.
+    page.eval("asked[3].go()").unwrap();
+    page.wait_for(&format!("{SHOWN} === 'East,North,South'"), 10).unwrap();
+    page.eval("asked[2].go()").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(900));
+    assert_eq!(page.eval(SHOWN).unwrap(), json!("East,North,South"));
     assert!(page.exceptions.is_empty(), "{:#?}", page.exceptions);
 }
 

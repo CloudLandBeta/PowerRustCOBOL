@@ -320,3 +320,31 @@ fn fields_a_calculation_belongs_to_a_filled_measure_slot() {
     tidy_aggregations(&mut v, &[]);
     assert!(v.calc.is_empty() && v.captions.is_empty());
 }
+
+/// The levels to drill down to are dimensions of the query the visual does not show already, each once.
+#[test]
+fn fields_a_level_to_drill_down_to_is_another_dimension() {
+    let (srcs, m) = (sources(), model());
+    let cat = Catalog::new(&srcs, Some(&m)).unwrap();
+    let mut ins = Insight::from_json(SAMPLE).unwrap();
+    let fields = query_fields(&ins.queries[0], &cat).unwrap();
+    let at = ins.pages[0].visuals.iter().position(|v| v.dim.is_some() && v.measure.as_deref() == Some("revenue") && v.dim2.is_none()).unwrap();
+    ins.pages[0].visuals[at].query = ins.queries[0].id.clone();
+    let axis = ins.pages[0].visuals[at].dim.clone().unwrap();
+    let rest: Vec<String> = ["region", "segment", "quarter"].iter().map(|s| s.to_string()).filter(|f| *f != axis).take(2).collect();
+    ins.pages[0].visuals[at].drill = rest.clone();
+    assert_eq!(validate(&ins, &cat), []);
+
+    ins.pages[0].visuals[at].drill = vec![rest[0].clone(), "revenue".into(), axis.clone(), rest[0].clone(), "nowhere".into()];
+    let issues: Vec<String> = validate(&ins, &cat).iter().map(ToString::to_string).collect();
+    assert_eq!(issues.len(), 4, "{issues:?}");
+    for (issue, says) in issues.iter().zip(["drill[1]: \"revenue\" is a measure", "is in the visual already", "is in the visual already", "\"nowhere\" is not a field"]) {
+        assert!(issue.contains(says), "{issue}");
+    }
+    let v = &mut ins.pages[0].visuals[at];
+    cobolt_insight::fields::tidy_aggregations(v, &fields);
+    assert_eq!(v.drill, rest[..1], "what a change of the wells leaves");
+    v.dim = Some(rest[0].clone());
+    cobolt_insight::fields::tidy_aggregations(v, &fields);
+    assert!(v.drill.is_empty(), "it is the axis now");
+}

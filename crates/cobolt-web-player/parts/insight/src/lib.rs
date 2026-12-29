@@ -18,7 +18,7 @@
 //! - [`draw`] one visual from its answer, for its card's size, at one frame of its motion ([`visuals`]);
 //! - [`explain`]: what one visual shows, in sentences ([`visuals::explain`]);
 //! - [`turn`]: a 3D chart seen from where the reader drags it;
-//! - [`select`], [`brush`], [`slice`] and [`clear`]: the viewer's selections and slicers ([`cross`]),
+//! - [`select`], [`rise`], [`brush`], [`slice`] and [`clear`]: the viewer's selections and slicers ([`cross`]),
 //!   each answering the frames of the visuals they change, the filter bar's chips and a toast;
 //! - [`filters`], [`offer`] and [`offered`]: the filter bar's controls, one for each of the insight's filters, and the
 //!   values their lists offer ([`bar`]);
@@ -126,7 +126,8 @@ impl Player {
             let colors = visuals::Paint::of(theme, v).colors();
             let kind = serde_json::to_value(v.kind).ok().and_then(|k| k.as_str().map(str::to_string)).unwrap_or_default();
             html.push_str(&format!(
-                "<section class=\"pr-insight-card\" data-visual=\"{id}\" data-kind=\"{kind}\"><h3 class=\"pr-insight-title\">{title}</h3><div class=\"pr-insight-body\"></div></section>",
+                "<section class=\"pr-insight-card\" data-visual=\"{id}\" data-kind=\"{kind}\"><h3 class=\"pr-insight-title\">{title}</h3>{trail}<div class=\"pr-insight-body\"></div></section>",
+                trail = cross::trail(&self.doc, v).map(|t| format!("<nav class=\"pr-insight-trail\">{t}</nav>")).unwrap_or_default(),
                 id = escape(&v.id),
                 title = escape(&v.title),
             ));
@@ -161,8 +162,7 @@ impl Player {
 
     /// The reader goes to page `page` (see [`cross::Session::visit`]).
     pub fn visit(&mut self, page: &str) -> Result<(), String> {
-        self.session.visit(&self.doc, self.doc.page(page).map_err(|e| e.message)?);
-        Ok(())
+        cross::visit(&mut self.doc, &mut self.session, page)
     }
 
     /// The reader looks at the insight in the theme `theme`, or, with none, as it was designed.
@@ -207,7 +207,7 @@ impl Player {
 
     /// Apply a viewer's gesture on `page` (see [`cross`]).
     pub fn gesture(&mut self, page: &str, version: &str, g: cross::Gesture) -> Result<Value, String> {
-        cross::gesture(&self.doc, &mut self.session, page, version, g)
+        cross::gesture(&mut self.doc, &mut self.session, page, version, g)
     }
 }
 
@@ -424,6 +424,7 @@ fn gesture_export(kind: &str, arg: &str) -> Result<String, JsError> {
             "select" => cross::Gesture::Select { visual: &visual, value: at("value"), add: at("add").as_bool().unwrap_or(false) },
             "brush" => cross::Gesture::Brush { visual: &visual, from: at("from"), to: at("to"), answer: &answer },
             "slice" => cross::Gesture::Slice { field: &field, values: &values, from: at("from").as_str(), to: at("to").as_str() },
+            "rise" => cross::Gesture::Rise { visual: &visual, to: at("to").as_u64().unwrap_or(0) as usize },
             _ => cross::Gesture::Clear { what: &what },
         };
         with_open_mut(|p| p.gesture(&page, &version, g)).map(|v| v.to_string())
@@ -442,6 +443,13 @@ pub fn select(arg: &str) -> Result<String, JsError> {
 #[wasm_bindgen]
 pub fn brush(arg: &str) -> Result<String, JsError> {
     gesture_export("brush", arg)
+}
+
+/// A level of the trail on a card, or its chip's clear button: `{"page", "visual", "to", "version"?}`, `to` being the level to
+/// go back up to, 0 the top.
+#[wasm_bindgen]
+pub fn rise(arg: &str) -> Result<String, JsError> {
+    gesture_export("rise", arg)
 }
 
 /// Turn a 3D chart: `{"visual", "x", "y"}`, the pixels the pointer was dragged, or `{"visual"}` to put it back. Answers

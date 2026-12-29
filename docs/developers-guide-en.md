@@ -22917,6 +22917,7 @@ columns' **Axis**, **Rows** and **Value**; a word cloud's **Words**, **Color by*
   in the query still shows). A visual given an aggregation without a caption, by an agent's patch
   say, is named in English: *Average of Revenue*. A chip keeps its aggregation when it moves.
 - Under it, the chip says what the visual shows of those totals: see *Table calculations*.
+- Below the dimensions, **Drill down** holds the levels a reader opens with a click: see *Drill-down*.
 
 The page never sends an aggregation. The Backend builds each visual's statement from the visual
 in the version, so it adds a field up another way only when that visual says so; any other
@@ -22955,6 +22956,33 @@ Month*), and so do legends and headers. The Backend works the numbers out: the p
 
 > **Note — the same measure twice.** A visual shows a field once. For a table with a revenue and its
 > share side by side, give the query's *Output* a second field over the same column, with its own label.
+
+##### Drill-down
+
+**Drill-down** lets a reader open a value of a chart: from the regions to the countries of one region,
+to the cities of one country. Under **Selected dimensions**, the **Drill down** well holds the levels
+below the axis, in order. Pick one from **Add a level…**, or drag a dimension there. **↑** moves a
+level up, **✕** takes it out. The file keeps them as `"drill": ["country", "city"]` on the visual.
+
+- **Down.** A click on a value opens the level below it, of that value only.
+- **Up.** The card has a trail under its title, such as *Region: North › **Country** › City*. A click on
+  a level goes back to it. So does the **×** of the chip above the page, which goes to the top.
+- **The other visuals on the same query follow**, as they do for a selection: they keep to *Region =
+  North* until the reader goes back up.
+- **At the last level a click selects**, as in a visual with no levels. **Shift-click** selects at any
+  level.
+- **Another page.** A reader who leaves the page and comes back finds each visual at its top.
+- **On paper**, and in a page saved as a file, each visual is at the level the reader sees, and its
+  title says which.
+- `onInsightVisualClick` is raised for each click, with the field and the value of the level clicked.
+
+A level is a dimension the visual does not show already. The kinds with values to pick have levels:
+column, bar, line and area charts, a donut, a treemap, a heatmap, 3D columns, a table, a scatter and a
+word cloud of values. A map, a KPI, a gauge, an Insights text and a word cloud that splits texts have none;
+their levels stay in the file for when you choose another kind. In a `ReadOnly` Viewer nobody drills.
+
+The page sends the values picked, never a field's name. The Backend finds the level in the published
+version, so a reader can open only what you put in the well, and the row policies apply at every level.
 
 > **Note — a query names the rows; the Backend does the arithmetic.** Each visual's grouping,
 > totals, sorting and limit come from its slots, and the Backend adds them when it builds the

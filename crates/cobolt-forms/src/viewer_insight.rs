@@ -664,7 +664,7 @@ pub fn page_markdown(insight: &cobolt_insight::model::insight::Insight, index: u
         for v in &page.visuals {
             let kind = serde_json::to_value(v.kind).ok().and_then(|k| k.as_str().map(str::to_owned)).unwrap_or_default();
             let shows: Vec<&str> =
-                [&v.measure, &v.measure2, &v.measure3, &v.dim, &v.dim2].into_iter().filter_map(|f| f.as_deref()).collect();
+                [&v.measure, &v.measure2, &v.measure3, &v.dim, &v.dim2].into_iter().filter_map(|f| f.as_deref()).chain(v.drill.iter().map(String::as_str)).collect();
             md.push_str(&format!("| {} | {} | {} |\n", cell(&v.title), kind, cell(&shows.join(", "))));
         }
     }
@@ -713,7 +713,7 @@ fn pin_words(pin: InsightPin) -> String {
 pub fn read_filters(text: &str) -> Result<Vec<cobolt_insight::cross::SlicerValues>, String> {
     let f = cobolt_insight::cross::FilterValues::from_json(text)
         .map_err(|e| format!("InsightFilters is not a list of slicers ({e}); write {{\"slicers\":[{{\"field\":\"region\",\"values\":[\"South\"]}}]}}, or use InsightSetFilter"))?;
-    if !f.selections.is_empty() {
+    if !f.selections.is_empty() || !f.path.is_empty() {
         return Err("InsightFilters holds slicers only: a selection is made on the page, and InsightSelection reports it".into());
     }
     Ok(f.slicers)
@@ -1162,9 +1162,15 @@ impl AskedWith {
         let mut all = FilterValues::default();
         for f in self.visuals.values() {
             all.slicers.extend(f.slicers.iter().filter(|s| !all.slicers.iter().any(|a| a.field == s.field)).cloned().collect::<Vec<_>>());
-            all.selections.extend(f.selections.iter().filter(|s| !all.selections.iter().any(|a| a.visual == s.visual)).cloned().collect::<Vec<_>>());
+            all.selections.extend(f.selections.iter().filter(|s| !all.selections.iter().any(|a| a.visual == s.visual && a.field == s.field)).cloned().collect::<Vec<_>>());
         }
-        let note = PageNote::Rows(serde_json::json!({ "page": page, "slicers": all.slicers, "selections": all.selections }).to_string());
+        let mut noted = serde_json::json!({ "page": page, "slicers": all.slicers, "selections": all.selections });
+        // Where the reader went down to in each visual ([`cobolt_insight::drill`]).
+        let paths: std::collections::BTreeMap<&str, &Vec<String>> = self.visuals.iter().filter(|(_, f)| !f.path.is_empty()).map(|(v, f)| (v.as_str(), &f.path)).collect();
+        if !paths.is_empty() {
+            noted["paths"] = serde_json::json!(paths);
+        }
+        let note = PageNote::Rows(noted.to_string());
         (self.said.as_ref() != Some(&note)).then(|| {
             self.said = Some(note.clone());
             note
@@ -1175,11 +1181,25 @@ impl AskedWith {
 /// The Viewer's own note of [`PageNote::Rows`].
 pub const PRINTED_ROWS: &str = "_InsightRows";
 
-/// The selections the page `page` is shown with, from the same note as [`printed_slicers`].
+/// Takes the visuals of the page `page` of `doc` down to the levels its reader sees, from the same note as
+/// [`printed_slicers`].
+pub fn go_down(doc: &mut cobolt_insight::player::PlayerDoc, page: &str, noted: &str) {
+    let Some(noted) = serde_json::from_str::<Value>(noted).ok().filter(|v| v["page"] == page) else { return };
+    let paths: std::collections::BTreeMap<String, Vec<String>> = serde_json::from_value(noted["paths"].clone()).unwrap_or_default();
+    for (visual, path) in paths {
+        // A level this version does not have: the visual prints from its top.
+        let _ = doc.visual_mut(page, &visual).map(|v| v.go(path));
+    }
+}
+
+/// The selections the page `page` is shown with, from the same note as [`printed_slicers`]: the values picked on the way
+/// down a visual, then those selected.
 pub fn printed_selections(doc: &cobolt_insight::player::PlayerDoc, page: &cobolt_insight::model::Page, noted: &str) -> Vec<cobolt_insight::cross::CrossFilter> {
     let noted = serde_json::from_str::<Value>(noted).ok().filter(|v| v["page"] == page.id.as_str());
     let asked: Vec<cobolt_insight::cross::SelectionValues> = noted.and_then(|v| serde_json::from_value(v["selections"].clone()).ok()).unwrap_or_default();
-    doc.selections_of(page, &asked)
+    let mut kept = doc.ways(page);
+    kept.extend(doc.selections_of(page, &asked).into_iter().filter(|c| !page.visuals.iter().any(|v| v.id == c.visual && v.came_by().any(|(f, _)| f == c.selection.field))));
+    kept
 }
 
 /// The slicers the page `page` is shown with: the ones its reader set (`noted`, [`PRINTED_ROWS`]), or before the
@@ -1695,6 +1715,38 @@ mod tests {
         for bad in ["SELECT 1", r#"{"from":-1}"#, r#"{"from":0,"text":"SELECT 1"}"#] {
             assert!(rows(bad).unwrap_err().contains("its rows was refused"), "{bad}");
         }
+    }
+
+    /// A page whose reader went down a visual prints it at that level, and the others narrowed by the way there.
+    #[test]
+    fn a_visual_prints_at_the_level_its_reader_sees() {
+        let insight: cobolt_insight::model::Insight = serde_json::from_value(serde_json::json!({ "format": 1, "id": "sales", "name": "Sales", "queries": [{ "id": "q", "name": "Q", "source": "x", "lang": "sql", "text": "" }],
+            "pages": [{ "id": "p", "name": "P", "visuals": [
+                { "id": "v-a", "type": "column", "title": "A", "query": "q", "dim": "region", "drill": ["country", "city"], "measure": "sales", "layout": {} },
+                { "id": "v-b", "type": "bar", "title": "B", "query": "q", "dim": "city", "measure": "sales", "layout": {} }] }] })).unwrap();
+        let mut doc = cobolt_insight::player::PlayerDoc::new(&insight, &Default::default());
+        let dim = |n: &str, l: &str| serde_json::json!({ "name": n, "label": l, "kind": "dimension", "ty": "text" });
+        doc.fields.insert("q".into(), serde_json::from_value(serde_json::json!([dim("region", "Region"), dim("country", "Country"), dim("city", "City"), { "name": "sales", "label": "Sales", "kind": { "measure": "sum" }, "ty": "integer" }])).unwrap());
+        doc.visual_mut("p", "v-a").unwrap().go(vec!["North".into(), "Norway".into()]).unwrap();
+        let page = doc.page("p").unwrap();
+        let kept = doc.ways(page);
+        let mut asked = AskedWith::default();
+        let mut noted = String::new();
+        for v in &page.visuals {
+            let record = doc.query_record(page, v, "1", &doc.filters(v, &[], &kept).0).to_string();
+            if let Some(PageNote::Rows(note)) = asked.note(&CheckedCall { program: "INSIGHT-SERVICE".into(), record }) {
+                noted = note;
+            }
+        }
+        let mut printed = doc.clone();
+        printed.climb();
+        go_down(&mut printed, "p", &noted);
+        let page = printed.page("p").unwrap();
+        assert_eq!((page.visuals[0].dim.as_deref(), page.visuals[0].way()), (Some("city"), &["North".to_string(), "Norway".into()][..]), "{noted}");
+        assert_eq!(page.visuals[0].trail(printed.fields_of(&page.visuals[0])).as_deref(), Some("Region: North › Country: Norway › City"));
+        assert_eq!(printed_selections(&printed, page, &noted), kept, "each step once");
+        go_down(&mut printed, "p", "{}");
+        assert!(read_filters(r#"{"path":["North"]}"#).is_err(), "a form sets filters; its reader goes down");
     }
 
     #[test]

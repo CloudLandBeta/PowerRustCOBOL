@@ -125,6 +125,18 @@ pub fn validate(insight: &Insight, catalog: &Catalog) -> Vec<Issue> {
                     Some(_) => {}
                 }
             }
+            for (i, name) in visual.drill.iter().enumerate() {
+                let why = match available.iter().find(|f| f.name == *name) {
+                    None => format!("\"{name}\" is not a field of its query (fields: {}).", available.iter().map(|f| f.name.as_str()).collect::<Vec<_>>().join(", ")),
+                    Some(f) if f.is_measure() => format!("\"{name}\" is a measure; a level to drill down to is a dimension."),
+                    Some(_) if visual.dim.is_none() => "There is no axis to drill down from: choose the \"dim\" first.".to_string(),
+                    Some(_) if [&visual.dim, &visual.dim2].into_iter().flatten().chain(&visual.drill[..i]).any(|n| n == name) => {
+                        format!("\"{name}\" is in the visual already; each level to drill down to is another field.")
+                    }
+                    Some(_) => continue,
+                };
+                out.push(issue(format!("{at}.drill[{i}]"), why));
+            }
             if visual.kind == crate::model::VisualKind::Map {
                 let key = crate::maps::key_of(visual);
                 if !insight.maps.contains_key(key) && !crate::maps::pack::list().any(|(k, _, _)| k.eq_ignore_ascii_case(key)) {

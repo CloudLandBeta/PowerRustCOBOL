@@ -718,7 +718,7 @@ pub fn set_aggregation(visual: &mut Visual, slot: Slot, agg: Aggregation, fields
 
 /// Drops the aggregations `visual` no longer needs: on a slot that is not a measure slot, is
 /// empty, holds no field of `fields`, names a measure's own, or is not *count* for a dimension. A calculation goes with its
-/// field.
+/// field, and a level to drill down to with its own.
 pub fn tidy_aggregations(visual: &mut Visual, fields: &[QueryField]) {
     let keep: BTreeMap<String, Aggregation> = visual
         .agg
@@ -735,6 +735,15 @@ pub fn tidy_aggregations(visual: &mut Visual, fields: &[QueryField]) {
         .map(|(k, a)| (k.clone(), *a))
         .collect();
     visual.agg = keep;
+    // A level to drill down to is a dimension the visual does not show already, each once.
+    let mut levels: Vec<String> = Vec::new();
+    for name in std::mem::take(&mut visual.drill) {
+        let shown = [&visual.dim, &visual.dim2].into_iter().flatten().chain(&levels).any(|n| *n == name);
+        if !shown && visual.dim.is_some() && fields.iter().any(|f| f.name == name && !f.is_measure()) {
+            levels.push(name);
+        }
+    }
+    visual.drill = levels;
     let filled: Vec<&str> = Slot::ALL.iter().filter(|s| s.wants_measure() && s.get(visual).is_some_and(|n| fields.iter().any(|f| f.name == n))).map(|s| s.key()).collect();
     visual.calc.retain(|key, _| filled.contains(&key.as_str()));
     let (agg, calc) = (&visual.agg, &visual.calc);

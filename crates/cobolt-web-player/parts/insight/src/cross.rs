@@ -19,11 +19,15 @@
 //! - `toast`: how many visuals were updated.
 //! - `clicked`: for a click (`select`), the visual, the field of its axis and the value, which a host
 //!   reports as `onInsightVisualClick`; `null` for every other gesture.
+//! - `trails`: the trail of every visual with levels; `moved`: the visual now at another level, whose last answer is of
+//!   the one before.
 //!
 //! | Gesture | Call |
 //! |---|---|
 //! | Click a point, bar, slice or row; again to clear | `select {page, visual, value}` |
 //! | Shift-click to add or remove | `select {…, "add": true}` |
+//! | Click a value of a visual with a level below ([`cobolt_insight::drill`]) | the same `select`: it goes down |
+//! | A level of the trail on the card | `rise {page, visual, to}`, the level from 0, the top |
 //! | Drag across a line or area chart | `brush {page, visual, from, to, answer}` |
 //! | A slicer of the filter bar | `slice {page, field, values}`, or `{…, from, to}` for a range (nothing: removed) |
 //! | A chip's clear button | `clear {page, what}`: `selection`, a slicer's field, or `all` |
@@ -34,12 +38,12 @@ use std::collections::BTreeMap;
 
 use cobolt_insight::cross::{literal_for, ready, CrossFilter, Selection, Slicer};
 use cobolt_insight::fields::PageField;
-use cobolt_insight::model::{Page, View3d, VisualKind};
+use cobolt_insight::model::{Page, View3d, Visual, VisualKind};
 use cobolt_insight::player::{call_frame, Answered, PlayerDoc};
 use cobolt_insight::sql::Literal;
 use serde_json::{json, Value};
 
-use crate::paper;
+use crate::{escape, paper};
 
 /// The page's filters while the viewer works: session state only.
 #[derive(Clone, Debug, Default)]
@@ -63,7 +67,8 @@ impl Session {
     /// The filters of `page`: this session's when it is that page's, else those of the insight's own filters.
     pub fn filters(&self, doc: &PlayerDoc, page: &Page) -> (Vec<CrossFilter>, Vec<Slicer>) {
         if self.page == page.id {
-            (self.cross.iter().cloned().collect(), self.slicers.clone())
+            // The way down a visual narrows the others as a selection does.
+            (doc.ways(page).into_iter().chain(self.cross.clone()).collect(), self.slicers.clone())
         } else {
             (Vec::new(), self.kept(doc))
         }
@@ -111,6 +116,7 @@ pub enum Gesture<'a> {
     Select { visual: &'a str, value: &'a Value, add: bool },
     Brush { visual: &'a str, from: &'a Value, to: &'a Value, answer: &'a Answered },
     Slice { field: &'a str, values: &'a [Value], from: Option<&'a str>, to: Option<&'a str> },
+    Rise { visual: &'a str, to: usize },
     Clear { what: &'a str },
 }
 
@@ -158,15 +164,44 @@ fn field<'a>(doc: &'a PlayerDoc, query: &str, name: &str) -> Option<&'a PageFiel
     doc.fields.get(query)?.iter().find(|f| f.name == name)
 }
 
+/// The reader goes to `page`: every visual of another page is at its top when they come back ([`Session::visit`]).
+pub fn visit(doc: &mut PlayerDoc, session: &mut Session, page: &str) -> Result<(), String> {
+    let id = doc.page(page).map_err(|e| e.message)?.id.clone();
+    if session.page != id {
+        doc.climb();
+    }
+    session.visit(doc, doc.page(&id).map_err(|e| e.message)?);
+    Ok(())
+}
+
+/// The trail of `v`, for its card: a button for each level the reader went through, with the value picked there, the level
+/// shown, and the ones below. `None` for a visual with no levels.
+pub fn trail(doc: &PlayerDoc, v: &Visual) -> Option<String> {
+    let levels = v.levels();
+    if levels.len() < 2 {
+        return None;
+    }
+    let label = |name: &str| escape(field(doc, &v.query, name).map_or(name, |f| f.label.as_str()));
+    let at = v.way().len();
+    let step = |(i, name): (usize, &&str)| match v.way().get(i) {
+        Some(value) => format!("<button type=\"button\" data-rise=\"{i}\">{}: {}</button>", label(name), escape(value)),
+        None if i == at => format!("<b aria-current=\"step\">{}</b>", label(name)),
+        None => format!("<span>{}</span>", label(name)),
+    };
+    Some(levels.iter().enumerate().map(step).collect::<Vec<_>>().join("<i aria-hidden=\"true\">›</i>"))
+}
+
 /// Apply `gesture` on `page` and answer what the host does next (see the module).
-pub fn gesture(doc: &PlayerDoc, session: &mut Session, page: &str, version: &str, gesture: Gesture) -> Result<Value, String> {
+pub fn gesture(doc: &mut PlayerDoc, session: &mut Session, page: &str, version: &str, gesture: Gesture) -> Result<Value, String> {
+    visit(doc, session, page)?;
     let page = doc.page(page).map_err(|e| e.message)?;
-    session.visit(doc, page);
     let before = asks(doc, page, session);
     let mut next = session.clone();
     let visual_of = |id: &str| page.visuals.iter().find(|v| v.id == id).ok_or_else(|| format!("Page {} has no visual {id}.", page.id));
     // A click on a value: the visual, its axis's field and the value, for the host's `onInsightVisualClick`.
     let mut clicked = Value::Null;
+    // The visuals that change their level, each with the values picked on the way there.
+    let mut moved: Vec<(String, Vec<String>)> = Vec::new();
     match gesture {
         Gesture::Select { visual, value, add } => {
             let v = visual_of(visual)?;
@@ -174,12 +209,17 @@ pub fn gesture(doc: &PlayerDoc, session: &mut Session, page: &str, version: &str
             let f = field(doc, &v.query, dim).ok_or_else(|| format!("“{}” reads {dim}, which its query does not have.", v.title))?;
             let lit = literal_for(f, &cell(value).ok_or("An empty value cannot be selected.")?);
             clicked = json!({ "visual": v.id, "field": f.name, "value": shown(&lit) });
+            if v.goes_down() && !add {
+                moved.push((v.id.clone(), v.way().iter().cloned().chain([shown(&lit)]).collect()));
+            }
             // What this visual has selected by clicking (a brushed period or another visual's selection starts afresh).
             let mut values: Vec<Literal> = match &next.cross {
                 Some(c) if c.visual == v.id && !c.selection.brushed => c.selection.values.clone(),
                 _ => Vec::new(),
             };
-            if add {
+            if !moved.is_empty() {
+                values.clear(); // what it had selected is a level above now
+            } else if add {
                 match values.iter().position(|x| *x == lit) {
                     Some(i) => {
                         values.remove(i);
@@ -191,7 +231,10 @@ pub fn gesture(doc: &PlayerDoc, session: &mut Session, page: &str, version: &str
             } else {
                 values = vec![lit];
             }
-            next.cross = (!values.is_empty()).then(|| CrossFilter { visual: v.id.clone(), title: v.title.clone(), query: v.query.clone(), selection: Selection::points(f, values) });
+            // Going down one visual leaves the selection of another.
+            if moved.is_empty() || next.cross.as_ref().is_some_and(|c| c.visual == v.id) {
+                next.cross = (!values.is_empty()).then(|| CrossFilter { visual: v.id.clone(), title: v.title.clone(), query: v.query.clone(), selection: Selection::points(f, values) });
+            }
         }
         Gesture::Brush { visual, from, to, answer } => {
             let v = visual_of(visual)?;
@@ -228,10 +271,18 @@ pub fn gesture(doc: &PlayerDoc, session: &mut Session, page: &str, version: &str
             next.slicers.retain(|s| s.field != name);
             next.slicers.extend(slicer);
         }
+        Gesture::Rise { visual, to } => {
+            let v = visual_of(visual)?;
+            if to < v.way().len() {
+                moved.push((v.id.clone(), v.way()[..to].to_vec()));
+                next.cross = next.cross.filter(|c| c.visual != v.id);
+            }
+        }
         Gesture::Clear { what } => match what.trim() {
             "" | "selection" => next.cross = None,
             "all" => {
                 next.cross = None;
+                moved.extend(page.visuals.iter().filter(|v| !v.way().is_empty()).map(|v| (v.id.clone(), Vec::new())));
                 next.slicers.clear();
             }
             name => {
@@ -243,17 +294,30 @@ pub fn gesture(doc: &PlayerDoc, session: &mut Session, page: &str, version: &str
         },
     }
     *session = next;
+    let id = page.id.clone();
+    for (visual, way) in &moved {
+        doc.visual_mut(&id, visual).expect("a visual of the page").go(way.clone())?;
+    }
+    let page = doc.page(&id).map_err(|e| e.message)?;
     let after = asks(doc, page, session);
     let changed: Vec<String> = after.iter().filter(|(id, sent)| before.get(*id) != Some(*sent)).map(|(id, _)| id.clone()).collect();
     let sent = requests(doc, page, session, version, Some(&changed));
-    let mut answer = answer_of(doc, session, sent);
+    let mut answer = answer_of(doc, session, page, sent);
     answer["clicked"] = clicked;
+    answer["moved"] = moved.into_iter().map(|(v, _)| json!(v)).collect();
     Ok(answer)
 }
 
-/// The answer of a gesture: the chips, the selection, the requests and the toast.
-fn answer_of(doc: &PlayerDoc, session: &Session, requests: Vec<Value>) -> Value {
+/// The answer of a gesture: the chips, the selection, the requests, the trails and the toast.
+fn answer_of(doc: &PlayerDoc, session: &Session, page: &Page, requests: Vec<Value>) -> Value {
     let mut chips: Vec<Value> = Vec::new();
+    for v in page.visuals.iter().filter(|v| !v.way().is_empty()) {
+        let said: Vec<String> = v.came_by().map(|(name, value)| format!("{} = {value}", field(doc, &v.query, name).map_or(name, |f| f.label.as_str()))).collect();
+        chips.push(json!({
+            "kind": "drill", "text": said.join(", "), "visual": v.id, "query": v.query,
+            "tip": format!("Drilled down in “{}”; filters the visuals on query {}", v.title, v.query),
+        }));
+    }
     if let Some(c) = &session.cross {
         chips.push(json!({
             "kind": "selection", "text": c.selection.chip(), "visual": c.visual, "query": c.query,
@@ -273,5 +337,6 @@ fn answer_of(doc: &PlayerDoc, session: &Session, requests: Vec<Value>) -> Value 
         1 => json!("1 visual updated"),
         n => json!(format!("{n} visuals updated")),
     };
-    json!({ "chips": chips, "selection": selection, "requests": requests, "toast": toast })
+    let trails: Vec<Value> = page.visuals.iter().filter_map(|v| Some(json!({ "visual": v.id, "html": trail(doc, v)? }))).collect();
+    json!({ "chips": chips, "selection": selection, "requests": requests, "trails": trails, "toast": toast })
 }

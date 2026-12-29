@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.330 — 2026-12-26
+
+**New: a click on a chart's value opens the level below it.**
+
+- In **Field wells**, the new **Drill down** well takes the levels below the axis, in order: *Country*, then *City*, under a chart by *Region*.
+- A reader clicks a region to see its countries. The card says where they are (*Region: North › Country › City*), and a click on a level, or the chip's **×**, goes back up. The other visuals on the same query follow. Shift-click still selects.
+- What is printed or saved is at the level the reader sees, and says which.
+- The page sends only the values picked. The Backend finds the level in the published version, so nobody opens a field you did not put there.
+- Build the Backend again and publish the insight to have it. Build again a desktop application that shows the insight.
+
 ## 2.1.329 — 2026-12-26
 
 **New: a visual can show a running total, a share or a difference instead of its totals.**

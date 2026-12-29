@@ -619,8 +619,10 @@ fn asking(side: &mut dyn ViewerSide) -> impl FnMut(&serde_json::Value) -> Result
 fn dashboard_data(side: &mut dyn ViewerSide, opened: &cobolt_forms::viewer_insight::OpenedInsight, page: &cobolt_insight::model::Page) -> Result<(cobolt_insight::player::PlayerDoc, cobolt_insight::paper::data::BoardData), String> {
     use cobolt_forms::viewer_insight as vi;
     use cobolt_insight::paper::data::{BoardData, Kept};
-    let doc = vi::page_document(opened)?;
+    let mut doc = vi::page_document(opened)?;
     let noted = side.get(vi::PRINTED_ROWS);
+    vi::go_down(&mut doc, &page.id, &noted);
+    let page = &doc.page(&page.id).map_err(|e| e.message)?.clone();
     let kept = Kept { cross: vi::printed_selections(&doc, page, &noted), slicers: vi::printed_slicers(&doc, &page.id, &noted, &view_prop(side, "InsightFilters"), &cobolt_forms::insight_paper::clock())? };
     let mut data = BoardData::start(&doc, page, kept);
     let version = opened.version.to_string();

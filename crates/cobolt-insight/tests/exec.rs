@@ -289,3 +289,35 @@ fn exec_a_visuals_calculations_replace_its_totals() {
     let hidden = shown(&[("regions", "*"), ("cognito:groups", "analysts-ne")], line(serde_json::json!({"measure": "margin", "calc": {"measure": "running"}})));
     assert_eq!(hidden, r#"[["Jan",null],["Mar",null],["Apr",null],["May",null],["Jun",null]]"#);
 }
+
+/// A reader who picked a value gets the level below it, of that value only: the Backend finds the level in the version's
+/// visual, so a page cannot name another field, and refuses a way the visual does not have.
+#[test]
+fn exec_a_level_below_is_of_the_value_picked() {
+    let p = project("drill");
+    let (page, donut, _) = ids();
+    let mut ins: serde_json::Value = serde_json::from_str(SAMPLE).unwrap();
+    let v = ins["pages"][0]["visuals"].as_array_mut().unwrap().iter_mut().find(|v| v["id"] == donut.as_str()).unwrap();
+    v["type"] = "column".into();
+    v["drill"] = serde_json::json!(["month"]);
+    v["calc"] = serde_json::json!({"measure": "share"});
+    std::fs::write(p.0.join("insights").join(ID).join("insight.cins"), ins.to_string()).unwrap();
+    let asked = |filters: &str| answer_planned(&p.0, &record(&page, &donut, filters), &claims(&[("regions", "*")]), &[], "", 0, Drafts::Served);
+
+    let (a, plan) = asked(r#"{"path":["Web"]}"#);
+    assert_eq!(a.status, STATUS_RUN, "{}", a.message);
+    let plan = plan.unwrap();
+    assert_eq!(plan.requests[0].filters, [Filter { field: "channel".into(), values: vec!["Web".into()], test: Test::Is }]);
+    let t = plan.combine(&[data_program(&plan.requests[0], &LEDGER, &LEDGER_ROWS)]).unwrap();
+    let t: serde_json::Value = serde_json::from_str(&t.to_json()).unwrap();
+    assert_eq!(t["columns"], serde_json::json!(["month", "revenue"]));
+    // Of the Web: Mar 107.10, Apr 300.30 and May 400.00, 807.40 in all.
+    let mut rows: Vec<String> = t["rows"].as_array().unwrap().iter().map(|r| r.to_string()).collect();
+    rows.sort();
+    assert_eq!(rows, [r#"["Apr",37.1935]"#, r#"["Mar",13.2648]"#, r#"["May",49.5417]"#], "shares of the level shown");
+
+    let (quoted, _) = asked(r#"{"path":["x' OR '1'='1"]}"#);
+    assert!(quoted.statement.contains("'x'' OR ''1''=''1'"), "{}", quoted.statement);
+    let (deeper, plan) = asked(r#"{"path":["Web","Mar"]}"#);
+    assert!(deeper.status == "90" && plan.is_none() && deeper.message.contains("has one level below its axis"), "{}", deeper.message);
+}
