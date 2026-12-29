@@ -1,0 +1,1459 @@
+code,title,division,division_title
+01,"Agricultural production, crops",A,"Agriculture, forestry, and fishing"
+0111,Wheat,A,"Agriculture, forestry, and fishing"
+0112,Rice,A,"Agriculture, forestry, and fishing"
+0115,Corn,A,"Agriculture, forestry, and fishing"
+0116,Soybeans,A,"Agriculture, forestry, and fishing"
+0119,"Cash Grains, n.e.c.",A,"Agriculture, forestry, and fishing"
+0131,Cotton,A,"Agriculture, forestry, and fishing"
+0132,Tobacco,A,"Agriculture, forestry, and fishing"
+0133,Sugarcane and Sugar Beets,A,"Agriculture, forestry, and fishing"
+0134,Irish Potatoes,A,"Agriculture, forestry, and fishing"
+0139,"Field Crops Except Cash Grains, n.e.c.",A,"Agriculture, forestry, and fishing"
+0161,Vegetables and Melons,A,"Agriculture, forestry, and fishing"
+0171,Berry Crops,A,"Agriculture, forestry, and fishing"
+0172,Grapes,A,"Agriculture, forestry, and fishing"
+0173,Tree Nuts,A,"Agriculture, forestry, and fishing"
+0174,Citrus Fruits,A,"Agriculture, forestry, and fishing"
+0175,Deciduous Tree Fruits,A,"Agriculture, forestry, and fishing"
+0179,"Fruits and Tree Nuts, n.e.c.",A,"Agriculture, forestry, and fishing"
+0181,Ornamental Floriculture and Nursery Products,A,"Agriculture, forestry, and fishing"
+0182,Food Crops Grown Under Cover,A,"Agriculture, forestry, and fishing"
+0191,"General Farms, Primarily Crop",A,"Agriculture, forestry, and fishing"
+02,"Agricultural production, livestock and animal specialties",A,"Agriculture, forestry, and fishing"
+0211,Beef Cattle Feedlots,A,"Agriculture, forestry, and fishing"
+0212,"Beef Cattle, Except Feedlots",A,"Agriculture, forestry, and fishing"
+0213,Hogs,A,"Agriculture, forestry, and fishing"
+0214,Sheep and Goats,A,"Agriculture, forestry, and fishing"
+0219,"General Livestock, Except Dairy and Poultry",A,"Agriculture, forestry, and fishing"
+0241,Dairy Farms,A,"Agriculture, forestry, and fishing"
+0251,"Broiler, Fryer, and Roaster Chickens",A,"Agriculture, forestry, and fishing"
+0252,Chicken Eggs,A,"Agriculture, forestry, and fishing"
+0253,Turkeys and Turkey Eggs,A,"Agriculture, forestry, and fishing"
+0254,Poultry Hatcheries,A,"Agriculture, forestry, and fishing"
+0259,"Poultry and Eggs, n.e.c.",A,"Agriculture, forestry, and fishing"
+0271,Fur-Bearing Animals and Rabbits,A,"Agriculture, forestry, and fishing"
+0272,Horses and Other Equines,A,"Agriculture, forestry, and fishing"
+0273,Animal Aquaculture,A,"Agriculture, forestry, and fishing"
+0279,"Animal Specialties, n.e.c.",A,"Agriculture, forestry, and fishing"
+0291,"General Farms, Primarily Livestock and Animal Specialties",A,"Agriculture, forestry, and fishing"
+07,Agricultural services,A,"Agriculture, forestry, and fishing"
+071,Soil preparation services,A,"Agriculture, forestry, and fishing"
+0711,Soil Preparation Services,A,"Agriculture, forestry, and fishing"
+072,Crop services,A,"Agriculture, forestry, and fishing"
+0721,"Crop Planting, Cultivating, and Protecting",A,"Agriculture, forestry, and fishing"
+0722,"Crop Harvesting, Primarily by Machine",A,"Agriculture, forestry, and fishing"
+0723,"Crop Preparation Services for Market, Except Cotton Ginning",A,"Agriculture, forestry, and fishing"
+0724,Cotton Ginning,A,"Agriculture, forestry, and fishing"
+074,Veterinary services,A,"Agriculture, forestry, and fishing"
+0741,Veterinary Services for Livestock,A,"Agriculture, forestry, and fishing"
+0742,Veterinary Services for Animal Specialties,A,"Agriculture, forestry, and fishing"
+075,"Animal services, except veterinary",A,"Agriculture, forestry, and fishing"
+0751,"Livestock Services, Except Veterinary",A,"Agriculture, forestry, and fishing"
+0752,"Animal Specialty Services, Except Veterinary",A,"Agriculture, forestry, and fishing"
+076,Farm labor and management services,A,"Agriculture, forestry, and fishing"
+0761,Farm Labor Contractors and Crew Leaders,A,"Agriculture, forestry, and fishing"
+0762,Farm Management Services,A,"Agriculture, forestry, and fishing"
+078,Landscape and horticultural services,A,"Agriculture, forestry, and fishing"
+0781,Landscape Counseling and Planning,A,"Agriculture, forestry, and fishing"
+0782,Lawn and Garden Services,A,"Agriculture, forestry, and fishing"
+0783,Ornamental Shrub and Tree Services,A,"Agriculture, forestry, and fishing"
+08,Forestry,A,"Agriculture, forestry, and fishing"
+0811,Timber Tracts,A,"Agriculture, forestry, and fishing"
+0831,Forest Nurseries and Gathering of Forest Products,A,"Agriculture, forestry, and fishing"
+0851,Forestry Services,A,"Agriculture, forestry, and fishing"
+09,"Fishing, hunting, and trapping",A,"Agriculture, forestry, and fishing"
+0912,Finfish,A,"Agriculture, forestry, and fishing"
+0913,Shellfish,A,"Agriculture, forestry, and fishing"
+0919,Miscellaneous Marine Products,A,"Agriculture, forestry, and fishing"
+0921,Fish Hatcheries and Preserves,A,"Agriculture, forestry, and fishing"
+0971,"Hunting and Trapping, and Game Propagation",A,"Agriculture, forestry, and fishing"
+10,Metal mining,B,Mining
+101,Iron ores,B,Mining
+1011,Iron Ores,B,Mining
+102,Copper ores,B,Mining
+1021,Copper Ores,B,Mining
+103,Lead and zinc ores,B,Mining
+1031,Lead and Zinc Ores,B,Mining
+104,Gold and silver ores,B,Mining
+1041,Gold Ores,B,Mining
+1044,Silver Ores,B,Mining
+106,"Ferroalloy ores, except vanadium",B,Mining
+1061,"Ferroalloy Ores, Except Vanadium",B,Mining
+108,Metal mining services,B,Mining
+1081,Metal Mining Services,B,Mining
+109,Miscellaneous metal ores,B,Mining
+1094,Uranium-Radium-Vanadium Ores,B,Mining
+1099,"Miscellaneous Metal Ores, n.e.c.",B,Mining
+12,Coal mining,B,Mining
+122,Bituminous coal and lignite mining,B,Mining
+1221,Bituminous Coal and Lignite Surface Mining,B,Mining
+1222,Bituminous Coal Underground Mining,B,Mining
+123,Anthracite mining,B,Mining
+1231,Anthracite Mining,B,Mining
+124,Coal mining services,B,Mining
+1241,Coal Mining Services,B,Mining
+13,Oil and gas extraction,B,Mining
+131,Crude petroleum and natural gas,B,Mining
+1311,Crude Petroleum and Natural Gas,B,Mining
+132,Natural gas liquids,B,Mining
+1321,Natural Gas Liquids,B,Mining
+138,Oil and gas field services,B,Mining
+1381,Drilling Oil and Gas Wells,B,Mining
+1382,Oil and Gas Field Exploration Services,B,Mining
+1389,"Oil and Gas Field Services, n.e.c.",B,Mining
+14,"Nonmetallic minerals, except fuels",B,Mining
+141,Dimension stone,B,Mining
+1411,Dimension Stone,B,Mining
+142,Crushed and broken stone,B,Mining
+1422,Crushed and Broken Limestone,B,Mining
+1423,Crushed and Broken Granite,B,Mining
+1429,"Crushed and Broken Stone, n.e.c.",B,Mining
+144,Sand and gravel,B,Mining
+1442,Construction Sand and Gravel,B,Mining
+1446,Industrial Sand,B,Mining
+145,"Clay, ceramic, and refractory minerals",B,Mining
+1455,Kaolin and Ball Clay,B,Mining
+1459,"Clay, Ceramic, and Refractory Minerals, n.e.c.",B,Mining
+147,Chemical and fertilizer minerals,B,Mining
+1474,"Potash, Soda, and Borate Minerals",B,Mining
+1475,Phosphate Rock,B,Mining
+1479,"Chemical and Fertilizer Mineral Mining, n.e.c.",B,Mining
+148,Nonmetallic minerals services,B,Mining
+1481,"Nonmetallic Minerals Services, Except Fuels",B,Mining
+149,Miscellaneous nonmetallic minerals,B,Mining
+1499,"Miscellaneous Nonmetallic Minerals, Except Fuels",B,Mining
+15,General contractors and operative builders,C,Construction
+151,General building contractors,C,Construction
+1521,General Contractors--Single Family Houses,C,Construction
+1522,General Contractors - Residential Buildings Other Than Single-Family,C,Construction
+153,Operative builders,C,Construction
+1531,Operative Builders,C,Construction
+1541,General Contractors Industrial Buildings and Warehouses,C,Construction
+1542,"General Contractors - Nonresidential Buildings, Other than Industrial Buildings and Warehouses",C,Construction
+16,"Heavy construction, except building",C,Construction
+161,Highway and street construction,C,Construction
+1611,"Highway and Street Construction, Except Elevated Highways",C,Construction
+162,"Heavy construction, except highway",C,Construction
+1622,"Bridge, Tunnel, and Elevated Highway Construction",C,Construction
+1623,"Water, Sewer, Pipeline, and Communications and Power Line Construction",C,Construction
+1629,"Heavy Construction, n.e.c.",C,Construction
+17,Special trade contractors,C,Construction
+171,"Plumbing, heating, air-conditioning",C,Construction
+1711,"Plumbing, Heating, and Air-Conditioning",C,Construction
+172,Painting and paper hanging,C,Construction
+1721,Painting and Paper Hanging,C,Construction
+173,Electrical work,C,Construction
+1731,Electrical Work,C,Construction
+174,"Masonry, stonework, and plastering",C,Construction
+1741,"Masonry, Stone Setting, and Other Stone Work",C,Construction
+1742,"Plastering, Drywall, Acoustical, and Insulation Work",C,Construction
+1743,"Terrazzo, Tile, Marble, and Mosaic Work",C,Construction
+175,Carpentry and floor work,C,Construction
+1751,Carpentry Work,C,Construction
+1752,"Floor Laying and Other Floor Work, n.e.c.",C,Construction
+176,"Roofing, siding, and sheet metal work",C,Construction
+1761,"Roofing, Siding, and Sheet Metal Work",C,Construction
+177,Concrete work,C,Construction
+1771,Concrete Work,C,Construction
+178,Water well drilling,C,Construction
+1781,Water Well Drilling,C,Construction
+179,Misc. special trade contractors,C,Construction
+1791,Structural Steel Erection,C,Construction
+1793,Glass and Glazing Work,C,Construction
+1794,Excavation Work,C,Construction
+1795,Wrecking and Demolition Work,C,Construction
+1796,"Installation or Erection of Building Equipment, n.e.c.",C,Construction
+1799,"Special Trade Contractors, n.e.c.",C,Construction
+20,Food and kindred products,D,Manufacturing
+201,Meat products,D,Manufacturing
+2011,Meat Packing Plants,D,Manufacturing
+2013,Sausages and Other Prepared Meat Products,D,Manufacturing
+2015,Poultry Slaughtering and Processing,D,Manufacturing
+202,Dairy products,D,Manufacturing
+2021,Creamery Butter,D,Manufacturing
+2022,"Natural, Processed, and Imitation Cheese",D,Manufacturing
+2023,"Dry, Condensed and Evaporated Dairy Products",D,Manufacturing
+2024,Ice Cream and Frozen Desserts,D,Manufacturing
+2026,Fluid Milk,D,Manufacturing
+203,Preserved fruits and vegetables,D,Manufacturing
+2032,Canned Specialties,D,Manufacturing
+2033,"Canned Fruits, Vegetables, Preserves, Jams, and Jellies",D,Manufacturing
+2034,"Dried and Dehydrated Fruits, Vegetables and Soup Mixes",D,Manufacturing
+2035,"Pickled Fruits and Vegetables, Vegetable Sauces and Seasonings, and Salad Dressings",D,Manufacturing
+2037,"Frozen Fruits, Fruit Juices, and Vegetables",D,Manufacturing
+2038,"Frozen Specialties, n.e.c.",D,Manufacturing
+204,Grain mill products,D,Manufacturing
+2041,Flour and Other Grain Mill Products,D,Manufacturing
+2043,Cereal Breakfast Foods,D,Manufacturing
+2044,Rice Milling,D,Manufacturing
+2045,Prepared Flour Mixes and Doughs,D,Manufacturing
+2046,Wet Corn Milling,D,Manufacturing
+2047,Dog and Cat Food,D,Manufacturing
+2048,"Prepared Feeds and Feed Ingredients for Animals and Fowls, Except Dogs and Cats",D,Manufacturing
+205,Bakery products,D,Manufacturing
+2051,"Bread and Other Bakery Products, Except Cookies and Crackers",D,Manufacturing
+2052,Cookies and Crackers,D,Manufacturing
+2053,"Frozen Bakery Products, Except Bread",D,Manufacturing
+206,Sugar and confectionery products,D,Manufacturing
+2061,"Cane Sugar, Except Refining",D,Manufacturing
+2062,Cane Sugar Refining,D,Manufacturing
+2063,Beet Sugar,D,Manufacturing
+2064,Candy and Other Confectionery Products,D,Manufacturing
+2066,Chocolate and Cocoa Products,D,Manufacturing
+2067,Chewing Gum,D,Manufacturing
+2068,Salted and Roasted Nuts and Seeds,D,Manufacturing
+207,Fats and oils,D,Manufacturing
+2074,Cottonseed Oil Mills,D,Manufacturing
+2075,Soybean Oil Mills,D,Manufacturing
+2076,"Vegetable Oil Mills, Except Corn, Cottonseed, and Soybean",D,Manufacturing
+2077,Animal and Marine Fats and Oils,D,Manufacturing
+2079,"Shortening, Table Oils, Margarine and Other Edible Fats and Oils, n.e.c.",D,Manufacturing
+208,Beverages,D,Manufacturing
+2082,Malt Beverages,D,Manufacturing
+2083,Malt,D,Manufacturing
+2084,"Wines, Brandy, and Brandy Spirits",D,Manufacturing
+2085,Distilled and Blended Liquors,D,Manufacturing
+2086,Bottled and Canned Soft Drinks and Carbonated Water,D,Manufacturing
+2087,"Flavoring Extracts and Flavoring Syrups, n.e.c.",D,Manufacturing
+209,Misc. food and kindred products,D,Manufacturing
+2091,Canned and Cured Fish and Seafoods,D,Manufacturing
+2092,Prepared Fresh or Frozen Fish and Seafoods,D,Manufacturing
+2095,Roasted Coffee,D,Manufacturing
+2096,"Potato Chips, Corn Chips, and Similar Snacks",D,Manufacturing
+2097,Manufactured Ice,D,Manufacturing
+2098,"Macaroni, Spaghetti, Vermicelli and Noodles",D,Manufacturing
+2099,"Food Preparations, n.e.c.",D,Manufacturing
+21,Tobacco products,D,Manufacturing
+211,Cigarettes,D,Manufacturing
+2111,Cigarettes,D,Manufacturing
+212,Cigars,D,Manufacturing
+2121,Cigars,D,Manufacturing
+213,Chewing and smoking tobacco,D,Manufacturing
+2131,Chewing and Smoking Tobacco and Snuff,D,Manufacturing
+214,Tobacco stemming and redrying,D,Manufacturing
+2141,Tobacco Stemming and Redrying,D,Manufacturing
+22,Textile mill products,D,Manufacturing
+221,"Broadwoven fabric mills, cotton",D,Manufacturing
+2211,"Broadwoven Fabric Mills, Cotton",D,Manufacturing
+222,"Broadwoven fabric mills, manmade",D,Manufacturing
+2221,"Broadwoven Fabric Mills, Manmade Fiber and Silk",D,Manufacturing
+223,"Broadwoven fabric mills, wool",D,Manufacturing
+2231,"Broadwoven Fabric Mills, Wool",D,Manufacturing
+224,Narrow fabric mills,D,Manufacturing
+2241,"Narrow Fabric and Other Smallware Mills: Cotton, Wool, Silk and Manmade Fiber",D,Manufacturing
+225,Knitting mills,D,Manufacturing
+2251,"Women’s Full-Length and Knee-Length Hosiery, Except Socks",D,Manufacturing
+2252,"Hosiery, n.e.c.",D,Manufacturing
+2253,Knit Outerwear Mills,D,Manufacturing
+2254,Knit Underwear and Nightwear Mills,D,Manufacturing
+2257,Weft Knit Fabric Mills,D,Manufacturing
+2258,Lace and Warp Knit Fabric Mills,D,Manufacturing
+2259,"Knitting Mills, n.e.c.",D,Manufacturing
+226,"Textile finishing, except wool",D,Manufacturing
+2261,Finishers of Broadwoven Fabrics of Cotton,D,Manufacturing
+2262,Finishers of Broadwoven Fabrics of Manmade Fiber and Silk,D,Manufacturing
+2269,"Finishers of Textiles, n.e.c.",D,Manufacturing
+227,Carpets and rugs,D,Manufacturing
+2273,Carpets and Rugs,D,Manufacturing
+228,Yarn and thread mills,D,Manufacturing
+2281,Yarn Spinning Mills,D,Manufacturing
+2282,"Yarn Texturizing, Throwing, Twisting and Winding Mills",D,Manufacturing
+2284,Thread Mills,D,Manufacturing
+229,Miscellaneous textile goods,D,Manufacturing
+2295,"Coated Fabrics, Not Rubberized",D,Manufacturing
+2296,Tire Cord and Fabrics,D,Manufacturing
+2297,Nonwoven Fabrics,D,Manufacturing
+2298,Cordage and Twine,D,Manufacturing
+2299,"Textile Goods, n.e.c.",D,Manufacturing
+23,Apparel and other textile products,D,Manufacturing
+231,Men's and boys' suits and coats,D,Manufacturing
+2311,"Men’s and Boys’ Suits, Coats, and Overcoats",D,Manufacturing
+232,Men's and boys' furnishings,D,Manufacturing
+2321,"Men’s and Boys’ Shirts, Except Work Shirts",D,Manufacturing
+2322,Men’s and Boys’ Underwear and Nightwear,D,Manufacturing
+2323,Men's and Boys' Neckwear,D,Manufacturing
+2325,Men’s and Boys’ Separate Trousers and Slacks,D,Manufacturing
+2326,Men’s and Boys’ Work Clothing,D,Manufacturing
+2329,"Men’s and Boys’ Clothing, n.e.c.",D,Manufacturing
+233,Women's and misses' outerwear,D,Manufacturing
+2331,"Women’s, Misses’, and Juniors’ Blouses and Shirts",D,Manufacturing
+2335,"Women’s, Misses’, and Juniors’ Dresses",D,Manufacturing
+2337,"Women’s, Misses’, and Juniors’ Suits, Skirts, and Coats",D,Manufacturing
+2339,"Women’s, Misses’, and Juniors’ Outerwear, n.e.c.",D,Manufacturing
+234,Women's and children's undergarments,D,Manufacturing
+2341,"Women’s, Misses’, Children’s, and Infants’ Underwear and Nightwear",D,Manufacturing
+2342,"Brassieres, Girdles, and Allied Garments",D,Manufacturing
+235,"Hats, caps, and millinery",D,Manufacturing
+2353,"Hats, Caps, and Millinery",D,Manufacturing
+236,Girls' and children's outerwear,D,Manufacturing
+2361,"Girls’, Children’s, and Infants’ Dresses, Blouses, and Shirts",D,Manufacturing
+2369,"Girls’, Children’s, and Infants’ Outerwear, n.e.c.",D,Manufacturing
+237,Fur goods,D,Manufacturing
+2371,Fur Goods,D,Manufacturing
+238,Miscellaneous apparel and accessories,D,Manufacturing
+2381,"Dress and Work Gloves, Except Knit and All-Leather",D,Manufacturing
+2384,Robes and Dressing Gowns,D,Manufacturing
+2385,Waterproof Outerwear,D,Manufacturing
+2386,Leather and Sheep-Lined Clothing,D,Manufacturing
+2387,Apparel Belts,D,Manufacturing
+2389,"Apparel and Accessories, n.e.c.",D,Manufacturing
+239,Misc. fabricated textile products,D,Manufacturing
+2391,Curtains and Draperies,D,Manufacturing
+2392,"Housefurnishings, Except Curtains and Draperies",D,Manufacturing
+2393,Textile Bags,D,Manufacturing
+2394,Canvas and Related Products,D,Manufacturing
+2395,"Pleating, Decorative and Novelty Stitching, and Tucking for the Trade",D,Manufacturing
+2396,"Automotive Trimmings, Apparel Findings, and Related Products",D,Manufacturing
+2397,Schiffli Machine Embroideries,D,Manufacturing
+2399,"Fabricated Textile Products, n.e.c.",D,Manufacturing
+24,Lumber and wood products,D,Manufacturing
+241,Logging,D,Manufacturing
+2411,Logging,D,Manufacturing
+242,Sawmills and planing mills,D,Manufacturing
+2421,"Sawmills and Planing Mills, General",D,Manufacturing
+2426,Hardwood Dimension and Flooring Mills,D,Manufacturing
+2429,"Special Product Sawmills, n.e.c.",D,Manufacturing
+243,"Millwork, plywood and structural members",D,Manufacturing
+2431,Millwork,D,Manufacturing
+2434,Wood Kitchen Cabinets,D,Manufacturing
+2435,Hardwood Veneer and Plywood,D,Manufacturing
+2436,Softwood Veneer and Plywood,D,Manufacturing
+2439,"Structural Wood Members, n.e.c.",D,Manufacturing
+244,Wood containers,D,Manufacturing
+2441,Nailed and Lock Corner Wood Boxes and Shook,D,Manufacturing
+2448,Wood Pallets and Skids,D,Manufacturing
+2449,"Wood Containers, n.e.c.",D,Manufacturing
+245,Wood buildings and mobile homes,D,Manufacturing
+2451,Mobile Homes,D,Manufacturing
+2452,Prefabricated Wood Buildings and Components,D,Manufacturing
+249,Miscellaneous wood products,D,Manufacturing
+2491,Wood Preserving,D,Manufacturing
+2493,Reconstituted Wood Products,D,Manufacturing
+2499,"Wood Products, n.e.c.",D,Manufacturing
+25,Furniture and fixtures,D,Manufacturing
+251,Household furniture,D,Manufacturing
+2511,"Wood Household Furniture, Except Upholstered",D,Manufacturing
+2512,"Wood Household Furniture, Upholstered",D,Manufacturing
+2514,Metal Household Furniture,D,Manufacturing
+2515,"Mattresses, Foundations, and Convertible Beds",D,Manufacturing
+2517,"Wood Television, Radio, Phonograph, and Sewing Machine Cabinets",D,Manufacturing
+2519,"Household Furniture, n.e.c.",D,Manufacturing
+252,Office furniture,D,Manufacturing
+2521,Wood Office Furniture,D,Manufacturing
+2522,"Office Furniture, Except Wood",D,Manufacturing
+253,Public building and related furniture,D,Manufacturing
+2531,Public Building and Related Furniture,D,Manufacturing
+254,Partitions and fixtures,D,Manufacturing
+2541,"Wood Office and Store Fixtures, Partitions, Shelving, and Lockers",D,Manufacturing
+2542,"Office and Store Fixtures, Partitions, Shelving, and Lockers, Except Wood",D,Manufacturing
+259,Miscellaneous furniture and fixtures,D,Manufacturing
+2591,Drapery Hardware and Window Blinds and Shades,D,Manufacturing
+2599,"Furniture and Fixtures, n.e.c.",D,Manufacturing
+26,Paper and allied products,D,Manufacturing
+261,Pulp mills,D,Manufacturing
+2611,Pulp Mills,D,Manufacturing
+262,Paper mills,D,Manufacturing
+2621,Paper Mills,D,Manufacturing
+263,Paperboard mills,D,Manufacturing
+2631,Paperboard Mills,D,Manufacturing
+265,Paperboard containers and boxes,D,Manufacturing
+2652,Setup Paperboard Boxes,D,Manufacturing
+2653,Corrugated and Solid Fiber Boxes,D,Manufacturing
+2655,"Fiber Cans, Tubes, Drums, and Similar Products",D,Manufacturing
+2656,"Sanitary Food Containers, Except Folding",D,Manufacturing
+2657,"Folding Paperboard Boxes, Including Sanitary",D,Manufacturing
+267,Misc. converted paper products,D,Manufacturing
+2671,"Packaging Paper and Plastics Film, Coated and Laminated",D,Manufacturing
+2672,"Coated and Laminated Paper, n.e.c.",D,Manufacturing
+2673,"Plastics, Foil, and Coated Paper Bags",D,Manufacturing
+2674,Uncoated Paper and Multiwall Bags,D,Manufacturing
+2675,Die-Cut Paper and Paperboard and Cardboard,D,Manufacturing
+2676,Sanitary Paper Products,D,Manufacturing
+2677,Envelopes,D,Manufacturing
+2678,"Stationery, Tablets, and Related Products",D,Manufacturing
+2679,"Converted Paper and Paperboard Products, n.e.c.",D,Manufacturing
+27,Printing and publishing,D,Manufacturing
+271,Newspapers,D,Manufacturing
+2711,"Newspapers: Publishing, or Publishing and Printing",D,Manufacturing
+272,Periodicals,D,Manufacturing
+2721,"Periodicals: Publishing, or Publishing and Printing",D,Manufacturing
+273,Books,D,Manufacturing
+2731,"Books: Publishing, or Publishing and Printing",D,Manufacturing
+2732,Book Printing,D,Manufacturing
+274,Miscellaneous publishing,D,Manufacturing
+2741,Miscellaneous Publishing,D,Manufacturing
+275,Commercial printing,D,Manufacturing
+2752,"Commercial Printing, Lithographic",D,Manufacturing
+2754,"Commercial Printing, Gravure",D,Manufacturing
+2759,"Commercial Printing, n.e.c.",D,Manufacturing
+276,Manifold business forms,D,Manufacturing
+2761,Manifold Business Forms,D,Manufacturing
+277,Greeting cards,D,Manufacturing
+2771,Greeting Cards,D,Manufacturing
+278,Blankbooks and bookbinding,D,Manufacturing
+2782,"Blankbooks, Looseleaf Binders and Devices",D,Manufacturing
+2789,Bookbinding and Related Work,D,Manufacturing
+279,Printing trade services,D,Manufacturing
+2791,Typesetting,D,Manufacturing
+2796,Platemaking and Related Services,D,Manufacturing
+28,Chemicals and allied products,D,Manufacturing
+281,Industrial inorganic chemicals,D,Manufacturing
+2812,Alkalies and Chlorine,D,Manufacturing
+2813,Industrial Gases,D,Manufacturing
+2816,Inorganic Pigments,D,Manufacturing
+2819,"Industrial Inorganic Chemicals, n.e.c.",D,Manufacturing
+282,Plastics materials and synthetics,D,Manufacturing
+2821,"Plastics Materials, Synthetic and Resins, and Nonvulcanizable Elastomers",D,Manufacturing
+2822,Synthetic Rubber,D,Manufacturing
+2823,Cellulosic Manmade Fibers,D,Manufacturing
+2824,"Manmade Organic Fibers, Except Cellulosic",D,Manufacturing
+283,Drugs,D,Manufacturing
+2833,Medicinal Chemicals and Botanical Products,D,Manufacturing
+2834,Pharmaceutical Preparations,D,Manufacturing
+2835,In Vitro and In Vivo Diagnostic Substances,D,Manufacturing
+2836,"Biological Products, Except Diagnostic Substances",D,Manufacturing
+284,"Soap, cleaners, and toilet goods",D,Manufacturing
+2841,"Soaps and Other Detergents, Except Specialty Cleaners",D,Manufacturing
+2842,"Specialty Cleaning, Polishing, and Sanitation Preparations",D,Manufacturing
+2843,"Surface Active Agents, Finishing Agents, Sulfonated Oils, and Assistants",D,Manufacturing
+2844,"Perfumes, Cosmetics, and Other Toilet Preparations",D,Manufacturing
+285,Paints and allied products,D,Manufacturing
+2851,"Paints, Varnishes, Lacquers, Enamels and Allied Products",D,Manufacturing
+286,Industrial organic chemicals,D,Manufacturing
+2861,Gum and Wood Chemicals,D,Manufacturing
+2865,Cyclic Organic Crudes and Intermediates and Organic Dyes and Pigments,D,Manufacturing
+2869,"Industrial Organic Chemicals, n.e.c.",D,Manufacturing
+287,Agricultural chemicals,D,Manufacturing
+2873,Nitrogenous Fertilizers,D,Manufacturing
+2874,Phosphatic Fertilizers,D,Manufacturing
+2875,"Fertilizers, Mixing Only",D,Manufacturing
+2879,"Pesticides and Agricultural Chemicals, n.e.c.",D,Manufacturing
+289,Miscellaneous chemical products,D,Manufacturing
+2891,Adhesives and Sealants,D,Manufacturing
+2892,Explosives,D,Manufacturing
+2893,Printing Ink,D,Manufacturing
+2895,Carbon Black,D,Manufacturing
+2899,"Chemicals and Chemical Preparations, n.e.c.",D,Manufacturing
+29,Petroleum and coal products,D,Manufacturing
+291,Petroleum refining,D,Manufacturing
+2911,Petroleum Refining,D,Manufacturing
+295,Asphalt paving and roofing materials,D,Manufacturing
+2951,Asphalt Paving Mixtures and Blocks,D,Manufacturing
+2952,Asphalt Felts and Coatings,D,Manufacturing
+299,Misc. petroleum and coal products,D,Manufacturing
+2992,Lubricating Oils and Greases,D,Manufacturing
+2999,"Products of Petroleum and Coal, n.e.c.",D,Manufacturing
+30,Rubber and miscellaneous plastics products,D,Manufacturing
+301,Tires and inner tubes,D,Manufacturing
+3011,Tires and Inner Tubes,D,Manufacturing
+302,Rubber and plastics footwear,D,Manufacturing
+3021,Rubber and Plastics Footwear,D,Manufacturing
+305,Hose and belting and gaskets and packing,D,Manufacturing
+3052,Rubber and Plastics Hose and Belting,D,Manufacturing
+3053,"Gaskets, Packing, and Sealing Devices",D,Manufacturing
+306,"Fabricated rubber products, n.e.c.",D,Manufacturing
+3061,"Molded, Extruded, and Lathe-Cut Mechanical Rubber Goods",D,Manufacturing
+3069,"Fabricated Rubber Products, n.e.c.",D,Manufacturing
+308,"Miscellaneous plastics products, n.e.c.",D,Manufacturing
+3081,Unsupported Plastics Film and Sheet,D,Manufacturing
+3082,Unsupported Plastics Profile Shapes,D,Manufacturing
+3083,"Laminated Plastics Plate, Sheet, and Profile Shapes",D,Manufacturing
+3084,Plastics Pipe,D,Manufacturing
+3085,Plastics Bottles,D,Manufacturing
+3086,Plastics Foam Products,D,Manufacturing
+3087,Custom Compounding of Purchased Plastics Resins,D,Manufacturing
+3088,Plastics Plumbing Fixtures,D,Manufacturing
+3089,"Plastics Products, n.e.c.",D,Manufacturing
+31,Leather and leather products,D,Manufacturing
+311,Leather tanning and finishing,D,Manufacturing
+3111,Leather Tanning and Finishing,D,Manufacturing
+313,Footwear cut stock,D,Manufacturing
+3131,Boot and Shoe Cut Stock and Findings,D,Manufacturing
+314,"Footwear, except rubber",D,Manufacturing
+3142,House Slippers,D,Manufacturing
+3143,"Men’s Footwear, Except Athletic",D,Manufacturing
+3144,"Women’s Footwear, Except Athletic",D,Manufacturing
+3149,"Footwear, Except Rubber, n.e.c.",D,Manufacturing
+315,Leather gloves and mittens,D,Manufacturing
+3151,Leather Gloves and Mittens,D,Manufacturing
+316,Luggage,D,Manufacturing
+3161,Luggage,D,Manufacturing
+317,Handbags and personal leather goods,D,Manufacturing
+3171,Women’s Handbags and Purses,D,Manufacturing
+3172,"Personal Leather Goods, Except Women's Handbags and Purses",D,Manufacturing
+319,"Leather goods, n.e.c.",D,Manufacturing
+3199,"Leather Goods, n.e.c.",D,Manufacturing
+32,"Stone, clay, and glass products",D,Manufacturing
+321,Flat glass,D,Manufacturing
+3211,Flat Glass,D,Manufacturing
+322,"Glass and glassware, pressed or blown",D,Manufacturing
+3221,Glass Containers,D,Manufacturing
+3229,"Pressed and Blown Glass and Glassware, n.e.c.",D,Manufacturing
+323,Products of purchased glass,D,Manufacturing
+3231,Glass Products Made of Purchased Glass,D,Manufacturing
+324,"Cement, hydraulic",D,Manufacturing
+3241,"Cement, Hydraulic",D,Manufacturing
+325,Structural clay products,D,Manufacturing
+3251,Brick and Structural Clay Tile,D,Manufacturing
+3253,Ceramic Wall and Floor Tile,D,Manufacturing
+3255,Clay Refractories,D,Manufacturing
+3259,"Structural Clay Products, n.e.c.",D,Manufacturing
+326,Pottery and related products,D,Manufacturing
+3261,Vitreous China Plumbing Fixtures and China and Earthenware Fittings and Bathroom Accessories,D,Manufacturing
+3262,Vitreous China Table and Kitchen Articles,D,Manufacturing
+3263,Fine Earthenware Table and Kitchen Articles,D,Manufacturing
+3264,Porcelain Electrical Supplies,D,Manufacturing
+3269,"Pottery Products, n.e.c.",D,Manufacturing
+327,"Concrete, gypsum, and plaster products",D,Manufacturing
+3271,Concrete Block and Brick,D,Manufacturing
+3272,"Concrete Products, Except Block and Brick",D,Manufacturing
+3273,Ready-Mixed Concrete,D,Manufacturing
+3274,Lime,D,Manufacturing
+3275,Gypsum Products,D,Manufacturing
+328,Cut stone and stone products,D,Manufacturing
+3281,Cut Stone and Stone Products,D,Manufacturing
+329,Misc. nonmetallic mineral products,D,Manufacturing
+3291,Abrasive Products,D,Manufacturing
+3292,Asbestos Products,D,Manufacturing
+3295,"Minerals and Earths, Ground or Otherwise Treated",D,Manufacturing
+3296,Mineral Wool,D,Manufacturing
+3297,Nonclay Refractories,D,Manufacturing
+3299,"Nonmetallic Mineral Products, n.e.c.",D,Manufacturing
+33,Primary metal industries,D,Manufacturing
+331,Blast furnace and basic steel products,D,Manufacturing
+3312,"Steel Works, Blast Furnaces, and Rolling Mills",D,Manufacturing
+3313,"Electrometallurgical Products, Except Steel",D,Manufacturing
+3315,Steel Wiredrawing and Steel Nails and Spikes,D,Manufacturing
+3316,"Cold-Rolled Steel Sheet, Strip, and Bars",D,Manufacturing
+3317,Steel Pipe and Tubes,D,Manufacturing
+332,Iron and steel foundries,D,Manufacturing
+3321,Gray and Ductile Iron Foundries,D,Manufacturing
+3322,Malleable Iron Foundries,D,Manufacturing
+3324,Steel Investment Foundries,D,Manufacturing
+3325,"Steel Foundries, n.e.c.",D,Manufacturing
+333,Primary nonferrous metals,D,Manufacturing
+3331,Primary Smelting and Refining of Copper,D,Manufacturing
+3334,Primary Production of Aluminum,D,Manufacturing
+3339,"Primary Smelting and Refining of Nonferrous Metals, Except Copper and Aluminum",D,Manufacturing
+334,Secondary nonferrous metals,D,Manufacturing
+3341,Secondary Smelting and Refining of Nonferrous Metals,D,Manufacturing
+335,Nonferrous rolling and drawing,D,Manufacturing
+3351,"Rolling, Drawing, and Extruding of Copper",D,Manufacturing
+3353,"Aluminum Sheet, Plate, and Foil",D,Manufacturing
+3354,Aluminum Extruded Products,D,Manufacturing
+3355,"Aluminum Rolling and Drawing, n.e.c.",D,Manufacturing
+3356,"Rolling, Drawing, and Extruding of Nonferrous Metals, Except Copper and Aluminum",D,Manufacturing
+3357,Drawing and Insulating of Nonferrous Wire,D,Manufacturing
+336,Nonferrous foundries (castings),D,Manufacturing
+3363,Aluminum Die-Castings,D,Manufacturing
+3364,"Nonferrous Die-Castings, Except Aluminum",D,Manufacturing
+3365,Aluminum Foundries,D,Manufacturing
+3366,Copper Foundries,D,Manufacturing
+3369,"Nonferrous Foundries, Except Aluminum and Copper",D,Manufacturing
+339,Miscellaneous primary metal products,D,Manufacturing
+3398,Metal Heat Treating,D,Manufacturing
+3399,"Primary Metal Products, n.e.c.",D,Manufacturing
+34,Fabricated metal products,D,Manufacturing
+341,Metal cans and shipping containers,D,Manufacturing
+3411,Metal Cans,D,Manufacturing
+3412,"Metal Shipping Barrels, Drums, Kegs, and Pails",D,Manufacturing
+342,"Cutlery, handtools, and hardware",D,Manufacturing
+3421,Cutlery,D,Manufacturing
+3423,"Hand and Edge Tools, Except Machine Tools and Handsaws",D,Manufacturing
+3425,Saw Blades and Handsaws,D,Manufacturing
+3429,"Hardware, n.e.c.",D,Manufacturing
+343,"Plumbing and heating, except electric",D,Manufacturing
+3431,Enameled Iron and Metal Sanitary Ware,D,Manufacturing
+3432,Plumbing Fixture Fittings and Trim,D,Manufacturing
+3433,"Heating Equipment, Except Electric and Warm Air Furnaces",D,Manufacturing
+344,Fabricated structural metal products,D,Manufacturing
+3441,Fabricated Structural Metal,D,Manufacturing
+3442,"Metal Doors, Sash, Frames, Molding, and Trim",D,Manufacturing
+3443,Fabricated Plate Work,D,Manufacturing
+3444,Sheet Metal Work,D,Manufacturing
+3446,Architectural and Ornamental Metal Work,D,Manufacturing
+3448,Prefabricated Metal Buildings and Components,D,Manufacturing
+3449,Miscellaneous Structural Metal Work,D,Manufacturing
+345,"Screw machine products, bolts, etc.",D,Manufacturing
+3451,Screw Machine Products,D,Manufacturing
+3452,"Bolts, Nuts, Screws, Rivets, and Washers",D,Manufacturing
+346,Metal forgings and stampings,D,Manufacturing
+3462,Iron and Steel Forgings,D,Manufacturing
+3463,Nonferrous Forgings,D,Manufacturing
+3465,Automotive Stampings,D,Manufacturing
+3466,Crowns and Closures,D,Manufacturing
+3469,"Metal Stampings, n.e.c.",D,Manufacturing
+347,"Metal services, n.e.c.",D,Manufacturing
+3471,"Electroplating, Plating, Polishing, Anodizing, and Coloring",D,Manufacturing
+3479,"Coating, Engraving, and Allied Services, n.e.c.",D,Manufacturing
+348,"Ordnance and accessories, n.e.c.",D,Manufacturing
+3482,Small Arms Ammunition,D,Manufacturing
+3483,"Ammunition, Except for Small Arms",D,Manufacturing
+3484,Small Arms,D,Manufacturing
+3489,"Ordnance and Accessories, n.e.c.",D,Manufacturing
+349,Misc. fabricated metal products,D,Manufacturing
+3491,Industrial Valves,D,Manufacturing
+3492,Fluid Power Valves and Hose Fittings,D,Manufacturing
+3493,"Steel Springs, Except Wire",D,Manufacturing
+3494,"Valves and Pipe Fittings, n.e.c.",D,Manufacturing
+3495,Wire Springs,D,Manufacturing
+3496,Miscellaneous Fabricated Wire Products,D,Manufacturing
+3497,Metal Foil and Leaf,D,Manufacturing
+3498,Fabricated Pipe and Pipe Fittings,D,Manufacturing
+3499,"Fabricated Metal Products, n.e.c.",D,Manufacturing
+35,Industrial machinery and equipment,D,Manufacturing
+351,Engines and turbines,D,Manufacturing
+3511,"Steam, Gas, and Hydraulic Turbines, and Turbine Generator Set Units",D,Manufacturing
+3519,"Internal Combustion Engines, n.e.c.",D,Manufacturing
+352,Farm and garden machinery,D,Manufacturing
+3523,Farm Machinery and Equipment,D,Manufacturing
+3524,Lawn and Garden Tractors and Home Lawn and Garden Equipment,D,Manufacturing
+353,Construction and related machinery,D,Manufacturing
+3531,Construction Machinery and Equipment,D,Manufacturing
+3532,"Mining Machinery and Equipment, Except Oil and Gas Field Machinery and Equipment",D,Manufacturing
+3533,Oil and Gas Field Machinery and Equipment,D,Manufacturing
+3534,Elevators and Moving Stairways,D,Manufacturing
+3535,Conveyors and Conveying Equipment,D,Manufacturing
+3536,"Overhead Traveling Cranes, Hoists, and Monorail Systems",D,Manufacturing
+3537,"Industrial Trucks, Tractors, Trailers, and Stackers",D,Manufacturing
+354,Metalworking machinery,D,Manufacturing
+3541,"Machine Tools, Metal Cutting Types",D,Manufacturing
+3542,"Machine Tools, Metal Forming Type",D,Manufacturing
+3543,Industrial Patterns,D,Manufacturing
+3544,"Special Dies and Tools, Die Sets, Jigs and Fixtures, and Industrial Molds",D,Manufacturing
+3545,"Cutting Tools, Machine Tool Accessories, and Machinist Precision Measuring Devices",D,Manufacturing
+3546,Power-Driven Handtools,D,Manufacturing
+3547,Rolling Mill Machinery and Equipment,D,Manufacturing
+3548,Electric and Gas Welding and Soldering Equipment,D,Manufacturing
+3549,"Metalworking Machinery, n.e.c.",D,Manufacturing
+355,Special industry machinery,D,Manufacturing
+3552,Textile Machinery,D,Manufacturing
+3553,Woodworking Machinery,D,Manufacturing
+3554,Paper Industries Machinery,D,Manufacturing
+3555,Printing Trades Machinery and Equipment,D,Manufacturing
+3556,Food Products Machinery,D,Manufacturing
+3559,"Special Industry Machinery, n.e.c.",D,Manufacturing
+356,General industrial machinery,D,Manufacturing
+3561,Pumps and Pumping Equipment,D,Manufacturing
+3562,Ball and Roller Bearings,D,Manufacturing
+3563,Air and Gas Compressors,D,Manufacturing
+3564,Industrial and Commercial Fans and Blowers and Air Purification Equipment,D,Manufacturing
+3565,Packaging Machinery,D,Manufacturing
+3566,"Speed Changers, Industrial High-Speed Drives, and Gears",D,Manufacturing
+3567,Industrial Process Furnaces and Ovens,D,Manufacturing
+3568,"Mechanical Power Transmission Equipment, n.e.c.",D,Manufacturing
+3569,"General Industrial Machinery and Equipment, n.e.c.",D,Manufacturing
+357,Computer and office equipment,D,Manufacturing
+3571,Electronic Computers,D,Manufacturing
+3572,Computer Storage Devices,D,Manufacturing
+3575,Computer Terminals,D,Manufacturing
+3577,"Computer Peripheral Equipment, n.e.c.",D,Manufacturing
+3578,"Calculating and Accounting Machines, Except Electronic Computers",D,Manufacturing
+3579,"Office Machines, n.e.c.",D,Manufacturing
+358,Refrigeration and service machinery,D,Manufacturing
+3581,Automatic Vending Machines,D,Manufacturing
+3582,"Commercial Laundry, Drycleaning, and Pressing Machines",D,Manufacturing
+3585,Air-Conditioning and Warm Air Heating Equipment and Commercial and Industrial Refrigeration Equipment,D,Manufacturing
+3586,Measuring and Dispensing Pumps,D,Manufacturing
+3589,"Service Industry Machinery, n.e.c.",D,Manufacturing
+359,"Industrial machinery, n.e.c.",D,Manufacturing
+3592,"Carburetors, Pistons, Piston Rings, and Valves",D,Manufacturing
+3593,Fluid Power Cylinders and Actuators,D,Manufacturing
+3594,Fluid Power Pumps and Motors,D,Manufacturing
+3596,"Scales and Balances, Except Laboratory",D,Manufacturing
+3599,"Industrial and Commercial Machinery and Equipment, n.e.c.",D,Manufacturing
+36,Electronic and other electronic equipment,D,Manufacturing
+361,Electric distribution equipment,D,Manufacturing
+3612,"Power, Distribution, and Specialty Transformers",D,Manufacturing
+3613,Switchgear and Switchboard Apparatus,D,Manufacturing
+362,Electrical industrial apparatus,D,Manufacturing
+3621,Motors and Generators,D,Manufacturing
+3624,Carbon and Graphite Products,D,Manufacturing
+3625,Relays and Industrial Controls,D,Manufacturing
+3629,"Electrical Industrial Apparatus, n.e.c.",D,Manufacturing
+363,Household appliances,D,Manufacturing
+3631,Household Cooking Equipment,D,Manufacturing
+3632,Household Refrigerators and Home and Farm Freezers,D,Manufacturing
+3633,Household Laundry Equipment,D,Manufacturing
+3634,Electric Housewares and Fans,D,Manufacturing
+3635,Household Vacuum Cleaners,D,Manufacturing
+3639,"Household Appliances, n.e.c.",D,Manufacturing
+364,Electric lighting and wiring equipment,D,Manufacturing
+3641,Electric Lamp Bulbs and Tubes,D,Manufacturing
+3643,Current-Carrying Wiring Devices,D,Manufacturing
+3644,Noncurrent-Carrying Wiring Devices,D,Manufacturing
+3645,Residential Electric Lighting Fixtures,D,Manufacturing
+3646,"Commercial, Industrial, and Institutional Electric Lighting Fixtures",D,Manufacturing
+3647,Vehicular Lighting Equipment,D,Manufacturing
+3648,"Lighting Equipment, n.e.c.",D,Manufacturing
+365,Household audio and video equipment,D,Manufacturing
+3651,Household Audio and Video Equipment,D,Manufacturing
+3652,Phonograph Records and Prerecorded Audio Tapes and Disks,D,Manufacturing
+366,Communications equipment,D,Manufacturing
+3661,Telephone and Telegraph Apparatus,D,Manufacturing
+3663,Radio and Television Broadcasting and Communications Equipment,D,Manufacturing
+3669,"Communications Equipment, n.e.c.",D,Manufacturing
+367,Electronic components and accessories,D,Manufacturing
+3671,Electron Tubes,D,Manufacturing
+3672,Printed Circuit Boards,D,Manufacturing
+3674,Semiconductors and Related Devices,D,Manufacturing
+3675,Electronic Capacitors,D,Manufacturing
+3676,Electronic Resistors,D,Manufacturing
+3677,"Electronic Coils, Transformers, and Other Inductors",D,Manufacturing
+3678,Electronic Connectors,D,Manufacturing
+3679,"Electronic Components, n.e.c.",D,Manufacturing
+369,Misc. electrical equipment and supplies,D,Manufacturing
+3691,Storage Batteries,D,Manufacturing
+3692,"Primary Batteries, Dry and Wet",D,Manufacturing
+3694,Electrical Equipment for Internal Combustion Engines,D,Manufacturing
+3695,Magnetic and Optical Recording Media,D,Manufacturing
+3699,"Electrical Machinery Equipment, and Supplies, n.e.c.",D,Manufacturing
+37,Transportation equipment,D,Manufacturing
+371,Motor vehicles and equipment,D,Manufacturing
+3711,Motor Vehicles and Passenger Car Bodies,D,Manufacturing
+3713,Truck and Bus Bodies,D,Manufacturing
+3714,Motor Vehicle Parts and Accessories,D,Manufacturing
+3715,Truck Trailers,D,Manufacturing
+3716,Motor Homes,D,Manufacturing
+372,Aircraft and parts,D,Manufacturing
+3721,Aircraft,D,Manufacturing
+3724,Aircraft Engines and Engine Parts,D,Manufacturing
+3728,"Aircraft Parts and Auxiliary Equipment, n.e.c.",D,Manufacturing
+373,Ship and boat building and repairing,D,Manufacturing
+3731,Ship Building and Repairing,D,Manufacturing
+3732,Boat Building and Repairing,D,Manufacturing
+374,Railroad equipment,D,Manufacturing
+3743,Railroad Equipment,D,Manufacturing
+375,"Motorcycles, bicycles, and parts",D,Manufacturing
+3751,"Motorcycles, Bicycles, and Parts",D,Manufacturing
+376,"Guided missiles, space vehicles, parts",D,Manufacturing
+3761,Guided Missiles and Space Vehicles,D,Manufacturing
+3764,Guided Missile and Space Vehicle Propulsion Units and Propulsion Unit Parts,D,Manufacturing
+3769,"Guided Missile and Space Vehicle Parts and Auxiliary Equipment, n.e.c.",D,Manufacturing
+379,Miscellaneous transportation equipment,D,Manufacturing
+3792,Travel Trailers and Campers,D,Manufacturing
+3795,Tanks and Tank Components,D,Manufacturing
+3799,"Transportation Equipment, n.e.c.",D,Manufacturing
+38,Instruments and related products,D,Manufacturing
+381,Search and navigation equipment,D,Manufacturing
+3812,"Search, Detection, Navigation, Guidance, Aeronautical, and Nautical Systems and Instruments",D,Manufacturing
+382,Measuring and controlling devices,D,Manufacturing
+3821,Laboratory Apparatus and Furniture,D,Manufacturing
+3822,Automatic Controls for Regulating Residential and Commercial Environments and Appliances,D,Manufacturing
+3823,"Industrial Instruments for Measurement, Display, and Control of Process Variables; and Related Products",D,Manufacturing
+3824,Totalizing Fluid Meters and Counting Devices,D,Manufacturing
+3825,Instruments for Measuring and Testing of Electricity and Electrical Signals,D,Manufacturing
+3826,Laboratory Analytical Instruments,D,Manufacturing
+3827,Optical Instruments and Lenses,D,Manufacturing
+3829,"Measuring and Controlling Devices, n.e.c.",D,Manufacturing
+384,Medical instruments and supplies,D,Manufacturing
+3841,Surgical and Medical Instruments and Apparatus,D,Manufacturing
+3842,"Orthopedic, Prosthetic, and Surgical Appliances and Supplies",D,Manufacturing
+3843,Dental Equipment and Supplies,D,Manufacturing
+3844,X-Ray Apparatus and Tubes and Related Irradiation Apparatus,D,Manufacturing
+3845,Electromedical and Electrotherapeutic Apparatus,D,Manufacturing
+385,Ophthalmic goods,D,Manufacturing
+3851,Ophthalmic Goods,D,Manufacturing
+386,Photographic equipment and supplies,D,Manufacturing
+3861,Photographic Equipment and Supplies,D,Manufacturing
+387,"Watches, clocks, watchcases and parts",D,Manufacturing
+3873,"Watches, Clocks, Clockwork Operated Devices, and Parts",D,Manufacturing
+39,Miscellaneous manufacturing industries,D,Manufacturing
+391,"Jewelry, silverware, and plated ware",D,Manufacturing
+3911,"Jewelry, Precious Metal",D,Manufacturing
+3914,"Silverware, Plated Ware, and Stainless Steel Ware",D,Manufacturing
+3915,Jewelers Findings and Materials and Lapidary Work,D,Manufacturing
+393,Musical instruments,D,Manufacturing
+3931,Musical Instruments,D,Manufacturing
+394,Toys and sporting goods,D,Manufacturing
+3942,Dolls and Stuffed Toys,D,Manufacturing
+3944,"Games, Toys, and Children's Vehicles, Except Dolls and Bicycles",D,Manufacturing
+3949,"Sporting and Athletic Goods, n.e.c.",D,Manufacturing
+395,"Pens, pencils, office, and art supplies",D,Manufacturing
+3951,"Pens, Mechanical Pencils, and Parts",D,Manufacturing
+3952,Lead Pencils and Art Goods,D,Manufacturing
+3953,Marking Devices,D,Manufacturing
+3955,Carbon Paper and Inked Ribbons,D,Manufacturing
+396,Costume jewelry and notions,D,Manufacturing
+3961,"Costume Jewelry and Costume Novelties, Except Precious Metal",D,Manufacturing
+3965,"Fasteners, Buttons, Needles, and Pins",D,Manufacturing
+399,Miscellaneous manufactures,D,Manufacturing
+3991,Brooms and Brushes,D,Manufacturing
+3993,Signs and Advertising Specialties,D,Manufacturing
+3995,Burial Caskets,D,Manufacturing
+3996,"Linoleum, Asphalted-Felt-Base, and Other Hard Surface Floor Coverings, n.e.c.",D,Manufacturing
+3999,"Manufacturing Industries, n.e.c.",D,Manufacturing
+40,Railroad transportation,E,"Transportation, communications, electric, gas, and sanitary services"
+4011,"Railroads, Line-Haul Operating",E,"Transportation, communications, electric, gas, and sanitary services"
+4013,Railroad Switching and Terminal Establishments,E,"Transportation, communications, electric, gas, and sanitary services"
+41,Local and interurban passenger transit,E,"Transportation, communications, electric, gas, and sanitary services"
+411,Local and suburban transportation,E,"Transportation, communications, electric, gas, and sanitary services"
+4111,Local and Suburban Transit,E,"Transportation, communications, electric, gas, and sanitary services"
+4119,"Local Passenger Transportation, n.e.c.",E,"Transportation, communications, electric, gas, and sanitary services"
+412,Taxicabs,E,"Transportation, communications, electric, gas, and sanitary services"
+4121,Taxicabs,E,"Transportation, communications, electric, gas, and sanitary services"
+413,Intercity and rural bus transportation,E,"Transportation, communications, electric, gas, and sanitary services"
+4131,Intercity and Rural Bus Transportation,E,"Transportation, communications, electric, gas, and sanitary services"
+414,Bus charter service,E,"Transportation, communications, electric, gas, and sanitary services"
+4141,Local Bus Charter Service,E,"Transportation, communications, electric, gas, and sanitary services"
+4142,"Bus Charter Service, Except Local",E,"Transportation, communications, electric, gas, and sanitary services"
+415,School buses,E,"Transportation, communications, electric, gas, and sanitary services"
+4151,School Buses,E,"Transportation, communications, electric, gas, and sanitary services"
+417,Bus terminal and service facilities,E,"Transportation, communications, electric, gas, and sanitary services"
+4173,Terminal and Service Facilities for Motor Vehicle Passenger Transportation,E,"Transportation, communications, electric, gas, and sanitary services"
+42,Trucking and warehousing,E,"Transportation, communications, electric, gas, and sanitary services"
+421,"Trucking and courier services, except air",E,"Transportation, communications, electric, gas, and sanitary services"
+4212,Local Trucking Without Storage,E,"Transportation, communications, electric, gas, and sanitary services"
+4213,"Trucking, Except Local",E,"Transportation, communications, electric, gas, and sanitary services"
+4214,Local Trucking With Storage,E,"Transportation, communications, electric, gas, and sanitary services"
+4215,"Courier Services, Except by Air",E,"Transportation, communications, electric, gas, and sanitary services"
+422,Public warehousing and storage,E,"Transportation, communications, electric, gas, and sanitary services"
+4221,Farm Product Warehousing and Storage,E,"Transportation, communications, electric, gas, and sanitary services"
+4222,Refrigerated Warehousing and Storage,E,"Transportation, communications, electric, gas, and sanitary services"
+4225,General Warehousing and Storage,E,"Transportation, communications, electric, gas, and sanitary services"
+4226,"Special Warehousing and Storage, n.e.c.",E,"Transportation, communications, electric, gas, and sanitary services"
+423,Trucking terminal facilities,E,"Transportation, communications, electric, gas, and sanitary services"
+4231,Terminal and Joint Terminal Maintenance Facilities for Motor Freight Transportation,E,"Transportation, communications, electric, gas, and sanitary services"
+43,United States Postal Service,E,"Transportation, communications, electric, gas, and sanitary services"
+4311,United States Postal Service,E,"Transportation, communications, electric, gas, and sanitary services"
+44,Water transportation,E,"Transportation, communications, electric, gas, and sanitary services"
+441,Deep sea foreign transportation of freight,E,"Transportation, communications, electric, gas, and sanitary services"
+4412,Deep Sea Foreign Transportation of Freight,E,"Transportation, communications, electric, gas, and sanitary services"
+442,Deep sea domestic transportation of freight,E,"Transportation, communications, electric, gas, and sanitary services"
+4424,Deep Sea Domestic Transportation of Freight,E,"Transportation, communications, electric, gas, and sanitary services"
+443,Freight transportation on the Great Lakes,E,"Transportation, communications, electric, gas, and sanitary services"
+4432,Freight Transportation on the Great Lakes - St. Lawrence Seaway,E,"Transportation, communications, electric, gas, and sanitary services"
+444,"Water transportation of freight, n.e.c.",E,"Transportation, communications, electric, gas, and sanitary services"
+4449,"Water Transportation of Freight, n.e.c.",E,"Transportation, communications, electric, gas, and sanitary services"
+448,Water transportation of passengers,E,"Transportation, communications, electric, gas, and sanitary services"
+4481,"Deep Sea Transportation of Passengers, Except by Ferry",E,"Transportation, communications, electric, gas, and sanitary services"
+4482,Ferries,E,"Transportation, communications, electric, gas, and sanitary services"
+4489,"Water Transportation of Passengers, n.e.c.",E,"Transportation, communications, electric, gas, and sanitary services"
+449,Water transportation services,E,"Transportation, communications, electric, gas, and sanitary services"
+4491,Marine Cargo Handling,E,"Transportation, communications, electric, gas, and sanitary services"
+4492,Towing and Tugboat Services,E,"Transportation, communications, electric, gas, and sanitary services"
+4493,Marinas,E,"Transportation, communications, electric, gas, and sanitary services"
+4499,"Water Transportation Services, n.e.c.",E,"Transportation, communications, electric, gas, and sanitary services"
+45,Transportation by air,E,"Transportation, communications, electric, gas, and sanitary services"
+451,"Air transportation, scheduled",E,"Transportation, communications, electric, gas, and sanitary services"
+4512,"Air Transportation, Scheduled",E,"Transportation, communications, electric, gas, and sanitary services"
+4513,Air Courier Services,E,"Transportation, communications, electric, gas, and sanitary services"
+452,"Air transportation, nonscheduled",E,"Transportation, communications, electric, gas, and sanitary services"
+4522,"Air Transportation, Nonscheduled",E,"Transportation, communications, electric, gas, and sanitary services"
+458,"Airports, flying fields, and services",E,"Transportation, communications, electric, gas, and sanitary services"
+4581,"Airports, Flying Fields, and Airport Terminal Services",E,"Transportation, communications, electric, gas, and sanitary services"
+46,"Pipelines, except natural gas",E,"Transportation, communications, electric, gas, and sanitary services"
+461,"Pipelines, except natural gas",E,"Transportation, communications, electric, gas, and sanitary services"
+4612,Crude Petroleum Pipelines,E,"Transportation, communications, electric, gas, and sanitary services"
+4613,Refined Petroleum Pipelines,E,"Transportation, communications, electric, gas, and sanitary services"
+4619,"Pipelines, n.e.c.",E,"Transportation, communications, electric, gas, and sanitary services"
+47,Transportation services,E,"Transportation, communications, electric, gas, and sanitary services"
+472,Passenger transportation arrangement,E,"Transportation, communications, electric, gas, and sanitary services"
+4724,Travel Agencies,E,"Transportation, communications, electric, gas, and sanitary services"
+4725,Tour Operators,E,"Transportation, communications, electric, gas, and sanitary services"
+4729,"Arrangement of Passenger Transportation, n.e.c.",E,"Transportation, communications, electric, gas, and sanitary services"
+473,Freight transportation arrangement,E,"Transportation, communications, electric, gas, and sanitary services"
+4731,Arrangement of Transportation of Freight and Cargo,E,"Transportation, communications, electric, gas, and sanitary services"
+474,Rental of railroad cars,E,"Transportation, communications, electric, gas, and sanitary services"
+4741,Rental of Railroad Cars,E,"Transportation, communications, electric, gas, and sanitary services"
+478,Miscellaneous transportation services,E,"Transportation, communications, electric, gas, and sanitary services"
+4783,Packing and Crating,E,"Transportation, communications, electric, gas, and sanitary services"
+4785,Fixed Facilities and Inspection and Weighing Services for Motor Vehicle Transportation,E,"Transportation, communications, electric, gas, and sanitary services"
+4789,"Transportation Services, n.e.c.",E,"Transportation, communications, electric, gas, and sanitary services"
+48,Communication,E,"Transportation, communications, electric, gas, and sanitary services"
+481,Telephone communication,E,"Transportation, communications, electric, gas, and sanitary services"
+4812,Radiotelephone Communications,E,"Transportation, communications, electric, gas, and sanitary services"
+4813,"Telephone Communications, Except Radiotelephone",E,"Transportation, communications, electric, gas, and sanitary services"
+482,Telegraph and other communications,E,"Transportation, communications, electric, gas, and sanitary services"
+4822,Telegraph and Other Message Communications,E,"Transportation, communications, electric, gas, and sanitary services"
+483,Radio and television broadcasting,E,"Transportation, communications, electric, gas, and sanitary services"
+4832,Radio Broadcasting Stations,E,"Transportation, communications, electric, gas, and sanitary services"
+4833,Television Broadcasting Stations,E,"Transportation, communications, electric, gas, and sanitary services"
+484,Cable and other pay TV services,E,"Transportation, communications, electric, gas, and sanitary services"
+4841,Cable and Other Pay Television Services,E,"Transportation, communications, electric, gas, and sanitary services"
+489,"Communication services, n.e.c.",E,"Transportation, communications, electric, gas, and sanitary services"
+4899,"Communications Services, n.e.c.",E,"Transportation, communications, electric, gas, and sanitary services"
+49,"Electric, gas, and sanitary services",E,"Transportation, communications, electric, gas, and sanitary services"
+491,Electric services,E,"Transportation, communications, electric, gas, and sanitary services"
+4911,Electric Services,E,"Transportation, communications, electric, gas, and sanitary services"
+492,Gas production and distribution,E,"Transportation, communications, electric, gas, and sanitary services"
+4922,Natural Gas Transmission,E,"Transportation, communications, electric, gas, and sanitary services"
+4923,Natural Gas Transmission and Distribution,E,"Transportation, communications, electric, gas, and sanitary services"
+4924,Natural Gas Distribution,E,"Transportation, communications, electric, gas, and sanitary services"
+4925,"Mixed, Manufactured, or Liquefied Petroleum Gas Production and/or Distribution",E,"Transportation, communications, electric, gas, and sanitary services"
+493,Combination utility services,E,"Transportation, communications, electric, gas, and sanitary services"
+4931,Electric and Other Services Combined,E,"Transportation, communications, electric, gas, and sanitary services"
+4932,Gas and Other Services Combined,E,"Transportation, communications, electric, gas, and sanitary services"
+4939,"Combination Utilities, n.e.c.",E,"Transportation, communications, electric, gas, and sanitary services"
+494,Water supply,E,"Transportation, communications, electric, gas, and sanitary services"
+4941,Water Supply,E,"Transportation, communications, electric, gas, and sanitary services"
+495,Sanitary services,E,"Transportation, communications, electric, gas, and sanitary services"
+4952,Sewerage Systems,E,"Transportation, communications, electric, gas, and sanitary services"
+4953,Refuse Systems,E,"Transportation, communications, electric, gas, and sanitary services"
+4959,"Sanitary Services, n.e.c.",E,"Transportation, communications, electric, gas, and sanitary services"
+496,Steam and air-conditioning supply,E,"Transportation, communications, electric, gas, and sanitary services"
+4961,Steam and Air-Conditioning Supply,E,"Transportation, communications, electric, gas, and sanitary services"
+497,Irrigation systems,E,"Transportation, communications, electric, gas, and sanitary services"
+4971,Irrigation Systems,E,"Transportation, communications, electric, gas, and sanitary services"
+50,Wholesale trade - durable goods,F,Wholesale trade
+501,"Motor vehicles, parts, and supplies",F,Wholesale trade
+5012,Automobiles and Other Motor Vehicles,F,Wholesale trade
+5013,Motor Vehicle Supplies and New Parts,F,Wholesale trade
+5014,Tires and Tubes,F,Wholesale trade
+5015,"Motor Vehicle Parts, Used",F,Wholesale trade
+502,Furniture and homefurnishings,F,Wholesale trade
+5021,Furniture,F,Wholesale trade
+5023,Homefurnishings,F,Wholesale trade
+503,Lumber and construction materials,F,Wholesale trade
+5031,"Lumber, Plywood, Millwork, and Wood Panels",F,Wholesale trade
+5032,"Brick, Stone, and Related Construction Materials",F,Wholesale trade
+5033,"Roofing, Siding, and Insulation Materials",F,Wholesale trade
+5039,"Construction Materials, n.e.c.",F,Wholesale trade
+504,Professional and commercial equipment,F,Wholesale trade
+5043,Photographic Equipment and Supplies,F,Wholesale trade
+5044,Office Equipment,F,Wholesale trade
+5045,Computers and Computer Peripheral Equipment and Software,F,Wholesale trade
+5046,"Commercial Equipment, n.e.c.",F,Wholesale trade
+5047,"Medical, Dental and Hospital Equipment and Supplies",F,Wholesale trade
+5048,Ophthalmic Goods,F,Wholesale trade
+5049,"Professional Equipment and Supplies, n.e.c.",F,Wholesale trade
+505,"Metals and minerals, except petroleum",F,Wholesale trade
+5051,Metals Service Centers and Offices,F,Wholesale trade
+5052,Coal and Other Minerals and Ores,F,Wholesale trade
+506,Electrical goods,F,Wholesale trade
+5063,"Electrical Apparatus and Equipment, Wiring Supplies and Construction Materials",F,Wholesale trade
+5064,"Electrical Appliances, Television and Radio Sets",F,Wholesale trade
+5065,"Electronic Parts and Equipment, n.e.c.",F,Wholesale trade
+507,"Hardware, plumbing and heating equipment",F,Wholesale trade
+5072,Hardware,F,Wholesale trade
+5074,Plumbing and Heating Equipment and Supplies,F,Wholesale trade
+5075,Warm Air Heating and Air-Conditioning Equipment and Supplies,F,Wholesale trade
+5078,Refrigeration Equipment and Supplies,F,Wholesale trade
+508,"Machinery, equipment, and supplies",F,Wholesale trade
+5082,Construction and Mining Machinery and Equipment,F,Wholesale trade
+5083,Farm and Garden Machinery and Equipment,F,Wholesale trade
+5084,Industrial Machinery and Equipment,F,Wholesale trade
+5085,Industrial Supplies,F,Wholesale trade
+5087,Service Establishment Equipment and Supplies,F,Wholesale trade
+5088,"Transportation Equipment and Supplies, Except Motor Vehicles",F,Wholesale trade
+509,Miscellaneous durable goods,F,Wholesale trade
+5091,Sporting and Recreational Goods and Supplies,F,Wholesale trade
+5092,Toys and Hobby Goods and Supplies,F,Wholesale trade
+5093,Scrap and Waste Materials,F,Wholesale trade
+5094,"Jewelry, Watches, Precious Stones, and Precious Metals",F,Wholesale trade
+5099,"Durable Goods, n.e.c.",F,Wholesale trade
+51,Wholesale trade - nondurable goods,F,Wholesale trade
+511,Paper and paper products,F,Wholesale trade
+5111,Printing and Writing Paper,F,Wholesale trade
+5112,Stationery and Office Supplies,F,Wholesale trade
+5113,Industrial and Personal Service Paper,F,Wholesale trade
+512,"Drugs, proprietaries, and sundries",F,Wholesale trade
+5122,"Drugs, Drug Proprietaries, and Druggists' Sundries",F,Wholesale trade
+513,"Apparel, piece goods, and notions",F,Wholesale trade
+5131,"Piece Goods, Notions, and Other Dry Goods",F,Wholesale trade
+5136,Men's and Boys' Clothing and Furnishings,F,Wholesale trade
+5137,"Women's, Children's and Infants' Clothing and Accessories",F,Wholesale trade
+5139,Footwear,F,Wholesale trade
+514,Groceries and related products,F,Wholesale trade
+5141,"Groceries, General Line",F,Wholesale trade
+5142,Packaged Frozen Foods,F,Wholesale trade
+5143,"Dairy Products, Except Dried or Canned",F,Wholesale trade
+5144,Poultry and Poultry Products,F,Wholesale trade
+5145,Confectionery,F,Wholesale trade
+5146,Fish and Seafoods,F,Wholesale trade
+5147,Meat and Meat Products,F,Wholesale trade
+5148,Fresh Fruits and Vegetables,F,Wholesale trade
+5149,"Groceries and Related Products, n.e.c.",F,Wholesale trade
+515,Farm-product raw materials,F,Wholesale trade
+5153,Grain and Field Beans,F,Wholesale trade
+5154,Livestock,F,Wholesale trade
+5159,"Farm-Product Raw Materials, n.e.c.",F,Wholesale trade
+516,Chemicals and allied products,F,Wholesale trade
+5162,Plastics Materials and Basic Forms and Shapes,F,Wholesale trade
+5169,"Chemicals and Allied Products, n.e.c.",F,Wholesale trade
+517,Petroleum and petroleum products,F,Wholesale trade
+5171,Petroleum Bulk Stations and Terminals,F,Wholesale trade
+5172,"Petroleum and Petroleum Products Wholesalers, Except Bulk Stations and Terminals",F,Wholesale trade
+518,"Beer, wine, and distilled beverages",F,Wholesale trade
+5181,Beer and Ale,F,Wholesale trade
+5182,Wine and Distilled Alcoholic Beverages,F,Wholesale trade
+519,Misc. nondurable goods,F,Wholesale trade
+5191,Farm Supplies,F,Wholesale trade
+5192,"Books, Periodicals, and Newspapers",F,Wholesale trade
+5193,"Flowers, Nursery Stock, and Florists’ Supplies",F,Wholesale trade
+5194,Tobacco and Tobacco Products,F,Wholesale trade
+5198,"Paints, Varnishes, and Supplies",F,Wholesale trade
+5199,"Nondurable Goods, n.e.c.",F,Wholesale trade
+52,Building materials and garden supplies,G,Retail trade
+521,Lumber and other building materials,G,Retail trade
+5211,Lumber and Other Building Materials Dealers,G,Retail trade
+523,"Paint, glass, and wallpaper stores",G,Retail trade
+5231,"Paint, Glass, and Wallpaper Stores",G,Retail trade
+525,Hardware stores,G,Retail trade
+5251,Hardware Stores,G,Retail trade
+526,Retail nurseries and garden stores,G,Retail trade
+5261,"Retail Nurseries, Lawn and Garden Supply Stores",G,Retail trade
+527,Mobile home dealers,G,Retail trade
+5271,Mobile Home Dealers,G,Retail trade
+53,General merchandise stores,G,Retail trade
+531,Department stores,G,Retail trade
+5311,Department Stores,G,Retail trade
+533,Variety stores,G,Retail trade
+5331,Variety Stores,G,Retail trade
+539,Misc. general merchandise stores,G,Retail trade
+5399,Miscellaneous General Merchandise Stores,G,Retail trade
+54,Food stores,G,Retail trade
+541,Grocery stores,G,Retail trade
+5411,Grocery Stores,G,Retail trade
+542,Meat and fish markets,G,Retail trade
+5421,"Meat and Fish Markets, Including Freezer Provisioners",G,Retail trade
+543,Fruit and vegetable markets,G,Retail trade
+5431,Fruit and Vegetable Markets,G,Retail trade
+544,"Candy, nut, and confectionery stores",G,Retail trade
+5441,"Candy, Nut, and Confectionery Stores",G,Retail trade
+545,Dairy products stores,G,Retail trade
+5451,Dairy Products Stores,G,Retail trade
+546,Retail bakeries,G,Retail trade
+5461,Retail Bakeries,G,Retail trade
+549,Miscellaneous food stores,G,Retail trade
+5499,Miscellaneous Food Stores,G,Retail trade
+55,Automotive dealers and service stations,G,Retail trade
+551,New and used car dealers,G,Retail trade
+5511,Motor Vehicle Dealers,G,Retail trade
+552,Used car dealers,G,Retail trade
+5521,Motor Vehicle Dealers,G,Retail trade
+553,Auto and home supply stores,G,Retail trade
+5531,Auto and Home Supply Stores,G,Retail trade
+554,Gasoline service stations,G,Retail trade
+5541,Gasoline Service Station,G,Retail trade
+555,Boat dealers,G,Retail trade
+5551,Boat Dealers,G,Retail trade
+556,Recreational vehicle dealers,G,Retail trade
+5561,Recreational Vehicle Dealers,G,Retail trade
+557,Motorcycle dealers,G,Retail trade
+5571,Motorcycle Dealers,G,Retail trade
+559,"Automotive dealers, n.e.c.",G,Retail trade
+5599,"Automotive Dealers, n.e.c.",G,Retail trade
+56,Apparel and accessory stores,G,Retail trade
+561,Men's and boys' clothing stores,G,Retail trade
+5611,Men's and Boys' Clothing and Accessory Stores,G,Retail trade
+562,Women's clothing stores,G,Retail trade
+5621,Women's Clothing Stores,G,Retail trade
+563,Women's accessory and specialty stores,G,Retail trade
+5632,Women's Accessory and Specialty Stores,G,Retail trade
+564,Children's and infants' wear stores,G,Retail trade
+5641,Children's and Infants’ Wear Stores,G,Retail trade
+565,Family clothing stores,G,Retail trade
+5651,Family Clothing Stores,G,Retail trade
+566,Shoe stores,G,Retail trade
+5661,Shoe Stores,G,Retail trade
+569,Misc. apparel and accessory stores,G,Retail trade
+5699,Miscellaneous Apparel and Accessory Stores,G,Retail trade
+57,Furniture and homefurnishings stores,G,Retail trade
+571,Furniture and homefurnishings stores,G,Retail trade
+5712,Furniture Stores,G,Retail trade
+5713,Floor Coverings Stores,G,Retail trade
+5714,"Drapery, Curtain, and Upholstery Stores",G,Retail trade
+5719,Miscellaneous Homefurnishings Stores,G,Retail trade
+572,Household appliance stores,G,Retail trade
+5722,Household Appliance Stores,G,Retail trade
+573,"Radio, television, and computer stores",G,Retail trade
+5731,"Radio, Television, and Consumer Electronics Stores",G,Retail trade
+5734,Computer and Computer Software Stores,G,Retail trade
+5735,Record and Prerecorded Tape Stores,G,Retail trade
+5736,Musical Instruments Stores,G,Retail trade
+58,Eating and drinking places,G,Retail trade
+581,Eating and drinking places,G,Retail trade
+5812,Eating Places,G,Retail trade
+5813,Drinking Places,G,Retail trade
+59,Miscellaneous retail,G,Retail trade
+591,Drug stores and proprietary stores,G,Retail trade
+5912,Drug Stores and Proprietary Stores,G,Retail trade
+592,Liquor stores,G,Retail trade
+5921,Liquor Stores,G,Retail trade
+593,Used merchandise stores,G,Retail trade
+5932,Used Merchandise Stores,G,Retail trade
+594,Miscellaneous shopping goods stores,G,Retail trade
+5941,Sporting Goods Stores and Bicycle Shops,G,Retail trade
+5942,Book Stores,G,Retail trade
+5943,Stationery Stores,G,Retail trade
+5944,Jewelry Stores,G,Retail trade
+5945,"Hobby, Toy, and Game Stores",G,Retail trade
+5946,Camera and Photographic Supply Stores,G,Retail trade
+5947,"Gift, Novelty, and Souvenir Shops",G,Retail trade
+5948,Luggage and Leather Goods Stores,G,Retail trade
+5949,"Sewing, Needlework, and Piece Goods Stores",G,Retail trade
+596,Nonstore retailers,G,Retail trade
+5961,Catalog and Mail-Order Houses,G,Retail trade
+5962,Automatic Merchandise Machine Operators,G,Retail trade
+5963,Direct Selling Establishments,G,Retail trade
+598,Fuel dealers,G,Retail trade
+5983,Fuel Oil Dealers,G,Retail trade
+5984,Liquefied Petroleum Gas Dealers,G,Retail trade
+5989,"Fuel Dealers, n.e.c.",G,Retail trade
+599,"Retail stores, n.e.c.",G,Retail trade
+5992,Florists,G,Retail trade
+5993,Tobacco Stores and Stands,G,Retail trade
+5994,News Dealers and Newsstands,G,Retail trade
+5995,Optical Goods Stores,G,Retail trade
+5999,"Miscellaneous Retail Stores, n.e.c.",G,Retail trade
+60,Depository institutions,H,"Finance, insurance, and real estate"
+601,Central reserve depository,H,"Finance, insurance, and real estate"
+6011,Federal Reserve Banks,H,"Finance, insurance, and real estate"
+6019,"Central Reserve Depository Institutions, n.e.c.",H,"Finance, insurance, and real estate"
+602,Commercial banks,H,"Finance, insurance, and real estate"
+6021,National Commercial Banks,H,"Finance, insurance, and real estate"
+6022,State Commercial Banks,H,"Finance, insurance, and real estate"
+6029,"Commercial Banks, n.e.c.",H,"Finance, insurance, and real estate"
+603,Savings institutions,H,"Finance, insurance, and real estate"
+6035,"Savings Institutions, Federally Chartered",H,"Finance, insurance, and real estate"
+6036,"Savings Institutions, Not Federally Chartered",H,"Finance, insurance, and real estate"
+606,Credit unions,H,"Finance, insurance, and real estate"
+6061,"Credit Unions, Federally Chartered",H,"Finance, insurance, and real estate"
+6062,"Credit Unions, Not Federally Chartered",H,"Finance, insurance, and real estate"
+608,Foreign bank and branches and agencies,H,"Finance, insurance, and real estate"
+6081,Branches and Agencies of Foreign Banks,H,"Finance, insurance, and real estate"
+6082,Foreign Trade and International Banking Institutions,H,"Finance, insurance, and real estate"
+609,Functions closely related to banking,H,"Finance, insurance, and real estate"
+6091,Nondeposit Trust Facilities,H,"Finance, insurance, and real estate"
+6099,"Functions Related to Depository Banking, n.e.c.",H,"Finance, insurance, and real estate"
+61,Nondepository institutions,H,"Finance, insurance, and real estate"
+611,Federal and Federally-sponsored credit,H,"Finance, insurance, and real estate"
+6111,Federal and Federally Sponsored Credit Agencies,H,"Finance, insurance, and real estate"
+614,Personal credit institutions,H,"Finance, insurance, and real estate"
+6141,Personal Credit Institutions,H,"Finance, insurance, and real estate"
+615,Business credit institutions,H,"Finance, insurance, and real estate"
+6153,"Short Term Business Credit Institutions, Except Agricultural",H,"Finance, insurance, and real estate"
+6159,Miscellaneous Business Credit Institutions,H,"Finance, insurance, and real estate"
+616,Mortgage bankers and brokers,H,"Finance, insurance, and real estate"
+6162,Mortgage Bankers and Loan Correspondents,H,"Finance, insurance, and real estate"
+6163,Loan Brokers,H,"Finance, insurance, and real estate"
+62,Security and commodity brokers,H,"Finance, insurance, and real estate"
+621,Security brokers and dealers,H,"Finance, insurance, and real estate"
+6211,"Security Brokers, Dealers, and Flotation Companies",H,"Finance, insurance, and real estate"
+622,"Commodity contracts brokers, dealers",H,"Finance, insurance, and real estate"
+6221,Commodity Contracts Brokers and Dealers,H,"Finance, insurance, and real estate"
+623,Security and commodity exchanges,H,"Finance, insurance, and real estate"
+6231,Security and Commodity Exchanges,H,"Finance, insurance, and real estate"
+628,Security and commodity services,H,"Finance, insurance, and real estate"
+6282,Investment Advice,H,"Finance, insurance, and real estate"
+6289,"Services Allied With the Exchange of Securities or Commodities, n.e.c.",H,"Finance, insurance, and real estate"
+63,Insurance carriers,H,"Finance, insurance, and real estate"
+631,Life insurance,H,"Finance, insurance, and real estate"
+6311,Life Insurance,H,"Finance, insurance, and real estate"
+632,Medical service and health insurance,H,"Finance, insurance, and real estate"
+6321,Accident and Health Insurance,H,"Finance, insurance, and real estate"
+6324,Hospital and Medical Service Plans,H,"Finance, insurance, and real estate"
+633,"Fire, marine, and casualty insurance",H,"Finance, insurance, and real estate"
+6331,"Fire, Marine, and Casualty Insurance",H,"Finance, insurance, and real estate"
+635,Surety insurance,H,"Finance, insurance, and real estate"
+6351,Surety Insurance,H,"Finance, insurance, and real estate"
+636,Title insurance,H,"Finance, insurance, and real estate"
+6361,Title Insurance,H,"Finance, insurance, and real estate"
+637,"Pension, health, and welfare funds",H,"Finance, insurance, and real estate"
+6371,"Pension, Health, and Welfare Funds",H,"Finance, insurance, and real estate"
+639,"Insurance carriers, n.e.c.",H,"Finance, insurance, and real estate"
+6399,"Insurance Carriers, n.e.c.",H,"Finance, insurance, and real estate"
+64,"Insurance agents, brokers, and service",H,"Finance, insurance, and real estate"
+6411,"Insurance Agents, Brokers, and Service",H,"Finance, insurance, and real estate"
+65,Real estate,H,"Finance, insurance, and real estate"
+651,Real estate operators and lessors,H,"Finance, insurance, and real estate"
+6512,Operators of Nonresidential Buildings,H,"Finance, insurance, and real estate"
+6513,Operators of Apartment Buildings,H,"Finance, insurance, and real estate"
+6514,Operators of Dwellings Other Than Apartment Buildings,H,"Finance, insurance, and real estate"
+6515,Operators of Residential Mobile Home Sites,H,"Finance, insurance, and real estate"
+6517,Lessors of Railroad Property,H,"Finance, insurance, and real estate"
+6519,"Lessors of Real Property, n.e.c.",H,"Finance, insurance, and real estate"
+653,Real estate agents and managers,H,"Finance, insurance, and real estate"
+6531,Real Estate Agents and Managers,H,"Finance, insurance, and real estate"
+654,Title abstract offices,H,"Finance, insurance, and real estate"
+6541,Title Abstract Offices,H,"Finance, insurance, and real estate"
+655,Subdividers and developers,H,"Finance, insurance, and real estate"
+6552,"Land Subdividers and Developers, Except Cemeteries",H,"Finance, insurance, and real estate"
+6553,Cemetery Subdividers and Developers,H,"Finance, insurance, and real estate"
+67,Holding and other investment offices,H,"Finance, insurance, and real estate"
+671,Holding offices,H,"Finance, insurance, and real estate"
+6712,Offices of Bank Holding Companies,H,"Finance, insurance, and real estate"
+6719,"Offices of Holding Companies, n.e.c.",H,"Finance, insurance, and real estate"
+672,Investment offices,H,"Finance, insurance, and real estate"
+6722,"Management Investment Offices, Open-End",H,"Finance, insurance, and real estate"
+6726,"Unit Investment Trusts, Face-Amount Certificate Offices, and Closed-End Management Investment Offices",H,"Finance, insurance, and real estate"
+673,Trusts,H,"Finance, insurance, and real estate"
+6732,"Educational, Religious, and Charitable Trusts",H,"Finance, insurance, and real estate"
+6733,"Trusts, Except Educational, Religious, and Charitable",H,"Finance, insurance, and real estate"
+679,Miscellaneous investing,H,"Finance, insurance, and real estate"
+6792,Oil Royalty Traders,H,"Finance, insurance, and real estate"
+6794,Patent Owners and Lessors,H,"Finance, insurance, and real estate"
+6798,Real Estate Investment Trusts,H,"Finance, insurance, and real estate"
+6799,"Investors, n.e.c.",H,"Finance, insurance, and real estate"
+70,Hotels and other lodging places,I,Services
+701,Hotels and motels,I,Services
+7011,Hotels and Motels,I,Services
+702,Rooming and boarding houses,I,Services
+7021,Rooming and Boarding Houses,I,Services
+703,Camps and recreational vehicle parks,I,Services
+7032,Sporting and Recreational Camps,I,Services
+7033,Recreational Vehicle Parks and Campsites,I,Services
+704,Membership-basis organization hotels,I,Services
+7041,"Organization Hotels and Lodging Houses, on Membership Basis",I,Services
+72,Personal services,I,Services
+721,"Laundry, cleaning, and garment services",I,Services
+7211,"Power Laundries, Family and Commercial",I,Services
+7212,"Garment Pressing, and Agents for Laundries and Drycleaners",I,Services
+7213,Linen Supply,I,Services
+7215,Coin-Operated Laundry and Drycleaning,I,Services
+7216,"Drycleaning Plants, Except Rug Cleaning",I,Services
+7217,Carpet and Upholstery Cleaning,I,Services
+7218,Industrial Launderers,I,Services
+7219,"Laundry and Garment Services, n.e.c.",I,Services
+722,"Photographic studios, portrait",I,Services
+7221,"Photographic Studios, Portrait",I,Services
+723,Beauty shops,I,Services
+7231,Beauty Shops,I,Services
+724,Barber shops,I,Services
+7241,Barber Shops,I,Services
+725,Shoe repair and shoeshine parlors,I,Services
+7251,Shoe Repair Shops and Shoeshine Parlors,I,Services
+726,Funeral service and crematories,I,Services
+7261,Funeral Services and Crematories,I,Services
+729,Miscellaneous personal services,I,Services
+7291,Tax Return Preparation Services,I,Services
+7299,"Miscellaneous Personal Services, n.e.c.",I,Services
+73,Business services,I,Services
+731,Advertising,I,Services
+7311,Advertising Agencies,I,Services
+7312,Outdoor Advertising Services,I,Services
+7313,"Radio, Television, and Publishers’ Advertising Representatives",I,Services
+7319,"Advertising, n.e.c.",I,Services
+732,Credit reporting and collection,I,Services
+7322,Adjustment and Collection Services,I,Services
+7323,Credit Reporting Services,I,Services
+733,"Mailing, reproduction, stenographic",I,Services
+7331,Direct Mail Advertising Services,I,Services
+7334,Photocopying and Duplicating Services,I,Services
+7335,Commercial Photography,I,Services
+7336,Commercial Art and Graphic Design,I,Services
+7338,Secretarial and Court Reporting,I,Services
+734,Services to buildings,I,Services
+7342,Disinfecting and Pest Control Services,I,Services
+7349,"Building Cleaning and Maintenance Services, n.e.c.",I,Services
+735,Misc. equipment rental and leasing,I,Services
+7352,Medical Equipment Rental and Leasing,I,Services
+7353,Heavy Construction Equipment Rental and Leasing,I,Services
+7359,"Equipment Rental and Leasing, n.e.c.",I,Services
+736,Personnel supply services,I,Services
+7361,Employment Agencies,I,Services
+7363,Help Supply Services,I,Services
+737,Computer and data processing services,I,Services
+7371,Computer Programming Services,I,Services
+7372,Prepackaged Software,I,Services
+7373,Computer Integrated Systems Design,I,Services
+7374,Computer Processing and Data Preparation and Processing Services,I,Services
+7375,Information Retrieval Services,I,Services
+7376,Computer Facilities Management Services,I,Services
+7377,Computer Rental and Leasing,I,Services
+7378,Computer Maintenance and Repair,I,Services
+7379,"Computer Related Services, n.e.c.",I,Services
+738,Miscellaneous business services,I,Services
+7381,"Detective, Guard, and Armored Car Services",I,Services
+7382,Security Systems Services,I,Services
+7383,News Syndicates,I,Services
+7384,Photofinishing Laboratories,I,Services
+7389,Business Services,I,Services
+75,"Auto repair, services, and parking",I,Services
+751,"Automotive rentals, no drivers",I,Services
+7513,Truck Rental and Leasing Without Drivers,I,Services
+7514,Passenger Car Rental,I,Services
+7515,Passenger Car Leasing,I,Services
+7519,Utility Trailers and Recreational Vehicle Rental,I,Services
+752,Automobile parking,I,Services
+7521,Automobile Parking,I,Services
+753,Automotive repair shops,I,Services
+7532,"Top, Body, and Upholstery Repair Shops and Paint Shops",I,Services
+7533,Automotive Exhaust System Repair Shops,I,Services
+7534,Tire Retreading and Repair Shops,I,Services
+7536,Automotive Glass Replacement Shops,I,Services
+7537,Automotive Transmission Repair Shops,I,Services
+7538,General Automotive Repair Shops,I,Services
+7539,"Automotive Repair Shops, n.e.c.",I,Services
+754,"Automotive services, except repair",I,Services
+7542,Carwashes,I,Services
+7549,"Automotive Services, Except Repair and Carwashes",I,Services
+76,Miscellaneous repair services,I,Services
+762,Electrical repair shops,I,Services
+7622,Radio and Television Repair Shops,I,Services
+7623,Refrigeration and Air-Conditioning Service and Repair Shops,I,Services
+7629,"Electrical and Electronic Repair Shops, n.e.c.",I,Services
+763,"Watch, clock, and jewelry repair",I,Services
+7631,"Watch, Clock, and Jewelry Repair",I,Services
+764,Reupholstery and furniture repair,I,Services
+7641,Reupholstery and Furniture Repair,I,Services
+769,Miscellaneous repair shops,I,Services
+7692,Welding Repair,I,Services
+7694,Armature Rewinding Shops,I,Services
+7699,"Repair Shops and Related Services, n.e.c.",I,Services
+78,Motion pictures,I,Services
+781,Motion picture production and services,I,Services
+7812,Motion Picture and Video Tape Production,I,Services
+7819,Services Allied to Motion Picture Production,I,Services
+782,Motion picture distribution and services,I,Services
+7822,Motion Picture and Video Tape Distribution,I,Services
+7829,Services Allied to Motion Picture Distribution,I,Services
+783,Motion picture theaters,I,Services
+7832,"Motion Picture Theaters, Except Drive-In",I,Services
+7833,Drive-In Motion Picture Theaters,I,Services
+784,Video tape rental,I,Services
+7841,Video Tape Rental,I,Services
+79,Amusement and recreation services,I,Services
+791,"Dance studios, schools, and halls",I,Services
+7911,"Dance Studios, Schools, and Halls",I,Services
+792,"Producers, orchestras, entertainers",I,Services
+7922,Theatrical Producers and Miscellaneous Theatrical Services,I,Services
+7929,"Bands, Orchestras, Actors, and Entertainment Groups",I,Services
+793,Bowling centers,I,Services
+7933,Bowling Centers,I,Services
+794,Commercial sports,I,Services
+7941,Professional Sports Clubs and Promoters,I,Services
+7948,"Racing, Including Track Operations",I,Services
+799,"Misc. amusement, recreation services",I,Services
+7991,Physical Fitness Facilities,I,Services
+7992,Public Golf Courses,I,Services
+7993,Coin-Operated Amusement Devices,I,Services
+7996,Amusement Parks,I,Services
+7997,Membership Sports and Recreation Clubs,I,Services
+7999,"Amusement and Recreation Services, n.e.c.",I,Services
+80,Health services,I,Services
+801,Offices and clinics of medical doctors,I,Services
+8011,Offices and Clinics of Doctors of Medicine,I,Services
+802,Offices and clinics of dentists,I,Services
+8021,Offices and Clinics of Dentists,I,Services
+803,Offices of osteopathic physicians,I,Services
+8031,Offices and Clinics of Doctors of Osteopathy,I,Services
+804,Offices of other health practitioners,I,Services
+8041,Offices and Clinics of Chiropractors,I,Services
+8042,Offices and Clinics of Optometrists,I,Services
+8043,Offices and Clinics of Podiatrists,I,Services
+8049,"Offices and Clinics of Health Practitioners, n.e.c.",I,Services
+805,Nursing and personal care facilities,I,Services
+8051,Skilled Nursing Care Facilities,I,Services
+8052,Intermediate Care Facilities,I,Services
+8059,"Nursing and Personal Care Facilities, n.e.c.",I,Services
+806,Hospitals,I,Services
+8062,General Medical and Surgical Hospitals,I,Services
+8063,Psychiatric Hospitals,I,Services
+8069,"Specialty Hospitals, Except Psychiatric",I,Services
+807,Medical and dental laboratories,I,Services
+8071,Medical Laboratories,I,Services
+8072,Dental Laboratories,I,Services
+808,Home health care services,I,Services
+8082,Home Health Care Services,I,Services
+809,"Health and allied services, n.e.c.",I,Services
+8092,Kidney Dialysis Centers,I,Services
+8093,"Specialty Outpatient Facilities, n.e.c.",I,Services
+8099,"Health and Allied Services, n.e.c.",I,Services
+81,Legal services,I,Services
+8111,Legal Services,I,Services
+82,Educational services,I,Services
+821,Elementary and secondary schools,I,Services
+8211,Elementary and Secondary Schools,I,Services
+822,Colleges and universities,I,Services
+8221,"Colleges, Universities, and Professional Schools",I,Services
+8222,Junior Colleges and Technical Institutes,I,Services
+823,Libraries,I,Services
+8231,Libraries,I,Services
+824,Vocational schools,I,Services
+8243,Data Processing Schools,I,Services
+8244,Business and Secretarial Schools,I,Services
+8249,"Vocational Schools, n.e.c.",I,Services
+829,"Schools and educational services, n.e.c.",I,Services
+8299,"Schools and Educational Services, n.e.c.",I,Services
+83,Social services,I,Services
+832,Individual and family services,I,Services
+8322,Individual and Family Social Services,I,Services
+833,Job training and related services,I,Services
+8331,Job Training and Vocational Rehabilitation Services,I,Services
+835,Child day care services,I,Services
+8351,Child Day Care Services,I,Services
+836,Residential care,I,Services
+8361,Residential Care,I,Services
+839,"Social services, n.e.c.",I,Services
+8399,"Social Services, n.e.c.",I,Services
+84,"Museums, botanical, zoological gardens",I,Services
+841,Museums and art galleries,I,Services
+8412,Museums and Art Galleries,I,Services
+842,Botanical and zoological gardens,I,Services
+8422,Arboreta and Botanical or Zoological Gardens,I,Services
+86,Membership organizations,I,Services
+861,Business associations,I,Services
+8611,Business Associations,I,Services
+862,Professional organizations,I,Services
+8621,Professional Membership Organizations,I,Services
+863,Labor organizations,I,Services
+8631,Labor Unions and Similar Labor Organizations,I,Services
+864,Civic and social associations,I,Services
+8641,"Civic, Social, and Fraternal Associations",I,Services
+865,Political organizations,I,Services
+8651,Political Organizations,I,Services
+866,Religious organizations,I,Services
+8661,Religious Organizations,I,Services
+869,"Membership organizations, n.e.c.",I,Services
+8699,"Membership Organizations, n.e.c.",I,Services
+87,Engineering and management services,I,Services
+871,Engineering and architectural services,I,Services
+8711,Engineering Services,I,Services
+8712,Architectural Services,I,Services
+8713,Surveying Services,I,Services
+872,"Accounting, auditing, and bookkeeping",I,Services
+8721,"Accounting, Auditing, and Bookkeeping Services",I,Services
+873,Research and testing services,I,Services
+8731,Commercial Physical and Biological Research,I,Services
+8732,"Commercial Economic, Sociological, and Educational Research",I,Services
+8733,Noncommercial Research Organizations,I,Services
+8734,Testing Laboratories,I,Services
+874,Management and public relations,I,Services
+8741,Management Services,I,Services
+8742,Management Consulting Services,I,Services
+8743,Public Relations Services,I,Services
+8744,Facilities Support Management Services,I,Services
+8748,"Business Consulting Services, n.e.c.",I,Services
+88,Private households,I,Services
+8811,Private Households,I,Services
+89,"Services, n.e.c.",I,Services
+8999,"Services, n.e.c.",I,Services
+91,"Executive, legislative, and general government, except finance",J,Public administration
+9111,Executive Offices,J,Public administration
+9121,Legislative Bodies,J,Public administration
+9131,Executive and Legislative Office Combined,J,Public administration
+9199,"General Government, n.e.c.",J,Public administration
+92,"Justice, public order, and safety",J,Public administration
+9211,Courts,J,Public administration
+9221,Police Protection,J,Public administration
+9222,Legal Counsel and Prosecution,J,Public administration
+9223,Correctional Institutions,J,Public administration
+9224,Fire Protection,J,Public administration
+9229,"Public Order and Safety, n.e.c.",J,Public administration
+93,"Public finance, taxation, and monetary policy",J,Public administration
+9311,"Public Finance, Taxation, and Monetary Policy",J,Public administration
+94,Administration of human resource programs,J,Public administration
+9411,Administration of Educational Programs,J,Public administration
+9431,Administration of Public Health Programs,J,Public administration
+9441,"Administration of Social, Human Resource and Income Maintenance Programs",J,Public administration
+9451,"Administration of Veterans’ Affairs, Except Health and Insurance",J,Public administration
+95,Administration of environmental quality and housing programs,J,Public administration
+9511,Air and Water Resource and Solid Waste Management,J,Public administration
+9512,"Land, Mineral, Wildlife, and Forest Conservation",J,Public administration
+9531,Administration of Housing Programs,J,Public administration
+9532,Administration of Urban Planning and Community and Rural Development,J,Public administration
+96,Administration of economic programs,J,Public administration
+9611,Administration of General Economic Programs,J,Public administration
+9621,Regulation and Administration of Transportation Programs,J,Public administration
+9631,"Regulation and Administration of Communications, Electric, Gas, and Other Utilities",J,Public administration
+9641,Regulation of Agricultural Marketing and Commodities,J,Public administration
+9651,"Regulation, Licensing, and Inspection of Miscellaneous Commercial Sectors",J,Public administration
+9661,Space Research and Technology,J,Public administration
+97,National security and international affairs,J,Public administration
+9711,National Security,J,Public administration
+9721,International Affairs,J,Public administration
+99,Nonclassifiable establishments,K,Nonclassifiable establishments
+9999,Nonclassifiable establishments,K,Nonclassifiable establishments

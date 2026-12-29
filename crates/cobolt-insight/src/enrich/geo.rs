@@ -139,7 +139,7 @@ fn subdivisions() -> &'static Index {
     })
 }
 
-fn text(v: &Value) -> Option<String> {
+pub(super) fn text(v: &Value) -> Option<String> {
     match v {
         Value::Text(t) => Some(t.trim().to_string()).filter(|t| !t.is_empty()),
         Value::Number(n) => Some(n.to_string()),
@@ -147,7 +147,7 @@ fn text(v: &Value) -> Option<String> {
     }
 }
 
-fn answer(row: Option<&[String]>, width: usize) -> Vec<Value> {
+pub(super) fn answer(row: Option<&[String]>, width: usize) -> Vec<Value> {
     match row {
         Some(r) => r.iter().map(|v| if v.is_empty() { Value::Null } else { Value::Text(v.clone()) }).collect(),
         None => vec![Value::Null; width],

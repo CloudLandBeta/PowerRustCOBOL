@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.334 — 2026-12-27
+
+**New: an Enrich step names industries from their NAICS and SIC codes.**
+
+- `industry.naics` reads a NAICS 2022 code or title, and adds the title, sector, subsector and industry group: `541511` is *Custom Computer Programming Services*, in *Professional, Scientific, and Technical Services*.
+- `industry.sic` does the same for SIC 1987, with its division, major group and group.
+- The codes are the United States Census Bureau's, compiled into the Backend, so nothing is sent anywhere. A code of another edition, or one that can be read two ways, gets empty columns, never a guess.
+- Build the Backend again to have them.
+
 ## 2.1.333 — 2026-12-26
 
 **Fix: an update that fails gives the licence files back.**

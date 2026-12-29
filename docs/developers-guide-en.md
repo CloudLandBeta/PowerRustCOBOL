@@ -22324,7 +22324,7 @@ removes what is selected.
 | **Calculate** | Adds columns, each from a formula. A formula can read the columns above it in the same step. |
 | **Aggregate** | Makes one row for each group, with sums, counts, distinct counts, averages, minimums, maximums, or the first or last value. |
 | **Fields** | Renames, retypes or removes columns. The others pass unchanged. |
-| **Enrich** | Adds columns looked up from reference data in the Backend: `geo.country` (codes, names, UN region, currency and time zone, from a country's code or name), `geo.subdivision` (a state or province), one of the project's reference tables, an outside service or a language model (below). A value that matches nothing gets empty columns. |
+| **Enrich** | Adds columns looked up from reference data in the Backend: `geo.country` (codes, names, UN region, currency and time zone, from a country's code or name), `geo.subdivision` (a state or province), `industry.naics` and `industry.sic` (an industry, below), one of the project's reference tables, an outside service or a language model (below). A value that matches nothing gets empty columns. |
 | **Output** | The table the insight's visuals read. Each field has a label, a role (**dimension** to group by, **measure** to add up) and, for a measure, how it is summarized, how it is **shown** (money, whole number, decimal, percentage, or by its type) and which way is good news (**Better when**, below). A query has one Output. |
 
 **Better when** says which way is good news for a measure: *↑ Higher* for revenue, *↓ Lower* for cost.
@@ -22365,6 +22365,23 @@ Arithmetic with an empty value (`NULL`) is empty. Dividing by zero stops the que
 > **Note — on disk, a query is a *flow*.** Its file is `insights/flows/<name>.cflow`, and the agent
 > tool that converts a model is `model_to_flow`. They kept the name so that projects and scripts
 > already made go on working.
+
+#### Naming industries
+
+An Enrich step on `industry.naics` or `industry.sic` turns a column of industry codes into names your
+readers understand, and adds the larger groups to chart by. It reads the code or the title.
+
+| Provider | Codes | What it adds |
+|---|---|---|
+| `industry.naics` | NAICS 2022, two to six digits | code, title, **sector**, subsector and industry group, each with its code |
+| `industry.sic` | SIC 1987, two to four digits | code, title, **division**, major group and group, each with its code |
+
+So `541511` becomes *Custom Computer Programming Services*, in the sector *Professional, Scientific, and
+Technical Services*. The titles are in English, as the United States Census Bureau publishes them.
+
+> **Note.** A code of another edition gets empty columns: NAICS 2022 has no `454110`, for example. So
+> does a number that can be read two ways. `0131` in a column of numbers is `131`, and SIC has both, so keep SIC
+> codes in a text field (`PIC X(4)`).
 
 #### Screening names against a sanctions list
 

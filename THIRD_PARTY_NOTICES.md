@@ -262,6 +262,14 @@ Files: assets/insight-reference/geo/countries.csv and subdivisions.csv, built fr
        and its SHA-256. Compiled into the Backend through cobolt-insight (enrich::geo).
 Used by: cobolt-insight's tier 1 enrichment providers geo.country and geo.subdivision (spec 118 T10)
 
+Component: NAICS 2022 and SIC 1987, the industry codes and titles of the United States Census Bureau
+Homepage: https://www.census.gov/naics/
+License: public domain (works of the United States government)
+Files: assets/insight-reference/industry/naics.csv and sic.csv, built by
+       crates/cobolt-insight-files/examples/build_industry.rs; assets/insight-reference/industry/SOURCES.md lists each
+       file read and its SHA-256. Compiled into the Backend through cobolt-insight (enrich::industry).
+Used by: cobolt-insight's tier 1 enrichment providers industry.naics and industry.sic (spec 118 T11)
+
 Component: Natural Earth (1:50m countries, 1:10m states and provinces), read 2026-12-25
 Homepage: https://www.naturalearthdata.com — https://github.com/nvkelso/natural-earth-vector
 License: public domain

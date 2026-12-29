@@ -113,6 +113,80 @@ fn the_pack_holds_every_country_with_its_codes_and_region() {
 }
 
 #[test]
+fn an_industry_is_found_by_its_naics_code_or_title() {
+    let n = provider("industry.naics");
+    for input in ["541511", " 541511 ", "Custom Computer Programming Services", "custom computer-programming services"] {
+        assert_eq!(look(n, input, "naics_code").as_deref(), Some("541511"), "{input}");
+    }
+    assert_eq!(look(n, "541511", "naics_sector").as_deref(), Some("Professional, Scientific, and Technical Services"));
+    assert_eq!(look(n, "541511", "naics_subsector_code").as_deref(), Some("541"));
+    assert_eq!(look(n, "541511", "naics_group").as_deref(), Some("Computer Systems Design and Related Services"));
+    // Three sectors have several two-digit numbers.
+    for input in ["31", "32", "33", "31-33", "Manufacturing"] {
+        assert_eq!(look(n, input, "naics_code").as_deref(), Some("31-33"), "{input}");
+    }
+    assert_eq!(look(n, "336411", "naics_sector_code").as_deref(), Some("31-33"));
+    assert_eq!(look(n, "31", "naics_subsector"), None, "a sector has no subsector");
+    assert_eq!(look(n, "336", "naics_group_code"), None, "nor a subsector a group");
+    // One title for a level and the only one below it: the most detailed answers.
+    assert_eq!(look(n, "Soybean Farming", "naics_code").as_deref(), Some("111110"));
+    assert_eq!(look(n, "111110", "naics_title").as_deref(), Some("Soybean Farming"));
+    let number = n.lookup(&[Value::Number(crate::decimal::Dec::from_i64(722511))]).unwrap();
+    assert_eq!(number[0], Value::Text("722511".into()), "a column of numbers");
+}
+
+#[test]
+fn an_industry_is_found_by_its_sic_code_or_title() {
+    let s = provider("industry.sic");
+    assert_eq!(look(s, "7371", "sic_title").as_deref(), Some("Computer Programming Services"));
+    assert_eq!(look(s, "7371", "sic_group_code").as_deref(), Some("737"));
+    assert_eq!(look(s, "7371", "sic_major_group").as_deref(), Some("Business services"));
+    assert_eq!(look(s, "7371", "sic_division_code").as_deref(), Some("I"));
+    assert_eq!(look(s, "Computer programming services", "sic_code").as_deref(), Some("7371"));
+    assert_eq!(look(s, "0111", "sic_title").as_deref(), Some("Wheat"));
+    assert_eq!(look(s, "111", "sic_code").as_deref(), Some("0111"), "a column of numbers lost the zero");
+    assert_eq!(look(s, "131", "sic_code"), None, "group 131, or cotton's 0131: no guess");
+    assert_eq!(look(s, "9999", "sic_division").as_deref(), Some("Nonclassifiable establishments"));
+    assert_eq!(look(s, "4011", "sic_major_group").as_deref(), Some("Railroad transportation"));
+}
+
+#[test]
+fn what_names_no_industry_answers_null_and_never_a_guess() {
+    for (p, column, inputs) in [
+        ("industry.naics", "naics_code", ["", "454110", "99999", "7", "Unicorns", "5415110"]),
+        ("industry.sic", "sic_code", ["", "7", "0000", "Unicorns", "73710", "-"]),
+    ] {
+        for input in inputs {
+            assert_eq!(look(provider(p), input, column), None, "{p}: {input}");
+        }
+        assert_eq!(provider(p).lookup(&[Value::Null]).unwrap(), vec![Value::Null; 8]);
+    }
+}
+
+#[test]
+fn the_industry_pack_holds_every_code_each_under_its_groups() {
+    let (_, naics) = read_csv(include_str!("../../../../assets/insight-reference/industry/naics.csv")).unwrap();
+    assert_eq!((naics.len(), naics.iter().filter(|r| r[0].len() == 6).count()), (2125, 1012));
+    let (_, sic) = read_csv(include_str!("../../../../assets/insight-reference/industry/sic.csv")).unwrap();
+    assert_eq!(sic.iter().filter(|r| r[0].len() == 4).count(), 1004 + 1, "the industries of SIC 1987, and 9999");
+    for (name, rows, upper) in [
+        ("naics", &naics, &["naics_sector", "naics_subsector", "naics_group"][..]),
+        ("sic", &sic, &["sic_division", "sic_major_group"][..]),
+    ] {
+        let p = provider(&format!("industry.{name}"));
+        // Three digits that are a group and, with the zero a number loses, an industry: neither answers.
+        let two_ways = |code: &str| name == "sic" && code.len() == 3 && rows.iter().any(|r| r[0] == format!("0{code}"));
+        for r in rows {
+            let want = (!two_ways(&r[0])).then(|| r[1].clone());
+            assert_eq!(look(p, &r[0], &format!("{name}_title")), want, "{r:?}");
+            if r[0].len() >= 4 && !r[0].contains('-') {
+                assert!(upper.iter().all(|c| look(p, &r[0], c).is_some()), "{r:?} has a level without a title");
+            }
+        }
+    }
+}
+
+#[test]
 fn the_catalogue_tells_the_studio_what_each_provider_reads_adds_and_answers_from() {
     let c = catalogue(builtin());
     let geo = &c[0];

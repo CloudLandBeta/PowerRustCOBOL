@@ -4979,11 +4979,13 @@ pub const SDK_EXTRA_PATHS: [&str; 4] =
 /// cache's freshness hash counts each as one of that crate's files
 /// (`build_cache::crate_state`). `sdk_covers_every_compile_time_asset` keeps the
 /// list complete.
-pub const SDK_COMPILE_TIME_INCLUDES: [(&str, &str); 5] = [
+pub const SDK_COMPILE_TIME_INCLUDES: [(&str, &str); 7] = [
     ("cobolt-form-host", "assets/images/powerrustcobol-icon.png"),
     ("cobolt-insight", "assets/insight-reference/geo/boundaries.txt"),
     ("cobolt-insight", "assets/insight-reference/geo/countries.csv"),
     ("cobolt-insight", "assets/insight-reference/geo/subdivisions.csv"),
+    ("cobolt-insight", "assets/insight-reference/industry/naics.csv"),
+    ("cobolt-insight", "assets/insight-reference/industry/sic.csv"),
     ("cobolt-runtime", "assets/web-fonts/Ubuntu-Light.ttf"),
 ];
 
