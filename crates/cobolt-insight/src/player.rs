@@ -76,6 +76,9 @@ pub struct PlayerInsight {
     /// The formats its readers may save a page's data in ([`crate::export`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub export: Vec<String>,
+    /// Its readers may change the theme it is seen in ([`crate::look::Dress`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub change_theme: bool,
     #[serde(default)]
     pub theme: Theme,
 }
@@ -171,6 +174,7 @@ impl PlayerDoc {
                 notes: insight.notes,
                 ask: insight.ask,
                 export: insight.export.clone(),
+                change_theme: insight.change_theme,
                 theme: insight.theme.clone(),
             },
             fields: fields.iter().map(|(q, f)| (q.clone(), f.iter().map(QueryField::page_field).collect())).collect(),

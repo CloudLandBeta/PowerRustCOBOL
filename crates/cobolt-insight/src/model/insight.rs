@@ -82,6 +82,10 @@ pub struct Insight {
     /// its developer lists them; a version keeps what it was published with.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub export: Vec<String>,
+    /// Its readers may look at it in another theme, by a button of the page ([`crate::look::Dress`]). Off unless its
+    /// developer turns it on; a version keeps what it was published with.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub change_theme: bool,
     /// Colors and background (§4.4).
     #[serde(default)]
     pub theme: Theme,

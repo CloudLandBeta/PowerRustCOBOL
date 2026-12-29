@@ -60,6 +60,8 @@ pub struct Player {
     sheets: paper::Sheets,
     /// What the address gives a parameter that does not take it, in sentences for the reader.
     problems: Vec<String>,
+    /// How the insight was designed to look, once its reader has looked at it in another theme.
+    designed: Option<look::Dress>,
 }
 
 impl Player {
@@ -78,7 +80,7 @@ impl Player {
     pub fn open_with(text: &str, now: &str, given: &cobolt_insight::parameters::Given) -> Result<Player, String> {
         PlayerDoc::from_json(text).map(|mut doc| {
             let problems = doc.give(given);
-            Player { session: cross::Session::start(&doc, now), doc, offers: Default::default(), asking: Default::default(), sheets: Default::default(), problems }
+            Player { session: cross::Session::start(&doc, now), doc, offers: Default::default(), asking: Default::default(), sheets: Default::default(), problems, designed: None }
         }).map_err(|e| e.message)
     }
 
@@ -91,6 +93,7 @@ impl Player {
             "notes": i.notes,
             "ask": i.ask,
             "problems": self.problems,
+            "themes": if i.change_theme { look::Dress::of(&i.theme, &i.pages).offers().into_iter().map(|(name, colors)| json!({ "name": name, "colors": colors })).collect() } else { Vec::new() },
             "export": cobolt_insight::export::Format::listed(&i.export),
             "pages": i.pages.iter().map(|p| json!({ "id": p.id, "name": p.name, "visuals": p.visuals.len(), "paper": p.paper.is_some() })).collect::<Vec<_>>(),
         })
@@ -160,6 +163,12 @@ impl Player {
     pub fn visit(&mut self, page: &str) -> Result<(), String> {
         self.session.visit(&self.doc, self.doc.page(page).map_err(|e| e.message)?);
         Ok(())
+    }
+
+    /// The reader looks at the insight in the theme `theme`, or, with none, as it was designed.
+    pub fn wear(&mut self, theme: Option<&str>) -> Result<(), String> {
+        let i = &mut self.doc.insight;
+        self.designed.get_or_insert_with(|| look::Dress::of(&i.theme, &i.pages)).wear(&mut i.theme, &mut i.pages, theme)
     }
 
     /// The filter bar of page `page` (see [`bar`]).
@@ -473,6 +482,12 @@ pub fn visit(arg: &str) -> Result<String, JsError> {
         with_open_mut(|p| p.visit(&text_of(&arg, "page"))).map(|()| "{}".to_string())
     };
     run().map_err(|e| JsError::new(&e))
+}
+
+/// The reader looks at the insight in another theme: `{"theme"}`, one of the summary's `themes`, or none for its own.
+#[wasm_bindgen]
+pub fn wear(arg: &str) -> Result<String, JsError> {
+    argument(arg).and_then(|a| with_open_mut(|p| p.wear(a["theme"].as_str()))).map(|()| "{}".to_string()).map_err(|e| JsError::new(&e))
 }
 
 /// The filters of a page: `{"page", "words"?, "now"?}` (`now`: the reader's clock, which may have gone past midnight) answers `{"at", "set", "again", "html", "rail"?, "words"?}` ([`bar::shown_as`]), `html`

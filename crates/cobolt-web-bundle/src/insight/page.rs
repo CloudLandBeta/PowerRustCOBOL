@@ -18,6 +18,7 @@ use super::filters::{FILTERS_CSS, FILTERS_JS};
 use super::look::LOOK_JS;
 use super::notes::{NOTES_CSS, NOTES_JS};
 use super::sheets::SHEETS_JS;
+use super::theme::{THEME_CSS, THEME_JS};
 use crate::hostpage::{BANNER_CSS, BANNER_HTML, BANNER_JS};
 
 /// `index.html`: the doctype, the banner, then the page.
@@ -45,7 +46,8 @@ pub fn index_html() -> String {
   <div class="pr-insight-head">
     <button type="button" class="pr-insight-filters-open" hidden></button>
     <nav class="pr-insight-tabs" aria-label="Pages" hidden></nav>
-    <details class="pr-insight-export" hidden><summary>Export</summary><div></div></details>
+    <details class="pr-insight-drop pr-insight-theme" hidden><summary>Theme</summary><div></div></details>
+    <details class="pr-insight-drop pr-insight-export" hidden><summary>Export</summary><div></div></details>
     <button type="button" class="pr-insight-notes-open" aria-expanded="false" hidden>Notes</button>
   </div>
   <div class="pr-insight-ask" role="search" hidden>
@@ -331,6 +333,7 @@ body { margin: 0; }
     s.push_str(FILTERS_CSS);
     s.push_str(NOTES_CSS);
     s.push_str(EXPORT_CSS);
+    s.push_str(THEME_CSS);
     s.push_str(EXPLAIN_CSS);
     s.push_str(ASK_CSS);
     s
@@ -508,6 +511,7 @@ function layout(entering) {
   for (const [visual, answer] of state.answers) draw(visual, answer, 1, null);
   for (const [visual, text] of state.messages) message(visual, text);
   showBoard();
+  themeShown();
   notesDrawn();
   explainShown();
   askedDrawn();
@@ -846,6 +850,7 @@ function setView(v) {
   if (changed && state.page && !state.report) layout(false);
   notesShown();
   exportShown();
+  themeShown();
   explainShown();
   askShown();
   kioskWait();
@@ -875,6 +880,7 @@ function kioskWait() {
     );
     s.push_str(NOTES_JS);
     s.push_str(EXPORT_JS);
+    s.push_str(THEME_JS);
     s.push_str(EXPLAIN_JS);
     s.push_str(ASK_JS);
     s.push_str(
@@ -974,6 +980,7 @@ async function start() {
   notes.pages = summary.pages;
   asking.takes = summary.ask === true;
   exportable = summary.export || [];
+  themes = summary.themes || [];
   note({ note: 'ready' });
   // The page the application asked for before the page started (a desktop host names it beforehand, a browser host
   // as soon as it hears the hello), when the insight has it; else the first.

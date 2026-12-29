@@ -44,6 +44,7 @@ mod look;
 mod notes;
 pub mod page;
 mod sheets;
+mod theme;
 
 /// The format of `manifest.json`.
 pub const MANIFEST_FORMAT: u32 = 1;

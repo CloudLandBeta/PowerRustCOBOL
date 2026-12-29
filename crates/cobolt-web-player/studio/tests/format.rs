@@ -399,6 +399,11 @@ fn the_page_panel_has_the_insights_colors_and_their_contrast() {
     let asks = set(&doc, "ask", "true");
     assert_eq!(asks["ask"], true);
     assert!(pane(&asks).contains("data-change=\"ask\" checked") && !pane(&n).contains("data-change=\"ask\" checked"));
+    // Whether they may look at it in another theme.
+    let themed = set(&doc, "change_theme", "true");
+    assert_eq!(themed["change_theme"], true);
+    assert!(pane(&themed).contains("data-change=\"change_theme\" checked") && !theme.contains("data-change=\"change_theme\" checked"));
+    assert!(set(&themed, "change_theme", "false").get("change_theme").is_none_or(|v| v == false));
     // The formats they may save a page's data in: none unless listed, kept in one order.
     assert!(theme.contains("data-change=\"export-CSV\">") && !theme.contains("data-change=\"export-PDF\""), "{theme}");
     let e = set(&set(&doc, "export-XML", "true"), "export-CSV", "true");

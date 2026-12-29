@@ -22940,6 +22940,12 @@ cell, and what it lands on moves down. With **Place it freely, off the grid**, i
 it and may lie over others. Each form factor keeps its own place, so free a visual on Desktop and it
 is still on the grid on Phone.
 
+**A theme for each reader.** Open **Page**, tick **Readers can change the theme**, and publish. The page then has a
+**Theme** button with the themes of the insight, yours first, and **As designed**. The one a reader chooses dresses the
+whole insight, also the visuals with a theme or colors of their own; round corners and movement that you set on a visual
+stay. Only that reader sees it, until they close or reload the insight. It works the same in a browser, in a form's Viewer
+and in one that is `ReadOnly`; `Kiosk` hides the button. Paper report pages, and what is printed, keep their own colors.
+
 **Text stays readable.** Unless you pick a text color, it is chosen against what is behind it, the
 gradients and the page included. The tab shows the contrast, and says when it is below WCAG AA.
 

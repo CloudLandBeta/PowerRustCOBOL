@@ -19,11 +19,11 @@ pub(super) const BEHIND_JS: &str = r###"
 // ── the part behind the page ──────────────────────────────────────────────────
 
 // What changes the session: the copy behind the page is told too, before anything asked of it later.
-const PR_TOLD = ['open', 'visit', 'slice', 'clear', 'select', 'brush', 'turn'];
+const PR_TOLD = ['open', 'visit', 'slice', 'clear', 'select', 'brush', 'turn', 'wear'];
 
 // The worker's own script, after the text of insight.js.
 const PR_WORKER = `
-const prFns = { open, visit, slice, clear, select, brush, turn, draw };
+const prFns = { open, visit, slice, clear, select, brush, turn, wear, draw };
 const prKept = new Map();
 onmessage = ({ data: d }) => {
   if (d.module) {

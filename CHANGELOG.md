@@ -1,6 +1,14 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.326 — 2026-12-26
+
+**New: readers can change an insight's theme while they look at it.**
+
+- In Visual Insight Studio, open **Page** and tick **Readers can change the theme**. The published page then has a **Theme** button: your own themes, the eight built-in ones, and *As designed*.
+- The theme dresses every page, visual and background of the insight, for that reader alone, until they close or reload it. The text is always readable on it. It works in a browser, in a form's Viewer and in a `ReadOnly` one; `Kiosk` hides it. Printed sheets keep their colors.
+- It is off for the insights you have. Publish again after ticking it.
+
 ## 2.1.325 — 2026-12-26
 
 - New: in an insight, weekdays go from Monday to Sunday, as months already go from January to December. They came in the order of the data, which changed with every filter. The names are known whole or short, in English, Spanish, Portuguese, French, Japanese and Chinese. It holds for the charts, the tables and the printed sheets of a visual left in *natural* order.

@@ -349,3 +349,67 @@ fn insight_paper_chrome_a_dashboard_prints_as_landscape_sheets() {
     assert!(page.exceptions.is_empty(), "{:#?}", page.exceptions);
     println!("§12: a dashboard of three rows printed on {pages} landscape pages");
 }
+
+/// The Theme button: there when the insight allows it, it dresses the page and its cards at once, the picture of each
+/// visual with them, and gives the design back. Sheets and a kiosk have none.
+#[test]
+fn insight_paper_chrome_a_reader_changes_the_theme() {
+    let Some(exe) = find_chrome() else {
+        println!("SKIPPED: no Chrome was found (set CHROME to a Chrome or Chromium executable to run this test)");
+        return;
+    };
+    let insight: Insight = serde_json::from_value(json!({
+        "format": 1, "id": "bills", "name": "Bills", "change_theme": true, "queries": [{ "id": "q", "name": "Bill", "source": "x", "lang": "sql", "text": "" }],
+        "theme": { "look": "midnight" },
+        "pages": [
+            { "id": "one", "name": "One", "visuals": [{ "id": "t", "title": "Lines", "type": "table", "query": "q", "dim": "item", "layout": { "desktop": { "x": 0, "y": 0, "w": 6, "h": 4 } }, "style": { "theme": "neon" } }] },
+            { "id": "label", "name": "Label", "visuals": [], "paper": { "sheet": { "size": "letter" }, "rows": { "inline": { "fields": ["item"], "rows": [["Bolt"]] } }, "bands": [{ "kind": "detail", "height": 28.0, "elements": [] }] } },
+        ],
+    }))
+    .unwrap();
+    let mut doc = PlayerDoc::new(&insight, &Default::default());
+    doc.fields.insert("q".into(), serde_json::from_value(json!([{ "name": "no", "label": "No", "kind": "dimension", "ty": "integer" }, { "name": "item", "label": "Item", "kind": "dimension", "ty": "text" }])).unwrap());
+    let port = publish(&doc, &insight);
+    let chrome = Chrome::launch(&exe).unwrap();
+    let mut page = chrome.new_page().unwrap();
+    page.call("Page.addScriptToEvaluateOnNewDocument", json!({ "source": HOST })).unwrap();
+    page.navigate(&format!("http://127.0.0.1:{port}/index.html")).unwrap();
+    if let Err(e) = page.wait_for("!document.querySelector('.pr-insight-theme').hidden", 30) {
+        panic!("{e}\n{}\n{:#?}\n{:#?}", page.eval("document.body.innerText").unwrap(), page.console, page.exceptions);
+    }
+    let seen = |page: &mut support::cdp::Page| page.eval("(() => { const c = document.querySelector('.pr-insight-card').style; return [document.querySelector('#pr-insight').style.backgroundColor, c.getPropertyValue('--pr-iv-card'), c.getPropertyValue('--pr-iv-ink')].join(' '); })()").unwrap();
+    let designed = seen(&mut page);
+    page.eval("document.querySelector('.pr-insight-theme summary').click()").unwrap();
+    let offered = page.eval("[...document.querySelectorAll('.pr-insight-theme button')].map(b => b.textContent + (b.getAttribute('aria-pressed') === 'true' ? '*' : '')).join()").unwrap();
+    assert_eq!(offered, "As designed*,Glass,Midnight,Aurora,Neon,Ocean,Sunset,Executive,Paper");
+    let fits = page.eval("(() => { const r = document.querySelector('.pr-insight-theme div').getBoundingClientRect(); return r.height <= innerHeight * 0.71 && r.left >= 0 && r.right <= innerWidth; })()").unwrap();
+    assert_eq!(fits, json!(true), "the list is in the window");
+    if let Ok(out) = std::env::var("THEME_PNG") {
+        let shot = page.call("Page.captureScreenshot", json!({ "format": "png" })).unwrap();
+        std::fs::write(out, base64::engine::general_purpose::STANDARD.decode(shot["data"].as_str().unwrap()).unwrap()).unwrap();
+    }
+    page.eval("document.querySelector('.pr-insight-theme button[data-theme=paper]').click()").unwrap();
+    assert_eq!(seen(&mut page), "rgb(244, 239, 230) #fffdf8 #2b2620");
+    assert_eq!(page.eval("document.querySelector('.pr-insight-theme').open").unwrap(), json!(false), "the list closes");
+    let asked = page.eval("asked.length").unwrap();
+    // The other page is made of sheets, in their own colors.
+    page.eval("[...document.querySelectorAll('.pr-insight-tabs button')].find(b => b.dataset.page === 'label').click()").unwrap();
+    page.wait_for("document.querySelector('.pr-insight-theme').hidden", 10).unwrap();
+    page.eval("[...document.querySelectorAll('.pr-insight-tabs button')].find(b => b.dataset.page === 'one').click()").unwrap();
+    page.wait_for("!document.querySelector('.pr-insight-theme').hidden", 10).unwrap();
+    assert_eq!(seen(&mut page), "rgb(244, 239, 230) #fffdf8 #2b2620", "the reader's theme goes from page to page");
+    page.eval("prInsightSetView(JSON.stringify({ mode: 'kiosk' }))").unwrap();
+    assert_eq!(page.eval("document.querySelector('.pr-insight-theme').hidden").unwrap(), json!(true));
+    page.eval("prInsightSetView(JSON.stringify({ mode: 'readonly' }))").unwrap();
+    page.eval("document.querySelector('.pr-insight-theme button').click()").unwrap();
+    assert_eq!(seen(&mut page), designed, "as it was designed, on a page that is only read too");
+    assert!(asked.as_u64().unwrap() <= 1, "a theme asks nothing of the Backend: {asked}");
+    assert!(page.exceptions.is_empty(), "{:#?}", page.exceptions);
+
+    // Without the insight's leave there is no button.
+    doc.insight.change_theme = false;
+    let port = publish(&doc, &insight);
+    page.navigate(&format!("http://127.0.0.1:{port}/index.html")).unwrap();
+    page.wait_for("document.querySelectorAll('.pr-insight-card').length > 0", 30).unwrap();
+    assert_eq!(page.eval("document.querySelector('.pr-insight-theme').hidden").unwrap(), json!(true));
+}

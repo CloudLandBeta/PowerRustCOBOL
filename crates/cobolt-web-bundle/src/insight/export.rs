@@ -41,31 +41,35 @@ function exportAs(format) {
   }
 }
 
-addEventListener('pointerdown', (e) => {
-  if (!exporting.contains(e.target)) exporting.open = false;
-});
-exporting.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || !exporting.open) return;
-  exporting.open = false;
-  exporting.querySelector('summary').focus();
-});
+// A list under a button of the page's head closes with a press elsewhere and with Escape.
+function prDrop(list) {
+  addEventListener('pointerdown', (e) => {
+    if (!list.contains(e.target)) list.open = false;
+  });
+  list.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !list.open) return;
+    list.open = false;
+    list.querySelector('summary').focus();
+  });
+}
+prDrop(exporting);
 "###;
 
 /// The styles of the same.
 pub const EXPORT_CSS: &str = r###"
-/* Export (§13): a button that opens the formats. */
-.pr-insight-export { position: relative; margin: 0 0 8px auto; }
-.pr-insight-export[hidden] { display: none; }
-.pr-insight-export:not([hidden]) + .pr-insight-notes-open { margin-left: 0; }
-.pr-insight-export summary {
+/* A button of the head that opens a list: the formats of Export (§13), the themes. */
+.pr-insight-drop { position: relative; margin: 0 0 8px auto; }
+.pr-insight-drop[hidden] { display: none; }
+.pr-insight-drop:not([hidden]) ~ .pr-insight-drop, .pr-insight-drop:not([hidden]) ~ .pr-insight-notes-open { margin-left: 0; }
+.pr-insight-drop summary {
   list-style: none; padding: 4px 12px; border-radius: 6px; border: 1px solid rgba(110, 118, 129, 0.45); cursor: pointer; white-space: nowrap;
 }
-.pr-insight-export summary::-webkit-details-marker { display: none; }
-.pr-insight-export div {
-  position: absolute; z-index: 30; top: calc(100% + 4px); right: 0; min-width: 120px; padding: 4px; border-radius: 8px;
+.pr-insight-drop summary::-webkit-details-marker { display: none; }
+.pr-insight-drop div {
+  position: absolute; z-index: 30; top: calc(100% + 4px); right: 0; min-width: 120px; max-height: 70vh; overflow: auto; padding: 4px; border-radius: 8px;
   display: flex; flex-direction: column; background: #1f2328; color: #f6f8fa; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
-.pr-insight-export button { font: inherit; color: inherit; text-align: left; padding: 6px 12px; border: 0; border-radius: 5px; background: transparent; cursor: pointer; }
-.pr-insight-export button:hover { background: #424a53; }
-.pr-insight-export button:focus-visible, .pr-insight-export summary:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+.pr-insight-drop button { font: inherit; color: inherit; text-align: left; padding: 6px 12px; border: 0; border-radius: 5px; background: transparent; cursor: pointer; }
+.pr-insight-drop button:hover { background: #424a53; }
+.pr-insight-drop button:focus-visible, .pr-insight-drop summary:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
 "###;

@@ -8,7 +8,7 @@
 
 use cobolt_insight::contrast::{self, card_colors, AA};
 use cobolt_insight::layout::{cards, free_of};
-use cobolt_insight::look::{self, BUILT_IN};
+use cobolt_insight::look::{self, Dress, BUILT_IN};
 use cobolt_insight::model::{Cell, Color, CssTheme, FormFactor, Free, Gradient, Hover, Insight, StopColor, Style, Theme};
 
 fn color(s: &str) -> Option<Color> {
@@ -123,4 +123,43 @@ fn a_page_has_a_color_of_its_own_and_an_ink_read_on_it() {
         let (is, ink) = colors(canvas);
         assert!(is == ground && ratio(ink, is) >= AA, "{canvas}: {is:?} {ink:?}");
     }
+}
+
+/// A reader looks at an insight in another theme: all of it wears it, whatever each visual wore, its text reads, and the
+/// design comes back as it was.
+#[test]
+fn a_reader_looks_at_the_insight_in_another_theme_and_back() {
+    let designed: Insight = serde_json::from_value(serde_json::json!({
+        "format": 1, "id": "i", "name": "I",
+        "pages": [{ "id": "p", "name": "P", "visuals": [
+            { "id": "a", "type": "column", "title": "A", "query": "q", "layout": {}, "style": { "theme": "neon", "radius": 3, "hover": "tilt", "colors": ["#123456"] } },
+            { "id": "b", "type": "column", "title": "B", "query": "q", "layout": {}, "style": { "ink": "#ffffff", "bg": "#000000", "opacity": 0.0, "enter": "zoom" } },
+            { "id": "c", "type": "column", "title": "C", "query": "q", "layout": {} }
+        ] }],
+        "theme": { "look": "midnight", "card": "#101010", "ink": "#ffffff", "canvas": { "kind": "color", "color": "#010203" },
+            "themes": [{ "name": "house", "css": ".visual { background: #ffeedd; }" }, { "name": "paper", "css": ".visual { background: #ffffff; }" }] }
+    }))
+    .unwrap();
+    let dress = Dress::of(&designed.theme, &designed.pages);
+    let offered = dress.offers();
+    let names: Vec<&str> = offered.iter().map(|(n, _)| *n).collect();
+    assert_eq!(names, ["house", "paper", "glass", "midnight", "aurora", "neon", "ocean", "sunset", "executive"], "its own first, and in place of a built-in one of the same name");
+    assert_eq!(offered[0].1[1], "#ffeedd");
+    let mut seen = designed.clone();
+    for name in names {
+        dress.wear(&mut seen.theme, &mut seen.pages, Some(name)).unwrap();
+        let plain = Theme { look: Some(name.into()), themes: designed.theme.themes.clone(), ..Theme::default() };
+        assert_eq!(look::canvas(&seen.theme), look::canvas(&plain), "{name}: the page behind");
+        for v in &seen.pages[0].visuals {
+            let worn = look::resolve(&seen.theme, v.style.as_ref());
+            let theirs = look::resolve(&plain, None);
+            assert_eq!((&worn.bg, &worn.ink, &worn.layers, &worn.colors, worn.opacity), (&theirs.bg, &theirs.ink, &theirs.layers, &theirs.colors, theirs.opacity), "{name}, {}", v.id);
+            assert!(contrast::look_colors(&seen.theme, &worn).ratio >= AA, "{name}, {}: its text reads", v.id);
+        }
+        let first = seen.pages[0].visuals[0].style.as_ref().unwrap();
+        assert_eq!((first.radius, first.hover), (Some(3.0), Some(Hover::Tilt)), "the shape and the movement of its own");
+    }
+    assert!(dress.wear(&mut seen.theme, &mut seen.pages, Some("nope")).unwrap_err().contains("is not a theme"));
+    dress.wear(&mut seen.theme, &mut seen.pages, None).unwrap();
+    assert_eq!(seen, designed);
 }

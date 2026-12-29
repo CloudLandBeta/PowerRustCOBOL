@@ -128,3 +128,26 @@ fn values_follow_each_other_and_a_spring_goes_past_the_end() {
     // The other entrances move the finished picture: the values are there from the first frame.
     assert_eq!(widths(&dress(json!({"enter": "rise"})), 0.0), end);
 }
+
+/// The page's Theme button: offered when the insight allows it, and the cards, the marks and the page change with it.
+#[test]
+fn a_reader_changes_the_theme_when_the_insight_allows_it() {
+    assert_eq!(player(|_| {}).summary()["themes"], json!([]));
+    let mut p = player(|i| i.change_theme = true);
+    let offered = p.summary()["themes"].clone();
+    assert_eq!(offered.as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect::<Vec<_>>(), BUILT_IN.map(|(n, _)| n));
+    assert_eq!(offered[7]["colors"], json!(["#f4efe6", "#fffdf8", "#35524a"]), "the page, a card and the first series of Paper");
+    let page = p.summary()["pages"][0]["id"].as_str().unwrap().to_string();
+    let (_, r) = cases().swap_remove(0);
+    let look = |p: &Player| (p.skeleton(&page, FormFactor::Desktop).unwrap(), p.draw(&r).unwrap().markup);
+    let designed = look(&p);
+    p.wear(Some("paper")).unwrap();
+    let paper = look(&p);
+    assert_eq!((&paper.0["ground"], &paper.0["dark"]), (&json!("#f4efe6"), &json!(false)));
+    assert!(paper.0["cards"].as_array().unwrap().iter().all(|c| c["colors"]["card"] == "#fffdf8"), "{}", paper.0["cards"]);
+    assert_ne!(paper.1, designed.1);
+    assert!(p.wear(Some("nope")).is_err());
+    assert_eq!(look(&p), paper, "one it has not changes nothing");
+    p.wear(None).unwrap();
+    assert_eq!(look(&p), designed);
+}

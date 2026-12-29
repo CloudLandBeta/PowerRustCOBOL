@@ -20,9 +20,9 @@ pub mod color;
 pub mod css;
 pub mod svg;
 
-use crate::contrast::{blend, luminance, Rgb, DEFAULT_CARD};
+use crate::contrast::{blend, hex, luminance, Rgb, DEFAULT_CARD};
 use crate::model::insight::{Canvas, CanvasImage, CanvasKind, Theme};
-use crate::model::{Backdrop, Border, Color, Glow, Gradient, GradientKind, Shadow, StopColor, Style};
+use crate::model::{Backdrop, Border, Color, Glow, Gradient, GradientKind, Page, Shadow, StopColor, Style};
 
 /// A theme, read: how visuals look, and the page behind them.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -98,6 +98,70 @@ pub fn resolve(theme: &Theme, own: Option<&Style>) -> Style {
         s.ink = insight_ink;
     }
     s
+}
+
+/// The names of the themes `theme` offers: the insight's own, then the built-in ones it has no other of the same name for.
+pub fn names(theme: &Theme) -> Vec<&str> {
+    let own = theme.themes.iter().map(|t| t.name.as_str());
+    own.chain(BUILT_IN.iter().map(|(n, _)| *n).filter(|n| theme.themes.iter().all(|t| t.name != *n))).collect()
+}
+
+/// How an insight was designed to look, kept while its reader looks at it in another theme.
+#[derive(Debug, Clone)]
+pub struct Dress {
+    theme: Theme,
+    styles: Vec<Option<Style>>,
+}
+
+impl Dress {
+    pub fn of(theme: &Theme, pages: &[Page]) -> Dress {
+        Dress { theme: theme.clone(), styles: pages.iter().flat_map(|p| &p.visuals).map(|v| v.style.clone()).collect() }
+    }
+
+    /// Dress `pages`, the ones this was made of, and their `theme` in the theme `name`, or as they were designed. Every
+    /// visual and the page behind them wear it, whatever they wore. The colors chosen for another theme go, for its text must be
+    /// read on these; corners and movement that a visual has of its own stay.
+    pub fn wear(&self, theme: &mut Theme, pages: &mut [Page], name: Option<&str>) -> Result<(), String> {
+        if let Some(problem) = unknown(&self.theme, name) {
+            return Err(problem);
+        }
+        *theme = match name {
+            Some(n) => Theme { look: Some(n.to_string()), themes: self.theme.themes.clone(), ..Theme::default() },
+            None => self.theme.clone(),
+        };
+        for (v, own) in pages.iter_mut().flat_map(|p| p.visuals.iter_mut()).zip(&self.styles) {
+            v.style = match own {
+                Some(s) if name.is_some() => Some(Style {
+                    radius: s.radius,
+                    mark_radius: s.mark_radius,
+                    hover: s.hover,
+                    mark_hover: s.mark_hover,
+                    enter: s.enter,
+                    enter_ms: s.enter_ms,
+                    ease: s.ease,
+                    stagger: s.stagger,
+                    idle: s.idle,
+                    ..Style::default()
+                }),
+                own => own.clone(),
+            };
+        }
+        Ok(())
+    }
+
+    /// The themes a reader chooses among, each with three of its colors: the page, a card, and the first series.
+    pub fn offers(&self) -> Vec<(&str, [String; 3])> {
+        names(&self.theme)
+            .into_iter()
+            .map(|name| {
+                let theme = Theme { look: Some(name.to_string()), themes: self.theme.themes.clone(), ..Theme::default() };
+                let style = resolve(&theme, None);
+                let card = crate::contrast::look_colors(&theme, &style);
+                let series = style.colors.first().map_or_else(|| hex(card.ink), |c| c.to_string());
+                (name, [hex(page_colors(&canvas(&theme)).0), hex(card.card), series])
+            })
+            .collect()
+    }
 }
 
 /// The page behind the visuals: the insight's own canvas, or the theme's when the insight set none.
