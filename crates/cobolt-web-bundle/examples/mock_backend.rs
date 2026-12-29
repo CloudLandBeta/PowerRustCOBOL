@@ -271,8 +271,10 @@ fn serve_auth(mut stream: std::net::TcpStream, state: &Arc<Mutex<State>>) {
             let param = |k: &str| query.split('&').find_map(|p| p.strip_prefix(&format!("{k}="))).map(unpercent).unwrap_or_default();
             let (back, page_state) = (param("return"), param("state"));
             say("identity=hosted/start (the provider signs `hosted` in)".into());
-            let sep = if back.contains('?') { '&' } else { '?' };
-            extra.push(format!("Location: {back}{sep}pr-code=hosted-code&pr-state={page_state}"));
+            // Before the fragment, as the Backend does: the fragment names the form to come back to.
+            let (page, fragment) = back.split_at(back.find('#').unwrap_or(back.len()));
+            let sep = if page.contains('?') { '&' } else { '?' };
+            extra.push(format!("Location: {page}{sep}pr-code=hosted-code&pr-state={page_state}{fragment}"));
             ("302 Found", "text/plain", String::new())
         }
         "POST" if header("x-pr-identity").as_deref() != Some("1") || !header("content-type").unwrap_or_default().starts_with("application/json") => {

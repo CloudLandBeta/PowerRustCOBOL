@@ -3887,6 +3887,24 @@ impl Host {
         self.trees.iter().find_map(|(inst, t)| t.auths.iter().find(|(_, ui)| ui.machine.session.is_signed_in()).map(|(c, _)| (*inst, *c)))
     }
 
+    /// The page was loaded again in a tab that was signed in: the first Authentication control asks for the session
+    /// back. `false` when no control exists (yet).
+    pub fn auth_restore(&mut self) -> bool {
+        let Some((inst, ctl)) = self.first_auth() else { return false };
+        self.auth_do(inst, ctl, crate::auth::Action::Restore, false);
+        true
+    }
+
+    fn first_auth(&self) -> Option<(u32, usize)> {
+        self.trees.iter().find_map(|(inst, t)| t.auths.keys().next().map(|c| (*inst, *c)))
+    }
+
+    /// The protected form that waits for a sign-in, with the parameters it was asked for with: where a sign-in on the
+    /// provider's page comes back to.
+    pub fn asked_form(&self) -> Option<(&str, &Params)> {
+        self.pending_sign_in.as_ref().map(|(form, _, _, params)| (self.manifest.forms[*form].name.as_str(), params))
+    }
+
     /// The connection says the token expired: refresh it now (R5).
     pub fn auth_refresh(&mut self) {
         if let Some((inst, ctl)) = self.auth_owner() {
@@ -3923,8 +3941,7 @@ impl Host {
     /// The hosted flow came back to the page with an authorisation code: give it to the first
     /// Authentication control there is. `false` when no control exists (yet).
     pub fn auth_hosted_return(&mut self, code: &str, state: &str) -> bool {
-        let target = self.trees.iter().find_map(|(inst, t)| t.auths.keys().next().map(|c| (*inst, *c)));
-        let Some((inst, ctl)) = target else { return false };
+        let Some((inst, ctl)) = self.first_auth() else { return false };
         self.auth_do(inst, ctl, crate::auth::Action::HostedFinish { code: code.to_owned(), state: state.to_owned() }, false);
         true
     }

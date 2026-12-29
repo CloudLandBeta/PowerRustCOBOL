@@ -2090,14 +2090,15 @@ mod tests {
         assert_eq!(hellos.len(), 2);
         assert_eq!(hellos[0], hellos[1], "the same session on a reconnect");
         assert_eq!(hellos[0].len(), 32);
-        // And the connection's code never touches browser storage. The one value the player keeps
-        // there is the hosted flow's random state (WASM-009 D5), in `auth_fetch.rs`, in this tab's
-        // `sessionStorage` and under its one key: checked below.
+        // And the connection's code never touches browser storage. The player keeps two values there, in
+        // `auth_fetch.rs` and in this tab's `sessionStorage`: the hosted flow's random state (WASM-009 D5) and
+        // the mark that the tab signed in, which is never anything but "1". Checked below.
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../cobolt-web-player/src");
         let fetch = std::fs::read_to_string(root.join("auth_fetch.rs")).unwrap();
         for line in fetch.lines().filter(|l| ["local_storage", "session_storage", "indexed_db", "_item("].iter().any(|w| l.contains(w))) {
             assert!(!line.contains("local_storage") && !line.contains("indexed_db"), "auth_fetch.rs: {line}");
-            assert!(!line.contains("_item(") || line.contains("HOSTED_STATE_KEY"), "auth_fetch.rs keeps only the hosted state: {line}");
+            let mark = line.contains("_item(SIGNED_IN_KEY") && line.matches("set_item(").count() == line.matches("set_item(SIGNED_IN_KEY, \"1\")").count();
+            assert!(!line.contains("_item(") || line.contains("HOSTED_STATE_KEY") || mark, "auth_fetch.rs keeps only the hosted state and the mark: {line}");
         }
         let mut hits = Vec::new();
         // `net.rs` moved into this crate at T27 (DESKTOP-WASM-001); `api.rs` stayed in the player.

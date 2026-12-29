@@ -15,7 +15,9 @@
 //! * a protected form's address with no session shows the sign-in form, not the protected one;
 //! * after the sign-in the requested form opens, and the address names it;
 //! * signing out closes the protected form and shows the sign-in again;
-//! * a signed-in session opens the protected form's address at once.
+//! * a signed-in session opens the protected form's address at once;
+//! * a page loaded again keeps the session and its form, with no password typed; after a sign-out it asks for nothing;
+//! * a sign-in on the provider's page comes back to the form that asked for it.
 //!
 //! With no Chrome on the machine (`CHROME` names one) the test says it was skipped, and why.
 
@@ -40,7 +42,7 @@ const AUTH: &str = "AUTH-1";
 const PASSWORD: &str = "s3cret!";
 
 /// The fixture with the control on its main form and the child form behind the sign-in.
-fn bundle_input(player: PlayerInput, backend: &str) -> BundleInput {
+fn bundle_input(player: PlayerInput, backend: &str, flow: &str) -> BundleInput {
     let spec = |multi: bool| {
         let mut s = standard_spec(multi);
         s.forms.iter_mut().find(|f| f.name == MAIN_FORM).unwrap().controls.push((AUTH.into(), "Authentication".into()));
@@ -74,7 +76,7 @@ fn bundle_input(player: PlayerInput, backend: &str) -> BundleInput {
         menus: Vec::new(),
         assets: Vec::new(),
         player,
-        options: BundleOptions { isolation: Isolation::RequireCorp, backend_origins: vec![backend.to_owned()], ..Default::default() },
+        options: BundleOptions { isolation: Isolation::RequireCorp, backend_origins: vec![backend.to_owned()], auth_flow: flow.to_owned(), ..Default::default() },
     }
 }
 
@@ -128,6 +130,29 @@ fn sign_in(page: &mut Page) -> Result<(), String> {
     wait_screen(page, "SignedIn")
 }
 
+/// The browser's own Reload, and the helpers again in the page it makes.
+fn reload(page: &mut Page) -> Result<(), String> {
+    page.call("Page.reload", json!({}))?;
+    page.wait_for("typeof window.__s === 'undefined' && document.readyState === 'complete'", 15)?;
+    page.eval(HELPERS)?;
+    page.wait_for("!!document.getElementById('pr-app').shadowRoot && !!__s.auth()", 30).map(|_| ())
+}
+
+/// The bundle and its backend, served, for one sign-in flow.
+fn served(flow: &str) -> (tempfile::TempDir, cobolt_web_bundle::devserver::Server) {
+    mock::LOG.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Vec::new);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || mock::serve(listener, 3600, None));
+    let player_out = support::built_player();
+    let player = PlayerInput { plain: Some(support::player_variant(&player_out, "plain")), parts: support::player_parts(&player_out), ..Default::default() };
+    let out = assemble_bundle(&bundle_input(player, &format!("ws://127.0.0.1:{port}/ws"), flow)).unwrap_or_else(|e| panic!("{e}"));
+    let dir = tempfile::tempdir().unwrap();
+    support::write_bundle(&out, dir.path());
+    let server = serve(dir.path(), "127.0.0.1:0", ServeOptions { isolation: Isolation::RequireCorp, ..Default::default() }).unwrap();
+    (dir, server)
+}
+
 fn log() -> Vec<String> {
     mock::LOG.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
 }
@@ -138,18 +163,7 @@ fn a_protected_forms_address_without_a_session_shows_the_sign_in_and_after_it_th
         println!("SKIPPED: no Chrome was found (set CHROME to a Chrome or Chromium executable to run this test)");
         return;
     };
-    *mock::LOG.lock().unwrap() = Some(Vec::new());
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    std::thread::spawn(move || mock::serve(listener, 3600, None));
-    let backend = format!("ws://127.0.0.1:{port}/ws");
-
-    let player_out = support::built_player();
-    let player = PlayerInput { plain: Some(support::player_variant(&player_out, "plain")), parts: support::player_parts(&player_out), ..Default::default() };
-    let out = assemble_bundle(&bundle_input(player, &backend)).unwrap_or_else(|e| panic!("{e}"));
-    let dir = tempfile::tempdir().unwrap();
-    support::write_bundle(&out, dir.path());
-    let server = serve(dir.path(), "127.0.0.1:0", ServeOptions { isolation: Isolation::RequireCorp, ..Default::default() }).unwrap();
+    let (_dir, server) = served("in-app");
 
     let chrome = support::cdp::Chrome::launch(&exe).unwrap_or_else(|e| panic!("{e}"));
     let mut page = chrome.new_page().unwrap_or_else(|e| panic!("{e}"));
@@ -204,6 +218,31 @@ fn a_protected_forms_address_without_a_session_shows_the_sign_in_and_after_it_th
     let direct = page.eval("__s.look()").unwrap();
     lines.push(format!("  5 signed in, the address typed: {direct}"));
 
+    // ── 6. The page loaded again: the session and the form are still there, and no password was typed ─────
+    let refreshes = |l: &[String]| l.iter().filter(|x| x.starts_with("identity=refresh")).count();
+    let before = log();
+    reload(&mut page).unwrap_or_else(|e| panic!("the reload: {e}"));
+    wait_form(&mut page, CHILD_FORM, true).unwrap_or_else(|e| panic!("after a reload the protected form did not open: {e}"));
+    wait_screen(&mut page, "SignedIn").unwrap_or_else(|e| panic!("{e}"));
+    let again = page.eval("__s.look()").unwrap();
+    lines.push(format!("  6 after a reload: {again}"));
+    assert_eq!(again["hash"], json!(format!("#/{CHILD_FORM}")), "{again}");
+    assert_eq!(again["errors"], json!([]), "{again}");
+    let after_reload = log();
+    assert_eq!(refreshes(&after_reload), refreshes(&before) + 1, "the session is asked for once: {after_reload:?}");
+
+    // ── 7. Signed out, a reload shows the sign-in and asks the backend for nothing ───────────────────────
+    page.eval("__s.auth().querySelector(\"[data-id='signout']\").click(); true").unwrap();
+    wait_screen(&mut page, "SignIn").unwrap_or_else(|e| panic!("{e}"));
+    page.wait_for("sessionStorage.length === 0", 10).unwrap_or_else(|e| panic!("the tab's mark goes with the sign-out: {e}"));
+    reload(&mut page).unwrap_or_else(|e| panic!("the second reload: {e}"));
+    wait_screen(&mut page, "SignIn").unwrap_or_else(|e| panic!("{e}"));
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let out_again = page.eval("__s.look()").unwrap();
+    lines.push(format!("  7 a reload after the sign-out: {out_again}"));
+    assert!(!out_again["forms"].as_array().unwrap().contains(&json!(CHILD_FORM)), "{out_again}");
+    assert_eq!(refreshes(&log()), refreshes(&after_reload));
+
     let backend_saw = log().iter().filter(|l| l.starts_with("identity=")).map(|l| l.split(' ').next().unwrap_or("").to_owned()).collect::<Vec<_>>().join(", ");
     println!("Chrome {product} ({}): AC6 second half", exe.display());
     for l in &lines {
@@ -211,5 +250,30 @@ fn a_protected_forms_address_without_a_session_shows_the_sign_in_and_after_it_th
     }
     println!("  backend saw: {backend_saw}");
     drop(page);
+    server.stop();
+}
+
+/// A sign-in on the provider's page leaves the application and comes back to it: the form that was asked for opens.
+#[test]
+fn a_hosted_sign_in_comes_back_to_the_form_that_asked_for_it() {
+    let Some(exe) = find_chrome() else {
+        println!("SKIPPED: no Chrome was found (set CHROME to a Chrome or Chromium executable to run this test)");
+        return;
+    };
+    let (_dir, server) = served("hosted");
+    let chrome = support::cdp::Chrome::launch(&exe).unwrap_or_else(|e| panic!("{e}"));
+    let mut page = chrome.new_page().unwrap_or_else(|e| panic!("{e}"));
+    page.resize(1000, 900).unwrap();
+    page.navigate(&format!("{}/index.html#/{CHILD_FORM}", server.url())).unwrap();
+    page.eval(HELPERS).unwrap();
+    page.wait_for("!!__s.auth()", 30).unwrap_or_else(|e| panic!("the application did not start: {e}"));
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    page.eval("__s.auth().querySelector(\"[data-id='hosted']\").click(); true").unwrap();
+    page.wait_for("typeof window.__s === 'undefined' && document.readyState === 'complete'", 15).unwrap_or_else(|e| panic!("the page did not leave: {e}"));
+    page.eval(HELPERS).unwrap();
+    wait_form(&mut page, CHILD_FORM, true).unwrap_or_else(|e| panic!("back from the provider the form did not open: {e}"));
+    let back = page.eval("__s.look()").unwrap();
+    assert_eq!((&back["hash"], &back["errors"]), (&json!(format!("#/{CHILD_FORM}")), &json!([])), "{back}");
+    assert_eq!(page.eval("location.search").unwrap(), json!(""), "the code is out of the address");
     server.stop();
 }

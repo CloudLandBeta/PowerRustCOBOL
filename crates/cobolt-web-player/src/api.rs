@@ -572,6 +572,8 @@ pub(crate) struct Inner {
     pub(crate) captcha: RefCell<crate::dom::captcha::Pending>,
     /// The authorisation code the hosted flow came back with, until a control takes it.
     hosted_return: RefCell<Option<(String, String)>>,
+    /// This tab was signed in before the page was loaded, and its session has not been asked for yet.
+    restore: Cell<bool>,
     /// The channels to the windows this one opened and to the one that opened it (WASM-011 R11).
     pub(crate) superlink: RefCell<crate::superlink::Links>,
     /// Inside the mobile shell, what hears a return from the background (WASM-012 R11): the target, the event and the
@@ -1006,7 +1008,7 @@ impl Inner {
             auth::BackendCall::HostedStart => {
                 // A navigation, not a request: the backend sets the flow's cookie and sends the browser on.
                 let result = match crate::auth_fetch::keep_state() {
-                    Some(state) => auth::AuthResult::Hosted { redirect_url: auth::https::hosted_start_url(&base, &crate::auth_fetch::page_address(), &state) },
+                    Some(state) => auth::AuthResult::Hosted { redirect_url: auth::https::hosted_start_url(&base, &self.hosted_back(), &state) },
                     None => auth::AuthResult::Failed { detail: "the page cannot keep the sign-in state".into() },
                 };
                 self.auth_answered(id, result);
@@ -1023,9 +1025,17 @@ impl Inner {
             },
         };
         let weak = Rc::downgrade(self);
+        let restore = matches!(call, auth::BackendCall::Restore);
         spawn_local(async move {
-            let result = match crate::auth_fetch::post(&post.url(&base), &post.body).await {
-                Ok((status, body)) => auth::https::decode(status, &body),
+            let result = match crate::auth_fetch::post(&post.url(&base), &post.body, restore.then_some(crate::auth_fetch::RESTORE_WAIT_MS)).await {
+                Ok((status, body)) => {
+                    let result = auth::https::decode(status, &body);
+                    if restore && !matches!(result, auth::AuthResult::SignedIn { .. }) {
+                        // The backend says the session ended. One it could not be asked about may still be there.
+                        crate::auth_fetch::mark_signed_in(false);
+                    }
+                    result
+                }
                 Err(e) => auth::AuthResult::Failed { detail: e },
             };
             if let Some(i) = weak.upgrade() {
@@ -1065,6 +1075,9 @@ impl Inner {
     fn auth_answered(self: &Rc<Self>, id: u32, result: auth::AuthResult) {
         let answered = self.host.borrow_mut().auth_answer(id, result, now_ms() as f64);
         if matches!(answered, Some(auth::BackendCall::SignOut)) {
+            if !self.host.borrow().auth.is_signed_in() {
+                crate::auth_fetch::mark_signed_in(false);
+            }
             // The server forgets who the connection was when it is closed: a later call opens a new one.
             if let Some(c) = self.net.borrow_mut().as_mut() {
                 c.reset_session();
@@ -1079,6 +1092,7 @@ impl Inner {
         if epoch != self.auth_epoch_seen.get() {
             self.auth_epoch_seen.set(epoch);
             let token = self.host.borrow().auth.token().map(str::to_owned);
+            crate::auth_fetch::mark_signed_in(token.is_some());
             self.set_net_token(token);
             self.arm_auth_timer();
         }
@@ -1109,6 +1123,29 @@ impl Inner {
             if self.host.borrow_mut().auth_hosted_return(&code, &state) {
                 *self.hosted_return.borrow_mut() = None;
             }
+        }
+    }
+
+    /// The page was loaded again in a tab that was signed in: ask for the session back, once, when the first
+    /// Authentication control is there. A hosted sign-in coming back signs in by itself.
+    fn take_restore(self: &Rc<Self>) {
+        if self.restore.get() && (self.hosted_return.borrow().is_some() || self.host.borrow_mut().auth_restore()) {
+            self.restore.set(false);
+        }
+    }
+
+    /// Where a sign-in on the provider's page comes back to: this page, at the protected form that asked for it.
+    fn hosted_back(&self) -> String {
+        let here = crate::auth_fetch::page_address();
+        if !self.cfg.owns_address() {
+            return here;
+        }
+        match self.host.borrow().asked_form() {
+            Some((form, params)) => {
+                let route = crate::view::shell::Route { form: form.to_owned(), params: params.clone() };
+                format!("{}{}", here.split('#').next().unwrap_or_default(), route.to_hash())
+            }
+            None => here,
         }
     }
 
@@ -1315,6 +1352,7 @@ impl Inner {
     fn after_call(self: &Rc<Self>) {
         self.sync_frames();
         self.sync_gamepad();
+        self.take_restore();
         self.take_hosted_return();
         // What a step leaves can start another (an Authentication answer that raises an event, a
         // refused call answered at once): go round until nothing is left, never forever.
@@ -1498,6 +1536,7 @@ impl Player {
         };
         let host = make_host(&cfg, manifest_json)?;
         let hosted_return = (!cfg.hosted_code.is_empty()).then(|| (cfg.hosted_code.clone(), cfg.hosted_state.clone()));
+        let restore = !cfg.headless && !cfg.backend_origins.is_empty() && crate::auth_fetch::was_signed_in();
         let inner = Rc::new(Inner {
             styles: RefCell::new(Styles { locale: cfg.locale.clone(), ..Styles::default() }),
             host: RefCell::new(host),
@@ -1532,6 +1571,7 @@ impl Player {
             frames: RefCell::new(None),
             captcha: RefCell::new(Default::default()),
             hosted_return: RefCell::new(hosted_return),
+            restore: Cell::new(restore),
             superlink: RefCell::new(Default::default()),
             resume: RefCell::new(Vec::new()),
             insight: RefCell::new(Default::default()),

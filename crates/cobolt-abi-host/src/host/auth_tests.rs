@@ -499,3 +499,43 @@ fn without_a_sign_in_form_a_protected_form_is_refused_by_name() {
     let msg = h.effects.iter().find_map(|e| if let Effect::RuntimeError(r) = e { Some(r.message.clone()) } else { None }).expect("an error");
     assert!(msg.contains("orders") && msg.contains("sign-in form"), "{msg}");
 }
+
+/// A page loaded again in a tab that was signed in asks for the session back, and the form it asked for opens.
+#[test]
+fn a_reload_gets_the_session_back_and_opens_the_form_asked_for() {
+    let mut h = protected_app(false);
+    assert!(!h.auth_restore(), "no Authentication control yet: asked again later");
+    let w = Work::Open { form: 0, opener: None, mode: OpenMode::Root, handle: None, params: vec![("id".into(), "7".into())] };
+    let Some(Work::Open { form: 1, .. }) = h.sign_in_gate(w) else { panic!("the sign-in form opens first") };
+    assert_eq!(h.asked_form(), Some(("orders", &vec![("id".to_owned(), "7".to_owned())])));
+    h.create_tree(5, 1, None, Vec::new()).unwrap();
+    assert!(h.auth_restore());
+    let (id, call) = call_of(&mut h);
+    assert_eq!(call, BackendCall::Restore);
+    h.auth_answer(id, signed_in(signed_in_token()), 0.0);
+    assert!(h.auth.is_signed_in());
+    assert_eq!(queued(&h), vec![("onSignedIn".to_owned(), vec![])], "the program loads what it loads after a sign-in");
+    assert!(h.work.iter().any(|w| matches!(w, Work::Open { form: 0, params, .. } if params[0].1 == "7")));
+    assert_eq!(h.asked_form(), None);
+}
+
+/// Nobody was signed in after all: the sign-in form as on a first visit, with no message and no event.
+#[test]
+fn a_reload_without_a_session_shows_the_sign_in_and_says_nothing() {
+    let mut h = host(&["onSignedOut", "onError"], "");
+    open(&mut h, 0);
+    assert!(h.auth_restore());
+    let (id, _) = call_of(&mut h);
+    h.auth_answer(id, AuthResult::Failed { detail: "auth-failed".into() }, 0.0);
+    let ui = h.trees[&0].auth(1).unwrap();
+    assert_eq!((ui.machine.screen, ui.machine.busy, ui.message.as_str(), ui.interacted), (Screen::SignIn, false, "", false));
+    assert_eq!((h.auth.is_signed_in(), h.stats.events_queued), (false, 0));
+
+    // A program that signs out while the session is on its way back stays signed out.
+    assert!(h.auth_restore());
+    let (id, _) = call_of(&mut h);
+    h.invoke(0, "AUTH-1", "SignOut", &[]).unwrap();
+    h.auth_flush();
+    h.auth_answer(id, signed_in(signed_in_token()), 0.0);
+    assert_eq!((h.auth.is_signed_in(), h.stats.events_queued), (false, 0));
+}

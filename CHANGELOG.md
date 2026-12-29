@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.327 — 2026-12-26
+
+**New: a Web application keeps its user signed in when the page is reloaded.**
+
+- The page asks the Backend to renew the session and opens the form in the address again. The Authentication control raises `onSignedIn`, as after a sign-in. No token is stored in the browser: the session is in the Backend's HttpOnly cookie, and the page only remembers that this tab was signed in.
+- It holds for the same browser tab. A new tab asks the user to sign in.
+- After signing in on the provider's own page (the *hosted* flow), the user returns to the form that asked for it, with its parameters. They used to land on the first form.
+- Build the Web application again to have it.
+
 ## 2.1.326 — 2026-12-26
 
 **New: readers can change an insight's theme while they look at it.**

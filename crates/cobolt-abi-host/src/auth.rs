@@ -352,6 +352,8 @@ pub enum Action {
     SignOut,
     /// The program asked (`Refresh`), or the server refused an expired token: refresh now.
     Refresh,
+    /// The page was loaded again in a tab that was signed in: ask for the session back.
+    Restore,
     /// The clock ticked: refresh if the token is about to expire.
     Tick { now_ms: f64 },
 }
@@ -374,6 +376,7 @@ impl std::fmt::Debug for Action {
             Action::DenyConsent => f.write_str("DenyConsent"),
             Action::SignOut => f.write_str("SignOut"),
             Action::Refresh => f.write_str("Refresh"),
+            Action::Restore => f.write_str("Restore"),
             Action::Tick { now_ms } => f.debug_struct("Tick").field("now_ms", now_ms).finish(),
         }
     }
@@ -396,6 +399,8 @@ pub enum BackendCall {
     MfaSetup { session: String, code: String },
     /// Silent refresh with the `HttpOnly` cookie the browser holds.
     Refresh,
+    /// The same request from a page just loaded: a refusal means nobody is signed in, and says nothing.
+    Restore,
     SignOut,
     /// The hosted flow: ask the backend for the provider's sign-in address.
     HostedStart,
@@ -421,6 +426,7 @@ impl std::fmt::Debug for BackendCall {
             BackendCall::MfaChoose { choice, .. } => f.debug_struct("MfaChoose").field("session", &Hidden).field("choice", choice).finish(),
             BackendCall::MfaSetup { .. } => f.debug_struct("MfaSetup").field("session", &Hidden).field("code", &Hidden).finish(),
             BackendCall::Refresh => f.write_str("Refresh"),
+            BackendCall::Restore => f.write_str("Restore"),
             BackendCall::SignOut => f.write_str("SignOut"),
             BackendCall::HostedStart => f.write_str("HostedStart"),
             BackendCall::HostedFinish { .. } => f.debug_struct("HostedFinish").field("code", &Hidden).field("state", &Hidden).finish(),
@@ -536,6 +542,8 @@ pub struct Machine {
     pub consent_given: bool,
     /// A backend call is in flight.
     pub busy: bool,
+    /// The session is being asked back after a reload; a sign-out meanwhile ends it.
+    restoring: bool,
     /// Who the current flow is for (confirm / reset screens).
     flow_user: String,
 }
@@ -554,6 +562,7 @@ impl Machine {
             held: None,
             consent_given: false,
             busy: false,
+            restoring: false,
             flow_user: String::new(),
         }
     }
@@ -663,7 +672,15 @@ impl Machine {
                     vec![]
                 }
             }
+            Action::Restore => {
+                if self.session.is_signed_in() || self.busy {
+                    return vec![];
+                }
+                self.restoring = true;
+                self.call(BackendCall::Restore)
+            }
             Action::SignOut => {
+                self.restoring = false;
                 // Signing out forgets the token at once; the backend revokes the refresh cookie.
                 let was = self.session.is_signed_in();
                 self.session.sign_out();
@@ -769,6 +786,12 @@ impl Machine {
     pub fn on_result(&mut self, call: &BackendCall, r: AuthResult, now_ms: f64) -> Vec<Op> {
         self.busy = false;
         let t = self.cfg.texts.clone();
+        if matches!(call, BackendCall::Restore) {
+            let wanted = std::mem::take(&mut self.restoring);
+            if !wanted || !matches!(r, AuthResult::SignedIn { .. }) {
+                return vec![];
+            }
+        }
         match (call, r) {
             (_, AuthResult::SignedIn { access_token, expires_in_s }) => {
                 let was = self.session.is_signed_in();
@@ -1106,7 +1129,7 @@ pub mod https {
             BackendCall::NewPassword { session, new_password } => ("mfa", vec![("SESSION", session.clone()), ("PASSWORD", new_password.clone())]),
             BackendCall::MfaChoose { session, choice } => ("mfa", vec![("SESSION", session.clone()), ("CHOICE", choice.wire_name().to_owned())]),
             BackendCall::MfaSetup { session, code } => ("mfa-setup", vec![("SESSION", session.clone()), ("ONE-TIME-CODE", code.clone())]),
-            BackendCall::Refresh => ("refresh", Vec::new()),
+            BackendCall::Refresh | BackendCall::Restore => ("refresh", Vec::new()),
             BackendCall::SignOut => ("sign-out", Vec::new()),
             BackendCall::HostedStart => return None,
             BackendCall::HostedFinish { code, .. } => return Some(hosted_finish(code)),
@@ -1413,7 +1436,7 @@ impl AuthBackend for MockBackend {
                 expires_in_s: Some(3600.0),
             },
             BackendCall::NewPassword { .. } => AuthResult::Failed { detail: "weak password".into() },
-            BackendCall::Refresh => AuthResult::SignedIn {
+            BackendCall::Refresh | BackendCall::Restore => AuthResult::SignedIn {
                 access_token: MockBackend::token(&serde_json::json!({"sub": "u-1", "preferred_username": "refreshed", "exp": 4102444800u64})),
                 expires_in_s: Some(3600.0),
             },
@@ -1695,6 +1718,7 @@ mod tests {
             (BackendCall::MfaChoose { session: "s".into(), choice: MfaChoice::Email }, "mfa", r#"{"CHOICE":"email","SESSION":"s"}"#),
             (BackendCall::MfaSetup { session: "s".into(), code: "1".into() }, "mfa-setup", r#"{"ONE-TIME-CODE":"1","SESSION":"s"}"#),
             (BackendCall::Refresh, "refresh", "{}"),
+            (BackendCall::Restore, "refresh", "{}"),
             (BackendCall::SignOut, "sign-out", "{}"),
             (BackendCall::HostedFinish { code: "h".into(), state: "s".into() }, "hosted/finish", r#"{"HANDLE":"h"}"#),
         ];

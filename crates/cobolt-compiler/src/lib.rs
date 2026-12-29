@@ -11333,6 +11333,8 @@ Drop the control on the form that signs users in. The identity provider is set O
 \n\
 **Protecting forms.** A form's `RequiresSignIn` (Properties panel, Web and Mobile forms; `requires-sign-in=\"true\"` in the `.cfrm`) sends a signed-out user to the sign-in form — the one the project's `[web] sign_in_form` names, else the first form holding an Authentication control — and opens the protected form after `onSignedIn`; signing out closes every protected form. Check refuses a protected form when the project has no sign-in form. This is the user's experience only: **the boundary is the backend's token check** — protect the data with the roles of `backend/exports.toml`, never with `RequiresSignIn` alone.\n\
 \n\
+**Staying signed in.** After a reload of the page, a tab whose user was signed in gets the session again from the backend: `onSignedIn` is raised as after a sign-in, so write that event for both, and the form of the address opens. A new tab asks the user to sign in. After a hosted sign-in the user is back on the protected form that asked for it.\n\
+\n\
 **The page and the backend on the same site.** The refresh cookie is `SameSite=Strict`: when the page's origin (`[identity] origins`) and the backend's address are on different sites (`app.example.com` and `api.example.com` are the same site; `example.com` and `example.net` are not), the browser never sends it, and a session ends when its access token expires. Check warns about each such origin.\n\
 \n\
 **reCAPTCHA and consent.** With `[identity.recaptcha]` set, sign-in, sign-up and forgot password carry a reCAPTCHA v3 token the backend verifies (action, hostname, score). `RecaptchaConsent = Ask` loads Google's script only after consent:\n\

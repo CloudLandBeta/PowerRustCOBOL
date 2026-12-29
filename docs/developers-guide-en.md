@@ -20898,6 +20898,14 @@ programs (`AUTH-SIGN-IN` … `AUTH-CAPABILITIES`) into `backend/generated/identi
   `onSignedIn`; signing out closes every protected form. **This is the user's experience only:
   the boundary is the Backend's token check** — protect the data with the `roles` of
   `exports.toml`, never with `RequiresSignIn` alone.
+- **Staying signed in.** Reloading the page keeps the user signed in: the page asks the Backend
+  to renew the session, which it does from the HttpOnly cookie, and the control raises
+  `onSignedIn` as it does after a sign-in. Then the form in the address opens. The page keeps
+  one mark for this, that the tab was signed in; no token is ever stored. It holds for the same
+  browser tab: a new tab asks the user to sign in, which is what you want on a shared computer.
+  When the session has ended, the sign-in form shows and `onError` is not raised.
+- **Coming back from the provider's page.** With the *hosted* flow, the user returns to the
+  protected form that asked for the sign-in, with its parameters, and not to the first form.
 - **The page and the Backend on the same site.** The refresh cookie is `SameSite=Strict`: when
   the page's origin and the Backend's address are on different sites, the browser never sends
   it and a session ends when its access token expires. Check warns about each such origin.
