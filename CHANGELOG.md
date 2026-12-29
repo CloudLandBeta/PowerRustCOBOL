@@ -1,6 +1,13 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.335 — 2026-12-27
+
+**Better: maps show the large lakes as water.**
+
+- The Great Lakes, Lake Victoria and other large lakes were painted as part of the states and countries around them. Michigan now has its real shape.
+- The names and codes your data is matched by are the same. Publish the insight again to have the new maps.
+
 ## 2.1.334 — 2026-12-27
 
 **New: an Enrich step names industries from their NAICS and SIC codes.**

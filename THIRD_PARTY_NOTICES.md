@@ -270,7 +270,7 @@ Files: assets/insight-reference/industry/naics.csv and sic.csv, built by
        file read and its SHA-256. Compiled into the Backend through cobolt-insight (enrich::industry).
 Used by: cobolt-insight's tier 1 enrichment providers industry.naics and industry.sic (spec 118 T11)
 
-Component: Natural Earth (1:50m countries, 1:10m states and provinces), read 2026-12-25
+Component: Natural Earth (1:50m countries, 1:10m states and provinces, without the large lakes), read 2026-12-26
 Homepage: https://www.naturalearthdata.com — https://github.com/nvkelso/natural-earth-vector
 License: public domain
 Files: assets/insight-reference/geo/boundaries.txt, built by crates/cobolt-insight/examples/build_boundaries.rs;

@@ -366,17 +366,29 @@ fn cut(name: &str, shapes: &[Shape]) -> Result<Area, String> {
         }
         outlines[*si].push(parts);
     }
-    let outlines: Vec<Vec<Vec<i32>>> = outlines.into_iter().map(|r| joined(r, &lines)).collect();
+    let mut outlines: Vec<Vec<Vec<i32>>> = outlines.into_iter().map(|r| joined(r, &lines)).collect();
     // How far the points of each line may move: less where a small region between others would be left with no room inside.
     let mut moves = vec![MOVES; lines.len()];
     let line_of = |n: i32| if n < 0 { -n - 1 } else { n } as usize;
+    let flat = |r: &[i32], moves: &[f64]| {
+        let left: BTreeSet<(i32, i32)> = r.iter().flat_map(|n| rounded(&lines[line_of(*n)], &points, moves[line_of(*n)])).collect();
+        left.len() < 3
+    };
     for r in outlines.iter().flatten() {
         for _ in 0..5 {
-            let left: BTreeSet<(i32, i32)> = r.iter().flat_map(|n| rounded(&lines[line_of(*n)], &points, moves[line_of(*n)])).collect();
-            if left.len() > 2 {
+            if !flat(r, &moves) {
                 break;
             }
             r.iter().for_each(|n| moves[line_of(*n)] /= 2.0);
+        }
+    }
+    // An outline with no room inside even so, as a sliver of shore between a border and a lake, is left out where the
+    // region has another.
+    for of in &mut outlines {
+        let room: Vec<bool> = of.iter().map(|r| !flat(r, &moves)).collect();
+        if room.contains(&true) {
+            let mut room = room.into_iter();
+            of.retain(|_| room.next().unwrap_or(true));
         }
     }
     // Only the lines still in an outline, each simplified.

@@ -4,8 +4,9 @@
 // Licensed under the Apache License, Version 2.0.
 // See the LICENSE file in the project root for full license information.
 
-//! Makes the maps the map visual draws, `boundaries.txt`, from two of Natural Earth's files (public domain):
-//! `ne_50m_admin_0_countries.geojson` and `ne_10m_admin_1_states_provinces.geojson`.
+//! Makes the maps the map visual draws, `boundaries.txt`, from two of Natural Earth's files (public domain), the ones
+//! whose shores follow the large lakes:
+//! `ne_50m_admin_0_countries_lakes.geojson` and `ne_10m_admin_1_states_provinces_lakes.geojson`.
 //!
 //! ```text
 //! cargo run --release -p cobolt-insight --example build_boundaries -- <folder with both> <out folder>
@@ -91,7 +92,7 @@ fn main() {
     let (_, rows) = read_csv(&std::fs::read_to_string(Path::new(to).join("countries.csv")).expect("countries.csv")).expect("countries.csv");
     let reference: BTreeMap<&str, &Vec<String>> = rows.iter().map(|r| (r[0].as_str(), r)).collect();
     let mut countries: Vec<(String, Shape)> = Vec::new();
-    for f in features(&Path::new(from).join("ne_50m_admin_0_countries.geojson")) {
+    for f in features(&Path::new(from).join("ne_50m_admin_0_countries_lakes.geojson")) {
         let p = &f["properties"];
         let iso = text(p, "ISO_A2_EH");
         let known = reference.get(iso);
@@ -117,7 +118,7 @@ fn main() {
 
     // Each country by its states, and by the larger regions they are in where those are few and all of them have one.
     let mut states: BTreeMap<String, Vec<(String, Shape)>> = BTreeMap::new();
-    for f in features(&Path::new(from).join("ne_10m_admin_1_states_provinces.geojson")) {
+    for f in features(&Path::new(from).join("ne_10m_admin_1_states_provinces_lakes.geojson")) {
         let p = &f["properties"];
         let code = text(p, "iso_3166_2");
         // A code Natural Earth made up ends in a tilde.

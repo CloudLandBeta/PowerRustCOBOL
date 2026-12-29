@@ -10,7 +10,7 @@ Rebuilding from the same files gives the same CSVs.
 |---|---|
 | `countries.csv` | `fa472817e5d5acc9fd5138ba4fbddc179b00848756dd03d2dc75ebf5a53aadc7` |
 | `subdivisions.csv` | `19aef6f96bf741f1615493406d235f6e8583512e9137c9bd0eadf1cd45640859` |
-| `boundaries.txt` | `1c16dba4ff25281f8051faab0eb1051d6ffc3e9de839a3831e049649af9744c5` |
+| `boundaries.txt` | `0ae18ff88524ec4dcc1db86c77d0a9b3cb41ddc83333cd828666ee0fb57f47b5` |
 
 ## Unicode CLDR 49
 
@@ -98,14 +98,14 @@ Rebuilding from the same files gives the same CSVs.
 ## Natural Earth: the map's areas
 
 - **Licence:** public domain. Natural Earth asks for no credit; <https://www.naturalearthdata.com>.
-- **Read:** 2026-12-25, from the GeoJSON of <https://github.com/nvkelso/natural-earth-vector>.
+- **Read:** 2026-12-26, from the GeoJSON of <https://github.com/nvkelso/natural-earth-vector>.
 - **Gives:** the borders and names of `boundaries.txt`: the world and the continents by country, each country by its
   states or provinces, and some countries by their larger regions. Borders are as that data draws them, simplified for
-  a card.
+  a card. The large lakes are cut out, so that a map does not show them as land.
 - **Built by:** `cargo run --release -p cobolt-insight --example build_boundaries -- <folder with both> <this folder>`,
   after the two CSV files, whose country names it takes.
 
 | File read | SHA-256 |
 |---|---|
-| `ne_50m_admin_0_countries.geojson` | `3e458fc036ad0a66411f2c1e6cac49c5d7bfb81cb1123bc513b22511a2b7fdeb` |
-| `ne_10m_admin_1_states_provinces.geojson` | `22d0e3ad85eb3e27f17cabf8ba2d50e554fbc27a87796ff891d958185da62fb5` |
+| `ne_50m_admin_0_countries_lakes.geojson` | `b4c14911c7eec4a5d920b90294de6c16fdb078425b2caa6974a38a0b261f9667` |
+| `ne_10m_admin_1_states_provinces_lakes.geojson` | `ff5e330cf097a639cc413ab849814d605ba76307235e3a9eba5d1aa0491beba1` |
