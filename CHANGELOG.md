@@ -1,6 +1,10 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.325 — 2026-12-26
+
+- New: in an insight, weekdays go from Monday to Sunday, as months already go from January to December. They came in the order of the data, which changed with every filter. The names are known whole or short, in English, Spanish, Portuguese, French, Japanese and Chinese. It holds for the charts, the tables and the printed sheets of a visual left in *natural* order.
+
 ## 2.1.324 — 2026-12-26
 
 - Fixed: a long menu of the IDE, such as *Help → Examples → Insights*, ran off the bottom of the window and its last entries could not be reached (BUG-045). A menu, a submenu or a right-click menu is never taller than 70% of its window; with more entries than fit, they scroll inside its box.

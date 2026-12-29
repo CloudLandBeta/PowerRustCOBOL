@@ -22562,8 +22562,9 @@ thing the reader asked. Opening a list asks the Backend for the field's values, 
 them: the row policies of the query apply, and a field hidden from the reader lists nothing and says
 so.
 
-A visual left in *natural* order shows numbers by value, and days, months, quarters and years by
-the calendar, whatever the filters keep. Other values come in the order of the data.
+A visual left in *natural* order shows numbers by value; days, months, quarters and years by the
+calendar; and weekdays from Monday to Sunday, whatever the filters keep. Weekdays and months are known by
+their names, whole or short (`Mon`, `seg`, `月曜日`), in the languages of the IDE. Other values come in the order of the data.
 
 #### Parameters
 

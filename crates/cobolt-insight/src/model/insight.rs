@@ -475,7 +475,7 @@ pub enum VisualKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Sort {
-    /// The dimension's own order: numbers by value; days, months, quarters and years by the calendar
+    /// The dimension's own order: numbers by value; days, months, quarters, years and weekdays by the calendar
     /// ([`crate::calendar`]). Any other value in the order the query's rows bring it.
     #[default]
     Natural,
