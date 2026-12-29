@@ -156,6 +156,7 @@ pub struct Texts {
     pub kind_cloud: &'static str,
     pub kind_narrative: &'static str,
     pub kind_map: &'static str,
+    pub kind_pivot: &'static str,
     pub remove: &'static str,
     pub wells: &'static str,
     pub fields_hint: &'static str,
@@ -207,7 +208,7 @@ impl Texts {
         }
     }
 
-    pub fn all(&self) -> [&'static str; 137] {
+    pub fn all(&self) -> [&'static str; 138] {
         [
             self.title,
             self.data,
@@ -330,6 +331,7 @@ impl Texts {
             self.kind_cloud,
             self.kind_narrative,
             self.kind_map,
+            self.kind_pivot,
             self.remove,
             self.wells,
             self.fields_hint,
@@ -481,6 +483,7 @@ static EN: Texts = Texts {
     kind_cloud: "Word cloud",
     kind_narrative: "Insights",
     kind_map: "Map",
+    kind_pivot: "Pivot table",
     remove: "Remove",
     wells: "Field wells",
     fields_hint: "Click a field to add it to the visual, or drag it to a well.",
@@ -628,6 +631,7 @@ static ES: Texts = Texts {
     kind_cloud: "Nube de palabras",
     kind_narrative: "Narrativa",
     kind_map: "Mapa",
+    kind_pivot: "Tabla dinámica",
     remove: "Quitar",
     wells: "Casillas de campos",
     fields_hint: "Haga clic en un campo para agregarlo al visual, o arrástrelo a una casilla.",
@@ -775,6 +779,7 @@ static PT: Texts = Texts {
     kind_cloud: "Nuvem de palavras",
     kind_narrative: "Narrativa",
     kind_map: "Mapa",
+    kind_pivot: "Tabela dinâmica",
     remove: "Remover",
     wells: "Áreas de campos",
     fields_hint: "Clique num campo para adicioná-lo ao visual, ou arraste-o até uma área.",
@@ -922,6 +927,7 @@ static JA: Texts = Texts {
     kind_cloud: "ワードクラウド",
     kind_narrative: "分析の文章",
     kind_map: "地図",
+    kind_pivot: "ピボットテーブル",
     remove: "削除",
     wells: "フィールドウェル",
     fields_hint: "フィールドをクリックしてビジュアルに追加するか、ウェルにドラッグします。",
@@ -1069,6 +1075,7 @@ static ZH: Texts = Texts {
     kind_cloud: "词云",
     kind_narrative: "数据解读",
     kind_map: "地图",
+    kind_pivot: "数据透视表",
     remove: "移除",
     wells: "字段井",
     fields_hint: "单击字段将其添加到可视化对象，或将其拖到字段井中。",
@@ -1216,6 +1223,7 @@ static FR: Texts = Texts {
     kind_cloud: "Nuage de mots",
     kind_narrative: "Commentaire",
     kind_map: "Carte",
+    kind_pivot: "Tableau croisé",
     remove: "Retirer",
     wells: "Puits de champs",
     fields_hint: "Cliquez sur un champ pour l'ajouter au visuel, ou faites-le glisser dans un puits.",

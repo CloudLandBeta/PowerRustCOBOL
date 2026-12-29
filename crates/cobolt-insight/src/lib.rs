@@ -58,6 +58,7 @@ pub mod notes;
 pub mod operate;
 pub mod paper;
 pub mod parameters;
+pub mod pivot;
 pub mod player;
 pub mod print;
 pub mod service;

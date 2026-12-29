@@ -70,11 +70,11 @@ fn canned() -> String {
     // A new treemap starts on the default query: revenue by month.
     answers["v-treemap"] = answers["v-line"].clone();
     format!(
-        "(() => {{ const A = {answers}; const real = window.fetch; window.refused = []; document.addEventListener('securitypolicyviolation', (e) => window.refused.push(e.violatedDirective + ' ' + e.blockedURI + ' ' + e.sourceFile + ':' + e.lineNumber));
+        "(() => {{ const A = window.canned = {answers}; const real = window.fetch; window.refused = []; document.addEventListener('securitypolicyviolation', (e) => window.refused.push(e.violatedDirective + ' ' + e.blockedURI + ' ' + e.sourceFile + ':' + e.lineNumber));
         window.fetch = (path, o) => {{ if (path !== 'api/call') return real(path, o);
           const q = JSON.parse(JSON.parse(o.body).frame).args[0].json; const down = JSON.parse(q['IQ-FILTERS'] || '{{}}').path;
           const v = down ? 'v-line' : q['IQ-VISUAL']; const a = A[v] || [['none'], []];
-          const text = JSON.stringify({{ 'IA-STATUS': A[v] ? '00' : '20', 'IA-TRUNCATED': 'N', 'IA-MESSAGE': A[v] ? '' : 'Not drawn yet', 'IA-JSON': JSON.stringify({{ columns: a[0], rows: a[1] }}) }});
+          const text = JSON.stringify({{ 'IA-STATUS': A[v] ? '00' : '20', 'IA-TRUNCATED': 'N', 'IA-MESSAGE': A[v] ? '' : 'Not drawn yet', 'IA-JSON': JSON.stringify({{ columns: a[0], rows: a[1], totals: a[2] }}) }});
           return Promise.resolve(new Response(JSON.stringify({{ returning: text }}), {{ status: 200 }})); }}; }})();"
     )
 }
@@ -273,6 +273,48 @@ fn the_filters_are_written_in_design_and_set_in_preview() {
     s.shot("23-preview-phone");
     s.page.press_key("Escape").unwrap();
     s.wait(&format!("getComputedStyle(document.querySelector('{side}')).visibility === 'hidden'"), "Escape does not close the sheet");
+    assert_eq!(s.eval("JSON.stringify(window.refused)"), "[]");
+    assert!(s.page.exceptions.is_empty(), "the Studio threw: {:#?}", s.page.exceptions);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+/// The table shown as a pivot table: a level goes under its rows, its totals are turned off and on, and a row folds in the
+/// design as it does for a reader, leaving the draft as it is.
+#[test]
+fn a_table_becomes_a_pivot_table() {
+    let Some(exe) = cdp::find_chrome() else {
+        println!("SKIPPED: no Chrome was found (set CHROME to a Chrome or Chromium executable to run this test)");
+        return;
+    };
+    let tmp = std::env::temp_dir().join(format!("prc-studio-pivot-{}", std::process::id()));
+    let chrome = cdp::Chrome::launch(&exe).unwrap_or_else(|e| panic!("{e}"));
+    let page = chrome.new_page().unwrap_or_else(|e| panic!("{e}"));
+    let (mut s, _server) = open(&tmp, page);
+    s.wait("!!document.querySelector('.canvas [data-visual=\"v-table\"] table')", "the canvas did not draw");
+    s.click(&card("v-table"));
+    s.wait("!!document.querySelector('.fmt[data-visual=\"v-table\"]')", "the table is not selected");
+    s.eval("canned['v-table'] = [['channel', 'month', 'revenue', 'margin', 'orders'], [['Web', 'Jan', 9750, 3900, 40], ['Web', 'Feb', 11025, 4410, 51], ['Retail', 'Jan', 8200, 3100, 38], ['Retail', 'Feb', 8900, 3500, 41]], [{ by: [], rows: [[null, null, 37875, 14910, 170]] }, { by: [0], rows: [['Web', null, 20775, 8310, 91], ['Retail', null, 17100, 6600, 79]] }]]; true");
+    s.click("[data-kind=pivot]");
+    s.kept("v-table", "the kind was not kept", |v| v["type"] == "pivot");
+    s.wait("!!document.querySelector('.fmt [data-change=drill]')", "there is no well for the rows under them");
+    s.eval("(() => { const e = document.querySelector('.fmt [data-change=drill]'); e.value = 'month'; e.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+    s.kept("v-table", "the level was not kept", |v| v["drill"] == json!(["month"]));
+    let rows = |n: usize| format!("document.querySelectorAll('.canvas .pr-iv-pivot tbody tr').length === {n}");
+    s.wait(&rows(7), "the pivot table did not draw");
+    s.shot("32-pivot");
+    s.eval("document.querySelector('[data-change=totals]').click(); true");
+    let off = s.kept("v-table", "the totals were not turned off", |v| v["totals"] == json!(false));
+    s.wait(&rows(6), "the total is still there");
+    s.click(".canvas .pr-iv-fold");
+    s.wait(&rows(4), "the row did not fold");
+    assert_eq!(s.kept("v-table", "", |_| true), off, "the draft is as it was");
+    s.eval("document.querySelector('[data-change=totals]').click(); true");
+    s.kept("v-table", "the totals were not turned on", |v| v.get("totals").is_none());
+    // The page is drawn anew from the draft, with every row open.
+    s.wait(&rows(7), "the total did not come back");
+    s.click(".canvas .pr-iv-fold");
+    s.wait(&rows(5), "the row did not fold again");
+    s.shot("33-pivot-folded");
     assert_eq!(s.eval("JSON.stringify(window.refused)"), "[]");
     assert!(s.page.exceptions.is_empty(), "the Studio threw: {:#?}", s.page.exceptions);
     let _ = std::fs::remove_dir_all(&tmp);

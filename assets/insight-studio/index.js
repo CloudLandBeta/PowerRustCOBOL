@@ -614,7 +614,7 @@ function previewClick(ev, card) {
   const up = ev.target.closest('.pr-insight-trail [data-rise]');
   if (up) return void gesture('rise', { visual: card.dataset.visual, to: Number(up.dataset.rise) });
   const mark = ev.target.closest('.pr-insight-body [data-key]');
-  if (mark) gesture('select', { visual: card.dataset.visual, value: mark.dataset.key, add: ev.shiftKey });
+  if (mark) gesture('select', { visual: card.dataset.visual, value: mark.dataset.key, level: Number(mark.dataset.level || 0), add: ev.shiftKey });
 }
 
 document.addEventListener('pointerdown', (ev) => {

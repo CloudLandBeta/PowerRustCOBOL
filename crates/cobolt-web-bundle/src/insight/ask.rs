@@ -216,4 +216,5 @@ pub const ASK_CSS: &str = r###"
 }
 .pr-insight-shows { margin: 0; padding: 2px 12px 0; font-size: 11px; color: var(--pr-iv-muted); overflow-wrap: anywhere; }
 .pr-insight-asked .pr-insight-body [data-key], .pr-insight-asked .pr-insight-body svg.pr-iv-bar3d { cursor: default; }
+.pr-insight-asked .pr-iv-fold { visibility: hidden; }
 "###;

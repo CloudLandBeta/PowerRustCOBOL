@@ -53,8 +53,8 @@ fn golden_cases() -> Vec<Value> {
     doc["cases"].as_array().expect("cases.json has cases").clone()
 }
 
-/// The kinds the example draws: all but the word cloud, the narrative and the map, which have tests of their own.
-const IN_EXAMPLE: usize = DRAWN.len() - 3;
+/// The kinds the example draws: all but the word cloud, the narrative, the map and the pivot table, which have tests of their own.
+const IN_EXAMPLE: usize = DRAWN.len() - 4;
 
 /// `(name, page, visual, answer, width, height)`: one of each kind the player draws, from the shared cases.
 fn cases() -> Vec<(String, String, String, Answered, f64, f64)> {
@@ -869,4 +869,48 @@ fn a_measure_added_up_another_way_says_so_in_the_table_header() {
         v.captions.insert(column("measure"), "Média de {}".into());
     });
     assert!(pt.contains(">Média de Revenue</th>"), "{pt}");
+}
+
+/// The example's donut as a pivot table: channels with their months under them, and `across` beside.
+fn pivot(change: impl Fn(&mut cobolt_insight::model::Visual)) -> Player {
+    player_with(|i| {
+        let v = i.pages.iter_mut().flat_map(|p| p.visuals.iter_mut()).find(|v| v.id == "v-donut").unwrap();
+        (v.kind, v.drill) = (cobolt_insight::model::VisualKind::Pivot, vec!["month".into()]);
+        change(v);
+    })
+}
+
+/// The text of each row's cells.
+fn table_rows(m: &str) -> Vec<Vec<String>> {
+    let plain = |c: &str| { let mut out = String::new(); let mut tag = false; for ch in c.chars() { match ch { '<' => tag = true, '>' => tag = false, _ if !tag => out.push(ch), _ => {} } } out };
+    m.split("<tr").skip(1).map(|r| { let r = r.split("</tr>").next().unwrap(); let r = &r[r.find('>').unwrap() + 1..]; r.replace("</td>", "|").replace("</th>", "|").split('|').map(plain).filter(|_| true).collect::<Vec<_>>() }).map(|mut r| { r.pop(); r }).collect()
+}
+
+/// The pivot table: rows under rows, a dimension across, the totals the answer brings and no other, a pair with no value
+/// left empty; every value is text; and on paper what does not fit is counted.
+#[test]
+fn a_pivot_table_shows_its_rows_its_columns_and_the_totals_it_is_given() {
+    let a: Answered = serde_json::from_value(json!({
+        "status": "00", "message": "", "truncated": false, "columns": ["channel", "month", "revenue"],
+        "rows": [["Web", "Jan", 10], ["Web", "Feb", 20], ["A <b>", "Jan", 5]],
+        "totals": [{ "by": [], "rows": [[null, null, 35]] }, { "by": [0], "rows": [["Web", null, 30], ["A <b>", null, 5]] }]
+    }))
+    .unwrap();
+    let m = pivot(|_| {}).draw(&request("overview", "v-donut", &a, 420.0, 300.0)).unwrap().markup;
+    golden("pivot.html", &m).unwrap();
+    well_formed("pivot", &m).unwrap();
+    assert_eq!(table_rows(&m), [["Channel › Month", "Revenue"], ["Web", "30"], ["Jan", "10"], ["Feb", "20"], ["A &lt;b&gt;", "5"], ["Jan", "5"], ["Total", "35"]]);
+    let off = pivot(|v| v.totals = false).draw(&request("overview", "v-donut", &a, 420.0, 300.0)).unwrap().markup;
+    assert_eq!(table_rows(&off), [["Channel › Month", "Revenue"], ["Web", ""], ["Jan", "10"], ["Feb", "20"], ["A &lt;b&gt;", ""], ["Jan", "5"]]);
+
+    // Months across: the total of each month, of each channel and of all; no value where there is none.
+    let across: Answered = serde_json::from_value(json!({
+        "status": "00", "message": "", "truncated": false, "columns": ["channel", "month", "revenue"], "rows": a.rows,
+        "totals": [{ "by": [], "rows": [[null, null, 35]] }, { "by": [1], "rows": [[null, "Jan", 15], [null, "Feb", 20]] }, { "by": [0], "rows": [["Web", null, 30], ["A <b>", null, 5]] }]
+    }))
+    .unwrap();
+    let wide = pivot(|v| { v.drill.clear(); v.dim2 = Some("month".into()); v.captions.insert("total".into(), "合計".into()); });
+    let m = wide.draw(&request("overview", "v-donut", &across, 420.0, 300.0)).unwrap().markup;
+    assert_eq!(table_rows(&m), [["Channel", "Jan", "Feb", "合計"], ["Web", "10", "20", "30"], ["A &lt;b&gt;", "5", "", "5"], ["合計", "15", "20", "35"]]);
+    assert!(!m.contains("pr-iv-fold"), "nothing is under these rows");
 }

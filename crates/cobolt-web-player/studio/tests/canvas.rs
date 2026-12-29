@@ -160,7 +160,7 @@ fn nothing_is_added_to_a_read_only_insight_or_without_a_source() {
     let ro = request("en", &insight, Some("A published version is read-only."));
     assert!(drop_visual(&with(ro.clone(), json!({"kind": "column"}))).unwrap_err().contains("read-only"));
     let pane = visuals_pane(&ro.to_string()).unwrap();
-    assert_eq!(pane.matches(" disabled>").count(), 15, "{pane}");
+    assert_eq!(pane.matches(" disabled>").count(), 16, "{pane}");
     let mut none = request("en", &insight, None);
     none["catalog"]["sources"] = json!([]);
     assert!(drop_visual(&with(none.clone(), json!({"kind": "column"}))).is_err());
@@ -169,19 +169,19 @@ fn nothing_is_added_to_a_read_only_insight_or_without_a_source() {
     let pane = visuals_pane(&request("fr", &insight, None).to_string()).unwrap();
     assert!(pane.contains("data-kind=\"donut\" draggable=\"true\" title=\"Graphique en anneau\">"), "{pane}");
     // M15: every visual the player draws can be added.
-    assert_eq!(pane.matches("class=\"tile kind\"").count(), 15, "{pane}");
+    assert_eq!(pane.matches("class=\"tile kind\"").count(), 16, "{pane}");
     assert!(!pane.contains("tile later"), "{pane}");
-    for (kind, name) in [("treemap", "Treemap"), ("scatter", "Nuage de points"), ("heatmap", "Carte thermique"), ("bar3d", "Colonnes 3D"), ("cloud", "Nuage de mots")] {
+    for (kind, name) in [("treemap", "Treemap"), ("scatter", "Nuage de points"), ("heatmap", "Carte thermique"), ("bar3d", "Colonnes 3D"), ("cloud", "Nuage de mots"), ("pivot", "Tableau croisé")] {
         assert!(pane.contains(&format!("data-kind=\"{kind}\" draggable=\"true\" title=\"{name}\">")), "{name}: {pane}");
     }
 }
 
-/// M15: the four visuals of the second set are added whole: the fields they cannot be drawn without, from the source's
+/// M15 and the pivot table: a visual is added whole: the fields they cannot be drawn without, from the source's
 /// default query, and a title that names what they show.
 #[test]
-fn the_treemap_scatter_heatmap_and_3d_columns_are_added_whole() {
+fn the_kinds_with_more_than_two_fields_are_added_whole() {
     let insight: Value = serde_json::from_str(&read("insights/sales-performance-2026/insight.cins")).unwrap();
-    for (kind, slots) in [("treemap", &["dim", "measure"][..]), ("scatter", &["dim", "measure", "measure2"]), ("heatmap", &["dim", "dim2", "measure"]), ("bar3d", &["dim", "dim2", "measure"])] {
+    for (kind, slots) in [("treemap", &["dim", "measure"][..]), ("scatter", &["dim", "measure", "measure2"]), ("heatmap", &["dim", "dim2", "measure"]), ("bar3d", &["dim", "dim2", "measure"]), ("pivot", &["dim", "measure"])] {
         let d: Value = serde_json::from_str(&drop_visual(&with(request("en", &insight, None), json!({"kind": kind}))).unwrap()).unwrap();
         assert!(d["needs"].is_null(), "{kind}: {d}");
         let v = d["patch"].as_array().unwrap().iter().map(|p| &p["value"]).find(|v| v["type"] == *kind).unwrap_or_else(|| panic!("{kind}: {d}"));
@@ -191,7 +191,7 @@ fn the_treemap_scatter_heatmap_and_3d_columns_are_added_whole() {
         let title = v["title"].as_str().unwrap();
         match kind {
             "scatter" => assert!(title.contains(" vs ") && title.contains(" by "), "{title}"),
-            "treemap" => assert!(title.contains(" by ") && !title.contains(" and "), "{title}"),
+            "treemap" | "pivot" => assert!(title.contains(" by ") && !title.contains(" and "), "{title}"),
             _ => assert!(title.contains(" by ") && title.contains(" and "), "{title}"),
         }
     }

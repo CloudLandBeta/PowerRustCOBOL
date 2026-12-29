@@ -51,6 +51,7 @@ fn paths(name: &str) -> &'static str {
         "area" => "<path d='M4 20h16'/><path d='M4 20v-6l5-4 4 3 7-6v13z'/>",
         "donut" => "<circle cx='12' cy='12' r='8'/><circle cx='12' cy='12' r='3.5'/><path d='M12 4v4.5'/><path d='M19 15l-4-1.5'/>",
         "table" => "<rect x='3' y='5' width='18' height='14' rx='2'/><path d='M3 10h18'/><path d='M3 14.5h18'/><path d='M9 5v14'/>",
+        "pivot" => "<rect x='3' y='5' width='18' height='14' rx='2'/><path d='M3 9.5h18'/><path d='M9 5v14'/><path d='M12 14l2.2-2.2'/><path d='M12 14l2.2 2.2'/><path d='M12 14h6'/>",
         "treemap" => "<rect x='3' y='4' width='18' height='16' rx='1'/><path d='M12 4v16'/><path d='M12 11h9'/><path d='M16 11v9'/>",
         "scatter" => "<path d='M4 4v16h16'/><circle cx='9' cy='14' r='1.5'/><circle cx='13' cy='9' r='1.5'/><circle cx='17' cy='12' r='1.5'/><circle cx='11' cy='16' r='1'/>",
         "heatmap" => "<rect x='3' y='4' width='5' height='5'/><rect x='9.5' y='4' width='5' height='5'/><rect x='16' y='4' width='5' height='5'/><rect x='3' y='10.5' width='5' height='5'/><rect x='9.5' y='10.5' width='5' height='5'/><rect x='16' y='10.5' width='5' height='5'/>",
@@ -92,7 +93,7 @@ mod tests {
         for name in [
             "logo", "back", "desktop", "tablet", "phone", "paper", "undo", "redo", "data", "visuals", "templates", "layers", "format", "query",
             "notes", "code", "spark", "info", "lock", "versions", "export", "share", "publish", "plus", "up", "close", "check", "page", "filter", "dim", "measure", "key", "kpi",
-            "gauge", "column", "bar", "line", "area", "donut", "table", "treemap", "scatter", "heatmap", "bar3d", "cloud", "narrative", "map", "pane-left", "pane-inspector", "chev",
+            "gauge", "column", "bar", "line", "area", "donut", "table", "treemap", "scatter", "heatmap", "bar3d", "cloud", "narrative", "map", "pivot", "pane-left", "pane-inspector", "chev",
             "p-text", "p-paragraph", "p-line", "p-box", "p-image", "p-barcode",
         ] {
             assert_ne!(paths(name), paths("no such icon"), "{name}");

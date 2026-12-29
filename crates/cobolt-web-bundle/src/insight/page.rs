@@ -299,6 +299,33 @@ body { margin: 0; }
 .pr-iv-table th, .pr-iv-table td { padding: 4px 8px; border-bottom: 1px solid var(--pr-iv-rule); }
 .pr-iv-table .pr-iv-num { text-align: right; font-variant-numeric: tabular-nums; }
 .pr-iv-table tr.pr-iv-dim { color: var(--pr-iv-muted); }
+/* A pivot table: what heads its columns and its rows stays while the rest scrolls, over what passes under it. */
+.pr-iv-pivot { border-collapse: separate; border-spacing: 0; }
+.pr-iv-pivot th, .pr-iv-pivot td { white-space: nowrap; }
+.pr-iv-pivot thead { position: sticky; top: -6px; z-index: 2; }
+.pr-iv-pivot thead th { background: var(--pr-iv-card); vertical-align: bottom; }
+.pr-iv-pivot tr > th:first-child[scope="row"], .pr-iv-pivot thead tr:first-child > th:first-child { position: sticky; left: -8px; z-index: 1; background: var(--pr-iv-card); }
+.pr-iv-pivot th[scope="row"] { color: inherit; font-weight: 400; }
+.pr-iv-pivot th.pr-iv-num { text-align: right; }
+.pr-iv-pivot :is(tr.pr-iv-group, tr.pr-iv-total) > *, .pr-iv-pivot td.pr-iv-total { font-weight: 600; }
+.pr-iv-pivot :is(th, td).pr-iv-total { border-left: 1px solid var(--pr-iv-rule); }
+.pr-iv-pivot tr.pr-iv-total > * { border-top: 1px solid var(--pr-iv-muted); border-bottom: 0; }
+.pr-iv-pivot .pr-iv-in1 > th { padding-left: 24px; }
+.pr-iv-pivot .pr-iv-in2 > th { padding-left: 40px; }
+.pr-iv-pivot .pr-iv-in3 > th { padding-left: 56px; }
+.pr-iv-pivot .pr-iv-in4 > th { padding-left: 72px; }
+.pr-iv-pivot .pr-iv-in5 > th { padding-left: 88px; }
+/* A row with none under it has no arrow: its name starts where one after an arrow does. */
+.pr-iv-pivot .pr-iv-in1:not(.pr-iv-group) > th { padding-left: 40px; }
+.pr-iv-pivot .pr-iv-in2:not(.pr-iv-group) > th { padding-left: 56px; }
+.pr-iv-pivot .pr-iv-in3:not(.pr-iv-group) > th { padding-left: 72px; }
+.pr-iv-pivot .pr-iv-in4:not(.pr-iv-group) > th { padding-left: 88px; }
+.pr-iv-pivot .pr-iv-in5:not(.pr-iv-group) > th { padding-left: 104px; }
+.pr-iv-fold { width: 18px; height: 18px; margin: -2px 2px -2px -4px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--pr-iv-muted); cursor: pointer; vertical-align: middle; }
+.pr-iv-fold::before { content: ""; display: block; width: 6px; height: 6px; margin: 0 auto; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-1.5px) rotate(45deg); transition: transform 0.15s ease-out; }
+.pr-iv-fold[aria-expanded="false"]::before { transform: translateX(-1.5px) rotate(-45deg); }
+.pr-iv-fold:hover { background: color-mix(in srgb, currentColor 16%, transparent); }
+.pr-iv-fold:focus-visible { outline: 2px solid var(--pr-iv-ink); }
 
 /* A page as its sheets, always white, one under the other. */
 .pr-insight-page.pr-insight-paper { display: block; }
@@ -793,7 +820,7 @@ pages.addEventListener('click', (e) => {
   const up = e.target.closest('.pr-insight-trail [data-rise]');
   if (up && card) return void gesture('rise', { visual: card.dataset.visual, to: Number(up.dataset.rise) });
   if (!mark || !card) return;
-  gesture('select', { visual: card.dataset.visual, value: mark.dataset.key, add: e.shiftKey });
+  gesture('select', { visual: card.dataset.visual, value: mark.dataset.key, level: Number(mark.dataset.level || 0), add: e.shiftKey });
 });
 
 // Every press is a click of its own: a drag let go outside the pages has no click there, and the next one is not its.

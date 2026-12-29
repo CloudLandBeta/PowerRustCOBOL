@@ -336,7 +336,7 @@ impl Notes {
 }
 
 fn table(rows: Vec<Vec<Option<String>>>) -> crate::exec::Table {
-    crate::exec::Table { columns: COLUMNS.iter().map(|c| crate::exec::OutColumn { name: c.to_string(), numeric: false }).collect(), rows }
+    crate::exec::Table { columns: COLUMNS.iter().map(|c| crate::exec::OutColumn { name: c.to_string(), numeric: false }).collect(), rows, totals: Vec::new() }
 }
 
 impl Note {

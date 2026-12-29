@@ -126,7 +126,7 @@ fn write(rows: &mut Rows, at: usize, new: Vec<Option<Dec>>) {
 }
 
 /// `part` as a percentage of `whole`; `None` when there is no whole.
-fn percent(part: Dec, whole: Dec) -> Option<Dec> {
+pub(crate) fn percent(part: Dec, whole: Dec) -> Option<Dec> {
     part.checked_mul(Dec::from_i64(100))?.checked_div(whole)?.round(PLACES)
 }
 

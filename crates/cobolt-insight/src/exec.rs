@@ -22,13 +22,14 @@
 
 use crate::decimal::Dec;
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::fields::Catalog;
 use crate::flow::{self, Curated, FlowContext};
 use crate::formula::EvalContext;
 use crate::grouped::{note, unfold, Candidate, Cell, Fold, Grouped, Grouping, Use, Uses, ONE_GROUP};
-use crate::model::{ColumnType, SourceKind};
+use crate::model::{ColumnType, Sort, SourceKind};
+use crate::pivot::{Pivot, Totals};
 use crate::service::Refused;
 use crate::sql::{Aggregate, ColumnRef, JoinKind, Literal, Predicate, Sent, SentItem};
 
@@ -179,6 +180,8 @@ pub struct Plan {
     pub bars: Option<Bars>,
     /// Set for a visual that shows something else than its groups' totals: a running total, a share, a difference.
     pub calculated: Option<crate::calc::Calculated>,
+    /// Set for a pivot table: its order, its first rows and its totals.
+    pub pivot: Option<Pivot>,
 }
 
 /// Bars of one width from one number to another, and how many rows each has: what a range filter draws over its track. The
@@ -217,6 +220,7 @@ impl Bars {
         Table {
             columns: ["bar", "rows"].map(|name| OutColumn { name: name.into(), numeric: true }).to_vec(),
             rows: rows.iter().enumerate().filter(|(_, n)| **n > 0).map(|(i, n)| vec![Some(i.to_string()), Some(n.to_string())]).collect(),
+            totals: Vec::new(),
         }
     }
 }
@@ -308,19 +312,34 @@ pub fn encode_value(value: Option<&str>) -> String {
 
 /// The answer: its columns, and its rows, `None` for SQL's NULL (a masked field, the missing side
 /// of a `LEFT JOIN`, the aggregate of nothing).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Table {
     pub columns: Vec<OutColumn>,
     pub rows: Vec<Vec<Option<String>>>,
+    /// A pivot table's totals.
+    pub totals: Vec<Totals<Option<String>>>,
 }
 
 impl Table {
     /// `{"columns":[…],"rows":[[…],…]}`: a number column's values as JSON numbers, text as
-    /// strings, NULL as `null`.
+    /// strings, NULL as `null`. A pivot table's has its totals too: `"totals":[{"by":[0],"rows":[[…]]}]`.
     pub fn to_json(&self) -> String {
         let columns: Vec<serde_json::Value> = self.columns.iter().map(|c| serde_json::Value::String(c.name.clone())).collect();
-        let mut out = format!("{{\"columns\":{},\"rows\":[", serde_json::Value::Array(columns));
-        for (r, row) in self.rows.iter().enumerate() {
+        let mut out = format!("{{\"columns\":{},\"rows\":", serde_json::Value::Array(columns));
+        self.write_rows(&self.rows, &mut out);
+        for (i, t) in self.totals.iter().enumerate() {
+            out.push_str(if i == 0 { ",\"totals\":[" } else { "," });
+            out.push_str(&format!("{{\"by\":{:?},\"rows\":", t.by));
+            self.write_rows(&t.rows, &mut out);
+            out.push('}');
+        }
+        out.push_str(if self.totals.is_empty() { "}" } else { "]}" });
+        out
+    }
+
+    fn write_rows(&self, rows: &[Vec<Option<String>>], out: &mut String) {
+        out.push('[');
+        for (r, row) in rows.iter().enumerate() {
             if r > 0 {
                 out.push(',');
             }
@@ -337,15 +356,14 @@ impl Table {
             }
             out.push(']');
         }
-        out.push_str("]}");
-        out
+        out.push(']');
     }
 }
 
 impl Table {
     /// [`Table::to_json`] in at most `cap` bytes: whole rows are left out from the end until it
     /// fits, so the text is always valid JSON. `true` when rows were left out; `None` when not
-    /// even the columns fit.
+    /// even the columns fit, or a pivot table's totals and one of its rows.
     pub fn to_json_within(&self, cap: usize) -> Option<(String, bool)> {
         let full = self.to_json();
         if full.len() <= cap {
@@ -355,16 +373,24 @@ impl Table {
         // The most rows that fit, by halving: the text grows with each row.
         while lo < hi {
             let mid = (lo + hi).div_ceil(2);
-            let t = Table { columns: self.columns.clone(), rows: self.rows[..mid].to_vec() };
+            let t = Table { rows: self.rows[..mid].to_vec(), ..self.bare() };
             if t.to_json().len() <= cap {
                 lo = mid;
             } else {
                 hi = mid - 1;
             }
         }
-        let t = Table { columns: self.columns.clone(), rows: self.rows[..lo].to_vec() };
+        if lo == 0 && !self.rows.is_empty() && !self.totals.is_empty() {
+            return None;
+        }
+        let t = Table { rows: self.rows[..lo].to_vec(), ..self.bare() };
         let json = t.to_json();
         (json.len() <= cap).then_some((json, true))
+    }
+
+    /// Without its rows.
+    fn bare(&self) -> Table {
+        Table { columns: self.columns.clone(), rows: Vec::new(), totals: self.totals.clone() }
     }
 }
 
@@ -616,7 +642,13 @@ impl Run {
             table.rows.drain(..p.from.min(total));
         }
         let left = table.rows.len();
-        let (mut json, cut) = table.to_json_within(cap.saturating_sub(more.len())).ok_or_else(|| format!("The answer's columns alone are longer than its {cap} bytes."))?;
+        let (mut json, cut) = table.to_json_within(cap.saturating_sub(more.len())).ok_or_else(|| {
+            if table.totals.is_empty() {
+                format!("The answer's columns alone are longer than its {cap} bytes.")
+            } else {
+                format!("The totals of this pivot table are longer than an answer, which holds {cap} bytes. Filter it, take out a level, or show fewer rows.")
+            }
+        })?;
         if plan.page.is_some() && left > 0 && json.ends_with("\"rows\":[]}") {
             return Err(format!("One row of this page is longer than an answer, which holds {cap} bytes."));
         }
@@ -645,7 +677,7 @@ impl Run {
         let rows = flow::run(&c.flow, &c.analysis, &cx, None, &mut read, &job.today).map_err(|e| format!("The query {}: {e}", c.table.name))?;
         let meta = crate::extract::write(&job.root, c, &rows, &job.now)?;
         let column = |name: &str, numeric| OutColumn { name: name.into(), numeric };
-        let table = Table { columns: vec![column("flow", false), column("rows", true), column("refreshed", false)], rows: vec![vec![Some(meta.flow), Some(meta.rows.to_string()), Some(meta.refreshed)]] };
+        let table = Table { columns: vec![column("flow", false), column("rows", true), column("refreshed", false)], rows: vec![vec![Some(meta.flow), Some(meta.rows.to_string()), Some(meta.refreshed)]], totals: Vec::new() };
         table.to_json_within(cap).ok_or_else(|| format!("The answer's columns alone are longer than its {cap} bytes."))
     }
 }
@@ -833,7 +865,7 @@ pub fn plan(sent: &Sent, catalog: &Catalog) -> Result<Plan, Refused> {
             credits.push(c);
         }
     }
-    Ok(Plan { statement: sent.clone(), requests, columns, asks, numeric_fields, feeds, grouped, today: catalog.today(), credits, page: None, bars: None, calculated: None })
+    Ok(Plan { statement: sent.clone(), requests, columns, asks, numeric_fields, feeds, grouped, today: catalog.today(), credits, page: None, bars: None, calculated: None, pivot: None })
 }
 
 /// What a statement that groups needs of each table's fields: a value in every row, or only what they add up to.
@@ -1032,6 +1064,10 @@ impl Plan {
             })
         });
 
+        if let Some(p) = &self.pivot {
+            return self.pivoted(p, &joined, &ts, &folds);
+        }
+
         // The items, grouped when the statement aggregates.
         let aggregated = !s.group_by.is_empty() || s.items.iter().any(|i| matches!(i, SentItem::Aggregate { .. }));
         let mut rows: Vec<Vec<Option<String>>> = if aggregated {
@@ -1120,7 +1156,74 @@ impl Plan {
         if let Some(n) = s.limit {
             rows.truncate(usize::try_from(n).unwrap_or(usize::MAX));
         }
-        Ok(Table { columns: self.columns.clone(), rows })
+        Ok(Table { columns: self.columns.clone(), rows, totals: Vec::new() })
+    }
+
+    /// The cells of a pivot table and its totals, each from the rows behind it.
+    fn pivoted(&self, p: &Pivot, joined: &[Joined], ts: &[(String, String)], folds: &[Fold]) -> Result<Table, String> {
+        let mut members: Vec<&Joined> = joined.iter().collect();
+        let first = p.cells().len();
+        let ordered = |by: &[usize], members: &[&Joined]| -> Result<Vec<Vec<Option<String>>>, String> {
+            let mut rows = self.grouped_by(by, members, ts, folds)?;
+            self.own_order(&self.statement, &mut rows);
+            // By their value: the rows, not what runs across.
+            if p.sort != Sort::Natural && first < self.columns.len() && !(p.across && by.contains(&p.levels)) {
+                rows.sort_by(|a, b| {
+                    let o = compare(a[first].as_deref(), b[first].as_deref(), self.columns[first].numeric);
+                    if p.sort == Sort::Desc { o.reverse() } else { o }
+                });
+            }
+            Ok(rows)
+        };
+        let whole = if p.shares.is_empty() { Vec::new() } else { self.grouped_by(&[], &members, ts, folds)? };
+        if p.limit > 0 {
+            let kept: HashSet<Option<String>> = ordered(&[0], &members)?.into_iter().take(p.limit).map(|mut r| r.swap_remove(0)).collect();
+            members.retain(|m| kept.contains(&self.dimension(0, m, ts)));
+        }
+        let mut table = Table { columns: self.columns.clone(), rows: ordered(&p.cells(), &members)?, totals: Vec::new() };
+        if !table.rows.is_empty() {
+            for by in p.totals() {
+                let rows = ordered(&by, &members)?;
+                table.totals.push(Totals { by, rows });
+            }
+        }
+        for row in table.rows.iter_mut().chain(table.totals.iter_mut().flat_map(|t| &mut t.rows)) {
+            for &at in &p.shares {
+                let of = |r: &[Option<String>]| r[at].as_deref().and_then(Dec::parse);
+                row[at] = of(row).zip(whole.first().and_then(|w| of(w))).and_then(|(part, whole)| crate::calc::percent(part, whole)).map(|v| v.to_string());
+            }
+        }
+        Ok(table)
+    }
+
+    /// The value of the dimension that is the statement's item `i` in a joined row; `None` for one a policy hides.
+    fn dimension(&self, i: usize, row: &Joined, ts: &[(String, String)]) -> Option<String> {
+        match &self.statement.items[i] {
+            SentItem::Column { column, .. } => self.value(row, column, ts).map(|v| key_of(v, self.numeric(column, ts))),
+            _ => None,
+        }
+    }
+
+    /// The statement's items over `members` for each value of the items `by`: empty in its other dimensions.
+    fn grouped_by(&self, by: &[usize], members: &[&Joined], ts: &[(String, String)], folds: &[Fold]) -> Result<Vec<Vec<Option<String>>>, String> {
+        let mut places: HashMap<Vec<Option<String>>, usize> = HashMap::new();
+        let mut groups: Vec<(Vec<Option<String>>, Vec<&Joined>)> = Vec::new();
+        for &m in members {
+            let key: Vec<Option<String>> = by.iter().map(|&i| self.dimension(i, m, ts)).collect();
+            let at = *places.entry(key.clone()).or_insert(groups.len());
+            if at == groups.len() {
+                groups.push((key, Vec::new()));
+            }
+            groups[at].1.push(m);
+        }
+        let of = |(key, members): (Vec<Option<String>>, Vec<&Joined>)| {
+            let item = |(i, item): (usize, &SentItem)| match item {
+                SentItem::Aggregate { agg, arg, .. } => self.aggregate(*agg, arg.as_ref(), &members, ts, folds),
+                _ => Ok(by.iter().position(|b| *b == i).and_then(|at| key[at].clone())),
+            };
+            self.statement.items.iter().enumerate().map(item).collect()
+        };
+        groups.into_iter().map(of).collect()
     }
 
     /// Groups no `ORDER BY` sorts, in their dimensions' own order ([`crate::model::insight::Sort::Natural`]): the order
@@ -1362,7 +1465,7 @@ fn compare(a: Option<&str>, b: Option<&str>, numeric: bool) -> Ordering {
 
 #[cfg(test)]
 mod tests {
-    use super::{plan, Bars, Rows, Table};
+    use super::{plan, Bars, OutColumn, Rows, Table};
     use crate::decimal::Dec;
     use crate::fields::Catalog;
     use crate::model::DataSource;
@@ -1483,6 +1586,21 @@ mod tests {
         assert!(run.answer(10).unwrap_err().starts_with("The answer's columns alone"));
     }
 
+    /// A pivot table's totals are whole or there is no answer: its rows alone are left out.
+    #[test]
+    fn a_pivot_tables_totals_are_never_cut() {
+        use crate::pivot::Totals;
+        let cell = |s: &str| Some(s.to_string());
+        let column = |name: &str, numeric| OutColumn { name: name.into(), numeric };
+        let rows: Vec<Vec<Option<String>>> = ["East", "North"].iter().map(|r| vec![cell(r), cell("1")]).collect();
+        let t = Table { columns: vec![column("region", false), column("sales", true)], rows, totals: vec![Totals { by: vec![], rows: vec![vec![None, cell("2")]] }] };
+        let full = t.to_json();
+        assert_eq!(full, r#"{"columns":["region","sales"],"rows":[["East",1],["North",1]],"totals":[{"by":[],"rows":[[null,2]]}]}"#);
+        let (one, cut) = t.to_json_within(full.len() - 1).unwrap();
+        assert!(cut && one.contains(r#""rows":[["East",1]],"totals":[{"by":[],"rows":[[null,2]]}]"#), "{one}");
+        assert_eq!(t.to_json_within(one.len() - 1), None, "totals of no row at all");
+    }
+
     /// The five aggregates a model's measure may have, over text and numbers, and over nothing.
     #[test]
     fn count_avg_min_max_and_sum_over_groups_and_over_no_rows() {
@@ -1524,7 +1642,7 @@ mod tests {
         let bars = Bars { from: "-10".into(), to: "10".into(), count: 4 };
         let cell = |s: &str| Some(s.to_string());
         let rows = [("-10", "1"), ("-5.01", "2"), ("-5", "4"), ("9.99", "8"), ("10", "16"), ("11", "32"), ("-99", "64")];
-        let table = Table { columns: Vec::new(), rows: rows.iter().map(|(v, n)| vec![cell(v), cell(n)]).chain([vec![None, cell("9")]]).collect() };
+        let table = Table { columns: Vec::new(), rows: rows.iter().map(|(v, n)| vec![cell(v), cell(n)]).chain([vec![None, cell("9")]]).collect(), totals: Vec::new() };
         assert_eq!(bars.fold(table).to_json(), r#"{"columns":["bar","rows"],"rows":[[0,67],[1,4],[3,56]]}"#);
         assert!(bars.whole() && !Bars { to: "-10".into(), ..bars }.whole());
     }

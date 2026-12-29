@@ -171,6 +171,18 @@ function prTurns(root, o) {
     setTimeout(over, 0);
     if (view) o.done(visualOf(body), view);
   };
+  // A row of a pivot table is folded, not selected: before the card hears of the click.
+  root.addEventListener('click', (e) => {
+    const button = e.target.closest ? e.target.closest('.pr-insight-body [data-fold]') : null;
+    if (!button || !o.may()) return;
+    e.stopPropagation();
+    const body = button.closest('.pr-insight-body');
+    const visual = visualOf(body);
+    const row = button.dataset.fold;
+    o.part().fold(JSON.stringify({ visual, row }));
+    o.draw(visual);
+    [...body.querySelectorAll('[data-fold]')].find((b) => b.dataset.fold === row)?.focus({ preventScroll: true });
+  }, true);
   root.addEventListener('pointerup', release);
   root.addEventListener('pointercancel', release);
   root.addEventListener('dblclick', (e) => {

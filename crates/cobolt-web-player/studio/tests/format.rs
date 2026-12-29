@@ -617,3 +617,31 @@ fn a_visual_drills_down_levels_in_order() {
     let (donut, _) = after(&d, "v-table", json!({"what": "kind", "value": "donut"}));
     assert_eq!(visual(&donut, "v-table")["drill"], json!([rest[1], rest[0]]));
 }
+
+/// A pivot table's wells: its rows, the rows under them, its columns and its values; its totals are on until they are
+/// turned off, and are named in the Studio's language where that is not *Total*.
+#[test]
+fn a_pivot_table_has_rows_columns_and_totals() {
+    let doc = insight();
+    let (d, _) = after(&doc, "v-table", json!({"what": "kind", "value": "pivot"}));
+    let v = visual(&d, "v-table");
+    assert!(v["type"] == "pivot" && v.get("totals").is_none() && v["captions"].get("total").is_none(), "{v}");
+    let wells = wells_pane(&request("en", &d, None, json!({"visual": "v-table"}))).unwrap();
+    for said in ["Rows under them", "Readers fold what they do not need.", "data-well=\"drill\""] {
+        assert!(wells.contains(said), "{said}: {wells}");
+    }
+    assert!(!wells.contains("open the next level"), "{wells}");
+    let pane = visuals_pane(&request("en", &d, None, json!({"visual": "v-table"}))).unwrap();
+    assert!(pane.contains("data-change=\"totals\" checked> Totals and subtotals"), "{pane}");
+
+    let (off, _) = after(&d, "v-table", json!({"what": "totals", "value": "false"}));
+    assert_eq!(visual(&off, "v-table")["totals"], json!(false));
+    let (on, _) = after(&off, "v-table", json!({"what": "totals", "value": "true"}));
+    assert!(visual(&on, "v-table").get("totals").is_none());
+
+    let ja: Value = serde_json::from_str(&format_change(&request("ja", &doc, None, json!({"visual": "v-table", "what": "kind", "value": "pivot"}))).unwrap()).unwrap();
+    let mut named = doc.clone();
+    apply(&mut named, &ja["patch"]);
+    assert_eq!(visual(&named, "v-table")["captions"]["total"], json!("合計"));
+    valid(&named);
+}

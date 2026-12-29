@@ -576,7 +576,7 @@ impl Slot {
     /// The slots a visual of `kind` draws: a KPI or a gauge its value against a reference, a chart its axis, series,
     /// value and reference rule, a donut its slices and a treemap its tiles with their values, a heatmap and 3D columns
     /// their axis, rows and value, a word cloud its words, their colors and their size, a scatter its dots with their colors, their two values and their size, a table every
-    /// slot as a column. A field held by another slot stays in the insight file for the kind that draws it, and the
+    /// slot as a column, a pivot table its rows, its columns and its values. A field held by another slot stays in the insight file for the kind that draws it, and the
     /// visual's call does not ask for it.
     pub fn drawn(kind: VisualKind) -> &'static [Slot] {
         match kind {
@@ -584,7 +584,7 @@ impl Slot {
             VisualKind::Column | VisualKind::Bar | VisualKind::Line | VisualKind::Area => &[Slot::Dim, Slot::Dim2, Slot::Measure, Slot::Measure2],
             VisualKind::Donut | VisualKind::Treemap => &[Slot::Dim, Slot::Measure],
             VisualKind::Heatmap | VisualKind::Bar3d | VisualKind::Cloud => &[Slot::Dim, Slot::Dim2, Slot::Measure],
-            VisualKind::Table | VisualKind::Scatter => &Slot::ALL,
+            VisualKind::Table | VisualKind::Pivot | VisualKind::Scatter => &Slot::ALL,
             VisualKind::Narrative | VisualKind::Map => &[Slot::Dim, Slot::Measure],
         }
     }
@@ -617,7 +617,8 @@ impl Slot {
             | VisualKind::Treemap
             | VisualKind::Cloud
             | VisualKind::Map
-            | VisualKind::Table => &[Slot::Dim, Slot::Measure],
+            | VisualKind::Table
+            | VisualKind::Pivot => &[Slot::Dim, Slot::Measure],
             VisualKind::Scatter => &[Slot::Dim, Slot::Measure, Slot::Measure2],
             VisualKind::Heatmap | VisualKind::Bar3d => &[Slot::Dim, Slot::Dim2, Slot::Measure],
             // Its text names the fields it needs.
@@ -747,7 +748,8 @@ pub fn tidy_aggregations(visual: &mut Visual, fields: &[QueryField]) {
     let filled: Vec<&str> = Slot::ALL.iter().filter(|s| s.wants_measure() && s.get(visual).is_some_and(|n| fields.iter().any(|f| f.name == n))).map(|s| s.key()).collect();
     visual.calc.retain(|key, _| filled.contains(&key.as_str()));
     let (agg, calc) = (&visual.agg, &visual.calc);
-    visual.captions.retain(|key, _| agg.contains_key(key) || calc.contains_key(key));
+    let pivot = visual.kind == VisualKind::Pivot;
+    visual.captions.retain(|key, _| agg.contains_key(key) || calc.contains_key(key) || pivot && key == "total");
 }
 
 /// The name a slot of `visual` shows its field `label` by (T53): said with the visual's own aggregation and calculation

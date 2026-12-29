@@ -41,6 +41,8 @@ pub struct Printed {
     pub now: String,
     /// Where the reader sees each 3D chart from, by visual: it prints as it is seen.
     pub views: BTreeMap<String, View3d>,
+    /// The rows the reader folded in each pivot table, by visual ([`cobolt_insight::pivot::Seen`]).
+    pub folded: BTreeMap<String, std::collections::BTreeSet<String>>,
 }
 
 /// The card's title on the screen, and the space around its picture.
@@ -53,7 +55,7 @@ impl Printed {
         if page.paper.is_some() {
             return Err(format!("The page {} is a paper report page: it prints as its own sheets.", page.name));
         }
-        Ok(Printed { page: page.id.clone(), layout: board(page, language), data, date: date.to_owned(), language: language.to_owned(), now: String::new(), views: BTreeMap::new() })
+        Ok(Printed { page: page.id.clone(), layout: board(page, language), data, date: date.to_owned(), language: language.to_owned(), now: String::new(), views: BTreeMap::new(), folded: BTreeMap::new() })
     }
 
     /// Every sheet, as SVG.
@@ -130,8 +132,10 @@ impl Printed {
             (Some(said), _) => Err(said.clone()),
             (None, Some(a)) => {
                 // The visual the selection was made in shows which values they are.
-                let (highlight, band): (Vec<String>, bool) = self.data.kept.cross.iter().find(|c| c.visual == v.id && v.dim.as_ref() == Some(&c.selection.field)).map(|c| (c.selection.values.iter().map(shown).collect(), c.selection.brushed)).unwrap_or_default();
+                let (highlight, band): (Vec<String>, bool) = self.data.kept.cross.iter().find(|c| c.visual == v.id && cobolt_insight::pivot::level_of(v, &c.selection.field).is_some()).map(|c| (c.selection.values.iter().map(shown).collect(), c.selection.brushed)).unwrap_or_default();
                 let mut seen = Visual { view: self.views.get(&v.id).copied().or(v.view), ..v.clone() };
+                seen.seen.folded = self.folded.get(&v.id).cloned().unwrap_or_default();
+                seen.seen.level = self.data.kept.cross.iter().find(|c| c.visual == v.id).and_then(|c| cobolt_insight::pivot::level_of(v, &c.selection.field)).unwrap_or(0);
                 if v.kind == VisualKind::Narrative {
                     let page = doc.insight.pages.iter().find(|p| p.id == self.page).map(|p| p.name.clone()).unwrap_or_default();
                     let reader = Reader { now: self.now.clone(), language: self.language.clone(), insight: doc.insight.name.clone(), page, filters: self.filters(), parameters: cobolt_insight::parameters::told(&doc.insight.parameters, &doc.given, &self.language) };

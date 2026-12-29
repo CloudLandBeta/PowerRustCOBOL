@@ -35,7 +35,7 @@ use crate::texts::Texts;
 const COLUMNS: u32 = 12;
 
 /// The visuals, in the pane's order, with their file names.
-pub const KINDS: [(VisualKind, &str); 15] = [
+pub const KINDS: [(VisualKind, &str); 16] = [
     (VisualKind::Kpi, "kpi"),
     (VisualKind::Gauge, "gauge"),
     (VisualKind::Column, "column"),
@@ -44,6 +44,7 @@ pub const KINDS: [(VisualKind, &str); 15] = [
     (VisualKind::Area, "area"),
     (VisualKind::Donut, "donut"),
     (VisualKind::Table, "table"),
+    (VisualKind::Pivot, "pivot"),
     (VisualKind::Treemap, "treemap"),
     (VisualKind::Scatter, "scatter"),
     (VisualKind::Heatmap, "heatmap"),
@@ -70,6 +71,7 @@ pub fn kind_label(kind: VisualKind, t: &Texts) -> &'static str {
         VisualKind::Area => t.kind_area,
         VisualKind::Donut => t.kind_donut,
         VisualKind::Table => t.kind_table,
+        VisualKind::Pivot => t.kind_pivot,
         VisualKind::Treemap => t.kind_treemap,
         VisualKind::Scatter => t.kind_scatter,
         VisualKind::Heatmap => t.kind_heatmap,
@@ -188,7 +190,7 @@ pub fn pane(doc: &Doc, target: Option<&Target>, t: &Texts) -> String {
     out
 }
 
-/// The title a visual's slots give it: *Revenue by month*, *Revenue*, *Month*; a heatmap's and 3D columns' name both
+/// The title a visual's slots give it: *Revenue by month*, *Revenue*, *Month*; a heatmap's, a pivot table's and 3D columns' name both
 /// their dimensions, a scatter's both its values.
 pub fn auto_title(v: &Visual, fields: &[QueryField], t: &Texts) -> String {
     let label = |slot: Slot| slot.get(v).and_then(|name| fields.iter().find(|f| f.name == name)).map(|f| f.label.clone());
@@ -196,7 +198,7 @@ pub fn auto_title(v: &Visual, fields: &[QueryField], t: &Texts) -> String {
     let value = |slot: Slot| label(slot).map(|m| crate::format::said_as(v, slot, &m, t));
     match (v.kind, value(Slot::Measure), label(Slot::Dim), value(Slot::Measure2), label(Slot::Dim2)) {
         (VisualKind::Scatter, Some(m), Some(d), Some(m2), _) => return t.title_vs.replace("{m2}", &m2).replace("{m}", &m).replace("{d}", &d),
-        (VisualKind::Heatmap | VisualKind::Bar3d, Some(m), Some(d), _, Some(d2)) => return t.title_two.replace("{m}", &m).replace("{d}", &d).replace("{d2}", &d2),
+        (VisualKind::Heatmap | VisualKind::Bar3d | VisualKind::Pivot, Some(m), Some(d), _, Some(d2)) => return t.title_two.replace("{m}", &m).replace("{d}", &d).replace("{d2}", &d2),
         _ => {}
     }
     // Words counted need no other name than theirs.

@@ -5,7 +5,7 @@
 // See the LICENSE file in the project root for full license information.
 
 //! The visuals: the eight of Phase 1 (spec 117 T22, plan D8), KPI card, gauge, column, bar, line, area, donut and
-//! table, and the four of M15, treemap, scatter, heatmap and 3D columns, the word cloud, the map, and the narrative, which is a text.
+//! table, and the four of M15, treemap, scatter, heatmap and 3D columns, the word cloud, the map, the pivot table, and the narrative, which is a text.
 //!
 //! A visual is drawn from its answer's rows, for the size its card has, as SVG (the table as an HTML
 //! table: its text stays text, for selection and screen readers). The slots name the answer's columns
@@ -43,6 +43,7 @@ mod narrative;
 pub mod explain;
 mod scatter;
 mod table;
+mod pivot;
 mod treemap;
 
 use std::fmt::Write as _;
@@ -221,7 +222,7 @@ impl Paint {
 }
 
 /// The kinds the player draws: every kind an insight can name.
-pub const DRAWN: [VisualKind; 15] = [
+pub const DRAWN: [VisualKind; 16] = [
     VisualKind::Kpi,
     VisualKind::Gauge,
     VisualKind::Column,
@@ -237,6 +238,7 @@ pub const DRAWN: [VisualKind; 15] = [
     VisualKind::Cloud,
     VisualKind::Narrative,
     VisualKind::Map,
+    VisualKind::Pivot,
 ];
 
 /// The height of the line of credits.
@@ -263,6 +265,7 @@ pub fn draw(visual: &Visual, fields: &[PageField], answer: &Answered, w: f64, h:
         VisualKind::Area => lines::draw(&cx, answer, true)?,
         VisualKind::Donut => donut::draw(&cx, answer)?,
         VisualKind::Table => table::draw(&cx, answer)?,
+        VisualKind::Pivot => pivot::draw(&cx, answer)?,
         VisualKind::Treemap => treemap::draw(&cx, answer)?,
         VisualKind::Scatter => scatter::draw(&cx, answer)?,
         VisualKind::Heatmap => heatmap::draw(&cx, answer)?,
@@ -293,8 +296,8 @@ fn credits(answer: &Answered, w: f64, down: Option<f64>, paint: &Paint) -> Strin
     )
 }
 
-/// `visual` as it prints, `w` × `h`: the finished picture, all of it SVG. A table shows the rows that fit, and how many
-/// it has besides; a narrative the lines that fit.
+/// `visual` as it prints, `w` × `h`: the finished picture, all of it SVG. A table and a pivot
+/// table show the rows that fit, and how many they have besides; a narrative the lines that fit.
 pub fn printed(visual: &Visual, fields: &[PageField], answer: &Answered, w: f64, h: f64, paint: &Paint, highlight: &[String], band: bool) -> Result<String, String> {
     let motion = Motion { highlight, band, ..Motion::still() };
     let credit = if answer.credits.is_empty() { 0.0 } else { CREDIT };
@@ -302,6 +305,7 @@ pub fn printed(visual: &Visual, fields: &[PageField], answer: &Answered, w: f64,
     let cx = Cx { visual, fields, w: w.max(40.0), h: (h - credit).max(30.0), paint, motion };
     let mut out = match visual.kind {
         VisualKind::Table => table::printed(&cx, &bare)?,
+        VisualKind::Pivot => pivot::printed(&cx, &bare)?,
         VisualKind::Narrative => narrative::printed(&cx, &bare)?,
         _ => draw(visual, fields, &bare, w, h - credit, paint, &motion)?.markup,
     };

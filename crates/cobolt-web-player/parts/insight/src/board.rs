@@ -34,6 +34,7 @@ impl Player {
         let mut board = Printed::new(page, &language, &cobolt_insight::paper::printed_at(&text_of(arg, "printed"), &language), data)?;
         board.now = text_of(arg, "now");
         board.views = self.session.views.clone();
+        board.folded = self.session.folded.clone();
         let said = json!({ "sheets": board.layout.sheets.len(), "width": board.layout.width, "height": board.layout.height, "problems": [], "credits": [] });
         self.sheets.board = Some(board);
         Ok(said)

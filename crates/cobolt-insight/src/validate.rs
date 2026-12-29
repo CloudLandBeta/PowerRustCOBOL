@@ -172,6 +172,9 @@ pub fn validate(insight: &Insight, catalog: &Catalog) -> Vec<Issue> {
             }
             // A caption names the field of a slot that has an aggregation or a calculation, once.
             for (key, caption) in &visual.captions {
+                if key == "total" && visual.kind == crate::model::VisualKind::Pivot {
+                    continue; // the word its totals are headed by
+                }
                 if !visual.agg.contains_key(key) && !visual.calc.contains_key(key) {
                     out.push(issue(format!("{at}.captions.{key}"), format!("A caption is kept only beside an aggregation or a calculation: the {key} slot has none in \"agg\" or \"calc\".")));
                 } else if caption.matches("{}").count() != 1 {

@@ -849,7 +849,7 @@ fn manifest_answer(root: &std::path::Path, asked: Result<(String, String, String
     if own != sent {
         return Err((refusal::MANIFEST, Refused { message: format!("The manifest.json the web server gave for version {number} of {id} is not the published one.") }));
     }
-    let table = crate::exec::Table { columns: vec![crate::exec::OutColumn { name: "manifest".into(), numeric: false }], rows: vec![vec![Some(own)]] };
+    let table = crate::exec::Table { columns: vec![crate::exec::OutColumn { name: "manifest".into(), numeric: false }], rows: vec![vec![Some(own)]], totals: Vec::new() };
     Ok((Answer { status: STATUS_RUN, message: String::new(), statement: String::new(), refused: None, about: About::default() }, Some(table.to_json())))
 }
 
@@ -1642,7 +1642,8 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
             if let What::Values(v) = &q.what {
                 plan.bars = v.bars.clone();
             }
-            plan.calculated = shown.and_then(|(_, visual)| crate::calc::Calculated::of(visual));
+            plan.pivot = shown.and_then(|(_, visual)| crate::pivot::Pivot::of(visual));
+            plan.calculated = shown.filter(|_| plan.pivot.is_none()).and_then(|(_, visual)| crate::calc::Calculated::of(visual));
             let message = reach_notes.into_iter().chain(notes).collect::<Vec<_>>().join("; ");
             (Answer { status: STATUS_RUN, message, statement: statement.to_string(), refused: None, about: About::default() }, Some(plan))
         }

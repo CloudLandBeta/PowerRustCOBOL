@@ -351,6 +351,12 @@ fn bound<'f, F: Named>(visual: &Visual, fields: &'f [F]) -> Result<Bound<'f, F>,
         };
         if !slot.wants_measure() {
             dims.push(f);
+            // The rows under the rows of a pivot table are columns of its answer, before the dimension across.
+            if slot == Slot::Dim && visual.kind == VisualKind::Pivot {
+                for level in &visual.drill {
+                    dims.push(fields.iter().find(|f| f.name() == level).ok_or_else(|| PlanError { message: format!("\"{level}\" is not a field of its query.") })?);
+                }
+            }
         } else if let Some(agg) = added_up(f.kind(), visual.agg.get(slot.key()).copied()) {
             measures.push(Measure { field: f, agg, name: answer_name(visual, f.name()) });
         } else {
@@ -409,8 +415,8 @@ fn asked_for(visual: &Visual) -> (Sort, u32) {
     if visual.kind == VisualKind::Narrative {
         return (Sort::Natural, 0);
     }
-    // A map has a place for each, and draws all of them.
-    if visual.kind == VisualKind::Map {
+    // A map has a place for each, and draws all of them. A pivot table's order and rows are of its totals ([`crate::pivot`]).
+    if matches!(visual.kind, VisualKind::Map | VisualKind::Pivot) {
         return (Sort::Natural, 0);
     }
     if visual.kind != VisualKind::Cloud {

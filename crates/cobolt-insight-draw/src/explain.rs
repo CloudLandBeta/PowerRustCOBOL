@@ -13,6 +13,7 @@
 use cobolt_insight::calendar;
 use cobolt_insight::fields::{FieldKind, Slot};
 use cobolt_insight::model::{Aggregation, Visual, VisualKind};
+use cobolt_insight::pivot::rows_of;
 use cobolt_insight::player::Answered;
 use serde_json::Value;
 
@@ -170,9 +171,12 @@ fn by_category(cx: &Cx, dim: &str, facts: &mut Facts) -> Result<(), String> {
     let (d, m) = (column(a, dim)?, measured(v, a, measure)?);
     let d2 = v.dim2.as_deref().map(|n| column(a, n).map(|i| (n, i))).transpose()?;
     let (name, adds) = (cx.named(measure), adds(cx, "measure", measure));
-    let cell = |r: &[Value]| d2.map_or_else(|| text(&r[d]), |(_, i)| format!("{} · {}", text(&r[d]), text(&r[i])));
+    // A pivot table's rows are under one another.
+    let pivot = v.kind == VisualKind::Pivot;
+    let within = rows_of(v).skip(1).filter(|_| pivot).map(|n| column(a, n)).collect::<Result<Vec<_>, _>>()?;
+    let cell = |r: &[Value]| std::iter::once(d).chain(within.iter().copied()).chain(d2.map(|(_, i)| i)).map(|i| text(&r[i])).collect::<Vec<_>>().join(" · ");
     // What does not add up is compared cell by cell.
-    let whole = d2.is_none() || adds;
+    let whole = d2.is_none() && within.is_empty() || adds;
     let (found, blank) = items(a, m, |r| if whole { text(&r[d]) } else { cell(r) });
     if found.is_empty() {
         facts.all(format!("{name} has no value here."));
@@ -211,7 +215,7 @@ fn by_category(cx: &Cx, dim: &str, facts: &mut Facts) -> Result<(), String> {
         let top = highest(&cells);
         facts.say(format!("The highest single value is {}: {}.", cells[top].name, full(cells[top].value)), cells[top].rows.iter().copied());
     }
-    if let (Some(other), None) = (v.measure2.as_deref(), d2) {
+    if let (Some(other), None, false) = (v.measure2.as_deref(), d2, pivot) {
         reference(cx, &name, other, d, &found, facts)?;
     }
     if !blank.is_empty() {
@@ -444,6 +448,19 @@ mod tests {
         // A sum the visual shows as an average is one too.
         let got = said(json!({ "dim": "region", "measure": "revenue", "agg": { "measure": "avg" } }), &["region", "revenue"], json!([["North", 6], ["East", 9]]));
         assert!(got.iter().all(|(t, _)| !t.contains("total") && !t.contains("adds up")) && got[0].0.starts_with("East has the highest Average of Revenue"), "{got:?}");
+    }
+
+    /// The rows of a pivot table's levels add up to those above them only when the measure does.
+    #[test]
+    fn a_pivot_table_is_told_by_its_top_rows_or_cell_by_cell() {
+        let rows = json!([["North", "Oslo", 6, 1], ["North", "Bergen", 4, 1], ["East", "Kyiv", 9, 1]]);
+        let pivot = |agg: Value| json!({ "type": "pivot", "dim": "region", "drill": ["city"], "measure": "revenue", "measure2": "price", "agg": agg });
+        let got = said(pivot(json!({})), &["region", "city", "revenue", "price"], rows.clone());
+        assert_eq!(got[0].0, "Revenue adds up to 19 over the 2 values of Region shown.");
+        assert_eq!(got[1], ("North has the highest Revenue: 10, 52.6% of the total.".to_string(), vec![0, 1]));
+        assert!(got.iter().all(|(t, _)| !t.contains("Price")), "a second value is no reference: {got:?}");
+        let got = said(pivot(json!({ "measure": "avg" })), &["region", "city", "revenue", "price"], rows);
+        is(&got, &[("East · Kyiv has the highest Average of Revenue: 9.", &[2]), ("North · Bergen has the lowest Average of Revenue: 4.", &[1])]);
     }
 
     #[test]

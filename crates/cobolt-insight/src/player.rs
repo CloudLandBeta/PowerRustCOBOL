@@ -552,6 +552,9 @@ pub struct Answered {
     pub message: String,
     pub columns: Vec<String>,
     pub rows: Vec<Vec<Value>>,
+    /// A pivot table's totals ([`crate::pivot`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub totals: Vec<crate::pivot::Totals<Value>>,
     /// What a licence asks to show beside the values (spec 118 T22).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub credits: Vec<String>,
@@ -569,16 +572,17 @@ impl Answered {
             return Err(PlayerError::new("The answer is not an INSIGHT-ANSWER: it has no IA-STATUS."));
         }
         let body = text("IA-JSON");
-        let (columns, rows, credits, page) = if body.is_empty() {
-            (Vec::new(), Vec::new(), Vec::new(), None)
+        let (columns, rows, totals, credits, page) = if body.is_empty() {
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new(), None)
         } else {
             let v: Value = serde_json::from_str(&body).map_err(|e| PlayerError::new(format!("IA-JSON is not JSON: {e}")))?;
             let columns = v["columns"].as_array().map(|c| c.iter().map(|n| n.as_str().unwrap_or_default().to_string()).collect()).unwrap_or_default();
             let rows = v["rows"].as_array().map(|r| r.iter().map(|row| row.as_array().cloned().unwrap_or_default()).collect()).unwrap_or_default();
+            let totals = v.get("totals").and_then(|t| serde_json::from_value(t.clone()).ok()).unwrap_or_default();
             let credits = v["credits"].as_array().map(|c| c.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
             let page = v.get("total").and_then(|_| serde_json::from_value(v.clone()).ok());
-            (columns, rows, credits, page)
+            (columns, rows, totals, credits, page)
         };
-        Ok(Answered { status, truncated: text("IA-TRUNCATED") == "Y", message: text("IA-MESSAGE"), columns, rows, credits, page })
+        Ok(Answered { status, truncated: text("IA-TRUNCATED") == "Y", message: text("IA-MESSAGE"), columns, rows, totals, credits, page })
     }
 }

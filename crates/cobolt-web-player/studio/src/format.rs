@@ -35,7 +35,9 @@ use crate::visuals::{auto_title, best, count_words, counts_words, kind_label, mi
 /// What people see for `slot` of a visual of `kind`: its role, said as what it does there.
 pub fn slot_label(kind: VisualKind, slot: Slot, t: &Texts) -> &'static str {
     match (kind, slot) {
-        (VisualKind::Heatmap | VisualKind::Bar3d, Slot::Dim2) => return t.slot_rows,
+        (VisualKind::Heatmap | VisualKind::Bar3d, Slot::Dim2) | (VisualKind::Pivot, Slot::Dim) => return t.slot_rows,
+        (VisualKind::Pivot, Slot::Dim2) => return word(t.code, "across"),
+        (VisualKind::Pivot, _) => return t.slot_value,
         (VisualKind::Scatter | VisualKind::Cloud, Slot::Dim2) => return t.slot_color,
         (VisualKind::Cloud, Slot::Dim) => return word(t.code, "words"),
         (VisualKind::Cloud, Slot::Measure) => return t.slot_size,
@@ -539,6 +541,13 @@ pub fn settings(doc: &Doc, v: &Visual, t: &Texts) -> String {
             esc(word(t.code, "split_hint"))
         ));
     }
+    if v.kind == VisualKind::Pivot {
+        out.push_str(&format!(
+            "<div class=\"row\"><label class=\"check\"><input type=\"checkbox\" data-change=\"totals\"{}{off}> {}</label></div>",
+            if v.totals { " checked" } else { "" },
+            esc(word(t.code, "show_totals"))
+        ));
+    }
     if v.kind == VisualKind::Map {
         map_rows(&mut out, doc, v, t, off);
     }
@@ -657,15 +666,17 @@ pub fn wells(doc: &Doc, target: Option<&Target>, t: &Texts) -> String {
     out
 }
 
-/// The levels a reader drills down to from the axis: a chip each, and a list that adds one. None for a visual with no axis,
-/// or whose marks are not values to pick.
+/// The levels a reader drills down to from the axis, or a pivot table shows under its rows: a chip each, and a list that adds
+/// one. None for a visual with no axis, or whose marks are not values to pick.
 fn levels_well(out: &mut String, target: &Target, fields: &[QueryField], t: &Texts, off: &str) {
     let v = &target.visual;
-    if v.dim.is_none() || v.split || target.kind().is_some_and(|k| !cobolt_insight::drill::offered(k)) {
+    let pivot = target.kind() == Some(VisualKind::Pivot);
+    if v.dim.is_none() || !pivot && (v.split || target.kind().is_some_and(|k| !cobolt_insight::drill::offered(k))) {
         return;
     }
     let w = |k| esc(word(t.code, k));
-    out.push_str(&format!("<h3>{0}</h3><div class=\"well\" data-well=\"drill\" role=\"group\" aria-label=\"{0}\">", w("drill")));
+    let (title, hint) = if pivot { ("rows_under", "rows_under_hint") } else { ("drill", "drill_hint") };
+    out.push_str(&format!("<h3>{0}</h3><div class=\"well\" data-well=\"drill\" role=\"group\" aria-label=\"{0}\">", w(title)));
     for (i, name) in v.drill.iter().enumerate() {
         let shown = fields.iter().find(|f| f.name == *name).map_or(name.as_str(), |f| f.label.as_str());
         out.push_str(&format!(
@@ -691,7 +702,7 @@ fn levels_well(out: &mut String, target: &Target, fields: &[QueryField], t: &Tex
         }
         out.push_str("</select>");
     }
-    out.push_str(&format!("</div><p class=\"muted hint\">{}</p>", w("drill_hint")));
+    out.push_str(&format!("</div><p class=\"muted hint\">{}</p>", w(hint)));
 }
 
 fn chip(out: &mut String, target: &Target, slot: Slot, up: bool, fields: &[QueryField], t: &Texts, off: &str) {
@@ -780,11 +791,15 @@ pub fn finish(v: &mut Visual, fields: &[QueryField], t: &Texts) {
     }
     let own = |s: &Slot| v.agg.contains_key(s.key()) || s.calculation(v).is_some();
     v.captions = MEASURES.into_iter().filter(own).map(|s| (s.key().to_string(), said_as(v, s, "{}", t))).collect();
+    let total = word(t.code, "total");
+    if v.kind == VisualKind::Pivot && total != "Total" {
+        v.captions.insert("total".into(), total.into());
+    }
 }
 
 /// Applies `what` = `value` to visual `visual`, or to the theme when no visual is given. Beside the wells' changes
 /// ([`change_wells`]): `kind` shows it as another kind, `query` and `source` make it read another query, keeping the
-/// fields that one has too, and `title`, `title_auto`, `text`, `map`, `map_file`, `view`, `turn` and `tilt` are its settings.
+/// fields that one has too, and `title`, `title_auto`, `totals`, `text`, `map`, `map_file`, `view`, `turn` and `tilt` are its settings.
 ///
 /// A kind left without a field it cannot draw without gives way to the one that suits what is left ([`best`]); with
 /// nothing that suits, the visual stays and says what it needs.
@@ -861,6 +876,10 @@ pub fn change(doc: &Doc, visual: Option<&str>, what: &str, value: &str, slot: Op
         }
         "split" if v.kind == VisualKind::Cloud => {
             v.split = value == "true";
+            fields_of(doc, &v.query).unwrap_or_default()
+        }
+        "totals" if v.kind == VisualKind::Pivot => {
+            v.totals = value == "true";
             fields_of(doc, &v.query).unwrap_or_default()
         }
         "map" if v.kind == VisualKind::Map => {

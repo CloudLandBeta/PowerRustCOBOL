@@ -26,6 +26,7 @@
 //! |---|---|
 //! | Click a point, bar, slice or row; again to clear | `select {page, visual, value}` |
 //! | Shift-click to add or remove | `select {…, "add": true}` |
+//! | Click a row under another of a pivot table ([`cobolt_insight::pivot`]) | `select {…, "level": 1}`, from 0, the top |
 //! | Click a value of a visual with a level below ([`cobolt_insight::drill`]) | the same `select`: it goes down |
 //! | A level of the trail on the card | `rise {page, visual, to}`, the level from 0, the top |
 //! | Drag across a line or area chart | `brush {page, visual, from, to, answer}` |
@@ -34,11 +35,12 @@
 //!
 //! Keyboard selection (arrows, Enter, Shift+arrows) is the host's: it makes the same calls.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use cobolt_insight::cross::{literal_for, ready, CrossFilter, Selection, Slicer};
 use cobolt_insight::fields::PageField;
 use cobolt_insight::model::{Page, View3d, Visual, VisualKind};
+use cobolt_insight::pivot;
 use cobolt_insight::player::{call_frame, Answered, PlayerDoc};
 use cobolt_insight::sql::Literal;
 use serde_json::{json, Value};
@@ -54,6 +56,8 @@ pub struct Session {
     pub slicers: Vec<Slicer>,
     /// Where the reader turned each 3D chart to, by visual; it stays from page to page.
     pub views: BTreeMap<String, View3d>,
+    /// The rows folded in each pivot table, by visual; they stay too ([`pivot::Seen::folded`]).
+    pub folded: BTreeMap<String, BTreeSet<String>>,
     /// The reader's clock when the filters were last written: what *This month* is.
     pub now: String,
 }
@@ -77,13 +81,18 @@ impl Session {
     /// The reader goes to `page`: a selection and an ad-hoc slicer stay behind, the insight's own filters come along.
     pub fn visit(&mut self, doc: &PlayerDoc, page: &Page) {
         if self.page != page.id {
-            *self = Session { page: page.id.clone(), slicers: self.kept(doc), cross: None, views: std::mem::take(&mut self.views), now: std::mem::take(&mut self.now) };
+            *self = Session { page: page.id.clone(), slicers: self.kept(doc), cross: None, views: std::mem::take(&mut self.views), folded: std::mem::take(&mut self.folded), now: std::mem::take(&mut self.now) };
         }
     }
 
     /// The slicers that outlive a change of page.
     fn kept(&self, doc: &PlayerDoc) -> Vec<Slicer> {
         self.slicers.iter().filter(|s| doc.filter_on(&s.field).is_some()).cloned().collect()
+    }
+
+    /// The level of the pivot table `v` the reader selected values of.
+    pub fn level(&self, v: &Visual) -> usize {
+        self.cross.as_ref().filter(|c| c.visual == v.id).and_then(|c| pivot::level_of(v, &c.selection.field)).unwrap_or(0)
     }
 
     /// The highlight of `visual` on `page`: the values it selected, and whether they were brushed.
@@ -113,7 +122,7 @@ fn cell(v: &Value) -> Option<String> {
 
 /// What a gesture asks.
 pub enum Gesture<'a> {
-    Select { visual: &'a str, value: &'a Value, add: bool },
+    Select { visual: &'a str, value: &'a Value, level: usize, add: bool },
     Brush { visual: &'a str, from: &'a Value, to: &'a Value, answer: &'a Answered },
     Slice { field: &'a str, values: &'a [Value], from: Option<&'a str>, to: Option<&'a str> },
     Rise { visual: &'a str, to: usize },
@@ -203,9 +212,9 @@ pub fn gesture(doc: &mut PlayerDoc, session: &mut Session, page: &str, version: 
     // The visuals that change their level, each with the values picked on the way there.
     let mut moved: Vec<(String, Vec<String>)> = Vec::new();
     match gesture {
-        Gesture::Select { visual, value, add } => {
+        Gesture::Select { visual, value, level, add } => {
             let v = visual_of(visual)?;
-            let dim = v.dim.as_deref().ok_or_else(|| format!("“{}” has no axis to select on.", v.title))?;
+            let dim = if v.kind == VisualKind::Pivot { pivot::rows_of(v).nth(level) } else { v.dim.as_deref() }.ok_or_else(|| format!("“{}” has no axis to select on.", v.title))?;
             let f = field(doc, &v.query, dim).ok_or_else(|| format!("“{}” reads {dim}, which its query does not have.", v.title))?;
             let lit = literal_for(f, &cell(value).ok_or("An empty value cannot be selected.")?);
             clicked = json!({ "visual": v.id, "field": f.name, "value": shown(&lit) });
@@ -214,7 +223,7 @@ pub fn gesture(doc: &mut PlayerDoc, session: &mut Session, page: &str, version: 
             }
             // What this visual has selected by clicking (a brushed period or another visual's selection starts afresh).
             let mut values: Vec<Literal> = match &next.cross {
-                Some(c) if c.visual == v.id && !c.selection.brushed => c.selection.values.clone(),
+                Some(c) if c.visual == v.id && !c.selection.brushed && c.selection.field == f.name => c.selection.values.clone(),
                 _ => Vec::new(),
             };
             if !moved.is_empty() {

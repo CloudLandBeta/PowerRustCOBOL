@@ -1,6 +1,17 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.331 — 2026-12-26
+
+**New: a pivot table, with rows inside rows, a dimension across and totals.**
+
+- **Pivot table** is the sixteenth visual. Its first dimension makes the rows, and the second, if there is one, the columns. **Rows under them** adds levels inside each row: *Country* under *Region*, *City* under *Country*.
+- Readers fold a row with its arrow, and open it again. The headings and the row names stay in place while the rest scrolls.
+- The Backend works out each subtotal and total from the rows behind it. The average of a year is the average of its sales, not of its months' averages. *Totals and subtotals* turns them off.
+- *Show first* keeps that many values of the top level, and the totals are of what is shown. A measure can be shown as *% of total*.
+- A click on a row filters the other visuals by that row's own value, as a click on a chart does.
+- Build the Backend again and publish the insight to have it. Build again a desktop application that shows the insight.
+
 ## 2.1.330 — 2026-12-26
 
 **New: a click on a chart's value opens the level below it.**

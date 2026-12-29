@@ -28,9 +28,9 @@ pub struct Way {
 }
 
 /// Whether a visual of `kind` has levels: one whose marks are the values of its axis. A map's areas are places of one
-/// kind, and a KPI, a gauge and a narrative have no axis to pick from.
+/// kind, a pivot table shows its levels all at once, and a KPI, a gauge and a narrative have no axis to pick from.
 pub fn offered(kind: VisualKind) -> bool {
-    !matches!(kind, VisualKind::Kpi | VisualKind::Gauge | VisualKind::Narrative | VisualKind::Map)
+    !matches!(kind, VisualKind::Kpi | VisualKind::Gauge | VisualKind::Narrative | VisualKind::Map | VisualKind::Pivot)
 }
 
 impl Visual {
@@ -133,7 +133,7 @@ mod tests {
 
     #[test]
     fn a_kind_with_nothing_to_pick_has_its_axis_only() {
-        for more in [json!({"type": "map"}), json!({"type": "kpi"}), json!({"type": "cloud", "split": true}), json!({"drill": []})] {
+        for more in [json!({"type": "map"}), json!({"type": "pivot"}), json!({"type": "kpi"}), json!({"type": "cloud", "split": true}), json!({"drill": []})] {
             let mut v = visual(more.clone());
             assert!(!v.goes_down(), "{more}");
             assert!(v.go(vec!["North".into()]).unwrap_err().contains("no level"), "{more}");

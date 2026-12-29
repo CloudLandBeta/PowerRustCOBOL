@@ -321,3 +321,46 @@ fn exec_a_level_below_is_of_the_value_picked() {
     let (deeper, plan) = asked(r#"{"path":["Web","Mar"]}"#);
     assert!(deeper.status == "90" && plan.is_none() && deeper.message.contains("has one level below its axis"), "{}", deeper.message);
 }
+
+/// A pivot table's cells and its totals, each from the rows behind it: an average of a region is of its rows, not of the
+/// averages of its months. *Show first* keeps regions, and a share is of everything.
+#[test]
+fn exec_a_pivot_tables_totals_are_of_the_rows_behind_them() {
+    let p = project("pivot");
+    let (page, donut, _) = ids();
+    let shown = |who: &'static [(&'static str, &'static str)], change: serde_json::Value| -> serde_json::Value {
+        let mut ins: serde_json::Value = serde_json::from_str(SAMPLE).unwrap();
+        let v = ins["pages"][0]["visuals"].as_array_mut().unwrap().iter_mut().find(|v| v["id"] == donut.as_str()).unwrap();
+        for (k, x) in serde_json::json!({"type": "pivot", "dim": "channel", "measure": "revenue", "sort": "natural", "limit": 0}).as_object().unwrap().iter().chain(change.as_object().unwrap()) {
+            v[k] = x.clone();
+        }
+        std::fs::write(p.0.join("insights").join(ID).join("insight.cins"), ins.to_string()).unwrap();
+        let (a, plan) = answer_planned(&p.0, &record(&page, &donut, ""), &claims(who), &[], "cognito:groups", 0, Drafts::Served);
+        assert_eq!(a.status, STATUS_RUN, "{}", a.message);
+        let plan = plan.unwrap();
+        let t = plan.combine(&[data_program(&plan.requests[0], &LEDGER, &LEDGER_ROWS)]).unwrap();
+        serde_json::from_str(&t.to_json()).unwrap()
+    };
+    let all: &'static [(&'static str, &'static str)] = &[("regions", "*")];
+    let said = |v: &serde_json::Value| (v["rows"].to_string(), v["totals"].to_string());
+
+    let (cells, totals) = said(&shown(all, serde_json::json!({"dim2": "month"})));
+    assert_eq!(cells, r#"[["Retail","Jan",999.99],["Web","Mar",107.1],["Retail","Mar",200.2],["Web","Apr",300.3],["Web","May",400],["Retail","Jun",-50.05]]"#);
+    assert_eq!(
+        totals,
+        r#"[{"by":[],"rows":[[null,null,1957.54]]},{"by":[1],"rows":[[null,"Jan",999.99],[null,"Mar",307.3],[null,"Apr",300.3],[null,"May",400],[null,"Jun",-50.05]]},{"by":[0],"rows":[["Web",null,807.4],["Retail",null,1150.14]]}]"#,
+        "the months in the year's order"
+    );
+    // The Web's four rows average 201.85; its three months' averages would average 251.28.
+    let (cells, totals) = said(&shown(all, serde_json::json!({"drill": ["month"], "agg": {"measure": "avg"}, "sort": "desc"})));
+    assert_eq!(cells, r#"[["Retail","Jan",999.99],["Web","May",400],["Web","Apr",300.3],["Retail","Mar",200.2],["Web","Mar",53.55],["Retail","Jun",-50.05]]"#);
+    assert_eq!(totals, r#"[{"by":[],"rows":[[null,null,279.64857143]]},{"by":[0],"rows":[["Retail",null,383.38],["Web",null,201.85]]}]"#);
+    // The smallest channel alone, and what it is of the two.
+    let (cells, totals) = said(&shown(all, serde_json::json!({"dim2": "month", "calc": {"measure": "share"}, "limit": 1, "sort": "asc"})));
+    assert_eq!(cells, r#"[["Web","Mar",5.4712],["Web","Apr",15.3407],["Web","May",20.4338]]"#);
+    assert!(totals.starts_with(r#"[{"by":[],"rows":[[null,null,41.2456]]}"#) && totals.ends_with(r#"{"by":[0],"rows":[["Web",null,41.2456]]}]"#), "{totals}");
+    // A masked measure is masked in the totals too.
+    let hidden = shown(&[("regions", "*"), ("cognito:groups", "analysts-ne")], serde_json::json!({"dim2": "month", "measure": "margin"}));
+    let last = |rows: &serde_json::Value| rows.as_array().unwrap().iter().all(|r| r[2].is_null());
+    assert!(last(&hidden["rows"]) && hidden["totals"].as_array().unwrap().iter().all(|t| last(&t["rows"])), "{hidden}");
+}

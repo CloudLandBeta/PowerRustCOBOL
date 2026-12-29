@@ -363,6 +363,7 @@ pub struct Visual {
     /// How a legend, a table's header or a reference names the field of a slot in [`Visual::agg`] or [`Visual::calc`]: a template
     /// with `{}` for the field's label, in the language the visual was made in (`"Average of {}"`). Kept only
     /// beside one of them; a slot with one and no caption is named by [`Aggregation::caption`] and [`Calculation::caption`].
+    /// Under `total`, the word a pivot table heads its totals by, when it is not *Total*.
     ///
     /// [`Aggregation::caption`]: super::semantic::Aggregation::caption
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -398,12 +399,19 @@ pub struct Visual {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view: Option<View3d>,
     /// The levels below the axis ([`Visual::dim`]), from the top: fields a reader goes down to by picking a value
-    /// ([`crate::drill`]). A kind with nothing to pick from draws the axis, and the levels stay for one that has.
+    /// ([`crate::drill`]). A pivot table shows them as rows under one another ([`crate::pivot`]). A kind with nothing to
+    /// pick from draws the axis, and the levels stay for one that has.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub drill: Vec<String>,
     /// How far down them the reader is.
     #[serde(skip)]
     pub way: crate::drill::Way,
+    /// A pivot table shows its totals and subtotals. Off, only what the reader folds has its own.
+    #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
+    pub totals: bool,
+    /// The rows of a pivot table a reader folded, and the level their selection is of.
+    #[serde(skip)]
+    pub seen: crate::pivot::Seen,
     /// A word cloud reads its dimension as text: it shows the words the values are made of, not the values.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub split: bool,
@@ -477,11 +485,11 @@ impl Calculation {
     }
 
     /// The ones a visual of `kind` has a use for: all of them where the first dimension is an axis with an order, a share
-    /// alone where its values are places or tiles. A donut's slices are shares already.
+    /// alone where its values are places, tiles or the cells of a pivot table. A donut's slices are shares already.
     pub fn offered(kind: VisualKind) -> &'static [Calculation] {
         match kind {
             VisualKind::Column | VisualKind::Bar | VisualKind::Line | VisualKind::Area | VisualKind::Table | VisualKind::Heatmap | VisualKind::Bar3d => &Calculation::ALL,
-            VisualKind::Treemap | VisualKind::Map => &[Calculation::Share],
+            VisualKind::Treemap | VisualKind::Map | VisualKind::Pivot => &[Calculation::Share],
             VisualKind::Kpi | VisualKind::Gauge | VisualKind::Donut | VisualKind::Scatter | VisualKind::Cloud | VisualKind::Narrative => &[],
         }
     }
@@ -533,6 +541,7 @@ pub enum VisualKind {
     Scatter,
     Heatmap,
     Treemap,
+    Pivot,
     Bar3d,
     /// A word cloud: the values of a dimension, each as large as its measure.
     Cloud,

@@ -128,7 +128,7 @@ fn brushing_mar_jun_requeries_the_same_query_with_the_brush_as_values() {
 #[test]
 fn clicks_select_toggle_and_extend() {
     let mut p = Player::open(&doc().to_json()).unwrap();
-    let click = |p: &mut Player, v: &str, value: &str, add: bool| p.gesture("overview", "draft", Gesture::Select { visual: v, value: &json!(value), add }).unwrap();
+    let click = |p: &mut Player, v: &str, value: &str, add: bool| p.gesture("overview", "draft", Gesture::Select { visual: v, value: &json!(value), level: 0, add }).unwrap();
 
     let one = click(&mut p, "v-donut", "Web", false);
     assert_eq!(one["chips"][0]["text"], "Channel = Web");
@@ -160,13 +160,13 @@ fn clicks_select_toggle_and_extend() {
     assert_eq!(by.len(), 5, "the line too: it was filtered by Retail, now by Partner");
 
     // What cannot be selected says why.
-    let kpi = p.gesture("overview", "draft", Gesture::Select { visual: "v-kpi-rev", value: &json!(1), add: false }).unwrap_err();
+    let kpi = p.gesture("overview", "draft", Gesture::Select { visual: "v-kpi-rev", value: &json!(1), level: 0, add: false }).unwrap_err();
     assert!(kpi.contains("no axis"), "{kpi}");
     let donut_brush = p.gesture("overview", "draft", Gesture::Brush { visual: "v-donut", from: &json!("Web"), to: &json!("Retail"), answer: &months() }).unwrap_err();
     assert!(donut_brush.contains("line and area charts"), "{donut_brush}");
     let off_axis = p.gesture("overview", "draft", Gesture::Brush { visual: "v-line", from: &json!("Mar"), to: &json!("Dec"), answer: &months() }).unwrap_err();
     assert!(off_axis.contains("not on the axis"), "{off_axis}");
-    let empty = p.gesture("overview", "draft", Gesture::Select { visual: "v-donut", value: &Value::Null, add: false }).unwrap_err();
+    let empty = p.gesture("overview", "draft", Gesture::Select { visual: "v-donut", value: &Value::Null, level: 0, add: false }).unwrap_err();
     assert!(empty.contains("empty value"), "{empty}");
 }
 
@@ -484,7 +484,7 @@ fn a_click_drills_down_and_the_trail_leads_back() {
     let html = |p: &Player| p.skeleton("overview", cobolt_insight::model::FormFactor::Desktop).unwrap()["html"].as_str().unwrap().to_string();
     assert!(html(&p).contains("<nav class=\"pr-insight-trail\"><b aria-current=\"step\">Channel</b><i aria-hidden=\"true\">›</i><span>Month</span></nav>"), "{}", html(&p));
     assert_eq!(html(&p).matches("pr-insight-trail").count(), 1, "only the visual with levels");
-    let click = |p: &mut Player, v: &str, value: &str, add: bool| p.gesture("overview", "draft", Gesture::Select { visual: v, value: &json!(value), add }).unwrap();
+    let click = |p: &mut Player, v: &str, value: &str, add: bool| p.gesture("overview", "draft", Gesture::Select { visual: v, value: &json!(value), level: 0, add }).unwrap();
     let of = |out: &Value, v: &str| sent(out).into_iter().find(|(id, _)| id == v).map(|(_, f)| f);
 
     // Shift-click still selects, and stays on the level.
@@ -535,6 +535,50 @@ fn a_value_on_the_trail_is_text() {
     let mut d = doc();
     d.visual_mut("overview", "v-donut").unwrap().drill = vec!["month".into()];
     let mut p = Player::open(&d.to_json()).unwrap();
-    let out = p.gesture("overview", "draft", Gesture::Select { visual: "v-donut", value: &json!("<img src=x onerror=alert(1)>"), add: false }).unwrap();
+    let out = p.gesture("overview", "draft", Gesture::Select { visual: "v-donut", value: &json!("<img src=x onerror=alert(1)>"), level: 0, add: false }).unwrap();
     assert!(out["trails"][0]["html"].as_str().unwrap().contains("Channel: &lt;img src=x onerror=alert(1)&gt;</button>"), "{out}");
+}
+
+/// A pivot table: a click on a row under another selects its own field's value, with Shift one more of the same field; a
+/// folded row hides those under it, and stays folded when the page is left and shown again.
+#[test]
+fn a_pivot_tables_rows_are_selected_and_folded() {
+    let mut d = doc();
+    let v = d.visual_mut("overview", "v-donut").unwrap();
+    (v.kind, v.drill) = (cobolt_insight::model::VisualKind::Pivot, vec!["month".into()]);
+    let mut p = Player::open(&d.to_json()).unwrap();
+    let select = |p: &mut Player, value: &str, level: usize, add: bool| p.gesture("overview", "draft", Gesture::Select { visual: "v-donut", value: &json!(value), level, add });
+    let of = |out: &Value| sent(out).into_iter().find(|(v, _)| v == "v-line").map(|(_, f)| f.selections.into_iter().map(|s| (s.field, s.values)).collect::<Vec<_>>()).unwrap();
+    let feb = select(&mut p, "Feb", 1, false).unwrap();
+    assert_eq!((of(&feb), feb["clicked"]["field"].as_str()), (vec![("month".to_string(), vec!["Feb".to_string()])], Some("month")), "{feb}");
+    assert_eq!(of(&select(&mut p, "Jan", 1, true).unwrap()), [("month".to_string(), vec!["Feb".to_string(), "Jan".into()])]);
+
+    let answer: Answered = serde_json::from_value(json!({
+        "status": "00", "message": "", "truncated": false, "columns": ["channel", "month", "revenue"],
+        "rows": [["Web", "Jan", 10], ["Web", "Feb", 20], ["Retail", "Jan", 5]],
+        "totals": [{ "by": [], "rows": [[null, null, 35]] }, { "by": [0], "rows": [["Web", null, 30], ["Retail", null, 5]] }]
+    }))
+    .unwrap();
+    let draw = |p: &Player| p.draw(&DrawRequest { page: "overview".into(), visual: "v-donut".into(), answer: answer.clone(), width: 400.0, height: 300.0, t: 1.0, ..DrawRequest::default() }).unwrap().markup;
+    let rows = |m: &str| m.split("<tr class=\"pr-iv-mark").skip(1).map(|r| (r.split('"').nth(2).unwrap().to_string(), r.split('"').next().unwrap().contains("pr-iv-dim"))).collect::<Vec<_>>();
+    let row = |k: &str, dim: bool| (k.to_string(), dim);
+    // What is lit are the months picked; a channel is none of them.
+    assert_eq!(rows(&draw(&p)), [row("Web", true), row("Jan", false), row("Feb", false), row("Retail", true), row("Jan", false)]);
+
+    // A click on another level starts again: a value of one field is never added to another's.
+    let web = select(&mut p, "Web", 0, true).unwrap();
+    assert_eq!(of(&web), [("channel".to_string(), vec!["Web".to_string()])]);
+    assert_eq!(rows(&draw(&p)), [row("Web", false), row("Jan", false), row("Feb", false), row("Retail", true), row("Jan", true)]);
+    assert!(select(&mut p, "x", 2, false).is_err(), "there is no third level");
+
+    assert_eq!(p.fold("v-donut", "[\"Web\"]"), Ok(false));
+    let folded = draw(&p);
+    assert_eq!(rows(&folded).iter().map(|r| r.0.as_str()).collect::<Vec<_>>(), ["Web", "Retail", "Jan"]);
+    assert!(folded.contains("aria-expanded=\"false\"") && folded.contains(">30</td>"), "{folded}");
+    p.visit("regions").unwrap();
+    p.visit("overview").unwrap();
+    assert_eq!(rows(&draw(&p)).len(), 3, "still folded");
+    assert_eq!(p.fold("v-donut", "[\"Web\"]"), Ok(true));
+    assert_eq!(rows(&draw(&p)).len(), 5);
+    assert!(p.fold("v-line", "[\"Jan\"]").unwrap_err().contains("is not a pivot table"));
 }

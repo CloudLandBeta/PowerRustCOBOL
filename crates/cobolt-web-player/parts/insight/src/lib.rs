@@ -43,6 +43,7 @@ use cobolt_insight::layout::cards;
 use cobolt_insight::look;
 use cobolt_insight::model::{Color, Ease, Enter, FormFactor, Hover, Idle, MarkHover, Style, View3d, Visual, VisualKind};
 use cobolt_insight::narrative::{self, Reader};
+use cobolt_insight::pivot::Seen;
 use cobolt_insight::player::{Answered, PlayerDoc};
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
@@ -302,6 +303,7 @@ impl Player {
         let (highlight, band) = if r.highlight.is_empty() { self.session.highlight(page, &v.id) } else { (r.highlight.clone(), r.brushed) };
         let turned = match self.session.views.get(&v.id) {
             Some(view) => Some(Visual { view: Some(*view), ..v.clone() }),
+            None if v.kind == VisualKind::Pivot => Some(Visual { seen: Seen { folded: self.session.folded.get(&v.id).cloned().unwrap_or_default(), level: self.session.level(v) }, ..v.clone() }),
             None if v.kind == VisualKind::Narrative => Some(self.told(page, v, &r.now, &r.language)),
             None => None,
         };
@@ -326,6 +328,20 @@ impl Player {
         let v = page.visuals.iter().find(|v| v.id == id).ok_or_else(|| format!("Page {} has no visual {id}.", page.id))?;
         let answer: Answered = serde_json::from_value(arg["answer"].clone()).map_err(|e| format!("The answer is not one of the part's: {e}"))?;
         visuals::explain::explain(v, self.doc.fields.get(&v.query).map(Vec::as_slice).unwrap_or_default(), &answer)
+    }
+
+    /// Folds the row `place` of the pivot table `visual` for this reader, or opens it again. Answers whether it is open.
+    pub fn fold(&mut self, visual: &str, place: &str) -> Result<bool, String> {
+        let v = self.doc.insight.pages.iter().flat_map(|p| &p.visuals).find(|v| v.id == visual).ok_or_else(|| format!("The insight has no visual {visual}."))?;
+        if v.kind != VisualKind::Pivot {
+            return Err(format!("“{}” is not a pivot table: it has no rows to fold.", v.title));
+        }
+        let folded = self.session.folded.entry(visual.to_string()).or_default();
+        let open = folded.remove(place);
+        if !open {
+            folded.insert(place.to_string());
+        }
+        Ok(open)
     }
 
     /// Turn the 3D chart `visual` for this reader: by `x` pixels to the right and `y` down, or, with neither, back to
@@ -421,7 +437,7 @@ fn gesture_export(kind: &str, arg: &str) -> Result<String, JsError> {
         let what = text_of(&arg, "what");
         let field = text_of(&arg, "field");
         let g = match kind {
-            "select" => cross::Gesture::Select { visual: &visual, value: at("value"), add: at("add").as_bool().unwrap_or(false) },
+            "select" => cross::Gesture::Select { visual: &visual, value: at("value"), level: at("level").as_u64().unwrap_or(0) as usize, add: at("add").as_bool().unwrap_or(false) },
             "brush" => cross::Gesture::Brush { visual: &visual, from: at("from"), to: at("to"), answer: &answer },
             "slice" => cross::Gesture::Slice { field: &field, values: &values, from: at("from").as_str(), to: at("to").as_str() },
             "rise" => cross::Gesture::Rise { visual: &visual, to: at("to").as_u64().unwrap_or(0) as usize },
@@ -432,7 +448,8 @@ fn gesture_export(kind: &str, arg: &str) -> Result<String, JsError> {
     run().map_err(|e| JsError::new(&e))
 }
 
-/// Click (or Shift-click, `"add": true`) a value of a visual: `{"page", "visual", "value", "add"?, "version"?}`.
+/// Click (or Shift-click, `"add": true`) a value of a visual: `{"page", "visual", "value", "add"?, "level"?, "version"?}`,
+/// `level` being the one of a pivot table's row.
 #[wasm_bindgen]
 pub fn select(arg: &str) -> Result<String, JsError> {
     gesture_export("select", arg)
@@ -462,6 +479,18 @@ pub fn turn(arg: &str) -> Result<String, JsError> {
         let by = (at("x").is_some() || at("y").is_some()).then(|| (at("x").unwrap_or(0.0), at("y").unwrap_or(0.0)));
         let view = with_open_mut(|p| p.turn(&text_of(&arg, "visual"), by))?;
         serde_json::to_string(&view).map_err(|e| e.to_string())
+    };
+    run().map_err(|e| JsError::new(&e))
+}
+
+/// Fold a row of a pivot table, or open it again: `{"visual", "row"}`, the row as its button names it (`data-fold`).
+/// Answers `{"open"}`; [`draw`] then draws it so.
+#[wasm_bindgen]
+pub fn fold(arg: &str) -> Result<String, JsError> {
+    let run = || -> Result<String, String> {
+        let arg = argument(arg)?;
+        let open = with_open_mut(|p| p.fold(&text_of(&arg, "visual"), &text_of(&arg, "row")))?;
+        Ok(json!({ "open": open }).to_string())
     };
     run().map_err(|e| JsError::new(&e))
 }
