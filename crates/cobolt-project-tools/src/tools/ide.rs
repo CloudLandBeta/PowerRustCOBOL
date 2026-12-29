@@ -36,8 +36,8 @@ fn s(description: &str) -> Value {
 fn package_project_tool() -> Tool {
     tool(
         "package_project",
-        "Package the project as File ▸ Package Project does. A Desktop or Mobile project: a zip of its sources and assets, or with `backend` the install package of its Backend, for the server the \
-         application calls (spec 117). \
+        "Package the project as File ▸ Package Project does. A Desktop project, or a Mobile one with no Backend: a zip of its sources and assets; with `backend`, a Desktop project's Backend as an install package, for the server the \
+         application calls (spec 117). A Mobile project with a Backend: the install package of that Backend, without a page (spec 127); its `[mobile] backend_url` must be the `wss://` address of a public server. \
          A Web project: the install package — for every system this computer can make, in `to` or `<project>/dist/backend`, \
          `README.txt` and one folder per system (`macos-aarch64`, `linux-x86_64`, …), each with `<name>.zip` (the page, \
          the Backend and its production settings), the install script and, on macOS and Windows, a launcher to \
@@ -49,9 +49,9 @@ fn package_project_tool() -> Tool {
          install. The last package in that folder is replaced only once the new one is complete. `target` and \
          `fetch_runner` were removed (spec 118) and are refused.",
         json!({
-            "to": s("Optional. A Desktop or Mobile project: an absolute, existing folder for the zip; the project folder when absent. A Web project: the absolute folder the package goes into, replacing it — a new folder, an empty one, or an earlier package's; a folder holding other files is refused; `<project>/dist/backend` when absent."),
-            "backend": { "type": "boolean", "description": "Optional, a Desktop or Mobile project with a Backend: make the install package of that Backend instead of the zip of the sources. `to` is then as for a Web project." },
-            "runner_dir": s("Optional, an install package only (a Web project, or `backend`): an absolute, existing folder that holds Backend runners of other systems, as `<folder>/<system>/prc-backend-runner` and its bill of materials."),
+            "to": s("Optional. A zip of the sources: an absolute, existing folder for the zip; the project folder when absent. An install package: the absolute folder the package goes into, replacing it — a new folder, an empty one, or an earlier package's; a folder holding other files is refused; `<project>/dist/backend` when absent."),
+            "backend": { "type": "boolean", "description": "Optional, a Desktop project with a Backend: make the install package of that Backend instead of the zip of the sources. A Web project, and a Mobile one with a Backend, get theirs without it." },
+            "runner_dir": s("Optional, an install package only: an absolute, existing folder that holds Backend runners of other systems, as `<folder>/<system>/prc-backend-runner` and its bill of materials."),
         }),
         &[],
     )

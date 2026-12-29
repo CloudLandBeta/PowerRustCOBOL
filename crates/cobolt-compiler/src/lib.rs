@@ -8347,8 +8347,11 @@ says what was proven: the production settings and the module are checked here wi
 computer's own runner, and the other system's executable is not run here. The last
 package in that folder is replaced only once the new package is complete, so a failure leaves it
 as it was. The `--target` and `--fetch-runner` flags and the `target` and `fetch_runner` arguments of
-the earlier release are refused, and `[web] package_system` is no longer read. A Desktop or
-Mobile project's package stays a zip of its sources.
+the earlier release are refused, and `[web] package_system` is no longer read. A Desktop
+project's package, and that of a Mobile project with no Backend, stays a zip of its sources. A Mobile
+project with a Backend is packaged like a Web one, with its Backend alone: its Backend address
+(`[mobile] backend_url`) must be the `wss://…/ws` address of a server a phone can reach, and the
+installer asks before it installs on a server with another name (`--other-server`; `-OtherServer`).
 
 **Build and Preview.** On a Web or Mobile project the Build button (and the
 `build` tool) builds the bundle instead of a binary, and says how long it took,

@@ -28,8 +28,10 @@
 //! ```
 //!
 //! A **Desktop or Mobile** project's package is its Backend alone (spec 117 M15): the application is installed on people's
-//! own computers and devices, and calls the server. The zip is the same without the page: `web/` holds one small page
-//! with the project's name, and the insights' pages, which the application carries, are left out.
+//! own computers and devices, and calls the server. The zip is the same without the page, and without the insights'
+//! pages, which the application carries. For a Desktop project `web/` holds one small page with the project's name; for
+//! a Mobile one there is no `web/`, and the server answers the Backend's own paths only (spec 127). A phone's
+//! application carries the address it calls, so that address is checked first ([`mobile_address`]).
 //!
 //! Nothing is written into the chosen folder until everything else has succeeded: a refusal or a failure leaves it as it was.
 //! The text of a refusal is English, like every report of the tools; the IDE says the rest in the developer's language.
@@ -249,6 +251,8 @@ pub struct Production {
     pub required_secrets: Vec<String>,
     /// `[auth] own_sessions = true`: the application checks its own sessions and the Backend accepts no token (spec 121).
     pub own_sessions: bool,
+    /// `[identity]`: the Backend signs its users in itself, at `/auth/`.
+    pub identity: bool,
     /// The `sql-connections.toml` the Backend reads beside `backend.toml` (BUG-032); `None` when the project has no SQL connection.
     pub sql_connections: Option<String>,
 }
@@ -378,6 +382,80 @@ pub fn production_config(source: &str, label: &str, backend_url: &str) -> Result
     production_config_for(source, label, backend_url, Serves::Site)
 }
 
+/// Why a Mobile project's `[mobile] backend_url` is not one a phone can call once the Backend is on a server (spec 127 R6).
+/// [`std::fmt::Display`] says it in English, for the tools; the IDE says it in the developer's language.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AddressProblem {
+    /// There is none.
+    Missing,
+    /// Not `wss://`.
+    NotSecure(String),
+    /// Its host is this computer, or an address of a private network.
+    Private(String),
+    /// Its host is not a name or an IPv4 address, which is what the installer takes.
+    Host(String),
+    /// Its path is not `/ws`, where the installed Backend answers.
+    Path(String),
+}
+
+impl std::fmt::Display for AddressProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let set = "Set it in Project Settings, Backend address, for example wss://app.example.com/ws, then build the application and package again";
+        match self {
+            AddressProblem::Missing => write!(f, "[mobile] backend_url is empty: the application carries the address of the server it calls, and it has none. {set}"),
+            AddressProblem::NotSecure(url) => write!(f, "[mobile] backend_url = \"{url}\" does not begin with wss://, and a phone's application calls an installed Backend over an encrypted connection only. {set}"),
+            AddressProblem::Private(host) => write!(f, "[mobile] backend_url names {host}, which is this computer or an address of a private network: a phone outside it cannot reach it. {set}"),
+            AddressProblem::Host(url) => write!(f, "[mobile] backend_url = \"{url}\" does not name its server by a name or an IPv4 address. {set}"),
+            AddressProblem::Path(url) => write!(f, "[mobile] backend_url = \"{url}\" does not end with /ws, where the installed Backend answers. {set}"),
+        }
+    }
+}
+
+/// `host` is this computer, or only means something inside one network.
+fn is_private_host(host: &str) -> bool {
+    let h = host.trim_end_matches('.').to_ascii_lowercase();
+    if let Ok(ip) = h.parse::<std::net::Ipv4Addr>() {
+        let [a, b, ..] = ip.octets();
+        return ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_unspecified() || (a == 100 && (64..128).contains(&b));
+    }
+    h == "localhost" || h.ends_with(".localhost") || h.ends_with(".local")
+}
+
+/// The server a Mobile application calls and its port, when it is not 443; or why a phone could not call it.
+pub fn mobile_address(backend_url: &str) -> Result<(String, Option<u16>), AddressProblem> {
+    let url = backend_url.trim();
+    if url.is_empty() {
+        return Err(AddressProblem::Missing);
+    }
+    let secure = url.get(..6).is_some_and(|s| s.eq_ignore_ascii_case("wss://"));
+    if !secure {
+        return Err(AddressProblem::NotSecure(url.to_owned()));
+    }
+    let rest = &url[6..];
+    let (authority, path) = rest.split_at(rest.find(['/', '?', '#']).unwrap_or(rest.len()));
+    let (host, port) = split_host_port(authority);
+    if is_loopback(&host) || is_private_host(&host) {
+        return Err(AddressProblem::Private(host));
+    }
+    if host.is_empty() || !host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') {
+        return Err(AddressProblem::Host(url.to_owned()));
+    }
+    if path.split(['?', '#']).next().unwrap_or("").trim_end_matches('/') != "/ws" {
+        return Err(AddressProblem::Path(url.to_owned()));
+    }
+    Ok((host.to_ascii_lowercase(), port.filter(|p| *p != 443)))
+}
+
+/// **Package Project** makes an install package for a server: always of a Web project, and of a Mobile one with a Backend
+/// (spec 127 R1). A Desktop project's Backend is packaged when it is asked for; the rest get the zip of their sources.
+pub fn packs_for_a_server(kind: ProjectKind, project_dir: &Path) -> bool {
+    match kind {
+        ProjectKind::Web => true,
+        ProjectKind::Mobile => project_dir.join("backend").join("exports.toml").is_file(),
+        ProjectKind::Desktop => false,
+    }
+}
+
 /// The origins the web view of a mobile application gives (`cobolt-mobile-shell`): iOS, then Android's two.
 const MOBILE_ORIGINS: [&str; 3] = ["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"];
 
@@ -450,6 +528,7 @@ pub fn production_config_for(source: &str, label: &str, backend_url: &str, serve
         server_name: url.host.clone(),
         required_secrets,
         own_sessions,
+        identity: doc.get("identity").is_some(),
         sql_connections: None,
     })
 }
@@ -814,6 +893,16 @@ fn check_project(manifest: &Path) -> Result<Checked, PackageError> {
         ));
     }
     let mut sql_notes = Vec::new();
+    // A Mobile application is built with its Backend's address: that is the server to install on (spec 127 R5, R6).
+    let mut server_name = String::new();
+    if serves == Serves::Mobile {
+        let url = view.mobile.as_ref().map(|m| m.backend_url.as_str()).unwrap_or_default();
+        let (host, port) = mobile_address(url).map_err(|p| PackageError::Refused(p.to_string()))?;
+        if let Some(port) = port {
+            sql_notes.push(format!("The application calls {host} on port {port}, and the site the installer writes answers on port 443: send {port} to 443 on the server's network, or take the port out of [mobile] backend_url and build the application again."));
+        }
+        server_name = host;
+    }
     let production = if has_exports {
         let source_path = backend_dir.join("backend.toml");
         let source = std::fs::read_to_string(&source_path).map_err(|_| PackageError::Refused(format!("{} was not found: the Backend needs its settings to be installed", source_path.display())))?;
@@ -821,7 +910,7 @@ fn check_project(manifest: &Path) -> Result<Checked, PackageError> {
         // installer replaces with the server's name or IP address; the project's own `backend_url` is for development.
         let address = format!("wss://{}/ws", cobolt_web_bundle::install::SERVER_PLACEHOLDER);
         let mut production = production_config_for(&source, "backend/backend.toml", &address, serves).map_err(PackageError::Refused)?;
-        sql_notes = add_sql_connections(&mut production, &view.name, &view.sql_connections);
+        sql_notes.extend(add_sql_connections(&mut production, &view.name, &view.sql_connections));
         if let Some(r) = &mut request {
             r.web.backend_url = address;
         }
@@ -849,8 +938,6 @@ fn check_project(manifest: &Path) -> Result<Checked, PackageError> {
         // The application carries the insights' pages: the server keeps what its Backend reads.
         insights.files.retain(|(name, _)| !name.starts_with("web/"));
     }
-    // A Mobile application is built with its Backend's address: that is the server to suggest.
-    let server_name = view.mobile.as_ref().filter(|_| serves == Serves::Mobile).and_then(|m| parse_backend_url(&m.backend_url).ok()).map(|u| u.host).unwrap_or_default();
     Ok(Checked { name: view.name, serves, request, server_name, project_dir, production, insights })
 }
 
@@ -869,7 +956,12 @@ fn make_page(checked: &Checked, begin: impl FnOnce()) -> Result<Page, PackageErr
             begin();
             build_page(request)
         }
-        None => name_page(&checked.name).map_err(PackageError::Failed),
+        None if checked.serves.has_page() => name_page(&checked.name).map_err(PackageError::Failed),
+        None => {
+            // No page: an empty folder, so the zip has no `web/`.
+            let dir = Scratch::new("page").map_err(PackageError::Failed)?;
+            Ok(Page { bundle: dir.0.clone(), headers: Vec::new(), _made: Some(dir) })
+        }
     }
 }
 
@@ -980,6 +1072,7 @@ fn write_package(checked: &Checked, page: &Page, made: &Made, os: TargetOs, syst
             port,
             required_secrets: p.required_secrets.clone(),
             has_kb: checked.project_dir.join("assets").join("KB").is_dir(),
+            identity: p.identity,
         }),
         _ => None,
     };
@@ -1471,7 +1564,8 @@ mod tests {
     }
 
     /// The Check of a Desktop and of a Mobile project: its Backend is what is packaged, so one without is refused; a
-    /// Mobile one suggests the server its application calls; and the server's page says the project's name and no more.
+    /// Mobile one suggests the server its application calls, and says when that is not on the site's port; a Desktop
+    /// one's server has a page that says the project's name and no more, and a Mobile one's has none (spec 127 R7).
     #[test]
     fn a_desktop_or_mobile_project_is_packaged_for_its_backend_alone() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1494,6 +1588,12 @@ mod tests {
             let mut began = false;
             let page = make_page(&c, || began = true).unwrap();
             assert!(!began, "there is no page to build");
+            assert_eq!(c.insights.notes.iter().any(|n| n.contains("port 9443") && n.contains("port 443")), serves == Serves::Mobile, "{:?}", c.insights.notes);
+            let entries = zip_entries(&dir, &page.bundle, None, &c.insights).unwrap();
+            assert_eq!(entries.iter().filter(|e| e.name.starts_with("web/")).count(), usize::from(serves == Serves::Desktop));
+            if serves == Serves::Mobile {
+                continue;
+            }
             let html = std::fs::read_to_string(page.bundle.join("index.html")).unwrap();
             assert!(html.contains(&format!("<h1>{name} &amp; Co</h1>")), "{html}");
             assert!(page.headers.iter().any(|(k, v)| k == "Content-Security-Policy" && v.contains("default-src 'none'")));
@@ -1501,6 +1601,63 @@ mod tests {
             drop(page);
             assert!(!left.exists(), "the page's folder goes away");
         }
+    }
+
+    /// Spec 127 R6: a phone calls the address its application was built with, so one it could not reach stops the
+    /// package at the first step, naming the setting; and which projects Package Project packs for a server.
+    #[test]
+    fn a_mobile_application_must_call_a_server_a_phone_can_reach() {
+        for (url, host, port) in [
+            ("wss://app.example.com/ws", "app.example.com", None),
+            (" WSS://App.Example.com:443/ws/ ", "app.example.com", None),
+            ("wss://app.example.com:9443/ws?v=1", "app.example.com", Some(9443)),
+            ("wss://203.0.113.7/ws", "203.0.113.7", None),
+            ("wss://100.128.0.1/ws", "100.128.0.1", None),
+            ("wss://local.example.com/ws", "local.example.com", None),
+        ] {
+            assert_eq!(mobile_address(url), Ok((host.to_owned(), port)), "{url}");
+        }
+        let private = |h: &str| AddressProblem::Private(h.to_owned());
+        for (url, want) in [
+            ("", AddressProblem::Missing),
+            ("  ", AddressProblem::Missing),
+            ("ws://app.example.com/ws", AddressProblem::NotSecure("ws://app.example.com/ws".into())),
+            ("https://app.example.com/ws", AddressProblem::NotSecure("https://app.example.com/ws".into())),
+            ("wss://127.0.0.1:8443/ws", private("127.0.0.1")),
+            ("wss://localhost/ws", private("localhost")),
+            ("wss://app.localhost/ws", private("app.localhost")),
+            ("wss://my-mac.local/ws", private("my-mac.local")),
+            ("wss://[::1]/ws", private("[::1]")),
+            ("wss://10.1.2.3/ws", private("10.1.2.3")),
+            ("wss://172.16.0.9/ws", private("172.16.0.9")),
+            ("wss://192.168.0.10/ws", private("192.168.0.10")),
+            ("wss://169.254.3.4/ws", private("169.254.3.4")),
+            ("wss://100.64.0.1/ws", private("100.64.0.1")),
+            ("wss:///ws", AddressProblem::Host("wss:///ws".into())),
+            ("wss://user@app.example.com/ws", AddressProblem::Host("wss://user@app.example.com/ws".into())),
+            ("wss://[2001:db8::7]/ws", AddressProblem::Host("wss://[2001:db8::7]/ws".into())),
+            ("wss://app.example.com", AddressProblem::Path("wss://app.example.com".into())),
+            ("wss://app.example.com/socket", AddressProblem::Path("wss://app.example.com/socket".into())),
+        ] {
+            let said = mobile_address(url).expect_err(url);
+            assert_eq!(said, want, "{url}");
+            assert!(said.to_string().contains("[mobile] backend_url") && said.to_string().contains("Project Settings"), "{said}");
+        }
+
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        assert_eq!([ProjectKind::Web, ProjectKind::Mobile, ProjectKind::Desktop].map(|k| packs_for_a_server(k, dir)), [true, false, false], "no Backend");
+        std::fs::create_dir_all(dir.join("backend")).unwrap();
+        std::fs::write(dir.join("backend").join("exports.toml"), "[contract]\nversion = \"1.0.0\"\n").unwrap();
+        std::fs::write(dir.join("backend").join("backend.toml"), GOOD).unwrap();
+        assert_eq!([ProjectKind::Web, ProjectKind::Mobile, ProjectKind::Desktop].map(|k| packs_for_a_server(k, dir)), [true, true, false]);
+        let manifest = dir.join("Phone.project.toml");
+        std::fs::write(&manifest, "[project]\nname = \"Phone\"\nversion = \"1.0.0\"\nkind = \"mobile\"\n\n[mobile]\nplatform = \"android\"\ndevice = \"phone\"\nbackend_url = \"ws://127.0.0.1:8443/ws\"\n").unwrap();
+        let to = dir.join("out");
+        let mut steps = Vec::new();
+        let e = package_web(&manifest, &to, &PackageOptions::default(), &mut |s| steps.push(s)).unwrap_err();
+        assert!(matches!(&e, PackageError::Refused(why) if why.contains("does not begin with wss://")), "{e}");
+        assert_eq!((steps, to.exists()), (vec![Step::Check], false), "nothing was built or written");
     }
 
     /// Spec 122: the folders a package may go into, and the ones it may not.

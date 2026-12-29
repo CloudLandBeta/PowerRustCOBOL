@@ -157,6 +157,28 @@ fn the_flags_of_package_are_refused_or_listed_before_anything_is_built() {
     assert_eq!(std::fs::read_dir(&bare).unwrap().count(), 1, "nothing was written");
     case("--backend without a Backend, or on a file that is no project, is refused; nothing is written", t);
 
+    // Spec 127: a Mobile project with a Backend is packaged for a server without `--backend`, so an address no phone can
+    // reach stops it; with no Backend it is the zip of its sources, as before.
+    let t = Instant::now();
+    let phone = root.join("phone");
+    std::fs::create_dir_all(phone.join("backend")).unwrap();
+    let phone_toml = phone.join("Phone.project.toml");
+    std::fs::write(&phone_toml, "[project]\nname = \"Phone\"\nversion = \"1.0.0\"\nmain = \"phone.cbl\"\nkind = \"mobile\"\n\n[mobile]\nplatform = \"android\"\ndevice = \"phone\"\nbackend_url = \"wss://192.168.0.10/ws\"\n").unwrap();
+    std::fs::write(phone.join("phone.cbl"), "       IDENTIFICATION DIVISION.\n       PROGRAM-ID. PHONE.\n       PROCEDURE DIVISION.\n           GOBACK.\n").unwrap();
+    std::fs::write(phone.join("backend").join("exports.toml"), "[contract]\nversion = \"1.0.0\"\n").unwrap();
+    for args in [vec![phone_toml.to_str().unwrap()], vec!["--backend", phone_toml.to_str().unwrap()]] {
+        let out = rcrun(&args, &[]);
+        let err = text(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{args:?}: {err}");
+        assert!(err.contains("[mobile] backend_url names 192.168.0.10") && err.contains("Project Settings, Backend address"), "{args:?}: {err}");
+        assert!(!phone.join("dist").exists() && !phone.join("Phone.zip").exists(), "{args:?}: nothing was written");
+    }
+    std::fs::remove_dir_all(phone.join("backend")).unwrap();
+    let zip = root.join("sources.zip");
+    let out = rcrun(&["--output", zip.to_str().unwrap(), phone_toml.to_str().unwrap()], &[]);
+    assert!(out.status.success() && zip.is_file(), "{}", text(&out.stderr));
+    case("a Mobile project: its Backend's package, refused for an address no phone reaches; without a Backend, its sources", t);
+
     // A setting the package cannot install stops at the first step and says the last package is as it was.
     let t = Instant::now();
     // A Backend that anyone may call (no [auth]) is refused; the project's address is no longer read (spec 119).

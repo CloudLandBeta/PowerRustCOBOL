@@ -282,6 +282,51 @@ pub const TABLE: &[Row] = &[
             "{} : l'application joint le serveur par le premier nom, qui doit être un nom ou une adresse IPv4, pas * ni _",
         ],
     ),
+    // An application on a phone calls the server it was built with (spec 127 R5): another name needs a yes.
+    (
+        "p_other",
+        [
+            "install even though the server's name is not {}, the one the application calls",
+            "instalar aunque el nombre del servidor no sea {}, al que llama la aplicación",
+            "instalar mesmo que o nome do servidor não seja {}, o que a aplicação chama",
+            "サーバー名がアプリケーションの接続先 {} と異なっていてもインストールします",
+            "即使服务器名称不是应用所连接的 {}，也进行安装",
+            "installer même si le nom du serveur n'est pas {}, celui que l'application appelle",
+        ],
+    ),
+    (
+        "w_other",
+        [
+            "{}: the application was built to call {}, so phones that already have it will not reach a server with this name. To use this name, the developer sets it as the Backend address and builds the application again.",
+            "{}: la aplicación se compiló para llamar a {}, así que los teléfonos que ya la tienen no llegarán a un servidor con este nombre. Para usarlo, el desarrollador lo define como dirección del Backend y vuelve a compilar la aplicación.",
+            "{}: a aplicação foi compilada para chamar {}, então os celulares que já a têm não chegarão a um servidor com este nome. Para usá-lo, o desenvolvedor o define como endereço do Backend e compila a aplicação de novo.",
+            "{}: アプリケーションは {} に接続するようにビルドされているため、すでにインストール済みの端末はこの名前のサーバーに接続できません。この名前を使うには、開発者が Backend のアドレスに設定し、アプリケーションをビルドし直します。",
+            "{}：应用在构建时已设定连接 {}，因此已安装该应用的手机无法访问使用此名称的服务器。要使用此名称，开发者需将其设为后端地址并重新构建应用。",
+            "{} : l'application a été compilée pour appeler {}, donc les téléphones qui l'ont déjà ne joindront pas un serveur de ce nom. Pour l'utiliser, le développeur l'indique comme adresse du Backend et recompile l'application.",
+        ],
+    ),
+    (
+        "e_other",
+        [
+            "To install with this name anyway, give {}.",
+            "Para instalar con este nombre de todos modos, indique {}.",
+            "Para instalar com este nome mesmo assim, informe {}.",
+            "この名前のままインストールするには {} を指定してください。",
+            "仍要使用此名称安装，请提供 {}。",
+            "Pour installer quand même avec ce nom, indiquez {}.",
+        ],
+    ),
+    (
+        "q_other",
+        [
+            "Install with this name anyway? [y/N]",
+            "¿Instalar con este nombre de todos modos? [s/N]",
+            "Instalar com este nome mesmo assim? [s/N]",
+            "この名前のままインストールしますか？ [y/N]",
+            "仍要使用此名称安装吗？[y/N]",
+            "Installer quand même avec ce nom ? [o/N]",
+        ],
+    ),
     (
         "e_cert",
         [
@@ -384,6 +429,10 @@ pub const TABLE: &[Row] = &[
             "正在安装网页文件和后端",
             "Installation des fichiers web et du Backend",
         ],
+    ),
+    (
+        "s_files_app",
+        ["Installing the Backend", "Instalando el Backend", "Instalando o Backend", "Backend をインストールしています", "正在安装后端", "Installation du Backend"],
     ),
     (
         "s_account",

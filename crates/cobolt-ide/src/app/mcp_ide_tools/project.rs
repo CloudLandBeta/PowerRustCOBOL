@@ -470,14 +470,17 @@ impl CoboltApp {
             .as_ref()
             .map(|p| p.project.name.to_ascii_lowercase().replace(' ', "_"))
             .ok_or("no project is open in the IDE")?;
-        // Spec 117 M15: `backend` makes the install package of a Desktop or Mobile project's Backend; a Web project's
-        // package always has it.
+        // Spec 117 M15: `backend` makes the install package of a Desktop project's Backend; a Web project's package always
+        // has it, and a Mobile project's is that Backend (spec 127).
         let backend = args.get("backend").and_then(Value::as_bool).unwrap_or(false);
-        let installs = self.is_server_web_project() || backend;
+        let installs = self.packs_for_a_server() || backend;
         // Spec 118: `runner_dir` is the one argument of an install package; `target` and `fetch_runner` are refused.
         let runner_dir = crate::web_package::runner_dir_from_tool_args(args, installs)?;
         if backend && self.install_package().is_none() {
             return Err("this project has no Backend (backend/exports.toml), so there is nothing of it to install on a server".to_owned());
+        }
+        if let Some(problem) = self.mobile_address_problem().filter(|_| installs) {
+            return Err(problem.to_string());
         }
         if installs {
             // Spec 122: `to` is the package folder; the packaging's own rules (check_destination) judge it at its first step.

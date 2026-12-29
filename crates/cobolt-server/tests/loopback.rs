@@ -966,6 +966,7 @@ async fn routes_are_closed() {
     let get = |path: &str| format!("GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n");
     let cases: Vec<(String, String, u16)> = vec![
         ("GET /health".into(), get("/health"), 200),
+        ("GET /health?brief".into(), get("/health?brief"), 200),
         ("POST /health".into(), "POST /health HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n".into(), 404),
         ("GET /dl/<bad>".into(), get(&format!("/dl/{}", "0".repeat(64))), 404),
         ("GET /dl/../etc/passwd".into(), get("/dl/../etc/passwd"), 404),
@@ -980,6 +981,10 @@ async fn routes_are_closed() {
     for (what, req, want) in &cases {
         let (status, text) = raw_request(&rig, req.as_bytes()).await;
         assert_eq!(status, *want, "{what}: {text}");
+        if status == 200 {
+            // The brief answer is for a public address: no counters.
+            assert_eq!((text.contains("\"status\":\"ok\""), text.contains("calls_ok")), (true, !what.contains("brief")), "{what}: {text}");
+        }
         if status != 101 {
             assert!(text.contains("Strict-Transport-Security") && text.contains("X-Content-Type-Options: nosniff"), "{what}: {text}");
         }

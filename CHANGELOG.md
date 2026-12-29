@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.332 — 2026-12-26
+
+**New: Package Project puts the Backend of a mobile application on your server.**
+
+- On a Mobile project with a Backend, **Package Project…** makes the install package of that Backend, as it does for a Web project: one folder per system, with its installer. It no longer makes a zip of the sources. A Mobile project with no Backend is packaged as before.
+- The application carries the address of the server it calls, so the package is refused at once when a phone could not reach it: an empty address, one without `wss://`, this computer, a private network, or one that does not end with `/ws`.
+- The installer proposes that server's name. With another name, it warns that phones that already have the application will not reach it, and asks before it goes on (`--other-server` for a run without questions).
+- The server answers the Backend's own paths and `/health`, and 404 for the rest. That `/health` says only that the Backend answers, not how much it is used. The page with the project's name is gone from a Mobile application's server.
+- `rcrun package` and the `package_project` tool do the same.
+
 ## 2.1.331 — 2026-12-26
 
 **New: a pivot table, with rows inside rows, a dimension across and totals.**

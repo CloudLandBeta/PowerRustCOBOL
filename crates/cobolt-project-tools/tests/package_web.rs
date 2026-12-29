@@ -776,3 +776,82 @@ fn a_desktop_projects_package_is_its_backend_alone() {
     println!("package of a Desktop project's Backend: {} files in {:.1} s", packaged.files_in_zip, started.elapsed().as_secs_f64());
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Spec 127 AC1, AC3: a Mobile project's package has its Backend and no `web/`; the installer proposes the server the
+/// application calls; and the packaged Backend, started here with its own settings, admits an application on an iPhone and
+/// on Android and refuses a page of another site.
+#[test]
+#[ignore = "builds the Backend (cargo and the SDK) and starts it; takes minutes"]
+fn a_mobile_projects_package_is_its_backend_and_admits_the_application() {
+    use cobolt_project_tools::web::package::{package_web_all_with, Serves};
+    use std::io::{Read, Write};
+    link();
+    let root = std::env::temp_dir().join(format!("prc-spec127-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let dir = root.join("PowerMobileHello");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/PowerMobileHello");
+    copy_tree(&source.join("backend"), &dir.join("backend"));
+    copy_tree(&source.join("mobileforms"), &dir.join("mobileforms"));
+    let manifest = dir.join("PowerMobileHello.project.toml");
+    let text = std::fs::read_to_string(source.join("PowerMobileHello.project.toml")).unwrap();
+    let lines: Vec<&str> = text.lines().filter(|l| !l.starts_with("backend_url")).flat_map(|l| if l == "[mobile]" { vec![l, "backend_url = \"wss://app.example.com/ws\""] } else { vec![l] }).collect();
+    let text = lines.join("\n") + "\n";
+    let text = if text.contains("backend_url") { text } else { text + "\n[mobile]\nbackend_url = \"wss://app.example.com/ws\"\n" };
+    std::fs::write(&manifest, text).unwrap();
+    let toml = dir.join("backend").join("backend.toml");
+    std::fs::write(&toml, std::fs::read_to_string(&toml).unwrap() + AUTH).unwrap();
+
+    let options = PackageOptions { lang: "en".into(), version: "0".into(), cache_root: Some(root.join("cache")), ..Default::default() };
+    let list = stand_in(&root.join("elsewhere"), other_system());
+    let mut steps = Vec::new();
+    let all = package_web_all_with(&manifest, &options, &list, &Offline, &mut |_, s| steps.push(s)).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!((all.serves, all.has_backend, all.wss), (Serves::Mobile, true, true));
+    assert!(!steps.contains(&Step::Page), "there is no page to build: {steps:?}");
+    let packaged = &all.systems[0].packaged;
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&packaged.zip).unwrap()).unwrap();
+    let names: Vec<String> = (0..zip.len()).map(|i| zip.by_index(i).unwrap().name().unwrap().into_owned()).collect();
+    println!("the mobile package's zip: {names:?}");
+    assert!(!names.iter().any(|n| n.starts_with("web/") || n.ends_with(".html") || n.ends_with(".mcfrm")), "{names:?}");
+    let exe = names.iter().find(|n| n.starts_with("bin/") && n.contains("-backend")).expect("the Backend").clone();
+    let script = std::fs::read_to_string(&packaged.script).unwrap();
+    assert!(script.contains("app.example.com") && script.contains("location / { return 404; }") && !script.contains("@WEB_ROOT@\";"), "the installer proposes the application's server and writes no site");
+    assert!(std::process::Command::new("bash").arg("-n").arg(&packaged.script).status().unwrap().success());
+
+    // The packaged files, laid out as the installer does, on a port of this test's own.
+    let run = root.join("run");
+    zip.extract(&run).unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let config = std::fs::read_to_string(run.join("backend.toml")).unwrap();
+    assert!(config.contains("127.0.0.1:8443"), "{config}");
+    std::fs::write(run.join("backend.toml"), config.replace("127.0.0.1:8443", &format!("127.0.0.1:{port}"))).unwrap();
+    struct Stop(std::process::Child);
+    impl Drop for Stop {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let _server = Stop(std::process::Command::new(run.join(&exe)).arg("--config").arg(run.join("backend.toml")).current_dir(&run).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap());
+    let ask = |request: String| -> Option<String> {
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).ok()?;
+        s.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        s.write_all(request.as_bytes()).ok()?;
+        let mut buf = [0u8; 512];
+        let n = s.read(&mut buf).ok()?;
+        Some(String::from_utf8_lossy(&buf[..n]).lines().next().unwrap_or("").to_owned())
+    };
+    let health = || ask("GET /health HTTP/1.1\r\nHost: app.example.com\r\nConnection: close\r\n\r\n".into());
+    let started = Instant::now();
+    while !health().is_some_and(|l| l.contains(" 200")) {
+        assert!(started.elapsed().as_secs() < 60, "the packaged Backend did not answer /health");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    for (origin, admitted) in [("tauri://localhost", true), ("http://tauri.localhost", true), ("https://tauri.localhost", true), ("https://evil.test", false), ("https://app.example.com", false)] {
+        let line = ask(format!("GET /ws HTTP/1.1\r\nHost: app.example.com\r\nOrigin: {origin}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n")).unwrap_or_default();
+        println!("{origin}: {line}");
+        assert_eq!(line.contains(" 101"), admitted, "{origin}: {line}");
+        assert_eq!(line.contains(" 403"), !admitted, "{origin}: {line}");
+    }
+    drop(_server);
+    let _ = std::fs::remove_dir_all(&root);
+}

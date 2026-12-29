@@ -41,13 +41,27 @@ pub fn runner_dir_from_tool_args(args: &serde_json::Value, installs: bool) -> Re
         return Ok(None);
     };
     if !installs {
-        return Err("`runner_dir` is for a Web project or, with `backend`, a Desktop or Mobile one: its Backend is joined to the runner of each system".to_owned());
+        return Err("`runner_dir` is for an install package (a Web project, a Mobile one with a Backend or, with `backend`, a Desktop one): its Backend is joined to the runner of each system".to_owned());
     }
     let p = PathBuf::from(d);
     if !p.is_absolute() || !p.is_dir() {
         return Err(format!("'{d}' is not an existing absolute folder"));
     }
     Ok(Some(p))
+}
+
+/// Why no phone could call the Backend its application was built with, in the IDE's language (spec 127 R6).
+pub fn address_line(problem: &cobolt_project_tools::web::package::AddressProblem) -> String {
+    use crate::ui_text::{ide, idef};
+    use cobolt_project_tools::web::package::AddressProblem as P;
+    let why = match problem {
+        P::Missing => ide("The application has no Backend address, and it carries the address of the server it calls.").to_owned(),
+        P::NotSecure(url) => idef("The Backend address {} does not begin with wss://. A phone calls an installed Backend over an encrypted connection only.", &[url]),
+        P::Private(host) => idef("The Backend address names {}, which is this computer or a private network: a phone outside it cannot reach it.", &[host]),
+        P::Host(url) => idef("The Backend address {} does not name its server by a name or an IPv4 address.", &[url]),
+        P::Path(url) => idef("The Backend address {} does not end with /ws, where the installed Backend answers.", &[url]),
+    };
+    format!("{why} {}", ide("Set it in Project Settings, for example wss://app.example.com/ws, then build the application and package again."))
 }
 
 /// A package being made.
@@ -397,7 +411,7 @@ mod tests {
             assert!(runner_dir_from_tool_args(&json!({ "runner_dir": d }), true).unwrap_err().contains("not an existing absolute folder"));
             cases += 1;
         }
-        assert!(runner_dir_from_tool_args(&json!({ "runner_dir": folder.to_str().unwrap() }), false).unwrap_err().contains("is for a Web project or, with `backend`"));
+        assert!(runner_dir_from_tool_args(&json!({ "runner_dir": folder.to_str().unwrap() }), false).unwrap_err().contains("is for an install package (a Web project, a Mobile one with a Backend"));
         cases += 1;
         println!("package_project arguments: {cases} cases, {cases} passed, 0 failed");
     }

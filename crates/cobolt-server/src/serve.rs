@@ -553,11 +553,15 @@ async fn security_headers(mut res: Response) -> Response {
     res
 }
 
-/// `GET /health` runs the server function [`crate::front::health`] through
+/// `GET /health?brief` says that the Backend answers and no more: what nginx asks for a public server. `GET /health` runs the server function [`crate::front::health`] through
 /// `leptos_axum`, with the server's state as its context.
 async fn health(State(shared): State<Arc<Shared>>, req: Request) -> Response {
     if req.method() != Method::GET {
         return plain(StatusCode::NOT_FOUND, "not found");
+    }
+    // What a public address says (spec 127 R7): that the Backend answers, without how much it is used.
+    if req.uri().query().is_some_and(|q| q.starts_with("brief")) {
+        return axum::Json(serde_json::json!({ "status": "ok" })).into_response();
     }
     leptos_axum::handle_server_fns_with_context(move || leptos::prelude::provide_context(shared.clone()), req).await.into_response()
 }

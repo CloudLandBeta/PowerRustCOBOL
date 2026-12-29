@@ -59,6 +59,12 @@ pub enum Serves {
 }
 
 impl Serves {
+    /// The package has a `web/` folder: a Web project's site, or the one page that names a Desktop application's server. A
+    /// Mobile application's server answers its Backend's own paths and nothing else (spec 127 R7).
+    pub fn has_page(self) -> bool {
+        self != Serves::Mobile
+    }
+
     /// The package carries no site: what calls the Backend is an application installed elsewhere.
     pub fn is_app(self) -> bool {
         self != Serves::Site
@@ -95,6 +101,8 @@ pub struct BackendFacts {
     pub required_secrets: Vec<String>,
     /// The package carries `assets/KB`, which the service may write (its index).
     pub has_kb: bool,
+    /// The Backend signs its users in itself (`[identity]`), so `/auth/` is its own.
+    pub identity: bool,
 }
 
 /// The facts a script is written from.
@@ -202,17 +210,29 @@ impl Install<'_> {
         } else {
             s.push_str("server {\n    listen 80;\n    server_name @SERVER_NAME@;\n");
         }
-        s.push_str("\n    root \"@WEB_ROOT@\";\n    index index.html;\n");
-        s.push_str(&crate::csp::nginx_static(self.headers, "    "));
+        if self.serves.has_page() {
+            s.push_str("\n    root \"@WEB_ROOT@\";\n    index index.html;\n");
+            s.push_str(&crate::csp::nginx_static(self.headers, "    "));
+        } else {
+            s.push_str("\n    # An application calls this server: there is no site, and only the Backend's own paths answer.\n    location / { return 404; }\n");
+        }
         if self.insights {
             s.push_str(&crate::csp::nginx_insights(self.headers, "    "));
         }
         if let Some(b) = &self.backend {
             let a = &b.addr;
             s.push_str(&format!(
-                "\n    # The Backend: {} and nginx hands it to the service on loopback.\n    location /ws {{\n        proxy_pass http://{a};\n        proxy_http_version 1.1;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection \"upgrade\";\n        proxy_set_header Host $host;\n        proxy_read_timeout 3600s;\n        proxy_send_timeout 3600s;\n    }}\n    location /auth/ {{\n        proxy_pass http://{a};\n        proxy_set_header Host $host;\n        proxy_set_header X-Forwarded-Proto $scheme;\n        proxy_set_header X-Real-IP $remote_addr;\n    }}\n",
+                "\n    # The Backend: {} and nginx hands it to the service on loopback.\n    location /ws {{\n        proxy_pass http://{a};\n        proxy_http_version 1.1;\n        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection \"upgrade\";\n        proxy_set_header Host $host;\n        proxy_read_timeout 3600s;\n        proxy_send_timeout 3600s;\n    }}\n",
                 if self.serves.is_app() { "the application opens its address" } else { "the page opens its address ([web] backend_url)" }
             ));
+            if self.serves.has_page() || b.identity {
+                s.push_str(&format!(
+                    "    location /auth/ {{\n        proxy_pass http://{a};\n        proxy_set_header Host $host;\n        proxy_set_header X-Forwarded-Proto $scheme;\n        proxy_set_header X-Real-IP $remote_addr;\n    }}\n"
+                ));
+            }
+            if !self.serves.has_page() {
+                s.push_str(&format!("    # Says that the server, its certificate and the Backend answer, and nothing about its use.\n    location = /health {{\n        proxy_pass http://{a}/health?brief;\n        proxy_set_header Host $host;\n    }}\n"));
+            }
         }
         s.push_str("}\n");
         s
@@ -224,7 +244,7 @@ pub(crate) const KEYS: &[&str] = &[
     "e_value", "e_unknown", "e_no_nginx", "e_bad_nginx", "e_root", "e_admin", "e_tool", "e_zip", "e_hash", "e_secrets", "e_cert", "e_server", "e_host", "e_path", "e_name", "e_file", "e_port", "e_no_http", "e_start", "e_nginx", "e_failed",
     "s_restored", "s_check", "s_extract", "s_files", "s_account", "s_service", "s_wait", "s_site", "s_test", "s_reload", "w_nginx_stopped", "w_selinux", "w_toml", "w_sql", "done", "done_update", "d_address", "d_service",
     "d_status", "d_log", "d_installed", "q_intro", "q_nginx", "q_install", "q_server", "q_cert", "q_key", "q_secret", "q_empty", "q_kept", "q_summary", "q_confirm", "q_cancel", "q_admin",
-    "q_admin_win", "q_no_admin",
+    "q_admin_win", "q_no_admin", "w_other", "e_other", "q_other",
 ];
 
 /// `'text'` for a POSIX shell: a quote inside becomes `'\''`.
@@ -259,6 +279,9 @@ pub(crate) fn usage_lines(i: &Install, flag: impl Fn(&str) -> String, nginx_labe
     let mut v = vec![(nginx_label.to_owned(), m("p_nginx"))];
     v.push((flag("install-dir"), with_slots(&m("p_install"), |_| i.default_install_dir())));
     v.push((flag("server-name"), with_slots(&m("p_server"), |_| i.server_name.clone())));
+    if i.serves == Serves::Mobile && !i.server_name.is_empty() {
+        v.push((flag("other-server"), with_slots(&m("p_other"), |_| i.server_name.clone())));
+    }
     if i.wss {
         v.push((flag("cert"), m("p_cert")));
         v.push((flag("key"), m("p_key")));
@@ -291,7 +314,7 @@ mod tests {
             lang,
             zip_sha256: "0".repeat(64),
             headers: h,
-            backend: backend.then(|| BackendFacts { exe: if os == TargetOs::Windows { "power-oficina-backend.exe".into() } else { "power-oficina-backend".into() }, addr: "127.0.0.1:8443".into(), port: 8443, required_secrets: vec!["CRM_TOKEN".into(), "COOKIE_KEY".into()], has_kb: true }),
+            backend: backend.then(|| BackendFacts { exe: if os == TargetOs::Windows { "power-oficina-backend.exe".into() } else { "power-oficina-backend".into() }, addr: "127.0.0.1:8443".into(), port: 8443, required_secrets: vec!["CRM_TOKEN".into(), "COOKIE_KEY".into()], has_kb: true, identity: true }),
             server_name: "oficina.example.com".into(),
             wss,
             insights: false,
@@ -317,6 +340,30 @@ mod tests {
             locations += crate::csp::nginx_rules_hold(t, &headers()).expect("the nginx rules hold in the production site");
         }
         assert!(locations >= 6, "two locations with their own add_header in each of the three sites, found {locations}");
+    }
+
+    /// Spec 127 R7 (AC1): a mobile application's server answers its Backend's own paths and nothing else: no folder of
+    /// files, `/auth/` only when the Backend signs its users in, `/health` always.
+    #[test]
+    fn a_mobile_applications_site_answers_the_backends_paths_only() {
+        for identity in [true, false] {
+            let mut i = sample(TargetOs::Linux, Lang::En, true, true);
+            i.serves = Serves::Mobile;
+            i.backend.as_mut().unwrap().identity = identity;
+            let t = i.site_template();
+            assert!(!t.contains("root ") && !t.contains("index.html") && !t.contains("types {"), "no files are served:\n{t}");
+            assert!(t.contains("location / { return 404; }") && t.contains("location /ws {") && t.contains("location = /health {\n        proxy_pass http://127.0.0.1:8443/health?brief;"), "{t}");
+            assert_eq!(t.contains("location /auth/ {"), identity, "{t}");
+            assert!(t.contains("listen 443 ssl;") && t.contains("return 301 https://$host$request_uri;"), "{t}");
+            assert_eq!(t.matches("location ").count(), 3 + usize::from(identity), "{t}");
+        }
+        for serves in [Serves::Site, Serves::Desktop] {
+            let mut i = sample(TargetOs::Linux, Lang::En, true, true);
+            i.serves = serves;
+            i.backend.as_mut().unwrap().identity = false;
+            let t = i.site_template();
+            assert!(t.contains("root \"@WEB_ROOT@\";") && t.contains("location /auth/ {") && !t.contains("/health"), "{serves:?} is as it was:\n{t}");
+        }
     }
 
     #[test]

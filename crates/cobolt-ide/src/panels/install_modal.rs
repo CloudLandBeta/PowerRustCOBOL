@@ -350,7 +350,21 @@ impl InstallModal {
         let p_key = self.problem(Field::Key).map(str::to_owned);
         row(ui, q("q_nginx"), &mut self.answers.nginx, Some((NGINX_KEY, crate::file_dialog::DialogSpec::folder())), false, p_nginx);
         row(ui, q("q_install"), &mut self.answers.install_dir, None, false, p_dir);
-        row(ui, q("q_server"), &mut self.answers.server_name, None, false, p_name);
+        let was = self.answers.server_name.clone();
+        let label = q(if facts.serves.is_app() { "q_server_app" } else { "q_server" });
+        row(ui, label, &mut self.answers.server_name, None, false, p_name.clone());
+        if self.answers.server_name != was {
+            self.answers.other_server = false;
+        }
+        // A phone's application calls the server it was built with (spec 127 R5): another name needs a yes.
+        if facts.is_another_server(&self.answers.server_name) {
+            if p_name.is_none() {
+                let text = run::other_server_warning(&facts, &self.answers.server_name, self.lang);
+                ui.add(egui::Label::new(egui::RichText::new(text).color(ui.visuals().warn_fg_color).small()).wrap());
+            }
+            ui.checkbox(&mut self.answers.other_server, crate::ui_text::ide("Install with this name anyway"));
+            ui.add_space(4.0);
+        }
         if facts.wss {
             let pem = || crate::file_dialog::DialogSpec::open().filter("PEM", &["pem", "crt", "cer", "key"]);
             row(ui, q("q_cert"), &mut self.answers.cert, Some((CERT_KEY, pem())), false, p_cert);
@@ -478,7 +492,7 @@ mod tests {
             lang: Lang::En,
             zip_sha256: "0".repeat(64),
             headers: &headers,
-            backend: backend.then(|| BackendFacts { exe: "b".into(), addr: "127.0.0.1:50529".into(), port: 50529, required_secrets: vec!["DB_PASS".into()], has_kb: false }),
+            backend: backend.then(|| BackendFacts { exe: "b".into(), addr: "127.0.0.1:50529".into(), port: 50529, required_secrets: vec!["DB_PASS".into()], has_kb: false, identity: false }),
             server_name: if backend { String::new() } else { "_".into() },
             wss: backend,
             insights: false,

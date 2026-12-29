@@ -105,6 +105,17 @@ pub fn parse_script(text: &str, windows: bool) -> Option<ScriptFacts> {
 }
 
 impl ScriptFacts {
+    /// A phone's application calls the server it was built with, and it is none of these names (spec 127 R5). A name may
+    /// be nginx's `*.example.com`.
+    pub fn is_another_server(&self, names: &str) -> bool {
+        let want = self.server_default.to_ascii_lowercase();
+        let calls = |n: &str| match n.strip_prefix('*') {
+            Some(rest) => want.ends_with(rest),
+            None => want == n,
+        };
+        self.serves == Serves::Mobile && !want.is_empty() && !names.to_ascii_lowercase().split_whitespace().any(calls)
+    }
+
     /// Where the script keeps the answers of the last install and the Backend's environment file.
     pub fn state_dir(&self) -> PathBuf {
         match self.os {
@@ -131,6 +142,8 @@ pub struct Suggested {
     pub key: String,
     /// The answers came from the last install: this is an update.
     pub remembered: bool,
+    /// The last install had a yes for a server the application does not call ([`ScriptFacts::is_another_server`]).
+    pub other_server: bool,
 }
 
 /// The nginx folders the script looks in, in its order.
@@ -181,6 +194,7 @@ pub fn suggest(facts: &ScriptFacts) -> Suggested {
                 "NGINX" => s.nginx = v,
                 "INSTALL_DIR" => s.install_dir = v,
                 "SERVER_NAME" => s.server_name = v,
+                "APPLICATION_CALLS" => s.other_server = v == facts.server_default,
                 "CERT" => s.cert = v,
                 "KEY" => s.key = v,
                 _ => {}
@@ -208,6 +222,8 @@ pub struct Answers {
     pub server_name: String,
     pub cert: String,
     pub key: String,
+    /// Install although the application calls another server ([`ScriptFacts::is_another_server`]).
+    pub other_server: bool,
     /// Each secret the Backend reads, by name, with what was typed (empty: not typed).
     pub secrets: Vec<(String, String)>,
 }
@@ -221,6 +237,7 @@ impl Answers {
             server_name: s.server_name.clone(),
             cert: s.cert.clone(),
             key: s.key.clone(),
+            other_server: s.other_server,
             secrets: facts.required.iter().map(|n| (n.clone(), String::new())).collect(),
         }
     }
@@ -256,6 +273,11 @@ fn fill(key: &str, lang: Lang, values: &[&str]) -> String {
     with_slots(msg(key, lang), |n| values.get(n).copied().unwrap_or("").to_owned())
 }
 
+/// What the installer says of a server the application does not call.
+pub fn other_server_warning(facts: &ScriptFacts, name: &str, lang: Lang) -> String {
+    fill("w_other", lang, &[name.trim(), &facts.server_default])
+}
+
 /// Every problem the script would stop on before it changes anything, each with the script's own message in `lang`.
 /// `secrets_kept` is [`ScriptFacts::secrets_kept`]: an update may leave the secrets empty.
 pub fn check(facts: &ScriptFacts, a: &Answers, secrets_kept: bool, lang: Lang) -> Vec<(Field, String)> {
@@ -286,6 +308,8 @@ pub fn check(facts: &ScriptFacts, a: &Answers, secrets_kept: bool, lang: Lang) -
         out.push((Field::ServerName, fill("e_name", lang, &[name])));
     } else if facts.has_backend && (a.page_host() == "_" || a.page_host().contains('*')) {
         out.push((Field::ServerName, with_slots(msg_for("e_host", facts.serves, lang), |_| a.page_host().to_owned())));
+    } else if facts.is_another_server(name) && !a.other_server {
+        out.push((Field::ServerName, other_server_warning(facts, name, lang)));
     }
     if facts.wss {
         for (field, v) in [(Field::Cert, &a.cert), (Field::Key, &a.key)] {
@@ -324,6 +348,9 @@ pub fn arguments(facts: &ScriptFacts, a: &Answers, env_file: Option<&Path>) -> V
     v.push(a.install_dir.trim().trim_end_matches(['/', '\\']).to_owned());
     v.push(flag("--server-name", "-ServerName"));
     v.push(a.server_name.split_whitespace().collect::<Vec<_>>().join(" "));
+    if a.other_server && facts.is_another_server(&a.server_name) {
+        v.push(flag("--other-server", "-OtherServer"));
+    }
     if facts.wss {
         v.push(flag("--cert", "-Cert"));
         v.push(a.cert.trim().to_owned());
@@ -477,7 +504,7 @@ mod tests {
             lang: Lang::En,
             zip_sha256: "0".repeat(64),
             headers: &headers,
-            backend: backend.then(|| BackendFacts { exe: "app-backend".into(), addr: "127.0.0.1:50529".into(), port: 50529, required_secrets: vec!["DB_PASS".into(), "API_KEY".into()], has_kb: false }),
+            backend: backend.then(|| BackendFacts { exe: "app-backend".into(), addr: "127.0.0.1:50529".into(), port: 50529, required_secrets: vec!["DB_PASS".into(), "API_KEY".into()], has_kb: false, identity: false }),
             server_name: if backend { String::new() } else { "_".into() },
             wss,
             insights: false,
@@ -556,6 +583,7 @@ mod tests {
             server_name: "MacBook-Pro.local".into(),
             cert: cert.display().to_string(),
             key: key.display().to_string(),
+            other_server: false,
             secrets: vec![("DB_PASS".into(), "s3cret".into()), ("API_KEY".into(), "k=1".into())],
         };
         assert!(check(&f, &good, false, Lang::En).is_empty(), "{:?}", check(&f, &good, false, Lang::En));
@@ -604,6 +632,7 @@ mod tests {
             server_name: " MacBook-Pro.local   192.168.0.10 ".into(),
             cert: "/certs/site.pem".into(),
             key: "/certs/site.key".into(),
+            other_server: false,
             secrets: vec![],
         };
         let env = PathBuf::from("/tmp/x/backend.env");
@@ -619,6 +648,33 @@ mod tests {
         let plain = parse_script(&install(TargetOs::Linux, false, false), false).unwrap();
         let no_tls = arguments(&plain, &Answers { server_name: "_".into(), ..a.clone() }, None);
         assert!(!no_tls.iter().any(|s| s == "--cert"), "{no_tls:?}");
+    }
+
+    /// Spec 127 R5: the window refuses a server the application does not call until it is told to go on, and then runs the
+    /// installer with that yes; an update starts from the yes of the last install.
+    #[test]
+    fn another_server_than_the_applications_needs_a_yes() {
+        for (os, flag) in [(TargetOs::MacOs, "--other-server"), (TargetOs::Windows, "-OtherServer")] {
+            let mut f = parse_script(&install_for(os, true, true, Serves::Mobile), os == TargetOs::Windows).unwrap();
+            f.server_default = "App.example.com".into();
+            for (names, other) in [("app.example.com", false), ("APP.EXAMPLE.COM www.example.com", false), ("x.example.org *.example.com", false), ("", true), ("www.example.com", true), ("app.example.com.br", true)] {
+                assert_eq!(f.is_another_server(names), other, "{names:?}");
+            }
+            let mut a = Answers { server_name: "backup.example.com".into(), ..Default::default() };
+            let said = |a: &Answers| check(&f, a, true, Lang::En).into_iter().find(|(fl, _)| *fl == Field::ServerName).map(|(_, t)| t);
+            let text = said(&a).expect("refused");
+            assert!(text.contains("backup.example.com") && text.contains("App.example.com"), "{text}");
+            assert!(!arguments(&f, &a, None).iter().any(|x| x == flag));
+            a.other_server = true;
+            assert_eq!(said(&a), None);
+            assert!(arguments(&f, &a, None).iter().any(|x| x == flag));
+            a.server_name = "app.example.com".into();
+            assert!(!arguments(&f, &a, None).iter().any(|x| x == flag), "the application's own server needs no yes");
+            for serves in [Serves::Site, Serves::Desktop] {
+                f.serves = serves;
+                assert!(!f.is_another_server("backup.example.com"), "{serves:?}: nothing was built for one server");
+            }
+        }
     }
 
     /// Spec 120 R6: the elevated command runs the script with its parameters, every word quoted, its output to the log

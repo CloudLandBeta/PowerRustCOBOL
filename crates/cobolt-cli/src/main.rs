@@ -36,10 +36,11 @@
 //! ## `rcrun package` flags
 //!
 //! ```text
-//! --output <path>       Where to write the archive (default: <project-name>.zip); for a Web
-//!                       project, the folder the package goes into (default: <project>/dist/backend):
+//! --output <path>       Where to write the archive (default: <project-name>.zip); for a Web project,
+//!                       or a Mobile one with a Backend, whose package is that Backend's (spec 127),
+//!                       the folder the package goes into (default: <project>/dist/backend):
 //!                       a new folder, an empty one, or an earlier package's, which it replaces (spec 122)
-//! --backend             A Desktop or Mobile project: the install package of its Backend, for the
+//! --backend             A Desktop project: the install package of its Backend, for the
 //!                       server the application calls, instead of the zip of the sources; the
 //!                       other flags are then as for a Web project
 //! --lang <code>         A Web project: the language the installers and README.txt speak
@@ -1222,8 +1223,9 @@ fn cmd_package(args: &[String]) {
     }
 
     if let Ok(view) = cobolt_compiler::project_manifest_view(&manifest_path) {
-        // A Web project's package always has its Backend: `--backend` changes nothing there.
-        if backend || view.kind == cobolt_compiler::project_kind::ProjectKind::Web {
+        // The package of a Web project, and of a Mobile one with a Backend, is for a server: `--backend` changes nothing there.
+        let project_dir = manifest_path.parent().unwrap_or(std::path::Path::new("."));
+        if backend || cobolt_project_tools::web::package::packs_for_a_server(view.kind, project_dir) {
             // Spec 122: --output names the folder the package goes into; a relative one is the current folder's.
             let to = output_path.as_ref().map(|p| if p.is_absolute() { p.clone() } else { std::env::current_dir().unwrap_or_default().join(p) });
             let options = cobolt_project_tools::web::package::PackageOptions {

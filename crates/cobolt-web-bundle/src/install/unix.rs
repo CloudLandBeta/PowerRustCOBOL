@@ -51,6 +51,7 @@ pub(super) fn script(i: &Install) -> String {
             let value = match name {
                 "install-dir" => "DIR",
                 "server-name" => "NAME",
+                "other-server" => "",
                 _ => "FILE",
             };
             format!("--{name} {value}")
@@ -155,6 +156,19 @@ v_server() {
   fi
   CHECKED=$1
 }
+lower() { printf '%s' "$1" | tr 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' 'abcdefghijklmnopqrstuvwxyz'; }
+# A phone's application carries the server it was built to call (spec 127): is it one of these names?
+calls_this() {
+  local n names want
+  [ "$SERVES" = mobile ] && [ -n "$SERVER_NAME_DEFAULT" ] || return 0
+  want=$(lower "$SERVER_NAME_DEFAULT")
+  read -ra names <<<"$(lower "$1")"
+  for n in "${names[@]}"; do
+    # shellcheck disable=SC2254 # a name of nginx may be *.example.com
+    case $want in $n) return 0 ;; esac
+  done
+  return 1
+}
 v_file() {
   local p; p=$(clean_path "$1")
   [ -n "$p" ] && p=$(abspath "$p")
@@ -192,7 +206,15 @@ ask_all() {
   ask NGINX "$M_q_nginx" "${NGINX:-$found}" v_nginx
   ask INSTALL_DIR "$M_q_install" "$INSTALL_DIR" v_install
   [ -n "$SERVER_NAME" ] || SERVER_NAME=$(hostname -f 2>/dev/null || hostname 2>/dev/null)
-  ask SERVER_NAME "$M_q_server" "$SERVER_NAME" v_server
+  while :; do
+    ask SERVER_NAME "$M_q_server" "$SERVER_NAME" v_server
+    calls_this "$SERVER_NAME" && break
+    warn "$(fmt "$M_w_other" "$SERVER_NAME" "$SERVER_NAME_DEFAULT")"
+    printf '%s ' "$M_q_other"
+    IFS= read -r a || exit 1
+    case $a in [yYsSoO]*) OTHER=1; break ;; esac
+    SERVER_NAME=$SERVER_NAME_DEFAULT
+  done
   if [ "$WSS" = 1 ]; then
     ask CERT "$M_q_cert" "$CERT" v_file
     ask KEY "$M_q_key" "$KEY" v_file
@@ -221,6 +243,7 @@ ask_all() {
   command -v sudo >/dev/null 2>&1 || { err "$M_e_root"; exit 1; }
   say "$M_q_admin"
   set -- "$NGINX" --install-dir "$INSTALL_DIR" --server-name "$SERVER_NAME"
+  calls_this "$SERVER_NAME" || set -- "$@" --other-server
   if [ "$WSS" = 1 ]; then set -- "$@" --cert "$CERT" --key "$KEY"; fi
   if [ -n "$ENV_SRC" ]; then set -- "$@" --env-file "$ENV_SRC"; fi
   sudo bash "$SELF" "$@"
@@ -353,7 +376,7 @@ service_status_hint() { printf 'sudo launchctl print system/%s' "$SERVICE"; }
 
 const MAIN: &str = r##"
 # ---- the parameters (before anything is touched) ----
-NGINX=''; INSTALL_DIR=''; SERVER_NAME=''; CERT=''; KEY=''; ENV_SRC=''
+NGINX=''; INSTALL_DIR=''; SERVER_NAME=''; CERT=''; KEY=''; ENV_SRC=''; OTHER=0
 SELF=$(abspath "$0")
 # No parameter and a person at a terminal (a double-click, or the command typed bare): the script asks.
 QUESTIONS=0
@@ -361,6 +384,7 @@ if [ $# -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then QUESTIONS=1; fi
 while [ $# -gt 0 ]; do
   case $1 in
     -h|--help) usage; exit 0 ;;
+    --other-server) OTHER=1; shift ;;
     --install-dir|--server-name|--cert|--key|--env-file)
       [ $# -ge 2 ] || die_usage "$(fmt "$M_e_value" "$1")"
       case $1 in
@@ -378,12 +402,14 @@ done
 [ -n "$NGINX" ] || [ "$QUESTIONS" = 1 ] || die_usage "$M_e_no_nginx"
 
 # What the last run chose is the default of this one; a parameter wins.
+LAST_NAME=''; LAST_CALLED=''
 if [ -f "$STATE_DIR/install.conf" ]; then
   while IFS='=' read -r k v; do
     case $k in
       NGINX) [ -n "$NGINX" ] || NGINX=$v ;;
       INSTALL_DIR) [ -n "$INSTALL_DIR" ] || INSTALL_DIR=$v ;;
-      SERVER_NAME) [ -n "$SERVER_NAME" ] || SERVER_NAME=$v ;;
+      SERVER_NAME) LAST_NAME=$v; [ -n "$SERVER_NAME" ] || SERVER_NAME=$v ;;
+      APPLICATION_CALLS) LAST_CALLED=$v ;;
       CERT) [ -n "$CERT" ] || CERT=$v ;;
       KEY) [ -n "$KEY" ] || KEY=$v ;;
     esac
@@ -412,6 +438,12 @@ PAGE_HOST=${SERVER_NAME%% *}
 if [ "$HAS_BACKEND" = 1 ]; then
   case $PAGE_HOST in _|*'*'*) die_usage "$(fmt "$M_e_host" "$PAGE_HOST")" ;; esac
 fi
+# A name the application does not call needs a yes, which the last run may have had for this same pair.
+if ! calls_this "$SERVER_NAME"; then
+  if [ "$SERVER_NAME" = "$LAST_NAME" ] && [ "$SERVER_NAME_DEFAULT" = "$LAST_CALLED" ]; then OTHER=1; fi
+  [ "$OTHER" = 1 ] || die_usage "$(fmt "$M_w_other" "$SERVER_NAME" "$SERVER_NAME_DEFAULT") $(fmt "$M_e_other" "--other-server")"
+  warn "$(fmt "$M_w_other" "$SERVER_NAME" "$SERVER_NAME_DEFAULT")"
+else OTHER=0; fi
 
 if [ "$WSS" = 1 ]; then
   { [ -n "$CERT" ] && [ -n "$KEY" ]; } || die_usage "$(fmt "$M_e_cert" "--cert" "--key")"
@@ -464,7 +496,7 @@ trap 'fail "$(fmt "$M_e_failed" "$STEP")"' INT TERM
 
 step "$M_s_extract"
 must unzip -q "$HERE/$ZIP" -d "$WORK/pkg"
-[ -f "$WORK/pkg/web/index.html" ] || fail "$(fmt "$M_e_file" "web/index.html")"
+[ "$SERVES" = mobile ] || [ -f "$WORK/pkg/web/index.html" ] || fail "$(fmt "$M_e_file" "web/index.html")"
 if [ "$HAS_BACKEND" = 1 ]; then
   [ -f "$WORK/pkg/bin/$EXE" ] || fail "$(fmt "$M_e_file" "bin/$EXE")"
   [ -f "$WORK/pkg/backend.toml" ] || fail "$(fmt "$M_e_file" "backend.toml")"
@@ -510,9 +542,16 @@ must chmod 755 "$INSTALL_DIR"
 if [ "$HAS_BACKEND" = 1 ]; then
   service_stop
 fi
-swap_dir "$WORK/pkg/web" "$INSTALL_DIR/web"
-find "$INSTALL_DIR/web" -type d -exec chmod 755 {} +
-find "$INSTALL_DIR/web" -type f -exec chmod 644 {} +
+if [ "$SERVES" != mobile ]; then
+  swap_dir "$WORK/pkg/web" "$INSTALL_DIR/web"
+  find "$INSTALL_DIR/web" -type d -exec chmod 755 {} +
+  find "$INSTALL_DIR/web" -type f -exec chmod 644 {} +
+elif [ -e "$INSTALL_DIR/web" ]; then
+  # An earlier package of this application installed a page: this one has none.
+  rm -rf "$INSTALL_DIR/web.prev"
+  must mv "$INSTALL_DIR/web" "$INSTALL_DIR/web.prev"
+  undo "mv $(q "$INSTALL_DIR/web.prev") $(q "$INSTALL_DIR/web")"
+fi
 for f in "$WORK/pkg"/LICENSE* "$WORK/pkg"/NOTICE*; do
   [ -f "$f" ] && cp "$f" "$INSTALL_DIR/" && undo "rm -f $(q "$INSTALL_DIR/$(basename "$f")")"
 done
@@ -655,11 +694,14 @@ mkdir -p "$STATE_DIR"
   printf 'SERVER_NAME=%s\n' "$SERVER_NAME"
   [ -z "$CERT" ] || printf 'CERT=%s\n' "$CERT"
   [ -z "$KEY" ] || printf 'KEY=%s\n' "$KEY"
+  [ "$OTHER" = 0 ] || printf 'APPLICATION_CALLS=%s\n' "$SERVER_NAME_DEFAULT"
 } >"$STATE_DIR/install.conf"
 rm -rf "$INSTALL_DIR/web.prev" "$INSTALL_DIR/bin.prev" "$INSTALL_DIR/insights.prev"
 
 if command -v getenforce >/dev/null 2>&1 && [ "$(getenforce 2>/dev/null)" = Enforcing ]; then
-  warn "$(fmt "$M_w_selinux" "chcon -R -t httpd_sys_content_t $INSTALL_DIR/web; setsebool -P httpd_can_network_connect 1")"
+  CONTENT="chcon -R -t httpd_sys_content_t $INSTALL_DIR/web; "
+  [ "$SERVES" != mobile ] || CONTENT=''
+  warn "$(fmt "$M_w_selinux" "${CONTENT}setsebool -P httpd_can_network_connect 1")"
 fi
 
 if [ "$UPDATE" = 1 ]; then say "$M_done_update"; else say "$M_done"; fi
@@ -877,6 +919,73 @@ mod tests {
         }
         ok("nginx folder, certificate, key and environment files are as they were", snapshot(w).iter().filter(|(p, _)| !p.ends_with(".sh")).cloned().collect::<Vec<_>>() == before.iter().filter(|(p, _)| !p.ends_with(".sh")).cloned().collect::<Vec<_>>());
         println!("install.sh refusals: {checks} checks, 0 failed, 6 languages, run as {} in {} ms", if is_root() { "root (root-check case skipped)" } else { "an ordinary user" }, started.elapsed().as_millis());
+    }
+
+    /// Spec 127 R5 (AC4): a phone's application calls the server it was built with. Another name stops an unattended run,
+    /// in the package's language, with nothing changed; `--other-server`, or the yes of the last run for the same pair,
+    /// goes on with the warning. The application's own name, in any letters, says nothing.
+    #[cfg(unix)]
+    #[test]
+    fn a_server_the_application_does_not_call_needs_a_yes() {
+        let mut checks = 0;
+        let mut ok = |what: &str, cond: bool, r: &Ran| {
+            assert!(cond, "{what}\n--- output ---\n{}\n--- errors ---\n{}", r.out, r.err);
+            checks += 1;
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let w = tmp.path().canonicalize().unwrap();
+        let (nginx, state) = (w.join("nginx"), w.join("state"));
+        std::fs::create_dir_all(nginx.join("conf.d")).unwrap();
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::write(nginx.join("nginx.conf"), "events {}\nhttp {\n    include conf.d/*.conf;\n}\n").unwrap();
+        for (name, text) in [("site.pem", "x"), ("site.key", "y"), ("ok.env", "CRM_TOKEN=a\nCOOKIE_KEY=b\n")] {
+            std::fs::write(w.join(name), text).unwrap();
+        }
+        let at = |name: &str| w.join(name).display().to_string();
+        let (nx, cert, key, env) = (at("nginx"), at("site.pem"), at("site.key"), at("ok.env"));
+        let base = [nx.as_str(), "--cert", &cert, "--key", &key, "--env-file", &env];
+        let is_root = is_root();
+        for lang in Lang::ALL {
+            let mut i = sample(TargetOs::Linux, lang, true, true);
+            i.serves = super::super::Serves::Mobile;
+            let script = w.join(i.script_name());
+            // The answers of the last run are read from a folder of this test.
+            std::fs::write(&script, i.script().replace("STATE_DIR=/etc/$SLUG", &format!("STATE_DIR='{}'", state.display()))).unwrap();
+            let before = snapshot(&w);
+            let warning = |name: &str| super::super::with_slots(super::super::msg("w_other", lang), |n| [name, "oficina.example.com"][n].to_owned());
+            let yes = super::super::with_slots(super::super::msg("e_other", lang), |_| "--other-server".into());
+
+            let r = run(&script, &w, &[&base[..], &["--server-name", "backup.example.com"]].concat());
+            ok("another name: exit 2, why, and the parameter that says yes", r.code == 2 && r.err.contains(&warning("backup.example.com")) && r.err.contains(&yes), &r);
+            let r = run(&script, &w, &["--help"]);
+            ok("the usage lists the parameter", r.code == 0 && r.out.contains("--other-server"), &r);
+            // The next cases go on to the check that stops an ordinary user; root would install.
+            if !is_root {
+                let r = run(&script, &w, &[&base[..], &["--server-name", "backup.example.com", "--other-server"]].concat());
+                ok("--other-server: the warning, and on to the root check", r.code == 1 && r.err.contains(&warning("backup.example.com")) && r.err.contains(super::super::msg("e_root", lang)), &r);
+                for own in ["oficina.example.com", "Oficina.Example.COM", "www.example.com oficina.example.com", "www.other.example *.example.com"] {
+                    let r = run(&script, &w, &[&base[..], &["--server-name", own]].concat());
+                    ok("the name the application calls: nothing is said", r.code == 1 && !r.err.contains("oficina.example.com"), &r);
+                }
+                std::fs::write(state.join("install.conf"), "SERVER_NAME=backup.example.com\nAPPLICATION_CALLS=oficina.example.com\n").unwrap();
+                let r = run(&script, &w, &base);
+                ok("the same pair as the last run: the warning, not the question again", r.code == 1 && r.err.contains(&warning("backup.example.com")), &r);
+                let r = run(&script, &w, &[&base[..], &["--server-name", "third.example.com"]].concat());
+                ok("a third name needs its own yes", r.code == 2 && r.err.contains(&warning("third.example.com")), &r);
+                std::fs::write(state.join("install.conf"), "SERVER_NAME=backup.example.com\nAPPLICATION_CALLS=old.example.com\n").unwrap();
+                let r = run(&script, &w, &base);
+                ok("the application now calls a server the last yes was not about", r.code == 2 && r.err.contains(&warning("backup.example.com")), &r);
+                std::fs::remove_file(state.join("install.conf")).unwrap();
+            }
+            ok("none of it changed anything", snapshot(&w) == before, &r);
+        }
+        // A Web project's installer has neither the question nor the parameter's line.
+        let i = sample(TargetOs::Linux, Lang::En, true, true);
+        let script = w.join("web.sh");
+        std::fs::write(&script, i.script()).unwrap();
+        let r = run(&script, &w, &["--help"]);
+        ok("a site's usage has no such parameter", r.code == 0 && !r.out.contains("--other-server"), &r);
+        println!("install.sh, another server's name: {checks} checks, 0 failed");
     }
 
     /// Spec 119: the step that writes the server's name in place of the stand-in host, run on a package's files: the page's
@@ -1294,6 +1403,41 @@ mod tests {
         ok("no: exit 1 and it says nothing was changed", code == 1 && out.contains(&m("q_cancel")));
         ok("no: sudo was not called", !rec.join("args").exists());
         ok("no: the secrets file is gone too", std::fs::read_dir(&envs).unwrap().next().is_none());
+
+        // Spec 127 R5: a phone's application calls one server. Another name is asked about: no asks for the name again,
+        // yes goes to sudo as a parameter.
+        let mut i = sample(TargetOs::Linux, Lang::En, true, true);
+        i.serves = super::super::Serves::Mobile;
+        i.backend.as_mut().unwrap().required_secrets.clear();
+        std::fs::write(&script, i.script()).unwrap();
+        let q_server = super::super::msg_for("q_server", i.serves, Lang::En);
+        let mut p = Pty::spawn(&script, &w, &path_env, &envs);
+        p.wait_for(&m("q_nginx"), 1);
+        p.answer(&nginx.display().to_string());
+        p.wait_for(&m("q_install"), 1);
+        p.answer("");
+        p.wait_for(&format!("{q_server} [oficina.example.com]: "), 1);
+        p.answer("backup.example.com");
+        p.wait_for(&m("q_other"), 1);
+        p.answer("");
+        p.wait_for(&format!("{q_server} [oficina.example.com]: "), 2);
+        p.answer("backup.example.com");
+        p.wait_for(&m("q_other"), 2);
+        p.answer("y");
+        p.wait_for(&m("q_cert"), 1);
+        p.answer(&cert.display().to_string());
+        p.wait_for(&m("q_key"), 1);
+        p.answer(&key.display().to_string());
+        p.wait_for(&m("q_confirm"), 1);
+        p.answer("");
+        let (code, out) = p.finish();
+        let args = std::fs::read_to_string(rec.join("args")).expect("sudo was called");
+        let mut ok = |what: &str, cond: bool| {
+            assert!(cond, "{what}\n--- output ---\n{out}");
+            checks += 1;
+        };
+        ok("another server: the warning names both", out.contains(&super::super::with_slots(&m("w_other"), |n| ["backup.example.com", "oficina.example.com"][n].to_owned())));
+        ok("another server: the yes goes to sudo with the name", code == 7 && args.contains("--server-name\nbackup.example.com\n--other-server\n"));
         println!("install.sh questions in a pseudo-terminal: {checks} checks, 0 failed, two runs, {} ms", started.elapsed().as_millis());
     }
 

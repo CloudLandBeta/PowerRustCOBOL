@@ -3048,10 +3048,17 @@ impl CoboltApp {
         self.cobolt_project.as_ref().is_some_and(|p| !p.kind().is_desktop())
     }
 
-    /// Is the open project a Web one, the kind that is installed on a server (spec 113)? A Mobile project is built for
-    /// its platform and keeps the zip of its sources.
-    fn is_server_web_project(&self) -> bool {
-        self.cobolt_project.as_ref().is_some_and(|p| p.kind() == cobolt_compiler::project_kind::ProjectKind::Web)
+    /// Does Package Project make an install package of the open project (specs 113, 127): a Web one, or a Mobile one with a
+    /// Backend? The others keep the zip of their sources.
+    fn packs_for_a_server(&self) -> bool {
+        let (Some(p), Some(dir)) = (&self.cobolt_project, self.project_path.as_deref().and_then(Path::parent)) else { return false };
+        cobolt_project_tools::web::package::packs_for_a_server(p.kind(), dir)
+    }
+
+    /// Why no phone could call the Backend the open Mobile project's application was built with (spec 127 R6).
+    fn mobile_address_problem(&self) -> Option<cobolt_project_tools::web::package::AddressProblem> {
+        let settings = self.cobolt_project.as_ref()?.mobile_settings()?;
+        cobolt_project_tools::web::package::mobile_address(&settings.backend_url).err()
     }
 
     /// The install package the open project has (spec 118; spec 117 M15): a Web project's own, or the Backend of a Desktop
@@ -6415,9 +6422,10 @@ impl CoboltApp {
             return;
         }
 
-        // A Web project is packaged to be installed on a server (spec 118): every system this computer can make. The
-        // window asks where it goes and shows its progress (spec 122); the installer asks the server's questions.
-        if self.is_server_web_project() {
+        // A Web project, and a Mobile one's Backend, are packaged to be installed on a server (specs 118, 127): every
+        // system this computer can make. The window asks where it goes and shows its progress (spec 122); the installer
+        // asks the server's questions.
+        if self.packs_for_a_server() {
             self.open_package_modal();
             return;
         }
@@ -6441,8 +6449,8 @@ impl CoboltApp {
         );
     }
 
-    /// File ▸ Package the Backend… (spec 117 M15): the install package of a Desktop or Mobile project's Backend, for the
-    /// server the application calls, through the same window. Package Project keeps its zip of the sources.
+    /// File ▸ Package the Backend… (spec 117 M15): the install package of a Desktop project's Backend, for the server the
+    /// application calls, through the same window. Package Project keeps its zip of the sources.
     fn do_package_backend(&mut self) {
         if !self.allow_data_binding_project_action(BindingActionGate::PackageProject) {
             return;
@@ -6496,7 +6504,7 @@ impl CoboltApp {
         let (Some(manifest), Some(project)) = (self.project_path.as_ref(), self.cobolt_project.as_ref()) else { return };
         let last = self.package_choices.get(manifest).cloned();
         let dir = manifest.parent().unwrap_or(Path::new(".")).to_path_buf();
-        self.package_modal = Some(crate::panels::package_modal::PackageModal::new(&project.project.name, serves, &dir, last, self.lang));
+        self.package_modal = Some(crate::panels::package_modal::PackageModal::new(&project.project.name, serves, &dir, last, self.lang).calling(self.mobile_address_problem()));
         self.package_modal_open = true;
     }
 
@@ -14089,8 +14097,8 @@ impl CoboltApp {
                 }
             }
             Item::PackageBackend => {
-                // A Web project's Backend goes with its page: Package Project makes both.
-                let enabled = has_project && !self.is_server_web_project() && self.install_package().is_some();
+                // Package Project makes the package of a Web project's Backend, and of a Mobile one's.
+                let enabled = has_project && !self.packs_for_a_server() && self.install_package().is_some();
                 if ui.add_enabled(enabled, egui::Button::new(tr.menu_package_backend)).clicked() {
                     self.do_package_backend(); ui.close();
                 }

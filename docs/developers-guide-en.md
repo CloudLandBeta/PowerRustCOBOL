@@ -20364,19 +20364,21 @@ service answers on its port and puts the previous state back when it does not.
 > **Note.** `rcrun package --target` and `--fetch-runner`, and the `target` and `fetch_runner`
 > arguments of `package_project`, belong to the earlier release: they are refused, naming this
 > change. The window that chose the system and the *Package for* setting are gone, and a
-> project's `[web] package_system` is no longer read. **Package Project** on a Desktop or Mobile
-> project still makes a zip of its sources.
+> project's `[web] package_system` is no longer read. **Package Project** on a Desktop project, and on
+> a Mobile project with no Backend, still makes a zip of its sources.
 
 **The Backend of a Desktop or Mobile application.** Such an application is installed on people's
 computers and devices, but its Backend — where its data and its insights' queries are — belongs on a
-server. **File ▸ Package the Backend…** (`rcrun package --backend`; the `package_project` tool with
-`backend: true`) makes the same package for it, through the same window, with the same installer. It
-is offered when the project has a Backend (`backend/exports.toml`); a Web project's Backend always
-goes with its page.
+server. The same window makes the same package for it, with the same installer:
+
+- **Mobile** — **File ▸ Package Project…** (`rcrun package`; the `package_project` tool), when the
+  project has a Backend (`backend/exports.toml`).
+- **Desktop** — **File ▸ Package the Backend…** (`rcrun package --backend`; the tool with
+  `backend: true`). **Package Project** keeps making the zip of the sources.
 
 | | A Web project | A Desktop or Mobile project |
 |---|---|---|
-| What the server answers | the site and the Backend at `/ws` | the Backend at `/ws`; the site is one small page with the project's name |
+| What the server answers | the site and the Backend at `/ws` | the Backend at `/ws`. Desktop: also one small page with the project's name. Mobile: `/health`, which says only that the server, its certificate and the Backend answer, `/auth/` when `backend.toml` has `[identity]`, and 404 for the rest |
 | Who is let in | the site's own origin | Desktop: a program, which sends no origin (`allow_missing_origin` is set for you). Mobile: the application's own web view |
 | Insights | their pages and their data | their data; the pages are in the application |
 | At the end the installer prints | the address to open in a browser | the address the application calls, `wss://NAME/ws` |
@@ -20388,6 +20390,25 @@ What the application needs to find it:
   (section 24.5). `README.txt` says it too.
 - **Mobile** — the address is built into the application: write it in **Project Settings ▸ Backend
   address** before you build it. The installer proposes that server's name.
+
+**The address a phone calls.** Package Project stops at its first step, and says why, when the Backend
+address of a Mobile project is one a phone could not call:
+
+| Backend address | Why it is refused |
+|---|---|
+| empty | the application has no server to call |
+| `ws://app.example.com/ws` | an installed Backend is called over an encrypted connection, `wss://` |
+| `wss://127.0.0.1/ws`, `wss://192.168.0.10/ws`, `wss://my-mac.local/ws` | it is this computer or a private network, which a phone outside it cannot reach |
+| `wss://app.example.com` | the installed Backend answers at `/ws` |
+
+With another port, as in `wss://app.example.com:9443/ws`, the package is made and a note reminds you
+that the site the installer writes answers on 443.
+
+**Installing on a server with another name.** Applications already on people's phones keep calling the
+address they were built with. When you give the installer another server name, it says so and asks
+before it goes on; in the window of **Install on This Computer**, tick *Install with this name anyway*.
+A run without questions needs `--other-server` (`-OtherServer` on Windows). The answer is remembered for
+the next update of the same application under the same name.
 
 `[server] allow_missing_origin = false`, when you wrote it yourself, is kept: a Desktop application is
 then refused. Sign-in is still required, as on any server.
@@ -20648,7 +20669,8 @@ Backend built on either side of a change of the wire protocol refuse each other 
 
 The token is obtained from your identity provider (24.10), managed by the runtime and never
 visible to your COBOL; an expired token is exchanged for a fresh one and the call is repeated,
-once. Besides the WebSocket the Backend answers `GET /health`; every other path is 404.
+once. Besides the WebSocket the Backend answers `GET /health`, with its contract and its counters
+(`GET /health?brief` says only that it answers); every other path is 404.
 
 **Where an application finds its Backend.** A Web or Mobile project's `backend_url` (23.3).
 A desktop or built application, `rcrun run` and `rcrun run-form` read environment

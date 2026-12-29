@@ -18,7 +18,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use cobolt_project_tools::web::package::{check_destination, package_destination, Serves, Step};
+use cobolt_project_tools::web::package::{AddressProblem, check_destination, package_destination, Serves, Step};
 
 use crate::i18n::{Language, Tr};
 use crate::web_package::Msg;
@@ -74,6 +74,8 @@ pub struct PackageModal {
     pub choice: Choice,
     problem_to: Option<String>,
     problem_runners: Option<String>,
+    /// A Mobile application calls an address no phone would reach (spec 127 R6): nothing is packaged until it changes.
+    problem_address: Option<AddressProblem>,
     stage: Stage,
     pub progress: Vec<ProgressLine>,
     /// Spec 123: the window **How to get a certificate…** opens, while it is open.
@@ -85,7 +87,13 @@ impl PackageModal {
     /// `ide_lang` the IDE's language (the installer's, the first time).
     pub fn new(project: &str, serves: Serves, project_dir: &Path, last: Option<Choice>, ide_lang: Language) -> Self {
         let choice = last.unwrap_or_else(|| Choice { to: package_destination(project_dir, None).display().to_string(), runner_dir: String::new(), lang: ide_lang });
-        PackageModal { project: project.to_owned(), serves, project_dir: project_dir.to_owned(), choice, problem_to: None, problem_runners: None, stage: Stage::Edit, progress: Vec::new(), cert: None }
+        PackageModal { project: project.to_owned(), serves, project_dir: project_dir.to_owned(), choice, problem_to: None, problem_runners: None, problem_address: None, stage: Stage::Edit, progress: Vec::new(), cert: None }
+    }
+
+    /// The window of a Mobile project, with what is wrong with the address its application calls.
+    pub fn calling(mut self, problem: Option<AddressProblem>) -> Self {
+        self.problem_address = problem;
+        self
     }
 
     /// The packaging this window started runs.
@@ -109,7 +117,7 @@ impl PackageModal {
             }
             Some(p)
         };
-        if self.problem_to.is_some() || self.problem_runners.is_some() {
+        if self.problem_to.is_some() || self.problem_runners.is_some() || self.problem_address.is_some() {
             return None;
         }
         Some(Answer::Start { to, runner_dir, lang: self.choice.lang.code() })
@@ -291,6 +299,10 @@ impl PackageModal {
                 ui.add(egui::Label::new(egui::RichText::new(p).color(error).small()).wrap());
             }
         };
+        if let Some(p) = &self.problem_address {
+            ui.add(egui::Label::new(egui::RichText::new(crate::web_package::address_line(p)).color(error)).wrap());
+            ui.add_space(8.0);
+        }
         ui.add(egui::Label::new(tr.pkg_to).wrap());
         ui.horizontal(|ui| {
             ui.add(egui::TextEdit::singleline(&mut self.choice.to).desired_width(field_w));
@@ -322,7 +334,7 @@ impl PackageModal {
         ui.add_space(8.0);
         ui.separator();
         ui.horizontal(|ui| {
-            if ui.button(tr.pkg_start).clicked() {
+            if ui.add_enabled(self.problem_address.is_none(), egui::Button::new(tr.pkg_start)).clicked() {
                 answer = self.validate(tr);
             }
             if ui.button(tr.btn_cancel).clicked() {
@@ -405,6 +417,39 @@ mod tests {
         assert_eq!(start, Answer::Start { to: root.join("ok"), runner_dir: Some(root.clone()), lang: "es" });
         assert!(m.problem_to.is_none() && m.problem_runners.is_none());
         println!("package window: {refused_cases} wrong answers refused under their field, 1 start");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Spec 127 R6: the window of a Mobile project whose application calls an address no phone could reach says why, in the
+    /// IDE's language, and starts nothing whatever the other answers are; with a good address it starts.
+    #[test]
+    fn an_address_no_phone_can_reach_starts_nothing() {
+        use cobolt_project_tools::web::package::mobile_address;
+        let (root, dir) = project("address");
+        let tr = Language::English.tr();
+        for url in ["", "ws://app.example.com/ws", "wss://192.168.0.10/ws", "wss://a_b.example.com/ws", "wss://app.example.com"] {
+            let problem = mobile_address(url).err().expect(url);
+            let mut m = PackageModal::new("Shop", Serves::Mobile, &dir, None, Language::English).calling(Some(problem.clone()));
+            m.choice.to = root.join("ok").display().to_string();
+            assert_eq!(m.validate(&tr), None, "{url}");
+            assert!(m.problem_to.is_none() && !m.running(), "{url}: the folder is right");
+            let said = crate::web_package::address_line(&problem);
+            assert!(!said.contains("{}") && said.contains("wss://app.example.com/ws"), "{said}");
+        }
+        let mut m = PackageModal::new("Shop", Serves::Mobile, &dir, None, Language::English).calling(mobile_address("wss://app.example.com/ws").err());
+        m.choice.to = root.join("ok").display().to_string();
+        assert!(m.validate(&tr).is_some());
+        for text in [
+            "The application has no Backend address, and it carries the address of the server it calls.",
+            "The Backend address {} does not begin with wss://. A phone calls an installed Backend over an encrypted connection only.",
+            "The Backend address names {}, which is this computer or a private network: a phone outside it cannot reach it.",
+            "The Backend address {} does not name its server by a name or an IPv4 address.",
+            "The Backend address {} does not end with /ws, where the installed Backend answers.",
+            "Set it in Project Settings, for example wss://app.example.com/ws, then build the application and package again.",
+            "Install with this name anyway",
+        ] {
+            assert!(crate::ui_text::has_ide(text), "{text}");
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 

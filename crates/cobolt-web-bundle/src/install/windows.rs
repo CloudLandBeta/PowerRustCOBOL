@@ -13,7 +13,7 @@ pub(super) fn script(i: &Install) -> String {
         zip = i.zip_name(),
         script = i.script_name(),
     ));
-    s.push_str("[CmdletBinding()]\nparam(\n    [Parameter(Position = 0)][string]$NginxDir = '',\n    [string]$InstallDir = '',\n    [string]$ServerName = '',\n    [string]$Cert = '',\n    [string]$Key = '',\n    [string]$EnvFile = '',\n    [switch]$Help,\n    [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest\n)\n\n");
+    s.push_str("[CmdletBinding()]\nparam(\n    [Parameter(Position = 0)][string]$NginxDir = '',\n    [string]$InstallDir = '',\n    [string]$ServerName = '',\n    [string]$Cert = '',\n    [string]$Key = '',\n    [string]$EnvFile = '',\n    [switch]$OtherServer,\n    [switch]$Help,\n    [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest\n)\n\n");
     s.push_str("$ErrorActionPreference = 'Stop'\ntry { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }\n\n");
 
     let var = |name: &str, value: &str| format!("${name} = {}\n", ps_quote(value));
@@ -48,6 +48,7 @@ pub(super) fn script(i: &Install) -> String {
             let (flag, value) = match name {
                 "install-dir" => ("-InstallDir", "DIR"),
                 "server-name" => ("-ServerName", "NAME"),
+                "other-server" => ("-OtherServer", ""),
                 "cert" => ("-Cert", "FILE"),
                 "key" => ("-Key", "FILE"),
                 _ => ("-EnvFile", "FILE"),
@@ -144,6 +145,12 @@ $CheckServer = {
     if ($HasBackend -and ($first -eq '_' -or $first.Contains('*'))) { Err (Msg 'e_host' @($first)); return $null }
     return $v
 }
+# A phone's application carries the server it was built to call (spec 127): is it one of these names?
+function Calls-This([string]$names) {
+    if ($Serves -ne 'mobile' -or -not $ServerNameDefault) { return $true }
+    foreach ($n in ($names.Trim() -split '\s+')) { if ($ServerNameDefault -like $n) { return $true } }
+    return $false
+}
 $CheckFile = { param($v) $p = Clean-Path $v; if ($p -and (Test-Path -LiteralPath $p -PathType Leaf) -and $p -notmatch '"') { return (Abs-Path $p) }; Err (Msg 'e_file' @($p)); return $null }
 $CheckSecret = { param($v) if ($v) { return $v }; Err (Msg 'q_empty'); return $null }
 # Asks until the check takes the answer; Enter takes the default.
@@ -175,7 +182,14 @@ function Ask-All {
     $script:NginxDir = Ask (Msg 'q_nginx') $d $CheckNginx
     $script:InstallDir = Ask (Msg 'q_install') $script:InstallDir $CheckInstall
     if (-not $script:ServerName) { $script:ServerName = [System.Net.Dns]::GetHostName() }
-    $script:ServerName = Ask (Msg 'q_server') $script:ServerName $CheckServer
+    while ($true) {
+        $script:ServerName = Ask (Msg 'q_server') $script:ServerName $CheckServer
+        if (Calls-This $script:ServerName) { break }
+        Warn (Msg 'w_other' @($script:ServerName, $ServerNameDefault))
+        $a = Read-Host -Prompt (Msg 'q_other')
+        if ($a -match '^[yYsSoO]') { $script:OtherServer = $true; break }
+        $script:ServerName = $ServerNameDefault
+    }
     if ($Wss) {
         $script:Cert = Ask (Msg 'q_cert') $script:Cert $CheckFile
         $script:Key = Ask (Msg 'q_key') $script:Key $CheckFile
@@ -204,6 +218,7 @@ function Ask-All {
     }
     # The same script again, elevated, with the answers as its parameters; its window stays open at its end.
     $cmd = '& ' + (Q $PSCommandPath) + ' -NginxDir ' + (Q $script:NginxDir) + ' -InstallDir ' + (Q $script:InstallDir) + ' -ServerName ' + (Q $script:ServerName)
+    if (-not (Calls-This $script:ServerName)) { $cmd += ' -OtherServer' }
     if ($Wss) { $cmd += ' -Cert ' + (Q $script:Cert) + ' -Key ' + (Q $script:Key) }
     if ($envTmp) { $cmd += ' -EnvFile ' + (Q $envTmp) }
     $cmd += '; $code = $LASTEXITCODE; Write-Host ''''; [void](Read-Host -Prompt ' + (Q (Msg 'q_close')) + '); exit $code'
@@ -232,13 +247,16 @@ if (-not $NginxDir -and -not $Questions) { Die-Usage (Msg 'e_no_nginx') }
 
 # What the last run chose is the default of this one; a parameter wins.
 $StateFile = Join-Path $StateDir 'install.conf'
+$LastName = ''
+$LastCalled = ''
 if (Test-Path -LiteralPath $StateFile) {
     foreach ($l in (Get-Content -LiteralPath $StateFile)) {
         $k, $v = $l -split '=', 2
         switch ($k) {
             'NGINX' { if (-not $NginxDir) { $NginxDir = $v } }
             'INSTALL_DIR' { if (-not $InstallDir) { $InstallDir = $v } }
-            'SERVER_NAME' { if (-not $ServerName) { $ServerName = $v } }
+            'SERVER_NAME' { $LastName = $v; if (-not $ServerName) { $ServerName = $v } }
+            'APPLICATION_CALLS' { $LastCalled = $v }
             'CERT' { if (-not $Cert) { $Cert = $v } }
             'KEY' { if (-not $Key) { $Key = $v } }
         }
@@ -270,6 +288,14 @@ $ServerName = $ServerName.ToLowerInvariant()
 # The page reaches the server by the first name (spec 119): a real name or address, never a wildcard.
 $PageHost = ($ServerName.Trim() -split ' ')[0]
 if ($HasBackend -and ($PageHost -eq '_' -or $PageHost.Contains('*'))) { Die-Usage (Msg 'e_host' @($PageHost)) }
+# A name the application does not call needs a yes, which the last run may have had for this same pair.
+$Other = -not (Calls-This $ServerName)
+if ($Other) {
+    if (-not $OtherServer -and -not ($ServerName -eq $LastName -and $ServerNameDefault -eq $LastCalled)) {
+        Die-Usage ((Msg 'w_other' @($ServerName, $ServerNameDefault)) + ' ' + (Msg 'e_other' @('-OtherServer')))
+    }
+    Warn (Msg 'w_other' @($ServerName, $ServerNameDefault))
+}
 
 if ($Wss) {
     if (-not $Cert -or -not $Key) { Die-Usage (Msg 'e_cert' @('-Cert', '-Key')) }
@@ -323,13 +349,13 @@ try {
     New-Item -ItemType Directory -Path $Work | Out-Null
     Expand-Archive -LiteralPath $ZipPath -DestinationPath (Join-Path $Work 'pkg') -Force
     $Pkg = Join-Path $Work 'pkg'
-    if (-not (Test-Path -LiteralPath (Join-Path $Pkg 'web\index.html'))) { throw (Msg 'e_file' @('web\index.html')) }
+    if ($Serves -ne 'mobile' -and -not (Test-Path -LiteralPath (Join-Path $Pkg 'web\index.html'))) { throw (Msg 'e_file' @('web\index.html')) }
     if ($HasBackend) {
         if (-not (Test-Path -LiteralPath (Join-Path $Pkg "bin\$Exe"))) { throw (Msg 'e_file' @("bin\$Exe")) }
         if (-not (Test-Path -LiteralPath (Join-Path $Pkg 'backend.toml'))) { throw (Msg 'e_file' @('backend.toml')) }
         # The package names no server (spec 119): the page's address and the Backend's allowed origin get this one's.
         $utf8 = New-Object System.Text.UTF8Encoding $false
-        $texts = @(Get-ChildItem -LiteralPath (Join-Path $Pkg 'web') -Recurse -File | Where-Object { @('.json', '.html', '.htm', '.js', '.css', '.txt', '') -contains $_.Extension })
+        $texts = @(Get-ChildItem -LiteralPath (Join-Path $Pkg 'web') -Recurse -File -ErrorAction SilentlyContinue | Where-Object { @('.json', '.html', '.htm', '.js', '.css', '.txt', '') -contains $_.Extension })
         $texts += Get-Item -LiteralPath (Join-Path $Pkg 'backend.toml')
         foreach ($t in $texts) {
             $text = [System.IO.File]::ReadAllText($t.FullName)
@@ -378,7 +404,15 @@ try {
             Add-Undo ({ Start-Service -Name $Service -ErrorAction SilentlyContinue }.GetNewClosure())
         }
     }
-    Swap-Dir (Join-Path $Pkg 'web') (Join-Path $InstallDir 'web')
+    if ($Serves -ne 'mobile') {
+        Swap-Dir (Join-Path $Pkg 'web') (Join-Path $InstallDir 'web')
+    } elseif (Test-Path -LiteralPath (Join-Path $InstallDir 'web')) {
+        # An earlier package of this application installed a page: this one has none.
+        $oldWeb = Join-Path $InstallDir 'web'
+        if (Test-Path -LiteralPath "$oldWeb.prev") { Remove-Item -LiteralPath "$oldWeb.prev" -Recurse -Force }
+        Rename-Item -LiteralPath $oldWeb -NewName 'web.prev'
+        Add-Undo ({ Rename-Item -LiteralPath "$oldWeb.prev" -NewName 'web' }.GetNewClosure())
+    }
     foreach ($f in @(Get-ChildItem -LiteralPath $Pkg -File | Where-Object { $_.Name -like 'LICENSE*' -or $_.Name -like 'NOTICE*' })) {
         $dst = Join-Path $InstallDir $f.Name
         Copy-Item -LiteralPath $f.FullName -Destination $dst -Force
@@ -559,6 +593,7 @@ try {
     $state = @("NGINX=$NginxDir", "INSTALL_DIR=$InstallDir", "SERVER_NAME=$ServerName")
     if ($Cert) { $state += "CERT=$Cert" }
     if ($Key) { $state += "KEY=$Key" }
+    if ($Other) { $state += "APPLICATION_CALLS=$ServerNameDefault" }
     [System.IO.File]::WriteAllText($StateFile, (($state -join "`r`n") + "`r`n"), $Utf8)
     foreach ($p in @((Join-Path $InstallDir 'web.prev'), (Join-Path $InstallDir 'bin.prev'), (Join-Path $InstallDir 'insights.prev'))) { if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue } }
 
@@ -726,5 +761,35 @@ mod tests {
         // 2.1.95: the name is written in lowercase, as a browser sends it, before the page's host is taken from it.
         let (lower, page) = (t.find("$ServerName = $ServerName.ToLowerInvariant()").expect("the name is lowercased"), t.find("$PageHost = ").unwrap());
         assert!(t.find("Msg 'e_name'").unwrap() < lower && lower < page, "lowercased after the check and before the page host");
+    }
+
+    /// Spec 127 R5, R7 (checked as text: no PowerShell here): a mobile application's installer compares the server's name
+    /// with the one the application calls before it changes anything, takes `-OtherServer` as the yes, remembers the pair,
+    /// needs no page in the package and takes away the one an earlier package installed.
+    #[test]
+    fn the_windows_installer_of_a_mobile_application_asks_about_another_server() {
+        for lang in Lang::ALL {
+            let mut i = crate::install::tests::sample(TargetOs::Windows, lang, true, true);
+            i.serves = super::super::Serves::Mobile;
+            let t = i.script();
+            for must in [
+                "[switch]$OtherServer",
+                "$Serves = 'mobile'",
+                "$ServerNameDefault = 'oficina.example.com'",
+                "$Other = -not (Calls-This $ServerName)",
+                "'APPLICATION_CALLS' { $LastCalled = $v }",
+                "$state += \"APPLICATION_CALLS=$ServerNameDefault\"",
+                "if (-not (Calls-This $script:ServerName)) { $cmd += ' -OtherServer' }",
+                "if ($Serves -ne 'mobile' -and -not (Test-Path -LiteralPath (Join-Path $Pkg 'web\\index.html')))",
+                "Rename-Item -LiteralPath $oldWeb -NewName 'web.prev'",
+                "location / { return 404; }",
+                "  -OtherServer",
+            ] {
+                assert!(t.contains(must), "{lang:?}: the Windows installer holds {must}");
+            }
+            assert!(!t.contains("@WEB_ROOT@\""), "{lang:?}: the site serves no folder");
+            let (asked, first_change) = (t.find("$Other = -not").unwrap(), t.find("New-Item -ItemType Directory -Path $Work").unwrap());
+            assert!(asked < first_change, "{lang:?}: before anything is changed");
+        }
     }
 }
