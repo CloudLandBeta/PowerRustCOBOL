@@ -270,7 +270,7 @@ fn fields_a_caption_goes_with_its_aggregation() {
     let issues: Vec<String> = validate(&bad, &cat).iter().map(ToString::to_string).collect();
     assert_eq!(issues.len(), 2, "{issues:?}");
     assert!(issues[0].starts_with("pages[1].visuals[0].captions.measure: A caption holds {} once"), "{issues:?}");
-    assert!(issues[1].starts_with("pages[1].visuals[0].captions.measure2: A caption is kept only beside an aggregation"), "{issues:?}");
+    assert!(issues[1].starts_with("pages[1].visuals[0].captions.measure2: A caption is kept only beside an aggregation or a calculation"), "{issues:?}");
 
     // Back to the field's own aggregation: the tidy drops the caption with it.
     let mut back = good.clone();
@@ -283,4 +283,40 @@ fn fields_a_caption_goes_with_its_aggregation() {
     v.agg.insert(key.clone(), own);
     tidy_aggregations(v, &fields);
     assert!(v.agg.is_empty() && v.captions.is_empty(), "{:?} {:?}", v.agg, v.captions);
+}
+
+/// A calculation is said in the slot's name, goes with its field, stays for the kind that has a use for it, and is
+/// refused on a slot that holds nothing to calculate with.
+#[test]
+fn fields_a_calculation_belongs_to_a_filled_measure_slot() {
+    use cobolt_insight::fields::{slot_caption, tidy_aggregations, Slot};
+    use cobolt_insight::model::{Aggregation, Calculation, VisualKind};
+    let ins = Insight::from_json(include_str!("fixtures/sales-performance-2026.cins")).unwrap();
+    let mut v = ins.pages[0].visuals.iter().find(|v| v.dim.is_some() && v.measure.is_some()).unwrap().clone();
+    v.kind = VisualKind::Column;
+    v.calc.insert("measure".into(), Calculation::Running);
+    assert_eq!(Slot::Measure.calculation(&v), Some(Calculation::Running));
+    assert_eq!(slot_caption(&v, "measure", "Revenue"), "Running total of Revenue");
+    v.agg.insert("measure".into(), Aggregation::Avg);
+    assert_eq!(slot_caption(&v, "measure", "Revenue"), "Running total of Average of Revenue");
+    v.captions.insert("measure".into(), "Média acumulada de {}".into());
+    assert_eq!(slot_caption(&v, "measure", "Revenue"), "Média acumulada de Revenue");
+    assert_eq!(serde_json::to_value(&v).unwrap()["calc"], serde_json::json!({"measure": "running"}));
+    v.kind = VisualKind::Kpi;
+    assert_eq!(Slot::Measure.calculation(&v), None, "a KPI has no axis");
+    assert_eq!(v.calc.len(), 1, "kept for the next kind");
+
+    let mut bad = ins.clone();
+    let b = bad.pages[0].visuals.iter_mut().find(|x| x.id == v.id).unwrap();
+    b.measure3 = None;
+    b.calc = [("measure3".to_string(), Calculation::Share), ("dim".to_string(), Calculation::Share)].into();
+    let text = serde_json::to_string(&bad).unwrap();
+    let (srcs, m) = (sources(), model());
+    let issues: Vec<String> = validate(&Insight::from_json(&text).unwrap(), &Catalog::new(&srcs, Some(&m)).unwrap()).iter().map(|i| i.to_string()).filter(|i| i.contains(".calc.")).collect();
+    assert_eq!(issues.len(), 2, "{issues:?}");
+    assert!(issues[0].contains("measure slot") && issues[1].contains("holds no field"), "{issues:?}");
+
+    v.measure = None;
+    tidy_aggregations(&mut v, &[]);
+    assert!(v.calc.is_empty() && v.captions.is_empty());
 }

@@ -192,11 +192,8 @@ pub fn pane(doc: &Doc, target: Option<&Target>, t: &Texts) -> String {
 /// their dimensions, a scatter's both its values.
 pub fn auto_title(v: &Visual, fields: &[QueryField], t: &Texts) -> String {
     let label = |slot: Slot| slot.get(v).and_then(|name| fields.iter().find(|f| f.name == name)).map(|f| f.label.clone());
-    // A value the visual adds up its own way says how (T53): *Average of Revenue by Month*.
-    let value = |slot: Slot| label(slot).map(|m| match v.agg.get(slot.key()) {
-        Some(&agg) => t.title_agg.replace("{agg}", crate::format::agg_label(agg, t)).replace("{m}", &m),
-        None => m,
-    });
+    // A value the visual adds up or calculates its own way says how (T53): *Average of Revenue by Month*.
+    let value = |slot: Slot| label(slot).map(|m| crate::format::said_as(v, slot, &m, t));
     match (v.kind, value(Slot::Measure), label(Slot::Dim), value(Slot::Measure2), label(Slot::Dim2)) {
         (VisualKind::Scatter, Some(m), Some(d), Some(m2), _) => return t.title_vs.replace("{m2}", &m2).replace("{m}", &m).replace("{d}", &d),
         (VisualKind::Heatmap | VisualKind::Bar3d, Some(m), Some(d), _, Some(d2)) => return t.title_two.replace("{m}", &m).replace("{d}", &d).replace("{d2}", &d2),
@@ -436,7 +433,7 @@ pub fn drop(doc: &Doc, page_id: Option<&str>, kind: VisualKind, query: Option<&s
             for slot in Slot::ALL {
                 slot.set(&mut visual, slot.get(&v).map(str::to_string));
             }
-            visual.agg = v.agg;
+            (visual.agg, visual.calc) = (v.agg, v.calc);
             crate::format::finish(&mut visual, &fields, t);
             None
         }

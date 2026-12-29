@@ -151,10 +151,17 @@ pub fn validate(insight: &Insight, catalog: &Catalog) -> Vec<Issue> {
                     _ => out.push(issue(format!("{at}.agg.{key}"), "An aggregation is chosen for a measure slot: measure, measure2 or measure3.".to_string())),
                 }
             }
-            // A caption names the field of a slot that has an aggregation, once.
+            for key in visual.calc.keys() {
+                match Slot::from_key(key) {
+                    Some(slot) if slot.wants_measure() && slot.get(visual).is_some() => {}
+                    Some(slot) if slot.wants_measure() => out.push(issue(format!("{at}.calc.{key}"), format!("The {key} slot holds no field to calculate with."))),
+                    _ => out.push(issue(format!("{at}.calc.{key}"), "A calculation is chosen for a measure slot: measure, measure2 or measure3.".to_string())),
+                }
+            }
+            // A caption names the field of a slot that has an aggregation or a calculation, once.
             for (key, caption) in &visual.captions {
-                if !visual.agg.contains_key(key) {
-                    out.push(issue(format!("{at}.captions.{key}"), format!("A caption is kept only beside an aggregation: the {key} slot has none in \"agg\".")));
+                if !visual.agg.contains_key(key) && !visual.calc.contains_key(key) {
+                    out.push(issue(format!("{at}.captions.{key}"), format!("A caption is kept only beside an aggregation or a calculation: the {key} slot has none in \"agg\" or \"calc\".")));
                 } else if caption.matches("{}").count() != 1 {
                     out.push(issue(format!("{at}.captions.{key}"), "A caption holds {} once, where the field's label goes (\"Average of {}\").".to_string()));
                 }

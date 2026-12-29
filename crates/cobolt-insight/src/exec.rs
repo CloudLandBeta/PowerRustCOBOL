@@ -177,6 +177,8 @@ pub struct Plan {
     pub page: Option<PageRows>,
     /// Set for the bars over a range's track: the answer, a value and its rows, is folded into them ([`Bars`]).
     pub bars: Option<Bars>,
+    /// Set for a visual that shows something else than its groups' totals: a running total, a share, a difference.
+    pub calculated: Option<crate::calc::Calculated>,
 }
 
 /// Bars of one width from one number to another, and how many rows each has: what a range filter draws over its track. The
@@ -831,7 +833,7 @@ pub fn plan(sent: &Sent, catalog: &Catalog) -> Result<Plan, Refused> {
             credits.push(c);
         }
     }
-    Ok(Plan { statement: sent.clone(), requests, columns, asks, numeric_fields, feeds, grouped, today: catalog.today(), credits, page: None, bars: None })
+    Ok(Plan { statement: sent.clone(), requests, columns, asks, numeric_fields, feeds, grouped, today: catalog.today(), credits, page: None, bars: None, calculated: None })
 }
 
 /// What a statement that groups needs of each table's fields: a value in every row, or only what they add up to.
@@ -1093,8 +1095,12 @@ impl Plan {
                 None => return Err(format!("ORDER BY {} names no column of the answer.", o.key.name)),
             }
         }
-        if keys.is_empty() && !s.group_by.is_empty() {
+        let names: Vec<&str> = self.columns.iter().map(|c| c.name.as_str()).collect();
+        if (keys.is_empty() || self.calculated.is_some()) && !s.group_by.is_empty() {
             self.own_order(s, &mut rows);
+        }
+        if let Some(c) = &self.calculated {
+            c.before_sort(&names, &mut rows)?;
         }
         if !keys.is_empty() {
             rows.sort_by(|a, b| {
@@ -1107,6 +1113,9 @@ impl Plan {
                 }
                 Ordering::Equal
             });
+        }
+        if let Some(c) = &self.calculated {
+            c.after_sort(&names, &mut rows)?;
         }
         if let Some(n) = s.limit {
             rows.truncate(usize::try_from(n).unwrap_or(usize::MAX));

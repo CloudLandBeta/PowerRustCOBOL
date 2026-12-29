@@ -106,6 +106,18 @@ pub const WORDS: &[(&str, [&str; 6])] = &[
     ("style_pick", ["Select a visual on the page to style it. The whole insight's look is under Page, beside the page tabs.", "Selecciona un visual de la página para darle estilo. El aspecto de todo el insight está en Página, junto a las pestañas.", "Selecione um visual da página para mudar o estilo dele. O visual do insight inteiro fica em Página, ao lado das abas.", "ページ上のビジュアルを選ぶとスタイルを設定できます。インサイト全体の見た目は、ページタブの横の［ページ］で設定します。", "选择页面上的视觉对象即可设置其样式。整个洞察的外观在页面选项卡旁的“页面”中设置。", "Sélectionnez un visuel de la page pour le styliser. L'apparence de tout l'insight est sous Page, à côté des onglets."]),
     ("every", ["Use this style on every visual", "Usar este estilo en todos los visuales", "Usar este estilo em todos os visuais", "このスタイルをすべてのビジュアルに使う", "将此样式用于所有视觉对象", "Utiliser ce style pour tous les visuels"]),
     ("every_done", ["Every visual has this style.", "Todos los visuales tienen este estilo.", "Todos os visuais estão com este estilo.", "すべてのビジュアルがこのスタイルになりました。", "所有视觉对象均已使用此样式。", "Tous les visuels ont ce style."]),
+    ("calc_on", ["Calculation on {}", "Cálculo sobre {}", "Cálculo sobre {}", "{}の計算", "{}的计算", "Calcul sur {}"]),
+    ("calc_none", ["No calculation", "Sin cálculo", "Sem cálculo", "計算なし", "无计算", "Sans calcul"]),
+    ("calc_running", ["Running total", "Total acumulado", "Total acumulado", "累計", "累计", "Total cumulé"]),
+    ("calc_share", ["% of total", "% del total", "% do total", "全体に対する %", "占总计的 %", "% du total"]),
+    ("calc_change", ["Difference from previous", "Diferencia con el anterior", "Diferença do anterior", "前との差", "与前一项的差值", "Écart avec le précédent"]),
+    ("calc_growth", ["% change from previous", "% de cambio respecto al anterior", "Variação % sobre o anterior", "前からの増減率", "较前一项的变化率", "Variation en % sur le précédent"]),
+    ("said_running", ["Running total of {}", "Total acumulado de {}", "Total acumulado de {}", "{}の累計", "{}的累计", "Cumul de {}"]),
+    ("said_share", ["{} (% of total)", "{} (% del total)", "{} (% do total)", "{}（全体に対する %）", "{}（占总计的 %）", "{} (% du total)"]),
+    ("said_change", ["Change in {}", "Cambio en {}", "Variação de {}", "{}の増減", "{}的变化", "Variation de {}"]),
+    ("said_growth", ["% change in {}", "% de cambio en {}", "Variação % de {}", "{}の増減率", "{}的变化率", "Variation en % de {}"]),
+    ("calc_set", ["{a}: {b}.", "{a}: {b}.", "{a}: {b}.", "{a}：{b}。", "{a}：{b}。", "{a} : {b}."]),
+    ("calc_off", ["{a} shows {b} with no calculation.", "{a} muestra {b} sin cálculo.", "{a} mostra {b} sem cálculo.", "{a}は{b}を計算なしで表示します。", "{a}显示{b}，无计算。", "{a} montre {b} sans calcul."]),
     ("page_title", ["This page and the insight's look", "Esta página y el aspecto del insight", "Esta página e a aparência do insight", "このページとインサイトの見た目", "此页面与洞察的外观", "Cette page et l'apparence de l'insight"]),
 ];
 

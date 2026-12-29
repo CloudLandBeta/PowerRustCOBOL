@@ -19,7 +19,7 @@
 
 use cobolt_insight::contrast::{self, card_colors, AA, AAA};
 use cobolt_insight::fields::{added_up, default_query, rebind, set_aggregation, tidy_aggregations, QueryField, Slot};
-use cobolt_insight::model::insight::{Color, Theme, Visual, VisualKind};
+use cobolt_insight::model::insight::{Calculation, Color, Theme, Visual, VisualKind};
 use cobolt_insight::model::semantic::Aggregation;
 use cobolt_insight::model::View3d;
 use cobolt_insight::narrative::{asked, is_starting, starting, text_of, LONGEST};
@@ -68,6 +68,34 @@ pub fn agg_label(agg: Aggregation, t: &Texts) -> &'static str {
     }
 }
 
+/// What the Studio calls a calculation; none is a value as it is.
+fn calc_label(calc: Option<Calculation>, t: &Texts) -> &'static str {
+    word(
+        t.code,
+        match calc {
+            None => "calc_none",
+            Some(Calculation::Running) => "calc_running",
+            Some(Calculation::Share) => "calc_share",
+            Some(Calculation::Change) => "calc_change",
+            Some(Calculation::Growth) => "calc_growth",
+        },
+    )
+}
+
+/// The field `label` in place `slot` said as `v` shows it, in the Studio's language: *Average of Revenue*, *Running total
+/// of Revenue*.
+pub fn said_as(v: &Visual, slot: Slot, label: &str, t: &Texts) -> String {
+    let added = v.agg.get(slot.key()).map_or_else(|| label.to_string(), |&agg| t.title_agg.replace("{agg}", agg_label(agg, t)).replace("{m}", label));
+    let Some(calc) = slot.calculation(v) else { return added };
+    let key = match calc {
+        Calculation::Running => "said_running",
+        Calculation::Share => "said_share",
+        Calculation::Change => "said_change",
+        Calculation::Growth => "said_growth",
+    };
+    word(t.code, key).replacen("{}", &added, 1)
+}
+
 /// The aggregation an option's value names: the insight file's own word (`avg`), which is its SQL function's.
 fn agg_named(key: &str) -> Option<Aggregation> {
     AGGREGATIONS.into_iter().find(|a| a.sql().eq_ignore_ascii_case(key))
@@ -91,11 +119,18 @@ fn well_of(measures: bool) -> &'static [Slot] {
     }
 }
 
-/// The fields of a well in order, each with the aggregation the visual chose for it.
-type Held = Vec<(String, Option<Aggregation>)>;
+/// The fields of a well in order, each with what the visual chose for it.
+type Held = Vec<(String, How)>;
+
+/// How a visual adds a field up and what it shows of the totals, where it chose.
+#[derive(Clone, Copy, Default)]
+struct How {
+    agg: Option<Aggregation>,
+    calc: Option<Calculation>,
+}
 
 fn held(v: &Visual, well: &[Slot]) -> Held {
-    well.iter().filter_map(|s| Some((s.get(v)?.to_string(), v.agg.get(s.key()).copied()))).collect()
+    well.iter().filter_map(|s| Some((s.get(v)?.to_string(), How { agg: v.agg.get(s.key()).copied(), calc: v.calc.get(s.key()).copied() }))).collect()
 }
 
 /// How many dimensions and measures `v` has chosen.
@@ -107,10 +142,11 @@ pub fn counts(v: &Visual) -> (usize, usize) {
 fn fill(v: &mut Visual, well: &[Slot], list: &Held) {
     for (i, slot) in well.iter().enumerate() {
         v.agg.remove(slot.key());
+        v.calc.remove(slot.key());
         slot.set(v, list.get(i).map(|(name, _)| name.clone()));
-        if let Some((_, Some(agg))) = list.get(i) {
-            v.agg.insert(slot.key().to_string(), *agg);
-        }
+        let how = list.get(i).map(|(_, how)| *how).unwrap_or_default();
+        v.agg.extend(how.agg.map(|agg| (slot.key().to_string(), agg)));
+        v.calc.extend(how.calc.map(|calc| (slot.key().to_string(), calc)));
     }
 }
 
@@ -122,9 +158,9 @@ fn pack(v: &mut Visual) {
     }
 }
 
-/// Puts `f` last in its well: among the measures it is added up by `carried` (the choice of the chip dragged), else by
+/// Puts `f` last in its well: among the measures it is added up by `carried` (the choices of the chip dragged), else by
 /// its own; a dimension there is counted, the one way it can be added up (T54).
-fn put(v: &mut Visual, measures: bool, f: &QueryField, carried: Option<Aggregation>, t: &Texts) -> Result<(), String> {
+fn put(v: &mut Visual, measures: bool, f: &QueryField, carried: How, t: &Texts) -> Result<(), String> {
     let well = well_of(measures);
     let mut list = held(v, well);
     if list.iter().any(|(name, _)| *name == f.name) {
@@ -133,12 +169,12 @@ fn put(v: &mut Visual, measures: bool, f: &QueryField, carried: Option<Aggregati
     if list.len() == well.len() {
         return Err(word(t.code, if measures { "full_measures" } else { "full_dims" }).replacen("{}", &well.len().to_string(), 1));
     }
-    let agg = match (measures, f.is_measure()) {
-        (true, false) => Some(Aggregation::Count),
+    let how = match (measures, f.is_measure()) {
+        (true, false) => How { agg: Some(Aggregation::Count), ..carried },
         (true, true) => carried,
-        (false, _) => None,
+        (false, _) => How::default(),
     };
-    list.push((f.name.clone(), agg));
+    list.push((f.name.clone(), how));
     fill(v, well, &list);
     Ok(())
 }
@@ -158,6 +194,7 @@ fn said(v: &Visual, kind: Option<VisualKind>, f: &QueryField, t: &Texts) -> Stri
 /// - `drop`: puts field `value` last in well `slot` (`dims` or `measures`), taking the chip out of its place `from`.
 /// - `remove`, `up`: takes the field in place `slot` out, or moves it one place up.
 /// - `agg`: how the field in place `slot` is added up (`sum`, `avg`, `min`, `max`, `count`).
+/// - `calc`: what is shown of its totals (`running`, `share`, `change`, `growth`; empty for the totals).
 fn change_wells(v: &mut Visual, kind: Option<VisualKind>, fields: &[QueryField], what: &str, value: &str, slot: Option<&str>, from: Option<&str>, t: &Texts) -> Result<Option<Vec<String>>, String> {
     let place = |key: Option<&str>| key.and_then(Slot::from_key).ok_or("\"slot\": one of dim, dim2, measure, measure2, measure3");
     let label = |name: &str| fields.iter().find(|f| f.name == name).map_or(name.to_string(), |f| f.label.clone());
@@ -175,7 +212,7 @@ fn change_wells(v: &mut Visual, kind: Option<VisualKind>, fields: &[QueryField],
                 }
                 notes.push(word(t.code, "removed").replacen("{}", &f.label, 1));
             } else {
-                put(v, f.is_measure(), f, None, t)?;
+                put(v, f.is_measure(), f, How::default(), t)?;
                 notes.push(said(v, kind, f, t));
             }
         }
@@ -189,7 +226,7 @@ fn change_wells(v: &mut Visual, kind: Option<VisualKind>, fields: &[QueryField],
             if f.is_measure() && !measures {
                 return Err(word(t.code, "only_measures").replacen("{}", &f.label, 1));
             }
-            let mut carried = None;
+            let mut carried = How::default();
             let mut next = v.clone();
             if let Some(left) = from.and_then(Slot::from_key) {
                 let well = well_of(left.wants_measure());
@@ -231,6 +268,20 @@ fn change_wells(v: &mut Visual, kind: Option<VisualKind>, fields: &[QueryField],
             }
             set_aggregation(v, s, agg, fields);
             notes.push(t.agg_changed.replace("{slot}", shown).replace("{agg}", agg_label(agg, t)).replace("{field}", &f.label));
+        }
+        "calc" => {
+            let s = place(slot).ok().filter(|s| s.wants_measure()).ok_or("\"slot\": one of measure, measure2, measure3")?;
+            let k = kind.unwrap_or(VisualKind::Table);
+            let shown = slot_label(k, s, t);
+            let name = label(s.get(v).ok_or_else(|| t.rb_needs.replace("{slot}", shown))?);
+            if value.is_empty() {
+                v.calc.remove(s.key());
+                notes.push(word(t.code, "calc_off").replace("{a}", shown).replace("{b}", &name));
+            } else {
+                let calc = Calculation::offered(k).iter().copied().find(|c| c.key() == value).ok_or_else(|| format!("{value} is not a calculation of this visual"))?;
+                v.calc.insert(s.key().to_string(), calc);
+                notes.push(word(t.code, "calc_set").replace("{a}", shown).replace("{b}", &said_as(v, s, &name, t)));
+            }
         }
         _ => return Ok(None),
     }
@@ -601,6 +652,16 @@ fn chip(out: &mut String, target: &Target, slot: Slot, up: bool, fields: &[Query
         }
         out.push_str("</div>");
     }
+    let calcs = target.kind().filter(|k| Slot::drawn(*k).contains(&slot) && slot.wants_measure() && v.dim.is_some()).map_or(&[][..], Calculation::offered);
+    if !calcs.is_empty() {
+        let now = slot.calculation(v);
+        let aria = esc(&word(t.code, "calc_on").replacen("{}", shown, 1));
+        out.push_str(&format!("<div class=\"chip-row\"><select class=\"calc\" data-change=\"calc\" data-slot=\"{}\" aria-label=\"{aria}\" title=\"{aria}\"{off}>", slot.key()));
+        for c in std::iter::once(None).chain(calcs.iter().copied().map(Some)) {
+            out.push_str(&format!("<option value=\"{}\"{}>{}</option>", c.map_or("", Calculation::key), if c == now { " selected" } else { "" }, esc(calc_label(c, t))));
+        }
+        out.push_str("</select></div>");
+    }
     out.push_str("</div>");
 }
 
@@ -629,7 +690,8 @@ pub fn finish(v: &mut Visual, fields: &[QueryField], t: &Texts) {
     if v.kind == VisualKind::Narrative && v.text.as_deref().is_none_or(is_starting) {
         v.text = Some(starting(t.code, v.dim.is_some(), v.measure.is_some()).to_string()).filter(|s| !s.is_empty());
     }
-    v.captions = v.agg.iter().map(|(key, &agg)| (key.clone(), t.title_agg.replace("{agg}", agg_label(agg, t)).replace("{m}", "{}"))).collect();
+    let own = |s: &Slot| v.agg.contains_key(s.key()) || s.calculation(v).is_some();
+    v.captions = MEASURES.into_iter().filter(own).map(|s| (s.key().to_string(), said_as(v, s, "{}", t))).collect();
 }
 
 /// Applies `what` = `value` to visual `visual`, or to the theme when no visual is given. Beside the wells' changes
@@ -684,13 +746,14 @@ pub fn change(doc: &Doc, visual: Option<&str>, what: &str, value: &str, slot: Op
             notes.push(word(t.code, "now").replacen("{}", kind_label(kind, t), 1));
             fields
         }
-        "toggle" | "drop" | "remove" | "up" | "agg" => {
+        "toggle" | "drop" | "remove" | "up" | "agg" | "calc" => {
             let fields = fields_of(doc, &v.query)?;
             let old = v.kind;
             // A count nobody chose makes room for a measure, and follows the words when they change.
             if counts_words(&v) && !(if what == "drop" { from } else { slot }).is_some_and(|s| s.starts_with("measure")) {
                 v.measure = None;
                 v.agg.remove(Slot::Measure.key());
+                v.calc.remove(Slot::Measure.key());
             }
             notes.extend(change_wells(&mut v, Some(old), &fields, what, value, slot, from, t)?.unwrap_or_default());
             if missing(old, &v, t).is_some() {

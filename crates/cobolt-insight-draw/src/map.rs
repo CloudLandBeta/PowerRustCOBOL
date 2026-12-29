@@ -119,7 +119,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
 
     let mut out = cx.svg_open("map");
     out.push_str(&cx.defs(0));
-    out.push_str(&scale(cx, &heat, &g.measure));
+    out.push_str(&scale(cx, &heat, &g.measure, g.sign));
 
     // As large as the card lets it be, in its middle.
     let (wide, high) = (f64::from(area.size.0), f64::from(area.size.1));
@@ -161,7 +161,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
             None => rgba(contrast::blend(rgb3(heat.at(value)), rgb3(empty), along)),
         };
         let name = &found.names[0];
-        let tip = format!("{}: {}", found.names.join(" + "), full(value));
+        let tip = format!("{}: {}{}", found.names.join(" + "), full(value), g.sign);
         let small = of.2 - of.0 < SEEN && of.3 - of.1 < SEEN;
         let shape = if small { format!("<circle cx=\"{}\" cy=\"{}\" r=\"{DOT}\"", num((of.0 + of.2) / 2.0), num((of.1 + of.3) / 2.0)) } else { format!("<path d=\"{path}\"") };
         let mark = format!("{shape} data-key=\"{}\" fill=\"{}\"{}{}><title>{}</title></{}>", esc(name), rgb(color), p.marks.fill_opacity(), cx.class("pr-iv-mark", name), esc(&tip), if small { "circle" } else { "path" });
@@ -179,8 +179,8 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
         let (ink, class) = cx.text_over("pr-iv-label pr-iv-on", name, &[(color, p.marks.opacity)]);
         let mid = (left + right) / 2.0;
         let tall = of.3 - of.1 > 2.0 * NAME + 8.0;
-        let number = said(cx.count_at(was, value, nth - 1, known), room).filter(|_| tall);
-        let full_width = said(value, room).map_or(0.0, |n| text_width(&n, VALUE));
+        let number = said(cx.count_at(was, value, nth - 1, known), g.sign, room).filter(|_| tall);
+        let full_width = said(value, g.sign, room).map_or(0.0, |n| text_width(&n, VALUE));
         let short = (!short.is_empty() && *short != title && text_width(short, NAME) <= room).then(|| short.to_string());
         words.push(Words { size: (of.2 - of.0) * (of.3 - of.1), at: (mid, y), name: title, short, value: number.map(|n| (n, full_width)), ink, class });
     }

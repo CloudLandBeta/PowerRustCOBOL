@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.329 — 2026-12-26
+
+**New: a visual can show a running total, a share or a difference instead of its totals.**
+
+- In **Field wells**, the chip of a measure has a second list: *Running total*, *% of total*, *Difference from previous* and *% change from previous*. A treemap and a map have *% of total*.
+- With a second dimension, each of its values has its own running total and its own differences. *Table calculations* in the guide says how each one is worked out.
+- The Backend calculates, over everything the filters leave, before *Show first* cuts the list. Percentages have a `%` on the axis, in the labels, in tables and on paper.
+- Titles, legends and headers say the calculation, in the language of the Studio: *Running total of Revenue by Month*.
+- Build the Backend again, and publish the insight, to have it.
+
 ## 2.1.328 — 2026-12-26
 
 **New: the database adds up the numbers of an insight on a large SQL table.**

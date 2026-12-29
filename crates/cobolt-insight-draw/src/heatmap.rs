@@ -72,9 +72,9 @@ impl Heat {
 }
 
 /// The scale above the picture: the measure, the lowest value, its colors, the highest.
-pub(super) fn scale(cx: &Cx, heat: &Heat, measure: &str) -> String {
+pub(super) fn scale(cx: &Cx, heat: &Heat, measure: &str, sign: &str) -> String {
     let (w, p) = (cx.w, cx.paint);
-    let (lo, hi) = (compact(heat.lo), compact(heat.hi));
+    let (lo, hi) = (format!("{}{sign}", compact(heat.lo)), format!("{}{sign}", compact(heat.hi)));
     let name = fit(measure, SIZE, (w - 16.0 - 90.0 - text_width(&lo, SIZE) - text_width(&hi, SIZE)).max(0.0));
     let mut out = String::from("<g class=\"pr-iv-legend\">");
     let mut x = 8.0;
@@ -96,8 +96,8 @@ pub(super) fn scale(cx: &Cx, heat: &Heat, measure: &str) -> String {
 }
 
 /// `v` in full when that fits `room`, else short, else nothing.
-pub(super) fn said(v: f64, room: f64) -> Option<String> {
-    [full(v), compact(v)].into_iter().find(|s| text_width(s, VALUE) <= room)
+pub(super) fn said(v: f64, sign: &str, room: f64) -> Option<String> {
+    [full(v), compact(v)].into_iter().map(|s| s + sign).find(|s| text_width(s, VALUE) <= room)
 }
 
 pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
@@ -114,7 +114,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
     // Its cells' colors are their values: a look's gradients are not drawn on them, its shadow and glow are.
     out.push_str(&cx.defs(0));
 
-    out.push_str(&scale(cx, &heat, &g.measure));
+    out.push_str(&scale(cx, &heat, &g.measure, g.sign));
 
     let side = g.series.iter().map(|s| text_width(s, SIZE)).fold(0.0, f64::max).min(w * 0.3);
     let plot = (8.0 + side + 6.0, 26.0, w - 8.0, h - 8.0 - SIZE - 6.0);
@@ -150,10 +150,10 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
                 rgb(color),
                 p.marks.fill_opacity(),
                 cx.class("pr-iv-mark", cat),
-                esc(&format!("{cat} · {}: {}", g.series[si], full(v)))
+                esc(&format!("{cat} · {}: {}{}", g.series[si], full(v), g.sign))
             );
             if cx.visual.labels && rh >= VALUE + 4.0 {
-                if let Some(s) = said(cx.count_at(was, v, ci, n), rw - 6.0) {
+                if let Some(s) = said(cx.count_at(was, v, ci, n), g.sign, rw - 6.0) {
                     let (ink, class) = cx.text_over("pr-iv-label pr-iv-on", cat, &[(color, p.marks.opacity)]);
                     let to = if p.marks.effects() { &mut labels } else { &mut out };
                     to.push_str(&label(mx, my + 3.5, "middle", VALUE, ink, &s, &class));

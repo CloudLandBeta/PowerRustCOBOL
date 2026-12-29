@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use crate::model::semantic::Better;
-use crate::model::{Aggregation, Column, ColumnType, DataSource, Insight, LogicalTable, Query, SemanticModel, Visual, VisualKind};
+use crate::model::{Aggregation, Calculation, Column, ColumnType, DataSource, Insight, LogicalTable, Query, SemanticModel, Visual, VisualKind};
 use crate::flow::{Curated, Role};
 use crate::formula::EvalContext;
 use crate::sql::{self, ColumnRef, Columns, SelectItem, TableRef};
@@ -546,6 +546,12 @@ impl Slot {
         added_up(fields.iter().find(|f| f.name == name)?.kind, v.agg.get(self.key()).copied())
     }
 
+    /// What `v` shows of the totals in this slot, when it is something else than them and its kind has a use for it.
+    pub fn calculation(self, v: &Visual) -> Option<Calculation> {
+        let how = *v.calc.get(self.key()).filter(|_| self.wants_measure() && v.dim.is_some())?;
+        self.get(v).filter(|_| Calculation::offered(v.kind).contains(&how)).map(|_| how)
+    }
+
     pub fn get(self, v: &Visual) -> Option<&str> {
         match self {
             Slot::Dim => v.dim.as_deref(),
@@ -711,7 +717,8 @@ pub fn set_aggregation(visual: &mut Visual, slot: Slot, agg: Aggregation, fields
 }
 
 /// Drops the aggregations `visual` no longer needs: on a slot that is not a measure slot, is
-/// empty, holds no field of `fields`, names a measure's own, or is not *count* for a dimension.
+/// empty, holds no field of `fields`, names a measure's own, or is not *count* for a dimension. A calculation goes with its
+/// field.
 pub fn tidy_aggregations(visual: &mut Visual, fields: &[QueryField]) {
     let keep: BTreeMap<String, Aggregation> = visual
         .agg
@@ -728,15 +735,22 @@ pub fn tidy_aggregations(visual: &mut Visual, fields: &[QueryField]) {
         .map(|(k, a)| (k.clone(), *a))
         .collect();
     visual.agg = keep;
-    let agg = &visual.agg;
-    visual.captions.retain(|key, _| agg.contains_key(key));
+    let filled: Vec<&str> = Slot::ALL.iter().filter(|s| s.wants_measure() && s.get(visual).is_some_and(|n| fields.iter().any(|f| f.name == n))).map(|s| s.key()).collect();
+    visual.calc.retain(|key, _| filled.contains(&key.as_str()));
+    let (agg, calc) = (&visual.agg, &visual.calc);
+    visual.captions.retain(|key, _| agg.contains_key(key) || calc.contains_key(key));
 }
 
-/// The name a slot of `visual` shows its field `label` by (T53): said with the visual's own aggregation when the
-/// slot has one (its caption, else [`Aggregation::caption`]), else the label as it is.
+/// The name a slot of `visual` shows its field `label` by (T53): said with the visual's own aggregation and calculation
+/// when the slot has one (its caption, else [`Aggregation::caption`] and [`Calculation::caption`]), else the label as it is.
 pub fn slot_caption(visual: &Visual, key: &str, label: &str) -> String {
-    match visual.agg.get(key) {
-        Some(agg) => visual.captions.get(key).map(String::as_str).unwrap_or(agg.caption()).replacen("{}", label, 1),
-        None => label.to_string(),
+    let (agg, calc) = (visual.agg.get(key), Slot::from_key(key).and_then(|s| s.calculation(visual)));
+    if agg.is_none() && calc.is_none() {
+        return label.to_string();
     }
+    if let Some(own) = visual.captions.get(key) {
+        return own.replacen("{}", label, 1);
+    }
+    let added = agg.map_or_else(|| label.to_string(), |a| a.caption().replacen("{}", label, 1));
+    calc.map_or_else(|| added.clone(), |c| c.caption().replacen("{}", &added, 1))
 }

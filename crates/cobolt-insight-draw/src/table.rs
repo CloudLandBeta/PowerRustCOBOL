@@ -17,7 +17,8 @@ use cobolt_insight::player::Answered;
 use super::{column, esc, full, measured, num, number, rgb, text, Cx};
 
 /// The table's columns: where each is in the answer, its heading, and whether it holds a measure.
-fn columns(cx: &Cx, a: &Answered) -> Result<Vec<(usize, String, bool)>, String> {
+/// The columns: their place in the answer, their name, and for a measure what follows its values.
+fn columns(cx: &Cx, a: &Answered) -> Result<Vec<(usize, String, Option<&'static str>)>, String> {
     let v = cx.visual;
     let slots: Vec<(&str, bool)> = [(v.dim.as_deref(), false), (v.dim2.as_deref(), false), (v.measure.as_deref(), true), (v.measure2.as_deref(), true), (v.measure3.as_deref(), true)]
         .into_iter()
@@ -26,11 +27,12 @@ fn columns(cx: &Cx, a: &Answered) -> Result<Vec<(usize, String, bool)>, String> 
     if slots.is_empty() {
         return Err("Choose the table's columns.".into());
     }
-    slots.iter().map(|(n, m)| Ok(if *m { (measured(v, a, n)?, cx.named(n), true) } else { (column(a, n)?, cx.label(n), false) })).collect()
+    slots.iter().map(|(n, m)| Ok(if *m { (measured(v, a, n)?, cx.named(n), Some(cx.sign(n))) } else { (column(a, n)?, cx.label(n), None) })).collect()
 }
 
-fn shown(cell: &serde_json::Value, measure: bool) -> String {
-    if measure { number(cell).map_or_else(|| "—".to_string(), full) } else { text(cell) }
+fn shown(cell: &serde_json::Value, measure: Option<&str>) -> String {
+    let Some(sign) = measure else { return text(cell) };
+    number(cell).map_or_else(|| "—".to_string(), |v| full(v) + sign)
 }
 
 pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
@@ -42,7 +44,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
     // classes with the card's colors, which the host sets as `--pr-iv-ink`, `--pr-iv-muted` and `--pr-iv-rule`.
     let mut out = format!("<table class=\"pr-iv pr-iv-table\" aria-label=\"{}\"><thead><tr>", esc(&v.title));
     for (_, name, measure) in &cols {
-        let _ = write!(out, "<th scope=\"col\"{}>{}</th>", if *measure { " class=\"pr-iv-num\"" } else { "" }, esc(name));
+        let _ = write!(out, "<th scope=\"col\"{}>{}</th>", if measure.is_some() { " class=\"pr-iv-num\"" } else { "" }, esc(name));
     }
     out.push_str("</tr></thead><tbody>");
     for row in &a.rows {
@@ -52,7 +54,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
         let _ = write!(out, "<tr class=\"{class}\" data-key=\"{}\">", esc(&k));
         for (i, _, measure) in &cols {
             let cell = &row[*i];
-            let _ = write!(out, "<td{}>{}</td>", if *measure { " class=\"pr-iv-num\"" } else { "" }, esc(&shown(cell, *measure)));
+            let _ = write!(out, "<td{}>{}</td>", if measure.is_some() { " class=\"pr-iv-num\"" } else { "" }, esc(&shown(cell, *measure)));
         }
         out.push_str("</tr>");
     }
@@ -86,7 +88,7 @@ pub(super) fn printed(cx: &Cx, a: &Answered) -> Result<String, String> {
         for (n, (_, _, measure)) in cols.iter().enumerate() {
             let w = wants[n] * stretch;
             let said = cut(&cells(n), w - 2.0 * PAD, SIZE, bold);
-            let (at, anchor) = if *measure { (x + w - PAD, " text-anchor=\"end\"") } else { (x + PAD, "") };
+            let (at, anchor) = if measure.is_some() { (x + w - PAD, " text-anchor=\"end\"") } else { (x + PAD, "") };
             let _ = write!(out, "<text x=\"{}\" y=\"{}\"{anchor} font-size=\"{SIZE}\"{} fill=\"{}\">{}</text>", num(at), num(below - 7.0), if bold { " font-weight=\"600\"" } else { "" }, rgb(color), esc(&said));
             x += w;
         }

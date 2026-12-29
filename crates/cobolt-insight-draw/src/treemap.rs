@@ -104,7 +104,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
             p.fill(*ci),
             p.marks.fill_opacity(),
             cx.class("pr-iv-mark", cat),
-            esc(&format!("{cat}: {} ({}%)", full(*v), full((v / sum * 1000.0).round() / 10.0)))
+            esc(&if g.sign.is_empty() { format!("{cat}: {} ({}%)", full(*v), full((v / sum * 1000.0).round() / 10.0)) } else { format!("{cat}: {}{}", full(*v), g.sign) })
         );
         // The name, and the value under it, where the tile has the room.
         let name = fit(cat, NAME, w - 12.0);
@@ -116,8 +116,8 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
         to.push_str(&label(x + 6.0, y + NAME + 4.0, "start", NAME, ink, &name, &format!(" font-weight=\"600\"{class}")));
         if cx.visual.labels && h >= NAME + VALUE + 14.0 {
             let said = cx.count_at(was.map(|(_, v, _)| *v), *v, rank, now.len());
-            let whole = full(said);
-            let said = if text_width(&whole, VALUE) <= w - 12.0 { whole } else { compact(said) };
+            let whole = full(said) + g.sign;
+            let said = if text_width(&whole, VALUE) <= w - 12.0 { whole } else { compact(said) + g.sign };
             if text_width(&said, VALUE) <= w - 12.0 {
                 to.push_str(&label(x + 6.0, y + NAME + VALUE + 8.0, "start", VALUE, ink, &said, &class));
             }

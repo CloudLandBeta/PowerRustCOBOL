@@ -354,11 +354,17 @@ impl Cx<'_> {
         let label = self.label(name);
         let v = self.visual;
         for slot in [Slot::Measure, Slot::Measure2, Slot::Measure3] {
-            if slot.get(v) == Some(name) && v.agg.contains_key(slot.key()) {
+            if slot.get(v) == Some(name) && (v.agg.contains_key(slot.key()) || slot.calculation(v).is_some()) {
                 return slot_caption(v, slot.key(), &label);
             }
         }
         label
+    }
+
+    /// What is written after a value of field `name`: `%` when the visual shows it as a percentage.
+    pub fn sign(&self, name: &str) -> &'static str {
+        let of = |s: &Slot| s.calculation(self.visual).is_some_and(|c| c.percent());
+        if Slot::ALL.iter().any(|s| s.get(self.visual) == Some(name) && of(s)) { "%" } else { "" }
     }
 
     /// Which way field `name` is good (the model's *Better when*); up when the page does not say.
@@ -512,6 +518,9 @@ pub(crate) struct Grid {
     pub reference: Option<Vec<Option<f64>>>,
     pub measure: String,
     pub reference_label: String,
+    /// What is written after a value and after a reference ([`Cx::sign`]).
+    pub sign: &'static str,
+    pub reference_sign: &'static str,
 }
 
 impl Grid {
@@ -567,6 +576,8 @@ impl Grid {
             reference: r.map(|_| reference),
             measure: cx.named(measure),
             reference_label: v.measure2.as_deref().map(|n| cx.named(n)).unwrap_or_default(),
+            sign: cx.sign(measure),
+            reference_sign: v.measure2.as_deref().map(|n| cx.sign(n)).unwrap_or_default(),
         })
     }
 
@@ -647,6 +658,8 @@ pub(crate) struct Scale {
     pub hi: f64,
     pub ticks: Vec<f64>,
     unit: (f64, &'static str),
+    /// What follows every number of the axis.
+    sign: &'static str,
 }
 
 impl Scale {
@@ -697,16 +710,21 @@ impl Scale {
         } else {
             (1.0, "")
         };
-        Scale { lo, hi, ticks, unit }
+        Scale { lo, hi, ticks, unit, sign: "" }
+    }
+
+    /// This axis with `sign` after its numbers.
+    pub fn signed(self, sign: &'static str) -> Scale {
+        Scale { sign, ..self }
     }
 
     /// `v` in the axis's unit, one decimal at most: `5K`, `12.5K`.
     pub fn short(&self, v: f64) -> String {
         if self.unit.0 == 1.0 || v == 0.0 {
-            return full(v);
+            return format!("{}{}", full(v), self.sign);
         }
         let x = ((v / self.unit.0) * 10.0).round() / 10.0;
-        format!("{}{}", full(x), self.unit.1)
+        format!("{}{}{}", full(x), self.unit.1, self.sign)
     }
 
     /// The label of the axis's tick `t`: as [`Scale::short`], with the decimals its step needs, so no two ticks read alike.
@@ -720,12 +738,12 @@ impl Scale {
         if needed <= least || t.abs() < step.abs() * self.unit.0 * 1e-6 {
             return self.short(t);
         }
-        format!("{}{}", decimals(t / self.unit.0, needed.min(9)), self.unit.1)
+        format!("{}{}{}", decimals(t / self.unit.0, needed.min(9)), self.unit.1, self.sign)
     }
 
     /// A value's label: in full when it fits in `room` pixels at `size`, else in the axis's unit.
     pub fn value_label(&self, v: f64, size: f64, room: f64) -> String {
-        let whole = full(v);
+        let whole = format!("{}{}", full(v), self.sign);
         if text_width(&whole, size) <= room {
             whole
         } else {

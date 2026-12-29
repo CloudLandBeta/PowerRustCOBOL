@@ -41,7 +41,7 @@ pub fn explain(visual: &Visual, fields: &[super::PageField], answer: &Answered) 
     if visual.kind == VisualKind::Narrative {
         return super::narrative::explained(&cx, answer);
     }
-    let mut facts = Facts { a: answer, out: Vec::new() };
+    let mut facts = Facts { a: answer, out: Vec::new(), sign: visual.measure.as_deref().map(|n| cx.sign(n)).unwrap_or_default() };
     match (visual.kind, &visual.dim) {
         (VisualKind::Scatter, _) => scatter(&cx, &mut facts)?,
         (VisualKind::Cloud, Some(dim)) if visual.split => of_text(&cx, dim, &mut facts)?,
@@ -55,16 +55,23 @@ pub fn explain(visual: &Visual, fields: &[super::PageField], answer: &Answered) 
     // The field each column adds up, when it is a measure slot's.
     let slots = [&visual.measure, &visual.measure2, &visual.measure3];
     let measures: Vec<Option<&str>> = (0..answer.columns.len()).map(|i| slots.into_iter().flatten().map(String::as_str).find(|n| measured(visual, answer, n) == Ok(i))).collect();
-    let cell = |(v, m): (&Value, &Option<&str>)| if m.is_some() { number(v).map_or_else(|| "—".into(), full) } else { text(v) };
+    let cell = |(v, m): (&Value, &Option<&str>)| m.map_or_else(|| text(v), |n| number(v).map_or_else(|| "—".into(), |v| full(v) + cx.sign(n)));
     Ok(Explained { facts: facts.out, columns: answer.columns.iter().zip(&measures).map(|(c, m)| m.map_or_else(|| cx.label(c), |n| cx.named(n))).collect(), rows: answer.rows.iter().map(|r| r.iter().zip(&measures).map(cell).collect()).collect() })
 }
 
 struct Facts<'a> {
     a: &'a Answered,
     out: Vec<Fact>,
+    /// What follows the values told of ([`Cx::sign`]).
+    sign: &'static str,
 }
 
 impl Facts<'_> {
+    /// A value of the measure, as people read it.
+    fn of(&self, v: f64) -> String {
+        full(v) + self.sign
+    }
+
     fn say(&mut self, text: String, rows: impl IntoIterator<Item = usize>) {
         let mut rows: Vec<usize> = rows.into_iter().collect();
         rows.sort_unstable();
@@ -104,8 +111,11 @@ fn items(a: &Answered, m: usize, name: impl Fn(&[Value]) -> String) -> (Vec<Item
     (out, blank)
 }
 
-/// The measure of the slot `key` adds up.
+/// The measure of the slot `key` adds up. What is calculated from totals does not: two shares do, but the whole says it.
 fn adds(cx: &Cx, key: &str, name: &str) -> bool {
+    if Slot::from_key(key).is_some_and(|s| s.calculation(cx.visual).is_some()) {
+        return false;
+    }
     let own = || cx.fields.iter().find(|f| f.name.eq_ignore_ascii_case(name)).and_then(|f| if let FieldKind::Measure(agg) = f.kind { Some(agg) } else { None });
     matches!(cx.visual.agg.get(key).copied().or_else(own), Some(Aggregation::Sum | Aggregation::Count))
 }
@@ -232,13 +242,13 @@ fn highest(items: &[Item]) -> usize {
 /// The highest and the lowest. The ones that read the same share the place.
 fn ends(name: &str, found: &[Item], total: Option<f64>, facts: &mut Facts) {
     if found.len() < 2 {
-        facts.all(format!("{name} is {} for {}.", full(found[0].value), found[0].name));
+        facts.all(format!("{name} is {} for {}.", facts.of(found[0].value), found[0].name));
         return;
     }
     let max = found[highest(found)].value;
     let min = found.iter().map(|x| x.value).fold(f64::INFINITY, f64::min);
     if same(max, min) {
-        facts.all(format!("{name} is the same for all of them: {}.", full(max)));
+        facts.all(format!("{name} is the same for all of them: {}.", facts.of(max)));
         return;
     }
     for (value, word) in [(max, "highest"), (min, "lowest")] {
@@ -250,7 +260,7 @@ fn ends(name: &str, found: &[Item], total: Option<f64>, facts: &mut Facts) {
         };
         let share = total.map(|t| format!(", {} of the total{}", percent(value / t), if at.len() > 1 { " each" } else { "" })).unwrap_or_default();
         let is = if at.len() > 1 { "share" } else { "has" };
-        facts.say(format!("{who} {is} the {word} {name}: {}{share}.", full(value)), at.iter().flat_map(|x| x.rows.iter().copied()));
+        facts.say(format!("{who} {is} the {word} {name}: {}{share}.", facts.of(value)), at.iter().flat_map(|x| x.rows.iter().copied()));
     }
 }
 
@@ -273,16 +283,17 @@ fn few(name: &str, found: &[Item], total: f64, facts: &mut Facts) {
 
 /// From the first period to the last, and the largest step between two that follow each other.
 fn over_time(name: &str, found: &[&Item], facts: &mut Facts) {
+    let sign = facts.sign;
     let went = |from: f64, to: f64| {
         let by = to - from;
-        // A percentage of what is zero or below says nothing.
-        let part = if from > 0.0 { format!(" ({})", percent(by / from)) } else { String::new() };
+        // A percentage of what is zero or below says nothing, and one of a percentage is misread.
+        let part = if !sign.is_empty() { " points".to_string() } else if from > 0.0 { format!(" ({})", percent(by / from)) } else { String::new() };
         format!("{} by {}{part}", if by > 0.0 { "rose" } else { "fell" }, full(by.abs()))
     };
     let both = |a: &Item, b: &Item| a.rows.iter().chain(&b.rows).copied().collect::<Vec<_>>();
     let (first, last) = (found[0], found[found.len() - 1]);
     let change = if same(first.value, last.value) { "ended where it started".to_string() } else { went(first.value, last.value) };
-    facts.say(format!("From {} to {}, {name} {change}: {} to {}.", first.name, last.name, full(first.value), full(last.value)), both(first, last));
+    facts.say(format!("From {} to {}, {name} {change}: {} to {}.", first.name, last.name, facts.of(first.value), facts.of(last.value)), both(first, last));
     let step = found.windows(2).reduce(|best, w| if (w[1].value - w[0].value).abs() > (best[1].value - best[0].value).abs() { w } else { best });
     if let Some([a, b]) = step.filter(|w| !same(w[0].value, w[1].value)) {
         facts.say(format!("The largest step was from {} to {}: it {}.", a.name, b.name, went(a.value, b.value)), both(a, b));
@@ -307,7 +318,7 @@ fn reference(cx: &Cx, name: &str, other: &str, d: usize, found: &[Item], facts: 
     let widest = pairs.iter().reduce(|best, p| if (p.0.value - p.1).abs() > (best.0.value - best.1).abs() { p } else { best });
     if let Some((x, t)) = widest.filter(|(x, t)| pairs.len() > 1 && !same(x.value, *t)) {
         let side = if x.value > *t { "above" } else { "below" };
-        facts.say(format!("The widest gap is {}: {name} is {}, {} {side} its {label}.", x.name, full(x.value), full((x.value - t).abs())), rows(x));
+        facts.say(format!("The widest gap is {}: {name} is {}, {} {side} its {label}.", x.name, facts.of(x.value), full((x.value - t).abs())), rows(x));
     }
     Ok(())
 }
@@ -389,6 +400,30 @@ mod tests {
 
     fn is(got: &[(String, Vec<usize>)], want: &[(&str, &[usize])]) {
         assert_eq!(got, want.iter().map(|(t, r)| (t.to_string(), r.to_vec())).collect::<Vec<_>>().as_slice());
+    }
+
+    /// A share and a difference in percent are told and drawn with their sign, and nothing is said of their sum.
+    #[test]
+    fn a_calculated_percentage_has_its_sign_wherever_it_is_written() {
+        let got = said(json!({ "dim": "region", "measure": "revenue", "calc": { "measure": "share" } }), &["region", "revenue"], json!([["North", 60], ["South", 30], ["East", 10]]));
+        is(&got, &[("North has the highest Revenue (% of total): 60%.", &[0]), ("East has the lowest Revenue (% of total): 10%.", &[2])]);
+        let got = said(json!({ "type": "line", "dim": "month", "measure": "revenue", "calc": { "measure": "growth" } }), &["month", "revenue"], json!([["Jan", null], ["Feb", 5], ["Mar", 12.5], ["Apr", 2]]));
+        assert_eq!(got[0].0, "From Feb to Apr, % change in Revenue fell by 3 points: 5% to 2%.");
+
+        for kind in ["column", "bar", "line", "area", "table", "heatmap", "bar3d", "treemap"] {
+            let two = matches!(kind, "heatmap" | "bar3d");
+            let mut v = json!({ "id": "v", "type": kind, "title": "V", "query": "q", "dim": "region", "measure": "revenue", "calc": { "measure": "share" }, "layout": {} });
+            let (mut columns, mut rows) = (vec!["region".to_string(), "revenue".into()], json!([["North", 62.5], ["South", 37.5]]));
+            if two {
+                v["dim2"] = json!("channel");
+                (columns, rows) = (vec!["region".into(), "channel".into(), "revenue".into()], json!([["North", "Web", 62.5], ["South", "Web", 37.5]]));
+            }
+            let visual: Visual = serde_json::from_value(v).unwrap();
+            let answer = Answered { status: "00".into(), columns, rows: serde_json::from_value(rows).unwrap(), ..Default::default() };
+            let drawn = super::super::draw(&visual, &[], &answer, 500.0, 300.0, &Paint::for_scheme(cobolt_insight::model::insight::Scheme::default()), &Motion::still()).unwrap().markup;
+            assert!(drawn.contains("62.5%"), "{kind}: {drawn}");
+            assert!(!drawn.contains("62.5<"), "{kind}: {drawn}");
+        }
     }
 
     #[test]

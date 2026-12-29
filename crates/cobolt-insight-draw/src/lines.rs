@@ -44,7 +44,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered, area: bool) -> Result<String, String> 
     let shown = Grid::of(cx, a)?.framed(cx);
     let n = real.cats.len();
     let extent = real.values.iter().flatten().chain(real.reference.iter().flatten()).filter_map(|v| *v).collect::<Vec<_>>();
-    let scale = Scale::of(extent, (cx.h / 50.0).clamp(2.0, 6.0) as usize);
+    let scale = Scale::of(extent, (cx.h / 50.0).clamp(2.0, 6.0) as usize).signed(real.sign);
     let fr = frame(cx, &real, &scale, false);
     let (x0, y0, x1, y1) = fr.plot;
     let p = cx.paint;
@@ -101,7 +101,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered, area: bool) -> Result<String, String> 
             for (ci, point) in points.iter().enumerate() {
                 let (Some((x, y)), Some(v)) = (*point, real.values[si][ci]) else { continue };
                 let cat = &real.cats[ci];
-                let tip = if real.series.len() > 1 { format!("{cat} · {name}: {}", full(v)) } else { format!("{cat}: {}", full(v)) };
+                let tip = if real.series.len() > 1 { format!("{cat} · {name}: {}{}", full(v), real.sign) } else { format!("{cat}: {}{}", full(v), real.sign) };
                 let _ = write!(
                     out,
                     "<circle data-key=\"{}\" cx=\"{}\" cy=\"{}\" r=\"3.5\" fill=\"{}\" stroke=\"{color}\" stroke-width=\"2\"{}><title>{}</title></circle>",

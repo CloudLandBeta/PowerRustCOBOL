@@ -107,7 +107,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
     let shown = Grid::of(cx, a)?.in_order(cx, a)?.framed(cx);
     let (w, h, p) = (cx.w, cx.h, cx.paint);
     let (n, k) = (real.cats.len(), real.series.len());
-    let axis = Scale::of(real.values.iter().flatten().filter_map(|v| *v), (h / 60.0).clamp(2.0, 5.0) as usize);
+    let axis = Scale::of(real.values.iter().flatten().filter_map(|v| *v), (h / 60.0).clamp(2.0, 5.0) as usize).signed(real.sign);
 
     let (legend_markup, legend_h) = legend(&entries(cx, &real), 8.0, 4.0, w - 16.0, p.ink);
     let tick_w = axis.ticks.iter().map(|t| text_width(&axis.tick(*t), TICK)).fold(0.0, f64::max);
@@ -239,7 +239,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered) -> Result<String, String> {
             poly(&s.outline),
             p.fill(s.si),
             p.marks.fill_opacity(),
-            esc(&format!("{cat} · {}: {}", real.series[s.si], full(s.value))),
+            esc(&format!("{cat} · {}: {}{}", real.series[s.si], full(s.value), real.sign)),
         );
         for (shape, shade) in [(&s.top, "fill=\"#ffffff\" fill-opacity=\"0.28\""), (&s.side, "fill=\"#000000\" fill-opacity=\"0.26\"")] {
             if let Some(shape) = shape {

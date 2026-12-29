@@ -243,3 +243,49 @@ fn exec_every_table_of_a_four_source_statement_has_its_request() {
     assert_eq!(plan.requests[3].fields, ["csat", "cust_id", "month"]);
     println!("T16a: a four-source statement plans one request per source, the WHERE on customers pushed to CUSTMAST");
 }
+
+/// The Backend calculates what a visual shows of its totals: a share of everything, also of the rows *Show first* cuts, a
+/// running total in the order shown, a difference along the axis's own order whatever the visual is sorted by, and
+/// nothing of a masked field.
+#[test]
+fn exec_a_visuals_calculations_replace_its_totals() {
+    let p = project("calc");
+    let (page, donut, _) = ids();
+    let shown = |who: &'static [(&'static str, &'static str)], change: serde_json::Value| {
+        let mut ins: serde_json::Value = serde_json::from_str(SAMPLE).unwrap();
+        let v = ins["pages"][0]["visuals"].as_array_mut().unwrap().iter_mut().find(|v| v["id"] == donut.as_str()).unwrap();
+        for (k, x) in change.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        std::fs::write(p.0.join("insights").join(ID).join("insight.cins"), ins.to_string()).unwrap();
+        let (a, plan) = answer_planned(&p.0, &record(&page, &donut, ""), &claims(who), &[], "cognito:groups", 0, Drafts::Served);
+        assert_eq!(a.status, STATUS_RUN, "{}", a.message);
+        let plan = plan.unwrap();
+        let t = plan.combine(&[data_program(&plan.requests[0], &LEDGER, &LEDGER_ROWS)]).unwrap();
+        serde_json::from_str::<serde_json::Value>(&t.to_json()).unwrap()["rows"].to_string()
+    };
+    let all: &'static [(&'static str, &'static str)] = &[("regions", "*")];
+    let line = |more: serde_json::Value| {
+        let mut v = serde_json::json!({"type": "line", "dim": "month", "measure": "revenue", "sort": "natural", "limit": 0});
+        v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        v
+    };
+    // Jan 999.99, Mar 307.30, Apr 300.30, May 400, Jun -50.05: 1957.54 in all.
+    assert_eq!(shown(all, line(serde_json::json!({}))), r#"[["Jan",999.99],["Mar",307.3],["Apr",300.3],["May",400],["Jun",-50.05]]"#);
+    assert_eq!(shown(all, line(serde_json::json!({"calc": {"measure": "running"}}))), r#"[["Jan",999.99],["Mar",1307.29],["Apr",1607.59],["May",2007.59],["Jun",1957.54]]"#);
+    assert_eq!(
+        shown(all, line(serde_json::json!({"calc": {"measure": "running"}, "sort": "desc", "limit": 2}))),
+        r#"[["Jan",999.99],["May",1399.99]]"#,
+        "the largest first"
+    );
+    assert_eq!(shown(all, line(serde_json::json!({"calc": {"measure": "share"}, "sort": "desc", "limit": 2}))), r#"[["Jan",51.084],["May",20.4338]]"#, "of all five months");
+    assert_eq!(
+        shown(all, line(serde_json::json!({"calc": {"measure": "change"}, "sort": "desc"}))),
+        r#"[["May",99.7],["Apr",-7],["Jun",-450.05],["Mar",-692.69],["Jan",null]]"#,
+        "each from the month before, the largest rise first"
+    );
+    // A kind with no use for it draws the totals, and a masked field stays masked.
+    assert_eq!(shown(all, serde_json::json!({"type": "donut", "calc": {"measure": "running"}, "sort": "desc"})), r#"[["Retail",1150.14],["Web",807.4]]"#);
+    let hidden = shown(&[("regions", "*"), ("cognito:groups", "analysts-ne")], line(serde_json::json!({"measure": "margin", "calc": {"measure": "running"}})));
+    assert_eq!(hidden, r#"[["Jan",null],["Mar",null],["Apr",null],["May",null],["Jun",null]]"#);
+}

@@ -360,13 +360,18 @@ pub struct Visual {
     /// Backend accepts it because the version's own visual names it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub agg: BTreeMap<String, super::semantic::Aggregation>,
-    /// How a legend, a table's header or a reference names the field of a slot in [`Visual::agg`]: a template
+    /// How a legend, a table's header or a reference names the field of a slot in [`Visual::agg`] or [`Visual::calc`]: a template
     /// with `{}` for the field's label, in the language the visual was made in (`"Average of {}"`). Kept only
-    /// beside an aggregation; a slot with an aggregation and no caption is named by [`Aggregation::caption`].
+    /// beside one of them; a slot with one and no caption is named by [`Aggregation::caption`] and [`Calculation::caption`].
     ///
     /// [`Aggregation::caption`]: super::semantic::Aggregation::caption
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub captions: BTreeMap<String, String>,
+    /// What a measure slot shows of its totals, by the slot's key: a running total, a share, a difference
+    /// ([`Calculation`]). A kind it says nothing on draws the totals as they are, and the choice stays for the kind that
+    /// has a use for it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub calc: BTreeMap<String, Calculation>,
     #[serde(default)]
     pub sort: Sort,
     /// Show the first `limit` rows only; 0 shows all.
@@ -418,6 +423,60 @@ impl Visual {
     /// Where a 3D chart is seen from: an angle that can be drawn, whatever the file says.
     pub fn seen_from(&self) -> View3d {
         self.view.unwrap_or(View3d::START).kept()
+    }
+}
+
+/// What a value shows of the totals of its visual's groups, worked out from the other groups ([`crate::calc`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Calculation {
+    /// The total so far, in the order the visual shows.
+    Running,
+    /// The percentage it is of the whole.
+    Share,
+    /// How much it is above or below the one before it on the axis.
+    Change,
+    /// The same, as a percentage of the one before.
+    Growth,
+}
+
+impl Calculation {
+    pub const ALL: [Calculation; 4] = [Calculation::Running, Calculation::Share, Calculation::Change, Calculation::Growth];
+
+    /// The word the insight file has for it.
+    pub fn key(self) -> &'static str {
+        match self {
+            Calculation::Running => "running",
+            Calculation::Share => "share",
+            Calculation::Change => "change",
+            Calculation::Growth => "growth",
+        }
+    }
+
+    /// How a field calculated this way is named when the visual carries no caption of its own, as
+    /// [`Aggregation::caption`](super::semantic::Aggregation::caption) does.
+    pub fn caption(self) -> &'static str {
+        match self {
+            Calculation::Running => "Running total of {}",
+            Calculation::Share => "{} (% of total)",
+            Calculation::Change => "Change in {}",
+            Calculation::Growth => "% change in {}",
+        }
+    }
+
+    /// Its values are percentages.
+    pub fn percent(self) -> bool {
+        matches!(self, Calculation::Share | Calculation::Growth)
+    }
+
+    /// The ones a visual of `kind` has a use for: all of them where the first dimension is an axis with an order, a share
+    /// alone where its values are places or tiles. A donut's slices are shares already.
+    pub fn offered(kind: VisualKind) -> &'static [Calculation] {
+        match kind {
+            VisualKind::Column | VisualKind::Bar | VisualKind::Line | VisualKind::Area | VisualKind::Table | VisualKind::Heatmap | VisualKind::Bar3d => &Calculation::ALL,
+            VisualKind::Treemap | VisualKind::Map => &[Calculation::Share],
+            VisualKind::Kpi | VisualKind::Gauge | VisualKind::Donut | VisualKind::Scatter | VisualKind::Cloud | VisualKind::Narrative => &[],
+        }
     }
 }
 

@@ -45,7 +45,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered, horizontal: bool) -> Result<String, St
             extent.push(r);
         }
     }
-    let scale = Scale::of(extent, if horizontal { (cx.w / 90.0).clamp(2.0, 6.0) as usize } else { (cx.h / 50.0).clamp(2.0, 6.0) as usize });
+    let scale = Scale::of(extent, if horizontal { (cx.w / 90.0).clamp(2.0, 6.0) as usize } else { (cx.h / 50.0).clamp(2.0, 6.0) as usize }).signed(real.sign);
     let fr = frame(cx, &real, &scale, horizontal);
     let plot = fr.plot;
     let (x0, y0, x1, y1) = plot;
@@ -76,7 +76,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered, horizontal: bool) -> Result<String, St
             };
             // One bar to a category, of one series or of several stacked: in the middle of its slot, where its label is.
             let (x, y, bw, bh) = bar_rect(plot, horizontal, true, k, n, base, top, si, ci);
-            let tip = if stacked { format!("{cat} · {}: {}", real.series[si], full(real_v)) } else { format!("{cat}: {}", full(real_v)) };
+            let tip = if stacked { format!("{cat} · {}: {}{}", real.series[si], full(real_v), real.sign) } else { format!("{cat}: {}{}", full(real_v), real.sign) };
             let _ = write!(
                 out,
                 "<rect data-key=\"{}\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"{}\" fill=\"{}\"{}{}><title>{}</title></rect>",
@@ -99,7 +99,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered, horizontal: bool) -> Result<String, St
                     let (end, anchor) = if v >= 0.0 { (x + bw + 4.0, "start") } else { (x - 4.0, "end") };
                     let s = scale.value_label(said, 10.0, if v >= 0.0 { cx.w - 4.0 - end } else { end - x0 });
                     // A bar that leaves its number no room beside it, and has it inside, carries it at its end.
-                    let whole = full(said);
+                    let whole = format!("{}{}", full(said), real.sign);
                     let wide = text_width(&whole, 10.0);
                     if bh >= 12.0 && v >= 0.0 && end + wide > cx.w - 4.0 && bw >= wide + 12.0 {
                         let (ink, class) = cx.text_on("pr-iv-label", cat, si);
@@ -120,7 +120,7 @@ pub(super) fn draw(cx: &Cx, a: &Answered, horizontal: bool) -> Result<String, St
         // The Reference across the category's slot.
         if let (Some(r), Some(rv)) = (shown.reference.as_ref().and_then(|r| r[ci]), real.reference.as_ref().and_then(|r| r[ci])) {
             let f = scale.frac(r);
-            let tip = format!("{cat} · {}: {}", real.reference_label, full(rv));
+            let tip = format!("{cat} · {}: {}{}", real.reference_label, full(rv), real.reference_sign);
             let (ax, ay, bx, by) = if horizontal {
                 let slot = (y1 - y0) / n as f64;
                 let x = x0 + f * (x1 - x0);

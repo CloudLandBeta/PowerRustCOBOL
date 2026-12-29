@@ -31,6 +31,7 @@
 pub mod ask;
 pub mod barcode;
 pub mod bundle;
+pub mod calc;
 pub mod calendar;
 pub mod classify;
 pub mod contrast;

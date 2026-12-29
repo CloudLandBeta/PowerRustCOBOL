@@ -546,3 +546,42 @@ fn a_map_takes_its_area_from_a_list_a_file_or_the_answer() {
     let (n, _) = after(&n, "v-bar", json!({"what": "up", "slot": "dim2"}));
     assert_eq!((visual(&n, "v-bar")["dim"].as_str() == Some("month"), area(&n)), (true, None), "{}", visual(&n, "v-bar"));
 }
+
+/// A measure's chip says what is shown of its totals: the choice is stored by place, goes with its chip, is said in the
+/// title and the captions in the Studio's language, and is offered only where the visual has a use for it.
+#[test]
+fn a_measure_can_show_a_running_total_a_share_or_a_difference() {
+    let doc = insight();
+    let wells = |d: &Value, v: &str| wells_pane(&request("en", d, None, json!({"visual": v}))).unwrap();
+    let kinds = |html: &str| ["", "running", "share", "change", "growth"].into_iter().filter(|k| html.contains(&format!("<option value=\"{k}\""))).count();
+    let offered = wells(&doc, "v-table");
+    assert!(offered.contains("data-change=\"calc\" data-slot=\"measure\"") && kinds(&offered) == 5, "{offered}");
+    assert!(!wells(&doc, "v-donut").contains("data-change=\"calc\""), "a donut's slices are shares already");
+
+    let (d, said) = after(&doc, "v-table", json!({"what": "calc", "slot": "measure", "value": "running"}));
+    let v = visual(&d, "v-table");
+    assert_eq!((&v["calc"], &v["captions"]["measure"]), (&json!({"measure": "running"}), &json!("Running total of {}")));
+    assert!(said.ends_with("Running total of Revenue."), "{said}");
+    assert!(wells(&d, "v-table").contains("<option value=\"running\" selected>Running total</option>"));
+    // It moves with its chip, and leaves with it.
+    let (moved, _) = after(&d, "v-table", json!({"what": "up", "slot": "measure2"}));
+    assert_eq!(visual(&moved, "v-table")["calc"], json!({"measure2": "running"}));
+    let (gone, _) = after(&moved, "v-table", json!({"what": "remove", "slot": "measure2"}));
+    assert!(visual(&gone, "v-table").get("calc").is_none());
+    // On top of an aggregation, in the title, and in Portuguese.
+    let (t, _) = after(&d, "v-table", json!({"what": "agg", "slot": "measure", "value": "avg"}));
+    let (t, _) = after(&t, "v-table", json!({"what": "title", "value": ""}));
+    let title = visual(&t, "v-table")["title"].as_str().unwrap().to_string();
+    assert!(title.starts_with("Running total of Average of Revenue by "), "{title}");
+    let pt: Value = serde_json::from_str(&format_change(&request("pt", &doc, None, json!({"visual": "v-table", "what": "calc", "slot": "measure", "value": "share"}))).unwrap()).unwrap();
+    assert!(pt["message"].as_str().unwrap().contains("(% do total)"), "{pt}");
+    // Another kind keeps the choice and does not say it; no choice takes it away.
+    let (donut, _) = after(&d, "v-table", json!({"what": "kind", "value": "donut"}));
+    let v = visual(&donut, "v-table");
+    assert_eq!(v["calc"], json!({"measure": "running"}));
+    assert!(v.get("captions").is_none(), "{v}");
+    let (off, said) = after(&d, "v-table", json!({"what": "calc", "slot": "measure", "value": ""}));
+    assert!(visual(&off, "v-table").get("calc").is_none() && said.contains("no calculation"), "{said}");
+    assert!(format_change(&request("en", &doc, None, json!({"visual": "v-table", "what": "calc", "slot": "measure", "value": "median"}))).is_err());
+    assert!(format_change(&request("en", &doc, None, json!({"visual": "v-table", "what": "calc", "slot": "dim", "value": "share"}))).is_err());
+}

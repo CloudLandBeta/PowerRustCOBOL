@@ -1634,6 +1634,7 @@ fn answer_inner(root: &std::path::Path, record: &[u8], claim: &dyn Fn(&str) -> S
             if let What::Values(v) = &q.what {
                 plan.bars = v.bars.clone();
             }
+            plan.calculated = shown.and_then(|(_, visual)| crate::calc::Calculated::of(visual));
             let message = reach_notes.into_iter().chain(notes).collect::<Vec<_>>().join("; ");
             (Answer { status: STATUS_RUN, message, statement: statement.to_string(), refused: None, about: About::default() }, Some(plan))
         }

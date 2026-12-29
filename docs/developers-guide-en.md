@@ -22916,10 +22916,45 @@ columns' **Axis**, **Rows** and **Value**; a word cloud's **Words**, **Color by*
   (`"captions": {"measure": "Average of {}"}`, where `{}` is the field's label, so a label changed
   in the query still shows). A visual given an aggregation without a caption, by an agent's patch
   say, is named in English: *Average of Revenue*. A chip keeps its aggregation when it moves.
+- Under it, the chip says what the visual shows of those totals: see *Table calculations*.
 
 The page never sends an aggregation. The Backend builds each visual's statement from the visual
 in the version, so it adds a field up another way only when that visual says so; any other
 aggregation is refused, as before.
+
+##### Table calculations
+
+A **table calculation** replaces each total by a number worked out from the other totals of the same
+visual. Pick it in the second list of a measure's chip, in **Field wells**. The list is there for a
+measure of a column, bar, line or area chart, a table, a heatmap and 3D columns, once the visual has a
+dimension; a treemap and a map have only *% of total*.
+
+| Pick | `calc` in `insight.cins` | What the visual shows |
+|---|---|---|
+| **No calculation** | | The total. |
+| **Running total** | `running` | The totals added up so far, in the order the visual shows. Sorted from high to low, it adds the largest first. |
+| **% of total** | `share` | The percentage of the whole visual: all its totals add up to 100%. |
+| **Difference from previous** | `change` | How much the total is above or below the one before it on the axis. |
+| **% change from previous** | `growth` | The same difference as a percentage of the one before. |
+
+- **The previous one** is the one before it in the axis's own order (March after February), however the
+  visual is sorted. The first has none, and shows nothing. Neither does a percentage of zero.
+- **With a second dimension**, a running total and a difference are worked out for each of its values
+  by itself, as the series of a chart. When a series has no rows for one value of the axis, the next one
+  has nothing to compare with and shows no difference.
+- **A month with no rows at all is not on the axis**, so the difference is from the month before it that
+  has rows.
+- **Filters come first, *Show first* comes last.** A share is of everything the filters leave, also of
+  the rows *Show first* does not show.
+- A visual sorted by its value is sorted by what it shows, except for a running total, which follows
+  the order of the totals.
+
+The choice is stored on the visual by its slot, as the aggregation is:
+`"calc": {"measure": "running"}`. A title kept from the fields says it (*Running total of Revenue by
+Month*), and so do legends and headers. The Backend works the numbers out: the page draws them.
+
+> **Note — the same measure twice.** A visual shows a field once. For a table with a revenue and its
+> share side by side, give the query's *Output* a second field over the same column, with its own label.
 
 > **Note — a query names the rows; the Backend does the arithmetic.** Each visual's grouping,
 > totals, sorting and limit come from its slots, and the Backend adds them when it builds the
