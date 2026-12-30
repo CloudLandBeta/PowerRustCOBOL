@@ -51,6 +51,8 @@ pub enum Item {
     BuildFolder,
     ReindexKnowledgeBases,
     // Help
+    /// The beginner's guide, opened in the system browser in the IDE's language.
+    GettingStarted,
     Documentation,
     Examples,
     IdeWalkthrough,
@@ -61,7 +63,7 @@ pub enum Item {
 
 impl Item {
     /// Every item, so a test can say "each one is in exactly one menu".
-    pub const ALL: [Item; 21] = [
+    pub const ALL: [Item; 22] = [
         Item::NewProject,
         Item::OpenProject,
         Item::SaveProject,
@@ -77,6 +79,7 @@ impl Item {
         Item::PlatformSdkLocation,
         Item::BuildFolder,
         Item::ReindexKnowledgeBases,
+        Item::GettingStarted,
         Item::Documentation,
         Item::Examples,
         Item::IdeWalkthrough,
@@ -107,6 +110,7 @@ impl Item {
             | Item::BuildBinary
             | Item::Save
             | Item::Quit
+            | Item::GettingStarted
             | Item::Documentation
             | Item::Examples
             | Item::IdeWalkthrough
@@ -153,8 +157,9 @@ pub const SETTINGS: &[Entry] = &[
     I(Item::ReindexKnowledgeBases),
 ];
 
-/// Help: the documentation, the examples, the tour, then the news and what this is.
+/// Help: where to start, the documentation, the examples, the tour, then the news and what this is.
 pub const HELP: &[Entry] = &[
+    I(Item::GettingStarted),
     I(Item::Documentation),
     I(Item::Examples),
     S,
@@ -288,6 +293,15 @@ mod tests {
     /// the same reason: it switches a way of working, it configures nothing.
     /// Spec 107 R19 — What's new is in Help, just above About, and configures nothing: it
     /// shows the announcement again.
+    /// Getting Started is the first thing in Help: a newcomer opens Help to find where to begin.
+    /// It opens a guide and configures nothing.
+    #[test]
+    fn getting_started_is_the_first_item_of_help() {
+        assert_eq!(names(HELP).first(), Some(&Item::GettingStarted));
+        assert_eq!(names(HELP).get(1), Some(&Item::Documentation));
+        assert!(!Item::GettingStarted.is_configuration());
+    }
+
     #[test]
     fn whats_new_sits_in_help_just_above_about() {
         let help = names(HELP);

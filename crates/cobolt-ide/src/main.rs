@@ -56,6 +56,7 @@ pub mod inspector;
 pub mod leaderboard;
 pub mod llm;
 pub mod main_form;
+pub mod getting_started;
 pub mod menu_layout;
 mod panels;
 pub mod pdf_export;

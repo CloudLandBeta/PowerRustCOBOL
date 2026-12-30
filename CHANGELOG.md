@@ -1,5 +1,17 @@
 # PowerRustCOBOL — Changelog
 
+## 2.1.348 — 2026-12-30
+
+**New: Help ▸ Getting Started, a guide for people who are starting.**
+
+- **Help ▸ Getting Started** is the first item of the Help menu. It opens a guide in your browser, in the language the IDE is set to: English, Spanish, Portuguese, Japanese, Chinese or French.
+- The guide takes a newcomer from the installation to a first desktop, web and mobile application and a first insight, then through the AI models and agents, Claude Code and putting a web application on a server. Each part is a list of numbered steps beside a picture of the IDE in that language.
+- The desktop part also presents the controls by family, says which ones can be bound to data (DataGrid, the charts, ComboBox, ListBox, Knob, Gauge, Switch, Maps and a repeating GroupBox) and how to bind a grid to a file, and shows how layers put several screens in one form.
+- A chapter, *Claude or Grace*, says which of the two agents to use and what changes for Grace in version 3.0.
+- Words such as TLS, JWT, token, LLM and Markdown are explained where they first appear, and small animations show what a sentence cannot: an event reaching its handler, a call to the Backend, what a stranger on the network reads with and without TLS.
+- The guide is in the installation, in `assets/getting-started`, and needs no server and no network. Only its fonts come from the internet; without it, the browser's own fonts are used.
+- A coding agent opens it with `ide_command` and the menu entry *Help/Getting Started*.
+
 ## 2.1.347 — 2026-12-30
 
 **Fix: in Visual Insight Studio, one paste adds one visual, also on a busy computer.**

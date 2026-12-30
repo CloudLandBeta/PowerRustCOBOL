@@ -14193,6 +14193,12 @@ impl CoboltApp {
                 }
             }
             // ── Help ──────────────────────────────────────────────────────
+            Item::GettingStarted => {
+                if ui.button(tr.menu_getting_started).clicked() {
+                    self.open_getting_started();
+                    ui.close();
+                }
+            }
             Item::Documentation => {
                 if ui.button(tr.doc_menu_label).clicked() {
                     self.doc_viewer.open(self.lang);
@@ -22677,6 +22683,20 @@ fn images_dir() -> PathBuf {
         }
     }
     PathBuf::from("assets/images")
+}
+
+impl CoboltApp {
+    /// Help ▸ Getting Started: the beginner's guide in the system browser, in the IDE's language.
+    /// The Output panel says what happened, so a guide that is not there is never a silent click.
+    pub(crate) fn open_getting_started(&mut self) {
+        let tr = self.lang.tr();
+        let line = match crate::getting_started::open(self.lang) {
+            Ok(_) => tr.getting_started_opened.to_owned(),
+            Err(crate::getting_started::Problem::Missing) => tr.getting_started_missing.to_owned(),
+            Err(crate::getting_started::Problem::NotOpened(why)) => tr.getting_started_failed.replacen("{}", &why, 1),
+        };
+        self.output.push_status(line);
+    }
 }
 
 /// Locate the bundled `assets/web-player` directory — the prebuilt player a

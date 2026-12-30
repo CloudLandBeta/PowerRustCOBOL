@@ -1,0 +1,927 @@
+<!DOCTYPE html>
+<html lang="es" data-lang="es" data-fixed="1">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Primeros pasos con PowerRustCOBOL</title>
+<meta name="claude:search" content="A beginner's guide to PowerRustCOBOL in six languages: English, Portuguese, Spanish, French, Japanese and Chinese. It walks through installing the IDE and building a first desktop, web and mobile application and a Visual Insights dashboard, then setting up AI models, agents and Claude Code, and deploying a web application. Numbered steps, screenshots of the IDE in the chosen language, plain-language notes on terms such as TLS, JWT, tokens and LLM, and small interactive animations. Also a tutorial, quick start or onboarding handbook.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Caveat:wght@600&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- This page is generated from the guide's sources, one HTML file per language: change those, not this file. -->
+<div id="app">
+<div class="bar"><div class="wrap"><a class="brand" href="#top">Power<b>Rust</b>COBOL</a><nav class="chips" aria-label="Capítulos"><a href="#picture">Panorama</a><a href="#install">Instalar</a><a href="#desktop">Escritorio</a><a href="#web">Web</a><a href="#mobile">Móvil</a><a href="#insights">Insights</a><a href="#ai">IA y agentes</a><a href="#claude">Claude</a><a href="#choose">Claude o Grace</a><a href="#deploy">Desplegar</a><a href="#glossary">Glosario</a></nav><div class="lang"><select id="lang-select" aria-label="Idioma"><option value="en">English</option><option value="pt">Português</option><option value="es">Español</option><option value="fr">Français</option><option value="ja">日本語</option><option value="zh">中文</option></select></div></div></div>
+<main id="top">
+<script type="application/json" class="guide-strings">
+{
+ "title": "Primeros pasos con PowerRustCOBOL",
+ "nav": [
+  "Panorama",
+  "Instalar",
+  "Escritorio",
+  "Web",
+  "Móvil",
+  "Insights",
+  "IA y agentes",
+  "Claude",
+  "Claude o Grace",
+  "Desplegar",
+  "Glosario"
+ ],
+ "navLabel": "Capítulos",
+ "langLabel": "Idioma",
+ "evtSay": "Hello from COBOL!",
+ "evtMsgs": [
+  "Hiciste clic. El botón lanza <b>onClick</b>.",
+  "El formulario busca el código COBOL enlazado a <b>onClick</b>.",
+  "El código se ejecuta: un solo <b>SET</b> cambia la etiqueta.",
+  "Listo. El formulario espera el siguiente evento."
+ ],
+ "gate": {
+  "open": "abre",
+  "noTok": "rechazado · 2000 falta el token",
+  "noRole": "rechazado · 3000 rol rechazado",
+  "none": "(sin pulsera)"
+ },
+ "tokSamples": [
+  "Crea un formulario de clientes con buscador.",
+  "¿Por qué mi archivo indexado devolvió el estado 23?",
+  "Resume las facturas vencidas por región y por mes."
+ ],
+ "glossPlaceholder": "Busca una palabra: token, TLS, agente…"
+}
+</script>
+
+<!-- ======================= HERO ======================= -->
+<div class="hero wrap">
+<p class="eyebrow">empieza aquí, no hace falta experiencia</p>
+<h1>Primeros pasos con PowerRustCOBOL</h1>
+<p class="lead">Dibujas pantallas, escribes unas pocas líneas de COBOL detrás de cada botón, y el mismo proyecto se convierte en un programa de escritorio, un sitio web o una app para el teléfono. Esta guía te lleva desde una instalación recién hecha hasta cada uno de ellos, un paso numerado a la vez.</p>
+
+<div aria-label="Un proyecto COBOL, cuatro resultados" class="machine">
+<div class="src">
+<span class="tag">Tú escribes esto</span>
+<span class="dim">*&gt; onClick</span><br/>
+      SET Label-1::Caption<br/>
+        TO "Hello from COBOL!".
+    </div>
+<div aria-hidden="true" class="pipe"><i></i><i></i><i></i><i></i></div>
+<div class="outs">
+<a class="out" href="#desktop">
+<svg aria-hidden="true" viewbox="0 0 24 24"><rect height="12" rx="2" width="18" x="3" y="4"></rect><path d="M8 20h8M12 16v4"></path></svg>
+<b>Escritorio</b>
+<small>Un solo archivo de programa para Windows, macOS o Linux</small>
+</a>
+<a class="out" href="#web">
+<svg aria-hidden="true" viewbox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18"></path><ellipse cx="12" cy="12" rx="4" ry="9"></ellipse></svg>
+<b>Web</b>
+<small>Funciona en cualquier navegador, con una parte en el servidor para tus datos</small>
+</a>
+<a class="out" href="#mobile">
+<svg aria-hidden="true" viewbox="0 0 24 24"><rect height="20" rx="2" width="10" x="7" y="2"></rect><path d="M11 18h2"></path></svg>
+<b>Móvil</b>
+<small>Un paquete de Android, o una app de iOS para el simulador</small>
+</a>
+<a class="out" href="#insights">
+<svg aria-hidden="true" viewbox="0 0 24 24"><path d="M3 20h18M6 20V11M11 20V5M16 20v-7M21 20"></path></svg>
+<b>Insights</b>
+<small>Paneles e informes creados a partir de tus datos</small>
+</a>
+</div>
+</div>
+</div>
+<!-- ======================= 1 · BIG PICTURE ======================= -->
+<section class="chapter" id="picture">
+<div class="wrap">
+<header>
+<span class="num">01</span>
+<h2>El panorama general</h2>
+<p>PowerRustCOBOL es un taller visual para crear aplicaciones en COBOL. Hay tres nombres que aparecen por todas partes; conocerlos desde el principio evita confusiones.</p>
+
+</header>
+<div class="read stack">
+<div class="cards wide">
+<div class="card"><h4>PowerRustCOBOL <span class="pill">el taller</span></h4><p>El programa que abres todos los días (un IDE). Reúne el árbol del proyecto, el diseñador de pantallas, el editor de código y el botón para ejecutar.</p></div>
+<div class="card"><h4>RustCOBOL <span class="pill">el lenguaje</span></h4><p>El COBOL-85 clásico más algunos atajos modernos, como <code>SET Label-1::Caption TO "Hi"</code> para cambiar lo que muestra una pantalla.</p></div>
+<div class="card"><h4>rcrun <span class="pill">el motor</span></h4><p>Una herramienta de línea de comandos que ejecuta, verifica y empaqueta proyectos sin el IDE. Puedes ignorarla hasta que quieras automatizar cosas.</p></div>
+</div>
+<div class="note term"><span class="lbl">en palabras sencillas</span>
+<p><b class="t">IDE (Integrated Development Environment, entorno de desarrollo integrado)</b> es un solo programa que reúne todo lo que necesita quien desarrolla: un lugar para dibujar pantallas, un lugar para escribir código y botones para ejecutarlo y corregirlo. Piensa en una cocina donde el horno, el fregadero y los cuchillos ya están a la mano.</p></div>
+<h3>¿Cuál es tu camino?</h3>
+<div class="tablewrap wide"><table>
+<thead><tr><th>Quieres</th><th>Crea un proyecto de tipo</th><th>El Build te entrega</th><th>También necesitas</th></tr></thead>
+<tbody>
+<tr><td>Un programa que se abre con doble clic</td><td><b>Escritorio</b></td><td>Un solo archivo ejecutable en <code>bin/</code>. No hay nada más que instalar en el equipo del usuario.</td><td>Nada</td></tr>
+<tr><td>Un sitio que se abre con un enlace</td><td><b>Web</b></td><td>Una carpeta de archivos web en <code>dist/web/</code>, más un programa Backend para el servidor.</td><td>Un servidor, cuando publiques</td></tr>
+<tr><td>Una app en un teléfono o una tableta</td><td><b>Móvil</b></td><td>Un <code>.apk</code> de Android, o una app de iOS para el simulador.</td><td>Las herramientas de Android, o una Mac con Xcode</td></tr>
+<tr><td>Gráficos en los que tus gerentes pueden hacer clic</td><td>Cualquier tipo, y luego agrega un <b>Visual Insight</b></td><td>Un panel, que se muestra en un formulario o en su propio enlace.</td><td>Algunos datos: un archivo, una hoja de cálculo o una base de datos</td></tr>
+</tbody>
+</table></div>
+<div class="note tip"><span class="lbl">truco ingenioso</span>
+<p><b class="t">Empieza por Escritorio aunque quieras Web.</b> El diseñador, los controles y el COBOL son los mismos en los tres tipos. Un proyecto de escritorio se ejecuta en dos segundos y sin servidor, así que es el lugar más rápido para aprender los movimientos.</p></div>
+<div class="note warn"><span class="lbl">conviene saberlo antes de empezar</span>
+<p>El tipo se elige una sola vez, en <span class="ui">Archivo ▸ Nuevo proyecto…</span>, y no se puede cambiar después. Aun así, equivocarse sale barato: un formulario se puede copiar de un proyecto a otro.</p></div>
+</div>
+
+</div>
+</section>
+<!-- ======================= 2 · INSTALL ======================= -->
+<section class="chapter" id="install">
+<div class="wrap">
+<header>
+<span class="num">02</span>
+<h2>Instálalo y ábrelo por primera vez</h2>
+<p><span class="time">unos 10 minutos</span></p>
+</header>
+<div class="read stack">
+<ol class="steps">
+<li><div><p><b>Descarga el instalador para tu computadora</b> desde la página de versiones de PowerRustCOBOL.</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Tu computadora</th><th>Archivo que debes elegir</th><th>Cómo se instala</th></tr></thead>
+<tbody>
+<tr><td>Windows 10 u 11</td><td><code>-setup.exe</code></td><td>Haz doble clic en él</td></tr>
+<tr><td>Mac (Apple Silicon o Intel)</td><td><code>.dmg</code></td><td>Arrastra PowerRustCOBOL a Aplicaciones</td></tr>
+<tr><td>Ubuntu, Debian, Mint</td><td><code>.deb</code></td><td><code>sudo apt install ./PowerRustCOBOL-*.deb</code></td></tr>
+<tr><td>Fedora, RHEL, openSUSE</td><td><code>.rpm</code></td><td><code>sudo dnf install ./PowerRustCOBOL-*.rpm</code></td></tr>
+</tbody>
+</table></div>
+<small>¿No puedes instalar programas en este equipo? Toma el archivo comprimido (<code>.zip</code> o <code>.tar.gz</code>), descomprímelo donde quieras y ejecútalo desde ahí, incluso desde una memoria USB.</small></div></li>
+<li><div><p><b>Ábrelo y pasa la advertencia, que aparece una sola vez.</b> Los paquetes todavía no están firmados, así que el sistema pregunta una vez.</p>
+<ul class="plain"><li><b>macOS:</b> haz clic derecho en la app y elige <span class="ui">Abrir</span>.</li><li><b>Windows:</b> en la ventana de SmartScreen haz clic en <span class="ui">Más información</span> y luego en <span class="ui">Ejecutar de todas formas</span>.</li></ul></div></li>
+<li><div><p><b>Responde las preguntas del primer arranque.</b> Cada una se hace una sola vez. Ninguna te bloquea.</p>
+<div class="cards">
+<div class="card"><h4>¿Rust?</h4><p>Solo lo necesitan algunas compilaciones. Di que sí si tienes diez minutos. Si dices que no, el diseñador, la ejecución y el Build normal siguen funcionando.</p></div>
+<div class="card"><h4>¿Ollama?</h4><p>Haz clic en <span class="ui">Install Ollama</span> si quieres que los ayudantes de IA funcionen gratis en tu propia computadora. <span class="ui">Not now</span> también está bien.</p></div>
+<div class="card"><h4>¿Conectar un agente de código?</h4><p>Elige <span class="ui">Skip for now</span>. El capítulo 08 vuelve a esto cuando Claude esté listo.</p></div>
+</div></div></li>
+<li><div><p><b>Llegas a la pantalla de bienvenida.</b> Desde aquí, todo empieza en el menú <span class="ui">Archivo</span>: <span class="ui">Nuevo proyecto…</span> o <span class="ui">Abrir proyecto…</span>.</p></div></li>
+</ol>
+<figure class="shot"><button aria-label="Ampliar la captura de pantalla" type="button"><img alt="El menú Archivo abierto en el IDE: Nuevo proyecto, Abrir proyecto, Guardar proyecto, Empaquetar proyecto, Compilar paquete web y Salir" src="img/es/menu-file.jpg" width="1320" height="900" loading="lazy"/></button><figcaption>El menú <b>Archivo</b> contiene toda la vida de un proyecto: crearlo, abrirlo, guardarlo, empaquetarlo y compilarlo.</figcaption></figure>
+<div class="note tip"><span class="lbl">truco ingenioso</span>
+<p><b class="t">En Windows, deja que el instalador haga el “Prepare now”.</b> Instala Rust y compila la plataforma una sola vez mientras te tomas un café. Si lo omites, la primera compilación de depuración se detiene para hacer ese mismo trabajo más tarde, en un peor momento.</p></div>
+<div class="note tip"><span class="lbl">truco ingenioso</span>
+<p><b class="t">Dos maestros incluidos.</b> El primer proyecto que abres inicia un breve <b>Walkthrough</b>, un recorrido por las seis partes de la pantalla. Para una ayuda práctica, activa el interruptor <b>Task Wizard</b> en el extremo derecho de la barra de herramientas: atenúa el IDE, ilumina lo único en lo que debes hacer clic a continuación y espera a que lo hagas.</p></div>
+</div>
+
+</div>
+</section>
+<!-- ======================= 3 · DESKTOP ======================= -->
+<section class="chapter" id="desktop">
+<div class="wrap">
+<header>
+<span class="num">03</span>
+<h2>Tu primera aplicación de escritorio</h2>
+<p><span class="time">unos 5 minutos · una ventana con un botón que responde</span></p>
+</header>
+<div class="read stack">
+<div class="note term"><span class="lbl">en palabras sencillas</span>
+<p><b class="t">Formulario, control, evento.</b> Un <b>formulario</b> es una ventana. Un <b>control</b> es cualquier cosa que hay en ella: un botón, un cuadro de texto, una tabla. Un <b>evento</b> es algo que le pasa a un control, como un clic. Tú escribes COBOL para los eventos que te interesan, y el formulario lo llama en el momento justo. Pruébalo:</p></div>
+
+<figure class="demo" id="evt-demo">
+<h4>Haz clic en el botón y mira cómo viaja el evento</h4>
+<div class="evt">
+<div class="win">
+<div class="tb"><i></i><i></i><i></i><span>Demo 1</span></div>
+<div class="body"><div class="lbl1">Label-1</div><button class="fbtn" type="button">Say hello</button></div>
+</div>
+<pre><span class="ln"><span class="c">*&gt; Button-1 ▸ onClick</span></span><span class="ln"><span class="k">SET</span> Label-1::Caption <span class="k">TO</span> <span class="s">"Hello from COBOL!"</span>.</span></pre>
+</div>
+<p class="evtlog">Esperando un evento…</p>
+</figure>
+</div>
+<div class="read stack">
+<h3>Ahora constrúyela de verdad</h3>
+<ol class="steps">
+<li><div><p><b>Crea el proyecto.</b> <span class="ui">Archivo ▸ Nuevo proyecto…</span>, deja <b>Escritorio</b> seleccionado a la izquierda, escribe <code>HelloPower</code> como nombre del proyecto y pulsa <span class="ui">Crear</span>.</p><figure class="shot"><button aria-label="Ampliar la captura de pantalla" type="button"><img alt="La ventana Nuevo proyecto: una lista de plantillas a la izquierda con Escritorio seleccionado, y a la derecha el nombre del proyecto, la versión, el archivo COBOL principal y la ubicación" src="img/es/new-project.jpg" width="1500" height="968" loading="lazy"/></button><figcaption>La ventana Nuevo proyecto. En la lista de la izquierda eliges el tipo: <b>Escritorio</b>, <b>Web (WebAssembly)</b> o <b>Android</b>.</figcaption></figure><small>El IDE crea las carpetas y un pequeño programa inicial que ya podrías ejecutar.</small></div></li>
+<li><div><p><b>Crea un formulario.</b> En el árbol del proyecto, a la izquierda, haz clic en el <span class="ui">+</span> al final de la fila <b>Formularios</b>.</p><figure class="shot"><button aria-label="Ampliar la captura de pantalla" type="button"><img alt="El IDE con el proyecto HelloPower abierto: el árbol del proyecto a la izquierda, con un botón más en cada fila, y Configuración del proyecto a la derecha" src="img/es/main-tree.jpg" width="1500" height="814" loading="lazy"/></button><figcaption>El árbol del proyecto. Cada fila tiene su propio botón <b>+</b>; el primero es el de <b>Formularios</b>.</figcaption></figure><p>En la ventana <b>Nuevo formulario</b>, escribe <code>main-form</code> como nombre y pulsa <span class="ui">Crear</span>. Se abre el Form Designer.</p><figure class="shot"><button aria-label="Ampliar la captura de pantalla" type="button"><img alt="La ventana Nuevo formulario con el nombre del formulario, el título de la ventana, la plantilla inicial, el ancho, el alto y el tema" src="img/es/new-form.jpg" width="1500" height="923" loading="lazy"/></button><figcaption>La ventana Nuevo formulario. Los valores predeterminados están bien: por ahora solo importa el nombre.</figcaption></figure></div></li>
+<li><div><p><b>Coloca un botón.</b> Arrastra <b>Button</b> desde la Caja de herramientas hasta el lienzo punteado. En las propiedades de la derecha, pon <code>Say hello</code> en <code>Caption</code>.</p></div></li>
+<li><div><p><b>Coloca una etiqueta.</b> Arrastra <b>Label</b> (el icono “A”) hasta el lienzo.</p>
+<figure class="shot"><button aria-label="Ampliar la captura de pantalla" type="button"><img alt="El Form Designer: la Caja de herramientas a la izquierda, el lienzo con Label-1 y el botón Say hello seleccionado, y las pestañas Props, Eventos, Procs y Anim a la derecha" src="img/es/designer.jpg" width="1500" height="1040" loading="lazy"/></button><figcaption>El Form Designer. La Caja de herramientas a la izquierda, tu formulario en el centro y cuatro pestañas a la derecha: <b>Props</b>, <b>Eventos</b>, <b>Procs</b> y <b>Anim</b>.</figcaption></figure></div></li>
+<li><div><p><b>Conecta el código.</b> Selecciona el botón, abre la pestaña <span class="ui">Eventos</span> a la derecha y haz clic en <span class="ui">Edit</span> junto a <b>onClick</b>. El editor se abre con un pequeño esqueleto ya escrito. Agrega una línea al final, debajo de <code>PROCEDURE DIVISION</code>:</p>
+<pre><span class="k">SET</span> Label-1::Caption <span class="k">TO</span> <span class="s">"Hello from COBOL!"</span>.</pre></div></li>
+<li><div><p><b>Ejecuta.</b> Pulsa el <span class="ui">▶</span> en la barra de herramientas del diseñador. Se abre tu ventana. Haz clic en el botón.</p>
+<figure class="shot"><button aria-label="Ampliar la captura de pantalla" type="button"><img alt="La ventana en ejecución, titulada Hello Power, con Label-1 encima del botón Say hello" src="img/shared/run-form.jpg" width="1280" height="864" loading="lazy"/></button><figcaption>Tu aplicación, ejecutándose en su propia ventana. Haz clic en <b>Say hello</b> y la etiqueta cambia.</figcaption></figure></div></li>
+<li><div><p><b>Entrégala.</b> Pulsa <span class="ui">Build</span> en la barra de herramientas principal. El resultado es un solo archivo ejecutable en la carpeta <code>bin/</code> del proyecto. Cópialo a otra computadora y funciona; allí no hay nada que instalar.</p></div></li>
+</ol>
+<div class="note term"><span class="lbl">en palabras sencillas</span>
+<p><b class="t">Cómo leer los puntos de colores.</b> Cada elemento del árbol del proyecto tiene una pequeña luz de estado.</p>
+<p class="knobs"><span><i style="background:var(--good)"></i>verificado, todo bien</span><span><i style="background:var(--marker)"></i>cambió desde la última verificación</span><span><i style="background:var(--bad)"></i>se reportó un problema</span></p></div>
+<div class="note warn"><span class="lbl">la única regla</span>
+<p>El IDE escribe archivos COBOL en <b>Código Generado</b> a partir de tus formularios. <b>Nunca los edites.</b> Se reescriben cada vez que guardas. Tu código vive en los eventos del formulario y en <b>Código Común</b>.</p></div>
+<div class="note tip"><span class="lbl">truco ingenioso</span>
+<p><b class="t">Copia de PowerDemo3 sin pena.</b> <span class="ui">Ayuda ▸ Examples ▸ PowerDemo3</span> abre un proyecto con un formulario que funciona para cada control de la caja de herramientas, con su COBOL incluido. Cuando te preguntes cómo se usa una tabla o un selector de fecha, abre su demo y copia.</p></div>
+<div class="note tip"><span class="lbl">truco ingenioso</span>
+<p><b class="t">¿Quieres la forma de una aplicación de verdad?</b> Pon un control <b>SideMenu</b> en tu formulario principal. Solo con eso la ventana se convierte en un marco con un menú a la izquierda y tus otros formularios cargándose a la derecha, sin código adicional.</p></div>
+<h3>La Toolbox: qué pueden hacer los controles</h3>
+<p>La Toolbox agrupa los controles según para qué sirven. No hace falta conocerlos todos: conoce las familias y busca dentro cuando necesites algo.</p>
+<div class="tablewrap wide"><table>
+<thead><tr><th>Familia</th><th>Controles</th><th>Sirven para</th></tr></thead>
+<tbody>
+<tr><td><b>Comunes y de entrada</b></td><td>Label, Button, TextBox, CheckBox, RadioButton, ComboBox, ListBox, NumericUpDown, DateTimePicker, Slider, ProgressBar, PictureBox, Switch, Knob, Gauge, FileDropZone</td><td>Mostrar texto y recibir lo que la persona escribe, elige, desliza o suelta</td></tr>
+<tr><td><b>Contenedores y diseño</b></td><td>GroupBox, Panel, TabControl, Splitter, MenuBar, ToolBar, StatusBar, SideMenu</td><td>Agrupar controles, pestañas, menús, barras de herramientas y el marco de la ventana</td></tr>
+<tr><td><b>Datos</b></td><td>DataGrid, TreeView</td><td>Una tabla de filas que se puede ordenar y editar; un árbol de elementos que se abren y se cierran</td></tr>
+<tr><td><b>Gráficos</b></td><td>BarChart, LineChart, PieChart, AreaChart, ScatterChart, DonutChart, RadarChart</td><td>Números convertidos en imágenes</td></tr>
+<tr><td><b>Dibujo y multimedia</b></td><td>Line, Shape, Animator, Maps</td><td>Dibujo, movimiento y un mapa con marcadores, rutas y regiones</td></tr>
+<tr><td><b>Servicios no visuales</b></td><td>Timer, AgentObject, RestClient, SqlDatabase, IndexedFile, WebSearch, Snackbar</td><td>Trabajo sin cara en la pantalla: un tic de reloj, un modelo de IA, un servicio web, una base de datos, un archivo, una notificación</td></tr>
+</tbody>
+</table></div>
+<div class="note tip"><span class="lbl">truco útil</span>
+<p><b class="t">Dale una picture COBOL a un TextBox.</b> Pon <code>9(6)V99</code> en su propiedad <code>Picture</code> y la caja solo acepta lo que esa picture acepta, muestra el valor con formato, y el dato que hay detrás recibe exactamente la misma picture. Sin código de validación que escribir.</p></div>
+<div class="note term"><span class="lbl">en palabras sencillas</span>
+<p><b class="t">Data bound (enlazado a datos)</b> Un control enlazado a datos se rellena solo a partir de una fuente. Dices una vez dónde están los datos, y el control los muestra. No escribes un bucle para leer registros ni código para rellenar filas. Muchos controles se pueden enlazar:</p></div>
+<div class="tablewrap wide"><table>
+<thead><tr><th>Control</th><th>Qué te da el enlace</th></tr></thead>
+<tbody>
+<tr><td><b>DataGrid</b></td><td>Una columna por cada campo. Con <b>Writable</b> activado, lo que el usuario edita se guarda de vuelta en la fuente.</td></tr>
+<tr><td><b>BarChart, LineChart, PieChart…</b></td><td>Un campo pasa a ser las categorías; los campos numéricos pasan a ser las series.</td></tr>
+<tr><td><b>ComboBox, ListBox</b></td><td>La lista de opciones viene de la fuente.</td></tr>
+<tr><td><b>Knob, Gauge, Switch</b></td><td>Un campo controla el valor: un nivel, una lectura, encendido o apagado.</td></tr>
+<tr><td><b>Maps</b></td><td>Cada fila pasa a ser un marcador en el mapa.</td></tr>
+<tr><td><b>GroupBox</b></td><td>Un GroupBox repetido dibuja una copia de sus controles por cada fila, como una lista de tarjetas.</td></tr>
+</tbody>
+</table></div>
+<p>La fuente puede ser un <b>archivo indexado</b> del proyecto, una <b>consulta SQL</b> (mediante un control SqlDatabase), una <b>tabla COBOL</b> (un elemento con <code>OCCURS</code>), la respuesta de un <b>servicio web</b> (RestClient) o la salida estructurada de un <b>agente de IA</b> (AgentObject).</p>
+<h3>Enlaza una cuadrícula a un archivo en cuatro pasos</h3>
+<ol class="steps">
+<li><div><p>Suelta un <b>DataGrid</b> en el formulario.</p></div></li>
+<li><div><p>Con la cuadrícula seleccionada, abre <b>Data Binding</b> en las propiedades, a la derecha.</p></div></li>
+<li><div><p>Elige la fuente, por ejemplo un archivo indexado del proyecto, y marca los campos que quieres como columnas.</p></div></li>
+<li><div><p>Pulsa <span class="ui">Apply</span> y ejecuta el formulario. La cuadrícula muestra los registros.</p></div></li>
+</ol>
+<div class="note warn"><span class="lbl">conviene saberlo antes de editar</span>
+<p>Un enlace nuevo solo lee. Para que la cuadrícula guarde las ediciones, activa <b>Writable</b> en el enlace, marca <b>Key</b> en el campo que identifica la fila y permite la edición de celdas en la cuadrícula. El editor del enlace indica lo que aún falta.</p></div>
+<h3>Layers: varias pantallas en un solo formulario</h3>
+<div class="note term"><span class="lbl">en palabras sencillas</span>
+<p><b class="t">Una layer (capa)</b> es una hoja transparente que queda encima del formulario, con sus propios controles y su propio fondo. Úsala para una pantalla de ayuda que cubre la página, una cortina de «espera», o los pasos de un asistente que comparten un mismo marco. Un formulario puede tener hasta 64.</p></div>
+<figure class="shot"><button aria-label="Ampliar la captura de pantalla" type="button"><img alt="La franja bajo el lienzo del Form Designer: la pestaña No visuales, la pestaña Form con un ojo y un botón de más" src="img/es/layers-bar.jpg" width="1500" height="424" loading="lazy"/></button><figcaption>La franja bajo el lienzo. <b>No visuales</b> guarda los controles sin cara, <b>Form</b> es la base y el <b>+</b> añade una layer.</figcaption></figure>
+<ol class="steps">
+<li><div><p>Haz clic en el <span class="ui">+</span> de la franja bajo el lienzo. Aparece una pestaña llamada <code>Layer-1</code>.</p></div></li>
+<li><div><p>Haz clic en esa pestaña y suelta controles: pertenecen a la layer, no al formulario que hay debajo.</p></div></li>
+<li><div><p>Usa el ojo de cada pestaña para mostrarla u ocultarla mientras diseñas.</p></div></li>
+<li><div><p>Muestra la layer desde COBOL cuando llegue el momento, y ocúltala de la misma manera:</p>
+<pre><span class="c">*&gt; BTN-HELP ▸ onClick</span>
+<span class="k">SET</span> Layer-1::Visible <span class="k">TO</span> TRUE.
+
+<span class="c">*&gt; BTN-CLOSE, un botón en la layer ▸ onClick</span>
+<span class="k">SET</span> Layer-1::Visible <span class="k">TO</span> FALSE.</pre></div></li>
+</ol>
+<div class="note warn"><span class="lbl">la única sorpresa</span>
+<p>Toda layer empieza <b>oculta</b> cuando el programa se ejecuta, mostrara lo que mostrara el diseñador. Solo aparece cuando tu COBOL pone <code>TRUE</code> en <code>Visible</code>.</p></div>
+<div class="note tip"><span class="lbl">truco útil</span>
+<p><b class="t">¿Dónde está mi Timer?</b> Los controles sin cara, como Timer, AgentObject, RestClient, SqlDatabase e IndexedFile, viven en la pestaña <b>No visuales</b> y en ningún otro sitio. Suelta uno y búscalo ahí.</p></div>
+<div class="note tip"><span class="lbl">truco útil</span>
+<p><b class="t">Una pestaña cada vez.</b> Los clics solo llegan a los controles de la pestaña seleccionada. Si un control no se deja seleccionar, está en otra pestaña.</p></div>
+</div>
+
+</div>
+</section>
+<!-- ======================= 4 · WEB ======================= -->
+<section class="chapter" id="web">
+<div class="wrap">
+<header>
+<span class="num">04</span>
+<h2>Tu primera aplicación web</h2>
+<p>Las pantallas y el COBOL son los que ya conoces. Hay una idea nueva: la aplicación se divide en dos, y esa división es lo que mantiene tus datos a salvo.</p>
+
+</header>
+<div class="read stack">
+<div class="cards wide">
+<div class="card"><h4>La página <span class="pill warn">cualquiera puede leerla</span></h4>
+<p>Tus formularios y su COBOL, ejecutándose dentro del navegador del visitante. Sirve para pantallas y lógica ligera. Da por hecho que un visitante curioso puede abrirlo y leerlo todo.</p>
+</div>
+<div class="card"><h4>Backend <span class="pill good">solo tú puedes leerlo</span></h4>
+<p>Programas COBOL que se ejecutan en tu servidor. Los archivos, las bases de datos, las contraseñas, las claves y toda regla que decide sobre dinero viven aquí, y en ningún otro lugar.</p>
+</div>
+</div>
+<figure class="demo seq" data-interval="2800">
+<h4>Una llamada de la página al Backend, paso a paso</h4>
+<ol class="seq-track">
+<li class="seq-node on"><b>1 · El formulario llama</b><small>CALL "GET-CUSTOMER"</small></li>
+<li class="seq-node"><b>2 · Pase adjunto</b><small>el token de inicio de sesión</small></li>
+<li class="seq-node"><b>3 · Sellado</b><small>TLS · wss://</small></li>
+<li class="seq-node"><b>4 · Verificado</b><small>¿quién es? ¿tiene permiso?</small></li>
+<li class="seq-node"><b>5 · Trabajo hecho</b><small>archivos · SQL · claves</small></li>
+<li class="seq-node"><b>6 · Respuesta de vuelta</b><small>el registro, en JSON</small></li>
+</ol>
+<div class="seq-cap">
+<div class="on" data-i="0"><p>Un código de evento en el navegador pide un cliente. Escribes un <code>CALL</code> normal de COBOL y agregas tres palabras: <code>WITH WEBSOCKET LINKAGE</code>.</p></div>
+<div data-i="1"><p>El motor de ejecución adjunta por sí solo el token de inicio de sesión del visitante. Tú nunca lo ves ni lo manejas en tu código.</p></div>
+<div data-i="2"><p>El mensaje se cifra antes de salir del navegador, y luego se cifra una segunda vez en el canal propio de la aplicación. Quien esté escuchando en la red wifi solo lee ruido.</p></div>
+<div data-i="3"><p>El Backend revisa el token y el rol. Un programa que no está en la lista de exportados no se puede llamar de ninguna manera, se llame como se llame.</p></div>
+<div data-i="4"><p>Tu COBOL del Backend lee el archivo indexado o la base de datos. Las contraseñas y las claves se quedan en el servidor, que las lee de su entorno.</p></div>
+<div data-i="5"><p>El registro viaja de vuelta y llega a tus datos COBOL. La instrucción que sigue al <code>CALL</code> se ejecuta solo ahora.</p></div>
+</div>
+<div class="row"><button aria-pressed="false" class="btn seq-play" type="button">Reproducir / pausar</button><button class="btn seq-next" type="button">Siguiente paso</button></div>
+</figure>
+<div class="note term"><span class="lbl">en palabras sencillas</span>
+<p><b class="t">TLS (Transport Layer Security, seguridad de la capa de transporte)</b> es un protocolo de seguridad que cifra los datos que se envían por internet para que nadie de fuera pueda leerlos, alterarlos ni suplantarlos. Es el sucesor moderno de Secure Sockets Layer (SSL) y es lo que hay detrás de la <b>s</b> de <code>https://</code> y de <code>wss://</code>. Apágalo aquí abajo y mira lo que leería un extraño conectado a la misma red.</p></div>
+
+<figure class="demo" id="wire-demo">
+<h4>Lo que ve un extraño en la red</h4>
+<div class="row">
+<button aria-pressed="true" class="btn" data-wire="on" type="button">Con TLS (https, wss)</button>
+<button aria-pressed="false" class="btn" data-wire="off" type="button">Sin TLS (http, ws)</button>
+</div>
+<div class="wire">
+<div class="end">La página<small>en un navegador</small></div>
+<div class="mid">
+<div class="tunnel safe"><span class="packet">TLS · 9f2c…e41a</span></div>
+<div class="spy"><em>El extraño lee</em><output>4be19c07d2a85f3e6c1b90aa47e2d318f05b9c6e7a2d4f81c3</output></div>
+</div>
+<div class="end">Backend<small>en tu servidor</small></div>
+</div>
+<figcaption>PowerRustCOBOL rechaza el <code>ws://</code> sin cifrar hacia cualquier destino que no sea tu propio equipo, así que no puedes entregar el segundo caso por accidente.</figcaption>
+</figure>
+</div>
+<div class="read stack">
+<h3>Mira una funcionando en dos minutos</h3>
+<ol class="steps">
+<li><div><p><span class="ui">Archivo ▸ Nuevo proyecto…</span>, elige <b>Web (WebAssembly)</b> en la lista de la izquierda, ponle el nombre <code>HelloWeb</code> y pulsa <span class="ui">Crear</span>.</p><small>El proyecto nuevo ya trae una pequeña aplicación que funciona: un formulario y un Backend.</small></div></li>
+<li><div><p>Mira el árbol del proyecto. <b>Formularios web</b> ocupó el lugar de Formularios, y debajo apareció una fila <b>Backend</b>.</p><figure class="shot"><button aria-label="Ampliar la captura de pantalla" type="button"><img alt="El IDE con el proyecto HelloWeb abierto: el árbol muestra Formularios web y Backend, y Configuración del proyecto muestra las opciones de la aplicación web" src="img/es/web-main.jpg" width="1500" height="814" loading="lazy"/></button><figcaption>Un proyecto Web. El árbol gana <b>Formularios web</b> y <b>Backend</b>, y Configuración del proyecto gana las opciones web.</figcaption></figure></div></li>
+<li><div><p>Pulsa <span class="ui">Ejecutar</span> (el ▶ de la barra de herramientas). El IDE inicia el Backend, compila los formularios a WebAssembly y abre la página en tu navegador.</p><figure class="shot"><button aria-label="Ampliar la captura de pantalla" type="button"><img alt="La aplicación HelloWeb en una ventana del navegador: un menú lateral con Home, un título de bienvenida, un cuadro de texto y un botón Greet" src="img/shared/web-page.jpg" width="1300" height="833" loading="lazy"/></button><figcaption>La aplicación de ejemplo en un navegador. Escribe un nombre, pulsa <b>Greet</b>, y la respuesta llega desde el Backend.</figcaption></figure></div></li>
+<li><div><p>La página vive en <code>http://127.0.0.1:</code> seguido de un número de puerto. Esa dirección es la misma en cada ejecución, así que puedes guardarla en tus marcadores.</p><small>Si otro programa ya usa un puerto, una ventana <b>Port in use</b> propone el siguiente que esté libre. Pulsa <span class="ui">Change and run</span>.</small></div></li>
+</ol>
+
+<div class="note term"><span class="lbl">en palabras sencillas</span>
+<p><b class="t">WebAssembly</b> es un formato de programa compacto que todos los navegadores modernos pueden ejecutar a una velocidad casi nativa. PowerRustCOBOL compila tu COBOL directamente a ese formato, y por eso un formulario COBOL puede funcionar dentro de Chrome, Safari o Edge sin ningún complemento.</p>
+<p><b class="t">127.0.0.1</b> (también llamada <i>localhost</i> o loopback) es la dirección que usa una computadora para hablar consigo misma. Una página servida ahí la ves tú y nadie más.</p></div>
+
+<h3>Después, agrega un programa tuyo</h3>
+<ol class="steps">
+<li><div><p>Agrega un formulario con el <span class="ui">+</span> de la fila <b>Formularios web</b>, o abre el formulario de ejemplo, y diséñalo exactamente igual que en el capítulo 03.</p></div></li>
+<li><div><p>Escribe un programa del Backend: haz clic en el <span class="ui">+</span> de la fila <b>Backend</b>. Este viene del ejemplo PowerWebHello:</p>
+<pre><span class="k">IDENTIFICATION DIVISION</span>.
+<span class="k">PROGRAM-ID</span>. HELLO.
+<span class="k">DATA DIVISION</span>.
+<span class="k">LINKAGE SECTION</span>.
+01 LK-NAME      PIC X(30).
+01 LK-GREETING  PIC X(40).
+<span class="k">PROCEDURE DIVISION USING</span> LK-NAME <span class="k">RETURNING</span> LK-GREETING.
+    <span class="k">MOVE</span> SPACES <span class="k">TO</span> LK-GREETING
+    <span class="k">STRING</span> <span class="s">"Hello, "</span> DELIMITED BY SIZE
+           LK-NAME DELIMITED BY SPACE <span class="k">INTO</span> LK-GREETING
+    <span class="k">GOBACK</span>.</pre></div></li>
+<li><div><p><b>Expórtalo.</b> Haz clic en el nodo superior del árbol del proyecto para abrir Configuración del proyecto, ve a la página <span class="ui">Web</span> y agrega <code>HELLO</code> a <b>Exported programs</b>.</p><small>Solo los programas exportados se pueden llamar desde una página. Todo lo demás es privado del Backend.</small></div></li>
+<li><div><p><b>Llámalo desde un botón</b> de tu formulario:</p>
+<pre><span class="c">*&gt; HELLO: le pide un saludo al Backend.
+*&gt; Usa:       WS-NAME = el nombre escrito en el formulario.
+*&gt; Resultado: WS-GREETING = la frase que se muestra.</span>
+<span class="k">CALL</span> <span class="s">"HELLO"</span> <span class="k">WITH WEBSOCKET LINKAGE</span>
+    <span class="k">USING BY VALUE</span> WS-NAME
+    <span class="k">RETURNING</span> WS-GREETING
+    <span class="k">ON EXCEPTION</span>
+        <span class="k">SET</span> LBL-OUT::Caption <span class="k">TO</span> <span class="s">"El servidor no respondió"</span>
+    <span class="k">NOT ON EXCEPTION</span>
+        <span class="k">SET</span> LBL-OUT::Caption <span class="k">TO</span> WS-GREETING
+<span class="k">END-CALL</span></pre></div></li>
+<li><div><p>Pulsa <span class="ui">Preview</span> en el diseñador. Cambia algo y guarda: la página abierta se actualiza en el momento.</p></div></li>
+</ol>
+</div>
+
+<div class="read stack" style="margin-top:1rem">
+<h3>Inicio de sesión de las personas</h3>
+<div class="note term"><span class="lbl">en palabras sencillas</span>
+<p><b class="t">JWT (JSON Web Token)</b> es una pequeña nota firmada que el servicio de inicio de sesión le entrega a una persona después de que demuestra quién es. Funciona como la pulsera de un festival: el personal no te pide la identificación en cada puerta, solo mira la pulsera. Dice quién eres (<code>sub</code>), qué puedes hacer (<code>roles</code>) y cuándo deja de ser válida (<code>exp</code>). No se puede falsificar, porque la firma no coincidiría.</p></div>
+
+<figure class="demo" id="gate-demo">
+<h4>Elige una pulsera y prueba las tres puertas</h4>
+<div class="row">
+<button aria-pressed="false" class="btn" data-who="none" type="button">Sin iniciar sesión</button>
+<button aria-pressed="true" class="btn" data-who="clerk" type="button">Sesión iniciada como clerk</button>
+<button aria-pressed="false" class="btn" data-who="manager" type="button">Sesión iniciada como manager</button>
+</div>
+<div class="gate">
+<div class="band"><span class="ttl">El token</span>sub:   "ana"<br/>roles: <span data-role-out="">["clerk"]</span><br/>exp:   hoy, 18:00</div>
+<div class="doors">
+<div class="door open" data-need="public"><code>HEALTH</code><span class="pill good">abre</span><small>public = true</small></div>
+<div class="door open" data-need="clerk,manager"><code>GET-CUSTOMER</code><span class="pill good">abre</span><small>roles = ["clerk", "manager"]</small></div>
+<div class="door shut" data-need="manager"><code>APPROVE-REFUND</code><span class="pill bad">rechazado</span><small>roles = ["manager"]</small></div>
+</div>
+</div>
+<figcaption>Las puertas son las entradas de <code>backend/exports.toml</code>. La verificación ocurre en el servidor, así que ocultar un botón en la página nunca es la protección.</figcaption>
+</figure>
+</div>
+<div class="read stack">
+<ol class="steps">
+<li><div><p>Coloca un control <b>Authentication</b> en el formulario donde las personas inician sesión. Dibuja por ti las pantallas de inicio de sesión, de registro y de contraseña olvidada.</p></div></li>
+<li><div><p>En Configuración del proyecto, página <span class="ui">Web</span>, sección <b>Identity (sign-in)</b>, elige el proveedor: Amazon Cognito, Keycloak o Microsoft Entra.</p></div></li>
+<li><div><p>En cada formulario que necesite a una persona con la sesión iniciada, activa <code>RequiresSignIn</code> en el panel de propiedades.</p></div></li>
+<li><div><p>En los programas exportados del Backend, dale a cada programa los <b>roles</b> que tienen permiso para llamarlo.</p><small>El paso 3 es una comodidad para el usuario. El paso 4 es el candado de verdad.</small></div></li>
+</ol>
+<div class="note tip"><span class="lbl">truco ingenioso</span>
+<p><b class="t">El Build es tu guardia de seguridad.</b> Revisa los formularios, las hojas de estilo y la configuración en busca de cualquier cosa que parezca una contraseña o una clave API, y se detiene indicando el archivo y la línea. En la configuración, escribe los secretos como <code>env:NAME</code> y deja que el servidor ponga el valor.</p></div>
+<div class="note tip"><span class="lbl">truco ingenioso</span>
+<p><b class="t">Las conexiones perdidas se resuelven por ti.</b> Si el servidor se cae, la página muestra “Connecting to the server…”, reintenta tres veces (a los 10, 20 y 30 segundos) y continúa donde estaba. Tú solo escribes la rama <code>ON EXCEPTION</code>.</p></div>
+</div>
+
+</div>
+</section>
+<!-- ======================= 5 · MOBILE ======================= -->
+<section class="chapter" id="mobile">
+<div class="wrap">
+<header>
+<span class="num">05</span>
+<h2>Tu primera aplicación móvil</h2>
+<p>Un proyecto móvil es un proyecto web vestido de teléfono. Todo lo del capítulo 04 sigue valiendo, incluido el Backend.</p>
+
+</header>
+<div class="read stack">
+<figure class="demo">
+<h4>Qué hay dentro del paquete</h4>
+<div class="dolls">
+<div class="doll d1"><span>el paquete que instalas (.apk)</span>
+<div class="doll d2"><span>envoltura del teléfono: icono, almacenamiento seguro, barra de estado</span>
+<div class="doll d3"><span>el mismo paquete web del capítulo 04</span>
+<div class="doll d4">SET Label-1::Caption<br/>  TO "Hello".</div>
+</div>
+</div>
+</div>
+</div>
+<figcaption>Tu COBOL queda en el centro. No se entrega ningún código fuente COBOL, archivo de formulario ni secreto: solo el resultado compilado.</figcaption>
+</figure>
+</div>
+<div class="read stack">
+<div class="tablewrap wide"><table>
+<thead><tr><th>Compilas para</th><th>El Build genera</th><th>Instala primero</th></tr></thead>
+<tbody>
+<tr><td>Teléfono o tableta <b>Android</b></td><td>Un <code>.apk</code> instalable en <code>dist/mobile/android/</code></td><td>Android Studio (trae el SDK y el emulador), Java 17 a 21. El Build indica lo que falte y cómo conseguirlo.</td></tr>
+<tr><td>iPhone o iPad con <b>iOS</b></td><td>Una app para el <b>simulador de iOS</b> en <code>dist/mobile/ios/</code></td><td>Una Mac con Xcode 16 o posterior. Todavía no está disponible la compilación para un iPhone real ni para el App Store.</td></tr>
+</tbody>
+</table></div>
+<ol class="steps">
+<li><div><p><span class="ui">Archivo ▸ Nuevo proyecto…</span> y elige <b>Android (teléfono)</b> a la izquierda (la lista también tiene tableta Android, iPhone y iPad). Ponle el nombre <code>HelloMobile</code> y pulsa <span class="ui">Crear</span>.</p></div></li>
+<li><div><p>Para Android, un paso ofrece crear también el <b>proyecto de Android Studio</b>. Elige <span class="ui">Crear</span> si piensas abrirlo en Android Studio, o <span class="ui">Not now</span>. Puedes crearlo más adelante desde Configuración del proyecto.</p></div></li>
+<li><div><p>Diseña tus formularios en <b>Formularios móviles</b>. El lienzo tiene el tamaño de un teléfono. Usa una sola columna y zonas táctiles grandes.</p><figure class="shot"><button aria-label="Ampliar la captura de pantalla" type="button"><img alt="El IDE con el proyecto HelloMobile abierto: el árbol muestra Formularios móviles y Backend, y Configuración del proyecto muestra la plataforma Android, el dispositivo Teléfono y el identificador de la aplicación com.example.hellomobile" src="img/es/mobile-main.jpg" width="1500" height="814" loading="lazy"/></button><figcaption>Un proyecto Móvil. Configuración del proyecto muestra la plataforma, el dispositivo y el <b>Identificador de la aplicación</b>.</figcaption></figure></div></li>
+<li><div><p>Pulsa <span class="ui">Ejecutar</span>.</p>
+<ul class="plain">
+<li><b>Hay un teléfono conectado o un emulador abierto:</b> la app se compila, se instala y se inicia ahí.</li>
+<li><b>Existe un emulador pero está cerrado:</b> el IDE lo inicia y espera (uno o dos minutos la primera vez).</li>
+<li><b>No hay teléfono ni emulador:</b> la app se abre en tu navegador con el ancho de un teléfono.</li>
+</ul><figure class="shot"><button aria-label="Ampliar la captura de pantalla" type="button"><img alt="La aplicación HelloMobile con el ancho de un teléfono: un título de bienvenida, un cuadro de texto y un botón Greet" src="img/shared/mobile-page.jpg" width="840" height="1720" loading="lazy"/></button><figcaption>La aplicación móvil de ejemplo, en vista previa con el ancho de un teléfono.</figcaption></figure></div></li>
+<li><div><p>Antes de publicar, abre Configuración del proyecto ▸ <span class="ui">Aplicación móvil</span> y define tres cosas: el <b>Identificador de la aplicación</b>, el <b>icono</b> (un PNG cuadrado de al menos 1024 px) y el <b>nombre que va debajo del icono</b> en cada idioma.</p></div></li>
+</ol>
+<div class="note warn"><span class="lbl">conviene saberlo antes de publicar</span>
+<p>Un proyecto nuevo empieza con el identificador <code>com.example.yourname</code> para que la primera ejecución funcione. Las tiendas rechazan <code>com.example</code>, y cambiar el identificador más adelante crea una app <i>distinta</i> a los ojos de los teléfonos. Elige pronto el definitivo, con la forma <code>com.yourcompany.orders</code>: solo letras y dígitos, sin <code>-</code> ni <code>_</code>.</p></div>
+<div class="note tip"><span class="lbl">truco ingenioso</span>
+<p><b class="t">No necesitas un teléfono para empezar.</b> Si no hay nada conectado, la ejecución recurre al navegador con el tamaño de un teléfono. Puedes diseñar y probar la mayor parte de una app en un tren, y conectar un teléfono al final.</p></div>
+<div class="note tip"><span class="lbl">truco ingenioso</span>
+<p><b class="t">Guarda los secretos de inicio de sesión en la bóveda del teléfono.</b> <code>COBOL::SecureStore( "user-name" TXT-NAME::Text )</code> guarda un valor en el Android Keystore o en el Keychain de iOS, y <code>COBOL::SecureLoad</code> lo vuelve a leer. Antes, declara la función <code>secure-storage</code> en la configuración móvil.</p></div>
+</div>
+
+</div>
+</section>
+<!-- ======================= 6 · INSIGHTS ======================= -->
+<section class="chapter" id="insights">
+<div class="wrap">
+<header>
+<span class="num">06</span>
+<h2>Visual Insights: paneles a partir de tus datos</h2>
+<p>Un insight es una página con gráficos, números grandes y tablas. Haz clic en una barra y todos los demás gráficos de la página se ajustan para coincidir. Prueba la idea aquí antes de crear uno.</p>
+
+</header>
+<div class="read stack">
+<figure class="demo" id="xf-demo">
+<h4>Haz clic en una región <button class="btn" data-xf-clear="" hidden="" type="button">Mostrar todas las regiones</button></h4>
+<div class="xf">
+<div>
+<h5>Ingresos por región</h5>
+<div class="bars regions">
+<button aria-pressed="false" class="bar-row" data-r="East" type="button"><span>Este</span><i style="width:86%"></i><output>22,220</output></button>
+<button aria-pressed="false" class="bar-row" data-r="North" type="button"><span>Norte</span><i style="width:100%"></i><output>25,930</output></button>
+<button aria-pressed="false" class="bar-row" data-r="South" type="button"><span>Sur</span><i style="width:44%"></i><output>11,310</output></button>
+<button aria-pressed="false" class="bar-row" data-r="West" type="button"><span>Oeste</span><i style="width:49%"></i><output>12,765</output></button>
+</div>
+</div>
+<div>
+<div class="kpis">
+<div class="kpi"><small>Ingresos</small><output data-kpi="rev">72,225</output></div>
+<div class="kpi"><small>Pedidos</small><output data-kpi="ord">355</output></div>
+</div>
+<h5>Ingresos por canal</h5>
+<div class="bars">
+<div class="bar-row" data-ch="web"><span>Web</span><i style="width:100%"></i><output>24,200</output></div>
+<div class="bar-row c2" data-ch="retail"><span>Tiendas</span><i style="width:99%"></i><output>24,050</output></div>
+<div class="bar-row c3" data-ch="partner"><span>Socios</span><i style="width:99%"></i><output>23,975</output></div>
+</div>
+</div>
+</div>
+<figcaption>Números de ejemplo. En un insight real este comportamiento viene incluido: no escribes código para lograrlo.</figcaption>
+</figure>
+</div>
+<div class="read stack">
+<div class="note term"><span class="lbl">en palabras sencillas</span>
+<p><b class="t">Dimensión y medida.</b> Una <b>dimensión</b> es aquello por lo que agrupas: región, mes, producto. Una <b>medida</b> es aquello que sumas: ingresos, pedidos, costo. Todo gráfico es una o dos dimensiones con una o más medidas. “Ingresos por región” es la medida <i>ingresos</i> agrupada por la dimensión <i>región</i>.</p></div>
+<h3>Primero abre uno terminado</h3>
+<ol class="steps">
+<li><div><p><span class="ui">Ayuda ▸ Examples ▸ Insights</span> muestra diez paneles y seis informes imprimibles.</p></div></li>
+<li><div><p>Elige uno. Se abre en el <b>Visual Insight Studio</b>, dentro de tu navegador.</p></div></li>
+</ol>
+<h3>Después crea el tuyo en tres paradas</h3>
+<p>La barra de título del Studio muestra las paradas en orden: <b>Fuentes</b>, <b>Consultas</b>, <b>Diseño</b>. Siempre se abre en la primera que todavía está vacía.</p>
+<ol class="steps">
+<li><div><p><b>Crea el insight.</b> En el árbol del proyecto, busca <b>Visual Insights</b> y elige <span class="ui">New Insight…</span>; luego haz doble clic en la fila nueva para abrir el Studio.</p></div></li>
+<li><div><p><b>Fuentes: di dónde están los datos.</b> Haz clic en <span class="ui">+ Add data source</span> y elige: una hoja de cálculo (Excel), un archivo CSV o JSON, un archivo indexado, una tabla SQL, un servicio web, un archivo en Amazon S3 o un programa COBOL. Marca las tablas que quieras y pulsa <span class="ui">Add</span>.</p></div></li>
+<li><div><p><b>Consultas: dales forma.</b> Escribe un nombre, elige una fuente y pulsa <span class="ui">New query</span>. Obtienes de inmediato una consulta que funciona: los números se vuelven medidas y todo lo demás se vuelve dimensiones. Agrega pasos como Join, Filter o Calculate solo cuando los necesites.</p>
+</div></li>
+<li><div><p><b>Diseño: dibújalo.</b> Haz clic en un campo de la tarjeta <b>Datos</b> y luego en un mosaico de la tarjeta <b>Visualizaciones</b> (Tarjeta KPI, barras, líneas, anillo, tabla…). El mosaico marcado como <i>Best fit</i> es la sugerencia del Studio. Usa <span class="ui">+ Add filter…</span> para darles a los lectores un panel de filtros.</p>
+<figure class="shot"><button aria-label="Ampliar la captura de pantalla" type="button"><img alt="Visual Insight Studio en el paso Diseño: la tarjeta Datos con las consultas y sus campos, la tarjeta Casillas de campos, la tarjeta Visualizaciones con sus mosaicos de gráficos, y la página con números KPI, un gráfico de líneas y un anillo" src="img/es/studio-design.jpg" width="1500" height="921" loading="lazy"/></button><figcaption>Visual Insight Studio, paso Diseño. De izquierda a derecha, en el orden en que los usas: <b>1 Datos</b>, <b>2 Casillas de campos</b>, <b>3 Visualizaciones</b>, y luego la página.</figcaption></figure></div></li>
+<li><div><p><b>Publica.</b> Pulsa <span class="ui">Publicar</span> y dale a la versión una etiqueta y una nota. El insight queda congelado como versión 1; las ediciones posteriores nunca cambian lo que la gente ya ve hasta que vuelves a publicar.</p></div></li>
+<li><div><p><b>Muéstralo.</b> En un formulario, coloca un control <b>Viewer</b> y elige tu insight en su propiedad <b>Insight</b>. En un proyecto web cada insight recibe además su propio enlace: <code>https://your-site/insights/&lt;id&gt;/</code>.</p>
+</div></li>
+</ol>
+<div class="note tip"><span class="lbl">truco ingenioso</span>
+<p><b class="t">¿Los totales salen duplicados? La culpa es de la unión.</b> Unir por una columna que se repite (muchos pedidos por cliente) repite filas, y entonces una suma las cuenta dos veces. Une por la clave completa, o agrega antes un paso <b>Aggregate</b>.</p></div>
+<div class="note tip"><span class="lbl">truco ingenioso</span>
+<p><b class="t">Dile al panel cómo se ve una buena noticia.</b> En el Output de una consulta, pon <b>Better when</b> en <i>Higher</i> para los ingresos y en <i>Lower</i> para los costos. Así las tarjetas KPI se colorean solas correctamente: un costo por debajo del presupuesto muestra una flecha verde hacia abajo, no una roja.</p></div>
+<div class="note tip"><span class="lbl">truco ingenioso</span>
+<p><b class="t">Usa <code>DIVIDE(a, b)</code>, no <code>a / b</code>.</b> Una división simple entre cero detiene la consulta con un error. <code>DIVIDE</code> devuelve un valor vacío y el gráfico sigue adelante.</p></div>
+</div>
+
+</div>
+</section>
+<!-- ======================= 7 · AI ======================= -->
+<section class="chapter" id="ai">
+<div class="wrap">
+<header>
+<span class="num">07</span>
+<h2>La IA en palabras sencillas: modelos, agentes y Grace</h2>
+<p>Todo lo de los capítulos 01 a 06 funciona sin nada de IA. Agrégala cuando quieras un ayudante que te prepare borradores de formularios y de COBOL.</p>
+
+</header>
+<div class="read stack">
+<div class="cards wide">
+<div class="card"><h4>LLM</h4><p><b>Large Language Model (modelo de lenguaje grande).</b> Un programa entrenado con enormes cantidades de texto que predice qué escribir a continuación. Claude, GPT y Gemma son LLM. No “conoce” tu proyecto hasta que se lo muestras.</p></div>
+<div class="card"><h4>Proveedor</h4><p>La empresa o el programa que ejecuta el modelo por ti: Anthropic, OpenAI, u <b>Ollama</b> en tu propia computadora.</p></div>
+<div class="card"><h4>Clave API</h4><p>Una contraseña larga que le dice a un proveedor a qué cuenta cobrarle. Trátala como un número de tarjeta de crédito: nunca la pegues en un formulario, en un chat ni en un archivo del proyecto.</p></div>
+<div class="card"><h4>Agente</h4><p>Un modelo con una descripción de su trabajo y con herramientas. Puede leer tu proyecto, hacer un cambio, revisar el resultado e intentarlo de nuevo, mientras que un chat simple solo puede conversar.</p></div>
+</div>
+<div class="note term"><span class="lbl">en palabras sencillas</span>
+<p><b class="t">Los tokens</b> son los pedacitos en que un modelo corta el texto, cada uno de más o menos tres cuartos de una palabra. Los proveedores cobran por token, y cada modelo tiene un límite de cuántos puede manejar a la vez. Las peticiones más cortas y precisas cuestan menos y se entienden mejor.</p></div>
+
+<figure class="demo" id="tok-demo">
+<h4>Una frase, tal como la lee un modelo</h4>
+<p class="tok-src">Crea un formulario de clientes con buscador.</p>
+<div class="toks"><span>Crea</span><span>un</span><span>formul</span><span>ario</span><span>de</span><span>clientes</span><span>con</span><span>busc</span><span>ador</span><span>.</span></div>
+<div aria-hidden="true" class="meter"><i style="width:50%"></i></div>
+<div class="row"><b><span class="tok-n">10</span> tokens</b> <button class="btn tok-next" type="button">Probar otra frase</button></div>
+<figcaption>Una imagen aproximada: cada modelo corta el texto a su manera.</figcaption>
+</figure>
+<h3>Conoce a Grace y a su equipo</h3>
+<p>Dentro del IDE, una agente llamada <b>Grace</b> recibe todas las peticiones. Las divide, entrega las partes a los especialistas, y nada se acepta hasta que un segundo agente lo haya revisado.</p>
+
+<figure class="demo seq" data-interval="2600">
+<h4>Qué pasa cuando le pides algo a Grace</h4>
+<ol class="seq-track">
+<li class="seq-node on"><b>Tú pides</b><small>con palabras de todos los días</small></li>
+<li class="seq-node"><b>Grace planifica</b><small>o te hace una pregunta</small></li>
+<li class="seq-node"><b>Los especialistas trabajan</b><small>formularios · COBOL · datos · documentos · git</small></li>
+<li class="seq-node"><b>Los revisores verifican</b><small>Pedantic Reviewer</small></li>
+<li class="seq-node"><b>Recibes el resultado</b><small>con un registro de cada paso</small></li>
+</ol>
+<div class="seq-cap">
+<div class="on" data-i="0"><p>Por ejemplo: “Crea formularios CRUD para el archivo de clientes. Que sean sencillos.” No hace falta ninguna sintaxis especial.</p></div>
+<div data-i="1"><p>Si tu petición se puede entender de dos maneras, Grace pregunta en un globo rojo en lugar de adivinar. Responde con pocas palabras y ella continúa.</p></div>
+<div data-i="2"><p>Cinco especialistas se reparten el trabajo: Form Designer, COBOL Event Handler, Data (Indexed File), Documentation y Version Control.</p></div>
+<div data-i="3"><p>Cada especialista tiene un <b>Pedantic Reviewer</b>: un segundo agente cuyo único trabajo es encontrar fallas y devolver el trabajo hasta que quede bien.</p></div>
+<div data-i="4"><p>La conversación muestra una entrada <b>Agent actions</b> que puedes desplegar para ver quién hizo qué, en orden.</p></div>
+</div>
+<div class="row"><button aria-pressed="false" class="btn seq-play" type="button">Reproducir / pausar</button><button class="btn seq-next" type="button">Siguiente paso</button></div>
+</figure>
+</div>
+<div class="read stack">
+<h3>Configúralo: primero el proveedor, después los agentes</h3>
+<ol class="steps">
+<li><div><p><b>Toma el atajo, si te lo ofrecen.</b> Un proyecto que todavía no tiene la IA configurada te recibe con esta ventana. <span class="ui">Modelos</span> y <span class="ui">Agentes</span> abren los dos gestores de los pasos siguientes.</p><figure class="shot"><button aria-label="Ampliar la captura de pantalla" type="button"><img alt="La ventana Configurar la IA de este proyecto, con los botones Modelos, Agentes, Juez y Más tarde" src="img/es/ai-setup.jpg" width="1320" height="840" loading="lazy"/></button><figcaption>Aparece cuando abres un proyecto que todavía no tiene un modelo. <b>Más tarde</b> la cierra; no se pierde nada.</figcaption></figure></div></li>
+<li><div><p><b>O abre Configuración del proyecto.</b> Haz clic en la primera línea del árbol del proyecto, la que lleva el nombre de tu proyecto. Desplázate hasta <b>Asistentes de IA</b>.</p>
+<figure class="shot"><button aria-label="Ampliar la captura de pantalla" type="button"><img alt="Configuración del proyecto desplazada hasta la sección Asistentes de IA, con los botones Gestionar agentes, Gestor de modelos, Clasificación de modelos y Export AI" src="img/es/settings-ai.jpg" width="1500" height="814" loading="lazy"/></button><figcaption>La sección <b>Asistentes de IA</b> de Configuración del proyecto.</figcaption></figure></div></li>
+<li><div><p><b>Pulsa <span class="ui">Gestor de modelos…</span></b> para abrir el Gestor de proveedores de modelos. Elige un proveedor en la lista de la izquierda.</p><figure class="shot"><button aria-label="Ampliar la captura de pantalla" type="button"><img alt="El Gestor de proveedores de modelos: proveedores como OpenAI, Anthropic y Google Gemini a la izquierda; el endpoint, la clave API, Actualizar modelos y Probar conexión a la derecha" src="img/es/providers.jpg" width="1500" height="963" loading="lazy"/></button><figcaption>El Gestor de proveedores de modelos. Un punto hueco marca un proveedor que todavía no está configurado.</figcaption></figure>
+<ul class="plain"><li><b>Gratis y privado:</b> elige Ollama. Un Ollama local no necesita clave.</li><li><b>Modelos más potentes:</b> elige un proveedor en la nube y pega su clave API.</li></ul></div></li>
+<li><div><p>Pulsa <span class="ui">Actualizar modelos</span> y luego <span class="ui">Probar conexión</span>. Si la prueba pasa, la clave y la dirección están bien.</p></div></li>
+<li><div><p><b>Pulsa <span class="ui">Gestionar agentes…</span></b>, pestaña <b>Agente × Modelo</b>. Elige el proveedor arriba y luego un modelo en la fila de cada agente. Pulsa <span class="ui">Guardar</span>.</p><figure class="shot"><button aria-label="Ampliar la captura de pantalla" type="button"><img alt="El Gestor de agentes, pestaña Agente × Modelo: una fila por agente con su proveedor de modelos, modelo, puntuación, temperatura, tokens de salida y tiempo de espera" src="img/es/agents.jpg" width="1500" height="947" loading="lazy"/></button><figcaption>El Gestor de agentes. Una fila por agente; la línea amarilla de abajo dice qué falta todavía.</figcaption></figure></div></li>
+<li><div><p><b>Habla con Grace.</b> Haz clic en el botón <span class="ui">Grace</span> que está encima del árbol del proyecto y escribe lo que quieres.</p>
+<figure class="shot"><button aria-label="Ampliar la captura de pantalla" type="button"><img alt="La conversación con Grace abierta en el panel principal, con un mensaje de bienvenida que sugiere peticiones, un cuadro de texto y un botón Enviar" src="img/es/grace.jpg" width="1500" height="820" loading="lazy"/></button><figcaption>El mensaje de bienvenida de Grace sugiere peticiones para copiar. ¿No sabes qué pedir? Escribe <b>¿Qué puedes hacer?</b></figcaption></figure></div></li>
+</ol>
+<div class="tablewrap wide"><table>
+<thead><tr><th>Una configuración inicial que cuesta poco</th><th>Modelo</th><th>Se ejecuta</th></tr></thead>
+<tbody>
+<tr><td>Grace y el Proficiency Judge</td><td><code>gemma4:e2b</code></td><td>En tu computadora: <code>ollama pull gemma4:e2b</code></td></tr>
+<tr><td>Todos los demás agentes, incluidos los revisores</td><td><code>gemma4:31b</code></td><td>En la nube de Ollama (una cuenta y una clave de ollama.com, agregada como <b>Ollama Cloud</b>)</td></tr>
+</tbody>
+</table></div>
+<div class="note tip"><span class="lbl">truco ingenioso</span>
+<p><b class="t">Pon tu mejor modelo en los revisores.</b> Suena al revés, pero un crítico fuerte que atrapa los errores de un escritor débil le gana a un escritor fuerte al que nadie revisa.</p></div>
+<div class="note tip"><span class="lbl">truco ingenioso</span>
+<p><b class="t">El Task Wizard lo hace contigo.</b> Actívalo y elige <b>Configure a model provider</b>, y luego <b>Connect an agent to a model</b>. Ilumina cada campo por turno y nunca ve tu clave.</p></div>
+<div class="note tip"><span class="lbl">truco ingenioso</span>
+<p><b class="t">Configura a un equipo con un solo clic.</b> <span class="ui">Export AI…</span> escribe tus proveedores y agentes en un archivo, sin ninguna de las claves. Un colega usa <span class="ui">Import AI…</span> y escribe solo su propia clave.</p></div>
+<div class="note warn"><span class="lbl">dónde viven las claves</span>
+<p>De forma predeterminada, una clave se conserva solo hasta que cierras el IDE, y se vuelve a pedir la próxima vez. Si prefieres, puedes guardarla en un archivo local; el IDE rechaza cualquier archivo que esté dentro de un repositorio git, porque una clave subida al repositorio es una clave publicada.</p></div>
+<h3>Pon IA dentro de la aplicación que entregas</h3>
+<ol class="steps">
+<li><div><p>Coloca un <b>AgentObject</b> en un formulario. Es invisible cuando el formulario se ejecuta.</p></div></li>
+<li><div><p>En sus propiedades define <code>AgentAPI</code> (el proveedor, por ejemplo <code>anthropic</code> u <code>ollama</code>), <code>AgentModel</code> y un <code>SystemPrompt</code> que diga cómo debe comportarse.</p></div></li>
+<li><div><p>Pregunta desde un botón, y lee la respuesta cuando llegue el evento <b>onResponse</b>:</p>
+<pre><span class="c">*&gt; BTN-ASK ▸ onClick</span>
+Agent-1::Ask(Txt-Question::Text)
+
+<span class="c">*&gt; Agent-1 ▸ onResponse</span>
+<span class="k">SET</span> Txt-Answer::Text <span class="k">TO</span> Agent-1::LastReply</pre></div></li>
+</ol>
+<div class="note tip"><span class="lbl">truco ingenioso</span>
+<p><b class="t">¿Necesitas un chatbot completo?</b> <span class="ui">Ayuda ▸ Examples ▸ PowerChat</span> es uno entero, escrito en RustCOBOL, que responde a partir de tus documentos y de tus archivos indexados. Cópialo en lugar de empezar con un formulario vacío.</p></div>
+<div class="note term"><span class="lbl">en palabras sencillas</span>
+<p><b class="t">RAG (Retrieval-Augmented Generation, generación aumentada con recuperación)</b> significa: antes de responder, buscar las páginas relevantes en tus propios documentos y entregárselas al modelo junto con la pregunta. Así el modelo responde a partir de tu material y no de memoria. La carpeta <b>Base de conocimiento</b> de un proyecto es donde van esos documentos.</p></div>
+</div>
+
+</div>
+</section>
+<!-- ======================= 8 · CLAUDE ======================= -->
+<section class="chapter" id="claude">
+<div class="wrap">
+<header>
+<span class="num">08</span>
+<h2>Construir con Claude</h2>
+<p>Grace vive dentro del IDE. <b>Claude Code</b> es un agente de código aparte, de Anthropic, que puede manejar PowerRustCOBOL desde fuera: crear el proyecto, dibujar los formularios, escribir el COBOL, ejecutar las verificaciones y mirar el resultado. Es la forma más potente de construir una aplicación grande.</p>
+
+</header>
+<div class="read stack">
+<div class="note term"><span class="lbl">en palabras sencillas</span>
+<p><b class="t">Claude, de tres maneras.</b> <b>Claude</b> (claude.ai) es el chat: tú preguntas, él responde. <b>Claude Code</b> es el agente: trabaja sobre archivos y ejecuta herramientas por ti, en una terminal o en la app de escritorio de Claude. La <b>API de Claude</b> es para programas: necesita una clave API y se cobra aparte, por token.</p></div>
+<h3>1 · Regístrate y empieza con poco</h3>
+<ol class="steps">
+<li><div><p>Entra en <a href="https://claude.ai">claude.ai</a> y crea una cuenta. El plan Free no cuesta nada.</p></div></li>
+<li><div><p>Usa el chat unos días. Pega un párrafo de COBOL y pregunta qué hace. Pídele que te explique un mensaje de error. Solo con eso ya es útil, y te muestra cómo piensa Claude.</p></div></li>
+<li><div><p>Cuando quieras que Claude <i>haga</i> el trabajo en tu proyecto, suscríbete a <b>Pro</b>. El plan Free no incluye Claude Code.</p></div></li>
+</ol>
+<div class="tablewrap wide"><table>
+<thead><tr><th>Plan</th><th>Precio (US$)</th><th>Claude Code</th><th>Uso</th><th>Sirve para</th></tr></thead>
+<tbody>
+<tr><td><b>Free</b></td><td class="n">0</td><td><span class="pill bad">no</span></td><td>Limitado, cada 5 horas y cada semana</td><td>Aprender, hacer preguntas</td></tr>
+<tr><td><b>Pro</b></td><td class="n">20 / mes<br/><small>17 / mes con cobro anual</small></td><td><span class="pill good">sí</span></td><td>Más que Free</td><td>Tus primeras aplicaciones. Empieza aquí.</td></tr>
+<tr><td><b>Max</b></td><td class="n">100 / mes</td><td><span class="pill good">sí</span></td><td>5× Pro</td><td>Trabajo diario en proyectos reales</td></tr>
+<tr><td><b>Ultra</b></td><td class="n">200 / mes</td><td><span class="pill good">sí</span></td><td>10× Pro cada semana, sin límite de 5 horas</td><td>Sesiones largas, todo el día</td></tr>
+</tbody>
+</table></div>
+<p><small>Precios y límites tal como aparecen en <a href="https://claude.com/pricing">claude.com/pricing</a> el 30 de diciembre de 2026. Los planes Team y Enterprise también incluyen Claude Code. Revisa la página antes de comprar: los planes cambian.</small></p>
+<div class="note tip"><span class="lbl">cuándo subir de plan</span>
+<p><b class="t">Deja que el límite te lo diga.</b> Quédate en Pro hasta que alcances su límite de uso en medio de un trabajo real más de una o dos veces por semana. Esa es la señal para pasar a Max. Pasa a Ultra solo si mantienes a Claude construyendo durante horas seguidas. Subir de plan antes de sentir el límite no te da nada.</p></div>
+<div class="note warn"><span class="lbl">dos cuentas separadas</span>
+<p>Una suscripción a Claude paga el chat y Claude Code. <b>No</b> les da una clave a Grace ni a un <code>AgentObject</code>. Esos usan la API de Claude, con una clave de la Claude Console y su propio cobro por uso. Si lo único que usas es Claude Code, la suscripción es todo lo que necesitas.</p></div>
+<h3>2 · Instala Claude Code y conéctalo</h3>
+<ol class="steps">
+<li><div><p><b>Instálalo.</b> Descarga la app de escritorio de Claude, que ejecuta Claude Code sin terminal, o pega una línea en una terminal:</p>
+<div class="tablewrap"><table>
+<tbody>
+<tr><td>macOS, Linux</td><td><code>curl -fsSL https://claude.ai/install.sh | bash</code></td></tr>
+<tr><td>Windows PowerShell</td><td><code>irm https://claude.ai/install.ps1 | iex</code></td></tr>
+</tbody>
+</table></div></div></li>
+<li><div><p><b>Inicia sesión.</b> Escribe <code>claude</code> en la terminal. La primera vez, abre tu navegador para que entres con la cuenta del paso 1.</p></div></li>
+<li><div><p><b>Conéctalo a PowerRustCOBOL.</b> En el IDE elige <span class="ui">Configuración ▸ Configure Claude Code</span>. Esto instala el plugin de PowerRustCOBOL una sola vez, para todos los proyectos. El panel de salida avisa cuando termina.</p></div></li>
+<li><div><p><b>Revisa la conexión.</b> <span class="ui">Configuración ▸ Ajustes del agente de código</span> muestra dónde se encontró Claude Code, la versión del plugin y el servidor de herramientas.</p><figure class="shot"><button aria-label="Ampliar la captura de pantalla" type="button"><img alt="La ventana Ajustes del agente de código: Claude Code encontrado, la versión del plugin de PowerRustCOBOL, el servidor de herramientas escuchando en 127.0.0.1 puerto 5720, y el token de acceso definido; en la parte superior del IDE una pequeña mascota dice Claude está conectado" src="img/es/claude-settings.jpg" width="1500" height="891" loading="lazy"/></button><figcaption>Ajustes del agente de código. Mira el borde superior del IDE: el globo dice <b>Claude está conectado</b>.</figcaption></figure></div></li>
+<li><div><p><b>Inicia una sesión nueva de Claude Code</b> para que cargue el plugin. Deja el IDE abierto.</p></div></li>
+<li><div><p><b>Permite las herramientas.</b> La primera vez que Claude usa cada herramienta de PowerRustCOBOL pide permiso. Responde <span class="ui">Yes, and don't ask again</span>.</p></div></li>
+</ol>
+<div class="note tip"><span class="lbl">truco ingenioso</span>
+<p><b class="t">Fíjate en la criaturita anaranjada.</b> Mientras Claude trabaja, una pequeña mascota se sienta en el borde superior de la ventana del IDE con un globo: “Claude está leyendo el proyecto”, “Claude está verificando el código”, “Claude está mirando un formulario”. Si está ahí, la conexión funciona.</p></div>
+<div class="note term"><span class="lbl">en palabras sencillas</span>
+<p><b class="t">MCP (Model Context Protocol, protocolo de contexto de modelo)</b> es un enchufe estándar que le permite a un agente de IA usar las herramientas de otro programa. PowerRustCOBOL ofrece las suyas por MCP: verificar, compilar, dibujar un formulario, ejecutarlo. Gracias a eso, Claude no adivina si su COBOL compila. Se lo pregunta al compilador de verdad.</p></div>
+<h3>3 · Aplicaciones complejas: primero escribe la especificación</h3>
+<p>Pídele a un agente “hazme un ERP” y recibirás una suposición. El método que funciona se llama <b>Spec-Driven Development</b> (SDD), desarrollo guiado por especificaciones: escribes lo que quieres en lenguaje sencillo, y el agente construye a partir de esa página y no de un deseo de una sola línea.</p>
+<div class="note term"><span class="lbl">en palabras sencillas</span>
+<p><b class="t">Una spec</b> (especificación) es un acuerdo breve y por escrito sobre lo que el software debe hacer. Es texto corrido con algunas listas. El encargo que recibe un arquitecto funciona igual: dice “tres recámaras, mucha luz, presupuesto X” antes de que alguien dibuje una pared.</p>
+<p><b class="t">Markdown</b> es el formato de texto sencillo en el que se escriben las especificaciones: una línea que empieza con <code>#</code> es un título, una línea que empieza con <code>-</code> es un elemento de lista. Eso es casi todo. Los archivos terminan en <code>.md</code>.</p></div>
+</div>
+
+<div class="read stack">
+<figure class="demo seq" data-interval="2800">
+<h4>El ciclo guiado por la especificación</h4>
+<ol class="seq-track">
+<li class="seq-node on"><b>1 · Especificación</b><small>qué y por qué</small></li>
+<li class="seq-node"><b>2 · Preguntas</b><small>cerrar los huecos</small></li>
+<li class="seq-node"><b>3 · Plan</b><small>cómo, en orden</small></li>
+<li class="seq-node"><b>4 · Tareas</b><small>pequeñas, verificables</small></li>
+<li class="seq-node"><b>5 · Construir una</b><small>y luego verificarla</small></li>
+<li class="seq-node"><b>6 · Comparar</b><small>con la especificación</small></li>
+</ol>
+<div class="seq-cap">
+<div class="on" data-i="0"><p>Escribes una página: quién usa la aplicación, qué debe poder hacer, las reglas y cómo sabrás que funciona. Sin COBOL, sin pantallas todavía.</p></div>
+<div data-i="1"><p>Le pides a Claude que lea la especificación y haga una lista de lo que no está claro, sin escribir código. Cada respuesta que das vuelve a la especificación.</p></div>
+<div data-i="2"><p>Claude propone los formularios, los archivos y los programas del Backend, y el orden en que conviene construirlos. Tú lo lees y lo corriges. Cambiar un plan cuesta un minuto; cambiar código terminado cuesta una tarde.</p></div>
+<div data-i="3"><p>El plan se corta en tareas tan pequeñas que se pueden terminar y verificar de una en una: “el archivo de clientes”, “el formulario de lista de clientes”, “el buscador”.</p></div>
+<div data-i="4"><p>Claude construye una tarea, ejecuta el Check de verdad hasta que no reporta ningún error, dibuja el formulario y te lo muestra. Después, la siguiente tarea.</p></div>
+<div data-i="5"><p>Al final se revisa cada línea de “listo cuando” de la especificación. Lo que falte se convierte en una tarea nueva, y el ciclo da otra vuelta.</p></div>
+</div>
+<div class="row"><button aria-pressed="false" class="btn seq-play" type="button">Reproducir / pausar</button><button class="btn seq-next" type="button">Siguiente paso</button></div>
+</figure>
+</div>
+<div class="read stack">
+<h3>Un ejemplo resuelto: una clínica pequeña</h3>
+<ol class="steps">
+<li><div><p><b>Escribe la especificación.</b> En el árbol del proyecto haz clic en el <span class="ui">➕</span> junto a <b>Base de conocimiento</b> para crear un archivo Markdown, y escribe algo como esto:</p>
+<div class="sheet"><b># Citas de la clínica: especificación</b>
+<b>## Quién la usa</b>
+- La recepcionista, en la recepción, todo el día.
+
+<b>## Qué debe poder hacer</b>
+- Registrar a un paciente: nombre, teléfono, fecha de nacimiento.
+- Agendar una cita: paciente, médico, día y hora.
+- Ver las citas de hoy en una sola lista.
+- Cancelar una cita, con un motivo.
+
+<b>## Reglas</b>
+- Un médico no puede tener dos citas a la misma hora.
+- Una cita cancelada se conserva, nunca se borra.
+
+<b>## Listo cuando</b>
+- Agendar en un horario ocupado muestra un mensaje claro y no guarda nada.
+- La lista de hoy muestra las citas nuevas sin reiniciar.
+- Todas las pantallas funcionan en inglés y en portugués.
+
+<b>## Por ahora no</b>
+- Facturación, informes, inicio de sesión de pacientes.</div></div></li>
+<li><div><p><b>Pide preguntas, no código.</b></p><p class="prompt">Lee la especificación de la clínica en la Base de conocimiento. Haz una lista de todo lo que no está claro o falta. Todavía no crees ni cambies nada.</p></div></li>
+<li><div><p><b>Pide el plan.</b></p><p class="prompt">Escribe un plan para esta especificación: los archivos indexados, los formularios y el orden en que se construyen. Guárdalo junto a la especificación. Espera mi aprobación.</p></div></li>
+<li><div><p><b>Pide las tareas.</b></p><p class="prompt">Divide el plan aprobado en tareas pequeñas que yo pueda verificar una por una. Guárdalas como una lista de verificación.</p></div></li>
+<li><div><p><b>Construye una tarea a la vez.</b></p><p class="prompt">Haz solo la tarea 1. Verifica hasta que no haya errores, muéstrame el formulario, y luego detente y espera.</p></div></li>
+<li><div><p><b>Cierra el ciclo.</b></p><p class="prompt">Repasa cada línea de “Listo cuando” de la especificación y dime cuáles se cumplen, con pruebas.</p></div></li>
+</ol>
+<div class="note tip"><span class="lbl">truco ingenioso</span>
+<p><b class="t">“Por ahora no” es el título más valioso.</b> A los agentes les encanta ayudar y agregar cosas. Una lista corta de lo que queda fuera del alcance mantiene la primera versión lo bastante pequeña como para terminarla.</p></div>
+<div class="note tip"><span class="lbl">truco ingenioso</span>
+<p><b class="t">Grace también habla SDD.</b> Su propio mensaje de bienvenida lo sugiere: <i>planificar</i> la creación, <i>crear tareas</i> para el plan, <i>implementar</i> las tareas. Una especificación guardada en la Base de conocimiento les sirve tanto a Grace como a Claude Code.</p></div>
+<div class="note tip"><span class="lbl">truco ingenioso</span>
+<p><b class="t">Cuando Claude diga “el producto no puede hacer esto”, créele.</b> En lugar de inventar una propiedad que no existe, hace la parte que sí funciona y escribe un <b>gap report</b> (un informe de lo que falta), que aparece en el árbol del proyecto bajo <b>Compiler requests</b>, listo para enviarlo al equipo de PowerRustCOBOL.</p></div>
+<div class="note tip"><span class="lbl">truco ingenioso</span>
+<p><b class="t">Guarda un punto de control después de cada tarea.</b> Pídele a Claude que haga un commit en git cuando una tarea pase. Si la siguiente tarea sale mal, retrocedes una tarea, no un día.</p></div>
+</div>
+
+</div>
+</section>
+<!-- ======================= 9 · CLAUDE OR GRACE ======================= -->
+<section class="chapter" id="choose">
+<div class="wrap">
+<header>
+<span class="num">09</span>
+<h2>Claude o Grace</h2>
+<p>Dos agentes pueden construir la aplicación por ti. Así se elige entre ellos, y esto es lo que va a cambiar.</p>
+</header>
+<div class="read stack">
+<div class="cards wide">
+<div class="card"><h4>Grace <span class="pill">funciona con modelos gratuitos</span></h4><p>El agente que vive dentro del IDE. Funciona con cualquier modelo, también los gratuitos: un modelo que se ejecuta en tu propio equipo con Ollama no cuesta nada. Por eso es la manera de probar la IA sin pagar.</p></div>
+<div class="card"><h4>Claude Code <span class="pill good">nivel Enterprise</span></h4><p>El agente de código de Anthropic, del tipo en que las empresas confían para proyectos reales. Necesita un plan de pago de Claude. Comprueba cada cambio con el compilador real, mira los formularios que construye y lleva una aplicación entera desde la spec hasta la última comprobación.</p></div>
+</div>
+<div class="note tip"><span class="lbl">nuestra recomendación</span>
+<p><b class="t">Usa Claude Code en lugar de Grace.</b> Sin sustos y sin reservas. Todo lo que le pedirías a Grace se lo puedes pedir a Claude Code, y hace mejor el trabajo. Si tienes un plan de Claude, no hay motivo para seguir usando los dos.</p></div>
+<div class="note warn"><span class="lbl">lo que viene</span>
+<p><b>En la versión 3.0, Grace se retirará o tendrá un papel distinto del actual.</b> Claude Code la sustituye con ventajas en todos los aspectos, así que el producto dejará de mantener dos agentes para el mismo trabajo. Lo que aprendas ahora con Claude Code seguirá sirviendo.</p></div>
+<div class="note term"><span class="lbl">en palabras sencillas</span>
+<p><b class="t">Nivel Enterprise</b> quiere decir hecho para las exigencias de una empresa: proyectos grandes, trabajo que se comprueba antes de aceptarlo y resultados en los que se puede confiar cada día. Dice cuánto puedes confiar en la herramienta, no quién puede usarla: una persona con el plan Pro usa exactamente el mismo agente.</p></div>
+<h3>El cambio son tres pasos</h3>
+<ol class="steps">
+<li><div><p>Suscríbete a un plan de Claude que incluya Claude Code. El capítulo 08 muestra cuál, y cuándo subir de plan.</p></div></li>
+<li><div><p>En el IDE, elige <span class="ui">Configuración ▸ Configure Claude Code</span>. Se hace una vez, para todos los proyectos.</p></div></li>
+<li><div><p>Pídele a Claude Code lo que le pedías a Grace. Tu proyecto no necesita ningún cambio.</p></div></li>
+</ol>
+<div class="note tip"><span class="lbl">truco útil</span>
+<p><b class="t">No hay nada que migrar.</b> Los dos agentes trabajan sobre los mismos archivos del proyecto, y una spec guardada en la Base de conocimiento sirve a los dos. Deja a Grace como está y simplemente deja de abrirla.</p></div>
+</div>
+</div>
+</section>
+
+<!-- ======================= 9 · DEPLOY ======================= -->
+<section class="chapter" id="deploy">
+<div class="wrap">
+<header>
+<span class="num">10</span>
+<h2>Poner una aplicación web en un servidor</h2>
+<p>“Desplegar” significa llevar la aplicación de tu computadora a una que está siempre encendida, para que otras personas puedan abrirla con un enlace. El IDE lo empaqueta todo y escribe el instalador por ti.</p>
+
+</header>
+<div class="read stack">
+<figure class="demo seq" data-interval="2600">
+<h4>De tu escritorio a un enlace</h4>
+<ol class="seq-track">
+<li class="seq-node on"><b>Empaquetar</b><small>Archivo ▸ Empaquetar proyecto…</small></li>
+<li class="seq-node"><b>Certificado</b><small>dos archivos pequeños</small></li>
+<li class="seq-node"><b>Copiar</b><small>una carpeta al servidor</small></li>
+<li class="seq-node"><b>Instalar</b><small>cinco preguntas</small></li>
+<li class="seq-node"><b>En línea</b><small>https://…</small></li>
+</ol>
+<div class="seq-cap">
+<div class="on" data-i="0"><p>El IDE revisa tu configuración, compila la página y el Backend, y crea una carpeta por sistema operativo con un zip y un script de instalación dentro.</p></div>
+<div data-i="1"><p>Un certificado les demuestra a los navegadores que tu servidor es quien dice ser, y enciende el candado. La ventana de empaquetado tiene un botón que muestra cómo conseguir uno.</p></div>
+<div data-i="2"><p>Copia solo la carpeta que corresponde al sistema del servidor, por ejemplo <code>linux-x86_64</code>.</p></div>
+<div data-i="3"><p>El instalador pregunta dónde está el servidor web, dónde instalar, el nombre del sitio, los archivos del certificado y cada secreto. Después lo deja todo configurado.</p></div>
+<div data-i="4"><p>Las personas abren <code>https://your-name</code>. El Backend se ejecuta en segundo plano como un servicio.</p></div>
+</div>
+<div class="row"><button aria-pressed="false" class="btn seq-play" type="button">Reproducir / pausar</button><button class="btn seq-next" type="button">Siguiente paso</button></div>
+</figure>
+</div>
+<div class="read stack">
+<div class="note term"><span class="lbl">en palabras sencillas</span>
+<p><b class="t">Servidor.</b> Una computadora que se queda encendida y responde peticiones. Puede ser un equipo en tu oficina o uno que alquilas por mes a una empresa de servicios en la nube.</p>
+<p><b class="t">nginx</b> (se dice “engine-x”) es un programa de servidor web gratuito y muy usado. Se para en la puerta: recibe a cada visitante, se encarga de TLS, entrega los archivos de la página y pasa las llamadas al Backend. Tu servidor lo necesita instalado antes del paso 4.</p>
+<p><b class="t">Certificado.</b> Una tarjeta de identidad para un sitio web, emitida para un nombre como <code>orders.mycompany.com</code>. Viene en dos archivos: el certificado y su clave privada.</p></div>
+<ol class="steps">
+<li><div><p>Abre tu proyecto web y elige <span class="ui">Archivo ▸ Empaquetar proyecto…</span>.</p></div></li>
+<li><div><p>Elige la <b>carpeta del paquete</b> y el <b>idioma</b> del instalador, y luego pulsa <span class="ui">Empaquetar</span>. Cada paso se marca al terminar.</p><figure class="shot"><button aria-label="Ampliar la captura de pantalla" type="button"><img alt="La ventana Empaquetar para un servidor: la carpeta del paquete, el idioma del instalador y del README, la carpeta opcional de runners del Backend, y los botones Empaquetar, Cancelar y Cómo obtener un certificado" src="img/es/package.jpg" width="1440" height="1060" loading="lazy"/></button><figcaption>La ventana <b>Empaquetar para un servidor</b>.</figcaption></figure><small>Si algún ajuste no es apto para un servidor, el Check dice cuál y no se empaqueta nada.</small></div></li>
+<li><div><p>Pulsa <span class="ui">Cómo obtener un certificado…</span>, escribe el nombre del servidor y elige la manera que te convenga:</p><figure class="shot"><button aria-label="Ampliar la captura de pantalla" type="button"><img alt="La ventana Certificados para HTTPS: un campo para el nombre o la dirección IP del servidor y la elección del sistema del servidor, macOS, Linux o Windows" src="img/es/certificate.jpg" width="1440" height="1060" loading="lazy"/></button><figcaption>El ayudante de certificados. Escribe el nombre que usarán las personas y elige el sistema del servidor.</figcaption></figure>
+<div class="tablewrap"><table>
+<thead><tr><th>Manera</th><th>Úsala para</th><th>¿Los navegadores confían?</th></tr></thead>
+<tbody>
+<tr><td><b>Let's Encrypt</b></td><td>Un sitio real en internet con un nombre de dominio. Gratis, se renueva cada 90 días.</td><td><span class="pill good">sí, todos</span></td></tr>
+<tr><td><b>mkcert</b></td><td>Computadoras que tú controlas: una red de oficina, pruebas.</td><td><span class="pill warn">solo donde lo configures</span></td></tr>
+<tr><td><b>Autofirmado</b></td><td>Una prueba de cinco minutos.</td><td><span class="pill bad">no, muestran una advertencia</span></td></tr>
+</tbody>
+</table></div></div></li>
+<li><div><p>Copia al servidor la carpeta del sistema del servidor.</p></div></li>
+<li><div><p>Inicia el instalador: en macOS o Windows, haz doble clic en el lanzador; en Linux ejecuta</p>
+<pre>bash ./YourApp-install.sh</pre></div></li>
+<li><div><p>Responde sus preguntas. Pulsa Enter para aceptar la sugerencia que aparece entre corchetes.</p>
+<ul class="plain"><li>La carpeta donde está instalado nginx</li><li>La carpeta donde se instalará la aplicación</li><li>El <b>nombre o la dirección IP</b> del servidor, tal como lo escribirán las personas</li><li>El archivo del certificado y su clave</li><li>Cada secreto que necesita el Backend (se escribe sin mostrarse)</li></ul></div></li>
+<li><div><p>Abre <code>https://</code> seguido del nombre que diste. Para actualizar más adelante, vuelve a empaquetar y ejecuta el instalador nuevo: conserva tus secretos.</p></div></li>
+</ol>
+<div class="note tip"><span class="lbl">truco ingenioso</span>
+<p><b class="t">Un paquete, cualquier servidor.</b> El paquete no contiene ningún nombre de servidor. El instalador escribe el nombre en el último momento, así que la misma carpeta puede ir hoy a un equipo de pruebas y mañana a producción.</p></div>
+<div class="note tip"><span class="lbl">truco ingenioso</span>
+<p><b class="t">En un servidor Mac, deja el certificado fuera de Descargas, Escritorio y Documentos.</b> El instalador se ejecuta como administrador, y macOS no le permite leer esas tres carpetas. Una carpeta como <code>~/certs</code> funciona.</p></div>
+<div class="note tip"><span class="lbl">truco ingenioso</span>
+<p><b class="t">Tus insights viajan en el mismo paquete.</b> Publícalos, empaqueta, instala, y cada uno tiene su enlace en <code>/insights/&lt;id&gt;/</code>. No hay un segundo sitio que configurar.</p></div>
+<div class="note tip"><span class="lbl">truco ingenioso</span>
+<p><b class="t">¿Prefieres contenedores?</b> Un Build completo también escribe scripts de Docker y de AWS en <code>dist/web/hosting/deploy/</code>, con un README en seis idiomas.</p></div>
+</div>
+
+</div>
+</section>
+<!-- ======================= 10 · GLOSSARY ======================= -->
+<section class="chapter" id="glossary">
+<div class="wrap">
+<header>
+<span class="num">11</span>
+<h2>Todas las palabras raras, en un solo lugar</h2>
+<p><input aria-label="Filtrar el glosario" class="gsearch" id="gloss-filter" placeholder="Busca una palabra: token, TLS, agente…" type="search"/></p>
+</header>
+<dl class="gloss">
+<div><dt>Agent · Agente</dt><dd>Un modelo con un rol y herramientas, capaz de actuar sobre tu proyecto y de revisar su propio trabajo.</dd></div>
+<div><dt>API key · Clave API</dt><dd>Una contraseña secreta que identifica tu cuenta ante un proveedor. Nunca la pongas en un formulario ni en un archivo del proyecto.</dd></div>
+<div><dt>Backend</dt><dd>La parte de una aplicación web o móvil que se ejecuta en tu servidor y guarda los datos y los secretos.</dd></div>
+<div><dt>Build</dt><dd>Convertir tu proyecto en lo que les entregas a los usuarios: un archivo de programa, un paquete web o un paquete para el teléfono.</dd></div>
+<div><dt>Bundle · Paquete web</dt><dd>La carpeta de archivos que un navegador descarga para ejecutar tu aplicación web (<code>dist/web/</code>).</dd></div>
+<div><dt>Certificate · Certificado</dt><dd>La tarjeta de identidad de un sitio web. Hace que el navegador muestre el candado y habilita TLS.</dd></div>
+<div><dt>Check</dt><dd>El botón de la barra de herramientas que verifica cada formulario y cada programa con el compilador de verdad, sin ejecutar nada.</dd></div>
+<div><dt>Claude Code</dt><dd>El agente de código de Anthropic. Conectado mediante <span class="ui">Configuración ▸ Configure Claude Code</span>, construye proyectos de PowerRustCOBOL por ti.</dd></div>
+<div><dt>Common Code · Código Común</dt><dd>Programas COBOL compartidos por varios formularios. Escribe una regla una sola vez aquí y llámala con <code>CALL</code> desde cualquier lugar.</dd></div>
+<div><dt>Control · Control</dt><dd>Una pieza para armar una pantalla: botón, etiqueta, cuadro de texto, tabla, gráfico.</dd></div>
+<div><dt>Deploy · Desplegar</dt><dd>Instalar tu aplicación en un servidor para que otras personas puedan usarla.</dd></div>
+<div><dt>Event · Evento</dt><dd>Algo que le pasa a un control, como <code>onClick</code>. Tu COBOL se ejecuta como respuesta.</dd></div>
+<div><dt>Form · Formulario</dt><dd>Una ventana o pantalla de tu aplicación, dibujada en el Form Designer.</dd></div>
+<div><dt>Grace</dt><dd>La agente principal del propio IDE. Planifica una petición, delega en los especialistas y hace cumplir las revisiones.</dd></div>
+<div><dt>Indexed file · Archivo indexado</dt><dd>El archivo de datos clásico de COBOL: los registros se encuentran al instante mediante una clave, como un número de cliente. No hace falta un servidor de base de datos.</dd></div>
+<div><dt>JSON</dt><dd>Una forma de escribir datos en texto simple, como <code>{"name":"Ana","age":31}</code>. Así intercambian registros la página y el Backend.</dd></div>
+<div><dt>JWT</dt><dd>JSON Web Token. La pulsera firmada que lleva un usuario con la sesión iniciada, donde dice quién es y qué puede hacer.</dd></div>
+<div><dt>Knowledge Base · Base de conocimiento</dt><dd>Una carpeta del proyecto con documentos Markdown que los agentes leen antes de responder. Tus especificaciones van aquí.</dd></div>
+<div><dt>LLM</dt><dd>Large Language Model (modelo de lenguaje grande). El tipo de IA que lee y escribe texto, como Claude.</dd></div>
+<div><dt>Markdown</dt><dd>Un formato de texto sencillo: <code>#</code> para títulos, <code>-</code> para listas. Los archivos terminan en <code>.md</code>.</dd></div>
+<div><dt>MCP</dt><dd>Model Context Protocol. El enchufe estándar por el que un agente usa las herramientas de otro programa.</dd></div>
+<div><dt>nginx</dt><dd>Un programa de servidor web gratuito que recibe a los visitantes, se encarga de TLS y pasa las llamadas a tu Backend.</dd></div>
+<div><dt>Ollama</dt><dd>Un programa gratuito que ejecuta modelos de IA en tu propia computadora, sin clave y sin factura.</dd></div>
+<div><dt>Port · Puerto</dt><dd>Una puerta numerada de una computadora. <code>127.0.0.1:5720</code> significa “este equipo, puerta 5720”.</dd></div>
+<div><dt>Provider · Proveedor</dt><dd>Quien ejecuta un modelo de IA por ti: una empresa en la nube, u Ollama en tu equipo.</dd></div>
+<div><dt>RAG</dt><dd>Retrieval-Augmented Generation. Buscar primero en tus propios documentos, para que el modelo responda a partir de ellos.</dd></div>
+<div><dt>Role · Rol</dt><dd>Una etiqueta que lleva un usuario, como <i>manager</i>. Los programas del Backend indican los roles que tienen permiso para llamarlos.</dd></div>
+<div><dt>SDD</dt><dd>Spec-Driven Development. Escribir primero lo que quieres y luego dejar que un agente planifique, construya y verifique contra eso.</dd></div>
+<div><dt>SPA</dt><dd>Single-Page Application. Una aplicación web que vive en una sola pestaña del navegador y cambia de pantalla sin recargar.</dd></div>
+<div><dt>SQL</dt><dd>El lenguaje de las bases de datos relacionales, como SQLite, PostgreSQL y MySQL. Las tres son compatibles.</dd></div>
+<div><dt>TLS</dt><dd>Transport Layer Security. El cifrado que hay detrás de la <b>s</b> de <code>https://</code>; sucesor de SSL.</dd></div>
+<div><dt>Token</dt><dd>Dos significados. En IA: un pedacito de texto que un modelo lee y por el que cobra. En el inicio de sesión: el pase que lleva un usuario con la sesión iniciada (ver JWT).</dd></div>
+<div><dt>WebAssembly</dt><dd>Un formato de programa rápido que funciona en todos los navegadores modernos. Tu COBOL se compila a ese formato para web y móvil.</dd></div>
+<div><dt>WebSocket</dt><dd>Una conexión que una página mantiene abierta con un servidor, para que ambos puedan hablar en cualquier momento. <code>wss://</code> es la versión cifrada.</dd></div>
+</dl>
+<div class="read stack" style="margin-top:28px">
+<h3>A dónde ir después</h3>
+<ul class="plain">
+<li><span class="ui">Ayuda ▸ Documentation</span> abre la Guía del desarrollador completa dentro del IDE.</li>
+<li><span class="ui">Ayuda ▸ Examples</span> reúne proyectos completos para abrir, ejecutar y copiar: PowerDemo3, PowerChat, PowerSpatial, PowerAnalytics, PowerCloud y la galería de Insights.</li>
+<li><span class="ui">Ayuda ▸ What's new</span> muestra el anuncio más reciente del equipo.</li>
+</ul>
+
+</div>
+</div>
+</section>
+
+</main>
+<footer>
+<div class="wrap">
+<p>Escrito para PowerRustCOBOL AI 2.1. Las capturas de pantalla se tomaron de la versión 2.1.344 ejecutándose en el idioma de esta página, con proyectos de ejemplo creados para esta guía. PowerRustCOBOL es de código abierto bajo la licencia Apache 2.0.</p>
+</div>
+</footer>
+
+</div>
+<dialog class="zoom"><form method="dialog"><button aria-label="Close">✕</button></form><img src="" alt=""></dialog>
+<script src="app.js"></script>
+</body>
+</html>

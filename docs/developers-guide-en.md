@@ -521,8 +521,8 @@ flowchart TB
 - **Menu bar (top).** **File · Settings · View · Help** — and **Run**, between
   Settings and View, once a project or a source file is open. **File** is about
   the project (new, open, save, package, build, quit); **Settings** is about the
-  IDE and the machine you run it on; **Help** is the documentation, the examples,
-  the tour and *About*.
+  IDE and the machine you run it on; **Help** is the Getting Started guide, the documentation,
+  the examples, the tour and *About*.
 - **Project Explorer (left).** A tree rooted at your project. Eight fixed
   categories — **Forms**, **Indexed Files**, **SQL Connections**, **Common Code**, **Generated Code**,
   **Project's Crates (Beta)**, **Assets**, **Knowledge Base** — each with a **➕**
@@ -1835,6 +1835,45 @@ language wants them, because word order is not the same in all six.
 📷 Screenshot needed — `powerchat-chat.png`: PowerChat's chat form with a topic
 open, a question and its answer in the conversation, and past conversations
 listed in the menu.
+### Getting Started (Help ▸ Getting Started)
+
+**Help ▸ Getting Started** is the first item of the Help menu, and the place to send a colleague
+who has never opened PowerRustCOBOL AI. It opens a guide in your browser, in the language the IDE
+is set to.
+
+The guide is written for people who are starting, not for the reader of this Developer's Guide. It
+goes from the installation to a first desktop, web and mobile application and a first insight, then
+through the AI models and agents, Claude Code and putting a web application on a server:
+
+- every task is a short list of numbered steps, beside a picture of the IDE in the reader's language;
+- words such as TLS, JWT, token, LLM and Markdown are explained in a line or two where they first appear;
+- small animations show what a sentence cannot, such as a click reaching its COBOL handler, or what a
+  stranger on the network reads with and without TLS;
+- a glossary at the end gathers every such word, with a box to search it.
+
+```mermaid
+flowchart LR
+    A["Help ▸ Getting Started"] --> B{"A page in the IDE's<br/>language?"}
+    B -- yes --> C["That page opens<br/>in the browser"]
+    B -- no --> D["The English page opens;<br/>its list chooses another"]
+    C --> E["The Output panel<br/>says it is open"]
+    D --> E
+```
+
+The list at the top right of the guide changes its language at any time, and the pictures change
+with it.
+
+<!-- 📷 help-getting-started.png — Open the **Help** menu with a project open, so that **Getting Started** shows as its first item, above **Documentation**. -->
+<p align="center"><img src="../assets/images/screenshots/help-getting-started.png" alt="The Help menu open, with Getting Started as its first item, above Documentation, Examples, IDE Walkthrough seen, Task Wizard, What's new and About" width="700"></p>
+
+> **Note.** The guide is part of the installation, in the `assets/getting-started` folder beside the
+> program, and opens with no server and no network. Only its fonts come from the internet: without
+> it, the browser's own fonts are used and nothing else changes.
+
+> **Caveat.** The guide opens in the system's default browser. If nothing opens, the Output panel
+> says why: the guide is not in this installation (a program built from source and run from another
+> folder), or the system refused to open it.
+
 ### Reading the docs in the IDE (Help ▸ Documentation)
 
 **Help ▸ Documentation** opens a dedicated window that renders this guide and the

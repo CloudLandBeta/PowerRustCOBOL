@@ -32,6 +32,7 @@ pub fn menu_tool(item: Item) -> &'static str {
         | Item::Quit
         | Item::ConfigureClaudeCode
         | Item::CodingAgentSettings
+        | Item::GettingStarted
         | Item::Documentation
         | Item::Examples
         | Item::IdeWalkthrough

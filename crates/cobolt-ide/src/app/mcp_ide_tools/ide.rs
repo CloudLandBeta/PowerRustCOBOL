@@ -758,6 +758,10 @@ impl CoboltApp {
                 self.toggle_task_wizard(&ctx);
                 "toggled the Task Wizard"
             }
+            "gettingstarted" => {
+                self.open_getting_started();
+                "opened Getting Started in the system browser"
+            }
             "whatsnew" => {
                 self.announcement.ask(&ctx);
                 "opened What's New"
@@ -795,7 +799,7 @@ impl CoboltApp {
                 return Err(format!(
                     "'{entry}' is not a menu entry the tools open. File: Save Project, Save, Build Binary, Quit. \
                      Settings: Configure Claude Code, Coding Agent Settings, Debug Settings, Platform SDK Location, \
-                     Build Folder, Reindex Knowledge Bases. Help: Documentation, Examples/<name>, IDE Walkthrough, \
+                     Build Folder, Reindex Knowledge Bases. Help: Getting Started, Documentation, Examples/<name>, IDE Walkthrough, \
                      Task Wizard, What's New, About. Run: Run, Debug, Stop, Check, Run on Device, Start Backend."
                 ))
             }

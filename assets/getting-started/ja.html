@@ -1,0 +1,926 @@
+<!DOCTYPE html>
+<html lang="ja" data-lang="ja" data-fixed="1">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PowerRustCOBOL をはじめよう</title>
+<meta name="claude:search" content="A beginner's guide to PowerRustCOBOL in six languages: English, Portuguese, Spanish, French, Japanese and Chinese. It walks through installing the IDE and building a first desktop, web and mobile application and a Visual Insights dashboard, then setting up AI models, agents and Claude Code, and deploying a web application. Numbered steps, screenshots of the IDE in the chosen language, plain-language notes on terms such as TLS, JWT, tokens and LLM, and small interactive animations. Also a tutorial, quick start or onboarding handbook.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Caveat:wght@600&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- This page is generated from the guide's sources, one HTML file per language: change those, not this file. -->
+<div id="app">
+<div class="bar"><div class="wrap"><a class="brand" href="#top">Power<b>Rust</b>COBOL</a><nav class="chips" aria-label="章"><a href="#picture">全体像</a><a href="#install">インストール</a><a href="#desktop">デスクトップ</a><a href="#web">Web</a><a href="#mobile">モバイル</a><a href="#insights">Insights</a><a href="#ai">AI とエージェント</a><a href="#claude">Claude</a><a href="#choose">Claude か Grace か</a><a href="#deploy">デプロイ</a><a href="#glossary">用語集</a></nav><div class="lang"><select id="lang-select" aria-label="言語"><option value="en">English</option><option value="pt">Português</option><option value="es">Español</option><option value="fr">Français</option><option value="ja">日本語</option><option value="zh">中文</option></select></div></div></div>
+<main id="top">
+<script type="application/json" class="guide-strings">
+{
+ "title": "PowerRustCOBOL をはじめよう",
+ "nav": [
+  "全体像",
+  "インストール",
+  "デスクトップ",
+  "Web",
+  "モバイル",
+  "Insights",
+  "AI とエージェント",
+  "Claude",
+  "Claude か Grace か",
+  "デプロイ",
+  "用語集"
+ ],
+ "navLabel": "章",
+ "langLabel": "言語",
+ "evtSay": "Hello from COBOL!",
+ "evtMsgs": [
+  "クリックしました。ボタンが <b>onClick</b> を発生させます。",
+  "フォームが <b>onClick</b> に結び付いた COBOL のハンドラーを探します。",
+  "ハンドラーが動きます。<b>SET</b> ひとつでラベルが変わります。",
+  "完了です。フォームは次のイベントを待ちます。"
+ ],
+ "gate": {
+  "open": "開きます",
+  "noTok": "拒否 · 2000 トークンがありません",
+  "noRole": "拒否 · 3000 ロールが認められません",
+  "none": "（リストバンドなし）"
+ },
+ "tokSamples": [
+  "検索ボックス付きの顧客フォームを作ってください。",
+  "インデックスファイルがステータス 23 を返したのはなぜですか？",
+  "期限を過ぎた請求書を地域と月ごとにまとめてください。"
+ ],
+ "glossPlaceholder": "言葉を探す: token、TLS、agent…"
+}
+</script>
+
+<!-- ======================= HERO ======================= -->
+<div class="hero wrap">
+<p class="eyebrow">ここからスタート。経験は不要です</p>
+<h1>PowerRustCOBOL をはじめよう</h1>
+<p class="lead">画面を描いて、ボタンごとに数行の COBOL を書きます。すると同じプロジェクトが、デスクトップのプログラムにも、Web サイトにも、スマートフォンのアプリにもなります。このガイドでは、インストールしたばかりの状態からそれぞれを作るところまで、番号付きの手順でひとつずつ案内します。</p>
+
+<div aria-label="ひとつの COBOL プロジェクトから 4 つの成果物" class="machine">
+<div class="src">
+<span class="tag">あなたが書くのはこれだけ</span>
+<span class="dim">*&gt; onClick</span><br/>
+      SET Label-1::Caption<br/>
+        TO "Hello from COBOL!".
+    </div>
+<div aria-hidden="true" class="pipe"><i></i><i></i><i></i><i></i></div>
+<div class="outs">
+<a class="out" href="#desktop">
+<svg aria-hidden="true" viewbox="0 0 24 24"><rect height="12" rx="2" width="18" x="3" y="4"></rect><path d="M8 20h8M12 16v4"></path></svg>
+<b>デスクトップ</b>
+<small>Windows、macOS、Linux 用の、ひとつのプログラムファイル</small>
+</a>
+<a class="out" href="#web">
+<svg aria-hidden="true" viewbox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18"></path><ellipse cx="12" cy="12" rx="4" ry="9"></ellipse></svg>
+<b>Web</b>
+<small>どのブラウザーでも動きます。データを扱うサーバー側の部分も付きます</small>
+</a>
+<a class="out" href="#mobile">
+<svg aria-hidden="true" viewbox="0 0 24 24"><rect height="20" rx="2" width="10" x="7" y="2"></rect><path d="M11 18h2"></path></svg>
+<b>モバイル</b>
+<small>Android のパッケージ、またはシミュレーター用の iOS アプリ</small>
+</a>
+<a class="out" href="#insights">
+<svg aria-hidden="true" viewbox="0 0 24 24"><path d="M3 20h18M6 20V11M11 20V5M16 20v-7M21 20"></path></svg>
+<b>Insights</b>
+<small>あなたのデータから作るダッシュボードとレポート</small>
+</a>
+</div>
+</div>
+</div>
+<!-- ======================= 1 · BIG PICTURE ======================= -->
+<section class="chapter" id="picture">
+<div class="wrap">
+<header>
+<span class="num">01</span>
+<h2>全体像</h2>
+<p>PowerRustCOBOL は、COBOL でアプリケーションを作るためのビジュアルな作業場です。3 つの名前があちこちに出てきます。先に覚えておくと迷いません。</p>
+
+</header>
+<div class="read stack">
+<div class="cards wide">
+<div class="card"><h4>PowerRustCOBOL <span class="pill">作業場</span></h4><p>毎日開くプログラム（IDE）です。プロジェクトツリー、画面デザイナー、コードエディター、実行ボタンがそろっています。</p></div>
+<div class="card"><h4>RustCOBOL <span class="pill">言語</span></h4><p>昔ながらの COBOL-85 に、現代的な書き方を足したものです。たとえば <code>SET Label-1::Caption TO "Hi"</code> で画面の表示を変えられます。</p></div>
+<div class="card"><h4>rcrun <span class="pill">エンジン</span></h4><p>IDE を使わずにプロジェクトを実行、チェック、パッケージ化するコマンドラインツールです。作業を自動化するまでは気にしなくてかまいません。</p></div>
+</div>
+<div class="note term"><span class="lbl">やさしく言うと</span>
+<p><b class="t">IDE（Integrated Development Environment、統合開発環境）</b>は、開発者に必要なものをひとつにまとめたプログラムです。画面を描く場所、コードを書く場所、実行して直すためのボタンがあります。オーブンも流しも包丁も手の届くところにあるキッチンを思い浮かべてください。</p></div>
+<h3>あなたの道はどれですか？</h3>
+<div class="tablewrap wide"><table>
+<thead><tr><th>作りたいもの</th><th>作るプロジェクトの種類</th><th>ビルドでできるもの</th><th>ほかに必要なもの</th></tr></thead>
+<tbody>
+<tr><td>ダブルクリックで起動するプログラム</td><td><b>デスクトップ</b></td><td><code>bin/</code> の中の実行ファイルひとつ。使う人のコンピューターにほかのものを入れる必要はありません。</td><td>なし</td></tr>
+<tr><td>リンクから開くサイト</td><td><b>Web</b></td><td><code>dist/web/</code> の中の Web ファイル一式のフォルダーと、サーバー用の Backend プログラム。</td><td>公開するときにサーバー</td></tr>
+<tr><td>スマートフォンやタブレットのアプリ</td><td><b>モバイル</b></td><td>Android の <code>.apk</code>、またはシミュレーター用の iOS アプリ。</td><td>Android のツール、または Xcode の入った Mac</td></tr>
+<tr><td>マネージャーがクリックできるグラフ</td><td>どの種類でも。そこに <b>Visual Insight</b> を追加</td><td>ダッシュボード。フォームの中か、専用のリンクで表示します。</td><td>何らかのデータ: ファイル、スプレッドシート、データベース</td></tr>
+</tbody>
+</table></div>
+<div class="note tip"><span class="lbl">かしこいヒント</span>
+<p><b class="t">Web を作りたくても、まずはデスクトップから。</b>デザイナーもコントロールも COBOL も、3 つの種類で同じです。デスクトップのプロジェクトはサーバーなしで 2 秒で動くので、操作を覚えるにはいちばんの近道です。</p></div>
+<div class="note warn"><span class="lbl">始める前に知っておくこと</span>
+<p>種類は <span class="ui">ファイル ▸ 新規プロジェクト</span> で一度だけ選び、あとから変えることはできません。それでも、選び間違えても直すのは簡単です。フォームはプロジェクトからプロジェクトへコピーできます。</p></div>
+</div>
+
+</div>
+</section>
+<!-- ======================= 2 · INSTALL ======================= -->
+<section class="chapter" id="install">
+<div class="wrap">
+<header>
+<span class="num">02</span>
+<h2>インストールして、はじめて開く</h2>
+<p><span class="time">約 10 分</span></p>
+</header>
+<div class="read stack">
+<ol class="steps">
+<li><div><p>PowerRustCOBOL のリリースページから、<b>お使いのコンピューター用のインストーラーをダウンロードします。</b></p>
+<div class="tablewrap"><table>
+<thead><tr><th>お使いのコンピューター</th><th>選ぶファイル</th><th>インストール方法</th></tr></thead>
+<tbody>
+<tr><td>Windows 10 または 11</td><td><code>-setup.exe</code></td><td>ダブルクリックします</td></tr>
+<tr><td>Mac（Apple Silicon または Intel）</td><td><code>.dmg</code></td><td>PowerRustCOBOL を「アプリケーション」にドラッグします</td></tr>
+<tr><td>Ubuntu、Debian、Mint</td><td><code>.deb</code></td><td><code>sudo apt install ./PowerRustCOBOL-*.deb</code></td></tr>
+<tr><td>Fedora、RHEL、openSUSE</td><td><code>.rpm</code></td><td><code>sudo dnf install ./PowerRustCOBOL-*.rpm</code></td></tr>
+</tbody>
+</table></div>
+<small>このコンピューターにソフトをインストールできませんか？ アーカイブ（<code>.zip</code> または <code>.tar.gz</code>）を選び、好きな場所に展開して、そこから起動してください。USB メモリからでも動きます。</small></div></li>
+<li><div><p><b>開いて、一度だけ出る警告を通過します。</b>パッケージにはまだ署名がないので、システムが一度だけ確認してきます。</p>
+<ul class="plain"><li><b>macOS:</b> アプリを右クリックして <span class="ui">Open</span> を選びます。</li><li><b>Windows:</b> SmartScreen のウィンドウで <span class="ui">More info</span> をクリックし、次に <span class="ui">Run anyway</span> をクリックします。</li></ul></div></li>
+<li><div><p><b>初回起動時の質問に答えます。</b>どれも聞かれるのは一度だけです。どれも先に進む妨げにはなりません。</p>
+<div class="cards">
+<div class="card"><h4>Rust?</h4><p>必要になるのは一部のビルドだけです。10 分あるなら「はい」にしましょう。「いいえ」にしても、デザイナー、実行、通常のビルドはそのまま使えます。</p></div>
+<div class="card"><h4>Ollama?</h4><p>AI のヘルパーを自分のコンピューターで無料で動かしたいなら、<span class="ui">Install Ollama</span> をクリックします。<span class="ui">Not now</span> でもかまいません。</p></div>
+<div class="card"><h4>コーディングエージェントを接続しますか？</h4><p><span class="ui">Skip for now</span> を選びます。Claude の準備ができたら、08 章でここに戻ります。</p></div>
+</div></div></li>
+<li><div><p><b>ようこそ画面が表示されます。</b>ここからは、すべて <span class="ui">ファイル</span> メニューから始まります。<span class="ui">新規プロジェクト…</span> か <span class="ui">プロジェクトを開く…</span> です。</p></div></li>
+</ol>
+<figure class="shot"><button aria-label="スクリーンショットを拡大" type="button"><img alt="IDE で開いたファイルメニュー: 新規プロジェクト、プロジェクトを開く、プロジェクトを保存、プロジェクトをパッケージ化、Build Binary、終了" src="img/ja/menu-file.jpg" width="1320" height="900" loading="lazy"/></button><figcaption><b>ファイル</b> メニューには、プロジェクトの一生がまとまっています。作る、開く、保存する、パッケージ化する、ビルドする、です。</figcaption></figure>
+<div class="note tip"><span class="lbl">かしこいヒント</span>
+<p><b class="t">Windows では、セットアップの「Prepare now」に任せましょう。</b>コーヒーを飲んでいる間に、Rust をインストールし、プラットフォームを一度だけコンパイルしてくれます。飛ばすと、最初のデバッグビルドが止まって同じ作業をあとで行います。もっと都合の悪いタイミングで、です。</p></div>
+<div class="note tip"><span class="lbl">かしこいヒント</span>
+<p><b class="t">内蔵の先生が 2 人います。</b>最初に開いたプロジェクトで、画面の 6 つの部分を案内する短い <b>Walkthrough</b> が始まります。手を動かしながら教わりたいときは、ツールバーの右端にある <b>Task Wizard</b> のスイッチをオンにします。IDE が暗くなり、次にクリックするものだけが光って、あなたが操作するのを待ってくれます。</p></div>
+</div>
+
+</div>
+</section>
+<!-- ======================= 3 · DESKTOP ======================= -->
+<section class="chapter" id="desktop">
+<div class="wrap">
+<header>
+<span class="num">03</span>
+<h2>はじめてのデスクトップアプリケーション</h2>
+<p><span class="time">約 5 分 · ボタンを押すと返事をするウィンドウ</span></p>
+</header>
+<div class="read stack">
+<div class="note term"><span class="lbl">やさしく言うと</span>
+<p><b class="t">フォーム、コントロール、イベント。</b><b>フォーム</b>はひとつのウィンドウです。<b>コントロール</b>はその上に置くものすべてで、ボタン、テキストボックス、グリッドなどです。<b>イベント</b>はコントロールに起きる出来事で、クリックがその例です。気になるイベントに COBOL を書いておくと、フォームがちょうどよいタイミングで呼び出します。試してみましょう。</p></div>
+
+<figure class="demo" id="evt-demo">
+<h4>ボタンをクリックして、イベントが伝わる様子を見てください</h4>
+<div class="evt">
+<div class="win">
+<div class="tb"><i></i><i></i><i></i><span>デモ 1</span></div>
+<div class="body"><div class="lbl1">Label-1</div><button class="fbtn" type="button">Say hello</button></div>
+</div>
+<pre><span class="ln"><span class="c">*&gt; Button-1 ▸ onClick</span></span><span class="ln"><span class="k">SET</span> Label-1::Caption <span class="k">TO</span> <span class="s">"Hello from COBOL!"</span>.</span></pre>
+</div>
+<p class="evtlog">イベントを待っています…</p>
+</figure>
+</div>
+<div class="read stack">
+<h3>実際に作ってみましょう</h3>
+<ol class="steps">
+<li><div><p><b>プロジェクトを作ります。</b><span class="ui">ファイル ▸ 新規プロジェクト…</span> を選び、左側で <b>デスクトップ</b> が選ばれたままにして、プロジェクト名に <code>HelloPower</code> と入力し、<span class="ui">作成</span> を押します。</p><figure class="shot"><button aria-label="スクリーンショットを拡大" type="button"><img alt="新規プロジェクトのウィンドウ: 左側にテンプレートの一覧があり、デスクトップが選ばれています。右側にプロジェクト名、バージョン、メイン COBOL ファイル、場所があります" src="img/ja/new-project.jpg" width="1500" height="968" loading="lazy"/></button><figcaption>新規プロジェクトのウィンドウ。左側の一覧で種類を選びます。<b>デスクトップ</b>、<b>Web (WebAssembly)</b>、<b>Android</b> です。</figcaption></figure><small>IDE がフォルダーと、すぐに実行できる小さなスタータープログラムを作ります。</small></div></li>
+<li><div><p><b>フォームを作ります。</b>左側のプロジェクトツリーで <span class="ui">+</span> をクリックします。<b>フォーム</b> の行の端にあるボタンです。</p><figure class="shot"><button aria-label="スクリーンショットを拡大" type="button"><img alt="HelloPower プロジェクトを開いた IDE: 左側にプロジェクトツリーがあり、各行にプラスボタンがあります。右側はプロジェクト設定です" src="img/ja/main-tree.jpg" width="1500" height="814" loading="lazy"/></button><figcaption>プロジェクトツリー。どの行にも専用の <b>+</b> ボタンがあります。いちばん上のものが <b>フォーム</b> 用です。</figcaption></figure><p><b>新規フォーム</b> のウィンドウで、名前に <code>main-form</code> と入力し、<span class="ui">作成</span> を押します。Form Designer が開きます。</p><figure class="shot"><button aria-label="スクリーンショットを拡大" type="button"><img alt="新規フォームのウィンドウ: フォーム名、ウィンドウタイトル、開始テンプレート、幅、高さ、テーマ" src="img/ja/new-form.jpg" width="1500" height="923" loading="lazy"/></button><figcaption>新規フォームのウィンドウ。既定値のままで大丈夫です。いま大事なのは名前だけです。</figcaption></figure></div></li>
+<li><div><p><b>ボタンを置きます。</b>ツールボックスから <b>Button</b> を、点の並んだキャンバスにドラッグします。右側の属性で、<code>Caption</code> を <code>Say hello</code> にします。</p></div></li>
+<li><div><p><b>ラベルを置きます。</b><b>Label</b>（「A」のアイコン）をキャンバスにドラッグします。</p>
+<figure class="shot"><button aria-label="スクリーンショットを拡大" type="button"><img alt="Form Designer: 左側にツールボックス、中央のキャンバスに Label-1 と選択された Say hello ボタン、右側に属性、イベント、手続き、アニメのタブ" src="img/ja/designer.jpg" width="1500" height="1040" loading="lazy"/></button><figcaption>Form Designer。左にツールボックス、中央にあなたのフォーム、右に 4 つのタブ <b>属性</b>、<b>イベント</b>、<b>手続き</b>、<b>アニメ</b> があります。</figcaption></figure></div></li>
+<li><div><p><b>コードを結び付けます。</b>ボタンを選び、右側の <span class="ui">イベント</span> タブを開いて、<span class="ui">Edit</span> をクリックします。<b>onClick</b> の横にあります。短いひな形がすでに書かれた状態でエディターが開きます。最後の <code>PROCEDURE DIVISION</code> の下に、1 行だけ足します。</p>
+<pre><span class="k">SET</span> Label-1::Caption <span class="k">TO</span> <span class="s">"Hello from COBOL!"</span>.</pre></div></li>
+<li><div><p><b>実行します。</b>デザイナーのツールバーにある <span class="ui">▶</span> を押します。あなたのウィンドウが開きます。ボタンをクリックしてみてください。</p>
+<figure class="shot"><button aria-label="スクリーンショットを拡大" type="button"><img alt="Hello Power というタイトルの実行中のウィンドウ。Say hello ボタンの上に Label-1 があります" src="img/shared/run-form.jpg" width="1280" height="864" loading="lazy"/></button><figcaption>専用のウィンドウで動いている、あなたのアプリケーション。<b>Say hello</b> をクリックするとラベルが変わります。</figcaption></figure></div></li>
+<li><div><p><b>配布できる形にします。</b>メインのツールバーで <span class="ui">Build</span> を押します。できあがるのは、プロジェクトの <code>bin/</code> フォルダーにある実行ファイルひとつです。別のコンピューターにコピーすれば動きます。そちらに何かをインストールする必要はありません。</p></div></li>
+</ol>
+<div class="note term"><span class="lbl">やさしく言うと</span>
+<p><b class="t">色付きの丸の読み方。</b>プロジェクトツリーの項目には、どれも小さな状態ランプが付いています。</p>
+<p class="knobs"><span><i style="background:var(--good)"></i>チェック済み、問題なし</span><span><i style="background:var(--marker)"></i>前回のチェックのあとに変更あり</span><span><i style="background:var(--bad)"></i>問題が報告されています</span></p></div>
+<div class="note warn"><span class="lbl">たったひとつのルール</span>
+<p>IDE は、あなたのフォームから COBOL のファイルを作り、<b>生成コード</b> に書き出します。<b>これらは決して編集しないでください。</b>保存のたびに書き直されます。あなたのコードの居場所は、フォームのイベントと <b>共通コード</b>（Common Code）です。</p></div>
+<div class="note tip"><span class="lbl">かしこいヒント</span>
+<p><b class="t">PowerDemo3 から拝借しましょう。</b><span class="ui">ヘルプ ▸ Examples ▸ PowerDemo3</span> を選ぶと、ツールボックスのコントロールひとつひとつに、動くフォームが COBOL 付きで入ったプロジェクトが開きます。グリッドや日付ピッカーの使い方に迷ったら、そのデモを開いてコピーしてください。</p></div>
+<div class="note tip"><span class="lbl">かしこいヒント</span>
+<p><b class="t">本格的なアプリケーションの形にしたいですか？</b>メインフォームに <b>SideMenu</b> コントロールを置きます。それだけで、ウィンドウは左にメニュー、右にほかのフォームが読み込まれるシェルになります。追加のコードは要りません。</p></div>
+<h3>Toolbox：コントロールでできること</h3>
+<p>Toolbox は、コントロールを用途ごとにまとめています。全部を覚える必要はありません。グループを知っておき、必要になったら中を探しましょう。</p>
+<div class="tablewrap wide"><table>
+<thead><tr><th>グループ</th><th>コントロール</th><th>使いみち</th></tr></thead>
+<tbody>
+<tr><td><b>共通・入力</b></td><td>Label, Button, TextBox, CheckBox, RadioButton, ComboBox, ListBox, NumericUpDown, DateTimePicker, Slider, ProgressBar, PictureBox, Switch, Knob, Gauge, FileDropZone</td><td>文字を表示する。入力、選択、スライド、ドロップを受け取る</td></tr>
+<tr><td><b>コンテナー・レイアウト</b></td><td>GroupBox, Panel, TabControl, Splitter, MenuBar, ToolBar, StatusBar, SideMenu</td><td>コントロールのグループ化、タブ、メニュー、ツールバー、ウィンドウの枠</td></tr>
+<tr><td><b>データ</b></td><td>DataGrid, TreeView</td><td>並べ替えや編集ができる行の表。開いたり閉じたりする項目のツリー</td></tr>
+<tr><td><b>チャート</b></td><td>BarChart, LineChart, PieChart, AreaChart, ScatterChart, DonutChart, RadarChart</td><td>数字を絵にする</td></tr>
+<tr><td><b>図形・メディア</b></td><td>Line, Shape, Animator, Maps</td><td>描画、動き、ピンやルートや領域のある地図</td></tr>
+<tr><td><b>非ビジュアルのサービス</b></td><td>Timer, AgentObject, RestClient, SqlDatabase, IndexedFile, WebSearch, Snackbar</td><td>画面に姿のない仕事：タイマーの刻み、AI モデル、Web サービス、データベース、ファイル、通知</td></tr>
+</tbody>
+</table></div>
+<div class="note tip"><span class="lbl">ちょっとしたコツ</span>
+<p><b class="t">TextBox に COBOL の PICTURE を付けましょう。</b> <code>Picture</code> プロパティに <code>9(6)V99</code> を設定すると、その PICTURE が受け付けるものだけを入力でき、値は書式付きで表示され、裏にあるデータ項目もまったく同じ PICTURE になります。検証のコードは書きません。</p></div>
+<div class="note term"><span class="lbl">かんたんに言うと</span>
+<p><b class="t">データバインド（Data bound）</b> データバインドされたコントロールは、データの元から自分で中身を埋めます。データの場所を 1 回伝えれば、コントロールが表示します。レコードを読むループも、行を埋めるコードも書きません。多くのコントロールがバインドできます。</p></div>
+<div class="tablewrap wide"><table>
+<thead><tr><th>コントロール</th><th>バインドで得られるもの</th></tr></thead>
+<tbody>
+<tr><td><b>DataGrid</b></td><td>フィールドごとに 1 列。<b>Writable</b> をオンにすると、利用者の編集が元のデータに保存されます。</td></tr>
+<tr><td><b>BarChart, LineChart, PieChart…</b></td><td>1 つのフィールドがカテゴリーに、数値のフィールドが系列になります。</td></tr>
+<tr><td><b>ComboBox, ListBox</b></td><td>選択肢の一覧がデータの元から来ます。</td></tr>
+<tr><td><b>Knob, Gauge, Switch</b></td><td>1 つのフィールドが値を決めます。レベル、計測値、オンとオフ。</td></tr>
+<tr><td><b>Maps</b></td><td>1 行が地図上の 1 つのピンになります。</td></tr>
+<tr><td><b>GroupBox</b></td><td>繰り返しの GroupBox は、行ごとに中のコントロールを 1 組ずつ描きます。カードの一覧のようになります。</td></tr>
+</tbody>
+</table></div>
+<p>データの元は、プロジェクトの<b>索引ファイル</b>、<b>SQL の問い合わせ</b>（SqlDatabase コントロール経由）、<b>COBOL のテーブル</b>（<code>OCCURS</code> のある項目）、<b>Web サービス</b>の応答（RestClient）、<b>AI エージェント</b>の構造化された出力（AgentObject）のどれでもかまいません。</p>
+<h3>4 つの手順でグリッドをファイルにつなぐ</h3>
+<ol class="steps">
+<li><div><p>フォームに <b>DataGrid</b> を置きます。</p></div></li>
+<li><div><p>グリッドを選んだまま、右のプロパティで <b>Data Binding</b> を開きます。</p></div></li>
+<li><div><p>データの元（たとえばプロジェクトの索引ファイル）を選び、列にしたいフィールドにチェックを入れます。</p></div></li>
+<li><div><p><span class="ui">Apply</span> を押して、フォームを実行します。グリッドにレコードが表示されます。</p></div></li>
+</ol>
+<div class="note warn"><span class="lbl">編集の前に知っておくこと</span>
+<p>新しいバインドは読み取り専用です。グリッドで編集を保存できるようにするには、バインドで <b>Writable</b> をオンにし、行を特定するフィールドの <b>Key</b> にチェックを入れ、グリッドでセルの編集を許可します。足りないものはバインドのエディターが一覧で示します。</p></div>
+<h3>レイヤー：1 つのフォームに複数の画面</h3>
+<div class="note term"><span class="lbl">かんたんに言うと</span>
+<p><b class="t">レイヤー（layer）</b> は、フォームの上に重なる透明なシートで、自分のコントロールと自分の背景を持ちます。ページを覆うヘルプ画面、「お待ちください」の幕、同じ枠を使うウィザードの各ステップなどに使います。1 つのフォームに 64 枚まで持てます。</p></div>
+<figure class="shot"><button aria-label="スクリーンショットを拡大" type="button"><img alt="Form Designer のキャンバスの下にある帯：非ビジュアルのタブ、目のアイコンが付いた Form のタブ、プラスのボタン" src="img/ja/layers-bar.jpg" width="1500" height="424" loading="lazy"/></button><figcaption>キャンバスの下の帯です。<b>非ビジュアル</b> には姿のないコントロールが入り、<b>Form</b> が土台で、<b>+</b> でレイヤーを追加します。</figcaption></figure>
+<ol class="steps">
+<li><div><p>キャンバスの下の帯にある <span class="ui">+</span> をクリックします。<code>Layer-1</code> というタブが現れます。</p></div></li>
+<li><div><p>そのタブをクリックしてコントロールを置きます。置いたものは下のフォームではなく、レイヤーのものになります。</p></div></li>
+<li><div><p>デザイン中は、各タブの目のアイコンで表示と非表示を切り替えます。</p></div></li>
+<li><div><p>必要なときに COBOL からレイヤーを表示し、同じように隠します。</p>
+<pre><span class="c">*&gt; BTN-HELP ▸ onClick</span>
+<span class="k">SET</span> Layer-1::Visible <span class="k">TO</span> TRUE.
+
+<span class="c">*&gt; BTN-CLOSE（レイヤー上のボタン）▸ onClick</span>
+<span class="k">SET</span> Layer-1::Visible <span class="k">TO</span> FALSE.</pre></div></li>
+</ol>
+<div class="note warn"><span class="lbl">ひとつだけ意外な点</span>
+<p>プログラムを実行すると、デザイナーで何を表示していても、すべてのレイヤーは<b>非表示</b>で始まります。COBOL が <code>Visible</code> を <code>TRUE</code> にしたときにだけ現れます。</p></div>
+<div class="note tip"><span class="lbl">ちょっとしたコツ</span>
+<p><b class="t">Timer はどこへ行った？</b> Timer、AgentObject、RestClient、SqlDatabase、IndexedFile のような姿のないコントロールは、<b>非ビジュアル</b> タブにだけ入ります。置いたら、そこを見てください。</p></div>
+<div class="note tip"><span class="lbl">ちょっとしたコツ</span>
+<p><b class="t">一度に 1 つのタブ。</b> クリックは、選んでいるタブのコントロールにしか届きません。選択できないコントロールがあれば、それは別のタブにあります。</p></div>
+</div>
+
+</div>
+</section>
+<!-- ======================= 4 · WEB ======================= -->
+<section class="chapter" id="web">
+<div class="wrap">
+<header>
+<span class="num">04</span>
+<h2>はじめての Web アプリケーション</h2>
+<p>画面も COBOL も、すでに知っているものと同じです。新しい考え方はひとつだけ。アプリケーションが 2 つに分かれていて、その分け方があなたのデータを守ります。</p>
+
+</header>
+<div class="read stack">
+<div class="cards wide">
+<div class="card"><h4>ページ <span class="pill warn">誰でも読めます</span></h4>
+<p>あなたのフォームとその COBOL で、訪問者のブラウザーの中で動きます。画面と軽いロジックに向いています。好奇心のある訪問者なら、中身をすべて開いて読めると考えてください。</p>
+</div>
+<div class="card"><h4>Backend <span class="pill good">読めるのはあなただけ</span></h4>
+<p>あなたのサーバーで動く COBOL プログラムです。ファイル、データベース、パスワード、キー、そしてお金に関わる判断をするルールはすべてここに置き、ほかの場所には置きません。</p>
+</div>
+</div>
+<figure class="demo seq" data-interval="2800">
+<h4>ページから Backend への 1 回の呼び出しを、順を追って</h4>
+<ol class="seq-track">
+<li class="seq-node on"><b>1 · フォームが呼び出す</b><small>CALL "GET-CUSTOMER"</small></li>
+<li class="seq-node"><b>2 · 通行証を添える</b><small>サインインのトークン</small></li>
+<li class="seq-node"><b>3 · 封をする</b><small>TLS · wss://</small></li>
+<li class="seq-node"><b>4 · 確認する</b><small>誰ですか？ 許可はありますか？</small></li>
+<li class="seq-node"><b>5 · 仕事をする</b><small>ファイル · SQL · キー</small></li>
+<li class="seq-node"><b>6 · 答えを返す</b><small>レコードを JSON で</small></li>
+</ol>
+<div class="seq-cap">
+<div class="on" data-i="0"><p>ブラウザーの中のハンドラーが、顧客 1 件を求めます。ふつうの COBOL の <code>CALL</code> を書き、3 語を足すだけです: <code>WITH WEBSOCKET LINKAGE</code>。</p></div>
+<div data-i="1"><p>ランタイムが、訪問者のサインインのトークンを自動で添えます。あなたのコードでそれを見たり扱ったりすることはありません。</p></div>
+<div data-i="2"><p>メッセージはブラウザーを出る前に暗号化され、さらにアプリケーション自身の通信路でもう一度暗号化されます。Wi-Fi を盗み聞きしている人に読めるのは雑音だけです。</p></div>
+<div data-i="3"><p>Backend がトークンとロールを確認します。エクスポートの一覧にないプログラムは、どんな名前であっても一切呼び出せません。</p></div>
+<div data-i="4"><p>あなたの Backend の COBOL が、インデックスファイルやデータベースを読みます。パスワードとキーはサーバーに残り、サーバーの環境から読み取られます。</p></div>
+<div data-i="5"><p>レコードが戻ってきて、あなたの COBOL のデータ項目に入ります。<code>CALL</code> の次の文が動くのは、このときです。</p></div>
+</div>
+<div class="row"><button aria-pressed="false" class="btn seq-play" type="button">再生 / 一時停止</button><button class="btn seq-next" type="button">次のステップ</button></div>
+</figure>
+<div class="note term"><span class="lbl">やさしく言うと</span>
+<p><b class="t">TLS（Transport Layer Security）</b>は、インターネットで送るデータを暗号化し、外部の人が読んだり、書き換えたり、なりすましたりできないようにするセキュリティのプロトコルです。Secure Sockets Layer（SSL）の現代的な後継で、あの <b>s</b>（<code>https://</code> と <code>wss://</code> の s）はこれのおかげです。下でオフにして、同じネットワークにいる見知らぬ人に何が読めるかを見てください。</p></div>
+
+<figure class="demo" id="wire-demo">
+<h4>ネットワーク上の見知らぬ人に見えるもの</h4>
+<div class="row">
+<button aria-pressed="true" class="btn" data-wire="on" type="button">TLS あり（https、wss）</button>
+<button aria-pressed="false" class="btn" data-wire="off" type="button">TLS なし（http、ws）</button>
+</div>
+<div class="wire">
+<div class="end">ページ<small>ブラウザーの中</small></div>
+<div class="mid">
+<div class="tunnel safe"><span class="packet">TLS · 9f2c…e41a</span></div>
+<div class="spy"><em>見知らぬ人が読む内容</em><output>4be19c07d2a85f3e6c1b90aa47e2d318f05b9c6e7a2d4f81c3</output></div>
+</div>
+<div class="end">Backend<small>あなたのサーバー上</small></div>
+</div>
+<figcaption>PowerRustCOBOL は、あなた自身のマシン以外への暗号化なしの <code>ws://</code> を拒否します。そのため、2 番目のケースをうっかり出荷してしまうことはありません。</figcaption>
+</figure>
+</div>
+<div class="read stack">
+<h3>2 分で動くところを見る</h3>
+<ol class="steps">
+<li><div><p><span class="ui">ファイル ▸ 新規プロジェクト…</span> を選び、左側の一覧で <b>Web (WebAssembly)</b> を選んで、名前を <code>HelloWeb</code> にし、<span class="ui">作成</span> を押します。</p><small>新しいプロジェクトには、動く小さなアプリケーションがすでに入っています。フォームがひとつ、Backend がひとつです。</small></div></li>
+<li><div><p>プロジェクトツリーを見てください。フォームの代わりに <b>Web フォーム</b> があり、その下に <b>バックエンド</b>（Backend）の行が現れています。</p><figure class="shot"><button aria-label="スクリーンショットを拡大" type="button"><img alt="HelloWeb プロジェクトを開いた IDE: ツリーに Web フォームとバックエンドがあり、プロジェクト設定にはアプリケーションのスタイルと、ビルドの対象となるブラウザーが表示されています" src="img/ja/web-main.jpg" width="1500" height="814" loading="lazy"/></button><figcaption>Web プロジェクト。ツリーに <b>Web フォーム</b> と <b>バックエンド</b> が加わり、プロジェクト設定に Web 用のオプションが加わります。</figcaption></figure></div></li>
+<li><div><p><span class="ui">実行</span>（ツールバーの ▶）を押します。IDE が Backend を起動し、フォームを WebAssembly にコンパイルして、ブラウザーでページを開きます。</p><figure class="shot"><button aria-label="スクリーンショットを拡大" type="button"><img alt="ブラウザーのウィンドウで動く HelloWeb アプリケーション: Home のあるサイドメニュー、ようこそのタイトル、テキストボックス、Greet ボタン" src="img/shared/web-page.jpg" width="1300" height="833" loading="lazy"/></button><figcaption>ブラウザーで動くサンプルアプリケーション。名前を入力して <b>Greet</b> を押すと、Backend から答えが返ってきます。</figcaption></figure></div></li>
+<li><div><p>ページのアドレスは <code>http://127.0.0.1:</code> のあとにポート番号が付いたものです。このアドレスは実行のたびに同じなので、ブックマークできます。</p><small>別のプログラムがすでにそのポートを使っている場合は、<b>Port in use</b> のウィンドウが次の空きポートを提案します。<span class="ui">Change and run</span> を押してください。</small></div></li>
+</ol>
+
+<div class="note term"><span class="lbl">やさしく言うと</span>
+<p><b class="t">WebAssembly</b> は、現代のブラウザーならどれでもネイティブに近い速さで動かせる、コンパクトなプログラムの形式です。PowerRustCOBOL はあなたの COBOL を直接これにコンパイルします。だから COBOL のフォームが、プラグインなしで Chrome、Safari、Edge の中で動くのです。</p>
+<p><b class="t">127.0.0.1</b>（<i>localhost</i> やループバックとも呼びます）は、コンピューターが自分自身と話すときに使うアドレスです。そこで配信されるページは、あなたにだけ見え、ほかの誰にも見えません。</p></div>
+
+<h3>次に、自分のプログラムを追加する</h3>
+<ol class="steps">
+<li><div><p><span class="ui">+</span>（<b>Web フォーム</b> の行にあります）でフォームを追加するか、サンプルのフォームを開いて、03 章とまったく同じようにデザインします。</p></div></li>
+<li><div><p>Backend のプログラムを書きます。<span class="ui">+</span>（<b>バックエンド</b> の行にあります）をクリックします。次のプログラムは PowerWebHello のサンプルから取ったものです。</p>
+<pre><span class="k">IDENTIFICATION DIVISION</span>.
+<span class="k">PROGRAM-ID</span>. HELLO.
+<span class="k">DATA DIVISION</span>.
+<span class="k">LINKAGE SECTION</span>.
+01 LK-NAME      PIC X(30).
+01 LK-GREETING  PIC X(40).
+<span class="k">PROCEDURE DIVISION USING</span> LK-NAME <span class="k">RETURNING</span> LK-GREETING.
+    <span class="k">MOVE</span> SPACES <span class="k">TO</span> LK-GREETING
+    <span class="k">STRING</span> <span class="s">"Hello, "</span> DELIMITED BY SIZE
+           LK-NAME DELIMITED BY SPACE <span class="k">INTO</span> LK-GREETING
+    <span class="k">GOBACK</span>.</pre></div></li>
+<li><div><p><b>エクスポートします。</b>プロジェクトツリーのいちばん上のノードをクリックしてプロジェクト設定を開き、<span class="ui">Web</span> のページに進んで、<code>HELLO</code> を <b>Exported programs</b> に追加します。</p><small>ページから呼び出せるのは、エクスポートしたプログラムだけです。それ以外はすべて Backend の内部にとどまります。</small></div></li>
+<li><div><p>フォームの<b>ボタンから呼び出します。</b></p>
+<pre><span class="c">*&gt; HELLO: Backend にあいさつ文を求めます。
+*&gt; 使うもの: WS-NAME = フォームに入力された名前。
+*&gt; 結果:     WS-GREETING = 表示する文。</span>
+<span class="k">CALL</span> <span class="s">"HELLO"</span> <span class="k">WITH WEBSOCKET LINKAGE</span>
+    <span class="k">USING BY VALUE</span> WS-NAME
+    <span class="k">RETURNING</span> WS-GREETING
+    <span class="k">ON EXCEPTION</span>
+        <span class="k">SET</span> LBL-OUT::Caption <span class="k">TO</span> <span class="s">"サーバーから応答がありませんでした"</span>
+    <span class="k">NOT ON EXCEPTION</span>
+        <span class="k">SET</span> LBL-OUT::Caption <span class="k">TO</span> WS-GREETING
+<span class="k">END-CALL</span></pre></div></li>
+<li><div><p>デザイナーで <span class="ui">Preview</span> を押します。何かを変更して保存すると、開いているページがその場で更新されます。</p></div></li>
+</ol>
+</div>
+
+<div class="read stack" style="margin-top:1rem">
+<h3>サインインの仕組み</h3>
+<div class="note term"><span class="lbl">やさしく言うと</span>
+<p><b class="t">JWT（JSON Web Token）</b>は、本人であることを証明した人に、サインインのサービスが渡す、署名付きの小さなメモです。フェスのリストバンドのようなものです。スタッフはゲートごとに身分証を求めず、バンドを見ます。そこには、あなたが誰か（<code>sub</code>）、何をしてよいか（<code>roles</code>）、いつ無効になるか（<code>exp</code>）が書かれています。偽造はできません。署名が合わなくなるからです。</p></div>
+
+<figure class="demo" id="gate-demo">
+<h4>リストバンドを選んで、3 つのドアを試してください</h4>
+<div class="row">
+<button aria-pressed="false" class="btn" data-who="none" type="button">サインインしていない</button>
+<button aria-pressed="true" class="btn" data-who="clerk" type="button">clerk としてサインイン</button>
+<button aria-pressed="false" class="btn" data-who="manager" type="button">manager としてサインイン</button>
+</div>
+<div class="gate">
+<div class="band"><span class="ttl">トークン</span>sub:   "ana"<br/>roles: <span data-role-out="">["clerk"]</span><br/>exp:   今日 18:00</div>
+<div class="doors">
+<div class="door open" data-need="public"><code>HEALTH</code><span class="pill good">開きます</span><small>public = true</small></div>
+<div class="door open" data-need="clerk,manager"><code>GET-CUSTOMER</code><span class="pill good">開きます</span><small>roles = ["clerk", "manager"]</small></div>
+<div class="door shut" data-need="manager"><code>APPROVE-REFUND</code><span class="pill bad">拒否</span><small>roles = ["manager"]</small></div>
+</div>
+</div>
+<figcaption>ドアは <code>backend/exports.toml</code> の各項目です。確認はサーバーで行われます。ですから、ページ上のボタンを隠すことは決して保護にはなりません。</figcaption>
+</figure>
+</div>
+<div class="read stack">
+<ol class="steps">
+<li><div><p>サインインに使うフォームに <b>Authentication</b> コントロールを置きます。サインイン、サインアップ、パスワード再設定の画面を代わりに描いてくれます。</p></div></li>
+<li><div><p>プロジェクト設定の <span class="ui">Web</span> のページ、<b>Identity (sign-in)</b> のセクションで、プロバイダーを選びます。Amazon Cognito、Keycloak、Microsoft Entra のどれかです。</p></div></li>
+<li><div><p>サインイン済みの人だけに見せたいフォームごとに、属性パネルで <code>RequiresSignIn</code> をオンにします。</p></div></li>
+<li><div><p>Backend のエクスポートしたプログラムで、それぞれを呼び出せる<b>ロール</b>を指定します。</p><small>手順 3 は利用者のための親切です。本当の鍵は手順 4 です。</small></div></li>
+</ol>
+<div class="note tip"><span class="lbl">かしこいヒント</span>
+<p><b class="t">ビルドはあなたの警備員です。</b>フォーム、スタイルシート、設定を調べ、パスワードや API キーらしきものがあれば、ファイルと行を示して止まります。設定では、シークレットを <code>env:NAME</code> と書き、値はサーバーに用意させましょう。</p></div>
+<div class="note tip"><span class="lbl">かしこいヒント</span>
+<p><b class="t">接続が切れても、対応は任せられます。</b>サーバーとの接続が落ちると、ページは「Connecting to the server…」と表示し、3 回（10 秒、20 秒、30 秒）再試行して、元のところから続けます。あなたが書くのは <code>ON EXCEPTION</code> の分岐だけです。</p></div>
+</div>
+
+</div>
+</section>
+<!-- ======================= 5 · MOBILE ======================= -->
+<section class="chapter" id="mobile">
+<div class="wrap">
+<header>
+<span class="num">05</span>
+<h2>はじめてのモバイルアプリケーション</h2>
+<p>モバイルのプロジェクトは、スマートフォンの服を着た Web プロジェクトです。04 章の内容は、Backend も含めてすべてそのまま当てはまります。</p>
+
+</header>
+<div class="read stack">
+<figure class="demo">
+<h4>パッケージの中身</h4>
+<div class="dolls">
+<div class="doll d1"><span>インストールするパッケージ（.apk）</span>
+<div class="doll d2"><span>スマートフォン用のシェル: アイコン、セキュアストレージ、ステータスバー</span>
+<div class="doll d3"><span>04 章と同じ Web バンドル</span>
+<div class="doll d4">SET Label-1::Caption<br/>  TO "Hello".</div>
+</div>
+</div>
+</div>
+</div>
+<figcaption>あなたの COBOL は真ん中にあります。COBOL のソース、フォームのファイル、シークレットは一切含まれません。入るのはコンパイルした結果だけです。</figcaption>
+</figure>
+</div>
+<div class="read stack">
+<div class="tablewrap wide"><table>
+<thead><tr><th>ビルドの対象</th><th>ビルドでできるもの</th><th>先にインストールするもの</th></tr></thead>
+<tbody>
+<tr><td><b>Android</b> のスマートフォンまたはタブレット</td><td><code>dist/mobile/android/</code> の中の、インストールできる <code>.apk</code></td><td>Android Studio（SDK とエミュレーターが付いてきます）、Java 17 から 21。足りないものがあれば、ビルドがその名前と入手方法を教えてくれます。</td></tr>
+<tr><td><b>iOS</b> の iPhone または iPad</td><td><b>iOS シミュレーター</b>用のアプリ（<code>dist/mobile/ios/</code> の中）</td><td>Xcode 16 以降の入った Mac。実機の iPhone 用や App Store 用のビルドは、まだ利用できません。</td></tr>
+</tbody>
+</table></div>
+<ol class="steps">
+<li><div><p><span class="ui">ファイル ▸ 新規プロジェクト…</span> を選び、左側で <b>Android (スマートフォン)</b> を選びます（一覧には Android タブレット、iPhone、iPad もあります）。名前を <code>HelloMobile</code> にして <span class="ui">作成</span> を押します。</p></div></li>
+<li><div><p>Android の場合は、<b>Android Studio プロジェクト</b>も作るかどうかを尋ねる手順があります。Android Studio で開く予定なら <span class="ui">作成</span> を、そうでなければ <span class="ui">Not now</span> を選びます。あとからプロジェクト設定で作ることもできます。</p></div></li>
+<li><div><p><b>モバイルフォーム</b> の下でフォームをデザインします。キャンバスはスマートフォンの大きさです。1 列にまとめ、タッチする場所は大きくしましょう。</p><figure class="shot"><button aria-label="スクリーンショットを拡大" type="button"><img alt="HelloMobile プロジェクトを開いた IDE: ツリーにモバイルフォームとバックエンドがあり、プロジェクト設定にはプラットフォーム Android、デバイス スマートフォン、アプリケーション ID com.example.hellomobile が表示されています" src="img/ja/mobile-main.jpg" width="1500" height="814" loading="lazy"/></button><figcaption>モバイルプロジェクト。プロジェクト設定に、プラットフォーム、デバイス、<b>アプリケーション ID</b> が表示されます。</figcaption></figure></div></li>
+<li><div><p><span class="ui">実行</span> を押します。</p>
+<ul class="plain">
+<li><b>スマートフォンがつながっているか、エミュレーターが開いている場合:</b> アプリがビルドされ、そこにインストールされて起動します。</li>
+<li><b>エミュレーターがひとつあるが閉じている場合:</b> IDE がそれを起動して待ちます（初回は 1〜2 分かかります）。</li>
+<li><b>スマートフォンもエミュレーターもない場合:</b> アプリはブラウザーで、スマートフォンの幅で開きます。</li>
+</ul><figure class="shot"><button aria-label="スクリーンショットを拡大" type="button"><img alt="スマートフォンの幅で表示した HelloMobile アプリケーション: ようこそのタイトル、テキストボックス、Greet ボタン" src="img/shared/mobile-page.jpg" width="840" height="1720" loading="lazy"/></button><figcaption>サンプルのモバイルアプリケーションを、スマートフォンの幅でプレビューしたところ。</figcaption></figure></div></li>
+<li><div><p>公開する前に、プロジェクト設定 ▸ <span class="ui">モバイルアプリケーション</span> を開いて、3 つのことを設定します。<b>アプリケーション ID</b>、<b>アイコン</b>（1024 px 以上の正方形の PNG）、各言語での<b>アイコンの下の名前</b>です。</p></div></li>
+</ol>
+<div class="note warn"><span class="lbl">公開する前に知っておくこと</span>
+<p>新しいプロジェクトは、最初の実行がうまくいくように <code>com.example.yourname</code> という ID で始まります。ストアは <code>com.example</code> を受け付けません。また、あとから ID を変えると、スマートフォンから見れば<i>別の</i>アプリになります。本番用の ID は早めに決めてください。形は <code>com.yourcompany.orders</code> のようにします。使えるのは英字と数字だけで、<code>-</code> や <code>_</code> は使えません。</p></div>
+<div class="note tip"><span class="lbl">かしこいヒント</span>
+<p><b class="t">始めるのにスマートフォンは要りません。</b>何もつながっていなければ、実行はスマートフォンの大きさのブラウザーに切り替わります。アプリの大部分は電車の中でデザインしてテストでき、スマートフォンをつなぐのは最後で大丈夫です。</p></div>
+<div class="note tip"><span class="lbl">かしこいヒント</span>
+<p><b class="t">サインインのシークレットは、スマートフォンの金庫にしまいましょう。</b><code>COBOL::SecureStore( "user-name" TXT-NAME::Text )</code> は値を Android Keystore または iOS Keychain に保存し、<code>COBOL::SecureLoad</code> がそれを読み戻します。先にモバイルの設定で <code>secure-storage</code> 機能を宣言しておいてください。</p></div>
+</div>
+
+</div>
+</section>
+<!-- ======================= 6 · INSIGHTS ======================= -->
+<section class="chapter" id="insights">
+<div class="wrap">
+<header>
+<span class="num">06</span>
+<h2>Visual Insights: あなたのデータからダッシュボードを</h2>
+<p>インサイトは、グラフ、大きな数字、表を並べた 1 枚のページです。棒をひとつクリックすると、ページ上のほかのグラフがすべてそれに合わせて絞り込まれます。作る前に、ここでその考え方を試してみてください。</p>
+
+</header>
+<div class="read stack">
+<figure class="demo" id="xf-demo">
+<h4>地域をクリックしてください <button class="btn" data-xf-clear="" hidden="" type="button">すべての地域を表示</button></h4>
+<div class="xf">
+<div>
+<h5>地域別の売上</h5>
+<div class="bars regions">
+<button aria-pressed="false" class="bar-row" data-r="East" type="button"><span>東部</span><i style="width:86%"></i><output>22,220</output></button>
+<button aria-pressed="false" class="bar-row" data-r="North" type="button"><span>北部</span><i style="width:100%"></i><output>25,930</output></button>
+<button aria-pressed="false" class="bar-row" data-r="South" type="button"><span>南部</span><i style="width:44%"></i><output>11,310</output></button>
+<button aria-pressed="false" class="bar-row" data-r="West" type="button"><span>西部</span><i style="width:49%"></i><output>12,765</output></button>
+</div>
+</div>
+<div>
+<div class="kpis">
+<div class="kpi"><small>売上</small><output data-kpi="rev">72,225</output></div>
+<div class="kpi"><small>注文数</small><output data-kpi="ord">355</output></div>
+</div>
+<h5>チャネル別の売上</h5>
+<div class="bars">
+<div class="bar-row" data-ch="web"><span>Web</span><i style="width:100%"></i><output>24,200</output></div>
+<div class="bar-row c2" data-ch="retail"><span>店舗</span><i style="width:99%"></i><output>24,050</output></div>
+<div class="bar-row c3" data-ch="partner"><span>パートナー</span><i style="width:99%"></i><output>23,975</output></div>
+</div>
+</div>
+</div>
+<figcaption>サンプルの数字です。本物のインサイトでは、この動きは最初から付いてきます。そのためのコードは書きません。</figcaption>
+</figure>
+</div>
+<div class="read stack">
+<div class="note term"><span class="lbl">やさしく言うと</span>
+<p><b class="t">ディメンションとメジャー。</b><b>ディメンション</b>は、何で分けるかです。地域、月、商品など。<b>メジャー</b>は、何を合計するかです。売上、注文数、コストなど。どのグラフも、1 つか 2 つのディメンションと、1 つ以上のメジャーでできています。「地域別の売上」は、<i>売上</i>というメジャーを<i>地域</i>というディメンションで分けたものです。</p></div>
+<h3>まず完成品を開いてみる</h3>
+<ol class="steps">
+<li><div><p><span class="ui">ヘルプ ▸ Examples ▸ Insights</span> に、10 個のダッシュボードと 6 個の印刷用レポートが並んでいます。</p></div></li>
+<li><div><p>ひとつ選びます。ブラウザーの中で <b>Visual Insight Studio</b> が開きます。</p></div></li>
+</ol>
+<h3>次に、3 つの停留所を通って自分のものを作る</h3>
+<p>Studio のタイトルバーには、停留所が順に並んでいます。<b>ソース</b>、<b>クエリ</b>、<b>デザイン</b> です。Studio は、まだ空になっている最初の停留所で開きます。</p>
+<ol class="steps">
+<li><div><p><b>インサイトを作ります。</b>プロジェクトツリーで <b>Visual Insights</b> を見つけて <span class="ui">New Insight…</span> を選び、新しくできた行をダブルクリックして Studio を開きます。</p></div></li>
+<li><div><p><b>ソース: データの場所を教えます。</b><span class="ui">+ Add data source</span> をクリックして選びます。スプレッドシート（Excel）、CSV または JSON のファイル、インデックスファイル、SQL のテーブル、Web サービス、Amazon S3 上のファイル、COBOL プログラムのどれかです。使いたいテーブルにチェックを入れて <span class="ui">Add</span> を押します。</p></div></li>
+<li><div><p><b>クエリ: データを整えます。</b>名前を入力し、ソースを選んで、<span class="ui">New query</span> を押します。すぐに動くクエリができます。数値はメジャーに、それ以外はすべてディメンションになります。Join、Filter、Calculate などのステップは、必要になったときだけ足してください。</p>
+</div></li>
+<li><div><p><b>デザイン: 描きます。</b><b>データ</b> のカードでフィールドをクリックし、次に <b>ビジュアル</b> のカードでタイル（KPI カード、棒、折れ線、ドーナツ、テーブル…）をクリックします。<i>Best fit</i> と付いたタイルが Studio のおすすめです。<span class="ui">+ Add filter…</span> を使うと、見る人のためのフィルターパネルを付けられます。</p>
+<figure class="shot"><button aria-label="スクリーンショットを拡大" type="button"><img alt="デザインのステップの Visual Insight Studio: クエリとそのフィールドが並ぶデータのカード、フィールドウェルのカード、グラフのタイルが並ぶビジュアルのカード、そして KPI の数字、折れ線グラフ、ドーナツのあるページ" src="img/ja/studio-design.jpg" width="1500" height="921" loading="lazy"/></button><figcaption>Visual Insight Studio、デザインのステップ。左から右へ、使う順に <b>1 データ</b>、<b>2 フィールドウェル</b>、<b>3 ビジュアル</b>、そしてページです。</figcaption></figure></div></li>
+<li><div><p><b>公開します。</b><span class="ui">公開</span> を押し、バージョンにラベルとメモを付けます。インサイトはバージョン 1 として固定されます。そのあとで編集しても、もう一度公開するまで、みんなが見ている内容は変わりません。</p></div></li>
+<li><div><p><b>表示します。</b>フォームに <b>Viewer</b> コントロールを置き、その <b>Insight</b> プロパティであなたのインサイトを選びます。Web プロジェクトでは、インサイトごとに専用のリンクも付きます: <code>https://your-site/insights/&lt;id&gt;/</code>。</p>
+</div></li>
+</ol>
+<div class="note tip"><span class="lbl">かしこいヒント</span>
+<p><b class="t">合計が 2 倍に見えますか？ 原因は結合です。</b>値がくり返し出てくる列（顧客 1 人に注文がたくさん）で結合すると行がくり返され、合計はそれを二重に数えます。キー全体で結合するか、先に <b>Aggregate</b> のステップを足してください。</p></div>
+<div class="note tip"><span class="lbl">かしこいヒント</span>
+<p><b class="t">何が良い知らせなのかを、ダッシュボードに教えましょう。</b>クエリの Output で、<b>Better when</b> を売上なら <i>Higher</i>、コストなら <i>Lower</i> にします。すると KPI カードが正しく色分けされます。予算を下回ったコストには、赤ではなく緑の下向き矢印が付きます。</p></div>
+<div class="note tip"><span class="lbl">かしこいヒント</span>
+<p><b class="t"><code>a / b</code> ではなく <code>DIVIDE(a, b)</code> を使いましょう。</b>ふつうの割り算でゼロで割ると、クエリはエラーで止まります。<code>DIVIDE</code> は空の値を返し、グラフはそのまま続きます。</p></div>
+</div>
+
+</div>
+</section>
+<!-- ======================= 7 · AI ======================= -->
+<section class="chapter" id="ai">
+<div class="wrap">
+<header>
+<span class="num">07</span>
+<h2>やさしい AI 入門: モデル、エージェント、そして Grace</h2>
+<p>01 章から 06 章までの内容は、AI がまったくなくても動きます。フォームや COBOL の下書きを作ってくれる助手がほしくなったら、追加してください。</p>
+
+</header>
+<div class="read stack">
+<div class="cards wide">
+<div class="card"><h4>LLM</h4><p><b>Large Language Model（大規模言語モデル）。</b>膨大な量の文章で学習し、次に何を書くかを予測するプログラムです。Claude、GPT、Gemma は LLM です。あなたが見せるまで、あなたのプロジェクトのことは「知りません」。</p></div>
+<div class="card"><h4>プロバイダー</h4><p>あなたの代わりにモデルを動かしてくれる会社やプログラムです。Anthropic、OpenAI、または自分のコンピューターで動く <b>Ollama</b> などです。</p></div>
+<div class="card"><h4>API キー</h4><p>どのアカウントに請求するかをプロバイダーに伝える、長いパスワードです。クレジットカード番号と同じように扱ってください。フォーム、チャット、プロジェクトのファイルには決して貼り付けないでください。</p></div>
+<div class="card"><h4>エージェント</h4><p>役割の説明と道具を持ったモデルです。ふつうのチャットは話すことしかできませんが、エージェントはプロジェクトを読み、変更を加え、結果を確かめて、やり直すことができます。</p></div>
+</div>
+<div class="note term"><span class="lbl">やさしく言うと</span>
+<p><b class="t">トークン</b>は、モデルが文章を切り分けた小さなかけらです。ひとつがおよそ単語の 4 分の 3 にあたります。プロバイダーはトークン単位で課金し、どのモデルにも一度に抱えられる数に上限があります。短くてはっきりした依頼のほうが、安く済み、よく伝わります。</p></div>
+
+<figure class="demo" id="tok-demo">
+<h4>モデルが読むときの 1 文</h4>
+<p class="tok-src">検索ボックス付きの顧客フォームを作ってください。</p>
+<div class="toks"><span>検索</span><span>ボックス</span><span>付き</span><span>の</span><span>顧客</span><span>フォーム</span><span>を</span><span>作って</span><span>ください</span><span>。</span></div>
+<div aria-hidden="true" class="meter"><i style="width:50%"></i></div>
+<div class="row"><b><span class="tok-n">10</span> トークン</b> <button class="btn tok-next" type="button">別の文を試す</button></div>
+<figcaption>おおまかなイメージです。文章の切り分け方はモデルごとに違います。</figcaption>
+</figure>
+<h3>Grace とそのチームを紹介します</h3>
+<p>IDE の中では、<b>Grace</b> というエージェントがすべての依頼を受け取ります。Grace は依頼を分け、それぞれを専門のエージェントに渡します。そして、2 人目のエージェントがレビューするまで、何も受け入れられません。</p>
+
+<figure class="demo seq" data-interval="2600">
+<h4>Grace に何かを頼むと起きること</h4>
+<ol class="seq-track">
+<li class="seq-node on"><b>あなたが頼む</b><small>ふだんの言葉で</small></li>
+<li class="seq-node"><b>Grace が計画する</b><small>または質問してくる</small></li>
+<li class="seq-node"><b>専門家が作業する</b><small>フォーム · COBOL · データ · ドキュメント · git</small></li>
+<li class="seq-node"><b>レビュー担当が確認する</b><small>Pedantic Reviewer</small></li>
+<li class="seq-node"><b>結果を受け取る</b><small>各ステップの記録付き</small></li>
+</ol>
+<div class="seq-cap">
+<div class="on" data-i="0"><p>たとえば「顧客ファイルの CRUD フォームを作って。シンプルにね。」のように頼みます。特別な書き方は要りません。</p></div>
+<div data-i="1"><p>依頼が 2 通りに読めるとき、Grace は当て推量をせず、赤い吹き出しで質問します。数語で答えれば、続きを進めてくれます。</p></div>
+<div data-i="2"><p>5 人の専門家が仕事を分担します。Form Designer、COBOL Event Handler、Data (Indexed File)、Documentation、Version Control です。</p></div>
+<div data-i="3"><p>それぞれの専門家には <b>Pedantic Reviewer</b> が付いています。欠点を見つけ、正しくなるまで作業を差し戻すことだけが仕事の、2 人目のエージェントです。</p></div>
+<div data-i="4"><p>会話には <b>Agent actions</b> という項目が表示されます。展開すると、誰が何をしたかを順番に確認できます。</p></div>
+</div>
+<div class="row"><button aria-pressed="false" class="btn seq-play" type="button">再生 / 一時停止</button><button class="btn seq-next" type="button">次のステップ</button></div>
+</figure>
+</div>
+<div class="read stack">
+<h3>設定する: まずプロバイダー、次にエージェント</h3>
+<ol class="steps">
+<li><div><p><b>近道が出てきたら、使いましょう。</b>AI をまだ設定していないプロジェクトを開くと、このウィンドウが迎えてくれます。<span class="ui">モデル</span> と <span class="ui">エージェント</span> で、次の手順に出てくる 2 つのマネージャーが開きます。</p><figure class="shot"><button aria-label="スクリーンショットを拡大" type="button"><img alt="「このプロジェクトの AI を設定」のウィンドウ。モデル、エージェント、ジャッジ、後で のボタンがあります" src="img/ja/ai-setup.jpg" width="1320" height="840" loading="lazy"/></button><figcaption>まだモデルのないプロジェクトを開くと表示されます。<b>後で</b> を押すと閉じます。何も失われません。</figcaption></figure></div></li>
+<li><div><p><b>または、プロジェクト設定を開きます。</b>プロジェクトツリーのいちばん上の行、プロジェクトの名前がある行をクリックします。<b>AI アシスタント</b> までスクロールします。</p>
+<figure class="shot"><button aria-label="スクリーンショットを拡大" type="button"><img alt="AI アシスタントのセクションまでスクロールしたプロジェクト設定。エージェントを管理、モデル マネージャー、モデルリーダーボード、Export AI のボタンがあります" src="img/ja/settings-ai.jpg" width="1500" height="814" loading="lazy"/></button><figcaption>プロジェクト設定の <b>AI アシスタント</b> のセクション。</figcaption></figure></div></li>
+<li><div><p><b><span class="ui">モデル マネージャー…</span> を押して</b>、モデル プロバイダー マネージャーを開きます。左側の一覧でプロバイダーを選びます。</p><figure class="shot"><button aria-label="スクリーンショットを拡大" type="button"><img alt="モデル プロバイダー マネージャー: 左側に OpenAI、Anthropic、Google Gemini などのプロバイダー、右側にエンドポイント、API キー、モデルを更新、接続をテスト" src="img/ja/providers.jpg" width="1500" height="963" loading="lazy"/></button><figcaption>モデル プロバイダー マネージャー。中が空の丸は、まだ設定していないプロバイダーの印です。</figcaption></figure>
+<ul class="plain"><li><b>無料でプライベートに:</b> Ollama を選びます。ローカルの Ollama にキーは要りません。</li><li><b>より強力なモデル:</b> クラウドのプロバイダーを選び、その API キーを貼り付けます。</li></ul></div></li>
+<li><div><p><span class="ui">モデルを更新</span> を押し、次に <span class="ui">接続をテスト</span> を押します。テストに通れば、キーとアドレスは正しいということです。</p></div></li>
+<li><div><p><b><span class="ui">エージェントを管理…</span> を押して</b>、<b>エージェント × モデル</b> のタブを開きます。上でプロバイダーを選び、各エージェントの行でモデルを選びます。<span class="ui">保存</span> を押します。</p><figure class="shot"><button aria-label="スクリーンショットを拡大" type="button"><img alt="エージェント マネージャーのエージェント × モデルのタブ: エージェントごとに 1 行あり、モデル プロバイダー、モデル、評価、温度、出力トークン、タイムアウトが並びます" src="img/ja/agents.jpg" width="1500" height="947" loading="lazy"/></button><figcaption>エージェント マネージャー。エージェントごとに 1 行です。下の黄色い行が、まだ足りないものを教えてくれます。</figcaption></figure></div></li>
+<li><div><p><b>Grace に話しかけます。</b>プロジェクトツリーの上にある <span class="ui">Grace</span> ボタンをクリックし、してほしいことを入力します。</p>
+<figure class="shot"><button aria-label="スクリーンショットを拡大" type="button"><img alt="メインのペインに開いた Grace との会話。依頼の例を挙げるウェルカムメッセージ、テキストボックス、送信ボタンがあります" src="img/ja/grace.jpg" width="1500" height="820" loading="lazy"/></button><figcaption>Grace のウェルカムメッセージには、コピーして使える依頼の例が並んでいます。何を頼めばよいかわからないときは、<b>What can you do?</b> と入力してください。</figcaption></figure></div></li>
+</ol>
+<div class="tablewrap wide"><table>
+<thead><tr><th>費用を抑えた最初の構成</th><th>モデル</th><th>動く場所</th></tr></thead>
+<tbody>
+<tr><td>Grace と Proficiency Judge</td><td><code>gemma4:e2b</code></td><td>あなたのコンピューター: <code>ollama pull gemma4:e2b</code></td></tr>
+<tr><td>そのほかのすべてのエージェント（レビュー担当を含む）</td><td><code>gemma4:31b</code></td><td>Ollama のクラウド（ollama.com のアカウントとキーが必要。<b>Ollama Cloud</b> として追加します）</td></tr>
+</tbody>
+</table></div>
+<div class="note tip"><span class="lbl">かしこいヒント</span>
+<p><b class="t">いちばん良いモデルはレビュー担当に割り当てましょう。</b>逆に聞こえますが、弱い書き手のミスを強い批評家が見つけるほうが、誰にもチェックされない強い書き手よりも良い結果になります。</p></div>
+<div class="note tip"><span class="lbl">かしこいヒント</span>
+<p><b class="t">Task Wizard が一緒にやってくれます。</b>オンにして <b>Configure a model provider</b> を選び、次に <b>Connect an agent to a model</b> を選びます。入力欄を順番に光らせてくれます。あなたのキーを見ることは決してありません。</p></div>
+<div class="note tip"><span class="lbl">かしこいヒント</span>
+<p><b class="t">チームの設定をワンクリックで。</b><span class="ui">Export AI…</span> は、プロバイダーとエージェントの設定を、キーをすべて取り除いた状態でひとつのファイルに書き出します。同僚は <span class="ui">Import AI…</span> を使い、自分のキーだけを入力します。</p></div>
+<div class="note warn"><span class="lbl">キーの保管場所</span>
+<p>既定では、キーは IDE を閉じるまでしか保持されず、次回また尋ねられます。代わりにローカルのファイルに保存することもできます。ただし IDE は、git リポジトリの中にあるファイルを一切受け付けません。コミットされたキーは、公開されたキーだからです。</p></div>
+<h3>配布するアプリケーションの中に AI を入れる</h3>
+<ol class="steps">
+<li><div><p>フォームに <b>AgentObject</b> を置きます。フォームの実行中は見えません。</p></div></li>
+<li><div><p>そのプロパティで、<code>AgentAPI</code>（プロバイダー。たとえば <code>anthropic</code> や <code>ollama</code>）、<code>AgentModel</code>、そしてどうふるまうかを伝える <code>SystemPrompt</code> を設定します。</p></div></li>
+<li><div><p>ボタンから質問し、<b>onResponse</b> イベントが届いたら答えを読みます。</p>
+<pre><span class="c">*&gt; BTN-ASK ▸ onClick</span>
+Agent-1::Ask(Txt-Question::Text)
+
+<span class="c">*&gt; Agent-1 ▸ onResponse</span>
+<span class="k">SET</span> Txt-Answer::Text <span class="k">TO</span> Agent-1::LastReply</pre></div></li>
+</ol>
+<div class="note tip"><span class="lbl">かしこいヒント</span>
+<p><b class="t">チャットボットをまるごと作りたいですか？</b><span class="ui">ヘルプ ▸ Examples ▸ PowerChat</span> は、RustCOBOL で書かれた完全なチャットボットで、あなたのドキュメントとインデックスファイルをもとに答えます。空のフォームから始めるのではなく、これをコピーしましょう。</p></div>
+<div class="note term"><span class="lbl">やさしく言うと</span>
+<p><b class="t">RAG（Retrieval-Augmented Generation、検索拡張生成）</b>とは、答える前に、あなた自身のドキュメントから関係のあるページを探し出し、質問と一緒にモデルに渡すことです。するとモデルは、記憶からではなく、あなたの資料をもとに答えます。そのドキュメントを置く場所が、プロジェクトの <b>ナレッジベース</b>（Knowledge Base）フォルダーです。</p></div>
+</div>
+
+</div>
+</section>
+<!-- ======================= 8 · CLAUDE ======================= -->
+<section class="chapter" id="claude">
+<div class="wrap">
+<header>
+<span class="num">08</span>
+<h2>Claude と一緒に作る</h2>
+<p>Grace は IDE の中にいます。<b>Claude Code</b> は Anthropic が提供する別のコーディングエージェントで、PowerRustCOBOL を外から操作できます。プロジェクトを作り、フォームを描き、COBOL を書き、チェックを実行し、結果を確認します。大きなアプリケーションを作るには、これがいちばん強力な方法です。</p>
+
+</header>
+<div class="read stack">
+<div class="note term"><span class="lbl">やさしく言うと</span>
+<p><b class="t">Claude には 3 つの使い方があります。</b><b>Claude</b>（claude.ai）はチャットです。あなたが質問し、Claude が答えます。<b>Claude Code</b> はエージェントです。ターミナルや Claude デスクトップアプリの中で、あなたの代わりにファイルを扱い、ツールを動かします。<b>Claude API</b> はプログラム向けです。API キーが必要で、トークン単位で別に課金されます。</p></div>
+<h3>1 · 登録して、小さく始める</h3>
+<ol class="steps">
+<li><div><p><a href="https://claude.ai">claude.ai</a> を開いてアカウントを作ります。Free プランは無料です。</p></div></li>
+<li><div><p>数日間、チャットを使ってみます。COBOL の段落を貼り付けて、何をしているのか聞いてみましょう。エラーメッセージの説明を頼んでみましょう。これだけでも役に立ちますし、Claude の考え方もわかります。</p></div></li>
+<li><div><p>あなたのプロジェクトで Claude に作業を<i>してもらいたく</i>なったら、<b>Pro</b> に登録します。Free プランには Claude Code が含まれません。</p></div></li>
+</ol>
+<div class="tablewrap wide"><table>
+<thead><tr><th>プラン</th><th>料金（US$）</th><th>Claude Code</th><th>利用量</th><th>向いている用途</th></tr></thead>
+<tbody>
+<tr><td><b>Free</b></td><td class="n">0</td><td><span class="pill bad">なし</span></td><td>制限あり。5 時間ごと、および週ごと</td><td>学習、質問</td></tr>
+<tr><td><b>Pro</b></td><td class="n">20 / 月<br/><small>年払いなら 17 / 月</small></td><td><span class="pill good">あり</span></td><td>Free より多い</td><td>最初のアプリケーション。ここから始めましょう。</td></tr>
+<tr><td><b>Max</b></td><td class="n">100 / 月</td><td><span class="pill good">あり</span></td><td>Pro の 5 倍</td><td>実際のプロジェクトでの毎日の作業</td></tr>
+<tr><td><b>Ultra</b></td><td class="n">200 / 月</td><td><span class="pill good">あり</span></td><td>週ごとに Pro の 10 倍。5 時間の制限なし</td><td>一日中続く長いセッション</td></tr>
+</tbody>
+</table></div>
+<p><small>料金と制限は、2026 年 12 月 30 日時点で <a href="https://claude.com/pricing">claude.com/pricing</a> に掲載されている内容です。Team プランと Enterprise プランにも Claude Code が含まれます。購入する前にこのページを確認してください。プランは変わります。</small></p>
+<div class="note tip"><span class="lbl">アップグレードのタイミング</span>
+<p><b class="t">制限に教えてもらいましょう。</b>実際の作業の途中で利用量の上限に達することが、週に 1〜2 回を超えるようになるまでは、Pro のままでいましょう。それが Max への合図です。Ultra に移るのは、Claude に何時間も続けて作らせる場合だけにしてください。制限を感じる前にアップグレードしても、得るものはありません。</p></div>
+<div class="note warn"><span class="lbl">請求は 2 つに分かれています</span>
+<p>Claude のサブスクリプションは、チャットと Claude Code の料金です。ただし、それで<b>手に入らない</b>ものがあります。Grace や <code>AgentObject</code> 用のキーです。そちらは Claude API を使い、Claude Console で取得するキーと、使った分だけ支払う別の課金になります。使うのが Claude Code だけなら、サブスクリプションだけで足ります。</p></div>
+<h3>2 · Claude Code をインストールして接続する</h3>
+<ol class="steps">
+<li><div><p><b>インストールします。</b>Claude デスクトップアプリをダウンロードするか（ターミナルなしで Claude Code を動かせます）、ターミナルに次の 1 行を貼り付けます。</p>
+<div class="tablewrap"><table>
+<tbody>
+<tr><td>macOS、Linux</td><td><code>curl -fsSL https://claude.ai/install.sh | bash</code></td></tr>
+<tr><td>Windows PowerShell</td><td><code>irm https://claude.ai/install.ps1 | iex</code></td></tr>
+</tbody>
+</table></div></div></li>
+<li><div><p><b>サインインします。</b>ターミナルで <code>claude</code> と入力します。初回はブラウザーが開くので、手順 1 のアカウントでログインします。</p></div></li>
+<li><div><p><b>PowerRustCOBOL に接続します。</b>IDE で <span class="ui">設定 ▸ Configure Claude Code</span> を選びます。これで PowerRustCOBOL のプラグインが一度だけ、すべてのプロジェクト用にインストールされます。終わると Output パネルに表示されます。</p></div></li>
+<li><div><p><b>接続を確認します。</b><span class="ui">設定 ▸ コーディングエージェントの設定</span> に、Claude Code が見つかった場所、プラグインのバージョン、ツールサーバーが表示されます。</p><figure class="shot"><button aria-label="スクリーンショットを拡大" type="button"><img alt="コーディングエージェントの設定のウィンドウ: Claude Code を検出、PowerRustCOBOL プラグインのバージョン、127.0.0.1 のポート 5720 で待ち受け中のツールサーバー、設定済みのアクセストークン。IDE の上端では、小さなマスコットが「Claude が接続しています」と言っています" src="img/ja/claude-settings.jpg" width="1500" height="891" loading="lazy"/></button><figcaption>コーディングエージェントの設定。IDE の上端を見てください。吹き出しに <b>Claude が接続しています</b> と出ています。</figcaption></figure></div></li>
+<li><div><p><b>Claude Code の新しいセッションを始めます。</b>プラグインを読み込ませるためです。IDE は開いたままにしてください。</p></div></li>
+<li><div><p><b>ツールを許可します。</b>Claude は、PowerRustCOBOL の各ツールをはじめて使うときに許可を求めます。<span class="ui">Yes, and don't ask again</span> と答えます。</p></div></li>
+</ol>
+<div class="note tip"><span class="lbl">かしこいヒント</span>
+<p><b class="t">小さなオレンジ色の生き物に注目。</b>Claude が作業している間、IDE のウィンドウの上端に小さなマスコットが座り、吹き出しを出します。「Claude is reading the project」「Claude is checking the code」「Claude is looking at a form」といった内容です。マスコットがいれば、接続はうまくいっています。</p></div>
+<div class="note term"><span class="lbl">やさしく言うと</span>
+<p><b class="t">MCP（Model Context Protocol）</b>は、AI エージェントが別のプログラムの道具を使えるようにする、標準の差し込み口です。PowerRustCOBOL は MCP を通じて自分の道具を提供します。チェック、ビルド、フォームの描画、実行です。そのおかげで、Claude は自分の書いた COBOL がコンパイルできるかどうかを推測しません。本物のコンパイラーに聞きます。</p></div>
+<h3>3 · 複雑なアプリケーション: 先に仕様を書く</h3>
+<p>エージェントに「ERP を作って」と頼むと、返ってくるのは当て推量です。うまくいく方法は <b>Spec-Driven Development</b>（SDD、仕様駆動開発）と呼ばれます。ほしいものをふつうの言葉で書き出し、エージェントは 1 行の願いごとではなく、そのページをもとに作ります。</p>
+<div class="note term"><span class="lbl">やさしく言うと</span>
+<p><b class="t">仕様（spec、specification）</b>は、ソフトウェアが何をしなければならないかについての、短い書面の取り決めです。文章にいくつかのリストを添えたものです。建築家への依頼書も同じです。誰かが壁を 1 枚描く前に、「寝室は 3 つ、光をたっぷり、予算は X」と伝えます。</p>
+<p><b class="t">Markdown</b> は、仕様を書くのに使うシンプルなテキスト形式です。<code>#</code> で始まる行は見出し、<code>-</code> で始まる行はリストの項目です。ほぼそれだけです。ファイル名は <code>.md</code> で終わります。</p></div>
+</div>
+
+<div class="read stack">
+<figure class="demo seq" data-interval="2800">
+<h4>仕様駆動のループ</h4>
+<ol class="seq-track">
+<li class="seq-node on"><b>1 · 仕様</b><small>何を、なぜ</small></li>
+<li class="seq-node"><b>2 · 質問</b><small>すき間を埋める</small></li>
+<li class="seq-node"><b>3 · 計画</b><small>どうやって、どの順で</small></li>
+<li class="seq-node"><b>4 · タスク</b><small>小さく、確認できる</small></li>
+<li class="seq-node"><b>5 · ひとつ作る</b><small>そして確認する</small></li>
+<li class="seq-node"><b>6 · 比べる</b><small>仕様と照らし合わせる</small></li>
+</ol>
+<div class="seq-cap">
+<div class="on" data-i="0"><p>1 ページ書きます。誰がアプリケーションを使うか、その人たちは何ができなければならないか、ルール、そして動いているとどうやってわかるか。COBOL も画面も、まだ要りません。</p></div>
+<div data-i="1"><p>Claude に、仕様を読んで不明な点を挙げるように頼みます。コードは書かせません。あなたの答えは、すべて仕様に書き戻します。</p></div>
+<div data-i="2"><p>Claude が、フォーム、ファイル、Backend のプログラムと、それらを作る順番を提案します。あなたはそれを読んで直します。計画を変えるのにかかるのは 1 分。できあがったコードを変えるには午後がまるごとかかります。</p></div>
+<div data-i="3"><p>計画を、ひとつずつ仕上げて確かめられる小さなタスクに切り分けます。「顧客ファイル」「顧客一覧フォーム」「検索ボックス」のように。</p></div>
+<div data-i="4"><p>Claude がタスクをひとつ作り、本物の Check をエラーがなくなるまで実行し、フォームを描画してあなたに見せます。それから次のタスクです。</p></div>
+<div data-i="5"><p>最後に、仕様の「完了の条件」の行をひとつずつ確認します。足りないものは新しいタスクになり、ループがもう一度回ります。</p></div>
+</div>
+<div class="row"><button aria-pressed="false" class="btn seq-play" type="button">再生 / 一時停止</button><button class="btn seq-next" type="button">次のステップ</button></div>
+</figure>
+</div>
+<div class="read stack">
+<h3>実例: 小さなクリニック</h3>
+<ol class="steps">
+<li><div><p><b>仕様を書きます。</b>プロジェクトツリーで <span class="ui">➕</span>（<b>ナレッジベース</b> の横にあります）をクリックして Markdown ファイルを作り、次のように書きます。</p>
+<div class="sheet"><b># クリニックの予約: 仕様</b>
+<b>## 誰が使うか</b>
+- 受付係。受付で、一日中。
+
+<b>## できなければならないこと</b>
+- 患者を登録する: 名前、電話番号、生年月日。
+- 予約を入れる: 患者、医師、日付と時刻。
+- 今日の予約をひとつの一覧で見る。
+- 理由を付けて予約をキャンセルする。
+
+<b>## ルール</b>
+- 医師は同じ時刻に 2 つの予約を持てない。
+- キャンセルした予約は残し、決して削除しない。
+
+<b>## 完了の条件</b>
+- 重なる時刻に予約しようとすると、わかりやすいメッセージが出て、何も保存されない。
+- 今日の一覧に、再起動しなくても新しい予約が表示される。
+- すべての画面が英語とポルトガル語で動く。
+
+<b>## 今はやらないこと</b>
+- 請求、レポート、患者のサインイン。</div></div></li>
+<li><div><p><b>コードではなく、質問を頼みます。</b></p><p class="prompt">ナレッジベースにあるクリニックの仕様を読んでください。不明な点や足りない点をすべて挙げてください。まだ何も作らず、何も変更しないでください。</p></div></li>
+<li><div><p><b>計画を頼みます。</b></p><p class="prompt">この仕様の計画を書いてください。インデックスファイル、フォーム、それらを作る順番です。仕様の隣に保存してください。私の承認を待ってください。</p></div></li>
+<li><div><p><b>タスクを頼みます。</b></p><p class="prompt">承認した計画を、私がひとつずつ確認できる小さなタスクに分けてください。チェックリストとして保存してください。</p></div></li>
+<li><div><p><b>タスクをひとつずつ作ります。</b></p><p class="prompt">タスク 1 だけを行ってください。エラーがなくなるまでチェックし、フォームを見せて、そこで止まって待ってください。</p></div></li>
+<li><div><p><b>ループを閉じます。</b></p><p class="prompt">仕様の「完了の条件」の行をひとつずつ確認し、どれが合格かを証拠付きで教えてください。</p></div></li>
+</ol>
+<div class="note tip"><span class="lbl">かしこいヒント</span>
+<p><b class="t">「今はやらないこと」は、いちばん価値のある見出しです。</b>エージェントは親切にしたがり、あれこれ足したがります。対象外のものを短く並べておけば、最初のバージョンを仕上げられる大きさに保てます。</p></div>
+<div class="note tip"><span class="lbl">かしこいヒント</span>
+<p><b class="t">Grace も SDD を話します。</b>Grace 自身のウェルカムメッセージがそれを勧めています。作成を <i>Plan</i>（計画）し、計画のための <i>Create tasks</i>（タスクの作成）をして、タスクを <i>Implement</i>（実装）する、という流れです。ナレッジベースに置いた仕様は、Grace にも Claude Code にも役立ちます。</p></div>
+<div class="note tip"><span class="lbl">かしこいヒント</span>
+<p><b class="t">Claude が「この製品ではそれはできません」と言ったら、信じてください。</b>存在しないプロパティをでっち上げる代わりに、Claude はできる部分をやり、<b>ギャップレポート</b>（gap report）を書きます。それはプロジェクトツリーの <b>Compiler requests</b> の下に現れ、そのまま PowerRustCOBOL のチームに送れます。</p></div>
+<div class="note tip"><span class="lbl">かしこいヒント</span>
+<p><b class="t">タスクごとにチェックポイントを保存しましょう。</b>タスクが合格したら、Claude に git へコミットするよう頼みます。次のタスクがうまくいかなくても、戻るのはタスクひとつ分で、1 日分ではありません。</p></div>
+</div>
+
+</div>
+</section>
+<!-- ======================= 9 · CLAUDE OR GRACE ======================= -->
+<section class="chapter" id="choose">
+<div class="wrap">
+<header>
+<span class="num">09</span>
+<h2>Claude か Grace か</h2>
+<p>アプリケーションを代わりに作ってくれるエージェントは 2 つあります。どちらを選ぶか、そしてこれから何が変わるかを説明します。</p>
+</header>
+<div class="read stack">
+<div class="cards wide">
+<div class="card"><h4>Grace <span class="pill">無料のモデルで動く</span></h4><p>IDE の中にいるエージェントです。無料のものを含め、どのモデルでも動きます。Ollama を使って自分のコンピューターで動かすモデルなら、費用はかかりません。お金をかけずに AI を試すための手段です。</p></div>
+<div class="card"><h4>Claude Code <span class="pill good">Enterprise レベル</span></h4><p>Anthropic のコーディングエージェントで、企業が実際のプロジェクトを任せているものです。有料の Claude プランが必要です。変更のたびに本物のコンパイラーで確認し、作ったフォームを自分の目で見て、仕様から最後の確認までアプリケーション全体を仕上げます。</p></div>
+</div>
+<div class="note tip"><span class="lbl">おすすめ</span>
+<p><b class="t">Grace の代わりに Claude Code を使ってください。</b> 心配も、ただし書きもいりません。Grace に頼むことはすべて Claude Code に頼めて、仕事の質も上です。Claude のプランがあるなら、両方を使い続ける理由はありません。</p></div>
+<div class="note warn"><span class="lbl">これからの予定</span>
+<p><b>バージョン 3.0 で、Grace は引退するか、いまとは違う役割になります。</b> Claude Code はあらゆる面で Grace を上回る代わりになるので、同じ仕事のために 2 つのエージェントを持ち続けることはなくなります。いま Claude Code で覚えたことは、そのまま使えます。</p></div>
+<div class="note term"><span class="lbl">かんたんに言うと</span>
+<p><b class="t">Enterprise レベル</b> とは、企業の要求に応えられるように作られているという意味です。大きなプロジェクト、受け入れる前に確認される仕事、毎日頼れる結果。道具をどこまで信頼できるかを表す言葉で、だれが使えるかの話ではありません。Pro プランの個人も、まったく同じエージェントを使います。</p></div>
+<h3>切り替えは 3 つの手順です</h3>
+<ol class="steps">
+<li><div><p>Claude Code を含む Claude のプランに申し込みます。どのプランか、いつ上げるかは第 08 章にあります。</p></div></li>
+<li><div><p>IDE で <span class="ui">設定 ▸ Configure Claude Code</span> を選びます。1 回行えば、すべてのプロジェクトで使えます。</p></div></li>
+<li><div><p>Grace に頼んでいたことを Claude Code に頼みます。プロジェクトは何も変える必要がありません。</p></div></li>
+</ol>
+<div class="note tip"><span class="lbl">ちょっとしたコツ</span>
+<p><b class="t">移行するものは何もありません。</b> 2 つのエージェントは同じプロジェクトのファイルで作業し、ナレッジベースに置いた仕様はどちらにも役立ちます。Grace はそのままにして、開かなければよいだけです。</p></div>
+</div>
+</div>
+</section>
+
+<!-- ======================= 9 · DEPLOY ======================= -->
+<section class="chapter" id="deploy">
+<div class="wrap">
+<header>
+<span class="num">10</span>
+<h2>Web アプリケーションをサーバーに載せる</h2>
+<p>「デプロイ」とは、アプリケーションをあなたのコンピューターから、常に動いているコンピューターへ移すことです。そうすれば、ほかの人がリンクから開けるようになります。IDE がすべてをまとめ、インストーラーも書いてくれます。</p>
+
+</header>
+<div class="read stack">
+<figure class="demo seq" data-interval="2600">
+<h4>あなたの机からリンクまで</h4>
+<ol class="seq-track">
+<li class="seq-node on"><b>パッケージ化</b><small>ファイル ▸ プロジェクトをパッケージ化…</small></li>
+<li class="seq-node"><b>証明書</b><small>小さなファイル 2 つ</small></li>
+<li class="seq-node"><b>コピー</b><small>フォルダーひとつをサーバーへ</small></li>
+<li class="seq-node"><b>インストール</b><small>5 つの質問</small></li>
+<li class="seq-node"><b>公開</b><small>https://…</small></li>
+</ol>
+<div class="seq-cap">
+<div class="on" data-i="0"><p>IDE が設定をチェックし、ページと Backend をビルドして、オペレーティングシステムごとにフォルダーをひとつ作ります。中には zip とインストール用のスクリプトが入っています。</p></div>
+<div data-i="1"><p>証明書は、あなたのサーバーが名乗っているとおりの相手であることをブラウザーに証明し、鍵のマークを表示させます。パッケージ化のウィンドウに、入手方法を示すボタンがあります。</p></div>
+<div data-i="2"><p>サーバーのシステムに合うフォルダーだけをコピーします。たとえば <code>linux-x86_64</code> です。</p></div>
+<div data-i="3"><p>インストーラーが、Web サーバーの場所、インストール先、サイトの名前、証明書のファイル、そして各シークレットを尋ねます。そのあと、すべてを設定します。</p></div>
+<div data-i="4"><p>みんなが <code>https://your-name</code> を開きます。Backend はサービスとしてバックグラウンドで動きます。</p></div>
+</div>
+<div class="row"><button aria-pressed="false" class="btn seq-play" type="button">再生 / 一時停止</button><button class="btn seq-next" type="button">次のステップ</button></div>
+</figure>
+</div>
+<div class="read stack">
+<div class="note term"><span class="lbl">やさしく言うと</span>
+<p><b class="t">サーバー。</b>電源が入ったままで、リクエストに答え続けるコンピューターです。オフィスに置いたマシンでも、クラウドの会社から月単位で借りるマシンでもかまいません。</p>
+<p><b class="t">nginx</b>（「エンジンエックス」と読みます）は、無料で広く使われている Web サーバーのプログラムです。入口に立つ役目です。すべての訪問者を受け付け、TLS を処理し、ページのファイルを配り、Backend への呼び出しを取り次ぎます。手順 4 の前に、サーバーにインストールしておく必要があります。</p>
+<p><b class="t">証明書。</b>Web サイトの身分証明書です。<code>orders.mycompany.com</code> のような、ひとつの名前に対して発行されます。証明書とその秘密鍵の、2 つのファイルで届きます。</p></div>
+<ol class="steps">
+<li><div><p>Web プロジェクトを開き、<span class="ui">ファイル ▸ プロジェクトをパッケージ化…</span> を選びます。</p></div></li>
+<li><div><p><b>パッケージフォルダー</b>と、インストーラーの<b>言語</b>を選び、<span class="ui">パッケージ化</span> を押します。各ステップが終わるたびにチェックマークが付きます。</p><figure class="shot"><button aria-label="スクリーンショットを拡大" type="button"><img alt="サーバー用にパッケージ化のウィンドウ: パッケージフォルダー、インストーラーと README の言語、任意で指定する Backend ランナーのフォルダー、そしてパッケージ化、キャンセル、証明書の入手方法のボタン" src="img/ja/package.jpg" width="1440" height="1060" loading="lazy"/></button><figcaption><b>サーバー用にパッケージ化</b> のウィンドウ。</figcaption></figure><small>設定がサーバーに適していない場合は、Check がどの設定かを示し、何もパッケージ化されません。</small></div></li>
+<li><div><p><span class="ui">証明書の入手方法…</span> を押し、サーバーの名前を入力して、合う方法を選びます。</p><figure class="shot"><button aria-label="スクリーンショットを拡大" type="button"><img alt="HTTPS の証明書のウィンドウ: サーバー名または IP アドレスの入力欄と、サーバーのシステム（macOS、Linux、Windows）の選択" src="img/ja/certificate.jpg" width="1440" height="1060" loading="lazy"/></button><figcaption>証明書のヘルパー。みんなが使う名前を入力し、サーバーのシステムを選びます。</figcaption></figure>
+<div class="tablewrap"><table>
+<thead><tr><th>方法</th><th>使いどころ</th><th>ブラウザーは信頼しますか？</th></tr></thead>
+<tbody>
+<tr><td><b>Let's Encrypt</b></td><td>ドメイン名のある、インターネット上の本番サイト。無料で、90 日ごとに更新されます。</td><td><span class="pill good">はい、すべて</span></td></tr>
+<tr><td><b>mkcert</b></td><td>自分で管理するコンピューター: オフィスのネットワーク、テスト。</td><td><span class="pill warn">設定した場所でのみ</span></td></tr>
+<tr><td><b>自己署名</b></td><td>5 分間のお試し。</td><td><span class="pill bad">いいえ、警告が出ます</span></td></tr>
+</tbody>
+</table></div></div></li>
+<li><div><p>サーバーのシステム用のフォルダーを、サーバーにコピーします。</p></div></li>
+<li><div><p>インストーラーを起動します。macOS または Windows ではランチャーをダブルクリックします。Linux では次を実行します。</p>
+<pre>bash ./YourApp-install.sh</pre></div></li>
+<li><div><p>質問に答えます。かっこ内の提案をそのまま使うなら Enter を押します。</p>
+<ul class="plain"><li>nginx がインストールされているフォルダー</li><li>アプリケーションをインストールするフォルダー</li><li>サーバーの<b>名前または IP アドレス</b>。みんなが入力するとおりに</li><li>証明書のファイルとそのキー</li><li>Backend が必要とする各シークレット（入力しても表示されません）</li></ul></div></li>
+<li><div><p><code>https://</code> のあとに指定した名前を付けて開きます。あとで更新するときは、もう一度パッケージ化して、新しいインストーラーを実行します。シークレットはそのまま保たれます。</p></div></li>
+</ol>
+<div class="note tip"><span class="lbl">かしこいヒント</span>
+<p><b class="t">パッケージはひとつ、サーバーはどれでも。</b>パッケージにサーバーの名前は入っていません。インストーラーが最後の瞬間に名前を書き込むので、同じフォルダーを今日はテスト用のマシンへ、明日は本番へ持っていけます。</p></div>
+<div class="note tip"><span class="lbl">かしこいヒント</span>
+<p><b class="t">Mac のサーバーでは、証明書を「ダウンロード」「デスクトップ」「書類」に置かないでください。</b>インストーラーは管理者として動きますが、macOS はこの 3 つのフォルダーを読ませてくれません。<code>~/certs</code> のようなフォルダーなら大丈夫です。</p></div>
+<div class="note tip"><span class="lbl">かしこいヒント</span>
+<p><b class="t">インサイトも同じパッケージで運ばれます。</b>公開し、パッケージ化し、インストールすれば、それぞれに <code>/insights/&lt;id&gt;/</code> のリンクが付きます。2 つ目のサイトを用意する必要はありません。</p></div>
+<div class="note tip"><span class="lbl">かしこいヒント</span>
+<p><b class="t">コンテナのほうがお好みですか？</b>完全なビルドは、<code>dist/web/hosting/deploy/</code> の下に Docker と AWS 用のスクリプトも書き出します。6 つの言語の README 付きです。</p></div>
+</div>
+
+</div>
+</section>
+<!-- ======================= 10 · GLOSSARY ======================= -->
+<section class="chapter" id="glossary">
+<div class="wrap">
+<header>
+<span class="num">11</span>
+<h2>聞き慣れない言葉を、ひとつの場所に</h2>
+<p><input aria-label="用語集を絞り込む" class="gsearch" id="gloss-filter" placeholder="言葉を探す: token、TLS、agent…" type="search"/></p>
+</header>
+<dl class="gloss">
+<div><dt>Agent · エージェント</dt><dd>役割と道具を持ち、あなたのプロジェクトに働きかけ、自分の仕事を確かめることができるモデル。</dd></div>
+<div><dt>API key · API キー</dt><dd>プロバイダーに対してあなたのアカウントを示す、秘密のパスワード。フォームやプロジェクトのファイルには決して入れないでください。</dd></div>
+<div><dt>Backend</dt><dd>Web やモバイルのアプリケーションのうち、あなたのサーバーで動き、データとシークレットを持つ部分。</dd></div>
+<div><dt>Build</dt><dd>プロジェクトを、利用者に渡すものに変えること。プログラムファイル、Web バンドル、スマートフォン用のパッケージなどです。</dd></div>
+<div><dt>Bundle · バンドル</dt><dd>あなたの Web アプリケーションを動かすために、ブラウザーがダウンロードするファイルのフォルダー（<code>dist/web/</code>）。</dd></div>
+<div><dt>Certificate · 証明書</dt><dd>Web サイトの身分証明書。ブラウザーに鍵のマークを表示させ、TLS を有効にします。</dd></div>
+<div><dt>Check</dt><dd>何も実行せずに、すべてのフォームとプログラムを本物のコンパイラーで検証するツールバーのボタン。</dd></div>
+<div><dt>Claude Code</dt><dd>Anthropic のコーディングエージェント。<span class="ui">設定 ▸ Configure Claude Code</span> で接続すると、あなたの代わりに PowerRustCOBOL のプロジェクトを作ります。</dd></div>
+<div><dt>Common Code</dt><dd>複数のフォームで共有する COBOL プログラム。ルールをここに一度書けば、どこからでも <code>CALL</code> できます。</dd></div>
+<div><dt>Control · コントロール</dt><dd>画面を組み立てる部品。ボタン、ラベル、テキストボックス、グリッド、グラフなど。</dd></div>
+<div><dt>Deploy</dt><dd>ほかの人が使えるように、アプリケーションをサーバーにインストールすること。</dd></div>
+<div><dt>Event · イベント</dt><dd>コントロールに起きる出来事。<code>onClick</code> などです。あなたの COBOL は、それに応えて動きます。</dd></div>
+<div><dt>Form</dt><dd>アプリケーションのひとつのウィンドウや画面。Form Designer で描きます。</dd></div>
+<div><dt>Grace</dt><dd>IDE 自身のリーダー役のエージェント。依頼を計画し、専門家に任せ、レビューを徹底させます。</dd></div>
+<div><dt>Indexed file · インデックスファイル</dt><dd>COBOL の伝統的なデータファイル。顧客番号のようなキーで、レコードを瞬時に見つけます。データベースサーバーは要りません。</dd></div>
+<div><dt>JSON</dt><dd>データをプレーンテキストで書く方法。<code>{"name":"Ana","age":31}</code> のように書きます。ページと Backend はこの形でレコードをやり取りします。</dd></div>
+<div><dt>JWT</dt><dd>JSON Web Token。サインインした利用者が持つ署名付きのリストバンドで、誰であるかと、何をしてよいかが書かれています。</dd></div>
+<div><dt>Knowledge Base</dt><dd>エージェントが答える前に読む Markdown ドキュメントを入れる、プロジェクトのフォルダー。あなたの仕様はここに置きます。</dd></div>
+<div><dt>LLM</dt><dd>Large Language Model（大規模言語モデル）。文章を読み書きする種類の AI で、Claude がその例です。</dd></div>
+<div><dt>Markdown</dt><dd>シンプルなテキスト形式。<code>#</code> は見出し、<code>-</code> はリスト。ファイル名は <code>.md</code> で終わります。</dd></div>
+<div><dt>MCP</dt><dd>Model Context Protocol。エージェントが別のプログラムの道具を使うための、標準の差し込み口。</dd></div>
+<div><dt>nginx</dt><dd>無料の Web サーバープログラム。訪問者を受け付け、TLS を処理し、呼び出しをあなたの Backend に渡します。</dd></div>
+<div><dt>Ollama</dt><dd>AI モデルを自分のコンピューターで動かす無料のプログラム。キーも請求もありません。</dd></div>
+<div><dt>Port · ポート</dt><dd>コンピューターにある番号付きのドア。<code>127.0.0.1:5720</code> は「このマシンの 5720 番のドア」という意味です。</dd></div>
+<div><dt>Provider · プロバイダー</dt><dd>あなたの代わりに AI モデルを動かす相手。クラウドの会社、またはあなたのマシンの Ollama。</dd></div>
+<div><dt>RAG</dt><dd>Retrieval-Augmented Generation（検索拡張生成）。先にあなた自身のドキュメントを調べ、モデルがそれをもとに答えるようにすること。</dd></div>
+<div><dt>Role · ロール</dt><dd>利用者に付けるラベル。<i>manager</i> などです。Backend のプログラムは、自分を呼び出せるロールを列挙します。</dd></div>
+<div><dt>SDD</dt><dd>Spec-Driven Development（仕様駆動開発）。ほしいものを先に書き、それに照らしてエージェントに計画、作成、検証をさせること。</dd></div>
+<div><dt>SPA</dt><dd>Single-Page Application。ブラウザーのひとつのタブの中で動き、再読み込みなしで画面を切り替える Web アプリケーション。</dd></div>
+<div><dt>SQL</dt><dd>SQLite、PostgreSQL、MySQL などのリレーショナルデータベースの言語。この 3 つすべてに対応しています。</dd></div>
+<div><dt>TLS</dt><dd>Transport Layer Security。あの <b>s</b>（<code>https://</code> の s）を支える暗号化。SSL の後継です。</dd></div>
+<div><dt>Token</dt><dd>意味が 2 つあります。AI では、モデルが読み、課金の単位にもなる、文章の小さなかけら。サインインでは、サインインした利用者が持つ通行証（JWT を参照）。</dd></div>
+<div><dt>WebAssembly</dt><dd>現代のブラウザーならどれでも動く、高速なプログラム形式。Web とモバイル向けに、あなたの COBOL はこれにコンパイルされます。</dd></div>
+<div><dt>WebSocket</dt><dd>ページがサーバーとの間で開いたままにしておく接続。どちらからでも、いつでも話しかけられます。<code>wss://</code> はその暗号化された種類です。</dd></div>
+</dl>
+<div class="read stack" style="margin-top:28px">
+<h3>次に進む場所</h3>
+<ul class="plain">
+<li><span class="ui">ヘルプ ▸ Documentation</span> で、IDE の中に完全な Developer's Guide が開きます。</li>
+<li><span class="ui">ヘルプ ▸ Examples</span> には、開いて、実行して、コピーできる完全なプロジェクトがそろっています。PowerDemo3、PowerChat、PowerSpatial、PowerAnalytics、PowerCloud、そして Insights のギャラリーです。</li>
+<li><span class="ui">ヘルプ ▸ What's new</span> で、チームからの最新のお知らせが見られます。</li>
+</ul>
+
+</div>
+</div>
+</section>
+
+</main>
+<footer>
+<div class="wrap">
+<p>PowerRustCOBOL AI 2.1 向けに書かれています。スクリーンショットは、このページの言語で動かしたバージョン 2.1.344 から、このガイド用に作ったサンプルプロジェクトを使って撮影しました。PowerRustCOBOL は Apache 2.0 ライセンスのオープンソースです。</p>
+</div>
+</footer>
+</div>
+<dialog class="zoom"><form method="dialog"><button aria-label="Close">✕</button></form><img src="" alt=""></dialog>
+<script src="app.js"></script>
+</body>
+</html>
