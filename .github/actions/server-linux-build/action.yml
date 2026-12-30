@@ -1,0 +1,65 @@
+# What the Linux Backend runner is linked against, on the oldest system a server may have (spec 115 T24).
+#
+# Runs in an `almalinux:8` container (glibc 2.28), after `dnf` has brought the compiler and git. That system's own OpenSSL
+# is 1.1.1, which its authors no longer maintain, so the long-term release of OpenSSL 3 is built here from the authors'
+# source, checked against the SHA-256 below, and linked statically: a server's OpenSSL is never asked for.
+#
+# To move to a newer OpenSSL, change the two defaults. The SHA-256 is the one published beside the archive.
+name: Prepare the build of the Linux Backend runner
+description: Static OpenSSL 3 and Rust on a system with glibc 2.28
+
+inputs:
+  rust:
+    description: The Rust release to build with
+    required: true
+  openssl:
+    description: The OpenSSL release
+    default: "3.5.10"
+  openssl-sha256:
+    description: The SHA-256 of its source archive
+    default: "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03"
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v6
+      id: openssl
+      with:
+        path: /opt/openssl
+        key: openssl-${{ inputs.openssl }}-${{ inputs.openssl-sha256 }}-el8-x86_64
+
+    # `--openssldir` is only where OpenSSL looks when nobody tells it: the runner finds the certificates of the server it
+    # is on when it starts (openssl-probe), whatever that system is.
+    - name: Build OpenSSL
+      if: steps.openssl.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        VERSION: ${{ inputs.openssl }}
+        SHA256: ${{ inputs.openssl-sha256 }}
+      run: |
+        set -euo pipefail
+        mkdir -p /opt/openssl-source
+        cd /opt/openssl-source
+        curl -fsSL --retry 5 -o openssl.tar.gz \
+          "https://github.com/openssl/openssl/releases/download/openssl-$VERSION/openssl-$VERSION.tar.gz"
+        echo "$SHA256  openssl.tar.gz" | sha256sum -c -
+        tar xzf openssl.tar.gz
+        cd "openssl-$VERSION"
+        ./Configure linux-x86_64 no-shared no-tests no-docs no-module \
+          --prefix=/opt/openssl --libdir=lib --openssldir=/etc/pki/tls
+        make -j"$(nproc)" > /opt/openssl-source/build.log 2>&1 || { tail -50 /opt/openssl-source/build.log; exit 1; }
+        make install_sw >> /opt/openssl-source/build.log 2>&1
+
+    - name: Link OpenSSL statically
+      shell: bash
+      run: |
+        set -euo pipefail
+        test -s /opt/openssl/lib/libssl.a && test -s /opt/openssl/lib/libcrypto.a
+        echo "OPENSSL_STATIC=1" >> "$GITHUB_ENV"
+        echo "OPENSSL_LIB_DIR=/opt/openssl/lib" >> "$GITHUB_ENV"
+        echo "OPENSSL_INCLUDE_DIR=/opt/openssl/include" >> "$GITHUB_ENV"
+
+    - uses: dtolnay/rust-toolchain@master
+      with:
+        toolchain: ${{ inputs.rust }}
+        targets: x86_64-unknown-linux-gnu

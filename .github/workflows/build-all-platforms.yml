@@ -55,6 +55,8 @@
 # so Linux is built on Ubuntu 22.04 (glibc 2.35): the result runs on Ubuntu
 # 22.04 and everything newer, plus Debian 12+ and Fedora 36+. Building on
 # ubuntu-latest (24.04, glibc 2.39) would silently drop every older distro.
+# The Backend runner, which goes to servers, has a job of its own on an older
+# system still (`runners-linux`, glibc 2.28).
 
 name: Build PowerRustCOBOL (all platforms)
 
@@ -95,36 +97,33 @@ env:
 
 jobs:
   # The Backend runner of linux-x86_64, built once and ahead of every installer (spec 115 R13). A package made on a Mac or
-  # a Windows machine for a Linux server joins the application's payload to THIS file, so it is built on the oldest
-  # system the release supports (ubuntu-22.04, glibc 2.35, like the Linux archive), its SHA-256 goes into the list
+  # a Windows machine for a Linux server joins the application's payload to THIS file, so it is built on a system as old
+  # as a server's may be (glibc 2.28, spec 115 T24), its SHA-256 goes into the list
   # `runners/manifest.txt` that every installer carries beside its `libs/` (the IDE and `rcrun` verify a runner against
   # that list before they use it), and the file itself is attached to the release. `build` needs this job: a runner that
   # cannot be built stops the release before any installer is made.
   runners-linux:
     name: Backend runner (linux-x86_64)
     runs-on: ubuntu-22.04
+    # The oldest glibc a server may have, 2.28: Red Hat family 8, Debian 10 and everything since. What is built on a newer
+    # system asks for that system's glibc and does not start on these.
+    container: almalinux:8
     timeout-minutes: 90
     steps:
+      # Before the checkout, which needs git. `perl-core` is for the build of OpenSSL, and the ALSA headers for the sound
+      # crates of the workspace, which the example that writes the bill of materials links and the runner does not.
+      - name: Install the compiler
+        run: dnf -y install gcc gcc-c++ make cmake perl-core perl-IPC-Cmd pkgconf-pkg-config binutils file alsa-lib-devel git tar gzip xz zstd findutils
+
       - uses: actions/checkout@v7
 
-      # What the runner needs to link: OpenSSL statically (the package must not depend on the server's OpenSSL), and the
-      # ALSA headers the workspace's sound crates look for. The same three variables as the `build` job's.
-      - name: Install Linux build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libssl-dev libasound2-dev
-          echo "OPENSSL_STATIC=1" >> "$GITHUB_ENV"
-          echo "OPENSSL_LIB_DIR=/usr/lib/x86_64-linux-gnu" >> "$GITHUB_ENV"
-          echo "OPENSSL_INCLUDE_DIR=/usr/include" >> "$GITHUB_ENV"
-
-      - uses: dtolnay/rust-toolchain@master
+      - uses: ./.github/actions/server-linux-build
         with:
-          toolchain: ${{ env.RELEASE_RUST }}
-          targets: x86_64-unknown-linux-gnu
+          rust: ${{ env.RELEASE_RUST }}
 
       - uses: Swatinem/rust-cache@v2
         with:
-          key: runners-linux
+          key: runners-linux-el8
 
       # The commands the `build` job runs for its own runner (a command of its own, so Cargo does not unify its features
       # with prc-runner's and give it the window system it exists to leave out).
@@ -156,11 +155,11 @@ jobs:
             echo "::error::OpenSSL is linked dynamically in the Backend runner — the package would depend on the server's"
             exit 1
           fi
-          # The newest glibc symbol it needs: the release says Linux needs glibc 2.35 or newer, and this is the proof.
+          # The newest glibc symbol it needs: the guide says a server needs glibc 2.28 or newer, and this is the proof.
           need=$(objdump -T "$r" | grep -o 'GLIBC_[0-9.]*' | sort -u -V | tail -1)
           echo "the runner needs $need"
-          test "$(printf '%s\nGLIBC_2.35\n' "$need" | sort -V | tail -1)" = "GLIBC_2.35" \
-            || { echo "::error::the Backend runner needs $need, newer than the glibc 2.35 the release states"; exit 1; }
+          test "$(printf '%s\nGLIBC_2.28\n' "$need" | sort -V | tail -1)" = "GLIBC_2.28" \
+            || { echo "::error::the Backend runner needs $need, newer than the glibc 2.28 the guide states"; exit 1; }
           set +e
           msg=$("$r" 2>&1)
           code=$?
@@ -364,8 +363,15 @@ jobs:
           cp "target/${{ matrix.target }}/release/rcrun${{ matrix.ext }}" "$out/rcrun${{ matrix.ext }}"
           cp "target/${{ matrix.target }}/release/prc-web-preview${{ matrix.ext }}" "$out/prc-web-preview${{ matrix.ext }}"
           cp "target/${{ matrix.target }}/release/prc-runner${{ matrix.ext }}" "$out/prc-runner${{ matrix.ext }}"
-          cp "target/${{ matrix.target }}/release/prc-backend-runner${{ matrix.ext }}" "$out/prc-backend-runner${{ matrix.ext }}"
-          cp "target/${{ matrix.target }}/release/prc-backend-runner.sbom.json" "$out/prc-backend-runner.sbom.json"
+          # On Linux the runner beside the IDE is the one `runners-linux` made, so that a package made here starts on the same
+          # older servers as one made on a Mac or on Windows; this machine's own would ask for its newer glibc.
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            cp runners-in/linux-x86_64/prc-backend-runner runners-in/linux-x86_64/prc-backend-runner.sbom.json "$out/"
+            chmod 755 "$out/prc-backend-runner"
+          else
+            cp "target/${{ matrix.target }}/release/prc-backend-runner${{ matrix.ext }}" "$out/prc-backend-runner${{ matrix.ext }}"
+            cp "target/${{ matrix.target }}/release/prc-backend-runner.sbom.json" "$out/prc-backend-runner.sbom.json"
+          fi
           cp -R assets "$out/assets"
           rm -rf "$out/assets/knowledge"
           git archive HEAD examples | tar -x -C "$out"

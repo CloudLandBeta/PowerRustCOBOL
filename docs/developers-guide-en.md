@@ -20432,26 +20432,29 @@ then refused. Sign-in is still required, as on any server.
 > as a Windows service, and the macOS installer was not run as the administrator on a Mac —
 > try both on a test machine first.
 
-**Which Linux servers start the Backend.** The Linux runner of the release is a dynamically
-linked program of the standard C library, built on Ubuntu 22.04, and it needs **glibc 2.34 or
-newer**. It needs no other library of the server — not OpenSSL, not a sound library. It was
-started with no arguments, once, in a container of each system, and what it did is written here
-as it was measured (an x86-64 container; a bare runner answers *this is a bare Backend runner*
-and ends with code 1, which is the proof that it started):
+**Which Linux servers start the Backend.** The Linux runner of the release is built on AlmaLinux 8
+and needs **glibc 2.28 or newer**. It carries its own OpenSSL 3, so it needs neither OpenSSL nor a
+sound library from the server. A runner was started once in an x86-64 container of each of these
+systems:
 
-| Server | glibc | Does the runner start? | What the refusal said |
-|---|---|---|---|
-| Debian 12 | 2.36 | Yes | — |
-| Ubuntu 22.04 | 2.35 | Yes | — |
-| Amazon Linux 2023 | 2.34 | Yes | — |
-| Ubuntu 20.04 | 2.31 | **No** | `version 'GLIBC_2.34' not found` |
-| Debian 11 | 2.31 | **No** | `version 'GLIBC_2.34' not found` |
+| Server | glibc | Does the runner start? |
+|---|---|---|
+| Red Hat family 8 (AlmaLinux 8) | 2.28 | Yes |
+| Debian 11 | 2.31 | Yes |
+| Ubuntu 20.04 | 2.31 | Yes |
+| Amazon Linux 2023 | 2.34 | Yes |
+| Ubuntu 22.04 | 2.35 | Yes |
+| Debian 12 | 2.36 | Yes |
+| Ubuntu 24.04 | 2.39 | Yes |
+| Debian 13 | 2.41 | Yes |
+| Fedora 43 | 2.42 | Yes |
 
-A server with a glibc older than 2.34 — Ubuntu 20.04, Debian 11, and the Red Hat family of
-version 8 (glibc 2.28) among them — cannot start the Backend of a package made for
-`linux-x86_64`: the system's loader refuses the file, as the two rows marked **No** show. Use a newer
-system for the server. Red Hat family 9, Fedora, Debian 13 and Ubuntu 24.04 carry a glibc of
-2.34 or newer by what their distributions publish, but the runner was not started on them.
+An older server, such as Red Hat family 7 (glibc 2.17), refuses the file with a message like
+`version 'GLIBC_2.28' not found`. Use a newer system for the server.
+
+> **Note.** A Backend that calls an `https://` address checks it against the certificates of the server it
+> runs on. A minimal Debian or Ubuntu may have none, and then every such call fails with *unable to get
+> local issuer certificate*. Install them once: `sudo apt-get install ca-certificates`.
 
 > **Caveat.** The package made for another system has no precompiled machine code for it: the
 > Backend compiles its module the first time it starts, which took 9 to 51 ms in the

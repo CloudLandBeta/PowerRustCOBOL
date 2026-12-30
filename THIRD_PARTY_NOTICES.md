@@ -31,6 +31,13 @@ License: MIT — Copyright (c) 2022 Jeremy Thomas (full text: crates/cobolt-form
 File: crates/cobolt-forms/src/bulma-0.9.4.min.css (unmodified), embedded in every binary
 Used by: cobolt-forms (the Viewer styles a page that links Bulma with it)
 
+Component: OpenSSL 3
+Homepage: https://openssl-library.org — https://github.com/openssl/openssl
+License: Apache License 2.0 — Copyright (c) 1998-2026 The OpenSSL Project Authors
+Files: linked, unmodified, into the Linux programs of the packages: the long-term release named in
+       .github/actions/server-linux-build/action.yml in the Backend runner, Ubuntu 22.04's in the others
+Used by: native-tls (HTTPS and encrypted database connections on Linux)
+
 Component: markdownify 0.3.10 (vendored, trimmed)
 Homepage: https://github.com/Skardyy/mcat — https://crates.io/crates/markdownify
 License: MIT — Copyright (c) 2025 Meron Bossin (full text: crates/markdownify/LICENSE)

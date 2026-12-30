@@ -1,6 +1,14 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.338 — 2026-12-27
+
+**New: the Backend of a package starts on older Linux servers.**
+
+- A Web or Mobile package for `linux-x86_64` now needs glibc 2.28, not 2.34. That adds Red Hat Enterprise Linux 8, AlmaLinux 8, Ubuntu 20.04 and Debian 11.
+- It carries its own OpenSSL 3 and uses the certificates of the server it runs on.
+- Make the package again with this release's runner to have it. The IDE for Linux still needs Ubuntu 22.04, Debian 12 or newer.
+
 ## 2.1.337 — 2026-12-27
 
 **New: an Enrich step names the country and state of a latitude and longitude.**

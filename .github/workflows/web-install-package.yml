@@ -438,25 +438,25 @@ jobs:
   runner-linux:
     name: Backend runner (linux-x86_64)
     runs-on: ubuntu-22.04
+    # The oldest glibc a server may have, 2.28: Red Hat family 8, Debian 10 and everything since. What is built on a newer
+    # system asks for that system's glibc and does not start on these.
+    container: almalinux:8
     timeout-minutes: 90
     steps:
+      # Before the checkout, which needs git. `perl-core` is for the build of OpenSSL, and the ALSA headers for the sound
+      # crates of the workspace, which the example that writes the bill of materials links and the runner does not.
+      - name: Install the compiler
+        run: dnf -y install gcc gcc-c++ make cmake perl-core perl-IPC-Cmd pkgconf-pkg-config binutils file alsa-lib-devel git tar gzip xz zstd findutils
+
       - uses: actions/checkout@v7
 
-      - name: Install Linux build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libssl-dev libasound2-dev
-          echo "OPENSSL_STATIC=1" >> "$GITHUB_ENV"
-          echo "OPENSSL_LIB_DIR=/usr/lib/x86_64-linux-gnu" >> "$GITHUB_ENV"
-          echo "OPENSSL_INCLUDE_DIR=/usr/include" >> "$GITHUB_ENV"
-
-      - uses: dtolnay/rust-toolchain@master
+      - uses: ./.github/actions/server-linux-build
         with:
-          toolchain: ${{ env.RELEASE_RUST }}
+          rust: ${{ env.RELEASE_RUST }}
 
       - uses: Swatinem/rust-cache@v2
         with:
-          key: web-install-package-runner-linux
+          key: web-install-package-runner-linux-el8
 
       - name: Build the runner, its bill of materials and the list that names them
         shell: bash
