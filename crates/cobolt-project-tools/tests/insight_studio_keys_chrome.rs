@@ -172,6 +172,20 @@ fn the_studios_keys_remove_cut_copy_paste_and_undo_a_visual() {
     wait_cards(&mut page, "Ctrl+V did not paste a copy", |c| c.len() == before.len() + 1 && c.contains(&copied));
     assert!(draft_visuals(&draft).contains(&copied));
 
+    // The browser's paste event can come after the Studio has answered the key, on a busy computer: one key, one visual.
+    // The next event is a paste of its own.
+    let event = "(() => { const d = new DataTransfer(); d.setData('text/plain', window.clip); document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); return true; })()";
+    page.eval("window.clip = 'not a visual'; addEventListener('paste', (e) => { if (e.isTrusted) e.stopImmediatePropagation(); }, true)").unwrap();
+    key(&mut page, "v", "KeyV", 86, CTRL);
+    let once = wait_cards(&mut page, "Ctrl+V did not paste a second copy", |c| c.len() == before.len() + 2);
+    says(&mut page, "Pasted “");
+    page.eval(event).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    assert_eq!(cards(&mut page), once);
+    says(&mut page, "Pasted “");
+    page.eval(event).unwrap();
+    says(&mut page, "The clipboard holds no visual");
+
     // Backspace in a field of the Visuals card is the field's.
     let n = cards(&mut page).len();
     page.click_at("(() => { const i = document.querySelector('.fmt input[type=text], .fmt input:not([type])'); if (!i) return null; i.scrollIntoView({ block: 'center' }); const b = i.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; })()")

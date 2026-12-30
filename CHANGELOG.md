@@ -1,5 +1,11 @@
 # PowerRustCOBOL — Changelog
 
+## 2.1.347 — 2026-12-30
+
+**Fix: in Visual Insight Studio, one paste adds one visual, also on a busy computer.**
+
+- When the browser was slow to hand over the clipboard after Ctrl+V or ⌘V, the Studio had already pasted its own copy, and the visual was pasted twice (BUG-059).
+
 ## 2.1.346 — 2026-12-29
 
 **New: passing stars, a background animation for insights.**

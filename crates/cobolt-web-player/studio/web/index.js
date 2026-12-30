@@ -814,6 +814,7 @@ async function writePaste(text) {
 }
 
 let pastePending = 0;
+let pastedByKey = -Infinity; // when the key's own paste went ahead of the browser's event
 document.addEventListener('keydown', (ev) => {
   if (!editing(ev) || ev.altKey) return;
   const mod = ev.metaKey || ev.ctrlKey;
@@ -842,7 +843,12 @@ document.addEventListener('keydown', (ev) => {
   } else if (mod && !ev.shiftKey && key === 'v') {
     // The browser's paste event carries the system clipboard; without one, the Studio's own copy is pasted.
     clearTimeout(pastePending);
-    pastePending = setTimeout(() => { if (state.clip) pasteVisual(state.clip); }, 60);
+    pastedByKey = -Infinity;
+    pastePending = setTimeout(() => {
+      if (!state.clip) return;
+      pastedByKey = performance.now();
+      pasteVisual(state.clip);
+    }, 60);
   } else if (mod && !ev.shiftKey && key === 'a' && !state.data && !state.sources) {
     // Every visual of the page (spec 125): a theme then dresses them all.
     ev.preventDefault();
@@ -862,6 +868,12 @@ document.addEventListener('keydown', (ev) => {
 document.addEventListener('paste', (ev) => {
   if (!editing(ev)) return;
   clearTimeout(pastePending);
+  if (performance.now() - pastedByKey < 2000) {
+    // The event of a key already answered, late on a busy computer: one key pastes once.
+    pastedByKey = -Infinity;
+    ev.preventDefault();
+    return;
+  }
   const text = (ev.clipboardData && ev.clipboardData.getData('text/plain')) || '';
   ev.preventDefault();
   // Text that is not a visual is refused by the Studio's own words ("The clipboard holds no visual to paste.").
