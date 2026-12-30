@@ -1,6 +1,16 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.339 — 2026-12-27
+
+**Fix: a web application's container images work in the browser.**
+
+- The page opened, but the browser would not let it reach its Backend: the site's security header named no real server (BUG-048).
+- On a Mac, Docker without BuildKit could not build the site's image for an Intel server.
+- `compose.yaml` now names its project. Two applications on one computer shared their containers' names and their data.
+- `build-images.sh` now stops when the project was built again after its package was made, and says to package it again.
+- Package the project again, then run `build-images.sh`.
+
 ## 2.1.338 — 2026-12-27
 
 **New: the Backend of a package starts on older Linux servers.**

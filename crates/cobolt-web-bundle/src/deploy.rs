@@ -169,11 +169,14 @@ fi
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 unzip -q "$PACKAGE" -d "$WORK/backend"
+# The headers beside this script are those of the last Build, and hold for its page only.
+cmp -s "$WORK/backend/web/index.html" "$HERE/../../../index.html" || {{ echo "the project was built again after $PACKAGE was made: package it for Linux again" >&2; exit 1; }}
 mkdir "$WORK/web"
 mv "$WORK/backend/web" "$WORK/web/site"
 cp "$HERE/nginx-task.conf" "$WORK/web/nginx.conf"
-# The package names no server: the page's address and the Backend's allowed origin get this one's.
-grep -rlIF '{placeholder}' "$WORK/web/site" "$WORK/backend/backend.toml" > "$WORK/named" 2>/dev/null || true
+# The package names no server: the page's address, the headers that let it connect there and the Backend's allowed
+# origin get this one's.
+grep -rlIF '{placeholder}' "$WORK/web/site" "$WORK/web/nginx.conf" "$WORK/backend/backend.toml" > "$WORK/named" 2>/dev/null || true
 while IFS= read -r f; do
   sed "s/{pattern}/$SERVER/g" "$f" > "$WORK/one"
   cat "$WORK/one" > "$f"
@@ -214,6 +217,9 @@ CMD ["/app/bin/backend", "--config", "/app/backend.toml"]
 fn dockerfile_web() -> String {
     r#"# The site's image (nginx), which build-images.sh builds from the project's Linux package.
 FROM nginx:stable-alpine
+# The site takes the place of the image's own page. This step comes first on purpose: Docker without BuildKit cannot copy
+# into a base image of another processor (a Mac's Docker, an amd64 server) until a command has run in it.
+RUN rm -rf /usr/share/nginx/html/*
 COPY site/ /usr/share/nginx/html/
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 EXPOSE 8080
@@ -225,6 +231,8 @@ fn compose(n: &str) -> String {
     format!(
         r#"# {n} on one computer, after build-images.sh: docker compose -f compose.yaml up -d
 # The site answers on port 8080, for the proxy in front of it that ends TLS: the page connects with wss.
+# Its containers and its data are called by this name; without it, every project on a computer would share them.
+name: {n}
 services:
   web:
     image: {n}-web:latest
@@ -643,6 +651,11 @@ mod tests {
         let ph = crate::install::SERVER_PLACEHOLDER;
         put("pkg/web/config.json", &format!("{{\"backend\":\"wss://{ph}/ws\"}}"));
         put("pkg/web/index.html", "<html>");
+        put("dist/web/index.html", "<html>");
+        // The headers as the package's Build leaves them: they name the place for the server too.
+        let conf = dir.join("dist/web/hosting/deploy/docker/nginx-task.conf");
+        let text = std::fs::read_to_string(&conf).unwrap();
+        std::fs::write(&conf, format!("{text}# connect-src 'self' wss://{ph}/ws\n")).unwrap();
         put("pkg/bin/Power Oficina-backend", "ELF");
         put("pkg/backend.toml", &format!("allowed_origins = [\"https://{ph}\"]\n"));
         put("pkg/data/customers.dat", "1");
@@ -669,12 +682,18 @@ mod tests {
         assert_eq!((read(&format!("{backend}/data/customers.dat")), read(&format!("{backend}/insights/sales/target.toml"))), ("1".into(), "live = 1".into()));
         assert!(!kept.join(backend).join("web").exists(), "the site is in its own image");
         assert_eq!(read(&format!("{web}/site/config.json")), "{\"backend\":\"wss://app.example.com/ws\"}");
-        assert!(read(&format!("{web}/nginx.conf")).contains("listen 8080;"));
+        let nginx = read(&format!("{web}/nginx.conf"));
+        assert!(nginx.contains("listen 8080;"));
+        assert!(nginx.contains("# connect-src 'self' wss://app.example.com/ws") && !nginx.contains(ph), "a browser lets the page reach the server: {nginx}");
         // Every path a Dockerfile copies or runs is in the folder it is built from.
         assert!(read(&format!("{backend}.Dockerfile")).contains("CMD [\"/app/bin/backend\", \"--config\", \"/app/backend.toml\"]"));
         for from in read(&format!("{web}.Dockerfile")).lines().filter_map(|l| l.strip_prefix("COPY ")).filter_map(|l| l.split(' ').next()) {
             assert!(kept.join(web).join(from).exists(), "{from}");
         }
+        put("dist/web/index.html", "<html><!-- built again -->");
+        let (ok, err) = run(&["app.example.com"], "linux/amd64");
+        assert!(!ok && err.contains("package it for Linux again"), "headers of another page: {err}");
+        put("dist/web/index.html", "<html>");
         assert!(!run(&["app.example.com"], "linux/arm64").0, "there is no package for that processor");
         assert!(!run(&["app/../x"], "linux/amd64").0 && !run(&[], "linux/amd64").0, "a server has a name");
         let _ = std::fs::remove_dir_all(&dir);
@@ -732,5 +751,8 @@ mod tests {
     fn the_slug_is_a_valid_image_name() {
         assert_eq!(slug("Power Oficina"), "power-oficina");
         assert_eq!(slug("__"), "app");
+        let f = kit();
+        let compose = &f.iter().find(|(k, _)| k.ends_with("docker/compose.yaml")).unwrap().1;
+        assert!(compose.contains("\nname: power-oficina\nservices:\n"), "two projects on one computer share nothing: {compose}");
     }
 }

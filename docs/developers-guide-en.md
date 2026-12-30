@@ -19580,7 +19580,8 @@ that runs nginx, **Package Project** makes `dist/backend/`: a README and, for ea
 package**: the Backend, with its settings, first data, Knowledge Base and insights, and the site, with nginx.
 
 1. Package the project for Linux: **Package Project…**, or `rcrun package`. It makes one package for each system it can,
-   Linux among them.
+   Linux among them. An application with an `[identity]` section, such as one that publishes insights to signed-in
+   people, needs Cargo: package it on a Linux computer, and run the script there.
 2. In the project folder, with Docker running, give the script the name people will write in the browser:
 
    ```sh
@@ -19600,7 +19601,8 @@ The site answers on `127.0.0.1:8080`. Put a proxy that ends TLS in front of it, 
 > **Caveat.** The indexed files in `data/` belong to one container. `compose.yaml` keeps them in a volume, so
 > a new image does not touch them. With several copies of the Backend, keep the records in an SQL database.
 
-> **Caveat.** The Backend's Docker file written before 2.1.293 could not be built. Build the application again to get the new ones.
+> **Caveat.** With the files a Build wrote before 2.1.339, the site opened but could not reach its Backend. Package the
+> application again to get the new ones.
 
 > **Note.** In every nginx file the Build writes, each block that sets a header of its own
 > repeats the whole list. nginx forgets the headers of the enclosing block as soon as a block
