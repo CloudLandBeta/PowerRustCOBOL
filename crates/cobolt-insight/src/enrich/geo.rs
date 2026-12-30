@@ -43,6 +43,10 @@ const COUNTRY_COLUMNS: [(&str, &str); 16] = [
     ("time_zones", "time_zones"),
 ];
 
+/// The grid of `places.txt` ([`super::place`]), and the code there of a place whose country ISO 3166 does not say.
+pub const STEPS_PER_DEGREE: f64 = 200.0;
+pub const UNNAMED: &str = "?";
+
 /// The outputs of `geo.subdivision`: the subdivision's three columns, then its country's name.
 const SUBDIVISION_OUTPUTS: [&str; 4] = ["subdivision_code", "subdivision_name", "country_code", "country_name"];
 
@@ -65,8 +69,21 @@ fn sources() -> Vec<Provenance> {
     ]
 }
 
+/// [`sources`], and where the outlines are from.
+pub(super) fn place_sources() -> Vec<Provenance> {
+    let mut all = sources();
+    all.push(Provenance {
+        name: "Natural Earth".into(),
+        release: "2026-12-26".into(),
+        licence: "LicenseRef-Public-Domain".into(),
+        url: "https://www.naturalearthdata.com".into(),
+        attribution: None,
+    });
+    all
+}
+
 /// A table's rows and the keys that find them; a key two rows share finds none.
-struct Index {
+pub(super) struct Index {
     rows: Vec<Vec<String>>,
     keys: HashMap<String, Option<usize>>,
 }
@@ -78,6 +95,10 @@ impl Index {
 
     fn key(&mut self, k: String, row: usize) {
         self.keys.entry(k).and_modify(|r| if *r != Some(row) { *r = None }).or_insert(Some(row));
+    }
+
+    pub(super) fn by_code(&self, code: &str) -> Option<&[String]> {
+        self.find(&code_key(&code.replace('-', "")))
     }
 
     fn find(&self, k: &str) -> Option<&[String]> {
@@ -95,7 +116,7 @@ fn name_key(name: &str) -> Option<String> {
     (!f.is_empty()).then(|| format!("t:{f}"))
 }
 
-fn countries() -> &'static Index {
+pub(super) fn countries() -> &'static Index {
     static INDEX: OnceLock<Index> = OnceLock::new();
     INDEX.get_or_init(|| {
         let (header, rows) = read_csv(COUNTRIES).expect("the pack's countries.csv");
@@ -120,7 +141,7 @@ fn countries() -> &'static Index {
     })
 }
 
-fn subdivisions() -> &'static Index {
+pub(super) fn subdivisions() -> &'static Index {
     static INDEX: OnceLock<Index> = OnceLock::new();
     INDEX.get_or_init(|| {
         let (header, rows) = read_csv(SUBDIVISIONS).expect("the pack's subdivisions.csv");

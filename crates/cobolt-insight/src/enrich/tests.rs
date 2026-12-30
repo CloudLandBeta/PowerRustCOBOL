@@ -112,6 +112,80 @@ fn the_pack_holds_every_country_with_its_codes_and_region() {
     }
 }
 
+/// What `geo.coordinates` tells of a point: its country, subdivision and time zone.
+fn at(lat: &str, lon: &str) -> [Option<String>; 3] {
+    let p = provider("geo.coordinates");
+    let dec = |v: &str| Value::Number(crate::decimal::Dec::parse(v).unwrap());
+    let row = p.lookup(&[dec(lat), dec(lon)]).unwrap();
+    ["country_code", "subdivision_code", "time_zone"].map(|c| match &row[p.outputs().iter().position(|o| o.name == c).unwrap()] {
+        Value::Text(t) => Some(t.clone()),
+        Value::Null => None,
+        v => panic!("{v:?}"),
+    })
+}
+
+#[test]
+fn a_place_is_found_by_its_latitude_and_longitude() {
+    for (lat, lon, country, subdivision, zone, city) in [
+        ("-22.9068", "-43.1729", "BR", "BR-RJ", None, "Rio de Janeiro"),
+        ("-23.5505", "-46.6333", "BR", "BR-SP", None, "São Paulo"),
+        ("40.7128", "-74.0060", "US", "", None, "New York, across the river from New Jersey"),
+        ("36.1699", "-115.1398", "US", "US-NV", None, "Las Vegas"),
+        ("21.3069", "-157.8583", "US", "US-HI", None, "Honolulu"),
+        ("61.2181", "-149.9003", "US", "US-AK", None, "Anchorage"),
+        ("40.4168", "-3.7038", "ES", "ES-M", Some("Europe/Madrid"), "Madrid"),
+        ("48.8566", "2.3522", "FR", "FR-75C", Some("Europe/Paris"), "Paris"),
+        ("35.6762", "139.6503", "JP", "JP-13", Some("Asia/Tokyo"), "Tokyo"),
+        ("39.9042", "116.4074", "CN", "CN-BJ", Some("Asia/Shanghai"), "Beijing"),
+        ("-33.8688", "151.2093", "AU", "AU-NSW", None, "Sydney"),
+        ("46.4825", "30.7233", "UA", "UA-51", Some("Europe/Kyiv"), "Odesa"),
+        ("44.95", "34.10", "UA", "UA-43", Some("Europe/Kyiv"), "Simferopol, by ISO 3166-2"),
+        ("18.4655", "-66.1057", "PR", "", Some("America/Puerto_Rico"), "San Juan"),
+        ("4.9224", "-52.3135", "GF", "", Some("America/Cayenne"), "Cayenne"),
+        ("43.7384", "7.4246", "", "", None, "Monaco, all of it near France"),
+    ] {
+        let want = [country, subdivision].map(|s| Some(s.to_string()).filter(|s| !s.is_empty()));
+        let [c, s, z] = at(lat, lon);
+        assert_eq!([c, s], want, "{city}");
+        assert_eq!(z.as_deref(), zone, "{city}");
+    }
+}
+
+#[test]
+fn a_point_near_a_border_or_at_sea_is_not_guessed() {
+    assert_eq!(at("0", "0"), [None, None, None], "the middle of the ocean");
+    assert_eq!(at("35.19", "33.36"), [None, None, None], "Nicosia, on the line across Cyprus");
+    assert_eq!(at("9.56", "44.06"), [None, None, None], "Hargeisa, whose country ISO 3166 does not say");
+    assert_eq!(at("31.75", "-106.487"), [None, None, None], "El Paso, by the river");
+    assert_eq!(at("-23.99", "-46.25")[0].as_deref(), Some("BR"), "just off Santos");
+    assert_eq!(at("91", "0"), [None, None, None]);
+    assert_eq!(at("0", "181"), [None, None, None]);
+    let p = provider("geo.coordinates");
+    assert!(p.lookup(&[Value::Null, Value::Null]).unwrap().iter().all(|v| *v == Value::Null));
+    assert!(p.lookup(&[Value::Text("north".into()), Value::Text("4".into())]).unwrap().iter().all(|v| *v == Value::Null));
+}
+
+/// Every place's own inside says its code back, or nothing where it is all border.
+#[test]
+fn the_outlines_are_whole_and_fast_to_ask() {
+    let t = std::time::Instant::now();
+    let mut found = std::collections::BTreeSet::new();
+    let mut asked = 0;
+    for lat in (-88..90).step_by(2) {
+        for lon in (-180..180).step_by(4) {
+            asked += 1;
+            if let Some((c, _)) = super::place::find(f64::from(lat) + 0.37, f64::from(lon) + 0.61) {
+                found.insert(c);
+            }
+        }
+    }
+    println!("{asked} points in {:?}, {} countries", t.elapsed(), found.len());
+    assert!(found.len() > 100, "{found:?}");
+    for c in ["BR", "US", "CA", "RU", "CN", "AU", "IN", "AR", "ZA", "AQ", "GL"] {
+        assert!(found.contains(c), "{c}");
+    }
+}
+
 #[test]
 fn an_industry_is_found_by_its_naics_code_or_title() {
     let n = provider("industry.naics");

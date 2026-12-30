@@ -283,6 +283,20 @@ fn cut(name: &str, shapes: &[Shape]) -> Result<Area, String> {
     }
     let of = around(shapes.iter().flat_map(|s| &s.polygons).flatten().flatten());
     let scale = GRID / (of.2 - of.0).max(of.3 - of.1).max(1e-12);
+    let out = lined(name, shapes, of, scale, MOVES)?;
+    out.problem().map_or(Ok(out), Err)
+}
+
+/// `shapes` where they are, not laid flat: a grid of the whole world, `per_degree` steps to a degree, from the longitude
+/// -180 to the right and from the latitude 90 down. A line may move by `moves` steps.
+pub fn in_degrees(shapes: &[Shape], per_degree: f64, moves: f64) -> Result<Area, String> {
+    let down = |p: &Polygon| -> Polygon { p.iter().map(|r| r.iter().map(|q| (q.0, -q.1)).collect()).collect() };
+    let shapes: Vec<Shape> = shapes.iter().map(|s| Shape { polygons: s.polygons.iter().map(down).collect(), ..s.clone() }).collect();
+    lined("", &shapes, (-180.0, -90.0, 180.0, 90.0), per_degree, moves)
+}
+
+/// Shapes in the box `of`, `scale` steps of the grid for each of its units, cut into the lines they share.
+fn lined(name: &str, shapes: &[Shape], of: Box4, scale: f64, may_move: f64) -> Result<Area, String> {
     // A point's place among all, and those beside it in any outline.
     let mut ids: HashMap<Exact, u32> = HashMap::new();
     let mut points: Vec<Point> = Vec::new();
@@ -293,7 +307,7 @@ fn cut(name: &str, shapes: &[Shape]) -> Result<Area, String> {
         for p in &s.polygons {
             for (ri, r) in p.iter().enumerate() {
                 let b = around(r);
-                let seen = (b.2 - b.0).max(b.3 - b.1) * scale > 2.0 * MOVES;
+                let seen = (b.2 - b.0).max(b.3 - b.1) * scale > 2.0 * may_move;
                 if r.len() < 4 || !(seen || (ri == 0 && surface(r) >= largest)) {
                     continue;
                 }
@@ -368,7 +382,7 @@ fn cut(name: &str, shapes: &[Shape]) -> Result<Area, String> {
     }
     let mut outlines: Vec<Vec<Vec<i32>>> = outlines.into_iter().map(|r| joined(r, &lines)).collect();
     // How far the points of each line may move: less where a small region between others would be left with no room inside.
-    let mut moves = vec![MOVES; lines.len()];
+    let mut moves = vec![may_move; lines.len()];
     let line_of = |n: i32| if n < 0 { -n - 1 } else { n } as usize;
     let flat = |r: &[i32], moves: &[f64]| {
         let left: BTreeSet<(i32, i32)> = r.iter().flat_map(|n| rounded(&lines[line_of(*n)], &points, moves[line_of(*n)])).collect();
@@ -416,8 +430,7 @@ fn cut(name: &str, shapes: &[Shape]) -> Result<Area, String> {
         }
     }
     let side = |a: f64, b: f64| (((b - a) * scale).round() as u32).max(1);
-    let out = Area { name: name.into(), size: (side(of.0, of.2), side(of.1, of.3)), lines: texts, regions };
-    out.problem().map_or(Ok(out), Err)
+    Ok(Area { name: name.into(), size: (side(of.0, of.2), side(of.1, of.3)), lines: texts, regions })
 }
 
 /// A region's rings without the lines it has on both sides, as where a map's edge cuts it or its parts were joined.

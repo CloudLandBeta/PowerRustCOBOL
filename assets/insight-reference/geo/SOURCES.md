@@ -3,7 +3,8 @@
 # The geographic reference pack
 
 The tier 1 enrichment providers `geo.country` and `geo.subdivision` (spec 118 T10) answer from the two CSV files in
-this folder, and the Visual Insights map draws the areas of `boundaries.txt` (the last section). The CSV files are built by `cargo run -p cobolt-insight --example build_reference` from the files below.
+this folder, `geo.coordinates` from them and `places.txt`, and the Visual Insights map draws the areas of
+`boundaries.txt` (the last two sections). The CSV files are built by `cargo run -p cobolt-insight --example build_reference` from the files below.
 Rebuilding from the same files gives the same CSVs.
 
 | Built file | SHA-256 |
@@ -11,6 +12,7 @@ Rebuilding from the same files gives the same CSVs.
 | `countries.csv` | `fa472817e5d5acc9fd5138ba4fbddc179b00848756dd03d2dc75ebf5a53aadc7` |
 | `subdivisions.csv` | `19aef6f96bf741f1615493406d235f6e8583512e9137c9bd0eadf1cd45640859` |
 | `boundaries.txt` | `0ae18ff88524ec4dcc1db86c77d0a9b3cb41ddc83333cd828666ee0fb57f47b5` |
+| `places.txt` | `52860c62012515769c89d0e0e866ef11e6bf3b109946a12e702b9fdff654233f` |
 
 ## Unicode CLDR 49
 
@@ -109,3 +111,21 @@ Rebuilding from the same files gives the same CSVs.
 |---|---|
 | `ne_50m_admin_0_countries_lakes.geojson` | `b4c14911c7eec4a5d920b90294de6c16fdb078425b2caa6974a38a0b261f9667` |
 | `ne_10m_admin_1_states_provinces_lakes.geojson` | `ff5e330cf097a639cc413ab849814d605ba76307235e3a9eba5d1aa0491beba1` |
+
+## Natural Earth: where a point is
+
+- **Licence, origin and date:** as above.
+- **Gives:** the outlines of `places.txt`, in degrees, on a grid of 1/200 of a degree. A line may move by two steps of
+  it, about a kilometer. The lakes stay in, so that a ship on one is in its state.
+- **Whose a place is:** as ISO 3166 says, not as Natural Earth draws who holds it. Crimea and Sevastopol are Ukraine's
+  (`UA-43`, `UA-40`), and French Guiana, Puerto Rico or Bonaire have their own country codes. A place ISO 3166 gives
+  to nobody (Northern Cyprus, Somaliland, the Siachen Glacier) finds nothing.
+- **Which subdivision:** the region's ISO 3166-2 code, when the pack has it and the two names agree. Where the code
+  has changed since, the subdivision of the same name, or the builder's own short list. Otherwise only the country is
+  known: 262 of the 4,596 regions, most of them territories without subdivisions.
+- **Built by:** `cargo run --release -p cobolt-insight --example build_places -- <folder with it> <this folder>`, after
+  the two CSV files. It prints every region without a subdivision and every one found by its name.
+
+| File read | SHA-256 |
+|---|---|
+| `ne_10m_admin_1_states_provinces.geojson` | `22d0e3ad85eb3e27f17cabf8ba2d50e554fbc27a87796ff891d958185da62fb5` |

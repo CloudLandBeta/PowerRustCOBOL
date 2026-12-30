@@ -273,14 +273,15 @@ Used by: cobolt-insight's tier 1 enrichment providers industry.naics and industr
 Component: Natural Earth (1:50m countries, 1:10m states and provinces, without the large lakes), read 2026-12-26
 Homepage: https://www.naturalearthdata.com — https://github.com/nvkelso/natural-earth-vector
 License: public domain
-Files: assets/insight-reference/geo/boundaries.txt, built by crates/cobolt-insight/examples/build_boundaries.rs;
+Files: assets/insight-reference/geo/boundaries.txt, built by crates/cobolt-insight/examples/build_boundaries.rs, and
+       places.txt (the states and provinces with the lakes), built by build_places.rs beside it;
        assets/insight-reference/geo/SOURCES.md lists each file read and its SHA-256
-Used by: the Visual Insights map (cobolt-insight, maps::pack)
+Used by: the Visual Insights map (cobolt-insight, maps::pack) and the enrichment provider geo.coordinates (enrich::place)
 
 Component: IANA time zone database 2026f (iso3166.tab, zone.tab, the compiled zone files for CLDR's older zone IDs)
 Homepage: https://www.iana.org/time-zones
 License: public domain
-Files: the same two CSV files (the country list's second English names, and each country's time zones)
+Files: countries.csv beside them (the country list's second English names, and each country's time zones)
 Used by: geo.country
 ```
 

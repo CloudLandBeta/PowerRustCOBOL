@@ -13,6 +13,7 @@
 //! - `geo.country` ([`geo`]): a country from its code (2- or 3-letter, numeric) or its name in the IDE's six
 //!   languages, to its codes, names, UN region, currency and time zones.
 //! - `geo.subdivision`: a state or province from its ISO 3166-2 code or its name, to its code, name and country.
+//! - `geo.coordinates` ([`place`]): the country and the subdivision a latitude and a longitude are in.
 //! - `industry.naics` and `industry.sic` ([`industry`]): an industry from its code or its title, to its title and the
 //!   groups it belongs to.
 //! - `name.organization` ([`names`]): a company's name tidied, without its legal form, a key to join on, and the
@@ -32,6 +33,7 @@ pub mod geo;
 pub mod industry;
 pub mod model;
 pub mod names;
+pub mod place;
 pub mod screening;
 pub mod table;
 
@@ -76,10 +78,11 @@ pub struct Provenance {
 
 static GEO_COUNTRY: geo::Country = geo::Country;
 static GEO_SUBDIVISION: geo::Subdivision = geo::Subdivision;
+static GEO_COORDINATES: place::Coordinates = place::Coordinates;
 static NAME_ORGANIZATION: names::OrganizationName = names::OrganizationName;
 static INDUSTRY_NAICS: industry::Naics = industry::Naics;
 static INDUSTRY_SIC: industry::Sic = industry::Sic;
-static BUILTIN: [&dyn Provider; 5] = [&GEO_COUNTRY, &GEO_SUBDIVISION, &INDUSTRY_NAICS, &INDUSTRY_SIC, &NAME_ORGANIZATION];
+static BUILTIN: [&dyn Provider; 6] = [&GEO_COUNTRY, &GEO_SUBDIVISION, &GEO_COORDINATES, &INDUSTRY_NAICS, &INDUSTRY_SIC, &NAME_ORGANIZATION];
 
 /// The providers the product ships.
 pub fn builtin() -> &'static [&'static dyn Provider] {
@@ -113,6 +116,7 @@ impl Providers {
         let mut list: Vec<Shared> = vec![
             Arc::new(geo::Country),
             Arc::new(geo::Subdivision),
+            Arc::new(place::Coordinates),
             Arc::new(industry::Naics),
             Arc::new(industry::Sic),
             Arc::new(names::OrganizationName),

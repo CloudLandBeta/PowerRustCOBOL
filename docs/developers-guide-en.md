@@ -22324,7 +22324,7 @@ removes what is selected.
 | **Calculate** | Adds columns, each from a formula. A formula can read the columns above it in the same step. |
 | **Aggregate** | Makes one row for each group, with sums, counts, distinct counts, averages, minimums, maximums, or the first or last value. |
 | **Fields** | Renames, retypes or removes columns. The others pass unchanged. |
-| **Enrich** | Adds columns looked up from reference data in the Backend: `geo.country` (codes, names, UN region, currency and time zone, from a country's code or name), `geo.subdivision` (a state or province), `industry.naics` and `industry.sic` (an industry, below), one of the project's reference tables, an outside service or a language model (below). A value that matches nothing gets empty columns. |
+| **Enrich** | Adds columns looked up from reference data in the Backend: `geo.country` (codes, names, UN region, currency and time zone, from a country's code or name), `geo.subdivision` (a state or province), `geo.coordinates` (the place of a latitude and longitude, below), `industry.naics` and `industry.sic` (an industry, below), one of the project's reference tables, an outside service or a language model (below). A value that matches nothing gets empty columns. |
 | **Output** | The table the insight's visuals read. Each field has a label, a role (**dimension** to group by, **measure** to add up) and, for a measure, how it is summarized, how it is **shown** (money, whole number, decimal, percentage, or by its type) and which way is good news (**Better when**, below). A query has one Output. |
 
 **Better when** says which way is good news for a measure: *↑ Higher* for revenue, *↓ Lower* for cost.
@@ -22365,6 +22365,26 @@ Arithmetic with an empty value (`NULL`) is empty. Dividing by zero stops the que
 > **Note — on disk, a query is a *flow*.** Its file is `insights/flows/<name>.cflow`, and the agent
 > tool that converts a model is `model_to_flow`. They kept the name so that projects and scripts
 > already made go on working.
+
+#### Naming the place of a latitude and longitude
+
+An Enrich step on `geo.coordinates` turns two columns of numbers, such as a delivery's or a machine's
+position, into places your charts and maps can group by. Choose the columns for `latitude` and
+`longitude`, in degrees: south and west are negative. It adds any of these:
+
+| Column | Holds |
+|---|---|
+| `country_code`, `country_name` | `BR`, *Brazil* |
+| `subdivision_code`, `subdivision_name` | The state or province: `BR-RJ`, *Rio de Janeiro* |
+| `region_name`, `subregion_name` | The country's UN region: *Americas*, *South America* |
+| `time_zone` | The country's zone, empty for one with several, such as Brazil |
+
+The Backend finds the place in its own outlines, so no position is sent anywhere. They are simplified:
+
+- Within about two kilometers of a border, the country or the state is empty, never a guess. A
+  small country such as Monaco is all border, so it is not found.
+- Up to about ten kilometers off the coast, a point gets the country of that coast. Farther out, nothing.
+- The country is the one ISO 3166 gives the place. A place it gives to nobody gets nothing.
 
 #### Naming industries
 

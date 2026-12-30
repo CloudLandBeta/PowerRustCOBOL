@@ -1,6 +1,15 @@
 # PowerRustCOBOL — Changelog
 
 
+## 2.1.337 — 2026-12-27
+
+**New: an Enrich step names the country and state of a latitude and longitude.**
+
+- `geo.coordinates` adds the country, its UN region and time zone, and the state or province: `-22.9068, -43.1729` is *Rio de Janeiro* state, in *Brazil*.
+- The Backend finds the place in its own outlines, so no position is sent anywhere.
+- The outlines are simplified, so a point within about two kilometers of a border gets an empty country or state, never a guess.
+- Build the Backend again to have it.
+
 ## 2.1.336 — 2026-12-27
 
 **Fix: an error from AWS never shows the keys the request was signed with.**
