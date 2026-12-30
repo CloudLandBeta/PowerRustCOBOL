@@ -9713,7 +9713,13 @@ pub enum ViewerPageContent {
     /// and basic vector. The PDF's own bytes stay the stored form (plan §3);
     /// this is the derived read painting works from.
     Pdf(crate::viewer::PdfDocument),
+    /// A page of an insight's draft, as the designer draws it.
+    Insight(InsightSketch),
 }
+
+/// The drawing of an insight's page ([`crate::viewer_sketch`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct InsightSketch(pub(crate) crate::viewer_sketch::Sketch);
 
 /// A document decoded **off the UI thread** and handed to the paint (R5,
 /// R5.1).
@@ -9786,8 +9792,8 @@ fn viewer_local_path(ctx: &egui::Context, source: &str) -> Option<std::path::Pat
 /// player (spec 117 §11.2, T38 and T39), with the insight's page count; `None` for any other source.
 ///
 /// The designer shows the **draft** (`insights/<id>/insight.cins`), read again when the file
-/// changes: under `Web` the page the reference names, its visuals and the note that the insight
-/// player draws it when the form runs; under `Print` and `Page` the page as a sheet; under `Raw`
+/// changes: under `Web` a sketch of the page the reference names, in its own colors, with the version
+/// a running form shows or that none is published; under `Print` and `Page` the page as a sheet; under `Raw`
 /// the definition itself; under `Streamed` why it is not available. A bad reference, a missing
 /// insight or an unknown page is shown with its reason, as `LastError` would give it.
 ///
@@ -9805,10 +9811,9 @@ pub(crate) fn viewer_insight_content(
         Some((v, _)) => crate::assets::resolve(&format!("{}/insight.cins", r.version_folder(v))),
         None => crate::assets::resolve(&r.draft_file()),
     });
-    let stamp = file
-        .as_ref()
-        .and_then(|p| std::fs::metadata(p).ok())
-        .and_then(|m| m.modified().ok());
+    let written = |p: &std::path::Path| std::fs::metadata(p).ok().and_then(|m| m.modified().ok());
+    // The record too: publishing changes what the sketch says.
+    let stamp = file.as_deref().map(|p| (written(p), written(&p.with_file_name("state.toml"))));
     let view = crate::viewer_insight::insight_layout(layout);
     let id = egui::Id::new(("viewer-insight", ctrl_id, source.trim(), format!("{view:?}"), stamp, running));
     if let Some(hit) = ctx.memory(|m| m.data.get_temp::<(Arc<ViewerPageContent>, usize)>(id)) {
@@ -9860,6 +9865,12 @@ pub(crate) fn insight_page_content(
             Err(why) => return say(format!("{}.", capitalised(&why))),
         },
     };
+    if view != L::Paper && running.is_none() && insight.pages[index].paper.is_none() {
+        let (note, warns) = crate::viewer_insight::draft_note(&r);
+        if let Some(sketch) = crate::viewer_sketch::sketch(&insight, index, note, warns) {
+            return (ViewerPageContent::Insight(InsightSketch(sketch)), pages);
+        }
+    }
     let md = crate::viewer_insight::page_markdown(&insight, index, view == L::Paper, shown);
     let doc = crate::viewer::parse_markdown(&md);
     (ViewerPageContent::Markdown { raw: md, doc }, pages)
@@ -10170,7 +10181,7 @@ fn content_searchable_text(content: &ViewerPageContent) -> Option<String> {
         ViewerPageContent::Text(t) => Some(t.clone()),
         ViewerPageContent::Markdown { doc, .. } => doc.searchable_text(),
         ViewerPageContent::Pdf(doc) => doc.searchable_text(),
-        ViewerPageContent::Image(_) => None,
+        ViewerPageContent::Image(_) | ViewerPageContent::Insight(_) => None,
     }
 }
 
@@ -12193,6 +12204,9 @@ fn draw_viewer_page(
         (surface, VIEWER_DOCUMENT_INK)
     };
     let face = viewer_face_tone(ctx, ctrl);
+    // What is said about an insight is no document, and with no sheet under it it is written on the control's own face:
+    // in black it was lost on a dark one (BUG-052).
+    let ink = if !paged && crate::viewer_insight::is_insight_source(&st.source) { crate::map_tiles::readable_ink(face) } else { ink };
     // The chrome's ink is FURNITURE, not prose. Toolbar icons, page numbers and
     // the rules between the panes have to stay legible on whatever face the
     // developer chose, so they are derived from that face — the same rule
@@ -12291,6 +12305,13 @@ fn draw_viewer_page(
         return result;
     };
 
+    if let ViewerPageContent::Insight(InsightSketch(sketch)) = content {
+        result.content_height = crate::viewer_sketch::paint(painter, content_rect, sketch, st.zoom_pct.max(1) as f32 / 100.0, st.scroll, alpha_mul);
+        draw_viewer_slider(painter, result.slider_track, st, ink, a);
+        viewer_stash_measurements(ctx, &ctrl.id, st.view_index, &result);
+        return result;
+    }
+
     if let ViewerPageContent::Image(img) = content {
         let (height, dest) =
             draw_viewer_image(painter, content_rect, ctrl, &st.source, img, st.zoom_pct, st.scroll);
@@ -12374,7 +12395,7 @@ fn draw_viewer_page(
                 .unwrap_or_else(|| doc.searchable_text().unwrap_or_default());
             (pdf_text.as_str(), None)
         }
-        ViewerPageContent::Image(_) => unreachable!("handled above"),
+        ViewerPageContent::Image(_) | ViewerPageContent::Insight(_) => unreachable!("handled above"),
     };
 
     let font_size = st.painted_font_size();
@@ -12935,6 +12956,10 @@ fn draw_viewer_page_face(
                 // A card is the page at CARD size, so it fits — the view's
                 // own zoom belongs to the view, not to its contact sheet.
                 let _ = draw_viewer_image(&clip, body, ctrl, &st.source, img, 100, 0.0);
+                true
+            }
+            Some(ViewerPageContent::Insight(InsightSketch(sketch))) => {
+                crate::viewer_sketch::paint(&clip, body, sketch, 1.0, 0.0, f32::from(a) / 255.0);
                 true
             }
             Some(ViewerPageContent::Markdown { doc, .. }) if !doc.blocks.is_empty() => {

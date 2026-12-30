@@ -23553,9 +23553,11 @@ as `#<page>`; *First page* removes it. Choosing the insight that is already show
 version and the page; choosing another starts at its live version and first page. A name the
 project does not have shows ⚠. `Source` is still the one place the choice is kept: these two
 rows only write it, and a split Viewer has the same two rows under `View2 Source`. At run time,
-`InsightGoToPage` changes the page. The designer shows the draft: the
-insight's name, the page, and each visual with its type and fields. When the form runs, the
-Viewer:
+`InsightGoToPage` changes the page. The designer draws a sketch of the draft's page: each visual
+where the page has it, with its title, in the insight's colors. The shapes stand for the kinds of
+visual, not for your figures, because the designer asks no Backend. The line under the page's name
+gives the version a running form shows, or, in red, why it would show none: an insight must be
+published once (27.4) before a form can show it. When the form runs, the Viewer:
 
 1. reads the insight's record and resolves the version (`@n`, or the live one);
 2. checks every file of that version against its `SHA256SUMS`, then the page's own

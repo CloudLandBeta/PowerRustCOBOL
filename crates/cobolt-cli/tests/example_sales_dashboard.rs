@@ -149,7 +149,7 @@ fn the_example_dashboard_shows_filters_and_pages_its_published_insight() {
 fn the_example_dashboard_says_why_when_its_insight_is_not_published() {
     let p = project("unpublished", false);
     let got = run(&p, FORM, PROGRAM, &json!([{"wait_ms": 1500}, read("LBL-STATUS", "Caption"), read("VWR-SALES", "InsightVersion")]));
-    assert!(got[0].starts_with(&format!("the insight \"{ID}\" cannot be shown")), "the status line says why: {:?}", got[0]);
+    assert!(got[0].starts_with(&format!("the insight \"{ID}\" has no live version: publish it")), "the status line says why: {:?}", got[0]);
     assert_eq!(got[1], "", "no version is shown");
 }
 

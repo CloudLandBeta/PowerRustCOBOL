@@ -1,5 +1,12 @@
 # PowerRustCOBOL — Changelog
 
+## 2.1.342 — 2026-12-29
+
+**Fix: an insight in a form's Viewer can be read in the designer.**
+
+- The designer listed the insight's visuals in black, straight on the Viewer's own background. On a dark one nothing could be read (BUG-052).
+- It now draws a sketch of the page: each visual in its place, with its title, in the insight's colors. No figures are shown, because the designer asks no Backend.
+- When the insight was never published, the sketch says so and how to publish it. A running form shows only a published version, and its error now says that too.
 
 ## 2.1.341 — 2026-12-27
 

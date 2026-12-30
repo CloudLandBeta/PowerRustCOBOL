@@ -518,7 +518,7 @@ pub struct OpenedInsight {
 pub enum OpenError {
     /// No `insights/<name>/` folder.
     NoInsight(String),
-    /// `state.toml` is missing or not valid.
+    /// `state.toml` is not valid.
     NoState(String, String),
     /// Archived or Removed: withdrawn from use.
     Withdrawn(String, cobolt_insight::state::State),
@@ -558,7 +558,11 @@ pub fn read_state(reference: &InsightRef) -> Result<cobolt_insight::state::State
         return Err(OpenError::NoInsight(reference.name.clone()));
     }
     let text = std::fs::read_to_string(folder.join("state.toml"))
-        .map_err(|_| OpenError::NoState(reference.name.clone(), "is missing: the insight was never saved by the IDE".into()))?;
+        // An insight has no record until it is published, or archived, for the first time.
+        .map_err(|_| match reference.pin {
+            InsightPin::Live => OpenError::NotLive(reference.name.clone()),
+            InsightPin::Version(v) => OpenError::NoVersion(reference.name.clone(), v),
+        })?;
     cobolt_insight::state::StateFile::from_toml(&text)
         .map(|r| r.file)
         .map_err(|e| OpenError::NoState(reference.name.clone(), format!("is not valid: {e}")))
@@ -567,6 +571,18 @@ pub fn read_state(reference: &InsightRef) -> Result<cobolt_insight::state::State
 /// Whether the insight is withdrawn from use: Archived or Removed.
 pub fn withdrawn(state: &cobolt_insight::state::StateFile) -> bool {
     matches!(state.state, cobolt_insight::state::State::Archived | cobolt_insight::state::State::Removed)
+}
+
+/// What the designer says under the draft it draws: the version a running form shows, or why it would show none; and
+/// whether it is the latter.
+pub fn draft_note(reference: &InsightRef) -> (String, bool) {
+    match read_state(reference).and_then(|state| resolve_version(reference, &state)) {
+        Ok(v) => (format!("A sketch of the draft. When the form runs, it shows version {v} here, with its figures."), false),
+        Err(OpenError::NotLive(_)) => {
+            ("Not published yet, so a running form cannot show it: right-click the insight in the project tree and choose Publish.".into(), true)
+        }
+        Err(e) => (format!("A running form cannot show it: {e}."), true),
+    }
 }
 
 /// The version `reference` shows when the form runs, from the insight's record: the pinned one, or

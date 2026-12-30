@@ -30,10 +30,28 @@ fn viewer(source: &str, layout: &str) -> Control {
 
 /// Every text the frame painted, joined.
 fn painted(source: &str, layout: &str) -> String {
-    let ctx = egui::Context::default();
-    let controls = [viewer(source, layout)];
-    let active = ActiveTabs::new();
     let mut text = String::new();
+    for (words, _) in texts(viewer(source, layout)) {
+        text.push_str(&words);
+        text.push('\n');
+    }
+    text
+}
+
+/// The colors `source` is written in inside a Viewer whose background is `face`, its toolbar left out.
+fn inks_on(source: &str, layout: &str, face: &str) -> Vec<egui::Color32> {
+    let mut c = viewer(source, layout);
+    c.set_prop("BackgroundColor", PropValue::String(face.into()));
+    c.set_prop("Transparency", PropValue::Int(0));
+    texts(c).into_iter().filter(|(words, _)| words.contains("insight") || words.contains("\"id\"")).map(|(_, ink)| ink).collect()
+}
+
+/// Every text the frame painted, and its first color.
+fn texts(control: Control) -> Vec<(String, egui::Color32)> {
+    let ctx = egui::Context::default();
+    let controls = [control];
+    let active = ActiveTabs::new();
+    let mut text = Vec::new();
     // Two frames: the first lays the fonts out, the second paints for real.
     for _ in 0..2 {
         let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), FORM)), ..Default::default() };
@@ -52,12 +70,12 @@ fn painted(source: &str, layout: &str) -> String {
                 cobolt_forms::render::render_form(ui, &inp);
             });
         });
-        fn walk(s: &egui::Shape, into: &mut String) {
+        fn walk(s: &egui::Shape, into: &mut Vec<(String, egui::Color32)>) {
             match s {
                 egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, into)),
                 egui::Shape::Text(t) => {
-                    into.push_str(t.galley.text());
-                    into.push('\n');
+                    let ink = t.galley.job.sections.first().map_or(t.fallback_color, |s| s.format.color);
+                    into.push((t.galley.text().to_owned(), t.override_text_color.unwrap_or(ink)));
                 }
                 _ => {}
             }
@@ -79,13 +97,16 @@ fn a_viewer_shows_the_insight_draft_by_layout_and_says_why_when_it_cannot() {
 
     // Web: the page the reference names, its visuals, and that the player draws it at run time.
     let web = painted("insight:sales-performance-2026#regions", "Web");
-    for needle in ["Sales performance 2026", "Regions & channels", "page 2 of 2", "draft", "insight player", "Revenue by region and channel", "gauge"] {
+    for needle in ["Sales performance 2026", "Regions & channels", "page 2 of 2", "draft", "Revenue by region and channel", "gauge"] {
         assert!(web.contains(needle), "Web shows `{needle}`:\n{web}");
     }
     assert!(!web.contains("Revenue vs target"), "only the page asked for: {web}");
     // No page: the first; a pinned version is named.
     let first = painted("insight:sales-performance-2026@3", "Web");
-    assert!(first.contains("Overview") && first.contains("page 1 of 2") && first.contains("version 3"), "{first}");
+    assert!(first.contains("Overview") && first.contains("page 1 of 2") && first.contains("version 3: that version was never published"), "{first}");
+
+    // Nothing is published here, and it says so before the form is run.
+    assert!(web.contains("Not published yet") && web.contains("choose Publish"), "{web}");
 
     // Print and Page: the page as a sheet.
     for layout in ["Print", "Page"] {
@@ -114,6 +135,23 @@ fn a_viewer_shows_the_insight_draft_by_layout_and_says_why_when_it_cannot() {
         println!("{source:<42} → {}", got.lines().find(|l| l.contains(why)).unwrap_or("(not found)"));
         assert!(got.contains(why), "{source}: {got}");
     }
+    // On a dark face, what is said about an insight is light (BUG-052).
+    for source in ["insight:no-such-insight", "insight:sales-performance-2026"] {
+        let layout = if source.contains("no-such") { "Web" } else { "Raw" };
+        let inks = inks_on(source, layout, "#36383EFF");
+        assert!(!inks.is_empty() && inks.iter().all(|c| c.r() > 180), "{source}: {inks:?}");
+    }
+
+    // Once published, the note names the version a running form shows, without the form being opened again.
+    let copy = tempfile::tempdir().unwrap();
+    let folder = copy.path().join("insights/sales-performance-2026");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::copy(project.join("insights/sales-performance-2026/insight.cins"), folder.join("insight.cins")).unwrap();
+    cobolt_forms::assets::set_base(copy.path());
+    let state = "format = 1\nid = \"sales-performance-2026\"\nowner = \"ana\"\nstate = \"published\"\nlast_version = 4\n\n[live]\ndevelopment = 4\n";
+    std::fs::write(folder.join("state.toml"), state).unwrap();
+    let live = painted("insight:sales-performance-2026", "Web");
+    assert!(live.contains("it shows version 4 here") && !live.contains("Not published"), "{live}");
     println!("Web, page 2:\n{}", web.lines().filter(|l| !l.trim().is_empty()).take(12).collect::<Vec<_>>().join("\n"));
 }
 
@@ -131,6 +169,7 @@ fn a_picture_of_the_designer() {
         ("Web", "insight:sales-performance-2026#regions", "web.png"),
         ("Page", "insight:sales-performance-2026", "page.png"),
         ("Raw", "insight:sales-performance-2026", "raw.png"),
+        ("Web", "insight:no-such-insight", "missing.png"),
     ] {
         let mut form = cobolt_forms::load_form(&form_file).expect("the form loads");
         let v = form.find_control_mut("Vwr-Doc").expect("the Viewer");

@@ -130,7 +130,8 @@ fn insight_nginx_serves_versions_pointers_and_archived_pages_as_planned() {
     let checked = Command::new(&bin).arg("-t").arg("-p").arg(dir.path()).arg("-c").arg(&conf_file).output().unwrap();
     assert!(checked.status.success(), "nginx -t refused the site:\n{}\n{site}", String::from_utf8_lossy(&checked.stderr));
 
-    let _server = Server(Command::new(&bin).arg("-p").arg(dir.path()).arg("-c").arg(&conf_file).arg("-g").arg("daemon off;").stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
+    // One process: stopping a master with its workers leaves the workers behind, listening.
+    let _server = Server(Command::new(&bin).arg("-p").arg(dir.path()).arg("-c").arg(&conf_file).arg("-g").arg("daemon off; master_process off;").stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
     let started = Instant::now();
     while TcpStream::connect(("127.0.0.1", port)).is_err() {
         assert!(started.elapsed() < Duration::from_secs(10), "nginx did not start: {}", std::fs::read_to_string(tmp.join("error.log")).unwrap_or_default());
